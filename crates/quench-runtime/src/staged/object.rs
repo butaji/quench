@@ -45,6 +45,7 @@ pub struct ObjectRecords;
 impl Family for ObjectRecords {
     const TABLE: Table = Table::ObjectRecords;
     const STRIDE: u64 = OBJECT.record_size as u64;
+    const CAPACITY: Option<usize> = Some(OBJECT.record_capacity);
 }
 
 /// The extras arena's records: an object's extras id names one by its index.
@@ -276,7 +277,7 @@ pub(crate) fn direct_object_record<S: ArenaStage>(
     let present = family_base::<S, ObjectRecords>(stage);
     let present = stage.ne_imm(present, 0u32);
     stage.guard(present, miss)?;
-    let id = stage.and_imm(bits, u64::from(u32::MAX));
+    let id = super::value::direct_object_id(stage, bits);
     Some((id, object_record_at(stage, id)))
 }
 

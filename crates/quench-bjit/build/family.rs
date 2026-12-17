@@ -161,6 +161,11 @@ impl Family {
         matches!(self, Self::Js(m) if m.elements != Elements::None)
     }
 
+    /// Exactly the indexed kernel, without the array or general heap modules.
+    pub(super) fn indexed_only(self) -> bool {
+        self == Self::heap(super::library::INDEX_ROW)
+    }
+
     pub(super) fn array(self) -> bool {
         matches!(self, Self::Js(m) if m.elements == Elements::Array)
     }

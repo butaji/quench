@@ -3,8 +3,8 @@
 //! reads a `GetField` site through its base and its plan.
 
 use super::super::ic::{self, IcOp, Reached};
-use super::super::object::{Form, object_record_at};
-use super::super::{CallKind, Shaped, value};
+use super::super::object::Form;
+use super::super::{CallKind, Shaped, entry};
 use super::callout::callout_read;
 use super::owned::{own_slot, run_owned};
 use super::{
@@ -35,10 +35,8 @@ pub fn receiver<S: ArenaStage>(
     miss: S::Miss,
 ) -> Option<Reached<S::Word, S::Cond>> {
     stage.heap_read();
-    let direct = value::is_kind(stage, object, value::Kind::DirectObject);
-    stage.guard(direct, miss)?;
-    let id = stage.and_imm(object, u64::from(u32::MAX));
-    Some(Reached::bare(object_record_at(stage, id)))
+    let (_, record) = entry::direct_record(stage, object, miss)?;
+    Some(Reached::bare(record))
 }
 
 /// The base of a field access: the activation's bound `this`, or a register's tagged word;
