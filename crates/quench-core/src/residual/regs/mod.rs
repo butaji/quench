@@ -18,7 +18,7 @@ mod tests;
 
 pub use codec::{decode, encode};
 pub use emit::{Links, Lifts, compile};
-pub use run::run;
+pub use run::{Frame, frame_up, run};
 
 use crate::kernel::WordFn;
 use crate::repr::word::Boxed;

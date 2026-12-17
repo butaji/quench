@@ -1,15 +1,17 @@
 //! Running printed residual code: frames are windows of one word stack, functions are closures
 //! over a frame base, and calls go through one trampoline.
 //!
-//! Garbage collection (`Heap::collect`) runs only in the trampoline, after a call's arguments and
-//! captures are on the stack. The roots are then the stack and the program's constants; closures
-//! and cells are reached from the words that name them. So a value a node holds in a Rust local
-//! must be on the stack before any call it makes: a call pushes its computed callee and each
-//! argument as it is computed (`push_args`), and a row pushes its earlier arguments only when a
-//! later one may call (`row_node`). A node that holds a value across no call (a branch's test, a
-//! `let` before its store) needs no root. A tail call's arguments leave the stack only between the
-//! callee's return and the trampoline's next entry, where no collection can run; `Exit::Tail`
-//! carries them.
+//! Garbage collection (`Heap::collect`) runs in the trampoline before a closure-printed function's
+//! body, after its arguments and captures are on the stack, and in register code at its allocation
+//! sites and loop back-edges (`maybe_collect`), where every live value is in a frame slot. The roots
+//! are then the stack and the program's constants; closures and cells are reached from the words
+//! that name them. So a value a node holds in a Rust local must be on the stack before any call it
+//! makes: a call pushes its computed callee and each argument as it is computed (`push_args`), and
+//! a row pushes its earlier arguments only when a later one may call (`row_node`). A node that
+//! holds a value across no call (a branch's test, a `let` before its store) needs no root. A tail
+//! call's arguments leave the stack only between the callee's return and the trampoline's next
+//! entry, where no collection can run; `Exit::Tail` carries them. Register code's calls between
+//! register functions take their frames on the stack itself (`regs::run`), so they allocate nothing.
 
 use smallvec::SmallVec;
 
@@ -17,7 +19,7 @@ use crate::domain::{Domain, VARIADIC};
 use crate::heap::Heap;
 use crate::kernel::Fault;
 use crate::repr::word::{Boxed, Shape};
-use crate::residual::regs::{self, Code};
+use crate::residual::regs::{self, Code, Frame};
 
 /// Arguments of one call, inline for the common small arities.
 pub type Args = SmallVec<[Boxed; 6]>;
@@ -112,6 +114,10 @@ pub struct Native {
 pub struct State {
     pub heap: Heap,
     pub stack: Vec<Boxed>,
+    /// The callers the register loop is inside of (`regs::run`): their frames are on `stack`.
+    pub frames: Vec<Frame>,
+    /// Nil words, copied into a new frame's locals (`regs::frame_up`).
+    pub nils: Vec<Boxed>,
     /// Calls per function, when profiling.
     pub profile: Option<Vec<u64>>,
     nil: Boxed,
@@ -122,7 +128,7 @@ impl State {
     #[must_use]
     pub fn new(mut heap: Heap) -> Self {
         let (nil, false_) = (heap.nil(), heap.truth(false));
-        Self { heap, stack: Vec::new(), profile: None, nil, false_ }
+        Self { heap, stack: Vec::new(), frames: Vec::new(), nils: Vec::new(), profile: None, nil, false_ }
     }
 
     #[must_use]
@@ -169,17 +175,23 @@ pub fn invoke(prog: &Program, st: &mut State, callee: Callee, start: usize) -> S
 fn trampoline(prog: &Program, st: &mut State, mut callee: Callee, start: usize) -> Step {
     loop {
         let func = enter(prog, st, callee, start)?;
-        maybe_collect(prog, st);
+        let f = &prog.funcs[func as usize];
+        if f.regs.is_none() {
+            maybe_collect(prog, st);
+        }
         if let Some(counts) = st.profile.as_mut() {
             counts[func as usize] += 1;
         }
-        let slots = prog.funcs[func as usize].slots;
-        let nil = st.nil;
-        st.stack.resize(start + slots, nil);
-        let f = &prog.funcs[func as usize];
         let result = match &f.regs {
-            Some(code) => regs::run(prog, st, code, start),
-            None => (f.body)(prog, st, start),
+            Some(code) => {
+                regs::frame_up(st, code, start);
+                regs::run(prog, st, func, start)
+            }
+            None => {
+                let nil = st.nil;
+                st.stack.resize(start + f.slots, nil);
+                (f.body)(prog, st, start)
+            }
         };
         st.stack.truncate(start);
         match result {
@@ -218,9 +230,11 @@ fn enter(prog: &Program, st: &mut State, callee: Callee, start: usize) -> Result
     Ok(func)
 }
 
-/// Collects the heap when enough has been allocated. Called with the callee's arguments and
-/// captures on the stack, which makes every live value a root.
-fn maybe_collect(prog: &Program, st: &mut State) {
+/// Collects the heap when enough has been allocated. Called where every live value is on the
+/// stack (a closure-printed function's entry, a register function's allocation sites and loop
+/// back-edges), which makes every live value a root.
+#[inline]
+pub fn maybe_collect(prog: &Program, st: &mut State) {
     if st.heap.collect_due() {
         let State { heap, stack, .. } = st;
         heap.collect([&stack[..], &prog.constants[..]]);
