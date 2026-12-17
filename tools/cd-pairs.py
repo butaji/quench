@@ -31,7 +31,7 @@ OBSERVED_WRITES = ("vector_loop_alloc", "vector_first_write", "vector_bound_writ
 VECTORS = (*LOOKUPS, *OBSERVED_WRITES, "vector_own", "vector_storage", "vector_empty", *SCALE)
 DOUBLED_CAPACITY = ("copy_factory", "copy_limit_guard", "copy_last", "copy_offset", "copy_guard", "copy_counter", "copy_capacity")
 BUFFER_CASES = (
-    *DOUBLED_CAPACITY, "copy_publish", "copy_owner_bound", "copy_nested", "copy_length",
+    *DOUBLED_CAPACITY, "copy_factory_index", "copy_publish", "copy_owner_bound", "copy_nested", "copy_length",
     "copy_growth", "copy_fill", "first_fill", "copy_cell", "last_growth", "index_growth",
     "factory_growth", "counter_growth", "replace_storage", "initializer_read", "checked_growth",
 )
@@ -43,7 +43,7 @@ def cases(stem, full=True):
         return [((), "6\n"), (("run",), "10\n")]
     if stem in ("first_fill", "copy_fill"):
         return [((), "1\n"), (("run",), "1\n")]
-    if stem in ("copy_cell", "copy_growth", "copy_publish", "copy_owner_bound", "copy_nested", "copy_length"):
+    if stem in ("copy_factory_index", "copy_cell", "copy_growth", "copy_publish", "copy_owner_bound", "copy_nested", "copy_length"):
         return [((), "3\n"), (("run",), "5\n")]
     if stem == "last_growth":
         return [((), "11\n"), (("run",), "21\n")]
