@@ -2852,6 +2852,9 @@ fn zero_result_count_requires_every_direct_caller_to_discard_it() {
         ("leaf()", "", true),
         ("local y=leaf() return y", "", true),
         ("return leaf()", "", false),
+        ("local function relay() return leaf() end relay()", "", true),
+        ("local function relay() return leaf() end return relay()", "", false),
+        ("local function relay() return leaf() end relay()", "leaf()", false),
         ("leaf() assert(arg[1], 'message')", "", false),
         ("leaf()", "local function forward() return leaf() end forward()", false),
     ] {

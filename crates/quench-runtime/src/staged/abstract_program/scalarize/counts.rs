@@ -8,7 +8,7 @@ use crate::staged::abstract_flow::Count;
 /// extra payload to erase and already supply nil in the primary word.
 #[cold]
 pub(in crate::staged::abstract_program) fn resolve(
-    stage: &mut Abstract, program: &ResidualProgram, solved: &mut [Option<Solved>],
+    stage: &mut Abstract, program: &ResidualProgram, entry: usize, solved: &mut [Option<Solved>],
 ) {
     if stage.bare.is_none() || stage.escaped() {
         stage.scalar_calls = BitSet::EMPTY;
@@ -20,35 +20,64 @@ pub(in crate::staged::abstract_program) fn resolve(
         super::return_windows(solved);
         return;
     }
-    let mut direct = BitSet::new(n);
-    let mut blocked = BitSet::new(n);
+    let mut demand = Demand {
+        direct: BitSet::new(n),
+        blocked: BitSet::new(n),
+        tails: Default::default(),
+    };
+    demand.blocked.insert(entry);
     for body in solved.iter().flatten() {
-        if body.count != Count::Zero {
-            blocked.insert(body.source as usize);
-        }
-        consumers(program, solved, body, &mut direct, &mut blocked);
+        demand.consumers(program, solved, body);
     }
-    direct.subtract(&blocked);
-    direct.subtract(&stage.objects.callbacks);
-    stage.scalar_calls = direct;
+    stage.scalar_calls = demand.discarded(&stage.objects.callbacks);
 }
 
-/// All versions share the source's proof. A single forwarding edge or
-/// potential observer in any caller keeps the count for every version.
-fn consumers(
-    program: &ResidualProgram, solved: &[Option<Solved>], body: &Solved,
-    direct: &mut BitSet, blocked: &mut BitSet,
-) {
-    let caller = program.function(body.source as usize);
-    let scalar = scalar_body(body);
-    for (pc, row) in body.before.iter().enumerate() {
-        let Some(Effect::Direct(id)) = row.as_ref().and_then(|row| row.effect) else { continue };
-        let Some(callee) = &solved[id as usize] else { continue };
-        let source = callee.source as usize;
-        direct.insert(source);
-        if !scalar || caller.instruction_at(pc).returns_from_frame() {
-            blocked.insert(source);
+/// All call versions share their source's proof. A tail call transfers
+/// the caller's count demand to the callee without inspecting the count.
+struct Demand {
+    direct: BitSet,
+    blocked: BitSet,
+    tails: std::collections::BTreeMap<usize, Vec<usize>>,
+}
+
+impl Demand {
+    fn consumers(&mut self, program: &ResidualProgram, solved: &[Option<Solved>], body: &Solved) {
+        let owner = body.source as usize;
+        if body.count != Count::Zero {
+            self.blocked.insert(owner);
         }
+        let caller = program.function(owner);
+        let scalar = scalar_body(body);
+        for (pc, row) in body.before.iter().enumerate() {
+            let Some(Effect::Direct(id)) = row.as_ref().and_then(|row| row.effect) else { continue };
+            let Some(callee) = &solved[id as usize] else { continue };
+            let source = callee.source as usize;
+            self.direct.insert(source);
+            if !scalar {
+                self.blocked.insert(source);
+            } else if caller.instruction_at(pc).returns_from_frame() {
+                self.tails.entry(owner).or_default().push(source);
+            }
+        }
+    }
+
+    /// Propagate demand only from callers lacking a discard proof. Each
+    /// source leaves the candidate set once, including in recursive cycles.
+    fn discarded(mut self, callbacks: &BitSet) -> BitSet {
+        self.direct.subtract(&self.blocked);
+        self.direct.subtract(callbacks);
+        let mut work: Vec<_> = self.tails.keys().copied()
+            .filter(|&source| !self.direct.contains(source)).collect();
+        while let Some(owner) = work.pop() {
+            let Some(targets) = self.tails.get(&owner) else { continue };
+            for &target in targets {
+                if self.direct.contains(target) {
+                    self.direct.remove(target);
+                    work.push(target);
+                }
+            }
+        }
+        self.direct
     }
 }
 

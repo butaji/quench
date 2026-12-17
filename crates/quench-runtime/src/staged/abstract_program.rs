@@ -444,13 +444,13 @@ pub fn project_with<R: Reduction>(
     payload::replace(stage, &set, &mut solution);
     predicates::reduce(stage, program, context, &mut solution);
     let Solution {
-        mut solved, bodies, ..
+        mut solved, bodies, entry, ..
     } = solution.placed(stage, &set);
     views::scalarize(stage, &set, &mut solved);
     limits::resolve(program, &bodies, &mut solved);
     scalarize::literal_arguments(stage, &set, &mut solved);
     scalarize::time_values(stage, &set, &mut solved);
-    scalarize::counts::resolve(stage, program, &mut solved);
+    scalarize::counts::resolve(stage, program, entry, &mut solved);
     solved
 }
 
