@@ -282,6 +282,15 @@ impl Abstract {
         if self.bare.is_some() {
             return self.host_global(&name);
         }
+        // The installed global and its constructor alias share a native
+        // identity. This is only the initial value: binding() watches the
+        // cell, joins program writes and rejects escaped environments.
+        if self.closed() && self.host_names.is_some()
+            && let Some(native) = holder_native(Holder::GlobalObject, &name)
+            && !self.host_lacks(atom)
+        {
+            return Some(self.native_value(native));
+        }
         let Some(&(_, holder, _)) = GLOBAL_HOLDERS.iter().find(|(global, ..)| *global == &*name)
         else {
             return match TYPED_ARRAYS.iter().find(|row| row.name == &*name) {

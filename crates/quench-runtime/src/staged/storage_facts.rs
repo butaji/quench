@@ -389,10 +389,10 @@ fn initializer(
             let &[child] = stage.sites(value.value) else { return None };
             if nullable.contains(&site) || nullable.contains(&child) { return None }
             // The parent stores an address, not the child's initializer.
-            // A private empty table can receive all its fields by stores.
+            // A private empty record can receive all its fields by stores.
             if record(child)?.effect.is_some() {
                 // A retired nonempty literal may have lost its field values.
-                stage.initially_empty_table(child).then_some(())?;
+                stage.initially_empty_record(child).then_some(())?;
                 stage.plain_indexed_literal(child)?;
             }
             Some(rep)
