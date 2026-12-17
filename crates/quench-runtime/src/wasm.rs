@@ -396,8 +396,9 @@ struct Lowering<'a> {
     global_registers: Vec<(u32, Register)>,
     // First register of the Wasm locals when they live in frame registers.
     local_base: Option<Register>,
-    // Operand-stack positions whose value is still a local register or a
-    // constant, by position; materialized only when a reader needs the slot.
+    // Only operands can alias a local or constant. The frame prefix of
+    // bindings and locals never participates, even in an inlined body.
+    operand_base: Register,
     aliases: Vec<Option<Alias>>,
     // The instruction this operator emitted for the operand-stack top.
     producer: Option<(usize, Register)>,
