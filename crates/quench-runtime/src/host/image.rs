@@ -1,0 +1,165 @@
+//! Stream the current ELF image while the loader owns its mappings. No address
+//! list survives a walk, so an unloaded library cannot leave a stale range.
+//! Only the two private syscall actions run under the loader lock.
+
+mod relro;
+mod touched;
+
+pub use touched::map_touched_pages_only;
+
+/// Whether the process has an open registration descriptor.
+pub fn registration_active() -> bool {
+    touched::registration().is_some()
+}
+
+/// The page granularity for this process's image.
+pub fn page_size() -> usize {
+    // SAFETY: sysconf reads a system constant.
+    unsafe { libc::sysconf(libc::_SC_PAGESIZE) as usize }
+}
+
+/// Release clean code and constants without inspecting the page map.
+pub fn release_clean() {
+    walk(Release(0));
+}
+
+/// Retain text through the last page preceding the phase boundary.
+pub fn release_after(marker: extern "C" fn() -> u32) {
+    walk(Release(marker as *const () as usize));
+}
+
+/// Include clean runs from the executable's relocated data. Discovery may
+/// allocate and read procfs, so it runs outside the loader callback.
+pub fn release_all() {
+    release_clean();
+    for &(start, end) in relro::unwritten_relro_pages() {
+        discard(start, end);
+    }
+}
+
+fn discard(start: usize, end: usize) {
+    // SAFETY: only clean file-backed pages are passed here. A subsequent
+    // access recovers identical bytes from the file.
+    unsafe {
+        libc::madvise(start as *mut libc::c_void, end - start, libc::MADV_DONTNEED);
+    }
+}
+
+trait Action {
+    const REGISTER: bool;
+    fn apply(&self, start: usize, end: usize, page: usize);
+}
+
+struct Release(usize);
+
+impl Release {
+    fn first_page(&self, start: usize, end: usize, page: usize) -> usize {
+        // Test membership before rounding. A boundary in the final page
+        // leaves an empty suffix, never the entire text segment.
+        if (start..end).contains(&self.0) { self.0.next_multiple_of(page) } else { start }
+    }
+}
+
+impl Action for Release {
+    const REGISTER: bool = false;
+
+    fn apply(&self, start: usize, end: usize, page: usize) {
+        let first = self.first_page(start, end, page);
+        if first < end {
+            discard(first, end);
+        }
+    }
+}
+
+struct Walk<A> {
+    action: A,
+    page: usize,
+}
+
+fn walk<A: Action>(action: A) {
+    let mut state = Walk { action, page: page_size() };
+    // SAFETY: the synchronous callback borrows state only during this call.
+    unsafe {
+        libc::dl_iterate_phdr(Some(visit::<A>), (&raw mut state).cast());
+    }
+}
+
+unsafe extern "C" fn visit<A: Action>(
+    info: *mut libc::dl_phdr_info,
+    _size: libc::size_t,
+    data: *mut libc::c_void,
+) -> libc::c_int {
+    // SAFETY: the loader supplies a valid object, and walk supplied this A.
+    let (info, state) = unsafe { (&*info, &*data.cast::<Walk<A>>()) };
+    // SAFETY: a non-null name is a loader-owned C string.
+    let name = (!info.dlpi_name.is_null()).then(|| unsafe { *info.dlpi_name });
+    let main = name == Some(0);
+    if (!main && name != Some(b'/' as libc::c_char)) || info.dlpi_phdr.is_null() {
+        return 0;
+    }
+    // SAFETY: the loader owns this table until the callback returns.
+    let headers = unsafe { std::slice::from_raw_parts(info.dlpi_phdr, info.dlpi_phnum.into()) };
+    let mut table = None;
+    for header in headers {
+        if let Some((start, end)) = state.range(info.dlpi_addr as usize, main, header) {
+            // Finish reading the table before dropping its own mapping.
+            if (start..end).contains(&(headers.as_ptr() as usize)) {
+                table = Some((start, end));
+            } else {
+                state.action.apply(start, end, state.page);
+            }
+        }
+    }
+    if let Some((start, end)) = table {
+        state.action.apply(start, end, state.page);
+    }
+    0
+}
+
+impl<A: Action> Walk<A> {
+    fn range(&self, base: usize, main: bool, h: &libc::Elf64_Phdr) -> Option<(usize, usize)> {
+        let relro = h.p_type == libc::PT_GNU_RELRO;
+        let read_only = h.p_type == libc::PT_LOAD && h.p_flags & libc::PF_W == 0;
+        let code = h.p_flags & libc::PF_X != 0;
+        let selected = if A::REGISTER { read_only || relro } else { read_only && (main || code) };
+        if !selected || h.p_memsz == 0 {
+            return None;
+        }
+        let start = base + h.p_vaddr as usize;
+        let end = start + h.p_memsz as usize;
+        let start = start - start % self.page;
+        // The loader protects only complete trailing pages of RELRO.
+        let end = if relro { end - end % self.page } else { end.next_multiple_of(self.page) };
+        (start < end).then_some((start, end))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boundary_in_final_page_retains_the_entire_prefix() {
+        assert_eq!(Release(0x3fff).first_page(0x1000, 0x4000, 4096), 0x4000);
+        assert_eq!(Release(0x2000).first_page(0x1000, 0x4000, 4096), 0x2000);
+        assert_eq!(Release(0x4000).first_page(0x1000, 0x4000, 4096), 0x1000);
+    }
+
+    #[test]
+    fn release_excludes_writable_loads_library_data_and_relro() {
+        let walk = Walk { action: Release(0), page: 4096 };
+        // SAFETY: ELF program headers contain only integers.
+        let mut h: libc::Elf64_Phdr = unsafe { std::mem::zeroed() };
+        h.p_type = libc::PT_LOAD;
+        h.p_vaddr = 7;
+        h.p_memsz = 4096;
+        assert_eq!(walk.range(4096, false, &h), None);
+        assert_eq!(walk.range(4096, true, &h), Some((4096, 12288)));
+        h.p_flags = libc::PF_X;
+        assert_eq!(walk.range(4096, false, &h), Some((4096, 12288)));
+        h.p_flags |= libc::PF_W;
+        assert_eq!(walk.range(4096, true, &h), None);
+        h.p_type = libc::PT_GNU_RELRO;
+        assert_eq!(walk.range(4096, true, &h), None);
+    }
+}

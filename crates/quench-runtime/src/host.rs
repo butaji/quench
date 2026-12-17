@@ -348,6 +348,8 @@ impl Host for SystemHost {
     }
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub mod image;
 mod interface;
 #[path = "host_module_load.rs"]
 mod module_load;
