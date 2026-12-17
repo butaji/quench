@@ -146,7 +146,7 @@ fn link_header(cx: *mut LaneContext, window: Registers, index: usize) {
     let vm = unsafe { vm(cx) };
     let stack = &mut vm.lane_stack;
     // SAFETY: the table entry was written by the push that made the header; its descriptor outlives the run.
-    let callee = unsafe { &*(stack.native_table[index] as *const crate::compiled::DirectCallee) };
+    let callee = unsafe { &*(stack.headers.native_table[index].get() as *const crate::compiled::DirectCallee) };
     write_header_words(window, callee);
     // SAFETY: the header's window is the one `write_header_words` just wrote, in the lane's stack.
     let (env, capture) = unsafe {
@@ -398,10 +398,10 @@ fn advance_native_headers(
         let index = base + depth - 1 - above;
         let side_at = unsafe { (*stack.sides.get()).len() } - 1 - above;
         let side = unsafe { &mut (&mut *stack.sides.get())[side_at] };
-        let desc = unsafe { &*(stack.native_table[index] as *const crate::compiled::DirectCallee) };
+        let desc = unsafe { &*(stack.headers.native_table[index].get() as *const crate::compiled::DirectCallee) };
         advanced.push((
             desc as *const DirectCallee,
-            stack.body_table[index],
+            stack.headers.body_table[index].get(),
             window.0.addr(),
         ));
         if let Some(skipped) = desc.forwarder {
@@ -469,10 +469,10 @@ pub(crate) fn retire_header_bodies(cx: *mut LaneContext) {
     let (depth, base) = (stack.plain.depth.get(), stack.frames_below_plain());
     for above in 0..headers {
         let index = base + depth - 1 - above;
-        if stack.body_table[index] == 0 {
+        if stack.headers.body_table[index].get() == 0 {
             break;
         }
-        stack.body_table[index] = 0;
-        stack.invalidation_table[index] = 0;
+        stack.headers.body_table[index].set(0);
+        stack.headers.invalidation_table[index].set(0);
     }
 }

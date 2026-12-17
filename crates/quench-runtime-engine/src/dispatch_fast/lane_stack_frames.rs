@@ -281,13 +281,15 @@ impl LaneStack {
     /// Zeroes the invalidation slots of the frames `from..to` (`invalidation_table`), which popped: a slot names
     /// the word of a frame that stands, so a caller index never reads a frame that is gone.
     pub(crate) fn clear_invalidations(&mut self, from: usize, to: usize) {
-        self.invalidation_table[from..to].fill(0);
+        for word in &self.headers.invalidation_table[from..to] {
+            word.set(0);
+        }
     }
 
     /// Zeroes the invalidation slot of the innermost frame, which the pop just removed: the count names its index.
     pub(crate) fn clear_top_invalidation(&mut self) {
         let top = self.activation_count();
-        self.invalidation_table[top] = 0;
+        self.headers.invalidation_table[top].set(0);
     }
 }
 

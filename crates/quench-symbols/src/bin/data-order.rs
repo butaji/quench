@@ -9,99 +9,13 @@ use std::{
     io::{self, BufRead, BufReader, Write},
 };
 
-/// A relocated constant belongs in RELRO even on a fixed-address link.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Region {
-    Relocated,
-    Constant,
-}
+#[path = "../immutable.rs"]
+mod immutable;
+use immutable::{Entry, Region, map_input, selector};
 
-impl Region {
-    // Claim RELRO before the longer constant list, so lld can skip those inputs.
-    const ALL: [Self; 2] = [Self::Relocated, Self::Constant];
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::Constant => ".rodata",
-            Self::Relocated => ".data.rel.ro",
-        }
-    }
-}
-
-struct Section {
-    region: Region,
-    name: String,
-    size: u64,
-}
-
-/// Accept only literal names of immutable input sections.
-fn selector(name: &str) -> Option<Region> {
-    if !name
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_'))
-    {
-        return None;
-    }
-    Region::ALL.into_iter().find(|r| {
-        name.strip_prefix(r.name())
-            .is_some_and(|s| s.starts_with('.') && s.len() > 1)
-    })
-}
-
-/// LLVM appends a per-link numeric promotion suffix. Retain the entire
-/// constant identity, including the crate or anonymous hash and local index.
-/// Only a previously rendered profile can contain the suffix pattern.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Entry<'a> {
-    Exact(&'a str),
-    Promoted(&'a str),
-    Boundary(&'a str),
-}
-
-impl<'a> Entry<'a> {
-    fn input(name: &'a str) -> Self {
-        match name.rsplit_once(".llvm.") {
-            Some((base, id))
-                if selector(base).is_some()
-                    && !id.is_empty()
-                    && id.bytes().all(|b| b.is_ascii_digit()) =>
-            {
-                Self::Promoted(base)
-            }
-            _ => Self::Exact(name),
-        }
-    }
-
-    fn profile(name: &'a str) -> Option<(Region, Self)> {
-        if let Some(base) = name.strip_suffix(".llvm.*") {
-            return Some((selector(base)?, Self::Promoted(base)));
-        }
-        Some((selector(name)?, Self::input(name)))
-    }
-}
-
-/// lld map rows are VMA, LMA, size, alignment and archive(member):(section).
-/// The linker's own merged string and constant pools have no input selector.
-fn input(line: &str) -> Option<(u64, Section)> {
-    let (prefix, name) = line.strip_suffix(')')?.rsplit_once(":(")?;
-    if prefix.ends_with("<internal>") {
-        return None;
-    }
-    let region = selector(name)?;
-    let mut columns = prefix.split_ascii_whitespace();
-    let start = quench_symbols::hex(columns.next()?)?;
-    let size = quench_symbols::hex(columns.nth(1)?)?;
-    (size != 0).then(|| {
-        (
-            start,
-            Section {
-                region,
-                name: name.to_owned(),
-                size,
-            },
-        )
-    })
-}
+#[path = "data-order/section.rs"]
+mod section;
+use section::{Section, input};
 
 /// Lackey emits a space before data operations and none before instructions.
 fn access_range(line: &str) -> Option<(u64, u64)> {

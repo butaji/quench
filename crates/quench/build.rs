@@ -24,6 +24,7 @@ mod link_layout;
 const NODE_API_DYNAMIC_LIST: &str = "link/node-api.dynamic-list";
 
 fn main() {
+    cli_layout::project_if_requested();
     println!("cargo:rerun-if-changed=build.rs");
     link_binaries_for_target();
 }
