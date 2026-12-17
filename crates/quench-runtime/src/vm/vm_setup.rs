@@ -240,7 +240,7 @@ impl Vm {
         self.proto.temporal_plain_year_month = Value::NULL;
         self.native.random_state = crate::clock::random_seed();
         self.proof.realm_native.forget();
-        self.realm.globals = self.heap.alloc_object(Self::empty_object(Value::NULL));
+        let globals = self.allocate_globals(scope);
         if self.proto.main_realm.is_null() {
             self.proto.main_realm = self.realm.globals;
         }
@@ -248,7 +248,7 @@ impl Vm {
         let start = self.heap.begin_builtins();
         self.install_builtins(program, scope)?;
         self.heap.finish_builtins(start);
-        self.initialize_host()?;
+        self.initialize_host(globals)?;
         Ok(())
     }
 

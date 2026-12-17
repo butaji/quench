@@ -2,15 +2,15 @@
 //! representation the solve's facts name for it over the whole function (`Reps`: a register the bytecode reuses for
 //! a Number here and a string there keeps both), read with the solve's slot before the step (so the rows fold every
 //! guard the facts decide, and the slot's class picks the home), written in the home of the value's class.
-use quench_layers::engine::closed::{Homes, Rep, fit_of};
-use quench_layers::engine::closed_code::{Builder, Variable};
-use quench_layers::engine::closed_code::{self as code, ir, ir::types};
+use crate::engine::closed::{Homes, Rep, fit_of};
+use crate::engine::closed_code::{Builder, Variable};
+use crate::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Operand, OperandKind, Register};
 use quench_runtime::staged::proofs::{Fit, HeldClass, RegisterFacts, RepResult, RowFacts};
 
 use quench_edge::TryJoin;
-use quench_layers::engine::closed::convert;
+use crate::engine::closed::convert;
 use quench_runtime::staged::proofs::join_reps;
 use super::refusal::Missing;
 
@@ -195,7 +195,7 @@ pub(super) fn machine(rep: Rep) -> Option<ir::Type> {
 
 /// The registers of the function being defined, before one step.
 pub(super) struct Registers<'a> {
-    pub(super) locals: &'a mut quench_layers::engine::closed::Locals,
+    pub(super) locals: &'a mut crate::engine::closed::Locals,
     pub(super) module: &'a super::module::Unit<'a>,
     /// The global function whose rows these are (`Proofs::source_of`): its file's constants decode them.
     pub(super) source: u32,
@@ -252,7 +252,7 @@ impl Registers<'_> {
         }
         let (program, _) = set.function(self.source);
         let constant = quench_runtime::staged::Constant::from_pool(program, index)?;
-        quench_layers::engine::closed::immediate(builder, constant.immediate()?)
+        crate::engine::closed::immediate(builder, constant.immediate()?)
     }
 }
 
@@ -365,7 +365,7 @@ impl Homes for Registers<'_> {
         Some(value)
     }
 
-    fn locals(&mut self) -> Option<&mut quench_layers::engine::closed::Locals> {
+    fn locals(&mut self) -> Option<&mut crate::engine::closed::Locals> {
         Some(self.locals)
     }
 
@@ -376,7 +376,7 @@ impl Homes for Registers<'_> {
     fn grow(
         &mut self,
         _builder: &mut Builder<'_>,
-        _grow: quench_layers::engine::closed::ElementGrow,
+        _grow: crate::engine::closed::ElementGrow,
         _word: ir::Value,
     ) {
         self.refused = Some(Missing::GrowingArray);

@@ -4,7 +4,7 @@
 //! the entry body or a body only called from the entry's allocation prefix, holding no loop. Every other body is hot.
 //! This is the one place the decision is made; `module::define` takes the temperature from it, and the object compiles
 //! and lays out its bodies by that same `Temperature` (`native_object`).
-use quench_layers::engine::Temperature;
+use crate::engine::Temperature;
 use quench_runtime::staged::proofs::Proofs;
 
 /// The temperature of body `index`, as the solve's sealed facts prove it (the solver's `Frequency` is the temperature).

@@ -2,7 +2,7 @@
 //! `RootedData` and lists its index among the roots in the same step; `Data::finish` builds the root table from
 //! that list alone. Read-only data (strings, the root table's own record) is made only by `Data::read_only`, which
 //! cannot be writable. So no writable object of the image can exist outside the root table.
-use quench_layers::engine::{NativeData, NativeDataAddress};
+use crate::engine::{NativeData, NativeDataAddress};
 use quench_runtime::dense_map::DenseMap;
 use quench_runtime::staged::lifetime::StaticProof;
 use quench_runtime::staged::sealed::FIELD_BYTES;

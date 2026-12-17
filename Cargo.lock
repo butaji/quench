@@ -2057,6 +2057,41 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "libm",
+ "quench-alloc",
+ "quench-aot",
+ "quench-compiled",
+ "quench-edge",
+ "quench-emit",
+ "quench-layers",
+ "quench-lua",
+ "quench-node",
+ "quench-rows",
+ "quench-runtime",
+ "quench-wasm",
+ "serde_json",
+ "wast",
+]
+
+[[package]]
+name = "quench-alloc"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "quench-analysis-test"
+version = "0.1.0"
+dependencies = [
+ "quench-facts",
+ "quench-runtime",
+]
+
+[[package]]
+name = "quench-aot"
+version = "0.1.0"
+dependencies = [
+ "libc",
  "object",
  "oxc_allocator",
  "oxc_ast",
@@ -2075,26 +2110,11 @@ dependencies = [
  "quench-node",
  "quench-rows",
  "quench-runtime",
+ "quench-runtime-engine",
  "quench-stack",
  "quench-wasm",
  "serde_json",
  "url",
- "wast",
-]
-
-[[package]]
-name = "quench-alloc"
-version = "0.1.0"
-dependencies = [
- "libc",
-]
-
-[[package]]
-name = "quench-analysis-test"
-version = "0.1.0"
-dependencies = [
- "quench-facts",
- "quench-runtime",
 ]
 
 [[package]]
