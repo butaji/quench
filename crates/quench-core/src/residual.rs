@@ -10,6 +10,7 @@
 
 mod call;
 pub mod compile;
+pub mod counters;
 pub mod row;
 pub mod exec;
 pub mod regs;
