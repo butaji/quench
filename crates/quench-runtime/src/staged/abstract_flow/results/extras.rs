@@ -33,7 +33,7 @@ impl Flow<'_> {
             Some(Effect::PendingCall) => Slot::UNSET,
             effect => match effect.and_then(Effect::normal_results) {
                 Some(NormalResults::One) => Slot::UNSET,
-                Some(NormalResults::Window(second)) => row.slots[second.index()],
+                Some(NormalResults::Window(second)) => second.read(&row.slots),
                 Some(NormalResults::Line) | None => Slot::ANY,
             },
         }

@@ -132,7 +132,7 @@ pub enum AbstractControl {
 
 mod effects;
 pub(super) use effects::NormalResults;
-pub use effects::{Access, Effect, LiteralChoice, Raised, TextPart};
+pub use effects::{WindowValue, Access, Effect, LiteralChoice, Raised, TextPart};
 pub use super::abstract_arith::text_word;
 
 /// The abstract register file of one activation, and what the running row proved for its edges.
