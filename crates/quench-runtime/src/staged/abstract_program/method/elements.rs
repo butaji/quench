@@ -726,6 +726,46 @@ impl Writes {
     }
 }
 
+/// On this summary's normal path, the return is argument zero's child
+/// indexed by argument one. Only silent, decided transfers can be skipped.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct IndexedResult(Atom);
+
+impl IndexedResult {
+    pub(super) fn prove(stage: &mut Abstract, set: &crate::staged::program_set::ProgramSet<'_>,
+        body: &Solved) -> Option<Self> {
+        use crate::bytecode::FieldLookup;
+        let f = set.record(body.source);
+        if f.fixed_parameters() != 2 || f.parameter_registers.is_some() || f.rest
+            || f.arguments_slot.is_some() || !f.handlers.is_empty() || !body.edge_checks.is_empty()
+            || f.kind.is_async() || f.kind.is_generator() || f.kind.is_class_constructor() { return None }
+        let mut path = super::guard::selected(set.context(body.source), &body.before, f.instructions());
+        let mut child = None;
+        while let Some((pc, ins)) = path.next() {
+            let row = body.before[pc].as_ref()?;
+            if ins.op() == Op::GetIndex {
+                let (atom, register) = child?;
+                if ins.returns_from_frame() || ins.operand_b().register_index()? != register
+                    || ins.operand_c().register_index()?.index() != 1 { return None }
+                let (end, ret) = path.next()?;
+                body.before[end].as_ref()?;
+                return (ret.op() == Op::Return && !ret.returns_no_values()
+                    && ret.register_a() == ins.register_a()).then_some(Self(atom))
+            }
+            // Keep both parameters intact. A field used by a guard may
+            // itself be nested, but must never invoke guest code or trap.
+            if ins.op() != Op::GetField || ins.returns_from_frame() || ins.register_a().index() < 2 {
+                return None
+            }
+            let FieldLookup::Atom { base, atom, .. } = ins.field_lookup()? else { return None };
+            let source = base.register_index()?;
+            if !stage.plain_field_read(row.slots[source.index()], atom) { return None }
+            child = (source.index() == 0).then_some((atom, ins.register_a()));
+        }
+        None
+    }
+}
+
 /// One proven write, addressed by the actual receiver and argument window.
 /// Inline reads and reads through a pure accessor use the same reaching definition.
 struct Append {
@@ -812,34 +852,19 @@ impl super::Calls {
         Some(Append { parent, field, key: expected, prefix, value, pc, window })
     }
 
-    /// Compose a plain field/index projection with the actual arguments.
-    /// No invocation, user conversion or extra result may be observable.
+    /// Apply a solved projection to this edge's actual argument window.
     #[cold]
-    pub(in crate::staged) fn indexed_result(&self, stage: &mut Abstract,
-        set: &crate::staged::program_set::ProgramSet<'_>, context: super::DecodeContext<'_>,
-        code: &[WideInstruction], rows: &[Option<Snapshot>], call: super::Invocation) -> Option<(Slot, Effect)> {
+    pub(in crate::staged) fn indexed_result(&self, stage: &mut Abstract, target: u32,
+        context: super::DecodeContext<'_>, code: &[WideInstruction], rows: &[Option<Snapshot>],
+        call: super::Invocation) -> Option<(Slot, Effect)> {
         use crate::staged::{Arguments, Callee, Receiver};
-        use crate::bytecode::FieldLookup;
+        let IndexedResult(atom) = self.updates.get(target as usize)?.indexed?;
         let Arguments::Window { first, count: 2 } = call.arguments else { return None };
-        let Callee::Register(callee) = call.callee else { return None };
         let (&ins, before) = code.split_last()?;
         if ins.op() != Op::Call || call.forwards || call.returns || !stage.closed() || stage.escaped()
-            || !matches!(call.receiver, Receiver::Undefined | Receiver::Register(_))
-            || set.programs().count() != 1 { return None }
+            || !matches!(call.callee, Callee::Register(_))
+            || !matches!(call.receiver, Receiver::Undefined | Receiver::Register(_)) { return None }
         let slots = &rows.last()?.as_ref()?.slots;
-        let f = set.record(super::super::closure(stage, slots[callee.index()])?);
-        if f.fixed_parameters() != 2 || f.parameter_registers.is_some() || f.rest || f.arguments_slot.is_some() || !f.handlers.is_empty()
-            || f.kind.is_async() || f.kind.is_generator() || f.kind.is_class_constructor() { return None }
-        let mut ops = f.instructions();
-        let (load, read, ret) = (ops.next()?, ops.next()?, ops.next()?);
-        // The straight-line return cuts off any implicit epilogue.
-        if load.op() != Op::GetField { return None }
-        let FieldLookup::Atom { base, atom, .. } = load.field_lookup()? else { return None };
-        if base.register_index()?.index() != 0
-            || load.returns_from_frame() || load.register_a().index() == 1
-            || read.op() != Op::GetIndex || read.returns_from_frame()
-            || read.operand_b().register_index()? != load.register_a() || read.operand_c().register_index()?.index() != 1
-            || ret.op() != Op::Return || ret.returns_no_values() || ret.register_a() != read.register_a() { return None }
         let owner = slots[first.index()];
         let site = views::single(stage, owner)?;
         if !stage.plain_field_read(owner, atom) { return None }
