@@ -70,7 +70,9 @@
 ; from (cell-var slot) to the PE value last stored or loaded there. Memory knowledge is a fact
 ; about the residual code so far, so it is dropped where the code may write memory (see
 ; pe-memory-after!). A dynamic cell of known length keeps it on its value: (d x ty n).
-(define pe-block (fn () (let ((b (alloc 3))) (do (store! b 0 ()) (store! b 1 ()) (store! b 2 ()) b))))
+; Slot 3 memoizes the tag tests emitted in the block: ((name subject) result-var). A tag test
+; reads a variable whose value never changes, so the memo stays valid for the whole block.
+(define pe-block (fn () (let ((b (alloc 4))) (do (store! b 0 ()) (store! b 1 ()) (store! b 2 ()) (store! b 3 ()) b))))
 (define pe-emit (fn (blk expr ty)
   (let ((x (pe-gensym "v")))
     (do (store! blk 0 (cons (list x expr) (load blk 0)))
@@ -255,22 +257,33 @@
         env))
     env)))
 
-(define pe-arm (fn (e env)
-  (let ((blk (pe-block)) (pv (pe e env blk)))
+; The then-arm of a test on a variable sees the subject with the tested type: its own tests fold.
+(define pe-refine-tag (fn (blk pc env)
+  (let ((key (fold (fn (acc e) (if (eq (item e 1) (item pc 1)) (item e 0) acc)) () (load blk 3))))
+    (if (or (nil? key) (not (pe-dynamic? pc))) env
+      (pe-retype env (item key 1) (item (assoc (first key) pe-type-tests) 1))))))
+(define pe-retype (fn (env x ty)
+  (map (fn (b) (if (and (pe-dynamic? (item b 1)) (eq (item (item b 1) 1) x)) (list (item b 0) (pe-d x ty)) b)) env)))
+
+; An arm runs after the code before it, so it sees the tag tests that code emitted.
+(define pe-arm (fn (e env outer)
+  (let ((blk (pe-block-from outer)) (pv (pe e env blk)))
     (list (pe-close blk (pe-residual pv blk)) (pe-type pv)))))
+(define pe-block-from (fn (outer)
+  (let ((b (pe-block))) (do (store! b 3 (load outer 3)) b))))
 
 (define pe-if (fn (e env blk)
   (let ((c (item e 1)) (then (item e 2)) (els (if (eq (len e) 4) (item e 3) ()))
         (pc (pe c env blk)))
     (if (pe-static? pc)
       (pe (if (eq (pe-value pc) false) els (if (nil? (pe-value pc)) els then)) env blk)
-      (let ((a (pe-arm then (pe-refine c env))) (b (pe-arm els env)))
+      (let ((a (pe-arm then (pe-refine-tag blk pc (pe-refine c env)) blk)) (b (pe-arm els env blk)))
         (pe-emit blk (list 'if (pe-residual pc blk) (item a 0) (item b 0))
                  (pe-join (item a 1) (item b 1))))))))
 
 ; ---- control stays residual; the body is specialized inside it --------------------------
 (define pe-reset (fn (body env blk)
-  (let ((arm (pe-arm body env))) (pe-emit blk (list 'reset (item arm 0)) 'any))))
+  (let ((arm (pe-arm body env blk))) (pe-emit blk (list 'reset (item arm 0)) 'any))))
 ; The continuation is bound only when the body names it: otherwise every closure and residual
 ; call made in the body would carry it as a dynamic argument, and the printer would see a
 ; resumed continuation where the program never uses one.
@@ -282,7 +295,7 @@
     false))))
 (define pe-shift (fn (k body env blk)
   (let ((kx (pe-gensym "k"))
-        (arm (pe-arm body (if (pe-resumes? k body) (cons (list k (pe-d kx 'any)) env) env))))
+        (arm (pe-arm body (if (pe-resumes? k body) (cons (list k (pe-d kx 'any)) env) env) blk)))
     (pe-emit blk (list 'shift kx (item arm 0)) 'any))))
 
 ; ---- applications -----------------------------------------------------------------------
@@ -310,7 +323,23 @@
   (let ((shaped (pe-list-op name args)))
     (if (not (nil? shaped)) (first shaped)
       (let ((mem (pe-memory name args blk)))
-        (if (not (nil? mem)) (first mem) (pe-prim-row name args blk)))))))
+        (if (not (nil? mem)) (first mem)
+          (let ((tag (pe-tag-test name args blk)))
+            (if (not (nil? tag)) (first tag) (pe-prim-row name args blk)))))))))
+
+; A tag test on a dynamic variable: folded when the variable's type is known, else emitted once
+; per block and reused by every later test of the same variable.
+(define pe-tag-test (fn (name args blk)
+  (let ((test (assoc name pe-type-tests)))
+    (if (or (nil? test) (not (eq (len args) 1))) ()
+    (if (not (pe-dynamic? (first args))) ()
+      (let ((known (pe-type-test name args)))
+        (if (not (nil? known)) (list (pe-s known))
+          (let ((key (list name (item (first args) 1))) (hit (assoc key (load blk 3))))
+            (if (nil? hit)
+              (let ((pv (pe-emit-call name args blk 'bool)))
+                (do (store! blk 3 (cons (list key (item pv 1)) (load blk 3))) (list pv)))
+              (list (pe-d (item hit 1) 'bool)))))))))))
 
 ; List rows on partially static lists: building one keeps its items; reading a static
 ; position, the length, a static slice or a concatenation of known lists folds.
@@ -401,7 +430,7 @@
 
 (define pe-call (fn (pf params body env args blk)
   (let ((active (assoc (pe-fn-key pf) (load pe-active 0))) (budget (load pe-state 3)))
-    (if (and (nil? active) (< 0 budget))
+    (if (and (nil? active) (or (< 0 budget) (and (pe-small? body) (pe-foldable? args))))
       (pe-unfold pf params body env args blk)
       (pe-residual-call (if (nil? active) 0 pe-loop-budget) pf (pe-generalize (pe-pad args params) active blk) blk)))))
 
@@ -414,6 +443,13 @@
   (do (store! pe-state 3 (- (load pe-state 3) (pe-size body)))
       (let ((padded (pe-pad args params)))
         (pe-with-active pf padded (fn () (pe body (pe-bind-all params padded env) blk)))))))
+
+; A small body is unfolded when an argument has something to fold: a static value or a known
+; type. Unfolding it otherwise costs specialization time without any fold to show for it.
+(define pe-small-size 24)
+(define pe-small? (fn (body) (< (pe-size body) pe-small-size)))
+(define pe-foldable? (fn (args)
+  (any? (fn (a) (or (pe-static? a) (and (pe-dynamic? a) (not (eq (item a 2) 'any))))) args)))
 
 ; The unfold budget is charged by the size of the body inlined, which bounds code growth.
 (define pe-size (fn (t) (if (list? t) (fold (fn (acc x) (+ acc (pe-size x))) 1 t) 1)))

@@ -106,3 +106,20 @@
       (let ((c (alloc 2)))
         (do (store! c 0 5) ((load h 0) c) (load c 1))))))
 (pe-law 'call-alias-slot1-law pe-call-alias-slot1)
+
+; A tag test on a dynamic value is emitted once per block: a second test of the same value reuses
+; the first. In the then-arm of a test bound to a variable (the `or` lowering), the subject has
+; the tested type, so its own test folds.
+(define pe-count (fn (t x)
+  (if (eq t x) 1 (if (and (list? t) (not (nil? t))) (fold (fn (acc s) (+ acc (pe-count s x))) 0 t) 0))))
+; The inputs of a closure that escapes into memory are dynamic parameters.
+(define pe-twice '(let ((h (alloc 1)))
+  (do (store! h 0 (fn (x) (let ((a (int? x)) (b (int? x))) (list a b)))) (load h 0))))
+(check 'tag-test-emitted-once (pe-count (pe-program pe-twice) 'int?) 1)
+(define pe-or-refined '(let ((h (alloc 1)))
+  (do (store! h 0 (fn (x) (let ((o (int? x))) (if o (int? x) 'other)))) (load h 0))))
+(check 'tag-refine-folds-then (pe-count (pe-program pe-or-refined) 'int?) 1)
+(pe-law 'tag-refine-law '(let ((h (alloc 1)))
+  (do (store! h 0 (fn (x) (let ((o (int? x))) (if o (int? x) 'other)))) ((load h 0) 5))))
+(check 'tag-or-twice (pe-count (pe-program '(let ((h (alloc 1)))
+  (do (store! h 0 (fn (x) (let ((a (or (int? x) (f64? x))) (b (or (int? x) 0))) (list a b)))) (load h 0)))) 'int?) 1)
