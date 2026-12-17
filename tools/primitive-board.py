@@ -304,6 +304,12 @@ def main():
         parser.error("positive work and run counts required")
     fixtures = {name: (source, args) for name, source, args in cases()}
     names = opts.benches.split(",") if opts.benches else list(fixtures)
+    # Opt-in controls only. Neither changes the scored workload or the default board.
+    # --default-cli --ir-window 24 56 --benches list_paired_walk_single,list_paired_walk,list_paired_walk_extended
+    if opts.ir_window and "list_paired_walk" in fixtures:
+        source, tail = fixtures["list_paired_walk"]
+        for variant in ("single", "extended"):
+            fixtures[f"list_paired_walk_{variant}"] = source, [*tail, variant]
     if missing := set(names) - fixtures.keys():
         parser.error(f"unknown fixtures {missing}")
     image = BenchmarkImage(opts.quench)

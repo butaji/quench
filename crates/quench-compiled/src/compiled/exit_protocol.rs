@@ -177,14 +177,27 @@ impl LaneExit {
 pub struct RegionRun {
     pub exit: LaneExit,
     pub nested: bool,
+    /// Debits made by this activation, including a budget exit.
+    pub backedges: u32,
 }
 
 impl RegionRun {
+    /// Collect the activation's debits once, including when a callee
+    /// left the lane nested. The binding table has no execution state.
+    pub(super) fn measured(exit: LaneExit, nested: bool, context: &super::CallContext) -> Self {
+        Self {
+            exit,
+            nested,
+            backedges: context.backedges.debits_since(super::osr_loop::REGION_BUDGET),
+        }
+    }
+
     /// A run that ended in the region's own activation.
     pub const fn own(exit: LaneExit) -> Self {
         Self {
             exit,
             nested: false,
+            backedges: 0,
         }
     }
 

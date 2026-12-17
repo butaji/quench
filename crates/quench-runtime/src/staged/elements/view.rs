@@ -9,6 +9,32 @@ use super::write::{replace_element, replace_uncounted_element};
 use super::*;
 use crate::staged::{ArenaStage};
 
+/// The evidence available at the view's entry. A known tagged run may have
+/// a dynamic origin. A checked header supplies both facts from the same word.
+#[derive(Clone, Copy)]
+pub enum DenseEncoding<W> {
+    Tagged(Option<W>),
+    Header(W),
+}
+
+impl<W: Copy> DenseEncoding<W> {
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    fn origin<S: Stage<Word = W>>(self, stage: &mut S) -> Option<W> {
+        match self {
+            Self::Tagged(origin) => origin,
+            Self::Header(header) => Some(header_origin(stage, header)),
+        }
+    }
+
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(crate) fn double<S: Stage<Word = W>>(self, stage: &mut S) -> Option<W> {
+        match self {
+            Self::Tagged(_) => None,
+            Self::Header(header) => Some(stage.and_imm(header, u64::from(crate::heap::DOUBLE_LEN))),
+        }
+    }
+}
+
 /// A dense array's backing as an access reads it, once proved: its first value and its length,
 /// in one width.
 #[derive(Clone, Copy)]
@@ -22,24 +48,17 @@ pub struct DenseView<W> {
     /// Whether the access's index is proved below `length` (a range proof,
     /// `lane_region::int_ranges`), so only the hole test remains.
     pub within: bool,
-    /// The backing's double flag (`heap::DOUBLE_LEN` of its length word), nonzero for a double
-    /// backing, where the view's proof admitted one (`prove_view`): each access then takes the
-    /// backing's form. `None` where the proof admitted a wide backing alone (a loop's hoisted
-    /// view, a loop entry's).
-    pub double: Option<W>,
+    pub encoding: DenseEncoding<W>,
     /// Whether the backing counts no others for this view (`OTHERS_UNKNOWN`, as a loop's hoisted
     /// writable view holds it: `emit_dense_array_uncounted`), so a store through it writes the
     /// element alone (`replace_uncounted_element`). A view proved by a store's own check keeps the
     /// count, `false`.
     pub uncounted: bool,
-    /// Logical element origin (`0` for 0-based arrays, `1` for 1-based Lua arrays) when this view
-    /// shifts indices (`index - origin`); `None` when no origin offset applies.
-    pub origin: Option<W>,
 }
 
 /// The view of `base`'s indexed store (`indexed_backing`: a direct array among the array records,
 /// or a direct object), writable where `writable`
-/// (`writable_array_backing`, `object_writable_header`), of a wide or a double backing (`DenseView::double`): `None` (leaving at `miss`)
+/// (`writable_array_backing`, `object_writable_header`), of a wide or a double backing (`DenseView::encoding`): `None` (leaving at `miss`)
 /// for any other value or a narrow backing. A writable view reads no integrity bit: the caller
 /// holds the ordinary-elements proof of `base` (`Heap::holds_ordinary_elements`), or checks it.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -80,21 +99,21 @@ pub fn live_view<S: ArenaStage<Cond = bool, Miss = ()>>(
 
 /// Both indexed objects and direct arrays supply this same flagged backing.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-fn from_backing<S: Stage>(
+pub(super) fn from_backing<S: Stage>(
     stage: &mut S,
     values: S::Word,
-    length: S::Word,
+    header: S::Word,
     miss: S::Miss,
 ) -> Option<DenseView<S::Word>> {
-    let (length, double, origin) = wide_or_double(stage, length, miss)?;
+    check_width(stage, header, miss)?;
+    let length = header_count(stage, header);
     Some(DenseView {
         values,
         length,
         packed: false,
         within: false,
-        double: Some(double),
+        encoding: DenseEncoding::Header(header),
         uncounted: false,
-        origin: Some(origin),
     })
 }
 
@@ -116,8 +135,15 @@ fn writable_indexed_header<S: ArenaStage>(
     )
 }
 
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn check_width<S: Stage>(stage: &mut S, header: S::Word, miss: S::Miss) -> Option<()> {
+    let rejected = stage.and_imm(header, u64::from(crate::heap::NARROW_LEN));
+    let unnarrow = stage.eq_imm(rejected, 0u32);
+    stage.guard(unnarrow, miss)
+}
+
 /// A backing's flagged length word (`ENCODED_LEN`) as a view reads it: the count, the double flag
-/// (`DenseView::double`), and the 1-based origin bit (`0` or `1`); `None` (leaving at `miss`) for
+/// (`DenseView::encoding`), and the 1-based origin bit (`0` or `1`); `None` (leaving at `miss`) for
 /// a narrow backing, whose decode only the interpreter's and the b-jit's reads make
 /// (`any_backing_element`, `record_element`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -126,10 +152,8 @@ pub(super) fn wide_or_double<S: Stage>(
     length: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word, S::Word)> {
-    use crate::heap::{DOUBLE_LEN, NARROW_LEN};
-    let rejected = stage.and_imm(length, u64::from(NARROW_LEN));
-    let unnarrow = stage.eq_imm(rejected, 0u32);
-    stage.guard(unnarrow, miss)?;
+    use crate::heap::DOUBLE_LEN;
+    check_width(stage, length, miss)?;
     let (count, origin) = length_and_origin(stage, length);
     let double = stage.and_imm(length, u64::from(DOUBLE_LEN));
     Some((count, double, origin))
@@ -145,7 +169,7 @@ pub(crate) fn read_element<S: Stage>(
     index: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let slot = match view.origin {
+    let slot = match view.encoding.origin(stage) {
         Some(origin) => stage.sub(index, origin),
         None => index,
     };
@@ -156,16 +180,17 @@ pub(crate) fn read_element<S: Stage>(
     if !view.packed {
         guard_present(stage, word, miss)?;
     }
-    let Some(flag) = view.double else { return Some(word) };
+    let DenseEncoding::Header(header) = view.encoding else { return Some(word) };
     if view.packed {
         // A packed consumer rejects a tagged hole itself. Boxing would
         // erase the sentinel, so double reads must reject it first.
+        let flag = stage.and_imm(header, u64::from(crate::heap::DOUBLE_LEN));
         let tagged = stage.eq_imm(flag, 0u32);
         let present = stage.ne_imm(word, crate::Value::DELETED.to_bits());
         let allowed = stage.any(tagged, present);
         stage.guard(allowed, miss)?;
     }
-    Some(decode_word(stage, word, flag, view.origin))
+    Some(decode_word(stage, word, header))
 }
 
 /// Replaces the present element `index` of `view` with `value`, which the caller proved needs
@@ -196,7 +221,7 @@ pub(crate) fn replace_with<S: super::super::NumericStage>(
     miss: S::Miss,
     hole: impl FnOnce(&mut S) -> Option<()>,
 ) -> Option<()> {
-    let slot = match view.origin {
+    let slot = match view.encoding.origin(stage) {
         Some(origin) => {
             let zero_origin = stage.eq_imm(origin, 0u32);
             let defined = stage.ne_imm(value, crate::Value::UNDEFINED.to_bits());
@@ -206,7 +231,7 @@ pub(crate) fn replace_with<S: super::super::NumericStage>(
         }
         None => index,
     };
-    let Some(flag) = view.double else {
+    let Some(flag) = view.encoding.double(stage) else {
         return replace_wide(stage, view, slot, value, miss, hole);
     };
     let double = stage.ne_imm(flag, 0u32);
@@ -266,7 +291,7 @@ fn replace_double<S: super::super::NumericStage>(
     miss: S::Miss,
 ) -> Option<()> {
     let (double, int) = super::super::value::number_classes(stage, value);
-    let number = match view.origin {
+    let number = match view.encoding.origin(stage) {
         Some(origin) => {
             let zero_origin = stage.eq_imm(origin, 0u32);
             let allow_int = stage.both(int, zero_origin);

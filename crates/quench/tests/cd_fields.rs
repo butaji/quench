@@ -2583,3 +2583,208 @@ fn private_child_identity_survives_explicit_initialization() {
     assert!(storage.word_held(parent, storage_key));
     assert!(storage.word_held(child, n));
 }
+
+#[test]
+fn unused_index_and_fused_field_return_have_distinct_read_points() {
+    use quench_runtime::{
+        bytecode::Op,
+        staged::{
+            abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program,
+            abstract_stage::Abstract, program_set::ProgramSet,
+        },
+    };
+    let source = include_str!("../../../quench-bench/primitives/cd/call_unused_read.js");
+    let program = Engine::specialize_module(source, "unused.mjs").unwrap();
+    let set = ProgramSet::new(vec![&program]).unwrap();
+    let mut stage = Abstract::default();
+    stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+    let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+    let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+    let body = solved[2].as_ref().unwrap();
+    let f = program.function(body.source as usize);
+    let pc = f.instructions().position(|i| i.op() == Op::GetIndex).unwrap();
+    assert!(matches!(body.before[pc].as_ref().unwrap().effect, Some(Effect::Virtual)));
+
+    let (pc, ins) = f.instructions().enumerate()
+        .find(|(_, i)| i.op() == Op::GetField && i.returns_from_frame()).unwrap();
+    let row = body.before[pc].as_ref().unwrap();
+    let dst = ins.result_register();
+    assert_ne!(row.slots[dst.index()].ty, body.returned.ty);
+    assert_eq!(row.read_slot(dst), Some(body.returned));
+    assert_eq!(row.read_slot(ins.register_b()), Some(row.slots[ins.register_b().index()]));
+}
+
+#[test]
+fn replacement_write_is_live_for_element_and_border_reads() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program,
+        abstract_stage::Abstract, program_set::ProgramSet,
+    };
+
+    let source = include_str!("../../../quench-bench/primitives/cd/call_fill.lua");
+    for (result, unused) in [("v.last", true), ("v.storage[1]", false), ("#v.storage", false)] {
+        let text = source.replace("return v.last;", &format!("return {result};"));
+        let program = compiler::compile_chunk(text.as_bytes(), "fill.lua").unwrap();
+        let mut stage = Abstract::bare_host(&LuaHost::new("fill.lua", Vec::new()), "_G");
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+        let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+        let body = solved[2].as_ref().unwrap();
+        let pc = program.function(body.source as usize).instructions()
+            .position(|ins| ins.op() == Op::SetIndex).unwrap();
+        let effect = body.before[pc].as_ref().unwrap().effect;
+        assert_eq!(matches!(effect, Some(Effect::Virtual)), unused, "{result}");
+    }
+}
+
+#[test]
+fn private_copy_retires_both_cells_only_without_a_reader() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program,
+        abstract_stage::Abstract, program_set::ProgramSet,
+    };
+
+    for (js, lua) in [
+        (include_str!("../../../quench-bench/primitives/cd/call_copy.js"),
+         include_str!("../../../quench-bench/primitives/cd/call_copy.lua")),
+        (include_str!("../../../quench-bench/primitives/cd/call_copy_loop.js"),
+         include_str!("../../../quench-bench/primitives/cd/call_copy_loop.lua")),
+    ] {
+        for (result, unused) in [("v.last", true), ("v.storage[1]", false)] {
+            let change = |src: &str| src.replace("return v.last;", &format!("return {result};"));
+            let js = change(js);
+            let lua = change(lua);
+            let mut stage = Abstract::default();
+            stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+            for (program, mut stage) in [
+                (Engine::specialize_module(&js, "copy.mjs").unwrap(), stage),
+                (compiler::compile_chunk(lua.as_bytes(), "copy.lua").unwrap(),
+                    Abstract::bare_host(&LuaHost::new("copy.lua", Vec::new()), "_G")),
+            ] {
+                let set = ProgramSet::new(vec![&program]).unwrap();
+                let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+                let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+                let body = solved[2].as_ref().unwrap();
+                let f = program.function(body.source as usize);
+                for op in [Op::GetIndex, Op::SetIndex] {
+                    let pc = f.instructions().position(|ins| ins.op() == op).unwrap();
+                    let effect = body.before[pc].as_ref().unwrap().effect;
+                    assert_eq!(matches!(effect, Some(Effect::Virtual)), unused, "{op:?} {result}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn argument_counter_survives_only_independent_loop_effects() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Slot}, abstract_program,
+        abstract_stage::Abstract, program_set::ProgramSet,
+    };
+
+    let src = include_str!("../../../quench-bench/primitives/cd/call_copy_advance.lua");
+    for (statement, preserved) in [
+        ("b[i]=v.storage[i];", true),
+        ("b[i]=17;", true),
+        ("local t=v; t.last=31;", false),
+        ("if i==2 then v.last=42 end;", false),
+    ] {
+        let text = src.replace("b[i]=v.storage[i];", statement);
+        let program = compiler::compile_chunk(text.as_bytes(), "advance.lua").unwrap();
+        let mut stage = Abstract::bare_host(&LuaHost::new("advance.lua", Vec::new()), "_G");
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+        let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+        let body = solved[2].as_ref().unwrap();
+        let (pc, add) = program.function(body.source as usize).instructions().enumerate()
+            .filter(|(_, ins)| ins.op() == Op::Binary).last().unwrap();
+        let input = body.before[pc].as_ref().unwrap().slots[add.register_b().index()];
+        let bounds = input.ty.int_range().map(|r| (r.min, r.max));
+        assert_eq!(bounds == Some((4, 6)), preserved, "{statement} {bounds:?}");
+    }
+}
+
+#[test]
+fn append_index_requires_a_preserved_argument_through_the_backedge() {
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Slot}, abstract_program,
+        abstract_stage::Abstract, program_set::ProgramSet,
+    };
+
+    let src = include_str!("../../../quench-bench/primitives/cd/call_copy_append.js");
+    for (statement, preserved) in [
+        ("b[i]=v.storage[i];", true),
+        ("let t=v; t.last=31;", false),
+        ("if(i===2)v.last=42;", false),
+    ] {
+        let text = src.replace("b[i]=v.storage[i];", statement);
+        let program = Engine::specialize_module(&text, "append.mjs").unwrap();
+        let mut stage = Abstract::default();
+        stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+        let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+        let body = solved[2].as_ref().unwrap();
+        let (pc, write) = program.function(body.source as usize).instructions().enumerate()
+            .filter(|(_, ins)| ins.op() == Op::SetIndex).last().unwrap();
+        let input = body.before[pc].as_ref().unwrap().slots[write.register_c().index()];
+        let bounds = input.ty.int_range().map(|r| (r.min, r.max));
+        assert_eq!(bounds == Some((4, 6)), preserved, "{statement} {bounds:?}");
+    }
+}
+
+#[test]
+fn last_write_requires_an_uninterrupted_inverse_step() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program,
+        abstract_stage::Abstract, program_set::ProgramSet,
+    };
+
+    let js = include_str!("../../../quench-bench/primitives/cd/call_copy_readback.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/call_copy_readback.lua");
+    for (pattern, replacement, forwarded) in [
+        ("add(v,17)", "add(v,n+17)", true),
+        ("add(v,17)", "add(v,n+2147483644)", false),
+        ("17", "31", true),
+        ("v.last-1", "v.last-2", false),
+        ("v.last+1", "v.last+2", false),
+        ("add(v,17)", "add(v,17); v.storage[v.last-1]=29", false),
+        ("add(v,17)", "add(v,17); v.storage=alloc(9)", false),
+    ] {
+        let mut stage = Abstract::default();
+        stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+        for (program, mut stage) in [
+            (Engine::specialize_module(&js.replace(pattern, replacement), "readback.mjs").unwrap(), stage),
+            (compiler::compile_chunk(lua.replace(pattern, replacement).as_bytes(), "readback.lua").unwrap(),
+                Abstract::bare_host(&LuaHost::new("readback.lua", Vec::new()), "_G")),
+        ] {
+            let set = ProgramSet::new(vec![&program]).unwrap();
+            let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+            let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+            let body = solved[0].as_ref().unwrap();
+            let (pc, _) = program.function(0).instructions().enumerate()
+                .filter(|(_, ins)| ins.op() == Op::GetIndex).last().unwrap();
+            let effect = body.before[pc].as_ref().unwrap().effect;
+            if replacement == "add(v,n+17)" {
+                assert!(matches!(effect, Some(Effect::Alias(_))), "{effect:?}");
+                assert!(matches!(body.before[pc - 1].as_ref().unwrap().effect, Some(Effect::Sum(_))));
+            } else if forwarded {
+                assert!(matches!(effect, Some(Effect::Constant(v)) if v.as_int() == Some(31)), "{effect:?}");
+            } else {
+                assert!(!matches!(effect, Some(Effect::Sum(_)))
+                    && !matches!(effect, Some(Effect::Constant(v)) if v.as_int() == Some(17)),
+                    "{replacement} {effect:?}");
+            }
+        }
+    }
+}

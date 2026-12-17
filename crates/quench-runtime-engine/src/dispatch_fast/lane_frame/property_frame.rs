@@ -380,9 +380,8 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for L
             length: length as u64,
             packed: false,
             within: false,
-            double: None,
             uncounted: false,
-            origin: Some(u64::from(origin)),
+            encoding: quench_runtime::staged::elements::DenseEncoding::Tagged(Some(u64::from(origin))),
         })
     }
 

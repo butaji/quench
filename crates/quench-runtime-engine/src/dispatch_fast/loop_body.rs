@@ -219,6 +219,7 @@ fn run_loop_body(
     let run = crate::compiled::RegionRun {
         exit,
         nested: vm.lane_stack.native_depth() != 0,
+        backedges: 0,
     };
     let resume = if run.entered_nothing() {
         LaneExit::At(site.header as usize)

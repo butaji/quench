@@ -73,16 +73,6 @@ pub(crate) fn tagged_place<const P: u8, const H: u8>(s: &S) -> u64 {
     }
 }
 
-/// The tagged word of a Number operand a store writes.
-#[inline]
-pub(crate) fn number_word<const P: u8, const H: u8>(s: &S) -> Option<u64> {
-    let word = tagged_place::<P, H>(s);
-    if P == MEM && !(value::is_kind(&mut stage(), word, value::Kind::Int32) || value::is_kind(&mut stage(), word, value::Kind::Double)) {
-        return None;
-    }
-    Some(word)
-}
-
 /// Writes the int32 in the low half of `value` to the destination.
 #[inline]
 fn put_int<const D: u8>(s: &mut S, value: u64) {
@@ -135,20 +125,6 @@ pub(crate) fn deliver<const D: u8>(mut s: S, word: u64) -> Out {
     }
 }
 
-/// `deliver` of a `word` the fact store proved a Number (an int word or a double, `ic_rows::known_get`): a
-/// pinned double takes it with no tag test and no exit, an int word converted; any other place as `deliver`.
-#[inline(always)]
-pub(crate) fn deliver_number<const D: u8>(mut s: S, word: u64) -> Out {
-    match D {
-        PINF.. => {
-            let bits = if is_double_bits(word) { word } else { widen(word) };
-            s.f[(D - PINF) as usize] = f64::from_bits(bits);
-            Out::Next(s)
-        }
-        _ => deliver::<D>(s, word),
-    }
-}
-
 /// The row's outcome for the staged step `step` over `frame`: `next` where the step produced its word
 /// and every result fit its place, else the row leaves with the state as it was.
 #[inline(always)]
@@ -175,44 +151,6 @@ pub(crate) fn finish<V: View>(frame: Places<V>, done: bool) -> Out {
 #[cfg(not(stencil_linear))]
 pub(crate) fn finish_fast<V: View>(frame: Places<V>, done: bool) -> Out {
     hop(finish(frame, done))
-}
-
-/// The outcome of a chained row's staged step over its frame `s`: a value continues through `hit` (the row's delivery),
-/// and a chained row's hit skips the site's other entries (TAKEN); a leave continues at the site's next entry where the
-/// row is chained (NEXT), else leaves through EXIT0 with nothing written.
-#[inline(always)]
-#[cfg(not(stencil_linear))]
-pub(crate) fn finish_chained<const CHAINED: bool>(
-    s: S,
-    step: Step<u64, ()>,
-    hit: impl FnOnce(S, u64) -> Out,
-) -> Out {
-    match step {
-        Step::Value(word) => match hit(s, word) {
-            Out::Next(s) if CHAINED => Out::Taken(s),
-            other => other,
-        },
-        _ if CHAINED => Out::Next(s),
-        _ => Out::Exit(s),
-    }
-}
-
-/// The receiver is an ordinary memory operand in the last hole of a read.
-#[inline(always)]
-pub(crate) fn site_object(s: &S) -> u64 {
-    read_place::<MEM, LAST_HOLE>(s)
-}
-
-/// Four site facts occupy every hole after the destination (`ReadFrame::bind`).
-#[inline(always)]
-pub(crate) fn packed_site_object(s: &S) -> u64 {
-    word_at(s.frame, (hole64::<0>() >> SITE_OBJECT_AT) as usize)
-}
-
-/// The object word of a row whose receiver is its first operand: the frame slot at hole 0 (a store's or a proof's).
-#[inline(always)]
-pub(crate) fn operand_object(s: &S) -> u64 {
-    word_at(s.frame, hole::<0>())
 }
 
 /// Writes `value`, held in `rep`, to the destination; false where the place cannot hold it.

@@ -382,3 +382,22 @@ fn number_proofs_follow_the_consuming_rows() {
         assert!(reads(fields.join(number)));
     }
 }
+
+#[test]
+fn only_heap_shards_bind_cache_receivers() {
+    use super::library::{ADD, FIELD_ROW, IC_GET_ROW, STAGED_FIRST, TYPED_INDEX_ROW};
+    let selection = Selection::new(&mut Sources::new());
+    let root = manifest_dir().join(SOURCE);
+    let paths = ["ic_rows.rs", "places_property.rs", "site_rows.rs"];
+    let (common, tail) = selection.split(paths.map(|file| root.with_file_name(file)).into());
+    assert!(common.is_empty());
+    let other = Family::number(ADD)
+        .join(Family::heap(TYPED_INDEX_ROW))
+        .join(Family::heap(STAGED_FIRST));
+    assert!(selection.project(other, &tail).is_empty());
+    for kind in [IC_GET_ROW, FIELD_ROW] {
+        let heap = Family::heap(kind);
+        assert_eq!(selection.project(heap, &tail), tail.iter().collect());
+        assert_eq!(selection.project(other.join(heap), &tail), tail.iter().collect());
+    }
+}

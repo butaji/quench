@@ -54,7 +54,7 @@ fn async_promoted_locals_are_validated() {
                 && function
                     .header()
                     .name
-                    .is_some_and(|atom| &program.atoms[atom as usize] == name)
+                    .is_some_and(|atom| &program.atoms[atom.index()] == name)
         })
     };
     assert!(promoted("trailing"));

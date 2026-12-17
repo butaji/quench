@@ -6,11 +6,11 @@
 use crate::stage::{StencilStage, stage_site};
 use crate::staged::{Step, stencil_rows::step_field_read_of};
 use crate::bytecode::{FieldBase, FieldLookup, Register};
-use crate::codes::{CHAIN_SECOND_AT, HELD_LINK_AT};
+use crate::codes::{CHAIN_SECOND_AT, HELD_LINK_AT, MEM};
 use crate::layout::{
     CONTEXT_THIS, JS_STEP_FIELD_ENTRIES, JS_STEP_LOOP_ENTRY,
 };
-use crate::places::{DEST, LEFT, Places, View, site_object};
+use crate::places::{DEST, LEFT, Places, View, read_place};
 use crate::staged::ic::IcOp;
 use crate::staged::object::direct_object_record;
 use crate::staged::property::{self, Owner, PlanSource, PrototypeProof, ReadPlan, StorePlan};
@@ -19,8 +19,14 @@ use crate::staged::{ArenaStage, Concrete, PropertyFrame, Stage, entry};
 use quench_edge::id::ShapeId;
 use crate::typed_ir::Rep;
 use crate::words::{
-    HOLE_A, HOLE_B, S, context_word, hole64, is_int_bits, payload, word_at,
+    HOLE_A, HOLE_B, LAST_HOLE, S, context_word, hole64, is_int_bits, payload, word_at,
 };
+
+/// The receiver is an ordinary memory operand in the last hole of a read.
+#[inline(always)]
+pub(crate) fn site_object(s: &S) -> u64 {
+    read_place::<MEM, LAST_HOLE>(s)
+}
 
 /// The VM callout a row's property frame answers beside its plan.
 #[derive(Clone, Copy)]

@@ -13,7 +13,7 @@ pub enum Ending {
 }
 
 impl Ending {
-    /// The row of a backward jump: a loop region counts the edge in its entry record
+    /// The row of a backward jump: a loop region counts the edge in its activation
     /// (`JumpPoll`); a function body has no such record, so it only polls (`JumpWatch`).
     /// The one place a poll row is chosen, so no body can reach the counting one.
     pub fn poll(self) -> Kind {
@@ -24,7 +24,7 @@ impl Ending {
     }
 
     /// The row a conditional branch back runs first (`function::preludes`): the poll alone, which a loop region's
-    /// also counts the edge with in its entry record (`PollCount`), as its `poll` jump does.
+    /// also counts the edge with in its activation (`PollCount`), as its `poll` jump does.
     pub fn watch(self) -> Kind {
         match self {
             Self::Region => Kind::PollCount,

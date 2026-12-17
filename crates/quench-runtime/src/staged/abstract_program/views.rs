@@ -26,6 +26,16 @@ pub(super) fn objects(stage: &Abstract, slot: Slot) -> Option<&[Site]> {
     (!sites.is_empty() && slot.ty == Type::language(crate::ValueType::Object)).then_some(sites)
 }
 
+/// A private indexed access is ordinary only if every possible receiver
+/// has plain lookup semantics. A join need not identify a unique record.
+pub(super) fn plain_indexed(stage: &Abstract, slot: Slot) -> Option<&[Site]> {
+    let sites = objects(stage, slot)?;
+    for &site in sites {
+        stage.plain_indexed_literal(site)?;
+    }
+    Some(sites)
+}
+
 pub(super) fn single(stage: &Abstract, slot: Slot) -> Option<Site> {
     let &[site] = objects(stage, slot)? else { return None };
     Some(site)

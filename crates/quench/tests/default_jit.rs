@@ -533,3 +533,35 @@ fn named_first_write_keeps_method_calls_and_sequence_updates_live() {
         }
     }
 }
+
+/// The long run exhausts multiple region budgets. New activations then
+/// finish at and just past a budget boundary without replaying a step.
+#[test]
+#[cfg(all(feature = "jit", target_arch = "x86_64"))]
+fn region_budget_exits_preserve_completed_iterations() {
+    for (fixture, expected) in [
+        ("region_budget.lua", "3500001\t1048576\t1048577\n"),
+        ("region_budget.js", "3500001 1048576 1048577\n"),
+    ] {
+        for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+            let (output, events) = fixture_events(flag, fixture);
+            assert_eq!(output, expected.as_bytes(), "{fixture} {flag:?}");
+            if flag == Some("--b-jit") {
+                let [_, _, entered, left, _] = events;
+                assert!(entered > 0 && left > 0, "{fixture} {events:?}");
+            }
+        }
+    }
+}
+
+/// Reuse the same indexed reads across a change of encoding and a hole.
+/// One-based doubles keep their float subtype, and both origins preserve negative zero.
+#[test]
+fn dense_reads_follow_the_current_encoding() {
+    for fixture in ["dense_encoding.lua", "dense_encoding.js"] {
+        for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+            let (output, _) = fixture_events(flag, fixture);
+            assert_eq!(output, b"30000\n30000\n30000\n", "{fixture} {flag:?}");
+        }
+    }
+}

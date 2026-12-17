@@ -102,6 +102,46 @@ pub struct CollectionHead<O, E> {
     pub entries: E,
 }
 
+/// The private countdown of one region activation. A successful poll
+/// charges one edge. The first overdraw leaves the row immediately.
+#[repr(transparent)]
+#[derive(Clone, Copy, Default)]
+pub struct BackedgeBudget(i32);
+
+impl BackedgeBudget {
+    pub const fn new(limit: i32) -> Self {
+        assert!(limit >= 0);
+        Self(limit)
+    }
+
+    #[inline(always)]
+    pub fn spend(&mut self) -> Option<()> {
+        self.0 = self.0.wrapping_sub(1);
+        (self.0 >= 0).then_some(())
+    }
+
+    /// The final debit that requests a leave counts as an attempt too.
+    pub fn debits_since(self, initial: Self) -> u32 {
+        initial.0.abs_diff(self.0)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn edge_budget_belongs_to_one_activation() {
+    let initial = BackedgeBudget::new(2);
+    let mut outer = initial;
+    assert_eq!(outer.spend(), Some(()));
+    let mut nested = initial;
+    assert_eq!(nested.spend(), Some(()));
+    assert_eq!(nested.spend(), Some(()));
+    assert_eq!(nested.spend(), None);
+    assert_eq!(nested.debits_since(initial), 3);
+    assert_eq!(outer.debits_since(initial), 1);
+    assert_eq!(outer.spend(), Some(()));
+    assert_eq!(outer.debits_since(initial), 2);
+}
+
 /// The ABI prefix of a compiled function's call context (`vm::crate::vm::engine_types::CallContext`): every field up
 /// to and including `adapter_payload`, in order, which generated code loads by offset. The runtime embeds
 /// it as the first field `head` of `CallContext`, with `Deref`/`DerefMut`. Its non-word fields are
@@ -139,6 +179,8 @@ pub struct CallContextHead<E, C, T, D, P, R> {
     pub compiled: *const C,
     /// The program of the code running (the VM's; compiled code never reads it).
     pub program: P,
+    /// Fills the four bytes between the program id and the next pointer.
+    pub backedges: BackedgeBudget,
     /// Number of Wasm-to-host callouts made by this native invocation.
     pub import_callouts: *mut u64,
     /// Number of direct known calls that had to use the VM fallback.

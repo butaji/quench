@@ -11,8 +11,6 @@ pub(super) fn compile_shards(
     aliases: &Aliases,
     keep: &mut Retained,
 ) -> (Rows, Counts) {
-    // `QUENCH_STENCIL_WORKERS` caps the rustc processes on a box whose memory, not its cores, bounds them.
-    // Unset, one worker per core that the box's available memory holds a shard's rustc for (`SHARD_MEMORY`).
     let parallelism = worker_count();
     let pending = SharedPlan::restore(jobs);
     // The shards likely to compile first (no object under the key of their last run), heaviest first so the longest
@@ -72,7 +70,7 @@ fn compile_in_workers<'a>(
 }
 
 /// The rustc processes to run at once: `QUENCH_STENCIL_WORKERS` when it is set, else one per core
-/// the box's available memory holds a shard's rustc for (`SHARD_MEMORY`).
+/// that fits a discovery pass.
 fn worker_count() -> usize {
     env::var("QUENCH_STENCIL_WORKERS")
         .ok()
@@ -138,33 +136,20 @@ fn compile(job: &Shard, stamp: &Resolved, parallelism: usize) -> PathBuf {
     if copy_from_cache(shared.as_ref(), &building, &object) {
         return object;
     }
-    let peak_file = job.stem.with_extension("peak");
-    let need = shard_memory_need(&peak_file);
-    let peak = AtomicU64::new(0);
-    let run = |permit| compile_once(job, &units, &peak, permit, parallelism);
-    let output = run_with_retries(shard, need, &run, &peak);
+    let output = Pass::OBJECT.run(&job.stem, shard, |permit, peak| {
+        compile_once(job, &units, peak, permit, parallelism)
+    });
     assert!(
         output.status.success(),
         "rustc failed on {SOURCE} (shard {shard}): {}",
         output.status
     );
-    let _ = fs::write(&peak_file, peak.load(Ordering::Relaxed).to_string());
     pack_objects(&units, &building);
     fs::rename(&building, &object).unwrap();
     if let Some(shared) = &shared {
         publish(out, &[shared], |path| fs::copy(&object, path).map(drop));
     }
     object
-}
-
-/// The memory a shard's compile needs: its own peak from its last compile (`peak_file`), with
-/// slack, else `SHARD_MEMORY`. Shard 0 peaks well past the estimate, and a compile started on the
-/// estimate beside the engine's rustc (~9 GB) was killed three times.
-pub(super) fn shard_memory_need(peak_file: &Path) -> u64 {
-    fs::read_to_string(peak_file)
-        .ok()
-        .and_then(|peak| peak.trim().parse::<u64>().ok())
-        .map_or(SHARD_MEMORY, |peak| peak + peak / PEAK_SLACK_DIVISOR)
 }
 
 /// Moves the shared cache's object for `shared` to `object` through `building`, if the cache has it; false otherwise.

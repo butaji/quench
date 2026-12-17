@@ -65,9 +65,8 @@ fn a_span_checks_the_full_key_before_addressing_either_origin() {
             length: values.len() as u64,
             packed: false,
             within: false,
-            double: None,
             uncounted: false,
-            origin: Some(origin as u64),
+            encoding: DenseEncoding::Tagged(Some(origin as u64)),
         };
         for key in span_keys() {
             let expected = key.as_int()
@@ -140,9 +139,8 @@ fn a_packed_view_reads_a_hole_as_the_value_its_consumer_rejects_and_still_leaves
         length: elements.len() as u64,
         packed,
         within: false,
-        double: None,
         uncounted: false,
-        origin: None,
+        encoding: DenseEncoding::Tagged(None),
     };
     let read = |packed, index| {
         read_element(
@@ -168,9 +166,8 @@ fn double_view(words: &mut [u64]) -> DenseView<u64> {
         length: 3,
         packed: true,
         within: false,
-        double: Some(u64::from(crate::heap::DOUBLE_LEN)),
+        encoding: DenseEncoding::Header(u64::from(crate::heap::DOUBLE_LEN)),
         uncounted: false,
-        origin: None,
     }
 }
 
@@ -182,9 +179,8 @@ fn dense_read_shares_the_load_before_decoding() {
         length: trace.constant(2),
         packed: false,
         within: false,
-        double: Some(trace.constant(0)),
+        encoding: DenseEncoding::Header(trace.constant(0)),
         uncounted: false,
-        origin: Some(trace.constant(0)),
     };
     let index = trace.constant(1);
     read_element(&mut trace, view, index, ()).unwrap();
@@ -200,18 +196,19 @@ fn dense_read_shares_the_load_before_decoding() {
 fn dense_views_preserve_holes_and_numeric_origin() {
     let hole = Value::DELETED.to_bits();
     let raw = 3.0_f64.to_bits();
-    let mut words = [raw, hole, (-0.0_f64).to_bits()];
+    let words = [raw, hole, (-0.0_f64).to_bits()];
     for origin in [0, 1] {
         for packed in [false, true] {
             for within in [false, true] {
                 for double in [false, true] {
-                    let view = DenseView {
-                        packed,
-                        within,
-                        origin: Some(origin),
-                        double: Some(if double { u64::from(crate::heap::DOUBLE_LEN) } else { 0 }),
-                        ..double_view(&mut words)
-                    };
+                    let header = 3 | (origin << crate::heap::Origin::header_shift())
+                        | if double { u64::from(crate::heap::DOUBLE_LEN) } else { 0 };
+                    let mut view = from_backing(
+                        &mut Concrete::new(), words.as_ptr() as u64, header, (),
+                    ).unwrap();
+                    view.packed = packed;
+                    view.within = within;
+                    assert_eq!(view.length, 3);
                     let read = |i| read_element(&mut Concrete::new(), view, i, ());
                     let first = if double && origin == 0 { Value::integer(3).to_bits() } else { raw };
                     assert_eq!(read(origin), Some(first));

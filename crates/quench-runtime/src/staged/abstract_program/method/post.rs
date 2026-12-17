@@ -7,7 +7,7 @@ use crate::staged::program_set::ProgramSet;
 #[derive(Clone, Default, PartialEq)]
 pub(in crate::staged::abstract_program) struct Summary {
     update: Option<Update>,
-    pub(super) first: Option<super::elements::FirstWrite>,
+    pub(super) writes: Option<super::elements::Writes>,
 }
 
 impl Calls {
@@ -15,7 +15,7 @@ impl Calls {
         if !stage.closed() || set.programs().count() != 1 { return }
         let next = Summary {
             update: self.receiver_update(stage, set, body),
-            first: super::elements::FirstWrite::prove(self, stage, set, body),
+            writes: super::elements::Writes::prove(self, stage, set, body),
         };
         if self.updates[id] != next {
             self.updates[id] = next;

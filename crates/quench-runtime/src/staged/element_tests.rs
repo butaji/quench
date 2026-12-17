@@ -213,8 +213,7 @@ fn write_span(proofs: &crate::heap::ArrayStorageProofs, array: Value) -> element
     elements::DenseView {
         values: values.as_ptr() as u64,
         length: length as u64,
-        origin: Some(origin.into()),
-        double: None,
+        encoding: elements::DenseEncoding::Tagged(Some(origin.into())),
         uncounted: false,
         within: false,
         packed: false,

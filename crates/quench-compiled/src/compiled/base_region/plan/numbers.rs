@@ -62,11 +62,8 @@ pub(super) fn number_holes(
 /// process-wide attention byte, which a poll reads first (hole 3), so its common case is one byte load.
 pub(in crate::compiled::base_region) fn poll_holes() -> [u64; 4] {
     let interrupt = std::mem::offset_of!(super::super::super::CallContext, head.interrupt) as u64;
-    let counter = [
-        std::mem::offset_of!(super::super::super::CallContext, head.adapter_payload) as u64,
-        std::mem::offset_of!(super::super::super::JsStepDispatch, head.loop_entry) as u64,
-    ];
-    [interrupt, counter[0], counter[1], quench_runtime::execution_interrupt::attention_address()]
+    let budget = std::mem::offset_of!(super::super::super::CallContext, head.backedges) as u64;
+    [interrupt, budget, 0, quench_runtime::execution_interrupt::attention_address()]
 }
 
 /// The run of a string `+` site (`Variant::Concat`) at `pc`: the numeric row `fast` is the fast arm, which takes Number

@@ -343,6 +343,13 @@ impl Store {
     /// Preserving a named field needs a plain integer store. Forwarding
     /// that store into an indexed read additionally needs an exact key.
     pub(in crate::staged) fn integer_write(stage: &Abstract, ins: WideInstruction, row: &Snapshot, child: Option<Self>) -> Option<(Site, Slot)> {
+        let (site, value) = Self::plain_write(stage, ins, row, child)?;
+        value.ty.is_int32().then_some((site, value))
+    }
+
+    /// The key and receiver determine whether assignment runs guest code.
+    /// Dropping an unobserved cell needs no representation for its payload.
+    pub(super) fn plain_write(stage: &Abstract, ins: WideInstruction, row: &Snapshot, child: Option<Self>) -> Option<(Site, Slot)> {
         if !stage.closed() || stage.escaped() || ins.op() != Op::SetIndex || ins.returns_from_frame() { return None }
         let key = row.slots[ins.register_c().index()];
         if !key.ty.is_int32() { return None }
@@ -354,7 +361,23 @@ impl Store {
             }
         };
         stage.plain_indexed_literal(site)?;
-        value.ty.is_int32().then_some((site, value))
+        Some((site, value))
+    }
+
+    /// A single-cell initializer publishes the same buffer on the
+    /// fallthrough edge. The publication itself remains observable.
+    pub(super) fn published_cell(stage: &Abstract, body: &Solved, code: &[WideInstruction], pc: usize) -> Option<Site> {
+        let write = *code.get(pc)?;
+        let publish = *code.get(pc + 1)?;
+        if write.op() != Op::SetIndex || !Self::field_write(publish.op()) || body.leaders.contains(pc + 1) {
+            return None
+        }
+        let Effect::Field { access: Access::Store(src), .. } = body.before[pc + 1].as_ref()?.effect? else { return None };
+        if src != write.register_b() { return None }
+        let row = body.before[pc].as_ref()?;
+        let (site, _) = Self::plain_write(stage, write, row, None)?;
+        super::fresh::exact_int(row.slots[write.register_c().index()])?;
+        Some(site)
     }
 
     pub(super) fn indexed(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot) -> Option<Self> {

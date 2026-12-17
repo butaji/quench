@@ -190,10 +190,7 @@ impl ChildWrite<Slot> {
         let next = rows.get(1)?.as_ref()?;
         let child = next.slots[register.index()];
         if store.register_b() != register { return None }
-        for &site in views::objects(stage, child)? {
-            if site == parent { return None }
-            stage.plain_indexed_literal(site)?;
-        }
+        if views::plain_indexed(stage, child)?.contains(&parent) { return None }
         let (key, constants) = match setup {
             [read, rest @ ..] if read.op() == Op::GetField => {
                 let Effect::Field { base, atom: field, access: Access::Read(dst, _) } = next.effect? else { return None };
@@ -281,6 +278,20 @@ impl ChildWrite<Slot> {
     }
 }
 
+/// A missing element is harmless only when lookup cannot invoke a hook.
+/// The key must already be an integer, so conversion cannot run guest code.
+pub(super) fn plain_read(stage: &Abstract, read: WideInstruction, row: &Snapshot) -> Option<Register> {
+    if !stage.closed() || stage.escaped() || read.op() != Op::GetIndex || read.returns_from_frame() {
+        return None
+    }
+    let Effect::Element { base, write: None, .. } = row.effect? else { return None };
+    let receiver = read.operand_b().register_index()?;
+    let key = read.operand_c().register_index()?;
+    if row.slots[receiver.index()] != base || !row.slots[key.index()].ty.is_int32() { return None }
+    views::plain_indexed(stage, base)?;
+    Some(receiver)
+}
+
 // Keep live operand producers. Only the plain write and dead reads vanish. Whole-object observers and aliases subscribe to the same site.
 #[cold]
 pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, program: &ResidualProgram, context: super::DecodeContext<'_>, solution: &mut super::Solution) {
@@ -312,9 +323,52 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
                 solution.readers.retire_read(parent, atom, (index, pc - 1));
                 continue
             }
-            if pc < 2 { continue }
             let (receiver, cell) = match (read.op(), row.effect) {
+                (Op::GetIndex, Some(Effect::Element { write: None, .. })) => {
+                    let Some(reg) = plain_read(stage, read, row) else { continue };
+                    let Some(dst) = read.defined_register() else { continue };
+                    let next = pc + 1;
+                    if next >= source.code.len() { continue }
+                    if !source.dead_at(program, body.source, next, dst) {
+                        // A joined receiver can make the copy observe its own
+                        // destination. Discharge both rows together only when
+                        // no other reader or later use of the value survives.
+                        let write = source.code[next];
+                        if write.op() != Op::SetIndex || body.leaders.contains(next)
+                            || write.register_a() != dst || next + 1 >= source.code.len()
+                            || !source.dead_at(program, body.source, next + 1, dst)
+                        { continue }
+                        let Some(target) = body.before[next].as_ref() else { continue };
+                        let Some((site, _)) = Store::plain_write(stage, write, target, None) else { continue };
+                        // The sole reader is itself retiring, even on a back
+                        // edge. Otherwise retain the publication proof.
+                        if !solution.readers.sole_read(site, ELEMENTS, (index, pc))
+                            && (solution.readers.observers(site, ELEMENTS).next().is_some()
+                                || Store::published_cell(stage, body, &source.code, next).is_none())
+                        { continue }
+                        body.before[next].as_mut().unwrap().effect = Some(Effect::Virtual);
+                    }
+                    body.before[pc].as_mut().unwrap().effect = Some(Effect::Virtual);
+                    (reg, ELEMENTS)
+                }
                 (Op::GetIndex, Some(Effect::Constant(_))) => (read.register_b(), ELEMENTS),
+                (Op::GetIndex, Some(Effect::Sum(sum))) => {
+                    // The inverse step has no remaining consumer. Reuse its
+                    // numeric row for the forwarded sum and its temporary
+                    // for the read, preserving the original result register.
+                    let Some(key) = read.operand_c().register_index() else { continue };
+                    let offset = source.code[pc - 1];
+                    if offset.op() != Op::Binary || offset.defined_register() != Some(key)
+                        || body.leaders.contains(pc) || !source.dead_at(program, body.source, pc + 1, key)
+                        || !matches!(body.before[pc - 1].as_ref(), Some(r) if r.effect.is_none()) { continue }
+                    let Some(result) = body.normal_result(pc, read, read.register_a()) else { continue };
+                    if !result.ty.is_int32() { continue }
+                    body.before[pc - 1].as_mut().unwrap().effect = Some(Effect::Sum(sum));
+                    let read_row = body.before[pc].as_mut().unwrap();
+                    read_row.slots[key.index()] = result;
+                    read_row.effect = Some(Effect::Alias(key));
+                    (read.register_b(), ELEMENTS)
+                }
                 (Op::GetIndex, Some(Effect::Alias(src))) if src != read.register_b()
                     && read.operand_c().register_index() == Some(src) => (read.register_b(), ELEMENTS),
                 (Op::GetField, Some(Effect::Constant(_))) => {
@@ -324,12 +378,19 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
                 }
                 _ => continue,
             };
+            let row = body.before[pc].as_ref().unwrap();
             let Some(children) = views::objects(stage, row.slots[receiver.index()]) else { continue };
             if cell != ELEMENTS && !matches!(children, [child] if Store::own_literal(stage, *child, cell).is_some()) { continue }
             for &child in children {
                 solution.readers.retire_read(child, cell, (index, pc));
             }
-            let load = if source.code[pc - 1].op() == Op::LoadConst {
+            if pc < 2 { continue }
+            let load = if pc >= 3 && cell == ELEMENTS && source.code[pc-1].op() == Op::Binary
+                && source.code[pc-2].op() == Op::GetField
+                && (pc-2..pc).all(|at| !crate::staged::meaning_residual::reads_register(source.code[at], receiver)
+                    && !source.code[at].written_registers().any(|r| r == receiver)) {
+                pc - 3
+            } else if source.code[pc - 1].op() == Op::LoadConst {
                 if source.code[pc - 1].defined_register() == Some(receiver) { continue }
                 pc - 2
             } else { pc - 1 };
@@ -458,22 +519,30 @@ enum Coverage {
     Last(Slot),
 }
 
-impl FirstWrite {
+/// A single invocation can establish its final element without proving
+/// that older elements survived a change of storage.
+#[derive(Clone, PartialEq)]
+pub(super) enum Writes {
+    Counted(FirstWrite),
+    Last { parent: Site, field: Atom, key: Atom, value: IndexedValue<Slot, Register>, step: UnitWrites },
+}
+
+impl Writes {
     // Only a single additive update of the same receiver field can
     // extend an initial write to a contiguous prefix.
-    fn progression(set: &crate::staged::program_set::ProgramSet<'_>, body: &Solved, at: usize) -> Option<UnitWrites> {
+    fn progression(set: &crate::staged::program_set::ProgramSet<'_>, body: &Solved, at: usize, end: usize) -> Option<UnitWrites> {
         use crate::staged::{NumberOperation, Operation};
         use crate::vm::operations::CheckedInt32Stage;
         let (program, local) = set.function(body.source);
         let f = program.function(local as usize);
-        if !(4..=5).contains(&body.before.len().checked_sub(at)?) { return None }
+        if !(3..=4).contains(&end.checked_sub(at)?) { return None }
         let [read, arithmetic, write] = [at, at + 1, at + 2].map(|pc| f.instruction_at(pc));
-        if read.op() != Op::GetField || (body.before.len() == at + 5 && f.instruction_at(at + 3).op() != Op::LoadConst)
-            || !matches!(write.op(), Op::SetField | Op::SetThisFieldStrict) { return None }
+        if read.op() != Op::GetField || (end == at + 4 && f.instruction_at(at + 3).op() != Op::LoadConst)
+            || !matches!(write.op(), Op::SetField | Op::SetFieldStrict | Op::SetThisFieldStrict) { return None }
         let crate::bytecode::FieldLookup::Atom { base, .. } = read.field_lookup()? else { return None };
         match (base, write.op()) {
             (crate::bytecode::FieldBase::THIS, Op::SetThisFieldStrict) => {}
-            (_, Op::SetField) if base.register_index()?.index() == 0 && write.register_b().index() == 0 => {}
+            (_, Op::SetField | Op::SetFieldStrict) if base.register_index()?.index() == 0 && write.register_b().index() == 0 => {}
             _ => return None,
         }
         let Operation::Number(NumberOperation::Arithmetic(add)) =
@@ -490,11 +559,49 @@ impl FirstWrite {
         use crate::bytecode::{FieldBase, FieldLookup};
         use super::Stored;
         let entry = body.entries.first()?.as_ref()?;
-        if !entry.stored.iter().any(|s| matches!(s, Stored::CountedReceiver { .. })) { return None }
         let (program, local) = set.function(body.source);
         let f = program.function(local as usize);
         if !f.handlers.is_empty() || body.exits.abrupt.is_some() || !body.edge_checks.is_empty()
             || f.kind.is_async() || f.kind.is_generator() || body.before.len() < 5 { return None }
+        if !entry.stored.iter().any(|s| matches!(s, Stored::CountedReceiver { .. })) {
+            if !entry.stored.iter().any(|s| matches!(s, Stored::ArgumentField { .. })) { return None }
+            // Only the last write survives an arbitrary replacement. All normal
+            // exits must pass through the same uninterrupted store and step.
+            let end = body.before.iter().rposition(Option::is_some)?;
+            if end < 6 || f.instruction_at(end).op() != Op::Return { return None }
+            let at = end.checked_sub(3 + usize::from(f.instruction_at(end - 1).op() == Op::LoadConst))?;
+            let start = at.checked_sub(3)?;
+            let code = [start, start + 1, start + 2].map(|pc| f.instruction_at(pc));
+            let path = ChildWrite::<Slot>::checked(stage, &code, &body.before[start..at])?;
+            let key = path.key?.0;
+            if !entry.stored.iter().any(|s| matches!(*s, Stored::ArgumentField { site, atom, .. }
+                if site == path.parent && atom == key)) { return None }
+            let receiver = Register::from_raw(0);
+            for pc in 0..=end {
+                if pc >= start { body.before[pc].as_ref()?; }
+                let ins = f.instruction_at(pc);
+                if (pc > start && body.leaders.contains(pc))
+                    || (pc < end && (ins.op() == Op::Return || ins.returns_from_frame() || ins.written_registers().any(|r| r == receiver))) { return None }
+            }
+            for (pc, field) in [(start, path.atom), (start + 1, key), (at, key)] {
+                let (atom, _) = Store::receiver_read(stage, f.instruction_at(pc), body.before[pc].as_ref()?, receiver, path.parent)?;
+                if atom != field { return None }
+            }
+            let Effect::Field { atom, access: Access::Store(_), .. } = body.before[at+2].as_ref()?.effect? else { return None };
+            if atom != key { return None }
+            let Effect::Element { write: Some(value), .. } = body.before[at-1].as_ref()?.effect? else { return None };
+            let value = if super::super::fresh::exact_int(value).is_some() {
+                IndexedValue::Constant(value)
+            } else {
+                let IndexedValue::Argument(arg) = path.payload else { return None };
+                // A parameter is an origin only until its first assignment.
+                if arg.index() >= f.fixed_parameters() || f.rest || f.arguments_slot.is_some()
+                    || f.instructions().take(at).any(|ins| ins.written_registers().any(|r| r == arg)) { return None }
+                IndexedValue::Argument(arg)
+            };
+            return Some(Self::Last { parent: path.parent, field: path.atom, key, value,
+                step: Self::progression(set, body, at, end)? })
+        }
         let start = super::EntryPath::start(stage, set.context(body.source), &body.before, f.instructions())?;
         if body.before.len().checked_sub(start)? < 5 { return None }
         let join = if (0..4).any(|i| f.instruction_at(start + i).op() == Op::JumpBinaryFalse) {
@@ -532,8 +639,8 @@ impl FirstWrite {
             if body.leaders.contains(pc) { return None }
             match (ins.op(), row.effect) {
                 (Op::Return, _) if pc + 1 == body.before.len() =>
-                    return Some(Self { parent: path.parent, field: path.atom, key, child, value: path.payload.map(|()| value),
-                        run: Self::progression(set, body, at) }),
+                    return Some(Self::Counted(FirstWrite { parent: path.parent, field: path.atom, key, child,
+                        value: path.payload.map(|()| value), run: Self::progression(set, body, at, pc) })),
                 (Op::Binary | Op::LoadConst, None) => {}
                 (Op::GetField | Op::SetField | Op::SetThisFieldStrict, Some(Effect::Field { base, atom, .. }))
                     if atom == key && views::single(stage, base)? == path.parent => {}
@@ -545,10 +652,66 @@ impl FirstWrite {
 }
 
 impl super::Calls {
+    /// Match the inverse unit step on the same argument. Equal sites
+    /// alone cannot identify an instance, so follow the actual move.
+    #[cold]
+    pub(in crate::staged) fn argument_element(&self, stage: &Abstract, context: super::DecodeContext<'_>,
+        code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<(Slot, Effect)> {
+        use crate::staged::{Arguments, Invocation, NumberOperation, Operation};
+        use crate::bytecode::FieldLookup;
+        use crate::vm::operations::CheckedInt32Stage;
+        let load = code.len().checked_sub(4)?;
+        let &[base, key, offset, read] = &code[load..] else { return None };
+        let child = plain_read(stage, read, rows.last()?.as_ref()?)?;
+        let FieldLookup::Atom { base: owner, .. } = base.field_lookup()? else { return None };
+        let receiver = owner.register_index()?;
+        let pc = code[..load].iter().rposition(|ins| ins.op() == Op::Call)?;
+        let Effect::Direct(id) = rows[pc].as_ref()?.effect? else { return None };
+        let Writes::Last { parent, field, key: expected, value, step: _ } =
+            *self.updates[id as usize].writes.as_ref()? else { return None };
+        let call = Invocation::of(code[pc], context)?;
+        let Arguments::Window { first, count } = call.arguments else { return None };
+        if count == 0 || call.forwards || views::single(stage, rows[pc].as_ref()?.slots[first.index()])? != parent { return None }
+        let mut source = first;
+        for at in (0..pc).rev() {
+            if source == receiver { break }
+            let ins = code[at];
+            if ins.written_registers().any(|r| r == receiver) { return None }
+            if ins.written_registers().any(|r| r == source) {
+                if ins.op() != Op::Move || rows[at].as_ref()?.effect.is_some() { return None }
+                source = ins.register_b();
+            }
+        }
+        if source != receiver || code[pc].written_registers().any(|r| r == receiver) { return None }
+        for at in pc+1..load {
+            if !Store::preserves(receiver, stage, code[at], rows[at].as_ref()?) { return None }
+        }
+        if Store::receiver_read(stage, base, rows[load].as_ref()?, receiver, parent)? != (field, child)
+            || child == receiver { return None }
+        let (atom, counter) = Store::receiver_read(stage, key, rows[load+1].as_ref()?, receiver, parent)?;
+        let Operation::Number(NumberOperation::Arithmetic(sub)) = Operation::<u64, ()>::decode_generic(offset)? else { return None };
+        if atom != expected || counter == child || !sub.operation.is_additive()
+            || sub.left.register_index()? != counter || sub.destination == child
+            || read.operand_c().register_index()? != sub.destination { return None }
+        let rhs = context.constant(usize::from(sub.right.constant_index()?))?.immediate()?.as_int()?;
+        if sub.operation.apply(&mut CheckedInt32Stage, 0, rhs)? != -1 { return None }
+        match value {
+            IndexedValue::Constant(slot) => Some((slot, Effect::Constant(super::super::fresh::exact_int(slot)?))),
+            IndexedValue::Argument(arg) if arg.raw() < count => {
+                let input = first.offset(arg.raw());
+                let slot = rows[pc].as_ref()?.slots[input.index()];
+                if !slot.ty.is_int32() { return None }
+                let sum = super::super::ExactSum::preserved(context, &code[..code.len()-1], rows, pc, input)?;
+                Some((slot, Effect::Sum(sum)))
+            }
+            _ => None,
+        }
+    }
+
     pub(in crate::staged) fn covered_element(&self, stage: &mut Abstract, id: u32, origin: super::Stored,
         receiver: Register, limit: (Register, i64), code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<(Slot, Effect)> {
         let super::Stored::CountedReceiver { producer, site, counter_start, .. } = origin else { return None };
-        let fact = self.updates[id as usize].first.as_ref()?;
+        let Writes::Counted(fact) = self.updates[id as usize].writes.as_ref()? else { return None };
         if fact.parent != site || stage.escaped() { return None }
         stage.watch(super::super::readers::Location::InitialFields(producer));
         let initial = self.fresh[producer as usize].as_ref()?;

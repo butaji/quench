@@ -24,7 +24,7 @@ pub(super) fn loop_run_in_lane(
     // The interpreter's frame holds no facts, so the run enters the checked entry.
     let held = quench_runtime::vm::engine_types::FrameFacts::default();
     let run = loop_native_run_in_lane(cx, r, site, region, entry, &code, (from, &held));
-    loop_run_left_in_lane(cx, r, site, region, entry, &code, run)
+    loop_run_left_in_lane(cx, r, site, region, &code, run)
 }
 
 /// The published code of `site`'s region for the element `views` its entry proved: `Err` where the
@@ -150,12 +150,11 @@ pub(super) fn loop_run_left_in_lane(
     r: Registers,
     site: &LoopSite,
     region: &crate::compiled::LoopRegion,
-    entry: &mut crate::compiled::LoopEntry,
     code: &std::rc::Rc<crate::compiled::CompiledOsrRegion>,
     run: crate::compiled::RegionRun,
 ) -> LoopContinuation {
     use crate::compiled::{LaneExit, RegionRun};
-    let RegionRun { exit, nested } = run;
+    let RegionRun { exit, nested, backedges } = run;
     if run.entered_nothing() {
         return loop_entry_missed_in_lane(cx, site, region, exit);
     }
@@ -169,7 +168,7 @@ pub(super) fn loop_run_left_in_lane(
     });
     unsafe { vm(cx) }.refresh_body_bases(); // the region reloaded only its own payload's bases, not a body frame's below it
     // A run pays for its entry with the iterations it completed, wherever it leaves.
-    site.note_run(region, code.crossing, entry.backedge_count(), exit);
+    site.note_run(region, code.crossing, u64::from(backedges), exit);
     if nested {
         return region_left_in_lane(cx, r, site.function, exit);
     }

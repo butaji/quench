@@ -156,6 +156,5 @@ pub const LONG_TRIP_WARMUPS: u64 = 4;
 /// The bytecodes of evidence the prior `Loops::ir_per_bytecode` counts as, against the compiles' measured ratio.
 pub const PRIOR_BYTECODES: u64 = 256;
 
-/// The backward edges one native run may take before it leaves to the interpreter, which re-enters the loop (a run's
-/// budget is the record's first word, primed here and debited by the stencils' `count_edge` and the lane's flush).
-pub const BACKEDGE_BUDGET: i64 = 1 << 20;
+/// Backward edges a region activation may take before returning to the interpreter.
+pub const BACKEDGE_BUDGET: i32 = 1 << 20;

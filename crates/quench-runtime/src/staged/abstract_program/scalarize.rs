@@ -143,6 +143,24 @@ pub(super) fn literals(stage: &mut Abstract, program: &ResidualProgram, context:
     literal_reads(stage, solution);
     unread_literals(stage, solution);
     super::payload::discard_unread(stage, program, context, solution);
+    discard_initializers(stage, solution);
+}
+
+/// Only retire a single cell of the buffer being published. Writes
+/// through an existing owner need the child identity proof instead.
+/// Range writes still need the sweep proof. Keep all operand producers.
+fn discard_initializers(stage: &Abstract, solution: &mut super::Solution) {
+    use crate::staged::abstract_objects::ELEMENTS;
+    for body in solution.solved.iter_mut().flatten() {
+        let Some(source) = &solution.bodies[body.source as usize] else { continue };
+        for (pc, ins) in source.code.iter().enumerate() {
+            if ins.op() != crate::bytecode::Op::SetIndex { continue }
+            let Some(site) = super::Store::published_cell(stage, body, &source.code, pc) else { continue };
+            if solution.readers.observers(site, ELEMENTS).next().is_none() {
+                body.before[pc].as_mut().unwrap().effect = Some(Effect::Virtual);
+            }
+        }
+    }
 }
 
 /// Retain the identity and subsequent stores of a private literal. Only

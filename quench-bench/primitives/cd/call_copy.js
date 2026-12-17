@@ -1,0 +1,13 @@
+function alloc(n){return {n:n};}
+const n = process.argv[2] ? 5 : 3;
+let a = {n: n};
+const v = {storage:a,last:n+1};
+function add(v,elem){
+if (v.storage === null) { v.storage = alloc(10); } else if (v.last > v.storage.n) {
+let b = alloc(2 * v.storage.n);
+b[1]=v.storage[1];
+v.storage = b;
+}
+return v.last;
+}
+console.log(add(v,17));

@@ -460,6 +460,91 @@ fn callee_writes_child_before_advancing_counter() {
             (&["run"], "1", "7\n"),
         ],
     );
+    check_scalar_images(
+        "call-copy-advance",
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_advance.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_advance.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_copy_advance.wat"),
+        &[
+            (&[], "0", "5\n"),
+            (&["run"], "1", "7\n"),
+        ],
+    );
+    check_scalar_images(
+        "call-copy-append",
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_append.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_append.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_copy_append.wat"),
+        &[
+            (&[], "0", "5\n"),
+            (&["run"], "1", "7\n"),
+        ],
+    );
+    check_scalar_images(
+        "call-copy-readback",
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_readback.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_readback.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_copy_readback.wat"),
+        &[
+            (&[], "0", "17\n"),
+            (&["run"], "1", "17\n"),
+        ],
+    );
+    check_scalar_images(
+        "call-copy-computed",
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_computed.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_computed.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_copy_computed.wat"),
+        &[
+            (&[], "0", "20\n"),
+            (&["run"], "1", "22\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn callee_discards_unobserved_plain_indexed_accesses() {
+    check_scalar_images(
+        "call-unused-read",
+        include_bytes!("../../../quench-bench/primitives/cd/call_unused_read.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_unused_read.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_unused_read.wat"),
+        &[
+            (&[], "0", "4\n"),
+            (&["run"], "1", "6\n"),
+        ],
+    );
+    check_scalar_images(
+        "call-fill",
+        include_bytes!("../../../quench-bench/primitives/cd/call_fill.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_fill.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_fill.wat"),
+        &[
+            (&[], "0", "4\n"),
+            (&["run"], "1", "6\n"),
+        ],
+    );
+    check_scalar_images(
+        "call-copy",
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_copy.wat"),
+        &[
+            (&[], "0", "4\n"),
+            (&["run"], "1", "6\n"),
+        ],
+    );
+    check_scalar_images(
+        "call-copy-loop",
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_loop.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_loop.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_copy_loop.wat"),
+        &[
+            (&[], "0", "4\n"),
+            (&["run"], "1", "6\n"),
+        ],
+    );
 }
 
 #[cfg(feature = "jit")]
@@ -962,6 +1047,159 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
              if x ~= nil and x.child ~= nil then n = x.child.value end
              print(n)".to_owned(),
             ["0", "9"],
+            false,
+        ),
+        (
+            "readback-overwrite.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_readback.lua")
+                .replace("add(v,17)", "add(v,17); local t=v.storage; t[v.last-1]=29"),
+            ["29", "29"],
+            false,
+        ),
+        (
+            "readback-early.js",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_readback.js")
+                .replace("v.storage[v.last]=elem;", "if(v.last===4)return; v.storage[v.last]=elem;"),
+            ["undefined", "17"],
+            false,
+        ),
+        (
+            "readback-clobbered.js",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_computed.js")
+                .replace("const n =", "let n =")
+                .replace("add(v,n+17);", "add(v,n+17); n=39;"),
+            ["20", "22"],
+            false,
+        ),
+        (
+            "readback-modified.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_computed.lua")
+                .replace("v.storage[v.last]=elem;", "elem=elem+4; v.storage[v.last]=elem;"),
+            ["24", "26"],
+            false,
+        ),
+        (
+            "copy-append-read.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_append.lua")
+                .replace("return v.last;", "return v.storage[v.last-1];"),
+            ["17", "17"],
+            false,
+        ),
+        (
+            "copy-append-read.js",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_append.js")
+                .replace("return v.last;", "return v.storage[v.last-1];"),
+            ["17", "17"],
+            false,
+        ),
+        (
+            "copy-advance-alias.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_advance.lua")
+                .replace("for i=1", "local alias=v; for i=1")
+                .replace("b[i]=v.storage[i];", "b[i]=v.storage[i]; alias.last=31;"),
+            ["32", "32"],
+            false,
+        ),
+        (
+            "copy-advance-branch.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_advance.lua")
+                .replace("b[i]=v.storage[i];", "b[i]=v.storage[i]; if i==2 then v.last=42 end;"),
+            ["43", "43"],
+            false,
+        ),
+        (
+            "observed-loop-copy.js",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_loop.js")
+                .replace("let b =", "v.storage[v.storage.n]=31; let b =")
+                .replace("return v.last;", "return v.storage[v.last-1];"),
+            ["31", "31"],
+            false,
+        ),
+        (
+            "observed-loop-copy.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_loop.lua")
+                .replace("local b =", "v.storage[v.storage.n]=31; local b =")
+                .replace("return v.last;", "return v.storage[v.last-1];"),
+            ["31", "31"],
+            false,
+        ),
+        (
+            "observed-copy.js",
+            include_str!("../../../quench-bench/primitives/cd/call_copy.js")
+                .replace("b[1]=", "v.storage[1]=31; b[1]=")
+                .replace("return v.last;", "return v.storage[1];"),
+            ["31", "31"],
+            false,
+        ),
+        (
+            "copy-live-temp.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy.lua")
+                .replace("b[1]=v.storage[1];",
+                    "local t=v.storage[1]; b[1]=t; v.last=t==nil and 19 or 20;"),
+            ["19", "19"],
+            false,
+        ),
+        (
+            "length-fill.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_fill.lua")
+                .replace("return v.last;", "return #v.storage;"),
+            ["1", "1"],
+            false,
+        ),
+        (
+            "redirected-fill.lua",
+            "local n=0
+             local b=setmetatable({}, {__newindex=function(t,k,v) n=n+v end})
+             b[1]=17
+             print(n)".to_owned(),
+            ["17", "17"],
+            false,
+        ),
+        (
+            "computed-fill.js",
+            "let n=0;
+             function value(){n++;return 17;}
+             const b={};b[1]=value();console.log(n);".to_owned(),
+            ["1", "1"],
+            false,
+        ),
+        (
+            "observed-fill.js",
+            include_str!("../../../quench-bench/primitives/cd/call_fill.js")
+                .replace("return v.last;", "return v.storage[1];"),
+            ["17", "17"],
+            false,
+        ),
+        (
+            "observed-fill.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_fill.lua")
+                .replace("return v.last;", "return v.storage[1];"),
+            ["17", "17"],
+            false,
+        ),
+        (
+            "inherited-index.js",
+            "let count=0;
+             const a=Object.create({get 1(){count++;return 9;}});
+             const t=a[1];
+             console.log(count);".to_owned(),
+            ["1", "1"],
+            false,
+        ),
+        (
+            "inherited-index.lua",
+            "local count=0
+             local a=setmetatable({}, {__index=function() count=count+1 return 9 end})
+             local t=a[1]
+             print(count)".to_owned(),
+            ["1", "1"],
+            false,
+        ),
+        (
+            "used-index.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_unused_read.lua")
+                .replace("v.storage = b;", "return t==nil and 19 or 20"),
+            ["19", "19"],
             false,
         ),
         (
