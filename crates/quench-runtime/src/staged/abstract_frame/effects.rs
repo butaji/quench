@@ -79,8 +79,8 @@ pub enum Effect {
     /// A return window with at least two positions. The remaining
     /// results can disappear only once every observer is accounted for.
     ReturnWindow {
-        primary: Register,
-        second: Register,
+        primary: WindowValue,
+        second: WindowValue,
     },
     /// An allocation or metadata update held entirely in the abstract store.
     Virtual,
@@ -185,11 +185,37 @@ impl LiteralChoice {
     }
 }
 
+/// A returned position either forwards an input or is known from the row.
+#[derive(Clone, Copy, Debug)]
+pub enum WindowValue {
+    Register(Register),
+    Known(crate::staged::abstract_flow::Extra),
+}
+
+impl WindowValue {
+    pub(in crate::staged) fn effect(self) -> Effect {
+        match self {
+            Self::Register(reg) => Effect::Alias(reg),
+            Self::Known(extra) => extra.constant().0,
+        }
+    }
+
+    pub(in crate::staged) fn read(self, slots: &super::Registers) -> Slot {
+        match self {
+            Self::Register(reg) => slots[reg.index()],
+            Self::Known(extra) => {
+                let (value, ty) = super::constant_word(extra.constant().1);
+                Slot { value, ty }
+            }
+        }
+    }
+}
+
 /// Only resolved, non-throwing rows enter this set. A line writer
 /// guarantees normal completion without claiming a specific result count.
 pub(in crate::staged) enum NormalResults {
     One,
-    Window(Register),
+    Window(WindowValue),
     Line,
 }
 
@@ -198,7 +224,7 @@ impl Effect {
         Some(match self {
             Effect::Line => NormalResults::Line,
             Effect::ReturnWindow { second, .. } => NormalResults::Window(second),
-            Effect::Assert { message: Some(second), .. } => NormalResults::Window(second),
+            Effect::Assert { message: Some(second), .. } => NormalResults::Window(WindowValue::Register(second)),
             Effect::Assert { message: None, .. } => NormalResults::One,
             Effect::LocalBytes { .. }
             | Effect::LocalElement(_)

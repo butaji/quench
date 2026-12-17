@@ -346,3 +346,14 @@ fn pos_relative(pos: i64, len: usize) -> usize {
         p.max(0) as usize
     }
 }
+
+/// An anchored substitution searches once. Preserve a miss separately
+/// from a zero-width match. Unsupported patterns and errors stay dynamic.
+pub(crate) fn anchored_end(src: &[u8], pattern: &[u8]) -> Option<Option<usize>> {
+    let pat = pattern.strip_prefix(b"^")?;
+    if pat.iter().any(|byte| matches!(byte, b'*' | b'+' | b'-' | b'?' | b'(' | b'[')) {
+        return None;
+    }
+    let mut state = MatchState { src, pat, caps: Vec::new(), depth: 0 };
+    state.match_pat(0, 0).ok()
+}

@@ -214,7 +214,7 @@ impl Vm {
 type ContextBinding = (
     usize,
     usize,
-    *const std::sync::atomic::AtomicBool,
+    std::ptr::NonNull<std::sync::atomic::AtomicBool>,
     *mut (),
     usize,
     usize,

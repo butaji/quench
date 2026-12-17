@@ -23,7 +23,6 @@ pub(super) fn emit_program<'a, 'x>(
     lazy: bool,
 ) -> Result<Emission<'a>, Vec<Diagnostic>> {
     let mut analysis = check_and_analyze(request, normalized, allocator, &mut parsing, lazy)?;
-    compile_phase_boundary(CompilePhase::CodeGeneration);
     let eval_context = eval_context_for(request, allocator, &mut parsing)?;
     let mut compiler = start_compiler(
         request,

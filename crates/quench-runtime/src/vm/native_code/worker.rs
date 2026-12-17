@@ -277,9 +277,6 @@ fn serve(jobs: &Receiver<Work>, queued: &Signal) {
         taken = taken.wrapping_add(1);
         match jobs.try_recv() {
             Ok(job) => {
-                crate::compile::compile_phase_boundary(
-                    crate::compile::CompilePhase::NativeCodeBegin,
-                );
                 job();
                 release_compile_scratch();
             }
@@ -292,7 +289,6 @@ fn serve(jobs: &Receiver<Work>, queued: &Signal) {
 /// Returns the code generator's idle pages to the system (its held compile context first, the arena's largest
 /// tenant), and the code zone's batched writer-view retirements.
 fn release_compile_scratch() {
-    crate::compile::compile_phase_boundary(crate::compile::CompilePhase::NativeCodeDone);
     crate::vm::engine_calls::release_compile_context();
     quench_alloc::release_empty_pages();
     // Every free block of a page or more, not only those of 64 KiB: the small classes a kept code vector pins held

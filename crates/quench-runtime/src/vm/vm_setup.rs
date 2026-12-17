@@ -248,6 +248,7 @@ impl Vm {
         let start = self.heap.begin_builtins();
         self.install_builtins(program, scope)?;
         self.heap.finish_builtins(start);
+        crate::host::phase_end(crate::host::PhaseEnd::RealmBuilt);
         self.initialize_host(globals)?;
         Ok(())
     }

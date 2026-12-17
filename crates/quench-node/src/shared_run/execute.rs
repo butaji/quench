@@ -195,9 +195,6 @@ pub fn finish_shared_execution(
     program: &quench_runtime::ResidualProgram,
     execution: Result<(), quench_runtime::JsError>,
 ) -> Result<ImageExit, String> {
-    // Completion may run jobs and revive guest work; those paths refault as
-    // needed instead of retaining the entire initial execution working set.
-    crate::host::resident_pages::release_main_text_at_phase_boundary();
     let shared_state = runtime.host_mut().shared_state();
     let completion = settle_execution(runtime, program, &shared_state, execution);
     let reporting = deferred_reporting(runtime, program, &shared_state);
@@ -213,9 +210,6 @@ pub fn finish_shared_execution(
         return Err(error);
     }
     reporting?;
-    // Teardown's drops run code the program never touched; the run's code pages are no
-    // longer needed, so only teardown's own become resident beside its memory.
-    crate::host::resident_pages::release_read_only_pages_at_boundary();
     if let Some(code) = shared_state.borrow().process_control.exit_code() {
         return Ok(ImageExit::GuestExit { code });
     }

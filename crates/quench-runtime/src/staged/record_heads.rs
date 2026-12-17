@@ -154,7 +154,7 @@ pub struct CallContextHead<E, C, T, D, P, R> {
     /// The lowest stack address compiled code may use before a call traps as exhausted.
     pub stack_limit: usize,
     /// The attention flag the code polls (`ExecutionInterrupt::attention_flag`).
-    pub interrupt: *const AtomicBool,
+    pub interrupt: core::ptr::NonNull<AtomicBool>,
     pub table: *const usize,
     pub vm: *mut (),
     pub env: E,

@@ -306,7 +306,6 @@ impl Vm {
         scratch: Option<ScratchPhase>,
     ) -> Result<crate::PreparedScript, JsError> {
         // Encoded before its records are released: encoding reads every record.
-        crate::compile::compile_phase_boundary(crate::compile::CompilePhase::Encoding);
         if goal.is_some()
             && let Some(kept) =
                 self.keep_compiled_embedding_script(&residual, source, name, options.origin)

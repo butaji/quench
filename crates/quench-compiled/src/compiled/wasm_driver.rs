@@ -373,7 +373,7 @@ impl Vm {
         let poll = self.execution.interrupt.poll_page();
         CallContextFields {
             stack_limit: stack_pointer.saturating_sub(COMPILED_STACK_BUDGET),
-            interrupt: self.execution.interrupt.attention_flag(),
+            interrupt: std::ptr::NonNull::from(self.execution.interrupt.attention_flag()),
             vm: (self as *mut Self).cast(),
             env,
             callout: import_callout as Callout as usize,

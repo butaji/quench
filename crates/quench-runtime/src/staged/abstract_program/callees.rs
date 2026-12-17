@@ -205,7 +205,7 @@ impl Argument {
 
 /// The literal a string-typed argument names, when it names exactly one string constant.
 #[cfg_attr(stencil_build, inline(always))]
-fn text_literal(stage: &Abstract, slot: &Slot) -> Option<TextId> {
+pub(in crate::staged) fn text_literal(stage: &Abstract, slot: &Slot) -> Option<TextId> {
     if slot.ty != Type::language(crate::ValueType::String) {
         return None;
     }
