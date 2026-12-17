@@ -117,12 +117,30 @@ enum FieldUse {
 type FieldEntry = ((Site, Atom), FieldUse);
 
 impl FieldUse {
-    fn resolve(group: &[FieldEntry]) -> Result<Option<Option<ClosedRep>>, String> {
+    fn resolve(
+        group: &[FieldEntry],
+        initial: impl FnOnce() -> Option<ClosedRep>,
+    ) -> Result<Option<Option<ClosedRep>>, String> {
         let mut places = group.iter().filter_map(|(_, access)| match access {
             Self::Place(rep) => Some(*rep),
             _ => None,
         });
-        let Some(first) = places.next() else { return Ok(None) };
+        // A live constructor also defines a field. Recover it lazily when
+        // the named stores did not already establish a place. Shared reads
+        // can use a scalar initializer at every site. A reference needs a
+        // single identity until the child lifetimes can be joined.
+        let first = match places.next() {
+            Some(place) => place,
+            None => {
+                let Some(rep) = initial() else { return Ok(None) };
+                if rep == ClosedRep::Word
+                    && group.iter().any(|(_, use_)| matches!(use_, Self::Shared | Self::SharedDouble))
+                {
+                    return Ok(None);
+                }
+                Some(rep)
+            }
+        };
         let rep = places.try_fold(first, join_reps)?;
         if rep == Some(ClosedRep::Int32)
             && group.iter().any(|(_, use_)| matches!(use_, Self::SharedDouble))
@@ -176,13 +194,7 @@ impl StorageFacts {
         fields.sort_unstable_by_key(|field| field.0);
         for group in fields.chunk_by(|a, b| a.0 == b.0) {
             let (site, atom) = group[0].0;
-            let rep = FieldUse::resolve(group)?.or_else(|| {
-                // A single receiver can name its own constructor. A join of
-                // receivers needs a common layout, not independent defaults.
-                group.iter().all(|(_, use_)| matches!(use_, FieldUse::Keep | FieldUse::Double))
-                    .then(|| initializer(stage, solved, site, atom)).flatten().map(Some)
-            });
-            if let Some(rep) = rep {
+            if let Some(rep) = FieldUse::resolve(group, || initializer(stage, solved, site, atom))? {
                 self.site_mut(site).fields.push((atom, rep));
             }
         }

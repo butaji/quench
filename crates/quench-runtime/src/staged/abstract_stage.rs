@@ -116,6 +116,11 @@ impl Abstract {
         !self.open
     }
 
+    /// Overflow retirement permits unbounded counter steps to retain their machine kind.
+    pub(super) fn can_speculate(&self) -> bool {
+        self.speculate
+    }
+
     /// Whether the rows run since the last ask assumed a counter step does not overflow: their
     /// facts are Stable under the overflow's retirement, not Static.
     pub fn speculated(&mut self) -> bool {

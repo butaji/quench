@@ -141,3 +141,108 @@ pub(super) fn selected<'a>(context: DecodeContext<'a>, rows: &'a [Option<Snapsho
         return Some((pc, ins))
     })
 }
+
+/// A nested data access, independent of whether the frontend fused it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct ChildPath {
+    pub(super) parent: super::Atom,
+    pub(super) key: super::Atom,
+}
+
+impl ChildPath {
+    pub(super) fn read(
+        program: &super::ResidualProgram, reads: &[WideInstruction], owner: super::FieldBase,
+    ) -> Option<Self> {
+        use super::FieldLookup;
+        if reads.iter().any(|r| r.op() != Op::GetField) { return None }
+        match reads {
+            [nested] => {
+                let FieldLookup::Site(i) = nested.field_lookup()? else { return None };
+                let path = program.field_sites.get(i)?;
+                if path.base != owner || path.sink.is_some() { return None }
+                Some(Self { parent: path.first.0, key: path.second?.0 })
+            }
+            [outer, inner] => {
+                let FieldLookup::Atom { base, atom: parent, .. } = outer.field_lookup()? else { return None };
+                if base != owner { return None }
+                let FieldLookup::Atom { base, atom: key, .. } = inner.field_lookup()? else { return None };
+                (base.register_index()? == outer.register_a()).then_some(Self { parent, key })
+            }
+            _ => None,
+        }
+    }
+
+    /// Both successors reach the increment. The intervening arm may
+    /// replace only the sibling with a fresh record of the same key.
+    /// Leave the arithmetic and its overflow proof to the ordinary rows.
+    pub(super) fn replacement(
+        self, stage: &mut super::Abstract, stored: &[super::Stored], source: u32,
+        program: &super::ResidualProgram, context: DecodeContext<'_>,
+        arm: &[WideInstruction], owner: super::FieldBase,
+    ) -> Option<()> {
+        use crate::staged::{NumberOperation, Operation};
+        let [inputs @ .., arithmetic, make, write] = arm else { return None };
+        match (owner, write.op()) {
+            (super::FieldBase::THIS, Op::SetThisFieldStrict) => {}
+            (_, Op::SetField) if owner.register_index()? == write.register_b() => {}
+            _ => return None,
+        }
+        if write.atom_index() != self.parent || write.register_a() != make.register_a() {
+            return None
+        }
+        let (inputs, argument) = match make.op() {
+            Op::MakeObjectLiteral => (inputs, self.literal_input(program, *make)?),
+            Op::Call => {
+                let (load, reads) = inputs.split_first()?;
+                let Operation::LoadCapture { destination, depth, slot, .. } =
+                    Operation::<(), ()>::decode(*load, context)? else { return None };
+                let call = super::Invocation::of(*make, context)?;
+                let super::Arguments::Window { first, count: 1 } = call.arguments else { return None };
+                if call.callee != crate::staged::Callee::Register(destination)
+                    || call.returns || call.forwards || call.result != write.register_a()
+                    || reads.iter().chain([arithmetic]).any(|i| i.written_registers().any(|r| r == destination))
+                { return None }
+                let capture = stage.initialized_capture(source, depth, slot, stored)?;
+                let id = super::super::closure(stage, capture)?;
+                self.constructor(program, id)?;
+                (reads, first)
+            }
+            _ => return None,
+        };
+        if Self::read(program, inputs, owner)? != self { return None }
+        let Operation::Number(NumberOperation::Arithmetic(op)) =
+            Operation::<(), ()>::decode(*arithmetic, context)? else { return None };
+        if op.destination != argument { return None }
+        let value = inputs.last()?.register_a();
+        let constant = if op.left.register_index() == Some(value) { op.right }
+            else if op.right.register_index() == Some(value) { op.left }
+            else { return None };
+        context.constant(usize::from(constant.constant_index()?))?.immediate()?.as_int()?;
+        Some(())
+    }
+
+    fn literal_input(self, program: &super::ResidualProgram, make: WideInstruction) -> Option<super::Register> {
+        if make.op() != Op::MakeObjectLiteral { return None }
+        let keys = &program.object_sites.get(make.object_site_index())?.atoms;
+        let window = make.register_window();
+        (keys.as_slice() == [self.key] && window.count == 1).then_some(window.base)
+    }
+
+    /// A transparent constructor just forwards its parameter into the
+    /// literal. No guest operation can observe or mutate the receiver.
+    fn constructor(self, program: &super::ResidualProgram, id: u32) -> Option<()> {
+        let f = program.function(id as usize);
+        if f.params != 1 || f.rest || f.arguments_slot.is_some() || !f.handlers.is_empty()
+            || f.kind.is_async() || f.kind.is_generator() { return None }
+        let mut code = f.instructions();
+        let mut input = crate::bytecode::unfold::parameter_homes(f).into_iter().next()?.1;
+        let mut make = code.next()?;
+        if make.op() == Op::Move && make.register_b() == input {
+            input = make.register_a();
+            make = code.next()?;
+        }
+        if self.literal_input(program, make)? != input { return None }
+        let ret = code.next()?;
+        (ret.op() == Op::Return && ret.register_a() == make.register_a() && code.next().is_none()).then_some(())
+    }
+}

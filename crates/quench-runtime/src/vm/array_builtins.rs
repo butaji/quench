@@ -99,12 +99,12 @@ impl Vm {
         if let Some(iterator_symbol) = self.well_known_symbols.get(WellKnownSymbol::Iterator) {
             let values_atom = self.intern_atom("values");
             let values = self.get_property(program, prototype, values_atom)?;
-            self.set_symbol_property(prototype, iterator_symbol, values)?;
-            self.set_property_attributes(
+            self.set_key_with_attributes(
                 prototype,
                 PropertyKey::symbol(iterator_symbol),
+                values,
                 PropertyAttributes::BUILTIN,
-            );
+            )?;
         }
         Ok(())
     }
@@ -124,12 +124,12 @@ impl Vm {
             .well_known_symbols
             .get(WellKnownSymbol::Unscopables)
             .unwrap();
-        self.set_symbol_property(array_proto, symbol, unscopables)?;
-        self.set_property_attributes(
+        self.set_key_with_attributes(
             array_proto,
             PropertyKey::symbol(symbol),
+            unscopables,
             PropertyAttributes::READ_ONLY,
-        );
+        )?;
         Ok(())
     }
 }

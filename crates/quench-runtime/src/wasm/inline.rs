@@ -197,13 +197,19 @@ impl Form {
 }
 
 /// A callee that can replace its call sites in its round, in its form as the round starts.
-struct Leaf {
+enum Leaf {
+    /// The operand already on the stack is exactly the result.
+    Identity,
+    Body(LeafBody),
+}
+
+struct LeafBody {
     params: Vec<ValType>,
     result: Option<ValType>,
     form: Form,
 }
 
-impl Leaf {
+impl LeafBody {
     /// Operators a copy of the leaf adds in place of its call: the parameter
     /// stores, the resets of locals not assigned first, the block, and the
     /// body (one operator per body operator, the final `end` closing the block).
@@ -290,7 +296,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
                     Some(previous) if previous.kinds[index] == LeafKind::None => Ok(LeafKind::None),
                     _ => plan.leaf(round, index, budget).map(|leaf| match leaf {
                         None => LeafKind::None,
-                        Some(leaf) if leaf.form.calls => LeafKind::Calls,
+                        Some(Leaf::Body(leaf)) if leaf.form.calls => LeafKind::Calls,
                         Some(_) => LeafKind::CallFree,
                     }),
                 })
@@ -366,11 +372,21 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
         if form.length > budget || form.disqualified || !form.locals.iter().all(numeric) {
             return Ok(None);
         }
-        Ok(Some(Leaf {
-            params,
-            result,
-            form,
-        }))
+        // Only erase the call itself. Argument evaluation, including traps
+        // and other effects, stays in the caller's stream.
+        if let [parameter] = params.as_slice()
+            && result == Some(*parameter)
+            && form.length == 2 && form.rounds() == 0
+        {
+            let mut ops = self.sources.operators(index)?.into_iter();
+            if matches!(ops.next(), Some(Ok(Operator::LocalGet { local_index: 0 })))
+                && matches!(ops.next(), Some(Ok(Operator::End)))
+                && ops.next().is_none()
+            {
+                return Ok(Some(Leaf::Identity));
+            }
+        }
+        Ok(Some(Leaf::Body(LeafBody { params, result, form })))
     }
 
     /// The body at defined `index` as it is lowered, after every round.
@@ -458,6 +474,7 @@ struct Copies {
     itself: bool,
     /// Operators, locals (with their first writes) and accesses the copies add.
     length: usize,
+    erased: usize,
     locals: Vec<ValType>,
     assigned_first: BitSet,
     memories: BitSet,
@@ -473,6 +490,10 @@ impl Copies {
     /// assigns first is first used inside the copy's block.
     fn copy(&mut self, itself: bool, leaf: &Leaf, top: bool) {
         self.any = true;
+        let Leaf::Body(leaf) = leaf else {
+            self.erased += 1;
+            return;
+        };
         self.itself |= itself;
         // Only a body's own copy brings calls along: a leaf copied elsewhere is call-free.
         self.later |= itself;

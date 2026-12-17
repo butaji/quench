@@ -110,6 +110,21 @@ impl FunctionCompiler<'_, '_> {
             return;
         }
         match expression {
+            // Fuse a terminal read only. In a larger expression both projections
+            // must remain visible to the ordinary field and guard rows.
+            Expression::StaticMemberExpression(outer)
+                if !outer.optional
+                    && let Expression::StaticMemberExpression(inner) = &outer.object
+                    && !inner.optional
+                    && matches!(&inner.object, Expression::ThisExpression(_))
+                    && self.this_override.is_none() =>
+            {
+                let offset = self.owner.source_offset(self.static_access_source_offset(outer));
+                let previous = self.current_source_position.replace(offset);
+                let value = self.this_nested_field_get(inner, outer.property.name.as_str());
+                self.current_source_position = previous;
+                self.emit_return_value(value);
+            }
             Expression::LogicalExpression(value) => self.return_logical(value),
             Expression::ConditionalExpression(value) => {
                 let alternate = self.condition(&value.test);

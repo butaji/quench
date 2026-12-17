@@ -76,9 +76,10 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
             let Some((callee, leaf)) = self.leaf_call(&operator, index, round) else {
                 return sink(operator);
             };
+            let Leaf::Body(leaf) = leaf.as_ref() else { return Ok(()) };
             let base = u32::try_from(next).map_err(|_| self.local_overflow())?;
             next += leaf.params.len() + leaf.form.locals.len();
-            self.copy_call(sink, round, callee, &leaf, base)
+            self.copy_call(sink, round, callee, leaf, base)
         })
     }
 
@@ -181,7 +182,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
         sink: &mut Receiver<'_, 'a>,
         round: usize,
         callee: usize,
-        leaf: &Leaf,
+        leaf: &LeafBody,
         base: u32,
     ) -> Result<(), Halt> {
         let parameters = u32::try_from(leaf.params.len()).map_err(|_| self.local_overflow())?;
@@ -258,7 +259,7 @@ fn absorb_copies(form: &mut Form, copied: Copies) -> bool {
     // Copies of other functions are call-free; a copy of the body itself
     // brings its own calls along.
     form.calls = copied.kept_calls || (copied.itself && form.calls);
-    form.length += copied.length;
+    form.length = form.length - copied.erased + copied.length;
     form.locals.extend(copied.locals);
     form.counts.push(form.locals.len());
     form.assigned_first

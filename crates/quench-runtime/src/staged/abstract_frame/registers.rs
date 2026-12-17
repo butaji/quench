@@ -112,6 +112,14 @@ pub struct Registers {
     len: usize,
 }
 
+/// Widening belongs to the edge feeding a previously reached point.
+/// A forward edge never widens, even after many incoming paths.
+pub(in crate::staged) enum Join {
+    Forward,
+    Cycle,
+    UnconstrainedCycle,
+}
+
 impl super::AbstractFrame {
     /// The pointwise join with `other`: the registers and receiver either path reaches.
     pub fn join(&mut self, stage: &mut Abstract, other: &Self) -> bool {
@@ -124,10 +132,14 @@ impl super::AbstractFrame {
         &mut self,
         stage: &mut Abstract,
         incoming: &Self,
-        cyclic: bool,
+        edge: Join,
         live: Option<&RegisterSet>,
     ) -> bool {
-        let widen = cyclic && crate::dataflow::widens_at(self.rounds + 1);
+        let widen = match edge {
+            Join::Forward => false,
+            Join::Cycle => crate::dataflow::widens_at(self.rounds + 1),
+            Join::UnconstrainedCycle => true,
+        };
         let grew = self.merge(stage, incoming, widen, live);
         self.rounds += u32::from(grew);
         grew

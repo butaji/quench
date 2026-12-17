@@ -590,3 +590,19 @@ fn bounded_result_blocks_preserve_operands_and_reject_hidden_counter_writes() {
         "(block (result i32) (local.tee $i (local.get $x)))");
     compile("bounded-result-counter", &write, false);
 }
+
+#[test]
+fn identity_calls_keep_argument_traps_and_neighboring_leaf_locals() {
+    let source = r#"(module
+        (func $id (param i32) (result i32) local.get 0)
+        (func $plus (param i32) (result i32) local.get 0 i32.const 3 i32.add)
+        (func (export "run") (param i32) (result i32)
+            (call $plus (call $id (call $id (i32.div_s (i32.const 21) (local.get 0)))))))"#;
+    let image = compile("identity-argument", source, true);
+    check(&image, 0, None);
+    check(&image, 3, Some(10));
+    check(&image, -7, Some(0));
+    let constant = source.replacen("local.get 0)", "i32.const 5)", 1);
+    let image = compile("not-identity", &constant, true);
+    check(&image, 3, Some(8));
+}

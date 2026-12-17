@@ -78,12 +78,12 @@ impl Vm {
         let Some(key) = self.well_known_symbols.get(symbol) else {
             return Ok(false);
         };
-        self.set_symbol_property(object, key, value)?;
-        self.set_property_attributes(
+        self.set_key_with_attributes(
             object,
             PropertyKey::symbol(key),
+            value,
             PropertyAttributes::READ_ONLY,
-        );
+        )?;
         Ok(true)
     }
 
@@ -164,6 +164,15 @@ impl Vm {
         Ok(())
     }
 
+    pub(in crate::vm) fn set_frozen_prototype(
+        &mut self,
+        constructor: Value,
+        prototype: Value,
+    ) -> Result<(), JsError> {
+        let atom = self.prototype_atom();
+        self.set_property_with_attributes(constructor, atom, prototype, PropertyAttributes::FROZEN)
+    }
+
     /// Links a builtin constructor to its prototype: the constructor's `prototype` slot becomes
     /// the frozen `prototype`, and the prototype's `constructor` is the constructor.
     pub fn link_frozen_constructor(
@@ -171,13 +180,7 @@ impl Vm {
         constructor: Value,
         prototype: Value,
     ) -> Result<(), JsError> {
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
+        self.set_frozen_prototype(constructor, prototype)?;
         self.set_builtin_value_named(prototype, "constructor", constructor)
     }
 

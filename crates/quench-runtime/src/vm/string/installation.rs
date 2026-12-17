@@ -49,17 +49,11 @@ impl Vm {
             .expect("primitive prototype");
         self.set_named_constant(program, prototype, "length", Value::number(0.0))?;
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
+        self.set_frozen_prototype(constructor, prototype)?;
         self.realm
             .intrinsics
             .builtin_prototypes
             .insert((realm, Native::String), prototype);
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            super::super::property_key::PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
         self.install_string_methods(program, prototype, realm)?;
         self.install_string_iterator(prototype, realm)?;
         Ok(prototype)
@@ -98,12 +92,12 @@ impl Vm {
         let iterator = self.native_in(Native::StringValues, realm, Some(realm));
         self.set_builtin_function_name(iterator, "[Symbol.iterator]")?;
         let symbol = self.well_known_symbols[WellKnownSymbol::Iterator];
-        self.set_symbol_property(prototype, symbol, iterator)?;
-        self.set_property_attributes(
+        self.set_key_with_attributes(
             prototype,
             PropertyKey::symbol(symbol),
+            iterator,
             PropertyAttributes::BUILTIN,
-        );
+        )?;
         Ok(())
     }
 

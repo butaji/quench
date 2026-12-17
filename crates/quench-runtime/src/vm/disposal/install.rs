@@ -122,13 +122,7 @@ impl Vm {
             Native::AsyncDisposableStackDisposeAsync,
         )?;
         self.install_async_disposed_getter(p, prototype)?;
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
+        self.set_frozen_prototype(constructor, prototype)?;
         self.set_builtin_function_name(constructor, "AsyncDisposableStack")?;
         self.set_builtin_value_named(global, "AsyncDisposableStack", constructor)
     }
