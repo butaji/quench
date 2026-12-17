@@ -1,61 +1,70 @@
-//! The facts a finished lane view reads off its records and loops: the hinted record sets, the
-//! backedge index, the tier prologue and the field and feedback facts.
+//! One fold projects the finished records into ordered hint sites and function-wide facts.
 use super::*;
+use quench_runtime::bytecode::{FieldLookup, FieldSite, Traits};
 
-/// Whether a record reads a field through `this`: the trusted rows' sites (`note_lane_this`).
-pub(super) fn reads_through_this(
-    decoded: &[WideInstruction],
-    sites: &[quench_runtime::bytecode::FieldSite],
-) -> bool {
-    decoded.iter().any(|instruction| {
-        instruction
-            .op()
-            .traits()
-            .has(quench_runtime::bytecode::Traits::THIS_RECEIVER)
-            || instruction.op().immediate_role()
-                == quench_runtime::bytecode::ImmediateRole::FieldLookup
-                && match instruction.field_lookup() {
-                    Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) => {
-                        base == quench_runtime::bytecode::FieldBase::THIS
-                    }
-                    Some(quench_runtime::bytecode::FieldLookup::Site(index)) => sites
-                        .get(index)
-                        .is_none_or(|site| site.base == quench_runtime::bytecode::FieldBase::THIS),
-                    None => false,
-                }
-            || [instruction.a(), instruction.b(), instruction.c()]
-                .into_iter()
-                .any(|word| {
-                    Operand(word).field_index().is_some_and(|index| {
-                        sites
-                            .get(usize::from(index))
-                            .is_none_or(|site| {
-                                site.base == quench_runtime::bytecode::FieldBase::THIS
-                            })
-                    })
-                })
-    })
+/// A missing site cannot rule out a read through `this`. Keep the conservative
+/// operand test even on instructions whose fields can hold other encodings.
+fn reads_this(instruction: WideInstruction, sites: &[FieldSite]) -> bool {
+    let through_this = |index: usize| {
+        sites
+            .get(index)
+            .is_none_or(|site| site.base == FieldBase::THIS)
+    };
+    instruction.op().traits().has(Traits::THIS_RECEIVER)
+        || instruction.op().immediate_role() == ImmediateRole::FieldLookup
+            && match instruction.field_lookup() {
+                Some(FieldLookup::Atom { base, .. }) => base == FieldBase::THIS,
+                Some(FieldLookup::Site(index)) => through_this(index),
+                None => false,
+            }
+        || [instruction.a(), instruction.b(), instruction.c()]
+            .into_iter()
+            .any(|word| {
+                Operand(word)
+                    .field_index()
+                    .is_some_and(|index| through_this(usize::from(index)))
+            })
 }
 
-/// The instructions whose field hints the lane records: the field accesses (`names` false) or the
-/// global name accesses (`names` true), except a hookable loop header.
-pub(super) fn hinted_records(
-    decoded: &[WideInstruction],
-    loops: &[LoopSite],
-    names: bool,
-) -> Box<[u32]> {
-    decoded
-        .iter()
-        .enumerate()
-        .filter(|&(pc, instruction)| {
-            holds_field_hint(instruction.op())
-                && is_global_name_access(instruction.op()) == names
+#[derive(Default)]
+pub(super) struct ViewFacts {
+    pub(super) fields: Vec<u32>,
+    pub(super) names: Vec<u32>,
+    pub(super) backward_jumps: usize,
+    pub(super) feedback: bool,
+    pub(super) this_rows: bool,
+}
+
+impl ViewFacts {
+    pub(super) fn project(
+        decoded: &[WideInstruction],
+        sites: &[FieldSite],
+        loops: &[LoopSite],
+    ) -> Self {
+        let mut facts = Self::default();
+        for (pc, &instruction) in decoded.iter().enumerate() {
+            let op = instruction.op();
+            facts.feedback = facts.feedback || has_operand_feedback(op);
+            facts.this_rows = facts.this_rows || reads_this(instruction, sites);
+            if quench_runtime::staged::jumps(op) && instruction.jump_target() <= pc as u32 {
+                facts.backward_jumps += 1;
+            }
+            // A hookable header owns the operand that would hold the hint.
+            if holds_field_hint(op)
                 && !loops
                     .iter()
                     .any(|site| site.hookable && site.header as usize == pc)
-        })
-        .map(|(pc, _)| pc as u32)
-        .collect()
+            {
+                let hints = if is_global_name_access(op) {
+                    &mut facts.names
+                } else {
+                    &mut facts.fields
+                };
+                hints.push(pc as u32);
+            }
+        }
+        facts
+    }
 }
 
 /// The loops' backedges, each with the first loop closing there, sorted by backedge.
@@ -70,22 +79,32 @@ pub(super) fn loop_backedge_index(loops: &[LoopSite]) -> Box<[(u32, u32)]> {
     loop_at_backedge.into_boxed_slice()
 }
 
-/// The number of plain backward jumps in the body.
-pub(super) fn plain_backward_jump_count(decoded: &[WideInstruction]) -> usize {
-    decoded
-        .iter()
-        .enumerate()
-        .filter(|(pc, instruction)| {
-            quench_runtime::staged::jumps(instruction.op())
-                && instruction.jump_target() <= *pc as u32
-        })
-        .count()
+#[cfg(test)]
+#[test]
+fn view_facts_preserve_catalog_sites_in_pc_order() {
+    let decoded: Vec<_> = (0..Op::COUNT)
+        .filter_map(Op::from_index)
+        .map(|op| WideInstruction::new(op, 0, 0, 0, 0))
+        .collect();
+    for body in [decoded.as_slice(), &[]] {
+        let facts = ViewFacts::project(body, &[], &[]);
+        let hints = |names| {
+            body.iter().enumerate().filter_map(move |(pc, row)| {
+                let op = row.op();
+                (holds_field_hint(op) && is_global_name_access(op) == names).then_some(pc as u32)
+            })
+        };
+        assert!(facts.fields.into_iter().eq(hints(false)));
+        assert!(facts.names.into_iter().eq(hints(true)));
+        assert_eq!(
+            facts.feedback,
+            body.iter().any(|r| has_operand_feedback(r.op()))
+        );
+        assert_eq!(
+            facts.backward_jumps,
+            body.iter()
+                .filter(|r| quench_runtime::staged::jumps(r.op()))
+                .count()
+        );
+    }
 }
-
-/// Whether any instruction's operator carries operand feedback bytes (`SpecializedRegion::new`).
-pub(super) fn has_operand_feedback_in(decoded: &[WideInstruction]) -> bool {
-    decoded
-        .iter()
-        .any(|instruction| has_operand_feedback(instruction.op()))
-}
-
