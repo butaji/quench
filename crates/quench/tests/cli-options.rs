@@ -175,3 +175,22 @@ fn internal_options_esm_exports_match_node() {
     assert_eq!(actual.stdout, expected.stdout);
     assert_eq!(actual.stderr, expected.stderr);
 }
+
+#[test]
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn startup_preserves_user_allocator_environment() {
+    let settings = "glibc.malloc.tcache_count=0:glibc.malloc.top_pad=0";
+    let output = Command::new(env!("CARGO_BIN_EXE_quench"))
+        .env_remove("NODE_OPTIONS")
+        .env("GLIBC_TUNABLES", settings)
+        .env("QUENCH_THREAD_CACHE_LIMITED", "1")
+        .args([
+            "--no-jit",
+            "-e",
+            "console.log(process.env.GLIBC_TUNABLES, process.env.QUENCH_THREAD_CACHE_LIMITED)",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), format!("{settings} 1\n"));
+}

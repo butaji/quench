@@ -193,13 +193,7 @@ impl Vm {
     /// The global value properties of `IMMUTABLE_GLOBALS`: read-only and non-configurable.
     fn install_immutable_globals(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         for (name, value) in IMMUTABLE_GLOBALS {
-            self.global(program, name, value)?;
-            let atom = self.intern_atom(name);
-            self.set_property_attributes(
-                self.realm.globals,
-                property_key::PropertyKey::string(atom),
-                PropertyAttributes::FROZEN,
-            );
+            self.set_named_constant(program, self.realm.globals, name, value)?;
         }
         Ok(())
     }
