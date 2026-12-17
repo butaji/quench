@@ -169,10 +169,7 @@ pub(super) fn compile_once(
     let _ = fs::remove_dir_all(units);
     fs::create_dir_all(units).unwrap();
     let mut command = shard_command();
-    // Indexed batches share a front end across many independent LLVM units.
-    // Bound simultaneous optimizers per process without changing the units.
-    if job.family.indexed_only() {
-        let jobs = if parallelism == 1 { "--jobs-backend=3" } else { "--jobs-backend=2" };
+    if let Some(jobs) = job.layout.backend(parallelism) {
         command.args(["-Zunstable-options", jobs]);
     }
     command

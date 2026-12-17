@@ -30,13 +30,14 @@ impl Inputs {
     /// specialize the plan while rustc receives the current physical paths.
     pub(super) fn specialize(
         &self,
-        mut body: cache::Inputs,
+        source: &Source,
         suffix: &[String],
     ) -> (String, cache::Invocation) {
+        let mut body = source.inputs;
         for (name, digest) in &self.files {
             body.field(Path::new(name), digest);
         }
-        let invocation = self.prefix.with_args(suffix);
+        let invocation = self.prefix.with_args(suffix).with_unit_limit(source.layout.limit());
         (invocation.fingerprint(body), invocation)
     }
 
@@ -84,6 +85,20 @@ impl Linked {
     }
 }
 
+#[cfg(test)]
+fn check_links(linked: &Linked, flags: &[String], argument: &str) {
+    for family in [Family::Regexp, Family::Wasm] {
+        let inputs = linked.for_family(family);
+        assert_eq!(inputs.args(), flags);
+        assert!(inputs.files.is_empty());
+    }
+    for family in [Family::Fixed, Family::Call, Family::number(super::library::ADD)] {
+        let inputs = linked.for_family(family);
+        assert!(inputs.args().iter().any(|arg| arg == "--cfg=stencil_js"));
+        assert!(inputs.args().iter().any(|arg| arg == argument));
+    }
+}
+
 #[test]
 fn relocated_links_reuse_only_the_same_named_inputs() {
     let root = env::temp_dir().join(format!("quench-links-{}", std::process::id()));
@@ -97,18 +112,9 @@ fn relocated_links_reuse_only_the_same_named_inputs() {
         let flags = vec!["--cfg=stencil_build".to_string()];
         let mut files = cache::Sources::new();
         let linked = Linked::new(flags.clone(), &out, vec![(name, path.clone())], &mut files);
-        for family in [Family::Regexp, Family::Wasm] {
-            let inputs = linked.for_family(family);
-            assert_eq!(inputs.args(), flags);
-            assert!(inputs.files.is_empty());
-        }
-        let argument = format!("{name}={}", path.display());
-        for family in [Family::Fixed, Family::Call, Family::number(super::library::ADD)] {
-            let inputs = linked.for_family(family);
-            assert!(inputs.args().iter().any(|arg| arg == "--cfg=stencil_js"));
-            assert!(inputs.args().iter().any(|arg| arg == &argument));
-        }
-        linked.for_family(Family::Fixed).specialize(cache::Inputs::new(), &Family::Fixed.args())
+        check_links(&linked, &flags, &format!("{name}={}", path.display()));
+        let source = Source { inputs: cache::Inputs::new(), layout: UnitLayout::Original };
+        linked.for_family(Family::Fixed).specialize(&source, &Family::Fixed.args())
     };
     let (key, first) = project("a", "layout", "rlib", "ops");
     let (moved, second) = project("b", "layout", "rlib", "ops");

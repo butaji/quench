@@ -47,6 +47,16 @@ impl Invocation {
         self
     }
 
+    /// Unoptimized IR can be identical across different LLVM partitions.
+    /// Keep the partition in both the exact fingerprint and the object key.
+    pub(super) fn with_unit_limit(mut self, limit: Option<usize>) -> Self {
+        if let Some(rows) = limit {
+            self.0.field(b"rows-per-unit");
+            self.0.field(&rows.to_le_bytes());
+        }
+        self
+    }
+
     pub(super) fn fingerprint(self, inputs: Inputs) -> String {
         self.bind(digest(inputs.0).as_bytes())
     }
