@@ -746,6 +746,13 @@ fn private_copy_preserves_the_last_record_argument() {
         &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
     );
     check_scalar_images(
+        "call-seed-alternate",
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_alternate.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_alternate.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_seed_alternate.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
+    );
+    check_scalar_images(
         "call-copy-last",
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.js"),
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.lua"),
@@ -1691,6 +1698,22 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
                 .replace("return null", "return second")
                 .replace("ops.add(v,second);", "ops.add(v,second); a[1]=second;"),
             ["22", "24"],
+            false,
+        ),
+        (
+            "alternate-live.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_alternate.lua")
+                .replace("ops.add(v,first);", "if n==5 then v.storage=alloc(0) end ops.add(v,first);")
+                .replace("ops.at(v,1).x", "v.last_idx+n"),
+            ["5", "6"],
+            false,
+        ),
+        (
+            "alternate-live.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_alternate.js")
+                .replace("ops.add(v,first);", "if(n===5){v.storage=alloc(0);} ops.add(v,first);")
+                .replace("ops.at(v,1).x", "v.last_idx+n"),
+            ["5", "6"],
             false,
         ),
         (

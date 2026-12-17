@@ -530,17 +530,14 @@ fn allocation(stage: &Abstract, site: Site, owner: u32, block: std::ops::Range<u
 impl Reaching {
     pub(in crate::staged) fn new(start: usize) -> Self { Self { start, pending: None } }
 
-    /// A selected fallthrough can make the preceding assignment the
-    /// unique source for a nullable field, even across a block boundary.
+    /// Recover the exact value after proving the unique incoming assignment.
     pub(in crate::staged) fn initialized(
-        stage: &Abstract, pc: usize, code: &[WideInstruction], rows: &[Option<Snapshot>],
-        linear: impl FnOnce() -> bool,
+        stage: &Abstract, at: usize, pc: usize, code: &[WideInstruction], rows: &[Option<Snapshot>],
     ) -> Option<(Register, Slot)> {
-        let at = pc.checked_sub(1)?;
         if !Store::field_write(code[at].op()) { return None }
         let store = Store::prove(stage, at, code[at], rows.get(at)?.as_ref()?)?;
         let dst = store.matches(stage, code[pc], rows.get(pc)?.as_ref()?)?;
-        linear().then_some((dst, store.value))
+        Some((dst, store.value))
     }
 
     pub(super) fn enter(&mut self, pc: usize, linear: impl FnOnce() -> bool) {

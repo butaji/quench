@@ -121,8 +121,8 @@ impl Flow<'_> {
                 if pc != entry || pc <= self.entry.at.1 as usize { return None }
                 let dst = self.code[pc].defined_register()?;
                 if frame.slots[dst.index()].ty.meet(Type::NULLISH) == Type::NEVER { return None }
-                Reaching::initialized(self.stage.get_mut(), pc, self.code, &self.before,
-                    || super::linear(self.blocks, self.code, &self.before, pc))
+                let at = super::Bypass::assignment(self.blocks, self.code, &self.before, self.entry.at.1 as usize, pc)?;
+                Reaching::initialized(self.stage.get_mut(), at, pc, self.code, &self.before)
             })
             .or_else(|| self.fresh_field(pc, frame))
             .or_else(|| self.counted_field(pc, frame));

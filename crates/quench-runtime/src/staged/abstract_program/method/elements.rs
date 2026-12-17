@@ -661,11 +661,9 @@ impl Writes {
             if !entry.stored.iter().any(|s| matches!(*s, Stored::ArgumentField(field)
                 if field.site == path.parent && field.atom == key && field.value.is_int32())) { return None }
             let receiver = Register::from_raw(0);
-            for pc in 0..=end {
-                if pc >= start { body.before[pc].as_ref()?; }
-                let ins = f.instruction_at(pc);
-                if (pc > start && body.leaders.contains(pc))
-                    || (pc < end && (ins.op() == Op::Return || ins.returns_from_frame() || ins.written_registers().any(|r| r == receiver))) { return None }
+            for pc in start..=end {
+                body.before[pc].as_ref()?;
+                if pc > start && body.leaders.contains(pc) { return None }
             }
             for (pc, field) in [(start, path.atom), (start + 1, key), (at, key)] {
                 let (atom, _) = Store::receiver_read(stage, f.instruction_at(pc), body.before[pc].as_ref()?, receiver, path.parent)?;
