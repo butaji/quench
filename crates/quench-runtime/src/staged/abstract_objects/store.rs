@@ -140,8 +140,10 @@ impl Abstract {
     }
 
     fn private_indexed_record(&self, site: Site) -> Option<()> {
-        // A typed empty table has no shape descriptor.
-        if self.initially_empty_table(site) {
+        // An empty object has no literal descriptor. Arrays still need
+        // typed table semantics for ordinary indexed accesses.
+        if self.initially_empty_table(site) || matches!(self.sites[site as usize],
+            (Position::Allocation(..), Allocation::Empty)) {
             return (!self.objects.released.contains(site as usize)).then_some(());
         }
         self.literal_keys(site).map(|_| ())

@@ -1,0 +1,11 @@
+function alloc(n){let t={}; t.n=n; return t;}
+const n = process.argv[2] ? 5 : 3;
+let a = {n: n};
+for (let i = 1; i <= n; i++) a[i] = i;
+const v = {storage:a,last:n+1};
+if (v.last > v.storage.n) {
+let b = alloc(2 * v.storage.n);
+for (let i = 1; i <= v.storage.n; i++) b[i] = v.storage[i];
+v.storage = b;
+}
+console.log(v.storage.n);

@@ -29,7 +29,7 @@ INITIALIZATIONS = ("vector_first_alloc", "vector_repeat_alloc")
 INDEX_VALUES = ("vector_key_write", "vector_argument_write", "vector_capacity_write", "vector_index_guard", "vector_nested_guard", "vector_dual_guard", "vector_cold_alloc")
 OBSERVED_WRITES = ("vector_loop_alloc", "vector_first_write", "vector_bound_write", *INDEX_VALUES)
 VECTORS = (*LOOKUPS, *OBSERVED_WRITES, "vector_own", "vector_storage", "vector_empty", *SCALE)
-DOUBLED_CAPACITY = ("copy_factory_step", "copy_factory_counter", "copy_factory_sibling", "copy_factory_outside", "copy_factory_published", "copy_factory_offset", "copy_factory_write", "copy_factory", "copy_limit_guard", "copy_last", "copy_offset", "copy_guard", "copy_counter", "copy_capacity")
+DOUBLED_CAPACITY = ("copy_factory_assigned", "copy_factory_step", "copy_factory_counter", "copy_factory_sibling", "copy_factory_outside", "copy_factory_published", "copy_factory_offset", "copy_factory_write", "copy_factory", "copy_limit_guard", "copy_last", "copy_offset", "copy_guard", "copy_counter", "copy_capacity")
 BUFFER_CASES = (
     *DOUBLED_CAPACITY, "call_nested_read", "call_replace_advance", "call_write_advance", "call_copy_advance", "call_copy_append", "call_copy_readback", "call_copy_computed", "call_copy_record", "call_unused_read", "call_fill", "call_copy", "call_copy_loop", "copy_factory_empty", "copy_factory_append", "copy_factory_observe", "copy_factory_first", "copy_factory_index", "copy_publish", "copy_owner_bound", "copy_nested", "copy_length",
     "copy_growth", "copy_fill", "first_fill", "copy_cell", "last_growth", "index_growth",

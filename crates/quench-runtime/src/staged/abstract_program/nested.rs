@@ -213,7 +213,7 @@ impl super::reaching::Forward {
                         }
                     }
                     if reads.iter().any(|r| matches!(r, CopyEffect::Owner(_))) && publication.is_none() { return None }
-                    super::payload::carry(stage, pair, body, at, site, *make, *input, write, publication, &reads)?;
+                    super::payload::carry(stage, pair, body, at, site, *make, (atom, *input), write, publication, &reads)?;
                     for &candidate in stage.sites(base.value) {
                         readers.retire_lookup(stage, candidate, atom, at);
                     }
