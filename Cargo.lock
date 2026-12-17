@@ -2148,6 +2148,7 @@ dependencies = [
  "libc",
  "object",
  "oxc_ast",
+ "quench-alloc",
  "quench-bjit",
  "quench-edge",
  "quench-emit",

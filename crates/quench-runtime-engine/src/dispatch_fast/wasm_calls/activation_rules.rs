@@ -205,7 +205,7 @@ impl WasmActivation for LaneCall<'_> {
             return None;
         }
         let plan = js_import_of(vm, r.get(Register::from_raw(i.b)))?;
-        if plan.realm != vm.realm.globals || callee_claimed_by_tier(vm, cx, plan.callee) {
+        if plan.realm != vm.realm.globals {
             return None;
         }
         // SAFETY: the window is the caller's registers.

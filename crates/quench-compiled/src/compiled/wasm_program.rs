@@ -54,8 +54,27 @@ impl Vm {
         unit: admission::CompiledUnit,
     ) -> Option<CompiledProgram> {
         let _ = unit;
-        let code = self.programs.get(program)?;
         let compile_started = diagnostics.then(quench_runtime::clock::host_instant);
+        let (layout, settled) =
+            self.build_wasm_layout(program, env, diagnostics, (root, root_only))?;
+        let installed =
+            self.install_wasm_program(program, compile_started, diagnostics, layout, settled);
+        quench_alloc::release_empty_pages();
+        quench_alloc::release_scratch_phase();
+        installed
+    }
+
+    /// Settles plans and lowers/links bodies inside the scratch allocator so transient IR and
+    /// layout buffers leave before `install_wasm_program` allocates the persistent artifact.
+    fn build_wasm_layout(
+        &self,
+        program: ProgramId,
+        env: Value,
+        diagnostics: Diagnostics,
+        (root, root_only): (Option<usize>, bool),
+    ) -> Option<(CodeLayout, WasmSettled)> {
+        let _scratch = super::wasm_compile::WasmScratchThread::enter();
+        let code = self.programs.get(program)?;
         let compile_rejections =
             diagnostics.then(|| std::cell::RefCell::new(vec![None; code.functions.len()]));
         let (mut analysis, plans) = self.settle_compile(
@@ -65,15 +84,16 @@ impl Vm {
             diagnostics,
             compile_rejections.as_ref(),
         )?;
-        let (isa, settled) = self.wasm_settled(env, &code, plans, (root, root_only), diagnostics)?;
+        let (isa, mut settled) =
+            self.wasm_settled(env, &code, plans, (root, root_only), diagnostics)?;
         let layout = self.lay_out_wasm_bodies(
             &mut analysis,
             &code,
-            &settled,
+            &mut settled,
             isa.as_deref(),
             (root, diagnostics),
         )?;
-        self.install_wasm_program(program, compile_started, diagnostics, layout, settled)
+        Some((layout, settled))
     }
 
     /// Settles the plans of the functions a compile takes, with the analysis that settled them;
@@ -147,7 +167,7 @@ impl Vm {
         &self,
         analysis: &mut Analysis<'_>,
         code: &ResidualProgram,
-        settled: &WasmSettled,
+        settled: &mut WasmSettled,
         isa: Option<&dyn quench_emit::codegen::isa::TargetIsa>,
         (root, diagnostics): (Option<usize>, Diagnostics),
     ) -> Option<CodeLayout> {
@@ -331,7 +351,7 @@ impl Vm {
         &self,
         analysis: &mut Analysis<'_>,
         code: &ResidualProgram,
-        settled: &WasmSettled,
+        settled: &mut WasmSettled,
         isa: Option<&dyn quench_emit::codegen::isa::TargetIsa>,
         diagnostics: Diagnostics,
     ) -> Option<Vec<Option<(Vec<u8>, Vec<Call>, Vec<u8>)>>> {
@@ -344,9 +364,26 @@ impl Vm {
             .filter(|&index| settled.plans[index].is_some())
             .collect();
         build_order.sort_by_key(|&index| std::cmp::Reverse(code.function(index).code.len()));
-        let build = build_order
-            .into_iter()
-            .map(|index| optimized_body(analysis, code, settled, isa, diagnostics, index));
+        let (plans, full_plans, site_ids, guarded, fixed_base) = (
+            &settled.plans,
+            &mut settled.full_plans,
+            &settled.references.site_ids,
+            settled.guarded,
+            settled.fixed_base,
+        );
+        let build = build_order.into_iter().map(move |index| {
+            let full_plan = full_plans[index].take()?;
+            optimized_body(
+                analysis,
+                code,
+                (plans, &site_ids[index]),
+                &full_plan,
+                (guarded, fixed_base),
+                isa,
+                diagnostics,
+                index,
+            )
+        });
         compile_built_functions(isa, settled.count, self.memory_policy(), build)
     }
 
@@ -412,27 +449,28 @@ use analysis::*;
 fn optimized_body(
     analysis: &Analysis<'_>,
     code: &ResidualProgram,
-    settled: &WasmSettled,
+    (plans, reference_site_ids): (&[Option<Plan>], &[(usize, usize)]),
+    full_plan: &Plan,
+    (guarded, fixed_base): (bool, Option<i32>),
     isa: &dyn quench_emit::codegen::isa::TargetIsa,
     diagnostics: Diagnostics,
     index: usize,
 ) -> Option<(usize, ir::Function, ir::Function)> {
-    let full_plan = settled.full_plans[index].as_ref()?;
     let body_build_started = diagnostics.then(quench_runtime::clock::host_instant);
     let body_memory_before = body_build_started.and_then(|_| jit_memory_snapshot());
     let admission = wasm_admission()?;
     let built = WasmSpecializer {
         index,
-        plans: &settled.plans,
+        plans,
         full_plan,
-        reference_site_ids: &settled.references.site_ids[index],
+        reference_site_ids,
         admitted: admission,
         tier: WasmTierChoice::Optimizing {
             entry: wasm_specializer::command::Entry::Vm,
             analysis,
             isa,
-            guarded: settled.guarded,
-            fixed_base: settled.fixed_base,
+            guarded,
+            fixed_base,
             diagnostics,
         },
     }

@@ -157,14 +157,48 @@ type CompiledBody = (Vec<u8>, Vec<Call>, Vec<u8>);
 /// the in-flight bound when the result arrives.
 type CompiledBuilt = (usize, usize, Option<CompiledBody>);
 
+/// RAII guard binding a Wasm compilation thread to the scratch allocator while building and compiling.
+pub(super) struct WasmScratchThread;
+
+impl WasmScratchThread {
+    pub(super) fn enter() -> Self {
+        quench_alloc::adopt_scratch_thread();
+        Self
+    }
+}
+
+impl Drop for WasmScratchThread {
+    fn drop(&mut self) {
+        quench_emit::jit_backend::release_compile_context();
+        quench_alloc::leave_scratch_thread();
+        quench_alloc::release_empty_pages();
+    }
+}
+
 /// A built function's body and entry, compiled (`compile_built`, `code_heap::closed_code`).
+/// Outlier bodies past `WASM_LARGE_BODY_IR_INSTS` compile with `CompileLevel::Large`, and any
+/// context oversized past `WASM_LARGE_CONTEXT_DROP_INSTS` is dropped right after compiling.
 fn compile_body_and_entry(
     isa: &dyn quench_emit::codegen::isa::TargetIsa,
     func: ir::Function,
     entry: ir::Function,
 ) -> Option<CompiledBody> {
-    let (code, calls) = compile_built(isa, func)?;
-    Some((code, calls, super::code_heap::closed_code(entry, isa, None)?))
+    let instructions = func.dfg.num_insts();
+    let large_isa = (instructions > WASM_LARGE_BODY_IR_INSTS)
+        .then(|| {
+            quench_emit::jit_backend::target_isa_level(
+                quench_emit::jit_backend::CompileLevel::Large,
+            )
+        })
+        .flatten();
+    let body_isa = large_isa.as_deref().unwrap_or(isa);
+    let compiled = compile_built(body_isa, func).and_then(|(code, calls)| {
+        Some((code, calls, super::code_heap::closed_code(entry, isa, None)?))
+    });
+    if instructions > WASM_LARGE_CONTEXT_DROP_INSTS {
+        quench_emit::jit_backend::release_compile_context();
+    }
+    compiled
 }
 
 /// The workers `count` functions compile on: one per available CPU, and never more than there are functions.
@@ -207,6 +241,7 @@ pub(super) fn compile_built_functions(
         }
         feed_workers(build, bound, work, done, &results, &failed, &mut place)
     });
+    quench_alloc::release_scratch_phase();
     if !built_all || failed.into_inner() {
         return None;
     }
@@ -224,6 +259,8 @@ fn compile_in_order(
         let (index, func, entry) = built?;
         bodies[index] = Some(compile_body_and_entry(isa, func, entry)?);
     }
+    quench_emit::jit_backend::release_compile_context();
+    quench_alloc::release_scratch_phase();
     Some(())
 }
 
@@ -235,6 +272,7 @@ fn compile_worker(
     done: std::sync::mpsc::Sender<CompiledBuilt>,
     failed: &std::sync::atomic::AtomicBool,
 ) {
+    let _scratch = WasmScratchThread::enter();
     loop {
         let next = queue.lock().ok().and_then(|queue| queue.recv().ok());
         let Some((index, func, entry)) = next else {

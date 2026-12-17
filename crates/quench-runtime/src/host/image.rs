@@ -32,6 +32,11 @@ pub fn release_after(marker: extern "C" fn() -> u32) {
 /// allocate and read procfs, so it runs outside the loader callback.
 pub fn release_all() {
     release_clean();
+    release_unwritten_relro();
+}
+
+/// Discard clean file-backed pages in `PT_GNU_RELRO` that the dynamic loader left untouched.
+pub fn release_unwritten_relro() {
     for &(start, end) in relro::unwritten_relro_pages() {
         discard(start, end);
     }

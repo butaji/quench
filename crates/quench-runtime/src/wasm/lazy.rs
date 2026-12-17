@@ -175,6 +175,11 @@ impl WasmLazy {
         }
     }
 
+    /// The raw WebAssembly code section bytes kept for lazy lowering.
+    pub(crate) fn code_bytes_len(&self) -> usize {
+        self.code.bytes.len()
+    }
+
     /// The record of function `index`, lowered as the module's compile lowered it, against
     /// a program that holds `program_constants`.
     pub(crate) fn lower(&self, index: usize, program_constants: &[Constant]) -> Function {
