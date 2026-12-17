@@ -15,6 +15,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/lib"))
 import callgrind
+import jit_rows
 import proc
 from board import BenchmarkImage, fresh_environment
 from tiers import interpreted, interpreter_flag
@@ -222,21 +223,35 @@ def paired_board(opts, names, fixtures, work, image):
                 out.flush()
 
 
+def instruction_rows(command, cases, by_row):
+    if not by_row:
+        return [((), *instruction_totals(command, cases, no_jit=False))]
+    profiles = []
+    for args, expected in cases:
+        stdout, costs = jit_rows.profile(command + args)
+        verify(command, stdout, expected)
+        profiles.append(costs)
+    before, after = profiles
+    return [(key, before[key], after[key]) for key in sorted(before.keys() | after.keys())]
+
+
 def instruction_board(opts, names, fixtures, work, image):
     """A diagnostic slope over explicit sizes. Check tier stability before interpreting it."""
     low, high = opts.ir_window
     with opts.out.open("w", newline="") as out:
         writer = csv.writer(out, lineterminator="\n")
-        writer.writerow(["primitive", "guest", "low", "high", "ir_low", "ir_high",
+        fields = jit_rows.FIELDS if opts.ir_rows else []
+        writer.writerow(["primitive", "guest", *fields, "low", "high", "ir_low", "ir_high",
                          "ir_per_round", "sha256"])
         for name in names:
             source, tail = fixtures[name]
             inputs = checked_inputs(name, source, tail, opts.ir_window)
             for guest, cmds, cases in default_guests(opts, source, work, inputs):
-                before, after = instruction_totals(cmds[0], cases, no_jit=False)
+                rows = instruction_rows(cmds[0], cases, opts.ir_rows)
                 image.check()
-                writer.writerow([name, guest, low, high, before, after,
-                                 callgrind.per_iter(after, before, high - low), image.sha256])
+                for key, before, after in rows:
+                    writer.writerow([name, guest, *key, low, high, before, after,
+                                     callgrind.per_iter(after, before, high - low), image.sha256])
                 out.flush()
 
 
@@ -278,6 +293,8 @@ def main():
     parser.add_argument("--baseline", type=Path, metavar="QUENCH",
                         help="with --default-cli or --no-jit-timing, compare two builds in alternating pairs "
                              "(even --runs >= 6). Ratios below one favor the candidate")
+    parser.add_argument("--ir-rows", action="store_true",
+                        help="split --ir-window by JIT row and interpreter frame symbol, including unmapped Ir and dump overhead")
     parser.add_argument("--ir-window", nargs=2, type=int, metavar=("LOW", "HIGH"),
                         help="with --default-cli, report checked Quench Callgrind slopes instead of timings")
     parser.add_argument("--qjs", default="qjs")
@@ -293,6 +310,8 @@ def main():
             parser.error("--baseline requires --default-cli or --no-jit-timing without --ir-window")
         if opts.runs < 6 or opts.runs % 2:
             parser.error("--baseline requires even --runs >= 6")
+    if opts.ir_rows and not opts.ir_window:
+        parser.error("--ir-rows requires --ir-window")
     if opts.ir_window:
         if not opts.default_cli or not 0 <= opts.ir_window[0] < opts.ir_window[1]:
             parser.error("--ir-window requires --default-cli and 0 <= LOW < HIGH")
