@@ -450,11 +450,7 @@ pub fn project_with<R: Reduction>(
     limits::resolve(program, &bodies, &mut solved);
     scalarize::literal_arguments(stage, &set, &mut solved);
     scalarize::time_values(stage, &set, &mut solved);
-    stage.scalar_calls =
-        stage.bare.is_some() && !stage.escaped() && scalarize::scalar_calls(&solved);
-    if stage.scalar_calls {
-        scalarize::return_windows(&mut solved);
-    }
+    scalarize::counts::resolve(stage, program, &mut solved);
     solved
 }
 

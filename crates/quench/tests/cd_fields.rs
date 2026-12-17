@@ -2839,3 +2839,31 @@ fn record_argument_store_retires_only_without_a_reader() {
         }
     }
 }
+
+#[test]
+fn zero_result_count_requires_every_direct_caller_to_discard_it() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+
+    for (caller, other, discard) in [
+        ("leaf()", "", true),
+        ("local y=leaf() return y", "", true),
+        ("return leaf()", "", false),
+        ("leaf() assert(arg[1], 'message')", "", false),
+        ("leaf()", "local function forward() return leaf() end forward()", false),
+    ] {
+        let source = format!(
+            "local function leaf() end local function use() {caller} end use() {other} assert(arg[1], 'missing')"
+        );
+        let program = compiler::compile_chunk(source.as_bytes(), "count.lua").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let mut stage = Abstract::bare_host(&LuaHost::new("count.lua", Vec::new()), "_G");
+        let entry = AbstractFrame::new(usize::from(program.function(0).registers), Slot::ANY);
+        let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+        assert!(solved[1].is_some());
+        assert_eq!(stage.unobserved_return_count(1), discard, "{source}");
+    }
+}

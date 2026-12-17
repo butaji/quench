@@ -777,6 +777,18 @@ fn callback_uses_the_solved_argument_window() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn zero_result_callbacks_compose_with_a_checked_result() {
+    check_scalar_images(
+        "callback-check",
+        include_bytes!("../../../quench-bench/primitives/cd/callback_check.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/callback_check.lua"),
+        include_str!("../../../quench-bench/primitives/cd/callback_check.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn unused_module_parameter_keeps_the_exports_alias() {
     check_scalar_images(
         "unused-formal",

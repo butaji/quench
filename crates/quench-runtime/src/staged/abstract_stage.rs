@@ -70,7 +70,7 @@ pub struct Abstract {
     /// The global names the host of a closed program binds, sorted (`Abstract::close_host`): a
     /// read of a name neither the program nor the host binds raises.
     pub(super) host_names: Option<Vec<Box<str>>>,
-    pub(super) scalar_calls: bool,
+    pub(super) scalar_calls: crate::bitset::BitSet,
     pub(super) bare: Option<super::abstract_host::Bare>,
     /// Whether the stage is an open-world solve (`Abstract::open`): its program is not the whole world, so no
     /// entry edge proves a record is made once per run, and unknown code reaches what it hands out.
@@ -95,7 +95,7 @@ impl Abstract {
     /// The entry has no caller unless re-entered. Other bodies require
     /// a whole-program proof that no call inspects the count.
     pub fn unobserved_return_count(&self, function: u32) -> bool {
-        self.scalar_calls || self.bindings().once.contains(function as usize)
+        self.scalar_calls.contains(function as usize) || self.bindings().once.contains(function as usize)
     }
 
     /// The stage of an open-world solve of one function, as the interpreter runs it: the heap and
@@ -160,7 +160,7 @@ impl Abstract {
     /// Starts the solve of the programs of `set`: its bindings, none stored yet.
     #[cold]
     pub fn bind_program(&mut self, set: &super::program_set::ProgramSet<'_>) {
-        self.scalar_calls = false;
+        self.scalar_calls = crate::bitset::BitSet::EMPTY;
         self.bind_globals(set);
         self.bindings = super::abstract_bindings::Bindings::of(set);
         self.objects = super::abstract_objects::Objects::of(set);
