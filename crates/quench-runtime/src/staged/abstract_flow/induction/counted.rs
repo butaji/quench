@@ -212,7 +212,7 @@ pub(in crate::staged) struct Covered {
     limit: (Register, i64),
 }
 
-use crate::staged::abstract_program::{Forward, Store};
+use crate::staged::abstract_program::{CopyRead, Forward, Store};
 
 impl Body<'_> {
     pub(in crate::staged) fn filled_element(&self, stage: &Abstract, program: &crate::ResidualProgram, context: DecodeContext<'_>,
@@ -312,6 +312,19 @@ impl Visits<'_> {
         Some(())
     }
 
+    /// Follow assignments along a straight-line path. Keep the defining
+    /// instruction to distinguish equal ranges from identical inputs.
+    fn origin(&self, mut reg: Register, span: std::ops::Range<usize>) -> (Register, Option<usize>) {
+        for pc in span.rev() {
+            let ins = self.code[pc];
+            if ins.written_registers().any(|r| r == reg) {
+                if ins.op() != crate::bytecode::Op::Move { return (reg, Some(pc)) }
+                reg = ins.register_b();
+            }
+        }
+        (reg, None)
+    }
+
     /// A copy is itself an identity fill if each load observes the
     /// corresponding counter written by its producer.
     fn source(&self, stage: &Abstract, pass: &mut Sweep) -> Option<Forward> {
@@ -321,6 +334,7 @@ impl Visits<'_> {
         let exit = self.blocks.ranges[self.blocks.block_of[pass.entry]].start;
         let mut start = exit;
         let mut owner = None;
+        let mut reads = Vec::new();
         if pass.body != pass.head {
             // Follow the projection back to the same instance, not just
             // another allocation with the same shape or element range.
@@ -328,14 +342,8 @@ impl Visits<'_> {
             let parent = projection.register_b();
             if !self.stable(parent, pass.entry..pass.write + 1) { return None }
             if projection.op() == Op::Move {
-                receiver = parent;
-                for at in (exit..pass.entry).rev() {
-                    let ins = self.code[at];
-                    if ins.written_registers().any(|r| r == receiver) {
-                        if ins.op() != Op::Move { return None }
-                        receiver = ins.register_b();
-                    }
-                }
+                let (source, None) = self.origin(parent, exit..pass.entry) else { return None };
+                receiver = source;
             } else {
                 let init = self.code[exit];
                 let set = self.code[exit + 1];
@@ -343,6 +351,7 @@ impl Visits<'_> {
                     || !self.stable(parent, exit + 2..pass.entry) { return None }
                 owner = Some(Store::child(stage, exit + 1, set, self.before[exit + 1].as_ref()?,
                     projection, self.before[pass.body].as_ref()?)?);
+                reads.push(CopyRead::Child { pc: pass.body, store: owner? });
                 receiver = set.register_a();
                 if receiver == parent { return None }
                 start += 2;
@@ -350,22 +359,38 @@ impl Visits<'_> {
         }
         let producer = self.sweep(exit, receiver)?;
         if producer.head != producer.write || producer.first.max > pass.first.min { return None }
-        let mut fields = None;
-        if let Some(at) = pass.field {
-            let (limit, _) = producer.limit?;
-            let strict = pass.limit.is_some_and(|(_, strict)| strict);
-            self.field_limit(stage, &producer, receiver, limit, at)?;
-            if !self.stable(limit, producer.entry..pass.head) { return None }
-            pass.limit = Some((limit, strict));
-            fields = Some((limit, exit..at + 1));
-        }
-        for at in start..pass.entry {
-            if self.code[at].op() == crate::bytecode::Op::GetField && fields.is_some() {
-                self.field_limit(stage, &producer, receiver, fields.as_ref()?.0, at)?;
-            } else {
+        let mut at = start;
+        while at < pass.entry {
+            let ins = self.code[at];
+            if ins.op() != Op::GetField {
                 self.preserves_source(stage, receiver, at)?;
+                at += 1;
+                continue
             }
+            if let Some(store) = owner
+                && let Some(dst) = store.matches(stage, ins, self.before[at].as_ref()?) {
+                if dst == receiver || at + 1 >= pass.entry || self.code[at + 1].op() != Op::GetField
+                    || self.code[at + 1].register_b() != dst { return None }
+                reads.push(CopyRead::Child { pc: at, store });
+                at += 1;
+            } else if self.origin(ins.register_b(), exit..at) != (receiver, None) {
+                return None
+            }
+            reads.push(self.field_limit(stage, &producer, receiver, producer.limit?.0, at)?);
+            at += 1;
         }
+        if let Some(pc) = pass.field {
+            let (limit, _) = producer.limit?;
+            if pc >= pass.entry {
+                if self.origin(self.code[pc].register_b(), exit..pc) != (receiver, None) { return None }
+                reads.push(self.field_limit(stage, &producer, receiver, limit, pc)?);
+            } else if !matches!(reads.last(), Some(CopyRead::Bound { pc: at, .. }) if *at == pc) {
+                return None
+            }
+            pass.limit = Some((limit, pass.limit.is_some_and(|(_, strict)| strict)));
+        }
+        if reads.iter().any(|read| matches!(read, CopyRead::Bound { .. }))
+            && !self.stable(producer.limit?.0, producer.entry..pass.head) { return None }
         if pass.last.max > producer.last.min {
             let (limit, strict) = producer.limit?;
             let (other, exclusive) = pass.limit?;
@@ -374,18 +399,18 @@ impl Visits<'_> {
             { return None }
         }
         Forward::identity(stage, read, self.before[pass.head].as_ref()?, producer.write,
-            self.before[producer.write].as_ref()?, pass.counter, self.before[pass.write].as_ref()?, owner, fields)
+            self.before[producer.write].as_ref()?, pass.counter, self.before[pass.write].as_ref()?, reads)
     }
 
     /// Recover the register that initialized a private length. Compare
     /// definitions, never just the ranges of two independent inputs.
     fn field_limit(&self, stage: &Abstract, producer: &Sweep, receiver: Register,
-        limit: Register, at: usize) -> Option<()> {
+        limit: Register, at: usize) -> Option<CopyRead> {
         use crate::bytecode::{FieldLookup, Op};
         use crate::staged::abstract_frame::{Access, Effect};
         let read = self.code[at];
         let FieldLookup::Atom { base, atom, .. } = read.field_lookup()? else { return None };
-        if base.register_index()? != receiver || read.register_a() == receiver
+        if base.register_index()? != read.register_b() || read.register_a() == receiver
             || self.program?.atoms.get(atom.index())?.parse::<i32>().is_ok() { return None }
         let Effect::Field { base, atom: key, access: Access::Read(..) } = self.before[at].as_ref()?.effect? else { return None };
         let &[site] = stage.sites(base.value) else { return None };
@@ -406,19 +431,11 @@ impl Visits<'_> {
                 let mut inputs = stage.literal_inputs(site)?;
                 let (name, input) = inputs.next()?;
                 if name != atom || inputs.next().is_some() { return None }
-                let origin = |mut reg: Register, end: usize| {
-                    for (index, ins) in self.code[start..end].iter().enumerate().rev() {
-                        if ins.written_registers().any(|r| r == reg) {
-                            if ins.op() != Op::Move { return (reg, Some(index)) }
-                            reg = ins.register_b();
-                        }
-                    }
-                    (reg, None)
-                };
-                (origin(input, pc - 1) == origin(limit, producer.entry)).then_some(())
+                (self.origin(input, start..pc - 1) == self.origin(limit, start..producer.entry)).then_some(())
             }
             _ => None,
-        }
+        }?;
+        Some(CopyRead::Bound { pc: at, input: limit, atom })
     }
 
     fn sweep(&self, exit: usize, receiver: Register) -> Option<Sweep> {
@@ -471,8 +488,15 @@ impl Visits<'_> {
             if self.code[latch].op() != Op::Jump { return None }
             let header = self.code[latch].jump_target() as usize;
             if header != test {
-                if head == write || header.checked_add(1)? != test || self.code[header].op() != Op::GetField { return None }
-                field = Some(header);
+                let at = test.checked_sub(1)?;
+                if head == write || self.code[at].op() != Op::GetField { return None }
+                if header != at {
+                    if header.checked_add(1)? != at { return None }
+                    let projection = self.code[header];
+                    if projection.op() != Op::Move || projection.register_a() != self.code[at].register_b()
+                        || [receiver, load.register_b()].contains(&projection.register_a()) { return None }
+                }
+                field = Some(at);
             }
             let entry = header.checked_sub(1)?;
             let guard = self.code[test];
@@ -480,6 +504,7 @@ impl Visits<'_> {
             { return None }
             let (counter, limit, strict) = crate::staged::induction::bound_operand(guard)?;
             if let Some(at) = field {
+                if header != at && self.code[header].register_a() == counter { return None }
                 let dst = self.code[at].register_a();
                 if limit.register_index()? != dst || [receiver, counter, load.register_b()].contains(&dst) { return None }
             }
@@ -509,7 +534,7 @@ impl Visits<'_> {
         if let Some(at) = field && let Some(crate::staged::abstract_frame::Effect::Alias(reg)) = self.before[at].as_ref()?.effect {
             limit = Some((reg, limit.is_some_and(|(_, strict)| strict)));
         }
-        self.single_entry(entry, if test == entry { body } else { field.unwrap_or(test) }, exit)?;
+        self.single_entry(entry, if test == entry { body } else { entry + 1 }, exit)?;
         for (from, targets) in self.blocks.targets.iter().enumerate() {
             for (&to, &kind) in targets.iter().zip(&self.blocks.kinds[from]) {
                 if to == block && (kind != ControlEdge::Normal
