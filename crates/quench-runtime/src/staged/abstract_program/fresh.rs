@@ -81,7 +81,7 @@ impl Initial {
         let result = receiver(call, read)?;
         let fresh = facts.get(id as usize)?.as_ref()?;
         let site = views::single(stage, base)?;
-        if !fresh.owns(stage, source, pc, call.op()) { return None }
+        if !fresh.owns(stage, source, pc, call.op(), producer) { return None }
         if views::single(stage, row.slots[result.index()])? != site { return None }
         let slot = fresh.field(stage, site, atom)?;
         Some(Self { site, atom, dst, base, slot })
@@ -99,10 +99,17 @@ impl Initial {
 }
 
 impl Fresh {
-    fn owns(&self, stage: &Abstract, source: u32, pc: usize, op: Op) -> bool {
+    /// A packed invocation has the same normal result as a register call
+    /// once the flow solver has recovered its argument window. This says
+    /// nothing about whether evaluating the arguments can be skipped.
+    pub(super) fn literal_call(op: Op, row: &Snapshot) -> bool {
+        op == Op::Call || (op == Op::CallArray && matches!(row.arguments, Some(crate::staged::Arguments::Window { .. })))
+    }
+
+    fn owns(&self, stage: &Abstract, source: u32, pc: usize, op: Op, row: &Snapshot) -> bool {
         match self {
             Self::Constructed(init) => op == Op::Construct && init.owns(stage, source, pc),
-            Self::Literal(..) => op == Op::Call,
+            Self::Literal(..) => Self::literal_call(op, row),
         }
     }
 
