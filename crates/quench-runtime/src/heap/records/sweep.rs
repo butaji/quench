@@ -45,7 +45,9 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         *block.marked[word].get_mut() &= !mask;
         block.occupied[word] &= !mask;
         // A freed record leaves the barrier's log too, so no later sweep visits the id once it is reused.
-        self.remembered.retain(|&logged| logged != id);
+        if let Some(logs) = &mut self.logs {
+            logs.remembered.retain(|&logged| logged != id);
+        }
         // SAFETY: the occupied bit proved initialization, and clearing it transferred the record to this release.
         let record = unsafe { (*self.base().add(id as usize)).assume_init_read() };
         self.live -= 1;
@@ -105,7 +107,9 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         };
         self.live = live_count;
         self.young_floor = self.next_id;
-        self.young_words.clear();
+        if let Some(logs) = &mut self.logs {
+            logs.young_words.clear();
+        }
         self.free_cursor = if live_count < self.next_id as usize {
             self.next_id
         } else {
@@ -125,7 +129,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         visit: &mut Sweeper<impl FnMut(RecordId, &T) -> bool, impl FnMut(RecordSweep<'_, T>)>,
     ) -> (usize, usize) {
         debug_assert!(
-            self.aged_words.is_empty(),
+            self.logs.as_ref().is_none_or(|logs| logs.aged_words.is_empty()),
             "a full collection forgets ages first"
         );
         let (mut live_count, mut freed_count) = (0, 0);
@@ -151,12 +155,14 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         visit: &mut Sweeper<impl FnMut(RecordId, &T) -> bool, impl FnMut(RecordSweep<'_, T>)>,
     ) -> usize {
         let mut freed_count = 0;
-        let words = std::mem::take(&mut self.minor_words);
+        let Some(mut logs) = self.logs.take() else { return 0 };
+        let mut words = std::mem::take(&mut logs.minor_words);
         for &(base, newborn) in &words {
-            freed_count += self.sweep_aging_word(base, newborn, visit_live, visit);
+            freed_count += self.sweep_aging_word(&mut logs, base, newborn, visit_live, visit);
         }
-        self.minor_words = words;
-        self.minor_words.clear();
+        words.clear();
+        logs.minor_words = words;
+        self.logs = Some(logs);
         freed_count
     }
 
@@ -170,11 +176,12 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         visit: &mut Sweeper<impl FnMut(RecordId, &T) -> bool, impl FnMut(RecordSweep<'_, T>)>,
     ) -> usize {
         let mut freed_count = 0;
-        let young_words = std::mem::take(&mut self.young_words);
-        let mut aged_words = std::mem::take(&mut self.aged_words);
-        for base in Self::young_word_bases(&young_words, self.young_floor, self.next_id)
-            .chain(aged_words.drain(..))
-        {
+        let mut logs = self.logs.take();
+        let young = Self::young_word_bases(
+            GenerationLogs::recycled(&logs), self.young_floor, self.next_id,
+        );
+        let aged = logs.iter().flat_map(|logs| logs.aged_words.iter().copied());
+        for base in young.chain(aged) {
             let (block_index, word_index) = Self::word_position(base);
             let young = if visit_live {
                 self.blocks[block_index].aged[word_index]
@@ -184,8 +191,10 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             freed_count += self.sweep_word(block_index, word_index, young, visit).1;
             self.blocks[block_index].aged[word_index] = 0;
         }
-        self.young_words = young_words;
-        self.aged_words = aged_words;
+        if let Some(logs) = &mut logs {
+            logs.aged_words.clear();
+        }
+        self.logs = logs;
         freed_count
     }
 
@@ -229,6 +238,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     #[inline(never)]
     fn sweep_aging_word(
         &mut self,
+        logs: &mut GenerationLogs,
         base: RecordId,
         newborn: u64,
         visit_live: bool,
@@ -241,7 +251,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         debug_assert_eq!(newborn & aged, 0);
         let dead = (newborn | aged) & !marked;
         let promoted = aged & marked;
-        self.aged_fates.add(AgedFates {
+        logs.aged_fates.add(AgedFates {
             died: (aged & !marked).count_ones() as usize,
             promoted: promoted.count_ones() as usize,
         });
@@ -250,17 +260,12 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         *block.marked[word_index].get_mut() = marked & !stays;
         block.occupied[word_index] &= !dead;
         if stays != 0 {
-            self.aged_words.push(base);
+            logs.aged_words.push(base);
         }
         let kept = if visit_live { stays | promoted } else { 0 };
-        self.push_promoted(base, promoted);
+        for_each_set_id(base, promoted, |id| logs.promoted.push(id));
         self.visit_kept(base, kept, visit);
         self.release(base, dead, visit)
-    }
-
-    /// Queues the promoted records of the word at `base`, the bits of `promoted`.
-    fn push_promoted(&mut self, base: RecordId, promoted: u64) {
-        for_each_set_id(base, promoted, |id| self.promoted.push(id));
     }
 
     /// Shows `visit` the kept records of the word at `base`, the bits of `kept`.

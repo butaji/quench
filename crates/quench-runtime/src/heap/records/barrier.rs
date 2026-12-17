@@ -73,17 +73,17 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     #[cold]
     #[inline(never)]
     fn log_remembered(&mut self, id: RecordId) {
-        self.remembered.push(id);
+        self.logs.get_or_insert_default().remembered.push(id);
     }
 
     /// The records the barrier logged since the last collection; each is unmarked.
     pub(in crate::heap) fn take_remembered(&mut self) -> Vec<RecordId> {
-        std::mem::take(&mut self.remembered)
+        self.logs.as_mut().map(|logs| std::mem::take(&mut logs.remembered)).unwrap_or_default()
     }
 
     #[cfg(test)]
     pub(in crate::heap) fn remembered_count(&self) -> usize {
-        self.remembered.len()
+        self.logs.as_ref().map_or(0, |logs| logs.remembered.len())
     }
 
     #[cfg(test)]
