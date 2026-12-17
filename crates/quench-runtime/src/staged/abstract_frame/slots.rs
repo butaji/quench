@@ -107,7 +107,7 @@ pub fn constant_word(constant: Constant) -> (AbstractValue, Type) {
             Type::int(IntRange::singleton(int)),
         ),
         None if constant.value.as_number().is_some() => (
-            AbstractValue::constant(constant.value.to_bits()),
+            AbstractValue::constant(constant.value.to_bits()).as_guest_float(),
             Type::NUMBER,
         ),
         // Keep literal identity separate from the unknown address of the text.

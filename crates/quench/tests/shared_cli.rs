@@ -960,6 +960,18 @@ fn float_proof_survives_record_and_call() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn float_literals_preserve_subtype_across_join() {
+    check_scalar_images(
+        "float-choice",
+        include_bytes!("../../../quench-bench/primitives/cd/float_choice.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/float_choice.lua"),
+        include_str!("../../../quench-bench/primitives/cd/float_choice.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn last_element_store_preserves_earlier_literal_slots() {
     check_scalar_images(
         "literal-update",

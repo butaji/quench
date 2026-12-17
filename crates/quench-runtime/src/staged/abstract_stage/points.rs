@@ -414,6 +414,12 @@ impl AbstractValue {
         }
     }
 
+    /// A guest float proven at a value edge or by a row's result contract.
+    /// A widened integer in a binary64 home must never acquire this proof.
+    pub(in crate::staged) fn as_guest_float(self) -> Self {
+        Self { points: Points::FLOAT, ..self }
+    }
+
     /// A binary64 word of the Numbers `reals`: its bits where it is one Number.
     pub fn number(reals: Reals) -> Self {
         let single = reals.low == reals.high && !reals.nan && !reals.negative_zero;

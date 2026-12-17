@@ -269,7 +269,7 @@ impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
     }
 
     fn float_result(&self, word: AbstractValue) -> AbstractValue {
-        AbstractValue { points: super::abstract_stage::Points::FLOAT, ..word }
+        word.as_guest_float()
     }
 
     fn integer_input(&mut self, operand: Operand) -> Option<crate::typed_ir::IntRange> {
