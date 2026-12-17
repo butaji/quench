@@ -65,7 +65,7 @@ fn value(step: Step) -> Result<crate::repr::word::Boxed, String> {
 
 /// Every DSL value the machine holds, as a word: a closure as its data (`(closure params body ())`),
 /// which is what the partial evaluator reads through `global`.
-fn fill_globals(m: &Machine, pe: &mut Heap) {
+pub(super) fn fill_globals(m: &Machine, pe: &mut Heap) {
     for (&s, &v) in &m.globals {
         let word = pe.from_term(&m.store, v);
         pe.define_global(m.store.name(s), word);
@@ -113,7 +113,7 @@ fn reachable(m: &mut Machine, root: &str) -> Vec<(Sym, T, T)> {
 }
 
 /// The symbols `t` names outside its quotes: the globals it may call or read.
-fn mentioned(store: &crate::term::Store, t: T, out: &mut Vec<Sym>) {
+pub(super) fn mentioned(store: &crate::term::Store, t: T, out: &mut Vec<Sym>) {
     match store.node(t) {
         NodeRef::Sym(s) => out.push(s),
         NodeRef::List(items) if !items.first().is_some_and(|&h| store.is(h, "quote")) => {

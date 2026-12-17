@@ -13,6 +13,7 @@ use crate::term::T;
 use crate::trace::{self, Phases};
 
 mod cost_report;
+mod direct;
 mod library;
 
 pub use library::boot;
@@ -32,16 +33,25 @@ pub struct Printed {
 
 /// Runs `term` on words and returns its value as a term. Output is appended to `m.out`.
 pub fn run_words(m: &mut Machine, term: T, clock: &Phases, warm: Warm) -> Result<T, String> {
+    if trace::dev("direct") {
+        return direct::run(m, term, clock);
+    }
     let Printed { heap, program, code } = print_program(m, term, clock, warm, report_state())?;
+    execute(m, heap, &program, code, clock)
+}
+
+/// Runs a printed program on `heap`; the value is returned as a term. `code` is the term it was
+/// printed from (for the profile's labels).
+fn execute(m: &mut Machine, heap: Heap, program: &Program, code: T, clock: &Phases) -> Result<T, String> {
     let mut state = State::new(heap);
     if trace::on("profile") {
         state.profile = Some(vec![0; program.funcs.len()]);
     }
-    let outcome = residual::run_main(&program, &mut state);
+    let outcome = residual::run_main(program, &mut state);
     clock.mark("run", m.store.live());
-    report::owners(m, &state.heap, &program, "run");
+    report::owners(m, &state.heap, program, "run");
     if let Some(counts) = &state.profile {
-        report::profile(m, &program, counts, code);
+        report::profile(m, program, counts, code);
     }
     m.out.extend_from_slice(&state.heap.out);
     let value = match outcome {
