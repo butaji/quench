@@ -58,26 +58,34 @@ impl Heap {
     pub(crate) fn may_hold_undefined_value(&self, object: &Object) -> bool {
         let shape = object.exact_shape();
         shape != object.shape()
-            || (0..self.properties.shape_length(shape)).any(|slot| {
-                self.property_get(object, slot)
-                    .is_some_and(Value::is_undefined)
-            })
+            || (0..self.properties.shape_length(shape))
+                .map(self.property_reader(object))
+                .any(|value| value.is_some_and(Value::is_undefined))
     }
 
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn property_get(&self, object: &Object, slot: usize) -> Option<Value> {
-        let value = match object
-            .properties(&self.extras_arena)
-            .has_inline_property_storage()
-        {
-            true if slot < INLINE_PROPERTY_COUNT => object.inline_property(&self.extras_arena, slot),
-            true => None,
-            false => self
-                .properties
-                .get(object.properties(&self.extras_arena), slot),
-        }?;
-        (!value.is_deleted()).then_some(value)
+        self.property_reader(object)(slot)
     }
+
+    /// Specialize reads to one owner's storage. The shared borrows keep both
+    /// the descriptor and its run stable until the last slot is read.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(crate) fn property_reader<'a>(
+        &'a self,
+        object: &'a Object,
+    ) -> impl Fn(usize) -> Option<Value> + 'a {
+        let storage = object.properties(&self.extras_arena);
+        move |slot| {
+            let value = match storage.has_inline_property_storage() {
+                true if slot < INLINE_PROPERTY_COUNT => object.inline_property(&self.extras_arena, slot),
+                true => None,
+                false => self.properties.get(storage, slot),
+            }?;
+            (!value.is_deleted()).then_some(value)
+        }
+    }
+
     /// `property_get_unchecked` that leaves a dictionary's storage to the caller's slower path
     /// (`ValueArena::get_shaped`), so a cache hit makes no call.
     ///
