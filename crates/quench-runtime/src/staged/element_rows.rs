@@ -155,6 +155,18 @@ fn read_view<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     key: Operand,
     miss: S::Miss,
 ) -> Option<S::Word> {
+    // A live dense view already checks the full-width distance to the
+    // end of its run. With a single miss edge this proves the key as well.
+    // Host reads distinguish a bad key from a missing element.
+    if let ElementView::Dense(dense) = view
+        && !dense.within
+        && !frame.reads_index_host()
+        && let Some(word) = frame.tagged_index_word(stage, key)
+    {
+        stage.heap_read();
+        let (span, index) = span_access(stage, dense, word);
+        return read_element(stage, span, index, miss);
+    }
     let index = frame.index_key(stage, key, miss)?;
     let index = stage.uextend32(index);
     match view {

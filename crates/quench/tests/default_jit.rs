@@ -440,6 +440,22 @@ fn read_call_replaces_the_previous_return_count() {
     assert_eq!(actual, b"1\t42\n1\t43\n");
 }
 
+/// A dense index must be proved before narrowing the key. For example,
+/// the low word of 2.5 is zero but it names a different property.
+#[test]
+fn dense_reads_keep_the_full_key_across_origin_and_tag_changes() {
+    for (fixture, expected) in [
+        ("tagged_index.lua", "2500000\n1250000\n"),
+        ("tagged_index.js", "2500000\n1650000\n"),
+    ] {
+        for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+            let (ok, output) = run_fixture(flag, fixture);
+            assert!(ok, "{fixture} {flag:?} {output}");
+            assert_eq!(output, expected, "{fixture} {flag:?}");
+        }
+    }
+}
+
 /// Only a read into its own base register may reuse the receiver index.
 /// Changing the layout and then invoking a getter must preserve both destinations.
 #[test]
