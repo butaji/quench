@@ -11,8 +11,9 @@ use crate::places::on_place;
 use crate::places::{Places, View, index_of};
 use crate::staged::barrier::{MarkList, counted_store_unlogged};
 use crate::staged::element_rows::ElementView;
-use crate::staged::typed_view::{TypedRecords, ViewAccess, prove_typed_view, prove_viewed};
-use crate::staged::{Concrete, ElementFrame, Frame, value};
+use crate::staged::elements::live_view;
+use crate::staged::typed_view::{TypedRecords, prove_viewed};
+use crate::staged::{Concrete, ElementFrame, Frame};
 use crate::words::{HOLE_A, HOLE_B, payload, word_at};
 
 impl<V: View> ElementFrame<Concrete> for Places<V> {
@@ -80,9 +81,7 @@ impl<V: View> ElementFrame<Concrete> for Places<V> {
         true
     }
 
-    /// A typed array this access proves the view of (`prove_typed_view`, any native kind, read from the payload's
-    /// view records): the same element row then reads or stores its element in place. A direct array, or a
-    /// value no view proof admits, keeps no view: the dense proof takes it.
+    /// Supply the entry view or let the row demand records from this dispatch.
     #[inline(always)]
     fn kept_view(
         &mut self,
@@ -93,31 +92,23 @@ impl<V: View> ElementFrame<Concrete> for Places<V> {
         if let Some(view) = self.view.entry_view() {
             return Some(view);
         }
-        if value::is_kind(stage, base, value::Kind::DirectArray) {
-            return None;
-        }
+        stage.bind_dispatch(payload(&self.s));
+        live_view(stage, base, writable, || self.typed_records())
+    }
+}
+
+impl<V: View> Places<V> {
+    #[inline(always)]
+    fn typed_records(&self) -> Option<TypedRecords<u64>> {
         let payload = payload(&self.s);
         let records = TypedRecords {
             directory: word_at(payload, JS_STEP_TYPED_VIEW_DIRECTORY),
             pages: word_at(payload, JS_STEP_TYPED_VIEW_PAGES),
             relocations: word_at(payload, JS_STEP_BUFFER_RELOCATIONS),
         };
-        (records.directory != 0).then_some(())?;
-        prove_typed_view(
-            stage,
-            records,
-            base,
-            ViewAccess {
-                kind: None,
-                writable,
-            },
-            (),
-        )
-        .map(ElementView::Typed)
+        (records.directory != 0).then_some(records)
     }
-}
 
-impl<V: View> Places<V> {
     /// The typed view of the array in `register`, proved for the kind `native` the interpreter's record
     /// observed (`prove_typed_view` with the kind fixed): a value of another kind, or no typed array,
     /// leaves (`None`). An element row then reads or stores in place with no dispatch on the kind.
@@ -130,13 +121,7 @@ impl<V: View> Places<V> {
     ) -> Option<ElementView<u64>> {
         let mut stage = Concrete::from_hole(0);
         let base = Frame::tagged(self, &mut stage, register);
-        let payload = payload(&self.s);
-        let records = TypedRecords {
-            directory: word_at(payload, JS_STEP_TYPED_VIEW_DIRECTORY),
-            pages: word_at(payload, JS_STEP_TYPED_VIEW_PAGES),
-            relocations: word_at(payload, JS_STEP_BUFFER_RELOCATIONS),
-        };
-        (records.directory != 0).then_some(())?;
+        let records = self.typed_records()?;
         prove_viewed(&mut stage, records, base, native, writable, ())
             .map(|viewed| ElementView::Typed(viewed.view()))
     }

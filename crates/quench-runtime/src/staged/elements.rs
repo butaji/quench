@@ -36,7 +36,7 @@ pub(crate) use concrete::{
 pub use concrete::{concrete_replace_elements};
 #[cfg(not(stencil_build))]
 pub(super) use concrete::{FillRange, immediate};
-pub use view::DenseView;
+pub use view::{DenseView, live_view};
 pub(crate) use view::{prove_view, read_element, replace_with};
 #[cfg(test)]
 pub(crate) use view::replace_present;
