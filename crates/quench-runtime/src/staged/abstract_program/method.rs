@@ -518,7 +518,7 @@ impl Origin {
     #[cold]
     pub(in crate::staged) fn argument_field(
         stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
-        leaders: &crate::bitset::BitSet, pc: usize, call: Invocation,
+        leaders: &crate::bitset::BitSet, pc: usize, call: Invocation, context: DecodeContext<'_>,
     ) -> Option<Stored> {
         let Arguments::Window { first, count } = call.arguments else { return None };
         if count == 0 || code[pc].op() != Op::Call || call.forwards { return None }
@@ -547,6 +547,10 @@ impl Origin {
                     }
                     _ => return None,
                 }
+            } else if ins.op() == Op::Binary {
+                // Evaluating another argument preserves this input only
+                // when both operands are already integers and cannot trap.
+                crate::staged::abstract_flow::IntegerArithmetic::read(ins, row, context)?.checked_inputs()?;
             } else if ins.op() != Op::MakeClosure && !Store::preserves(source, stage, ins, row) {
                 return None
             }

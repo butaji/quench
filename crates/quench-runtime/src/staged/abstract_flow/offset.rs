@@ -29,11 +29,19 @@ impl IntegerArithmetic {
     }
 
     /// A discarded computation must have no coercion, overflow or trap.
-    pub(super) fn checked_inputs(self) -> Option<[Option<Register>; 2]> {
+    pub(in crate::staged) fn checked_inputs(self) -> Option<[Option<Register>; 2]> {
         let op = self.op;
         if !op.operation.is_additive() { return None }
         op.operation.apply(&mut Intervals, self.left, self.right)?;
         Some([op.left.register_index(), op.right.register_index()])
+    }
+
+    /// Retain the original operands, including their constant-pool indices.
+    pub(in crate::staged) fn checked_sum(self) -> Option<[crate::bytecode::Operand; 2]> {
+        let op = self.op;
+        if op.operation != crate::vm::operations::NumberArithmetic::Add { return None }
+        self.checked_inputs()?;
+        Some([op.left, op.right])
     }
 
     /// Translate both operands by -x only after excluding overflow in

@@ -132,7 +132,9 @@ impl<W, P> Operation<W, P> {
                 | Self::LoadEnvLocal { destination, .. } | Self::LoadLocalPlain { destination, .. },
                 Some(Effect::Alias(source)),
             ) => Self::Move { destination, source },
-            (Self::Call(CallOperation::Site(site)), Some(Effect::Sum(sum))) => Self::Number(sum.operation(site.result)),
+            (Self::Call(CallOperation::Site(Invocation { result: destination, .. }))
+                | Self::Number(NumberOperation::Arithmetic(ArithmeticOperation { destination, .. }))
+                | Self::ElementRead { destination, .. }, Some(Effect::Sum(sum))) => Self::Number(sum.operation(destination)),
             (op, effect) => op.control_effect(effect),
         }
     }

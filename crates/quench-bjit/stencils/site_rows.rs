@@ -8,8 +8,8 @@ use crate::codes::{
 };
 use crate::layout::CONTEXT_THIS;
 use crate::places::deliver;
-use crate::places::{DEST, LEFT, Places, settle, site_object, stage, tagged_place};
-use crate::places_property::{Callout, HeldRead, planned_frame, planned_read};
+use crate::places::{DEST, LEFT, Places, settle, stage, tagged_place};
+use crate::places_property::{Callout, HeldRead, planned_frame, planned_read, site_object};
 use crate::stage::{StencilStage, bound_stage};
 use crate::staged::stencil_rows::{
     step_constant_of, step_field_read_of, step_guard_realm_of,
