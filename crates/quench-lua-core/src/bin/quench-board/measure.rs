@@ -8,7 +8,10 @@ pub struct Run {
     pub ok: bool,
     pub wall: Duration,
     pub max_rss_kb: u64,
+    pub minflt: u64,
+    pub majflt: u64,
     pub stdout: String,
+    pub stderr: String,
     pub note: String,
 }
 
@@ -29,7 +32,7 @@ pub fn run(mut cmd: Command, timeout: Duration) -> Run {
     let start = Instant::now();
     let mut child = match cmd.spawn() {
         Ok(c) => c,
-        Err(e) => return Run { ok: false, wall: Duration::ZERO, max_rss_kb: 0, stdout: String::new(), note: format!("cannot start: {e}") },
+        Err(e) => return Run::failed(format!("cannot start: {e}")),
     };
     let (out, err) = (reader(child.stdout.take()), reader(child.stderr.take()));
     let pid = libc::pid_t::try_from(child.id()).unwrap_or(0);
@@ -39,7 +42,23 @@ pub fn run(mut cmd: Command, timeout: Duration) -> Run {
     let stderr = err.join().unwrap_or_default();
     let exited_ok = !timed_out && libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0;
     let note = if timed_out { "timeout".to_owned() } else { stderr.lines().last().unwrap_or("").to_owned() };
-    Run { ok: exited_ok, wall, max_rss_kb: u64::try_from(usage.ru_maxrss).unwrap_or(0), stdout, note }
+    Run {
+        ok: exited_ok,
+        wall,
+        max_rss_kb: u64::try_from(usage.ru_maxrss).unwrap_or(0),
+        minflt: u64::try_from(usage.ru_minflt).unwrap_or(0),
+        majflt: u64::try_from(usage.ru_majflt).unwrap_or(0),
+        stdout,
+        stderr,
+        note,
+    }
+}
+
+impl Run {
+    /// A run that never started (or failed before measuring anything).
+    pub fn failed(note: String) -> Self {
+        Run { ok: false, wall: Duration::ZERO, max_rss_kb: 0, minflt: 0, majflt: 0, stdout: String::new(), stderr: String::new(), note }
+    }
 }
 
 /// Waits for `pid` with `wait4` (so its own rusage is read), killing it after `timeout`.

@@ -32,10 +32,38 @@ fn main() -> ExitCode {
         eprintln!("usage: quench-lua-core [--profile-check] <file.lua> [args...]");
         return ExitCode::from(EXIT_USAGE);
     };
-    match load_and_run(path, args, action) {
+    let code = match load_and_run(path, args, action) {
         Ok(()) => ExitCode::SUCCESS,
         Err(status) => ExitCode::from(status),
+    };
+    limits_report();
+    code
+}
+
+const LIMITS: &str = "limits";
+const PROC_STATUS: &str = "/proc/self/status";
+const RSS_KEYS: [&str; 3] = ["VmRSS:", "RssAnon:", "RssFile:"];
+const KB_FIELD: usize = 0;
+
+/// `QUENCH_TRACE=limits`: one line on stderr with the memory this process holds at exit (`VmRSS`,
+/// `RssAnon` and `RssFile` from `/proc/self/status`, in kB) and its page faults so far (`getrusage`).
+fn limits_report() {
+    if !quench_core::trace::on(LIMITS) {
+        return;
     }
+    let status = std::fs::read_to_string(PROC_STATUS).unwrap_or_default();
+    let kb = |key: &str| {
+        status.lines().find_map(|line| line.strip_prefix(key)?.split_whitespace().nth(KB_FIELD)?.parse::<u64>().ok()).unwrap_or(0)
+    };
+    // SAFETY: rusage is plain old data; zeroed is a valid value, and getrusage fills it.
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    // SAFETY: valid pointer to a local rusage.
+    unsafe { libc::getrusage(libc::RUSAGE_SELF, &raw mut usage) };
+    let [rss, anon, file] = RSS_KEYS.map(kb);
+    eprintln!(
+        "QUENCH_LIMITS VmRSS_kb={rss} RssAnon_kb={anon} RssFile_kb={file} minflt={} majflt={}",
+        usage.ru_minflt, usage.ru_majflt
+    );
 }
 
 /// Parses and runs the program, then writes its output. `Err` is the exit status; the
