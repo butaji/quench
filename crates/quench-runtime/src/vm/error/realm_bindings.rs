@@ -310,8 +310,7 @@ impl Vm {
             let value = match self.heap.function(value).map(FunctionRecord::kind) {
                 _ if *name == "Symbol" => value,
                 Some(FunctionKind::Native(native)) => {
-                    let function = self.native_in(native, Value::NULL, Some(global));
-                    self.set_builtin_function_name(function, name)?;
+                    let function = self.named_native_in(native, Value::NULL, Some(global), name)?;
                     function
                 }
                 _ => value,

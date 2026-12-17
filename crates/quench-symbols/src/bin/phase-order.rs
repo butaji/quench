@@ -1,11 +1,13 @@
 //! Partition a trained link order by each function's residency lifetime: the last run phase that
-//! executes it. A process passes four phases, each ended by a marker function the runtime's phase
+//! executes it. A process first starts: until `quench_pages_registered` every page it touches
+//! faults in with its 64 KiB neighbourhood, so the code that runs then (the start block) leads
+//! the order, one window wide. Then it passes four phases, each ended by a marker function the runtime's phase
 //! end calls (`quench_runtime::host::phase_end`): the realm's build (ends at `quench_realm_built`),
 //! the host's start (`quench_boot_done`), the entry's compilation (`quench_entry_compiled`) and
 //! the run. The order becomes
 //!
 //! ```text
-//! run | quench_run_text_end | compile | quench_compile_text_end | boot | quench_boot_text_end | realm
+//! start | run | quench_run_text_end | compile | quench_compile_text_end | boot | quench_boot_text_end | realm
 //! ```
 //!
 //! so each phase's end releases the code whose lifetime ended with it (`resident_pages`). A
@@ -14,20 +16,26 @@
 //! of the smallest programs comes first (`partition`), then the trained order. A function no
 //! profile executed keeps the run region.
 //!
-//! Inputs are callgrind profiles split with `--dump-before=quench_realm_built
+//! Inputs are callgrind profiles split with `--dump-before=quench_pages_registered
+//! --dump-before=quench_realm_built
 //! --dump-before=quench_boot_done --dump-before=quench_entry_compiled --demangle=no`: `BASE.1`,
 //! `BASE.2`, ... hold the parts a marker ended (its name on the part's `desc: Trigger:` line),
 //! `BASE` the final part.
 //!
 //! usage: phase-order <order-in> <order-out> <callgrind-base>...
 
-use std::{collections::HashMap, env, fs, process::ExitCode};
+use std::{
+    collections::{HashMap, HashSet},
+    env, fs,
+    process::ExitCode,
+};
 
 use quench_symbols::{USAGE_EXIT, write_lines};
 
 /// A residency lifetime: the last phase that executes a function.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Phase {
+    Start,
     Realm,
     Boot,
     Compile,
@@ -38,6 +46,7 @@ impl Phase {
     /// The phase a profile part belongs to, from the marker that ended it (none: the final part).
     fn ended_by(trigger: Option<&str>) -> Self {
         match trigger {
+            Some(trigger) if trigger.contains(PAGES_REGISTERED) => Self::Start,
             Some(trigger) if trigger.contains(REALM_BUILT) => Self::Realm,
             Some(trigger) if trigger.contains(BOOT_DONE) => Self::Boot,
             Some(trigger) if trigger.contains(ENTRY_COMPILED) => Self::Compile,
@@ -48,6 +57,8 @@ impl Phase {
 
 /// The header line naming what ended a callgrind part.
 const TRIGGER: &str = "desc: Trigger:";
+/// The marker that ends the process start: faults map one page from there on.
+const PAGES_REGISTERED: &str = "quench_pages_registered";
 /// The marker that ends the realm's build.
 const REALM_BUILT: &str = "quench_realm_built";
 /// The marker that ends boot.
@@ -135,6 +146,8 @@ fn parts(base: &str) -> Vec<String> {
 #[derive(Clone, PartialEq, Eq, Debug)]
 struct Placement {
     lifetime: Phase,
+    /// Whether a program executes it before its pages fault one at a time.
+    starts: bool,
     /// The profile parts that execute it, as ranks: the smallest program's parts first, each
     /// program's parts in time order. Sorted ascending.
     parts: Vec<u32>,
@@ -145,6 +158,7 @@ struct Placement {
 /// its page once, after the release, and keeps it from then on.
 fn placements(bases: &[String]) -> Result<HashMap<String, Placement>, String> {
     let mut lifetimes: HashMap<String, Phase> = HashMap::new();
+    let mut starts: HashSet<String> = HashSet::new();
     // Each program's parts in time order, with the program's size: the functions it executes.
     let mut programs: Vec<(usize, Vec<Vec<String>>)> = Vec::new();
     for base in bases {
@@ -153,6 +167,9 @@ fn placements(bases: &[String]) -> Result<HashMap<String, Placement>, String> {
         for path in parts(base) {
             let (trigger, functions) = part(&path)?;
             let phase = Phase::ended_by(trigger.as_deref());
+            if phase == Phase::Start {
+                starts.extend(functions.iter().cloned());
+            }
             for name in &functions {
                 let entry = latest.entry(name.clone()).or_insert(phase);
                 *entry = (*entry).max(phase);
@@ -170,10 +187,12 @@ fn placements(bases: &[String]) -> Result<HashMap<String, Placement>, String> {
     let mut placements: HashMap<String, Placement> = lifetimes
         .into_iter()
         .map(|(name, lifetime)| {
+            let starts = starts.contains(&name);
             (
                 name,
                 Placement {
                     lifetime,
+                    starts,
                     parts: Vec::new(),
                 },
             )
@@ -192,13 +211,17 @@ fn placements(bases: &[String]) -> Result<HashMap<String, Placement>, String> {
     Ok(placements)
 }
 
-/// `order` partitioned by lifetime, latest first, with the region markers between. Within a
+/// `order` partitioned by lifetime, latest first, with the region markers between, after the start
+/// block: the functions that run before pages fault one at a time, in trained order, whatever
+/// their lifetime (they stay resident: the start block is one window), then those the trained
+/// order lacks. Within a
 /// region, functions sort by the profile parts that run them, the smallest program's first: the
 /// code the smallest program runs in each phase is one dense block, then what the next smallest
 /// adds, so each program's code spans few pages. Functions run by the same parts keep the trained order.
-fn partition<'a>(order: &[&'a str], placements: &HashMap<String, Placement>) -> Vec<&'a str> {
+fn partition<'a>(order: &[&'a str], placements: &'a HashMap<String, Placement>) -> Vec<&'a str> {
     let unplaced = Placement {
         lifetime: Phase::Run,
+        starts: false,
         parts: Vec::new(),
     };
     let placement = |name: &str| placements.get(name).unwrap_or(&unplaced);
@@ -207,7 +230,10 @@ fn partition<'a>(order: &[&'a str], placements: &HashMap<String, Placement>) -> 
         let mut names: Vec<&'a str> = order
             .iter()
             .copied()
-            .filter(|name| !markers.contains(name) && placement(name).lifetime == wanted)
+            .filter(|name| {
+                let placement = placement(name);
+                !markers.contains(name) && !placement.starts && placement.lifetime == wanted
+            })
             .collect();
         // A function no part runs (empty) sorts last.
         names.sort_by(|a, b| {
@@ -217,6 +243,19 @@ fn partition<'a>(order: &[&'a str], placements: &HashMap<String, Placement>) -> 
         names
     };
     let mut out: Vec<&str> = Vec::with_capacity(order.len() + markers.len());
+    out.extend(order.iter().copied().filter(|name| placement(name).starts));
+    // A start function the trained order lacks would land wherever the linker puts unordered code.
+    let listed: HashSet<&str> = order.iter().copied().collect();
+    let mut unlisted: Vec<&'a str> = placements
+        .iter()
+        // Only Rust symbols: the loader's and the C library's code is not this binary's to place.
+        .filter(|(name, placement)| {
+            placement.starts && name.starts_with("_R") && !listed.contains(name.as_str())
+        })
+        .map(|(name, _)| name.as_str())
+        .collect();
+    unlisted.sort_unstable();
+    out.extend(unlisted);
     out.extend(region(Phase::Run));
     out.push(RUN_TEXT_END);
     out.extend(region(Phase::Compile));
@@ -242,8 +281,12 @@ fn run(input: &str, output: &str, bases: &[String]) -> Result<(), String> {
             })
             .count()
     };
+    let started = order
+        .iter()
+        .filter(|name| placements.get(**name).is_some_and(|it| it.starts))
+        .count();
     eprintln!(
-        "{} symbols: realm {}, boot {}, compile {}, run {}",
+        "{} symbols: start {started}, realm {}, boot {}, compile {}, run {}",
         out.len(),
         count(Phase::Realm),
         count(Phase::Boot),
@@ -285,6 +328,7 @@ mod tests {
     fn regions_follow_the_lifetime_and_put_the_smallest_programs_code_first() {
         let at = |lifetime, parts: &[u32]| Placement {
             lifetime,
+            starts: false,
             parts: parts.to_vec(),
         };
         let placements = HashMap::from([
@@ -293,11 +337,28 @@ mod tests {
             ("b".to_owned(), at(Phase::Run, &[2])),
             ("c".to_owned(), at(Phase::Compile, &[1])),
             ("e".to_owned(), at(Phase::Run, &[0, 2])),
+            (
+                "s".to_owned(),
+                Placement {
+                    starts: true,
+                    ..at(Phase::Realm, &[0])
+                },
+            ),
         ]);
-        let out = partition(&["r", "a", "b", "c", "d", "e"], &placements);
+        let mut placements = placements;
+        placements.insert(
+            "_Rt".to_owned(),
+            Placement {
+                starts: true,
+                ..at(Phase::Run, &[0])
+            },
+        );
+        let out = partition(&["r", "a", "b", "c", "d", "e", "s"], &placements);
         assert_eq!(
             out,
             [
+                "s",
+                "_Rt",
                 "e",
                 "b",
                 "d",

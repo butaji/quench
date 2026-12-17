@@ -29,8 +29,7 @@ impl Vm {
         namespace: Value,
         interface: &Interface,
     ) -> Result<(), JsError> {
-        let constructor = self.native_value(interface.constructor);
-        self.set_builtin_function_name(constructor, interface.name)?;
+        let constructor = self.named_native_in(interface.constructor, Value::NULL, None, interface.name)?;
         let prototype = self.object();
         self.set_named_constant(program, constructor, "prototype", prototype)?;
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
@@ -58,8 +57,7 @@ impl Vm {
         accessors: &[(&str, Native, Option<Native>)],
     ) -> Result<(), JsError> {
         for &(name, getter, setter) in accessors {
-            let getter = self.native_value(getter);
-            self.set_builtin_function_name(getter, &format!("get {name}"))?;
+            let getter = self.named_native_in(getter, Value::NULL, None, &format!("get {name}"))?;
             let setter = setter.map(|setter| self.native_value(setter));
             if let Some(setter) = setter {
                 self.set_builtin_function_name(setter, &format!("set {name}"))?;
