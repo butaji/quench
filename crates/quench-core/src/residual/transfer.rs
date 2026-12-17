@@ -24,6 +24,7 @@ pub fn transfer(m: &mut Machine, heap: &mut Heap) -> T {
             }
         }
     }
+    heap.pin_boot_cells();
     let items: Vec<T> = installs
         .into_iter()
         .map(|(addr, i, v)| {

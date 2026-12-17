@@ -35,6 +35,7 @@ impl Heap {
     fn leaf_term(&self, v: Boxed, store: &mut Store) -> T {
         match v.shape() {
             Shape::Int(i) => store.int(i),
+            Shape::Cell(a) => store.int(i64::from(a)),
             Shape::Big(k) => store.int(self.bigs[k as usize]),
             Shape::Double(x) => store.f64(x),
             Shape::Bool(b) => store.atom(if b { "true" } else { "false" }),

@@ -1,5 +1,15 @@
 //! Running printed residual code: frames are windows of one word stack, functions are closures
 //! over a frame base, and calls go through one trampoline.
+//!
+//! Garbage collection (`Heap::collect`) runs only in the trampoline, after a call's arguments and
+//! captures are on the stack. The roots are then the stack and the program's constants; closures
+//! and cells are reached from the words that name them. So a value a node holds in a Rust local
+//! must be on the stack before any call it makes: a call pushes its computed callee and each
+//! argument as it is computed (`push_args`), and a row pushes its earlier arguments only when a
+//! later one may call (`row_node`). A node that holds a value across no call (a branch's test, a
+//! `let` before its store) needs no root. A tail call's arguments leave the stack only between the
+//! callee's return and the trampoline's next entry, where no collection can run; `Flow::Tail`
+//! carries them.
 
 use smallvec::SmallVec;
 
@@ -43,18 +53,14 @@ pub struct Func {
 pub struct Program {
     pub funcs: Vec<Func>,
     pub main: u32,
-}
-
-struct Closure {
-    func: u32,
-    captured: Box<[Boxed]>,
+    /// Every constant word the printer made: quoted data the printed nodes return.
+    pub constants: Vec<Boxed>,
 }
 
 /// The mutable world a residual program runs in.
 pub struct State {
     pub heap: Heap,
     pub stack: Vec<Boxed>,
-    closures: Vec<Closure>,
     /// Calls per function, when profiling.
     pub profile: Option<Vec<u64>>,
     nil: Boxed,
@@ -65,7 +71,7 @@ impl State {
     #[must_use]
     pub fn new(mut heap: Heap) -> Self {
         let (nil, false_) = (heap.nil(), heap.truth(false));
-        Self { heap, stack: Vec::new(), closures: Vec::new(), profile: None, nil, false_ }
+        Self { heap, stack: Vec::new(), profile: None, nil, false_ }
     }
 
     #[must_use]
@@ -80,55 +86,86 @@ impl State {
 
     /// A closure of `func` over `captured`.
     pub fn closure(&mut self, func: u32, captured: Box<[Boxed]>) -> Boxed {
-        let index = u32::try_from(self.closures.len()).expect("closure table overflow");
-        self.closures.push(Closure { func, captured });
-        Boxed::func(index)
+        self.heap.new_closure(func, captured)
     }
 }
 
-/// Calls `callee` with `args`, then keeps making the tail calls the body returns.
-pub fn invoke(prog: &Program, st: &mut State, mut callee: Callee, mut args: Args) -> Step {
+/// Pushes the values of `args` (evaluated in the frame at `base`) onto the stack, one by one, so
+/// each is a root while the next is computed. Returns where they start; on a flow the pushes are
+/// undone.
+pub fn push_args(prog: &Program, st: &mut State, base: usize, args: &[Node]) -> Result<usize, Flow> {
+    let start = st.stack.len();
+    for a in args {
+        match a(prog, st, base) {
+            Ok(v) => st.stack.push(v),
+            Err(flow) => {
+                st.stack.truncate(start);
+                return Err(flow);
+            }
+        }
+    }
+    Ok(start)
+}
+
+/// Calls `callee` on the arguments at `start..` of the stack (pushed by `push_args`), then keeps
+/// making the tail calls the body returns. The stack is back at `start` when this returns.
+pub fn invoke(prog: &Program, st: &mut State, callee: Callee, start: usize) -> Step {
+    let result = trampoline(prog, st, callee, start);
+    st.stack.truncate(start);
+    result
+}
+
+fn trampoline(prog: &Program, st: &mut State, mut callee: Callee, start: usize) -> Step {
     loop {
-        let func = enter(prog, st, callee, &mut args)?;
+        let func = enter(prog, st, callee, start)?;
+        maybe_collect(prog, st);
         if let Some(counts) = st.profile.as_mut() {
             counts[func as usize] += 1;
         }
-        let base = st.stack.len() - prog.funcs[func as usize].params - prog.funcs[func as usize].captures;
         let slots = prog.funcs[func as usize].slots;
         let nil = st.nil;
-        st.stack.resize(base + slots, nil);
-        let result = (prog.funcs[func as usize].body)(prog, st, base);
-        st.stack.truncate(base);
+        st.stack.resize(start + slots, nil);
+        let result = (prog.funcs[func as usize].body)(prog, st, start);
+        st.stack.truncate(start);
         match result {
-            Err(Flow::Tail(next, next_args)) => (callee, args) = (next, next_args),
+            Err(Flow::Tail(next, next_args)) => {
+                st.stack.extend(next_args);
+                callee = next;
+            }
             other => return other,
         }
     }
 }
 
-/// Pushes the arguments and captures of a call; returns the function to run.
-fn enter(prog: &Program, st: &mut State, callee: Callee, args: &mut Args) -> Result<u32, Flow> {
+/// Checks the callee and pushes the captures after the arguments; returns the function to run.
+fn enter(prog: &Program, st: &mut State, callee: Callee, start: usize) -> Result<u32, Flow> {
     let (func, closure) = match callee {
         Callee::Func(f) => (f, None),
         Callee::Value(v) => match v.shape() {
-            Shape::Func(c) => (st.closures[c as usize].func, Some(c as usize)),
+            Shape::Func(c) => (st.heap.closure(c).func, Some(c)),
             _ => return Err(Flow::Fault(Fault::NotCallable(v))),
         },
     };
-    if args.len() != prog.funcs[func as usize].params {
+    if st.stack.len() - start != prog.funcs[func as usize].params {
         return Err(Flow::Fault(Fault::Arity("closure")));
     }
-    st.stack.extend(args.drain(..));
     if let Some(c) = closure {
-        for i in 0..st.closures[c].captured.len() {
-            let v = st.closures[c].captured[i];
-            st.stack.push(v);
-        }
+        st.stack.extend_from_slice(&st.heap.closure(c).captured);
     }
     Ok(func)
 }
 
+/// Collects the heap when enough has been allocated. Called with the callee's arguments and
+/// captures on the stack, which makes every live value a root.
+fn maybe_collect(prog: &Program, st: &mut State) {
+    if st.heap.collect_due() {
+        let State { heap, stack, .. } = st;
+        heap.collect([&stack[..], &prog.constants[..]]);
+    }
+}
+
 /// Runs the program's main function.
 pub fn run_main(prog: &Program, st: &mut State) -> Step {
-    invoke(prog, st, Callee::Func(prog.main), Args::new())
+    let start = st.stack.len();
+    invoke(prog, st, Callee::Func(prog.main), start)
 }

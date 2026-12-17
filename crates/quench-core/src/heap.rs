@@ -10,15 +10,22 @@ use rustc_hash::FxHashMap;
 
 use crate::domain::{Domain, content};
 use crate::repr::word::{Boxed, Shape};
+use gc::Slots;
 
 mod convert;
+mod gc;
 #[cfg(test)]
 pub(crate) mod tests;
 
 /// The symbols `true` and `false`: the first two strings, interned by `Heap::new`.
-const TRUE_SYM: u32 = 0;
-const FALSE_SYM: u32 = 1;
+pub(crate) const TRUE_SYM: u32 = 0;
+pub(crate) const FALSE_SYM: u32 = 1;
 
+/// A closure: a residual function (by its index in the program) over the values it captured.
+pub struct Closure {
+    pub func: u32,
+    pub captured: Box<[Boxed]>,
+}
 
 /// Where a tuple's elements sit in the pool.
 #[derive(Clone, Copy, Debug)]
@@ -29,17 +36,37 @@ struct Span {
 
 /// The heap: flat tables for each kind of object, indexed by the word's index. A cell is its
 /// address, an integer, as in the term world (`alloc` has result type `int`).
+///
+/// Objects that no root reaches are freed by `collect` (see `gc.rs`): their slots go to free
+/// lists, and a tuple's elements stay in the pool for a later tuple of the same length.
 pub struct Heap {
     strings: Vec<Box<[u8]>>,
     /// The content hash of each string (`domain::content::bytes`).
     string_hashes: Vec<u64>,
     string_index: FxHashMap<Box<[u8]>, u32>,
+    string_slots: Slots,
+    free_strings: Vec<u32>,
     /// Every tuple's elements, back to back; `spans` locates each tuple.
     pool: Vec<Boxed>,
     spans: Vec<Span>,
+    tuple_slots: Slots,
+    /// Freed tuples by length (indexed by it): their spans are reused by tuples of that length.
+    free_tuples: Vec<Vec<u32>>,
     bigs: Vec<i64>,
     big_index: FxHashMap<i64, u32>,
+    big_slots: Slots,
+    free_bigs: Vec<u32>,
     cells: Vec<Vec<Boxed>>,
+    cell_slots: Slots,
+    free_cells: Vec<u32>,
+    closures: Vec<Closure>,
+    closure_slots: Slots,
+    free_closures: Vec<u32>,
+    /// The cells transferred at start: they are roots (`pin_boot_cells`).
+    boot_cells: usize,
+    /// Allocations since the last collection, and the count at which the next one is due.
+    allocs: usize,
+    gc_due_at: usize,
     /// The program's standard output.
     pub out: Vec<u8>,
 }
@@ -61,11 +88,25 @@ impl Heap {
             strings: Vec::new(),
             string_hashes: Vec::new(),
             string_index: FxHashMap::default(),
+            string_slots: Slots::default(),
+            free_strings: Vec::new(),
             pool: Vec::new(),
             spans: Vec::new(),
+            tuple_slots: Slots::default(),
+            free_tuples: Vec::new(),
             bigs: Vec::new(),
             big_index: FxHashMap::default(),
+            big_slots: Slots::default(),
+            free_bigs: Vec::new(),
             cells: Vec::new(),
+            cell_slots: Slots::default(),
+            free_cells: Vec::new(),
+            closures: Vec::new(),
+            closure_slots: Slots::default(),
+            free_closures: Vec::new(),
+            boot_cells: 0,
+            allocs: 0,
+            gc_due_at: gc::GC_MIN_ALLOCS,
             out: Vec::new(),
         };
         assert_eq!(heap.intern_str(b"true"), TRUE_SYM);
@@ -77,34 +118,88 @@ impl Heap {
         if let Some(&i) = self.string_index.get(bytes) {
             return i;
         }
-        let i = index_of(self.strings.len());
+        self.allocs += 1;
         let owned: Box<[u8]> = bytes.into();
-        self.string_hashes.push(content::bytes(&owned));
-        self.strings.push(owned.clone());
+        let hash = content::bytes(&owned);
+        let i = match self.free_strings.pop() {
+            Some(i) => {
+                self.strings[i as usize] = owned.clone();
+                self.string_hashes[i as usize] = hash;
+                self.string_slots.revive(i as usize);
+                i
+            }
+            None => {
+                self.strings.push(owned.clone());
+                self.string_hashes.push(hash);
+                index_of(self.string_slots.push())
+            }
+        };
         self.string_index.insert(owned, i);
         i
     }
 
     /// A fresh tuple of `items` (not empty: the empty list is `nil`).
     fn push_tuple(&mut self, items: &[Boxed]) -> u32 {
-        let i = index_of(self.spans.len());
+        self.allocs += 1;
+        let len = index_of(items.len());
+        if let Some(i) = self.free_tuples.get_mut(len as usize).and_then(Vec::pop) {
+            let start = self.spans[i as usize].start as usize;
+            self.pool[start..start + items.len()].copy_from_slice(items);
+            self.tuple_slots.revive(i as usize);
+            return i;
+        }
         let start = index_of(self.pool.len());
         self.pool.extend_from_slice(items);
-        self.spans.push(Span { start, len: index_of(items.len()) });
-        i
+        self.spans.push(Span { start, len });
+        index_of(self.tuple_slots.push())
     }
 
     fn big(&mut self, value: i64) -> Boxed {
-        let i = match self.big_index.get(&value) {
-            Some(&i) => i,
-            None => {
-                let i = index_of(self.bigs.len());
-                self.bigs.push(value);
-                self.big_index.insert(value, i);
+        if let Some(&i) = self.big_index.get(&value) {
+            return Boxed::big(i);
+        }
+        self.allocs += 1;
+        let i = match self.free_bigs.pop() {
+            Some(i) => {
+                self.bigs[i as usize] = value;
+                self.big_slots.revive(i as usize);
                 i
             }
+            None => {
+                self.bigs.push(value);
+                index_of(self.big_slots.push())
+            }
         };
+        self.big_index.insert(value, i);
         Boxed::big(i)
+    }
+
+    /// A closure of residual function `func` over `captured`.
+    pub fn new_closure(&mut self, func: u32, captured: Box<[Boxed]>) -> Boxed {
+        self.allocs += 1;
+        let i = match self.free_closures.pop() {
+            Some(i) => {
+                self.closures[i as usize] = Closure { func, captured };
+                self.closure_slots.revive(i as usize);
+                i
+            }
+            None => {
+                self.closures.push(Closure { func, captured });
+                index_of(self.closure_slots.push())
+            }
+        };
+        Boxed::func(i)
+    }
+
+    /// The closure a func word names.
+    #[must_use]
+    pub fn closure(&self, i: u32) -> &Closure {
+        &self.closures[i as usize]
+    }
+
+    /// Makes the cells allocated so far the boot cells: roots of every collection.
+    pub fn pin_boot_cells(&mut self) {
+        self.boot_cells = self.cells.len();
     }
 
     fn span(&self, i: u32) -> &[Boxed] {
@@ -119,6 +214,7 @@ impl Heap {
         match v.shape() {
             Shape::Int(i) => content::int(i),
             Shape::Big(k) => content::int(self.bigs[k as usize]),
+            Shape::Cell(a) => content::int(i64::from(a)),
             Shape::Double(x) => content::f64(x.to_bits()),
             Shape::Bool(b) => content::sym(if b { b"true" } else { b"false" }),
             Shape::Nil => content::LIST_SEED,
@@ -144,10 +240,13 @@ impl Domain for Heap {
         }
     }
 
+    /// A cell's address is an integer to every row, as in the term world; only the collector
+    /// tells the two apart (`Shape::Cell` is a reference).
     fn as_int(&self, v: Boxed) -> Option<i64> {
         match v.shape() {
             Shape::Int(i) => Some(i),
             Shape::Big(k) => Some(self.bigs[k as usize]),
+            Shape::Cell(a) => Some(i64::from(a)),
             _ => None,
         }
     }
@@ -214,7 +313,7 @@ impl Domain for Heap {
                 let (x, y) = (self.span(i), self.span(j));
                 x.len() == y.len() && x.iter().zip(y).all(|(&p, &q)| self.eq(p, q))
             }
-            _ => false,
+            _ => matches!((self.as_int(a), self.as_int(b)), (Some(x), Some(y)) if x == y),
         }
     }
 
@@ -227,11 +326,23 @@ impl Domain for Heap {
     }
 
     fn cell_new(&mut self, n: usize) -> Boxed {
-        let addr = self.cells.len();
-        self.cells.push(vec![Boxed::NIL; n]);
-        self.int(addr as i64)
+        self.allocs += 1;
+        let addr = match self.free_cells.pop() {
+            Some(a) => {
+                self.cells[a as usize] = vec![Boxed::NIL; n];
+                self.cell_slots.revive(a as usize);
+                a
+            }
+            None => {
+                self.cells.push(vec![Boxed::NIL; n]);
+                index_of(self.cell_slots.push())
+            }
+        };
+        Boxed::cell(addr)
     }
 
+    /// The address a cell word names. An integer names one too: the boot cells' addresses are
+    /// integers in the residual's constants, and an integer names no cell the heap allocated.
     fn cell_addr(&self, v: Boxed) -> Option<usize> {
         usize::try_from(self.as_int(v)?).ok()
     }

@@ -140,3 +140,102 @@ fn equal_quoted_constants_give_equal_words() {
     assert_eq!(h.from_term(&store, a), h.from_term(&store, b));
 }
 
+
+/// A collection with `roots` as the only roots (the boot cells, if any, stay).
+fn collect(h: &mut Heap, roots: &[Boxed]) {
+    h.collect([roots]);
+}
+
+fn live_tuples(h: &Heap) -> usize {
+    h.tuple_slots.live_count()
+}
+
+#[test]
+fn an_unreachable_tuple_is_freed_and_its_span_reused_by_one_of_the_same_length() {
+    let mut h = Heap::new();
+    let (a, b) = (h.int(1), h.int(2));
+    let dead = h.list(&[a, b]);
+    let live = h.list(&[a, b]);
+    collect(&mut h, &[live]);
+    assert_eq!(live_tuples(&h), 1, "only the rooted tuple survives");
+    let reused = h.list(&[b, a]);
+    assert_eq!(reused, dead, "the freed span of length two is reused");
+    assert_eq!(h.items(reused), Some(&[b, a][..]));
+    assert_eq!(h.items(live), Some(&[a, b][..]), "the survivor is untouched");
+}
+
+#[test]
+fn a_tuple_is_kept_with_everything_it_holds() {
+    let mut h = Heap::new();
+    let a = h.int(7);
+    let inner = h.list(&[a]);
+    let outer = h.list(&[inner, a]);
+    let _dead = h.list(&[a, a, a]);
+    collect(&mut h, &[outer]);
+    assert_eq!(live_tuples(&h), 2, "the outer tuple and the inner one it holds");
+    assert_eq!(h.items(h.items(outer).expect("a tuple")[0]), Some(&[a][..]));
+}
+
+#[test]
+fn a_cell_reachable_from_a_boot_cell_is_kept_and_an_unreachable_one_is_freed() {
+    let mut h = Heap::new();
+    let boot = h.cell_new(1);
+    let held = h.list(&[boot]);
+    h.cell_store(0, 0, held).expect("the boot cell");
+    h.pin_boot_cells();
+    let dead = h.cell_new(2);
+    collect(&mut h, &[]);
+    assert_eq!(live_tuples(&h), 1, "the tuple the boot cell holds is kept");
+    assert!(h.cell_slots.is_live(0), "the boot cell is kept");
+    let dead_addr = h.cell_addr(dead).expect("a cell");
+    assert!(!h.cell_slots.is_live(dead_addr), "the unreachable cell is freed");
+}
+
+#[test]
+fn an_integer_does_not_keep_a_cell_alive() {
+    let mut h = Heap::new();
+    let cell = h.cell_new(1);
+    let addr = h.cell_addr(cell).expect("a cell");
+    let as_int = h.int(i64::try_from(addr).expect("a small address"));
+    collect(&mut h, &[as_int]);
+    assert!(!h.cell_slots.is_live(addr), "an address that is only an integer names nothing");
+    assert_eq!(h.cell_new(1), cell, "the freed address is reused");
+}
+
+#[test]
+fn a_closure_keeps_its_captured_values_and_a_dead_one_is_freed() {
+    let mut h = Heap::new();
+    let a = h.int(3);
+    let captured = h.list(&[a, a]);
+    let kept = h.new_closure(0, Box::new([captured]));
+    let dead_capture = h.list(&[a]);
+    let _dead = h.new_closure(1, Box::new([dead_capture]));
+    collect(&mut h, &[kept]);
+    assert_eq!(live_tuples(&h), 1, "only the captured tuple of the kept closure survives");
+    let Shape::Func(c) = kept.shape() else { panic!("a closure word") };
+    assert_eq!(h.closure(c).captured.as_ref(), &[captured]);
+}
+
+#[test]
+fn bytes_and_wide_integers_are_freed_and_interned_again() {
+    let mut h = Heap::new();
+    let _text = h.bytes(b"scratch");
+    let _wide = h.int(WIDE);
+    collect(&mut h, &[]);
+    assert!(!h.string_index.contains_key(&b"scratch"[..]), "the unreachable string is un-interned");
+    assert!(!h.big_index.contains_key(&WIDE), "the unreachable big integer is un-interned");
+    let text = h.bytes(b"scratch");
+    assert_eq!(h.as_bytes(text), Some(&b"scratch"[..]));
+    let wide_again = h.int(WIDE);
+    assert_eq!(h.as_int(wide_again), Some(WIDE));
+}
+
+#[test]
+fn true_and_false_survive_every_collection() {
+    let mut h = Heap::new();
+    let (t, f) = (h.truth(true), h.truth(false));
+    collect(&mut h, &[]);
+    assert_eq!(h.truth(true), t);
+    assert_eq!(h.truth(false), f);
+    assert_eq!(h.sym_text(t).and_then(|name| h.as_bytes(name)), Some(&b"true"[..]));
+}

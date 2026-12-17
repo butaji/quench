@@ -54,6 +54,8 @@ const TAG_OBJECT: u64 = 7;
 const OBJECT_KIND_SHIFT: u32 = 32;
 const KIND_SYM: u64 = 0;
 const KIND_BIG: u64 = 1;
+/// A cell's address: a reference, so a collection can follow it (an integer is not one).
+const KIND_CELL: u64 = 2;
 const INDEX_MASK: u64 = u32::MAX as u64;
 
 impl Word {
@@ -164,6 +166,12 @@ impl Boxed {
         Self(object(KIND_SYM, index))
     }
 
+    /// A cell's address, by its index in the heap's cell table.
+    #[must_use]
+    pub const fn cell(index: u32) -> Self {
+        Self(object(KIND_CELL, index))
+    }
+
     /// A closure, by its index in the residual run's closure table.
     #[must_use]
     pub const fn func(index: u32) -> Self {
@@ -195,6 +203,7 @@ impl Boxed {
             _ => match payload >> OBJECT_KIND_SHIFT {
                 KIND_SYM => Shape::Sym(index),
                 KIND_BIG => Shape::Big(index),
+                KIND_CELL => Shape::Cell(index),
                 _ => Shape::Other,
             },
         }
@@ -219,6 +228,8 @@ pub enum Shape {
     Sym(u32),
     /// An integer outside the 48-bit payload.
     Big(u32),
+    /// A cell's address, by its index in the heap's cell table.
+    Cell(u32),
     /// A heap object of a kind this encoding does not name.
     Other,
 }
