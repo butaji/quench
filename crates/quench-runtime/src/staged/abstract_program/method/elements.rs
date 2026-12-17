@@ -248,20 +248,21 @@ impl ChildWrite<Slot> {
     }
 
     fn checked(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
-        Self::with_argument(stage, code, rows, |value| value.ty.is_int32().then_some(()))
+        Self::with_argument(stage, code, rows, |key| key.ty.is_int32(),
+            |value| value.ty.is_int32().then_some(()))
     }
 
     /// A store of an already evaluated record has the same address and
     /// observers as a scalar store. Keep its producer and any aliases live.
     fn addressed(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
-        Self::with_argument(stage, code, rows, |value| {
+        Self::with_argument(stage, code, rows, |key| stage.plain_element_key(key.ty), |value| {
             if !value.ty.is_int32() { views::objects(stage, value)?; }
             Some(())
         })
     }
 
     fn with_argument(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
-        argument: impl FnOnce(Slot) -> Option<()>) -> Option<Self> {
+        accepts_key: impl FnOnce(Slot) -> bool, argument: impl FnOnce(Slot) -> Option<()>) -> Option<Self> {
         let path = Self::targets(stage, code, rows)?;
         let pc = code.len() - 1;
         let row = rows[pc].as_ref()?;
@@ -269,7 +270,7 @@ impl ChildWrite<Slot> {
         // one particular element. Exact forwarding stays with Store.
         let child = match (path.key, row.effect?) {
             (Some((_, key)), Effect::Element { base, write: Some(value), .. }) => {
-                if !row.slots[key.index()].ty.is_int32() { return None }
+                if !accepts_key(row.slots[key.index()]) { return None }
                 match path.payload {
                     IndexedValue::Constant(()) => { super::super::fresh::exact_int(value)?; }
                     IndexedValue::Argument(_) => argument(value)?,

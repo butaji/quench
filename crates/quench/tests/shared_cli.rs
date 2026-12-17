@@ -631,6 +631,21 @@ fn conditional_allocation_resumes_the_private_update() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn repeated_indexed_appends_preserve_the_counter() {
+    check_scalar_images(
+        "call-append-twice",
+        include_bytes!("../../../quench-bench/primitives/cd/call_append_twice.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_append_twice.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_append_twice.wat"),
+        &[
+            (&[], "0", "6\n"),
+            (&["run"], "1", "8\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn callee_discards_unobserved_plain_indexed_accesses() {
     check_scalar_images(
         "call-unused-read",
@@ -1504,6 +1519,50 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_unused_read.lua")
                 .replace("v.storage = b;", "return t==nil and 19 or 20"),
             ["19", "19"],
+            false,
+        ),
+        (
+            "observed-repeated-append.js",
+            include_str!("../../../quench-bench/primitives/cd/call_append_twice.js")
+                .replace("console.log(v.last)", "console.log(v.storage[v.last-2].x)"),
+            ["20", "22"],
+            false,
+        ),
+        (
+            "negative-index-alias.js",
+            "const k=process.argv[2]?-3:7;
+             const a={};
+             const v={storage:a,last:k,count:0};
+             function put(v,x){v.storage[v.last]=x; v.count=v.count+1;}
+             put(v,11); put(v,17);
+             console.log(a[\"-3\"]===17?17:29);".to_owned(),
+            ["29", "17"],
+            false,
+        ),
+        (
+            "negative-named-store.js",
+            "const k=process.argv[2]?-3:7;
+             const a={};
+             const v={storage:a};
+             v.storage[\"-3\"]=17;
+             console.log(a[k]===17?17:29);".to_owned(),
+            ["29", "17"],
+            false,
+        ),
+        (
+            "numeric-named-alias.js",
+            "const v={storage:{},last:process.argv[2]?0/0:4.5};
+             v.storage[v.last]=17;
+             console.log(v.storage.NaN===17?17:29);".to_owned(),
+            ["29", "17"],
+            false,
+        ),
+        (
+            "invalid-numeric-key.lua",
+            "local v={storage={},last=arg[1] and 0/0 or 4.5}
+             local ok=pcall(function() v.storage[v.last]=17 end)
+             print(ok and 17 or 29)".to_owned(),
+            ["17", "29"],
             false,
         ),
         (

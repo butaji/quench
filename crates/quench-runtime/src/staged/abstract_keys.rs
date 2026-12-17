@@ -28,6 +28,11 @@ fn index() -> Type {
     Type::NUMBER.join(Type::language(crate::ValueType::BigInt))
 }
 
+/// Direct field atoms and bracket strings use the same spelling rule.
+fn numeric_spelling(name: &str) -> bool {
+    name.parse::<f64>().is_ok()
+}
+
 /// Intern literal keys alongside the program atoms so a named and a keyed
 /// access to the same property share a cell. Numeric spellings alias an
 /// element only under string coercion. Keys are by global text id (`texts`,
@@ -45,7 +50,7 @@ pub(super) fn string_keys(
         let Some(text) = text else {
             continue;
         };
-        if key_rule == crate::bytecode::KeyRule::CoerceToString && text.parse::<f64>().is_ok() {
+        if key_rule == crate::bytecode::KeyRule::CoerceToString && numeric_spelling(text) {
             continue;
         }
         let atom = atoms.entry(text.clone()).or_insert_with(|| {
@@ -58,6 +63,18 @@ pub(super) fn string_keys(
 }
 
 impl Abstract {
+    pub(in crate::staged) fn aliases_elements(&self, atom: Atom) -> bool {
+        self.objects.names.get(atom.index()).is_some_and(|name| {
+            !self.typed_keys() && numeric_spelling(name)
+        })
+    }
+
+    /// String coercion of a primitive numeric key cannot invoke guest
+    /// code. Typed tables instead reject NaN at the store.
+    pub(in crate::staged) fn plain_element_key(&self, ty: Type) -> bool {
+        ty.is_int32() || (!self.typed_keys() && ty != Type::NEVER && ty.is_subtype(index()))
+    }
+
     /// An unknown spelling requires the general access even if the other
     /// alternatives all name known properties.
     #[cold]
