@@ -1,7 +1,8 @@
 //! Preserve the common input of an arithmetic row and a comparison.
 //! Overlapping intervals alone cannot distinguish x + k from y + k.
 use super::{AbstractCond, AbstractFrame, DecodeContext, Flow, Operation, Snapshot, WideInstruction};
-use crate::bytecode::Op;
+use crate::bytecode::{Op, Register};
+use crate::staged::abstract_program::Store;
 use crate::staged::{Comparison, NumberOperation, abstract_stage::Intervals, numeric::ArithmeticOperation};
 use crate::typed_ir::IntRange;
 
@@ -29,7 +30,7 @@ impl IntegerArithmetic {
 
     /// Translate both operands by -x only after excluding overflow in
     /// the original operation. The translated offset must fit too.
-    fn offset(self, base: crate::bytecode::Register) -> Option<IntRange> {
+    fn offset(self, base: Register) -> Option<IntRange> {
         let op = self.op;
         if !op.operation.is_additive() || op.destination == base { return None }
         op.operation.apply(&mut Intervals, self.left, self.right)?;
@@ -44,21 +45,54 @@ impl IntegerArithmetic {
 }
 
 impl Flow<'_> {
+    /// Walk a single block back to the arithmetic definition. A move
+    /// and a private literal projection both preserve the input identity.
+    fn offset_input(&self, pc: usize, mut value: Register, base: Register) -> Option<IntRange> {
+        let start = self.blocks.ranges[self.blocks.block_of[pc]].start.max(self.entry.at.1 as usize);
+        let mut at = pc;
+        while at > start {
+            at -= 1;
+            let ins = self.code[at];
+            let row = self.before.get(at)?.as_ref()?;
+            let dst = ins.defined_register()?;
+            if dst == base { return None }
+            if ins.op() == Op::Move && row.effect.is_none() {
+                if dst == value { value = ins.register_b(); }
+            } else if dst == value && ins.op() == Op::GetField && at > start {
+                let (_, input) = Store::literal_scalar(&self.stage.borrow(), at, self.code, &self.before)?;
+                at -= 1;
+                if self.code[at].defined_register()? == base { return None }
+                value = input;
+            } else if dst == value {
+                return IntegerArithmetic::read(ins, row, self.context)?.offset(base)
+            } else {
+                return None
+            }
+        }
+        None
+    }
+
     pub(super) fn offset_branch(&self, pc: usize, frame: &AbstractFrame) -> Option<bool> {
         let test = self.code[pc];
+        // Open solves keep operand facts only. Both origin walks need full snapshots.
+        self.before.get(pc)?.as_ref()?;
         if test.op() != Op::JumpBinaryFalse || frame.effect.is_some() || self.blocks.leaders.contains(pc)
             || pc <= self.entry.at.1 as usize { return None }
         let Operation::CompareJump { comparison: Comparison::Relation { relation, .. }, left, right, negate } =
             Operation::<(), ()>::decode(test, self.context)? else { return None };
         let (left, right) = (left.register_index()?, right.register_index()?);
-        let ins = self.code[pc - 1];
-        let dst = ins.defined_register()?;
-        if !frame.slot(dst).ty.is_int32() { return None }
-        let add = IntegerArithmetic::read(ins, self.before.get(pc - 1)?.as_ref()?, self.context)?;
+        let last = self.code[pc - 1];
+        let dst = last.defined_register()?;
+        let other = if left == dst { right } else if right == dst { left } else { return None };
         let zero = IntRange::singleton(0);
-        let (a, b) = if left == dst { (add.offset(right)?, zero) }
-            else if right == dst { (zero, add.offset(left)?) }
-            else { return None };
+        let (value, offset) = if last.op() == Op::GetField
+            && let Some((start, base)) = self.projected_limit(pc - 1, other) {
+            (other, self.offset_input(start, other, base)?)
+        } else {
+            (dst, self.offset_input(pc, dst, other)?)
+        };
+        if !frame.slot(value).ty.is_int32() { return None }
+        let (a, b) = if left == value { (offset, zero) } else { (zero, offset) };
         let answer: AbstractCond = relation.apply(&mut Intervals, a, b);
         Some(answer.known()? ^ negate)
     }

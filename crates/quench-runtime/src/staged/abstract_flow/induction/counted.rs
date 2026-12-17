@@ -362,6 +362,78 @@ impl Visits<'_> {
         (reg, None)
     }
 
+    fn binding(&self, stage: &Abstract, exit: usize, end: usize, until: usize)
+        -> Option<(usize, Option<(Store, Register)>)> {
+        use crate::bytecode::Op;
+        let mut start = exit;
+        let mut owner = None;
+        // The length and element may independently use either alias.
+        // Establish the binding once, before inspecting either consumer.
+        if self.code[exit].op() == Op::MakeArray {
+            if exit + 2 > end { return None }
+            let parent = self.code[exit].register_a();
+            let set = self.code[exit + 1];
+            if set.register_b() != parent || set.register_a() == parent
+                || !self.stable(parent, exit + 2..until) { return None }
+            let store = Store::child(stage, exit + 1, set, self.before[exit + 1].as_ref()?)?;
+            owner = Some((store, set.register_a()));
+            start += 2;
+        } else if let Some(pc) = (exit..end).find(|&pc| matches!(self.code[pc].op(),
+            Op::MakeObject2 | Op::MakeObjectLiteral | Op::GetField))
+            && self.code[pc].op() != Op::GetField
+            && let Some((store, input)) = Store::literal_child(stage, pc, self.code[pc],
+                self.before[pc].as_ref()?, self.before[pc + 1].as_ref()?) {
+            let parent = self.code[pc].register_a();
+            let (original, None) = self.origin(input, exit..pc) else { return None };
+            if parent == original || !self.stable(parent, pc + 1..until) { return None }
+            for at in exit..pc { self.preserves_source(stage, original, at)?; }
+            owner = Some((store, original));
+            start = pc + 1;
+        }
+        Some((start, owner))
+    }
+
+    fn scalar_read(&self, stage: &Abstract, exit: usize, receiver: Register, pc: usize) -> Option<CopyEffect> {
+        let ins = self.code[pc];
+        if pc <= exit || self.blocks.leaders.contains(pc) || ins.op() != crate::bytecode::Op::GetField
+            || ins.register_a() == receiver { return None }
+        let (atom, input) = Store::literal_scalar(stage, pc, self.code, self.before)?;
+        Some(CopyEffect::Bound { pc, input, atom })
+    }
+
+    /// The last operand of a comparison may reload the fill limit.
+    /// Return the beginning of that projection, so the arithmetic
+    /// proof must still account for every preceding instruction.
+    fn projected_limit(&self, stage: &Abstract, at: usize, other: Register) -> Option<(usize, Register)> {
+        use crate::bytecode::Op;
+        let exit = self.blocks.ranges[self.blocks.block_of[at]].start;
+        let (first, owner) = self.binding(stage, exit, at, at + 1)?;
+        let (receiver, child, start) = match self.origin(self.code[at].register_b(), exit..at) {
+            (reg, None) => (reg, None, at),
+            (_, Some(pc)) if pc + 1 == at && self.code[pc].op() == Op::GetField => {
+                let (store, reg) = owner?;
+                let dst = store.matches(stage, self.code[pc], self.before[pc].as_ref()?)?;
+                if dst == reg || dst != self.code[at].register_b() { return None }
+                (reg, Some(store), pc)
+            }
+            _ => return None,
+        };
+        if owner.is_some_and(|(_, reg)| reg != receiver) || !self.stable(other, start..at + 1)
+            || !self.stable(receiver, exit..at + 1) { return None }
+        // A stable pointer alone says nothing about writes through
+        // aliases, including those before the arithmetic definition.
+        for pc in first..start {
+            if self.scalar_read(stage, exit, receiver, pc).is_none() {
+                self.preserves_source(stage, receiver, pc)?;
+            }
+        }
+        let producer = self.sweep(exit, receiver)?;
+        let limit = producer.limit?.0;
+        if producer.head != producer.write || !self.stable(limit, producer.entry..at + 1) { return None }
+        self.field_limit(stage, &producer, receiver, limit, at, child)?;
+        Some((start, limit))
+    }
+
     /// A copy is itself an identity fill if each load observes the
     /// corresponding counter written by its producer.
     fn source(&self, stage: &Abstract, pass: &mut Sweep) -> Option<Forward> {
@@ -369,33 +441,9 @@ impl Visits<'_> {
         use crate::bytecode::Op;
         let mut receiver = read.register_b();
         let exit = self.path_start(pass.entry);
-        let mut start = exit;
-        let mut owner = None;
+        let (start, owner) = self.binding(stage, exit, pass.entry, pass.write + 1)?;
         let mut child = None;
         let mut reads = Vec::new();
-        // The length and element may independently use either alias.
-        // Establish the binding once, before inspecting either consumer.
-        if self.code[exit].op() == Op::MakeArray {
-            if exit + 2 > pass.entry { return None }
-            let parent = self.code[exit].register_a();
-            let set = self.code[exit + 1];
-            if set.register_b() != parent || set.register_a() == parent
-                || !self.stable(parent, exit + 2..pass.write + 1) { return None }
-            let store = Store::child(stage, exit + 1, set, self.before[exit + 1].as_ref()?)?;
-            owner = Some((store, set.register_a()));
-            start += 2;
-        } else if let Some(pc) = (exit..pass.entry).find(|&pc| matches!(self.code[pc].op(),
-            Op::MakeObject2 | Op::MakeObjectLiteral | Op::GetField))
-            && self.code[pc].op() != Op::GetField
-            && let Some((store, input)) = Store::literal_child(stage, pc, self.code[pc],
-                self.before[pc].as_ref()?, self.before[pc + 1].as_ref()?) {
-            let parent = self.code[pc].register_a();
-            let (original, None) = self.origin(input, exit..pc) else { return None };
-            if parent == original || !self.stable(parent, pc + 1..pass.write + 1) { return None }
-            for at in exit..pc { self.preserves_source(stage, original, at)?; }
-            owner = Some((store, original));
-            start = pc + 1;
-        }
         if pass.body != pass.head {
             let projection = self.code[pass.body];
             let parent = projection.register_b();
@@ -419,6 +467,11 @@ impl Visits<'_> {
             let ins = self.code[at];
             if ins.op() != Op::GetField {
                 self.preserves_source(stage, receiver, at)?;
+                at += 1;
+                continue
+            }
+            if let Some(read) = self.scalar_read(stage, exit, receiver, at) {
+                reads.push(read);
                 at += 1;
                 continue
             }
@@ -785,6 +838,10 @@ impl Visits<'_> {
 impl super::super::Flow<'_> {
     fn visits(&self) -> Visits<'_> {
         Visits { program: self.program.as_ref().map(|(set, _, _)| set.function(self.entry.at.0).0), code: self.code, context: self.context, blocks: self.blocks, before: &self.before }
+    }
+
+    pub(in crate::staged::abstract_flow) fn projected_limit(&self, at: usize, other: Register) -> Option<(usize, Register)> {
+        self.visits().projected_limit(&self.stage.borrow(), at, other)
     }
 
     pub(in crate::staged::abstract_flow) fn counted_receiver(
