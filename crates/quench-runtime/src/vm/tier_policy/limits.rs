@@ -102,15 +102,10 @@ pub const WASM_COMPILE_INSTRUCTIONS_IN_FLIGHT: [Option<usize>; crate::MemoryPoli
 /// `isLineBreak`), so a body shorter than this cannot recoup its entries.
 pub const JS_TIER_LANE_ENTRY_RECORDS: usize = 20;
 
-// Program JIT admission and clocks (program_store): artifact and mapped-byte budgets, Wasm module compiles
+// Program JIT admission (program_store): artifact and mapped-byte budgets, Wasm module compiles
 pub(crate) const JS_JIT_MAX_FUNCTIONS: usize = 64;
 
 pub(crate) const WASM_JIT_MAX_TIER_ROOTS: usize = 32;
-
-/// How often, in work, a selective module reads the clock for `WasmModuleCompile::after`:
-/// often enough that a 20 ms bound lands within a few interpreted calls, rarely enough that
-/// the clock stays off an interpreted call's path.
-pub(crate) const WASM_JIT_MODULE_CLOCK_INTERVAL: u32 = 16;
 
 pub(crate) const WASM_JIT_MAX_TIER_MAPPED_BYTES: usize = 4 * 1024 * 1024;
 

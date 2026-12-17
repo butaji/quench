@@ -4,15 +4,16 @@ use super::{
 };
 
 #[test]
-fn wasm_module_compiles_whole_once_its_work_or_time_says_it_runs_long() {
-    use super::WasmModuleCompile as Policy;
-    let policy = Policy::ADAPTIVE;
-    assert!(!policy.due(1, std::time::Duration::ZERO));
-    assert!(!policy.due(policy.work - 1, policy.after / 2));
-    assert!(policy.due(policy.work, std::time::Duration::ZERO));
-    assert!(policy.due(1, policy.after));
-    assert!(Policy::EAGER.due(1, std::time::Duration::ZERO));
-    assert!(!Policy::NEVER.due(u32::MAX - 1, std::time::Duration::MAX / 2));
+fn wasm_module_admission_depends_only_on_accumulated_work() {
+    use super::{JitTierManager, WasmModuleCompile as Policy};
+    let mut tiers = JitTierManager::Empty;
+    let Policy::AfterWork(threshold) = Policy::ADAPTIVE else { unreachable!() };
+    assert!(!tiers.note_wasm_module_work(threshold - 1, Policy::ADAPTIVE));
+    assert!(!tiers.note_wasm_module_work(0, Policy::ADAPTIVE));
+    assert!(tiers.note_wasm_module_work(1, Policy::ADAPTIVE));
+    assert!(tiers.note_wasm_module_work(u32::MAX, Policy::ADAPTIVE));
+    assert!(!tiers.note_wasm_module_work(1, Policy::RootsOnly));
+    assert!(Policy::EAGER.due(1));
 }
 
 #[test]

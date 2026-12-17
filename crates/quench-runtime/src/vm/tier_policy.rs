@@ -140,8 +140,7 @@ pub struct Wasm {
     /// `promotion_entries` such stretches.
     pub backedges_per_entry: u32,
     /// The size, in bytecodes, up to which a Wasm module compiles whole at its first entry
-    /// rather than starting in the interpreter: compiling it costs about what
-    /// `WasmModuleCompile::after` would have spent interpreting it, so waiting buys nothing.
+    /// instead of waiting for the observed work threshold.
     /// Whole compiles take 3-7 us a bytecode (Linux x86_64): quicksort-wasm, 2,412, compiles in
     /// 16 ms and lost 13% of its JetStream Score waiting; source-map's module, 12,971, takes
     /// 67 ms, which its one short parse never repays.
