@@ -86,8 +86,7 @@ impl Compiler<'_> {
         DenseMap<replay::FunctionReplay>,
     ) {
         let facts = std::mem::take(&mut self.replays.function_facts).into_vec();
-        let dynamic = capture_layout::dynamic_name_resolution(&facts);
-        let reachable = capture_layout::dynamic_name_scopes(&facts, &dynamic);
+        let (owners, reachable) = capture_layout::scopes(&facts).into_layout();
         // A replay compiles one function and records no facts; it keeps no program. A class
         // constructor runs its instance initializer on its own environment
         // (`Vm::initialize_this_binding`); a released constructor's link is not at hand.
@@ -103,14 +102,14 @@ impl Compiler<'_> {
             names_private_members,
         );
         self.resolve_name_bindings(functions, &reachable);
-        let mut layout_inputs = capture_layout::inputs(&facts, &dynamic, |id| {
+        let mut layout_inputs = capture_layout::inputs(&facts, &owners, |id| {
             functions[id]
                 .as_ref()
                 .and_then(capture_layout::mapped_arguments)
         });
         self.split_root_layout(&mut layout_inputs, functions, module);
         let replays =
-            self.lay_out_functions(functions, released, &dynamic, &reachable, &layout_inputs);
+            self.lay_out_functions(functions, released, &reachable, &layout_inputs);
         (closure_reads, replays)
     }
 
@@ -287,7 +286,6 @@ impl Compiler<'_> {
         &mut self,
         functions: &mut [Option<BcFunction>],
         released: &mut ReleasedFunctions,
-        dynamic: &crate::bitset::BitSet,
         reachable: &crate::bitset::BitSet,
         layout_inputs: &[capture_layout::LayoutInputs],
     ) -> DenseMap<replay::FunctionReplay> {
@@ -295,7 +293,7 @@ impl Compiler<'_> {
         // its bindings, so nothing outside its own compilation and layout decides its code.
         let early_replays = std::mem::take(&mut self.replays.early_replays);
         let mut replays =
-            self.add_replayable_calls(early_replays, dynamic, reachable, functions, layout_inputs);
+            self.add_replayable_calls(early_replays, reachable, functions, layout_inputs);
         for (id, function) in functions.iter_mut().enumerate() {
             if let Some(function) = function {
                 capture_layout::apply_function(function, id, &layout_inputs[id], &self.atoms);

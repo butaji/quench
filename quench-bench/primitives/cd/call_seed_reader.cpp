@@ -1,0 +1,34 @@
+#include <cstdio>
+
+struct Record { int x; };
+struct Storage { int n; const Record* elements[11]; };
+struct Owner { Storage* storage; int first_idx; int last_idx; };
+using Add = void (*)(Owner&, const Record*, Storage&);
+using At = const Record* (*)(const Owner&, int);
+struct Ops { Add add; At at; };
+
+static void add(Owner& v, const Record* elem, Storage& replacement) {
+    if (v.storage == nullptr) {
+        replacement = Storage{};
+        replacement.n = 10;
+        v.storage = &replacement;
+    }
+    v.storage->elements[v.last_idx] = elem;
+    v.last_idx = v.last_idx + 1;
+}
+static const Record* at(const Owner& v, int index) {
+    return v.storage->elements[index];
+}
+
+int main(int argc, char**) {
+    const int n = argc > 1 ? 5 : 3;
+    Storage a{}; a.n = 10;
+    Storage replacement{};
+    const Record first{n + 17};
+    const Record second{n + 19};
+    const Ops ops{add, at};
+    Owner v{&a, 1, 1};
+    ops.add(v, &first, replacement);
+    ops.add(v, &second, replacement);
+    std::printf("%d\n", ops.at(v, 1)->x);
+}

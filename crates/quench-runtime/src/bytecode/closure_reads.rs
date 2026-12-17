@@ -30,7 +30,7 @@ pub(crate) struct FunctionReadFacts<'a> {
     /// capture (`local_name_read_by_name`): home objects and declared compiler bindings.
     pub(crate) named_slots: &'a [u16],
     /// Whether a by-name lookup may reach the function's scope chain
-    /// (`capture_layout::dynamic_name_scopes`).
+    /// (`DynamicScopes::into_layout`).
     pub(crate) dynamic: bool,
     /// The function a class constructor runs on its own closure environment to define its
     /// instance's fields (`Function::instance_initializer`), whose reads are the
@@ -355,7 +355,7 @@ impl crate::bytecode::ResidualProgram {
     /// with its maker. Only the program's facts decide it, so it is one cached bit per function.
     /// No `with` check is made at the creation site: a `with` entered in a frame belongs to that
     /// frame's function, whose `contains_with` makes every function nested in it dynamic
-    /// (`capture_layout::dynamic_name_resolution`), so the closure's reads are the whole chain
+    /// (`DynamicScopes::derive`), so the closure's reads are the whole chain
     /// and it is not elided.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn closure_takes_no_environment(&self, id: u32) -> bool {

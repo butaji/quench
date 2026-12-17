@@ -87,14 +87,13 @@ impl<'a> Compiler<'a> {
     pub(super) fn add_replayable_calls(
         &mut self,
         mut replays: crate::dense_map::DenseMap<replay::FunctionReplay>,
-        dynamic: &crate::bitset::BitSet,
         reachable: &crate::bitset::BitSet,
         functions: &[Option<BcFunction>],
         layout_inputs: &[capture_layout::LayoutInputs],
     ) -> crate::dense_map::DenseMap<replay::FunctionReplay> {
         if self.replays.replayable_source {
             for (id, (entry, call)) in std::mem::take(&mut self.replays.replay_calls) {
-                if dynamic.contains(id as usize) || reachable.contains(id as usize) {
+                if reachable.contains(id as usize) {
                     continue;
                 }
                 let Some(function) = functions[id as usize].as_ref() else {

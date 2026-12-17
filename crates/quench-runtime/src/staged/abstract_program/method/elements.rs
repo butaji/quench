@@ -726,7 +726,140 @@ impl Writes {
     }
 }
 
+/// One proven write, addressed by the actual receiver and argument window.
+/// Inline reads and reads through a pure accessor use the same reaching definition.
+struct Append {
+    parent: Site,
+    field: Atom,
+    key: Atom,
+    prefix: PrefixProof,
+    value: IndexedValue<Slot, Register>,
+    pc: usize,
+    window: super::RegisterWindow,
+}
+
+impl Append {
+    fn seed(&mut self, calls: &super::Calls, stage: &mut Abstract, context: super::DecodeContext<'_>,
+        code: &[WideInstruction], rows: &[Option<Snapshot>], receiver: Register) -> Option<(usize, Register)> {
+        let Self { parent, field, key: expected, mut prefix, mut pc, mut window, mut value } = *self;
+        if prefix == PrefixProof::Unknown { return None }
+        let make = code[..pc].iter().rposition(|i| i.written_registers().any(|r| r == receiver))?;
+        // Walk the same argument backwards. Every skipped call must
+        // write just its incoming cursor and advance it without overflow.
+        // Only the earliest call may have replaced the storage.
+        while let Some(previous) = code[make+1..pc].iter().rposition(|i| i.op() == Op::Call) {
+            if prefix != PrefixProof::AppendOnly { return None }
+            let (prior, at, args) = calls.argument_post(stage, context, code, rows, pc, receiver, parent)?;
+            let Writes::Last { parent: owner, field: child_field, key, prefix: proof, value: payload, .. } =
+                *prior.writes.as_ref()? else { return None };
+            if at != make + 1 + previous || (owner, child_field, key) != (parent, field, expected)
+                || proof == PrefixProof::Unknown { return None }
+            (pc, window, prefix, value) = (at, args, proof, payload);
+        }
+        if !matches!(code[make].op(), Op::MakeObject2 | Op::MakeObjectLiteral)
+            || rows[make].as_ref()?.effect.is_some()
+            || views::single(stage, rows[make+1].as_ref()?.slots[receiver.index()])? != parent
+            || !(make+1..pc).all(|at| code[at].op() == Op::MakeClosure
+                || rows[at].as_ref().is_some_and(|r| Store::preserves_argument(receiver, stage, code[at], r)))
+        { return None }
+        let input = Store::unique_input(stage, parent, expected)?;
+        (self.pc, self.window, self.value, self.prefix) = (pc, window, value, prefix);
+        Some((make, input))
+    }
+
+    fn payload(self, stage: &Abstract, context: super::DecodeContext<'_>,
+        code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<(Slot, Effect)> {
+        let Self { pc, window, value, .. } = self;
+        let super::RegisterWindow { base: first, count } = window;
+        match value {
+            IndexedValue::Constant(slot) => Some((slot, Effect::Constant(super::super::fresh::exact_int(slot)?))),
+            IndexedValue::Argument(arg) if arg.raw() < count => {
+                let input = first.offset(arg.raw());
+                let slot = rows[pc].as_ref()?.slots[input.index()];
+                if views::objects(stage, slot).is_some() {
+                    // The invocation window may already have been reused.
+                    // Follow its actual moves to a surviving caller register.
+                    let mut source = input;
+                    for at in (0..pc).rev() {
+                        let ins = code[at];
+                        if !ins.written_registers().any(|r| r == source) { continue }
+                        if ins.op() != Op::Move || rows[at].as_ref()?.effect.is_some() { break }
+                        source = ins.register_b();
+                        if code[at..code.len()-1].iter().all(|i| !i.written_registers().any(|r| r == source))
+                            && rows.last()?.as_ref()?.slots[source.index()] == slot
+                        {
+                            return Some((slot, Effect::Alias(source)))
+                        }
+                    }
+                    return None
+                }
+                if !slot.ty.is_int32() { return None }
+                let sum = super::super::ExactSum::preserved(context, &code[..code.len()-1], rows, pc, input)?;
+                Some((slot, Effect::Sum(sum)))
+            }
+            _ => None,
+        }
+    }
+}
+
 impl super::Calls {
+    fn append_at(&self, stage: &mut Abstract, context: super::DecodeContext<'_>,
+        code: &[WideInstruction], rows: &[Option<Snapshot>], load: usize, receiver: Register, site: Site) -> Option<Append> {
+        let (summary, pc, window) = self.argument_post(stage, context, code, rows, load, receiver, site)?;
+        let Writes::Last { parent, field, key: expected, prefix, value, step: _ } =
+            *summary.writes.as_ref()? else { return None };
+        if parent != site { return None }
+        Some(Append { parent, field, key: expected, prefix, value, pc, window })
+    }
+
+    /// Compose a plain field/index projection with the actual arguments.
+    /// No invocation, user conversion or extra result may be observable.
+    #[cold]
+    pub(in crate::staged) fn indexed_result(&self, stage: &mut Abstract,
+        set: &crate::staged::program_set::ProgramSet<'_>, context: super::DecodeContext<'_>,
+        code: &[WideInstruction], rows: &[Option<Snapshot>], call: super::Invocation) -> Option<(Slot, Effect)> {
+        use crate::staged::{Arguments, Callee, Receiver};
+        use crate::bytecode::FieldLookup;
+        let Arguments::Window { first, count: 2 } = call.arguments else { return None };
+        let Callee::Register(callee) = call.callee else { return None };
+        let (&ins, before) = code.split_last()?;
+        if ins.op() != Op::Call || call.forwards || call.returns || !stage.closed() || stage.escaped()
+            || !matches!(call.receiver, Receiver::Undefined | Receiver::Register(_))
+            || set.programs().count() != 1 { return None }
+        let slots = &rows.last()?.as_ref()?.slots;
+        let f = set.record(super::super::closure(stage, slots[callee.index()])?);
+        if f.fixed_parameters() != 2 || f.parameter_registers.is_some() || f.rest || f.arguments_slot.is_some() || !f.handlers.is_empty()
+            || f.kind.is_async() || f.kind.is_generator() || f.kind.is_class_constructor() { return None }
+        let mut ops = f.instructions();
+        let (load, read, ret) = (ops.next()?, ops.next()?, ops.next()?);
+        // The straight-line return cuts off any implicit epilogue.
+        if load.op() != Op::GetField { return None }
+        let FieldLookup::Atom { base, atom, .. } = load.field_lookup()? else { return None };
+        if base.register_index()?.index() != 0
+            || load.returns_from_frame() || load.register_a().index() == 1
+            || read.op() != Op::GetIndex || read.returns_from_frame()
+            || read.operand_b().register_index()? != load.register_a() || read.operand_c().register_index()?.index() != 1
+            || ret.op() != Op::Return || ret.returns_no_values() || ret.register_a() != read.register_a() { return None }
+        let owner = slots[first.index()];
+        let site = views::single(stage, owner)?;
+        if !stage.plain_field_read(owner, atom) { return None }
+        let key = super::super::fresh::exact_int(slots[first.offset(1).index()])?.as_int()?;
+        let mut receiver = first;
+        for (pc, op) in before.iter().enumerate().rev() {
+            if op.op() == Op::Call { break }
+            if op.written_registers().any(|r| r == receiver) {
+                if op.op() != Op::Move || rows[pc].as_ref()?.effect.is_some() { return None }
+                receiver = op.register_b();
+            }
+        }
+        let mut write = self.append_at(stage, context, code, rows, before.len(), receiver, site)?;
+        if write.field != atom { return None }
+        let (make, input) = write.seed(self, stage, context, code, rows, receiver)?;
+        if super::super::fresh::exact_int(rows[make].as_ref()?.slots[input.index()])?.as_int()? != key { return None }
+        let (slot, effect @ Effect::Alias(_)) = write.payload(stage, context, code, rows)? else { return None };
+        Some((slot, effect))
+    }
+
     /// Only an uninterrupted move chain identifies the same instance.
     /// A matching allocation site alone may describe several calls.
     pub(super) fn argument_post(&self, stage: &mut Abstract, context: super::DecodeContext<'_>, code: &[WideInstruction],
@@ -789,37 +922,16 @@ impl super::Calls {
         let FieldLookup::Atom { base: owner, .. } = base.field_lookup()? else { return None };
         let receiver = owner.register_index()?;
         let site = super::receiver_site(stage, rows[load].as_ref()?)?;
-        let (summary, mut pc, mut window) = self.argument_post(stage, context, code, rows, load, receiver, site)?;
-        let Writes::Last { parent, field, key: expected, mut prefix, mut value, step: _ } =
-            *summary.writes.as_ref()? else { return None };
-        if parent != site { return None }
-        if Store::receiver_read(stage, base, rows[load].as_ref()?, receiver, parent)? != (field, child)
+        let mut write = self.append_at(stage, context, code, rows, load, receiver, site)?;
+        let Append { field, key: expected, .. } = write;
+        if Store::receiver_read(stage, base, rows[load].as_ref()?, receiver, site)? != (field, child)
             || child == receiver { return None }
         if seeded {
             // Only a fresh owner on this straight-line edge identifies
             // the initial field before the first advance.
-            if prefix == PrefixProof::Unknown || offset.defined_register()? == child
+            if offset.defined_register()? == child
                 || read.operand_c().register_index()? != offset.defined_register()? { return None }
-            let make = code[..pc].iter().rposition(|i| i.written_registers().any(|r| r == receiver))?;
-            // Walk the same argument backwards. Every skipped call must
-            // write just its incoming cursor and advance it without overflow.
-            // Only the earliest call may have replaced the storage.
-            while let Some(previous) = code[make+1..pc].iter().rposition(|i| i.op() == Op::Call) {
-                if prefix != PrefixProof::AppendOnly { return None }
-                let (prior, at, args) = self.argument_post(stage, context, code, rows, pc, receiver, site)?;
-                let Writes::Last { parent: owner, field: child_field, key, prefix: proof, value: payload, .. } =
-                    *prior.writes.as_ref()? else { return None };
-                if at != make + 1 + previous || (owner, child_field, key) != (parent, field, expected)
-                    || proof == PrefixProof::Unknown { return None }
-                (pc, window, prefix, value) = (at, args, proof, payload);
-            }
-            if !matches!(code[make].op(), Op::MakeObject2 | Op::MakeObjectLiteral)
-                || rows[make].as_ref()?.effect.is_some()
-                || views::single(stage, rows[make+1].as_ref()?.slots[receiver.index()])? != site
-                || !(make+1..pc).all(|at| code[at].op() == Op::MakeClosure
-                    || rows[at].as_ref().is_some_and(|r| Store::preserves_argument(receiver, stage, code[at], r)))
-            { return None }
-            let input = Store::unique_input(stage, site, expected)?;
+            let (make, input) = write.seed(self, stage, context, code, rows, receiver)?;
             let index = offset.defined_register()?;
             // A literal denotes its exact integer at both uses. A computed
             // key instead needs the same surviving operands. Neither proof
@@ -838,7 +950,7 @@ impl super::Calls {
                 _ => return None,
             }
         } else {
-            let (atom, counter) = Store::receiver_read(stage, key, rows[load+1].as_ref()?, receiver, parent)?;
+            let (atom, counter) = Store::receiver_read(stage, key, rows[load+1].as_ref()?, receiver, site)?;
             let Operation::Number(NumberOperation::Arithmetic(sub)) = Operation::<u64, ()>::decode_generic(offset)? else { return None };
             if atom != expected || counter == child || !sub.operation.is_additive()
                 || sub.left.register_index()? != counter || sub.destination == child
@@ -846,35 +958,7 @@ impl super::Calls {
             let rhs = context.constant(usize::from(sub.right.constant_index()?))?.immediate()?.as_int()?;
             if sub.operation.apply(&mut CheckedInt32Stage, 0, rhs)? != -1 { return None }
         }
-        let super::RegisterWindow { base: first, count } = window;
-        match value {
-            IndexedValue::Constant(slot) => Some((slot, Effect::Constant(super::super::fresh::exact_int(slot)?))),
-            IndexedValue::Argument(arg) if arg.raw() < count => {
-                let input = first.offset(arg.raw());
-                let slot = rows[pc].as_ref()?.slots[input.index()];
-                if views::objects(stage, slot).is_some() {
-                    // The invocation window may already have been reused.
-                    // Follow its actual moves to a surviving caller register.
-                    let mut source = input;
-                    for at in (0..pc).rev() {
-                        let ins = code[at];
-                        if !ins.written_registers().any(|r| r == source) { continue }
-                        if ins.op() != Op::Move || rows[at].as_ref()?.effect.is_some() { break }
-                        source = ins.register_b();
-                        if code[at..code.len()-1].iter().all(|i| !i.written_registers().any(|r| r == source))
-                            && rows.last()?.as_ref()?.slots[source.index()] == slot
-                        {
-                            return Some((slot, Effect::Alias(source)))
-                        }
-                    }
-                    return None
-                }
-                if !slot.ty.is_int32() { return None }
-                let sum = super::super::ExactSum::preserved(context, &code[..code.len()-1], rows, pc, input)?;
-                Some((slot, Effect::Sum(sum)))
-            }
-            _ => None,
-        }
+        write.payload(stage, context, code, rows)
     }
 
     pub(in crate::staged) fn covered_element(&self, stage: &mut Abstract, id: u32, origin: super::Stored,
