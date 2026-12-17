@@ -788,6 +788,13 @@ fn private_copy_preserves_the_last_record_argument() {
         &[(&[], "0", "22\n"), (&["run"], "1", "24\n")],
     );
     check_scalar_images(
+        "call-seed-regrow",
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_regrow.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_regrow.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_seed_regrow.wat"),
+        &[(&[], "0", "22\n"), (&["run"], "1", "24\n")],
+    );
+    check_scalar_images(
         "call-copy-last",
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.js"),
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.lua"),
@@ -1747,6 +1754,22 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             "latest-overwrite.js",
             include_str!("../../../quench-bench/primitives/cd/call_seed_latest.js")
                 .replace("ops.add(v,second);", "ops.add(v,second);v.storage[2]=first;"),
+            ["20", "22"],
+            false,
+        ),
+        (
+            "regrow-flat.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_regrow.js")
+                .replace("2*v.storage.n", "v.storage.n")
+                .replace("v.storage[2].x", "(v.storage[2] || first).x"),
+            ["20", "22"],
+            false,
+        ),
+        (
+            "regrow-mutated.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_regrow.lua")
+                .replace("v.storage=a", "a.n=1;v.storage=a")
+                .replace("v.storage[2].x", "(v.storage[2] or first).x"),
             ["20", "22"],
             false,
         ),
