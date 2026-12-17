@@ -97,22 +97,10 @@ pub fn relation_jump(
         quench_runtime::bytecode::Operand,
     ),
 ) -> Result<Decoded, Refusal> {
-    use quench_runtime::staged::compare::Comparison;
-    let kind = match comparison {
-        Comparison::Relation { relation, .. } => relation.row_kind(),
-        Comparison::Equality { negated: false, .. } => Kind::Eq,
-        Comparison::Equality { negated: true, .. } => Kind::Ne,
-        Comparison::ValueEquality { .. }
-        | Comparison::Nullish { .. }
-        | Comparison::Bitwise(_)
-        | Comparison::Boolean { .. }
-        | Comparison::Instanceof
-        | Comparison::Membership
-        | Comparison::Decided(_)
-        | Comparison::Operator(_) => {
-            return Err(Refusal::Type(Some(instruction.op())));
-        }
-    };
+    let kind = comparison
+        .numeric_relation()
+        .ok_or_else(|| Refusal::Type(Some(instruction.op())))?
+        .row_kind();
     Ok(Decoded::number(
         kind,
         None,
