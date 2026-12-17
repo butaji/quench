@@ -52,7 +52,7 @@ impl Recording {
         };
         let site = super::super::super::views::single(&run.stage, run.frame.slot(base))?;
         let key = (site, atom);
-        if !store.record(site) || !run.stage.objects.definite.contains(&key) {
+        if !store.record(site) || !run.stage.objects.definite(key.0, key.1) {
             return None;
         }
         bits(*run.stage.objects.cells.get(&key)?)?;

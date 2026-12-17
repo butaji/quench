@@ -17,7 +17,7 @@ use crate::heap::Native;
 use crate::typed_ir::Type;
 use crate::vm::native_rows::Holder;
 use crate::{ResidualProgram, Value, ValueType};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 mod delegation;
 mod escape;
@@ -76,9 +76,7 @@ pub struct Objects {
     pub(super) links: HashMap<Site, Slot>,
     descriptors: crate::bitset::BitSet,
     pub(super) modified: crate::bitset::BitSet,
-    /// The atoms every record of a site holds as its own from its making on (a literal's shape,
-    /// its definitions): a read of one is its own cell's alone.
-    pub(super) definite: HashSet<(Site, Atom)>,
+    initial: HashMap<(Site, Atom), Initial>,
     /// The sites whose records code the solve does not see may hold (`Abstract::release`): their
     /// cells read any value.
     pub(super) released: crate::bitset::BitSet,
@@ -133,6 +131,24 @@ pub(super) fn object_types() -> Type {
 /// whose named access raises, so the access goes on only on a record.
 pub(super) fn records(stage: &Abstract, slot: Slot) -> bool {
     slot.ty.is_subtype(object_types().join(Type::NULLISH)) && !stage.sites(slot.value).is_empty()
+}
+
+/// A definition creates an own cell unconditionally. An assignment
+/// during construction still depends on the inherited property chain.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Initial {
+    Defined,
+    Assigned,
+}
+
+impl Objects {
+    pub(super) fn definite(&self, site: Site, atom: Atom) -> bool {
+        self.initial.get(&(site, atom)) == Some(&Initial::Defined)
+    }
+
+    pub(super) fn defines(&self, atom: Atom) -> bool {
+        self.initial.iter().any(|(&(_, key), &kind)| key == atom && kind == Initial::Defined)
+    }
 }
 
 impl Abstract {
@@ -234,7 +250,7 @@ impl Abstract {
         }
         let (position, allocation) = self.sites[site as usize];
         let own = self.own(site, atom);
-        if self.objects.definite.contains(&(site, atom))
+        if self.objects.definite(site, atom)
             || self.proven_field(site, atom, stored)
             || self.messageless(site, atom)
         {

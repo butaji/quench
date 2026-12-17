@@ -234,10 +234,7 @@ impl Abstract {
     /// Without a definite time field no slot can satisfy `dates`.
     #[cold]
     pub(super) fn has_date_sites(&self) -> bool {
-        self.objects
-            .definite
-            .iter()
-            .any(|&(_, field)| field == super::abstract_objects::TIME_VALUE)
+        self.objects.defines(super::abstract_objects::TIME_VALUE)
     }
 
     /// Whether every value `slot` holds is a Date record of the program that code the solve does
@@ -249,9 +246,7 @@ impl Abstract {
             && slot.ty.is_subtype(Type::language(ValueType::Object))
             && !sites.is_empty()
             && sites.iter().all(|&site| {
-                self.objects
-                    .definite
-                    .contains(&(site, super::abstract_objects::TIME_VALUE))
+                self.objects.definite(site, super::abstract_objects::TIME_VALUE)
                     && !self.objects.released.contains(site as usize)
             })
     }

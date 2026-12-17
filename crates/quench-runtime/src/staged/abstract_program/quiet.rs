@@ -1,6 +1,6 @@
 //! Summarize fresh record builders before their callers. A direct call
 //! inherits silence only from a completed proof at the solved target.
-use super::{Abstract, BitSet, DecodeContext, Effect, ResidualProgram, Solved, tails, views};
+use super::{Abstract, Atom, BitSet, DecodeContext, Effect, ResidualProgram, Solved, tails, views};
 use std::num::NonZeroU8;
 use crate::bytecode::{Op, WideInstruction};
 use crate::staged::abstract_stage::Site;
@@ -98,7 +98,7 @@ fn builder(stage: &Abstract, program: &ResidualProgram, body: &Solved) -> Option
     if !matches!(row.effect, Some(Effect::EmptyRecord(id)) if id == site) {
         return None;
     }
-    if !stage.initially_empty_table(site) || stage.objects.links.contains_key(&site) { return None }
+    stage.plain_indexed_literal(site)?;
     stores(stage, program, body, site, at as usize)
 }
 
@@ -112,7 +112,8 @@ fn stores(stage: &Abstract, program: &ResidualProgram, body: &Solved, site: Site
         let row = before.as_ref()?;
         if ins.returns_from_frame() { return None }
         match (ins.op(), row.effect) {
-            (Op::SetField, Some(Effect::Field { base, atom, access: Access::Store(_) })) => {
+            (Op::Move, None) if ins.register_a() == fresh && ins.register_b() == fresh => {}
+            (Op::SetField | Op::SetFieldStrict, Some(Effect::Field { base, atom, access: Access::Store(_) })) => {
                 if ins.register_b() != fresh || views::single(stage, base)? != site
                     || !stage.data_field(site, atom) { return None }
             }
@@ -161,7 +162,7 @@ fn inherit<T: Default>(ins: WideInstruction, row: &Snapshot, target: impl FnOnce
 #[derive(Clone, Copy, PartialEq)]
 enum Proof {
     Scalar(NonZeroU8),
-    Builder(Option<(Site, u16)>),
+    Builder(Option<(Site, Atom, u16)>),
 }
 
 /// A scalar proof is strictly taller than each direct callee's proof. No cycle
@@ -169,17 +170,27 @@ enum Proof {
 #[derive(Default)]
 pub(in crate::staged) struct Proofs(Vec<Option<Proof>>);
 
-/// Recover the formal parameter of a single-field literal through the
-/// already verified local prefix. Equal argument ranges are insufficient.
-fn parameter(stage: &Abstract, program: &ResidualProgram, body: &Solved) -> Option<(Site, u16)> {
+/// Recover the unique field and its formal input only after builder()
+/// established a private allocation and a silent path to its return.
+fn parameter(stage: &Abstract, program: &ResidualProgram, body: &Solved) -> Option<(Site, Atom, u16)> {
     let (site, at) = origin(stage, body)?;
     let f = program.function(body.source as usize);
-    if f.rest || f.arguments_slot.is_some() || f.instruction_at(at as usize).op() != Op::MakeObjectLiteral {
-        return None
-    }
-    let mut fields = stage.literal_inputs(site)?;
-    let (_, mut input) = fields.next()?;
-    if fields.next().is_some() { return None }
+    if f.rest || f.arguments_slot.is_some() { return None }
+    let make = f.instruction_at(at as usize);
+    let (key, mut input) = if make.op() == Op::MakeObjectLiteral {
+        let mut fields = stage.literal_inputs(site)?;
+        let field = fields.next()?;
+        if fields.next().is_some() { return None }
+        field
+    } else {
+        let mut stores = body.before[at as usize + 1..].iter().flatten().filter_map(|row| {
+            let Effect::Field { atom, access: Access::Store(input), .. } = row.effect? else { return None };
+            Some((atom, input))
+        });
+        let field = stores.next()?;
+        if stores.next().is_some() || field.1 == make.defined_register()? { return None }
+        field
+    };
     for pc in (0..at as usize).rev() {
         let ins = f.instruction_at(pc);
         if ins.written_registers().any(|r| r == input) {
@@ -187,18 +198,18 @@ fn parameter(stage: &Abstract, program: &ResidualProgram, body: &Solved) -> Opti
             input = ins.register_b();
         }
     }
-    (input.raw() < f.params).then_some((site, input.raw()))
+    (input.raw() < f.params).then_some((site, key, input.raw()))
 }
 
 impl Proofs {
     pub(in crate::staged) fn payload(&self, site: Site, ins: WideInstruction, row: &Snapshot,
-        context: DecodeContext<'_>) -> Option<crate::bytecode::Register> {
+        context: DecodeContext<'_>) -> Option<(Atom, crate::bytecode::Register)> {
         use crate::staged::{Arguments, Invocation};
         let (Op::Call, Some(Effect::Direct(id))) = (ins.op(), row.effect) else { return None };
-        let Proof::Builder(Some((result, index))) = self.0.get(id as usize).copied()?? else { return None };
+        let Proof::Builder(Some((result, key, index))) = self.0.get(id as usize).copied()?? else { return None };
         let call = Invocation::of(ins, context)?;
         let Arguments::Window { first, count } = call.arguments else { return None };
-        (result == site && !call.returns && !call.forwards && index < count).then(|| first.offset(index))
+        (result == site && !call.returns && !call.forwards && index < count).then(|| (key, first.offset(index)))
     }
 
     fn depth(&self, ins: WideInstruction, row: &Snapshot) -> Option<u8> {
