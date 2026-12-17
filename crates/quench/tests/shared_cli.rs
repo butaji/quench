@@ -367,6 +367,17 @@ fn capacity_survives_an_unobserved_owner_assignment() {
     );
 }
 
+#[test]
+fn capacity_survives_a_counter_increment() {
+    check_scalar_images(
+        "copy-factory-step",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_step.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_step.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_step.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
 #[cfg(feature = "jit")]
 #[test]
 fn indexed_read_observes_the_published_copy() {

@@ -236,11 +236,16 @@ impl Store {
         let row = rows[pc].as_ref()?;
         let site = views::single(stage, row.slots[receiver.index()])?;
         let (atom, _) = Self::receiver_read(stage, code[pc], row, receiver, site)?;
+        let input = Self::unique_input(stage, site, atom)?;
+        if input == receiver || !row.slots[input.index()].ty.is_int32() { return None }
+        Some((atom, input))
+    }
+
+    fn unique_input(stage: &Abstract, site: Site, atom: Atom) -> Option<Register> {
         Self::private_field(stage, site, atom)?;
         let mut inputs = stage.literal_inputs(site)?.filter(|&(key, _)| key == atom);
         let (_, input) = inputs.next()?;
-        if inputs.next().is_some() || input == receiver || !row.slots[input.index()].ty.is_int32() { return None }
-        Some((atom, input))
+        inputs.next().is_none().then_some(input)
     }
 
     /// A literal defines all fields together. Select its unique reference
