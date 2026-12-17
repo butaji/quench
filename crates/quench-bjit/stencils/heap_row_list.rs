@@ -108,7 +108,7 @@ macro_rules! heap_rows {
     /// The inline-cache rows (`ic_rows.rs`): a read of the receiver's own flat slot, a read of the slot its
     /// prototype holds, and a store of a Number into the receiver's own flat slot, whose slot type is `ANY` or
     /// `NUMBER` (`IC_SET_ROW`) or `INT32` (`IC_SET_INT_ROW`).
-    IC_GET_ROW: uses(Dst, Unread, Unread, Kept) twin: kernel(field_read) = Heap::IcGet,
+    IC_GET_ROW: uses(Dst, Unread, Unread, Kept) twin: kernel(field_read) = Heap::IcGet(Form::Either),
     IC_GET_HOLDER_ROW: uses(Dst, Unread, Unread, Kept) twin: kernel(v_proto_chain3_field) = Heap::IcGetHolder,
     IC_SET_ROW: uses(Unread, Src, Unread, Kept) twin: kernel(field_store) = Heap::IcSet { int: false },
     IC_SET_INT_ROW: uses(Unread, Src, Unread, Kept) twin: kernel(field_store) = Heap::IcSet { int: true },
@@ -216,6 +216,8 @@ macro_rules! heap_rows {
     /// template or a destination that cannot hold a reference leaves through EXIT0 with nothing written.
     EMPTY_OBJECT_ROW: uses(Dst, Unread, Unread, Never) twin: kernel(v_obj_add),
     EMPTY_ARRAY_ROW: uses(Dst, Unread, Unread, Never) twin: kernel(v_array_push_grow) = Heap::EmptyArray,
+    IC_GET_ARENA_ROW: uses(Dst, Unread, Unread, Kept) twin: kernel(field_read) = Heap::IcGet(Form::Arena),
+    IC_GET_PACKED_ROW: uses(Dst, Unread, Unread, Kept) twin: kernel(field_read) = Heap::IcGet(Form::Packed),
     ]
             }
             number { $($kinds)* }

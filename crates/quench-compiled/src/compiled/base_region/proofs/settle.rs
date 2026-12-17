@@ -4,15 +4,13 @@ use super::*;
 use super::keys::{frame_facts, object_fact};
 use super::witness::{ShapeWitness, constant_read};
 
-/// Whether every layout of `layouts`, the layouts `row`'s receiver is proved of, places the read where the flat read expects:
-/// the site's own layout hint where it has one, else arena layouts of the cached shape.
+/// A hint can name packed storage too. Only a proof that every reaching
+/// layout has the cached shape and a wide arena run permits an unchecked load.
 pub(super) fn flat_layouts(row: &Decoded, layouts: LayoutSet) -> bool {
-    layouts.iter().all(|layout| match row.formed {
-        Some(formed) => layout.raw() == formed,
-        None => {
-            form_of_layout(layout) == Form::Arena
-                && row.ic.is_some_and(|entry| layout_shape(layout) == entry.shape)
-        }
+    row.ic.is_some_and(|entry| {
+        layouts.iter().all(|layout| {
+            form_of_layout(layout) == Form::Arena && layout_shape(layout) == entry.shape
+        })
     })
 }
 

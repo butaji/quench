@@ -263,8 +263,7 @@ impl Vm {
         let array_prototype = self.heap.alloc_array_of(object_prototype, &[]);
         self.install_array_for_realm(program, global, array_prototype)?;
         let map = self.native_in(Native::Map, global, Some(global));
-        let map_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
-        self.install_map(program, global, map, map_prototype)?;
+        let map_prototype = self.install_map(program, global, map, object_prototype)?;
         self.set_builtin_value_named(global, "Map", map)?;
         let prototype_atom = self.prototype_atom();
         let atom = self.intern_atom("WeakMap");

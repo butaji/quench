@@ -26,11 +26,6 @@ impl Vm {
         self.install_uint8_array_constructor(program, uint8_array, typed_array)?;
         self.install_native_rows(
             program,
-            self.proto.typed_array,
-            Holder::TypedArrayPrototype,
-        )?;
-        self.install_native_rows(
-            program,
             self.proto.typed_arrays[TypedArrayKind::Uint8 as usize],
             Holder::Uint8ArrayPrototype,
         )?;
@@ -60,7 +55,12 @@ impl Vm {
         typed_array: Value,
     ) -> Result<(), JsError> {
         self.proto.typed_arrays[TypedArrayKind::Uint8 as usize] = self.object();
-        self.proto.typed_array = self.object();
+        let parent = self.realm_object_prototype(self.realm.globals);
+        self.proto.typed_array = self.new_method_object(
+            parent,
+            crate::vm::native_rows::Holder::TypedArrayPrototype,
+            Some(typed_array),
+        )?;
         let (typed_array_proto, function_proto) = (self.proto.typed_array, self.proto.function);
         self.heap.object_mutation(self.proto.typed_arrays[TypedArrayKind::Uint8 as usize])
             .expect("Uint8Array prototype")
@@ -69,7 +69,6 @@ impl Vm {
             .expect("TypedArray constructor")
             .set_prototype(function_proto);
         self.set_named(program, typed_array, "prototype", self.proto.typed_array)?;
-        self.set_builtin_value_named(self.proto.typed_array, "constructor", typed_array)?;
         let typed_name = self.heap.alloc_string("TypedArray".into());
         self.set_named(program, typed_array, "name", typed_name)?;
         Ok(())

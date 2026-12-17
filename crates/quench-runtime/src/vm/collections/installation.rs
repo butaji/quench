@@ -22,8 +22,8 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
         let weak_map = self.native_value(Native::WeakMap);
-        self.proto.weak_map = self.object();
-        self.install_weak_map_prototype(program, weak_map, self.proto.weak_map)?;
+        let parent = self.realm_object_prototype(self.realm.globals);
+        self.proto.weak_map = self.new_weak_map_prototype(parent, weak_map)?;
         self.set_named(program, weak_map, "prototype", self.proto.weak_map)?;
         self.set_builtin_function_name(weak_map, "WeakMap")?;
         self.set_constructor_prototype_attributes(weak_map);
@@ -73,14 +73,14 @@ impl Vm {
         Ok(())
     }
 
-    pub(super) fn install_weak_map_prototype(
+    fn new_weak_map_prototype(
         &mut self,
-        program: &ResidualProgram,
+        parent: Value,
         constructor: Value,
-        prototype: Value,
-    ) -> Result<(), JsError> {
-        self.install_native_rows(program, prototype, Holder::WeakMapPrototype)?;
-        self.set_builtin_value_named(prototype, "constructor", constructor)
+    ) -> Result<Value, JsError> {
+        let prototype = self.new_method_object(parent, Holder::WeakMapPrototype, None)?;
+        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        Ok(prototype)
     }
 
     pub(in crate::vm) fn set_constructor_prototype_attributes(&mut self, constructor: Value) {
@@ -100,8 +100,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let weak_map = self.native_in(Native::WeakMap, Value::NULL, Some(global));
         self.set_builtin_function_name(weak_map, "WeakMap")?;
-        let weak_map_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
-        self.install_weak_map_prototype(program, weak_map, weak_map_prototype)?;
+        let weak_map_prototype = self.new_weak_map_prototype(object_prototype, weak_map)?;
         self.set_builtin_value_named(weak_map, "prototype", weak_map_prototype)?;
         self.set_constructor_prototype_attributes(weak_map);
         self.set_builtin_value_named(global, "WeakMap", weak_map)?;
@@ -131,33 +130,35 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
         let map = self.native_value(Native::Map);
-        self.proto.map = self.object();
-        self.install_map(program, self.realm.globals, map, self.proto.map)?;
+        let global = self.realm.globals;
+        let parent = self.realm_object_prototype(global);
+        self.proto.map = self.install_map(program, global, map, parent)?;
         self.global(program, "Map", map)?;
         let set = self.native_value(Native::Set);
         self.proto.set = self.install_set_prototype(program, set, self.proto.object)?;
         self.global(program, "Set", set)
     }
 
-    /// Installs the Map constructor `map` and its prototype for `global`'s realm.
+    /// Installs the Map constructor and returns its new prototype for this realm.
     pub(in crate::vm) fn install_map(
         &mut self,
         program: &ResidualProgram,
         global: Value,
         map: Value,
-        map_proto: Value,
-    ) -> Result<(), JsError> {
+        parent: Value,
+    ) -> Result<Value, JsError> {
+        let map_proto = self.new_method_object(parent, Holder::MapPrototype, None)?;
         self.realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Map), map_proto);
-        self.install_native_rows(program, map_proto, Holder::MapPrototype)?;
         self.set_builtin_value_named(map_proto, "constructor", map)?;
         self.install_size_accessor(program, map_proto, Native::MapSizeGetter)?;
         self.set_named(program, map, "prototype", map_proto)?;
         self.set_constructor_prototype_attributes(map);
         self.set_builtin_function_name(map, "Map")?;
-        self.set_builtin_named(program, map, "groupBy", Native::MapGroupBy)
+        self.set_builtin_named(program, map, "groupBy", Native::MapGroupBy)?;
+        Ok(map_proto)
     }
 
     /// Installs the `size` accessor of a keyed collection prototype, whose getter is `getter`.

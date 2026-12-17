@@ -99,7 +99,10 @@ pub(super) fn ic_heap(decoded: &Decoded, heap: Heap) -> Heap {
         .slot
         .is_some_and(|ty| ty.is_subtype(quench_runtime::typed_ir::Type::INT32));
     match (heap, decoded.proven, decoded.flat) {
-        (Heap::Site, false, _) => Heap::IcGet,
+        (Heap::Site, false, _) => Heap::IcGet(decoded.formed.map_or(
+            quench_runtime::staged::Form::Either,
+            quench_runtime::staged::ic::form_of_layout,
+        )),
         (Heap::Site, true, false) => Heap::IcKnownGet,
         (Heap::Site, true, true) => Heap::IcKnownGetFlat,
         (_, false, _) => Heap::IcSet { int },
