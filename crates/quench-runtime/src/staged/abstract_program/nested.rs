@@ -155,10 +155,10 @@ impl super::reaching::Forward {
             Self::Indexed { site, write, value, effect, reads, .. } => {
                 use crate::staged::abstract_objects::ELEMENTS;
                 let effect = effect?;
-                use super::CopyRead;
+                use super::CopyEffect;
                 // Validate every intermediate before retiring any lookup.
                 for read in &reads {
-                    if let CopyRead::Child { pc, .. } = *read {
+                    if let CopyEffect::Child { pc, .. } = *read {
                         let temp = source.code[pc].defined_register()?;
                         if !source.dead_at(program, body.source, pc + READ_PAIR, temp) { return None }
                     }
@@ -168,14 +168,16 @@ impl super::reaching::Forward {
                 row.effect = Some(effect);
                 for read in reads {
                     match read {
-                        CopyRead::Child { pc, store } => {
+                        CopyEffect::Child { pc, store } => {
                             readers.retire_lookup(stage, store.site, store.dependency(), (at.0, pc));
                             body.before[pc].as_mut()?.effect = Some(Effect::Virtual);
+                        }
+                        CopyEffect::Owner(store) => {
                             if readers.observers(store.site, store.dependency()).next().is_none() {
                                 body.before[store.pc].as_mut()?.effect = Some(Effect::Virtual);
                             }
                         }
-                        CopyRead::Bound { pc, input, atom } => {
+                        CopyEffect::Bound { pc, input, atom } => {
                             readers.retire_lookup(stage, site, atom, (at.0, pc));
                             body.before[pc].as_mut()?.effect = Some(Effect::Alias(input));
                         }

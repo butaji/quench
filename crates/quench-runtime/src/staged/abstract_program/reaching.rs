@@ -15,8 +15,9 @@ use path::Path;
 
 /// The intermediate child disappears with its consumer. A scalar
 /// lookup instead reuses the input that initialized the field.
-pub(in crate::staged) enum CopyRead {
+pub(in crate::staged) enum CopyEffect {
     Child { pc: usize, store: Store },
+    Owner(Store),
     Bound { pc: usize, input: Register, atom: Atom },
 }
 
@@ -24,12 +25,12 @@ pub(in crate::staged) enum CopyRead {
 /// attached until the last live alias has been checked for retirement.
 pub(in crate::staged) enum Forward {
     Stored { store: Store, path: Option<Path>, dst: Register },
-    Indexed { site: Site, write: usize, dst: Register, value: Slot, effect: Option<Effect>, reads: Vec<CopyRead> },
+    Indexed { site: Site, write: usize, dst: Register, value: Slot, effect: Option<Effect>, reads: Vec<CopyEffect> },
 }
 
 impl Forward {
     pub(in crate::staged) fn identity(stage: &Abstract, read: WideInstruction, row: &Snapshot,
-        write: usize, store: &Snapshot, counter: Register, destination: &Snapshot, reads: Vec<CopyRead>) -> Option<Self> {
+        write: usize, store: &Snapshot, counter: Register, destination: &Snapshot, reads: Vec<CopyEffect>) -> Option<Self> {
         let site = Self::private_cell(stage, row, store)?;
         let Effect::Element { base, write: Some(_), .. } = destination.effect? else { return None };
         let target = views::single(stage, base)?;
@@ -164,14 +165,12 @@ pub(in crate::staged) struct Store {
 }
 
 impl Store {
-    /// A fresh owner initialized immediately after the fill can supply
-    /// its child on every visit if the caller proves the path stable.
+    /// Prove the initialization independently of which alias is read.
+    /// A later lookup must still match this receiver and key.
     pub(in crate::staged) fn child(stage: &Abstract, pc: usize, init: WideInstruction,
-        row: &Snapshot, read: WideInstruction, lookup: &Snapshot) -> Option<Self> {
-        if init.op() != Op::SetField || read.op() != Op::GetField { return None }
-        let store = Self::prove(stage, pc, init, row)?;
-        store.matches(stage, read, lookup)?;
-        Some(store)
+        row: &Snapshot) -> Option<Self> {
+        if init.op() != Op::SetField { return None }
+        Self::prove(stage, pc, init, row)
     }
 
     fn prove(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot) -> Option<Self> {

@@ -338,6 +338,29 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
               console.log(r);";
     for (name, source, expected, required) in [
         (
+            "direct-child.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_owner_bound.lua")
+                .replace("v.storage[i]", "a[i]"),
+            ["3", "5"],
+            true,
+        ),
+        (
+            "unused-owner.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_owner_bound.lua")
+                .replace("v.storage[i]", "a[i]")
+                .replace("v.storage.n", "n"),
+            ["3", "5"],
+            true,
+        ),
+        (
+            "independent-child.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_owner_bound.lua")
+                .replace("v.storage[i]", "a[i]")
+                .replace("storage=a", "storage={n=1}"),
+            ["nil", "nil"],
+            false,
+        ),
+        (
             "changed-owner-bound.lua",
             include_str!("../../../quench-bench/primitives/cd/copy_owner_bound.lua")
                 .replace("local b =", "v.storage.n = n - 1; local b ="),
