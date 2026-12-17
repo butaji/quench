@@ -97,14 +97,16 @@ fi
 # into the startup block between the marks in host::start_text.
 start="$work/start"
 rm -rf "$start"
-mkdir -p "$start/bin" "$start/home" "$start/profiles"
+# Resolve every profile against the executable that produced it. Both the
+# combined CLI and the embedding host emit run-*.out for different links.
+mkdir -p "$start/bin" "$start/home" "$start/profiles" "$start/runtime" "$start/embedding"
 cp "$binary" "$start/bin/quench"
 start_run() { local entry=$1; shift; env -i PATH="$PATH" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} HOME="$start/home" "$@" "$start/$entry" >/dev/null; }
 # Profile execution at both depths. The interpreter and compiler share
 # paths, so order by the set of (mode, program) pairs touching each symbol.
 # Keep the interpreter-only startup spans independent of JIT compilation.
 profile_runtime() {
-    local profile="$start/run-$1-${program##*/}.out" output=$2
+    local profile="$start/runtime/run-$1-${program##*/}.out" output=$2
     shift 2
     env -i PATH="$PATH" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} HOME="$start/home" \
         valgrind --tool=cachegrind --cache-sim=no --demangle=no --smc-check=all \
@@ -123,7 +125,7 @@ fi
 for program in "${programs[@]}"; do
     layout_modes "$start" profile_runtime "$program"
 done
-"$symbols" "$start/bin/quench" "$run_order" --sets "$start"/run-*.out
+"$symbols" "$start/bin/quench" "$run_order" --sets "$start/runtime"/run-*.out
 if [[ $training == --lua-run-only || $training == --runtime-only ]]; then
     source tools/lib/layout-symbols.sh
     grep -qx quench_lua_start_text_end "$order"
@@ -187,7 +189,7 @@ else
     host="$target/$LAYOUT_PROFILE/examples/primitive_probe"
 fi
 profile_embedding() {
-    local profile="$start/$1-${2##*/}.out"
+    local profile="$start/embedding/$1-${2##*/}.out"
     shift
     env -i PATH="$PATH" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} HOME="$start/home" \
         valgrind --tool=cachegrind --cache-sim=no --demangle=no --cachegrind-out-file="$profile" \
@@ -196,8 +198,8 @@ profile_embedding() {
 profile_entry() { profile_embedding host "$@"; }
 profile_run() { profile_embedding run "$@"; }
 layout_embedding "$host" profile_entry profile_run
-"$symbols" "$host" "$work/host-run.order" --sets "$start"/run-*.out
-"$symbols" "$host" "$work/host.order" --sets "$start"/host-*.out
+"$symbols" "$host" "$work/host-run.order" --sets "$start/embedding"/run-*.out
+"$symbols" "$host" "$work/host.order" --sets "$start/embedding"/host-*.out
 # Crate hashes move with dependencies and features: the order names functions without them
 # (tools/ordered-ld/cc resolves them in each link).
 source tools/lib/layout-symbols.sh
