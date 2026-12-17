@@ -9,6 +9,16 @@ use crate::vm::operations::NumberRelation;
 use std::num::NonZeroU32;
 
 /// Each taken edge consumes one credit and leaves a representable counter.
+/// A decoded forward step on the same counter, shared by reductions and copies.
+pub(super) fn unit_increment(step: WideInstruction, counter: Register) -> Option<()> {
+    let Operation::Number(NumberOperation::IncDec(inc)) =
+        Operation::<u64, ()>::decode_value(step)?
+    else {
+        return None;
+    };
+    (!inc.decrement && inc.source == counter && inc.destination == counter).then_some(())
+}
+
 pub(super) struct UnitPrefix {
     first: u32,
     count: NonZeroU32,
@@ -123,14 +133,7 @@ impl RelationalAdd {
         }
         let (counter, bound, strict) = bounds(test)?;
         let (sum, delta) = Operation::<u64, ()>::decode_generic(update)?.additive_recurrence()?;
-        let Operation::Number(NumberOperation::IncDec(inc)) =
-            Operation::<u64, ()>::decode_value(step)?
-        else {
-            return None;
-        };
-        if inc.decrement || inc.source != counter || inc.destination != counter {
-            return None;
-        }
+        unit_increment(step, counter)?;
         encode(independent(counter, bound, sum)?, delta, strict, false)
     }
 
