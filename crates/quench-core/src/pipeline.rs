@@ -32,7 +32,7 @@ pub struct Printed {
 
 /// Runs `term` on words and returns its value as a term. Output is appended to `m.out`.
 pub fn run_words(m: &mut Machine, term: T, clock: &Phases, warm: Warm) -> Result<T, String> {
-    let Printed { heap, program, code } = print_program(m, term, clock, warm)?;
+    let Printed { heap, program, code } = print_program(m, term, clock, warm, report_state())?;
     let mut state = State::new(heap);
     if trace::on("profile") {
         state.profile = Some(vec![0; program.funcs.len()]);
@@ -58,18 +58,25 @@ pub fn run_words(m: &mut Machine, term: T, clock: &Phases, warm: Warm) -> Result
 /// `--profile-check`: specializes and prints `term` exactly as `run_words` does, then reports the
 /// startup times, the residual's size and the cost of its loops, without running it.
 pub fn check(m: &mut Machine, term: T, clock: &Phases, warm: Warm) -> Result<(), String> {
-    let printed = print_program(m, term, clock, warm)?;
+    let printed = print_program(m, term, clock, warm, true)?;
     cost_report::report(m, &printed, clock);
     Ok(())
 }
 
-/// Specializes `term` and prints the residual, with its reports.
-fn print_program(m: &mut Machine, term: T, clock: &Phases, warm: Warm) -> Result<Printed, String> {
+/// Whether a report reads the partial evaluator's state after a run (`pe-state`, the origins of the
+/// residual functions); the state is exported to the term side only then.
+fn report_state() -> bool {
+    ["residual", "loops", "profile"].iter().any(|name| trace::on(name))
+}
+
+/// Specializes `term` and prints the residual, with its reports. `keep` exports the partial
+/// evaluator's state to the machine (`specialize`).
+fn print_program(m: &mut Machine, term: T, clock: &Phases, warm: Warm, keep: bool) -> Result<Printed, String> {
     let mut heap = Heap::new();
     let installs = residual::transfer(m, &mut heap);
     let plan = library::plan(m, warm, installs)?;
     clock.mark("library", m.store.live());
-    let code = specialize(m, term, plan.installs, plan.library)?;
+    let code = specialize_kept(m, term, plan.installs, plan.library, clock, keep)?;
     clock.mark("specialize", m.store.live());
     report::residual_reports(m, code);
     let native = std::env::var_os("QUENCH_CORE_NATIVE").is_some_and(|v| v == "1");
@@ -82,8 +89,13 @@ fn print_program(m: &mut Machine, term: T, clock: &Phases, warm: Warm) -> Result
 /// The residual of `term` (the first projection), after storing the closures `installs` names,
 /// with the library artifact `library` seeded (`nil` for none). The partial evaluator runs on
 /// words; `QUENCH_DEV=pe-eval` selects the term path, the reference.
-pub fn specialize(m: &mut Machine, term: T, installs: T, library: T) -> Result<T, String> {
-    if trace::dev("pe-eval") { specialize_terms(m, term, installs, library) } else { pe_words::specialize(m, term, installs, library) }
+pub fn specialize(m: &mut Machine, term: T, installs: T, library: T, clock: &Phases) -> Result<T, String> {
+    specialize_kept(m, term, installs, library, clock, true)
+}
+
+/// `specialize`, exporting the partial evaluator's state only when `keep` (words path).
+fn specialize_kept(m: &mut Machine, term: T, installs: T, library: T, clock: &Phases, keep: bool) -> Result<T, String> {
+    if trace::dev("pe-eval") { specialize_terms(m, term, installs, library) } else { pe_words::specialize(m, term, installs, library, clock, keep) }
 }
 
 /// `specialize` on the term path (`QUENCH_DEV=pe-eval`): the reference, which evaluates

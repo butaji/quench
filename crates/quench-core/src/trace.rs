@@ -2,6 +2,9 @@
 //!
 //! `QUENCH_TRACE` is a comma list of report names, each printed on stderr:
 //! * `phases`: time, RSS and live terms after each phase (boot, front end, specialize, print, run).
+//!   The partial evaluator's steps are marked too: `spec.setup`, `spec.compile`, `spec.init`,
+//!   `spec.args` (the term-to-word transfer of the program and library), `spec.pe`, `spec.to_term`
+//!   and `spec.export` (only when a report reads its state).
 //! * `rss`: RSS by owner after each phase: term store nodes, word heap objects, residual size.
 //! * `residual`: the residual program, one function per line, each named by what it specializes.
 //! * `loops`: residual loops (self-calling functions) and the calls and generic rows left in them.
