@@ -132,10 +132,10 @@ impl ResidualProgram {
             return Ok(());
         }
         for (function_id, function) in self.functions.iter().enumerate() {
-            for instruction in function.scanned_instructions() {
-                if !instruction.op().addresses_capture() {
-                    continue;
-                }
+            // Preserve first-error order, then check even unreferenced wide entries.
+            let captures = function.instructions_of(super::super::Op::addresses_capture);
+            let wide = function.wide.iter().copied().filter(|i| i.op().addresses_capture());
+            for instruction in captures.chain(wide) {
                 let owner = self.capture_owner(function_id, instruction)?;
                 self.check_captured_slot(function_id, owner, instruction)?;
             }

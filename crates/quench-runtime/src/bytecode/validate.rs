@@ -182,7 +182,10 @@ fn capture_owners(program: &ResidualProgram) -> CaptureOwners {
         |id| {
             // Cached flags may only see validated code.
             let function = &functions[id];
-            super::dynamic_scope_access_in(function, function.scanned_instructions())
+            super::dynamic_scope_access_in(
+                function,
+                function.stored_instructions_of(super::scope_operation),
+            )
                 || function.contains_with_statement(is_with_enter)
         },
     )
@@ -192,13 +195,8 @@ fn capture_owners(program: &ResidualProgram) -> CaptureOwners {
 /// Whether `function` calls `eval` directly, in its code or its wide instructions.
 fn calls_direct_eval(function: &super::Function) -> bool {
     function
-        .code
-        .iter()
+        .stored_instructions_of(super::Op::is_call_with_eval_flags)
         .any(|instruction| instruction.calls_direct_eval())
-        || function
-            .wide
-            .iter()
-            .any(|instruction| instruction.calls_direct_eval())
 }
 
 impl ResidualProgram {

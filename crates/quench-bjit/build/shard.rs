@@ -13,7 +13,7 @@ pub(super) fn rustc() -> PathBuf {
 /// instance files, and where its object's key and IR go. Its object is `OUT_DIR/objects/<key>.o` (`object`), the key
 /// discovered from unoptimized IR when the input fingerprint changes.
 pub(super) struct Shard<'a> {
-    pub(super) family: Family,
+    pub(super) layout: UnitLayout,
     pub(super) base: &'a [String],
     pub(super) suffix: Vec<String>,
     fingerprint: String,
@@ -66,8 +66,8 @@ impl Shard<'_> {
         let status = self.emit_ir(shard, &ll);
         assert!(
             status.success(),
-            "rustc failed on {SOURCE} (shard {shard}, {:?} rows): {status}",
-            self.family
+            "rustc failed on {SOURCE} (shard {shard}, {:?}): {status}",
+            self.suffix
         );
         let text = fs::read_to_string(&ll).unwrap_or_else(|e| panic!("read {}: {e}", ll.display()));
         let _ = fs::remove_file(&ll);
@@ -150,7 +150,49 @@ pub(super) fn base_args(arch: Arch) -> Vec<String> {
 
 /// The CPU-independent inputs of one shard. Each target variant specializes
 /// the same plan with its own rustc options and object store key.
-pub(super) type ShardPlan = Projection<cache::Inputs>;
+pub(super) type ShardPlan = Projection<Source>;
+
+pub(super) struct Source {
+    pub(super) inputs: cache::Inputs,
+    pub(super) layout: UnitLayout,
+}
+
+/// Project LLVM module boundaries and optimizer concurrency together.
+/// A shard remains one rustc front end and one cache entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum UnitLayout {
+    Original,
+    Numeric,
+    Indexed,
+}
+
+impl UnitLayout {
+    pub(super) fn of(target: StencilTarget, family: Family) -> Self {
+        if family.indexed_only() {
+            Self::Indexed
+        } else if matches!(target, StencilTarget::Elf(Arch::X86_64)) && family.numeric_only() {
+            Self::Numeric
+        } else {
+            Self::Original
+        }
+    }
+
+    /// Bound the expanded numeric IR per optimizer. Smaller batches
+    /// changed the emitted instructions of a comparison.
+    pub(super) fn limit(self) -> Option<usize> {
+        const NUMERIC_ROWS: usize = 128;
+        (self == Self::Numeric).then_some(NUMERIC_ROWS)
+    }
+
+    pub(super) fn backend(self, workers: usize) -> Option<&'static str> {
+        match (self, workers) {
+            (Self::Original, _) => None,
+            (Self::Indexed, 1) => Some("--jobs-backend=3"),
+            (Self::Indexed, _) => Some("--jobs-backend=2"),
+            (Self::Numeric, _) => Some("--jobs-backend=1"),
+        }
+    }
+}
 
 /// Object identity and the compiler both consume this target and family projection.
 fn shard_args(target: StencilTarget, family: Family, cpu: Option<&str>) -> Vec<String> {
@@ -184,7 +226,7 @@ pub(super) fn shard_job<'a>(
     // or 16, and with `-Z inline-mir=yes`), so 116 of 303 sampled rows came out changed and 61 kept relocations
     // that are not holes. A shard is reused whole, by its key, or compiled whole.
     let envs = generated_files(out, shard);
-    let (fingerprint, invocation) = base.specialize(plan.body, &args);
+    let (fingerprint, invocation) = base.specialize(&plan.body, &args);
     let stem = out.join(format!("rows_{name}_{shard}"));
     let history =
         cache::History::read(&fs::read_to_string(stem.with_extension("key")).unwrap_or_default());
@@ -192,7 +234,7 @@ pub(super) fn shard_job<'a>(
         history,
         fingerprint,
         invocation,
-        family,
+        layout: plan.body.layout,
         base: base.args(),
         suffix: args,
         envs,

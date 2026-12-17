@@ -513,6 +513,38 @@ fn summaries(stage: &Abstract, program: &ResidualProgram, solution: &Solution, q
     }).collect()
 }
 
+/// Only local initializers have registers in the caller. A returned
+/// literal contributes values from the exact producer's normal exit.
+enum Initializer<'a> {
+    Local(usize, &'a Snapshot),
+    Returned(&'a super::fresh::Fresh),
+}
+
+impl<'a> Initializer<'a> {
+    fn reaching(calls: &'a Calls, stage: &mut Abstract, at: usize, ins: WideInstruction, row: &'a Snapshot,
+        after: &Snapshot, receiver: Register, site: Site) -> Option<Self> {
+        if ins.returns_from_frame() || ins.defined_register()? != receiver
+            || views::single(stage, after.slots[receiver.index()])? != site { return None }
+        match (ins.op(), row.effect) {
+            (Op::MakeObject2 | Op::MakeObjectLiteral, None) => Some(Self::Local(at, row)),
+            (op, Some(Effect::Direct(id))) if super::fresh::Fresh::literal_call(op, row) => {
+                stage.watch(super::readers::Location::InitialFields(id));
+                let fresh @ super::fresh::Fresh::Literal(..) = calls.fresh.get(id as usize)?.as_ref()? else { return None };
+                Some(Self::Returned(fresh))
+            }
+            _ => None,
+        }
+    }
+
+    fn field(&self, stage: &Abstract, site: Site, atom: Atom) -> Option<Slot> {
+        let reg = Store::unique_input(stage, site, atom)?;
+        match self {
+            Self::Local(_, row) => Some(row.slots[reg.index()]),
+            Self::Returned(fresh) => fresh.field(stage, site, atom),
+        }
+    }
+}
+
 impl Origin {
     /// Follow the actual argument to its latest definition in this block.
     /// A call kills the old value. Only its normal result may seed another edge.
@@ -531,24 +563,19 @@ impl Origin {
             let ins = code[at];
             let row = rows[at].as_ref()?;
             if ins.defined_register() == Some(source) {
-                match ins.op() {
-                    Op::Move if row.effect.is_none() => source = ins.register_b(),
-                    Op::MakeObject2 | Op::MakeObjectLiteral if row.effect.is_none() => {
-                        if views::single(stage, rows[at + 1].as_ref()?.slots[source.index()])? != site {
-                            return None
-                        }
-                        // Each uniquely initialized field has its own identity.
-                        // The callee selects by atom, independently of literal order.
-                        let fields = stage.literal_inputs(site)?.filter_map(|(atom, reg)| {
-                            let range = row.slots[reg.index()].ty.int_range()?;
-                            if !range.fits_int32() { return None }
-                            Store::unique_input(stage, site, atom)?;
-                            Some(Stored::ArgumentField(ArgumentField { site, atom, range }))
-                        }).collect::<CallOrigins>();
-                        return (!fields.is_empty()).then_some(fields);
-                    }
-                    _ => return None,
+                if ins.op() == Op::Move && row.effect.is_none() {
+                    source = ins.register_b();
+                    continue;
                 }
+                let init = Initializer::reaching(calls, stage, at, ins, row, rows[at + 1].as_ref()?, source, site)?;
+                // Each uniquely initialized field has its own identity.
+                // The callee selects by atom, independently of literal order.
+                let fields = stage.literal_inputs(site)?.filter_map(|(atom, _)| {
+                    let range = init.field(stage, site, atom)?.ty.int_range()?;
+                    if !range.fits_int32() { return None }
+                    Some(Stored::ArgumentField(ArgumentField { site, atom, range }))
+                }).collect::<CallOrigins>();
+                return (!fields.is_empty()).then_some(fields);
             } else if ins.op() == Op::Call {
                 let start = (0..=at).rev().find(|&i| leaders.contains(i)).unwrap_or(0);
                 let (summary, _, _) = calls.argument_post(stage, context, &code[start..=at],

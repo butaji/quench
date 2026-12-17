@@ -8,6 +8,7 @@ use crate::staged::program_set::ProgramSet;
 pub(in crate::staged::abstract_program) struct Summary {
     update: Option<Update>,
     pub(super) result: Option<super::ArgumentField>,
+    pub(super) indexed: Option<super::elements::IndexedResult>,
     pub(super) writes: Option<super::elements::Writes>,
 }
 
@@ -58,6 +59,7 @@ impl Calls {
         let next = Summary {
             result: final_field(stage, set, body),
             update: self.receiver_update(stage, set, body),
+            indexed: super::elements::IndexedResult::prove(stage, set, body),
             writes: super::elements::Writes::prove(self, stage, set, body),
         };
         if self.updates[id] != next {
