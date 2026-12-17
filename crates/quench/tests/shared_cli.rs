@@ -601,6 +601,21 @@ fn third_call_keeps_the_joined_private_counter() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn private_updates_share_spare_contexts_across_edges() {
+    check_scalar_images(
+        "call-counter-nine",
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_nine.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_nine.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_counter_nine.wat"),
+        &[
+            (&[], "0", "13\n"),
+            (&["run"], "1", "15\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn callee_discards_unobserved_plain_indexed_accesses() {
     check_scalar_images(
         "call-unused-read",
