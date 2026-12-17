@@ -57,28 +57,26 @@ mod field_guard;
 mod snap_impls;
 mod write;
 
-impl Vm {
-    /// Makes this VM, newly made, the one `write_snapshot` wrote into `bytes`, with `entry` as
-    /// its main program; returns `entry` with its atoms numbered as the restored VM's, which
-    /// is the program the restored VM runs. The host's own state is restored apart.
-    pub(crate) fn restore_snapshot(
-        &mut self,
-        bytes: crate::KeptBytes,
-        entry: &ResidualProgram,
-        read_host: impl FnOnce(&mut dyn Host, &mut Reader<'_>) -> SnapshotResult<()>,
-    ) -> SnapshotResult<ResidualProgram> {
-        self.restore_snapshot_state(bytes, None, read_host)?;
-        let main = self.rebased_entry(entry)?;
-        self.install_restored_main(Rc::new(main.clone()));
-        Ok(main)
-    }
+/// The replacement for the main program omitted from the snapshot. A native
+/// entry fixes the atom namespace. A portable entry adopts the restored one.
+pub enum SnapshotEntry<'a> {
+    Portable(&'a ResidualProgram),
+    Native(Rc<ResidualProgram>),
+}
 
+impl Vm {
+    /// Validate and install the same entry. The heap may retain closures
+    /// whose function indices belong to this program.
     pub fn restore_snapshot_state(
         &mut self,
         bytes: crate::KeptBytes,
-        native: Option<&ResidualProgram>,
+        entry: SnapshotEntry<'_>,
         read_host: impl FnOnce(&mut dyn Host, &mut Reader<'_>) -> SnapshotResult<()>,
-    ) -> SnapshotResult<()> {
+    ) -> SnapshotResult<Rc<ResidualProgram>> {
+        let (main, native) = match &entry {
+            SnapshotEntry::Portable(program) => (*program, None),
+            SnapshotEntry::Native(program) => (program.as_ref(), Some(program.as_ref())),
+        };
         let mut reader = Reader::new(
             (*bytes).as_ref(),
             Some(self.execution.host_statics.kept_bytes_read),
@@ -87,7 +85,7 @@ impl Vm {
         quench_alloc::align_dump_phase();
         self.read_atoms(&mut reader, native.map(|program| &program.atoms))?;
         quench_alloc::align_dump_phase();
-        self.read_heap(&mut reader)?;
+        self.read_heap(&mut reader, main)?;
         self.read_realm_and_programs(&mut reader, &bytes)?;
         quench_alloc::align_dump_phase();
         self.read_shapes(&mut reader)?;
@@ -95,7 +93,13 @@ impl Vm {
         quench_alloc::align_dump_phase();
         self.read_function_values(&mut reader)?;
         self.read_module_functions(&mut reader)?;
-        self.read_host_state(reader, read_host)
+        self.read_host_state(reader, read_host)?;
+        let program = match entry {
+            SnapshotEntry::Portable(program) => Rc::new(self.rebased_entry(program)?),
+            SnapshotEntry::Native(program) => program,
+        };
+        self.install_restored_main(program.clone());
+        Ok(program)
     }
 
     /// Reads the realm, its runtime tables and then the programs, each after a dump-phase boundary.
@@ -113,8 +117,12 @@ impl Vm {
     }
 
     /// Snapshots preserve record indices. Verify the permanent name roots before use.
-    fn read_heap(&mut self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
-        self.heap = Heap::read_snapshot(reader, self.heap.memory_policy(), self.atom.sequence.len())?;
+    fn read_heap(&mut self, reader: &mut Reader<'_>, main: &ResidualProgram) -> SnapshotResult<()> {
+        let bounds = crate::heap::SnapshotBounds {
+            atoms: self.atom.sequence.len(),
+            main_functions: main.function_count(),
+        };
+        self.heap = Heap::read_snapshot(reader, self.heap.memory_policy(), bounds)?;
         self.forget_heap_slots();
         for (value, name) in self
             .atom
@@ -274,7 +282,7 @@ impl Vm {
         Ok(())
     }
 
-    pub fn install_restored_main(&mut self, main: Rc<ResidualProgram>) {
+    fn install_restored_main(&mut self, main: Rc<ResidualProgram>) {
         self.programs.install_main(main.clone());
         self.rebuild_program_cache_layouts();
         self.materialize_program_constants(ProgramId::MAIN, &main);
