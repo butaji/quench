@@ -11,7 +11,7 @@ macro_rules! next {
             $r,
             ip,
             view.memory.bytes,
-            view.memory.reach,
+            view.memory.byte_len,
             view.integers,
             view.acc,
         );
@@ -37,7 +37,7 @@ macro_rules! sibling {
             $r,
             $ip,
             view.memory.bytes,
-            view.memory.reach,
+            view.memory.byte_len,
             view.integers,
             view.acc,
         );
@@ -52,7 +52,7 @@ macro_rules! sibling {
             $r,
             $ip,
             view.memory.bytes,
-            view.memory.reach,
+            view.memory.byte_len,
             view.integers,
             view.acc,
         );
@@ -82,13 +82,13 @@ macro_rules! lane_handler {
             $r: Registers,
             $ip: Ip,
             $bytes: *mut u8,
-            reach: Slot<isize>,
+            byte_len: Slot<usize>,
             integers: quench_runtime::value::IntegerEncoding,
             acc: Slot<Value>,
         ) -> Ip {
             let $cx: *mut LaneContext = $context;
             let $view = Carried {
-                memory: MemoryView { bytes: $bytes, reach },
+                memory: MemoryView { bytes: $bytes, byte_len },
                 integers,
                 acc,
             };

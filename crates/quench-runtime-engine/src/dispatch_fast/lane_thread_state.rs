@@ -90,7 +90,7 @@ pub(crate) type Handler = extern "rust-preserve-none" fn(
     Registers,
     Ip,
     *mut u8,
-    Slot<isize>,
+    Slot<usize>,
     quench_runtime::value::IntegerEncoding,
     Slot<Value>,
 ) -> Ip;
