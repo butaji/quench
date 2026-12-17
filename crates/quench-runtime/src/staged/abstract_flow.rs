@@ -49,9 +49,10 @@ type Owner<'a, 'b> = Option<(&'a ProgramSet<'b>, u32)>;
 /// What the solve proved of one function: the frame on entry to each block (`None` where no path
 /// reaches it) and the join of every word it returns.
 pub struct Solved {
-    /// Source function whose rows produced this summary. Several residual
-    /// bodies can share it, including its scopes and allocation sites.
+    /// Source function supplying the bytecode and lexical scopes.
     pub source: u32,
+    /// Call version supplying version-local allocation sites.
+    summary: u32,
     /// The same block boundaries used to propagate the facts.
     pub leaders: crate::bitset::BitSet,
     pub entries: Vec<Option<AbstractFrame>>,
@@ -159,6 +160,15 @@ impl<'code> Body<'code> {
     }
 }
 
+impl Solved {
+    /// Only interpret an allocation offset in the body that created the site.
+    pub(super) fn allocation_pc(&self, stage: &Abstract, site: super::abstract_stage::Site) -> Option<u32> {
+        let (position, allocation) = stage.sites[site as usize];
+        let super::abstract_objects::Position::Allocation(owner, at) = position else { return None };
+        (owner == stage.allocation_owner(allocation, self.source, self.summary)).then_some(at)
+    }
+}
+
 impl Flow<'_> {
     /// Both projections propagate the same rows. Only a closed solve keeps
     /// snapshots. Only an open solve publishes operand proofs.
@@ -167,6 +177,7 @@ impl Flow<'_> {
         let entries = dataflow::solve(&mut self);
         Solved {
             source: self.entry.at.0,
+            summary: self.stage.get_mut().readers.summary().unwrap_or(self.entry.at.0),
             leaders: self.blocks.leaders.clone(),
             entries,
             before: std::mem::take(&mut self.before),

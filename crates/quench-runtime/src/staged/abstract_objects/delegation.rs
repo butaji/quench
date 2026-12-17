@@ -81,7 +81,12 @@ impl Abstract {
         self.typed_table(site) && self.allocation(site).empty_kind().is_some()
     }
 
-    /// All table forms share the allocation identity of their constructing summary.
+    /// Typed tables belong to the call version that created them.
+    /// Closures and other lexical sites retain their source identity.
+    pub(in crate::staged) fn allocation_owner(&self, allocation: Allocation, source: u32, summary: u32) -> u32 {
+        if self.table_literal(allocation) { summary } else { source }
+    }
+
     pub(super) fn table_literal(&self, allocation: Allocation) -> bool {
         self.typed_keys()
             && matches!(
