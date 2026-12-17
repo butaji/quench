@@ -1,13 +1,14 @@
 //! Lowering: a Lua 5.4 AST becomes one quench-core Term. The Term calls the operations of
-//! `dsl/lua.qc` (`lua-index`, `lua-call`, `lua-add`, ...) and builds nothing else of its own,
+//! `dsl/lua.qc` (`lua-index`, `lua-call2`, `lua-add`, ...) and builds nothing else of its own,
 //! so the Lua semantics live in the DSL and this module only sequences them.
 //!
 //! * Locals: a plain DSL `let`, unless it must be a one-slot kernel cell (`alloc 1`, read with
 //!   `load`, written with `store!`): see `Lowerer::needs_cell`. A plain local that is assigned
 //!   is rebound to a new symbol for the rest of its block (see `rebind`), so the partial
 //!   evaluator sees each value under its own binding. Globals go through the globals table.
-//! * Functions: `(fn (args) (lua-unwind (reset body)))`. The argument list is one value; the
-//!   body's `return` is `shift` to that reset, and an error payload is re-escaped.
+//! * Functions: `(fn (p1 ... pn) (lua-unwind (reset body)))` with positional parameters, or
+//!   `(fn args ...)` for a vararg function (see `func`). `return` is `shift` to that reset, and an
+//!   error payload is re-escaped.
 //! * Loops are tail-recursive DSL functions whose parameters are the outer locals they assign
 //!   (see `loops`). `break` and `return` escape with `shift`; each loop's reset passes a value
 //!   other than its `(done . state)` result on to the enclosing reset.
@@ -95,7 +96,7 @@ pub fn lower_program(store: &mut Store, chunk: &Block, script: &str, args: &[Str
     let main = lw.function(&[], true, chunk)?;
     let values: Vec<T> = args.iter().map(|a| lw.bytes(a.as_bytes())).collect();
     let arg_list = lw.runtime_list(&values);
-    let called = lw.app("lua-call", &[main, arg_list]);
+    let called = lw.app("lua-apply", &[main, arg_list]);
     let run = lw.app("reset", &[called]);
     let arg_table = lw.arg_table(script, args);
     let globals = lw.atom("lua-globals");
