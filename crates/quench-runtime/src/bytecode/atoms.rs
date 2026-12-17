@@ -23,7 +23,11 @@ enum AtomNames {
         len: Cell<usize>,
     },
     /// A host's prefix followed by the names one compilation added after it.
-    Extended(Rc<(AtomTable, AtomTable)>),
+    Extended {
+        parts: Rc<(AtomTable, AtomTable)>,
+        // Both parts are owned snapshots. Extending the source cannot grow this view.
+        len: usize,
+    },
 }
 
 impl Default for AtomNames {
@@ -104,7 +108,10 @@ impl AtomTable {
             return added;
         }
         Self {
-            names: AtomNames::Extended(Rc::new((prefix, added))),
+            names: AtomNames::Extended {
+                len: prefix.len() + added.len(),
+                parts: Rc::new((prefix, added)),
+            },
         }
     }
 
@@ -114,7 +121,7 @@ impl AtomTable {
         match &self.names {
             AtomNames::Packed { ends, .. } => ends.len(),
             AtomNames::Shared { len, .. } => len.get(),
-            AtomNames::Extended(parts) => parts.0.len() + parts.1.len(),
+            AtomNames::Extended { len, .. } => *len,
         }
     }
 
@@ -154,7 +161,7 @@ impl Index<usize> for AtomTable {
                 );
                 sequence.name(index)
             }
-            AtomNames::Extended(parts) => {
+            AtomNames::Extended { parts, .. } => {
                 let (prefix, added) = &**parts;
                 match index.checked_sub(prefix.len()) {
                     Some(added_index) => &added[added_index],
@@ -323,6 +330,23 @@ mod tests {
         assert_eq!(table.iter().collect::<Vec<_>>(), ["alpha", "", "λ"]);
         let cloned = table;
         assert_eq!(&cloned[2], "λ");
+    }
+
+    #[test]
+    fn extensions_freeze_their_shared_prefix_length() {
+        let sequence = Rc::new(AtomSequence::new(AtomTable::default()));
+        sequence.append(JsString::from_text("a"));
+        let source = AtomTable::shared(sequence.clone(), 1);
+        let extended = AtomTable::extended(source.clone(), &[Rc::from("b")]);
+        let nested = AtomTable::extended(extended.clone(), &[Rc::from("c"), Rc::from("")]);
+        sequence.append(JsString::from_text("later"));
+        source.extend_shared(2);
+        assert_eq!(source.len(), 2);
+        assert_eq!(extended.len(), 2);
+        assert_eq!(extended.iter().collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(nested.len(), 4);
+        assert_eq!(nested.iter().collect::<Vec<_>>(), ["a", "b", "c", ""]);
+        assert_eq!(nested.get(4), None);
     }
 
     #[test]
