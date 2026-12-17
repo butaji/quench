@@ -308,3 +308,19 @@ fn sealed_literal_writes_require_an_address_during_construction() {
     let records: Vec<_> = sealed.iter().filter(|p| owner_of(p) == Some(owner)).collect();
     assert!(matches!(records.as_slice(), [Placed::Region(_)]), "{records:?}");
 }
+
+#[test]
+fn live_literal_fields_reach_readers_across_calls_without_later_stores() {
+    use quench_runtime::staged::storage_facts::StorageFacts;
+
+    for literal in ["{x:n}", "{x:n,y:2}", "{x:n,y:2,z:3}"] {
+        let source = format!(
+            "function get(p) {{ return p.x; }} function run(n) {{ var p={literal}; return get(p); }} run(10);"
+        );
+        let (program, stage, solved) = solve_program(&source, None);
+        let set = ProgramSet::single(&program, DecodeContext::of(&program));
+        let layout = StorageFacts::of(&set, &stage, &solved).unwrap();
+        let fields = layout.sites().iter().map(|site| site.fields().len()).sum::<usize>();
+        assert_eq!(fields, 1, "{literal}");
+    }
+}

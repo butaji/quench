@@ -109,6 +109,8 @@ impl SiteFacts {
 enum FieldUse {
     Place(Option<ClosedRep>),
     SharedDouble,
+    Shared,
+    Double,
     Keep,
 }
 
@@ -124,7 +126,7 @@ impl FieldUse {
         let rep = places.try_fold(first, join_reps)?;
         if rep == Some(ClosedRep::Int32)
             && group.iter().any(|(_, use_)| matches!(use_, Self::SharedDouble))
-            && !group.iter().any(|(_, use_)| matches!(use_, Self::Keep))
+            && !group.iter().any(|(_, use_)| matches!(use_, Self::Keep | Self::Shared))
         {
             return join_reps(rep, Some(ClosedRep::Float64)).map(Some);
         }
@@ -140,7 +142,7 @@ impl StorageFacts {
         if let Some(why) = collect.error.take() {
             return Err(why);
         }
-        collect.seal(stage)
+        collect.seal(stage, solved)
     }
 
     /// The representation each environment slot keeps, by slot.
@@ -170,11 +172,17 @@ impl StorageFacts {
     }
 
     /// Joins the representations each site's field takes over its stores and reads, in atom order per site.
-    fn join_fields(&mut self, mut fields: Vec<FieldEntry>) -> Result<(), String> {
+    fn join_fields(&mut self, mut fields: Vec<FieldEntry>, stage: &Abstract, solved: &[Option<Solved>]) -> Result<(), String> {
         fields.sort_unstable_by_key(|field| field.0);
         for group in fields.chunk_by(|a, b| a.0 == b.0) {
             let (site, atom) = group[0].0;
-            if let Some(rep) = FieldUse::resolve(group)? {
+            let rep = FieldUse::resolve(group)?.or_else(|| {
+                // A single receiver can name its own constructor. A join of
+                // receivers needs a common layout, not independent defaults.
+                group.iter().all(|(_, use_)| matches!(use_, FieldUse::Keep | FieldUse::Double))
+                    .then(|| initializer(stage, solved, site, atom)).flatten().map(Some)
+            });
+            if let Some(rep) = rep {
                 self.site_mut(site).fields.push((atom, rep));
             }
         }
@@ -286,7 +294,8 @@ impl Collect {
                 let sites = stage.sites(base.value);
                 let demand = match held {
                     Some(NumberHeld::Float64) if sites.len() > 1 => FieldUse::SharedDouble,
-                    Some(NumberHeld::Float64) => return Ok(()),
+                    Some(NumberHeld::Float64) => FieldUse::Double,
+                    _ if sites.len() > 1 => FieldUse::Shared,
                     _ => FieldUse::Keep,
                 };
                 self.fields.extend(sites.iter().map(|&site| ((site, atom), demand)));
@@ -316,13 +325,39 @@ impl Collect {
     }
 
     /// Joins everything collected into the storage facts.
-    fn seal(self, stage: &Abstract) -> Result<StorageFacts, String> {
+    fn seal(self, stage: &Abstract, solved: &[Option<Solved>]) -> Result<StorageFacts, String> {
         let cells = joined_cells(&self.captures)?;
         let mut facts = StorageFacts { cells, sites: Vec::new() };
-        facts.join_fields(self.fields)?;
+        facts.join_fields(self.fields, stage, solved)?;
         facts.join_elements(stage, self.elements, &self.unplaced);
         facts.mark_errors(stage)?;
         Ok(facts)
+    }
+}
+
+/// Recover the reaching definition only for a demanded field without
+/// explicit stores. A retired literal has identity but no initializer.
+fn initializer(stage: &Abstract, solved: &[Option<Solved>], site: Site, atom: Atom) -> Option<ClosedRep> {
+    let live = |site: Site| {
+        let super::abstract_objects::Position::Allocation(owner, pc) = stage.sites[site as usize].0 else {
+            return None;
+        };
+        let row = solved.get(owner as usize)?.as_ref()?.before.get(pc as usize)?.as_ref()?;
+        row.effect.is_none().then_some(row)
+    };
+    let row = live(site)?;
+    let (_, source) = stage.literal_inputs(site)?.find(|&(key, _)| key == atom)?;
+    let value = row.slots[source.index()];
+    let rep = rep_of_slot(stage, value).ok()??;
+    match rep {
+        ClosedRep::Int32 | ClosedRep::Float64 | ClosedRep::Byte => Some(rep),
+        ClosedRep::Word if value.ty == crate::typed_ir::Type::language(crate::ValueType::Object) => {
+            let &[child] = stage.sites(value.value) else { return None };
+            live(child)?;
+            stage.private_fields(child)?;
+            Some(rep)
+        }
+        _ => None,
     }
 }
 
