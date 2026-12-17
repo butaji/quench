@@ -327,12 +327,12 @@ impl Vm {
         iterator: Value,
     ) -> Result<(), JsError> {
         let iterator_method = self.native_value(Native::ArrayValues);
-        self.set_symbol_property(arguments, iterator, iterator_method)?;
-        self.set_property_attributes(
+        self.set_key_with_attributes(
             arguments,
             property_key::PropertyKey::symbol(iterator),
+            iterator_method,
             PropertyAttributes::BUILTIN,
-        );
+        )?;
         Ok(())
     }
 

@@ -28,8 +28,6 @@ impl Vm {
             let method = self.native_in(native, realm.unwrap_or(Value::NULL), realm);
             self.set_builtin_function_name(method, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
-            let atom = self.intern_atom(name);
-            self.set_builtin_method_attributes(prototype, PropertyKey::string(atom));
         }
         Ok(())
     }
@@ -83,8 +81,12 @@ impl Vm {
             };
             let method = self.native_in(native, realm.unwrap_or(Value::NULL), realm);
             self.set_builtin_function_name(method, function_name)?;
-            self.set_symbol_property(prototype, symbol, method)?;
-            self.set_builtin_method_attributes(prototype, PropertyKey::symbol(symbol));
+            self.set_key_with_attributes(
+                prototype,
+                PropertyKey::symbol(symbol),
+                method,
+                PropertyAttributes::BUILTIN,
+            )?;
         }
         Ok(())
     }

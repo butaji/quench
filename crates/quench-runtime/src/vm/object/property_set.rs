@@ -20,7 +20,18 @@ impl Vm {
         value: Value,
         attributes: PropertyAttributes,
     ) -> Result<(), JsError> {
-        let key = PropertyKey::string(atom);
+        self.set_key_with_attributes(object, PropertyKey::string(atom), value, attributes)
+    }
+
+    /// String and symbol definitions share the same shape transition. A fresh
+    /// data slot is born with its final flags, with no intermediate descriptor.
+    pub(in crate::vm) fn set_key_with_attributes(
+        &mut self,
+        object: Value,
+        key: PropertyKey,
+        value: Value,
+        attributes: PropertyAttributes,
+    ) -> Result<(), JsError> {
         if let Some(data) = DataAttributes::of(attributes)
             && let Some(shape) = self.object_data(object).map(|data| data.shape())
             && self.property_shape_slot(shape, key).is_none()
@@ -29,7 +40,7 @@ impl Vm {
                 .create_data_on_shape(object, shape, key, value, data)
                 .map(drop);
         }
-        self.set_property(object, atom, value)?;
+        self.set_shape_property(object, key, value)?;
         self.set_property_attributes(object, key, attributes);
         Ok(())
     }

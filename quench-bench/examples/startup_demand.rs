@@ -1,5 +1,10 @@
 //! Linux diagnostic for an unstripped, fixed-address quench. Feed Valgrind Lackey's
-//! --trace-mem=yes log on stdin, passing the traced executable as the sole argument.
+//! --trace-mem=yes log on stdin, passing the traced executable as the first argument.
+//! Optional trailing phase names omit those intervals from the image union. For
+//! example, `startup_demand "$q" realm host` measures what the other phases
+//! still touch, including bytes first accessed during initialization. The
+//! full trace must still complete. This is a projection of recorded accesses,
+//! not a prediction of the time or memory of a different implementation.
 //! Each interval starts at the first instruction of its named symbol, in observed order.
 //! Example using bash with pipefail enabled and a verified quench CLI in $q
 //! valgrind --tool=lackey --trace-mem=yes "$q" --no-jit "$guest" 0 1 2>&1 >guest.out | startup_demand "$q"
@@ -150,7 +155,9 @@ fn reference(line: &str) -> Option<(bool, usize, usize)> {
 }
 
 fn main() {
-    let binary = env::args().nth(1).expect("path to traced quench");
+    let mut args = env::args().skip(1);
+    let binary = args.next().expect("path to traced quench");
+    let omit: Vec<_> = args.collect();
     let page = output("getconf", &["PAGESIZE"]).trim().parse().unwrap();
     let headers = output("readelf", &["-lW", &binary]);
     assert!(
@@ -163,8 +170,10 @@ fn main() {
         .collect();
     let mut markers = boundaries(&binary);
     assert!(markers.values().any(|&s| s == "cli"), "missing main symbol");
-    println!("phase,phase_instructions,segment_start,segment,distinct_bytes,page_bytes,new_bytes,new_page_bytes,cumulative_bytes,cumulative_page_bytes");
-    trace(io::stdin().lock(), &mut markers, &mut segments, page);
+    println!(
+        "phase,phase_instructions,segment_start,segment,distinct_bytes,page_bytes,new_bytes,new_page_bytes,cumulative_bytes,cumulative_page_bytes"
+    );
+    trace(io::stdin().lock(), &mut markers, &mut segments, page, &omit);
 }
 
 #[derive(Default)]
@@ -175,6 +184,24 @@ struct Integrity {
 }
 
 impl Integrity {
+    fn next_reference(
+        &mut self,
+        input: &mut impl BufRead,
+        line: &mut String,
+    ) -> Option<(bool, usize, usize)> {
+        loop {
+            line.clear();
+            if input.read_line(line).unwrap() == 0 {
+                return None;
+            }
+            if let Some(record) = reference(line) {
+                self.seen += usize::from(record.0);
+                return Some(record);
+            }
+            self.summary(line);
+        }
+    }
+
     fn summary(&mut self, line: &str) {
         if let Some((_, count)) = line.split_once("guest instrs:") {
             self.reported = count.trim().replace(',', "").parse().ok();
@@ -189,41 +216,48 @@ impl Integrity {
     }
 }
 
+fn close_interval(segments: &mut [Segment], phase: &str, page: usize, instructions: usize) {
+    for segment in segments {
+        segment.close(phase, page, instructions);
+    }
+}
+
 fn trace(
     mut input: impl BufRead,
     markers: &mut BTreeMap<usize, &str>,
     segments: &mut [Segment],
     page: usize,
+    omit: &[String],
 ) {
+    let mut pending: std::collections::BTreeSet<_> = omit.iter().map(String::as_str).collect();
     let mut integrity = Integrity::default();
     let mut phase = "before_main";
+    let mut keep = !pending.remove(phase);
     let mut instructions = 0;
     let mut line = String::new();
-    while input.read_line(&mut line).unwrap() != 0 {
-        if let Some((insn, addr, size)) = reference(&line) {
-            if insn {
-                if let Some(next) = markers.remove(&addr) {
-                    for segment in &mut *segments {
-                        segment.close(phase, page, instructions);
-                    }
-                    phase = next;
-                    instructions = 0;
+    while let Some((insn, addr, size)) = integrity.next_reference(&mut input, &mut line) {
+        if insn {
+            if let Some(next) = markers.remove(&addr) {
+                if keep {
+                    close_interval(segments, phase, page, instructions);
                 }
-                instructions += 1;
-                integrity.seen += 1;
+                phase = next;
+                keep = !pending.remove(phase);
+                instructions = 0;
             }
+            instructions += 1;
+        }
+        if keep {
             for segment in &mut *segments {
                 segment.touch(addr, size);
             }
-        } else {
-            integrity.summary(&line);
         }
-        line.clear();
     }
     assert!(integrity.complete(), "incomplete trace");
     assert!(!markers.values().any(|&s| s == "cli"), "missing main");
-    for segment in segments {
-        segment.close(phase, page, instructions);
+    assert!(pending.is_empty(), "unobserved phases {pending:?}");
+    if keep {
+        close_interval(segments, phase, page, instructions);
     }
 }
 
@@ -267,4 +301,14 @@ fn require_complete_successful_trace() {
     assert!(check.complete());
     check.seen -= 1;
     assert!(!check.complete());
+}
+
+#[test]
+fn removing_an_interval_keeps_reused_pages_and_checks_all_instructions() {
+    let mut image = [Segment::parse("LOAD 0 0x0 0 0x3000 0x3000 R E 0x1000", 4096).unwrap()];
+    let mut markers = BTreeMap::from([(1, "cli"), (4096, "realm"), (2, "run_main")]);
+    let log = b"I  00000001,1\nI  00001000,2\n L 00002000,4\nI  00000002,1\n L 00002000,3\n==1== guest instrs: 3\n==1== Exit code: 0\n";
+    trace(&log[..], &mut markers, &mut image, 4096, &["realm".into()]);
+    assert_eq!(image[0].total.count(), 5);
+    assert_eq!(image[0].total.pages(4096), 2);
 }

@@ -68,8 +68,7 @@ impl Vm {
             .intrinsics
             .builtin_prototypes
             .insert((global, native), prototype);
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        self.set_constructor_prototype_attributes(constructor);
+        self.set_frozen_prototype(constructor, prototype)?;
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.install_typed_array_constants(program, kind, global, (constructor, prototype))?;
         self.set_builtin_value_named(global, name, constructor)
@@ -124,8 +123,7 @@ impl Vm {
             .intrinsics
             .builtin_prototypes
             .insert((self.realm.globals, native), proto);
-        self.set_named(program, constructor, "prototype", proto)?;
-        self.set_constructor_prototype_attributes(constructor);
+        self.set_frozen_prototype(constructor, proto)?;
         self.set_builtin_value_named(proto, "constructor", constructor)?;
         self.set_builtin_function_name(constructor, name)?;
         self.install_element_width(program, kind, (constructor, proto))?;

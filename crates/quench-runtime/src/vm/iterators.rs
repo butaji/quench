@@ -142,30 +142,12 @@ impl Default for StepNativeProof {
 }
 
 impl Vm {
-    /// The attributes of a builtin method: writable and configurable, not enumerable.
-    pub(super) fn set_builtin_method_attributes(&mut self, object: Value, key: PropertyKey) {
-        self.set_property_attributes(
-            object,
-            key,
-            PropertyAttributes::BUILTIN,
-        );
-    }
-
     /// The attributes of a builtin constant: read-only and configurable, not enumerable.
     pub(super) fn set_builtin_constant_attributes(&mut self, object: Value, key: PropertyKey) {
         self.set_property_attributes(
             object,
             key,
             PropertyAttributes::READ_ONLY,
-        );
-    }
-
-    /// The attributes of a builtin fixed property: read-only and non-configurable, not enumerable.
-    pub(super) fn set_builtin_fixed_attributes(&mut self, object: Value, key: PropertyKey) {
-        self.set_property_attributes(
-            object,
-            key,
-            PropertyAttributes::FROZEN,
         );
     }
 }
