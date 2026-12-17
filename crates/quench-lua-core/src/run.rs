@@ -10,6 +10,7 @@ use quench_lua_syntax::ast::Block;
 use quench_lua_syntax::parse_chunk;
 
 use crate::lower::lower_program;
+use crate::peer;
 use crate::qc_lower::lower_qc;
 
 /// Lowers `chunk` and evaluates it on `m`. `Ok` when the chunk completes; `Err` with the
@@ -33,7 +34,9 @@ pub fn run_chunk(m: &mut Machine, chunk: &Block, script: &str, args: &[String], 
 pub fn check_chunk(m: &mut Machine, chunk: &Block, script: &str, args: &[String], clock: &Phases) -> Result<(), String> {
     let term = lower_term(m, chunk, script, args)?;
     clock.mark("lower", m.store.live());
-    pipeline::check(m, term, clock, Some(&warm_term))
+    pipeline::check(m, term, clock, Some(&warm_term))?;
+    peer::print_bars(script, args);
+    Ok(())
 }
 
 /// The term of the program: lowered in QuenchCode under `QUENCH_DEV=qc-lower`, else by the Rust
