@@ -142,7 +142,7 @@ impl Vm {
         let hash = inline
             .inline_text_hash()
             .expect("short ASCII text is held inline");
-        let atom = self.find_atom(wtf16::table_hash(hash), |atom| {
+        let atom = self.find_atom(hash, |atom| {
             self.atom_units_equal_str(atom, text)
         });
         if let Some(string) = atom.and_then(|atom| self.heap.atom_string(atom, false)) {
