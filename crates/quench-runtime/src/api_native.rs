@@ -13,7 +13,7 @@ mod collection;
 mod coroutines;
 #[path = "api_native/host_callbacks.rs"]
 mod host_callbacks;
-pub use host_callbacks::{HostClosure, HostRecord};
+pub use host_callbacks::{HostClosure, HostGlobals, HostRecord};
 #[path = "api_native/lazy_properties.rs"]
 mod lazy_properties;
 #[path = "api_native/promises_and_microtasks.rs"]
@@ -190,6 +190,14 @@ macro_rules! host_functions {
     // Only the compact projection is emitted. Combined and split catalogs
     // share the same declaration order without retaining callback addresses.
     (@globals $catalog:expr) => {{
+        ::std::borrow::Cow::Borrowed(&$crate::host_functions!(@global_rows $catalog)[..])
+    }};
+    (@global_record $catalog:expr) => {{
+        const RECORD: $crate::HostGlobals =
+            $crate::HostGlobals::new($crate::host_functions!(@global_rows $catalog));
+        RECORD
+    }};
+    (@global_rows $catalog:expr) => {{
         const DESCRIPTORS: &[$crate::HostFunctionDescriptor] = &{
             let mut entries = [$crate::HostFunctionDescriptor {
                 name: "", length: 0, global: None,
@@ -201,13 +209,15 @@ macro_rules! host_functions {
             }
             entries
         };
-        $crate::host_functions!(@global_descriptors DESCRIPTORS)
+        $crate::host_functions!(@binding_rows DESCRIPTORS)
     }};
     (@global_descriptors $catalog:expr) => {{
-        const GLOBALS: &[$crate::HostBinding<'static>] = &$crate::HostBinding::project::<{
-            $crate::HostBinding::count($catalog)
-        }>($catalog);
-        ::std::borrow::Cow::Borrowed(GLOBALS)
+        ::std::borrow::Cow::Borrowed(&$crate::host_functions!(@binding_rows $catalog)[..])
+    }};
+    (@binding_rows $catalog:expr) => {{
+        const N: usize = $crate::HostBinding::count($catalog);
+        const ROWS: &[$crate::HostBinding<'static>; N] = &$crate::HostBinding::project($catalog);
+        ROWS
     }};
     // Both split descriptors and combined HostFunctions use catalog order as identity.
     (@id $catalog:expr, $name:expr) => {{

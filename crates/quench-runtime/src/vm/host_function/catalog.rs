@@ -2,6 +2,9 @@
 //! as a slot value. Existing holders retain ordinary property-write semantics.
 use super::*;
 
+/// Only allocation issues this single-use proof of the global slots.
+pub(in crate::vm) struct GlobalSlots(Option<crate::HostGlobals>);
+
 impl Vm {
     pub(crate) fn install_host_function(
         &mut self,
@@ -30,20 +33,53 @@ impl Vm {
         target: Value,
         binding: crate::HostBinding<'_>,
     ) -> Result<(), JsError> {
-        let function = self.host_callback(
+        let function = self.binding_callback(binding);
+        let atom = self.intern_atom(binding.key());
+        self.set_property_with_attributes(target, atom, function, DEFAULT_PROPERTY_ATTRIBUTES)
+    }
+
+    fn binding_callback(&mut self, binding: crate::HostBinding<'_>) -> Value {
+        self.host_callback(
             binding.id(),
             binding.name,
             binding.length,
             Binding::Function(&[]),
             None,
-        );
-        let atom = self.intern_atom(binding.key());
-        self.set_property_with_attributes(target, atom, function, DEFAULT_PROPERTY_ATTRIBUTES)
+        )
     }
 
-    pub(in crate::vm) fn initialize_host(&mut self) -> Result<(), JsError> {
-        for global in self.host.global_functions().iter() {
-            self.install_binding(self.realm.globals, *global)?;
+    /// Reserve the final layout before callbacks capture the realm identity.
+    /// Only the bare scope leaves this object untouched until host publication.
+    pub(in crate::vm) fn allocate_globals(&mut self, scope: builtins::RealmScope) -> GlobalSlots {
+        let record = match scope {
+            builtins::RealmScope::Bare => self.host.global_record(),
+            builtins::RealmScope::Core | builtins::RealmScope::Complete => None,
+        };
+        self.realm.globals = match record {
+            Some(record) => {
+                let rows = record.bindings();
+                let shape = self.declared_record_shape(rows.iter().map(|row| row.key()));
+                let slots = vec![Value::UNDEFINED; rows.len()];
+                self.heap.alloc_object_with_properties(Value::NULL, shape, &slots)
+            }
+            None => self.heap.alloc_object(Self::empty_object(Value::NULL)),
+        };
+        GlobalSlots(record)
+    }
+
+    pub(in crate::vm) fn initialize_host(&mut self, GlobalSlots(record): GlobalSlots) -> Result<(), JsError> {
+        match record {
+            Some(record) => {
+                for (slot, &row) in record.bindings().iter().enumerate() {
+                    let callback = self.binding_callback(row);
+                    self.heap.property_set(self.realm.globals, slot, callback);
+                }
+            }
+            None => {
+                for &row in crate::HostGlobals::for_host(&*self.host).iter() {
+                    self.install_binding(self.realm.globals, row)?;
+                }
+            }
         }
         let mut context = NativeContext::new(self);
         (context.host_statics().initialize)(&mut context)
