@@ -289,11 +289,9 @@ fn destroy_connected(
     node_host(context)
         .net_pending_destroys
         .push((id, was_connected));
-    let key = context.string_rooted("_handle");
     let null = context.null();
-    context.set_property_rooted(socket, key, null, socket)?;
-    let key = context.string_rooted("_sockname");
-    context.set_property_rooted(socket, key, null, socket)?;
+    context.set_named_property_rooted(socket, "_handle", null)?;
+    context.set_named_property_rooted(socket, "_sockname", null)?;
     let undefined = context.undefined();
     context.call_rooted(callback, undefined, &[error])?;
     crate::modules::net_server_admission::socket_destroyed(context, socket, Some(id))?;
@@ -349,17 +347,14 @@ pub(crate) fn server_address_operation(
     };
     let object = context.object_rooted()?;
     let address_value = context.string_rooted(&address.ip().to_string());
-    let key = context.string_rooted("address");
-    context.set_property_rooted(object, key, address_value, object)?;
+    context.set_named_property_rooted(object, "address", address_value)?;
     let family = context.string_rooted(if address.ip().is_ipv4() {
         "IPv4"
     } else {
         "IPv6"
     });
-    let key = context.string_rooted("family");
-    context.set_property_rooted(object, key, family, object)?;
+    context.set_named_property_rooted(object, "family", family)?;
     let port = context.number(address.port() as f64);
-    let key = context.string_rooted("port");
-    context.set_property_rooted(object, key, port, object)?;
+    context.set_named_property_rooted(object, "port", port)?;
     Ok(object)
 }

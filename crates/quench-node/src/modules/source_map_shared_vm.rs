@@ -77,8 +77,7 @@ pub(crate) fn set_support(c: &mut Context<'_>, support: Support) {
         .copied()
     {
         let undefined = c.undefined();
-        let key = c.string_rooted("0");
-        let _ = c.set_property_rooted(cell, key, undefined, cell);
+        let _ = c.set_named_property_rooted(cell, "0", undefined);
     }
 }
 

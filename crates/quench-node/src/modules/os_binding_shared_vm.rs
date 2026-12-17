@@ -230,9 +230,8 @@ define_os_fn!(loadavg, c, args, {
     if read_load_averages(&mut averages) {
         let array = arg(c, args, 0);
         for (index, value) in averages.into_iter().enumerate() {
-            let key = c.string_rooted(&index.to_string());
             let value = c.number(value);
-            c.set_property_rooted(array, key, value, array)?;
+            c.set_named_property_rooted(array, &index.to_string(), value)?;
         }
     }
     Ok(c.undefined())

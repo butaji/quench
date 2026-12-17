@@ -171,8 +171,7 @@ fn set_exit_property(
     name: &str,
     value: RootId,
 ) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    if context.set_property_rooted(process, key, value, process)? {
+    if context.set_named_property_rooted(process, name, value)? {
         return Ok(());
     }
     let error = context.type_error_rooted(&format!(

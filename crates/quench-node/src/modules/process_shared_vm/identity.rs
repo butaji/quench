@@ -194,8 +194,7 @@ pub(super) fn define_global_process(
         ("enumerable", enumerable),
         ("configurable", configurable),
     ] {
-        let key = context.string_rooted(key);
-        ensure(context.set_property_rooted(descriptor, key, value, descriptor)?, || RootedError::host("cannot define global process descriptor"))?;
+        ensure(context.set_named_property_rooted(descriptor, key, value)?, || RootedError::host("cannot define global process descriptor"))?;
     }
     context.call_rooted(define, object, &[global, name, descriptor])?;
     Ok(())
@@ -331,8 +330,7 @@ pub(super) fn install(
     name: &str,
     value: RootId,
 ) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    if context.set_property_rooted(object, key, value, object)? {
+    if context.set_named_property_rooted(object, name, value)? {
         Ok(())
     } else {
         Err(RootedError::host(format!(

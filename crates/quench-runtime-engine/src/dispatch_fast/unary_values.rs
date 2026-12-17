@@ -18,7 +18,7 @@ pub(crate) unsafe fn unary_value(
 
 /// `unary_value` of `operator` over `operand` (the lane frame's answer to a row's unary
 /// operator, `NumericFrame::general_unary`): `Vm::unary` where it runs no guest code
-/// (`Vm::unary_runs_no_guest`), a raise left to the general path.
+/// (`Vm::unary_no_guest`), a raise left to the general path.
 ///
 /// # Safety
 /// `cx` is the running lane's context.
@@ -58,11 +58,8 @@ pub(crate) unsafe fn unary_values(
 #[inline(never)]
 unsafe fn unary_in_vm(cx: *mut LaneContext, operator: u32, operand: Value) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    if !vm.unary_runs_no_guest(operator, operand) {
-        return None;
-    }
     // SAFETY: the context's program outlives the lane run.
-    let value = vm.unary(unsafe { &*(*cx).code }, operator, operand).ok()?;
+    let value = vm.unary_no_guest(unsafe { &*(*cx).code }, operator, operand)?;
     note_allocation(vm);
     Some(value)
 }

@@ -121,7 +121,7 @@ type FieldEntry = ((Site, Atom), FieldUse);
 impl FieldUse {
     fn resolve(
         group: &[FieldEntry],
-        initial: impl FnOnce() -> Option<ClosedRep>,
+        initial: impl FnOnce(bool) -> Option<ClosedRep>,
     ) -> Result<Option<Option<ClosedRep>>, String> {
         let mut places = group.iter().filter_map(|(_, access)| match access {
             Self::Place(rep) => Some(*rep),
@@ -134,12 +134,8 @@ impl FieldUse {
         let first = match places.next() {
             Some(place) => place,
             None => {
-                let Some(rep) = initial() else { return Ok(None) };
-                if rep == ClosedRep::Word
-                    && group.iter().any(|(_, use_)| matches!(use_, Self::Shared | Self::SharedDouble))
-                {
-                    return Ok(None);
-                }
+                let shared = group.iter().any(|(_, use_)| matches!(use_, Self::Shared | Self::SharedDouble));
+                let Some(rep) = initial(shared) else { return Ok(None) };
                 Some(rep)
             }
         };
@@ -199,7 +195,7 @@ impl StorageFacts {
         fields.sort_unstable_by_key(|field| field.0);
         for group in fields.chunk_by(|a, b| a.0 == b.0) {
             let (site, atom) = group[0].0;
-            if let Some(rep) = FieldUse::resolve(group, || initializer(stage, solved, site, atom, nullable))? {
+            if let Some(rep) = FieldUse::resolve(group, |shared| initializer(stage, solved, site, atom, nullable, shared))? {
                 self.site_mut(site).fields.push((atom, rep));
             }
         }
@@ -289,11 +285,7 @@ fn record_identity(stage: &Abstract, at: &RowAt<'_>, reads: &[crate::bytecode::R
         Op::JumpBinaryFalse => at.instruction.binary_operator_field(),
         _ => return false,
     };
-    let identity = match super::Comparison::of_operator(operator) {
-        super::Comparison::Equality { strict: true, .. } => true,
-        super::Comparison::ValueEquality { .. } => matches!(at.effect, Some(Effect::TableIdentity)),
-        _ => false,
-    };
+    let identity = super::Comparison::of_operator(operator).record_identity(at.effect).is_some();
     identity && reads.len() == 2 && reads.iter().all(|reg| {
         let slot = at.before.slots[reg.index()];
         slot.ty.is_subtype(super::compare::OPTIONAL_RECORD)
@@ -392,7 +384,7 @@ impl Collect {
 /// Recover the reaching definition only for a demanded field without
 /// explicit stores. A retired literal has identity but no initializer.
 fn initializer(
-    stage: &Abstract, solved: &[Option<Solved>], site: Site, atom: Atom, nullable: &BTreeSet<Site>,
+    stage: &Abstract, solved: &[Option<Solved>], site: Site, atom: Atom, nullable: &BTreeSet<Site>, shared: bool,
 ) -> Option<ClosedRep> {
     let record = |site: Site| {
         let super::abstract_objects::Position::Allocation(owner, pc) = stage.sites[site as usize].0 else {
@@ -405,20 +397,33 @@ fn initializer(
     if row.effect.is_some() { return None }
     let (_, source) = stage.literal_inputs(site)?.find(|&(key, _)| key == atom)?;
     let value = row.slots[source.index()];
+    // An absent link has no child lifetime. Its register can be static,
+    // but a shared field needs the same sentinel word as a present link.
+    if shared && value.ty == Type::UNDEFINED {
+        return Some(ClosedRep::Word);
+    }
     let rep = rep_of_slot(stage, value).ok()??;
     match rep {
         ClosedRep::Int32 | ClosedRep::Float64 | ClosedRep::Byte => Some(rep),
-        ClosedRep::Word if value.ty == crate::typed_ir::Type::language(crate::ValueType::Object) => {
+        ClosedRep::Word if !shared && value.ty == Type::language(crate::ValueType::Object) => {
             let &[child] = stage.sites(value.value) else { return None };
             if nullable.contains(&site) || nullable.contains(&child) { return None }
-            // The parent stores an address, not the child's initializer.
-            // A private empty record can receive all its fields by stores.
-            if record(child)?.effect.is_some() {
-                // A retired nonempty literal may have lost its field values.
-                stage.initially_empty_record(child).then_some(())?;
-                // Holding the identity does not index the child. Its own
-                // accesses still have to prove any inherited behavior.
-                stage.plain_named_literal(child)?;
+            let allocation = record(child)?;
+            match allocation.effect {
+                None => {}
+                Some(Effect::EmptyRecord(id)) if id == child => {
+                    // A retired record keeps its address. Only an empty
+                    // initializer or the default undefined words survive
+                    // without stores. Check the original inputs, not the
+                    // current contents of a potentially mutated record.
+                    stage.plain_named_literal(child)?;
+                    if !stage.initially_empty_record(child) {
+                        stage.literal_inputs(child)?
+                            .all(|(_, source)| allocation.slots[source.index()].ty == Type::UNDEFINED)
+                            .then_some(())?;
+                    }
+                }
+                _ => return None,
             }
             Some(rep)
         }

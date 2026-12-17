@@ -84,7 +84,7 @@ impl AbstractFrame {
             && !stage.undecided()
             && (slot.ty.is_int32()
                 || !stage.sites(slot.value).is_empty()
-                    && slot.ty == crate::typed_ir::Type::language(crate::ValueType::Object))
+                    && slot.ty.is_subtype(crate::staged::compare::OPTIONAL_RECORD))
         {
             self.copies.insert(from, to);
         }
