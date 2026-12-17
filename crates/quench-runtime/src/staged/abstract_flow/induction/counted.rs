@@ -188,7 +188,37 @@ impl super::Induction {
     }
 }
 
-impl super::super::Flow<'_> {
+use super::super::{Abstract, Body, Snapshot};
+use crate::staged::abstract_bindings::Stored;
+
+struct Visits<'a> {
+    code: &'a [WideInstruction],
+    context: DecodeContext<'a>,
+    blocks: &'a Blocks,
+    before: &'a [Option<Snapshot>],
+}
+
+/// Evidence shared by flow refinement and retirement of private effects.
+pub(in crate::staged) struct Covered {
+    pub(in crate::staged) origin: Stored,
+    pub(in crate::staged) receiver: Register,
+    pub(in crate::staged) make: usize,
+    pub(in crate::staged) call: usize,
+    pub(in crate::staged) test: usize,
+    pub(in crate::staged) exit: usize,
+    pub(in crate::staged) load: usize,
+    pub(in crate::staged) id: u32,
+    limit: (Register, i64),
+}
+
+impl Body<'_> {
+    pub(in crate::staged) fn covered_visit(&self, stage: &Abstract, context: DecodeContext<'_>,
+        before: &[Option<Snapshot>], pc: usize) -> Option<Covered> {
+        Visits { code: &self.code, context, blocks: &self.blocks, before }.covered(stage, pc)
+    }
+}
+
+impl Visits<'_> {
     /// A counted visit is shared by an inline update and a direct method
     /// call. The producer must dominate every visit to this receiver.
     #[cold]
@@ -279,14 +309,8 @@ impl super::super::Flow<'_> {
         Some((call, update.iterations(last)?.join(IntRange::singleton(0)), argument.map(|_| start)))
     }
 
-    pub(in crate::staged::abstract_flow) fn counted_receiver(
-        &mut self, pc: usize, site: crate::staged::Invocation,
-    ) -> Option<crate::staged::abstract_bindings::Stored> {
-        self.counted_call(pc, site).map(|(origin, _)| origin)
-    }
-
-    fn counted_call(&mut self, pc: usize, site: crate::staged::Invocation)
-        -> Option<(crate::staged::abstract_bindings::Stored, Register)> {
+    fn counted_call(&self, stage: &Abstract, pc: usize, site: crate::staged::Invocation)
+        -> Option<(crate::staged::abstract_bindings::Stored, Register, usize)> {
         use crate::bytecode::Op;
         let bind = self.code[pc.checked_sub(1)?];
         let argument = (bind.op() == Op::Move).then(|| bind.register_b());
@@ -296,9 +320,80 @@ impl super::super::Flow<'_> {
         let (make, visits, counter_start) = self.counted_visits(head, receiver, argument)
             .or_else(|| self.compared_visits(head, receiver, argument))?;
         let origin = crate::staged::abstract_program::Origin::counted(
-            self.stage.get_mut(), self.code, &self.before, make, pc, site, visits.max.try_into().ok()?, counter_start,
+            stage, self.code, self.before, make, pc, site, visits.max.try_into().ok()?, counter_start,
         )?;
-        Some((origin, receiver))
+        Some((origin, receiver, make))
+    }
+
+    /// A lower bound on the original limit at the read proves that the
+    /// first visit took place. Never use the widened counter at loop exit.
+    #[cold]
+    fn covered(&self, stage: &Abstract, pc: usize) -> Option<Covered> {
+        use crate::bytecode::Op;
+        use crate::staged::{Invocation, abstract_frame::Effect};
+        let previous = pc.checked_sub(1)?;
+        let load = if self.code[previous].op() == Op::LoadConst { previous.checked_sub(1)? } else { previous };
+        if self.code[load].op() != Op::GetField { return None }
+        let exit = self.blocks.ranges[self.blocks.block_of[load]].start.checked_sub(1)?;
+        if self.blocks.block_of[load] != self.blocks.block_of[pc]
+            || self.code[exit].op() != Op::JumpBinaryFalse
+            || self.blocks.ranges[self.blocks.block_of[exit]].start != exit { return None }
+        let latch = exit.checked_sub(1)?;
+        let (call, bound, start, test, begin) = if let Some(step) = CountedLoop::decode(self.code[latch]) {
+            let head = step.target as usize;
+            let prep = head.checked_sub(COUNTED_ROWS)?;
+            let before = self.before.get(prep)?.as_ref()?;
+            let range = before.slots[step.window.counter().index()].ty.int_range()?;
+            if range.min != range.max { return None }
+            let start = range.max;
+            let begin = prep.checked_sub(2)?;
+            let copy = *self.code.get(begin)?;
+            if copy.op() != Op::Move || copy.register_a() != step.window.limit() { return None }
+            (latch.checked_sub(1)?, copy.register_b(), start, prep, begin)
+        } else {
+            let header = self.code[latch];
+            if header.op() != Op::Jump { return None }
+            let test = header.jump_target() as usize;
+            let (_, bound, strict) = crate::staged::induction::bounds(*self.code.get(test)?)?;
+            let init = self.code[test.checked_sub(1)?];
+            let index = crate::staged::meaning_facts::loaded_constant_index(init)?;
+            let start = self.context.constant(index)?.immediate()?.as_int()?.checked_add(i32::from(strict))?;
+            (latch.checked_sub(2)?, bound, i64::from(start), test, test)
+        };
+        let invocation = Invocation::of(self.code[call], self.context)?;
+        let (origin, receiver, make) = self.counted_call(stage, call, invocation)?;
+        let Effect::Direct(id) = self.before[call].as_ref()?.effect? else { return None };
+        let inputs = &self.before[pc].as_ref()?.slots;
+        if inputs[bound.index()].ty.int_range()?.min < start { return None }
+        // No side entrance into the exit test or its fallthrough, and
+        // neither the limit nor the receiver may have been rebound.
+        let test_block = self.blocks.block_of[exit];
+        let read_block = self.blocks.block_of[load];
+        for (from, targets) in self.blocks.targets.iter().enumerate() {
+            for (&to, &kind) in targets.iter().zip(&self.blocks.kinds[from]) {
+                if to == read_block && (from != test_block || kind != ControlEdge::Normal)
+                    || to == test_block && (kind != ControlEdge::Normal
+                        || ![latch, test].contains(&(self.blocks.ranges[from].end - 1)))
+                { return None }
+            }
+        }
+        if self.code[begin..pc].iter().flat_map(|op| op.written_registers()).any(|r| r == bound)
+            || self.code[exit..load].iter().any(|op| op.written_registers().any(|r| r == receiver)
+                || !matches!(op.op(), Op::JumpBinaryFalse | Op::LoadName | Op::LoadEnvLocal | Op::GetField))
+        { return None }
+        Some(Covered { origin, receiver, make, call, test, exit, load, id, limit: (bound, start) })
+    }
+}
+
+impl super::super::Flow<'_> {
+    fn visits(&self) -> Visits<'_> {
+        Visits { code: self.code, context: self.context, blocks: self.blocks, before: &self.before }
+    }
+
+    pub(in crate::staged::abstract_flow) fn counted_receiver(
+        &mut self, pc: usize, site: crate::staged::Invocation,
+    ) -> Option<crate::staged::abstract_bindings::Stored> {
+        self.visits().counted_call(&self.stage.borrow(), pc, site).map(|(origin, ..)| origin)
     }
 
     /// Both placements prove the very same read, additive row and write.
@@ -348,14 +443,14 @@ impl super::super::Flow<'_> {
         let (_, _, calls) = self.program.as_ref()?;
         let returns = exit.op() == Op::Return || (exit.op() == Op::LoadConst
             && self.code.get(arithmetic + 3)?.op() == Op::Return);
-        let (seed, visits) = if (at == start || self.code[at - 1].op() == Op::SetIndex) && receiver.is_none_or(|r| r.index() == 0) && returns {
+        let (seed, visits) = if (at == start || matches!(self.code[at - 1].op(), Op::SetIndex | Op::SetField | Op::SetThisFieldStrict)) && receiver.is_none_or(|r| r.index() == 0) && returns {
             let (seed, prior) = calls.counted_seed(
-                self.stage.get_mut(), &self.code[start..if guard { pc } else { at }], &self.before[start..=pc], &frame.stored,
+                self.stage.get_mut(), self.context, &self.code[start..if guard { pc } else { at }], &self.before[start..=pc], &frame.stored,
             )?;
             (seed, IntRange { min: 0, max: i64::from(prior) })
         } else {
             if at != pc { return None }
-            let (call, visits, _) = self.counted_visits(pc, receiver?, None)?;
+            let (call, visits, _) = self.visits().counted_visits(pc, receiver?, None)?;
             let (_, seed) = calls.initial_read(
                 self.stage.get_mut(), self.entry.at.0, call, [self.code[call], read],
                 [&self.before[call], &self.before[pc]],
@@ -378,63 +473,10 @@ impl super::super::Flow<'_> {
 }
 
 impl super::super::Flow<'_> {
-    /// A lower bound on the original limit at the read proves that the
-    /// first visit took place. Never use the widened counter at loop exit.
     #[cold]
     pub(in crate::staged::abstract_flow) fn counted_element(&mut self, pc: usize) -> Option<(Slot, crate::staged::abstract_frame::Effect)> {
-        use crate::bytecode::Op;
-        use crate::staged::{Invocation, abstract_frame::Effect};
-        let previous = pc.checked_sub(1)?;
-        let load = if self.code[previous].op() == Op::LoadConst { previous.checked_sub(1)? } else { previous };
-        if self.code[load].op() != Op::GetField { return None }
-        let exit = self.blocks.ranges[self.blocks.block_of[load]].start.checked_sub(1)?;
-        if self.blocks.block_of[load] != self.blocks.block_of[pc]
-            || self.code[exit].op() != Op::JumpBinaryFalse
-            || self.blocks.ranges[self.blocks.block_of[exit]].start != exit { return None }
-        let latch = exit.checked_sub(1)?;
-        let (call, bound, start, test, begin) = if let Some(step) = CountedLoop::decode(self.code[latch]) {
-            let head = step.target as usize;
-            let prep = head.checked_sub(COUNTED_ROWS)?;
-            let before = self.before.get(prep)?.as_ref()?;
-            let range = before.slots[step.window.counter().index()].ty.int_range()?;
-            if range.min != range.max { return None }
-            let start = range.max;
-            let begin = prep.checked_sub(2)?;
-            let copy = *self.code.get(begin)?;
-            if copy.op() != Op::Move || copy.register_a() != step.window.limit() { return None }
-            (latch.checked_sub(1)?, copy.register_b(), start, prep, begin)
-        } else {
-            let header = self.code[latch];
-            if header.op() != Op::Jump { return None }
-            let test = header.jump_target() as usize;
-            let (_, bound, strict) = crate::staged::induction::bounds(*self.code.get(test)?)?;
-            let init = self.code[test.checked_sub(1)?];
-            let index = crate::staged::meaning_facts::loaded_constant_index(init)?;
-            let start = self.context.constant(index)?.immediate()?.as_int()?.checked_add(i32::from(strict))?;
-            (latch.checked_sub(2)?, bound, i64::from(start), test, test)
-        };
-        let invocation = Invocation::of(self.code[call], self.context)?;
-        let (origin, receiver) = self.counted_call(call, invocation)?;
-        let Effect::Direct(id) = self.before[call].as_ref()?.effect? else { return None };
-        let inputs = &self.before[pc].as_ref()?.slots;
-        if inputs[bound.index()].ty.int_range()?.min < start { return None }
-        // No side entrance into the exit test or its fallthrough, and
-        // neither the limit nor the receiver may have been rebound.
-        let test_block = self.blocks.block_of[exit];
-        let read_block = self.blocks.block_of[load];
-        for (from, targets) in self.blocks.targets.iter().enumerate() {
-            for (&to, &kind) in targets.iter().zip(&self.blocks.kinds[from]) {
-                if to == read_block && (from != test_block || kind != ControlEdge::Normal)
-                    || to == test_block && (kind != ControlEdge::Normal
-                        || ![latch, test].contains(&(self.blocks.ranges[from].end - 1)))
-                { return None }
-            }
-        }
-        if self.code[begin..pc].iter().flat_map(|op| op.written_registers()).any(|r| r == bound)
-            || self.code[exit..load].iter().any(|op| op.written_registers().any(|r| r == receiver)
-                || !matches!(op.op(), Op::JumpBinaryFalse | Op::LoadName | Op::LoadEnvLocal | Op::GetField))
-        { return None }
+        let Covered { id, origin, receiver, limit, load, .. } = self.visits().covered(&self.stage.borrow(), pc)?;
         let (_, _, calls) = self.program.as_ref()?;
-        calls.covered_element(self.stage.get_mut(), id, origin, receiver, (bound, start), &self.code[load..=pc], &self.before[load..=pc])
+        calls.covered_element(self.stage.get_mut(), id, origin, receiver, limit, &self.code[load..=pc], &self.before[load..=pc])
     }
 }

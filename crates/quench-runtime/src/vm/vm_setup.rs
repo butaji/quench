@@ -230,6 +230,8 @@ impl Vm {
         program: &Rc<ResidualProgram>,
         scope: builtins::RealmScope,
     ) -> Result<(), JsError> {
+        self.proto.weak_set = Value::NULL;
+        self.proto.weak_ref = Value::NULL;
         self.proto.typed_array = Value::NULL;
         self.proto.finalization_registry = Value::NULL;
         self.proto.temporal_plain_date = Value::NULL;

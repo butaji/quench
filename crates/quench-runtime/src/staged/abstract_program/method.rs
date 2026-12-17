@@ -311,7 +311,7 @@ impl Calls {
     }
 
     pub(in crate::staged) fn counted_seed(
-        &self, stage: &mut Abstract, prefix: &[WideInstruction], rows: &[Option<Snapshot>], stored: &[Stored],
+        &self, stage: &mut Abstract, ctx: DecodeContext<'_>, prefix: &[WideInstruction], rows: &[Option<Snapshot>], stored: &[Stored],
     ) -> Option<(Slot, u32)> {
         let row = rows.last()?.as_ref()?;
         let Effect::Field { base, atom, access: Access::Read(..) } = row.effect? else { return None };
@@ -324,7 +324,10 @@ impl Calls {
         Store::own_literal(stage, site, atom)?;
         stage.watch(super::readers::Location::InitialFields(producer));
         let fresh = self.fresh[producer as usize].as_ref()?;
-        if !prefix.is_empty() {
+        if prefix.get(1).is_some_and(|i| i.op() == Op::JumpBinaryFalse) {
+            let (init, join) = update::Transfer::prefix(stage, prefix, rows, ctx)?;
+            if init.update().site != site || join != prefix.len() || init.initialized(stage, fresh)? == atom { return None }
+        } else if !prefix.is_empty() {
             let write = if rows.len() <= prefix.len() {
                 let path = elements::ChildWrite::path(stage, prefix, rows)?;
                 if path.key_field()? != atom { return None }
@@ -450,6 +453,11 @@ impl Origin {
 
 #[cold]
 pub(super) fn fold(stage: &mut Abstract, program: &ResidualProgram, ctx: DecodeContext<'_>, solution: &mut Solution) {
+    for (index, body) in solution.solved.iter_mut().enumerate() {
+        let Some(body) = body else { continue };
+        let Some(source) = &solution.bodies[body.source as usize] else { continue };
+        update::Transfer::discard(stage, program, ctx, source, body, &mut solution.readers, &solution.fresh, index);
+    }
     let quiet = quiet::Quiet::new(stage, program, ctx, &solution.solved);
     let updates = summaries(stage, program, solution, &quiet);
     if updates.iter().all(Option::is_none) { return }
@@ -460,6 +468,10 @@ pub(super) fn fold(stage: &mut Abstract, program: &ResidualProgram, ctx: DecodeC
         let Some(body) = body else { continue };
         let Some(source) = &solution.bodies[body.source as usize] else { continue };
         for pc in SETUP..source.code.len() {
+            if source.code[pc].op() == Op::GetField {
+                changed |= projections::counted(stage, program, ctx, source, body, &facts, &mut solution.readers, index, pc).is_some();
+                continue;
+            }
             let Some(chain) = Chain::prove(stage, ctx, body, source, pc, &facts) else { continue };
             changed |= chain.apply(stage, program, source, body, &mut solution.readers, index).is_some();
         }
@@ -472,7 +484,8 @@ fn summaries(stage: &Abstract, program: &ResidualProgram, solution: &Solution, q
     solution.solved.iter().map(|b| {
         let body = b.as_ref()?;
         let Some(update) = Update::prove(stage, program, body, quiet, &solution.proofs) else {
-            return update::Transfer::conditional(stage, program, body, quiet.context);
+            let source = solution.bodies[body.source as usize].as_ref()?;
+            return update::Transfer::conditional(stage, program, body, &source.code, quiet.context);
         };
         if let Some(element) = update.element && matches!(element.definition, leaf::Definition::Entry) {
             element.owned(stage, program, solution.solved.get(element.producer as usize)?.as_ref()?)?;

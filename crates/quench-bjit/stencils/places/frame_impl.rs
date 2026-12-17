@@ -96,14 +96,14 @@ impl<V: View> Frame<Concrete> for Places<V> {
         self.taken = true;
     }
 
-    // The array operations' answers (`places_heap`).
-    #[cfg(stencil_family = "element")]
+    // The array operations' answers (`array_rows`).
+    #[cfg(stencil_family = "array")]
     #[inline(always)]
     fn direct_array(&mut self, stage: &mut Concrete, source: Register) -> Option<()> {
         self.heap_direct_array(stage, source)
     }
 
-    #[cfg(stencil_family = "element")]
+    #[cfg(stencil_family = "array")]
     #[inline(always)]
     fn array_length(
         &mut self,
@@ -113,7 +113,7 @@ impl<V: View> Frame<Concrete> for Places<V> {
         self.heap_array_length(stage, source)
     }
 
-    #[cfg(stencil_family = "element")]
+    #[cfg(stencil_family = "array")]
     #[inline(always)]
     fn typed_length(
         &mut self,
@@ -123,7 +123,7 @@ impl<V: View> Frame<Concrete> for Places<V> {
         self.heap_typed_length(stage, source)
     }
 
-    #[cfg(stencil_family = "element")]
+    #[cfg(stencil_family = "array")]
     #[inline(always)]
     fn array_append(&mut self, stage: &mut Concrete, array: Register, value: u64) -> Option<()> {
         self.heap_array_append(stage, array, value)

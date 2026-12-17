@@ -61,3 +61,53 @@ fn binary_export_uses_its_signature_and_rejects_non_functions() {
         assert!(output.stdout.is_empty());
     }
 }
+
+#[cfg(feature = "jit")]
+#[path = "support/aot_compile.rs"]
+mod aot_compile;
+
+/// Check the emitted control flow as well as the solved facts. A folded
+/// back edge must still leave a valid path to each observable exit.
+#[cfg(feature = "jit")]
+#[test]
+fn counted_initialization_images_preserve_both_exits() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("counted-initialization");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+    let wat = include_str!("../../../quench-bench/primitives/cd/vector_loop_alloc.wat");
+    let buffer = wast::parser::ParseBuffer::new(wat).unwrap();
+    let mut module = wast::parser::parse::<wast::Wat<'_>>(&buffer).unwrap();
+    let wasm = module.encode().unwrap();
+    for (lang, source) in [
+        (
+            "js",
+            &include_bytes!("../../../quench-bench/primitives/cd/vector_loop_alloc.js")[..],
+        ),
+        (
+            "lua",
+            &include_bytes!("../../../quench-bench/primitives/cd/vector_loop_alloc.lua")[..],
+        ),
+        ("wasm", &wasm[..]),
+    ] {
+        let file = root.join("input").with_extension(lang);
+        let image = root.join(format!("image-{lang}"));
+        std::fs::write(&file, source).unwrap();
+        let built = aot_compile::compile_experiment(&file, &image);
+        assert!(built.status.success(), "{lang} {built:?}");
+        for (args, count, expected) in [
+            (&[][..], "0", "0\n"),
+            (&["run"][..], "18000", "7\n"),
+            (&["run", "alt"][..], "9", "7\n"),
+        ] {
+            let mut command = Command::new(&image);
+            if lang == "wasm" {
+                command.arg(count);
+            } else {
+                command.args(args);
+            }
+            let output = command.output().unwrap();
+            assert!(output.status.success(), "{lang} {count} {output:?}");
+            assert_eq!(output.stdout, expected.as_bytes(), "{lang} {count}");
+        }
+    }
+}

@@ -35,9 +35,6 @@ impl Vm {
         self.install_native_method(object, name, native, None)
     }
 
-    /// A shared alias keeps its function and original name. A fresh method with
-    /// a declared arity can be born with both properties, including in another
-    /// realm. Private methods supply their own (environment, realm) pair.
     pub(in crate::vm) fn install_native_method(
         &mut self,
         object: Value,
@@ -45,20 +42,33 @@ impl Vm {
         native: Native,
         private: Option<(Value, Value)>,
     ) -> Result<(), JsError> {
-        if private.is_none()
+        let (atom, function) = self.prepare_native_method(name, native, private)?;
+        self.set_property_with_attributes(object, atom, function, PropertyAttributes::BUILTIN)
+    }
+
+    /// Resolve identity and name once, before either publishing to a live
+    /// object or adding the value to an unpublished record.
+    pub(super) fn prepare_native_method(
+        &mut self,
+        name: &str,
+        native: Native,
+        private: Option<(Value, Value)>,
+    ) -> Result<(Atom, Value), JsError> {
+        let atom = self.intern_atom(name);
+        let function = if private.is_none()
             && let Some(function) = self.native.table.get(native)
         {
-            return self.set_builtin_function_value_named(object, name, function);
-        }
-        let info = crate::vm::promise::native_length(native)
-            .map(|length| (self.intern_atom(name), length));
-        let function = self.create_builtin(native, private, info);
-        match info {
-            Some((atom, _)) => {
-                self.set_property_with_attributes(object, atom, function, PropertyAttributes::BUILTIN)
+            function
+        } else {
+            let info = crate::vm::promise::native_length(native).map(|length| (atom, length));
+            let function = self.create_builtin(native, private, info);
+            if info.is_some() {
+                return Ok((atom, function));
             }
-            None => self.set_builtin_function_value_named(object, name, function),
-        }
+            function
+        };
+        self.set_builtin_function_name(function, name)?;
+        Ok((atom, function))
     }
 
     pub(in crate::vm) fn set_builtin_function_value_named(

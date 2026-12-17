@@ -164,14 +164,16 @@ impl Counter {
     }
 }
 
-/// One invariant, unshared i32 cell and a counter decreasing to zero.
-/// Both arithmetic operations are modulo 2^32, so the unsigned initial
-/// counter is the trip count, including when its sign bit is set.
+/// A finite countdown composes either invariant effects or a modular sum.
 struct Countdown<'s, 'a> {
     counter: u32,
     binding: &'s [Operator<'a>],
-    operands: &'s [Operator<'a>],
-    update: &'s [Operator<'a>],
+    body: Transfer<'s, 'a>,
+}
+
+enum Transfer<'s, 'a> {
+    Once(&'s [Operator<'a>]),
+    Sum { operands: &'s [Operator<'a>], update: &'s [Operator<'a>] },
 }
 
 impl<'s, 'a> Countdown<'s, 'a> {
@@ -215,6 +217,39 @@ impl<'s, 'a> Countdown<'s, 'a> {
             }
             _ => (&body[..0], body),
         };
+        if counter != read || counter != write { return None }
+        let invariant = |op: &Operator<'_>| {
+            matches!(op, I32Const { .. })
+                || matches!(op, LocalGet { local_index } if local_index != counter)
+        };
+        // An invariant store sequence is idempotent even when its writes
+        // overlap. A guard either skips that sequence or repeats identical
+        // bytes. When composed with a sum, every access must also be
+        // disjoint from the evolving word. Keep the first visit intact
+        // so that traps and the order of writes remain observable.
+        let independent = |prefix: &[Operator<'_>], sum: Option<(u32, u32, u64)>| -> Option<()> {
+            let permits = |addr: &Operator<'_>, arg: &wasmparser::MemArg| {
+                invariant(addr) && memories.get(arg.memory as usize).is_some_and(|m| !m.ty.shared)
+                    && sum.is_none_or(|(base, memory, offset)| {
+                        matches!(addr, LocalGet { local_index } if *local_index == base)
+                            && arg.memory == memory && arg.offset.abs_diff(offset) >= 4
+                    })
+            };
+            let stores = match prefix {
+                [addr, I32Load { memarg }, I32Eqz, If { blockty: BlockType::Empty }, body @ .., End]
+                    if permits(addr, memarg) && !body.is_empty() => body,
+                _ if sum.is_some() => prefix,
+                _ => return None,
+            };
+            for write in stores.chunks(3) {
+                let [addr, value, I32Store { memarg }] = write else { return None };
+                if !permits(addr, memarg) || !invariant(value) { return None }
+            }
+            Some(())
+        };
+        if independent(rows, None).is_some() {
+            return Some(Self { counter: *counter, binding, body: Transfer::Once(rows) });
+        }
         let (writes, recurrence) = rows.split_at(rows.len().checked_sub(6)?);
         let [
             LocalGet { local_index: dst },
@@ -227,9 +262,7 @@ impl<'s, 'a> Countdown<'s, 'a> {
         else {
             return None;
         };
-        if counter != read
-            || counter != write
-            || src != dst
+        if src != dst
             || src == counter
             || load.memory != store.memory
             || load.offset != store.offset
@@ -237,33 +270,14 @@ impl<'s, 'a> Countdown<'s, 'a> {
         {
             return None;
         }
-        let invariant = |op: &Operator<'_>| {
-            matches!(op, I32Const { .. })
-                || matches!(op, LocalGet { local_index } if local_index != counter)
-        };
         if !invariant(delta) {
             return None;
         }
-        // An ordered sequence of invariant writes is idempotent, even if
-        // they overlap each other. Only the recurrence reads memory. Prove
-        // disjoint byte ranges using the common base (offsets never wrap).
-        for write in writes.chunks(3) {
-            let [LocalGet { local_index }, value, I32Store { memarg }] = write else {
-                return None;
-            };
-            if local_index != src
-                || !invariant(value)
-                || memarg.memory != load.memory
-                || memarg.offset.abs_diff(load.offset) < 4
-            {
-                return None;
-            }
-        }
+        independent(writes, Some((*src, load.memory, load.offset)))?;
         Some(Self {
             counter: *counter,
             binding,
-            operands: &rows[..rows.len() - 2],
-            update: &recurrence[4..],
+            body: Transfer::Sum { operands: &rows[..rows.len() - 2], update: &recurrence[4..] },
         })
     }
 
@@ -283,13 +297,14 @@ impl<'s, 'a> Countdown<'s, 'a> {
         if let Some(span) = span {
             span.check(sink, count.clone())?;
         }
-        for row in self.operands {
-            sink(row.clone())?;
-        }
-        sink(count)?;
-        sink(I32Mul)?;
-        for row in self.update {
-            sink(row.clone())?;
+        match self.body {
+            Transfer::Once(rows) => for row in rows { sink(row.clone())?; },
+            Transfer::Sum { operands, update } => {
+                for row in operands { sink(row.clone())?; }
+                sink(count)?;
+                sink(I32Mul)?;
+                for row in update { sink(row.clone())?; }
+            }
         }
         sink(I32Const { value: 0 })?;
         sink(LocalSet {
