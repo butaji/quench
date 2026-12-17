@@ -52,7 +52,7 @@ use crate::bytecode::ResidualProgram;
 use quench_facts::thrown::Caught;
 
 pub use callees::closure;
-pub(super) use callees::{CallEdge, callees_of, closures};
+pub(super) use callees::{CallEdge, callees_of, closures, text_literal};
 use callees::Argument;
 pub use module_roots::solve_modules;
 use worklist::solve_worklist;
@@ -448,6 +448,7 @@ pub fn project_with<R: Reduction>(
     } = solution.placed(stage, &set);
     views::scalarize(stage, &set, &mut solved);
     limits::resolve(program, &bodies, &mut solved);
+    scalarize::literal_arguments(stage, &set, &mut solved);
     scalarize::time_values(stage, &set, &mut solved);
     stage.scalar_calls =
         stage.bare.is_some() && !stage.escaped() && scalarize::scalar_calls(&solved);
