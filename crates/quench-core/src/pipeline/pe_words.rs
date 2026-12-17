@@ -10,7 +10,7 @@ use rustc_hash::FxHashSet;
 use crate::domain::Domain;
 use crate::heap::Heap;
 use crate::kernel::Machine;
-use crate::residual::exec::{Callee, Flow, Step, invoke, run_main};
+use crate::residual::exec::{Callee, Exit, Step, invoke, run_main};
 use crate::residual::{self, Program, State};
 use crate::term::{Node, Sym, T};
 
@@ -44,9 +44,12 @@ pub fn specialize(m: &mut Machine, e: T, installs: T, library: T) -> Result<T, S
 /// The value of a step that must not fail.
 fn value(step: Step) -> Result<crate::repr::word::Boxed, String> {
     match step {
-        Ok(v) | Err(Flow::Abort(v)) => Ok(v),
-        Err(Flow::Fault(f)) => Err(format!("internal error: {:?}", f.map(|v| v.shape()))),
-        Err(Flow::Tail(..)) => Err("internal error: tail call escaped".into()),
+        Ok(v) => Ok(v),
+        Err(flow) => match *flow {
+            Exit::Abort(v) => Ok(v),
+            Exit::Fault(f) => Err(format!("internal error: {:?}", f.map(|v| v.shape()))),
+            Exit::Tail(..) => Err("internal error: tail call escaped".into()),
+        },
     }
 }
 

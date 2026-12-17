@@ -7,7 +7,8 @@ use crate::eval;
 use crate::heap::Heap;
 use crate::kernel::{Fault, Machine};
 use crate::read;
-use crate::residual::{self, Flow, Program, State};
+use crate::residual::exec::Exit;
+use crate::residual::{self, Program, State};
 use crate::term::T;
 use crate::trace::{self, Phases};
 
@@ -42,9 +43,12 @@ pub fn run_words(m: &mut Machine, term: T, clock: &Phases, warm: Warm) -> Result
     }
     m.out.extend_from_slice(&state.heap.out);
     let value = match outcome {
-        Ok(v) | Err(Flow::Abort(v)) => v,
-        Err(Flow::Fault(f)) => return Err(format!("internal error: {:?}", f.map(|v| v.shape()))),
-        Err(Flow::Tail(..)) => return Err("internal error: tail call escaped".into()),
+        Ok(v) => v,
+        Err(flow) => match *flow {
+            Exit::Abort(v) => v,
+            Exit::Fault(f) => return Err(format!("internal error: {:?}", f.map(|v| v.shape()))),
+            Exit::Tail(..) => return Err("internal error: tail call escaped".into()),
+        },
     };
     Ok(state.heap.to_term(value, &mut m.store))
 }
