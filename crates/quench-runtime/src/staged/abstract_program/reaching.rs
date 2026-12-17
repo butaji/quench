@@ -17,10 +17,25 @@ use path::Path;
 /// lookup instead reuses the input that initialized the field.
 pub(in crate::staged) enum CopyEffect {
     Child { pc: usize, consumer: usize, store: Store },
+    Operand { pc: usize, consumer: usize, site: Site, atom: Atom },
     Owner(Store),
     Write { pc: usize, site: Site },
     Payload { make: usize, input: Register },
     Bound { pc: usize, input: Register, atom: Atom },
+}
+
+impl CopyEffect {
+    /// A private data field has no lookup effects. Its scalar need not
+    /// be constant when its only user is an unobserved indexed store.
+    pub(in crate::staged) fn operand(stage: &Abstract, pc: usize, consumer: usize,
+        ins: WideInstruction, row: &Snapshot) -> Option<Self> {
+        if ins.op() != Op::GetField || ins.returns_from_frame() { return None }
+        let Effect::Field { base, atom, access: Access::Read(..) } = row.effect? else { return None };
+        let site = views::single(stage, base)?;
+        Store::own_literal(stage, site, atom)?;
+        Store::private_field(stage, site, atom)?;
+        Some(Self::Operand { pc, consumer, site, atom })
+    }
 }
 
 /// Only a matched store and read may supply a scalar. Keep the proof

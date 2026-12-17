@@ -332,16 +332,18 @@ impl Visits<'_> {
                         || store.matches(stage, self.code[load], self.before[load].as_ref()?)? != target {
                         return None
                     }
-                    let program = self.program?;
-                    use crate::compile::liveness::{register_dead, transfer};
-                    for &op in &self.code[load + 1..at] {
-                        let (inputs, _) = transfer(op, program, &program.field_sites, &program.superinstructions);
-                        if !register_dead(inputs, target.index()) { return None }
-                    }
+                    self.only_use(load, at, target)?;
                     reads.push(CopyEffect::Child { pc: load, consumer: at, store });
                     Some(store)
                 } else { None };
                 let (site, _) = Store::integer_write(stage, ins, self.before[at].as_ref()?, projection)?;
+                // The same proof applies to the key and the stored value.
+                for reg in [ins.register_c(), ins.register_a()] {
+                    let (source, Some(load)) = self.origin(reg, exit..at) else { continue };
+                    if source != reg || self.code[load].op() != Op::GetField || Self::projects(&reads, load) { continue }
+                    self.only_use(load, at, reg)?;
+                    reads.push(CopyEffect::operand(stage, load, at, self.code[load], self.before[load].as_ref()?)?);
+                }
                 reads.push(CopyEffect::Write { pc: at, site });
             } else {
                 self.preserves_value(stage, origin, at)?;
@@ -376,8 +378,21 @@ impl Visits<'_> {
             pass.first.max..=upper, child, reads)
     }
 
+    /// The reaching definition must have no intervening use. The
+    /// retirement pass checks liveness after the consumer as well.
+    fn only_use(&self, load: usize, consumer: usize, reg: Register) -> Option<()> {
+        use crate::compile::liveness::{register_dead, transfer};
+        let program = self.program?;
+        for &op in &self.code[load + 1..consumer] {
+            let (inputs, _) = transfer(op, program, &program.field_sites, &program.superinstructions);
+            if !register_dead(inputs, reg.index()) { return None }
+        }
+        Some(())
+    }
+
     fn projects(reads: &[CopyEffect], at: usize) -> bool {
-        reads.iter().any(|r| matches!(r, CopyEffect::Child { pc, .. } if *pc == at))
+        reads.iter().any(|r| matches!(r,
+            CopyEffect::Child { pc, .. } | CopyEffect::Operand { pc, .. } if *pc == at))
     }
 
     fn stable(&self, reg: Register, span: std::ops::Range<usize>) -> bool {

@@ -2371,6 +2371,11 @@ fn indexed_writes_around_publication_require_an_unobserved_element() {
         ("", "", "v.storage[n+1]=17;", "v.storage.n", true),
         ("", "", "v.storage[n+1]=17;", "v.storage[n+1]", false),
         ("", "", "v.storage[n+1]=17;", "v.storage[1]", false),
+        ("", "", "v.storage[v.last]=17;", "v.storage.n", true),
+        ("", "", "v.storage[n+1]=v.last;", "v.storage.n", true),
+        ("", "", "v.storage[v.last]=v.last;", "v.storage.n", true),
+        ("", "", "v.storage[v.last]=17;", "v.storage[v.last]", false),
+        ("", "", "v.storage[v.last]=v.last;", "v.storage[1]", false),
     ] {
         let change = |text: &str| text.replace("b[1]=17;", before)
             .replace("v.storage = b;", &format!("v.storage = b; {after}"))
