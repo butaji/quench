@@ -2314,6 +2314,7 @@ dependencies = [
  "libc",
  "quench-core",
  "quench-lua-syntax",
+ "serde_json",
 ]
 
 [[package]]
