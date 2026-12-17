@@ -40,11 +40,12 @@ fn truth(b: bool) -> Boxed {
 }
 
 /// The integer result of `op` on two integers; `None` when the result needs a big-integer box.
+#[inline(always)]
 fn on_int(op: Binary, x: i64, y: i64) -> Option<Boxed> {
     match op {
-        Binary::Add => Boxed::small_int(x.wrapping_add(y)),
-        Binary::Sub => Boxed::small_int(x.wrapping_sub(y)),
-        Binary::Mul => Boxed::small_int(x.wrapping_mul(y)),
+        Binary::Add => Boxed::int_word(x.wrapping_add(y)),
+        Binary::Sub => Boxed::int_word(x.wrapping_sub(y)),
+        Binary::Mul => Boxed::int_word(x.wrapping_mul(y)),
         Binary::Lt => Some(truth(x < y)),
         Binary::Le => Some(truth(x <= y)),
         Binary::Eq => Some(truth(x == y)),
@@ -87,6 +88,40 @@ pub fn binary(op: Binary, x: Boxed, y: Boxed) -> Option<Boxed> {
     }
     let (Some(a), Some(b)) = (x.double_value(), y.double_value()) else { return None };
     on_f64(op, a, b)
+}
+
+/// The inline path of a binary operation: integers (one tag test on both operands) or doubles, and
+/// `None` for every other pair, which `binary` and then the row decide.
+#[inline(always)]
+pub fn binary_inline(op: Binary, x: Boxed, y: Boxed) -> Option<Boxed> {
+    if let Some((a, b)) = Boxed::int_pair(x, y) {
+        return on_int(op, a, b);
+    }
+    if let Binary::Eq = op {
+        return equal(x, y);
+    }
+    let (Some(a), Some(b)) = (x.double_value(), y.double_value()) else { return None };
+    on_f64(op, a, b)
+}
+
+/// The truth of a comparison fused into a branch, on two integers or two doubles. `None` is any
+/// other pair or operation, and an unordered double comparison, which the general path decides.
+#[inline(always)]
+pub fn test_inline(op: Binary, x: Boxed, y: Boxed) -> Option<bool> {
+    if let Some((a, b)) = Boxed::int_pair(x, y) {
+        return match op {
+            Binary::Lt => Some(a < b),
+            Binary::Le => Some(a <= b),
+            Binary::Eq => Some(a == b),
+            _ => None,
+        };
+    }
+    let (Some(a), Some(b)) = (x.double_value(), y.double_value()) else { return None };
+    match op {
+        Binary::Lt => a.partial_cmp(&b).map(|o| o.is_lt()),
+        Binary::Le => a.partial_cmp(&b).map(|o| o.is_le()),
+        _ => None,
+    }
 }
 
 fn binary_node(op: Binary, word: WordFn, a: Operand, b: Operand) -> Node {
