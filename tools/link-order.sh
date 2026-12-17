@@ -119,11 +119,14 @@ run_order="$work/lua-run.order"
 if [[ $training == --runtime-only ]]; then
     # These standalone hosts need no package installation. The Wasm host
     # checks its GCD result and exercises the combined CLI's module loader.
-    programs+=(tools/layout-corpus/rt-{async,gc,wasm}.js)
+    programs+=(tools/layout-corpus/rt-{async,gc,scopes,scopes-wasm,wasm}.js)
     run_order="$work/runtime.order"
 fi
 for program in "${programs[@]}"; do
     layout_modes "$start" profile_runtime "$program"
+    case ${program##*/} in
+        rt-scopes*) printf "86016\n" | cmp - "$start/default.stdout" ;;
+    esac
 done
 "$symbols" "$start/bin/quench" "$run_order" --sets "$start/runtime"/run-*.out
 if [[ $training == --lua-run-only || $training == --runtime-only ]]; then
