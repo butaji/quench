@@ -443,9 +443,9 @@ impl super::super::Flow<'_> {
         let (_, _, calls) = self.program.as_ref()?;
         let returns = exit.op() == Op::Return || (exit.op() == Op::LoadConst
             && self.code.get(arithmetic + 3)?.op() == Op::Return);
-        let (seed, visits) = if (at == start || self.code[at - 1].op() == Op::SetIndex) && receiver.is_none_or(|r| r.index() == 0) && returns {
+        let (seed, visits) = if (at == start || matches!(self.code[at - 1].op(), Op::SetIndex | Op::SetField | Op::SetThisFieldStrict)) && receiver.is_none_or(|r| r.index() == 0) && returns {
             let (seed, prior) = calls.counted_seed(
-                self.stage.get_mut(), &self.code[start..if guard { pc } else { at }], &self.before[start..=pc], &frame.stored,
+                self.stage.get_mut(), self.context, &self.code[start..if guard { pc } else { at }], &self.before[start..=pc], &frame.stored,
             )?;
             (seed, IntRange { min: 0, max: i64::from(prior) })
         } else {

@@ -461,3 +461,22 @@ fn loop_alloc_preserves_zero_positive_and_trap_behavior() {
     let varying = source.replace("(call $initialize (local.get $v))", "(call $initialize (local.get $n))");
     compile("loop-alloc-varying", &varying, false);
 }
+
+#[test]
+fn guarded_prefix_must_be_independent_of_the_sum() {
+    let source = include_str!("../../../quench-bench/primitives/cd/vector_size_alloc.wat");
+    let image = compile("guarded-prefix", source, true);
+    for n in [0, 1, 9, 18000] { check(&image, n, Some(n)); }
+    let trap = source.replace("offset=12", "offset=65536");
+    let image = compile("guarded-prefix-trap", &trap, true);
+    check(&image, 0, Some(0));
+    check(&image, 1, None);
+    for (name, changed) in [
+        ("overlap", source.replace("offset=12", "offset=11")),
+        ("guard", source.replace("i32.load (local.get $this)", "i32.load offset=8 (local.get $this)")),
+        ("value", source.replace("(i32.const 7)", "(i32.load offset=8 (local.get $this))")),
+    ] {
+        assert_ne!(changed, source);
+        compile(&format!("guarded-prefix-{name}"), &changed, false);
+    }
+}

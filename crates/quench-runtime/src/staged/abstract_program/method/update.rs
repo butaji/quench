@@ -148,19 +148,15 @@ impl Transfer {
         Some(atom)
     }
 
-    /// Read the receiver, test for absence and assign a private literal.
-    /// Both arms must end at the same inert return. No argument, external
-    /// call or pre-existing child can supply the value being installed.
-    #[cold]
-    pub(super) fn conditional(stage: &Abstract, program: &ResidualProgram, body: &Solved, ctx: super::DecodeContext<'_>) -> Option<Self> {
+    /// An absence guard and the literal it installs form one transfer.
+    /// Leave the continuation to the consumer. It may read another field.
+    pub(super) fn prefix(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
+        ctx: super::DecodeContext<'_>) -> Option<(Self, usize)> {
         use crate::staged::{Comparison, Operation};
         use super::super::Type;
-        Update::plain(program, body)?;
-        let mut code = program.function(body.source as usize).instructions().enumerate();
-        let (_, read) = code.next()?;
-        let (_, branch) = code.next()?;
+        let &[read, branch, ..] = code else { return None };
         if read.op() != Op::GetField || branch.op() != Op::JumpBinaryFalse { return None }
-        let (base, atom, dst) = InitialRead::receiver(stage, read, body.before[0].as_ref()?)?;
+        let (base, atom, dst) = InitialRead::receiver(stage, read, rows[0].as_ref()?)?;
         let site = views::single(stage, base)?;
         if dst.index() <= usize::from(stage.bare.is_some()) { return None }
         let Operation::CompareJump { comparison, left, right, .. } =
@@ -178,26 +174,68 @@ impl Transfer {
         let join = branch.jump_target() as usize;
         let mut child = None;
         let mut installed = None;
-        for (pc, ins) in code {
-            let row = body.before[pc].as_ref()?;
+        for (pc, &ins) in code.get(..join)?.iter().enumerate().skip(2) {
+            let row = rows.get(pc)?.as_ref()?;
             if ins.returns_from_frame() || ins.writes_current_this() || clobbers_receiver(stage, ins) { return None }
             match (ins.op(), row.effect) {
                 (Op::LoadConst, None) => {}
-                (Op::MakeObjectLiteral, None) if pc < join && child.is_none() => {
-                    child = Some(quiet::literal(stage, body, pc, ins)?);
+                (Op::MakeObjectLiteral, None) if child.is_none() => {
+                    let result = rows.get(pc + 1)?.as_ref()?.slots[ins.defined_register()?.index()];
+                    let at = views::single(stage, result)?;
+                    stage.plain_indexed_literal(at)?;
+                    child = Some(at);
                 }
-                (Op::SetField | Op::SetThisFieldStrict, _) if pc < join && installed.is_none() => {
+                (Op::SetField | Op::SetThisFieldStrict, _) if installed.is_none() => {
                     let write = Update::store(stage, ins, row, None, None)?;
                     let (key, value) = write.fields.single()?;
                     if write.site != site || key != atom || views::single(stage, value)? != child? { return None }
                     installed = Some(write);
                 }
-                (Op::Return, None) if pc >= join => {
-                    return Some(Self::Initialize { write: installed?, base, missing })
-                }
+                _ => return None,
+            }
+        }
+        Some((Self::Initialize { write: installed?, base, missing }, join))
+    }
+
+    #[cold]
+    pub(super) fn conditional(stage: &Abstract, program: &ResidualProgram, body: &Solved,
+        code: &[WideInstruction], ctx: super::DecodeContext<'_>) -> Option<Self> {
+        Update::plain(program, body)?;
+        let (transfer, join) = Self::prefix(stage, code, &body.before, ctx)?;
+        for (pc, &ins) in code.iter().enumerate().skip(join) {
+            let row = body.before[pc].as_ref()?;
+            if ins.returns_from_frame() || ins.writes_current_this() || clobbers_receiver(stage, ins) { return None }
+            match (ins.op(), row.effect) {
+                (Op::LoadConst, None) => {}
+                (Op::Return, None) => return Some(transfer),
                 _ => return None,
             }
         }
         None
+    }
+
+    /// With no observer beyond the guard itself, the whole private
+    /// initialization can be skipped. Preserve the original join and all
+    /// effects after it, including the induction step on another field.
+    pub(super) fn discard(stage: &mut Abstract, program: &ResidualProgram, ctx: super::DecodeContext<'_>,
+        source: &super::Body<'_>, body: &mut Solved, readers: &mut super::super::Readers,
+        fresh: &[Option<super::super::fresh::Fresh>], index: usize) -> Option<()> {
+        let code = &source.code;
+        let (transfer, join) = Self::prefix(stage, code, &body.before, ctx)?;
+        Update::plain(program, body)?;
+        let site = transfer.update().site;
+        let producer = body.entries.first()?.as_ref()?.stored.iter().find_map(|s| match *s {
+            super::Stored::CountedReceiver { site: at, producer, .. } if at == site => Some(producer),
+            _ => None,
+        })?;
+        let atom = transfer.initialized(stage, fresh[producer as usize].as_ref()?)?;
+        if !readers.sole_read(site, atom, (index, 0))
+            || code[..join].iter().flat_map(|ins| ins.written_registers())
+                .any(|reg| !source.dead_at(program, body.source, join, reg)) { return None }
+        readers.retire_lookup(stage, site, atom, (index, 0));
+        body.before[0].as_mut()?.effect = Some(Effect::Virtual);
+        body.before[1].as_mut()?.effect = Some(Effect::Branch(true));
+        body.before[2..join].fill_with(|| None);
+        Some(())
     }
 }
