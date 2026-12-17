@@ -586,6 +586,21 @@ fn repeated_growth_preserves_the_counter_across_allocator_calls() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn third_call_keeps_the_joined_private_counter() {
+    check_scalar_images(
+        "call-counter-three",
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_three.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_three.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_counter_three.wat"),
+        &[
+            (&[], "0", "7\n"),
+            (&["run"], "1", "9\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn callee_discards_unobserved_plain_indexed_accesses() {
     check_scalar_images(
         "call-unused-read",
@@ -1193,6 +1208,27 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
                 .replace("print(v.last)", "print(a.n)"),
             ["3", "5"],
             true,
+        ),
+        (
+            "third-original.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_three.lua")
+                .replace("print(v.last)", "print(a.n)"),
+            ["3", "5"],
+            true,
+        ),
+        (
+            "third-capacity.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_three.lua")
+                .replace("print(v.last)", "print(v.storage.n)"),
+            ["10", "10"],
+            true,
+        ),
+        (
+            "third-clobbered.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_three.lua")
+                .replace("add(v,e);\nprint", "v.last=20 add(v,e);\nprint"),
+            ["21", "21"],
+            false,
         ),
         (
             "growth-side-effect.lua",

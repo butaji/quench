@@ -21,6 +21,33 @@ fn project(source: &str) -> Vec<Option<Solved>> {
 }
 
 #[test]
+fn private_argument_ranges_join_in_either_order_and_stabilize() {
+    use quench_runtime::staged::abstract_bindings::Stored;
+    let bodies = project(include_str!("../../../quench-bench/primitives/cd/call_counter_grow.lua"));
+    let mut entries = bodies.iter().flatten().filter_map(|body| {
+        let entry = body.entries.first()?.as_ref()?;
+        let field = entry.stored.iter().find(|fact| matches!(fact, Stored::ArgumentField(_)))?;
+        let mut frame = AbstractFrame::new(0, Slot::ANY);
+        frame.stored.extend([*field]);
+        Some(frame)
+    });
+    let a = entries.next().unwrap();
+    let b = entries.next().unwrap();
+    assert_ne!(a.stored, b.stored);
+    let mut stage = Abstract::default();
+    let mut ab = a.clone();
+    let mut ba = b.clone();
+    assert!(ab.join(&mut stage, &b));
+    assert!(ba.join(&mut stage, &a));
+    assert_eq!(ab.stored, ba.stored);
+    assert_eq!(ab.stored.len(), 1);
+    assert!(!ab.join(&mut stage, &a));
+    assert!(!ab.join(&mut stage, &b));
+    assert!(ab.join(&mut stage, &AbstractFrame::new(0, Slot::ANY)));
+    assert!(ab.stored.is_empty());
+}
+
+#[test]
 fn factory_reuse_preserves_the_same_counter_range_as_independent_factories() {
     let shared = include_str!("../../../quench-bench/primitives/cd/call_counter_grow.lua")
         .replace("print(v.last)", "return v.last");
