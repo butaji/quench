@@ -41,6 +41,11 @@ impl UnitPrefix {
 }
 
 pub(super) fn bounds(test: WideInstruction) -> Option<(Register, Register, bool)> {
+    let (counter, limit, strict) = bound_operand(test)?;
+    Some((counter, limit.register_index()?, strict))
+}
+
+pub(super) fn bound_operand(test: WideInstruction) -> Option<(Register, Operand, bool)> {
     let Operation::CompareJump {
         comparison: Comparison::Relation { relation, .. },
         left,
@@ -55,7 +60,7 @@ pub(super) fn bounds(test: WideInstruction) -> Option<(Register, Register, bool)
         NumberRelation::LessEqual => false,
         _ => return None,
     };
-    Some((left.register_index()?, right.register_index()?, strict))
+    Some((left.register_index()?, right, strict))
 }
 
 // Fused records reserve the upper five bytes for three registers and a

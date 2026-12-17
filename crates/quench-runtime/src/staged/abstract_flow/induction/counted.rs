@@ -211,7 +211,14 @@ pub(in crate::staged) struct Covered {
     limit: (Register, i64),
 }
 
+use crate::staged::abstract_program::{Forward, Store};
+
 impl Body<'_> {
+    pub(in crate::staged) fn filled_element(&self, stage: &Abstract, context: DecodeContext<'_>,
+        before: &[Option<Snapshot>], pc: usize) -> Option<Forward> {
+        Visits { code: &self.code, context, blocks: &self.blocks, before }.fill(stage, pc)
+    }
+
     pub(in crate::staged) fn covered_visit(&self, stage: &Abstract, context: DecodeContext<'_>,
         before: &[Option<Snapshot>], pc: usize) -> Option<Covered> {
         Visits { code: &self.code, context, blocks: &self.blocks, before }.covered(stage, pc, false)
@@ -219,6 +226,73 @@ impl Body<'_> {
 }
 
 impl Visits<'_> {
+    /// Every path to the read must traverse a unit-stride loop with
+    /// exactly one store of the visible counter at its own index.
+    #[cold]
+    fn fill(&self, stage: &Abstract, pc: usize) -> Option<Forward> {
+        use crate::bytecode::Op;
+        use crate::staged::meaning_facts::loaded_constant_index;
+        let read = self.code[pc];
+        if read.op() != Op::GetIndex { return None }
+        let receiver = read.register_b();
+        let block = self.blocks.block_of[pc];
+        let exit = self.blocks.ranges[block].start;
+        let latch = exit.checked_sub(1)?;
+        let (entry, test, head, counter, first, last) = if let Some(step) = CountedLoop::decode(self.code[latch]) {
+            let LoopPhase::Step { register } = step.phase else { return None };
+            let head = latch.checked_sub(1)?;
+            let entry = head.checked_sub(COUNTED_ROWS)?;
+            let prep = CountedLoop::decode(self.code[entry])?;
+            let copy = self.code[head - 1];
+            let window = step.window;
+            if prep.phase != LoopPhase::Prep || prep.window != window || prep.target as usize != exit
+                || step.target as usize != head || window.registers().contains(&receiver)
+                || window.registers().contains(&register) || copy.op() != Op::Move
+                || copy.register_a() != register || copy.register_b() != window.counter()
+            { return None }
+            let slots = &self.before[entry].as_ref()?.slots;
+            let range = |r: Register| slots[r.index()].ty.int_range().filter(IntRange::fits_int32);
+            if range(window.step())? != IntRange::singleton(1) { return None }
+            (entry, entry, head, register, range(window.counter())?, range(window.limit())?)
+        } else {
+            let head = latch.checked_sub(2)?;
+            let test = head.checked_sub(1)?;
+            let entry = test.checked_sub(1)?;
+            let guard = self.code[test];
+            if self.code[latch].op() != Op::Jump || self.code[latch].jump_target() as usize != test
+                || guard.op() != Op::JumpBinaryFalse || guard.jump_target() as usize != exit
+            { return None }
+            let (counter, limit, strict) = crate::staged::induction::bound_operand(guard)?;
+            let init = self.code[entry];
+            let update = super::update(&self.code[head + 1..exit], self.context, &|_| None)?;
+            if Some(counter) == limit.register_index() || init.defined_register()? != counter
+                || update.register != counter || update.step != 1 { return None }
+            let seed = self.context.constant(loaded_constant_index(init)?)?.immediate()?.as_int()?;
+            let bound = if let Some(reg) = limit.register_index() {
+                self.before[entry].as_ref()?.slots[reg.index()].ty.int_range().filter(IntRange::fits_int32)?
+            } else {
+                let index = usize::from(limit.constant_index()?);
+                IntRange::singleton(self.context.constant(index)?.immediate()?.as_int()?)
+            };
+            (entry, test, head, counter, IntRange::singleton(seed), bound.subtract(IntRange::singleton(i32::from(strict)))?)
+        };
+        let store = self.code[head];
+        if receiver == counter || store.op() != Op::SetIndex || store.register_b() != receiver
+            || store.register_a() != counter || store.register_c() != counter || first.max > last.min
+            || last.max >= i64::from(i32::MAX) { return None }
+        self.single_entry(entry, if test == entry { head } else { test }, exit)?;
+        for (from, targets) in self.blocks.targets.iter().enumerate() {
+            for (&to, &kind) in targets.iter().zip(&self.blocks.kinds[from]) {
+                if to == block && (kind != ControlEdge::Normal
+                    || ![test, latch].contains(&(self.blocks.ranges[from].end - 1))) { return None }
+            }
+        }
+        for at in exit..pc {
+            if !Store::preserves(receiver, stage, self.code[at], self.before[at].as_ref()?) { return None }
+        }
+        Forward::filled(stage, read, self.before[pc].as_ref()?, head, self.before[head].as_ref()?, first.max..=last.min)
+    }
+
     /// A counted visit is shared by an inline update and a direct method
     /// call. The producer must dominate every visit to this receiver.
     #[cold]
@@ -488,6 +562,9 @@ impl super::super::Flow<'_> {
 impl super::super::Flow<'_> {
     #[cold]
     pub(in crate::staged::abstract_flow) fn counted_element(&mut self, pc: usize) -> Option<(Slot, crate::staged::abstract_frame::Effect)> {
+        if let Some(proof) = self.visits().fill(&self.stage.borrow(), pc) {
+            if let Forward::Indexed { value, .. } = proof { return Some((value, self.before[pc].as_ref()?.effect?)) }
+        }
         let Covered { id, origin, receiver, limit, load, .. } = self.visits().covered(&self.stage.borrow(), pc, true)?;
         let (_, _, calls) = self.program.as_ref()?;
         calls.covered_element(self.stage.get_mut(), id, origin, receiver, limit, &self.code[load..=pc], &self.before[load..=pc])
