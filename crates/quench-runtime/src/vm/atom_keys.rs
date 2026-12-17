@@ -1,19 +1,24 @@
 use super::wtf16::JsString;
-use super::wtf16::{Units, str_text_hash, table_hash};
+use super::wtf16::{TextHash, Units, str_text_hash, table_hash};
 use super::*;
 use crate::bytecode::AtomText;
 
-impl Vm {
-    pub(super) fn atom_hash_units(units: Units<'_>) -> u64 {
-        table_hash(units.text_hash())
-    }
+/// Retain the canonical hash alongside its id. Growing the table moves
+/// these pairs without reading the spelling or decoding any code units.
+pub(super) struct IndexedAtom {
+    id: Atom,
+    hash: TextHash,
+}
 
-    pub(super) fn atom_hash_str(text: &str) -> u64 {
-        table_hash(str_text_hash(text))
+impl IndexedAtom {
+    fn bucket_hash(&self) -> u64 {
+        table_hash(self.hash)
     }
+}
 
-    pub fn atom_units_equal_str(&self, atom: Atom, text: &str) -> bool {
-        match self.atom_text(atom) {
+impl AtomText<'_> {
+    fn equals_str(self, text: &str) -> bool {
+        match self {
             AtomText::Host(name) => name == text,
             AtomText::Js(name) => match name.units() {
                 Units::Ascii(bytes) => bytes == text.as_bytes(),
@@ -22,31 +27,100 @@ impl Vm {
         }
     }
 
+    fn equals_units(self, units: Units<'_>) -> bool {
+        match self {
+            AtomText::Host(name) => match units {
+                Units::Ascii(bytes) => name.as_bytes() == bytes,
+                units => name.encode_utf16().eq(units.iter()),
+            },
+            AtomText::Js(name) => name.units() == units,
+        }
+    }
+}
+
+impl Vm {
+    pub(super) fn atom_hash_units(units: Units<'_>) -> TextHash {
+        units.text_hash()
+    }
+
+    pub(super) fn atom_hash_str(text: &str) -> TextHash {
+        str_text_hash(text)
+    }
+
+    pub fn atom_units_equal_str(&self, atom: Atom, text: &str) -> bool {
+        self.atom_text(atom).equals_str(text)
+    }
+
+    pub(super) fn atom_units_equal(&self, atom: Atom, units: Units<'_>) -> bool {
+        self.atom_text(atom).equals_units(units)
+    }
+
+    /// Program and snapshot prefixes have already assigned every id.
+    pub(super) fn index_atom_hash(&mut self, hash: TextHash, id: Atom) {
+        let entry = IndexedAtom { id, hash };
+        self.atoms
+            .insert_unique(entry.bucket_hash(), entry, IndexedAtom::bucket_hash);
+    }
+
+    pub fn intern_atom(&mut self, name: &str) -> Atom {
+        self.intern_spelling(
+            Self::atom_hash_str(name),
+            |text| text.equals_str(name),
+            || JsString::from_text(name),
+        )
+    }
+
+    /// Both encodings use the same vacancy proof. Only a vacant entry
+    /// may force the owned spelling and extend the parallel atom columns.
+    fn intern_spelling(
+        &mut self,
+        hash: TextHash,
+        equal: impl Fn(AtomText<'_>) -> bool,
+        own: impl FnOnce() -> JsString,
+    ) -> Atom {
+        let sequence = &self.atom.sequence;
+        let slot = self.atoms.entry(
+            table_hash(hash),
+            |entry| entry.hash == hash && equal(sequence.text(entry.id.index())),
+            IndexedAtom::bucket_hash,
+        );
+        slot.or_insert_with(|| IndexedAtom {
+            id: self.atom.append_name(own()),
+            hash,
+        })
+        .get()
+        .id
+    }
+
     pub(super) fn find_atom(
         &self,
-        hash: u64,
+        hash: TextHash,
         mut matches: impl FnMut(Atom) -> bool,
     ) -> Option<Atom> {
-        self.atoms.find(hash, |&atom| matches(atom)).copied()
+        self.atoms
+            .find(table_hash(hash), |entry| {
+                entry.hash == hash && matches(entry.id)
+            })
+            .map(|entry| entry.id)
     }
 
     /// The atom for a run of code units, interned without a string when it already exists.
     pub(super) fn intern_unit_run_atom(&mut self, units: Units<'_>) -> Atom {
-        let hash = Self::atom_hash_units(units);
-        if let Some(atom) = self.find_atom(hash, |atom| self.atom_units_equal(atom, units)) {
-            return atom;
-        }
-        self.insert_dynamic_atom(JsString::from_unit_run(units), hash)
+        self.intern_spelling(
+            units.text_hash(),
+            |text| text.equals_units(units),
+            || JsString::from_unit_run(units),
+        )
     }
 
     #[quench_macros::test_visible]
     pub(super) fn intern_js_atom(&mut self, name: &JsString) -> Atom {
         let units = name.units();
-        let hash = Self::atom_hash_units(units);
-        if let Some(atom) = self.find_atom(hash, |atom| self.atom_units_equal(atom, units)) {
-            return atom;
-        }
-        self.insert_dynamic_atom(name.clone(), hash)
+        self.intern_spelling(
+            units.text_hash(),
+            |text| text.equals_units(units),
+            || name.clone(),
+        )
     }
 
     pub(super) fn lookup_js_atom(&self, name: &JsString) -> Option<Atom> {
@@ -73,7 +147,7 @@ impl Vm {
     fn find_string_atom(&self, key: Value) -> Option<Atom> {
         let string = self.heap.string(key)?;
         let units = string.units();
-        let hash = table_hash(self.heap.string_hash(key)?);
+        let hash = self.heap.string_hash(key)?;
         let atom = self.find_atom(hash, |atom| self.atom_units_equal(atom, units))?;
         self.heap.record_string_atom(key, atom);
         Some(atom)
@@ -89,16 +163,6 @@ impl Vm {
         match self.atom_text(atom) {
             AtomText::Host(name) => JsString::from_text(name),
             AtomText::Js(name) => name.clone(),
-        }
-    }
-
-    pub(super) fn atom_units_equal(&self, atom: Atom, units: Units<'_>) -> bool {
-        match self.atom_text(atom) {
-            AtomText::Host(name) => match units {
-                Units::Ascii(bytes) => name.as_bytes() == bytes,
-                units => name.encode_utf16().eq(units.iter()),
-            },
-            AtomText::Js(name) => name.units() == units,
         }
     }
 }

@@ -98,7 +98,6 @@ impl ShapeLayouts {
 /// The atom tables, the atoms the VM names and the strings it interns.
 #[quench_macros::test_visible]
 pub struct AtomState {
-    pub(super) name_memo: name_atom_memo::NameAtomMemo,
     /// The atoms that spell canonical array indices, by index: index-keyed lookups find
     /// them without formatting and hashing the decimal text.
     pub(super) array_index: IndexAtoms,

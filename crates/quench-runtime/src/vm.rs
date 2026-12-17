@@ -225,7 +225,6 @@ pub mod json;
 mod lane_native_callback_tests;
 pub mod method_cache;
 pub mod module;
-pub mod name_atom_memo;
 pub mod number;
 pub mod number_parse;
 pub mod object;
@@ -441,9 +440,8 @@ pub struct Vm {
     pub private: PrivateState,
     /// The atom tables, the atoms the VM names and the strings it interns.
     pub atom: AtomState,
-    /// Every atom, hashed by its text (`atom_keys::text_hash`); equal hashes are told apart
-    /// by comparing the texts, which the atom tables hold.
-    atoms: hashbrown::HashTable<Atom>,
+    /// One content index for host and guest names. AtomSequence owns the text.
+    atoms: hashbrown::HashTable<atom_keys::IndexedAtom>,
     /// RegExp matching state and the layouts RegExp objects were verified in.
     regexp: RegExpState,
     pub well_known_symbols: WellKnownSymbols,

@@ -34,3 +34,35 @@ fn closure_from_a_stored_program_keeps_its_own_function_table() {
         .unwrap();
     runtime.execute_restored(&entry).unwrap();
 }
+
+#[test]
+fn restored_dynamic_keys_survive_growth_and_keep_utf16_identity() {
+    let bytes = saved(
+        r#"
+        globalThis.dict = {};
+        for (let i = 0; i < 1500; ++i) dict['key' + i] = i;
+        dict[String.fromCharCode(0xd800)] = 1;
+        dict[String.fromCharCode(0xfffd)] = 2;
+        dict['λ'] = 3;
+    "#,
+    );
+    let entry = Engine::specialize(
+        r#"
+        for (let i = 1500; i < 4000; ++i) dict['key' + i] = i;
+        for (let i = 0; i < 4000; ++i) {
+            const key = ('Ωkey' + i).slice(1);
+            if (dict[key] !== i) throw Error(key);
+        }
+        if (dict['\ud800'] !== 1 || dict['\ufffd'] !== 2 || dict.λ !== 3)
+            throw Error('UTF-16 identity');
+    "#,
+        "restore.js",
+    )
+    .unwrap();
+    let mut runtime = Runtime::new(SystemHost);
+    runtime.set_execution_mode(ExecutionMode::Interpreted);
+    let entry = runtime
+        .restore_snapshot(Rc::new(bytes), &entry, |_, _| Ok(()))
+        .unwrap();
+    runtime.execute_restored(&entry).unwrap();
+}
