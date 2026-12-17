@@ -132,7 +132,6 @@ impl Vm {
 impl AtomState {
     fn new(heap: &mut Heap) -> Self {
         Self {
-            name_memo: Default::default(),
             array_index: IndexAtoms::default(),
             sequence: Rc::new(crate::bytecode::AtomSequence::new(Default::default())),
             concat_memo: Default::default(),

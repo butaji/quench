@@ -34,6 +34,8 @@ enum Form {
     Record(Option<i64>, FieldSet),
     Table(Table),
     Ascii,
+    /// A guest float, even when its numerical value is integral.
+    Float,
     String(TextId),
     Strings(TextSet),
 }
@@ -46,6 +48,7 @@ pub struct Points {
 }
 
 impl Points {
+    pub(in crate::staged) const FLOAT: Self = Self { set: NO_SITES, form: Form::Float };
     pub const ASCII: Self = Self { set: NO_SITES, form: Form::Ascii };
     pub const NONE: Self = Self {
         set: NO_SITES,

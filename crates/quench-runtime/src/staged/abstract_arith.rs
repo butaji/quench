@@ -264,6 +264,14 @@ impl Abstract {
 impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
     type Number = super::Proven<AbstractValue>;
 
+    fn guest_float(&self, register: Register) -> bool {
+        self.slot(register).guest_float()
+    }
+
+    fn float_result(&self, word: AbstractValue) -> AbstractValue {
+        AbstractValue { points: super::abstract_stage::Points::FLOAT, ..word }
+    }
+
     fn integer_input(&mut self, operand: Operand) -> Option<crate::typed_ir::IntRange> {
         self.operand_slot(operand)?.ty.int_range()
     }
