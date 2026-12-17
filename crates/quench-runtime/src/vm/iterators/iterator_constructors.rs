@@ -327,8 +327,7 @@ impl Vm {
             ("next", Native::IteratorHelperNext),
             ("return", Native::IteratorHelperReturn),
         ] {
-            let method = self.native_in(native, realm.unwrap_or(Value::NULL), realm);
-            self.set_builtin_function_name(method, name)?;
+            let method = self.named_native_in(native, realm.unwrap_or(Value::NULL), realm, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
         Ok(())
@@ -339,11 +338,9 @@ impl Vm {
         prototype: Value,
         realm: Option<Value>,
     ) -> Result<(), JsError> {
-        let next = self.native_in(Native::IteratorProtocolNext, realm.unwrap_or(Value::NULL), realm);
-        self.set_builtin_function_name(next, "next")?;
+        let next = self.named_native_in(Native::IteratorProtocolNext, realm.unwrap_or(Value::NULL), realm, "next")?;
         self.set_builtin_value_named(prototype, "next", next)?;
-        let return_method = self.native_in(Native::IteratorProtocolReturn, realm.unwrap_or(Value::NULL), realm);
-        self.set_builtin_function_name(return_method, "return")?;
+        let return_method = self.named_native_in(Native::IteratorProtocolReturn, realm.unwrap_or(Value::NULL), realm, "return")?;
         self.set_builtin_value_named(prototype, "return", return_method)?;
         Ok(())
     }
@@ -373,8 +370,7 @@ impl Vm {
             ("zip", Native::IteratorZip),
             ("zipKeyed", Native::IteratorZipKeyed),
         ] {
-            let method = self.native_in(native, realm.unwrap_or(Value::NULL), realm);
-            self.set_builtin_function_name(method, name)?;
+            let method = self.named_native_in(native, realm.unwrap_or(Value::NULL), realm, name)?;
             self.set_builtin_value_named(constructor, name, method)?;
         }
         self.set_iterator_global(global, constructor)

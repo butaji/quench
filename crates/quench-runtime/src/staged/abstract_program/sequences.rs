@@ -261,7 +261,7 @@ impl Scan<'_> {
         if self.index != self.seq.creator
             || target == self.index
             || pc + 1 != self.body.before.len()
-            || !blocks.targets[blocks.block_of[pc]].is_empty()
+            || !blocks.targets(blocks.block_of[pc]).is_empty()
             || uses.transfer.is_some()
         {
             return None;

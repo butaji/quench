@@ -310,6 +310,15 @@ impl Abstract {
         read
     }
 
+    /// Bounds and sealed storage use the same guest key for physical slot zero.
+    pub(super) fn element_origin(&self, site: Site) -> super::encodings::Origin {
+        use super::encodings::Origin;
+        match self.allocation(site) {
+            Allocation::Array { one_based: true, .. } | Allocation::ArrayOf { one_based: true, .. } => Origin::One,
+            _ => Origin::Zero,
+        }
+    }
+
     /// A key is present only if every possible receiver covers its entire range.
     /// Receivers can have different origins even when their lengths agree.
     #[cfg_attr(not(stencil_build), cold, inline(never))]
@@ -324,10 +333,7 @@ impl Abstract {
             let site = self.sites(base.value)[index];
             // Stores also consume the bounds proof without reading a cell.
             self.watch(Location::Structure(site));
-            let first = match self.allocation(site) {
-                Allocation::Array { one_based, .. } | Allocation::ArrayOf { one_based, .. } => i64::from(one_based),
-                _ => 0,
-            };
+            let first = self.element_origin(site).base() as i64;
             self.dense_at(site).is_some_and(|length| {
                 range.min >= first && range.max < first + i64::from(length)
             })

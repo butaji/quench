@@ -212,13 +212,27 @@ fn entry_element(kind: u8) -> u8 {
     TYPED_STORE_ROW + stored as u8
 }
 
-/// Value comparisons share the same pinned ordering proof as jumps.
+/// Bind the destination and source representations before emitting a heap operation.
 fn heap_residual(code: library::HeapCode) -> library::HeapCode {
     use library::*;
     let (kind, entry, dst, a, b) = code;
     if entry {
         return (entry_element(kind), entry, dst, a, b);
     }
+    match kind {
+        // A reference cannot land in a numeric place. Both allocations
+        // leave before touching the cursor or any operand.
+        EMPTY_ARRAY_ROW | EMPTY_OBJECT_ROW if number_source(dst) =>
+            (EMPTY_OBJECT_ROW, entry, MEMINT, a, b),
+        // An Int32 is neither null nor undefined.
+        STAGED_COERCIBLE if int_source(a) => (kind, entry, dst, PIN, b),
+        _ => relation_residual(code),
+    }
+}
+
+fn relation_residual(code: library::HeapCode) -> library::HeapCode {
+    use library::*;
+    let (kind, entry, dst, a, b) = code;
     if matches!(kind, STAGED_RELVAL_GT | STAGED_RELVAL_GE) && reversible_pins(a, b) {
         let less = if kind == STAGED_RELVAL_GT { STAGED_RELVAL_LT } else { STAGED_RELVAL_LE };
         return (less, entry, dst, b, a);

@@ -16,7 +16,7 @@ use super::program_set::ProgramSet;
 use super::solved_fold::{RowAt, fold_backward};
 use super::NumberOperation;
 use crate::bitset::{BitRows, BitSet, words_contain};
-use crate::bytecode::{ControlEdge, Operand, Register, Successors, WideInstruction};
+use crate::bytecode::{Operand, Register, Successors, WideInstruction};
 use crate::compile::aot_facts::Blocks;
 use quench_facts::held::Minted;
 use quench_rows::RowRef;
@@ -257,7 +257,7 @@ fn handled(set: &ProgramSet<'_>, body: &Solved) -> bool {
     let code: Vec<WideInstruction> = function.instructions().collect();
     let successors = Successors::of(function, &code);
     let blocks = Blocks::of(&successors, code.len());
-    blocks.kinds.iter().flatten().any(|kind| *kind == ControlEdge::Handler)
+    blocks.catch_count() != 0
 }
 
 /// The fold's state: the demands so far, and whether the sweep that ran last moved any of them (`changed`, which

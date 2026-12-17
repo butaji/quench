@@ -210,7 +210,7 @@ impl Uses {
     ) -> Option<()> {
         let (index, at) = self.store?;
         let source = s.bodies[owner as usize].as_ref()?;
-        if source.blocks.block_of[at] != 0 || source.blocks.targets.iter().any(|edges| edges.contains(&0))
+        if source.blocks.block_of[at] != 0 || source.blocks.successors().any(|edges| edges.contains(&0))
             || self.locals.iter().any(|&(id, pc)| id != index || pc <= at)
         {
             return None;
@@ -265,7 +265,7 @@ impl Parameter {
         let source = s.bodies[self.owner as usize].as_ref()?;
         let body = s.solved[index].as_mut()?;
         if !matches!(rep_of_slot(stage, self.value).ok()??, ClosedRep::Int32 | ClosedRep::Float64 | ClosedRep::Byte | ClosedRep::Word)
-            || source.blocks.targets.iter().any(|edges| edges.contains(&0))
+            || source.blocks.successors().any(|edges| edges.contains(&0))
             || source.blocks.block_of[end] != 0
         {
             return None;

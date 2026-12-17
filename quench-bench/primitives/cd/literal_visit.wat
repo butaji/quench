@@ -1,0 +1,10 @@
+(module
+  (memory 1)
+  (func $consume (param i32 i32) (result i32)
+    (i32.add (local.get 0) (local.get 1)))
+  (func $run (param $n i32) (result i32)
+    (i32.store (i32.const 0) (i32.const 7))
+    (i32.store (i32.const 4) (local.get $n))
+    (call $consume (i32.load (i32.const 0)) (i32.load (i32.const 4))))
+  (func (export "reduce") (param $arg i32) (result i32)
+    (call $run (select (i32.const 19) (i32.const 17) (local.get $arg)))))

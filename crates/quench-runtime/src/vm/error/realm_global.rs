@@ -167,10 +167,8 @@ impl Vm {
         self.set_builtin_value_named(global, "Set", set)?;
         let shadow_realm = self.native_in(Native::ShadowRealm, global, Some(global));
         self.install_shadow_realm_for_realm(program, global, shadow_realm, object_prototype)?;
-        let proxy = self.native_in(Native::Proxy, global, Some(global));
-        self.set_builtin_function_name(proxy, "Proxy")?;
-        let revocable = self.native_in(Native::ProxyRevocable, global, Some(global));
-        self.set_builtin_function_name(revocable, "revocable")?;
+        let proxy = self.named_native_in(Native::Proxy, global, Some(global), "Proxy")?;
+        let revocable = self.named_native_in(Native::ProxyRevocable, global, Some(global), "revocable")?;
         self.set_builtin_value_named(proxy, "revocable", revocable)?;
         self.set_builtin_value_named(global, "Proxy", proxy)?;
         Ok((set, set_prototype))
@@ -225,8 +223,7 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let object = self.native_in(Native::Object, global, Some(global));
-        self.set_builtin_function_name(object, "Object")?;
+        let object = self.named_native_in(Native::Object, global, Some(global), "Object")?;
         self.set_named(program, object, "prototype", object_prototype)?;
         self.set_builtin_value_named(object_prototype, "constructor", object)?;
         let prototype_atom = self.prototype_atom();
@@ -281,8 +278,7 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<(), JsError> {
         let regexp = self.native_in(Native::RegExp, global, Some(global));
-        let regexp_escape = self.native_in(Native::RegExpEscape, global, Some(global));
-        self.set_builtin_function_name(regexp_escape, "escape")?;
+        let regexp_escape = self.named_native_in(Native::RegExpEscape, global, Some(global), "escape")?;
         self.set_builtin_value_named(regexp, "escape", regexp_escape)?;
         let regexp_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_regexp_intrinsics(global, regexp, regexp_prototype)?;
@@ -371,8 +367,7 @@ impl Vm {
         self.set_builtin_value_named(realm_error_prototype, "name", realm_error_name)?;
         let realm_empty_message = self.heap.alloc_string("".into());
         self.set_builtin_value_named(realm_error_prototype, "message", realm_empty_message)?;
-        let realm_is_error = self.native_in(Native::ErrorIsError, global, Some(global));
-        self.set_builtin_function_name(realm_is_error, "isError")?;
+        let realm_is_error = self.named_native_in(Native::ErrorIsError, global, Some(global), "isError")?;
         self.set_builtin_value_named(realm_error_constructor, "isError", realm_is_error)?;
         self.set_builtin_function_name(realm_error_constructor, "Error")?;
         self.set_builtin_value_named(global, "Error", realm_error_constructor)?;
@@ -398,8 +393,7 @@ impl Vm {
             if matches!(native, Native::Error | Native::TypeError) {
                 continue;
             }
-            let constructor = self.native_in(native, global, Some(global));
-            self.set_builtin_function_name(constructor, name)?;
+            let constructor = self.named_native_in(native, global, Some(global), name)?;
             let prototype = self
                 .heap
                 .alloc_object(Self::empty_object(realm_error_prototype));

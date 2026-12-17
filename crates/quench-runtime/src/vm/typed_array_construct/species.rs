@@ -38,9 +38,12 @@ impl Vm {
         prototype: Value,
         realm: Value,
     ) -> Result<(), JsError> {
-        let to_string_tag =
-            self.native_in(Native::TypedArrayToStringTag, Value::NULL, Some(realm));
-        self.set_builtin_function_name(to_string_tag, "get [Symbol.toStringTag]")?;
+        let to_string_tag = self.named_native_in(
+            Native::TypedArrayToStringTag,
+            Value::NULL,
+            Some(realm),
+            "get [Symbol.toStringTag]",
+        )?;
         let tag_symbol = self
             .well_known_symbols
             .get(WellKnownSymbol::ToStringTag)

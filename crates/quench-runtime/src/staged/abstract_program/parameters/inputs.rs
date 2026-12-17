@@ -28,7 +28,7 @@ pub(super) fn place(
     let Some(source) = &s.bodies[body.source as usize] else {
         return;
     };
-    if !body.caught.is_empty() || source.blocks.targets.iter().any(|edges| edges.contains(&0)) {
+    if !body.caught.is_empty() || source.blocks.successors().any(|edges| edges.contains(&0)) {
         return;
     }
     // The first block dominates all reachable uses and cannot repeat.

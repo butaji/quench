@@ -54,8 +54,7 @@ impl Vm {
                 IMPORT_VALUE_LENGTH,
             ),
         ] {
-            let method = self.native_in(native, Value::NULL, Some(global));
-            self.set_builtin_function_name(method, name)?;
+            let method = self.named_native_in(native, Value::NULL, Some(global), name)?;
             self.set_builtin_function_length(method, length)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
