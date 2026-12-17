@@ -39,7 +39,7 @@ impl<H: Host> EntryRuntime<H> {
         teardown: Teardown,
         run: impl FnOnce(&mut Runtime<H>, &crate::WasmInstance) -> Result<R, JsError>,
     ) -> Result<R, JsError> {
-        Self::with(|| Runtime::new(host), mode, memory, teardown, |runtime| {
+        Self::with(|| Runtime::new_bare(host), mode, memory, teardown, |runtime| {
             let instance = FirstRealm(&mut runtime.vm).instantiate(module)?;
             crate::host::phase_end(crate::host::PhaseEnd::EntryCompiled);
             run(runtime, &instance)
@@ -58,8 +58,7 @@ impl<H: Host> EntryRuntime<H> {
     ) -> Result<R, E> {
         Self::with(|| Runtime::new(host), mode, memory, teardown, |runtime| {
             let program = Rc::new(prepare(runtime.host_mut())?);
-            let execution = FirstRealm(&mut runtime.vm)
-                .run(program.clone(), RealmScope::Complete, false);
+            let execution = FirstRealm(&mut runtime.vm).run_deferred(&program);
             finish(runtime, &program, execution)
         })
     }
@@ -79,13 +78,18 @@ impl<H: Host> EntryRuntime<H> {
 }
 
 impl<'a> FirstRealm<'a> {
-    fn run(self, program: Rc<ResidualProgram>, scope: RealmScope, drain: bool) -> Result<(), JsError> {
-        self.installed(&program, scope)?.run_main(&program, drain).map(drop)
+    /// A module is the prepared entry itself. Its compilation precedes realm installation,
+    /// so both are complete here. A script can be a host bootstrap that compiles its own
+    /// entry and signals the boundary during installation.
+    fn run_deferred(self, program: &Rc<ResidualProgram>) -> Result<(), JsError> {
+        let vm = self.installed(program, RealmScope::Complete)?;
+        if program.is_module() {
+            crate::host::phase_end(crate::host::PhaseEnd::EntryCompiled);
+        }
+        vm.run_main(program, false).map(drop)
     }
 
-    /// Runs a compiled entry: with its realm installed, the entry's compilation and boot are
-    /// over and its run begins. A deferred entry's host builds and compiles its own entry
-    /// inside `run`, and ends those phases itself.
+    /// Runs an entry whose compilation and boot are over when its realm is installed.
     fn run_entry(self, program: Rc<ResidualProgram>, scope: RealmScope, drain: bool) -> Result<(), JsError> {
         let vm = self.installed(&program, scope)?;
         crate::host::phase_end(crate::host::PhaseEnd::EntryCompiled);

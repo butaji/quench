@@ -51,6 +51,24 @@ fn import_memory(cx: *mut LaneContext, memory: MemoryView) -> Option<Option<Valu
     }
 }
 
+/// Whether a resolved target activates across programs as an import without bypassing a tier prologue.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn target_activates_import(
+    cx: *mut LaneContext,
+    vm: &Vm,
+    target: &ScriptCallTarget,
+    argc: u16,
+) -> bool {
+    // SAFETY: `cx` is the running lane's context and non-null `target.view` outlives its program.
+    target.program() != unsafe { (*cx).program }
+        && target.entry.activates_across()
+        && !target.view.is_null()
+        && !super::super::inlined_views::prologue_claimed(unsafe { &*target.view })
+        && !target.forwards()
+        && (argc <= target.params || target.drops_extra_arguments())
+        && activation_room_in_lane(vm, target)
+}
+
 /// The cross-program target an import's activation enters, where the lane may activate it with
 /// `argc` arguments: a JavaScript callee of another program that activates across.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -68,15 +86,7 @@ fn import_activation_target(
         Some(entry) => unsafe { *entry },
         None => vm.resolve_script_call_target(unsafe { &*(*cx).code }, callee)?,
     };
-    if target.program() == unsafe { (*cx).program }
-        || !target.entry.activates_across()
-        || target.forwards()
-        || !(argc <= target.params || target.drops_extra_arguments())
-        || !activation_room_in_lane(vm, &target)
-    {
-        return None;
-    }
-    Some(target)
+    target_activates_import(cx, vm, &target, argc).then_some(target)
 }
 
 /// The activation of the import `plan`'s callee with the window's arguments converted, where the lane may

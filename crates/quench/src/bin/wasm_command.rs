@@ -26,7 +26,8 @@ fn run(flags: &[String], export: &str, args: &[String]) -> Result<ExitCode, Stri
         ExecutionMode::Compiled => MemoryPolicy::Throughput,
         _ => MemoryPolicy::MemoryFirst,
     };
-    let module = load(path)?;
+    quench::shared_run::select_memory_policy_for(memory);
+    let module = load(path, mode)?;
     let (entry, parameters) = arguments(&module, export, values)?;
     let result = EntryRuntime::with_wasm_module(
         SystemHost,
@@ -84,7 +85,7 @@ fn print_result(result: Option<WasmValue>) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn load(path: &str) -> Result<WasmModule, String> {
+fn load(path: &str, mode: ExecutionMode) -> Result<WasmModule, String> {
     let bytes = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
     let engine = quench_wasm::Engine::new();
     let module = if path.ends_with(".wat") {
@@ -95,7 +96,7 @@ fn load(path: &str) -> Result<WasmModule, String> {
     }
     .map_err(|error| format!("{path}: {error}"))?;
     module
-        .lower_shared_module()
+        .lower_shared_module_for(mode)
         .map_err(|error| format!("{path}: {error}"))
 }
 

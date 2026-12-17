@@ -176,8 +176,8 @@ impl Units<'_> {
     pub(crate) fn text_hash(self) -> TextHash {
         match self {
             Units::Ascii(bytes) => ascii_hash(bytes),
-            Units::Latin1(bytes) if bytes.is_ascii() => ascii_hash(bytes),
-            Units::Latin1(bytes) => hash_units::<WIDE_UNITS_PER_WORD, _>(bytes),
+            Units::Latin1(bytes) => hash_ascii_bytes(bytes)
+                .unwrap_or_else(|| hash_units::<WIDE_UNITS_PER_WORD, _>(bytes)),
             Units::Wide(units) if units.iter().all(|unit| is_ascii_unit(*unit)) => {
                 ascii_hash(units)
             }
@@ -197,13 +197,47 @@ impl JsString {
     }
 }
 
-/// `Units::text_hash` of the UTF-16 form of `text`.
-pub(crate) fn str_text_hash(text: &str) -> TextHash {
-    if text.is_ascii() {
-        return ascii_hash(text.as_bytes());
+/// The canonical units and the hash computed from exactly those units.
+/// The borrowed run cannot outlive a temporary UTF-16 decoding.
+#[derive(Clone, Copy)]
+pub(in crate::vm) struct HashedUnits<'a> {
+    units: Units<'a>,
+    hash: TextHash,
+}
+
+impl<'a> HashedUnits<'a> {
+    pub(in crate::vm) fn new(units: Units<'a>) -> Self {
+        Self { units, hash: units.text_hash() }
     }
-    // Non-ASCII text has a non-ASCII unit, so it takes the wide hash.
-    hash_units::<WIDE_UNITS_PER_WORD, _>(&text.encode_utf16().collect::<Vec<_>>())
+
+    pub(in crate::vm) fn units(self) -> Units<'a> {
+        self.units
+    }
+
+    pub(in crate::vm) fn hash(self) -> TextHash {
+        self.hash
+    }
+
+    /// A host byte is its own UTF-16 unit exactly for ASCII. Test the
+    /// high bits while feeding the hash, including the zero-padded tail.
+    pub(in crate::vm) fn with_text<R>(text: &str, use_key: impl FnOnce(HashedUnits<'_>) -> R) -> R {
+        let bytes = text.as_bytes();
+        if let Some(hash) = hash_ascii_bytes(bytes) {
+            return use_key(HashedUnits { units: Units::Ascii(bytes), hash });
+        }
+        let wide: Vec<_> = text.encode_utf16().collect();
+        let hash = hash_units::<WIDE_UNITS_PER_WORD, _>(&wide);
+        use_key(HashedUnits { units: Units::Wide(&wide), hash })
+    }
+}
+
+pub(crate) fn str_text_hash(text: &str) -> TextHash {
+    HashedUnits::with_text(text, |key| key.hash())
+}
+
+fn hash_ascii_bytes(bytes: &[u8]) -> Option<TextHash> {
+    const HIGH_BITS: u64 = u64::from_le_bytes([0x80; ASCII_BYTES_PER_WORD]);
+    hash_words::<ASCII_BYTES_PER_WORD, _>(bytes, |word| word & HIGH_BITS == 0)
 }
 
 /// The 64-bit table hash of a text hash: hashbrown picks buckets from the low bits and tags
@@ -258,6 +292,13 @@ fn text_hasher(len: usize) -> rustc_hash::FxHasher {
 /// The storage type supplies the units. The proven alphabet chooses the lane
 /// width. ASCII pads its last word, Latin-1 and UTF-16 emit each tail unit.
 fn hash_units<const LANES: usize, T: Copy + Into<u16>>(units: &[T]) -> TextHash {
+    hash_words::<LANES, _>(units, |_| true).expect("all words accepted")
+}
+
+fn hash_words<const LANES: usize, T: Copy + Into<u16>>(
+    units: &[T],
+    accept: impl Fn(u64) -> bool,
+) -> Option<TextHash> {
     const { assert!(LANES == ASCII_BYTES_PER_WORD || LANES == WIDE_UNITS_PER_WORD) };
     let bits = const { u64::BITS as usize / LANES };
     let mut hasher = text_hasher(units.len());
@@ -265,21 +306,45 @@ fn hash_units<const LANES: usize, T: Copy + Into<u16>>(units: &[T]) -> TextHash 
     let pack = |part: &[T]| {
         part.iter().rev().fold(0u64, |word, &unit| (word << bits) | u64::from(unit.into()))
     };
+    let mut feed = |word| {
+        if !accept(word) {
+            return None;
+        }
+        hasher.write_u64(word);
+        Some(())
+    };
     for word in words {
-        hasher.write_u64(pack(word));
+        feed(pack(word))?;
     }
     if LANES == ASCII_BYTES_PER_WORD {
         if !rest.is_empty() {
-            hasher.write_u64(pack(rest));
+            feed(pack(rest))?;
         }
     } else {
         rest.iter().for_each(|unit| hasher.write_u16((*unit).into()));
     }
-    fold(hasher.finish())
+    Some(fold(hasher.finish()))
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn host_key_preserves_units_and_hash_in_every_byte_lane() {
+        for prefix in 0..=2 * super::ASCII_BYTES_PER_WORD {
+            for suffix in 0..super::ASCII_BYTES_PER_WORD {
+                for middle in ["", "\0", "\u{7f}", "\u{80}", "é", "λ", "😀"] {
+                    let text = format!("{}{}{}", "a".repeat(prefix), middle, "z".repeat(suffix));
+                    let wide: Vec<_> = text.encode_utf16().collect();
+                    super::HashedUnits::with_text(&text, |key| {
+                        assert!(key.units() == super::Units::Wide(&wide));
+                        assert_eq!(key.hash(), super::Units::Wide(&wide).text_hash());
+                        assert_eq!(matches!(key.units(), super::Units::Ascii(_)), text.is_ascii());
+                    });
+                }
+            }
+        }
+    }
+
     /// ASCII text hashes as its UTF-16 units and its inline form do, at every inline length.
     #[test]
     fn ascii_and_wide_hashes_agree() {

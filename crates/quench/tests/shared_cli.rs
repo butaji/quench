@@ -972,6 +972,59 @@ fn float_literals_preserve_subtype_across_join() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn capacity_guard_requires_the_same_unmodified_child() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guard-mutations");
+    std::fs::create_dir_all(&root).unwrap();
+    let source = include_str!("../../../quench-bench/primitives/cd/guard_order.lua");
+    let insert = |body: &str| source.replace("then return", &format!("then {body} return"));
+    check_source_images(&root, [
+        ("reverse.lua", source.replace("v.storage.n < v.last", "v.last > v.storage.n"), ["24", "26"], true),
+        ("replace.lua", insert("v.storage = alloc(16);"), ["24", "32"], true),
+        ("alias.lua", insert("local a = v.storage; a.n = 17;"), ["24", "34"], false),
+    ]);
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn counted_initialization_preserves_observable_builder_calls() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("init-counter-effects");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+    let lua = include_str!("../../../quench-bench/primitives/cd/init_counter.lua");
+    let js = include_str!("../../../quench-bench/primitives/cd/init_counter.js");
+    let expected = ["0", "10\n18000"];
+    check_source_images(&root, [
+        ("effect.lua", lua.replace("local t = {}", "print(n); local t = {}"), expected, false),
+        ("effect.js", js.replace("const t = {};", "console.log(n); const t = {};"), expected, false),
+    ]);
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn counted_updates_survive_private_builder_initialization() {
+    check_scalar_images(
+        "init-counter",
+        include_bytes!("../../../quench-bench/primitives/cd/init_counter.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/init_counter.lua"),
+        include_str!("../../../quench-bench/primitives/cd/init_counter.wat"),
+        &[(&[], "0", "0\n"), (&["run"], "18000", "18000\n"), (&["run", "alt"], "9", "9\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn capacity_guard_keeps_the_left_operand_bound() {
+    check_scalar_images(
+        "guard-order",
+        include_bytes!("../../../quench-bench/primitives/cd/guard_order.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/guard_order.lua"),
+        include_str!("../../../quench-bench/primitives/cd/guard_order.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn last_element_store_preserves_earlier_literal_slots() {
     check_scalar_images(
         "literal-update",

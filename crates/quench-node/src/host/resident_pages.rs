@@ -59,7 +59,7 @@ pub fn release_read_only_pages_at_start() {
 /// share of the resident set (`file_pages_weigh`), which a paced release does not need: at
 /// its pace the refaults stay bounded however large the heap.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn release_read_only_pages_weighed(weighed: bool) {
+pub(super) fn release_read_only_pages_weighed(weighed: bool) {
     record_release();
     NEW_HIGH.released_now();
     if weighed && !file_pages_weigh() {

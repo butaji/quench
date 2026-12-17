@@ -2,6 +2,35 @@
 
 /// The `process` members defined on first access (`processSurfaceInitialize`).
 pub(crate) const LAZY_MEMBERS: &[&str] = &[
+    // Installed by `process_shared_vm::install_lazy_members`.
+    "exitCode",
+    "uptime",
+    "exit",
+    "reallyExit",
+    "nextTick",
+    "cwd",
+    "chdir",
+    "getuid",
+    "geteuid",
+    "getgid",
+    "getegid",
+    "umask",
+    "dlopen",
+    "getgroups",
+    "setuid",
+    "seteuid",
+    "setgid",
+    "setegid",
+    "setgroups",
+    "initgroups",
+    "hrtime",
+    "_kill",
+    "_rawDebug",
+    "_getActiveHandles",
+    "binding",
+    "setUncaughtExceptionCaptureCallback",
+    "hasUncaughtExceptionCaptureCallback",
+    "addUncaughtExceptionCaptureCallback",
     "getActiveResourcesInfo",
     "_getActiveRequests",
     "availableMemory",
@@ -73,7 +102,6 @@ pub(crate) fn initialize(c: &mut Context<'_>) -> Result<(), RootedError> {
     }
     apply_disable_proto(c, global)?;
     default_tag(c, global, process)?;
-    inherit_event_emitter(c, global, process)?;
     default_kill(c, process)?;
     // `execArgv` and `argv0` are the process identity's (`process_shared_vm::install_identity`).
     ensure_features(c, process)?;
@@ -123,19 +151,6 @@ fn default_tag(c: &mut Context<'_>, global: RootId, process: RootId) -> Result<(
     if !c.truthy_rooted(tag)? {
         let name = c.string_rooted("process");
         c.set_property_rooted(process, tag_key, name, process)?;
-    }
-    Ok(())
-}
-
-fn inherit_event_emitter(
-    c: &mut Context<'_>,
-    global: RootId,
-    process: RootId,
-) -> Result<(), RootedError> {
-    let emitter = get(c, global, "__nodeEventEmitter")?;
-    if c.is_object_rooted(emitter)? {
-        let emitter_prototype = get(c, emitter, "prototype")?;
-        super::process_prototype::inherit_emitter(c, process, emitter_prototype)?;
     }
     Ok(())
 }

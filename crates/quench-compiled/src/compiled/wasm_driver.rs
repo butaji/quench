@@ -199,6 +199,7 @@ impl Vm {
             // Their records' addresses name private-name sites' entries (`PrivateSiteHomes`).
             self.private.site_homes.clear();
         }
+        self.host.before_native_compilation();
         let started = jit_diagnostics_enabled().then(quench_runtime::clock::host_instant);
         let compiled = self
             .wasm_module_unit(program, jit_root_override(), false)
@@ -220,6 +221,7 @@ impl Vm {
             );
         }
         self.programs.set_compiled(program, compiled);
+        self.host.after_native_compilation();
     }
 
     /// Makes the root compile of function `id` of Wasm module `program` and installs it; whether
@@ -227,6 +229,7 @@ impl Vm {
     fn compile_wasm_root(&mut self, program: ProgramId, env: Value, id: u32) -> bool {
         #[cfg(feature = "jit")]
         {
+            self.host.before_native_compilation();
             let tier = self
                 .wasm_module_unit(program, Some(id as usize), false)
                 .and_then(|unit| {
@@ -239,7 +242,9 @@ impl Vm {
                     )
                 })
                 .map(Rc::new);
-            tier.is_some_and(|tier| self.programs.install_wasm_tier(program, id, tier))
+            let installed = tier.is_some_and(|tier| self.programs.install_wasm_tier(program, id, tier));
+            self.host.after_native_compilation();
+            installed
         }
         #[cfg(not(feature = "jit"))]
         {

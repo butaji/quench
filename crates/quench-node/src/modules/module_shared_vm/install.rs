@@ -90,8 +90,19 @@ pub(super) fn install_builtin_names(
     set(context, module, "isBuiltin", is_builtin)
 }
 
-/// `createRequire`, `_nodeModulePaths`, `globalPaths`, `runMain` and `_stat`.
-pub(super) fn install_module_loader(
+/// `globalPaths` and `runMain`, which the entry run reads: the eager part of the loader.
+pub(super) fn install_global_run_main(
+    context: &mut NativeContext<'_>,
+    module: RootId,
+) -> Result<(), RootedError> {
+    install_global_paths(context, module)?;
+    let run_main = context.host_function(operation!("moduleRunMain"))?;
+    set(context, module, "runMain", run_main)
+}
+
+/// `createRequire`, `_nodeModulePaths` and `_stat`: the loader's functions a run reads only
+/// when a program names them (`surface::define_deferred`).
+pub(super) fn install_loader_functions(
     context: &mut NativeContext<'_>,
     module: RootId,
 ) -> Result<(), RootedError> {
@@ -101,9 +112,6 @@ pub(super) fn install_module_loader(
     let stat = context.host_function(operation!("fsBindingInternalModuleStat",))?;
     set(context, module, "createRequire", create_require)?;
     set(context, module, "_nodeModulePaths", paths)?;
-    install_global_paths(context, module)?;
-    let run_main = context.host_function(operation!("moduleRunMain"))?;
-    set(context, module, "runMain", run_main)?;
     set(context, module, "_stat", stat)
 }
 

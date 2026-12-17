@@ -227,7 +227,7 @@ fn install_regexp(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError>
 }
 
 fn install_typed_memory(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError> {
-    vm.install_array_buffer(program)?;
+    vm.install_array_buffer()?;
     vm.install_typed_array(program)?;
     vm.install_lazy_builtin_namespace(program, "DataView", Native::DataViewInitialize)?;
     vm.install_lazy_builtin_namespace(program, "Atomics", Native::AtomicsInitialize)
@@ -282,7 +282,7 @@ impl Vm {
             self.install_collection_family_symbols()?;
         }
         if self.builtins.typed_memory.is_some() {
-            self.install_typed_array_iterator_symbol(program)?;
+            self.install_typed_array_iterator_symbol(program, self.proto.typed_array)?;
             let native_typed_array = self.native_value(Native::TypedArray);
             self.install_typed_array_species(
                 native_typed_array,

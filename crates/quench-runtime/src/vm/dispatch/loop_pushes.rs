@@ -107,22 +107,23 @@ impl Vm {
         self.finish_in_loop_push(caller_program, pushed, destination, completion)
     }
 
-    /// Binds `new_target`'s construction target (`set_construct_target`) while `push` pushes the callee's frame; a
-    /// call (`None`) leaves the target as it is.
+    /// Binds `new_target`'s construction target while `push` pushes the callee's frame; a call (`None`) leaves the
+    /// target as it is. The push consumes the target in the activation (`take_construction_target`) before any
+    /// guest code or cached lane call can run, so no cached call can see it pending: the window needs no call
+    /// refusal (`refresh_call_refusal`), whose start retires every resolved call link.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn with_construction_target<T>(
         &mut self,
         new_target: Option<Value>,
         callee: Value,
         push: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        let constructs = new_target.is_some();
-        if let Some(new_target) = new_target {
-            self.set_construct_target(Some(ConstructionTarget { callee, new_target }));
-        }
+        let Some(new_target) = new_target else {
+            return push(self);
+        };
+        self.call.construct_target = Some(ConstructionTarget { callee, new_target });
         let pushed = push(self);
-        if constructs {
-            self.set_construct_target(None);
-        }
+        self.set_construct_target(None);
         pushed
     }
 

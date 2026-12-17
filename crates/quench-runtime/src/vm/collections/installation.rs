@@ -136,29 +136,11 @@ impl Vm {
             .builtin_prototypes
             .insert((global, Native::Map), map_proto);
         self.set_builtin_value_named(map_proto, "constructor", map)?;
-        self.install_size_accessor(program, map_proto, Native::MapSizeGetter)?;
+        self.install_native_getter(map_proto, "size", Native::MapSizeGetter, None)?;
         self.set_frozen_prototype(map, map_proto)?;
         self.set_builtin_function_name(map, "Map")?;
         self.set_builtin_named(program, map, "groupBy", Native::MapGroupBy)?;
         Ok(map_proto)
-    }
-
-    /// Installs the `size` accessor of a keyed collection prototype, whose getter is `getter`.
-    fn install_size_accessor(
-        &mut self,
-        program: &ResidualProgram,
-        prototype: Value,
-        getter: Native,
-    ) -> Result<(), JsError> {
-        let size_getter = self.named_native_in(getter, Value::NULL, None, "get size")?;
-        self.set_named(program, prototype, "size", size_getter)?;
-        let size_atom = self.intern_atom("size");
-        self.set_property_attributes(
-            prototype,
-            PropertyKey::string(size_atom),
-            PropertyAttributes::builtin_accessor(Some(size_getter), None),
-        );
-        Ok(())
     }
 
     pub(in crate::vm) fn install_set_prototype(
@@ -173,7 +155,7 @@ impl Vm {
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Set), set_proto);
-        self.install_size_accessor(program, set_proto, Native::SetSizeGetter)?;
+        self.install_native_getter(set_proto, "size", Native::SetSizeGetter, None)?;
         self.install_native_rows(program, set_proto, Holder::SetPrototype)?;
         let values = self.native_value(Native::SetValues);
         self.set_builtin_value_named(set_proto, "keys", values)?;

@@ -46,9 +46,27 @@ impl Vm {
         self.set_property_with_attributes(object, atom, function, PropertyAttributes::BUILTIN)
     }
 
+    /// A fresh prototype's declared getter never has an intermediate data
+    /// slot. Bind its function exactly as a method, then publish the accessor.
+    pub(in crate::vm) fn install_native_getter(
+        &mut self,
+        prototype: Value,
+        name: &str,
+        native: Native,
+        binding: Option<(Value, Value)>,
+    ) -> Result<(), JsError> {
+        let (_, getter) = self.prepare_native_method(&format!("get {name}"), native, binding)?;
+        let key = PropertyKey::string(self.intern_atom(name));
+        self.create_shape_accessor_property(
+            prototype,
+            key,
+            PropertyAttributes::builtin_accessor(Some(getter), None),
+        )
+    }
+
     /// Resolve identity and name once, before either publishing to a live
     /// object or adding the value to an unpublished record.
-    pub(super) fn prepare_native_method(
+    pub(in crate::vm) fn prepare_native_method(
         &mut self,
         name: &str,
         native: Native,

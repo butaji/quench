@@ -23,7 +23,7 @@ fn fixed_transfers_match_the_general_uses() {
                     let no_methods: &[MethodSite] = &[];
                     assert_eq!(
                         uses(instruction, no_methods, &[], &[]),
-                        general_uses(instruction, no_methods, &[], &[]),
+                        general_uses::<RegisterSet>(instruction, no_methods, &[], &[]),
                         "{op:?} {a} {b} {c}"
                     );
                     checked += 1;
@@ -45,7 +45,7 @@ fn register_ranges_are_their_registers_bits() {
                     mask | register_bit(Register::from_raw(register))
                 });
             assert_eq!(
-                range(Register::from_raw(base), count),
+                RegisterSet::window(Register::from_raw(base), count),
                 expected,
                 "base {base} count {count}"
             );

@@ -1,0 +1,27 @@
+(module
+  (memory 1)
+  (func $new (result i32)
+    (i32.store (i32.const 4) (i32.const 0))
+    (i32.store (i32.const 8) (i32.const 1))
+    (i32.store (i32.const 12) (i32.const 1))
+    (i32.const 4))
+  (func $advance (param $this i32)
+    (if (i32.eqz (i32.load (local.get $this)))
+      (then
+        (i32.store offset=12 (local.get $this) (i32.const 10))
+        (i32.store (local.get $this) (i32.const 16))))
+    (i32.store offset=8 (local.get $this)
+      (i32.add (i32.load offset=8 (local.get $this)) (i32.const 1))))
+  (func $size (param $this i32) (result i32)
+    (i32.sub (i32.load offset=8 (local.get $this))
+             (i32.load offset=4 (local.get $this))))
+  (func (export "reduce") (param $n i32) (result i32)
+    (local $v i32)
+    (local.set $v (call $new))
+    (block $done
+      (loop $next
+        (br_if $done (i32.eqz (local.get $n)))
+        (call $advance (local.get $v))
+        (local.set $n (i32.sub (local.get $n) (i32.const 1)))
+        (br $next)))
+    (call $size (local.get $v))))
