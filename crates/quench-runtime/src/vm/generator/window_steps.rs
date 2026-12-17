@@ -102,6 +102,8 @@ impl Vm {
         let frame = unsafe { &mut *frame };
         self.park_frame(frame, pc, depth);
         let record = frame.resuming_generator;
+        // The parked registers are the generator's edges again, written in place: its barrier.
+        self.heap.write_barrier(generator);
         debug_assert!(
             self.generator_record_mut(generator)
                 .is_some_and(|found| std::ptr::eq(found, record))
@@ -140,6 +142,8 @@ impl Vm {
     pub fn generator_record_mut(&mut self, generator: Value) -> Option<&mut GeneratorRecord> {
         let (last, epoch, record) = self.lane_stack.last_generator[0];
         if last == generator && epoch == self.heap.collection_epoch() {
+            // The record's frame is the generator's edges: a write to it passes its barrier.
+            self.heap.write_barrier(generator);
             // SAFETY: the record is boxed, never replaced, and freed only by a collection.
             return Some(unsafe { &mut *record });
         }
