@@ -16,7 +16,7 @@ use path::Path;
 /// The intermediate child disappears with its consumer. A scalar
 /// lookup instead reuses the input that initialized the field.
 pub(in crate::staged) enum CopyEffect {
-    Child { pc: usize, store: Store },
+    Child { pc: usize, consumer: usize, store: Store },
     Owner(Store),
     Payload { make: usize, input: Register },
     Bound { pc: usize, input: Register, atom: Atom },

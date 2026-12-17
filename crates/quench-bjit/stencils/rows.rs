@@ -149,7 +149,11 @@ modules!(places, places_proof, stage);
 mod numeric;
 
 #[cfg(stencil_family = "element")]
-modules!(element_rows, places_heap, places_view);
+modules!(places_heap, places_view);
+#[cfg(stencil_family = "element_read")]
+mod element_rows;
+#[cfg(stencil_family = "element_store")]
+mod element_store_rows;
 #[cfg(stencil_family = "array")]
 mod array_rows;
 

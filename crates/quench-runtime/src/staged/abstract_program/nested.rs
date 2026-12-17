@@ -180,9 +180,9 @@ impl super::reaching::Forward {
                 use super::CopyEffect;
                 // Validate every intermediate before retiring any lookup.
                 for read in &reads {
-                    if let CopyEffect::Child { pc, .. } = *read {
+                    if let CopyEffect::Child { pc, consumer, .. } = *read {
                         let temp = source.code[pc].defined_register()?;
-                        if !source.dead_at(program, body.source, pc + READ_PAIR, temp) { return None }
+                        if !source.dead_at(program, body.source, consumer + 1, temp) { return None }
                     }
                 }
                 if let Some(CopyEffect::Payload { make, input }) = reads.last() {
@@ -191,7 +191,7 @@ impl super::reaching::Forward {
                         || readers.observers(site, ELEMENTS).next().is_some() { return None }
                     let mut publication = None;
                     for read in &reads {
-                        if let CopyEffect::Child { pc, store } = *read {
+                        if let CopyEffect::Child { pc, store, .. } = *read {
                             if !readers.sole_read(store.site, store.dependency(), (at.0, pc)) { return None }
                             publication = Some(store.pc);
                         }
@@ -214,7 +214,7 @@ impl super::reaching::Forward {
                 row.effect = Some(effect);
                 for read in reads {
                     match read {
-                        CopyEffect::Child { pc, store } => {
+                        CopyEffect::Child { pc, store, .. } => {
                             readers.retire_lookup(stage, store.site, store.dependency(), (at.0, pc));
                             body.before[pc].as_mut()?.effect = Some(Effect::Virtual);
                         }
