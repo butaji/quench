@@ -10,8 +10,9 @@ use rustc_hash::FxHashMap;
 use crate::heap::Heap;
 use crate::kernel;
 use crate::residual::call::{Target, bind_args, call};
-use crate::residual::exec::{Exit, Func, Node, Operand, Program};
+use crate::residual::exec::{Exit, Func, Native, Node, Operand, Program};
 use crate::residual::regs;
+use crate::residual::seed::{self, Library};
 use crate::residual::row::row_node;
 use crate::trace;
 use crate::repr::word::Boxed;
@@ -78,8 +79,6 @@ pub struct Lifted {
     pub body: T,
 }
 
-/// The most term nodes a leaf definition's body may have to be printed inline.
-const LEAF_SIZE: usize = 160;
 /// The deepest nest of leaves printed inline into one another.
 const INLINE_DEPTH: usize = 6;
 
@@ -95,26 +94,26 @@ pub fn compile_program(store: &Store, heap: &mut Heap, t: T, jit: bool, leaves: 
 
 /// As [`compile_program`], with the register code of functions switched by `regs` (off under `QUENCH_DEV=closures`).
 pub fn compile_program_with(store: &Store, heap: &mut Heap, t: T, jit: bool, leaves: Leaves, regs: bool) -> Result<Program, String> {
+    compile_program_seeded(store, heap, t, jit, leaves, regs, None)
+}
+
+/// As [`compile_program_with`], with the library's compiled form `seed` (`seed::Library`) restored
+/// first: its functions keep their library indices, and a definition of the program with a library
+/// name takes that index.
+pub fn compile_program_seeded(store: &Store, heap: &mut Heap, t: T, jit: bool, leaves: Leaves, regs: bool, seed: Option<&Library>) -> Result<Program, String> {
     let forms = match store.items(t) {
         Some([head, rest @ ..]) if store.is(*head, "do") => rest.to_vec(),
         _ => vec![t],
     };
     let (main, defs) = forms.split_last().ok_or("empty residual")?;
     let mut p = Printer { store, heap, defs: FxHashMap::default(), leaves: FxHashMap::default(), inlining: Vec::new(), funcs: Vec::new(), constants: Vec::new(), lifted: Vec::new(), regs, lifts: regs::Lifts::default() };
-    p.definitions(defs, leaves)?;
-    let main_index = p.reserve();
-    let mut scope = Scope::default();
-    let body = p.expr(&mut scope, *main, true)?;
-    let regs = p.register_code(None, &[], *main);
-    let slots = regs.as_ref().map_or(scope.slots, |c| c.slots);
-    p.funcs[main_index as usize] = Some(Func { params: 0, variadic: false, captures: 0, slots, body, label: "main".into(), regs });
-    let native = crate::residual::attach_native(jit, store, defs, &p.defs, &mut p.funcs, &mut *p.heap, &mut p.constants, &p.lifted)?;
-    let funcs: Vec<Func> = p.funcs.into_iter().map(|f| f.ok_or("unprinted function")).collect::<Result<_, _>>()?;
-    if trace::on("residual") {
-        let coded = funcs.iter().filter(|f| f.regs.is_some()).count();
-        eprintln!("register code: {coded} functions, {} closures", funcs.len() - coded);
+    if let Some(lib) = seed {
+        p.seed(lib, leaves)?;
     }
-    Ok(Program { funcs, main: main_index, constants: p.constants, native })
+    p.definitions(defs, leaves)?;
+    let main_index = p.main(*main)?;
+    let native = crate::residual::attach_native(jit, store, defs, &p.defs, &mut p.funcs, &mut *p.heap, &mut p.constants, &p.lifted)?;
+    p.program(main_index, native)
 }
 
 fn slot(i: usize) -> Node {
@@ -162,7 +161,10 @@ impl Printer<'_> {
                 return Err(format!("not a definition: {}", crate::read::print(store, d)));
             };
             let name = store.as_sym(name).ok_or("definition name")?;
-            let index = self.reserve();
+            let index = match self.defs.get(&name) {
+                Some(&index) => index,
+                None => self.reserve(),
+            };
             self.defs.insert(name, index);
             bodies.push((name, f));
         }
@@ -182,30 +184,21 @@ impl Printer<'_> {
     /// Records `(define name (fn params body))` as a leaf when its body is small and makes no
     /// closure or continuation: such a call is printed inline.
     fn note_leaf(&mut self, name: Sym, f: T) {
-        let Some(&[_, params, body]) = self.store.items(f) else { return };
-        // A variadic leaf takes its arguments as a list: it is called, not inlined.
-        if self.store.as_sym(params).is_some() {
-            return;
-        }
-        let mut size = 0;
-        if self.is_leaf_body(body, &mut size) {
-            self.leaves.insert(name, (params, body));
+        if let Some(leaf) = seed::leaf_of(self.store, f) {
+            self.leaves.insert(name, leaf);
         }
     }
 
-    fn is_leaf_body(&self, t: T, size: &mut usize) -> bool {
-        *size += 1;
-        if *size > LEAF_SIZE {
-            return false;
+    /// The library's functions, restored: their indices, their names and (when inlining) leaves.
+    fn seed(&mut self, lib: &Library, leaves: Leaves) -> Result<(), String> {
+        self.funcs = seed::restore(self.store, &mut *self.heap, &mut self.constants, lib)?;
+        for (i, &name) in lib.names.iter().enumerate() {
+            self.defs.insert(name, u32::try_from(i).map_err(|_| "library size")?);
         }
-        match self.store.node(t) {
-            NodeRef::List(items) => match items.first().and_then(|&h| self.name(h)) {
-                Some("quote") => true,
-                Some("fn" | "reset" | "shift" | "define") => false,
-                _ => items.iter().all(|&i| self.is_leaf_body(i, size)),
-            },
-            _ => true,
+        if leaves == Leaves::Inline {
+            self.leaves.extend(lib.leaves.iter().map(|&(name, params, body)| (name, (params, body))));
         }
+        Ok(())
     }
 
     /// A leaf call printed inline: the arguments go to fresh slots of this frame.
@@ -225,6 +218,27 @@ impl Printer<'_> {
             bind_args(prog, st, base, &slots, &args, staged)?;
             body(prog, st, base)
         }))
+    }
+
+    /// The residual's main expression, printed as the last function.
+    fn main(&mut self, main: T) -> Result<u32, String> {
+        let index = self.reserve();
+        let mut scope = Scope::default();
+        let body = self.expr(&mut scope, main, true)?;
+        let regs = self.register_code(None, &[], main);
+        let slots = regs.as_ref().map_or(scope.slots, |c| c.slots);
+        self.funcs[index as usize] = Some(Func { params: 0, variadic: false, captures: 0, slots, body, label: "main".into(), regs });
+        Ok(index)
+    }
+
+    /// The printed functions as a program, with its constants and its native pass.
+    fn program(self, main: u32, native: Native) -> Result<Program, String> {
+        let funcs: Vec<Func> = self.funcs.into_iter().map(|f| f.ok_or("unprinted function")).collect::<Result<_, _>>()?;
+        if trace::on("residual") {
+            let coded = funcs.iter().filter(|f| f.regs.is_some()).count();
+            eprintln!("register code: {coded} functions, {} closures", funcs.len() - coded);
+        }
+        Ok(Program { funcs, main, constants: self.constants, native })
     }
 
     fn reserve(&mut self) -> u32 {
