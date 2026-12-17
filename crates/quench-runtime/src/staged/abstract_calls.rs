@@ -44,7 +44,7 @@ pub(super) fn realize(
     set: &ProgramSet<'_>,
     (caller, frame): (u32, &mut AbstractFrame),
     (site, array): (Invocation, Option<Register>),
-    origin: Option<super::abstract_bindings::Stored>,
+    origins: &[super::abstract_bindings::Stored],
 ) -> Effect {
     let source = calls.source(caller);
     let mut call = Call::at(stage, (caller, frame), &site);
@@ -73,12 +73,12 @@ pub(super) fn realize(
     let (effect, result) = parsed.unwrap_or_else(|| {
         let positional = direct || (array.is_some() && !passed.listed.is_empty());
         let args = positional.then_some(super::abstract_program::CallEdge {
-            at: call.at, arguments: &passed.listed, origin: origin.as_ref(),
+            at: call.at, arguments: &passed.listed, origins,
         });
         let effect = calls
             .resolve(stage, &mut call.known, call.callee, args)
             .unwrap_or_else(|| stage.call_effect(call.callee, &passed.listed, direct));
-        call.receiver_facts(effect, origin);
+        call.receiver_facts(effect, origins);
         (effect, invoke((stage, calls), set, call, passed))
     });
     frame.write(stage, site.result, result.value, result.ty);
@@ -105,9 +105,9 @@ fn non_callable(call: &Call) -> bool {
 }
 
 impl Call {
-    fn receiver_facts(&mut self, effect: Effect, origin: Option<super::abstract_bindings::Stored>) {
-        if let Some(origin) = origin && matches!(effect, Effect::Direct(_)) {
-            self.stored.extend([origin]);
+    fn receiver_facts(&mut self, effect: Effect, origins: &[super::abstract_bindings::Stored]) {
+        if matches!(effect, Effect::Direct(_)) {
+            self.stored.extend(origins.iter().copied());
         }
     }
 }

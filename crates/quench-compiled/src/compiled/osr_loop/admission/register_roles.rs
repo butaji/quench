@@ -89,11 +89,17 @@ fn tags_of(
     source: Source<'_>,
     header_live: Option<RegisterSet>,
 ) -> Result<Tags, RegionAnalysisFailure> {
+    let written = source
+        .instructions
+        .iter()
+        .flat_map(|instruction| instruction.written_registers())
+        .collect();
     let (rooted, paths) = held_paths(
         source.instructions,
         source.sites,
         header_live,
         source.objects,
+        &written,
     );
     let dynamic_arrays = dynamic_arrays(source.instructions, &paths, source.header)?;
     let mut tagged = tagged_or_reject(
@@ -105,11 +111,6 @@ fn tags_of(
         source.header,
     )?;
     tagged.extend(paths.keys().copied());
-    let written = source
-        .instructions
-        .iter()
-        .filter_map(|instruction| instruction.defined_register())
-        .collect();
     Ok(Tags {
         rooted,
         paths,

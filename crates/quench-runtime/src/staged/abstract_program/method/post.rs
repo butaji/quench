@@ -31,10 +31,6 @@ pub(super) fn return_tail(set: &ProgramSet<'_>, body: &Solved) -> Option<(usize,
 fn final_field(stage: &Abstract, set: &ProgramSet<'_>, body: &Solved) -> Option<super::ArgumentField> {
     use super::{Access, Effect, Op, Stored};
     let entry = body.entries.first()?.as_ref()?;
-    let (site, key) = entry.stored.iter().find_map(|s| match *s {
-        Stored::ArgumentField(field) => Some((field.site, field.atom)),
-        _ => None,
-    })?;
     let f = set.record(body.source);
     if !f.handlers.is_empty() || f.kind.is_async() || f.kind.is_generator() || !body.edge_checks.is_empty() { return None }
     let (pc, end) = return_tail(set, body)?;
@@ -47,9 +43,11 @@ fn final_field(stage: &Abstract, set: &ProgramSet<'_>, body: &Solved) -> Option<
     }
     let row = body.before[pc].as_ref()?;
     let Effect::Field { base, atom, access: Access::Store(src) } = row.effect? else { return None };
-    if atom != key || views::single(stage, base)? != site { return None }
+    let site = views::single(stage, base)?;
+    if !entry.stored.iter().any(|cell| matches!(cell, Stored::ArgumentField(field)
+        if field.site == site && field.atom == atom)) { return None }
     stage.plain_indexed_literal(site)?;
-    Store::private_field(stage, site, key)?;
+    Store::private_field(stage, site, atom)?;
     let range = row.slots[src.index()].ty.int_range()?;
     range.fits_int32().then_some(super::ArgumentField { site, atom, range })
 }

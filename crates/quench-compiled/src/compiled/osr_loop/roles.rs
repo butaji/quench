@@ -287,6 +287,7 @@ pub fn held_paths(
     sites: &[FieldSite],
     header_live: Option<RegisterSet>,
     objects: &std::collections::BTreeSet<Register>,
+    written: &std::collections::BTreeSet<Register>,
 ) -> (
     std::collections::BTreeMap<Register, FieldPath>,
     std::collections::BTreeMap<Register, FieldPath>,
@@ -302,6 +303,14 @@ pub fn held_paths(
         held_registers(instructions, sites, header_live, objects)
             .into_iter()
             .filter(|(_, path)| {
+                // A path through a temporary inherits its original receiver. Once
+                // interned, its final field names only the preceding field, so
+                // prove the root stable here, while it is still explicit.
+                if let FieldReceiver::Register(root) = path.root
+                    && written.contains(&root)
+                {
+                    return false;
+                }
                 path.steps
                     .iter()
                     .all(|(atom, _)| !stored_names.contains(atom.index()))

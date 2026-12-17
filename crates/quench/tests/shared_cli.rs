@@ -669,6 +669,27 @@ fn private_copy_preserves_the_last_record_argument() {
         &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
     );
     check_scalar_images(
+        "call-seed-guard",
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_guard.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_guard.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_seed_guard.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
+    );
+    check_scalar_images(
+        "call-seed-fields",
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_fields.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_fields.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_seed_fields.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
+    );
+    check_scalar_images(
+        "call-seed-literal",
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_literal.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_literal.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_seed_literal.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
+    );
+    check_scalar_images(
         "call-copy-last",
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.js"),
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.lua"),
@@ -1583,6 +1604,94 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_unused_read.lua")
                 .replace("v.storage = b;", "return t==nil and 19 or 20"),
             ["19", "19"],
+            false,
+        ),
+        (
+            "call-seed-lookup.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_lookup.js").to_owned(),
+            ["20", "22"],
+            true,
+        ),
+        (
+            "call-seed-lookup.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_lookup.lua").to_owned(),
+            ["20", "22"],
+            true,
+        ),
+        (
+            "lookup-getter.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_lookup.js")
+                .replace("const ops={add:add};", "const ops={get add(){v.last_idx=1; return add;}};"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "lookup-index.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_lookup.lua")
+                .replace("local ops={add=add};", "")
+                .replace("ops.add(v,first);",
+                    "local ops=setmetatable({}, {__index=function() v.last_idx=1; return add end}); ops.add(v,first);"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "second-literal.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_literal.js")
+                .replace("storage[1].x", "storage[2].x"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "second-literal.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_literal.lua")
+                .replace("storage[1].x", "storage[2].x"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "overwritten-literal.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_literal.js")
+                .replace("add(v,second);", "v.last_idx=1; add(v,second);"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "overwritten-literal.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_literal.lua")
+                .replace("add(v,second);", "v.last_idx=1; add(v,second);"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "different-cursor.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_fields.js")
+                .replace("first_idx:1", "first_idx:n+1")
+                .replace("v.last_idx=v.last_idx+1", "v.first_idx=v.first_idx+1"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "different-cursor.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_fields.lua")
+                .replace("first_idx=1", "first_idx=n+1")
+                .replace("v.last_idx=v.last_idx+1", "v.first_idx=v.first_idx+1"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "conditional-replacement.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_guard.js")
+                .replace("if (v.storage === null) {v.storage=alloc(10);}",
+                    "if (v.last === 7) {v.storage=alloc(10); v.storage[v.last-1]=elem;}"),
+            ["20", "24"],
+            false,
+        ),
+        (
+            "conditional-replacement.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_guard.lua")
+                .replace("if v.storage == nil then v.storage=alloc(10) end",
+                    "if v.last == 7 then v.storage=alloc(10); v.storage[v.last-1]=elem end"),
+            ["20", "24"],
             false,
         ),
         (

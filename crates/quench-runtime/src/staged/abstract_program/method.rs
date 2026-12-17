@@ -1,7 +1,7 @@
 //! Bind a fresh instance to a direct invocation. Only the argument actually
 //! receiving the instance can import its initial fields at method entry.
 use super::{Atom, Body, DecodeContext, ResidualProgram, Slot, Solution, Solved, observers, quiet, reaching::Store};
-use crate::staged::abstract_bindings::ArgumentField;
+use crate::staged::abstract_bindings::{ArgumentField, CallOrigins};
 use super::{Abstract, Calls, Effect, Stored, views};
 use crate::bytecode::{FieldBase, FieldLookup, Op, Register, RegisterWindow, WideInstruction};
 use crate::staged::{Arguments, Invocation, Receiver};
@@ -517,10 +517,10 @@ impl Origin {
     /// Follow the actual argument to its latest definition in this block.
     /// A call kills the old value. Only its normal result may seed another edge.
     #[cold]
-    pub(in crate::staged) fn argument_field(
-        calls: &Calls, stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
+    pub(in crate::staged) fn argument_fields(
+        calls: &Calls, stage: &mut Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
         leaders: &crate::bitset::BitSet, pc: usize, call: Invocation, context: DecodeContext<'_>,
-    ) -> Option<Stored> {
+    ) -> Option<CallOrigins> {
         let Arguments::Window { first, count } = call.arguments else { return None };
         if count == 0 || code[pc].op() != Op::Call || call.forwards { return None }
         let site = views::single(stage, rows[pc].as_ref()?.slots[first.index()])?;
@@ -537,14 +537,15 @@ impl Origin {
                         if views::single(stage, rows[at + 1].as_ref()?.slots[source.index()])? != site {
                             return None
                         }
-                        let mut fields = stage.literal_inputs(site)?.filter_map(|(atom, reg)| {
+                        // Each uniquely initialized field has its own identity.
+                        // The callee selects by atom, independently of literal order.
+                        let fields = stage.literal_inputs(site)?.filter_map(|(atom, reg)| {
                             let range = row.slots[reg.index()].ty.int_range()?;
-                            range.fits_int32().then_some((atom, range))
-                        });
-                        let (atom, range) = fields.next()?;
-                        if fields.next().is_some() { return None }
-                        Store::unique_input(stage, site, atom)?;
-                        return Some(Stored::ArgumentField(ArgumentField { site, atom, range }));
+                            if !range.fits_int32() { return None }
+                            Store::unique_input(stage, site, atom)?;
+                            Some(Stored::ArgumentField(ArgumentField { site, atom, range }))
+                        }).collect::<CallOrigins>();
+                        return (!fields.is_empty()).then_some(fields);
                     }
                     _ => return None,
                 }
@@ -555,7 +556,7 @@ impl Origin {
                 let field = summary.result?;
                 if field.site != site { return None }
                 Store::private_field(stage, site, field.atom)?;
-                return Some(Stored::ArgumentField(field))
+                return Some(smallvec::smallvec![Stored::ArgumentField(field)])
             } else if ins.op() == Op::SetField && ins.register_b() == source && at > 0
                 && !leaders.contains(at) && stage.initially_empty_table(site)
             {
@@ -569,7 +570,7 @@ impl Origin {
                 if views::single(stage, base)? != site { return None }
                 Store::private_field(stage, site, atom)?;
                 let range = row.slots[input.index()].ty.int_range()?;
-                return range.fits_int32().then_some(Stored::ArgumentField(ArgumentField { site, atom, range }))
+                return range.fits_int32().then(|| smallvec::smallvec![Stored::ArgumentField(ArgumentField { site, atom, range })])
             } else if matches!(ins.op(), Op::MakeObject2 | Op::MakeObjectLiteral) && row.effect.is_none() {
                 // A different literal initializes only its own fields.
                 // Its input expressions still have to preserve this argument.
@@ -581,7 +582,7 @@ impl Origin {
                 // Evaluating another argument preserves this input only
                 // when both operands are already integers and cannot trap.
                 crate::staged::abstract_flow::IntegerArithmetic::read(ins, row, context)?.checked_inputs()?;
-            } else if ins.op() != Op::MakeClosure && !Store::preserves(source, stage, ins, row) {
+            } else if ins.op() != Op::MakeClosure && !Store::preserves_argument(source, stage, ins, row) {
                 return None
             }
         }

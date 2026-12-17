@@ -329,6 +329,10 @@ def main():
         source, tail = fixtures["list_paired_walk"]
         for variant in ("single", "extended"):
             fixtures[f"list_paired_walk_{variant}"] = source, [*tail, variant]
+    # Equal work and visit order, one dependent chain or two independent chains.
+    if opts.default_cli:
+        for variant in ("serial", "parallel"):
+            fixtures[f"list_links_{variant}"] = FIXTURES / "list/links", [variant]
     if missing := set(names) - fixtures.keys():
         parser.error(f"unknown fixtures {missing}")
     image = BenchmarkImage(opts.quench)

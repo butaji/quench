@@ -121,12 +121,18 @@ impl staged::Frame<staged::Concrete<Arenas>> for RegionFrame<'_> {
 /// frame run (`WasmFrame::wasm_read`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn wasm_read_in(registers: &Registers, register: Register, rep: staged::WasmRep) -> Option<u64> {
-    let value = registers.get(register);
-    Some(match rep {
-        staged::WasmRep::Int32 => u64::from(value.as_int()? as u32),
-        staged::WasmRep::Bits64 => value.bits64()?,
-        staged::WasmRep::RawBits64 | staged::WasmRep::Tagged => value.to_bits(),
-    })
+    use quench_facts::fact_edge::{EdgeEvent, FactEdge};
+
+    match rep {
+        // Both i32 and f32 carry their bits in an encoded integer. Use the lane's
+        // split tag proof so an unavailable encoding still leaves at this read.
+        staged::WasmRep::Int32 => {
+            let edge = FactEdge::at(EdgeEvent::Miss);
+            Some(registers.int(register, &edge)?.word())
+        }
+        staged::WasmRep::Bits64 => registers.get(register).bits64(),
+        staged::WasmRep::RawBits64 | staged::WasmRep::Tagged => Some(registers.get(register).to_bits()),
+    }
 }
 
 /// Define `register` with a Wasm scalar `word` in `rep`'s representation: the one body both the
