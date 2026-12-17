@@ -14,10 +14,7 @@ mod state;
 mod view_facts;
 use hazards::{Source, plain_served};
 use state::{FunctionFacts, Specialized};
-use view_facts::{
-    has_operand_feedback_in, hinted_records, loop_backedge_index,
-    plain_backward_jump_count, reads_through_this,
-};
+use view_facts::{ViewFacts, loop_backedge_index};
 
 /// The farthest a fused record's reach may lie before a reader of the accumulator.
 const FUSED_REACH: usize = 6;
@@ -340,6 +337,7 @@ impl<'a, 'live> Lane<'a, 'live> {
     /// feedback seeded.
     fn finish_records(
         &mut self,
+        facts: &ViewFacts,
         heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
     ) -> (
         SpecializedRegion,
@@ -353,9 +351,9 @@ impl<'a, 'live> Lane<'a, 'live> {
         );
         let records = SpecializedRegion::new(
             std::mem::take(&mut self.scanned.records).into_boxed_slice(),
-            has_operand_feedback_in(&self.facts.decoded),
+            facts.feedback,
         );
-        seed_declared_feedback(self.facts.function, &records);
+        seed_declared_feedback(self.facts.function, &self.facts.decoded, &records);
         (records, filters)
     }
 
@@ -368,17 +366,18 @@ impl<'a, 'live> Lane<'a, 'live> {
         tiers: &'static Tiers,
         function_id: u32,
     ) -> LaneView {
-        let (records, string_case_filters) = self.finish_records(heap);
+        let facts = ViewFacts::project(&self.facts.decoded, sites, &self.spec.loops);
+        let (records, string_case_filters) = self.finish_records(&facts, heap);
         LaneView {
             function: quench_rows::FunctionId::from_raw(function_id),
             start: std::cell::Cell::new(records.base()),
             loop_at_backedge: loop_backedge_index(&self.spec.loops),
-            field_records: hinted_records(&self.facts.decoded, &self.spec.loops, false),
-            name_records: hinted_records(&self.facts.decoded, &self.spec.loops, true),
-            this_rows: reads_through_this(&self.facts.decoded, sites),
+            field_records: facts.fields.into_boxed_slice(),
+            name_records: facts.names.into_boxed_slice(),
+            this_rows: facts.this_rows,
             activation: ActivationShape::of(self.facts.function),
             memory_register: self.facts.memory_register.map(quench_runtime::bytecode::Register::raw),
-            plain_backward_jump_sites: plain_backward_jump_count(&self.facts.decoded),
+            plain_backward_jump_sites: facts.backward_jumps,
             speculative_registers: self.spec.speculative_registers(),
             keyed: Default::default(),
             keyed_retired: Default::default(),

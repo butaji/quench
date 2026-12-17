@@ -422,12 +422,13 @@ fn declared_operand_kinds(
 /// is seeded all the same, which a feedback hint tolerates.
 pub(crate) fn seed_declared_feedback(
     function: &quench_runtime::bytecode::Function,
+    decoded: &[WideInstruction],
     records: &SpecializedRegion,
 ) {
-    if !records.has_feedback() {
+    if !records.has_feedback() || function.declared_parameters().is_empty() {
         return;
     }
-    for (pc, instruction) in function.instructions().enumerate().take(records.len()) {
+    for (pc, instruction) in decoded.iter().copied().enumerate().take(records.len()) {
         let kinds = declared_operand_kinds(function, instruction);
         if kinds == OperandKinds::NONE {
             continue;
