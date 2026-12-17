@@ -10,6 +10,13 @@ impl<V: View> crate::staged::PropertyFrame<Concrete> for Places<V> {
         self.view.plans()
     }
 
+    // These places have no indexed host call. A key or backing miss
+    // leaves through the same edge to the enclosing frame.
+    #[inline(always)]
+    fn reads_index_host(&self) -> bool {
+        false
+    }
+
     #[inline(always)]
     fn field_this(&mut self, _stage: &mut Concrete, _miss: ()) -> Option<u64> {
         self.view.field_this(&self.s)

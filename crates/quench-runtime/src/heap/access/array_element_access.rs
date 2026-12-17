@@ -131,8 +131,7 @@ impl Heap {
         }
         let object = self.object(value)?;
         let is_array = object.is_array();
-        let slot =
-            index.checked_sub(usize::from(is_array && object.is_one_based_array(extras, arena)))?;
+        let slot = index.checked_sub(usize::from(object.is_one_based_array(extras, arena)))?;
         object.element_at_where(is_array, slot, extras, arena)
     }
 
@@ -262,6 +261,24 @@ impl Heap {
         write: impl FnOnce(&mut Mutation<'_>) -> usize,
     ) -> Option<()> {
         let grown = write(&mut self.array_mutation(array)?);
+        self.charge_grown_elements(grown);
+        Some(())
+    }
+
+    /// Runs `write` on the mutation edge of `object` for storing `stored`, charging the growth
+    /// it reports; `None` where `object` is not an object.
+    pub(crate) fn grow_object_elements_with(
+        &mut self,
+        object: Value,
+        stored: Value,
+        write: impl FnOnce(&mut Mutation<'_>) -> usize,
+    ) -> Option<()> {
+        let mut edge = if self.object(object).is_some_and(|data| !data.has_extras()) {
+            self.object_mutation(object)?
+        } else {
+            self.object_store_mutation(object, stored)?
+        };
+        let grown = write(&mut edge);
         self.charge_grown_elements(grown);
         Some(())
     }

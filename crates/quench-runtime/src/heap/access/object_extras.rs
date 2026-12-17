@@ -92,6 +92,26 @@ impl Heap {
         self.object(value)?.value_key_get(&self.extras_arena, norm)
     }
 
+    /// Counts live `1..=max_key` integer keys from `value`'s `ValueKeyMap` into `buckets`.
+    pub(crate) fn object_value_key_buckets(
+        &self,
+        value: Value,
+        max_key: usize,
+        buckets: &mut [usize],
+    ) {
+        if let Some(object) = self.object(value) {
+            object.count_value_key_buckets(&self.extras_arena, max_key, buckets);
+        }
+    }
+
+    /// Promotes `1..=new_len` integer keys from `value`'s `ValueKeyMap` into dense 1-based storage.
+    pub(crate) fn promote_one_based_from_map(&mut self, value: Value, new_len: usize) {
+        if let Some(mut edge) = self.object_mutation(value) {
+            let grown = edge.rehash_positive_ints_up_to(new_len);
+            self.charge_grown_elements(grown);
+        }
+    }
+
     /// The value-keyed property after `norm` of the object `value`. `None` where the object has
     /// no value-keyed table at all (`value_key_next` answers `Err`).
     pub(crate) fn object_value_key_next(

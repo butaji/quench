@@ -30,7 +30,7 @@ pub fn at_compile_phase(phase: quench_runtime::CompilePhase) {
             }
         }
         quench_runtime::CompilePhase::CodeGeneration => at_code_generation(),
-        quench_runtime::CompilePhase::Encoding => release_read_only_code_and_data(),
+        quench_runtime::CompilePhase::Encoding => at_encoding(),
         quench_runtime::CompilePhase::NativeCodeBegin => {}
         quench_runtime::CompilePhase::NativeCodeDone => {
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -48,6 +48,19 @@ fn at_code_generation() {
     }
     release_once_per_interval(
         CompileRelease::CodeGeneration,
+        release_read_only_code_and_data,
+    )
+}
+
+/// Encoding's boundary: the entry's encoding releases whatever the pace says, and later evals or
+/// dynamic loads release at the interval.
+fn at_encoding() {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if EntryCompile::Encoding.advance() {
+        return release_read_only_code_and_data();
+    }
+    release_once_per_interval(
+        CompileRelease::Encoding,
         release_read_only_code_and_data,
     )
 }

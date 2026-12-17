@@ -6,8 +6,18 @@ use crate::bytecode::{KeyClass, KeyRule, KeyType};
 use crate::heap::{NormalizedKey, normalize_value_key};
 
 mod iteration;
+mod rehash;
 
 const MAX_DENSE_GAP: usize = 16;
+
+struct DenseSetTarget {
+    is_array: bool,
+    one_based: bool,
+    init_one_based: bool,
+    slot: usize,
+    dense_len: usize,
+    in_map: bool,
+}
 
 enum OwnRead {
     Ready(Value),
@@ -123,14 +133,25 @@ impl Vm {
             .unwrap_or(Value::UNDEFINED)
     }
 
-    fn raw_get_dense_element(&self, target: Value, key: Value) -> Option<Value> {
-        let array = self.heap.array(target)?;
-        let slot = if array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena) {
-            self.value_to_one_based_slot(key)?
+    fn dense_slot_for_key(&self, key: Value, one_based: bool) -> Option<usize> {
+        if one_based {
+            self.value_to_one_based_slot(key)
         } else {
-            key.as_int().and_then(|n| usize::try_from(n).ok())?
-        };
-        array.element_at(slot, &self.heap.extras_arena, &self.heap.element_arena).filter(|v| !v.is_deleted())
+            key.as_int().and_then(|n| usize::try_from(n).ok())
+        }
+    }
+
+    fn raw_get_dense_element(&self, target: Value, key: Value) -> Option<Value> {
+        let object = self.heap.object(target)?;
+        let is_array = object.is_array();
+        let one_based = object.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena);
+        if !is_array && !one_based {
+            return None;
+        }
+        let slot = self.dense_slot_for_key(key, one_based)?;
+        object
+            .element_at_where(is_array, slot, &self.heap.extras_arena, &self.heap.element_arena)
+            .filter(|v| !v.is_deleted())
     }
 
     fn raw_named_value(&self, target: Value, name: PropertyKey) -> Value {
@@ -221,22 +242,32 @@ impl Vm {
         Ok(())
     }
 
-    fn raw_dense_set_slot(
+    fn raw_dense_set_target(
         &self,
         target: Value,
         norm: NormalizedKey,
         key: Value,
-    ) -> Option<(bool, usize, usize, bool)> {
-        let array = self.heap.array(target)?;
-        let one_based = array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena);
-        let slot = if one_based {
-            self.value_to_one_based_slot(key)?
-        } else {
-            key.as_int().and_then(|n| usize::try_from(n).ok())?
-        };
+    ) -> Option<DenseSetTarget> {
+        let object = self.heap.object(target)?;
+        let is_array = object.is_array();
+        let one_based = object.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena);
+        let dense_len =
+            object.element_len_where(is_array, &self.heap.extras_arena, &self.heap.element_arena);
+        if !is_array && !one_based && dense_len != 0 {
+            return None;
+        }
+        let init_one_based = !is_array && !one_based;
+        let slot = self.dense_slot_for_key(key, one_based || init_one_based)?;
         let in_map = self.heap.object_has_value_keys(target)
             && self.heap.object_value_key_get(target, norm).is_some();
-        Some((one_based, slot, array.element_len(&self.heap.extras_arena, &self.heap.element_arena), in_map))
+        Some(DenseSetTarget {
+            is_array,
+            one_based,
+            init_one_based,
+            slot,
+            dense_len,
+            in_map,
+        })
     }
 
     fn try_raw_set_dense(
@@ -246,28 +277,56 @@ impl Vm {
         key: Value,
         value: Value,
     ) -> bool {
-        let Some((one_based, slot, dense_len, in_map)) =
-            self.raw_dense_set_slot(target, norm, key)
-        else {
+        let Some(dst) = self.raw_dense_set_target(target, norm, key) else {
             return false;
         };
-        let index = slot + usize::from(one_based);
-        if slot < dense_len {
-            if in_map {
+        let use_one_based = dst.one_based || dst.init_one_based;
+        if dst.slot < dst.dense_len {
+            if dst.in_map {
                 self.raw_set_value_key_map(target, norm, key, Value::UNDEFINED);
             }
+            let index = dst.slot + usize::from(dst.one_based);
             self.store_validated_array_element(target, index, value);
             return true;
         }
-        if in_map || (one_based && value.is_undefined()) || slot > dense_len.saturating_add(MAX_DENSE_GAP) {
+        if dst.in_map
+            || (use_one_based && value.is_undefined())
+            || dst.slot > dst.dense_len.saturating_add(MAX_DENSE_GAP)
+        {
             return false;
         }
-        // A contiguous append establishes the same storage and prototype
-        // proofs as the indexed store.
-        if slot != dense_len || !self.append_dense_element(target, index, value) {
-            self.store_validated_array_element(target, index, value);
-        }
+        self.grow_raw_dense_element(target, dst, value);
         true
+    }
+
+    fn grow_raw_dense_element(&mut self, target: Value, dst: DenseSetTarget, value: Value) {
+        if dst.slot > dst.dense_len
+            && (dst.one_based || dst.init_one_based)
+            && self.heap.object_has_value_keys(target)
+        {
+            self.heap.promote_one_based_from_map(target, dst.slot + 1);
+        }
+        if dst.is_array {
+            let index = dst.slot + usize::from(dst.one_based);
+            // A contiguous append establishes the same storage and prototype
+            // proofs as the indexed store.
+            if dst.slot != dst.dense_len || !self.append_dense_element(target, index, value) {
+                self.store_validated_array_element(target, index, value);
+            }
+            return;
+        }
+        self.heap.grow_object_elements_with(target, value, |edge| {
+            if dst.init_one_based {
+                edge.ensure_one_based_elements();
+            }
+            if dst.slot == dst.dense_len {
+                edge.push_element(value)
+            } else {
+                let grown = edge.resize_elements(dst.slot + 1, Value::DELETED);
+                edge.write_element(dst.slot, value);
+                grown
+            }
+        });
     }
 
     fn raw_set_value_key_map(
@@ -281,8 +340,17 @@ impl Vm {
             || self
                 .object_data(target)
                 .is_some_and(|object| object.has_value_keys(self.heap.extras_arena()));
-        if needs_map && let Some(mut edge) = self.heap.object_mutation(target) {
-            edge.set_value_key(norm, key, value);
+        if !needs_map {
+            return;
+        }
+        let Some(mut edge) = self.heap.object_mutation(target) else {
+            return;
+        };
+        if edge.set_value_key(norm, key, value)
+            && let NormalizedKey::Int(int_key) = norm
+            && (1..=rehash::MAX_REHASH_ARRAY_LEN as i64).contains(&int_key)
+        {
+            self.try_rehash_dense_part(target);
         }
     }
 }

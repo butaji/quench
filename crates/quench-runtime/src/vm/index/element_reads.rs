@@ -153,7 +153,7 @@ impl Vm {
     fn own_element_absent(&self, current: Value, data: &Object, index: usize) -> Option<()> {
         if self.own_state_decides_index(current, data)
             || self.own_element_present(current, index)
-            || self.heap.array(current).is_some_and(|array| index < array.origin(&self.heap.extras_arena, &self.heap.element_arena))
+            || index < data.array_origin(&self.heap.extras_arena, &self.heap.element_arena)
         {
             return None;
         }

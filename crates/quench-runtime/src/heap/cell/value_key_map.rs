@@ -6,6 +6,8 @@ use crate::Value;
 use rustc_hash::FxHashMap;
 
 const INDEX_PROMOTE_THRESHOLD: usize = 16;
+const REHASH_MIN_ENTRIES: usize = 3;
+const COMPACT_LIVE_DIVISOR: usize = 2;
 
 /// Canonical lookup key preserving typed-value equality (`3 == 3.0`, `-0.0 == 0`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -27,6 +29,15 @@ pub(crate) struct ValueKeyMap {
     entries: Vec<ValueKeyEntry>,
     index: Option<FxHashMap<NormalizedKey, usize>>,
     live: usize,
+}
+
+#[inline]
+pub(crate) fn bucket_of_one_based_key(key: usize) -> usize {
+    if key <= 1 {
+        0
+    } else {
+        (key - 1).ilog2() as usize + 1
+    }
 }
 
 /// Normalizes a non-string key; returns `None` for `undefined`/`deleted`/`NaN`.
@@ -63,6 +74,12 @@ impl ValueKeyMap {
     }
 
     #[inline]
+    pub(crate) fn should_rehash(&self) -> bool {
+        self.live == REHASH_MIN_ENTRIES
+            || (self.live > REHASH_MIN_ENTRIES && (self.live - 1).is_power_of_two())
+    }
+
+    #[inline]
     fn find_slot(&self, norm: NormalizedKey) -> Option<usize> {
         let slot = self.find_slot_including_tombstone(norm)?;
         (!self.entries[slot].value.is_deleted()).then_some(slot)
@@ -82,18 +99,20 @@ impl ValueKeyMap {
         Some(self.entries[slot].value)
     }
 
-    pub(crate) fn set(&mut self, norm: NormalizedKey, key: Value, value: Value) {
+    /// Inserts or updates `norm`. Returns `true` when a previously absent key is inserted.
+    pub(crate) fn set(&mut self, norm: NormalizedKey, key: Value, value: Value) -> bool {
         if value.is_undefined() || value.is_deleted() {
             self.remove(norm);
-            return;
+            return false;
         }
         if let Some(slot) = self.find_slot_including_tombstone(norm) {
-            if self.entries[slot].value.is_deleted() {
+            let was_deleted = self.entries[slot].value.is_deleted();
+            if was_deleted {
                 self.live += 1;
                 self.entries[slot].key = key;
             }
             self.entries[slot].value = value;
-            return;
+            return was_deleted;
         }
         let slot = self.entries.len();
         self.entries.push(ValueKeyEntry { norm, key, value });
@@ -103,6 +122,7 @@ impl ValueKeyMap {
         } else if self.entries.len() > INDEX_PROMOTE_THRESHOLD {
             self.promote_index();
         }
+        true
     }
 
     pub(crate) fn remove(&mut self, norm: NormalizedKey) -> bool {
@@ -121,6 +141,53 @@ impl ValueKeyMap {
             map.insert(entry.norm, slot);
         }
         self.index = Some(map);
+    }
+
+    pub(crate) fn count_positive_int_buckets(&self, max_key: usize, buckets: &mut [usize]) {
+        for entry in &self.entries {
+            if !entry.value.is_deleted()
+                && let NormalizedKey::Int(key) = entry.norm
+                && let Ok(key) = usize::try_from(key)
+                && (1..=max_key).contains(&key)
+            {
+                buckets[bucket_of_one_based_key(key)] += 1;
+            }
+        }
+    }
+
+    pub(crate) fn drain_positive_ints_up_to(&mut self, limit: usize) -> Vec<(usize, Value)> {
+        let mut moved = Vec::new();
+        if self.live == 0 {
+            return moved;
+        }
+        for entry in &mut self.entries {
+            if !entry.value.is_deleted()
+                && let NormalizedKey::Int(key) = entry.norm
+                && let Ok(key) = usize::try_from(key)
+                && (1..=limit).contains(&key)
+            {
+                moved.push((key, entry.value));
+                entry.key = Value::DELETED;
+                entry.value = Value::DELETED;
+                self.live -= 1;
+            }
+        }
+        if self.live == 0 {
+            self.entries.clear();
+            self.index = None;
+        } else if !moved.is_empty() && self.live < self.entries.len() / COMPACT_LIVE_DIVISOR {
+            self.entries.retain(|entry| !entry.value.is_deleted());
+            self.rebuild_index();
+        }
+        moved
+    }
+
+    fn rebuild_index(&mut self) {
+        if self.entries.len() <= INDEX_PROMOTE_THRESHOLD {
+            self.index = None;
+        } else {
+            self.promote_index();
+        }
     }
 
     pub(crate) fn first_live(&self) -> Option<(Value, Value)> {
