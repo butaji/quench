@@ -52,7 +52,6 @@ miss_projection! {
             hold hold_primitive_answer(
                 cx,
                 ip,
-                i,
                 value,
                 vm.proto.string,
                 (
@@ -75,7 +74,6 @@ miss_projection! {
             hold hold_primitive_answer(
                 cx,
                 ip,
-                i,
                 value,
                 vm.proto.number(),
                 (
@@ -188,7 +186,9 @@ fn get_field_miss_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneIn
     let at = field_site_at(cx, ip);
     let base = unsafe { single_field_base_in_lane(cx, r, FieldBase(i.b)) };
     let tier = field_site_tier_in_lane(unsafe { vm(cx) }, unsafe { &*(*cx).code }, i);
-    if let Some((handler, proof)) = prove_field_miss_row(cx, ip, at, i, base, tier) {
+    if let Some((handler, proof)) = prove_field_miss_row(cx, ip, at, i, base, tier)
+        && handler.kind() != unsafe { record_kind((*cx).base, ip) }
+    {
         // A new row reads the record's words its own way: no baked answer survives a tier move.
         at.retire_baked_hint();
         requicken(cx, ip, handler, Why::quicken(proof));

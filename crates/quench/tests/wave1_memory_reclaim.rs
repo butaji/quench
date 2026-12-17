@@ -119,11 +119,47 @@ fn js_reclaims_secondary_realms_records_arrays_and_slot_slabs() {
     }
 }
 
+const JS_ALTERNATING_HIERARCHY_PROGRAM: &str = r#"
+function Base() {}
+Base.prototype.step = function () { return 3; };
+function Mid() {}
+Mid.prototype = Object.create(Base.prototype);
+function Direct() {}
+Direct.prototype = Object.create(Base.prototype);
+function Leaf() {}
+Leaf.prototype = Object.create(Mid.prototype);
+function run(a, b, n) {
+    let acc = 0;
+    for (let i = 0; i < n; i++) {
+        const cur = (i & 1) === 0 ? a : b;
+        acc += cur.step();
+    }
+    return acc;
+}
+const direct = new Direct();
+const leaf = new Leaf();
+const warm = run(direct, leaf, 5000);
+const rssWarmup = process.memoryUsage().rss;
+const main = run(direct, leaf, 200000);
+const rssAfter = process.memoryUsage().rss;
+Base.prototype.step = function () { return 7; };
+const afterMutation = run(direct, leaf, 100);
+console.log(`${warm}|${main}|${afterMutation}|${rssAfter <= rssWarmup * 2}`);
+"#;
+
 #[test]
 fn js_inlined_view_prototype_hints_do_not_leak() {
     for mode in [Some("--no-jit"), None] {
         let out = run_quench(mode, &["-e", JS_INLINED_HINT_PROGRAM]);
         assert_eq!(out, "65000|2600000|true\n", "mode={mode:?}");
+    }
+}
+
+#[test]
+fn js_alternating_holder_and_inherited_prototype_hints_do_not_leak() {
+    for mode in [Some("--no-jit"), None] {
+        let out = run_quench(mode, &["-e", JS_ALTERNATING_HIERARCHY_PROGRAM]);
+        assert_eq!(out, "15000|600000|700|true\n", "mode={mode:?}");
     }
 }
 

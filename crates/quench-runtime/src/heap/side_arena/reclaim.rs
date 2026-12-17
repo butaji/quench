@@ -4,16 +4,16 @@ use super::*;
 
 /// Minimum idle bucket vector capacity retained without shrinking after page return.
 const FREE_BUCKET_KEEP_CAPACITY: usize = 64;
-/// Warm tail headroom kept committed past `top` so steady-state arenas reuse pages without
-/// `MADV_DONTNEED` / zero-fault thrashing while still returning multi-page spikes.
-const TAIL_KEEP_BYTES: usize = 512 << 10;
+/// Per-arena warm headroom kept committed across tail and interior freed runs so steady-state
+/// arenas reuse pages without `MADV_DONTNEED` / zero-fault thrashing while returning multi-MB spikes.
+const WARM_KEEP_BYTES: usize = 512 << 10;
 
 type CoalescedInterval = (u32, u32, Option<usize>);
 
 fn tail_decommit_start(top: u32, elem_bytes: usize, page: usize) -> usize {
     (top as usize)
         .saturating_mul(elem_bytes)
-        .saturating_add(TAIL_KEEP_BYTES)
+        .saturating_add(WARM_KEEP_BYTES)
         .next_multiple_of(page)
 }
 
@@ -59,7 +59,7 @@ impl<T: Relocatable> SideArena<T> {
     }
 
     /// Coalesces freed runs, lowers `top` down to at most `floor_elems`, returns whole dead
-    /// pages past `TAIL_KEEP_BYTES` to the OS via `MADV_DONTNEED`, and repopulates free lists.
+    /// pages past `WARM_KEEP_BYTES` to the OS via `MADV_DONTNEED`, and repopulates free lists.
     pub(in crate::heap) fn return_free_pages(&mut self, floor_elems: u32) {
         let top = self.top.get();
         let old_hw = *self.high_water.get_mut();
@@ -110,24 +110,13 @@ impl<T: Relocatable> SideArena<T> {
         if elem_bytes == 0 || max_bytes == 0 {
             return old_hw.max(new_top);
         }
-        let mut new_hw = old_hw.max(new_top);
-        if old_hw > new_top {
-            let start = tail_decommit_start(new_top, elem_bytes, page);
-            let end = (old_hw as usize)
-                .saturating_mul(elem_bytes)
-                .next_multiple_of(page)
-                .min(max_bytes);
-            if end > start {
-                decommit_span(base, start, end);
-                let kept_elems = (start / elem_bytes).min(u32::MAX as usize) as u32;
-                new_hw = old_hw.min(kept_elems).max(new_top);
-            }
-        }
+        let mut warm_budget = WARM_KEEP_BYTES;
+        let new_hw = decommit_tail::<T>(base, new_top, old_hw, page, max_bytes, &mut warm_budget);
         for &(s, e, _) in interior {
-            if (e - s) as usize * elem_bytes >= page {
-                let start = (s as usize * elem_bytes).next_multiple_of(page);
-                let end = (((e as usize * elem_bytes) / page) * page).min(max_bytes);
-                decommit_span(base, start, end);
+            if ((e - s) as usize).saturating_mul(elem_bytes) >= page {
+                let start = (s as usize).saturating_mul(elem_bytes).next_multiple_of(page);
+                let end = (((e as usize).saturating_mul(elem_bytes) / page) * page).min(max_bytes);
+                decommit_above_warm(base, start, end, page, &mut warm_budget);
             }
         }
         new_hw
@@ -194,6 +183,44 @@ impl<T: Relocatable> ArenaImage for SideArena<T> {
     fn return_free_pages(&mut self, floor: u32) {
         SideArena::return_free_pages(self, floor);
     }
+}
+
+fn decommit_tail<T>(
+    base: *mut u8,
+    new_top: u32,
+    old_hw: u32,
+    page: usize,
+    max_bytes: usize,
+    warm_budget: &mut usize,
+) -> u32 {
+    let hw = old_hw.max(new_top);
+    let elem_bytes = size_of::<T>();
+    if old_hw <= new_top {
+        return hw;
+    }
+    let tail_base = (new_top as usize).saturating_mul(elem_bytes).next_multiple_of(page);
+    let tail_end = (old_hw as usize).saturating_mul(elem_bytes).next_multiple_of(page).min(max_bytes);
+    if tail_end <= tail_base {
+        return hw;
+    }
+    let keep = (tail_end - tail_base).min((*warm_budget / page) * page);
+    *warm_budget -= keep;
+    let start = tail_base + keep;
+    if tail_end > start {
+        decommit_span(base, start, tail_end);
+        let kept_elems = (start / elem_bytes).min(u32::MAX as usize) as u32;
+        return old_hw.min(kept_elems).max(new_top);
+    }
+    hw
+}
+
+fn decommit_above_warm(base: *mut u8, start: usize, end: usize, page: usize, warm_budget: &mut usize) {
+    if end <= start {
+        return;
+    }
+    let keep = (end - start).min((*warm_budget / page) * page);
+    *warm_budget -= keep;
+    decommit_span(base, start + keep, end);
 }
 
 fn decommit_span(base: *mut u8, start: usize, end: usize) {

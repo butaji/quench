@@ -171,4 +171,24 @@ fn coalesced_small_runs_reuse_interior_without_raising_top() {
     assert_eq!(arena.run(tail, 1), &[777]);
 }
 
-
+#[test]
+fn return_free_pages_decommits_large_interior_run_above_warm_budget() {
+    let mut arena = SideArena::<u64>::default();
+    let sentinel = arena.alloc(2).unwrap();
+    let large_interior = arena.alloc(128 * 1024).unwrap();
+    let tail_keep = arena.alloc(1).unwrap();
+    arena.run_mut(tail_keep, 1)[0] = 42;
+    arena.release(large_interior, 128 * 1024);
+    arena.return_free_pages(1 + 2);
+    assert_eq!(arena.top.get(), tail_keep.raw() + 1);
+    assert_eq!(arena.run(tail_keep, 1), &[42]);
+    let reused = arena.alloc(64 * 1024).unwrap();
+    assert!(reused.raw() >= large_interior.raw() && reused.raw() < tail_keep.raw());
+    let (bytes, free) = arena.image();
+    let mut restored = SideArena::<u64>::default();
+    restored
+        .map_image(ImagePages::copied(bytes), free.clone())
+        .unwrap();
+    assert_eq!(restored.run(sentinel, 2).len(), 2);
+    assert_eq!(restored.run(tail_keep, 1), &[42]);
+}

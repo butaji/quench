@@ -30,31 +30,19 @@ pub(super) fn set_inherited_hint(cx: *mut LaneContext, ip: Ip, index: u32) {
     }
 }
 
-/// Makes the prototype's answer `hold` keeps (`Vm::hold_holder_hint`, `Vm::hold_primitive_hint`)
-/// the hint of the `GetField` record at `ip`, in place of the one it holds, which `hold` takes.
-/// Out of line, so the reads that keep their hint keep their registers.
-#[cold]
-#[inline(never)]
-pub(super) fn set_prototype_hint(cx: *mut LaneContext, ip: Ip, refresh: LaneRow, hold: impl FnOnce(Option<u16>) -> Option<u16>) {
-    let site = crate::dispatch_fast::quickening::field_site_at(cx, ip);
-    if site.view().is_none() {
-        return;
-    }
-    // SAFETY: `ip` is a `GetField` record of a live view.
-    let i = unsafe { &*ip };
-    // A record baked over `refresh` (`bake_hint_answer`) still names its hint by its link: its refresh replaces that
-    // hint in place, so the site's fact keeps its index and the hint table does not grow per retirement.
-    let baked = site
-        .baked_over()
-        .is_some_and(|unheld| unheld.kind() == refresh.kind());
-    let owned = (baked || unsafe { i.operand.field.shape } == ShapeId::from_raw(HOLDER_HINT)).then(|| i.call_link.get());
-    if let Some(index) = hold(owned) {
-        // SAFETY: the context's VM outlives the lane run.
-        let vm = unsafe { &*(*cx).vm };
-        if let Some(dependency) = vm.holder_hint_dependency(index) {
-            set_target_hint(cx, ip, ShapeId::from_raw(HOLDER_HINT), index, dependency);
-        }
-    }
+/// Publishes the prototype's shape dependency, subscribes the record's `RecordHint` to `rests`, and
+/// registers `refresh` as the unheld row for `bake_hint`. Must run before mutating the record.
+fn publish_baked_hint(
+    site: FieldSite,
+    vm: &mut Vm,
+    rests: Rests,
+    shape: ShapeId,
+    refresh: LaneRow,
+) -> bool {
+    let dependency = quench_rows::Dep::prototype(shape.raw());
+    site.publish_target(shape.raw(), dependency)
+        && site.subscribe_rests(vm, rests)
+        && site.bake_hint(refresh)
 }
 
 /// Writes a field record's layout hint, `shape` and `link`. The site's fact rests on the receiver's shape (`Dep::shape`), which the
@@ -120,12 +108,11 @@ fn debug_assert_not_loop_header(_cx: *mut LaneContext, _ip: Ip) {}
 pub(super) fn hold_primitive_answer(
     cx: *mut LaneContext,
     ip: Ip,
-    i: &LaneInstruction,
     value: Value,
     holder: Value,
     (refresh, held, fallback): (LaneRow, LaneRow, LaneRow),
 ) {
-    if !try_bake_primitive_answer(cx, ip, i, value, holder, (refresh, held)) {
+    if !try_bake_primitive_answer(cx, ip, value, holder, (refresh, held)) {
         requicken(cx, ip, fallback, crate::dispatch_fast::rewrite::Why::WIDEN);
     }
 }
@@ -135,7 +122,6 @@ pub(super) fn hold_primitive_answer(
 fn try_bake_primitive_answer(
     cx: *mut LaneContext,
     ip: Ip,
-    i: &LaneInstruction,
     value: Value,
     holder: Value,
     (refresh, held): (LaneRow, LaneRow),
@@ -144,23 +130,11 @@ fn try_bake_primitive_answer(
     if site.view().is_none() {
         return false;
     }
+    debug_assert_not_loop_header(cx, ip);
     let vm = unsafe { vm(cx) };
-    let mut index = None;
-    set_prototype_hint(cx, ip, refresh, |owned| {
-        index = vm.hold_primitive_hint(owned, Atom::from_raw(i.imm()), holder, value, NO_CALL_LINK);
-        index
-    });
-    let Some(index) = index else { return false };
-    // SAFETY: `ip` is the primitive record; a write of its hint leaves its link at the index held.
-    if i.call_link.get() != index
-        || unsafe { i.operand.field.shape } != ShapeId::from_raw(HOLDER_HINT)
-    {
-        return false;
-    }
-    let baked = vm.primitive_rests(holder).is_some_and(|rests| {
-        site.subscribe_rests(vm, rests) && site.bake_hint(refresh)
-    });
-    if !baked {
+    let Some(shape) = vm.primitive_holder_shape(holder) else { return false };
+    let Some(rests) = vm.primitive_rests(holder) else { return false };
+    if !publish_baked_hint(site, vm, rests, shape, refresh) {
         return false;
     }
     // SAFETY: as `requicken`; the answer is written before the held row that reads it is installed.
@@ -169,7 +143,7 @@ fn try_bake_primitive_answer(
     true
 }
 
-/// Bakes the answer of the hint `index` the record at `ip` holds (`hold_primitive_answer`'s template) into the
+/// Bakes the answer of the hint `index` the record at `ip` holds into the
 /// record: `layout`, the receiver's layout, becomes the record's own word, which the held row compares, and
 /// `answer` its `mode`. The record holds `rests`, the fact its entry rests on, so it retires with that fact and
 /// resets to `refresh` (`LaneView::reset_field_hint`). Only a record whose word still holds `marker` and whose link
@@ -230,8 +204,38 @@ fn install_baked_hint(
     true
 }
 
-/// Holds `value`, the answer the prototype of `object` gave a monomorphic held read's refresh, as the hint of the
-/// record at `ip` and bakes it (`bake_hint_answer`), then returns the record to `held`, the held row that reads the
+#[cold]
+#[inline(never)]
+fn try_bake_holder_answer(
+    cx: *mut LaneContext,
+    ip: Ip,
+    object: Value,
+    value: Value,
+    refresh: LaneRow,
+    held: LaneRow,
+) -> bool {
+    let site = crate::dispatch_fast::quickening::field_site_at(cx, ip);
+    if site.view().is_none() {
+        return false;
+    }
+    debug_assert_not_loop_header(cx, ip);
+    let vm = unsafe { vm(cx) };
+    let Some((layout, shape)) = vm.arm_holder(object) else { return false };
+    let Some(rests) = vm.holder_rests(object) else { return false };
+    if !publish_baked_hint(site, vm, rests, shape, refresh) {
+        return false;
+    }
+    // SAFETY: as `requicken`; the answer is written with the layout the held row compares.
+    unsafe {
+        (*ip.cast_mut()).operand.field.shape = ShapeId::from_raw(layout.raw());
+        (*ip.cast_mut()).mode = value.to_bits();
+    }
+    requicken(cx, ip, held, crate::dispatch_fast::rewrite::Why::INSTALL);
+    true
+}
+
+/// Holds `value`, the answer the prototype of `object` gave a monomorphic held read's refresh, into the
+/// record at `ip`, then returns the record to `held`, the held row that reads the
 /// baked answer: a refresh that stayed on the refresh row would re-hold a hint on every read. `refresh` is the row
 /// the baked record resets to when the fact its answer rests on changes.
 #[cold]
@@ -255,23 +259,7 @@ pub(super) fn hold_holder_answer(
         }
         return;
     }
-    let mut index = None;
-    set_prototype_hint(cx, ip, refresh, |owned| {
-        index = vm.hold_holder_hint(owned, Atom::from_raw(i.imm()), object, value, NO_CALL_LINK);
-        index
-    });
-    let rests = index.and_then(|_| vm.holder_rests(object));
-    if !install_baked_hint(
-        cx,
-        ip,
-        ShapeId::from_raw(HOLDER_HINT),
-        index,
-        object,
-        rests,
-        value.to_bits(),
-        refresh,
-        held,
-    ) {
+    if !try_bake_holder_answer(cx, ip, object, value, refresh, held) {
         requicken(cx, ip, fallback, crate::dispatch_fast::rewrite::Why::WIDEN);
     }
 }
