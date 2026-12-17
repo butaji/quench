@@ -89,6 +89,28 @@ function tail_recursive() {
   return total;
 }
 
+// Group the original pairs stably during setup. The measured loop reads
+// the same nodes, including the same shared suffixes and terminal nulls.
+function groupPairs(xs, ys, order) {
+  const buckets = [];
+  for (let i = 0; i < xs.length; i++) {
+    const x = xs[i].val, y = ys[i].val;
+    const exit = x < y ? 0 : x === y ? 1 : 2;
+    const depth = Math.min(x, y);
+    const key = order === 'by_exit' ? exit : order === 'by_depth' ? depth : 3 * depth + exit;
+    if (!buckets[key]) buckets[key] = [];
+    buckets[key].push(xs[i], ys[i]);
+  }
+  let pos = 0;
+  for (const bucket of buckets) {
+    if (!bucket) continue;
+    for (let i = 0; i < bucket.length; i += 2) {
+      xs[pos] = bucket[i];
+      ys[pos++] = bucket[i + 1];
+    }
+  }
+}
+
 // Record the same pairs of suffixes as tail, using their stored lengths.
 function paired_walk() {
   const xs = [], ys = [];
@@ -116,6 +138,9 @@ function paired_walk() {
       xs[i] = x;
       ys[i] = y;
     }
+  }
+  if (args[2] === 'by_exit' || args[2] === 'by_depth' || args[2] === 'by_both') {
+    groupPairs(xs, ys, args[2]);
   }
   let total = 0;
   for (let r = 0; r < rounds; r++) {

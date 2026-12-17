@@ -61,39 +61,67 @@ fn list_kernels_agree_on_work_and_identity() {
 
 #[test]
 fn list_paired_walk_preserves_exits_across_depths() {
-    // Independent reference over remaining lengths, without the replay arrays.
-    fn visit(x: u32, y: u32, z: u32, single: bool, counts: &mut [u32; 3]) -> u32 {
-        counts[0] += 1;
-        // The replay can drop a common prefix. The call tree always uses the original lengths.
-        let skip = if single { x.min(y) - 1 } else { 0 };
-        counts[1] += x.min(y) - skip;
-        if y - skip >= x - skip {
+    // The call tree always uses original lengths. Record comparator
+    // operands in call order, which reverses tail's first two operands.
+    fn visit(x: u32, y: u32, z: u32, pairs: &mut Vec<(u32, u32)>) -> u32 {
+        pairs.push((y, x));
+        if y >= x {
             return z;
         }
-        counts[2] += counts[0];
-        let a = visit(x - 1, y, z, single, counts);
-        let b = visit(y - 1, z, x, single, counts);
-        let c = visit(z - 1, x, y, single, counts);
-        visit(a, b, c, single, counts)
+        let a = visit(x - 1, y, z, pairs);
+        let b = visit(y - 1, z, x, pairs);
+        let c = visit(z - 1, x, y, pairs);
+        visit(a, b, c, pairs)
     }
 
-    for (variant, extra, steps) in [
-        (Some("single"), 0, 2809),
-        (None, 0, 18050),
-        (Some("extended"), 16, 18050 + 16 * 2809),
+    let mut pairs = Vec::new();
+    assert_eq!(visit(15, 10, 6, &mut pairs), 10);
+    assert_eq!(pairs.len(), 2809);
+    let mut exits = [0; 3];
+    for &(x, y) in &pairs {
+        exits[usize::from(x >= y) + usize::from(x > y)] += 1;
+    }
+    assert_eq!(exits, [702, 542, 1565]);
+
+    for (variant, steps) in [
+        (None, 18050),
+        (Some("single"), 2809),
+        (Some("extended"), 18050 + 16 * 2809),
+        (Some("by_exit"), 18050),
+        (Some("by_depth"), 18050),
+        (Some("by_both"), 18050),
     ] {
-        let mut counts = [0; 3];
-        assert_eq!(
-            visit(
-                15 + extra,
-                10 + extra,
-                6 + extra,
-                variant == Some("single"),
-                &mut counts
-            ),
-            10 + extra
-        );
-        assert_eq!(counts, [2809, steps, 972178]);
+        let mut ordered = pairs.clone();
+        match variant {
+            Some("by_exit") => ordered.sort_by_key(|(x, y)| x.cmp(y)),
+            Some("by_depth") => ordered.sort_by_key(|&(x, y)| x.min(y)),
+            Some("by_both") => ordered.sort_by_key(|&(x, y)| (x.min(y), x.cmp(&y))),
+            Some("single") => {
+                for (x, y) in &mut ordered {
+                    let skip = (*x).min(*y) - 1;
+                    *x -= skip;
+                    *y -= skip;
+                }
+            }
+            Some("extended") => {
+                for (x, y) in &mut ordered {
+                    *x += 16;
+                    *y += 16;
+                }
+            }
+            None => {}
+            _ => unreachable!(),
+        }
+        assert_eq!(ordered.iter().map(|&(x, y)| x.min(y)).sum::<u32>(), steps);
+        let checksum: u64 = ordered
+            .iter()
+            .enumerate()
+            .filter(|(_, (x, y))| x < y)
+            .map(|(position, _)| (position + 1) as u64)
+            .sum();
+        if matches!(variant, None | Some("single" | "extended")) {
+            assert_eq!(checksum, 972178);
+        }
         let mut args = vec!["paired_walk"];
         args.extend(variant);
         for language in ["lua", "js", "wasm.js"] {
@@ -103,13 +131,7 @@ fn list_paired_walk_preserves_exits_across_depths() {
             // Cover both initial execution and the steady window used by
             // the primitive board (rounds 24 through 56).
             for rounds in [1, 56] {
-                check(
-                    "kernel",
-                    language,
-                    &args,
-                    rounds,
-                    rounds * u64::from(counts[2]),
-                );
+                check("kernel", language, &args, rounds, rounds * checksum);
             }
         }
     }
