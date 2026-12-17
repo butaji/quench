@@ -18,12 +18,6 @@ impl FunctionCompiler<'_, '_> {
         if matches!(object, Expression::Super(_)) {
             self.load_this_for_super();
         }
-        if let Expression::StaticMemberExpression(inner) = object
-            && matches!(&inner.object, Expression::ThisExpression(_))
-            && self.this_override.is_none()
-        {
-            return self.this_nested_field_get(inner, key);
-        }
         let dst = self.reg();
         let atom = self.owner.atom(key);
         let cache = self.owner.cache_site();
@@ -45,7 +39,7 @@ impl FunctionCompiler<'_, '_> {
 
     /// `this.first.key`: one read of `key` from the object `this.first` (a nested field site
     /// that keeps `first`'s source offset).
-    fn this_nested_field_get(&mut self, inner: &StaticMemberExpression<'_>, key: &str) -> Register {
+    pub(in crate::compile::ast) fn this_nested_field_get(&mut self, inner: &StaticMemberExpression<'_>, key: &str) -> Register {
         let dst = self.reg();
         let first = self.owner.atom(inner.property.name.as_str());
         let second = self.owner.atom(key);
