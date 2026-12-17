@@ -173,10 +173,9 @@ impl Vm {
             .to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?
             .trunc() as i64;
         // Strings are immutable: the receiver's units are read in place.
-        let Some(receiver) = self.heap.string(this) else {
+        let Some(units) = self.heap.string_units(this) else {
             return Err(JsError("string method receiver is not a string".into()));
         };
-        let units = receiver.units();
         let from_end = native == Native::StringAt;
         let Some(index) = crate::staged::strings::relative_index(raw, units.len(), from_end) else {
             return Ok(Value::UNDEFINED);
@@ -387,8 +386,7 @@ impl Vm {
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn string_code_point_at_core(&mut self, receiver: Value, index: Value) -> Option<Value> {
         let raw = string_unit_index(index)?;
-        let string = self.heap.string(receiver)?;
-        let units = string.units();
+        let units = self.heap.string_units(receiver)?;
         Some(
             crate::staged::strings::relative_index(raw, units.len(), false)
                 .and_then(|position| crate::staged::strings::code_point_at(units, position))

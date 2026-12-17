@@ -115,6 +115,15 @@ impl Heap {
         Some(unsafe { self.string_record_by_id(record_id) })
     }
 
+    /// The units of the string `value` names, if it is one, read in place from its arena: no
+    /// copy, so a reader of one unit pays O(1) however long the string is (`string` copies).
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub fn string_units(&self, value: Value) -> Option<crate::vm::wtf16::Units<'_>> {
+        let record_id = value.direct_string_index()?;
+        // SAFETY: string Values come only from `alloc_string` and stay live while reachable.
+        Some(unsafe { self.record_units(record_id) })
+    }
+
     /// The text of a string whose record identity was already resolved, copied out of its
     /// arena run (`record_units` reads it in place where a reader needs only the units).
     ///
