@@ -2,7 +2,47 @@
 
 use super::*;
 
+impl LeafKind {
+    /// Collapse a forwarding path once. Marking each visited edge as a
+    /// real call makes cycles stop without recursion or a depth heuristic.
+    pub(super) fn resolve_forwards(kinds: &mut [Self]) {
+        let mut path = Vec::new();
+        for start in 0..kinds.len() {
+            let mut at = start;
+            while let Self::Forward(next) = kinds[at] {
+                path.push(at);
+                kinds[at] = Self::Calls;
+                at = next as usize;
+            }
+            if kinds[at] == Self::CallFree {
+                for &index in &path {
+                    kinds[index] = Self::Forward(at as u32);
+                }
+            }
+            path.clear();
+        }
+    }
+}
+
 impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
+    /// The validated body must pass every parameter exactly once, in
+    /// order, with no intervening effects or change of result signature.
+    pub(super) fn forwarded(&self, index: usize, arity: usize) -> Option<u32> {
+        let mut ops = self.sources.operators(index).ok()?.into_iter();
+        for param in 0..arity {
+            let Operator::LocalGet { local_index } = ops.next()?.ok()? else { return None };
+            if local_index as usize != param { return None }
+        }
+        let Operator::Call { function_index } = ops.next()?.ok()? else { return None };
+        let target = self.signatures.defined_index(function_index)?;
+        if !matches!(ops.next(), Some(Ok(Operator::End))) || ops.next().is_some()
+            || self.signatures.defined_signature(index)? != self.signatures.defined_signature(target)?
+        {
+            return None;
+        }
+        target.try_into().ok()
+    }
+
     /// The leaf `operator` calls from `caller` in `round`, if it is a call to one.
     pub(super) fn leaf_call(
         &self,
@@ -13,10 +53,14 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
         let Operator::Call { function_index } = operator else {
             return None;
         };
-        let callee = self.signatures.defined_index(*function_index)?;
+        let mut callee = self.signatures.defined_index(*function_index)?;
         let calls = match *self.rounds[round].kinds.get(callee)? {
             LeafKind::None => return None,
             LeafKind::CallFree => false,
+            LeafKind::Forward(target) => {
+                callee = target as usize;
+                false
+            }
             LeafKind::Calls => true,
         };
         // A call-free body may enter any other function; a calling body only

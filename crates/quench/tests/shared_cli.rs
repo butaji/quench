@@ -709,6 +709,50 @@ fn omitted_parameters_preserve_evaluation_and_descendant_reads() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn callback_cell_requires_a_stable_binding() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("callback-rebind");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+    check_source_images(
+        &root,
+        [
+            (
+                "local.lua",
+                "local function visit(fn) fn() end
+                 local function f() local r={x=0} visit(function() r.x=24 end)
+                 r={x=26} return r.x end
+                 local n=0 for i=1,2 do n=f() end print(n)"
+                    .to_owned(),
+                ["26", "26"],
+                false,
+            ),
+            (
+                "capture.js",
+                "function visit(fn){fn();} function f(){var r={x:0};
+                 visit(()=>{r={x:26};});return r.x;}
+                 let n=0;for(let i=0;i<2;i++) n=f();console.log(n);"
+                    .to_owned(),
+                ["26", "26"],
+                false,
+            ),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn synchronous_callback_reads_the_current_activation() {
+    check_scalar_images(
+        "callback-cell",
+        include_bytes!("../../../quench-bench/primitives/cd/callback_cell.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/callback_cell.lua"),
+        include_str!("../../../quench-bench/primitives/cd/callback_cell.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn unused_module_parameter_keeps_the_exports_alias() {
     check_scalar_images(
         "unused-formal",
