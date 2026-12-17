@@ -616,6 +616,21 @@ fn private_updates_share_spare_contexts_across_edges() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn conditional_allocation_resumes_the_private_update() {
+    check_scalar_images(
+        "call-counter-eight",
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_eight.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_eight.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_counter_eight.wat"),
+        &[
+            (&[], "0", "12\n"),
+            (&["run"], "1", "14\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn callee_discards_unobserved_plain_indexed_accesses() {
     check_scalar_images(
         "call-unused-read",

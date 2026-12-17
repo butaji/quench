@@ -89,9 +89,9 @@ pub struct Calls {
     /// The call edges the body being solved decided to test (`edge_checks`), taken into its `Solved`.
     pub(super) edges: Vec<EdgeCheck>,
     pub(super) dirty: crate::bitset::BitSet,
-    /// First visits take priority over retries. A newly entered callee
-    /// can complete a proof before its caller widens a provisional result.
-    first_visits: Vec<usize>,
+    /// Enter new callees and resume private updates on the first result
+    /// before a dependent caller consumes a provisional summary.
+    ready: Vec<usize>,
     /// The atoms each function stores on its receiver before the receiver can reach other code
     /// (`receiver_prefix`): what a construction calling it makes every record hold as its own.
     prefix: Vec<Option<Vec<Atom>>>,
@@ -123,7 +123,7 @@ impl Calls {
             extras: vec![Slot::UNSET; functions],
             edges: Vec::new(),
             dirty: crate::bitset::BitSet::new(functions),
-            first_visits: Vec::new(),
+            ready: Vec::new(),
             prefix: vec![None; functions],
             origins: (0..functions as u32).collect(),
             versioned,
@@ -252,7 +252,7 @@ impl Calls {
             Some(known) => known.join_round(stage, &frame, super::abstract_frame::Join::Cycle, None),
             slot => {
                 *slot = Some(frame);
-                self.first_visits.push(index);
+                self.ready.push(index);
                 true
             }
         };
@@ -282,6 +282,19 @@ impl Calls {
         if (joined != before || extra != extra_before) && self.rounds.visit(index) {
             joined = joined.widened(before);
             extra = extra.widened(extra_before);
+        }
+        // A conditional call may already have returned on its bypass path.
+        // Finish the pending arm before propagating the caller's field facts.
+        // Each callee crosses bottom once, even in recursive groups.
+        if before == Slot::UNSET && joined != Slot::UNSET {
+            for &caller in &self.callers[index] {
+                let id = caller as usize;
+                if self.entries[id].as_ref().is_some_and(|entry| {
+                    entry.stored.iter().any(|cell| matches!(cell, Stored::ArgumentField(_)))
+                }) {
+                    self.ready.push(id);
+                }
+            }
         }
         self.returned[index] = joined;
         self.extra_results[index] = extra;
@@ -344,11 +357,12 @@ impl Calls {
 
     /// The next function to solve: one whose entry grew, or whose callee's return did.
     fn next(&mut self) -> Option<usize> {
-        // An entry transitions from absent to present once, including
-        // recursive entries. Further notifications coalesce in the dirty set.
-        if let Some(index) = self.first_visits.pop() {
-            self.dirty.remove(index);
-            return Some(index);
+        // Several results may wake the same caller before its next visit.
+        while let Some(index) = self.ready.pop() {
+            if self.dirty.contains(index) {
+                self.dirty.remove(index);
+                return Some(index);
+            }
         }
         self.dirty.pop_first()
     }
