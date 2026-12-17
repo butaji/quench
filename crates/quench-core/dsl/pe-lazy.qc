@@ -10,22 +10,49 @@
 ; ---- the first projection ---------------------------------------------------------------
 (define pe-budget 1000)
 
-; The residual of e, with the installs it needs stored before it runs.
-(define pe-program-with (fn (e installs)
+; The residual of e, with the installs it needs stored before it runs. `library` is () or a
+; library artifact (see `pe-library`): its residual functions and memo entries are seeded first,
+; so the program's calls into the library hit the memo instead of specializing again.
+(define pe-program-with (fn (e installs library)
   (do (pe-reset! pe-budget)
       (store! pe-active 0 ())
+      (pe-seed! library)
       (let ((blk (pe-block)) (ib (pe-block)))
         (let ((main (pe-close blk (pe-residual (pe e () blk) blk))))
-          (do (pe-install-lazy installs ib main)
+          (do (pe-install-cached library ib)
+              (pe-install-lazy installs ib main)
               (cons 'do (append1 (pe-reverse (load pe-state 1)) (pe-close ib main)))))))))
 
+; The library's installs are stored as they are: the library needs them all in practice, and their
+; residual is already specialized. Only the installs a library does not hold are looked for lazily.
+(define pe-install-cached (fn (lib ib)
+  (if (nil? lib) () (map (fn (ins) (pe-install ins ib)) (item lib 4)))))
+
+; The library artifact is (library counter defs memo installs facts), as the Rust side builds it
+; from `pe-library` and the facts. Seeding restores the gensym counter (names stay unique), the
+; residual defs and the memo.
+(define pe-seed! (fn (lib)
+  (if (nil? lib) ()
+    (do (store! pe-state 0 (item lib 1))
+        (store! pe-state 1 (item lib 2))
+        (store! pe-state 2 (item lib 3))))))
+
+; The state a library is made of after a run: counter, defs, memo, installs.
+(define pe-library (fn () (list (load pe-state 0) (load pe-state 1) (load pe-state 2) (load pe-state 5))))
+
+; Stores the closure of an install into its boot cell. A closure that the library already holds
+; is stored as its residual text `(fn ...)`; any other closure is specialized here. Each store is
+; recorded in slot 5 for the library artifact.
 (define pe-install (fn (ins blk)
-  (pe-emit blk (list 'store! (item ins 0) (item ins 1) (pe-lift-static (item ins 2) blk)) 'any)))
+  (let ((text (if (pe-residual-fn? (item ins 2)) (item ins 2) (pe-lift-static (item ins 2) blk))))
+    (do (store! pe-state 5 (cons (list (item ins 0) (item ins 1) text) (load pe-state 5)))
+        (pe-emit blk (list 'store! (item ins 0) (item ins 1) text) 'any)))))
+(define pe-residual-fn? (fn (v) (and (list? v) (eq (first v) 'fn))))
 
 ; Installs the pending closures the residual code reads, then those that the closures just
 ; specialized read, until none is left.
 (define pe-install-lazy (fn (pending ib main)
-  (let ((now (pe-wanted pending (pe-reads (list (load pe-state 1) (pe-close ib ()) main)))))
+  (let ((now (if (nil? pending) () (pe-wanted pending (pe-reads (list (load pe-state 1) (pe-close ib ()) main))))))
     (if (nil? now) ()
       (do (map (fn (ins) (pe-install ins ib)) now)
           (pe-install-lazy (pe-left now pending) ib main))))))

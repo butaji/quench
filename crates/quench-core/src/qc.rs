@@ -36,8 +36,8 @@ fn load_and_run(m: &mut Machine, module: &[T], main: T, mode: Mode, clock: &Phas
     }
     clock.mark("front-end", m.store.live());
     match mode {
-        Mode::Words => pipeline::run_words(m, main, clock),
-        Mode::Check => pipeline::check(m, main, clock).map(|()| m.store.nil),
+        Mode::Words => pipeline::run_words(m, main, clock, None),
+        Mode::Check => pipeline::check(m, main, clock, None).map(|()| m.store.nil),
         Mode::Eval => {
             let v = eval::eval(m, main).map_err(|f| pipeline::fault_message(m, f));
             clock.mark("eval", m.store.live());

@@ -66,19 +66,36 @@ fn atom<'a>(src: &'a str, i: usize, c: char, chars: &mut Chars<'_>) -> &'a str {
 }
 
 fn string(chars: &mut Chars<'_>) -> Result<Vec<u8>, ReadError> {
-    let mut out = String::new();
+    let mut out = Vec::new();
     loop {
         match chars.next().ok_or(ReadError::Unclosed)?.1 {
-            '"' => return Ok(out.into_bytes()),
-            '\\' => out.push(match chars.next().ok_or(ReadError::Unclosed)?.1 {
-                'n' => '\n',
-                't' => '\t',
-                other => other,
-            }),
-            c => out.push(c),
+            '"' => return Ok(out),
+            '\\' => match chars.next().ok_or(ReadError::Unclosed)?.1 {
+                'n' => out.push(b'\n'),
+                't' => out.push(b'\t'),
+                'x' => out.push(hex_byte(chars)?),
+                other => out.extend_from_slice(other.encode_utf8(&mut [0; UTF8_MAX]).as_bytes()),
+            },
+            c => out.extend_from_slice(c.encode_utf8(&mut [0; UTF8_MAX]).as_bytes()),
         }
     }
 }
+
+/// The byte written as `\xHH` in a string.
+fn hex_byte(chars: &mut Chars<'_>) -> Result<u8, ReadError> {
+    let mut value = 0u8;
+    for _ in 0..HEX_DIGITS {
+        let digit = chars.next().and_then(|(_, d)| d.to_digit(HEX_RADIX)).ok_or(ReadError::Unclosed)?;
+        value = value * HEX_RADIX as u8 + u8::try_from(digit).map_err(|_| ReadError::Unclosed)?;
+    }
+    Ok(value)
+}
+
+const HEX_DIGITS: usize = 2;
+const HEX_RADIX: u32 = 16;
+const UTF8_MAX: usize = 4;
+const PRINTABLE_FIRST: u8 = 0x20;
+const PRINTABLE_LAST: u8 = 0x7e;
 
 fn read_one(store: &mut Store, tokens: &[Token<'_>], at: &mut usize) -> Result<T, ReadError> {
     let token = tokens.get(*at).ok_or(ReadError::Unclosed)?;
@@ -125,12 +142,29 @@ pub fn print(store: &Store, t: T) -> String {
     out
 }
 
+/// A byte string as a quoted literal that `read` gives back byte for byte: printable ASCII as
+/// it is, every other byte as `\xHH`.
+fn print_bytes(b: &[u8], out: &mut String) {
+    out.push('"');
+    for &c in b {
+        match c {
+            b'\n' => out.push_str("\\n"),
+            b'\t' => out.push_str("\\t"),
+            b'"' => out.push_str("\\\""),
+            b'\\' => out.push_str("\\\\"),
+            PRINTABLE_FIRST..=PRINTABLE_LAST => out.push(char::from(c)),
+            _ => out.push_str(&format!("\\x{c:02x}")),
+        }
+    }
+    out.push('"');
+}
+
 fn print_into(store: &Store, t: T, out: &mut String) {
     match store.node(t) {
         Node::Int(i) => out.push_str(&i.to_string()),
         Node::F64(bits) => out.push_str(&format!("{:?}", f64::from_bits(*bits))),
         Node::Sym(s) => out.push_str(store.name(*s)),
-        Node::Bytes(b) => out.push_str(&format!("{:?}", String::from_utf8_lossy(b))),
+        Node::Bytes(b) => print_bytes(b, out),
         Node::List(items) => {
             out.push('(');
             for (i, &item) in items.iter().enumerate() {

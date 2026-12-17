@@ -7,6 +7,7 @@ use quench_core::read;
 use quench_core::term::T;
 use quench_core::trace::Phases;
 use quench_lua_syntax::ast::Block;
+use quench_lua_syntax::parse_chunk;
 
 use crate::lower::lower_program;
 
@@ -18,7 +19,7 @@ pub fn run_chunk(m: &mut Machine, chunk: &Block, script: &str, args: &[String], 
         clock.mark("lower", m.store.live());
         return run_words(m, term, clock);
     }
-    let term = if std::env::var_os("QUENCH_CORE_PE").is_some() { pipeline::specialize(m, term, m.store.nil)? } else { term };
+    let term = if std::env::var_os("QUENCH_CORE_PE").is_some() { pipeline::specialize(m, term, m.store.nil, m.store.nil)? } else { term };
     let result = eval::eval(m, term).map_err(|f| fault_message(m, f))?;
     match escaped_error(m, result) {
         None => Ok(()),
@@ -31,13 +32,19 @@ pub fn run_chunk(m: &mut Machine, chunk: &Block, script: &str, args: &[String], 
 pub fn check_chunk(m: &mut Machine, chunk: &Block, script: &str, args: &[String], clock: &Phases) -> Result<(), String> {
     let term = lower_program(&mut m.store, chunk, script, args).map_err(|e| e.to_string())?;
     clock.mark("lower", m.store.live());
-    pipeline::check(m, term, clock)
+    pipeline::check(m, term, clock, Some(&warm_term))
 }
 
 /// Runs `term` on the shared path (`pipeline::run_words`): specialized, printed, run on words.
 fn run_words(m: &mut Machine, term: T, clock: &Phases) -> Result<(), String> {
-    let result = pipeline::run_words(m, term, clock)?;
+    let result = pipeline::run_words(m, term, clock, Some(&warm_term))?;
     escaped_error(m, result).map_or(Ok(()), |v| Err(error_text(m, v)))
+}
+
+/// The term of the empty program: specializing it stores the whole runtime library (the library cache).
+fn warm_term(m: &mut Machine) -> Result<T, String> {
+    let empty = parse_chunk(b"").map_err(|e| e.to_string())?;
+    lower_program(&mut m.store, &empty, "", &[]).map_err(|e| e.to_string())
 }
 
 /// The error value of an uncaught error payload `(lua-error v)`, if `result` is one.

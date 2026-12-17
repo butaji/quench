@@ -1,0 +1,205 @@
+//! The library cache: the residual of the runtime library, which every program needs and which
+//! no program changes. Specializing it is most of a run's startup, so its result is kept on disk
+//! as QuenchCode text and seeded into the partial evaluator on later runs.
+//!
+//! The artifact is `(library counter defs memo installs facts)`:
+//! * `counter`: the gensym counter after the library, so new residual names stay unique;
+//! * `defs`, `memo`: the residual functions and their memo keys (skeleton term ids);
+//! * `installs`: `(addr index residual)` for each boot closure the library stored;
+//! * `facts`: the type facts about the residual variables, which the printer reads.
+//!
+//! It is built in a scratch machine booted for the purpose, by specializing the empty program (the
+//! front end's `warm` term), so a run never reuses the state of a build: a cold run does exactly
+//! what a warm run does. The file name is a digest of the DSL sources, the format and the crate
+//! version, so an edited DSL misses the cache and rebuilds it. `QUENCH_LIBRARY_CACHE=off` disables
+//! the cache and `QUENCH_LIBRARY_CACHE=<dir>` names its directory (default
+//! `$XDG_CACHE_HOME/quench`).
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use super::Warm;
+use crate::dsl;
+use crate::heap::Heap;
+use crate::kernel::Machine;
+use crate::read;
+use crate::residual;
+use crate::term::{Node, T};
+
+const LIBRARY: &str = "library";
+const FORMAT: &str = "library-1";
+const ENV_CACHE: &str = "QUENCH_LIBRARY_CACHE";
+const OFF: &str = "off";
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+const ARTIFACT_LEN: usize = 6;
+const INSTALLS_AT: usize = 4;
+const FACTS_AT: usize = 5;
+const FACT_LEN: usize = 3;
+
+/// What a run is specialized with: the library to seed (`nil` for none) and the installs the
+/// library does not hold, which the run stores lazily.
+pub struct Plan {
+    pub library: T,
+    pub installs: T,
+}
+
+/// The plan for a run with `installs` (every boot closure of `m`).
+pub fn plan(m: &mut Machine, warm: Warm, installs: T) -> Result<Plan, String> {
+    let nil = m.store.nil;
+    let plain = Plan { library: nil, installs };
+    let (Some(warm), Some(path)) = (warm, cache_file(digest())) else { return Ok(plain) };
+    let loaded = match load(m, &path) {
+        Some(artifact) => Some(artifact),
+        None if build(warm, &path).is_some() => load(m, &path),
+        None => None,
+    };
+    let Some(artifact) = loaded else { return Ok(plain) };
+    assert_facts(m, artifact);
+    Ok(Plan { library: artifact, installs: fresh(m, artifact, plain.installs) })
+}
+
+/// The digest the cache file is named by: the DSL sources as boot reads them, the format and the
+/// crate version.
+#[must_use]
+pub fn digest() -> u64 {
+    let mut h = fnv(FNV_OFFSET, FORMAT.as_bytes());
+    h = fnv(h, env!("CARGO_PKG_VERSION").as_bytes());
+    for (name, src) in dsl::SOURCES {
+        h = fnv(fnv(h, name.as_bytes()), dsl::source(name, src).as_bytes());
+    }
+    h
+}
+
+fn fnv(h: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(h, |h, &b| (h ^ u64::from(b)).wrapping_mul(FNV_PRIME))
+}
+
+/// The cache file for `digest`, or `None` when the cache is off or has no directory.
+fn cache_file(digest: u64) -> Option<PathBuf> {
+    let dir = match std::env::var_os(ENV_CACHE) {
+        Some(v) if v == OFF => return None,
+        Some(v) => PathBuf::from(v),
+        None => default_dir()?,
+    };
+    Some(dir.join(format!("{LIBRARY}-{digest:016x}.qc")))
+}
+
+fn default_dir() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))?;
+    Some(base.join("quench"))
+}
+
+/// The artifact stored at `path`, read into `m`, if it is there and well formed.
+fn load(m: &mut Machine, path: &Path) -> Option<T> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let artifact = read::read(&mut m.store, &text).ok()?;
+    let well_formed = m.store.head(artifact).is_some_and(|h| m.store.name(h) == LIBRARY)
+        && m.store.items(artifact).is_some_and(|items| items.len() == ARTIFACT_LEN);
+    well_formed.then_some(artifact)
+}
+
+/// Builds the artifact in a scratch machine (a fresh boot) and writes it to `path`. `None` when
+/// it cannot be written faithfully or the file cannot be written: the run then goes without.
+fn build(warm: &dyn Fn(&mut Machine) -> Result<T, String>, path: &Path) -> Option<()> {
+    let mut scratch = dsl::boot().ok()?;
+    let installs = residual::transfer(&mut scratch, &mut Heap::new());
+    let term = warm(&mut scratch).ok()?;
+    let nil = scratch.store.nil;
+    super::specialize(&mut scratch, term, installs, nil).ok()?;
+    let text = artifact_text(&mut scratch)?;
+    write_atomically(path, &text).ok()
+}
+
+/// The artifact of the state `m` is in after a specialization, as text that reads back unchanged.
+fn artifact_text(m: &mut Machine) -> Option<String> {
+    let call = m.store.app("pe-library", &[]);
+    let state = crate::eval::eval(m, call).ok()?;
+    let parts = m.store.items(state)?.to_vec();
+    let facts = facts_term(m);
+    let artifact = m.store.app(LIBRARY, &[parts[0], parts[1], parts[2], parts[3], facts]);
+    let text = read::print(&m.store, artifact);
+    let back = read::read(&mut m.store, &text).ok()?;
+    (m.facts.retire_log.is_empty() && read::print(&m.store, back) == text).then_some(text)
+}
+
+/// Every fact about a symbol, as `(subject kind value)`: the residual variables' types.
+fn facts_term(m: &mut Machine) -> T {
+    let held: Vec<(T, String, T)> = m
+        .facts
+        .held()
+        .filter(|&(subject, _, _)| m.store.as_sym(subject).is_some())
+        .map(|(subject, kind, value)| (subject, m.store.name(kind).to_owned(), value))
+        .collect();
+    let items: Vec<T> = held
+        .into_iter()
+        .map(|(s, k, v)| {
+            let kind = m.store.atom(&k);
+            m.store.list(&[s, kind, v])
+        })
+        .collect();
+    m.store.list(&items)
+}
+
+/// Writes `text` to `path` through a temporary file, so a concurrent run never reads half of it.
+fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
+}
+
+/// Stores the artifact's facts into the machine: its residual is printed with them.
+fn assert_facts(m: &mut Machine, artifact: T) {
+    let list = m.store.items(artifact).and_then(|items| items.get(FACTS_AT).copied());
+    let facts = list.and_then(|list| m.store.items(list).map(<[T]>::to_vec)).unwrap_or_default();
+    for fact in facts {
+        let parts = m.store.items(fact).map(<[T]>::to_vec).unwrap_or_default();
+        if let (&[subject, kind, value], true) = (parts.as_slice(), parts.len() == FACT_LEN) {
+            if let Some(kind) = m.store.as_sym(kind) {
+                m.facts.assert(&mut m.store, subject, kind, value);
+            }
+        }
+    }
+}
+
+/// The installs of `installs` that the artifact does not hold.
+fn fresh(m: &mut Machine, artifact: T, installs: T) -> T {
+    let held: HashSet<(i64, i64)> = m
+        .store
+        .items(artifact)
+        .and_then(|items| items.get(INSTALLS_AT).copied())
+        .and_then(|list| m.store.items(list).map(<[T]>::to_vec))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|t| install_key(m, t))
+        .collect();
+    let rest: Vec<T> = m
+        .store
+        .items(installs)
+        .map(<[T]>::to_vec)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|&t| install_key(m, t).is_none_or(|key| !held.contains(&key)))
+        .collect();
+    m.store.list(&rest)
+}
+
+/// The `(addr index)` of an install term `(addr index value)`.
+fn install_key(m: &Machine, t: T) -> Option<(i64, i64)> {
+    match m.store.items(t)? {
+        [addr, index, _] => Some((int_of(m, *addr)?, int_of(m, *index)?)),
+        _ => None,
+    }
+}
+
+fn int_of(m: &Machine, t: T) -> Option<i64> {
+    match m.store.node(t) {
+        Node::Int(i) => Some(*i),
+        _ => None,
+    }
+}

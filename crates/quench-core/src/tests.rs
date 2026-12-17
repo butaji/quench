@@ -17,6 +17,16 @@ fn read_print_round_trip() {
 }
 
 #[test]
+fn byte_strings_round_trip_exactly() {
+    let mut m = Machine::default();
+    let bytes = b"a\"b\\c\n\t\x00\xff\xc3\xa9 \x7f";
+    let t = m.store.bytes(bytes);
+    let text = print(&m.store, t);
+    let back = read(&mut m.store, &text).unwrap();
+    assert_eq!(back, t, "printed as {text}");
+}
+
+#[test]
 fn hash_consing_shares_equal_terms() {
     let mut m = Machine::default();
     let a = read(&mut m.store, "(f (g x) 1)").unwrap();

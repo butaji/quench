@@ -97,6 +97,11 @@ impl Facts {
         above_a.iter().copied().find(|x| above_b.contains(x)).unwrap_or_else(|| above_b.last().copied().unwrap_or(b))
     }
 
+    /// Every fact held: `(subject, kind, value)`, for the library cache.
+    pub fn held(&self) -> impl Iterator<Item = (T, Sym, T)> + '_ {
+        self.values.iter().map(|(&(subject, kind), &value)| (subject, kind, value))
+    }
+
     /// What is known about `subject` in `kind`, or `None` (bottom).
     #[must_use]
     pub fn get(&self, subject: T, kind: Sym) -> Option<T> {

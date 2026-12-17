@@ -12,7 +12,12 @@ use crate::term::T;
 use crate::trace::{self, Phases};
 
 mod cost_report;
+mod library;
 mod report;
+
+/// The front end's term for the empty program, lowered into the machine it is given: the library
+/// cache specializes it to build the library. `None` runs without the cache.
+pub type Warm<'a> = Option<&'a dyn Fn(&mut Machine) -> Result<T, String>>;
 
 /// A program specialized and printed: its heap, its printed code and the residual term.
 pub struct Printed {
@@ -22,8 +27,8 @@ pub struct Printed {
 }
 
 /// Runs `term` on words and returns its value as a term. Output is appended to `m.out`.
-pub fn run_words(m: &mut Machine, term: T, clock: &Phases) -> Result<T, String> {
-    let Printed { heap, program, code } = print_program(m, term, clock)?;
+pub fn run_words(m: &mut Machine, term: T, clock: &Phases, warm: Warm) -> Result<T, String> {
+    let Printed { heap, program, code } = print_program(m, term, clock, warm)?;
     let mut state = State::new(heap);
     if trace::on("profile") {
         state.profile = Some(vec![0; program.funcs.len()]);
@@ -45,17 +50,19 @@ pub fn run_words(m: &mut Machine, term: T, clock: &Phases) -> Result<T, String> 
 
 /// `--profile-check`: specializes and prints `term` exactly as `run_words` does, then reports the
 /// startup times, the residual's size and the cost of its loops, without running it.
-pub fn check(m: &mut Machine, term: T, clock: &Phases) -> Result<(), String> {
-    let printed = print_program(m, term, clock)?;
+pub fn check(m: &mut Machine, term: T, clock: &Phases, warm: Warm) -> Result<(), String> {
+    let printed = print_program(m, term, clock, warm)?;
     cost_report::report(m, &printed, clock);
     Ok(())
 }
 
 /// Specializes `term` and prints the residual, with its reports.
-fn print_program(m: &mut Machine, term: T, clock: &Phases) -> Result<Printed, String> {
+fn print_program(m: &mut Machine, term: T, clock: &Phases, warm: Warm) -> Result<Printed, String> {
     let mut heap = Heap::new();
     let installs = residual::transfer(m, &mut heap);
-    let code = specialize(m, term, installs)?;
+    let plan = library::plan(m, warm, installs)?;
+    clock.mark("library", m.store.live());
+    let code = specialize(m, term, plan.installs, plan.library)?;
     clock.mark("specialize", m.store.live());
     report::residual_reports(m, code);
     let native = std::env::var_os("QUENCH_CORE_NATIVE").is_some_and(|v| v == "1");
@@ -65,11 +72,13 @@ fn print_program(m: &mut Machine, term: T, clock: &Phases) -> Result<Printed, St
     Ok(Printed { heap, program, code })
 }
 
-/// The residual of `term` (the first projection), after storing the closures `installs` names.
-pub fn specialize(m: &mut Machine, term: T, installs: T) -> Result<T, String> {
+/// The residual of `term` (the first projection), after storing the closures `installs` names,
+/// with the library artifact `library` seeded (`nil` for none).
+pub fn specialize(m: &mut Machine, term: T, installs: T, library: T) -> Result<T, String> {
     let quoted = m.store.app("quote", &[term]);
     let quoted_installs = m.store.app("quote", &[installs]);
-    let call = m.store.app("pe-program-with", &[quoted, quoted_installs]);
+    let quoted_library = m.store.app("quote", &[library]);
+    let call = m.store.app("pe-program-with", &[quoted, quoted_installs, quoted_library]);
     eval::eval(m, call).map_err(|f| fault_message(m, f))
 }
 
