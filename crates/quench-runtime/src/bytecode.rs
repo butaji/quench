@@ -439,6 +439,7 @@ pub(crate) fn wide_entry_mut(wide: &mut [WideInstruction], packed: Instr) -> &mu
     &mut wide[packed.wide_index()]
 }
 
+pub(crate) mod dynamic_scopes;
 mod activation_shapes;
 pub(crate) use activation_shapes::*;
 

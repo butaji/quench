@@ -68,11 +68,11 @@ impl ResidualProgram {
             &[super::super::ModuleImportBinding],
         )>,
         script_root: Option<bool>,
-        selective_capture_scope_unsafe: &crate::bitset::BitSet,
+        owners: &std::cell::OnceCell<CaptureOwners>,
     ) -> Result<(), String> {
         self.validate_capture_bounds(index, function, module_body, script_root)?;
         if function.selective_capture_slots.is_some()
-            && (selective_capture_scope_unsafe.contains(index)
+            && (owners.get_or_init(|| capture_owners(self)).contains(index)
                 || !selective_capture_layout_is_eligible(
                     function,
                     index,

@@ -433,11 +433,11 @@ impl<'a> Compiler<'a> {
         for fact in &mut facts {
             fact.parent = fact.parent.and_then(|parent| parent.checked_sub(first));
         }
-        let dynamic = capture_layout::dynamic_name_resolution(&facts);
-        if !capture_layout::dynamic_name_scopes(&facts, &dynamic).is_empty() {
+        let owners = capture_layout::scopes(&facts).owners;
+        if !owners.is_empty() {
             return None;
         }
-        let layouts = capture_layout::inputs(&facts, &dynamic, |at| {
+        let layouts = capture_layout::inputs(&facts, &owners, |at| {
             capture_layout::mapped_arguments(&functions[at])
         });
         for (at, function) in functions.iter_mut().enumerate() {

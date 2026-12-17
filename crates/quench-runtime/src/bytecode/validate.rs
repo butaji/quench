@@ -161,44 +161,32 @@ use captures::*;
 mod function_checks;
 mod sites;
 
-/// The functions whose parent chain holds a binding site, so their scope is dynamic too.
-fn inherited_dynamic_scope(functions: &[super::FunctionSlot]) -> crate::bitset::BitSet {
-    let mut inherited = crate::bitset::BitSet::new(functions.len());
-    for (id, function) in functions.iter().enumerate() {
-        if let Some(parent) = function.parent.map(|parent| parent as usize) {
-            let dynamic = inherited.contains(parent) || !functions[parent].binding_sites.is_empty();
-            if dynamic {
-                inherited.insert(id);
-            }
-        }
-    }
-    inherited
-}
+use super::dynamic_scopes::{CaptureOwners, DynamicScopes};
 
-fn selective_capture_scope_unsafe(
-    functions: &[super::FunctionSlot],
-    atoms: &super::AtomTable,
-) -> crate::bitset::BitSet {
+/// A program without selective layouts never needs the parent analysis.
+/// A Wasm body awaiting lowering must stay unobserved during admission.
+fn capture_owners(program: &ResidualProgram) -> CaptureOwners {
+    if program.wasm_lazy.is_some() {
+        return CaptureOwners::default();
+    }
+    let functions = &program.functions;
+    let atoms = &program.atoms;
     let is_with_enter =
         |atom: usize| atom < atoms.len() && &atoms[atom] == super::WITH_ENTER_BINDING;
-    let inherited_dynamic_scope = inherited_dynamic_scope(functions);
-    let mut unsafe_layout = crate::bitset::BitSet::new(functions.len());
-    for (id, function) in functions.iter().enumerate() {
-        // Scanned unvalidated, not through the cached `Function` flags: they must not see an
-        // unvalidated program.
-        if !super::dynamic_scope_access_in(function, function.scanned_instructions())
-            && !inherited_dynamic_scope.contains(id)
-            && !function.contains_with_statement(is_with_enter)
-        {
-            continue;
-        }
-        let mut current = Some(id);
-        while let Some(owner) = current {
-            unsafe_layout.insert(owner);
-            current = functions[owner].parent.map(|parent| parent as usize);
-        }
-    }
-    unsafe_layout
+    DynamicScopes::derive(
+        functions.len(),
+        // Links are checked separately for each record. Never follow a
+        // later record's invalid parent while validating an earlier layout.
+        |id| functions[id].parent.map(|p| p as usize).filter(|&p| p < functions.len()),
+        |id| !functions[id].binding_sites.is_empty(),
+        |id| {
+            // Cached flags may only see validated code.
+            let function = &functions[id];
+            super::dynamic_scope_access_in(function, function.scanned_instructions())
+                || function.contains_with_statement(is_with_enter)
+        },
+    )
+    .owners
 }
 
 /// Whether `function` calls `eval` directly, in its code or its wide instructions.
@@ -256,11 +244,7 @@ impl ResidualProgram {
         lazy_wasm: bool,
         source_end: Option<usize>,
     ) -> Result<(), String> {
-        let selective_capture_scope_unsafe = if lazy_wasm {
-            crate::bitset::BitSet::new(self.functions.len())
-        } else {
-            selective_capture_scope_unsafe(&self.functions, &self.atoms)
-        };
+        let owners = std::cell::OnceCell::new();
         // Captured name scopes are shared by sibling functions: each is checked once per
         // position in a parent chain.
         let mut checked_captured_names = rustc_hash::FxHashSet::default();
@@ -272,7 +256,7 @@ impl ResidualProgram {
                 index,
                 function,
                 source_end,
-                &selective_capture_scope_unsafe,
+                &owners,
                 &mut checked_captured_names,
             )?;
         }
@@ -308,7 +292,7 @@ impl ResidualProgram {
         index: usize,
         function: &super::FunctionSlot,
         source_end: Option<usize>,
-        selective_capture_scope_unsafe: &crate::bitset::BitSet,
+        owners: &std::cell::OnceCell<CaptureOwners>,
         checked_captured_names: &mut rustc_hash::FxHashSet<(usize, u16, Option<u32>)>,
     ) -> Result<(), String> {
         let (module_body, script_root) = self.module_and_script_roots(index, function);
@@ -319,7 +303,7 @@ impl ResidualProgram {
             function,
             module_body,
             script_root,
-            selective_capture_scope_unsafe,
+            owners,
         )?;
         if !promoted_local_layout_is_valid(function, &self.atoms) {
             return Err(format!(

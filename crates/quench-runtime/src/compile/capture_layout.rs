@@ -10,8 +10,9 @@ use rewrite::{
     remove_unobservable_clones, rewrite_all_locals_to_environment, rewrite_local_ownership,
 };
 
-use dynamic_scopes::*;
-pub(in crate::compile) use dynamic_scopes::{dynamic_name_resolution, dynamic_name_scopes};
+use crate::bytecode::dynamic_scopes::CaptureOwners;
+use dynamic_scopes::ancestor;
+pub(in crate::compile) use dynamic_scopes::scopes;
 use facts::*;
 
 use super::rewrite::NOP;
@@ -94,7 +95,7 @@ pub(super) enum InstanceInitializer {
 
 /// What each function's closures read of the environments they close over
 /// (`bytecode::ClosureReads`), from the facts every function's compilation recorded.
-/// `dynamic_scopes` is `dynamic_name_scopes` of `facts`; `initializers` gives each
+/// `dynamic_scopes` is the reachable set from `DynamicScopes::into_layout`. `initializers` gives each
 /// function's instance initializer.
 pub(super) fn closure_reads(
     facts: &[FunctionFacts],
@@ -144,16 +145,14 @@ pub(super) fn captured_by(
     captured
 }
 
-/// The layout inputs of every function, from their facts. `dynamic` is
-/// `dynamic_name_resolution` of `facts`; `arguments` gives a function's mapped `arguments`
+/// The layout inputs of every function, from their facts. `arguments` gives a function's mapped `arguments`
 /// slot and parameter count when its record still exists.
 pub(super) fn inputs(
     facts: &[FunctionFacts],
-    dynamic: &BitSet,
+    dynamic_ancestors: &CaptureOwners,
     arguments: impl Fn(usize) -> Option<(u16, u16)>,
 ) -> Vec<LayoutInputs> {
-    let dynamic_ancestors = dynamic_scope_ancestors(facts, dynamic);
-    let immutable = immutable_declarations(facts, &dynamic_ancestors);
+    let immutable = immutable_declarations(facts, dynamic_ancestors);
     let captured = captured_slots(facts);
     // A capture of the parent's slot (distance 1) that the parent declares and nothing writes is the declaration's identity.
     let declared_captures = facts.iter().map(|function| -> Vec<u16> {
@@ -200,7 +199,7 @@ fn captured_slots(facts: &[FunctionFacts]) -> Vec<Vec<u16>> {
 /// The slots of each function's declarations that nothing writes, sorted: a declaration the function stores once
 /// (its hoisting), with no other store to its slot in the function, none from a nested function, and no dynamic
 /// name resolution around it (`dynamic_ancestors`: an `eval` or `with` may write any binding it encloses).
-fn immutable_declarations(facts: &[FunctionFacts], dynamic_ancestors: &BitSet) -> Vec<Vec<u16>> {
+fn immutable_declarations(facts: &[FunctionFacts], dynamic_ancestors: &CaptureOwners) -> Vec<Vec<u16>> {
     let mut written_below: Vec<Vec<u16>> = facts.iter().map(|_| Vec::new()).collect();
     for (id, function) in facts.iter().enumerate() {
         for &(distance, slot) in function.stores.iter().filter(|(distance, _)| *distance > 0) {

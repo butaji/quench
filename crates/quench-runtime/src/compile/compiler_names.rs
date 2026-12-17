@@ -4,7 +4,7 @@ impl<'a> Compiler<'a> {
     /// The captured scopes of `scopes`, innermost first. A scope's names are resolved once per
     /// enclosing chain and shared by every function closing over it.
     /// Completes the name bindings of every function a dynamic name lookup may consult
-    /// (`capture_layout::dynamic_name_scopes`), of every function private member access
+    /// (`DynamicScopes::into_layout`), of every function private member access
     /// resolves through, and of the root; the rest keep their direct bindings, as no lookup
     /// reaches their captured names.
     pub(super) fn resolve_name_bindings(

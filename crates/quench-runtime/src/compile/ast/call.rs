@@ -345,7 +345,7 @@ impl FunctionCompiler<'_, '_> {
         crate::bytecode::EvalBinding::sort_by_atom(&mut direct);
         // The captured and hidden names are consulted only by lookups through dynamic name
         // resolution, which the whole program decides; `Compiler::finish` resolves them for
-        // the functions that may see such a lookup (`capture_layout::dynamic_name_scopes`).
+        // the functions that may see such a lookup (`DynamicScopes::into_layout`).
         self.owner.names.deferred_name_bindings.insert(
             self.function_id,
             super::super::DeferredNameBindings {
