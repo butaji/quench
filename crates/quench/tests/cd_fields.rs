@@ -2295,3 +2295,53 @@ fn counted_window_liveness_distinguishes_preparation_from_step() {
     }
     assert_eq!(phases, [2, 2]);
 }
+
+#[test]
+fn copy_retirement_waits_for_the_final_indexed_reader() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+
+    let js = include_str!("../../../quench-bench/primitives/cd/copy_factory_index.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/copy_factory_index.lua");
+    // The first three indices exist on both paths. A fourth may be
+    // absent, and a separate source reader still needs the original fill.
+    for (key, extra, covered) in [
+        ("n", "", true), ("n", "a[n-1]", true),
+        ("1", "", true), ("3", "a[n-1]", true), ("4", "", false),
+    ] {
+        let observe = |text: &str, print: &str| {
+            let text = text.replace("v.storage[n]", &format!("v.storage[{key}]"));
+            if extra.is_empty() { text } else { format!("{text}\n{print}({extra});") }
+        };
+        let mut stage = Abstract::default();
+        stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+        for (program, mut stage) in [
+            (Engine::specialize_module(&observe(js, "console.log"), "copy.mjs").unwrap(), stage),
+            (compiler::compile_chunk(observe(lua, "print").as_bytes(), "copy.lua").unwrap(),
+                Abstract::bare_host(&LuaHost::new("copy.lua", Vec::new()), "_G")),
+        ] {
+            let set = ProgramSet::new(vec![&program]).unwrap();
+            let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+            let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+            let body = solved[0].as_ref().unwrap();
+            let mut stores = program.function(0).instructions().enumerate()
+                .filter(|(_, ins)| ins.op() == Op::SetIndex)
+                .map(|(pc, _)| body.before[pc].as_ref().unwrap().effect);
+            let fill = stores.next().unwrap();
+            // The replacement can still need its write even when the
+            // original buffer is already independent of that read.
+            if covered {
+                assert_eq!(matches!(fill, Some(Effect::Virtual)), extra.is_empty(), "{key} {extra} {fill:?}");
+            } else {
+                let pc = program.function(0).instructions().enumerate()
+                    .filter(|(_, ins)| ins.op() == Op::GetIndex).last().unwrap().0;
+                assert!(matches!(body.before[pc].as_ref().unwrap().effect, Some(Effect::Element { .. })));
+            }
+            assert_eq!(matches!(stores.next(), Some(Some(Effect::Virtual))), covered, "{key} {extra}");
+        }
+    }
+}

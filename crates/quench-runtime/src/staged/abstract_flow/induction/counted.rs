@@ -285,14 +285,29 @@ impl Visits<'_> {
             let parent = set.register_b();
             if parent == payload || !self.stable(parent, exit + 1..pc)
                 || !self.stable(payload, exit + 1..pc) { return None }
-            if self.code[pc - 1].op() == Op::GetField && self.code[pc - 1].register_a() == receiver {
-                store.matches(stage, self.code[pc - 1], self.before[pc - 1].as_ref()?)?;
-                reads.push(CopyEffect::Child { pc: pc - 1, store });
-                child = Some(store);
-                origin = payload;
-                end -= 1;
+            if receiver != payload {
+                // Key evaluation can separate the projection from its
+                // consumer. No intervening row may use the temporary,
+                // overwrite it or change the published object.
+                let program = self.program?;
+                while end > exit + 1 {
+                    end -= 1;
+                    let ins = self.code[end];
+                    let row = self.before[end].as_ref()?;
+                    if ins.op() == Op::GetField && ins.register_a() == receiver {
+                        store.matches(stage, ins, row)?;
+                        reads.push(CopyEffect::Child { pc: end, consumer: pc, store });
+                        child = Some(store);
+                        origin = payload;
+                        break
+                    }
+                    use crate::compile::liveness::{register_dead, transfer};
+                    if !Store::preserves(receiver, stage, ins, row) { return None }
+                    let (inputs, _) = transfer(ins, program, &program.field_sites, &program.superinstructions);
+                    if !register_dead(inputs, receiver.index()) { return None }
+                }
+                child?;
             }
-            if origin != payload { return None }
             reads.push(CopyEffect::Owner(store));
             start += 1;
         }
@@ -456,7 +471,7 @@ impl Visits<'_> {
                 let (store, original) = owner?;
                 store.matches(stage, projection, self.before[pass.body].as_ref()?)?;
                 child = Some(store);
-                reads.push(CopyEffect::Child { pc: pass.body, store });
+                reads.push(CopyEffect::Child { pc: pass.body, consumer: pass.head, store });
                 receiver = original;
             }
         }
@@ -482,7 +497,7 @@ impl Visits<'_> {
                 if dst == receiver || at + 1 >= pass.entry || self.code[at + 1].op() != Op::GetField
                     || self.code[at + 1].register_b() != dst { return None }
                 binding = Some(store);
-                reads.push(CopyEffect::Child { pc: at, store });
+                reads.push(CopyEffect::Child { pc: at, consumer: at + 1, store });
                 at += 1;
             } else if self.origin(ins.register_b(), exit..at) != (receiver, None) {
                 return None

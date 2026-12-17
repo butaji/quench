@@ -302,6 +302,30 @@ fn growth_copies_into_a_fresh_call_result() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn indexed_read_observes_the_published_copy() {
+    check_scalar_images(
+        "copy-factory-index",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_index.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_index.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_index.wat"),
+        &[(&[], "0", "3\n"), (&["run"], "1", "5\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn constant_key_observes_the_first_copied_element() {
+    check_scalar_images(
+        "copy-factory-first",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_first.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_first.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_first.wat"),
+        &[(&[], "0", "1\n"), (&["run"], "1", "1\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn copied_buffer_survives_rebinding_at_the_dynamic_limit() {
     check_scalar_images(
         "copy-growth",
