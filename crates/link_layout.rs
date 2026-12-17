@@ -56,7 +56,7 @@ impl LinkLayout {
     }
 }
 
-pub fn link_binaries(order_dir: Option<&str>) -> LinkLayout {
+pub fn link_binaries<const BINS: bool>(order_dir: Option<&str>) -> LinkLayout {
     let mut layout = LinkLayout::default();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
         return layout;
@@ -80,8 +80,10 @@ pub fn link_binaries(order_dir: Option<&str>) -> LinkLayout {
         };
         layout.order = order_functions(&mut layout.flags, &format!("{directory}/{order}"));
     }
-    for argument in layout.arguments() {
-        println!("cargo::rustc-link-arg-bins={argument}");
+    if BINS {
+        for argument in layout.arguments() {
+            println!("cargo::rustc-link-arg-bins={argument}");
+        }
     }
     layout
 }

@@ -138,7 +138,7 @@ fn stored_reads(
         if !matches!(ins.op(), Op::GetField | Op::GetIndex) { continue }
         let pair = (program, source);
         let at = (index, pc);
-        if let Some(proof) = stored.or_else(|| source.filled_element(stage, context, &body.before, pc)) {
+        if let Some(proof) = stored.or_else(|| source.filled_element(stage, program, context, &body.before, pc)) {
             proof.replace(stage, readers, pair, body, at);
         } else if ins.op() == Op::GetField {
             literal_read(stage, readers, pair, body, at);
@@ -152,12 +152,35 @@ impl super::reaching::Forward {
         let (program, source) = pair;
         let (store, path) = match self {
             Self::Stored { store, path, .. } => (store, path),
-            Self::Indexed { site, write, value, effect, .. } => {
+            Self::Indexed { site, write, value, effect, reads, .. } => {
                 use crate::staged::abstract_objects::ELEMENTS;
                 let effect = effect?;
+                use super::CopyRead;
+                // Validate every intermediate before retiring any lookup.
+                for read in &reads {
+                    if let CopyRead::Child { pc, .. } = *read {
+                        let temp = source.code[pc].defined_register()?;
+                        if !source.dead_at(program, body.source, pc + READ_PAIR, temp) { return None }
+                    }
+                }
                 let row = body.before[at.1].as_mut()?;
                 if let Effect::Alias(src) = effect { row.slots[src.index()] = value; }
                 row.effect = Some(effect);
+                for read in reads {
+                    match read {
+                        CopyRead::Child { pc, store } => {
+                            readers.retire_lookup(stage, store.site, store.dependency(), (at.0, pc));
+                            body.before[pc].as_mut()?.effect = Some(Effect::Virtual);
+                            if readers.observers(store.site, store.dependency()).next().is_none() {
+                                body.before[store.pc].as_mut()?.effect = Some(Effect::Virtual);
+                            }
+                        }
+                        CopyRead::Bound { pc, input, atom } => {
+                            readers.retire_lookup(stage, site, atom, (at.0, pc));
+                            body.before[pc].as_mut()?.effect = Some(Effect::Alias(input));
+                        }
+                    }
+                }
                 readers.retire_read(site, ELEMENTS, at);
                 if readers.observers(site, ELEMENTS).next().is_none() {
                     body.before[write].as_mut()?.effect = Some(Effect::Virtual);

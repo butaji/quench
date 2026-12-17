@@ -1,8 +1,8 @@
 //! Read a register in the representation required by a call or return.
 use super::Definer;
 use super::super::refusal::Missing;
-use quench_layers::engine::closed::{Homes, Rep};
-use quench_layers::engine::closed_code::ir;
+use crate::engine::closed::{Homes, Rep};
+use crate::engine::closed_code::ir;
 use quench_runtime::bytecode::Operand;
 
 impl Definer<'_, '_, '_> {
@@ -18,7 +18,7 @@ impl Definer<'_, '_, '_> {
         let (value, held) = homes
             .read(builder, operand)
             .ok_or(Missing::NoWordOperand)?;
-        quench_layers::engine::closed::convert(builder, value, held, rep)
+        crate::engine::closed::convert(builder, value, held, rep)
             .map_err(|_| Missing::Conversion { held, rep })
     }
 }

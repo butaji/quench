@@ -274,7 +274,6 @@ fn finish_native(
 /// The lane helper symbols an ahead image's objects name (`quench_lane_helper_<Name>`), defined
 /// here once for the Node host: an image's driver links them from this library instead of
 /// instantiating every helper, and all they reach, in its own crate (about 2 minutes per row).
-#[cfg(feature = "native-execution")]
 #[unsafe(export_name = "quench_lane_helper_symbols")]
 pub extern "C" fn export_lane_helper_symbols() {
     quench_runtime::define_lane_helper_symbols()

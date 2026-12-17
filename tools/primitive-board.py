@@ -3,6 +3,7 @@
 import argparse
 import csv
 import json
+from math import comb
 from pathlib import Path
 from statistics import median
 import re
@@ -150,7 +151,7 @@ def interpreted_guests(opts, source, work, inputs, tail):
         yield "wasm", [engines["q.wasm"]], guest_inputs("q.wasm", tail, inputs)
 
 
-def timed_samples(commands, inputs, runs, no_jit):
+def timed_series(commands, inputs, runs, no_jit):
     """Rotate the first engine and measure memory outside the timed runs."""
     samples = [[[], [], []] for _ in commands]
     for rep in range(runs):
@@ -166,7 +167,48 @@ def timed_samples(commands, inputs, runs, no_jit):
                 if not value or value <= 0:
                     raise ValueError(f"{commands[i]} missing measurement")
                 samples[i][metric].append(value)
-    return [tuple(map(median, engine)) for engine in samples]
+    return samples
+
+
+def paired_median(before, after):
+    """Median of paired ratios with a two-sided sign interval of at least 95%.
+
+    Each tail can discard at most 1/40 of the fair binomial mass. This
+    assumes independent pairs and gives conservative bounds with ties.
+    """
+    ratios = sorted(b / a for a, b in zip(before, after, strict=True))
+    n = len(ratios)
+    if n < 6:
+        raise ValueError("at least six pairs required for a finite 95% interval")
+    trim, tail = 0, 1
+    while 40 * (tail + comb(n, trim + 1)) <= 2 ** n:
+        trim += 1
+        tail += comb(n, trim)
+    return median(ratios), ratios[trim], ratios[-trim - 1]
+
+
+def paired_board(opts, names, fixtures, work, image):
+    """Compare exactly two combined CLIs, alternating order within each guest."""
+    baseline = BenchmarkImage(opts.baseline)
+    baseline.require_combined_cli()
+    with opts.out.open("w", newline="") as out:
+        writer = csv.writer(out, lineterminator="\n")
+        writer.writerow(["primitive", "guest", "metric", "n", "pairs", "baseline", "candidate",
+                         "candidate_over_baseline", "lower95", "upper95", "baseline_sha256", "sha256"])
+        for name in names:
+            source, tail = fixtures[name]
+            count, inputs = workload(opts, name, source, tail)
+            for guest, (cmd, *_), cases in default_guests(opts, source, work, inputs):
+                commands = [[baseline.path, *cmd[1:]], cmd]
+                before, after = timed_series(commands, cases, opts.runs, no_jit=False)
+                baseline.check()
+                image.check()
+                metrics = ("startup_ms", "elapsed_ms", "peak_kib")
+                for metric, a, b in zip(metrics, before, after, strict=True):
+                    writer.writerow([name, guest, metric, 0 if metric == "startup_ms" else count,
+                                     opts.runs, median(a), median(b), *paired_median(a, b),
+                                     baseline.sha256, image.sha256])
+                out.flush()
 
 
 def instruction_board(opts, names, fixtures, work, image):
@@ -200,7 +242,8 @@ def timing_board(opts, names, fixtures, work, image):
             groups = (interpreted_guests(opts, source, work, inputs, tail) if opts.no_jit_timing
                       else default_guests(opts, source, work, inputs))
             for guest, cmds, cases in groups:
-                (cold, elapsed, peak), *others = timed_samples(cmds, cases, opts.runs, opts.no_jit_timing)
+                series = timed_series(cmds, cases, opts.runs, opts.no_jit_timing)
+                (cold, elapsed, peak), *others = [tuple(map(median, engine)) for engine in series]
                 image.check()
                 if not others:
                     writer.writerow([name, guest, "", count, opts.runs, elapsed, "", "",
@@ -223,6 +266,9 @@ def main():
                       help="time quench --no-jit against no-JIT rivals and write CSV")
     mode.add_argument("--default-cli", action="store_true",
                       help="use a default-mode quench CLI and write a CSV of fresh-process ratios")
+    parser.add_argument("--baseline", type=Path, metavar="QUENCH",
+                        help="with --default-cli, compare against a second build in alternating pairs "
+                             "(even --runs >= 6). Ratios below one favor the candidate")
     parser.add_argument("--ir-window", nargs=2, type=int, metavar=("LOW", "HIGH"),
                         help="with --default-cli, report checked Quench Callgrind slopes instead of timings")
     parser.add_argument("--qjs", default="qjs")
@@ -233,6 +279,11 @@ def main():
     selection.add_argument("--sieve-step", action="store_true", help="profile only the active Sieve primitive")
     parser.add_argument("--out", type=Path, required=True)
     opts = parser.parse_args()
+    if opts.baseline:
+        if not opts.default_cli or opts.ir_window:
+            parser.error("--baseline requires --default-cli without --ir-window")
+        if opts.runs < 6 or opts.runs % 2:
+            parser.error("--baseline requires even --runs >= 6")
     if opts.ir_window:
         if not opts.default_cli or not 0 <= opts.ir_window[0] < opts.ir_window[1]:
             parser.error("--ir-window requires --default-cli and 0 <= LOW < HIGH")
@@ -251,6 +302,8 @@ def main():
     image.require_combined_cli(no_jit=not opts.default_cli)
     with tempfile.TemporaryDirectory() as temp:
         proc.launcher(temp)
+        if opts.baseline:
+            return paired_board(opts, names, fixtures, Path(temp), image)
         if opts.ir_window:
             return instruction_board(opts, names, fixtures, Path(temp), image)
         if opts.default_cli or opts.no_jit_timing:

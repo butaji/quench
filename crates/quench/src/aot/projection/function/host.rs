@@ -1,12 +1,12 @@
 //! The host values the build holds whole, and the calls the support object's edges serve (`Edge`). A host row's text
 //! (a line of output, a number's text, a concatenation) is the closed frame's, which calls its edges through
-//! `RowEdges` (`quench_layers::engine::closed::EdgeEmitter`), so the lowering keeps only the input reads here.
+//! `RowEdges` (`crate::engine::closed::EdgeEmitter`), so the lowering keeps only the input reads here.
 use super::super::module::{Edge, Image, import};
 use super::super::refusal::Missing;
 use super::Definer;
-use quench_layers::engine::closed::{CallEmitter, Callee, EdgeEmitter, Rep};
-use quench_layers::engine::closed_code::Builder;
-use quench_layers::engine::closed_code::{self as code, ir};
+use crate::engine::closed::{CallEmitter, Callee, EdgeEmitter, Rep};
+use crate::engine::closed_code::Builder;
+use crate::engine::closed_code::{self as code, ir};
 
 use quench_facts::thrown::Thrown;
 use quench_runtime::staged::proofs::{Host, Input, Raised, RowFacts};
