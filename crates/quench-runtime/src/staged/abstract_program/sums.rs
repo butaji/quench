@@ -17,6 +17,27 @@ type Row = Operation<(), ()>;
 pub struct ExactSum([Operand; 2]);
 
 impl ExactSum {
+    /// Reuse a checked sum at a later point of the same straight-line
+    /// block. The original instruction may itself overwrite an input.
+    pub(super) fn preserved(context: DecodeContext<'_>, code: &[crate::bytecode::WideInstruction],
+        rows: &[Option<Snapshot>], before: usize, mut arg: Register) -> Option<Self> {
+        for at in (0..before).rev() {
+            let ins = code[at];
+            if !ins.written_registers().any(|r| r == arg) { continue }
+            let row = rows[at].as_ref()?;
+            if ins.op() == crate::bytecode::Op::Move && row.effect.is_none() {
+                arg = ins.register_b();
+                continue
+            }
+            let operands = crate::staged::abstract_flow::IntegerArithmetic::read(ins, row, context)?.checked_sum()?;
+            for input in operands.into_iter().filter_map(Operand::register_index) {
+                if code[at..].iter().any(|i| i.written_registers().any(|r| r == input)) { return None }
+            }
+            return Some(Self(operands))
+        }
+        None
+    }
+
     pub(in crate::staged) fn operation(self, destination: Register) -> NumberOperation {
         let [a, b] = self.0;
         crate::staged::numeric::int32_binary_operation(binary_operator::Addition, destination, a, b)

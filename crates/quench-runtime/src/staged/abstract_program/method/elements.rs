@@ -352,6 +352,23 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
                     (reg, ELEMENTS)
                 }
                 (Op::GetIndex, Some(Effect::Constant(_))) => (read.register_b(), ELEMENTS),
+                (Op::GetIndex, Some(Effect::Sum(sum))) => {
+                    // The inverse step has no remaining consumer. Reuse its
+                    // numeric row for the forwarded sum and its temporary
+                    // for the read, preserving the original result register.
+                    let Some(key) = read.operand_c().register_index() else { continue };
+                    let offset = source.code[pc - 1];
+                    if offset.op() != Op::Binary || offset.defined_register() != Some(key)
+                        || body.leaders.contains(pc) || !source.dead_at(program, body.source, pc + 1, key)
+                        || !matches!(body.before[pc - 1].as_ref(), Some(r) if r.effect.is_none()) { continue }
+                    let Some(result) = body.normal_result(pc, read, read.register_a()) else { continue };
+                    if !result.ty.is_int32() { continue }
+                    body.before[pc - 1].as_mut().unwrap().effect = Some(Effect::Sum(sum));
+                    let read_row = body.before[pc].as_mut().unwrap();
+                    read_row.slots[key.index()] = result;
+                    read_row.effect = Some(Effect::Alias(key));
+                    (read.register_b(), ELEMENTS)
+                }
                 (Op::GetIndex, Some(Effect::Alias(src))) if src != read.register_b()
                     && read.operand_c().register_index() == Some(src) => (read.register_b(), ELEMENTS),
                 (Op::GetField, Some(Effect::Constant(_))) => {
@@ -507,7 +524,7 @@ enum Coverage {
 #[derive(Clone, PartialEq)]
 pub(super) enum Writes {
     Counted(FirstWrite),
-    Last { parent: Site, field: Atom, key: Atom, value: Slot, step: UnitWrites },
+    Last { parent: Site, field: Atom, key: Atom, value: IndexedValue<Slot, Register>, step: UnitWrites },
 }
 
 impl Writes {
@@ -573,7 +590,15 @@ impl Writes {
             let Effect::Field { atom, access: Access::Store(_), .. } = body.before[at+2].as_ref()?.effect? else { return None };
             if atom != key { return None }
             let Effect::Element { write: Some(value), .. } = body.before[at-1].as_ref()?.effect? else { return None };
-            super::super::fresh::exact_int(value)?;
+            let value = if super::super::fresh::exact_int(value).is_some() {
+                IndexedValue::Constant(value)
+            } else {
+                let IndexedValue::Argument(arg) = path.payload else { return None };
+                // A parameter is an origin only until its first assignment.
+                if arg.index() >= f.fixed_parameters() || f.rest || f.arguments_slot.is_some()
+                    || f.instructions().take(at).any(|ins| ins.written_registers().any(|r| r == arg)) { return None }
+                IndexedValue::Argument(arg)
+            };
             return Some(Self::Last { parent: path.parent, field: path.atom, key, value,
                 step: Self::progression(set, body, at, end)? })
         }
@@ -670,7 +695,17 @@ impl super::Calls {
             || read.operand_c().register_index()? != sub.destination { return None }
         let rhs = context.constant(usize::from(sub.right.constant_index()?))?.immediate()?.as_int()?;
         if sub.operation.apply(&mut CheckedInt32Stage, 0, rhs)? != -1 { return None }
-        Some((value, Effect::Constant(super::super::fresh::exact_int(value)?)))
+        match value {
+            IndexedValue::Constant(slot) => Some((slot, Effect::Constant(super::super::fresh::exact_int(slot)?))),
+            IndexedValue::Argument(arg) if arg.raw() < count => {
+                let input = first.offset(arg.raw());
+                let slot = rows[pc].as_ref()?.slots[input.index()];
+                if !slot.ty.is_int32() { return None }
+                let sum = super::super::ExactSum::preserved(context, &code[..code.len()-1], rows, pc, input)?;
+                Some((slot, Effect::Sum(sum)))
+            }
+            _ => None,
+        }
     }
 
     pub(in crate::staged) fn covered_element(&self, stage: &mut Abstract, id: u32, origin: super::Stored,
