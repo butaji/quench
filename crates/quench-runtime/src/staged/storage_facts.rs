@@ -416,7 +416,9 @@ fn initializer(
     let rep = rep_of_slot(stage, value).ok()??;
     match rep {
         ClosedRep::Int32 | ClosedRep::Float64 | ClosedRep::Byte => Some(rep),
-        ClosedRep::Word if !shared && value.ty == Type::language(crate::ValueType::Object) => {
+        // A missing child uses the same absent word as an explicit store.
+        // Only the present arm contributes an allocation and a lifetime.
+        ClosedRep::Word if !shared && value.ty.is_subtype(super::compare::OPTIONAL_RECORD) => {
             let &[child] = stage.sites(value.value) else { return None };
             if nullable.contains(&site) || nullable.contains(&child) { return None }
             let allocation = record(child)?;

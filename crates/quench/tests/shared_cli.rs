@@ -936,6 +936,18 @@ fn fused_call_returns_the_result_after_reusing_a_record_temporary() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn optional_record_initializer_preserves_absence_and_identity() {
+    check_scalar_images(
+        "optional-key",
+        include_bytes!("../../../quench-bench/primitives/cd/optional_key.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/optional_key.lua"),
+        include_str!("../../../quench-bench/primitives/cd/optional_key.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn last_element_store_preserves_earlier_literal_slots() {
     check_scalar_images(
         "literal-update",
