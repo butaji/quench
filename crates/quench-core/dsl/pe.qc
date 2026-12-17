@@ -432,7 +432,7 @@
   (let ((active (assoc (pe-fn-key pf) (load pe-active 0))) (budget (load pe-state 3)))
     (if (and (nil? active) (or (< 0 budget) (and (pe-small? body) (pe-foldable? args))))
       (pe-unfold pf params body env args blk)
-      (pe-residual-call (if (nil? active) 0 pe-loop-budget) pf (pe-generalize (pe-pad args params) active blk) blk)))))
+      (pe-residual-call (if (nil? active) 0 pe-loop-budget) pf (pe-generalize (pe-pad args params) active pf blk) blk)))))
 
 (define pe-with-active (fn (pf args thunk)
   (let ((saved (load pe-active 0)))
@@ -444,12 +444,13 @@
       (let ((padded (pe-pad args params)))
         (pe-with-active pf padded (fn () (pe body (pe-bind-all params padded env) blk)))))))
 
-; A small body is unfolded when an argument has something to fold: a static value or a known
-; type. Unfolding it otherwise costs specialization time without any fold to show for it.
+; A small body is unfolded when an argument has something to fold: a static value, a known type,
+; or a closure (a loop step handed to its driver, which calls it). Unfolding it otherwise costs
+; specialization time without any fold to show for it.
 (define pe-small-size 24)
 (define pe-small? (fn (body) (< (pe-size body) pe-small-size)))
 (define pe-foldable? (fn (args)
-  (any? (fn (a) (or (pe-static? a) (and (pe-dynamic? a) (not (eq (item a 2) 'any))))) args)))
+  (any? (fn (a) (or (pe-static? a) (or (pe-closure? a) (and (pe-dynamic? a) (not (eq (item a 2) 'any)))))) args)))
 
 ; The unfold budget is charged by the size of the body inlined, which bounds code growth.
 (define pe-size (fn (t) (if (list? t) (fold (fn (acc x) (+ acc (pe-size x))) 1 t) 1)))
@@ -460,17 +461,20 @@
 ; An argument stays as it is only if the active unfolding had the same skeleton there and it
 ; is not a static list; otherwise it becomes dynamic (a static value is quoted into the call,
 ; a closure is lifted).
-(define pe-generalize (fn (args active blk)
-  (pe-generalize-each args (if (nil? active) () (item active 1)) blk)))
+(define pe-generalize (fn (args active pf blk)
+  (pe-generalize-each args (if (nil? active) () (item active 1)) pf blk)))
+; A loop step passes itself on: a closure equal to the callee stays static, so the residual
+; function is specialized to it and its recursive call sees the parameters' types.
+(define pe-self? (fn (pf a) (and (pe-closure? a) (eq (pe-skel a) (pe-skel pf)))))
 (define pe-keep? (fn (a b)
   (and (not (nil? b))
        (and (eq (pe-skel a) (pe-skel b))
             (not (and (pe-static? a) (list? (pe-value a))))))))
-(define pe-generalize-each (fn (args before blk)
+(define pe-generalize-each (fn (args before pf blk)
   (if (nil? args) ()
     (let ((a (first args)) (b (if (nil? before) () (first before))))
-      (cons (if (or (pe-dynamic? a) (pe-keep? a b)) a (pe-d (pe-residual a blk) (pe-type a)))
-            (pe-generalize-each (rest args) (if (nil? before) () (rest before)) blk))))))
+      (cons (if (or (pe-dynamic? a) (or (pe-self? pf a) (pe-keep? a b))) a (pe-d (pe-residual a blk) (pe-type a)))
+            (pe-generalize-each (rest args) (if (nil? before) () (rest before)) pf blk))))))
 
 (define pe-residual-call (fn (budget pf args blk)
   (let ((whole (cons pf args))
@@ -482,7 +486,7 @@
 
 ; A residual function's body spends its own unfold budget, and the caller's is restored after it.
 ; A body is given budget only when recursion enters it (a loop step): the others are called.
-(define pe-loop-budget 1500)
+(define pe-loop-budget 300)
 (define pe-with-budget (fn (budget thunk)
   (let ((saved (load pe-state 3)))
     (do (store! pe-state 3 budget)

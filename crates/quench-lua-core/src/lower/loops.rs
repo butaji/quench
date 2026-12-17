@@ -6,9 +6,11 @@
 //!
 //! The loop itself is `((fn (lp) (lp lp inits...)) (fn (lp state...) body))`, where body ends by
 //! calling `(lp lp next...)` to run the next iteration. That call is in tail position, so the
-//! machine's frame stack does not grow with the iteration count. Numeric and generic `for` call
-//! a DSL driver (`lua-for-num`, `lua-for-in`) that calls the Lua body once per iteration with
-//! the state as a list, and returns the final state.
+//! machine's frame stack does not grow with the iteration count. A numeric `for` is the same
+//! step with the control value, the iterations left, the limit and the step as its first
+//! parameters (`lua-for-*` helpers set them). A generic `for` calls a DSL driver (`lua-for-in`)
+//! that calls the Lua body once per iteration with the state as a list, and returns the final
+//! state.
 
 use quench_core::term::T;
 use quench_lua_syntax::ast::{Block, Expr};
@@ -127,8 +129,11 @@ impl Lowerer<'_> {
         Ok(self.checked(looped))
     }
 
-    /// `for var = start, stop, step do body end`. The three expressions are evaluated once,
-    /// in order; the body is a DSL function of the control value and the state.
+    /// `for var = start, stop, step do body end`. The loop is a step closure like a while loop's:
+    /// its parameters are the control value, the iterations left, the limit and the step, then
+    /// the state, and it recurs through itself. The start, limit and step are checked and set
+    /// once by the DSL helpers `lua-for-*`, so the control value is typed by the start and the
+    /// step: the partial evaluator specializes the body to it.
     pub(crate) fn for_num(
         &mut self,
         var: &str,
@@ -145,25 +150,58 @@ impl Lowerer<'_> {
             None => self.int(1),
         };
         let (ts, tl, tst) = (self.fresh("start"), self.fresh("limit"), self.fresh("step"));
-        let state0 = self.state_list(names);
-        let (param, state_param) = (self.fresh("i"), self.fresh("st"));
+        let check = self.app("lua-for-check", &[ts, tl, tst]);
+        let mut inits = self.for_controls(ts, tl, tst);
+        inits.extend(self.currents(names));
+        let lp = self.fresh("lp");
+        let control = [self.fresh("i"), self.fresh("left"), self.fresh("lim"), self.fresh("step")];
         let mark = self.scope_mark();
         let cell = self.needs_cell(var);
         let local = self.declare(var, cell);
-        let syms = self.bind_params(names);
-        let inner = self.in_loop(names, |me| me.block(&body.stmts, Tail::Yield(names)));
+        let params = self.bind_params(names);
+        let inner = self.in_loop(names, |me| me.block(&body.stmts, Tail::Yield(names)))?;
+        let done = self.done_state(names);
         self.scope_truncate(mark);
-        let unpacked = self.unpack(&syms, state_param, inner?);
-        let bound = self.bind(&local, param, unpacked);
-        let params = self.list(&[param, state_param]);
-        let closure = self.app("fn", &[params, bound]);
-        let drive = self.app("lua-for-num", &[ts, tl, tst, closure, state0]);
-        let done = self.loop_done();
-        let run = self.app("cons", &[done, drive]);
-        let with_step = self.let1(tst, st, run);
+        let iteration = self.for_iteration(lp, control, names.len(), inner, done);
+        let bound = self.bind(&local, control[0], iteration);
+        let mut formals = control.to_vec();
+        formals.extend(params);
+        let looped = self.recur(lp, &formals, &inits, bound);
+        let with_check = self.app("do", &[check, looped]);
+        let with_step = self.let1(tst, st, with_check);
         let with_limit = self.let1(tl, l, with_step);
         let with_start = self.let1(ts, s, with_limit);
         Ok(self.checked(with_start))
+    }
+
+    /// The initial control values of a numeric for: the start, the iterations left, the limit
+    /// and the step, as `lua-for-*` compute them from the evaluated start, limit and step.
+    fn for_controls(&mut self, ts: T, tl: T, tst: T) -> Vec<T> {
+        vec![
+            self.app("lua-for-start", &[ts, tst]),
+            self.app("lua-for-left", &[ts, tl, tst]),
+            self.app("lua-for-limv", &[ts, tl, tst]),
+            self.app("lua-for-stepv", &[ts, tst]),
+        ]
+    }
+
+    /// One iteration of a numeric-for step: while `lua-for-more?` holds, runs `inner` (the body,
+    /// whose value is the state of `states` names) and recurs with the next control values and
+    /// that state, unpacked from its list; otherwise it is `done`.
+    fn for_iteration(&mut self, lp: T, control: [T; 4], states: usize, inner: T, done: T) -> T {
+        let [i, left, lim, step] = control;
+        let next_syms: Vec<T> = (0..states).map(|_| self.fresh("s")).collect();
+        let one = self.int(1);
+        let next_i = self.app("+", &[i, step]);
+        let next_left = self.app("-", &[left, one]);
+        let mut call = vec![lp, lp, next_i, next_left, lim, step];
+        call.extend_from_slice(&next_syms);
+        let again = self.list(&call);
+        let r = self.fresh("r");
+        let advance = self.unpack(&next_syms, r, again);
+        let then_arm = self.let1(r, inner, advance);
+        let more = self.app("lua-for-more?", &[i, left, lim, step]);
+        self.app("if", &[more, then_arm, done])
     }
 
     /// `for names in explist do body end`. The body is a DSL function of the iterator's
