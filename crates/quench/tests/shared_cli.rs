@@ -157,6 +157,18 @@ fn unread_indexed_writes_after_replacement_preserve_capacity() {
 }
 
 #[cfg(feature = "jit")]
+#[test]
+fn final_index_survives_replacement_before_the_write() {
+    check_scalar_images(
+        "last-growth",
+        include_bytes!("../../../quench-bench/primitives/cd/last_growth.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/last_growth.lua"),
+        include_str!("../../../quench-bench/primitives/cd/last_growth.wat"),
+        &[(&[], "0", "11\n"), (&["run"], "1", "21\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
 fn check_scalar_images(
     name: &str,
     js: &[u8],
@@ -242,17 +254,24 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
               console.log(r);";
     for (name, source, expected, required) in [
         (
-            "observed-write.lua",
-            include_str!("../../../quench-bench/primitives/cd/index_growth.lua")
-                .replace("print(v.storage.n)", "print(v.storage[n])"),
-            ["11", "21"],
+            "discarded-write.lua",
+            include_str!("../../../quench-bench/primitives/cd/last_growth.lua")
+                .replace("v.storage[n]", "v.storage[1]"),
+            ["nil", "nil"],
             false,
         ),
         (
-            "observed-write.js",
-            include_str!("../../../quench-bench/primitives/cd/index_growth.js")
-                .replace("console.log(v.storage.n)", "console.log(v.storage[n])"),
-            ["11", "21"],
+            "zero-visits.js",
+            include_str!("../../../quench-bench/primitives/cd/last_growth.js")
+                .replace("? 21 : 11", "? 21 : 0"),
+            ["undefined", "21"],
+            false,
+        ),
+        (
+            "overwritten-index.lua",
+            include_str!("../../../quench-bench/primitives/cd/last_growth.lua")
+                .replace("print(v.storage", "v.storage[n] = 7\nprint(v.storage"),
+            ["7", "7"],
             false,
         ),
         (

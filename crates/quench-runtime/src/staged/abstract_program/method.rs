@@ -221,6 +221,7 @@ impl InitialRead {
 }
 
 pub(in crate::staged) struct GuardedStore {
+    replacement_join: Option<usize>,
     pub(in crate::staged) update: usize,
     pub(in crate::staged) bound: Option<(usize, Slot)>,
 }
@@ -325,7 +326,7 @@ impl Calls {
                 arm.is_none().then_some((branch - 1, value))
             } else { None }
         } else { None };
-        Some(GuardedStore { update, bound })
+        Some(GuardedStore { update, bound, replacement_join: arm.map(|_| start) })
     }
 
     pub(in crate::staged) fn counted_seed(
