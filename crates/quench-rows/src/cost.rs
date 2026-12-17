@@ -41,17 +41,19 @@ pub struct Unit {
     pub trips: Runs,
     pub entry: CostKind,
     pub class: DependencyClass,
+    /// One observed guest boundary the region may fold per trip during warmup.
+    pub linked_call: bool,
 }
 
 impl Unit {
     /// A lane body of `ops` ops: one run per entry.
     pub const fn body(ops: u64, class: DependencyClass) -> Self {
-        Self { ops, trips: Runs::ONE, entry: CostKind::BodyEntry, class }
+        Self { ops, trips: Runs::ONE, entry: CostKind::BodyEntry, class, linked_call: false }
     }
 
     /// A loop region of `ops` ops whose entries run `trips` iterations each.
     pub const fn region(ops: u64, trips: Runs) -> Self {
-        Self { ops, trips, entry: CostKind::RegionEntry, class: DependencyClass::Feedback }
+        Self { ops, trips, entry: CostKind::RegionEntry, class: DependencyClass::Feedback, linked_call: false }
     }
 }
 
@@ -102,7 +104,7 @@ pub fn executed_ir(table: &CostTable, depth: Depth, ops: u64, trips: Runs) -> Ir
     exec_per_op(table, depth).per_ops(ops) * trips
 }
 
-/// The Ir one entry of `unit` saves going from `from` to `to`, net of its entry: `(e_from - e_to) ops trips - entry`.
+/// The Ir one entry of `unit` saves going from `from` to `to`, net of its entry: `((e_from - e_to) ops + crossing) trips - entry`.
 /// `None` where it saves nothing. Saturate positive savings after subtracting the entry
 /// cost so increasing work (including an unbounded trip prior) can never revoke repayment.
 pub fn entry_saving(table: &CostTable, unit: Unit, from: Depth, to: Depth) -> Option<Ir> {
@@ -110,7 +112,12 @@ pub fn entry_saving(table: &CostTable, unit: Unit, from: Depth, to: Depth) -> Op
     if saved == Ir::ZERO {
         return None;
     }
-    saved.net_over(unit.ops, unit.trips, table.ir(unit.entry))
+    let crossing = if unit.linked_call && from == Depth::Zero {
+        table.ir(CostKind::CallGuest)
+    } else {
+        Ir::ZERO
+    };
+    saved.net_over(unit.ops, crossing, unit.trips, table.ir(unit.entry))
 }
 
 /// Whether one entry of `unit` repays its entry going from `from` to `to`: the Ir it saves exceed its entry's cost.
