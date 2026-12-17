@@ -556,6 +556,21 @@ fn final_private_write_seeds_the_next_call() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn coincident_numeric_edges_keep_the_counter_updates() {
+    check_scalar_images(
+        "call-counter-guard",
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_guard.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_guard.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_counter_guard.wat"),
+        &[
+            (&[], "0", "6\n"),
+            (&["run"], "1", "8\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn callee_discards_unobserved_plain_indexed_accesses() {
     check_scalar_images(
         "call-unused-read",
@@ -1134,6 +1149,45 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_copy_reused.lua")
                 .replace("print(v.last)", "local alias=v alias.last=42 print(v.last)"),
             ["42", "42"],
+            false,
+        ),
+        (
+            "counter-equality.js",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_guard.js")
+                .replace("v.last > v.storage.n", "v.last == v.storage.n"),
+            ["6", "8"],
+            true,
+        ),
+        (
+            "counter-inequality.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_guard.lua")
+                .replace("v.last > v.storage.n", "v.last ~= v.storage.n"),
+            ["6", "8"],
+            true,
+        ),
+        (
+            "counter-diverging.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_guard.lua")
+                .replace("then\n\nend", "then v.last=v.last+10 end"),
+            ["26", "28"],
+            false,
+        ),
+        (
+            "compare-hook.lua",
+            "local n=0 local t=setmetatable({}, {__lt=function() n=n+1 return true end}) if t<t then end print(n)".to_owned(),
+            ["1", "1"],
+            false,
+        ),
+        (
+            "compare-hook.js",
+            "let n=0; const t={valueOf(){n++;return 2;}}; if(t<3){} console.log(n);".to_owned(),
+            ["1", "1"],
+            false,
+        ),
+        (
+            "compare-getter.js",
+            "let n=0; const t={get x(){n++;return 2;}}; if(t.x<3){} console.log(n);".to_owned(),
+            ["1", "1"],
             false,
         ),
         (

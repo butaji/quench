@@ -6,6 +6,23 @@ use crate::staged::abstract_program::Store;
 use crate::staged::{Comparison, NumberOperation, abstract_stage::Intervals, numeric::ArithmeticOperation};
 use crate::typed_ir::IntRange;
 
+impl Snapshot {
+    /// Read both operands from the same entry snapshot. Constant operands
+    /// must already be immediate integers, just like register operands.
+    pub(in crate::staged) fn integer_inputs(&self, operands: [crate::bytecode::Operand; 2],
+        context: DecodeContext<'_>) -> Option<[IntRange; 2]> {
+        let [left, right] = operands.map(|operand| {
+            if let Some(reg) = operand.register_index() {
+                self.slots[reg.index()].ty.int_range().filter(IntRange::fits_int32)
+            } else {
+                let value = context.constant(usize::from(operand.constant_index()?))?.immediate()?.as_int()?;
+                Some(IntRange::singleton(value))
+            }
+        });
+        Some([left?, right?])
+    }
+}
+
 pub(in crate::staged) struct IntegerArithmetic {
     op: ArithmeticOperation,
     left: IntRange,
@@ -17,15 +34,8 @@ impl IntegerArithmetic {
         if ins.op() != Op::Binary || ins.returns_from_frame() || row.effect.is_some() { return None }
         let Operation::Number(NumberOperation::Arithmetic(op)) = Operation::<(), ()>::decode(ins, context)?
             else { return None };
-        let range = |operand: crate::bytecode::Operand| {
-            if let Some(reg) = operand.register_index() {
-                row.slots[reg.index()].ty.int_range().filter(IntRange::fits_int32)
-            } else {
-                let value = context.constant(usize::from(operand.constant_index()?))?.immediate()?.as_int()?;
-                Some(IntRange::singleton(value))
-            }
-        };
-        Some(Self { op, left: range(op.left)?, right: range(op.right)? })
+        let [left, right] = row.integer_inputs([op.left, op.right], context)?;
+        Some(Self { op, left, right })
     }
 
     /// A discarded computation must have no coercion, overflow or trap.

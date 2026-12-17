@@ -60,13 +60,7 @@ impl<'a> Quiet<'a> {
             Row::Number(NumberOperation::RelationValue(op)) => [op.left, op.right],
             _ => return None,
         };
-        for operand in operands {
-            if let Some(r) = operand.register_index() {
-                row.slots[r.index()].ty.is_int32().then_some(())?;
-            } else {
-                self.context.constant(usize::from(operand.constant_index()?))?.immediate()?.as_int()?;
-            }
-        }
+        row.integer_inputs(operands, self.context)?;
         Some(())
     }
 }
