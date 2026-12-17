@@ -125,7 +125,7 @@ impl Lowerer<'_> {
                 TableField::Named(name, e) => {
                     let key = self.bytes(name.as_bytes());
                     let value = self.expr(e)?;
-                    sets.push(self.app("lua-rawset", &[t, key, value]));
+                    sets.push(self.app("lua-init-field", &[t, key, value]));
                 }
                 TableField::Indexed(k, e) => {
                     let key = self.expr(k)?;

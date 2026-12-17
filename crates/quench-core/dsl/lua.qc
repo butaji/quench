@@ -20,6 +20,12 @@
 ;                  slot 4  metatable: a table or ()
 ;                  slot 5  version: bumped by every hash-part write and every metatable change, so a
 ;                          cached lookup (lua-site-index) holds while it is unchanged
+;                  slot 6  shape: an interned term that determines the hash cell's layout (its
+;                          capacity, then one (claim parent index key) per fresh slot, in order).
+;                          Two tables with the same shape hold a key at the same hash index, so a
+;                          field site (lua-index-site) caches (shape, index) and reads the value
+;                          word without probing. Only fresh slots claim: a tombstone revived, or a
+;                          value overwritten, keeps the shape.
 ;                Invariants: array[n-1] is non-nil (or n = 0); the hash never holds a
 ;                non-nil integer key in 1..n+1. Keys are normalized first: a float with an
 ;                integral value becomes that integer (t[1.0] is t[1]). Hash slots are found by
@@ -70,13 +76,14 @@
 ; ---- tables -----------------------------------------------------------------------------
 
 (define lua-new-table (fn ()
-  (let ((h (alloc 6)))
+  (let ((h (alloc 7)))
     (do (store! h 0 (alloc 0))
         (store! h 1 0)
         (store! h 2 ())
         (store! h 3 0)
         (store! h 4 ())
         (store! h 5 0)
+        (store! h 6 (list 'shape 0))
         (list 'lua-table h)))))
 
 ; Keys: integral floats become integers.
@@ -105,9 +112,13 @@
   (let ((hc (load a 2)))
     (let ((i (lua-hfind hc key)))
       (do (lua-bump a)
-          (if (nil? (load hc (* 2 i))) (store! a 3 (+ (load a 3) 1)) ())
+          (if (nil? (load hc (* 2 i))) (lua-claim a i key) ())
           (store! hc (* 2 i) key)
           (store! hc (+ (* 2 i) 1) v))))))
+; A fresh slot i takes key: the used count and the shape grow.
+(define lua-claim (fn (a i key)
+  (do (store! a 3 (+ (load a 3) 1))
+      (store! a 6 (list 'claim (load a 6) i key)))))
 (define lua-reinsert (fn (a old i cap)
   (if (eq i cap) ()
     (let ((k (load old (* 2 i))) (v (load old (+ (* 2 i) 1))))
@@ -118,6 +129,7 @@
   (let ((old (load a 2)) (fresh (alloc (* 2 cap))))
     (do (store! a 2 fresh)
         (store! a 3 0)
+        (store! a 6 (list 'shape cap))
         (if (nil? old) () (lua-reinsert a old 0 (lua-hcap old)))
         ()))))
 ; An existing key is overwritten in its slot: no growth check and no second probe.
@@ -127,12 +139,14 @@
       (let ((i (lua-hfind hc key)))
         (if (eq (load hc (* 2 i)) key) (do (lua-bump a) (store! hc (+ (* 2 i) 1) v)) (lua-hset-new a key v)))))))
 (define lua-hset-new (fn (a key v)
-  (if (and (nil? v) (nil? (lua-hget a key))) ()
-    (let ((hc (load a 2)))
-      (if (or (nil? hc) (< (* 3 (lua-hcap hc)) (* 4 (+ (load a 3) 1))))
-          (do (lua-hrehash a (if (nil? hc) 8 (* 2 (lua-hcap hc))))
-              (lua-hput-raw a key v))
-          (lua-hput-raw a key v))))))
+  (if (and (nil? v) (nil? (lua-hget a key))) () (lua-hinsert a key v))))
+; A new key takes a fresh slot (growing the cell first when it is full).
+(define lua-hinsert (fn (a key v)
+  (let ((hc (load a 2)))
+    (if (or (nil? hc) (< (* 3 (lua-hcap hc)) (* 4 (+ (load a 3) 1))))
+        (do (lua-hrehash a (if (nil? hc) 8 (* 2 (lua-hcap hc))))
+            (lua-hput-raw a key v))
+        (lua-hput-raw a key v)))))
 
 ; Array part.
 (define lua-copy (fn (src dst i n)
@@ -163,6 +177,13 @@
   (if (and (nil? v) (eq i (load a 1)))
       (do (store! (load a 0) (- i 1) ()) (lua-trim a (- i 1)))
       (store! (load a 0) (- i 1) v))))
+
+; A named field of a table constructor. A nil value still claims the key's slot (a tombstone), so
+; the constructor's objects share one shape whichever of their fields are nil.
+(define lua-init-field (fn (t k v)
+  (if (nil? v)
+      (if (nil? (lua-hget (item t 1) k)) (lua-hinsert (item t 1) k v) ())
+      (lua-rawset t k v))))
 
 (define lua-rawget (fn (t k)
   (let ((a (item t 1)) (key (lua-key k)))
@@ -292,7 +313,7 @@
   (if (fn? f) (let ((n (fn-arity f))) (if (or (eq n 4) (eq n -1)) (f a b c d) (lua-spread f (list a b c d) n)))
       (lua-call-meta f (list a b c d)))))
 ; Method lookup for obj:name(...) through a call site's cache. The chunk's cache cell holds, for
-; call site s, eight entries of seven words at 56*s + 7*w: entry w is the one whose class c has
+; call site s, eight entries of seven words at 58*s + 7*w: entry w is the one whose class c has
 ; term id = w (mod 8). An entry is the class c that a receiver's metatable indexes, then the tables
 ; the method was found through, each with its version at the fill: m (c's metatable) and h (m.__index),
 ; and the method v that h holds under the name. A method of c itself has m = h = c. A hit needs the
@@ -300,8 +321,10 @@
 ; metatable is often one per object), and every table of the entry to be unchanged since the fill.
 ; Every hash write and metatable change bumps the version, so a stale entry is never used; a miss
 ; refills the entry. Methods found deeper than two tables are not cached.
-(define lua-site-alloc (fn (n) (alloc (* 56 n))))
-(define lua-way (fn (s c) (+ (* 56 s) (* 7 (band (term-id c) 7)))))
+; A site's block is 58 words: the eight method ways (words 0..55), then the field cache (words
+; 56 and 57: the shape and the hash index of obj.name, see lua-index-site).
+(define lua-site-alloc (fn (n) (alloc (* 58 n))))
+(define lua-way (fn (s c) (+ (* 58 s) (* 7 (band (term-id c) 7)))))
 (define lua-ver (fn (t) (load (item t 1) 5)))
 (define lua-site-index (fn (sites s o name)
   (if (lua-table? o)
@@ -345,6 +368,42 @@
 (define lua-method1 (fn (sites s o name a) (lua-call2 (lua-site-index sites s o name) o a)))
 (define lua-method2 (fn (sites s o name a b) (lua-call3 (lua-site-index sites s o name) o a b)))
 (define lua-method3 (fn (sites s o name a b c) (lua-call4 (lua-site-index sites s o name) o a b c)))
+
+; ---- field sites: obj.name for a constant name ------------------------------------------
+; Site s caches, in words 58*s+56 and 58*s+57, the shape and hash index of the last table that
+; had the name in its own hash part. A table of that shape holds the name at that index, so the
+; value word is read directly (one eq on the shape). A nil value (absent or a tombstone) takes the
+; full path, which also consults the metatable. A write to a present, non-nil field skips the
+; __newindex check (Lua consults it only for absent keys), and so does a write to a tombstone of a
+; table without a metatable; each bumps the version as any hash write does.
+; The fast paths are single functions: each residual call costs more than the probe it saves.
+; Caches the name's index if a's own hash part holds it (present or tombstone) under a's shape.
+(define lua-fill-field (fn (sites s a name)
+  (let ((hc (load a 2)))
+    (if (nil? hc) ()
+      (let ((i (lua-hfind hc name)))
+        (if (eq (load hc (* 2 i)) name)
+          (do (store! sites (+ (* 58 s) 56) (load a 6))
+              (store! sites (+ (* 58 s) 57) i))
+          ()))))))
+(define lua-index-site (fn (sites s o name)
+  (if (lua-table? o)
+      (let ((a (item o 1)))
+        (let ((j (if (eq (load a 6) (load sites (+ (* 58 s) 56))) (+ 1 (* 2 (load sites (+ (* 58 s) 57)))) ())))
+          (let ((v (if (nil? j) () (load (load a 2) j))))
+            (if (nil? v) (lua-index-site-slow sites s o name) v))))
+      (lua-index o name))))
+(define lua-index-site-slow (fn (sites s o name)
+  (let ((v (lua-index o name)))
+    (if (nil? v) v (do (lua-fill-field sites s (item o 1) name) v)))))
+(define lua-setindex-site (fn (sites s o name v)
+  (if (lua-table? o)
+      (let ((a (item o 1)))
+        (let ((j (if (eq (load a 6) (load sites (+ (* 58 s) 56))) (+ 1 (* 2 (load sites (+ (* 58 s) 57)))) ())))
+          (if (and (not (nil? j)) (or (not (nil? (load (load a 2) j))) (nil? (load a 4))))
+              (do (store! a 5 (+ (load a 5) 1)) (store! (load a 2) j v))
+              (do (lua-setindex o name v) (lua-fill-field sites s a name)))))
+      (lua-setindex o name v))))
 
 ; ---- numbers ----------------------------------------------------------------------------
 

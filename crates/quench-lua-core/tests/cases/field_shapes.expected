@@ -1,0 +1,34 @@
+order	1 1 1
+order	1 1 1
+order	1 1 1
+order	1 1 1
+order	1 1 1
+order	1 1 1
+node	nil one nil true
+node	one two nil true
+node	nil one nil true
+extra	7 nil
+extra cleared	nil label,last
+before	1 2 3
+deleted	1 nil 3 p,r
+re-added	1 20 3 p,q,r
+mixed	1 nil 30 40 p,r,s,t
+big	73810 1 900 3600 nil
+big deleted	nil nil 1024
+raw	1 2 3 nil
+raw deleted	nil nil beta,gamma
+index	sub 1 nil
+own shadows	own 1
+restored	sub 1
+base changed	99 99
+fn	hello! world! hello world
+fn set	set 2
+newindex	5 4 fresh=3 present=5
+proxy	nil 2
+method	cls
+method redefined	redefined
+method removed	false
+pairs	four,one,three
+pairs sum	8
+global	5 5
+global deleted	nil
