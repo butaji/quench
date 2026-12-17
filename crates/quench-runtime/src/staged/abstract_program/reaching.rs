@@ -17,7 +17,8 @@ use path::Path;
 /// lookup instead reuses the input that initialized the field.
 pub(in crate::staged) enum CopyEffect {
     Child { pc: usize, consumer: usize, store: Store },
-    Operand { pc: usize, consumer: usize, site: Site, atom: Atom },
+    Operand { pc: usize, consumer: usize, lookup: Option<(Site, Atom)> },
+    Sibling(Store),
     Owner(Store),
     Write { pc: usize, site: Site },
     Payload { make: usize, input: Register },
@@ -34,7 +35,7 @@ impl CopyEffect {
         let site = views::single(stage, base)?;
         Store::own_literal(stage, site, atom)?;
         Store::private_field(stage, site, atom)?;
-        Some(Self::Operand { pc, consumer, site, atom })
+        Some(Self::Operand { pc, consumer, lookup: Some((site, atom)) })
     }
 }
 
@@ -235,11 +236,16 @@ impl Store {
         let row = rows[pc].as_ref()?;
         let site = views::single(stage, row.slots[receiver.index()])?;
         let (atom, _) = Self::receiver_read(stage, code[pc], row, receiver, site)?;
+        let input = Self::unique_input(stage, site, atom)?;
+        if input == receiver || !row.slots[input.index()].ty.is_int32() { return None }
+        Some((atom, input))
+    }
+
+    fn unique_input(stage: &Abstract, site: Site, atom: Atom) -> Option<Register> {
         Self::private_field(stage, site, atom)?;
         let mut inputs = stage.literal_inputs(site)?.filter(|&(key, _)| key == atom);
         let (_, input) = inputs.next()?;
-        if inputs.next().is_some() || input == receiver || !row.slots[input.index()].ty.is_int32() { return None }
-        Some((atom, input))
+        inputs.next().is_none().then_some(input)
     }
 
     /// A literal defines all fields together. Select its unique reference
@@ -267,6 +273,18 @@ impl Store {
         row: &Snapshot) -> Option<Self> {
         if init.op() != Op::SetField { return None }
         Self::prove(stage, pc, init, row)
+    }
+
+    /// An own integer assignment to another cell of the same private
+    /// record cannot change the published reference.
+    pub(in crate::staged) fn sibling(self, stage: &Abstract, pc: usize, ins: WideInstruction,
+        row: &Snapshot) -> Option<Self> {
+        let other = Self::child(stage, pc, ins, row)?;
+        if other.receiver != self.receiver || other.site != self.site || other.cell == self.cell
+            || !other.value.ty.is_int32() || stage.objects.links.contains_key(&other.site) { return None }
+        Self::own_literal(stage, other.site, other.dependency())?;
+        Self::private_field(stage, other.site, other.dependency())?;
+        Some(other)
     }
 
     fn prove(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot) -> Option<Self> {

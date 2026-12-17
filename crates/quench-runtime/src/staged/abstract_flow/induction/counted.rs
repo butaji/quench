@@ -316,6 +316,11 @@ impl Visits<'_> {
             if ins.op() == Op::Move && ins.register_a() == origin {
                 if publication.is_some_and(|publish| at > publish) { return None }
                 origin = ins.register_b();
+            } else if read.op() == Op::GetField && ins.op() == Op::SetField {
+                let start = publication? + 1;
+                let sibling = child?.sibling(stage, at, ins, self.before[at].as_ref()?)?;
+                self.scalar_inputs(stage, start, at, ins.register_a(), &mut reads)?;
+                reads.push(CopyEffect::Sibling(sibling));
             } else if read.op() == Op::GetField && ins.op() == Op::SetIndex {
                 // Compare reaching definitions, not register numbers. A
                 // projection of the published field can also name the
@@ -376,6 +381,36 @@ impl Visits<'_> {
         } else { pass.last.min };
         Forward::filled(stage, read, self.before[pc].as_ref()?, pass.write, self.before[pass.write].as_ref()?,
             pass.first.max..=upper, child, reads)
+    }
+
+    /// Collect only pure definitions consumed exclusively by a pending
+    /// store. Stop at existing inputs and keep all live computations.
+    fn scalar_inputs(&self, stage: &Abstract, start: usize, at: usize, reg: Register,
+        reads: &mut Vec<CopyEffect>) -> Option<()> {
+        use crate::bytecode::Op;
+        let mut pending = vec![(at, reg)];
+        while let Some((consumer, reg)) = pending.pop() {
+            let (src, Some(pc)) = self.origin(reg, start..consumer) else { continue };
+            if src != reg || Self::projects(reads, pc) { continue }
+            let ins = self.code[pc];
+            if ins.returns_from_frame() || ins.defined_register()? != reg { return None }
+            let row = self.before[pc].as_ref()?;
+            self.only_use(pc, consumer, reg)?;
+            match ins.op() {
+                Op::GetField => {
+                    reads.push(CopyEffect::operand(stage, pc, consumer, ins, row)?);
+                    continue
+                }
+                Op::LoadConst if row.effect.is_none() => {}
+                Op::Binary => {
+                    let op = crate::staged::abstract_flow::IntegerArithmetic::read(ins, row, self.context)?;
+                    pending.extend(op.checked_inputs()?.into_iter().flatten().map(|input| (pc, input)));
+                }
+                _ => return None,
+            }
+            reads.push(CopyEffect::Operand { pc, consumer, lookup: None });
+        }
+        Some(())
     }
 
     /// The reaching definition must have no intervening use. The
