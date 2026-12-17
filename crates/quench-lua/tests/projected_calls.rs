@@ -21,6 +21,21 @@ fn project(source: &str) -> Vec<Option<Solved>> {
 }
 
 #[test]
+fn factory_reuse_preserves_the_same_counter_range_as_independent_factories() {
+    let shared = include_str!("../../../quench-bench/primitives/cd/call_counter_grow.lua")
+        .replace("print(v.last)", "return v.last");
+    let independent = format!(
+        "local function first(n) local t={{}} t.n=n return t end\n{}",
+        shared.replace("local a = alloc(n)", "local a = first(n)")
+    );
+    for source in [shared, independent] {
+        let bodies = project(&source);
+        let range = bodies[0].as_ref().unwrap().returned.ty.int_range().unwrap();
+        assert_eq!((range.min, range.max), (6, 8));
+    }
+}
+
+#[test]
 fn offset_comparisons_require_the_same_input_and_no_overflow() {
     use quench_runtime::bytecode::Op;
     for (inputs, test, taken) in [

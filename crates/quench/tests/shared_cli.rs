@@ -571,6 +571,21 @@ fn coincident_numeric_edges_keep_the_counter_updates() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn repeated_growth_preserves_the_counter_across_allocator_calls() {
+    check_scalar_images(
+        "call-counter-grow",
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_grow.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_grow.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_counter_grow.wat"),
+        &[
+            (&[], "0", "6\n"),
+            (&["run"], "1", "8\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn callee_discards_unobserved_plain_indexed_accesses() {
     check_scalar_images(
         "call-unused-read",
@@ -1164,6 +1179,27 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
                 .replace("v.last > v.storage.n", "v.last ~= v.storage.n"),
             ["6", "8"],
             true,
+        ),
+        (
+            "growth-capacity.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_grow.lua")
+                .replace("print(v.last)", "print(v.storage.n)"),
+            ["10", "10"],
+            true,
+        ),
+        (
+            "growth-original.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_grow.lua")
+                .replace("print(v.last)", "print(a.n)"),
+            ["3", "5"],
+            true,
+        ),
+        (
+            "growth-side-effect.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_grow.lua")
+                .replace("v.storage=alloc(10)", "v.storage=alloc(10) v.last=7"),
+            ["9", "9"],
+            false,
         ),
         (
             "counter-diverging.lua",
