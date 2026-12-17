@@ -18,7 +18,7 @@ pub mod seed;
 pub mod native;
 pub mod transfer;
 
-pub use compile::{Leaves, compile_program, compile_program_seeded};
+pub use compile::{Leaves, compile_program, compile_program_seeded, register_default};
 pub use exec::{Flow, Func, Native, Program, State, run_main};
 pub use transfer::transfer;
 

@@ -83,7 +83,7 @@ fn print_program(m: &mut Machine, term: T, clock: &Phases, warm: Warm, keep: boo
     // The library's compiled form is restored only where the native pass does not need the printed
     // definitions (`attach_native` reads the residual's own).
     let seed = plan.code.filter(|_| !native);
-    let program = residual::compile_program_seeded(&m.store, &mut heap, code, native, residual::Leaves::Inline, trace::dev("regs"), seed.as_ref())?;
+    let program = residual::compile_program_seeded(&m.store, &mut heap, code, native, residual::Leaves::Inline, residual::register_default(native), seed.as_ref())?;
     clock.mark("print", m.store.live());
     report::owners(m, &heap, &program, "print");
     Ok(Printed { heap, program, code })

@@ -87,9 +87,14 @@ type Printed = Result<Node, String>;
 /// Prints the residual program `t` (constants go into `heap`).
 /// With `jit`, the admitted definitions also run as machine code (`residual::native`).
 pub fn compile_program(store: &Store, heap: &mut Heap, t: T, jit: bool, leaves: Leaves) -> Result<Program, String> {
-    // Native code replaces a function's printed body, which register code would bypass: with `jit`
-    // the functions print as closures only.
-    compile_program_with(store, heap, t, jit, leaves, !jit && !trace::dev("closures"))
+    compile_program_with(store, heap, t, jit, leaves, register_default(jit))
+}
+
+/// Whether functions print as register code by default: never with `jit` (native code replaces a
+/// function's printed body, which register code would bypass), and not under `QUENCH_DEV=closures`.
+#[must_use]
+pub fn register_default(jit: bool) -> bool {
+    !jit && !trace::dev("closures")
 }
 
 /// As [`compile_program`], with the register code of functions switched by `regs` (off under `QUENCH_DEV=closures`).
