@@ -340,7 +340,8 @@ impl Heap {
         &mut self,
         value: Value,
     ) -> Option<&mut crate::vm::activation::GeneratorRecord> {
-        let id = self.iterator(value)?.ext.generator;
+        // The record's frame is the iterator's edges: a write to it passes the iterator's barrier.
+        let id = self.iterator_mut(value)?.ext.generator;
         self.generators.get_mut(id).map(Box::as_mut)
     }
 

@@ -50,14 +50,7 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         for (name, native) in DATA_VIEW_ACCESSORS {
-            let getter = self.named_native_in(*native, global, Some(global), &format!("get {name}"))?;
-            let atom = self.intern_atom(name);
-            self.set_property_with_attributes(
-                prototype,
-                atom,
-                getter,
-                PropertyAttributes::builtin_accessor(Some(getter), None),
-            )?;
+            self.install_native_getter(prototype, name, *native, Some((global, global)))?;
         }
         Ok(())
     }

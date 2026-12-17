@@ -155,10 +155,8 @@ impl Vm {
         if let Some(int) = self.decimal_parse_int(value, text.as_deref(), radix) {
             return Ok(Value::integer(int));
         }
-        Ok(Value::number(match (&text, self.heap.string(value)) {
-            (None, Some(string)) => {
-                string.read_units(|units| string_extra::parse_integer_units(units, radix))
-            }
+        Ok(Value::number(match (&text, self.heap.string_units(value)) {
+            (None, Some(units)) => string_extra::parse_integer_units(units, radix),
             _ => string_extra::parse_integer(text.as_deref().unwrap_or_default(), radix),
         }))
     }
@@ -171,15 +169,15 @@ impl Vm {
         }
         // Radix 10 (or absent): the shared int32 form of the text (`staged::parse_int`), which the
         // b-jit's row answers too.
-        match (text, self.heap.string(value)) {
-            (None, Some(string)) => string.read_units(|units| {
+        match (text, self.heap.string_units(value)) {
+            (None, Some(units)) => {
                 let span = crate::staged::spans::concrete_span(units);
                 crate::staged::parse_int::decimal_int32_at(
                     span.form.wide(),
                     span.units,
                     span.length,
                 )
-            }),
+            }
             _ => text.and_then(|text| crate::staged::parse_int::decimal_int32(text.encode_utf16())),
         }
     }

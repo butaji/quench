@@ -50,14 +50,7 @@ impl Vm {
             .builtin_prototypes
             .insert((realm, Native::RegExp), prototype);
         self.set_builtin_function_name(constructor, "RegExp")?;
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.link_frozen_constructor(constructor, prototype)?;
         self.install_regexp_methods(realm, constructor, prototype)
     }
 
@@ -99,14 +92,13 @@ impl Vm {
         self.install_regexp_intrinsics(self.realm.globals, constructor, self.proto.regexp)?;
         self.set_builtin_named(program, constructor, "escape", Native::RegExpEscape)?;
         self.install_regexp_symbol_properties(constructor, self.proto.regexp, self.realm.globals)?;
-        self.install_regexp_accessors(program, self.proto.regexp, self.realm.globals)?;
+        self.install_regexp_accessors(self.proto.regexp, self.realm.globals)?;
         self.install_regexp_legacy_accessors(program, constructor, self.realm.globals)?;
         self.global(program, "RegExp", constructor)
     }
 
     pub(in crate::vm) fn install_regexp_accessors(
         &mut self,
-        program: &ResidualProgram,
         prototype: Value,
         realm: Value,
     ) -> Result<(), JsError> {
@@ -115,36 +107,14 @@ impl Vm {
         let (has_indices, older_flags) = REGEXP_FLAG_ACCESSORS
             .split_first()
             .expect("RegExp flag metadata includes hasIndices");
-        for (name, native, _) in older_flags.iter().chain(std::iter::once(has_indices)) {
-            self.install_flag_accessor(program, prototype, name, *native, realm)?;
-        }
-        for (name, native) in [
+        let flags = older_flags.iter().chain(std::iter::once(has_indices))
+            .map(|&(name, native, _)| (name, native));
+        for (name, native) in flags.chain([
             ("source", Native::RegExpSource),
             ("flags", Native::RegExpFlags),
-        ] {
-            self.install_flag_accessor(program, prototype, name, native, realm)?;
+        ]) {
+            self.install_native_getter(prototype, name, native, Some((realm, realm)))?;
         }
-        Ok(())
-    }
-
-    /// Installs the configurable getter `native`, named `get name`, as the accessor property
-    /// `name` of `prototype`.
-    fn install_flag_accessor(
-        &mut self,
-        program: &ResidualProgram,
-        prototype: Value,
-        name: &str,
-        native: Native,
-        realm: Value,
-    ) -> Result<(), JsError> {
-        let getter = self.named_native_in(native, realm, Some(realm), &format!("get {name}"))?;
-        let atom = self.intern_atom(name);
-        self.set_named(program, prototype, name, getter)?;
-        self.set_property_attributes(
-            prototype,
-            PropertyKey::string(atom),
-            PropertyAttributes::builtin_accessor(Some(getter), None),
-        );
         Ok(())
     }
 

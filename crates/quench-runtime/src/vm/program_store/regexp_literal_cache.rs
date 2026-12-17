@@ -218,7 +218,6 @@ impl ProgramStore {
                     }),
             );
             roots.extend(entry.module_environment);
-            roots.extend(entry.root_constants.environment.get());
             roots.extend(entry.import_meta);
             roots.extend(entry.module_imports.iter().map(|(_, import)| match import {
                 ModuleImport::Value(value) => *value,

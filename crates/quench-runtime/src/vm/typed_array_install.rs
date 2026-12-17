@@ -23,11 +23,16 @@ impl Vm {
         global: Value,
     ) -> Result<(), JsError> {
         let typed_array = self.named_native_in(Native::TypedArray, Value::NULL, Some(global), "TypedArray")?;
-        let typed_array_proto = self
-            .heap
-            .alloc_object(Self::empty_object(self.proto.typed_array));
-        self.set_builtin_value_named(typed_array, "prototype", typed_array_proto)?;
-        self.set_builtin_value_named(typed_array_proto, "constructor", typed_array)?;
+        let parent = self.realm_object_prototype(global);
+        let typed_array_proto = self.heap.alloc_object(Self::empty_object(parent));
+        self.link_frozen_constructor(typed_array, typed_array_proto)?;
+        self.install_realm_native_rows(
+            typed_array_proto,
+            crate::vm::native_rows::Holder::TypedArrayPrototype,
+            global,
+        )?;
+        self.install_typed_array_getters(typed_array_proto, global)?;
+        self.install_typed_array_iterator_symbol(program, typed_array_proto)?;
         self.install_typed_array_species(typed_array, typed_array_proto, global)?;
 
         for &crate::heap::TypedArrayRow {

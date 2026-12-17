@@ -369,7 +369,7 @@ impl<'p, F: Copy, A: Copy> Frame<Concrete<A>> for TestFrame<'p, F> {
         let value = Value::from_bits(self.word(register));
         value
             .truthiness()
-            .or_else(|| heap?.string(value).map(|text| !text.units().is_empty()))
+            .or_else(|| heap?.string_units(value).map(|units| !units.is_empty()))
     }
 
     fn branch(&mut self, _stage: &mut Concrete<A>, condition: bool) -> Edge {
