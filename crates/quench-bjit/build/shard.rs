@@ -163,27 +163,43 @@ pub(super) struct Source {
 pub(super) enum UnitLayout {
     Original,
     Numeric,
+    Heap,
     Indexed(Arch),
 }
 
 impl UnitLayout {
-    pub(super) fn of(target: StencilTarget, family: Family) -> Self {
+    pub(super) fn of(target: StencilTarget, part: &Part<'_>) -> Self {
+        let family = part.needs.family;
+        let arch = target.arch();
         if family.indexed_only() {
-            Self::Indexed(target.arch())
-        } else if target.arch() == Arch::X86_64 && family.numeric_only() {
+            return Self::Indexed(arch);
+        }
+        if arch != Arch::X86_64 || !matches!(family, Family::Js(_)) {
+            return Self::Original;
+        }
+        if !family::Module::Numeric.enabled(family) {
+            return Self::Heap;
+        }
+        // A fused pair is one numeric residual. Splitting independent dense
+        // accesses beside Number rows changes LLVM's instruction selection.
+        if family.numeric_only()
+            || part.body.iter().copied().flatten().all(|row| matches!(row.body, Row::Sequence(_)))
+        {
             Self::Numeric
         } else {
             Self::Original
         }
     }
 
-    /// Bound expanded IR per optimizer. Indexed rows include the view proof
-    /// and fallback, so fewer fit in one module than pure numeric rows.
+    /// Bound expanded IR per optimizer. Heap rows inline guards and fallback.
+    /// Indexed batches also run multiple optimizers in the same process.
     pub(super) fn limit(self) -> Option<usize> {
         const NUMERIC_ROWS: usize = 128;
+        const HEAP_ROWS: usize = 16;
         const INDEXED_ROWS: usize = 8;
         match self {
             Self::Numeric => Some(NUMERIC_ROWS),
+            Self::Heap => Some(HEAP_ROWS),
             Self::Indexed(Arch::X86_64) => Some(INDEXED_ROWS),
             Self::Original | Self::Indexed(Arch::Aarch64) => None,
         }
@@ -194,7 +210,7 @@ impl UnitLayout {
             (Self::Original, _) => None,
             (Self::Indexed(_), 1) => Some("--jobs-backend=3"),
             (Self::Indexed(_), _) => Some("--jobs-backend=2"),
-            (Self::Numeric, _) => Some("--jobs-backend=1"),
+            (Self::Numeric | Self::Heap, _) => Some("--jobs-backend=1"),
         }
     }
 }

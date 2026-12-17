@@ -5,7 +5,164 @@
 
 use std::hash::Hasher;
 
-use super::{FlatUnits, JsString, Repr, SHORT_ASCII_CAPACITY, ShortAscii, Units, is_ascii_unit};
+use super::{
+    FlatUnits, JsString, JsStringInner, Repr, SHORT_ASCII_CAPACITY, ShortAscii, Units,
+    is_ascii_unit,
+};
+use std::rc::Rc;
+
+/// Inline DFS stack capacity when cursoring through an unflattened ASCII rope's leaves.
+const ROPE_CURSOR_STACK: usize = 16;
+
+/// Streams flat ASCII leaf slices from a `JsString` (flat or unflattened ASCII rope) in order.
+pub(super) struct AsciiLeafCursor {
+    pending: smallvec::SmallVec<[Rc<JsStringInner>; ROPE_CURSOR_STACK]>,
+    leaf: Option<JsString>,
+    offset: usize,
+}
+
+impl AsciiLeafCursor {
+    pub(super) fn new(string: &JsString) -> Option<Self> {
+        match &string.repr {
+            Repr::Flat(units) => {
+                units.ascii_str()?;
+                Some(Self {
+                    pending: smallvec::SmallVec::new(),
+                    leaf: Some(string.clone()),
+                    offset: 0,
+                })
+            }
+            Repr::Shared(inner) => {
+                if !inner.ascii || inner.unflattened_host().is_some() {
+                    return None;
+                }
+                let mut pending = smallvec::SmallVec::new();
+                pending.push(Rc::clone(inner));
+                Some(Self {
+                    pending,
+                    leaf: None,
+                    offset: 0,
+                })
+            }
+        }
+    }
+
+    fn remaining(&self) -> Option<&[u8]> {
+        let bytes = self.leaf.as_ref()?.existing_flat()?.ascii_str()?.as_bytes();
+        (self.offset < bytes.len()).then(|| &bytes[self.offset..])
+    }
+
+    fn ensure_leaf(&mut self) -> Result<bool, ()> {
+        if self.remaining().is_some() {
+            return Ok(true);
+        }
+        self.leaf = None;
+        self.offset = 0;
+        while let Some(node) = self.pending.pop() {
+            if let Some(flat) = node.flat.get() {
+                let bytes = flat.ascii_str().ok_or(())?.as_bytes();
+                if !bytes.is_empty() {
+                    self.leaf = Some(JsString::from_node(node));
+                    return Ok(true);
+                }
+            } else if let Some((left, right)) = node.halves() {
+                self.pending.push(right);
+                self.pending.push(left);
+            } else {
+                return Err(());
+            }
+        }
+        Ok(false)
+    }
+
+    pub(super) fn next_slice(&mut self) -> Result<Option<&[u8]>, ()> {
+        if !self.ensure_leaf()? {
+            return Ok(None);
+        }
+        Ok(self.remaining())
+    }
+
+    pub(super) fn advance(&mut self, count: usize) {
+        self.offset += count;
+    }
+}
+
+/// Lockstep equality of two ASCII strings without flattening ropes; identical backing slices
+/// compare in O(1) via `std::ptr::eq`. Returns `None` if either operand is not plain ASCII.
+pub(super) fn ascii_equal_without_flatten(left: &JsString, right: &JsString) -> Option<bool> {
+    if left.len() != right.len() {
+        return Some(false);
+    }
+    let mut left_cursor = AsciiLeafCursor::new(left)?;
+    let mut right_cursor = AsciiLeafCursor::new(right)?;
+    loop {
+        match (
+            left_cursor.next_slice().ok()?,
+            right_cursor.next_slice().ok()?,
+        ) {
+            (None, None) => return Some(true),
+            (None, Some(_)) | (Some(_), None) => return Some(false),
+            (Some(sa), Some(sb)) => {
+                let step = sa.len().min(sb.len());
+                if !std::ptr::eq(sa.as_ptr(), sb.as_ptr()) && sa[..step] != sb[..step] {
+                    return Some(false);
+                }
+                left_cursor.advance(step);
+                right_cursor.advance(step);
+            }
+        }
+    }
+}
+
+fn feed_ascii_chunk(
+    hasher: &mut rustc_hash::FxHasher,
+    tail: &mut [u8; ASCII_BYTES_PER_WORD],
+    tail_len: &mut usize,
+    mut bytes: &[u8],
+) {
+    if *tail_len > 0 {
+        let take = (ASCII_BYTES_PER_WORD - *tail_len).min(bytes.len());
+        tail[*tail_len..*tail_len + take].copy_from_slice(&bytes[..take]);
+        *tail_len += take;
+        bytes = &bytes[take..];
+        if *tail_len == ASCII_BYTES_PER_WORD {
+            hasher.write_u64(u64::from_le_bytes(*tail));
+            *tail_len = 0;
+        }
+    }
+    let (chunks, rest) = bytes.as_chunks::<ASCII_BYTES_PER_WORD>();
+    for chunk in chunks {
+        hasher.write_u64(u64::from_le_bytes(*chunk));
+    }
+    if !rest.is_empty() {
+        tail[..rest.len()].copy_from_slice(rest);
+        *tail_len = rest.len();
+    }
+}
+
+impl JsString {
+    /// Streams an unflattened ASCII rope's leaves through the canonical `Units::Ascii` hash
+    /// without flattening it; returns `None` for any non-rope or non-ASCII string.
+    pub(crate) fn ascii_rope_text_hash(&self) -> Option<TextHash> {
+        if !self.is_unflattened_ascii_rope() {
+            return None;
+        }
+        let mut cursor = AsciiLeafCursor::new(self)?;
+        let mut hasher = text_hasher(self.len());
+        let mut tail = [0u8; ASCII_BYTES_PER_WORD];
+        let mut tail_len = 0usize;
+        while let Some(bytes) = cursor.next_slice().ok()? {
+            feed_ascii_chunk(&mut hasher, &mut tail, &mut tail_len, bytes);
+            let len = bytes.len();
+            cursor.advance(len);
+        }
+        if tail_len > 0 {
+            tail[tail_len..].fill(0);
+            hasher.write_u64(u64::from_le_bytes(tail));
+        }
+        Some(fold(hasher.finish()))
+    }
+}
 
 /// A text hash: 32 bits, never zero, so a record's unset cache entry needs no extra bit.
 pub(crate) type TextHash = u32;
