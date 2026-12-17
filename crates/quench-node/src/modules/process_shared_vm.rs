@@ -68,9 +68,7 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedEr
     let process = context.object_rooted()?;
     install_capture_state(context)?;
     install_exit_and_streams(context, process)?;
-    install_methods(context, process)?;
-    install_control_methods(context, process)?;
-    install_clocks(context, process)?;
+    install_kill(context, process)?;
     install_run_state(context, process)?;
     super::child_process_ipc_shared_vm::initialize(context)?;
     install_environment(context, process)?;
@@ -95,20 +93,13 @@ fn install_capture_state(context: &mut NativeContext<'_>) -> Result<(), RootedEr
     Ok(())
 }
 
-/// `uptime`, the exit surface and the standard streams.
+/// The exit code, the fatal-exception and report routes, and the standard streams.
 fn install_exit_and_streams(
     context: &mut NativeContext<'_>,
     process: RootId,
 ) -> Result<(), RootedError> {
-    let function = context.host_function(operation!("uptime"))?;
-    install(context, process, "uptime", function)?;
-    install_exit_code(context, process)?;
     super::process_fatal_exception_route::install(context, process)?;
     super::report_configuration_shared_vm::install(context, process)?;
-    let exit = context.host_function(operation!("processExit"))?;
-    install(context, process, "exit", exit)?;
-    let really_exit = context.host_function(operation!("reallyExit"))?;
-    install(context, process, "reallyExit", really_exit)?;
     let stdout = create_stream(context, STDOUT_FD)?;
     install(context, process, "stdout", stdout)?;
     crate::modules::process_stdin_shared_vm::install(context, process)?;
@@ -119,14 +110,28 @@ fn install_exit_and_streams(
     Ok(())
 }
 
-/// The native methods, each under the property and function name Node reports.
-fn install_methods(context: &mut NativeContext<'_>, process: RootId) -> Result<(), RootedError> {
+/// The `process` members hello world does not read: defined by `process_lazy::initialize` on the
+/// first read of any of `process_surface::LAZY_MEMBERS`, each under the property and function
+/// name Node reports.
+pub(crate) fn install_lazy_members(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+) -> Result<(), RootedError> {
+    install_exit_code(context, process)?;
+    let uptime = context.host_function(operation!("uptime"))?;
+    install(context, process, "uptime", uptime)?;
+    let exit = context.host_function(operation!("processExit"))?;
+    install(context, process, "exit", exit)?;
+    let really_exit = context.host_function(operation!("reallyExit"))?;
+    install(context, process, "reallyExit", really_exit)?;
     install_cwd_methods(context, process)?;
     install_identity_queries(context, process)?;
     install_umask_dlopen_and_getgroups(context, process)?;
     #[cfg(unix)]
     install_identity_changes(context, process)?;
-    Ok(())
+    install_clocks(context, process)?;
+    install_raw_and_handle_methods(context, process)?;
+    install_binding_and_capture_methods(context, process)
 }
 
 /// `nextTick`, `cwd` and `chdir`.
@@ -206,13 +211,9 @@ fn install_identity_changes(
     Ok(())
 }
 
-/// The signal, debugging, binding and capture-callback methods.
-fn install_control_methods(
-    context: &mut NativeContext<'_>,
-    process: RootId,
-) -> Result<(), RootedError> {
-    let kill = context.host_function(operation!("processKillNative"))?;
-    install(context, process, "_kill", kill)?;
+/// `process.kill`, read at startup by `process_surface::initialize`, so eager. Where the platform
+/// has no native `kill`, `process_surface` supplies the portable one.
+fn install_kill(context: &mut NativeContext<'_>, process: RootId) -> Result<(), RootedError> {
     #[cfg(target_os = "linux")]
     {
         let data = context.array_rooted(&[process])?;
@@ -220,15 +221,22 @@ fn install_control_methods(
         let kill = context.host_function_named_with_data(operation, "kill", data)?;
         install(context, process, "kill", kill)?;
     }
+    Ok(())
+}
 
+/// `_kill`, `_rawDebug` and `_getActiveHandles`.
+fn install_raw_and_handle_methods(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+) -> Result<(), RootedError> {
+    let kill = context.host_function(operation!("processKillNative"))?;
+    install(context, process, "_kill", kill)?;
     let raw_debug = context.host_function(operation!("processRawDebug"))?;
     install(context, process, "_rawDebug", raw_debug)?;
-    install_binding_and_capture_methods(context, process)?;
     let active_handles = context.host_function(operation!(
         "processGetActiveHandles"
     ))?;
-    install(context, process, "_getActiveHandles", active_handles)?;
-    Ok(())
+    install(context, process, "_getActiveHandles", active_handles)
 }
 
 /// `binding` and the uncaught-exception capture callbacks, each a constructor.

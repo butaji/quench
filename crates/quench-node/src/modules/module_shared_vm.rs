@@ -21,6 +21,8 @@ mod package_lookup;
 mod resolution_errors;
 #[path = "module_shared_vm/search_paths.rs"]
 mod search_paths;
+#[path = "module_shared_vm/surface.rs"]
+mod surface;
 
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure_built};
 use builtins::builtin_named;
@@ -28,9 +30,7 @@ pub(crate) use builtins::{BUILTIN_MODULES, SORTED_BUILTIN_MODULES, is_builtin, s
 pub(crate) use compile_cache::{enable_compile_cache, flush_compile_cache, get_compile_cache_dir};
 pub(crate) use extension_handlers::{extension_default, extensions, replaced_extension_handler};
 use install::{
-    install_builtin_names, install_compile_cache_functions, install_constants,
-    install_module_loader, install_path_hooks, install_prototype_accessors,
-    install_prototype_methods,
+    install_global_run_main, install_prototype_accessors, install_prototype_methods,
 };
 use package_lookup::{
     BasePathError, PackageBase, file_url_path, find_package_base, find_specifier_package,
@@ -65,15 +65,13 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     let prototype = get(context, module, "prototype")?;
     install_prototype_accessors(context, module, prototype, parents)?;
     install_prototype_methods(context, prototype)?;
-    install_builtin_names(context, module)?;
-    install_module_loader(context, module)?;
-    install_constants(context, module)?;
-    install_compile_cache_functions(context, module)?;
-    install_path_hooks(context, module)?;
-    install_resolution_functions(context, module)?;
+    install_global_run_main(context, module)?;
+    surface::define_deferred(context, module)?;
     super::source_map_shared_vm::install(context, module, true)?;
     Ok(module)
 }
+
+pub(crate) use surface::initialize as initialize_surface;
 
 /// The resolution entry points `Module` exposes: `_resolveFilename` and `findPackageJSON`.
 fn install_resolution_functions(
