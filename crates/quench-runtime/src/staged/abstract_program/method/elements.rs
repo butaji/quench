@@ -622,6 +622,17 @@ struct Sweep {
     publish: usize,
 }
 
+/// On the taken edge of a negated greater-than test the left operand
+/// is bounded by the right. Callers prove both inputs are integers.
+fn upper_bound(test: WideInstruction, context: super::DecodeContext<'_>) -> Option<(Register, Register)> {
+    use crate::staged::{Comparison, Operation};
+    use crate::vm::operations::NumberRelation;
+    let Operation::CompareJump { comparison: Comparison::Relation {
+        relation: NumberRelation::GreaterThan, .. }, left, right, negate: true } =
+        Operation::<(), ()>::decode(test, context)? else { return None };
+    Some((left.register_index()?, right.register_index()?))
+}
+
 impl Sweep {
     /// A guarded replacement establishes a lower bound on both exits.
     /// Keeping the child implies its bound is at least the tested cursor.
@@ -630,23 +641,18 @@ impl Sweep {
     fn bound(&self, stage: &Abstract, calls: &super::Calls, body: &Solved,
         path: super::guard::Prefix<'_>, parent: Site, field: Atom, target: Site,
         program: &ResidualProgram) -> Option<ChildBound> {
-        use crate::staged::{Comparison, Operation};
-        use crate::vm::operations::NumberRelation;
         use super::super::reaching::Forward;
         let (limit, before) = self.limit?;
         let code = path.code;
         let rows = &body.before;
         let (branch, test) = path.prior(rows).find(|(_, op)| op.op() != Op::GetField)?;
-        let Operation::CompareJump { comparison: Comparison::Relation {
-            relation: NumberRelation::GreaterThan, .. }, left, right, negate: true } =
-            Operation::<(), ()>::decode(test, path.context)? else { return None };
+        let (cursor, bound) = upper_bound(test, path.context)?;
         if test.jump_target() as usize != self.publish + 1 || branch < 3
             || self.publish + 3 != code.len() || branch >= self.entry { return None }
-        let cursor = left.register_index()?;
         let receiver = Register::from_raw(0);
         let (_, dst) = Store::receiver_read(stage, code[branch-3], rows[branch-3].as_ref()?, receiver, parent)?;
         if dst != cursor || code[branch-2..branch].iter().any(|i| i.register_a() == cursor)
-            || right.register_index()? != code[branch-1].register_a() { return None }
+            || bound != code[branch-1].register_a() { return None }
         let owner = super::FieldBase::register(receiver);
         let child = super::guard::ChildPath::read(program, &code[branch-2..branch], owner)?;
         if child.parent != field || stage.aliases_elements(child.key) { return None }
@@ -938,9 +944,13 @@ impl Writes {
 }
 
 /// On this summary's normal path, the return is argument zero's child
-/// indexed by argument one. Only silent, decided transfers can be skipped.
+/// indexed by argument one. An unresolved upper bound is an obligation
+/// on the actual caller, discharged before selecting the reaching store.
 #[derive(Clone, Copy, PartialEq)]
-pub(super) struct IndexedResult(Atom);
+pub(super) struct IndexedResult {
+    field: Atom,
+    limit: Option<Atom>,
+}
 
 impl IndexedResult {
     pub(super) fn prove(stage: &mut Abstract, set: &crate::staged::program_set::ProgramSet<'_>,
@@ -952,16 +962,37 @@ impl IndexedResult {
             || f.kind.is_async() || f.kind.is_generator() || f.kind.is_class_constructor() { return None }
         let mut path = super::guard::selected(set.context(body.source), &body.before, f.instructions());
         let mut child = None;
+        let mut nested = None;
+        let mut required = None;
         while let Some((pc, ins)) = path.next() {
             let row = body.before[pc].as_ref()?;
+            if ins.op() == Op::JumpBinaryFalse && required.is_none() {
+                let (index, bound) = upper_bound(ins, set.context(body.source))?;
+                let (parent, key, dst) = nested?;
+                if index.index() != 1 || bound != dst || !row.slots[index.index()].ty.is_int32()
+                    || !row.slots[bound.index()].ty.is_int32() || row.effect.is_some()
+                    || ins.jump_target() as usize != pc + 3 { return None }
+                // The out-of-range arm returns immediately. Only inspect
+                // the in-range path and never reuse a skipped definition.
+                let (load, value) = path.next()?;
+                let (end, ret) = path.next()?;
+                if load != pc + 1 || end != pc + 2 || value.op() != Op::LoadConst
+                    || ret.op() != Op::Return { return None }
+                required = Some((parent, key));
+                child = None;
+                continue
+            }
             if ins.op() == Op::GetIndex {
                 let (atom, register) = child?;
+                if required.is_some_and(|(parent, _)| parent != atom) { return None }
                 if ins.returns_from_frame() || ins.operand_b().register_index()? != register
                     || ins.operand_c().register_index()?.index() != 1 { return None }
                 let (end, ret) = path.next()?;
                 body.before[end].as_ref()?;
                 return (ret.op() == Op::Return && !ret.returns_no_values()
-                    && ret.register_a() == ins.register_a()).then_some(Self(atom))
+                    && ret.register_a() == ins.register_a()).then_some(Self {
+                        field: atom, limit: required.map(|(_, key)| key),
+                    })
             }
             // Keep both parameters intact. A field used by a guard may
             // itself be nested, but must never invoke guest code or trap.
@@ -971,6 +1002,7 @@ impl IndexedResult {
             let FieldLookup::Atom { base, atom, .. } = ins.field_lookup()? else { return None };
             let source = base.register_index()?;
             if !stage.plain_field_read(row.slots[source.index()], atom) { return None }
+            nested = child.and_then(|(parent, dst)| (source == dst).then_some((parent, atom, ins.register_a())));
             child = (source.index() == 0).then_some((atom, ins.register_a()));
         }
         None
@@ -1120,7 +1152,7 @@ impl super::Calls {
         context: super::DecodeContext<'_>, code: &[WideInstruction], rows: &[Option<Snapshot>],
         call: super::Invocation) -> Option<(Slot, Effect)> {
         use crate::staged::{Arguments, Callee, Receiver};
-        let IndexedResult(atom) = self.updates.get(target as usize)?.indexed?;
+        let IndexedResult { field: atom, limit } = self.updates.get(target as usize)?.indexed?;
         let Arguments::Window { first, count: 2 } = call.arguments else { return None };
         let (&ins, before) = code.split_last()?;
         if ins.op() != Op::Call || call.forwards || call.returns || !stage.closed() || stage.escaped()
@@ -1141,6 +1173,10 @@ impl super::Calls {
         }
         let mut write = self.append_at(stage, context, code, rows, before.len(), receiver, site)?;
         if write.field != atom { return None }
+        if let Some(limit) = limit {
+            let PrefixProof::Copied(_, Some(bound)) = write.prefix else { return None };
+            if bound.atom != limit || i64::from(key) > bound.min { return None }
+        }
         write.select(self, stage, context, code, rows, receiver, key)?;
         let (slot, effect @ Effect::Alias(_)) = write.payload(stage, context, code, rows)? else { return None };
         Some((slot, effect))
