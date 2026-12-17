@@ -22,7 +22,7 @@ mod fresh;
 mod method;
 pub(super) use method::{Readback, EntryPath, Origin, Post, entry as entry_field, nested as nested_field};
 mod reaching;
-pub(super) use reaching::{CopyRead, Forward, Reaching, Store};
+pub(super) use reaching::{CopyEffect, Forward, Reaching, Store};
 mod payload;
 mod predicates;
 mod parameters;
