@@ -63,9 +63,9 @@ pub trait Host: core::any::Any {
     /// A collection has finished or a full collection is starting. By default
     /// the process decides whether to release clean pages. A host can override
     /// this hook to apply the VM's memory policy or reclaim its own resources.
-    fn at_collection_boundary(&mut self, _policy: crate::MemoryPolicy) {
+    fn at_collection_boundary(&mut self, policy: crate::MemoryPolicy) {
         if let Some(action) = DEFAULT_COLLECTION.get() {
-            action();
+            action(policy);
         }
     }
 
@@ -95,11 +95,19 @@ pub trait Host: core::any::Any {
     /// A native compilation (a WebAssembly module's, or a JavaScript function's or loop
     /// region's) is about to start: like `at_collection_boundary`, the code about to run (the
     /// code generator) differs from the code that ran before it.
-    fn before_native_compilation(&mut self) {}
+    fn before_native_compilation(&mut self) {
+        if let Some(action) = DEFAULT_NATIVE_COMPILATION.get() {
+            action(NativeCompilationBoundary::Before);
+        }
+    }
 
     /// A JavaScript native compilation has finished: the code generator's code and its
     /// scratch memory, freed by now, are no longer needed while the program runs on.
-    fn after_native_compilation(&mut self) {}
+    fn after_native_compilation(&mut self) {
+        if let Some(action) = DEFAULT_NATIVE_COMPILATION.get() {
+            action(NativeCompilationBoundary::After);
+        }
+    }
 
     /// The runtime has read `bytes`, part of bytes a program decodes from (a snapshot's,
     /// `Runtime::restore_snapshot`, or a program's compact form), and

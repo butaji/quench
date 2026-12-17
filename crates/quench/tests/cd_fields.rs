@@ -2345,3 +2345,56 @@ fn copy_retirement_waits_for_the_final_indexed_reader() {
         }
     }
 }
+
+#[test]
+fn indexed_writes_around_publication_require_an_unobserved_element() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+
+    let js = include_str!("../../../quench-bench/primitives/cd/copy_factory_write.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/copy_factory_write.lua");
+    for (before, after, outside, observe, retired) in [
+        ("b[1]=17;", "", "", "v.storage.n", true),
+        ("b[1]=17; b[2]=23;", "", "", "v.storage.n", true),
+        ("b[n]=17;", "", "", "v.storage.n", true),
+        ("b[n+1]=17;", "", "", "v.storage.n", true),
+        ("b[n+1]=17;", "", "", "v.storage[n+1]", false),
+        ("b[1]=17;", "", "", "v.storage[1]", false),
+        ("b[n]=17;", "", "", "v.storage[n]", false),
+        ("", "v.storage[n+1]=17;", "", "v.storage.n", true),
+        ("", "v.storage[n+1]=17;", "", "v.storage[n+1]", false),
+        ("", "v.storage[n+1]=17;", "", "v.storage[1]", false),
+        ("", "", "v.storage[n+1]=17;", "v.storage.n", true),
+        ("", "", "v.storage[n+1]=17;", "v.storage[n+1]", false),
+        ("", "", "v.storage[n+1]=17;", "v.storage[1]", false),
+    ] {
+        let change = |text: &str| text.replace("b[1]=17;", before)
+            .replace("v.storage = b;", &format!("v.storage = b; {after}"))
+            .replace("console.log(", &format!("{outside} console.log("))
+            .replace("print(", &format!("{outside} print("))
+            .replace("(v.storage.n)", &format!("({observe})"));
+        let mut stage = Abstract::default();
+        stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+        for (program, mut stage) in [
+            (Engine::specialize_module(&change(js), "write.mjs").unwrap(), stage),
+            (compiler::compile_chunk(change(lua).as_bytes(), "write.lua").unwrap(),
+                Abstract::bare_host(&LuaHost::new("write.lua", Vec::new()), "_G")),
+        ] {
+            let set = ProgramSet::new(vec![&program]).unwrap();
+            let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+            let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+            let body = solved[0].as_ref().unwrap();
+            let writes: Vec<_> = program.function(0).instructions().enumerate()
+                .filter(|(_, ins)| ins.op() == Op::SetIndex)
+                .map(|(pc, _)| matches!(body.before[pc].as_ref().unwrap().effect, Some(Effect::Virtual)))
+                .collect();
+            let added = [before, after, outside].iter().map(|s| s.matches("]=").count()).sum::<usize>();
+            assert_eq!(writes.len(), 2 + added);
+            assert!(writes[2..].iter().all(|&removed| removed == retired), "{before} {after} {outside} {observe} {writes:?}");
+        }
+    }
+}

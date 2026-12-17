@@ -43,28 +43,33 @@ const PRINT_SWITCHES: &[&str] = &["-p", "--print"];
 /// The forms that carry the inline source after an equals sign.
 const INLINE_SOURCE_ASSIGNMENTS: &[&str] = &["--eval=", "--print="];
 
-/// The process's memory policy, selected once: the default, applied to the allocator when it is
-/// selected. Every runtime the process starts (its entry's, a restore's replacement, its
-/// Workers') uses it: the pages a policy returns at collections (`resident_pages`) are the
-/// process's, not one runtime's. The first selection holds.
-static PROCESS_MEMORY_POLICY: SharedLazy<Compute<MemoryPolicy>> = SharedLazy::computed(|| {
-    let policy = MemoryPolicy::default();
-    crate::allocator_policy::apply(policy);
-    policy
-});
+/// The process's memory policy, selected once: `MemoryPolicy::default()` unless an explicit
+/// frontend policy (such as Lua's `--no-jit` MemoryFirst) runs first.
+static PROCESS_MEMORY_POLICY: std::sync::OnceLock<MemoryPolicy> = std::sync::OnceLock::new();
 
-/// The policy this process selected, once `select_memory_policy` has run.
+/// The policy this process selected, once `select_memory_policy` or `select_memory_policy_for`
+/// has run.
 #[cfg_attr(
     not(all(target_os = "linux", target_arch = "x86_64")),
     allow(dead_code)
 )]
 pub(crate) fn process_memory_policy() -> Option<MemoryPolicy> {
-    PROCESS_MEMORY_POLICY.peek().copied()
+    PROCESS_MEMORY_POLICY.get().copied()
+}
+
+/// Selects the process's memory policy once using `policy`, applying allocator tuning and
+/// default collection/compilation boundary hooks.
+pub fn select_memory_policy_for(policy: MemoryPolicy) -> MemoryPolicy {
+    *PROCESS_MEMORY_POLICY.get_or_init(|| {
+        crate::allocator_policy::apply(policy);
+        crate::host::process_start::register_default_boundaries();
+        policy
+    })
 }
 
 /// Selects the process's memory policy once: the default.
 pub fn select_memory_policy() -> MemoryPolicy {
-    *PROCESS_MEMORY_POLICY.get(())
+    select_memory_policy_for(MemoryPolicy::default())
 }
 
 /// How many V8 call records one of Quench's recursive Rust dispatch frames weighs: those

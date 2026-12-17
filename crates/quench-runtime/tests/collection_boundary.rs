@@ -19,10 +19,10 @@ fn only_hosts_without_a_collection_policy_use_the_process_default() {
     static CALLS: AtomicUsize = AtomicUsize::new(0);
     let mut host = SystemHost;
     host.at_collection_boundary(MemoryPolicy::Throughput);
-    set_default_collection_boundary(|| {
+    set_default_collection_boundary(|_| {
         CALLS.fetch_add(1, Ordering::Relaxed);
     });
-    set_default_collection_boundary(|| panic!("replaced the first hook"));
+    set_default_collection_boundary(|_| panic!("replaced the first hook"));
     host.at_collection_boundary(MemoryPolicy::Throughput);
     host.at_collection_boundary(MemoryPolicy::MemoryFirst);
 

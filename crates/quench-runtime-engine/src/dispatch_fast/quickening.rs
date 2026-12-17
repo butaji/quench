@@ -145,8 +145,8 @@ impl FieldSite {
     }
 
     /// Publishes the site's target fact (`SiteFact::Target`) naming hint entry `index`, for a hint whose encoding is
-    /// no shape (`INHERITED_HINT`, `HOLDER_HINT`, ...). It rests on `dependency`: the prototype shape the hint read
-    /// through (`Dep::prototype`), or the program text for a hint that reads none.
+    /// no shape (`INHERITED_HINT`, `GETTER_HINT`, or prototype shape). It rests on `dependency`: the prototype shape
+    /// the hint read through (`Dep::prototype`), or the program text for a hint that reads none.
     pub(super) fn publish_target(self, index: u32, dependency: Dep) -> bool {
         self.publish(dependency, SiteFact::Target(index), Observed::Target(index))
     }
@@ -184,11 +184,6 @@ impl FieldSite {
         // SAFETY: the running context keeps the program's views live for the lane run.
         let views = unsafe { &*(*self.cx).views };
         views.get(function as usize).and_then(super::program_store::derived_lane_view)
-    }
-
-    /// The row a reset of the record's baked answer takes it to (`bake_hint`), where its answer is baked.
-    pub(super) fn baked_over(self) -> Option<LaneRow> {
-        self.view()?.baked_hints.borrow().get(&(self.pc as u32)).copied()
     }
 
     /// Registers the record's baked answer with its view (`LaneView::bake_hint`): a reset of its hint takes the record

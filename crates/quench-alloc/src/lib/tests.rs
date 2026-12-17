@@ -335,3 +335,36 @@ fn concurrent_remote_frees_do_not_race_with_release_and_reuse() {
     unsafe { owner.collect_remote() };
     assert_eq!(heap_used_blocks(&owner), 0);
 }
+
+#[test]
+fn release_grows_decommitted_stack_past_initial_capacity() {
+    let layout = Layout::from_size_align(MAX_SMALL_BYTES, 16).unwrap();
+    let class = granule_class_of(layout.size()).unwrap();
+    let per_page = (PAGE_BYTES - PAGE_HEADER_BYTES) / CLASS_SIZES[class];
+    let target_pages = INITIAL_DECOMMITTED_CAPACITY + 64;
+    let mut owner = Box::new(Heap::empty());
+    let blocks: Vec<*mut u8> = (0..(target_pages + 2) * per_page)
+        .map(|_| unsafe { owner.allocate(class) })
+        .collect();
+    for block in blocks {
+        unsafe { owner.free(page_of(block), block) };
+    }
+    let start = Instant::now();
+    unsafe {
+        owner.release_empty(start);
+        owner.release_empty(start + PURGE_DELAY);
+        owner.release_empty(start + PURGE_DELAY * 2);
+    }
+    assert_eq!(empty_pages(&owner), 0);
+    assert!(owner.decommitted_len > INITIAL_DECOMMITTED_CAPACITY);
+    assert!(owner.decommitted_cap >= owner.decommitted_len);
+
+    let reused: Vec<*mut u8> = (0..target_pages * per_page)
+        .map(|_| unsafe { owner.allocate(class) })
+        .collect();
+    assert!(reused.iter().all(|block| !block.is_null()));
+    for block in reused {
+        unsafe { owner.free(page_of(block), block) };
+    }
+}
+

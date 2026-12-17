@@ -191,13 +191,20 @@ impl super::reaching::Forward {
                         || readers.observers(site, ELEMENTS).next().is_some() { return None }
                     let mut publication = None;
                     for read in &reads {
-                        if let CopyEffect::Child { pc, store, .. } = *read {
-                            if !readers.sole_read(store.site, store.dependency(), (at.0, pc)) { return None }
+                        if let CopyEffect::Child { store, .. } = *read {
+                            if let Some(publish) = publication {
+                                if publish != store.pc { return None }
+                                continue
+                            }
+                            if !readers.reads_covered(store.site, store.dependency(), |(owner, point)| {
+                                owner == at.0 && reads.iter().any(|r| matches!(r,
+                                    CopyEffect::Child { pc, store: source, .. } if *pc == point && source.pc == store.pc))
+                            }) { return None }
                             publication = Some(store.pc);
                         }
                     }
                     if reads.iter().any(|r| matches!(r, CopyEffect::Owner(_))) && publication.is_none() { return None }
-                    super::payload::carry(stage, pair, body, at, site, *make, *input, write, publication)?;
+                    super::payload::carry(stage, pair, body, at, site, *make, *input, write, publication, &reads)?;
                     for &candidate in stage.sites(base.value) {
                         readers.retire_lookup(stage, candidate, atom, at);
                     }
@@ -219,6 +226,7 @@ impl super::reaching::Forward {
                             body.before[pc].as_mut()?.effect = Some(Effect::Virtual);
                         }
                         CopyEffect::Owner(store) => pending.push(store.into()),
+                        CopyEffect::Write { pc, site } => pending.push(PendingWrite { pc, site, atom: ELEMENTS }),
                         CopyEffect::Payload { .. } => {}
                         CopyEffect::Bound { pc, input, atom } => {
                             if let Some(Effect::Field { base, .. }) = body.before[pc].as_ref()?.effect {

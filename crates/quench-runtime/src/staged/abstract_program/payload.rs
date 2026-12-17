@@ -58,11 +58,11 @@ pub(super) fn replace(stage: &mut Abstract, set: &ProgramSet<'_>, solution: &mut
 }
 
 /// A private literal can carry its numeric payload across a sweep.
-/// Only transports, the discharged write, and the final lookup may
+/// Only transports, discharged writes and the final lookup may
 /// consume the record. No remaining alias may observe its identity.
 pub(super) fn carry(stage: &Abstract, (program, source): (&crate::ResidualProgram, &super::Body<'_>),
     body: &mut Solved, (owner, end): (usize, usize), site: Site, make: usize,
-    input: Register, write: usize, publication: Option<usize>) -> Option<()> {
+    input: Register, write: usize, publication: Option<usize>, effects: &[super::CopyEffect]) -> Option<()> {
     use crate::bytecode::Op;
     let alloc = source.code[make];
     if alloc.returns_from_frame()
@@ -81,6 +81,9 @@ pub(super) fn carry(stage: &Abstract, (program, source): (&crate::ResidualProgra
         let ins = source.code[pc];
         let row = body.before[pc].as_ref()?;
         if pc == write || Some(pc) == publication { continue }
+        if ins.op() == Op::SetIndex && effects.iter().any(|e|
+            matches!(e, super::CopyEffect::Write { pc: at, site: target } if *at == pc && *target == site))
+        { continue }
         // A forwarded lookup reads its scalar source. Its original
         // receiver can still contain a wider, pre-forwarding site set.
         match row.effect {

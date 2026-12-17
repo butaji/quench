@@ -45,7 +45,7 @@ fn a_freed_block_serves_the_next_request_of_its_class() {
     free(first, layout(3000));
     assert_eq!(alloc(layout(4096)), first, "3000 and 4096 share a class");
     free(first, layout(4096));
-    release();
+    release_phase();
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn blocks_are_aligned_and_do_not_overlap() {
     for (&block, &size) in blocks.iter().zip(&sizes) {
         free(block, layout(size));
     }
-    release();
+    release_phase();
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn release_with_nothing_live_resets_and_zeroes_the_span() {
     // SAFETY: the block holds 8192 bytes.
     unsafe { block.write_bytes(0xCD, 8192) };
     free(block, layout(8192));
-    release();
+    release_phase();
     assert_eq!(lock().used, 0);
     let again = alloc(layout(8192));
     assert_eq!(again, block, "the reset arena hands out its start again");
@@ -102,20 +102,20 @@ fn release_with_nothing_live_resets_and_zeroes_the_span() {
             .all(|&byte| byte == 0)
     );
     free(again, layout(8192));
-    release();
+    release_phase();
 }
 
 #[test]
 fn a_live_block_survives_a_release_and_free_blocks_stay_usable() {
     let _guard = serial();
     adopt();
-    let size = 1usize << PARTIAL_RELEASE_SHIFT;
+    let size = PAGE_BYTES;
     let (live, spare) = (alloc(layout(size)), alloc(layout(size)));
     // SAFETY: both hold `size` bytes.
     unsafe { live.write_bytes(0x5A, size) };
     unsafe { spare.write_bytes(0x5A, size) };
     free(spare, layout(size));
-    release();
+    release_phase();
     // SAFETY: `live` was not freed.
     assert!(
         unsafe { std::slice::from_raw_parts(live, size) }
@@ -129,7 +129,7 @@ fn a_live_block_survives_a_release_and_free_blocks_stay_usable() {
     );
     free(spare, layout(size));
     free(live, layout(size));
-    release();
+    release_phase();
 }
 
 #[test]
@@ -147,7 +147,7 @@ fn freed_buddies_join_and_serve_a_larger_request() {
         "two free buddies make one block of the next class"
     );
     free(joined, layout(2 * small));
-    release();
+    release_phase();
 }
 
 #[test]
@@ -167,7 +167,7 @@ fn a_growing_vector_reuses_its_earlier_blocks() {
         lock().used
     );
     free(block, layout(size));
-    release();
+    release_phase();
 }
 
 #[test]
@@ -179,5 +179,5 @@ fn another_thread_may_free_a_block() {
         .join()
         .unwrap();
     assert_eq!(lock().live, 0);
-    release();
+    release_phase();
 }

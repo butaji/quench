@@ -98,3 +98,33 @@ fn unfilled_object_records_only_the_values_that_fill_it() {
         Some(Value::NULL)
     );
 }
+
+#[test]
+fn sweeping_dead_records_reclaims_extras_and_rare_slots() {
+    let mut heap = Heap::new();
+    let baseline_rare = heap.extras_arena.rare.slots().iter().flatten().count();
+    let rare_object = |heap: &mut Heap| {
+        let mut obj = plain_object();
+        obj.set_boxed_primitive(&mut heap.extras_arena, &mut heap.element_arena, Value::NULL);
+        obj
+    };
+    heap.alloc_function_with_realm(
+        FunctionRecord::new(plain_object(), FunctionKind::User(crate::vm::ProgramId::MAIN, 0), Value::NULL),
+        Value::NULL,
+    );
+    let p_obj = rare_object(&mut heap);
+    let p_rec = PromiseRecord::pending(&mut heap.promise_rare, None.into());
+    heap.alloc_promise(PromiseCell::new(p_obj, p_rec));
+    let i_obj = rare_object(&mut heap);
+    heap.alloc_iterator(IteratorRecord::new(i_obj, Value::NULL, IteratorKind::Array.code(), IteratorExt::default()));
+    let c_obj = rare_object(&mut heap);
+    heap.alloc_map(
+        c_obj,
+        super::super::collection_entries::ArenaEntries::default(),
+    );
+    assert_eq!(heap.extras_arena.rare.slots().iter().flatten().count(), baseline_rare + 4);
+
+    heap.collect([]);
+    assert_eq!(heap.extras_arena.rare.slots().iter().flatten().count(), baseline_rare);
+}
+

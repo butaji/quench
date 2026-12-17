@@ -166,6 +166,17 @@ impl Heap {
     }
 }
 
+impl StringAtoms {
+    pub(super) fn trim(&mut self) -> usize {
+        let atoms = self.atoms.get_mut();
+        while atoms.last().is_some_and(|&atom| atom == NO_ATOM) {
+            atoms.pop();
+        }
+        crate::heap::slab::shrink_excess_vec(atoms, crate::heap::slab::TRIM_MIN_CAPACITY)
+            + self.hashes.trim()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

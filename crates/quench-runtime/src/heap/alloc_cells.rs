@@ -215,6 +215,7 @@ impl Heap {
             if self.free_by_slab[slab_index].is_empty() {
                 self.free_slabs.pop();
             }
+            self.slots.recommit_slab(slab_index);
             let base = slab_index * SLOTS_PER_SLAB + word * u64::BITS as usize;
             self.young.insert_word(base / u64::BITS as usize, bits);
             let bit = (u64::BITS - 1 - bits.leading_zeros()) as usize;

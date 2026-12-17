@@ -49,7 +49,17 @@ miss_projection! {
         let vm = unsafe { vm(cx) };
         let base = r.get(Register::from_raw(i.b));
         => refresh Some(value) = vm.heap_reads().is_string(base).then(|| vm.string_prototype_field_hit(i.c)).flatten(),
-            hold hold_primitive_answer(cx, ip, i, value, vm.proto.string, lane_row!(row_get_field_string_refresh), lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, STRING_SITE, false))
+            hold hold_primitive_answer(
+                cx,
+                ip,
+                value,
+                vm.proto.string,
+                (
+                    lane_row!(row_get_field_string_refresh),
+                    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, STRING_SITE, false),
+                    protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_STRING as u16 }>(),
+                ),
+            )
 }
 
 miss_projection! {
@@ -61,7 +71,17 @@ miss_projection! {
         let vm = unsafe { vm(cx) };
         let number = r.get(Register::from_raw(i.b)).as_number().is_some();
         => refresh Some(value) = number.then(|| vm.number_prototype_field_hit(i.c)).flatten(),
-            hold hold_primitive_answer(cx, ip, i, value, vm.proto.number(), lane_row!(row_get_field_number_refresh), lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NUMBER_SITE, false))
+            hold hold_primitive_answer(
+                cx,
+                ip,
+                value,
+                vm.proto.number(),
+                (
+                    lane_row!(row_get_field_number_refresh),
+                    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NUMBER_SITE, false),
+                    general_handler(field_site_at(cx, ip), FieldBase(i.b)),
+                ),
+            )
 }
 
 miss_projection! {
@@ -166,7 +186,9 @@ fn get_field_miss_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneIn
     let at = field_site_at(cx, ip);
     let base = unsafe { single_field_base_in_lane(cx, r, FieldBase(i.b)) };
     let tier = field_site_tier_in_lane(unsafe { vm(cx) }, unsafe { &*(*cx).code }, i);
-    if let Some((handler, proof)) = prove_field_miss_row(cx, ip, at, i, base, tier) {
+    if let Some((handler, proof)) = prove_field_miss_row(cx, ip, at, i, base, tier)
+        && handler.kind() != unsafe { record_kind((*cx).base, ip) }
+    {
         // A new row reads the record's words its own way: no baked answer survives a tier move.
         at.retire_baked_hint();
         requicken(cx, ip, handler, Why::quicken(proof));

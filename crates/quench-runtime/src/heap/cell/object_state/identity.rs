@@ -60,12 +60,12 @@ impl Object {
     }
 
     pub(crate) fn stack_data<'a>(&'a self, extras: &'a impl ExtrasRead) -> Option<&'a StackData> {
-        self.rare(extras)?.stack_data.as_ref()
+        self.rare(extras)?.stack_data.as_deref()
     }
 
     /// The raw stack-data write; `Mutation::set_stack_data` routes it.
     pub(in crate::heap) fn set_stack_data(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, data: StackData) {
-        self.rare_mut(extras, elements).stack_data = Some(data);
+        self.rare_mut(extras, elements).stack_data = Some(Box::new(data));
     }
 
     #[inline]

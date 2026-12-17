@@ -311,21 +311,19 @@ impl Node {
                     ", numeric::run::<{kind}, {dst}, {double}, {spec}>(s, {a}, {b})"
                 )
             }
-            Self::Heap((kind, entry, dst, a, b)) => {
-                let module = match HeapRoot::of(kind) {
-                    HeapRoot::Heap => "heap_rows",
-                    HeapRoot::Element => "element_rows",
-                    HeapRoot::Array => {
-                        write!(out, ", array_rows::run::<{kind}, {dst}, {a}>(s)").unwrap();
-                        return;
-                    }
-                    HeapRoot::Staged => {
-                        write!(out, ", words::hop(staged_rows::run::<{kind}, {dst}, {a}, {b}>(s))").unwrap();
-                        return;
-                    }
-                };
-                write!(out, ", {module}::run::<{kind}, {entry}, {dst}, {a}, {b}>(s)")
-            }
+            Self::Heap((kind, entry, dst, a, b)) => match HeapRoot::of(kind) {
+                HeapRoot::Heap => write!(out, ", heap_rows::run::<{kind}, {entry}, {dst}, {a}, {b}>(s)"),
+                HeapRoot::Read if kind == library::INDEX_ROW =>
+                    write!(out, ", element_rows::index_row::<{entry}, {dst}, {b}>(s)"),
+                HeapRoot::Read =>
+                    write!(out, ", element_rows::typed_index_row::<{kind}, {entry}, {dst}, {b}>(s)"),
+                HeapRoot::Store if kind == library::STORE_ROW =>
+                    write!(out, ", element_store_rows::store_row::<{entry}, {a}, {b}>(s)"),
+                HeapRoot::Store =>
+                    write!(out, ", element_store_rows::typed_store_row::<{kind}, {entry}, {a}, {b}>(s)"),
+                HeapRoot::Array => write!(out, ", array_rows::run::<{kind}, {dst}, {a}>(s)"),
+                HeapRoot::Staged => write!(out, ", words::hop(staged_rows::run::<{kind}, {dst}, {a}, {b}>(s))"),
+            },
         }
         .unwrap();
     }

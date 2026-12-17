@@ -6,49 +6,35 @@ use super::*;
 use crate::staged::holder::concrete_own_constant_read;
 use crate::vm::cache_dependents::{HeldCache, hold_values};
 
-/// A `GetField` record's read of `atom` that a receiver's immediate prototype answered
-/// (`Vm::holder_hint_hit`, `Vm::string_hint_hit`): a receiver whose whole auxiliary word, exact
-/// shape and storage form, is `receiver` (`Object::hint_layout`), which lacks the name
-/// (`NO_FIELD_RECEIVER` for a string primitive, whose own names a site that reads
-/// `String.prototype` does not read), whose prototype is `holder`, read `value`. The hint is
-/// held on the holder's values (`hold_values`), so a change to them empties it at the write:
-/// the holder is the receiver's immediate prototype, so no other prototype stands between them.
+/// An own-constant read hint (`Vm::own_constant_hint_hit`): a receiver whose auxiliary word,
+/// exact shape and storage form, or record address matches `guard` reads `value`. Held on the
+/// target's values (`hold_values`), so a write to them empties it at the write.
 pub(super) struct HolderHint {
-    /// The receiver's header words (`Object::guard_word`): its shape and storage form with
-    /// its prototype link, `holder`'s.
+    /// The hinted object's record address (`concrete_own_constant_read`).
     pub(super) guard: u64,
     pub(super) holder: Value,
     /// The own field's name the hint answers for (`own_constant_hint_hit` tests it).
     pub(super) atom: Atom,
     pub(super) value: Value,
-    /// The holder's exact shape when the hint was taken: the dependency (`Dep::prototype`) the site
-    /// that installs the hint rests on, so a write to that shape retires the hint's record.
+    /// The target's exact shape when the hint was taken: the dependency (`Dep::prototype`) the
+    /// site that installs the hint rests on, so a write to that shape retires the hint's record.
     pub(super) shape: ShapeId,
 }
 
-/// How many times a record's `GetterHint` is made again before its site is left to the general
+/// How many times a record's getter hint is made again before its site is left to the general
 /// read: a site that keeps meeting receivers of other shapes gains nothing from a hint.
 const GETTER_HINT_REMAKES: u8 = 2;
 
-/// A `GetField` record's read whose getter, on the immediate prototype, returns an own field of
-/// the receiver (`return this.field`), held as for a `HolderHint`.
-pub(super) struct GetterHint {
-    /// The holder's exact shape when the hint was taken (`HolderHint::shape`).
-    pub(super) shape: ShapeId,
-}
-
 /// A getter hint's entry in its record's table. `remakes` counts the times the record made its
-/// hint again; it outlives the hint, which a write empties, so the record's makes are counted
-/// across the hint's retirements.
+/// hint again; `shape` holds the holder's exact shape for `getter_hint_dependency`.
 pub(super) struct GetterSlot {
     remakes: u8,
-    hint: HeldCache<GetterHint>,
+    shape: ShapeId,
 }
 
 /// The hints of every `GetField` record, by index within their kind.
 #[derive(Default)]
 pub(super) struct PrototypeHints {
-    pub(super) holder: Vec<HeldCache<HolderHint>>,
     pub(super) getter: Vec<GetterSlot>,
     /// Own constants (`Vm::own_constant_hint_hit`): a `HolderHint` whose holder is the receiver
     /// itself and whose guard is its record's address.
@@ -72,12 +58,10 @@ pub enum OwnConstantProbe {
 
 impl PrototypeHints {
     pub(super) fn clear(&mut self) {
-        self.holder.clear();
         self.getter.clear();
         self.own.clear();
         self.probes.clear();
     }
-
 }
 
 /// `read` of the held hint at `index` of `hints`, while it is held.
@@ -89,39 +73,39 @@ pub(super) fn read_hint<R>(
     hints.get(usize::from(index))?.with(read).flatten()
 }
 
-/// `read` of the getter hint at `index` of `getters`, while it is held.
-fn read_getter<R>(
-    getters: &[GetterSlot],
-    index: u16,
-    read: impl FnOnce(&GetterHint) -> Option<R>,
-) -> Option<R> {
-    getters.get(usize::from(index))?.hint.with(read).flatten()
+/// Validates `owned` or checks whether a new entry fits below `limit` before subscribing a hint.
+pub(super) fn hint_slot_available(len: usize, owned: Option<u16>, limit: u16) -> Option<Option<u16>> {
+    if let Some(index) = owned.filter(|&index| usize::from(index) < len) {
+        return Some(Some(index));
+    }
+    u16::try_from(len)
+        .ok()
+        .filter(|&index| index < limit)
+        .map(|_| None)
 }
 
 impl Vm {
     /// Makes the getter of the immediate prototype of the direct object `object` a record's hint:
     /// in place of `owned`, the hint the record holds, else as a new one, its index below `limit`.
     /// `None` once the record has made its hint again too often, or for another receiver. The
-    /// prototype is marked first, so a change to its values empties the hint.
+    /// prototype is marked first, so a change to its values retires the hint.
     pub fn hold_getter_hint(
         &mut self,
         owned: Option<u16>,
         object: Value,
         limit: u16,
     ) -> Option<u16> {
-        let receiver = self.heap.object_record_by_id(object.direct_object_index()?);
-        let prototype = receiver.proto();
         let getters = &self.field.holder_hints.getter;
-        let owned = owned.filter(|&index| usize::from(index) < getters.len());
+        let owned = hint_slot_available(getters.len(), owned, limit)?;
         let remakes = owned.map_or(0, |index| getters[usize::from(index)].remakes + 1);
         if remakes > GETTER_HINT_REMAKES {
             return None;
         }
+        let receiver = self.heap.object_record_by_id(object.direct_object_index()?);
+        let prototype = receiver.proto();
         self.heap.mark_prototype(prototype);
         let shape = self.heap.object(prototype)?.exact_shape();
-        let hint = GetterHint { shape };
-        let hint = HeldCache::hold(hint, |dependent| hold_values(dependent, shape))?;
-        self.place_getter_hint(owned, GetterSlot { remakes, hint }, limit)
+        self.place_getter_hint(owned, GetterSlot { remakes, shape }, limit)
     }
 
     /// Stores `slot` in the getter hint `owned` of its record, else as a new getter hint below `limit`.
@@ -139,13 +123,6 @@ impl Vm {
 }
 
 impl Vm {
-    /// The dependency of holder (or string or number) hint `index`: its holder's shape when the hint was taken.
-    pub fn holder_hint_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
-        read_hint(&self.field.holder_hints.holder, index, |hint| {
-            Some(quench_rows::Dep::prototype(hint.shape.raw()))
-        })
-    }
-
     /// The dependency of own-constant hint `index`: the hinted object's shape when the hint was taken.
     pub fn own_constant_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
         read_hint(&self.field.holder_hints.own, index, |hint| {
@@ -155,9 +132,8 @@ impl Vm {
 
     /// The dependency of getter hint `index`: its holder's shape when the hint was taken.
     pub fn getter_hint_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
-        read_getter(&self.field.holder_hints.getter, index, |hint| {
-            Some(quench_rows::Dep::prototype(hint.shape.raw()))
-        })
+        let slot = self.field.holder_hints.getter.get(usize::from(index))?;
+        Some(quench_rows::Dep::prototype(slot.shape.raw()))
     }
 
     /// What the own-constant hint `index` answers for a read of `atom` from the direct object
@@ -192,6 +168,7 @@ impl Vm {
         value: Value,
         limit: u16,
     ) -> Option<u16> {
+        let owned = hint_slot_available(self.field.holder_hints.own.len(), owned, limit)?;
         self.heap.mark_own_constant(object)?;
         let record = self.heap.object_record_by_id(object.direct_object_index()?);
         let (guard, shape) = (
@@ -207,13 +184,11 @@ impl Vm {
         };
         let held = HeldCache::hold(hint, |dependent| hold_values(dependent, shape))?;
         let own = &mut self.field.holder_hints.own;
-        if let Some(index) = owned.filter(|&index| usize::from(index) < own.len()) {
+        if let Some(index) = owned {
             own[usize::from(index)] = held;
             return Some(index);
         }
-        let index = u16::try_from(own.len())
-            .ok()
-            .filter(|&index| index < limit)?;
+        let index = u16::try_from(own.len()).ok()?;
         own.push(held);
         Some(index)
     }

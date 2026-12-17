@@ -175,3 +175,88 @@ fn symbol_shapes_keep_gc_roots(root: &Shape) {
     );
     assert!(deleted_symbol_shape.facts.may_have_gc_roots());
 }
+
+#[test]
+fn unreachable_secondary_realms_are_collected_while_live_closure_realm_survives() {
+    const DROPPED_REALMS: usize = 20;
+    let program = crate::Engine::specialize("globalThis.kept = null;", "secondary-realms.js")
+        .unwrap();
+    let mut vm = crate::vm::Vm::new(crate::test_host::TestHost::default());
+    vm.execute(&program).unwrap();
+
+    let kept_realm = vm.create_embedding_realm().unwrap();
+    let kept_root = vm.root(kept_realm);
+    let kept_closure = vm
+        .evaluate_embedding_script_in_realm(kept_root, "(() => 42)", "kept-closure.js")
+        .unwrap();
+    let main_global = vm.proto.main_realm;
+    let kept_atom = vm.intern_atom("kept");
+    vm.set_property(main_global, kept_atom, kept_closure).unwrap();
+    vm.release_root(kept_root);
+
+    let mut dropped_realms = Vec::with_capacity(DROPPED_REALMS);
+    for index in 0..DROPPED_REALMS {
+        let realm = vm.create_embedding_realm().unwrap();
+        let realm_root = vm.root(realm);
+        vm.evaluate_embedding_script_in_realm(
+            realm_root,
+            &format!("let x_{index} = {{ v: {index} }};"),
+            "dropped-realm.js",
+        )
+        .unwrap();
+        vm.release_root(realm_root);
+        dropped_realms.push(realm);
+    }
+
+    vm.collect_inner(&program, true);
+
+    assert!(vm.heap.is_live(kept_realm));
+    assert!(
+        vm.realm
+            .intrinsics
+            .promise_constructors
+            .get(&kept_realm)
+            .is_some()
+    );
+    assert!(vm.realm.intrinsics.error_intrinsics.get(&kept_realm).is_some());
+    for dropped in dropped_realms {
+        assert!(!vm.heap.is_live(dropped));
+        assert!(
+            vm.realm
+                .intrinsics
+                .promise_constructors
+                .get(&dropped)
+                .is_none()
+        );
+        assert!(vm.realm.intrinsics.error_intrinsics.get(&dropped).is_none());
+        assert!(vm.realm.intrinsics.regexp_intrinsics.get(&dropped).is_none());
+        assert!(
+            vm.realm
+                .intrinsics
+                .iterator_prototypes
+                .get(&dropped)
+                .is_none()
+        );
+        assert!(vm.realm.intrinsics.intl.get(&dropped).is_none());
+        assert!(!vm.realm.holds_inactive_global(dropped));
+        assert!(!vm
+            .realm
+            .intrinsics
+            .builtin_prototypes
+            .keys()
+            .any(|(realm, _)| *realm == dropped));
+        assert!(!vm
+            .realm
+            .intrinsics
+            .function_constructors
+            .keys()
+            .any(|(realm, _)| *realm == dropped));
+        assert!(!vm
+            .realm
+            .intrinsics
+            .arguments_objects
+            .keys()
+            .any(|(realm, _)| *realm == dropped));
+    }
+}
+

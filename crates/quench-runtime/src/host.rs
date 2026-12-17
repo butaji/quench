@@ -154,13 +154,30 @@ pub struct HostExecutionContext(pub u64);
 
 pub use interface::{CallbackSurface, Host, HostIntrinsic, HostProfile};
 
+/// Which edge of a native compilation (`before_native_compilation` / `after_native_compilation`)
+/// is invoking the default process boundary hook.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeCompilationBoundary {
+    Before,
+    After,
+}
+
 /// Process memory policy for hosts using the default collection hook.
 /// An embedding that supplies its own hook retains full control.
-static DEFAULT_COLLECTION: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+static DEFAULT_COLLECTION: std::sync::OnceLock<fn(crate::MemoryPolicy)> = std::sync::OnceLock::new();
 
-/// Install the default action once, before starting the first runtime.
-pub fn set_default_collection_boundary(action: fn()) {
+/// Default action at native compilation boundaries for hosts that do not override those hooks.
+static DEFAULT_NATIVE_COMPILATION: std::sync::OnceLock<fn(NativeCompilationBoundary)> =
+    std::sync::OnceLock::new();
+
+/// Install the default collection action once, before starting the first runtime.
+pub fn set_default_collection_boundary(action: fn(crate::MemoryPolicy)) {
     let _ = DEFAULT_COLLECTION.set(action);
+}
+
+/// Install the default native compilation action once, before starting the first runtime.
+pub fn set_default_native_compilation_boundary(action: fn(NativeCompilationBoundary)) {
+    let _ = DEFAULT_NATIVE_COMPILATION.set(action);
 }
 
 /// The host's associated functions, taken once when the VM is built for a host type, so the

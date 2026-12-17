@@ -302,6 +302,51 @@ fn growth_copies_into_a_fresh_call_result() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn capacity_survives_an_indexed_write_before_publication() {
+    check_scalar_images(
+        "copy-factory-write",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_write.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_write.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_write.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[test]
+fn capacity_survives_a_computed_index_write_before_publication() {
+    check_scalar_images(
+        "copy-factory-offset",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_offset.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_offset.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_offset.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[test]
+fn capacity_survives_a_computed_index_write_through_published_storage() {
+    check_scalar_images(
+        "copy-factory-published",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_published.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_published.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_published.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[test]
+fn capacity_survives_a_computed_index_write_after_the_guard() {
+    check_scalar_images(
+        "copy-factory-outside",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_outside.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_outside.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_outside.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn indexed_read_observes_the_published_copy() {
     check_scalar_images(
         "copy-factory-index",

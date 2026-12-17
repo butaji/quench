@@ -3,15 +3,6 @@
 use super::*;
 
 impl Object {
-    /// The whole auxiliary word, its storage form (`storage_form`) included: what a lane
-    /// record's own-field hint holds (`Vm::form_hint`), so that one compare proves the exact
-    /// shape, no dictionary, no exotic access and where the values live. Every cache records
-    /// `exact_shape`, which leaves the form out.
-    #[cfg_attr(not(quench_unoptimized), inline(always))]
-    pub(crate) fn guard_word(&self) -> u64 {
-        u64::from(self.layout)
-    }
-
     #[quench_macros::test_visible]
     /// What a lane record's own-field hint and a call memo's step hold: the record's layout id
     /// (`layout_id`), so that one compare of the record's own word, with no table load, proves
