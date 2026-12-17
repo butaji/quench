@@ -28,17 +28,20 @@
 (define pe-install-cached (fn (lib ib)
   (if (nil? lib) () (map (fn (ins) (pe-install ins ib)) (item lib 4)))))
 
-; The library artifact is (library counter defs memo installs facts), as the Rust side builds it
-; from `pe-library` and the facts. Seeding restores the gensym counter (names stay unique), the
-; residual defs and the memo.
+; The library artifact is (library counter defs memo installs facts reads), as the Rust side builds
+; it from `pe-library` and the facts. Seeding restores the gensym counter (names stay unique), the
+; residual defs, the memo and the reads. The defs of a library with register code are left out of
+; the artifact the program is seeded with: the memo still names them, and the program's residual
+; calls them by name.
 (define pe-seed! (fn (lib)
   (if (nil? lib) ()
     (do (store! pe-state 0 (item lib 1))
         (store! pe-state 1 (item lib 2))
-        (store! pe-state 2 (item lib 3))))))
+        (store! pe-state 2 (item lib 3))
+        (store! pe-state 6 (item lib 6))))))
 
-; The state a library is made of after a run: counter, defs, memo, installs.
-(define pe-library (fn () (list (load pe-state 0) (load pe-state 1) (load pe-state 2) (load pe-state 5))))
+; The state a library is made of after a run: counter, defs, memo, installs, reads.
+(define pe-library (fn () (list (load pe-state 0) (load pe-state 1) (load pe-state 2) (load pe-state 5) (pe-reads (load pe-state 1)))))
 
 ; Stores the closure of an install into its boot cell. A closure that the library already holds
 ; is stored as its residual text `(fn ...)`; any other closure is specialized here. Each store is
@@ -52,7 +55,7 @@
 ; Installs the pending closures the residual code reads, then those that the closures just
 ; specialized read, until none is left.
 (define pe-install-lazy (fn (pending ib main)
-  (let ((now (if (nil? pending) () (pe-wanted pending (pe-reads (list (load pe-state 1) (pe-close ib ()) main))))))
+  (let ((now (if (nil? pending) () (pe-wanted pending (fold (fn (acc r) (cons r acc)) (pe-reads (list (load pe-state 1) (pe-close ib ()) main)) (load pe-state 6))))))
     (if (nil? now) ()
       (do (map (fn (ins) (pe-install ins ib)) now)
           (pe-install-lazy (pe-left now pending) ib main))))))

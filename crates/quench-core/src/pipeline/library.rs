@@ -20,16 +20,16 @@ use std::path::{Path, PathBuf};
 
 use super::Warm;
 use crate::dsl;
-use crate::image;
 use crate::heap::Heap;
+use crate::image;
 use crate::kernel::{Fault, Machine};
 use crate::read;
-use crate::residual;
+use crate::residual::{self, seed::Library};
 use crate::term::{NodeRef, T};
 use crate::trace::Phases;
 
 const LIBRARY: &str = "library";
-const FORMAT: &str = "library-1";
+const FORMAT: &str = "library-2";
 /// The boot image of the artifact, next to the artifact text.
 const IMAGE_EXT: &str = "img";
 const LIBRARY_EXT: &str = "qc";
@@ -37,9 +37,13 @@ const ENV_CACHE: &str = "QUENCH_LIBRARY_CACHE";
 const OFF: &str = "off";
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
-const ARTIFACT_LEN: usize = 6;
+/// The artifact's items, the head `library` included: counter, defs, memo, installs, facts, reads.
+const ARTIFACT_LEN: usize = 7;
+const DEFS_AT: usize = 2;
+const MEMO_AT: usize = 3;
 const INSTALLS_AT: usize = 4;
 const FACTS_AT: usize = 5;
+const READS_AT: usize = 6;
 const FACT_LEN: usize = 3;
 
 /// What a run is specialized with: the library to seed (`nil` for none) and the installs the
@@ -47,6 +51,8 @@ const FACT_LEN: usize = 3;
 pub struct Plan {
     pub library: T,
     pub installs: T,
+    /// The library's compiled form, restored into the program's functions (`None` without it).
+    pub code: Option<Library>,
 }
 
 /// The machine a run starts from: restored from the boot image when it is valid, else booted from
@@ -58,24 +64,60 @@ pub fn boot() -> Result<Machine, (&'static str, Fault)> {
 
 /// The plan for a run with `installs` (every boot closure of `m`). A machine without an artifact
 /// loads or builds the artifact text and writes the boot image; the facts are asserted after the
-/// image is written, as on every run, so the image holds the boot state alone.
+/// image is written, as on every run, so the image holds the boot state alone. A machine booted
+/// from the image holds the artifact without the definitions that have register code, and their
+/// compiled form (`code`), which the program restores instead of printing them.
 pub fn plan(m: &mut Machine, warm: Warm, installs: T) -> Result<Plan, String> {
     let nil = m.store.nil;
-    let plain = Plan { library: nil, installs };
+    let plain = Plan { library: nil, installs, code: None };
     let (Some(warm), Some(path)) = (warm, cache_file(digest(), LIBRARY_EXT)) else { return Ok(plain) };
-    let artifact = match m.library {
-        Some(artifact) => artifact,
+    let (artifact, code) = match m.library {
+        Some(artifact) => (artifact, m.library_code.take()),
         None => {
             let Some(artifact) = text_artifact(m, warm, &path) else { return Ok(plain) };
             m.library = Some(artifact);
-            if let (Some(file), Some(bytes)) = (cache_file(digest(), IMAGE_EXT), image::write(m, digest())) {
-                let _ = write_atomically(&file, &bytes);
-            }
-            artifact
+            write_image(m, artifact);
+            (artifact, None)
         }
     };
     assert_facts(m, artifact);
-    Ok(Plan { library: artifact, installs: fresh(m, artifact, plain.installs) })
+    Ok(Plan { library: artifact, installs: fresh(m, artifact, plain.installs), code })
+}
+
+/// Writes the boot image of `m`, whose library is the full `artifact`: the image holds the
+/// compiled form of the library and the artifact without the definitions that have one.
+fn write_image(m: &mut Machine, artifact: T) {
+    let Some(file) = cache_file(digest(), IMAGE_EXT) else { return };
+    let Some(code) = library_form(m, artifact) else { return };
+    let filtered = filtered_artifact(m, artifact, &code);
+    if let Some(bytes) = image::write(m, digest(), Some((filtered, &code))) {
+        let _ = write_atomically(&file, &bytes);
+    }
+}
+
+/// The library's compiled form: its definitions printed as register code in a heap of a fresh
+/// transfer of `m`.
+fn library_form(m: &mut Machine, artifact: T) -> Option<Library> {
+    let defs = definitions_of(m, artifact)?;
+    let mut heap = Heap::new();
+    residual::transfer(m, &mut heap);
+    residual::seed::build(&mut m.store, &mut heap, &defs)
+}
+
+fn definitions_of(m: &Machine, artifact: T) -> Option<Vec<T>> {
+    let items = m.store.items(artifact)?;
+    Some(m.store.items(*items.get(DEFS_AT)?)?.to_vec())
+}
+
+/// The artifact of `code`'s library without the definitions that have register code: the program
+/// is printed with the rest, and the compiled form supplies the others.
+fn filtered_artifact(m: &mut Machine, artifact: T, code: &Library) -> T {
+    let defs = definitions_of(m, artifact).unwrap_or_default();
+    let kept: Vec<T> = defs.into_iter().zip(&code.funcs).filter(|(_, f)| f.is_none()).map(|(d, _)| d).collect();
+    let kept = m.store.list(&kept);
+    let items = m.store.items(artifact).map(<[T]>::to_vec).unwrap_or_default();
+    let parts = [items[1], kept, items[MEMO_AT], items[INSTALLS_AT], items[FACTS_AT], items[READS_AT]];
+    m.store.app(LIBRARY, &parts)
 }
 
 /// The artifact text at `path`, read into `m`; built first when it is missing.
@@ -148,7 +190,7 @@ fn artifact_text(m: &mut Machine) -> Option<String> {
     let state = crate::eval::eval(m, call).ok()?;
     let parts = m.store.items(state)?.to_vec();
     let facts = facts_term(m);
-    let artifact = m.store.app(LIBRARY, &[parts[0], parts[1], parts[2], parts[3], facts]);
+    let artifact = m.store.app(LIBRARY, &[parts[0], parts[1], parts[2], parts[3], facts, parts[4]]);
     let text = read::print(&m.store, artifact);
     let back = read::read(&mut m.store, &text).ok()?;
     (m.facts.retire_log.is_empty() && read::print(&m.store, back) == text).then_some(text)

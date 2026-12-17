@@ -4,7 +4,7 @@
 
 use rustc_hash::FxHashMap;
 
-use super::{CONST_BIT, Code, Ins, Opnd, Reg};
+use super::{CONST_BIT, Code, Ins, Konst, Opnd, Reg};
 use crate::heap::Heap;
 use crate::kernel::{self, WordFn};
 use crate::repr::word::Boxed;
@@ -32,6 +32,7 @@ struct Emitter<'a> {
     ins: Vec<Ins>,
     args: Vec<Opnd>,
     consts: Vec<Boxed>,
+    sources: Vec<Konst>,
     rows: Vec<(Sym, WordFn)>,
     /// Variables in scope, innermost last: each one's slot.
     vars: Vec<(Sym, Reg)>,
@@ -45,7 +46,7 @@ struct Emitter<'a> {
 /// when it is a definition, whose tail calls to itself jump back. Refuses (`Err`) what it does not cover.
 pub fn compile(store: &Store, heap: &mut Heap, constants: &mut Vec<Boxed>, defs: &FxHashMap<Sym, u32>, me: Option<(u32, usize)>, bound: &[Sym], body: T) -> Res<Code> {
     let vars: Vec<(Sym, Reg)> = bound.iter().enumerate().map(|(i, &s)| Ok((s, Reg::try_from(i).map_err(|_| "frame")?))).collect::<Res<_>>()?;
-    let mut e = Emitter { store, heap, constants, defs, me, ins: Vec::new(), args: Vec::new(), consts: Vec::new(), rows: Vec::new(), vars, top: bound.len(), slots: bound.len() };
+    let mut e = Emitter { store, heap, constants, defs, me, ins: Vec::new(), args: Vec::new(), consts: Vec::new(), sources: Vec::new(), rows: Vec::new(), vars, top: bound.len(), slots: bound.len() };
     e.expr(body, Sink::Tail)?;
     let konst = Reg::try_from(e.slots).ok().filter(|&k| usize::from(k) + e.consts.len() < usize::from(CONST_BIT)).ok_or("frame")?;
     for ins in &mut e.ins {
@@ -54,9 +55,8 @@ pub fn compile(store: &Store, heap: &mut Heap, constants: &mut Vec<Boxed>, defs:
     for a in &mut e.args {
         in_frame(a, konst);
     }
-    let rows = e.rows.into_iter().map(|(_, w)| w).collect();
     let slots = usize::from(konst) + e.consts.len();
-    Ok(Code { ins: e.ins.into(), args: e.args.into(), consts: e.consts.into(), konst, rows, slots })
+    Ok(Code { ins: e.ins.into(), args: e.args.into(), consts: e.consts.into(), sources: e.sources.into(), konst, rows: e.rows.into(), slots })
 }
 
 /// Moves a constant operand of the pool into its frame slot: the pool's `k` is slot `konst + k`.
@@ -117,11 +117,12 @@ impl Emitter<'_> {
 
     /// The pool operand of constant word `v` (marked by `CONST_BIT` until `compile` moves it into
     /// the frame); a word already in the pool is shared.
-    fn pool(&mut self, v: Boxed) -> Res<Opnd> {
+    fn pool(&mut self, v: Boxed, src: Konst) -> Res<Opnd> {
         let k = match self.consts.iter().position(|&c| c == v) {
             Some(k) => k,
             None => {
                 self.consts.push(v);
+                self.sources.push(src);
                 self.consts.len() - 1
             }
         };
@@ -133,7 +134,7 @@ impl Emitter<'_> {
     fn konst(&mut self, t: T) -> Res<Opnd> {
         let v = self.heap.from_term(self.store, t);
         self.constants.push(v);
-        self.pool(v)
+        self.pool(v, Konst::Term(t))
     }
 
     fn slot_of(&self, s: Sym) -> Option<Reg> {
@@ -163,7 +164,7 @@ impl Emitter<'_> {
         match store.name(s) {
             "true" | "false" => self.konst(e),
             other => match self.heap.global_named(other) {
-                Some(v) => self.pool(v),
+                Some(v) => self.pool(v, Konst::Global(s)),
                 None => Err(format!("unbound variable {other}")),
             },
         }

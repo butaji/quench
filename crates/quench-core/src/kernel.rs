@@ -100,6 +100,8 @@ pub struct Machine {
     pub pinned: Vec<T>,
     /// The library artifact (`pipeline::library`) this machine was booted with, if any.
     pub library: Option<T>,
+    /// The library's compiled form, when the machine was booted from an image that holds it.
+    pub library_code: Option<crate::residual::seed::Library>,
 }
 
 impl Machine {

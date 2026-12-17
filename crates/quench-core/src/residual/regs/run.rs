@@ -72,7 +72,7 @@ fn operate(code: &Code, st: &mut State, base: usize, op: Binary, row: u16, a: Op
 }
 
 fn word(code: &Code, heap: &mut Heap, row: u16, values: &[Boxed]) -> Result<Boxed, Flow> {
-    (code.rows[usize::from(row)])(heap, values).map_err(fault)
+    (code.rows[usize::from(row)].1)(heap, values).map_err(fault)
 }
 
 /// A hot heap row's instruction: the row runs on its operands, read in place, and its result is

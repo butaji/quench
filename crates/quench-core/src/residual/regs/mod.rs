@@ -9,17 +9,20 @@
 //! function that contains a form not covered here is printed as closures only (`emit::compile`
 //! refuses it), so every program still runs.
 
+mod codec;
 mod emit;
 mod run;
 #[cfg(test)]
 mod tests;
 
+pub use codec::{decode, encode};
 pub use emit::compile;
 pub use run::run;
 
 use crate::kernel::WordFn;
 use crate::repr::word::Boxed;
 use crate::residual::row::{Binary, HeapRow};
+use crate::term::{Sym, T};
 
 /// A frame slot.
 pub type Reg = u16;
@@ -55,14 +58,23 @@ pub enum Ins {
 const INS_BYTES: usize = 16;
 const _: () = assert!(std::mem::size_of::<Ins>() <= INS_BYTES);
 
+/// Where a constant of the pool comes from: a quoted term, or a DSL global by name. Stored code
+/// (`codec`) keeps the source, and the words are made from it when the code is restored.
+#[derive(Clone, Copy)]
+pub enum Konst {
+    Term(T),
+    Global(Sym),
+}
+
 /// A compiled function: its code, the argument operands of its calls, its constant pool (copied
-/// into the frame from slot `konst` on entry), the word bodies of the rows it calls, and its
-/// frame's size.
+/// into the frame from slot `konst` on entry, each word made from its `sources` entry), the rows
+/// it calls (by name, with their word bodies), and its frame's size.
 pub struct Code {
     pub ins: Box<[Ins]>,
     pub args: Box<[Opnd]>,
     pub consts: Box<[Boxed]>,
+    pub sources: Box<[Konst]>,
     pub konst: Reg,
-    pub rows: Box<[WordFn]>,
+    pub rows: Box<[(Sym, WordFn)]>,
     pub slots: usize,
 }

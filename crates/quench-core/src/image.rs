@@ -27,11 +27,12 @@ use rustc_hash::FxHashMap;
 
 use crate::fact::Facts;
 use crate::kernel::Machine;
+use crate::residual::seed::Library;
 use crate::rule::{Rule, Rules};
 use crate::term::{Base, Layout, Map, NodeRef, RECORD_WORDS, Store, Sym, T, TAG_BYTES, TAG_COUNT, TAG_F64, TAG_INT, TAG_LIST, TAG_SYM, WORD, index_for};
 
 const MAGIC: u32 = u32::from_le_bytes(*b"QIMG");
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 /// The library root of a machine with none.
 const NONE: u32 = u32::MAX;
 const HEADER_WORDS: usize = 11;
@@ -145,8 +146,8 @@ fn word_at(bytes: &[u8], at: usize) -> Option<u32> {
 
 /// The image of `m`, written for `digest`. `None` when `m` cannot be written faithfully.
 #[must_use]
-pub fn write(m: &Machine, digest: u64) -> Option<Vec<u8>> {
-    encode(m, digest).map(|out| out.bytes)
+pub fn write(m: &Machine, digest: u64, lib: Option<(T, &Library)>) -> Option<Vec<u8>> {
+    encode(m, digest, lib).map(|out| out.bytes)
 }
 
 /// The machine of the image at `path`, if it is there, is well formed and was written for `digest`.
@@ -170,6 +171,7 @@ pub fn load(path: &Path, digest: u64) -> Option<Machine> {
         out: Vec::new(),
         pinned: Vec::new(),
         library: image.library,
+        library_code: image.code,
     })
 }
 
@@ -182,7 +184,7 @@ struct Sections {
     names: Vec<u32>,
 }
 
-fn encode(m: &Machine, digest: u64) -> Option<Out> {
+fn encode(m: &Machine, digest: u64, lib: Option<(T, &Library)>) -> Option<Out> {
     let st = &m.store;
     if st.live() != st.len() || !m.out.is_empty() || !m.pinned.is_empty() {
         return None;
@@ -197,7 +199,7 @@ fn encode(m: &Machine, digest: u64) -> Option<Out> {
     let views: Vec<NodeRef> = (0..st.len()).map(|i| st.node(T(word_of(i)))).collect();
     let index = index_for(&views, slots);
     let mut out = Out::new();
-    let library = m.library.map_or(NONE, |t| t.0);
+    let library = lib.map_or(NONE, |(t, _)| t.0);
     let header = [MAGIC, VERSION, low(digest), high(digest), word_of(st.len()), st.nil.0, word_of(s.items.len()), word_of(s.blob.len()), word_of(st.names().len()), word_of(slots), library];
     out.words(&header);
     out.words(&s.records);
@@ -205,7 +207,7 @@ fn encode(m: &Machine, digest: u64) -> Option<Out> {
     out.bytes.extend_from_slice(&s.blob);
     out.words(&s.names);
     out.words(&index);
-    encode_tail(m, &mut out);
+    encode_tail(m, lib.map(|(_, code)| code), &mut out);
     Some(out)
 }
 
@@ -252,7 +254,7 @@ fn pad(blob: &mut Vec<u8>) {
     }
 }
 
-fn encode_tail(m: &Machine, out: &mut Out) {
+fn encode_tail(m: &Machine, lib: Option<&Library>, out: &mut Out) {
     m.facts.encode(out);
     out.count(m.rules.terms().count());
     m.rules.terms().for_each(|t| out.t(t));
@@ -271,6 +273,9 @@ fn encode_tail(m: &Machine, out: &mut Out) {
         out.t(a);
         out.t(b);
     }
+    if let Some(code) = lib {
+        library::encode(code, out);
+    }
 }
 
 /// What `read_image` makes of an image: the store's layout and names, and the rest decoded.
@@ -283,6 +288,7 @@ struct Image {
     globals: FxHashMap<Sym, T>,
     emitted: Vec<(T, T)>,
     library: Option<T>,
+    code: Option<Library>,
 }
 
 /// Checks and reads the image in `bytes`, written for `digest`.
@@ -303,8 +309,16 @@ fn read_image(bytes: &[u8], digest: u64) -> Option<Image> {
     let heap = (0..input.count()?).map(|_| input.terms()).collect::<Option<Vec<_>>>()?;
     let globals = (0..input.count()?).map(|_| Some((input.sym()?, input.t()?))).collect::<Option<FxHashMap<_, _>>>()?;
     let emitted = (0..input.count()?).map(|_| Some((input.t()?, input.t()?))).collect::<Option<Vec<_>>>()?;
-    let library = (h[H_LIBRARY] != NONE).then_some(T(h[H_LIBRARY]));
-    Some(Image { layout, names, facts, rules, heap, globals, emitted, library })
+    let (library, code) = read_library(h[H_LIBRARY], &mut input)?;
+    Some(Image { layout, names, facts, rules, heap, globals, emitted, library, code })
+}
+
+/// The library root and its compiled form: both present when the root is, neither otherwise.
+fn read_library(root: u32, input: &mut In) -> Option<(Option<T>, Option<Library>)> {
+    if root == NONE {
+        return Some((None, None));
+    }
+    Some((Some(T(root)), Some(library::decode(input)?)))
 }
 
 /// The section offsets of an image of `h`'s counts, which must fit in `len` bytes.
@@ -356,6 +370,8 @@ fn read_names(bytes: &[u8], layout: &Layout, n: usize) -> Option<Vec<Box<str>>> 
         .collect()
 }
 
+mod library;
+
 #[cfg(test)]
 mod tests {
     use super::{load, write};
@@ -366,7 +382,7 @@ mod tests {
     #[test]
     fn image_round_trips_the_booted_machine() {
         let m = dsl::boot().expect("the DSL boots");
-        let bytes = write(&m, 7).expect("a booted machine is written");
+        let bytes = write(&m, 7, None).expect("a booted machine is written");
         let path = std::env::temp_dir().join(format!("quench-image-test-{}.img", std::process::id()));
         std::fs::write(&path, &bytes).expect("the test image is written");
         let back = load(&path, 7);
@@ -386,7 +402,7 @@ mod tests {
     #[test]
     fn image_for_another_digest_is_refused() {
         let m = dsl::boot().expect("the DSL boots");
-        let bytes = write(&m, 7).expect("written");
+        let bytes = write(&m, 7, None).expect("written");
         let path = std::env::temp_dir().join(format!("quench-image-digest-{}.img", std::process::id()));
         std::fs::write(&path, &bytes).expect("written");
         let refused = load(&path, 8).is_none();

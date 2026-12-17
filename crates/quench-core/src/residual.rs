@@ -13,11 +13,12 @@ pub mod compile;
 pub mod row;
 pub mod exec;
 pub mod regs;
+pub mod seed;
 #[cfg(feature = "native")]
 pub mod native;
 pub mod transfer;
 
-pub use compile::{Leaves, compile_program};
+pub use compile::{Leaves, compile_program, compile_program_seeded};
 pub use exec::{Flow, Func, Native, Program, State, run_main};
 pub use transfer::transfer;
 

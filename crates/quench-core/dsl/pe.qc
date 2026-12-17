@@ -21,13 +21,14 @@
 (lattice! 'type 'list 'any)
 
 ; ---- PE state: one cell of named slots ------------------------------------------------
-(define pe-state (alloc 6))   ; 0 gensym counter, 1 residual defs, 2 memo, 3 unfold budget,
+(define pe-state (alloc 7))   ; 0 gensym counter, 1 residual defs, 2 memo, 3 unfold budget,
                               ; 4 origins: (name callee) per residual fn, read by QUENCH_TRACE,
-                              ; 5 installs: (addr index residual) per stored closure, for the library cache
+                              ; 5 installs: (addr index residual) per stored closure, for the library cache,
+                              ; 6 library reads: (cell index) of the library's residual, which the installs scan
 ; The gensym counter is never reset, so residual names stay unique across programs.
 (store! pe-state 0 0)
 (define pe-reset! (fn (budget)
-  (do (store! pe-state 1 ()) (store! pe-state 2 ()) (store! pe-state 4 ()) (store! pe-state 5 ())
+  (do (store! pe-state 1 ()) (store! pe-state 2 ()) (store! pe-state 4 ()) (store! pe-state 5 ()) (store! pe-state 6 ())
       (store! pe-state 3 budget))))
 (define pe-gensym (fn (prefix)
   (let ((n (load pe-state 0)))
