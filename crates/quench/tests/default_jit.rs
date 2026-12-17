@@ -553,3 +553,15 @@ fn region_budget_exits_preserve_completed_iterations() {
         }
     }
 }
+
+/// Reuse the same indexed reads across a change of encoding and a hole.
+/// One-based doubles keep their float subtype, and both origins preserve negative zero.
+#[test]
+fn dense_reads_follow_the_current_encoding() {
+    for fixture in ["dense_encoding.lua", "dense_encoding.js"] {
+        for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+            let (output, _) = fixture_events(flag, fixture);
+            assert_eq!(output, b"30000\n30000\n30000\n", "{fixture} {flag:?}");
+        }
+    }
+}

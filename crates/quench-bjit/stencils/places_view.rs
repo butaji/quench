@@ -85,9 +85,8 @@ pub(crate) fn entry_dense<const H: u8>(payload: usize) -> ElementView<u64> {
         length,
         packed: false,
         within: false,
-        double: None,
         uncounted: false,
-        origin: None,
+        encoding: crate::staged::elements::DenseEncoding::Tagged(None),
     })
 }
 
