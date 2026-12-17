@@ -21,7 +21,7 @@ use crate::Value;
 
 /// The environment entries after a window's registers, in words from the first of them: the
 /// environment, `DELETED` until one is made; the address of its slot storage; the captured mask;
-/// then the in-place run header's words (`lay_out_entries`: the length word, whose flags are
+/// then the in-place run header's words (`lay_out_entries`: the length word, whose listing bits are
 /// zero, then the two link words, zero). The entry `ENTRY_SLOTS` names the header's address. The
 /// locals, the storage's slots, follow at `ENTRY_WORDS`. The interpreter asserts these against
 /// `dispatch_fast::WINDOW_*` and `heap::IN_PLACE_SLOTS_WORDS`.
@@ -42,7 +42,7 @@ const fn words_at(index: u32) -> i32 {
 
 /// Lays out the environment entries at `entries` (the word after the window's registers) over
 /// `locals` slots living in place: `write_entries` of `DELETED` and the in-place run header at
-/// `ENTRY_STORAGE`: its length (`locals`, flags zero), then the two link words, zero. Reads
+/// `ENTRY_STORAGE`: its length (`locals`, listing zero), then the two link words, zero. Reads
 /// nothing.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn lay_out_entries<S: Stage>(
@@ -55,7 +55,7 @@ pub(crate) fn lay_out_entries<S: Stage>(
     let deleted = stage.constant(Value::DELETED.to_bits());
     let storage = stage.add_imm(entries, word_bytes(ENTRY_STORAGE));
     write_entries(stage, entries, deleted, storage, captured);
-    // The header's `len` word holds `locals` in its low half, its `flags` in the high half, zero.
+    // The header's `len` word holds `locals` in its low half, its listing size in the high half, zero.
     let count = stage.constant(u64::from(locals));
     stage.store_u64(at, storage, words_at(0), count);
     let zero = stage.constant(0);

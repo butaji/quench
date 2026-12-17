@@ -53,7 +53,8 @@ pub type SnapshotResult<T> = Result<T, SnapshotError>;
 /// Version 7 stores a native's creation name in its function record.
 /// Version 8 records whether a realm has materialized its CallSite intrinsics.
 /// Version 9 stores bound captures in native environments and removes their private atoms.
-const MAGIC: &[u8; 8] = b"QUENCHS9";
+/// Version 10 separates dense environment bounds from sparse listing sizes.
+const MAGIC: &[u8; 8] = b"QUENCHSA";
 /// The most items a decoded length reserves up front, so a corrupt length reserves little.
 const MAX_PREALLOCATED_ITEMS: usize = 1 << 20;
 /// The bytes a snapshot writer reserves before its first write: one mebibyte.
