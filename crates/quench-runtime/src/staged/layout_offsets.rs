@@ -278,7 +278,7 @@ pub(crate) const JS_STEP_STRING_LATIN1_BASE: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, string_latin1_base);
 pub(crate) const JS_STEP_STRING_WIDE_BASE: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, string_wide_base);
-/// What an inline-cache row reads of the dispatch payload (`stencils/ic_rows.rs`): whether stores
+/// What an inline-cache row reads of the dispatch payload (`stencils/known_rows.rs`): whether stores
 /// are specialized.
 pub(crate) const JS_STEP_STORES_SPECIALIZED: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, stores_specialized);
