@@ -13,11 +13,18 @@ paths. Both columns use the native mapping permissions at exit.
 page in access order. The PC identifies the first instruction to access
 the page, not the cause of a native page fault. Stripped symbols, gaps
 and instructions outside the image are reported as ?. Requires GNU nm.
+--shared-pages PROGRAM LABEL ARGS... ::: LABEL ARGS... runs each case
+natively and under Lackey, on one fixed-address image. Each CSV group
+counts pages touched by exactly that set of cases. Union and common bytes
+are distinct offsets touched by any and every member within those pages.
+These are traced accesses, not resident bytes or proof of shared behavior.
 """
 import bisect
 import collections
 import csv
+import functools
 import hashlib
+import operator
 import os
 import pathlib
 import re
@@ -92,7 +99,7 @@ def page_range(address, size):
     return range(address // PAGE, (address + size + PAGE - 1) // PAGE) if size else range(0)
 
 
-def first_references(trace):
+def first_references(trace, coverage=None):
     """Retain one instruction and access per page, including straddling references."""
     pages = {}
     pc = None
@@ -105,6 +112,10 @@ def first_references(trace):
         if op == b"I  ":
             pc = address
         for page in page_range(address, int(size)):
+            if coverage is not None and page in coverage:
+                start = max(0, address - page * PAGE)
+                stop = min(PAGE, address + int(size) - page * PAGE)
+                coverage[page] |= ((1 << (stop - start)) - 1) << start
             if page not in pages:
                 pages[page] = (pc, op.strip().decode(), max(address, page * PAGE))
     return pages
@@ -148,7 +159,7 @@ def write_first_touch(writer, binary, image, pages):
                              hex(address), lookup(address)])
 
 
-def accessed_pages(argv):
+def accessed_pages(argv, coverage=None):
     """Stream Lackey's instruction and data references separately from guest output."""
     read, write = os.pipe()
     with os.fdopen(read, "rb") as trace:
@@ -160,16 +171,20 @@ def accessed_pages(argv):
         finally:
             os.close(write)
         with process:
-            pages = first_references(trace)
+            pages = first_references(trace, coverage)
         if process.returncode or not pages:
             sys.exit(f"Lackey trace failed (exit {process.returncode})")
     return pages
 
 
-def compare_accesses(launcher, peak, binary, argv, detail):
+def require_fixed_image(binary):
     headers = subprocess.check_output(["readelf", "-hW", binary], env=dict(os.environ, LC_ALL="C"))
     if not re.search(rb"Type:\s+EXEC\b", headers):
         sys.exit("Tracing needs a fixed-address ELF executable")
+
+
+def compare_accesses(launcher, peak, binary, argv, detail):
+    require_fixed_image(binary)
     image = collections.defaultdict(set)
     high, totals = measure(launcher, peak, binary, argv, image)
     touched = accessed_pages(argv)
@@ -182,11 +197,64 @@ def compare_accesses(launcher, peak, binary, argv, detail):
         writer.writerow([high, sum(totals.values()), mode, totals["executable " + mode], traced])
 
 
+def cases(args):
+    result = {}
+    while args:
+        split = args.index(":::") if ":::" in args else len(args)
+        label = args[0]
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", label) or label in result:
+            sys.exit("Each case needs a distinct alphanumeric label")
+        if split == len(args) - 1:
+            sys.exit("Missing case after :::")
+        result[label] = args[1:split]
+        args = args[split + 1:]
+    if len(result) < 2:
+        sys.exit("Expected at least two cases separated by :::")
+    return result
+
+
+def page_groups(traces):
+    pages = collections.defaultdict(dict)
+    for label, trace in traces.items():
+        for page, mask in trace.items():
+            if mask:
+                pages[page][label] = mask
+    groups = collections.defaultdict(collections.Counter)
+    for (mode, _), masks in pages.items():
+        group = groups[mode, "+".join(masks)]
+        group["pages"] += 1
+        group["union"] += functools.reduce(operator.or_, masks.values()).bit_count()
+        group["common"] += functools.reduce(operator.and_, masks.values()).bit_count()
+    return groups
+
+
+def shared_pages(launcher, peak, binary, args):
+    require_fixed_image(binary)
+    original = digest(binary)
+    traces = {}
+    for label, arguments in cases(args).items():
+        argv = [binary, *arguments]
+        image = collections.defaultdict(set)
+        measure(launcher, peak, binary, argv, image)
+        coverage = {page: 0 for pages in image.values() for page in pages}
+        accessed_pages(argv, coverage)
+        if not any(coverage.values()) or digest(binary) != original:
+            sys.exit("Missing image accesses or changed executable")
+        traces[label] = {(mode, page): coverage[page] for mode, pages in image.items()
+                         for page in pages if coverage[page]}
+    writer = csv.writer(sys.stdout, lineterminator="\n")
+    writer.writerow(["sha256", "mapping", "cases", "pages", "page_KiB", "union_bytes", "common_bytes"])
+    for (mode, labels), counts in sorted(page_groups(traces).items()):
+        writer.writerow([original, mode, labels, counts["pages"], counts["pages"] * PAGE // 1024,
+                         counts["union"], counts["common"]])
+
+
 def main(argv):
+    shared = argv[:1] == ["--shared-pages"]
     sweep = argv[:1] == ["--copy-sweep"]
     detail = argv[:1] == ["--first-touch"]
     accesses = detail or argv[:1] == ["--accesses"]
-    if sweep or accesses:
+    if shared or sweep or accesses:
         argv = argv[1:]
     if not argv or not (binary := shutil.which(argv[0])):
         sys.exit(__doc__)
@@ -195,6 +263,8 @@ def main(argv):
         peak = pathlib.Path(work, "peak")
         subprocess.run(["cc", "-O2", "-DRSS_MAPS", "-x", "c", "-", "-o", launcher],
                        text=True, input=LAUNCHER_C, check=True)
+        if shared:
+            return shared_pages(launcher, peak, pathlib.Path(binary).resolve(), argv[1:])
         if accesses:
             return compare_accesses(launcher, peak, binary, argv, detail)
         if sweep:
