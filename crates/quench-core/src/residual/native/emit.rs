@@ -1,210 +1,273 @@
-//! Cranelift IR for a selected body: raw `i64` values in SSA variables, `if` as branches, `let`
-//! as variables, and a self tail call as a jump to the loop header (parameters reassigned).
-//! Comparisons are `i8` truth values, used only by `if` and `let` (a body returns `Int`).
+//! Cranelift IR for a selected body. Every value is a word (`i64`): a quoted atom is its word as an
+//! immediate, `if` tests the word against nil and false, `let` is a variable, a row is a call of
+//! the row helper over a frame of its argument words, and a native callee is a direct call. A
+//! self tail call is a jump to the loop header with the parameters reassigned. A fault from a
+//! call branches to `bail`, which returns 0. A `shift` or a call of a non-native definition
+//! deoptimizes (`deopt`): it sets the fault flag, so the entry reports the call undone.
 
-use cranelift_codegen::ir::{BlockArg, Function, FuncRef, InstBuilder, Value, condcodes::IntCC, types};
+use cranelift_codegen::ir::{Block, BlockArg, FuncRef, Function, InstBuilder, MemFlagsData, StackSlotData, StackSlotKind, Value, condcodes::IntCC, types};
 use cranelift_codegen::isa::TargetFrontendConfig;
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::term::{Node, Store, Sym, T};
+use super::arith::{BINARY_ARITY, Binary};
+use super::helpers::Ctx;
+use super::words::{Words, false_bits};
 
-/// The truth value of an `if` on an integer: every integer is true.
-const TRUTHY: i64 = 1;
+use crate::kernel;
 
-struct Emitter<'a, 'f> {
-    store: &'a Store,
-    fb: FunctionBuilder<'f>,
-    refs: &'a FxHashMap<Sym, FuncRef>,
-    name: Sym,
-    params: Vec<Variable>,
-    header: cranelift_codegen::ir::Block,
-    env: Vec<(Sym, Variable)>,
+use crate::term::{Node, Sym, T};
+
+/// Bytes per word, and `log2` of a word's alignment (for stack slots).
+const WORD_BYTES: i64 = std::mem::size_of::<u64>() as i64;
+const WORD_ALIGN_SHIFT: u8 = 3;
+/// The byte offset of the fault flag in `Ctx`.
+const FAULT_OFFSET: i32 = std::mem::offset_of!(Ctx, fault) as i32;
+
+/// The native definitions a body may call, by name, and the row helper.
+pub struct Refs {
+    pub row: FuncRef,
+    /// The native bodies, by the name they are called by.
+    pub bodies: FxHashMap<Sym, FuncRef>,
+    /// Every residual definition's name: a call of one that is not in `bodies` deoptimizes.
+    pub named: FxHashSet<Sym>,
 }
 
-/// Defines `func` as the body of `name(params) = body`: `i64` parameters, `i64` result. `refs`
-/// names every native definition this body may call, `name` included.
-pub fn define(store: &Store, func: &mut Function, ctx: &mut FunctionBuilderContext, config: TargetFrontendConfig, refs: &FxHashMap<Sym, FuncRef>, name: Sym, params: &[Sym], body: T) {
-    let mut fb = FunctionBuilder::new(func, ctx);
+pub struct Body<'a, 'f, 'r> {
+    pub words: Words<'a>,
+    pub fb: FunctionBuilder<'f>,
+    pub refs: &'r Refs,
+    /// The function's own name, when it has one: a call of it in tail position loops.
+    pub name: Option<Sym>,
+    pub arity: usize,
+    pub ctx: Value,
+    pub params: Vec<Variable>,
+    pub header: Block,
+    pub bail: Block,
+    pub env: Vec<(Sym, Variable)>,
+}
+
+/// Defines `func` as the body of `name(params) = body`: `(ctx, words...) -> word`. Returns the
+/// words, which the caller keeps for the next definition.
+pub fn define<'a>(words: Words<'a>, func: &mut Function, fcx: &mut FunctionBuilderContext, config: TargetFrontendConfig, refs: &Refs, name: Option<Sym>, params: &[Sym], body: T) -> Words<'a> {
+    let mut fb = FunctionBuilder::new(func, fcx);
     let entry = fb.create_block();
     fb.append_block_params_for_function_params(entry);
     fb.switch_to_block(entry);
-    let header = fb.create_block();
-    let mut em = Emitter { store, fb, refs, name, params: Vec::new(), header, env: Vec::new() };
+    let block_params = fb.block_params(entry).to_vec();
+    let (header, bail) = (fb.create_block(), fb.create_block());
+    let mut em = Body { words, fb, refs, name, arity: params.len(), ctx: block_params[0], params: Vec::new(), header, bail, env: Vec::new() };
     for (i, &p) in params.iter().enumerate() {
-        let var = em.fresh(types::I64);
-        let arg = em.fb.block_params(entry)[i];
-        em.fb.def_var(var, arg);
+        let var = em.fresh();
+        em.fb.def_var(var, block_params[i + 1]);
         em.params.push(var);
         em.env.push((p, var));
     }
     em.fb.ins().jump(header, &[]);
     em.fb.switch_to_block(header);
     em.tail(body);
+    em.fb.switch_to_block(bail);
+    let zero = em.fb.ins().iconst(types::I64, 0);
+    em.fb.ins().return_(&[zero]);
     em.fb.seal_all_blocks();
     em.fb.finalize(config);
+    em.words
 }
 
-/// The integer operators: wrapping, as the kernel rows are (`shl`/`shr` mask their count to 63).
-fn arith(fb: &mut FunctionBuilder, op: &str, x: Value, y: Value) -> Value {
-    let ins = fb.ins();
-    match op {
-        "+" => ins.iadd(x, y),
-        "-" => ins.isub(x, y),
-        "*" => ins.imul(x, y),
-        "band" => ins.band(x, y),
-        "bor" => ins.bor(x, y),
-        "shl" => ins.ishl(x, y),
-        "shr" => ins.sshr(x, y),
-        _ => unreachable!("checked: a binary operator"),
-    }
-}
-
-impl<'a> Emitter<'a, '_> {
-    fn fresh(&mut self, ty: cranelift_codegen::ir::Type) -> Variable {
-        self.fb.declare_var(ty)
+impl Body<'_, '_, '_> {
+    fn fresh(&mut self) -> Variable {
+        self.fb.declare_var(types::I64)
     }
 
-    fn lookup(&self, s: Sym) -> Variable {
-        self.env.iter().rev().find(|(v, _)| *v == s).map(|&(_, var)| var).expect("checked: a bound name")
+    fn lookup(&self, s: Sym) -> Option<Variable> {
+        self.env.iter().rev().find(|(v, _)| *v == s).map(|&(_, var)| var)
     }
 
-    /// Emits `e` in tail position: every path ends in a return or a jump.
-    fn tail(&mut self, e: T) {
-        let store = self.store;
-        let form = match store.node(e) {
-            Node::List(items) => items.split_first().and_then(|(&head, args)| store.as_sym(head).map(|s| (s, args))),
-            _ => None,
-        };
-        match form {
-            Some((s, args)) if store.name(s) == "if" => self.if_tail(args),
-            Some((s, args)) if store.name(s) == "let" => self.let_tail(args),
-            Some((s, args)) if s == self.name && args.len() == self.params.len() => self.self_call(args),
+    pub fn konst(&mut self, bits: u64) -> Value {
+        self.fb.ins().iconst(types::I64, bits as i64)
+    }
+
+    /// Emits `t` in tail position: every path ends in a return or a jump.
+    fn tail(&mut self, t: T) {
+        let store = self.words.store;
+        match split_form(store, t) {
+            Some((s, args)) if store.name(s) == "if" => self.if_branches(args, None),
+            Some((s, args)) if store.name(s) == "let" => {
+                let depth = self.env.len();
+                self.bind_all(args[0]);
+                self.tail(args[1]);
+                self.env.truncate(depth);
+            }
+            Some((s, args)) if Some(s) == self.name && args.len() == self.arity => self.self_call(args),
+            Some((s, args)) if store.name(s) == "reset" => self.tail(args[0]),
+            Some((s, _)) if store.name(s) == "shift" => {
+                let v = self.deopt();
+                self.fb.ins().return_(&[v]);
+            }
             _ => {
-                let v = self.value(e);
+                let v = self.value(t);
                 self.fb.ins().return_(&[v]);
             }
         }
     }
 
-    fn if_tail(&mut self, args: &[T]) {
-        let &[cond, then, els] = args else { unreachable!("checked: an if has a condition and two branches") };
-        let c = self.truth(cond);
-        let (then_block, else_block) = (self.fb.create_block(), self.fb.create_block());
-        self.fb.ins().brif(c, then_block, &[], else_block, &[]);
-        self.fb.switch_to_block(then_block);
-        self.tail(then);
-        self.fb.switch_to_block(else_block);
-        self.tail(els);
+    /// Emits `t` for its word.
+    fn value(&mut self, t: T) -> Value {
+        let store = self.words.store;
+        match store.node(t) {
+            Node::Sym(s) => match self.lookup(*s) {
+                Some(var) => self.fb.use_var(var),
+                None => self.atom(t),
+            },
+            Node::List(_) => match split_form(store, t) {
+                Some((s, args)) => self.form_value(s, args),
+                None => self.atom(t),
+            },
+            _ => self.atom(t),
+        }
     }
 
-    fn let_tail(&mut self, args: &[T]) {
-        let &[bindings, body] = args else { unreachable!("checked: a let has bindings and a body") };
-        let depth = self.env.len();
-        self.bind_all(bindings);
-        self.tail(body);
-        self.env.truncate(depth);
+    fn atom(&mut self, t: T) -> Value {
+        let bits = self.words.atom(t);
+        self.konst(bits)
+    }
+
+    fn form_value(&mut self, s: Sym, args: &[T]) -> Value {
+        match self.words.store.name(s) {
+            "quote" => self.atom(args[0]),
+            "if" => {
+                let join = self.fb.create_block();
+                self.fb.append_block_param(join, types::I64);
+                self.if_branches(args, Some(join));
+                self.fb.switch_to_block(join);
+                self.fb.block_params(join)[0]
+            }
+            "let" => {
+                let depth = self.env.len();
+                self.bind_all(args[0]);
+                let v = self.value(args[1]);
+                self.env.truncate(depth);
+                v
+            }
+            "reset" => self.value(args[0]),
+            "shift" => self.deopt(),
+            _ => self.call(s, args),
+        }
+    }
+
+    /// `if`: branches on the test, each branch in tail position (`join` None) or jumping to `join`
+    /// with its value.
+    fn if_branches(&mut self, args: &[T], join: Option<Block>) {
+        let c = self.truth(args[0]);
+        let (then_block, else_block) = (self.fb.create_block(), self.fb.create_block());
+        self.fb.ins().brif(c, then_block, &[], else_block, &[]);
+        for (block, branch) in [(then_block, args[1]), (else_block, args[2])] {
+            self.fb.switch_to_block(block);
+            match join {
+                Some(j) => {
+                    let v = self.value(branch);
+                    self.fb.ins().jump(j, &[BlockArg::Value(v)]);
+                }
+                None => self.tail(branch),
+            }
+        }
+    }
+
+    /// The truth of `t` as an `i8`: neither nil nor false.
+    fn truth(&mut self, t: T) -> Value {
+        let v = self.value(t);
+        let nil = self.konst(self.words.nil_bits());
+        let falsy = self.konst(false_bits());
+        let not_nil = self.fb.ins().icmp(IntCC::NotEqual, v, nil);
+        let not_false = self.fb.ins().icmp(IntCC::NotEqual, v, falsy);
+        self.fb.ins().band(not_nil, not_false)
+    }
+
+    /// Binds each `(name init)` of `bindings` in turn, as fresh variables.
+    fn bind_all(&mut self, bindings: T) {
+        let store = self.words.store;
+        for &pair in store.items(bindings).unwrap_or(&[]) {
+            let Some(&[name, init]) = store.items(pair) else { unreachable!("checked: a binding is a pair") };
+            let v = self.value(init);
+            let var = self.fresh();
+            self.fb.def_var(var, v);
+            let Some(s) = store.as_sym(name) else { unreachable!("checked: a binding names a variable") };
+            self.env.push((s, var));
+        }
     }
 
     /// A self tail call: the arguments are all evaluated, then the parameters are reassigned.
     fn self_call(&mut self, args: &[T]) {
         let values: Vec<Value> = args.iter().map(|&a| self.value(a)).collect();
-        for (&var, v) in self.params.clone().iter().zip(values) {
+        for (var, v) in self.params.clone().into_iter().zip(values) {
             self.fb.def_var(var, v);
         }
         self.fb.ins().jump(self.header, &[]);
     }
 
-    /// Binds each `(name init)` in turn, as fresh variables.
-    fn bind_all(&mut self, bindings: T) {
-        let store = self.store;
-        for &pair in store.items(bindings).expect("checked: bindings") {
-            let &[name, init] = store.items(pair).expect("checked: a binding") else { unreachable!("checked: a pair") };
-            let v = self.value(init);
-            let ty = self.fb.func.dfg.value_type(v);
-            let var = self.fresh(ty);
-            self.fb.def_var(var, v);
-            self.env.push((store.as_sym(name).expect("checked: a name"), var));
-        }
-    }
-
-    /// The value of `e` (an `i64`, or an `i8` truth value for a comparison).
-    fn value(&mut self, e: T) -> Value {
-        let store = self.store;
-        match store.node(e) {
-            Node::Int(i) => self.fb.ins().iconst(types::I64, *i),
-            Node::Sym(s) => {
-                let var = self.lookup(*s);
-                self.fb.use_var(var)
+    /// A call of a native definition (direct) or of a row (through the row helper).
+    fn call(&mut self, s: Sym, args: &[T]) -> Value {
+        let vals: Vec<Value> = args.iter().map(|&a| self.value(a)).collect();
+        match self.refs.bodies.get(&s).copied() {
+            Some(callee) => {
+                let mut call_args = vec![self.ctx];
+                call_args.extend(vals);
+                let inst = self.fb.ins().call(callee, &call_args);
+                let result = self.fb.inst_results(inst)[0];
+                self.check_fault(result)
             }
-            Node::List(items) => self.form_value(items),
-            _ => unreachable!("checked: a native expression is an int, a name or a form"),
+            None if self.refs.named.contains(&s) => self.deopt(),
+            None => match Binary::of(self.words.store.name(s)) {
+                Some(op) if vals.len() == BINARY_ARITY => self.binary(s, op, vals[0], vals[1]),
+                _ => self.row_value(s, &vals),
+            },
         }
     }
 
-    fn form_value(&mut self, items: &[T]) -> Value {
-        let store = self.store;
-        let (&head, args) = items.split_first().expect("checked: a form");
-        let name = store.as_sym(head).expect("checked: a form has a name");
-        match store.name(name) {
-            "if" => self.if_value(args),
-            "let" => self.let_value(args),
-            _ if self.refs.contains_key(&name) => self.call(name, args),
-            op => {
-                let [a, b] = args else { unreachable!("checked: a binary operator") };
-                let (x, y) = (self.value(*a), self.value(*b));
-                self.prim(op, x, y)
-            }
+    /// The row `s` on `vals`, checked for a fault.
+    pub fn row_value(&mut self, s: Sym, vals: &[Value]) -> Value {
+        let r = self.row_call(s, vals);
+        self.check_fault(r)
+    }
+
+    fn row_call(&mut self, s: Sym, vals: &[Value]) -> Value {
+        let Some(word) = kernel::lookup(self.words.store, s).and_then(|p| p.word) else { unreachable!("checked: a row with a word body") };
+        let bytes = vals.len().max(1) as i64 * WORD_BYTES;
+        let slot = self.fb.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, bytes as u32, WORD_ALIGN_SHIFT));
+        let frame = self.fb.ins().stack_addr(types::I64, slot, 0);
+        for (i, &v) in vals.iter().enumerate() {
+            self.fb.ins().store(MemFlagsData::trusted(), v, frame, (i as i64 * WORD_BYTES) as i32);
         }
-    }
-
-    fn if_value(&mut self, args: &[T]) -> Value {
-        let &[cond, then, els] = args else { unreachable!("checked: an if has a condition and two branches") };
-        let c = self.truth(cond);
-        let (then_block, else_block) = (self.fb.create_block(), self.fb.create_block());
-        self.fb.ins().brif(c, then_block, &[], else_block, &[]);
-        self.fb.switch_to_block(then_block);
-        let tv = self.value(then);
-        let merge = self.fb.create_block();
-        let ty = self.fb.func.dfg.value_type(tv);
-        self.fb.append_block_param(merge, ty);
-        self.fb.ins().jump(merge, &[BlockArg::Value(tv)]);
-        self.fb.switch_to_block(else_block);
-        let fv = self.value(els);
-        self.fb.ins().jump(merge, &[BlockArg::Value(fv)]);
-        self.fb.switch_to_block(merge);
-        self.fb.block_params(merge)[0]
-    }
-
-    fn let_value(&mut self, args: &[T]) -> Value {
-        let &[bindings, body] = args else { unreachable!("checked: a let has bindings and a body") };
-        let depth = self.env.len();
-        self.bind_all(bindings);
-        let v = self.value(body);
-        self.env.truncate(depth);
-        v
-    }
-
-    fn call(&mut self, name: Sym, args: &[T]) -> Value {
-        let values: Vec<Value> = args.iter().map(|&a| self.value(a)).collect();
-        let callee = self.refs[&name];
-        let inst = self.fb.ins().call(callee, &values);
+        let f = self.konst(word as usize as u64);
+        let n = self.fb.ins().iconst(types::I64, vals.len() as i64);
+        let inst = self.fb.ins().call(self.refs.row, &[self.ctx, f, frame, n]);
         self.fb.inst_results(inst)[0]
     }
 
-    /// The truth value of `cond`: a comparison's, or `true` for an integer (evaluated first).
-    fn truth(&mut self, cond: T) -> Value {
-        let v = self.value(cond);
-        if self.fb.func.dfg.value_type(v) == types::I8 { v } else { self.fb.ins().iconst(types::I8, TRUTHY) }
+    /// A `shift` aborts to the closure path: the fault flag is set, so every caller returns, and
+    /// the entry reports the call undone (the rerun performs the abort). Continues in a dead block.
+    fn deopt(&mut self) -> Value {
+        let one = self.fb.ins().iconst(types::I64, 1);
+        self.fb.ins().store(MemFlagsData::trusted(), one, self.ctx, FAULT_OFFSET);
+        self.fb.ins().jump(self.bail, &[]);
+        let dead = self.fb.create_block();
+        self.fb.switch_to_block(dead);
+        self.fb.ins().iconst(types::I64, 0)
     }
 
-    fn prim(&mut self, op: &str, x: Value, y: Value) -> Value {
-        let cc = match op {
-            "<" => IntCC::SignedLessThan,
-            "<=" => IntCC::SignedLessThanOrEqual,
-            "eq" => IntCC::Equal,
-            _ => return arith(&mut self.fb, op, x, y),
-        };
-        self.fb.ins().icmp(cc, x, y)
+    /// Continues with `result` when the call did not fault; otherwise branches to `bail`.
+    fn check_fault(&mut self, result: Value) -> Value {
+        let fault = self.fb.ins().load(types::I64, MemFlagsData::trusted(), self.ctx, FAULT_OFFSET);
+        let next = self.fb.create_block();
+        self.fb.ins().brif(fault, self.bail, &[], next, &[]);
+        self.fb.switch_to_block(next);
+        result
     }
+}
+
+/// The head symbol and arguments of a list form, if `t` is one.
+fn split_form(store: &crate::term::Store, t: T) -> Option<(Sym, &[T])> {
+    let Node::List(items) = store.node(t) else { return None };
+    let (&head, args) = items.split_first()?;
+    Some((store.as_sym(head)?, args))
 }

@@ -40,7 +40,7 @@ fn summing_loop_prints_natively_and_agrees() {
 }
 
 #[test]
-fn calls_between_native_functions_agree() {
+fn a_loop_calling_straight_line_functions_agrees() {
     let src = "(do
         (define sq (fn (x) (* x x)))
         (define mix (fn (a b) (let ((c (band (shl a 3) 255)) (d (bor c (shr b 2)))) (+ (sq d) (- a b)))))
@@ -48,7 +48,26 @@ fn calls_between_native_functions_agree() {
         (loop 100 1))";
     let (closure, native, natives) = run_both(src);
     assert_eq!(native, closure);
-    assert_eq!(natives, 3);
+    // Only the loop is compiled; `sq` and `mix` run as closures, which the loop calls.
+    assert_eq!(natives, 1);
+}
+
+#[test]
+fn a_shift_in_a_loop_deoptimizes_and_agrees() {
+    let src = "(do (define f (fn (i) (if (< i 0) (shift k 9) (f (- i 1))))) (reset (f 5)))";
+    let (closure, native, natives) = run_both(src);
+    assert_eq!(closure, "9");
+    assert_eq!(native, closure);
+    assert_eq!(natives, 1);
+}
+
+#[test]
+fn a_loop_calling_a_closure_function_deoptimizes_and_agrees() {
+    let src = "(do (define k (fn (x) (shift q 1))) (define h (fn (i acc) (if (< i 1) acc (h (- i 1) (+ acc (k i)))))) (reset (h 3 0)))";
+    let (closure, native, natives) = run_both(src);
+    assert_eq!(closure, "1");
+    assert_eq!(native, closure);
+    assert_eq!(natives, 1);
 }
 
 #[test]
@@ -71,5 +90,5 @@ fn a_body_that_is_not_integer_code_stays_printed() {
     let src = "(do (define s (fn (x) (+ x \"a\"))) (define t (fn (x) (if (eq x 1) 1 2))) (t 1))";
     let (closure, native, natives) = run_both(src);
     assert_eq!(native, closure);
-    assert_eq!(natives, 1);
+    assert_eq!(natives, 0);
 }
