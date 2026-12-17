@@ -21,10 +21,11 @@ pub(super) struct Counts {
 pub(super) const COLUMNS: [&str; 4] = ["index", "names", "code", "relocs"];
 
 /// Emit the binary columns and the size gate's report in a single traversal.
-pub(super) fn library_source(
+pub(super) fn library_source<'a>(
     out: &Path,
     table: &str,
     counts: Counts,
+    names: impl Iterator<Item = &'a str>,
     emit: impl FnOnce(
         &mut [BufWriter<fs::File>; COLUMNS.len()],
         &mut BufWriter<fs::File>,
@@ -42,9 +43,18 @@ pub(super) fn library_source(
     let parts = parts
         .map(|(name, file)| format!("{name}: include_bytes!({file:?})"))
         .join(", ");
+    // One 28-byte index record per row. Keep each search within about
+    // one 4 KiB page of records. Emit only the splits between blocks.
+    const BLOCK_ROWS: usize = 128;
+    let splits: String = names
+        .enumerate()
+        .step_by(BLOCK_ROWS)
+        .skip(1)
+        .map(|(row, name)| format!("quench_bjit::rustc::Split::new({row}, {name:?}),"))
+        .collect();
     let Counts { framed, unchained } = counts;
     format!(
-        "pub(crate) static {table}: RawLibrary = RawLibrary {{ stencils_with_stack_frame: {framed}, stencils_not_ending_in_continuation: {unchained}, {parts} }};\n"
+        "pub(crate) static {table}: RawLibrary = RawLibrary {{ stencils_with_stack_frame: {framed}, stencils_not_ending_in_continuation: {unchained}, splits: &[{splits}], {parts} }};\n"
     )
 }
 
@@ -53,7 +63,11 @@ pub(super) fn write_empty_table(out: &Path, table: &Path) {
     fs::write(
         table,
         VARIANTS
-            .map(|(name, _)| library_source(out, name, Counts::default(), |_, _| Ok(())))
+            .map(|(name, _)| {
+                library_source(out, name, Counts::default(), std::iter::empty(), |_, _| {
+                    Ok(())
+                })
+            })
             .concat(),
     )
     .unwrap();
