@@ -8,6 +8,7 @@
 //! lowering makes (return, break, error); a `shift` whose body uses its continuation is refused
 //! at print time.
 
+mod call;
 pub mod compile;
 pub mod row;
 pub mod exec;

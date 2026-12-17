@@ -9,15 +9,20 @@ use rustc_hash::FxHashMap;
 
 use crate::heap::Heap;
 use crate::kernel;
-use crate::residual::exec::{Args, Callee, Exit, Func, Node, Operand, Program, State, Step, invoke, push_args};
+use crate::residual::call::{Target, bind_args, call};
+use crate::residual::exec::{Exit, Func, Node, Operand, Program};
 use crate::residual::row::row_node;
 use crate::repr::word::Boxed;
 use crate::term::{NodeRef, Store, Sym, T};
 
-/// The slots one function's code names: its variables (innermost last) and how many it uses.
+/// The slots one function's code names: its variables (innermost last) and the frame's size.
+/// A variable's slot is the one above the innermost live variable's, so a slot whose binding has
+/// left scope is reused by a later binding: the frame holds the most variables live at once, and
+/// every read of a slot follows the write that bound it.
 #[derive(Default)]
 struct Scope {
     vars: Vec<(Sym, usize)>,
+    /// The frame's size: one more than the highest slot bound.
     slots: usize,
 }
 
@@ -27,8 +32,8 @@ impl Scope {
     }
 
     fn bind(&mut self, s: Sym) -> usize {
-        let i = self.slots;
-        self.slots += 1;
+        let i = self.vars.last().map_or(0, |&(_, top)| top + 1);
+        self.slots = self.slots.max(i + 1);
         self.vars.push((s, i));
         i
     }
@@ -193,12 +198,11 @@ impl Printer<'_> {
         let slots: Vec<usize> = params.iter().map(|&p| self.store.as_sym(p).map(|s| sc.bind(s))).collect::<Option<_>>().ok_or("fn param")?;
         let body = self.expr(sc, body, tail)?;
         sc.vars.truncate(depth);
-        let steps: Vec<(usize, Operand)> = slots.into_iter().zip(args).collect();
+        // An argument that runs as a node was printed before the parameters were bound, so its
+        // own lets may use the parameters' slots: such arguments are all computed before any is stored.
+        let staged = args.iter().any(|a| matches!(a, Operand::Node(_)));
         Ok(Box::new(move |prog, st, base| {
-            for (i, arg) in &steps {
-                let v = arg.get(prog, st, base)?;
-                st.stack[base + i] = v;
-            }
+            bind_args(prog, st, base, &slots, &args, staged)?;
             body(prog, st, base)
         }))
     }
@@ -438,41 +442,6 @@ impl Printer<'_> {
             }
             _ => true,
         }
-    }
-}
-
-/// What a call calls: a residual function, or the value an expression evaluates to.
-enum Target {
-    Func(u32),
-    Computed(Node),
-}
-
-/// A call: the callee (a computed one is pushed, so it is a root while the arguments are
-/// computed) and the arguments, then the call itself. The stack is back at its height on entry.
-fn call(target: Target, args: Vec<Operand>, tail: bool) -> Node {
-    Box::new(move |prog, st, base| {
-        let mark = st.stack.len();
-        let result = call_once(&target, &args, tail, prog, st, base);
-        st.stack.truncate(mark);
-        result
-    })
-}
-
-fn call_once(target: &Target, args: &[Operand], tail: bool, prog: &Program, st: &mut State, base: usize) -> Step {
-    let callee = match target {
-        Target::Computed(node) => {
-            let v = node(prog, st, base)?;
-            st.stack.push(v);
-            Callee::Value(v)
-        }
-        Target::Func(f) => Callee::Func(*f),
-    };
-    let start = push_args(prog, st, base, args)?;
-    if tail {
-        let values: Args = st.stack.drain(start..).collect();
-        Err(Box::new(Exit::Tail(callee, values)))
-    } else {
-        invoke(prog, st, callee, start)
     }
 }
 
