@@ -111,9 +111,11 @@ pub(super) fn unobserved(
 ) {
     if stage.closed() && !stage.escaped()
         && let Some(entry) = &mut solution.solved[solution.entry]
-        && initialized_before_observation(stage, program, context, entry).is_some()
+        && let Some(count) = initialized_before_observation(stage, program, context, entry)
     {
-        entry.before[0].as_mut().unwrap().effect = Some(Effect::Virtual);
+        for row in entry.before[..count].iter_mut().flatten() {
+            row.effect = Some(Effect::Virtual);
+        }
     }
     let Some(entry) = &solution.solved[solution.entry] else {
         return;
@@ -425,21 +427,30 @@ fn scalar_effect(effect: Effect) -> bool {
 /// defining store before guest code can observe the dead-zone marker.
 fn initialized_before_observation(
     stage: &Abstract, program: &ResidualProgram, context: super::DecodeContext<'_>, body: &Solved,
-) -> Option<()> {
+) -> Option<usize> {
     use crate::bytecode::Op;
     use crate::staged::Operation;
     type Row = Operation<(), ()>;
-    let Effect::Open(opened) = body.before.first()?.as_ref()?.effect? else { return None };
+    // The entry prologue can open several captured cells before creating
+    // any closures. Keep the group intact until every cell is initialized.
+    let mut pending = smallvec::SmallVec::<[u16; 4]>::new();
+    for row in &body.before {
+        let Some(Effect::Open(slot)) = row.as_ref().and_then(|r| r.effect) else { break };
+        pending.push(slot);
+    }
+    let count = pending.len();
+    if count == 0 { return None }
     let function = program.function(body.source as usize);
     if !function.handlers.is_empty() || function.kind.is_async() || function.kind.is_generator()
-        || function.instruction_at(0).returns_from_frame() { return None }
+        || (0..count).any(|pc| function.instruction_at(pc).returns_from_frame()) { return None }
     let mut furthest = 0;
-    for (pc, row) in body.before.iter().enumerate().skip(1) {
+    for (pc, row) in body.before.iter().enumerate().skip(count) {
         let row = row.as_ref()?;
         let ins = function.instruction_at(pc);
         if ins.returns_from_frame() { return None }
         match (ins.op(), row.effect) {
             (Op::LoadConst | Op::Move | Op::MakeClosure, None)
+            | (Op::MakeObject, Some(Effect::EmptyRecord(_)))
             | (Op::MakeObjectLiteral | Op::MakeObject2, None | Some(Effect::EmptyRecord(_)))
             | (Op::GetIndex, Some(Effect::Input(_))) => {}
             (Op::LoadName, None) | (Op::GetField, Some(Effect::Field { .. })) => {
@@ -454,9 +465,13 @@ fn initialized_before_observation(
             (Op::StoreEnvLocal | Op::LoadEnvLocal, Some(Effect::Environment { .. })) => {
                 match Row::decode(ins, context)? {
                     Row::StoreEnvLocal { slot, initialize: true, .. } => {
-                        if slot == opened { return (pc >= furthest).then_some(()) }
+                        if let Some(index) = pending.iter().position(|&opened| slot == opened) {
+                            if pc < furthest { return None }
+                            pending.swap_remove(index);
+                            if pending.is_empty() { return Some(count) }
+                        }
                     }
-                    Row::LoadEnvLocal { slot, .. } if slot != opened => {}
+                    Row::LoadEnvLocal { slot, .. } if !pending.contains(&slot) => {}
                     _ => return None,
                 }
             }

@@ -809,6 +809,13 @@ fn private_copy_preserves_the_last_record_argument() {
         &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
     );
     check_scalar_images(
+        "lexical-capture",
+        include_bytes!("../../../quench-bench/primitives/cd/lexical_capture.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/lexical_capture.lua"),
+        include_str!("../../../quench-bench/primitives/cd/lexical_capture.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+    check_scalar_images(
         "call-copy-last",
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.js"),
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.lua"),
@@ -1769,6 +1776,17 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_seed_latest.js")
                 .replace("ops.add(v,second);", "ops.add(v,second);v.storage[2]=first;"),
             ["20", "22"],
+            false,
+        ),
+        (
+            "lexical-before-store.js",
+            "function lookup() { return [a, b]; }
+             const a = {};
+             let result = 0;
+             try { lookup(); } catch (e) { result = 42; }
+             const b = {};
+             console.log(result);".to_owned(),
+            ["42", "42"],
             false,
         ),
         (
