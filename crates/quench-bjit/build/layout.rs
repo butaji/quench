@@ -1,8 +1,8 @@
-//! Row layout at build time. LLVM places the cold exits of a row after its hot `jmp HOLE_NEXT`,
+//! Row layout at build time. LLVM places the cold exits of a row after its hot successor jump,
 //! which the stitcher could then not drop when the next row follows. Each row is decoded, its
 //! cold `jmp HOLE` trampolines folded into the branches that reach them (`jcc L; ..; L: jmp
 //! EXIT` becomes `jcc EXIT`), and its code split in two: the hot part (the entry run and the
-//! run ending in `jmp HOLE_NEXT`, so that jump is the hot part's last instruction) and the cold
+//! run ending in that jump, so that jump is the hot part's last instruction) and the cold
 //! part (every other run). Both are re-encoded by `iced_x86`'s block encoder, which widens a
 //! short branch where its target moved. The stitcher places every row's cold part after all hot
 //! parts, so a branch between the two parts is a rel32 whose relocation names the target's
@@ -73,7 +73,26 @@ struct Op<'a> {
 }
 
 pub(crate) fn continues(r: &Reloc) -> bool {
-    r.1 == SUCCESSOR && u32::from(r.2) == NEXT
+    Tail::Next.targets(r)
+}
+
+/// Only a composable successor can be a fallthrough. Exit stubs and
+/// local relocations are never candidates.
+#[derive(Clone, Copy)]
+#[repr(u32)]
+enum Tail {
+    Next = NEXT,
+    Taken = crate::class::TAKEN,
+}
+
+impl Tail {
+    fn targets(self, r: &Reloc) -> bool {
+        r.1 == SUCCESSOR && u32::from(r.2) == self as u32
+    }
+
+    fn ends(self, flow: Flow, fields: &[Reloc]) -> bool {
+        flow == Flow::Jump(None) && fields.iter().any(|r| self.targets(r))
+    }
 }
 
 impl Op<'_> {
@@ -93,7 +112,7 @@ impl Op<'_> {
 }
 
 pub(crate) fn continuation(flow: Flow, fields: &[Reloc]) -> bool {
-    flow == Flow::Jump(None) && fields.iter().any(continues)
+    Tail::Next.ends(flow, fields)
 }
 
 /// The flow of a hole instruction, read from its bytes.
@@ -144,15 +163,16 @@ impl<'a> Decoded<'a> {
     }
 
     /// Reuse the drained decoder storage for the encoder. Rows without a
-    /// unique continuation keep their built bytes.
+    /// continuation keep their built bytes.
     pub(crate) fn reorder(self, relocs: &[Reloc]) -> Option<Layout> {
         if !relocs.iter().any(continues) {
             return None;
         }
         let mut fields = relocs.to_vec();
         let mut ops = operations(self.code, self.buffer, &mut fields)?;
-        fold_trampolines(&mut ops);
-        assemble(&ops, placement(&ops)?, self.buffer)
+        let tail = entry_tail(&ops);
+        fold_trampolines(&mut ops, tail);
+        assemble(&ops, placement(&ops, tail)?, self.buffer, tail)
     }
 }
 
@@ -202,14 +222,37 @@ fn operations<'a>(
     Some(ops)
 }
 
-/// The hole (index, addend) of a run that is a lone `jmp HOLE` other than `HOLE_NEXT`.
-fn trampoline_hole(ops: &[Op], at: usize) -> Option<(u8, i32)> {
+/// When NEXT occurs only in guards or their trampolines, keep the
+/// entry run's TAKEN jump as the tail. Other runs may have the same
+/// successor. The stitcher drops only the physically adjacent jump.
+fn entry_tail(ops: &[Op]) -> Tail {
+    for (at, op) in ops.iter().enumerate() {
+        if !matches!(op.flow, Flow::Jump(_)) {
+            continue;
+        }
+        if !Tail::Taken.ends(op.flow, op.relocs()) {
+            return Tail::Next;
+        }
+        for pair in ops[at..].windows(2) {
+            if continuation(pair[1].flow, pair[1].relocs())
+                && !matches!(pair[0].flow, Flow::Jump(_))
+            {
+                return Tail::Next;
+            }
+        }
+        return Tail::Taken;
+    }
+    Tail::Next
+}
+
+/// The hole (index, addend) of a lone jump other than the selected tail.
+fn trampoline_hole(ops: &[Op], at: usize, tail: Tail) -> Option<(u8, i32)> {
     let op = &ops[at];
     if op.flow != Flow::Jump(None) || at == 0 || !matches!(ops[at - 1].flow, Flow::Jump(_)) {
         return None;
     }
     let reloc = op.relocs().first()?;
-    (reloc.1 == SUCCESSOR && u32::from(reloc.2) != NEXT).then_some((reloc.2, reloc.3))
+    (reloc.1 == SUCCESSOR && !tail.targets(reloc)).then_some((reloc.2, reloc.3))
 }
 
 /// `op`'s branch, going through `hole` itself.
@@ -231,9 +274,9 @@ fn through_hole(op: &Op, (index, addend): (u8, i32)) -> Op<'static> {
 }
 
 /// Folds each trampoline into the branches that reach it, and drops the ones nothing reaches.
-fn fold_trampolines(ops: &mut Vec<Op>) {
+fn fold_trampolines(ops: &mut Vec<Op>, tail: Tail) {
     let holes: Vec<(u64, (u8, i32))> = (0..ops.len())
-        .filter_map(|at| Some((ops[at].instr.ip(), trampoline_hole(ops, at)?)))
+        .filter_map(|at| Some((ops[at].instr.ip(), trampoline_hole(ops, at, tail)?)))
         .collect();
     if holes.is_empty() {
         return;
@@ -250,8 +293,8 @@ fn fold_trampolines(ops: &mut Vec<Op>) {
 }
 
 /// Each run ends at an unconditional jump. Only the entry run and the
-/// unique continuation run stay hot. Both groups retain their original order.
-fn placement(ops: &[Op]) -> Option<[Vec<usize>; 2]> {
+/// first continuation run stay hot. Both groups retain their original order.
+fn placement(ops: &[Op], tail: Tail) -> Option<[Vec<usize>; 2]> {
     let (mut hot, mut cold) = (Vec::new(), Vec::new());
     let mut start = 0;
     let mut continuing = false;
@@ -259,10 +302,7 @@ fn placement(ops: &[Op]) -> Option<[Vec<usize>; 2]> {
         if !matches!(op.flow, Flow::Jump(_)) {
             continue;
         }
-        let next = continuation(op.flow, op.relocs());
-        if continuing && next {
-            return None;
-        }
+        let next = !continuing && tail.ends(op.flow, op.relocs());
         continuing |= next;
         if start == 0 || next {
             hot.extend(start..=at);
@@ -327,7 +367,12 @@ impl Layout {
 
 /// Encoder offsets correspond one-to-one to the ops of each part. Reject
 /// rewritten instruction sequences for which iced returns no unique offset.
-fn assemble(ops: &[Op], parts: [Vec<usize>; 2], buffer: &mut Vec<Instruction>) -> Option<Layout> {
+fn assemble(
+    ops: &[Op],
+    parts: [Vec<usize>; 2],
+    buffer: &mut Vec<Instruction>,
+    tail: Tail,
+) -> Option<Layout> {
     let blocks = encode(ops, &parts, buffer)?;
     let hot_len = blocks.first()?.code_buffer.len();
     let mut address = vec![0; ops.len()];
@@ -354,11 +399,11 @@ fn assemble(ops: &[Op], parts: [Vec<usize>; 2], buffer: &mut Vec<Instruction>) -
         end = address[k];
     }
     layout.relocs.sort_unstable();
-    let ends_in_next = layout
+    let ends_in_tail = layout
         .relocs
         .iter()
-        .any(|r| continues(r) && usize::from(r.0) + REL32_BYTES == hot_len);
-    ends_in_next.then_some(layout)
+        .any(|r| tail.targets(r) && usize::from(r.0) + REL32_BYTES == hot_len);
+    ends_in_tail.then_some(layout)
 }
 
 #[cfg(test)]
@@ -407,6 +452,42 @@ mod tests {
             assert_eq!(&layout.code[..2], &[JCC_ESCAPE, JCC_NEAR_BASE | condition]);
             assert_eq!(layout.relocs, [successor(2, EXIT0), successor(7, 0)]);
         }
+    }
+
+    #[test]
+    fn guard_miss_to_next_preserves_the_taken_tail() {
+        // jne L; nop; jmp TAKEN; L: jmp NEXT
+        let code = [&[0x75, 6, NOP][..], &HOLE_JMP, &HOLE_JMP].concat();
+        let layout = reorder(&code, &[successor(4, TAKEN), successor(9, 0)]).unwrap();
+        assert_eq!(
+            layout.code,
+            [&JNE[..], &NO_FIELD, &[NOP], &HOLE_JMP].concat()
+        );
+        assert_eq!(layout.relocs, [successor(2, 0), successor(8, TAKEN)]);
+        assert_eq!(layout.hot_len, layout.code.len());
+    }
+
+    #[test]
+    fn alternate_runs_keep_their_own_jump_to_the_same_successor() {
+        // je NEXT; jne L; nop; jmp TAKEN; L: inc eax; jmp TAKEN
+        let code = [
+            &JE[..],
+            &NO_FIELD,
+            &JNE,
+            &6i32.to_le_bytes(),
+            &[NOP],
+            &HOLE_JMP,
+            &INC_EAX,
+            &HOLE_JMP,
+        ]
+        .concat();
+        let fields = [successor(2, 0), successor(14, TAKEN), successor(21, TAKEN)];
+        let layout = reorder(&code, &fields).unwrap();
+        assert_eq!(layout.hot_len, 18);
+        assert_eq!(
+            layout.relocs,
+            [fields[0], (8, SUCCESSOR, LOCAL, 18), fields[1], fields[2]]
+        );
     }
 
     /// `jne L; nop; jmp NEXT; L: jmp EXIT` becomes `jne EXIT; nop; jmp NEXT`: no cold part.

@@ -1,7 +1,7 @@
 //! JS switches only add modules. Discover the union with rustc, then
 //! specialize the root declarations for each shard. Unclassified inputs
 //! stay in every projection, including new transitive dependencies.
-use super::{Discovery, Family, SOURCE, cache::Sources, family::Leaf, manifest_dir};
+use super::{Discovery, Family, SOURCE, cache::Sources, family::Module, manifest_dir};
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
@@ -20,13 +20,9 @@ fn bindings(root: &Path) -> PathBuf {
 enum Gate {
     Fixed,
     Calls,
-    Numeric,
-    Heap,
+    Module(Module),
     Any(Vec<Gate>),
     Element,
-    Array,
-    Staged,
-    Leaf(Leaf),
 }
 
 impl Gate {
@@ -34,13 +30,9 @@ impl Gate {
         match self {
             Self::Fixed => family == Family::Fixed,
             Self::Calls => matches!(family, Family::Fixed | Family::Call),
-            Self::Numeric => family.numeric(),
-            Self::Leaf(leaf) => leaf.enabled(family),
+            Self::Module(module) => module.enabled(family),
             Self::Element => family.element(),
-            Self::Array => family.array(),
             Self::Any(terms) => terms.iter().any(|gate| gate.enabled(family)),
-            Self::Heap => family.uses_heap(),
-            Self::Staged => family.staged(),
         }
     }
 
@@ -52,13 +44,9 @@ impl Gate {
     fn parse(meta: Meta) -> Option<Self> {
         match meta {
             Meta::NameValue(pair) => match family_name(&pair)?.as_str() {
-                "numeric" => Some(Self::Numeric),
                 "element" => Some(Self::Element),
-                "array" => Some(Self::Array),
-                "heap" => Some(Self::Heap),
-                "staged" => Some(Self::Staged),
-                label => Leaf::ALL.iter().find(|(_, name, _)| *name == label)
-                    .map(|&(leaf, _, _)| Self::Leaf(leaf)),
+                label => Module::ALL.iter().find(|(_, name)| *name == label)
+                    .map(|&(module, _)| Self::Module(module)),
             },
             Meta::List(list) => Self::compound(list),
             _ => None,
@@ -177,9 +165,9 @@ impl Selection {
             selected.0.extend(children);
         }
         selected.0.extend(
-            Leaf::ALL
+            Module::LEAVES
                 .iter()
-                .map(|&(leaf, _, path)| (Gate::Leaf(leaf), root.with_file_name(path))),
+                .map(|&(leaf, path)| (Gate::Module(leaf), root.with_file_name(path))),
         );
         selected
     }
@@ -303,15 +291,19 @@ fn stencil_bindings_follow_their_family() {
     let numeric = [root.with_file_name("numeric/arith.rs")];
     let staged = [rows.join("values.rs"), root.with_file_name("staged_rows.rs")];
     let elements = [
-        rows.join("elements.rs"), root.with_file_name("element_rows.rs"),
+        rows.join("elements.rs"),
         root.with_file_name("places_view.rs"), root.with_file_name("places_heap.rs"),
     ];
-    let arrays = [elements.as_slice(), &[root.with_file_name("array_rows.rs")]].concat();
+    let with = |file: &str| [elements.as_slice(), &[root.with_file_name(file)]].concat();
+    let reads = with("element_rows.rs");
+    let stores = with("element_store_rows.rs");
+    let arrays = with("array_rows.rs");
     let families = [
         (Family::number(ADD), numeric.as_slice()),
         (Family::heap(super::library::FIELD_ROW), heap.as_slice()),
         (Family::heap(super::library::STAGED_FIRST), staged.as_slice()),
-        (Family::heap(super::library::TYPED_INDEX_ROW), elements.as_slice()),
+        (Family::heap(super::library::TYPED_INDEX_ROW), reads.as_slice()),
+        (Family::heap(super::library::TYPED_STORE_ROW), stores.as_slice()),
         (Family::heap(super::library::APPEND_ROW), arrays.as_slice()),
     ];
     let all = families.iter().flat_map(|(_, files)| files.iter().cloned()).collect();
