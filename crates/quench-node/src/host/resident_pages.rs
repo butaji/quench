@@ -48,10 +48,10 @@ pub fn release_read_only_pages_at_start() {
     if image::registration_active() {
         release_read_only_pages_weighed(false);
     } else {
-        // With fault-around the first access repopulates neighbouring RELRO
-        // pages. Defer their page map scan until the first full release.
+        // Keep the executable through startup, including its RELRO pages.
+        // The first full release will classify those pages.
         record_release();
-        image::release_clean();
+        image::release_loader_code();
     }
 }
 
