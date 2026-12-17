@@ -106,13 +106,9 @@ impl Vm {
     ) -> Result<(), JsError> {
         let error_prototype =
             self.realm.intrinsics.builtin_prototypes[&(self.realm.globals, Native::Error)];
-        for &(name, native) in WASM_ERRORS {
-            let prototype = self.heap.alloc_object(Self::empty_object(error_prototype));
-            self.install_error_class(program, native, name, prototype)?;
-            let native_function = self.native_value(native);
-            self.set_builtin_value_named(namespace, name, native_function)?;
-        }
-        Ok(())
+        self.install_error_subclasses(program, error_prototype, WASM_ERRORS, |vm, name, value| {
+            vm.set_builtin_value_named(namespace, name, value)
+        })
     }
 
     pub(super) fn set_enumerable(&mut self, object: Value, name: &str) {
