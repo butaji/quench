@@ -145,6 +145,41 @@ pub(in crate::vm) struct MetaHookState {
     /// The atom of the private names that hold a table's metatable and mark a metatable
     /// (`metatable_slot`), interned at the first attachment.
     pub(in crate::vm) metatable_atom: Option<Atom>,
+    /// Attachments of a metatable to a fresh table, memoized by the two shapes they read
+    /// (`Vm::attach_by_plan`), direct-mapped by `AttachPlan::index`.
+    pub(in crate::vm) attach_plans: [Option<AttachPlan>; ATTACH_PLANS],
+}
+
+/// The attachment plans a VM keeps (`MetaHookState::attach_plans`).
+pub(in crate::vm) const ATTACH_PLANS: usize = 16;
+
+/// `setmetatable(t, m)` of a fresh table `t` (`Vm::fresh_table_shape`) of shape `from` to a
+/// metatable `m` of shape `meta_from` whose only hook is a table `__index`, as the general
+/// attachment made it once: `m` moved to `meta_to` (its mark, or none where it was marked
+/// before), `t` to `to` (its metatable slot), and `t` took the table in `m`'s `index_slot` as its
+/// prototype. Shapes never change meaning, so the plan holds while those shapes are the inputs;
+/// it holds no value, so the collector never sees it. AWFY's `setmetatable(obj, {__index = C})`
+/// makes a new metatable each time, all of one shape: keyed by shapes, every one repeats the plan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::vm) struct AttachPlan {
+    pub(in crate::vm) from: quench_edge::ShapeId,
+    pub(in crate::vm) meta_from: quench_edge::ShapeId,
+    pub(in crate::vm) to: quench_edge::ShapeId,
+    pub(in crate::vm) meta_to: quench_edge::ShapeId,
+    pub(in crate::vm) index_slot: quench_rows::SlotIndex,
+    /// The named data slots of `from` (`NIL_CANDIDATES` at most, else `None`): the only slots of
+    /// `target` whose `nil` the attachment may retain or purge (`Vm::purge_by_plan`).
+    pub(in crate::vm) nil_candidates: Option<([(u32, Atom); NIL_CANDIDATES], u8)>,
+}
+
+/// The named slots an attachment plan answers the retained-`nil` purge for (`AttachPlan`).
+pub(in crate::vm) const NIL_CANDIDATES: usize = 4;
+
+impl AttachPlan {
+    /// The cache line of the plan for `from` and `meta_from`.
+    pub(in crate::vm) fn index(from: quench_edge::ShapeId, meta_from: quench_edge::ShapeId) -> usize {
+        (from.index() ^ meta_from.index().rotate_left(3)) % ATTACH_PLANS
+    }
 }
 
 impl Vm {
