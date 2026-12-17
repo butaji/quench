@@ -173,10 +173,10 @@ impl Calls {
         if let Some(&(_, body)) = versions.iter().find(|(known, _)| *known == key) {
             return body;
         }
-        // A second distinct table context needs its own allocation
-        // sites. Keep the first on the general body.
-        if versions.is_empty() && stage.typed_keys()
-            && matches!(key, Argument::Origin { .. } | Argument::Private { .. } | Argument::Record { .. })
+        // A private field is identified by the call edge regardless of
+        // property-key semantics. Keep the first context on the general body.
+        if versions.is_empty() && (matches!(key, Argument::Private { .. })
+            || (stage.typed_keys() && matches!(key, Argument::Origin { .. } | Argument::Record { .. })))
         {
             versions.push((key, source));
             return source;
