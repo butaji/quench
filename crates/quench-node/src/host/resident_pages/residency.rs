@@ -28,6 +28,8 @@ pub(super) struct NewHigh {
     resident: std::sync::atomic::AtomicUsize,
     /// The file pages the run refaulted after the last release.
     refaulted: std::sync::atomic::AtomicUsize,
+    /// Pre-release resident file bytes for detecting recurring working-set ping-pong.
+    pending_release_file: std::sync::atomic::AtomicUsize,
     collections_since_release: std::sync::atomic::AtomicUsize,
     has_collection_release: std::sync::atomic::AtomicBool,
 }
@@ -36,6 +38,7 @@ pub(super) struct NewHigh {
 pub(super) static NEW_HIGH: NewHigh = NewHigh {
     resident: std::sync::atomic::AtomicUsize::new(0),
     refaulted: std::sync::atomic::AtomicUsize::new(0),
+    pending_release_file: std::sync::atomic::AtomicUsize::new(0),
     collections_since_release: std::sync::atomic::AtomicUsize::new(0),
     has_collection_release: std::sync::atomic::AtomicBool::new(false),
 };
@@ -52,61 +55,79 @@ const REFAULT_BASELINE_COLLECTION: usize = 2;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 impl NewHigh {
-    /// Restarts the count of collections since the last release (`release_due`).
+    /// Restarts the count of collections since the last non-collection release.
     pub(super) fn released_now(&self) {
         self.collections_since_release
             .store(0, std::sync::atomic::Ordering::Relaxed);
     }
 
-    pub(super) fn collection_released_now(&self) {
+    pub(super) fn record_collection_release(&self, file: usize) {
         use std::sync::atomic::Ordering::Relaxed;
         self.has_collection_release.store(true, Relaxed);
+        self.pending_release_file.store(file, Relaxed);
         self.collections_since_release.store(0, Relaxed);
     }
 
-    pub(super) fn release_due(&self) -> bool {
-        let Some(Residency { resident, file }) = residency() else {
-            return false;
-        };
-        self.evaluate(resident, file)
+    pub(super) fn collection_due(&self, periodic: bool, pace_elapsed: bool) -> Option<usize> {
+        let Residency { resident, file } = residency()?;
+        self.evaluate_collection(resident, file, periodic, pace_elapsed)
     }
 
-    pub(super) fn periodic_due(&self) -> bool {
-        residency().is_some_and(|sample| self.evaluate_periodic(sample.resident, sample.file))
-    }
-
-    pub(super) fn evaluate(&self, resident: usize, file: usize) -> bool {
+    pub(super) fn evaluate_collection(
+        &self,
+        resident: usize,
+        file: usize,
+        periodic: bool,
+        pace_elapsed: bool,
+    ) -> Option<usize> {
         use std::sync::atomic::Ordering::Relaxed;
         let since = self.collections_since_release.fetch_add(1, Relaxed) + 1;
+        let periodic_ready = periodic && pace_elapsed && file_pages_weigh_sample(resident, file);
+        if periodic_ready && !self.has_collection_release.load(Relaxed) {
+            return Some(file);
+        }
         if since < REFAULT_BASELINE_COLLECTION {
-            return false;
+            return None;
         }
         if since == REFAULT_BASELINE_COLLECTION {
             self.refaulted.store(file, Relaxed);
-            return false;
+            return None;
         }
-        let prev = self.resident.load(Relaxed);
-        if resident < prev.saturating_add(NEW_HIGH_FILE_MARGIN_BYTES) {
-            return false;
-        }
-        self.resident.store(resident, Relaxed);
-        file >= self.refaulted.load(Relaxed) + NEW_HIGH_FILE_MARGIN_BYTES
+        self.evaluate_post_baseline(resident, file, periodic_ready)
     }
 
-    pub(super) fn evaluate_periodic(&self, resident: usize, file: usize) -> bool {
+    fn evaluate_post_baseline(
+        &self,
+        resident: usize,
+        file: usize,
+        periodic_ready: bool,
+    ) -> Option<usize> {
         use std::sync::atomic::Ordering::Relaxed;
-        if !file_pages_weigh_sample(resident, file) {
-            return false;
+        let prev = self.resident.load(Relaxed);
+        let new_high = resident >= prev.saturating_add(NEW_HIGH_FILE_MARGIN_BYTES);
+        if new_high {
+            self.resident.store(resident, Relaxed);
         }
-        if !self.has_collection_release.load(Relaxed) {
+        let file_grew =
+            file >= self.refaulted.load(Relaxed).saturating_add(NEW_HIGH_FILE_MARGIN_BYTES);
+        if !file_grew || !(new_high || periodic_ready) || self.absorb_recurring_working_set(file) {
+            return None;
+        }
+        Some(file)
+    }
+
+    fn absorb_recurring_working_set(&self, file: usize) -> bool {
+        use std::sync::atomic::Ordering::Relaxed;
+        let pending = self.pending_release_file.load(Relaxed);
+        if pending > 0
+            && file >= pending.saturating_sub(NEW_HIGH_FILE_MARGIN_BYTES)
+            && file < pending.saturating_add(NEW_HIGH_FILE_MARGIN_BYTES)
+        {
+            self.refaulted.store(file.max(pending), Relaxed);
+            self.pending_release_file.store(0, Relaxed);
             return true;
         }
-        self.collections_since_release.load(Relaxed) > REFAULT_BASELINE_COLLECTION
-            && file
-                >= self
-                    .refaulted
-                    .load(Relaxed)
-                    .saturating_add(NEW_HIGH_FILE_MARGIN_BYTES)
+        false
     }
 }
 
@@ -171,44 +192,88 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, AtomicUsize};
 
-    #[test]
-    fn new_high_captures_baseline_before_firing_on_file_and_resident_growth() {
-        let high = NewHigh {
+    fn new_high() -> NewHigh {
+        NewHigh {
             resident: AtomicUsize::new(0),
             refaulted: AtomicUsize::new(0),
+            pending_release_file: AtomicUsize::new(0),
             collections_since_release: AtomicUsize::new(0),
             has_collection_release: AtomicBool::new(false),
-        };
+        }
+    }
+
+    #[test]
+    fn new_high_captures_baseline_before_firing_on_file_and_resident_growth() {
+        let high = new_high();
         let mb = 1usize << 20;
-        assert!(!high.evaluate(32 * mb, 3 * mb));
-        assert!(!high.evaluate(32 * mb, 3 * mb));
-        assert!(!high.evaluate(32 * mb, 3 * mb));
-        assert!(!high.evaluate(32 * mb + NEW_HIGH_FILE_MARGIN_BYTES, 3 * mb));
-        assert!(high.evaluate(33 * mb, 3 * mb + NEW_HIGH_FILE_MARGIN_BYTES));
+        assert_eq!(high.evaluate_collection(32 * mb, 3 * mb, false, false), None);
+        assert_eq!(high.evaluate_collection(32 * mb, 3 * mb, false, false), None);
+        assert_eq!(high.evaluate_collection(32 * mb, 3 * mb, false, false), None);
+        assert_eq!(
+            high.evaluate_collection(32 * mb + NEW_HIGH_FILE_MARGIN_BYTES, 3 * mb, false, false),
+            None
+        );
+        assert_eq!(
+            high.evaluate_collection(33 * mb, 3 * mb + NEW_HIGH_FILE_MARGIN_BYTES, false, false),
+            Some(3 * mb + NEW_HIGH_FILE_MARGIN_BYTES)
+        );
         high.released_now();
-        assert!(!high.evaluate(34 * mb, 4 * mb));
-        assert!(!high.evaluate(34 * mb, 4 * mb));
-        assert!(!high.evaluate(33 * mb, 4 * mb + NEW_HIGH_FILE_MARGIN_BYTES));
-        assert!(high.evaluate(34 * mb, 4 * mb + NEW_HIGH_FILE_MARGIN_BYTES));
+        assert_eq!(high.evaluate_collection(34 * mb, 4 * mb, false, false), None);
+        assert_eq!(high.evaluate_collection(34 * mb, 4 * mb, false, false), None);
+        assert_eq!(
+            high.evaluate_collection(33 * mb, 4 * mb + NEW_HIGH_FILE_MARGIN_BYTES, false, false),
+            None
+        );
+        assert_eq!(
+            high.evaluate_collection(34 * mb, 4 * mb + NEW_HIGH_FILE_MARGIN_BYTES, false, false),
+            Some(4 * mb + NEW_HIGH_FILE_MARGIN_BYTES)
+        );
     }
 
     #[test]
     fn periodic_release_runs_once_before_baseline_then_requires_file_growth() {
-        let high = NewHigh {
-            resident: AtomicUsize::new(0),
-            refaulted: AtomicUsize::new(0),
-            collections_since_release: AtomicUsize::new(0),
-            has_collection_release: AtomicBool::new(false),
-        };
+        let high = new_high();
         let mb = 1usize << 20;
-        assert!(high.evaluate_periodic(32 * mb, 10 * mb));
-        high.collection_released_now();
-        assert!(!high.evaluate(32 * mb, 8 * mb));
-        assert!(!high.evaluate_periodic(32 * mb, 12 * mb));
-        assert!(!high.evaluate(32 * mb, 8 * mb));
-        assert!(!high.evaluate_periodic(32 * mb, 12 * mb));
-        assert!(!high.evaluate(32 * mb, 8 * mb));
-        assert!(!high.evaluate_periodic(32 * mb, 8 * mb));
-        assert!(high.evaluate_periodic(32 * mb, 8 * mb + NEW_HIGH_FILE_MARGIN_BYTES));
+        assert_eq!(
+            high.evaluate_collection(32 * mb, 10 * mb, true, true),
+            Some(10 * mb)
+        );
+        high.record_collection_release(10 * mb);
+        assert_eq!(high.evaluate_collection(32 * mb, 8 * mb, true, true), None);
+        assert_eq!(high.evaluate_collection(32 * mb, 8 * mb, true, true), None);
+        assert_eq!(high.evaluate_collection(32 * mb, 8 * mb, true, true), None);
+        assert_eq!(
+            high.evaluate_collection(32 * mb, 8 * mb + NEW_HIGH_FILE_MARGIN_BYTES, true, true),
+            Some(8 * mb + NEW_HIGH_FILE_MARGIN_BYTES)
+        );
+    }
+
+    #[test]
+    fn recurring_two_phase_working_set_stops_periodic_ping_pong() {
+        let high = new_high();
+        let mib = 1usize << 20;
+        let baseline_file = (58 * mib) / 10;
+        let phase_file = (65 * mib) / 10;
+        assert_eq!(
+            high.evaluate_collection(32 * mib, 14 * mib, true, true),
+            Some(14 * mib)
+        );
+        high.record_collection_release(14 * mib);
+        assert_eq!(high.evaluate_collection(32 * mib, baseline_file, true, true), None);
+        assert_eq!(high.evaluate_collection(32 * mib, baseline_file, true, true), None);
+        assert_eq!(
+            high.evaluate_collection(32 * mib, phase_file, true, true),
+            Some(phase_file)
+        );
+        high.record_collection_release(phase_file);
+        assert_eq!(high.evaluate_collection(32 * mib, baseline_file, true, true), None);
+        assert_eq!(high.evaluate_collection(32 * mib, baseline_file, true, true), None);
+        assert_eq!(high.evaluate_collection(32 * mib, phase_file, true, true), None);
+        assert_eq!(high.evaluate_collection(32 * mib, phase_file, true, true), None);
+        let cold_file = (85 * mib) / 10;
+        assert_eq!(
+            high.evaluate_collection(32 * mib, cold_file, true, true),
+            Some(cold_file)
+        );
     }
 }

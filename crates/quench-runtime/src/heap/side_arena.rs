@@ -107,6 +107,8 @@ pub(crate) struct SideArena<T: Relocatable> {
     high_water: Cell<u32>,
     /// Elements released since the last page return.
     released_since_trim: Cell<u32>,
+    /// Whether `free_large` holds at least one interval; skips its RefCell borrow on empty bump paths.
+    has_large: Cell<bool>,
 }
 
 /// Keep the original exact sizes for short runs. Larger ones share the property
@@ -280,7 +282,11 @@ impl<T: Relocatable> SideArena<T> {
         let popped = class
             .bucket
             .and_then(|bucket| self.free.borrow_mut().get_mut(bucket).and_then(Vec::pop));
-        let reused = popped.or_else(|| self.alloc_from_large(class.extent));
+        let reused = match popped {
+            Some(index) => Some(index),
+            None if self.has_large.get() => self.alloc_from_large(class.extent),
+            None => None,
+        };
         if let Some(index) = reused {
             return ArenaId::from_raw(index);
         }
@@ -392,6 +398,7 @@ impl<T: Relocatable> SideArena<T> {
         *self.free_large.get_mut() = Vec::new();
         *self.high_water.get_mut() = count_u32;
         *self.released_since_trim.get_mut() = 0;
+        self.has_large.set(false);
         Some(())
     }
 }

@@ -57,7 +57,11 @@ pub(crate) fn install_lazy_globals(context: &mut NativeContext<'_>) -> Result<()
         if let GlobalDefinition::LazyData { module, export } = row.definition {
             let property = context.string_rooted(row.name);
             let id = context.string_rooted(module);
-            let export = context.string_rooted(export);
+            let export = if export == row.name {
+                property
+            } else {
+                context.string_rooted(export)
+            };
             define_lazy_export(context, global, id, property, export, row.enumerable)?;
         }
     }

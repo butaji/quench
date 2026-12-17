@@ -95,6 +95,10 @@ const fn lazy_data(
     }
 }
 
+const fn interface(name: &'static str, module: &'static str) -> HostGlobal {
+    lazy_data(name, module, name, false)
+}
+
 const fn replaceable(
     name: &'static str,
     module: &'static str,
@@ -123,8 +127,8 @@ pub(crate) const HOST_GLOBALS: &[HostGlobal] = &[
     // the URL interfaces.
     lazy_data("atob", "buffer", "atob", true),
     lazy_data("btoa", "buffer", "btoa", true),
-    lazy_data("URL", "internal/url", "URL", false),
-    lazy_data("URLSearchParams", "internal/url", "URLSearchParams", false),
+    interface("URL", "internal/url"),
+    interface("URLSearchParams", "internal/url"),
     lazy_data("__nodeURL", "internal/url", "URL", false),
     lazy_data(
         "__nodeURLSearchParams",
@@ -132,34 +136,16 @@ pub(crate) const HOST_GLOBALS: &[HostGlobal] = &[
         "URLSearchParams",
         false,
     ),
-    // The `perf_hooks` exports, the `performance` global and the timeline classes.
+    // Node exposes interfaces as lazy non-enumerable data properties.
+    // Only the singleton has a replaceable accessor.
+    interface("Performance", "perf_hooks"),
+    interface("PerformanceEntry", "perf_hooks"),
+    interface("PerformanceMark", "perf_hooks"),
+    interface("PerformanceMeasure", "perf_hooks"),
+    interface("PerformanceObserver", "perf_hooks"),
+    interface("PerformanceObserverEntryList", "perf_hooks"),
+    interface("PerformanceResourceTiming", "perf_hooks"),
     replaceable("performance", "perf_hooks", "performance", true),
-    replaceable("PerformanceEntry", "perf_hooks", "PerformanceEntry", false),
-    replaceable("PerformanceMark", "perf_hooks", "PerformanceMark", false),
-    replaceable(
-        "PerformanceMeasure",
-        "perf_hooks",
-        "PerformanceMeasure",
-        false,
-    ),
-    replaceable(
-        "PerformanceObserver",
-        "perf_hooks",
-        "PerformanceObserver",
-        false,
-    ),
-    replaceable(
-        "PerformanceObserverEntryList",
-        "perf_hooks",
-        "PerformanceObserverEntryList",
-        false,
-    ),
-    replaceable(
-        "PerformanceResourceTiming",
-        "perf_hooks",
-        "PerformanceResourceTiming",
-        false,
-    ),
     // The web and timer globals Node defines enumerable.
     plain("queueMicrotask", true),
     plain("clearImmediate", true),

@@ -3,8 +3,7 @@
 use super::*;
 use crate::host::shared_vm::{marked_operation, operation, GlobalDefinition, HOST_GLOBALS};
 
-/// Installs the replaceable lazy globals of the host table (`defineReplaceableLazyAttribute`):
-/// the `performance` global and the timeline classes, from `perf_hooks`.
+/// Install the replaceable performance singleton. Timeline interfaces use lazy data slots.
 pub(super) fn install_performance_global(context: &mut Context<'_>) -> Result<(), RootedError> {
     for global in HOST_GLOBALS {
         if let GlobalDefinition::Replaceable { module, export } = global.definition {
@@ -242,25 +241,33 @@ fn read_unlisted_exports(
 pub(super) fn install_global_descriptors(context: &mut Context<'_>) -> Result<(), RootedError> {
     let global = context.global_root()?;
     let yes = context.boolean(true);
+    let mut make_enumerable = None;
     for name in HOST_GLOBALS
         .iter()
         .filter(|global| matches!(global.definition, GlobalDefinition::Plain) && global.enumerable)
         .map(|global| global.name)
     {
         let key = context.string_rooted(name);
-        let descriptor = context.own_property_descriptor_rooted(global, key)?;
-        if !context.is_object_rooted(descriptor)? {
+        let Some(fields) = context.own_property_fields_rooted(global, key)? else {
             continue;
-        }
-        let enumerable = get(context, descriptor, "enumerable")?;
-        if !context.truthy_rooted(enumerable)? {
-            set(context, descriptor, "enumerable", yes)?;
+        };
+        if fields.enumerable == Some(false) {
+            // Define only the changed field. The target is the fresh realm's
+            // global, so no user code observes the shared descriptor.
+            let descriptor = match make_enumerable {
+                Some(descriptor) => descriptor,
+                None => {
+                    let descriptor = context.null_object_rooted()?;
+                    set(context, descriptor, "enumerable", yes)?;
+                    make_enumerable = Some(descriptor);
+                    descriptor
+                }
+            };
             context.define_property_descriptor_rooted(global, key, descriptor)?;
         }
     }
     let key = context.string_rooted("navigator");
-    let existing = context.own_property_descriptor_rooted(global, key)?;
-    if !context.is_object_rooted(existing)? {
+    if context.own_property_fields_rooted(global, key)?.is_none() {
         let getter = context.host_function_named(operation!("navigatorGet"), "get navigator")?;
         let descriptor = context.null_object_rooted()?;
         set(context, descriptor, "get", getter)?;
@@ -270,8 +277,7 @@ pub(super) fn install_global_descriptors(context: &mut Context<'_>) -> Result<()
     }
     let symbol = get(context, global, "Symbol")?;
     let tag = get(context, symbol, "toStringTag")?;
-    let own = context.own_property_descriptor_rooted(global, tag)?;
-    if !context.is_object_rooted(own)? {
+    if context.own_property_fields_rooted(global, tag)?.is_none() {
         let value = context.string_rooted("global");
         context.define_data_property_rooted(global, tag, value, false, false, true)?;
     }

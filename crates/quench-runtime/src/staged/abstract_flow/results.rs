@@ -346,7 +346,7 @@ impl Flow<'_> {
                 | Effect::Choice { .. }
                 | Effect::Recognize { .. }
                 | Effect::ParseNumber { .. } | Effect::NumberOr { .. } | Effect::Sum(_) | Effect::Align(_) | Effect::Trips(_)
-                | Effect::Predicate(_) | Effect::TakeFirst(_)
+                | Effect::Predicate(_) | Effect::TableIdentity | Effect::TakeFirst(_)
                 | Effect::Literal { .. }
                 | plain_effects!(),
             ) => Err(original),

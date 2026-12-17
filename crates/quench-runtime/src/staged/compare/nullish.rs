@@ -112,7 +112,6 @@ fn decide<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: 
         let word = stage.constant(u64::from(equal != NEGATED));
         return Some(stage.ne_imm(word, 0u64));
     }
-    let word = frame.tagged(stage, register);
     // A direct object or `null` is nullish exactly where it is `null`: no direct object is an
     // IsHTMLDDA cell (`loosely_nullish` tests the record families for that), and `undefined` is not
     // among its values, so `== null`, `=== null` and `== undefined` are one compare with `null`.
@@ -120,7 +119,26 @@ fn decide<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: 
         Some(ty) => ty.is_subtype(Type::NULLABLE_DIRECT_OBJECT),
         None => false,
     };
-    let equal = nullish_test::<S, F, STRICT>(stage, frame, word, expected, nullable_object)?;
+    // An identity word holds an address or a sentinel, not a tagged
+    // value. With just one absent kind, its presence decides the test.
+    #[cfg(not(stencil_build))]
+    let presence = if expected == ValueType::Undefined
+        && known == Some(super::OPTIONAL_RECORD)
+        && matches!(frame.static_operands(stage, [Operand::register(register); 2]), Some(PairFact::Identity))
+    {
+        Some(frame.truthiness(stage, register)?)
+    } else {
+        None
+    };
+    #[cfg(stencil_build)]
+    let presence: Option<S::Cond> = None;
+    let equal = match presence {
+        Some(present) => stage.not(present),
+        None => {
+            let word = frame.tagged(stage, register);
+            nullish_test::<S, F, STRICT>(stage, frame, word, expected, nullable_object)?
+        }
+    };
     let equal_edge = if NEGATED == negate {
         Edge::Target
     } else {

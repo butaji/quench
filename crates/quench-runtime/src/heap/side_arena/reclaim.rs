@@ -34,20 +34,27 @@ fn tail_decommit_start(top: u32, elem_bytes: usize, page: usize) -> usize {
 }
 
 impl<T: Relocatable> SideArena<T> {
-    /// Returns a reusable run (`>= extent`) from `free_large`, scanning from the back so warm
-    /// runs (sorted last by `restore_coalesced_intervals`) are reused before cold decommitted ones.
+    /// Returns a reusable run (`>= extent`) from `free_large`, carving in place from the back so
+    /// warm runs stay ahead of cold decommitted ones without vector churn.
+    #[cold]
     pub(super) fn alloc_from_large(&self, extent: u32) -> Option<u32> {
         let mut large = self.free_large.borrow_mut();
-        let position = large.iter().rposition(|run| run.len >= extent)?;
-        let run = large.swap_remove(position);
-        if run.len > extent {
-            large.push(FreeRun {
-                start: run.start + extent,
-                len: run.len - extent,
-                decommitted: run.decommitted,
-            });
+        let position = if large.last().is_some_and(|run| run.len >= extent) {
+            large.len() - 1
+        } else {
+            large.iter().rposition(|run| run.len >= extent)?
+        };
+        let run = &mut large[position];
+        let start = run.start;
+        run.start += extent;
+        run.len -= extent;
+        if run.len == 0 {
+            large.remove(position);
+            if large.is_empty() {
+                self.has_large.set(false);
+            }
         }
-        Some(run.start)
+        Some(start)
     }
 
     /// Returns a run past `MAX_CLASS` to the arena: lowers `top` when contiguous, else stores it
@@ -61,6 +68,7 @@ impl<T: Relocatable> SideArena<T> {
                 len: extent,
                 decommitted: false,
             });
+            self.has_large.set(true);
         }
     }
 
@@ -81,6 +89,7 @@ impl<T: Relocatable> SideArena<T> {
             }
             push_free_interval_bucketed(&mut free, start, len);
         }
+        self.has_large.set(false);
     }
 
     /// Coalesces freed runs, lowers `top` down to at most `floor_elems`, returns whole dead
@@ -182,6 +191,7 @@ impl<T: Relocatable> SideArena<T> {
         }
         // Cold decommitted runs sit at the front and warm runs at the back so `rposition` reuses warm first.
         large.sort_unstable_by_key(|run| !run.decommitted);
+        self.has_large.set(!large.is_empty());
         for bucket in free.iter_mut() {
             if bucket.is_empty() && bucket.capacity() > FREE_BUCKET_KEEP_CAPACITY {
                 bucket.shrink_to_fit();
@@ -212,6 +222,7 @@ impl<T: Relocatable> Default for SideArena<T> {
             free_large: RefCell::default(),
             high_water: Cell::new(1),
             released_since_trim: Cell::new(0),
+            has_large: Cell::new(false),
         }
     }
 }

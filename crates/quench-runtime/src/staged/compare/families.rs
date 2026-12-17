@@ -3,7 +3,7 @@
 
 use super::*;
 
-#[inline]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn finish_branch<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -25,8 +25,11 @@ fn vm_general_decision<S: NumericStage, F: ArithFrame<S>>(
     None
 }
 
+/// The VM's decision where the staged instance gave none: the cold arm of every comparison row,
+/// out of line so the row's hit path keeps its frame in registers.
 #[cfg(not(stencil_build))]
-#[inline]
+#[cold]
+#[inline(never)]
 fn vm_general_decision<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -39,7 +42,9 @@ fn vm_general_decision<S: NumericStage, F: ArithFrame<S>>(
     vm_decision(stage, frame, GeneralBinary { operator, left, right })
 }
 
-#[inline]
+/// The row's answer, or the VM's (`vm_general_decision`), observed and branched on: in line in
+/// every comparison row, as `finish_observed` is.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn resolve_observed<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -131,10 +136,10 @@ pub fn step_compare_equality_of<
     negate: bool,
 ) -> Step<S::Word, F::Control> {
     let answer =
-        nullish::refine_equality_instance::<S, F, STRICT, NEGATED>(stage, frame, operands, negate)
-            .or_else(|| {
-                equality::equality_instance::<S, F, STRICT, NEGATED>(stage, frame, operands)
-            });
+        match nullish::refine_equality_instance::<S, F, STRICT, NEGATED>(stage, frame, operands, negate) {
+            Some(holds) => Some(holds),
+            None => equality::equality_instance::<S, F, STRICT, NEGATED>(stage, frame, operands),
+        };
     let operator = equality_binary_operator(STRICT, NEGATED);
     resolve_observed(stage, frame, operands, answer, operator, negate)
 }
@@ -147,8 +152,10 @@ pub fn step_compare_value_equality_of<const NEGATED: bool, S: NumericStage, F: A
     negate: bool,
 ) -> Step<S::Word, F::Control> {
     let answer =
-        nullish::refine_equality_instance::<S, F, true, NEGATED>(stage, frame, operands, negate)
-            .or_else(|| equality::value_equality_instance::<S, F, NEGATED>(stage, frame, operands));
+        match nullish::refine_equality_instance::<S, F, true, NEGATED>(stage, frame, operands, negate) {
+            Some(holds) => Some(holds),
+            None => equality::value_equality_instance::<S, F, NEGATED>(stage, frame, operands),
+        };
     let operator = super::value_equality_operator(NEGATED);
     resolve_observed(stage, frame, operands, answer, operator, negate)
 }
