@@ -44,17 +44,17 @@ fn quench_layer_enable_jit() {
 }
 const _: quench_runtime::vm::layer_hooks::signatures::enable_jit = quench_layer_enable_jit;
 
-use crate::dispatch_fast::{LaneHandler, LaneHandlers, TABLE_ROW, TABLE_ROWS, lane_handlers, loop_rows};
+use crate::dispatch_fast::{LaneHandler, LaneHandlers, TABLE_ROW, TABLE_ROWS, lane_handlers};
 use quench_runtime::vm::engine_types::LoopRows;
 
 /// One opcode's lane handlers, by jump direction and accumulator field, as a static of its own
 /// (`lane_rows`): a binary links an opcode's handlers exactly when it names the opcode's row,
 /// which this crate instantiated, so naming it compiles nothing again.
-pub struct JitLaneRow(LaneHandlers, Option<LoopRows>);
+pub struct JitLaneRow(LaneHandlers);
 
 impl JitLaneRow {
     const fn of<const OP: u16>() -> Self {
-        Self(lane_handlers::<OP>(), loop_rows::<OP>())
+        Self(lane_handlers::<OP>())
     }
 }
 
@@ -77,6 +77,7 @@ macro_rules! lane_rows {
     };
     (@group $index:literal $($row:ident $offset:literal)*) => {
         $(pub static $row: JitLaneRow = JitLaneRow::of::<{ $index * TABLE_ROW + $offset }>();)*
+        $(#[cfg(test)] const _: () = crate::dispatch_fast::check_lane_projection::<{ $index * TABLE_ROW + $offset }>();)*
         pub(in super::super) const ROWS: LaneGroup = [$(Some(&$row)),*];
     };
 }
@@ -127,12 +128,12 @@ pub fn install_lane_fusion() {
 #[inline]
 pub(crate) fn loop_rows_in_lane(op: usize) -> Option<LoopRows> {
     let group = LANE_ROWS.get()?.get(op / usize::from(TABLE_ROW))?;
-    group[op % usize::from(TABLE_ROW)]?.1
+    group[op % usize::from(TABLE_ROW)]?.0.loop_rows()
 }
 
 /// The installed handler of opcode `op` for one key rule (`typed`), jump direction and accumulator field.
 #[inline]
 pub(crate) fn handler_in_lane(typed: bool, backward: bool, acc: u8, op: usize) -> Option<LaneHandler> {
     let group = LANE_ROWS.get()?.get(op / usize::from(TABLE_ROW))?;
-    group[op % usize::from(TABLE_ROW)]?.0[usize::from(typed)][usize::from(backward)][usize::from(acc)]
+    group[op % usize::from(TABLE_ROW)]?.0.select(typed, backward, acc)
 }

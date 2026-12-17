@@ -224,6 +224,18 @@ pub(crate) fn row_at_flag<const OP: u16, const FLAG: u8>(kind: RowKind) -> Optio
     row_at_flag_keyed::<OP, FLAG, false>(kind).or_else(|| row_at_flag_keyed::<OP, FLAG, true>(kind))
 }
 
+/// The accumulator projection shared by initial dispatch and subsequent flag rewrites.
+pub(crate) const fn accumulator_rows<const OP: u16, const FLAG: u8, const TYPED: bool>()
+-> [LaneRow; ACC_POSITIONS] {
+    [
+        lane_row!(generated_row; OP, ACC_NONE, FLAG, TYPED),
+        lane_row!(generated_row; OP, ACC_A, FLAG, TYPED),
+        lane_row!(generated_row; OP, ACC_B, FLAG, TYPED),
+        lane_row!(generated_row; OP, ACC_C, FLAG, TYPED),
+        lane_row!(generated_row; OP, ACC_PAIR, FLAG, TYPED),
+    ]
+}
+
 /// `row_at_flag` for one key rule (`TYPED`).
 fn row_at_flag_keyed<const OP: u16, const FLAG: u8, const TYPED: bool>(
     kind: RowKind,
@@ -237,13 +249,7 @@ fn row_at_flag_keyed<const OP: u16, const FLAG: u8, const TYPED: bool>(
             generated_row_kind::<OP, ACC_PAIR, FLAG_UNREAD, TYPED>(),
         ]
     };
-    let kept: [LaneRow; ACC_POSITIONS] = [
-        lane_row!(generated_row; OP, ACC_NONE, FLAG, TYPED),
-        lane_row!(generated_row; OP, ACC_A, FLAG, TYPED),
-        lane_row!(generated_row; OP, ACC_B, FLAG, TYPED),
-        lane_row!(generated_row; OP, ACC_C, FLAG, TYPED),
-        lane_row!(generated_row; OP, ACC_PAIR, FLAG, TYPED),
-    ];
+    let kept = accumulator_rows::<OP, FLAG, TYPED>();
     unread
         .iter()
         .position(|&unread_kind| unread_kind == kind)
