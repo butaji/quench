@@ -170,7 +170,7 @@ fn other_rows_are_left_alone() {
 }
 
 #[test]
-fn only_external_guards_can_keep_a_single_run_in_place() {
+fn near_guards_need_sorted_external_fields_to_stay_in_place() {
     let code = [&JE[..], &NO_FIELD, &[NOP], &HOLE_JMP].concat();
     let fields = [successor(2, EXIT0), successor(8, 0)];
     let mut buffer = Vec::new();
@@ -181,4 +181,37 @@ fn only_external_guards_can_keep_a_single_run_in_place() {
     assert!(!row.already_placed(&[fields[0], fields[0], fields[1]]));
     assert!(row.reorder(&fields).is_none());
     assert!(reorder(&code, &fields[1..]).is_some());
+}
+
+#[test]
+fn short_guards_must_land_on_a_local_instruction_without_patching() {
+    let mut buffer = Vec::new();
+    let fields = [successor(5, 0)];
+    let code = [&[JE_REL8, 2][..], &INC_EAX, &HOLE_JMP].concat();
+    let row = Decoded::read(&mut buffer, &code);
+    assert!(row.already_placed(&fields));
+    assert!(!row.already_placed(&[successor(1, EXIT0), fields[0]]));
+    for displacement in [1, 7] {
+        let code = [&[JE_REL8, displacement][..], &INC_EAX, &HOLE_JMP].concat();
+        assert!(!Decoded::read(&mut buffer, &code).already_placed(&fields));
+    }
+}
+
+#[test]
+fn alignment_padding_needs_encoder_normalization() {
+    let code = [&[JE_REL8, 3, 0x66, 0x66, NOP][..], &HOLE_JMP].concat();
+    let layout = reorder(&code, &[successor(6, 0)]).unwrap();
+    assert!(layout.code.len() < code.len());
+}
+
+#[test]
+fn short_branch_reach_accounts_for_all_widened_guards() {
+    let mut code = vec![JE_REL8, 0, JE_REL8, 0];
+    code.resize(i8::MAX as usize - 2 * REL32_BYTES - JMP_LEN, NOP);
+    code.extend(HOLE_JMP);
+    for expected in [true, false] {
+        let field = successor((code.len() - REL32_BYTES) as u16, 0);
+        assert_eq!(Decoded::read(&mut Vec::new(), &code).already_placed(&[field]), expected);
+        code.insert(0, NOP);
+    }
 }
