@@ -169,6 +169,18 @@ fn final_index_survives_replacement_before_the_write() {
 }
 
 #[cfg(feature = "jit")]
+#[test]
+fn indexed_transfer_preserves_dynamic_input() {
+    check_scalar_images(
+        "copy-cell",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_cell.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_cell.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_cell.wat"),
+        &[(&[], "0", "3\n"), (&["run"], "1", "5\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
 fn check_scalar_images(
     name: &str,
     js: &[u8],
@@ -253,6 +265,42 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
               if (t.n < 1073741824) r = 2 * t.n;
               console.log(r);";
     for (name, source, expected, required) in [
+        (
+            "reused-receiver.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_cell.js")
+                .replace("const b = {n: 10};\na[n] = n;", "a[n] = n;\nconst b = {n: 10};"),
+            ["3", "5"],
+            true,
+        ),
+        (
+            "reused-temporary.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_cell.lua")
+                .replace("[n]", "[1]"),
+            ["3", "5"],
+            true,
+        ),
+        (
+            "rebound-key.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_cell.lua")
+                .replace("b[n] =", "n = n + 1; b[n] ="),
+            ["nil", "nil"],
+            false,
+        ),
+        (
+            "changed-cell.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_cell.js")
+                .replace("b[n] =", "a[n] = 17; b[n] ="),
+            ["17", "17"],
+            false,
+        ),
+        (
+            "changed-source.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_cell.lua")
+                .replace("a[n] = n;", "a[n] = n; n = 7;")
+                .replace("a[n]", "a[1]"),
+            ["3", "5"],
+            false,
+        ),
         (
             "discarded-write.lua",
             include_str!("../../../quench-bench/primitives/cd/last_growth.lua")
