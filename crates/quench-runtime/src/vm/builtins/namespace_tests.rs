@@ -14,6 +14,7 @@ fn independent_builtin_namespaces_remain_unallocated_until_observed() {
         "WebAssembly",
         "Reflect",
         "Proxy",
+        "WeakSet",
         "WeakRef",
         "FinalizationRegistry",
         "DataView",

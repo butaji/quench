@@ -380,3 +380,55 @@ fn call_sites_survive_restore_before_and_after_first_use() {
         restored.execute_restored(&rebased).unwrap();
     }
 }
+
+#[test]
+fn lazy_constructor_families_preserve_independent_demand_across_restore() {
+    struct FamilyHost;
+    impl Host for FamilyHost {
+        fn profile(&self) -> quench_runtime::HostProfile {
+            quench_runtime::HostProfile::without_lane()
+        }
+        fn write_line(&mut self, _: &str) {}
+        fn clock_millis(&mut self) -> f64 {
+            0.0
+        }
+        fn initialize(ctx: &mut NativeContext<'_>) -> Result<(), RootedError> {
+            let global = ctx.global_root()?;
+            for name in ["WeakSet", "WeakRef", "Int32Array", "Int16Array"] {
+                assert!(ctx.is_pending_lazy_data_property_rooted(global, name)?, "{name}");
+            }
+            ctx.evaluate_script_rooted(
+                "globalThis.savedSet = WeakSet; globalThis.savedArray = Int32Array;",
+                "observe.js",
+            )?;
+            Self::resume(ctx)
+        }
+        fn resume(ctx: &mut NativeContext<'_>) -> Result<(), RootedError> {
+            let global = ctx.global_root()?;
+            for (name, pending) in [
+                ("WeakSet", false), ("WeakRef", true),
+                ("Int32Array", false), ("Int16Array", true),
+            ] {
+                assert_eq!(ctx.is_pending_lazy_data_property_rooted(global, name)?, pending, "{name}");
+            }
+            Ok(())
+        }
+    }
+
+    let program = Engine::specialize("0", "bootstrap.js").unwrap();
+    let mut builder = Runtime::new(FamilyHost);
+    builder.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+    let bytes = builder.build_snapshot(&program, |_, _| Ok(())).unwrap();
+    let source = r#"
+        const key = {};
+        if (savedSet !== WeakSet || savedArray !== Int32Array ||
+            !new savedSet([key]).has(key) || new WeakRef(key).deref() !== key ||
+            new Int16Array(3).byteLength !== 6 || new savedArray(3).byteLength !== 12)
+            throw Error("lost constructor family state");
+    "#;
+    let entry = Engine::specialize(source, "demand.js").unwrap();
+    let mut restored = Runtime::new(FamilyHost);
+    restored.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+    let rebased = restored.restore_snapshot(Rc::new(bytes), &entry, |_, _| Ok(())).unwrap();
+    restored.execute_restored(&rebased).unwrap();
+}

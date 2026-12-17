@@ -13,6 +13,32 @@ pub(in crate::vm) fn lazy_constructor_global(native: Native) -> Option<&'static 
     }
 }
 
+/// One ordered set of names drives both publication and first demand.
+/// Each member has an independent phase, but all share one realm initializer.
+pub(in crate::vm) trait LazyFamily: Sized {
+    const INITIALIZER: Native;
+
+    fn members() -> impl Iterator<Item = (&'static str, Self)>;
+
+    fn publish(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError> {
+        let global = vm.realm.globals;
+        let initializer = vm.native_in(Self::INITIALIZER, Value::NULL, Some(global));
+        vm.with_call_roots([initializer], |vm| {
+            for (name, _) in Self::members() {
+                vm.define_lazy_builtin_namespace(program, global, name, initializer)?;
+            }
+            Ok(())
+        })
+    }
+
+    fn demand(vm: &mut Vm, args: &[Value]) -> Result<(&'static str, Self), JsError> {
+        let atom = args.get(1).and_then(|&key| vm.string_key_atom(key));
+        Self::members()
+            .find(|(name, _)| atom.is_some() && atom == vm.lookup_atom(name))
+            .ok_or_else(|| JsError("lazy initializer names no family member".into()))
+    }
+}
+
 impl Vm {
     pub(in crate::vm) fn install_lazy_builtin_namespace(
         &mut self,
