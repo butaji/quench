@@ -11,11 +11,11 @@ pub(in crate::staged::abstract_program) struct Summary {
 }
 
 impl Calls {
-    pub(in crate::staged::abstract_program) fn summarize_update(&mut self, stage: &Abstract, set: &ProgramSet<'_>, id: usize, body: &Solved) {
+    pub(in crate::staged::abstract_program) fn summarize_update(&mut self, stage: &mut Abstract, set: &ProgramSet<'_>, id: usize, body: &Solved) {
         if !stage.closed() || set.programs().count() != 1 { return }
         let next = Summary {
             update: self.receiver_update(stage, set, body),
-            first: super::elements::FirstWrite::prove(stage, set, body),
+            first: super::elements::FirstWrite::prove(self, stage, set, body),
         };
         if self.updates[id] != next {
             self.updates[id] = next;

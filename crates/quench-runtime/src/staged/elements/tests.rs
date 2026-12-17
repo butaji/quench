@@ -379,6 +379,20 @@ fn array_with_room(first: Value) -> (crate::heap::Heap, Value, usize) {
 }
 
 #[test]
+fn live_reads_resolve_arrays_without_typed_records() {
+    use crate::staged::element_rows::ElementView;
+    let (heap, array, _) = array_with_room(Value::integer(9));
+    let mut stage = Concrete::reading(&heap);
+    let view = live_view(&mut stage, array.to_bits(), false, || panic!("unused directory"));
+    let Some(ElementView::Dense(view)) = view else { panic!("expected a dense read") };
+    assert_eq!(read_element(&mut stage, view, 0, ()), Some(Value::integer(9).to_bits()));
+    assert_eq!(read_element(&mut stage, view, 1, ()), None);
+    // A read proof must never authorize a write or an unrelated receiver.
+    assert!(live_view(&mut stage, array.to_bits(), true, || None).is_none());
+    assert!(live_view(&mut stage, Value::NULL.to_bits(), false, || None).is_none());
+}
+
+#[test]
 fn an_append_requires_extensibility_even_with_spare_room() {
     let (mut heap, array, capacity) = array_with_room(Value::TRUE);
     assert!(concrete_append_in_room(&mut heap, array, Value::FALSE));

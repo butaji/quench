@@ -150,8 +150,22 @@ impl super::reaching::Forward {
     fn replace(self, stage: &Abstract, readers: &mut Readers, pair: (&ResidualProgram, &Body<'_>),
         body: &mut Solved, at: (usize, usize)) -> Option<()> {
         let (program, source) = pair;
-        let store = self.store;
-        if let Some(path) = self.path {
+        let (store, path) = match self {
+            Self::Stored { store, path, .. } => (store, path),
+            Self::Indexed { site, write, value, effect, .. } => {
+                use crate::staged::abstract_objects::ELEMENTS;
+                let effect = effect?;
+                let row = body.before[at.1].as_mut()?;
+                if let Effect::Alias(src) = effect { row.slots[src.index()] = value; }
+                row.effect = Some(effect);
+                readers.retire_read(site, ELEMENTS, at);
+                if readers.observers(site, ELEMENTS).next().is_none() {
+                    body.before[write].as_mut()?.effect = Some(Effect::Virtual);
+                }
+                return Some(())
+            }
+        };
+        if let Some(path) = path {
             if !stage.typed_table(store.site) && body.exits.abrupt.is_some() { return None }
             let edits = path.retire(program, source, body, at.1)?;
             store.forward(stage, readers, pair, body, at)?;
