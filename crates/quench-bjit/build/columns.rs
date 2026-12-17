@@ -1,7 +1,7 @@
 //! One table format for populated libraries and metadata checks.
 use std::{
     fs,
-    io::{BufWriter, Write},
+    io::{self, BufWriter, Read, Seek, Write},
     path::Path,
 };
 
@@ -20,6 +20,66 @@ pub(super) struct Counts {
 
 pub(super) const COLUMNS: [&str; 4] = ["index", "names", "code", "relocs"];
 
+/// Match each buffered block against the previous generation. The file
+/// cursor advances over equal bytes without writing or changing its mtime.
+pub(super) struct Column {
+    file: fs::File,
+    remaining: u64,
+}
+
+pub(super) type Writer = BufWriter<Column>;
+
+impl Column {
+    const BLOCK: usize = 8 * 1024;
+
+    fn open(path: &Path) -> io::Result<Writer> {
+        let file = fs::File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(path)?;
+        let remaining = file.metadata()?.len();
+        Ok(BufWriter::with_capacity(Self::BLOCK, Self { file, remaining }))
+    }
+
+    fn finish(writer: Writer) -> io::Result<()> {
+        let Self { mut file, remaining } = writer.into_inner()?;
+        if remaining != 0 {
+            let end = file.stream_position()?;
+            file.set_len(end)?;
+        }
+        Ok(())
+    }
+}
+
+impl Write for Column {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.remaining == 0 {
+            return self.file.write(bytes);
+        }
+        let len = bytes.len().min(Self::BLOCK);
+        let block = &bytes[..len];
+        if len as u64 <= self.remaining {
+            let mut old = [0; Self::BLOCK];
+            self.file.read_exact(&mut old[..len])?;
+            self.remaining -= len as u64;
+            if old[..len] == *block {
+                return Ok(len);
+            }
+            self.file.seek_relative(-(len as i64))?;
+        } else {
+            self.remaining = 0;
+        }
+        self.file.write_all(block)?;
+        Ok(len)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
 /// Emit the binary columns and the size gate's report in a single traversal.
 pub(super) fn library_source<'a>(
     out: &Path,
@@ -27,18 +87,18 @@ pub(super) fn library_source<'a>(
     counts: Counts,
     names: impl Iterator<Item = &'a str>,
     emit: impl FnOnce(
-        &mut [BufWriter<fs::File>; COLUMNS.len()],
-        &mut BufWriter<fs::File>,
+        &mut [Writer; COLUMNS.len()],
+        &mut Writer,
     ) -> std::io::Result<()>,
 ) -> String {
     let column = |name| (name, out.join(format!("stencils_{table}_{name}.bin")));
     let parts = COLUMNS.map(column);
-    let writer = |path: &Path| BufWriter::new(fs::File::create(path).unwrap());
+    let writer = |path: &Path| Column::open(path).unwrap();
     let mut files = parts.each_ref().map(|(_, path)| writer(path));
     let mut sizes = writer(&out.join(format!("stencils_{table}_sizes.txt")));
     emit(&mut files, &mut sizes).unwrap();
-    for file in files.iter_mut().chain([&mut sizes]) {
-        file.flush().unwrap();
+    for file in files.into_iter().chain([sizes]) {
+        Column::finish(file).unwrap();
     }
     let parts = parts
         .map(|(name, file)| format!("{name}: include_bytes!({file:?})"))
@@ -60,7 +120,7 @@ pub(super) fn library_source<'a>(
 
 /// A target or metadata check without stencils needs only empty tables.
 pub(super) fn write_empty_table(out: &Path, table: &Path) {
-    fs::write(
+    super::build_write::write_if_changed(
         table,
         VARIANTS
             .map(|(name, _)| {
@@ -71,4 +131,34 @@ pub(super) fn write_empty_table(out: &Path, table: &Path) {
             .concat(),
     )
     .unwrap();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::UNIX_EPOCH;
+
+    #[test]
+    fn columns_preserve_equal_blocks_and_replace_changed_or_missing_bytes() {
+        let path = std::env::temp_dir().join(format!("quench-column-{}", std::process::id()));
+        let publish = |bytes: &[u8]| {
+            let mut output = Column::open(&path).unwrap();
+            output.write_all(bytes).unwrap();
+            Column::finish(output).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        };
+        let mut bytes = vec![1; Column::BLOCK * 3 + 1];
+        publish(&bytes);
+        fs::File::options().write(true).open(&path).unwrap().set_modified(UNIX_EPOCH).unwrap();
+        let stamp = || path.metadata().unwrap().modified().unwrap();
+        let unchanged = stamp();
+        publish(&bytes);
+        assert_eq!(stamp(), unchanged);
+        bytes[Column::BLOCK] = 0;
+        publish(&bytes);
+        publish(&bytes[..Column::BLOCK]);
+        publish(&bytes);
+        publish(&[]);
+        fs::remove_file(path).unwrap();
+    }
 }

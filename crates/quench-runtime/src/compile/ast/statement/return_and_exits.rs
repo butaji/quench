@@ -125,6 +125,10 @@ impl FunctionCompiler<'_, '_> {
                 self.current_source_position = previous;
                 self.emit_return_value(value);
             }
+            Expression::LogicalExpression(_) if <Self as crate::bytecode::ConditionCompiler<_>>::boolean_test(expression) => {
+                let value = self.boolean_register(expression);
+                self.emit_return_value(value);
+            }
             Expression::LogicalExpression(value) => self.return_logical(value),
             Expression::ConditionalExpression(value) => {
                 let alternate = self.condition(&value.test);

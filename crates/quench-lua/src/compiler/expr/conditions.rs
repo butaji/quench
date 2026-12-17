@@ -40,6 +40,13 @@ impl ConditionCompiler<Expr> for Compiler {
         }
     }
 
+    fn boolean_leaf(value: &Expr) -> bool {
+        matches!(
+            value,
+            Expr::Binary { op: BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge, .. }
+        )
+    }
+
     fn patch_test(&mut self, jump: Pc) {
         let code = &mut self.fn_mut().code;
         code.patch_jump(jump, code.pc());

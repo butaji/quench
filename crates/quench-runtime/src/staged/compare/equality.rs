@@ -103,6 +103,7 @@ pub(super) fn boolean_word<S: NumericStage, F: ArithFrame<S>>(
 
 /// Distinct objects may compare equal through a language hook.
 #[cfg(not(stencil_build))]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn primitive_pair<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -114,8 +115,10 @@ fn primitive_pair<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// A stored comparison consumes the same proof as a fused branch. Once
-/// the pair is unboxed, a failed proof must never retry on tagged words.
+/// the pair is unboxed, a failed proof must never retry on tagged words. In line: out of line, its
+/// `&mut` frame made every row that reaches it build the whole frame on the stack at entry.
 #[cfg(not(stencil_build))]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::staged) fn stored_equality<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
