@@ -67,7 +67,7 @@ pub fn compile_program(store: &Store, heap: &mut Heap, t: T, jit: bool) -> Resul
     let main_index = p.reserve();
     let mut scope = Scope::default();
     let body = p.expr(&mut scope, *main, true)?;
-    p.funcs[main_index as usize] = Some(Func { params: 0, captures: 0, slots: scope.slots, body, label: "main".into() });
+    p.funcs[main_index as usize] = Some(Func { params: 0, variadic: false, captures: 0, slots: scope.slots, body, label: "main".into() });
     let native = crate::residual::attach_native(jit, store, defs, &p.defs, &mut p.funcs)?;
     let funcs = p.funcs.into_iter().map(|f| f.ok_or("unprinted function")).collect::<Result<_, _>>()?;
     Ok(Program { funcs, main: main_index, constants: p.constants, native })
@@ -137,6 +137,10 @@ impl Printer<'_> {
     /// closure or continuation: such a call is printed inline.
     fn note_leaf(&mut self, name: Sym, f: T) {
         let Some(&[_, params, body]) = self.store.items(f) else { return };
+        // A variadic leaf takes its arguments as a list: it is called, not inlined.
+        if self.store.as_sym(params).is_some() {
+            return;
+        }
         let mut size = 0;
         if self.is_leaf_body(body, &mut size) {
             self.leaves.insert(name, (params, body));
@@ -303,20 +307,31 @@ fn mentions(store: &Store, t: T, x: T) -> bool {
 }
 
 impl Printer<'_> {
+    /// The parameter names of `params`, and whether they are variadic: a single symbol names the
+    /// list of all the arguments.
+    fn params(&self, params: T) -> Result<(Vec<Sym>, bool), String> {
+        if let Some(s) = self.store.as_sym(params) {
+            return Ok((vec![s], true));
+        }
+        let names = self.store.items(params).ok_or("fn params")?.iter().map(|&p| self.store.as_sym(p).ok_or("fn param".to_string())).collect::<Result<_, _>>()?;
+        Ok((names, false))
+    }
+
     /// A function of `params` and `body` over `captured` (slots of the enclosing scope, copied
     /// into the frame after the arguments when the closure is made).
     fn function(&mut self, params: T, body: T, captured: &[Sym]) -> Result<Func, String> {
-        let params = self.store.items(params).ok_or("fn params")?.to_vec();
+        let (names, variadic) = self.params(params)?;
+        let count = names.len();
         let mut sc = Scope::default();
-        for &p in &params {
-            sc.bind(self.store.as_sym(p).ok_or("fn param")?);
+        for s in names {
+            sc.bind(s);
         }
         for &s in captured {
             sc.bind(s);
         }
         let label = label(self.store, body);
         let body = self.expr(&mut sc, body, true)?;
-        Ok(Func { params: params.len(), captures: captured.len(), slots: sc.slots, body, label })
+        Ok(Func { params: count, variadic, captures: captured.len(), slots: sc.slots, body, label })
     }
 
     fn definition(&mut self, f: T) -> Result<Func, String> {
@@ -333,11 +348,12 @@ impl Printer<'_> {
         free_vars(self.store, body, sc, &mut captured);
         let index = self.reserve();
         let func = self.function(params, body, &captured)?;
+        let arity = func.arity();
         self.funcs[index as usize] = Some(func);
         let slots: Vec<usize> = captured.iter().filter_map(|&s| sc.slot(s)).collect();
         Ok(Box::new(move |_, st, base| {
             let values: Box<[Boxed]> = slots.iter().map(|&i| st.stack[base + i]).collect();
-            Ok(st.closure(index, values))
+            Ok(st.closure(index, arity, values))
         }))
     }
 

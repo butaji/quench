@@ -10,12 +10,15 @@
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use crate::kernel::{Fault, Machine};
+use crate::kernel::{self, Fault, Machine};
 use crate::term::Node;
 use crate::term::T;
 
 /// What a row returns: its value, or the fault it raised, both in the world's values.
 pub type Outcome<V> = Result<V, Fault<V>>;
+
+/// The arity of a function that takes its arguments as one list (`fn-arity` answers it).
+pub const VARIADIC: i64 = -1;
 
 pub trait Domain {
     /// A value: cheap to copy, and equal exactly when structurally equal.
@@ -56,6 +59,9 @@ pub trait Domain {
     }
     /// A function value: a closure or a kernel row.
     fn is_fn(&self, v: Self::Value) -> bool;
+    /// The number of fixed parameters of a function value, or `VARIADIC` for one that takes its
+    /// arguments as a list; `None` when `v` is not a function.
+    fn arity(&self, v: Self::Value) -> Option<i64>;
 
     // Cells: mutable arrays of values. A cell value is its address (an integer).
     /// A new cell of `n` nils.
@@ -82,6 +88,21 @@ impl Domain for Machine {
 
     fn is_fn(&self, v: T) -> bool {
         self.store.head(v).is_some_and(|s| matches!(self.store.name(s), "closure" | "prim"))
+    }
+
+    fn arity(&self, v: T) -> Option<i64> {
+        let parts = self.store.items(v)?;
+        match (self.store.head(v).map(|s| self.store.name(s)), parts) {
+            (Some("closure"), [_, params, ..]) => Some(match self.store.items(*params) {
+                Some(names) => names.len() as i64,
+                None => VARIADIC,
+            }),
+            (Some("prim"), [_, name]) => {
+                let s = self.store.as_sym(*name)?;
+                Some(kernel::lookup(&self.store, s)?.arity.map_or(VARIADIC, |n| n as i64))
+            }
+            _ => None,
+        }
     }
 
     fn int(&mut self, i: i64) -> T {

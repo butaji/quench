@@ -123,3 +123,23 @@
   (do (store! h 0 (fn (x) (let ((o (int? x))) (if o (int? x) 'other)))) ((load h 0) 5))))
 (check 'tag-or-twice (pe-count (pe-program '(let ((h (alloc 1)))
   (do (store! h 0 (fn (x) (let ((a (or (int? x) (f64? x))) (b (or (int? x) 0))) (list a b)))) (load h 0)))) 'int?) 1)
+
+; Variadic functions: a call's arguments are packed into one list, which specializes like any
+; value. Static arguments fold; dynamic ones stay residual; an escaping one is a residual fn
+; whose parameter receives the list.
+(check 'variadic-static-folds (pe-program '(let ((v (fn args (len args)))) (v 1 2 3))) '(do 3))
+(check 'variadic-zero-folds (pe-program '(let ((v (fn args (len args)))) (v))) '(do 0))
+(pe-law 'variadic-items-law '(let ((v (fn args (list (item args 1) (len args))))) (v 4 5 6)))
+(pe-law 'variadic-dyn-law (list 'let (list (list 'c pe-in)) '(let ((v (fn args (list (len args) (load c 0) (item args 1))))) (v 1 (load c 0) 3))))
+(check 'variadic-len-folds (pe-mentions? (pe-program (list 'let (list (list 'c pe-in)) '(let ((v (fn args (len args)))) (v 1 (load c 0))))) 'len) false)
+(pe-law 'variadic-zero-dyn-law (list 'let (list (list 'c pe-in)) '(let ((v (fn args (+ (len args) (load c 0))))) (+ (v) (v 4 4)))))
+(pe-law 'variadic-escape-law (list 'let (list (list 'c pe-in)) '(let ((cell (alloc 1))) (do (store! cell 0 (fn args (+ (len args) (load c 0)))) ((load cell 0) 1 2)))))
+(pe-law 'variadic-loop-law (list 'let (list (list 'c pe-in)) '(let ((mk (fn (self) (fn args (if (< (item args 0) (load c 0)) ((self self) (+ (item args 0) 1) (len args)) args))))) ((mk mk) 0 9))))
+
+; fn-arity: the parameter count, or -1 for a variadic function. The PE folds it when the closure
+; is static, and a dynamic closure's arity is folded too.
+(check 'fn-arity-static (pe-program '(let ((v (fn args 0)) (w (fn (a b) 0))) (list (fn-arity v) (fn-arity w) (fn-arity (fn (x) x)) (fn-arity +))))
+  '(do (quote (-1 2 1 2))))
+(check 'fn-arity-dyn-folds (pe-mentions? (pe-program (list 'let (list (list 'c pe-in)) '(let ((w (fn args (load c 0)))) (list (fn-arity w) (load c 0))))) 'fn-arity) false)
+(pe-law 'fn-arity-dyn-law (list 'let (list (list 'c pe-in)) '(let ((w (fn args (load c 0)))) (list (fn-arity w) (load c 0)))))
+(pe-law 'fn-arity-escape-law (list 'let (list (list 'c pe-in)) '(let ((cell (alloc 1)) (w (fn (a b) (load c 0)))) (do (store! cell 0 w) (fn-arity (load cell 0))))))

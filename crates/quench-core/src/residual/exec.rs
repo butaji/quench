@@ -13,7 +13,7 @@
 
 use smallvec::SmallVec;
 
-use crate::domain::Domain;
+use crate::domain::{Domain, VARIADIC};
 use crate::heap::Heap;
 use crate::kernel::Fault;
 use crate::repr::word::{Boxed, Shape};
@@ -60,13 +60,24 @@ impl Operand {
 }
 
 /// A printed function: `params` arguments, then `captures` captured values, then its locals.
+/// A variadic function (`(fn args body)`) takes any number of arguments, which `enter` packs
+/// into one list: then `params` is 1, the list.
 pub struct Func {
     pub params: usize,
+    pub variadic: bool,
     pub captures: usize,
     pub slots: usize,
     pub body: Node,
     /// The function's source, kept only when profiling (`QUENCH_CORE_PROFILE`).
     pub label: String,
+}
+
+impl Func {
+    /// The arity `fn-arity` reports: the fixed parameter count, or `VARIADIC`.
+    #[must_use]
+    pub fn arity(&self) -> i64 {
+        if self.variadic { VARIADIC } else { self.params as i64 }
+    }
 }
 
 pub struct Program {
@@ -112,9 +123,9 @@ impl State {
         self.nil
     }
 
-    /// A closure of `func` over `captured`.
-    pub fn closure(&mut self, func: u32, captured: Box<[Boxed]>) -> Boxed {
-        self.heap.new_closure(func, captured)
+    /// A closure of `func`, of `arity` parameters, over `captured`.
+    pub fn closure(&mut self, func: u32, arity: i64, captured: Box<[Boxed]>) -> Boxed {
+        self.heap.new_closure(func, arity, captured)
     }
 }
 
@@ -174,7 +185,12 @@ fn enter(prog: &Program, st: &mut State, callee: Callee, start: usize) -> Result
             _ => return Err(Flow::Fault(Fault::NotCallable(v))),
         },
     };
-    if st.stack.len() - start != prog.funcs[func as usize].params {
+    let f = &prog.funcs[func as usize];
+    if f.variadic {
+        let all: Vec<Boxed> = st.stack.drain(start..).collect();
+        let list = st.heap.list(&all);
+        st.stack.push(list);
+    } else if st.stack.len() - start != f.params {
         return Err(Flow::Fault(Fault::Arity("closure")));
     }
     if let Some(c) = closure {

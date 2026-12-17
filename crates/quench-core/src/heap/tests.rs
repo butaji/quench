@@ -207,9 +207,9 @@ fn a_closure_keeps_its_captured_values_and_a_dead_one_is_freed() {
     let mut h = Heap::new();
     let a = h.int(3);
     let captured = h.list(&[a, a]);
-    let kept = h.new_closure(0, Box::new([captured]));
+    let kept = h.new_closure(0, 1, Box::new([captured]));
     let dead_capture = h.list(&[a]);
-    let _dead = h.new_closure(1, Box::new([dead_capture]));
+    let _dead = h.new_closure(1, 1, Box::new([dead_capture]));
     collect(&mut h, &[kept]);
     assert_eq!(live_tuples(&h), 1, "only the captured tuple of the kept closure survives");
     let Shape::Func(c) = kept.shape() else { panic!("a closure word") };

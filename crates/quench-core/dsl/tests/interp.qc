@@ -75,3 +75,11 @@
   (eval '(do (define emit (fn (x) (shift k (list x (k 0))))) (reset (+ 5 (emit 1))))))
 (check 'reset-in-function (interp '(do (define h (fn (x) (reset (+ x (shift k (k x)))))) (h 4)) ())
   (eval '(do (define h (fn (x) (reset (+ x (shift k (k x)))))) (h 4))))
+
+; Variadic functions: a single parameter takes the list of all the arguments.
+(check 'variadic-zero (interp '((fn args (len args))) ()) (eval '((fn args (len args)))))
+(check 'variadic-one (interp '((fn args (item args 0)) 7) ()) (eval '((fn args (item args 0)) 7)))
+(check 'variadic-three (interp '((fn args (list (len args) (item args 2))) 1 2 3) ()) (eval '((fn args (list (len args) (item args 2))) 1 2 3)))
+(check 'variadic-bound (interp '(let ((f (fn args args))) (f 1 2 3)) ()) (eval '(let ((f (fn args args))) (f 1 2 3))))
+(check 'variadic-capture (interp '(let ((mk (fn (n) (fn args (cons n args))))) ((mk 5) 6 7)) ())
+  (eval '(let ((mk (fn (n) (fn args (cons n args))))) ((mk 5) 6 7))))

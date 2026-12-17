@@ -190,12 +190,22 @@
 ; A closure that escapes into residual code becomes a residual fn whose parameters are dynamic.
 (define pe-lift (fn (pv blk)
   (let ((params (item pv 1)) (body (item pv 2)) (env (item pv 3))
-        (names (map (fn (p) (pe-gensym "p")) params))
+        (names (pe-lift-names params))
         (escaped (map (fn (v) (pe-escape-var! blk v)) (fold (fn (acc b) (concat acc (pe-dyns (item b 1)))) () env)))
         (inner (pe-block))
-        (env2 (pe-bind-all params (map (fn (n) (pe-d n 'any)) names) env))
+        (env2 (pe-bind-all (pe-formals params) (pe-lift-values params names) env))
         (result (pe body env2 inner)))
     (list 'fn names (pe-close inner (pe-residual result inner))))))
+; A variadic closure lifts to a residual fn whose one parameter receives the list of arguments.
+(define pe-lift-names (fn (params)
+  (if (sym? params) (pe-gensym "p") (map (fn (p) (pe-gensym "p")) params))))
+(define pe-lift-values (fn (params names)
+  (if (sym? params) (list (pe-d names 'list)) (map (fn (n) (pe-d n 'any)) names))))
+
+; A variadic closure's parameter list is one formal, bound to the list of all its arguments:
+; pe-formals gives the formals to bind, and pe-pack packs a call's arguments to match them.
+(define pe-formals (fn (params) (if (sym? params) (list params) params)))
+(define pe-pack (fn (params args) (if (sym? params) (list (pe-make-list args)) args)))
 
 (define pe-bind-all (fn (names pvs env)
   (if (nil? names) env
@@ -307,11 +317,11 @@
     (pe-apply pf args blk))))
 
 (define pe-apply (fn (pf args blk)
-  (if (pe-closure? pf) (pe-call pf (item pf 1) (item pf 2) (item pf 3) args blk)
+  (if (pe-closure? pf) (pe-call-closure pf (item pf 1) (item pf 2) (item pf 3) args blk)
   (if (pe-dynamic? pf) (pe-emit-call (item pf 1) args blk 'any)
   (let ((f (pe-value pf)))
     (if (eq (first f) 'prim) (pe-prim (item f 1) args blk)
-    (if (eq (first f) 'closure) (pe-call pf (item f 1) (item f 2) (pe-env-of (item f 3)) args blk)
+    (if (eq (first f) 'closure) (pe-call-closure pf (item f 1) (item f 2) (pe-env-of (item f 3)) args blk)
     (pe-emit-call (pe-quote f) args blk 'any))))))))
 
 (define pe-emit-call (fn (fx args blk ty)
@@ -321,13 +331,21 @@
 (define pe-env-of (fn (env) (map (fn (pair) (list (item pair 0) (pe-s (item pair 1)))) env)))
 
 ; ---- primitives: pure with static arguments fold; type tests fold on known types --------
+; fn-arity of a closure made during specialization is known: its parameter count.
+(define pe-arity-op (fn (name args)
+  (if (and (eq name 'fn-arity) (and (eq (len args) 1) (pe-closure? (first args))))
+    (list (pe-s (pe-arity-of (item (first args) 1))))
+    ())))
+(define pe-arity-of (fn (params) (if (sym? params) -1 (len params))))
 (define pe-prim (fn (name args blk)
+  (let ((arity (pe-arity-op name args)))
+  (if (not (nil? arity)) (first arity)
   (let ((shaped (pe-list-op name args)))
     (if (not (nil? shaped)) (first shaped)
       (let ((mem (pe-memory name args blk)))
         (if (not (nil? mem)) (first mem)
           (let ((tag (pe-tag-test name args blk)))
-            (if (not (nil? tag)) (first tag) (pe-prim-row name args blk)))))))))
+            (if (not (nil? tag)) (first tag) (pe-prim-row name args blk)))))))))))
 
 ; A tag test on a dynamic variable: folded when the variable's type is known, else emitted once
 ; per block and reused by every later test of the same variable.
@@ -430,6 +448,8 @@
 (store! pe-active 0 ())
 (define pe-fn-key (fn (pf) (term-id (pe-skel pf))))
 
+(define pe-call-closure (fn (pf params body env args blk)
+  (pe-call pf (pe-formals params) body env (pe-pack params args) blk)))
 (define pe-call (fn (pf params body env args blk)
   (let ((active (assoc (pe-fn-key pf) (load pe-active 0))) (budget (load pe-state 3)))
     (if (and (nil? active) (or (< 0 budget) (and (pe-small? body) (pe-foldable? args))))
@@ -509,8 +529,8 @@
 ; Enters a closure's body with its parameters bound (no unfold budget spent).
 (define pe-enter (fn (pf args blk)
   (if (pe-closure? pf)
-    (pe (item pf 2) (pe-bind-all (item pf 1) args (item pf 3)) blk)
+    (pe (item pf 2) (pe-bind-all (pe-formals (item pf 1)) args (item pf 3)) blk)
     (let ((f (pe-value pf)))
-      (pe (item f 2) (pe-bind-all (item f 1) args (pe-env-of (item f 3))) blk)))))
+      (pe (item f 2) (pe-bind-all (pe-formals (item f 1)) args (pe-env-of (item f 3))) blk)))))
 
 (define pe-program (fn (e) (pe-program-with e () ())))
