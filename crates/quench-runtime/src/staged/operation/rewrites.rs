@@ -83,6 +83,18 @@ impl<W, P> Operation<W, P> {
     pub fn specialized(self, effect: Option<crate::staged::abstract_frame::Effect>) -> Self {
         use crate::staged::abstract_frame::Effect;
         match (self, effect) {
+            // Retain the branch polarity and operands. Only the equality
+            // hook disappears, so both forms reuse strict equality.
+            (Self::CompareJump { comparison: Comparison::ValueEquality { negated }, left, right, negate },
+             Some(Effect::TableIdentity)) => Self::CompareJump {
+                comparison: Comparison::Equality { strict: true, negated }, left, right, negate,
+            },
+            (op @ Self::Binary { destination, left, right, operator }, Some(Effect::TableIdentity)) => {
+                let Comparison::ValueEquality { negated } = Comparison::of_operator(operator) else {
+                    return op;
+                };
+                Self::Equality { destination, left, right, strict: true, negated }
+            }
             (Self::LoadLocalPlain { destination, slot }, Some(Effect::Environment { write: false, .. })) => {
                 Self::LoadEnvLocal { destination, slot }
             }

@@ -8,7 +8,7 @@ use quench_edge::{Proven, SlotClass, class_of};
 /// The referent of `values[index]` where the caller passed `referents`: the heap names the
 /// referents of a slice only when some value is a direct object, and an empty slice means every
 /// referent is `Unseen`.
-pub(super) fn referent_at(referents: &[Referent], index: usize) -> Referent {
+pub(crate) fn referent_at(referents: &[Referent], index: usize) -> Referent {
     referents.get(index).copied().unwrap_or(Referent::Unseen)
 }
 

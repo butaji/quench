@@ -232,3 +232,25 @@ fn decommitted_large_runs_stay_marked_and_small_coalesced_runs_return_to_buckets
             .all(|run| run.decommitted && run.start < sep.raw())
     );
 }
+
+#[test]
+fn alloc_from_large_carves_in_place_keeping_warm_order() {
+    let mut arena = SideArena::<u64>::default();
+    let _sentinel = arena.alloc(2).unwrap();
+    let cold = arena.alloc(64 * 1024).unwrap();
+    let _sep = arena.alloc(1).unwrap();
+    let warm = arena.alloc(8 * 1024).unwrap();
+    let _tail = arena.alloc(1).unwrap();
+    arena.release(cold, 64 * 1024);
+    arena.release(warm, 8 * 1024);
+    arena.return_free_pages(1 + 2);
+    assert!(arena.has_large.get());
+    assert_eq!(arena.alloc(4 * 1024).unwrap().raw(), warm.raw());
+    let cold_take = arena.alloc(16 * 1024).unwrap();
+    assert_eq!(cold_take.raw(), cold.raw());
+    assert_eq!(arena.alloc(4 * 1024).unwrap().raw(), warm.raw() + 4 * 1024);
+    assert_eq!(arena.alloc(32 * 1024).unwrap().raw(), cold.raw() + 16 * 1024);
+    assert_eq!(arena.alloc(16 * 1024).unwrap().raw(), cold.raw() + 48 * 1024);
+    assert!(!arena.has_large.get());
+    assert!(arena.free_large.borrow().is_empty());
+}

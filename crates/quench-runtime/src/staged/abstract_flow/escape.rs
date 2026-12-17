@@ -50,7 +50,7 @@ fn call_throws(effect: Option<Effect>) -> CallThrows {
         Effect::ReturnWindow { .. } => CallThrows::Normal,
         Effect::Virtual | Effect::TakeFirst(_) | Effect::Literal(_) => CallThrows::Normal,
         Effect::Callee(_) | Effect::Direct(_) => CallThrows::Callee,
-        Effect::TimeRecord(_) | Effect::Align(_) | Effect::Trips(_) | Effect::Branch(_) | Effect::Predicate(_) => {
+        Effect::TimeRecord(_) | Effect::Align(_) | Effect::Trips(_) | Effect::Branch(_) | Effect::TableIdentity | Effect::Predicate(_) => {
             CallThrows::Any
         }
         Effect::Call(..) | Effect::SuperCall(_) | Effect::Super(_) | Effect::SuperError(_) => CallThrows::Any,

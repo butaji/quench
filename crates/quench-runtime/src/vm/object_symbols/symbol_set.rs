@@ -150,7 +150,7 @@ impl Vm {
             Some(SymbolWriteStep::Add { prototype, target }) if data.proto() == prototype => {
                 let before = self.prototype_mutations_before_add();
                 self.heap.property_add(object, value, target);
-                self.sync_prototype_nil_invalidation(PropertyKey::symbol(key), before);
+                self.sync_prototype_nil_invalidation(&[PropertyKey::symbol(key)], before);
             }
             _ => return false,
         }

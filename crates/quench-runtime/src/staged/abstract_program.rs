@@ -444,17 +444,13 @@ pub fn project_with<R: Reduction>(
     payload::replace(stage, &set, &mut solution);
     predicates::reduce(stage, program, context, &mut solution);
     let Solution {
-        mut solved, bodies, ..
+        mut solved, bodies, entry, ..
     } = solution.placed(stage, &set);
     views::scalarize(stage, &set, &mut solved);
     limits::resolve(program, &bodies, &mut solved);
     scalarize::literal_arguments(stage, &set, &mut solved);
     scalarize::time_values(stage, &set, &mut solved);
-    stage.scalar_calls =
-        stage.bare.is_some() && !stage.escaped() && scalarize::scalar_calls(&solved);
-    if stage.scalar_calls {
-        scalarize::return_windows(&mut solved);
-    }
+    scalarize::counts::resolve(stage, program, entry, &mut solved);
     solved
 }
 

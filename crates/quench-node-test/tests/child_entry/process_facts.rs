@@ -6,6 +6,7 @@ use std::os::unix::process::CommandExt;
 
 #[cfg(unix)]
 regression!(local_socket_transport_exchanges_raw_bytes_with_an_external_process_and_unlinks_listener);
+regression!(performance_lazy_interfaces);
 regression!(native_performance_queries_preserve_identity_order_coercion_and_errors);
 regression!(native_buffer_constructor_deprecation_follows_original_vm_filenames_and_process_flags);
 
