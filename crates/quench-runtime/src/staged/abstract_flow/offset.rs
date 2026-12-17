@@ -74,17 +74,25 @@ impl Flow<'_> {
 
     pub(super) fn offset_branch(&self, pc: usize, frame: &AbstractFrame) -> Option<bool> {
         let test = self.code[pc];
+        // Open solves keep operand facts only. Both origin walks need full snapshots.
+        self.before.get(pc)?.as_ref()?;
         if test.op() != Op::JumpBinaryFalse || frame.effect.is_some() || self.blocks.leaders.contains(pc)
             || pc <= self.entry.at.1 as usize { return None }
         let Operation::CompareJump { comparison: Comparison::Relation { relation, .. }, left, right, negate } =
             Operation::<(), ()>::decode(test, self.context)? else { return None };
         let (left, right) = (left.register_index()?, right.register_index()?);
-        let dst = self.code[pc - 1].defined_register()?;
-        if !frame.slot(dst).ty.is_int32() { return None }
+        let last = self.code[pc - 1];
+        let dst = last.defined_register()?;
+        let other = if left == dst { right } else if right == dst { left } else { return None };
         let zero = IntRange::singleton(0);
-        let (a, b) = if left == dst { (self.offset_input(pc, left, right)?, zero) }
-            else if right == dst { (zero, self.offset_input(pc, right, left)?) }
-            else { return None };
+        let (value, offset) = if last.op() == Op::GetField
+            && let Some((start, base)) = self.projected_limit(pc - 1, other) {
+            (other, self.offset_input(start, other, base)?)
+        } else {
+            (dst, self.offset_input(pc, dst, other)?)
+        };
+        if !frame.slot(value).ty.is_int32() { return None }
+        let (a, b) = if left == value { (offset, zero) } else { (zero, offset) };
         let answer: AbstractCond = relation.apply(&mut Intervals, a, b);
         Some(answer.known()? ^ negate)
     }

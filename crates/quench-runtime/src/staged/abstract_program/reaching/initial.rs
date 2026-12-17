@@ -28,6 +28,10 @@ impl Reaching {
                 }
                 if ins.written_registers().any(|r| r == make.register_a()) { return None }
                 if at == start + 1 && Store::literal_scalar(stage, at, code, rows).is_some() { continue }
+                if ins.op() == Op::GetField {
+                    untouched(stage, at, ins, before, make.register_a())?;
+                    continue
+                }
                 crate::staged::abstract_flow::IntegerArithmetic::read(ins, before, context)?;
             }
             return Some((dst, store.value))

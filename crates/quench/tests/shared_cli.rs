@@ -278,6 +278,18 @@ fn copy_guard_recovers_counter_from_private_owner() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn growth_compares_stored_counter_and_nested_capacity() {
+    check_scalar_images(
+        "copy-limit-guard",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_limit_guard.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_limit_guard.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_limit_guard.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn copied_buffer_survives_rebinding_at_the_dynamic_limit() {
     check_scalar_images(
         "copy-growth",
