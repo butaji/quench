@@ -2,7 +2,7 @@
 
 use super::*;
 use std::collections::hash_map::Entry;
-use std::io::{BufWriter, Write};
+use std::io::Write;
 
 /// The rows of one shard's object as (name, table entry), each checked, laid out hot part first where the
 /// target's layout pass handles the row (`layout`), with what `checks` counted.
@@ -79,7 +79,7 @@ impl TableRow {
     /// Match the field order and width of the runtime index.
     fn write_index(
         &self,
-        index: &mut BufWriter<fs::File>,
+        index: &mut columns::Writer,
         name: &str,
         name_len: usize,
         start: usize,
@@ -103,7 +103,7 @@ impl TableRow {
     }
 
     /// The relocation column uses the little-endian layout read by RawLibrary.
-    fn write_relocs(&self, out: &mut BufWriter<fs::File>) -> std::io::Result<()> {
+    fn write_relocs(&self, out: &mut columns::Writer) -> std::io::Result<()> {
         for &(offset, class, index, addend) in &self.relocs {
             let [lo, hi] = offset.to_le_bytes();
             let [a, b, c, d] = addend.to_le_bytes();
@@ -117,8 +117,8 @@ impl TableRow {
 /// distinct code slice occupies space in the code column.
 pub(super) fn write_rows(
     rows: &[NamedRow<'_>],
-    [index, names, code, relocs]: &mut [BufWriter<fs::File>; columns::COLUMNS.len()],
-    sizes: &mut BufWriter<fs::File>,
+    [index, names, code, relocs]: &mut [columns::Writer; columns::COLUMNS.len()],
+    sizes: &mut columns::Writer,
 ) -> std::io::Result<()> {
     let mut placed = rustc_hash::FxHashMap::default();
     placed.reserve(rows.len());
