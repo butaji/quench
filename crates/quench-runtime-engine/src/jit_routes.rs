@@ -6,6 +6,7 @@
 //! (`install_all_lane_rows`).
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use quench_runtime::vm::layer_hooks::Linked;
 
 pub(crate) use crate::compiled::jit_route_table::{JIT, JitRoutes, jit};
 
@@ -17,7 +18,7 @@ pub(crate) type LaneFusion = fn(
     bool,
 ) -> Vec<(usize, usize)>;
 
-static LANE_FUSION: std::sync::OnceLock<LaneFusion> = std::sync::OnceLock::new();
+static LANE_FUSION: Linked<LaneFusion> = Linked::unlinked();
 
 /// The lane's fusion pass, or `None` when built or initialized without lane rows.
 #[inline]
@@ -34,12 +35,13 @@ fn quench_layer_enable_jit() {
     }
     #[cfg(feature = "jit")]
     {
-        JIT.get_or_init(|| JitRoutes {
+        static TABLE: JitRoutes = JitRoutes {
             lane: crate::dispatch_fast::jit_lane_body,
             region: crate::compiled::loop_pending,
             wasm: <quench_runtime::vm::Vm as crate::compiled::WasmCompileVm>::compile_wasm_program,
             regexp: crate::regexp_native::enable_compiler,
-        });
+        };
+        JIT.install(&TABLE);
     }
 }
 const _: quench_runtime::vm::layer_hooks::signatures::enable_jit = quench_layer_enable_jit;
@@ -62,12 +64,12 @@ macro_rules! lane_rows {
 #[cfg(feature = "lane")]
 quench_runtime::project_opcodes!(lane_rows);
 
-static LANE_ROWS: std::sync::OnceLock<&'static LaneRows> = std::sync::OnceLock::new();
+static LANE_ROWS: Linked<LaneRows> = Linked::unlinked();
 
 /// Installs every opcode's lane handlers; the first installation holds.
 pub fn install_all_lane_rows() {
     #[cfg(feature = "lane")]
-    let _ = LANE_ROWS.set(&ALL_LANE_ROWS);
+    LANE_ROWS.install(&ALL_LANE_ROWS);
 }
 
 /// Installs the lane's superinstruction fusion pass (`fuse_chains`, `fuse_rows`); the first
@@ -75,12 +77,14 @@ pub fn install_all_lane_rows() {
 /// view).
 pub fn install_lane_fusion() {
     #[cfg(feature = "lane")]
-    let _ = LANE_FUSION.set(|records, decoded, live, loop_sites, raw_results| {
+    static FUSE: LaneFusion = |records, decoded, live, loop_sites, raw_results| {
         use crate::dispatch_fast::lane_frame::{fuse_chains, fuse_rows};
         let mut fused = fuse_chains(records, decoded, live, raw_results);
         fused.extend(fuse_rows(records, decoded, live, loop_sites, raw_results));
         fused
-    });
+    };
+    #[cfg(feature = "lane")]
+    LANE_FUSION.install(&FUSE);
 }
 
 /// The loop-site rows of opcode `op`'s backward jump (`loop_rows`): `None` for an opcode no loop site can hold.

@@ -429,6 +429,191 @@ fn observe_owner_counter_after_empty_storage_guard() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn nested_entry_uses_its_settled_frame_and_preserves_early_reads() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("nested-entry");
+    std::fs::create_dir_all(&root).unwrap();
+    let file = root.join("lookup.cjs");
+    let image = root.join("lookup");
+    std::fs::write(
+        &file,
+        r#"const modules = {}, loaded = {};
+           function lookup(name) {
+               const owner = {exports: {}};
+               modules[name](owner, owner.exports);
+               return owner.exports.x;
+           }
+           modules.cd = function(owner, child) { child.x = 24; };
+           console.log(lookup('cd'));"#,
+    )
+    .unwrap();
+    let built = aot_compile::compile_experiment(&file, &image);
+    assert!(built.status.success(), "{built:?}");
+    for out in [invoke(&file, None, &[]), Command::new(&image).output().unwrap()] {
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"24\n");
+    }
+
+    let early = root.join("early.cjs");
+    let image = root.join("early");
+    std::fs::write(
+        &early,
+        "function read() { return value; } console.log(read()); const value = 24;",
+    )
+    .unwrap();
+    let out = invoke(&early, None, &[]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("ReferenceError"));
+    let built = aot_compile::compile_experiment(&early, &image);
+    if built.status.success() {
+        let out = Command::new(&image).output().unwrap();
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("ReferenceError"));
+    } else {
+        assert!(built.stderr.starts_with(b"refused:"), "{built:?}");
+    }
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn membership_tracks_presence_independently_of_value() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("membership");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+    let cases = [
+        ("undefined.js", "const o={x:undefined};", ["1", "1"], true),
+        (
+            "conditional.js",
+            "const o={}; if(process.argv[2]) o.x=1;",
+            ["0", "1"],
+            false,
+        ),
+        (
+            "prototype.js",
+            "const o={}; Object.prototype.x=1;",
+            ["1", "1"],
+            false,
+        ),
+        (
+            "deleted.js",
+            "const o={x:1}; delete o.x;",
+            ["0", "0"],
+            false,
+        ),
+    ];
+    check_source_images(
+        &root,
+        cases.map(|(name, setup, expected, required)| {
+            let source = format!("{setup} console.log('x' in o ? 1 : 0);");
+            (name, source, expected, required)
+        }),
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn membership_order_requires_a_single_entry_and_no_earlier_write() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("membership-order");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+    check_source_images(
+        &root,
+        [
+            (
+                "before-both.js",
+                "const o={}; const n='x' in o ? 24 : 26; o.x=1; o.x=2; console.log(n);"
+                    .to_owned(),
+                ["26", "26"],
+                true,
+            ),
+            (
+                "between.js",
+                "const o={}; o.x=1; const n='x' in o ? 24 : 26; o.x=2; console.log(n);"
+                    .to_owned(),
+                ["24", "24"],
+                false,
+            ),
+            (
+                "other-body.js",
+                "const o={}; function g(){o.x=1;} if(process.argv[2])g();
+                 const n='x' in o ? 24 : 26; o.x=1; o.x=2; console.log(n);"
+                    .to_owned(),
+                ["26", "24"],
+                false,
+            ),
+            (
+                "earlier-alias.js",
+                "const o={}, a=o; if(process.argv[2]) a.x=1;
+                 const n='x' in o ? 24 : 26; o.x=1; console.log(n);"
+                    .to_owned(),
+                ["26", "24"],
+                false,
+            ),
+            (
+                "second-call.js",
+                "const o={}; function f(v){if(!('x' in o))o.x=v; return o.x;}
+                 f(24); console.log(f(26));"
+                    .to_owned(),
+                ["24", "24"],
+                false,
+            ),
+            (
+                "backedge.js",
+                "const o={}; let n=0;
+                 for(let i=0;i<2;i++){if('x' in o)n++; o.x=1;} console.log(n);"
+                    .to_owned(),
+                ["1", "1"],
+                false,
+            ),
+            (
+                "builtin.js",
+                "const o={}; const n='toString' in o ? 24 : 26;
+                 o.toString=1; console.log(n);"
+                    .to_owned(),
+                ["24", "24"],
+                false,
+            ),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn cache_publication_surrounds_child_initialization() {
+    check_scalar_images(
+        "cache-publish",
+        include_bytes!("../../../quench-bench/primitives/cd/cache_publish.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/cache_publish.lua"),
+        include_str!("../../../quench-bench/primitives/cd/cache_publish.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn single_entry_read_precedes_cache_insert() {
+    check_scalar_images(
+        "cache-insert",
+        include_bytes!("../../../quench-bench/primitives/cd/cache_insert.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/cache_insert.lua"),
+        include_str!("../../../quench-bench/primitives/cd/cache_insert.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn private_record_membership_distinguishes_hit_and_miss() {
+    check_scalar_images(
+        "cache-membership",
+        include_bytes!("../../../quench-bench/primitives/cd/cache_membership.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/cache_membership.lua"),
+        include_str!("../../../quench-bench/primitives/cd/cache_membership.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn callee_initializes_empty_child_through_alias() {
     check_scalar_images(
         "init-child",
@@ -1066,7 +1251,7 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
               let r = 1;
               if (t.n < 1073741824) r = 2 * t.n;
               console.log(r);";
-    for (name, source, expected, required) in [
+    let cases = [
         (
             "changed-capacity.lua",
             include_str!("../../../quench-bench/primitives/cd/copy_capacity.lua")
@@ -2417,13 +2602,21 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             ["2147483648", "1"],
             false,
         ),
-    ] {
+    ];
+    check_source_images(&root, cases);
+}
+
+#[cfg(feature = "jit")]
+fn check_source_images(
+    root: &Path,
+    cases: impl IntoIterator<Item = (&'static str, String, [&'static str; 2], bool)>,
+) {
+    for (name, source, expected, required) in cases {
         let file = root.join(name);
         let image = root.join(format!("{name}.bin"));
         std::fs::write(&file, source).unwrap();
         let built = aot_compile::compile_experiment(&file, &image);
-        // A future wider integer representation may admit the overflow
-        // cases. Today only an explicit refusal is safe in lieu of an image.
+        // Optional cases may gain a proof later. Until then require explicit refusal.
         if !built.status.success() {
             assert!(
                 !required && built.stderr.starts_with(b"refused:"),

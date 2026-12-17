@@ -268,7 +268,7 @@ impl AbstractFrame {
                 Binding::Slot { .. } | Binding::Name(_) => self.stored.contains(&Stored::Captured(binding)),
             }
         };
-        // The weak store includes future writes. Before the sole writer
+        // The weak store includes future writes. Before the first write
         // a fresh slot can hold only its language-defined initial value.
         if !stage.bindings_escaped()
             && stage.bindings().scopes.initial(binding) == Initial::Undefined
