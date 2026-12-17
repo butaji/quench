@@ -6,7 +6,7 @@ use super::allocated::Emitted;
 use super::fields::ElementPlans;
 use super::{Definer, Signature};
 use quench_facts::thrown::Thrown;
-use quench_layers::engine::closed::{
+use crate::engine::closed::{
     AllocatedRecord, Answer, Argument, CallPlan, ClosedPlans, ClosedProofs, DirectCall, FieldAt,
     LiteralField, Made, Receiving, StoreAt,
 };

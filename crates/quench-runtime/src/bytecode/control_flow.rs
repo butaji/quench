@@ -233,6 +233,15 @@ pub enum ControlEdge {
     Handler,
 }
 
+impl ControlEdge {
+    /// Only the prefix through the last handler needs labels. All remaining
+    /// targets are ordinary edges, including every edge of a handler-free body.
+    #[inline]
+    pub(crate) fn at(labels: &[Self], index: usize) -> Self {
+        labels.get(index).copied().unwrap_or(Self::Normal)
+    }
+}
+
 impl super::Handler {
     /// Visits each of the ascending `pcs` with the indices of the handlers covering it, in table
     /// order. One sweep over the handlers in order of their starts, so a function with many try
@@ -263,15 +272,6 @@ impl super::Handler {
     }
 }
 
-/// The successors a handler covering an instruction adds: its target, and the return
-/// target a `finally` resumes.
-fn handler_successors(handler: &super::Handler, successor: &mut impl FnMut(usize, ControlEdge)) {
-    successor(handler.target as usize, ControlEdge::Handler);
-    if let Some(target) = handler.return_target {
-        successor(target as usize, ControlEdge::Handler);
-    }
-}
-
 /// Every instruction's successors, normally or through a handler covering it, listed once
 /// for a pass over the whole function (`Handler::for_each_covering`). `pc + 1` stands for the
 /// function's end after its last instruction.
@@ -286,28 +286,21 @@ pub struct Successors {
 impl Successors {
     pub(crate) fn of(function: &Function, instructions: &[WideInstruction]) -> Self {
         let mut table = Self::default();
-        table.fill(function, instructions.len(), |pc| instructions[pc]);
+        table.fill(&function.handlers, instructions.len(), |pc| instructions[pc]);
         table
     }
 
     /// The successors of a body with no handlers: its ordinary edges only.
     pub(crate) fn plain(instructions: &[WideInstruction]) -> Self {
         let mut table = Self::default();
-        for (pc, instruction) in instructions.iter().enumerate() {
-            table.starts.push(pc_index(table.targets.len()));
-            for_each_instruction_successor(pc, *instruction, |target| {
-                table.targets.push(pc_index(target));
-                table.edges.push(ControlEdge::Normal);
-            });
-        }
-        table.starts.push(pc_index(table.targets.len()));
+        table.fill(&[], instructions.len(), |pc| instructions[pc]);
         table
     }
 
     /// Refills this table with the successors of `function`'s code as it stands, as `of_code`
     /// computes them, reusing the table's buffers.
     pub(crate) fn refill(&mut self, function: &Function) {
-        self.fill(function, function.code.len(), |pc| {
+        self.fill(&function.handlers, function.code.len(), |pc| {
             function.instruction_at(pc)
         });
     }
@@ -316,31 +309,34 @@ impl Successors {
     /// gives, normally or through a handler covering them (`Handler::for_each_covering`).
     fn fill(
         &mut self,
-        function: &Function,
+        handlers: &[super::Handler],
         length: usize,
         instruction: impl Fn(usize) -> WideInstruction,
     ) {
-        let handlers = &function.handlers;
         self.starts.clear();
         self.targets.clear();
         self.edges.clear();
         self.starts.reserve(length + 1);
         self.targets.reserve(length);
-        self.edges.reserve(length);
         super::Handler::for_each_covering(handlers, 0..length, |pc, covering| {
             self.starts.push(pc_index(self.targets.len()));
-            let mut push = |target, edge| {
-                self.targets.push(pc_index(target));
-                self.edges.push(edge);
-            };
             for_each_instruction_successor(pc, instruction(pc), |target| {
-                push(target, ControlEdge::Normal)
+                self.targets.push(pc_index(target));
             });
             for &index in covering {
-                handler_successors(&handlers[index], &mut push);
+                self.append_handler(&handlers[index]);
             }
         });
         self.starts.push(pc_index(self.targets.len()));
+    }
+
+    /// Materialize the ordinary prefix only when a handler extends it. A
+    /// finally block can also resume a return, in the same handler order.
+    fn append_handler(&mut self, handler: &super::Handler) {
+        self.edges.resize(self.targets.len(), ControlEdge::Normal);
+        self.targets.push(handler.target);
+        self.targets.extend(handler.return_target);
+        self.edges.resize(self.targets.len(), ControlEdge::Handler);
     }
 
     /// The successor table of `function`'s code as it stands.
@@ -354,10 +350,7 @@ impl Successors {
     #[inline]
     pub(crate) fn at(&self, pc: usize) -> impl Iterator<Item = (usize, ControlEdge)> + '_ {
         let range = self.starts[pc] as usize..self.starts[pc + 1] as usize;
-        self.targets[range.clone()]
-            .iter()
-            .map(|&target| target as usize)
-            .zip(self.edges[range].iter().copied())
+        range.map(|i| (self.targets[i] as usize, ControlEdge::at(&self.edges, i)))
     }
 
     /// Where each pc's successors begin in `targets`, with one entry past the last pc.
@@ -365,7 +358,7 @@ impl Successors {
         &self.starts
     }
 
-    /// How control reaches each of `targets`, in the same order.
+    /// Labels for the prefix through the last handler. See `ControlEdge::at`.
     pub(crate) fn edges(&self) -> &[ControlEdge] {
         &self.edges
     }

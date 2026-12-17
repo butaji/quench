@@ -170,6 +170,90 @@ fn final_index_survives_replacement_before_the_write() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn copy_limit_can_be_read_from_the_filled_buffer() {
+    check_scalar_images(
+        "copy-length",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_length.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_length.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_length.wat"),
+        &[(&[], "0", "3\n"), (&["run"], "1", "5\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn copy_source_can_be_read_through_a_private_owner() {
+    check_scalar_images(
+        "copy-nested",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_nested.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_nested.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_nested.wat"),
+        &[(&[], "0", "3\n"), (&["run"], "1", "5\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn copy_source_and_bound_share_a_private_owner() {
+    check_scalar_images(
+        "copy-owner-bound",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_owner_bound.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_owner_bound.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_owner_bound.wat"),
+        &[(&[], "0", "3\n"), (&["run"], "1", "5\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn copy_replacement_is_observed_through_the_same_owner() {
+    check_scalar_images(
+        "copy-publish",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_publish.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_publish.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_publish.wat"),
+        &[(&[], "0", "3\n"), (&["run"], "1", "5\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn copy_capacity_survives_disjoint_indexed_writes() {
+    check_scalar_images(
+        "copy-capacity",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_capacity.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_capacity.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_capacity.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn copy_source_survives_sibling_counter_initialization() {
+    check_scalar_images(
+        "copy-counter",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_counter.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_counter.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_counter.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn copied_buffer_survives_rebinding_at_the_dynamic_limit() {
+    check_scalar_images(
+        "copy-growth",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_growth.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_growth.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_growth.wat"),
+        &[(&[], "0", "3\n"), (&["run"], "1", "5\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn covered_fill_flows_through_a_second_buffer() {
     check_scalar_images(
         "copy-fill",
@@ -289,6 +373,156 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
               if (t.n < 1073741824) r = 2 * t.n;
               console.log(r);";
     for (name, source, expected, required) in [
+        (
+            "changed-capacity.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_capacity.lua")
+                .replace("v.storage = b;", "b.n = 41; v.storage = b;"),
+            ["41", "41"],
+            false,
+        ),
+        (
+            "capacity-and-element.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_capacity.js")
+                .replace("console.log(v.storage.n)", "console.log(v.storage.n + b[n])"),
+            ["9", "15"],
+            false,
+        ),
+        (
+            "different-capacity.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_capacity.lua")
+                .replace("v.storage = b;", "v.storage = a;"),
+            ["3", "5"],
+            false,
+        ),
+        (
+            "changed-copy.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_publish.lua")
+                .replace("v.storage = b;", "b[n] = 91; v.storage = b;"),
+            ["91", "91"],
+            false,
+        ),
+        (
+            "second-publication.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_publish.lua")
+                .replace("v.storage = b;", "v.storage = b; v.storage = {};"),
+            ["nil", "nil"],
+            false,
+        ),
+        (
+            "alias-after-publication.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_publish.js")
+                .replace("v.storage = b;", "v.storage = b; b[n] = 17;"),
+            ["17", "17"],
+            false,
+        ),
+        (
+            "direct-child.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_owner_bound.lua")
+                .replace("v.storage[i]", "a[i]"),
+            ["3", "5"],
+            true,
+        ),
+        (
+            "unused-owner.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_owner_bound.lua")
+                .replace("v.storage[i]", "a[i]")
+                .replace("v.storage.n", "n"),
+            ["3", "5"],
+            true,
+        ),
+        (
+            "independent-child.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_owner_bound.lua")
+                .replace("v.storage[i]", "a[i]")
+                .replace("storage=a", "storage={n=1}"),
+            ["nil", "nil"],
+            false,
+        ),
+        (
+            "changed-owner-bound.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_owner_bound.lua")
+                .replace("local b =", "v.storage.n = n - 1; local b ="),
+            ["nil", "nil"],
+            false,
+        ),
+        (
+            "independent-owner-bound.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_owner_bound.js")
+                .replace("{n: n}", "{n: 8 - n}"),
+            ["3", "undefined"],
+            false,
+        ),
+        (
+            "changed-owner.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_nested.lua")
+                .replace("local b =", "v.storage = {}; local b ="),
+            ["nil", "nil"],
+            false,
+        ),
+        (
+            "changed-child.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_nested.js")
+                .replace("let b =", "v.storage[n] = 91; let b ="),
+            ["91", "91"],
+            false,
+        ),
+        (
+            "changed-length.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_length.lua")
+                .replace("local b =", "a.n = n - 1; local b ="),
+            ["nil", "nil"],
+            false,
+        ),
+        (
+            "independent-length.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_length.js")
+                .replace("{n: n}", "{n: 8 - n}"),
+            ["3", "undefined"],
+            false,
+        ),
+        (
+            "strict-field.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_length.js")
+                .replace("i <= a.n", "i < a.n"),
+            ["undefined", "undefined"],
+            false,
+        ),
+        (
+            "different-key.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_length.lua")
+                .replace("{n = n}", "{n = n, m = n - 1}")
+                .replace("1, a.n", "1, a.m"),
+            ["nil", "nil"],
+            false,
+        ),
+        (
+            "reassigned-limit.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_growth.lua")
+                .replace("a = b", "a = b; n = n + 1"),
+            ["nil", "nil"],
+            false,
+        ),
+        (
+            "exclusive-limit.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_growth.js")
+                .replace("i <= n; i++) b", "i < n; i++) b"),
+            ["undefined", "undefined"],
+            false,
+        ),
+        (
+            "reassigned-buffer.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_growth.js")
+                .replace("a = b;", "a = b; a = {3: 17, 5: 19};"),
+            ["17", "19"],
+            false,
+        ),
+        (
+            "mutated-source.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_growth.lua")
+                .replace("local b =", "a[n] = 9; local b ="),
+            ["9", "9"],
+            false,
+        ),
         (
             "copied-interior.lua",
             include_str!("../../../quench-bench/primitives/cd/copy_fill.lua")

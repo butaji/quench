@@ -11,7 +11,7 @@ from collections import namedtuple
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 from board import CLEAN_ENV, BenchmarkImage
-from proc import launcher, run
+from proc import launcher, run, sample_pair
 from tiers import modes
 LUA_DIR = os.path.join(ROOT, "quench-bench", "lua")
 AWFY_DIR = os.path.join(LUA_DIR, "awfy")
@@ -216,28 +216,21 @@ def invocation(engine):
     return engine.argv(program), cold_env() if engine.cold else CLEAN_ENV
 
 
-def measure(engine, runs, startup=False):
+def measure(engine, runs):
     """Median wall ms and peak RSS MB over `runs` runs, each on a fresh copy of the source alone in its own directory.
     fail names the first bad run; a refused engine runs nothing."""
     if engine.refusal:
         return failed(engine.refusal)
     walls, sizes = [], []
     for _ in range(runs):
-        argv, env = invocation(engine)
-        done = run(argv, env=env, merge=True, peak=True)
-        if reason := engine.check(done.out, done.status):
-            return failed(reason)
-        if done.peak <= 0:
-            return failed("FAIL (peak RSS unavailable)")
-        sizes.append(done.peak / KIB_PER_MB)
-        # The RSS launcher and tracer take longer than a small script. Time a
-        # separate fresh process directly for startup and validate both runs.
-        if startup:
-            argv, env = invocation(engine)
-            done = run(argv, env=env, merge=True)
+        timed, traced = sample_pair(lambda: invocation(engine))
+        for done in (timed, traced):
             if reason := engine.check(done.out, done.status):
                 return failed(reason)
-        walls.append(done.seconds)
+        if traced.peak <= 0:
+            return failed("FAIL (peak RSS unavailable)")
+        sizes.append(traced.peak / KIB_PER_MB)
+        walls.append(timed.seconds)
     return {"ok": True, "ms": statistics.median(walls) * MS_PER_S, "mb": statistics.median(sizes), "fail": None}
 
 
@@ -288,7 +281,7 @@ def primitive_startup(a, name, script, tail):
     args = [tail[0], "0"] if name == "counted_step" else ["0", *tail[1:]]
     expected = subprocess.check_output(["lua5.4", script, *args], text=True)
     engines = main_engines(a, args, script, expected, None)
-    return {label: measure(engine, a.runs * STARTUP_FACTOR, startup=True)
+    return {label: measure(engine, a.runs * STARTUP_FACTOR)
             for label, engine in engines.items()}
 
 
@@ -378,7 +371,7 @@ def run_startup(a, suite, hello):
         f.write(STARTUP_SOURCE)
     native = Engine(hello, lambda p: [p], False, exact(STARTUP_EXPECTED)) if CPP in suite.columns else None
     engines = main_engines(a, [], startup, STARTUP_EXPECTED, native)
-    res = {label: measure(engine, a.runs * STARTUP_FACTOR, startup=True) for label, engine in engines.items()}
+    res = {label: measure(engine, a.runs * STARTUP_FACTOR) for label, engine in engines.items()}
     return startup_row(suite, res), res
 
 

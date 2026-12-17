@@ -92,3 +92,38 @@ fn residual_round_trip(program: &ResidualProgram, name: &str) -> Result<Residual
     std::fs::remove_file(path).unwrap();
     result
 }
+
+#[test]
+fn successor_labels_end_at_the_last_handler_and_clear_on_reuse() {
+    use ControlEdge::{Handler as Abrupt, Normal};
+    let mut function = Function::default();
+    function.code = vec![Instr::new(Op::Nop, 0, 0, 0, 0); 4];
+    let mut table = Successors::of_code(&function);
+    assert!(table.edges().is_empty());
+    let plain = Successors::plain(&function.instructions().collect::<Vec<_>>());
+    assert_eq!(table, plain);
+
+    function.handlers = vec![Handler {
+        start: 1,
+        end: 2,
+        target: 3,
+        slot: None,
+        return_target: Some(0),
+        return_slot: None,
+        with_depth: 0,
+    }]
+    .into();
+    table.refill(&function);
+    assert_eq!(table.edges(), &[Normal, Normal, Abrupt, Abrupt]);
+    assert_eq!(table.targets(), &[1, 2, 3, 0, 3, 4]);
+    assert_eq!(
+        table.at(1).collect::<Vec<_>>(),
+        [(2, Normal), (3, Abrupt), (0, Abrupt)]
+    );
+    assert_eq!(table.at(2).collect::<Vec<_>>(), [(3, Normal)]);
+    assert_eq!(table.at(3).collect::<Vec<_>>(), [(4, Normal)]);
+
+    function.handlers = Default::default();
+    table.refill(&function);
+    assert_eq!(table, plain);
+}

@@ -7,7 +7,7 @@
 #   facts:              quench-facts
 #   rows:               quench-rows
 #   projections:        quench-bjit, quench-emit, quench-compiled, quench-stencil-key, quench-stencils, quench-regexp
-#   runtime:            quench-runtime, quench-runtime-engine, quench-layers, quench
+#   runtime:            quench-runtime, quench-runtime-engine, quench-aot, quench-layers, quench
 # Crates outside this vocabulary (quench-intl, quench-temporal, ...) are not yet assigned a layer.
 # Still outer: quench-emit and quench-compiled (projections) depend on quench-runtime (runtime).
 
@@ -27,6 +27,7 @@ members = [
     "crates/quench-lua",
     "crates/quench-macros",
     "crates/quench",
+    "crates/quench-aot",
     "crates/quench-node",
     "crates/quench-node-test",
     "crates/quench-runtime",

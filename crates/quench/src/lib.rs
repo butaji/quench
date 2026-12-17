@@ -1,7 +1,7 @@
 //! Thin executable/AOT facade backed by `quench-node` and the runtime layers.
 
 #[cfg(feature = "native-execution")]
-pub mod aot;
+pub use quench_aot::{aot, linked_module_assets, linked_native_sources, linked_source_pool};
 pub mod shared_run;
 
 pub use quench_layers::engine::install_all_lane_rows;

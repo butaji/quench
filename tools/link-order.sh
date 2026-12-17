@@ -9,7 +9,7 @@
 # cache (the parser, analysis, code generation and Wasm validation run) and warm (the cache
 # decodes), so a run that compiles as it goes and one that decodes both find their code packed.
 #
-# usage: tools/link-order.sh [--start-only|--lua-only|--lua-run-only] [BINARY [HOST]]   (default: target/experiment/quench)
+# usage: tools/link-order.sh [--start-only|--lua-only|--lua-run-only|--runtime-only] [BINARY [HOST]]   (default: target/experiment/quench)
 #   --start-only retrains only the start's block and keeps the order's corpus part as it is
 #   (a minute, not the corpus's half hour): for code changes on the start path.
 #
@@ -18,6 +18,9 @@
 #
 #   --lua-run-only refreshes the Lua execution paths after the startup spans.
 #   It needs only the CLI and retains the remaining embedding and JS order.
+#
+#   --runtime-only refreshes the shared JS, Lua and Wasm execution paths
+#   from one combined CLI, without npm packages or embedding binaries.
 #
 # Corpus: the interpreter curriculum, the numbered micros, Node library modules compiled
 # without running, tools/layout-corpus/rt-*.js and npm-*.js (packages from its package-lock.json,
@@ -31,7 +34,7 @@ cd "$root_dir"
 source tools/lib/layout.sh
 training=full
 case ${1:-} in
-    --start-only|--lua-only|--lua-run-only) training=$1; shift ;;
+    --start-only|--lua-only|--lua-run-only|--runtime-only) training=$1; shift ;;
 esac
 target="$LAYOUT_DIR"
 if [[ $training == --lua-only && $# == 0 ]]; then
@@ -100,25 +103,33 @@ start_run() { local entry=$1; shift; env -i PATH="$PATH" ${VALGRIND_LIB:+VALGRIN
 # Profile execution at both depths. The interpreter and compiler share
 # paths, so order by the set of (mode, program) pairs touching each symbol.
 # Keep the interpreter-only startup spans independent of JIT compilation.
-profile_lua() {
-    local profile="$start/lua-run-$1-${program##*/}.out" output=$2
+profile_runtime() {
+    local profile="$start/run-$1-${program##*/}.out" output=$2
     shift 2
     env -i PATH="$PATH" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} HOME="$start/home" \
         valgrind --tool=cachegrind --cache-sim=no --demangle=no --smc-check=all \
         --cachegrind-out-file="$profile" "$start/bin/quench" "$@" \
         >"$output" 2>"$profile.log" || { cat "$profile.log" >&2; exit 1; }
-    [[ -s $profile ]] || { echo "missing Lua profile: $profile" >&2; exit 1; }
+    [[ -s $profile ]] || { echo "missing runtime profile: $profile" >&2; exit 1; }
 }
-for program in tools/layout-corpus/rt-*.lua; do
-    layout_modes "$start" profile_lua "$program"
+programs=(tools/layout-corpus/rt-*.lua)
+run_order="$work/lua-run.order"
+if [[ $training == --runtime-only ]]; then
+    # These standalone hosts need no package installation. The Wasm host
+    # checks its GCD result and exercises the combined CLI's module loader.
+    programs+=(tools/layout-corpus/rt-{async,gc,wasm}.js)
+    run_order="$work/runtime.order"
+fi
+for program in "${programs[@]}"; do
+    layout_modes "$start" profile_runtime "$program"
 done
-"$symbols" "$start/bin/quench" "$work/lua-run.order" --sets "$start"/lua-run-*.out
-if [[ $training == --lua-run-only ]]; then
+"$symbols" "$start/bin/quench" "$run_order" --sets "$start"/run-*.out
+if [[ $training == --lua-run-only || $training == --runtime-only ]]; then
     source tools/lib/layout-symbols.sh
     grep -qx quench_lua_start_text_end "$order"
     {
         sed '/^quench_lua_start_text_end$/q' "$order"
-        layout_symbols "" "$work/lua-run.order"
+        layout_symbols "" "$run_order"
         sed '1,/^quench_lua_start_text_end$/d' "$order"
     } | awk '!seen[$0]++' >"$work/order"
     mv "$work/order" "$order"

@@ -7,8 +7,8 @@ row), so a regression and its closing show side by side.
 The comparison table every step reports (user, 2026-11-28): score and peak RSS of each V8 v7
 bench in Quench no-jit, default and AOT (a compiled image) against Node, Bun and the C analogue
 (quench-bench/c-analogues), all on this machine, median of RUNS runs each. Each JS engine runs
-the pinned base.js + bench + the stock reporting runner; peak RSS is the engine's ru_maxrss
-(wait4) from a small C launcher, so no parent footprint inflates it. The C score is the harness formula, 100 * reference / microseconds per run, over the
+the pinned base.js + bench + the stock reporting runner; a separate process supplies peak RSS
+from Linux VmHWM at exit. The C score is the harness formula, 100 * reference / microseconds per run, over the
 analogue's timed iterations. AOT rows also compare compile time: `quench compile` vs `cc -O2` wall, the median of RUNS cold builds each: no warm-up build, fresh empty cache.
 Every Quench run starts cold: a fresh empty XDG_CACHE_HOME and, for images, a fresh copy of the image, with QUENCH_STARTUP_SNAPSHOT=off.
 AOT must be a pure residual image (typed Jones optimality): each AOT table opens with a pure-residual row,
@@ -22,7 +22,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 from benches import V8_V7
 from board import BenchmarkImage, C_DIR, CLEAN_ENV, STOCK_RUNNER, SUITE, compile_image, fresh_copy
-from proc import launcher, run
+from proc import launcher, sample_pair
 from tiers import modes as tier_modes
 WORK = None  # the run's work dir, set by main; fresh caches and image copies are made under it
 
@@ -78,16 +78,28 @@ def shape_cell(instructions):
 def measure(argv, score_of, env, runs, fresh_cache=False, fresh_copy_of=None):
     """Median score, median peak RSS (MB), median wall seconds, and the failures, over `runs` runs.
     fresh_cache: each run gets a fresh empty XDG_CACHE_HOME. fresh_copy_of: each run executes a fresh copy of that image as argv[0]."""
-    scores, rss, walls, notes = [], [], [], set()
-    for _ in range(runs):
+    def prepare():
         run_argv = [fresh_copy(fresh_copy_of, WORK)] + argv[1:] if fresh_copy_of else argv
         run_env = fresh_env(env) if fresh_cache else env
-        done = run(run_argv, env=run_env or CLEAN_ENV, merge=True, peak=True)
-        s = score_of(done.out) if score_of else (0.0 if done.status == 0 else None)
-        if done.status != 0 or s is None:
-            notes.add(f"exit {done.status}" if done.status else "no score")
+        return run_argv, run_env or CLEAN_ENV
+
+    scores, rss, walls, notes = [], [], [], set()
+    for _ in range(runs):
+        timed, traced = sample_pair(prepare)
+        status = timed.status or traced.status
+        if status:
+            notes.add(f"exit {status}")
             continue
-        scores.append(s); rss.append(done.peak / 1024); walls.append(done.seconds)
+        if traced.peak <= 0:
+            notes.add("peak RSS unavailable")
+            continue
+        score = score_of(timed.out) if score_of else 0.0
+        if score is None or (score_of and score_of(traced.out) is None):
+            notes.add("no score")
+            continue
+        scores.append(score)
+        rss.append(traced.peak / 1024)
+        walls.append(timed.seconds)
     med = lambda xs: statistics.median(xs) if xs else None
     return med(scores), med(rss), med(walls), ", ".join(sorted(notes))
 

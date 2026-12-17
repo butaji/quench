@@ -2057,28 +2057,18 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "libm",
- "object",
- "oxc_allocator",
- "oxc_ast",
- "oxc_ast_visit",
- "oxc_parser",
- "oxc_semantic",
- "oxc_span",
- "oxc_syntax",
  "quench-alloc",
+ "quench-aot",
  "quench-compiled",
  "quench-edge",
  "quench-emit",
- "quench-facts",
  "quench-layers",
  "quench-lua",
  "quench-node",
  "quench-rows",
  "quench-runtime",
- "quench-stack",
  "quench-wasm",
  "serde_json",
- "url",
  "wast",
 ]
 
@@ -2098,11 +2088,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "quench-aot"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "object",
+ "oxc_allocator",
+ "oxc_ast",
+ "oxc_ast_visit",
+ "oxc_parser",
+ "oxc_semantic",
+ "oxc_span",
+ "oxc_syntax",
+ "quench-alloc",
+ "quench-compiled",
+ "quench-edge",
+ "quench-emit",
+ "quench-facts",
+ "quench-layers",
+ "quench-lua",
+ "quench-node",
+ "quench-rows",
+ "quench-runtime",
+ "quench-runtime-engine",
+ "quench-stack",
+ "quench-wasm",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "quench-bench"
 version = "0.1.0"
 dependencies = [
  "libc",
  "quench-harness",
+ "quench-symbols",
  "quench-tier-corpus",
  "serde",
  "serde_json",

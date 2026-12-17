@@ -28,6 +28,53 @@ impl<const N: usize> HostClosure<N> {
     }
 }
 
+const fn validate_record_names(names: &[&str]) {
+    let mut i = 0;
+    while i < names.len() {
+        let bytes = names[i].as_bytes();
+        assert!(!bytes.is_empty() && !bytes[0].is_ascii_digit());
+        let mut j = 0;
+        while j < i {
+            assert!(!crate::property_names::same_text(names[i], names[j]));
+            j += 1;
+        }
+        i += 1;
+    }
+}
+
+/// A static catalog whose keys can be projected directly onto a fresh record.
+/// The ordered bindings also serve abstract lookup and populated realms.
+#[derive(Clone, Copy)]
+pub struct HostGlobals(&'static [HostBinding<'static>]);
+
+impl HostGlobals {
+    pub const fn new<const N: usize>(bindings: &'static [HostBinding<'static>; N]) -> Self {
+        let mut names = [""; N];
+        let mut i = 0;
+        while i < N {
+            names[i] = bindings[i].key();
+            i += 1;
+        }
+        validate_record_names(&names);
+        Self(bindings)
+    }
+
+    /// Abstract lookup and installation on populated holders must agree
+    /// with fresh allocation even if a host also overrides the legacy list.
+    pub(crate) fn for_host(
+        host: &(impl crate::Host + ?Sized),
+    ) -> std::borrow::Cow<'static, [HostBinding<'static>]> {
+        match host.global_record() {
+            Some(record) => std::borrow::Cow::Borrowed(record.bindings()),
+            None => host.global_functions(),
+        }
+    }
+
+    pub const fn bindings(self) -> &'static [HostBinding<'static>] {
+        self.0
+    }
+}
+
 /// A fresh, prototype-free record with N supplied values followed by catalog
 /// methods. The same ordered declaration feeds abstract lookup and allocation.
 #[derive(Clone, Copy)]
@@ -41,17 +88,7 @@ impl<const N: usize> HostRecord<N> {
     /// so no numeric spelling can require indexed storage.
     pub const fn new(names: &'static [&'static str], methods: &'static [HostFunctionId]) -> Self {
         assert!(names.len() == N + methods.len());
-        let mut i = 0;
-        while i < names.len() {
-            let bytes = names[i].as_bytes();
-            assert!(!bytes.is_empty() && !bytes[0].is_ascii_digit());
-            let mut j = 0;
-            while j < i {
-                assert!(!crate::property_names::same_text(names[i], names[j]));
-                j += 1;
-            }
-            i += 1;
-        }
+        validate_record_names(names);
         Self { names, methods }
     }
 

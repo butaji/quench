@@ -360,7 +360,7 @@ impl crate::heap::Heap {
         self.element_arena.base()
     }
 
-    /// The environment arena's run base (`staged::Table::EnvironmentRuns`).
+    /// The environment arena's run base for following parent links.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn environment_run_base(&self) -> *const u64 {
         self.environment_runs.base()

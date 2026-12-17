@@ -3,14 +3,16 @@
 
 #[path = "build_write.rs"]
 mod build_write;
+#[path = "layout_projection.rs"]
+mod layout_projection;
+pub use layout_projection::project_if_requested;
 
 use crate::link_layout::{self, LinkLayout};
 use std::{env, path::PathBuf};
 
-const ORDER_ENV: &str = "QUENCH_LINK_ORDER";
-/// Unoptimized (`dev`) builds skip trained page-layout ordering unless explicitly requested.
-const UNOPTIMIZED_OPT_LEVEL: &str = "0";
-const RUNTIME_LINK: &str = "../quench/link";
+#[path = "runtime_order.rs"]
+mod runtime_order;
+use runtime_order::RUNTIME_LINK;
 
 /// Files read only by the CLI linker. Anonymous constants give rustc the
 /// binary's dependencies without embedding their bytes or rebuilding the host.
@@ -36,8 +38,6 @@ impl BinaryInputs {
 /// Images share the code order but have their own constant layout.
 pub fn link<const EXAMPLES: bool>(binary: &str, mut inputs: BinaryInputs) -> LinkLayout {
     println!("cargo::rerun-if-changed=../cli_layout.rs");
-    println!("cargo::rerun-if-changed=../link_layout.rs");
-    println!("cargo::rerun-if-env-changed={ORDER_ENV}");
     println!("cargo::rustc-check-cfg=cfg(quench_static_unwinder)");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
         && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
@@ -45,11 +45,7 @@ pub fn link<const EXAMPLES: bool>(binary: &str, mut inputs: BinaryInputs) -> Lin
     {
         link_static_unwinder();
     }
-    let ordered = match env::var_os(ORDER_ENV) {
-        Some(value) => value != "off",
-        None => env::var("OPT_LEVEL").as_deref() != Ok(UNOPTIMIZED_OPT_LEVEL),
-    };
-    let layout = link_layout::link_binaries(ordered.then_some(RUNTIME_LINK));
+    let layout = runtime_order::layout::<true>();
     if EXAMPLES {
         for argument in layout.arguments() {
             println!("cargo::rustc-link-arg-examples={argument}");
@@ -61,6 +57,8 @@ pub fn link<const EXAMPLES: bool>(binary: &str, mut inputs: BinaryInputs) -> Lin
         if !link_layout::static_runtime()
             && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
         {
+            let projector = env::current_exe().expect("locate the Cargo host build script");
+            println!("cargo::rustc-env=QUENCH_LAYOUT_PROJECTOR={}", projector.display());
             let data = inputs.track(&format!("{RUNTIME_LINK}/x86_64-linux.ld"));
             let script = format!("-Wl,-T,{}", data.display());
             println!("cargo::rustc-link-arg-bin={binary}={script}");

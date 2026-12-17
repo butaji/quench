@@ -57,6 +57,59 @@ pub(super) fn replace(stage: &mut Abstract, set: &ProgramSet<'_>, solution: &mut
     }
 }
 
+/// A private literal can carry its numeric payload across a sweep.
+/// Only transports, the discharged write, and the final lookup may
+/// consume the record. No remaining alias may observe its identity.
+pub(super) fn carry(stage: &Abstract, (program, source): (&crate::ResidualProgram, &super::Body<'_>),
+    body: &mut Solved, (owner, end): (usize, usize), site: Site, make: usize,
+    input: Register, write: usize, publication: Option<usize>) -> Option<()> {
+    use crate::bytecode::Op;
+    let alloc = source.code[make];
+    if alloc.op() != Op::MakeObjectLiteral || alloc.returns_from_frame()
+        || u32::from(program.function(body.source as usize).registers) > RegisterSet::BITS
+        || super::quiet::literal(stage, body, make, alloc)? != site { return None }
+    let row = body.before[make].as_ref()?;
+    if row.effect.is_some() { return None }
+    let payload = Payload::select(site, owner, stage.literal_inputs(site)?.collect(), &row.slots)?;
+    if payload.input != input { return None }
+    for pc in make + 1..end {
+        let ins = source.code[pc];
+        let row = body.before[pc].as_ref()?;
+        if pc == write || Some(pc) == publication { continue }
+        // A forwarded lookup reads its scalar source. Its original
+        // receiver can still contain a wider, pre-forwarding site set.
+        match row.effect {
+            Some(Effect::Virtual) => continue,
+            Some(Effect::Alias(reg)) if matches!(ins.op(), Op::GetField | Op::GetIndex) => {
+                if !row.slots[reg.index()].ty.is_int32() { return None }
+                continue
+            }
+            _ => {}
+        }
+        let (reads, _) = transfer(ins, program, &program.field_sites, &program.superinstructions);
+        for reg in reads.members() {
+            if !stage.sites(row.slots.get(reg)?.value).contains(&site) { continue }
+            if ins.op() != Op::Move || row.effect.is_some() || single(stage, row.slots[reg])? != site {
+                return None
+            }
+        }
+    }
+    let row = body.before[end].as_ref()?;
+    for reg in 0..row.slots.len() {
+        let r = Register::from_raw(reg as u16);
+        if stage.sites(row.slots[reg].value).contains(&site) && source.code[end].register_a() != r
+            && !source.dead_at(program, body.source, end + 1, r) { return None }
+    }
+    body.before[make].as_mut()?.effect = Some(Effect::Alias(input));
+    for row in body.before[make + 1..=end].iter_mut().flatten() {
+        payload.rewrite(stage, &mut row.slots);
+    }
+    for frame in body.entries.iter_mut().flatten() {
+        payload.rewrite(stage, &mut frame.slots);
+    }
+    Some(())
+}
+
 impl Payload {
     /// The erased receiver is the only value leaving this activation.
     /// A freshly constructed descriptor passed straight to its folded

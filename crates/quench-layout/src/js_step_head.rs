@@ -67,9 +67,6 @@ pub struct JsStepHead<V> {
     /// The element arena's run base, whose runs an array's header and values are read in
     /// (`staged::elements::element_run`); zero where absent. Read again after a callout (`refresh_object_bases`).
     pub element_run_base: usize,
-    /// The environment arena's run base, whose runs an environment's header and slots are read in
-    /// (`staged::environment::run_header`); zero where absent. Read again after a callout (`refresh_object_bases`).
-    pub environment_run_base: usize,
     /// The bases of the Latin-1 and wide string arenas, whose runs a string's units are read in
     /// (`Table::LatinUnits`, `Table::WideUnits`); refreshed with `string_record_base`.
     pub string_latin1_base: usize,

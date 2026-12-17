@@ -2,8 +2,8 @@
 
 use super::*;
 
-mod zeroed_words;
-pub use zeroed_words::ZeroedWords;
+mod header_storage;
+pub use header_storage::HeaderStorage;
 
 /// An environment activation's window past its registers (`activate_environment_in_lane`):
 /// its environment, a pointer to the environment's slot storage (`WINDOW_SLOTS`), then its

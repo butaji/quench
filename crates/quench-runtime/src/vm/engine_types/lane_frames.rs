@@ -427,8 +427,8 @@ impl LaneStack {
     fn native_callee(&self, side: Option<Side>) -> (*const DirectCallee, usize) {
         match side {
             Some(side) if side.native != NO_NATIVE => (
-                self.native_table[side.native] as *const DirectCallee,
-                self.body_table[side.native],
+                self.headers.native_table[side.native].get() as *const DirectCallee,
+                self.headers.body_table[side.native].get(),
             ),
             _ => (std::ptr::null(), 0),
         }

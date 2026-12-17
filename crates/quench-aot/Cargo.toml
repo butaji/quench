@@ -1,0 +1,43 @@
+[package]
+name = "quench-aot"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+# Keep the image sources beside the freestanding replay and SDK inputs.
+path = "../quench/src/driver.rs"
+doctest = false
+
+[dependencies]
+quench-runtime-engine = { path = "../quench-runtime-engine", default-features = false, features = ["native-execution"] }
+quench-node = { path = "../quench-node", default-features = false, features = ["native-execution"] }
+quench-runtime = { path = "../quench-runtime", default-features = false }
+quench-compiled = { path = "../quench-compiled", default-features = false }
+quench-emit = { path = "../quench-emit", default-features = false }
+quench-lua = { path = "../quench-lua", default-features = false, features = ["native-execution"] }
+quench-wasm = { path = "../quench-wasm", default-features = false }
+serde_json = { workspace = true }
+object = { workspace = true }
+oxc_allocator = { workspace = true }
+oxc_ast = { workspace = true }
+oxc_ast_visit = { workspace = true }
+oxc_parser = { workspace = true }
+oxc_semantic = { workspace = true }
+oxc_span = { workspace = true }
+oxc_syntax = { workspace = true }
+quench-rows = { path = "../quench-rows" }
+quench-edge = { path = "../quench-edge" }
+quench-facts = { path = "../quench-facts" }
+quench-stack = { path = "../quench-stack" }
+url = { workspace = true, features = ["expose_internals"] }
+libc = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+quench-alloc = { path = "../quench-alloc" }
+
+[dev-dependencies]
+quench-layers = { path = "../quench-layers" }
+
+[lints]
+workspace = true

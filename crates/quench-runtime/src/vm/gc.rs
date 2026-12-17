@@ -11,6 +11,7 @@ mod job_queue;
 mod owned_roots;
 mod shape_compaction;
 mod shape_trace;
+pub(super) use shape_trace::append_shape_roots;
 
 use owned_roots::OwnedRoots;
 use shape_trace::{ParallelShapeTrace, shape_trace_of};

@@ -38,7 +38,8 @@ fn unresolved_graphs_are_refused_before_execution_and_do_not_replace_output() {
     assert!(!effect.exists());
     assert_eq!(fs::read_to_string(output).unwrap(), "previous artifact");
     let report: Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
-    assert_eq!(report["status"], "unsupported_requirements");
+    assert_eq!(report["status"], "refused");
+    assert_eq!(report["reason"], "unresolved requirement: dynamic_require");
     assert_eq!(report["requirements"][0]["kind"], "dynamic_require");
 }
 

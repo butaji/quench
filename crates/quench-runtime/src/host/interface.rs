@@ -163,9 +163,20 @@ pub trait Host: core::any::Any {
         self.functions().len()
     }
 
+    /// Declare distinct static global names once. A bare realm can reserve
+    /// their slots before any callback refers to the global object.
+    /// When supplied, this declaration supersedes `global_functions` in
+    /// every scope and in abstract lookup.
+    fn global_record(&self) -> Option<crate::HostGlobals> {
+        None
+    }
+
     /// The host functions the runtime installs as globals (`Vm::initialize_host`): those whose
     /// descriptor names a global.
     fn global_functions(&self) -> std::borrow::Cow<'static, [crate::HostBinding<'static>]> {
+        if let Some(record) = self.global_record() {
+            return std::borrow::Cow::Borrowed(record.bindings());
+        }
         (0..self.function_count())
             .filter_map(|index| {
                 let id = crate::HostFunctionId(u32::try_from(index).ok()?);

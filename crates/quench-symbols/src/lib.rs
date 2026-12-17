@@ -52,32 +52,50 @@ impl CodeTable {
     }
 
     pub fn code(&self) -> impl Iterator<Item = CodeSymbol<'_>> {
-        self.0.lines().filter_map(|line| {
-            let mut fields = line.split_ascii_whitespace();
-            let address = fields.next()?;
-            let next = fields.next()?;
-            let (size, kind) = if next.len() == 1 {
-                (None, next)
-            } else {
-                (Some(next), fields.next()?)
-            };
-            let name = fields.next()?;
-            if !CODE_KINDS.contains(&kind) {
-                return None;
-            }
-            Some(CodeSymbol {
-                address,
-                size,
-                local: kind == "t",
-                name,
-            })
-        })
+        code_symbols(&self.0)
     }
+}
+
+/// Sized and unsized code symbols in nm order, including complete demangled names.
+pub fn code_symbols(listing: &str) -> impl Iterator<Item = CodeSymbol<'_>> {
+    listing.lines().filter_map(|line| {
+        let mut rest = line.trim_start();
+        let mut field = || {
+            let (word, suffix) = rest.split_once(char::is_whitespace)?;
+            rest = suffix.trim_start();
+            Some(word)
+        };
+        let address = field()?;
+        let next = field()?;
+        let (size, kind) = if next.len() == 1 {
+            (None, next)
+        } else {
+            (Some(next), field()?)
+        };
+        if rest.is_empty() || !CODE_KINDS.contains(&kind) {
+            return None;
+        }
+        Some(CodeSymbol {
+            address,
+            size,
+            local: kind == "t",
+            name: rest,
+        })
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn demangled_names_preserve_spaces_after_the_kind() {
+        let code = code_symbols(" 0010  0020  t  <A as B>::method")
+            .next()
+            .unwrap();
+        assert_eq!(code.name, "<A as B>::method");
+        assert!(code.local);
+    }
 
     #[test]
     fn sized_functions_and_labels_keep_table_order() {

@@ -15,5 +15,8 @@ libc = { workspace = true }
 quench-tier-corpus = { path = "../crates/quench-tier-corpus" }
 quench-harness = { path = "../crates/quench-harness" }
 
+[dev-dependencies]
+quench-symbols = { path = "../crates/quench-symbols" }
+
 [lints]
 workspace = true
