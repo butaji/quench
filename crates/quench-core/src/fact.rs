@@ -16,6 +16,7 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::domain::Domain;
+use crate::image::{In, Out};
 use crate::term::{Sym, T};
 
 /// A fact's address: the term it is about and the kind of knowledge.
@@ -114,6 +115,54 @@ impl Facts {
     #[must_use]
     pub fn is_retired(&self, dependent: T) -> bool {
         self.retired.contains(&dependent)
+    }
+
+    /// Writes every declaration, fact, dependency and retirement to `out` (the boot image).
+    pub fn encode(&self, out: &mut Out) {
+        out.count(self.parents.len());
+        for (&(kind, child), &parent) in &self.parents {
+            out.sym(kind);
+            out.t(child);
+            out.t(parent);
+        }
+        out.count(self.values.len());
+        for (&(subject, kind), &value) in &self.values {
+            out.t(subject);
+            out.sym(kind);
+            out.t(value);
+        }
+        out.count(self.dependents.len());
+        for (&(term, kind), deps) in &self.dependents {
+            out.t(term);
+            out.sym(kind);
+            out.count(deps.len());
+            deps.iter().for_each(|&d| out.t(d));
+        }
+        out.count(self.retired.len());
+        self.retired.iter().for_each(|&t| out.t(t));
+        out.count(self.retire_log.len());
+        self.retire_log.iter().for_each(|&t| out.t(t));
+    }
+
+    /// Reads back what `encode` wrote; `None` when the input is malformed.
+    pub fn decode(input: &mut In) -> Option<Self> {
+        let mut f = Self::new();
+        for _ in 0..input.count()? {
+            let (kind, child, parent) = (input.sym()?, input.t()?, input.t()?);
+            f.parents.insert((kind, child), parent);
+        }
+        for _ in 0..input.count()? {
+            let (subject, kind, value) = (input.t()?, input.sym()?, input.t()?);
+            f.values.insert((subject, kind), value);
+        }
+        for _ in 0..input.count()? {
+            let (term, kind) = (input.t()?, input.sym()?);
+            let deps = (0..input.count()?).map(|_| input.t()).collect::<Option<Vec<T>>>()?;
+            f.dependents.insert((term, kind), deps);
+        }
+        f.retired = (0..input.count()?).map(|_| input.t()).collect::<Option<FxHashSet<T>>>()?;
+        f.retire_log = (0..input.count()?).map(|_| input.t()).collect::<Option<Vec<T>>>()?;
+        Some(f)
     }
 }
 

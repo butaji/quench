@@ -3,23 +3,32 @@
 //! A term is an integer, a float, a symbol or a list of terms (the head is the first element,
 //! as in Lisp). Terms are hash-consed in a `Store`: structurally equal terms are the same `T`,
 //! so equality is O(1), sharing is free, and a term is directly usable as a memo key.
+//!
+//! A store has two parts. The mapped base holds the terms of a booted image (`image`), read in
+//! place from a read-only mapping; terms `0..base.len()` live there. The overlay holds every term
+//! interned since, in `nodes`: term `base.len() + i` is `nodes[i]`. The base is closed (its lists
+//! hold base terms only) and never changes, so collection frees overlay nodes alone.
 
-use std::hash::{Hash, Hasher};
+use std::hash::Hasher;
 use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHasher};
 
+mod base;
 mod gc;
+
+pub use base::{Base, Layout, Map, RECORD_WORDS, TAG_BYTES, TAG_COUNT, TAG_F64, TAG_INT, TAG_LIST, TAG_SYM, WORD, index_for};
 
 /// A term: an index into its `Store`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[repr(transparent)]
 pub struct T(pub u32);
 
 /// An interned symbol.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Sym(pub u32);
 
-/// The shape of a term.
+/// The shape of a term, as it is built.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Node {
     Int(i64),
@@ -33,28 +42,95 @@ pub enum Node {
     List(Rc<[T]>),
 }
 
+/// The shape of a term as it is read: a view, whether the term is in the overlay or in the
+/// mapped base.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NodeRef<'a> {
+    Int(i64),
+    F64(u64),
+    Sym(Sym),
+    Bytes(&'a [u8]),
+    List(&'a [T]),
+}
+
+impl Node {
+    /// The view of this node.
+    #[must_use]
+    pub fn view(&self) -> NodeRef<'_> {
+        match self {
+            Self::Int(i) => NodeRef::Int(*i),
+            Self::F64(b) => NodeRef::F64(*b),
+            Self::Sym(s) => NodeRef::Sym(*s),
+            Self::Bytes(b) => NodeRef::Bytes(&b[..]),
+            Self::List(items) => NodeRef::List(&items[..]),
+        }
+    }
+}
+
+/// The hash of a node's view. It is the same in every run: the index of a mapped base was built
+/// with it.
+#[must_use]
+pub fn hash_view(node: NodeRef) -> u64 {
+    let mut h = FxHasher::default();
+    match node {
+        NodeRef::Int(i) => {
+            h.write_u32(TAG_INT);
+            h.write_u64(i as u64);
+        }
+        NodeRef::F64(b) => {
+            h.write_u32(TAG_F64);
+            h.write_u64(b);
+        }
+        NodeRef::Sym(s) => {
+            h.write_u32(TAG_SYM);
+            h.write_u32(s.0);
+        }
+        NodeRef::Bytes(b) => {
+            h.write_u32(TAG_BYTES);
+            h.write(b);
+        }
+        NodeRef::List(items) => {
+            h.write_u32(TAG_LIST);
+            h.write_usize(items.len());
+            for t in items {
+                h.write_u32(t.0);
+            }
+        }
+    }
+    h.finish()
+}
+
 /// The index holds at most half its slots full: linear probing stays short.
 const LOAD_NUM: usize = 1;
 const LOAD_DEN: usize = 2;
 const INDEX_MIN: usize = 1 << 10;
 const GROWTH: usize = 2;
 
-fn hash_node(node: &Node) -> u64 {
-    let mut h = FxHasher::default();
-    node.hash(&mut h);
-    h.finish()
+/// The first empty slot of `index` on `view`'s probe sequence (the index is never full).
+#[must_use]
+pub fn empty_slot(index: &[u32], view: NodeRef) -> usize {
+    let mask = index.len() - 1;
+    let mut slot = hash_view(view) as usize & mask;
+    while index[slot] != 0 {
+        slot = (slot + 1) & mask;
+    }
+    slot
 }
 
 /// The hash-consing store for terms and symbols.
 pub struct Store {
+    /// The mapped base of a booted image, if the store was restored from one.
+    base: Option<Base>,
+    /// The overlay: term `base_len() + i` is `nodes[i]`. Freed slots hold `Int(0)`.
     nodes: Vec<Node>,
-    /// Open-addressing index over `nodes`: each slot holds `T + 1` (0 is empty), so a node is
+    /// Open-addressing index over the overlay: each slot holds `T + 1` (0 is empty), so a node is
     /// stored once, in `nodes`, and the index costs four bytes a slot.
     index: Vec<u32>,
-    /// Freed slots (`collect`), reused by `intern`; `freed[i]` marks them, so the index skips them.
+    /// Freed overlay positions (`collect`), reused by `intern`; `freed[i]` marks them, so the index
+    /// skips them.
     free: Vec<u32>,
     freed: Vec<bool>,
-    /// The nodes in use: `nodes.len() - free.len()`, and the count the index holds.
+    /// The overlay nodes in use: `nodes.len() - free.len()`, and the count the index holds.
     live: usize,
     /// The live count at which the next collection is due.
     gc_due_at: usize,
@@ -74,6 +150,7 @@ impl Store {
     #[must_use]
     pub fn new() -> Self {
         let mut store = Self {
+            base: None,
             nodes: Vec::new(),
             index: vec![0; INDEX_MIN],
             free: Vec::new(),
@@ -88,25 +165,50 @@ impl Store {
         store
     }
 
+    /// A store whose terms are `base`'s, named by `names` (the symbols of the image, in order).
+    #[must_use]
+    pub fn from_base(base: Base, names: Vec<Box<str>>) -> Self {
+        let nil = base.nil();
+        let syms = names.iter().enumerate().map(|(i, n)| (n.clone(), Sym(i as u32))).collect();
+        Self {
+            base: Some(base),
+            nodes: Vec::new(),
+            index: vec![0; INDEX_MIN],
+            free: Vec::new(),
+            freed: Vec::new(),
+            live: 0,
+            gc_due_at: 0,
+            names,
+            syms,
+            nil,
+        }
+    }
+
+    /// The number of terms in the mapped base (0 for a store built from source).
+    #[must_use]
+    pub fn base_len(&self) -> usize {
+        self.base.as_ref().map_or(0, Base::terms)
+    }
+
     /// The term for `node`, shared with every structurally equal term.
     pub fn intern(&mut self, node: Node) -> T {
-        let slot = match self.probe(&node) {
+        let slot = match self.probe(node.view()) {
             Ok(t) => return t,
             Err(slot) => slot,
         };
-        let t = match self.free.pop() {
+        let i = match self.free.pop() {
             Some(i) => {
                 self.nodes[i as usize] = node;
                 self.freed[i as usize] = false;
-                T(i)
+                i as usize
             }
             None => {
-                let t = T(u32::try_from(self.nodes.len()).expect("term store overflow"));
                 self.nodes.push(node);
                 self.freed.push(false);
-                t
+                self.nodes.len() - 1
             }
         };
+        let t = T(u32::try_from(self.base_len() + i).expect("term store overflow"));
         self.index[slot] = t.0 + 1;
         self.live += 1;
         if self.live * LOAD_DEN > self.index.len() * LOAD_NUM {
@@ -115,35 +217,45 @@ impl Store {
         t
     }
 
-    /// The term holding `node` (`Ok`), or the empty index slot where it would go (`Err`).
-    fn probe(&self, node: &Node) -> Result<T, usize> {
+    /// The term holding `view` (`Ok`), or the empty overlay slot where it would go (`Err`).
+    fn probe(&self, view: NodeRef) -> Result<T, usize> {
+        if let Some(t) = self.base.as_ref().and_then(|b| b.find(view)) {
+            return Ok(t);
+        }
         let mask = self.index.len() - 1;
-        let mut slot = hash_node(node) as usize & mask;
+        let mut slot = hash_view(view) as usize & mask;
         loop {
             match self.index[slot] {
                 0 => return Err(slot),
-                s if self.nodes[(s - 1) as usize] == *node => return Ok(T(s - 1)),
+                s if self.node(T(s - 1)) == view => return Ok(T(s - 1)),
                 _ => slot = (slot + 1) & mask,
             }
         }
     }
 
-    /// Rebuilds the index with `size` slots (a power of two, at least `INDEX_MIN`) over the live
-    /// nodes.
+    /// Rebuilds the overlay index with `size` slots (a power of two, at least `INDEX_MIN`) over
+    /// the live overlay nodes.
     fn rebuild_index(&mut self, size: usize) {
+        let base = self.base_len();
         self.index = vec![0; size.max(INDEX_MIN)];
         for i in 0..self.nodes.len() {
             if self.freed[i] {
                 continue;
             }
-            let Err(slot) = self.probe(&self.nodes[i]) else { continue };
-            self.index[slot] = u32::try_from(i + 1).expect("term store overflow");
+            let slot = empty_slot(&self.index, self.nodes[i].view());
+            self.index[slot] = u32::try_from(base + i + 1).expect("term store overflow");
         }
     }
 
+    /// The shape of term `t`.
     #[must_use]
-    pub fn node(&self, t: T) -> &Node {
-        &self.nodes[t.0 as usize]
+    pub fn node(&self, t: T) -> NodeRef<'_> {
+        let base = self.base_len();
+        let i = t.0 as usize;
+        match &self.base {
+            Some(b) if i < base => b.node(i),
+            _ => self.nodes[i - base].view(),
+        }
     }
 
     pub fn sym(&mut self, name: &str) -> Sym {
@@ -159,6 +271,12 @@ impl Store {
     #[must_use]
     pub fn name(&self, s: Sym) -> &str {
         &self.names[s.0 as usize]
+    }
+
+    /// Every symbol's name, in symbol order.
+    #[must_use]
+    pub fn names(&self) -> &[Box<str>] {
+        &self.names
     }
 
     pub fn int(&mut self, i: i64) -> T {
@@ -185,7 +303,7 @@ impl Store {
     #[must_use]
     pub fn as_bytes(&self, t: T) -> Option<&[u8]> {
         match self.node(t) {
-            Node::Bytes(b) => Some(&b[..]),
+            NodeRef::Bytes(b) => Some(b),
             _ => None,
         }
     }
@@ -205,7 +323,7 @@ impl Store {
     #[must_use]
     pub fn as_int(&self, t: T) -> Option<i64> {
         match self.node(t) {
-            Node::Int(i) => Some(*i),
+            NodeRef::Int(i) => Some(i),
             _ => None,
         }
     }
@@ -213,7 +331,7 @@ impl Store {
     #[must_use]
     pub fn as_f64(&self, t: T) -> Option<f64> {
         match self.node(t) {
-            Node::F64(b) => Some(f64::from_bits(*b)),
+            NodeRef::F64(b) => Some(f64::from_bits(b)),
             _ => None,
         }
     }
@@ -221,7 +339,7 @@ impl Store {
     #[must_use]
     pub fn as_sym(&self, t: T) -> Option<Sym> {
         match self.node(t) {
-            Node::Sym(s) => Some(*s),
+            NodeRef::Sym(s) => Some(s),
             _ => None,
         }
     }
@@ -229,17 +347,19 @@ impl Store {
     #[must_use]
     pub fn items(&self, t: T) -> Option<&[T]> {
         match self.node(t) {
-            Node::List(items) => Some(&items[..]),
+            NodeRef::List(items) => Some(items),
             _ => None,
         }
     }
 
-    /// The items of a list term, shared with the store (no copy).
+    /// The items of a list term, shared with the store (no copy for an overlay list; a copy for
+    /// a list of the mapped base).
     #[must_use]
     pub fn items_rc(&self, t: T) -> Option<Rc<[T]>> {
-        match self.node(t) {
-            Node::List(items) => Some(Rc::clone(items)),
-            _ => None,
+        let i = (t.0 as usize).checked_sub(self.base_len());
+        match i.map(|i| &self.nodes[i]) {
+            Some(Node::List(items)) => Some(Rc::clone(items)),
+            _ => self.items(t).map(Rc::from),
         }
     }
 
@@ -255,19 +375,20 @@ impl Store {
         self.as_sym(t).is_some_and(|s| self.name(s) == name)
     }
 
-    /// Nodes in use (allocated minus freed by `collect`).
+    /// Nodes in use: the base and the overlay nodes not freed by `collect`.
     #[must_use]
     pub fn live(&self) -> usize {
-        self.live
+        self.base_len() + self.live
     }
 
+    /// Every term slot, in use or freed.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.nodes.len()
+        self.base_len() + self.nodes.len()
     }
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.nodes.is_empty()
+        self.len() == 0
     }
 }

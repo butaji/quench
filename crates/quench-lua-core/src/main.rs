@@ -6,7 +6,6 @@
 use std::io::Write;
 use std::process::ExitCode;
 
-use quench_core::dsl;
 use quench_core::trace::Phases;
 use quench_lua_core::run::run_chunk;
 use quench_lua_syntax::parse_chunk;
@@ -51,7 +50,7 @@ fn load_and_run(path: &str, args: &[String], action: Action) -> Result<(), u8> {
         eprintln!("lua: {path}:{e}");
         EXIT_FAILURE
     })?;
-    let mut machine = dsl::boot().map_err(|(module, fault)| {
+    let mut machine = quench_core::pipeline::boot().map_err(|(module, fault)| {
         eprintln!("quench-lua-core: boot {module}: {fault:?}");
         EXIT_USAGE
     })?;

@@ -4,7 +4,7 @@
 //! `\t`, `\"` and `\\` escapes. A number with a `.` or exponent is
 //! an `f64`, other numbers are `i64`, everything else that is not a paren is a symbol.
 
-use crate::term::{Node, Store, T};
+use crate::term::{NodeRef, Store, T};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ReadError {
@@ -161,11 +161,11 @@ fn print_bytes(b: &[u8], out: &mut String) {
 
 fn print_into(store: &Store, t: T, out: &mut String) {
     match store.node(t) {
-        Node::Int(i) => out.push_str(&i.to_string()),
-        Node::F64(bits) => out.push_str(&format!("{:?}", f64::from_bits(*bits))),
-        Node::Sym(s) => out.push_str(store.name(*s)),
-        Node::Bytes(b) => print_bytes(b, out),
-        Node::List(items) => {
+        NodeRef::Int(i) => out.push_str(&i.to_string()),
+        NodeRef::F64(bits) => out.push_str(&format!("{:?}", f64::from_bits(bits))),
+        NodeRef::Sym(s) => out.push_str(store.name(s)),
+        NodeRef::Bytes(b) => print_bytes(b, out),
+        NodeRef::List(items) => {
             out.push('(');
             for (i, &item) in items.iter().enumerate() {
                 if i > 0 {

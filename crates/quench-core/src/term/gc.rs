@@ -1,14 +1,13 @@
-//! Collection of the term store: a non-moving mark from the roots, then the unmarked nodes are
-//! freed for reuse. No term moves, so every root and every term a live node holds keeps its index.
-//! Only the evaluator collects, at a safe point, and passes every term it holds as a root
-//! (`eval::gc_roots`); a term held anywhere else would be reused under its holder.
+//! Collection of the term store: a non-moving mark from the roots, then the unmarked overlay nodes
+//! are freed for reuse. No term moves, so every root and every term a live node holds keeps its
+//! index. The mapped base never changes and is never freed. Only the evaluator collects, at a safe
+//! point, and passes every term it holds as a root (`eval::gc_roots`); a term held anywhere else
+//! would be reused under its holder.
 
-use super::{LOAD_DEN, LOAD_NUM, Node, Store, T};
+use super::{GROWTH, LOAD_DEN, LOAD_NUM, Node, Store, T};
 
 /// The live count before the first collection is due, and the least it is set to after one.
 const GC_MIN_LIVE: usize = 1 << 16;
-/// The next collection is due once the live count reaches this many times the count it left.
-const GC_GROWTH: usize = 2;
 
 impl Store {
     /// Whether the live count has reached the level at which a collection is due.
@@ -17,13 +16,14 @@ impl Store {
         self.live >= self.gc_due_at.max(GC_MIN_LIVE)
     }
 
-    /// Frees every node not reachable from `roots` or `nil`.
+    /// Frees every overlay node not reachable from `roots` or `nil`.
     pub fn collect(&mut self, roots: &[T]) {
+        let base = self.base_len();
         let mut marked = vec![false; self.nodes.len()];
         let mut work = roots.to_vec();
         work.push(self.nil);
-        while let Some(T(i)) = work.pop() {
-            let i = i as usize;
+        while let Some(T(t)) = work.pop() {
+            let Some(i) = (t as usize).checked_sub(base) else { continue };
             if marked[i] {
                 continue;
             }
@@ -42,7 +42,7 @@ impl Store {
         }
         self.live = self.nodes.len() - self.free.len();
         self.rebuild_index((self.live * LOAD_DEN / LOAD_NUM).next_power_of_two());
-        self.gc_due_at = self.live * GC_GROWTH;
+        self.gc_due_at = self.live * GROWTH;
     }
 }
 

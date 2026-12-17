@@ -37,6 +37,7 @@ pub mod dsl;
 pub mod residual;
 pub mod trace;
 pub mod pipeline;
+pub mod image;
 pub mod qc;
 
 #[cfg(test)]

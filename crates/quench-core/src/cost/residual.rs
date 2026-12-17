@@ -9,7 +9,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::cost::Cost;
 use crate::kernel;
 use crate::residual::definitions;
-use crate::term::{Node as TermNode, Store, Sym, T};
+use crate::term::{NodeRef, Store, Sym, T};
 
 /// Origins with this prefix are generic Lua operations (`lua-index`, `lua-call`, ...).
 pub const GENERIC_PREFIX: &str = "lua-";
@@ -166,7 +166,7 @@ struct Walk<'a> {
 impl Walk<'_> {
     fn expr(&mut self, e: T) -> Span {
         match self.st.node(e) {
-            TermNode::List(items) if !items.is_empty() => self.form(items),
+            NodeRef::List(items) if !items.is_empty() => self.form(items),
             _ => Span::ZERO,
         }
     }

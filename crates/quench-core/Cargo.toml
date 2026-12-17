@@ -14,6 +14,7 @@ native = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-modu
 
 [dependencies]
 rustc-hash = { workspace = true }
+libc = { workspace = true }
 smallvec = { workspace = true }
 cranelift-codegen = { workspace = true, optional = true }
 cranelift-frontend = { workspace = true, optional = true }

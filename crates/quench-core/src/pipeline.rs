@@ -13,6 +13,8 @@ use crate::trace::{self, Phases};
 
 mod cost_report;
 mod library;
+
+pub use library::boot;
 mod pe_words;
 mod report;
 

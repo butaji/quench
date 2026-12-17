@@ -12,7 +12,7 @@ const UNARY_ARITY: usize = 1;
 use super::select::Candidate;
 use super::words::{Words, false_bits};
 use crate::kernel;
-use crate::term::{Node, Store, Sym, T};
+use crate::term::{NodeRef, Store, Sym, T};
 
 /// A body ready for emission: `arity` parameters (variables `0..arity`), `vars` variables in all,
 /// the nil and false words its truth tests compare with, and its root expression.
@@ -106,11 +106,11 @@ impl Build<'_, '_> {
     fn expr(&mut self, t: T, tail: bool) -> Ir {
         let store = self.words.store;
         match store.node(t) {
-            Node::Sym(s) => match self.lookup(*s) {
+            NodeRef::Sym(s) => match self.lookup(s) {
                 Some(var) => Ir::Var(var),
                 None => self.atom(t),
             },
-            Node::List(_) => match split_form(store, t) {
+            NodeRef::List(_) => match split_form(store, t) {
                 Some((s, args)) => self.form(s, args, tail),
                 None => self.atom(t),
             },
@@ -178,7 +178,7 @@ impl Build<'_, '_> {
 
 /// The head symbol and arguments of a list form, if `t` is one.
 fn split_form(store: &Store, t: T) -> Option<(Sym, &[T])> {
-    let Node::List(items) = store.node(t) else { return None };
+    let NodeRef::List(items) = store.node(t) else { return None };
     let (&head, args) = items.split_first()?;
     Some((store.as_sym(head)?, args))
 }

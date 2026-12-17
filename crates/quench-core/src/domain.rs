@@ -11,7 +11,7 @@ use std::fmt::Debug;
 use std::hash::Hash;
 
 use crate::kernel::{self, Fault, Machine, Prim};
-use crate::term::Node;
+use crate::term::NodeRef;
 use crate::term::T;
 
 /// What a row returns: its value, or the fault it raised, both in the world's values.
@@ -288,11 +288,11 @@ pub mod content {
 impl Machine {
     fn content_hash(&self, v: T) -> u64 {
         match self.store.node(v) {
-            Node::Int(i) => content::int(*i),
-            Node::F64(bits) => content::f64(*bits),
-            Node::Sym(s) => content::sym(self.store.name(*s).as_bytes()),
-            Node::Bytes(b) => content::bytes(b),
-            Node::List(items) => items.iter().fold(content::LIST_SEED, |h, &x| content::mix(h, self.content_hash(x))),
+            NodeRef::Int(i) => content::int(i),
+            NodeRef::F64(bits) => content::f64(bits),
+            NodeRef::Sym(s) => content::sym(self.store.name(s).as_bytes()),
+            NodeRef::Bytes(b) => content::bytes(b),
+            NodeRef::List(items) => items.iter().fold(content::LIST_SEED, |h, &x| content::mix(h, self.content_hash(x))),
         }
     }
 }

@@ -20,14 +20,18 @@ use std::path::{Path, PathBuf};
 
 use super::Warm;
 use crate::dsl;
+use crate::image;
 use crate::heap::Heap;
-use crate::kernel::Machine;
+use crate::kernel::{Fault, Machine};
 use crate::read;
 use crate::residual;
-use crate::term::{Node, T};
+use crate::term::{NodeRef, T};
 
 const LIBRARY: &str = "library";
 const FORMAT: &str = "library-1";
+/// The boot image of the artifact, next to the artifact text.
+const IMAGE_EXT: &str = "img";
+const LIBRARY_EXT: &str = "qc";
 const ENV_CACHE: &str = "QUENCH_LIBRARY_CACHE";
 const OFF: &str = "off";
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
@@ -44,19 +48,42 @@ pub struct Plan {
     pub installs: T,
 }
 
-/// The plan for a run with `installs` (every boot closure of `m`).
+/// The machine a run starts from: restored from the boot image when it is valid, else booted from
+/// the DSL sources. The image holds the artifact and its facts, so `plan` need not read them again.
+pub fn boot() -> Result<Machine, (&'static str, Fault)> {
+    let image = cache_file(digest(), IMAGE_EXT).and_then(|path| image::load(&path, digest()));
+    image.map_or_else(dsl::boot, Ok)
+}
+
+/// The plan for a run with `installs` (every boot closure of `m`). A machine without an artifact
+/// loads or builds the artifact text and writes the boot image; the facts are asserted after the
+/// image is written, as on every run, so the image holds the boot state alone.
 pub fn plan(m: &mut Machine, warm: Warm, installs: T) -> Result<Plan, String> {
     let nil = m.store.nil;
     let plain = Plan { library: nil, installs };
-    let (Some(warm), Some(path)) = (warm, cache_file(digest())) else { return Ok(plain) };
-    let loaded = match load(m, &path) {
-        Some(artifact) => Some(artifact),
-        None if build(warm, &path).is_some() => load(m, &path),
-        None => None,
+    let (Some(warm), Some(path)) = (warm, cache_file(digest(), LIBRARY_EXT)) else { return Ok(plain) };
+    let artifact = match m.library {
+        Some(artifact) => artifact,
+        None => {
+            let Some(artifact) = text_artifact(m, warm, &path) else { return Ok(plain) };
+            m.library = Some(artifact);
+            if let (Some(file), Some(bytes)) = (cache_file(digest(), IMAGE_EXT), image::write(m, digest())) {
+                let _ = write_atomically(&file, &bytes);
+            }
+            artifact
+        }
     };
-    let Some(artifact) = loaded else { return Ok(plain) };
     assert_facts(m, artifact);
     Ok(Plan { library: artifact, installs: fresh(m, artifact, plain.installs) })
+}
+
+/// The artifact text at `path`, read into `m`; built first when it is missing.
+fn text_artifact(m: &mut Machine, warm: &dyn Fn(&mut Machine) -> Result<T, String>, path: &Path) -> Option<T> {
+    match load(m, path) {
+        Some(artifact) => Some(artifact),
+        None if build(warm, path).is_some() => load(m, path),
+        None => None,
+    }
 }
 
 /// The digest the cache file is named by: the DSL sources as boot reads them, the format and the
@@ -75,14 +102,15 @@ fn fnv(h: u64, bytes: &[u8]) -> u64 {
     bytes.iter().fold(h, |h, &b| (h ^ u64::from(b)).wrapping_mul(FNV_PRIME))
 }
 
-/// The cache file for `digest`, or `None` when the cache is off or has no directory.
-fn cache_file(digest: u64) -> Option<PathBuf> {
+/// The cache file `digest` names, with extension `ext`, or `None` when the cache is off or has no
+/// directory.
+fn cache_file(digest: u64, ext: &str) -> Option<PathBuf> {
     let dir = match std::env::var_os(ENV_CACHE) {
         Some(v) if v == OFF => return None,
         Some(v) => PathBuf::from(v),
         None => default_dir()?,
     };
-    Some(dir.join(format!("{LIBRARY}-{digest:016x}.qc")))
+    Some(dir.join(format!("{LIBRARY}-{digest:016x}.{ext}")))
 }
 
 fn default_dir() -> Option<PathBuf> {
@@ -110,7 +138,7 @@ fn build(warm: &dyn Fn(&mut Machine) -> Result<T, String>, path: &Path) -> Optio
     let nil = scratch.store.nil;
     super::specialize(&mut scratch, term, installs, nil).ok()?;
     let text = artifact_text(&mut scratch)?;
-    write_atomically(path, &text).ok()
+    write_atomically(path, text.as_bytes()).ok()
 }
 
 /// The artifact of the state `m` is in after a specialization, as text that reads back unchanged.
@@ -143,13 +171,13 @@ fn facts_term(m: &mut Machine) -> T {
     m.store.list(&items)
 }
 
-/// Writes `text` to `path` through a temporary file, so a concurrent run never reads half of it.
-fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
+/// Writes `bytes` to `path` through a temporary file, so a concurrent run never reads half of it.
+pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    std::fs::write(&tmp, text)?;
+    std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, path)
 }
 
@@ -199,7 +227,7 @@ fn install_key(m: &Machine, t: T) -> Option<(i64, i64)> {
 
 fn int_of(m: &Machine, t: T) -> Option<i64> {
     match m.store.node(t) {
-        Node::Int(i) => Some(*i),
+        NodeRef::Int(i) => Some(i),
         _ => None,
     }
 }

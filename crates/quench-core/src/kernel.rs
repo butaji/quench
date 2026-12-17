@@ -98,6 +98,8 @@ pub struct Machine {
     pub out: Vec<u8>,
     /// Terms the caller holds across an evaluation: roots of its collections (`eval::eval`).
     pub pinned: Vec<T>,
+    /// The library artifact (`pipeline::library`) this machine was booted with, if any.
+    pub library: Option<T>,
 }
 
 impl Machine {
@@ -111,6 +113,7 @@ impl Machine {
             out.extend([printer, term]);
         }
         out.extend_from_slice(&self.pinned);
+        out.extend(self.library);
         self.facts.roots(out);
         self.rules.roots(out);
     }

@@ -12,7 +12,7 @@ use crate::kernel;
 use crate::residual::exec::{Args, Callee, Flow, Func, Node, Operand, Program, State, Step, invoke, push_args};
 use crate::residual::row::row_node;
 use crate::repr::word::Boxed;
-use crate::term::{Node as TermNode, Store, Sym, T};
+use crate::term::{NodeRef, Store, Sym, T};
 
 /// The slots one function's code names: its variables (innermost last) and how many it uses.
 #[derive(Default)]
@@ -114,11 +114,11 @@ impl Printer<'_> {
     fn operand(&mut self, sc: &mut Scope, e: T) -> Result<Operand, String> {
         let store = self.store;
         match store.node(e) {
-            TermNode::Sym(s) => match sc.slot(*s) {
+            NodeRef::Sym(s) => match sc.slot(s) {
                 Some(i) => Ok(Operand::Slot(i)),
                 None => self.expr(sc, e, false).map(Operand::Node),
             },
-            TermNode::List(items) => match &items[..] {
+            NodeRef::List(items) => match items {
                 [head, x] if self.name(*head) == Some("quote") => Ok(Operand::Const(self.constant(*x))),
                 _ => self.expr(sc, e, false).map(Operand::Node),
             },
@@ -174,7 +174,7 @@ impl Printer<'_> {
             return false;
         }
         match self.store.node(t) {
-            TermNode::List(items) => match items.first().and_then(|&h| self.name(h)) {
+            NodeRef::List(items) => match items.first().and_then(|&h| self.name(h)) {
                 Some("quote") => true,
                 Some("fn" | "reset" | "shift" | "define") => false,
                 _ => items.iter().all(|&i| self.is_leaf_body(i, size)),
@@ -214,8 +214,8 @@ impl Printer<'_> {
 
     fn expr(&mut self, sc: &mut Scope, e: T, tail: bool) -> Printed {
         match self.store.node(e) {
-            TermNode::Sym(s) => self.var(sc, *s, e),
-            TermNode::List(items) if !items.is_empty() => {
+            NodeRef::Sym(s) => self.var(sc, s, e),
+            NodeRef::List(items) if !items.is_empty() => {
                 let items = items.to_vec();
                 self.form(sc, &items, tail)
             }
@@ -476,8 +476,8 @@ fn call_once(target: &Target, args: &[Operand], tail: bool, prog: &Program, st: 
 /// The variables of `sc` that `t` names, in first-use order.
 fn free_vars(store: &Store, t: T, sc: &Scope, out: &mut Vec<Sym>) {
     match store.node(t) {
-        TermNode::Sym(s) if sc.slot(*s).is_some() && !out.contains(s) => out.push(*s),
-        TermNode::List(items) if !(items.first().is_some_and(|&h| store.is(h, "quote"))) => {
+        NodeRef::Sym(s) if sc.slot(s).is_some() && !out.contains(&s) => out.push(s),
+        NodeRef::List(items) if !(items.first().is_some_and(|&h| store.is(h, "quote"))) => {
             for &i in items.iter() {
                 free_vars(store, i, sc, out);
             }

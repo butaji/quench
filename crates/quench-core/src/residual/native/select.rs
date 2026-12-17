@@ -9,7 +9,7 @@
 use rustc_hash::FxHashMap;
 
 use crate::kernel::{self, Effect};
-use crate::term::{Node, Store, Sym, T};
+use crate::term::{NodeRef, Store, Sym, T};
 
 /// A printed function that may run natively: a residual definition `(define name (fn params
 /// body))`, or a lifted closure (no name: nothing calls it by name, so it is a leaf). Its
@@ -49,8 +49,8 @@ fn admitted(store: &Store, callable: &Callable, defined: &[Sym], cand: &Candidat
 /// Whether `e` is native code under `env` (the names bound so far). An atom or `()` is a word.
 fn check(store: &Store, callable: &Callable, defined: &[Sym], e: T, env: &mut Vec<Sym>) -> bool {
     match store.node(e) {
-        Node::Sym(s) => env.contains(s) || is_truth(store, *s),
-        Node::List(items) if !items.is_empty() => check_form(store, callable, defined, items, env),
+        NodeRef::Sym(s) => env.contains(&s) || is_truth(store, s),
+        NodeRef::List(items) if !items.is_empty() => check_form(store, callable, defined, items, env),
         _ => true,
     }
 }
@@ -146,7 +146,7 @@ fn dfs(edges: &[Vec<usize>], at: usize, path: &mut Vec<usize>, marks: &mut [Mark
 
 /// The definitions (by index) a body names in call position.
 fn calls(store: &Store, t: T, by_name: &FxHashMap<Sym, usize>, out: &mut Vec<usize>) {
-    let Node::List(items) = store.node(t) else { return };
+    let NodeRef::List(items) = store.node(t) else { return };
     if let Some(&i) = items.first().and_then(|&h| store.as_sym(h)).and_then(|s| by_name.get(&s)) {
         out.push(i);
     }

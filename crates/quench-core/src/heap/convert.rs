@@ -3,17 +3,17 @@
 use crate::domain::Domain;
 use crate::heap::Heap;
 use crate::repr::word::{Boxed, Shape};
-use crate::term::{Node, Store, T};
+use crate::term::{NodeRef, Store, T};
 
 impl Heap {
     /// The word of a quoted constant: integers, doubles, symbols, byte strings and lists of them.
     pub fn from_term(&mut self, store: &Store, t: T) -> Boxed {
         match store.node(t) {
-            Node::Int(i) => self.int(*i),
-            Node::F64(bits) => self.f64(f64::from_bits(*bits)),
-            Node::Sym(s) => self.sym(store.name(*s)),
-            Node::Bytes(b) => self.bytes(b),
-            Node::List(items) => {
+            NodeRef::Int(i) => self.int(i),
+            NodeRef::F64(bits) => self.f64(f64::from_bits(bits)),
+            NodeRef::Sym(s) => self.sym(store.name(s)),
+            NodeRef::Bytes(b) => self.bytes(b),
+            NodeRef::List(items) => {
                 let words: Vec<Boxed> = items.iter().map(|&x| self.from_term(store, x)).collect();
                 self.list(&words)
             }

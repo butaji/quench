@@ -12,7 +12,7 @@ use crate::heap::Heap;
 use crate::kernel::Machine;
 use crate::residual::exec::{Callee, Flow, Step, invoke, run_main};
 use crate::residual::{self, Program, State};
-use crate::term::{Node, Sym, T};
+use crate::term::{NodeRef, Sym, T};
 
 /// The DSL entry: `(pe-program-with e installs library)`, the first projection.
 const ENTRY: &str = "pe-program-with";
@@ -102,8 +102,8 @@ fn reachable(m: &mut Machine, root: &str) -> Vec<(Sym, T, T)> {
 /// The symbols `t` names outside its quotes: the globals it may call or read.
 fn mentioned(store: &crate::term::Store, t: T, out: &mut Vec<Sym>) {
     match store.node(t) {
-        Node::Sym(s) => out.push(*s),
-        Node::List(items) if !items.first().is_some_and(|&h| store.is(h, "quote")) => {
+        NodeRef::Sym(s) => out.push(s),
+        NodeRef::List(items) if !items.first().is_some_and(|&h| store.is(h, "quote")) => {
             for &i in items.iter() {
                 mentioned(store, i, out);
             }

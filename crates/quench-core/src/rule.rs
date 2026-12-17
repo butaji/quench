@@ -11,7 +11,7 @@ use rustc_hash::FxHashMap;
 use crate::domain::Domain;
 use crate::fact;
 use crate::kernel::Machine;
-use crate::term::{Node, Store, Sym, T};
+use crate::term::{NodeRef, Store, Sym, T};
 
 pub type Bindings = FxHashMap<Sym, T>;
 
@@ -74,7 +74,7 @@ fn parse_guard(store: &Store, g: T) -> Option<Vec<(Sym, T, T)>> {
 
 fn fact_under(m: &mut Machine, v: T, kind: T, bound: T) -> bool {
     let known = match m.store.node(v) {
-        Node::Int(_) | Node::F64(_) => Some(v),
+        NodeRef::Int(_) | NodeRef::F64(_) => Some(v),
         _ => m.fact_get(v, kind),
     };
     known.is_some_and(|k| fact::below(m, kind, k, bound))
@@ -131,6 +131,11 @@ pub fn rewrite(m: &mut Machine, t: T, budget: &mut usize) -> T {
 impl Rules {
     pub fn add(&mut self, rule: Rule) {
         self.rules.push(rule);
+    }
+
+    /// The rule terms, in order: each reads back as the same rule (`Rule::parse`).
+    pub fn terms(&self) -> impl Iterator<Item = T> + '_ {
+        self.rules.iter().map(|r| r.term)
     }
 
     /// Every term the rules hold (see `Machine::roots`).
