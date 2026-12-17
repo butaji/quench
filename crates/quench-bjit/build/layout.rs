@@ -162,10 +162,33 @@ impl<'a> Decoded<'a> {
         self.buffer
     }
 
+    /// A single run ending in NEXT is already hot. Every preceding branch
+    /// must be a guard through a hole, never an edge to a local instruction.
+    fn already_placed(&self, relocs: &[Reloc]) -> bool {
+        let Some((tail, body)) = self.buffer.split_last() else {
+            return false;
+        };
+        if !tail.is_jmp_near()
+            || !relocs.last().is_some_and(|r| continues(r) && usize::from(r.0) + REL32_BYTES == self.code.len())
+            || !relocs.is_sorted_by(|a, b| a.0 < b.0)
+        {
+            return false;
+        }
+        body.iter().all(|instr| {
+            if !leaves_row(instr) && !instr.is_invalid() && !instr.is_ip_rel_memory_operand() {
+                return true;
+            }
+            let end = instr.next_ip() - ORIGINAL_BASE;
+            instr.is_jcc_near() && relocs
+                .binary_search_by_key(&end, |r| u64::from(r.0) + REL32_BYTES as u64)
+                .is_ok_and(|i| relocs[i].1 == SUCCESSOR)
+        })
+    }
+
     /// Reuse the drained decoder storage for the encoder. Rows without a
     /// continuation keep their built bytes.
     pub(crate) fn reorder(self, relocs: &[Reloc]) -> Option<Layout> {
-        if !relocs.iter().any(continues) {
+        if !relocs.iter().any(continues) || self.already_placed(relocs) {
             return None;
         }
         let mut fields = relocs.to_vec();
@@ -233,9 +256,9 @@ fn entry_tail(ops: &[Op]) -> Tail {
         if !Tail::Taken.ends(op.flow, op.relocs()) {
             return Tail::Next;
         }
-        for pair in ops[at..].windows(2) {
-            if continuation(pair[1].flow, pair[1].relocs())
-                && !matches!(pair[0].flow, Flow::Jump(_))
+        for [previous, next] in ops[at..].array_windows() {
+            if continuation(next.flow, next.relocs())
+                && !matches!(previous.flow, Flow::Jump(_))
             {
                 return Tail::Next;
             }
@@ -329,7 +352,7 @@ fn encode(
     ];
     BlockEncoder::encode_slice(
         BITNESS,
-        &blocks[..if cold.is_empty() { 1 } else { 2 }],
+        &blocks[..if cold.is_empty() { 1 } else { blocks.len() }],
         BlockEncoderOptions::RETURN_NEW_INSTRUCTION_OFFSETS,
     )
     .ok()
@@ -407,172 +430,5 @@ fn assemble(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn reorder(code: &[u8], relocs: &[Reloc]) -> Option<Layout> {
-        Decoded::read(&mut Vec::new(), code).reorder(relocs)
-    }
-
-    const EXIT0: u8 = 2;
-    const TAKEN: u8 = 1;
-    const JE_REL8: u8 = 0x74;
-    const JE: [u8; 2] = [JCC_ESCAPE, 0x84];
-    const JNE: [u8; 2] = [JCC_ESCAPE, 0x85];
-    const NOP: u8 = 0x90;
-    const INC_EAX: [u8; 2] = [0xff, 0xc0];
-    const HOLE_JMP: [u8; JMP_LEN] = [JMP_REL32, 0, 0, 0, 0];
-    const NO_FIELD: [u8; REL32_BYTES] = [0; REL32_BYTES];
-
-    fn successor(offset: u16, hole: u8) -> Reloc {
-        (offset, SUCCESSOR, hole, REL32_ADDEND)
-    }
-
-    #[test]
-    fn fields_share_storage_but_use_instruction_relative_offsets() {
-        // nop; mov dword ptr [rip + disp32], imm32; jmp NEXT
-        let code = [
-            NOP, 0xc7, 0x05, 0, 0, 0, 0, 0, 0, 0, 0, JMP_REL32, 0, 0, 0, 0,
-        ];
-        let field = |offset| (offset, crate::class::ABS32, 0, 0);
-        let mut fields = [successor(12, 0), field(7), field(3)];
-        let mut buffer = Vec::new();
-        let decoded = Decoded::read(&mut buffer, &code);
-        let ops = operations(decoded.code, decoded.buffer, &mut fields).unwrap();
-        assert!(ops[0].relocs().is_empty());
-        assert_eq!(ops[1].relocs(), [field(2), field(6)]);
-        assert_eq!(ops[2].relocs(), [successor(1, 0)]);
-    }
-
-    #[test]
-    fn each_short_condition_folds_with_unsorted_relocations() {
-        for condition in 0..=CONDITION_MASK {
-            let code = [&[0x70 | condition, 5][..], &HOLE_JMP, &HOLE_JMP].concat();
-            let layout = reorder(&code, &[successor(8, EXIT0), successor(3, 0)]).unwrap();
-            assert_eq!(&layout.code[..2], &[JCC_ESCAPE, JCC_NEAR_BASE | condition]);
-            assert_eq!(layout.relocs, [successor(2, EXIT0), successor(7, 0)]);
-        }
-    }
-
-    #[test]
-    fn guard_miss_to_next_preserves_the_taken_tail() {
-        // jne L; nop; jmp TAKEN; L: jmp NEXT
-        let code = [&[0x75, 6, NOP][..], &HOLE_JMP, &HOLE_JMP].concat();
-        let layout = reorder(&code, &[successor(4, TAKEN), successor(9, 0)]).unwrap();
-        assert_eq!(
-            layout.code,
-            [&JNE[..], &NO_FIELD, &[NOP], &HOLE_JMP].concat()
-        );
-        assert_eq!(layout.relocs, [successor(2, 0), successor(8, TAKEN)]);
-        assert_eq!(layout.hot_len, layout.code.len());
-    }
-
-    #[test]
-    fn alternate_runs_keep_their_own_jump_to_the_same_successor() {
-        // je NEXT; jne L; nop; jmp TAKEN; L: inc eax; jmp TAKEN
-        let code = [
-            &JE[..],
-            &NO_FIELD,
-            &JNE,
-            &6i32.to_le_bytes(),
-            &[NOP],
-            &HOLE_JMP,
-            &INC_EAX,
-            &HOLE_JMP,
-        ]
-        .concat();
-        let fields = [successor(2, 0), successor(14, TAKEN), successor(21, TAKEN)];
-        let layout = reorder(&code, &fields).unwrap();
-        assert_eq!(layout.hot_len, 18);
-        assert_eq!(
-            layout.relocs,
-            [fields[0], (8, SUCCESSOR, LOCAL, 18), fields[1], fields[2]]
-        );
-    }
-
-    /// `jne L; nop; jmp NEXT; L: jmp EXIT` becomes `jne EXIT; nop; jmp NEXT`: no cold part.
-    #[test]
-    fn a_cold_trampoline_folds_into_its_branch() {
-        let code = [&JNE[..], &6i32.to_le_bytes(), &[NOP], &HOLE_JMP, &HOLE_JMP].concat();
-        let layout = reorder(&code, &[successor(8, 0), successor(13, EXIT0)]).expect("the pattern");
-        assert_eq!(
-            layout.code,
-            [&JNE[..], &NO_FIELD, &[NOP], &HOLE_JMP].concat()
-        );
-        assert_eq!(layout.relocs, [successor(2, EXIT0), successor(8, 0)]);
-        assert_eq!(layout.hot_len, layout.code.len());
-    }
-
-    /// A short branch to code behind `jmp NEXT`: the cold code moves to the cold part and the
-    /// branch widens to rel32 with a `LOCAL` relocation to it.
-    #[test]
-    fn a_short_branch_widens_and_the_cold_block_moves() {
-        let code = [&[JE_REL8, 6, NOP][..], &HOLE_JMP, &INC_EAX, &HOLE_JMP].concat();
-        let layout = reorder(&code, &[successor(4, 0), successor(11, EXIT0)]).expect("the pattern");
-        let hot = [&JE[..], &NO_FIELD, &[NOP], &HOLE_JMP].concat();
-        assert_eq!(layout.code, [&hot[..], &INC_EAX, &HOLE_JMP].concat());
-        assert_eq!(layout.hot_len, hot.len());
-        assert_eq!(
-            layout.relocs,
-            [
-                (2, SUCCESSOR, LOCAL, hot.len() as i32),
-                successor(8, 0),
-                successor(15, EXIT0)
-            ]
-        );
-    }
-
-    /// A cold block between `jmp NEXT` and the trampoline: the trampoline folds away and the
-    /// block moves behind the hot part.
-    #[test]
-    fn a_cold_block_between_the_continuation_and_the_trampoline_moves() {
-        let code = [
-            &JE[..],
-            &19i32.to_le_bytes(),
-            &JNE,
-            &6i32.to_le_bytes(),
-            &[NOP],
-            &HOLE_JMP,
-            &INC_EAX,
-            &HOLE_JMP,
-            &HOLE_JMP,
-        ]
-        .concat();
-        let relocs = [successor(14, 0), successor(21, TAKEN), successor(26, EXIT0)];
-        let layout = reorder(&code, &relocs).expect("the pattern");
-        let hot = [&JE[..], &NO_FIELD, &JNE, &NO_FIELD, &[NOP], &HOLE_JMP].concat();
-        assert_eq!(layout.code, [&hot[..], &INC_EAX, &HOLE_JMP].concat());
-        let cold_start = hot.len() as i32;
-        assert_eq!(
-            layout.relocs,
-            [
-                successor(2, EXIT0),
-                (8, SUCCESSOR, LOCAL, cold_start),
-                successor(14, 0),
-                successor(21, TAKEN)
-            ]
-        );
-    }
-
-    #[test]
-    fn a_shard_reuses_storage_across_rejected_and_encoded_rows() {
-        let mut buffer = Vec::new();
-        let next = [successor(1, 0)];
-        for _ in 0..2 {
-            let rejected = Decoded::read(&mut buffer, &[NOP, NOP, 0xc3]);
-            assert!(rejected.reorder(&[]).is_none());
-            let row = Decoded::read(&mut buffer, &HOLE_JMP);
-            assert_eq!(row.instructions().len(), 1);
-            let layout = row.reorder(&next).unwrap();
-            assert_eq!(layout.code, HOLE_JMP);
-            assert_eq!(layout.relocs, next);
-        }
-    }
-
-    /// A row that returns, or has no continuation jump, keeps its built bytes.
-    #[test]
-    fn other_rows_are_left_alone() {
-        assert!(reorder(&[0xc3], &[]).is_none());
-        assert!(reorder(&[&[NOP][..], &HOLE_JMP].concat(), &[successor(2, EXIT0)]).is_none());
-    }
-}
+#[path = "layout_tests.rs"]
+mod tests;

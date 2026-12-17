@@ -78,11 +78,9 @@ pub(in crate::compile) fn live_masks<M: LiveMask>(
     superinstructions: &[Superinstruction],
     successors: &crate::bytecode::Successors,
 ) -> Vec<M> {
-    let narrow =
-        |(read, written): (RegisterSet, RegisterSet)| (M::narrow(read), M::narrow(written));
     let transfers: Vec<_> = function
         .instructions()
-        .map(|instruction| narrow(transfer(instruction, methods, fields, superinstructions)))
+        .map(|instruction| transfer_at::<M>(instruction, methods, fields, superinstructions))
         .collect();
     analyze_successors(function, &transfers, successors)
 }
