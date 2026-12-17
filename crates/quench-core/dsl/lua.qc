@@ -828,9 +828,23 @@
   (if (int? limit) limit
     (let ((i (int (if (< step 0) (lua-ceil limit) (floor limit)))))
       (if (nil? i) (if (< 0.0 limit) 9223372036854775807 -9223372036854775807) i)))))
-; Number of steps after the first: (limit - start) / step, for a loop that runs at all.
+; Number of steps after the first, as Lua 5.4 counts it: the unsigned (lim - start) / step for a
+; loop that runs at all. The difference wraps in 64 bits, so a range wider than an int still
+; counts exactly; the common case (a non-negative difference) is one division.
 (define lua-for-count (fn (start lim step)
-  (if (< 0 step) (/ (- lim start) step) (/ (- start lim) (- 0 step)))))
+  (let ((u (if (< 0 step) (- lim start) (- start lim))) (s (if (< 0 step) step (- 0 step))))
+    (if (<= 0 u) (/ u s) (lua-udiv u s)))))
+; The unsigned quotient of a negative wrapped difference u (2^63 or more) by s, a positive int
+; (or -2^63, which is 2^63 unsigned: the top bit). shr is arithmetic, so the high bit is shifted
+; out by hand. A quotient of 2^63 or more wraps negative; such a loop runs for centuries, so it
+; is capped at the largest int, which counts the same iterations as far as any program can see.
+(define lua-udiv (fn (u s)
+  (if (< s 0) (band (shr u 63) 1)
+    (let ((half (band (shr u 1) 9223372036854775807)))
+      (let ((qh (/ half s)))
+        (let ((r2 (+ (* 2 (- half (* qh s))) (band u 1))))
+          (lua-cap-count (if (<= s r2) (+ (* 2 qh) 1) (* 2 qh)))))))))
+(define lua-cap-count (fn (q) (if (< q 0) 9223372036854775807 q)))
 (define lua-for-int-go (fn (body i left step)
   (do (body i)
       (if (< left 1) () (lua-for-int-go body (+ i step) (- left 1) step)))))
@@ -874,21 +888,15 @@
       (lua-for-int start limit step body st)
       (lua-for-float start limit step body st)))))))
 ; Numeric for, as the lowering runs it (lowering/loops.rs): the loop is a step closure that recurs
-; through itself with (i left lim step state...). These helpers set the four control values once.
-; An int loop has int i and counts `left` down from its step count (-1 when it does not run); a
-; float loop has float i and tests i against lim. Each helper is small, so it unfolds on typed
-; arguments: the int case folds to the start, step and count of the loop.
+; through itself with (i left lim step state...). The entry (lowering's for_entry) tests the start
+; and the step with int? and enters the int loop (int i, int count `left`, int limit) or the float
+; loop (float i, limit and step; left is 0 and unused). An int-typed entry is what lets the
+; partial evaluator fold the step's int? tests and type its arithmetic as int.
 (define lua-for-check (fn (start limit step)
   (if (not (lua-num? start)) (lua-raise "'for' initial value must be a number")
   (if (not (lua-num? limit)) (lua-raise "'for' limit must be a number")
   (if (not (lua-num? step)) (lua-raise "'for' step must be a number")
   (if (lua-eq step 0) (lua-raise "'for' step is zero") ()))))))
-(define lua-for-start (fn (start step) (if (int? start) (if (int? step) start (f64 start)) (f64 start))))
-(define lua-for-stepv (fn (start step) (if (int? start) (if (int? step) step (f64 step)) (f64 step))))
-(define lua-for-limv (fn (start limit step)
-  (if (int? start) (if (int? step) (lua-for-ilimit limit step) (f64 limit)) (f64 limit))))
-(define lua-for-left (fn (start limit step)
-  (if (int? start) (if (int? step) (lua-for-int-left start limit step) 0) 0)))
 (define lua-for-int-left (fn (start limit step)
   (let ((lim (lua-for-ilimit limit step)))
     (if (if (< 0 step) (< lim start) (< start lim)) -1 (lua-for-count start lim step)))))

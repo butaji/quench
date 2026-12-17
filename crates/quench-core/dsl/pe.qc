@@ -408,7 +408,7 @@
         (if (eq ty (item test 1)) true
         (if (or (eq ty 'any) (eq ty 'num)) () false)))))))
 
-(define pe-arith '(+ - *))
+(define pe-arith '(+ - * /))
 (define pe-result-type (fn (name info args)
   (if (nil? info) 'any
     (let ((declared (item info 3)))

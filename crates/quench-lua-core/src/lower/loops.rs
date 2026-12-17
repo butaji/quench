@@ -8,14 +8,24 @@
 //! calling `(lp lp next...)` to run the next iteration. That call is in tail position, so the
 //! machine's frame stack does not grow with the iteration count. A numeric `for` is the same
 //! step with the control value, the iterations left, the limit and the step as its first
-//! parameters (`lua-for-*` helpers set them). A generic `for` calls a DSL driver (`lua-for-in`)
-//! that calls the Lua body once per iteration with the state as a list, and returns the final
-//! state.
+//! parameters (`for_entry` enters an int or a float loop). A generic `for` calls a DSL driver
+//! (`lua-for-in`) that calls the Lua body once per iteration with the state as a list, and
+//! returns the final state.
 
 use quench_core::term::T;
-use quench_lua_syntax::ast::{Block, Expr};
+use quench_lua_syntax::ast::{Block, Expr, UnOp};
 
 use super::{Lowered, Lowerer, Tail};
+
+/// An integer literal, possibly negated: a loop whose start and step are such literals is an int
+/// loop, so its entry needs no test.
+fn is_int_literal(e: &Expr) -> bool {
+    match e {
+        Expr::Int(..) => true,
+        Expr::Unary { op: UnOp::Neg, expr, .. } => matches!(**expr, Expr::Int(..)),
+        _ => false,
+    }
+}
 
 /// The slots of the iterator triple a generic `for` evaluates to: function, state, control.
 const ITER_FN: i64 = 0;
@@ -66,19 +76,33 @@ impl Lowerer<'_> {
             .collect()
     }
 
-    /// `((fn (lp) (lp lp inits...)) (fn (lp params...) body))`: the step runs body, which
-    /// recurs through `(lp lp next...)`.
-    fn recur(&mut self, lp: T, params: &[T], inits: &[T], body: T) -> T {
+    /// `(lp lp inits...)`: the first call of a loop step, with its initial values.
+    fn enter(&mut self, lp: T, inits: &[T]) -> T {
         let mut call = vec![lp, lp];
         call.extend_from_slice(inits);
-        let driver_call = self.list(&call);
+        self.list(&call)
+    }
+
+    /// `((fn (lp) entry) step)`: runs the entry of a loop step, which starts the loop.
+    fn driver(&mut self, lp: T, entry: T, step: T) -> T {
         let driver_params = self.list(&[lp]);
-        let driver = self.app("fn", &[driver_params, driver_call]);
+        let driver = self.app("fn", &[driver_params, entry]);
+        self.list(&[driver, step])
+    }
+
+    /// A loop started with `inits`: `((fn (lp) (lp lp inits...)) (fn (lp params...) body))`.
+    fn recur(&mut self, lp: T, params: &[T], inits: &[T], body: T) -> T {
+        let step = self.step_closure(lp, params, body);
+        let entry = self.enter(lp, inits);
+        self.driver(lp, entry, step)
+    }
+
+    /// `(fn (lp params...) body)`: a loop step, which recurs through its own `lp`.
+    fn step_closure(&mut self, lp: T, params: &[T], body: T) -> T {
         let mut formals = vec![lp];
         formals.extend_from_slice(params);
         let formal_list = self.list(&formals);
-        let step = self.app("fn", &[formal_list, body]);
-        self.list(&[driver, step])
+        self.app("fn", &[formal_list, body])
     }
 
     /// `(let ((sym (lua-arg list j)) ...) body)`: binds each symbol to an item of a state list.
@@ -131,9 +155,8 @@ impl Lowerer<'_> {
 
     /// `for var = start, stop, step do body end`. The loop is a step closure like a while loop's:
     /// its parameters are the control value, the iterations left, the limit and the step, then
-    /// the state, and it recurs through itself. The start, limit and step are checked and set
-    /// once by the DSL helpers `lua-for-*`, so the control value is typed by the start and the
-    /// step: the partial evaluator specializes the body to it.
+    /// the state, and it recurs through itself. The start, limit and step are checked once; the
+    /// entry picks the int or the float loop (`for_entry`).
     pub(crate) fn for_num(
         &mut self,
         var: &str,
@@ -151,8 +174,7 @@ impl Lowerer<'_> {
         };
         let (ts, tl, tst) = (self.fresh("start"), self.fresh("limit"), self.fresh("step"));
         let check = self.app("lua-for-check", &[ts, tl, tst]);
-        let mut inits = self.for_controls(ts, tl, tst);
-        inits.extend(self.currents(names));
+        let states = self.currents(names);
         let lp = self.fresh("lp");
         let control = [self.fresh("i"), self.fresh("left"), self.fresh("lim"), self.fresh("step")];
         let mark = self.scope_mark();
@@ -166,7 +188,9 @@ impl Lowerer<'_> {
         let bound = self.bind(&local, control[0], iteration);
         let mut formals = control.to_vec();
         formals.extend(params);
-        let looped = self.recur(lp, &formals, &inits, bound);
+        let closure = self.step_closure(lp, &formals, bound);
+        let int_known = is_int_literal(start) && step.is_none_or(is_int_literal);
+        let looped = self.for_entry(lp, closure, [ts, tl, tst], &states, int_known);
         let with_check = self.app("do", &[check, looped]);
         let with_step = self.let1(tst, st, with_check);
         let with_limit = self.let1(tl, l, with_step);
@@ -174,15 +198,46 @@ impl Lowerer<'_> {
         Ok(self.checked(with_start))
     }
 
-    /// The initial control values of a numeric for: the start, the iterations left, the limit
-    /// and the step, as `lua-for-*` compute them from the evaluated start, limit and step.
-    fn for_controls(&mut self, ts: T, tl: T, tst: T) -> Vec<T> {
-        vec![
-            self.app("lua-for-start", &[ts, tst]),
-            self.app("lua-for-left", &[ts, tl, tst]),
-            self.app("lua-for-limv", &[ts, tl, tst]),
-            self.app("lua-for-stepv", &[ts, tst]),
-        ]
+    /// The entry of a numeric for, decided once at loop entry as Lua 5.4 does. A loop whose
+    /// start and step are int literals enters the int loop directly. Otherwise the entry tests
+    /// the start and the step with `int?`: an int loop enters with an int control value, an int
+    /// count and an int limit, so the partial evaluator types the step's arithmetic as int; any
+    /// other loop enters the float loop with float control values. Each arm is its own call of
+    /// the step, so the step is specialized once per arm.
+    fn for_entry(&mut self, lp: T, step: T, [ts, tl, tst]: [T; 3], states: &[T], int_known: bool) -> T {
+        let int = self.int_entry(lp, step, [ts, tl, tst], states);
+        if int_known {
+            return int;
+        }
+        let float = self.float_entry(lp, step, [ts, tl, tst], states);
+        let step_int = self.app("int?", &[tst]);
+        let int_step = self.app("if", &[step_int, int, float]);
+        let start_int = self.app("int?", &[ts]);
+        self.app("if", &[start_int, int_step, float])
+    }
+
+    /// Enters an int loop: the control value is the start, the count of iterations after the
+    /// first is `lua-for-int-left`, and the limit is `lua-for-ilimit`.
+    fn int_entry(&mut self, lp: T, step: T, [ts, tl, tst]: [T; 3], states: &[T]) -> T {
+        let left = self.app("lua-for-int-left", &[ts, tl, tst]);
+        let lim = self.app("lua-for-ilimit", &[tl, tst]);
+        let mut inits = vec![ts, left, lim, tst];
+        inits.extend_from_slice(states);
+        let entry = self.enter(lp, &inits);
+        self.driver(lp, entry, step)
+    }
+
+    /// Enters a float loop: the control value and the limit and step are floats; no count is
+    /// kept (the float test uses the limit).
+    fn float_entry(&mut self, lp: T, step: T, [ts, tl, tst]: [T; 3], states: &[T]) -> T {
+        let start = self.app("f64", &[ts]);
+        let zero = self.int(0);
+        let lim = self.app("f64", &[tl]);
+        let step_f = self.app("f64", &[tst]);
+        let mut inits = vec![start, zero, lim, step_f];
+        inits.extend_from_slice(states);
+        let entry = self.enter(lp, &inits);
+        self.driver(lp, entry, step)
     }
 
     /// One iteration of a numeric-for step: while `lua-for-more?` holds, runs `inner` (the body,

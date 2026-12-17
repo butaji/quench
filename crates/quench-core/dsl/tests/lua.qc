@@ -224,6 +224,14 @@
 (check 'for-float-limit-floors (load for-count 0) 2)
 (for-reset)
 (check 'for-ceil-limit (lua-ceil 2.1) 3.0)
+; the count of a range or step that overflows an int is exact (Lua 5.4's unsigned count)
+(define i-max 9223372036854775807)
+(define i-min (- -9223372036854775807 1))
+(check 'for-count-wide (lua-for-count i-min i-max i-max) 2)
+(check 'for-count-wide-step (lua-for-count i-min i-max (lua-shl 1 62)) 3)
+(check 'for-count-down-step-min (lua-for-count i-max i-min i-min) 1)
+(check 'for-count-down-wrap (lua-for-count i-max i-min -1) i-max)
+(check 'for-count-plain (lua-for-count 2 9 3) 2)
 
 ; generic for stops at a nil first result and passes the whole result list
 (define for-in-seen (alloc 1))
