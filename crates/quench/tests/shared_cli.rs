@@ -781,6 +781,13 @@ fn private_copy_preserves_the_last_record_argument() {
         &[(&[], "0", "22\n"), (&["run"], "1", "24\n")],
     );
     check_scalar_images(
+        "call-seed-interior",
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_interior.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_interior.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_seed_interior.wat"),
+        &[(&[], "0", "22\n"), (&["run"], "1", "24\n")],
+    );
+    check_scalar_images(
         "call-copy-last",
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.js"),
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.lua"),
@@ -1740,6 +1747,22 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             "latest-overwrite.js",
             include_str!("../../../quench-bench/primitives/cd/call_seed_latest.js")
                 .replace("ops.add(v,second);", "ops.add(v,second);v.storage[2]=first;"),
+            ["20", "22"],
+            false,
+        ),
+        (
+            "interior-strict.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_interior.js")
+                .replace("i<=v.storage.n", "i<v.storage.n")
+                .replace("v.storage[2].x", "(v.storage[2] || first).x"),
+            ["20", "22"],
+            false,
+        ),
+        (
+            "interior-stride.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_interior.lua")
+                .replace("i=1,v.storage.n", "i=1,v.storage.n,2")
+                .replace("v.storage[2].x", "(v.storage[2] or first).x"),
             ["20", "22"],
             false,
         ),
