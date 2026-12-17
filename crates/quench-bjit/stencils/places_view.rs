@@ -19,7 +19,6 @@ use crate::layout::{JS_STEP_LOOP_ENTRY, LOOP_ENTRY_ARRAY_COUNT_AT, TypedArrayKin
 use crate::places::View;
 use crate::stage::StencilStage;
 use crate::staged::element_rows::ElementView;
-use crate::staged::elements::DenseView;
 use crate::staged::typed_elements::NativeKind;
 use crate::staged::{entry, proof::typed_view_entry_guard};
 
@@ -73,21 +72,13 @@ impl View for Viewed {
 }
 
 /// The dense view of the array whose entry words lie at the offset the site of hole `H` holds: the
-/// backing `(values, length)` the loop's entry proved (`entry::entry_backing`).
+/// backing and its current logical origin (`entry::entry_backing`).
 #[inline(always)]
 pub(crate) fn entry_dense<const H: u8>(payload: usize) -> ElementView<u64> {
     let mut stage = StencilStage::with_payload(H, payload as u64);
     let record = word_at(payload, JS_STEP_LOOP_ENTRY);
     let offset = stage_site(&mut stage);
-    let (values, length) = entry::entry_backing(&mut stage, record, offset);
-    ElementView::Dense(DenseView {
-        values,
-        length,
-        packed: false,
-        within: false,
-        uncounted: false,
-        encoding: crate::staged::elements::DenseEncoding::Tagged(None),
-    })
+    ElementView::Dense(entry::entry_backing(&mut stage, record, offset))
 }
 
 /// The native kind typed row `KIND` (counted from `first`) plans (`TypedArrayKind` in discriminant order).

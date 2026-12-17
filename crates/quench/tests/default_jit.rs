@@ -565,3 +565,18 @@ fn dense_reads_follow_the_current_encoding() {
         }
     }
 }
+
+/// Both arrays are live at the loop header. One-based storage must not
+/// turn the entry's wide run into an empty view at every indexed read.
+#[test]
+fn dense_entry_reads_keep_the_logical_origin() {
+    for fixture in ["entry_origin.lua", "entry_origin.js"] {
+        for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+            let (output, [_, _, entered, _, _]) = fixture_events(flag, fixture);
+            assert_eq!(output, b"500000\n", "{fixture} {flag:?}");
+            if cfg!(all(feature = "jit", target_arch = "x86_64")) && flag.is_none() {
+                assert!(entered > 0, "{fixture} never ran the indexed loop");
+            }
+        }
+    }
+}

@@ -2753,6 +2753,8 @@ fn last_write_requires_an_uninterrupted_inverse_step() {
     let js = include_str!("../../../quench-bench/primitives/cd/call_copy_readback.js");
     let lua = include_str!("../../../quench-bench/primitives/cd/call_copy_readback.lua");
     for (pattern, replacement, forwarded) in [
+        ("add(v,17)", "add(v,n+17)", true),
+        ("add(v,17)", "add(v,n+2147483644)", false),
         ("17", "31", true),
         ("v.last-1", "v.last-2", false),
         ("v.last+1", "v.last+2", false),
@@ -2773,10 +2775,14 @@ fn last_write_requires_an_uninterrupted_inverse_step() {
             let (pc, _) = program.function(0).instructions().enumerate()
                 .filter(|(_, ins)| ins.op() == Op::GetIndex).last().unwrap();
             let effect = body.before[pc].as_ref().unwrap().effect;
-            if forwarded {
+            if replacement == "add(v,n+17)" {
+                assert!(matches!(effect, Some(Effect::Alias(_))), "{effect:?}");
+                assert!(matches!(body.before[pc - 1].as_ref().unwrap().effect, Some(Effect::Sum(_))));
+            } else if forwarded {
                 assert!(matches!(effect, Some(Effect::Constant(v)) if v.as_int() == Some(31)), "{effect:?}");
             } else {
-                assert!(!matches!(effect, Some(Effect::Constant(v)) if v.as_int() == Some(17)),
+                assert!(!matches!(effect, Some(Effect::Sum(_)))
+                    && !matches!(effect, Some(Effect::Constant(v)) if v.as_int() == Some(17)),
                     "{replacement} {effect:?}");
             }
         }

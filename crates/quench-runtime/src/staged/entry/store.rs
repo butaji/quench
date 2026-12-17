@@ -104,31 +104,21 @@ pub(crate) fn site_store<S: ArenaStage>(
     )
 }
 
-/// A store of `value` through the cache entry `offset` bytes into the field cache table `entries`
-/// of the object `object` names: where the entry is an own entry
-/// for the record's exact shape, its values are plain and the store gate admits the write, the
-/// value goes to the entry's slot (`plain_store`). `None` (leaving at `miss`) otherwise, or where
-/// either table is absent or the word is no direct object, nothing written. Whether the program
-/// may store in place at all (a specialized run, no method cache naming the field) is the
-/// caller's.
+/// The entry proves a stable element address. The live header determines
+/// which logical index that address represents and whether it still holds values.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(stencil_build)]
 pub(crate) fn entry_backing<S: Stage>(
     stage: &mut S,
     entry: S::Word,
     offset: S::Imm,
-) -> (S::Word, S::Word) {
+) -> super::super::elements::DenseView<S::Word> {
     let address = stage.add_imm(entry, offset);
     let values = stage.load_table(Region::LoopEntry.readonly(), address);
-    let length = stage.load_u32(
+    let header = stage.load_u32(
         Region::Elements.mutable(),
         values,
         from_values(ELEMENT_RUN_LEN_OFFSET),
     );
-    // The entry proved a wide backing; one the VM's store has since turned double in place
-    // (`ArrayElements::replace_in_place`) flags its length word (`ENCODED_LEN`), and its words
-    // are no `Value`s: the view then reads as empty, so every access leaves at its bounds test.
-    let encoded = stage.ugt_imm(length, u64::from(!crate::heap::LEN_FLAGS_MASK));
-    let empty = stage.constant(0);
-    (values, stage.select(encoded, empty, length))
+    super::super::elements::entry_view(stage, values, header)
 }

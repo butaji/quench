@@ -36,6 +36,31 @@ fn dense_headers_keep_origin_independent_of_length_and_encoding() {
     }
 }
 
+#[test]
+fn entry_views_preserve_origin_and_reject_in_place_encoding_changes() {
+    use crate::heap::{DOUBLE_LEN, NARROW_LEN, Origin};
+
+    for origin in [Origin::Zero, Origin::One] {
+        let mut stage = Concrete::new();
+        let mut values = [Value::integer(17), Value::integer(29), Value::DELETED];
+        let base = origin.base() as u64;
+        let header = u64::from(origin.header_bits() | 3);
+        let pointer = values.as_mut_ptr() as u64;
+        let view = entry_view(&mut stage, pointer, header);
+        assert_eq!(read_element(&mut stage, view, base, ()), Some(values[0].to_bits()));
+        assert_eq!(read_element(&mut stage, view, base + 1, ()), Some(values[1].to_bits()));
+        for missing in [base.wrapping_sub(1), base + 2, base + 3] {
+            assert_eq!(read_element(&mut stage, view, missing, ()), None);
+        }
+        for flag in [DOUBLE_LEN, NARROW_LEN] {
+            let changed = entry_view(&mut stage, pointer, header | u64::from(flag));
+            assert_eq!(read_element(&mut stage, changed, base, ()), None);
+            assert_eq!(replace_present(&mut stage, changed, base, 0, ()), None);
+        }
+        assert_eq!(values[0], Value::integer(17));
+    }
+}
+
 fn span_keys() -> [Value; 14] {
     [
         Value::integer(i32::MIN),

@@ -490,6 +490,16 @@ fn callee_writes_child_before_advancing_counter() {
             (&["run"], "1", "17\n"),
         ],
     );
+    check_scalar_images(
+        "call-copy-computed",
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_computed.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_computed.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_copy_computed.wat"),
+        &[
+            (&[], "0", "20\n"),
+            (&["run"], "1", "22\n"),
+        ],
+    );
 }
 
 #[cfg(feature = "jit")]
@@ -1054,10 +1064,18 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             false,
         ),
         (
-            "readback-payload.js",
-            include_str!("../../../quench-bench/primitives/cd/call_copy_readback.js")
-                .replace("add(v,17)", "add(v,n+17)"),
+            "readback-clobbered.js",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_computed.js")
+                .replace("const n =", "let n =")
+                .replace("add(v,n+17);", "add(v,n+17); n=39;"),
             ["20", "22"],
+            false,
+        ),
+        (
+            "readback-modified.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_computed.lua")
+                .replace("v.storage[v.last]=elem;", "elem=elem+4; v.storage[v.last]=elem;"),
+            ["24", "26"],
             false,
         ),
         (
