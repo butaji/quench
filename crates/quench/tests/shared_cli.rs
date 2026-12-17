@@ -527,6 +527,16 @@ fn callee_writes_child_before_advancing_counter() {
             (&["run"], "1", "7\n"),
         ],
     );
+    check_scalar_images(
+        "call-copy-reused",
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_reused.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_reused.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_copy_reused.wat"),
+        &[
+            (&[], "0", "5\n"),
+            (&["run"], "1", "7\n"),
+        ],
+    );
 }
 
 #[cfg(feature = "jit")]
@@ -1088,6 +1098,42 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_copy_readback.js")
                 .replace("v.storage[v.last]=elem;", "if(v.last===4)return; v.storage[v.last]=elem;"),
             ["undefined", "17"],
+            false,
+        ),
+        (
+            "argument-write-skipped.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_reused.lua")
+                .replace("v.last=v.last+1;", "if v.last>4 then v.last=31 end"),
+            ["4", "31"],
+            false,
+        ),
+        (
+            "argument-write-rebound.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_reused.lua")
+                .replace("v.last=v.last+1;", "v={last=42} v.last=v.last+1;"),
+            ["4", "6"],
+            false,
+        ),
+        (
+            "argument-write-clobbered.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_reused.lua")
+                .replace("print(v.last)", "local alias=v alias.last=42 print(v.last)"),
+            ["42", "42"],
+            false,
+        ),
+        (
+            "versioned-storage.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_reused.lua")
+                .replace("print(v.last)", "print(100*a.n + v.storage.n)"),
+            ["306", "510"],
+            false,
+        ),
+        (
+            "reused-storage.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_reused.lua")
+                .replace("local function alloc(n) local t={}", "local t={} local function alloc(n)")
+                .replace("print(v.last)", "print(100*a.n + v.storage.n)"),
+            ["606", "1010"],
             false,
         ),
         (

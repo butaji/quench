@@ -204,9 +204,7 @@ impl PrivateResult {
     }
 
     fn allocates(stage: &Abstract, body: &Solved, site: Site, pc: usize, ins: WideInstruction) -> Option<bool> {
-        use crate::staged::abstract_objects::Position;
-        if matches!(stage.sites[site as usize].0, Position::Allocation(owner, at)
-            if owner == body.source && at as usize == pc) { return Some(true) }
+        if body.allocation_pc(stage, site) == Some(pc as u32) { return Some(true) }
         quiet::literal(stage, body, pc, ins)?;
         Some(false)
     }

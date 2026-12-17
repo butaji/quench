@@ -40,8 +40,8 @@ impl Element {
     #[cold]
     pub(super) fn assigned(&self, stage: &Abstract, program: &ResidualProgram, body: &Solved,
         quiet: &super::quiet::Quiet<'_>) -> Option<()> {
-        let Position::Allocation(owner, _) = stage.sites[self.store.site as usize].0 else { return None };
-        if owner == body.source { return self.owned(stage, program, body) }
+        let Position::Allocation(..) = stage.sites[self.store.site as usize].0 else { return None };
+        if body.allocation_pc(stage, self.store.site).is_some() { return self.owned(stage, program, body) }
         let f = program.function(body.source as usize);
         let store = body.before[..self.store.pc].iter().rposition(|row| {
             matches!(row.as_ref().and_then(|r| r.effect),
@@ -57,9 +57,8 @@ impl Element {
 
     #[cold]
     pub(super) fn owned(&self, stage: &Abstract, program: &ResidualProgram, body: &Solved) -> Option<()> {
-        let Position::Allocation(owner, at) = stage.sites[self.store.site as usize].0 else { return None };
-        if owner != body.source { return None }
-        let f = program.function(owner as usize);
+        let at = body.allocation_pc(stage, self.store.site)?;
+        let f = program.function(body.source as usize);
         let child = allocated(f.instruction_at(at as usize))?;
         for pc in at as usize + 1..body.before.len() {
             let ins = f.instruction_at(pc);
@@ -664,26 +663,17 @@ impl Writes {
 }
 
 impl super::Calls {
-    /// Match the inverse unit step on the same argument. Equal sites
-    /// alone cannot identify an instance, so follow the actual move.
-    #[cold]
-    pub(in crate::staged) fn argument_element(&self, stage: &Abstract, context: super::DecodeContext<'_>,
-        code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<(Slot, Effect)> {
-        use crate::staged::{Arguments, Invocation, NumberOperation, Operation};
-        use crate::bytecode::FieldLookup;
-        use crate::vm::operations::CheckedInt32Stage;
-        let load = code.len().checked_sub(4)?;
-        let &[base, key, offset, read] = &code[load..] else { return None };
-        let child = plain_read(stage, read, rows.last()?.as_ref()?)?;
-        let FieldLookup::Atom { base: owner, .. } = base.field_lookup()? else { return None };
-        let receiver = owner.register_index()?;
+    /// Only an uninterrupted move chain identifies the same instance.
+    /// A matching allocation site alone may describe several calls.
+    fn argument_post(&self, stage: &Abstract, context: super::DecodeContext<'_>, code: &[WideInstruction],
+        rows: &[Option<Snapshot>], load: usize, receiver: Register, site: Site) -> Option<(&super::Summary, usize, super::RegisterWindow)> {
+        use crate::staged::{Arguments, Invocation};
         let pc = code[..load].iter().rposition(|ins| ins.op() == Op::Call)?;
         let Effect::Direct(id) = rows[pc].as_ref()?.effect? else { return None };
-        let Writes::Last { parent, field, key: expected, value, step: _ } =
-            *self.updates[id as usize].writes.as_ref()? else { return None };
+        let summary = self.updates.get(id as usize)?;
         let call = Invocation::of(code[pc], context)?;
         let Arguments::Window { first, count } = call.arguments else { return None };
-        if count == 0 || call.forwards || views::single(stage, rows[pc].as_ref()?.slots[first.index()])? != parent { return None }
+        if count == 0 || call.forwards || views::single(stage, rows[pc].as_ref()?.slots[first.index()])? != site { return None }
         let mut source = first;
         for at in (0..pc).rev() {
             if source == receiver { break }
@@ -698,6 +688,43 @@ impl super::Calls {
         for at in pc+1..load {
             if !Store::preserves(receiver, stage, code[at], rows[at].as_ref()?) { return None }
         }
+        Some((summary, pc, super::RegisterWindow { base: first, count }))
+    }
+
+    #[cold]
+    pub(in crate::staged) fn argument_result(&self, stage: &Abstract, context: super::DecodeContext<'_>,
+        code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<(Register, Slot)> {
+        let (&read, prefix) = code.split_last()?;
+        let crate::bytecode::FieldLookup::Atom { base, .. } = read.field_lookup()? else { return None };
+        let receiver = base.register_index()?;
+        let row = rows.last()?.as_ref()?;
+        let site = super::receiver_site(stage, row)?;
+        let (summary, pc, _) = self.argument_post(stage, context, code, rows, prefix.len(), receiver, site)?;
+        let (owner, key, value) = summary.result?;
+        if site != owner { return None }
+        Store::private_field(stage, site, key)?;
+        let dst = Store::returned(pc, site, key, receiver, value).matches(stage, read, row)?;
+        Some((dst, value))
+    }
+
+    /// Match the inverse unit step on the same argument. Equal sites
+    /// alone cannot identify an instance, so follow the actual move.
+    #[cold]
+    pub(in crate::staged) fn argument_element(&self, stage: &Abstract, context: super::DecodeContext<'_>,
+        code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<(Slot, Effect)> {
+        use crate::staged::{NumberOperation, Operation};
+        use crate::bytecode::FieldLookup;
+        use crate::vm::operations::CheckedInt32Stage;
+        let load = code.len().checked_sub(4)?;
+        let &[base, key, offset, read] = &code[load..] else { return None };
+        let child = plain_read(stage, read, rows.last()?.as_ref()?)?;
+        let FieldLookup::Atom { base: owner, .. } = base.field_lookup()? else { return None };
+        let receiver = owner.register_index()?;
+        let site = super::receiver_site(stage, rows[load].as_ref()?)?;
+        let (summary, pc, super::RegisterWindow { base: first, count }) = self.argument_post(stage, context, code, rows, load, receiver, site)?;
+        let Writes::Last { parent, field, key: expected, value, step: _ } =
+            *summary.writes.as_ref()? else { return None };
+        if parent != site { return None }
         if Store::receiver_read(stage, base, rows[load].as_ref()?, receiver, parent)? != (field, child)
             || child == receiver { return None }
         let (atom, counter) = Store::receiver_read(stage, key, rows[load+1].as_ref()?, receiver, parent)?;

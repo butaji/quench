@@ -7,13 +7,45 @@ use crate::staged::program_set::ProgramSet;
 #[derive(Clone, Default, PartialEq)]
 pub(in crate::staged::abstract_program) struct Summary {
     update: Option<Update>,
+    pub(super) result: Option<(super::Site, super::Atom, Slot)>,
     pub(super) writes: Option<super::elements::Writes>,
+}
+
+/// A final private write dominates every normal return. Preserve its
+/// integer range independently of earlier values joined into the heap.
+fn final_field(stage: &Abstract, set: &ProgramSet<'_>, body: &Solved) -> Option<(super::Site, super::Atom, Slot)> {
+    use super::{Access, Effect, Op, Stored};
+    let entry = body.entries.first()?.as_ref()?;
+    let (site, key) = entry.stored.iter().find_map(|s| match *s {
+        Stored::ArgumentField { site, atom, .. } => Some((site, atom)),
+        _ => None,
+    })?;
+    let f = set.record(body.source);
+    if !f.handlers.is_empty() || f.kind.is_async() || f.kind.is_generator() || !body.edge_checks.is_empty() { return None }
+    let end = body.before.iter().rposition(Option::is_some)?;
+    let pc = end.checked_sub(1)?;
+    if f.instruction_at(end).op() != Op::Return || body.leaders.contains(end) { return None }
+    let ins = f.instruction_at(pc);
+    if !matches!(ins.op(), Op::SetField | Op::SetFieldStrict) || ins.register_b().index() != 0 { return None }
+    for prior in f.instructions().take(end) {
+        if prior.returns_from_frame() || prior.op() == Op::Return || prior.written_registers().any(|r| r.index() == 0) {
+            return None
+        }
+    }
+    let row = body.before[pc].as_ref()?;
+    let Effect::Field { base, atom, access: Access::Store(src) } = row.effect? else { return None };
+    if atom != key || views::single(stage, base)? != site { return None }
+    stage.plain_indexed_literal(site)?;
+    Store::unique_input(stage, site, key)?;
+    let range = row.slots[src.index()].ty.int_range()?;
+    range.fits_int32().then_some((site, key, Slot::of_ints(range)))
 }
 
 impl Calls {
     pub(in crate::staged::abstract_program) fn summarize_update(&mut self, stage: &mut Abstract, set: &ProgramSet<'_>, id: usize, body: &Solved) {
         if !stage.closed() || set.programs().count() != 1 { return }
         let next = Summary {
+            result: final_field(stage, set, body),
             update: self.receiver_update(stage, set, body),
             writes: super::elements::Writes::prove(self, stage, set, body),
         };
