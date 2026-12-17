@@ -68,9 +68,7 @@ impl ParallelShapeTrace<'_> {
         let word = index / u64::BITS as usize;
         // SAFETY: the shape table is borrowed immutably until all workers join.
         let shapes = unsafe { std::slice::from_raw_parts(self.shapes, self.shape_count) };
-        if Self::first_to_set(self.marked_shapes, word, mask, verify)
-            && shapes[index].facts.may_have_gc_roots()
-        {
+        if Self::first_to_set(self.marked_shapes, word, mask, verify) {
             append_shape_roots(shapes, self.accessors, shape, roots);
         }
         // A prototype no longer owns its base constructor; its trace bit stays separate.
@@ -84,12 +82,17 @@ impl ParallelShapeTrace<'_> {
     }
 }
 
-fn append_shape_roots(
+/// Shape-owned edges common to live objects and sealed intrinsic snapshots.
+/// Slot-held edges belong to the corresponding live or captured values.
+pub(in crate::vm) fn append_shape_roots(
     shapes: &[Shape],
     accessors: &[ShapeAccessors],
     shape: ShapeId,
     roots: &mut Vec<Value>,
 ) {
+    if !shapes[shape.index()].facts.may_have_gc_roots() {
+        return;
+    }
     roots.extend(
         active_shape_attributes(shapes, shape)
             .into_iter()
