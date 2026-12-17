@@ -11,7 +11,7 @@ pub(super) fn promoted_local_layout_is_valid(
         return true;
     }
     let has_dynamic_local_resolution = resolves_promoted_by_name(function, promoted);
-    let makes_closures = super::super::makes_closure_in(function.scanned_instructions());
+    let makes_closures = function.stores_closure();
     promoted_frame_admits(function)
         // A rest parameter is promoted where the list binds its names directly
         // (`FunctionCompiler::binds_parameters_directly`), each its own slot; a list binding
@@ -43,49 +43,14 @@ pub(super) fn resolves_promoted_by_name(
     function: &super::super::Function,
     promoted: &[super::super::LocalRegister],
 ) -> bool {
-    super::super::control_flow::fold(
-        function,
-        ByNameAccess {
-            function,
-            promoted,
-            found: false,
-        },
-    )
-}
-
-/// The by-name-access census of a function's instructions, as a fold algebra: found once any
-/// instruction, in code or the wide table, resolves a promoted local's atom.
-struct ByNameAccess<'a> {
-    function: &'a super::super::Function,
-    promoted: &'a [super::super::LocalRegister],
-    found: bool,
-}
-
-impl ByNameAccess<'_> {
-    fn note(&mut self, instruction: super::super::WideInstruction) {
-        let resolves = instruction.op().traits().has(Traits::BY_NAME_ACCESS)
-            && self.promoted.iter().any(|entry| {
-                self.function.local_atoms.get(usize::from(entry.local))
+    function
+        .stored_instructions_of(|op| op.traits().has(Traits::BY_NAME_ACCESS))
+        .any(|instruction| {
+            promoted.iter().any(|entry| {
+                function.local_atoms.get(usize::from(entry.local))
                     == Some(&Atom::from_raw(instruction.imm()))
-            });
-        self.found |= resolves;
-    }
-}
-
-impl super::super::control_flow::Algebra for ByNameAccess<'_> {
-    type Out = bool;
-
-    fn instr(&mut self, _pc: usize, instruction: super::super::WideInstruction) {
-        self.note(instruction);
-    }
-
-    fn wide(&mut self, instruction: super::super::WideInstruction) {
-        self.note(instruction);
-    }
-
-    fn finish(self) -> bool {
-        self.found
-    }
+            })
+        })
 }
 
 /// Whether the `arguments` object of `function` lets its locals promote: a rest parameter is

@@ -198,7 +198,7 @@ impl Function {
         // Only these ops resolve a dynamic scope: the scan decodes no other.
         dynamic_scope_access_in(
             self,
-            self.instructions_of(|op| op.resolves_name() || op.is_call_with_eval_flags()),
+            self.instructions_of(scope_operation),
         )
     }
 
@@ -327,8 +327,6 @@ impl Function {
     /// Whether the body makes a closure, in its code or its wide table. Derived once per function.
     #[inline]
     pub fn makes_closure(&self) -> bool {
-        self.lazy_flag(LazyFlag::MakesClosure, || {
-            makes_closure_in(self.scanned_instructions())
-        })
+        self.lazy_flag(LazyFlag::MakesClosure, || self.stores_closure())
     }
 }
