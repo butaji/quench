@@ -188,10 +188,12 @@ impl super::Induction {
     }
 }
 
-use super::super::{Abstract, Body, Snapshot};
+use super::super::{Abstract, Body, Bypass, Snapshot};
 use crate::staged::abstract_bindings::Stored;
 
+#[derive(Clone, Copy)]
 struct Visits<'a> {
+    bypass: Option<Bypass>,
     proofs: Option<&'a crate::staged::abstract_program::Proofs>,
     program: Option<&'a crate::ResidualProgram>,
     code: &'a [WideInstruction],
@@ -220,7 +222,7 @@ impl Body<'_> {
     /// directly, even when no later read asks for its payload.
     pub(in crate::staged) fn published_sweep(&self, context: DecodeContext<'_>,
         before: &[Option<Snapshot>], exit: usize, buffer: Register) -> Option<(std::ops::Range<usize>, usize)> {
-        let visits = Visits { proofs: None, program: None, code: &self.code, context, blocks: &self.blocks, before };
+        let visits = Visits { bypass: None, proofs: None, program: None, code: &self.code, context, blocks: &self.blocks, before };
         let pass = visits.sweep(exit, buffer)?;
         let start = self.blocks.ranges[self.blocks.block_of[pass.entry]].start;
         Some((start..pass.entry, pass.write))
@@ -228,12 +230,12 @@ impl Body<'_> {
 
     pub(in crate::staged) fn filled_element(&self, stage: &Abstract, program: &crate::ResidualProgram, context: DecodeContext<'_>,
         proofs: &crate::staged::abstract_program::Proofs, before: &[Option<Snapshot>], pc: usize) -> Option<Forward> {
-        Visits { proofs: Some(proofs), program: Some(program), code: &self.code, context, blocks: &self.blocks, before }.fill(stage, pc)
+        Visits { bypass: None, proofs: Some(proofs), program: Some(program), code: &self.code, context, blocks: &self.blocks, before }.fill(stage, pc)
     }
 
     pub(in crate::staged) fn covered_visit(&self, stage: &Abstract, context: DecodeContext<'_>,
         before: &[Option<Snapshot>], pc: usize) -> Option<Covered> {
-        Visits { proofs: None, program: None, code: &self.code, context, blocks: &self.blocks, before }.covered(stage, pc, false)
+        Visits { bypass: None, proofs: None, program: None, code: &self.code, context, blocks: &self.blocks, before }.covered(stage, pc, false)
     }
 }
 
@@ -252,6 +254,29 @@ struct Sweep {
 }
 
 impl Visits<'_> {
+    /// Extend a straight-line witness through a proven forward jump.
+    /// Leave ordinary block walks unchanged when the predecessor is live.
+    fn prefix(&self, start: usize) -> (Self, usize) {
+        let Some(edge) = Bypass::ending(self.blocks, self.code, self.before, start) else {
+            return (*self, start)
+        };
+        (Self { bypass: Some(edge), ..*self }, self.blocks.ranges[self.blocks.block_of[edge.guard]].start)
+    }
+
+    fn active(&self, pc: usize) -> bool { !self.bypass.is_some_and(|edge| edge.skips(pc)) }
+
+    /// A lookup used solely by the decided guard may borrow the scalar
+    /// temporary. The next row must overwrite it before any further use.
+    fn guarded_child(&self, stage: &Abstract, store: Store, at: usize) -> Option<CopyEffect> {
+        let edge = self.bypass?;
+        if at + 1 != edge.guard || self.blocks.leaders.contains(edge.guard) { return None }
+        if self.blocks.leaders.contains(at) || edge.literal(self.code, self.before, stage)? + 1 != at {
+            return None
+        }
+        store.matches(stage, self.code[at], self.before[at].as_ref()?)?;
+        Some(CopyEffect::Child { pc: at, consumer: edge.guard, store })
+    }
+
     /// A syntactic join after an untaken jump can still belong to the
     /// same straight-line path. Stop at any loop or competing predecessor.
     fn path_start(&self, pc: usize) -> usize {
@@ -441,7 +466,7 @@ impl Visits<'_> {
     }
 
     fn stable(&self, reg: Register, span: std::ops::Range<usize>) -> bool {
-        !self.code[span].iter().flat_map(|ins| ins.written_registers()).any(|r| r == reg)
+        !span.filter(|&pc| self.active(pc)).flat_map(|pc| self.code[pc].written_registers()).any(|r| r == reg)
     }
 
     /// Key and value expressions can compute with integers without
@@ -474,7 +499,7 @@ impl Visits<'_> {
     /// Follow assignments along a straight-line path. Keep the defining
     /// instruction to distinguish equal ranges from identical inputs.
     fn origin(&self, mut reg: Register, span: std::ops::Range<usize>) -> (Register, Option<usize>) {
-        for pc in span.rev() {
+        for pc in span.rev().filter(|&pc| self.active(pc)) {
             let ins = self.code[pc];
             if ins.written_registers().any(|r| r == reg) {
                 if ins.op() != crate::bytecode::Op::Move { return (reg, Some(pc)) }
@@ -517,18 +542,32 @@ impl Visits<'_> {
 
     fn scalar_read(&self, stage: &Abstract, exit: usize, receiver: Register, pc: usize) -> Option<CopyEffect> {
         let ins = self.code[pc];
-        if pc <= exit || self.blocks.leaders.contains(pc) || ins.op() != crate::bytecode::Op::GetField
-            || ins.register_a() == receiver { return None }
-        let (atom, input) = Store::literal_scalar(stage, pc, self.code, self.before)?;
+        if pc <= exit || ins.op() != crate::bytecode::Op::GetField || ins.register_a() == receiver { return None }
+        let make = if let Some(edge) = self.bypass.filter(|edge| edge.resume == pc) {
+            let make = edge.literal(self.code, self.before, stage)?;
+            if make < exit || self.blocks.leaders.contains(make + 1) || self.blocks.leaders.contains(edge.guard) {
+                return None
+            }
+            make
+        } else {
+            if self.blocks.leaders.contains(pc) { return None }
+            pc - 1
+        };
+        let (atom, input) = Store::scalar_from(stage, make, pc, self.code, self.before)?;
         Some(CopyEffect::Bound { pc, input, atom })
     }
 
     /// The last operand of a comparison may reload the fill limit.
     /// Return the beginning of that projection, so the arithmetic
     /// proof must still account for every preceding instruction.
-    fn projected_limit(&self, stage: &Abstract, at: usize, other: Register) -> Option<(usize, Register)> {
+    fn projected_limit(&self, stage: &Abstract, at: usize, other: Register) -> Option<(usize, Register, Option<Bypass>)> {
+        let (path, exit) = self.prefix(self.blocks.ranges[self.blocks.block_of[at]].start);
+        let (start, limit) = path.limit_origin(stage, at, other, exit)?;
+        Some((start, limit, path.bypass))
+    }
+
+    fn limit_origin(&self, stage: &Abstract, at: usize, other: Register, exit: usize) -> Option<(usize, Register)> {
         use crate::bytecode::Op;
-        let exit = self.blocks.ranges[self.blocks.block_of[at]].start;
         let (first, owner) = self.binding(stage, exit, at, at + 1)?;
         let (receiver, child, start) = match self.origin(self.code[at].register_b(), exit..at) {
             (reg, None) => (reg, None, at),
@@ -545,6 +584,7 @@ impl Visits<'_> {
         // A stable pointer alone says nothing about writes through
         // aliases, including those before the arithmetic definition.
         for pc in first..start {
+            if !self.active(pc) || owner.and_then(|(store, _)| self.guarded_child(stage, store, pc)).is_some() { continue }
             if self.scalar_read(stage, exit, receiver, pc).is_none() {
                 self.preserves_source(stage, receiver, pc)?;
             }
@@ -559,10 +599,14 @@ impl Visits<'_> {
     /// A copy is itself an identity fill if each load observes the
     /// corresponding counter written by its producer.
     fn source(&self, stage: &Abstract, pass: &mut Sweep) -> Option<Forward> {
+        let (path, exit) = self.prefix(self.path_start(pass.entry));
+        path.source_from(stage, pass, exit)
+    }
+
+    fn source_from(&self, stage: &Abstract, pass: &mut Sweep, exit: usize) -> Option<Forward> {
         let read = self.code[pass.head];
         use crate::bytecode::Op;
         let mut receiver = read.register_b();
-        let exit = self.path_start(pass.entry);
         let (start, owner) = self.binding(stage, exit, pass.entry, pass.write + 1)?;
         let mut child = None;
         let mut reads = Vec::new();
@@ -586,6 +630,15 @@ impl Visits<'_> {
         if producer.head != producer.write || producer.first.max > pass.first.min { return None }
         let mut at = start;
         while at < pass.entry {
+            if let Some(edge) = self.bypass.filter(|edge| edge.guard == at) {
+                at = edge.resume;
+                continue
+            }
+            if let Some(read) = owner.and_then(|(store, _)| self.guarded_child(stage, store, at)) {
+                reads.push(read);
+                at += 1;
+                continue
+            }
             let ins = self.code[at];
             if ins.op() != Op::GetField {
                 self.preserves_source(stage, receiver, at)?;
@@ -959,11 +1012,11 @@ impl Visits<'_> {
 
 impl super::super::Flow<'_> {
     fn visits(&self) -> Visits<'_> {
-        Visits { proofs: self.program.as_ref().map(|(_, _, calls)| &calls.proofs),
+        Visits { bypass: None, proofs: self.program.as_ref().map(|(_, _, calls)| &calls.proofs),
             program: self.program.as_ref().map(|(set, _, _)| set.function(self.entry.at.0).0), code: self.code, context: self.context, blocks: self.blocks, before: &self.before }
     }
 
-    pub(in crate::staged::abstract_flow) fn projected_limit(&self, at: usize, other: Register) -> Option<(usize, Register)> {
+    pub(in crate::staged::abstract_flow) fn projected_limit(&self, at: usize, other: Register) -> Option<(usize, Register, Option<Bypass>)> {
         self.visits().projected_limit(&self.stage.borrow(), at, other)
     }
 
