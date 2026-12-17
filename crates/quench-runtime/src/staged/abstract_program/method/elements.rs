@@ -425,9 +425,11 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
             if pc < 2 { continue }
             let load = if pc >= 3 && cell == ELEMENTS && source.code[pc-1].op() == Op::Binary
                 && source.code[pc-2].op() == Op::GetField
-                && (pc-2..pc).all(|at| !crate::staged::meaning_residual::reads_register(source.code[at], receiver)
-                    && !source.code[at].written_registers().any(|r| r == receiver)) {
-                pc - 3
+            {
+                let load = if source.code[pc-2].defined_register() == Some(receiver) { pc - 2 } else { pc - 3 };
+                if (load+1..pc).any(|at| crate::staged::meaning_residual::reads_register(source.code[at], receiver)
+                    || source.code[at].written_registers().any(|r| r == receiver)) { continue }
+                load
             } else if source.code[pc - 1].op() == Op::LoadConst {
                 if source.code[pc - 1].defined_register() == Some(receiver) { continue }
                 pc - 2
@@ -569,12 +571,21 @@ enum Coverage {
     Last(Slot),
 }
 
+/// What survives between the incoming state and the final indexed store.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PrefixProof {
+    Unknown,
+    EntryKey,
+    // No preceding operations can replace the child or overwrite an element.
+    AppendOnly,
+}
+
 /// A single invocation can establish its final element without proving
 /// that older elements survived a change of storage.
 #[derive(Clone, PartialEq)]
 pub(super) enum Writes {
     Counted(FirstWrite),
-    Last { parent: Site, field: Atom, key: Atom, value: IndexedValue<Slot, Register>, step: UnitWrites },
+    Last { parent: Site, field: Atom, key: Atom, prefix: PrefixProof, value: IndexedValue<Slot, Register>, step: UnitWrites },
 }
 
 impl Writes {
@@ -650,7 +661,18 @@ impl Writes {
                     || f.instructions().take(at).any(|ins| ins.written_registers().any(|r| r == arg)) { return None }
                 IndexedValue::Argument(arg)
             };
-            return Some(Self::Last { parent: path.parent, field: path.atom, key, value,
+            // The key need not still be the incoming field. Reuse the
+            // field-read proof, including its checks on every loop edge.
+            let prefix: Vec<_> = f.instructions().take(start + 2).collect();
+            let entry_key = super::argument_read(calls, stage, super::guard::Prefix {
+                code: &prefix, context: set.context(body.source),
+            }, &body.before, &entry.stored).is_some();
+            let prefix = match (entry_key, start) {
+                (false, _) => PrefixProof::Unknown,
+                (true, 0) => PrefixProof::AppendOnly,
+                (true, _) => PrefixProof::EntryKey,
+            };
+            return Some(Self::Last { parent: path.parent, field: path.atom, key, prefix, value,
                 step: Self::progression(set, body, at, end)? })
         }
         let start = super::EntryPath::start(stage, set.context(body.source), &body.before, f.instructions())?;
@@ -748,7 +770,7 @@ impl super::Calls {
         Some((dst, value))
     }
 
-    /// Match the inverse unit step on the same argument. Equal sites
+    /// Match the initial key or inverse unit step on the same argument. Equal sites
     /// alone cannot identify an instance, so follow the actual move.
     #[cold]
     pub(in crate::staged) fn argument_element(&self, stage: &Abstract, context: super::DecodeContext<'_>,
@@ -756,25 +778,59 @@ impl super::Calls {
         use crate::staged::{NumberOperation, Operation};
         use crate::bytecode::FieldLookup;
         use crate::vm::operations::CheckedInt32Stage;
-        let load = code.len().checked_sub(4)?;
-        let &[base, key, offset, read] = &code[load..] else { return None };
+        let at = code.len().checked_sub(3)?;
+        let &[key, offset, read] = &code[at..] else { return None };
         let child = plain_read(stage, read, rows.last()?.as_ref()?)?;
+        let seeded = key.defined_register() == Some(child);
+        let load = if seeded { at } else { at.checked_sub(1)? };
+        let base = code[load];
         let FieldLookup::Atom { base: owner, .. } = base.field_lookup()? else { return None };
         let receiver = owner.register_index()?;
         let site = super::receiver_site(stage, rows[load].as_ref()?)?;
-        let (summary, pc, super::RegisterWindow { base: first, count }) = self.argument_post(stage, context, code, rows, load, receiver, site)?;
-        let Writes::Last { parent, field, key: expected, value, step: _ } =
+        let (summary, mut pc, mut window) = self.argument_post(stage, context, code, rows, load, receiver, site)?;
+        let Writes::Last { parent, field, key: expected, mut prefix, mut value, step: _ } =
             *summary.writes.as_ref()? else { return None };
         if parent != site { return None }
         if Store::receiver_read(stage, base, rows[load].as_ref()?, receiver, parent)? != (field, child)
             || child == receiver { return None }
-        let (atom, counter) = Store::receiver_read(stage, key, rows[load+1].as_ref()?, receiver, parent)?;
-        let Operation::Number(NumberOperation::Arithmetic(sub)) = Operation::<u64, ()>::decode_generic(offset)? else { return None };
-        if atom != expected || counter == child || !sub.operation.is_additive()
-            || sub.left.register_index()? != counter || sub.destination == child
-            || read.operand_c().register_index()? != sub.destination { return None }
-        let rhs = context.constant(usize::from(sub.right.constant_index()?))?.immediate()?.as_int()?;
-        if sub.operation.apply(&mut CheckedInt32Stage, 0, rhs)? != -1 { return None }
+        if seeded {
+            // Compare the two expressions by operand identity, never by
+            // overlapping ranges. A previous call may have advanced the
+            // field, so require a fresh owner on this straight-line edge.
+            if prefix == PrefixProof::Unknown || offset.defined_register()? == child
+                || read.operand_c().register_index()? != offset.defined_register()? { return None }
+            let make = code[..pc].iter().rposition(|i| i.written_registers().any(|r| r == receiver))?;
+            // Walk the same argument backwards. Every skipped call must
+            // write just its incoming cursor and advance it without overflow.
+            // Only the earliest call may have replaced the storage.
+            while let Some(previous) = code[make+1..pc].iter().rposition(|i| i.op() == Op::Call) {
+                if prefix != PrefixProof::AppendOnly { return None }
+                let (prior, at, args) = self.argument_post(stage, context, code, rows, pc, receiver, site)?;
+                let Writes::Last { parent: owner, field: child_field, key, prefix: proof, value: payload, .. } =
+                    *prior.writes.as_ref()? else { return None };
+                if at != make + 1 + previous || (owner, child_field, key) != (parent, field, expected)
+                    || proof == PrefixProof::Unknown { return None }
+                (pc, window, prefix, value) = (at, args, proof, payload);
+            }
+            if !matches!(code[make].op(), Op::MakeObject2 | Op::MakeObjectLiteral)
+                || rows[make].as_ref()?.effect.is_some()
+                || views::single(stage, rows[make+1].as_ref()?.slots[receiver.index()])? != site
+                || !(make+1..pc).all(|at| code[at].op() == Op::MakeClosure
+                    || rows[at].as_ref().is_some_and(|r| Store::preserves(receiver, stage, code[at], r)))
+            { return None }
+            let input = Store::unique_input(stage, site, expected)?;
+            let sums = |before, reg| super::super::ExactSum::preserved(context, &code[..at+2], rows, before, reg);
+            if sums(make, input)? != sums(at+2, offset.defined_register()?)? { return None }
+        } else {
+            let (atom, counter) = Store::receiver_read(stage, key, rows[load+1].as_ref()?, receiver, parent)?;
+            let Operation::Number(NumberOperation::Arithmetic(sub)) = Operation::<u64, ()>::decode_generic(offset)? else { return None };
+            if atom != expected || counter == child || !sub.operation.is_additive()
+                || sub.left.register_index()? != counter || sub.destination == child
+                || read.operand_c().register_index()? != sub.destination { return None }
+            let rhs = context.constant(usize::from(sub.right.constant_index()?))?.immediate()?.as_int()?;
+            if sub.operation.apply(&mut CheckedInt32Stage, 0, rhs)? != -1 { return None }
+        }
+        let super::RegisterWindow { base: first, count } = window;
         match value {
             IndexedValue::Constant(slot) => Some((slot, Effect::Constant(super::super::fresh::exact_int(slot)?))),
             IndexedValue::Argument(arg) if arg.raw() < count => {

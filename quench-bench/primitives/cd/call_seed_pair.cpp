@@ -1,0 +1,22 @@
+#include <cstdio>
+
+struct Record { int x; };
+struct Storage { int n; const Record* elements[11]; };
+struct Owner { Storage* storage; int last; };
+
+static void add(Owner& v, const Record* elem) {
+    v.storage->elements[v.last] = elem;
+    v.last = v.last + 1;
+}
+
+int main(int argc, char**) {
+    const int n = argc > 1 ? 5 : 3;
+    Storage a{};
+    a.n = 10;
+    const Record first{n + 17};
+    const Record second{n + 19};
+    Owner v{&a, n + 1};
+    add(v, &first);
+    add(v, &second);
+    std::printf("%d\n", v.storage->elements[n + 1]->x);
+}
