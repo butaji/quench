@@ -59,7 +59,7 @@ use worklist::solve_worklist;
 
 use crate::typed_ir::Type;
 
-/// Bound both the number of lexical origins and the contexts per origin.
+/// Bound contexts per lexical origin and pool the squared budget per source.
 /// Overflow joins the ordinary summary, as dynamic calls do.
 const MAX_VARIANTS: usize = 8;
 
@@ -176,7 +176,7 @@ impl Calls {
         // A second distinct table context needs its own allocation
         // sites. Keep the first on the general body.
         if versions.is_empty() && stage.typed_keys()
-            && matches!(key, Argument::Origin { .. } | Argument::Record { .. })
+            && matches!(key, Argument::Origin { .. } | Argument::Private { .. } | Argument::Record { .. })
         {
             versions.push((key, source));
             return source;
