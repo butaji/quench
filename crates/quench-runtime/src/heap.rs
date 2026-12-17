@@ -226,6 +226,7 @@ mod records;
 mod root;
 mod slots;
 mod snapshot;
+pub(crate) use snapshot::SnapshotBounds;
 mod stopped_records;
 mod string_alloc;
 mod string_arena;

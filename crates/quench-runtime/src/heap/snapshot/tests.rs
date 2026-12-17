@@ -6,7 +6,7 @@ pub(in crate::heap) fn snapshot_round_trip(heap: &Heap) -> Heap {
     heap.write_snapshot(&mut writer).unwrap();
     let bytes = writer.finish();
     let mut reader = crate::snapshot::Reader::new(&bytes, None).unwrap();
-    Heap::read_snapshot(&mut reader, MemoryPolicy::default(), 0).unwrap()
+    Heap::read_snapshot(&mut reader, MemoryPolicy::default(), Default::default()).unwrap()
 }
 
 fn text_of(heap: &Heap, value: Value) -> String {
@@ -176,8 +176,8 @@ fn native_name_requires_a_valid_atom_even_when_its_id_is_zero() {
     );
     let value = heap.alloc_function_with_realm(record, Value::NULL);
     assert_eq!(heap.function(value).unwrap().native_name(), Some(atom));
-    assert!(validate_restored_codes(&heap, 1).is_ok());
-    assert!(validate_restored_codes(&heap, 0).is_err());
+    assert!(validate_restored_codes(&heap, SnapshotBounds { atoms: 1, main_functions: 0 }).is_ok());
+    assert!(validate_restored_codes(&heap, SnapshotBounds::default()).is_err());
     heap.function_mut(value).unwrap().kind.b = 2;
-    assert!(validate_restored_codes(&heap, 1).is_err());
+    assert!(validate_restored_codes(&heap, SnapshotBounds { atoms: 1, main_functions: 0 }).is_err());
 }

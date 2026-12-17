@@ -82,14 +82,15 @@ impl<H: Host> Runtime<H> {
     ) -> crate::snapshot::SnapshotResult<ResidualProgram> {
         entry.validate_unless_proven()?;
         let mode = self.execution_mode();
-        let restored = self.vm.restore_snapshot(snapshot, entry, |host, reader| {
+        let entry = crate::vm::snapshot::SnapshotEntry::Portable(entry);
+        let restored = self.vm.restore_snapshot_state(snapshot, entry, |host, reader| {
             read_host(crate::host::host_as::<H>(host), reader)
         })?;
         // A snapshot carries the realm, not the process's tier enrollment: the restored
         // program store starts from the store defaults, which enable no lane body. The mode
         // this runtime was put in is the process's, so it is adopted again here.
         self.set_execution_mode(mode);
-        Ok(restored)
+        Ok((*restored).clone())
     }
 
     /// Continues a runtime `restore_snapshot` restored from a run saved at rest
