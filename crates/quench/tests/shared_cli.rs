@@ -912,6 +912,66 @@ fn retired_default_fields_preserve_private_state_identity() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn literal_ordinals_and_guest_keys_select_the_same_elements() {
+    check_scalar_images(
+        "literal-visit",
+        include_bytes!("../../../quench-bench/primitives/cd/literal_visit.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/literal_visit.lua"),
+        include_str!("../../../quench-bench/primitives/cd/literal_visit.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn fused_call_returns_the_result_after_reusing_a_record_temporary() {
+    check_scalar_images(
+        "record-visit",
+        include_bytes!("../../../quench-bench/primitives/cd/record_visit.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/record_visit.lua"),
+        include_str!("../../../quench-bench/primitives/cd/record_visit.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn optional_record_initializer_preserves_absence_and_identity() {
+    check_scalar_images(
+        "optional-key",
+        include_bytes!("../../../quench-bench/primitives/cd/optional_key.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/optional_key.lua"),
+        include_str!("../../../quench-bench/primitives/cd/optional_key.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn last_element_store_preserves_earlier_literal_slots() {
+    check_scalar_images(
+        "literal-update",
+        b"function run(n) { const t = [7, 8, 9, n]; t[3] = n + 1; return t[0] + t[3]; }
+          console.log(run(process.argv[2] ? 19 : 17));",
+        b"local function run(n) local t = {7, 8, 9, n} t[4] = n + 1 return t[1] + t[4] end
+          print(run(arg[1] and 19 or 17))",
+        r#"(module
+          (memory 1)
+          (func (export "reduce") (param i32) (result i32)
+            (local $n i32)
+            (local.set $n (select (i32.const 19) (i32.const 17) (local.get 0)))
+            (i32.store (i32.const 0) (i32.const 7))
+            (i32.store (i32.const 4) (i32.const 8))
+            (i32.store (i32.const 8) (i32.const 9))
+            (i32.store (i32.const 12) (local.get $n))
+            (i32.store (i32.const 12) (i32.add (local.get $n) (i32.const 1)))
+            (i32.add (i32.load (i32.const 0)) (i32.load (i32.const 12)))))"#,
+        &[(&[], "0", "25\n"), (&["run"], "1", "27\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn unused_module_parameter_keeps_the_exports_alias() {
     check_scalar_images(
         "unused-formal",

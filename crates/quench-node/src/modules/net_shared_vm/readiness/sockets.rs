@@ -24,7 +24,7 @@ pub(super) fn poll_sockets(transport: &mut Transport) -> Vec<TransportEvent> {
         if !matches!(socket.delivery, DeliveryPhase::Delivered) {
             continue;
         }
-        if let Err(Halt::Failed) = poll_socket(socket, id, &mut read_buffer[..], &mut events) {
+        if let Err(Halt::Failed) = poll_socket(socket, id, read_buffer, &mut events) {
             terminal.push(id);
         }
     }
@@ -37,7 +37,7 @@ pub(super) fn poll_sockets(transport: &mut Transport) -> Vec<TransportEvent> {
 fn poll_socket(
     socket: &mut SharedSocket,
     id: u64,
-    buffer: &mut [u8],
+    buffer: &mut ReadBuffer,
     events: &mut Vec<TransportEvent>,
 ) -> Result<(), Halt> {
     advance_handshake(socket, id, events)?;
@@ -180,13 +180,14 @@ struct ReadOutcome {
     failure: Option<std::io::Error>,
 }
 
-fn read_available(socket: &mut SharedSocket, buffer: &mut [u8]) -> ReadOutcome {
+fn read_available(socket: &mut SharedSocket, buffer: &mut ReadBuffer) -> ReadOutcome {
     let mut outcome = ReadOutcome {
         received: Vec::new(),
         ends: Ends::Open,
         failure: None,
     };
     while !socket.ends.read_ended() {
+        let Ok(buffer) = buffer.demand_mut(());
         match socket.stream.read(buffer) {
             Ok(0) => {
                 outcome.ends.end_read();
@@ -212,7 +213,7 @@ fn read_available(socket: &mut SharedSocket, buffer: &mut [u8]) -> ReadOutcome {
 fn read_socket(
     socket: &mut SharedSocket,
     id: u64,
-    buffer: &mut [u8],
+    buffer: &mut ReadBuffer,
     events: &mut Vec<TransportEvent>,
 ) -> Result<(), Halt> {
     let outcome = read_available(socket, buffer);

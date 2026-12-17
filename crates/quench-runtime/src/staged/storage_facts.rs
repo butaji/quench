@@ -66,11 +66,18 @@ impl ErrorSite {
 /// The one word every element of a site's arrays keeps, and how many elements each record holds (`Abstract::dense_at`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Elements {
+    origin: super::encodings::Origin,
     rep: ClosedRep,
     length: usize,
 }
 
 impl Elements {
+    /// Guest keys are scaled by the ordinary element row. Fold their
+    /// origin into the displacement once, when laying out the record.
+    pub fn place(&self, words: usize, held: Held) -> super::sealed::Place {
+        super::sealed::Place::elements(words, held, self.origin)
+    }
+
     /// The representation each element keeps.
     pub fn rep(&self) -> ClosedRep {
         self.rep
@@ -234,7 +241,11 @@ impl StorageFacts {
             let (Ok(Some(rep)), false, Some(length)) = (joined, unplaced.contains(&site), stage.dense_at(site)) else {
                 continue;
             };
-            self.site_mut(site).elements = Some(Elements { rep, length: length as usize });
+            self.site_mut(site).elements = Some(Elements {
+                origin: stage.element_origin(site),
+                rep,
+                length: length as usize,
+            });
         }
     }
 }
@@ -405,7 +416,9 @@ fn initializer(
     let rep = rep_of_slot(stage, value).ok()??;
     match rep {
         ClosedRep::Int32 | ClosedRep::Float64 | ClosedRep::Byte => Some(rep),
-        ClosedRep::Word if !shared && value.ty == Type::language(crate::ValueType::Object) => {
+        // A missing child uses the same absent word as an explicit store.
+        // Only the present arm contributes an allocation and a lifetime.
+        ClosedRep::Word if !shared && value.ty.is_subtype(super::compare::OPTIONAL_RECORD) => {
             let &[child] = stage.sites(value.value) else { return None };
             if nullable.contains(&site) || nullable.contains(&child) { return None }
             let allocation = record(child)?;

@@ -36,6 +36,11 @@ impl Snapshot {
         // source is still an input even if the original row never read it.
         let point = match (&self.returned, self.output_only, self.effect.as_ref()) {
             (Some(after), Some(dst), None) if dst == register => after.as_ref(),
+            // A direct call keeps its original input registers unless
+            // specialization substitutes an argument window. In that case
+            // the producer's liveness proof alone cannot exclude a new read.
+            (Some(after), Some(dst), Some(Effect::Direct(_)))
+                if dst == register && self.arguments.is_none() => after.as_ref(),
             // A field load may reuse a temporary of a different type.
             // The output-only proof excludes reads of the old receiver.
             (Some(after), Some(dst), Some(Effect::Field { access: super::Access::Read(out, _), .. }))
