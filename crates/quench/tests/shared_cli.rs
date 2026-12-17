@@ -495,6 +495,16 @@ fn callee_discards_unobserved_plain_indexed_accesses() {
             (&["run"], "1", "6\n"),
         ],
     );
+    check_scalar_images(
+        "call-copy-loop",
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_loop.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_loop.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_copy_loop.wat"),
+        &[
+            (&[], "0", "4\n"),
+            (&["run"], "1", "6\n"),
+        ],
+    );
 }
 
 #[cfg(feature = "jit")]
@@ -997,6 +1007,22 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
              if x ~= nil and x.child ~= nil then n = x.child.value end
              print(n)".to_owned(),
             ["0", "9"],
+            false,
+        ),
+        (
+            "observed-loop-copy.js",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_loop.js")
+                .replace("let b =", "v.storage[v.storage.n]=31; let b =")
+                .replace("return v.last;", "return v.storage[v.last-1];"),
+            ["31", "31"],
+            false,
+        ),
+        (
+            "observed-loop-copy.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_loop.lua")
+                .replace("local b =", "v.storage[v.storage.n]=31; local b =")
+                .replace("return v.last;", "return v.storage[v.last-1];"),
+            ["31", "31"],
             false,
         ),
         (

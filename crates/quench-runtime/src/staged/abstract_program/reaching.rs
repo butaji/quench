@@ -349,7 +349,7 @@ impl Store {
 
     /// The key and receiver determine whether assignment runs guest code.
     /// Dropping an unobserved cell needs no representation for its payload.
-    fn plain_write(stage: &Abstract, ins: WideInstruction, row: &Snapshot, child: Option<Self>) -> Option<(Site, Slot)> {
+    pub(super) fn plain_write(stage: &Abstract, ins: WideInstruction, row: &Snapshot, child: Option<Self>) -> Option<(Site, Slot)> {
         if !stage.closed() || stage.escaped() || ins.op() != Op::SetIndex || ins.returns_from_frame() { return None }
         let key = row.slots[ins.register_c().index()];
         if !key.ty.is_int32() { return None }
