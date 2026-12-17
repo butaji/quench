@@ -30,8 +30,8 @@ pub(in crate::staged) enum Forward {
 
 impl Forward {
     pub(in crate::staged) fn identity(stage: &Abstract, read: WideInstruction, row: &Snapshot,
-        write: usize, store: &Snapshot, counter: Register, destination: &Snapshot, reads: Vec<CopyEffect>) -> Option<Self> {
-        let site = Self::private_cell(stage, row, store)?;
+        write: usize, store: &Snapshot, counter: Register, destination: &Snapshot, child: Option<Store>, reads: Vec<CopyEffect>) -> Option<Self> {
+        let site = Self::private_cell(stage, row, store, child)?;
         let Effect::Element { base, write: Some(_), .. } = destination.effect? else { return None };
         let target = views::single(stage, base)?;
         if target == site { return None }
@@ -40,10 +40,10 @@ impl Forward {
         Some(Self::Indexed { site, write, dst: read.register_a(), value, reads, effect: Some(Effect::Alias(counter)) })
     }
 
-    fn private_cell(stage: &Abstract, row: &Snapshot, store: &Snapshot) -> Option<Site> {
+    fn private_cell(stage: &Abstract, row: &Snapshot, store: &Snapshot, child: Option<Store>) -> Option<Site> {
         if !stage.closed() || stage.escaped() { return None }
         let Effect::Element { base, write: None, .. } = row.effect? else { return None };
-        let site = views::single(stage, base)?;
+        let site = Store::reached_site(stage, base, child)?;
         stage.plain_indexed_literal(site)?;
         let Effect::Element { base, write: Some(_), .. } = store.effect? else { return None };
         (views::single(stage, base)? == site).then_some(site)
@@ -52,14 +52,14 @@ impl Forward {
     /// An identity fill supplies the observed index itself. Reuse the
     /// scalar retirement path, including its check for other observers.
     pub(in crate::staged) fn filled(stage: &Abstract, read: WideInstruction, row: &Snapshot,
-        write: usize, store: &Snapshot, covered: std::ops::RangeInclusive<i64>) -> Option<Self> {
-        let site = Self::private_cell(stage, row, store)?;
+        write: usize, store: &Snapshot, covered: std::ops::RangeInclusive<i64>, child: Option<Store>, reads: Vec<CopyEffect>) -> Option<Self> {
+        let site = Self::private_cell(stage, row, store, child)?;
         let key = read.operand_c().register_index()?;
         let value = row.slots[key.index()];
         let range = value.ty.int_range().filter(crate::typed_ir::IntRange::fits_int32)?;
         if !covered.contains(&range.min) || !covered.contains(&range.max) { return None }
         let effect = super::fresh::exact_int(value).map_or(Effect::Alias(key), Effect::Constant);
-        Some(Self::Indexed { site, write, dst: read.register_a(), value, reads: Vec::new(), effect: Some(effect) })
+        Some(Self::Indexed { site, write, dst: read.register_a(), value, reads, effect: Some(effect) })
     }
 
     pub(in crate::staged) fn apply(&self, slots: &mut Registers) {
@@ -165,6 +165,14 @@ pub(in crate::staged) struct Store {
 }
 
 impl Store {
+    /// A reaching field definition selects one member of the global
+    /// join. Without a local proof the join itself must be a singleton.
+    pub(in crate::staged) fn reached_site(stage: &Abstract, base: Slot, child: Option<Self>) -> Option<Site> {
+        let Some(store) = child else { return views::single(stage, base) };
+        let site = views::single(stage, store.value)?;
+        stage.sites(base.value).contains(&site).then_some(site)
+    }
+
     /// Prove the initialization independently of which alias is read.
     /// A later lookup must still match this receiver and key.
     pub(in crate::staged) fn child(stage: &Abstract, pc: usize, init: WideInstruction,
