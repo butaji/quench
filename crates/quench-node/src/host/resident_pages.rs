@@ -15,19 +15,20 @@ mod darwin;
 mod pacing;
 mod phase;
 mod residency;
-mod segments;
-mod touched;
 
 pub use compile::{at_native_compilation, at_phase_end, NativeCompilation};
 pub use phase::COMPILED_ENTRY_SYMBOL;
-pub use touched::map_touched_pages_only;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use image::map_touched_pages_only;
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+pub fn map_touched_pages_only() {}
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use pacing::{record_release, release_due, released_within_pace};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use residency::{file_pages_weigh, NEW_HIGH};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use segments::{loaded_segments, unwritten_relro_pages, ReleasedSegment};
+use quench_runtime::host::image::{self, page_size};
 
 /// Unmaps the read-only pages above from the resident set; the next touch of each refaults it
 /// from its file. At every boundary, so the resident code is what the run touched since the
@@ -44,13 +45,13 @@ pub fn release_read_only_pages() {
 /// resident counts twice for a known answer).
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub fn release_read_only_pages_at_start() {
-    if touched::registration().is_some() {
+    if image::registration_active() {
         release_read_only_pages_weighed(false);
     } else {
         // With fault-around the first access repopulates neighbouring RELRO
         // pages. Defer their page map scan until the first full release.
         record_release();
-        segments::release_segments(ReleasedSegment::Clean);
+        image::release_clean();
     }
 }
 
@@ -64,10 +65,7 @@ fn release_read_only_pages_weighed(weighed: bool) {
     if weighed && !file_pages_weigh() {
         return;
     }
-    let segments = loaded_segments(ReleasedSegment::Clean);
-    for &(start, end) in segments.iter().chain(unwritten_relro_pages()) {
-        discard_file_pages(start, end - start);
-    }
+    image::release_all();
 }
 
 /// A collection boundary's release (`at_collection_boundary`). Both policies pace read-only
@@ -104,23 +102,6 @@ pub(super) fn release_when_due<const PERIODIC: bool>() -> bool {
         return true;
     }
     false
-}
-
-/// Discards the pages of `start..start + length`: a private file mapping that is never written,
-/// so the next touch reads the file's contents back.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(super) fn discard_file_pages(start: usize, length: usize) {
-    // SAFETY: the range is a private file mapping that is never written; discarding its pages
-    // loses nothing.
-    unsafe {
-        libc::madvise(start as *mut libc::c_void, length, libc::MADV_DONTNEED);
-    }
-}
-
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(super) fn page_size() -> usize {
-    // SAFETY: `sysconf` reads a constant of the system.
-    unsafe { libc::sysconf(libc::_SC_PAGESIZE) as usize }
 }
 
 /// Returns the allocator's free pages to the system: a compilation frees its syntax tree

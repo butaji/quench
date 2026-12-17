@@ -44,18 +44,11 @@ impl WasmTiers {
     }
 }
 
-/// A Wasm module's lifecycle under `--jit`. It starts with no eager artifact, so a short use
-/// pays for the few functions it runs hot; once `WasmModuleCompile` says it runs long, the
-/// whole module compiles at once, as eager tiering would have from the start.
+/// The module records work until a whole-module compile is claimed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WasmModuleTier {
-    /// The work observed so far: entries from the VM (interpreted calls, and host calls into
-    /// the module), and interpreted loop work as entries (`TIERS.wasm.backedges_per_entry`);
-    /// and when the first came.
-    Selective {
-        work: u32,
-        first: Option<std::time::Instant>,
-    },
+    /// Entries from the VM plus interpreted loop work in entry units.
+    Selective { work: u32 },
     /// The whole-module compile was claimed, eagerly or by escalation; its result is the
     /// program's `compiled`.
     Whole,
@@ -67,10 +60,7 @@ pub(super) enum WasmModuleTier {
 
 impl Default for WasmModuleTier {
     fn default() -> Self {
-        Self::Selective {
-            work: 0,
-            first: None,
-        }
+        Self::Selective { work: 0 }
     }
 }
 
@@ -194,22 +184,9 @@ impl JitTierManager {
     /// whole-module compile is due (claimed by `claim_wasm_module_escalation`).
     pub(super) fn note_wasm_module_work(&mut self, work: u32, policy: WasmModuleCompile) -> bool {
         match self.wasm_tiers_mut().map(|tiers| &mut tiers.module) {
-            Some(WasmModuleTier::Selective {
-                work: observed,
-                first,
-            }) => {
-                let first = *first.get_or_insert_with(crate::clock::instant_now);
-                let before = *observed;
+            Some(WasmModuleTier::Selective { work: observed }) => {
                 *observed = observed.saturating_add(work);
-                // A passed time bound counts as the work bound from then on, so every later
-                // entry, whichever path observes it, finds the compile due.
-                if *observed / WASM_JIT_MODULE_CLOCK_INTERVAL
-                    != before / WASM_JIT_MODULE_CLOCK_INTERVAL
-                    && policy.due(0, crate::clock::instant_now().saturating_duration_since(first))
-                {
-                    *observed = (*observed).max(policy.work);
-                }
-                policy.due(*observed, std::time::Duration::ZERO)
+                policy.due(*observed)
             }
             Some(WasmModuleTier::Whole | WasmModuleTier::Declined) | None => false,
         }
@@ -223,7 +200,7 @@ impl JitTierManager {
     /// compiles, and a long one would throw them away at its whole compile.  // AUDIT(TOD-2542 #71d) open work order (do it, then delete this comment; never delete it unfixed): derive this from one match on (tier, policy) shared with the tier table, not separate checks.
     pub(super) fn wasm_promotes_roots(&self, policy: WasmModuleCompile) -> bool {
         !self.wasm_module_declined()
-            && (policy == WasmModuleCompile::NEVER || !self.wasm_module_selective())
+            && (policy == WasmModuleCompile::RootsOnly || !self.wasm_module_selective())
     }
 
     pub(super) fn wasm_module_declined(&self) -> bool {
