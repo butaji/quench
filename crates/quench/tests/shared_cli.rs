@@ -1607,6 +1607,34 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             false,
         ),
         (
+            "call-seed-lookup.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_lookup.js").to_owned(),
+            ["20", "22"],
+            true,
+        ),
+        (
+            "call-seed-lookup.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_lookup.lua").to_owned(),
+            ["20", "22"],
+            true,
+        ),
+        (
+            "lookup-getter.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_lookup.js")
+                .replace("const ops={add:add};", "const ops={get add(){v.last_idx=1; return add;}};"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "lookup-index.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_lookup.lua")
+                .replace("local ops={add=add};", "")
+                .replace("ops.add(v,first);",
+                    "local ops=setmetatable({}, {__index=function() v.last_idx=1; return add end}); ops.add(v,first);"),
+            ["22", "24"],
+            false,
+        ),
+        (
             "second-literal.js",
             include_str!("../../../quench-bench/primitives/cd/call_seed_literal.js")
                 .replace("storage[1].x", "storage[2].x"),

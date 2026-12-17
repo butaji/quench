@@ -1,0 +1,16 @@
+local function alloc(n) local t={} t.n=n return t end
+local n = arg[1] and 5 or 3
+local a = alloc(10)
+local first={x=n+17}
+local second={x=n+19}
+local function add(v,elem)
+if v.storage == nil then v.storage=alloc(10) end
+v.storage[v.last_idx]=elem;
+v.last_idx=v.last_idx+1;
+return;
+end
+local ops={add=add};
+local v = {storage=a,first_idx=1,last_idx=1};
+ops.add(v,first);
+ops.add(v,second);
+print(v.storage[1].x)

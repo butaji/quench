@@ -518,7 +518,7 @@ impl Origin {
     /// A call kills the old value. Only its normal result may seed another edge.
     #[cold]
     pub(in crate::staged) fn argument_fields(
-        calls: &Calls, stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
+        calls: &Calls, stage: &mut Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
         leaders: &crate::bitset::BitSet, pc: usize, call: Invocation, context: DecodeContext<'_>,
     ) -> Option<CallOrigins> {
         let Arguments::Window { first, count } = call.arguments else { return None };
@@ -582,7 +582,7 @@ impl Origin {
                 // Evaluating another argument preserves this input only
                 // when both operands are already integers and cannot trap.
                 crate::staged::abstract_flow::IntegerArithmetic::read(ins, row, context)?.checked_inputs()?;
-            } else if ins.op() != Op::MakeClosure && !Store::preserves(source, stage, ins, row) {
+            } else if ins.op() != Op::MakeClosure && !Store::preserves_argument(source, stage, ins, row) {
                 return None
             }
         }

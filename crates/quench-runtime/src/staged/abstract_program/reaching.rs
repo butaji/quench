@@ -483,6 +483,15 @@ impl Store {
         Self::preserves(self.receiver, stage, ins, row)
     }
 
+    /// An ordinary data read can observe a store without changing the
+    /// argument. Keep the read live and subscribe to its structure proof.
+    pub(super) fn preserves_argument(receiver: Register, stage: &mut Abstract, ins: WideInstruction, row: &Snapshot) -> bool {
+        if Self::preserves(receiver, stage, ins, row) { return true }
+        matches!((ins.op(), row.effect),
+            (Op::GetField, Some(Effect::Field { base, atom, access: Access::Read(..) }))
+                if !ins.written_registers().any(|r| r == receiver) && stage.plain_field_read(base, atom))
+    }
+
     #[cold]
     pub(in crate::staged) fn preserves(receiver: Register, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> bool {
         if ins.written_registers().any(|r| r == receiver) { return false }

@@ -729,7 +729,7 @@ impl Writes {
 impl super::Calls {
     /// Only an uninterrupted move chain identifies the same instance.
     /// A matching allocation site alone may describe several calls.
-    pub(super) fn argument_post(&self, stage: &Abstract, context: super::DecodeContext<'_>, code: &[WideInstruction],
+    pub(super) fn argument_post(&self, stage: &mut Abstract, context: super::DecodeContext<'_>, code: &[WideInstruction],
         rows: &[Option<Snapshot>], load: usize, receiver: Register, site: Site) -> Option<(&super::Summary, usize, super::RegisterWindow)> {
         use crate::staged::{Arguments, Invocation};
         let pc = code[..load].iter().rposition(|ins| ins.op() == Op::Call)?;
@@ -750,13 +750,13 @@ impl super::Calls {
         }
         if source != receiver || code[pc].written_registers().any(|r| r == receiver) { return None }
         for at in pc+1..load {
-            if !Store::preserves(receiver, stage, code[at], rows[at].as_ref()?) { return None }
+            if !Store::preserves_argument(receiver, stage, code[at], rows[at].as_ref()?) { return None }
         }
         Some((summary, pc, super::RegisterWindow { base: first, count }))
     }
 
     #[cold]
-    pub(in crate::staged) fn argument_result(&self, stage: &Abstract, context: super::DecodeContext<'_>,
+    pub(in crate::staged) fn argument_result(&self, stage: &mut Abstract, context: super::DecodeContext<'_>,
         code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<(Register, Slot)> {
         let (&read, prefix) = code.split_last()?;
         let crate::bytecode::FieldLookup::Atom { base, .. } = read.field_lookup()? else { return None };
@@ -775,7 +775,7 @@ impl super::Calls {
     /// Match the initial key or inverse unit step on the same argument. Equal sites
     /// alone cannot identify an instance, so follow the actual move.
     #[cold]
-    pub(in crate::staged) fn argument_element(&self, stage: &Abstract, context: super::DecodeContext<'_>,
+    pub(in crate::staged) fn argument_element(&self, stage: &mut Abstract, context: super::DecodeContext<'_>,
         code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<(Slot, Effect)> {
         use crate::staged::{NumberOperation, Operation};
         use crate::bytecode::FieldLookup;
@@ -817,7 +817,7 @@ impl super::Calls {
                 || rows[make].as_ref()?.effect.is_some()
                 || views::single(stage, rows[make+1].as_ref()?.slots[receiver.index()])? != site
                 || !(make+1..pc).all(|at| code[at].op() == Op::MakeClosure
-                    || rows[at].as_ref().is_some_and(|r| Store::preserves(receiver, stage, code[at], r)))
+                    || rows[at].as_ref().is_some_and(|r| Store::preserves_argument(receiver, stage, code[at], r)))
             { return None }
             let input = Store::unique_input(stage, site, expected)?;
             let index = offset.defined_register()?;
