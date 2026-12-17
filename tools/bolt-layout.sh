@@ -128,8 +128,6 @@ done <tools/layout-corpus/test262.list
 layout_install_packages "$package_dir"
 export QUENCH_LAYOUT_NODE_MODULES="$package_dir/node_modules"
 
-# valgrind does not follow the static build's re-execution; give its allocator setting directly.
-export GLIBC_TUNABLES=glibc.malloc.tcache_count=0:glibc.malloc.top_pad=0
 rm -rf "$startup" "$run"
 mkdir -p "$startup" "$run"
 programs() { (cd "$corpus" && ls -- *.js *.cjs | grep -E "${1:-.}"); }
