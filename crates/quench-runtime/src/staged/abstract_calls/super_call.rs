@@ -55,7 +55,7 @@ fn closure_parent(
         &mut call.known,
         call.callee,
         Some(crate::staged::abstract_program::CallEdge {
-            at: call.at, arguments: &passed.listed, origin: None,
+            at: call.at, arguments: &passed.listed, origins: &[],
         }),
     );
     let effect = match resolved {
