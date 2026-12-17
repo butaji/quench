@@ -53,6 +53,55 @@
     local.get $rounds i32.const 16 i32.const 0 call $paired_walk)
   (func (export "paired_walk_single") (param $rounds i32) (result i32)
     local.get $rounds i32.const 0 i32.const 1 call $paired_walk)
+  (func (export "paired_walk_by_exit") (param $rounds i32) (result i32)
+    local.get $rounds i32.const 0 i32.const 2 call $paired_walk)
+  (func (export "paired_walk_by_depth") (param $rounds i32) (result i32)
+    local.get $rounds i32.const 0 i32.const 3 call $paired_walk)
+  (func (export "paired_walk_by_both") (param $rounds i32) (result i32)
+    local.get $rounds i32.const 0 i32.const 4 call $paired_walk)
+
+  ;; Address of a bucket's byte count, later its write cursor.
+  (func $bucket (param $p i32) (param $mode i32) (result i32)
+    (local $x i32) (local $y i32) (local $exit i32) (local $depth i32)
+    local.get $p i32.load i32.load local.set $x
+    local.get $p i32.load offset=4 i32.load local.set $y
+    local.get $x local.get $y i32.ge_u
+    local.get $x local.get $y i32.gt_u i32.add local.set $exit
+    local.get $x local.get $y local.get $x local.get $y i32.lt_u select local.set $depth
+    local.get $mode i32.const 2 i32.eq
+    if (result i32) local.get $exit
+    else
+      local.get $mode i32.const 3 i32.eq
+      if (result i32) local.get $depth
+      else local.get $depth i32.const 3 i32.mul local.get $exit i32.add end
+    end
+    i32.const 4 i32.mul global.get $heap i32.add)
+
+  ;; Stable counting sort. The unextended lists have depth <= 15, so 48
+  ;; counters and a second copy of the 2809 pairs fit after the original.
+  (func $group (param $start i32) (param $mode i32)
+    (local $p i32) (local $b i32) (local $tmp i32) (local $cursor i32) (local $size i32)
+    global.get $heap i32.const 192 i32.add local.set $tmp
+    global.get $heap i32.const 0 i32.const 192 memory.fill
+    local.get $start local.set $p
+    (loop $count
+      local.get $p local.get $mode call $bucket local.tee $b
+      local.get $b i32.load i32.const 8 i32.add i32.store
+      local.get $p i32.const 8 i32.add local.tee $p global.get $heap i32.lt_u br_if $count)
+    global.get $heap local.set $b
+    local.get $tmp local.set $cursor
+    (loop $prefix
+      local.get $b i32.load local.set $size
+      local.get $b local.get $cursor i32.store
+      local.get $cursor local.get $size i32.add local.set $cursor
+      local.get $b i32.const 4 i32.add local.tee $b local.get $tmp i32.lt_u br_if $prefix)
+    local.get $start local.set $p
+    (loop $scatter
+      local.get $p local.get $mode call $bucket local.tee $b i32.load local.tee $cursor
+      local.get $p i64.load i64.store
+      local.get $b local.get $cursor i32.const 8 i32.add i32.store
+      local.get $p i32.const 8 i32.add local.tee $p global.get $heap i32.lt_u br_if $scatter)
+    local.get $start local.get $tmp global.get $heap local.get $start i32.sub memory.copy)
   ;; Keep both suffixes starting one step before the first null.
   (func $trim (param $p i32) (local $x i32) (local $y i32)
     (loop $pair
@@ -67,7 +116,7 @@
       local.get $p local.get $x i32.store
       local.get $p local.get $y i32.store offset=4
       local.get $p i32.const 8 i32.add local.tee $p global.get $heap i32.lt_u br_if $pair))
-  (func $paired_walk (param $rounds i32) (param $extra i32) (param $single i32) (result i32)
+  (func $paired_walk (param $rounds i32) (param $extra i32) (param $mode i32) (result i32)
     (local $start i32) (local $p i32) (local $sum i32)
     i32.const 8 global.set $heap
     i32.const 15 local.get $extra i32.add call $make
@@ -75,7 +124,8 @@
     i32.const 6 local.get $extra i32.add call $make
     global.get $heap local.set $start
     call $record drop
-    local.get $single if local.get $start call $trim end
+    local.get $mode i32.const 1 i32.eq if local.get $start call $trim end
+    local.get $mode i32.const 1 i32.gt_u if local.get $start local.get $mode call $group end
     (block $exit (loop $round
       local.get $rounds i32.eqz br_if $exit
       local.get $start local.set $p

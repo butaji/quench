@@ -704,6 +704,20 @@ fn private_copy_preserves_the_last_record_argument() {
         &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
     );
     check_scalar_images(
+        "call-seed-checked",
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_checked.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_checked.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_seed_checked.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
+    );
+    check_scalar_images(
+        "call-seed-owner",
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_owner.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_owner.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_seed_owner.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
+    );
+    check_scalar_images(
         "call-copy-last",
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.js"),
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.lua"),
@@ -1618,6 +1632,68 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_unused_read.lua")
                 .replace("v.storage = b;", "return t==nil and 19 or 20"),
             ["19", "19"],
+            false,
+        ),
+        (
+            "owner-reset.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_owner.js")
+                .replace("ops.add(v,second);", "v.last_idx=1; ops.add(v,second);"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "checked-capacity.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_checked.js")
+                .replace("return null", "return second")
+                .replace("ops.add(v,second);", "ops.add(v,second); a.n=5-n;"),
+            ["20", "24"],
+            false,
+        ),
+        (
+            "checked-null.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_checked.js")
+                .replace("return null", "return second")
+                .replace("ops.add(v,second);", "ops.add(v,second); v.storage=null;"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "checked-write.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_checked.js")
+                .replace("return null", "return second")
+                .replace("ops.add(v,second);", "ops.add(v,second); a[1]=second;"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "owner-reset.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_owner.lua")
+                .replace("ops.add(v,second);", "v.last_idx=1; ops.add(v,second);"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "checked-capacity.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_checked.lua")
+                .replace("return nil", "return second")
+                .replace("ops.add(v,second);", "ops.add(v,second); a.n=5-n;"),
+            ["20", "24"],
+            false,
+        ),
+        (
+            "checked-null.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_checked.lua")
+                .replace("return nil", "return second")
+                .replace("ops.add(v,second);", "ops.add(v,second); v.storage=nil;"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "checked-write.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_checked.lua")
+                .replace("return nil", "return second")
+                .replace("ops.add(v,second);", "ops.add(v,second); a[1]=second;"),
+            ["22", "24"],
             false,
         ),
         (

@@ -92,7 +92,8 @@ def instruction_totals(cmd, inputs, *, no_jit):
 
 def workload(opts, name, source, tail):
     # Keep nested cases within the standard runner's work budget.
-    count = min(opts.n, int(CASES[name][1][0])) if source.name == "kernel" else opts.n
+    budget = "list_paired_walk" if name.startswith("list_paired_walk_") else name
+    count = min(opts.n, int(CASES[budget][1][0])) if source.name == "kernel" else opts.n
     return count, checked_inputs(name, source, tail, (0, count))
 
 
@@ -323,11 +324,11 @@ def main():
         parser.error("positive work and run counts required")
     fixtures = {name: (source, args) for name, source, args in cases()}
     names = opts.benches.split(",") if opts.benches else list(fixtures)
-    # Opt-in controls only. Neither changes the scored workload or the default board.
-    # --default-cli --ir-window 24 56 --benches list_paired_walk_single,list_paired_walk,list_paired_walk_extended
-    if opts.ir_window and "list_paired_walk" in fixtures:
+    # Register controls after choosing the default list. All replay variants
+    # share the scored case's work budget and are opt-in for timing and Ir.
+    if opts.default_cli and "list_paired_walk" in fixtures:
         source, tail = fixtures["list_paired_walk"]
-        for variant in ("single", "extended"):
+        for variant in ("single", "extended", "by_exit", "by_depth", "by_both"):
             fixtures[f"list_paired_walk_{variant}"] = source, [*tail, variant]
     # Equal work and visit order, one dependent chain or two independent chains.
     if opts.default_cli:

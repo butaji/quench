@@ -93,6 +93,36 @@ local function tail_recursive()
     return total
 end
 
+-- Stable grouping changes only the replay order. Each bucket holds
+-- alternating references to the original left and right suffixes.
+local function group_pairs(xs, ys, order)
+    local buckets, last = {}, 0
+    for i = 1, #xs do
+        local x, y = xs[i].val, ys[i].val
+        local exit = x < y and 0 or x == y and 1 or 2
+        local depth = math.min(x, y)
+        local key = order == 'by_exit' and exit or order == 'by_depth' and depth or 3 * depth + exit
+        local bucket = buckets[key]
+        if not bucket then
+            bucket = {}
+            buckets[key] = bucket
+            if key > last then last = key end
+        end
+        bucket[#bucket + 1] = xs[i]
+        bucket[#bucket + 1] = ys[i]
+    end
+    local pos = 1
+    for key = 0, last do
+        local bucket = buckets[key]
+        if bucket then
+            for i = 1, #bucket, 2 do
+                xs[pos], ys[pos] = bucket[i], bucket[i + 1]
+                pos = pos + 1
+            end
+        end
+    end
+end
+
 -- Each node's val is its remaining length. Record the comparator inputs once
 -- in tail's evaluation order, preserving shared suffixes and both exit paths.
 local function paired_walk()
@@ -120,6 +150,9 @@ local function paired_walk()
             end
             xs[i], ys[i] = x, y
         end
+    end
+    if args[3] == 'by_exit' or args[3] == 'by_depth' or args[3] == 'by_both' then
+        group_pairs(xs, ys, args[3])
     end
     local total = 0
     for _ = 1, rounds do
