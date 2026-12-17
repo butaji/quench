@@ -6,8 +6,8 @@
 use super::super::module::data_address;
 use super::super::refusal::Missing;
 use super::Definer;
-use quench_layers::engine::closed::{ClosedProofs, ErrorMessagePlan};
-use quench_layers::engine::closed_code::ir;
+use crate::engine::closed::{ClosedProofs, ErrorMessagePlan};
+use crate::engine::closed_code::ir;
 use quench_runtime::bytecode::{Register, WideInstruction};
 use quench_runtime::staged::Invocation;
 use quench_runtime::staged::lifetime::Placed;

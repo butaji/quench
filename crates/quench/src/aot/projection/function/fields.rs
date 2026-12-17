@@ -5,11 +5,11 @@ use super::super::homes;
 use super::super::refusal::Missing;
 use super::allocated::Emitted;
 use super::Definer;
-use quench_layers::engine::closed::{
+use crate::engine::closed::{
     ClosedProofs, ElementAt, ElementStore, ElementWrite, FieldAt, LiteralField, Rep, StoreAt, held_rep, initial_word,
 };
-use quench_layers::engine::closed_code::Variable;
-use quench_layers::engine::closed_code::{self as code, ir, ir::types};
+use crate::engine::closed_code::Variable;
+use crate::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Atom, Register};
 use quench_runtime::staged::lifetime::Placed;
 use quench_facts::held::{ConstantKind, StoredProof, StoredValue};

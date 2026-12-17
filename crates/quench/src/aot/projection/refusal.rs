@@ -1,7 +1,7 @@
 //! The projection's refusals as data. A function refuses at the instruction its rows could not project, if one did;
 //! a program refuses by a whole-program rule (`Rule`) or by the functions whose rows refuse. Each cause names the fact
 //! the projection lacks, and its `Display` is the text the `.refused` file and the Jones verdict carry.
-use quench_layers::engine::closed::Rep;
+use crate::engine::closed::Rep;
 use quench_runtime::bytecode::{Decoder, Op, Register};
 use quench_facts::held::HeldLifetime;
 use quench_facts::thrown::Thrown;
