@@ -573,7 +573,12 @@ fn argument_read(
     })?;
     Store::private_field(stage, site, atom)?;
     let quiet = quiet::Quiet::live(path.context, &calls.proofs);
+    // After an unresolved branch, inspect the entire remaining prefix.
+    // A selected transfer cannot skip a possible second entry.
+    let mut required = None;
     for (pc, ins) in path.prior(rows) {
+        if required.is_some_and(|next| next != pc) { return None }
+        if required.is_some() { required = Some(pc + 1) }
         let before = rows[pc].as_ref()?;
         if ins.written_registers().any(|r| r == receiver) { return None }
         match (ins.op(), before.effect) {
@@ -586,8 +591,15 @@ fn argument_read(
             }
             (Op::SetField | Op::SetFieldStrict, Some(Effect::Field { base, atom: key, access: Access::Store(_) }))
                 if key != atom && views::single(stage, base)? == site => Store::own_literal(stage, site, key)?,
-            // A second entry into a skipped arm would invalidate the prefix.
-            (Op::JumpBinaryFalse, None) if ins.jump_target() as usize >= prefix.len() => {
+            (Op::GetIndex, _) => {
+                elements::plain_read(stage, ins, before)?;
+            }
+            (Op::SetIndex, _) => {
+                let (_, write) = elements::ChildWrite::ending_at(stage, path.code, rows, pc)?;
+                if write.parent != site { return None }
+            }
+            (Op::JumpBinaryFalse, None) if ins.jump_target() as usize > pc => {
+                required = Some(pc + 1);
                 for operand in [ins.operand_b(), ins.operand_c()] {
                     if !before.slots[operand.register_index()?.index()].ty.is_int32() { return None }
                 }
@@ -599,5 +611,6 @@ fn argument_read(
             _ => return None,
         }
     }
+    if required.is_some_and(|next| next != prefix.len()) { return None }
     Some((dst, Slot::of_ints(range)))
 }

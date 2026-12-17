@@ -52,7 +52,7 @@ impl Vm {
             return false;
         };
         let is_array = data.is_array();
-        let one_based = is_array && data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena);
+        let one_based = data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena);
         let Some(slot) = index.checked_sub(usize::from(one_based)) else {
             return false;
         };
@@ -78,7 +78,7 @@ impl Vm {
     pub(super) fn element_present(&self, object: Value, data: &Object, index: usize) -> bool {
         let is_array = data.is_array();
         let dense_present = index
-            .checked_sub(usize::from(is_array && data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena)))
+            .checked_sub(usize::from(data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena)))
             .filter(|&slot| slot < data.element_len_where(is_array, &self.heap.extras_arena, &self.heap.element_arena))
             .and_then(|slot| data.element_at_where(is_array, slot, &self.heap.extras_arena, &self.heap.element_arena))
             .is_some_and(|value| !value.is_deleted());
@@ -115,7 +115,7 @@ impl Vm {
             return false;
         }
         let is_array = data.is_array();
-        let one_based = is_array && data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena);
+        let one_based = data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena);
         let Some(slot) = index.checked_sub(usize::from(one_based)) else {
             return false;
         };
@@ -143,7 +143,7 @@ impl Vm {
             return false;
         }
         let is_array = data.is_array();
-        let one_based = is_array && data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena);
+        let one_based = data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena);
         let Some(slot) = index.checked_sub(usize::from(one_based)) else {
             return false;
         };
@@ -187,7 +187,7 @@ impl Vm {
             return false;
         };
         let is_array = data.is_array();
-        let one_based = is_array && data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena);
+        let one_based = data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena);
         let Some(slot) = index.checked_sub(usize::from(one_based)) else {
             return false;
         };

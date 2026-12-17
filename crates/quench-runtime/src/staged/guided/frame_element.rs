@@ -275,6 +275,11 @@ impl<S: ArenaStage, F: ElementFrame<S>> ElementFrame<Guided<S>> for GuidedFrame<
             fn index_free_chain(&mut self, @stage stage: &mut Guided<S>) -> Option<GuidedWord<S>> => opt_word;
             fn addition_records(&mut self, @stage stage: &mut Guided<S>) -> Option<()> => pass;
             fn array_records(&mut self, @stage stage: &mut Guided<S>) -> Option<()> => pass;
+            fn tagged_index_word(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                key: Operand,
+            ) -> Option<GuidedWord<S>> => opt_word;
             fn index_key(
                 &mut self,
                 @stage stage: &mut Guided<S>,

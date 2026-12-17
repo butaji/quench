@@ -3,6 +3,9 @@
 //! The host boundary owns Node policy and API behavior. JavaScript semantics
 //! and execution belong to the shared runtime.
 
+#[cfg(test)]
+extern crate quench_layers;
+
 mod allocator_policy;
 pub(crate) mod handle_table;
 pub mod host;

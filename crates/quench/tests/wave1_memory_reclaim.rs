@@ -174,3 +174,82 @@ fn lua_collects_and_reclaims_across_modes() {
     }
     let _ = std::fs::remove_file(&script);
 }
+
+const LUA_HYBRID_TABLE_PROGRAM: &str = r#"
+local m = {}
+m.n = 128
+for i = 1, 128 do m[i] = { v = i * 3 } end
+assert(#m == 128 and m.n == 128)
+local ip_sum = 0
+for _, entry in ipairs(m) do ip_sum = ip_sum + entry.v end
+assert(ip_sum == 128 * 129 / 2 * 3)
+
+local rev = {}
+rev.tag = "rev"
+local key_obj = { id = 7 }
+rev[0] = "zero"
+rev[-5] = "neg"
+rev[1.5] = "frac"
+rev[key_obj] = "obj"
+for i = 64, 1, -1 do rev[i] = { k = i * 2 } end
+assert(#rev == 64)
+local isum = 0
+for _, v in ipairs(rev) do isum = isum + v.k end
+assert(isum == 64 * 65)
+
+local gap = {}
+gap[1] = 10
+gap[25] = { g = 25 }
+gap[12] = { g = 12 }
+gap[26] = { g = 26 }
+assert(gap[25].g == 25 and gap[12].g == 12 and gap[26].g == 26)
+gap[1] = nil
+assert(gap[1] == nil)
+
+local seen, count = {}, 0
+for k in pairs(rev) do
+    assert(seen[k] == nil, "duplicate key in pairs")
+    seen[k] = true
+    count = count + 1
+end
+assert(count == 69 and rev[0] == "zero" and rev[-5] == "neg" and rev[1.5] == "frac" and rev[key_obj] == "obj")
+
+for c = 1, 50000 do local _ = { a = c, b = { x = c } } end
+for i = 1, 32 do rev[i] = { k = i * 10 } end
+for c = 1, 50000 do local _ = { c, c + 1, { y = c } } end
+for i = 1, 32 do assert(rev[i].k == i * 10) end
+for i = 33, 64 do assert(rev[i].k == i * 2) end
+for i = 1, 128 do assert(m[i].v == i * 3) end
+assert(rev[key_obj] == "obj" and gap[25].g == 25)
+print("ok")
+"#;
+
+const JS_ORDINARY_INDEX_PROGRAM: &str = r#"
+const o = { a: 1 };
+o[0] = 10;
+o[1] = 20;
+const k1 = Object.keys(o).join(",");
+delete o[0];
+const k2 = Object.keys(o).join(",");
+console.log(`${0 in o}|${o[1]}|${o.a}|${k1}|${k2}`);
+"#;
+
+#[test]
+fn lua_hybrid_tables_rehash_and_retain_across_gc_and_modes() {
+    let script = std::env::temp_dir().join(format!("wave2a_hybrid_{}.lua", std::process::id()));
+    std::fs::write(&script, LUA_HYBRID_TABLE_PROGRAM).expect("write temp lua");
+    let path = script.to_str().expect("utf-8 temp path");
+    for mode in [Some("--no-jit"), None] {
+        let out = run_quench(mode, &[path]);
+        assert_eq!(out, "ok\n", "mode={mode:?}");
+    }
+    let _ = std::fs::remove_file(&script);
+}
+
+#[test]
+fn js_ordinary_object_zero_based_elements_unaffected() {
+    for mode in [Some("--no-jit"), None] {
+        let out = run_quench(mode, &["-e", JS_ORDINARY_INDEX_PROGRAM]);
+        assert_eq!(out, "false|20|1|0,1,a|1,a\n", "mode={mode:?}");
+    }
+}

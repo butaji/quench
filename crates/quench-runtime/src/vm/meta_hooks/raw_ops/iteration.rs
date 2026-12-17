@@ -68,22 +68,38 @@ impl Vm {
     fn next_dense_slot(&self, target: Value, key: Value) -> Option<usize> {
         let slot = self.value_to_one_based_slot(key)?;
         let norm = self.normalize_table_key(key)?;
-        let array = self.heap.array(target)?;
-        (array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena)
-            && slot < array.element_len(&self.heap.extras_arena, &self.heap.element_arena)
+        let object = self.heap.object(target)?;
+        let is_array = object.is_array();
+        (object.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena)
+            && slot
+                < object.element_len_where(
+                    is_array,
+                    &self.heap.extras_arena,
+                    &self.heap.element_arena,
+                )
             && (!self.heap.object_has_value_keys(target)
                 || self.heap.object_value_key_get(target, norm).is_none()))
         .then_some(slot)
     }
 
     fn next_from_dense(&mut self, target: Value, start_slot: usize) -> Next {
-        if let Some(array) = self.heap.array(target)
-            && array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena)
+        if let Some(object) = self.heap.object(target)
+            && object.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena)
         {
-            let dense_len = array.element_len(&self.heap.extras_arena, &self.heap.element_arena);
+            let is_array = object.is_array();
+            let dense_len = object.element_len_where(
+                is_array,
+                &self.heap.extras_arena,
+                &self.heap.element_arena,
+            );
             for slot in start_slot..dense_len {
-                if let Some(val) = array
-                    .element_at(slot, &self.heap.extras_arena, &self.heap.element_arena)
+                if let Some(val) = object
+                    .element_at_where(
+                        is_array,
+                        slot,
+                        &self.heap.extras_arena,
+                        &self.heap.element_arena,
+                    )
                     .filter(|v| !v.is_deleted())
                 {
                     let key_val = self.exact_int64((slot + 1) as i64);

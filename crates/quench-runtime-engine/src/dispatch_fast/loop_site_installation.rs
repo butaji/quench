@@ -171,8 +171,7 @@ fn finish_sites(records: &mut [RecordDraft], mut sites: Vec<(usize, LoopSite)>) 
     let sites: Box<[LoopSite]> = sites.into_iter().map(|(_, site)| site).collect();
     set_enclosing(&sites);
     for site in &sites {
-        let (head, tail) = records.split_at_mut(site.backedge as usize);
-        place_loop_site(&mut tail[0], &head[site.header as usize], site);
+        place_loop_site(records, site);
     }
     sites
 }
@@ -315,10 +314,13 @@ fn set_enclosing(sites: &[LoopSite]) {
 
 /// Places `site` at its jump's record `jump`: the loop jump row and the site's address, and the
 /// header's `call_link` where the site is hookable.
-fn place_loop_site(jump: &mut RecordDraft, header: &LaneInstruction, site: &LoopSite) {
+fn place_loop_site(records: &mut [RecordDraft], site: &LoopSite) {
+    // An empty counted loop can step back to itself. Finish writing
+    // the jump before borrowing the (possibly identical) header.
+    let jump = &mut records[site.backedge as usize];
     rewrite::draft(jump, site.rows.site, Why::INSTALL.rule());
     jump.set_loop_site(site);
-    hook_header(header, site);
+    hook_header(&records[site.header as usize], site);
 }
 
 /// The header's `call_link` names the jump where `site` is hookable.

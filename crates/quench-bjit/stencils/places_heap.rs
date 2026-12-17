@@ -26,6 +26,15 @@ impl<V: View> ElementFrame<Concrete> for Places<V> {
         (word_at(dispatch, JS_STEP_ARRAY_RECORD_BASE) != 0).then_some(())
     }
 
+    #[inline(always)]
+    fn tagged_index_word(&mut self, stage: &mut Concrete, key: Operand) -> Option<u64> {
+        let register = key.register_index()?;
+        if self.place(register).code != crate::codes::MEM {
+            return None;
+        }
+        Some(self.tagged(stage, register))
+    }
+
     /// The int32 index of the key register: the place's int32 (`places::index_of`), as its low
     /// half; a key that is no int32 leaves at the miss edge.
     #[inline(always)]

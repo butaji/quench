@@ -449,6 +449,36 @@ fn callee_replaces_and_advances_private_child() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn callee_writes_child_before_advancing_counter() {
+    check_scalar_images(
+        "call-write-advance",
+        include_bytes!("../../../quench-bench/primitives/cd/call_write_advance.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_write_advance.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_write_advance.wat"),
+        &[
+            (&[], "0", "5\n"),
+            (&["run"], "1", "7\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn callee_discards_unused_plain_indexed_read() {
+    check_scalar_images(
+        "call-unused-read",
+        include_bytes!("../../../quench-bench/primitives/cd/call_unused_read.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_unused_read.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_unused_read.wat"),
+        &[
+            (&[], "0", "4\n"),
+            (&["run"], "1", "6\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn indexed_read_observes_the_published_copy() {
     check_scalar_images(
         "copy-factory-index",
@@ -950,6 +980,52 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             false,
         ),
         (
+            "inherited-index.js",
+            "let count=0;
+             const a=Object.create({get 1(){count++;return 9;}});
+             const t=a[1];
+             console.log(count);".to_owned(),
+            ["1", "1"],
+            false,
+        ),
+        (
+            "inherited-index.lua",
+            "local count=0
+             local a=setmetatable({}, {__index=function() count=count+1 return 9 end})
+             local t=a[1]
+             print(count)".to_owned(),
+            ["1", "1"],
+            false,
+        ),
+        (
+            "used-index.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_unused_read.lua")
+                .replace("v.storage = b;", "return t==nil and 19 or 20"),
+            ["19", "19"],
+            false,
+        ),
+        (
+            "observed-child.js",
+            include_str!("../../../quench-bench/primitives/cd/call_write_advance.js")
+                .replace("return v.last;", "return v.storage[v.last-1];"),
+            ["17", "17"],
+            false,
+        ),
+        (
+            "observed-child.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_write_advance.lua")
+                .replace("return v.last;", "return v.storage[v.last-1];"),
+            ["17", "17"],
+            false,
+        ),
+        (
+            "branch-overwrites-counter.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_write_advance.lua")
+                .replace("v.last=v.last+1", "if v.last>4 then v.last=30 end v.last=v.last+1"),
+            ["5", "31"],
+            false,
+        ),
+        (
             "argument-alias.lua",
             include_str!("../../../quench-bench/primitives/cd/call_replace_advance.lua")
                 .replace("if v.storage ==", "local alias=v alias.last=40 if v.storage =="),
@@ -1052,6 +1128,29 @@ fn nested_reads_preserve_counter_growth_with_or_without_parentheses() {
             let output = Command::new(&image).args(args).output().unwrap();
             assert!(output.status.success(), "{name} {args:?} {output:?}");
             assert_eq!(output.stdout, expected.as_bytes(), "{name} {args:?}");
+        }
+    }
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn empty_counted_loop_can_be_its_own_header() {
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("empty-counted-loop.lua");
+    std::fs::write(
+        &file,
+        "local n = arg[1] and 20000 or 0\nfor i = 1, n do end\nprint(n)",
+    )
+    .unwrap();
+    for mode in ["--no-jit", "--b-jit", "--u-jit"] {
+        for (args, want) in [(&[][..], "0\n"), (&["run"][..], "20000\n")] {
+            let output = Command::new(env!("CARGO_BIN_EXE_quench"))
+                .arg(mode)
+                .arg(&file)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{mode} {output:?}");
+            assert_eq!(output.stdout, want.as_bytes(), "{mode}");
         }
     }
 }

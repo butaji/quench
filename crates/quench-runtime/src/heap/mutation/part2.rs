@@ -25,9 +25,16 @@ impl Mutation<'_> {
     }
 
     /// Stores `value` under the raw-table key `key`, or removes the key when `value` is undefined.
-    pub fn set_value_key(&mut self, norm: NormalizedKey, key: Value, value: Value) {
+    /// Returns whether inserting a new key crossed a rehash threshold.
+    pub fn set_value_key(&mut self, norm: NormalizedKey, key: Value, value: Value) -> bool {
         self.object
-            .value_key_set(self.extras, self.elements, norm, key, value);
+            .value_key_set(self.extras, self.elements, norm, key, value)
+    }
+
+    /// Moves `1..=new_len` integer keys from `ValueKeyMap` into dense 1-based storage.
+    pub(crate) fn rehash_positive_ints_up_to(&mut self, new_len: usize) -> usize {
+        let moved = self.object.drain_value_keys_up_to(self.extras, new_len);
+        self.promote_one_based_elements(new_len, moved)
     }
 
     /// Records which descriptor kinds the object now holds: side, indexed and length.

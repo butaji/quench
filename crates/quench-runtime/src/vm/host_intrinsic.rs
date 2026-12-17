@@ -285,19 +285,28 @@ impl Vm {
         if val.is_undefined() {
             return None;
         }
-        let arr = self.heap.array(tbl)?;
-        if !arr.is_one_based(&self.heap.extras_arena, &self.heap.element_arena)
-            || self.has_metatable(arr)
+        let obj = self.heap.object(tbl)?;
+        if !obj.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena)
+            || self.has_metatable(obj)
             || self.heap.object_has_value_keys(tbl)
-            || arr.has_indexed_descriptors(&self.heap.extras_arena)
-            || arr.is_frozen(&self.heap.extras_arena)
+            || obj.has_indexed_descriptors(&self.heap.extras_arena)
+            || obj.is_frozen(&self.heap.extras_arena)
             || self.heap.sparse_length(tbl).is_some()
         {
             return None;
         }
+        let is_array = obj.is_array();
+        let dense_len = obj.element_len_where(is_array, &self.heap.extras_arena, &self.heap.element_arena);
         let border = usize::try_from(self.raw_sequence_border(tbl)).ok()?;
         let next_index = border.checked_add(1)?;
-        self.store_validated_array_element(tbl, next_index, val);
+        if is_array {
+            self.store_validated_array_element(tbl, next_index, val);
+        } else {
+            if border != dense_len {
+                return None;
+            }
+            self.heap.grow_object_elements_with(tbl, val, |edge| edge.push_element(val))?;
+        }
         self.reset_extra_returns_if_set();
         Some(Value::UNDEFINED)
     }
@@ -306,19 +315,21 @@ impl Vm {
     /// whole dense run, with no metatable, value keys, sparse or indexed descriptors, and no
     /// frozen or sealed state; anything else is the host's to run.
     fn plain_one_based_sequence(&self, tbl: Value) -> Option<usize> {
-        let arr = self.heap.array(tbl)?;
-        if !arr.is_one_based(&self.heap.extras_arena, &self.heap.element_arena)
-            || self.has_metatable(arr)
+        let obj = self.heap.object(tbl)?;
+        if !obj.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena)
+            || self.has_metatable(obj)
             || self.heap.object_has_value_keys(tbl)
-            || arr.has_indexed_descriptors(&self.heap.extras_arena)
-            || arr.is_frozen(&self.heap.extras_arena)
-            || !arr.is_extensible(&self.heap.extras_arena)
+            || obj.has_indexed_descriptors(&self.heap.extras_arena)
+            || obj.is_frozen(&self.heap.extras_arena)
+            || !obj.is_extensible(&self.heap.extras_arena)
             || self.heap.sparse_length(tbl).is_some()
         {
             return None;
         }
+        let is_array = obj.is_array();
         let border = usize::try_from(self.raw_sequence_border(tbl)).ok()?;
-        (border == arr.element_len(&self.heap.extras_arena, &self.heap.element_arena)).then_some(border)
+        (border == obj.element_len_where(is_array, &self.heap.extras_arena, &self.heap.element_arena))
+            .then_some(border)
     }
 
     /// `table.remove(t, pos)` of a plain sequence with `1 <= pos <= #t`: the element at `pos` is
@@ -329,7 +340,9 @@ impl Vm {
             return None;
         }
         let len = self.plain_one_based_sequence(tbl)?;
-        self.heap.array(tbl)?.elements_if_backed(&self.heap.extras_arena)?;
+        if self.heap.object(tbl)?.is_inline_array_elements() {
+            return None;
+        }
         let pos = match rest.first() {
             None => i64::try_from(len).ok()?,
             Some(&value) => self.as_exact_int64(value)?,
@@ -338,7 +351,7 @@ impl Vm {
         if index >= len {
             return None;
         }
-        let taken = self.heap.array_mutation(tbl)?.remove_element(index);
+        let taken = self.heap.object_mutation(tbl)?.remove_element(index);
         Some(self.set_return_values(&[hole_as_undefined(taken)]))
     }
 
@@ -361,11 +374,15 @@ impl Vm {
         if start < FIRST_ONE_BASED || end > len {
             return None;
         }
-        let arr = self.heap.array(tbl)?;
+        let obj = self.heap.object(tbl)?;
+        let is_array = obj.is_array();
         let values: Vec<Value> = (start..=end)
             .map(|index| {
                 let slot = usize::try_from(index - FIRST_ONE_BASED).unwrap_or(0);
-                hole_as_undefined(arr.element_at(slot, &self.heap.extras_arena, &self.heap.element_arena).unwrap_or(Value::UNDEFINED))
+                hole_as_undefined(
+                    obj.element_at_where(is_array, slot, &self.heap.extras_arena, &self.heap.element_arena)
+                        .unwrap_or(Value::UNDEFINED),
+                )
             })
             .collect();
         Some(self.set_return_values(&values))
@@ -379,9 +396,9 @@ impl Vm {
 
     fn build_concat_one_based_bytes(&self, args: &[Value]) -> Option<Vec<u8>> {
         let &tbl = args.first()?;
-        let arr = self.heap.array(tbl)?;
-        if !arr.is_one_based(&self.heap.extras_arena, &self.heap.element_arena)
-            || self.has_metatable(arr)
+        let obj = self.heap.object(tbl)?;
+        if !obj.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena)
+            || self.has_metatable(obj)
             || self.heap.object_has_value_keys(tbl)
             || self.heap.sparse_length(tbl).is_some()
         {
@@ -400,7 +417,7 @@ impl Vm {
         if i_start > i_end {
             return Some(Vec::new());
         }
-        self.collect_concat_range(arr, sep, i_start, i_end)
+        self.collect_concat_range(obj, sep, i_start, i_end)
     }
 
     fn concat_bounds(&self, args: &[Value], tbl: Value) -> Option<(i64, i64)> {
@@ -430,14 +447,15 @@ impl Vm {
 
     fn collect_concat_range(
         &self,
-        arr: &crate::heap::ArrayObject,
+        obj: &crate::heap::Object,
         sep: &[u8],
         i_start: i64,
         i_end: i64,
     ) -> Option<Vec<u8>> {
         let start = usize::try_from(i_start).ok()?.checked_sub(1)?;
         let end = usize::try_from(i_end).ok()?;
-        if end > arr.element_len(&self.heap.extras_arena, &self.heap.element_arena) {
+        let is_array = obj.is_array();
+        if end > obj.element_len_where(is_array, &self.heap.extras_arena, &self.heap.element_arena) {
             return None;
         }
         let mut out = Vec::new();
@@ -445,7 +463,9 @@ impl Vm {
             if slot > start {
                 out.extend_from_slice(sep);
             }
-            let elem = arr.element_at(slot, &self.heap.extras_arena, &self.heap.element_arena).filter(|v| !v.is_deleted())?;
+            let elem = obj
+                .element_at_where(is_array, slot, &self.heap.extras_arena, &self.heap.element_arena)
+                .filter(|v| !v.is_deleted())?;
             if let Some(text) = self.heap.flat_text(elem) {
                 let Units::Ascii(bytes) = text.units() else {
                     return None;

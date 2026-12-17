@@ -77,7 +77,7 @@ impl Mutation<'_> {
     /// The backing slot and stored value of an element store at `index`: a one-based array
     /// stores `index - 1`, and an undefined value there stores the deleted marker. `None` when
     /// a one-based array has no slot for `index`.
-    fn element_store_slot<const ARRAY: bool>(
+    fn element_store_slot(
         &mut self,
         index: usize,
         value: Value,
@@ -85,7 +85,7 @@ impl Mutation<'_> {
         let extras = &mut *self.extras;
         let elements = &mut *self.elements;
         let data = &mut *self.object;
-        if ARRAY && data.is_one_based_array(extras, elements) {
+        if data.is_one_based_array(extras, elements) {
             let slot = index.checked_sub(1)?;
             let stored = if value.is_undefined() {
                 Value::DELETED
@@ -105,7 +105,7 @@ impl Mutation<'_> {
         index: usize,
         value: Value,
     ) -> bool {
-        let Some((slot, stored)) = self.element_store_slot::<ARRAY>(index, value) else {
+        let Some((slot, stored)) = self.element_store_slot(index, value) else {
             return false;
         };
         let extras = &mut *self.extras;

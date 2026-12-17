@@ -1,6 +1,7 @@
 //! The bitwise row: `& | ^ << >> >>>` of two operands' ToInt32, with the zero-fill shift's Number fallback.
 
 use std::marker::PhantomData;
+use crate::places_number::number_step;
 use super::*;
 use crate::stage::bound_stage;
 use crate::staged::numeric::{ArithmeticMode, BitwiseOperation};

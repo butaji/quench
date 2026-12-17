@@ -184,7 +184,7 @@ impl Vm {
     fn dense_present_indices(&self, target: Value) -> impl Iterator<Item = usize> + '_ {
         self.heap.object(target).into_iter().flat_map(move |data| {
             let is_array = data.is_array();
-            let origin = usize::from(is_array && data.is_one_based_array(self.heap.extras_arena(), self.heap.element_arena()));
+            let origin = usize::from(data.is_one_based_array(self.heap.extras_arena(), self.heap.element_arena()));
             let len = data.element_len_where(is_array, self.heap.extras_arena(), self.heap.element_arena());
             (0..len).filter_map(move |slot| {
                 data.element_at_where(is_array, slot, self.heap.extras_arena(), self.heap.element_arena())
