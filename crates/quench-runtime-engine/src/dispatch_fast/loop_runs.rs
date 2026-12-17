@@ -2,6 +2,7 @@
 //! weighs its compile (`compiled::loop_model`).
 
 use crate::ext_traits::*;
+use super::LaneContext;
 
 use crate::compiled::loop_model;
 use quench_rows::cost::{Runs, Unit, executed_ir};
@@ -163,13 +164,13 @@ impl super::LoopSite {
     /// Whether the interpreter takes this backward jump in the activation whose registers are `frame`: while the
     /// site warms up, and until the model, weighing the compile where the count reaches `needed`, finds it pays.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
-    pub(crate) fn interprets(&self, frame: Registers) -> bool {
+    pub(crate) fn interprets(&self, cx: *mut LaneContext, frame: Registers) -> bool {
         let (taken, needed) = (self.taken.get(), self.needed.get());
         if taken < needed {
             self.count_warm_jump(taken, frame);
             return true;
         }
-        taken == needed && self.decide()
+        taken == needed && self.decide(cx)
     }
 
     /// Counts one warm-up backward jump, in a new run of the loop where `frame` is another activation's.
@@ -185,8 +186,19 @@ impl super::LoopSite {
     }
 
     /// What the warm-up has seen (`loop_model::Warmup`).
-    pub(crate) fn warmup(&self) -> loop_model::Warmup {
-        loop_model::Warmup { taken: self.taken.get(), runs: self.runs.get() }
+    pub(crate) fn warmup(&self, cx: *mut LaneContext) -> loop_model::Warmup {
+        // Quote at most one removable crossing, only at a decision boundary. A
+        // syntactic call or an analysis refusal alone is no evidence of a link.
+        let linked_call = self.is_admitted()
+            && !self.call_boundary_pcs.is_empty()
+            // SAFETY: the lane owns the views and VM through this read-only query.
+            && unsafe { &*(*cx).views }
+                .get(self.function as usize)
+                .and_then(quench_runtime::vm::program_store::derived_lane_view)
+                .is_some_and(|view| self.call_boundary_pcs.iter().any(|&pc| {
+                    super::body_targets_and_rooms::site_has_targets_in_lane(unsafe { &*(*cx).vm }, view, pc)
+                }));
+        loop_model::Warmup { taken: self.taken.get(), runs: self.runs.get(), linked_call }
     }
 
     /// Whether the model found that no compile of this loop ever pays (`Admission::Never`).
@@ -197,10 +209,10 @@ impl super::LoopSite {
     /// The model's decision at the end of the count: a compile that pays moves `taken` past `needed`; one that
     /// needs more jumps raises `needed` to them and keeps interpreting; one that never pays sets `needed` to `NEVER`.
     #[cold]
-    fn decide(&self) -> bool {
+    fn decide(&self, cx: *mut LaneContext) -> bool {
         let taken = self.taken.get();
         self.taken.set(taken.saturating_add(1));
-        let needed = match loop_model::admission(self.tiers, self.span(), self.warmup()) {
+        let needed = match loop_model::admission(self.tiers, self.span(), self.warmup(cx)) {
             loop_model::Admission::Admit => return false,
             loop_model::Admission::Wait(needed) => needed,
             loop_model::Admission::Never => NEVER,

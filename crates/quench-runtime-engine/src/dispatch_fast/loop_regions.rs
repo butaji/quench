@@ -87,8 +87,9 @@ fn loop_tier_ready_in_lane(
         if !tier.may_run(site.tiers, unsafe { vm(cx) }.heap_reads().memory_policy()) {
             return Err(site.declined(RegionDecline::NoCompile));
         }
+        let seen = site.warmup(cx);
         // SAFETY: as `lane_body`; the code memo is borrowed for this one transition.
-        let Some(promotion) = tier.decide(unsafe { code_memo(cx) }, site) else {
+        let Some(promotion) = tier.decide(unsafe { code_memo(cx) }, site, seen) else {
             return Err(site.declined(RegionDecline::NoCompile));
         };
         loop_compile_in_lane(cx, r, site, region, tier, promotion);
