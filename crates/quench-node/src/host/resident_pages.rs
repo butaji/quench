@@ -18,31 +18,16 @@ mod residency;
 mod segments;
 mod touched;
 
-pub(crate) use compile::compile_module;
-pub use compile::{
-    at_compile_phase, at_native_compilation, release_after_entry_compile,
-    release_before_entry_compile, release_main_text_at_phase_boundary,
-    NativeCompilation,
-};
+pub use compile::{at_native_compilation, at_phase_end, NativeCompilation};
 pub use phase::COMPILED_ENTRY_SYMBOL;
-pub use phase::quench_entry_compiled;
 pub use touched::map_touched_pages_only;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use pacing::{record_release, released_within, released_within_pace, LOAD_RELEASE_INTERVAL};
+use pacing::{record_release, release_due, released_within_pace};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use residency::{file_pages_weigh, NEW_HIGH};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use segments::{loaded_segments, unwritten_relro_pages, ReleasedSegment};
-
-/// Releases the read-only pages after a library load unless they were released less than
-/// `LOAD_RELEASE_INTERVAL` ago.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub fn release_read_only_pages_after_load() {
-    if !released_within(LOAD_RELEASE_INTERVAL) {
-        release_read_only_pages();
-    }
-}
 
 /// Unmaps the read-only pages above from the resident set; the next touch of each refaults it
 /// from its file. At every boundary, so the resident code is what the run touched since the
@@ -67,19 +52,6 @@ pub fn release_read_only_pages_at_start() {
         record_release();
         segments::release_segments(ReleasedSegment::Clean);
     }
-}
-
-/// Releases the read-only pages at a run's one-off boundary (around output after a
-/// collection, before teardown) whatever share of the resident set they are
-/// (`file_pages_weigh`): such a boundary comes at most once per collection, so its refaults
-/// stay bounded, and it falls at the heap's high, where JetStream 3's end-of-run summary
-/// otherwise faulted its code in beside the run's (no-JIT, x86_64, 5 runs, 2026-11-15, max RSS
-/// MB: OfflineAssembler 18.3 -> 17.4, sync-fs 18.7 -> 17.9, gbemu 19.4 -> 18.5, Air 17.9 ->
-/// 17.4, pdfjs 24.0 -> 23.5; scores within noise). Weighed, the release was skipped once the
-/// heap passed three times the code.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub fn release_read_only_pages_at_boundary() {
-    release_read_only_pages_weighed(false);
 }
 
 /// Releases the read-only pages; `weighed` skips the release when the file pages are a small
@@ -145,28 +117,6 @@ pub(super) fn discard_file_pages(start: usize, length: usize) {
     }
 }
 
-/// Releases the read-only pages and, besides them, the clean pages of the read-only data
-/// mappings, for a compilation's phase boundaries: a small program's peak is its entry
-/// compilation, when the parser's constants and the code generator's would be resident
-/// together (V8-v7 max RSS, bolted static x86_64, 2026-10-20: Crypto 3096 -> 2956 KiB,
-/// Richards 2512 -> 2368, RayTrace 2968 -> 2824). Collections do not page data out: a long
-/// run refaults its data between them, at its heap's peak (RegExp +60-150 KiB). A data page
-/// a relocation or an early write made private stays: `MADV_PAGEOUT` reclaims only what
-/// it can drop or swap.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub fn release_read_only_code_and_data() {
-    release_read_only_pages();
-    for (start, end) in loaded_segments(ReleasedSegment::LibraryData) {
-        // SAFETY: paging out never changes a mapping's contents.
-        unsafe {
-            libc::madvise(start as *mut libc::c_void, end - start, libc::MADV_PAGEOUT);
-        }
-    }
-}
-
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-pub fn release_read_only_code_and_data() {}
-
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) fn page_size() -> usize {
     // SAFETY: `sysconf` reads a constant of the system.
@@ -189,9 +139,3 @@ pub fn release_free_heap_pages() {}
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 pub fn release_read_only_pages() {}
 
-/// Releases the read-only pages at a run's one-off boundary; nothing to release here.
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-pub fn release_read_only_pages_at_boundary() {}
-
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-pub fn release_read_only_pages_after_load() {}

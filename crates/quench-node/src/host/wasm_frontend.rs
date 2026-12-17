@@ -13,16 +13,10 @@ pub(crate) fn validate(bytes: &[u8], _mode: ExecutionMode) -> bool {
     quench_wasm::validate_binary(bytes)
 }
 
-/// Decode, validate and lower a binary for `mode`. Decoding, lowering and the phases around
-/// them each touch code the others do not, so each phase's pages leave the resident set before
-/// the next phase runs the module.
+/// Decode, validate and lower a binary for `mode`.
 pub(crate) fn compile(bytes: &[u8], mode: ExecutionMode) -> Result<WasmModule, String> {
-    crate::host::resident_pages::release_read_only_pages();
-    let module = quench_wasm::Engine::new().compile(bytes);
-    crate::host::resident_pages::release_read_only_pages();
-    let module = module
+    quench_wasm::Engine::new()
+        .compile(bytes)
         .and_then(|module| module.lower_shared_module_for(mode))
-        .map_err(|error| error.to_string());
-    crate::host::resident_pages::release_read_only_pages();
-    module
+        .map_err(|error| error.to_string())
 }

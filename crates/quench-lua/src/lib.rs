@@ -50,7 +50,6 @@ fn execute_chunk(
     teardown: Teardown,
 ) -> Result<(), String> {
     let program = compiler::compile_chunk(input, source_name).map_err(|err| err.to_string())?;
-    quench_runtime::compile_phase_boundary(quench_runtime::CompilePhase::Encoding);
     let host = stdlib::LuaHost::new(source_name, script_args);
     EntryRuntime::run_bare(host, program, mode, memory_policy(mode), teardown)
         .map_err(|err| format!("{err}"))
