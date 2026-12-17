@@ -65,17 +65,18 @@ pub(super) fn append_property(
 ) {
     properties.note_shape_value(shape, slot, value, referent);
     let vector = data.properties(extras);
-    if vector.is_narrow() || !vector.has_inline_property_storage() || slot >= INLINE_PROPERTY_COUNT {
-        return append_property_cold(data, properties, extras, elements, slot, value, shape, want);
+    if vector.has_inline_property_storage()
+        && slot < INLINE_PROPERTY_COUNT
+        && data.store_inline_narrow(extras, elements, slot, &class_of(value.to_bits()))
+    {
+        data.set_shape(shape, properties, extras);
+        return;
     }
-    if !data.store_inline_narrow(extras, elements, slot, &class_of(value.to_bits())) {
-        return widen_inline_then_shape(data, properties, extras, elements, shape, slot, value);
-    }
-    data.set_shape(shape, properties, extras);
+    append_property_cold(data, properties, extras, elements, vector, slot, value, shape, want);
 }
 
-/// The add that `append_property` does not take inline: a narrow run is widened first, then the
-/// value goes to out-of-line storage, the inline values, or the outgrown inline storage.
+/// Grow privately, then publish just the final descriptor. A narrow run can
+/// both widen and move on one add. Neither intermediate layout has readers.
 #[cold]
 #[inline(never)]
 fn append_property_cold(
@@ -83,91 +84,29 @@ fn append_property_cold(
     properties: &mut ValueArena,
     extras: &mut ExtrasArena,
     elements: &mut ElementArena,
+    previous: ValueVec,
     slot: usize,
     value: Value,
     shape: ShapeId,
     want: usize,
 ) {
-    let mut vector = data.properties(extras);
-    if vector.is_narrow() {
-        // An add grows the run, which only a wide run does (`ValueArena::push`).
-        vector = properties.widen(vector);
-        data.set_properties(vector, properties, extras, elements);
-    }
-    if !vector.has_inline_property_storage() {
-        append_out_of_line(data, properties, extras, elements, vector, value, want);
-    } else if slot < INLINE_PROPERTY_COUNT {
-        if !data.store_inline_narrow(extras, elements, slot, &class_of(value.to_bits())) {
-            widen_inline_storage(data, properties, extras, elements, shape, slot + 1, slot, value);
-        }
+    let next = if previous.has_inline_property_storage() {
+        let inline = data.inline_properties(extras).expect("inline storage");
+        let mut grown = [value; INLINE_PROPERTY_COUNT + 1];
+        grown[..slot].copy_from_slice(&inline[..slot]);
+        let mut moved = properties.with_values(shape, &grown[..=slot]);
+        moved.preserve_integrity_from(previous);
+        moved
     } else {
-        outgrow_inline_storage(data, properties, extras, elements, slot, shape, value);
-    }
-    data.set_shape(shape, properties, extras);
-}
-
-/// The inline store refused a value a narrow slot cannot hold: the inline values widen, then the
-/// shape is recorded.
-#[cold]
-#[inline(never)]
-fn widen_inline_then_shape(
-    data: &mut Object,
-    properties: &mut ValueArena,
-    extras: &mut ExtrasArena,
-    elements: &mut ElementArena,
-    shape: ShapeId,
-    slot: usize,
-    value: Value,
-) {
-    widen_inline_storage(data, properties, extras, elements, shape, slot + 1, slot, value);
-    data.set_shape(shape, properties, extras);
-}
-
-/// The append to storage that lives out of line: the run takes `value`, and the owner's storage
-/// is rewritten only if the run moved or grew. `set_shape` in `append_property` records the shape.
-#[cold]
-#[inline(never)]
-fn append_out_of_line(
-    data: &mut Object,
-    properties: &mut ValueArena,
-    extras: &mut ExtrasArena,
-    elements: &mut ElementArena,
-    mut vector: ValueVec,
-    value: Value,
-    want: usize,
-) {
-    let before = vector.into_parts();
-    properties.push(&mut vector, value, want);
-    // An append within its range leaves the storage as it was.
-    if vector.into_parts() != before {
-        data.set_properties(vector, properties, extras, elements);
-    }
-}
-
-/// The add that outgrows the inline values (`append_property` at `INLINE_PROPERTY_COUNT`): one
-/// arena range sized for the grown shape, not one for the inline values that the add then
-/// outgrows at once.
-pub(super) fn outgrow_inline_storage(
-    data: &mut Object,
-    properties: &mut ValueArena,
-    extras: &mut ExtrasArena,
-    elements: &mut ElementArena,
-    slot: usize,
-    shape: ShapeId,
-    value: Value,
-) {
-    debug_assert_eq!(slot, INLINE_PROPERTY_COUNT);
-    let inline = data.inline_properties(extras).expect("inline storage");
-    let mut grown = [value; INLINE_PROPERTY_COUNT + 1];
-    grown[..INLINE_PROPERTY_COUNT].copy_from_slice(&inline);
-    let moved = properties.with_values(shape, &grown);
-    data.replace_property_storage(
-        moved,
-        [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
-        properties,
-        extras,
-        elements,
-    );
+        let mut run = if previous.is_narrow() { properties.widen(previous) } else { previous };
+        properties.push(&mut run, value, want);
+        if run.into_parts() == previous.into_parts() {
+            return data.set_shape(shape, properties, extras);
+        }
+        run.set_shape(shape);
+        run
+    };
+    data.publish_moved_add(next, properties, extras, elements);
 }
 
 /// Join an initialized object's contents at publication or a new live-heap census.
