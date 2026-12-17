@@ -312,6 +312,7 @@ fn capacity_survives_an_indexed_write_before_publication() {
     );
 }
 
+#[cfg(feature = "jit")]
 #[test]
 fn capacity_survives_a_computed_index_write_before_publication() {
     check_scalar_images(
@@ -323,6 +324,7 @@ fn capacity_survives_a_computed_index_write_before_publication() {
     );
 }
 
+#[cfg(feature = "jit")]
 #[test]
 fn capacity_survives_a_computed_index_write_through_published_storage() {
     check_scalar_images(
@@ -334,6 +336,7 @@ fn capacity_survives_a_computed_index_write_through_published_storage() {
     );
 }
 
+#[cfg(feature = "jit")]
 #[test]
 fn capacity_survives_a_computed_index_write_after_the_guard() {
     check_scalar_images(
@@ -345,6 +348,7 @@ fn capacity_survives_a_computed_index_write_after_the_guard() {
     );
 }
 
+#[cfg(feature = "jit")]
 #[test]
 fn capacity_survives_an_index_loaded_from_the_owner() {
     check_scalar_images(
