@@ -267,3 +267,72 @@ fn restored_single_child_splits_by_attributes_and_key() {
         "first-split.js",
     );
 }
+
+#[test]
+fn restore_pending_realm_constructors_and_demand_independently() {
+    restore_and_run(
+        r#"
+        if (!globalThis.restored) {
+            globalThis.restored = true;
+        } else {
+            let count = 0;
+            { using resource = { [Symbol.dispose]() { count++; } }; }
+            if (count !== 1) throw Error("implicit stack");
+            for (const name of ["AsyncDisposableStack", "ShadowRealm", "WeakRef",
+                                "DisposableStack", "WeakSet"]) {
+                const d = Object.getOwnPropertyDescriptor(globalThis, name);
+                const C = d.value;
+                if (d.enumerable || !d.configurable || !d.writable ||
+                    C !== globalThis[name] || C.name !== name ||
+                    C.prototype.constructor !== C ||
+                    Object.getOwnPropertyDescriptor(C, "prototype").writable ||
+                    C.prototype[Symbol.toStringTag] !== name) throw Error(name);
+            }
+            if (new ShadowRealm().evaluate("3+4") !== 7) throw Error("shadow");
+        }
+        "#,
+        "constructor.js",
+    );
+}
+
+#[test]
+fn implicit_disposal_preserves_mutated_bindings_across_restore() {
+    restore_and_run(
+        r#"
+        if (!globalThis.restored) {
+            globalThis.restored = true;
+            globalThis.DisposableStack = 17;
+            delete globalThis.AsyncDisposableStack;
+        } else {
+            let count = 0;
+            { using resource = { [Symbol.dispose]() { count++; } }; }
+            if (count !== 1 || DisposableStack !== 17 ||
+                "AsyncDisposableStack" in globalThis) throw Error("binding");
+        }
+        "#,
+        "mutated.js",
+    );
+}
+
+#[test]
+fn demand_defines_dispose_symbols_without_inherited_setters() {
+    restore_and_run(
+        r#"
+        if (!globalThis.restored) {
+            globalThis.restored = true;
+        } else {
+            for (const key of [Symbol.dispose, Symbol.asyncDispose]) {
+                Object.defineProperty(Object.prototype, key, {
+                    set() { throw Error("setter"); }, configurable: true
+                });
+            }
+            const sync = DisposableStack.prototype;
+            const asyncStack = AsyncDisposableStack.prototype;
+            if (sync[Symbol.dispose] !== sync.dispose ||
+                asyncStack[Symbol.asyncDispose] !== asyncStack.disposeAsync)
+                throw Error("dispose alias");
+        }
+        "#,
+        "dispose.js",
+    );
+}
