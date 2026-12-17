@@ -228,17 +228,8 @@ fn packed_read<S: Stage>(
     // The slot's own half, not the payload word shifted: a store to the other half (`p.val = …`
     // before `p = p.link`) then forwards to no load of it, where a word load overlapping that
     // recent narrow store waits for it to retire.
-    let shift = stage.site(u64::from(slot) * u64::from(u32::BITS));
-    let zero = stage.constant(0);
-    let bits = stage.add_imm(zero, shift);
-    let offset = stage.shr_imm(bits, u64::from(u8::BITS.trailing_zeros()));
-    let address = stage.add(record, offset);
-    let narrow = stage.load_u32(
-        Region::Payload.mutable(),
-        address,
-        OBJECT.payload_offset as i32,
-    );
-    decode_narrow(stage, narrow)
+    let offset = stage.site(SlotOffsets::of(slot).packed);
+    packed_half(stage, record, offset)
 }
 
 /// The value a narrow word (`Value::to_narrow`), zero-extended, encodes (`Value::from_narrow`):

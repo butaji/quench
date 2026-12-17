@@ -203,6 +203,16 @@ impl Readers {
             .is_some_and(|r| r.bodies.iter().any(|i| live.contains(i)))
     }
 
+    /// A guard and its sole external consumer, in either discovery order.
+    pub(super) fn other_read(&self, site: Site, atom: Atom, at: Point) -> Option<Point> {
+        if self.by_location.contains_key(&Location::Object(site)) { return None }
+        match self.by_location.get(&Location::Field(site, atom))?.points {
+            Uses::Pair(a, b) if a == at => Some(b),
+            Uses::Pair(a, b) if b == at => Some(a),
+            _ => None,
+        }
+    }
+
     pub(super) fn sole_read(&self, site: Site, atom: Atom, at: Point) -> bool {
         !self.by_location.contains_key(&Location::Object(site))
             && self.by_location.get(&Location::Field(site, atom))

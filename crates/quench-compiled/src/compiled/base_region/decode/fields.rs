@@ -141,7 +141,10 @@ fn loaded_read(
             .then(|| own_slot_type(reads, first))
             .flatten(),
         ic: load.as_deref().and_then(own_slot),
-        formed: load.as_ref().and_then(|load| load.formed),
+        formed: load.as_ref().and_then(|load| {
+            let id = quench_edge::LayoutId::from_raw(load.formed?);
+            (quench_runtime::staged::ic::layout_shape(id) == load.shape()?).then_some(id)
+        }),
         typed: load.as_deref().and_then(typed_slot),
         ..row
     }

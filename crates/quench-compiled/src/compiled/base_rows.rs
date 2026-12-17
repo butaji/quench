@@ -110,10 +110,9 @@ pub enum Heap {
     SiteStore,
     /// `SiteStore` into the activation's receiver: hole 0 is unused.
     ThisStore,
-    /// The inline-cache read (`ic_rows`) of the own slot of the object register (hole 1), whose
-    /// exact shape (hole 2) and slot byte offset (hole 3) the code holds from the site's one entry,
-    /// into the destination (hole 0): a shape compare and a load, no cache table read (`staged::ic::own_field`).
-    IcGet,
+    /// A guarded own read. A fixed form takes a layout id and one displacement.
+    /// The general form takes a shape and both possible displacements.
+    IcGet(Form),
     /// The inline-cache read of the slot the receiver's prototype holds (`ic_rows`, `IC_GET_HOLDER_ROW`): the object
     /// register above the destination in hole 0 is of the exact shape in hole 2, its prototype of the exact shape in
     /// hole 3, and the prototype's slot at byte offset hole 4 (inline in its extras or in their arena run) goes to the

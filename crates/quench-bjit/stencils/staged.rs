@@ -57,8 +57,6 @@ pub(crate) use numeric::{
 };
 #[path = "../../quench-runtime/src/staged/add.rs"]
 pub(crate) mod add;
-#[path = "../../quench-runtime/src/staged/array_iteration.rs"]
-pub(crate) mod array_iteration;
 #[path = "../../quench-runtime/src/staged/call.rs"]
 pub(crate) mod call;
 #[path = "../../quench-runtime/src/staged/code_units.rs"]
@@ -78,6 +76,7 @@ mod guard;
 pub(crate) use guard::back_edge;
 #[path = "../../quench-runtime/src/staged/ic.rs"]
 pub(crate) mod ic;
+#[cfg(stencil_family = "heap")]
 #[path = "../../quench-runtime/src/staged/ic_flat.rs"]
 pub(crate) mod ic_flat;
 #[path = "../../quench-runtime/src/staged/ic_read.rs"]
@@ -90,6 +89,7 @@ pub(crate) mod naming;
 mod narrow;
 #[path = "../../quench-runtime/src/staged/object.rs"]
 pub(crate) mod object;
+#[cfg(stencil_family = "heap")]
 #[path = "../../quench-runtime/src/staged/parse_int.rs"]
 pub(crate) mod parse_int;
 #[path = "../../quench-runtime/src/staged/slot_store.rs"]
@@ -118,12 +118,13 @@ pub(crate) mod barrier;
 mod operation;
 pub(crate) use operation::Operation;
 pub(crate) use operation::kind as op_kind;
+#[path = "../../quench-runtime/src/staged/row.rs"]
+mod row;
+#[cfg(any(stencil_family = "heap", stencil_family = "staged"))]
 #[path = "../../quench-runtime/src/staged/steps.rs"]
 mod steps;
-pub(crate) use steps::{
-    step_arith_of, step_flow_of, step_generic_of, step_keyed_of, step_local_of,
-    step_names_of, step_property_of, step_value_of,
-};
+#[cfg(stencil_family = "heap")]
+pub(crate) use steps::step_names_of;
 #[path = "../../quench-runtime/src/staged/names.rs"]
 mod names;
 pub(crate) use names::{GlobalName, LocalStep, Protocol};
@@ -131,6 +132,7 @@ pub(crate) use names::{GlobalName, LocalStep, Protocol};
 mod callout;
 #[path = "../../quench-runtime/src/staged/captures.rs"]
 mod captures;
+#[cfg(any(stencil_family = "heap", stencil_family = "staged"))]
 #[path = "../../quench-runtime/src/staged/control.rs"]
 mod control;
 #[path = "../../quench-runtime/src/staged/generic.rs"]
@@ -142,6 +144,7 @@ pub(crate) use spread::{GatheredCall, Passing};
 #[path = "../../quench-runtime/src/staged/compare.rs"]
 pub(crate) mod compare;
 pub(crate) use compare::Comparison;
+#[cfg(any(stencil_family = "heap", stencil_family = "staged"))]
 #[path = "../../quench-runtime/src/staged/delete.rs"]
 mod delete;
 #[path = "../../quench-runtime/src/staged/element_frame.rs"]
@@ -150,10 +153,12 @@ mod element_frame;
 pub(crate) mod element_rows;
 #[path = "../../quench-runtime/src/staged/stencil_rows.rs"]
 pub(crate) mod stencil_rows;
+#[cfg(any(stencil_family = "heap", stencil_family = "staged", stencil_family = "array"))]
 #[path = "../../quench-runtime/src/staged/heap.rs"]
 mod heap;
 #[cfg(stencil_family = "array")]
 pub(crate) use heap::{heap_step_of, arrays::{array_append_step, direct_array_step, typed_length_step}};
+#[cfg(stencil_family = "heap")]
 #[path = "../../quench-runtime/src/staged/bump.rs"]
 pub(crate) mod bump;
 pub(crate) use element_frame::ElementFrame;
@@ -169,8 +174,6 @@ pub(crate) mod store;
 // Sealed records are a closed program's layout: the property rows name their plan, which no stencil holds.
 #[path = "../../quench-runtime/src/staged/forms.rs"]
 pub(crate) mod forms;
-#[path = "../../quench-runtime/src/staged/holder.rs"]
-pub(crate) mod holder;
 #[allow(dead_code)]
 #[path = "../../quench-runtime/src/staged/sealed.rs"]
 pub(crate) mod sealed;
@@ -184,12 +187,6 @@ pub(crate) mod native_frame;
 #[path = "../../quench-runtime/src/staged/protocol.rs"]
 pub(crate) mod protocol;
 pub(crate) use protocol::CallOperation;
-#[path = "../../quench-runtime/src/staged/call_leaf.rs"]
-pub(crate) mod call_leaf;
-#[path = "../../quench-runtime/src/staged/call_body.rs"]
-pub(crate) mod call_body;
-#[path = "../../quench-runtime/src/staged/body_entry.rs"]
-pub(crate) mod body_entry;
 #[path = "../../quench-runtime/src/staged/invoke.rs"]
 pub(crate) mod invoke;
 pub(crate) use invoke::{CallFrame, Entered, Room};
@@ -201,8 +198,7 @@ mod allocation;
 #[path = "../../quench-runtime/src/staged/native_call.rs"]
 mod native_call;
 pub(crate) use allocation::Allocation;
-#[path = "../../quench-runtime/src/staged/flow.rs"]
-pub(crate) mod flow;
+#[cfg(stencil_family = "control")]
 #[path = "../../quench-runtime/src/staged/poll.rs"]
 pub(crate) mod poll;
 #[path = "../../quench-runtime/src/staged/edge.rs"]

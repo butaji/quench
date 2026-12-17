@@ -353,7 +353,7 @@ pub fn count_leading_zeros<S: NumericStage>(stage: &mut S, value: S::Word) -> S:
 /// `operation` of the binary64 word `value`, on `stage`.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn unary<S: NumericStage>(stage: &mut S, operation: FloatUnary, value: S::Word) -> S::Word {
-    use super::{Float64, numeric::Floating, steps::Row};
+    use super::{Float64, numeric::Floating, row::Row};
     let row = Floating::Unary(operation, Float64::of_row(value));
     row.run(stage, (), &mut ()).word()
 }

@@ -80,6 +80,8 @@ const fn value_family(kind: u8) -> Family {
     if matches!(
         kind,
         IC_GET_ROW
+            | IC_GET_ARENA_ROW
+            | IC_GET_PACKED_ROW
             | IC_GET_HOLDER_ROW
             | IC_SET_ROW
             | IC_SET_INT_ROW

@@ -4,7 +4,8 @@
 //!
 //! A get packs the receiver and destination frame offsets in hole 0. Hole 1 holds the
 //! upper-word table for decoding packed references. The receiver shape is hole 2.
-//! An own read takes the wide and packed byte offsets in holes 3 and 4. A prototype
+//! A layout-guarded read takes the id in hole 2 and its displacement in hole 3.
+//! A shape-guarded own read takes the wide and packed byte offsets in holes 3 and 4. A prototype
 //! read takes the holder shape and its wide offset there instead. A store takes
 //! the receiver offset, value, atom, shape and wide offset in that order.
 //! The stitcher supplies these operands from the site's cache record.
@@ -23,7 +24,7 @@
 
 use quench_edge::ShapeId;
 use crate::codes::{
-    IC_GET_HOLDER_ROW, IC_GET_ROW, IC_KNOWN_GET_FLAT_ROW, IC_KNOWN_GET_ROW,
+    IC_GET_ARENA_ROW, IC_GET_HOLDER_ROW, IC_GET_PACKED_ROW, IC_GET_ROW, IC_KNOWN_GET_FLAT_ROW, IC_KNOWN_GET_ROW,
     IC_KNOWN_SET_ADMITTED_ROW, IC_KNOWN_SET_FLAT_ADMITTED_ROW, IC_KNOWN_SET_FLAT_ROW,
     IC_KNOWN_SET_INT_ADMITTED_ROW, IC_KNOWN_SET_INT_FLAT_ADMITTED_ROW, IC_KNOWN_SET_INT_FLAT_ROW,
     IC_KNOWN_SET_INT_ROW, IC_KNOWN_SET_ROW, IC_PROOF_ROW, IC_SET_INT_ROW, MEM,
@@ -79,15 +80,21 @@ fn own_read(stage: &mut StencilStage, places: Places, receiver: u64) -> (Step<u6
 /// `LoadSlot`) or the prototype's (`Prototype`, then the holder's shape and its arena slot); the
 /// word goes to the destination `D`.
 #[inline(always)]
-fn get_row<const HOLDER: bool, const CHAINED: bool, const D: u8>(s: S, payload: usize) -> Out {
+fn get_row<const KIND: u8, const CHAINED: bool, const D: u8>(s: S, payload: usize) -> Out {
     let mut stage = StencilStage::with_payload(ENTRY_HOLES, payload as u64);
     // The receiver is the word above the destination's offset in hole 0 (`site_object`), not hole 1's.
     let receiver = site_object(&s);
     let places = Places::new::<D, MEM, MEM>(s);
-    let (step, s) = if HOLDER {
-        holder_read(&mut stage, places, receiver)
-    } else {
-        own_read(&mut stage, places, receiver)
+    let (step, s) = match KIND {
+        IC_GET_HOLDER_ROW => holder_read(&mut stage, places, receiver),
+        IC_GET_ROW => own_read(&mut stage, places, receiver),
+        _ => {
+            let form = if KIND == IC_GET_PACKED_ROW { Form::Packed } else { Form::Arena };
+            let plan = crate::staged::property::OwnRead::for_form(
+                quench_edge::LayoutId::from_raw(0), 0, form,
+            );
+            planned_read(&mut stage, places, receiver, plan)
+        }
     };
     finish_chained::<CHAINED>(s, step, |s, word| deliver::<D>(s, word))
 }
@@ -190,8 +197,9 @@ fn proof(s: S, payload: usize) -> Out {
 pub(crate) fn run<const KIND: u8, const CHAINED: bool, const D: u8, const A: u8>(s: S) -> Out {
     let payload = payload(&s);
     match KIND {
-        IC_GET_ROW => get_row::<false, CHAINED, D>(s, payload),
-        IC_GET_HOLDER_ROW => get_row::<true, CHAINED, D>(s, payload),
+        IC_GET_ROW | IC_GET_HOLDER_ROW | IC_GET_PACKED_ROW | IC_GET_ARENA_ROW => {
+            get_row::<KIND, CHAINED, D>(s, payload)
+        }
         IC_PROOF_ROW => proof(s, payload),
         // A known get is always followed by its site row, so its entry flag says instead whether the
         // fact store proved the slot a Number (`false`: proved; `base_region::plan::ic_plan`).
