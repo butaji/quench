@@ -39,3 +39,18 @@ pub fn attach_native(native: bool, store: &Store, defs: &[T], index: &FxHashMap<
 pub fn attach_native(native: bool, _: &Store, _: &[T], _: &FxHashMap<Sym, u32>, _: &mut [Option<Func>]) -> Result<Native, String> {
     if native { Err("native printing needs the quench-core `native` feature".into()) } else { Ok(Native::default()) }
 }
+
+/// The residual's definitions `(define name (fn params body))`, in print order (index = function).
+pub fn definitions(store: &Store, code: T) -> Vec<(Sym, T)> {
+    let forms = match store.items(code) {
+        Some([head, rest @ ..]) if store.is(*head, "do") => rest.to_vec(),
+        _ => Vec::new(),
+    };
+    let defs = forms.split_last().map_or(&[][..], |(_, d)| d);
+    defs.iter()
+        .filter_map(|&d| match store.items(d) {
+            Some(&[_, name, f]) => store.as_sym(name).map(|s| (s, f)),
+            _ => None,
+        })
+        .collect()
+}

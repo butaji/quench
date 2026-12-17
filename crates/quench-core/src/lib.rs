@@ -25,6 +25,7 @@ pub mod read;
 pub mod fact;
 pub mod rule;
 pub mod kernel;
+pub mod cost;
 pub mod domain;
 pub mod heap;
 mod rows;

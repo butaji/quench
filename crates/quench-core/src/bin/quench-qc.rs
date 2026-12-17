@@ -2,6 +2,8 @@
 //!
 //! * `quench-qc FILE.qc` loads FILE's module forms and runs its last form specialized on words;
 //!   `--eval` runs it on the term evaluator instead. The value is printed unless it is `()`.
+//! * `quench-qc --profile-check FILE.qc` specializes and prints FILE's main form without running
+//!   it, and reports startup times, residual size and the cost of its loops.
 //! * `quench-qc --test` runs the DSL test modules (`dsl/tests/*.qc`).
 //!
 //! With `QUENCH_DEV=qc-live` the DSL (`dsl/*.qc`) is read from disk at start, so edits to the
@@ -23,9 +25,10 @@ fn main() -> ExitCode {
     let outcome = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["--test"] => dsl::run_tests().map(|n| println!("{n} QuenchCode test modules pass")),
         ["--eval", file] => run_file(file, Mode::Eval),
+        ["--profile-check", file] => run_file(file, Mode::Check),
         [file] => run_file(file, Mode::Words),
         _ => {
-            eprintln!("usage: quench-qc [--eval] FILE.qc | quench-qc --test");
+            eprintln!("usage: quench-qc [--eval | --profile-check] FILE.qc | quench-qc --test");
             return ExitCode::from(EXIT_USAGE);
         }
     };

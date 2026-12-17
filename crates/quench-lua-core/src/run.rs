@@ -26,6 +26,14 @@ pub fn run_chunk(m: &mut Machine, chunk: &Block, script: &str, args: &[String], 
     }
 }
 
+/// Lowers `chunk` and specializes it without running it (`--profile-check`): the report is
+/// printed on stdout.
+pub fn check_chunk(m: &mut Machine, chunk: &Block, script: &str, args: &[String], clock: &Phases) -> Result<(), String> {
+    let term = lower_program(&mut m.store, chunk, script, args).map_err(|e| e.to_string())?;
+    clock.mark("lower", m.store.live());
+    pipeline::check(m, term, clock)
+}
+
 /// Runs `term` on the shared path (`pipeline::run_words`): specialized, printed, run on words.
 fn run_words(m: &mut Machine, term: T, clock: &Phases) -> Result<(), String> {
     let result = pipeline::run_words(m, term, clock)?;

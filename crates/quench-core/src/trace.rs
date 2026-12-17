@@ -45,32 +45,54 @@ pub fn rss_kb() -> u64 {
         .unwrap_or(0)
 }
 
-/// Phase clock for `QUENCH_TRACE=phases`: each mark prints the phase's time, RSS and live terms.
+/// Phase clock: each mark records the phase's time (always, for `--profile-check`) and, under
+/// `QUENCH_TRACE=phases`, prints the phase's time, RSS and live terms.
 pub struct Phases {
-    at: Option<std::cell::Cell<std::time::Instant>>,
+    at: std::cell::Cell<std::time::Instant>,
     origin: std::time::Instant,
+    print: bool,
+    marks: std::cell::RefCell<Vec<(String, std::time::Duration)>>,
 }
 
 impl Phases {
     #[must_use]
     pub fn start() -> Self {
         let now = std::time::Instant::now();
-        Self { at: on("phases").then(|| std::cell::Cell::new(now)), origin: now }
+        Self { at: std::cell::Cell::new(now), origin: now, print: on("phases"), marks: std::cell::RefCell::new(Vec::new()) }
     }
 
-    /// Ends `phase`: prints its time, the time since start, RSS and the live term count.
+    /// Ends `phase`: records its time and prints it when tracing.
     pub fn mark(&self, phase: &str, live_terms: usize) {
-        if let Some(t) = &self.at {
-            let took = t.get().elapsed();
+        let took = self.at.get().elapsed();
+        if self.print {
             eprintln!(
                 "phase {phase:<11} {:>9.3} ms  total {:>9.3} ms  rss {:>7} KB  terms {live_terms}",
-                took.as_secs_f64() * MS,
-                self.origin.elapsed().as_secs_f64() * MS,
+                ms(took),
+                ms(self.origin.elapsed()),
                 rss_kb()
             );
-            t.set(std::time::Instant::now());
         }
+        self.marks.borrow_mut().push((phase.to_owned(), took));
+        self.at.set(std::time::Instant::now());
+    }
+
+    /// Each phase's name and time, in order.
+    #[must_use]
+    pub fn timings(&self) -> Vec<(String, std::time::Duration)> {
+        self.marks.borrow().clone()
+    }
+
+    /// Time since the clock started.
+    #[must_use]
+    pub fn total(&self) -> std::time::Duration {
+        self.origin.elapsed()
     }
 }
 
 const MS: f64 = 1000.0;
+
+/// A duration in milliseconds.
+#[must_use]
+pub fn ms(d: std::time::Duration) -> f64 {
+    d.as_secs_f64() * MS
+}

@@ -6,7 +6,7 @@ use rustc_hash::FxHashMap;
 use crate::heap::Heap;
 use crate::kernel::Machine;
 use crate::read;
-use crate::residual::Program;
+use crate::residual::{Program, definitions};
 use crate::term::{Store, Sym, T};
 use crate::trace;
 
@@ -14,24 +14,9 @@ use crate::trace;
 const PROFILE_ROWS: usize = 20;
 const SOURCE_CHARS: usize = 300;
 
-/// The residual's definitions `(define name (fn params body))`, in print order (index = function).
-fn definitions(store: &Store, code: T) -> Vec<(Sym, T)> {
-    let forms = match store.items(code) {
-        Some([head, rest @ ..]) if store.is(*head, "do") => rest.to_vec(),
-        _ => Vec::new(),
-    };
-    let defs = forms.split_last().map_or(&[][..], |(_, d)| d);
-    defs.iter()
-        .filter_map(|&d| match store.items(d) {
-            Some(&[_, name, f]) => store.as_sym(name).map(|s| (s, f)),
-            _ => None,
-        })
-        .collect()
-}
-
 /// For each residual function, the DSL global it specializes (or `lua`/`?` with its source):
 /// the PE records `(name callee)` in `pe-state` slot 4; a callee is matched to a global by body.
-fn origins(m: &mut Machine) -> FxHashMap<Sym, String> {
+pub(super) fn origins(m: &mut Machine) -> FxHashMap<Sym, String> {
     let bodies: FxHashMap<T, Sym> = m
         .globals
         .iter()

@@ -11,19 +11,19 @@ use crate::residual::{self, Flow, Program, State};
 use crate::term::T;
 use crate::trace::{self, Phases};
 
+mod cost_report;
 mod report;
+
+/// A program specialized and printed: its heap, its printed code and the residual term.
+pub struct Printed {
+    pub heap: Heap,
+    pub program: Program,
+    pub code: T,
+}
 
 /// Runs `term` on words and returns its value as a term. Output is appended to `m.out`.
 pub fn run_words(m: &mut Machine, term: T, clock: &Phases) -> Result<T, String> {
-    let mut heap = Heap::new();
-    let installs = residual::transfer(m, &mut heap);
-    let code = specialize(m, term, installs)?;
-    clock.mark("specialize", m.store.live());
-    report::residual_reports(m, code);
-    let native = std::env::var_os("QUENCH_CORE_NATIVE").is_some_and(|v| v == "1");
-    let program = residual::compile_program(&m.store, &mut heap, code, native)?;
-    clock.mark("print", m.store.live());
-    report::owners(m, &heap, &program, "print");
+    let Printed { heap, program, code } = print_program(m, term, clock)?;
     let mut state = State::new(heap);
     if trace::on("profile") {
         state.profile = Some(vec![0; program.funcs.len()]);
@@ -41,6 +41,28 @@ pub fn run_words(m: &mut Machine, term: T, clock: &Phases) -> Result<T, String> 
         Err(Flow::Tail(..)) => return Err("internal error: tail call escaped".into()),
     };
     Ok(state.heap.to_term(value, &mut m.store))
+}
+
+/// `--profile-check`: specializes and prints `term` exactly as `run_words` does, then reports the
+/// startup times, the residual's size and the cost of its loops, without running it.
+pub fn check(m: &mut Machine, term: T, clock: &Phases) -> Result<(), String> {
+    let printed = print_program(m, term, clock)?;
+    cost_report::report(m, &printed, clock);
+    Ok(())
+}
+
+/// Specializes `term` and prints the residual, with its reports.
+fn print_program(m: &mut Machine, term: T, clock: &Phases) -> Result<Printed, String> {
+    let mut heap = Heap::new();
+    let installs = residual::transfer(m, &mut heap);
+    let code = specialize(m, term, installs)?;
+    clock.mark("specialize", m.store.live());
+    report::residual_reports(m, code);
+    let native = std::env::var_os("QUENCH_CORE_NATIVE").is_some_and(|v| v == "1");
+    let program = residual::compile_program(&m.store, &mut heap, code, native)?;
+    clock.mark("print", m.store.live());
+    report::owners(m, &heap, &program, "print");
+    Ok(Printed { heap, program, code })
 }
 
 /// The residual of `term` (the first projection), after storing the closures `installs` names.
