@@ -410,6 +410,18 @@ fn observe_owner_counter_after_indexed_append() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn observe_owner_counter_after_empty_storage_guard() {
+    check_scalar_images(
+        "copy-factory-empty",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_empty.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_empty.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_empty.wat"),
+        &[(&[], "0", "5\n"), (&["run"], "1", "7\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn indexed_read_observes_the_published_copy() {
     check_scalar_images(
         "copy-factory-index",

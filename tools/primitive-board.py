@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "tools/lib"))
 import callgrind
 import proc
 from board import BenchmarkImage, fresh_environment
-from tiers import interpreted
+from tiers import interpreted, interpreter_flag
 
 FIXTURES = ROOT / "quench-bench/lua/primitives"
 LUA = runpy.run_path(str(ROOT / "tools/lua-board.py"))
@@ -151,6 +151,13 @@ def interpreted_guests(opts, source, work, inputs, tail):
         yield "wasm", [engines["q.wasm"]], guest_inputs("q.wasm", tail, inputs)
 
 
+def timing_guests(opts, source, work, inputs, tail):
+    """Use the same guest commands and inputs for paired builds and rival comparisons."""
+    if opts.no_jit_timing:
+        return interpreted_guests(opts, source, work, inputs, tail)
+    return default_guests(opts, source, work, inputs)
+
+
 def timed_series(commands, inputs, runs, no_jit):
     """Rotate the first engine and measure memory outside the timed runs."""
     samples = [[[], [], []] for _ in commands]
@@ -190,7 +197,11 @@ def paired_median(before, after):
 def paired_board(opts, names, fixtures, work, image):
     """Compare exactly two combined CLIs, alternating order within each guest."""
     baseline = BenchmarkImage(opts.baseline)
-    baseline.require_combined_cli()
+    baseline.require_combined_cli(no_jit=opts.no_jit_timing)
+    if opts.no_jit_timing:
+        flag = interpreter_flag(baseline.path)
+        if not flag or flag != interpreter_flag(image.path):
+            raise ValueError("paired builds must advertise the same explicit no-JIT flag")
     with opts.out.open("w", newline="") as out:
         writer = csv.writer(out, lineterminator="\n")
         writer.writerow(["primitive", "guest", "metric", "n", "pairs", "baseline", "candidate",
@@ -198,9 +209,9 @@ def paired_board(opts, names, fixtures, work, image):
         for name in names:
             source, tail = fixtures[name]
             count, inputs = workload(opts, name, source, tail)
-            for guest, (cmd, *_), cases in default_guests(opts, source, work, inputs):
+            for guest, (cmd, *_), cases in timing_guests(opts, source, work, inputs, tail):
                 commands = [[baseline.path, *cmd[1:]], cmd]
-                before, after = timed_series(commands, cases, opts.runs, no_jit=False)
+                before, after = timed_series(commands, cases, opts.runs, opts.no_jit_timing)
                 baseline.check()
                 image.check()
                 metrics = ("startup_ms", "elapsed_ms", "peak_kib")
@@ -239,9 +250,7 @@ def timing_board(opts, names, fixtures, work, image):
         for name in names:
             source, tail = fixtures[name]
             count, inputs = workload(opts, name, source, tail)
-            groups = (interpreted_guests(opts, source, work, inputs, tail) if opts.no_jit_timing
-                      else default_guests(opts, source, work, inputs))
-            for guest, cmds, cases in groups:
+            for guest, cmds, cases in timing_guests(opts, source, work, inputs, tail):
                 series = timed_series(cmds, cases, opts.runs, opts.no_jit_timing)
                 (cold, elapsed, peak), *others = [tuple(map(median, engine)) for engine in series]
                 image.check()
@@ -267,7 +276,7 @@ def main():
     mode.add_argument("--default-cli", action="store_true",
                       help="use a default-mode quench CLI and write a CSV of fresh-process ratios")
     parser.add_argument("--baseline", type=Path, metavar="QUENCH",
-                        help="with --default-cli, compare against a second build in alternating pairs "
+                        help="with --default-cli or --no-jit-timing, compare two builds in alternating pairs "
                              "(even --runs >= 6). Ratios below one favor the candidate")
     parser.add_argument("--ir-window", nargs=2, type=int, metavar=("LOW", "HIGH"),
                         help="with --default-cli, report checked Quench Callgrind slopes instead of timings")
@@ -280,8 +289,8 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     opts = parser.parse_args()
     if opts.baseline:
-        if not opts.default_cli or opts.ir_window:
-            parser.error("--baseline requires --default-cli without --ir-window")
+        if not (opts.default_cli or opts.no_jit_timing) or opts.ir_window:
+            parser.error("--baseline requires --default-cli or --no-jit-timing without --ir-window")
         if opts.runs < 6 or opts.runs % 2:
             parser.error("--baseline requires even --runs >= 6")
     if opts.ir_window:
