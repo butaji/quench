@@ -7,6 +7,9 @@
 //! the core links its layers too (the `quench-runtime` facade).
 use super::*;
 
+mod linked;
+pub use linked::Linked;
+
 /// The calls from the core into its engine layer (`quench-runtime-engine`), an `extern "Rust"`
 /// block of symbols the engine defines (`#[unsafe(no_mangle)]`). The core's own library tests
 /// link no engine: there each symbol is defined to panic by name, so a test that runs a

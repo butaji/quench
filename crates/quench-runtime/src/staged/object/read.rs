@@ -51,6 +51,9 @@ pub struct SlotOffsets {
 }
 
 impl SlotOffsets {
+    /// Inlined into every row that reads a slot: called out of line from another crate (the engine's
+    /// incremental `experiment` units infer no cross-crate inlining), each field read spilled around a call.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn of(slot: u16) -> Self {
         Self {
             wide: slot as u64 * OBJECT.property_value_size as u64,
