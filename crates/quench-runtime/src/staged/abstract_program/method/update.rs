@@ -79,13 +79,18 @@ impl Update {
     pub(super) fn is_store(op: Op) -> bool { matches!(op, Op::SetField | Op::SetThisFieldStrict) }
 
     pub(super) fn receiver_store(stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<(Site, super::Atom, Slot)> {
+        let (site, atom, src) = Self::receiver_target(stage, ins, row)?;
+        Some((site, atom, Store::value_at(stage, row, src)?))
+    }
+
+    fn receiver_target(stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<(Site, super::Atom, super::Register)> {
         let Effect::Field { base, atom, access: Access::Store(src) } = row.effect? else { return None };
         if stage.bare.is_some() {
             if ins.op() != Op::SetField || ins.register_b().index() != 0 { return None }
         } else if ins.op() != Op::SetThisFieldStrict { return None }
         let site = views::single(stage, base)?;
         Store::private_field(stage, site, atom)?;
-        Some((site, atom, Store::value_at(stage, row, src)?))
+        Some((site, atom, src))
     }
 
     fn store(stage: &Abstract, ins: WideInstruction, row: &Snapshot, element: Option<Element>, previous: Option<Self>) -> Option<Self> {
@@ -214,24 +219,75 @@ impl Transfer {
         None
     }
 
-    /// With no observer beyond the guard itself, the whole private
-    /// initialization can be skipped. Preserve the original join and all
-    /// effects after it, including the induction step on another field.
+    /// A write to another own field can coexist with the initialization.
+    /// Keep the continuation intact, including every increment and return.
+    fn independent(&self, stage: &Abstract, quiet: &quiet::Quiet<'_>, code: &[WideInstruction],
+        body: &Solved, join: usize, method: super::Atom) -> Option<()> {
+        let site = self.update().site;
+        let (field, _) = self.update().fields.single()?;
+        let mut written = false;
+        for (pc, &ins) in code.iter().enumerate().skip(join) {
+            let row = body.before[pc].as_ref()?;
+            if ins.returns_from_frame() || ins.writes_current_this() || clobbers_receiver(stage, ins) { return None }
+            match (ins.op(), row.effect) {
+                (Op::GetField, _) => {
+                    let (base, atom, _) = InitialRead::receiver(stage, ins, row)?;
+                    if views::single(stage, base)? != site || atom == field { return None }
+                    Store::own_literal(stage, site, atom)?;
+                }
+                (Op::Binary, _) if quiet.admits(pc, ins, row) => {}
+                (Op::SetField | Op::SetThisFieldStrict, _) => {
+                    let (owner, atom, src) = Update::receiver_target(stage, ins, row)?;
+                    if owner != site || [field, method].contains(&atom) || !row.slots[src.index()].ty.is_int32() { return None }
+                    Store::own_literal(stage, site, atom)?;
+                    written = true;
+                }
+                (Op::LoadConst, None) => {}
+                (Op::Return, None) if written => return Some(()),
+                _ => return None,
+            }
+        }
+        None
+    }
+
+    /// First discharge a covered consumer, if any. Only an unobserved
+    /// initialization may disappear. Its temporaries must die at the join.
     pub(super) fn discard(stage: &mut Abstract, program: &ResidualProgram, ctx: super::DecodeContext<'_>,
-        source: &super::Body<'_>, body: &mut Solved, readers: &mut super::super::Readers,
-        fresh: &[Option<super::super::fresh::Fresh>], index: usize) -> Option<()> {
+        solution: &mut super::Solution, index: usize) -> Option<()> {
+        let body = solution.solved[index].as_ref()?;
+        let source = solution.bodies[body.source as usize].as_ref()?;
         let code = &source.code;
         let (transfer, join) = Self::prefix(stage, code, &body.before, ctx)?;
         Update::plain(program, body)?;
         let site = transfer.update().site;
-        let producer = body.entries.first()?.as_ref()?.stored.iter().find_map(|s| match *s {
-            super::Stored::CountedReceiver { site: at, producer, .. } if at == site => Some(producer),
+        let (producer, method) = body.entries.first()?.as_ref()?.stored.iter().find_map(|s| match *s {
+            super::Stored::CountedReceiver { site: at, producer, method, .. } if at == site => Some((producer, method)),
             _ => None,
         })?;
-        let atom = transfer.initialized(stage, fresh[producer as usize].as_ref()?)?;
-        if !readers.sole_read(site, atom, (index, 0))
-            || code[..join].iter().flat_map(|ins| ins.written_registers())
-                .any(|reg| !source.dead_at(program, body.source, join, reg)) { return None }
+        let atom = transfer.initialized(stage, solution.fresh[producer as usize].as_ref()?)?;
+        if code[..join].iter().flat_map(|ins| ins.written_registers())
+            .any(|reg| !source.dead_at(program, body.source, join, reg)) { return None }
+        let readers = &mut solution.readers;
+        if let Some((caller, load)) = readers.other_read(site, atom, (index, 0)) {
+            if caller == index || atom == method { return None }
+            transfer.independent(stage, &quiet::Quiet::live(ctx, &solution.proofs), code, body, join, method)?;
+            let caller_body = solution.solved[caller].as_mut()?;
+            let caller_source = solution.bodies[caller_body.source as usize].as_ref()?;
+            let pc = load + 1;
+            caller_source.code.get(pc)?;
+            let visit = caller_source.covered_visit(stage, ctx, &caller_body.before, pc)?;
+            let super::Stored::CountedReceiver { site: parent, producer: make, method: name, .. } = visit.origin else { return None };
+            if visit.id as usize != index || (parent, make, name) != (site, producer, method)
+                || visit.load != load || !program.function(caller_body.source as usize).handlers.is_empty()
+            { return None }
+            if stage.bare.is_none() { Store::own_literal(stage, site, method)?; }
+            let read = transfer.update().covered_read(stage, program, caller_source, caller_body,
+                visit.exit, load, visit.receiver)?;
+            if read.end() != pc { return None }
+            read.retire(readers, caller_body, caller);
+        }
+        if !readers.sole_read(site, atom, (index, 0)) { return None }
+        let body = solution.solved[index].as_mut()?;
         readers.retire_lookup(stage, site, atom, (index, 0));
         body.before[0].as_mut()?.effect = Some(Effect::Virtual);
         body.before[1].as_mut()?.effect = Some(Effect::Branch(true));

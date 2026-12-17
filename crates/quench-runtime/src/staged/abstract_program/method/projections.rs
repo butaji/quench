@@ -75,14 +75,7 @@ pub(super) fn counted(stage: &mut Abstract, program: &ResidualProgram, ctx: supe
             || (at < origin.lookup - 1 && ins.op() == Op::Move && ins.register_b() == receiver)
         { return None }
     }
-    for at in visit.exit + 1..visit.load {
-        if !Store::preserves(receiver, stage, code[at], body.before[at].as_ref()?) { return None }
-    }
-    let (key, _) = Store::receiver_read(stage, code[visit.load], body.before[visit.load].as_ref()?, receiver, site)?;
-    if atom != key { return None }
-    let child = update.fields.single()?.1;
-    let read = Store::returned(visit.exit, site, atom, receiver, child)
-        .project(stage, (program, source), body, visit.load)?;
+    let read = update.covered_read(stage, program, source, body, visit.exit, visit.load, receiver)?;
     if read.end() != pc || !dead(pc + 1, receiver) { return None }
     read.retire(readers, body, index);
     Chain { origin, method, pc: visit.exit - 1, update, initial: Some(initial) }.retire(stage, body, readers, index);
@@ -93,4 +86,19 @@ pub(super) fn counted(stage: &mut Abstract, program: &ResidualProgram, ctx: supe
         body.before[visit.test + 1..visit.exit].fill_with(|| None);
     }
     Some(())
+}
+
+impl super::Update {
+    /// Resolve the same nested projection whether the whole call or only
+    /// its private initialization can be retired.
+    pub(super) fn covered_read(&self, stage: &Abstract, program: &ResidualProgram, source: &Body<'_>,
+        body: &Solved, exit: usize, load: usize, receiver: super::Register) -> Option<Projection> {
+        for at in exit + 1..load {
+            if !Store::preserves(receiver, stage, source.code[at], body.before[at].as_ref()?) { return None }
+        }
+        let (key, _) = Store::receiver_read(stage, source.code[load], body.before[load].as_ref()?, receiver, self.site)?;
+        let (atom, child) = self.fields.single()?;
+        if atom != key { return None }
+        Store::returned(exit, self.site, atom, receiver, child).project(stage, (program, source), body, load)
+    }
 }

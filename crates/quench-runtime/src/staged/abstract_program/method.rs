@@ -453,10 +453,8 @@ impl Origin {
 
 #[cold]
 pub(super) fn fold(stage: &mut Abstract, program: &ResidualProgram, ctx: DecodeContext<'_>, solution: &mut Solution) {
-    for (index, body) in solution.solved.iter_mut().enumerate() {
-        let Some(body) = body else { continue };
-        let Some(source) = &solution.bodies[body.source as usize] else { continue };
-        update::Transfer::discard(stage, program, ctx, source, body, &mut solution.readers, &solution.fresh, index);
+    for index in 0..solution.solved.len() {
+        update::Transfer::discard(stage, program, ctx, solution, index);
     }
     let quiet = quiet::Quiet::new(stage, program, ctx, &solution.solved);
     let updates = summaries(stage, program, solution, &quiet);
