@@ -165,61 +165,19 @@ impl Vm {
         Ok(self.is_private_name(atom) && self.set_private_field_value(p, object, atom, value))
     }
 
-    /// The specialized store of `set_field_uncached`: a write through the field caches' entries
-    /// where they hold, and otherwise a generic write that fills them for the next one.
-    fn set_field_store_cached(
-        &mut self,
-        object: Value,
-        atom: Atom,
-        value: Value,
-        site: u16,
-    ) -> Result<(), JsError> {
-        let site = self.field_cache_index(site);
-        let existing = self
-            .object_data(object)
-            .and_then(|data| self.shape_slot(data.shape(), atom));
-        self.check_property_write(object, atom, existing.is_some())?;
-        let cached = self
-            .object_data(object)
-            .map(|data| (data.shape(), data.layout_id()));
-        let add_prototype_guard =
-            if existing.is_none() && cached.is_some() && self.field_add_atom_eligible(atom) {
-                self.add_prototype_guard(object, PropertyKey::string(atom))
-            } else {
-                None
-            };
-        if let Some((shape, _)) = cached
-            && self.try_cached_field_store(object, shape, value, site)
-        {
-            return Ok(());
-        }
-        let Some(slot) = self.store_property_slot(object, PropertyKey::string(atom), value)? else {
-            return Ok(());
-        };
-        self.fill_field_store_cache(
-            site,
-            object,
-            atom,
-            (slot, existing.is_none()),
-            cached,
-            add_prototype_guard,
-        );
-        Ok(())
-    }
-
     /// Fills the field caches after `set_field_store_cached`'s generic write: the entry of the
     /// slot the property now holds, and when the write added the property, the add entry that
     /// reproduces it from the shape it was added to.
-    fn fill_field_store_cache(
+    pub(super) fn fill_field_store_cache(
         &mut self,
         site: usize,
         object: Value,
         atom: Atom,
         (slot, added): (SlotIndex, bool),
-        cached: Option<(ShapeId, LayoutId)>,
+        (shape, layout): (ShapeId, LayoutId),
         add_prototype_guard: Option<AddPrototypeGuard>,
     ) {
-        let (Some((shape, layout)), Some(data)) = (cached, self.object_data(object)) else {
+        let Some(data) = self.object_data(object) else {
             return;
         };
         let data_shape = data.shape();

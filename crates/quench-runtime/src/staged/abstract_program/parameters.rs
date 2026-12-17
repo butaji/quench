@@ -28,6 +28,7 @@ struct Parameter {
 
 #[derive(Default)]
 struct Uses {
+    store: Option<Point>,
     locals: Vec<Point>,
     captures: Vec<Point>,
     rejected: bool,
@@ -130,7 +131,10 @@ fn observe(
     let locals = &mut owners[source as usize].slots;
     match op {
         Some(Row::LoadEnvLocal { slot, .. } | Row::LoadLocalPlain { slot, .. }) => locals.entry(slot).or_default().locals.push(at),
-        Some(Row::StoreEnvLocal { slot, .. }) => locals.entry(slot).or_default().rejected = true,
+        Some(Row::StoreEnvLocal { slot, .. }) => {
+            let uses = locals.entry(slot).or_default();
+            uses.rejected |= uses.store.replace(at).is_some();
+        }
         Some(Row::LoadCapture { slot, depth, .. } | Row::StoreCapture { slot, depth, .. }) => {
             if let Some(owner) = stage.capture_owner(source, depth) {
                 let uses = owners[owner as usize].slots.entry(slot).or_default();
@@ -148,29 +152,104 @@ fn observe(
 
 impl Owner {
     fn resolve(
-        self, owner: u32, stage: &mut Abstract, program: &ResidualProgram, ctx: DecodeContext<'_>, s: &mut Solution,
+        mut self, owner: u32, stage: &mut Abstract, program: &ResidualProgram, ctx: DecodeContext<'_>, s: &mut Solution,
     ) {
         let function = program.function(owner as usize);
         if function.rest || function.arguments_slot.is_some() || !function.handlers.is_empty() {
             return;
         }
+        for (&slot, uses) in self.slots.range(function.params..) {
+            if !uses.rejected && !uses.locals.is_empty() && !uses.captures.is_empty() {
+                uses.shared_local(owner, slot, stage, program, ctx, s);
+            }
+        }
         let homes = unfold::parameter_homes(function);
-        for (slot, uses) in self.slots {
-            if uses.rejected || slot >= function.params || homes.iter().any(|&(p, _)| p == slot)
+        if homes.len() == usize::from(function.params) {
+            return;
+        }
+        let mut promoted = homes.iter().peekable();
+        for slot in 0..function.params {
+            if promoted.next_if(|&&(p, _)| p == slot).is_some()
                 || stage.parameter_constant(owner, slot).is_some()
             {
                 continue;
             }
             let Some(value) = stage.captured_parameter(owner, slot) else { continue };
-            let parameter = Parameter { owner, slot, value };
-            let home = if uses.captures.is_empty() {
-                parameter.register(stage, program, ctx, s, uses)
-            } else {
-                parameter.cell(stage, program, ctx, s, uses, &self.calls)
+            // Absence is a proof only after collecting local and descendant
+            // accesses across the entire closed solve. Rejected uses (including
+            // writes) must never be confused with an absent binding.
+            let Some(uses) = self.slots.remove(&slot) else {
+                if !function.kind.is_async() && !function.kind.is_generator() {
+                    stage.bindings_mut().homes.insert((owner, slot), ParameterHome::Unused);
+                }
+                continue;
             };
+            if uses.rejected || uses.store.is_some() { continue }
+            let parameter = Parameter { owner, slot, value };
+            // A read-only binding can use the same proven cell whether
+            // its reader is local or nested. Prefer a private register.
+            let home = if uses.captures.is_empty() {
+                parameter.register(stage, program, ctx, s, &uses)
+            } else {
+                None
+            }.or_else(|| parameter.cell(stage, program, ctx, s, uses, &self.calls));
             if let Some(home) = home {
                 stage.bindings_mut().homes.insert((owner, slot), home);
             }
+        }
+    }
+}
+
+impl Uses {
+    /// A single entry-block definition dominates all direct reads and
+    /// synchronous callback invocations. The same binding can then be
+    /// lent to a callee until this activation returns.
+    fn shared_local(
+        &self, owner: u32, local: u16, stage: &mut Abstract, program: &ResidualProgram,
+        ctx: DecodeContext<'_>, s: &mut Solution,
+    ) -> Option<()> {
+        let (index, at) = self.store?;
+        let source = s.bodies[owner as usize].as_ref()?;
+        if source.blocks.block_of[at] != 0 || source.blocks.targets.iter().any(|edges| edges.contains(&0))
+            || self.locals.iter().any(|&(id, pc)| id != index || pc <= at)
+        {
+            return None;
+        }
+        let row = s.solved[index].as_ref()?.before[at].as_ref()?;
+        let Row::StoreEnvLocal { source: input, .. } = Row::decode(source.code[at], ctx)? else { return None };
+        let value = row.slots[input.index()];
+        if row.effect.is_some() || rep_of_slot(stage, value).ok()?? != ClosedRep::Word {
+            return None;
+        }
+        let site = views::single(stage, value)?;
+        if stage.objects.released.contains(site as usize) { return None }
+        let scope = extent::Scope { stage, program, ctx, solution: s };
+        scope.confined(index, &self.captures, Some(at))?;
+        self.check_reads(ctx, s)?;
+        let slot = stage.binding_address(Binding::Slot { owner, slot: local })?;
+        self.install(s, slot, value, [(index, at)]);
+        stage.bindings_mut().homes.insert((owner, local), ParameterHome::Cell(slot));
+        Some(())
+    }
+
+    fn check_reads(&self, ctx: DecodeContext<'_>, s: &Solution) -> Option<()> {
+        for &(index, at) in self.locals.iter().chain(&self.captures) {
+            let body = s.solved[index].as_ref()?;
+            let ins = s.bodies[body.source as usize].as_ref()?.code[at];
+            if !matches!(Row::decode(ins, ctx)?, Row::LoadEnvLocal { .. } | Row::LoadLocalPlain { .. } | Row::LoadCapture { .. })
+                || !matches!(body.before[at].as_ref()?.effect, None | Some(Effect::Environment { write: false, .. }))
+            {
+                return None;
+            }
+        }
+        Some(())
+    }
+
+    fn install(&self, s: &mut Solution, slot: u16, value: Slot, stores: impl IntoIterator<Item = Point>) {
+        let loads = self.locals.iter().chain(&self.captures).copied();
+        for ((index, at), write) in stores.into_iter().map(|p| (p, true)).chain(loads.map(|p| (p, false))) {
+            let row = s.solved[index].as_mut().unwrap().before[at].as_mut().unwrap();
+            row.effect = Some(Effect::Environment { slot, value, write });
         }
     }
 }
@@ -180,7 +259,7 @@ impl Parameter {
     /// block. A load already in its home vanishes; other reads become moves.
     fn register(
         &self, stage: &Abstract, program: &ResidualProgram, ctx: DecodeContext<'_>,
-        s: &mut Solution, uses: Uses,
+        s: &mut Solution, uses: &Uses,
     ) -> Option<ParameterHome> {
         let &(index, end) = uses.locals.last()?;
         let source = s.bodies[self.owner as usize].as_ref()?;
@@ -192,7 +271,12 @@ impl Parameter {
             return None;
         }
         let reads = uses.locals.iter().map(|&(i, pc)| {
-            if index != i || source.code[pc].returns_from_frame() || body.before[pc].as_ref()?.effect.is_some() {
+            // A private lexical read can already carry a cell address.
+            // No capture or write observes that cell on this path.
+            if index != i || source.code[pc].returns_from_frame()
+                || !matches!(body.before[pc].as_ref()?.effect,
+                    None | Some(Effect::Environment { write: false, .. }))
+            {
                 return None;
             }
             match Row::decode(source.code[pc], ctx)? {
@@ -200,7 +284,7 @@ impl Parameter {
                 _ => None,
             }
         }).collect::<Option<Vec<_>>>()?;
-        let home = self.home(stage, program, source, *reads.last()?)?;
+        let home = self.home(stage, program, source, body, *reads.last()?)?;
         for row in body.before[..=end].iter_mut().flatten() {
             row.slots[home.index()] = self.value;
         }
@@ -212,7 +296,8 @@ impl Parameter {
     }
 
     fn home(
-        &self, stage: &Abstract, program: &ResidualProgram, source: &super::Body<'_>, (end, dest): (usize, Register),
+        &self, stage: &Abstract, program: &ResidualProgram, source: &super::Body<'_>,
+        body: &Solved, (end, dest): (usize, Register),
     ) -> Option<Register> {
         let function = program.function(self.owner as usize);
         if u32::from(function.registers) > RegisterSet::BITS { return None }
@@ -229,8 +314,19 @@ impl Parameter {
             }
         }
         if !busy.contains(dest.index()) { return Some(dest) }
-        (0..function.registers).map(Register::from_raw).find(|&reg| {
-            !busy.contains(reg.index()) && source.dead_at(program, self.owner, end, reg)
+        // A dead register alone need not have storage for this value.
+        // Borrow only a home with a reachable definition of the same
+        // representation, after the argument's last read.
+        let rep = rep_of_slot(stage, self.value).ok()??;
+        source.code.iter().copied().enumerate().skip(end + 1).find_map(|(pc, ins)| {
+            let reg = ins.defined_register()?;
+            if busy.contains(reg.index()) || ins.returns_from_frame() {
+                return None;
+            }
+            body.before[pc].as_ref()?;
+            let result = body.normal_result(pc, ins, reg)?;
+            (rep_of_slot(stage, result).ok()?? == rep && source.dead_at(program, self.owner, end, reg))
+                .then_some(reg)
         })
     }
 
@@ -247,21 +343,12 @@ impl Parameter {
             let Effect::Direct(id) = s.solved[caller].as_ref()?.before[at].as_ref()?.effect? else { return None };
             if !stage.allocated_per_activation(owner, pc) { return None }
             let scope = extent::Scope { stage, program, ctx, solution: s };
-            scope.confined(id as usize, &uses.captures)?;
+            scope.confined(id as usize, &uses.captures, None)?;
         }
         if stage.objects.released.contains(site as usize) {
             return None;
         }
-        for &(index, at) in uses.locals.iter().chain(&uses.captures) {
-            let body = s.solved[index].as_ref()?;
-            let ins = s.bodies[body.source as usize].as_ref()?.code[at];
-            if !matches!(Row::decode(ins, ctx)?, Row::LoadEnvLocal { .. } | Row::LoadCapture { .. })
-                || !matches!(body.before[at].as_ref()?.effect, None | Some(Effect::Environment { write: false, .. }))
-            {
-                return None;
-            }
-        }
-        Some(())
+        uses.check_reads(ctx, s)
     }
 
     /// Reuse the incoming cell on a proven forwarding edge. Otherwise
@@ -284,11 +371,7 @@ impl Parameter {
                 Supply::Borrow(_) => None,
             }).collect::<Option<Vec<_>>>()?),
         };
-        let loads = uses.locals.into_iter().chain(uses.captures);
-        for ((index, at), write) in copies.into_iter().map(|p| (p, true)).chain(loads.map(|p| (p, false))) {
-            let row = s.solved[index].as_mut().unwrap().before[at].as_mut().unwrap();
-            row.effect = Some(Effect::Environment { slot, value: self.value, write });
-        }
+        uses.install(s, slot, self.value, copies);
         Some(ParameterHome::Cell(slot))
     }
 

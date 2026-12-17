@@ -5,6 +5,18 @@ use super::lowering_operator::numeric_operator;
 use super::*;
 
 impl Lowering<'_> {
+    /// Alias indices count operands above the fixed frame prefix. Nested
+    /// control blocks still share this stack, including outer operands.
+    #[inline]
+    fn operand_index(&self, position: Register) -> usize {
+        position.index() - self.operand_base.index()
+    }
+
+    #[inline]
+    fn operand_count(&self) -> usize {
+        self.operand_index(Register::from_raw(self.depth))
+    }
+
     /// The register the prologue loads `global`'s binding into, if the body accesses it.
     #[inline]
     pub(super) fn global_register(&self, global: u32) -> Option<Register> {
@@ -49,9 +61,7 @@ impl Lowering<'_> {
             .ok_or_else(|| Diagnostic::unsupported(self.name, WasmUnsupported::OperandStackTooLarge))?;
         self.registers = self.registers.max(self.depth);
         let register = Register::from_raw(position);
-        if let Some(alias) = self.aliases.get_mut(register.index()) {
-            *alias = None;
-        }
+        self.take_alias(register);
         Ok(register)
     }
 
@@ -75,9 +85,8 @@ impl Lowering<'_> {
 
     #[inline]
     pub(super) fn take_alias(&mut self, position: Register) -> Option<Alias> {
-        self.aliases
-            .get_mut(position.index())
-            .and_then(Option::take)
+        let index = self.operand_index(position);
+        self.aliases.get_mut(index).and_then(Option::take)
     }
 
     /// The constant on the operand-stack top, while it is still unmaterialized.
@@ -100,11 +109,10 @@ impl Lowering<'_> {
 
     #[inline]
     pub(super) fn top_alias(&self) -> Option<Alias> {
-        let top = usize::from(self.depth.checked_sub(1)?);
-        match self.aliases.get(top) {
-            Some(Some(alias)) if self.depth > self.control_base().raw() => Some(*alias),
-            _ => None,
+        if self.depth <= self.control_base().raw() {
+            return None;
         }
+        self.aliases.get(self.operand_count() - 1).copied().flatten()
     }
 
     pub(super) fn pop_position(&mut self) -> Result<Register, Diagnostic> {
@@ -124,23 +132,25 @@ impl Lowering<'_> {
     /// Copy every aliased operand-stack position into its own register, so
     /// operators that address positions directly observe ordinary values.
     pub(super) fn materialize_aliases(&mut self) -> Result<(), Diagnostic> {
-        self.aliases.truncate(usize::from(self.depth));
-        for position in 0..self.aliases.len() {
-            match self.aliases[position].take() {
+        let count = self.operand_count().min(self.aliases.len());
+        for index in 0..count {
+            let position = self.operand_base.offset(index as u16);
+            match self.aliases[index].take() {
                 Some(Alias::Local(local)) => self.emit_emission(wasm_emit::move_register(
-                    Register::from_raw(position as u16),
+                    position,
                     local,
                 ))?,
                 Some(Alias::I32(value)) => {
-                    self.load_i32(Register::from_raw(position as u16), value)?
+                    self.load_i32(position, value)?
                 }
                 Some(Alias::I64(value)) => self.load_scalar(
-                    Register::from_raw(position as u16),
+                    position,
                     WasmValue::I64(i64::from(value)),
                 )?,
                 None => {}
             }
         }
+        self.aliases.clear();
         Ok(())
     }
 
@@ -181,10 +191,10 @@ impl Lowering<'_> {
     /// Materialize positions that alias `local` before the local is overwritten.
     #[inline]
     pub(super) fn materialize_local_aliases(&mut self, local: Register) -> Result<(), Diagnostic> {
-        for position in 0..usize::from(self.depth).min(self.aliases.len()) {
-            if self.aliases[position] == Some(Alias::Local(local)) {
-                self.aliases[position] = None;
-                let position = Register::from_raw(position as u16);
+        for index in 0..self.operand_count().min(self.aliases.len()) {
+            if self.aliases[index] == Some(Alias::Local(local)) {
+                self.aliases[index] = None;
+                let position = self.operand_base.offset(index as u16);
                 self.emit_emission(wasm_emit::move_register(position, local))?;
             }
         }
@@ -193,7 +203,8 @@ impl Lowering<'_> {
 
     #[inline]
     pub(super) fn push_alias(&mut self, alias: Alias) -> Result<(), Diagnostic> {
-        let position = self.push()?.index();
+        let register = self.push()?;
+        let position = self.operand_index(register);
         if self.aliases.len() <= position {
             self.aliases.resize(position + 1, None);
         }
