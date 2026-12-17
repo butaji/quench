@@ -447,3 +447,17 @@ fn cold_initialization_skips_only_the_unselected_arm() {
     let variable = source.replace("i32.eqz (local.get $this)", "i32.eqz (local.get $elem)");
     compile("variable-init", &variable, false);
 }
+
+#[test]
+fn loop_alloc_preserves_zero_positive_and_trap_behavior() {
+    let source = include_str!("../../../quench-bench/primitives/cd/vector_loop_alloc.wat");
+    let image = compile("loop-alloc", source, true);
+    check(&image, 0, Some(0));
+    for n in [1, 9, 18000] { check(&image, n, Some(7)); }
+    let oob = source.replace("(i32.store (i32.const 32) (i32.const 7))", "(i32.store (i32.const 65536) (i32.const 7))");
+    let trap = compile("loop-alloc-oob", &oob, true);
+    check(&trap, 0, Some(0));
+    check(&trap, 1, None);
+    let varying = source.replace("(call $initialize (local.get $v))", "(call $initialize (local.get $n))");
+    compile("loop-alloc-varying", &varying, false);
+}
