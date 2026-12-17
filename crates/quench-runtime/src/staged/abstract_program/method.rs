@@ -556,7 +556,6 @@ impl Origin {
         let Arguments::Window { first, count } = call.arguments else { return None };
         if count == 0 || code[pc].op() != Op::Call || call.forwards { return None }
         let site = views::single(stage, rows[pc].as_ref()?.slots[first.index()])?;
-        stage.plain_indexed_literal(site)?;
         let mut source = first;
         for at in (0..pc).rev() {
             if leaders.contains(at + 1) { return None }
@@ -571,6 +570,7 @@ impl Origin {
                 // Each uniquely initialized field has its own identity.
                 // The callee selects by atom, independently of literal order.
                 let fields = stage.literal_inputs(site)?.filter_map(|(atom, _)| {
+                    Store::argument_field(stage, site, atom)?;
                     let range = init.field(stage, site, atom)?.ty.int_range()?;
                     if !range.fits_int32() { return None }
                     Some(Stored::ArgumentField(ArgumentField { site, atom, range }))
@@ -582,7 +582,7 @@ impl Origin {
                     &rows[start..=at], at + 1 - start, source, site)?;
                 let field = summary.result?;
                 if field.site != site { return None }
-                Store::private_field(stage, site, field.atom)?;
+                Store::argument_field(stage, site, field.atom)?;
                 return Some(smallvec::smallvec![Stored::ArgumentField(field)])
             } else if ins.op() == Op::SetField && ins.register_b() == source && at > 0
                 && !leaders.contains(at) && stage.initially_empty_table(site)
@@ -595,7 +595,7 @@ impl Origin {
                     || !matches!(make.op(), Op::MakeArray | Op::MakeObject) { return None }
                 let Effect::Field { base, atom, access: Access::Store(input) } = row.effect? else { return None };
                 if views::single(stage, base)? != site { return None }
-                Store::private_field(stage, site, atom)?;
+                Store::argument_field(stage, site, atom)?;
                 let range = row.slots[input.index()].ty.int_range()?;
                 return range.fits_int32().then(|| smallvec::smallvec![Stored::ArgumentField(ArgumentField { site, atom, range })])
             } else if matches!(ins.op(), Op::MakeObject2 | Op::MakeObjectLiteral) && row.effect.is_none() {

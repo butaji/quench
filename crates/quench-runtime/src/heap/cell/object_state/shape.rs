@@ -84,12 +84,32 @@ impl Object {
     ) {
         self.note_constant_write();
         arena.note_shape_transition(self.shape(), shape);
+        self.notify_shape_change(arena, extras);
+        self.renumber_shape(shape);
+    }
+
+    /// A moving add carries its destination shape in the storage descriptor.
+    /// set_properties retires the old layout and clears the constant mark.
+    pub(in crate::heap) fn publish_moved_add(
+        &mut self,
+        next: ValueVec,
+        arena: &mut ValueArena,
+        extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
+    ) {
+        self.set_properties(next, arena, extras, elements);
+        self.notify_shape_change(arena, extras);
+    }
+
+    /// Owner observers see one change whether the transition reuses storage
+    /// or publishes a new storage descriptor with the destination shape.
+    #[inline]
+    fn notify_shape_change(&self, arena: &mut ValueArena, extras: &ExtrasArena) {
         if self.was_used_as_prototype(extras) {
             arena.note_prototype_shape_mutation();
         }
         self.note_prototype_layout_change(extras);
         self.note_global_layout_change(extras);
-        self.renumber_shape(shape);
     }
 
 }

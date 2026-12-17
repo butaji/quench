@@ -47,8 +47,7 @@ fn final_field(stage: &Abstract, set: &ProgramSet<'_>, body: &Solved) -> Option<
     let site = views::single(stage, base)?;
     if !entry.stored.iter().any(|cell| matches!(cell, Stored::ArgumentField(field)
         if field.site == site && field.atom == atom)) { return None }
-    stage.plain_indexed_literal(site)?;
-    Store::private_field(stage, site, atom)?;
+    Store::argument_field(stage, site, atom)?;
     let range = row.slots[src.index()].ty.int_range()?;
     range.fits_int32().then_some(super::ArgumentField { site, atom, range })
 }

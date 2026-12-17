@@ -424,6 +424,18 @@ impl Store {
             && stage.private_fields(site)?.contains(&atom)).then_some(())
     }
 
+    /// Only an initialized own cell can carry a named integer fact
+    /// across delegation. Indexed accesses still require plain storage.
+    pub(super) fn argument_field(stage: &Abstract, site: Site, atom: Atom) -> Option<()> {
+        if stage.objects.links.contains_key(&site) {
+            if stage.aliases_elements(atom) { return None }
+            Self::own_literal(stage, site, atom)?;
+        } else {
+            stage.plain_indexed_literal(site)?;
+        }
+        Self::private_field(stage, site, atom)
+    }
+
     pub(super) fn private_field(stage: &Abstract, site: Site, atom: Atom) -> Option<()> {
         if !stage.closed() || stage.escaped() || !stage.data_field(site, atom)
             || stage.objects.cells.contains_key(&(site, ANY_KEY))

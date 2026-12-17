@@ -139,3 +139,31 @@ fn shared_and_distinct_accessor_endpoints_survive_restore() {
 "#;
     restore_and_run(source, "pairs.js");
 }
+
+#[test]
+fn moving_add_preserves_live_slots_and_notifies_inheritors() {
+    let source = r#"
+    if (!globalThis.owners) {
+        globalThis.owners = [{}, {prefix: 17}, [11, 13], function() {}];
+        globalThis.children = owners.map(o => Object.create(o));
+    } else {
+        const read = (o, key) => o[key];
+        for (let i = 0; i < owners.length; ++i) {
+            const owner = owners[i], child = children[i];
+            for (let j = 0; j < 80; ++j) {
+                const key = "slot" + j;
+                for (let k = 0; k < 8; ++k)
+                    if (read(child, key) !== undefined) throw Error("premature property");
+                owner[key] = j === 0 ? 1.25 : {index: j};
+                if (read(child, key) !== owner[key]) throw Error("stale prototype lookup");
+            }
+            if (child.slot0 !== 1.25) throw Error("lost double");
+            for (let j = 1; j < 80; ++j)
+                if (child["slot" + j].index !== j) throw Error("lost object");
+        }
+        if (owners[1].prefix !== 17 || owners[2].length !== 2 ||
+            owners[2][0] !== 11 || owners[2][1] !== 13) throw Error("lost payload");
+    }
+"#;
+    restore_and_run(source, "move.js");
+}
