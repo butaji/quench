@@ -291,7 +291,7 @@ impl Calls {
             let path = guard::ChildPath::read(program, reads, owner)?;
             if let Some(arm) = arm {
                 if indexed || path.parent == method { return None }
-                path.replacement(program, context, arm, owner)?;
+                path.replacement(stage, stored, source, program, context, arm, owner)?;
             }
             Some(path)
         } else {
