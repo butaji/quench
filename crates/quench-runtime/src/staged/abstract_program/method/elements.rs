@@ -664,13 +664,15 @@ impl Writes {
             // The key need not still be the incoming field. Reuse the
             // field-read proof, including its checks on every loop edge.
             let prefix: Vec<_> = f.instructions().take(start + 2).collect();
-            let entry_key = super::argument_read(calls, stage, super::guard::Prefix {
-                code: &prefix, context: set.context(body.source),
-            }, &body.before, &entry.stored).is_some();
-            let prefix = match (entry_key, start) {
-                (false, _) => PrefixProof::Unknown,
-                (true, 0) => PrefixProof::AppendOnly,
-                (true, _) => PrefixProof::EntryKey,
+            let path_to_key = super::guard::Prefix { code: &prefix, context: set.context(body.source) };
+            let prefix = if super::argument_read(calls, stage, path_to_key, &body.before, &entry.stored).is_none() {
+                PrefixProof::Unknown
+            } else if path_to_key.prior(&body.before).all(|(_, ins)| ins.op() == Op::GetField) {
+                // The entry-key proof checked these reads for side effects.
+                // Only decided, silent transfers disappear from this path.
+                PrefixProof::AppendOnly
+            } else {
+                PrefixProof::EntryKey
             };
             return Some(Self::Last { parent: path.parent, field: path.atom, key, prefix, value,
                 step: Self::progression(set, body, at, end)? })
