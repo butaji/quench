@@ -42,16 +42,11 @@ impl<'a> SharedSections<'a> {
         Ok(sections)
     }
 
-    /// The code section's range when the module is lowered lazily, as the interpreter does
-    /// for a large module without an export selection.
-    pub(super) fn lazy_range(
-        &self,
-        export: Option<&str>,
-        mode: quench_runtime::ExecutionMode,
-    ) -> Option<&Range<usize>> {
+    /// The code section's range when the module is lowered lazily, as large modules do
+    /// without an export selection.
+    pub(super) fn lazy_range(&self, export: Option<&str>) -> Option<&Range<usize>> {
         self.code_section.as_ref().filter(|_| {
             export.is_none()
-                && mode == quench_runtime::ExecutionMode::Interpreted
                 && self.bodies.len() >= LAZY_LOWERING_FUNCTIONS
                 && self.functions.len() == self.bodies.len()
         })

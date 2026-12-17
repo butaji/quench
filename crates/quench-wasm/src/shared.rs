@@ -66,11 +66,11 @@ impl Module<'_> {
     fn lower_shared_definition(
         &self,
         export: Option<&str>,
-        mode: quench_runtime::ExecutionMode,
+        _mode: quench_runtime::ExecutionMode,
     ) -> Result<(WasmModule, Option<FuncIndex>), WasmError> {
         let sections = SharedSections::scan(self.bytes(), export)?;
         let name = export.unwrap_or("wasm-instance");
-        let lowered = lower_functions(self.bytes(), &sections, name, export, mode)?;
+        let lowered = lower_functions(self.bytes(), &sections, name, export)?;
         let module = match sections.start {
             Some(index) => lowered.with_start(index.get()),
             None => Ok(lowered),
@@ -90,7 +90,6 @@ fn lower_functions(
     sections: &SharedSections<'_>,
     name: &str,
     export: Option<&str>,
-    mode: quench_runtime::ExecutionMode,
 ) -> Result<WasmModule, WasmError> {
     let private_code = || {
         let span = sections.code_section.as_ref()?;
@@ -110,7 +109,7 @@ fn lower_functions(
             None
         }
     };
-    let lowered = if let Some(range) = sections.lazy_range(export, mode) {
+    let lowered = if let Some(range) = sections.lazy_range(export) {
         Engine::lower_wasm_module_lazily(
             name,
             sections.lazy_code(bytes, range),

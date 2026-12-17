@@ -52,6 +52,7 @@ fn link_linux_binaries(static_runtime: bool, inputs: &mut BinaryInputs) {
             "cargo:rustc-link-arg-bins=-Wl,--dynamic-list={}",
             list.display()
         );
+        println!("cargo:rustc-link-arg-bin=quench=-Wl,-z,lazy");
     }
     if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
         && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")

@@ -346,30 +346,32 @@ fn installing_a_module_keeps_unentered_loop_bodies_deferred() {
     };
     let dormant = "(func (loop (br 0)))".repeat(LAZY_LOWERING_FUNCTIONS);
     let wat = format!(r#"(module (func (export "run") (result i32) i32.const 7) {dormant})"#);
-    let module = crate::Engine::new()
-        .compile_wat(&wat)
-        .unwrap()
-        .lower_shared_module_for(ExecutionMode::Interpreted)
+    for mode in [ExecutionMode::Interpreted, ExecutionMode::Compiled] {
+        let module = crate::Engine::new()
+            .compile_wat(&wat)
+            .unwrap()
+            .lower_shared_module_for(mode)
+            .unwrap();
+        let cold = || {
+            module
+                .residual()
+                .functions
+                .iter()
+                .skip(1)
+                .filter(|slot| slot.record().is_none())
+                .count()
+        };
+        assert_eq!(cold(), LAZY_LOWERING_FUNCTIONS, "mode={mode:?}");
+        let result = EntryRuntime::with_wasm_module(
+            SystemHost,
+            &module,
+            mode,
+            MemoryPolicy::MemoryFirst,
+            Teardown::Free,
+            |runtime, instance| runtime.invoke_wasm(instance, 0, &[]),
+        )
         .unwrap();
-    let cold = || {
-        module
-            .residual()
-            .functions
-            .iter()
-            .skip(1)
-            .filter(|slot| slot.record().is_none())
-            .count()
-    };
-    assert_eq!(cold(), LAZY_LOWERING_FUNCTIONS);
-    let result = EntryRuntime::with_wasm_module(
-        SystemHost,
-        &module,
-        ExecutionMode::Interpreted,
-        MemoryPolicy::MemoryFirst,
-        Teardown::Free,
-        |runtime, instance| runtime.invoke_wasm(instance, 0, &[]),
-    )
-    .unwrap();
-    assert!(matches!(result, Some(WasmValue::I32(7))));
-    assert_eq!(cold(), LAZY_LOWERING_FUNCTIONS);
+        assert!(matches!(result, Some(WasmValue::I32(7))), "mode={mode:?}");
+        assert_eq!(cold(), LAZY_LOWERING_FUNCTIONS, "mode={mode:?}");
+    }
 }

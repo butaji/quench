@@ -14,6 +14,9 @@ pub fn at_phase_end(end: PhaseEnd) {
     {
         record_release();
         image::release_after(phase::released_from(end));
+        if end == PhaseEnd::EntryCompiled && !image::registration_active() {
+            image::release_unwritten_relro();
+        }
     }
     if end == PhaseEnd::EntryCompiled {
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -58,7 +61,7 @@ pub fn at_native_compilation(boundary: NativeCompilation) {
         .is_some_and(quench_runtime::MemoryPolicy::returns_pages_at_collections);
     let release = returns_pages || started <= UNPACED_NATIVE_COMPILATIONS || release_due();
     if release {
-        release_read_only_pages();
+        release_read_only_pages_weighed(false);
     }
     if matches!(boundary, NativeCompilation::After) {
         release_free_heap_pages();

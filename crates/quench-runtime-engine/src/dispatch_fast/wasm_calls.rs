@@ -20,24 +20,6 @@ mod activation_rules;
 use callee_frames::{fill_callee_window, running_instance_address};
 use js_imports::{js_import_entry, js_import_of};
 
-/// Whether a tier claims the function `callee` resolves to (`prologue_claimed`): its view's calls
-/// enter the tier prologue, which a lane activation would bypass. `false` where `callee` does not
-/// resolve, which activates nothing.
-fn callee_claimed_by_tier(vm: &mut Vm, cx: *mut super::LaneContext, callee: Value) -> bool {
-    // SAFETY: the running lane's context; its code is the caller's program.
-    let code = unsafe { &*(*cx).code };
-    let target = match vm.cross_call_entry(callee) {
-        // SAFETY: as `Vm::script_call_entry`; the entry is copied before anything resolves.
-        Some(entry) => unsafe { *entry },
-        None => match vm.resolve_script_call_target(code, callee) {
-            Some(target) => target,
-            None => return false,
-        },
-    };
-    // SAFETY: the program store keeps a resolved target's view alive with its program.
-    super::inlined_views::prologue_claimed(unsafe { &*target.view })
-}
-
 /// The known call's handler, for the shared handler table.
 pub(crate) const fn known_call_handler() -> LaneRow {
     lane_row!(lane_call_known)

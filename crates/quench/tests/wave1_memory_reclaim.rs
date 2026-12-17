@@ -355,3 +355,41 @@ fn js_heap_ropes_avoid_eval_copy_and_preserve_semantics_across_modes() {
     }
 }
 
+#[cfg(feature = "wasm")]
+#[test]
+fn wasm_frame_target_js_import_preserves_results_across_modes() {
+    let wat = r#"
+        (module
+            (type $sig (func (param i32) (result i32)))
+            (import "env" "frame_fn" (func $frame_fn (type $sig)))
+            (table 1 funcref)
+            (elem (i32.const 0) $frame_fn)
+            (func $run_loop (export "run") (param $n i32) (result i32)
+                (local $i i32)
+                (local $sum i32)
+                (loop $l
+                    (local.set $sum (i32.add (local.get $sum) (call $frame_fn (local.get $i))))
+                    (local.set $sum (i32.add (local.get $sum)
+                        (call_indirect (type $sig) (local.get $i) (i32.const 0))))
+                    (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                    (br_if $l (i32.lt_s (local.get $i) (local.get $n))))
+                (local.get $sum)))
+    "#;
+    let buf = wast::parser::ParseBuffer::new(wat).unwrap();
+    let mut parsed: wast::Wat<'_> = wast::parser::parse(&buf).unwrap();
+    let bytes = parsed.encode().unwrap();
+    let byte_list: Vec<String> = bytes.iter().map(|b| b.to_string()).collect();
+    let script = format!(
+        "const bytes = new Uint8Array([{}]);\n\
+         function makeFrameFn(bias) {{\n\
+             return function(x) {{ with ({{ bias }}) {{ eval(''); return (x + bias) | 0; }} }};\n\
+         }}\n\
+         const inst = new WebAssembly.Instance(new WebAssembly.Module(bytes), {{ env: {{ frame_fn: makeFrameFn(3) }} }});\n\
+         console.log(inst.exports.run(200));\n",
+        byte_list.join(",")
+    );
+    for mode in [Some("--no-jit"), None] {
+        let out = run_quench(mode, &["-e", &script]);
+        assert_eq!(out, "41000\n", "mode={mode:?}");
+    }
+}

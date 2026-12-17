@@ -232,26 +232,37 @@ impl Vm {
         root_only: bool,
         root_first: bool,
     ) -> Option<Rc<CompiledProgram>> {
-        match self.programs.compiled(program) {
-            Some(compiled) => compiled,
-            None => {
-                if self.is_wasm_residual(program) {
-                    self.host.before_native_compilation();
-                }
-                if root_only || root_first {
-                    self.compile_root_mode(program, env, root_first)
-                } else if self.is_wasm_residual(program)
-                    && self.programs.wasm_module_starts_interpreted(program)
-                {
-                    // A Wasm module starts in the interpreter and compiles whole once it runs
-                    // long (`WasmModuleTier`); a small one compiles whole below, at once.
-                    self.programs.set_compiled(program, None);
-                    None
-                } else {
-                    self.compile_entry_program(program, env)
-                }
-            }
+        if let Some(compiled) = self.programs.compiled(program) {
+            return compiled;
         }
+        let wasm = self.is_wasm_residual(program);
+        if root_only || root_first {
+            return self.with_wasm_compile_hooks(wasm, |vm| {
+                vm.compile_root_mode(program, env, root_first)
+            });
+        }
+        if wasm && self.programs.wasm_module_starts_interpreted(program) {
+            // A Wasm module starts in the interpreter and compiles whole once it runs
+            // long (`WasmModuleTier`); a small one compiles whole below, at once.
+            self.programs.set_compiled(program, None);
+            return None;
+        }
+        self.with_wasm_compile_hooks(wasm, |vm| vm.compile_entry_program(program, env))
+    }
+
+    fn with_wasm_compile_hooks<T>(
+        &mut self,
+        wasm: bool,
+        compile: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        if wasm {
+            self.host.before_native_compilation();
+        }
+        let compiled = compile(self);
+        if wasm {
+            self.host.after_native_compilation();
+        }
+        compiled
     }
 
     /// The decision of a diagnostic root mode: the root `--wasm-root` names is compiled

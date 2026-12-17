@@ -64,17 +64,16 @@ impl ProgramStore {
     }
 
     /// Whether Wasm module `id` starts in the interpreter at its first entry: always under the
-    /// selective A/B arm, else when it is too large to compile whole at once as cheaply as
-    /// waiting (`TIERS.wasm.eager_module_bytecodes`).
+    /// selective A/B arm, else when it is too large or has no loops or calls to repay compiling
+    /// whole at once (`TIERS.wasm.eager_module_bytecodes`).
     pub fn wasm_module_starts_interpreted(&self, id: ProgramId) -> bool {
         self.wasm_module_compile == WasmModuleCompile::RootsOnly
             || self.entry(id).is_some_and(|entry| {
-                let code = &entry.residual;
-                (0..code.functions.len())
-                    .filter_map(|index| code.function_get(index))
-                    .map(|function| function.code.len())
-                    .sum::<usize>()
-                    > self.tiers.wasm.eager_module_bytecodes
+                module_starts_interpreted(
+                    &entry.residual,
+                    self.tiers.wasm.eager_module_bytecodes,
+                    self.wasm_module_compile == WasmModuleCompile::EAGER,
+                )
             })
     }
 
@@ -282,4 +281,34 @@ impl ProgramStore {
             .and_then(|entry| entry.jit_tiers.wasm(function))
             .cloned()
     }
+}
+
+/// Whether `code` starts interpreted: any lazy module when non-eager or above `limit` (without
+/// forcing dormant bodies to lower), else modules exceeding `limit` bytecodes or lacking loops/calls.
+fn module_starts_interpreted(
+    code: &crate::bytecode::ResidualProgram,
+    limit: usize,
+    eager: bool,
+) -> bool {
+    if let Some(lazy) = &code.wasm_lazy
+        && (!eager || lazy.code_bytes_len() > limit)
+    {
+        return true;
+    }
+    let mut total = 0usize;
+    let mut has_work = false;
+    for index in 0..code.functions.len() {
+        let Some(function) = code.function_get(index) else {
+            continue;
+        };
+        total += function.code.len();
+        if total > limit {
+            return true;
+        }
+        has_work |= function.loops()
+            || function
+                .instructions()
+                .any(|instr| instr.effect().contains(quench_rows::effects::Effects::CALLS_JS));
+    }
+    !eager && !has_work
 }

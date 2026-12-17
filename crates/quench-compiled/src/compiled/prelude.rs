@@ -51,7 +51,7 @@ pub(crate) use crate::compiled::region_facts::RelocKind;
 pub(crate) use crate::compiled::region_facts::{inlines_in_loop, inlines_in_loop_call, native_method_call};
 pub(crate) use crate::compiled::stencil_run::Crossing;
 pub(crate) use crate::compiled::tier_entry_api::*;
-pub(crate) use crate::compiled::tier_policy::{JS_TIER_LANE_ENTRY_RECORDS, MAX_JIT_PROFILED_INDIRECT_TARGETS, MAX_JIT_ROOT_BYTECODES_PER_FUNCTION, MAX_JIT_ROOT_CODE_BYTES, MAX_JIT_ROOT_FUNCTIONS, MAX_UNROLL_FACTOR, THREAD_BUDGET, UNROLL_BUDGET, WASM_COMPILE_INSTRUCTIONS_IN_FLIGHT};
+pub(crate) use crate::compiled::tier_policy::{JS_TIER_LANE_ENTRY_RECORDS, MAX_JIT_PROFILED_INDIRECT_TARGETS, MAX_JIT_ROOT_BYTECODES_PER_FUNCTION, MAX_JIT_ROOT_CODE_BYTES, MAX_JIT_ROOT_FUNCTIONS, MAX_UNROLL_FACTOR, THREAD_BUDGET, UNROLL_BUDGET, WASM_COMPILE_INSTRUCTIONS_IN_FLIGHT, WASM_LARGE_BODY_IR_INSTS, WASM_LARGE_CONTEXT_DROP_INSTS};
 pub(crate) use crate::compiled::vm_status::*;
 pub(crate) use crate::compiled::wasm_callouts::*;
 pub(crate) use crate::compiled::wasm_compile::*;

@@ -39,7 +39,7 @@ impl<H: Host> EntryRuntime<H> {
         teardown: Teardown,
         run: impl FnOnce(&mut Runtime<H>, &crate::WasmInstance) -> Result<R, JsError>,
     ) -> Result<R, JsError> {
-        Self::with(|| Runtime::new(host), mode, memory, teardown, |runtime| {
+        Self::with(|| Runtime::new_bare(host), mode, memory, teardown, |runtime| {
             let instance = FirstRealm(&mut runtime.vm).instantiate(module)?;
             crate::host::phase_end(crate::host::PhaseEnd::EntryCompiled);
             run(runtime, &instance)

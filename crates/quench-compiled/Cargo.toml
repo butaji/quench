@@ -22,6 +22,7 @@ test-support = ["quench-emit/test-support"]
 
 [dependencies]
 quench-runtime = { path = "../quench-runtime", default-features = false }
+quench-alloc = { path = "../quench-alloc" }
 quench-stack = { path = "../quench-stack" }
 quench-edge = { path = "../quench-edge" }
 quench-facts = { path = "../quench-facts" }
