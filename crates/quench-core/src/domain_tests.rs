@@ -5,13 +5,14 @@
 use crate::domain::Domain;
 use crate::heap::Heap;
 use crate::heap::tests::WIDE;
-use crate::kernel::{self, Machine, PRIMS, Prim};
+use crate::kernel::{self, Machine, PRIMS, Prim, lookup_name};
 use crate::repr::word::Boxed;
 use crate::term::{Store, T};
 
 const PAST_I32: i64 = i32::MAX as i64 + 1;
 const FORTY_BITS: i64 = 1 << 40;
 const SEVEN: i64 = 7;
+const EIGHT: i64 = SEVEN + 1;
 const MIN_CASES: usize = 150;
 /// Cells and digits are kept small in the corpus: `alloc` and `f64-fixed` size their output by
 /// their argument, and a row must not be tested by exhausting memory.
@@ -188,4 +189,92 @@ fn hashes_follow_equality_in_both_worlds() {
             }
         }
     }
+}
+
+/// The row `name`, which every test below runs in both worlds.
+fn row(name: &str) -> &'static Prim {
+    lookup_name(name).expect("a kernel row")
+}
+
+#[test]
+fn prim_info_agrees_in_both_worlds() {
+    let info = row("prim-info");
+    for p in PRIMS {
+        check(info, &[Sample::Sym(p.name)]);
+    }
+    for not_a_row in [Sample::Sym("no-such-row"), Sample::Int(1)] {
+        check(info, &[not_a_row]);
+    }
+}
+
+#[test]
+fn try_prim_agrees_in_both_worlds() {
+    use Sample::{Int, List, Sym};
+    let try_prim = row("try-prim");
+    let cases = [
+        vec![Sym("+"), List(vec![Int(SEVEN), Int(1)])],
+        vec![Sym("+"), List(vec![Sym("a"), Int(1)])],
+        vec![Sym("+"), Int(1)],
+        vec![Sym("no-such-row"), List(vec![])],
+        vec![Int(1), List(vec![])],
+    ];
+    for args in &cases {
+        check(try_prim, args);
+    }
+}
+
+#[test]
+fn try_prim_folds_a_row_to_its_value() {
+    use Sample::{Int, List, Sym};
+    let mut term = Machine::default();
+    let args = [build(&mut term, &Sym("+")), build(&mut term, &List(vec![Int(SEVEN), Int(1)]))];
+    let folded = kernel::call(&mut term, row("try-prim"), &args).expect("folds");
+    assert_eq!(folded, build(&mut term, &List(vec![Int(EIGHT)])));
+}
+
+#[test]
+fn term_only_rows_have_no_value_on_words() {
+    use Sample::{Int, List, Sym};
+    let args = [Sym("join"), List(vec![Sym("k"), Int(1), Int(2)])];
+    let mut term = Machine::default();
+    let mut heap = Heap::new();
+    let ta: Vec<T> = args.iter().map(|s| build(&mut term, s)).collect();
+    let wa: Vec<Boxed> = args.iter().map(|s| build(&mut heap, s)).collect();
+    let on_terms = kernel::call(&mut term, row("try-prim"), &ta).expect("a term result");
+    let on_words = kernel::call_word(&mut heap, row("try-prim"), &wa).expect("a shared row").expect("a result");
+    assert_ne!(on_terms, term.store.nil, "join runs on terms");
+    assert_eq!(on_words, heap.nil(), "join has no word row: nothing folds");
+}
+
+#[test]
+fn globals_resolve_in_both_worlds_and_survive_collection() {
+    use Sample::Sym;
+    let mut term = Machine::default();
+    let mut heap = Heap::new();
+    let (name, t_name) = (term.store.atom("f"), term.store.atom("t"));
+    let (tf, wf) = (term.store.int(SEVEN), heap.int(SEVEN));
+    let (tt, wt) = (term.store.list(&[tf]), heap.list(&[wf]));
+    term.globals.insert(term.store.as_sym(name).expect("a sym"), tf);
+    term.globals.insert(term.store.as_sym(t_name).expect("a sym"), tt);
+    heap.define_global("f", wf);
+    heap.define_global("t", wt);
+    let global = row("global");
+    let names = [("f", build(&mut term, &Sym("f")), build(&mut heap, &Sym("f"))), ("t", build(&mut term, &Sym("t")), build(&mut heap, &Sym("t")))];
+    for (n, tn, wn) in names {
+        let expect = match n {
+            "f" => term.store.list(&[tf]),
+            _ => term.store.list(&[tt]),
+        };
+        let on_terms = kernel::call(&mut term, global, &[tn]).expect("a global");
+        assert_eq!(on_terms, expect, "{n}");
+        let none: &[Boxed] = &[];
+        heap.collect([none]);
+        let on_words = kernel::call_word(&mut heap, global, &[wn]).expect("a shared row").expect("a global");
+        let back = heap.to_term(on_words, &mut term.store);
+        assert_eq!(back, expect, "{n} on words");
+    }
+    let unbound = build(&mut term, &Sym("nothing"));
+    let wunbound = build(&mut heap, &Sym("nothing"));
+    assert_eq!(kernel::call(&mut term, global, &[unbound]).expect("nil"), term.store.nil);
+    assert_eq!(kernel::call_word(&mut heap, global, &[wunbound]).expect("shared").expect("nil"), heap.nil());
 }

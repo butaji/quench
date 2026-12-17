@@ -10,7 +10,7 @@
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use crate::kernel::{Fault, Machine};
+use crate::kernel::{self, Fault, Machine, Prim};
 use crate::term::Node;
 use crate::term::T;
 
@@ -65,6 +65,15 @@ pub trait Domain {
     fn cell_items(&self, addr: usize) -> Option<&[Self::Value]>;
     /// Stores into element `i` of the cell at `addr`; `None` when there is no such element.
     fn cell_store(&mut self, addr: usize, i: usize, v: Self::Value) -> Option<()>;
+
+    // Primitives and globals. A row reaches a primitive by its name, and runs it on its own
+    // values; a DSL global is looked up by its symbol.
+    /// The primitive a symbol names, if any (a row of this world or not).
+    fn prim_named(&self, name: Self::Value) -> Option<&'static Prim>;
+    /// Runs `p` on `args` in this world; `None` when `p` has no row here.
+    fn call_prim(&mut self, p: &Prim, args: &[Self::Value]) -> Option<Outcome<Self::Value>>;
+    /// The value of the DSL global a symbol names, if one is defined.
+    fn global_value(&self, name: Self::Value) -> Option<Self::Value>;
 
     // Equality, hashing, output.
     fn eq(&self, a: Self::Value, b: Self::Value) -> bool {
@@ -132,6 +141,18 @@ impl Domain for Machine {
 
     fn items(&self, v: T) -> Option<&[T]> {
         self.store.items(v)
+    }
+
+    fn prim_named(&self, name: T) -> Option<&'static Prim> {
+        kernel::lookup(&self.store, self.store.as_sym(name)?)
+    }
+
+    fn call_prim(&mut self, p: &Prim, args: &[T]) -> Option<Outcome<T>> {
+        Some(kernel::call(self, p, args))
+    }
+
+    fn global_value(&self, name: T) -> Option<T> {
+        self.globals.get(&self.store.as_sym(name)?).copied()
     }
 
     fn cell_new(&mut self, n: usize) -> T {

@@ -187,8 +187,8 @@ pub static PRIMS: &[Prim] = &[
     shared!("cell-len", Some(1), Read, "int", rows::cell_len),
     shared!("cell->list", Some(3), Read, "list", rows::cell_list),
     shared!("term-id", Some(1), Pure, "int", rows::term_id),
-    term_only!("global", Some(1), Read, "list", tr::global),
-    term_only!("try-prim", Some(2), Pure, "list", tr::try_prim),
+    shared!("global", Some(1), Read, "list", rows::global),
+    shared!("try-prim", Some(2), Pure, "list", rows::try_prim),
     term_only!("join", Some(3), Pure, "any", tr::join),
     term_only!("leq", Some(3), Pure, "bool", tr::leq),
     term_only!("fact", Some(2), Read, "any", tr::fact),
@@ -202,7 +202,7 @@ pub static PRIMS: &[Prim] = &[
     term_only!("emit!", Some(2), Emit, "any", tr::emit),
     shared!("out!", Some(1), Emit, "bytes", words::out),
     shared!("fail!", Some(1), Emit, "any", rows::fail),
-    term_only!("prim-info", Some(1), Pure, "list", tr::prim_info),
+    shared!("prim-info", Some(1), Pure, "list", rows::prim_info),
     shared!("bytes?", Some(1), Pure, "bool", words::is_bytes),
     shared!("bytes-len", Some(1), Pure, "int", words::byte_len),
     shared!("byte-at", Some(2), Pure, "int", words::byte_at),
@@ -228,6 +228,12 @@ pub static PRIMS: &[Prim] = &[
 /// The primitive named `s`.
 #[must_use]
 pub fn lookup(store: &Store, s: Sym) -> Option<&'static Prim> {
+    lookup_name(store.name(s))
+}
+
+/// The primitive named `name`: the world-independent half of a lookup by name.
+#[must_use]
+pub fn lookup_name(name: &str) -> Option<&'static Prim> {
     static INDEX: std::sync::OnceLock<rustc_hash::FxHashMap<&'static str, &'static Prim>> = std::sync::OnceLock::new();
     let index = INDEX.get_or_init(|| {
         let mut index = rustc_hash::FxHashMap::default();
@@ -236,7 +242,7 @@ pub fn lookup(store: &Store, s: Sym) -> Option<&'static Prim> {
         }
         index
     });
-    index.get(store.name(s)).copied()
+    index.get(name).copied()
 }
 
 /// Calls `p` on terms after checking its arity.
