@@ -123,10 +123,12 @@ pub fn release_at_collection(returns_pages: bool) {
 pub(super) fn release_when_due<const PERIODIC: bool>() -> bool {
     if NEW_HIGH.release_due() {
         release_read_only_pages_weighed(false);
+        NEW_HIGH.collection_released_now();
         return true;
     }
-    if PERIODIC && !released_within_pace() && file_pages_weigh() {
+    if PERIODIC && !released_within_pace() && NEW_HIGH.periodic_due() {
         release_read_only_pages_weighed(false);
+        NEW_HIGH.collection_released_now();
         return true;
     }
     false

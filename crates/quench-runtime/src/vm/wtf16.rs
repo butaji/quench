@@ -447,15 +447,22 @@ impl JsString {
         if self.len() != other.len() {
             return false;
         }
-        // Shared text: one allocation is equal to itself, and strings whose compare hashes
-        // differ are unequal without reading their units again.
-        if let (Repr::Shared(left), Repr::Shared(right)) = (&self.repr, &other.repr) {
-            if Rc::ptr_eq(left, right) {
-                return true;
-            }
-            if self.compare_hash(left) != other.compare_hash(right) {
-                return false;
-            }
+        // Shared text: one allocation is equal to itself, and ASCII ropes compare across leaf
+        // cursors without flattening or reading identical shared leaf slices twice.
+        if let (Repr::Shared(left), Repr::Shared(right)) = (&self.repr, &other.repr)
+            && Rc::ptr_eq(left, right)
+        {
+            return true;
+        }
+        if (self.is_unflattened_ascii_rope() || other.is_unflattened_ascii_rope())
+            && let Some(equal) = text_hash::ascii_equal_without_flatten(self, other)
+        {
+            return equal;
+        }
+        if let (Repr::Shared(left), Repr::Shared(right)) = (&self.repr, &other.repr)
+            && self.compare_hash(left) != other.compare_hash(right)
+        {
+            return false;
         }
         self.read_units(|left| other.read_units(|right| left == right))
     }
@@ -466,7 +473,10 @@ impl JsString {
         if cached != 0 {
             return cached;
         }
-        let hash = (self.read_units(|units| units.text_hash()) as u16) | 1;
+        let raw = self
+            .ascii_rope_text_hash()
+            .unwrap_or_else(|| self.read_units(|units| units.text_hash()));
+        let hash = (raw as u16) | 1;
         inner.compare_hash.set(hash);
         hash
     }

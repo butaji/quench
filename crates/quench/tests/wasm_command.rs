@@ -101,6 +101,31 @@ fn check(image: &Path, input: i32, expected: Option<i32>) {
 }
 
 #[test]
+fn only_immutable_literal_globals_need_no_instance_slot() {
+    let image = compile(
+        "literal-global",
+        "(module (global i32 (i32.const -3))
+            (func (export \"reduce\") (param i32) (result i32)
+                local.get 0 global.get 0 i32.add))",
+        true,
+    );
+    for n in [0_i32, -1, i32::MIN, i32::MAX] {
+        check(&image, n, Some(n.wrapping_sub(3)));
+    }
+    for (name, declaration) in [
+        ("mutable-global", "(global (mut i32) (i32.const -3))"),
+        ("imported-global", "(import \"env\" \"value\" (global i32))"),
+    ] {
+        compile(
+            name,
+            &format!("(module {declaration}
+                (func (export \"reduce\") (param i32) (result i32) global.get 0))"),
+            false,
+        );
+    }
+}
+
+#[test]
 fn private_memory_and_signed_result() {
     let image = compile(
         "private",

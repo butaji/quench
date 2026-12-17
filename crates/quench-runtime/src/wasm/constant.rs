@@ -86,10 +86,24 @@ impl From<u32> for WasmConstantExpression {
     }
 }
 
+impl WasmGlobal {
+    /// The same i32 in every instance, with no import or initializer to run.
+    pub(crate) fn immutable_i32(&self) -> Option<i32> {
+        match &self.initial {
+            WasmGlobalInitializer::Expression(expr) if !self.mutable => expr.known_i32(),
+            _ => None,
+        }
+    }
+}
+
 impl WasmConstantExpression {
     pub(super) fn known_offset(&self) -> Option<u32> {
+        self.known_i32().map(|value| value as u32)
+    }
+
+    fn known_i32(&self) -> Option<i32> {
         match self.representation {
-            ConstantExpression::Known(WasmValue::I32(value)) => Some(value as u32),
+            ConstantExpression::Known(WasmValue::I32(value)) => Some(value),
             _ => None,
         }
     }
