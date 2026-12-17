@@ -2,6 +2,7 @@
 //! row's places and its variant (`heap_holes`, `site_holes`, `slot_holes`).
 
 use super::*;
+use quench_runtime::staged::Form;
 
 /// Whether a heap row is the variant its decode's `hole` selects: an array the entry record holds
 /// is named by its record offset, else by its slot; a site read is a chain of two reads, a
@@ -47,8 +48,12 @@ pub(super) fn ic_site_holes(
 ) -> Option<[u64; HOLES]> {
     let ic = decoded.ic?;
     Some(match heap {
-        Heap::IcGet | Heap::IcKnownGet => {
-            ic.read_operands(object, upper)
+        Heap::IcGet(Form::Either) | Heap::IcKnownGet => ic.read_operands(object, upper),
+        Heap::IcGet(form) => {
+            let layout = decoded.formed?;
+            let offsets = quench_runtime::staged::object::SlotOffsets::of(ic.slot);
+            let offset = if form == Form::Packed { offsets.packed } else { offsets.wide };
+            [object, upper, u64::from(layout.raw()), offset, 0]
         }
         Heap::IcSet { .. }
         | Heap::IcKnownSet {

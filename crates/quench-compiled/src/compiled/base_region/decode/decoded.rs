@@ -82,7 +82,7 @@ impl ReadArm {
     /// The heap row that reads the arm.
     pub fn heap(self) -> Heap {
         match self {
-            Self::Own(_) => Heap::IcGet,
+            Self::Own(_) => Heap::IcGet(quench_runtime::staged::Form::Either),
             Self::Holder { .. } => Heap::IcGetHolder,
             Self::Folded { .. } => Heap::Held,
         }
@@ -204,17 +204,15 @@ pub struct Decoded {
     /// double with no tag test (`plan::ic_plan`); an object read's destination is a direct object after it
     /// (`proofs::typed_object`). Kept only where that row runs (`repr::keep_typed_reads`).
     pub typed: Option<quench_runtime::code_dependencies::SlotDependency>,
-    /// The layout hint a site read's own flat load names for its receiver (`NativeFieldLoad::formed`): a receiver proved of
-    /// that layout is flat, so the access needs no compare of its form. Where there is no hint, `proofs::flat_layout` takes
-    /// any proved arena layout of the read's shape.
-    pub formed: Option<u32>,
+    /// A layout observed at the site. Only a successful guard proves it on this path.
+    pub formed: Option<quench_edge::LayoutId>,
     /// The Stable cell of the global member the row folds (`GlobalRead::NativeMember`'s `cell`, or a held object's read): its fact is
     /// subscribed by the body (`Stitched::push`), and its realm proved once (`globals::held_realm`).
     pub cell: Option<quench_runtime::vm::global_facts::StableCell>,
     /// Every path proves the inline-cache access's receiver of its entry's shape (`proofs::prove`): the row
     /// reads or writes the slot with no guard.
     pub proven: bool,
-    /// Where `proven`, the receiver's proved layout is `formed` (`proofs::prove`): the row's slot is the arena run's,
+    /// Where `proven`, all reaching layouts prove the slot is in a wide arena run,
     /// with no compare of the auxiliary word (`Heap::IcKnownGetFlat`, `Heap::IcKnownSetFlat`).
     pub flat: bool,
     /// Some receiver proof reaches the row (`proofs::prove`), which a later row may stand on: the code

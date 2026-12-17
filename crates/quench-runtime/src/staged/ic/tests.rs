@@ -283,3 +283,27 @@ fn a_held_read_composes_with_a_preloaded_layout_without_reloading_it() {
         assert_eq!(direct.holes, composed.holes);
     }
 }
+
+#[test]
+fn a_layout_read_provisions_only_its_proven_displacement() {
+    use crate::staged::property::OwnRead;
+    for (bits, expected) in [(0, 8), (OBJECT.inline_form, 4)] {
+        let id = crate::heap::layouts::intern(u64::from(bits));
+        let form = form_of_layout(id);
+        let plan = OwnRead::for_form(id, 1, form);
+        assert_eq!(plan.form, Some(bits));
+        let mut trace = super::super::trace::Trace::default();
+        let record = trace.constant(0);
+        let ops = [
+            IcOp::GuardFormed { id, form: bits },
+            IcOp::LoadSlot {
+                slot: plan.slot,
+                form,
+                storage_len: 2,
+                rep: Rep::Tagged,
+            },
+        ];
+        run(&mut trace, &ops, Reached::bare(record), ()).unwrap();
+        assert_eq!(trace.holes, [u64::from(id.raw()), expected]);
+    }
+}

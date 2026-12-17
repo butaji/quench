@@ -263,6 +263,8 @@ impl Needs {
             library::FIELD_ROW
             | library::HELD_ROW
             | library::IC_GET_ROW
+            | library::IC_GET_ARENA_ROW
+            | library::IC_GET_PACKED_ROW
             | library::IC_GET_HOLDER_ROW => (FIELD_READ_WEIGHT, UNIT_HEAP),
             library::IC_SET_ROW | library::IC_SET_INT_ROW => (IC_SET_WEIGHT, UNIT_HEAP),
             library::SITE_STORE_ROW | library::THIS_STORE_ROW => (SITE_STORE_WEIGHT, UNIT_HEAP),

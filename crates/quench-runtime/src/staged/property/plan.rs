@@ -285,6 +285,20 @@ pub struct OwnRead {
     pub form: Option<u32>,
 }
 
+impl OwnRead {
+    /// A layout guard proves a plain slot's stride. Other layouts still need
+    /// their full storage bits (including extras and narrow runs).
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub fn for_form(layout: quench_edge::LayoutId, slot: u16, form: Form) -> Self {
+        let form = match form {
+            Form::Arena => Some(0),
+            Form::Packed => Some(crate::heap::NATIVE_OBJECT_LAYOUT.inline_form),
+            Form::Either => None,
+        };
+        Self { layout, slot, form }
+    }
+}
+
 impl PlanSource for OwnRead {
     type Read<'a> = Self;
 

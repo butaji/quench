@@ -73,14 +73,17 @@ fn patch_ranges_lie_inside_the_code() {
     }
 }
 
-/// An own read patches two offsets. A prototype read patches a holder shape and
+/// A layout read patches one offset and a shape read patches both offsets.
+/// A prototype read patches a holder shape and
 /// one offset. Stores take the wide offset. Chained hits branch past the chain
 /// and the last entry exits on a miss.
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn cache_rows_patch_their_entry_holes_and_take_their_successors() {
     use super::numeric::library::{MEM, heap_canonical, heap_name};
-    use super::numeric::row_names::{IC_GET_HOLDER_ROW, IC_GET_ROW, IC_SET_ROW};
+    use super::numeric::row_names::{
+        IC_GET_ARENA_ROW, IC_GET_HOLDER_ROW, IC_GET_PACKED_ROW, IC_GET_ROW, IC_SET_ROW,
+    };
     let row = |heap, chained| {
         let stencil = rustc::stencil(&heap_name(heap_canonical((heap, chained, MEM, MEM, MEM))))
             .expect("a cache row");
@@ -96,11 +99,14 @@ fn cache_rows_patch_their_entry_holes_and_take_their_successors() {
         (values, successors)
     };
     // A get's receiver offset (hole 0's upper half) and upper-word table (hole 1) are 64-bit fields.
+    for get in [IC_GET_ARENA_ROW, IC_GET_PACKED_ROW] {
+        assert_eq!(row(get, true).0, [0, 2, 3]);
+    }
     assert_eq!(row(IC_GET_ROW, false).0, [0, 2, 3, 4]);
     assert_eq!(row(IC_GET_HOLDER_ROW, false).0, [0, 2, 3, 4]);
     // A store's atom (hole 2) is a Stable fact the code holds, which the row does not read.
     assert_eq!(row(IC_SET_ROW, false).0, [0, 1, 3, 4]);
-    for heap in [IC_GET_ROW, IC_GET_HOLDER_ROW, IC_SET_ROW] {
+    for heap in [IC_GET_ROW, IC_GET_ARENA_ROW, IC_GET_PACKED_ROW, IC_GET_HOLDER_ROW, IC_SET_ROW] {
         let (last, chained) = (row(heap, false).1, row(heap, true).1);
         assert!(
             last.contains(&crate::EXIT) && !last.contains(&crate::TAKEN),
