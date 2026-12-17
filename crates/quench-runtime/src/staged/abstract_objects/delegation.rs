@@ -81,21 +81,24 @@ impl Abstract {
         self.typed_table(site) && self.allocation(site).empty_kind().is_some()
     }
 
-    /// Typed tables belong to the call version that created them.
-    /// Closures and other lexical sites retain their source identity.
+    /// Literal storage belongs to the constructing summary in every
+    /// key model. Closure sites still identify the lexical environment.
     pub(in crate::staged) fn allocation_owner(&self, allocation: Allocation, source: u32, summary: u32) -> u32 {
-        if self.table_literal(allocation) { summary } else { source }
+        if Self::record_literal(allocation) { summary } else { source }
     }
 
     pub(super) fn table_literal(&self, allocation: Allocation) -> bool {
-        self.typed_keys()
-            && matches!(
-                allocation,
-                Allocation::Empty
-                    | Allocation::ObjectPair { .. }
-                    | Allocation::ObjectLiteral { .. }
-                    | Allocation::Array { .. }
-            )
+        self.typed_keys() && Self::record_literal(allocation)
+    }
+
+    fn record_literal(allocation: Allocation) -> bool {
+        matches!(
+            allocation,
+            Allocation::Empty
+                | Allocation::ObjectPair { .. }
+                | Allocation::ObjectLiteral { .. }
+                | Allocation::Array { .. }
+        )
     }
 
     /// An unreleased typed table has either no descriptor or a pure index

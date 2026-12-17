@@ -52,13 +52,12 @@ fn vector_bytes(
     memory: MemoryView,
     address: u64,
 ) -> Option<*mut [u8; quench_runtime::wasm::V128_BYTES]> {
-    // The view's reach is the length less the widest direct access (`MemoryView::new`).
-    // SAFETY: a Wasm view's reach is set.
-    let last = unsafe { memory.reach.get() } as i64 + WIDEST_DIRECT_ACCESS as i64
-        - quench_runtime::wasm::V128_BYTES as i64;
-    (last >= 0 && address <= last as u64).then(|| {
-        // SAFETY: the vector ends at or before the memory's end.
-        unsafe { memory.bytes.add(address as usize).cast() }
+    // SAFETY: only Wasm runs admit vector operations, with the current lane binding.
+    let bytes = unsafe { memory.extent()? };
+    let last = bytes.len().checked_sub(quench_runtime::wasm::V128_BYTES)?;
+    (address <= last as u64).then(|| {
+        // SAFETY: the entire vector lies within this binding.
+        unsafe { bytes.as_ptr().cast::<u8>().add(address as usize).cast() }
     })
 }
 

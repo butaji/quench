@@ -7,7 +7,7 @@ use super::*;
 /// once), reads each object's rows, and merges them into the sorted library with its counts.
 pub(super) fn compile_shards(
     jobs: &mut [Shard],
-    (arch, read): StencilTarget,
+    target: StencilTarget,
     aliases: &Aliases,
     keep: &mut Retained,
 ) -> (Rows, Counts) {
@@ -17,7 +17,7 @@ pub(super) fn compile_shards(
     // compiles do not start last and run alone; then the likely cached ones, whose rows the workers then read and
     // check beside the last compiles rather than ahead of them.
     let order = compile_order(jobs);
-    let (mut resolved, built) = compile_in_workers(jobs, &order, parallelism, arch, read);
+    let (mut resolved, built) = compile_in_workers(jobs, &order, parallelism, target);
     // Every shard is checked before the build fails, so one run names every row that breaks a check.
     assert_rows_pass();
     if let Some(plan) = pending {
@@ -27,7 +27,7 @@ pub(super) fn compile_shards(
         stamp.retain(keep);
     }
     let mut counts = total_counts(&built);
-    let extra = aliases.expand(&built, arch, &mut counts);
+    let extra = aliases.expand(&built, target.arch(), &mut counts);
     (
         shards::merge(built.into_iter().map(|(rows, _)| rows).chain([extra])),
         counts,
@@ -35,13 +35,12 @@ pub(super) fn compile_shards(
 }
 
 /// Compiles the shards of `jobs` in `order` on `parallelism` workers, each reading its object's rows
-/// as `read` decodes them, and returns every worker's rows and counts.
+/// as the target decodes them, and returns every worker's rows and counts.
 fn compile_in_workers<'a>(
     jobs: &'a [Shard],
     order: &[usize],
     parallelism: usize,
-    arch: Arch,
-    read: RowReader,
+    target: StencilTarget,
 ) -> (Vec<Resolved<'a>>, Vec<(Rows, Counts)>) {
     let next = AtomicUsize::new(0);
     thread::scope(|scope| {
@@ -56,7 +55,7 @@ fn compile_in_workers<'a>(
                         let job = &jobs[shard];
                         let stamp = job.resolve(shard);
                         let object = fs::read(compile(job, &stamp, parallelism)).unwrap();
-                        let rows = stencil_rows(arch, shards::unpack(&object).flat_map(read));
+                        let rows = stencil_rows(target.arch(), shards::unpack(&object).flat_map(|data| target.rows(data)));
                         done.push((stamp, rows));
                     }
                 })

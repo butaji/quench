@@ -132,7 +132,7 @@ fn unoptimized_args(all: &[String]) -> Vec<&str> {
 
 /// The arguments of every shard compile beyond its instances and output: the target, the flags file's flags, and
 /// the stencil cfgs.
-pub(super) fn base_args() -> Vec<String> {
+pub(super) fn base_args(arch: Arch) -> Vec<String> {
     let mut args = vec![
         "--target".to_string(),
         env::var("TARGET").expect("cargo sets TARGET"),
@@ -140,7 +140,7 @@ pub(super) fn base_args() -> Vec<String> {
     // Every AArch64 target has NEON (ASIMD) in its architectural baseline, and an Apple one has no
     // other vector unit: the stencil words name `vreg` operands for it, which rustc admits only
     // where the feature is enabled for the crate it compiles.
-    if args[1].starts_with("aarch64") {
+    if arch == Arch::Aarch64 {
         args.extend(["-C".to_string(), "target-feature=+neon".to_string()]);
     }
     args.extend(rustc_flags());
@@ -152,15 +152,8 @@ pub(super) fn base_args() -> Vec<String> {
 /// the same plan with its own rustc options and object store key.
 pub(super) type ShardPlan = Projection<cache::Inputs>;
 
-pub(super) fn shard_job<'a>(
-    out: &Path,
-    shard: usize,
-    plan: &ShardPlan,
-    cpu: Option<&str>,
-    base: &'a deps::Inputs,
-) -> Shard<'a> {
-    let Needs { family, weight, .. } = plan.needs;
-    let name = cpu.unwrap_or("native");
+/// Object identity and the compiler both consume this target and family projection.
+fn shard_args(target: StencilTarget, family: Family, cpu: Option<&str>) -> Vec<String> {
     // Discard local debug info in both discovery and codegen. Only symbols
     // and their uses cross the object boundary, never local variable names.
     let mut args = vec![
@@ -170,8 +163,23 @@ pub(super) fn shard_job<'a>(
     if let Some(cpu) = cpu {
         args.extend(["-C".to_string(), format!("target-cpu={cpu}")]);
     }
-    debug_assert_eq!(shard == FIXED_ROWS_SHARD, family == Family::Fixed);
     args.extend(family.args());
+    args.extend(target.section_flag(family).map(String::from));
+    args
+}
+
+pub(super) fn shard_job<'a>(
+    out: &Path,
+    shard: usize,
+    plan: &ShardPlan,
+    target: StencilTarget,
+    cpu: Option<&str>,
+    base: &'a deps::Inputs,
+) -> Shard<'a> {
+    let Needs { family, weight, .. } = plan.needs;
+    let name = cpu.unwrap_or("native");
+    debug_assert_eq!(shard == FIXED_ROWS_SHARD, family == Family::Fixed);
+    let args = shard_args(target, family, cpu);
     // Not `-C incremental`: rustc's incremental mode partitions and inlines differently (with one codegen unit
     // or 16, and with `-Z inline-mir=yes`), so 116 of 303 sampled rows came out changed and 61 kept relocations
     // that are not holes. A shard is reused whole, by its key, or compiled whole.

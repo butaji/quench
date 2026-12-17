@@ -307,3 +307,24 @@ fn a_layout_read_provisions_only_its_proven_displacement() {
         assert_eq!(trace.holes, [u64::from(id.raw()), expected]);
     }
 }
+
+#[test]
+fn direct_receiver_decodes_only_the_canonical_record_range() {
+    use crate::staged::object::ObjectRecords;
+    let capacity = crate::heap::NATIVE_OBJECT_LAYOUT.record_capacity as u64;
+    let first = Value::direct_object(0).to_bits();
+    let mut stage = Concrete::over(Default::default());
+    let mut decode = |word| ObjectRecords::direct_id(&mut stage, word, ()).map(|id| id.index());
+    for index in [0, 1, capacity / 2, capacity - 1] {
+        let word = Value::direct_object(index as u32).to_bits();
+        assert_eq!(decode(word), Some(index));
+    }
+    for word in [first - 1, first + capacity, Value::NULL.to_bits(), u64::MAX] {
+        assert_eq!(decode(word), None);
+    }
+    // The general edge ignores unused middle bits. A fast miss must leave
+    // their interpretation to that edge instead of including them in the id.
+    let padded = first | (1 << 32) | 7;
+    assert_eq!(Value::from_bits(padded).direct_object_index(), Some(7));
+    assert_eq!(decode(padded), None);
+}

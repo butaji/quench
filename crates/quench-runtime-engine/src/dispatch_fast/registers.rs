@@ -151,26 +151,27 @@ impl MemoryView {
 
     /// A JavaScript run's view. JavaScript binds no memory (`frame_memory_view`), so the
     /// register a Wasm view's bytes take carries the run's context instead, which
-    /// `script_handler!` handlers read without the thread-local load. Its reach is unset: no
+    /// `script_handler!` handlers read without the thread-local load. Its length is unset: no
     /// JavaScript record accesses memory.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn script(cx: *mut LaneContext) -> Self {
         Self {
             bytes: cx.cast(),
-            reach: Slot::unset(),
+            byte_len: Slot::unset(),
         }
     }
 
-    /// The base and length of the memory the view addresses, for a row that reads its bytes itself
-    /// (`Decoder::WasmMemory`). The reach is the length less the widest access, so the length is the
-    /// reach plus that width. A null base has no binding, even for a zero-length view.
+    /// The current binding, including the length used for scalar and vector bounds checks.
     ///
-    /// SAFETY: the view must have been resolved during the current lane run.
+    /// # Safety
+    /// The view must be a Wasm view resolved for the current lane run. Script views
+    /// leave the length uninitialized and use the pointer for their context.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     unsafe fn extent(self) -> Option<std::ptr::NonNull<[u8]>> {
         let base = std::ptr::NonNull::new(self.bytes)?;
-        let length = unsafe { self.reach.get() } + WIDEST_DIRECT_ACCESS as isize;
-        Some(std::ptr::NonNull::slice_from_raw_parts(base, length.max(0) as usize))
+        // SAFETY: the Wasm view was constructed by Self::new.
+        let len = unsafe { self.byte_len.get() };
+        Some(std::ptr::NonNull::slice_from_raw_parts(base, len))
     }
 }
 

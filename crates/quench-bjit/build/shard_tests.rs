@@ -1,5 +1,21 @@
 use super::*;
 
+const ELF: StencilTarget = StencilTarget::Elf(Arch::X86_64);
+
+#[test]
+fn only_x86_elf_steps_share_function_sections() {
+    let steps = Family::number(library::ADD).join(Family::heap(library::FIELD_ROW));
+    let packed = |target, family| {
+        shard_args(target, family, None).iter().any(|arg| arg == "-Zfunction-sections=no")
+    };
+    assert!(packed(ELF, steps));
+    for family in [Family::Fixed, Family::Call, Family::Wasm, Family::Regexp] {
+        assert!(!packed(ELF, family));
+    }
+    assert!(!packed(StencilTarget::Elf(Arch::Aarch64), steps));
+    assert!(!packed(StencilTarget::MachOArm64, steps));
+}
+
 #[test]
 fn shard_identity_binds_effective_flags_and_cpu() {
     let plan = ShardPlan {
@@ -8,7 +24,7 @@ fn shard_identity_binds_effective_flags_and_cpu() {
     };
     let keys = |flags: &str, cpu| {
         let base = deps::Inputs::standalone(parse_flags(flags));
-        let job = shard_job(Path::new("."), FIXED_ROWS_SHARD, &plan, cpu, &base);
+        let job = shard_job(Path::new("."), FIXED_ROWS_SHARD, &plan, ELF, cpu, &base);
         (job.fingerprint, job.invocation.object(""))
     };
     let baseline = VARIANTS[0].1;
@@ -35,7 +51,7 @@ fn shared_plan_requires_intact_matching_stamps() {
         needs: Needs::FIXED,
     };
     let base = deps::Inputs::standalone(Vec::new());
-    let mut jobs = [shard_job(Path::new("."), FIXED_ROWS_SHARD, &plan, None, &base)];
+    let mut jobs = [shard_job(Path::new("."), FIXED_ROWS_SHARD, &plan, ELF, None, &base)];
     let key = cache::digest(fnv::Fnv128::new());
     let input = jobs[0].fingerprint.clone();
     let seal = |body: &str| format!("{}\n{body}", SharedPlan::checksum(body));
@@ -66,7 +82,7 @@ fn recent_plan_checks_every_stamp_before_reusing_matching_jobs() {
     };
     let base = deps::Inputs::standalone(Vec::new());
     let mut jobs =
-        VARIANTS.map(|(_, cpu)| shard_job(Path::new("."), FIXED_ROWS_SHARD, &plan, cpu, &base));
+        VARIANTS.map(|(_, cpu)| shard_job(Path::new("."), FIXED_ROWS_SHARD, &plan, ELF, cpu, &base));
     let first = &jobs[0].fingerprint;
     let second = &jobs[1].fingerprint;
     let key = cache::digest(fnv::Fnv128::new());
@@ -92,7 +108,7 @@ fn recent_plan_fills_a_miss_and_preserves_local_rollback() {
         needs: Needs::FIXED,
     };
     let base = deps::Inputs::standalone(Vec::new());
-    let mut jobs = [shard_job(&dir, FIXED_ROWS_SHARD, &plan, None, &base)];
+    let mut jobs = [shard_job(&dir, FIXED_ROWS_SHARD, &plan, ELF, None, &base)];
     let input = jobs[0].fingerprint.clone();
     let old = cache::digest(fnv::Fnv128::new());
     jobs[0].history = cache::History::read(&format!("{old} {old}"));
@@ -135,7 +151,7 @@ fn workers_publish_in_plan_order_and_retain_only_live_keys() {
 fn fingerprints_follow_swapped_jobs_and_a_shorter_recent_plan() {
     let plan = ShardPlan { body: cache::Inputs::new(), needs: Needs::FIXED };
     let base = deps::Inputs::standalone(Vec::new());
-    let mut jobs = VARIANTS.map(|(_, cpu)| shard_job(Path::new("."), FIXED_ROWS_SHARD, &plan, cpu, &base));
+    let mut jobs = VARIANTS.map(|(_, cpu)| shard_job(Path::new("."), FIXED_ROWS_SHARD, &plan, ELF, cpu, &base));
     let [a, b] = jobs.each_ref().map(|job| job.fingerprint.clone());
     let first = SharedPlan::checksum(&a);
     let second = SharedPlan::checksum(&b);

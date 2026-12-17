@@ -1,4 +1,4 @@
-//! A minimal ELF64 little-endian reader (x86-64 and AArch64 Linux): one function per section,
+//! A minimal ELF64 little-endian reader (x86-64 and AArch64 Linux): functions bounded by their symbol sizes,
 //! `SHT_RELA` relocations, mapped to hole classes.
 
 use crate::bytes::{ObjectReloc, ObjectRow};
@@ -12,12 +12,12 @@ use object::elf::{
     R_AARCH64_MOVW_UABS_G3, R_AARCH64_TSTBR14, R_X86_64_32, R_X86_64_32S, R_X86_64_64,
     R_X86_64_PC32, R_X86_64_PLT32, RelocationType, STB_GLOBAL, STT_FUNC,
 };
-use object::elf::{FileHeader64, Sym64};
+use object::elf::{FileHeader64, Rela64, Sym64};
 use object::read::SectionIndex;
 use object::read::elf::{
     ElfFile64, RelocationSections, SectionHeader, SectionTable, Sym, SymbolTable,
 };
-use std::borrow::Cow;
+use std::{borrow::Cow, ops::Range};
 
 /// (relocation type, class) per machine.
 const X86_64_CLASSES: [(RelocationType, u8); 5] = [
@@ -58,8 +58,7 @@ fn class_of(machine: Machine, row: &str, kind: RelocationType) -> u8 {
         .1
 }
 
-/// Follow the ELF reader's section index once per row. Multiple RELA sections
-/// targeting the same function form a chain in file order.
+/// Index only sections containing rows. Aliases can share a complete extent.
 pub fn rows(data: &[u8]) -> Vec<ObjectRow<'_>> {
     let file = ElfFile64::<LE>::parse(data).expect("an ELF64 little-endian object");
     let machine = file.elf_header().e_machine.get(LE);
@@ -67,6 +66,7 @@ pub fn rows(data: &[u8]) -> Vec<ObjectRow<'_>> {
     let symbols = file.elf_symbol_table();
     assert!(!symbols.is_empty(), "a symbol table");
     let links = file.elf_relocation_sections();
+    let mut indexed: Vec<Option<Text<'_>>> = (0..sections.len()).map(|_| None).collect();
     let mut rows = Vec::new();
     for (index, symbol) in symbols.enumerate() {
         if symbol.st_type() != STT_FUNC || symbol.st_bind() != STB_GLOBAL {
@@ -82,14 +82,8 @@ pub fn rows(data: &[u8]) -> Vec<ObjectRow<'_>> {
         if !is_row_name(&name) {
             continue;
         }
-        assert_eq!(symbol.st_value(LE), 0, "{name}: one function per section");
-        let code = sections.section(section).unwrap().data(LE, data).unwrap();
-        let relocs = relocations(data, machine, &name, symbols, sections, links, section);
-        rows.push(ObjectRow {
-            name: name.into_owned(),
-            code,
-            relocs,
-        });
+        let text = indexed[section.0].get_or_insert_with(|| Text::read(data, sections, links, section));
+        rows.push(text.row(symbol, machine, name, symbols));
     }
     rows
 }
@@ -99,32 +93,78 @@ fn elf_name<'data>(symbols: &SymbolTable<'data, FileHeader64<LE>>, symbol: &Sym6
     String::from_utf8_lossy(symbols.symbol_name(LE, symbol).expect("ELF symbol name"))
 }
 
-/// The relocations of a row's section and of every RELA section chained after it.
-fn relocations<'data>(
-    data: &'data [u8],
-    machine: Machine,
-    name: &str,
-    symbols: &SymbolTable<'data, FileHeader64<LE>>,
-    sections: &SectionTable<'data, FileHeader64<LE>>,
-    links: &RelocationSections,
-    section: SectionIndex,
-) -> Vec<ObjectReloc<'data>> {
-    let mut relocs = Vec::new();
-    let mut at = section;
-    while let Some(next) = links.get(at) {
-        at = next;
-        let (entries, _) = sections
-            .section(at)
-            .unwrap()
-            .rela(LE, data)
-            .unwrap()
-            .expect("stencil relocations have explicit addends");
-        relocs.extend(entries.iter().map(|entry| ObjectReloc {
-            offset: entry.r_offset.get(LE) as usize,
-            symbol: elf_name(symbols, &symbols.symbols()[entry.r_sym(LE, false) as usize]),
-            class: class_of(machine, name, entry.r_type(LE, false)),
-            addend: entry.r_addend.get(LE),
-        }));
+/// Sorted once per text section, including any chained RELA tables.
+struct Text<'data> {
+    code: &'data [u8],
+    fields: Vec<&'data Rela64<LE>>,
+}
+
+impl<'data> Text<'data> {
+    fn read(
+        data: &'data [u8],
+        sections: &SectionTable<'data, FileHeader64<LE>>,
+        links: &RelocationSections,
+        section: SectionIndex,
+    ) -> Self {
+        let code = sections.section(section).unwrap().data(LE, data).unwrap();
+        let mut fields: Vec<&Rela64<LE>> = Vec::new();
+        let mut at = section;
+        while let Some(next) = links.get(at) {
+            at = next;
+            let (entries, _) = sections.section(at).unwrap().rela(LE, data).unwrap()
+                .expect("stencil relocations have explicit addends");
+            fields.extend(entries);
+        }
+        fields.sort_by_key(|entry| entry.r_offset.get(LE));
+        Self { code, fields }
     }
-    relocs
+
+    fn fields_in(&self, range: Range<usize>) -> impl Iterator<Item = (usize, &'data Rela64<LE>)> + '_ {
+        let first = self.fields.partition_point(|r| (r.r_offset.get(LE) as usize) < range.start);
+        self.fields[first..].iter().copied()
+            .take_while(move |r| (r.r_offset.get(LE) as usize) < range.end)
+            .map(move |r| (r.r_offset.get(LE) as usize - range.start, r))
+    }
+
+    fn row(
+        &self,
+        symbol: &Sym64<LE>,
+        machine: Machine,
+        name: Cow<'data, str>,
+        symbols: &SymbolTable<'data, FileHeader64<LE>>,
+    ) -> ObjectRow<'data> {
+        let start = usize::try_from(symbol.st_value(LE)).expect("ELF function offset");
+        let len = if machine == EM_AARCH64 {
+            assert_eq!(start, 0, "{name}: one function per section");
+            self.code.len()
+        } else {
+            usize::try_from(symbol.st_size(LE)).expect("ELF function size")
+        };
+        assert!(len > 0 && len <= self.code.len().saturating_sub(start), "{name}: bad row extent");
+        let range = start..start + len;
+        let relocs = self.fields_in(range.clone())
+            .map(|(offset, entry)| ObjectReloc {
+                offset,
+                symbol: elf_name(symbols, &symbols.symbols()[entry.r_sym(LE, false) as usize]),
+                class: class_of(machine, &name, entry.r_type(LE, false)),
+                addend: entry.r_addend.get(LE),
+            })
+            .collect();
+        ObjectRow { name: name.into_owned(), code: &self.code[range], relocs }
+    }
+}
+
+#[test]
+fn adjacent_symbols_share_text_but_not_relocations() {
+    let entries = [0, 8, 12, 16].map(|offset| Rela64 {
+        r_offset: object::U64::new(LE, offset),
+        r_info: object::U64::new(LE, 0),
+        r_addend: object::I64::new(LE, 0),
+    });
+    let text = Text { code: &[0; 24], fields: entries.iter().collect() };
+    let offsets = |span| text.fields_in(span).map(|(offset, _)| offset).collect::<Vec<_>>();
+    assert_eq!(offsets(0..8), [0]);
+    assert_eq!(offsets(8..16), [0, 4]);
+    assert_eq!(offsets(16..24), [0]);
+    assert!(offsets(4..8).is_empty());
 }

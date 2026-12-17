@@ -53,7 +53,7 @@ use quench_runtime::vm::engine_types::{
     MemoryView, NO_CALL_LINK, NO_FORWARDED_METHOD, NOTED_SITE_CALLEES, NativeBoundary, OuterWalk,
     PreparedEntry, PreparedShape, ReadMemo, Registers, SCRIPT_CALL_TARGETS_INITIAL,
     SCRIPT_TARGET_WAYS, ScriptActivation, ScriptGeneration, ScriptTargets, Slot, TargetBody,
-    WIDEST_DIRECT_ACCESS, WINDOW_FILL_BLOCK, WasmRunTable,
+    WINDOW_FILL_BLOCK, WasmRunTable,
 };
 pub(crate) use quench_runtime::vm::engine_types::{
     Activation, CONSTRUCT_PLAN_FIELDS, DeferredLaneCall, FieldSiteTier, JS_IMPORT_ARGUMENTS,
@@ -139,7 +139,6 @@ use quench_runtime::staged::frame::{
 };
 /// The tags of `ActivationKind`: the discriminants, which emitted code writes as the first
 /// word of the kind (`NATIVE_TAG`) and the lane reads to tell a native frame from an activation.
-/// The widest access a lane record makes directly.
 pub use quench_runtime::vm::engine_types::copy_arguments;
 pub use quench_runtime::vm::engine_types::fill_window;
 pub(crate) mod call_entry;

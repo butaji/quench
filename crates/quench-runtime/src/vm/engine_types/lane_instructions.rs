@@ -324,7 +324,7 @@ pub enum LaneRoot {
 /// which every access leaves the lane.
 /// A carried value a record may leave unset: the accumulator after a record that produces
 /// none, which only the record a producer falls through to reads, and a JavaScript view's
-/// memory reach, which no JavaScript record reads. An unset slot costs its dispatch no
+/// memory length, which no JavaScript record reads. An unset slot costs its dispatch no
 /// instruction; a reader gets one only where the view proves it was set.
 #[derive(Clone, Copy)]
 #[repr(transparent)]

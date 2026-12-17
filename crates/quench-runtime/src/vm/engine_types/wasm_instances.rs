@@ -130,11 +130,8 @@ pub const KIND_WASM: u8 = 2;
 #[derive(Clone, Copy)]
 pub struct MemoryView {
     pub bytes: *mut u8,
-    /// The memory's length less the widest direct access: an access
-    /// starting at or below it is in bounds whatever its width, so the hot
-    /// path compares the address alone. Negative when the memory is
-    /// narrower than that access. Unset in a JavaScript view (`MemoryView::script`).
-    pub reach: Slot<isize>,
+    /// Exact byte extent for all access widths. Unset in a script view.
+    pub byte_len: Slot<usize>,
 }
 
 crate::delegate_deref!(mut InstanceRecord => InstanceContext, 0);
@@ -237,7 +234,7 @@ impl MemoryView {
     pub const fn new(bytes: *mut u8, len: usize) -> Self {
         Self {
             bytes,
-            reach: Slot::of(len as isize - WIDEST_DIRECT_ACCESS as isize),
+            byte_len: Slot::of(len),
         }
     }
 }
