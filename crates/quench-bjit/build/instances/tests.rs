@@ -143,3 +143,38 @@ fn same_register((kind, dst, a, b, _): library::Code) -> Option<library::Code> {
         _ => None,
     }
 }
+
+#[test]
+fn heap_layout_distinguishes_fused_and_standalone_steps() {
+    use library::*;
+    let target = StencilTarget::Elf(Arch::X86_64);
+    let number = Node::Number(library()[0]);
+    let heap = |kind| Node::Heap((kind, false, MEM, MEM, MEM));
+    let layout = |rows: &[Instance]| UnitLayout::of(target, &shard_parts(rows)[1]);
+    assert_eq!(layout(&[Row::Step(number).bind()]), UnitLayout::Numeric);
+    for kind in [INDEX_ROW, STORE_ROW, FIELD_ROW, IC_GET_ROW, STAGED_FIRST] {
+        let pair = [number, heap(kind)];
+        let separate = pair.map(|node| Row::Step(node).bind());
+        assert_eq!(layout(&separate), UnitLayout::Original);
+        assert_eq!(layout(&[Row::Sequence(pair).bind()]), UnitLayout::Numeric);
+        let expected = match kind {
+            INDEX_ROW | STORE_ROW => UnitLayout::Indexed(Arch::X86_64),
+            _ => UnitLayout::Heap,
+        };
+        assert_eq!(layout(&separate[1..]), expected);
+    }
+}
+
+#[test]
+fn arm_preserves_indexed_concurrency_without_splitting_units() {
+    use library::*;
+    let rows = [TYPED_INDEX_ROW, TYPED_STORE_ROW, FIELD_ROW]
+        .map(|kind| Row::Step(Node::Heap((kind, false, MEM, MEM, MEM))).bind());
+    for target in [StencilTarget::MachOArm64, StencilTarget::Elf(Arch::Aarch64)] {
+        let indexed = UnitLayout::of(target, &shard_parts(&rows[..2])[1]);
+        assert_eq!(indexed.limit(), None);
+        assert_eq!(indexed.backend(1), Some("--jobs-backend=3"));
+        assert_eq!(indexed.backend(shards::MAX_WORKERS), Some("--jobs-backend=2"));
+        assert_eq!(UnitLayout::of(target, &shard_parts(&rows)[1]), UnitLayout::Original);
+    }
+}

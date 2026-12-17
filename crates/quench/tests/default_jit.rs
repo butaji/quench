@@ -668,3 +668,12 @@ fn indexed_local_miss_restores_the_current_receiver() {
         assert_eq!(output, b"123180 20\n", "{flag:?}");
     }
 }
+
+/// Header integrity flags must never become bits of the property index.
+#[test]
+fn arena_reads_preserve_links_across_integrity_changes() {
+    for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+        let (output, _) = fixture_events(flag, "arena_position.js");
+        assert_eq!(output, b"400013\n400011\n400013\n400011\n400013\n", "{flag:?}");
+    }
+}

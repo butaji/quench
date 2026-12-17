@@ -9,6 +9,7 @@
 use super::promise::PromiseState;
 use super::*;
 use crate::heap::{WasmHostTarget, WasmObjectSlot};
+use crate::vm::layer_hooks::Linked;
 use crate::{WasmType, WasmValue};
 use wasmparser::ExternalKind;
 
@@ -31,15 +32,16 @@ struct WasmJsRoutes {
     construct: fn(&mut Vm, &ResidualProgram, ConstructorNative, &[Value]) -> Result<Value, JsError>,
 }
 
-static WASM_JS_ROUTES: std::sync::OnceLock<WasmJsRoutes> = std::sync::OnceLock::new();
+static WASM_JS_ROUTES: Linked<WasmJsRoutes> = Linked::unlinked();
 
 /// Links the WebAssembly JS API into this binary; the first installation holds.
 pub fn enable_wasm_js() {
-    WASM_JS_ROUTES.get_or_init(|| WasmJsRoutes {
+    static TABLE: WasmJsRoutes = WasmJsRoutes {
         install: |vm, p| vm.install_webassembly(p),
         call: |vm, p, native, this, args| vm.call_wasm_js_native(p, native, this, args),
         construct: |vm, p, constructor, args| vm.construct_wasm_js_native(p, constructor, args),
-    });
+    };
+    WASM_JS_ROUTES.install(&TABLE);
 }
 
 impl Vm {

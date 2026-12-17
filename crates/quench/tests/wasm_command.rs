@@ -697,3 +697,37 @@ fn private_table_calls_require_a_trap_free_immutable_target() {
         compile(&format!("private-{name}"), &case, false);
     }
 }
+
+#[test]
+fn private_table_index_requires_one_invariant_argument() {
+    let source = include_str!("../../../quench-bench/primitives/cd/dispatch_child.wat");
+    let image = compile("private-argument", source, true);
+    check(&image, 0, Some(24));
+    check(&image, 1, Some(26));
+
+    // A reusable instance also admits direct host entry to the helper.
+    // Its index must still be checked even if the export supplies zero.
+    let bytes = std::fs::read(image.with_extension("wasm")).unwrap();
+    let module = quench_wasm::Engine::new()
+        .compile(&bytes)
+        .unwrap()
+        .lower_shared_module_for(ExecutionMode::Interpreted)
+        .unwrap();
+    let mut vm = Runtime::new(SystemHost);
+    let instance = vm.instantiate_wasm_module(&module).unwrap();
+    assert!(vm.invoke_wasm(&instance, 1, &[I32(1), I32(24)]).is_err());
+    assert!(vm.release_wasm(instance));
+
+    let call = "(call $load (i32.const 0)";
+    for (name, from, to) in [
+        ("unknown", call, "(call $load (local.get $arg)"),
+        ("outside", call, "(call $load (i32.const 1)"),
+        ("null", "(elem (i32.const 0) $initialize)", ""),
+        ("changed", "(call_indirect", "(local.set $key (i32.const 1)) (call_indirect"),
+        ("alias", "(table 1 funcref)", "(table 1 funcref) (func (drop (call $load (i32.const 1) (i32.const 7))))"),
+    ] {
+        let other = source.replace(from, to);
+        assert_ne!(other, source);
+        compile(&format!("private-argument-{name}"), &other, false);
+    }
+}

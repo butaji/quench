@@ -102,13 +102,29 @@ pub(crate) fn either_layout<S: ArenaStage>(
     }
 }
 
-/// A proved arena run needs just the low half of the payload. Its integrity
-/// flags still share that half, so resolve it through the usual masked index.
+/// A proved out-of-line run without extras stores the property index in
+/// the low word. Object::initialize_out_of_line_properties moves integrity
+/// flags into the header before writing the position. A narrow run tags
+/// only the high word. Unclassified payloads still go through arena_run.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 fn record_run<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Word {
     const _: () = assert!(cfg!(target_endian = "little"));
-    let start = stage.load_u32(Region::Payload.mutable(), record, OBJECT.payload_offset as i32);
-    arena_run(stage, start)
+    const _: () = assert!(OBJECT.narrow_run_tag as u32 == 0);
+    let field = IdField::<PropertyValues>::at(OBJECT.payload_offset);
+    load_id(stage, Region::Payload.mutable(), record, field).resolve(stage)
+}
+
+/// The exact layout or a formed shape guard proved a plain wide run.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(crate) fn proved_arena_layout<S: ArenaStage>(
+    stage: &mut S,
+    shaped: super::super::Shaped<S::Word>,
+    storage_len: usize,
+) -> Layout<S::Word, S::Cond> {
+    Layout {
+        slots: Slots::Flat(record_run(stage, shaped.record())),
+        storage_len,
+    }
 }
 
 /// The layout of the record at `record` whose whole auxiliary word a guard proved equal to a
@@ -125,7 +141,7 @@ pub(crate) fn proved_own_layout<S: ArenaStage>(
 ) -> Option<Layout<S::Word, S::Cond>> {
     let slots = match bits {
         bits if bits == OBJECT.inline_form => Slots::Packed(Packed::Record(shaped.record())),
-        0 => Slots::Flat(record_run(stage, shaped.record())),
+        0 => return Some(proved_arena_layout(stage, shaped, storage_len)),
         bits if bits == OBJECT.narrow_form => Slots::Narrow(record_run(stage, shaped.record())),
         bits if bits == OBJECT.extras_form || bits == OBJECT.extras_form | OBJECT.inline_form => {
             let payload = payload_word(stage, shaped.record());

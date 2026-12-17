@@ -103,12 +103,13 @@ def js_program(bench):
         return base.read() + bench_js.read() + K_RUNNER
 
 
-def compile_image(q, program, image, env):
+def compile_image(q, program, image, env, *, static_source=False):
     """Compiles `program` with `q` into `image`: (compiled, compile seconds, residual instructions, reason).
     reason is None only for a pure image (a residual image: every instruction a staged row or a static fold);
     otherwise it is the refusal's reason, cut to REASON_CHARS. A refused program writes no image."""
     report_path = image + ".report.json"
-    done = run([q, "compile", program, "-o", image, "--report", report_path], env=env)
+    flags = ["--static-source"] if static_source else []
+    done = run([q, "compile", program, *flags, "-o", image, "--report", report_path], env=env)
     seconds = done.seconds
     try:
         report = json.load(open(report_path))
