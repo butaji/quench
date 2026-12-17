@@ -27,35 +27,11 @@ const WORD_FIELD_A: u32 = 1;
 const WORD_FIELD_B: u32 = 2;
 const WORD_FIELD_C: u32 = 3;
 
-/// The registers an instruction writes (`written_registers`), read off the instruction at once: each field's
-/// register and a `yield*` pair (`single`), then a register fill's window. Plain data, so a caller's loop over it
-/// compiles to straight-line reads, not a chain of adapters.
-pub struct WrittenRegisters {
-    single: [Option<Register>; WrittenRegisters::SINGLE],
-    next: usize,
-    fill: core::ops::Range<u16>,
-}
-
-impl WrittenRegisters {
-    /// One register per instruction field, then the two of a register pair.
-    const SINGLE: usize = InstructionField::ALL.len() + 2;
-}
-
-impl Iterator for WrittenRegisters {
-    type Item = Register;
-
-    #[inline]
-    fn next(&mut self) -> Option<Register> {
-        while self.next < Self::SINGLE {
-            let register = self.single[self.next];
-            self.next += 1;
-            if register.is_some() {
-                return register;
-            }
-        }
-        self.fill.next().map(Register::from_raw)
-    }
-}
+#[macro_use]
+mod sources;
+use sources::{Source, Sources};
+mod writes;
+pub use writes::WrittenRegisters;
 
 /// The raw register numbers `base` and the `len` after it, as a range. Saturates at the top of the register file.
 fn register_run(base: u16, len: u16) -> core::ops::Range<u16> {

@@ -4,6 +4,7 @@
 //! coalescing carry this set in registers. Its width bounds the register file
 //! those stages cover; a wider body keeps interpreter frames instead.
 
+use super::Register;
 use quench_rows::Lattice;
 use std::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, Not, Shl, Shr, Sub};
 
@@ -97,6 +98,25 @@ impl RegisterSet {
     pub(crate) fn as_u128(self) -> Option<u128> {
         (self.0[HALF_WORDS..].iter().all(|word| *word == 0))
             .then(|| u128::from(self.0[0]) | (u128::from(self.0[1]) << u64::BITS))
+    }
+}
+
+/// Build one mask in place, including when a composed row adds its nested writes.
+impl Extend<Register> for RegisterSet {
+    #[inline]
+    fn extend<I: IntoIterator<Item = Register>>(&mut self, registers: I) {
+        for register in registers {
+            self.insert(register.index());
+        }
+    }
+}
+
+impl FromIterator<Register> for RegisterSet {
+    #[inline]
+    fn from_iter<I: IntoIterator<Item = Register>>(registers: I) -> Self {
+        let mut mask = Self::default();
+        mask.extend(registers);
+        mask
     }
 }
 

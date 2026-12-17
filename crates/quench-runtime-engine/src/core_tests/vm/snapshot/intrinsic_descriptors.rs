@@ -32,3 +32,30 @@ fn frozen_prototypes_and_symbol_slots_preserve_flags_and_identity() {
         .unwrap();
     restored.execute_restored(&entry).unwrap();
 }
+
+#[test]
+fn program_names_alias_runtime_descriptor_keys_after_rebasing() {
+    let source = r#"
+        globalThis.target = { name: "original", done: true, "": 42 };
+        globalThis.desc = { enumerable: true, value: 7, writable: false };
+    "#;
+    let check = r#"
+        Object.defineProperty(target, "λ", desc);
+        const d = Object.getOwnPropertyDescriptor(target, "λ");
+        if (d.value !== 7 || !d.enumerable || d.writable || d.configurable ||
+            target.name !== "original" || !target.done || target[""] !== 42)
+            throw Error("rebased runtime keys");
+    "#;
+    let program = Engine::specialize(source, "keys.js").unwrap();
+    let entry = Engine::specialize(check, "descriptor.js").unwrap();
+    let mut builder = Runtime::new(SystemHost);
+    builder.set_execution_mode(ExecutionMode::Interpreted);
+    builder.execute(&program).unwrap();
+    let snapshot = builder.snapshot_at_rest(&program, |_, _| Ok(())).unwrap();
+    let mut restored = Runtime::new(SystemHost);
+    restored.set_execution_mode(ExecutionMode::Interpreted);
+    let rebased = restored
+        .restore_snapshot(Rc::new(snapshot), &entry, |_, _| Ok(()))
+        .unwrap();
+    restored.execute_restored(&rebased).unwrap();
+}

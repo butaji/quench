@@ -638,3 +638,33 @@ fn composed_returns_keep_their_truth_rule_at_joins() {
         }
     }
 }
+
+/// The link's key stays fixed as a call overwrites the value through an alias.
+/// Repeat with a distinct object that starts with the same keys.
+#[test]
+fn field_loads_follow_storage_changes_across_calls() {
+    for fixture in ["link_storage.js", "link_storage.lua"] {
+        for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+            let (output, _) = fixture_events(flag, fixture);
+            assert_eq!(output, b"160000\n120000\n", "{fixture} {flag:?}");
+        }
+    }
+}
+
+#[test]
+fn counted_advance_recovers_at_both_integer_limits() {
+    let expected = b"100005\t2147483651\n100005\t-2147483652\n100001\t2147483647\n100001\t-2147483648\n0\t1\n1\t1\n";
+    for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+        let (output, _) = fixture_events(flag, "count_boundaries.lua");
+        assert_eq!(output, expected, "{flag:?}");
+    }
+}
+
+/// Replay the receiver read on a bound index miss before calling the getter.
+#[test]
+fn indexed_local_miss_restores_the_current_receiver() {
+    for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+        let (output, _) = fixture_events(flag, "local_index_recovery.js");
+        assert_eq!(output, b"123180 20\n", "{flag:?}");
+    }
+}
