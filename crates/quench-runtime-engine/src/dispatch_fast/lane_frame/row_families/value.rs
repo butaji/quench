@@ -80,7 +80,7 @@ pub(super) fn wasm_memory_frame<const ACC: u8>(
     // SAFETY: the view resolved this memory in the current lane run (`MemoryView::extent`).
     let memory = unsafe { view.memory.extent() };
     LaneFrame::<ACC> {
-        memory: Some(memory),
+        memory,
         memories: Some(WasmMemories { context: cx }),
         ..LaneFrame::<ACC>::new(r, view)
     }

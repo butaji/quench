@@ -12,6 +12,13 @@ use support::matches_node as run_regression;
 //   i64add, fmul and trap over those resources.
 regression!(webassembly_namespace_links_converts_and_shares_memory_like_node);
 
+// (module (memory (export "mem") 0 1)
+//   (func (export "pair") (param i32 i32) (result i32)
+//     local.get 0 i32.load offset=4 local.set 0
+//     local.get 1 i32.load offset=4 local.set 1
+//     local.get 0 local.get 1 i32.sub))
+regression!(webassembly_paired_loads_check_both_addresses_after_growth);
+
 // Exported, constructed and `JSTag` tags are all `WebAssembly.Tag` objects: .NET's runtime
 // asserts that of its module's exported `__cpp_exception` tag.
 // (module (tag (export "t") (param i32)))

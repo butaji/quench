@@ -209,15 +209,8 @@ impl staged::WasmFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {
         _register: Register,
     ) -> Option<(&mut [u8], bool)> {
         // SAFETY: the view was resolved in this lane run, and this frame holds no other borrow of it.
-        let (bytes, length) = unsafe { self.memory.extent() };
-        if length == 0 {
-            return Some((Default::default(), false));
-        }
-        // SAFETY: as above; the view's bytes are `length` long.
-        Some((
-            unsafe { std::slice::from_raw_parts_mut(bytes, length) },
-            false,
-        ))
+        let bytes = unsafe { self.memory.extent().map(|mut view| view.as_mut()) };
+        Some((bytes.unwrap_or_default(), false))
     }
 }
 
