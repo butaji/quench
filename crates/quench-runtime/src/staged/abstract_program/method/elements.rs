@@ -245,10 +245,24 @@ impl ChildWrite<Slot> {
             && code[last - 1].register_a() == ins.register_c() { last - 1 } else { last };
         let start = if last > 0 && code[last].op() == Op::GetField
             && code[last].register_a() == ins.register_c() { last - 1 } else { last };
-        Some((start, Self::checked(stage, &code[start..=pc], &rows[start..=pc])?))
+        Some((start, Self::addressed(stage, &code[start..=pc], &rows[start..=pc])?))
     }
 
     fn checked(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
+        Self::with_argument(stage, code, rows, |value| value.ty.is_int32().then_some(()))
+    }
+
+    /// A store of an already evaluated record has the same address and
+    /// observers as a scalar store. Keep its producer and any aliases live.
+    fn addressed(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
+        Self::with_argument(stage, code, rows, |value| {
+            if !value.ty.is_int32() { views::objects(stage, value)?; }
+            Some(())
+        })
+    }
+
+    fn with_argument(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
+        argument: impl FnOnce(Slot) -> Option<()>) -> Option<Self> {
         let path = Self::targets(stage, code, rows)?;
         let pc = code.len() - 1;
         let row = rows[pc].as_ref()?;
@@ -259,9 +273,7 @@ impl ChildWrite<Slot> {
                 if !row.slots[key.index()].ty.is_int32() { return None }
                 match path.payload {
                     IndexedValue::Constant(()) => { super::super::fresh::exact_int(value)?; }
-                    IndexedValue::Argument(_) => {
-                        if !value.ty.is_int32() { return None }
-                    }
+                    IndexedValue::Argument(_) => argument(value)?,
                     IndexedValue::Key => {
                         let Effect::Field { base, atom, access: Access::Read(..) } = rows[pc-1].as_ref()?.effect? else { return None };
                         if atom != path.key?.0 || views::single(stage, base)? != path.parent || !value.ty.is_int32() { return None }

@@ -500,6 +500,16 @@ fn callee_writes_child_before_advancing_counter() {
             (&["run"], "1", "22\n"),
         ],
     );
+    check_scalar_images(
+        "call-copy-record",
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_record.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_record.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_copy_record.wat"),
+        &[
+            (&[], "0", "5\n"),
+            (&["run"], "1", "7\n"),
+        ],
+    );
 }
 
 #[cfg(feature = "jit")]
@@ -1061,6 +1071,20 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_copy_readback.js")
                 .replace("v.storage[v.last]=elem;", "if(v.last===4)return; v.storage[v.last]=elem;"),
             ["undefined", "17"],
+            false,
+        ),
+        (
+            "record-observed.js",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_record.js")
+                .replace("console.log(v.last)", "console.log(v.storage[v.last-1]===e ? 1 : 0)"),
+            ["1", "1"],
+            false,
+        ),
+        (
+            "record-alias.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_record.lua")
+                .replace("print(v.last)", "e.x=29; print(v.storage[v.last-1].x)"),
+            ["29", "29"],
             false,
         ),
         (
