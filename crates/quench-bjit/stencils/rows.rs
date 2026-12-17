@@ -145,6 +145,15 @@ macro_rules! modules {
 #[cfg(stencil_js)]
 modules!(places, places_proof, stage);
 
+#[cfg(any(
+    stencil_family = "arith",
+    stencil_family = "bitwise",
+    stencil_family = "math",
+    stencil_family = "relation",
+    stencil_family = "staged",
+))]
+mod places_number;
+
 #[cfg(stencil_family = "numeric")]
 mod numeric;
 

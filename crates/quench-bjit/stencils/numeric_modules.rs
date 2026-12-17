@@ -4,7 +4,7 @@ macro_rules! numeric_modules {
         $emit! {
             arith "arith" "numeric/arith.rs" {
                 ADD..=DIV | EXACT_ADD..=EXACT_MUL => arith::arith_row::<K, DOUBLE, SPEC>,
-                ADD_NO_OVERFLOW | SUB_NO_OVERFLOW => arith::exact_arith_row::<K>,
+                ADD_NO_OVERFLOW | SUB_NO_OVERFLOW => arith::arith_row::<K, false, true>,
             }
             relation "relation" "numeric/relation.rs" {
                 LT..=NE => relation::compare_row::<K, DOUBLE, SPEC>,
