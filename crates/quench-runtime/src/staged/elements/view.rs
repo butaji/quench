@@ -4,6 +4,7 @@
 use super::backing::{
     header_backing, indexed_backing, object_writable_header, writable_array_backing,
 };
+use crate::staged::element_rows::ElementView;
 use super::write::{replace_element, replace_uncounted_element};
 use super::*;
 use crate::staged::{ArenaStage};
@@ -54,6 +55,37 @@ pub(crate) fn prove_view<S: ArenaStage>(
     } else {
         indexed_backing(stage, base, miss)?
     };
+    from_backing(stage, values, length, miss)
+}
+
+/// Resolve a live view where a failed proof can fall through to the frame's
+/// ordinary element path. A direct read consumes its backing immediately.
+/// Stores still need the writable proof and barrier on the ordinary path.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub fn live_view<S: ArenaStage<Cond = bool, Miss = ()>>(
+    stage: &mut S,
+    base: S::Word,
+    writable: bool,
+    records: impl FnOnce() -> Option<crate::staged::typed_view::TypedRecords<S::Word>>,
+) -> Option<ElementView<S::Word>> {
+    use crate::staged::typed_view::{ViewAccess, prove_typed_view};
+
+    if !writable && let Some(backing) = super::backing::flagged_backing(stage, base, ()) {
+        let view = from_backing(stage, backing.values, backing.length, ())?;
+        return Some(ElementView::Dense(view));
+    }
+    let access = ViewAccess { kind: None, writable };
+    prove_typed_view(stage, records()?, base, access, ()).map(ElementView::Typed)
+}
+
+/// Both indexed objects and direct arrays supply this same flagged backing.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn from_backing<S: Stage>(
+    stage: &mut S,
+    values: S::Word,
+    length: S::Word,
+    miss: S::Miss,
+) -> Option<DenseView<S::Word>> {
     let (length, double, origin) = wide_or_double(stage, length, miss)?;
     Some(DenseView {
         values,
