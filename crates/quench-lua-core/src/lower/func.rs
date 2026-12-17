@@ -3,22 +3,22 @@
 use quench_core::term::T;
 use quench_lua_syntax::ast::Block;
 
-use super::{FuncCtx, Lowered, Lowerer, Tail};
+use super::{analysis, FuncCtx, Lowered, Lowerer, Tail};
 
 impl Lowerer<'_> {
     /// A function value. Its one parameter is the argument list; `return` escapes to the reset,
     /// and an error payload the body receives is escaped further (`lua-unwind`).
     pub(crate) fn function(&mut self, params: &[String], variadic: bool, body: &Block) -> Lowered<T> {
         let args = self.fresh("args");
-        let saved_depth = self.loop_depth();
-        self.set_loop_depth(0);
+        let saved_loops = std::mem::take(&mut self.loops);
         let mark = self.scope_mark();
         let vararg = variadic.then(|| self.fresh("va"));
-        self.funcs.push(FuncCtx { vararg });
+        let frame = analysis::frame(params, body);
+        self.funcs.push(FuncCtx { vararg, frame });
         let inner = self.function_body(params, vararg, args, body);
         self.funcs.pop();
         self.scope_truncate(mark);
-        self.set_loop_depth(saved_depth);
+        self.loops = saved_loops;
         let inner = inner?;
         let reset = self.app("reset", &[inner]);
         let unwind = self.app("lua-unwind", &[reset]);
@@ -30,7 +30,7 @@ impl Lowerer<'_> {
     fn function_body(&mut self, params: &[String], vararg: Option<T>, args: T, body: &Block) -> Lowered<T> {
         let mut binds = Vec::with_capacity(params.len());
         for (i, name) in params.iter().enumerate() {
-            let cell = self.is_assigned(name);
+            let cell = self.needs_cell(name);
             let local = self.declare(name, cell);
             let index = self.int(i64::try_from(i).unwrap_or(i64::MAX));
             let init = self.app("lua-arg", &[args, index]);

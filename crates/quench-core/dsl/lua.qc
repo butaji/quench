@@ -669,19 +669,41 @@
 (define lua-for-float (fn (start limit step body)
   (if (lua-eq step 0) (lua-raise "'for' step is zero")
     (lua-for-float-go body (f64 start) (f64 limit) (f64 step)))))
-; Lua 5.4 numeric for: body is a DSL function of the control value, called once per iteration.
-(define lua-for-num (fn (start limit step body)
+; Loop state is a list: a loop body is a DSL function of the control value (and of the
+; iterator's results, for generic for) and the state list; it returns the new state. A driver
+; returns the final state, which is the state it was given when the loop does not run.
+(define lua-for-int-go (fn (body i left step st)
+  (let ((next (body i st)))
+    (if (< left 1) next (lua-for-int-go body (+ i step) (- left 1) step next)))))
+(define lua-for-int (fn (start limit step body st)
+  (if (lua-eq step 0) (lua-raise "'for' step is zero")
+    (let ((lim (lua-for-ilimit limit step)))
+      (if (if (< 0 step) (< lim start) (< start lim)) st
+        (lua-for-int-go body start (lua-for-count start lim step) step st))))))
+(define lua-for-float-go (fn (body i lim stp st)
+  (if (if (< 0.0 stp) (<= i lim) (<= lim i))
+      (let ((next (body i st))) (lua-for-float-go body (+ i stp) lim stp next))
+      st)))
+(define lua-for-float (fn (start limit step body st)
+  (if (lua-eq step 0) (lua-raise "'for' step is zero")
+    (lua-for-float-go body (f64 start) (f64 limit) (f64 step) st))))
+; Lua 5.4 numeric for: the loop's state is threaded through the body, which the driver calls
+; once per iteration with the control value.
+(define lua-for-num (fn (start limit step body st)
   (if (not (lua-num? start)) (lua-raise "'for' initial value must be a number")
   (if (not (lua-num? limit)) (lua-raise "'for' limit must be a number")
   (if (not (lua-num? step)) (lua-raise "'for' step must be a number")
   (if (and (int? start) (int? step))
-      (lua-for-int start limit step body)
-      (lua-for-float start limit step body)))))))
-; Lua generic for: body is a DSL function of the iterator's result list.
-(define lua-for-in (fn (f s ctl body)
+      (lua-for-int start limit step body st)
+      (lua-for-float start limit step body st)))))))
+; Lua generic for: body is a DSL function of the iterator's result list and the state.
+(define lua-for-in (fn (f s ctl body st)
   (let ((r (lua-call f (list s ctl))))
-    (if (nil? (lua-first r)) ()
-      (do (body r) (lua-for-in f s (lua-first r) body))))))
+    (if (nil? (lua-first r)) st
+      (let ((next (body r st))) (lua-for-in f s (lua-first r) body next))))))
+; The result of a loop that exits normally or by break is (done . state). Any other value that
+; reaches a loop's reset (a return's results, an error payload) escapes.
+(define lua-loop-done? (fn (r) (if (list? r) (if (nil? r) false (eq (item r 0) 'done)) false)))
 
 ; ---- the globals ------------------------------------------------------------------------
 
