@@ -284,7 +284,7 @@ impl Visits<'_> {
             let payload = set.register_a();
             let parent = set.register_b();
             if parent == payload || !self.stable(parent, publish + 1..pc)
-                || !self.stable(payload, publish + 1..pc) { return None }
+                || (read.op() != Op::GetField && !self.stable(payload, publish + 1..pc)) { return None }
             if receiver != payload {
                 // Key evaluation can separate the projection from its
                 // consumer. No intervening row may use the temporary,
@@ -311,19 +311,23 @@ impl Visits<'_> {
             reads.push(CopyEffect::Owner(store));
         }
         for at in (exit..end).rev() {
-            if Some(at) == publication || reads.iter().any(|r|
-                matches!(r, CopyEffect::Child { pc, .. } if *pc == at)) { continue }
+            if Some(at) == publication || Self::projects(&reads, at) { continue }
             let ins = self.code[at];
             if ins.op() == Op::Move && ins.register_a() == origin {
+                if publication.is_some_and(|publish| at > publish) { return None }
                 origin = ins.register_b();
             } else if read.op() == Op::GetField && ins.op() == Op::SetIndex {
                 // Compare reaching definitions, not register numbers. A
                 // projection of the published field can also name the
                 // same object, provided only this write uses the lookup.
                 let target = ins.register_b();
-                if self.origin(target, exit..at) != self.origin(origin, exit..at) {
+                let definition = self.origin(target, exit..at);
+                // The published value is the definition at the store.
+                // Reloading it into its own register starts a new live range.
+                let bound = publication.map_or(at, |publish| publish.min(at));
+                let projection = if definition != self.origin(origin, exit..bound) {
                     let store = child?;
-                    let (reg, Some(load)) = self.origin(target, exit..at) else { return None };
+                    let (reg, Some(load)) = definition else { return None };
                     if reg != target || load <= publication?
                         || store.matches(stage, self.code[load], self.before[load].as_ref()?)? != target {
                         return None
@@ -335,8 +339,9 @@ impl Visits<'_> {
                         if !register_dead(inputs, target.index()) { return None }
                     }
                     reads.push(CopyEffect::Child { pc: load, consumer: at, store });
-                }
-                let (site, _) = Store::integer_write(stage, ins, self.before[at].as_ref()?)?;
+                    Some(store)
+                } else { None };
+                let (site, _) = Store::integer_write(stage, ins, self.before[at].as_ref()?, projection)?;
                 reads.push(CopyEffect::Write { pc: at, site });
             } else {
                 self.preserves_value(stage, origin, at)?;
@@ -353,7 +358,11 @@ impl Visits<'_> {
         // the literal's register to carry its value past the loop even
         // when the initializer temporary has been reused by the counter.
         if read.op() == Op::GetField {
-            if pass.head == pass.write || !self.stable(origin, exit..pc) { return None }
+            // A matched reload is retired with its only consumer.
+            // Every surviving definition still kills the carried scalar.
+            if pass.head == pass.write || (exit..pc).any(|at|
+                self.code[at].written_registers().any(|r| r == origin) && !Self::projects(&reads, at))
+            { return None }
             let block = self.blocks.ranges[self.blocks.block_of[pass.entry]].start..pass.entry;
             return Forward::field(stage, read, self.before, pc, pass.write, origin, block, child, reads, self.code, self.context, self.proofs)
         }
@@ -365,6 +374,10 @@ impl Visits<'_> {
         } else { pass.last.min };
         Forward::filled(stage, read, self.before[pc].as_ref()?, pass.write, self.before[pass.write].as_ref()?,
             pass.first.max..=upper, child, reads)
+    }
+
+    fn projects(reads: &[CopyEffect], at: usize) -> bool {
+        reads.iter().any(|r| matches!(r, CopyEffect::Child { pc, .. } if *pc == at))
     }
 
     fn stable(&self, reg: Register, span: std::ops::Range<usize>) -> bool {

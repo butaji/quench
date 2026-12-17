@@ -296,12 +296,12 @@ impl Store {
 
     /// Preserving a named field needs a plain integer store. Forwarding
     /// that store into an indexed read additionally needs an exact key.
-    pub(in crate::staged) fn integer_write(stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<(Site, Slot)> {
+    pub(in crate::staged) fn integer_write(stage: &Abstract, ins: WideInstruction, row: &Snapshot, child: Option<Self>) -> Option<(Site, Slot)> {
         if !stage.closed() || stage.escaped() || ins.op() != Op::SetIndex || ins.returns_from_frame() { return None }
         let key = row.slots[ins.register_c().index()];
         if !key.ty.is_int32() { return None }
         let (site, value) = match row.effect? {
-            Effect::Element { base, write: Some(value), .. } => (views::single(stage, base)?, value),
+            Effect::Element { base, write: Some(value), .. } => (Self::reached_site(stage, base, child)?, value),
             _ => {
                 let (site, value) = Self::element(stage, row, super::fresh::exact_int(key)?.as_int()?)?;
                 (site, value?)
@@ -312,7 +312,7 @@ impl Store {
     }
 
     pub(super) fn indexed(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot) -> Option<Self> {
-        let (site, value) = Self::integer_write(stage, ins, row)?;
+        let (site, value) = Self::integer_write(stage, ins, row, None)?;
         let index = super::fresh::exact_int(row.slots[ins.register_c().index()])?.as_int()?;
         super::fresh::exact_int(value)?;
         Some(Self { pc, site, cell: Cell::Indexed(index), receiver: ins.register_b(), value })

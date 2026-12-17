@@ -2357,20 +2357,25 @@ fn indexed_writes_around_publication_require_an_unobserved_element() {
 
     let js = include_str!("../../../quench-bench/primitives/cd/copy_factory_write.js");
     let lua = include_str!("../../../quench-bench/primitives/cd/copy_factory_write.lua");
-    for (before, after, observe, retired) in [
-        ("b[1]=17;", "", "v.storage.n", true),
-        ("b[1]=17; b[2]=23;", "", "v.storage.n", true),
-        ("b[n]=17;", "", "v.storage.n", true),
-        ("b[n+1]=17;", "", "v.storage.n", true),
-        ("b[n+1]=17;", "", "v.storage[n+1]", false),
-        ("b[1]=17;", "", "v.storage[1]", false),
-        ("b[n]=17;", "", "v.storage[n]", false),
-        ("", "v.storage[n+1]=17;", "v.storage.n", true),
-        ("", "v.storage[n+1]=17;", "v.storage[n+1]", false),
-        ("", "v.storage[n+1]=17;", "v.storage[1]", false),
+    for (before, after, outside, observe, retired) in [
+        ("b[1]=17;", "", "", "v.storage.n", true),
+        ("b[1]=17; b[2]=23;", "", "", "v.storage.n", true),
+        ("b[n]=17;", "", "", "v.storage.n", true),
+        ("b[n+1]=17;", "", "", "v.storage.n", true),
+        ("b[n+1]=17;", "", "", "v.storage[n+1]", false),
+        ("b[1]=17;", "", "", "v.storage[1]", false),
+        ("b[n]=17;", "", "", "v.storage[n]", false),
+        ("", "v.storage[n+1]=17;", "", "v.storage.n", true),
+        ("", "v.storage[n+1]=17;", "", "v.storage[n+1]", false),
+        ("", "v.storage[n+1]=17;", "", "v.storage[1]", false),
+        ("", "", "v.storage[n+1]=17;", "v.storage.n", true),
+        ("", "", "v.storage[n+1]=17;", "v.storage[n+1]", false),
+        ("", "", "v.storage[n+1]=17;", "v.storage[1]", false),
     ] {
         let change = |text: &str| text.replace("b[1]=17;", before)
             .replace("v.storage = b;", &format!("v.storage = b; {after}"))
+            .replace("console.log(", &format!("{outside} console.log("))
+            .replace("print(", &format!("{outside} print("))
             .replace("(v.storage.n)", &format!("({observe})"));
         let mut stage = Abstract::default();
         stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
@@ -2387,8 +2392,9 @@ fn indexed_writes_around_publication_require_an_unobserved_element() {
                 .filter(|(_, ins)| ins.op() == Op::SetIndex)
                 .map(|(pc, _)| matches!(body.before[pc].as_ref().unwrap().effect, Some(Effect::Virtual)))
                 .collect();
-            assert_eq!(writes.len(), 2 + before.matches("b[").count() + after.matches("v.storage[").count());
-            assert!(writes[2..].iter().all(|&removed| removed == retired), "{before} {after} {observe} {writes:?}");
+            let added = [before, after, outside].iter().map(|s| s.matches("]=").count()).sum::<usize>();
+            assert_eq!(writes.len(), 2 + added);
+            assert!(writes[2..].iter().all(|&removed| removed == retired), "{before} {after} {outside} {observe} {writes:?}");
         }
     }
 }

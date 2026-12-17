@@ -334,6 +334,17 @@ fn capacity_survives_a_computed_index_write_through_published_storage() {
     );
 }
 
+#[test]
+fn capacity_survives_a_computed_index_write_after_the_guard() {
+    check_scalar_images(
+        "copy-factory-outside",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_outside.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_outside.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_outside.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
 #[cfg(feature = "jit")]
 #[test]
 fn indexed_read_observes_the_published_copy() {
