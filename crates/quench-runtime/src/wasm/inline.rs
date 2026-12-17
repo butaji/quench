@@ -83,10 +83,8 @@ pub(super) fn leaf_budget(module_operators: impl FnOnce() -> usize) -> usize {
 /// Leaf forms a round holds at once (`LeafPlan::built_leaf`).
 const BUILT_LEAVES: usize = 2048;
 
-/// Inlining rounds. A function that only called leaves is call-free after a
-/// round and may be inlined in the next, so code grows by at most this many
-/// nested budgets per call site.
-const INLINE_ROUNDS: usize = 2;
+/// Bound self-expansion separately from acyclic leaf composition.
+const SELF_ROUNDS: usize = 2;
 /// The operators that reset one local to its default: the default value and its store.
 const LOCAL_RESET_OPERATORS: usize = 2;
 
@@ -291,7 +289,10 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
             budget,
             marker: std::marker::PhantomData,
         };
-        for round in 0..INLINE_ROUNDS {
+        // Only newly call-free bodies can expose more leaves. Bound the
+        // depth of the lazy stream as well as the size of each copy.
+        let depth = budget.checked_ilog2().unwrap_or(0) as usize;
+        for round in 0..depth.max(SELF_ROUNDS) {
             // Only the kinds are kept: a lowering builds the forms it copies.
             let mut kinds = (0..sources.count())
                 .map(|index| match plan.rounds.last() {
@@ -315,9 +316,19 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
             if round == 0 {
                 LeafKind::resolve_forwards(&mut kinds);
             }
+            if round >= SELF_ROUNDS {
+                let previous = &plan.rounds[round - 1].kinds;
+                if !kinds.iter().zip(previous.iter()).any(|(&now, &old)| {
+                    now == LeafKind::CallFree && old == LeafKind::Calls
+                }) {
+                    break;
+                }
+            }
+            let complete = !kinds.contains(&LeafKind::Calls);
             std::rc::Rc::get_mut(&mut plan.rounds)
                 .expect("a plan being made shares no rounds")
                 .push(Round::new(kinds));
+            if complete { break }
         }
         Ok(plan)
     }

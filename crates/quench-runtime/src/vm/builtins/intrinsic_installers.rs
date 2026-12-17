@@ -257,10 +257,12 @@ impl Vm {
         holder: Holder,
         binding: Option<(Value, Value)>,
     ) -> Result<(), JsError> {
+        let mut methods = Vec::with_capacity(holder.rows().len());
         for row in holder.rows() {
-            self.install_native_method(target, row.name, row.native, binding)?;
+            let (atom, function) = self.prepare_native_method(row.name, row.native, binding)?;
+            methods.push((PropertyKey::string(atom), function));
         }
-        Ok(())
+        self.define_data_rows(target, &methods, PropertyAttributes::BUILTIN)
     }
 
     pub(in crate::vm) fn install_native_rows(
