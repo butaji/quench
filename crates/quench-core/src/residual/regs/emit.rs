@@ -47,8 +47,47 @@ pub fn compile(store: &Store, heap: &mut Heap, constants: &mut Vec<Boxed>, defs:
     let vars: Vec<(Sym, Reg)> = bound.iter().enumerate().map(|(i, &s)| Ok((s, Reg::try_from(i).map_err(|_| "frame")?))).collect::<Res<_>>()?;
     let mut e = Emitter { store, heap, constants, defs, me, ins: Vec::new(), args: Vec::new(), consts: Vec::new(), rows: Vec::new(), vars, top: bound.len(), slots: bound.len() };
     e.expr(body, Sink::Tail)?;
+    let konst = Reg::try_from(e.slots).ok().filter(|&k| usize::from(k) + e.consts.len() < usize::from(CONST_BIT)).ok_or("frame")?;
+    for ins in &mut e.ins {
+        in_frame_ins(ins, konst);
+    }
+    for a in &mut e.args {
+        in_frame(a, konst);
+    }
     let rows = e.rows.into_iter().map(|(_, w)| w).collect();
-    Ok(Code { ins: e.ins.into(), args: e.args.into(), consts: e.consts.into(), rows, slots: e.slots })
+    let slots = usize::from(konst) + e.consts.len();
+    Ok(Code { ins: e.ins.into(), args: e.args.into(), consts: e.consts.into(), konst, rows, slots })
+}
+
+/// Moves a constant operand of the pool into its frame slot: the pool's `k` is slot `konst + k`.
+fn in_frame(op: &mut Opnd, konst: Reg) {
+    if *op & CONST_BIT != 0 {
+        *op = konst + (*op & !CONST_BIT);
+    }
+}
+
+/// `in_frame` for each operand of an instruction.
+fn in_frame_ins(ins: &mut Ins, konst: Reg) {
+    let f = |o: &mut Opnd| in_frame(o, konst);
+    match ins {
+        Ins::Mov { src, .. } | Ins::Ret { src } => f(src),
+        Ins::Branch { c, .. } => f(c),
+        Ins::Bin { a, b, .. } | Ins::CmpBranch { a, b, .. } => {
+            f(a);
+            f(b);
+        }
+        Ins::Heap1 { a, .. } => f(a),
+        Ins::Heap2 { a, b, .. } => {
+            f(a);
+            f(b);
+        }
+        Ins::Heap3 { a, b, c, .. } => {
+            f(a);
+            f(b);
+            f(c);
+        }
+        Ins::Row { .. } | Ins::Call { .. } | Ins::Tail { .. } | Ins::Jump { .. } => {}
+    }
 }
 
 impl Emitter<'_> {
@@ -76,10 +115,17 @@ impl Emitter<'_> {
         Ok(r)
     }
 
-    /// The pool index of constant word `v` as an operand.
+    /// The pool operand of constant word `v` (marked by `CONST_BIT` until `compile` moves it into
+    /// the frame); a word already in the pool is shared.
     fn pool(&mut self, v: Boxed) -> Res<Opnd> {
-        let k = Opnd::try_from(self.consts.len()).ok().filter(|&k| k < CONST_BIT).ok_or("constant pool")?;
-        self.consts.push(v);
+        let k = match self.consts.iter().position(|&c| c == v) {
+            Some(k) => k,
+            None => {
+                self.consts.push(v);
+                self.consts.len() - 1
+            }
+        };
+        let k = Opnd::try_from(k).ok().filter(|&k| k < CONST_BIT).ok_or("constant pool")?;
         Ok(CONST_BIT | k)
     }
 

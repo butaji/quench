@@ -2,7 +2,7 @@
 //! its frame at `base`. Every outcome is the closure printer's (`Step`): a value, a fault, or a
 //! tail call for the trampoline.
 
-use super::{CONST_BIT, Code, Ins, Opnd};
+use super::{Code, Ins, Opnd};
 use crate::heap::Heap;
 use crate::repr::word::Boxed;
 use crate::residual::exec::{Args, Callee, Exit, Flow, Program, State, Step, fault, invoke};
@@ -10,26 +10,31 @@ use crate::residual::row::{Binary, binary};
 
 /// The value of operand `op` in the frame at `base`.
 #[inline]
-fn read(code: &Code, stack: &[Boxed], base: usize, op: Opnd) -> Boxed {
-    if op & CONST_BIT != 0 { code.consts[usize::from(op & !CONST_BIT)] } else { stack[base + usize::from(op)] }
+fn read(stack: &[Boxed], base: usize, op: Opnd) -> Boxed {
+    stack[base + usize::from(op)]
+}
+
+/// Copies the function's constants into their slots of the frame at `base`.
+#[inline]
+fn load_consts(code: &Code, stack: &mut [Boxed], base: usize) {
+    let at = base + usize::from(code.konst);
+    stack[at..at + code.consts.len()].copy_from_slice(&code.consts);
 }
 
 /// Runs `code` on the frame at `base` of the state's stack; the frame is already sized.
 pub fn run(prog: &Program, st: &mut State, code: &Code, base: usize) -> Step {
+    load_consts(code, &mut st.stack, base);
     let mut pc = 0;
     loop {
         let ins = code.ins[pc];
         pc += 1;
         match ins {
-            Ins::Mov { dst, src } => {
-                let v = read(code, &st.stack, base, src);
-                st.stack[base + usize::from(dst)] = v;
-            }
+            Ins::Mov { dst, src } => st.stack[base + usize::from(dst)] = read(&st.stack, base, src),
             Ins::Bin { op, row, dst, a, b } => {
                 let v = operate(code, st, base, op, row, a, b)?;
                 st.stack[base + usize::from(dst)] = v;
             }
-            Ins::Heap1 { .. } | Ins::Heap2 { .. } | Ins::Heap3 { .. } => heap_ins(code, st, base, ins)?,
+            Ins::Heap1 { .. } | Ins::Heap2 { .. } | Ins::Heap3 { .. } => heap_ins(st, base, ins)?,
             Ins::Row { row, at, n, dst } => {
                 let v = row_call(code, st, base, row, at, n)?;
                 st.stack[base + usize::from(dst)] = v;
@@ -41,7 +46,7 @@ pub fn run(prog: &Program, st: &mut State, code: &Code, base: usize) -> Step {
             Ins::Tail { func, at, n } => return Err(tail(code, &st.stack, base, func, at, n)),
             Ins::Jump { to } => pc = to as usize,
             Ins::Branch { c, to } => {
-                if !st.truthy(read(code, &st.stack, base, c)) {
+                if !st.truthy(read(&st.stack, base, c)) {
                     pc = to as usize;
                 }
             }
@@ -51,7 +56,7 @@ pub fn run(prog: &Program, st: &mut State, code: &Code, base: usize) -> Step {
                     pc = to as usize;
                 }
             }
-            Ins::Ret { src } => return Ok(read(code, &st.stack, base, src)),
+            Ins::Ret { src } => return Ok(read(&st.stack, base, src)),
         }
     }
 }
@@ -59,7 +64,7 @@ pub fn run(prog: &Program, st: &mut State, code: &Code, base: usize) -> Step {
 /// A binary operation: the words' inline fast path, or the row's own body on the operands.
 #[inline]
 fn operate(code: &Code, st: &mut State, base: usize, op: Binary, row: u16, a: Opnd, b: Opnd) -> Result<Boxed, Flow> {
-    let (x, y) = (read(code, &st.stack, base, a), read(code, &st.stack, base, b));
+    let (x, y) = (read(&st.stack, base, a), read(&st.stack, base, b));
     match binary(op, x, y) {
         Some(v) => Ok(v),
         None => word(code, &mut st.heap, row, &[x, y]),
@@ -73,12 +78,12 @@ fn word(code: &Code, heap: &mut Heap, row: u16, values: &[Boxed]) -> Result<Boxe
 /// A hot heap row's instruction: the row runs on its operands, read in place, and its result is
 /// stored in the destination slot.
 #[inline]
-fn heap_ins(code: &Code, st: &mut State, base: usize, ins: Ins) -> Result<(), Flow> {
+fn heap_ins(st: &mut State, base: usize, ins: Ins) -> Result<(), Flow> {
     let (v, dst) = match ins {
-        Ins::Heap1 { row, dst, a } => (row.call(&mut st.heap, &[read(code, &st.stack, base, a)]), dst),
-        Ins::Heap2 { row, dst, a, b } => (row.call(&mut st.heap, &[read(code, &st.stack, base, a), read(code, &st.stack, base, b)]), dst),
+        Ins::Heap1 { row, dst, a } => (row.call(&mut st.heap, &[read(&st.stack, base, a)]), dst),
+        Ins::Heap2 { row, dst, a, b } => (row.call(&mut st.heap, &[read(&st.stack, base, a), read(&st.stack, base, b)]), dst),
         Ins::Heap3 { row, dst, a, b, c } => {
-            let args = [read(code, &st.stack, base, a), read(code, &st.stack, base, b), read(code, &st.stack, base, c)];
+            let args = [read(&st.stack, base, a), read(&st.stack, base, b), read(&st.stack, base, c)];
             (row.call(&mut st.heap, &args), dst)
         }
         _ => unreachable!("heap_ins takes a heap row"),
@@ -92,7 +97,7 @@ fn heap_ins(code: &Code, st: &mut State, base: usize, ins: Ins) -> Result<(), Fl
 fn row_call(code: &Code, st: &mut State, base: usize, row: u16, at: u32, n: u16) -> Result<Boxed, Flow> {
     let start = st.stack.len();
     for &a in arguments(code, at, n) {
-        let v = read(code, &st.stack, base, a);
+        let v = read(&st.stack, base, a);
         st.stack.push(v);
     }
     let result = word(code, &mut st.heap, row, &st.stack[start..]);
@@ -104,7 +109,7 @@ fn row_call(code: &Code, st: &mut State, base: usize, row: u16, at: u32, n: u16)
 fn call(prog: &Program, code: &Code, st: &mut State, base: usize, func: u32, at: u32, n: u16) -> Result<Boxed, Flow> {
     let start = st.stack.len();
     for &a in arguments(code, at, n) {
-        let v = read(code, &st.stack, base, a);
+        let v = read(&st.stack, base, a);
         st.stack.push(v);
     }
     invoke(prog, st, Callee::Func(func), start)
@@ -112,7 +117,7 @@ fn call(prog: &Program, code: &Code, st: &mut State, base: usize, func: u32, at:
 
 /// The tail call's exit: the trampoline pushes the arguments after this frame is gone.
 fn tail(code: &Code, stack: &[Boxed], base: usize, func: u32, at: u32, n: u16) -> Flow {
-    let values: Args = arguments(code, at, n).iter().map(|&a| read(code, stack, base, a)).collect();
+    let values: Args = arguments(code, at, n).iter().map(|&a| read(stack, base, a)).collect();
     Box::new(Exit::Tail(Callee::Func(func), values))
 }
 

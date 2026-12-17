@@ -4,7 +4,8 @@
 //! Every value lives in a frame slot: variables take the slots of their bindings (numbered as in
 //! `compile::Scope`), and temporaries take the slots above them until their use ends. So the
 //! collector's roots are the stack, as for the closures, and a call's arguments are pushed above
-//! the frame. An operand is a slot, or a constant of the function's pool (`CONST_BIT` set). A
+//! the frame. A constant of the function's pool is copied into its own slot above the temporaries
+//! when the function is entered, so an operand is always a slot: reading one is a plain index. A
 //! function that contains a form not covered here is printed as closures only (`emit::compile`
 //! refuses it), so every program still runs.
 
@@ -22,7 +23,8 @@ use crate::residual::row::{Binary, HeapRow};
 
 /// A frame slot.
 pub type Reg = u16;
-/// A slot, or with `CONST_BIT` set, an index into the function's constant pool.
+/// A slot of the frame. While a function is printed, a constant of its pool is marked by
+/// `CONST_BIT` in its operand; `emit::compile` moves each into its slot.
 pub type Opnd = u16;
 const CONST_BIT: Opnd = 0x8000;
 
@@ -53,12 +55,14 @@ pub enum Ins {
 const INS_BYTES: usize = 16;
 const _: () = assert!(std::mem::size_of::<Ins>() <= INS_BYTES);
 
-/// A compiled function: its code, the argument operands of its calls, its constant pool, the
-/// word bodies of the rows it calls, and its frame's size.
+/// A compiled function: its code, the argument operands of its calls, its constant pool (copied
+/// into the frame from slot `konst` on entry), the word bodies of the rows it calls, and its
+/// frame's size.
 pub struct Code {
     pub ins: Box<[Ins]>,
     pub args: Box<[Opnd]>,
     pub consts: Box<[Boxed]>,
+    pub konst: Reg,
     pub rows: Box<[WordFn]>,
     pub slots: usize,
 }
