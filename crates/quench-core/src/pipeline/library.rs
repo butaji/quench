@@ -26,6 +26,7 @@ use crate::kernel::{Fault, Machine};
 use crate::read;
 use crate::residual;
 use crate::term::{NodeRef, T};
+use crate::trace::Phases;
 
 const LIBRARY: &str = "library";
 const FORMAT: &str = "library-1";
@@ -136,7 +137,7 @@ fn build(warm: &dyn Fn(&mut Machine) -> Result<T, String>, path: &Path) -> Optio
     let installs = residual::transfer(&mut scratch, &mut Heap::new());
     let term = warm(&mut scratch).ok()?;
     let nil = scratch.store.nil;
-    super::specialize(&mut scratch, term, installs, nil).ok()?;
+    super::specialize(&mut scratch, term, installs, nil, &Phases::start()).ok()?;
     let text = artifact_text(&mut scratch)?;
     write_atomically(path, text.as_bytes()).ok()
 }

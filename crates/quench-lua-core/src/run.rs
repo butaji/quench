@@ -19,7 +19,7 @@ pub fn run_chunk(m: &mut Machine, chunk: &Block, script: &str, args: &[String], 
         clock.mark("lower", m.store.live());
         return run_words(m, term, clock);
     }
-    let term = if std::env::var_os("QUENCH_CORE_PE").is_some() { pipeline::specialize(m, term, m.store.nil, m.store.nil)? } else { term };
+    let term = if std::env::var_os("QUENCH_CORE_PE").is_some() { pipeline::specialize(m, term, m.store.nil, m.store.nil, &Phases::start())? } else { term };
     let result = eval::eval(m, term).map_err(|f| fault_message(m, f))?;
     match escaped_error(m, result) {
         None => Ok(()),

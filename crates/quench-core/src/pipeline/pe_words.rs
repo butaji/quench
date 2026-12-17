@@ -13,6 +13,7 @@ use crate::kernel::Machine;
 use crate::residual::exec::{Callee, Exit, Step, invoke, run_main};
 use crate::residual::{self, Program, State};
 use crate::term::{NodeRef, Sym, T};
+use crate::trace::Phases;
 
 /// The DSL entry: `(pe-program-with e installs library)`, the first projection.
 const ENTRY: &str = "pe-program-with";
@@ -23,21 +24,30 @@ const PARAMS: [&str; 3] = ["e", "installs", "library"];
 
 /// The residual of `e` with the installs it needs and the library seeded, computed on words.
 /// Equal to `pipeline::specialize` on the term path.
-pub fn specialize(m: &mut Machine, e: T, installs: T, library: T) -> Result<T, String> {
+pub fn specialize(m: &mut Machine, e: T, installs: T, library: T, clock: &Phases, keep: bool) -> Result<T, String> {
     let mut pe = Heap::new();
     residual::transfer(m, &mut pe);
     fill_globals(m, &mut pe);
+    clock.mark("spec.setup", m.store.live());
     let program = print(m, &mut pe)?;
+    clock.mark("spec.compile", m.store.live());
     let mut st = State::new(pe);
     // The arguments are made after `run_main`, which may collect: a word held in a Rust local
     // across a call is not a root.
     let entry = value(run_main(&program, &mut st))?;
+    clock.mark("spec.init", m.store.live());
     let args = [e, installs, library].map(|t| st.heap.from_term(&m.store, t));
+    clock.mark("spec.args", m.store.live());
     let start = st.stack.len();
     st.stack.extend_from_slice(&args);
     let result = value(invoke(&program, &mut st, Callee::Value(entry), start))?;
+    clock.mark("spec.pe", m.store.live());
     let code = st.heap.to_term(result, &mut m.store);
-    export(m, &st.heap);
+    clock.mark("spec.to_term", m.store.live());
+    if keep {
+        export(m, &st.heap);
+        clock.mark("spec.export", m.store.live());
+    }
     Ok(code)
 }
 
@@ -136,12 +146,13 @@ mod tests {
     use crate::pipeline::specialize_terms;
     use crate::read;
     use crate::term::T;
+    use crate::trace::Phases;
 
     /// The residual of `src`'s main form on the term path and on words, as text. Each path has a
     /// machine of its own: the gensym counter is state, and both start from the same boot.
     fn residuals(src: &str) -> (String, String) {
         let terms = residual_on(src, |m, main, nil| specialize_terms(m, main, nil, nil));
-        let words = residual_on(src, |m, main, nil| super::specialize(m, main, nil, nil));
+        let words = residual_on(src, |m, main, nil| super::specialize(m, main, nil, nil, &Phases::start(), true));
         (terms, words)
     }
 
