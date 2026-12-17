@@ -73,25 +73,34 @@ def measure(cmd, inputs, opts, n):
 
     cold = median(run(0).seconds for _ in range(opts.runs))
     peak = median(run(1, True).peak for _ in range(opts.runs))
-    totals = []
-    for args, expected in inputs:
-        with fresh_environment() as env:
-            trace = callgrind.profile(cmd + args, check=True, aslr_off=False, env=env)
-        verify(cmd, trace.stdout, expected)
-        totals.append(trace.ir)
+    totals = instruction_totals(cmd, inputs, no_jit=True)
     return dict(ir=callgrind.per_iter(totals[1], totals[0], n), n=n, startup=1000*cold,
                 rss=peak, totals=totals)
 
 
+def instruction_totals(cmd, inputs, *, no_jit):
+    totals = []
+    for args, expected in inputs:
+        with fresh_environment(no_jit) as env:
+            trace = callgrind.profile(cmd + args, check=True, aslr_off=False, env=env)
+        verify(cmd, trace.stdout, expected)
+        totals.append(trace.ir)
+    return totals
+
+
 def workload(opts, name, source, tail):
-    inputs = []
     # Keep nested cases within the standard runner's work budget.
     count = min(opts.n, int(CASES[name][1][0])) if source.name == "kernel" else opts.n
-    for n in (0, count):
+    return count, checked_inputs(name, source, tail, (0, count))
+
+
+def checked_inputs(name, source, tail, sizes):
+    inputs = []
+    for n in sizes:
         args = [str(n+1), "1"] if name == "counted_step" else [str(n), *tail]
         expected = subprocess.check_output(["lua5.4", str(source.with_suffix(".lua")), *args], text=True)
         inputs.append((args, expected))
-    return count, inputs
+    return inputs
 
 
 def guest_inputs(runtime, tail, inputs):
@@ -160,6 +169,24 @@ def timed_samples(commands, inputs, runs, no_jit):
     return [tuple(map(median, engine)) for engine in samples]
 
 
+def instruction_board(opts, names, fixtures, work, image):
+    """A diagnostic slope over explicit sizes. Check tier stability before interpreting it."""
+    low, high = opts.ir_window
+    with opts.out.open("w", newline="") as out:
+        writer = csv.writer(out, lineterminator="\n")
+        writer.writerow(["primitive", "guest", "low", "high", "ir_low", "ir_high",
+                         "ir_per_round", "sha256"])
+        for name in names:
+            source, tail = fixtures[name]
+            inputs = checked_inputs(name, source, tail, opts.ir_window)
+            for guest, cmds, cases in default_guests(opts, source, work, inputs):
+                before, after = instruction_totals(cmds[0], cases, no_jit=False)
+                image.check()
+                writer.writerow([name, guest, low, high, before, after,
+                                 callgrind.per_iter(after, before, high - low), image.sha256])
+                out.flush()
+
+
 def timing_board(opts, names, fixtures, work, image):
     """One row per guest and rival. A missing measurement cannot pass a gate."""
     with opts.out.open("w", newline="") as out:
@@ -196,6 +223,8 @@ def main():
                       help="time quench --no-jit against no-JIT rivals and write CSV")
     mode.add_argument("--default-cli", action="store_true",
                       help="use a default-mode quench CLI and write a CSV of fresh-process ratios")
+    parser.add_argument("--ir-window", nargs=2, type=int, metavar=("LOW", "HIGH"),
+                        help="with --default-cli, report checked Quench Callgrind slopes instead of timings")
     parser.add_argument("--qjs", default="qjs")
     parser.add_argument("--n", type=int, default=20000)
     parser.add_argument("--runs", type=int, default=5)
@@ -204,6 +233,9 @@ def main():
     selection.add_argument("--sieve-step", action="store_true", help="profile only the active Sieve primitive")
     parser.add_argument("--out", type=Path, required=True)
     opts = parser.parse_args()
+    if opts.ir_window:
+        if not opts.default_cli or not 0 <= opts.ir_window[0] < opts.ir_window[1]:
+            parser.error("--ir-window requires --default-cli and 0 <= LOW < HIGH")
     if opts.sieve_step:
         opts.benches = LUA["active_sieve_step"]()
         if not opts.benches:
@@ -219,6 +251,8 @@ def main():
     image.require_combined_cli(no_jit=not opts.default_cli)
     with tempfile.TemporaryDirectory() as temp:
         proc.launcher(temp)
+        if opts.ir_window:
+            return instruction_board(opts, names, fixtures, Path(temp), image)
         if opts.default_cli or opts.no_jit_timing:
             return timing_board(opts, names, fixtures, Path(temp), image)
         report = dict(binary=image.path, mode="no-jit", sha256=image.sha256, n=opts.n, runs=opts.runs, primitives={})
