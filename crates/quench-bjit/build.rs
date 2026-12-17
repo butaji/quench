@@ -312,6 +312,7 @@ fn only_equal_bounded_indexed_batches_pair() {
 /// Each generated file is written and bound to its family in the same pass.
 /// Only the fixed shard's empty includes are needed before discovery.
 fn project_shards(
+    target: StencilTarget,
     out: &Path,
     parts: &[Part<'_>],
     inputs: &BTreeMap<Family, cache::Inputs>,
@@ -322,10 +323,13 @@ fn project_shards(
     let mut rows = String::new();
     for (shard, part) in parts.iter().enumerate() {
         rows.clear();
-        for (unit, members) in part.body.iter().enumerate() {
+        let layout = UnitLayout::of(target, part.needs.family);
+        let limit = layout.limit().unwrap_or(usize::MAX);
+        let units = part.body.iter().flat_map(|members| members.chunks(limit));
+        for (unit, members) in units.enumerate() {
             writeln!(rows, "mod unit_{unit} {{\nuse super::*;").unwrap();
             let mut source = quench_stencil_key::RowSource(&mut rows);
-            for member in *members {
+            for member in members {
                 member.body.emit(&mut source, &mut aliases);
             }
             rows.push_str("}\n");
@@ -341,7 +345,8 @@ fn project_shards(
             }
             digest.field(Path::new(name), &quench_stencil_key::RowSource::tokens(source));
         }
-        plans.push(ShardPlan { body: digest, needs: part.needs });
+        let body = Source { inputs: digest, layout };
+        plans.push(ShardPlan { body, needs: part.needs });
     }
     (plans, aliases)
 }
@@ -360,7 +365,7 @@ fn plan_shards(out: &Path, target: StencilTarget) -> (deps::Linked, Vec<ShardPla
     let linked = deps::build(out, base_args(target.arch()), &mut files);
     let inputs = family_inputs(out, &parts, &linked, &mut files);
     files.save(out);
-    let (plans, aliases) = project_shards(out, &parts, &inputs);
+    let (plans, aliases) = project_shards(target, out, &parts, &inputs);
     (linked, plans, aliases)
 }
 

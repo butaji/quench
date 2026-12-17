@@ -2,6 +2,32 @@ use super::*;
 
 const ELF: StencilTarget = StencilTarget::Elf(Arch::X86_64);
 
+fn fixed_source() -> Source {
+    Source { inputs: cache::Inputs::new(), layout: UnitLayout::Original }
+}
+
+#[test]
+fn numeric_layout_excludes_mixed_steps_and_keys_the_object() {
+    use library::*;
+    let add = Family::number(ADD);
+    let layout = UnitLayout::of(ELF, add.join(Family::number(MOVE)));
+    assert_eq!(layout, UnitLayout::Numeric);
+    assert_eq!(layout.backend(4), Some("--jobs-backend=1"));
+    for other in [Family::heap(FIELD_ROW), Family::heap(TYPED_INDEX_ROW)] {
+        assert_eq!(UnitLayout::of(ELF, add.join(other)), UnitLayout::Original);
+    }
+    assert_eq!(UnitLayout::of(StencilTarget::MachOArm64, add), UnitLayout::Original);
+    let base = deps::Inputs::standalone(Vec::new());
+    let keys = |layout| {
+        let source = Source { layout, ..fixed_source() };
+        let (stamp, invocation) = base.specialize(&source, &[]);
+        (stamp, invocation.object(""))
+    };
+    let (stamp, object) = keys(layout);
+    assert_ne!(stamp, keys(UnitLayout::Original).0);
+    assert_ne!(object, keys(UnitLayout::Original).1);
+}
+
 #[test]
 fn only_x86_elf_steps_share_function_sections() {
     let steps = Family::number(library::ADD).join(Family::heap(library::FIELD_ROW));
@@ -19,7 +45,7 @@ fn only_x86_elf_steps_share_function_sections() {
 #[test]
 fn shard_identity_binds_effective_flags_and_cpu() {
     let plan = ShardPlan {
-        body: cache::Inputs::new(),
+        body: fixed_source(),
         needs: Needs::FIXED,
     };
     let keys = |flags: &str, cpu| {
@@ -47,7 +73,7 @@ fn shard_identity_binds_effective_flags_and_cpu() {
 #[test]
 fn shared_plan_requires_intact_matching_stamps() {
     let plan = ShardPlan {
-        body: cache::Inputs::new(),
+        body: fixed_source(),
         needs: Needs::FIXED,
     };
     let base = deps::Inputs::standalone(Vec::new());
@@ -77,7 +103,7 @@ fn shared_plan_requires_intact_matching_stamps() {
 #[test]
 fn recent_plan_checks_every_stamp_before_reusing_matching_jobs() {
     let plan = ShardPlan {
-        body: cache::Inputs::new(),
+        body: fixed_source(),
         needs: Needs::FIXED,
     };
     let base = deps::Inputs::standalone(Vec::new());
@@ -104,7 +130,7 @@ fn recent_plan_fills_a_miss_and_preserves_local_rollback() {
     let dir = env::temp_dir().join(format!("quench-recent-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let plan = ShardPlan {
-        body: cache::Inputs::new(),
+        body: fixed_source(),
         needs: Needs::FIXED,
     };
     let base = deps::Inputs::standalone(Vec::new());
@@ -149,7 +175,7 @@ fn workers_publish_in_plan_order_and_retain_only_live_keys() {
 
 #[test]
 fn fingerprints_follow_swapped_jobs_and_a_shorter_recent_plan() {
-    let plan = ShardPlan { body: cache::Inputs::new(), needs: Needs::FIXED };
+    let plan = ShardPlan { body: fixed_source(), needs: Needs::FIXED };
     let base = deps::Inputs::standalone(Vec::new());
     let mut jobs = VARIANTS.map(|(_, cpu)| shard_job(Path::new("."), FIXED_ROWS_SHARD, &plan, ELF, cpu, &base));
     let [a, b] = jobs.each_ref().map(|job| job.fingerprint.clone());

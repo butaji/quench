@@ -47,6 +47,11 @@ macro_rules! dependencies {
                 })
             }
 
+            /// A single heap step in a fused row requires the original LLVM unit.
+            pub(super) fn numeric_only(self) -> bool {
+                matches!(self, Self::Js(m) if m.has(Module::Numeric) $(&& !m.has(Module::$root))+)
+            }
+
             pub(super) fn numeric_leaf(path: &std::path::Path) -> bool {
                 $(path.ends_with(concat!("stencils/", $path)))||+
             }

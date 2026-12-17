@@ -60,11 +60,32 @@ impl TruthRule {
     }
 }
 
-/// A falsy immediate can enter the comparison set only with a zero low word.
-const fn falsy_upper(value: crate::Value) -> u64 {
-    let bits = value.to_bits();
-    assert!(bits as u32 == 0);
-    bits >> u32::BITS
+/// Two falsy immediates whose upper words are a power of two apart.
+/// Only the offsets zero and that single bit can pass the masked test.
+struct FalsyPair {
+    base: u64,
+    mask: u64,
+}
+
+impl FalsyPair {
+    const fn new(first: crate::Value, second: crate::Value) -> Self {
+        let (a, b) = (first.to_bits(), second.to_bits());
+        assert!(a as u32 == 0 && b as u32 == 0);
+        let base = a >> u32::BITS;
+        let distance = (b >> u32::BITS) - base;
+        assert!(distance.is_power_of_two());
+        Self {
+            base,
+            mask: !distance,
+        }
+    }
+
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    fn contains<S: Stage>(&self, stage: &mut S, upper: S::Word) -> S::Cond {
+        let offset = stage.add_imm(upper, self.base.wrapping_neg());
+        let rest = stage.and_imm(offset, self.mask);
+        stage.eq_imm(rest, 0u32)
+    }
 }
 
 /// Truthiness under `TruthRule::NullishOrFalse`: true iff `bits` is none of `null`, `undefined`,
@@ -84,16 +105,23 @@ pub fn nullish_or_false_truthy<S: Stage>(stage: &mut S, bits: S::Word) -> S::Con
         |stage| stage.constant(TRUTHY),
         #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
+            use crate::Value;
+            const NIL_OR_FALSE: FalsyPair = FalsyPair::new(Value::UNDEFINED, Value::FALSE);
+            const NULL_OR_DELETED: FalsyPair = FalsyPair::new(Value::NULL, Value::DELETED);
+
             let upper = stage.shr_imm(bits, u64::from(u32::BITS));
-            let null = stage.eq_imm(upper, const { falsy_upper(crate::Value::NULL) });
-            let undefined = stage.eq_imm(upper, const { falsy_upper(crate::Value::UNDEFINED) });
-            let deleted = stage.eq_imm(upper, const { falsy_upper(crate::Value::DELETED) });
-            let false_word = stage.eq_imm(upper, const { falsy_upper(crate::Value::FALSE) });
-            let nullish = stage.any(null, undefined);
-            let absent = stage.any(deleted, false_word);
-            let falsy = stage.any(nullish, absent);
-            let truthy = stage.not(falsy);
-            truth_state(stage, truthy, FALSY)
+            let nil_or_false = NIL_OR_FALSE.contains(stage, upper);
+            stage.choose(
+                nil_or_false,
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
+                |stage| stage.constant(FALSY),
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
+                |stage| {
+                    let other = NULL_OR_DELETED.contains(stage, upper);
+                    let truthy = stage.not(other);
+                    truth_state(stage, truthy, FALSY)
+                },
+            )
         },
     );
     stage.eq_imm(state, TRUTHY)
