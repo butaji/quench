@@ -48,11 +48,24 @@ fn match_at(rows: &[Decoded], at: usize, facts: &Block) -> Option<(&'static [usi
     let producer = rows.get(at)?;
     let consumer = rows.get(at + 1)?;
     let candidates = supernodes::candidates([key_of(producer)?, key_of(consumer)?]);
-    if candidates.is_empty() || producer.target.is_some() || facts.targets.contains(at + 1) {
+    if candidates.is_empty() {
+        return None;
+    }
+    dying_operand(producer, consumer, at, facts).map(|fed| (candidates, fed))
+}
+
+/// Only a single-use intermediate on an uninterrupted edge can disappear.
+fn dying_operand(
+    producer: &Decoded,
+    consumer: &Decoded,
+    at: usize,
+    facts: &Block,
+) -> Option<Operand> {
+    if producer.target.is_some() || facts.targets.contains(at + 1) {
         return None;
     }
     let fed = fed_operand(producer, consumer)?;
-    (facts.dead_after)(at + 1, producer.dst?).then_some((candidates, fed))
+    (facts.dead_after)(at + 1, producer.dst?).then_some(fed)
 }
 
 /// Whether `web` is live at none of `successors`.
@@ -174,6 +187,40 @@ fn caller_run(layout: &Layout, at: usize, len: usize) -> bool {
     (0..len).all(|k| layout.origins.get(at + k) == Some(&Origin::Caller(first + k as u32)))
 }
 
+/// A bound index already reads its backing from the entry. The field
+/// feeding its receiver is needed only for recovery if it dies here.
+/// Keep the no-resume proof at the index and replay both rows on a miss.
+fn elide_receiver(
+    layout: &Layout,
+    decoded: &[Decoded],
+    singles: &mut [Planned],
+    facts: &Block,
+    at: usize,
+) -> bool {
+    let [first, second] = [&singles[at], &singles[at + 1]];
+    if !matches!(second.node, Some(Node::Heap((code, true, ..))) if code == Heap::Index.code())
+        || !matches!(first.node, Some(Node::Heap((code, false, ..))) if code == Heap::Field.code())
+        || !layout.relies.contains(at + 1)
+        || !caller_run(layout, at, 2)
+        || !is_bare_row(first)
+        || !is_bare_row(second)
+        || first.branch.is_some()
+        || second.branch.is_some()
+        || dying_operand(&decoded[at], &decoded[at + 1], at, facts) != Some(Operand::A)
+    {
+        return false;
+    }
+    let [HoleKind::Pc(exit)] = singles[at + 1].exits.as_mut_slice() else {
+        return false;
+    };
+    if *exit != (at + 1) as u32 {
+        return false;
+    }
+    *exit = at as u32;
+    singles[at] = skipped();
+    true
+}
+
 /// The tile starting at row `at`.
 fn tile_at(
     layout: &Layout,
@@ -201,13 +248,9 @@ fn tile_at(
     })
 }
 
-/// The plan of every row of the program, one entry per row: a tile at its first row, `skipped` rows
-/// after it, a single row's plan elsewhere. `singles` are the rows' plans on their own.
-pub fn tiled(
-    layout: &Layout,
-    decoded: &[Decoded],
-    mut singles: Vec<Planned>,
-) -> Vec<Planned> {
+/// One plan per row. A tile keeps the first entry for recovery. An elided
+/// receiver emits no code there and keeps the original consumer in place.
+pub fn tiled(layout: &Layout, decoded: &[Decoded], mut singles: Vec<Planned>) -> Vec<Planned> {
     let targets = branch_targets(layout, decoded);
     let dead = |k: usize, web: Register| dead_after(layout, decoded, k, web);
     let facts = Block {
@@ -216,7 +259,9 @@ pub fn tiled(
     };
     let mut at = 0;
     while at + NODES <= decoded.len() {
-        if let Some(tile) = tile_at(layout, decoded, &singles, &facts, at) {
+        if elide_receiver(layout, decoded, &mut singles, &facts, at) {
+            at += 2;
+        } else if let Some(tile) = tile_at(layout, decoded, &singles, &facts, at) {
             singles[at] = tile;
             singles[at + 1..at + NODES].fill_with(skipped);
             at += NODES;
@@ -226,4 +271,3 @@ pub fn tiled(
     }
     singles
 }
-
