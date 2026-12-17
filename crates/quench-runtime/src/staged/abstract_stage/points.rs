@@ -34,6 +34,8 @@ enum Form {
     Record(Option<i64>, FieldSet),
     Table(Table),
     Ascii,
+    /// A guest float, even when its numerical value is integral.
+    Float,
     String(TextId),
     Strings(TextSet),
 }
@@ -46,6 +48,7 @@ pub struct Points {
 }
 
 impl Points {
+    pub(in crate::staged) const FLOAT: Self = Self { set: NO_SITES, form: Form::Float };
     pub const ASCII: Self = Self { set: NO_SITES, form: Form::Ascii };
     pub const NONE: Self = Self {
         set: NO_SITES,
@@ -409,6 +412,12 @@ impl AbstractValue {
             reals: Reals::ANY,
             ints: IntRange::FULL,
         }
+    }
+
+    /// A guest float proven at a value edge or by a row's result contract.
+    /// A widened integer in a binary64 home must never acquire this proof.
+    pub(in crate::staged) fn as_guest_float(self) -> Self {
+        Self { points: Points::FLOAT, ..self }
     }
 
     /// A binary64 word of the Numbers `reals`: its bits where it is one Number.

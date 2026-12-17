@@ -185,6 +185,35 @@ impl Vm {
         self.alloc_function_in(FunctionRecord::new(object, FunctionKind::Native(kind), env), realm)
     }
 
+    /// `native_in` named `name`: a native whose length is known is built with its final
+    /// `length`, `name` layout in one step, as a method row's function is
+    /// (`prepare_native_method`), not given `name` by a second shape transition and storage move.
+    pub(in crate::vm) fn named_native_in(
+        &mut self,
+        kind: Native,
+        env: Value,
+        realm: Option<Value>,
+        name: &str,
+    ) -> Result<Value, JsError> {
+        let built = match (realm, native_length(kind)) {
+            (Some(realm), Some(length)) => {
+                let atom = self.intern_atom(name);
+                Some(self.native_with_info(kind, env, realm, length, Some(atom)))
+            }
+            (None, Some(length)) if self.native.table.get(kind).is_none() => {
+                let atom = self.intern_atom(name);
+                Some(self.create_builtin(kind, None, Some((atom, length))))
+            }
+            _ => None,
+        };
+        if let Some(function) = built {
+            return Ok(function);
+        }
+        let function = self.native_in(kind, env, realm);
+        self.set_builtin_function_name(function, name)?;
+        Ok(function)
+    }
+
     /// Defines `function`'s `length` as a native function's: read-only, not enumerable.
     pub(in crate::vm) fn define_native_length(&mut self, function: Value, length: f64) {
         let atom = self.atom.length;

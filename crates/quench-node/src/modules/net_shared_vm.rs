@@ -5,6 +5,7 @@ use crate::{
     modules::js::{node_host, node_state},
 };
 use crate::handle_table::HandleTable;
+use quench_stack::lazy::{Compute, Lazy};
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
 use std::collections::VecDeque;
 use std::io::{Read, Write};
@@ -19,6 +20,7 @@ pub(crate) mod transport_poll;
 /// The bytes one socket read takes per turn: libuv's 64 KiB read buffer (`uv__read`), so a
 /// stream reaches Node's throughput rather than four times as many turns.
 const TCP_READ_CHUNK: usize = 64 * 1024;
+type ReadBuffer = Lazy<Compute<Box<[u8]>>>;
 const TCP_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 mod connection_poll;
@@ -55,9 +57,8 @@ pub(crate) use types::*;
 pub(crate) struct Transport {
     endpoints: HandleTable<Endpoint>,
     closing_sockets: VecDeque<(CloseTarget, ClosingSocket)>,
-    /// Where socket reads land before their bytes are copied out (`poll_sockets`), zeroed
-    /// once: a fresh one zeroed its `TCP_READ_CHUNK` bytes at every poll.
-    read_buffer: Box<[u8]>,
+    /// Scratch shared by all sockets, materialized on the first attempted read.
+    read_buffer: ReadBuffer,
     pending_events: VecDeque<TransportEvent>,
 }
 
@@ -66,7 +67,7 @@ impl Transport {
         Self {
             endpoints: HandleTable::new(),
             closing_sockets: VecDeque::new(),
-            read_buffer: vec![0; TCP_READ_CHUNK].into_boxed_slice(),
+            read_buffer: Lazy::computed(|| vec![0; TCP_READ_CHUNK].into_boxed_slice()),
             pending_events: VecDeque::new(),
         }
     }
@@ -146,6 +147,40 @@ crate::host::startup_snapshot::snap_fields!(Transport {
 mod tests {
     use super::Transport;
     use std::time::{Duration, Instant};
+
+    #[cfg(unix)]
+    #[test]
+    fn socket_reads_demand_one_shared_buffer() {
+        use super::{DeliveryPhase, Endpoint, RawStream, ReadDemand, SharedSocket, SocketStream};
+        use std::io::Write;
+        use std::os::unix::net::UnixStream;
+
+        let mut transport = Transport::new();
+        let (mut sender, receiver) = UnixStream::pair().unwrap();
+        receiver.set_nonblocking(true).unwrap();
+        let stream = SocketStream::Plain(RawStream::Local(receiver));
+        let mut socket = SharedSocket::new(stream, ReadDemand::Idle, true);
+        socket.delivery = DeliveryPhase::Delivered;
+        let id = transport.insert_endpoint(Endpoint::Socket(socket)).unwrap();
+        sender.write_all(b"a").unwrap();
+        assert!(super::poll(&mut transport).is_empty());
+        assert!(transport.read_buffer.peek().is_none());
+
+        transport.socket_mut(id).unwrap().read_demand = ReadDemand::Active;
+        let first = super::poll(&mut transport);
+        let buffer = transport.read_buffer.peek().unwrap();
+        assert_eq!(buffer.len(), super::TCP_READ_CHUNK);
+        let address = buffer.as_ptr();
+        transport.socket_mut(id).unwrap().delivery = DeliveryPhase::Delivered;
+        sender.write_all(b"b").unwrap();
+        let second = super::poll(&mut transport);
+        assert_eq!(transport.read_buffer.peek().unwrap().as_ptr(), address);
+        for (events, expected) in [(first, b"a"), (second, b"b")] {
+            assert!(matches!(events.as_slice(),
+                [super::TransportEvent::Data { socket, bytes }]
+                    if *socket == id && bytes.as_slice() == expected));
+        }
+    }
 
     #[test]
     fn quiescence_keeps_unreferenced_owners_and_close_completions() {

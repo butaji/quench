@@ -25,13 +25,12 @@ const ARRAY_CONSTRUCTOR_LENGTH: f64 = 1.0;
 
 impl Vm {
     pub(super) fn install_array(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
-        let array = self.native_value(Native::Array);
+        let array = self.named_native_in(Native::Array, Value::NULL, None, "Array")?;
         self.proto.array = self.heap.alloc_array_of(self.proto.object, &[]);
         self.realm
             .intrinsics
             .builtin_prototypes
             .insert((self.realm.globals, Native::Array), self.proto.array);
-        self.set_builtin_function_name(array, "Array")?;
         self.install_native_rows(program, self.proto.array, Holder::ArrayPrototype)?;
         self.set_builtin_named(program, self.proto.array, "constructor", Native::Array)?;
         self.set_builtin_value_named(array, "length", Value::number(ARRAY_CONSTRUCTOR_LENGTH))?;
@@ -48,12 +47,11 @@ impl Vm {
         global: Value,
         prototype: Value,
     ) -> Result<(), JsError> {
-        let array = self.native_in(Native::Array, global, Some(global));
+        let array = self.named_native_in(Native::Array, global, Some(global), "Array")?;
         self.realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Array), prototype);
-        self.set_builtin_function_name(array, "Array")?;
         self.set_builtin_value_named(array, "prototype", prototype)?;
         self.set_builtin_value_named(prototype, "constructor", array)?;
         self.set_builtin_value_named(array, "length", Value::number(ARRAY_CONSTRUCTOR_LENGTH))?;

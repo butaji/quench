@@ -84,7 +84,7 @@ pub(super) fn number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
 
 /// An `Exact` row over a frame of plain Number words. Lua's float rules decide it without an int32 path and
 /// without a tagged fact: a division (`/`) is always a float, whatever its operands, and any other operation is
-/// one where an operand is a float constant. Where neither holds the integer subtype is undecided, so `None`.
+/// one where an operand is a proven float. Where neither holds the integer subtype is undecided, so `None`.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 fn exact_untagged<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
@@ -94,15 +94,18 @@ fn exact_untagged<S: NumericStage, F: ArithFrame<S>>(
     operation: NumberArithmetic,
 ) -> Option<S::Word> {
     let always_float = matches!(operation, NumberArithmetic::Divide);
-    if !always_float && !float_constant::<S, F>(frame, left) && !float_constant::<S, F>(frame, right) {
+    if !always_float && !float_input::<S, F>(frame, left) && !float_input::<S, F>(frame, right) {
         return None;
     }
     float_into(stage, frame, destination, (left, right), operation, ArithmeticMode::Exact)
 }
 
-/// Whether `operand` is a Lua float constant: a double word the constant table holds, which no int32 names.
+/// Whether `operand` is a proven guest float. A binary64 home alone can also hold widened integers.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-fn float_constant<S: Stage, F: ArithFrame<S>>(frame: &mut F, operand: Operand) -> bool {
+fn float_input<S: Stage, F: ArithFrame<S>>(frame: &mut F, operand: Operand) -> bool {
+    if let Some(register) = operand.register_index() {
+        return frame.guest_float(register);
+    }
     <F as ArithFrame<S>>::constant_operand(frame, operand).is_some_and(|value| quench_edge::is_double(value.to_bits()))
 }
 
@@ -231,6 +234,7 @@ fn float_into<S: NumericStage, F: ArithFrame<S>>(
         .filter(|_| mode == ArithmeticMode::Exact)
     {
         Some(fact) => (stage.box_float(Float64::of_row(result)), fact),
+        None if mode == ArithmeticMode::Exact => (frame.float_result(result), frame.number_fact()),
         None => (result, frame.number_fact()),
     };
     frame.write(stage, destination, word, fact);

@@ -1,0 +1,11 @@
+(module
+  (memory 1)
+  (func $make (param $key i32) (result i32)
+    (i32.store (i32.const 4) (local.get $key))
+    (i32.const 4))
+  (func (export "reduce") (param $present i32) (result i32)
+    (local $entry i32)
+    (i32.store (i32.const 8) (select (i32.const 26) (i32.const 33) (local.get $present)))
+    (local.set $entry (call $make (select (i32.const 8) (i32.const 0) (local.get $present))))
+    (select (i32.load (i32.const 8)) (i32.const 24)
+      (i32.eq (i32.load (local.get $entry)) (i32.const 8)))))

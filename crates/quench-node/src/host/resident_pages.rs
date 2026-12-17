@@ -17,7 +17,7 @@ mod phase;
 mod residency;
 
 pub use compile::{at_native_compilation, at_phase_end, NativeCompilation};
-pub use phase::COMPILED_ENTRY_SYMBOL;
+pub use phase::{quench_pages_registered, COMPILED_ENTRY_SYMBOL};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use image::map_touched_pages_only;
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]

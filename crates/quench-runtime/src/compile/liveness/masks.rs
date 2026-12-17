@@ -118,13 +118,14 @@ impl RegisterMasks {
                     .collect(),
             )
         } else if u32::from(function.registers) <= u128::BITS {
-            // Solved at two words, a quarter of a set's work per transfer.
-            Self::new(
-                live_masks::<Narrow<u128>>(function, methods, fields, superinstructions, successors)
-                    .into_iter()
-                    .map(RegisterSet::from)
-                    .collect(),
-            )
+            // A two-word solve can shrink to one word, never grow to eight.
+            let masks =
+                live_masks::<Narrow<u128>>(function, methods, fields, superinstructions, successors);
+            if masks.iter().all(|mask| mask.into_word() <= u128::from(u64::MAX)) {
+                Self::Narrow(masks.into_iter().map(|mask| mask.into_word() as u64).collect())
+            } else {
+                Self::Half(masks.into_iter().map(Narrow::into_word).collect())
+            }
         } else {
             Self::new(live_masks::<RegisterSet>(
                 function,

@@ -123,8 +123,7 @@ impl Vm {
             ("maxByteLength", Native::ArrayBufferMaxByteLengthGetter),
             ("resizable", Native::ArrayBufferResizableGetter),
         ] {
-            let getter = self.native_in(native, Value::NULL, (!current_realm).then_some(global));
-            self.set_builtin_function_name(getter, &format!("get {name}"))?;
+            let getter = self.named_native_in(native, Value::NULL, (!current_realm).then_some(global), &format!("get {name}"))?;
             let atom = self.intern_atom(name);
             self.set_property_with_attributes(
                 prototype,

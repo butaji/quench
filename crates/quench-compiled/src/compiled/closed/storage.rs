@@ -80,7 +80,7 @@ impl Storage {
         if let Some(elements) = facts.elements()
             && let Some(held) = held_of(elements.rep())
         {
-            record.elements = Some(Place::word(record.words, held));
+            record.elements = Some(elements.place(record.words, held));
             record.length = elements.length();
         }
     }
@@ -280,10 +280,8 @@ fn pack(words: &mut usize, rep: Option<Rep>, property: Option<Atom>) -> Option<P
         (Some(_), Some(Rep::Optional)) => Held::Optional,
         _ => rep.and_then(held_of)?,
     };
-    let place = Place {
-        property,
-        ..Place::word(*words, held)
-    };
+    let mut place = Place::word(*words, held);
+    place.property = property;
     *words += 1;
     Some(place)
 }

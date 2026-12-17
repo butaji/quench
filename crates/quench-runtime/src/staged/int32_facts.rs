@@ -72,7 +72,7 @@ enum Proofs {
 }
 
 fn proven(slot: &Slot) -> bool {
-    slot.ty != Type::NEVER && slot.ty.is_subtype(Type::INT32)
+    slot.ty.is_int32()
 }
 
 impl Int32Facts {
@@ -88,21 +88,28 @@ impl Int32Facts {
 
     /// Each visit replaces the previous proof, even if a loop lost precision.
     pub(super) fn record(&mut self, pc: usize, frame: &AbstractFrame, instruction: WideInstruction) {
-        self.reached.insert(pc);
+        // Each row starts empty. Only a revisit can revoke a previous proof.
+        let first_visit = self.reached.insert(pc);
         let inputs = || {
             [instruction.operand_b(), instruction.operand_c()]
                 .map(|operand| operand.register_index().map(Register::index))
         };
         match &mut self.proofs {
             Proofs::Frame(bits) => {
+                let start = pc * self.registers;
+                if !first_visit {
+                    bits.clear_range(start..start + self.registers);
+                }
                 for (register, slot) in frame.slots.iter().enumerate() {
-                    write(bits, pc * self.registers + register, slot);
+                    if proven(slot) {
+                        bits.insert(start + register);
+                    }
                 }
             }
             _ if !reads_operator_operands(instruction) => {}
             Proofs::Operands(bits) => {
                 for reg in inputs().into_iter().flatten() {
-                    write(bits, pc * self.registers + reg, &frame.slots[reg]);
+                    write(bits, pc * self.registers + reg, &frame.slots[reg], first_visit);
                 }
             }
             Proofs::Pairs(rows) => {
@@ -173,10 +180,10 @@ impl Int32Facts {
     }
 }
 
-fn write(bits: &mut BitSet, index: usize, slot: &Slot) {
+fn write(bits: &mut BitSet, index: usize, slot: &Slot, first_visit: bool) {
     if proven(slot) {
         bits.insert(index);
-    } else {
+    } else if !first_visit {
         bits.remove(index);
     }
 }
@@ -187,6 +194,27 @@ mod tests {
     use crate::bytecode::{Op, Operand};
     use crate::typed_ir::IntRange;
     use crate::vm::operations::binary_operator::Addition;
+
+    #[test]
+    fn frame_proofs_replace_only_the_visited_row_across_word_boundaries() {
+        let instruction = WideInstruction::new(Op::Return, 1, 0, 0, 0);
+        let mut frame = AbstractFrame::new(65, Slot::ANY);
+        let mut facts = Int32Facts::new(3, frame.slots.len(), Demand::Frame);
+        frame.slots[0] = Slot::of_type(Type::INT32);
+        frame.slots[64] = Slot::of_ints(IntRange::NON_NEGATIVE);
+        facts.record(1, &frame, instruction);
+        facts.record(2, &frame, instruction);
+        frame.slots[0] = Slot::ANY;
+        frame.slots[1] = Slot::of_type(Type::INT32);
+        frame.slots[64] = Slot::of_ints(IntRange::WORD);
+        facts.record(1, &frame, instruction);
+        assert!(!facts.reaches(0));
+        for (register, slot) in frame.slots.iter().enumerate() {
+            let expected = slot.ty != Type::NEVER && slot.ty.is_subtype(Type::INT32);
+            assert_eq!(facts.holds(1, register), expected);
+            assert_eq!(facts.holds(2, register), matches!(register, 0 | 64));
+        }
+    }
 
     #[test]
     fn operand_projection_overwrites_only_demanded_facts_across_visits() {

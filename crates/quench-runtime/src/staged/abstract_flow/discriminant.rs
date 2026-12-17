@@ -172,34 +172,65 @@ impl Flow<'_> {
         &self, block: usize, out: &AbstractFrame, edge: &AbstractFrame,
     ) -> Option<PresentField> {
         if out.refinements.is_empty() { return None }
-        let (field, dst) = self.tested_read(block, out)?;
         let rows = &self.blocks.ranges[block];
-        if self.code[rows.end - 1].written_registers().next().is_some()
-            || !self.plain_read(out.slot(field.receiver), field.atom) { return None }
+        let test = rows.end - 1;
+        if self.code[test].written_registers().next().is_some() { return None }
+        // Either operand can carry the bound. Walk back only over plain data
+        // reads, stopping before any possible conversion, call or store.
+        for pc in (rows.start..test).rev() {
+            let row = self.before.get(pc)?.as_ref()?;
+            let effect = row.effect?;
+            if let Some((field, dst, base)) = self.data_read(pc, effect) {
+                if !self.plain_read(base, field.atom) { return None }
+                if let Some(proof) = self.checked_read(rows.start..pc, test, field, dst, out, edge) {
+                    return Some(proof);
+                }
+            } else {
+                // A folded field load can still overwrite the temporary that
+                // held the preceding read's receiver.
+                let Row::GetField { base, lookup: crate::bytecode::FieldLookup::Atom { atom, .. }, .. } =
+                    Row::decode(self.code[pc], self.context)? else { return None };
+                if !matches!(effect, Effect::Constant(_))
+                    || !self.plain_read(*row.slots.get(base.register_index()?.index())?, atom) { return None }
+            }
+            if pc + 1 == test && !Row::decode(self.code[test], self.context)?
+                .numeric_test(|op| out.operand_slot(op).map(|slot| slot.ty)) { return None }
+        }
+        None
+    }
+
+    fn checked_read(
+        &self, prefix: std::ops::Range<usize>, test: usize, field: FieldKey, dst: Register,
+        out: &AbstractFrame, edge: &AbstractFrame,
+    ) -> Option<PresentField> {
         let object = Type::language(ValueType::Object);
         let prior = out.slot(dst).ty;
         let refined = edge.slot(dst).ty;
         if prior == refined { return None }
-        if refined == object && prior.is_subtype(object.join(Type::NULLISH)) {
+        let read = prefix.end;
+        let unchanged = |start, reg| !self.code[start..test].iter()
+            .flat_map(|ins| ins.written_registers()).any(|w| w == reg);
+        if !unchanged(read + 1, dst) { return None }
+        let stable = |reg| unchanged(read, reg);
+        if refined == object && prior.is_subtype(object.join(Type::NULLISH)) && stable(field.receiver) {
             return Some(PresentField { root: field, fact: Checked::Object(None) });
         }
         // Only transport an existing integer refinement. A machine double
         // with an integral payload does not prove Lua integer semantics.
         let range = refined.int_range()?;
         if !prior.is_int32() || !refined.is_subtype(prior) { return None }
-        if rows.len() >= 3
-            && let pc = rows.end - 3
+        if let Some(pc) = prefix.last()
             && let Some(effect) = self.before[pc].as_ref().and_then(|row| row.effect)
             && let Some((root, via, base)) = self.data_read(pc, effect)
-            && root.receiver != via && via == field.receiver && out.slot(root.receiver) == base
+            && root.receiver != via && via == field.receiver && stable(root.receiver) && out.slot(root.receiver) == base
             // The guarded leaf's receiver is already a proven local object.
             // Rebind it only through a stable, adjacent data read.
             && self.plain_read(base, root.atom)
         {
-            let child = BoundRead { atom: field.atom, range, via: Some(via) };
+            let child = BoundRead { atom: field.atom, range, via: stable(via).then_some(via) };
             return Some(PresentField { root, fact: Checked::Object(Some(child)) });
         }
-        Some(PresentField { root: field, fact: Checked::Integer(range) })
+        stable(field.receiver).then_some(PresentField { root: field, fact: Checked::Integer(range) })
     }
 
     fn plain_read(&self, base: super::Slot, atom: Atom) -> bool {

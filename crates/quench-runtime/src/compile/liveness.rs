@@ -119,9 +119,20 @@ pub fn transfer(
     fields: &[FieldSite],
     superinstructions: &[Superinstruction],
 ) -> (RegisterSet, RegisterSet) {
+    transfer_at(instruction, methods, fields, superinstructions)
+}
+
+/// One transfer algebra for root masks and compiler passes. Project at
+/// each register source so narrow functions need no wide temporaries.
+fn transfer_at<M: LiveMask>(
+    instruction: WideInstruction,
+    methods: &(impl MethodArguments + ?Sized),
+    fields: &[FieldSite],
+    superinstructions: &[Superinstruction],
+) -> (M, M) {
     (
-        uses(instruction, methods, fields, superinstructions),
-        definitions(instruction, superinstructions),
+        reads_at(instruction, methods, fields, superinstructions),
+        writes_at(instruction, superinstructions),
     )
 }
 
@@ -189,14 +200,14 @@ impl FixedTransfer {
 
     /// The field layout determines every read of this row.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
-    fn uses(self, instruction: WideInstruction) -> RegisterSet {
-        let mut set = RegisterSet::default();
+    fn uses<M: LiveMask>(self, instruction: WideInstruction) -> M {
+        let mut set = M::BOTTOM;
         if self.reads_result {
-            set.insert(instruction.result_register().index());
+            set = set.join(M::single(instruction.result_register()));
         }
         for (index, &field) in InstructionField::ALL.iter().enumerate() {
             if self.reads.contains(index) {
-                set.insert(field_register(instruction, field).index());
+                set = set.join(M::single(field_register(instruction, field)));
             }
         }
         set
@@ -222,6 +233,15 @@ pub(super) fn uses(
     fields: &[FieldSite],
     superinstructions: &[Superinstruction],
 ) -> RegisterSet {
+    reads_at(instruction, methods, fields, superinstructions)
+}
+
+fn reads_at<M: LiveMask>(
+    instruction: WideInstruction,
+    methods: &(impl MethodArguments + ?Sized),
+    fields: &[FieldSite],
+    superinstructions: &[Superinstruction],
+) -> M {
     if let Some(fixed) = FIXED_TRANSFERS[instruction.op() as usize] {
         return fixed.uses(instruction);
     }
@@ -229,109 +249,119 @@ pub(super) fn uses(
 }
 
 /// `uses` of an instruction whose op has no `FixedTransfer`.
-fn general_uses(
+fn general_uses<M: LiveMask>(
     instruction: WideInstruction,
     methods: &(impl MethodArguments + ?Sized),
     fields: &[FieldSite],
     superinstructions: &[Superinstruction],
-) -> RegisterSet {
+) -> M {
     let field_reads = InstructionField::ALL
         .iter()
         .copied()
-        .fold(RegisterSet::default(), |mask, field| {
-            mask | field_uses(instruction, field, fields)
+        .fold(M::BOTTOM, |mask, field| {
+            mask.join(field_uses(instruction, field, fields))
         });
     let result = if instruction.op().result_layout().reads_result_register() {
-        register_bit(instruction.result_register())
+        M::single(instruction.result_register())
     } else {
-        RegisterSet::default()
+        M::BOTTOM
     };
     let packed_uses = packed_operand_uses(instruction);
     let indexed_uses = indexed_operand_uses(instruction, methods, fields, superinstructions);
-    field_reads | result | packed_uses | indexed_uses
+    field_reads
+        .join(result)
+        .join(packed_uses)
+        .join(indexed_uses)
 }
 
 /// The registers the packed immediate of `instruction` reads: its call window, or its register
 /// pair.
-fn packed_operand_uses(instruction: WideInstruction) -> RegisterSet {
+fn packed_operand_uses<M: LiveMask>(instruction: WideInstruction) -> M {
     match instruction.op().immediate_layout() {
         ImmediateLayout::CallWindow
         | ImmediateLayout::CallWindowWithEvalFlags
         | ImmediateLayout::SingleArgumentCallWindowWithEvalFlags => {
             let window = instruction.call_window();
-            range(window.base, window.count)
+            M::window(window.base, window.count)
         }
         ImmediateLayout::RegisterPair => {
             let (first, second) = instruction.register_pair();
-            register_bit(first) | register_bit(second)
+            M::single(first).join(M::single(second))
         }
-        _ => RegisterSet::default(),
+        _ => M::BOTTOM,
     }
 }
 
 /// The registers an indexed immediate of `instruction` reads: a method site's arguments, or the
 /// reads of a superinstruction's nested instructions.
-fn indexed_operand_uses(
+fn indexed_operand_uses<M: LiveMask>(
     instruction: WideInstruction,
     methods: &(impl MethodArguments + ?Sized),
     fields: &[FieldSite],
     superinstructions: &[Superinstruction],
-) -> RegisterSet {
+) -> M {
     match instruction.op().immediate_role() {
-        ImmediateRole::MethodSiteIndex => method_arguments(instruction, methods),
+        ImmediateRole::MethodSiteIndex => {
+            M::narrow(methods.arguments(instruction.method_site_index()))
+        }
         ImmediateRole::SuperinstructionIndex => superinstructions
             [instruction.superinstruction_index()]
         .wide
         .iter()
-        .fold(RegisterSet::default(), |mask, &nested| {
-            mask | uses(nested, methods, fields, superinstructions)
+        .fold(M::BOTTOM, |mask, &nested| {
+            mask.join(reads_at(nested, methods, fields, superinstructions))
         }),
-        _ => RegisterSet::default(),
+        _ => M::BOTTOM,
     }
 }
 
 /// The registers an operand field `field` reads: the register or constant its operand names.
-fn operand_field_uses(
+fn operand_field_uses<M: LiveMask>(
     instruction: WideInstruction,
     field: InstructionField,
     fields: &[FieldSite],
-) -> RegisterSet {
+) -> M {
     let input_operand = match field {
         InstructionField::B => instruction.operand_b(),
         InstructionField::C => instruction.operand_c(),
-        InstructionField::A => return RegisterSet::default(),
+        InstructionField::A => return M::BOTTOM,
     };
     operand(input_operand.0, fields)
 }
 
-fn field_uses(
+fn field_uses<M: LiveMask>(
     instruction: WideInstruction,
     field: InstructionField,
     fields: &[FieldSite],
-) -> RegisterSet {
+) -> M {
     let layout = instruction.op().field_layout(field);
     match layout {
         // Prep initializes remaining and mode. Only Step consumes them.
         FieldLayout::LoopWindowBase => crate::staged::counted_loop::inputs(instruction)
-            .map(RegisterSet::from_iter)
-            .unwrap_or_else(|| range(field_register(instruction, field), crate::bytecode::LOOP_WINDOW_LEN)),
+            .map(M::from_iter)
+            .unwrap_or_else(|| {
+                M::window(
+                    field_register(instruction, field),
+                    crate::bytecode::LOOP_WINDOW_LEN,
+                )
+            }),
         FieldLayout::RegisterWindowBase => {
             let window = instruction.register_window();
-            range(window.base, window.count)
+            M::window(window.base, window.count)
         }
-        layout if layout.reads_register() => register_bit(field_register(instruction, field)),
+        layout if layout.reads_register() => M::single(field_register(instruction, field)),
         layout if layout.is_operand_field() => operand_field_uses(instruction, field, fields),
         FieldLayout::FieldBase => field_base(instruction, fields),
         FieldLayout::OptionalReadRegister => instruction
             .optional_register_b()
-            .map_or_else(RegisterSet::default, register_bit),
+            .map_or(M::BOTTOM, M::single),
         FieldLayout::ConstructArguments => match instruction.construct_arguments() {
             crate::bytecode::ConstructArguments::Registers(window) => {
-                range(window.base, window.count)
+                M::window(window.base, window.count)
             }
-            crate::bytecode::ConstructArguments::Array(register) => register_bit(register),
+            crate::bytecode::ConstructArguments::Array(register) => M::single(register),
         },
-        _ => RegisterSet::default(),
+        _ => M::BOTTOM,
     }
 }
 
@@ -341,10 +371,17 @@ pub fn definitions(
     instruction: WideInstruction,
     superinstructions: &[Superinstruction],
 ) -> RegisterSet {
-    let mut writes: RegisterSet = instruction.written_registers().collect();
+    writes_at(instruction, superinstructions)
+}
+
+fn writes_at<M: LiveMask>(
+    instruction: WideInstruction,
+    superinstructions: &[Superinstruction],
+) -> M {
+    let mut writes = M::from_iter(instruction.written_registers());
     if instruction.op().immediate_role() == ImmediateRole::SuperinstructionIndex {
         for nested in &superinstructions[instruction.superinstruction_index()].wide {
-            writes.extend(nested.written_registers());
+            writes = writes.join(M::from_iter(nested.written_registers()));
         }
     }
     writes
@@ -354,48 +391,29 @@ fn field_register(instruction: WideInstruction, field: InstructionField) -> Regi
     Register::from_raw(instruction.field_value(field))
 }
 
-fn field_base(instruction: WideInstruction, fields: &[FieldSite]) -> RegisterSet {
+fn field_base<M: LiveMask>(instruction: WideInstruction, fields: &[FieldSite]) -> M {
     match instruction.field_lookup() {
-        None => RegisterSet::default(),
+        None => M::BOTTOM,
         Some(FieldLookup::Site(index)) => fields
             .get(index)
             .and_then(|site| site.base.register_index())
-            .map_or_else(RegisterSet::default, register_bit),
-        Some(FieldLookup::Atom { base, .. }) => base
-            .register_index()
-            .map_or_else(RegisterSet::default, register_bit),
+            .map_or(M::BOTTOM, M::single),
+        Some(FieldLookup::Atom { base, .. }) => base.register_index().map_or(M::BOTTOM, M::single),
     }
 }
 
-fn operand(value: u16, fields: &[FieldSite]) -> RegisterSet {
+fn operand<M: LiveMask>(value: u16, fields: &[FieldSite]) -> M {
     let operand = Operand(value);
     if let Some(register) = operand.register_index() {
-        return register_bit(register);
+        return M::single(register);
     }
     if let Some(index) = operand.field_index() {
         return fields
             .get(usize::from(index))
             .and_then(|site| site.base.register_index())
-            .map_or_else(RegisterSet::default, register_bit);
+            .map_or(M::BOTTOM, M::single);
     }
-    RegisterSet::default()
-}
-
-fn method_arguments(
-    instruction: WideInstruction,
-    methods: &(impl MethodArguments + ?Sized),
-) -> RegisterSet {
-    methods.arguments(instruction.method_site_index())
-}
-
-/// The registers `base..base + count` that the set covers, as `register_bit` of each.
-fn range(base: Register, count: u16) -> RegisterSet {
-    let start = u32::from(base.raw()).min(RegisterSet::BITS);
-    let end = (u32::from(base.raw()) + u32::from(count)).min(RegisterSet::BITS);
-    match end - start {
-        0 => RegisterSet::default(),
-        span => (RegisterSet::MAX >> (RegisterSet::BITS - span)) << start,
-    }
+    M::BOTTOM
 }
 
 /// The set of `register` alone; empty past the set's width.

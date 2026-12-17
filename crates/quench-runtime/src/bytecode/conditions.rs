@@ -21,6 +21,10 @@ pub trait ConditionCompiler<E> {
         None
     }
     fn truth_jump(&mut self, value: &E, when: bool) -> Pc;
+    /// Whether the leaf `value` is always the Boolean of its own truth: a comparison.
+    fn boolean_leaf(_value: &E) -> bool {
+        false
+    }
     fn unconditional_jump(&mut self) -> Pc;
     fn patch_test(&mut self, jump: Pc);
 
@@ -42,6 +46,34 @@ pub trait ConditionCompiler<E> {
         let taken = self.unconditional_jump();
         self.patch_test(skip);
         taken
+    }
+
+    /// Whether every value `value` takes is the Boolean of its truth: a comparison leaf (`boolean_leaf`), a
+    /// negation, or a conjunction or disjunction of such. Its value is then its condition's two exits.
+    fn boolean_test(value: &E) -> bool
+    where
+        Self: Sized,
+    {
+        match Self::test_form(value) {
+            Test::Leaf => Self::boolean_leaf(value),
+            Test::Inner(inner) => Self::boolean_test(inner),
+            Test::Not(_) => true,
+            Test::And(left, right) | Test::Or(left, right) => Self::boolean_test(left) && Self::boolean_test(right),
+        }
+    }
+
+    /// The value of a `boolean_test` as its condition's exits, each loading its Boolean (`load`): its leaves branch
+    /// as conditions do and none materializes its comparison.
+    fn boolean_value(&mut self, value: &E, mut load: impl FnMut(&mut Self, bool))
+    where
+        Self: Sized,
+    {
+        let exits = self.condition_exits(value, false);
+        load(self, true);
+        let end = self.unconditional_jump();
+        self.patch_exits(&exits);
+        load(self, false);
+        self.patch_test(end);
     }
 
     /// Jump on `when`, otherwise fall through. A short-circuit edge

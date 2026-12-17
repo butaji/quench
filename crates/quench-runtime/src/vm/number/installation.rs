@@ -9,8 +9,7 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
-        let number = self.native_value(Native::Number);
-        self.set_builtin_function_name(number, "Number")?;
+        let number = self.named_native_in(Native::Number, Value::NULL, None, "Number")?;
         let parent = self.realm_object_prototype(self.realm.globals);
         let prototype = self.new_method_object(parent, Holder::NumberPrototype, Some(number))?;
         self.realm
@@ -35,8 +34,7 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let constructor = self.native_in(Native::Number, global, Some(global));
-        self.set_builtin_function_name(constructor, "Number")?;
+        let constructor = self.named_native_in(Native::Number, global, Some(global), "Number")?;
         let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
