@@ -91,7 +91,7 @@ pub(crate) mod wasm_kinds;
 #[path = "stencils/wasm_library.rs"]
 mod wasm_library;
 
-use bytes::{ObjectReloc, ObjectRow};
+use bytes::{ObjectReloc, ObjectRow, StencilTarget};
 use class::{EXIT as EXIT_BASE, MOVW, MOVW_GROUPS, NEXT, TAKEN, is_successor};
 use inputs::*;
 use instances::*;
@@ -163,10 +163,6 @@ fn parse_flags(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Decoded rows borrow only the object held by the current worker.
-type RowReader = for<'data> fn(&'data [u8]) -> Vec<ObjectRow<'data>>;
-type StencilTarget = (Arch, RowReader);
-
 /// The architecture and object reader of a build target, if its stencils are supported.
 fn target() -> Option<StencilTarget> {
     let var = |name| env::var(name).unwrap_or_default();
@@ -174,9 +170,9 @@ fn target() -> Option<StencilTarget> {
         var("CARGO_CFG_TARGET_ARCH").as_str(),
         var("CARGO_CFG_TARGET_OS").as_str(),
     ) {
-        ("x86_64", "linux") => Some((Arch::X86_64, elf::rows)),
-        ("aarch64", "linux") => Some((Arch::Aarch64, elf::rows)),
-        ("aarch64", "macos") => Some((Arch::Aarch64, macho::rows)),
+        ("x86_64", "linux") => Some(StencilTarget::Elf(Arch::X86_64)),
+        ("aarch64", "linux") => Some(StencilTarget::Elf(Arch::Aarch64)),
+        ("aarch64", "macos") => Some(StencilTarget::MachOArm64),
         _ => None,
     }
 }
@@ -219,9 +215,9 @@ pub(crate) fn main() {
     }
 }
 
-fn build_native(out: &Path, table: &Path, (arch, read): StencilTarget) {
-    let (linked, plans, aliases) = plan_shards(out, arch);
-    let variants = variants_for(arch, out);
+fn build_native(out: &Path, table: &Path, target: StencilTarget) {
+    let (linked, plans, aliases) = plan_shards(out, target);
+    let variants = variants_for(target.arch(), out);
     let mut keep = Retained::new();
     let built: Vec<_> = variants
         .iter()
@@ -229,9 +225,9 @@ fn build_native(out: &Path, table: &Path, (arch, read): StencilTarget) {
             let mut jobs: Vec<_> = plans
                 .iter()
                 .enumerate()
-                .map(|(index, plan)| shard_job(out, index, plan, cpu, linked.for_family(plan.needs.family)))
+                .map(|(index, plan)| shard_job(out, index, plan, target, cpu, linked.for_family(plan.needs.family)))
                 .collect();
-            (name, compile_shards(&mut jobs, (arch, read), &aliases, &mut keep))
+            (name, compile_shards(&mut jobs, target, &aliases, &mut keep))
         })
         .collect();
     check_wasm_routines(&built);
@@ -352,16 +348,16 @@ fn project_shards(
 
 /// Finish the CPU-independent work and release the row catalog and source
 /// buffers before any LLVM workers start.
-fn plan_shards(out: &Path, arch: Arch) -> (deps::Linked, Vec<ShardPlan>, Aliases) {
+fn plan_shards(out: &Path, target: StencilTarget) -> (deps::Linked, Vec<ShardPlan>, Aliases) {
     let mut files = cache::Sources::load(out);
     operations::write(out, &mut files);
     let (listed, _) = supernodes::load(manifest_dir());
-    let instances = all_instances(&listed, arch);
+    let instances = all_instances(&listed, target.arch());
     let parts = shard_parts(&instances);
     for EnvFile(_, path) in generated_files(out, FIXED_ROWS_SHARD) {
         build_write::write_if_changed(&path, "").unwrap();
     }
-    let linked = deps::build(out, base_args(), &mut files);
+    let linked = deps::build(out, base_args(target.arch()), &mut files);
     let inputs = family_inputs(out, &parts, &linked, &mut files);
     files.save(out);
     let (plans, aliases) = project_shards(out, &parts, &inputs);
