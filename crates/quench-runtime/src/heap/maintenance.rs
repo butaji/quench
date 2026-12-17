@@ -213,19 +213,44 @@ impl Heap {
     }
     /// After a full collection that swept `payload_before` payload bytes: returns the empty record
     /// pages (`RecordSpace::return_free_pages`), the whole pages of the property arena's released
-    /// runs (`ValueArena::return_free_pages`), and the allocator's free memory when the sweep
-    /// freed a lot (`release_freed_allocator_memory`).
+    /// runs (`ValueArena::return_free_pages`), unused `SideArena`/`SlotArena` pages, idle slab
+    /// capacity, and the allocator's free memory when freed enough.
     pub(super) fn return_freed_memory(&mut self, payload_before: usize) {
         for (family, _) in self.record_families_mut() {
             family.return_free_pages();
         }
         self.properties.return_free_pages();
-        let freed = payload_before.saturating_sub(self.payload_bytes);
+        for (kind, arena) in self.side_arenas_mut() {
+            arena.return_free_pages(kind.floor_elems());
+        }
+        self.slots
+            .return_free_pages(&self.free_by_slab, &mut self.free_slabs);
+        let slab_freed = self.trim_slabs_and_tables();
+        let freed = payload_before
+            .saturating_sub(self.payload_bytes)
+            .saturating_add(slab_freed);
         let share_freed = freed >= FREED_TRIM_SHARE_MIN_BYTES
             && freed.saturating_mul(FREED_TRIM_SHARE_FRACTION) > payload_before;
         if freed > FREED_TRIM_BYTES || share_freed {
             release_freed_allocator_memory();
         }
+    }
+
+    fn trim_slabs_and_tables(&mut self) -> usize {
+        const MARK_STACK_TRIM_CAPACITY: usize = 4_096;
+        let mut reclaimed = self.extras_arena.rare.trim()
+            + self.promise_rare.trim()
+            + self.environment_scopes.trim()
+            + self.iterator_helpers.trim()
+            + self.generators.trim()
+            + self.string_parts.get_mut().trim()
+            + self.string_atoms.trim();
+        if self.mark_stack.is_empty() && self.mark_stack.capacity() > MARK_STACK_TRIM_CAPACITY {
+            let before = self.mark_stack.capacity();
+            self.mark_stack.shrink_to(MARK_STACK_TRIM_CAPACITY);
+            reclaimed += before.saturating_sub(self.mark_stack.capacity()) * size_of::<Value>();
+        }
+        reclaimed
     }
 }
 

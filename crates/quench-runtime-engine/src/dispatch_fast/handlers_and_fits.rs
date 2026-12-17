@@ -342,7 +342,11 @@ pub(super) fn for_of_step_in_lane(decoded: &[WideInstruction], pc: usize) -> Opt
         record(offset).is_some_and(|read| {
             quench_runtime::staged::reads_named_field(read.op())
                 && read.result_flags() == 0
-                && read.register_b() == result
+                && matches!(
+                    read.field_lookup(),
+                    Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. })
+                        if base.register_index() == Some(result)
+                )
         })
     };
     record(FOR_OF_REQUIRE_RESULT).filter(|require| {

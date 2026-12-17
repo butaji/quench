@@ -44,8 +44,16 @@ impl<T> RealmTable<T> {
         }
     }
 
+    pub(crate) fn len(&self) -> usize {
+        self.0.len()
+    }
+
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&Value, &T)> {
         self.0.iter().map(|(key, value)| (key, value))
+    }
+
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(&Value, &mut T) -> bool) {
+        self.0.retain_mut(|(key, value)| keep(key, value));
     }
 }
 

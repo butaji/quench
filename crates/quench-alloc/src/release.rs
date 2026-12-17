@@ -1,5 +1,8 @@
 use super::*;
 
+/// Growth multiplier when the off-page decommitted-address stack fills.
+const DECOMMITTED_GROWTH_FACTOR: usize = 2;
+
 impl Heap {
     /// Returns the empty pool's pages past those the last two intervals took to the kernel,
     /// recording them in `decommitted`, unless this heap returned pages less than
@@ -17,33 +20,39 @@ impl Heap {
         let keep = self.taken.max(self.taken_before);
         self.taken_before = self.taken;
         self.taken = 0;
-        if !self.map_decommitted_stack() {
-            return;
-        }
         unsafe { self.collect_remote() };
         let first_returned = self.decommitted_len;
         self.unlink_surplus_empty(keep);
-        // SAFETY: the entries from `first_returned` were written above.
-        let returned = unsafe {
-            std::slice::from_raw_parts_mut(
-                self.decommitted.add(first_returned),
-                self.decommitted_len - first_returned,
-            )
-        };
-        returned.sort_unstable();
-        release_runs(returned);
+        if self.decommitted_len > first_returned {
+            // SAFETY: the entries from `first_returned` were written into non-null `decommitted`.
+            let returned = unsafe {
+                std::slice::from_raw_parts_mut(
+                    self.decommitted.add(first_returned),
+                    self.decommitted_len - first_returned,
+                )
+            };
+            returned.sort_unstable();
+            release_runs(returned);
+        }
     }
 
-    /// Maps the address stack that records decommitted pages, on first use. False when the
-    /// mapping fails.
-    fn map_decommitted_stack(&mut self) -> bool {
-        if !self.decommitted.is_null() {
+    /// Ensures room on the off-page decommitted address stack, growing geometrically if needed.
+    fn ensure_decommitted_capacity(&mut self) -> bool {
+        if self.decommitted_len < self.decommitted_cap {
             return true;
         }
-        // SAFETY: a fresh anonymous mapping for the address stack, faulted as it grows.
+        let Some(new_cap) = (if self.decommitted_cap == 0 {
+            Some(INITIAL_DECOMMITTED_CAPACITY)
+        } else {
+            self.decommitted_cap.checked_mul(DECOMMITTED_GROWTH_FACTOR)
+        }) else {
+            return false;
+        };
+        let new_bytes = new_cap * std::mem::size_of::<usize>();
+        // SAFETY: fresh anonymous mapping for the grown address stack.
         let mapped = unsafe {
             span::anon(
-                DECOMMITTED_CAPACITY * std::mem::size_of::<usize>(),
+                new_bytes,
                 libc::PROT_READ | libc::PROT_WRITE,
                 libc::MAP_NORESERVE,
             )
@@ -51,12 +60,24 @@ impl Heap {
         if mapped == libc::MAP_FAILED {
             return false;
         }
-        self.decommitted = mapped.cast();
+        let new_ptr: *mut usize = mapped.cast();
+        if !self.decommitted.is_null() {
+            // SAFETY: old buffer has `decommitted_cap` slots; new buffer is disjoint and larger.
+            unsafe {
+                std::ptr::copy_nonoverlapping(self.decommitted, new_ptr, self.decommitted_len);
+                libc::munmap(
+                    self.decommitted.cast(),
+                    self.decommitted_cap * std::mem::size_of::<usize>(),
+                );
+            }
+        }
+        self.decommitted = new_ptr;
+        self.decommitted_cap = new_cap;
         true
     }
 
-    /// Unlinks the empty pages past the first `keep` and records them on the address stack,
-    /// as far as it has room.
+    /// Unlinks the quiescent empty pages past the first `keep` and records them on the address
+    /// stack, growing the stack so large working-set drops still return every idle page.
     fn unlink_surplus_empty(&mut self, keep: usize) {
         let mut kept = 0;
         let mut link: *mut *mut Page = &mut self.empty;
@@ -68,10 +89,13 @@ impl Heap {
                     link = &mut (*page).next;
                     continue;
                 }
-                if kept < keep || self.decommitted_len == DECOMMITTED_CAPACITY {
+                if kept < keep {
                     kept += 1;
                     link = &mut (*page).next;
                     continue;
+                }
+                if !self.ensure_decommitted_capacity() {
+                    break;
                 }
                 *link = (*page).next;
                 *self.decommitted.add(self.decommitted_len) = page as usize;

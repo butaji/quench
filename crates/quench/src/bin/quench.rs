@@ -145,7 +145,9 @@ fn run() -> std::process::ExitCode {
 
 /// Runs the command the arguments name: a `.lua` script, the AOT compile command, or the CLI.
 fn dispatch(arguments: Vec<String>) -> Result<std::process::ExitCode, String> {
-    if let Some(result) = quench_lua::run_if_script(&arguments) {
+    if let Some(result) = quench_lua::run_if_script_with(&arguments, |policy| {
+        quench::shared_run::select_memory_policy_for(policy);
+    }) {
         return result;
     }
     if arguments

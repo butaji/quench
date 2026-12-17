@@ -98,33 +98,34 @@ fn release_read_only_pages_weighed(weighed: bool) {
     }
 }
 
-/// A collection boundary's release (`at_collection_boundary`). Memory-first returns the
-/// read-only pages and the system allocator's free pages at every boundary.
-/// Throughput mode releases clean pages at new highs or on the work clock.
+/// A collection boundary's release (`at_collection_boundary`). Both policies pace read-only
+/// page releases (`release_when_due`); memory-first additionally trims free system-allocator
+/// pages whenever that paced release fires.
 /// Releasing at every collection cost Babylon 12% of its score (JetStream 3,
-/// x86_64, 2026-11-07). A `malloc_trim` advises every free run of every arena with its own `madvise`, each a TLB
-/// shootdown that interrupts the thread beside the code generator: with the paced trim removed,
-/// earley-boyer's CPU time fell 8% with no peak-RSS change on earley-boyer, raytrace or splay
-/// (V8-v7, JIT, x86_64, 2026-11-12; ~5,700 of its ~7,500 `madvise` calls).
+/// x86_64, 2026-11-07), and unpaced `MemoryFirst` collection releases wiped active ELF
+/// `.text`/`.rodata` + `malloc_trim(0)` on every full GC (~6,510 `madvise` calls in 0.5 s on
+/// AWFY Lua `sieve`, slowing it 2.3x).
 pub fn release_at_collection(returns_pages: bool) {
-    if returns_pages {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        release_read_only_pages();
-        release_free_heap_pages();
-        return;
-    }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    release_when_due::<true>();
+    let released = release_when_due::<true>();
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    let released = true;
+    if returns_pages && released {
+        release_free_heap_pages();
+    }
 }
 
 /// Release at a new high when file pages exceed the refault baseline.
 /// Hosts opting into periodic releases still sample every collection so
 /// the next comparison includes the peak just before a periodic release.
+/// Returns `true` when pages were released.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(super) fn release_when_due<const PERIODIC: bool>() {
+pub(super) fn release_when_due<const PERIODIC: bool>() -> bool {
     if NEW_HIGH.release_due() || (PERIODIC && !released_within_pace()) {
         release_read_only_pages_weighed(false);
+        return true;
     }
+    false
 }
 
 /// Discards the pages of `start..start + length`: a private file mapping that is never written,

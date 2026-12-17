@@ -1,5 +1,10 @@
 use super::*;
 
+use super::super::realm_state::{
+    for_each_error_intrinsic_edge, for_each_intl_edge, for_each_iterator_prototype_edge,
+    for_each_regexp_intrinsic_edge,
+};
+
 impl Vm {
     pub(super) fn gather_roots(
         &mut self,
@@ -85,16 +90,19 @@ impl Vm {
     }
 
     fn append_global_lexical_roots(&self, roots: &mut Vec<Value>) {
-        self.realm.push_global_lexical_roots(roots);
+        self.realm
+            .push_global_lexical_roots(self.proto.main_realm, roots);
     }
 
     fn append_builtin_constructor_roots(&self, roots: &mut Vec<Value>) {
+        let main_realm = self.proto.main_realm;
         push_pair_roots(
             roots,
             self.realm
                 .intrinsics
                 .builtin_prototypes
                 .iter()
+                .filter(|((realm, _), _)| !self.realm.is_secondary_inactive(*realm, main_realm))
                 .map(|((realm, _), prototype)| (realm, prototype)),
         );
         push_pair_roots(
@@ -103,67 +111,61 @@ impl Vm {
                 .intrinsics
                 .function_constructors
                 .iter()
+                .filter(|((realm, _), _)| !self.realm.is_secondary_inactive(*realm, main_realm))
                 .map(|((realm, _), constructor)| (realm, constructor)),
         );
-        push_pair_roots(roots, self.realm.intrinsics.promise_constructors.iter());
+        push_pair_roots(
+            roots,
+            self.realm
+                .intrinsics
+                .promise_constructors
+                .iter()
+                .filter(|(realm, _)| !self.realm.is_secondary_inactive(**realm, main_realm)),
+        );
         self.append_error_intrinsic_roots(roots);
         self.append_regexp_intrinsic_roots(roots);
     }
 
-    /// The roots of each realm's Error intrinsics.
+    /// The roots of each active or main realm's Error intrinsics.
     fn append_error_intrinsic_roots(&self, roots: &mut Vec<Value>) {
-        roots.extend(self.realm.intrinsics.error_intrinsics.iter().flat_map(
-            |(realm, intrinsics)| {
-                [
-                    *realm,
-                    intrinsics.constructor,
-                    intrinsics.stack_getter,
-                    intrinsics.stack_setter,
-                    intrinsics.call_site_constructor,
-                    intrinsics.call_site_prototype,
-                ]
-                .into_iter()
-                .chain(intrinsics.host_formatter)
-            },
-        ));
+        let main_realm = self.proto.main_realm;
+        for (realm, intrinsics) in self.realm.intrinsics.error_intrinsics.iter() {
+            if !self.realm.is_secondary_inactive(*realm, main_realm) {
+                roots.push(*realm);
+                for_each_error_intrinsic_edge(intrinsics, |value| roots.push(value));
+            }
+        }
     }
 
-    /// The roots of each realm's RegExp intrinsics.
+    /// The roots of each active or main realm's RegExp intrinsics.
     fn append_regexp_intrinsic_roots(&self, roots: &mut Vec<Value>) {
-        roots.extend(self.realm.intrinsics.regexp_intrinsics.iter().flat_map(
-            |(realm, intrinsics)| {
-                [*realm, intrinsics.constructor, intrinsics.prototype]
-                    .into_iter()
-                    .chain(intrinsics.result_template.map(|template| template.anchor))
-                    .chain(intrinsics.builtin_exec.get())
-            },
-        ));
+        let main_realm = self.proto.main_realm;
+        for (realm, intrinsics) in self.realm.intrinsics.regexp_intrinsics.iter() {
+            if !self.realm.is_secondary_inactive(*realm, main_realm) {
+                roots.push(*realm);
+                for_each_regexp_intrinsic_edge(intrinsics, |value| roots.push(value));
+            }
+        }
     }
 
     fn append_intl_intrinsic_roots(&self, roots: &mut Vec<Value>) {
-        roots.extend(self.realm.intrinsics.intl.iter().flat_map(|(realm, table)| {
-            std::iter::once(*realm).chain(
-                table
-                    .values()
-                    .iter()
-                    .copied()
-                    .filter(|value| !value.is_undefined()),
-            )
-        }));
+        let main_realm = self.proto.main_realm;
+        for (realm, table) in self.realm.intrinsics.intl.iter() {
+            if !self.realm.is_secondary_inactive(*realm, main_realm) {
+                roots.push(*realm);
+                for_each_intl_edge(table, |value| roots.push(value));
+            }
+        }
     }
 
     fn append_iterator_roots(&self, roots: &mut Vec<Value>) {
-        roots.extend(self.realm.intrinsics.iterator_prototypes.iter().flat_map(
-            |(realm, prototypes)| {
-                [
-                    *realm,
-                    prototypes.helper,
-                    prototypes.wrapper,
-                    prototypes.generator,
-                    prototypes.async_generator,
-                ]
-            },
-        ));
+        let main_realm = self.proto.main_realm;
+        for (realm, prototypes) in self.realm.intrinsics.iterator_prototypes.iter() {
+            if !self.realm.is_secondary_inactive(*realm, main_realm) {
+                roots.push(*realm);
+                for_each_iterator_prototype_edge(prototypes, |value| roots.push(value));
+            }
+        }
         roots.extend(self.job.host_agent.roots());
         roots.extend(self.job.shared_async_waiters.iter().map(|w| w.promise));
         self.host_frame_roots(roots);
@@ -200,12 +202,14 @@ impl Vm {
     }
 
     fn append_context_roots(&self, roots: &mut Vec<Value>) {
+        let main_realm = self.proto.main_realm;
         roots.extend(self.realm.template_objects.values().copied());
         roots.extend(
             self.realm
                 .intrinsics
                 .arguments_objects
                 .iter()
+                .filter(|((global, _), _)| !self.realm.is_secondary_inactive(*global, main_realm))
                 .flat_map(|((global, _), template)| [*global, template.anchor]),
         );
         roots.extend(self.with_stack.iter().copied());

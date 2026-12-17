@@ -98,6 +98,17 @@ fn read_getter<R>(
     getters.get(usize::from(index))?.hint.with(read).flatten()
 }
 
+/// Validates `owned` or checks whether a new entry fits below `limit` before subscribing a hint.
+pub(super) fn hint_slot_available(len: usize, owned: Option<u16>, limit: u16) -> Option<Option<u16>> {
+    if let Some(index) = owned.filter(|&index| usize::from(index) < len) {
+        return Some(Some(index));
+    }
+    u16::try_from(len)
+        .ok()
+        .filter(|&index| index < limit)
+        .map(|_| None)
+}
+
 impl Vm {
     /// Makes the getter of the immediate prototype of the direct object `object` a record's hint:
     /// in place of `owned`, the hint the record holds, else as a new one, its index below `limit`.
@@ -109,14 +120,14 @@ impl Vm {
         object: Value,
         limit: u16,
     ) -> Option<u16> {
-        let receiver = self.heap.object_record_by_id(object.direct_object_index()?);
-        let prototype = receiver.proto();
         let getters = &self.field.holder_hints.getter;
-        let owned = owned.filter(|&index| usize::from(index) < getters.len());
+        let owned = hint_slot_available(getters.len(), owned, limit)?;
         let remakes = owned.map_or(0, |index| getters[usize::from(index)].remakes + 1);
         if remakes > GETTER_HINT_REMAKES {
             return None;
         }
+        let receiver = self.heap.object_record_by_id(object.direct_object_index()?);
+        let prototype = receiver.proto();
         self.heap.mark_prototype(prototype);
         let shape = self.heap.object(prototype)?.exact_shape();
         let hint = GetterHint { shape };
@@ -192,6 +203,7 @@ impl Vm {
         value: Value,
         limit: u16,
     ) -> Option<u16> {
+        let owned = hint_slot_available(self.field.holder_hints.own.len(), owned, limit)?;
         self.heap.mark_own_constant(object)?;
         let record = self.heap.object_record_by_id(object.direct_object_index()?);
         let (guard, shape) = (
@@ -207,13 +219,11 @@ impl Vm {
         };
         let held = HeldCache::hold(hint, |dependent| hold_values(dependent, shape))?;
         let own = &mut self.field.holder_hints.own;
-        if let Some(index) = owned.filter(|&index| usize::from(index) < own.len()) {
+        if let Some(index) = owned {
             own[usize::from(index)] = held;
             return Some(index);
         }
-        let index = u16::try_from(own.len())
-            .ok()
-            .filter(|&index| index < limit)?;
+        let index = u16::try_from(own.len()).ok()?;
         own.push(held);
         Some(index)
     }

@@ -1,7 +1,7 @@
 use super::Slot;
 use quench_stack::lazy::{Compute, Lazy};
 
-pub(super) const SLOTS_PER_SLAB: usize = 2_048;
+pub(in crate::heap) const SLOTS_PER_SLAB: usize = 2_048;
 const FREE_SLOT_WORD_BITS: usize = u64::BITS as usize;
 pub(super) const FREE_SLOT_WORDS: usize = SLOTS_PER_SLAB.div_ceil(FREE_SLOT_WORD_BITS);
 
@@ -96,6 +96,9 @@ impl FreeSlotBitmap {
     }
 }
 
+#[cfg(unix)]
+mod reclaim;
+
 /// The heap's cell slots. On Unix one address range reserved for every cell the heap may
 /// hold keeps slots contiguous and in place, so a slot is one offset from the base; the
 /// range is made accessible a slab at a time as the heap grows, and inaccessible reserved
@@ -107,84 +110,17 @@ pub(super) struct SlotArena {
     base: *mut Slot,
     reservation: Lazy<Compute<reservation::Reservation>>,
     len: usize,
+    decommitted_slabs: crate::bitset::BitSet,
+    empty_slot: Slot,
 }
+
+#[cfg(unix)]
+mod reservation;
 
 /// A legacy arena's slot reservation, mapped by its first push.
 #[cfg(unix)]
 fn legacy_reservation() -> reservation::Reservation {
     reservation::Reservation::new(super::LEGACY_SLOT_CAPACITY)
-}
-
-#[cfg(unix)]
-mod reservation {
-    use super::{SLOTS_PER_SLAB, Slot};
-    use std::ptr::NonNull;
-
-    /// An anonymous mapping holding `reserved` slots, the first `accessible` of them readable
-    /// and writable.
-    pub(super) struct Reservation {
-        pub(super) base: NonNull<Slot>,
-        pub(super) reserved: usize,
-        pub(super) accessible: usize,
-    }
-
-    /// The smallest reservation tried when the address space refuses a larger one; a heap
-    /// that outgrows the reservation it obtained reaches the cell limit there.
-    const MINIMUM_RESERVED_SLOTS: usize = SLOTS_PER_SLAB * 16;
-
-    impl Reservation {
-        /// Reserves room for `wanted` slots, halving the request while the system refuses it.
-        pub(super) fn new(wanted: usize) -> Self {
-            let mut reserved = wanted.next_multiple_of(SLOTS_PER_SLAB);
-            loop {
-                let bytes = reserved * size_of::<Slot>();
-                // SAFETY: an anonymous private mapping with no access touches no existing memory.
-                let base = unsafe {
-                    quench_alloc::map_anonymous(bytes, libc::PROT_NONE, libc::MAP_NORESERVE)
-                };
-                if base != libc::MAP_FAILED {
-                    return Self {
-                        base: NonNull::new(base.cast()).expect("mmap returned a mapping"),
-                        reserved,
-                        accessible: 0,
-                    };
-                }
-                assert!(
-                    reserved > MINIMUM_RESERVED_SLOTS,
-                    "heap slot reservation failed"
-                );
-                reserved = (reserved >> 1).next_multiple_of(SLOTS_PER_SLAB);
-            }
-        }
-
-        /// Makes the next slab readable and writable.  // AUDIT(TOD-2541 #67) open work order (do it, then delete this comment; never delete it unfixed): Drop the second legacy slot space: ordinary objects live only in record space, so this extend and its 2^25 cap go away.
-        pub(super) fn extend(&mut self) {
-            assert!(
-                self.accessible < self.reserved,
-                "legacy slots exhausted: a heap holds 2^25 legacy slots"
-            );
-            let bytes = SLOTS_PER_SLAB * size_of::<Slot>();
-            // SAFETY: the slab lies inside the reservation, after every accessible slot.
-            let result = unsafe {
-                libc::mprotect(
-                    self.base.as_ptr().add(self.accessible).cast(),
-                    bytes,
-                    libc::PROT_READ | libc::PROT_WRITE,
-                )
-            };
-            assert_eq!(result, 0, "heap slot commit failed");
-            self.accessible += SLOTS_PER_SLAB;
-        }
-    }
-
-    impl Drop for Reservation {
-        fn drop(&mut self) {
-            // SAFETY: the mapping is this reservation's own and no slot outlives it.
-            unsafe {
-                libc::munmap(self.base.as_ptr().cast(), self.reserved * size_of::<Slot>());
-            }
-        }
-    }
 }
 
 #[cfg(unix)]
@@ -194,6 +130,8 @@ impl Default for SlotArena {
             base: std::ptr::NonNull::dangling().as_ptr(),
             reservation: Lazy::computed(legacy_reservation),
             len: 0,
+            decommitted_slabs: crate::bitset::BitSet::EMPTY,
+            empty_slot: Slot { cell: None },
         }
     }
 }
@@ -206,14 +144,55 @@ impl Drop for SlotArena {
 }
 
 #[cfg(unix)]
+enum SlabSlots<'a> {
+    Committed(std::slice::Iter<'a, Slot>),
+    Decommitted(std::iter::Take<std::iter::Repeat<&'a Slot>>),
+}
+
+#[cfg(unix)]
+impl<'a> Iterator for SlabSlots<'a> {
+    type Item = &'a Slot;
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Committed(iter) => iter.next(),
+            Self::Decommitted(iter) => iter.next(),
+        }
+    }
+}
+
+#[cfg(unix)]
 impl SlotArena {
     pub(super) fn with_small_capacity() -> Self {
         Self::default()
     }
 
     #[inline]
-    fn base(&self) -> *mut Slot {
+    pub(super) fn base(&self) -> *mut Slot {
         self.base
+    }
+
+    #[inline]
+    fn slab_count(&self) -> usize {
+        self.len.div_ceil(SLOTS_PER_SLAB)
+    }
+
+    #[inline]
+    pub(super) fn slab_slot_len(&self, slab: usize) -> usize {
+        (self.len - slab * SLOTS_PER_SLAB).min(SLOTS_PER_SLAB)
+    }
+
+    #[inline]
+    pub(in crate::heap) fn is_slab_decommitted(&self, slab: usize) -> bool {
+        self.decommitted_slabs.contains(slab)
+    }
+
+    fn slab_slice(&self, slab: usize) -> &[Slot] {
+        let offset = slab * SLOTS_PER_SLAB;
+        let count = self.slab_slot_len(slab);
+        // SAFETY: `slab` is committed and `offset + count <= self.len`.
+        unsafe { std::slice::from_raw_parts(self.base().add(offset), count) }
     }
 
     pub(super) fn push(&mut self, slot: Slot) {
@@ -222,6 +201,7 @@ impl SlotArena {
             reservation.extend();
             self.base = reservation.base.as_ptr();
         }
+        debug_assert!(!self.is_slab_decommitted(self.len / SLOTS_PER_SLAB));
         // SAFETY: `extend` made the slot at `len` accessible; it holds no initialized value.
         unsafe { self.base().add(self.len).write(slot) };
         self.len += 1;
@@ -229,8 +209,11 @@ impl SlotArena {
 
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn get_mut(&mut self, index: usize) -> Option<&mut Slot> {
-        // SAFETY: slots below `len` are initialized and accessible.
-        (index < self.len).then(|| unsafe { &mut *self.base().add(index) })
+        if index >= self.len || self.is_slab_decommitted(index / SLOTS_PER_SLAB) {
+            return None;
+        }
+        // SAFETY: slots below `len` in committed slabs are initialized and accessible.
+        Some(unsafe { &mut *self.base().add(index) })
     }
 
     pub(super) fn get_two_mut(
@@ -238,64 +221,86 @@ impl SlotArena {
         first: usize,
         second: usize,
     ) -> Option<(&mut Slot, &mut Slot)> {
-        if first == second || first >= self.len || second >= self.len {
+        if first == second
+            || first >= self.len
+            || second >= self.len
+            || self.is_slab_decommitted(first / SLOTS_PER_SLAB)
+            || self.is_slab_decommitted(second / SLOTS_PER_SLAB)
+        {
             return None;
         }
-        let slots = self.occupied_mut();
-        if first < second {
-            let (before_second, after_second) = slots.split_at_mut(second);
-            Some((&mut before_second[first], &mut after_second[0]))
-        } else {
-            let (before_first, after_first) = slots.split_at_mut(first);
-            Some((&mut after_first[0], &mut before_first[second]))
-        }
+        let base = self.base();
+        // SAFETY: `first` and `second` are distinct committed indices below `len`.
+        unsafe { Some((&mut *base.add(first), &mut *base.add(second))) }
     }
 
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) unsafe fn get_unchecked(&self, index: usize) -> &Slot {
         debug_assert!(index < self.len);
-        // SAFETY: the caller proves the index is below `len`.
+        if self.is_slab_decommitted(index / SLOTS_PER_SLAB) {
+            return &self.empty_slot;
+        }
+        // SAFETY: the caller proves the index is below `len` and this slab is committed.
         unsafe { &*self.base().add(index) }
     }
 
     pub(super) unsafe fn get_unchecked_mut(&mut self, index: usize) -> &mut Slot {
         debug_assert!(index < self.len);
+        debug_assert!(!self.is_slab_decommitted(index / SLOTS_PER_SLAB));
         // SAFETY: as for `get_unchecked`, with unique access inherited from `&mut self`.
         unsafe { &mut *self.base().add(index) }
     }
 
-    fn occupied(&self) -> &[Slot] {
-        // SAFETY: the first `len` slots are initialized and accessible.
-        unsafe { std::slice::from_raw_parts(self.base(), self.len) }
-    }
-
-    fn occupied_mut(&mut self) -> &mut [Slot] {
-        // SAFETY: as for `occupied`, with unique access.
-        unsafe { std::slice::from_raw_parts_mut(self.base(), self.len) }
-    }
-
     pub(super) fn iter(&self) -> impl Iterator<Item = &Slot> {
-        self.occupied().iter()
+        (0..self.slab_count()).flat_map(|slab| {
+            if self.is_slab_decommitted(slab) {
+                SlabSlots::Decommitted(
+                    std::iter::repeat(&self.empty_slot).take(self.slab_slot_len(slab)),
+                )
+            } else {
+                SlabSlots::Committed(self.slab_slice(slab).iter())
+            }
+        })
     }
 
     pub(super) fn iter_mut(&mut self) -> impl Iterator<Item = &mut Slot> {
-        self.occupied_mut().iter_mut()
+        self.slabs_mut().flat_map(|(_, slots)| slots.iter_mut())
     }
 
-    /// Occupied slots grouped by slab, each with the flat index of its first
-    /// slot, so whole-heap passes run a plain loop per slab.
+    /// Occupied committed slots grouped by slab, each with the flat index of its first slot,
+    /// so whole-heap sweeps skip already-decommitted empty slabs.
     pub(super) fn slabs_mut(&mut self) -> impl Iterator<Item = (usize, &mut [Slot])> {
-        self.occupied_mut()
-            .chunks_mut(SLOTS_PER_SLAB)
-            .enumerate()
-            .map(|(slab, slots)| (slab * SLOTS_PER_SLAB, slots))
+        let slab_count = self.slab_count();
+        let len = self.len;
+        let base = self.base();
+        let decommitted = &self.decommitted_slabs;
+        (0..slab_count).filter_map(move |slab| {
+            (!decommitted.contains(slab)).then(|| {
+                let offset = slab * SLOTS_PER_SLAB;
+                let count = (len - offset).min(SLOTS_PER_SLAB);
+                // SAFETY: committed slabs below `len` hold initialized `Slot`s in disjoint chunks.
+                (offset, unsafe {
+                    std::slice::from_raw_parts_mut(base.add(offset), count)
+                })
+            })
+        })
     }
 
     pub(super) fn clear(&mut self) {
-        let occupied: *mut [Slot] = self.occupied_mut();
+        let len = self.len;
+        let base = self.base();
         self.len = 0;
-        // SAFETY: the slots were initialized and `len` no longer covers them.
-        unsafe { std::ptr::drop_in_place(occupied) };
+        for slab in 0..len.div_ceil(SLOTS_PER_SLAB) {
+            if !self.decommitted_slabs.contains(slab) {
+                let offset = slab * SLOTS_PER_SLAB;
+                let count = (len - offset).min(SLOTS_PER_SLAB);
+                let slice: *mut [Slot] =
+                    std::ptr::slice_from_raw_parts_mut(unsafe { base.add(offset) }, count);
+                // SAFETY: the slab is committed, its slots were initialized, and `len` is now `0`.
+                unsafe { std::ptr::drop_in_place(slice) };
+            }
+        }
+        self.decommitted_slabs.clear();
         // Unmapping returns the slots' pages; a later push reserves afresh.
         self.reservation.release(legacy_reservation);
         self.base = std::ptr::NonNull::dangling().as_ptr();
@@ -439,6 +444,19 @@ impl SlotArena {
     pub(super) fn capacity(&self) -> usize {
         self.slabs.len() * SLOTS_PER_SLAB
     }
+
+    pub(in crate::heap) fn is_slab_decommitted(&self, _slab: usize) -> bool {
+        false
+    }
+
+    pub(in crate::heap) fn return_free_pages(
+        &mut self,
+        _free_by_slab: &[FreeSlotBitmap],
+        _free_slabs: &mut Vec<u32>,
+    ) {
+    }
+
+    pub(in crate::heap) fn recommit_slab(&mut self, _slab: usize) {}
 }
 
 #[cfg(test)]

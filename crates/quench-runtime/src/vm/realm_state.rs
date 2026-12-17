@@ -5,6 +5,12 @@
 
 use quench_rows::SlotIndex;
 
+mod ephemerons;
+pub(in crate::vm) use ephemerons::{
+    for_each_error_intrinsic_edge, for_each_intl_edge, for_each_iterator_prototype_edge,
+    for_each_regexp_intrinsic_edge,
+};
+
 use super::realm_switch::RealmPrototypes;
 use super::*;
 
@@ -175,8 +181,13 @@ impl Realm {
                 .any(|state| state.declarations.contains(&atom))
     }
 
-    /// The bindings of the active realm and of every inactive one, with the globals of the inactive realms.
-    pub(in crate::vm) fn push_global_lexical_roots(&self, roots: &mut Vec<Value>) {
+    /// The bindings of the active realm and of the parked/inactive main realm; inactive
+    /// secondary realms are rooted ephemeron-style via `OwnedRoots`.
+    pub(in crate::vm) fn push_global_lexical_roots(
+        &self,
+        main_realm: Value,
+        roots: &mut Vec<Value>,
+    ) {
         roots.extend(self.lexical.bindings.values().copied());
         let inactive = self
             .global_lexical_states
@@ -187,8 +198,10 @@ impl Realm {
             .iter()
             .map(|parked| (parked.global, &parked.state));
         for (global, state) in inactive.chain(parked) {
-            roots.push(global);
-            roots.extend(state.bindings.values().copied());
+            if !self.is_secondary_inactive(global, main_realm) {
+                roots.push(global);
+                roots.extend(state.bindings.values().copied());
+            }
         }
     }
 

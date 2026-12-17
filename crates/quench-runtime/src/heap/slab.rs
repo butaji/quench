@@ -20,6 +20,22 @@ impl<T> Default for Slab<T> {
     }
 }
 
+/// Minimum vector capacity retained without shrinking after trimming.
+pub(in crate::heap) const TRIM_MIN_CAPACITY: usize = 64;
+/// Excess capacity multiplier over target length before shrinking a backing vector.
+const TRIM_SHRINK_FACTOR: usize = 2;
+
+/// Shrinks `vec` toward `vec.len().max(min_capacity)` when capacity exceeds twice that target,
+/// returning freed backing bytes.
+pub(in crate::heap) fn shrink_excess_vec<T>(vec: &mut Vec<T>, min_capacity: usize) -> usize {
+    let target = vec.len().max(min_capacity);
+    let before = vec.capacity();
+    if before > target.saturating_mul(TRIM_SHRINK_FACTOR) {
+        vec.shrink_to(target);
+    }
+    before.saturating_sub(vec.capacity()) * size_of::<T>()
+}
+
 impl<T> Slab<T> {
     /// Stores `value` in a free slot, or a new one, and returns its id. `None` past the id range.
     pub(crate) fn insert(&mut self, value: T) -> Option<u32> {
@@ -53,6 +69,21 @@ impl<T> Slab<T> {
         let value = self.slots.get_mut(id as usize)?.take()?;
         self.free.push(id);
         Some(value)
+    }
+
+    /// Pops trailing free slots down to slot 0 (`NO_PART`), prunes and sorts the free list so
+    /// lowest indices are reused first, and shrinks excess backing capacity.
+    pub(crate) fn trim(&mut self) -> usize {
+        while self.slots.len() > 1 && self.slots.last().is_some_and(Option::is_none) {
+            self.slots.pop();
+        }
+        let limit = self.slots.len() as u32;
+        self.free.retain(|&id| id < limit);
+        if self.free.len() > 1 {
+            self.free.sort_unstable_by(|a, b| b.cmp(a));
+        }
+        shrink_excess_vec(&mut self.slots, TRIM_MIN_CAPACITY)
+            + shrink_excess_vec(&mut self.free, TRIM_MIN_CAPACITY)
     }
 
     /// The slots, first to last, slot 0 included, for a snapshot.

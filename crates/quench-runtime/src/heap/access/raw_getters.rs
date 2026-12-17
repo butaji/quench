@@ -27,10 +27,14 @@ impl Heap {
             return None;
         };
         let index = index as usize;
-        if index >= self.slots.len() {
+        if index >= self.slots.len()
+            || self
+                .slots
+                .is_slab_decommitted(index / crate::heap::slots::SLOTS_PER_SLAB)
+        {
             return None;
         }
-        // SAFETY: the explicit range check proves the slot index is valid.
+        // SAFETY: the explicit range and committed-slab checks prove the slot index is accessible.
         self.remember(index);
         unsafe { self.slots.get_unchecked_mut(index).cell.as_mut() }
     }

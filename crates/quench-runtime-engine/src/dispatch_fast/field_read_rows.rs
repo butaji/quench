@@ -49,7 +49,18 @@ miss_projection! {
         let vm = unsafe { vm(cx) };
         let base = r.get(Register::from_raw(i.b));
         => refresh Some(value) = vm.heap_reads().is_string(base).then(|| vm.string_prototype_field_hit(i.c)).flatten(),
-            hold hold_primitive_answer(cx, ip, i, value, vm.proto.string, lane_row!(row_get_field_string_refresh), lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, STRING_SITE, false))
+            hold hold_primitive_answer(
+                cx,
+                ip,
+                i,
+                value,
+                vm.proto.string,
+                (
+                    lane_row!(row_get_field_string_refresh),
+                    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, STRING_SITE, false),
+                    protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_STRING as u16 }>(),
+                ),
+            )
 }
 
 miss_projection! {
@@ -61,7 +72,18 @@ miss_projection! {
         let vm = unsafe { vm(cx) };
         let number = r.get(Register::from_raw(i.b)).as_number().is_some();
         => refresh Some(value) = number.then(|| vm.number_prototype_field_hit(i.c)).flatten(),
-            hold hold_primitive_answer(cx, ip, i, value, vm.proto.number(), lane_row!(row_get_field_number_refresh), lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NUMBER_SITE, false))
+            hold hold_primitive_answer(
+                cx,
+                ip,
+                i,
+                value,
+                vm.proto.number(),
+                (
+                    lane_row!(row_get_field_number_refresh),
+                    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NUMBER_SITE, false),
+                    general_handler(field_site_at(cx, ip), FieldBase(i.b)),
+                ),
+            )
 }
 
 miss_projection! {

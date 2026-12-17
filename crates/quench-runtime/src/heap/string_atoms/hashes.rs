@@ -24,6 +24,14 @@ impl StringHashes {
         self.0.borrow_mut().clear();
     }
 
+    pub(super) fn trim(&mut self) -> usize {
+        let hashes = self.0.get_mut();
+        while hashes.last().is_some_and(|&hash| hash == UNSET) {
+            hashes.pop();
+        }
+        crate::heap::slab::shrink_excess_vec(hashes, crate::heap::slab::TRIM_MIN_CAPACITY)
+    }
+
     fn known(&self, record_id: u32) -> Option<TextHash> {
         self.0
             .borrow()

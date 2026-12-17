@@ -305,6 +305,9 @@ impl Vm {
         }
         self.programs
             .prune_owned_script_realms(|realm| heap.weak_value(realm).is_some());
+        let main_realm = self.proto.main_realm;
+        self.realm
+            .prune_dead_secondary_realms(main_realm, |realm| heap.is_live(realm));
         self.prune_function_values(full);
         self.prune_module_functions();
         self.prune_wasm_exported_functions();

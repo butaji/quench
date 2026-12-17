@@ -94,3 +94,81 @@ fn restore_activates_the_previously_published_range_without_an_allocation() {
     assert_eq!(target.live_base(), published);
     assert_eq!(target.reader().run(id, 3), &[1, 0x100, 0xffff]);
 }
+
+#[test]
+fn return_free_pages_coalesces_lowers_top_and_handles_non_power_of_two_elements() {
+    #[derive(Clone, Copy)]
+    #[repr(C)]
+    struct Packed40([u8; 40]);
+    // SAFETY: plain byte array without addresses or drop glue.
+    unsafe impl Relocatable for Packed40 {}
+
+    let mut arena = SideArena::<Packed40>::default();
+    let keep = arena.alloc(1).unwrap();
+    arena.run_mut(keep, 1)[0] = Packed40([0xAB; 40]);
+    let mut freed = Vec::new();
+    for _ in 0..400 {
+        let id = arena.alloc(1).unwrap();
+        arena.run_mut(id, 1)[0] = Packed40([0xCD; 40]);
+        freed.push(id);
+    }
+    for id in freed {
+        arena.release(id, 1);
+    }
+    arena.return_free_pages(1);
+    assert_eq!(arena.top.get(), 2);
+    assert_eq!(arena.run(keep, 1)[0].0, [0xAB; 40]);
+}
+
+#[test]
+fn return_free_pages_keeps_floor_and_decommits_interior_runs_snapshot_safe() {
+    let mut arena = SideArena::<u64>::default();
+    let sentinel = arena.alloc(2).unwrap();
+    let interior_a = arena.alloc(700).unwrap();
+    let interior_b = arena.alloc(700).unwrap();
+    let tail_keep = arena.alloc(1).unwrap();
+    arena.run_mut(tail_keep, 1)[0] = 99;
+    let tail_drop = arena.alloc(200).unwrap();
+    arena.release(interior_a, 700);
+    arena.release(interior_b, 700);
+    arena.release(tail_drop, 200);
+    arena.return_free_pages(1 + 2);
+    assert_eq!(arena.top.get(), tail_keep.raw() + 1);
+    assert_eq!(arena.run(tail_keep, 1), &[99]);
+    let reused = arena.alloc(1024).unwrap();
+    assert!(reused.raw() >= interior_a.raw() && reused.raw() < tail_keep.raw());
+    let (bytes, free) = arena.image();
+    let mut restored = SideArena::<u64>::default();
+    restored
+        .map_image(ImagePages::copied(bytes), free.clone())
+        .unwrap();
+    assert_eq!(restored.run(sentinel, 2).len(), 2);
+}
+
+#[test]
+fn coalesced_small_runs_reuse_interior_without_raising_top() {
+    let mut arena = SideArena::<u64>::default();
+    let mut ids = Vec::with_capacity(10_000);
+    for i in 0..10_000u64 {
+        let id = arena.alloc(1).unwrap();
+        arena.run_mut(id, 1)[0] = i;
+        ids.push(id);
+    }
+    let tail = arena.alloc(1).unwrap();
+    arena.run_mut(tail, 1)[0] = 777;
+    let top_before = arena.top.get();
+    for id in ids {
+        arena.release(id, 1);
+    }
+    arena.return_free_pages(1);
+    assert_eq!(arena.top.get(), top_before);
+    for i in 0..10_000u64 {
+        let id = arena.alloc(1).unwrap();
+        arena.run_mut(id, 1)[0] = i + 1;
+        assert!(id.raw() < tail.raw());
+    }
+    assert_eq!(arena.top.get(), top_before);
+    assert_eq!(arena.run(tail, 1), &[777]);
+}
+
+

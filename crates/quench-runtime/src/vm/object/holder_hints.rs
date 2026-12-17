@@ -120,6 +120,11 @@ impl Vm {
         value: Value,
         limit: u16,
     ) -> Option<u16> {
+        let owned = crate::vm::holder_hints::hint_slot_available(
+            self.field.holder_hints.holder.len(),
+            owned,
+            limit,
+        )?;
         self.heap.mark_prototype(prototype);
         let shape = self.heap.object(prototype)?.exact_shape();
         let hint = HolderHint {
@@ -130,9 +135,7 @@ impl Vm {
             shape,
         };
         let held = HeldCache::hold(hint, |dependent| hold_values(dependent, shape))?;
-        if let Some(index) =
-            owned.filter(|&index| usize::from(index) < self.field.holder_hints.holder.len())
-        {
+        if let Some(index) = owned {
             self.field.holder_hints.holder[usize::from(index)] = held;
             return Some(index);
         }

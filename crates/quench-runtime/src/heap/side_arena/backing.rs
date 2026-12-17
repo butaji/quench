@@ -44,4 +44,18 @@ impl<T> Backing<T> {
     pub(super) fn ptr(&self) -> *mut T {
         self.live.get()
     }
+
+    /// Bytes reserved in the backing mapping once initialized, else zero.
+    pub(super) fn reserved_bytes(&self) -> usize {
+        self.owner
+            .get()
+            .and_then(|reserved| reserved.as_ref())
+            .map_or(0, |reserved| reserved.capacity() * std::mem::size_of::<T>())
+    }
+
+    /// Byte pointer to the live reservation, or `None` before the first allocation.
+    pub(super) fn base_ptr(&self) -> Option<*mut u8> {
+        let ptr = self.live.get();
+        (!ptr.is_null()).then(|| ptr.cast::<u8>())
+    }
 }

@@ -216,6 +216,12 @@ fn own_constant_resumed(
     id: u32,
     value: Value,
 ) -> Option<Resumed> {
+    if crate::dispatch_fast::quickening::field_site_at(cx, ip)
+        .view()
+        .is_none()
+    {
+        return None;
+    }
     let vm = unsafe { vm(cx) };
     let probe = vm.probe_own_constant(i.c, quench_runtime::bytecode::Atom::from_raw(i.imm()), id, value, NO_CALL_LINK);
     if matches!(probe, OwnConstantProbe::Ordinary) {

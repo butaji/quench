@@ -106,6 +106,15 @@ impl StoppedRecordSweep<'_> {
             + array_live
     }
 
+    fn release_dead_extras(
+        &mut self,
+        dead: Vec<super::side_arena::ArenaId<super::extras_arena::ExtrasRecord>>,
+    ) {
+        for id in dead {
+            release_extras_record(id, self.extras, self.elements);
+        }
+    }
+
     /// The object records. A dead object's storage is released in place; a survivor lists its
     /// property run's owner for a compaction, or for the evacuation of its young run.
     fn sweep_objects(&mut self) -> (usize, usize) {
@@ -131,9 +140,7 @@ impl StoppedRecordSweep<'_> {
                 RecordSweep::Dead(..) => {}
             },
         );
-        for id in dead {
-            release_extras_record(id, self.extras, self.elements);
-        }
+        self.release_dead_extras(dead);
         counts
     }
 
@@ -141,7 +148,8 @@ impl StoppedRecordSweep<'_> {
     /// (`Heap::finished_run_object`) as well: their survivors are listed when they do.
     fn sweep_functions(&mut self) -> (usize, usize) {
         let flags = self.flags;
-        self.function_records.sweep(
+        let mut dead = Vec::new();
+        let counts = self.function_records.sweep(
             flags.full,
             flags.age,
             flags.full || flags.compacts || flags.young_function_runs,
@@ -167,9 +175,12 @@ impl StoppedRecordSweep<'_> {
                 RecordSweep::Dead(_record_id, function) => {
                     self.properties
                         .release(function.object.properties(self.extras));
+                    dead.extend(function.object.extras_id());
                 }
             },
-        )
+        );
+        self.release_dead_extras(dead);
+        counts
     }
 
     /// The promise records. A dead promise's continuation is abandoned before its storage goes.
@@ -180,24 +191,27 @@ impl StoppedRecordSweep<'_> {
             compacts,
             ..
         } = self.flags;
-        self.promise_records
-            .sweep(full, age, full, |record| match record {
-                RecordSweep::Keep(record_id, promise) => {
-                    if compacts && promise.object.properties(self.extras).has_compact_range() {
-                        self.lists.direct_property_owners.push((
-                            promise.object.properties(self.extras).start_offset(),
-                            Value::direct_promise(record_id),
-                        ));
-                    }
+        let mut dead = Vec::new();
+        let counts = self.promise_records.sweep(full, age, full, |record| match record {
+            RecordSweep::Keep(record_id, promise) => {
+                if compacts && promise.object.properties(self.extras).has_compact_range() {
+                    self.lists.direct_property_owners.push((
+                        promise.object.properties(self.extras).start_offset(),
+                        Value::direct_promise(record_id),
+                    ));
                 }
-                RecordSweep::Dead(_record_id, promise) => {
-                    promise
-                        .record
-                        .release(self.promise_rare, self.abandoned_contexts);
-                    self.properties
-                        .release_ordinary(promise.object.properties(self.extras));
-                }
-            })
+            }
+            RecordSweep::Dead(_record_id, promise) => {
+                promise
+                    .record
+                    .release(self.promise_rare, self.abandoned_contexts);
+                self.properties
+                    .release_ordinary(promise.object.properties(self.extras));
+                dead.extend(promise.object.extras_id());
+            }
+        });
+        self.release_dead_extras(dead);
+        counts
     }
 
     /// The iterator records, which list their compact property ranges for a compaction. A dead
@@ -209,24 +223,27 @@ impl StoppedRecordSweep<'_> {
             compacts,
             ..
         } = self.flags;
-        self.iterator_records
-            .sweep(full, age, full, |record| match record {
-                RecordSweep::Keep(record_id, iterator) => {
-                    if compacts && iterator.object.properties(self.extras).has_compact_range() {
-                        self.lists.direct_property_owners.push((
-                            iterator.object.properties(self.extras).start_offset(),
-                            Value::direct_iterator(record_id),
-                        ));
-                    }
+        let mut dead = Vec::new();
+        let counts = self.iterator_records.sweep(full, age, full, |record| match record {
+            RecordSweep::Keep(record_id, iterator) => {
+                if compacts && iterator.object.properties(self.extras).has_compact_range() {
+                    self.lists.direct_property_owners.push((
+                        iterator.object.properties(self.extras).start_offset(),
+                        Value::direct_iterator(record_id),
+                    ));
                 }
-                RecordSweep::Dead(_record_id, iterator) => {
-                    self.properties
-                        .release_ordinary(iterator.object.properties(self.extras));
-                    // The ids name the slabs' boxes, which these drop with the ids released.
-                    self.iterator_helpers.remove(iterator.ext.helper);
-                    self.generators.remove(iterator.ext.generator);
-                }
-            })
+            }
+            RecordSweep::Dead(_record_id, iterator) => {
+                self.properties
+                    .release_ordinary(iterator.object.properties(self.extras));
+                dead.extend(iterator.object.extras_id());
+                // The ids name the slabs' boxes, which these drop with the ids released.
+                self.iterator_helpers.remove(iterator.ext.helper);
+                self.generators.remove(iterator.ext.generator);
+            }
+        });
+        self.release_dead_extras(dead);
+        counts
     }
 
     /// The collection records: a full sweep sums the payload of the survivors, and lists their
@@ -238,30 +255,33 @@ impl StoppedRecordSweep<'_> {
             compacts,
             ..
         } = self.flags;
-        self.collection_records
-            .sweep(full, age, full, |record| match record {
-                RecordSweep::Keep(record_id, collection) => {
-                    if full {
-                        *self.live_payload_bytes += collection.payload_bytes();
-                    }
-                    if compacts
-                        && collection
-                            .object
-                            .properties(self.extras)
-                            .has_compact_range()
-                    {
-                        self.lists.direct_property_owners.push((
-                            collection.object.properties(self.extras).start_offset(),
-                            Value::direct_collection(record_id),
-                        ));
-                    }
+        let mut dead = Vec::new();
+        let counts = self.collection_records.sweep(full, age, full, |record| match record {
+            RecordSweep::Keep(record_id, collection) => {
+                if full {
+                    *self.live_payload_bytes += collection.payload_bytes();
                 }
-                RecordSweep::Dead(_record_id, collection) => {
-                    self.properties
-                        .release_ordinary(collection.object.properties(self.extras));
-                    release_entries(&collection.entries, self.collection_arenas);
+                if compacts
+                    && collection
+                        .object
+                        .properties(self.extras)
+                        .has_compact_range()
+                {
+                    self.lists.direct_property_owners.push((
+                        collection.object.properties(self.extras).start_offset(),
+                        Value::direct_collection(record_id),
+                    ));
                 }
-            })
+            }
+            RecordSweep::Dead(_record_id, collection) => {
+                self.properties
+                    .release_ordinary(collection.object.properties(self.extras));
+                dead.extend(collection.object.extras_id());
+                release_entries(&collection.entries, self.collection_arenas);
+            }
+        });
+        self.release_dead_extras(dead);
+        counts
     }
 
     /// The array records. A dead array is moved out to the visit, which releases it; one owning
