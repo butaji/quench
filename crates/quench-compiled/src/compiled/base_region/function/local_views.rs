@@ -18,7 +18,8 @@ fn preserves(row: &Decoded, kinds: Option<&OperandKinds>) -> bool {
 
 /// Only the adjacent definition can supply the array. Exclude jump targets
 /// and suppress resume stubs at the dependent read, where the frame could
-/// otherwise hold a different value. The producing row remains observable.
+/// otherwise hold a different value. The tile planner can omit the
+/// write only if the receiver dies and a miss replays the producer.
 pub(super) fn plan(
     ending: Ending,
     origins: &[Origin],
@@ -80,7 +81,7 @@ fn source_slot(rows: &Rows, origins: &[Origin], targets: &BitSet, i: usize) -> O
     .then_some(slot)
 }
 
-/// Reuse ordinary entry fields for both tagged results. Keep the base
+/// Reuse ordinary entry fields for both tagged results. Plan the base
 /// write so that a later exit observes the same register file.
 fn project(
     rows: &mut Rows,

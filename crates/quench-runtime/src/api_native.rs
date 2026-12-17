@@ -352,6 +352,13 @@ impl<H: crate::Host> Runtime<H> {
     /// The string names of the active realm's global object's own properties: every global the
     /// realm and its host bind.
     pub fn global_names(&mut self) -> Vec<String> {
+        // A fresh runtime has no realm yet. Install its bindings on
+        // demand, without executing a guest entry or resetting a live VM.
+        if self.vm.embedding_program().is_err()
+            && self.vm.initialize_shared(&Default::default(), super::RealmScope::Complete).is_err()
+        {
+            return Vec::new();
+        }
         let mut context = NativeContext::new(&mut self.vm);
         let global = context.global_object();
         let keys = context.own_keys_rooted(global).unwrap_or_default();

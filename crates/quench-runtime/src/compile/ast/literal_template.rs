@@ -22,6 +22,16 @@ impl FunctionCompiler<'_, '_> {
             if Self::literal_containers(value)? < MIN_TEMPLATE_CONTAINERS {
                 return None;
             }
+            // A record of empty records has no constant payload to share.
+            // Keep each allocation visible so ordinary field rows can track
+            // the identity of each child across calls and subsequent writes.
+            if let Expression::ObjectExpression(object) = value
+                && Self::static_object_data_properties(object)?.iter().all(|(property, _)| {
+                    matches!(&property.value, Expression::ObjectExpression(child) if child.properties.is_empty())
+                })
+            {
+                return None;
+            }
             let mut steps = Vec::new();
             self.literal_steps(value, &mut steps);
             steps

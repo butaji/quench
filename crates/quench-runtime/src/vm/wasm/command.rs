@@ -16,11 +16,13 @@ impl Command {
     pub fn bind(module: WasmModule) -> Result<Self, &'static str> {
         if module.start.is_some()
             || !module.imports().is_empty()
-            || !module.globals.is_empty()
-            || !module.tables.is_empty()
+            // Memory commands address their binding at slot zero.
+            || (!module.globals.is_empty() && !module.memories.is_empty())
+            || module.globals.iter().any(|global| global.immutable_i32().is_none())
+            // Replay must discharge all private table uses at this entry.
+            || (module.replay.is_none() && (!module.tables.is_empty() || !module.elements.is_empty()))
             || !module.tags.is_empty()
             || !module.data.is_empty()
-            || !module.elements.is_empty()
         {
             return Err("Wasm command requires instance initialization");
         }

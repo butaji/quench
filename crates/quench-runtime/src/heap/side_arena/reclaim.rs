@@ -94,7 +94,12 @@ impl<T: Relocatable> SideArena<T> {
             && elem_bytes > 0
             && (old_hw as usize).saturating_mul(elem_bytes).next_multiple_of(page)
                 > tail_decommit_start(top, elem_bytes, page);
-        if *self.released_since_trim.get_mut() == 0 && !hw_excess {
+        let released_bytes =
+            (*self.released_since_trim.get_mut() as usize).saturating_mul(elem_bytes);
+        let min_release = ((top as usize).saturating_mul(elem_bytes) / WARM_SHARE_DIVISOR)
+            .min(INTERIOR_DECOMMIT_MIN_BYTES)
+            .max(page);
+        if released_bytes < min_release && !hw_excess {
             return;
         }
         let mut intervals = self.take_coalesced_intervals();

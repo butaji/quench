@@ -50,6 +50,10 @@ struct FactEntry {
     answer: u64,
 }
 
+impl super::lazy_table::EmptyEntry for FactEntry {
+    const EMPTY: Self = Self { tag: 0, answer: 0 };
+}
+
 pub(super) const KIND_OWN: u64 = 1;
 pub(super) const KIND_INHERITED: u64 = 2;
 pub(super) const KIND_ABSENT: u64 = 3;
@@ -143,20 +147,18 @@ struct FactEntries {
     base: OnceCell<FactTable>,
 }
 
-type FactTable = ZeroedEntries<Cell<FactEntry>, Cell<u32>>;
+type FactTable = ZeroedEntries<Cell<FactEntry>, SYMBOL_LOAD_PROOF_ENTRIES, Cell<u32>>;
 
 impl FactEntries {
     #[cfg_attr(not(quench_unoptimized), inline(always))]
-    fn slot(&self, index: usize) -> Option<&Cell<FactEntry>> {
-        self.base.get().map(|entries| entries.at(index))
+    fn slot(&self, index: usize) -> Option<FactEntry> {
+        self.base.get().map(|entries| entries.read(index))
     }
 
     /// The holder word of entry `index`, beside the entries in the same mapping.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn holder(&self, index: usize) -> Option<&Cell<u32>> {
-        self.base
-            .get()
-            .map(|entries| entries.word_of::<SYMBOL_LOAD_PROOF_ENTRIES>(index))
+        self.base.get().map(|entries| entries.word_of(index))
     }
 
     /// The entries, mapped at the first record.
@@ -171,8 +173,8 @@ impl FactEntries {
     #[cold]
     #[inline(never)]
     fn allocate(&self) -> &FactTable {
-        self.base
-            .get_or_init(|| ZeroedEntries::new(SYMBOL_LOAD_PROOF_ENTRIES))
+        // SAFETY: both the proof and its holder contain only unsigned words.
+        self.base.get_or_init(|| unsafe { ZeroedEntries::new() })
     }
 }
 
@@ -206,7 +208,7 @@ impl SymbolLoadProofs {
     pub(super) fn answer(&self, layout: LayoutId, key: PropertyKey) -> Option<SymbolLoadAnswer> {
         let key32 = key.key32()?;
         let index = FactEntry::index(layout, key32);
-        let entry = self.entries.slot(index)?.get();
+        let entry = self.entries.slot(index)?;
         if entry.tag != FactEntry::tag(layout, key32) {
             return None;
         }
@@ -218,7 +220,7 @@ impl SymbolLoadProofs {
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn word(&self, layout: LayoutId, key32: u32) -> Option<FactWord> {
         let index = FactEntry::index(layout, key32);
-        let entry = self.entries.slot(index)?.get();
+        let entry = self.entries.slot(index)?;
         (entry.tag == FactEntry::tag(layout, key32)).then_some(FactWord(entry.answer))
     }
 
@@ -270,13 +272,14 @@ impl SymbolLoadProofs {
     fn store(&self, layout: LayoutId, key32: u32, word: u64, holder: u32) -> u32 {
         let entries = self.entries.table();
         let index = FactEntry::index(layout, key32);
-        entries.at(index).set(FactEntry {
-            tag: FactEntry::tag(layout, key32),
-            answer: word,
-        });
-        entries
-            .word_of::<SYMBOL_LOAD_PROOF_ENTRIES>(index)
-            .set(holder);
+        entries.write(
+            index,
+            FactEntry {
+                tag: FactEntry::tag(layout, key32),
+                answer: word,
+            },
+        );
+        entries.word_of(index).set(holder);
         index as u32
     }
 
@@ -293,12 +296,15 @@ impl SymbolLoadProofs {
     pub(super) fn record_absent_own(&self, layout: LayoutId, key32: u32) {
         let index = FactEntry::index(layout, key32);
         let tag = FactEntry::tag(layout, key32);
-        let entry = self.entries.table().at(index);
-        if entry.get().tag != tag {
-            entry.set(FactEntry {
-                tag,
-                answer: KIND_ABSENT_OWN << ANSWER_KIND_SHIFT,
-            });
+        let table = self.entries.table();
+        if table.read(index).tag != tag {
+            table.write(
+                index,
+                FactEntry {
+                    tag,
+                    answer: KIND_ABSENT_OWN << ANSWER_KIND_SHIFT,
+                },
+            );
         }
     }
 
@@ -335,9 +341,7 @@ impl SymbolLoadProofs {
 
     fn clear_entries(&self) {
         if let Some(entries) = self.entries.base.get() {
-            for entry in entries.entries() {
-                entry.set(FactEntry { tag: 0, answer: 0 });
-            }
+            entries.clear();
         }
     }
 
@@ -387,4 +391,31 @@ impl Vm {
         }
         Some(link)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn sparse_fact_retirement_preserves_the_mapping_and_rearms_every_source() {
+    let proofs = SymbolLoadProofs::default();
+    let layout = LayoutId::from_raw(19);
+    let key = PropertyKey::string(crate::bytecode::Atom::from_raw(37));
+    let key32 = key.key32().unwrap();
+    let answer = SymbolLoadAnswer::Inherited { hops: 2, slot: 5 };
+    proofs.record_with_holder(layout, key, answer, 42).unwrap();
+    let base = proofs.entries.table().base();
+    assert_eq!(proofs.answer(layout, key), Some(answer));
+    assert_eq!(proofs.holder(layout, key32), Some(42));
+    proofs.clear();
+    assert!(proofs.word(layout, key32).is_none());
+    proofs.record_absent_own(layout, key32);
+    assert!(proofs.word(layout, key32).is_some());
+    proofs.clear();
+    assert!(proofs.word(layout, key32).is_none());
+    proofs
+        .record_accessor(layout, key32, 1, 7, KIND_GETTER, 99)
+        .unwrap();
+    assert_eq!(proofs.holder(layout, key32), Some(99));
+    proofs.clear();
+    assert!(proofs.word(layout, key32).is_none());
+    assert_eq!(proofs.entries.table().base(), base);
 }

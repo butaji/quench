@@ -170,7 +170,10 @@ impl Abstract {
         else {
             return false;
         };
-        names.binary_search_by(|known| (**known).cmp(&**name)).is_err()
+        // Host enumeration covers own keys. An ECMAScript global can also
+        // resolve a name through Object.prototype, unlike a bare host.
+        (self.bare.is_some() || !crate::vm::native_rows::object_prototype_has(name))
+            && names.binary_search_by(|known| (**known).cmp(&**name)).is_err()
     }
 
     /// Whether `binding` has one instance: a script's global, or a slot of the function entered
@@ -265,7 +268,7 @@ impl AbstractFrame {
                 Binding::Slot { .. } | Binding::Name(_) => self.stored.contains(&Stored::Captured(binding)),
             }
         };
-        // The weak store includes future writes. Before the sole writer
+        // The weak store includes future writes. Before the first write
         // a fresh slot can hold only its language-defined initial value.
         if !stage.bindings_escaped()
             && stage.bindings().scopes.initial(binding) == Initial::Undefined

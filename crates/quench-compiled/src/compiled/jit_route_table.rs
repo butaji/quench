@@ -1,5 +1,7 @@
 //! The JIT's compile routes the compiled tiers take (`jit_routes` installs them as `Vm::new` makes a runtime).
 
+use quench_runtime::vm::layer_hooks::Linked;
+
 /// The JIT's route of `specialize_in_lane` for a function with no ahead image.
 pub type LaneJit = fn(
     *mut quench_runtime::vm::engine_types::LaneContext,
@@ -20,7 +22,7 @@ pub struct JitRoutes {
     pub regexp: fn(bool, (u32, u32)),
 }
 
-pub static JIT: std::sync::OnceLock<JitRoutes> = std::sync::OnceLock::new();
+pub static JIT: Linked<JitRoutes> = Linked::unlinked();
 
 /// The installed routes, or `None` in a binary that never makes a runtime with `Vm::new`.
 #[inline]

@@ -323,7 +323,7 @@ fn project_shards(
     let mut rows = String::new();
     for (shard, part) in parts.iter().enumerate() {
         rows.clear();
-        let layout = UnitLayout::of(target, part.needs.family);
+        let layout = UnitLayout::of(target, part);
         let limit = layout.limit().unwrap_or(usize::MAX);
         let units = part.body.iter().flat_map(|members| members.chunks(limit));
         for (unit, members) in units.enumerate() {

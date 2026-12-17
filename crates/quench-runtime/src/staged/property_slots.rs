@@ -26,7 +26,7 @@ pub(super) fn formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
 ) -> Option<S::Word> {
     let shaped = ic::guard_shape_formed(stage, at, shape, miss)?;
     frame.prove_shape(stage, owner, (shape, shaped), direct);
-    let layout = keep_arena_layout(stage, frame, owner, (shape, shaped), at.record, storage_len);
+    let layout = keep_arena_layout(stage, frame, owner, (shape, shaped), storage_len);
     Some(read_slot_value(stage, layout, slot, rep))
 }
 
@@ -38,18 +38,9 @@ fn keep_arena_layout<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     owner: Owner,
     (key, shaped): (ShapeId, super::super::Shaped<S::Word>),
-    record: S::Word,
     storage_len: usize,
 ) -> Layout<S::Word, S::Cond> {
-    let payload = stage.load_u64(
-        super::super::region::Region::Payload.mutable(),
-        record,
-        crate::heap::NATIVE_OBJECT_LAYOUT.payload_offset as i32,
-    );
-    let layout = Layout {
-        slots: super::super::object::Slots::Flat(super::super::object::arena_run(stage, payload)),
-        storage_len,
-    };
+    let layout = super::super::object::proved_arena_layout(stage, shaped, storage_len);
     frame.keep_layout(owner, (key, shaped), layout);
     layout
 }
@@ -157,6 +148,6 @@ pub(super) fn image_layout_slot<S: ArenaStage, F: PropertyFrame<S>>(
         return Some(read_slot_value(stage, layout, slot, rep));
     }
     let shaped = guard_receiver_layout(stage, frame, owned, at, id, miss)?;
-    let layout = keep_arena_layout(stage, frame, owner, (id, shaped), at.record, storage_len);
+    let layout = keep_arena_layout(stage, frame, owner, (id, shaped), storage_len);
     Some(read_slot_value(stage, layout, slot, rep))
 }

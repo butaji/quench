@@ -37,3 +37,29 @@ class FirstTouchTests(unittest.TestCase):
         row, = csv.DictReader(io.StringIO(output.getvalue()))
         self.assertEqual((row["instruction_symbol"], row["target_symbol"]), ("?", "a,b"))
         self.assertEqual((row["mapping"], row["page"]), ("r--p", hex(PAGE * 2)))
+
+    def test_coverage_counts_distinct_offsets_and_only_image_pages(self):
+        coverage = {0: 0, 1: 0}
+        RSS["first_references"]([
+            f"I  {PAGE - 1:x},3\n".encode(),
+            f" L {PAGE:x},1\n".encode(),
+            f" S {2 * PAGE:x},4\n".encode(),
+        ], coverage)
+        self.assertEqual(coverage, {0: 1 << (PAGE - 1), 1: 3})
+
+    def test_same_page_can_hold_disjoint_instructions(self):
+        x, y, z = ("r-xp", 1), ("r-xp", 2), ("r--p", 3)
+        groups = RSS["page_groups"]({
+            "lua": {x: 0b11, y: 0b11, z: 0b1},
+            "js": {x: 0b10, y: 0b100},
+            "wasm": {z: 0b1},
+        })
+        self.assertEqual(groups["r-xp", "lua+js"], {"pages": 2, "union": 5, "common": 1})
+        self.assertEqual(groups["r--p", "lua+wasm"], {"pages": 1, "union": 1, "common": 1})
+
+    def test_ambiguous_or_missing_case_labels_are_rejected(self):
+        for args in (["lua"], ["lua", ":::", "lua"], ["lua", ":::", "js", ":::"],
+                     ["lua+js", ":::", "wasm"], ["lua", ":::", ":::", "js"]):
+            with self.subTest(args=args), self.assertRaises(SystemExit):
+                RSS["cases"](args)
+        self.assertEqual(RSS["cases"](["a", "-x", ":::", "b"]), {"a": ["-x"], "b": []})

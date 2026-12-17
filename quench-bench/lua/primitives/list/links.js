@@ -3,8 +3,15 @@ const args = typeof process === 'undefined' ? scriptArgs.slice(1) : process.argv
 const rounds = Number(args[0]);
 const serial = args[1] === 'serial';
 const stride = serial ? 1 : 2;
+// Change only the first key every two nodes. Both read sites then see
+// both shapes, while next stays at the same offset in every node.
+const mixed = args[3] === 'mixed';
 class Element {
-  constructor(v) { this.val = v; this.next = null; }
+  constructor(v) {
+    if (mixed && (v & 2)) this.id = v;
+    else this.val = v;
+    this.next = null;
+  }
 }
 const nodes = [];
 for (let i = 0; i < 32; i++) nodes.push(new Element(i));
@@ -28,4 +35,5 @@ if (serial) {
     y = y.next;
   }
 }
-console.log(x.val * 32 + y.val);
+function value(node) { return node.val === undefined ? node.id : node.val; }
+console.log(value(x) * 32 + value(y));

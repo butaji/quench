@@ -101,6 +101,31 @@ fn check(image: &Path, input: i32, expected: Option<i32>) {
 }
 
 #[test]
+fn only_immutable_literal_globals_need_no_instance_slot() {
+    let image = compile(
+        "literal-global",
+        "(module (global i32 (i32.const -3))
+            (func (export \"reduce\") (param i32) (result i32)
+                local.get 0 global.get 0 i32.add))",
+        true,
+    );
+    for n in [0_i32, -1, i32::MIN, i32::MAX] {
+        check(&image, n, Some(n.wrapping_sub(3)));
+    }
+    for (name, declaration) in [
+        ("mutable-global", "(global (mut i32) (i32.const -3))"),
+        ("imported-global", "(import \"env\" \"value\" (global i32))"),
+    ] {
+        compile(
+            name,
+            &format!("(module {declaration}
+                (func (export \"reduce\") (param i32) (result i32) global.get 0))"),
+            false,
+        );
+    }
+}
+
+#[test]
 fn private_memory_and_signed_result() {
     let image = compile(
         "private",
@@ -670,5 +695,39 @@ fn private_table_calls_require_a_trap_free_immutable_target() {
             case = case.replace("1) $last", "0) $last");
         }
         compile(&format!("private-{name}"), &case, false);
+    }
+}
+
+#[test]
+fn private_table_index_requires_one_invariant_argument() {
+    let source = include_str!("../../../quench-bench/primitives/cd/dispatch_child.wat");
+    let image = compile("private-argument", source, true);
+    check(&image, 0, Some(24));
+    check(&image, 1, Some(26));
+
+    // A reusable instance also admits direct host entry to the helper.
+    // Its index must still be checked even if the export supplies zero.
+    let bytes = std::fs::read(image.with_extension("wasm")).unwrap();
+    let module = quench_wasm::Engine::new()
+        .compile(&bytes)
+        .unwrap()
+        .lower_shared_module_for(ExecutionMode::Interpreted)
+        .unwrap();
+    let mut vm = Runtime::new(SystemHost);
+    let instance = vm.instantiate_wasm_module(&module).unwrap();
+    assert!(vm.invoke_wasm(&instance, 1, &[I32(1), I32(24)]).is_err());
+    assert!(vm.release_wasm(instance));
+
+    let call = "(call $load (i32.const 0)";
+    for (name, from, to) in [
+        ("unknown", call, "(call $load (local.get $arg)"),
+        ("outside", call, "(call $load (i32.const 1)"),
+        ("null", "(elem (i32.const 0) $initialize)", ""),
+        ("changed", "(call_indirect", "(local.set $key (i32.const 1)) (call_indirect"),
+        ("alias", "(table 1 funcref)", "(table 1 funcref) (func (drop (call $load (i32.const 1) (i32.const 7))))"),
+    ] {
+        let other = source.replace(from, to);
+        assert_ne!(other, source);
+        compile(&format!("private-argument-{name}"), &other, false);
     }
 }

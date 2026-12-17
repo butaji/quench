@@ -242,7 +242,8 @@ impl<'a> Proofs<'a> {
             Some(Effect::Clock) => Target::Clock,
             Some(Effect::Allocated(site)) => Target::Allocated(site),
             Some(Effect::Callee(_)) => self.callees_at(function, pc).map_or(Target::Ambiguous, Target::Among),
-            Some(Effect::ParseNumber { .. } | Effect::NumberOr { .. } | Effect::Assert { .. } | Effect::Abrupt(_)) => {
+            Some(Effect::Choice(_) | Effect::ParseNumber { .. } | Effect::NumberOr { .. }
+                | Effect::Assert { .. } | Effect::Abrupt(_)) => {
                 Target::Host
             }
             _ => Target::Unresolved,

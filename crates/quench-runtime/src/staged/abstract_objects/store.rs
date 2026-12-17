@@ -147,11 +147,15 @@ impl Abstract {
         self.objects.literals.get(shape as usize).map(Vec::as_slice)
     }
 
-    fn private_indexed_record(&self, site: Site) -> Option<()> {
+    pub(in crate::staged) fn initially_empty_record(&self, site: Site) -> bool {
         // An empty object has no literal descriptor. Arrays still need
         // typed table semantics for ordinary indexed accesses.
-        if self.initially_empty_table(site) || matches!(self.sites[site as usize],
-            (Position::Allocation(..), Allocation::Empty)) {
+        self.initially_empty_table(site) || matches!(self.sites[site as usize],
+            (Position::Allocation(..), Allocation::Empty))
+    }
+
+    fn private_indexed_record(&self, site: Site) -> Option<()> {
+        if self.initially_empty_record(site) {
             return (!self.objects.released.contains(site as usize)).then_some(());
         }
         self.literal_keys(site).map(|_| ())
