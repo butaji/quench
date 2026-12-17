@@ -92,17 +92,17 @@ fn shape_gc_root_fact_is_inherited_from_symbol_and_accessor_transitions() {
     // A lone setter lives in the shape's accessor table, which the shape roots.
     let table_accessor = accessor_shape(None, Some(Value::heap(3)));
     assert!(table_accessor.facts.may_have_gc_roots());
-    assert!(!table_accessor.facts.slot_getters());
+    assert!(table_accessor.facts.accessors());
     assert!(table_accessor.facts.accessor_pairs());
     // A lone getter lives in its object's slot, traced with the object.
     let slot_getter = accessor_shape(Some(Value::heap(2)), None);
     assert!(!slot_getter.facts.may_have_gc_roots());
-    assert!(slot_getter.facts.slot_getters());
+    assert!(slot_getter.facts.accessors());
     assert!(!slot_getter.facts.accessor_pairs());
-    // A getter and a setter live in the slot as one pair cell, told by its value.
+    // Both shared and distinct endpoints are traced through the slot.
     let slot_pair = accessor_shape(Some(Value::heap(2)), Some(Value::heap(3)));
     assert!(!slot_pair.facts.may_have_gc_roots());
-    assert!(!slot_pair.facts.slot_getters());
+    assert!(slot_pair.facts.accessors());
     assert!(slot_pair.facts.accessor_pairs());
 }
 
@@ -111,9 +111,9 @@ fn root_and_string_key() -> (Shape, Shape) {
     let root = Shape::root();
     assert!(!root.facts.may_have_gc_roots());
     let string_key = Shape::child(
-        Some(0),
+        Some(ShapeId::from_raw(0)),
         ShapeTransition::Add {
-            key: PropertyKey::string(0),
+            key: PropertyKey::string(crate::bytecode::Atom::from_raw(0)),
             slot: quench_rows::SlotIndex::from_word(0),
             attributes: crate::vm::AddAttributes::data(DEFAULT_DATA_ATTRIBUTES),
         },
@@ -137,7 +137,7 @@ fn accessor_child(string_key: &Shape, getter: Option<Value>, setter: Option<Valu
         &mut Vec::new(),
     );
     Shape::child(
-        Some(1),
+        Some(ShapeId::from_raw(1)),
         ShapeTransition::Descriptor {
             slot: quench_rows::SlotIndex::from_word(0),
             attributes,
@@ -152,7 +152,7 @@ fn accessor_child(string_key: &Shape, getter: Option<Value>, setter: Option<Valu
 fn symbol_shapes_keep_gc_roots(root: &Shape) {
     let symbol_key = PropertyKey::symbol(Value::heap(1));
     let symbol_shape = Shape::child(
-        Some(0),
+        Some(ShapeId::from_raw(0)),
         ShapeTransition::Add {
             key: symbol_key,
             slot: quench_rows::SlotIndex::from_word(0),
@@ -164,7 +164,7 @@ fn symbol_shapes_keep_gc_roots(root: &Shape) {
     );
     assert!(symbol_shape.facts.may_have_gc_roots());
     let deleted_symbol_shape = Shape::child(
-        Some(1),
+        Some(ShapeId::from_raw(1)),
         ShapeTransition::Delete {
             key: symbol_key,
             slot: quench_rows::SlotIndex::from_word(0),

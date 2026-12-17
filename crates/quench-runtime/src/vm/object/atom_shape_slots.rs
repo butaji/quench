@@ -200,35 +200,34 @@ impl Vm {
     ) -> Option<PropertyAttributes> {
         let attributes = self.shape_slot_attributes(object.shape(), slot)?;
         Some(attributes.attributes(&self.shape.accessors, || {
-            self.slot_held_accessors(self.heap.property_get(object, slot.index()))
+            self.slot_held_accessors(attributes, self.heap.property_get(object, slot.index()))
         }))
     }
-    /// Whether a raw slot read of an object whose shape chain made an accessor with a setter
-    /// (`ShapeFacts::ACCESSOR_PAIRS`) met a pair cell (`SLOT_ACCESSOR_PAIR`) rather than a
-    /// value: only such a slot holds one, and a value's tag rules out most others at once.
-    #[cfg_attr(not(quench_unoptimized), inline(always))]
-    pub(in crate::vm) fn is_accessor_pair(&self, shape: ShapeId, value: Value) -> bool {
-        self.shapes[shape.index()].facts.accessor_pairs()
-            && matches!(
-                value.heap_reference(),
-                Some(crate::value::HeapReference::LegacySlot(_))
-            )
-            && matches!(self.heap.get(value), Some(Cell::AccessorPair { .. }))
-    }
-    /// The accessor functions an accessor's slot `value` holds (`ShapeAttributes::slot_accessors`):
-    /// those of its pair cell, else the getter it is.
-    pub(in crate::vm) fn slot_held_accessors(
-        &self,
-        value: Option<Value>,
-    ) -> super::super::ShapeAccessors {
-        match value.and_then(|value| self.heap.get(value)) {
-            Some(Cell::AccessorPair { getter, setter }) => (Some(*getter), Some(*setter)),
-            _ => (value, None),
+    /// The shape proves the slot represents two endpoints. One function
+    /// serving both roles is its own pair, including after snapshot restore.
+    #[inline]
+    pub(in crate::vm) fn accessor_pair(&self, held: Value) -> (Value, Value) {
+        match self.heap.get(held) {
+            Some(Cell::AccessorPair { getter, setter }) => (*getter, *setter),
+            _ => (held, held),
         }
     }
-    /// The value an accessor's slot holds for `attributes` recorded as `recorded`: its getter
-    /// (`SLOT_GETTER`), a new pair cell of its getter and setter (`SLOT_ACCESSOR_PAIR`), or
-    /// `undefined` where the shape's accessor table holds them.
+
+    pub(in crate::vm) fn slot_held_accessors(
+        &self,
+        attributes: ShapeAttributes,
+        held: Option<Value>,
+    ) -> super::super::ShapeAccessors {
+        match held {
+            Some(value) if attributes.slot_accessor_pair() => {
+                let (getter, setter) = self.accessor_pair(value);
+                (Some(getter), Some(setter))
+            }
+            _ => (held, None),
+        }
+    }
+
+    /// Only distinct endpoints require a separate traced cell.
     pub(super) fn slot_accessor_value(
         &mut self,
         attributes: PropertyAttributes,
@@ -239,10 +238,13 @@ impl Vm {
                 .getter
                 .expect("a slot getter record has a getter")
         } else if recorded.slot_accessor_pair() {
-            self.heap.alloc(Cell::AccessorPair {
-                getter: attributes.getter.expect("a slot pair record has a getter"),
-                setter: attributes.setter.expect("a slot pair record has a setter"),
-            })
+            let getter = attributes.getter.expect("a slot pair record has a getter");
+            let setter = attributes.setter.expect("a slot pair record has a setter");
+            if getter == setter {
+                getter
+            } else {
+                self.heap.alloc(Cell::AccessorPair { getter, setter })
+            }
         } else {
             Value::UNDEFINED
         }
@@ -260,13 +262,7 @@ impl Vm {
     /// whose slot holds its getter or nothing.
     pub(in crate::vm) fn slot_data_value(&self, object: &Object, slot: SlotIndex) -> Option<Value> {
         let value = self.heap.property_get(object, slot.index())?;
-        let shape = object.shape();
-        if self.shapes[shape.index()].facts.slot_getters()
-            && self
-                .shape_slot_attributes(shape, slot)
-                .is_some_and(ShapeAttributes::slot_getter)
-            || self.is_accessor_pair(shape, value)
-        {
+        if self.slot_holds_accessor(object, slot) {
             return Some(Value::UNDEFINED);
         }
         Some(value)

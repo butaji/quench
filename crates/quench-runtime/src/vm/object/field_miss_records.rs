@@ -120,7 +120,7 @@ impl Vm {
     /// Whether `object`'s property at `slot` is an accessor (`slot_attributes`), without
     /// building its attributes: a shape that may hold no accessor answers at once.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
-    pub(super) fn slot_holds_accessor(&self, object: &Object, slot: SlotIndex) -> bool {
+    pub(in crate::vm) fn slot_holds_accessor(&self, object: &Object, slot: SlotIndex) -> bool {
         self.shape_may_have_accessors(object.shape())
             && self
                 .shape_slot_attributes(object.shape(), slot)

@@ -105,3 +105,37 @@ fn restore_and_run(source: &str, name: &str) -> Runtime<SystemHost> {
     runtime.execute_restored(&entry).unwrap();
     runtime
 }
+
+#[test]
+fn shared_and_distinct_accessor_endpoints_survive_restore() {
+    let source = r#"
+    if (!globalThis.pairs) {
+        const both = function(v) {
+            if (arguments.length) this.n = v;
+            else return this.n;
+        };
+        const set = function(v) { this.n = v + 1; };
+        globalThis.pairs = [both, set].map(fn => Object.defineProperty(
+            {n: 0}, "x", {get: both, set: fn, configurable: true}
+        ));
+    } else {
+        const [a, b] = pairs;
+        const desc = o => Object.getOwnPropertyDescriptor(o, "x");
+        const both = desc(a).get, set = desc(b).set;
+        if (both !== desc(a).set || both !== desc(b).get || both === set)
+            throw Error("endpoint identity");
+        function check(o, i, offset) {
+            o.x = i;
+            if (o.x !== i + offset) throw Error("wrong pair");
+        }
+        for (let i = 0; i < 1024; ++i) check(pairs[i & 1], i, i & 1);
+        Object.defineProperty(a, "x", {set});
+        Object.defineProperty(b, "x", {set: both});
+        check(a, 3, 1);
+        check(b, 4, 0);
+        Object.defineProperty(b, "x", {value: both});
+        if (b.x !== both || desc(b).get !== undefined) throw Error("data");
+    }
+"#;
+    restore_and_run(source, "pairs.js");
+}

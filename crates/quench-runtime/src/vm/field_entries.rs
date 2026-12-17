@@ -116,7 +116,7 @@ pub const NO_FIELD_HOLDER: u32 = field_cache_layout::NO_HOLDER;
 pub(in crate::vm) const NO_FIELD_HOLDER_LAYOUT: u32 = field_cache_layout::NO_HOLDER_LAYOUT;
 
 /// Where an accessor field cache's holder keeps its getter (`AccessorFieldCache::slot_accessor`):
-/// in the slot itself (`ShapeAttributes::slot_getter`), in the slot's pair cell
+/// in the slot itself (`ShapeAttributes::slot_getter`), as one of the slot's two endpoints
 /// (`slot_accessor_pair`), or where its attributes say (the shape's accessor table).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::vm) enum SlotAccessor {

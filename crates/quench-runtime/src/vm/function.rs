@@ -39,18 +39,18 @@ impl Vm {
         self.set_property(function, source_atom, source)
     }
 
-    /// The own data property `atom` of an ordinary object whose shape holds every own
-    /// property's attributes and no getter (`Vm::plain_function_length`'s test): its value,
-    /// read observing nothing. `None` for an accessor, an absent name or any other object.
+    /// Read only a shape-backed data property. The shape identifies
+    /// accessors even when their slot holds an ordinary function.
     pub fn plain_own_data(&self, object: Value, atom: Atom) -> Option<Value> {
         let data = self.object_data(object)?;
-        if data.has_side_descriptors(&self.heap.extras_arena) || self.shapes[data.shape().index()].facts.slot_getters() {
+        if data.has_side_descriptors(&self.heap.extras_arena) {
             return None;
         }
         let slot = self.shape_slot(data.shape(), atom)?;
-        self.heap
-            .property_get(data, slot.index())
-            .filter(|value| !self.is_accessor_pair(data.shape(), *value))
+        if self.slot_holds_accessor(data, slot) {
+            return None;
+        }
+        self.heap.property_get(data, slot.index())
     }
 
     pub(super) fn call_bound_function(

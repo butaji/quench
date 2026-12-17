@@ -244,7 +244,7 @@ impl Vm {
                     raw
                 };
                 let attributes =
-                    attributes.attributes(&self.shape.accessors, || self.slot_held_accessors(raw));
+                    attributes.attributes(&self.shape.accessors, || self.slot_held_accessors(attributes, raw));
                 let value = value.unwrap_or(Value::UNDEFINED);
                 Some((key, SlotProperty { value, attributes }))
             })

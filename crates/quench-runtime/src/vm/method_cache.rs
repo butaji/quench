@@ -161,9 +161,6 @@ impl Vm {
             return None;
         }
         let value = self.heap.property_get(data, slot.index())?;
-        if self.is_accessor_pair(data.shape(), value) {
-            return None;
-        }
         Some(MethodHolder {
             owner,
             depth,
