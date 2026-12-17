@@ -274,23 +274,23 @@ impl Visits<'_> {
         let mut origin = receiver;
         let mut reads = Vec::new();
         let mut child = None;
-        let mut start = exit;
+        let publication = (exit..pc).find(|&at| self.code[at].op() == Op::SetField);
         let mut end = pc;
         // A private publication can replace a register assignment. Its
         // address and payload must both survive to the last lookup.
-        if exit < pc && self.code[exit].op() == Op::SetField {
-            let set = self.code[exit];
-            let store = Store::child(stage, exit, set, self.before[exit].as_ref()?)?;
+        if let Some(publish) = publication {
+            let set = self.code[publish];
+            let store = Store::child(stage, publish, set, self.before[publish].as_ref()?)?;
             let payload = set.register_a();
             let parent = set.register_b();
-            if parent == payload || !self.stable(parent, exit + 1..pc)
-                || !self.stable(payload, exit + 1..pc) { return None }
+            if parent == payload || !self.stable(parent, publish + 1..pc)
+                || !self.stable(payload, publish + 1..pc) { return None }
             if receiver != payload {
                 // Key evaluation can separate the projection from its
                 // consumer. No intervening row may use the temporary,
                 // overwrite it or change the published object.
                 let program = self.program?;
-                while end > exit + 1 {
+                while end > publish + 1 {
                     end -= 1;
                     let ins = self.code[end];
                     let row = self.before[end].as_ref()?;
@@ -309,12 +309,16 @@ impl Visits<'_> {
                 child?;
             }
             reads.push(CopyEffect::Owner(store));
-            start += 1;
         }
-        for at in (start..end).rev() {
+        for at in (exit..end).rev() {
+            if Some(at) == publication { continue }
             let ins = self.code[at];
             if ins.op() == Op::Move && ins.register_a() == origin {
                 origin = ins.register_b();
+            } else if read.op() == Op::GetField && ins.op() == Op::SetIndex {
+                if ins.register_b() != origin { return None }
+                let (site, _) = Store::integer_write(stage, ins, self.before[at].as_ref()?)?;
+                reads.push(CopyEffect::Write { pc: at, site });
             } else if !Store::preserves(origin, stage, ins, self.before[at].as_ref()?) {
                 return None
             }
