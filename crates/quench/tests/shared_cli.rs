@@ -470,6 +470,16 @@ fn callee_writes_child_before_advancing_counter() {
             (&["run"], "1", "7\n"),
         ],
     );
+    check_scalar_images(
+        "call-copy-append",
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_append.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_append.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_copy_append.wat"),
+        &[
+            (&[], "0", "5\n"),
+            (&["run"], "1", "7\n"),
+        ],
+    );
 }
 
 #[cfg(feature = "jit")]
@@ -1017,6 +1027,20 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
              if x ~= nil and x.child ~= nil then n = x.child.value end
              print(n)".to_owned(),
             ["0", "9"],
+            false,
+        ),
+        (
+            "copy-append-read.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_append.lua")
+                .replace("return v.last;", "return v.storage[v.last-1];"),
+            ["17", "17"],
+            false,
+        ),
+        (
+            "copy-append-read.js",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_append.js")
+                .replace("return v.last;", "return v.storage[v.last-1];"),
+            ["17", "17"],
             false,
         ),
         (

@@ -2710,3 +2710,33 @@ fn argument_counter_survives_only_independent_loop_effects() {
         assert_eq!(bounds == Some((4, 6)), preserved, "{statement} {bounds:?}");
     }
 }
+
+#[test]
+fn append_index_requires_a_preserved_argument_through_the_backedge() {
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Slot}, abstract_program,
+        abstract_stage::Abstract, program_set::ProgramSet,
+    };
+
+    let src = include_str!("../../../quench-bench/primitives/cd/call_copy_append.js");
+    for (statement, preserved) in [
+        ("b[i]=v.storage[i];", true),
+        ("let t=v; t.last=31;", false),
+        ("if(i===2)v.last=42;", false),
+    ] {
+        let text = src.replace("b[i]=v.storage[i];", statement);
+        let program = Engine::specialize_module(&text, "append.mjs").unwrap();
+        let mut stage = Abstract::default();
+        stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+        let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+        let body = solved[2].as_ref().unwrap();
+        let (pc, write) = program.function(body.source as usize).instructions().enumerate()
+            .filter(|(_, ins)| ins.op() == Op::SetIndex).last().unwrap();
+        let input = body.before[pc].as_ref().unwrap().slots[write.register_c().index()];
+        let bounds = input.ty.int_range().map(|r| (r.min, r.max));
+        assert_eq!(bounds == Some((4, 6)), preserved, "{statement} {bounds:?}");
+    }
+}
