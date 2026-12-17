@@ -62,8 +62,8 @@ fn admit_store<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 
 /// The present dense element of `object` replaced in place with `word`, where the array owns its
 /// backing alone and the value needs no barrier log (an immediate type, or the frame's gate).
-#[cfg_attr(not(stencil_build), inline)]
-#[cfg_attr(stencil_build, inline(always))]
+/// In line as `write_step` is: the hot store of every element write row.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn store_present<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,

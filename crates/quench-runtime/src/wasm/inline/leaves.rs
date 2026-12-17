@@ -61,7 +61,8 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
                 callee = target as usize;
                 false
             }
-            LeafKind::Calls => true,
+            LeafKind::Calls if round < SELF_ROUNDS => true,
+            LeafKind::Calls => return None,
         };
         // A call-free body may enter any other function; a calling body only
         // its own call sites.
