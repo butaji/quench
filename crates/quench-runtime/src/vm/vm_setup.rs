@@ -248,6 +248,7 @@ impl Vm {
         let start = self.heap.begin_builtins();
         self.install_builtins(program, scope)?;
         self.heap.finish_builtins(start);
+        crate::compile::compile_phase_boundary(crate::CompilePhase::BuiltinsReady);
         self.initialize_host()?;
         Ok(())
     }
