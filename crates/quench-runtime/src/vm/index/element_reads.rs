@@ -36,10 +36,6 @@ impl Vm {
         Ok(())
     }
 
-    #[cfg_attr(not(quench_unoptimized), inline(always))]
-    /// A string's, or its wrapper's, own integer index (String exotic [[GetOwnProperty]]): the
-    /// one-unit string at `index`, or `None` past its end, where lookup continues on the
-    /// prototype.
     #[inline]
     fn one_unit_string(&mut self, unit: u16) -> Value {
         // An ASCII unit's string is shared (`ascii_unit_string`), as `charAt`'s is.
@@ -49,6 +45,10 @@ impl Vm {
         }
     }
 
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    /// A string's, or its wrapper's, own integer index (String exotic [[GetOwnProperty]]): the
+    /// one-unit string at `index`, or `None` past its end, where lookup continues on the
+    /// prototype.
     pub(in crate::vm) fn string_index_value(
         &mut self,
         string: Value,
