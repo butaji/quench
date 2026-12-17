@@ -183,7 +183,12 @@ impl BitSet {
     /// Raises the bound to `len`; new positions are not members.
     pub(crate) fn grow(&mut self, len: usize) {
         if len > self.len {
-            self.words.resize(words_for(len), 0);
+            // Consecutive IDs extend the logical domain one bit at a time.
+            // Padding is already zero, so only new words need initialization.
+            let count = words_for(len);
+            if count > self.words.len() {
+                self.words.resize(count, 0);
+            }
             self.len = len;
         }
     }
@@ -339,6 +344,23 @@ mod tests {
         set.remove(63);
         assert!(!set.contains(63) && set.contains(127) && !set.contains(500));
         assert_eq!(set.checked_insert(128), None);
+    }
+
+    #[test]
+    fn growth_preserves_exact_bounds_across_words_and_spills() {
+        let mut bits = BitSet::EMPTY;
+        for index in 0..=WORD_BITS * (INLINE_WORDS + 1) {
+            assert!(bits.insert_growing(index));
+            assert_eq!(bits.len(), index + 1);
+            assert_eq!(bits.checked_insert(index + 1), None);
+            assert!(!bits.insert_growing(index / 2));
+            assert_eq!(bits.len(), index + 1);
+        }
+        bits.reset(1);
+        bits.grow(WORD_BITS);
+        assert!(bits.is_empty());
+        assert!(bits.insert_growing(WORD_BITS * 4));
+        assert_eq!(bits.iter().collect::<Vec<_>>(), [WORD_BITS * 4]);
     }
 
     #[test]
