@@ -24,7 +24,7 @@ const SHAPE_MEMO_ENTRIES: usize = 1 << 10;
 /// had made the whole table resident at its first record (the symbol-load proofs' 224 KiB on every
 /// V8-v7 row).
 pub(super) struct DirectMappedTable<T: Copy, const ENTRIES: usize> {
-    entries: OnceCell<ZeroedEntries<Entry<T>>>,
+    entries: OnceCell<ZeroedEntries<Entry<T>, ENTRIES>>,
 }
 
 /// One entry: empty while `full` is false, which is its zero bits.
@@ -33,32 +33,33 @@ struct Entry<T: Copy> {
     value: Cell<MaybeUninit<T>>,
 }
 
-/// A table's `len` entries of `E`, and optionally one `U` word beside each entry, in a zeroed
-/// mapping it owns. The words follow the entries in the same mapping. Zero bits are a valid
-/// empty entry and word.
-pub(super) struct ZeroedEntries<E, U = ()> {
+/// A fixed entry column followed by an optional word column. The mapping
+/// stays put for dependency readers. Its size is a type parameter, leaving
+/// one word for the regions written since the last full retirement.
+pub(super) struct ZeroedEntries<E, const N: usize, U = ()> {
     base: NonNull<E>,
-    len: usize,
+    written: Cell<u64>,
     words: PhantomData<U>,
 }
 
-impl<E, U> ZeroedEntries<E, U> {
-    fn bytes(len: usize) -> usize {
-        (len * (size_of::<E>() + size_of::<U>()))
-            .next_multiple_of(super::site_table::MAPPING_GRANULE_BYTES)
-    }
+impl<E, const N: usize, U> ZeroedEntries<E, N, U> {
+    const REGION: usize = N.div_ceil(u64::BITS as usize);
+    const BYTES: usize = (N * (size_of::<E>() + size_of::<U>()))
+        .next_multiple_of(super::site_table::MAPPING_GRANULE_BYTES);
 
-    pub(super) fn new(len: usize) -> Self {
+    /// # Safety
+    /// Zero bits must be valid empty values of E and U. Neither may need drop.
+    pub(super) unsafe fn new() -> Self {
         const {
-            assert!(
-                align_of::<E>() <= super::site_table::MAPPING_GRANULE_BYTES
-                    && align_of::<U>() <= super::site_table::MAPPING_GRANULE_BYTES
-            )
+            assert!(N > 0 && size_of::<E>() > 0);
+            assert!(align_of::<E>() <= super::site_table::MAPPING_GRANULE_BYTES);
+            assert!(align_of::<U>() <= super::site_table::MAPPING_GRANULE_BYTES);
+            assert!((N * size_of::<E>()).is_multiple_of(align_of::<U>()));
         };
-        let base = super::site_table::storage::map_zeroed(Self::bytes(len)).cast();
+        let base = super::site_table::storage::map_zeroed(Self::BYTES).cast();
         Self {
             base,
-            len,
+            written: Cell::new(0),
             words: PhantomData,
         }
     }
@@ -68,40 +69,73 @@ impl<E, U> ZeroedEntries<E, U> {
         self.base
     }
 
-    #[cfg_attr(not(quench_unoptimized), inline(always))]
-    pub(super) fn entries(&self) -> &[E] {
-        // SAFETY: the mapping holds `len` entries, and zero bits are a valid (empty) entry.
-        unsafe { std::slice::from_raw_parts(self.base.as_ptr(), self.len) }
+    #[inline]
+    fn entries(&self) -> &[E] {
+        // SAFETY: the mapping holds N entries, and zero bits are a valid (empty) entry.
+        unsafe { std::slice::from_raw_parts(self.base.as_ptr(), N) }
     }
 
-    /// The entry at `index`, which the caller keeps below `len`.
-    #[cfg_attr(not(quench_unoptimized), inline(always))]
-    pub(super) fn at(&self, index: usize) -> &E {
-        debug_assert!(index < self.len);
-        // SAFETY: `index` is below the mapping's entry count.
-        unsafe { &*self.base.as_ptr().add(index) }
+    /// A write to either an empty or a reused slot makes its region live.
+    /// Individual retirements can only remove answers, so need no bookkeeping.
+    #[inline]
+    fn record(&self, index: usize) -> &E {
+        let entry = &self.entries()[index];
+        self.written
+            .set(self.written.get() | (1 << (index / Self::REGION)));
+        entry
     }
 
-    /// The word of entry `index` of a table of `LEN` entries, beside the entries in the same
-    /// mapping. `LEN` is the table's `len` as a compile-time constant, so the word's offset is
-    /// not a runtime load.
+    fn regions(&self, mask: u64) -> impl Iterator<Item = &[E]> {
+        crate::bitset::word_members(0, mask).map(move |bit| {
+            let start = bit * Self::REGION;
+            &self.entries()[start..(start + Self::REGION).min(N)]
+        })
+    }
+
+    /// Called only by full clears, with no callbacks between entries.
+    fn drain_written(&self) -> impl Iterator<Item = &E> {
+        self.regions(self.written.replace(0)).flatten()
+    }
+
+    /// The auxiliary word is meaningful only while its entry is live.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
-    pub(super) fn word_of<const LEN: usize>(&self, index: usize) -> &U {
-        debug_assert!(LEN == self.len && index < LEN);
-        // SAFETY: the words follow the `LEN` entries in the mapping, and `index` is below `LEN`.
-        unsafe { &*self.base.as_ptr().add(LEN).cast::<U>().add(index) }
+    pub(super) fn word_of(&self, index: usize) -> &U {
+        assert!(index < N);
+        // SAFETY: the aligned word column follows N entries in this mapping.
+        unsafe { &*self.base.as_ptr().add(N).cast::<U>().add(index) }
     }
 }
 
-impl<E, U> Drop for ZeroedEntries<E, U> {
+impl<T: Copy, const N: usize, U> ZeroedEntries<Cell<T>, N, U> {
+    #[inline]
+    pub(super) fn read(&self, index: usize) -> T {
+        self.entries()[index].get()
+    }
+
+    #[inline]
+    pub(super) fn write(&self, index: usize, value: T) {
+        self.record(index).set(value);
+    }
+
+    pub(super) fn clear(&self)
+    where
+        T: super::lazy_table::EmptyEntry,
+    {
+        for entry in self.drain_written() {
+            entry.set(T::EMPTY);
+        }
+    }
+}
+
+impl<E, const N: usize, U> Drop for ZeroedEntries<E, N, U> {
     fn drop(&mut self) {
         // SAFETY: the mapping is this table's, and nothing reads it after the drop.
-        unsafe { super::site_table::storage::unmap(self.base.cast(), Self::bytes(self.len)) };
+        unsafe { super::site_table::storage::unmap(self.base.cast(), Self::BYTES) };
     }
 }
 
 // SAFETY: the entries own their mapping as a `Box` owns its slice.
-unsafe impl<E: Send, U: Send> Send for ZeroedEntries<E, U> {}
+unsafe impl<E: Send, const N: usize, U: Send> Send for ZeroedEntries<E, N, U> {}
 
 impl<T: Copy, const ENTRIES: usize> Default for DirectMappedTable<T, ENTRIES> {
     fn default() -> Self {
@@ -133,7 +167,7 @@ impl<T: Copy, const ENTRIES: usize> DirectMappedTable<T, ENTRIES> {
             Some(entries) => entries,
             None => self.allocate(),
         };
-        let entry = &entries.entries()[index];
+        let entry = entries.record(index);
         entry.value.set(MaybeUninit::new(value));
         entry.full.set(true);
     }
@@ -143,20 +177,25 @@ impl<T: Copy, const ENTRIES: usize> DirectMappedTable<T, ENTRIES> {
     /// `--jit` about 8%.
     #[cold]
     #[inline(never)]
-    fn allocate(&self) -> &ZeroedEntries<Entry<T>> {
-        self.entries.get_or_init(|| ZeroedEntries::new(ENTRIES))
+    fn allocate(&self) -> &ZeroedEntries<Entry<T>, ENTRIES> {
+        // SAFETY: zero is an unset full flag, with a MaybeUninit payload and no word.
+        self.entries.get_or_init(|| unsafe { ZeroedEntries::new() })
     }
 
     /// Empties the entry at `index`, a slot `set` recorded.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn clear_at(&self, index: usize) {
         if let Some(entries) = self.entries.get() {
-            entries.at(index).full.set(false);
+            entries.entries()[index].full.set(false);
         }
     }
 
     pub(super) fn clear(&self) {
-        self.retain(|_| false);
+        if let Some(table) = self.entries.get() {
+            for entry in table.drain_written() {
+                entry.full.set(false);
+            }
+        }
     }
 
     /// Keeps the recorded entries `keep` accepts and empties the rest.
@@ -165,7 +204,7 @@ impl<T: Copy, const ENTRIES: usize> DirectMappedTable<T, ENTRIES> {
             .entries
             .get()
             .into_iter()
-            .flat_map(ZeroedEntries::entries)
+            .flat_map(|table| table.regions(table.written.get()).flatten())
         {
             // SAFETY: a full entry holds the value `set` wrote.
             if entry.full.get() && !keep(&unsafe { entry.value.get().assume_init() }) {
@@ -364,5 +403,48 @@ impl<K: Copy + Eq + Hash, V: Copy, const ENTRIES: usize, I: MemoIndex<K>> ShapeM
 
     pub(super) fn clear(&self) {
         self.entries.clear();
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn retirement_visits_only_written_regions() {
+    let table = DirectMappedTable::<u32, 4096>::default();
+    table.clear();
+    assert!(table.entries.get().is_none());
+    table.set(0, 4);
+    table.set(63, 7);
+    table.set(64, 8);
+    table.set(4095, 11);
+    let entries = table.entries.get().unwrap();
+    assert_eq!(entries.written.get(), 3 | (1 << 63));
+    table.clear_at(64);
+    table.retain(|&value| value % 2 == 1);
+    assert_eq!(table.get(0), None);
+    assert_eq!(table.get(63), Some(7));
+    assert_eq!(table.get(64), None);
+    assert_eq!(table.get(4095), Some(11));
+    table.clear();
+    assert_eq!(entries.written.get(), 0);
+    assert_eq!(table.get(63), None);
+    assert_eq!(table.get(4095), None);
+    table.clear();
+    table.set(4095, 9);
+    assert_eq!(entries.written.get(), 1 << 63);
+    table.clear();
+    assert_eq!(table.get(4095), None);
+}
+
+#[cfg(test)]
+#[test]
+fn every_region_can_be_retired_and_reused() {
+    let table = DirectMappedTable::<usize, 1024>::default();
+    for stride in [1, 16, 17, 1023] {
+        for index in (0..1024).step_by(stride) {
+            table.set(index, index);
+            assert_eq!(table.get(index), Some(index));
+        }
+        table.clear();
+        assert!((0..1024).all(|index| table.get(index).is_none()));
     }
 }
