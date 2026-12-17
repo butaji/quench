@@ -449,7 +449,7 @@ impl<'a> Proofs<'a> {
     }
 
     /// The parameters of `function` (its record) in the order its calling convention passes them: the bytecode's
-    /// parameter homes, and each environment parameter they omit must be a static capture of `source` the solve proves.
+    /// parameter homes, extended by the solve's register homes. Other bindings must be static, cell-backed or unused.
     pub fn parameter_homes(&self, function: &Function, source: u32) -> Result<Vec<(u16, Register)>, String> {
         // A materialized rest array belongs to the activation. A positional
         // machine argument at the same index would supply its first element.
@@ -463,7 +463,7 @@ impl<'a> Proofs<'a> {
         Ok(homes)
     }
 
-    /// Proves each environment parameter that `homes` omits is a static capture of `source`. Setup of a lowering
+    /// Proves each omitted parameter needs no incoming register. Setup of a lowering
     /// (`parameter_homes`), and its refusals build their messages, so it is off the hot path.
     #[cold]
     #[cfg_attr(stencil_build, inline(always))]

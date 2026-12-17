@@ -2,39 +2,33 @@
 
 use super::*;
 use crate::api::DescriptorFields;
+use quench_rows::SlotIndex;
 
 impl Vm {
-    pub(in crate::vm) fn check_property_write(
+    /// The receiver is the one that supplied the shape, before any store.
+    #[inline]
+    pub(in crate::vm) fn check_property_add(
         &self,
-        object: Value,
-        atom: Atom,
-        exists: bool,
+        data: &Object,
+        key: PropertyKey,
     ) -> Result<(), JsError> {
-        self.check_property_key_write(object, PropertyKey::string(atom), exists)
+        if !data.is_extensible(self.heap.extras_arena())
+            && !key.symbol_value().is_some_and(|symbol| self.is_host_private_symbol(symbol))
+        {
+            return Err(JsError("cannot add property to non-extensible object".into()));
+        }
+        Ok(())
     }
 
-    pub(in crate::vm) fn check_property_key_write(
+    pub(in crate::vm) fn check_property_replace(
         &self,
         object: Value,
         key: PropertyKey,
-        exists: bool,
+        slot: SlotIndex,
     ) -> Result<(), JsError> {
-        if !exists
-            && !key
-                .symbol_value()
-                .is_some_and(|symbol| self.is_host_private_symbol(symbol))
-            && self
-                .object_data(object)
-                .is_some_and(|object| !object.is_extensible(self.heap.extras_arena()))
-        {
-            return Err(JsError(
-                "cannot add property to non-extensible object".into(),
-            ));
-        }
-        if exists
-            && self
-                .property_attributes(object, key)
-                .is_some_and(|attributes| !attributes.writable)
+        if self
+            .property_attributes_at(object, key, Some(slot))
+            .is_some_and(|attributes| !attributes.writable)
         {
             return Err(JsError("cannot write non-writable property".into()));
         }
@@ -78,10 +72,11 @@ impl Vm {
         let extensible = self.object_is_extensible(p, &[object])?;
         let record = descriptor.resolve(&self.heap);
         let current = current.map(|r| r.resolve(&self.heap));
-        if !record.compatible_with(current, self.truthy(extensible), |a, b| {
-            self.same_value(a, b)
-        }) {
-            return Err(self.expected_error(p, Expected::ProxyDefinePropertyTrapReturnedAnIncompatibleDescriptor));
+        if !record.compatible_with(current, self.truthy(extensible), |a, b| self.same_value(a, b)) {
+            return Err(self.expected_error(
+                p,
+                Expected::ProxyDefinePropertyTrapReturnedAnIncompatibleDescriptor,
+            ));
         }
         self.check_define_configurability(p, record, current)
     }
@@ -98,13 +93,19 @@ impl Vm {
         if record.configurable == Some(false)
             && current.is_none_or(|r| r.configurable == Some(true))
         {
-            return Err(self.expected_error(p, Expected::ProxyDefinePropertyTrapIntroducedANonConfigurableProperty));
+            return Err(self.expected_error(
+                p,
+                Expected::ProxyDefinePropertyTrapIntroducedANonConfigurableProperty,
+            ));
         }
         if current.is_some_and(|r| {
             r.has_data_fields() && r.configurable == Some(false) && r.writable == Some(true)
         }) && record.writable == Some(false)
         {
-            return Err(self.expected_error(p, Expected::ProxyDefinePropertyTrapChangedANonWritableTargetProperty));
+            return Err(self.expected_error(
+                p,
+                Expected::ProxyDefinePropertyTrapChangedANonWritableTargetProperty,
+            ));
         }
         Ok(())
     }

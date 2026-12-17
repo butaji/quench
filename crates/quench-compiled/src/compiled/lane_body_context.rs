@@ -143,7 +143,7 @@ impl BodyRunContext {
             storage().bind(&mut self.dispatch);
         }
         if self.context.interrupt_owner != owner {
-            self.context.interrupt = interrupt.atomic_flag() as *const _;
+            self.context.interrupt = std::ptr::NonNull::from(interrupt.atomic_flag());
             self.context.interrupt_owner = owner;
             self.context.adapter_payload = (&raw mut self.dispatch).cast();
         }

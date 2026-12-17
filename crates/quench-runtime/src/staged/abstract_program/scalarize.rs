@@ -94,7 +94,7 @@ pub(super) fn return_windows(solved: &mut [Option<Solved>]) {
     for body in solved.iter_mut().flatten() {
         for row in body.before.iter_mut().flatten() {
             if let Some(Effect::ReturnWindow { primary, .. }) = row.effect {
-                row.effect = Some(Effect::Alias(primary));
+                row.effect = Some(primary.effect());
             }
         }
     }

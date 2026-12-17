@@ -70,6 +70,7 @@ impl ModuleBindings<'_> {
             memory_registers: frame.memory_registers,
             global_registers: frame.global_registers,
             local_base: frame.local_base,
+            operand_base: frame.reserved,
             aliases: Vec::new(),
             producer: None,
             previous: None,

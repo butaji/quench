@@ -31,7 +31,8 @@ impl VacantProperty<'_> {
         attributes: DataAttributes,
     ) -> (ShapeId, SlotIndex) {
         let Self { vm, object, key, shape } = self;
-        let (next_shape, slot) = vm.transition_slot_shape(shape, key, AddAttributes::data(attributes));
+        let (next_shape, slot) =
+            vm.transition_slot_shape(shape, key, AddAttributes::data(attributes));
         let before = vm.prototype_mutations_before_add();
         vm.heap.record_property_add_at(object, slot, value, next_shape);
         vm.note_meta_descriptor_write(object, key);
@@ -52,6 +53,54 @@ impl VacantProperty<'_> {
             vm.heap.write_barrier(object);
         }
         vm.sync_prototype_nil_invalidation(&[key], before);
+    }
+}
+
+/// A declared element owns its descriptor. Only a named addition
+/// consumes a shape and needs the ordinary extensibility proof.
+enum DataAdd {
+    Element(usize),
+    Named(ShapeId),
+}
+
+enum StoreTarget {
+    Replace(SlotIndex),
+    Add(DataAdd),
+}
+
+/// An assignment keeps the checked receiver exclusively borrowed until the
+/// write consumes the slot or publishes the addition. Cache lookup cannot
+/// reenter the guest or change the layout on a miss.
+struct CheckedStore<'vm, const CACHED: bool> {
+    vm: &'vm mut Vm,
+    object: Value,
+    key: PropertyKey,
+    shape: ShapeId,
+    target: StoreTarget,
+    layout: LayoutId,
+}
+
+impl<const CACHED: bool> CheckedStore<'_, CACHED> {
+    #[inline]
+    fn commit(self, value: Value) -> Result<Option<SlotIndex>, JsError> {
+        let Self { vm, object, key, target, .. } = self;
+        let slot = match target {
+            StoreTarget::Replace(slot) => slot,
+            StoreTarget::Add(add) => {
+                return vm.publish_data_add(object, key, add, value, DEFAULT_DATA_ATTRIBUTES);
+            }
+        };
+        // A deleted value can leave a physical slot. An uncached
+        // assignment checks writability only for a live value. A cache
+        // probe already required the slot descriptor to allow writes.
+        let data = vm.object_data(object).expect("resolved receiver");
+        if vm.heap.property_get(data, slot.index()).is_none() {
+            vm.check_property_add(data, key)?;
+        } else if !CACHED {
+            vm.check_property_replace(object, key, slot)?;
+        }
+        vm.write_shape_slot(object, key, slot, value);
+        Ok(Some(slot))
     }
 }
 
@@ -139,7 +188,9 @@ impl Vm {
             _ => {}
         }
         let shape = self.ordinary_define_shape(object)?;
-        if self.property_shape_slot(shape, key).is_some() || self.descriptors.contains_key(&(object, key)) {
+        if self.property_shape_slot(shape, key).is_some()
+            || self.descriptors.contains_key(&(object, key))
+        {
             return None;
         }
         Some(VacantProperty { vm: self, object, key, shape })
@@ -152,32 +203,86 @@ impl Vm {
         key: PropertyKey,
         value: Value,
     ) -> Result<(), JsError> {
-        self.store_property_slot(object, key, value).map(drop)
+        self.checked_store::<false>(object, key)?.commit(value).map(drop)
     }
 
-    /// Only a shape-backed write produces a slot for a field cache. An indexed
-    /// write publishes its descriptor in the element store instead.
-    pub(in crate::vm::object) fn store_property_slot(
+    #[inline]
+    fn checked_store<const CACHED: bool>(
+        &mut self,
+        object: Value,
+        key: PropertyKey,
+    ) -> Result<CheckedStore<'_, CACHED>, JsError> {
+        let data = self
+            .object_data(object)
+            .ok_or_else(|| JsError("property write on non-object".into()))?;
+        let shape = data.shape();
+        let slot = self.property_shape_slot(shape, key);
+        let target = if let Some(slot) = slot {
+            if CACHED {
+                self.check_property_replace(object, key, slot)?;
+            }
+            StoreTarget::Replace(slot)
+        } else {
+            self.check_property_add(data, key)?;
+            StoreTarget::Add(self.classify_data_add(data, key))
+        };
+        let layout = data.layout_id();
+        Ok(CheckedStore { vm: self, object, key, shape, target, layout })
+    }
+
+    pub(in crate::vm::object) fn set_field_store_cached(
+        &mut self,
+        object: Value,
+        atom: Atom,
+        value: Value,
+        site: u16,
+    ) -> Result<(), JsError> {
+        let site = self.field_cache_index(site);
+        let key = PropertyKey::string(atom);
+        let store = self.checked_store::<true>(object, key)?;
+        let shape = store.shape;
+        if store.vm.try_cached_field_store(object, shape, value, site) {
+            return Ok(());
+        }
+        let layout = store.layout;
+        let added = matches!(store.target, StoreTarget::Add(_));
+        let prototype = if added && store.vm.field_add_atom_eligible(atom) {
+            store.vm.add_prototype_guard(object, key)
+        } else {
+            None
+        };
+        if let Some(slot) = store.commit(value)? {
+            self.fill_field_store_cache(
+                site,
+                object,
+                atom,
+                (slot, added),
+                (shape, layout),
+                prototype,
+            );
+        }
+        Ok(())
+    }
+
+    /// String and symbol definitions share the same shape transition. A fresh
+    /// data slot is born with its final flags, with no intermediate descriptor.
+    pub(in crate::vm) fn set_key_with_attributes(
         &mut self,
         object: Value,
         key: PropertyKey,
         value: Value,
-    ) -> Result<Option<SlotIndex>, JsError> {
-        let (shape, slot, old) = {
-            let data = self
-                .object_data(object)
-                .ok_or_else(|| JsError("property write on non-object".into()))?;
-            let shape = data.shape();
-            let slot = self.property_shape_slot(shape, key);
-            let old = slot.and_then(|slot| self.heap.property_get(data, slot.index()));
-            (shape, slot, old)
-        };
-        self.check_property_key_write(object, key, old.is_some())?;
-        if let Some(slot) = slot {
-            self.write_shape_slot(object, key, slot, value);
-            return Ok(Some(slot));
+        attributes: PropertyAttributes,
+    ) -> Result<(), JsError> {
+        if let Some(data) = DataAttributes::of(attributes)
+            && let Some(receiver) = self.object_data(object)
+            && self.property_shape_slot(receiver.shape(), key).is_none()
+        {
+            let target = self.data_add_target(receiver, key)?;
+            return self.publish_data_add(object, key, target, value, data).map(drop);
         }
-        self.create_data_on_shape(object, shape, key, value, DEFAULT_DATA_ATTRIBUTES)
+        self.set_shape_property(object, key, value)?;
+        self.set_property_attributes(object, key, attributes);
+        Ok(())
     }
 
     /// Create a shape-backed property after proving its absence.
@@ -199,41 +304,70 @@ impl Vm {
         value: Value,
         attributes: DataAttributes,
     ) -> Result<(), JsError> {
-        let shape = self
+        let receiver = self
             .object_data(object)
-            .ok_or_else(|| JsError("property write on non-object".into()))?
-            .shape();
-        self.create_data_on_shape(object, shape, key, value, attributes)
-            .map(drop)
+            .ok_or_else(|| JsError("property write on non-object".into()))?;
+        let target = self.data_add_target(receiver, key)?;
+        self.publish_data_add(object, key, target, value, attributes).map(drop)
     }
 
-    /// Carry the shape that proved absence through key classification. Only a
-    /// named key consumes the shape, as indexed storage owns its own descriptor.
-    pub(super) fn create_data_on_shape(
+    #[inline]
+    fn data_add_target(&self, receiver: &Object, key: PropertyKey) -> Result<DataAdd, JsError> {
+        let target = self.classify_data_add(receiver, key);
+        if matches!(target, DataAdd::Named(_)) {
+            self.check_property_add(receiver, key)?;
+        }
+        Ok(target)
+    }
+
+    fn publish_data_add(
         &mut self,
         object: Value,
-        shape: ShapeId,
         key: PropertyKey,
+        target: DataAdd,
         value: Value,
         attributes: DataAttributes,
     ) -> Result<Option<SlotIndex>, JsError> {
-        // Under string coercion a canonical index names an element.
+        match target {
+            DataAdd::Element(index) => {
+                self.create_element(index, object, value, attributes)?;
+                Ok(None)
+            }
+            DataAdd::Named(shape) => {
+                let vacant = VacantProperty { vm: self, object, key, shape };
+                Ok(Some(vacant.data(value, attributes).1))
+            }
+        }
+    }
+
+    #[inline]
+    fn classify_data_add(&self, receiver: &Object, key: PropertyKey) -> DataAdd {
         if let PropertyKey::String(atom) = key
             && self.is_array_index_atom(atom)
-            && self.is_element_store_owner(object)
-            && let Some(index) = super::super::super::object_static::array_index(self.atom_name(atom))
+            && receiver.owns_indexed_store(self.heap.extras_arena())
+            && let Some(index) =
+                super::super::super::object_static::array_index(self.atom_name(atom))
         {
-            let descriptor = crate::api::DescriptorFields {
-                writable: Some(attributes.writable),
-                enumerable: Some(attributes.enumerable),
-                configurable: Some(attributes.configurable),
-                ..crate::api::DescriptorFields::data(value)
-            };
-            self.define_array_property(object, index as usize, descriptor)?;
-            return Ok(None);
+            return DataAdd::Element(index as usize);
         }
-        self.add_shape_data_slot(object, shape, key, value, attributes)
-            .map(Some)
+        DataAdd::Named(receiver.shape())
+    }
+
+    fn create_element(
+        &mut self,
+        index: usize,
+        object: Value,
+        value: Value,
+        attributes: DataAttributes,
+    ) -> Result<(), JsError> {
+        let descriptor = DescriptorFields {
+            writable: Some(attributes.writable),
+            enumerable: Some(attributes.enumerable),
+            configurable: Some(attributes.configurable),
+            ..DescriptorFields::data(value)
+        };
+        self.define_array_property(object, index, descriptor)?;
+        Ok(())
     }
 
     /// Adds an absent named key to the receiver's known shape. Key classification
@@ -246,7 +380,7 @@ impl Vm {
         value: Value,
         attributes: DataAttributes,
     ) -> Result<SlotIndex, JsError> {
-        self.check_property_key_write(object, key, false)?;
+        self.check_property_add(self.object_data(object).expect("shaped object"), key)?;
         let vacant = VacantProperty { vm: self, object, key, shape };
         let (_, slot) = vacant.data(value, attributes);
         Ok(slot)
@@ -263,15 +397,12 @@ impl Vm {
         key: PropertyKey,
         attributes: PropertyAttributes,
     ) -> Result<(), JsError> {
-        debug_assert!(
-            attributes.accessor,
-            "an accessor property has accessor attributes"
-        );
-        let shape = self
+        debug_assert!(attributes.accessor, "an accessor property has accessor attributes");
+        let data = self
             .object_data(object)
-            .ok_or_else(|| JsError("property write on non-object".into()))?
-            .shape();
-        self.check_property_key_write(object, key, false)?;
+            .ok_or_else(|| JsError("property write on non-object".into()))?;
+        self.check_property_add(data, key)?;
+        let shape = data.shape();
         VacantProperty { vm: self, object, key, shape }.accessor(attributes);
         Ok(())
     }
@@ -288,13 +419,11 @@ impl Vm {
         if let Some(add) = AddAttributes::of(recorded) {
             return (self.transition_slot_shape(shape, key, add), recorded);
         }
-        let (added, slot) = self.transition_slot_shape(shape, key, AddAttributes::data(DEFAULT_DATA_ATTRIBUTES));
+        let (added, slot) =
+            self.transition_slot_shape(shape, key, AddAttributes::data(DEFAULT_DATA_ATTRIBUTES));
         let next_shape = self.append_cached_shape_transition(
             added,
-            ShapeTransition::Descriptor {
-                slot,
-                attributes: recorded,
-            },
+            ShapeTransition::Descriptor { slot, attributes: recorded },
         );
         ((next_shape, slot), recorded)
     }

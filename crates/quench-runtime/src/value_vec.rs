@@ -30,7 +30,7 @@ pub const STORAGE_FORM: u32 = INLINE_FORM | EXTRAS_FORM | NARROW_FORM;
 /// it; the Rust-side shapes (`shape`, `exact_auxiliary`) leave it out, so a
 /// marked object keeps its shape tables and cache entries. Unlike extras it is cleared once:
 /// a written object returns to every fast store.
-pub(crate) const CONSTANT_FORM: u32 = 1 << 25;
+pub(crate) use crate::staged::object_encoding::CONSTANT_FORM;
 const SHAPE_MASK: u32 =
     !(DICTIONARY_STORAGE | EXOTIC_ACCESS | STORAGE_FORM | CONSTANT_FORM | SHAPE_LIMIT_BITS);
 /// The auxiliary bit above `CONSTANT_FORM` no storage form uses (26): no shape reaches it. An
@@ -38,6 +38,10 @@ const SHAPE_MASK: u32 =
 const SHAPE_LIMIT_BITS: u32 = crate::staged::encodings::Origin::One.aux_bits();
 /// Shapes are numbered below `CONSTANT_FORM`.
 const SHAPE_LIMIT: u32 = CONSTANT_FORM - 1;
+const _: () = assert!(
+    crate::staged::object_encoding::ENTRY_UNSHAPED_BITS
+        == STORAGE_FORM | CONSTANT_FORM | SHAPE_LIMIT_BITS
+);
 const _: () = assert!(
     CONSTANT_FORM & (STORAGE_FORM | DICTIONARY_STORAGE | EXOTIC_ACCESS) == 0
         && SHAPE_MASK == SHAPE_LIMIT
@@ -294,7 +298,7 @@ impl ValueVec {
     /// object's, so one comparison with a recorded shape proves all three.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn exact_auxiliary(self) -> u32 {
-        self.auxiliary & !(STORAGE_FORM | CONSTANT_FORM | SHAPE_LIMIT_BITS)
+        self.auxiliary & !crate::staged::object_encoding::ENTRY_UNSHAPED_BITS
     }
 
     #[inline]

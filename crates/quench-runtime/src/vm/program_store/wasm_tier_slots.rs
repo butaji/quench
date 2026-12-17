@@ -67,7 +67,7 @@ impl ProgramStore {
     /// selective A/B arm, else when it is too large to compile whole at once as cheaply as
     /// waiting (`TIERS.wasm.eager_module_bytecodes`).
     pub fn wasm_module_starts_interpreted(&self, id: ProgramId) -> bool {
-        self.wasm_module_compile == WasmModuleCompile::NEVER
+        self.wasm_module_compile == WasmModuleCompile::RootsOnly
             || self.entry(id).is_some_and(|entry| {
                 let code = &entry.residual;
                 (0..code.functions.len())
@@ -86,35 +86,32 @@ impl ProgramStore {
     }
 
     /// Whether Wasm modules compile whole at their first entry: not under a selective A/B arm that
-    /// keeps modules to their hot roots (`WasmModuleCompile::NEVER`).
+    /// keeps modules to their hot roots (`WasmModuleCompile::RootsOnly`).
     pub fn wasm_modules_compile_at_first_entry(&self) -> bool {
-        self.wasm_module_compile != WasmModuleCompile::NEVER
+        self.wasm_module_compile != WasmModuleCompile::RootsOnly
     }
 
     /// Compile every Wasm module whole at its first entry (`WasmModuleCompile::EAGER`), unless
-    /// a selective A/B arm keeps modules to their hot roots (`WasmModuleCompile::NEVER`).
+    /// a selective A/B arm keeps modules to their hot roots (`WasmModuleCompile::RootsOnly`).
     pub fn compile_wasm_modules_at_first_entry(&mut self) {
-        if self.wasm_module_compile != WasmModuleCompile::NEVER {
+        if self.wasm_module_compile != WasmModuleCompile::RootsOnly {
             self.wasm_module_compile = WasmModuleCompile::EAGER;
         }
     }
 
-    /// Keep every Wasm module to its hot roots (`WasmModuleCompile::NEVER`): tests of root
+    /// Keep every Wasm module to its hot roots (`WasmModuleCompile::RootsOnly`): tests of root
     /// promotion.
     #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
     pub(in crate::vm) fn keep_wasm_modules_selective(&mut self) {
-        self.wasm_module_compile = WasmModuleCompile::NEVER;
+        self.wasm_module_compile = WasmModuleCompile::RootsOnly;
     }
 
     /// Compile a Wasm module whole at `work`, never by time: a deterministic test policy.
     #[quench_macros::test_visible]
     #[cfg(any(all(test, not(quench_profiled)), feature = "test-support"))]
     pub(in crate::vm) fn compile_wasm_modules_after_work(&mut self, work: u32) {
-        self.wasm_module_compile = WasmModuleCompile {
-            work,
-            after: std::time::Duration::MAX,
-        };
+        self.wasm_module_compile = WasmModuleCompile::AfterWork(work);
     }
 
     /// Record that the program's whole-module compile was claimed at its first call (eager

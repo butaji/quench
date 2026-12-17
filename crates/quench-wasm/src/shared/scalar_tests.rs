@@ -42,3 +42,34 @@ fn host_boundary_rejects_type_mismatches_and_i32_convenience_misuse() {
         Some(WasmValue::I64(-1))
     );
 }
+
+#[test]
+fn stack_aliases_survive_local_overwrite_and_nested_control() {
+    let mut runtime = Runtime::new(SystemHost);
+    for extra in [0, 31, 256] {
+        let function = lower(&format!(
+            r#"(module (func (export "f") (param i32) (result i32) (local i32 {})
+                local.get 0
+                local.get 0
+                i32.const 7 local.set 0
+                i32.add
+                local.get 0
+                block (result i32)
+                    i32.const 11 local.tee 0
+                    local.get 0
+                    i32.const 3 local.set 0
+                    i32.add
+                end
+                i32.mul
+                i32.add
+                local.get 0 i32.sub))"#,
+            "i32 ".repeat(extra)
+        ));
+        assert_eq!(
+            runtime
+                .execute_wasm(&function, &[WasmValue::I32(19)])
+                .unwrap(),
+            Some(WasmValue::I32(189))
+        );
+    }
+}

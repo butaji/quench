@@ -731,3 +731,28 @@ fn private_table_index_requires_one_invariant_argument() {
         compile(&format!("private-argument-{name}"), &other, false);
     }
 }
+
+#[test]
+fn positional_forwarding_composes_without_erasing_work() {
+    let source = include_str!("../../../quench-bench/primitives/cd/callback_cell.wat");
+    let chain = source.replace(
+        "(call $write (local.get $record))",
+        "(call $next (local.get $record))) (func $next (param i32) (call $write (local.get 0))",
+    );
+    let image = compile("forward-chain", &chain, true);
+    check(&image, 0, Some(24));
+    check(&image, 1, Some(26));
+
+    // Composing ordinary leaves must preserve effects and argument choice.
+    for (name, body, expected) in [
+        ("side-effect", "(call $write (local.get $record)) (i32.store (local.get $record) (i32.const 8))", 8),
+        ("different-input", "(call $write (i32.const 4))", 0),
+    ] {
+        let changed = source.replace("(call $write (local.get $record))", body);
+        let image = compile(&format!("forward-{name}"), &changed, true);
+        check(&image, 0, Some(expected));
+        check(&image, 1, Some(expected + 2));
+    }
+    let cycle = source.replace("(call $write (local.get $record))", "(call $visit (local.get $record))");
+    compile("forward-cycle", &cycle, false);
+}

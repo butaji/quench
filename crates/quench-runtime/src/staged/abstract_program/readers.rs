@@ -41,6 +41,7 @@ impl Lattice for FirstWrite {
 pub(in crate::staged) enum Location {
     ViewPrototype,
     ArrayIteration,
+    RegExpState,
     Activation(u32),
     InitialFields(u32),
     Object(Site),

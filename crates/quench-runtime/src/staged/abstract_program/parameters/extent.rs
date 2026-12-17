@@ -1,6 +1,6 @@
 //! A non-reentrant call may lend one cell to its synchronous callbacks.
 //! The proof follows solved bodies, including separate iterator versions.
-use super::{Abstract, DecodeContext, Invocation, Point, ResidualProgram, Row, Solution, Solved};
+use super::{Abstract, CallOperation, DecodeContext, Invocation, Point, ResidualProgram, Row, Solution, Solved};
 use crate::bytecode::{Register, unfold};
 use crate::compile::liveness::{RegisterSet, transfer};
 use crate::staged::abstract_frame::Effect;
@@ -40,7 +40,7 @@ impl Scope<'_> {
         edge
     }
 
-    pub(super) fn confined(&self, owner: usize, captures: &[Point]) -> Option<()> {
+    pub(super) fn confined(&self, owner: usize, captures: &[Point], initialized: Option<usize>) -> Option<()> {
         let mut current = owner;
         // Every entry traces back to the root without reentering the
         // caller that installs the cell, even while evaluating arguments.
@@ -54,7 +54,7 @@ impl Scope<'_> {
         for &(callback, _) in captures {
             let (bridge, invoke) = self.parent(callback)?;
             let (creator, pass) = self.parent(bridge)?;
-            if creator != owner { return None }
+            if creator != owner || initialized.is_some_and(|at| pass <= at) { return None }
             let child = self.solution.solved[callback].as_ref()?;
             let position = self.fresh_argument(owner, pass, child.source)?;
             self.invoked(self.solution.solved[bridge].as_ref()?, invoke, position)?;
@@ -88,7 +88,12 @@ impl Scope<'_> {
             return None;
         }
         let code = &self.solution.bodies[body.source as usize].as_ref()?.code;
-        let site = Invocation::of(code[pc], self.ctx)?;
+        // Use the same solved argument window as Emit. A gathered call
+        // can invoke the parameter directly once its window is known.
+        let row = body.before[pc].as_ref()?;
+        let op = Row::decode_projected(code[pc], self.ctx, (|| (), ()), false)?
+            .project_with(row.arguments, row.effect);
+        let Row::Call(CallOperation::Site(site)) = op else { return None };
         let Callee::Register(reg) = site.callee else { return None };
         if !unfold::parameter_homes(f).contains(&(position.try_into().ok()?, reg)) {
             return None;

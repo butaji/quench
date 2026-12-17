@@ -58,6 +58,12 @@ pub trait Stage: Machine + crate::projection::Sealed {
     fn load_u64(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
         self.load_cell(LoadCell::U64, at, base, offset)
     }
+    /// The shared attention byte. Residual stages emit a mutable byte
+    /// load. Concrete observes the owner's atomic publication directly.
+    #[inline]
+    fn load_attention(&mut self, address: Self::Word) -> Self::Word {
+        self.load_u8(super::region::Region::Dispatch.mutable(), address, 0)
+    }
     /// An 8-bit load, zero-extended (a narrow string's unit).
     #[inline]
     fn load_u8(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {

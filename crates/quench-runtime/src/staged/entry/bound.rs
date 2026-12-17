@@ -42,10 +42,14 @@ impl<'a, S: ArenaStage> BoundSites<'a, S> {
     }
 
     #[cfg_attr(not(quench_unoptimized), inline(always))]
-    fn resolve(&mut self, object: S::Word, offset: S::Imm) -> Option<Matched<S::Word>> {
+    fn resolve<const READ: bool>(
+        &mut self,
+        object: S::Word,
+        offset: S::Imm,
+    ) -> Option<Matched<S::Word>> {
         let (id, record) = readable_record(self.stage, self.functions, object, self.miss)?;
         let entry = self.stage.add_imm(self.entries, offset);
-        let record = receiver_matches(self.stage, record, entry, self.miss)?;
+        let record = receiver_matches::<S, READ>(self.stage, record, entry, self.miss)?;
         Some(Matched { id, record, entry })
     }
 
@@ -58,7 +62,7 @@ impl<'a, S: ArenaStage> BoundSites<'a, S> {
         link: impl Fn(&mut Self, Matched<S::Word>) -> Option<S::Word>,
     ) -> Option<S::Word> {
         for offset in offsets {
-            let matched = self.resolve(object, offset)?;
+            let matched = self.resolve::<true>(object, offset)?;
             object = link(&mut self, matched)?;
         }
         Some(object)
@@ -102,7 +106,7 @@ impl<'a, S: ArenaStage> BoundSites<'a, S> {
             super::super::value::Kind::DirectObject,
         );
         self.stage.guard(direct, self.miss)?;
-        let matched = self.resolve(object, offset)?;
+        let matched = self.resolve::<false>(object, offset)?;
         self.require_own(&matched)?;
         let slot = entry_slot(self.stage, matched.entry);
         write(self.stage, matched.id, matched.record.record(), slot)
@@ -177,15 +181,16 @@ fn function_record<S: ArenaStage>(
     Some(stage.add_imm(record, FUNCTION.object_offset as u64))
 }
 
-/// Guards that the record at `record` has the receiver shape the entry at `entry` stores.
+/// Guards that the record at `record` has the receiver shape the entry at `entry` stores, as a
+/// read (`READ`) or a store compares it (`shape_matches`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-fn receiver_matches<S: ArenaStage>(
+fn receiver_matches<S: ArenaStage, const READ: bool>(
     stage: &mut S,
     record: S::Word,
     entry: S::Word,
     miss: S::Miss,
 ) -> Option<Shaped<S::Word>> {
-    shape_matches(
+    shape_matches::<S, READ>(
         stage,
         record,
         entry,
@@ -259,7 +264,7 @@ fn holder_entry_value<S: ArenaStage>(
     let link = crate::staged::object::proto_link(stage, shaped.record());
     let id = crate::staged::object::proto_object_record_id(stage, link, miss)?;
     let holder = crate::staged::object::object_record_at(stage, id);
-    let holder = shape_matches(
+    let holder = shape_matches::<S, true>(
         stage,
         holder,
         entry,

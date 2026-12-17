@@ -155,7 +155,7 @@ fn heap_layout_distinguishes_fused_and_standalone_steps() {
     for kind in [INDEX_ROW, STORE_ROW, FIELD_ROW, IC_GET_ROW, STAGED_FIRST] {
         let pair = [number, heap(kind)];
         let separate = pair.map(|node| Row::Step(node).bind());
-        assert_eq!(layout(&separate), UnitLayout::Original);
+        assert_eq!(layout(&separate), UnitLayout::Mixed);
         assert_eq!(layout(&[Row::Sequence(pair).bind()]), UnitLayout::Numeric);
         let expected = match kind {
             INDEX_ROW | STORE_ROW => UnitLayout::Indexed(Arch::X86_64),
@@ -177,4 +177,28 @@ fn arm_preserves_indexed_concurrency_without_splitting_units() {
         assert_eq!(indexed.backend(shards::MAX_WORKERS), Some("--jobs-backend=2"));
         assert_eq!(UnitLayout::of(target, &shard_parts(&rows)[1]), UnitLayout::Original);
     }
+}
+
+#[test]
+fn mixed_units_keep_dense_steps_together_with_numeric_context() {
+    use library::{INDEX_ROW, STORE_ROW};
+    let catalog = all_instances(&[], Arch::X86_64);
+    let target = StencilTarget::Elf(Arch::X86_64);
+    let mut dense_units = 0;
+    for part in shard_parts(&catalog) {
+        let layout = UnitLayout::of(target, &part);
+        if layout != UnitLayout::Mixed {
+            continue;
+        }
+        for unit in part.body.into_iter().flat_map(|members| layout.units(members)) {
+            let dense = |row: &Instance| matches!(
+                row.body, Row::Step(Node::Heap((INDEX_ROW | STORE_ROW, ..)))
+            );
+            if unit.iter().any(dense) {
+                dense_units += 1;
+                assert!(unit.iter().any(|row| matches!(row.body, Row::Step(Node::Number(_)))));
+            }
+        }
+    }
+    assert_eq!(dense_units, 1);
 }

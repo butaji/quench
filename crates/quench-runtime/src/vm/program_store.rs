@@ -26,7 +26,7 @@ pub(super) use wasm_tier::WasmTierState;
 use crate::vm::tier_policy::{
     JIT_MAX_ARTIFACTS, JIT_MAX_MAPPED_BYTES,
     WASM_JIT_MAX_BASELINE_MAPPED_BYTES, WASM_JIT_MAX_TIER_MAPPED_BYTES,
-    WASM_JIT_MAX_TIER_ROOTS, WASM_JIT_MODULE_CLOCK_INTERVAL, WASM_MODULE_MIN_COVERAGE,
+    WASM_JIT_MAX_TIER_ROOTS, WASM_MODULE_MIN_COVERAGE,
     WASM_MODULE_WEIGHED_FUNCTIONS,
 };
 
@@ -64,44 +64,20 @@ pub use tier_managers::*;
 // independent compiled-artifact or executable-memory budgets.
 const JS_JIT_MAX_TRACKED_FUNCTIONS: usize = 2048;
 const JS_JIT_MAX_DIAGNOSTIC_FUNCTIONS: usize = 4096;
-/// When a Wasm module running under `--jit` compiles whole (`WasmModuleTier`). It starts in
-/// the interpreter with its hot roots promoted, so a module used briefly pays only for them;
-/// one that runs long gets the code eager compilation would have made at its first entry.
+/// Only observed module work can justify a whole-module build. Elapsed
+/// time includes idle periods, unrelated host work and pauses between calls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct WasmModuleCompile {
-    /// The work (`WasmModuleTier::Selective`) at which the module compiles.
-    work: u32,
-    /// The time since the module's first work after which its next entry compiles it, for a
-    /// module whose work the counts undersell.
-    after: std::time::Duration,
+pub(super) enum WasmModuleCompile {
+    AfterWork(u32),
+    RootsOnly,
 }
 
 impl WasmModuleCompile {
-    /// The default (npm's adaptive policy). source-map 0.7.4, one parse and lookups through
-    /// its Wasm consumer, best CPU ms of 3, eager / this / selective without escalation:
-    /// 100 mappings 160 / 38 / 38; 300: 171 / 154 / 45; 2,000: 266 / 261 / 151 (its module,
-    /// 13k bytecodes, compiles whole in 67 ms, which a short parse never repays; work alone,
-    /// without the time bound, compiles it at 300 mappings too). JetStream 3 --jit, eager
-    /// (one round) / this (median of 3): argon2 55.9 / 51.5, gcc-loops 78.0 / 68.3, quicksort
-    /// 106.6 / 88.8, tsf 28.0 / 29.3, zlib 35.6 / 33.0 (Linux x86_64, 4 vCPU, 2026-10-27).
-    pub(super) const ADAPTIVE: Self = Self {
-        work: 4096,
-        after: std::time::Duration::from_millis(20),
-    };
-    /// Never compile whole: hot roots only (`--wasm-selective`, for A/B runs).
-    const NEVER: Self = Self {
-        work: u32::MAX,
-        after: std::time::Duration::MAX,
-    };
-    /// Compile at the first entry, as eager compilation does: a conformance run that
-    /// exercises every module's compiled code, and tests of module-wide code.
-    pub(super) const EAGER: Self = Self {
-        work: 1,
-        after: std::time::Duration::ZERO,
-    };
+    const ADAPTIVE: Self = Self::AfterWork(4096);
+    pub(super) const EAGER: Self = Self::AfterWork(1);
 
-    fn due(self, work: u32, since_first: std::time::Duration) -> bool {
-        work >= self.work || since_first >= self.after
+    fn due(self, work: u32) -> bool {
+        matches!(self, Self::AfterWork(threshold) if work >= threshold)
     }
 }
 
@@ -352,7 +328,7 @@ fn next_context_epoch_base() -> u64 {
 /// (diagnostic only).
 fn initial_wasm_module_compile() -> WasmModuleCompile {
     if crate::experiments::get().wasm.selective {
-        WasmModuleCompile::NEVER
+        WasmModuleCompile::RootsOnly
     } else {
         WasmModuleCompile::ADAPTIVE
     }
