@@ -138,14 +138,7 @@ impl Vm {
 
     fn shape_roots(&self, shape: ShapeId) -> Box<[Value]> {
         let mut roots = Vec::new();
-        for (key, attributes) in super::shape_lookup::active_shape_attributes(&self.shapes, shape)
-            .into_iter()
-            .flatten()
-        {
-            // `values` already holds a slot getter.
-            let (getter, setter) = attributes.functions(&self.shape.accessors, || (None, None));
-            roots.extend(key.symbol_value().into_iter().chain(getter).chain(setter));
-        }
+        super::gc::append_shape_roots(&self.shapes, &self.shape.accessors, shape, &mut roots);
         roots.into_boxed_slice()
     }
 
@@ -155,32 +148,35 @@ impl Vm {
     pub(crate) fn seal_startup_intrinsics(&mut self) {
         let globals = self.realm.globals;
         let prototype_atom = self.intern_atom("prototype");
-        let mut holders = vec![globals];
+        self.startup_intrinsics.holders = self.capture_intrinsics(globals, prototype_atom);
+        self.startup_intrinsics.roots_old = false;
+    }
+
+    fn capture_intrinsics(&self, globals: Value, prototype_atom: Atom) -> Vec<SealedHolder> {
+        let Some(global) = self.sealed_holder(globals) else {
+            return Vec::new();
+        };
+        let slots = super::shape_lookup::active_shape_attributes(&self.shapes, global.shape);
+        let mut holders = vec![global];
         let mut seen = FxHashSet::from_iter([globals]);
-        for key in self.own_shape_keys(globals) {
-            let Some(value) = self
-                .slot_property(globals, key)
-                .filter(|property| !property.attributes.accessor)
-                .map(|property| property.value)
-                .filter(|value| self.is_object_like(*value))
-            else {
+        // Slot order includes deletion holes. Read the captured column directly, skipping
+        // accessors before interpreting a raw slot as a guest value.
+        for (slot, entry) in slots.into_iter().enumerate() {
+            let Some((_, attributes)) = entry else { continue };
+            let value = holders[0].values[slot];
+            if attributes.accessor || !self.is_object_like(value) {
                 continue;
-            };
+            }
             let prototype = self
                 .own_property(value, prototype_atom)
                 .filter(|prototype| self.is_object_like(*prototype));
             for holder in std::iter::once(value).chain(prototype) {
                 if seen.insert(holder) {
-                    holders.push(holder);
+                    holders.extend(self.sealed_holder(holder));
                 }
             }
         }
-        let sealed: Vec<_> = holders
-            .into_iter()
-            .filter_map(|holder| self.sealed_holder(holder))
-            .collect();
-        self.startup_intrinsics.holders = sealed;
-        self.startup_intrinsics.roots_old = false;
+        holders
     }
 
     /// A namespace built after bootstrap joins the captured intrinsics before guest code
@@ -338,12 +334,6 @@ impl Vm {
             outcome = outcome.and(result);
         }
         outcome
-    }
-
-    fn own_shape_keys(&self, holder: Value) -> Vec<PropertyKey> {
-        self.object_data(holder)
-            .map(|object| self.shape_keys(object.shape()))
-            .unwrap_or_default()
     }
 
     /// `holder`'s own shape-held property `key`, read without allocating.

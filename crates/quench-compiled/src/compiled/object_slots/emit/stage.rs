@@ -382,10 +382,6 @@ impl ArenaStage for Emit<'_, '_> {
                 let payload = self.payload_of(table);
                 super::super::super::emit_js_element_run_base(self.builder, payload)
             }
-            Table::EnvironmentRuns => {
-                let payload = self.payload_of(table);
-                super::super::super::emit_js_environment_run_base(self.builder, payload)
-            }
             // The table is a static that never moves; in-process code embeds its address.
             Table::Layouts => {
                 self.constant(quench_runtime::tier_surface::layouts::table_base() as u64)

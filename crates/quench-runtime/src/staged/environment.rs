@@ -3,21 +3,10 @@
 
 use super::environment_run_layout::{
     ENVIRONMENT_RUN_FLAGS_OFFSET, ENVIRONMENT_RUN_HEADER_BYTES, ENVIRONMENT_RUN_LEN_OFFSET,
-    ENVIRONMENT_RUN_STRIDE, ENVIRONMENT_RUN_TAG,
 };
 use super::region::Region;
-use super::stage::{Family, id_of_index};
 use super::value::{Kind, is_kind};
-use super::{Arenas, ArenaStage, Concrete, Stage, Table};
-
-/// The environment arena's runs: the family of the ids a tagged environment storage word names.
-#[derive(Clone, Copy)]
-struct EnvironmentRuns;
-
-impl Family for EnvironmentRuns {
-    const TABLE: Table = Table::EnvironmentRuns;
-    const STRIDE: u64 = ENVIRONMENT_RUN_STRIDE;
-}
+use super::{Arenas, Concrete, Stage};
 
 /// The address of `slot` of the dense run of `len` environment values at `values`, or `None` (leaving at `miss`) past
 /// the run.
@@ -170,28 +159,15 @@ pub(crate) unsafe fn concrete_dense_capture_store(
     .is_some()
 }
 
-/// The header of the environment storage `storage` names: an arena run (its id tagged,
-/// `ENVIRONMENT_RUN_TAG`, its header at the `Table::EnvironmentRuns` base plus the id times the stride)
-/// or an in-place storage's header, whose address `storage` is (`staged::call_environment`). Both
-/// headers read through `staged::environment_run_layout`.
+/// Both arena runs and in-place windows supply a live header address at
+/// frame entry. A run ID is resolved by the owner while it holds the arena.
+/// The row needs only the common header layout. Sparse runs leave at `miss`.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-fn storage_header<S: ArenaStage>(stage: &mut S, storage: S::Word) -> S::Word {
-    let tag = stage.and_imm(storage, ENVIRONMENT_RUN_TAG);
-    let tagged = stage.ne_imm(tag, 0u64);
-    let run = stage.shr_imm(storage, 1u64);
-    let in_arena = id_of_index::<_, EnvironmentRuns>(run).resolve(stage);
-    stage.select(tagged, in_arena, storage)
-}
-
-/// The values and length of the dense environment storage `storage` names (`storage_header`): a
-/// sparse run, which the general read takes, leaves at `miss`.
-#[cfg_attr(not(quench_unoptimized), inline(always))]
-fn storage_run<S: ArenaStage>(
+fn storage_run<S: Stage>(
     stage: &mut S,
-    storage: S::Word,
+    header: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
-    let header = storage_header(stage, storage);
     let flags = stage.load_u32(
         Region::Cells.mutable(),
         header,
@@ -206,10 +182,10 @@ fn storage_run<S: ArenaStage>(
     ))
 }
 
-/// Value `slot` of the dense environment storage whose word `storage` holds (`storage_run`): an ordinary value,
+/// Value `slot` of the dense environment storage at `storage` (`storage_run`): an ordinary value,
 /// else a leave at `miss`.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub fn environment_slot<S: ArenaStage>(
+pub fn environment_slot<S: Stage>(
     stage: &mut S,
     storage: S::Word,
     slot: u16,
@@ -219,11 +195,11 @@ pub fn environment_slot<S: ArenaStage>(
     dense_capture(stage, values, len, slot, miss)
 }
 
-/// Stores `value` into the initialized slot `slot` of the dense environment storage whose word `storage` holds
+/// Stores `value` into the initialized slot `slot` of the dense environment storage at `storage`
 /// (`storage_run`), a leave at `miss` otherwise with nothing written. The caller owns the write barrier: a storage the
 /// window holds in place has none, and an environment's takes none for a value that is no heap reference.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub fn environment_slot_store<S: ArenaStage>(
+pub fn environment_slot_store<S: Stage>(
     stage: &mut S,
     storage: S::Word,
     slot: u16,
@@ -236,14 +212,14 @@ pub fn environment_slot_store<S: ArenaStage>(
     Some(())
 }
 
-/// Defines slot `slot` of the dense environment storage whose word `storage` holds (`storage_run`) as `value`: the
+/// Defines slot `slot` of the dense environment storage at `storage` (`storage_run`) as `value`: the
 /// first value of a `let`, `const` or class binding, over its dead zone (the hole `Value::DELETED`) or the value an
 /// earlier iteration of its scope left, which a scope's `InitializeTdz` and its declaration's store make. A leave at
 /// `miss` past the run or at a slot another environment shares (any other internal marker), nothing written. The store
 /// has no barrier of its own, as `environment_slot_store`'s: an activation's environment lives only within a lane run,
 /// which collects nothing, so it is young or remembered (`dispatch_fast::window_records`'s `FLAG_WINDOW` store asserts it).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub fn environment_slot_define<S: ArenaStage>(
+pub fn environment_slot_define<S: Stage>(
     stage: &mut S,
     storage: S::Word,
     slot: u16,
@@ -261,10 +237,10 @@ pub fn environment_slot_define<S: ArenaStage>(
     Some(())
 }
 
-/// Opens the dead zone of slot `slot` of the dense environment storage whose word `storage` holds (`InitializeTdz`):
+/// Opens the dead zone of slot `slot` of the dense environment storage at `storage` (`InitializeTdz`):
 /// the hole defined as its value (`environment_slot_define`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub fn environment_slot_open<S: ArenaStage>(
+pub fn environment_slot_open<S: Stage>(
     stage: &mut S,
     storage: S::Word,
     slot: u16,
@@ -302,21 +278,6 @@ pub fn step_open_environment_slot_of<S: EnvironmentSlotOpen>(stage: &mut S, slot
         return opened;
     }
     stage.open_owned(slot)
-}
-
-#[cfg(test)]
-/// The interpreter's `environment_slot` over the storage at `storage`.
-///
-/// # Safety
-/// `storage` addresses a live environment storage.
-#[cfg(not(stencil_build))]
-#[cfg_attr(not(quench_unoptimized), inline(always))]
-pub(crate) unsafe fn concrete_environment_slot(
-    stage: &mut Concrete<Arenas>,
-    storage: u64,
-    slot: u16,
-) -> Option<crate::Value> {
-    environment_slot(stage, storage, slot, ()).map(crate::Value::from_bits)
 }
 
 /// The interpreter's `environment_slot_store` over the storage at `storage`: whether it wrote.

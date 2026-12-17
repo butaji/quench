@@ -27,9 +27,6 @@ pub enum Table {
     /// The element arena's runs, where an element run is `base + id * ELEMENT_RUN_STRIDE`
     /// (`staged::elements::element_run`). The base is fixed for the heap's life.
     ElementRuns,
-    /// The environment arena's runs, where an environment run is `base + id * ENVIRONMENT_RUN_STRIDE`
-    /// (`staged::environment::run_header`). The base is fixed for the heap's life.
-    EnvironmentRuns,
     /// The function arena's records, where a function's naming record is `base + id * FUNCTION.record_size`
     /// (`staged::naming::FunctionRecords`). The base is fixed for the heap's life.
     FunctionRecords,

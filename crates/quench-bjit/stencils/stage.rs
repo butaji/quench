@@ -5,7 +5,7 @@
 //! `UNSUPPORTED_*` symbol, which `build.rs` rejects, so a row cannot silently use one.
 
 use crate::layout::{
-    JS_STEP_ARRAY_RECORD_BASE, JS_STEP_COLLECTION_RECORD_BASE, JS_STEP_ITERATOR_RECORD_BASE, JS_STEP_STRING_RECORD_BASE, JS_STEP_ELEMENT_RUN_BASE, JS_STEP_ENVIRONMENT_RUN_BASE,
+    JS_STEP_ARRAY_RECORD_BASE, JS_STEP_COLLECTION_RECORD_BASE, JS_STEP_ITERATOR_RECORD_BASE, JS_STEP_STRING_RECORD_BASE, JS_STEP_ELEMENT_RUN_BASE,
     JS_STEP_EXTRAS_RECORD_BASE, JS_STEP_OBJECT_RECORD_BASE, JS_STEP_FUNCTION_RECORD_BASE, JS_STEP_FUNCTION_MARK_BLOCK_COUNT, JS_STEP_FUNCTION_MARK_BLOCKS,
     JS_STEP_OBJECT_MARK_BLOCK_COUNT, JS_STEP_OBJECT_MARK_BLOCKS, JS_STEP_PROPERTY_BUFFER,
     JS_STEP_STRING_LATIN1_BASE, JS_STEP_STRING_WIDE_BASE,
@@ -422,7 +422,6 @@ fn arena_slot(table: Table) -> i32 {
         // The element arena's base, which the dispatch head holds beside the extras base.
         Table::ElementRuns => JS_STEP_ELEMENT_RUN_BASE as i32,
         // The environment arena's base, which the dispatch head holds beside the element base.
-        Table::EnvironmentRuns => JS_STEP_ENVIRONMENT_RUN_BASE as i32,
         // The Latin-1 and wide unit arenas' bases, which the dispatch head holds beside the string record base.
         Table::LatinUnits => JS_STEP_STRING_LATIN1_BASE as i32,
         Table::WideUnits => JS_STEP_STRING_WIDE_BASE as i32,
