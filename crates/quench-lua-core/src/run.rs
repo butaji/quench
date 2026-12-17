@@ -80,7 +80,10 @@ fn escaped_error(m: &Machine, result: T) -> Option<T> {
 fn error_text(m: &mut Machine, value: T) -> String {
     let quoted = m.store.app("quote", &[value]);
     let call = m.store.app("lua-tostr", &[quoted]);
-    match eval::eval(m, call) {
+    m.pinned.push(value);
+    let result = eval::eval(m, call);
+    m.pinned.pop();
+    match result {
         Ok(text) => m.store.as_bytes(text).map_or_else(|| read::print(&m.store, value), |b| String::from_utf8_lossy(b).into_owned()),
         Err(_) => read::print(&m.store, value),
     }

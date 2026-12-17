@@ -9,6 +9,8 @@ use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHasher};
 
+mod gc;
+
 /// A term: an index into its `Store`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct T(pub u32);
@@ -49,6 +51,13 @@ pub struct Store {
     /// Open-addressing index over `nodes`: each slot holds `T + 1` (0 is empty), so a node is
     /// stored once, in `nodes`, and the index costs four bytes a slot.
     index: Vec<u32>,
+    /// Freed slots (`collect`), reused by `intern`; `freed[i]` marks them, so the index skips them.
+    free: Vec<u32>,
+    freed: Vec<bool>,
+    /// The nodes in use: `nodes.len() - free.len()`, and the count the index holds.
+    live: usize,
+    /// The live count at which the next collection is due.
+    gc_due_at: usize,
     names: Vec<Box<str>>,
     syms: FxHashMap<Box<str>, Sym>,
     /// The empty list, interned at construction.
@@ -67,6 +76,10 @@ impl Store {
         let mut store = Self {
             nodes: Vec::new(),
             index: vec![0; INDEX_MIN],
+            free: Vec::new(),
+            freed: Vec::new(),
+            live: 0,
+            gc_due_at: 0,
             names: Vec::new(),
             syms: FxHashMap::default(),
             nil: T(0),
@@ -81,11 +94,23 @@ impl Store {
             Ok(t) => return t,
             Err(slot) => slot,
         };
-        let t = T(u32::try_from(self.nodes.len()).expect("term store overflow"));
-        self.nodes.push(node);
+        let t = match self.free.pop() {
+            Some(i) => {
+                self.nodes[i as usize] = node;
+                self.freed[i as usize] = false;
+                T(i)
+            }
+            None => {
+                let t = T(u32::try_from(self.nodes.len()).expect("term store overflow"));
+                self.nodes.push(node);
+                self.freed.push(false);
+                t
+            }
+        };
         self.index[slot] = t.0 + 1;
-        if self.nodes.len() * LOAD_DEN > self.index.len() * LOAD_NUM {
-            self.grow_index();
+        self.live += 1;
+        if self.live * LOAD_DEN > self.index.len() * LOAD_NUM {
+            self.rebuild_index(self.index.len() * GROWTH);
         }
         t
     }
@@ -103,11 +128,14 @@ impl Store {
         }
     }
 
-    /// Doubles the index and rehashes every node into it.
-    fn grow_index(&mut self) {
-        let size = (self.index.len() * GROWTH).max(INDEX_MIN);
-        self.index = vec![0; size];
+    /// Rebuilds the index with `size` slots (a power of two, at least `INDEX_MIN`) over the live
+    /// nodes.
+    fn rebuild_index(&mut self, size: usize) {
+        self.index = vec![0; size.max(INDEX_MIN)];
         for i in 0..self.nodes.len() {
+            if self.freed[i] {
+                continue;
+            }
             let Err(slot) = self.probe(&self.nodes[i]) else { continue };
             self.index[slot] = u32::try_from(i + 1).expect("term store overflow");
         }

@@ -94,6 +94,24 @@ pub struct Machine {
     pub emitted: Vec<(T, T)>,
     /// The program's standard output.
     pub out: Vec<u8>,
+    /// Terms the caller holds across an evaluation: roots of its collections (`eval::eval`).
+    pub pinned: Vec<T>,
+}
+
+impl Machine {
+    /// Every term the machine keeps outside the store (see `eval::gc_roots`).
+    pub fn roots(&self, out: &mut Vec<T>) {
+        for cell in &self.heap {
+            out.extend_from_slice(cell);
+        }
+        out.extend(self.globals.values().copied());
+        for &(printer, term) in &self.emitted {
+            out.extend([printer, term]);
+        }
+        out.extend_from_slice(&self.pinned);
+        self.facts.roots(out);
+        self.rules.roots(out);
+    }
 }
 
 /// A row on terms.

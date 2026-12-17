@@ -41,6 +41,10 @@ pub fn eval(m: &mut Machine, expr: T) -> Result<T, Fault> {
     let mut stack = Vec::new();
     let mut control = Control::Eval(expr, m.store.nil);
     loop {
+        if m.store.collect_due() {
+            let roots = gc_roots(m, &control, &stack);
+            m.store.collect(&roots);
+        }
         control = match control {
             Control::Eval(e, env) => eval_step(m, &mut stack, e, env)?,
             Control::Return(v) => match stack.pop() {
@@ -51,6 +55,41 @@ pub fn eval(m: &mut Machine, expr: T) -> Result<T, Fault> {
     }
 }
 
+/// Every term the evaluation holds: the control, the frames, and what the machine keeps (its
+/// cells, globals, emitted output, facts, rules and pins). A collection frees the rest.
+fn gc_roots(m: &Machine, control: &Control, stack: &[Frame]) -> Vec<T> {
+    let mut roots = Vec::new();
+    match control {
+        Control::Eval(e, env) => roots.extend([*e, *env]),
+        Control::Return(v) => roots.push(*v),
+    }
+    for frame in stack {
+        frame.roots(&mut roots);
+    }
+    m.roots(&mut roots);
+    roots
+}
+
+impl Frame {
+    fn roots(&self, out: &mut Vec<T>) {
+        match self {
+            Frame::If { then, els, env } => out.extend([*then, *els, *env]),
+            Frame::Seq { forms, env, .. } => {
+                out.extend_from_slice(forms);
+                out.push(*env);
+            }
+            Frame::Let { name, inner, env } => out.extend([*name, *inner, *env]),
+            Frame::Define { name } => out.push(*name),
+            Frame::Reset => {}
+            Frame::Args { done, exprs, env, .. } => {
+                out.extend_from_slice(done);
+                out.extend_from_slice(exprs);
+                out.push(*env);
+            }
+        }
+    }
+}
+
 /// How many rewrites one top-level form may take before it runs as it stands.
 pub const EXPAND_BUDGET: usize = 1 << 16;
 
@@ -58,11 +97,21 @@ pub const EXPAND_BUDGET: usize = 1 << 16;
 /// macros), and evaluates it, returning the last value.
 pub fn run(m: &mut Machine, src: &str) -> Result<T, Fault> {
     let forms = crate::read::read_all(&mut m.store, src).map_err(|_| Fault::Syntax(m.store.nil))?;
+    // The forms and each value are pins: a collection during one form must keep the rest.
+    let pins = m.pinned.len();
+    m.pinned.extend_from_slice(&forms);
+    let result = run_forms(m, forms);
+    m.pinned.truncate(pins);
+    result
+}
+
+fn run_forms(m: &mut Machine, forms: Vec<T>) -> Result<T, Fault> {
     let mut last = m.store.nil;
     for form in forms {
         let mut budget = EXPAND_BUDGET;
         let form = m.rules.rewrite(&mut m.store, &m.facts, form, &mut budget);
         last = eval(m, form)?;
+        m.pinned.push(last);
     }
     Ok(last)
 }

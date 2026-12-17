@@ -33,6 +33,22 @@ impl Facts {
         Self::default()
     }
 
+    /// Every term the facts name (see `Machine::roots`).
+    pub fn roots(&self, out: &mut Vec<T>) {
+        for (&(_, child), &parent) in &self.parents {
+            out.extend([child, parent]);
+        }
+        for (&(term, _), &value) in &self.values {
+            out.extend([term, value]);
+        }
+        for (&(term, _), deps) in &self.dependents {
+            out.push(term);
+            out.extend_from_slice(deps);
+        }
+        out.extend(self.retired.iter().copied());
+        out.extend_from_slice(&self.retire_log);
+    }
+
     /// Declares `child ⊑ parent` in the lattice `kind`.
     pub fn declare(&mut self, kind: Sym, child: T, parent: T) {
         self.parents.insert((kind, child), parent);

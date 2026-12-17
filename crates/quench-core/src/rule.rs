@@ -121,6 +121,14 @@ impl Rules {
         self.rules.push(rule);
     }
 
+    /// Every term the rules hold (see `Machine::roots`).
+    pub fn roots(&self, out: &mut Vec<T>) {
+        for rule in &self.rules {
+            out.extend([rule.term, rule.pattern, rule.replacement]);
+            out.extend(rule.guard.iter().map(|g| g.2));
+        }
+    }
+
     /// One rewrite at the root of `t` by the first live rule that matches.
     pub fn step(&self, store: &mut Store, facts: &Facts, t: T) -> Option<T> {
         self.rules.iter().filter(|r| !facts.is_retired(r.term)).find_map(|r| {
