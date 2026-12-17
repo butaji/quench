@@ -35,7 +35,7 @@ impl VacantProperty<'_> {
         let before = vm.prototype_mutations_before_add();
         vm.heap.record_property_add_at(object, slot, value, next_shape);
         vm.note_meta_descriptor_write(object, key);
-        vm.sync_prototype_nil_invalidation(key, before);
+        vm.sync_prototype_nil_invalidation(&[key], before);
         (next_shape, slot)
     }
 
@@ -51,12 +51,83 @@ impl VacantProperty<'_> {
         if recorded.table_accessors() {
             vm.heap.write_barrier(object);
         }
-        vm.sync_prototype_nil_invalidation(key, before);
+        vm.sync_prototype_nil_invalidation(&[key], before);
     }
 }
 
 impl Vm {
-    /// Only ordinary non-index keys can be proved absent by the shape alone.
+    /// Defines each of `rows` as a new own data property of `object` with `attributes`, in
+    /// order, as `set_key_with_attributes` defines one: each run of rows whose keys the object
+    /// lacks (`vacant_run`) takes its shape transitions first and lands as one run of adds
+    /// (`Heap::record_properties_add`), which publishes the object's shape once. A row outside
+    /// such a run is `set_key_with_attributes` itself. The values are held by the caller's
+    /// roots until the run stores them; no guest code runs in between.
+    pub(in crate::vm) fn define_data_rows(
+        &mut self,
+        object: Value,
+        rows: &[(PropertyKey, Value)],
+        attributes: PropertyAttributes,
+    ) -> Result<(), JsError> {
+        let mut rest = rows;
+        while let Some(&(key, value)) = rest.first() {
+            let taken = self.add_vacant_run(object, rest, attributes);
+            if taken == 0 {
+                self.set_key_with_attributes(object, key, value, attributes)?;
+            }
+            rest = &rest[taken.max(1)..];
+        }
+        Ok(())
+    }
+
+    /// Adds the longest prefix of `rows` whose named keys the shape of the extensible `object`
+    /// lacks, as `set_key_with_attributes` adds each of them, as one run of data adds; how many
+    /// rows it took.
+    fn add_vacant_run(
+        &mut self,
+        object: Value,
+        rows: &[(PropertyKey, Value)],
+        attributes: PropertyAttributes,
+    ) -> usize {
+        let Some(data_attributes) = DataAttributes::of(attributes) else {
+            return 0;
+        };
+        let Some(data) = self.object_data(object) else {
+            return 0;
+        };
+        if !data.is_extensible(self.heap.extras_arena()) {
+            return 0;
+        }
+        let mut shape = data.shape();
+        let mut steps: smallvec::SmallVec<[crate::heap::PropertyAddStep; 16]> = smallvec::SmallVec::new();
+        let mut start = None;
+        for &(key, value) in rows {
+            let named = match key {
+                PropertyKey::Private(..) => false,
+                PropertyKey::String(atom) => !self.is_array_index_atom(atom),
+                _ => true,
+            };
+            if !named || self.property_shape_slot(shape, key).is_some() {
+                break;
+            }
+            let (next, slot) = self.transition_slot_shape(shape, key, AddAttributes::data(data_attributes));
+            start.get_or_insert(slot.index());
+            steps.push(crate::heap::PropertyAddStep { value, shape: next });
+            shape = next;
+        }
+        let Some(start) = start else {
+            return 0;
+        };
+        let before = self.prototype_mutations_before_add();
+        self.heap.record_properties_add(object, start, &steps, start + steps.len());
+        let keys: smallvec::SmallVec<[PropertyKey; 16]> = rows[..steps.len()].iter().map(|&(key, _)| key).collect();
+        for &key in &keys {
+            self.note_meta_descriptor_write(object, key);
+        }
+        self.sync_prototype_nil_invalidation(&keys, before);
+        steps.len()
+    }
+
+
     pub(in crate::vm) fn vacant_property(
         &mut self,
         object: Value,

@@ -250,6 +250,7 @@ mod allocation_and_capacity;
 mod element_access;
 mod release_and_compaction;
 mod shape_tracking;
+pub(crate) use shape_tracking::referent_at;
 mod snapshot_io;
 mod young_generation;
 

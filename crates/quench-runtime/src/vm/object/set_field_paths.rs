@@ -392,6 +392,6 @@ impl Vm {
         let before = self.prototype_mutations_before_add();
         self.heap
             .record_property_add_at(object, slot, value, target_shape);
-        self.sync_prototype_nil_invalidation(PropertyKey::String(atom), before);
+        self.sync_prototype_nil_invalidation(&[PropertyKey::String(atom)], before);
     }
 }
