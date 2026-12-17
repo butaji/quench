@@ -158,7 +158,7 @@ impl Scope<'_> {
             match self.stage.bindings().homes.get(&(body.source, p)) {
                 Some(ParameterHome::Register(r)) => regs[r.index()] = Some(Form::input(Origin::Argument(p))),
                 Some(ParameterHome::Cell(slot)) => cells.push((*slot, p)),
-                None => {}
+                Some(ParameterHome::Unused) | None => {}
             }
         }
         Some(Frame { regs, cells })
