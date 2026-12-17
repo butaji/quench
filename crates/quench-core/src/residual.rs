@@ -21,22 +21,24 @@ pub use transfer::transfer;
 
 use rustc_hash::FxHashMap;
 
+use crate::heap::Heap;
+use crate::repr::word::Boxed;
 use crate::term::{Store, Sym, T};
 
 /// The native pass over the printed definitions `defs` (their `fn` terms, with their function
 /// indices in `index`): admitted definitions run as machine code when `native` is set.
 #[cfg(feature = "native")]
-pub fn attach_native(native: bool, store: &Store, defs: &[T], index: &FxHashMap<Sym, u32>, funcs: &mut [Option<Func>]) -> Result<Native, String> {
+pub fn attach_native(native: bool, store: &Store, defs: &[T], index: &FxHashMap<Sym, u32>, funcs: &mut [Option<Func>], heap: &mut Heap, roots: &mut Vec<Boxed>, lifted: &[compile::Lifted]) -> Result<Native, String> {
     if !native {
         return Ok(Native::default());
     }
-    let (code, count) = native::attach(store, defs, index, funcs)?;
+    let (code, count) = native::attach(store, defs, index, funcs, heap, roots, lifted)?;
     Ok(Native { count, code: Some(code) })
 }
 
 /// Without the `native` feature only the closure printer exists.
 #[cfg(not(feature = "native"))]
-pub fn attach_native(native: bool, _: &Store, _: &[T], _: &FxHashMap<Sym, u32>, _: &mut [Option<Func>]) -> Result<Native, String> {
+pub fn attach_native(native: bool, _: &Store, _: &[T], _: &FxHashMap<Sym, u32>, _: &mut [Option<Func>], _: &mut Heap, _: &mut Vec<Boxed>, _: &[compile::Lifted]) -> Result<Native, String> {
     if native { Err("native printing needs the quench-core `native` feature".into()) } else { Ok(Native::default()) }
 }
 

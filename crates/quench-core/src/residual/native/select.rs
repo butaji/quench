@@ -1,37 +1,36 @@
-//! Which residual definitions print natively. A body qualifies when a typing pass gives it type
-//! `Int` over integer constants, parameters and `let` variables, `if`, the binary integer
-//! operators, and calls of other qualifying definitions. The qualifying set is the greatest one
-//! whose calls stay inside it, and it has no cross-definition cycle (a cycle would recurse on the
-//! native stack where the closure printer runs tail calls in constant stack).
+//! Which residual definitions print natively. A body is admitted when it is made of quoted atoms,
+//! parameters and `let` variables, `if`, `reset`, calls of kernel rows that do not write the heap,
+//! and calls of other definitions. A call of a definition that is not native, and a `shift`, are
+//! deoptimization points: the call then reruns as closures, which is exact because native code
+//! writes nothing. The qualifying set is the greatest one whose native calls stay inside it, with
+//! no cross-definition cycle (a cycle would recurse on the native stack where the closure printer
+//! runs tail calls in constant stack).
 
 use rustc_hash::FxHashMap;
 
+use crate::kernel::{self, Effect};
 use crate::term::{Node, Store, Sym, T};
 
-/// The type of a native expression: a 64-bit integer, or a comparison's truth value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ty {
-    Int,
-    Bool,
-}
-
-/// A residual definition: `(define name (fn params body))` with its function index.
+/// A printed function that may run natively: a residual definition `(define name (fn params
+/// body))`, or a lifted closure (no name: nothing calls it by name, so it is a leaf). Its
+/// parameters are the arguments and then the captured names.
 pub struct Candidate {
-    pub name: Sym,
+    pub name: Option<Sym>,
     pub params: Vec<Sym>,
     pub body: T,
 }
 
-/// The names a body may call, with their arities.
+/// The names a body may call natively, with their arities.
 type Callable = FxHashMap<Sym, usize>;
 
-/// Indices of the candidates that print natively, in their order.
-pub fn select(store: &Store, cands: &[Candidate]) -> Vec<usize> {
+/// Indices of the candidates that print natively, in their order. `defined` holds every named
+/// residual definition: a call of one that is not a candidate deoptimizes.
+pub fn select(store: &Store, cands: &[Candidate], defined: &[Sym]) -> Vec<usize> {
     let mut live: Vec<usize> = (0..cands.len()).collect();
     loop {
-        let callable: Callable = live.iter().map(|&i| (cands[i].name, cands[i].params.len())).collect();
+        let callable: Callable = live.iter().filter_map(|&i| cands[i].name.map(|n| (n, cands[i].params.len()))).collect();
         let before = live.len();
-        live.retain(|&i| well_typed(store, &callable, &cands[i]));
+        live.retain(|&i| admitted(store, &callable, defined, &cands[i]));
         if live.len() < before {
             continue;
         }
@@ -42,79 +41,71 @@ pub fn select(store: &Store, cands: &[Candidate]) -> Vec<usize> {
     }
 }
 
-fn well_typed(store: &Store, callable: &Callable, cand: &Candidate) -> bool {
-    let mut env: Vec<(Sym, Ty)> = cand.params.iter().map(|&p| (p, Ty::Int)).collect();
-    check(store, callable, cand.body, &mut env) == Some(Ty::Int)
+fn admitted(store: &Store, callable: &Callable, defined: &[Sym], cand: &Candidate) -> bool {
+    let mut env: Vec<Sym> = cand.params.clone();
+    check(store, callable, defined, cand.body, &mut env)
 }
 
-/// The type of `e` under `env` when it is native code; `None` when it is not.
-fn check(store: &Store, callable: &Callable, e: T, env: &mut Vec<(Sym, Ty)>) -> Option<Ty> {
+/// Whether `e` is native code under `env` (the names bound so far). An atom or `()` is a word.
+fn check(store: &Store, callable: &Callable, defined: &[Sym], e: T, env: &mut Vec<Sym>) -> bool {
     match store.node(e) {
-        Node::Int(_) => Some(Ty::Int),
-        Node::Sym(s) => env.iter().rev().find(|(v, _)| v == s).map(|&(_, ty)| ty),
-        Node::List(items) => check_form(store, callable, items, env),
-        _ => None,
+        Node::Sym(s) => env.contains(s) || is_truth(store, *s),
+        Node::List(items) if !items.is_empty() => check_form(store, callable, defined, items, env),
+        _ => true,
     }
 }
 
-fn check_form(store: &Store, callable: &Callable, items: &[T], env: &mut Vec<(Sym, Ty)>) -> Option<Ty> {
-    let (&head, args) = items.split_first()?;
-    let name = store.as_sym(head)?;
-    let shadowed = env.iter().any(|(v, _)| *v == name);
+fn is_truth(store: &Store, s: Sym) -> bool {
+    matches!(store.name(s), "true" | "false")
+}
+
+fn check_form(store: &Store, callable: &Callable, defined: &[Sym], items: &[T], env: &mut Vec<Sym>) -> bool {
+    let Some((&head, args)) = items.split_first() else { return false };
+    let Some(name) = store.as_sym(head) else { return false };
+    if env.contains(&name) {
+        return false;
+    }
     match store.name(name) {
-        "if" if !shadowed => check_if(store, callable, args, env),
-        "let" if !shadowed => check_let(store, callable, args, env),
-        op if !shadowed && prim_type(op).is_some() => check_prim(store, callable, op, args, env),
-        _ => check_call(store, callable, name, args, env),
+        "quote" => matches!(args, [x] if store.items(*x).is_none_or(<[T]>::is_empty)),
+        "if" => matches!(args, [c, t, e] if [c, t, e].iter().all(|&&a| check(store, callable, defined, a, env))),
+        "let" => check_let(store, callable, defined, args, env),
+        // A shift leaves the call to the closure path (`emit` deoptimizes); a reset is its body.
+        "shift" => matches!(args, [_, _]),
+        "reset" => matches!(args, [body] if check(store, callable, defined, *body, env)),
+        _ if callable.contains_key(&name) => {
+            callable.get(&name) == Some(&args.len()) && args.iter().all(|&a| check(store, callable, defined, a, env))
+        }
+        // A call of a definition that does not print natively deoptimizes (`emit`).
+        _ if defined.contains(&name) => true,
+        _ => writes_nothing(store, name) && args.iter().all(|&a| check(store, callable, defined, a, env)),
     }
 }
 
-/// The binary integer operators, and the type each yields.
-fn prim_type(op: &str) -> Option<Ty> {
-    match op {
-        "+" | "-" | "*" | "band" | "bor" | "shl" | "shr" => Some(Ty::Int),
-        "<" | "<=" | "eq" => Some(Ty::Bool),
-        _ => None,
-    }
+/// Whether `name` is a kernel row that runs on words and does not write, assert or emit.
+fn writes_nothing(store: &Store, name: Sym) -> bool {
+    kernel::lookup(store, name).and_then(|p| p.word.map(|_| p.effect)).is_some_and(|e| matches!(e, Effect::Pure | Effect::Alloc | Effect::Read))
 }
 
-fn check_if(store: &Store, callable: &Callable, args: &[T], env: &mut Vec<(Sym, Ty)>) -> Option<Ty> {
-    let [cond, then, els] = args else { return None };
-    check(store, callable, *cond, env)?;
-    let ty = check(store, callable, *then, env)?;
-    (check(store, callable, *els, env)? == ty).then_some(ty)
-}
-
-fn check_let(store: &Store, callable: &Callable, args: &[T], env: &mut Vec<(Sym, Ty)>) -> Option<Ty> {
-    let [bindings, body] = args else { return None };
+fn check_let(store: &Store, callable: &Callable, defined: &[Sym], args: &[T], env: &mut Vec<Sym>) -> bool {
+    let [bindings, body] = args else { return false };
     let depth = env.len();
-    let ty = bind_all(store, callable, *bindings, env).and_then(|()| check(store, callable, *body, env));
+    let ok = bind_all(store, callable, defined, *bindings, env) && check(store, callable, defined, *body, env);
     env.truncate(depth);
-    ty
+    ok
 }
 
 /// Checks each `(name init)` in order, pushing the names: a later init sees the earlier ones.
-fn bind_all(store: &Store, callable: &Callable, bindings: T, env: &mut Vec<(Sym, Ty)>) -> Option<()> {
-    for &pair in store.items(bindings)? {
-        let &[name, init] = store.items(pair)? else { return None };
-        let ty = check(store, callable, init, env)?;
-        env.push((store.as_sym(name)?, ty));
+fn bind_all(store: &Store, callable: &Callable, defined: &[Sym], bindings: T, env: &mut Vec<Sym>) -> bool {
+    let Some(pairs) = store.items(bindings) else { return false };
+    for &pair in pairs {
+        let Some(&[name, init]) = store.items(pair) else { return false };
+        let Some(s) = store.as_sym(name) else { return false };
+        if !check(store, callable, defined, init, env) {
+            return false;
+        }
+        env.push(s);
     }
-    Some(())
-}
-
-fn check_prim(store: &Store, callable: &Callable, op: &str, args: &[T], env: &mut Vec<(Sym, Ty)>) -> Option<Ty> {
-    let [a, b] = args else { return None };
-    let ints = check(store, callable, *a, env) == Some(Ty::Int) && check(store, callable, *b, env) == Some(Ty::Int);
-    ints.then(|| prim_type(op)).flatten()
-}
-
-fn check_call(store: &Store, callable: &Callable, name: Sym, args: &[T], env: &mut Vec<(Sym, Ty)>) -> Option<Ty> {
-    let arity = *callable.get(&name)?;
-    if arity != args.len() {
-        return None;
-    }
-    args.iter().all(|&a| check(store, callable, a, env) == Some(Ty::Int)).then_some(Ty::Int)
+    true
 }
 
 /// The depth-first search's state of a definition.
@@ -127,7 +118,7 @@ enum Mark {
 /// A live definition on a cycle of calls between live definitions, if there is one. It is
 /// dropped; `select` repeats until no cycle is left.
 fn cycle(store: &Store, cands: &[Candidate], live: &[usize]) -> Option<usize> {
-    let by_name: FxHashMap<Sym, usize> = live.iter().map(|&i| (cands[i].name, i)).collect();
+    let by_name: FxHashMap<Sym, usize> = live.iter().filter_map(|&i| cands[i].name.map(|n| (n, i))).collect();
     let mut edges: Vec<Vec<usize>> = vec![Vec::new(); cands.len()];
     for &i in live {
         let mut called = Vec::new();
@@ -162,4 +153,18 @@ fn calls(store: &Store, t: T, by_name: &FxHashMap<Sym, usize>, out: &mut Vec<usi
     for &item in items.iter() {
         calls(store, item, by_name, out);
     }
+}
+
+/// Whether compiling a candidate pays: a lifted closure (a loop body, the hot code of a Lua loop)
+/// or a definition that calls itself in tail position (a loop). Compiling costs about a
+/// millisecond per body, so the straight-line definitions stay closures.
+pub fn worth_compiling(store: &Store, c: &Candidate) -> bool {
+    c.name.is_none() || calls_itself(store, c.name, c.body)
+}
+
+/// Whether `t` contains a call of `name` in its head position.
+fn calls_itself(store: &Store, name: Option<Sym>, t: T) -> bool {
+    let Node::List(items) = store.node(t) else { return false };
+    let head = items.first().and_then(|&h| store.as_sym(h));
+    (head.is_some() && head == name) || items.iter().any(|&i| calls_itself(store, name, i))
 }

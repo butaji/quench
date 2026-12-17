@@ -53,6 +53,17 @@ struct Printer<'a> {
     funcs: Vec<Option<Func>>,
     /// Every constant word made so far: `Program::constants`, the roots of the heap.
     constants: Vec<Boxed>,
+    /// The lifted closures printed so far, for the native printer.
+    lifted: Vec<Lifted>,
+}
+
+/// A lifted `fn`: its function index, its parameter names, the names it captures (its frame's
+/// slots after the parameters), and its body.
+pub struct Lifted {
+    pub index: u32,
+    pub params: Vec<Sym>,
+    pub captured: Vec<Sym>,
+    pub body: T,
 }
 
 /// The most term nodes a leaf definition's body may have to be printed inline.
@@ -70,13 +81,13 @@ pub fn compile_program(store: &Store, heap: &mut Heap, t: T, jit: bool, leaves: 
         _ => vec![t],
     };
     let (main, defs) = forms.split_last().ok_or("empty residual")?;
-    let mut p = Printer { store, heap, defs: FxHashMap::default(), leaves: FxHashMap::default(), inlining: Vec::new(), funcs: Vec::new(), constants: Vec::new() };
+    let mut p = Printer { store, heap, defs: FxHashMap::default(), leaves: FxHashMap::default(), inlining: Vec::new(), funcs: Vec::new(), constants: Vec::new(), lifted: Vec::new() };
     p.definitions(defs, leaves)?;
     let main_index = p.reserve();
     let mut scope = Scope::default();
     let body = p.expr(&mut scope, *main, true)?;
     p.funcs[main_index as usize] = Some(Func { params: 0, variadic: false, captures: 0, slots: scope.slots, body, label: "main".into() });
-    let native = crate::residual::attach_native(jit, store, defs, &p.defs, &mut p.funcs)?;
+    let native = crate::residual::attach_native(jit, store, defs, &p.defs, &mut p.funcs, &mut *p.heap, &mut p.constants, &p.lifted)?;
     let funcs = p.funcs.into_iter().map(|f| f.ok_or("unprinted function")).collect::<Result<_, _>>()?;
     Ok(Program { funcs, main: main_index, constants: p.constants, native })
 }
@@ -369,6 +380,10 @@ impl Printer<'_> {
         free_vars(self.store, body, sc, &mut captured);
         let index = self.reserve();
         let func = self.function(params, body, &captured)?;
+        if !func.variadic {
+            let (names, _) = self.params(params)?;
+            self.lifted.push(Lifted { index, params: names, captured: captured.clone(), body });
+        }
         let arity = func.arity();
         self.funcs[index as usize] = Some(func);
         let slots: Vec<usize> = captured.iter().filter_map(|&s| sc.slot(s)).collect();
