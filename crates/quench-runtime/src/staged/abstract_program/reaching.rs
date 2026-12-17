@@ -17,19 +17,19 @@ use path::Path;
 /// attached until the last live alias has been checked for retirement.
 pub(in crate::staged) enum Forward {
     Stored { store: Store, path: Option<Path>, dst: Register },
-    Indexed { site: Site, write: usize, dst: Register, value: Slot, effect: Option<Effect> },
+    Indexed { site: Site, write: usize, dst: Register, value: Slot, effect: Option<Effect>, fields: Option<(Register, std::ops::Range<usize>)> },
 }
 
 impl Forward {
     pub(in crate::staged) fn identity(stage: &Abstract, read: WideInstruction, row: &Snapshot,
-        write: usize, store: &Snapshot, counter: Register, destination: &Snapshot) -> Option<Self> {
+        write: usize, store: &Snapshot, counter: Register, destination: &Snapshot, fields: Option<(Register, std::ops::Range<usize>)>) -> Option<Self> {
         let site = Self::private_cell(stage, row, store)?;
         let Effect::Element { base, write: Some(_), .. } = destination.effect? else { return None };
         let target = views::single(stage, base)?;
         if target == site { return None }
         stage.plain_indexed_literal(target)?;
         let value = row.slots[counter.index()];
-        Some(Self::Indexed { site, write, dst: read.register_a(), value, effect: Some(Effect::Alias(counter)) })
+        Some(Self::Indexed { site, write, dst: read.register_a(), value, fields, effect: Some(Effect::Alias(counter)) })
     }
 
     fn private_cell(stage: &Abstract, row: &Snapshot, store: &Snapshot) -> Option<Site> {
@@ -51,7 +51,7 @@ impl Forward {
         let range = value.ty.int_range().filter(crate::typed_ir::IntRange::fits_int32)?;
         if !covered.contains(&range.min) || !covered.contains(&range.max) { return None }
         let effect = super::fresh::exact_int(value).map_or(Effect::Alias(key), Effect::Constant);
-        Some(Self::Indexed { site, write, dst: read.register_a(), value, effect: Some(effect) })
+        Some(Self::Indexed { site, write, dst: read.register_a(), value, fields: None, effect: Some(effect) })
     }
 
     pub(in crate::staged) fn apply(&self, slots: &mut Registers) {
@@ -130,7 +130,7 @@ impl Forward {
                 code[write + 1..pc].iter().all(|i| !i.written_registers().any(|r| r == src))
                     .then_some(Effect::Alias(src))
             };
-            return Some(Self::Indexed { site, write, dst: read.register_a(), value, effect })
+            return Some(Self::Indexed { site, write, dst: read.register_a(), value, fields: None, effect })
         }
         None
     }

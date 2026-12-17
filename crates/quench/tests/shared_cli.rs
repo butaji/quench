@@ -170,6 +170,18 @@ fn final_index_survives_replacement_before_the_write() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn copy_limit_can_be_read_from_the_filled_buffer() {
+    check_scalar_images(
+        "copy-length",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_length.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_length.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_length.wat"),
+        &[(&[], "0", "3\n"), (&["run"], "1", "5\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn copied_buffer_survives_rebinding_at_the_dynamic_limit() {
     check_scalar_images(
         "copy-growth",
@@ -301,6 +313,35 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
               if (t.n < 1073741824) r = 2 * t.n;
               console.log(r);";
     for (name, source, expected, required) in [
+        (
+            "changed-length.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_length.lua")
+                .replace("local b =", "a.n = n - 1; local b ="),
+            ["nil", "nil"],
+            false,
+        ),
+        (
+            "independent-length.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_length.js")
+                .replace("{n: n}", "{n: 8 - n}"),
+            ["3", "undefined"],
+            false,
+        ),
+        (
+            "strict-field.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_length.js")
+                .replace("i <= a.n", "i < a.n"),
+            ["undefined", "undefined"],
+            false,
+        ),
+        (
+            "different-key.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_length.lua")
+                .replace("{n = n}", "{n = n, m = n - 1}")
+                .replace("1, a.n", "1, a.m"),
+            ["nil", "nil"],
+            false,
+        ),
         (
             "reassigned-limit.lua",
             include_str!("../../../quench-bench/primitives/cd/copy_growth.lua")

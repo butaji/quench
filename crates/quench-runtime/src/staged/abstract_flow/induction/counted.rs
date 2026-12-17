@@ -192,6 +192,7 @@ use super::super::{Abstract, Body, Snapshot};
 use crate::staged::abstract_bindings::Stored;
 
 struct Visits<'a> {
+    program: Option<&'a crate::ResidualProgram>,
     code: &'a [WideInstruction],
     context: DecodeContext<'a>,
     blocks: &'a Blocks,
@@ -214,14 +215,14 @@ pub(in crate::staged) struct Covered {
 use crate::staged::abstract_program::{Forward, Store};
 
 impl Body<'_> {
-    pub(in crate::staged) fn filled_element(&self, stage: &Abstract, context: DecodeContext<'_>,
+    pub(in crate::staged) fn filled_element(&self, stage: &Abstract, program: &crate::ResidualProgram, context: DecodeContext<'_>,
         before: &[Option<Snapshot>], pc: usize) -> Option<Forward> {
-        Visits { code: &self.code, context, blocks: &self.blocks, before }.fill(stage, pc)
+        Visits { program: Some(program), code: &self.code, context, blocks: &self.blocks, before }.fill(stage, pc)
     }
 
     pub(in crate::staged) fn covered_visit(&self, stage: &Abstract, context: DecodeContext<'_>,
         before: &[Option<Snapshot>], pc: usize) -> Option<Covered> {
-        Visits { code: &self.code, context, blocks: &self.blocks, before }.covered(stage, pc, false)
+        Visits { program: None, code: &self.code, context, blocks: &self.blocks, before }.covered(stage, pc, false)
     }
 }
 
@@ -235,6 +236,7 @@ struct Sweep {
     first: IntRange,
     last: IntRange,
     limit: Option<(Register, bool)>,
+    field: Option<usize>,
 }
 
 impl Visits<'_> {
@@ -248,9 +250,9 @@ impl Visits<'_> {
         if exit == pc && self.code.get(pc + 1)?.op() == Op::SetIndex {
             let dst = self.code[pc + 1].register_b();
             for end in [pc + 3, pc + 4] {
-                if end < self.code.len() && let Some(pass) = self.sweep(end, dst)
+                if end < self.code.len() && let Some(mut pass) = self.sweep(end, dst)
                     && pass.head == pc && pass.write == pc + 1 {
-                    return self.source(stage, &pass)
+                    return self.source(stage, &mut pass)
                 }
             }
         }
@@ -265,11 +267,11 @@ impl Visits<'_> {
                 return None
             }
         }
-        let pass = self.sweep(exit, origin)?;
+        let mut pass = self.sweep(exit, origin)?;
         if pass.head != pass.write {
             use crate::staged::abstract_frame::Effect;
             if !matches!(self.before[pass.head].as_ref()?.effect, Some(Effect::Alias(r)) if r == pass.counter) {
-                self.source(stage, &pass)?;
+                self.source(stage, &mut pass)?;
             }
         }
         // A read at the unchanged inclusive limit is covered even when
@@ -311,14 +313,27 @@ impl Visits<'_> {
 
     /// A copy is itself an identity fill if each load observes the
     /// corresponding counter written by its producer.
-    fn source(&self, stage: &Abstract, pass: &Sweep) -> Option<Forward> {
+    fn source(&self, stage: &Abstract, pass: &mut Sweep) -> Option<Forward> {
         let read = self.code[pass.head];
         let receiver = read.register_b();
         let exit = self.blocks.ranges[self.blocks.block_of[pass.entry]].start;
         let producer = self.sweep(exit, receiver)?;
         if producer.head != producer.write || producer.first.max > pass.first.min { return None }
+        let mut fields = None;
+        if let Some(at) = pass.field {
+            let (limit, _) = producer.limit?;
+            let strict = pass.limit.is_some_and(|(_, strict)| strict);
+            self.field_limit(stage, &producer, receiver, limit, at)?;
+            if !self.stable(limit, producer.entry..pass.head) { return None }
+            pass.limit = Some((limit, strict));
+            fields = Some((limit, exit..at + 1));
+        }
         for at in exit..pass.entry {
-            self.preserves_source(stage, receiver, at)?;
+            if self.code[at].op() == crate::bytecode::Op::GetField && fields.is_some() {
+                self.field_limit(stage, &producer, receiver, fields.as_ref()?.0, at)?;
+            } else {
+                self.preserves_source(stage, receiver, at)?;
+            }
         }
         if pass.last.max > producer.last.min {
             let (limit, strict) = producer.limit?;
@@ -328,7 +343,51 @@ impl Visits<'_> {
             { return None }
         }
         Forward::identity(stage, read, self.before[pass.head].as_ref()?, producer.write,
-            self.before[producer.write].as_ref()?, pass.counter, self.before[pass.write].as_ref()?)
+            self.before[producer.write].as_ref()?, pass.counter, self.before[pass.write].as_ref()?, fields)
+    }
+
+    /// Recover the register that initialized a private length. Compare
+    /// definitions, never just the ranges of two independent inputs.
+    fn field_limit(&self, stage: &Abstract, producer: &Sweep, receiver: Register,
+        limit: Register, at: usize) -> Option<()> {
+        use crate::bytecode::{FieldLookup, Op};
+        use crate::staged::abstract_frame::{Access, Effect};
+        let read = self.code[at];
+        let FieldLookup::Atom { base, atom, .. } = read.field_lookup()? else { return None };
+        if base.register_index()? != receiver || read.register_a() == receiver
+            || self.program?.atoms.get(atom.index())?.parse::<i32>().is_ok() { return None }
+        let Effect::Field { base, atom: key, access: Access::Read(..) } = self.before[at].as_ref()?.effect? else { return None };
+        let &[site] = stage.sites(base.value) else { return None };
+        if key != atom { return None }
+        stage.plain_indexed_literal(site)?;
+        let start = self.blocks.ranges[self.blocks.block_of[producer.entry]].start;
+        let mut pc = producer.entry;
+        while pc > start && matches!(self.code[pc - 1].op(), Op::LoadConst | Op::Move) {
+            pc -= 1;
+        }
+        if pc == start || !self.stable(receiver, pc..producer.entry) { return None }
+        let init = self.code[pc - 1];
+        match init.op() {
+            Op::SetField if stage.typed_table(site) && init.register_b() == receiver
+                && init.atom_index() == atom && init.register_a() == limit
+                && self.stable(limit, pc..producer.entry) => Some(()),
+            Op::MakeObjectLiteral if init.register_a() == receiver => {
+                let mut inputs = stage.literal_inputs(site)?;
+                let (name, input) = inputs.next()?;
+                if name != atom || inputs.next().is_some() { return None }
+                let origin = |mut reg: Register, end: usize| {
+                    for (index, ins) in self.code[start..end].iter().enumerate().rev() {
+                        if ins.written_registers().any(|r| r == reg) {
+                            if ins.op() != Op::Move { return (reg, Some(index)) }
+                            reg = ins.register_b();
+                        }
+                    }
+                    (reg, None)
+                };
+                (origin(input, pc - 1) == origin(limit, producer.entry)).then_some(())
+            }
+            _ => None,
+        }
     }
 
     fn sweep(&self, exit: usize, receiver: Register) -> Option<Sweep> {
@@ -343,7 +402,8 @@ impl Visits<'_> {
         if store.op() != Op::SetIndex || store.register_b() != receiver { return None }
         let head = write.checked_sub(usize::from(store.register_a() != store.register_c()))?;
         let load = self.code[head];
-        let (entry, test, counter, first, last, limit) = if let Some(step) = counted {
+        let mut field = None;
+        let (entry, test, counter, first, last, mut limit) = if let Some(step) = counted {
             let LoopPhase::Step { register } = step.phase else { return None };
             let entry = head.checked_sub(COUNTED_ROWS)?;
             let prep = CountedLoop::decode(self.code[entry])?;
@@ -362,6 +422,10 @@ impl Visits<'_> {
             }
             let limit = entry.checked_sub(2).and_then(|at| {
                 let ins = self.code[at];
+                if head != write && ins.op() == Op::GetField && ins.register_a() == window.limit()
+                    && !self.code[at + 1].written_registers().any(|r| r == window.limit()) {
+                    field = Some(at);
+                }
                 (ins.op() == Op::Move && ins.register_a() == window.limit()
                     && !self.code[at + 1].written_registers().any(|r| r == window.limit() || r == ins.register_b()))
                     .then(|| (ins.register_b(), false))
@@ -369,19 +433,28 @@ impl Visits<'_> {
             (entry, entry, register, range(window.counter())?, range(window.limit())?, limit)
         } else {
             let test = head.checked_sub(1)?;
-            let entry = test.checked_sub(1)?;
+            if self.code[latch].op() != Op::Jump { return None }
+            let header = self.code[latch].jump_target() as usize;
+            if header != test {
+                if head == write || header.checked_add(1)? != test || self.code[header].op() != Op::GetField { return None }
+                field = Some(header);
+            }
+            let entry = header.checked_sub(1)?;
             let guard = self.code[test];
-            if self.code[latch].op() != Op::Jump || self.code[latch].jump_target() as usize != test
-                || guard.op() != Op::JumpBinaryFalse || guard.jump_target() as usize != exit
+            if guard.op() != Op::JumpBinaryFalse || guard.jump_target() as usize != exit
             { return None }
             let (counter, limit, strict) = crate::staged::induction::bound_operand(guard)?;
+            if let Some(at) = field {
+                let dst = self.code[at].register_a();
+                if limit.register_index()? != dst || [receiver, counter, load.register_b()].contains(&dst) { return None }
+            }
             let init = self.code[entry];
             let update = super::update(&self.code[write + 1..exit], self.context, &|_| None)?;
             if Some(counter) == limit.register_index() || init.defined_register()? != counter
                 || update.register != counter || update.step != 1 { return None }
             let seed = self.context.constant(loaded_constant_index(init)?)?.immediate()?.as_int()?;
             let bound = if let Some(reg) = limit.register_index() {
-                self.before[entry].as_ref()?.slots[reg.index()].ty.int_range().filter(IntRange::fits_int32)?
+                self.before[if field.is_some() { test } else { entry }].as_ref()?.slots[reg.index()].ty.int_range().filter(IntRange::fits_int32)?
             } else {
                 let index = usize::from(limit.constant_index()?);
                 IntRange::singleton(self.context.constant(index)?.immediate()?.as_int()?)
@@ -396,14 +469,17 @@ impl Visits<'_> {
         { return None }
         if receiver == counter || store.register_c() != counter || first.max > last.min
             || last.max >= i64::from(i32::MAX) { return None }
-        self.single_entry(entry, if test == entry { head } else { test }, exit)?;
+        if let Some(at) = field && let Some(crate::staged::abstract_frame::Effect::Alias(reg)) = self.before[at].as_ref()?.effect {
+            limit = Some((reg, limit.is_some_and(|(_, strict)| strict)));
+        }
+        self.single_entry(entry, if test == entry { head } else { field.unwrap_or(test) }, exit)?;
         for (from, targets) in self.blocks.targets.iter().enumerate() {
             for (&to, &kind) in targets.iter().zip(&self.blocks.kinds[from]) {
                 if to == block && (kind != ControlEdge::Normal
                     || ![test, latch].contains(&(self.blocks.ranges[from].end - 1))) { return None }
             }
         }
-        Some(Sweep { entry, head, write, counter, first, last, limit })
+        Some(Sweep { entry, head, write, counter, first, last, limit, field })
     }
 
     /// A counted visit is shared by an inline update and a direct method
@@ -583,7 +659,7 @@ impl Visits<'_> {
 
 impl super::super::Flow<'_> {
     fn visits(&self) -> Visits<'_> {
-        Visits { code: self.code, context: self.context, blocks: self.blocks, before: &self.before }
+        Visits { program: self.program.as_ref().map(|(set, _, _)| set.function(self.entry.at.0).0), code: self.code, context: self.context, blocks: self.blocks, before: &self.before }
     }
 
     pub(in crate::staged::abstract_flow) fn counted_receiver(

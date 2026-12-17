@@ -138,7 +138,7 @@ fn stored_reads(
         if !matches!(ins.op(), Op::GetField | Op::GetIndex) { continue }
         let pair = (program, source);
         let at = (index, pc);
-        if let Some(proof) = stored.or_else(|| source.filled_element(stage, context, &body.before, pc)) {
+        if let Some(proof) = stored.or_else(|| source.filled_element(stage, program, context, &body.before, pc)) {
             proof.replace(stage, readers, pair, body, at);
         } else if ins.op() == Op::GetField {
             literal_read(stage, readers, pair, body, at);
@@ -152,12 +152,21 @@ impl super::reaching::Forward {
         let (program, source) = pair;
         let (store, path) = match self {
             Self::Stored { store, path, .. } => (store, path),
-            Self::Indexed { site, write, value, effect, .. } => {
+            Self::Indexed { site, write, value, effect, fields, .. } => {
                 use crate::staged::abstract_objects::ELEMENTS;
                 let effect = effect?;
                 let row = body.before[at.1].as_mut()?;
                 if let Effect::Alias(src) = effect { row.slots[src.index()] = value; }
                 row.effect = Some(effect);
+                if let Some((reg, span)) = fields {
+                    for pc in span {
+                        if source.code[pc].op() != Op::GetField { continue }
+                        let field = body.before[pc].as_mut()?;
+                        let Effect::Field { atom, .. } = field.effect? else { continue };
+                        readers.retire_lookup(stage, site, atom, (at.0, pc));
+                        field.effect = Some(Effect::Alias(reg));
+                    }
+                }
                 readers.retire_read(site, ELEMENTS, at);
                 if readers.observers(site, ELEMENTS).next().is_none() {
                     body.before[write].as_mut()?.effect = Some(Effect::Virtual);
