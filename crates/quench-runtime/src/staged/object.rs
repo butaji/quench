@@ -213,6 +213,18 @@ pub(crate) fn exact_shape<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::W
     recorded_shape(stage, word)
 }
 
+/// The record's shape as a field cache entry records it (`Object::exact_shape`): its auxiliary
+/// word without `object_encoding::ENTRY_UNSHAPED_BITS`. A read through an entry compares this; a
+/// store compares `exact_shape`, which keeps the constant mark.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(crate) fn entry_shape<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Word {
+    let word = aux_word(stage, record);
+    stage.and_imm(
+        word,
+        u64::from(!super::object_encoding::ENTRY_UNSHAPED_BITS),
+    )
+}
+
 /// The record's whole auxiliary word: its shape and storage-form bits (`recorded_shape`, `storage_form`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn aux_word<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Word {

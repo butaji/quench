@@ -21,6 +21,18 @@ pub const EXOTIC_ACCESS: u32 = 1 << 30;
 pub const INLINE_FORM: u32 = 1 << 29;
 pub const EXTRAS_FORM: u32 = 1 << 28;
 pub const NARROW_FORM: u32 = 1 << 27;
+/// An object whose values code holds as constants (`value_vec::CONSTANT_FORM`).
+pub const CONSTANT_FORM: u32 = 1 << 25;
+/// The auxiliary bit above `CONSTANT_FORM` that no shape reaches (`value_vec::SHAPE_LIMIT_BITS`):
+/// an array's `Origin::One`.
+pub const SHAPE_LIMIT_BIT: u32 = 1 << 26;
+/// The auxiliary bits a field cache entry's recorded shape leaves out (`Object::exact_shape`): the
+/// storage form, the constant mark and the bit above the shapes. A read through an entry compares
+/// the word without them, so an object whose values code holds as constants still reads through
+/// its entries; a store compares the word with the mark, so it misses such an object and leaves to
+/// the VM, whose store clears the mark.
+pub const ENTRY_UNSHAPED_BITS: u32 =
+    INLINE_FORM | EXTRAS_FORM | NARROW_FORM | CONSTANT_FORM | SHAPE_LIMIT_BIT;
 /// The auxiliary word's meta bits of an object that is not extensible or is frozen.
 pub const VALUE_VEC_INTEGRITY_BITS: u32 = NON_EXTENSIBLE | FROZEN;
 /// The meta bit of a frozen array's elements (`value_vec::VALUE_VEC_FROZEN`).
