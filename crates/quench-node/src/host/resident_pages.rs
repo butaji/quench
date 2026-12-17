@@ -64,16 +64,9 @@ pub fn release_read_only_pages_at_start() {
     } else {
         // With fault-around the first access repopulates neighbouring RELRO
         // pages. Defer their page map scan until the first full release.
-        release_bootstrap_pages();
+        record_release();
+        segments::release_segments(ReleasedSegment::Clean);
     }
-}
-
-/// The loader and the frontend both leave clean file pages behind. Release those
-/// segments without scanning relocated pages or weighing a heap still being built.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn release_bootstrap_pages() {
-    record_release();
-    segments::release_segments(ReleasedSegment::Clean);
 }
 
 /// Releases the read-only pages at a run's one-off boundary (around output after a

@@ -31,14 +31,6 @@ pub fn at_compile_phase(phase: quench_runtime::CompilePhase) {
         }
         quench_runtime::CompilePhase::CodeGeneration => at_code_generation(),
         quench_runtime::CompilePhase::Encoding => release_read_only_code_and_data(),
-        quench_runtime::CompilePhase::BuiltinsReady => {
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-            {
-                // All realms share the process image. Repeated installs reuse hot pages.
-                static FIRST: std::sync::Once = std::sync::Once::new();
-                FIRST.call_once(release_bootstrap_pages);
-            }
-        }
         quench_runtime::CompilePhase::NativeCodeBegin => {}
         quench_runtime::CompilePhase::NativeCodeDone => {
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
