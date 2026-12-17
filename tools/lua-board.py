@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 from board import CLEAN_ENV, BenchmarkImage
 from proc import launcher, run
-from tiers import modes, quench_path
+from tiers import modes
 LUA_DIR = os.path.join(ROOT, "quench-bench", "lua")
 AWFY_DIR = os.path.join(LUA_DIR, "awfy")
 AWFY_CPP_DIR = os.path.join(ROOT, "quench-bench", "c-analogues", "awfy")
@@ -444,7 +444,7 @@ def main():
     if a.suite == "primitives" and a.iterations != 1:
         ap.error("primitive workloads use fixed sizes")
     suite = comparison(a)
-    cli = BenchmarkImage(quench_path(a.quench))
+    cli = BenchmarkImage(a.quench)
     cli.require_combined_cli(no_jit=a.quench_mode == "no-jit")
     a.quench = cli.path
     if a.trace_core:

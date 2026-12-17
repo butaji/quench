@@ -250,6 +250,7 @@ fn main() {
     let options = parse_options();
     subcommand::reject_exec_trace();
     let engines = prepare_engines(&options);
+    require_combined_cli(&engines[0]);
     let engine_records = engines.iter().map(EngineSpec::record).collect::<Vec<_>>();
     if options.preflight_only {
         println!("{}", serde_json::to_string_pretty(&engine_records).unwrap());

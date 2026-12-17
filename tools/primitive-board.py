@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "tools/lib"))
 import callgrind
 import proc
 from board import BenchmarkImage, fresh_environment
-from tiers import interpreted, quench_path
+from tiers import interpreted
 
 FIXTURES = ROOT / "quench-bench/lua/primitives"
 LUA = runpy.run_path(str(ROOT / "tools/lua-board.py"))
@@ -214,7 +214,7 @@ def main():
     names = opts.benches.split(",") if opts.benches else list(fixtures)
     if missing := set(names) - fixtures.keys():
         parser.error(f"unknown fixtures {missing}")
-    image = BenchmarkImage(quench_path(opts.quench))
+    image = BenchmarkImage(opts.quench)
     opts.quench = image.path
     image.require_combined_cli(no_jit=not opts.default_cli)
     with tempfile.TemporaryDirectory() as temp:

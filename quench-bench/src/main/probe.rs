@@ -120,3 +120,65 @@ pub(crate) fn capture_output(output: std::io::Result<Output>) -> Capture {
         },
     }
 }
+
+#[derive(serde::Deserialize)]
+struct CombinedCli {
+    arguments: Vec<String>,
+    expected: String,
+    guests: Vec<Guest>,
+}
+
+#[derive(serde::Deserialize)]
+struct Guest {
+    source: String,
+    export: Option<String>,
+}
+
+fn combined_cli() -> CombinedCli {
+    serde_json::from_str(include_str!(
+        "../../../tools/layout-corpus/combined-cli.json"
+    ))
+    .expect("combined CLI fixtures")
+}
+
+/// Quench is the first engine in every suite. Probe its actual tier outside timed runs.
+pub(crate) fn require_combined_cli(engine: &EngineSpec) {
+    if engine.executable.file_name() != Some("quench".as_ref()) {
+        fail("expected the unified quench CLI");
+    }
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/layout-corpus");
+    let probe = combined_cli();
+    for guest in probe.guests {
+        let path = corpus.join(&guest.source);
+        let export = guest.export.map(|name| format!("--invoke={name}"));
+        let mut args = engine.argv.iter().map(String::as_str).collect::<Vec<_>>();
+        args.extend(export.as_deref());
+        args.push(path.to_str().expect("UTF-8 fixture path"));
+        args.extend(probe.arguments.iter().map(String::as_str));
+        let result = capture(&engine.executable, &args, &engine.env);
+        if result.status != 0 || result.timed_out || result.stdout.trim() != probe.expected {
+            fail(&format!(
+                "combined quench CLI check failed for {}: {} {}",
+                guest.source, result.stdout, result.stderr
+            ));
+        }
+    }
+}
+
+#[test]
+fn combined_cli_covers_three_direct_guest_entries() {
+    let probe = combined_cli();
+    let entries = probe
+        .guests
+        .iter()
+        .map(|guest| {
+            let ext = Path::new(&guest.source)
+                .extension()
+                .unwrap()
+                .to_str()
+                .unwrap();
+            (ext, guest.export.as_deref())
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(entries, [("lua", None), ("js", None), ("wat", Some("run"))]);
+}

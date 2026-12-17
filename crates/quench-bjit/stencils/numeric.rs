@@ -31,6 +31,7 @@ mod numeric_modules;
 /// The outcome of a staged step that decides a branch: the taken successor where the frame took
 /// the branch, the next row where it did not, and an exit where the step left.
 #[inline(always)]
+#[cfg(not(stencil_linear))]
 fn branched<V: crate::places::View>(decided: Step<u64, ()>, frame: Places<V>) -> Out {
     match decided {
         Step::Control(()) if frame.taken => Out::Taken(frame.s),

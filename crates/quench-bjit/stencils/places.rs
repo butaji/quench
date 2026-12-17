@@ -189,6 +189,7 @@ pub(crate) fn finish<V: View>(frame: Places<V>, done: bool) -> Out {
 
 /// `finish` for a fast arm: where it continues it hops past the helper step laid out after the row (`hop`).
 #[inline(always)]
+#[cfg(not(stencil_linear))]
 pub(crate) fn finish_fast<V: View>(frame: Places<V>, done: bool) -> Out {
     hop(finish(frame, done))
 }
@@ -197,6 +198,7 @@ pub(crate) fn finish_fast<V: View>(frame: Places<V>, done: bool) -> Out {
 /// and a chained row's hit skips the site's other entries (TAKEN); a leave continues at the site's next entry where the
 /// row is chained (NEXT), else leaves through EXIT0 with nothing written.
 #[inline(always)]
+#[cfg(not(stencil_linear))]
 pub(crate) fn finish_chained<const CHAINED: bool>(
     s: S,
     step: Step<u64, ()>,
