@@ -161,6 +161,11 @@ impl Family {
         matches!(self, Self::Js(m) if m.elements != Elements::None)
     }
 
+    /// Exactly the indexed kernel, without the array or general heap modules.
+    pub(super) fn indexed_only(self) -> bool {
+        self == Self::heap(super::library::INDEX_ROW)
+    }
+
     pub(super) fn array(self) -> bool {
         matches!(self, Self::Js(m) if m.elements == Elements::Array)
     }
@@ -187,12 +192,26 @@ impl Family {
         }
     }
 
+    /// Only these modules can emit a taken edge. A shard without any of
+    /// them compiles without the constructor or the third tail call.
+    fn linear(self) -> bool {
+        let Self::Js(m) = self else { return false };
+        !(m.heap || m.staged || m.elements == Elements::Array
+            || m.relation || m.guard || m.control || m.window || m.truth)
+    }
+
     /// Emit the module selection for a discovery component or a complete shard.
     pub(super) fn args(self) -> Vec<String> {
         let select = |name: &str| ["--cfg".to_string(), format!("stencil_family=\"{name}\"")];
         match self {
             Self::Fixed => vec!["--cfg".to_owned(), "fixed_rows".to_owned()],
-            Self::Js(parts) => parts.names().flat_map(select).collect(),
+            Self::Js(parts) => {
+                let mut args: Vec<_> = parts.names().flat_map(select).collect();
+                if self.linear() {
+                    args.push("--cfg=stencil_linear".to_owned());
+                }
+                args
+            }
             other => select(&other.name()).into(),
         }
     }
@@ -254,4 +273,20 @@ fn discovery_projects_every_module_selection() {
             assert!(!family.args().contains(&flag));
         }
     }
+}
+
+#[test]
+fn a_taken_edge_in_any_component_keeps_the_full_successor_set() {
+    use super::library::{ADD, APPEND_ROW, FIELD_ROW, GUARD, LT, STAGED_FIRST, TYPED_INDEX_ROW};
+    let straight = Family::number(ADD).join(Family::heap(TYPED_INDEX_ROW));
+    let linear = |family: Family| family.args().iter().any(|arg| arg == "--cfg=stencil_linear");
+    assert!(linear(straight));
+    for branch in [
+        Family::number(LT), Family::number(GUARD), Family::heap(FIELD_ROW),
+        Family::heap(APPEND_ROW), Family::heap(STAGED_FIRST),
+    ] {
+        assert!(!linear(branch.join(straight)));
+        assert!(!linear(straight.join(branch)));
+    }
+    assert!(!linear(Family::javascript()));
 }

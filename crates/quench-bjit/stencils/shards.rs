@@ -2,7 +2,8 @@
 //! independent rustc invocations and the merge of their stencil tables. Pure data operations, so
 //! the unit tests (compiled into `quench-bjit`'s test build) can check them without rustc.
 
-/// The compile weight one shard holds at most, in row units. A unit is about 12k instructions of the row's IR once
+/// The initial packing budget in row units. Oversized units stand alone and the planner can pair indexed batches.
+/// A unit is about 12k instructions of the row's IR once
 /// LLVM's always-inliner has copied its staged step in (before any pass folds it), which is what a shard's LLVM time
 /// follows across every kind: about 0.85 s per million such instructions, so a unit is about 10 ms (Nov 29, clean
 /// build: 1024 bitwise rows at 38k each took 25 s, 2048 arithmetic rows at 15k 18 to 31 s, 1263 rows mostly compares

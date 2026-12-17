@@ -111,3 +111,102 @@ fn counted_initialization_images_preserve_both_exits() {
         }
     }
 }
+
+#[cfg(feature = "jit")]
+#[test]
+fn canonical_product_images_preserve_signed_zero_and_overflow() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("canonical-products");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+    for (name, expr, zero, product) in [
+        ("negative-left", "-2 * x", "-Infinity", "-14"),
+        ("negative-right", "x * -2", "-Infinity", "-14"),
+        ("positive", "x * 2", "Infinity", "14"),
+        ("wide", "x * 1073741824", "Infinity", "7516192768"),
+    ] {
+        let file = root.join(name).with_extension("js");
+        let image = root.join(name);
+        let source = format!(
+            "function product(x) {{ return {expr}; }}
+             const x = process.argv[2] ? 7 : 0;
+             const y = product(x);
+             console.log(x ? y : 1 / y);"
+        );
+        std::fs::write(&file, source).unwrap();
+        let built = aot_compile::compile_experiment(&file, &image);
+        assert!(built.status.success(), "{expr} {built:?}");
+        for (args, expected) in [(&[][..], zero), (&["run"][..], product)] {
+            let interpreted = invoke(&file, None, args);
+            let compiled = Command::new(&image).args(args).output().unwrap();
+            for output in [interpreted, compiled] {
+                assert!(output.status.success(), "{expr} {output:?}");
+                assert_eq!(output.stdout, format!("{expected}\n").as_bytes(), "{expr}");
+            }
+        }
+    }
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn checked_capacity_survives_a_second_read_only_while_unchanged() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("checked-capacity");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+    let lua = "local n=arg[1] and 1073741824 or 10
+               local t={} t.n=n
+               local r=1
+               if t.n<1073741824 then r=2*t.n end
+               print(r)";
+    let js = "const n = process.argv[2] ? 1073741824 : 10;
+              const t = {n};
+              let r = 1;
+              if (t.n < 1073741824) r = 2 * t.n;
+              console.log(r);";
+    for (name, source, expected, required) in [
+        ("limit.lua", lua.to_owned(), ["20", "1"], true),
+        ("limit.js", js.to_owned(), ["20", "1"], true),
+        (
+            "reversed.lua",
+            lua.replace("t.n<1073741824", "1073741823>=t.n"),
+            ["20", "1"],
+            true,
+        ),
+        (
+            "inclusive.lua",
+            lua.replace("t.n<", "t.n<="),
+            ["20", "2147483648"],
+            false,
+        ),
+        (
+            "mutation.lua",
+            lua.replace("local r", "local u=t local r")
+                .replace("then r=", "then u.n=1073741824 r="),
+            ["2147483648", "1"],
+            false,
+        ),
+    ] {
+        let file = root.join(name);
+        let image = root.join(format!("{name}.bin"));
+        std::fs::write(&file, source).unwrap();
+        let built = aot_compile::compile_experiment(&file, &image);
+        // A future wider integer representation may admit the overflow
+        // cases. Today only an explicit refusal is safe in lieu of an image.
+        if !built.status.success() {
+            assert!(
+                !required && built.stderr.starts_with(b"refused:"),
+                "{name} {built:?}"
+            );
+            assert!(!image.exists(), "{name} left an executable");
+        }
+        for (args, want) in [(&[][..], expected[0]), (&["run"][..], expected[1])] {
+            let check = |out: Output| {
+                assert!(out.status.success(), "{name} {out:?}");
+                assert_eq!(out.stdout, format!("{want}\n").as_bytes(), "{name}");
+            };
+            check(invoke(&file, None, args));
+            if built.status.success() {
+                check(Command::new(&image).args(args).output().unwrap());
+            }
+        }
+    }
+}

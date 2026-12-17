@@ -312,6 +312,35 @@ fn capacity_stays_present_across_numeric_comparison_and_capture() {
 }
 
 #[test]
+fn repeated_capacity_uses_the_tested_integer_interval() {
+    use super::super::{Effect, Solved};
+    use quench_runtime::staged::abstract_frame::Access;
+
+    fn capacity(bodies: &[Option<Solved>], source: u32) -> super::super::Type {
+        let visit = bodies.iter().flatten().find(|b| b.source == source).unwrap();
+        visit.before.windows(2).filter_map(|pair| {
+            let Effect::Field { access: Access::Read(dst, _), .. } = pair[0].as_ref()?.effect? else {
+                return None;
+            };
+            Some(pair[1].as_ref()?.slots[dst.index()].ty)
+        }).filter(|ty| ty.is_subtype(super::super::Type::NUMBER)).nth(1).expect("second capacity read")
+    }
+
+    let lua = include_str!("../../../../../quench-bench/primitives/cd/optional.lua")
+        .replace("v.last>v.storage.n", "12>v.storage.n");
+    let js = include_str!("../../../../../quench-bench/primitives/cd/optional.js")
+        .replace("const t={};\n    t.n=n;", "const t={n:n};")
+        .replace("v.last>v.storage.n", "12>v.storage.n");
+    for ty in [capacity(&project(&lua), 3), capacity(&solve_js(&js).1, 4)] {
+        let range = ty.int_range().expect("the same guarded integer");
+        assert!((0..=6).contains(&range.min) && (10..12).contains(&range.max), "{range:?}");
+    }
+    let changed = lua.replace("v.storage=array(v.storage.n", "v.storage.n=19 v.storage=array(v.storage.n");
+    let value = capacity(&project(&changed), 3);
+    assert!(value.int_range().is_none_or(|range| range.max >= 19), "{value:?}");
+}
+
+#[test]
 fn optional_field_expires_on_an_alias_write() {
     use super::super::{NIL, Type, ValueType, Lattice};
     let lua = include_str!("../../../../../quench-bench/primitives/cd/optional.lua");
@@ -559,5 +588,25 @@ fn fused_alias_reads_the_record_after_reusing_a_numeric_temporary() {
         let mut overlapping = row.clone();
         overlapping.effect = Some(Effect::Alias(dst));
         assert_eq!(overlapping.read_slot(dst), Some(row.slots[dst.index()]));
+    }
+}
+
+#[test]
+fn canonical_products_retain_signed_zero_and_overflow() {
+    for (expr, expected) in [
+        ("x * 2", Some((0, 14))),
+        ("2 * x", Some((0, 14))),
+        ("x * -2", None),
+        ("-2 * x", None),
+        ("x * 1073741824", None),
+    ] {
+        let input = format!(
+            "function product(x) {{ return {expr}; }}
+             console.log(product(process.argv[2] ? 7 : 0));"
+        );
+        let (_, bodies) = solve_js(&input);
+        let product = bodies.iter().flatten().find(|b| b.source == 2).unwrap();
+        let range = product.returned.ty.int_range().map(|r| (r.min, r.max));
+        assert_eq!(range, expected, "{expr}");
     }
 }
