@@ -718,6 +718,13 @@ fn private_copy_preserves_the_last_record_argument() {
         &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
     );
     check_scalar_images(
+        "call-seed-nested",
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_nested.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_nested.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_seed_nested.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
+    );
+    check_scalar_images(
         "call-copy-last",
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.js"),
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.lua"),
@@ -1662,6 +1669,24 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_seed_checked.js")
                 .replace("return null", "return second")
                 .replace("ops.add(v,second);", "ops.add(v,second); a[1]=second;"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "nested-cursor.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_nested.lua")
+                .replace("return t end", "return t, arg[1] and 1 or 2 end")
+                .replace("function owner(a)", "function owner(a,k)")
+                .replace("last_idx=1", "last_idx=k")
+                .replace("ops.at(v,1)", "ops.at(v,2)"),
+            ["20", "24"],
+            false,
+        ),
+        (
+            "nested-effect.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_nested.lua")
+                .replace("local v=owner(alloc(10))",
+                    "local function supply() first.x=second.x return alloc(10) end local v=owner(supply())"),
             ["22", "24"],
             false,
         ),

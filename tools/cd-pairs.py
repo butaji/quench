@@ -31,7 +31,7 @@ OBSERVED_WRITES = ("vector_loop_alloc", "vector_first_write", "vector_bound_writ
 VECTORS = (*LOOKUPS, *OBSERVED_WRITES, "vector_own", "vector_storage", "vector_empty", *SCALE)
 DOUBLED_CAPACITY = ("copy_factory_assigned", "copy_factory_step", "copy_factory_counter", "copy_factory_sibling", "copy_factory_outside", "copy_factory_published", "copy_factory_offset", "copy_factory_write", "copy_factory", "copy_limit_guard", "copy_last", "copy_offset", "copy_guard", "copy_counter", "copy_capacity")
 BUFFER_CASES = (
-    *DOUBLED_CAPACITY, "call_nested_read", "call_replace_advance", "call_write_advance", "call_copy_advance", "call_copy_append", "call_copy_readback", "call_copy_computed", "call_copy_record", "call_copy_assigned", "call_copy_reused", "call_counter_twice", "call_counter_guard", "call_counter_grow", "call_counter_three", "call_append_twice", "call_copy_twice", "call_copy_one", "call_seed_lookup", "call_seed_reader", "call_seed_checked", "call_seed_owner", "call_seed_literal", "call_seed_fields", "call_seed_guard", "call_seed_pair", "call_copy_seed", "call_copy_last", "call_counter_eight", "call_counter_nine", "call_unused_read", "call_fill", "call_copy", "call_copy_loop", "copy_factory_empty", "copy_factory_append", "copy_factory_observe", "copy_factory_first", "copy_factory_index", "copy_publish", "copy_owner_bound", "copy_nested", "copy_length",
+    *DOUBLED_CAPACITY, "call_nested_read", "call_replace_advance", "call_write_advance", "call_copy_advance", "call_copy_append", "call_copy_readback", "call_copy_computed", "call_copy_record", "call_copy_assigned", "call_copy_reused", "call_counter_twice", "call_counter_guard", "call_counter_grow", "call_counter_three", "call_append_twice", "call_copy_twice", "call_copy_one", "call_seed_lookup", "call_seed_reader", "call_seed_checked", "call_seed_owner", "call_seed_nested", "call_seed_literal", "call_seed_fields", "call_seed_guard", "call_seed_pair", "call_copy_seed", "call_copy_last", "call_counter_eight", "call_counter_nine", "call_unused_read", "call_fill", "call_copy", "call_copy_loop", "copy_factory_empty", "copy_factory_append", "copy_factory_observe", "copy_factory_first", "copy_factory_index", "copy_publish", "copy_owner_bound", "copy_nested", "copy_length",
     "copy_growth", "copy_fill", "first_fill", "copy_cell", "last_growth", "index_growth",
     "factory_growth", "counter_growth", "replace_storage", "initializer_read", "checked_growth",
 )
@@ -57,7 +57,7 @@ def cases(stem, full=True):
         return [((), "6\n"), (("run",), "8\n")]
     if stem == "call_copy_last":
         return [((), "22\n"), (("run",), "24\n")]
-    if stem in ("call_copy_computed", "call_copy_one", "call_seed_lookup", "call_seed_reader", "call_seed_checked", "call_seed_owner", "call_seed_literal", "call_seed_fields", "call_seed_guard", "call_seed_pair", "call_copy_seed"):
+    if stem in ("call_copy_computed", "call_copy_one", "call_seed_lookup", "call_seed_reader", "call_seed_checked", "call_seed_owner", "call_seed_nested", "call_seed_literal", "call_seed_fields", "call_seed_guard", "call_seed_pair", "call_copy_seed"):
         return [((), "20\n"), (("run",), "22\n")]
     if stem == "call_copy_readback":
         return [((), "17\n"), (("run",), "17\n")]
