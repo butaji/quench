@@ -55,9 +55,11 @@ pub(super) fn assemble<P>(
     admit: impl FnOnce(EntryWork) -> Result<P, Refusal>,
 ) -> Result<(Body, P), Refusal> {
     let (stitched, mut rows, mut inputs) = prepare(region, spec, &mut sites, helpers)?;
-    let local_views = local_views::plan(
-        sites.ending, &stitched.origins, &mut rows, &mut inputs.facts.relies,
-    );
+    let local_views = if sites.views == Views::Frame {
+        Box::default()
+    } else {
+        local_views::plan(sites.ending, &stitched.origins, &mut rows, &mut inputs.facts.relies)
+    };
     let layout = Layout {
         id: spec.function,
         span: Span::of(region, rows.decoded.len(), &stitched.live),

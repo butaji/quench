@@ -195,7 +195,9 @@ pub type LoopMemo = MemoEntry<LoopPending>;
 /// A loop site's compilations: its memo (`LoopMemo`, which holds the compile under way), the element views both assume
 /// (those the latest entry found), and the values earlier code found were no `i32`, which the next compilation holds as `f64`s.
 pub struct LoopTier { // AUDIT(TOD-2542 #64) open work order (do it, then delete this comment; never delete it unfixed): fold this struct into LoopSite's variants.
-    pub views: ElementViews,
+    /// None after an entry contract failed. The next residual then
+    /// resolves each access from the frame, regardless of representation.
+    pub views: Option<ElementViews>,
     pub memo: LoopMemo,
     /// The installed region's residual in the code memo (`tier_machine::Codes`), held beside the memo: the memo writes
     /// it where it installs or evicts the code, and it is set exactly where the memo stands at stencil depth.
@@ -206,10 +208,6 @@ pub struct LoopTier { // AUDIT(TOD-2542 #64) open work order (do it, then delete
     pub iterations: u64,
     /// Entries the guards declined: each paid for the entry's guards and ran no iteration.
     pub declined: u32,
-    /// Whether the next compilation versions no loop bound on entry (`RegionPlan::entry_bounds`), set
-    /// once a missed entry's loop repays its entry (`LoopTier::missed_entry`): a loop that appends past
-    /// its bound misses every versioned entry.
-    pub unbounded: bool,
     /// The entries and iterations at the site's last weighing (`LoopSite::settle`): the next one is due once the
     /// entries double, and weighs the runs since this one.
     pub pressure: BackPressure,
@@ -298,14 +296,13 @@ impl LoopTier {
     /// A loop with no code, no compile under way and no counts.
     pub fn start() -> Self {
         Self {
-            views: ElementViews::default(),
+            views: Some(ElementViews::default()),
             memo: LoopMemo::start(),
             resident: None,
             compilations: 0,
             runs: 0,
             iterations: 0,
             declined: 0,
-            unbounded: false,
             pressure: BackPressure::default(),
         }
     }

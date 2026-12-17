@@ -135,7 +135,7 @@ impl OsrFacts {
 /// The inputs to BaseJIT's loop compile (`start_osr_region`), as one value.
 pub struct LoopCompile<'a> {
     pub region: &'a LoopRegion,
-    pub views: super::ElementViews,
+    pub views: Option<super::ElementViews>,
     pub observation: &'a Observation,
     pub tiers: &'static Tiers,
     pub program: &'a quench_runtime::bytecode::ResidualProgram,

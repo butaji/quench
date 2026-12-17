@@ -606,3 +606,20 @@ fn indexed_locals_observe_length_changes_and_accessors() {
         assert_eq!(output, b"20520\n12800\n12940 20\n", "{flag:?}");
     }
 }
+
+/// A failed array entry must widen to a live read. Replaying the same
+/// accessor must not keep rejecting the same entry proof.
+#[cfg(all(feature = "jit", target_arch = "x86_64"))]
+#[test]
+fn failed_local_view_widens_once() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/local_length.js");
+    let (output, trace) = traced(Command::new(env!("CARGO_BIN_EXE_quench")).arg(fixture));
+    assert_eq!(output, b"20520\n12800\n12940 20\n");
+    let loops = trace
+        .lines()
+        .find(|line| line.starts_with("bjit-loops "))
+        .expect("missing loop statistics");
+    assert!(count_after(loops, " compiles=") > 0, "{loops}");
+    assert!(loops.contains(" declined=") && count_after(loops, " declined=") <= 1, "{loops}");
+}
