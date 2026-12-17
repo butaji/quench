@@ -25,15 +25,15 @@ impl SlotArena {
             {
                 continue;
             }
-            if !kept_reserve && !self.decommitted_slabs.contains(slab) {
+            if !kept_reserve && !self.is_slab_decommitted(slab) {
                 kept_reserve = true;
                 continue;
             }
-            if !self.decommitted_slabs.contains(slab) {
+            if !self.is_slab_decommitted(slab) {
                 self.decommit_slab(slab);
             }
         }
-        if !self.decommitted_slabs.is_empty() {
+        if self.decommitted_count != 0 {
             free_slabs
                 .sort_unstable_by_key(|&slab| (!self.is_slab_decommitted(slab as usize), slab));
         }
@@ -43,7 +43,7 @@ impl SlotArena {
     /// out to the allocator.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn recommit_slab(&mut self, slab: usize) {
-        if self.decommitted_slabs.contains(slab) {
+        if self.is_slab_decommitted(slab) {
             self.recommit_decommitted_slab(slab);
         }
     }
@@ -69,12 +69,14 @@ impl SlotArena {
             );
         }
         self.decommitted_slabs.insert_growing(slab);
+        self.decommitted_count += 1;
     }
 
     #[cold]
     #[inline(never)]
     pub(super) fn recommit_decommitted_slab(&mut self, slab: usize) {
         self.decommitted_slabs.remove(slab);
+        self.decommitted_count -= 1;
         let count = self.slab_slot_len(slab);
         let offset = slab * SLOTS_PER_SLAB;
         let base = self.base();

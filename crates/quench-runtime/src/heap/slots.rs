@@ -111,6 +111,7 @@ pub(super) struct SlotArena {
     reservation: Lazy<Compute<reservation::Reservation>>,
     len: usize,
     decommitted_slabs: crate::bitset::BitSet,
+    decommitted_count: usize,
     empty_slot: Slot,
 }
 
@@ -131,6 +132,7 @@ impl Default for SlotArena {
             reservation: Lazy::computed(legacy_reservation),
             len: 0,
             decommitted_slabs: crate::bitset::BitSet::EMPTY,
+            decommitted_count: 0,
             empty_slot: Slot { cell: None },
         }
     }
@@ -183,9 +185,9 @@ impl SlotArena {
         (self.len - slab * SLOTS_PER_SLAB).min(SLOTS_PER_SLAB)
     }
 
-    #[inline]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn is_slab_decommitted(&self, slab: usize) -> bool {
-        self.decommitted_slabs.contains(slab)
+        self.decommitted_count != 0 && self.decommitted_slabs.contains(slab)
     }
 
     fn slab_slice(&self, slab: usize) -> &[Slot] {
@@ -291,7 +293,7 @@ impl SlotArena {
         let base = self.base();
         self.len = 0;
         for slab in 0..len.div_ceil(SLOTS_PER_SLAB) {
-            if !self.decommitted_slabs.contains(slab) {
+            if !self.is_slab_decommitted(slab) {
                 let offset = slab * SLOTS_PER_SLAB;
                 let count = (len - offset).min(SLOTS_PER_SLAB);
                 let slice: *mut [Slot] =
@@ -301,6 +303,7 @@ impl SlotArena {
             }
         }
         self.decommitted_slabs.clear();
+        self.decommitted_count = 0;
         // Unmapping returns the slots' pages; a later push reserves afresh.
         self.reservation.release(legacy_reservation);
         self.base = std::ptr::NonNull::dangling().as_ptr();
