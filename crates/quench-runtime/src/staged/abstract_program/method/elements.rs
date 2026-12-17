@@ -333,11 +333,18 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
                         // A joined receiver can make the copy observe its own
                         // destination. Discharge both rows together only when
                         // no other reader or later use of the value survives.
-                        let Some(site) = Store::published_cell(stage, body, &source.code, next) else { continue };
-                        if body.leaders.contains(next) || source.code[next].register_a() != dst
+                        let write = source.code[next];
+                        if write.op() != Op::SetIndex || body.leaders.contains(next)
+                            || write.register_a() != dst || next + 1 >= source.code.len()
                             || !source.dead_at(program, body.source, next + 1, dst)
-                            || (solution.readers.observers(site, ELEMENTS).next().is_some()
-                                && !solution.readers.sole_read(site, ELEMENTS, (index, pc)))
+                        { continue }
+                        let Some(target) = body.before[next].as_ref() else { continue };
+                        let Some((site, _)) = Store::plain_write(stage, write, target, None) else { continue };
+                        // The sole reader is itself retiring, even on a back
+                        // edge. Otherwise retain the publication proof.
+                        if !solution.readers.sole_read(site, ELEMENTS, (index, pc))
+                            && (solution.readers.observers(site, ELEMENTS).next().is_some()
+                                || Store::published_cell(stage, body, &source.code, next).is_none())
                         { continue }
                         body.before[next].as_mut().unwrap().effect = Some(Effect::Virtual);
                     }
