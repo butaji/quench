@@ -3,6 +3,7 @@
 
 use std::cmp::Ordering;
 
+use crate::cost::CALL;
 use crate::domain::{Domain, Outcome};
 use crate::kernel::{Effect, Fault};
 
@@ -239,6 +240,20 @@ const fn effect_name(e: Effect) -> &'static str {
 /// The symbol `a[0]`, or a type fault.
 fn sym_of<D: Domain>(d: &D, v: D::Value) -> Result<(), Fault<D::Value>> {
     if d.is_sym(v) { Ok(()) } else { Err(Fault::Type("sym", v)) }
+}
+
+/// `(row-units name)`: the units one call of the kernel row `name` costs, or `()` when there is no
+/// such row. The partial evaluator weighs a body's rows by it.
+pub fn row_units<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    sym_of(d, a[0])?;
+    let Some(p) = d.prim_named(a[0]) else { return Ok(d.nil()) };
+    Ok(d.int(i64::try_from(p.cost().cost.units()).unwrap_or(i64::MAX)))
+}
+
+/// `(call-units)`: the units of one residual call's overhead (`cost::CALL`), what unfolding a
+/// callee saves.
+pub fn call_units<D: Domain>(d: &mut D, _: &[D::Value]) -> Outcome<D::Value> {
+    Ok(d.int(i64::try_from(CALL.units()).unwrap_or(i64::MAX)))
 }
 
 /// `(name arity effect result)` for the primitive named by symbol `a[0]`, or `()`; the PE

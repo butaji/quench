@@ -71,7 +71,7 @@ impl Lazy {
 /// is one, and the printed body otherwise.
 pub fn wire(slot: &mut Option<Func>, lazy: Lazy) {
     let Some(f) = slot.take() else { return };
-    let Func { params, variadic, captures, slots, body: fallback, label, regs } = f;
+    let Func { params, variadic, captures, slots, body: fallback, label, regs, entry } = f;
     let label = if label.is_empty() { label } else { format!("[native] {label}") };
     let body: Node = Box::new(move |prog, st, base| {
         lazy.tick();
@@ -80,5 +80,5 @@ pub fn wire(slot: &mut Option<Func>, lazy: Lazy) {
             None => fallback(prog, st, base),
         }
     });
-    *slot = Some(Func { params, variadic, captures, slots, body, label, regs });
+    *slot = Some(Func { params, variadic, captures, slots, body, label, regs, entry });
 }

@@ -10,6 +10,7 @@
 use super::compile::{Leaves, compile_program_seeded};
 use super::exec::{Func, Node};
 use super::regs::{self, Code};
+use crate::cost::residual::Entry;
 use crate::heap::Heap;
 use crate::repr::word::Boxed;
 use crate::term::{NodeRef, Store, Sym, T};
@@ -19,6 +20,7 @@ use crate::term::{NodeRef, Store, Sym, T};
 pub struct Coded {
     pub params: u32,
     pub words: Vec<u32>,
+    pub entry: Entry,
 }
 
 /// The library's compiled form: the names of its definitions in order, the code of each (when it
@@ -49,7 +51,7 @@ fn coded(f: &Func) -> Option<Coded> {
     if code.ins.iter().any(|i| matches!(i, regs::Ins::Closure { .. })) {
         return None;
     }
-    Some(Coded { params: f.params as u32, words: regs::encode(code) })
+    Some(Coded { params: f.params as u32, words: regs::encode(code), entry: f.entry })
 }
 
 /// The name and the `fn` term of a definition.
@@ -109,7 +111,7 @@ fn restore_one(store: &Store, heap: &mut Heap, constants: &mut Vec<Boxed>, c: &C
     let code: Code = regs::decode(&c.words, store, heap, constants).ok_or("library code does not decode")?;
     let slots = code.slots;
     let params = c.params as usize;
-    Ok(Func { params, variadic: false, captures: 0, slots, body: no_body(), label: store.name(name).to_owned(), regs: Some(code) })
+    Ok(Func { params, variadic: false, captures: 0, slots, body: no_body(), label: store.name(name).to_owned(), regs: Some(code), entry: c.entry })
 }
 
 /// The body of a function that runs as register code: the trampoline never calls it.

@@ -10,22 +10,25 @@ pub mod residual;
 
 use crate::kernel::{Effect, Prim};
 
-/// Units of one ALU or compare operation (the base of the scale).
-pub const OPS_WEIGHT: u64 = 1;
-/// Units of one cell load.
-pub const LOADS_WEIGHT: u64 = 2;
-/// Units of one cell store.
-pub const STORES_WEIGHT: u64 = 2;
-/// Units of one branch taken or tested.
-pub const BRANCHES_WEIGHT: u64 = 2;
-/// Units of one residual function call (with its return).
-pub const CALLS_WEIGHT: u64 = 5;
-/// Units of one allocation, before its bytes.
-pub const ALLOCS_WEIGHT: u64 = 10;
-/// Bytes of allocation per unit of `alloc_bytes` (one unit per 16 bytes).
-pub const ALLOC_BYTES_PER_UNIT: u64 = 16;
+/// Units (Ir) of one ALU or compare operation: the fitted weight (`quench-bench/lua/primitives/
+/// cost-fit.json`, from `tools/fit-cost.py`) and the base of the scale.
+pub const OPS_WEIGHT: u64 = 59;
+/// Units (Ir) of one cell load (fitted with the ridge prior of one operation).
+pub const LOADS_WEIGHT: u64 = 233;
+/// Units (Ir) of one cell store (fitted with the ridge prior of one operation).
+pub const STORES_WEIGHT: u64 = 207;
+/// Units (Ir) of one branch tested (fitted with the ridge prior of one operation).
+pub const BRANCHES_WEIGHT: u64 = 231;
+/// Units (Ir) of one residual function call (with its return).
+pub const CALLS_WEIGHT: u64 = 617;
+/// Units (Ir) of one allocation.
+pub const ALLOCS_WEIGHT: u64 = 539;
 /// Bytes of one word: the size of a tuple slot, a cell slot and a closure capture.
 pub const WORD_BYTES: u64 = 8;
+/// The divisor that makes two costs their midpoint.
+const HALF: u64 = 2;
+/// The number of counts in a `Cost` (the order of `Cost::fields`).
+pub const COST_FIELDS: usize = 7;
 
 /// Counts of work. Addition is field-wise; `units()` is the weighted sum.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -57,6 +60,19 @@ impl Cost {
         alloc_bytes: 0,
     };
 
+    /// The counts in field order (the image's encoding of a cost).
+    #[must_use]
+    pub fn fields(self) -> [u64; COST_FIELDS] {
+        [self.ops, self.loads, self.stores, self.branches, self.calls, self.allocs, self.alloc_bytes]
+    }
+
+    /// The cost of counts in field order (the inverse of `fields`).
+    #[must_use]
+    pub fn from_fields(f: [u64; COST_FIELDS]) -> Self {
+        let [ops, loads, stores, branches, calls, allocs, alloc_bytes] = f;
+        Self { ops, loads, stores, branches, calls, allocs, alloc_bytes }
+    }
+
     /// This cost repeated `k` times.
     #[must_use]
     pub fn scale(self, k: u64) -> Self {
@@ -71,7 +87,16 @@ impl Cost {
         }
     }
 
-    /// The scalar the model compares by: the counts weighted by the `*_WEIGHT` constants.
+    /// The halfway cost between `self` and `o` (fields rounded down): the expected cost of an
+    /// entry whose branch is not known.
+    #[must_use]
+    pub fn midpoint(self, o: Self) -> Self {
+        let (a, b) = (self.fields(), o.fields());
+        Self::from_fields(std::array::from_fn(|i| a[i].saturating_add(b[i]) / HALF))
+    }
+
+    /// The scalar the model compares by, in units (Ir): the counts weighted by the `*_WEIGHT`
+    /// constants. Bytes are not weighted: an allocation costs its `ALLOCS_WEIGHT`.
     #[must_use]
     pub fn units(&self) -> u64 {
         self.ops
@@ -81,7 +106,6 @@ impl Cost {
             .saturating_add(self.branches.saturating_mul(BRANCHES_WEIGHT))
             .saturating_add(self.calls.saturating_mul(CALLS_WEIGHT))
             .saturating_add(self.allocs.saturating_mul(ALLOCS_WEIGHT))
-            .saturating_add(self.alloc_bytes / ALLOC_BYTES_PER_UNIT)
     }
 }
 
@@ -106,6 +130,12 @@ impl std::ops::AddAssign for Cost {
         *self = *self + o;
     }
 }
+
+/// The overhead of one residual call (with its return): what inlining a callee saves.
+pub const CALL: Cost = Cost {
+    calls: 1,
+    ..Cost::ZERO
+};
 
 /// What one kernel row costs per call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -223,13 +253,7 @@ mod tests {
             allocs: 1,
             alloc_bytes: 32,
         };
-        let want = OPS_WEIGHT
-            + LOADS_WEIGHT
-            + STORES_WEIGHT
-            + BRANCHES_WEIGHT
-            + CALLS_WEIGHT
-            + ALLOCS_WEIGHT
-            + 32 / ALLOC_BYTES_PER_UNIT;
+        let want = OPS_WEIGHT + LOADS_WEIGHT + STORES_WEIGHT + BRANCHES_WEIGHT + CALLS_WEIGHT + ALLOCS_WEIGHT;
         assert_eq!(c.units(), want);
         assert_eq!(Cost::ZERO.units(), 0);
         assert_eq!((c + c).units(), 2 * want);

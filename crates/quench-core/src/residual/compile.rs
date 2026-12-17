@@ -7,6 +7,7 @@
 
 use rustc_hash::FxHashMap;
 
+use crate::cost::residual::entry_cost;
 use crate::heap::Heap;
 use crate::kernel;
 use crate::residual::call::{Target, bind_args, call};
@@ -232,7 +233,8 @@ impl Printer<'_> {
         let body = self.expr(&mut scope, main, true)?;
         let regs = self.register_code(None, &[], main);
         let slots = regs.as_ref().map_or(scope.slots, |c| c.slots);
-        self.funcs[index as usize] = Some(Func { params: 0, variadic: false, captures: 0, slots, body, label: "main".into(), regs });
+        let entry = entry_cost(self.store, main);
+        self.funcs[index as usize] = Some(Func { params: 0, variadic: false, captures: 0, slots, body, label: "main".into(), regs, entry });
         Ok(index)
     }
 
@@ -415,10 +417,11 @@ impl Printer<'_> {
             sc.bind(s);
         }
         let label = label(self.store, body);
+        let entry = entry_cost(self.store, body);
         let printed = self.expr(&mut sc, body, true)?;
         let regs = if variadic { None } else { self.register_code(me.map(|i| (i, count)), &bound, body) };
         let slots = regs.as_ref().map_or(sc.slots, |c| c.slots);
-        Ok(Func { params: count, variadic, captures: captured.len(), slots, body: printed, label, regs })
+        Ok(Func { params: count, variadic, captures: captured.len(), slots, body: printed, label, regs, entry })
     }
 
     /// The register code of a function over `bound` (its parameters, then its captures), when

@@ -7,9 +7,10 @@ use rustc_hash::FxHashMap;
 
 use super::Printed;
 use super::report::origins;
-use crate::cost::WORD_BYTES;
-use crate::cost::residual::{FnCost, of_residual, size};
+use crate::cost::residual::{Entry, FnCost, of_residual, size};
+use crate::cost::{Cost, WORD_BYTES};
 use crate::kernel::Machine;
+use crate::residual::exec::Program;
 use crate::term::{Store, Sym};
 use crate::trace::{self, Phases, ms};
 
@@ -52,7 +53,7 @@ fn print_size(st: &Store, printed: &Printed) {
 
 fn print_loops(st: &Store, costs: &[FnCost], origins: &FxHashMap<Sym, String>) {
     let mut loops: Vec<&FnCost> = costs.iter().filter(|c| c.is_loop()).collect();
-    loops.sort_by_key(|c| Reverse(c.worst.units()));
+    loops.sort_by_key(|c| Reverse(per_iteration(c).units()));
     println!(
         "loops: {} of {} residual functions",
         loops.len(),
@@ -64,7 +65,7 @@ fn print_loops(st: &Store, costs: &[FnCost], origins: &FxHashMap<Sym, String>) {
     println!(
         "{:>4} {:>9} {:<30} {:>6} {:>6} {:>6} {:>5} {:>5} {:>6} {:>7} {:>4}  generic calls",
         "rank",
-        "units/it",
+        "Ir/it",
         "origin",
         "ops",
         "loads",
@@ -79,16 +80,22 @@ fn print_loops(st: &Store, costs: &[FnCost], origins: &FxHashMap<Sym, String>) {
         print_loop(st, origins, rank + 1, c);
     }
     let top = &loops[..loops.len().min(TOP_LOOPS)];
-    let total: u64 = top.iter().map(|c| c.worst.units()).sum();
+    let total: u64 = top.iter().map(|c| per_iteration(c).units()).sum();
     println!(
-        "units per iteration: hottest loop {}, top {} loops together {total}",
-        top[0].worst.units(),
+        "Ir per iteration: hottest loop {}, top {} loops together {total}",
+        per_iteration(top[0]).units(),
         top.len()
     );
 }
 
+/// What one iteration of a loop costs: the midpoint of its dearest and cheapest paths, the same
+/// expectation the counted run uses (`cost::Entry::expected`).
+fn per_iteration(c: &FnCost) -> Cost {
+    c.worst.midpoint(c.best)
+}
+
 fn print_loop(st: &Store, origins: &FxHashMap<Sym, String>, rank: usize, c: &FnCost) {
-    let k = c.worst;
+    let k = per_iteration(c);
     let origin: String = origins
         .get(&c.name)
         .map_or_else(|| "?".into(), |o| o.chars().take(ORIGIN_CHARS).collect());
@@ -114,4 +121,32 @@ fn print_loop(st: &Store, origins: &FxHashMap<Sym, String>, rank: usize, c: &FnC
         k.alloc_bytes,
         c.variable
     );
+}
+
+/// The paths a counted run reports: each entry's dearest, cheapest and expected cost.
+const PATHS: [(&str, fn(&Entry) -> Cost); 3] = [("worst", |e| e.worst), ("best", |e| e.best), ("expected", Entry::expected)];
+
+/// `QUENCH_TRACE=cost`: the work the run executed. Each printed function's cost per entry (its
+/// dearest branch, its cheapest, and their midpoint; `Func::entry`) times its entries from the call
+/// profile, summed. Printed as
+/// `cost-counted <path> ops=.. loads=.. ...`, the input of `tools/fit-cost.py`.
+pub(super) fn counted(counts: &[u64], program: &Program) {
+    for (path, pick) in PATHS {
+        let total = program
+            .funcs
+            .iter()
+            .zip(counts)
+            .fold(Cost::ZERO, |acc, (f, &entries)| acc + pick(&f.entry).scale(entries));
+        eprintln!(
+            "cost-counted {path} ops={} loads={} stores={} branches={} calls={} allocs={} alloc_bytes={} units={}",
+            total.ops,
+            total.loads,
+            total.stores,
+            total.branches,
+            total.calls,
+            total.allocs,
+            total.alloc_bytes,
+            total.units()
+        );
+    }
 }

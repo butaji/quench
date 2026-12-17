@@ -44,14 +44,19 @@ pub fn run_words(m: &mut Machine, term: T, clock: &Phases, warm: Warm) -> Result
 /// printed from (for the profile's labels).
 fn execute(m: &mut Machine, heap: Heap, program: &Program, code: T, clock: &Phases) -> Result<T, String> {
     let mut state = State::new(heap);
-    if trace::on("profile") {
+    if trace::on("profile") || trace::on("cost") {
         state.profile = Some(vec![0; program.funcs.len()]);
     }
     let outcome = residual::run_main(program, &mut state);
     clock.mark("run", m.store.live());
     report::owners(m, &state.heap, program, "run");
     if let Some(counts) = &state.profile {
-        report::profile(m, program, counts, code);
+        if trace::on("profile") {
+            report::profile(m, program, counts, code);
+        }
+        if trace::on("cost") {
+            cost_report::counted(counts, program);
+        }
     }
     m.out.extend_from_slice(&state.heap.out);
     let value = match outcome {

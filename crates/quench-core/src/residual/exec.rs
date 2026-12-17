@@ -15,6 +15,7 @@
 
 use smallvec::SmallVec;
 
+use crate::cost::residual::Entry;
 use crate::domain::{Domain, VARIADIC};
 use crate::heap::Heap;
 use crate::kernel::Fault;
@@ -84,6 +85,8 @@ pub struct Func {
     pub label: String,
     /// The register code of the body, when it is printed (the default): run in place of `body`.
     pub regs: Option<Code>,
+    /// What one entry costs (`cost::residual`), for the counted-execution report.
+    pub entry: Entry,
 }
 
 impl Func {

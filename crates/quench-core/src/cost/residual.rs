@@ -6,7 +6,7 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::cost::Cost;
+use crate::cost::{CALL, Cost};
 use crate::kernel;
 use crate::residual::definitions;
 use crate::term::{NodeRef, Store, Sym, T};
@@ -18,10 +18,6 @@ pub const CLOSURE_BYTES: u64 = 32;
 
 const BRANCH: Cost = Cost {
     branches: 1,
-    ..Cost::ZERO
-};
-const CALL: Cost = Cost {
-    calls: 1,
     ..Cost::ZERO
 };
 const CLOSURE: Cost = Cost {
@@ -109,6 +105,41 @@ pub fn of_residual(st: &Store, code: T, origins: &FxHashMap<Sym, String>) -> Vec
         .collect()
 }
 
+/// What one entry of a function costs: along its dearest path and its cheapest.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Entry {
+    pub worst: Cost,
+    pub best: Cost,
+}
+
+impl Entry {
+    /// The expected cost of an entry: the midpoint of its two paths (the fit's feature).
+    #[must_use]
+    pub fn expected(&self) -> Cost {
+        self.worst.midpoint(self.best)
+    }
+}
+
+/// The cost of one entry of a function whose body is `body`. A residual call is one call site
+/// (its callee's entries are counted on the callee).
+#[must_use]
+pub fn entry_cost(st: &Store, body: T) -> Entry {
+    let defined = FxHashSet::default();
+    let origins = FxHashMap::default();
+    let mut walk = Walk {
+        st,
+        defined: &defined,
+        origins: &origins,
+        me: None,
+        self_calls: 0,
+        calls: Vec::new(),
+        generic: Vec::new(),
+        variable: 0,
+    };
+    let span = walk.expr(body);
+    Entry { worst: span.worst, best: span.best }
+}
+
 /// The number of term nodes in `t`: the size of its printed code.
 #[must_use]
 pub fn size(st: &Store, t: T) -> u64 {
@@ -129,7 +160,7 @@ fn function(
         st,
         defined,
         origins,
-        me: name,
+        me: Some(name),
         self_calls: 0,
         calls: Vec::new(),
         generic: Vec::new(),
@@ -155,8 +186,8 @@ struct Walk<'a> {
     defined: &'a FxHashSet<Sym>,
     /// What each residual function specializes.
     origins: &'a FxHashMap<Sym, String>,
-    /// The function being costed.
-    me: Sym,
+    /// The function being costed (`None` when its body is costed alone).
+    me: Option<Sym>,
     self_calls: u64,
     calls: Vec<Sym>,
     generic: Vec<Sym>,
@@ -243,7 +274,7 @@ impl Walk<'_> {
     }
 
     fn residual_call(&mut self, s: Sym) -> Span {
-        if s == self.me {
+        if Some(s) == self.me {
             self.self_calls += 1;
             return Span::ZERO;
         }

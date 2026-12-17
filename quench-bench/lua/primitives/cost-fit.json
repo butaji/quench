@@ -1,0 +1,207 @@
+{
+  "about": "tools/fit-cost.py: weights in Ir per count (cost.rs OPS_WEIGHT ... ALLOCS_WEIGHT), fitted to the run-phase Ir of the points in `table` (predicted = weights x expected counts).",
+  "path": "expected",
+  "weights": {
+    "ops": 58.746,
+    "loads": 232.56,
+    "stores": 206.921,
+    "branches": 231.013,
+    "calls": 617.478,
+    "allocs": 539.414
+  },
+  "worst_abs_ratio_error": 1.0,
+  "table": [
+    {
+      "point": "bounce",
+      "args": [
+        "1",
+        "1",
+        "1"
+      ],
+      "measured_ir": 374487273,
+      "predicted_ir": 377902406
+    },
+    {
+      "point": "deltablue",
+      "args": [
+        "1",
+        "1",
+        "1"
+      ],
+      "measured_ir": 71837745,
+      "predicted_ir": 70501663
+    },
+    {
+      "point": "json",
+      "args": [
+        "1",
+        "1",
+        "1"
+      ],
+      "measured_ir": 3270954107,
+      "predicted_ir": 3272783324
+    },
+    {
+      "point": "list",
+      "args": [
+        "1",
+        "1",
+        "1"
+      ],
+      "measured_ir": 237292688,
+      "predicted_ir": 243293399
+    },
+    {
+      "point": "mandelbrot",
+      "args": [
+        "1",
+        "1",
+        "1"
+      ],
+      "measured_ir": 643076,
+      "predicted_ir": 667368
+    },
+    {
+      "point": "nbody",
+      "args": [
+        "1",
+        "1",
+        "1"
+      ],
+      "measured_ir": 5482184,
+      "predicted_ir": 6317066
+    },
+    {
+      "point": "permute",
+      "args": [
+        "1",
+        "1",
+        "1"
+      ],
+      "measured_ir": 447521876,
+      "predicted_ir": 447866414
+    },
+    {
+      "point": "queens",
+      "args": [
+        "1",
+        "1",
+        "1"
+      ],
+      "measured_ir": 261568647,
+      "predicted_ir": 305142736
+    },
+    {
+      "point": "richards",
+      "args": [
+        "1",
+        "1",
+        "1"
+      ],
+      "measured_ir": 21540108487,
+      "predicted_ir": 21082256956
+    },
+    {
+      "point": "sieve",
+      "args": [
+        "1",
+        "1",
+        "1"
+      ],
+      "measured_ir": 118581743,
+      "predicted_ir": 116543472
+    },
+    {
+      "point": "storage",
+      "args": [
+        "1",
+        "1",
+        "1"
+      ],
+      "measured_ir": 357287727,
+      "predicted_ir": 365129716
+    },
+    {
+      "point": "towers",
+      "args": [
+        "1",
+        "1",
+        "1"
+      ],
+      "measured_ir": 660394801,
+      "predicted_ir": 595705391
+    },
+    {
+      "point": "field_rw",
+      "args": [
+        "800000"
+      ],
+      "measured_ir": 7242502890,
+      "predicted_ir": 9370937307
+    },
+    {
+      "point": "method_call",
+      "args": [
+        "200000"
+      ],
+      "measured_ir": 3605178478,
+      "predicted_ir": 2339218456
+    },
+    {
+      "point": "array_rw",
+      "args": [
+        "200000"
+      ],
+      "measured_ir": 2654222912,
+      "predicted_ir": 3081329097
+    },
+    {
+      "point": "make_table",
+      "args": [
+        "160000"
+      ],
+      "measured_ir": 1170504553,
+      "predicted_ir": 639073534
+    },
+    {
+      "point": "float_mul",
+      "args": [
+        "2000000"
+      ],
+      "measured_ir": 1098061741,
+      "predicted_ir": 142896
+    },
+    {
+      "point": "native_call",
+      "args": [
+        "300000"
+      ],
+      "measured_ir": 2598815384,
+      "predicted_ir": 1724480895
+    },
+    {
+      "point": "make_closure",
+      "args": [
+        "120000"
+      ],
+      "measured_ir": 594399860,
+      "predicted_ir": 655670186
+    },
+    {
+      "point": "poly_method",
+      "args": [
+        "200000"
+      ],
+      "measured_ir": 5162755250,
+      "predicted_ir": 4412317742
+    },
+    {
+      "point": "self_store",
+      "args": [
+        "200000"
+      ],
+      "measured_ir": 4839317267,
+      "predicted_ir": 4277871729
+    }
+  ]
+}

@@ -211,6 +211,8 @@ pub static PRIMS: &[Prim] = &[
     shared!("out!", Some(1), Emit, "bytes", words::out),
     shared!("fail!", Some(1), Emit, "any", rows::fail),
     shared!("prim-info", Some(1), Pure, "list", rows::prim_info),
+    shared!("row-units", Some(1), Pure, "int", rows::row_units),
+    shared!("call-units", Some(0), Pure, "int", rows::call_units),
     shared!("bytes?", Some(1), Pure, "bool", words::is_bytes),
     shared!("bytes-len", Some(1), Pure, "int", words::byte_len),
     shared!("byte-at", Some(2), Pure, "int", words::byte_at),
