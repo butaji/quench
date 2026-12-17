@@ -112,11 +112,7 @@ impl Vm {
         count: usize,
     ) -> Option<smallvec::SmallVec<[Value; PLAIN_COPY_INLINE_PROPERTIES]>> {
         let source_data = self.object_data(source)?;
-        let mut values = smallvec::SmallVec::<[Value; PLAIN_COPY_INLINE_PROPERTIES]>::new();
-        for slot in 0..count {
-            values.push(self.heap.property_get(source_data, slot)?);
-        }
-        Some(values)
+        (0..count).map(self.heap.property_reader(source_data)).collect()
     }
 
     /// The copy of `adopt_source_shape` by the slot memo of an earlier spread into this root: a

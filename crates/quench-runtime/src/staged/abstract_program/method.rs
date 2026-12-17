@@ -547,6 +547,13 @@ impl Origin {
                     }
                     _ => return None,
                 }
+            } else if matches!(ins.op(), Op::MakeObject2 | Op::MakeObjectLiteral) && row.effect.is_none() {
+                // A different literal initializes only its own fields.
+                // Its input expressions still have to preserve this argument.
+                let dst = ins.defined_register()?;
+                let other = views::single(stage, rows[at + 1].as_ref()?.slots[dst.index()])?;
+                if other == site { return None }
+                stage.plain_indexed_literal(other)?;
             } else if ins.op() == Op::Binary {
                 // Evaluating another argument preserves this input only
                 // when both operands are already integers and cannot trap.

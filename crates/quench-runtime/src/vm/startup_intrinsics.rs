@@ -192,17 +192,24 @@ impl Vm {
         self.startup_intrinsics.roots_old = false;
     }
 
+    /// The same projection seals and compares a holder. Missing or deleted
+    /// slots have the snapshot value `undefined`, including dictionary holes.
+    fn intrinsic_values<'a>(
+        &'a self,
+        object: &'a Object,
+        count: usize,
+    ) -> impl ExactSizeIterator<Item = Value> + 'a {
+        (0..count)
+            .map(self.heap.property_reader(object))
+            .map(|slot| slot.unwrap_or(Value::UNDEFINED))
+    }
+
     /// `holder`'s current shape and slot values.
     fn sealed_holder(&self, holder: Value) -> Option<SealedHolder> {
         let object = self.object_data(holder)?;
         let shape = object.shape();
-        let values = (0..self.shapes[shape.index()].storage_len())
-            .map(|slot| {
-                self.heap
-                    .property_get(object, slot)
-                    .unwrap_or(Value::UNDEFINED)
-            })
-            .collect();
+        let count = self.shapes[shape.index()].storage_len();
+        let values = self.intrinsic_values(object, count).collect();
         Some(SealedHolder {
             holder,
             shape,
@@ -216,12 +223,9 @@ impl Vm {
         let sealed = &self.startup_intrinsics.holders[index];
         self.object_data(sealed.holder).is_some_and(|object| {
             object.shape() == sealed.shape
-                && sealed.values.iter().enumerate().all(|(slot, value)| {
-                    self.heap
-                        .property_get(object, slot)
-                        .unwrap_or(Value::UNDEFINED)
-                        == *value
-                })
+                && self
+                    .intrinsic_values(object, sealed.values.len())
+                    .eq(sealed.values.iter().copied())
         })
     }
 
