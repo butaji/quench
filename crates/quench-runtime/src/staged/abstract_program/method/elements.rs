@@ -363,7 +363,7 @@ fn unread_copies(stage: &Abstract, program: &ResidualProgram, context: super::De
 
 // Keep live operand producers. Only the plain write and dead reads vanish. Whole-object observers and aliases subscribe to the same site.
 #[cold]
-pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, program: &ResidualProgram, context: super::DecodeContext<'_>, solution: &mut super::Solution) {
+pub(in crate::staged::abstract_program) fn discard_unread(stage: &mut Abstract, program: &ResidualProgram, context: super::DecodeContext<'_>, solution: &mut super::Solution) {
     use crate::staged::abstract_objects::ELEMENTS;
     // Release forwarded readers before testing writes in any body.
     for (index, body) in solution.solved.iter_mut().enumerate() {
@@ -377,19 +377,29 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
             if read.op() == Op::JumpBinaryFalse && !body.leaders.contains(pc)
                 && let Some(next) = super::guard::successor(context, read, row, pc)
                 && (pc + 1..source.code.len()).contains(&next)
-                && source.code[pc - 1].op() == Op::GetField
-                && let Some(Effect::Field { base, atom, access: Access::Read(dst, _) }) =
-                    body.before[pc - 1].as_ref().and_then(|r| r.effect)
-                && let Some(parent) = views::single(stage, base)
-                && Store::own_literal(stage, parent, atom).is_some()
-                // A missing Lua key can expose an inherited value through __index.
-                // Require the selected value itself to be a private record.
-                && let Some(child) = views::single(stage, row.slots[dst.index()])
-                && stage.plain_indexed_literal(child).is_some()
-                && source.dead_at(program, body.source, next, dst)
+                && !stage.escaped()
             {
-                body.before[pc - 1].as_mut().unwrap().effect = Some(Effect::Virtual);
-                solution.readers.retire_read(parent, atom, (index, pc - 1));
+                // A guard can consume a path of field reads. Walk backward
+                // only across reads already proved removable, stopping at
+                // a live result, an observable lookup or an incoming edge.
+                for load in (0..pc).rev() {
+                    let ins = source.code[load];
+                    if ins.op() != Op::GetField || ins.returns_from_frame()
+                        || body.leaders.contains(load + 1) { break }
+                    let Some(Effect::Field { base, atom, access: Access::Read(dst, _) }) =
+                        body.before[load].as_ref().and_then(|r| r.effect) else { break };
+                    let Some(parent) = views::single(stage, base) else { break };
+                    if !source.dead_at(program, body.source, next, dst) { break }
+                    // Preserve the private-record proof for delegated owners.
+                    // A missing Lua key can otherwise expose an __index hook.
+                    let private = Store::own_literal(stage, parent, atom).is_some()
+                        && views::single(stage, body.before[load + 1].as_ref().unwrap().slots[dst.index()])
+                            .is_some_and(|child| stage.plain_indexed_literal(child).is_some());
+                    if !private && (stage.objects.links.contains_key(&parent)
+                        || !stage.plain_field_read(base, atom)) { break }
+                    body.before[load].as_mut().unwrap().effect = Some(Effect::Virtual);
+                    solution.readers.retire_read(parent, atom, (index, load));
+                }
                 continue
             }
             let (receiver, cell) = match (read.op(), row.effect) {
@@ -925,49 +935,70 @@ struct Append {
     last: Option<i32>,
 }
 
+/// A computed key is compared with its initializer by the caller.
+/// A literal can also identify an interior store by its unit offset.
+enum AppendKey {
+    Initial,
+    Literal(i32),
+}
+
 impl Append {
-    /// A literal can name either end of the same run. Its final store
-    /// needs no proof about earlier buffers. Only walk back for the seed.
     fn select(&mut self, calls: &super::Calls, stage: &mut Abstract, context: super::DecodeContext<'_>,
         code: &[WideInstruction], rows: &[Option<Snapshot>], receiver: Register, index: i32) -> Option<()> {
         if self.prefix != PrefixProof::Unknown && self.last == Some(index) { return Some(()) }
-        let init = self.seed(calls, stage, context, code, rows, receiver)?;
-        let input = init.field(stage, self.parent, self.key)?;
-        (super::super::fresh::exact_int(input)?.as_int()? == index).then_some(())
+        self.reaching(calls, stage, context, code, rows, receiver, AppendKey::Literal(index))?;
+        Some(())
     }
 
-    fn seed<'a>(&mut self, calls: &'a super::Calls, stage: &mut Abstract, context: super::DecodeContext<'_>,
-        code: &[WideInstruction], rows: &'a [Option<Snapshot>], receiver: Register) -> Option<super::Initializer<'a>> {
-        let Self { parent, field, key: expected, mut prefix, mut pc, mut window, mut value, .. } = *self;
+    fn reaching<'a>(&mut self, calls: &'a super::Calls, stage: &mut Abstract, context: super::DecodeContext<'_>,
+        code: &[WideInstruction], rows: &'a [Option<Snapshot>], receiver: Register, query: AppendKey)
+        -> Option<super::Initializer<'a>> {
+        let Self { parent, field, key: expected, mut prefix, mut pc, .. } = *self;
         if prefix == PrefixProof::Unknown { return None }
         let make = code[..pc].iter().rposition(|i| i.written_registers().any(|r| r == receiver))?;
-        // A chain of replacements retains the intersection of its
-        // preserved keys. Validate that key against the original cursor.
-        let mut preserved = None;
-        while let Some(previous) = code[make+1..pc].iter().rposition(|i| i.op() == Op::Call) {
-            match prefix {
-                PrefixProof::AppendOnly => {}
-                PrefixProof::Copied(index) if preserved.is_none_or(|prior| prior == index) =>
-                    preserved = Some(index),
-                _ => return None,
-            }
-            let (prior, at, args) = calls.argument_post(stage, context, code, rows, pc, receiver, parent)?;
-            let Writes::Last { parent: owner, field: child_field, key, prefix: proof, value: payload, .. } =
-                *prior.writes.as_ref()? else { return None };
-            if at != make + 1 + previous || (owner, child_field, key) != (parent, field, expected)
-                || proof == PrefixProof::Unknown { return None }
-            (pc, window, prefix, value) = (at, args, proof, payload);
-        }
         let init = super::Initializer::reaching(calls, stage, make, code[make], rows[make].as_ref()?,
             rows[make+1].as_ref()?, receiver, parent)?;
+        let initial = |stage: &mut Abstract| {
+            super::super::fresh::exact_int(init.field(stage, parent, expected)?)?.as_int()
+        };
+        // Count candidate calls, then validate each one against the same
+        // receiver, field and unit progression. No history allocation.
+        let prior = code[make+1..pc].iter().enumerate().rev().filter(|(_, op)| op.op() == Op::Call);
+        let mut skip = match query {
+            AppendKey::Initial => prior.clone().count(),
+            AppendKey::Literal(index) => {
+                let offset = usize::try_from(index.checked_sub(initial(stage)?)?).ok()?;
+                prior.clone().count().checked_sub(offset)?
+            }
+        };
+        for (previous, _) in prior {
+            // Only stores after the selected write must preserve its payload.
+            // Earlier stores still have to establish its incoming cursor.
+            if skip != 0 {
+                match prefix {
+                    PrefixProof::AppendOnly => {}
+                    PrefixProof::Copied(index) => {
+                        let wanted = match query {
+                            AppendKey::Initial => initial(stage)?,
+                            AppendKey::Literal(key) => key,
+                        };
+                        if index != wanted { return None }
+                    }
+                    _ => return None,
+                }
+            }
+            let prior = calls.append_at(stage, context, code, rows, pc, receiver, parent)?;
+            if prior.pc != make + 1 + previous || prior.field != field || prior.key != expected
+                || prior.prefix == PrefixProof::Unknown { return None }
+            (pc, prefix) = (prior.pc, prior.prefix);
+            if skip != 0 {
+                skip -= 1;
+                if skip == 0 { *self = prior }
+            }
+        }
         if !(make+1..pc).all(|at| code[at].op() == Op::MakeClosure
                 || rows[at].as_ref().is_some_and(|r| Store::preserves_argument(receiver, stage, code[at], r)))
         { return None }
-        if let Some(index) = preserved {
-            let seed = init.field(stage, parent, expected)?;
-            if super::super::fresh::exact_int(seed)?.as_int()? != index { return None }
-        }
-        (self.pc, self.window, self.value, self.prefix) = (pc, window, value, prefix);
         Some(init)
     }
 
@@ -1141,7 +1172,7 @@ impl super::Calls {
                     write.select(self, stage, context, code, rows, receiver, key)?;
                 }
                 Op::Binary => {
-                    let init = write.seed(self, stage, context, code, rows, receiver)?;
+                    let init = write.reaching(self, stage, context, code, rows, receiver, AppendKey::Initial)?;
                     let super::Initializer::Local(make, _) = init else { return None };
                     let input = Store::unique_input(stage, site, expected)?;
                     let sum = |before, reg| super::super::ExactSum::preserved(context, &code[..at+2], rows, before, reg);

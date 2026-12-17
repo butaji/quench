@@ -774,6 +774,13 @@ fn private_copy_preserves_the_last_record_argument() {
         &[(&[], "0", "22\n"), (&["run"], "1", "24\n")],
     );
     check_scalar_images(
+        "call-seed-middle",
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_middle.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_middle.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_seed_middle.wat"),
+        &[(&[], "0", "22\n"), (&["run"], "1", "24\n")],
+    );
+    check_scalar_images(
         "call-copy-last",
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.js"),
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.lua"),
@@ -1734,6 +1741,38 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_seed_latest.js")
                 .replace("ops.add(v,second);", "ops.add(v,second);v.storage[2]=first;"),
             ["20", "22"],
+            false,
+        ),
+        (
+            "middle-getter.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_middle.js")
+                .replace("function alloc(n){let t={}; t.n=n; return t;}",
+                         "let calls=0; function alloc(n){return {get n(){calls++;return n;}};}")
+                .replace("console.log(v.storage[2].x);", "console.log(calls);"),
+            ["3", "3"],
+            false,
+        ),
+        (
+            "middle-index.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_middle.lua")
+                .replace("local function alloc(n) local t={} t.n=n return t end",
+                         "local calls=0 local function alloc(n) return setmetatable({}, {__index=function() calls=calls+1 return n end}) end")
+                .replace("print(v.storage[2].x)", "print(calls)"),
+            ["3", "3"],
+            false,
+        ),
+        (
+            "middle-reset.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_middle.js")
+                .replace("ops.add(v,c);", "v.last_idx=2;ops.add(v,c);"),
+            ["24", "26"],
+            false,
+        ),
+        (
+            "middle-reset.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_middle.lua")
+                .replace("ops.add(v,c);", "v.last_idx=2;ops.add(v,c);"),
+            ["24", "26"],
             false,
         ),
         (
