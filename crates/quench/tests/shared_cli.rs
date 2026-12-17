@@ -429,6 +429,64 @@ fn observe_owner_counter_after_empty_storage_guard() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn nested_entry_uses_its_settled_frame_and_preserves_early_reads() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("nested-entry");
+    std::fs::create_dir_all(&root).unwrap();
+    let file = root.join("lookup.cjs");
+    let image = root.join("lookup");
+    std::fs::write(
+        &file,
+        r#"const modules = {}, loaded = {};
+           function lookup(name) {
+               const owner = {exports: {}};
+               modules[name](owner, owner.exports);
+               return owner.exports.x;
+           }
+           modules.cd = function(owner, child) { child.x = 24; };
+           console.log(lookup('cd'));"#,
+    )
+    .unwrap();
+    let built = aot_compile::compile_experiment(&file, &image);
+    assert!(built.status.success(), "{built:?}");
+    for out in [invoke(&file, None, &[]), Command::new(&image).output().unwrap()] {
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"24\n");
+    }
+
+    let early = root.join("early.cjs");
+    let image = root.join("early");
+    std::fs::write(
+        &early,
+        "function read() { return value; } console.log(read()); const value = 24;",
+    )
+    .unwrap();
+    let out = invoke(&early, None, &[]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("ReferenceError"));
+    let built = aot_compile::compile_experiment(&early, &image);
+    if built.status.success() {
+        let out = Command::new(&image).output().unwrap();
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("ReferenceError"));
+    } else {
+        assert!(built.stderr.starts_with(b"refused:"), "{built:?}");
+    }
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn callee_initializes_empty_child_through_alias() {
+    check_scalar_images(
+        "init-child",
+        include_bytes!("../../../quench-bench/primitives/cd/init_child.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/init_child.lua"),
+        include_str!("../../../quench-bench/primitives/cd/init_child.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn callee_reads_field_of_private_child() {
     check_scalar_images(
         "call-nested-read",

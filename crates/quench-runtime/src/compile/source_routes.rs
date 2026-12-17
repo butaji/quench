@@ -12,6 +12,7 @@ use super::{
     AtomPrefix, Constant, Diagnostic, EvalRegExpLiteral, ParameterSite, StaticModuleAnalysis,
     StaticModuleOutcome,
 };
+use crate::vm::layer_hooks::Linked;
 use crate::bytecode::{
     CallSiteDescription, ChunkDelta, ProgramSource, ResidualProgram, SourceSpan,
 };
@@ -47,7 +48,7 @@ pub(crate) struct SourceRoutes {
         fn(&ProgramSource, Option<SourceSpan>, u32) -> Option<Vec<CallSiteDescription>>,
 }
 
-static ROUTES: std::sync::OnceLock<SourceRoutes> = std::sync::OnceLock::new();
+static ROUTES: Linked<SourceRoutes> = Linked::unlinked();
 
 /// The installed routes, or `None` in a binary whose program makes no code.
 #[inline]
@@ -66,7 +67,7 @@ pub fn enable() {}
 
 #[cfg(feature = "source")]
 pub fn enable() {
-    ROUTES.get_or_init(|| SourceRoutes {
+    static TABLE: SourceRoutes = SourceRoutes {
         specialize: Engine::compile_source,
         first_call_chunk: Engine::specialize_first_call_chunk_source,
         append_first_call_chunk: Engine::append_first_call_chunk_source,
@@ -81,5 +82,6 @@ pub fn enable() {
         standalone_source_demands: Engine::standalone_source_demands_parsed,
         freeze_call_sites: crate::vm::call_printer::freeze_source_call_sites,
         unfrozen_call_sites: crate::vm::call_printer::unfrozen_call_sites,
-    });
+    };
+    ROUTES.install(&TABLE);
 }
