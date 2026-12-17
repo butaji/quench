@@ -13,6 +13,7 @@ use crate::trace::{self, Phases};
 
 mod cost_report;
 mod library;
+mod pe_words;
 mod report;
 
 /// The front end's term for the empty program, lowered into the machine it is given: the library
@@ -75,6 +76,11 @@ fn print_program(m: &mut Machine, term: T, clock: &Phases, warm: Warm) -> Result
 /// The residual of `term` (the first projection), after storing the closures `installs` names,
 /// with the library artifact `library` seeded (`nil` for none).
 pub fn specialize(m: &mut Machine, term: T, installs: T, library: T) -> Result<T, String> {
+    if trace::dev("pe-words") { pe_words::specialize(m, term, installs, library) } else { specialize_terms(m, term, installs, library) }
+}
+
+/// `specialize` on the term path: the reference, which evaluates `pe-program-with` on terms.
+pub fn specialize_terms(m: &mut Machine, term: T, installs: T, library: T) -> Result<T, String> {
     let quoted = m.store.app("quote", &[term]);
     let quoted_installs = m.store.app("quote", &[installs]);
     let quoted_library = m.store.app("quote", &[library]);

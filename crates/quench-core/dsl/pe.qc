@@ -387,7 +387,7 @@
   (let ((a (item args 0)) (b (item args 1)))
     (if (and (pe-known-list? a) (pe-known-list? b))
       (if (eq (len (pe-as-items a)) (len (pe-as-items b)))
-        (if (and (eq (len (pe-as-items a)) 0)) (list (pe-s true)) ())
+        (if (eq (len (pe-as-items a)) 0) (list (pe-s true)) ())
         (list (pe-s false)))
       ()))))
 

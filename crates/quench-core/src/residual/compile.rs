@@ -206,9 +206,20 @@ impl Printer<'_> {
         if let Some(i) = sc.slot(s) {
             return Ok(slot(i));
         }
+        // A definition used as a value: a closure of it, made when the node runs.
+        if let Some(&f) = self.defs.get(&s) {
+            return Ok(Box::new(move |prog, st, _| {
+                let arity = prog.funcs[f as usize].arity();
+                Ok(st.closure(f, arity, Box::new([])))
+            }));
+        }
         match self.store.name(s) {
             "true" | "false" => Ok(self.quoted(e)),
-            other => Err(format!("unbound variable {other}")),
+            // A DSL global that is a value (not a definition the program prints): its word is a root.
+            other => match self.heap.global_named(other) {
+                Some(v) => Ok(Box::new(move |_, _, _| Ok(v))),
+                None => Err(format!("unbound variable {other}")),
+            },
         }
     }
 

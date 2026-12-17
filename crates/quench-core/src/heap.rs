@@ -8,7 +8,7 @@
 
 use rustc_hash::FxHashMap;
 
-use crate::domain::{Domain, Outcome, content};
+use crate::domain::{Domain, Outcome, VARIADIC, content};
 use crate::kernel::{self, Prim, lookup_name};
 use crate::repr::word::{Boxed, Shape};
 use facts::{Registry, Table};
@@ -220,6 +220,41 @@ impl Heap {
         self.globals.insert(sym, v);
     }
 
+    /// The value of the DSL global `name`, if one is defined (the printer reads constants so).
+    #[must_use]
+    pub fn global_named(&self, name: &str) -> Option<Boxed> {
+        let i = *self.string_index.get(name.as_bytes())?;
+        self.globals.get(&i).copied()
+    }
+
+    /// The items of a function value kept as data: a tuple headed by `closure` or `prim`, which
+    /// the term world reads as a function (`Domain::is_fn`). Its head is the first item.
+    fn fn_data(&self, v: Boxed) -> Option<&[Boxed]> {
+        let Shape::Tuple(i) = v.shape() else { return None };
+        let parts = self.span(i);
+        let Shape::Sym(s) = parts.first()?.shape() else { return None };
+        let head: &[u8] = &self.strings[s as usize];
+        (head == b"closure" || head == b"prim").then_some(parts)
+    }
+
+    /// The arity of a function value kept as data (`closure` or `prim`), as the term world has it.
+    fn data_arity(&self, v: Boxed) -> Option<i64> {
+        let parts = self.fn_data(v)?;
+        match (self.strings_of(parts[0]), parts) {
+            (b"closure", [_, params, ..]) => Some(self.items(*params).map_or(VARIADIC, |names| names.len() as i64)),
+            (b"prim", [_, name]) => Some(self.prim_named(*name)?.arity.map_or(VARIADIC, |n| n as i64)),
+            _ => None,
+        }
+    }
+
+    /// The text of a symbol word (empty for any other word).
+    fn strings_of(&self, v: Boxed) -> &[u8] {
+        match v.shape() {
+            Shape::Sym(s) => &self.strings[s as usize],
+            _ => &[],
+        }
+    }
+
     /// Makes the cells allocated so far the boot cells: roots of every collection.
     pub fn pin_boot_cells(&mut self) {
         self.boot_cells = self.cells.len();
@@ -253,13 +288,13 @@ impl Domain for Heap {
     type Value = Boxed;
 
     fn is_fn(&self, v: Boxed) -> bool {
-        matches!(v.shape(), Shape::Func(_))
+        matches!(v.shape(), Shape::Func(_)) || self.fn_data(v).is_some()
     }
 
     fn arity(&self, v: Boxed) -> Option<i64> {
         match v.shape() {
             Shape::Func(c) => Some(self.closure(c).arity),
-            _ => None,
+            _ => self.data_arity(v),
         }
     }
 

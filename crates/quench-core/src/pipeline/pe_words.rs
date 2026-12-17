@@ -1,0 +1,166 @@
+//! The partial evaluator on words (`QUENCH_DEV=pe-words`). The DSL's `pe-program-with` is printed
+//! as a residual program, with the closures it can reach and the DSL's values as globals, and run
+//! on a word heap of its own. The term evaluator stays the reference: both must print the same
+//! residual. What the term side reads after a specialization (the facts, and `pe-state` for the
+//! library artifact and the QUENCH_TRACE origins) is exported back into the machine.
+
+use rustc_hash::FxHashSet;
+
+use crate::domain::Domain;
+use crate::heap::Heap;
+use crate::kernel::Machine;
+use crate::residual::exec::{Callee, Flow, Step, invoke, run_main};
+use crate::residual::{self, Program, State};
+use crate::term::{Node, Sym, T};
+
+/// The DSL entry: `(pe-program-with e installs library)`, the first projection.
+const ENTRY: &str = "pe-program-with";
+/// The DSL cell of the partial evaluator's state (`pe-state`), exported after a run.
+const STATE: &str = "pe-state";
+/// The parameters of the printed entry, in call order.
+const PARAMS: [&str; 3] = ["e", "installs", "library"];
+
+/// The residual of `e` with the installs it needs and the library seeded, computed on words.
+/// Equal to `pipeline::specialize` on the term path.
+pub fn specialize(m: &mut Machine, e: T, installs: T, library: T) -> Result<T, String> {
+    let mut pe = Heap::new();
+    residual::transfer(m, &mut pe);
+    fill_globals(m, &mut pe);
+    let program = print(m, &mut pe)?;
+    let args = [e, installs, library].map(|t| pe.from_term(&m.store, t));
+    let mut st = State::new(pe);
+    let entry = value(run_main(&program, &mut st))?;
+    let start = st.stack.len();
+    st.stack.extend_from_slice(&args);
+    let result = value(invoke(&program, &mut st, Callee::Value(entry), start))?;
+    let code = st.heap.to_term(result, &mut m.store);
+    export(m, &st.heap);
+    Ok(code)
+}
+
+/// The value of a step that must not fail.
+fn value(step: Step) -> Result<crate::repr::word::Boxed, String> {
+    match step {
+        Ok(v) | Err(Flow::Abort(v)) => Ok(v),
+        Err(Flow::Fault(f)) => Err(format!("internal error: {:?}", f.map(|v| v.shape()))),
+        Err(Flow::Tail(..)) => Err("internal error: tail call escaped".into()),
+    }
+}
+
+/// Every DSL value the machine holds, as a word: a closure as its data (`(closure params body ())`),
+/// which is what the partial evaluator reads through `global`.
+fn fill_globals(m: &Machine, pe: &mut Heap) {
+    for (&s, &v) in &m.globals {
+        let word = pe.from_term(&m.store, v);
+        pe.define_global(m.store.name(s), word);
+    }
+}
+
+/// The DSL program the entry needs, printed: every global closure it reaches as a definition, and
+/// the entry itself as `main`, a closure that takes the three arguments.
+fn print(m: &mut Machine, pe: &mut Heap) -> Result<Program, String> {
+    let mut forms = Vec::new();
+    for (name, params, body) in reachable(m, ENTRY) {
+        let name = m.store.name(name).to_owned();
+        let name = m.store.atom(&name);
+        let f = m.store.app("fn", &[params, body]);
+        forms.push(m.store.app("define", &[name, f]));
+    }
+    let [e, installs, library] = PARAMS.map(|p| m.store.atom(p));
+    let call = m.store.app(ENTRY, &[e, installs, library]);
+    let params = m.store.list(&[e, installs, library]);
+    forms.push(m.store.app("fn", &[params, call]));
+    let program = m.store.app("do", &forms);
+    residual::compile_program(&m.store, pe, program, false)
+}
+
+/// The closures `root` reaches through global names: `(name params body)`, each once.
+fn reachable(m: &mut Machine, root: &str) -> Vec<(Sym, T, T)> {
+    let mut todo = vec![m.store.sym(root)];
+    let mut seen = FxHashSet::default();
+    let mut out = Vec::new();
+    while let Some(s) = todo.pop() {
+        if !seen.insert(s) {
+            continue;
+        }
+        let Some(&v) = m.globals.get(&s) else { continue };
+        let Some(&[head, params, body, env]) = m.store.items(v) else { continue };
+        if !m.store.is(head, "closure") || m.store.items(env).is_none_or(|e| !e.is_empty()) {
+            continue;
+        }
+        let mut names = Vec::new();
+        mentioned(&m.store, body, &mut names);
+        todo.extend(names);
+        out.push((s, params, body));
+    }
+    out
+}
+
+/// The symbols `t` names outside its quotes: the globals it may call or read.
+fn mentioned(store: &crate::term::Store, t: T, out: &mut Vec<Sym>) {
+    match store.node(t) {
+        Node::Sym(s) => out.push(*s),
+        Node::List(items) if !items.first().is_some_and(|&h| store.is(h, "quote")) => {
+            for &i in items.iter() {
+                mentioned(store, i, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What the term side reads after a specialization: the facts, and the cells of `pe-state`.
+fn export(m: &mut Machine, pe: &Heap) {
+    pe.export_facts(m);
+    let sym = m.store.sym(STATE);
+    let Some(addr) = m.globals.get(&sym).and_then(|&v| m.store.as_int(v)) else { return };
+    let Ok(addr) = usize::try_from(addr) else { return };
+    let Some(cell) = pe.cell_items(addr) else { return };
+    let words: Vec<T> = cell.iter().map(|&w| pe.to_term(w, &mut m.store)).collect();
+    if let Some(slot) = m.heap.get_mut(addr) {
+        *slot = words;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::dsl;
+    use crate::eval;
+    use crate::kernel::Machine;
+    use crate::pipeline::specialize_terms;
+    use crate::read;
+    use crate::term::T;
+
+    /// The residual of `src`'s main form on the term path and on words, as text. Each path has a
+    /// machine of its own: the gensym counter is state, and both start from the same boot.
+    fn residuals(src: &str) -> (String, String) {
+        let terms = residual_on(src, |m, main, nil| specialize_terms(m, main, nil, nil));
+        let words = residual_on(src, |m, main, nil| super::specialize(m, main, nil, nil));
+        (terms, words)
+    }
+
+    fn residual_on(src: &str, specialize: impl Fn(&mut Machine, T, T) -> Result<T, String>) -> String {
+        let mut m = dsl::boot().expect("the DSL boots");
+        let forms = read::read_all(&mut m.store, src).expect("the source reads");
+        let (&main, module) = forms.split_last().expect("a main form");
+        for &form in module {
+            eval::eval(&mut m, form).expect("a module form evaluates");
+        }
+        let nil = m.store.nil;
+        let code = specialize(&mut m, main, nil).expect("the program specializes");
+        read::print(&m.store, code)
+    }
+
+    #[test]
+    fn fib_residual_matches_the_term_path() {
+        let (terms, words) = residuals("(define fib (fn (n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))) (fib 25)");
+        assert_eq!(terms, words);
+    }
+
+    #[test]
+    fn closures_and_lists_residual_match_the_term_path() {
+        let src = "(define sum (fn (xs) (fold (fn (acc x) (+ acc x)) 0 xs))) (define twice (fn (f x) (f (f x)))) (twice (fn (y) (+ y 1)) (sum (list 1 2 3)))";
+        let (terms, words) = residuals(src);
+        assert_eq!(terms, words);
+    }
+}
