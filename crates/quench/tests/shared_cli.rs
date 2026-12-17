@@ -449,6 +449,21 @@ fn callee_replaces_and_advances_private_child() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn callee_writes_child_before_advancing_counter() {
+    check_scalar_images(
+        "call-write-advance",
+        include_bytes!("../../../quench-bench/primitives/cd/call_write_advance.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_write_advance.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_write_advance.wat"),
+        &[
+            (&[], "0", "5\n"),
+            (&["run"], "1", "7\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn indexed_read_observes_the_published_copy() {
     check_scalar_images(
         "copy-factory-index",
@@ -947,6 +962,27 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
              if x ~= nil and x.child ~= nil then n = x.child.value end
              print(n)".to_owned(),
             ["0", "9"],
+            false,
+        ),
+        (
+            "observed-child.js",
+            include_str!("../../../quench-bench/primitives/cd/call_write_advance.js")
+                .replace("return v.last;", "return v.storage[v.last-1];"),
+            ["17", "17"],
+            false,
+        ),
+        (
+            "observed-child.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_write_advance.lua")
+                .replace("return v.last;", "return v.storage[v.last-1];"),
+            ["17", "17"],
+            false,
+        ),
+        (
+            "branch-overwrites-counter.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_write_advance.lua")
+                .replace("v.last=v.last+1", "if v.last>4 then v.last=30 end v.last=v.last+1"),
+            ["5", "31"],
             false,
         ),
         (
