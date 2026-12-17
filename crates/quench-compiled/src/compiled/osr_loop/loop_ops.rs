@@ -18,9 +18,10 @@ pub struct LoopEntry {
 /// The longest array a region indexes: a negative `i32` index zero-extends past it, so one
 /// unsigned comparison bounds every `i32` index.
 pub const MAX_INDEXED_LENGTH: usize = i32::MAX as usize;
-/// The first record word counts executions of the region's own backward edge: the iterations
-/// a run completed natively, which weigh what its entry paid for (`LoopSite::note_run`).
-pub const ENTRY_BACKEDGE_COUNT: usize = 0;
+pub(crate) const REGION_BUDGET: quench_runtime::staged::record_heads::BackedgeBudget =
+    quench_runtime::staged::record_heads::BackedgeBudget::new(BACKEDGE_BUDGET);
+
+/// Offset zero denotes an absent entry binding (`heap_variant`).
 pub const ENTRY_CAPTURES: usize = 1;
 
 /// The entry word of the region's `index`th field: the single home of the record's field
@@ -45,25 +46,14 @@ pub const ENTRY_WORDS: usize = ENTRY_CAPTURES
 impl LoopEntry {
     #[quench_macros::test_visible]
     pub fn new() -> Self {
-        let mut words = [std::mem::MaybeUninit::uninit(); ENTRY_WORDS];
-        // The backward-edge budget is the one leading word native code reads before any push.
-        words[ENTRY_BACKEDGE_COUNT].write(BACKEDGE_BUDGET as u64);
         Self {
-            words,
+            words: [std::mem::MaybeUninit::uninit(); ENTRY_WORDS],
             length: ENTRY_CAPTURES,
             scratch: [std::mem::MaybeUninit::uninit(); MAX_REGION_REGISTERS],
         }
     }
 
-    /// Number of taken executions of this region's backward edge in the most recent run: the budget the word was
-    /// primed with less what it has left.
-    pub fn backedge_count(&self) -> u64 {
-        // SAFETY: `new` initializes the budget word.
-        let left = unsafe { self.words[ENTRY_BACKEDGE_COUNT].assume_init() } as i64;
-        (BACKEDGE_BUDGET - left).max(0) as u64
-    }
-
-    /// The record's words. Native OSR may also update the private first counter word.
+    /// The entry's bindings. Offset zero remains reserved.
     pub fn words_mut(&mut self) -> *mut u64 {
         debug_assert!(self.length <= ENTRY_WORDS);
         self.words.as_mut_ptr().cast()

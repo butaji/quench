@@ -3,7 +3,7 @@
 //! (`CompiledOsrRegion::run_lane`).
 use super::*;
 
-/// The loop's own words: the entry's counter and the scratch a leave inside an inlined callee
+/// The loop's own words: its binding table and the scratch a leave inside an inlined callee
 /// writes the callee's live registers to.
 ///
 /// # Safety
@@ -15,8 +15,6 @@ pub unsafe fn bind_loop(
     lane_context: usize,
 ) {
     dispatch.bind_lane_context(lane_context);
-    // The counter is the `words` field's first word, not the struct's offset 0:
-    // `LoopEntry` is not `repr(C)`.
     dispatch.loop_entry = entry.words_mut() as usize;
     // A leave inside an inlined callee writes the callee's live registers here.
     if let Some(inlining) = &region.inlining {
@@ -265,10 +263,8 @@ fn finish_run(
     }
     let exit = super::entry_protocol::exit(descriptor, callee, returned, || dispatch.returned_pc);
     // A leave with native frames on the lane stack is read in the innermost of them.
-    RegionRun {
-        exit,
-        nested: crate::compiled::lane_interface::lane_stack_native_depth(&vm.lane_stack) != 0,
-    }
+    let nested = crate::compiled::lane_interface::lane_stack_native_depth(&vm.lane_stack) != 0;
+    RegionRun::measured(exit, nested, context)
 }
 
 /// Binds the running activation's receiver for the region's `THIS`-based reads, and gives it: the

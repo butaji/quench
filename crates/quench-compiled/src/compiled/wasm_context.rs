@@ -2,6 +2,12 @@
 
 use super::*;
 
+// The budget occupies padding. Keep all following ABI offsets stable.
+const _: () = assert!(
+    std::mem::offset_of!(CallContextFields, import_callouts)
+        == std::mem::offset_of!(CallContextFields, program) + std::mem::size_of::<u64>()
+);
+
 #[quench_macros::ext(CallContextOps1)]
 impl CallContext {
     /// The head fields with every value null or zero: no interrupt, poll page, callout or adapter.
@@ -35,6 +41,7 @@ impl CallContext {
             emscripten_memcpy_fast_path_hits: std::ptr::null_mut(),
             import_callout_counts: std::ptr::null(),
             import_callout_count: 0,
+            backedges: Default::default(),
             adapter_payload: std::ptr::null_mut(),
         }
     }
@@ -74,13 +81,14 @@ impl CallContext {
         self.poll_end = poll_page.map_or(0, |(start, bytes)| start + bytes);
     }
 
-    /// The context of code that reads only the interrupt state: the flag, and the VM's
+    /// A fresh region budget and interrupt state: the flag and the VM's
     /// poll page, whose fault ends the call as terminated (`guard_fault`), where the entry
     /// runs through the fault-resuming trampoline (`native_poll_page`).
     fn interrupt_only(interrupt: &quench_runtime::execution_interrupt::ExecutionInterrupt) -> Self {
         let poll = native_poll_page(interrupt);
         Self {
             head: CallContextFields {
+                backedges: osr_loop::REGION_BUDGET,
                 interrupt: interrupt.attention_flag(),
                 poll_start: poll.map_or(0, |(start, _)| start),
                 poll_end: poll.map_or(0, |(start, bytes)| start + bytes),
@@ -146,6 +154,7 @@ impl CallContext {
             emscripten_memcpy_fast_path_hits: self.emscripten_memcpy_fast_path_hits,
             import_callout_counts: self.import_callout_counts,
             import_callout_count: self.import_callout_count,
+            backedges: Default::default(),
             adapter_payload: std::ptr::null_mut(),
         }
     }
