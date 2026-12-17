@@ -243,9 +243,13 @@
     (if (bytes? v) (lua-numeric (bytes->num v))
       (lua-raise "attempt to perform arithmetic on a non-number value")))))
 
-(define lua-add (fn (a b) (+ (lua-tonum a) (lua-tonum b))))
-(define lua-sub (fn (a b) (- (lua-tonum a) (lua-tonum b))))
-(define lua-mul (fn (a b) (* (lua-tonum a) (lua-tonum b))))
+; Int fast paths: small enough to unfold on a typed int argument even with no unfold budget.
+(define lua-add (fn (a b) (if (int? a) (if (int? b) (+ a b) (lua-add-gen a b)) (lua-add-gen a b))))
+(define lua-add-gen (fn (a b) (+ (lua-tonum a) (lua-tonum b))))
+(define lua-sub (fn (a b) (if (int? a) (if (int? b) (- a b) (lua-sub-gen a b)) (lua-sub-gen a b))))
+(define lua-sub-gen (fn (a b) (- (lua-tonum a) (lua-tonum b))))
+(define lua-mul (fn (a b) (if (int? a) (if (int? b) (* a b) (lua-mul-gen a b)) (lua-mul-gen a b))))
+(define lua-mul-gen (fn (a b) (* (lua-tonum a) (lua-tonum b))))
 (define lua-div (fn (a b) (/ (f64 (lua-tonum a)) (f64 (lua-tonum b)))))
 (define lua-pow (fn (a b) (pow (f64 (lua-tonum a)) (f64 (lua-tonum b)))))
 (define lua-unm (fn (a)
@@ -288,7 +292,8 @@
   (if (and (lua-num? a) (lua-num? b)) (< a b)
     (if (and (bytes? a) (bytes? b)) (bytes< a b)
       (lua-cmp-meta a b "__lt")))))
-(define lua-le (fn (a b)
+(define lua-le (fn (a b) (if (int? a) (if (int? b) (<= a b) (lua-le-gen a b)) (lua-le-gen a b))))
+(define lua-le-gen (fn (a b)
   (if (and (lua-num? a) (lua-num? b)) (<= a b)
     (if (and (bytes? a) (bytes? b)) (or (bytes< a b) (eq a b))
       (lua-cmp-meta a b "__le")))))
@@ -696,6 +701,28 @@
   (if (and (int? start) (int? step))
       (lua-for-int start limit step body st)
       (lua-for-float start limit step body st)))))))
+; Numeric for, as the lowering runs it (lowering/loops.rs): the loop is a step closure that recurs
+; through itself with (i left lim step state...). These helpers set the four control values once.
+; An int loop has int i and counts `left` down from its step count (-1 when it does not run); a
+; float loop has float i and tests i against lim. Each helper is small, so it unfolds on typed
+; arguments: the int case folds to the start, step and count of the loop.
+(define lua-for-check (fn (start limit step)
+  (if (not (lua-num? start)) (lua-raise "'for' initial value must be a number")
+  (if (not (lua-num? limit)) (lua-raise "'for' limit must be a number")
+  (if (not (lua-num? step)) (lua-raise "'for' step must be a number")
+  (if (lua-eq step 0) (lua-raise "'for' step is zero") ()))))))
+(define lua-for-start (fn (start step) (if (int? start) (if (int? step) start (f64 start)) (f64 start))))
+(define lua-for-stepv (fn (start step) (if (int? start) (if (int? step) step (f64 step)) (f64 step))))
+(define lua-for-limv (fn (start limit step)
+  (if (int? start) (if (int? step) (lua-for-ilimit limit step) (f64 limit)) (f64 limit))))
+(define lua-for-left (fn (start limit step)
+  (if (int? start) (if (int? step) (lua-for-int-left start limit step) 0) 0)))
+(define lua-for-int-left (fn (start limit step)
+  (let ((lim (lua-for-ilimit limit step)))
+    (if (if (< 0 step) (< lim start) (< start lim)) -1 (lua-for-count start lim step)))))
+(define lua-for-more? (fn (i left lim step)
+  (if (int? i) (<= 0 left) (if (< 0.0 step) (<= i lim) (<= lim i)))))
+
 ; Lua generic for: body is a DSL function of the iterator's result list and the state.
 (define lua-for-in (fn (f s ctl body st)
   (let ((r (lua-call f (list s ctl))))
