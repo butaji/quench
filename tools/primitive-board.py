@@ -328,7 +328,7 @@ def main():
     # share the scored case's work budget and are opt-in for timing and Ir.
     if opts.default_cli and "list_paired_walk" in fixtures:
         source, tail = fixtures["list_paired_walk"]
-        for variant in ("single", "extended", "by_exit", "by_depth", "by_both"):
+        for variant in ("terminal", "single", "extended", "by_exit", "by_depth", "by_both"):
             fixtures[f"list_paired_walk_{variant}"] = source, [*tail, variant]
     # Equal work and visit order, one dependent chain or two independent chains.
     if opts.default_cli:

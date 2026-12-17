@@ -142,11 +142,16 @@ local function paired_walk()
     record(list:make_list(15 + extra), list:make_list(10 + extra), list:make_list(6 + extra))
     -- Remove an equal prefix from both operands until just one paired
     -- step remains. Keep the original suffixes and the replay loop.
-    if args[3] == 'single' then
+    local terminal = args[3] == 'terminal'
+    if terminal or args[3] == 'single' then
         for i = 1, #xs do
             local x, y = xs[i], ys[i]
             while x.next and y.next do
                 x, y = x.next, y.next
+            end
+            if terminal then
+                -- false preserves both the nil exit and the dense replay length.
+                x, y = x.next or false, y.next or false
             end
             xs[i], ys[i] = x, y
         end
