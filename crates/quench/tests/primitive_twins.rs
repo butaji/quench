@@ -114,3 +114,20 @@ fn list_paired_walk_preserves_exits_across_depths() {
         }
     }
 }
+
+#[test]
+fn list_links_follow_the_current_receiver_across_the_backedge() {
+    // The serial loop reads x.next twice through a temporary that dies before
+    // the backedge. Its root x is loop-carried, so neither link is invariant.
+    for rounds in [0, 1_000_003] {
+        let x = 2 * rounds % 32;
+        for (variant, y) in [("serial", 1), ("parallel", x + 1)] {
+            let expected = x * 32 + y;
+            for language in ["lua", "js"] {
+                check("links", language, &[variant], rounds, expected);
+            }
+            #[cfg(feature = "wasm")]
+            check("links", "wasm.js", &[variant], rounds, expected);
+        }
+    }
+}
