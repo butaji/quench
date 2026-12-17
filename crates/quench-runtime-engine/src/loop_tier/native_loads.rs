@@ -1,38 +1,28 @@
 //! The descriptors of the field reads and stores a loop region's native code makes itself.
 
-use super::field_reads::field_read_pcs;
 use super::*;
 
 /// The descriptors of the dynamic field reads of `region` native code makes itself.
 pub(crate) fn native_field_loads(
     machine: &Vm,
-    own: Option<&super::super::LaneView>,
     region: &crate::compiled::LoopRegion,
 ) -> Vec<Vec<std::rc::Rc<crate::compiled::NativeFieldLoad>>> {
     let (properties_base, properties_len) = machine.heap_reads().native_property_values();
     let available = machine.heap_reads().object_record_base().is_some()
         && !properties_base.is_null()
         && properties_len > 0;
-    // Each read's lane record hint names the storage form its receivers had (`own_field_hint`),
-    // which code that embeds its shapes guards whole. Base regions read the live cache instead,
-    // whose entries name no form (the caller passes no view for one).
-    let reads = field_read_pcs(region);
+    // The cache descriptor owns its layout evidence. Keep each arm intact:
+    // the shared read checks the whole layout before using its storage form.
     region
         .fields
         .iter()
         .enumerate()
         .map(|(index, field)| {
             if available && region.inlining.is_none() && region.is_dynamic_field(index) {
-                let hint = own
-                    .zip(reads.get(index).copied().flatten())
-                    .and_then(|(view, pc)| view.own_field_hint(pc));
                 machine
                     .native_field_load_descriptors(field.cache_site)
                     .into_iter()
-                    .map(|load| std::rc::Rc::new(crate::compiled::NativeFieldLoad {
-                        formed: hint,
-                        ..load
-                    }))
+                    .map(std::rc::Rc::new)
                     .collect()
             } else {
                 Default::default()
