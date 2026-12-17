@@ -62,6 +62,19 @@ fn register_of(operand: Operand) -> Option<Register> {
 }
 
 impl AbstractFrame {
+    /// A comparison can test a register and consume a saved copy.
+    /// Only copies surviving every incoming path share the refinement.
+    pub(in crate::staged) fn refine_copies(
+        &mut self, register: Register, ty: Type, edge: Edge, accepts: impl Fn(Type) -> bool,
+    ) {
+        self.refinements.push((register, ty, edge));
+        for &copy in self.copies.group(&register) {
+            if copy != register && accepts(self.slot(copy).ty) {
+                self.refinements.push((copy, ty, edge));
+            }
+        }
+    }
+
     /// Narrows binary64 `register` to the Numbers `reals` (an edge's bound).
     pub fn bound(&mut self, register: Register, reals: Reals) {
         self.slots.refine(register, |slot| {
@@ -123,15 +136,7 @@ impl AbstractFrame {
         let narrowed = refine::ints(pending.relation, holds, ranges);
         for (operand, range) in operands.into_iter().zip(narrowed) {
             if let (Some(register), Some(range)) = (register_of(operand), range) {
-                // A test may compare a saved operand after evaluating its other side.
-                // Only copies that survived every path still carry the same integer.
-                let ty = Type::int(range);
-                self.refinements.push((register, ty, edge));
-                for &copy in self.copies.group(&register) {
-                    if copy != register && self.slot(copy).ty.is_int32() {
-                        self.refinements.push((copy, ty, edge));
-                    }
-                }
+                self.refine_copies(register, Type::int(range), edge, |ty| ty.is_int32());
             }
         }
     }

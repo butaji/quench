@@ -289,11 +289,7 @@ fn record_identity(stage: &Abstract, at: &RowAt<'_>, reads: &[crate::bytecode::R
         Op::JumpBinaryFalse => at.instruction.binary_operator_field(),
         _ => return false,
     };
-    let identity = match super::Comparison::of_operator(operator) {
-        super::Comparison::Equality { strict: true, .. } => true,
-        super::Comparison::ValueEquality { .. } => matches!(at.effect, Some(Effect::TableIdentity)),
-        _ => false,
-    };
+    let identity = super::Comparison::of_operator(operator).record_identity(at.effect).is_some();
     identity && reads.len() == 2 && reads.iter().all(|reg| {
         let slot = at.before.slots[reg.index()];
         slot.ty.is_subtype(super::compare::OPTIONAL_RECORD)

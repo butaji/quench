@@ -10,6 +10,37 @@ type Row = Operation<(), ()>;
 const BOOLEAN: Type = Type::language(ValueType::Boolean);
 
 
+impl crate::staged::Comparison {
+    /// Polarity of equality for record operands. A language equality
+    /// hook can equate different records unless the row excluded it.
+    pub(in crate::staged) fn record_identity(self, effect: Option<Effect>) -> Option<bool> {
+        match self {
+            Self::Equality { strict: true, negated } => Some(negated),
+            Self::ValueEquality { negated } if matches!(effect, Some(Effect::TableIdentity)) => Some(negated),
+            _ => None,
+        }
+    }
+}
+
+impl AbstractFrame {
+    /// Equality with a present record excludes absence. Inequality can
+    /// mean a different record or nil, so it leaves both arms intact.
+    /// Keep the tested register's sites, even for repeated allocations.
+    pub(super) fn record_edge<W, P>(&mut self, row: Operation<W, P>) {
+        let Operation::CompareJump { comparison, left, right, negate } = row else { return };
+        let Some(negated) = comparison.record_identity(self.effect) else { return };
+        let (Some(a), Some(b)) = (left.register_index(), right.register_index()) else { return };
+        let object = Type::language(ValueType::Object);
+        let optional = |ty| ty == crate::staged::compare::OPTIONAL_RECORD;
+        for (tested, witness) in [(a, b), (b, a)] {
+            if optional(self.slot(tested).ty) && self.slot(witness).ty == object {
+                let equal = if negate == negated { Edge::Target } else { Edge::Following };
+                self.refine_copies(tested, object, equal, optional);
+            }
+        }
+    }
+}
+
 struct Discriminant {
     receiver: Register,
     atom: Atom,
