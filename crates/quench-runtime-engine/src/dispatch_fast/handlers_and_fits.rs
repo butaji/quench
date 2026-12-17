@@ -2,6 +2,7 @@
 #![allow(unused_imports)]
 pub(crate) use crate::compiled::lane_words::fields_fit_in_lane;
 use super::*;
+use quench_runtime::vm::engine_types::LoopRows;
 #[path = "handlers_and_fits/groups.rs"]
 mod groups;
 pub(crate) use groups::element_protocol_row;
@@ -15,90 +16,95 @@ const MASK_AHEAD: usize = 2;
 /// The first opcode past the table's first 256, which only generated rows serve (`lane_handlers`).
 const FIRST_GENERATED_OP: u16 = 256;
 
-/// A forward edge or a backward edge with a safepoint.
-const JUMP_DIRECTIONS: usize = 2;
-
-/// One opcode's handlers under one key rule, indexed by direction and accumulator position.
-pub(crate) type KeyedHandlers = [[Option<LaneHandler>; ACC_POSITIONS]; JUMP_DIRECTIONS];
-
-/// One opcode's handlers, indexed by key rule (`TYPED`), direction and accumulator position: a store or
-/// indexed row is installed for the program's key rule (`row_for_keys`), so both instances are linked.
-pub(crate) type LaneHandlers = [KeyedHandlers; KEY_RULES];
-
-/// The key rules a generated row is linked for: `false` and `TypedValue` (`true`).
-pub(crate) const KEY_RULES: usize = 2;
-
-/// Project directly into the linked row. Only jumps depend on direction,
-/// only generated operations depend on the accumulator position.
-pub(crate) const fn lane_handlers<const OP: u16>() -> LaneHandlers {
-    [keyed_handlers::<OP, false>(), keyed_handlers::<OP, true>()]
+/// Each projection stores exactly the axes that can change its handler.
+/// The generated accumulator rows are linked only for opcodes that use them.
+pub(crate) enum LaneHandlers {
+    Direct([Option<LaneRow>; 2]),
+    Jump {
+        directions: [LaneRow; 2],
+        site: Option<&'static LoopRows>,
+    },
+    Generated {
+        keys: &'static [[LaneRow; ACC_POSITIONS]; 2],
+        produces: bool,
+    },
 }
 
-/// `lane_handlers` for one key rule.
-const fn keyed_handlers<const OP: u16, const TYPED: bool>() -> KeyedHandlers {
-    const EMPTY: KeyedHandlers = [[None; ACC_POSITIONS]; JUMP_DIRECTIONS];
+impl LaneHandlers {
+    #[inline]
+    pub(crate) const fn select(&self, typed: bool, backward: bool, acc: u8) -> Option<LaneHandler> {
+        let (handler, produces) = match self {
+            Self::Direct(keys) => match keys[typed as usize] {
+                Some(row) => (row, false),
+                None => return None,
+            },
+            Self::Jump { directions, .. } => (directions[backward as usize], false),
+            Self::Generated { keys, produces } => (keys[typed as usize][acc as usize], *produces),
+        };
+        Some(LaneHandler { handler, produces })
+    }
+
+    pub(crate) const fn loop_rows(&self) -> Option<LoopRows> {
+        match self {
+            Self::Jump { site: Some(rows), .. } => Some(**rows),
+            _ => None,
+        }
+    }
+}
+
+/// These constants are evaluated only for the corresponding opcode family.
+/// In particular, padding entries in the final group have no generated row.
+struct Projection<const OP: u16>;
+
+impl<const OP: u16> Projection<OP> {
+    const KEYS: [[LaneRow; ACC_POSITIONS]; 2] = [
+        super::lane_frame::accumulator_rows::<OP, FLAG_UNREAD, false>(),
+        super::lane_frame::accumulator_rows::<OP, FLAG_UNREAD, true>(),
+    ];
+    const SITE: Option<LoopRows> = loop_rows::<OP>();
+
+    const fn generated(op: Op) -> LaneHandlers {
+        LaneHandlers::Generated {
+            keys: &Self::KEYS,
+            produces: row_produces(op),
+        }
+    }
+}
+
+pub(crate) const fn lane_handlers<const OP: u16>() -> LaneHandlers {
+    const EMPTY: LaneHandlers = LaneHandlers::Direct([None; 2]);
     let Some(op) = Op::from_index(OP as usize) else {
         return EMPTY;
     };
     if jumps_by_row(op) {
-        return [
-            [Some(jump_handler::<OP, false>()); ACC_POSITIONS],
-            [Some(jump_handler::<OP, true>()); ACC_POSITIONS],
-        ];
+        return LaneHandlers::Jump {
+            directions: [super::lane_frame::jump_row::<OP>(false), super::lane_frame::jump_row::<OP>(true)],
+            site: Projection::<OP>::SITE.as_ref(),
+        };
     }
     if admits_row(op) {
-        return [[
-            Some(generated_handler::<OP, ACC_NONE, TYPED>(op)),
-            Some(generated_handler::<OP, ACC_A, TYPED>(op)),
-            Some(generated_handler::<OP, ACC_B, TYPED>(op)),
-            Some(generated_handler::<OP, ACC_C, TYPED>(op)),
-            Some(generated_handler::<OP, ACC_PAIR, TYPED>(op)),
-        ]; JUMP_DIRECTIONS];
+        return Projection::<OP>::generated(op);
     }
     if OP >= FIRST_GENERATED_OP {
         return EMPTY;
     }
-    let Some(handler) = other_handler::<TYPED>(op) else {
-        return EMPTY;
-    };
-    [[Some(LaneHandler { handler, produces: false }); ACC_POSITIONS]; JUMP_DIRECTIONS]
+    LaneHandlers::Direct([other_handler::<false>(op), other_handler::<true>(op)])
 }
 
 /// The rows of a loop site on a backward jump of opcode `OP` (`LoopRows`): any jump its row takes, unconditional or
 /// conditional, whose step reads no comparison form (`staged::compare_jump`) or branch table. `None` for any other.
-pub(crate) const fn loop_rows<const OP: u16>() -> Option<quench_runtime::vm::engine_types::LoopRows> {
+const fn loop_rows<const OP: u16>() -> Option<LoopRows> {
     let Some(op) = Op::from_index(OP as usize) else {
         return None;
     };
     if !jumps_by_row(op) || quench_runtime::staged::compare_jump(op) || quench_runtime::staged::wasm_branch_table(op) {
         return None;
     }
-    Some(quench_runtime::vm::engine_types::LoopRows {
+    Some(LoopRows {
         plain: super::lane_frame::jump_row::<OP>(true),
         site: lane_row!(row_jump; OP, true, FLAG_LOOP),
         effect: quench_runtime::staged::JumpEffect::of(op),
     })
-}
-
-/// The jump row of opcode `OP`, backward or forward.
-const fn jump_handler<const OP: u16, const BACKWARD: bool>() -> LaneHandler {
-    LaneHandler {
-        handler: lane_row!(
-            row_jump;
-            OP,
-            BACKWARD,
-            FLAG_UNREAD,
-        ),
-        produces: false,
-    }
-}
-
-/// The generated row of opcode `OP` at accumulator field `ACC`, which produces a value where `op` does.
-const fn generated_handler<const OP: u16, const ACC: u8, const TYPED: bool>(op: Op) -> LaneHandler {
-    LaneHandler {
-        handler: lane_row!(generated_row; OP, ACC, FLAG_UNREAD, TYPED),
-        produces: row_produces(op),
-    }
 }
 
 /// The handlers of a class's private elements, none of which runs guest code: a field's
@@ -361,4 +367,45 @@ pub(super) fn for_of_step_in_lane(decoded: &[WideInstruction], pc: usize) -> Opt
     let enters =
         form == ForOfTest::Threaded || test.jump_target() as usize == pc + form.value_read();
     (leaves && enters && reads_result(form.value_read())).then_some(form)
+}
+
+/// Check the row image for every linked projection, including the final group's padding.
+/// Row identity includes the key rule even when two keys share machine code.
+#[cfg(test)]
+pub(crate) const fn check_lane_projection<const OP: u16>() {
+    let rows = lane_handlers::<OP>();
+    let mut index = 0;
+    while index < 4 * ACC_POSITIONS {
+        let typed = index / (2 * ACC_POSITIONS) != 0;
+        let back = index / ACC_POSITIONS % 2 != 0;
+        let acc = (index % ACC_POSITIONS) as u8;
+        let selected = rows.select(typed, back, acc);
+        let expected = match Op::from_index(OP as usize) {
+            None => None,
+            Some(op) if jumps_by_row(op) => Some((
+                RowKind::of("row_jump", &[OP as u64, back as u64, FLAG_UNREAD as u64]),
+                false,
+            )),
+            Some(op) if admits_row(op) => Some((
+                RowKind::of("generated_row", &[OP as u64, acc as u64, FLAG_UNREAD as u64, typed as u64]),
+                row_produces(op),
+            )),
+            Some(_) if OP >= FIRST_GENERATED_OP => None,
+            Some(op) => {
+                let direct = if typed { other_handler::<true>(op) } else { other_handler::<false>(op) };
+                match direct {
+                    Some(row) => Some((row.kind(), false)),
+                    None => None,
+                }
+            }
+        };
+        match (selected, expected) {
+            (Some(row), Some((kind, produces))) => {
+                assert!(row.handler.kind().0 == kind.0 && row.produces == produces);
+            }
+            (None, None) => {}
+            _ => panic!("handler availability changed"),
+        }
+        index += 1;
+    }
 }

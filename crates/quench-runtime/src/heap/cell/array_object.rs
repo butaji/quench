@@ -286,13 +286,17 @@ impl Object {
             == (OBJECT_ARRAY | OBJECT_INLINE_STORAGE)
     }
 
-    /// Whether this object is a 1-based array (`Origin::One`).
+    /// Whether this object holds 1-based dense elements (`Origin::One`).
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn is_one_based_array(&self, extras: &ExtrasArena, arena: &ElementArena) -> bool {
         if self.is_inline_array_elements() {
             Origin::of_aux(self.aux()) == Origin::One
+        } else if self.is_array() {
+            self.elements_where(true, extras).is_one_based(arena)
         } else {
-            self.is_array() && self.elements_where(true, extras).is_one_based(arena)
+            self.extras(extras).is_some_and(|record| {
+                super::ArrayElements::from_record(&record.elements).is_one_based(arena)
+            })
         }
     }
 

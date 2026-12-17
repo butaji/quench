@@ -36,6 +36,10 @@ impl Snapshot {
         // source is still an input even if the original row never read it.
         let point = match (&self.returned, self.output_only, self.effect.as_ref()) {
             (Some(after), Some(dst), None) if dst == register => after.as_ref(),
+            // A field load may reuse a temporary of a different type.
+            // The output-only proof excludes reads of the old receiver.
+            (Some(after), Some(dst), Some(Effect::Field { access: super::Access::Read(out, _), .. }))
+                if dst == register && *out == dst => after.as_ref(),
             (Some(after), Some(dst), Some(Effect::Alias(src)))
                 if dst == register && *src != dst => after.as_ref(),
             _ => self,

@@ -106,8 +106,8 @@ pub fn map_touched_pages_only() {}
 #[test]
 fn startup_and_cli_share_one_registration_attempt() {
     map_touched_pages_only();
-    let initial = REGISTRATION.get().expect("startup probed the kernel");
+    let initial = REGISTRATION.peek().expect("startup probed the kernel");
     map_touched_pages_only();
-    assert!(std::ptr::eq(initial, REGISTRATION.get().unwrap()));
+    assert!(std::ptr::eq(initial, REGISTRATION.peek().unwrap()));
     assert_eq!(registration().is_some(), initial.is_some());
 }

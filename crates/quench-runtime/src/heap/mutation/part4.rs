@@ -301,4 +301,37 @@ impl Mutation<'_> {
             }
         })
     }
+
+    /// Ensures empty dense storage uses a 1-based `ArrayElements` backing.
+    pub(crate) fn ensure_one_based_elements(&mut self) {
+        let is_array = self.object.is_array();
+        if self.object.element_len_where(is_array, self.extras, self.elements) == 0
+            && !self.object.is_one_based_array(self.extras, self.elements)
+        {
+            self.replace_elements(ArrayElements::new_one_based());
+        }
+    }
+
+    /// Grows dense 1-based storage to `new_len` (when larger) and moves `moved` `(key, value)` pairs in.
+    pub(crate) fn promote_one_based_elements(
+        &mut self,
+        new_len: usize,
+        moved: impl IntoIterator<Item = (usize, Value)>,
+    ) -> usize {
+        self.ensure_one_based_elements();
+        let (unique, arena) = self.unique_for_change();
+        capacity_grown(unique, arena, |unique, arena| {
+            let dense_len = unique.len(arena);
+            if new_len > dense_len {
+                unique.resize(arena, new_len, Value::DELETED);
+            }
+            for (key, value) in moved {
+                if let Some(slot) = key.checked_sub(1)
+                    && slot < unique.len(arena)
+                {
+                    unique.set(arena, slot, value);
+                }
+            }
+        })
+    }
 }

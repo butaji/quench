@@ -2583,3 +2583,58 @@ fn private_child_identity_survives_explicit_initialization() {
     assert!(storage.word_held(parent, storage_key));
     assert!(storage.word_held(child, n));
 }
+
+#[test]
+fn unused_index_and_fused_field_return_have_distinct_read_points() {
+    use quench_runtime::{
+        bytecode::Op,
+        staged::{
+            abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program,
+            abstract_stage::Abstract, program_set::ProgramSet,
+        },
+    };
+    let source = include_str!("../../../quench-bench/primitives/cd/call_unused_read.js");
+    let program = Engine::specialize_module(source, "unused.mjs").unwrap();
+    let set = ProgramSet::new(vec![&program]).unwrap();
+    let mut stage = Abstract::default();
+    stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+    let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+    let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+    let body = solved[2].as_ref().unwrap();
+    let f = program.function(body.source as usize);
+    let pc = f.instructions().position(|i| i.op() == Op::GetIndex).unwrap();
+    assert!(matches!(body.before[pc].as_ref().unwrap().effect, Some(Effect::Virtual)));
+
+    let (pc, ins) = f.instructions().enumerate()
+        .find(|(_, i)| i.op() == Op::GetField && i.returns_from_frame()).unwrap();
+    let row = body.before[pc].as_ref().unwrap();
+    let dst = ins.result_register();
+    assert_ne!(row.slots[dst.index()].ty, body.returned.ty);
+    assert_eq!(row.read_slot(dst), Some(body.returned));
+    assert_eq!(row.read_slot(ins.register_b()), Some(row.slots[ins.register_b().index()]));
+}
+
+#[test]
+fn replacement_write_is_live_for_element_and_border_reads() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program,
+        abstract_stage::Abstract, program_set::ProgramSet,
+    };
+
+    let source = include_str!("../../../quench-bench/primitives/cd/call_fill.lua");
+    for (result, unused) in [("v.last", true), ("v.storage[1]", false), ("#v.storage", false)] {
+        let text = source.replace("return v.last;", &format!("return {result};"));
+        let program = compiler::compile_chunk(text.as_bytes(), "fill.lua").unwrap();
+        let mut stage = Abstract::bare_host(&LuaHost::new("fill.lua", Vec::new()), "_G");
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+        let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+        let body = solved[2].as_ref().unwrap();
+        let pc = program.function(body.source as usize).instructions()
+            .position(|ins| ins.op() == Op::SetIndex).unwrap();
+        let effect = body.before[pc].as_ref().unwrap().effect;
+        assert_eq!(matches!(effect, Some(Effect::Virtual)), unused, "{result}");
+    }
+}

@@ -22,7 +22,7 @@ impl Object {
         norm: NormalizedKey,
         key: Value,
         value: Value,
-    ) {
+    ) -> bool {
         if value.is_undefined() || value.is_deleted() {
             if let Some(map) = self
                 .rare_existing_mut(extras)
@@ -30,12 +30,41 @@ impl Object {
             {
                 map.remove(norm);
             }
-            return;
+            return false;
         }
         let rare = self.rare_mut(extras, elements);
-        rare.value_keys
-            .get_or_insert_with(Box::default)
-            .set(norm, key, value);
+        let map = rare.value_keys.get_or_insert_with(Box::default);
+        let inserted = map.set(norm, key, value);
+        inserted && map.should_rehash()
+    }
+
+    pub(crate) fn count_value_key_buckets(
+        &self,
+        extras: &impl ExtrasRead,
+        max_key: usize,
+        buckets: &mut [usize],
+    ) {
+        if let Some(map) = self.rare(extras).and_then(|rare| rare.value_keys.as_deref()) {
+            map.count_positive_int_buckets(max_key, buckets);
+        }
+    }
+
+    pub(crate) fn drain_value_keys_up_to(
+        &mut self,
+        extras: &mut ExtrasArena,
+        limit: usize,
+    ) -> Vec<(usize, Value)> {
+        let Some(rare) = self.rare_existing_mut(extras) else {
+            return Vec::new();
+        };
+        let Some(map) = rare.value_keys.as_deref_mut() else {
+            return Vec::new();
+        };
+        let moved = map.drain_positive_ints_up_to(limit);
+        if map.is_empty() {
+            rare.value_keys = None;
+        }
+        moved
     }
 
     pub(crate) fn value_key_first(&self, extras: &impl ExtrasRead) -> Option<(Value, Value)> {

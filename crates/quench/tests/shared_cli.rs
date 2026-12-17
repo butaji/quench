@@ -464,6 +464,31 @@ fn callee_writes_child_before_advancing_counter() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn callee_discards_unobserved_plain_indexed_accesses() {
+    check_scalar_images(
+        "call-unused-read",
+        include_bytes!("../../../quench-bench/primitives/cd/call_unused_read.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_unused_read.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_unused_read.wat"),
+        &[
+            (&[], "0", "4\n"),
+            (&["run"], "1", "6\n"),
+        ],
+    );
+    check_scalar_images(
+        "call-fill",
+        include_bytes!("../../../quench-bench/primitives/cd/call_fill.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_fill.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_fill.wat"),
+        &[
+            (&[], "0", "4\n"),
+            (&["run"], "1", "6\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn indexed_read_observes_the_published_copy() {
     check_scalar_images(
         "copy-factory-index",
@@ -962,6 +987,69 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
              if x ~= nil and x.child ~= nil then n = x.child.value end
              print(n)".to_owned(),
             ["0", "9"],
+            false,
+        ),
+        (
+            "length-fill.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_fill.lua")
+                .replace("return v.last;", "return #v.storage;"),
+            ["1", "1"],
+            false,
+        ),
+        (
+            "redirected-fill.lua",
+            "local n=0
+             local b=setmetatable({}, {__newindex=function(t,k,v) n=n+v end})
+             b[1]=17
+             print(n)".to_owned(),
+            ["17", "17"],
+            false,
+        ),
+        (
+            "computed-fill.js",
+            "let n=0;
+             function value(){n++;return 17;}
+             const b={};b[1]=value();console.log(n);".to_owned(),
+            ["1", "1"],
+            false,
+        ),
+        (
+            "observed-fill.js",
+            include_str!("../../../quench-bench/primitives/cd/call_fill.js")
+                .replace("return v.last;", "return v.storage[1];"),
+            ["17", "17"],
+            false,
+        ),
+        (
+            "observed-fill.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_fill.lua")
+                .replace("return v.last;", "return v.storage[1];"),
+            ["17", "17"],
+            false,
+        ),
+        (
+            "inherited-index.js",
+            "let count=0;
+             const a=Object.create({get 1(){count++;return 9;}});
+             const t=a[1];
+             console.log(count);".to_owned(),
+            ["1", "1"],
+            false,
+        ),
+        (
+            "inherited-index.lua",
+            "local count=0
+             local a=setmetatable({}, {__index=function() count=count+1 return 9 end})
+             local t=a[1]
+             print(count)".to_owned(),
+            ["1", "1"],
+            false,
+        ),
+        (
+            "used-index.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_unused_read.lua")
+                .replace("v.storage = b;", "return t==nil and 19 or 20"),
+            ["19", "19"],
             false,
         ),
         (
