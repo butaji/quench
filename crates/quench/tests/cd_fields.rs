@@ -931,6 +931,35 @@ fn vector_size_alloc_across_depths() {
 }
 
 #[test]
+fn vector_size_child_across_depths() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_size_child.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_size_child.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_size_child.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 18007), ("'run','alt'", 9, 16)];
+    across_depths(|cap| check_reduction(cap, "vector_size_child", js, lua, wasm, &cases));
+
+    // Coverage is specific to a receiver, a field and a nonempty path.
+    for (from, to, forwarded) in [
+        ("n: 7", "n: 13", true),
+        ("n > 0", "n >= 0", false),
+        ("i = 1", "i = 10", false),
+        ("v.storage.n +", "v.storage.n + v.storage.n +", false),
+        ("this.last_idx =", "this.storage = {n: 13}; this.last_idx =", false),
+        ("this.last_idx =", "this.storage.n = 13; this.last_idx =", false),
+    ] {
+        let text = js.replace(from, to);
+        assert_ne!(text, js);
+        let program = Engine::specialize_module(&text, "observe.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let solved = solve_js(&set);
+        let method = solved[1].as_ref().unwrap();
+        let effect = method.before[0].as_ref().unwrap().effect;
+        assert_eq!(matches!(effect, Some(Effect::Virtual)), forwarded, "{text}");
+    }
+}
+
+#[test]
 fn vector_size_store_across_depths() {
     check_first_index!("vector_size_store", 0, 9);
 }
@@ -2147,4 +2176,14 @@ fn vector_repeat_alloc_requires_a_stable_guard_and_binding() {
             matches!(row.effect, Some(Effect::Constant(n)) if n.as_int() == Some(10)));
         assert_eq!(projected, folded, "{source}");
     }
+}
+
+#[test]
+fn vector_size_limit_across_depths() {
+    check_first_index!("vector_size_limit", 0, 9);
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_size_limit.js").replace("n: 18000", "n: 9");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_size_limit.lua").replace("n=18000", "n=9");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_size_limit.wat").replace("18000", "9");
+    let cases = [("", 0, 0), ("'run'", 18000, 9), ("'run','alt'", 9, 9)];
+    across_depths(|cap| check_reduction(cap, "vector_size_limit_small", &js, &lua, &wasm, &cases));
 }

@@ -406,10 +406,14 @@ impl super::super::Flow<'_> {
         // Match the update once and carry its prior range to either read.
         let start = self.selected_start(pc)?;
         let offset = pc.checked_sub(start)?;
-        let guard = offset == 0 && self.code[start..].iter().take(4).any(|i| i.op() == Op::JumpBinaryFalse);
-        let at = if guard {
+        let guarded = if (offset == 0 || self.code[pc - 1].op() == Op::Return) && self.code[start..].iter().take(4).any(|i| i.op() == Op::JumpBinaryFalse) {
             let (set, _, calls) = self.program.as_ref()?;
-            calls.guarded_store(self.stage.get_mut(), self.code, start, self.before[pc].as_ref()?, &frame.stored, set, self.entry.at.0)?.update
+            calls.guarded_store(self.stage.get_mut(), self.code, start, self.before[start].as_ref()?, &frame.stored, set, self.entry.at.0)
+                .filter(|proof| offset == 0 || proof.update == pc)
+        } else { None };
+        let guard = guarded.is_some();
+        let at = if let Some(proof) = guarded {
+            proof.update
         } else if (offset == 1 || offset == 2) && self.code[start].op() == Op::GetField
             && self.code.get(start + 2)?.op() == Op::GetField && self.code.get(start + 3)?.op() == Op::SetIndex {
             start + 4
@@ -443,9 +447,9 @@ impl super::super::Flow<'_> {
         let (_, _, calls) = self.program.as_ref()?;
         let returns = exit.op() == Op::Return || (exit.op() == Op::LoadConst
             && self.code.get(arithmetic + 3)?.op() == Op::Return);
-        let (seed, visits) = if (at == start || matches!(self.code[at - 1].op(), Op::SetIndex | Op::SetField | Op::SetThisFieldStrict)) && receiver.is_none_or(|r| r.index() == 0) && returns {
+        let (seed, visits) = if (guard || at == start || matches!(self.code[at - 1].op(), Op::SetIndex | Op::SetField | Op::SetThisFieldStrict)) && receiver.is_none_or(|r| r.index() == 0) && returns {
             let (seed, prior) = calls.counted_seed(
-                self.stage.get_mut(), self.context, &self.code[start..if guard { pc } else { at }], &self.before[start..=pc], &frame.stored,
+                self.stage.get_mut(), self.context, &self.code[start..if guard { start } else { at }], &self.before[start..=pc], &frame.stored,
             )?;
             (seed, IntRange { min: 0, max: i64::from(prior) })
         } else {

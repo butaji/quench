@@ -23,7 +23,7 @@ CHILD_PATHS = ("vector_child_advance", "vector_child_skip", "vector_child_dead_l
 ADVANCING = ("vector_advance", "vector_push", "vector_payload", "vector_guard", "vector_bound", "vector_guards", *CHILD_PATHS)
 INDEXED = ("vector_index", "vector_slot", "vector_key", "vector_stored", "vector_child_write", *ADVANCING)
 SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), "vector_pair": 12, **dict.fromkeys(INDEXED, 7), **dict.fromkeys(ADVANCING, 9)}
-SIZE_READS = {"vector_size": 0, "vector_size_method": 0, "vector_size_update": 7, "vector_size_loop": 0, "vector_size_call": 0, "vector_size_store": 0, "vector_size_alloc": 0, "vector_size_index": 0, "vector_size_readback": 0}
+SIZE_READS = {"vector_size": 0, "vector_size_method": 0, "vector_size_update": 7, "vector_size_loop": 0, "vector_size_call": 0, "vector_size_store": 0, "vector_size_alloc": 0, "vector_size_child": 7, "vector_size_limit": 0, "vector_size_index": 0, "vector_size_readback": 0}
 LOOKUPS = {"vector_lookup": 2, "vector_lookup_index": 7, "vector_untouched": 1, "vector_allocator": 1, "vector_allocator_protected": 1, "vector_return": 1, "vector_literal": 1, "vector_first_alloc": 10, "vector_repeat_alloc": 10, **SIZE_READS}
 INITIALIZATIONS = ("vector_first_alloc", "vector_repeat_alloc")
 INDEX_VALUES = ("vector_key_write", "vector_argument_write", "vector_capacity_write", "vector_index_guard", "vector_nested_guard", "vector_dual_guard", "vector_cold_alloc")
@@ -39,7 +39,8 @@ def cases(stem, full=True):
         return [(args, "7\n" if args else "0\n") for args, _ in cases("vector_storage", full)]
     if stem in LOOKUPS:
         offset = LOOKUPS[stem]
-        return [(args, f"{int(value) + offset}\n") for args, value in cases("vector_storage", full)]
+        return [(args, "0\n" if stem == "vector_size_child" and not args else f"{int(value) + offset}\n")
+                for args, value in cases("vector_storage", full)]
     if stem in SCALE:
         scale = SCALE[stem]
         return [(args, f"{scale * int(count)}\n") for args, count in cases("vector_storage", full)]
@@ -332,7 +333,8 @@ def verify_vector(q, work, images, stem):
             if seconds is None:
                 raise RuntimeError((image, reason))
             for args, count in cases(stem):
-                checked([image, *args], f"{seed + own * int(count)}\n")
+                value = 0 if stem == "vector_size_child" and not args else seed + own * int(count)
+                checked([image, *args], f"{value}\n")
 
 
 def verify(q, stem, images, work, full, modes):

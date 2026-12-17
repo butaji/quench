@@ -16,12 +16,13 @@ fn bindings(root: &Path) -> PathBuf {
     root.with_file_name(STAGED).join(ROW_BINDINGS)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Gate {
     Fixed,
     Calls,
     Numeric,
     Heap,
+    Any(Vec<Gate>),
     Element,
     Array,
     Staged,
@@ -29,7 +30,7 @@ enum Gate {
 }
 
 impl Gate {
-    fn enabled(self, family: Family) -> bool {
+    fn enabled(&self, family: Family) -> bool {
         match self {
             Self::Fixed => family == Family::Fixed,
             Self::Calls => matches!(family, Family::Fixed | Family::Call),
@@ -37,6 +38,7 @@ impl Gate {
             Self::Leaf(leaf) => leaf.enabled(family),
             Self::Element => family.element(),
             Self::Array => family.array(),
+            Self::Any(terms) => terms.iter().any(|gate| gate.enabled(family)),
             Self::Heap => family.uses_heap(),
             Self::Staged => family.staged(),
         }
@@ -44,14 +46,19 @@ impl Gate {
 
     fn of(attrs: &[Attribute]) -> Option<Self> {
         let cfg = attrs.iter().find(|a| a.path().is_ident("cfg"))?;
-        match cfg.parse_args::<Meta>().ok()? {
+        Self::parse(cfg.parse_args().ok()?)
+    }
+
+    fn parse(meta: Meta) -> Option<Self> {
+        match meta {
             Meta::NameValue(pair) => match family_name(&pair)?.as_str() {
                 "numeric" => Some(Self::Numeric),
                 "element" => Some(Self::Element),
                 "array" => Some(Self::Array),
                 "heap" => Some(Self::Heap),
                 "staged" => Some(Self::Staged),
-                _ => None,
+                label => Leaf::ALL.iter().find(|(_, name, _)| *name == label)
+                    .map(|&(leaf, _, _)| Self::Leaf(leaf)),
             },
             Meta::List(list) => Self::compound(list),
             _ => None,
@@ -63,7 +70,11 @@ impl Gate {
             .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
             .ok()?;
         if !terms.first()?.path().is_ident("fixed_rows") {
-            return None;
+            // An unknown alternative keeps the entire source unconditional.
+            if !list.path.is_ident("any") {
+                return None;
+            }
+            return terms.into_iter().map(Self::parse).collect::<Option<_>>().map(Self::Any);
         }
         if list.path.is_ident("all") {
             return Some(Self::Fixed);
@@ -144,7 +155,7 @@ impl Selection {
         let mut selected = Self::default();
         let root = manifest_dir().join(SOURCE);
         let rows = bindings(&root).with_extension("rs");
-        for path in [&root.with_file_name("staged_root.rs"), &root, &rows] {
+        for path in [&root.with_file_name("staged_root.rs"), &root.with_file_name("staged.rs"), &root, &rows] {
             for item in declarations(files, path) {
                 selected.register(path, item);
             }
@@ -160,7 +171,7 @@ impl Selection {
                 .into_iter()
                 .filter_map(|item| {
                     let Item::Mod(module) = item else { return None };
-                    Some((*gate, module_file(&module, path, &dir)?))
+                    Some((gate.clone(), module_file(&module, path, &dir)?))
                 })
                 .collect();
             selected.0.extend(children);
@@ -205,7 +216,7 @@ impl Selection {
                 self.0.extend(
                     names
                         .into_iter()
-                        .map(|id| (gate, path.with_file_name(format!("{id}.rs")))),
+                        .map(|id| (gate.clone(), path.with_file_name(format!("{id}.rs")))),
                 );
             }
             _ => {}
@@ -312,4 +323,51 @@ fn stencil_bindings_follow_their_family() {
     let mixed = families.into_iter().map(|(family, _)| family).reduce(Family::join).unwrap();
     assert_eq!(selection.project(mixed, &tail), tail.iter().collect());
     assert!(selection.project(Family::Call, &tail).is_empty());
+}
+
+#[test]
+fn dispatch_tracks_heap_and_staged_but_row_composition_is_shared() {
+    use super::library::{ADD, APPEND_ROW, FIELD_ROW, STAGED_FIRST, TYPED_INDEX_ROW};
+    let selection = Selection::new(&mut Sources::new());
+    let staged = manifest_dir().join(SOURCE).with_file_name(STAGED);
+    let row = staged.join("row.rs");
+    let files = [
+        "steps.rs", "steps/rows.rs", "steps/locals.rs", "control.rs", "delete.rs", "heap.rs", "heap/arrays.rs",
+    ].map(|file| staged.join(file));
+    let (common, tail) = selection.split(files.into_iter().chain([row.clone()]).collect());
+    assert_eq!(common, BTreeSet::from([row]));
+    let pure = Family::number(ADD).join(Family::heap(TYPED_INDEX_ROW));
+    assert!(selection.project(pure, &tail).is_empty());
+    let arrays = Family::heap(APPEND_ROW);
+    let heap = [staged.join("heap.rs"), staged.join("heap/arrays.rs")];
+    assert_eq!(selection.project(arrays, &tail), heap.iter().collect());
+    for family in [Family::heap(FIELD_ROW), Family::heap(STAGED_FIRST)] {
+        for shard in [family, family.join(pure)] {
+            assert_eq!(selection.project(shard, &tail), tail.iter().collect());
+        }
+    }
+}
+
+#[test]
+fn unknown_alternative_keeps_all_inputs() {
+    let condition = syn::parse_quote!(any(stencil_family = "heap", stencil_family = "future"));
+    assert_eq!(Gate::parse(condition), None);
+}
+
+#[test]
+fn staged_helpers_follow_their_consuming_rows() {
+    use super::library::{ADD, FIELD_ROW, POLL_COUNT};
+    let selection = Selection::new(&mut Sources::new());
+    let staged = manifest_dir().join(SOURCE).with_file_name(STAGED);
+    let heap = ["bump.rs", "parse_int.rs", "ic_flat.rs"].map(|file| staged.join(file));
+    let poll = staged.join("poll.rs");
+    let files = heap.iter().cloned().chain([poll.clone()]).collect();
+    let (common, tail) = selection.split(files);
+    assert!(common.is_empty());
+    let control = Family::number(POLL_COUNT);
+    let field = Family::heap(FIELD_ROW);
+    assert!(selection.project(Family::number(ADD), &tail).is_empty());
+    assert_eq!(selection.project(control, &tail), BTreeSet::from([&poll]));
+    assert_eq!(selection.project(field, &tail), heap.iter().collect());
+    assert_eq!(selection.project(field.join(control), &tail), tail.iter().collect());
 }

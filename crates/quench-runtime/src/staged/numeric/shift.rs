@@ -1,7 +1,7 @@
 //! Logical shifts of exact integers. A negative count reverses direction.
 //! The machine masks shift counts, so the magnitude check precedes narrowing.
 use super::{NumericStage, Stage};
-use crate::staged::steps::Row;
+use crate::staged::row::Row;
 use crate::staged::wasm::Width;
 use crate::wasm::conversion::ScalarConversionOperator::ExtendI32Signed;
 use crate::wasm::integer::I64BinaryOperator::ShiftLeft;

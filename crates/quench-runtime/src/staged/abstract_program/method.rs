@@ -227,7 +227,7 @@ pub(in crate::staged) struct GuardedStore {
 
 impl Calls {
     /// Establish independence before either branch has been visited.
-    /// Only an own index read, an immediate return, or one private child
+    /// Only an own index read, an immediate return, or an optional private child
     /// store followed by the common recurrence can occur on a visit.
     pub(in crate::staged) fn guarded_store(
         &self, stage: &mut Abstract, code: &[WideInstruction], entry: usize, row: &Snapshot,
@@ -258,56 +258,78 @@ impl Calls {
             _ => return None,
         }
         let [load, key, store, ..] = code.get(start..)? else { return None };
-        if load.op() != Op::GetField || key.op() != Op::GetField { return None }
+        if load.op() != Op::GetField || code[entry..start + 3].iter()
+            .any(|ins| ins.writes_current_this() || clobbers_receiver(stage, *ins)) { return None }
         let FieldLookup::Atom { base: parent, atom: field, .. } = load.field_lookup()? else { return None };
-        let FieldLookup::Atom { base: receiver, atom: index, .. } = key.field_lookup()? else { return None };
-        if parent != owner || receiver != owner || field == atom || index != atom
-            || store.op() != Op::SetIndex || store.register_b() != load.register_a()
-            || store.register_c() != key.register_a() || store.register_b() == store.register_c()
-            || code[entry..start + 3].iter().any(|ins| ins.writes_current_this() || clobbers_receiver(stage, *ins))
-        { return None }
-        Store::own_literal(stage, site, field)?;
-        stage.watch(super::readers::Location::InitialFields(producer));
-        let fresh = self.fresh[producer as usize].as_ref()?;
-        let storage = fresh.field(stage, site, field)?;
-        let child = views::single(stage, storage)?;
-        stage.plain_indexed_literal(child)?;
-        if child == site { return None }
-        // Normalize a fused field site and two separate reads to the
-        // same own property of the child receiving the indexed writes.
+        if parent != owner { return None }
+        let indexed = field != atom;
+        let update = if indexed {
+            if key.op() != Op::GetField { return None }
+            let FieldLookup::Atom { base: receiver, atom: index, .. } = key.field_lookup()? else { return None };
+            if receiver != owner || index != atom || store.op() != Op::SetIndex
+                || store.register_b() != load.register_a() || store.register_c() != key.register_a()
+                || store.register_b() == store.register_c() { return None }
+            start + 3
+        } else {
+            match (owner, store.op()) {
+                (FieldBase::THIS, Op::SetThisFieldStrict) => {}
+                (_, Op::SetField) if owner.register_index()? == store.register_b()
+                    && store.register_b().index() == 0 => {}
+                _ => return None,
+            }
+            if key.op() != Op::Binary || store.atom_index() != atom { return None }
+            Store::own_literal(stage, site, atom)?;
+            start
+        };
+        // A fused path and a pair of reads identify the same child.
         let reads = &code[entry + 1..branch];
-        let bound = if let Some(last) = reads.last() {
+        let path = if let Some(last) = reads.last() {
             let program = set.function(source).0;
             if set.programs().count() != 1 || right.register_index()? != last.register_a()
                 || reads.iter().any(|r| r.register_a() == dst
                     || r.register_a().index() <= usize::from(stage.bare.is_some())) { return None }
-            let key = match reads {
+            let path = match reads {
                 [nested] => {
                     let FieldLookup::Site(i) = nested.field_lookup()? else { return None };
                     let path = program.field_sites.get(i)?;
-                    if path.base != owner || path.first.0 != field || path.sink.is_some() { return None }
-                    path.second?.0
+                    if path.base != owner || path.sink.is_some() { return None }
+                    (path.first.0, path.second?.0)
                 }
                 [outer, inner] => {
                     let FieldLookup::Atom { base, atom, .. } = outer.field_lookup()? else { return None };
-                    if base != owner || atom != field { return None }
+                    let outer_atom = atom;
+                    if base != owner { return None }
                     let FieldLookup::Atom { base, atom, .. } = inner.field_lookup()? else { return None };
                     if base.register_index()? != outer.register_a() { return None }
-                    atom
+                    (outer_atom, atom)
                 }
                 _ => return None,
             };
-            // A JS integer property can alias the indexed write.
-            if program.atoms.get(key.index())?.parse::<i32>().is_ok() { return None }
-            leaf::own(stage, storage, key)?;
-            let value = stage.read_field(storage, key, &[]);
-            super::fresh::exact_int(value)?;
-            Some((branch - 1, value))
+            Some(path)
         } else {
             context.constant(usize::from(right.constant_index()?))?.immediate()?.as_int()?;
             None
         };
-        Some(GuardedStore { update: start + 3, bound })
+        let child_field = if indexed { Some(field) } else { path.map(|p| p.0) };
+        let bound = if let Some(field) = child_field {
+            if field == atom { return None }
+            Store::own_literal(stage, site, field)?;
+            stage.watch(super::readers::Location::InitialFields(producer));
+            let fresh = self.fresh[producer as usize].as_ref()?;
+            let storage = fresh.field(stage, site, field)?;
+            let child = views::single(stage, storage)?;
+            stage.plain_indexed_literal(child)?;
+            if child == site { return None }
+            if let Some((parent, key)) = path {
+                // A JS integer property can alias the indexed write.
+                if parent != field || (indexed && set.function(source).0.atoms.get(key.index())?.parse::<i32>().is_ok()) { return None }
+                leaf::own(stage, storage, key)?;
+                let value = stage.read_field(storage, key, &[]);
+                super::fresh::exact_int(value)?;
+                Some((branch - 1, value))
+            } else { None }
+        } else { None };
+        Some(GuardedStore { update, bound })
     }
 
     pub(in crate::staged) fn counted_seed(
@@ -453,10 +475,8 @@ impl Origin {
 
 #[cold]
 pub(super) fn fold(stage: &mut Abstract, program: &ResidualProgram, ctx: DecodeContext<'_>, solution: &mut Solution) {
-    for (index, body) in solution.solved.iter_mut().enumerate() {
-        let Some(body) = body else { continue };
-        let Some(source) = &solution.bodies[body.source as usize] else { continue };
-        update::Transfer::discard(stage, program, ctx, source, body, &mut solution.readers, &solution.fresh, index);
+    for index in 0..solution.solved.len() {
+        update::Transfer::discard(stage, program, ctx, solution, index);
     }
     let quiet = quiet::Quiet::new(stage, program, ctx, &solution.solved);
     let updates = summaries(stage, program, solution, &quiet);

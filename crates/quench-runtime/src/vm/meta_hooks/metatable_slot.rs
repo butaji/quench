@@ -11,7 +11,7 @@ use super::super::*;
 
 /// The home of the private name a table keeps its metatable under (`metatable_key`). Real
 /// private names have a class home, an object, so no guest private name has this one, and a
-/// shape fact can be derived from the key alone (`ShapeFacts::slot_facts`).
+/// shape fact can be derived from the key alone (`ShapeFacts::key_facts`).
 pub(in crate::vm) const METATABLE_HOME: Value = Value::NULL;
 /// The home of the private name that marks an object as some table's metatable.
 const METATABLE_ROLE_HOME: Value = Value::UNDEFINED;
