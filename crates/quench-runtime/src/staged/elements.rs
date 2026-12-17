@@ -63,6 +63,31 @@ fn header_origin<S: Stage>(stage: &mut S, header: S::Word) -> S::Word {
     stage.and_imm(shifted, 1u32)
 }
 
+/// An entry retains the address of a wide run. A store can change the
+/// encoding in place, so recheck its width before interpreting a word as
+/// a value. An incompatible run has no accessible slots. The origin only
+/// shifts the index and remains part of the view for both reads and writes.
+#[cfg(any(stencil_build, test))]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(crate) fn entry_view<S: Stage>(
+    stage: &mut S,
+    values: S::Word,
+    header: S::Word,
+) -> DenseView<S::Word> {
+    let (count, origin) = length_and_origin(stage, header);
+    let encoded = stage.and_imm(header, u64::from(crate::heap::ENCODED_LEN));
+    let wide = stage.eq_imm(encoded, 0u32);
+    let empty = stage.constant(0);
+    DenseView {
+        values,
+        length: stage.select(wide, count, empty),
+        encoding: DenseEncoding::Tagged(Some(origin)),
+        packed: false,
+        within: false,
+        uncounted: false,
+    }
+}
+
 /// Element `index` of the dense backing of `length` values at `values`, with its address:
 /// `None` (leaving at `miss`) past the backing or at a hole (`Value::DELETED`), which the
 /// caller resolves the long way. `index` and `length` share one width; the address widens
