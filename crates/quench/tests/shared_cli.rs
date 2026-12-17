@@ -398,6 +398,18 @@ fn observe_owner_counter_after_private_publication() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn observe_owner_counter_after_indexed_append() {
+    check_scalar_images(
+        "copy-factory-append",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_append.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_append.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_append.wat"),
+        &[(&[], "0", "5\n"), (&["run"], "1", "7\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn indexed_read_observes_the_published_copy() {
     check_scalar_images(
         "copy-factory-index",

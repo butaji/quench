@@ -2483,10 +2483,15 @@ fn private_publication_requires_a_dead_destination_and_buffer() {
 
     let js = include_str!("../../../quench-bench/primitives/cd/copy_factory_observe.js");
     let lua = include_str!("../../../quench-bench/primitives/cd/copy_factory_observe.lua");
-    for (extra, result, retired) in [
-        ("", "v.last", true),
-        ("", "v.storage[n-1]", false),
-        ("v.saved = b;", "v.saved[n-1]", false),
+    let append_js = include_str!("../../../quench-bench/primitives/cd/copy_factory_append.js");
+    let append_lua = include_str!("../../../quench-bench/primitives/cd/copy_factory_append.lua");
+    for (js, lua, extra, result, retired) in [
+        (js, lua, "", "v.last", true),
+        (js, lua, "", "v.storage[n-1]", false),
+        (js, lua, "v.saved = b;", "v.saved[n-1]", false),
+        (append_js, append_lua, "", "v.last", true),
+        (append_js, append_lua, "", "v.storage[n-1]", false),
+        (append_js, append_lua, "v.saved = b;", "v.saved[n-1]", false),
     ] {
         let observe = |text: &str| text.replace("v.storage = b;", &format!("v.storage = b; {extra}"))
             .replace("(v.last)", &format!("({result})"));

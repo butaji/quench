@@ -88,8 +88,7 @@ fn discard_publication(stage: &Abstract, pair: (&crate::ResidualProgram, &super:
     // A scalarized owner publishes into a register instead of a cell.
     // Both destinations must have no surviving observer.
     let (buffer, site) = match ins.op() {
-        Op::Move if row.effect.is_none() && !ins.returns_from_frame()
-            && source.dead_at(program, body.source, pc + 1, ins.register_a()) => {
+        Op::Move if row.effect.is_none() && !ins.returns_from_frame() => {
                 let src = ins.register_b();
                 (src, single(stage, row.slots[src.index()])?)
             }
@@ -110,10 +109,50 @@ fn discard_publication(stage: &Abstract, pair: (&crate::ResidualProgram, &super:
     if target != site { return None }
     let (make, input) = super::Forward::payload(stage, site, None, buffer, block, &body.before,
         &source.code, context, Some(proofs))?;
+    let mut retired = Vec::new();
+    if ins.op() == Op::Move {
+        unread_transport(stage, pair, body, pc, site, &mut retired)?;
+    }
     carry(stage, pair, body, at, site, make, input, write, None, &[])?;
-    body.before[write].as_mut()?.effect = Some(Effect::Virtual);
-    body.before[pc].as_mut()?.effect = Some(Effect::Virtual);
+    for point in [write, pc].into_iter().chain(retired) {
+        body.before[point].as_mut().unwrap().effect = Some(Effect::Virtual);
+    }
     Some(())
+}
+
+/// Follow one live reference through register moves. Each move must
+/// consume the previous reference. Only private integer stores can use
+/// the buffer, and their key and value computations stay in place.
+fn unread_transport(stage: &Abstract, (program, source): (&crate::ResidualProgram, &super::Body<'_>),
+    body: &Solved, pc: usize, site: Site, retired: &mut Vec<usize>) -> Option<()> {
+    use crate::bytecode::Op;
+    let mut live = source.code[pc].register_a();
+    for at in pc + 1..source.code.len() {
+        if source.dead_at(program, body.source, at, live) { return Some(()) }
+        let ins = source.code[at];
+        if ins.returns_from_frame() || !super::prepared::linear(program, source, body, at) { return None }
+        let row = body.before[at].as_ref()?;
+        match ins.op() {
+            Op::Move if ins.register_b() == live => {
+                if row.effect.is_some() || !source.dead_at(program, body.source, at + 1, live) {
+                    return None
+                }
+                live = ins.register_a();
+            }
+            Op::SetIndex if ins.register_b() == live => {
+                let (target, _) = super::Store::integer_write(stage, ins, row, None)?;
+                if target != site { return None }
+            }
+            _ => {
+                if !super::Store::preserves(live, stage, ins, row) { return None }
+                let (uses, _) = transfer(ins, program, &program.field_sites, &program.superinstructions);
+                if uses.contains(live.index()) { return None }
+                continue
+            }
+        }
+        retired.push(at);
+    }
+    None
 }
 
 /// A private literal can carry its numeric payload across a sweep.
