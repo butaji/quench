@@ -106,3 +106,37 @@ fn ordered_installation_preserves_the_same_semantics() {
     exercise::<false>(true);
     exercise::<false>(false);
 }
+
+#[test]
+fn reused_host_buffer_and_guest_strings_keep_distinct_keys_across_growth_and_reset() {
+    let program = Engine::specialize("globalThis.first = 'initial';", "keys.js").unwrap();
+    let mut runtime = Runtime::new(quench_runtime::SystemHost);
+    let mut buffer = String::with_capacity(5);
+    for _ in 0..2 {
+        runtime.execute(&program).unwrap();
+        let global = runtime.global_root().unwrap();
+        for name in ["first", "other", "αxyz"] {
+            buffer.clear();
+            buffer.push_str(name);
+            let value = runtime.string_rooted(name);
+            runtime
+                .set_named_property_rooted(global, &buffer, value)
+                .unwrap();
+        }
+        let fill = runtime.string_rooted("fill");
+        for i in 0..2048 {
+            runtime
+                .set_named_property_rooted(global, &format!("key{i}"), fill)
+                .unwrap();
+        }
+        runtime.collect(&program).unwrap();
+        for name in ["αxyz", "first", "other"] {
+            let key = runtime.string_rooted(name);
+            let value = runtime.get_property_rooted(global, key).unwrap();
+            assert_eq!(
+                runtime.string_text_rooted(value).unwrap().as_deref(),
+                Some(name)
+            );
+        }
+    }
+}
