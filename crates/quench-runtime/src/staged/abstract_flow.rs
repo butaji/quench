@@ -29,6 +29,8 @@ mod induction;
 mod propagation;
 mod operand_region;
 mod snapshots;
+mod offset;
+pub(super) use offset::IntegerArithmetic;
 mod discriminant;
 pub(super) use discriminant::PresentField;
 use propagation::{Building, Outgoing};
@@ -297,6 +299,11 @@ impl<'a> Flow<'a> {
                 self.context,
                 owner,
             );
+            if matches!(control, Some(AbstractControl::Branch(AbstractCond::Unknown)))
+                && let Some(taken) = self.offset_branch(pc, frame) {
+                frame.effect = Some(Effect::Branch(taken));
+                control = Some(AbstractControl::Branch(AbstractCond::of(taken)));
+            }
             if let Some(proof) = frame.present.take() {
                 frame.present = self.follow_read(pc, frame, proof);
             }

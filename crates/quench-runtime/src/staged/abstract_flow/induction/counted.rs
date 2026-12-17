@@ -345,16 +345,7 @@ impl Visits<'_> {
         if ins.op() == Op::JumpBinaryFalse && matches!(row.effect, Some(crate::staged::abstract_frame::Effect::Branch(false))) {
             return Some(())
         }
-        if ins.op() != Op::Binary { return None }
-        let Operation::Number(NumberOperation::Arithmetic(op)) =
-            Operation::<(), ()>::decode(ins, self.context)? else { return None };
-        for operand in [op.left, op.right] {
-            if let Some(reg) = operand.register_index() {
-                if !row.slots[reg.index()].ty.is_int32() { return None }
-            } else {
-                self.context.constant(usize::from(operand.constant_index()?))?.immediate()?.as_int()?;
-            }
-        }
+        crate::staged::abstract_flow::IntegerArithmetic::read(ins, row, self.context)?;
         Some(())
     }
 

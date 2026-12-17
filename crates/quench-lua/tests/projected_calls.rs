@@ -20,6 +20,26 @@ fn project(source: &str) -> Vec<Option<Solved>> {
     abstract_program::project(&mut stage, &program, context, (0, entry))
 }
 
+#[test]
+fn offset_comparisons_require_the_same_input_and_no_overflow() {
+    use quench_runtime::bytecode::Op;
+    for (inputs, test, taken) in [
+        ("local n = arg[1] and 5 or 3", "n + 1 > n", Some(false)),
+        ("local n = arg[1] and 5 or 3", "n <= n - 1", Some(true)),
+        ("local n = arg[1] and 5 or 3", "8 - n > n", None),
+        ("local n = arg[1] and 5 or 3 local m = arg[2] and 5 or 3", "m + 1 > n", None),
+        ("local n = arg[1] and 2147483647 or 2147483645", "n + 1 > n", None),
+    ] {
+        let source = format!("{inputs}\nif {test} then print(17) else print(29) end");
+        let program = compiler::compile_chunk(source.as_bytes(), "returns.lua").unwrap();
+        let pc = program.function(0).instructions().position(|i| i.op() == Op::JumpBinaryFalse).unwrap();
+        let bodies = project(&source);
+        let effect = bodies[0].as_ref().unwrap().before[pc].as_ref().unwrap().effect;
+        let actual = if let Some(Effect::Branch(b)) = effect { Some(b) } else { None };
+        assert_eq!(actual, taken, "{source}");
+    }
+}
+
 fn applied(bodies: &[Option<Solved>]) -> Vec<u16> {
     let rows = &bodies[0].as_ref().unwrap().before;
     let mut counts = Vec::new();
