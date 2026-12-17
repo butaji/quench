@@ -58,22 +58,21 @@ impl Region {
 /// the original transfer. Keep original PCs for proofs and induction.
 fn single_entry(blocks: &Blocks, pc: usize) -> bool {
     let entry = blocks.block_of[pc];
-    let (prefix, region) = blocks.targets.split_at(entry);
+    let prefix = blocks.successors().take(entry);
     prefix
-        .iter()
         .enumerate()
         .all(|(from, edges)| !edges.is_empty() && edges.iter().all(|&to| from < to && to <= entry))
-        && region.iter().flatten().all(|&to| to > entry)
+        && blocks.successors().skip(entry).flatten().all(|&to| to > entry)
 }
 
 /// A suffix with no operand readers may still supply the next iteration.
 /// At each cut, the least target of *all* suffix edges must stay on its
 /// side of the cut. This also admits loops entirely inside the suffix.
 fn closed_prefix(blocks: &Blocks, first_unused: usize) -> usize {
-    let mut end = blocks.targets.len();
+    let mut end = blocks.ranges.len();
     let mut least = end;
     for from in (first_unused..end).rev() {
-        for &to in &blocks.targets[from] {
+        for &to in blocks.targets(from) {
             least = least.min(to);
         }
         if least >= from {

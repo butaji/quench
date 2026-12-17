@@ -50,3 +50,22 @@ fn unproved_coercions_and_invalid_lengths_keep_the_exception_edge() {
         assert!(solved(&source, "f").exits.abrupt.is_some(), "{expression}");
     }
 }
+
+#[test]
+fn protected_predecessors_join_at_their_own_handler() {
+    use quench_facts::thrown::Binding;
+    let flow = solved(
+        "function f(x, y) {
+            if (x) throw 8;
+            try { if (y) throw 1; throw false; } catch (e) { if (x) return e; }
+            try { throw 2; } catch (e) { return e; }
+        }",
+        "f",
+    );
+    assert!(flow.exits.abrupt.is_some());
+    assert!(flow.exits.normal.is_some());
+    assert_eq!(flow.caught.len(), 2);
+    assert_ne!(flow.caught[0].0, flow.caught[1].0);
+    assert_eq!(flow.caught[0].1.binding(), Binding::Mixed);
+    assert_eq!(flow.caught[1].1.binding(), Binding::Number);
+}
