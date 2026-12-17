@@ -480,6 +480,16 @@ fn callee_writes_child_before_advancing_counter() {
             (&["run"], "1", "7\n"),
         ],
     );
+    check_scalar_images(
+        "call-copy-readback",
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_readback.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_readback.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_copy_readback.wat"),
+        &[
+            (&[], "0", "17\n"),
+            (&["run"], "1", "17\n"),
+        ],
+    );
 }
 
 #[cfg(feature = "jit")]
@@ -1027,6 +1037,27 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
              if x ~= nil and x.child ~= nil then n = x.child.value end
              print(n)".to_owned(),
             ["0", "9"],
+            false,
+        ),
+        (
+            "readback-overwrite.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_readback.lua")
+                .replace("add(v,17)", "add(v,17); local t=v.storage; t[v.last-1]=29"),
+            ["29", "29"],
+            false,
+        ),
+        (
+            "readback-early.js",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_readback.js")
+                .replace("v.storage[v.last]=elem;", "if(v.last===4)return; v.storage[v.last]=elem;"),
+            ["undefined", "17"],
+            false,
+        ),
+        (
+            "readback-payload.js",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_readback.js")
+                .replace("add(v,17)", "add(v,n+17)"),
+            ["20", "22"],
             false,
         ),
         (

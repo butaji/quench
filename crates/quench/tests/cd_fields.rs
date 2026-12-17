@@ -2740,3 +2740,45 @@ fn append_index_requires_a_preserved_argument_through_the_backedge() {
         assert_eq!(bounds == Some((4, 6)), preserved, "{statement} {bounds:?}");
     }
 }
+
+#[test]
+fn last_write_requires_an_uninterrupted_inverse_step() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program,
+        abstract_stage::Abstract, program_set::ProgramSet,
+    };
+
+    let js = include_str!("../../../quench-bench/primitives/cd/call_copy_readback.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/call_copy_readback.lua");
+    for (pattern, replacement, forwarded) in [
+        ("17", "31", true),
+        ("v.last-1", "v.last-2", false),
+        ("v.last+1", "v.last+2", false),
+        ("add(v,17)", "add(v,17); v.storage[v.last-1]=29", false),
+        ("add(v,17)", "add(v,17); v.storage=alloc(9)", false),
+    ] {
+        let mut stage = Abstract::default();
+        stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+        for (program, mut stage) in [
+            (Engine::specialize_module(&js.replace(pattern, replacement), "readback.mjs").unwrap(), stage),
+            (compiler::compile_chunk(lua.replace(pattern, replacement).as_bytes(), "readback.lua").unwrap(),
+                Abstract::bare_host(&LuaHost::new("readback.lua", Vec::new()), "_G")),
+        ] {
+            let set = ProgramSet::new(vec![&program]).unwrap();
+            let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+            let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+            let body = solved[0].as_ref().unwrap();
+            let (pc, _) = program.function(0).instructions().enumerate()
+                .filter(|(_, ins)| ins.op() == Op::GetIndex).last().unwrap();
+            let effect = body.before[pc].as_ref().unwrap().effect;
+            if forwarded {
+                assert!(matches!(effect, Some(Effect::Constant(v)) if v.as_int() == Some(31)), "{effect:?}");
+            } else {
+                assert!(!matches!(effect, Some(Effect::Constant(v)) if v.as_int() == Some(17)),
+                    "{replacement} {effect:?}");
+            }
+        }
+    }
+}
