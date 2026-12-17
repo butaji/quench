@@ -85,11 +85,6 @@ impl<T: Copy> AppendBuffer<T> {
         self.filled.get()
     }
 
-    /// The address and bytes of the buffer's storage.
-    pub(super) fn storage(&self) -> (usize, usize) {
-        (self.units.as_ptr() as usize, self.capacity_bytes())
-    }
-
     fn capacity_bytes(&self) -> usize {
         self.capacity * size_of::<T>()
     }

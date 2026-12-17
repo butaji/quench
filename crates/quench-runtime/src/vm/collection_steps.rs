@@ -88,8 +88,7 @@ impl Vm {
         source: Value,
         position: usize,
     ) -> Option<(IteratorItem, usize)> {
-        let text = self.heap.string(source)?;
-        let units = text.units();
+        let units = self.heap.string_units(source)?;
         if position >= units.len() {
             return None;
         }

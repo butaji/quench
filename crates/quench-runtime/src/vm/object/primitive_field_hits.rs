@@ -45,7 +45,7 @@ impl Vm {
         if atom == self.atom.length {
             return self.string_length_value(object);
         }
-        self.heap.string(object)?;
+        self.heap.string_units(object)?;
         if !self.string_field_site_cacheable(p, atom) {
             return None;
         }
