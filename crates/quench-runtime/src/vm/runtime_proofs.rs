@@ -3,6 +3,9 @@
 use quench_rows::SlotIndex;
 use crate::vm::cache_dependents::HeldCache;
 use super::*;
+use super::lazy_table::LazyEntries;
+
+type ConstructorProofs<T> = LazyEntries<Option<T>, INSTANCEOF_CONSTRUCTOR_LAYOUTS>;
 use quench_edge::ShapeId;
 
 /// Proved facts about intrinsics and prototype chains, each retired when what it read changes.
@@ -33,26 +36,26 @@ pub struct RuntimeProofs {
     /// data `prototype` at the paired slot, direct-mapped by shape; derived from shapes, so
     /// field-cache invalidation clears them.
     pub(super) instanceof_constructor_layouts:
-        [Option<(ShapeId, SlotIndex)>; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
+        ConstructorProofs<(ShapeId, SlotIndex)>,
     /// What `key in object` answered of receiver shapes and keys (`in_presence`), direct-mapped; derived from
     /// shapes, so field-cache invalidation clears it.
-    pub(super) in_presences: std::rc::Rc<std::cell::RefCell<in_presence::InPresenceTable>>,
+    pub(super) in_presences: in_presence::InPresenceTable,
     /// Constructor prototypes (a subclass's parent constructor, `%TypedArray%`) proved to
     /// inherit the native `@@hasInstance` (`Vm::inherits_native_has_instance`): each with the
     /// depth of the chain its proof read, held on that chain (`Vm::hold_chain`). The proof marks
     /// every link of the chain a prototype, so a change to one, or its death, empties it.
     /// Direct-mapped by the holder.
     pub(super) instanceof_inheriting_holders:
-        [Option<(Value, u8, HeldCache<()>)>; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
+        ConstructorProofs<(Value, u8, HeldCache<()>)>,
     /// Holders proved to hold the native `Function.prototype[@@hasInstance]` as their own writable or
     /// configurable data property (`Vm::remember_own_holder`), each held on its values, so a write to
     /// any of them empties the proof. Direct-mapped by the holder.
     pub(super) instanceof_own_holders:
-        [Option<(Value, HeldCache<()>)>; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
+        ConstructorProofs<(Value, HeldCache<()>)>,
     /// Per constructor, direct-mapped by its value, the link of its `prototype` object, held on
     /// the constructor's values and on the chain it inherits `@@hasInstance` through
     /// (`Vm::proved_instanceof`).
-    pub(super) instanceof: [Option<(Value, HeldCache<crate::heap::ProtoLink>)>; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
+    pub(super) instanceof: ConstructorProofs<(Value, HeldCache<crate::heap::ProtoLink>)>,
     /// An object verified to hold the native `Function.prototype[@@hasInstance]` as a
     /// non-writable, non-configurable data property, which it then holds for its lifetime;
     /// rooted so the identity stays meaningful. `Value::NULL` when none.
@@ -76,11 +79,11 @@ impl RuntimeProofs {
             iterator_absence: Default::default(),
             then_absence: None,
             promise_species: Default::default(),
-            instanceof_constructor_layouts: [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
-            in_presences: std::rc::Rc::new(std::cell::RefCell::new(std::array::from_fn(|_| None))),
-            instanceof_inheriting_holders: std::array::from_fn(|_| None),
-            instanceof_own_holders: std::array::from_fn(|_| None),
-            instanceof:std::array::from_fn(|_| None),
+            instanceof_constructor_layouts: Default::default(),
+            in_presences: Default::default(),
+            instanceof_inheriting_holders: Default::default(),
+            instanceof_own_holders: Default::default(),
+            instanceof: Default::default(),
             instanceof_has_instance_holder: Value::NULL,
             instanceof_has_instance_link: crate::heap::ProtoLink::NULL,
         }

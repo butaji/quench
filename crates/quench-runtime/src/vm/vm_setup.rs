@@ -188,11 +188,11 @@ impl Vm {
 
     fn discard_program_tables(&mut self) {
         self.programs.discard_programs();
-        self.proof.instanceof_constructor_layouts = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
-        self.proof.instanceof_inheriting_holders = std::array::from_fn(|_| None);
-        self.proof.instanceof_own_holders = std::array::from_fn(|_| None);
-        self.proof.instanceof = std::array::from_fn(|_| None);
-        *self.proof.in_presences.borrow_mut() = std::array::from_fn(|_| None);
+        self.proof.instanceof_constructor_layouts.clear();
+        self.proof.instanceof_inheriting_holders.clear();
+        self.proof.instanceof_own_holders.clear();
+        self.proof.instanceof.clear();
+        self.proof.in_presences.clear();
         self.shape.closure = Default::default();
         self.call.closure_templates.clear();
         self.shape.iterator_result_header = None;

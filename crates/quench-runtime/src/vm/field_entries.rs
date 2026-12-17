@@ -278,7 +278,7 @@ impl FieldFactTables {
     pub(in crate::vm) fn new() -> Self {
         Self {
             add_sets: Vec::new(),
-            keyed_adds: lazy_table::LazyEntries::new(FieldAddCache::EMPTY),
+            keyed_adds: Default::default(),
             accessors: Vec::new(),
             inherited: Vec::new(),
         }

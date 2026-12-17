@@ -10,6 +10,11 @@
 //! valgrind --tool=lackey --trace-mem=yes "$q" --no-jit "$guest" 0 1 2>&1 >guest.out | startup_demand "$q"
 //! Phase instruction counts cover the entire process and repeat across its LOAD segments.
 //! Distinct bytes and page coverage of the image are not simultaneous residency or peak RSS.
+//! `startup_demand "$q" --twins lua.trace js.trace wasm.trace` partitions
+//! executed bytes on each page by the exact set of guests that executed them.
+//! Capture three complete traces from the same binary, with guest stdout separate.
+#[path = "startup_demand/twins.rs"]
+mod twins;
 use std::{
     collections::BTreeMap,
     env,
@@ -170,6 +175,16 @@ fn main() {
         .collect();
     let mut markers = boundaries(&binary);
     assert!(markers.values().any(|&s| s == "cli"), "missing main symbol");
+    if let [mode, paths @ ..] = omit.as_slice()
+        && mode == "--twins"
+    {
+        return twins::report(
+            &segments,
+            &markers,
+            page,
+            paths.try_into().expect("expected Lua, JS and Wasm traces"),
+        );
+    }
     println!(
         "phase,phase_instructions,segment_start,segment,distinct_bytes,page_bytes,new_bytes,new_page_bytes,cumulative_bytes,cumulative_page_bytes"
     );
