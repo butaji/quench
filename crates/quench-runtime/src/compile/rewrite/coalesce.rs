@@ -168,5 +168,19 @@ fn distant_producer(
     {
         return None;
     }
+    // A call can publish its argument and return it through another
+    // object. Keep the allocation's local as a witness when the copy
+    // would move it across a call into a reusable argument register.
+    if instruction.op().traits().has(Traits::ALLOCATES)
+        && function.code.get(target + 1).is_some_and(|next| {
+            next.op().control_flow_layout() == ControlFlowLayout::Call
+                && analysis.transfers[target + 1].0 & register_bit(destination) != 0
+        })
+        && function.code[producer + 1..target]
+            .iter()
+            .any(|ins| ins.op().control_flow_layout() == ControlFlowLayout::Call)
+    {
+        return None;
+    }
     Some(producer)
 }

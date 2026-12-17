@@ -779,8 +779,8 @@ struct Append {
 }
 
 impl Append {
-    fn seed(&mut self, calls: &super::Calls, stage: &mut Abstract, context: super::DecodeContext<'_>,
-        code: &[WideInstruction], rows: &[Option<Snapshot>], receiver: Register) -> Option<(usize, Register)> {
+    fn seed<'a>(&mut self, calls: &'a super::Calls, stage: &mut Abstract, context: super::DecodeContext<'_>,
+        code: &[WideInstruction], rows: &'a [Option<Snapshot>], receiver: Register) -> Option<super::Initializer<'a>> {
         let Self { parent, field, key: expected, mut prefix, mut pc, mut window, mut value } = *self;
         if prefix == PrefixProof::Unknown { return None }
         let make = code[..pc].iter().rposition(|i| i.written_registers().any(|r| r == receiver))?;
@@ -796,15 +796,13 @@ impl Append {
                 || proof == PrefixProof::Unknown { return None }
             (pc, window, prefix, value) = (at, args, proof, payload);
         }
-        if !matches!(code[make].op(), Op::MakeObject2 | Op::MakeObjectLiteral)
-            || rows[make].as_ref()?.effect.is_some()
-            || views::single(stage, rows[make+1].as_ref()?.slots[receiver.index()])? != parent
-            || !(make+1..pc).all(|at| code[at].op() == Op::MakeClosure
+        let init = super::Initializer::reaching(calls, stage, make, code[make], rows[make].as_ref()?,
+            rows[make+1].as_ref()?, receiver, parent)?;
+        if !(make+1..pc).all(|at| code[at].op() == Op::MakeClosure
                 || rows[at].as_ref().is_some_and(|r| Store::preserves_argument(receiver, stage, code[at], r)))
         { return None }
-        let input = Store::unique_input(stage, parent, expected)?;
         (self.pc, self.window, self.value, self.prefix) = (pc, window, value, prefix);
-        Some((make, input))
+        Some(init)
     }
 
     fn payload(self, stage: &Abstract, context: super::DecodeContext<'_>,
@@ -879,8 +877,9 @@ impl super::Calls {
         }
         let mut write = self.append_at(stage, context, code, rows, before.len(), receiver, site)?;
         if write.field != atom { return None }
-        let (make, input) = write.seed(self, stage, context, code, rows, receiver)?;
-        if super::super::fresh::exact_int(rows[make].as_ref()?.slots[input.index()])?.as_int()? != key { return None }
+        let init = write.seed(self, stage, context, code, rows, receiver)?;
+        let input = init.field(stage, site, write.key)?;
+        if super::super::fresh::exact_int(input)?.as_int()? != key { return None }
         let (slot, effect @ Effect::Alias(_)) = write.payload(stage, context, code, rows)? else { return None };
         Some((slot, effect))
     }
@@ -956,19 +955,20 @@ impl super::Calls {
             // the initial field before the first advance.
             if offset.defined_register()? == child
                 || read.operand_c().register_index()? != offset.defined_register()? { return None }
-            let (make, input) = write.seed(self, stage, context, code, rows, receiver)?;
+            let init = write.seed(self, stage, context, code, rows, receiver)?;
             let index = offset.defined_register()?;
             // A literal denotes its exact integer at both uses. A computed
             // key instead needs the same surviving operands. Neither proof
             // follows from two overlapping ranges.
             match offset.op() {
                 Op::LoadConst if rows[at + 1].as_ref()?.effect.is_none() => {
-                    let exact = |pc: usize, reg: Register| {
-                        super::super::fresh::exact_int(rows[pc].as_ref()?.slots[reg.index()])?.as_int()
-                    };
-                    if exact(make, input)? != exact(at + 2, index)? { return None }
+                    let input = init.field(stage, site, expected)?;
+                    let exact = super::super::fresh::exact_int;
+                    if exact(input)?.as_int()? != exact(rows[at+2].as_ref()?.slots[index.index()])?.as_int()? { return None }
                 }
                 Op::Binary => {
+                    let super::Initializer::Local(make, _) = init else { return None };
+                    let input = Store::unique_input(stage, site, expected)?;
                     let sum = |before, reg| super::super::ExactSum::preserved(context, &code[..at+2], rows, before, reg);
                     if sum(make, input)? != sum(at+2, index)? { return None }
                 }
