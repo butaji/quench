@@ -16,7 +16,9 @@ impl Reaching {
         // A nested read can select the original child before a later
         // replacement widens its fields through a cycle. Keep the joined
         // receiver for indexed writes and their lifetime checks.
-        if start + 1 == pc && matches!(make.op(), Op::MakeObject2 | Op::MakeObjectLiteral)
+        let adjacent = start + 1 == pc || (start + 2 == pc && code[start + 1].op() == Op::JumpBinaryFalse
+            && matches!(rows[start + 1].as_ref()?.effect, Some(Effect::Branch(false))));
+        if adjacent && matches!(make.op(), Op::MakeObject2 | Op::MakeObjectLiteral)
             && code.get(pc + 1).is_some_and(|read| read.op() == Op::GetField && read.register_b() == dst)
             && let Some((store, _)) = Store::literal_child(stage, start, make, rows[start].as_ref()?, row)
             && store.matches(stage, code[pc], row).is_some() {

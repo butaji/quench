@@ -65,6 +65,15 @@ impl Flow<'_> {
         if self.code[pc].op() != crate::bytecode::Op::GetField || self.stage.get_mut().escaped() {
             return;
         }
+        let previous;
+        let reaching = if pc >= 2 && self.blocks.leaders.contains(pc)
+            && pc - 2 >= self.entry.at.1 as usize
+            && self.blocks.block_of[pc - 2] == self.blocks.block_of[pc - 1]
+            && self.code[pc - 1].op() == crate::bytecode::Op::JumpBinaryFalse
+            && super::linear(self.blocks, self.code, &self.before, pc) {
+            previous = Reaching::new(pc - 2);
+            &previous
+        } else { reaching };
         let value = reaching
             .initial(
                 self.stage.get_mut(),

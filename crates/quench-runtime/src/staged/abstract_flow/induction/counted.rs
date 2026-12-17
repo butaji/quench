@@ -241,6 +241,16 @@ struct Sweep {
 }
 
 impl Visits<'_> {
+    /// A syntactic join after an untaken jump can still belong to the
+    /// same straight-line path. Stop at any loop or competing predecessor.
+    fn path_start(&self, pc: usize) -> usize {
+        let mut start = self.blocks.ranges[self.blocks.block_of[pc]].start;
+        while start > 0 && crate::staged::abstract_flow::linear(self.blocks, self.code, self.before, start) {
+            start = self.blocks.ranges[self.blocks.block_of[start - 1]].start;
+        }
+        start
+    }
+
     #[cold]
     fn fill(&self, stage: &Abstract, pc: usize) -> Option<Forward> {
         use crate::bytecode::Op;
@@ -257,6 +267,7 @@ impl Visits<'_> {
                 }
             }
         }
+        let exit = self.path_start(pc);
         // Walk the observed identity back through assignments. A
         // replacement may move into the old buffer's register at exit.
         let mut origin = receiver;
@@ -331,6 +342,9 @@ impl Visits<'_> {
         if Store::preserves(receiver, stage, ins, row) { return Some(()) }
         if ins.written_registers().any(|reg| reg == receiver) { return None }
         if ins.op() == Op::MakeObjectLiteral { return Some(()) }
+        if ins.op() == Op::JumpBinaryFalse && matches!(row.effect, Some(crate::staged::abstract_frame::Effect::Branch(false))) {
+            return Some(())
+        }
         if ins.op() != Op::Binary { return None }
         let Operation::Number(NumberOperation::Arithmetic(op)) =
             Operation::<(), ()>::decode(ins, self.context)? else { return None };
@@ -363,7 +377,7 @@ impl Visits<'_> {
         let read = self.code[pass.head];
         use crate::bytecode::Op;
         let mut receiver = read.register_b();
-        let exit = self.blocks.ranges[self.blocks.block_of[pass.entry]].start;
+        let exit = self.path_start(pass.entry);
         let mut start = exit;
         let mut owner = None;
         let mut child = None;
