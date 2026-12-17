@@ -2,7 +2,7 @@
 
 use crate::heap::Heap;
 use crate::read::{print, read};
-use crate::residual::exec::{Flow, State};
+use crate::residual::exec::{Exit, State};
 use crate::residual::{Leaves, compile_program, run_main};
 use crate::term::Store;
 
@@ -18,8 +18,11 @@ fn run_both(src: &str) -> (String, String, usize) {
         let program = compile_program(&store, &mut heap, t, native, Leaves::Inline).expect("the residual prints");
         let mut state = State::new(heap);
         let value = match run_main(&program, &mut state) {
-            Ok(v) | Err(Flow::Abort(v)) => v,
-            Err(_) => panic!("the residual faults"),
+            Ok(v) => v,
+            Err(flow) => match *flow {
+                Exit::Abort(v) => v,
+                _ => panic!("the residual faults"),
+            },
         };
         let term = state.heap.to_term(value, &mut store);
         results.push(print(&store, term));

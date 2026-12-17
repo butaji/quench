@@ -3,13 +3,13 @@
 //! The residual is `(do (define f (fn params body)) ... main)`. Variables resolve to slots at
 //! print time; quoted constants become words once; kernel rows are called through their word
 //! body; residual functions are called by index; a lifted `fn` captures the slots its body
-//! names. A call in tail position becomes a [`Flow::Tail`] for the caller's trampoline.
+//! names. A call in tail position becomes a [`Exit::Tail`] for the caller's trampoline.
 
 use rustc_hash::FxHashMap;
 
 use crate::heap::Heap;
 use crate::kernel;
-use crate::residual::exec::{Args, Callee, Flow, Func, Node, Operand, Program, State, Step, invoke, push_args};
+use crate::residual::exec::{Args, Callee, Exit, Func, Node, Operand, Program, State, Step, invoke, push_args};
 use crate::residual::row::row_node;
 use crate::repr::word::Boxed;
 use crate::term::{NodeRef, Store, Sym, T};
@@ -311,8 +311,11 @@ impl Printer<'_> {
     fn reset(&mut self, sc: &mut Scope, body: T) -> Printed {
         let body = self.expr(sc, body, false)?;
         Ok(Box::new(move |prog, st, base| match body(prog, st, base) {
-            Err(Flow::Abort(v)) => Ok(v),
-            other => other,
+            Err(flow) => match *flow {
+                Exit::Abort(v) => Ok(v),
+                exit => Err(Box::new(exit)),
+            },
+            ok => ok,
         }))
     }
 
@@ -321,7 +324,7 @@ impl Printer<'_> {
             return Err("a shift that resumes its continuation is not printed yet".into());
         }
         let body = self.expr(sc, body, false)?;
-        Ok(Box::new(move |prog, st, base| Err(Flow::Abort(body(prog, st, base)?))))
+        Ok(Box::new(move |prog, st, base| Err(Box::new(Exit::Abort(body(prog, st, base)?)))))
     }
 }
 
@@ -467,7 +470,7 @@ fn call_once(target: &Target, args: &[Operand], tail: bool, prog: &Program, st: 
     let start = push_args(prog, st, base, args)?;
     if tail {
         let values: Args = st.stack.drain(start..).collect();
-        Err(Flow::Tail(callee, values))
+        Err(Box::new(Exit::Tail(callee, values)))
     } else {
         invoke(prog, st, callee, start)
     }

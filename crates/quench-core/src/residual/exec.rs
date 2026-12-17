@@ -8,7 +8,7 @@
 //! argument as it is computed (`push_args`), and a row pushes its earlier arguments only when a
 //! later one may call (`row_node`). A node that holds a value across no call (a branch's test, a
 //! `let` before its store) needs no root. A tail call's arguments leave the stack only between the
-//! callee's return and the trampoline's next entry, where no collection can run; `Flow::Tail`
+//! callee's return and the trampoline's next entry, where no collection can run; `Exit::Tail`
 //! carries them.
 
 use smallvec::SmallVec;
@@ -23,10 +23,19 @@ pub type Args = SmallVec<[Boxed; 6]>;
 
 /// Why a node did not produce a value: a fault, an abort to the nearest `reset`, or a call in
 /// tail position for the enclosing trampoline to make.
-pub enum Flow {
+pub enum Exit {
     Fault(Fault<Boxed>),
     Abort(Boxed),
     Tail(Callee, Args),
+}
+
+/// A node's exit other than a value. Boxed, so a [`Step`] is two words and returns in registers
+/// (a node is called once per evaluated expression; an exit is rare, a tail call aside).
+pub type Flow = Box<Exit>;
+
+/// The exit of a fault.
+pub fn fault(f: Fault<Boxed>) -> Flow {
+    Box::new(Exit::Fault(f))
 }
 
 #[derive(Clone, Copy)]
@@ -167,11 +176,14 @@ fn trampoline(prog: &Program, st: &mut State, mut callee: Callee, start: usize) 
         let result = (prog.funcs[func as usize].body)(prog, st, start);
         st.stack.truncate(start);
         match result {
-            Err(Flow::Tail(next, next_args)) => {
-                st.stack.extend(next_args);
-                callee = next;
-            }
-            other => return other,
+            Err(flow) => match *flow {
+                Exit::Tail(next, next_args) => {
+                    st.stack.extend(next_args);
+                    callee = next;
+                }
+                exit => return Err(Box::new(exit)),
+            },
+            ok => return ok,
         }
     }
 }
@@ -182,7 +194,7 @@ fn enter(prog: &Program, st: &mut State, callee: Callee, start: usize) -> Result
         Callee::Func(f) => (f, None),
         Callee::Value(v) => match v.shape() {
             Shape::Func(c) => (st.heap.closure(c).func, Some(c)),
-            _ => return Err(Flow::Fault(Fault::NotCallable(v))),
+            _ => return Err(fault(Fault::NotCallable(v))),
         },
     };
     let f = &prog.funcs[func as usize];
@@ -191,7 +203,7 @@ fn enter(prog: &Program, st: &mut State, callee: Callee, start: usize) -> Result
         let list = st.heap.list(&all);
         st.stack.push(list);
     } else if st.stack.len() - start != f.params {
-        return Err(Flow::Fault(Fault::Arity("closure")));
+        return Err(fault(Fault::Arity("closure")));
     }
     if let Some(c) = closure {
         st.stack.extend_from_slice(&st.heap.closure(c).captured);

@@ -5,7 +5,7 @@
 
 use crate::heap::{FALSE_SYM, Heap, TRUE_SYM};
 use crate::kernel::{Fault, WordFn};
-use crate::residual::exec::{Args, Flow, Node, Operand, State, push_args};
+use crate::residual::exec::{Args, Flow, Node, Operand, State, fault, push_args};
 use crate::repr::word::{Boxed, Shape};
 use crate::rows;
 
@@ -95,7 +95,7 @@ fn binary_node(op: Binary, word: WordFn, a: Operand, b: Operand) -> Node {
         let y = b.get(prog, st, base)?;
         match binary(op, x, y) {
             Some(v) => Ok(v),
-            None => word(&mut st.heap, &[x, y]).map_err(Flow::Fault),
+            None => word(&mut st.heap, &[x, y]).map_err(fault),
         }
     })
 }
@@ -113,7 +113,7 @@ where
     let [a] = <[Operand; UNARY]>::try_from(args)?;
     Ok(Box::new(move |prog, st, base| {
         let x = a.get(prog, st, base)?;
-        f(&mut st.heap, &[x]).map_err(Flow::Fault)
+        f(&mut st.heap, &[x]).map_err(fault)
     }))
 }
 
@@ -125,7 +125,7 @@ where
     let [a, b] = <[Operand; BINARY]>::try_from(args)?;
     Ok(Box::new(move |prog, st, base| {
         let (x, y) = (a.get(prog, st, base)?, b.get(prog, st, base)?);
-        f(&mut st.heap, &[x, y]).map_err(Flow::Fault)
+        f(&mut st.heap, &[x, y]).map_err(fault)
     }))
 }
 
@@ -137,7 +137,7 @@ where
     let [a, b, c] = <[Operand; TERNARY]>::try_from(args)?;
     Ok(Box::new(move |prog, st, base| {
         let (x, y, z) = (a.get(prog, st, base)?, b.get(prog, st, base)?, c.get(prog, st, base)?);
-        f(&mut st.heap, &[x, y, z]).map_err(Flow::Fault)
+        f(&mut st.heap, &[x, y, z]).map_err(fault)
     }))
 }
 
@@ -188,15 +188,15 @@ fn plain_row(word: WordFn, args: Vec<Operand>) -> Node {
     match (it.next(), it.next(), it.next()) {
         (Some(a), None, _) => Box::new(move |prog, st, base| {
             let x = a.get(prog, st, base)?;
-            word(&mut st.heap, &[x]).map_err(Flow::Fault)
+            word(&mut st.heap, &[x]).map_err(fault)
         }),
         (Some(a), Some(b), None) => Box::new(move |prog, st, base| {
             let (x, y) = (a.get(prog, st, base)?, b.get(prog, st, base)?);
-            word(&mut st.heap, &[x, y]).map_err(Flow::Fault)
+            word(&mut st.heap, &[x, y]).map_err(fault)
         }),
         (Some(a), Some(b), Some(c)) if it.len() == 0 => Box::new(move |prog, st, base| {
             let (x, y, z) = (a.get(prog, st, base)?, b.get(prog, st, base)?, c.get(prog, st, base)?);
-            word(&mut st.heap, &[x, y, z]).map_err(Flow::Fault)
+            word(&mut st.heap, &[x, y, z]).map_err(fault)
         }),
         (first, second, third) => {
             let args: Vec<Operand> = [first, second, third].into_iter().flatten().chain(it).collect();
@@ -211,11 +211,11 @@ fn many_row(word: WordFn, args: Vec<Operand>) -> Node {
         for a in &args {
             values.push(a.get(prog, st, base)?);
         }
-        word(&mut st.heap, &values).map_err(Flow::Fault)
+        word(&mut st.heap, &values).map_err(fault)
     })
 }
 
 fn call_row(word: WordFn, st: &mut State, start: usize) -> Result<Boxed, Flow> {
     let State { heap, stack, .. } = st;
-    word(heap, &stack[start..]).map_err(Flow::Fault)
+    word(heap, &stack[start..]).map_err(fault)
 }
