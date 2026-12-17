@@ -972,6 +972,32 @@ fn float_literals_preserve_subtype_across_join() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn capacity_guard_requires_the_same_unmodified_child() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guard-mutations");
+    std::fs::create_dir_all(&root).unwrap();
+    let source = include_str!("../../../quench-bench/primitives/cd/guard_order.lua");
+    let insert = |body: &str| source.replace("then return", &format!("then {body} return"));
+    check_source_images(&root, [
+        ("reverse.lua", source.replace("v.storage.n < v.last", "v.last > v.storage.n"), ["24", "26"], true),
+        ("replace.lua", insert("v.storage = alloc(16);"), ["24", "32"], true),
+        ("alias.lua", insert("local a = v.storage; a.n = 17;"), ["24", "34"], false),
+    ]);
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn capacity_guard_keeps_the_left_operand_bound() {
+    check_scalar_images(
+        "guard-order",
+        include_bytes!("../../../quench-bench/primitives/cd/guard_order.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/guard_order.lua"),
+        include_str!("../../../quench-bench/primitives/cd/guard_order.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn last_element_store_preserves_earlier_literal_slots() {
     check_scalar_images(
         "literal-update",
