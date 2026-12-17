@@ -3,13 +3,13 @@
 use super::*;
 
 impl Vm {
-    pub(super) fn install_sync_disposable_stack(
+    pub(in crate::vm) fn install_sync_disposable_stack(
         &mut self,
         p: &ResidualProgram,
         global: Value,
         object_prototype: Value,
         disposable_stack: Value,
-    ) -> Result<(), JsError> {
+    ) -> Result<Value, JsError> {
         let constructor = disposable_stack;
         let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
@@ -19,7 +19,7 @@ impl Vm {
         self.set_frozen_prototype(constructor, prototype)?;
         self.set_builtin_function_name(constructor, "DisposableStack")?;
         self.set_builtin_value_named(global, "DisposableStack", constructor)?;
-        Ok(())
+        Ok(prototype)
     }
 
     fn install_sync_disposable_stack_methods(
@@ -39,13 +39,11 @@ impl Vm {
             self.set_builtin_named(p, prototype, name, native)?;
         }
         self.install_dispose_method(
-            p,
             prototype,
             WellKnownSymbol::Dispose,
             Native::DisposableStackDispose,
         )?;
         self.install_dispose_method(
-            p,
             prototype,
             WellKnownSymbol::AsyncDispose,
             Native::DisposableStackDisposeAsync,
@@ -67,37 +65,35 @@ impl Vm {
 
     fn install_dispose_method(
         &mut self,
-        p: &ResidualProgram,
         prototype: Value,
         well_known: WellKnownSymbol,
         native: Native,
     ) -> Result<(), JsError> {
         if let Some(symbol) = self.well_known_symbols.get(well_known) {
             let method = self.native_value(native);
-            self.set_index(p, prototype, symbol, method)?;
-            self.set_property_attributes(
+            self.set_key_with_attributes(
                 prototype,
                 PropertyKey::symbol(symbol),
+                method,
                 PropertyAttributes::BUILTIN,
-            );
+            )?;
         }
         Ok(())
     }
 
-    pub(super) fn install_async_disposable_stack(
+    pub(in crate::vm) fn install_async_disposable_stack(
         &mut self,
         p: &ResidualProgram,
         global: Value,
         object_prototype: Value,
         async_disposable_stack: Value,
-    ) -> Result<(), JsError> {
+    ) -> Result<Value, JsError> {
         let constructor = async_disposable_stack;
         let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_async_disposable_stack_methods(p, prototype)?;
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.install_builtin_to_string_tag(prototype, "AsyncDisposableStack")?;
         self.install_dispose_method(
-            p,
             prototype,
             WellKnownSymbol::AsyncDispose,
             Native::AsyncDisposableStackDisposeAsync,
@@ -105,7 +101,8 @@ impl Vm {
         self.install_native_getter(prototype, "disposed", Native::AsyncDisposableStackDisposed, None)?;
         self.set_frozen_prototype(constructor, prototype)?;
         self.set_builtin_function_name(constructor, "AsyncDisposableStack")?;
-        self.set_builtin_value_named(global, "AsyncDisposableStack", constructor)
+        self.set_builtin_value_named(global, "AsyncDisposableStack", constructor)?;
+        Ok(prototype)
     }
 
     fn install_async_disposable_stack_methods(

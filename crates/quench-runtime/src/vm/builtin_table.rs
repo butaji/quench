@@ -251,7 +251,7 @@ fn install_promise(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError
 }
 
 fn install_shadow_realm(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError> {
-    vm.install_shadow_realm(program)
+    super::builtins::constructors::SHADOW.publish(vm, program)
 }
 
 /// The installers the generated catalog names when its program reaches a family: naming one
@@ -298,9 +298,6 @@ impl Vm {
                 self.proto.regexp,
                 self.realm.globals,
             )?;
-        }
-        if self.builtins.shadow_realm.is_some() {
-            self.install_shadow_realm_tag(self.proto.shadow_realm)?;
         }
         Ok(())
     }

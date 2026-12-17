@@ -265,7 +265,7 @@ natives! {
     /// Initializers of the lazily installed namespaces and groups (`install_lazy_builtin_namespace`).
     AtomicsInitialize: unshared, WebAssemblyInitialize: unshared, IntlInitialize: unshared, ReflectInitialize: unshared,
     JsonInitialize: unshared,
-    ProxyInitialize: unshared, WeakConstructorInitialize: unshared, FinalizationRegistryInitialize: unshared,
+    ProxyInitialize: unshared, LazyConstructorInitialize: unshared, FinalizationRegistryInitialize: unshared,
     DataViewInitialize: unshared, DateInitialize: unshared,
     /// The typed array kind its first argument names, but Uint8Array (`install_lazy_typed_array_kinds`).
     TypedArrayKindInitialize: unshared,

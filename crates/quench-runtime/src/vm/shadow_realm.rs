@@ -6,21 +6,6 @@ mod imports;
 mod wrapped_functions;
 
 impl Vm {
-    pub(super) fn install_shadow_realm(
-        &mut self,
-        program: &ResidualProgram,
-    ) -> Result<(), JsError> {
-        let constructor = self.native_value(Native::ShadowRealm);
-        self.proto.shadow_realm = self.install_shadow_realm_for_realm(
-            program,
-            self.realm.globals,
-            constructor,
-            self.proto.object,
-        )?;
-        self.install_shadow_realm_tag(self.proto.shadow_realm)?;
-        self.global(program, "ShadowRealm", constructor)
-    }
-
     pub(super) fn install_shadow_realm_for_realm(
         &mut self,
         _program: &ResidualProgram,
@@ -30,13 +15,11 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_shadow_realm_methods(prototype, global)?;
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
+        self.link_frozen_constructor(constructor, prototype)?;
         self.set_builtin_function_name(constructor, "ShadowRealm")?;
         self.set_builtin_function_length(constructor, 0.0)?;
         self.set_builtin_value_named(global, "ShadowRealm", constructor)?;
-        self.set_shadow_realm_link_attributes(prototype, constructor);
-        self.install_shadow_realm_tag(prototype)?;
+        self.install_builtin_to_string_tag(prototype, "ShadowRealm")?;
         Ok(prototype)
     }
 
@@ -58,36 +41,6 @@ impl Vm {
             self.set_builtin_function_length(method, length)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
-        Ok(())
-    }
-
-    /// The attributes of the link between ShadowRealm's `prototype` and its `constructor`.
-    fn set_shadow_realm_link_attributes(&mut self, prototype: Value, constructor: Value) {
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
-        let constructor_atom = self.atom.runtime.constructor;
-        self.set_property_attributes(
-            prototype,
-            PropertyKey::string(constructor_atom),
-            PropertyAttributes::BUILTIN,
-        );
-    }
-
-    pub(super) fn install_shadow_realm_tag(&mut self, prototype: Value) -> Result<(), JsError> {
-        let Some(tag) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) else {
-            return Ok(());
-        };
-        let value = self.heap.alloc_string("ShadowRealm".into());
-        self.set_key_with_attributes(
-            prototype,
-            PropertyKey::symbol(tag),
-            value,
-            PropertyAttributes::READ_ONLY,
-        )?;
         Ok(())
     }
 
