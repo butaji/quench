@@ -5,6 +5,7 @@ mod cli_layout;
 mod link_layout;
 
 fn main() {
+    cli_layout::project_if_requested();
     println!("cargo::rerun-if-changed=build.rs");
     cli_layout::link::<true>("quench-lua", cli_layout::BinaryInputs::default());
 }

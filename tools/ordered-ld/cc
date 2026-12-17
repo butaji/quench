@@ -8,10 +8,16 @@
 # find. Try the last resolution for this output, then resolve again from the actual symbols.
 # A changed resolution needs one corrective link. Unordered links go straight to cc.
 set -euo pipefail
-args=() order="" output="" previous="" has_fuse_ld=0
+args=() data="" order="" output="" previous="" has_fuse_ld=0
 for argument in "$@"; do
     case $argument in
         -Wl,--symbol-ordering-file=*) order=${argument#-Wl,--symbol-ordering-file=} ;;
+        -Wl,-T,*/quench/link/x86_64-linux.ld)
+            if [[ -x ${QUENCH_LAYOUT_PROJECTOR:-} && -z $data ]]; then
+                data=${argument#-Wl,-T,}
+            else
+                args+=("$argument")
+            fi ;;
         *) args+=("$argument") ;;
     esac
     case $argument in
@@ -46,14 +52,19 @@ ordering=()
 if [[ -f "$resolved" && -s "$resolved" ]]; then
     ordering=("-Wl,--symbol-ordering-file=$resolved" -Wl,--no-warn-symbol-ordering)
 fi
-cc "${args[@]}" "${ordering[@]}"
-candidate=$(mktemp "$resolved.XXXXXXXX")
-trap 'rm -f -- "$candidate"' EXIT
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/layout-symbols.sh"
+candidate=$(mktemp "$resolved.XXXXXXXX")
+trap 'rm -f -- "$candidate" "$candidate.ld"' EXIT
+if [[ -n $data ]]; then
+    layout_project "$data" "${args[@]}" >"$candidate.ld"
+    args+=("-Wl,-T,$candidate.ld")
+else
+    cc "${args[@]}" "${ordering[@]}"
+fi
 layout_resolve "$output" "$order" >"$candidate"
-if cmp -s "$candidate" "$resolved"; then
+if ! cmp -s "$candidate" "$resolved"; then
+    mv -f -- "$candidate" "$resolved"
+elif [[ -z $data ]]; then
     exit 0
 fi
-mv -f -- "$candidate" "$resolved"
-trap - EXIT
-exec cc "${args[@]}" "-Wl,--symbol-ordering-file=$resolved" -Wl,--no-warn-symbol-ordering
+cc "${args[@]}" "-Wl,--symbol-ordering-file=$resolved" -Wl,--no-warn-symbol-ordering

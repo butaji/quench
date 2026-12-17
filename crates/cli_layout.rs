@@ -3,6 +3,9 @@
 
 #[path = "build_write.rs"]
 mod build_write;
+#[path = "layout_projection.rs"]
+mod layout_projection;
+pub use layout_projection::project_if_requested;
 
 use crate::link_layout::{self, LinkLayout};
 use std::{env, path::PathBuf};
@@ -54,6 +57,8 @@ pub fn link<const EXAMPLES: bool>(binary: &str, mut inputs: BinaryInputs) -> Lin
         if !link_layout::static_runtime()
             && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
         {
+            let projector = env::current_exe().expect("locate the Cargo host build script");
+            println!("cargo::rustc-env=QUENCH_LAYOUT_PROJECTOR={}", projector.display());
             let data = inputs.track(&format!("{RUNTIME_LINK}/x86_64-linux.ld"));
             let script = format!("-Wl,-T,{}", data.display());
             println!("cargo::rustc-link-arg-bin={binary}={script}");
