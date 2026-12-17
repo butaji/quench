@@ -837,6 +837,81 @@ fn optional_node_preserves_identity_and_absence() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn guarded_record_read_follows_the_equal_edge() {
+    let js = include_str!("../../../quench-bench/primitives/cd/tree_guarded_read.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/tree_guarded_read.lua");
+    let wat = include_str!("../../../quench-bench/primitives/cd/tree_guarded_read.wat");
+    let cases: &[(&[&str], &str, &str)] = &[(&[], "0", "24\n"), (&["run"], "1", "26\n")];
+    check_scalar_images("guarded-record", js.as_bytes(), lua.as_bytes(), wat, cases);
+    check_scalar_images(
+        "guarded-record-reversed",
+        js.replace("current === node ? current.key.x : 24", "node !== current ? 24 : current.key.x").as_bytes(),
+        lua.replace("if current == node then return current.key.x end\n    return 24",
+                    "if node ~= current then return 24 else return current.key.x end").as_bytes(),
+        wat,
+        cases,
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn record_presence_does_not_cross_inequality_or_reassignment() {
+    let js = include_str!("../../../quench-bench/primitives/cd/tree_guarded_read.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/tree_guarded_read.lua");
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("record-presence");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+    for (name, source) in [
+        ("different.js", js.replace("current === node", "current !== node")),
+        ("different.lua", lua.replace("current == node", "current ~= node")),
+        ("saved.js", js.replace("const current", "let current")
+            .replace("return current ===", "const saved = current; current = node; return current ===")
+            .replace("current.key", "saved.key")),
+        ("saved.lua", lua.replace("if current ==", "local saved = current; current = node; if current ==")
+            .replace("current.key", "saved.key")),
+    ] {
+        let file = root.join(name);
+        let image = root.join(format!("{name}.out"));
+        std::fs::write(&file, source).unwrap();
+        let check = |out: Output| {
+            assert!(out.status.code().is_some_and(|code| code != 0) && !out.stderr.is_empty(), "{name} {out:?}");
+        };
+        check(invoke(&file, None, &[]));
+        let built = aot_compile::compile_experiment(&file, &image);
+        if built.status.success() {
+            check(Command::new(image).output().unwrap());
+        } else {
+            assert!(built.stderr.starts_with(b"refused:"), "{name} {built:?}");
+        }
+    }
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn tested_link_replaces_its_receiver_on_the_loop_backedge() {
+    check_scalar_images(
+        "tree-minimum",
+        include_bytes!("../../../quench-bench/primitives/cd/tree_minimum.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/tree_minimum.lua"),
+        include_str!("../../../quench-bench/primitives/cd/tree_minimum.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn retired_default_fields_preserve_private_state_identity() {
+    check_scalar_images(
+        "tree-state",
+        include_bytes!("../../../quench-bench/primitives/cd/tree_state.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/tree_state.lua"),
+        include_str!("../../../quench-bench/primitives/cd/tree_state.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn unused_module_parameter_keeps_the_exports_alias() {
     check_scalar_images(
         "unused-formal",

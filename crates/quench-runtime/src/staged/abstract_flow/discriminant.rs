@@ -10,6 +10,46 @@ type Row = Operation<(), ()>;
 const BOOLEAN: Type = Type::language(ValueType::Boolean);
 
 
+impl crate::staged::Comparison {
+    /// Polarity of equality for record operands. A language equality
+    /// hook can equate different records unless the row excluded it.
+    pub(in crate::staged) fn record_identity(self, effect: Option<Effect>) -> Option<bool> {
+        match self {
+            Self::Equality { strict: true, negated } => Some(negated),
+            Self::ValueEquality { negated } if matches!(effect, Some(Effect::TableIdentity)) => Some(negated),
+            _ => None,
+        }
+    }
+}
+
+impl AbstractFrame {
+    /// Equality with a present record excludes absence. Inequality can
+    /// mean a different record or nil, so it leaves both arms intact.
+    /// Keep the tested register's sites, even for repeated allocations.
+    pub(super) fn record_edge<W, P>(&mut self, row: Operation<W, P>) {
+        let object = Type::language(ValueType::Object);
+        let optional = |ty| ty == crate::staged::compare::OPTIONAL_RECORD;
+        // Coercive truth excludes absence on the true edge. The false
+        // edge can still carry a falsy host object.
+        if let Operation::JumpIf { register, taken, truth: crate::staged::TruthRule::Coercive } = row
+            && optional(self.slot(register).ty)
+        {
+            let yes = if taken { Edge::Target } else { Edge::Following };
+            self.refine_copies(register, object, yes, optional);
+            return;
+        }
+        let Operation::CompareJump { comparison, left, right, negate } = row else { return };
+        let Some(negated) = comparison.record_identity(self.effect) else { return };
+        let (Some(a), Some(b)) = (left.register_index(), right.register_index()) else { return };
+        for (tested, witness) in [(a, b), (b, a)] {
+            if optional(self.slot(tested).ty) && self.slot(witness).ty == object {
+                let equal = if negate == negated { Edge::Target } else { Edge::Following };
+                self.refine_copies(tested, object, equal, optional);
+            }
+        }
+    }
+}
+
 struct Discriminant {
     receiver: Register,
     atom: Atom,
@@ -37,7 +77,7 @@ impl Flow<'_> {
             return None;
         };
         let receiver = source.register_index()?;
-        (receiver != dst).then_some((FieldKey { receiver, atom }, dst, base))
+        Some((FieldKey { receiver, atom }, dst, base))
     }
 
     /// Adjacent rows in one block leave no opportunity for an intervening store.
@@ -47,7 +87,7 @@ impl Flow<'_> {
         let pc = range.end - 2;
         let effect = self.before.get(pc)?.as_ref()?.effect?;
         let (field, dst, base) = self.data_read(pc, effect)?;
-        (frame.slot(field.receiver) == base).then_some((field, dst))
+        (field.receiver != dst && frame.slot(field.receiver) == base).then_some((field, dst))
     }
 
     fn discriminant(&self, block: usize, frame: &AbstractFrame) -> Option<Discriminant> {
@@ -151,7 +191,7 @@ impl Flow<'_> {
             && let pc = rows.end - 3
             && let Some(effect) = self.before[pc].as_ref().and_then(|row| row.effect)
             && let Some((root, via, base)) = self.data_read(pc, effect)
-            && via == field.receiver && out.slot(root.receiver) == base
+            && root.receiver != via && via == field.receiver && out.slot(root.receiver) == base
             // The guarded leaf's receiver is already a proven local object.
             // Rebind it only through a stable, adjacent data read.
             && self.plain_read(base, root.atom)
@@ -174,8 +214,14 @@ impl Flow<'_> {
     ) -> Option<PresentField> {
         use crate::bytecode::Op;
         let ins = self.code[pc];
+        // A data read consumes its base before writing the destination.
+        // It may spend the tested fact once even if it replaces the base.
+        let mut replaced = false;
         for dst in ins.written_registers() {
-            if dst == proof.root.receiver { return None }
+            if dst == proof.root.receiver {
+                if ins.op() != Op::GetField { return None }
+                replaced = true;
+            }
             if let Checked::Object(Some(bound)) = &mut proof.fact && bound.via == Some(dst) {
                 bound.via = None;
             }
@@ -188,7 +234,8 @@ impl Flow<'_> {
             _ => {}
         }
         let (field, dst, base) = self.data_read(pc, frame.effect?)?;
-        if self.stage.borrow_mut().silent_host_read(base, field.atom) {
+        if replaced && (field != proof.root || dst != field.receiver) { return None }
+        if !replaced && self.stage.borrow_mut().silent_host_read(base, field.atom) {
             return Some(proof);
         }
         if !self.plain_read(base, field.atom) { return None }
@@ -209,6 +256,8 @@ impl Flow<'_> {
         {
             frame.narrow(dst, Type::int(range));
         }
-        Some(proof)
+        // The new receiver's fields have no proof, even when both
+        // objects were allocated at the same site.
+        (!replaced).then_some(proof)
     }
 }

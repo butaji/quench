@@ -25,12 +25,11 @@ pub(crate) use quench_runtime::vm::engine_types::ConstructPlanKind;
 impl ConstructPlan {
     /// Derive the receiver layout and field classes together whenever a plan acquires
     /// its final shape, including a previously empty forwarding plan.
-    pub(crate) fn finish(self, vm: &mut Vm) -> Self {
+    pub(crate) fn finish(self) -> Self {
         let header = if usize::from(self.fields) <= INLINE_PROPERTY_COUNT {
             InlineObjectHeader::of(self.prototype, self.shape)
         } else {
-            let (extras, elements) = vm.arenas_mut();
-            InlineObjectHeader::of_run(self.prototype, self.shape, extras, elements)
+            InlineObjectHeader::of_run(self.prototype, self.shape)
         };
         let mut classes = [FieldClass::Passed; CONSTRUCT_PLAN_FIELDS];
         for (field, class) in classes.iter_mut().enumerate() {
@@ -168,7 +167,6 @@ impl ConstructPlan {
     /// of `shape` (`record_forwarded_fields_in_lane`), forwarding as `forwarded`.
     pub(crate) fn with_recorded(
         self,
-        vm: &mut Vm,
         fields: &Self,
         shape: ShapeId,
         forwarded: ForwardedResolution,
@@ -184,7 +182,7 @@ impl ConstructPlan {
             forwarded: Some(forwarded),
             ..*fields
         }
-        .finish(vm)
+        .finish()
     }
 
     /// This plan extended by the field `store` adds, `None` once it names all it can.
@@ -417,7 +415,7 @@ fn publish_construct_plan(
     if plan.nested.is_some() {
         plan.kind = ConstructPlanKind::Defaulted;
     }
-    let finished = plan.finish(vm);
+    let finished = plan.finish();
     vm.lane_stack.construct_plans.install(index, finished);
     watch_construct_plan(vm, index, &[callee, plan.prototype]);
     if let Some(nested) = plan.nested {

@@ -41,12 +41,7 @@ impl Heap {
         // Values the inline slots cannot hold take a run of the smallest class, as a planned
         // receiver's do (`alloc_object_from_run_header`).
         let padded = [first, second, Value::UNDEFINED, Value::UNDEFINED];
-        let header = InlineObjectHeader::of_run(
-            proto,
-            shape,
-            &mut self.extras_arena,
-            &mut self.element_arena,
-        );
+        let header = InlineObjectHeader::of_run(proto, shape);
         self.alloc_object_from_run_header(
             header,
             proto,
@@ -73,6 +68,28 @@ impl Heap {
             [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
         )
     }
+    /// A retained record has the same arena lifetime as a record grown by
+    /// ordinary property adds. Its fields are already bound to the final
+    /// header. Only dictionary storage carries its own layout bit.
+    pub(crate) fn alloc_retained_record(
+        &mut self,
+        header: InlineObjectHeader,
+        prototype: Value,
+        values: &[Value],
+    ) -> Value {
+        debug_assert!(values.len() > INLINE_PROPERTY_COUNT);
+        let storage = self.properties.with_values(header.shape(), values);
+        if storage.is_dictionary() {
+            return self.alloc_object_with_storage(
+                prototype,
+                storage,
+                [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
+            );
+        }
+        let (start, _) = storage.into_parts();
+        self.alloc_object_of(Object::from_run_header(header, start), prototype)
+    }
+
     /// A literal's object of `header` (its prototype `proto` and shape) holding `values`: inline where they fit, else
     /// over a young run (`young_literal_run`) of `slots` values, so the adds its shape predicts
     /// append in place (`reserved_room`) rather than move it. Where the nursery lacks the room it

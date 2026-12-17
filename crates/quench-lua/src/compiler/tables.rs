@@ -2,7 +2,7 @@
 
 use super::Compiler;
 use super::expr::peel_parens;
-use super::scope::{Helper, VarStorage, find_in_fn};
+use super::scope::Helper;
 use crate::ast::{Expr, LValue, LocalAttr, Stmt, TableField};
 use quench_runtime::bytecode::{Atom, ProgramBuilder, Register};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
@@ -111,33 +111,6 @@ impl Compiler {
         self.fn_mut()
             .code
             .emit_make_array(dst, false, ONE_BASED_FLAG, length);
-    }
-
-    /// A fresh local is invisible to its initializer. With distinct names
-    /// and register inputs every value is already evaluated, so ordinary
-    /// field stores can read the inputs without a temporary copy window.
-    pub(super) fn init_register_record(&mut self, regs: &[Register], values: &[Expr]) -> bool {
-        let ([dst], [Expr::Table { fields, .. }]) = (regs, values) else {
-            return false;
-        };
-        let mut sources = Vec::new();
-        for field in fields {
-            let TableField::Named(_, expr) = field else { return false };
-            let Expr::Name(key, _) = peel_parens(expr) else { return false };
-            let Some((VarStorage::Reg(src), _)) = find_in_fn(self.fn_mut(), key, false) else {
-                return false;
-            };
-            sources.push(src);
-        }
-        let Some(atoms) = unique_record_fields(fields, &mut self.prog) else {
-            return false;
-        };
-        self.emit_table_storage(*dst, 0);
-        for (atom, src) in atoms.into_iter().zip(sources) {
-            let site = self.prog.next_cache_site();
-            self.fn_mut().code.emit_set_field(src, *dst, site, atom);
-        }
-        true
     }
 
     pub(super) fn compile_table(&mut self, fields: &[TableField], dst: Register) {

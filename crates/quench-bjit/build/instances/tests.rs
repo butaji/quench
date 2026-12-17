@@ -45,14 +45,16 @@ fn expected_order<T>(original: T, flipped: T, a: u8, b: u8) -> T {
 fn expected_heap_value(code: library::HeapCode) -> library::HeapCode {
     use library::*;
     let (kind, entry, dst, a, b) = code;
-    if matches!(a, MEM | CONST) || matches!(b, MEM | CONST) {
-        return code;
-    }
-    match kind {
-        STAGED_LOOSE_EQ | STAGED_STRICT_EQ => (STAGED_RELVAL_EQ, entry, dst, a, b),
-        STAGED_LOOSE_NE | STAGED_STRICT_NE => (STAGED_RELVAL_NE, entry, dst, a, b),
-        STAGED_RELVAL_GT => expected_order(code, (STAGED_RELVAL_LT, entry, dst, b, a), a, b),
-        STAGED_RELVAL_GE => expected_order(code, (STAGED_RELVAL_LE, entry, dst, b, a), a, b),
+    match (kind, dst, a, b) {
+        (EMPTY_ARRAY_ROW | EMPTY_OBJECT_ROW, MEMINT | PIN.., _, _) =>
+            (EMPTY_OBJECT_ROW, entry, MEMINT, a, b),
+        (_, _, MEM | CONST, _) => code,
+        (STAGED_COERCIBLE, _, MEMINT | IMM | PIN..=LAST_INT_PIN, _) => (kind, entry, dst, PIN, b),
+        (_, _, _, MEM | CONST) => code,
+        (STAGED_LOOSE_EQ | STAGED_STRICT_EQ, ..) => (STAGED_RELVAL_EQ, entry, dst, a, b),
+        (STAGED_LOOSE_NE | STAGED_STRICT_NE, ..) => (STAGED_RELVAL_NE, entry, dst, a, b),
+        (STAGED_RELVAL_GT, ..) => expected_order(code, (STAGED_RELVAL_LT, entry, dst, b, a), a, b),
+        (STAGED_RELVAL_GE, ..) => expected_order(code, (STAGED_RELVAL_LE, entry, dst, b, a), a, b),
         _ => code,
     }
 }
