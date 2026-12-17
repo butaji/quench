@@ -309,12 +309,12 @@ impl Vm {
         self.define_namespace_exports(namespace, exports)?;
         if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
             let module = self.heap.alloc_string(namespace_tag.to_string().into());
-            self.set_symbol_property(namespace, symbol, module)?;
-            self.set_property_attributes(
+            self.set_key_with_attributes(
                 namespace,
                 crate::vm::property_key::PropertyKey::symbol(symbol),
+                module,
                 PropertyAttributes::FROZEN,
-            );
+            )?;
         }
         if let Some(mut edge) = self.heap.object_mutation(namespace) {
             edge.set_integrity(Integrity::Extensible(false));

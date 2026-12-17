@@ -192,9 +192,7 @@ impl Vm {
                 .object_mutation(constructor)
                 .expect("function constructor")
                 .set_prototype(function);
-            self.set_builtin_value_named(constructor, "prototype", prototype)?;
-            let prototype_atom = self.prototype_atom();
-            self.set_builtin_fixed_attributes(constructor, PropertyKey::string(prototype_atom));
+            self.set_frozen_prototype(constructor, prototype)?;
         }
         Ok(())
     }
@@ -304,11 +302,19 @@ impl Vm {
             native_iterator_self,
         )?;
         let native_array_values = self.native_value(Native::ArrayValues);
-        self.set_symbol_property(self.proto.array, iterator, native_array_values)?;
+        self.set_key_with_attributes(
+            self.proto.array,
+            PropertyKey::symbol(iterator),
+            native_array_values,
+            PropertyAttributes::BUILTIN,
+        )?;
         let native_string_values = self.native_value(Native::StringValues);
-        self.set_symbol_property(self.proto.string, iterator, native_string_values)?;
-        self.set_builtin_method_attributes(self.proto.array, PropertyKey::symbol(iterator));
-        self.set_builtin_method_attributes(self.proto.string, PropertyKey::symbol(iterator));
+        self.set_key_with_attributes(
+            self.proto.string,
+            PropertyKey::symbol(iterator),
+            native_string_values,
+            PropertyAttributes::BUILTIN,
+        )?;
         Ok(())
     }
 
@@ -356,9 +362,7 @@ impl Vm {
             .map(|realm| self.native_in(Native::Iterator, realm, Some(realm)))
             .unwrap_or_else(|| self.native_value(Native::Iterator));
         self.set_builtin_function_name(constructor, "Iterator")?;
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_builtin_fixed_attributes(constructor, PropertyKey::string(prototype_atom));
+        self.set_frozen_prototype(constructor, prototype)?;
         let from = realm
             .map(|realm| self.native_in(Native::IteratorFrom, realm, Some(realm)))
             .unwrap_or_else(|| self.native_value(Native::IteratorFrom));

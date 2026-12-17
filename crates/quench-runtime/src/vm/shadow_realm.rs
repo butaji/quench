@@ -83,12 +83,12 @@ impl Vm {
             return Ok(());
         };
         let value = self.heap.alloc_string("ShadowRealm".into());
-        self.set_symbol_property(prototype, tag, value)?;
-        self.set_property_attributes(
+        self.set_key_with_attributes(
             prototype,
             PropertyKey::symbol(tag),
+            value,
             PropertyAttributes::READ_ONLY,
-        );
+        )?;
         Ok(())
     }
 

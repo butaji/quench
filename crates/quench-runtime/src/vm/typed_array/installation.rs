@@ -149,12 +149,12 @@ impl Vm {
         let iterator = self.well_known_symbols[WellKnownSymbol::Iterator];
         let values_atom = self.intern_atom("values");
         let values = self.get_property(p, self.proto.typed_array, values_atom)?;
-        self.set_symbol_property(self.proto.typed_array, iterator, values)?;
-        self.set_property_attributes(
+        self.set_key_with_attributes(
             self.proto.typed_array,
             PropertyKey::symbol(iterator),
+            values,
             PropertyAttributes::BUILTIN,
-        );
+        )?;
         Ok(())
     }
 }

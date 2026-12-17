@@ -104,12 +104,12 @@ impl Vm {
             let method =
                 self.native_in(Native::FunctionPrototypeHasInstance, global, Some(global));
             self.set_builtin_function_name(method, "[Symbol.hasInstance]")?;
-            self.set_symbol_property(prototype, symbol, method)?;
-            self.set_property_attributes(
+            self.set_key_with_attributes(
                 prototype,
                 PropertyKey::symbol(symbol),
+                method,
                 PropertyAttributes::FROZEN,
-            );
+            )?;
         }
         Ok(())
     }

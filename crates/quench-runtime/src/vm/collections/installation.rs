@@ -24,9 +24,8 @@ impl Vm {
         let weak_map = self.native_value(Native::WeakMap);
         let parent = self.realm_object_prototype(self.realm.globals);
         self.proto.weak_map = self.new_weak_map_prototype(parent, weak_map)?;
-        self.set_named(program, weak_map, "prototype", self.proto.weak_map)?;
+        self.set_frozen_prototype(weak_map, self.proto.weak_map)?;
         self.set_builtin_function_name(weak_map, "WeakMap")?;
-        self.set_constructor_prototype_attributes(weak_map);
         self.global(program, "WeakMap", weak_map)?;
         WeakConstructor::publish(self, program)
     }
@@ -54,8 +53,7 @@ impl Vm {
             }
         };
         self.install_builtin_to_string_tag(prototype, name)?;
-        self.set_named(program, constructor, "prototype", prototype)?;
-        self.set_constructor_prototype_attributes(constructor);
+        self.set_frozen_prototype(constructor, prototype)?;
         self.set_builtin_function_name(constructor, name)?;
         self.seal_initialized_intrinsic(constructor);
         self.seal_initialized_intrinsic(prototype);
@@ -83,15 +81,6 @@ impl Vm {
         Ok(prototype)
     }
 
-    pub(in crate::vm) fn set_constructor_prototype_attributes(&mut self, constructor: Value) {
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
-    }
-
     pub(in crate::vm) fn install_weak_collections_for_realm(
         &mut self,
         program: &ResidualProgram,
@@ -101,18 +90,16 @@ impl Vm {
         let weak_map = self.native_in(Native::WeakMap, Value::NULL, Some(global));
         self.set_builtin_function_name(weak_map, "WeakMap")?;
         let weak_map_prototype = self.new_weak_map_prototype(object_prototype, weak_map)?;
-        self.set_builtin_value_named(weak_map, "prototype", weak_map_prototype)?;
-        self.set_constructor_prototype_attributes(weak_map);
+        self.set_frozen_prototype(weak_map, weak_map_prototype)?;
         self.set_builtin_value_named(global, "WeakMap", weak_map)?;
 
         let weak_set = self.native_in(Native::WeakSet, Value::NULL, Some(global));
         self.set_builtin_function_name(weak_set, "WeakSet")?;
         let weak_set_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
-        self.set_builtin_value_named(weak_set, "prototype", weak_set_prototype)?;
+        self.set_frozen_prototype(weak_set, weak_set_prototype)?;
         self.set_builtin_value_named(weak_set_prototype, "constructor", weak_set)?;
         self.install_native_rows(program, weak_set_prototype, Holder::WeakSetPrototype)?;
         self.install_builtin_to_string_tag(weak_set_prototype, "WeakSet")?;
-        self.set_constructor_prototype_attributes(weak_set);
         self.set_builtin_value_named(global, "WeakSet", weak_set)?;
 
         let weak_ref = self.native_in(Native::WeakRef, Value::NULL, Some(global));
@@ -120,8 +107,7 @@ impl Vm {
         let weak_ref_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_weak_ref_prototype(program, weak_ref, weak_ref_prototype)?;
         self.install_builtin_to_string_tag(weak_ref_prototype, "WeakRef")?;
-        self.set_builtin_value_named(weak_ref, "prototype", weak_ref_prototype)?;
-        self.set_constructor_prototype_attributes(weak_ref);
+        self.set_frozen_prototype(weak_ref, weak_ref_prototype)?;
         self.set_builtin_value_named(global, "WeakRef", weak_ref)
     }
 
@@ -154,8 +140,7 @@ impl Vm {
             .insert((global, Native::Map), map_proto);
         self.set_builtin_value_named(map_proto, "constructor", map)?;
         self.install_size_accessor(program, map_proto, Native::MapSizeGetter)?;
-        self.set_named(program, map, "prototype", map_proto)?;
-        self.set_constructor_prototype_attributes(map);
+        self.set_frozen_prototype(map, map_proto)?;
         self.set_builtin_function_name(map, "Map")?;
         self.set_builtin_named(program, map, "groupBy", Native::MapGroupBy)?;
         Ok(map_proto)
@@ -197,8 +182,7 @@ impl Vm {
         let values = self.native_value(Native::SetValues);
         self.set_builtin_value_named(set_proto, "keys", values)?;
         self.set_builtin_value_named(set_proto, "constructor", set)?;
-        self.set_named(program, set, "prototype", set_proto)?;
-        self.set_constructor_prototype_attributes(set);
+        self.set_frozen_prototype(set, set_proto)?;
         self.set_builtin_function_name(set, "Set")?;
         Ok(set_proto)
     }
@@ -235,12 +219,12 @@ impl Vm {
         let method = self
             .own_property(prototype, atom)
             .expect("collection prototype has its iteration method");
-        self.set_symbol_property(prototype, iterator, method)?;
-        self.set_property_attributes(
+        self.set_key_with_attributes(
             prototype,
             PropertyKey::symbol(iterator),
+            method,
             PropertyAttributes::BUILTIN,
-        );
+        )?;
         Ok(())
     }
 
