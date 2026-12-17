@@ -638,3 +638,15 @@ fn composed_returns_keep_their_truth_rule_at_joins() {
         }
     }
 }
+
+/// The link's key stays fixed as a call overwrites the value through an alias.
+/// Repeat with a distinct object that starts with the same keys.
+#[test]
+fn field_loads_follow_storage_changes_across_calls() {
+    for fixture in ["link_storage.js", "link_storage.lua"] {
+        for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+            let (output, _) = fixture_events(flag, fixture);
+            assert_eq!(output, b"160000\n120000\n", "{fixture} {flag:?}");
+        }
+    }
+}
