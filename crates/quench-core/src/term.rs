@@ -4,9 +4,10 @@
 //! as in Lisp). Terms are hash-consed in a `Store`: structurally equal terms are the same `T`,
 //! so equality is O(1), sharing is free, and a term is directly usable as a memo key.
 
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHasher};
 
 /// A term: an index into its `Store`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -30,10 +31,24 @@ pub enum Node {
     List(Rc<[T]>),
 }
 
+/// The index holds at most half its slots full: linear probing stays short.
+const LOAD_NUM: usize = 1;
+const LOAD_DEN: usize = 2;
+const INDEX_MIN: usize = 1 << 10;
+const GROWTH: usize = 2;
+
+fn hash_node(node: &Node) -> u64 {
+    let mut h = FxHasher::default();
+    node.hash(&mut h);
+    h.finish()
+}
+
 /// The hash-consing store for terms and symbols.
 pub struct Store {
     nodes: Vec<Node>,
-    index: FxHashMap<Node, T>,
+    /// Open-addressing index over `nodes`: each slot holds `T + 1` (0 is empty), so a node is
+    /// stored once, in `nodes`, and the index costs four bytes a slot.
+    index: Vec<u32>,
     names: Vec<Box<str>>,
     syms: FxHashMap<Box<str>, Sym>,
     /// The empty list, interned at construction.
@@ -51,7 +66,7 @@ impl Store {
     pub fn new() -> Self {
         let mut store = Self {
             nodes: Vec::new(),
-            index: FxHashMap::default(),
+            index: vec![0; INDEX_MIN],
             names: Vec::new(),
             syms: FxHashMap::default(),
             nil: T(0),
@@ -62,13 +77,40 @@ impl Store {
 
     /// The term for `node`, shared with every structurally equal term.
     pub fn intern(&mut self, node: Node) -> T {
-        if let Some(&t) = self.index.get(&node) {
-            return t;
-        }
+        let slot = match self.probe(&node) {
+            Ok(t) => return t,
+            Err(slot) => slot,
+        };
         let t = T(u32::try_from(self.nodes.len()).expect("term store overflow"));
-        self.nodes.push(node.clone());
-        self.index.insert(node, t);
+        self.nodes.push(node);
+        self.index[slot] = t.0 + 1;
+        if self.nodes.len() * LOAD_DEN > self.index.len() * LOAD_NUM {
+            self.grow_index();
+        }
         t
+    }
+
+    /// The term holding `node` (`Ok`), or the empty index slot where it would go (`Err`).
+    fn probe(&self, node: &Node) -> Result<T, usize> {
+        let mask = self.index.len() - 1;
+        let mut slot = hash_node(node) as usize & mask;
+        loop {
+            match self.index[slot] {
+                0 => return Err(slot),
+                s if self.nodes[(s - 1) as usize] == *node => return Ok(T(s - 1)),
+                _ => slot = (slot + 1) & mask,
+            }
+        }
+    }
+
+    /// Doubles the index and rehashes every node into it.
+    fn grow_index(&mut self) {
+        let size = (self.index.len() * GROWTH).max(INDEX_MIN);
+        self.index = vec![0; size];
+        for i in 0..self.nodes.len() {
+            let Err(slot) = self.probe(&self.nodes[i]) else { continue };
+            self.index[slot] = u32::try_from(i + 1).expect("term store overflow");
+        }
     }
 
     #[must_use]
