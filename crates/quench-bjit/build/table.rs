@@ -49,10 +49,10 @@ fn checked_row(
     buffer: &mut Vec<iced_x86::Instruction>,
 ) -> TableRow {
     let decoded = transfer::Instructions::read(arch, row.code, buffer);
-    let relocs = relocations(&decoded, row);
+    let (relocs, eligible) = relocations(&decoded, row);
     let is_row = arch == Arch::X86_64 && checks::is_row(&row.name);
     let laid = match decoded {
-        transfer::Instructions::X86(row) if is_row => row.reorder(&relocs),
+        transfer::Instructions::X86(row) if is_row && eligible => row.reorder(&relocs),
         _ => None,
     };
     let (code, relocs, hot_len) = laid.map_or_else(
@@ -130,27 +130,34 @@ pub(super) fn write_rows(
     Ok(())
 }
 
-/// The relocations of one row as (offset, class, index, addend).
-fn relocations(decoded: &transfer::Instructions, row: &ObjectRow) -> Vec<layout::Reloc> {
+/// A second unconditional NEXT rules out placement before building any ops.
+/// A conditional NEXT does not end a run. Unsorted or repeated offsets
+/// retain the full layout path, which groups fields by instruction first.
+fn relocations(decoded: &transfer::Instructions, row: &ObjectRow) -> (Vec<layout::Reloc>, bool) {
     check_no_return(decoded, &row.name);
     check_call(decoded, &row.name);
     check_movw_groups(row);
-    row.relocs
-        .iter()
-        .map(|reloc| {
-            let (encoding, index) = hole(&row.name, &reloc.symbol, reloc.class);
-            if is_successor(reloc.class) {
-                check_transfer(decoded, row, reloc.offset, reloc.class);
+    let mut runs = 0;
+    let mut fields = Vec::with_capacity(row.relocs.len());
+    for reloc in &row.relocs {
+        let (encoding, index) = hole(&row.name, &reloc.symbol, reloc.class);
+        let field = (
+            u16::try_from(reloc.offset).expect("a stencil under 64 KiB"),
+            encoding,
+            u8::try_from(index).expect("a small hole index"),
+            i32::try_from(reloc.addend).expect("a small addend"),
+        );
+        if is_successor(reloc.class) {
+            let flow = check_transfer(decoded, row, reloc.offset, reloc.class);
+            if flow.is_some_and(|f| layout::continuation(f, std::slice::from_ref(&field))) {
+                runs += 1;
             }
-            check_value_field(decoded, &row.name, reloc.offset, reloc.class);
-            (
-                u16::try_from(reloc.offset).expect("a stencil under 64 KiB"),
-                encoding,
-                u8::try_from(index).expect("a small hole index"),
-                i32::try_from(reloc.addend).expect("a small addend"),
-            )
-        })
-        .collect()
+        }
+        check_value_field(decoded, &row.name, reloc.offset, reloc.class);
+        fields.push(field);
+    }
+    let eligible = runs < 2 || !fields.is_sorted_by(|a, b| a.0 < b.0);
+    (fields, eligible)
 }
 
 /// A 64-bit value hole is patched in four 16-bit groups: every hole the row names has all four,
@@ -202,4 +209,46 @@ fn hole(row: &str, symbol: &str, class: u8) -> (u8, u32) {
         _ => panic!("stencil {row}: hole {symbol} used in the wrong way"),
     };
     (class, index)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn eligible(code: &[u8], offsets: &[usize]) -> bool {
+        let row = ObjectRow {
+            code,
+            name: "test".into(),
+            relocs: offsets
+                .iter()
+                .map(|&offset| ObjectReloc {
+                    offset,
+                    symbol: "HOLE_NEXT".into(),
+                    class: class::REL32,
+                    addend: -(class::REL32_BYTES as i64),
+                })
+                .collect(),
+        };
+        let mut buffer = Vec::new();
+        let decoded = transfer::Instructions::read(Arch::X86_64, code, &mut buffer);
+        relocations(&decoded, &row).1
+    }
+
+    #[test]
+    fn only_distinct_unconditional_next_runs_preclude_layout_early() {
+        let jump = [class::JMP_REL32, 0, 0, 0, 0];
+        let two = [jump, jump].concat();
+        assert!(!eligible(&two, &[1, 6]));
+        assert!(eligible(&two, &[6, 1]));
+        assert!(eligible(&jump, &[1, 1]));
+        let conditional = [0x0f, 0x84, 0, 0, 0, 0];
+        assert!(eligible(&[&conditional[..], &jump].concat(), &[2, 7]));
+    }
+
+    #[test]
+    #[should_panic(expected = "not a jump")]
+    fn a_second_next_never_suppresses_later_checks() {
+        let jump = [class::JMP_REL32, 0, 0, 0, 0];
+        eligible(&[jump, jump, [0x90; 5]].concat(), &[1, 6, 11]);
+    }
 }

@@ -79,11 +79,14 @@ pub(super) fn check_transfer(
     source: &crate::bytes::ObjectRow,
     at: usize,
     class: u8,
-) {
+) -> Option<crate::layout::Flow> {
     let row = &source.name;
+    let mut flow = None;
     let ok = match decoded {
         Instructions::X86(decoded) => {
             ends_at(decoded.instructions(), at, REL32_BYTES).is_some_and(|instr| {
+                let end = at + REL32_BYTES;
+                flow = Some(crate::layout::hole_flow(&source.code[end - instr.len()..end]));
                 instr.is_jmp_short_or_near()
                     || instr.is_jcc_short_or_near()
                     || may_call(row) && instr.is_call_near()
@@ -105,6 +108,7 @@ pub(super) fn check_transfer(
         word_at(source.code, at),
         &source.code[at.saturating_sub(3)..at]
     );
+    flow
 }
 
 /// A `call_*` row calls: indirectly (`call r64`, `call [r64]`, `blr`) everywhere but Apple AArch64,
