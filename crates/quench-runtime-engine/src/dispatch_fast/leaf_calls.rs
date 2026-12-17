@@ -208,8 +208,9 @@ pub(crate) unsafe fn lane_enter_leaf<F: LeafWindow<Concrete<Arenas>>>(
 /// and fills `window`.
 ///
 /// # Safety
-/// As `lane_enter_leaf`.
-#[inline]
+/// As `lane_enter_leaf`. In line: out of line, every call row built its entry operands on the stack
+/// for the call (a 0x70-byte frame and nine stores per call).
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 unsafe fn step_leaf_window<F: LeafWindow<Concrete<Arenas>>>(
     cx: *mut LaneContext,
     window_fill: &mut F,
