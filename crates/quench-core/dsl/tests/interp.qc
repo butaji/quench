@@ -83,3 +83,11 @@
 (check 'variadic-bound (interp '(let ((f (fn args args))) (f 1 2 3)) ()) (eval '(let ((f (fn args args))) (f 1 2 3))))
 (check 'variadic-capture (interp '(let ((mk (fn (n) (fn args (cons n args))))) ((mk 5) 6 7)) ())
   (eval '(let ((mk (fn (n) (fn args (cons n args))))) ((mk 5) 6 7))))
+
+; The first projection of the interpreter: the residual of (interp 'p ()) with p static runs to
+; the value the interpreter gives. Three shapes: arithmetic, a recursive loop with a global, and a
+; closure over its environment. (The 2nd and 3rd projections are not here: see the PE's notes.)
+(define p1-law (fn (name p) (check name (eval (pe-program (list 'interp (list 'quote p) ()))) (interp p ()))))
+(p1-law 'proj1-arith '(+ 1 (* 2 3)))
+(p1-law 'proj1-loop '(do (define p1-sum-to (fn (n acc) (if (< n 1) acc (p1-sum-to (- n 1) (+ acc n))))) (p1-sum-to 10 0)))
+(p1-law 'proj1-closure '(let ((mk (fn (n) (fn (x) (+ x n))))) (let ((add5 (mk 5))) (add5 10))))
