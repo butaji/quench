@@ -45,33 +45,77 @@ pub(super) fn plan(
             targets.checked_insert(target as usize);
         }
     }
+    // Only index operations create a demand for a backing. A length
+    // query can precede its first index and reuse the same proof.
     let mut slots = Vec::new();
     for i in 1..rows.decoded.len() {
-        let producer = &rows.decoded[i - 1];
-        let (Some(Step::Guard(Heap::EnvLocal(slot))), Some(dst)) = (producer.step, producer.dst)
+        if rows.decoded[i].heap == Some(Heap::Index)
+            && let Some(slot) = source_slot(rows, origins, &targets, i)
+            && !slots.contains(&slot)
+            && LoopEntry::view_words(slots.len()).is_some()
+        {
+            slots.push(slot);
+        }
+    }
+    if !slots.is_empty() {
+        project(rows, origins, &targets, relies, &slots);
+    }
+    slots.into_boxed_slice()
+}
+
+/// The immediately preceding row must be the sole definition on every
+/// path. The caller excludes resume at the consumer through `relies`.
+fn source_slot(rows: &Rows, origins: &[Origin], targets: &BitSet, i: usize) -> Option<u16> {
+    let producer = &rows.decoded[i - 1];
+    let (Some(Step::Guard(Heap::EnvLocal(slot))), Some(dst)) = (producer.step, producer.dst) else {
+        return None;
+    };
+    let read = &rows.decoded[i];
+    (read.hole == 0
+        && matches!(read.a, Some(Source::Register(base)) if base == dst)
+        && matches!(origins[i - 1..=i], [Origin::Caller(_), Origin::Caller(_)])
+        && !targets.contains(i)
+        && rows.reached.contains(i)
+        && rows.reached.contains(i - 1))
+    .then_some(slot)
+}
+
+/// Reuse ordinary entry fields for both tagged results. Keep the base
+/// write so that a later exit observes the same register file.
+fn project(
+    rows: &mut Rows,
+    origins: &[Origin],
+    targets: &BitSet,
+    relies: &mut BitSet,
+    slots: &[u16],
+) {
+    for i in 1..rows.decoded.len() {
+        let Some(heap @ (Heap::Index | Heap::Length)) = rows.decoded[i].heap else {
+            continue;
+        };
+        let Some(slot) = source_slot(rows, origins, targets, i) else {
+            continue;
+        };
+        let Some(words) = slots
+            .iter()
+            .position(|s| *s == slot)
+            .and_then(LoopEntry::view_words)
         else {
             continue;
         };
-        let read = &rows.decoded[i];
-        if read.heap != Some(Heap::Index)
-            || read.hole != 0
-            || !matches!(read.a, Some(Source::Register(base)) if base == dst)
-            || !matches!(origins[i - 1..=i], [Origin::Caller(_), Origin::Caller(_)])
-            || targets.contains(i)
-            || !rows.reached.contains(i)
-            || !rows.reached.contains(i - 1)
-        {
-            continue;
+        field(&mut rows.decoded[i - 1], words.base);
+        if heap == Heap::Length {
+            field(&mut rows.decoded[i], words.length);
+        } else {
+            rows.decoded[i].hole = (words.values * size_of::<u64>()) as u64;
         }
-        let index = slots.iter().position(|s| *s == slot).unwrap_or(slots.len());
-        let Some(word) = LoopEntry::view_word(index) else {
-            break;
-        };
-        if index == slots.len() {
-            slots.push(slot);
-        }
-        rows.decoded[i].hole = (word * size_of::<u64>()) as u64;
         relies.insert(i);
     }
-    slots.into_boxed_slice()
+}
+
+fn field(row: &mut Decoded, word: usize) {
+    row.step = None;
+    row.heap = Some(Heap::Field);
+    row.a = None;
+    row.hole = (word * size_of::<u64>()) as u64;
 }

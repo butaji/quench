@@ -442,15 +442,17 @@ fn bind_views(vm: &mut Vm, storage: u64, entry: &mut LoopEntry, slots: &[u16]) -
     use quench_runtime::staged::{elements, environment};
     let mut stage = vm.heap_reads().reading_stage();
     for (index, &slot) in slots.iter().enumerate() {
-        let Some(word) = LoopEntry::view_word(index).filter(|word| *word >= entry.length) else {
+        let Some(words) = LoopEntry::view_words(index).filter(|words| words.base >= entry.length) else {
             return false;
         };
-        let Some(values) = environment::environment_slot(&mut stage, storage, slot, ())
-            .and_then(|base| elements::tagged_entry_values(&mut stage, base, ()))
+        let Some(view) = environment::environment_slot(&mut stage, storage, slot, ())
+            .and_then(|base| elements::tagged_entry(&mut stage, base, ()))
         else {
             return false;
         };
-        entry.words[word].write(values);
+        entry.words[words.base].write(view.base);
+        entry.words[words.length].write(view.length);
+        entry.words[words.values].write(view.values);
     }
     true
 }

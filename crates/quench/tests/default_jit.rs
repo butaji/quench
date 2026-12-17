@@ -597,3 +597,12 @@ fn indexed_locals_follow_rebinding_between_and_within_runs() {
         }
     }
 }
+
+/// Length and indexed reads must agree about which array is in the local.
+#[test]
+fn indexed_locals_observe_length_changes_and_accessors() {
+    for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+        let (output, _) = fixture_events(flag, "local_length.js");
+        assert_eq!(output, b"20520\n12800\n12940 20\n", "{flag:?}");
+    }
+}
