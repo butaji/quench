@@ -1,6 +1,6 @@
 //! A private builder's initial fields belong to this invocation. Later
 //! writes to other instances at its allocation site widen only the heap.
-use super::{Abstract, Atom, Calls, Effect, ProgramSet, Solved, Slot, Type, observers, quiet, views};
+use super::{Abstract, Atom, Calls, Effect, ProgramSet, ResidualProgram, Solved, Slot, Type, observers, quiet, views};
 use crate::bytecode::{FieldLookup, Op, WideInstruction};
 use crate::staged::abstract_frame::{Access, Snapshot};
 use crate::staged::abstract_stage::Site;
@@ -124,27 +124,39 @@ impl Fresh {
         }
     }
 
+    /// The allocation must supply the sole reachable return, whether
+    /// fused or explicit. Effects before the allocation still execute.
+    fn returned_literal(stage: &Abstract, program: &ResidualProgram, body: &Solved) -> Option<Self> {
+        if !super::tails::transparent(program, body) { return None }
+        let site = views::single(stage, body.returned)?;
+        let at = body.allocation_pc(stage, site)? as usize;
+        let function = program.function(body.source as usize);
+        let make = function.instruction_at(at);
+        if !matches!(make.op(), Op::MakeObjectLiteral | Op::MakeObject2) { return None }
+        let row = body.before[at].as_ref()?;
+        let exit = if make.returns_from_frame() {
+            at
+        } else {
+            let next = at + 1;
+            let after = body.before.get(next)?.as_ref()?;
+            let ret = function.instruction_at(next);
+            if body.leaders.contains(next) || body.exits.abrupt.is_some()
+                || row.effect.is_some() || after.effect.is_some()
+                || ret.op() != Op::Return || make.defined_register()? != ret.register_a()
+                || views::single(stage, after.slots[ret.register_a().index()])? != site { return None }
+            next
+        };
+        if function.instructions().enumerate().any(|(pc, ins)| {
+            pc != exit && body.before[pc].is_some() && (ins.returns_from_frame() || ins.op() == Op::Return)
+        }) { return None }
+        Some(Self::Literal(site, Fields::literal(stage, site, row)?))
+    }
+
     #[cold]
     fn prove(stage: &Abstract, set: &ProgramSet<'_>, body: &Solved) -> Option<Self> {
         if !stage.closed() || stage.escaped() || set.programs().count() != 1 { return None }
         let (program, _) = set.function(body.source);
-        // A literal returned by its allocation row is fresh on every
-        // normal exit. This establishes a seed, never call removability.
-        if stage.bare.is_none() && super::tails::transparent(program, body)
-            && let Some(site) = views::single(stage, body.returned)
-            && let Some(at) = body.allocation_pc(stage, site)
-        {
-            let function = program.function(body.source as usize);
-            let make = function.instruction_at(at as usize);
-            if matches!(make.op(), Op::MakeObjectLiteral | Op::MakeObject2) && make.returns_from_frame()
-                && function.instructions().enumerate().all(|(pc, ins)| {
-                    pc == at as usize || body.before[pc].is_none() || !(ins.returns_from_frame() || ins.op() == Op::Return)
-                })
-            {
-                let row = body.before[at as usize].as_ref()?;
-                return Some(Self::Literal(site, Fields::literal(stage, site, row)?));
-            }
-        }
+        if let Some(literal) = Self::returned_literal(stage, program, body) { return Some(literal) }
         let context = set.context(body.source);
         let quiet = quiet::Quiet::new(stage, program, context, &[]);
         let result = observers::PrivateResult::prove(stage, program, context, body, &quiet)?;

@@ -725,6 +725,13 @@ fn private_copy_preserves_the_last_record_argument() {
         &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
     );
     check_scalar_images(
+        "call-seed-inside",
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_inside.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_inside.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_seed_inside.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
+    );
+    check_scalar_images(
         "call-copy-last",
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.js"),
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.lua"),
@@ -1670,6 +1677,23 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
                 .replace("return null", "return second")
                 .replace("ops.add(v,second);", "ops.add(v,second); a[1]=second;"),
             ["22", "24"],
+            false,
+        ),
+        (
+            "inside-effect.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_inside.lua")
+                .replace("owner(a) return", "owner(a) first.x=second.x return"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "inside-alternate.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_inside.lua")
+                .replace("owner(a) return",
+                    "owner(a) if arg[1] then return {storage=alloc(a),last_idx=1} end return")
+                .replace("last_idx=1} end local v", "last_idx=2} end local v")
+                .replace("ops.at(v,1)", "ops.at(v,2)"),
+            ["20", "24"],
             false,
         ),
         (
