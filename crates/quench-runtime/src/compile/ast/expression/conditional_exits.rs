@@ -16,6 +16,16 @@ impl FunctionCompiler<'_, '_> {
     ) -> Option<ConditionExits> {
         (!binding_time::always_truthy(value)).then(|| self.condition(value))
     }
+
+    /// A `boolean_test` logical expression's value: its condition's exits load `true` and `false`.
+    pub(in crate::compile::ast) fn boolean_register(&mut self, value: &Expression<'_>) -> Register {
+        let dst = self.reg();
+        self.boolean_value(value, |compiler, truth| {
+            let id = compiler.owner.constant(Constant::Boolean(truth));
+            compiler.emit(Op::LoadConst, dst, Register::from_raw(0), Register::from_raw(0), id);
+        });
+        dst
+    }
 }
 
 impl<'a> ConditionCompiler<Expression<'a>> for FunctionCompiler<'_, '_> {
@@ -32,6 +42,10 @@ impl<'a> ConditionCompiler<Expression<'a>> for FunctionCompiler<'_, '_> {
             }
             _ => Test::Leaf,
         }
+    }
+
+    fn boolean_leaf(value: &Expression<'a>) -> bool {
+        matches!(value, Expression::BinaryExpression(binary) if fuses_with_jump(binary.operator))
     }
 
     fn patch_test(&mut self, jump: Pc) {

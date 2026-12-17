@@ -18,6 +18,7 @@ pub trait NumberRelationStage<T>: crate::projection::Sealed {
 
 impl NumberRelation {
     /// Whether the relation is an equality (`==`, `===`) or its negation.
+    #[inline]
     pub(crate) fn is_equality(self) -> bool {
         matches!(self, Self::Equal | Self::NotEqual)
     }
