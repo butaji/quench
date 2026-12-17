@@ -121,7 +121,11 @@ pub fn release_at_collection(returns_pages: bool) {
 /// Returns `true` when pages were released.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) fn release_when_due<const PERIODIC: bool>() -> bool {
-    if NEW_HIGH.release_due() || (PERIODIC && !released_within_pace()) {
+    if NEW_HIGH.release_due() {
+        release_read_only_pages_weighed(false);
+        return true;
+    }
+    if PERIODIC && !released_within_pace() && file_pages_weigh() {
         release_read_only_pages_weighed(false);
         return true;
     }

@@ -8,6 +8,7 @@ pub(super) enum EntryCompile {
     Done,
     Analysis,
     CodeGeneration,
+    Encoding,
 }
 
 thread_local! {
@@ -23,11 +24,16 @@ impl EntryCompile {
         DUE.set(Self::Done);
     }
 
-    /// Code generation can follow parsing directly.
+    /// Code generation and encoding can follow earlier skipped phases directly.
     pub(super) fn advance(self) -> bool {
         match (DUE.get(), self) {
             (Self::Analysis, Self::Analysis) => DUE.set(Self::CodeGeneration),
-            (Self::Analysis | Self::CodeGeneration, Self::CodeGeneration) => Self::end(),
+            (Self::Analysis | Self::CodeGeneration, Self::CodeGeneration) => {
+                DUE.set(Self::Encoding);
+            }
+            (Self::Analysis | Self::CodeGeneration | Self::Encoding, Self::Encoding) => {
+                Self::end();
+            }
             _ => return false,
         }
         true
@@ -61,6 +67,7 @@ mod tests {
         });
         assert!(failed.is_err());
         assert!(!CodeGeneration.advance());
+        assert!(!Encoding.advance());
     }
 
     #[test]
@@ -71,11 +78,13 @@ mod tests {
             scoped(|| {
                 EntryCompile::begin();
                 assert!(CodeGeneration.advance());
-                assert!(!CodeGeneration.advance());
+                assert!(Encoding.advance());
+                assert!(!Encoding.advance());
             });
             assert!(!Analysis.advance());
             assert!(CodeGeneration.advance());
-            assert!(!CodeGeneration.advance());
+            assert!(Encoding.advance());
+            assert!(!Encoding.advance());
         });
     }
 
@@ -83,11 +92,15 @@ mod tests {
     fn another_worker_cannot_consume_entry_releases() {
         scoped(|| {
             EntryCompile::begin();
-            std::thread::spawn(|| assert!(!CodeGeneration.advance()))
-                .join()
-                .unwrap();
+            std::thread::spawn(|| {
+                assert!(!CodeGeneration.advance());
+                assert!(!Encoding.advance());
+            })
+            .join()
+            .unwrap();
             assert!(Analysis.advance());
             assert!(CodeGeneration.advance());
+            assert!(Encoding.advance());
         });
     }
 }

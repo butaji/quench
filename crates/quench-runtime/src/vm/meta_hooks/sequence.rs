@@ -33,18 +33,37 @@ impl Vm {
     }
 
     fn table_border(&self, value: Value) -> i64 {
-        let Some(array) = self.heap.array(value) else {
+        let Some(object) = self.heap.object(value) else {
             return self.binary_search_border(value, 0);
         };
-        let dense_len = array.element_len(&self.heap.extras_arena, &self.heap.element_arena);
-        if !array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena) {
-            return dense_len as i64;
+        let is_array = object.is_array();
+        let dense_len = object.element_len_where(
+            is_array,
+            &self.heap.extras_arena,
+            &self.heap.element_arena,
+        );
+        if !object.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena) {
+            if is_array {
+                return dense_len as i64;
+            }
+            return if !self.heap.object_has_value_keys(value) {
+                0
+            } else {
+                self.binary_search_border(value, 0)
+            };
         }
         if dense_len == 0 {
             let has_keys = self.heap.object_has_value_keys(value);
             return if !has_keys { 0 } else { self.binary_search_border(value, 0) };
         }
-        if array.element_at(dense_len - 1, &self.heap.extras_arena, &self.heap.element_arena).is_some_and(|v| !v.is_deleted())
+        if object
+            .element_at_where(
+                is_array,
+                dense_len - 1,
+                &self.heap.extras_arena,
+                &self.heap.element_arena,
+            )
+            .is_some_and(|v| !v.is_deleted())
             && self
                 .heap
                 .object_value_key_get(value, NormalizedKey::Int((dense_len + 1) as i64))
@@ -86,14 +105,27 @@ impl Vm {
         if index == 0 {
             return false;
         }
-        if let Some(array) = self.heap.array(object) {
+        let Some(data) = self.heap.object(object) else {
+            return false;
+        };
+        let is_array = data.is_array();
+        if data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena) {
             let slot = index - 1;
-            if slot < array.element_len(&self.heap.extras_arena, &self.heap.element_arena) {
-                return array.element_at(slot, &self.heap.extras_arena, &self.heap.element_arena).is_some_and(|v| !v.is_deleted());
+            if slot < data.element_len_where(is_array, &self.heap.extras_arena, &self.heap.element_arena)
+            {
+                if data
+                    .element_at_where(is_array, slot, &self.heap.extras_arena, &self.heap.element_arena)
+                    .is_some_and(|v| !v.is_deleted())
+                {
+                    return true;
+                }
+                if !self.heap.object_has_value_keys(object) {
+                    return false;
+                }
             }
         }
-        self.object_data(object)
-            .and_then(|_| self.heap.object_value_key_get(object, NormalizedKey::Int(index as i64)))
+        self.heap
+            .object_value_key_get(object, NormalizedKey::Int(index as i64))
             .is_some()
     }
 }

@@ -38,11 +38,11 @@ pub(super) const LOAD_RELEASE_INTERVAL: u64 = 100_000_000;
 /// 44.6, richards 4.5 -> 4.4), scores within this host's noise.
 const RUN_CODE_RELEASE_WORK: u64 = 100_000_000;
 
-/// The compile-phase releases paced by `LOAD_RELEASE_INTERVAL` (`at_compile_phase`). Only code
-/// generation's is paced; the encoding boundary releases at every compile.
+/// The compile-phase releases paced by `LOAD_RELEASE_INTERVAL` (`at_compile_phase`).
 #[derive(Clone, Copy)]
 pub(super) enum CompileRelease {
     CodeGeneration,
+    Encoding,
 }
 
 impl CompileRelease {
@@ -50,7 +50,7 @@ impl CompileRelease {
         not(all(target_os = "linux", target_arch = "x86_64")),
         allow(dead_code)
     )]
-    const COUNT: usize = 1;
+    const COUNT: usize = 2;
 }
 
 /// When each compile-phase release last ran, indexed by `CompileRelease`.

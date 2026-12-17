@@ -170,7 +170,9 @@ pub use stack_records::CallSiteLocation;
 pub use stack_records::CallSiteName;
 pub use stack_records::CallSiteRecord;
 pub use stack_records::StackData;
-pub(crate) use value_key_map::{NormalizedKey, ValueKeyMap, normalize_value_key};
+pub(crate) use value_key_map::{
+    NormalizedKey, ValueKeyMap, bucket_of_one_based_key, normalize_value_key,
+};
 pub(crate) use wasm_cells::WasmGlobalHeader;
 #[quench_macros::test_visible]
 pub(crate) use wasm_cells::WasmHostMemcpyTarget;

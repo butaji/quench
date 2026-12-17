@@ -47,13 +47,13 @@ impl Vm {
         index: usize,
         value: Value,
     ) -> Result<bool, JsError> {
-        if self.heap.array(object).is_some_and(|array| {
-            index < array.origin(&self.heap.extras_arena, &self.heap.element_arena)
-                || (self.has_metatable(array)
+        if self.heap.object(object).is_some_and(|data| {
+            index < data.array_origin(&self.heap.extras_arena, &self.heap.element_arena)
+                || (self.has_metatable(data)
                     && self
                         .raw_meta_hook(object, super::MetaHook::NewIndex)
                         .is_some()
-                    && !self.element_present(object, array, index))
+                    && !self.element_present(object, data, index))
         }) {
             return Ok(false);
         }
