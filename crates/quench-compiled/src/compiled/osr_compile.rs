@@ -121,6 +121,7 @@ impl OsrFacts {
         slot_dependencies.sort_unstable_by_key(|dependency| (dependency.shape, dependency.slot));
         slot_dependencies.dedup();
         Self {
+            local_views: Box::default(),
             shape_dependencies,
             departure_shapes,
             slot_dependencies,

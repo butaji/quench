@@ -137,11 +137,7 @@ impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()>> Allo
         // the lexical position across versions would rejoin their cells.
         // Closure sites still identify the lexical environment.
         let mut at = self.at;
-        if stage.table_literal(allocation)
-            && let Some(body) = stage.readers.summary()
-        {
-            at.0 = body;
-        }
+        at.0 = stage.allocation_owner(allocation, at.0, stage.readers.summary().unwrap_or(at.0));
         let value = stage.allocate(at, allocation);
         let ty = self.allocated_type(stage, value, allocation);
         let empty = self.fill(stage, Slot { value, ty }, allocation);

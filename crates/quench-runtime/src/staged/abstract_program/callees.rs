@@ -80,6 +80,7 @@ pub fn closure(stage: &Abstract, slot: Slot) -> Option<u32> {
 pub(in crate::staged) struct CallEdge<'a> {
     pub at: (u32, u32),
     pub arguments: &'a [Slot],
+    pub origin: Option<&'a super::Stored>,
 }
 
 /// One static argument partitions incoming frames. A record key also
@@ -104,11 +105,12 @@ pub(super) enum Argument {
 impl Argument {
     #[cold]
     pub(super) fn of(stage: &Abstract, edge: CallEdge<'_>) -> Option<Self> {
-        let CallEdge { at, arguments: args } = edge;
+        let CallEdge { at, arguments: args, origin } = edge;
         // Keep capacity calls and bounded integer tuples distinct by edge.
         // Joining unrelated fields can widen a bounded product to a double.
         // The per-source version limit also bounds recursive contexts.
-        if stage.typed_keys() && Self::numeric_origin(args) {
+        if stage.typed_keys() && (Self::numeric_origin(args)
+            || matches!(origin, Some(super::Stored::ArgumentField(_)))) {
             let caller = stage.readers.summary().unwrap_or(at.0);
             return Some(Self::Origin { caller, pc: at.1 });
         }

@@ -201,6 +201,8 @@ pub struct Live {
 /// What a region's code relies on beyond its entry guards: the exits that widen a value,
 /// and the facts its own-field descriptors embed, which retire it when they change.
 pub struct OsrFacts {
+    /// Environment slots whose backing is proved anew for each read-only activation.
+    pub local_views: Box<[u16]>,
     /// Shape IDs the code embeds, the receiver's included. Shape compaction retires this code
     /// through its lane view before execution can resume with remapped IDs.
     pub shape_dependencies: Vec<ShapeId>,

@@ -3,7 +3,6 @@
 use super::{Abstract, Atom, Calls, Effect, ProgramSet, Solved, Slot, Type, observers, quiet, views};
 use crate::bytecode::{FieldLookup, Op, WideInstruction};
 use crate::staged::abstract_frame::{Access, Snapshot};
-use crate::staged::abstract_objects::Position;
 use crate::staged::abstract_stage::Site;
 
 #[derive(PartialEq)]
@@ -126,10 +125,9 @@ impl Fresh {
         // normal exit. This establishes a seed, never call removability.
         if stage.bare.is_none() && super::tails::transparent(program, body)
             && let Some(site) = views::single(stage, body.returned)
-            && let Position::Allocation(owner, at) = stage.sites[site as usize].0
-            && owner == body.source
+            && let Some(at) = body.allocation_pc(stage, site)
         {
-            let function = program.function(owner as usize);
+            let function = program.function(body.source as usize);
             let make = function.instruction_at(at as usize);
             if matches!(make.op(), Op::MakeObjectLiteral | Op::MakeObject2) && make.returns_from_frame()
                 && function.instructions().enumerate().all(|(pc, ins)| {
@@ -146,8 +144,7 @@ impl Fresh {
         match result {
             observers::PrivateResult::Constructed(init) => Some(Self::Constructed(init)),
             observers::PrivateResult::Literal(site) => {
-                let Position::Allocation(owner, at) = stage.sites[site as usize].0 else { return None };
-                if owner != body.source { return None }
+                let at = body.allocation_pc(stage, site)?;
                 let row = body.before[at as usize].as_ref()?;
                 Some(Self::Literal(site, Fields::literal(stage, site, row)?))
             }

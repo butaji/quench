@@ -44,6 +44,12 @@ pub const ENTRY_WORDS: usize = ENTRY_CAPTURES
     + NATIVE_HEAP_WORDS;
 
 impl LoopEntry {
+    /// Bind additional read-only views from the far end of the same record.
+    /// A run checks that the two ends do not overlap before entering code.
+    pub(crate) fn view_word(index: usize) -> Option<usize> {
+        (ENTRY_WORDS - 1).checked_sub(index).filter(|word| *word != 0)
+    }
+
     #[quench_macros::test_visible]
     pub fn new() -> Self {
         Self {

@@ -231,6 +231,7 @@ fn base_call_code(
 /// rows embed beside the observation's (`Body::named_shapes`), which a compaction retires the code over.
 fn base_facts(observation: &Observation, body: &mut Body, calls: &CallCode) -> OsrFacts {
     let mut facts = OsrFacts {
+        local_views: std::mem::take(&mut body.local_views),
         stable: body.take_stable(),
         calls: LaneDependencies::of(std::iter::empty(), &calls.direct),
         ..OsrFacts::observed(observation)

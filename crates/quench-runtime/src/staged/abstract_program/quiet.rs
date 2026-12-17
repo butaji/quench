@@ -5,7 +5,6 @@ use std::num::NonZeroU8;
 use crate::bytecode::{Op, WideInstruction};
 use crate::staged::abstract_stage::Site;
 use crate::staged::abstract_frame::{Access, Snapshot};
-use crate::staged::abstract_objects::Position;
 use crate::staged::{NumberOperation, Operation, compare::Comparison};
 
 pub(super) struct Quiet<'a> {
@@ -136,9 +135,7 @@ fn prefix(program: &ResidualProgram, body: &Solved, at: usize) -> Option<()> {
 fn origin(stage: &Abstract, body: &Solved) -> Option<(Site, u32)> {
     let site = views::single(stage, body.returned)?;
     if stage.objects.released.contains(site as usize) { return None }
-    let Position::Allocation(owner, at) = stage.sites[site as usize].0 else { return None };
-    if owner != body.source { return None }
-    Some((site, at))
+    Some((site, body.allocation_pc(stage, site)?))
 }
 
 pub(super) fn local(ins: WideInstruction, row: &Snapshot) -> bool {

@@ -527,6 +527,31 @@ fn callee_writes_child_before_advancing_counter() {
             (&["run"], "1", "7\n"),
         ],
     );
+    check_scalar_images(
+        "call-copy-reused",
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_reused.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_reused.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_copy_reused.wat"),
+        &[
+            (&[], "0", "5\n"),
+            (&["run"], "1", "7\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn final_private_write_seeds_the_next_call() {
+    check_scalar_images(
+        "call-counter-twice",
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_twice.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_twice.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_counter_twice.wat"),
+        &[
+            (&[], "0", "5\n"),
+            (&["run"], "1", "7\n"),
+        ],
+    );
 }
 
 #[cfg(feature = "jit")]
@@ -1088,6 +1113,70 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_copy_readback.js")
                 .replace("v.storage[v.last]=elem;", "if(v.last===4)return; v.storage[v.last]=elem;"),
             ["undefined", "17"],
+            false,
+        ),
+        (
+            "argument-write-skipped.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_reused.lua")
+                .replace("v.last=v.last+1;", "if v.last>4 then v.last=31 end"),
+            ["4", "31"],
+            false,
+        ),
+        (
+            "argument-write-rebound.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_reused.lua")
+                .replace("v.last=v.last+1;", "v={last=42} v.last=v.last+1;"),
+            ["4", "6"],
+            false,
+        ),
+        (
+            "argument-write-clobbered.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_reused.lua")
+                .replace("print(v.last)", "local alias=v alias.last=42 print(v.last)"),
+            ["42", "42"],
+            false,
+        ),
+        (
+            "counter-fresh.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_twice.lua")
+                .replace("storage={},", ""),
+            ["5", "7"],
+            true,
+        ),
+        (
+            "counter-alias.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_twice.lua")
+                .replace("step(v);\nstep(v);", "step(v); local u=v u.last=40 step(v);"),
+            ["41", "41"],
+            false,
+        ),
+        (
+            "counter-other.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_twice.lua")
+                .replace("step(v);\nstep(v);", "step(v); local u={last=40} step(u);"),
+            ["4", "6"],
+            false,
+        ),
+        (
+            "counter-skipped.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_twice.lua")
+                .replace("v.last=v.last+1;", "if v.last>3 then v.last=v.last+1 end"),
+            ["3", "7"],
+            false,
+        ),
+        (
+            "versioned-storage.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_reused.lua")
+                .replace("print(v.last)", "print(100*a.n + v.storage.n)"),
+            ["306", "510"],
+            false,
+        ),
+        (
+            "reused-storage.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_reused.lua")
+                .replace("local function alloc(n) local t={}", "local t={} local function alloc(n)")
+                .replace("print(v.last)", "print(100*a.n + v.storage.n)"),
+            ["606", "1010"],
             false,
         ),
         (

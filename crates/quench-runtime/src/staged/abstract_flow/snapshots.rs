@@ -110,6 +110,11 @@ impl Flow<'_> {
                 Reaching::isolated(self.stage.get_mut(), owner, entry as usize, set.function(owner).0,
                     self.blocks, pc, self.code, &self.before)
             })
+            .or_else(|| {
+                let (_, _, calls) = self.program.as_ref()?;
+                let start = entry.max(self.entry.at.1 as usize);
+                calls.argument_result(self.stage.get_mut(), self.context, &self.code[start..=pc], &self.before[start..=pc])
+            })
             .or_else(|| self.fresh_field(pc, frame))
             .or_else(|| self.counted_field(pc, frame));
         if let Some((dst, value)) = value {
