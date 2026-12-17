@@ -270,10 +270,24 @@ pub(super) struct SharedPlan {
 
 impl SharedPlan {
     pub(super) fn restore(jobs: &mut [Shard]) -> Option<Self> {
-        if jobs
-            .iter()
-            .all(|job| job.history.lookup(&job.fingerprint).is_some())
-        {
+        let mut missing = jobs.iter().enumerate()
+            .filter(|(_, job)| job.history.lookup(&job.fingerprint).is_none())
+            .peekable();
+        missing.peek()?;
+        let index = cache::Stamps::index(jobs.iter().flat_map(|job| job.history.stamps()));
+        let mut complete = true;
+        let mut hits = Vec::new();
+        for (i, job) in missing {
+            match index.matching(&job.fingerprint) {
+                Some(stamp) => hits.push((i, stamp)),
+                None => complete = false,
+            }
+        }
+        for (i, stamp) in hits {
+            let job = &mut jobs[i];
+            job.history.seed(&job.fingerprint, stamp);
+        }
+        if complete {
             return None;
         }
         Self::restore_in(jobs, shared_cache()?)
@@ -310,7 +324,7 @@ impl SharedPlan {
         let Some((check, body)) = text.split_once('\n') else {
             return false;
         };
-        if Self::checksum(body) != check || body.lines().count() != jobs.len() {
+        if Self::checksum(body) != check {
             return false;
         }
         let Some(stamps) = body
@@ -320,10 +334,14 @@ impl SharedPlan {
         else {
             return false;
         };
-        // A miss at one position must not hide a later hit.
+        let Some(index) = cache::Stamps::plan(&stamps) else {
+            return false;
+        };
+        // Check every job even when the recent plan has a different length.
         let mut complete = true;
-        for (job, stamp) in jobs.iter_mut().zip(stamps) {
-            complete &= job.history.seed(&job.fingerprint, stamp);
+        for job in jobs {
+            complete &= index.matching(&job.fingerprint)
+                .is_some_and(|stamp| job.history.seed(&job.fingerprint, stamp));
         }
         complete
     }
@@ -455,4 +473,24 @@ fn workers_publish_in_plan_order_and_retain_only_live_keys() {
         result.retain(&mut keep);
     }
     assert_eq!(keep, Retained::from(["shared".into(), "prior".into()]));
+}
+
+#[test]
+fn fingerprints_follow_swapped_jobs_and_a_shorter_recent_plan() {
+    let plan = ShardPlan { body: cache::Inputs::new(), needs: Needs::FIXED };
+    let base = deps::Inputs::standalone(Vec::new());
+    let mut jobs = VARIANTS.map(|(_, cpu)| shard_job(Path::new("."), FIXED_ROWS_SHARD, &plan, cpu, &base));
+    let [a, b] = jobs.each_ref().map(|job| job.fingerprint.clone());
+    let first = SharedPlan::checksum(&a);
+    let second = SharedPlan::checksum(&b);
+    let body = format!("{b} {second}\n");
+    let text = format!("{}\n{body}", SharedPlan::checksum(&body));
+    assert!(!SharedPlan::seed(&mut jobs, &text));
+    assert!(jobs[0].history.is_empty());
+    assert_eq!(jobs[1].history.lookup(&b), Some(second.as_str()));
+    jobs[0].history = cache::History::read(&body);
+    jobs[1].history = cache::History::read(&format!("{a} {first}"));
+    assert!(SharedPlan::restore(&mut jobs).is_none());
+    assert_eq!(jobs[0].history.lookup(&a), Some(first.as_str()));
+    assert_eq!(jobs[1].history.lookup(&b), Some(second.as_str()));
 }

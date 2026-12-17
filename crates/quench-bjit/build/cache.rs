@@ -333,6 +333,7 @@ pub(super) struct History {
     previous: Option<Stamp>,
 }
 
+#[derive(Clone)]
 pub(super) struct Stamp {
     inputs: String,
     key: String,
@@ -349,6 +350,26 @@ impl Stamp {
     }
 }
 
+/// Shard numbers locate files, but only the complete input digest identifies a job.
+/// Build this index before moving any stamp so swaps cannot overwrite a later hit.
+pub(super) struct Stamps<'a>(rustc_hash::FxHashMap<&'a str, &'a Stamp>);
+
+impl<'a> Stamps<'a> {
+    pub(super) fn index(stamps: impl Iterator<Item = &'a Stamp>) -> Self {
+        Self(stamps.map(|stamp| (stamp.inputs.as_str(), stamp)).collect())
+    }
+
+    /// A published plan must bind each fingerprint exactly once.
+    pub(super) fn plan(stamps: &'a [Stamp]) -> Option<Self> {
+        let index = Self::index(stamps.iter());
+        (index.0.len() == stamps.len()).then_some(index)
+    }
+
+    pub(super) fn matching(&self, inputs: &str) -> Option<Stamp> {
+        self.0.get(inputs).copied().cloned()
+    }
+}
+
 impl History {
     pub(super) fn read(text: &str) -> Self {
         let mut lines = text.lines().filter_map(Stamp::parse);
@@ -358,10 +379,12 @@ impl History {
         }
     }
 
+    pub(super) fn stamps(&self) -> impl Iterator<Item = &Stamp> {
+        self.current.iter().chain(&self.previous)
+    }
+
     pub(super) fn lookup(&self, inputs: &str) -> Option<&str> {
-        self.current
-            .iter()
-            .chain(&self.previous)
+        self.stamps()
             .find(|stamp| stamp.inputs == inputs)
             .map(|stamp| stamp.key.as_str())
     }
@@ -371,7 +394,7 @@ impl History {
         self.current.is_none() && self.previous.is_none()
     }
 
-    /// A shared hit behaves like a rollback. Recording it still writes the
+    /// A relocated or shared hit behaves like a rollback. Recording it still writes the
     /// local stamp and keeps the displaced object alive for the next edit.
     pub(super) fn seed(&mut self, inputs: &str, stamp: Stamp) -> bool {
         if stamp.inputs != inputs {
