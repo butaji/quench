@@ -13,7 +13,7 @@ name = "quench-lua-core"
 path = "src/main.rs"
 
 [dependencies]
-quench-core = { path = "../quench-core" }
+quench-core = { path = "../quench-core", features = ["native"] }
 quench-lua-syntax = { path = "../quench-lua-syntax" }
 
 [lints]

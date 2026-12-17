@@ -43,6 +43,15 @@ pub struct Func {
 pub struct Program {
     pub funcs: Vec<Func>,
     pub main: u32,
+    pub native: Native,
+}
+
+/// The functions a program runs as machine code (`residual::native`): how many, and the code they
+/// run from, which lives as long as the program.
+#[derive(Default)]
+pub struct Native {
+    pub count: usize,
+    pub code: Option<Box<dyn std::any::Any>>,
 }
 
 struct Closure {
