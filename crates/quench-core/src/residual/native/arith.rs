@@ -6,11 +6,8 @@
 
 use cranelift_codegen::ir::{BlockArg, InstBuilder, MemFlagsData, Value, condcodes::{FloatCC, IntCC}, types};
 
-use super::emit::Body;
-use crate::heap::TRUE_SYM;
-use crate::heap::FALSE_SYM;
-use crate::repr::word::{Boxed, PAYLOAD_BITS, PAYLOAD_MASK, TAG_PREFIX, TAG_SHIFT};
-use crate::term::Sym;
+use super::emit::Emit;
+use crate::repr::word::{PAYLOAD_BITS, PAYLOAD_MASK, TAG_PREFIX, TAG_SHIFT};
 
 /// The bits an integer word fixes: the tag prefix and the tag's two high bits (zero for the two
 /// integer tags, which both decode as integers).
@@ -51,9 +48,9 @@ impl Binary {
     }
 }
 
-impl Body<'_, '_, '_> {
-    /// `op x y`, the row `s` on words: inline when both are integers or both doubles.
-    pub fn binary(&mut self, s: Sym, op: Binary, x: Value, y: Value) -> Value {
+impl Emit<'_, '_> {
+    /// `op x y`, the row at `word` on words: inline when both are integers or both doubles.
+    pub fn binary(&mut self, word: u64, op: Binary, x: Value, y: Value) -> Value {
         let join = self.fb.create_block();
         self.fb.append_block_param(join, types::I64);
         let slow = self.fb.create_block();
@@ -68,7 +65,7 @@ impl Body<'_, '_, '_> {
         self.fb.switch_to_block(f_path);
         self.f64_path(op, x, y, join, slow);
         self.fb.switch_to_block(slow);
-        let v = self.row_value(s, &[x, y]);
+        let v = self.row_value(word, &[x, y]);
         self.fb.ins().jump(join, &[BlockArg::Value(v)]);
         self.fb.switch_to_block(join);
         self.fb.block_params(join)[0]
@@ -81,11 +78,6 @@ impl Body<'_, '_, '_> {
         let cx = self.fb.ins().icmp(cond, ax, my);
         let cy = self.fb.ins().icmp(cond, ay, my);
         self.fb.ins().band(cx, cy)
-    }
-
-    fn truth_word(&mut self, c: Value) -> Value {
-        let (t, f) = (self.konst(Boxed::sym(TRUE_SYM).to_bits()), self.konst(Boxed::sym(FALSE_SYM).to_bits()));
-        self.fb.ins().select(c, t, f)
     }
 
     /// Both operands are integers: compare or compute on the unboxed values. An arithmetic result

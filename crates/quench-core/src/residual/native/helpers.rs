@@ -17,6 +17,15 @@ pub struct Ctx {
     pub fault: u64,
 }
 
+/// Bytes per word, and the byte offset of the fault flag in `Ctx`: the native code's layout facts.
+pub const WORD_BYTES: usize = std::mem::size_of::<u64>();
+pub const FAULT_OFFSET: i32 = std::mem::offset_of!(Ctx, fault) as i32;
+
+/// The fault flag's values: a row faulted, or a shift deoptimized (`FAULT`); a call of a body that
+/// is not compiled yet (`COLD_FAULT`, which the entry reports as a deopt that is not a miss).
+pub const FAULT: u64 = 1;
+pub const COLD_FAULT: u64 = 2;
+
 /// The symbol the row call is registered under in the JIT.
 pub const ROW_CALL: &str = "quench_row_call";
 /// The row call's arguments: the context, the row's address, the argument frame and its length.
@@ -33,7 +42,7 @@ extern "C" fn row_call(ctx: *mut Ctx, word: usize, args: *const u64, n: usize) -
         match f(&mut *ctx.heap, words) {
             Ok(v) => v.to_bits(),
             Err(_) => {
-                ctx.fault = 1;
+                ctx.fault = FAULT;
                 0
             }
         }

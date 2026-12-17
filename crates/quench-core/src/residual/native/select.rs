@@ -154,17 +154,3 @@ fn calls(store: &Store, t: T, by_name: &FxHashMap<Sym, usize>, out: &mut Vec<usi
         calls(store, item, by_name, out);
     }
 }
-
-/// Whether compiling a candidate pays: a lifted closure (a loop body, the hot code of a Lua loop)
-/// or a definition that calls itself in tail position (a loop). Compiling costs about a
-/// millisecond per body, so the straight-line definitions stay closures.
-pub fn worth_compiling(store: &Store, c: &Candidate) -> bool {
-    c.name.is_none() || calls_itself(store, c.name, c.body)
-}
-
-/// Whether `t` contains a call of `name` in its head position.
-fn calls_itself(store: &Store, name: Option<Sym>, t: T) -> bool {
-    let Node::List(items) = store.node(t) else { return false };
-    let head = items.first().and_then(|&h| store.as_sym(h));
-    (head.is_some() && head == name) || items.iter().any(|&i| calls_itself(store, name, i))
-}
