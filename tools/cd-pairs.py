@@ -144,6 +144,9 @@ def check_image(source, report):
             allowed = allowed | {"quench_arena_allocate"}
         if source.suffix == ".js":
             allowed = allowed | {"quench_line_number"}
+    if source.stem == "callback_check" and source.suffix in (".js", ".lua"):
+        # Both twins explicitly throw if the callback did not update the record.
+        allowed = allowed | {"quench_throw"}
     extra = {edge for f in functions for edge in f["support_edges"]} - allowed
     if "main" not in symbols or missing or extra:
         raise RuntimeError((source, "unexpected residual dependencies", missing, extra))
