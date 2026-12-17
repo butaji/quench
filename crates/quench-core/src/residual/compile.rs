@@ -62,8 +62,11 @@ struct Printer<'a> {
     constants: Vec<Boxed>,
     /// The lifted closures printed so far, for the native printer.
     lifted: Vec<Lifted>,
-    /// Whether functions are also printed as register code (`QUENCH_DEV=regs`).
+    /// Whether functions are also printed as register code (the default; `QUENCH_DEV=closures`
+    /// turns it off).
     regs: bool,
+    /// The index of every lifted `fn` printed, for the register code that makes its closure.
+    lifts: regs::Lifts,
 }
 
 /// A lifted `fn`: its function index, its parameter names, the names it captures (its frame's
@@ -95,7 +98,7 @@ pub fn compile_program_with(store: &Store, heap: &mut Heap, t: T, jit: bool, lea
         _ => vec![t],
     };
     let (main, defs) = forms.split_last().ok_or("empty residual")?;
-    let mut p = Printer { store, heap, defs: FxHashMap::default(), leaves: FxHashMap::default(), inlining: Vec::new(), funcs: Vec::new(), constants: Vec::new(), lifted: Vec::new(), regs };
+    let mut p = Printer { store, heap, defs: FxHashMap::default(), leaves: FxHashMap::default(), inlining: Vec::new(), funcs: Vec::new(), constants: Vec::new(), lifted: Vec::new(), regs, lifts: regs::Lifts::default() };
     p.definitions(defs, leaves)?;
     let main_index = p.reserve();
     let mut scope = Scope::default();
@@ -394,7 +397,8 @@ impl Printer<'_> {
         if !self.regs {
             return None;
         }
-        regs::compile(self.store, &mut *self.heap, &mut self.constants, &self.defs, me, bound, body).ok()
+        let links = regs::Links { store: self.store, defs: &self.defs, lifts: &self.lifts };
+        regs::compile(&mut *self.heap, &mut self.constants, links, me, bound, body).ok()
     }
 
     fn definition(&mut self, f: T, index: u32) -> Result<Func, String> {
@@ -408,9 +412,10 @@ impl Printer<'_> {
     /// A lifted closure: captures every enclosing variable its body names.
     fn closure(&mut self, sc: &Scope, params: T, body: T) -> Printed {
         let mut captured = Vec::new();
-        free_vars(self.store, body, sc, &mut captured);
+        free_vars(self.store, body, &|s| sc.slot(s).is_some(), &mut captured);
         let index = self.reserve();
         let func = self.function(params, body, &captured, None)?;
+        self.lifts.insert((params, body, captured.clone()), index);
         if !func.variadic {
             let (names, _) = self.params(params)?;
             self.lifted.push(Lifted { index, params: names, captured: captured.clone(), body });
@@ -469,13 +474,13 @@ impl Printer<'_> {
     }
 }
 
-/// The variables of `sc` that `t` names, in first-use order.
-fn free_vars(store: &Store, t: T, sc: &Scope, out: &mut Vec<Sym>) {
+/// The variables that `t` names and `in_scope` accepts, in first-use order.
+pub(super) fn free_vars(store: &Store, t: T, in_scope: &dyn Fn(Sym) -> bool, out: &mut Vec<Sym>) {
     match store.node(t) {
-        NodeRef::Sym(s) if sc.slot(s).is_some() && !out.contains(&s) => out.push(s),
+        NodeRef::Sym(s) if in_scope(s) && !out.contains(&s) => out.push(s),
         NodeRef::List(items) if !(items.first().is_some_and(|&h| store.is(h, "quote"))) => {
             for &i in items.iter() {
-                free_vars(store, i, sc, out);
+                free_vars(store, i, in_scope, out);
             }
         }
         _ => {}

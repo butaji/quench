@@ -14,7 +14,7 @@ mod run;
 #[cfg(test)]
 mod tests;
 
-pub use emit::compile;
+pub use emit::{Links, Lifts, compile};
 pub use run::run;
 
 use crate::kernel::WordFn;
@@ -43,6 +43,12 @@ pub enum Ins {
     Call { func: u32, at: u32, n: u16, dst: Reg },
     /// A call in tail position: the trampoline makes it after this function returns.
     Tail { func: u32, at: u32, n: u16 },
+    /// A closure of residual function `func` over the slots `at..at + n` of the argument table (a
+    /// lifted `fn`'s captures; a definition used as a value captures none).
+    Closure { func: u32, at: u32, n: u16, dst: Reg },
+    /// A call of the closure in slot `callee`, and its tail-position form.
+    CallValue { callee: Opnd, at: u32, n: u16, dst: Reg },
+    TailValue { callee: Opnd, at: u32, n: u16 },
     Jump { to: u32 },
     /// Jumps when `c` is false.
     Branch { c: Opnd, to: u32 },

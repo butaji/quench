@@ -1,6 +1,7 @@
 //! Printing a residual function as register code. The forms are those `compile` prints as
-//! closures, with the same meaning; a form not covered (a lifted `fn`, a computed call, `reset`,
-//! `shift`, a definition used as a value) makes the whole function refuse, and it stays closures.
+//! closures, with the same meaning. A lifted `fn` is a `Closure` of the function the closure
+//! printer made for it (`Lifts`), and a call of a value is a `CallValue`; a `reset` or `shift`
+//! makes the whole function refuse, and it stays closures.
 
 use rustc_hash::FxHashMap;
 
@@ -8,10 +9,23 @@ use super::{CONST_BIT, Code, Ins, Opnd, Reg};
 use crate::heap::Heap;
 use crate::kernel::{self, WordFn};
 use crate::repr::word::Boxed;
+use crate::residual::compile::free_vars;
 use crate::residual::row::{Binary, binary_of, heap_row_of};
 use crate::term::{NodeRef, Store, Sym, T};
 
 type Res<X = ()> = Result<X, String>;
+
+/// The function index of each lifted `fn` the closure printer made, by its parameters, its body
+/// and the names it captures.
+pub type Lifts = FxHashMap<(T, T, Vec<Sym>), u32>;
+
+/// What the printer knows of the program: its store, the indices of its definitions, and the
+/// lifted functions.
+pub struct Links<'a> {
+    pub store: &'a Store,
+    pub defs: &'a FxHashMap<Sym, u32>,
+    pub lifts: &'a Lifts,
+}
 
 /// Where an expression's value goes: a register, or the function's return.
 #[derive(Clone, Copy)]
@@ -27,6 +41,7 @@ struct Emitter<'a> {
     /// The program's constant roots: every word the code's pool holds is one of them.
     constants: &'a mut Vec<Boxed>,
     defs: &'a FxHashMap<Sym, u32>,
+    lifts: &'a Lifts,
     /// The function's own index and its parameter count, for self tail calls.
     me: Option<(u32, usize)>,
     ins: Vec<Ins>,
@@ -43,9 +58,10 @@ struct Emitter<'a> {
 /// Prints the function whose body is `body` as register code. `bound` are the names of the
 /// frame's first slots (the parameters, then the captures); `me` is its index and parameter count
 /// when it is a definition, whose tail calls to itself jump back. Refuses (`Err`) what it does not cover.
-pub fn compile(store: &Store, heap: &mut Heap, constants: &mut Vec<Boxed>, defs: &FxHashMap<Sym, u32>, me: Option<(u32, usize)>, bound: &[Sym], body: T) -> Res<Code> {
+pub fn compile(heap: &mut Heap, constants: &mut Vec<Boxed>, links: Links, me: Option<(u32, usize)>, bound: &[Sym], body: T) -> Res<Code> {
     let vars: Vec<(Sym, Reg)> = bound.iter().enumerate().map(|(i, &s)| Ok((s, Reg::try_from(i).map_err(|_| "frame")?))).collect::<Res<_>>()?;
-    let mut e = Emitter { store, heap, constants, defs, me, ins: Vec::new(), args: Vec::new(), consts: Vec::new(), rows: Vec::new(), vars, top: bound.len(), slots: bound.len() };
+    let Links { store, defs, lifts } = links;
+    let mut e = Emitter { store, heap, constants, defs, lifts, me, ins: Vec::new(), args: Vec::new(), consts: Vec::new(), rows: Vec::new(), vars, top: bound.len(), slots: bound.len() };
     e.expr(body, Sink::Tail)?;
     let konst = Reg::try_from(e.slots).ok().filter(|&k| usize::from(k) + e.consts.len() < usize::from(CONST_BIT)).ok_or("frame")?;
     for ins in &mut e.ins {
@@ -86,7 +102,8 @@ fn in_frame_ins(ins: &mut Ins, konst: Reg) {
             f(b);
             f(c);
         }
-        Ins::Row { .. } | Ins::Call { .. } | Ins::Tail { .. } | Ins::Jump { .. } => {}
+        Ins::CallValue { callee, .. } | Ins::TailValue { callee, .. } => f(callee),
+        Ins::Row { .. } | Ins::Call { .. } | Ins::Tail { .. } | Ins::Closure { .. } | Ins::Jump { .. } => {}
     }
 }
 
@@ -140,10 +157,21 @@ impl Emitter<'_> {
         self.vars.iter().rev().find(|&&(v, _)| v == s).map(|&(_, r)| r)
     }
 
-    /// An operand that needs no code: a variable, a constant, a global.
+    /// The index of the definition `e` names, when it is not a variable of the frame.
+    fn def_of(&self, e: T) -> Option<u32> {
+        let s = self.store.as_sym(e)?;
+        if self.slot_of(s).is_some() {
+            return None;
+        }
+        self.defs.get(&s).copied()
+    }
+
+    /// An operand that needs no code: a variable, a constant, a global. A definition used as a
+    /// value is not one: it is a closure, made by its own instruction.
     fn simple(&mut self, e: T) -> Res<Option<Opnd>> {
         let store = self.store;
         match store.node(e) {
+            NodeRef::Sym(_) if self.def_of(e).is_some() => Ok(None),
             NodeRef::Sym(s) => self.symbol(s, e).map(Some),
             NodeRef::List(&[]) => self.konst(e).map(Some),
             NodeRef::List(&[head, x]) if store.as_sym(head).is_some_and(|s| store.name(s) == "quote") => self.konst(x).map(Some),
@@ -155,9 +183,6 @@ impl Emitter<'_> {
     fn symbol(&mut self, s: Sym, e: T) -> Res<Opnd> {
         if let Some(r) = self.slot_of(s) {
             return Ok(r);
-        }
-        if self.defs.contains_key(&s) {
-            return Err("a definition used as a value".into());
         }
         let store = self.store;
         match store.name(s) {
@@ -199,6 +224,9 @@ impl Emitter<'_> {
             return Ok(());
         }
         let store = self.store;
+        if let Some(f) = self.def_of(e) {
+                return self.make_closure(f, &[], sink);
+        }
         let Some(items) = store.items(e) else { return Err("not a form".into()) };
         self.form(items, sink)
     }
@@ -211,7 +239,8 @@ impl Emitter<'_> {
             (Some("if"), &[_, c, then]) => self.if_form(c, then, None, sink),
             (Some("if"), &[_, c, then, els]) => self.if_form(c, then, Some(els), sink),
             (Some("do"), &[_, ref forms @ ..]) => self.do_form(forms, sink),
-            (Some("fn" | "reset" | "shift"), _) => Err("a form without register code".into()),
+            (Some("fn"), &[_, params, body]) => self.lifted(params, body, sink),
+            (Some("reset" | "shift"), _) => Err("a form without register code".into()),
             _ => self.app(items, sink),
         }
     }
@@ -305,7 +334,7 @@ impl Emitter<'_> {
 
     /// A form whose value is discarded: computed into a scratch register when it is not simple.
     fn effect(&mut self, e: T) -> Res {
-        if self.simple(e)?.is_some() {
+        if self.simple(e)?.is_some() || self.def_of(e).is_some() {
             return Ok(());
         }
         let mark = self.top;
@@ -315,15 +344,20 @@ impl Emitter<'_> {
         Ok(())
     }
 
-    /// `(f args...)`: a call of a definition, or a row.
+    /// `(f args...)`: a call of a definition or a row, or a call of the closure `f` computes.
     fn app(&mut self, items: &[T], sink: Sink) -> Res {
-        let store = self.store;
-        let s = store.as_sym(items[0]).ok_or("computed call")?;
-        if self.slot_of(s).is_some() {
-            return Err("computed call".into());
-        }
         let mark = self.top;
-        let ops = items[1..].iter().map(|&a| self.operand(a)).collect::<Res<Vec<_>>>()?;
+        match self.store.as_sym(items[0]).filter(|&s| self.slot_of(s).is_none()) {
+            Some(s) => self.named_app(s, &items[1..], sink)?,
+            None => self.value_app(items, sink)?,
+        }
+        self.top = mark;
+        Ok(())
+    }
+
+    /// A call of definition or row `s`.
+    fn named_app(&mut self, s: Sym, args: &[T], sink: Sink) -> Res {
+        let ops = args.iter().map(|&a| self.operand(a)).collect::<Res<Vec<_>>>()?;
         match (self.defs.get(&s).copied(), sink) {
             (Some(f), Sink::Tail) if self.me == Some((f, ops.len())) => self.self_tail(&ops)?,
             (Some(f), Sink::Tail) => {
@@ -335,16 +369,53 @@ impl Emitter<'_> {
                 self.push(Ins::Call { func: f, at, n, dst });
             }
             (None, _) => {
-                let dst = match sink {
-                    Sink::Dst(r) => r,
-                    Sink::Tail => self.alloc()?,
-                };
+                let dst = self.dst_of(sink)?;
                 self.row_app(s, &ops, dst)?;
                 self.finish(dst, sink);
             }
         }
+        Ok(())
+    }
+
+    /// A call of the closure that `items[0]` computes (a variable or any other form). The closure
+    /// is computed before the arguments, as the closure printer runs it.
+    fn value_app(&mut self, items: &[T], sink: Sink) -> Res {
+        let callee = self.operand(items[0])?;
+        let ops = items[1..].iter().map(|&a| self.operand(a)).collect::<Res<Vec<_>>>()?;
+        let (at, n) = self.arg_range(&ops)?;
+        match sink {
+            Sink::Tail => self.push(Ins::TailValue { callee, at, n }),
+            Sink::Dst(dst) => self.push(Ins::CallValue { callee, at, n, dst }),
+        };
+        Ok(())
+    }
+
+    /// A lifted `fn` over the variables its body names: a closure of the function printed for it.
+    fn lifted(&mut self, params: T, body: T, sink: Sink) -> Res {
+        let mut captured = Vec::new();
+        free_vars(self.store, body, &|s| self.slot_of(s).is_some(), &mut captured);
+        let func = *self.lifts.get(&(params, body, captured.clone())).ok_or("a lifted fn not printed")?;
+        let ops = captured.iter().map(|&s| self.slot_of(s).ok_or("a captured name")).collect::<Result<Vec<_>, _>>()?;
+        self.make_closure(func, &ops, sink)
+    }
+
+    /// A closure of residual function `func` over the slots `captured`, into the sink.
+    fn make_closure(&mut self, func: u32, captured: &[Opnd], sink: Sink) -> Res {
+        let mark = self.top;
+        let dst = self.dst_of(sink)?;
+        let (at, n) = self.arg_range(captured)?;
+        self.push(Ins::Closure { func, at, n, dst });
+        self.finish(dst, sink);
         self.top = mark;
         Ok(())
+    }
+
+    /// The register a sink receives: its own, or a fresh one for the function's return.
+    fn dst_of(&mut self, sink: Sink) -> Res<Reg> {
+        match sink {
+            Sink::Dst(r) => Ok(r),
+            Sink::Tail => self.alloc(),
+        }
     }
 
     /// Stores the arguments of a call and returns their range.

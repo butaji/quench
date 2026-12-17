@@ -11,11 +11,18 @@ use crate::term::Store;
 /// Runs `src` printed with register code (`regs`) or closures only: the printed value, and how
 /// many functions are register code.
 fn run(src: &str, regs: bool, leaves: Leaves) -> (String, usize) {
+    let (value, coded, _) = run_counted(src, regs, leaves);
+    (value, coded)
+}
+
+/// As `run`, and the number of the program's functions.
+fn run_counted(src: &str, regs: bool, leaves: Leaves) -> (String, usize, usize) {
     let mut store = Store::new();
     let t = read(&mut store, src).expect("the residual reads");
     let mut heap = Heap::new();
     let program = compile_program_with(&store, &mut heap, t, false, leaves, regs).expect("the residual prints");
     let coded = program.funcs.iter().filter(|f| f.regs.is_some()).count();
+    let total = program.funcs.len();
     let mut state = State::new(heap);
     let value = match run_main(&program, &mut state) {
         Ok(v) => v,
@@ -25,7 +32,7 @@ fn run(src: &str, regs: bool, leaves: Leaves) -> (String, usize) {
         },
     };
     let term = state.heap.to_term(value, &mut store);
-    (print(&store, term), coded)
+    (print(&store, term), coded, total)
 }
 
 /// Self tail calls that permute their parameters (a swap, a 3-cycle, a shifted chain), a loop over cell loads and
@@ -53,3 +60,28 @@ fn register_code_agrees_with_closures() {
     }
 }
 
+
+/// Lifted closures that capture their enclosing variables (a closure made in a closure, and one
+/// bound by a `let`), definitions used as values, computed calls in tail position and in a
+/// `let`, and a closure of a closure's own call.
+const CLOSURE_FIXTURE: &str = "(do
+    (define inc (fn (x) (+ x 1)))
+    (define apply1 (fn (f x) (f x)))
+    (define twice (fn (f x) (f (f x))))
+    (define mk (fn (k) (fn (x) (+ x k))))
+    (define spin (fn (f x n) (if (<= n 0) (f x) (spin f (+ x 1) (- n 1)))))
+    (let ((c (fn (y) (* y 10))))
+      (let ((g (mk 2)))
+        (list (apply1 inc 4) (apply1 c 4) (twice (mk 3) 1) (g 5) (spin (mk 5) 0 3) (twice inc 0) ((mk 7) 1)))))";
+
+#[test]
+fn closures_and_value_calls_agree_with_closures() {
+    for leaves in [Leaves::Call, Leaves::Inline] {
+        let (closures, none, _) = run_counted(CLOSURE_FIXTURE, false, leaves);
+        let (regs, coded, total) = run_counted(CLOSURE_FIXTURE, true, leaves);
+        assert_eq!(none, 0);
+        assert_eq!(coded, total, "every function of the fixture prints as register code");
+        assert_eq!(regs, closures);
+        assert_eq!(closures, "(5 40 7 7 8 2 8)");
+    }
+}

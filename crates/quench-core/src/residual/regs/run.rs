@@ -43,7 +43,13 @@ pub fn run(prog: &Program, st: &mut State, code: &Code, base: usize) -> Step {
                 let v = call(prog, code, st, base, func, at, n)?;
                 st.stack[base + usize::from(dst)] = v;
             }
-            Ins::Tail { func, at, n } => return Err(tail(code, &st.stack, base, func, at, n)),
+            Ins::Tail { func, at, n } => return Err(tail(code, &st.stack, base, Callee::Func(func), at, n)),
+            Ins::Closure { func, at, n, dst } => st.stack[base + usize::from(dst)] = make_closure(prog, code, st, base, func, at, n),
+            Ins::CallValue { callee, at, n, dst } => {
+                let v = call_value(prog, code, st, base, callee, at, n)?;
+                st.stack[base + usize::from(dst)] = v;
+            }
+            Ins::TailValue { callee, at, n } => return Err(tail(code, &st.stack, base, Callee::Value(read(&st.stack, base, callee)), at, n)),
             Ins::Jump { to } => pc = to as usize,
             Ins::Branch { c, to } => {
                 if !st.truthy(read(&st.stack, base, c)) {
@@ -115,10 +121,34 @@ fn call(prog: &Program, code: &Code, st: &mut State, base: usize, func: u32, at:
     invoke(prog, st, Callee::Func(func), start)
 }
 
+/// A closure of `func` over the values of its argument-table operands; a definition used as a
+/// value has none. Its arity is the function's.
+fn make_closure(prog: &Program, code: &Code, st: &mut State, base: usize, func: u32, at: u32, n: u16) -> Boxed {
+    let captured: Box<[Boxed]> = arguments(code, at, n).iter().map(|&a| read(&st.stack, base, a)).collect();
+    let arity = prog.funcs[func as usize].arity();
+    st.closure(func, arity, captured)
+}
+
+/// A call of the closure in slot `callee`: the callee is pushed (a root while the arguments are
+/// pushed), then the call is made as `call` makes one.
+fn call_value(prog: &Program, code: &Code, st: &mut State, base: usize, callee: Opnd, at: u32, n: u16) -> Result<Boxed, Flow> {
+    let mark = st.stack.len();
+    let f = read(&st.stack, base, callee);
+    st.stack.push(f);
+    let start = st.stack.len();
+    for &a in arguments(code, at, n) {
+        let v = read(&st.stack, base, a);
+        st.stack.push(v);
+    }
+    let result = invoke(prog, st, Callee::Value(f), start);
+    st.stack.truncate(mark);
+    result
+}
+
 /// The tail call's exit: the trampoline pushes the arguments after this frame is gone.
-fn tail(code: &Code, stack: &[Boxed], base: usize, func: u32, at: u32, n: u16) -> Flow {
+fn tail(code: &Code, stack: &[Boxed], base: usize, callee: Callee, at: u32, n: u16) -> Flow {
     let values: Args = arguments(code, at, n).iter().map(|&a| read(stack, base, a)).collect();
-    Box::new(Exit::Tail(Callee::Func(func), values))
+    Box::new(Exit::Tail(callee, values))
 }
 
 fn arguments(code: &Code, at: u32, n: u16) -> &[Opnd] {
