@@ -11,6 +11,7 @@ pub static SOURCES: &[(&str, &str)] = &[
     ("pe", include_str!("../dsl/pe.qc")),
     ("pe-lazy", include_str!("../dsl/pe-lazy.qc")),
     ("lua", include_str!("../dsl/lua.qc")),
+    ("lua-lower", include_str!("../dsl/lua-lower.qc")),
 ];
 
 /// The text of module `name` (`SOURCES`, or a test module under `tests/`): the built-in copy,

@@ -2,4 +2,6 @@
 //! operations of `dsl/lua.qc`; `run` boots the DSL, evaluates that term and reports the result.
 
 pub mod lower;
+pub mod qc_ast;
+pub mod qc_lower;
 pub mod run;

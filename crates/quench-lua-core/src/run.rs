@@ -10,11 +10,12 @@ use quench_lua_syntax::ast::Block;
 use quench_lua_syntax::parse_chunk;
 
 use crate::lower::lower_program;
+use crate::qc_lower::lower_qc;
 
 /// Lowers `chunk` and evaluates it on `m`. `Ok` when the chunk completes; `Err` with the
 /// Lua-style message of an uncaught error. Output is left in `m.out`.
 pub fn run_chunk(m: &mut Machine, chunk: &Block, script: &str, args: &[String], clock: &Phases) -> Result<(), String> {
-    let term = lower_program(&mut m.store, chunk, script, args).map_err(|e| e.to_string())?;
+    let term = lower_term(m, chunk, script, args)?;
     if std::env::var_os("QUENCH_CORE_WORDS").is_some() {
         clock.mark("lower", m.store.live());
         return run_words(m, term, clock);
@@ -30,9 +31,20 @@ pub fn run_chunk(m: &mut Machine, chunk: &Block, script: &str, args: &[String], 
 /// Lowers `chunk` and specializes it without running it (`--profile-check`): the report is
 /// printed on stdout.
 pub fn check_chunk(m: &mut Machine, chunk: &Block, script: &str, args: &[String], clock: &Phases) -> Result<(), String> {
-    let term = lower_program(&mut m.store, chunk, script, args).map_err(|e| e.to_string())?;
+    let term = lower_term(m, chunk, script, args)?;
     clock.mark("lower", m.store.live());
     pipeline::check(m, term, clock, Some(&warm_term))
+}
+
+/// The term of the program: lowered in QuenchCode under `QUENCH_DEV=qc-lower`, else by the Rust
+/// lowering (which is also what the QuenchCode lowering falls back to).
+fn lower_term(m: &mut Machine, chunk: &Block, script: &str, args: &[String]) -> Result<T, String> {
+    if quench_core::trace::dev("qc-lower")
+        && let Some(term) = lower_qc(m, chunk, script, args)?
+    {
+        return Ok(term);
+    }
+    lower_program(&mut m.store, chunk, script, args).map_err(|e| e.to_string())
 }
 
 /// Runs `term` on the shared path (`pipeline::run_words`): specialized, printed, run on words.
