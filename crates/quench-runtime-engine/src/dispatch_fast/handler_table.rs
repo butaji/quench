@@ -48,11 +48,6 @@ pub(crate) const ELEMENT_WRITE: u16 = {
     }
 };
 
-/// Groups match the static symbols named by a linked image. The last
-/// group is padded with empty handlers beyond the opcode catalog.
-pub(crate) const TABLE_ROW: u16 = 16;
-pub(crate) const TABLE_ROWS: usize = Op::COUNT.div_ceil(TABLE_ROW as usize);
-
 /// The records of a for-of step after its iteration `Call` (`for_of_step_in_lane`), by offset
 /// from it: the `done` read of the step's result, then its test.
 /// The for-of step's `RequireIteratorResult`, whose otherwise unused `a` the compiler sets

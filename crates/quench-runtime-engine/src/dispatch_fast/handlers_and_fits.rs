@@ -19,9 +19,11 @@ const FIRST_GENERATED_OP: u16 = 256;
 /// Each projection stores exactly the axes that can change its handler.
 /// The generated accumulator rows are linked only for opcodes that use them.
 pub(crate) enum LaneHandlers {
-    Direct([Option<LaneRow>; 2]),
+    Absent,
+    Direct(LaneRow),
+    Keyed(&'static [Option<LaneRow>; 2]),
     Jump {
-        directions: [LaneRow; 2],
+        directions: &'static [LaneRow; 2],
         site: Option<&'static LoopRows>,
     },
     Generated {
@@ -34,7 +36,9 @@ impl LaneHandlers {
     #[inline]
     pub(crate) const fn select(&self, typed: bool, backward: bool, acc: u8) -> Option<LaneHandler> {
         let (handler, produces) = match self {
-            Self::Direct(keys) => match keys[typed as usize] {
+            Self::Absent => return None,
+            Self::Direct(row) => (*row, false),
+            Self::Keyed(keys) => match keys[typed as usize] {
                 Some(row) => (row, false),
                 None => return None,
             },
@@ -53,7 +57,7 @@ impl LaneHandlers {
 }
 
 /// These constants are evaluated only for the corresponding opcode family.
-/// In particular, padding entries in the final group have no generated row.
+/// A direction or key table exists only when the projection refers to it.
 struct Projection<const OP: u16>;
 
 impl<const OP: u16> Projection<OP> {
@@ -61,6 +65,25 @@ impl<const OP: u16> Projection<OP> {
         super::lane_frame::accumulator_rows::<OP, FLAG_UNREAD, false>(),
         super::lane_frame::accumulator_rows::<OP, FLAG_UNREAD, true>(),
     ];
+    const DIRECTIONS: [LaneRow; 2] = [
+        super::lane_frame::jump_row::<OP>(false),
+        super::lane_frame::jump_row::<OP>(true),
+    ];
+    const DIRECT: [Option<LaneRow>; 2] = match Op::from_index(OP as usize) {
+        Some(op) => [other_handler::<false>(op), other_handler::<true>(op)],
+        None => [None; 2],
+    };
+
+    /// RowKind identifies the combinator and all its static parameters.
+    /// Project out the key rule exactly when both images are identical.
+    const fn direct() -> LaneHandlers {
+        match Self::DIRECT {
+            [None, None] => LaneHandlers::Absent,
+            [Some(a), Some(b)] if a.kind().0 == b.kind().0 => LaneHandlers::Direct(a),
+            _ => LaneHandlers::Keyed(&Self::DIRECT),
+        }
+    }
+
     const SITE: Option<LoopRows> = loop_rows::<OP>();
 
     const fn generated(op: Op) -> LaneHandlers {
@@ -72,13 +95,12 @@ impl<const OP: u16> Projection<OP> {
 }
 
 pub(crate) const fn lane_handlers<const OP: u16>() -> LaneHandlers {
-    const EMPTY: LaneHandlers = LaneHandlers::Direct([None; 2]);
     let Some(op) = Op::from_index(OP as usize) else {
-        return EMPTY;
+        return LaneHandlers::Absent;
     };
     if jumps_by_row(op) {
         return LaneHandlers::Jump {
-            directions: [super::lane_frame::jump_row::<OP>(false), super::lane_frame::jump_row::<OP>(true)],
+            directions: &Projection::<OP>::DIRECTIONS,
             site: Projection::<OP>::SITE.as_ref(),
         };
     }
@@ -86,9 +108,9 @@ pub(crate) const fn lane_handlers<const OP: u16>() -> LaneHandlers {
         return Projection::<OP>::generated(op);
     }
     if OP >= FIRST_GENERATED_OP {
-        return EMPTY;
+        return LaneHandlers::Absent;
     }
-    LaneHandlers::Direct([other_handler::<false>(op), other_handler::<true>(op)])
+    Projection::<OP>::direct()
 }
 
 /// The rows of a loop site on a backward jump of opcode `OP` (`LoopRows`): any jump its row takes, unconditional or
@@ -369,7 +391,7 @@ pub(super) fn for_of_step_in_lane(decoded: &[WideInstruction], pc: usize) -> Opt
     (leaves && enters && reads_result(form.value_read())).then_some(form)
 }
 
-/// Check the row image for every linked projection, including the final group's padding.
+/// Check every catalog projection against the uncompressed selection rules.
 /// Row identity includes the key rule even when two keys share machine code.
 #[cfg(test)]
 pub(crate) const fn check_lane_projection<const OP: u16>() {

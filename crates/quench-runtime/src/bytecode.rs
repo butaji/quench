@@ -175,6 +175,15 @@ macro_rules! opcodes {
         #[quench_macros::native_operation_exports(20, "quench_js_op_")]
         pub enum Op { $($name),+ }
 
+        /// Instantiate a const-generic projection once per opcode, in catalog order.
+        /// Unlike a const loop, each argument can be used as a const parameter.
+        #[macro_export]
+        macro_rules! project_opcodes {
+            ($d project:ident) => {
+                $d project! { $({ $d crate::bytecode::Op::$name as u16 }),+ }
+            };
+        }
+
         quench_macros::opcode_emitters! { $($name ($a, $b, $c) [$($immediate_role)?]),+ }
 
         impl Op {

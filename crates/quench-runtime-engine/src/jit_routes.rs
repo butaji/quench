@@ -44,65 +44,24 @@ fn quench_layer_enable_jit() {
 }
 const _: quench_runtime::vm::layer_hooks::signatures::enable_jit = quench_layer_enable_jit;
 
-use crate::dispatch_fast::{LaneHandler, LaneHandlers, TABLE_ROW, TABLE_ROWS, lane_handlers};
+use crate::dispatch_fast::{LaneHandler, LaneHandlers};
 use quench_runtime::vm::engine_types::LoopRows;
 
-/// One opcode's lane handlers, by jump direction and accumulator field, as a static of its own
-/// (`lane_rows`): a binary links an opcode's handlers exactly when it names the opcode's row,
-/// which this crate instantiated, so naming it compiles nothing again.
-pub struct JitLaneRow(LaneHandlers);
+type LaneRows = [LaneHandlers; quench_runtime::bytecode::Op::COUNT];
 
-impl JitLaneRow {
-    const fn of<const OP: u16>() -> Self {
-        Self(lane_handlers::<OP>())
-    }
-}
-
-/// Images may leave entries empty for opcodes outside the program.
-type LaneGroup = [Option<&'static JitLaneRow>; TABLE_ROW as usize];
-type LaneRows = [LaneGroup; TABLE_ROWS];
-
+/// The installed image is dense. An image without lane rows never names
+/// this static, so its handlers remain removable by the linker.
 #[cfg(feature = "lane")]
 macro_rules! lane_rows {
-    ($($group:ident = $index:literal),*) => {
-        /// Each opcode's row (`JitLaneRow`): opcode `TABLE_ROW * g + r` is `g{g}::R{r}`.
-        pub mod lane_rows {
-            $(pub mod $group {
-                use super::super::{JitLaneRow, LaneGroup, TABLE_ROW};
-                lane_rows!(@group $index R0 0 R1 1 R2 2 R3 3 R4 4 R5 5 R6 6 R7 7 R8 8 R9 9 R10 10 R11 11 R12 12 R13 13 R14 14 R15 15);
-            })*
-        }
-        /// Every opcode's row: a binary that makes runtimes with `Vm::new` installs these.
-        static ALL_LANE_ROWS: LaneRows = [$(lane_rows::$group::ROWS),*];
-    };
-    (@group $index:literal $($row:ident $offset:literal)*) => {
-        $(pub static $row: JitLaneRow = JitLaneRow::of::<{ $index * TABLE_ROW + $offset }>();)*
-        $(#[cfg(test)] const _: () = crate::dispatch_fast::check_lane_projection::<{ $index * TABLE_ROW + $offset }>();)*
-        pub(in super::super) const ROWS: LaneGroup = [$(Some(&$row)),*];
+    ($($op:expr),+) => {
+        static ALL_LANE_ROWS: LaneRows = [$(crate::dispatch_fast::lane_handlers::<$op>()),+];
+        $(#[cfg(test)] const _: () = crate::dispatch_fast::check_lane_projection::<$op>();)+
     };
 }
+
 #[cfg(feature = "lane")]
-lane_rows!(
-    g0 = 0,
-    g1 = 1,
-    g2 = 2,
-    g3 = 3,
-    g4 = 4,
-    g5 = 5,
-    g6 = 6,
-    g7 = 7,
-    g8 = 8,
-    g9 = 9,
-    g10 = 10,
-    g11 = 11,
-    g12 = 12,
-    g13 = 13,
-    g14 = 14,
-    g15 = 15,
-    g16 = 16,
-    g17 = 17,
-    g18 = 18
-);
+quench_runtime::project_opcodes!(lane_rows);
+
 static LANE_ROWS: std::sync::OnceLock<&'static LaneRows> = std::sync::OnceLock::new();
 
 /// Installs every opcode's lane handlers; the first installation holds.
@@ -127,13 +86,11 @@ pub fn install_lane_fusion() {
 /// The loop-site rows of opcode `op`'s backward jump (`loop_rows`): `None` for an opcode no loop site can hold.
 #[inline]
 pub(crate) fn loop_rows_in_lane(op: usize) -> Option<LoopRows> {
-    let group = LANE_ROWS.get()?.get(op / usize::from(TABLE_ROW))?;
-    group[op % usize::from(TABLE_ROW)]?.0.loop_rows()
+    LANE_ROWS.get()?.get(op)?.loop_rows()
 }
 
 /// The installed handler of opcode `op` for one key rule (`typed`), jump direction and accumulator field.
 #[inline]
 pub(crate) fn handler_in_lane(typed: bool, backward: bool, acc: u8, op: usize) -> Option<LaneHandler> {
-    let group = LANE_ROWS.get()?.get(op / usize::from(TABLE_ROW))?;
-    group[op % usize::from(TABLE_ROW)]?.0.select(typed, backward, acc)
+    LANE_ROWS.get()?.get(op)?.select(typed, backward, acc)
 }
