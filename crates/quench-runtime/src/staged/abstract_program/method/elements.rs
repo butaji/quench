@@ -590,6 +590,40 @@ pub(super) enum PrefixProof {
     EntryKey,
     // No preceding operations can replace the child or overwrite an element.
     AppendOnly,
+    // The replacement preserves this one element on both sides of the guard.
+    Copied(i32),
+}
+
+impl PrefixProof {
+    /// The entry-key proof has already excluded calls with effects and
+    /// checked every selected read. Require the only writes to transfer
+    /// a cell unchanged and publish its destination on the same path.
+    fn copied(stage: &Abstract, body: &Solved, path: super::guard::Prefix<'_>,
+        parent: Site, field: Atom) -> Option<Self> {
+        let rows = &body.before;
+        let code = path.code;
+        let mut writes = path.prior(rows).filter(|(_, ins)|
+            matches!(ins.op(), Op::SetIndex | Op::SetField | Op::SetFieldStrict));
+        let (pc, write) = writes.next()?;
+        let (next, publish) = writes.next()?;
+        if writes.next().is_some() || next != pc + 1 || publish.register_b().index() != 0 { return None }
+        let target = Store::published_cell(stage, body, code, pc)?;
+        let Effect::Field { base, atom, .. } = rows[next].as_ref()?.effect? else { return None };
+        if target == parent || views::single(stage, base)? != parent || atom != field { return None }
+        let read = pc.checked_sub(1)?;
+        let row = rows[read].as_ref()?;
+        let buffer = plain_read(stage, code[read], row)?;
+        if code[read].defined_register()? != write.register_a() { return None }
+        let load = code[..read].iter().rposition(|ins| ins.written_registers().any(|r| r == buffer))?;
+        if (load + 1..=pc).any(|at| body.leaders.contains(at)) { return None }
+        let (key, dst) = Store::receiver_read(stage, code[load], rows[load].as_ref()?,
+            Register::from_raw(0), parent)?;
+        if key != field || dst != buffer { return None }
+        let exact = super::super::fresh::exact_int;
+        let index = exact(row.slots[code[read].operand_c().register_index()?.index()])?.as_int()?;
+        let stored = exact(rows[pc].as_ref()?.slots[write.register_c().index()])?.as_int()?;
+        (index == stored).then_some(Self::Copied(index))
+    }
 }
 
 /// A single invocation can establish its final element without proving
@@ -692,7 +726,8 @@ impl Writes {
                 // Only decided, silent transfers disappear from this path.
                 PrefixProof::AppendOnly
             } else {
-                PrefixProof::EntryKey
+                PrefixProof::copied(stage, body, path_to_key, path.parent, path.atom)
+                    .unwrap_or(PrefixProof::EntryKey)
             };
             return Some(Self::Last { parent: path.parent, field: path.atom, key, prefix, value,
                 step: Self::progression(set, body, at, end)? })
@@ -804,11 +839,16 @@ impl Append {
         let Self { parent, field, key: expected, mut prefix, mut pc, mut window, mut value } = *self;
         if prefix == PrefixProof::Unknown { return None }
         let make = code[..pc].iter().rposition(|i| i.written_registers().any(|r| r == receiver))?;
-        // Walk the same argument backwards. Every skipped call must
-        // write just its incoming cursor and advance it without overflow.
-        // Only the earliest call may have replaced the storage.
+        // A chain of replacements retains the intersection of its
+        // preserved keys. Validate that key against the original cursor.
+        let mut preserved = None;
         while let Some(previous) = code[make+1..pc].iter().rposition(|i| i.op() == Op::Call) {
-            if prefix != PrefixProof::AppendOnly { return None }
+            match prefix {
+                PrefixProof::AppendOnly => {}
+                PrefixProof::Copied(index) if preserved.is_none_or(|prior| prior == index) =>
+                    preserved = Some(index),
+                _ => return None,
+            }
             let (prior, at, args) = calls.argument_post(stage, context, code, rows, pc, receiver, parent)?;
             let Writes::Last { parent: owner, field: child_field, key, prefix: proof, value: payload, .. } =
                 *prior.writes.as_ref()? else { return None };
@@ -821,6 +861,10 @@ impl Append {
         if !(make+1..pc).all(|at| code[at].op() == Op::MakeClosure
                 || rows[at].as_ref().is_some_and(|r| Store::preserves_argument(receiver, stage, code[at], r)))
         { return None }
+        if let Some(index) = preserved {
+            let seed = init.field(stage, parent, expected)?;
+            if super::super::fresh::exact_int(seed)?.as_int()? != index { return None }
+        }
         (self.pc, self.window, self.value, self.prefix) = (pc, window, value, prefix);
         Some(init)
     }

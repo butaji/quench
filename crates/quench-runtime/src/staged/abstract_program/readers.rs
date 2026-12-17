@@ -182,7 +182,11 @@ impl Readers {
     pub(super) fn retain_live(&mut self, live: &BitSet) {
         self.by_location.retain(|_, readers| {
             readers.bodies.intersect_with(live);
-            !readers.bodies.is_empty()
+            if readers.bodies.is_empty() { return false }
+            // A dead callee can share a field with a surviving copy. Filter
+            // the explicit points by the same reachability proof as bodies.
+            readers.points.retain_live(live);
+            true
         });
     }
 
@@ -276,6 +280,17 @@ impl Uses {
             Self::Pair(a, b) if a != at && b != at =>
                 *self = Self::Many(Box::new([a, b, at].into_iter().collect())),
             Self::Many(ref mut points) => { points.insert(at); }
+            _ => {}
+        }
+    }
+
+    fn retain_live(&mut self, live: &BitSet) {
+        match self {
+            Self::Pair(a, b) if !live.contains(a.0) => *self = Self::One(*b),
+            Self::Pair(a, b) if !live.contains(b.0) => *self = Self::One(*a),
+            Self::Many(points) => points.retain(|&(body, _)| live.contains(body)),
+            // Singletons are already filtered by the subscription's body set.
+            // Implicit reads have no program point and must remain barriers.
             _ => {}
         }
     }
