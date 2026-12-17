@@ -379,9 +379,18 @@ fn label(store: &Store, body: T) -> String {
     crate::read::print(store, body)
 }
 
-/// Whether `t` contains the term `x`.
+/// Whether `t` uses the continuation `x`: not inside a quote, nor under a `shift` that binds `x`
+/// again (the partial evaluator's `pe-resumes?` reads it the same way).
 fn mentions(store: &Store, t: T, x: T) -> bool {
-    t == x || store.items(t).is_some_and(|items| items.iter().any(|&i| mentions(store, i, x)))
+    if t == x {
+        return true;
+    }
+    let Some(items) = store.items(t) else { return false };
+    match items.first() {
+        Some(&h) if store.is(h, "quote") => false,
+        Some(&h) if store.is(h, "shift") && items.get(1) == Some(&x) => false,
+        _ => items.iter().any(|&i| mentions(store, i, x)),
+    }
 }
 
 impl Printer<'_> {
@@ -476,7 +485,7 @@ impl Printer<'_> {
         let word = kernel::lookup(self.store, s).and_then(|p| p.word).ok_or_else(|| format!("no word row for {name}"))?;
         // An argument's value is held while the later arguments are computed: it needs a root
         // on the stack only when a later argument may call a residual function.
-        let rooted = items[2..].iter().any(|&a| self.may_call(sc, a));
+        let rooted = items.get(2..).unwrap_or_default().iter().any(|&a| self.may_call(sc, a));
         Ok(row_node(name, word, args, rooted))
     }
 
