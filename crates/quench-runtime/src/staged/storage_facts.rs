@@ -393,7 +393,9 @@ fn initializer(
             if record(child)?.effect.is_some() {
                 // A retired nonempty literal may have lost its field values.
                 stage.initially_empty_record(child).then_some(())?;
-                stage.plain_indexed_literal(child)?;
+                // Holding the identity does not index the child. Its own
+                // accesses still have to prove any inherited behavior.
+                stage.plain_named_literal(child)?;
             }
             Some(rep)
         }
