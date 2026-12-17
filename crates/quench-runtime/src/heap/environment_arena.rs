@@ -6,9 +6,8 @@
 //! link it was made in (`epoch`, the parent record id and the parent's run). The slots follow it, one
 //! `Value` word each. A sparse run's body is its owner and listed pairs (`slots.rs`), as before.
 //!
-//! Native code reads a run through the arena's base (`staged::Table::EnvironmentRuns`) and the run's
-//! id, the same way element runs are read (`native.rs`). A storage laid out in place (a window's
-//! slots in its frame, `staged::call_environment`) has no run; it names its header's address.
+//! The frame supplies one header address for both an arena run and a window laid out
+//! in place. Only a walk through parent links resolves run IDs against the arena base.
 
 use super::side_arena::{ArenaId, ArenaReader, HeaderLayout, RunId, RunRead, SideArena};
 use quench_edge::Id;

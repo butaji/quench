@@ -82,7 +82,7 @@ pub(crate) mod heap {
         DOUBLE_LEN, ELEMENT_RUN_CAPACITY_OFFSET, ELEMENT_RUN_HEADER_BYTES, ELEMENT_RUN_LEN_OFFSET,
         ELEMENT_RUN_OTHERS_OFFSET, ELEMENT_RUN_OWNERS_OFFSET, ELEMENT_RUN_STRIDE, ENCODED_LEN,
         ENVIRONMENT_RUN_FLAGS_OFFSET, ENVIRONMENT_RUN_HEADER_BYTES, ENVIRONMENT_RUN_LEN_OFFSET,
-        ENVIRONMENT_RUN_SPARSE, ENVIRONMENT_RUN_STRIDE, ENVIRONMENT_RUN_TAG,
+        ENVIRONMENT_RUN_SPARSE,
         CollectionLayout, LEN_FLAGS_MASK, NARROW_LEN, NATIVE_ARRAY_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT,
         NATIVE_FUNCTION_LAYOUT, NATIVE_OBJECT_LAYOUT, NATIVE_RECORD_CURSOR_LAYOUT,
         NATIVE_TYPED_ARRAY_LAYOUT, Origin, OTHERS_UNKNOWN,
@@ -95,8 +95,6 @@ pub(crate) mod heap {
     }
     pub(crate) struct Object;
     pub(crate) struct ArrayObject;
-    /// The environment arena's runs, which the stencils address by base and id (`Table::EnvironmentRuns`).
-    pub(crate) struct EnvironmentRuns;
     pub(crate) struct Heap;
     /// The object layout table (`heap::layouts`) at its fixed address (`LAYOUT_TABLE_BASE`).
     pub(crate) mod layouts {

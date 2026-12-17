@@ -260,7 +260,31 @@ impl Visits<'_> {
         // Walk the observed identity back through assignments. A
         // replacement may move into the old buffer's register at exit.
         let mut origin = receiver;
-        for at in (exit..pc).rev() {
+        let mut reads = Vec::new();
+        let mut child = None;
+        let mut start = exit;
+        let mut end = pc;
+        // A private publication can replace a register assignment. Its
+        // address and payload must both survive to the last lookup.
+        if exit < pc && self.code[exit].op() == Op::SetField {
+            let set = self.code[exit];
+            let store = Store::child(stage, exit, set, self.before[exit].as_ref()?)?;
+            let payload = set.register_a();
+            let parent = set.register_b();
+            if parent == payload || !self.stable(parent, exit + 1..pc)
+                || !self.stable(payload, exit + 1..pc) { return None }
+            if self.code[pc - 1].op() == Op::GetField && self.code[pc - 1].register_a() == receiver {
+                store.matches(stage, self.code[pc - 1], self.before[pc - 1].as_ref()?)?;
+                reads.push(CopyEffect::Child { pc: pc - 1, store });
+                child = Some(store);
+                origin = payload;
+                end -= 1;
+            }
+            if origin != payload { return None }
+            reads.push(CopyEffect::Owner(store));
+            start += 1;
+        }
+        for at in (start..end).rev() {
             let ins = self.code[at];
             if ins.op() == Op::Move && ins.register_a() == origin {
                 origin = ins.register_b();
@@ -282,7 +306,7 @@ impl Visits<'_> {
             pass.last.max
         } else { pass.last.min };
         Forward::filled(stage, read, self.before[pc].as_ref()?, pass.write, self.before[pass.write].as_ref()?,
-            pass.first.max..=upper)
+            pass.first.max..=upper, child, reads)
     }
 
     fn stable(&self, reg: Register, span: std::ops::Range<usize>) -> bool {
@@ -334,6 +358,7 @@ impl Visits<'_> {
         let exit = self.blocks.ranges[self.blocks.block_of[pass.entry]].start;
         let mut start = exit;
         let mut owner = None;
+        let mut child = None;
         let mut reads = Vec::new();
         // The length and element may independently use either alias.
         // Establish the binding once, before inspecting either consumer.
@@ -356,6 +381,7 @@ impl Visits<'_> {
             } else {
                 let store = owner?;
                 store.matches(stage, projection, self.before[pass.body].as_ref()?)?;
+                child = Some(store);
                 reads.push(CopyEffect::Child { pc: pass.body, store });
                 receiver = self.code[exit + 1].register_a();
             }
@@ -371,16 +397,18 @@ impl Visits<'_> {
                 at += 1;
                 continue
             }
+            let mut binding = None;
             if let Some(store) = owner
                 && let Some(dst) = store.matches(stage, ins, self.before[at].as_ref()?) {
                 if dst == receiver || at + 1 >= pass.entry || self.code[at + 1].op() != Op::GetField
                     || self.code[at + 1].register_b() != dst { return None }
+                binding = Some(store);
                 reads.push(CopyEffect::Child { pc: at, store });
                 at += 1;
             } else if self.origin(ins.register_b(), exit..at) != (receiver, None) {
                 return None
             }
-            reads.push(self.field_limit(stage, &producer, receiver, producer.limit?.0, at)?);
+            reads.push(self.field_limit(stage, &producer, receiver, producer.limit?.0, at, binding)?);
             at += 1;
         }
         if let Some(pc) = pass.field {
@@ -391,7 +419,7 @@ impl Visits<'_> {
                 let base = self.code[pass.entry + 1].register_b();
                 if !self.stable(base, pass.entry..pass.write + 1)
                     || self.origin(base, exit..pass.entry) != (receiver, None) { return None }
-                reads.push(self.field_limit(stage, &producer, receiver, limit, pc)?);
+                reads.push(self.field_limit(stage, &producer, receiver, limit, pc, None)?);
             } else if !matches!(reads.last(), Some(CopyEffect::Bound { pc: at, .. }) if *at == pc) {
                 return None
             }
@@ -409,13 +437,13 @@ impl Visits<'_> {
         // Only retire the owner store after all dependent reads.
         if let Some(store) = owner { reads.push(CopyEffect::Owner(store)); }
         Forward::identity(stage, read, self.before[pass.head].as_ref()?, producer.write,
-            self.before[producer.write].as_ref()?, pass.counter, self.before[pass.write].as_ref()?, reads)
+            self.before[producer.write].as_ref()?, pass.counter, self.before[pass.write].as_ref()?, child, reads)
     }
 
     /// Recover the register that initialized a private length. Compare
     /// definitions, never just the ranges of two independent inputs.
     fn field_limit(&self, stage: &Abstract, producer: &Sweep, receiver: Register,
-        limit: Register, at: usize) -> Option<CopyEffect> {
+        limit: Register, at: usize, child: Option<Store>) -> Option<CopyEffect> {
         use crate::bytecode::{FieldLookup, Op};
         use crate::staged::abstract_frame::{Access, Effect};
         let read = self.code[at];
@@ -423,7 +451,7 @@ impl Visits<'_> {
         if base.register_index()? != read.register_b() || read.register_a() == receiver
             || self.program?.atoms.get(atom.index())?.parse::<i32>().is_ok() { return None }
         let Effect::Field { base, atom: key, access: Access::Read(..) } = self.before[at].as_ref()?.effect? else { return None };
-        let &[site] = stage.sites(base.value) else { return None };
+        let site = Store::reached_site(stage, base, child)?;
         if key != atom { return None }
         stage.plain_indexed_literal(site)?;
         let start = self.blocks.ranges[self.blocks.block_of[producer.entry]].start;

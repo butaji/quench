@@ -25,9 +25,6 @@ pub(crate) struct EnvironmentRunHeaderWords {
 
 /// The bytes a run's header takes, ahead of its slots.
 pub(crate) const ENVIRONMENT_RUN_HEADER_BYTES: usize = size_of::<EnvironmentRunHeaderWords>();
-/// The bytes one run id stride takes: a run's id is its first word's index in the arena.
-pub(crate) const ENVIRONMENT_RUN_STRIDE: u64 = size_of::<u64>() as u64;
-
 /// Byte offsets of the header's fields from the run's first word.
 pub(crate) const ENVIRONMENT_RUN_LEN_OFFSET: usize = offset_of!(EnvironmentRunHeaderWords, len);
 pub(crate) const ENVIRONMENT_RUN_FLAGS_OFFSET: usize = offset_of!(EnvironmentRunHeaderWords, flags);
@@ -38,7 +35,3 @@ pub(crate) const ENVIRONMENT_RUN_PARENT_RUN_OFFSET: usize =
 
 /// The flags bit of a sparse run: its body lists the slots it does not share with its owner.
 pub(crate) const ENVIRONMENT_RUN_SPARSE: u32 = 1;
-
-/// The low bit of a storage word that names an arena run: the run's id above it. A storage laid out
-/// in place names its header's address instead, which is word-aligned, so its low bit is clear.
-pub(crate) const ENVIRONMENT_RUN_TAG: u64 = 1;
