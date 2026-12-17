@@ -413,9 +413,13 @@ fn tables_source(out: &Path, built: &[(&str, (Rows, Counts))]) -> String {
     let mut tables = String::new();
     for (name, _) in VARIANTS {
         tables += &match built.iter().find(|(built_name, _)| *built_name == name) {
-            Some((_, (rows, counts))) => columns::library_source(out, name, *counts, |files, sizes| {
-                table::write_rows(rows, files, sizes)
-            }),
+            Some((_, (rows, counts))) => columns::library_source(
+                out,
+                name,
+                *counts,
+                rows.iter().map(|(key, _)| key.as_str()),
+                |files, sizes| table::write_rows(rows, files, sizes),
+            ),
             None => format!("pub(crate) use self::{} as {name};\n", built[0].0),
         };
     }

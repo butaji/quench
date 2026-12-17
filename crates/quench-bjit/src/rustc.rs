@@ -12,6 +12,9 @@ pub struct RawLibrary {
     /// `names`, its code's start and length in `code`, its hot part's length, and its first relocation and
     /// their count in `relocs`.
     pub index: &'static [u8],
+    /// First key of each block after the first. Kept separate so a lookup
+    /// does not fault in both the name and index columns at every pivot.
+    pub splits: &'static [Split],
     pub names: &'static [u8],
     pub code: &'static [u8],
     /// Eight bytes a relocation, as `build.rs` read it from the object: (offset `u16`, class, index, addend `i32`).
@@ -137,15 +140,57 @@ fn entry_patches(library: &RawLibrary, entry: &IndexEntry) -> (Vec<Reloc>, Vec<I
     (relocs, imm32)
 }
 
+/// A compact prefix routes the search. A tie always consults the full
+/// key, so arbitrary names, including long common prefixes, remain exact.
+#[doc(hidden)]
+pub struct Split {
+    row: u32,
+    prefix: [u8; PREFIX_BYTES],
+}
+
+const PREFIX_BYTES: usize = 28;
+
+impl Split {
+    pub const fn new(row: u32, name: &str) -> Self {
+        let mut prefix = [0; PREFIX_BYTES];
+        let mut i = 0;
+        while i < name.len() && i < PREFIX_BYTES {
+            prefix[i] = name.as_bytes()[i];
+            i += 1;
+        }
+        Self { row, prefix }
+    }
+}
+
+impl RawLibrary {
+    fn find(&self, name: &str) -> Option<&IndexEntry> {
+        let entries = self
+            .index
+            .as_chunks::<{ INDEX_FIELD_BYTES * ROW_FIELDS }>()
+            .0;
+        let key = Split::new(0, name);
+        let pivot = self.splits.partition_point(|split| {
+            split
+                .prefix
+                .cmp(&key.prefix)
+                .then_with(|| entry_name(self, &entries[split.row as usize]).cmp(name.as_bytes()))
+                .is_le()
+        });
+        let (before, after) = self.splits.split_at(pivot);
+        let start = before.last().map_or(0, |s| s.row as usize);
+        let end = after.first().map_or(entries.len(), |s| s.row as usize);
+        let block = &entries[start..end];
+        let i = block
+            .binary_search_by(|entry| entry_name(self, entry).cmp(name.as_bytes()))
+            .ok()?;
+        Some(&block[i])
+    }
+}
+
 /// The stencil of the row function `name`, if the object has it.
 pub fn stencil(name: &str) -> Option<Stencil> {
     let library = library();
-    let (entries, _) = library
-        .index
-        .as_chunks::<{ INDEX_FIELD_BYTES * ROW_FIELDS }>();
-    let entry = &entries[entries
-        .binary_search_by(|entry| entry_name(library, entry).cmp(name.as_bytes()))
-        .ok()?];
+    let entry = library.find(name)?;
     let code = &library.code[entry_field(entry, CODE_START)..][..entry_field(entry, CODE_LEN)];
     let hot_len = entry_field(entry, HOT_LEN_FIELD);
     let (relocs, imm32) = entry_patches(library, entry);
@@ -181,4 +226,26 @@ pub fn memoized<K: std::hash::Hash + Eq + Copy>(
     let stencil: &'static Stencil = Box::leak(Box::new(stencil));
     table.insert(key_in_library, stencil);
     Ok(stencil)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn directory_matches_every_row_and_rejects_extensions() {
+        for table in [QUENCH_STENCILS_BASELINE, QUENCH_STENCILS_V3] {
+            for entry in table
+                .index
+                .as_chunks::<{ INDEX_FIELD_BYTES * ROW_FIELDS }>()
+                .0
+            {
+                let name = std::str::from_utf8(entry_name(table, entry)).unwrap();
+                assert_eq!(table.find(name), Some(entry), "{name}");
+                assert!(table.find(&format!("{name}\0")).is_none());
+            }
+            assert!(table.find("").is_none());
+            assert!(table.find("\u{10ffff}").is_none());
+        }
+    }
 }
