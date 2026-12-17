@@ -96,7 +96,8 @@ fn elf_name<'data>(symbols: &SymbolTable<'data, FileHeader64<LE>>, symbol: &Sym6
 /// Sorted once per text section, including any chained RELA tables.
 struct Text<'data> {
     code: &'data [u8],
-    fields: Vec<&'data Rela64<LE>>,
+    fields: Cow<'data, [Rela64<LE>]>,
+    cursor: usize,
 }
 
 impl<'data> Text<'data> {
@@ -107,27 +108,49 @@ impl<'data> Text<'data> {
         section: SectionIndex,
     ) -> Self {
         let code = sections.section(section).unwrap().data(LE, data).unwrap();
-        let mut fields: Vec<&Rela64<LE>> = Vec::new();
-        let mut at = section;
-        while let Some(next) = links.get(at) {
-            at = next;
-            let (entries, _) = sections.section(at).unwrap().rela(LE, data).unwrap()
-                .expect("stencil relocations have explicit addends");
-            fields.extend(entries);
-        }
-        fields.sort_by_key(|entry| entry.r_offset.get(LE));
-        Self { code, fields }
+        let tables = std::iter::successors(links.get(section), |&at| links.get(at));
+        Self::new(code, tables.map(|at| {
+            sections.section(at).unwrap().rela(LE, data).unwrap()
+                .expect("stencil relocations have explicit addends").0
+        }))
     }
 
-    fn fields_in(&self, range: Range<usize>) -> impl Iterator<Item = (usize, &'data Rela64<LE>)> + '_ {
-        let first = self.fields.partition_point(|r| (r.r_offset.get(LE) as usize) < range.start);
-        self.fields[first..].iter().copied()
-            .take_while(move |r| (r.r_offset.get(LE) as usize) < range.end)
-            .map(move |r| (r.r_offset.get(LE) as usize - range.start, r))
+    /// The common single, ordered RELA table already is the index.
+    /// Materialize only when concatenation or stable sorting requires it.
+    fn new(code: &'data [u8], mut tables: impl Iterator<Item = &'data [Rela64<LE>]>) -> Self {
+        let mut fields = Cow::Borrowed(tables.next().unwrap_or_default());
+        for table in tables {
+            fields.to_mut().extend_from_slice(table);
+        }
+        let offset = |entry: &Rela64<LE>| entry.r_offset.get(LE);
+        if !fields.is_sorted_by_key(offset) {
+            fields.to_mut().sort_by_key(offset);
+        }
+        Self { code, fields, cursor: 0 }
+    }
+
+    fn fields_in(&mut self, range: Range<usize>) -> impl ExactSizeIterator<Item = (usize, &Rela64<LE>)> {
+        // Adjacent symbols usually start at the partition left by the
+        // preceding row. Aliases and unordered symbols can move backwards.
+        let before = |r: &Rela64<LE>| (r.r_offset.get(LE) as usize) < range.start;
+        let first = if (self.cursor == 0 || before(&self.fields[self.cursor - 1]))
+            && self.fields.get(self.cursor).is_none_or(|r| !before(r))
+        {
+            self.cursor
+        } else {
+            self.fields.partition_point(before)
+        };
+        let rest = &self.fields[first..];
+        let mut count = 0;
+        while count < rest.len() && (rest[count].r_offset.get(LE) as usize) < range.end {
+            count += 1;
+        }
+        self.cursor = first + count;
+        rest[..count].iter().map(move |r| (r.r_offset.get(LE) as usize - range.start, r))
     }
 
     fn row(
-        &self,
+        &mut self,
         symbol: &Sym64<LE>,
         machine: Machine,
         name: Cow<'data, str>,
@@ -154,17 +177,37 @@ impl<'data> Text<'data> {
     }
 }
 
-#[test]
-fn adjacent_symbols_share_text_but_not_relocations() {
-    let entries = [0, 8, 12, 16].map(|offset| Rela64 {
+#[cfg(test)]
+fn entry(offset: u64) -> Rela64<LE> {
+    Rela64 {
         r_offset: object::U64::new(LE, offset),
         r_info: object::U64::new(LE, 0),
         r_addend: object::I64::new(LE, 0),
-    });
-    let text = Text { code: &[0; 24], fields: entries.iter().collect() };
-    let offsets = |span| text.fields_in(span).map(|(offset, _)| offset).collect::<Vec<_>>();
+    }
+}
+
+#[test]
+fn adjacent_symbols_share_text_but_not_relocations() {
+    let entries = [0, 8, 12, 16].map(entry);
+    let mut text = Text::new(&[0; 24], std::iter::once(entries.as_slice()));
+    assert!(matches!(text.fields, Cow::Borrowed(_)));
+    let mut offsets = |span| text.fields_in(span).map(|(offset, _)| offset).collect::<Vec<_>>();
     assert_eq!(offsets(0..8), [0]);
     assert_eq!(offsets(8..16), [0, 4]);
     assert_eq!(offsets(16..24), [0]);
+    assert_eq!(offsets(16..24), [0]);
     assert!(offsets(4..8).is_empty());
+}
+
+#[test]
+fn unordered_and_chained_tables_keep_equal_offsets_in_source_order() {
+    let first = [8, 4].map(entry);
+    let mut second = [4, 0].map(entry);
+    second[0].r_addend = object::I64::new(LE, 1);
+    let mut text = Text::new(&[0; 12], [first.as_slice(), second.as_slice()].into_iter());
+    let fields = text.fields_in(4..12)
+        .map(|(at, field)| (at, field.r_addend.get(LE))).collect::<Vec<_>>();
+    assert_eq!(fields, [(0, 0), (0, 1), (4, 0)]);
+    let mut single = Text::new(&[0; 12], std::iter::once(first.as_slice()));
+    assert_eq!(single.fields_in(0..8).next().unwrap().0, 4);
 }
