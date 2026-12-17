@@ -650,3 +650,12 @@ fn field_loads_follow_storage_changes_across_calls() {
         }
     }
 }
+
+#[test]
+fn counted_advance_recovers_at_both_integer_limits() {
+    let expected = b"100005\t2147483651\n100005\t-2147483652\n100001\t2147483647\n100001\t-2147483648\n0\t1\n1\t1\n";
+    for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+        let (output, _) = fixture_events(flag, "count_boundaries.lua");
+        assert_eq!(output, expected, "{flag:?}");
+    }
+}

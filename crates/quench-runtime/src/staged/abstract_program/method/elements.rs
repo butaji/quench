@@ -2,6 +2,7 @@
 //! its receiver. Site equality alone does not establish that ownership.
 use super::{Abstract, Access, Atom, Body, Effect, InitialRead, Op, Register, ResidualProgram, Site, Slot, Snapshot, Solved, Store, WideInstruction, views};
 use crate::staged::abstract_objects::Position;
+use crate::typed_ir::IntRange;
 use super::leaf::Definition;
 use crate::staged::induction::{IndexedValue, UnitWrites};
 
@@ -602,15 +603,14 @@ pub(super) enum PrefixProof {
     EntryKey,
     // No preceding operations can replace the child or overwrite an element.
     AppendOnly,
-    // The replacement preserves this one element on both sides of the guard.
-    Copied(i32),
+    // The replacement preserves every index in this interval on both sides of the guard.
+    Copied(IntRange),
 }
 
-/// Witness that the loop must transfer its first cell before publication.
-/// Both loop forms use the same visible key for the load and store. Further
-/// iterations cannot change that cell except by copying it unchanged.
+/// Every execution reaching publication has copied at least this interval.
+/// The lowest possible bound gives the common prefix of all unit sweeps.
 struct Sweep {
-    first: i32,
+    covered: IntRange,
     publish: usize,
 }
 
@@ -631,7 +631,7 @@ impl Sweep {
             || code[load..=pc].iter().any(|ins| ins.written_registers().any(|r| r == key || r == target))
         { return None }
         let exact = super::super::fresh::exact_int;
-        let (entry, publish, first) = match code.get(pc + 1)?.op() {
+        let (entry, publish, first, last) = match code.get(pc + 1)?.op() {
             Op::CountedLoopStep => {
                 let entry = load.checked_sub(2)?;
                 let prep = CountedLoop::decode(code[entry])?;
@@ -651,7 +651,7 @@ impl Sweep {
                 if exact(slots[window.step().index()])?.as_int()? != 1 || limit.min < i64::from(first) {
                     return None
                 }
-                (entry, pc + 2, first)
+                (entry, pc + 2, first, limit.min)
             }
             Op::IncDec => {
                 let test = load.checked_sub(1)?;
@@ -664,14 +664,14 @@ impl Sweep {
                 let init = code[entry];
                 let (counter, bound, strict) = induction::bounds(code[test])?;
                 if counter != key || init.op() != Op::LoadConst || init.register_a() != key
-                    || code[pc + 1].register_a() != key || code[pc + 1].register_b() != key
+                    || induction::unit_increment(code[pc + 1], key).is_none()
                     || code[head..test].iter().any(|ins| ins.op() != Op::GetField
                         || ins.written_registers().any(|r| r == target || r == key))
                 { return None }
                 let first = path.context.constant(init.constant_index())?.immediate()?.as_int()?;
                 let limit = rows[test].as_ref()?.slots[bound.index()].ty.int_range()?;
                 if limit.min < i64::from(first) + i64::from(strict) { return None }
-                (entry, pc + 3, first)
+                (entry, pc + 3, first, limit.min - i64::from(strict))
             }
             _ => return None,
         };
@@ -682,7 +682,8 @@ impl Sweep {
         if !matches!(store.op(), Op::SetField | Op::SetFieldStrict) || store.register_a() != target {
             return None
         }
-        Some(Self { first, publish })
+        let covered = IntRange { min: i64::from(first), max: last }.intersect(IntRange::FULL)?;
+        Some(Self { covered, publish })
     }
 }
 
@@ -718,12 +719,12 @@ impl PrefixProof {
             Register::from_raw(0), parent)?;
         if key != field || dst != buffer { return None }
         if let Some(sweep) = sweep {
-            return (load + 2 == pc).then_some(Self::Copied(sweep.first))
+            return (load + 2 == pc).then_some(Self::Copied(sweep.covered))
         }
         let exact = super::super::fresh::exact_int;
         let index = exact(row.slots[code[read].operand_c().register_index()?.index()])?.as_int()?;
         let stored = exact(rows[pc].as_ref()?.slots[write.register_c().index()])?.as_int()?;
-        (index == stored).then_some(Self::Copied(index))
+        (index == stored).then_some(Self::Copied(IntRange::singleton(index)))
     }
 }
 
@@ -977,12 +978,12 @@ impl Append {
             if skip != 0 {
                 match prefix {
                     PrefixProof::AppendOnly => {}
-                    PrefixProof::Copied(index) => {
+                    PrefixProof::Copied(covered) => {
                         let wanted = match query {
                             AppendKey::Initial => initial(stage)?,
                             AppendKey::Literal(key) => key,
                         };
-                        if index != wanted { return None }
+                        if !covered.contains(IntRange::singleton(wanted)) { return None }
                     }
                     _ => return None,
                 }
