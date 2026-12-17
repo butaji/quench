@@ -95,7 +95,7 @@ pub(crate) fn resume_residual(
 ) -> LaneBodyLeft {
     let Entered { site, region, code, mut entry } = entered;
     let run = loop_native_run_in_lane(cx, r, site, &region, &mut entry, &code, (pc, held));
-    let continuation = loop_run_left_in_lane(cx, r, site, &region, &mut entry, &code, run);
+    let continuation = loop_run_left_in_lane(cx, r, site, &region, &code, run);
     count_continuation(cx, &region, &continuation);
     if matches!(continuation, LoopContinuation::Jump) {
         site.note_decline(&region);

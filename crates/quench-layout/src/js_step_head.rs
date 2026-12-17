@@ -8,7 +8,7 @@
 
 #[repr(C)]
 pub struct JsStepHead<V> {
-    /// The loop entry record whose counter a region's backward edges bump; first, as a `Crossing::Bare` payload is this word alone.
+    /// The loop's entry bindings. A bare dispatch consists of just this pointer.
     pub loop_entry: usize,
     /// Stable base of this VM's direct-array record reservation. The field is
     /// refreshed after VM callouts because the reservation may be lazy.

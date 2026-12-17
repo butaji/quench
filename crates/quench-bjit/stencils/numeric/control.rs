@@ -18,20 +18,14 @@ impl<V: crate::places::View> Places<V> {
         )
     }
 
-    /// A taken backward edge spends one of the run's budget: word 0 of the loop entry record, primed with the budget and
-    /// debited here (the lane's flush subtracts its trips the same way). Holes 1 and 2 are the offsets of the context's
-    /// payload pointer and of the entry pointer in the payload (`BackEdge`, after its poll). None once the budget is
-    /// spent: the edge then leaves through the row's exit, the jump not taken.
+    /// Hole 1 binds the activation's budget directly.
     #[inline(always)]
     pub(crate) fn spend_budget(&self) -> Option<()> {
-        // SAFETY: the payload and entry pointers the holes name are the activation's live records.
-        unsafe {
-            let payload = ((self.s.ctx + hole::<1>()) as *const usize).read();
-            let entry = ((payload + hole::<HOLE_B>()) as *const usize).read();
-            let left = (entry as *const i64).read().wrapping_sub(1);
-            (entry as *mut i64).write(left);
-            (left >= 0).then_some(())
-        }
+        use crate::layout::record_heads::BackedgeBudget;
+        let budget = (self.s.ctx + hole::<1>()) as *mut BackedgeBudget;
+        // SAFETY: poll_holes names the aligned field of this live call
+        // context. Only this activation spends it, before any callout.
+        unsafe { (*budget).spend() }
     }
 }
 

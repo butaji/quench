@@ -38,7 +38,8 @@ pub unsafe fn run_bare(
     if let Some(Raised::Panic(panic)) = context.raised.take() {
         std::panic::resume_unwind(panic);
     }
-    RegionRun::own(entry_protocol::exit(&descriptor, callee, returned, || {
+    let exit = entry_protocol::exit(&descriptor, callee, returned, || {
         unreachable!("a bare region reads no heap row, so it completes no activation")
-    }))
+    });
+    RegionRun::measured(exit, false, &context)
 }
