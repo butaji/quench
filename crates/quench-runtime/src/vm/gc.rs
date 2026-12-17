@@ -248,7 +248,7 @@ impl Vm {
         // A swept function's id may go to another record (`RealmNativeProofs`).
         self.proof.realm_native.forget();
         crate::vm::engine_calls::retire_running_lane_context();
-        self.forget_dead_parked_lanes();
+        self.retire_parked_lanes();
     }
 
     fn queue_finalization_jobs(&mut self, finalization_jobs: Vec<(Value, Value)>) {

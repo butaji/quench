@@ -368,7 +368,7 @@ impl Heap {
         }
         let text = record.text();
         if (text.len as usize) >= super::string_arena::ROPE_SHARED_LEAF_MIN_BYTES {
-            let shared = self.string_arenas.shared_ascii_leaf(text);
+            let shared = self.string_arenas.ascii_leaf(text);
             return Some(JsString::from_shared_text(&shared));
         }
         let Units::Ascii(bytes) = self.string_arenas.text(text) else {

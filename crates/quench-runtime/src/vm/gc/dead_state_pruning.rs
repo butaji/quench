@@ -87,20 +87,25 @@ impl Vm {
         *self.program.lowered_tier0.get_mut() = lowered;
     }
 
-    /// Forgets the callees a sweep freed in the parked and spare lane stacks. A prototype hint
-    /// needs no sweep here: a dead prototype's record id is withheld (or its epoch advances)
-    /// before any object may take the id (`retire_dead_prototypes`).
-    pub(super) fn forget_dead_parked_lanes(&mut self) {
+    /// Retires the parked and spare lane stacks after a collection, as `retire_lane_caches`
+    /// retires the running one: each forgets the callees the sweep freed and leaves the
+    /// generation its targets and memos were resolved under (`LaneStack::advance_generation`),
+    /// so once it runs again no entry of a swept closure admits a new closure that took its
+    /// heap index: that entry's environment and captures are the dead closure's. A prototype
+    /// hint needs no sweep here: a dead prototype's record id is withheld (or its epoch
+    /// advances) before any object may take the id (`retire_dead_prototypes`).
+    pub(super) fn retire_parked_lanes(&mut self) {
         let heap = &self.heap;
-        self.lane.roots.iter_mut().for_each(|parked| {
-            parked
-                .stack
-                .forget_dead_callees(|value| heap.is_live(value))
-        });
-        self.lane
-            .spare_stacks
+        let stacks = self
+            .lane
+            .roots
             .iter_mut()
-            .for_each(|spare| spare.forget_dead_callees(|value| heap.is_live(value)));
+            .map(|parked| &mut *parked.stack)
+            .chain(self.lane.spare_stacks.iter_mut().map(|spare| &mut **spare));
+        for stack in stacks {
+            stack.forget_dead_callees(|value| heap.is_live(value));
+            stack.advance_generation();
+        }
     }
 
     /// Drop entries whose promise or callback was swept.
