@@ -9,7 +9,7 @@
 # cache (the parser, analysis, code generation and Wasm validation run) and warm (the cache
 # decodes), so a run that compiles as it goes and one that decodes both find their code packed.
 #
-# usage: tools/link-order.sh [--start-only|--lua-only|--lua-run-only|--runtime-only] [BINARY [HOST]]   (default: target/experiment/quench)
+# usage: tools/link-order.sh [--start-only|--lua-only|--lua-run-only|--runtime-only|--extend-runtime] [BINARY [HOST]]   (default: target/experiment/quench)
 #   --start-only retrains only the start's block and keeps the order's corpus part as it is
 #   (a minute, not the corpus's half hour): for code changes on the start path.
 #
@@ -22,6 +22,9 @@
 #   --runtime-only refreshes the shared JS, Lua and Wasm execution paths
 #   from one combined CLI, without npm packages or embedding binaries.
 #
+#   --extend-runtime adds newly observed runtime symbols in use-set order
+#   after the existing layout. Preserve the relative positions of prior hot paths.
+#
 # Corpus: the interpreter curriculum, the numbered micros, Node library modules compiled
 # without running, tools/layout-corpus/rt-*.js and npm-*.js (packages from its package-lock.json,
 # installed with `npm ci`), and the Wasm kernels. The scored engine suites are never run.
@@ -33,7 +36,9 @@ cd "$root_dir"
 # Set QUENCH_LAYOUT_PROFILE=measure to train the non-incremental stencil build.
 source tools/lib/layout.sh
 training=full
+extend=false
 case ${1:-} in
+    --extend-runtime) training=--runtime-only; extend=true; shift ;;
     --start-only|--lua-only|--lua-run-only|--runtime-only) training=$1; shift ;;
 esac
 target="$LAYOUT_DIR"
@@ -132,11 +137,14 @@ done
 if [[ $training == --lua-run-only || $training == --runtime-only ]]; then
     source tools/lib/layout-symbols.sh
     grep -qx quench_lua_start_text_end "$order"
-    {
+    if [[ $extend == true ]]; then
+        cat "$order"
+        layout_symbols "" "$run_order"
+    else
         sed '/^quench_lua_start_text_end$/q' "$order"
         layout_symbols "" "$run_order"
         sed '1,/^quench_lua_start_text_end$/d' "$order"
-    } | awk '!seen[$0]++' >"$work/order"
+    fi | awk '!seen[$0]++' >"$work/order"
     mv "$work/order" "$order"
     tools/check-link-order.sh "$binary" "$order" 0
     exit
