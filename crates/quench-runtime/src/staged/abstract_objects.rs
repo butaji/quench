@@ -70,6 +70,8 @@ pub struct Objects {
     pub(super) view_inputs: crate::bitset::BitSet,
     pub(super) exposed_view_prototype: bool,
     pub(super) unknown_array_iteration: bool,
+    /// An observer can distinguish a successful match from a pure string operation.
+    pub(super) regexp_observed: bool,
     rest: HashMap<Site, Vec<Slot>>,
     pub(super) cells: BTreeMap<(Site, Atom), Slot>,
     rounds: crate::dataflow::Widening<(Site, Atom)>,

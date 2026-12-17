@@ -69,7 +69,7 @@ pub enum Symbol {
     /// The narrow decode's upper-word table (`NarrowLayout::upper_words`): a process address, which a
     /// base body's field and element reads take as a hole. The object carries its own copy.
     NarrowUpperWords,
-    /// The process-wide attention byte a poll row reads first (`execution_interrupt::attention_address`).
+    /// Legacy poll gate. Always open so older images consult the activation flag.
     Attention,
     /// Class C: heap value number `key` of `AotImage::heap_values`.
     HeapValue(u32),

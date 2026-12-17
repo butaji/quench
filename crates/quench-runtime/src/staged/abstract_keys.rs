@@ -209,6 +209,10 @@ impl Abstract {
     /// realm holds at the chain's end.
     #[cold]
     fn any_property(&mut self, base: Slot) -> Slot {
+        if !self.typed_keys() && !self.objects.regexp_observed {
+            self.objects.regexp_observed = true;
+            self.changed(Location::RegExpState);
+        }
         if base.ty.is_subtype(Type::NULLISH) {
             return Slot::UNSET;
         }

@@ -1,14 +1,30 @@
 //! A failed search with a fresh RegExp leaves both the subject and the
 //! legacy match state unchanged. A successful match may update that state.
 use super::*;
+use crate::staged::abstract_flow::Extra;
+use crate::staged::abstract_frame::WindowValue;
 use crate::heap::Native;
 use crate::staged::abstract_program::text_literal;
 use crate::staged::{Callee, Invocation};
 use crate::vm::native_rows::Holder;
 use quench_regexp::{RegExpFlags, Regex};
 
+/// Only an empty replacement of a prefix can reuse an interned suffix.
+/// The matchers supply byte offsets on the shared ASCII domain.
+fn deleted_prefix(
+    set: &ProgramSet<'_>,
+    subject: &str,
+    end: usize,
+    replacement: TextId,
+) -> Option<Extra> {
+    if replacement != set.empty_text() {
+        return None;
+    }
+    set.find_text(subject.get(end..)?).map(Extra::Text)
+}
+
 impl Abstract {
-    pub(in crate::staged) fn replace_miss(
+    pub(in crate::staged) fn literal_replace(
         &mut self,
         set: &ProgramSet<'_>,
         call: &Invocation,
@@ -31,7 +47,7 @@ impl Abstract {
         }
         let subject = text_literal(self, &receiver)?;
         let input = set.text_of(subject)?;
-        text_literal(self, replacement)?;
+        let replacement = text_literal(self, replacement)?;
         let &[object] = self.sites(pattern.value) else {
             return None;
         };
@@ -73,44 +89,61 @@ impl Abstract {
             return None;
         }
         let matcher = Regex::with_flags(source, flags).ok()?;
-        matcher
-            .find_range_ascii(input.as_bytes(), 0, false)?
-            .is_none()
-            .then_some((Effect::Literal(subject), receiver))
+        let Some(range) = matcher.find_range_ascii(input.as_bytes(), 0, false)? else {
+            return Some((Effect::Literal(subject), receiver));
+        };
+        // Only a sealed realm can discard the implicit write to RegExp.
+        // Escape invalidates the whole solve, unknown property reads wake
+        // just the consumers of this fact.
+        self.watch(Location::RegExpState);
+        if range.start != 0
+            || self.host_names.is_none()
+            || self.bare.is_some()
+            || set.programs().count() != 1
+            || self.objects.regexp_observed
+        {
+            return None;
+        }
+        let result = deleted_prefix(set, input, range.end, replacement)?;
+        let (effect, constant) = result.constant();
+        let (value, ty) = crate::staged::abstract_frame::constant_word(constant);
+        Some((effect, Slot { value, ty }))
     }
-}
 
-impl Abstract {
-    /// A failed anchored substitution returns its receiver and zero.
-    /// Retain the normal result window until all extra reads are solved.
-    pub(in crate::staged) fn gsub_miss(
+    /// Keep the primary and the substitution count together until every
+    /// result observer has been solved.
+    pub(in crate::staged) fn literal_gsub(
         &self,
         set: &ProgramSet<'_>,
         program: &crate::ResidualProgram,
         call: &Invocation,
         args: &[Slot],
     ) -> Option<(Effect, Slot)> {
-        use crate::staged::abstract_flow::Extra;
-        use crate::staged::abstract_frame::WindowValue;
         let [input, pattern, replacement] = args else {
             return None;
         };
         let subject = set.text_of(text_literal(self, input)?)?;
         let pattern = set.text_of(text_literal(self, pattern)?)?;
-        text_literal(self, replacement)?;
-        if !self.closed()
-            || self.escaped()
-            || !subject.is_ascii()
-            || !pattern.is_ascii()
-            || !crate::string_patterns::string_pattern::anchored_miss(
-                subject.as_bytes(),
-                pattern.as_bytes(),
-            )
-        {
+        let replacement = text_literal(self, replacement)?;
+        if !self.closed() || self.escaped() || !subject.is_ascii() || !pattern.is_ascii() {
             return None;
         }
-        let primary = call.arguments.registers(&program.method_arguments).next()?;
-        let second = WindowValue::Known(Extra::Integer(0));
-        Some((Effect::ReturnWindow { primary, second }, *input))
+        let matched = crate::string_patterns::string_pattern::anchored_end(
+            subject.as_bytes(),
+            pattern.as_bytes(),
+        )?;
+        let (primary, result) = match matched {
+            None => {
+                let source = call.arguments.registers(&program.method_arguments).next()?;
+                (WindowValue::Register(source), *input)
+            }
+            Some(end) => {
+                let extra = deleted_prefix(set, subject, end, replacement)?;
+                let (value, ty) = crate::staged::abstract_frame::constant_word(extra.constant().1);
+                (WindowValue::Known(extra), Slot { value, ty })
+            }
+        };
+        let second = WindowValue::Known(Extra::Integer(i32::from(matched.is_some())));
+        Some((Effect::ReturnWindow { primary, second }, result))
     }
 }

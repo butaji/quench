@@ -167,13 +167,14 @@ impl<'a> ProgramSet<'a> {
         files: Vec<&'a ResidualProgram>,
         sites: Vec<&'a [MethodSite]>,
         constants: Vec<ConstantAt<'a>>,
-        texts: Vec<Option<Rc<str>>>,
+        texts: numbering::Texts,
         text_ids: Vec<Vec<Option<TextId>>>,
     ) -> Self {
         let (bases, object_bases) = file_bases(&files);
         let (names, atoms) = unify_atoms(&files);
         let constant_bases = prefix_starts(files.iter().map(|program| program.constants.len()));
         let method_sites = global_method_sites(&sites, &atoms);
+        let texts = texts.finish(&names);
         let text_order = text_order(&texts);
         Self {
             files,

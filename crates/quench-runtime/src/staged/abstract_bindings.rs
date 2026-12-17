@@ -459,9 +459,11 @@ pub(super) fn read_capture(
     frame.capture(stage, depth, slot).and_then(answer)
 }
 
-/// A residual argument travels in a register or in a unique binding cell.
+/// Placement of a lexical argument after all reachable reads are known.
 #[derive(Clone, Copy)]
 pub(super) enum ParameterHome {
+    /// No row addresses this binding. Its argument is still evaluated.
+    Unused,
     Register(Register),
     Cell(u16),
 }
