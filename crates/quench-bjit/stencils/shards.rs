@@ -39,7 +39,7 @@ pub const DIRECT_CALL_WEIGHT: usize = 1;
 /// of a shard's time (`-Z time-passes`), so the shards' codegen is what runs in parallel.
 pub const MAX_WORKERS: usize = 4;
 
-/// Upper bound on a codegen unit in unit weights. The x86-64 ELF numeric layout further subdivides
+/// Upper bound on a codegen unit in unit weights. The x86-64 ELF numeric and indexed layouts subdivide
 /// these units after shard packing, without changing the shard inputs. A unit is the LLVM module its rows
 /// are optimized in together: LLVM's interprocedural passes read the whole module (IPSCCP gives a shared helper's
 /// arguments the ranges of every call site, and the inliner's bonus for a helper's last call counts its callers), so

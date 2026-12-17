@@ -1,0 +1,11 @@
+(module
+  (global $optional_source_absent i32 (i32.const 1))
+  (func (export "reduce") (param $arg i32) (result i32)
+    (local $selected i32)
+    (if (global.get $optional_source_absent)
+      (then (local.set $selected (local.get $arg)))
+      (else (local.set $selected (i32.const 0))))
+    (if (result i32) (i32.eqz (local.get $selected))
+      (then (i32.const 24))
+      (else (i32.const 26))))
+)

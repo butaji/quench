@@ -328,13 +328,19 @@ def main():
     # share the scored case's work budget and are opt-in for timing and Ir.
     if opts.default_cli and "list_paired_walk" in fixtures:
         source, tail = fixtures["list_paired_walk"]
-        for variant in ("single", "extended", "by_exit", "by_depth", "by_both"):
+        for variant in ("terminal", "single", "extended", "by_exit", "by_depth", "by_both"):
             fixtures[f"list_paired_walk_{variant}"] = source, [*tail, variant]
     # Equal work and visit order, one dependent chain or two independent chains.
     if opts.default_cli:
         for variant in ("serial", "parallel"):
             fixtures[f"list_links_{variant}"] = FIXTURES / "list/links", [variant]
             fixtures[f"list_links_{variant}_wide"] = FIXTURES / "list/links", [variant, "wide"]
+            # Wasm has no named keys and repeats the same memory loads as a control.
+            for width in ("regular", "wide"):
+                suffix = "_wide" if width == "wide" else ""
+                fixtures[f"list_links_{variant}{suffix}_mixed"] = (
+                    FIXTURES / "list/links", [variant, width, "mixed"]
+                )
     if missing := set(names) - fixtures.keys():
         parser.error(f"unknown fixtures {missing}")
     image = BenchmarkImage(opts.quench)

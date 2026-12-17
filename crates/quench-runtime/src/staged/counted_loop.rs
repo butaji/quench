@@ -367,11 +367,15 @@ fn integer_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     let counter = int(window.counter())?;
     let step = int(window.step())?;
     let remaining = int(window.remaining())?;
-    let (next, overflow) = stage.int_arithmetic(NumberArithmetic::Add, counter, step);
+    // Prove the countdown before advancing. The checked add then supplies
+    // both its overflow edge and its result, with no intervening test.
+    // Neither failure has committed a write to the loop window.
     let negative = stage.i32_is_negative(remaining);
-    let wide = stage.either(overflow, negative);
-    let narrow = stage.not(wide);
-    check.holds(stage, narrow, miss)?;
+    let valid_count = stage.not(negative);
+    check.holds(stage, valid_count, miss)?;
+    let (next, overflow) = stage.int_arithmetic(NumberArithmetic::Add, counter, step);
+    let fits = stage.not(overflow);
+    check.holds(stage, fits, miss)?;
     let one = stage.i32_constant(1);
     let left = stage.int_wrapping(NumberArithmetic::Subtract, remaining, one);
     let done = stage.i32_is_zero(remaining);

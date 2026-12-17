@@ -2,6 +2,7 @@
 //! its receiver. Site equality alone does not establish that ownership.
 use super::{Abstract, Access, Atom, Body, Effect, InitialRead, Op, Register, ResidualProgram, Site, Slot, Snapshot, Solved, Store, WideInstruction, views};
 use crate::staged::abstract_objects::Position;
+use crate::typed_ir::IntRange;
 use super::leaf::Definition;
 use crate::staged::induction::{IndexedValue, UnitWrites};
 
@@ -320,7 +321,7 @@ pub(super) fn plain_read(stage: &Abstract, read: WideInstruction, row: &Snapshot
 /// Start with plain transfers whose temporary dies at the store. Remove
 /// transfers with an outside reader until the remaining set is closed.
 /// No effects or subscriptions change while proving the group.
-fn unread_copies(stage: &Abstract, program: &ResidualProgram, solution: &super::Solution)
+fn unread_copies(stage: &Abstract, program: &ResidualProgram, context: super::DecodeContext<'_>, solution: &super::Solution)
     -> std::collections::BTreeMap<(usize, usize), Site>
 {
     use crate::staged::abstract_objects::ELEMENTS;
@@ -342,6 +343,8 @@ fn unread_copies(stage: &Abstract, program: &ResidualProgram, solution: &super::
             let Some((site, _)) = Store::plain_write(stage, write, target, None) else { continue };
             if solution.readers.observers(site, ELEMENTS).next().is_some()
                 || Store::published_cell(stage, body, &source.code, pc + 1).is_some()
+                || Sweep::prove(body, super::guard::Prefix { code: &source.code, context }, pc + 1)
+                    .is_some()
             {
                 copies.insert((index, pc), site);
             }
@@ -361,7 +364,7 @@ fn unread_copies(stage: &Abstract, program: &ResidualProgram, solution: &super::
 
 // Keep live operand producers. Only the plain write and dead reads vanish. Whole-object observers and aliases subscribe to the same site.
 #[cold]
-pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, program: &ResidualProgram, context: super::DecodeContext<'_>, solution: &mut super::Solution) {
+pub(in crate::staged::abstract_program) fn discard_unread(stage: &mut Abstract, program: &ResidualProgram, context: super::DecodeContext<'_>, solution: &mut super::Solution) {
     use crate::staged::abstract_objects::ELEMENTS;
     // Release forwarded readers before testing writes in any body.
     for (index, body) in solution.solved.iter_mut().enumerate() {
@@ -375,19 +378,29 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
             if read.op() == Op::JumpBinaryFalse && !body.leaders.contains(pc)
                 && let Some(next) = super::guard::successor(context, read, row, pc)
                 && (pc + 1..source.code.len()).contains(&next)
-                && source.code[pc - 1].op() == Op::GetField
-                && let Some(Effect::Field { base, atom, access: Access::Read(dst, _) }) =
-                    body.before[pc - 1].as_ref().and_then(|r| r.effect)
-                && let Some(parent) = views::single(stage, base)
-                && Store::own_literal(stage, parent, atom).is_some()
-                // A missing Lua key can expose an inherited value through __index.
-                // Require the selected value itself to be a private record.
-                && let Some(child) = views::single(stage, row.slots[dst.index()])
-                && stage.plain_indexed_literal(child).is_some()
-                && source.dead_at(program, body.source, next, dst)
+                && !stage.escaped()
             {
-                body.before[pc - 1].as_mut().unwrap().effect = Some(Effect::Virtual);
-                solution.readers.retire_read(parent, atom, (index, pc - 1));
+                // A guard can consume a path of field reads. Walk backward
+                // only across reads already proved removable, stopping at
+                // a live result, an observable lookup or an incoming edge.
+                for load in (0..pc).rev() {
+                    let ins = source.code[load];
+                    if ins.op() != Op::GetField || ins.returns_from_frame()
+                        || body.leaders.contains(load + 1) { break }
+                    let Some(Effect::Field { base, atom, access: Access::Read(dst, _) }) =
+                        body.before[load].as_ref().and_then(|r| r.effect) else { break };
+                    let Some(parent) = views::single(stage, base) else { break };
+                    if !source.dead_at(program, body.source, next, dst) { break }
+                    // Preserve the private-record proof for delegated owners.
+                    // A missing Lua key can otherwise expose an __index hook.
+                    let private = Store::own_literal(stage, parent, atom).is_some()
+                        && views::single(stage, body.before[load + 1].as_ref().unwrap().slots[dst.index()])
+                            .is_some_and(|child| stage.plain_indexed_literal(child).is_some());
+                    if !private && (stage.objects.links.contains_key(&parent)
+                        || !stage.plain_field_read(base, atom)) { break }
+                    body.before[load].as_mut().unwrap().effect = Some(Effect::Virtual);
+                    solution.readers.retire_read(parent, atom, (index, load));
+                }
                 continue
             }
             let (receiver, cell) = match (read.op(), row.effect) {
@@ -461,7 +474,7 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
     }
     // Forwarded reads no longer observe the storage. Decide all remaining
     // transfers together before removing any of their subscriptions.
-    for ((index, pc), _) in unread_copies(stage, program, solution) {
+    for ((index, pc), _) in unread_copies(stage, program, context, solution) {
         let body = solution.solved[index].as_mut().unwrap();
         let row = body.before[pc].as_mut().unwrap();
         let Some(Effect::Element { base, .. }) = row.effect else { unreachable!() };
@@ -590,15 +603,173 @@ pub(super) enum PrefixProof {
     EntryKey,
     // No preceding operations can replace the child or overwrite an element.
     AppendOnly,
-    // The replacement preserves this one element on both sides of the guard.
-    Copied(i32),
+    // The replacement preserves every index in this interval on both sides of the guard.
+    Copied(IntRange, Option<ChildBound>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct ChildBound {
+    atom: Atom,
+    min: i64,
+    change: Option<GuardedChange>,
+}
+
+/// If the child stays, its bound covers the tested field. If replaced,
+/// the builder changes that very same bound by at least this delta.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct GuardedChange {
+    tested: Atom,
+    delta: i64,
+}
+
+/// Every execution reaching publication has copied at least this interval.
+/// The lowest possible bound gives the common prefix of all unit sweeps.
+struct Sweep {
+    entry: usize,
+    limit: Option<(Register, usize)>,
+    covered: IntRange,
+    publish: usize,
+}
+
+/// On the taken edge of a negated greater-than test the left operand
+/// is bounded by the right. Callers prove both inputs are integers.
+fn upper_bound(test: WideInstruction, context: super::DecodeContext<'_>) -> Option<(Register, Register)> {
+    use crate::staged::{Comparison, Operation};
+    use crate::vm::operations::NumberRelation;
+    let Operation::CompareJump { comparison: Comparison::Relation {
+        relation: NumberRelation::GreaterThan, .. }, left, right, negate: true } =
+        Operation::<(), ()>::decode(test, context)? else { return None };
+    Some((left.register_index()?, right.register_index()?))
+}
+
+impl Sweep {
+    /// A guarded replacement establishes a lower bound on both exits.
+    /// Keeping the child implies its bound is at least the tested cursor.
+    /// Publishing the builder result gives the bound of its actual input.
+    /// Import the minimum only at the next invocation on the same owner.
+    fn bound(&self, stage: &Abstract, calls: &super::Calls, body: &Solved,
+        path: super::guard::Prefix<'_>, parent: Site, field: Atom, target: Site,
+        program: &ResidualProgram) -> Option<ChildBound> {
+        use super::super::reaching::Forward;
+        let (limit, before) = self.limit?;
+        let code = path.code;
+        let rows = &body.before;
+        let (branch, test) = path.prior(rows).find(|(_, op)| op.op() != Op::GetField)?;
+        let (cursor, bound) = upper_bound(test, path.context)?;
+        if test.jump_target() as usize != self.publish + 1 || branch < 3
+            || self.publish + 3 != code.len() || branch >= self.entry { return None }
+        let receiver = Register::from_raw(0);
+        let (tested, dst) = Store::receiver_read(stage, code[branch-3], rows[branch-3].as_ref()?, receiver, parent)?;
+        if dst != cursor || code[branch-2..branch].iter().any(|i| i.register_a() == cursor)
+            || bound != code[branch-1].register_a() { return None }
+        let owner = super::FieldBase::register(receiver);
+        let child = super::guard::ChildPath::read(program, &code[branch-2..branch], owner)?;
+        if child.parent != field || stage.aliases_elements(child.key) { return None }
+        let load = (0..before).rev().find(|&pc| code[pc].written_registers().any(|r| r == limit))?;
+        if load <= branch + 1 || code[load].register_a() != limit
+            || super::guard::ChildPath::read(program, &code[load-1..=load], owner)? != child { return None }
+        // No other path to publication or mutation of the incoming child.
+        let buffer = code[self.publish].register_a();
+        let (make, _, input) = Forward::payload(stage, target, Some(child.key), buffer,
+            branch+1..self.entry, rows, code, path.context, Some(&calls.proofs))?;
+        if code[branch+1..self.entry].iter().enumerate().any(|(i, ins)|
+            crate::bytecode::jump_edge(*ins).is_some() || (ins.op() == Op::Call && branch+1+i != make))
+            || code[self.entry..self.publish].iter().any(|ins| ins.written_registers().any(|r| r == buffer))
+        { return None }
+        let kept = rows[branch].as_ref()?.slots[cursor.index()].ty.int_range()?;
+        let installed = rows[make].as_ref()?.slots[input.index()].ty.int_range()?;
+        let change = (|| {
+            // The same nested field must feed the arithmetic directly.
+            // The selected arm above excludes intervening stores and calls.
+            let op = make.checked_sub(1)?;
+            if op < branch + 3
+                || super::guard::ChildPath::read(program, &code[op-2..op], owner)? != child { return None }
+            let arithmetic = crate::staged::abstract_flow::IntegerArithmetic::read(
+                code[op], rows[op].as_ref()?, path.context)?;
+            let delta = arithmetic.minimum_change(code[op-1].register_a(), input)?;
+            Some(GuardedChange { tested, delta })
+        })();
+        Some(ChildBound { atom: child.key, min: kept.min.min(installed.min), change })
+    }
+
+
+    fn prove(body: &Solved, path: super::guard::Prefix<'_>, pc: usize) -> Option<Self> {
+        use crate::staged::{counted_loop::{CountedLoop, LoopPhase}, induction};
+        let code = path.code;
+        let rows = &body.before;
+        let load = pc.checked_sub(2)?;
+        let read = code[pc - 1];
+        let write = code[pc];
+        if read.op() != Op::GetIndex || write.op() != Op::SetIndex
+            || read.defined_register()? != write.register_a()
+            || code[load].defined_register()? != read.operand_b().register_index()? { return None }
+        let key = read.operand_c().register_index()?;
+        let target = write.register_b();
+        if write.register_c() != key || key == target || code[load].op() != Op::GetField
+            || code[load..=pc].iter().any(|ins| ins.written_registers().any(|r| r == key || r == target))
+        { return None }
+        let exact = super::super::fresh::exact_int;
+        let (entry, publish, first, last, limit) = match code.get(pc + 1)?.op() {
+            Op::CountedLoopStep => {
+                let entry = load.checked_sub(2)?;
+                let prep = CountedLoop::decode(code[entry])?;
+                let step = CountedLoop::decode(code[pc + 1])?;
+                let window = prep.window;
+                let init = code[entry + 1];
+                if prep.phase != LoopPhase::Prep || step.window != window
+                    || step.phase != (LoopPhase::Step { register: key })
+                    || prep.target as usize != pc + 2 || step.target as usize != load
+                    || init.op() != Op::Move || init.register_a() != key || init.register_b() != window.counter()
+                    || window.registers().iter().any(|&r| r == target || r == key
+                        || code[load..=pc].iter().any(|ins| ins.written_registers().any(|dst| dst == r)))
+                { return None }
+                let slots = &rows[entry].as_ref()?.slots;
+                let first = exact(slots[window.counter().index()])?.as_int()?;
+                let limit = slots[window.limit().index()].ty.int_range()?;
+                if exact(slots[window.step().index()])?.as_int()? != 1 || limit.min < i64::from(first) {
+                    return None
+                }
+                (entry, pc + 2, first, limit.min, Some((window.limit(), entry)))
+            }
+            Op::IncDec => {
+                let test = load.checked_sub(1)?;
+                let back = *code.get(pc + 2)?;
+                if back.op() != Op::Jump || code[test].op() != Op::JumpBinaryFalse
+                    || code[test].jump_target() as usize != pc + 3 { return None }
+                let head = back.jump_target() as usize;
+                let entry = head.checked_sub(1)?;
+                if head > test { return None }
+                let init = code[entry];
+                let (counter, bound, strict) = induction::bounds(code[test])?;
+                if counter != key || init.op() != Op::LoadConst || init.register_a() != key
+                    || induction::unit_increment(code[pc + 1], key).is_none()
+                    || code[head..test].iter().any(|ins| ins.op() != Op::GetField
+                        || ins.written_registers().any(|r| r == target || r == key))
+                { return None }
+                let first = path.context.constant(init.constant_index())?.immediate()?.as_int()?;
+                let limit = rows[test].as_ref()?.slots[bound.index()].ty.int_range()?;
+                if limit.min < i64::from(first) + i64::from(strict) { return None }
+                (entry, pc + 3, first, limit.min - i64::from(strict), (!strict).then_some((bound, test)))
+            }
+            _ => return None,
+        };
+        // No outside edge may bypass initialization or enter at publication.
+        if code[..entry].iter().copied().filter_map(crate::bytecode::jump_edge)
+            .any(|to| (entry + 1..=publish).contains(&to)) { return None }
+        let store = *code.get(publish)?;
+        if !matches!(store.op(), Op::SetField | Op::SetFieldStrict) || store.register_a() != target {
+            return None
+        }
+        let covered = IntRange { min: i64::from(first), max: last }.intersect(IntRange::FULL)?;
+        Some(Self { covered, publish, entry, limit })
+    }
 }
 
 impl PrefixProof {
     /// The entry-key proof has already excluded calls with effects and
     /// checked every selected read. Require the only writes to transfer
     /// a cell unchanged and publish its destination on the same path.
-    fn copied(stage: &Abstract, body: &Solved, path: super::guard::Prefix<'_>,
+    fn copied(calls: &super::Calls, program: &ResidualProgram, stage: &Abstract, body: &Solved, path: super::guard::Prefix<'_>,
         parent: Site, field: Atom) -> Option<Self> {
         let rows = &body.before;
         let code = path.code;
@@ -606,8 +777,14 @@ impl PrefixProof {
             matches!(ins.op(), Op::SetIndex | Op::SetField | Op::SetFieldStrict));
         let (pc, write) = writes.next()?;
         let (next, publish) = writes.next()?;
-        if writes.next().is_some() || next != pc + 1 || publish.register_b().index() != 0 { return None }
-        let target = Store::published_cell(stage, body, code, pc)?;
+        if writes.next().is_some() || publish.register_b().index() != 0 || write.op() != Op::SetIndex { return None }
+        let (target, sweep) = if next == pc + 1 {
+            (Store::published_cell(stage, body, code, pc)?, None)
+        } else {
+            let sweep = Sweep::prove(body, path, pc)?;
+            if next != sweep.publish { return None }
+            (Store::plain_write(stage, write, rows[pc].as_ref()?, None)?.0, Some(sweep))
+        };
         let Effect::Field { base, atom, .. } = rows[next].as_ref()?.effect? else { return None };
         if target == parent || views::single(stage, base)? != parent || atom != field { return None }
         let read = pc.checked_sub(1)?;
@@ -619,10 +796,15 @@ impl PrefixProof {
         let (key, dst) = Store::receiver_read(stage, code[load], rows[load].as_ref()?,
             Register::from_raw(0), parent)?;
         if key != field || dst != buffer { return None }
+        if let Some(sweep) = sweep {
+            if load + 2 != pc { return None }
+            let bound = sweep.bound(stage, calls, body, path, parent, field, target, program);
+            return Some(Self::Copied(sweep.covered, bound))
+        }
         let exact = super::super::fresh::exact_int;
         let index = exact(row.slots[code[read].operand_c().register_index()?.index()])?.as_int()?;
         let stored = exact(rows[pc].as_ref()?.slots[write.register_c().index()])?.as_int()?;
-        (index == stored).then_some(Self::Copied(index))
+        (index == stored).then_some(Self::Copied(IntRange::singleton(index), None))
     }
 }
 
@@ -726,7 +908,7 @@ impl Writes {
                 // Only decided, silent transfers disappear from this path.
                 PrefixProof::AppendOnly
             } else {
-                PrefixProof::copied(stage, body, path_to_key, path.parent, path.atom)
+                PrefixProof::copied(calls, program, stage, body, path_to_key, path.parent, path.atom)
                     .unwrap_or(PrefixProof::EntryKey)
             };
             return Some(Self::Last { parent: path.parent, field: path.atom, key, prefix, value,
@@ -782,9 +964,13 @@ impl Writes {
 }
 
 /// On this summary's normal path, the return is argument zero's child
-/// indexed by argument one. Only silent, decided transfers can be skipped.
+/// indexed by argument one. An unresolved upper bound is an obligation
+/// on the actual caller, discharged before selecting the reaching store.
 #[derive(Clone, Copy, PartialEq)]
-pub(super) struct IndexedResult(Atom);
+pub(super) struct IndexedResult {
+    field: Atom,
+    limit: Option<Atom>,
+}
 
 impl IndexedResult {
     pub(super) fn prove(stage: &mut Abstract, set: &crate::staged::program_set::ProgramSet<'_>,
@@ -796,16 +982,37 @@ impl IndexedResult {
             || f.kind.is_async() || f.kind.is_generator() || f.kind.is_class_constructor() { return None }
         let mut path = super::guard::selected(set.context(body.source), &body.before, f.instructions());
         let mut child = None;
+        let mut nested = None;
+        let mut required = None;
         while let Some((pc, ins)) = path.next() {
             let row = body.before[pc].as_ref()?;
+            if ins.op() == Op::JumpBinaryFalse && required.is_none() {
+                let (index, bound) = upper_bound(ins, set.context(body.source))?;
+                let (parent, key, dst) = nested?;
+                if index.index() != 1 || bound != dst || !row.slots[index.index()].ty.is_int32()
+                    || !row.slots[bound.index()].ty.is_int32() || row.effect.is_some()
+                    || ins.jump_target() as usize != pc + 3 { return None }
+                // The out-of-range arm returns immediately. Only inspect
+                // the in-range path and never reuse a skipped definition.
+                let (load, value) = path.next()?;
+                let (end, ret) = path.next()?;
+                if load != pc + 1 || end != pc + 2 || value.op() != Op::LoadConst
+                    || ret.op() != Op::Return { return None }
+                required = Some((parent, key));
+                child = None;
+                continue
+            }
             if ins.op() == Op::GetIndex {
                 let (atom, register) = child?;
+                if required.is_some_and(|(parent, _)| parent != atom) { return None }
                 if ins.returns_from_frame() || ins.operand_b().register_index()? != register
                     || ins.operand_c().register_index()?.index() != 1 { return None }
                 let (end, ret) = path.next()?;
                 body.before[end].as_ref()?;
                 return (ret.op() == Op::Return && !ret.returns_no_values()
-                    && ret.register_a() == ins.register_a()).then_some(Self(atom))
+                    && ret.register_a() == ins.register_a()).then_some(Self {
+                        field: atom, limit: required.map(|(_, key)| key),
+                    })
             }
             // Keep both parameters intact. A field used by a guard may
             // itself be nested, but must never invoke guest code or trap.
@@ -815,6 +1022,7 @@ impl IndexedResult {
             let FieldLookup::Atom { base, atom, .. } = ins.field_lookup()? else { return None };
             let source = base.register_index()?;
             if !stage.plain_field_read(row.slots[source.index()], atom) { return None }
+            nested = child.and_then(|(parent, dst)| (source == dst).then_some((parent, atom, ins.register_a())));
             child = (source.index() == 0).then_some((atom, ins.register_a()));
         }
         None
@@ -831,41 +1039,88 @@ struct Append {
     value: IndexedValue<Slot, Register>,
     pc: usize,
     window: super::RegisterWindow,
+    last: Option<i32>,
+}
+
+/// A computed key is compared with its initializer by the caller.
+/// A literal can also identify an interior store by its unit offset.
+enum AppendKey {
+    Initial,
+    Literal(i32),
+    // The final guard needs a lower bound on the preceding child.
+    Checked { index: i32, atom: Atom, minimum: i64 },
 }
 
 impl Append {
-    fn seed<'a>(&mut self, calls: &'a super::Calls, stage: &mut Abstract, context: super::DecodeContext<'_>,
-        code: &[WideInstruction], rows: &'a [Option<Snapshot>], receiver: Register) -> Option<super::Initializer<'a>> {
-        let Self { parent, field, key: expected, mut prefix, mut pc, mut window, mut value } = *self;
+    fn select(&mut self, calls: &super::Calls, stage: &mut Abstract, context: super::DecodeContext<'_>,
+        code: &[WideInstruction], rows: &[Option<Snapshot>], receiver: Register, index: i32) -> Option<()> {
+        if self.prefix != PrefixProof::Unknown && self.last == Some(index) { return Some(()) }
+        self.reaching(calls, stage, context, code, rows, receiver, AppendKey::Literal(index))?;
+        Some(())
+    }
+
+    fn reaching<'a>(&mut self, calls: &'a super::Calls, stage: &mut Abstract, context: super::DecodeContext<'_>,
+        code: &[WideInstruction], rows: &'a [Option<Snapshot>], receiver: Register, query: AppendKey)
+        -> Option<super::Initializer<'a>> {
+        let Self { parent, field, key: expected, mut prefix, mut pc, .. } = *self;
         if prefix == PrefixProof::Unknown { return None }
         let make = code[..pc].iter().rposition(|i| i.written_registers().any(|r| r == receiver))?;
-        // A chain of replacements retains the intersection of its
-        // preserved keys. Validate that key against the original cursor.
-        let mut preserved = None;
-        while let Some(previous) = code[make+1..pc].iter().rposition(|i| i.op() == Op::Call) {
-            match prefix {
-                PrefixProof::AppendOnly => {}
-                PrefixProof::Copied(index) if preserved.is_none_or(|prior| prior == index) =>
-                    preserved = Some(index),
-                _ => return None,
-            }
-            let (prior, at, args) = calls.argument_post(stage, context, code, rows, pc, receiver, parent)?;
-            let Writes::Last { parent: owner, field: child_field, key, prefix: proof, value: payload, .. } =
-                *prior.writes.as_ref()? else { return None };
-            if at != make + 1 + previous || (owner, child_field, key) != (parent, field, expected)
-                || proof == PrefixProof::Unknown { return None }
-            (pc, window, prefix, value) = (at, args, proof, payload);
-        }
         let init = super::Initializer::reaching(calls, stage, make, code[make], rows[make].as_ref()?,
             rows[make+1].as_ref()?, receiver, parent)?;
+        let initial = |stage: &mut Abstract| {
+            super::super::fresh::exact_int(init.field(stage, parent, expected)?)?.as_int()
+        };
+        // Count candidate calls, then validate each one against the same
+        // receiver, field and unit progression. No history allocation.
+        let prior = code[make+1..pc].iter().enumerate().rev().filter(|(_, op)| op.op() == Op::Call);
+        let mut skip = match query {
+            AppendKey::Initial => prior.clone().count(),
+            AppendKey::Literal(index) | AppendKey::Checked { index, .. } => {
+                let offset = usize::try_from(index.checked_sub(initial(stage)?)?).ok()?;
+                prior.clone().count().checked_sub(offset)?
+            }
+        };
+        let final_pc = pc;
+        if matches!(query, AppendKey::Checked { .. }) && prior.clone().next().is_none() { return None }
+        for (previous, _) in prior {
+            let prior = calls.append_at(stage, context, code, rows, pc, receiver, parent)?;
+            if prior.pc != make + 1 + previous || prior.field != field || prior.key != expected
+                || prior.prefix == PrefixProof::Unknown { return None }
+            // The offset check and unit progression prove that the tested
+            // cursor covers index. Discharge the replacement arm against
+            // the immediately preceding invocation, never an older child.
+            if pc == final_pc && let AppendKey::Checked { atom, minimum, .. } = query {
+                let PrefixProof::Copied(_, Some(bound)) = prior.prefix else { return None };
+                if bound.atom != atom || bound.min < minimum { return None }
+            }
+            // Only stores after the selected write must preserve its payload.
+            // Earlier stores still have to establish its incoming cursor.
+            if skip != 0 {
+                match prefix {
+                    PrefixProof::AppendOnly => {}
+                    PrefixProof::Copied(mut covered, bound) => {
+                        if let (Some(next), PrefixProof::Copied(_, Some(prev))) = (bound, prior.prefix)
+                            && prev.atom == next.atom {
+                            covered.max = covered.max.max(prev.min);
+                        }
+                        let wanted = match query {
+                            AppendKey::Initial => initial(stage)?,
+                            AppendKey::Literal(key) | AppendKey::Checked { index: key, .. } => key,
+                        };
+                        if !covered.contains(IntRange::singleton(wanted)) { return None }
+                    }
+                    _ => return None,
+                }
+            }
+            (pc, prefix) = (prior.pc, prior.prefix);
+            if skip != 0 {
+                skip -= 1;
+                if skip == 0 { *self = prior }
+            }
+        }
         if !(make+1..pc).all(|at| code[at].op() == Op::MakeClosure
                 || rows[at].as_ref().is_some_and(|r| Store::preserves_argument(receiver, stage, code[at], r)))
         { return None }
-        if let Some(index) = preserved {
-            let seed = init.field(stage, parent, expected)?;
-            if super::super::fresh::exact_int(seed)?.as_int()? != index { return None }
-        }
-        (self.pc, self.window, self.value, self.prefix) = (pc, window, value, prefix);
         Some(init)
     }
 
@@ -911,7 +1166,15 @@ impl super::Calls {
         let Writes::Last { parent, field, key: expected, prefix, value, step: _ } =
             *summary.writes.as_ref()? else { return None };
         if parent != site { return None }
-        Some(Append { parent, field, key: expected, prefix, value, pc, window })
+        // Writes::Last proves that the indexed store and final unit
+        // increment use this same field on every normal exit.
+        let last = summary.result.and_then(|post| {
+            if post.site != parent || post.atom != expected || post.value.min != post.value.max {
+                return None
+            }
+            i32::try_from(post.value.min).ok()?.checked_sub(1)
+        });
+        Some(Append { parent, field, key: expected, prefix, value, pc, window, last })
     }
 
     /// Apply a solved projection to this edge's actual argument window.
@@ -920,7 +1183,7 @@ impl super::Calls {
         context: super::DecodeContext<'_>, code: &[WideInstruction], rows: &[Option<Snapshot>],
         call: super::Invocation) -> Option<(Slot, Effect)> {
         use crate::staged::{Arguments, Callee, Receiver};
-        let IndexedResult(atom) = self.updates.get(target as usize)?.indexed?;
+        let IndexedResult { field: atom, limit } = self.updates.get(target as usize)?.indexed?;
         let Arguments::Window { first, count: 2 } = call.arguments else { return None };
         let (&ins, before) = code.split_last()?;
         if ins.op() != Op::Call || call.forwards || call.returns || !stage.closed() || stage.escaped()
@@ -941,9 +1204,21 @@ impl super::Calls {
         }
         let mut write = self.append_at(stage, context, code, rows, before.len(), receiver, site)?;
         if write.field != atom { return None }
-        let init = write.seed(self, stage, context, code, rows, receiver)?;
-        let input = init.field(stage, site, write.key)?;
-        if super::super::fresh::exact_int(input)?.as_int()? != key { return None }
+        let obligation = if let Some(limit) = limit {
+            let PrefixProof::Copied(_, Some(bound)) = write.prefix else { return None };
+            if bound.atom != limit { return None }
+            if i64::from(key) > bound.min {
+                let change = bound.change?;
+                if change.tested != write.key { return None }
+                Some(AppendKey::Checked { index: key, atom: limit,
+                    minimum: i64::from(key).checked_sub(change.delta)? })
+            } else { None }
+        } else { None };
+        if let Some(query) = obligation {
+            write.reaching(self, stage, context, code, rows, receiver, query)?;
+        } else {
+            write.select(self, stage, context, code, rows, receiver, key)?;
+        }
         let (slot, effect @ Effect::Alias(_)) = write.payload(stage, context, code, rows)? else { return None };
         Some((slot, effect))
     }
@@ -1021,22 +1296,19 @@ impl super::Calls {
         if Store::receiver_read(stage, base, rows[load].as_ref()?, receiver, site)? != (field, child)
             || child == receiver { return None }
         if seeded {
-            // Only a fresh owner on this straight-line edge identifies
-            // the initial field before the first advance.
             if offset.defined_register()? == child
                 || read.operand_c().register_index()? != offset.defined_register()? { return None }
-            let init = write.seed(self, stage, context, code, rows, receiver)?;
             let index = offset.defined_register()?;
             // A literal denotes its exact integer at both uses. A computed
             // key instead needs the same surviving operands. Neither proof
             // follows from two overlapping ranges.
             match offset.op() {
                 Op::LoadConst if rows[at + 1].as_ref()?.effect.is_none() => {
-                    let input = init.field(stage, site, expected)?;
-                    let exact = super::super::fresh::exact_int;
-                    if exact(input)?.as_int()? != exact(rows[at+2].as_ref()?.slots[index.index()])?.as_int()? { return None }
+                    let key = super::super::fresh::exact_int(rows[at+2].as_ref()?.slots[index.index()])?.as_int()?;
+                    write.select(self, stage, context, code, rows, receiver, key)?;
                 }
                 Op::Binary => {
+                    let init = write.reaching(self, stage, context, code, rows, receiver, AppendKey::Initial)?;
                     let super::Initializer::Local(make, _) = init else { return None };
                     let input = Store::unique_input(stage, site, expected)?;
                     let sum = |before, reg| super::super::ExactSum::preserved(context, &code[..at+2], rows, before, reg);

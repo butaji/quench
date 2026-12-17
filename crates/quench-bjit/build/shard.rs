@@ -163,32 +163,37 @@ pub(super) struct Source {
 pub(super) enum UnitLayout {
     Original,
     Numeric,
-    Indexed,
+    Indexed(Arch),
 }
 
 impl UnitLayout {
     pub(super) fn of(target: StencilTarget, family: Family) -> Self {
         if family.indexed_only() {
-            Self::Indexed
-        } else if matches!(target, StencilTarget::Elf(Arch::X86_64)) && family.numeric_only() {
+            Self::Indexed(target.arch())
+        } else if target.arch() == Arch::X86_64 && family.numeric_only() {
             Self::Numeric
         } else {
             Self::Original
         }
     }
 
-    /// Bound the expanded numeric IR per optimizer. Smaller batches
-    /// changed the emitted instructions of a comparison.
+    /// Bound expanded IR per optimizer. Indexed rows include the view proof
+    /// and fallback, so fewer fit in one module than pure numeric rows.
     pub(super) fn limit(self) -> Option<usize> {
         const NUMERIC_ROWS: usize = 128;
-        (self == Self::Numeric).then_some(NUMERIC_ROWS)
+        const INDEXED_ROWS: usize = 8;
+        match self {
+            Self::Numeric => Some(NUMERIC_ROWS),
+            Self::Indexed(Arch::X86_64) => Some(INDEXED_ROWS),
+            Self::Original | Self::Indexed(Arch::Aarch64) => None,
+        }
     }
 
     pub(super) fn backend(self, workers: usize) -> Option<&'static str> {
         match (self, workers) {
             (Self::Original, _) => None,
-            (Self::Indexed, 1) => Some("--jobs-backend=3"),
-            (Self::Indexed, _) => Some("--jobs-backend=2"),
+            (Self::Indexed(_), 1) => Some("--jobs-backend=3"),
+            (Self::Indexed(_), _) => Some("--jobs-backend=2"),
             (Self::Numeric, _) => Some("--jobs-backend=1"),
         }
     }

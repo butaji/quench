@@ -85,6 +85,7 @@ fn list_paired_walk_preserves_exits_across_depths() {
 
     for (variant, steps) in [
         (None, 18050),
+        (Some("terminal"), 0),
         (Some("single"), 2809),
         (Some("extended"), 18050 + 16 * 2809),
         (Some("by_exit"), 18050),
@@ -96,9 +97,10 @@ fn list_paired_walk_preserves_exits_across_depths() {
             Some("by_exit") => ordered.sort_by_key(|(x, y)| x.cmp(y)),
             Some("by_depth") => ordered.sort_by_key(|&(x, y)| x.min(y)),
             Some("by_both") => ordered.sort_by_key(|&(x, y)| (x.min(y), x.cmp(&y))),
-            Some("single") => {
+            Some("terminal" | "single") => {
+                let retained = u32::from(variant == Some("single"));
                 for (x, y) in &mut ordered {
-                    let skip = (*x).min(*y) - 1;
+                    let skip = (*x).min(*y) - retained;
                     *x -= skip;
                     *y -= skip;
                 }
@@ -119,7 +121,7 @@ fn list_paired_walk_preserves_exits_across_depths() {
             .filter(|(_, (x, y))| x < y)
             .map(|(position, _)| (position + 1) as u64)
             .sum();
-        if matches!(variant, None | Some("single" | "extended")) {
+        if matches!(variant, None | Some("terminal" | "single" | "extended")) {
             assert_eq!(checksum, 972178);
         }
         let mut args = vec!["paired_walk"];
@@ -145,7 +147,12 @@ fn list_links_follow_the_current_receiver_across_the_backedge() {
         let x = 2 * rounds % 32;
         for (variant, y) in [("serial", 1), ("parallel", x + 1)] {
             let expected = x * 32 + y;
-            for args in [&[variant][..], &[variant, "wide"][..]] {
+            for args in [
+                &[variant][..],
+                &[variant, "wide"],
+                &[variant, "regular", "mixed"],
+                &[variant, "wide", "mixed"],
+            ] {
                 for language in ["lua", "js"] {
                     check("links", language, args, rounds, expected);
                 }
