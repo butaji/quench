@@ -30,7 +30,7 @@ use crate::codes::{
     IC_KNOWN_SET_INT_ADMITTED_ROW, IC_KNOWN_SET_INT_FLAT_ADMITTED_ROW, IC_KNOWN_SET_INT_FLAT_ROW,
     IC_KNOWN_SET_INT_ROW, IC_KNOWN_SET_ROW, IC_PROOF_ROW, IC_SET_INT_ROW, MEM, PINF, SITE_OBJECT_AT,
 };
-use crate::places::{DEST, LEFT, Places, deliver, read_place, stage, tagged_place, widen};
+use crate::places::{DEST, LEFT, Places, deliver, read_place, tagged_place, widen};
 use crate::places_property::{Callout, planned_frame, planned_read, site_object};
 use crate::stage::StencilStage;
 use crate::staged::ic::{IcOp};
@@ -40,7 +40,7 @@ use crate::staged::stencil_rows::{
     step_known_store_of, step_receiver_proof_of,
 };
 
-use crate::staged::{Stage, Step, value};
+use crate::staged::{Stage, Step};
 use crate::typed_ir::{Rep, Type};
 use crate::words::{HOLE_A, Out, S, hole64, hop, is_double_bits, is_int_bits, payload, word_at};
 
@@ -71,10 +71,10 @@ fn deliver_number<const D: u8>(mut s: S, word: u64) -> Out {
 /// and a chained row's hit skips the site's other entries (TAKEN); a leave continues at the site's next entry where the
 /// row is chained (NEXT), else leaves through EXIT0 with nothing written.
 #[inline(always)]
-fn finish_chained<const CHAINED: bool>(
+fn finish_chained<const CHAINED: bool, T>(
     s: S,
-    step: Step<u64, ()>,
-    hit: impl FnOnce(S, u64) -> Out,
+    step: Step<T, ()>,
+    hit: impl FnOnce(S, T) -> Out,
 ) -> Out {
     match step {
         Step::Value(word) => {
@@ -129,7 +129,7 @@ fn get_row<const KIND: u8, const CHAINED: bool, const D: u8>(s: S, payload: usiz
             planned_read(&mut stage, places, site_object(&s), plan)
         }
     };
-    finish_chained::<CHAINED>(s, step, |s, word| deliver::<D>(s, word))
+    finish_chained::<CHAINED, _>(s, step, |s, word| deliver::<D>(s, word))
 }
 
 /// A set: `SetField` of the value (`A`, hole 1) into the receiver (hole 0), through the entry's
@@ -145,7 +145,7 @@ fn set_row<const INT: bool, const CHAINED: bool, const A: u8>(s: S, payload: usi
         LEFT,
         Some(DEST),
     );
-    finish_chained::<CHAINED>(frame.s, step, |s, _| Out::Next(s))
+    finish_chained::<CHAINED, _>(frame.s, step, |s, _| Out::Next(s))
 }
 
 /// The own slot of the receiver known to be a direct object (`ic::own_field`: hole 2 the shape, holes 3 and 4
@@ -158,7 +158,7 @@ fn set_row<const INT: bool, const CHAINED: bool, const A: u8>(s: S, payload: usi
 fn known_get<const D: u8, const NUMBER: bool>(s: S, payload: usize) -> Out {
     let mut stage = StencilStage::with_payload(ENTRY_HOLES, payload as u64);
     let word = step_known_get_of(&mut stage, packed_site_object(&s), ());
-    finish_chained::<true>(s, word.map_or(Step::Unresolved, Step::Value), |s, word| {
+    finish_chained::<true, _>(s, word.map_or(Step::Unresolved, Step::Value), |s, word| {
         if NUMBER {
             deliver_number::<D>(s, word)
         } else {
@@ -176,16 +176,6 @@ fn known_get_flat<const D: u8>(s: S, payload: usize) -> Out {
     hop(deliver::<D>(s, word))
 }
 
-/// The tagged word of a Number operand a store writes.
-#[inline]
-fn number_word<const P: u8, const H: u8>(s: &S) -> Option<u64> {
-    let word = tagged_place::<P, H>(s);
-    if P == MEM && !(value::is_kind(&mut stage(), word, value::Kind::Int32) || value::is_kind(&mut stage(), word, value::Kind::Double)) {
-        return None;
-    }
-    Some(word)
-}
-
 /// The Number in the value place stored to the flat slot (its byte offset is the last hole the row reads) of the receiver
 /// known to be a direct object where the atom (hole 2) is admitted (`store_admitted`) and the receiver is of the exact
 /// shape at hole 3; an int32 slot (`INT`) takes int32 words only. `FLAT`: the entry proved the shape and flat form
@@ -196,31 +186,32 @@ fn known_set<const INT: bool, const A: u8, const ADMITTED: bool, const FLAT: boo
     payload: usize,
 ) -> Out {
     let stored = known_store::<INT, A, ADMITTED, FLAT>(&s, payload);
-    finish_chained::<true>(s, stored.map_or(Step::Unresolved, Step::Value), |s, _| {
-        Out::Next(s)
-    })
+    finish_chained::<true, _>(s, stored.map_or(Step::Unresolved, Step::Value), |s, ()| Out::Next(s))
 }
 
 /// The store `known_set` makes: the word of its value place into the flat slot the receiver proves, a Number past the
-/// immediate gate, any other word past the barrier's. The word it stored, or `None` where the row leaves with nothing
-/// written.
+/// immediate gate, any other word past the barrier's. A miss leaves the slot untouched.
 #[inline(always)]
 fn known_store<const INT: bool, const A: u8, const ADMITTED: bool, const FLAT: bool>(
     s: &S,
     payload: usize,
-) -> Option<u64> {
-    let (word, fact) = match number_word::<A, HOLE_A>(s) {
-        Some(word) => (word, Type::NUMBER),
-        None => (tagged_place::<A, HOLE_A>(s), Type::ANY),
-    };
-    if INT && !is_int_bits(word) {
+) -> Option<()> {
+    let word = tagged_place::<A, HOLE_A>(s);
+    let int = is_int_bits(word);
+    if INT && !int {
         return None;
     }
+    // Only an unproved tagged slot needs a Number test for the store barrier.
+    let fact = if A != MEM || int || is_double_bits(word) {
+        Type::NUMBER
+    } else {
+        Type::ANY
+    };
     let mut stage = StencilStage::with_payload(ENTRY_HOLES, payload as u64);
     // An admitted store's run-level test is the region's entry row (`STORES_ROW`), which held with no call since.
     let specialized = (!ADMITTED).then(|| stage.stores_specialized(payload as u64));
-    step_known_store_of::<INT, FLAT, _>(&mut stage, read_place::<MEM, 0>(s), specialized, (word, fact), ())?;
-    Some(word)
+    let receiver = read_place::<MEM, 0>(s);
+    step_known_store_of::<INT, FLAT, _>(&mut stage, receiver, specialized, (word, fact), ())
 }
 
 /// Continues where the object register at hole 0 is a direct object and the VM has an object table
