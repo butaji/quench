@@ -159,9 +159,9 @@ fn branch_roots_are_derived_from_successor_uses() {
         vec![],
     );
     let roots = analyze(&function, NO_METHODS, &[], &[]).unwrap();
-    assert_eq!(roots[3], register_bit(1));
-    assert_eq!(roots[1], register_bit(1));
-    assert_eq!(roots[1] & register_bit(0), 0);
+    assert_eq!(roots[3], RegisterSet::bit(1));
+    assert_eq!(roots[1], RegisterSet::bit(1));
+    assert_eq!(roots[1] & RegisterSet::bit(0), 0);
 }
 
 /// A register only a catch block reads is live before every instruction its handler covers,
@@ -213,12 +213,12 @@ fn a_register_only_the_catch_reads_is_live_in_the_covered_code() {
     );
     let live = analyze(&function, NO_METHODS, &[], &[]).unwrap();
     assert_ne!(
-        live[1] & register_bit(1),
+        live[1] & RegisterSet::bit(1),
         0,
         "the covered write does not kill the catch's input"
     );
     assert_eq!(
-        live[0] & register_bit(1),
+        live[0] & RegisterSet::bit(1),
         0,
         "outside the covered range the write kills it"
     );
@@ -245,9 +245,9 @@ fn operand_windows_root_every_pending_input() {
         );
         assert_eq!(
             uses(instruction.as_wide(), NO_METHODS, &[], &[]),
-            register_bit(1) | register_bit(2) | register_bit(3)
+            RegisterSet::bit(1) | RegisterSet::bit(2) | RegisterSet::bit(3)
         );
-        assert_eq!(definitions(instruction.as_wide(), &[]), register_bit(0));
+        assert_eq!(definitions(instruction.as_wide(), &[]), RegisterSet::bit(0));
         assert_eq!(
             uses(
                 Instr::new(
@@ -273,25 +273,25 @@ fn optional_registers_read_or_write_by_their_layout() {
     let append = Instr::new(
         Op::AppendArray,
         1,
-        crate::bytecode::encode_optional_register(Some(2)).raw(),
+        crate::bytecode::encode_optional_register(Some(Register::from_raw(2))).raw(),
         1,
         0,
     );
     assert_eq!(
         uses(append.as_wide(), NO_METHODS, &[], &[]),
-        register_bit(1) | register_bit(2)
+        RegisterSet::bit(1) | RegisterSet::bit(2)
     );
     assert_eq!(definitions(append.as_wide(), &[]), 0);
     // A store's optional register receives a copy of the stored value.
     let store = Instr::new(
         Op::StoreLocalPlain,
         1,
-        crate::bytecode::encode_optional_register(Some(3)).raw(),
+        crate::bytecode::encode_optional_register(Some(Register::from_raw(3))).raw(),
         0,
         0,
     );
-    assert_eq!(uses(store.as_wide(), NO_METHODS, &[], &[]), register_bit(1));
-    assert_eq!(definitions(store.as_wide(), &[]), register_bit(3));
+    assert_eq!(uses(store.as_wide(), NO_METHODS, &[], &[]), RegisterSet::bit(1));
+    assert_eq!(definitions(store.as_wide(), &[]), RegisterSet::bit(3));
 }
 
 #[test]
@@ -304,4 +304,31 @@ fn local_target_does_not_define_a_register() {
         8,
     );
     assert_eq!(definitions(instruction.as_wide(), &[]), 0);
+}
+
+#[test]
+fn collecting_registers_agrees_with_union_and_composition() {
+    let input = [0, 63, 64, 127, 128, 511, 512, 64, u16::MAX].map(Register::from_raw);
+    let expected = input.iter().fold(RegisterSet::default(), |set, &r| set | register_bit(r));
+    for cut in 0..=input.len() {
+        let mut mask: RegisterSet = input[..cut].iter().copied().collect();
+        mask.extend(input[cut..].iter().copied());
+        assert_eq!(mask, expected);
+    }
+}
+
+#[test]
+fn root_masks_keep_the_last_register_across_width_changes() {
+    for count in [64, 65, 128, 129, ROOT_MAP_REGISTERS] {
+        let last = count - 1;
+        let mut f = function_of(vec![Instr::wide(0).unwrap(), Instr::wide(1).unwrap()], count, vec![]);
+        f.wide = vec![
+            WideInstruction::new(Op::Move, 0, last, 0, 0),
+            WideInstruction::new(Op::Return, 0, 0, 0, 0),
+        ];
+        let masks = RegisterMasks::of(&f, NO_METHODS, &[], &[]).unwrap();
+        assert_eq!(masks.get(0), Some(RegisterSet::bit(last as usize)));
+        assert_eq!(masks.get(1), Some(RegisterSet::bit(0)));
+        assert_eq!(masks.get(2), Some(RegisterSet::default()));
+    }
 }

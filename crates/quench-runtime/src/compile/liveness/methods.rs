@@ -7,9 +7,7 @@ impl MethodArguments for [MethodSite] {
             .2
             .iter()
             .copied()
-            .fold(RegisterSet::default(), |mask, register| {
-                mask | register_bit(register)
-            })
+            .collect()
     }
 }
 
@@ -26,8 +24,6 @@ impl MethodArguments for crate::bytecode::ResidualProgram {
         self.method_arguments[start..start + usize::from(site.argument_count)]
             .iter()
             .copied()
-            .fold(RegisterSet::default(), |mask, register| {
-                mask | register_bit(register)
-            })
+            .collect()
     }
 }
