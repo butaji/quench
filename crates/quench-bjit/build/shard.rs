@@ -163,6 +163,7 @@ pub(super) struct Source {
 pub(super) enum UnitLayout {
     Original,
     Numeric,
+    Mixed,
     Heap,
     Indexed(Arch),
 }
@@ -180,24 +181,28 @@ impl UnitLayout {
         if !family::Module::Numeric.enabled(family) {
             return Self::Heap;
         }
-        // A fused pair is one numeric residual. Splitting independent dense
-        // accesses beside Number rows changes LLVM's instruction selection.
+        // A fused pair is one residual. Independent Number and heap steps
+        // need a larger unit to preserve dense access instruction selection.
         if family.numeric_only()
             || part.body.iter().copied().flatten().all(|row| matches!(row.body, Row::Sequence(_)))
         {
             Self::Numeric
         } else {
-            Self::Original
+            Self::Mixed
         }
     }
 
     /// Bound expanded IR per optimizer. Heap rows inline guards and fallback.
     /// Indexed batches also run multiple optimizers in the same process.
     pub(super) fn limit(self) -> Option<usize> {
+        // Keep the dense block with the tail of the Number rows. Smaller
+        // numeric units cut through the block and change its machine code.
+        const MIXED_ROWS: usize = 384;
         const NUMERIC_ROWS: usize = 128;
         const HEAP_ROWS: usize = 16;
         const INDEXED_ROWS: usize = 8;
         match self {
+            Self::Mixed => Some(MIXED_ROWS),
             Self::Numeric => Some(NUMERIC_ROWS),
             Self::Heap => Some(HEAP_ROWS),
             Self::Indexed(Arch::X86_64) => Some(INDEXED_ROWS),
@@ -205,9 +210,13 @@ impl UnitLayout {
         }
     }
 
+    pub(super) fn units(self, members: &[Instance]) -> std::slice::Chunks<'_, Instance> {
+        members.chunks(self.limit().unwrap_or(usize::MAX))
+    }
+
     pub(super) fn backend(self, workers: usize) -> Option<&'static str> {
         match (self, workers) {
-            (Self::Original, _) => None,
+            (Self::Original | Self::Mixed, _) => None,
             (Self::Indexed(_), 1) => Some("--jobs-backend=3"),
             (Self::Indexed(_), _) => Some("--jobs-backend=2"),
             (Self::Numeric | Self::Heap, _) => Some("--jobs-backend=1"),
