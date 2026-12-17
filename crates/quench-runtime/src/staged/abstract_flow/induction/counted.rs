@@ -311,12 +311,31 @@ impl Visits<'_> {
             reads.push(CopyEffect::Owner(store));
         }
         for at in (exit..end).rev() {
-            if Some(at) == publication { continue }
+            if Some(at) == publication || reads.iter().any(|r|
+                matches!(r, CopyEffect::Child { pc, .. } if *pc == at)) { continue }
             let ins = self.code[at];
             if ins.op() == Op::Move && ins.register_a() == origin {
                 origin = ins.register_b();
             } else if read.op() == Op::GetField && ins.op() == Op::SetIndex {
-                if ins.register_b() != origin { return None }
+                // Compare reaching definitions, not register numbers. A
+                // projection of the published field can also name the
+                // same object, provided only this write uses the lookup.
+                let target = ins.register_b();
+                if self.origin(target, exit..at) != self.origin(origin, exit..at) {
+                    let store = child?;
+                    let (reg, Some(load)) = self.origin(target, exit..at) else { return None };
+                    if reg != target || load <= publication?
+                        || store.matches(stage, self.code[load], self.before[load].as_ref()?)? != target {
+                        return None
+                    }
+                    let program = self.program?;
+                    use crate::compile::liveness::{register_dead, transfer};
+                    for &op in &self.code[load + 1..at] {
+                        let (inputs, _) = transfer(op, program, &program.field_sites, &program.superinstructions);
+                        if !register_dead(inputs, target.index()) { return None }
+                    }
+                    reads.push(CopyEffect::Child { pc: load, consumer: at, store });
+                }
                 let (site, _) = Store::integer_write(stage, ins, self.before[at].as_ref()?)?;
                 reads.push(CopyEffect::Write { pc: at, site });
             } else {

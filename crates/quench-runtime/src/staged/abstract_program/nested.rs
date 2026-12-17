@@ -191,8 +191,15 @@ impl super::reaching::Forward {
                         || readers.observers(site, ELEMENTS).next().is_some() { return None }
                     let mut publication = None;
                     for read in &reads {
-                        if let CopyEffect::Child { pc, store, .. } = *read {
-                            if !readers.sole_read(store.site, store.dependency(), (at.0, pc)) { return None }
+                        if let CopyEffect::Child { store, .. } = *read {
+                            if let Some(publish) = publication {
+                                if publish != store.pc { return None }
+                                continue
+                            }
+                            if !readers.reads_covered(store.site, store.dependency(), |(owner, point)| {
+                                owner == at.0 && reads.iter().any(|r| matches!(r,
+                                    CopyEffect::Child { pc, store: source, .. } if *pc == point && source.pc == store.pc))
+                            }) { return None }
                             publication = Some(store.pc);
                         }
                     }

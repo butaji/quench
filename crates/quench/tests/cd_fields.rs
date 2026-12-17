@@ -2347,7 +2347,7 @@ fn copy_retirement_waits_for_the_final_indexed_reader() {
 }
 
 #[test]
-fn indexed_writes_before_publication_require_an_unobserved_element() {
+fn indexed_writes_around_publication_require_an_unobserved_element() {
     use quench_lua::{compiler, stdlib::LuaHost};
     use quench_runtime::bytecode::Op;
     use quench_runtime::staged::{
@@ -2357,16 +2357,21 @@ fn indexed_writes_before_publication_require_an_unobserved_element() {
 
     let js = include_str!("../../../quench-bench/primitives/cd/copy_factory_write.js");
     let lua = include_str!("../../../quench-bench/primitives/cd/copy_factory_write.lua");
-    for (stores, observe, retired) in [
-        ("b[1]=17;", "v.storage.n", true),
-        ("b[1]=17; b[2]=23;", "v.storage.n", true),
-        ("b[n]=17;", "v.storage.n", true),
-        ("b[n+1]=17;", "v.storage.n", true),
-        ("b[n+1]=17;", "v.storage[n+1]", false),
-        ("b[1]=17;", "v.storage[1]", false),
-        ("b[n]=17;", "v.storage[n]", false),
+    for (before, after, observe, retired) in [
+        ("b[1]=17;", "", "v.storage.n", true),
+        ("b[1]=17; b[2]=23;", "", "v.storage.n", true),
+        ("b[n]=17;", "", "v.storage.n", true),
+        ("b[n+1]=17;", "", "v.storage.n", true),
+        ("b[n+1]=17;", "", "v.storage[n+1]", false),
+        ("b[1]=17;", "", "v.storage[1]", false),
+        ("b[n]=17;", "", "v.storage[n]", false),
+        ("", "v.storage[n+1]=17;", "v.storage.n", true),
+        ("", "v.storage[n+1]=17;", "v.storage[n+1]", false),
+        ("", "v.storage[n+1]=17;", "v.storage[1]", false),
     ] {
-        let change = |text: &str| text.replace("b[1]=17;", stores).replace("(v.storage.n)", &format!("({observe})"));
+        let change = |text: &str| text.replace("b[1]=17;", before)
+            .replace("v.storage = b;", &format!("v.storage = b; {after}"))
+            .replace("(v.storage.n)", &format!("({observe})"));
         let mut stage = Abstract::default();
         stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
         for (program, mut stage) in [
@@ -2382,8 +2387,8 @@ fn indexed_writes_before_publication_require_an_unobserved_element() {
                 .filter(|(_, ins)| ins.op() == Op::SetIndex)
                 .map(|(pc, _)| matches!(body.before[pc].as_ref().unwrap().effect, Some(Effect::Virtual)))
                 .collect();
-            assert_eq!(writes.len(), 2 + stores.matches("b[").count());
-            assert!(writes[2..].iter().all(|&removed| removed == retired), "{stores} {observe} {writes:?}");
+            assert_eq!(writes.len(), 2 + before.matches("b[").count() + after.matches("v.storage[").count());
+            assert!(writes[2..].iter().all(|&removed| removed == retired), "{before} {after} {observe} {writes:?}");
         }
     }
 }
