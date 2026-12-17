@@ -131,8 +131,8 @@ impl Vm {
             .zip(crate::bytecode::TYPEOF_NAMES)
         {
             if !self.heap.is_live(value)
-                || !self.heap.string(value).is_some_and(|text| {
-                    matches!(text.units(), wtf16::Units::Ascii(bytes) if bytes == name.as_bytes())
+                || !self.heap.string_units(value).is_some_and(|units| {
+                    matches!(units, wtf16::Units::Ascii(bytes) if bytes == name.as_bytes())
                 })
             {
                 return Err(SnapshotError("invalid snapshot typeof name".into()));

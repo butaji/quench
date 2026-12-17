@@ -226,8 +226,8 @@ impl Vm {
     pub fn primitive_to_number(&self, value: Value) -> Option<f64> {
         value.immediate_number().or_else(|| {
             self.heap
-                .string(value)
-                .map(|text| text.read_units(super::number::string_to_number_units))
+                .string_units(value)
+                .map(super::number::string_to_number_units)
         })
     }
 
