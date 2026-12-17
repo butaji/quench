@@ -9,6 +9,7 @@ pub static SOURCES: &[(&str, &str)] = &[
     ("prelude", include_str!("../dsl/prelude.qc")),
     ("interp", include_str!("../dsl/interp.qc")),
     ("pe", include_str!("../dsl/pe.qc")),
+    ("pe-lazy", include_str!("../dsl/pe-lazy.qc")),
     ("lua", include_str!("../dsl/lua.qc")),
 ];
 

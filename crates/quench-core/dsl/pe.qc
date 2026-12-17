@@ -512,19 +512,4 @@
     (let ((f (pe-value pf)))
       (pe (item f 2) (pe-bind-all (item f 1) args (pe-env-of (item f 3))) blk)))))
 
-; ---- the first projection ---------------------------------------------------------------
-(define pe-budget 1000)
 (define pe-program (fn (e) (pe-program-with e ())))
-
-; The residual of e, first storing into memory the closures `installs` names: each install is
-; (addr index closure). Closures that live in memory (a Lua table's functions) are code too, so
-; they are specialized with the program and stored before it runs.
-(define pe-program-with (fn (e installs)
-  (do (pe-reset! pe-budget)
-      (store! pe-active 0 ())
-      (let ((blk (pe-block)))
-        (do (map (fn (ins) (pe-install ins blk)) installs)
-            (let ((pv (pe e () blk)) (main (pe-close blk (pe-residual pv blk))))
-              (cons 'do (append1 (pe-reverse (load pe-state 1)) main))))))))
-(define pe-install (fn (ins blk)
-  (pe-emit blk (list 'store! (item ins 0) (item ins 1) (pe-lift-static (item ins 2) blk)) 'any)))
