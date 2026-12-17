@@ -129,17 +129,49 @@ pub(super) fn killed(status: &std::process::ExitStatus) -> bool {
     }
 }
 
-/// What one shard's rustc may reach, in bytes: the workers the box's memory holds (`memory_workers`).
-/// Measured: no shard of the per-row step dispatch (`staged::step_of`) peaked past 2.6 GB on the 15 GB, 4-core box
-/// (2026-11-20), so a worker per core fits; a shard killed for memory is compiled again alone (`compile`).
-pub(super) const SHARD_MEMORY: u64 = 3 << 30;
+/// A pass owns its cold reservation and measured peak history together.
+/// Discovery stops before LLVM optimization. Across 672 Linux x86-64 samples
+/// it peaked below 520 MiB. Leave room for growth and keep the full 3 GiB
+/// estimate for object generation, which has reached 2.6 GB.
+pub(super) struct Pass {
+    extension: &'static str,
+    cold: u64,
+}
 
-/// How many shard rustc processes the box's available memory holds, at least one. The runtime crates that cargo
-/// builds beside the shards are not reserved for: each shard waits for its own measured peak before it starts
-/// (`compile`), and the kernel kills a shard, not a runtime crate, when they grow past the box (`Admission::started`);
-/// reserving the engine's 9.2 GB for the whole build left one worker and the shards serial.
+impl Pass {
+    pub(super) const IR: Self = Self { extension: "ir.peak", cold: 1 << 30 };
+    pub(super) const OBJECT: Self = Self { extension: "peak", cold: 3 << 30 };
+
+    fn reservation(&self, measured: Option<u64>) -> u64 {
+        match measured {
+            Some(peak) if peak > 0 => peak + peak / PEAK_SLACK_DIVISOR,
+            _ => self.cold,
+        }
+    }
+
+    pub(super) fn run(
+        &self,
+        stem: &Path,
+        shard: usize,
+        compile: impl Fn(Admission, &AtomicU64) -> std::process::Output,
+    ) -> std::process::Output {
+        let path = stem.with_extension(self.extension);
+        let measured = fs::read_to_string(&path).ok().and_then(|s| s.trim().parse().ok());
+        let peak = AtomicU64::new(0);
+        let run = |permit| compile(permit, &peak);
+        let output = run_with_retries(shard, self.reservation(measured), &run, &peak);
+        let bytes = peak.load(Ordering::Relaxed);
+        if output.status.success() && bytes > 0 {
+            let _ = fs::write(path, bytes.to_string());
+        }
+        output
+    }
+}
+
+/// Size the queue for discovery. Each optimizer still waits for its own
+/// reservation under the same admission lock as the IR producers.
 pub(super) fn memory_workers() -> usize {
-    usize::try_from(available_memory() / SHARD_MEMORY)
+    usize::try_from(available_memory() / Pass::IR.cold)
         .unwrap_or(usize::MAX)
         .max(1)
 }
@@ -147,6 +179,16 @@ pub(super) fn memory_workers() -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_pass_uses_its_own_cold_budget_until_measured() {
+        assert_ne!(Pass::IR.extension, Pass::OBJECT.extension);
+        assert!(Pass::IR.reservation(None) < Pass::OBJECT.reservation(None));
+        for pass in [Pass::IR, Pass::OBJECT] {
+            assert_eq!(pass.reservation(Some(0)), pass.cold);
+            assert_eq!(pass.reservation(Some(PEAK_SLACK_DIVISOR)), PEAK_SLACK_DIVISOR + 1);
+        }
+    }
 
     #[test]
     fn reserve_growth_once_per_worker() {
