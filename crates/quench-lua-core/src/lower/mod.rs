@@ -2,19 +2,22 @@
 //! `dsl/lua.qc` (`lua-index`, `lua-call`, `lua-add`, ...) and builds nothing else of its own,
 //! so the Lua semantics live in the DSL and this module only sequences them.
 //!
-//! * Locals: a name that is never assigned anywhere in the chunk is a plain DSL `let`. Any
-//!   other local is a one-slot kernel cell (`alloc 1`, read with `load`, written with
-//!   `store!`), so closures share it. Globals go through the globals table.
+//! * Locals: a plain DSL `let`, unless it must be a one-slot kernel cell (`alloc 1`, read with
+//!   `load`, written with `store!`): see `Lowerer::needs_cell`. A plain local that is assigned
+//!   is rebound to a new symbol for the rest of its block (see `rebind`), so the partial
+//!   evaluator sees each value under its own binding. Globals go through the globals table.
 //! * Functions: `(fn (args) (lua-unwind (reset body)))`. The argument list is one value; the
 //!   body's `return` is `shift` to that reset, and an error payload is re-escaped.
-//! * Loops are tail-recursive DSL functions (see `loops`). `break` and `return` escape with
-//!   `shift`; each loop's reset passes a non-`done` value on to the enclosing reset.
+//! * Loops are tail-recursive DSL functions whose parameters are the outer locals they assign
+//!   (see `loops`). `break` and `return` escape with `shift`; each loop's reset passes a value
+//!   other than its `(done . state)` result on to the enclosing reset.
 
 mod analysis;
 mod call;
 mod expr;
 mod func;
 mod loops;
+mod rebind;
 mod stmt;
 
 use std::collections::HashSet;
@@ -45,9 +48,11 @@ pub(crate) struct Local {
     cell: bool,
 }
 
-/// Per-function state: the symbol bound to `...`, when the function takes varargs.
+/// Per-function state: the symbol bound to `...`, when the function takes varargs, and the
+/// function's name frame (which of its locals closures capture or redeclare).
 struct FuncCtx {
     vararg: Option<T>,
+    frame: analysis::Frame,
 }
 
 /// The slot index of a one-slot cell, and the size of a cell.
@@ -63,8 +68,12 @@ const ESCAPE_K: &str = "%k";
 pub(crate) enum Tail<'a> {
     /// The block value is nil.
     Nil,
-    /// `repeat ... until cond`: the loop exits when `cond` holds, else calls the loop (`lp`).
-    Until(&'a quench_lua_syntax::ast::Expr, T),
+    /// The block value is the state list of the named locals, as they are at the end.
+    Yield(&'a [String]),
+    /// A loop body: the step recurs (`lp`) with the state of the named locals.
+    Recur(T, &'a [String]),
+    /// `repeat ... until cond`: the loop exits when `cond` holds, else recurs as `Recur` does.
+    Until(&'a quench_lua_syntax::ast::Expr, T, &'a [String]),
 }
 
 pub struct Lowerer<'s> {
@@ -73,7 +82,8 @@ pub struct Lowerer<'s> {
     assigned: HashSet<String>,
     locals: Vec<(String, Local)>,
     funcs: Vec<FuncCtx>,
-    loop_depth: usize,
+    /// The loops around the current statement, innermost last: each one's state names.
+    loops: Vec<Vec<String>>,
     fresh_count: usize,
 }
 
@@ -101,7 +111,7 @@ impl<'s> Lowerer<'s> {
             assigned: HashSet::new(),
             locals: Vec::new(),
             funcs: Vec::new(),
-            loop_depth: 0,
+            loops: Vec::new(),
             fresh_count: 0,
         }
     }
@@ -185,9 +195,30 @@ impl<'s> Lowerer<'s> {
         local
     }
 
-    /// Whether a Lua name is assigned anywhere, so its locals are cells.
-    pub(crate) fn is_assigned(&self, name: &str) -> bool {
-        self.assigned.contains(name)
+    /// Brings a plain (non-cell) local into scope under a DSL symbol already bound.
+    pub(crate) fn push_local(&mut self, name: &str, sym: T) {
+        self.locals.push((name.to_owned(), Local { sym, cell: false }));
+    }
+
+    /// Whether a new local of this name must be a cell: it is assigned, and a closure captures
+    /// it or its function declares the name more than once (so a rebinding could be shadowed).
+    pub(crate) fn needs_cell(&self, name: &str) -> bool {
+        if !self.assigned.contains(name) {
+            return false;
+        }
+        self.funcs.last().map_or(true, |f| {
+            f.frame.captured.contains(name) || f.frame.declared.get(name).is_some_and(|&n| n > 1)
+        })
+    }
+
+    /// Whether a name is in scope as a plain local, whose assignments rebind it.
+    pub(crate) fn is_promoted(&self, name: &str) -> bool {
+        self.lookup(name).is_some_and(|l| !l.cell)
+    }
+
+    /// The DSL symbol holding the current value of a promoted local.
+    pub(crate) fn current(&self, name: &str) -> T {
+        self.lookup(name).map_or(self.nil(), |l| l.sym)
     }
 
     pub(crate) fn lookup(&self, name: &str) -> Option<Local> {
@@ -224,14 +255,6 @@ impl<'s> Lowerer<'s> {
         }
         let slot = self.int(CELL_SLOT);
         Ok(self.app("store!", &[local.sym, slot, value]))
-    }
-
-    pub(crate) fn loop_depth(&self) -> usize {
-        self.loop_depth
-    }
-
-    pub(crate) fn set_loop_depth(&mut self, depth: usize) {
-        self.loop_depth = depth;
     }
 
     pub(crate) fn scope_mark(&self) -> usize {

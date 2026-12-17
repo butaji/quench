@@ -1,14 +1,17 @@
 //! Blocks and statements. A `local` statement nests the rest of its block inside a DSL `let`
-//! (or a cell binding), so the scope of a local is exactly the rest of its block.
+//! (or a cell binding), so the scope of a local is exactly the rest of its block. An assignment
+//! to a plain local rebinds it the same way (see `rebind`).
 
 use quench_core::term::T;
 use quench_lua_syntax::ast::{Block, Expr, FuncBody, LValue, LocalAttr, Span, Stmt};
 
 use super::{Local, Lowered, Lowerer, Tail};
 
-/// Where an assignment stores: a local cell, a global, or a field of an evaluated table.
+/// Where an assignment stores: a local cell, a plain local (rebound), a global, or a field of
+/// an evaluated table.
 pub(crate) enum Place {
     Local(Local),
+    Promoted(String),
     Global(String),
     Index(T, T),
 }
@@ -22,7 +25,9 @@ impl Lowerer<'_> {
         out
     }
 
-    fn seq(&mut self, stmts: &[Stmt], tail: Tail<'_>) -> Lowered<T> {
+    /// The statements of a block, then its tail. A statement that binds names (a `local`, or
+    /// an assignment to a plain local) nests the rest of the block inside its bindings.
+    pub(crate) fn seq(&mut self, stmts: &[Stmt], tail: Tail<'_>) -> Lowered<T> {
         let mut parts = Vec::with_capacity(stmts.len() + 1);
         for (i, stmt) in stmts.iter().enumerate() {
             let rest = &stmts[i + 1..];
@@ -35,24 +40,32 @@ impl Lowerer<'_> {
                     parts.push(self.local_func(name, func, rest, tail)?);
                     return Ok(self.sequence(parts));
                 }
-                other => parts.push(self.stmt(other)?),
+                other => {
+                    if let Some(term) = self.rebinding(other, rest, tail)? {
+                        parts.push(term);
+                        return Ok(self.sequence(parts));
+                    }
+                    parts.push(self.stmt(other)?);
+                }
             }
         }
         parts.push(self.tail(tail)?);
         Ok(self.sequence(parts))
     }
 
-    fn sequence(&mut self, mut parts: Vec<T>) -> T {
+    pub(crate) fn sequence(&mut self, mut parts: Vec<T>) -> T {
         if parts.len() == 1 { parts.remove(0) } else { self.app("do", &parts) }
     }
 
     fn tail(&mut self, tail: Tail<'_>) -> Lowered<T> {
         match tail {
             Tail::Nil => Ok(self.nil()),
-            Tail::Until(cond, lp) => {
+            Tail::Yield(names) => Ok(self.state_list(names)),
+            Tail::Recur(lp, names) => Ok(self.again(lp, names)),
+            Tail::Until(cond, lp, names) => {
                 let test = self.expr(cond)?;
-                let again = self.list(&[lp, lp]);
-                let done = self.loop_done();
+                let done = self.done_state(names);
+                let again = self.again(lp, names);
                 Ok(self.app("if", &[test, done, again]))
             }
         }
@@ -73,7 +86,7 @@ impl Lowerer<'_> {
         let (pre, inits) = self.value_inits(names.len(), values)?;
         let mut locals = Vec::with_capacity(names.len());
         for (name, _) in names {
-            let cell = self.is_assigned(name);
+            let cell = self.needs_cell(name);
             locals.push(self.declare(name, cell));
         }
         let mut term = self.seq(rest, tail)?;
@@ -114,10 +127,17 @@ impl Lowerer<'_> {
         Ok((Some((tmp, list)), out))
     }
 
+    /// A statement whose value is discarded. Assignments and the statements that bind names
+    /// are lowered by `rebinding`, which also nests the rest of the block.
     pub(crate) fn stmt(&mut self, stmt: &Stmt) -> Lowered<T> {
         match stmt {
-            Stmt::Do { body } => self.block(&body.stmts, Tail::Nil),
-            Stmt::Assign { targets, values, .. } => self.assign(targets, values),
+            Stmt::Do { .. }
+            | Stmt::If { .. }
+            | Stmt::While { .. }
+            | Stmt::Repeat { .. }
+            | Stmt::ForNum { .. }
+            | Stmt::ForIn { .. } => self.control(stmt, &[]),
+            Stmt::Assign { targets, values, .. } => self.assign_rest(targets, values, &[], Tail::Nil),
             Stmt::Call(call) => self.call(call),
             Stmt::FuncDecl { path, method, func } => self.func_decl(path, method.as_deref(), func),
             Stmt::Break(span) => self.break_stmt(*span),
@@ -131,41 +151,43 @@ impl Lowerer<'_> {
             Stmt::Local { .. } | Stmt::LocalFunc { .. } => {
                 self.err(Span::default(), "internal: local statement outside a block")
             }
-            control => self.control_stmt(control),
         }
     }
 
-    /// `break`: escapes to the innermost loop's reset with its exit marker.
+    /// `break`: escapes to the innermost loop's reset with that loop's state at this point.
     fn break_stmt(&mut self, span: Span) -> Lowered<T> {
-        if self.loop_depth() == 0 {
+        let Some(names) = self.loops.last().cloned() else {
             return self.err(span, "break outside a loop");
-        }
+        };
         let k = self.escape_k();
-        let done = self.loop_done();
+        let done = self.done_state(&names);
         Ok(self.app("shift", &[k, done]))
     }
 
-    fn control_stmt(&mut self, stmt: &Stmt) -> Lowered<T> {
+    /// A compound statement. Its value is the state of `names` (the outer locals it assigns)
+    /// when it completes; a loop's value is its `(done . state)` result.
+    pub(crate) fn control(&mut self, stmt: &Stmt, names: &[String]) -> Lowered<T> {
         match stmt {
-            Stmt::If { branches, else_block } => self.if_stmt(branches, else_block.as_ref()),
-            Stmt::While { cond, body } => self.while_loop(cond, body),
-            Stmt::Repeat { body, cond } => self.repeat_loop(body, cond),
+            Stmt::Do { body } => self.block(&body.stmts, Tail::Yield(names)),
+            Stmt::If { branches, else_block } => self.if_stmt(branches, else_block.as_ref(), names),
+            Stmt::While { cond, body } => self.while_loop(cond, body, names),
+            Stmt::Repeat { body, cond } => self.repeat_loop(body, cond, names),
             Stmt::ForNum { var, start, stop, step, body, .. } => {
-                self.for_num(var, start, stop, step.as_ref(), body)
+                self.for_num(var, start, stop, step.as_ref(), body, names)
             }
-            Stmt::ForIn { vars, iters, body, .. } => self.for_in(vars, iters, body),
-            _ => self.err(Span::default(), "internal: not a control statement"),
+            Stmt::ForIn { vars, iters, body, .. } => self.for_in(vars, iters, body, names),
+            _ => self.err(Span::default(), "internal: not a compound statement"),
         }
     }
 
-    fn if_stmt(&mut self, branches: &[(Expr, Block)], else_block: Option<&Block>) -> Lowered<T> {
+    fn if_stmt(&mut self, branches: &[(Expr, Block)], else_block: Option<&Block>, names: &[String]) -> Lowered<T> {
         let mut acc = match else_block {
-            Some(block) => self.block(&block.stmts, Tail::Nil)?,
-            None => self.nil(),
+            Some(block) => self.block(&block.stmts, Tail::Yield(names))?,
+            None => self.state_list(names),
         };
         for (cond, body) in branches.iter().rev() {
             let test = self.expr(cond)?;
-            let then = self.block(&body.stmts, Tail::Nil)?;
+            let then = self.block(&body.stmts, Tail::Yield(names))?;
             acc = self.app("if", &[test, then, acc]);
         }
         Ok(acc)
@@ -199,10 +221,11 @@ impl Lowerer<'_> {
         self.store_place(&place, closure)
     }
 
-    /// Where a bare name is stored: its local cell, or the global.
+    /// Where a bare name is stored: its local cell, its plain local, or the global.
     pub(crate) fn name_place(&self, name: &str) -> Place {
         match self.lookup(name) {
-            Some(local) => Place::Local(local),
+            Some(local) if local.cell => Place::Local(local),
+            Some(_) => Place::Promoted(name.to_owned()),
             None => Place::Global(name.to_owned()),
         }
     }
@@ -210,6 +233,10 @@ impl Lowerer<'_> {
     pub(crate) fn store_place(&mut self, place: &Place, value: T) -> Lowered<T> {
         match place {
             Place::Local(local) => self.write_local(local, value),
+            Place::Promoted(_) => Err(super::LowerError {
+                line: 0,
+                message: "internal: a plain local is rebound, not stored".into(),
+            }),
             Place::Global(name) => {
                 let globals = self.atom("lua-globals");
                 let key = self.bytes(name.as_bytes());
@@ -219,34 +246,9 @@ impl Lowerer<'_> {
         }
     }
 
-    /// Multiple assignment: table and key expressions, then all values, then the stores.
-    fn assign(&mut self, targets: &[LValue], values: &[Expr]) -> Lowered<T> {
-        let mut pre = Vec::new();
-        let places = self.assign_places(targets, &mut pre)?;
-        let (list_bind, inits) = self.value_inits(targets.len(), values)?;
-        let mut value_binds = Vec::with_capacity(inits.len());
-        let mut sets = Vec::with_capacity(places.len());
-        for (place, init) in places.iter().zip(inits) {
-            let tmp = self.fresh("val");
-            value_binds.push((tmp, init));
-            sets.push(self.store_place(place, tmp)?);
-        }
-        let mut term = self.sequence(sets);
-        for (tmp, init) in value_binds.into_iter().rev() {
-            term = self.let1(tmp, init, term);
-        }
-        if let Some((tmp, list)) = list_bind {
-            term = self.let1(tmp, list, term);
-        }
-        for (tmp, init) in pre.into_iter().rev() {
-            term = self.let1(tmp, init, term);
-        }
-        Ok(term)
-    }
-
     /// The stores of an assignment's targets. A table or key expression is evaluated once,
     /// into a temporary recorded in `pre`.
-    fn assign_places(&mut self, targets: &[LValue], pre: &mut Vec<(T, T)>) -> Lowered<Vec<Place>> {
+    pub(crate) fn assign_places(&mut self, targets: &[LValue], pre: &mut Vec<(T, T)>) -> Lowered<Vec<Place>> {
         let mut places = Vec::with_capacity(targets.len());
         for target in targets {
             let place = match target {
