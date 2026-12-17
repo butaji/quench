@@ -135,13 +135,9 @@ impl<const ACC: u8> WasmFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     /// The bytes of the function's memory, where the row addresses them directly (`memory`).
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn direct_memory(&mut self) -> Option<&mut [u8]> {
-        let (bytes, length) = self.memory?;
-        if length == 0 {
-            return Some(Default::default());
-        }
-        // SAFETY: `bytes` is the memory the view resolved in this lane run, `length` bytes long; the
-        // frame holds no other borrow of it.
-        Some(unsafe { std::slice::from_raw_parts_mut(bytes, length) })
+        // SAFETY: the view resolved this non-null slice for the current lane run.
+        // The frame holds no other borrow and lends it only for this step.
+        Some(unsafe { self.memory.as_mut()?.as_mut() })
     }
 
     /// The bytes of the Wasm memory value in `register`, resolved through the lane context

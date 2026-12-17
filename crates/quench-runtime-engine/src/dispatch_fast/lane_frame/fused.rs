@@ -33,6 +33,15 @@ struct Head {
     first: Ip,
 }
 
+impl Head {
+    /// Only a Number operator can receive a raw link from the installer. Specialize
+    /// this fact before consulting the record, for internal links and the result alike.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    fn raw_result<const L: u16>(&self, bit: u64) -> bool {
+        LaneFields::<L>::OPCODE.keeps_raw_number() && self.mode & bit != 0
+    }
+}
+
 /// Where a fused record's run leaves: on at the record `ip` with `carried`, as a resumed jump, or at a leaf's miss
 /// (its row's miss at the leaf's record `ip`, after the earlier links' effects).
 enum SeqFlow {
@@ -118,7 +127,7 @@ fn value_at<const L: u16, const FLAG: u8>(head: &Head, ip: Ip, raw: u64) -> Resu
     };
     let mut stage = read_stage(head.cx);
     let mut frame = value_frame::<L, FLAG>(head, ip, i);
-    let raw_result = head.mode & raw != 0;
+    let raw_result = head.raw_result::<L>(raw);
     frame.raw_result = raw_result;
     match step_row::<L, _>(&mut stage, &mut frame, operation) {
         Step::Value(value) => {
@@ -236,7 +245,7 @@ fn last_at<const L: u16, const FLAG: u8>(head: &Head, ip: Ip) -> SeqFlow {
     };
     let mut stage = read_stage(head.cx);
     let mut frame = value_frame::<L, FLAG>(head, ip, i);
-    let raw_result = head.mode & quench_runtime::staged::MODE_RAW_OUT != 0;
+    let raw_result = head.raw_result::<L>(quench_runtime::staged::MODE_RAW_OUT);
     frame.raw_result = raw_result;
     match step_row::<L, _>(&mut stage, &mut frame, operation) {
         Step::Value(value) => {
