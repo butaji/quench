@@ -151,7 +151,6 @@ impl Compiler {
                 self.fn_mut().code.emit_make_object(regs[0]);
             }
             Some(InitialStorage::Sequence(length)) => self.emit_table_storage(regs[0], length),
-            None if self.init_register_record(&regs, values) => {}
             None => self.eval_rhs_adjusted_into(&regs, values),
         }
         for (idx, ((name, attr), &storage)) in names.iter().zip(&storages).enumerate() {

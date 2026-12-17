@@ -129,19 +129,6 @@ impl Vm {
         Some(self.call_value(p, method, Value::UNDEFINED, &[left, right]))
     }
 
-    pub(in crate::vm) fn try_unary_meta_hook(
-        &mut self,
-        p: &ResidualProgram,
-        hook: MetaHook,
-        value: Value,
-    ) -> Option<Result<Value, JsError>> {
-        if !self.meta_hook_reachable(hook, value) {
-            return None;
-        }
-        let method = self.raw_meta_hook(value, hook)?;
-        Some(self.call_value(p, method, Value::UNDEFINED, &[value, value]))
-    }
-
     pub(in crate::vm) fn try_eq_meta_hook(
         &mut self,
         p: &ResidualProgram,

@@ -357,43 +357,37 @@ impl Vm {
             .map(|number| JsString::from(number_text::float_text(number)))
     }
 
-    /// Extended unary exact integer/sequence/bitwise evaluation (`UNARY_OP_*` and `ExactInt64`).
-    pub(in crate::vm) fn extended_unary(
-        &mut self,
-        p: &ResidualProgram,
-        op: u32,
-        value: Value,
-    ) -> Option<Result<Value, JsError>> {
-        match op {
-            crate::bytecode::UNARY_OP_EXACT_NEG => Some(self.exact_unary_neg(p, value)),
-            crate::bytecode::UNARY_OP_INT64_NOT => Some(self.exact_unary_not(p, value)),
-            crate::bytecode::UNARY_OP_SEQUENCE_LENGTH => Some(self.sequence_border(p, value)),
-            _ => None,
-        }
+    /// Resolve the operation without invoking a guest or constructing an exception.
+    /// Both the fast lane and the general interpreter consume this same decision.
+    pub(super) fn extended_unary(&mut self, op: u32, value: Value) -> Option<UnaryAction> {
+        let (hook, error) = match op {
+            crate::bytecode::UNARY_OP_EXACT_NEG => {
+                if let Some(int) = self.as_exact_int64(value) {
+                    return Some(UnaryAction::Ready(self.exact_int64(int.wrapping_neg())));
+                }
+                if let Some(float) = value.as_number() {
+                    return Some(UnaryAction::Ready(Value::from_float_bits64((-float).to_bits())));
+                }
+                (MetaHook::Neg, Expected::AttemptToPerformArithmeticOnANonNumber)
+            }
+            crate::bytecode::UNARY_OP_INT64_NOT => {
+                if let Some(int) = self.value_to_integer(value) {
+                    return Some(UnaryAction::Ready(self.exact_int64(!int)));
+                }
+                (MetaHook::BitNot, Expected::NumberHasNoIntegerRepresentation)
+            }
+            crate::bytecode::UNARY_OP_SEQUENCE_LENGTH => return Some(self.sequence_border(value)),
+            _ => return None,
+        };
+        Some(self.meta_hook_value(value, hook).map_or(UnaryAction::Raise(error), UnaryAction::Call))
     }
+}
 
-    fn exact_unary_neg(&mut self, p: &ResidualProgram, value: Value) -> Result<Value, JsError> {
-        if let Some(int) = self.as_exact_int64(value) {
-            return Ok(self.exact_int64(int.wrapping_neg()));
-        }
-        if let Some(float) = value.as_number() {
-            return Ok(Value::from_float_bits64((-float).to_bits()));
-        }
-        if let Some(result) = self.try_unary_meta_hook(p, super::MetaHook::Neg, value) {
-            return result;
-        }
-        Err(self.expected_error(p, Expected::AttemptToPerformArithmeticOnANonNumber))
-    }
-
-    fn exact_unary_not(&mut self, p: &ResidualProgram, value: Value) -> Result<Value, JsError> {
-        if let Some(int) = self.value_to_integer(value) {
-            return Ok(self.exact_int64(!int));
-        }
-        if let Some(result) = self.try_unary_meta_hook(p, super::MetaHook::BitNot, value) {
-            return result;
-        }
-        Err(self.expected_error(p, Expected::NumberHasNoIntegerRepresentation))
-    }
+/// An extended unary operation either completed or needs the general frame for an effect.
+pub(super) enum UnaryAction {
+    Ready(Value),
+    Call(Value),
+    Raise(Expected),
 }
 
 const EXTENDED_META_HOOKS: &[(u32, super::MetaHook)] = &[
