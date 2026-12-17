@@ -11,7 +11,8 @@ impl Vm {
     ) -> Result<(), JsError> {
         let number = self.native_value(Native::Number);
         self.set_builtin_function_name(number, "Number")?;
-        let prototype = self.object();
+        let parent = self.realm_object_prototype(self.realm.globals);
+        let prototype = self.new_method_object(parent, Holder::NumberPrototype, Some(number))?;
         self.realm
             .intrinsics
             .builtin_prototypes
@@ -22,8 +23,6 @@ impl Vm {
         self.heap
             .set_fresh_boxed_primitive(prototype, Value::number(0.0))
             .expect("primitive prototype");
-        self.set_builtin_value_named(prototype, "constructor", number)?;
-        self.install_native_rows(program, prototype, Holder::NumberPrototype)?;
         self.install_native_rows(program, number, Holder::NumberConstructor)?;
         self.install_number_constants(program, number)?;
         self.global(program, crate::vm::native_rows::Holder::NumberConstructor.global_name(), number)?;

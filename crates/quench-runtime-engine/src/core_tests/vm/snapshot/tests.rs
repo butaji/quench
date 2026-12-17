@@ -432,3 +432,43 @@ fn lazy_constructor_families_preserve_independent_demand_across_restore() {
     let rebased = restored.restore_snapshot(Rc::new(bytes), &entry, |_, _| Ok(())).unwrap();
     restored.execute_restored(&rebased).unwrap();
 }
+
+#[test]
+fn initial_method_records_keep_descriptors_and_edits_across_restore() {
+    let setup = r#"
+        globalThis.records = [
+            [Map.prototype, "get"], [WeakMap.prototype, "get"],
+            [Number.prototype, "toFixed"], [Object.getPrototypeOf(Uint8Array.prototype), "fill"], [Reflect, "get"]
+        ].map(([owner, key]) => {
+            const d = Object.getOwnPropertyDescriptor(owner, key);
+            if (!d.writable || d.enumerable || !d.configurable || d.value.name !== key)
+                throw Error("incorrect initial method descriptor");
+            return [owner, key, d.value, Object.getOwnPropertyNames(owner).join(",")];
+        });
+        Object.defineProperty(Map.prototype, "get", { writable: false });
+        delete WeakMap.prototype.get;
+        Number.prototype.toFixed = 42;
+    "#;
+    let program = Engine::specialize(setup, "methods.js").unwrap();
+    let mut builder = Runtime::new(quench_runtime::SystemHost);
+    builder.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+    builder.execute(&program).unwrap();
+    let snapshot = builder.snapshot_at_rest(&program, |_, _| Ok(())).unwrap();
+    let check = r#"
+        for (const [owner,key,value,keys] of records) {
+            if (owner === WeakMap.prototype) {
+                if (Object.hasOwn(owner, key)) throw Error("deleted slot restored");
+            } else if (Object.getOwnPropertyNames(owner).join(",") !== keys ||
+                owner[key] !== (owner === Number.prototype ? 42 : value))
+                throw Error("lost method order or value");
+        }
+        if (Object.getOwnPropertyDescriptor(Map.prototype, "get").writable ||
+            Object.getOwnPropertyNames(Number.prototype)[0] !== "constructor")
+            throw Error("lost descriptor edit or leading constructor");
+    "#;
+    let entry = Engine::specialize(check, "check.js").unwrap();
+    let mut restored = Runtime::new(quench_runtime::SystemHost);
+    restored.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+    let rebased = restored.restore_snapshot(Rc::new(snapshot), &entry, |_, _| Ok(())).unwrap();
+    restored.execute_restored(&rebased).unwrap();
+}
