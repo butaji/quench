@@ -1,5 +1,6 @@
 //! Bind a fresh instance to a direct invocation. Only the argument actually
 //! receiving the instance can import its initial fields at method entry.
+use quench_edge::Lattice;
 use super::{Atom, Body, DecodeContext, ResidualProgram, Slot, Solution, Solved, observers, quiet, reaching::Store};
 use crate::staged::abstract_bindings::{ArgumentField, CallOrigins};
 use super::{Abstract, Calls, Effect, Stored, views};
@@ -570,10 +571,16 @@ impl Origin {
                 // Each uniquely initialized field has its own identity.
                 // The callee selects by atom, independently of literal order.
                 let fields = stage.literal_inputs(site)?.filter_map(|(atom, _)| {
-                    Store::argument_field(stage, site, atom)?;
-                    let range = init.field(stage, site, atom)?.ty.int_range()?;
-                    if !range.fits_int32() { return None }
-                    Some(Stored::ArgumentField(ArgumentField { site, atom, range }))
+                    let value = init.field(stage, site, atom)?.ty;
+                    // A nil initializer describes the literal input. Lookup
+                    // through its parent is checked at the consuming read.
+                    if value.is_int32() {
+                        Store::argument_field(stage, site, atom)?;
+                    } else if value != super::Type::UNDEFINED
+                        && value != super::Type::language(crate::ValueType::Null) {
+                        return None
+                    }
+                    Some(Stored::ArgumentField(ArgumentField { site, atom, value }))
                 }).collect::<CallOrigins>();
                 return (!fields.is_empty()).then_some(fields);
             } else if ins.op() == Op::Call {
@@ -583,7 +590,11 @@ impl Origin {
                 let field = summary.result?;
                 if field.site != site { return None }
                 Store::argument_field(stage, site, field.atom)?;
-                return Some(smallvec::smallvec![Stored::ArgumentField(field)])
+                let mut fields: CallOrigins = smallvec::smallvec![field.into_entry()];
+                if let Some(buffer) = summary.writes.as_ref().and_then(|writes| writes.buffer(site)) {
+                    fields.push(Stored::ArgumentField(buffer));
+                }
+                return Some(fields)
             } else if ins.op() == Op::SetField && ins.register_b() == source && at > 0
                 && !leaders.contains(at) && stage.initially_empty_table(site)
             {
@@ -597,7 +608,7 @@ impl Origin {
                 if views::single(stage, base)? != site { return None }
                 Store::argument_field(stage, site, atom)?;
                 let range = row.slots[input.index()].ty.int_range()?;
-                return range.fits_int32().then(|| smallvec::smallvec![Stored::ArgumentField(ArgumentField { site, atom, range })])
+                return range.fits_int32().then(|| smallvec::smallvec![ArgumentField { site, atom, value: range }.into_entry()])
             } else if matches!(ins.op(), Op::MakeObject2 | Op::MakeObjectLiteral) && row.effect.is_none() {
                 // A different literal initializes only its own fields.
                 // Its input expressions still have to preserve this argument.
@@ -617,6 +628,17 @@ impl Origin {
     }
 }
 
+impl ArgumentField<super::Type> {
+    fn read_buffer(self, stage: &mut Abstract, base: Slot) -> Option<Slot> {
+        Store::own_literal(stage, self.site, self.atom)?;
+        if !stage.plain_field_read(base, self.atom) { return None }
+        let mut value = stage.named_load(base, self.atom);
+        value.ty = value.ty.meet(self.value);
+        views::plain_indexed(stage, value)?;
+        Some(value)
+    }
+}
+
 /// Read the original argument only while every operation before the read
 /// preserves that particular cell. Other fields may have been replaced.
 fn argument_read(
@@ -629,11 +651,28 @@ fn argument_read(
     if receiver.index() != 0 { return None }
     let site = views::single(stage, row.slots[receiver.index()])?;
     let (atom, dst) = Store::receiver_read(stage, read, row, receiver, site)?;
-    let range = stored.iter().find_map(|fact| match *fact {
-        Stored::ArgumentField(field) if site == field.site && atom == field.atom => Some(field.range),
+    let value = stored.iter().find_map(|fact| match *fact {
+        Stored::ArgumentField(field) if site == field.site && atom == field.atom => Some(field.value),
         _ => None,
     })?;
     Store::private_field(stage, site, atom)?;
+    if value == super::Type::language(crate::ValueType::Object) {
+        // Decided guards and ordinary reads leave the buffer installed.
+        for (pc, ins) in path.prior(rows) {
+            if ins.op() != Op::GetField || ins.register_a() == receiver || ins.returns_from_frame() { return None }
+            let Effect::Field { base, atom, access: Access::Read(..) } = rows[pc].as_ref()?.effect? else { return None };
+            if !stage.plain_field_read(base, atom) { return None }
+        }
+        let buffer = ArgumentField { site, atom, value };
+        return Some((dst, buffer.read_buffer(stage, row.slots[receiver.index()])?))
+    }
+    let Some(range) = value.int_range() else {
+        if !prefix.is_empty() { return None }
+        let initial = super::fresh::Initial {
+            site, atom, dst, base: row.slots[receiver.index()], slot: Slot::of_type(value),
+        };
+        return Some((dst, initial.value(stage)?))
+    };
     let quiet = quiet::Quiet::live(path.context, &calls.proofs);
     // After an unresolved branch, inspect the entire remaining prefix.
     // A selected transfer cannot skip a possible second entry.

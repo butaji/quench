@@ -530,6 +530,16 @@ fn allocation(stage: &Abstract, site: Site, owner: u32, block: std::ops::Range<u
 impl Reaching {
     pub(in crate::staged) fn new(start: usize) -> Self { Self { start, pending: None } }
 
+    /// Recover the exact value after proving the unique incoming assignment.
+    pub(in crate::staged) fn initialized(
+        stage: &Abstract, at: usize, pc: usize, code: &[WideInstruction], rows: &[Option<Snapshot>],
+    ) -> Option<(Register, Slot)> {
+        if !Store::field_write(code[at].op()) { return None }
+        let store = Store::prove(stage, at, code[at], rows.get(at)?.as_ref()?)?;
+        let dst = store.matches(stage, code[pc], rows.get(pc)?.as_ref()?)?;
+        Some((dst, store.value))
+    }
+
     pub(super) fn enter(&mut self, pc: usize, linear: impl FnOnce() -> bool) {
         self.start = pc;
         if self.pending.is_some() && !linear() { self.pending = None }

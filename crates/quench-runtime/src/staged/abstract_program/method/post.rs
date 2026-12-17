@@ -24,6 +24,14 @@ pub(super) fn return_tail(set: &ProgramSet<'_>, body: &Solved) -> Option<(usize,
         if body.leaders.contains(pc) || body.before[pc].as_ref()?.effect.is_some() { return None }
         pc = pc.checked_sub(1)?;
     }
+    // Both summaries need the original receiver on every normal exit.
+    // The solved body has no entry snapshot for an unreachable return.
+    for (prior, row) in f.instructions().zip(&body.before).take(end) {
+        if row.is_none() { continue }
+        if prior.returns_from_frame() || prior.op() == Op::Return || prior.written_registers().any(|r| r.index() == 0) {
+            return None
+        }
+    }
     Some((pc, end))
 }
 
@@ -34,22 +42,17 @@ fn final_field(stage: &Abstract, set: &ProgramSet<'_>, body: &Solved) -> Option<
     let entry = body.entries.first()?.as_ref()?;
     let f = set.record(body.source);
     if !f.handlers.is_empty() || f.kind.is_async() || f.kind.is_generator() || !body.edge_checks.is_empty() { return None }
-    let (pc, end) = return_tail(set, body)?;
+    let (pc, _) = return_tail(set, body)?;
     let ins = f.instruction_at(pc);
     if !matches!(ins.op(), Op::SetField | Op::SetFieldStrict) || ins.register_b().index() != 0 { return None }
-    for prior in f.instructions().take(end) {
-        if prior.returns_from_frame() || prior.op() == Op::Return || prior.written_registers().any(|r| r.index() == 0) {
-            return None
-        }
-    }
     let row = body.before[pc].as_ref()?;
     let Effect::Field { base, atom, access: Access::Store(src) } = row.effect? else { return None };
     let site = views::single(stage, base)?;
     if !entry.stored.iter().any(|cell| matches!(cell, Stored::ArgumentField(field)
-        if field.site == site && field.atom == atom)) { return None }
+        if field.site == site && field.atom == atom && field.value.is_int32())) { return None }
     Store::argument_field(stage, site, atom)?;
     let range = row.slots[src.index()].ty.int_range()?;
-    range.fits_int32().then_some(super::ArgumentField { site, atom, range })
+    range.fits_int32().then_some(super::ArgumentField { site, atom, value: range })
 }
 
 impl Calls {
