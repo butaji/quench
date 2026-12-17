@@ -623,3 +623,18 @@ fn failed_local_view_widens_once() {
     assert!(count_after(loops, " compiles=") > 0, "{loops}");
     assert!(loops.contains(" declined=") && count_after(loops, " declined=") <= 1, "{loops}");
 }
+
+/// A merged return is boolean only when every incoming value is boolean.
+/// Include an overwritten result and exercise both branch polarities.
+#[test]
+fn composed_returns_keep_their_truth_rule_at_joins() {
+    for flag in [Some("--no-jit"), None, Some("--b-jit"), Some("--u-jit")] {
+        for (fixture, expected) in [
+            ("return_truth.js", b"650000\n".as_slice()),
+            ("return_truth.lua", b"1050000\n".as_slice()),
+        ] {
+            let (actual, _) = fixture_events(flag, fixture);
+            assert_eq!(actual, expected, "{fixture} {flag:?}");
+        }
+    }
+}

@@ -18,6 +18,7 @@ use quench_runtime::dataflow::{self, Dataflow};
 #[allow(clippy::too_many_arguments)]
 pub fn prove(
     span: &Span,
+    origins: &[Origin],
     rows: &mut [Decoded],
     reached: &BitSet,
     entry: &[Register],
@@ -30,7 +31,7 @@ pub fn prove(
         return ReturnFact::forget(Forget::Unreached);
     }
     let seed = entry_seed(entry, shaped, loops, layouts);
-    let mut before = dataflow::solve(&mut Proofs::new(rows, span, seed));
+    let mut before = dataflow::solve(&mut Proofs::new(rows, origins, span, seed));
     let returns = returns::fact(rows, reached, &before, exact);
     settle(rows, span, reached, &mut before, exact);
     returns
@@ -61,13 +62,14 @@ fn entry_seed(
 /// entry row starts from `seed`. Each row's successors are fixed by its decoding, so they are tabled once.
 struct Proofs<'a> {
     rows: &'a [Decoded],
+    origins: &'a [Origin],
     seed: Proved,
     edges: Vec<Vec<usize>>,
 }
 
 impl<'a> Proofs<'a> {
-    fn new(rows: &'a [Decoded], span: &Span, seed: Proved) -> Self {
-        Self { rows, seed, edges: region_edges(span, rows) }
+    fn new(rows: &'a [Decoded], origins: &'a [Origin], span: &Span, seed: Proved) -> Self {
+        Self { rows, origins, seed, edges: region_edges(span, rows) }
     }
 }
 
@@ -97,6 +99,14 @@ impl Dataflow for Proofs<'_> {
     }
 
     fn transfer(&mut self, row: usize, before: &Proved) -> Proved {
-        after(&self.rows[row], before)
+        let decoded = &self.rows[row];
+        let mut out = after(decoded, before);
+        // Only carry these facts through the composition. The first caller
+        // row may consume them, but a later resume can bypass the return.
+        match self.origins[row] {
+            Origin::Inlined { .. } => out.record_boolean(decoded, before),
+            Origin::Caller(_) => out.booleans.clear(),
+        }
+        out
     }
 }
