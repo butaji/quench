@@ -922,12 +922,23 @@ struct Append {
     value: IndexedValue<Slot, Register>,
     pc: usize,
     window: super::RegisterWindow,
+    last: Option<i32>,
 }
 
 impl Append {
+    /// A literal can name either end of the same run. Its final store
+    /// needs no proof about earlier buffers. Only walk back for the seed.
+    fn select(&mut self, calls: &super::Calls, stage: &mut Abstract, context: super::DecodeContext<'_>,
+        code: &[WideInstruction], rows: &[Option<Snapshot>], receiver: Register, index: i32) -> Option<()> {
+        if self.prefix != PrefixProof::Unknown && self.last == Some(index) { return Some(()) }
+        let init = self.seed(calls, stage, context, code, rows, receiver)?;
+        let input = init.field(stage, self.parent, self.key)?;
+        (super::super::fresh::exact_int(input)?.as_int()? == index).then_some(())
+    }
+
     fn seed<'a>(&mut self, calls: &'a super::Calls, stage: &mut Abstract, context: super::DecodeContext<'_>,
         code: &[WideInstruction], rows: &'a [Option<Snapshot>], receiver: Register) -> Option<super::Initializer<'a>> {
-        let Self { parent, field, key: expected, mut prefix, mut pc, mut window, mut value } = *self;
+        let Self { parent, field, key: expected, mut prefix, mut pc, mut window, mut value, .. } = *self;
         if prefix == PrefixProof::Unknown { return None }
         let make = code[..pc].iter().rposition(|i| i.written_registers().any(|r| r == receiver))?;
         // A chain of replacements retains the intersection of its
@@ -1002,7 +1013,15 @@ impl super::Calls {
         let Writes::Last { parent, field, key: expected, prefix, value, step: _ } =
             *summary.writes.as_ref()? else { return None };
         if parent != site { return None }
-        Some(Append { parent, field, key: expected, prefix, value, pc, window })
+        // Writes::Last proves that the indexed store and final unit
+        // increment use this same field on every normal exit.
+        let last = summary.result.and_then(|post| {
+            if post.site != parent || post.atom != expected || post.value.min != post.value.max {
+                return None
+            }
+            i32::try_from(post.value.min).ok()?.checked_sub(1)
+        });
+        Some(Append { parent, field, key: expected, prefix, value, pc, window, last })
     }
 
     /// Apply a solved projection to this edge's actual argument window.
@@ -1032,9 +1051,7 @@ impl super::Calls {
         }
         let mut write = self.append_at(stage, context, code, rows, before.len(), receiver, site)?;
         if write.field != atom { return None }
-        let init = write.seed(self, stage, context, code, rows, receiver)?;
-        let input = init.field(stage, site, write.key)?;
-        if super::super::fresh::exact_int(input)?.as_int()? != key { return None }
+        write.select(self, stage, context, code, rows, receiver, key)?;
         let (slot, effect @ Effect::Alias(_)) = write.payload(stage, context, code, rows)? else { return None };
         Some((slot, effect))
     }
@@ -1112,22 +1129,19 @@ impl super::Calls {
         if Store::receiver_read(stage, base, rows[load].as_ref()?, receiver, site)? != (field, child)
             || child == receiver { return None }
         if seeded {
-            // Only a fresh owner on this straight-line edge identifies
-            // the initial field before the first advance.
             if offset.defined_register()? == child
                 || read.operand_c().register_index()? != offset.defined_register()? { return None }
-            let init = write.seed(self, stage, context, code, rows, receiver)?;
             let index = offset.defined_register()?;
             // A literal denotes its exact integer at both uses. A computed
             // key instead needs the same surviving operands. Neither proof
             // follows from two overlapping ranges.
             match offset.op() {
                 Op::LoadConst if rows[at + 1].as_ref()?.effect.is_none() => {
-                    let input = init.field(stage, site, expected)?;
-                    let exact = super::super::fresh::exact_int;
-                    if exact(input)?.as_int()? != exact(rows[at+2].as_ref()?.slots[index.index()])?.as_int()? { return None }
+                    let key = super::super::fresh::exact_int(rows[at+2].as_ref()?.slots[index.index()])?.as_int()?;
+                    write.select(self, stage, context, code, rows, receiver, key)?;
                 }
                 Op::Binary => {
+                    let init = write.seed(self, stage, context, code, rows, receiver)?;
                     let super::Initializer::Local(make, _) = init else { return None };
                     let input = Store::unique_input(stage, site, expected)?;
                     let sum = |before, reg| super::super::ExactSum::preserved(context, &code[..at+2], rows, before, reg);
