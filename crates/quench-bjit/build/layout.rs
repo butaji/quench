@@ -162,8 +162,18 @@ impl<'a> Decoded<'a> {
         self.buffer
     }
 
-    /// A single run ending in NEXT is already hot. Every preceding branch
-    /// must be a guard through a hole, never an edge to a local instruction.
+    /// A short branch within the same run is already minimal. Its target
+    /// stays at the same distance when the entire run moves together.
+    fn local_short(&self, instr: &Instruction, relocs: &[Reloc]) -> bool {
+        let start = instr.ip() - ORIGINAL_BASE;
+        let end = instr.next_ip() - ORIGINAL_BASE;
+        let before = relocs.partition_point(|r| u64::from(r.0) < start);
+        relocs.get(before).is_none_or(|r| u64::from(r.0) >= end)
+            && self.buffer.binary_search_by_key(&instr.near_branch_target(), Instruction::ip).is_ok()
+    }
+
+    /// A single run ending in NEXT is already hot. Near branches need
+    /// fixed successor fields because the encoder could shorten local ones.
     fn already_placed(&self, relocs: &[Reloc]) -> bool {
         let Some((tail, body)) = self.buffer.split_last() else {
             return false;
@@ -174,15 +184,27 @@ impl<'a> Decoded<'a> {
         {
             return false;
         }
+        // Relaxation starts with wide branches. Prove rel8 reach even
+        // before any other short branch has shrunk.
+        let mut wide_len = self.code.len();
         body.iter().all(|instr| {
-            if !leaves_row(instr) && !instr.is_invalid() && !instr.is_ip_rel_memory_operand() {
-                return true;
+            if instr.is_jcc_short() {
+                wide_len += REL32_BYTES;
+                return wide_len <= i8::MAX as usize && self.local_short(instr, relocs);
             }
-            let end = instr.next_ip() - ORIGINAL_BASE;
-            instr.is_jcc_near() && relocs
-                .binary_search_by_key(&end, |r| u64::from(r.0) + REL32_BYTES as u64)
-                .is_ok_and(|i| relocs[i].1 == SUCCESSOR)
+            Self::stays_fixed(instr, relocs)
         })
+    }
+
+    fn stays_fixed(instr: &Instruction, relocs: &[Reloc]) -> bool {
+        if !leaves_row(instr) && !instr.is_invalid() && !instr.is_ip_rel_memory_operand() {
+            // The encoder can shorten or reorder prefixes on alignment padding.
+            return instr.mnemonic() != Mnemonic::Nop || instr.len() == 1;
+        }
+        let end = instr.next_ip() - ORIGINAL_BASE;
+        instr.is_jcc_near() && relocs
+            .binary_search_by_key(&end, |r| u64::from(r.0) + REL32_BYTES as u64)
+            .is_ok_and(|i| relocs[i].1 == SUCCESSOR)
     }
 
     /// Reuse the drained decoder storage for the encoder. Rows without a
