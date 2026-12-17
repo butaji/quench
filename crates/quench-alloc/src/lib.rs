@@ -162,6 +162,7 @@ struct Heap {
     /// as zero once the kernel takes it.
     decommitted: *mut usize,
     decommitted_len: usize,
+    decommitted_cap: usize,
     /// Pages `new_page` handed out since the last release, and in the interval before it: the
     /// pages the next interval is likely to take again, which a release keeps. Two counts, as a
     /// full collection's boundaries release back to back and the second interval takes little.
@@ -171,9 +172,9 @@ struct Heap {
     released_at: Option<Instant>,
 }
 
-/// The most returned pages a heap records, a quarter of a chunk's: pages past it stay in the
-/// empty pool, resident.
-const DECOMMITTED_CAPACITY: usize = CHUNK_BYTES / PAGE_BYTES / 4;
+/// Initial page-address stack capacity mapped on first release; doubles on growth so every
+/// quiescent empty page past the working set returns to the kernel.
+const INITIAL_DECOMMITTED_CAPACITY: usize = CHUNK_BYTES / PAGE_BYTES / 4;
 
 /// The least time between two returns of one heap's pages: a release sooner than this keeps
 /// them, so the intervals it would have closed count as one. mimalloc's purge delay

@@ -61,9 +61,8 @@ mod tests {
         let object = heap.alloc_object(Object::new(prototype));
         heap.property_add(object, Value::integer(1), 1);
         let record = heap.object(object).unwrap();
-        let guard = record.guard_word();
+        let guard = u64::from(record.hint_layout().raw());
         let header = crate::heap::layouts::word(guard as u32);
-        assert_eq!(guard as u32, record.hint_layout().raw());
         assert_eq!(
             header as u32 & !crate::staged::ic::FORM_BITS,
             record.exact_shape()
@@ -88,7 +87,7 @@ mod tests {
         heap.property_add(first, Value::integer(1), 1);
         heap.property_add(second, Value::integer(1), 1);
         let (one, other) = (heap.object(first).unwrap(), heap.object(second).unwrap());
-        assert_eq!(one.guard_word(), other.guard_word(), "one layout");
+        assert_eq!(one.hint_layout(), other.hint_layout(), "one layout");
         let expected = one as *const Object as u64;
         let value = Value::integer(42);
         let read = |record: &Object| concrete_own_constant_read(record, expected, value);

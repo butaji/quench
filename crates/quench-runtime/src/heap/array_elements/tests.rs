@@ -434,3 +434,17 @@ fn another_value_leaves_the_write_to_make_mut_which_makes_it_generic() {
         assert_eq!(elements.get(&arena, 1), Some(Value::NULL));
     });
 }
+
+#[test]
+fn non_narrowable_young_run_promotes_in_place() {
+    let mut arena = ElementArena::default();
+    let values = [Value::TRUE, Value::NULL, Value::UNDEFINED];
+    let mut survivor = ArrayElements::young(&mut arena, values.len(), |i| values[i]);
+    let run_before = survivor.run();
+    survivor.survive_nursery(&mut arena);
+    assert_eq!(survivor.run(), run_before);
+    assert_eq!(survivor.owner_count(&arena), 1);
+    assert!(!survivor.is_young(&arena));
+    assert_eq!(survivor.to_vec(&arena), values);
+}
+

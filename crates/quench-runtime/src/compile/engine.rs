@@ -361,7 +361,8 @@ pub fn set_compile_phase_boundary(action: fn(CompilePhase)) {
     let _ = COMPILE_PHASE_BOUNDARY.set(action);
 }
 
-pub(crate) fn compile_phase_boundary(phase: CompilePhase) {
+/// Notifies the embedding that compilation has reached `phase`.
+pub fn compile_phase_boundary(phase: CompilePhase) {
     if let Some(action) = COMPILE_PHASE_BOUNDARY.get() {
         action(phase);
     }

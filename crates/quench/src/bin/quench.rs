@@ -152,7 +152,9 @@ fn dispatch(arguments: Vec<String>) -> Result<std::process::ExitCode, String> {
     if let Some(result) = wasm_command::dispatch(&arguments) {
         return result;
     }
-    if let Some(result) = quench_lua::run_if_script(&arguments) {
+    if let Some(result) = quench_lua::run_if_script_with(&arguments, |policy| {
+        quench::shared_run::select_memory_policy_for(policy);
+    }) {
         return result;
     }
     #[cfg(feature = "native-execution")]

@@ -28,7 +28,7 @@ pub(crate) struct RareExtras {
     pub(super) watch: super::super::dependencies::Watch,
     /// An arguments object's mapping of its first arguments to parameters: argument `i` aliases
     /// parameter `i` while bit `i` is set (a deletion clears it); bits past the set are unmapped.
-    pub(super) arguments_map: Option<BitSet>,
+    pub(super) arguments_map: Option<Box<BitSet>>,
     /// The depth of the lane activation whose window holds this arguments object, as its latest
     /// push recorded it (`Vm::record_window_owner`); stale once that activation ends, which its
     /// reader checks against the activation's own binding.
@@ -41,9 +41,9 @@ pub(crate) struct RareExtras {
     pub(super) function_realm: Option<Value>,
     pub(super) structured_serialization: StructuredSerialization,
     pub(super) structured_transfer_forbidden: bool,
-    pub(super) module_bindings: Vec<(Atom, ProgramId, u16)>,
-    pub(super) deferred_module: Option<crate::ModuleSource>,
-    pub(super) stack_data: Option<StackData>,
+    pub(super) module_bindings: Option<Box<Vec<(Atom, ProgramId, u16)>>>,
+    pub(super) deferred_module: Option<Box<crate::ModuleSource>>,
+    pub(super) stack_data: Option<Box<StackData>>,
     /// A global object's table of the values code read from it by name (`global_values`).
     pub(super) global_values: Option<Box<global_values::GlobalValues>>,
     /// General non-string, non-dense value-keyed properties.
@@ -53,6 +53,8 @@ pub(crate) struct RareExtras {
     /// A metatable's hooks, as its first attachment derived them (`Vm::descriptor_hooks`).
     pub(super) descriptor_hooks: Option<DescriptorHooks>,
 }
+
+const _: () = assert!(std::mem::size_of::<RareExtras>() <= 160);
 
 /// What a metatable's hook slots hold, for each attachment to read: fixed from its marking until a
 /// write of a hook drops it (`Vm::note_meta_descriptor_write`).
@@ -78,38 +80,41 @@ pub(crate) enum StructuredSerialization {
     TransferRequired,
 }
 
-/// The heap bytes of an arguments mapping: its words, which exist on the heap only once they
-/// outgrow the set's inline words.
+/// The heap bytes of an arguments mapping: its boxed header plus out-of-line words.
 fn mapping_heap_bytes(mapping: &BitSet) -> usize {
     let words = mapping.words().len();
-    if words > INLINE_WORDS {
-        std::mem::size_of_val(mapping.words())
-    } else {
-        0
-    }
+    std::mem::size_of::<BitSet>()
+        + if words > INLINE_WORDS {
+            std::mem::size_of_val(mapping.words())
+        } else {
+            0
+        }
 }
 
 impl RareExtras {
     pub(super) fn allocated_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
-            + self.arguments_map.as_ref().map_or(0, mapping_heap_bytes)
+            + self.arguments_map.as_deref().map_or(0, mapping_heap_bytes)
             + self
                 .sparse
                 .as_ref()
                 .map_or(0, |sparse| sparse.allocated_bytes())
-            + self.module_bindings.capacity() * std::mem::size_of::<(Atom, ProgramId, u16)>()
-            + self.deferred_module.as_ref().map_or(0, |module| {
-                module.name.capacity()
+            + self.module_bindings.as_deref().map_or(0, |bindings| {
+                std::mem::size_of::<Vec<(Atom, ProgramId, u16)>>()
+                    + bindings.capacity() * std::mem::size_of::<(Atom, ProgramId, u16)>()
+            })
+            + self.deferred_module.as_deref().map_or(0, |module| {
+                std::mem::size_of::<crate::ModuleSource>()
+                    + module.name.capacity()
                     + module.source.len()
                     + module
                         .original_bytes
                         .as_ref()
                         .map_or(0, |bytes| bytes.len())
             })
-            + self
-                .stack_data
-                .as_ref()
-                .map_or(0, StackData::allocated_bytes)
+            + self.stack_data.as_deref().map_or(0, |data| {
+                std::mem::size_of::<StackData>() + data.allocated_bytes()
+            })
             + self.value_keys.as_ref().map_or(0, |map| {
                 std::mem::size_of::<ValueKeyMap>() + map.allocated_bytes()
             })

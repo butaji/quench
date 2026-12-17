@@ -12,6 +12,7 @@ impl Heap {
             next_abandoned: ptr::null_mut(),
             decommitted: ptr::null_mut(),
             decommitted_len: 0,
+            decommitted_cap: 0,
             taken: 0,
             taken_before: 0,
             released_at: None,

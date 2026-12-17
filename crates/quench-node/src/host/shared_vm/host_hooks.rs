@@ -33,8 +33,7 @@ impl quench_runtime::Host for NodeHost {
     /// RSS: fastify 41.7-45.3 -> 39.4-40.8 MB, hono 43.0-49.4 -> 38.4-41.1 MB, throughput
     /// within noise).
     fn at_collection_boundary(&mut self, policy: quench_runtime::MemoryPolicy) {
-        crate::host::resident_pages::release_at_collection(policy.returns_pages_at_collections());
-        quench_alloc::release_empty_pages();
+        crate::host::process_start::default_collection_boundary(policy);
     }
 
     fn after_collection(context: &mut quench_runtime::CollectionContext<'_>) {
@@ -52,8 +51,8 @@ impl quench_runtime::Host for NodeHost {
     /// NavierStokes `--jit` under MemoryFirst, plain x86_64 build, 2026-10-22: max RSS
     /// 10.84-10.94 -> 8.80-8.89 MB, Score within noise).
     fn before_native_compilation(&mut self) {
-        crate::host::resident_pages::at_native_compilation(
-            crate::host::resident_pages::NativeCompilation::Before,
+        crate::host::process_start::default_native_compilation(
+            quench_runtime::host::NativeCompilationBoundary::Before,
         );
     }
 
@@ -61,8 +60,8 @@ impl quench_runtime::Host for NodeHost {
     /// the resident set before the program runs on (V8-v7 Crypto `--jit` under MemoryFirst,
     /// plain x86_64 build, 2026-10-22: max RSS 6.82-6.84 -> 5.91 MB with the release before).
     fn after_native_compilation(&mut self) {
-        crate::host::resident_pages::at_native_compilation(
-            crate::host::resident_pages::NativeCompilation::After,
+        crate::host::process_start::default_native_compilation(
+            quench_runtime::host::NativeCompilationBoundary::After,
         );
     }
 

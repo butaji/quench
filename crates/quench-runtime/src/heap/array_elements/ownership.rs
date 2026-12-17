@@ -9,8 +9,8 @@ impl ArrayElements {
         self.owner_count(arena) == 0 && self.capacity(arena) != 0
     }
 
-    /// Detaches the young backing of an array a collection keeps: a narrow copy where it
-    /// has one (`narrowed`), as unwritten young literals mostly stay unwritten.
+    /// Promotes a young backing kept by a collection: narrows it when narrowable, otherwise
+    /// claims its unshared run in place (`owners = 1`).
     #[inline]
     pub(crate) fn survive_nursery(&mut self, arena: &mut ElementArena) {
         if !self.is_young(arena) {
@@ -19,7 +19,10 @@ impl ArrayElements {
         let wide_bytes = self.allocated_bytes(arena);
         match self.narrowed(arena, wide_bytes) {
             Some(narrow) => self.replace_run(arena, narrow),
-            None => self.detach(arena),
+            None => {
+                debug_assert_eq!(arena.header(self.run).owners(), 0);
+                arena.header_mut(self.run).owners = 1;
+            }
         }
     }
 

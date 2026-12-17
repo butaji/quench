@@ -5,10 +5,10 @@ use super::*;
 impl Object {
     #[inline]
     pub(crate) fn arguments_map<'a>(&'a self, extras: &'a impl ExtrasRead) -> Option<&'a BitSet> {
-        self.rare(extras)?.arguments_map.as_ref()
+        self.rare(extras)?.arguments_map.as_deref()
     }
     pub(crate) fn arguments_map_mut<'a>(&'a mut self, extras: &'a mut ExtrasArena) -> Option<&'a mut BitSet> {
-        self.rare_existing_mut(extras)?.arguments_map.as_mut()
+        self.rare_existing_mut(extras)?.arguments_map.as_deref_mut()
     }
     pub(crate) fn window_depth(&self, extras: &impl ExtrasRead) -> Option<usize> {
         self.rare(extras)?.window_depth.map(|depth| depth as usize)
@@ -28,7 +28,8 @@ impl Object {
     pub(crate) fn set_arguments_map(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, count: usize) {
         super::super::array_proofs::retire_array_storage_proofs();
         crate::code_dependencies::retire_integrity();
-        self.rare_mut(extras, elements).arguments_map = Some(BitSet::from_fn(count, |_| true));
+        self.rare_mut(extras, elements).arguments_map =
+            Some(Box::new(BitSet::from_fn(count, |_| true)));
     }
     pub(crate) fn set_arguments_object(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) {
         crate::code_dependencies::retire_integrity();

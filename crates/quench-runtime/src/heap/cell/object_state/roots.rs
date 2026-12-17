@@ -25,7 +25,7 @@ impl Object {
         if let Some(ref value_keys) = rare.value_keys {
             value_keys.visit_roots(&mut visit);
         }
-        match rare.stack_data.as_ref() {
+        match rare.stack_data.as_deref() {
             Some(StackData::Captured { records, .. }) => {
                 for record in records {
                     record.visit_roots(&mut visit);

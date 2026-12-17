@@ -32,6 +32,8 @@ impl Vm {
             }
         }
         self.realm.promise.for_each_owned_edge(&mut own);
+        self.realm
+            .push_secondary_owned_edges(self.proto.main_realm, &mut own);
         self.reuse.owned_root_count = owned_roots.len();
         let external_roots = if full {
             Vec::new()

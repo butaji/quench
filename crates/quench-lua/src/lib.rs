@@ -50,6 +50,7 @@ fn execute_chunk(
     teardown: Teardown,
 ) -> Result<(), String> {
     let program = compiler::compile_chunk(input, source_name).map_err(|err| err.to_string())?;
+    quench_runtime::compile_phase_boundary(quench_runtime::CompilePhase::Encoding);
     let host = stdlib::LuaHost::new(source_name, script_args);
     EntryRuntime::run_bare(host, program, mode, memory_policy(mode), teardown)
         .map_err(|err| format!("{err}"))
@@ -61,17 +62,27 @@ pub fn run_cli(args: &[String]) -> Result<ExitCode, String> {
         println!("{}", usage());
         return Ok(ExitCode::SUCCESS);
     };
-    run_selected(cli)
+    run_selected_with(cli, |_| {})
 }
 
 /// Only a script operand selects Lua in the shared CLI. In particular, a trailing
 /// `.lua` argument after JavaScript `-e` belongs to the evaluated program.
 pub fn run_if_script(args: &[String]) -> Option<Result<ExitCode, String>> {
+    run_if_script_with(args, |_| {})
+}
+
+/// As [`run_if_script`], invoking `on_policy` with the selected [`MemoryPolicy`] once Lua
+/// mode selection completes and before allocating the VM.
+pub fn run_if_script_with(
+    args: &[String],
+    on_policy: impl FnOnce(MemoryPolicy),
+) -> Option<Result<ExitCode, String>> {
     let mut cli = CliArgs::new(args);
     while let Some((flag, rest)) = cli.remaining.split_first() {
         if !flag.starts_with('-') {
             let extension = std::path::Path::new(flag).extension();
-            return (extension == Some(SOURCE_EXTENSION.as_ref())).then(|| run_selected(cli));
+            return (extension == Some(SOURCE_EXTENSION.as_ref()))
+                .then(|| run_selected_with(cli, on_policy));
         }
         cli.apply(flag)?.ok()?;
         cli.remaining = rest;
@@ -79,11 +90,15 @@ pub fn run_if_script(args: &[String]) -> Option<Result<ExitCode, String>> {
     None
 }
 
-fn run_selected(cli: CliArgs<'_>) -> Result<ExitCode, String> {
+fn run_selected_with(
+    cli: CliArgs<'_>,
+    on_policy: impl FnOnce(MemoryPolicy),
+) -> Result<ExitCode, String> {
     let CliArgs { mode, experiments, evals, remaining } = cli;
     experiments::choose(experiments)
         .map_err(|_| "development experiments were fixed before the command line".to_owned())?;
     let mode = jit_mode::install(mode.unwrap_or_default());
+    on_policy(memory_policy(mode));
     let entry = remaining.split_first();
     let script_args = entry.map_or(&[][..], |(_, tail)| tail);
     for (index, code) in evals.iter().enumerate() {

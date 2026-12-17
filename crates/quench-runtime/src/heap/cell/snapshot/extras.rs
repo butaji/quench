@@ -74,7 +74,7 @@ fn write_rare_slot(writer: &mut Writer, rare: &RareExtras) -> SnapshotResult<()>
     reject_observed_address(external_address)?;
     prototype_lookup::write(writer, *lookup);
     writer.bool(arguments_map.is_some());
-    if let Some(map) = arguments_map {
+    if let Some(map) = arguments_map.as_deref() {
         write_arguments_map(writer, map);
     }
     writer.u8(*brand as u8);
@@ -83,7 +83,12 @@ fn write_rare_slot(writer: &mut Writer, rare: &RareExtras) -> SnapshotResult<()>
     write_function_realm(writer, *function_realm);
     structured_serialization::write(writer, *serialization);
     write_sparse(writer, sparse);
-    write_module_and_stack(writer, module_bindings, deferred_module, stack_data)
+    write_module_and_stack(
+        writer,
+        module_bindings.as_deref().map_or(&[], Vec::as_slice),
+        deferred_module.as_deref(),
+        stack_data.as_deref(),
+    )
 }
 
 /// An object whose address an embedder observed has no snapshot: its address is not restored.
@@ -137,8 +142,8 @@ fn read_arguments_map(reader: &mut Reader<'_>) -> SnapshotResult<BitSet> {
 fn write_module_and_stack(
     writer: &mut Writer,
     module_bindings: &[(Atom, ProgramId, u16)],
-    deferred_module: &Option<crate::ModuleSource>,
-    stack_data: &Option<StackData>,
+    deferred_module: Option<&crate::ModuleSource>,
+    stack_data: Option<&StackData>,
 ) -> SnapshotResult<()> {
     writer.len(module_bindings.len());
     for (atom, program, slot) in module_bindings {
@@ -161,7 +166,7 @@ fn write_module_and_stack(
 fn read_rare_slot(reader: &mut Reader<'_>) -> SnapshotResult<RareExtras> {
     let prototype_lookup = prototype_lookup::read(reader)?;
     let arguments_map = if reader.bool()? {
-        Some(read_arguments_map(reader)?)
+        Some(Box::new(read_arguments_map(reader)?))
     } else {
         None
     };
@@ -217,9 +222,9 @@ fn read_sparse(
 fn read_module_and_stack(
     reader: &mut Reader<'_>,
 ) -> SnapshotResult<(
-    Vec<(Atom, ProgramId, u16)>,
-    Option<crate::ModuleSource>,
-    Option<StackData>,
+    Option<Box<Vec<(Atom, ProgramId, u16)>>>,
+    Option<Box<crate::ModuleSource>>,
+    Option<Box<StackData>>,
 )> {
     let module_bindings = read_list(reader, |reader| {
         Ok((
@@ -228,13 +233,14 @@ fn read_module_and_stack(
             reader.u16()?,
         ))
     })?;
+    let module_bindings = (!module_bindings.is_empty()).then(|| Box::new(module_bindings));
     let deferred_module = if reader.bool()? {
-        Some(read_module_source(reader)?)
+        Some(Box::new(read_module_source(reader)?))
     } else {
         None
     };
     let stack_data = if reader.bool()? {
-        Some(read_stack_data(reader)?)
+        Some(Box::new(read_stack_data(reader)?))
     } else {
         None
     };
