@@ -376,18 +376,21 @@ impl Vm {
         self.heap.prototype_shape_mutations()
     }
 
-    /// Synchronizes lazy prototype-shape mutation invalidation after an add of `key`, which found
-    /// the prototype-shape count at `before`. Where that add is the only prototype change since
-    /// the baseline, the hazard is that one atom: a prototype gaining an atom no retained `nil`
-    /// names moves the baseline; any other change latches. Every atom a prototype gains is named a
-    /// prototype's, for the store gate.
+    /// Synchronizes lazy prototype-shape mutation invalidation after the adds of `keys`, one
+    /// change of the prototype-shape count (a run of adds publishes once), which found the
+    /// count at `before`. Where that change is the only prototype change since the baseline,
+    /// the hazard is those atoms: a prototype gaining atoms no retained `nil` names moves the
+    /// baseline; any other change latches. Every atom a prototype gains is named a prototype's,
+    /// for the store gate.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
-    pub(in crate::vm) fn sync_prototype_nil_invalidation(&mut self, key: PropertyKey, before: u64) {
+    pub(in crate::vm) fn sync_prototype_nil_invalidation(&mut self, keys: &[PropertyKey], before: u64) {
         let now = self.heap.prototype_shape_mutations();
-        if now != before
-            && let PropertyKey::String(atom) = key
-        {
-            self.mark_prototype_atom(atom);
+        if now != before {
+            for key in keys {
+                if let PropertyKey::String(atom) = *key {
+                    self.mark_prototype_atom(atom);
+                }
+            }
         }
         let Some(epoch) = self.atom.meta_hooks.nil_retained_proto_epoch else {
             return;
@@ -395,17 +398,17 @@ impl Vm {
         if self.atom.meta_hooks.proto_mutated_after_nil || now == epoch {
             return;
         }
-        self.settle_prototype_add(key, before == epoch && now == before.wrapping_add(1));
+        self.settle_prototype_add(keys, before == epoch && now == before.wrapping_add(1));
     }
 
     #[cold]
     #[inline(never)]
-    fn settle_prototype_add(&mut self, key: PropertyKey, only_this_add: bool) {
-        let shadowed = match key {
+    fn settle_prototype_add(&mut self, keys: &[PropertyKey], only_these_adds: bool) {
+        let shadowed = keys.iter().any(|key| match *key {
             PropertyKey::String(atom) => atom_bit(&self.atom.meta_hooks.nil_retained_atoms, atom),
             _ => false,
-        };
-        if !only_this_add || shadowed {
+        });
+        if !only_these_adds || shadowed {
             self.note_prototype_mutation_after_nil();
             return;
         }
