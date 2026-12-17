@@ -284,6 +284,7 @@ mod guard;
 #[cfg(not(stencil_build))]
 pub mod int32;
 pub mod poll;
+mod row;
 mod steps;
 pub mod value;
 mod control;

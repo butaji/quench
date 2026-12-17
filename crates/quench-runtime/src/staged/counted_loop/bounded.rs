@@ -3,7 +3,7 @@
 //! that even the final increment fits in the counter.
 use super::*;
 use crate::staged::{Int32, IntOf};
-use crate::staged::steps::{Row, seq};
+use crate::staged::row::{Row, seq};
 
 struct Advance<W>(Int32<W>);
 struct Within<W, const ASCENDING: bool>(Int32<W>);

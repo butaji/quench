@@ -4,7 +4,7 @@
 //! staged step holds counts the same way.
 use super::*;
 use crate::staged::host_rows::spelling;
-use crate::staged::steps::Row;
+use crate::staged::row::Row;
 use crate::wasm::conversion::ScalarConversionOperator as Convert;
 
 /// Where a counted row writes an observed spelling of its limit, when the source keeps one.
