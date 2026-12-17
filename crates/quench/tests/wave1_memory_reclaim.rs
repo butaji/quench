@@ -268,10 +268,16 @@ for (let i = 0; i < 50; i++) {
     }
     indirectEval(src);
 }
+for (let i = 0; i < 30; i++) {
+    const idx = i % 5;
+    const hitSrc = `function cachedHit${idx}() {\n${payload}\nreturn ${idx};\n}`;
+    indirectEval(hitSrc);
+}
 const rssDelta = process.memoryUsage().rss - baseRss;
 const bounded = rssDelta < 64 * 1024 * 1024;
 const expectedZeroLen = (`function test0() {\n` + payload + `\nreturn 0;\n}`).length;
-console.log(`${test0()}|${test49()}|${test0.toString().length === expectedZeroLen}|${test49.toString().startsWith("function test49()")}|${bounded}`);
+const expectedHitLen = (`function cachedHit4() {\n` + payload + `\nreturn 4;\n}`).length;
+console.log(`${test0()}|${test49()}|${cachedHit4()}|${test0.toString().length === expectedZeroLen}|${cachedHit4.toString().length === expectedHitLen}|${test49.toString().startsWith("function test49()")}|${bounded}`);
 "#;
 
 const JS_ROPE_SEMANTICS_PROGRAM: &str = r#"
@@ -301,6 +307,14 @@ const wideChecks = [
     wide.charAt(602),
 ].join(",");
 
+const flat1728 = "a".repeat(1728);
+const ropeA = "a".repeat(513) + "a".repeat(700) + "a".repeat(515);
+const ropeB = ("a".repeat(521) + "a".repeat(692)) + "a".repeat(515);
+const ropeEqOk = ropeA === flat1728 && ropeA === ropeB;
+const mapA = new Map([[flat1728, 77]]);
+const mapB = new Map([[ropeB, 88]]);
+const ropeMapOk = mapA.get(ropeA) === 77 && mapA.get(ropeB) === 77 && mapB.get(flat1728) === 88;
+
 const p20 = "a".repeat(1 << 20);
 const p21 = p20 + p20;
 const p22 = p21 + p21;
@@ -325,17 +339,17 @@ try {
 } catch (e) {
     addThrew = e instanceof RangeError;
 }
-console.log(`${chainChecks}|${wideChecks}|${tplTouched}|${tplThrew}|${addTouched}|${addThrew}`);
+console.log(`${chainChecks}|${wideChecks}|${ropeEqOk}|${ropeMapOk}|${tplTouched}|${tplThrew}|${addTouched}|${addThrew}`);
 "#;
 
 #[test]
 fn js_heap_ropes_avoid_eval_copy_and_preserve_semantics_across_modes() {
     for mode in [Some("--no-jit"), None] {
         let eval_out = run_quench(mode, &["-e", JS_ROPE_EVAL_RECLAIM_PROGRAM]);
-        assert_eq!(eval_out, "0|49|true|true|true\n", "mode={mode:?}");
+        assert_eq!(eval_out, "0|49|4|true|true|true|true\n", "mode={mode:?}");
         let sem_out = run_quench(mode, &["-e", JS_ROPE_SEMANTICS_PROGRAM]);
         assert_eq!(
-            sem_out, "a,a,A,V,89,a,v|1202,\u{e9},55357,56832,z|true|true|true|true\n",
+            sem_out, "a,a,A,V,89,a,v|1202,\u{e9},55357,56832,z|true|true|true|true|true|true\n",
             "mode={mode:?}"
         );
     }
