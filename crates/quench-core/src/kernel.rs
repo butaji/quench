@@ -7,8 +7,9 @@
 //! Continuation capture and resume are the `reset`/`shift` forms of `eval`.
 //!
 //! A row body is written once. Rows that compute values are generic over `Domain` and run in
-//! both worlds (`Prim::run` on terms, `Prim::word` on words); rows that read the term store's
-//! facts, rules, globals or printers stay term-only (`kernel/term_rows.rs`) and have no word row.
+//! both worlds (`Prim::run` on terms, `Prim::word` on words); the fact rows (`fact_rows.rs`) are
+//! among them. Rules, globals, printers and the retirement of dependents stay term-only
+//! (`kernel/term_rows.rs`) and have no word row.
 
 // The machine half of the kernel: what printed (residual) code runs on. One frame and one
 // calling convention for every printer, the entry cells blocks are entered through, the
@@ -31,6 +32,7 @@ pub use print::{Base, Built, Cost, Depth, Ladder};
 pub use run::{Executor, Run};
 
 use crate::fact::Facts;
+use crate::fact_rows;
 use crate::heap::Heap;
 use crate::repr::word::Boxed;
 use crate::rule::Rules;
@@ -189,10 +191,10 @@ pub static PRIMS: &[Prim] = &[
     shared!("term-id", Some(1), Pure, "int", rows::term_id),
     term_only!("global", Some(1), Read, "list", tr::global),
     term_only!("try-prim", Some(2), Pure, "list", tr::try_prim),
-    term_only!("join", Some(3), Pure, "any", tr::join),
-    term_only!("leq", Some(3), Pure, "bool", tr::leq),
-    term_only!("fact", Some(2), Read, "any", tr::fact),
-    term_only!("assert!", Some(3), Facty, "any", tr::assert_fact),
+    shared!("join", Some(3), Pure, "any", fact_rows::join),
+    shared!("leq", Some(3), Pure, "bool", fact_rows::leq),
+    shared!("fact", Some(2), Read, "any", fact_rows::fact),
+    shared!("assert!", Some(3), Facty, "any", fact_rows::assert_fact),
     term_only!("depend!", Some(3), Facty, "any", tr::depend),
     term_only!("retire!", Some(1), Facty, "any", tr::retire),
     term_only!("retired?", Some(1), Read, "bool", tr::retired),

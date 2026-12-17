@@ -3,20 +3,25 @@
 //! A lattice is data: a set of `(child parent)` edges per kind, declared in the DSL with
 //! `(lattice kind (child parent) ...)`. The one node without a parent is top (nothing known
 //! beyond "anything"); an absent fact is bottom. A value that is not itself a declared node
-//! (a constant such as `5`) sits under its class (`int`, `f64`, `sym`, `list`), so constant
-//! facts and type facts share one lattice.
+//! (a constant such as `5`) sits under its class (`int`, `f64`, `sym`, `bytes`, `list`), so
+//! constant facts and type facts share one lattice.
 //!
 //! Facts are reactive: a term that relied on a fact (a residual, a compiled block, an enabled
 //! rule) subscribes with `depend`. When the fact rises, every subscriber is retired, the
 //! smallest enclosing term whose signature broke (decision 20). Nothing checks a fact on use.
+//!
+//! The order and the join are written once, over `Domain` (`lub`, `below`, `learn`). A world
+//! supplies its tables: the term world `Facts` (here), the word world `heap/facts.rs`.
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::term::{Node, Store, Sym, T};
+use crate::domain::Domain;
+use crate::term::{Sym, T};
 
 /// A fact's address: the term it is about and the kind of knowledge.
 pub type Key = (T, Sym);
 
+/// The term world's tables: the lattices and the facts about terms.
 #[derive(Default)]
 pub struct Facts {
     parents: FxHashMap<(Sym, T), T>,
@@ -54,47 +59,21 @@ impl Facts {
         self.parents.insert((kind, child), parent);
     }
 
-    /// The node directly above `v` in `kind`, or `None` at top.
-    fn parent(&self, store: &mut Store, kind: Sym, v: T) -> Option<T> {
-        if let Some(&p) = self.parents.get(&(kind, v)) {
-            return Some(p);
-        }
-        let class = match store.node(v) {
-            Node::Int(_) => "int",
-            Node::F64(_) => "f64",
-            Node::Sym(_) if self.declared(kind, v) => return None,
-            Node::Sym(_) => "sym",
-            Node::Bytes(_) => "bytes",
-            Node::List(_) => "list",
-        };
-        let class = store.atom(class);
-        (class != v).then_some(class)
+    /// The node declared directly above `v` in `kind`, or `None` when none is declared.
+    #[must_use]
+    pub fn parent_of(&self, kind: Sym, v: T) -> Option<T> {
+        self.parents.get(&(kind, v)).copied()
     }
 
-    fn declared(&self, kind: Sym, v: T) -> bool {
-        self.parents.contains_key(&(kind, v)) || self.parents.values().any(|&p| p == v)
+    /// Whether `v` is a node of `kind`: declared as a child or as a parent.
+    #[must_use]
+    pub fn declared(&self, kind: Sym, v: T) -> bool {
+        self.parents.contains_key(&(kind, v)) || self.parents.iter().any(|(&(k, _), &p)| k == kind && p == v)
     }
 
-    fn ancestors(&self, store: &mut Store, kind: Sym, v: T) -> Vec<T> {
-        let mut chain = vec![v];
-        let mut at = v;
-        while let Some(p) = self.parent(store, kind, at) {
-            chain.push(p);
-            at = p;
-        }
-        chain
-    }
-
-    /// `a ⊑ b`: `b` is `a` or above it.
-    pub fn leq(&self, store: &mut Store, kind: Sym, a: T, b: T) -> bool {
-        self.ancestors(store, kind, a).contains(&b)
-    }
-
-    /// The least node above both `a` and `b`.
-    pub fn join(&self, store: &mut Store, kind: Sym, a: T, b: T) -> T {
-        let above_a = self.ancestors(store, kind, a);
-        let above_b = self.ancestors(store, kind, b);
-        above_a.iter().copied().find(|x| above_b.contains(x)).unwrap_or_else(|| above_b.last().copied().unwrap_or(b))
+    /// Every declaration `(kind, child, parent)`.
+    pub fn declarations(&self) -> impl Iterator<Item = (Sym, T, T)> + '_ {
+        self.parents.iter().map(|(&(kind, child), &parent)| (kind, child, parent))
     }
 
     /// Every fact held: `(subject, kind, value)`, for the library cache.
@@ -108,20 +87,9 @@ impl Facts {
         self.values.get(&(subject, kind)).copied()
     }
 
-    /// Learns `value` about `subject`. The fact rises to the join of what was known and
-    /// `value`; if it rose, its dependents retire. Returns the fact now held.
-    pub fn assert(&mut self, store: &mut Store, subject: T, kind: Sym, value: T) -> T {
-        let key = (subject, kind);
-        let Some(old) = self.values.get(&key).copied() else {
-            self.values.insert(key, value);
-            return value;
-        };
-        let new = self.join(store, kind, old, value);
-        if new != old {
-            self.values.insert(key, new);
-            self.retire_dependents(key);
-        }
-        new
+    /// Stores `value` as the fact about `subject` in `kind`, without a join.
+    pub fn set(&mut self, subject: T, kind: Sym, value: T) {
+        self.values.insert((subject, kind), value);
     }
 
     /// `dependent` rests on the fact at `key` as it is now.
@@ -129,7 +97,8 @@ impl Facts {
         self.dependents.entry(key).or_default().push(dependent);
     }
 
-    fn retire_dependents(&mut self, key: Key) {
+    /// The fact at `key` rose: its dependents retire.
+    pub fn retire_dependents(&mut self, key: Key) {
         for dependent in self.dependents.remove(&key).unwrap_or_default() {
             self.retire(dependent);
         }
@@ -146,4 +115,79 @@ impl Facts {
     pub fn is_retired(&self, dependent: T) -> bool {
         self.retired.contains(&dependent)
     }
+}
+
+/// The class a value sits under: `int`, `f64`, `sym`, `bytes` or `list`. A closure is a list
+/// in the term world, so it is one here too. `None` for a word that is no value of the DSL.
+fn class_name<D: Domain>(d: &D, v: D::Value) -> Option<&'static str> {
+    if d.as_int(v).is_some() {
+        Some("int")
+    } else if d.as_f64(v).is_some() {
+        Some("f64")
+    } else if d.is_sym(v) {
+        Some("sym")
+    } else if d.as_bytes(v).is_some() {
+        Some("bytes")
+    } else if d.items(v).is_some() || d.is_fn(v) {
+        Some("list")
+    } else {
+        None
+    }
+}
+
+/// The node directly above `v` in `kind`: its declared parent, else its class, unless it is a
+/// declared node itself (a top, when it is a symbol). `None` at top.
+fn parent<D: Domain>(d: &mut D, kind: D::Value, v: D::Value) -> Option<D::Value> {
+    if let Some(p) = d.lattice_parent(kind, v) {
+        return Some(p);
+    }
+    if d.is_sym(v) && d.lattice_declares(kind, v) {
+        return None;
+    }
+    let name = class_name(d, v)?;
+    let class = d.sym(name);
+    (!d.eq(class, v)).then_some(class)
+}
+
+/// `v` and every node above it, nearest first.
+fn ancestors<D: Domain>(d: &mut D, kind: D::Value, v: D::Value) -> Vec<D::Value> {
+    let mut chain = vec![v];
+    let mut at = v;
+    while let Some(p) = parent(d, kind, at) {
+        chain.push(p);
+        at = p;
+    }
+    chain
+}
+
+/// `a ⊑ b` in `kind`: `b` is `a` or above it.
+pub fn below<D: Domain>(d: &mut D, kind: D::Value, a: D::Value, b: D::Value) -> bool {
+    let above = ancestors(d, kind, a);
+    above.iter().any(|&x| d.eq(x, b))
+}
+
+/// The least node above both `a` and `b` in `kind`.
+pub fn lub<D: Domain>(d: &mut D, kind: D::Value, a: D::Value, b: D::Value) -> D::Value {
+    let above_a = ancestors(d, kind, a);
+    let above_b = ancestors(d, kind, b);
+    above_a
+        .iter()
+        .copied()
+        .find(|&x| above_b.iter().any(|&y| d.eq(x, y)))
+        .unwrap_or_else(|| above_b.last().copied().unwrap_or(b))
+}
+
+/// Learns `value` about `subject` in `kind`. The fact rises to the join of what was known and
+/// `value`; when it rose, its dependents retire (`Domain::fact_rose`). Returns the fact now held.
+pub fn learn<D: Domain>(d: &mut D, subject: D::Value, kind: D::Value, value: D::Value) -> D::Value {
+    let Some(old) = d.fact_get(subject, kind) else {
+        d.fact_set(subject, kind, value);
+        return value;
+    };
+    let new = lub(d, kind, old, value);
+    if !d.eq(new, old) {
+        d.fact_set(subject, kind, new);
+        d.fact_rose(subject, kind);
+    }
+    new
 }

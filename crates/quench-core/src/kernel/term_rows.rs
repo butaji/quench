@@ -50,30 +50,6 @@ pub fn prim_info(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
     Ok(m.store.list(&[a[0], arity, effect, result]))
 }
 
-pub fn join(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
-    let &[name, x, y] = a else { return Err(Fault::Arity("join")) };
-    let k = sym(m, name)?;
-    Ok(m.facts.join(&mut m.store, k, x, y))
-}
-
-pub fn leq(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
-    let &[name, x, y] = a else { return Err(Fault::Arity("leq")) };
-    let k = sym(m, name)?;
-    let holds = m.facts.leq(&mut m.store, k, x, y);
-    Ok(m.truth(holds))
-}
-
-pub fn fact(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
-    let k = sym(m, a[1])?;
-    Ok(m.facts.get(a[0], k).unwrap_or(m.store.nil))
-}
-
-pub fn assert_fact(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
-    let &[term, name, value] = a else { return Err(Fault::Arity("assert!")) };
-    let k = sym(m, name)?;
-    Ok(m.facts.assert(&mut m.store, term, k, value))
-}
-
 pub fn depend(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
     let &[term, name, value] = a else { return Err(Fault::Arity("depend!")) };
     let k = sym(m, name)?;
@@ -107,7 +83,7 @@ pub fn rule(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
 pub fn rewrite(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
     let mut budget = usize::try_from(m.store.as_int(a[1]).ok_or(Fault::Type("int", a[1]))?)
         .map_err(|_| Fault::Bounds(a[1]))?;
-    Ok(m.rules.rewrite(&mut m.store, &m.facts, a[0], &mut budget))
+    Ok(crate::rule::rewrite(m, a[0], &mut budget))
 }
 
 pub fn emit(m: &mut Machine, a: &[T]) -> Result<T, Fault> {

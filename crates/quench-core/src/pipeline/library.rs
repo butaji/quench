@@ -160,8 +160,8 @@ fn assert_facts(m: &mut Machine, artifact: T) {
     for fact in facts {
         let parts = m.store.items(fact).map(<[T]>::to_vec).unwrap_or_default();
         if let (&[subject, kind, value], true) = (parts.as_slice(), parts.len() == FACT_LEN) {
-            if let Some(kind) = m.store.as_sym(kind) {
-                m.facts.assert(&mut m.store, subject, kind, value);
+            if m.store.as_sym(kind).is_some() {
+                crate::fact::learn(m, subject, kind, value);
             }
         }
     }

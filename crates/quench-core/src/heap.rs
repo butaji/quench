@@ -10,9 +10,11 @@ use rustc_hash::FxHashMap;
 
 use crate::domain::{Domain, content};
 use crate::repr::word::{Boxed, Shape};
+use facts::{Registry, Table};
 use gc::Slots;
 
 mod convert;
+mod facts;
 mod gc;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -67,6 +69,8 @@ pub struct Heap {
     /// Allocations since the last collection, and the count at which the next one is due.
     allocs: usize,
     gc_due_at: usize,
+    /// The lattices and the facts about values (`facts.rs`).
+    facts: Registry,
     /// The program's standard output.
     pub out: Vec<u8>,
 }
@@ -113,6 +117,7 @@ impl Heap {
             boot_cells: 0,
             allocs: 0,
             gc_due_at: gc::GC_MIN_ALLOCS,
+            facts: Registry::default(),
             out: Vec::new(),
         };
         assert_eq!(heap.intern_str(b"true"), TRUE_SYM);
@@ -371,5 +376,21 @@ impl Domain for Heap {
         let bytes = self.strings.get(i as usize)?;
         self.out.extend_from_slice(bytes);
         Some(())
+    }
+
+    fn lattice_parent(&self, kind: Boxed, v: Boxed) -> Option<Boxed> {
+        self.pair_get(Table::Parents, kind, v)
+    }
+
+    fn lattice_declares(&self, kind: Boxed, v: Boxed) -> bool {
+        self.pair_get(Table::Nodes, kind, v).is_some()
+    }
+
+    fn fact_get(&self, subject: Boxed, kind: Boxed) -> Option<Boxed> {
+        self.pair_get(Table::Values, kind, subject)
+    }
+
+    fn fact_set(&mut self, subject: Boxed, kind: Boxed, value: Boxed) {
+        self.pair_set(Table::Values, kind, subject, value);
     }
 }

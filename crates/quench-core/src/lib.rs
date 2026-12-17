@@ -45,3 +45,6 @@ mod tests;
 mod interp_tests;
 #[cfg(test)]
 mod domain_tests;
+mod fact_rows;
+#[cfg(test)]
+mod fact_tests;

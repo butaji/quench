@@ -8,7 +8,9 @@
 
 use rustc_hash::FxHashMap;
 
-use crate::fact::Facts;
+use crate::domain::Domain;
+use crate::fact;
+use crate::kernel::Machine;
 use crate::term::{Node, Store, Sym, T};
 
 pub type Bindings = FxHashMap<Sym, T>;
@@ -18,7 +20,8 @@ pub struct Rule {
     pub term: T,
     pattern: T,
     replacement: T,
-    guard: Vec<(Sym, Sym, T)>,
+    /// `(variable, kind (a symbol term), bound)`.
+    guard: Vec<(Sym, T, T)>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -43,19 +46,19 @@ impl Rule {
     }
 
     /// The bindings under which this rule rewrites `t`.
-    pub fn matches(&self, store: &mut Store, facts: &Facts, t: T) -> Option<Bindings> {
+    pub fn matches(&self, m: &mut Machine, t: T) -> Option<Bindings> {
         let mut binds = Bindings::default();
-        if !pattern_match(store, self.pattern, t, &mut binds) {
+        if !pattern_match(&m.store, self.pattern, t, &mut binds) {
             return None;
         }
         let holds = self.guard.iter().all(|&(var, kind, bound)| {
-            binds.get(&var).is_some_and(|&v| fact_under(store, facts, v, kind, bound))
+            binds.get(&var).is_some_and(|&v| fact_under(m, v, kind, bound))
         });
         holds.then_some(binds)
     }
 }
 
-fn parse_guard(store: &Store, g: T) -> Option<Vec<(Sym, Sym, T)>> {
+fn parse_guard(store: &Store, g: T) -> Option<Vec<(Sym, T, T)>> {
     let items = store.items(g)?;
     if !store.is(*items.first()?, "guard") {
         return None;
@@ -63,18 +66,18 @@ fn parse_guard(store: &Store, g: T) -> Option<Vec<(Sym, Sym, T)>> {
     items[1..]
         .iter()
         .map(|&c| match store.items(c)? {
-            &[var, kind, bound] => Some((store.as_sym(var)?, store.as_sym(kind)?, bound)),
+            &[var, kind, bound] if store.as_sym(kind).is_some() => Some((store.as_sym(var)?, kind, bound)),
             _ => None,
         })
         .collect()
 }
 
-fn fact_under(store: &mut Store, facts: &Facts, v: T, kind: Sym, bound: T) -> bool {
-    let known = match store.node(v) {
+fn fact_under(m: &mut Machine, v: T, kind: T, bound: T) -> bool {
+    let known = match m.store.node(v) {
         Node::Int(_) | Node::F64(_) => Some(v),
-        _ => facts.get(v, kind),
+        _ => m.fact_get(v, kind),
     };
-    known.is_some_and(|k| facts.leq(store, kind, k, bound))
+    known.is_some_and(|k| fact::below(m, kind, k, bound))
 }
 
 /// A pattern variable: a symbol whose name starts with `?`.
@@ -116,6 +119,15 @@ pub struct Rules {
     rules: Vec<Rule>,
 }
 
+/// Rewrites `t` with the rules of `m`. The rule set is taken out of `m` while it runs, so guards
+/// can read the facts of `m`.
+pub fn rewrite(m: &mut Machine, t: T, budget: &mut usize) -> T {
+    let rules = std::mem::take(&mut m.rules);
+    let out = rules.rewrite_at(m, t, budget);
+    m.rules = rules;
+    out
+}
+
 impl Rules {
     pub fn add(&mut self, rule: Rule) {
         self.rules.push(rule);
@@ -125,39 +137,44 @@ impl Rules {
     pub fn roots(&self, out: &mut Vec<T>) {
         for rule in &self.rules {
             out.extend([rule.term, rule.pattern, rule.replacement]);
-            out.extend(rule.guard.iter().map(|g| g.2));
+            out.extend(rule.guard.iter().flat_map(|g| [g.1, g.2]));
         }
     }
 
     /// One rewrite at the root of `t` by the first live rule that matches.
-    pub fn step(&self, store: &mut Store, facts: &Facts, t: T) -> Option<T> {
-        self.rules.iter().filter(|r| !facts.is_retired(r.term)).find_map(|r| {
-            let binds = r.matches(store, facts, t)?;
-            Some(substitute(store, r.replacement, &binds))
-        })
+    fn step(&self, m: &mut Machine, t: T) -> Option<T> {
+        for r in &self.rules {
+            if m.facts.is_retired(r.term) {
+                continue;
+            }
+            if let Some(binds) = r.matches(m, t) {
+                return Some(substitute(&mut m.store, r.replacement, &binds));
+            }
+        }
+        None
     }
 
     /// Rewrites `t` bottom-up to a normal form, spending at most `budget` rewrites. The
     /// budget is the termination fact: when it runs out the term is left as it is.
-    pub fn rewrite(&self, store: &mut Store, facts: &Facts, t: T, budget: &mut usize) -> T {
-        let mut at = self.rewrite_children(store, facts, t, budget);
+    fn rewrite_at(&self, m: &mut Machine, t: T, budget: &mut usize) -> T {
+        let mut at = self.rewrite_children(m, t, budget);
         while *budget > 0 {
-            let Some(next) = self.step(store, facts, at) else { break };
+            let Some(next) = self.step(m, at) else { break };
             *budget -= 1;
-            at = self.rewrite_children(store, facts, next, budget);
+            at = self.rewrite_children(m, next, budget);
         }
         at
     }
 
     /// Quoted terms are data, not code: rules never rewrite inside `(quote ...)`.
-    fn rewrite_children(&self, store: &mut Store, facts: &Facts, t: T, budget: &mut usize) -> T {
-        let Some(items) = store.items(t).map(<[T]>::to_vec) else {
+    fn rewrite_children(&self, m: &mut Machine, t: T, budget: &mut usize) -> T {
+        let Some(items) = m.store.items(t).map(<[T]>::to_vec) else {
             return t;
         };
-        if items.first().is_some_and(|&h| store.is(h, "quote")) {
+        if items.first().is_some_and(|&h| m.store.is(h, "quote")) {
             return t;
         }
-        let out: Vec<T> = items.into_iter().map(|i| self.rewrite(store, facts, i, budget)).collect();
-        store.list(&out)
+        let out: Vec<T> = items.into_iter().map(|i| self.rewrite_at(m, i, budget)).collect();
+        m.store.list(&out)
     }
 }

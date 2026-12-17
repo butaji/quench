@@ -74,6 +74,18 @@ pub trait Domain {
     fn hash(&self, v: Self::Value) -> u64;
     /// Appends a byte string to the program's output; `None` when `v` is not one.
     fn write(&mut self, v: Self::Value) -> Option<()>;
+
+    // Facts (`fact.rs` holds the one body of join, leq and assert!). `kind` is a symbol.
+    /// The node declared directly above `v` in the lattice `kind`.
+    fn lattice_parent(&self, kind: Self::Value, v: Self::Value) -> Option<Self::Value>;
+    /// Whether `v` is a node of the lattice `kind`, as a child or as a parent.
+    fn lattice_declares(&self, kind: Self::Value, v: Self::Value) -> bool;
+    /// What is held about `subject` in `kind`, or `None` (bottom).
+    fn fact_get(&self, subject: Self::Value, kind: Self::Value) -> Option<Self::Value>;
+    /// Stores the fact about `subject` in `kind`, without a join.
+    fn fact_set(&mut self, subject: Self::Value, kind: Self::Value, value: Self::Value);
+    /// The fact about `subject` in `kind` rose. Only terms have dependents to retire.
+    fn fact_rose(&mut self, _subject: Self::Value, _kind: Self::Value) {}
 }
 
 /// The term world: `Value` is the hash-consed term.
@@ -161,6 +173,30 @@ impl Domain for Machine {
         let b = self.store.as_bytes(v)?;
         self.out.extend_from_slice(b);
         Some(())
+    }
+
+    fn lattice_parent(&self, kind: T, v: T) -> Option<T> {
+        self.facts.parent_of(self.store.as_sym(kind)?, v)
+    }
+
+    fn lattice_declares(&self, kind: T, v: T) -> bool {
+        self.store.as_sym(kind).is_some_and(|k| self.facts.declared(k, v))
+    }
+
+    fn fact_get(&self, subject: T, kind: T) -> Option<T> {
+        self.facts.get(subject, self.store.as_sym(kind)?)
+    }
+
+    fn fact_set(&mut self, subject: T, kind: T, value: T) {
+        if let Some(k) = self.store.as_sym(kind) {
+            self.facts.set(subject, k, value);
+        }
+    }
+
+    fn fact_rose(&mut self, subject: T, kind: T) {
+        if let Some(k) = self.store.as_sym(kind) {
+            self.facts.retire_dependents((subject, k));
+        }
     }
 }
 

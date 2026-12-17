@@ -93,6 +93,7 @@ impl Heap {
         for root in roots {
             work.extend_from_slice(root);
         }
+        self.facts.roots(&mut work);
         for addr in 0..self.boot_cells {
             self.visit_cell(addr, &mut work);
         }

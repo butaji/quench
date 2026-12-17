@@ -109,7 +109,7 @@ fn run_forms(m: &mut Machine, forms: Vec<T>) -> Result<T, Fault> {
     let mut last = m.store.nil;
     for form in forms {
         let mut budget = EXPAND_BUDGET;
-        let form = m.rules.rewrite(&mut m.store, &m.facts, form, &mut budget);
+        let form = crate::rule::rewrite(m, form, &mut budget);
         last = eval(m, form)?;
         m.pinned.push(last);
     }
