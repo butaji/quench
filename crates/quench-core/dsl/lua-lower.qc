@@ -38,8 +38,6 @@
 (define lw-has-at (fn (x xs i n)
   (if (< i n) (if (eq (item xs i) x) true (lw-has-at x xs (+ i 1) n)) false)))
 (define lw-has (fn (x xs) (lw-has-at x xs 0 (len xs))))
-(define lw-count-in (fn (x xs) (fold (fn (n y) (if (eq x y) (+ n 1) n)) 0 xs)))
-(define lw-uniq (fn (xs) (fold (fn (acc x) (if (lw-has x acc) acc (cons x acc))) () xs)))
 (define lw-insert (fn (x xs)
   (if (nil? xs) (list x)
     (if (bytes< x (first xs)) (cons x xs) (cons (first xs) (lw-insert x (rest xs)))))))
@@ -81,9 +79,9 @@
 ; A local is a cell when it is assigned, and a closure captures its name or its function declares
 ; the name more than once (see analysis.rs).
 (define lw-needs-cell (fn (c name)
-  (if (lw-has name (cx-assigned c))
+  (if (set-has? (cx-assigned c) name)
     (let ((fr (cx-frame c)))
-      (or (lw-has name (item fr 0)) (< 1 (lw-count-in name (item fr 1)))))
+      (or (set-has? (item fr 0) name) (set-has? (item fr 1) name)))
     false)))
 
 ; ---- env ----------------------------------------------------------------------------------------
@@ -133,20 +131,49 @@
 (define lw-arg-items (fn (tmp n i)
   (if (< i n) (cons (lw-app 'lua-arg (list tmp i)) (lw-arg-items tmp n (+ i 1))) ())))
 
+; ---- bags and name sets: the linear containers of the analysis ----------------------------------
+; A bag is a growable cell (slot 0 the array, slot 1 its count): a push is O(1) amortized, where
+; `cons` onto a list copies it. A set maps a name to its bucket (term-id modulo 256); each bucket is
+; a list, so membership and insertion cost the bucket's length, not the set's.
+
+(define bag-new (fn () (let ((b (alloc 2))) (do (store! b 0 (alloc 8)) (do (store! b 1 0) b)))))
+(define bag-copy! (fn (dst src i n)
+  (if (< i n) (do (store! dst i (load src i)) (bag-copy! dst src (+ i 1) n)) ())))
+(define bag-push! (fn (b x)
+  (let ((n (load b 1)))
+    (do (if (eq n (cell-len (load b 0)))
+          (let ((new (alloc (+ n n)))) (do (bag-copy! new (load b 0) 0 n) (store! b 0 new)))
+          ())
+        (do (store! (load b 0) n x) (do (store! b 1 (+ n 1)) b))))))
+(define bag-list (fn (b) (cell->list (load b 0) 0 (load b 1))))
+
+; A set is a table of 256 buckets, each a list of names: membership and insertion cost one bucket.
+(define set-new (fn () (alloc 256)))
+(define set-slot (fn (x) (band (term-id x) 255)))
+(define set-has? (fn (s x) (lw-has x (load s (set-slot x)))))
+(define set-add! (fn (s x)
+  (let ((i (set-slot x)))
+    (do (if (lw-has x (load s i)) () (store! s i (cons x (load s i)))) s))))
+(define set-items (fn (s i acc)
+  (if (< i 256) (set-items s (+ i 1) (concat (load s i) acc)) acc)))
+(define set-list (fn (s) (set-items s 0 ())))
+
 ; ---- analysis: events of the AST (analysis.rs) ----------------------------------------------------
 ; Events: (ref N) (asg N) (dec N), and (fun F) for a nested function when the walk does not enter it.
+; The walks push their events onto one bag (the accumulator `acc`) and return it.
 
+(define lw-emit! (fn (acc ev) (do (bag-push! acc ev) acc)))
 (define lw-ev-block (fn (stmts descend acc)
   (fold (fn (a s) (lw-ev-stmt s descend a)) acc stmts)))
 (define lw-ev-exprs (fn (es descend acc)
   (fold (fn (a e) (lw-ev-expr e descend a)) acc es)))
 (define lw-ev-func (fn (f descend acc)
   (if descend
-    (lw-ev-block (item f 3) true (fold (fn (a p) (cons (list 'dec p) a)) acc (item f 1)))
-    (cons (list 'fun f) acc))))
+    (lw-ev-block (item f 3) true (fold (fn (a p) (lw-emit! a (list 'dec p))) acc (item f 1)))
+    (lw-emit! acc (list 'fun f)))))
 (define lw-ev-targets (fn (ts descend acc)
   (fold (fn (a t)
-          (if (lw-tag? t 'lname) (cons (list 'asg (item t 1)) a)
+          (if (lw-tag? t 'lname) (lw-emit! a (list 'asg (item t 1)))
           (if (lw-tag? t 'lfield) (lw-ev-expr (item t 1) descend a)
             (lw-ev-expr (item t 2) descend (lw-ev-expr (item t 1) descend a)))))
     acc ts)))
@@ -158,11 +185,11 @@
     (if (eq tag 'assign) (lw-ev-exprs (item s 2) descend (lw-ev-targets (item s 1) descend acc))
     (if (eq tag 'local)
       (lw-ev-exprs (item s 2) descend
-        (fold (fn (a n) (cons (list 'dec (item n 0)) a)) acc (item s 1)))
-    (if (eq tag 'localfunc) (lw-ev-func (item s 2) descend (cons (list 'dec (item s 1)) acc))
+        (fold (fn (a n) (lw-emit! a (list 'dec (item n 0)))) acc (item s 1)))
+    (if (eq tag 'localfunc) (lw-ev-func (item s 2) descend (lw-emit! acc (list 'dec (item s 1))))
     (if (eq tag 'funcdecl)
       (lw-ev-func (item s 3) descend
-        (cons (list (if (and (nil? (item s 2)) (eq (len (item s 1)) 1)) 'asg 'ref) (item (item s 1) 0)) acc))
+        (lw-emit! acc (list (if (and (nil? (item s 2)) (eq (len (item s 1)) 1)) 'asg 'ref) (item (item s 1) 0))))
     (if (eq tag 'call) (lw-ev-call (item s 1) descend acc)
     (if (eq tag 'if) (lw-ev-if s descend acc)
     (if (eq tag 'while) (lw-ev-block (item s 2) descend (lw-ev-expr (item s 1) descend acc))
@@ -170,7 +197,7 @@
     (if (eq tag 'fornum) (lw-ev-fornum s descend acc)
     (if (eq tag 'forin)
       (lw-ev-block (item s 3) descend (lw-ev-exprs (item s 2) descend
-        (fold (fn (a n) (cons (list 'dec n) a)) acc (item s 1))))
+        (fold (fn (a n) (lw-emit! a (list 'dec n))) acc (item s 1))))
     (if (eq tag 'return) (lw-ev-exprs (item s 1) descend acc)
       acc)))))))))))))))
 (define lw-ev-if (fn (s descend acc)
@@ -178,7 +205,7 @@
                              acc (item s 1))))
     (if (nil? (item s 2)) with-branches (lw-ev-block (item (item s 2) 0) descend with-branches)))))
 (define lw-ev-fornum (fn (s descend acc)
-  (let ((with-dec (cons (list 'dec (item s 1)) acc)))
+  (let ((with-dec (lw-emit! acc (list 'dec (item s 1)))))
     (let ((with-start (lw-ev-expr (item s 2) descend with-dec)))
       (let ((with-stop (lw-ev-expr (item s 3) descend with-start)))
         (let ((with-step (if (nil? (item s 4)) with-stop (lw-ev-expr (item (item s 4) 0) descend with-stop))))
@@ -190,7 +217,7 @@
       (lw-ev-expr (item f 2) descend (lw-ev-expr (item f 1) descend acc)))))))
 (define lw-ev-expr (fn (e descend acc)
   (let ((tag (item e 0)))
-    (if (eq tag 'name) (cons (list 'ref (item e 1)) acc)
+    (if (eq tag 'name) (lw-emit! acc (list 'ref (item e 1)))
     (if (eq tag 'paren) (lw-ev-expr (item e 1) descend acc)
     (if (eq tag 'unop) (lw-ev-expr (item e 2) descend acc)
     (if (eq tag 'binop) (lw-ev-expr (item e 3) descend (lw-ev-expr (item e 2) descend acc))
@@ -200,20 +227,32 @@
     (if (eq tag 'field) (lw-ev-expr (item e 1) descend acc)
     (if (eq tag 'index) (lw-ev-expr (item e 2) descend (lw-ev-expr (item e 1) descend acc))
       acc))))))))))))
-(define lw-names-of-kind (fn (kind evs)
-  (fold (fn (acc e) (if (eq (item e 0) kind) (cons (item e 1) acc) acc)) () evs)))
-(define lw-all-names (fn (evs) (fold (fn (acc e) (cons (item e 1) acc)) () evs)))
+; The names of the events of kind `kind` (`asg`, `dec`, ...) that the bag holds, as a set.
+(define lw-add-kind! (fn (set kind evs)
+  (do (fold (fn (u e) (if (eq (item e 0) kind) (set-add! set (item e 1)) u)) () (bag-list evs)) set)))
 ; The names a nested function mentions anywhere (analysis::frame's captured set).
 (define lw-captured (fn (evs)
-  (fold (fn (acc e)
-          (if (eq (item e 0) 'fun) (concat acc (lw-all-names (lw-ev-func (item e 1) true ()))) acc))
-        () evs)))
-; A function's frame: (captured declared), declared listing parameters and body declarations.
+  (let ((set (set-new)))
+    (do (fold (fn (u e)
+            (if (eq (item e 0) 'fun)
+              (fold (fn (v x) (set-add! set (item x 1))) u (bag-list (lw-ev-func (item e 1) true (bag-new))))
+              u))
+          () evs)
+        set))))
+; The names declared twice in a frame (parameters and body declarations): their cell test.
+(define lw-note! (fn (seen dups n)
+  (if (set-has? seen n) (set-add! dups n) (set-add! seen n))))
+(define lw-dups (fn (params evs)
+  (let ((seen (set-new)) (dups (set-new)))
+    (do (fold (fn (u n) (lw-note! seen dups n)) () params)
+        (do (fold (fn (u e) (if (eq (item e 0) 'dec) (lw-note! seen dups (item e 1)) u)) () evs)
+            dups)))))
+; A function's frame: (captured dups), the sets of names a nested function mentions and of names
+; declared twice.
 (define lw-frame (fn (params body)
-  (let ((evs (lw-ev-block body false ())))
-    (list (lw-captured evs) (concat params (lw-names-of-kind 'dec evs))))))
-(define lw-assigned-all (fn (chunk) (lw-names-of-kind 'asg (lw-ev-block chunk true ()))))
-(define lw-assigned-in (fn (s) (lw-names-of-kind 'asg (lw-ev-stmt s false ()))))
+  (let ((evs (bag-list (lw-ev-block body false (bag-new)))))
+    (list (lw-captured evs) (lw-dups params evs)))))
+(define lw-assigned-all (fn (chunk) (lw-add-kind! (set-new) 'asg (lw-ev-block chunk true (bag-new)))))
 
 ; ---- the state of statements (rebind.rs) ----------------------------------------------------
 
@@ -223,10 +262,11 @@
 (define lw-is-loop? (fn (s)
   (let ((tag (item s 0)))
     (or (eq tag 'while) (eq tag 'repeat) (eq tag 'fornum) (eq tag 'forin)))))
-(define lw-filter-promoted (fn (env names)
-  (fold (fn (acc n) (if (lw-is-promoted env n) (cons n acc) acc)) () names)))
 (define lw-outer-state (fn (env s)
-  (lw-sort (lw-uniq (lw-filter-promoted env (lw-assigned-in s))))))
+  (let ((set (set-new)))
+    (do (fold (fn (u e) (if (and (eq (item e 0) 'asg) (lw-is-promoted env (item e 1))) (set-add! set (item e 1)) u))
+              () (bag-list (lw-ev-stmt s false (bag-new))))
+        (lw-sort (set-list set))))))
 
 ; ---- the loop state and tails -----------------------------------------------------------------
 
@@ -432,7 +472,7 @@
 ; `load "<literal>"` (the source parsed by the Rust encoder, item 4 of the call): the chunk becomes
 ; a function value, and its assigned names join the chunk's for the rest of the lowering.
 (define lw-load-literal (fn (c block)
-  (do (store! (cx-st c) 2 (concat (load (cx-st c) 2) (lw-assigned-all block)))
+  (do (lw-add-kind! (cx-assigned c) 'asg (lw-ev-block block true (bag-new)))
     (lw-app 'list (list (lw-function c () () true block))))))
 (define lw-literal-load? (fn (env callee method args)
   (and (nil? method) (lw-tag? callee 'name) (eq (item callee 1) "load")
