@@ -9,6 +9,13 @@ class Element {
 const nodes = [];
 for (let i = 0; i < 32; i++) nodes.push(new Element(i));
 for (let i = 0; i < 32; i++) nodes[i].next = nodes[(i + stride) % 32];
+// Keep the link in slot one and vary only the trailing storage.
+if (args[2] === 'wide') {
+  for (let i = 0; i < 32; i++) {
+    nodes[i].pad1 = 0;
+    nodes[i].pad2 = 0;
+  }
+}
 let x = nodes[0], y = nodes[1];
 if (serial) {
   for (let i = 0; i < rounds; i++) {
