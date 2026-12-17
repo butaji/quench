@@ -308,7 +308,9 @@ impl Vm {
         entry.template = layout;
         entry.header = header;
         // An edge holds the template it learned (`allocation_edge`); this one learns again.
-        self.call.receiver_edges[index] = None;
+        if let Some(edges) = self.call.receiver_edges.filled_mut() {
+            edges[index] = None;
+        }
         self.heap.reserve_receiver_run(this, layout, header, slots)
     }
 
@@ -330,7 +332,9 @@ impl Vm {
                 new_target,
                 ..LearnedReceiver::EMPTY
             };
-            self.call.receiver_edges[index] = None;
+            if let Some(edges) = self.call.receiver_edges.filled_mut() {
+                edges[index] = None;
+            }
         }
         let last = std::mem::replace(&mut entry.last, this);
         // A receiver that holds no values tells nothing of what the constructor builds: one a

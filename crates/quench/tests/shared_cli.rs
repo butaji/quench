@@ -145,6 +145,30 @@ fn conditional_replacement_through_a_constructor_preserves_the_counter() {
 }
 
 #[cfg(feature = "jit")]
+#[test]
+fn unread_indexed_writes_after_replacement_preserve_capacity() {
+    check_scalar_images(
+        "index-growth",
+        include_bytes!("../../../quench-bench/primitives/cd/index_growth.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/index_growth.lua"),
+        include_str!("../../../quench-bench/primitives/cd/index_growth.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "40\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn final_index_survives_replacement_before_the_write() {
+    check_scalar_images(
+        "last-growth",
+        include_bytes!("../../../quench-bench/primitives/cd/last_growth.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/last_growth.lua"),
+        include_str!("../../../quench-bench/primitives/cd/last_growth.wat"),
+        &[(&[], "0", "11\n"), (&["run"], "1", "21\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
 fn check_scalar_images(
     name: &str,
     js: &[u8],
@@ -229,6 +253,27 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
               if (t.n < 1073741824) r = 2 * t.n;
               console.log(r);";
     for (name, source, expected, required) in [
+        (
+            "discarded-write.lua",
+            include_str!("../../../quench-bench/primitives/cd/last_growth.lua")
+                .replace("v.storage[n]", "v.storage[1]"),
+            ["nil", "nil"],
+            false,
+        ),
+        (
+            "zero-visits.js",
+            include_str!("../../../quench-bench/primitives/cd/last_growth.js")
+                .replace("? 21 : 11", "? 21 : 0"),
+            ["undefined", "21"],
+            false,
+        ),
+        (
+            "overwritten-index.lua",
+            include_str!("../../../quench-bench/primitives/cd/last_growth.lua")
+                .replace("print(v.storage", "v.storage[n] = 7\nprint(v.storage"),
+            ["7", "7"],
+            false,
+        ),
         (
             "factory-mutates-counter.lua",
             include_str!("../../../quench-bench/primitives/cd/factory_growth.lua")

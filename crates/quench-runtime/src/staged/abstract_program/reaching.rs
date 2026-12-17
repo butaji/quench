@@ -192,7 +192,7 @@ impl Store {
     }
 
     #[cold]
-    pub(super) fn preserves(receiver: Register, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> bool {
+    pub(in crate::staged) fn preserves(receiver: Register, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> bool {
         if ins.written_registers().any(|r| r == receiver) { return false }
         match (ins.op(), row.effect) {
             (Op::LoadName, None) => stage.closed() && !stage.escaped(),

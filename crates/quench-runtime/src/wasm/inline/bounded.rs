@@ -163,6 +163,9 @@ impl Counter {
                     Scope::Result(base) if depth == base + 1 => (0, 0),
                     _ => return None,
                 },
+                // A store consumes its address and value. Replay it in place
+                // so both memory effects and bounds traps remain observable.
+                I32Store { .. } => (2, 0),
                 LocalGet { .. } | I32Const { .. } => (0, 1),
                 LocalSet { local_index } if *local_index != self.local => (1, 0),
                 LocalTee { local_index } if *local_index != self.local => (1, 1),

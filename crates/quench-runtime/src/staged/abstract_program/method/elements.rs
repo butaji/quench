@@ -147,19 +147,39 @@ fn allocated(ins: WideInstruction) -> Option<Register> {
 
 /// Straight-line write through an own data field. This proof says the
 /// parent survives unchanged. Dropping the write also requires no readers.
-pub(super) struct ChildWrite {
+pub(super) struct ChildWrite<C = Site> {
     pub(super) parent: Site,
     pub(super) atom: Atom,
-    pub(super) child: Site,
+    pub(super) child: C,
     register: Register,
     key: Option<(Atom, Register)>,
     payload: IndexedValue<(), Register>,
 }
 
 impl ChildWrite {
+    pub(super) fn path(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
+        ChildWrite::<Slot>::targets(stage, code, rows)?.unique(stage)
+    }
+
+    pub(super) fn prove(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
+        ChildWrite::<Slot>::checked(stage, code, rows)?.unique(stage)
+    }
+
+    pub(super) fn key_field(&self) -> Option<Atom> {
+        self.key.map(|(field, _)| field)
+    }
+}
+
+impl ChildWrite<Slot> {
+    fn unique(self, stage: &Abstract) -> Option<ChildWrite> {
+        let child = views::single(stage, self.child)?;
+        Some(ChildWrite { parent: self.parent, atom: self.atom, child, register: self.register,
+            key: self.key, payload: self.payload })
+    }
+
     /// The key can read a second own field. Establish independence before
     /// visiting the write so the induction range also reaches its operand.
-    pub(super) fn path(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
+    fn targets(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
         let [load, setup @ .., store] = code else { return None };
         if load.op() != Op::GetField || store.op() != Op::SetIndex
             || code.iter().any(|i| i.returns_from_frame() || i.writes_current_this() || super::clobbers_receiver(stage, *i))
@@ -168,9 +188,12 @@ impl ChildWrite {
         let parent = views::single(stage, base)?;
         Store::own_literal(stage, parent, atom)?;
         let next = rows.get(1)?.as_ref()?;
-        let child = views::single(stage, next.slots[register.index()])?;
-        stage.plain_indexed_literal(child)?;
-        if parent == child || store.register_b() != register { return None }
+        let child = next.slots[register.index()];
+        if store.register_b() != register { return None }
+        for &site in views::objects(stage, child)? {
+            if site == parent { return None }
+            stage.plain_indexed_literal(site)?;
+        }
         let (key, constants) = match setup {
             [read, rest @ ..] if read.op() == Op::GetField => {
                 let Effect::Field { base, atom: field, access: Access::Read(dst, _) } = next.effect? else { return None };
@@ -212,12 +235,8 @@ impl ChildWrite {
         Some(Self { parent, atom, child, register, key, payload })
     }
 
-    pub(super) fn key_field(&self) -> Option<Atom> {
-        self.key.map(|(field, _)| field)
-    }
-
-    pub(super) fn prove(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
-        let path = Self::path(stage, code, rows)?;
+    fn checked(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
+        let path = Self::targets(stage, code, rows)?;
         let pc = code.len() - 1;
         let row = rows[pc].as_ref()?;
         // A range proves a nonthrowing integer key, but cannot forward
@@ -232,12 +251,15 @@ impl ChildWrite {
                     }
                     IndexedValue::Key => {
                         let Effect::Field { base, atom, access: Access::Read(..) } = rows[pc-1].as_ref()?.effect? else { return None };
-                        if atom != path.key_field()? || views::single(stage, base)? != path.parent || !value.ty.is_int32() { return None }
+                        if atom != path.key?.0 || views::single(stage, base)? != path.parent || !value.ty.is_int32() { return None }
                     }
                 }
-                views::single(stage, base)?
+                base
             }
-            _ => Store::indexed(stage, pc, code[pc], row)?.site,
+            _ => {
+                let site = Store::indexed(stage, pc, code[pc], row)?.site;
+                return (views::single(stage, path.child)? == site).then_some(path);
+            }
         };
         (path.child == child).then_some(path)
     }
@@ -286,9 +308,11 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
                 }
                 _ => continue,
             };
-            let Some(child) = views::single(stage, row.slots[receiver.index()]) else { continue };
-            if cell != ELEMENTS && Store::own_literal(stage, child, cell).is_none() { continue }
-            solution.readers.retire_read(child, cell, (index, pc));
+            let Some(children) = views::objects(stage, row.slots[receiver.index()]) else { continue };
+            if cell != ELEMENTS && !matches!(children, [child] if Store::own_literal(stage, *child, cell).is_some()) { continue }
+            for &child in children {
+                solution.readers.retire_read(child, cell, (index, pc));
+            }
             let load = if source.code[pc - 1].op() == Op::LoadConst {
                 if source.code[pc - 1].defined_register() == Some(receiver) { continue }
                 pc - 2
@@ -318,9 +342,10 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
                 && source.code[last - 1].register_a() == ins.register_c() { last - 1 } else { last };
             let start = if last > 0 && source.code[last].op() == Op::GetField
                 && source.code[last].register_a() == ins.register_c() { last - 1 } else { last };
-            let Some(write) = ChildWrite::prove(stage, &source.code[start..=pc], &body.before[start..=pc]) else { continue };
+            let Some(write) = ChildWrite::<Slot>::checked(stage, &source.code[start..=pc], &body.before[start..=pc]) else { continue };
             let load = pc + 4;
             if start + 3 == pc && load < source.code.len()
+                && let Some(child) = views::single(stage, write.child)
                 && let Some((_, slot)) = Readback::forward(stage, &source.code, &body.before, &body.leaders, load)
                 && let Some(value) = super::super::fresh::exact_int(slot)
                 && let Some((field, _)) = write.key
@@ -332,10 +357,10 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
                     solution.readers.retire_read(write.parent, atom, (index, at));
                 }
                 body.before[load].as_mut().unwrap().effect = Some(Effect::Constant(value));
-                solution.readers.retire_read(write.child, ELEMENTS, (index, load));
+                solution.readers.retire_read(child, ELEMENTS, (index, load));
             }
             if (start+1..=pc).any(|at| body.leaders.contains(at))
-                || solution.readers.observers(write.child, ELEMENTS).next().is_some()
+                || stage.sites(write.child.value).iter().any(|&site| solution.readers.observers(site, ELEMENTS).next().is_some())
                 || !source.dead_at(program, body.source, pc + 1, write.register)
             { continue }
             if let Some((field, _)) = write.key {
@@ -411,9 +436,17 @@ pub(super) struct FirstWrite {
     parent: Site,
     field: Atom,
     key: Atom,
-    child: Site,
+    child: Coverage,
     value: IndexedValue<Slot, Register>,
     run: Option<UnitWrites>,
+}
+
+/// A replacement before a common store preserves the last write only.
+/// Earlier keys may have been discarded with their old storage.
+#[derive(Clone, PartialEq)]
+enum Coverage {
+    Stable(Site),
+    Last(Slot),
 }
 
 impl FirstWrite {
@@ -444,7 +477,7 @@ impl FirstWrite {
         UnitWrites::prove(add.operation.apply(&mut CheckedInt32Stage, 0, rhs)?)
     }
 
-    pub(super) fn prove(stage: &Abstract, set: &crate::staged::program_set::ProgramSet<'_>, body: &Solved) -> Option<Self> {
+    pub(super) fn prove(calls: &super::Calls, stage: &mut Abstract, set: &crate::staged::program_set::ProgramSet<'_>, body: &Solved) -> Option<Self> {
         use crate::bytecode::{FieldBase, FieldLookup};
         use super::Stored;
         let entry = body.entries.first()?.as_ref()?;
@@ -455,13 +488,27 @@ impl FirstWrite {
             || f.kind.is_async() || f.kind.is_generator() || body.before.len() < 5 { return None }
         let start = super::EntryPath::start(stage, set.context(body.source), &body.before, f.instructions())?;
         if body.before.len().checked_sub(start)? < 5 { return None }
+        let join = if (0..4).any(|i| f.instruction_at(start + i).op() == Op::JumpBinaryFalse) {
+            let code: Vec<_> = f.instructions().collect();
+            let proof = calls.guarded_store(stage, &code, start, body.before[start].as_ref()?,
+                &entry.stored, set, body.source)?;
+            let join = proof.replacement_join?;
+            if proof.update <= join || body.before.len().checked_sub(join)? < 5 { return None }
+            Some(join)
+        } else { None };
+        let start = join.unwrap_or(start);
         let prefix = [0, 1, 2, 3].map(|offset| f.instruction_at(start + offset));
         let len = if prefix[2].op() == Op::SetIndex { 3 } else { 4 };
         let at = start + len;
-        let path = ChildWrite::prove(stage, &prefix[..len], &body.before[start..at])?;
+        let path = ChildWrite::<Slot>::checked(stage, &prefix[..len], &body.before[start..at])?;
+        let child = match join {
+            Some(_) if matches!(path.payload, IndexedValue::Key) => Coverage::Last(path.child),
+            Some(_) => return None,
+            None => Coverage::Stable(views::single(stage, path.child)?),
+        };
         if let IndexedValue::Argument(arg) = path.payload
             && (arg.index() >= f.fixed_parameters() || f.rest || f.arguments_slot.is_some()) { return None }
-        let key = path.key_field()?;
+        let key = path.key?.0;
         for ins in &prefix[..2] {
             let FieldLookup::Atom { base, .. } = ins.field_lookup()? else { return None };
             if stage.bare.is_some() {
@@ -475,7 +522,7 @@ impl FirstWrite {
             if body.leaders.contains(pc) { return None }
             match (ins.op(), row.effect) {
                 (Op::Return, _) if pc + 1 == body.before.len() =>
-                    return Some(Self { parent: path.parent, field: path.atom, key, child: path.child, value: path.payload.map(|()| value),
+                    return Some(Self { parent: path.parent, field: path.atom, key, child, value: path.payload.map(|()| value),
                         run: Self::progression(set, body, at) }),
                 (Op::Binary | Op::LoadConst, None) => {}
                 (Op::GetField | Op::SetField | Op::SetThisFieldStrict, Some(Effect::Field { base, atom, .. }))
@@ -495,7 +542,7 @@ impl super::Calls {
         if fact.parent != site || stage.escaped() { return None }
         stage.watch(super::super::readers::Location::InitialFields(producer));
         let initial = self.fresh[producer as usize].as_ref()?;
-        if views::single(stage, initial.field(stage, site, fact.field)?)? != fact.child { return None }
+        let first = views::single(stage, initial.field(stage, site, fact.field)?)?;
         let seed = super::super::fresh::exact_int(initial.field(stage, site, fact.key)?)?;
         let load = *code.first()?;
         let read = *code.last()?;
@@ -503,7 +550,12 @@ impl super::Calls {
         if atom != fact.field || read.register_b() != child { return None }
         let row = rows.last()?.as_ref()?;
         let Effect::Element { base, write: None, .. } = row.effect? else { return None };
-        if views::single(stage, base)? != fact.child { return None }
+        match fact.child {
+            Coverage::Stable(child) if first == child && views::single(stage, base)? == child => {}
+            Coverage::Last(targets) if code.len() == 2 && base == targets
+                && stage.sites(targets.value).contains(&first) => {}
+            _ => return None,
+        }
         let key = read.operand_c().register_index()?;
         match code {
             [_, literal, _] if literal.op() == Op::LoadConst && literal.defined_register()? == key

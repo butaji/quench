@@ -75,34 +75,71 @@ impl<T: Copy + 'static, const N: usize> DerefMut for LazyTable<T, N> {
     }
 }
 
+/// An empty slot is a recipe. Each occurrence constructs its own value,
+/// including when occupied entries own non-copyable dependency handles.
+pub trait EmptyEntry: Sized + 'static {
+    const EMPTY: Self;
+}
+
+impl<T: 'static> EmptyEntry for Option<T> {
+    const EMPTY: Self = None;
+}
+
+impl EmptyEntry for super::ConstructTarget {
+    const EMPTY: Self = super::EMPTY_CONSTRUCT_TARGET;
+}
+
+impl EmptyEntry for super::CaptureWalk {
+    const EMPTY: Self = super::CaptureWalk::EMPTY;
+}
+
+impl EmptyEntry for super::FieldAddCache {
+    const EMPTY: Self = super::FieldAddCache::EMPTY;
+}
+
+impl EmptyEntry for super::preshaped_receiver::PreshapedReceiver {
+    const EMPTY: Self = super::preshaped_receiver::PreshapedReceiver::EMPTY;
+}
+
+impl EmptyEntry for super::preshaped_receiver::LearnedReceiver {
+    const EMPTY: Self = super::preshaped_receiver::LearnedReceiver::EMPTY;
+}
+
 /// A table whose unread entries are one shared value, filled by its first write.
 struct FilledWith<T, const N: usize>(PhantomData<[T; N]>);
 
-impl<T: Copy + 'static, const N: usize> Block for FilledWith<T, N> {
-    type Source = T;
+impl<T: EmptyEntry, const N: usize> Block for FilledWith<T, N> {
+    type Source = ();
     type Ready = Box<[T; N]>;
     type Ctx<'c> = ();
     type Error = Infallible;
 
-    fn materialize(empty: &T, (): ()) -> Result<Box<[T; N]>, Infallible> {
-        Ok(Box::new([*empty; N]))
+    fn materialize((): &(), (): ()) -> Result<Box<[T; N]>, Infallible> {
+        Ok(Box::new([const { T::EMPTY }; N]))
     }
 }
 
 /// A direct-mapped table whose unread entries are one shared value: for caches whose empty
 /// entry is uniform, so a VM that never fills the cache keeps no table at all. One indexed
 /// read is a predictable branch; the first write allocates the table.
-pub struct LazyEntries<T: Copy + 'static, const N: usize> {
+pub struct LazyEntries<T: EmptyEntry, const N: usize> {
     empty: T,
     table: Lazy<FilledWith<T, N>>,
 }
 
-impl<T: Copy + 'static, const N: usize> LazyEntries<T, N> {
-    pub const fn new(empty: T) -> Self {
+impl<T: EmptyEntry, const N: usize> Default for LazyEntries<T, N> {
+    fn default() -> Self {
         Self {
-            empty,
-            table: Lazy::new(empty),
+            empty: T::EMPTY,
+            table: Lazy::new(()),
         }
+    }
+}
+
+impl<T: EmptyEntry, const N: usize> LazyEntries<T, N> {
+    /// Visit only materialized storage. A scan cannot publish empty slots.
+    pub fn filled(&self) -> Option<&[T; N]> {
+        self.table.peek().map(|table| &**table)
     }
 
     #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -113,7 +150,7 @@ impl<T: Copy + 'static, const N: usize> LazyEntries<T, N> {
 
     /// Forgets every entry without allocating a table that was never filled.
     pub fn clear(&mut self) {
-        self.table.release(self.empty);
+        self.table.release(());
     }
 
     /// The entries, if the table was filled: for a pass that would otherwise allocate it.
@@ -132,7 +169,7 @@ impl<T: Copy + 'static, const N: usize> LazyEntries<T, N> {
     }
 }
 
-impl<T: Copy + 'static, const N: usize> std::ops::Index<usize> for LazyEntries<T, N> {
+impl<T: EmptyEntry, const N: usize> std::ops::Index<usize> for LazyEntries<T, N> {
     type Output = T;
 
     #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -143,7 +180,7 @@ impl<T: Copy + 'static, const N: usize> std::ops::Index<usize> for LazyEntries<T
     }
 }
 
-impl<T: Copy + 'static, const N: usize> std::ops::IndexMut<usize> for LazyEntries<T, N> {
+impl<T: EmptyEntry, const N: usize> std::ops::IndexMut<usize> for LazyEntries<T, N> {
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn index_mut(&mut self, index: usize) -> &mut T {
         &mut self.current_mut()[index]
