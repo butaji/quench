@@ -61,10 +61,10 @@ impl TruthRule {
 }
 
 /// A falsy immediate can enter the comparison set only with a zero low word.
-const fn falsy_word(value: crate::Value) -> u64 {
+const fn falsy_upper(value: crate::Value) -> u64 {
     let bits = value.to_bits();
     assert!(bits as u32 == 0);
-    bits
+    bits >> u32::BITS
 }
 
 /// Truthiness under `TruthRule::NullishOrFalse`: true iff `bits` is none of `null`, `undefined`,
@@ -75,12 +75,26 @@ pub fn nullish_or_false_truthy<S: Stage>(stage: &mut S, bits: S::Word) -> S::Con
     if stage.known(nonzero) == Some(true) {
         return nonzero;
     }
-    let null = stage.eq_imm(bits, const { falsy_word(crate::Value::NULL) });
-    let undefined = stage.eq_imm(bits, const { falsy_word(crate::Value::UNDEFINED) });
-    let deleted = stage.eq_imm(bits, const { falsy_word(crate::Value::DELETED) });
-    let false_word = stage.eq_imm(bits, const { falsy_word(crate::Value::FALSE) });
-    let nullish = stage.any(null, undefined);
-    let absent = stage.any(deleted, false_word);
-    let falsy = stage.any(nullish, absent);
-    stage.not(falsy)
+    // A dynamic reference index can settle the test before inspecting
+    // the upper word. Index zero still needs every upper bit, including
+    // the family and closure payload below the tag.
+    let state = stage.choose(
+        nonzero,
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
+        |stage| stage.constant(TRUTHY),
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
+        |stage| {
+            let upper = stage.shr_imm(bits, u64::from(u32::BITS));
+            let null = stage.eq_imm(upper, const { falsy_upper(crate::Value::NULL) });
+            let undefined = stage.eq_imm(upper, const { falsy_upper(crate::Value::UNDEFINED) });
+            let deleted = stage.eq_imm(upper, const { falsy_upper(crate::Value::DELETED) });
+            let false_word = stage.eq_imm(upper, const { falsy_upper(crate::Value::FALSE) });
+            let nullish = stage.any(null, undefined);
+            let absent = stage.any(deleted, false_word);
+            let falsy = stage.any(nullish, absent);
+            let truthy = stage.not(falsy);
+            truth_state(stage, truthy, FALSY)
+        },
+    );
+    stage.eq_imm(state, TRUTHY)
 }

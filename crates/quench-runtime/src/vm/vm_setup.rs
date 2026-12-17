@@ -188,11 +188,11 @@ impl Vm {
 
     fn discard_program_tables(&mut self) {
         self.programs.discard_programs();
-        self.proof.instanceof_constructor_layouts = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
-        self.proof.instanceof_inheriting_holders = std::array::from_fn(|_| None);
-        self.proof.instanceof_own_holders = std::array::from_fn(|_| None);
-        self.proof.instanceof = std::array::from_fn(|_| None);
-        *self.proof.in_presences.borrow_mut() = std::array::from_fn(|_| None);
+        self.proof.instanceof_constructor_layouts.clear();
+        self.proof.instanceof_inheriting_holders.clear();
+        self.proof.instanceof_own_holders.clear();
+        self.proof.instanceof.clear();
+        self.proof.in_presences.clear();
         self.shape.closure = Default::default();
         self.call.closure_templates.clear();
         self.shape.iterator_result_header = None;
@@ -230,6 +230,8 @@ impl Vm {
         program: &Rc<ResidualProgram>,
         scope: builtins::RealmScope,
     ) -> Result<(), JsError> {
+        self.proto.weak_set = Value::NULL;
+        self.proto.weak_ref = Value::NULL;
         self.proto.typed_array = Value::NULL;
         self.proto.finalization_registry = Value::NULL;
         self.proto.temporal_plain_date = Value::NULL;
@@ -276,9 +278,6 @@ impl Vm {
             configurable: self.intern_atom("configurable"),
             get: self.intern_atom("get"),
             set: self.intern_atom("set"),
-            bound_target: self.intern_atom(BOUND_TARGET_KEY),
-            bound_this: self.intern_atom(BOUND_THIS_KEY),
-            bound_args: self.intern_atom(BOUND_ARGS_KEY),
             copy_within: self.intern_atom("copyWithin"),
             proxy_traps: [None; proxy::PROXY_TRAP_COUNT],
         }

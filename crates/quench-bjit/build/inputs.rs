@@ -7,16 +7,11 @@ pub(super) fn object(out: &Path, key: &str) -> PathBuf {
     out.join("objects").join(format!("{key}.o"))
 }
 
-/// The keys of every shard object this run used (`Shard::key`): the objects `prune_objects` keeps.
-pub(super) static BUILT_KEYS: std::sync::Mutex<std::collections::BTreeSet<String>> =
-    std::sync::Mutex::new(std::collections::BTreeSet::new());
-
-pub(super) fn built_keys() -> std::collections::BTreeSet<String> {
-    BUILT_KEYS.lock().unwrap().clone()
-}
+/// Current objects and one rollback per shard across all CPU variants.
+pub(super) type Retained = std::collections::BTreeSet<String>;
 
 /// Retain at most two objects per active shard. Older builds can use the shared cache.
-pub(super) fn prune_objects(out: &Path, keep: &std::collections::BTreeSet<String>) {
+pub(super) fn prune_objects(out: &Path, keep: &Retained) {
     let Ok(entries) = fs::read_dir(out.join("objects")) else {
         return;
     };
@@ -78,7 +73,7 @@ impl Discovery {
         let deps = out.join(format!("rows_{name}.d"));
         let generated = generated_files(out, FIXED_ROWS_SHARD);
         let mut command = Command::new(rustc());
-        command.args(base.args().filter(|arg| !arg.starts_with("--emit")))
+        command.args(base.args().iter().filter(|arg| !arg.starts_with("--emit")))
             .args(flags)
             .args([SOURCE, "--emit=dep-info", "-o"])
             .arg(&deps)
@@ -122,7 +117,7 @@ impl Product<'_> {
                 inputs
             }
         };
-        Some((sources, inputs.fingerprint(&rustc(), args)))
+        Some((sources, cache::Invocation::new(&rustc(), args).fingerprint(inputs)))
     }
 
     pub(super) fn resolve(

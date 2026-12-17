@@ -230,7 +230,7 @@ impl PrivateResult {
                 return fresh.contains(result.index()).then_some(Self::Literal(site));
             }
             let dest = ins.defined_register()?.index();
-            let own = if ins.op() == Op::MakeObjectLiteral && row.effect.is_none() {
+            let own = if matches!(ins.op(), Op::MakeObjectLiteral | Op::MakeObject2) && row.effect.is_none() {
                 Self::allocates(stage, body, site, pc, ins)?
             } else {
                 quiet_step(stage, ins, row.effect, site, &fresh)?

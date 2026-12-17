@@ -17,7 +17,7 @@ struct Discriminant {
 }
 
 impl Flow<'_> {
-    fn data_read(&self, pc: usize, effect: Effect) -> Option<(PresentField, Register, super::Slot)> {
+    fn data_read(&self, pc: usize, effect: Effect) -> Option<(FieldKey, Register, super::Slot)> {
         let Effect::Field { base, atom, access: Access::Read(dst, _) } = effect else {
             return None;
         };
@@ -25,11 +25,11 @@ impl Flow<'_> {
             return None;
         };
         let receiver = source.register_index()?;
-        (receiver != dst).then_some((PresentField { receiver, atom }, dst, base))
+        (receiver != dst).then_some((FieldKey { receiver, atom }, dst, base))
     }
 
     /// Adjacent rows in one block leave no opportunity for an intervening store.
-    fn tested_read(&self, block: usize, frame: &AbstractFrame) -> Option<(PresentField, Register)> {
+    fn tested_read(&self, block: usize, frame: &AbstractFrame) -> Option<(FieldKey, Register)> {
         let range = &self.blocks.ranges[block];
         if range.len() < 2 { return None }
         let pc = range.end - 2;
@@ -39,7 +39,7 @@ impl Flow<'_> {
     }
 
     fn discriminant(&self, block: usize, frame: &AbstractFrame) -> Option<Discriminant> {
-        let (PresentField { receiver, atom }, dst) = self.tested_read(block, frame)?;
+        let (FieldKey { receiver, atom }, dst) = self.tested_read(block, frame)?;
         let pc = self.blocks.ranges[block].end - 1;
         let Row::JumpIf { register, taken, .. } = Row::decode(self.code[pc], self.context)? else {
             return None;
@@ -76,9 +76,43 @@ impl Flow<'_> {
 /// The same register must still designate the same receiver. A site by
 /// itself does not identify a particular instance of a repeated allocation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(in crate::staged) struct PresentField {
+struct FieldKey {
     receiver: Register,
     atom: Atom,
+}
+
+/// A checked data read can be an integer leaf or an object with a
+/// checked child. Only the object case may bind a path witness.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::staged) struct PresentField {
+    root: FieldKey,
+    fact: Checked,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Checked {
+    Integer(crate::typed_ir::IntRange),
+    Object(Option<BoundRead>),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct BoundRead {
+    atom: Atom,
+    range: crate::typed_ir::IntRange,
+    via: Option<Register>,
+}
+
+impl PresentField {
+    /// Joins can retain the checked root even if only one arm tested a child.
+    pub(in crate::staged) fn intersect(self, other: Option<Self>) -> Option<Self> {
+        let other = other.filter(|rhs| rhs.root == self.root)?;
+        let fact = match (self.fact, other.fact) {
+            (Checked::Object(a), Checked::Object(b)) => Checked::Object(a.filter(|&c| Some(c) == b)),
+            (a, b) if a == b => a,
+            _ => return None,
+        };
+        Some(Self { root: self.root, fact })
+    }
 }
 
 impl Flow<'_> {
@@ -87,34 +121,94 @@ impl Flow<'_> {
     ) -> Option<PresentField> {
         if out.refinements.is_empty() { return None }
         let (field, dst) = self.tested_read(block, out)?;
+        let rows = &self.blocks.ranges[block];
+        if self.code[rows.end - 1].written_registers().next().is_some()
+            || !self.plain_read(out.slot(field.receiver), field.atom) { return None }
         let object = Type::language(ValueType::Object);
         let prior = out.slot(dst).ty;
-        if edge.slot(dst).ty != object || prior == object || !prior.is_subtype(object.join(Type::NULLISH)) {
-            return None;
+        let refined = edge.slot(dst).ty;
+        if prior == refined { return None }
+        if refined == object && prior.is_subtype(object.join(Type::NULLISH)) {
+            return Some(PresentField { root: field, fact: Checked::Object(None) });
         }
-        let branch = self.code[self.blocks.ranges[block].end - 1];
-        if branch.written_registers().next().is_some() { return None }
-        self.plain_read(out.slot(field.receiver), field.atom).then_some(field)
+        // Only transport an existing integer refinement. A machine double
+        // with an integral payload does not prove Lua integer semantics.
+        let range = refined.int_range()?;
+        if !prior.is_int32() || !refined.is_subtype(prior) { return None }
+        if rows.len() >= 3
+            && let pc = rows.end - 3
+            && let Some(effect) = self.before[pc].as_ref().and_then(|row| row.effect)
+            && let Some((root, via, base)) = self.data_read(pc, effect)
+            && via == field.receiver && out.slot(root.receiver) == base
+            // The guarded leaf's receiver is already a proven local object.
+            // Rebind it only through a stable, adjacent data read.
+            && self.plain_read(base, root.atom)
+        {
+            let child = BoundRead { atom: field.atom, range, via: Some(via) };
+            return Some(PresentField { root, fact: Checked::Object(Some(child)) });
+        }
+        Some(PresentField { root: field, fact: Checked::Integer(range) })
     }
 
     fn plain_read(&self, base: super::Slot, atom: Atom) -> bool {
         let mut stage = self.stage.borrow_mut();
         if !stage.closed() { return false }
-        let Some(site) = stage.local_record(base) else { return false };
-        stage.data_field(site, atom)
-            && (stage.objects.definite.contains(&(site, atom)) || stage.hook_free_table(base))
+        if stage.local_records(base).is_none() { return false }
+        let sites = stage.sites(base.value);
+        sites.iter().all(|&site| stage.data_field(site, atom))
+            && (sites.iter().all(|&site| stage.objects.definite.contains(&(site, atom)))
+                || stage.hook_free_table(base))
     }
 
-    /// Consume the proof on every row. Only another side-effect-free data
-    /// read can pass it on. Stores through any alias and calls end its life.
+    /// Preserve the receiver identity across silent rows only. Numeric
+    /// relations cannot call a conversion hook. Loading a captured binding
+    /// doesn't run the function it names. Calls and alias writes still kill it.
     pub(super) fn follow_read(
-        &self, pc: usize, frame: &mut AbstractFrame, proof: PresentField,
+        &self, pc: usize, frame: &mut AbstractFrame, mut proof: PresentField,
     ) -> Option<PresentField> {
-        let (field, dst, base) = self.data_read(pc, frame.effect?)?;
-        if !self.plain_read(base, field.atom) { return None }
-        if field == proof {
-            frame.narrow(dst, Type::language(ValueType::Object));
+        use crate::bytecode::Op;
+        use crate::staged::Comparison;
+        let ins = self.code[pc];
+        for dst in ins.written_registers() {
+            if dst == proof.root.receiver { return None }
+            if let Checked::Object(Some(bound)) = &mut proof.fact && bound.via == Some(dst) {
+                bound.via = None;
+            }
         }
-        (dst != proof.receiver).then_some(proof)
+        match ins.op() {
+            Op::LoadCapture | Op::LoadEnvLocal if matches!(frame.effect, Some(Effect::Environment { write: false, .. })) =>
+                return Some(proof),
+            Op::JumpBinaryFalse => {
+                let Row::CompareJump { comparison: Comparison::Relation { .. }, left, right, .. } =
+                    Row::decode(ins, self.context)? else { return None };
+                return [left, right].into_iter().all(|operand| {
+                    frame.operand_slot(operand).is_some_and(|slot| slot.ty.is_subtype(Type::NUMBER))
+                }).then_some(proof);
+            }
+            _ => {}
+        }
+        let (field, dst, base) = self.data_read(pc, frame.effect?)?;
+        if self.stage.borrow_mut().silent_host_read(base, field.atom) {
+            return Some(proof);
+        }
+        if !self.plain_read(base, field.atom) { return None }
+        let checked = match &mut proof.fact {
+            Checked::Object(child) if field == proof.root => {
+                frame.narrow(dst, Type::language(ValueType::Object));
+                if let Some(bound) = child { bound.via = Some(dst); }
+                None
+            }
+            Checked::Integer(range) if field == proof.root => Some(*range),
+            Checked::Object(Some(bound))
+                if bound.via == Some(field.receiver) && bound.atom == field.atom => Some(bound.range),
+            _ => None,
+        };
+        if let Some(bound) = checked
+            && let Some(current) = frame.slot(dst).ty.int_range()
+            && let Some(range) = current.intersect(bound)
+        {
+            frame.narrow(dst, Type::int(range));
+        }
+        Some(proof)
     }
 }

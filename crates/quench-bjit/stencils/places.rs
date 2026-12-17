@@ -15,7 +15,7 @@ use crate::layout::{CONTEXT_THIS, JS_STEP_LOCAL_COUNT, JS_STEP_NATIVE_LOCALS};
 pub(crate) use crate::places_proof::index_of;
 use crate::places_proof::{bitwise_place, int_place, number_place};
 use crate::staged::{
-    Concrete, Constant, Float64, Frame, GlobalFrame, Int32, ArithFrame, NumericFrame, NumericStage, Stage,
+    Concrete, Constant, Float64, Frame, GlobalFrame, Int32, ArithFrame, NumericStage, Stage,
     Step, strings, value,
 };
 use crate::staged::op_kind::KindGroup;
@@ -189,6 +189,7 @@ pub(crate) fn finish<V: View>(frame: Places<V>, done: bool) -> Out {
 
 /// `finish` for a fast arm: where it continues it hops past the helper step laid out after the row (`hop`).
 #[inline(always)]
+#[cfg(not(stencil_linear))]
 pub(crate) fn finish_fast<V: View>(frame: Places<V>, done: bool) -> Out {
     hop(finish(frame, done))
 }
@@ -197,6 +198,7 @@ pub(crate) fn finish_fast<V: View>(frame: Places<V>, done: bool) -> Out {
 /// and a chained row's hit skips the site's other entries (TAKEN); a leave continues at the site's next entry where the
 /// row is chained (NEXT), else leaves through EXIT0 with nothing written.
 #[inline(always)]
+#[cfg(not(stencil_linear))]
 pub(crate) fn finish_chained<const CHAINED: bool>(
     s: S,
     step: Step<u64, ()>,
@@ -212,10 +214,15 @@ pub(crate) fn finish_chained<const CHAINED: bool>(
     }
 }
 
-/// The object register a site row names: the word at its frame offset, which sits above the destination's in hole 0
-/// (`SITE_OBJECT_AT`).
+/// The receiver is an ordinary memory operand in the last hole of a read.
 #[inline(always)]
 pub(crate) fn site_object(s: &S) -> u64 {
+    read_place::<MEM, LAST_HOLE>(s)
+}
+
+/// Four site facts occupy every hole after the destination (`ReadFrame::bind`).
+#[inline(always)]
+pub(crate) fn packed_site_object(s: &S) -> u64 {
     word_at(s.frame, (hole64::<0>() >> SITE_OBJECT_AT) as usize)
 }
 
@@ -404,3 +411,4 @@ fn local_slot(s: &S, slot: u16) -> Option<usize> {
 mod frame_impl;
 #[path = "places/numeric_frames.rs"]
 mod numeric_frames;
+pub(crate) use numeric_frames::StepView;

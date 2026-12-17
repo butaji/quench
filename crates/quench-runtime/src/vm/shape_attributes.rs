@@ -118,7 +118,7 @@ impl AddAttributes {
         ))
     }
 
-    pub(in crate::vm) fn shape(self) -> ShapeAttributes {
+    pub(in crate::vm) const fn shape(self) -> ShapeAttributes {
         let accessor = self.0 & Self::ACCESSOR != 0;
         let bit = self.0 & Self::WRITABLE_OR_PAIR != 0;
         ShapeAttributes {
@@ -138,13 +138,26 @@ impl AddAttributes {
         self.0
     }
 
-    pub(in crate::vm) fn from_bits(bits: u8) -> Self {
-        Self(
-            bits & (Self::ACCESSOR
-                | Self::CONFIGURABLE
-                | Self::ENUMERABLE
-                | Self::WRITABLE_OR_PAIR),
-        )
+    const MASK: u8 = Self::ACCESSOR | Self::CONFIGURABLE | Self::ENUMERABLE | Self::WRITABLE_OR_PAIR;
+
+    pub(in crate::vm) const fn from_bits(bits: u8) -> Self {
+        Self(bits & Self::MASK)
+    }
+
+    /// Specialize the descriptor projection over every encoding once. Both
+    /// snapshot decoding and construction use this same four-bit domain.
+    pub(in crate::vm) fn facts(self) -> ShapeFacts {
+        const COUNT: usize = AddAttributes::MASK as usize + 1;
+        const TABLE: [ShapeFacts; COUNT] = {
+            let mut facts = [ShapeFacts(0); COUNT];
+            let mut i = 0;
+            while i < COUNT {
+                facts[i] = ShapeFacts::of_attributes(AddAttributes::from_bits(i as u8).shape());
+                i += 1;
+            }
+            facts
+        };
+        TABLE[self.bits() as usize]
     }
 }
 
@@ -248,12 +261,12 @@ impl ShapeAttributes {
     }
 
     /// Whether the property's slot holds its getter.
-    pub(in crate::vm) fn slot_getter(self) -> bool {
+    pub(in crate::vm) const fn slot_getter(self) -> bool {
         self.accessors == SLOT_GETTER
     }
 
     /// Whether the property's slot holds the pair cell of its getter and setter.
-    pub(in crate::vm) fn slot_accessor_pair(self) -> bool {
+    pub(in crate::vm) const fn slot_accessor_pair(self) -> bool {
         self.accessors == SLOT_ACCESSOR_PAIR
     }
 
@@ -264,7 +277,7 @@ impl ShapeAttributes {
     }
 
     /// Whether `Vm::shape_accessors` holds this property's functions.
-    pub(in crate::vm) fn table_accessors(self) -> bool {
+    pub(in crate::vm) const fn table_accessors(self) -> bool {
         !matches!(
             self.accessors,
             NO_SHAPE_ACCESSORS | SLOT_GETTER | SLOT_ACCESSOR_PAIR
@@ -305,21 +318,6 @@ impl ShapeAttributes {
 }
 
 impl ShapeTransition {
-    pub(in crate::vm) fn introduces_gc_roots(self) -> bool {
-        match self {
-            Self::Add { key, .. } => key.gc_value().is_some(),
-            Self::Descriptor { attributes, .. } => attributes.table_accessors(),
-            Self::Root
-            | Self::FunctionName { .. }
-            | Self::FunctionNameReconfigured
-            | Self::FunctionLengthReconfigured
-            | Self::Constructed { .. }
-            | Self::Delete { .. }
-            | Self::Vacant
-            | Self::Dictionary { .. } => false,
-        }
-    }
-
     pub(in crate::vm) fn cache_key(self) -> Option<ShapeTransitionKey> {
         match self {
             Self::FunctionName { name } => Some(ShapeTransitionKey::FunctionName(name)),

@@ -203,6 +203,22 @@ impl Readers {
             .is_some_and(|r| r.bodies.iter().any(|i| live.contains(i)))
     }
 
+    /// A guard and its sole external consumer, in either discovery order.
+    pub(super) fn other_read(&self, site: Site, atom: Atom, at: Point) -> Option<Point> {
+        if self.by_location.contains_key(&Location::Object(site)) { return None }
+        match self.by_location.get(&Location::Field(site, atom))?.points {
+            Uses::Pair(a, b) if a == at => Some(b),
+            Uses::Pair(a, b) if b == at => Some(a),
+            _ => None,
+        }
+    }
+
+    pub(super) fn sole_read(&self, site: Site, atom: Atom, at: Point) -> bool {
+        !self.by_location.contains_key(&Location::Object(site))
+            && self.by_location.get(&Location::Field(site, atom))
+                .is_some_and(|r| matches!(r.points, Uses::One(point) if point == at))
+    }
+
     pub(super) fn retire_read(&mut self, site: Site, atom: Atom, point: (usize, usize)) {
         let key = Location::Field(site, atom);
         if self.by_location.get_mut(&key).is_some_and(|r| r.points.retire(point)) {

@@ -27,7 +27,7 @@ use rows::step;
 pub(super) mod coverage;
 mod induction;
 mod propagation;
-mod operand_entry;
+mod operand_region;
 mod snapshots;
 mod discriminant;
 pub(super) use discriminant::PresentField;
@@ -76,6 +76,7 @@ pub struct Solved {
 pub(super) struct Open {
     pub int32: Int32Facts,
     pub speculated: bool,
+    unconstrained: Option<BitSet>,
 }
 
 /// Function data independent of the incoming frame and shared store.
@@ -86,7 +87,7 @@ pub(super) struct Body<'code> {
     guarded: EntryPath,
     pub(super) constants: Constants,
     pub(super) demand: Demand<'code>,
-    operand_entry: Option<operand_entry::Entry>,
+    operand_region: Option<operand_region::Region>,
     masks: LiveMasks,
     induction: induction::Induction,
 }
@@ -114,7 +115,7 @@ impl<'code> Body<'code> {
             guarded,
             constants,
             demand: Demand::Frame,
-            operand_entry: None,
+            operand_region: None,
             masks: LiveMasks::new(),
             induction,
         }
@@ -133,6 +134,8 @@ impl<'code> Body<'code> {
         let mut open = Open {
             int32: Int32Facts::new(self.code.len(), entry.1.slots.len(), self.demand),
             speculated: false,
+            unconstrained: self.operand_region.filter(|_| stage.can_speculate())
+                .map(|region| BitSet::new(region.end_block)),
         };
         let mut solved = Flow::new(self, context, stage, entry, Capture::Operands(&mut open)).solve();
         solved.entries = Vec::new();
@@ -187,6 +190,7 @@ struct Flow<'a> {
     code: &'a [WideInstruction],
     context: DecodeContext<'a>,
     blocks: &'a Blocks,
+    end_block: usize,
     guarded: EntryPath,
     stage: RefCell<&'a mut Abstract>,
     entry: AbstractFrame,
@@ -220,7 +224,7 @@ struct Flow<'a> {
 fn entry_frame(body: &Body<'_>, index: u32, entry: AbstractFrame) -> AbstractFrame {
     AbstractFrame {
         constants: body.constants.clone(),
-        at: (index, body.operand_entry.map_or(0, |entry| entry.pc())),
+        at: (index, body.operand_region.map_or(0, |region| region.start_pc)),
         ..entry
     }
 }
@@ -245,6 +249,7 @@ impl<'a> Flow<'a> {
             code,
             context,
             blocks,
+            end_block: body.operand_region.map_or(blocks.ranges.len(), |region| region.end_block),
             guarded: body.guarded,
             stage: RefCell::new(stage),
             entry: entry_frame(body, index, entry),
@@ -382,6 +387,9 @@ impl<'a> Flow<'a> {
         }
         self.handler_edges(block, input, out, &mut outgoing);
         self.outgoing = outgoing.finish(block, &mut self.induction);
+        if self.end_block < self.blocks.ranges.len() {
+            self.outgoing.restrict(self.end_block);
+        }
     }
 
     /// The sides of the branch ending `block` its `condition` may take, each sent `out` narrowed by
@@ -406,7 +414,7 @@ impl<'a> Flow<'a> {
             if condition != taken.not() {
                 let send = outgoing.refine(to, out, edge);
                 self.narrow_receiver(block, edge, send);
-                send.present = self.present_field(block, out, send);
+                send.present = self.present_field(block, out, send).or(send.present);
             }
         }
     }

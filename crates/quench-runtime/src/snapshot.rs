@@ -51,7 +51,9 @@ pub type SnapshotResult<T> = Result<T, SnapshotError>;
 /// counted unshared children and cannot use the inline child as the sole index.
 /// Version 3 opens the heap with an arena table, whose sections are page-aligned and mapped.
 /// Version 7 stores a native's creation name in its function record.
-const MAGIC: &[u8; 8] = b"QUENCHS7";
+/// Version 8 records whether a realm has materialized its CallSite intrinsics.
+/// Version 9 stores bound captures in native environments and removes their private atoms.
+const MAGIC: &[u8; 8] = b"QUENCHS9";
 /// The most items a decoded length reserves up front, so a corrupt length reserves little.
 const MAX_PREALLOCATED_ITEMS: usize = 1 << 20;
 /// The bytes a snapshot writer reserves before its first write: one mebibyte.

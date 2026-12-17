@@ -315,7 +315,6 @@ impl Vm {
             native_set,
             self.proto.set,
             self.proto.weak_map,
-            self.proto.weak_set,
         )
     }
 }

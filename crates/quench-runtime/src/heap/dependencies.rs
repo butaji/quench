@@ -42,7 +42,7 @@ pub use inherited::{INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldCache};
 pub(crate) const NO_INHERITED_LAYOUT: quench_edge::LayoutId = quench_edge::LayoutId::from_raw(u32::MAX);
 
 /// The proof or fact a table reader clears when a subject changes.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Holds {
     Proof(ProofKind),
     Fact(u32),
@@ -67,24 +67,26 @@ impl DependentCode for TableReader {
     }
 }
 
-/// A reader of `table` for `holds`, which the table keeps: the readers memo holds it weakly.
-fn table_reader(table: &UnsafeCell<Table>, holds: Holds) -> Rc<dyn DependentCode> {
-    Rc::new(TableReader {
-        table: NonNull::from(table),
-        holds,
-    })
-}
+impl Dependencies {
+    /// A fact entry is a hash slot, not a dense allocation index. Keep just the readers
+    /// actually subscribed. The stable Rc owns its key even as the table grows.
+    fn hold_reader(&self, holds: Holds, subjects: &[u32]) -> bool {
+        use std::hash::BuildHasher;
 
-/// The reader at `index` of `readers`, made by `make` the first time it is asked for.
-fn reader_at(
-    readers: &mut Vec<Option<Rc<dyn DependentCode>>>,
-    index: usize,
-    make: impl FnOnce() -> Rc<dyn DependentCode>,
-) -> Rc<dyn DependentCode> {
-    if readers.len() <= index {
-        readers.resize(index + 1, None);
+        let table = NonNull::from(&*self.0);
+        // SAFETY: as in prove, no table borrow survives into subscription or retirement.
+        let readers = unsafe { &mut (*self.0.get()).readers };
+        let reader: Rc<dyn DependentCode> = readers
+            .entry(
+                rustc_hash::FxBuildHasher.hash_one(holds),
+                |reader| reader.holds == holds,
+                |reader| rustc_hash::FxBuildHasher.hash_one(reader.holds),
+            )
+            .or_insert_with(|| Rc::new(TableReader { table, holds }))
+            .get()
+            .clone();
+        self.hold_layouts(subjects, &reader)
     }
-    readers[index].get_or_insert_with(make).clone()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -140,7 +142,7 @@ mod inherited_answer_tests {
 }
 
 /// A kind of cached proof. The table holds one reader per kind (`Holds::Proof`), which each subject it read names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub(crate) enum ProofKind {
     /// No prototype on the chain a recorded link names holds an array index.
@@ -172,11 +174,9 @@ const PROOF_KINDS: [ProofKind; 1] = [ProofKind::IndexFreeChain];
 #[derive(Default)]
 struct Table {
     proofs: Proofs,
-    /// The reader each proof kind holds, by kind, made at its first proof (`Dependencies::prove`).
-    proof_readers: Vec<Option<Rc<dyn DependentCode>>>,
-    /// The fact table whose entries a retirement clears, and the reader of each entry (`Holds::Fact`).
+    /// One stable reader per observed proof or fact. The dependency graph holds weak refs.
+    readers: hashbrown::HashTable<Rc<TableReader>>,
     fact_store: Option<FactStore>,
-    fact_readers: Vec<Option<Rc<dyn DependentCode>>>,
     /// Subjects a dead prototype released, for reuse.
     free: Vec<u32>,
     /// How many subjects have been given out; a subject is an owner of `space::LAYOUT`.
@@ -194,8 +194,7 @@ impl Drop for Table {
     /// Releases the readers the table made, so no retirement reaches the table being dropped, then retires
     /// every cell the table made, whose words return to the slab, and what held a layout.
     fn drop(&mut self) {
-        self.proof_readers.clear();
-        self.fact_readers.clear();
+        self.readers.clear();
         self.retire_cells().retire();
     }
 }
@@ -320,15 +319,9 @@ impl Dependencies {
     /// made while the code that reads it holds no reference into the table, as a layout
     /// change's retirement does (`Watch::retire`).
     pub(crate) fn prove(&self, kind: ProofKind, subjects: &[u32], proof: impl FnOnce(&mut Proofs)) {
-        // SAFETY: as `table`: no reference to the table is live across this call.
-        let table = unsafe { &mut *self.0.get() };
-        let reader = reader_at(&mut table.proof_readers, kind as usize, || {
-            table_reader(&self.0, Holds::Proof(kind))
-        });
-        if subjects
-            .iter()
-            .all(|subject| deps::subscribe(space::LAYOUT, *subject, &reader))
-        {
+        if self.hold_reader(Holds::Proof(kind), subjects) {
+            // SAFETY: the subscription is complete and no table reference is live.
+            let table = unsafe { &mut *self.0.get() };
             proof(&mut table.proofs);
         }
     }

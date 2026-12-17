@@ -1,20 +1,29 @@
 //! Restrict the open operand fixpoint to the region that can supply proofs.
-//! Guest execution still runs every setup row, including all call effects.
+//! Guest execution still runs every row, including setup and output effects.
 use super::{Blocks, Body, Demand};
 use crate::bytecode::Op;
 use crate::compile::liveness::RegisterSet;
 use crate::staged::meaning_facts::reads_operator_operands;
 
-/// A single entry into the demanded region, with no known input required.
+/// The first required PC and exclusive block limit. Keep original block
+/// numbers so the worklist, masks and induction all address the same facts.
 #[derive(Clone, Copy)]
-pub(super) struct Entry(u32);
+pub(super) struct Region {
+    pub(super) start_pc: u32,
+    pub(super) end_block: usize,
+}
 
-impl Entry {
-    pub(super) fn pc(self) -> u32 {
-        self.0
+impl Region {
+    fn discover(body: &Body<'_>) -> Option<Self> {
+        let last = body.code.iter().copied().rposition(reads_operator_operands)?;
+        let first_unused = body.blocks.block_of[last] + 1;
+        Some(Self {
+            start_pc: Self::entry(body).unwrap_or(0),
+            end_block: closed_prefix(&body.blocks, first_unused),
+        })
     }
 
-    fn discover(body: &Body<'_>) -> Option<Self> {
+    fn entry(body: &Body<'_>) -> Option<u32> {
         let Demand::ReactiveOperands(masks) = body.demand else {
             return None;
         };
@@ -40,7 +49,7 @@ impl Entry {
                 return None;
             }
         }
-        single_entry(&body.blocks, pc).then_some(Self(u32::try_from(pc).ok()?))
+        single_entry(&body.blocks, pc).then_some(u32::try_from(pc).ok()?)
     }
 }
 
@@ -57,8 +66,25 @@ fn single_entry(blocks: &Blocks, pc: usize) -> bool {
         && region.iter().flatten().all(|&to| to > entry)
 }
 
+/// A suffix with no operand readers may still supply the next iteration.
+/// At each cut, the least target of *all* suffix edges must stay on its
+/// side of the cut. This also admits loops entirely inside the suffix.
+fn closed_prefix(blocks: &Blocks, first_unused: usize) -> usize {
+    let mut end = blocks.targets.len();
+    let mut least = end;
+    for from in (first_unused..end).rev() {
+        for &to in &blocks.targets[from] {
+            least = least.min(to);
+        }
+        if least >= from {
+            end = from;
+        }
+    }
+    end
+}
+
 impl Body<'_> {
-    pub(in crate::staged) fn select_operand_entry(&mut self) {
-        self.operand_entry = Entry::discover(self);
+    pub(in crate::staged) fn select_operand_region(&mut self) {
+        self.operand_region = Region::discover(self);
     }
 }

@@ -79,13 +79,18 @@ impl Update {
     pub(super) fn is_store(op: Op) -> bool { matches!(op, Op::SetField | Op::SetThisFieldStrict) }
 
     pub(super) fn receiver_store(stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<(Site, super::Atom, Slot)> {
+        let (site, atom, src) = Self::receiver_target(stage, ins, row)?;
+        Some((site, atom, Store::value_at(stage, row, src)?))
+    }
+
+    fn receiver_target(stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<(Site, super::Atom, super::Register)> {
         let Effect::Field { base, atom, access: Access::Store(src) } = row.effect? else { return None };
         if stage.bare.is_some() {
             if ins.op() != Op::SetField || ins.register_b().index() != 0 { return None }
         } else if ins.op() != Op::SetThisFieldStrict { return None }
         let site = views::single(stage, base)?;
         Store::private_field(stage, site, atom)?;
-        Some((site, atom, Store::value_at(stage, row, src)?))
+        Some((site, atom, src))
     }
 
     fn store(stage: &Abstract, ins: WideInstruction, row: &Snapshot, element: Option<Element>, previous: Option<Self>) -> Option<Self> {
@@ -120,5 +125,173 @@ fn entry_check(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot
         }
     }
     if let Some(site) = views::single(stage, value) { return stage.plain_indexed_literal(site) }
-    (value.ty == super::super::Type::UNDEFINED || super::super::fresh::exact_int(value).is_some()).then_some(())
+    (value.ty.is_subtype(super::super::Type::NULLISH) || super::super::fresh::exact_int(value).is_some()).then_some(())
+}
+
+/// A conditional exit can be composed with itself only after proving its
+/// entry predicate and that the written value makes that predicate false.
+pub(super) enum Transfer {
+    Once(Update),
+    Initialize { write: Update, base: Slot, missing: super::super::Type },
+}
+
+impl Transfer {
+    pub(super) fn update(&self) -> &Update {
+        match self {
+            Self::Once(write) | Self::Initialize { write, .. } => write,
+        }
+    }
+
+    pub(super) fn initialized(&self, stage: &mut Abstract, fresh: &super::super::fresh::Fresh) -> Option<super::Atom> {
+        let Self::Initialize { write, base, missing } = self else { return None };
+        let (atom, _) = write.fields.single()?;
+        let super::super::fresh::Fresh::Literal(site, _) = fresh else { return None };
+        if *site != write.site { return None }
+        let seed = fresh.field(stage, *site, atom)?;
+        if !seed.ty.is_subtype(*missing) { return None }
+        if stage.typed_table(*site) && !stage.initially_absent(*base, *site, atom) { return None }
+        Some(atom)
+    }
+
+    /// An absence guard and the literal it installs form one transfer.
+    /// Leave the continuation to the consumer. It may read another field.
+    pub(super) fn prefix(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
+        ctx: super::DecodeContext<'_>) -> Option<(Self, usize)> {
+        use crate::staged::{Comparison, Operation};
+        use super::super::Type;
+        let &[read, branch, ..] = code else { return None };
+        if read.op() != Op::GetField || branch.op() != Op::JumpBinaryFalse { return None }
+        let (base, atom, dst) = InitialRead::receiver(stage, read, rows[0].as_ref()?)?;
+        let site = views::single(stage, base)?;
+        if dst.index() <= usize::from(stage.bare.is_some()) { return None }
+        let Operation::CompareJump { comparison, left, right, .. } =
+            Operation::<(), ()>::decode(branch, ctx)? else { return None };
+        let constant = if left.register_index() == Some(dst) { right }
+            else if right.register_index() == Some(dst) { left } else { return None };
+        let value = ctx.constant(usize::from(constant.constant_index()?))?.immediate()?;
+        let kind = crate::staged::compare::nullish_of(value)?;
+        let missing = match comparison {
+            Comparison::Equality { strict: false, negated: false } => Type::NULLISH,
+            Comparison::Equality { strict: true, negated: false }
+            | Comparison::ValueEquality { negated: false } => Type::language(kind),
+            _ => return None,
+        };
+        let join = branch.jump_target() as usize;
+        let mut child = None;
+        let mut installed = None;
+        for (pc, &ins) in code.get(..join)?.iter().enumerate().skip(2) {
+            let row = rows.get(pc)?.as_ref()?;
+            if ins.returns_from_frame() || ins.writes_current_this() || clobbers_receiver(stage, ins) { return None }
+            match (ins.op(), row.effect) {
+                (Op::LoadConst, None) => {}
+                (Op::MakeObjectLiteral, None) if child.is_none() => {
+                    let result = rows.get(pc + 1)?.as_ref()?.slots[ins.defined_register()?.index()];
+                    let at = views::single(stage, result)?;
+                    stage.plain_indexed_literal(at)?;
+                    child = Some(at);
+                }
+                (Op::SetField | Op::SetThisFieldStrict, _) if installed.is_none() => {
+                    let write = Update::store(stage, ins, row, None, None)?;
+                    let (key, value) = write.fields.single()?;
+                    if write.site != site || key != atom || views::single(stage, value)? != child? { return None }
+                    installed = Some(write);
+                }
+                _ => return None,
+            }
+        }
+        Some((Self::Initialize { write: installed?, base, missing }, join))
+    }
+
+    #[cold]
+    pub(super) fn conditional(stage: &Abstract, program: &ResidualProgram, body: &Solved,
+        code: &[WideInstruction], ctx: super::DecodeContext<'_>) -> Option<Self> {
+        Update::plain(program, body)?;
+        let (transfer, join) = Self::prefix(stage, code, &body.before, ctx)?;
+        for (pc, &ins) in code.iter().enumerate().skip(join) {
+            let row = body.before[pc].as_ref()?;
+            if ins.returns_from_frame() || ins.writes_current_this() || clobbers_receiver(stage, ins) { return None }
+            match (ins.op(), row.effect) {
+                (Op::LoadConst, None) => {}
+                (Op::Return, None) => return Some(transfer),
+                _ => return None,
+            }
+        }
+        None
+    }
+
+    /// A write to another own field can coexist with the initialization.
+    /// Keep the continuation intact, including every increment and return.
+    fn independent(&self, stage: &Abstract, quiet: &quiet::Quiet<'_>, code: &[WideInstruction],
+        body: &Solved, join: usize, method: super::Atom) -> Option<()> {
+        let site = self.update().site;
+        let (field, _) = self.update().fields.single()?;
+        let mut written = false;
+        for (pc, &ins) in code.iter().enumerate().skip(join) {
+            let row = body.before[pc].as_ref()?;
+            if ins.returns_from_frame() || ins.writes_current_this() || clobbers_receiver(stage, ins) { return None }
+            match (ins.op(), row.effect) {
+                (Op::GetField, _) => {
+                    let (base, atom, _) = InitialRead::receiver(stage, ins, row)?;
+                    if views::single(stage, base)? != site || atom == field { return None }
+                    Store::own_literal(stage, site, atom)?;
+                }
+                (Op::Binary, _) if quiet.admits(pc, ins, row) => {}
+                (Op::SetField | Op::SetThisFieldStrict, _) => {
+                    let (owner, atom, src) = Update::receiver_target(stage, ins, row)?;
+                    if owner != site || [field, method].contains(&atom) || !row.slots[src.index()].ty.is_int32() { return None }
+                    Store::own_literal(stage, site, atom)?;
+                    written = true;
+                }
+                (Op::LoadConst, None) => {}
+                (Op::Return, None) if written => return Some(()),
+                _ => return None,
+            }
+        }
+        None
+    }
+
+    /// First discharge a covered consumer, if any. Only an unobserved
+    /// initialization may disappear. Its temporaries must die at the join.
+    pub(super) fn discard(stage: &mut Abstract, program: &ResidualProgram, ctx: super::DecodeContext<'_>,
+        solution: &mut super::Solution, index: usize) -> Option<()> {
+        let body = solution.solved[index].as_ref()?;
+        let source = solution.bodies[body.source as usize].as_ref()?;
+        let code = &source.code;
+        let (transfer, join) = Self::prefix(stage, code, &body.before, ctx)?;
+        Update::plain(program, body)?;
+        let site = transfer.update().site;
+        let (producer, method) = body.entries.first()?.as_ref()?.stored.iter().find_map(|s| match *s {
+            super::Stored::CountedReceiver { site: at, producer, method, .. } if at == site => Some((producer, method)),
+            _ => None,
+        })?;
+        let atom = transfer.initialized(stage, solution.fresh[producer as usize].as_ref()?)?;
+        if code[..join].iter().flat_map(|ins| ins.written_registers())
+            .any(|reg| !source.dead_at(program, body.source, join, reg)) { return None }
+        let readers = &mut solution.readers;
+        if let Some((caller, load)) = readers.other_read(site, atom, (index, 0)) {
+            if caller == index || atom == method { return None }
+            transfer.independent(stage, &quiet::Quiet::live(ctx, &solution.proofs), code, body, join, method)?;
+            let caller_body = solution.solved[caller].as_mut()?;
+            let caller_source = solution.bodies[caller_body.source as usize].as_ref()?;
+            let pc = load + 1;
+            caller_source.code.get(pc)?;
+            let visit = caller_source.covered_visit(stage, ctx, &caller_body.before, pc)?;
+            let super::Stored::CountedReceiver { site: parent, producer: make, method: name, .. } = visit.origin else { return None };
+            if visit.id as usize != index || (parent, make, name) != (site, producer, method)
+                || visit.load != load || !program.function(caller_body.source as usize).handlers.is_empty()
+            { return None }
+            if stage.bare.is_none() { Store::own_literal(stage, site, method)?; }
+            let read = transfer.update().covered_read(stage, program, caller_source, caller_body,
+                visit.exit, load, visit.receiver)?;
+            if read.end() != pc { return None }
+            read.retire(readers, caller_body, caller);
+        }
+        if !readers.sole_read(site, atom, (index, 0)) { return None }
+        let body = solution.solved[index].as_mut()?;
+        readers.retire_lookup(stage, site, atom, (index, 0));
+        body.before[0].as_mut()?.effect = Some(Effect::Virtual);
+        body.before[1].as_mut()?.effect = Some(Effect::Branch(true));
+        body.before[2..join].fill_with(|| None);
+        Some(())
+    }
 }

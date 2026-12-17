@@ -1,12 +1,45 @@
 //! Propagate the staged rows' frames along the shared block graph.
-use super::{AbstractFrame, Edge, Flow};
+use super::{AbstractControl, AbstractFrame, Edge, Flow};
 use crate::dataflow::Dataflow;
+use crate::staged::abstract_frame::Join;
+use crate::staged::abstract_word::AbstractCond;
+
+impl Flow<'_> {
+    /// An operand-only view asks for a machine kind. If the test leaves
+    /// both edges possible with no numeric bound or type refinement, widen
+    /// growth at its next backedge directly. This never proves the kind:
+    /// the staged arithmetic must still preserve it over the widened input.
+    fn observe_test(
+        &mut self,
+        block: usize,
+        frame: &AbstractFrame,
+        control: Option<AbstractControl>,
+    ) {
+        if matches!(control, Some(AbstractControl::Branch(AbstractCond::Unknown)))
+            && frame.bounds.is_empty()
+            && frame.refinements.is_empty()
+            && let Some(headers) = self.open.as_mut().and_then(|open| open.unconstrained.as_mut())
+        {
+            headers.insert(block);
+        }
+    }
+
+    fn edge_join(&self, from: usize, target: usize) -> Join {
+        if target > from {
+            return Join::Forward;
+        }
+        match self.open.as_ref().and_then(|open| open.unconstrained.as_ref()) {
+            Some(headers) if headers.contains(target) => Join::UnconstrainedCycle,
+            _ => Join::Cycle,
+        }
+    }
+}
 
 impl Dataflow for Flow<'_> {
     type State = AbstractFrame;
 
     fn blocks(&self) -> usize {
-        self.blocks.ranges.len()
+        self.end_block
     }
     fn edges(&self, _block: usize) -> &[usize] {
         &self.outgoing.targets
@@ -17,11 +50,9 @@ impl Dataflow for Flow<'_> {
     fn join(&self, into: &mut AbstractFrame, incoming: &AbstractFrame) -> bool {
         into.join(&mut self.stage.borrow_mut(), incoming)
     }
-    /// The join of the frames reaching a block along `from`'s `index`th edge. An edge running back
-    /// (to a block at or before `from`) closes a cycle: once the join there has grown
-    /// `WIDENING_ROUNDS` times, every word that grows again widens, so each cycle settles in
-    /// finitely many rounds. A forward join only hulls, so a range a branch proved on each arm
-    /// survives where the arms meet.
+    /// Join only after the target has an input. An ordinary cycle waits
+    /// for repeated growth. A reactive test without constraints can widen
+    /// immediately. Forward joins always keep the bounds from both arms.
     fn join_edge_at(
         &self,
         from: usize,
@@ -38,12 +69,17 @@ impl Dataflow for Flow<'_> {
             }
             _ => None,
         };
-        into.join_round(&mut self.stage.borrow_mut(), &self.outgoing.frames[index], target <= from, live.as_ref())
-            || self.induction.changed(target)
+        into.join_round(
+            &mut self.stage.borrow_mut(),
+            &self.outgoing.frames[index],
+            self.edge_join(from, target),
+            live.as_ref(),
+        ) || self.induction.changed(target)
     }
     fn transfer(&mut self, block: usize, state: &AbstractFrame) -> AbstractFrame {
         let mut frame = state.clone();
         let control = self.run(block, &mut frame);
+        self.observe_test(block, &frame, control);
         self.send(block, state, &frame, control);
         frame
     }
@@ -66,6 +102,23 @@ pub(super) struct Outgoing {
 pub(super) struct Building(Outgoing);
 
 impl Outgoing {
+    /// Induction has seen both branch arms. Publish only demanded edges,
+    /// moving each frame with its target and preserving their order.
+    pub(super) fn restrict(&mut self, end: usize) {
+        let mut kept = 0;
+        for i in 0..self.targets.len() {
+            if self.targets[i] < end {
+                if kept != i {
+                    self.targets.swap(kept, i);
+                    self.frames.swap(kept, i);
+                }
+                kept += 1;
+            }
+        }
+        self.targets.truncate(kept);
+        self.frames.truncate(kept);
+    }
+
     pub(super) fn begin(mut self) -> Building {
         self.targets.clear();
         Building(self)

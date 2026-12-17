@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "tools/lib"))
 import board
 import aot_metrics
 import proc
+import tiers
 
 FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
@@ -22,21 +23,38 @@ CHILD_PATHS = ("vector_child_advance", "vector_child_skip", "vector_child_dead_l
 ADVANCING = ("vector_advance", "vector_push", "vector_payload", "vector_guard", "vector_bound", "vector_guards", *CHILD_PATHS)
 INDEXED = ("vector_index", "vector_slot", "vector_key", "vector_stored", "vector_child_write", *ADVANCING)
 SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), "vector_pair": 12, **dict.fromkeys(INDEXED, 7), **dict.fromkeys(ADVANCING, 9)}
-SIZE_READS = {"vector_size": 0, "vector_size_method": 0, "vector_size_update": 7, "vector_size_loop": 0, "vector_size_call": 0, "vector_size_store": 0, "vector_size_index": 0, "vector_size_readback": 0}
-LOOKUPS = {"vector_lookup": 2, "vector_lookup_index": 7, "vector_untouched": 1, "vector_allocator": 1, "vector_allocator_protected": 1, "vector_return": 1, "vector_literal": 1, **SIZE_READS}
-OBSERVED_WRITES = ("vector_first_write", "vector_bound_write", "vector_key_write")
+SIZE_READS = {"vector_size": 0, "vector_size_method": 0, "vector_size_update": 7, "vector_size_loop": 0, "vector_size_call": 0, "vector_size_store": 0, "vector_size_alloc": 0, "vector_size_child": 7, "vector_size_limit": 0, "vector_size_index": 0, "vector_size_readback": 0}
+LOOKUPS = {"vector_lookup": 2, "vector_lookup_index": 7, "vector_untouched": 1, "vector_allocator": 1, "vector_allocator_protected": 1, "vector_return": 1, "vector_literal": 1, "vector_first_alloc": 10, "vector_repeat_alloc": 10, **SIZE_READS}
+INITIALIZATIONS = ("vector_first_alloc", "vector_repeat_alloc")
+INDEX_VALUES = ("vector_key_write", "vector_argument_write", "vector_capacity_write", "vector_index_guard", "vector_nested_guard", "vector_dual_guard", "vector_cold_alloc")
+OBSERVED_WRITES = ("vector_loop_alloc", "vector_first_write", "vector_bound_write", *INDEX_VALUES)
 VECTORS = (*LOOKUPS, *OBSERVED_WRITES, "vector_own", "vector_storage", "vector_empty", *SCALE)
-TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", *VECTORS)
+TIMED = ("copy_fill", "first_fill", "copy_cell", "last_growth", "index_growth", "factory_growth", "counter_growth", "replace_storage", "initializer_read", "checked_growth", "xor", "guard", "field", "direct", "constant", "captured", "nested", *VECTORS)
 
 
 def cases(stem, full=True):
-    if stem == "vector_key_write":
+    if stem in ("first_fill", "copy_fill"):
+        return [((), "1\n"), (("run",), "1\n")]
+    if stem == "copy_cell":
+        return [((), "3\n"), (("run",), "5\n")]
+    if stem == "last_growth":
+        return [((), "11\n"), (("run",), "21\n")]
+    if stem in ("index_growth", "factory_growth", "counter_growth"):
+        return [((), "20\n"), (("run",), "40\n")]
+    if stem == "replace_storage":
+        return [((), "40\n"), (("run",), "24\n")]
+    if stem == "initializer_read":
+        return [((), "10\n"), (("run",), "11\n")]
+    if stem == "checked_growth":
+        return [((), "1280\n"), (("run",), "1536\n")]
+    if stem in INDEX_VALUES:
         return [(args, f"{int(n) & 255}\n") for args, n in cases("vector_storage", full)]
     if stem in OBSERVED_WRITES:
         return [(args, "7\n" if args else "0\n") for args, _ in cases("vector_storage", full)]
     if stem in LOOKUPS:
         offset = LOOKUPS[stem]
-        return [(args, f"{int(value) + offset}\n") for args, value in cases("vector_storage", full)]
+        return [(args, "0\n" if stem == "vector_size_child" and not args else f"{int(value) + offset}\n")
+                for args, value in cases("vector_storage", full)]
     if stem in SCALE:
         scale = SCALE[stem]
         return [(args, f"{scale * int(count)}\n") for args, count in cases("vector_storage", full)]
@@ -81,7 +99,7 @@ def check_image(source, report):
         allowed = allowed | {"quench_string_value_number"}
         if reachable_edges(report) != 1 or len(symbols) != 2:
             raise RuntimeError((source, "unexpected Wasm call graph"))
-    elif source.stem in CONTROLS or source.stem in ("nested", *VECTORS):
+    elif source.stem in CONTROLS or source.stem in ("copy_fill", "first_fill", "copy_cell", "last_growth", "index_growth", "factory_growth", "counter_growth", "replace_storage", "initializer_read", "checked_growth", "nested", *VECTORS):
         # A fresh receiver used only for its own scalar field needs no runtime storage.
         if source.stem in (*OBSERVED_WRITES, "vector_return", "vector_literal", *SIZE_READS):
             # A record crossing the constructor's return may need a home.
@@ -217,13 +235,13 @@ def verify_nested(q, work, images):
             checked([image, *args], f"{9 * n * (n - 1) // 2}\n")
 
 
-def verify_elision(q, work, lang, stem):
+def verify_elision(q, work, lang, stem, variants):
     """Compile at one path so embedded filenames cannot change the image."""
     directory = work / f"elision-{lang}"
     directory.mkdir()
     source = directory / f"{stem}.{lang}"
     hashes = {}
-    for variant in CHILD_PATHS[:CHILD_PATHS.index(stem) + 1]:
+    for variant in variants:
         source.write_bytes((FIXTURES / f"{variant}.{lang}").read_bytes())
         image = directory / variant
         seconds, reason = build(q, stem, lang, image, directory)
@@ -240,7 +258,9 @@ def verify_vector(q, work, images, stem):
         if lang not in images:
             continue
         if stem in CHILD_PATHS[2:]:
-            verify_elision(q, work, lang, stem)
+            verify_elision(q, work, lang, stem, CHILD_PATHS[:CHILD_PATHS.index(stem) + 1])
+        elif stem in INITIALIZATIONS[1:]:
+            verify_elision(q, work, lang, stem, INITIALIZATIONS)
         name = f"{stem}.{lang}"
         source = (FIXTURES / name).read_text()
         if stem in OBSERVED_WRITES:
@@ -248,7 +268,9 @@ def verify_vector(q, work, images, stem):
             directory.mkdir()
             changed = source.replace("] = 7", "] = 13")
             changed = changed.replace("last_idx: 1", "last_idx: 3").replace("last_idx = 1", "last_idx = 3")
-            if stem == "vector_first_write":
+            if stem == "vector_loop_alloc":
+                changed = source.replace("n: 7", "n: 13").replace("n = 7", "n = 13")
+            elif stem == "vector_first_write":
                 changed = changed.replace("storage[1]", "storage[3]")
             else:
                 # Keep the first key aligned with the inclusive loop start.
@@ -259,7 +281,7 @@ def verify_vector(q, work, images, stem):
             if seconds is None:
                 raise RuntimeError((image, reason))
             for args, expected in cases(stem):
-                if stem != "vector_key_write":
+                if stem not in INDEX_VALUES:
                     expected = "13\n" if args else "0\n"
                 checked([image, *args], expected)
             continue
@@ -280,7 +302,10 @@ def verify_vector(q, work, images, stem):
             directory = work / f"{stem}-{lang}-{case}"
             directory.mkdir()
             padding = f"{local} pad = 2;\n" if case == "shift" else ""
-            if stem in ("vector_untouched", "vector_allocator", "vector_allocator_protected", "vector_return", "vector_literal", *SIZE_READS):
+            if stem in INITIALIZATIONS:
+                key = "n: " if lang == "js" else "n = "
+                text = padding + source.replace(key + "10}", key + str(LOOKUPS[stem] + seed) + "}")
+            elif stem in ("vector_untouched", "vector_allocator", "vector_allocator_protected", "vector_return", "vector_literal", *SIZE_READS):
                 prefix = "first_idx: " if stem in ("vector_literal", *SIZE_READS) and lang == "js" else "first_idx = "
                 first = 1 - seed if stem in SIZE_READS else 1 + seed
                 text = padding + source.replace(prefix + "1", f"{prefix}{first}")
@@ -322,7 +347,8 @@ def verify_vector(q, work, images, stem):
             if seconds is None:
                 raise RuntimeError((image, reason))
             for args, count in cases(stem):
-                checked([image, *args], f"{seed + own * int(count)}\n")
+                value = 0 if stem == "vector_size_child" and not args else seed + own * int(count)
+                checked([image, *args], f"{value}\n")
 
 
 def verify(q, stem, images, work, full, modes):
@@ -337,8 +363,12 @@ def verify(q, stem, images, work, full, modes):
                 if seconds is None:
                     raise RuntimeError((image, "short image refused", reason))
     failures = []
+    module = work / f"{stem}.wasm"
     for (args, expected), (_, oracle) in zip(cases(stem), cases(stem, full), strict=True):
         checked([images["cpp"], *args], expected)
+        if module.exists():
+            for mode in modes:
+                checked([*tiers.guest_command(q, mode, module, "reduce"), *scalar_args(args)], expected)
         if "wasm" in images:
             checked([images["wasm"], *scalar_args(args)], expected)
         if not full:
@@ -347,7 +377,7 @@ def verify(q, stem, images, work, full, modes):
             source = FIXTURES / f"{stem}.{lang}" if full else work / f"{stem}.{lang}"
             for mode in modes:
                 try:
-                    checked([q, mode, source, *args], oracle)
+                    checked([*tiers.guest_command(q, mode, source), *args], oracle)
                 except RuntimeError as error:
                     failures.append(str(error))
                     print("runtime failed", error, file=sys.stderr)
@@ -380,7 +410,7 @@ def verify_control(q, work, stem, expected_pair, modes):
             expected = f"{score}\n"
             if lang != "cpp":
                 for mode in modes:
-                    checked([q, mode, source, *args], expected)
+                    checked([*tiers.guest_command(q, mode, source), *args], expected)
             if seconds is not None:
                 checked([image, *args], expected)
         if seconds is None:
@@ -496,12 +526,16 @@ def main():
     mode.add_argument("--full-runtime", action="store_true", help="also use two million iterations in all runtime modes")
     parser.add_argument("--baseline", type=Path, help="samples.json from the previous binary")
     parser.add_argument("--primitive", choices=TIMED, help="measure one reduction in isolation")
-    parser.add_argument("--wasm", type=Path, help="binary assembled from the selected lookup primitive's .wat")
+    parser.add_argument("--wasm", type=Path, help="binary assembled from the selected scalar primitive's .wat")
     args = parser.parse_args()
-    if args.wasm and args.primitive not in (*LOOKUPS, *OBSERVED_WRITES):
-        parser.error("--wasm requires a scalar lookup --primitive")
+    if args.wasm and args.primitive not in ("copy_fill", "first_fill", "copy_cell", "last_growth", "index_growth", "factory_growth", "counter_growth", "replace_storage", "initializer_read", "checked_growth", *LOOKUPS, *OBSERVED_WRITES):
+        parser.error("--wasm requires a scalar --primitive")
     modes = () if args.aot_only else MODES
     baseline = json.loads(args.baseline.read_text()) if args.baseline else None
+    image = board.BenchmarkImage(args.quench)
+    image.require_combined_cli(no_jit=True)
+    q = Path(image.path)
+    cli = {"path": image.path, "sha256": image.sha256}
     args.work.mkdir(parents=True)
     # Generated .js twins inherit the same module semantics as their originals.
     module_type = json.loads((ROOT / "package.json").read_text())["type"]
@@ -509,12 +543,15 @@ def main():
     proc.launcher(args.work)
     results = {}
     for stem in ((args.primitive,) if args.primitive else TIMED):
-        results[stem] = measure(args.quench.resolve(), stem, args.work, args.full_runtime or args.aot_only, modes, args.wasm)
+        results[stem] = measure(q, stem, args.work, args.full_runtime or args.aot_only, modes, args.wasm)
+        image.check()
+        results[stem]["quench"] = cli
         if baseline and stem in baseline:
             print(compare(stem, baseline[stem], results[stem]))
         (args.work / "samples.json").write_text(json.dumps(results, indent=2))
-    controls = [] if args.primitive else [verify_control(args.quench.resolve(), args.work, stem, scores, modes)
+    controls = [] if args.primitive else [verify_control(q, args.work, stem, scores, modes)
                 for stem, scores in CONTROLS.items()]
+    image.check()
     return int(not all(controls) or not all(map(passes, results.values())))
 
 

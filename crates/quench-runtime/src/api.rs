@@ -73,6 +73,23 @@ impl<'a> ExecutionRequest<'a> {
 }
 
 impl Engine {
+    /// Compiles and validates an application entry, retaining first-call chunks for scripts.
+    pub fn compile_entry(
+        request: ExecutionRequest<'_>,
+    ) -> Result<ResidualProgram, Vec<Diagnostic>> {
+        if !crate::DYNAMIC_EXECUTION_ENABLED {
+            return Err(vec![Diagnostic::unsupported(
+                request.name,
+                "native guest code required: entry source compilation is unavailable",
+            )]);
+        }
+        let mut program = Engine::compile_with_script(request, Engine::specialize_entry_script)?;
+        if program.validate().is_ok() {
+            program.validated.establish();
+        }
+        Ok(program)
+    }
+
     /// Compile a source unit through the single OXC-to-residual boundary.
     pub fn compile(request: ExecutionRequest<'_>) -> Result<ResidualProgram, Vec<Diagnostic>> {
         Self::compile_with_script(request, Self::specialize)
@@ -375,17 +392,7 @@ impl<H: Host> Runtime<H> {
         &mut self,
         request: ExecutionRequest<'_>,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
-        if !crate::DYNAMIC_EXECUTION_ENABLED {
-            return Err(vec![Diagnostic::unsupported(
-                request.name,
-                "native guest code required: entry source compilation is unavailable",
-            )]);
-        }
-        let mut program = Engine::compile_with_script(request, Engine::specialize_entry_script)?;
-        if program.validate().is_ok() {
-            program.validated.establish();
-        }
-        Ok(program)
+        Engine::compile_entry(request)
     }
 
     /// Execute the entry while leaving VM jobs queued for the embedder's

@@ -312,7 +312,10 @@ fn nullish_or_false_checks_the_whole_word_when_the_low_word_is_zero() {
     let mut stage = crate::staged::Concrete::new();
     let falsy = [Value::NULL, Value::UNDEFINED, Value::DELETED, Value::FALSE].map(Value::to_bits);
     for upper in 0..=u16::MAX {
-        for payload in [0, 1, u64::from(u32::MAX), 1 << 32, 1 << 47] {
+        for payload in [0, u64::from(u32::MAX)]
+            .into_iter()
+            .chain((0..48).map(|bit| 1u64 << bit))
+        {
             let bits = (u64::from(upper) << 48) | payload;
             assert_eq!(
                 crate::staged::value::nullish_or_false_truthy(&mut stage, bits),

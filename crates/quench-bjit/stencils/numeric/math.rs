@@ -1,11 +1,11 @@
 //! The Number's remainder, Math and integer rows: `%`, the Math functions of one Number, `Math.min` and `Math.max`,
-//! `Math.imul`, `Math.clz32`, `switch`'s case slot, and the unary `!` and `-`.
+//! `Math.imul`, `Math.clz32`, `switch`'s case slot, and unary `-`.
 
 use std::marker::PhantomData;
 use super::*;
 use crate::stage::bound_stage;
-use crate::staged::call_native::{MathCall, NumberNative, step_number_native_of};
-use crate::staged::math::FloatUnary;
+use crate::staged::math::{FloatUnary, count_leading_zeros};
+use crate::staged::NumericStage;
 use crate::staged::numeric::{
     ExtremeOperation, ImulOperation, IntCaseOperation, MathOperation, RemainderOperation,
     UnaryOperation,
@@ -115,27 +115,25 @@ pub(super) fn math_row<const K: u8>(mut frame: Places) -> Out {
     finish(frame, done)
 }
 
-/// `Math.clz32` of the first operand: the staged Math native `LeadingZeros` (`step_number_native_of`), the one body the
-/// interpreter's native runs (ToUint32, then the leading zeros of its low 32 bits). Its boxed int answer is written to the
-/// destination; a word the native does not take leaves with nothing written.
+/// ToUint32 and ToInt32 have the same low bits. The frame already knows
+/// which operands are unboxed, so only tagged places need a Number guard.
 #[inline(always)]
 pub(super) fn leading_zeros_row(mut frame: Places) -> Out {
     let mut stage = bound_stage(&frame.s, 0);
-    let word = frame.read(&mut stage, LEFT);
-    let answer = step_number_native_of(
-        &mut stage,
-        NumberNative::Math(MathCall::LeadingZeros),
-        &[word],
-        (),
-    );
-    let done = match answer {
-        Some(value) => {
-            frame.write(&mut stage, DEST, value, Rep::Tagged);
-            true
-        }
-        None => false,
+    let bits = if frame.fact(LEFT) == Rep::Int32 {
+        frame.read(&mut stage, LEFT)
+    } else {
+        let Some(number) = frame.number_operand(&mut stage, Operand::register(LEFT), ()) else {
+            return Out::Exit(frame.s);
+        };
+        let Some(bits) = stage.to_int32(number.word(), ()) else {
+            return Out::Exit(frame.s);
+        };
+        bits
     };
-    finish(frame, done)
+    let count = count_leading_zeros(&mut stage, bits);
+    frame.write(&mut stage, DEST, count, Rep::Int32);
+    finish(frame, true)
 }
 
 /// `switch`'s case slot (`NumberOperation::IntCase`): the minimum is the second operand's immediate (hole 2), the maximum hole 3
@@ -159,7 +157,7 @@ pub(super) fn int_case_row(mut frame: Places) -> Out {
 /// The Number negation of the first operand, through doubles (`-0` is a double, which an int32
 /// zero negates to): the staged `NumberOperation::Unary`.
 #[inline(always)]
-fn neg_row(mut frame: Places) -> Out {
+pub(super) fn neg_row(mut frame: Places) -> Out {
     let operation = NumberOperation::Unary(UnaryOperation {
         destination: DEST,
         source: Operand::register(LEFT),
@@ -168,14 +166,4 @@ fn neg_row(mut frame: Places) -> Out {
     });
     let done = number_step(&mut frame, operation, PhantomData::<numeric::kind::Unary_>).is_some();
     finish(frame, done)
-}
-
-/// The unary rows: logical and Number negation.
-#[inline(always)]
-pub(super) fn unary_row<const K: u8>(frame: Places) -> Out {
-    dispatch_static! { K,
-        NOT => not_row(frame, TruthRule::Coercive),
-        NOT_NF => not_row(frame, TruthRule::NullishOrFalse),
-        _ => neg_row(frame),
-    }
 }

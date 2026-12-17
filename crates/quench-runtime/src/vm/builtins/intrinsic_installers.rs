@@ -78,12 +78,12 @@ impl Vm {
         let Some(key) = self.well_known_symbols.get(symbol) else {
             return Ok(false);
         };
-        self.set_symbol_property(object, key, value)?;
-        self.set_property_attributes(
+        self.set_key_with_attributes(
             object,
             PropertyKey::symbol(key),
+            value,
             PropertyAttributes::READ_ONLY,
-        );
+        )?;
         Ok(true)
     }
 
@@ -126,8 +126,8 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
-        let reflect = self.object();
-        self.install_native_rows(program, reflect, super::super::native_rows::Holder::Reflect)?;
+        let parent = self.realm_object_prototype(self.realm.globals);
+        let reflect = self.new_method_object(parent, Holder::Reflect, None)?;
         self.install_builtin_to_string_tag(reflect, "Reflect")?;
         self.seal_initialized_intrinsic(reflect);
         self.global(program, crate::vm::native_rows::Holder::Reflect.global_name(), reflect)
@@ -164,6 +164,15 @@ impl Vm {
         Ok(())
     }
 
+    pub(in crate::vm) fn set_frozen_prototype(
+        &mut self,
+        constructor: Value,
+        prototype: Value,
+    ) -> Result<(), JsError> {
+        let atom = self.prototype_atom();
+        self.set_property_with_attributes(constructor, atom, prototype, PropertyAttributes::FROZEN)
+    }
+
     /// Links a builtin constructor to its prototype: the constructor's `prototype` slot becomes
     /// the frozen `prototype`, and the prototype's `constructor` is the constructor.
     pub fn link_frozen_constructor(
@@ -171,13 +180,7 @@ impl Vm {
         constructor: Value,
         prototype: Value,
     ) -> Result<(), JsError> {
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
+        self.set_frozen_prototype(constructor, prototype)?;
         self.set_builtin_value_named(prototype, "constructor", constructor)
     }
 
@@ -216,6 +219,34 @@ impl Vm {
         self.heap.object_mutation(thrower).expect("ThrowTypeError is a function object").set_integrity(Integrity::Extensible(false));
         self.set_builtin_value_named(global, INTRINSIC_KEY, thrower)?;
         Ok(thrower)
+    }
+
+    /// A new ordinary object has no previous values or observers. The
+    /// catalog proves disjoint, non-index names at compile time. Shared
+    /// functions remain rooted by the native table throughout construction.
+    pub(in crate::vm) fn new_method_object(
+        &mut self,
+        parent: Value,
+        holder: Holder,
+        leading_constructor: Option<Value>,
+    ) -> Result<Value, JsError> {
+        let rows = holder.rows();
+        let mut shape = Self::empty_object(parent).shape();
+        let mut values = Vec::with_capacity(rows.len() + usize::from(leading_constructor.is_some()));
+        let attributes = DataAttributes::of(PropertyAttributes::BUILTIN)
+            .expect("builtin methods are data properties");
+        let mut append = |vm: &mut Self, atom, value| {
+            shape = vm.transition_data_property_shape(shape, PropertyKey::string(atom), attributes);
+            values.push(value);
+        };
+        if let Some(constructor) = leading_constructor {
+            append(self, self.atom.runtime.constructor, constructor);
+        }
+        for row in rows {
+            let (key, value) = self.prepare_native_method(row.name, row.native, None)?;
+            append(self, key, value);
+        }
+        Ok(self.heap.alloc_object_with_properties(parent, shape, &values))
     }
 
     /// Shared methods, private methods and methods capturing their realm

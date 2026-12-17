@@ -112,17 +112,17 @@ impl Projection {
 }
 
 #[cold]
-pub(super) fn fold(stage: &Abstract, program: &ResidualProgram, solution: &mut Solution) {
+pub(super) fn fold(stage: &Abstract, program: &ResidualProgram, context: super::DecodeContext<'_>, solution: &mut Solution) {
     for (index, body) in solution.solved.iter_mut().enumerate() {
         let Some(body) = body else { continue };
         let Some(source) = &solution.bodies[body.source as usize] else { continue };
         initial_reads(stage, program, source, body, index, &mut solution.readers, &solution.fresh);
-        stored_reads(stage, program, source, body, index, &mut solution.readers);
+        stored_reads(stage, program, context, source, body, index, &mut solution.readers);
     }
 }
 
 fn stored_reads(
-    stage: &Abstract, program: &ResidualProgram, source: &Body<'_>, body: &mut Solved,
+    stage: &Abstract, program: &ResidualProgram, context: super::DecodeContext<'_>, source: &Body<'_>, body: &mut Solved,
     index: usize, readers: &mut Readers,
 ) {
     let mut reaching = super::Reaching::new(0);
@@ -138,7 +138,7 @@ fn stored_reads(
         if !matches!(ins.op(), Op::GetField | Op::GetIndex) { continue }
         let pair = (program, source);
         let at = (index, pc);
-        if let Some(proof) = stored {
+        if let Some(proof) = stored.or_else(|| source.filled_element(stage, context, &body.before, pc)) {
             proof.replace(stage, readers, pair, body, at);
         } else if ins.op() == Op::GetField {
             literal_read(stage, readers, pair, body, at);
@@ -150,8 +150,22 @@ impl super::reaching::Forward {
     fn replace(self, stage: &Abstract, readers: &mut Readers, pair: (&ResidualProgram, &Body<'_>),
         body: &mut Solved, at: (usize, usize)) -> Option<()> {
         let (program, source) = pair;
-        let store = self.store;
-        if let Some(path) = self.path {
+        let (store, path) = match self {
+            Self::Stored { store, path, .. } => (store, path),
+            Self::Indexed { site, write, value, effect, .. } => {
+                use crate::staged::abstract_objects::ELEMENTS;
+                let effect = effect?;
+                let row = body.before[at.1].as_mut()?;
+                if let Effect::Alias(src) = effect { row.slots[src.index()] = value; }
+                row.effect = Some(effect);
+                readers.retire_read(site, ELEMENTS, at);
+                if readers.observers(site, ELEMENTS).next().is_none() {
+                    body.before[write].as_mut()?.effect = Some(Effect::Virtual);
+                }
+                return Some(())
+            }
+        };
+        if let Some(path) = path {
             if !stage.typed_table(store.site) && body.exits.abrupt.is_some() { return None }
             let edits = path.retire(program, source, body, at.1)?;
             store.forward(stage, readers, pair, body, at)?;

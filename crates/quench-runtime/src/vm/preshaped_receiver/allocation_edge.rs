@@ -101,8 +101,6 @@ impl Vm {
     /// Forgets every allocation edge: a collection may renumber the shapes and free the
     /// prototypes their headers name.
     pub(super) fn forget_receiver_edges(&mut self) {
-        for edge in &mut self.call.receiver_edges {
-            *edge = None;
-        }
+        self.call.receiver_edges.clear();
     }
 }

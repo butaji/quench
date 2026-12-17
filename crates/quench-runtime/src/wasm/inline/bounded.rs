@@ -52,6 +52,11 @@ impl<'a> Stream<'a> {
                         }
                         self.pending.clear();
                     } else if matches!(op, End)
+                        && let Some(limit) = UnitLimit::prove(&self.pending)
+                    {
+                        limit.emit(sink)?;
+                        self.pending.clear();
+                    } else if matches!(op, End)
                         && let Some(update) = Countdown::prove(&self.pending, memories)
                     {
                         update.emit(sink, None)?;
@@ -136,25 +141,53 @@ impl Counter {
         // A back edge can discard extra operands. Repeating the body without
         // that edge is sound only if it leaves the operand stack unchanged.
         let mut depth = 0usize;
+        // An inlined scalar helper wraps its result in a block. Keep the
+        // stack height at each entry so nested bodies cannot consume it.
+        enum Scope { Guard, Result(usize) }
+        let mut scopes = smallvec::SmallVec::<[Scope; 4]>::new();
         for op in body {
             let (take, give) = match op {
+                // Both arms must begin and end with an empty stack.
+                // No branch can skip the latch or change the counter.
+                If { blockty: BlockType::Empty } if depth == 1 => {
+                    scopes.push(Scope::Guard);
+                    (1, 0)
+                }
+                Else if matches!(scopes.last(), Some(Scope::Guard)) && depth == 0 => (0, 0),
+                Block { blockty: BlockType::Type(wasmparser::ValType::I32) } => {
+                    scopes.push(Scope::Result(depth));
+                    (0, 0)
+                }
+                End => match scopes.pop()? {
+                    Scope::Guard if depth == 0 => (0, 0),
+                    Scope::Result(base) if depth == base + 1 => (0, 0),
+                    _ => return None,
+                },
+                // Replay memory rows in order. A load replaces the address
+                // with its value, and its bounds trap precedes the store.
+                I32Load { .. } => (1, 1),
+                I32Store { .. } => (2, 0),
                 LocalGet { .. } | I32Const { .. } => (0, 1),
                 LocalSet { local_index } if *local_index != self.local => (1, 0),
                 LocalTee { local_index } if *local_index != self.local => (1, 1),
                 _ if I32BinaryOperator::from_wasm(op).is_some() => (2, 1),
                 _ => return None,
             };
-            depth = depth.checked_sub(take)? + give;
+            depth = depth.checked_sub(take)?;
+            if let Some(Scope::Result(base)) = scopes.last() && depth < *base {
+                return None;
+            }
+            depth += give;
         }
-        if depth != 0 {
+        if depth != 0 || !scopes.is_empty() {
             return None;
         }
         // Preserve the final counter for later readers. Evaluate with the
         // interpreter's own wrapping, signedness and trap rules. Never expand
-        // beyond the bounded window, even for a finite loop.
+        // beyond the same operator budget as an inlined leaf.
         let rows = &ops[5..ops.len() - 2];
         let mut value = self.start;
-        for times in 0..=WINDOW / rows.len() {
+        for times in 0..=super::INTERPRETED_LEAF_OPERATORS / rows.len() {
             if guard.evaluate(value, *bound).ok()? != 0 {
                 return Some(Repeat { rows, times });
             }
@@ -164,14 +197,133 @@ impl Counter {
     }
 }
 
-/// One invariant, unshared i32 cell and a counter decreasing to zero.
-/// Both arithmetic operations are modulo 2^32, so the unsigned initial
-/// counter is the trip count, including when its sign bit is set.
+/// A unit step toward an invariant endpoint cannot wrap before it
+/// reaches equality. With no other loop effects, only the final local
+/// is observable. Preserve the entry test for a zero-trip loop.
+struct UnitLimit<'s, 'a> {
+    comparison: &'s [Operator<'a>],
+    counter: u32,
+}
+
+impl<'s, 'a> UnitLimit<'s, 'a> {
+    fn prove(rows: &'s [Operator<'a>]) -> Option<Self> {
+        use Operator::*;
+        let [
+            Loop {
+                blockty: BlockType::Empty,
+            },
+            LocalGet {
+                local_index: counter,
+            },
+            LocalGet { .. } | I32Const { .. },
+            guard,
+            BrIf { relative_depth: 1 },
+            LocalGet { local_index: read },
+            I32Const { value: 1 },
+            step,
+            LocalSet { local_index: write },
+            Br { relative_depth: 0 },
+            End,
+        ] = rows
+        else {
+            return None;
+        };
+        if counter != read || read != write {
+            return None;
+        }
+        match (guard, step) {
+            (I32GeU | I32GeS, I32Add) | (I32LeU | I32LeS, I32Sub) => {}
+            _ => return None,
+        }
+        Some(Self {
+            comparison: &rows[1..4],
+            counter: *counter,
+        })
+    }
+
+    fn emit(self, sink: &mut Sink<'_, 'a>) -> Result<(), Diagnostic> {
+        for op in self.comparison {
+            sink(op.clone())?;
+        }
+        sink(Operator::BrIf { relative_depth: 0 })?;
+        sink(self.comparison[1].clone())?;
+        sink(Operator::LocalSet {
+            local_index: self.counter,
+        })
+    }
+}
+
+/// A finite countdown composes either invariant effects or a modular sum.
 struct Countdown<'s, 'a> {
     counter: u32,
     binding: &'s [Operator<'a>],
-    operands: &'s [Operator<'a>],
-    update: &'s [Operator<'a>],
+    body: Transfer<'s, 'a>,
+}
+
+enum Transfer<'s, 'a> {
+    Once(&'s [Operator<'a>]),
+    Sum { ceiling: Option<Ceiling<'s, 'a>>, operands: &'s [Operator<'a>], update: &'s [Operator<'a>] },
+}
+
+/// An unsigned inclusive ceiling on a word read from the copied receiver.
+struct Ceiling<'s, 'a> {
+    index: &'s [Operator<'a>],
+    limit: &'s [Operator<'a>],
+}
+
+impl<'s, 'a> Ceiling<'s, 'a> {
+    fn split(rows: &'s [Operator<'a>], base: u32) -> Option<(Self, &'s [Operator<'a>])> {
+        use Operator::*;
+        let [LocalGet { local_index }, I32Load { .. }, rhs @ ..] = rows else { return None };
+        if *local_index != base { return None }
+        let n = match rhs {
+            [I32Const { .. }, ..] => 1,
+            [LocalGet { local_index }, I32Load { .. }, ..] if *local_index == base => 2,
+            _ => return None,
+        };
+        let (limit, tail) = rhs.split_at(n);
+        let [I32GtU, If { blockty: BlockType::Empty }, Br { relative_depth: 1 }, End, rest @ ..] = tail
+            else { return None };
+        Some((Self { index: &rows[..2], limit }, rest))
+    }
+
+    fn tests(&self, key: &wasmparser::MemArg) -> bool {
+        matches!(self.index[1], Operator::I32Load { memarg }
+            if memarg.memory == key.memory && memarg.offset == key.offset)
+    }
+
+    // Enter the update only for a nonempty prefix. Compare count - 1
+    // to the remaining distance so a full address range never overflows.
+    // At UINT_MAX even a wrapped index still satisfies the guard.
+    fn enter(&self, sink: &mut Sink<'_, 'a>, counter: u32) -> Result<(), Diagnostic> {
+        use Operator::*;
+        let replay = |sink: &mut Sink<'_, 'a>, rows: &[Operator<'a>]| {
+            rows.iter().try_for_each(|op| sink(op.clone()))
+        };
+        replay(sink, self.index)?;
+        replay(sink, self.limit)?;
+        sink(I32LeU)?;
+        sink(If { blockty: BlockType::Empty })?;
+        replay(sink, self.limit)?;
+        sink(I32Const { value: -1 })?;
+        sink(I32Ne)?;
+        sink(LocalGet { local_index: counter })?;
+        sink(I32Const { value: 1 })?;
+        sink(I32Sub)?;
+        replay(sink, self.limit)?;
+        replay(sink, self.index)?;
+        sink(I32Sub)?;
+        sink(I32GtU)?;
+        sink(I32And)?;
+        sink(If { blockty: BlockType::Empty })?;
+        replay(sink, self.limit)?;
+        replay(sink, self.index)?;
+        sink(I32Sub)?;
+        sink(I32Const { value: 1 })?;
+        sink(I32Add)?;
+        sink(LocalSet { local_index: counter })?;
+        sink(End)
+    }
 }
 
 impl<'s, 'a> Countdown<'s, 'a> {
@@ -215,6 +367,39 @@ impl<'s, 'a> Countdown<'s, 'a> {
             }
             _ => (&body[..0], body),
         };
+        if counter != read || counter != write { return None }
+        let invariant = |op: &Operator<'_>| {
+            matches!(op, I32Const { .. })
+                || matches!(op, LocalGet { local_index } if local_index != counter)
+        };
+        // An invariant store sequence is idempotent even when its writes
+        // overlap. A guard either skips that sequence or repeats identical
+        // bytes. When composed with a sum, every access must also be
+        // disjoint from the evolving word. Keep the first visit intact
+        // so that traps and the order of writes remain observable.
+        let independent = |prefix: &[Operator<'_>], sum: Option<(u32, u32, u64)>| -> Option<()> {
+            let permits = |addr: &Operator<'_>, arg: &wasmparser::MemArg| {
+                invariant(addr) && memories.get(arg.memory as usize).is_some_and(|m| !m.ty.shared)
+                    && sum.is_none_or(|(base, memory, offset)| {
+                        matches!(addr, LocalGet { local_index } if *local_index == base)
+                            && arg.memory == memory && arg.offset.abs_diff(offset) >= 4
+                    })
+            };
+            let stores = match prefix {
+                [addr, I32Load { memarg }, I32Eqz, If { blockty: BlockType::Empty }, body @ .., End]
+                    if permits(addr, memarg) && !body.is_empty() => body,
+                _ if sum.is_some() => prefix,
+                _ => return None,
+            };
+            for write in stores.chunks(3) {
+                let [addr, value, I32Store { memarg }] = write else { return None };
+                if !permits(addr, memarg) || !invariant(value) { return None }
+            }
+            Some(())
+        };
+        if independent(rows, None).is_some() {
+            return Some(Self { counter: *counter, binding, body: Transfer::Once(rows) });
+        }
         let (writes, recurrence) = rows.split_at(rows.len().checked_sub(6)?);
         let [
             LocalGet { local_index: dst },
@@ -227,9 +412,7 @@ impl<'s, 'a> Countdown<'s, 'a> {
         else {
             return None;
         };
-        if counter != read
-            || counter != write
-            || src != dst
+        if src != dst
             || src == counter
             || load.memory != store.memory
             || load.offset != store.offset
@@ -237,33 +420,25 @@ impl<'s, 'a> Countdown<'s, 'a> {
         {
             return None;
         }
-        let invariant = |op: &Operator<'_>| {
-            matches!(op, I32Const { .. })
-                || matches!(op, LocalGet { local_index } if local_index != counter)
-        };
         if !invariant(delta) {
             return None;
         }
-        // An ordered sequence of invariant writes is idempotent, even if
-        // they overlap each other. Only the recurrence reads memory. Prove
-        // disjoint byte ranges using the common base (offsets never wrap).
-        for write in writes.chunks(3) {
-            let [LocalGet { local_index }, value, I32Store { memarg }] = write else {
-                return None;
-            };
-            if local_index != src
-                || !invariant(value)
-                || memarg.memory != load.memory
-                || memarg.offset.abs_diff(load.offset) < 4
-            {
-                return None;
-            }
-        }
+        let (ceiling, operands) = if let Some((guard, [])) = Ceiling::split(writes, *src) {
+            // Br 1 must exit the copied leaf. A store cannot modify the bound.
+            if binding.is_empty() || !guard.tests(load) || !matches!(delta, I32Const { value: 1 })
+                || !matches!(recurrence[4], I32Add)
+                || matches!(guard.limit.last()?, I32Load { memarg }
+                    if memarg.memory != load.memory || memarg.offset.abs_diff(load.offset) < 4)
+            { return None }
+            (Some(guard), &recurrence[..4])
+        } else {
+            independent(writes, Some((*src, load.memory, load.offset)))?;
+            (None, &rows[..rows.len() - 2])
+        };
         Some(Self {
             counter: *counter,
             binding,
-            operands: &rows[..rows.len() - 2],
-            update: &recurrence[4..],
+            body: Transfer::Sum { ceiling, operands, update: &recurrence[4..] },
         })
     }
 
@@ -283,13 +458,16 @@ impl<'s, 'a> Countdown<'s, 'a> {
         if let Some(span) = span {
             span.check(sink, count.clone())?;
         }
-        for row in self.operands {
-            sink(row.clone())?;
-        }
-        sink(count)?;
-        sink(I32Mul)?;
-        for row in self.update {
-            sink(row.clone())?;
+        match self.body {
+            Transfer::Once(rows) => for row in rows { sink(row.clone())?; },
+            Transfer::Sum { ceiling, operands, update } => {
+                if let Some(guard) = &ceiling { guard.enter(sink, self.counter)?; }
+                for row in operands { sink(row.clone())?; }
+                sink(count)?;
+                sink(I32Mul)?;
+                for row in update { sink(row.clone())?; }
+                if ceiling.is_some() { sink(End)?; }
+            }
         }
         sink(I32Const { value: 0 })?;
         sink(LocalSet {
@@ -426,6 +604,23 @@ impl Addresses {
     }
 }
 
+/// Select the continuation of an empty-result if whose condition is false.
+/// A nested else belongs to its own block. An outer else is live and must
+/// stay in the normal stream until we can represent its continuation.
+fn after_false_if<'r, 'a>(arm: &'r [Operator<'a>]) -> Option<&'r [Operator<'a>]> {
+    let mut depth = 1;
+    for (index, op) in arm.iter().enumerate() {
+        if depth == 1 && matches!(op, Operator::Else) {
+            return None;
+        }
+        depth = super::nesting_after(depth, op);
+        if depth == 0 {
+            return Some(&arm[index + 1..]);
+        }
+    }
+    None
+}
+
 pub(super) fn isolated<'a>(
     rows: &[Operator<'a>],
     memories: &[super::WasmMemory],
@@ -494,6 +689,57 @@ pub(super) fn isolated<'a>(
     else {
         return Ok(false);
     };
+    // An inlined call can pass the ascending counter as a local.
+    // Keep its origin until the prefix establishes both initial values.
+    let bound;
+    let mut requires_base = false;
+    let (body, argument, ceiling) = if let [
+        _, LocalGet { local_index: count }, _, _, LocalGet { local_index: arg },
+        LocalGet { local_index: saved }, LocalGet { local_index: remaining },
+        I32Sub, I32Const { value: initial }, I32Add,
+        LocalSet { local_index: elem }, LocalSet { local_index: param }, Block { .. },
+        callee @ ..
+    ] = body {
+        // Delay the nonzero proof until the caller prefix resolves the base.
+        let mut callee = callee;
+        while let [LocalGet { local_index }, I32Eqz, If { blockty: BlockType::Empty },
+            arm @ ..] = callee
+        {
+            if local_index != param { return Ok(false) }
+            let Some(rest) = after_false_if(arm) else { return Ok(false) };
+            requires_base = true;
+            callee = rest;
+        }
+        // A unit counter starting at one visits every unsigned key
+        // exactly once. A return above a fixed ceiling selects a prefix.
+        let (write, ceiling) = match callee {
+            [LocalGet { local_index }, I32Const { value }, I32GtU,
+                If { blockty: BlockType::Empty }, Br { relative_depth: 1 }, End, rest @ ..]
+                if local_index == elem && *initial == 1 => (rest, Some(I32Const { value: *value })),
+            // Once the index exceeds its invariant bound, the early
+            // return prevents all further increments.
+            _ if *initial == 1 && let Some((guard, write)) = Ceiling::split(callee, *param) => {
+                if !matches!(write, [LocalGet { local_index: base }, I32Load { memarg: key }, ..]
+                    if base == param && guard.tests(key)) { return Ok(false) }
+                (write, guard.limit.last().cloned())
+            }
+            _ => (callee, None),
+        };
+        let [LocalGet { .. }, I32Load { .. }, LocalGet { .. }, I32Add,
+            LocalGet { local_index: payload }, I32Store8 { .. }, tail @ ..] = write
+        else { return Ok(false) };
+        if count != remaining || elem != payload || [count, arg, param, saved].contains(&elem)
+            || [count, param].contains(&saved)
+            || tail.iter().chain(suffix).any(|op| matches!(op, LocalGet { local_index } if local_index == elem))
+        {
+            return Ok(false);
+        }
+        bound = body[..5].iter().chain(&body[11..13]).chain(&write[..4])
+            .chain(&write[..2]).chain(&write[5..]).cloned().collect::<Vec<_>>();
+        (bound.as_slice(), Some((*saved, *initial)), ceiling)
+    } else {
+        (body, None, None)
+    };
     let [
         Loop {
             blockty: BlockType::Empty,
@@ -561,6 +807,7 @@ pub(super) fn isolated<'a>(
     let Some(&Address::Fixed(base)) = addresses.locals.get(arg) else {
         return Ok(false);
     };
+    if requires_base && base == 0 { return Ok(false) }
     if load
         .offset
         .checked_add(u64::from(base) + 4)
@@ -575,6 +822,14 @@ pub(super) fn isolated<'a>(
     else {
         return Ok(false);
     };
+    // Hoisting a word load across the zero-trip edge requires both
+    // in-bounds access and independence from every possible loop store.
+    if let Some(I32Load { memarg }) = &ceiling
+        && (memarg.memory != load.memory || memarg.offset.abs_diff(load.offset) < 4
+            || memarg.offset.checked_add(u64::from(base) + 4).is_none_or(|end| end > byte.offset))
+    {
+        return Ok(false);
+    }
     let saved = (addresses.locals.get(&update.counter) == Some(&Address::Count)).then_some(run);
     addresses.locals.remove(&update.counter);
     addresses.locals.remove(param);
@@ -587,11 +842,41 @@ pub(super) fn isolated<'a>(
         }
         byte.offset.checked_add(u64::from(base.wrapping_add(seed)))
     });
+    let value = if let Some((local, initial)) = argument {
+        let Some(key) = IndexedValue::<i32, _>::Argument(local).bind(|l| {
+            first?;
+            if addresses.locals.get(&l) != Some(&Address::Count) {
+                return None;
+            }
+            Some((saved?, addresses.last_word?.1 as i32, initial))
+        }) else { return Ok(false) };
+        key
+    } else {
+        value
+    };
     if addresses.scan(suffix, byte.offset, first, saved).is_none() {
         return Ok(false);
     }
     for op in prefix {
         sink(op.clone())?;
+    }
+    if let Some(value) = ceiling {
+        // Only the private countdown changes. The saved input still
+        // addresses the original observation, including a possible trap.
+        let local_index = update.counter;
+        let bound = |sink: &mut Sink<'_, 'a>| {
+            if matches!(value, I32Load { .. }) {
+                sink(I32Const { value: base as i32 })?;
+            }
+            sink(value.clone())
+        };
+        sink(LocalGet { local_index })?;
+        bound(sink)?;
+        sink(I32GtU)?;
+        sink(If { blockty: BlockType::Empty })?;
+        bound(sink)?;
+        sink(LocalSet { local_index })?;
+        sink(End)?;
     }
     update.emit(
         sink,

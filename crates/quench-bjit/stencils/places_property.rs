@@ -140,7 +140,7 @@ pub(crate) struct Planned<P> {
     pub(crate) callout: Callout,
     pub(crate) lexical: Option<u64>,
     /// The receiver word register `LEFT` reads, where the row's holes name it elsewhere than hole 1: an IC
-    /// get's receiver sits above the destination in hole 0 (`site_object`), and hole 1 is the upper-word table.
+    /// get's receiver is in the last hole (`site_object`), and hole 1 is the upper-word table.
     receiver: Option<u64>,
 }
 
@@ -165,12 +165,6 @@ impl<P: ReadPlan> View for Planned<P> {
     #[inline(always)]
     fn lexical(&self) -> Option<u64> {
         self.lexical
-    }
-
-    /// A property row's frame has no register file of its own (`CallFrame` is not reached through it).
-    #[inline(always)]
-    fn call_registers(&self, _s: &S) -> Option<u64> {
-        None
     }
 
     /// The activation's bound receiver, from the payload (the `THIS_*` rows).
@@ -317,3 +311,5 @@ fn flat_store(stage: &mut Concrete, s: &S, object: u64, value: u64, int: bool) -
         (),
     )
 }
+
+impl<P: ReadPlan> crate::places::StepView for Planned<P> {}

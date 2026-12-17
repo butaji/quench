@@ -36,7 +36,7 @@ pub(crate) use concrete::{
 pub use concrete::{concrete_replace_elements};
 #[cfg(not(stencil_build))]
 pub(super) use concrete::{FillRange, immediate};
-pub use view::DenseView;
+pub use view::{DenseView, live_view};
 pub(crate) use view::{prove_view, read_element, replace_with};
 #[cfg(test)]
 pub(crate) use view::replace_present;
@@ -96,9 +96,14 @@ pub fn present_element<S: Stage>(
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
     let (address, value) = loaded_element(stage, values, index);
-    let present = stage.ne_imm(value, crate::Value::DELETED.to_bits());
-    stage.guard(present, miss)?;
+    guard_present(stage, value, miss)?;
     Some((address, value))
+}
+
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn guard_present<S: Stage>(stage: &mut S, word: S::Word, miss: S::Miss) -> Option<()> {
+    let present = stage.ne_imm(word, crate::Value::DELETED.to_bits());
+    stage.guard(present, miss)
 }
 
 /// The address and bits of element `index` of the backing at `values`.
@@ -113,23 +118,35 @@ fn loaded_element<S: Stage>(stage: &mut S, values: S::Word, index: S::Word) -> (
     )
 }
 
-/// Element `index`, which the caller proved below the length, of the double backing
-/// (`heap::DOUBLE_LEN`) at `values`: the `Value` of the Number its word holds
-/// (`Stage::box_number`, canonical: 3.0's bits read as the int32 3); `None` (leaving at `miss`)
-/// at a hole, `Value::DELETED`'s word, which no box may canonicalize away. A double word is as
-/// wide as a `Value`, so the element's address is a wide element's.
+/// Only zero-based doubles need canonical boxing. The origin is a bit,
+/// so subtracting one gives an all-ones mask at zero and clears the flag
+/// at one. This preserves the float subtype of one-based arrays.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-fn double_element<S: Stage>(
+fn decode_word<S: Stage>(
     stage: &mut S,
-    values: S::Word,
-    index: S::Word,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    let word = loaded_element(stage, values, index).1;
-    let present = stage.ne_imm(word, crate::Value::DELETED.to_bits());
-    stage.guard(present, miss)?;
-    let number = stage.f64_from_bits(word);
-    Some(stage.box_number(super::Float64::of_row(number)))
+    word: S::Word,
+    double: S::Word,
+    origin: Option<S::Word>,
+) -> S::Word {
+    let flag = match origin {
+        None => double,
+        Some(bit) => {
+            let one = stage.constant(1);
+            let mask = stage.sub(bit, one);
+            stage.and(double, mask)
+        }
+    };
+    let canonical = stage.ne_imm(flag, 0u32);
+    stage.choose(
+        canonical,
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
+        |stage| {
+            let number = stage.f64_from_bits(word);
+            stage.box_number(super::Float64::of_row(number))
+        },
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
+        |_| word,
+    )
 }
 
 /// The guard of an `index` against `length` a view did not prove below it (`DenseView::within`).

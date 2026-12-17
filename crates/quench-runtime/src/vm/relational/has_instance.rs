@@ -167,10 +167,7 @@ impl Vm {
                 _ => None,
             };
             if let Some(env) = bound_env {
-                let target_atom = vm.atom.runtime.bound_target;
-                let target = vm
-                    .own_property(env, target_atom)
-                    .unwrap_or(Value::UNDEFINED);
+                let target = vm.bound_target(env).unwrap_or(Value::UNDEFINED);
                 return vm.instanceof(p, value, target);
             }
             if !vm.is_object_like(value) {

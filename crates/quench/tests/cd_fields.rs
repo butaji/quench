@@ -921,6 +921,45 @@ fn vector_size_call_across_depths() {
 }
 
 #[test]
+fn vector_size_alloc_across_depths() {
+    check_first_index!("vector_size_alloc", 0, 9);
+    check_observers(
+        include_str!("../../../quench-bench/primitives/cd/vector_size_alloc.js"),
+        include_str!("../../../quench-bench/primitives/cd/vector_size_alloc.lua"),
+        quench_runtime::bytecode::Op::GetField,
+    );
+}
+
+#[test]
+fn vector_size_child_across_depths() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_size_child.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_size_child.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_size_child.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 18007), ("'run','alt'", 9, 16)];
+    across_depths(|cap| check_reduction(cap, "vector_size_child", js, lua, wasm, &cases));
+
+    // Coverage is specific to a receiver, a field and a nonempty path.
+    for (from, to, forwarded) in [
+        ("n: 7", "n: 13", true),
+        ("n > 0", "n >= 0", false),
+        ("i = 1", "i = 10", false),
+        ("v.storage.n +", "v.storage.n + v.storage.n +", false),
+        ("this.last_idx =", "this.storage = {n: 13}; this.last_idx =", false),
+        ("this.last_idx =", "this.storage.n = 13; this.last_idx =", false),
+    ] {
+        let text = js.replace(from, to);
+        assert_ne!(text, js);
+        let program = Engine::specialize_module(&text, "observe.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let solved = solve_js(&set);
+        let method = solved[1].as_ref().unwrap();
+        let effect = method.before[0].as_ref().unwrap().effect;
+        assert_eq!(matches!(effect, Some(Effect::Virtual)), forwarded, "{text}");
+    }
+}
+
+#[test]
 fn vector_size_store_across_depths() {
     check_first_index!("vector_size_store", 0, 9);
 }
@@ -964,6 +1003,7 @@ fn counted_field_uses_the_seed_and_signed_stride() {
         (include_str!("../../../quench-bench/primitives/cd/vector_size_loop.lua"), 0),
         (include_str!("../../../quench-bench/primitives/cd/vector_size_call.lua"), 1),
         (include_str!("../../../quench-bench/primitives/cd/vector_size_store.lua"), 1),
+        (include_str!("../../../quench-bench/primitives/cd/vector_size_alloc.lua"), 1),
         (include_str!("../../../quench-bench/primitives/cd/vector_size_index.lua"), 1),
     ] {
         check_counted_field(source, function);
@@ -1001,6 +1041,7 @@ fn counted_field_on_this_requires_a_stable_compared_loop() {
     for source in [
         include_str!("../../../quench-bench/primitives/cd/vector_size_call.js"),
         include_str!("../../../quench-bench/primitives/cd/vector_size_store.js"),
+        include_str!("../../../quench-bench/primitives/cd/vector_size_alloc.js"),
         include_str!("../../../quench-bench/primitives/cd/vector_size_index.js"),
     ] {
         check_compared_field(source);
@@ -1020,8 +1061,11 @@ fn vector_size_store_preserves_observed_elements() {
 }
 
 fn check_store_observers(js: &str, lua: &str) {
+    check_observers(js, lua, quench_runtime::bytecode::Op::SetIndex);
+}
+
+fn check_observers(js: &str, lua: &str, operation: quench_runtime::bytecode::Op) {
     use quench_lua::{compiler, stdlib::LuaHost};
-    use quench_runtime::bytecode::Op;
     use quench_runtime::staged::{
         abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract, program_set::ProgramSet,
     };
@@ -1043,7 +1087,7 @@ fn check_store_observers(js: &str, lua: &str) {
             let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
             let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
             let method = solved[1].as_ref().unwrap();
-            let pc = program.function(1).instructions().position(|i| i.op() == Op::SetIndex).unwrap();
+            let pc = program.function(1).instructions().position(|i| i.op() == operation).unwrap();
             let effect = method.before[pc].as_ref().unwrap().effect;
             assert_eq!(matches!(effect, Some(Effect::Virtual)), discarded, "{output:?} {effect:?}");
         }
@@ -1838,28 +1882,25 @@ fn vector_key_write_across_depths() {
     });
 }
 
-#[test]
-fn indexed_value_requires_the_same_own_key() {
+fn check_index_forwarding(js: &str, lua: &str, mutations: &[(&str, &str, bool)]) {
     use quench_lua::{compiler, stdlib::LuaHost};
     use quench_runtime::bytecode::Op;
     use quench_runtime::staged::{
         abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract,
         program_set::ProgramSet,
     };
-    let js = include_str!("../../../quench-bench/primitives/cd/vector_key_write.js");
-    let lua = include_str!("../../../quench-bench/primitives/cd/vector_key_write.lua");
-    for (from, to, forwarded) in [
-        ("storage[n]", "storage[n]", true),
-        ("storage[n]", "storage[1]", true),
-        ("last_idx + 1", "last_idx + 2", false),
-        ("n > 0", "n >= 0", false),
-        ("] = this.last_idx", "] = this.first_idx", false),
-    ] {
+    for &(from, to, forwarded) in mutations {
+        let mutate = |source: &str, from: &str, to: &str| {
+            let changed = source.replace(from, to);
+            if from != to { assert_ne!(source, changed, "mutation {from} -> {to}"); }
+            changed
+        };
+        let lua_field = |text: &str| text.replace("this", "self").replace("last_idx: ", "last_idx = ").replace("n: ", "n = ").replace("storage: ", "storage = ");
         let mut stage = Abstract::default();
         stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
-        let lua = lua.replace(&from.replace("this", "self"), &to.replace("this", "self"));
+        let lua = mutate(lua, &lua_field(from), &lua_field(to));
         for (program, mut stage) in [
-            (Engine::specialize_module(&js.replace(from, to), "key.mjs").unwrap(), stage),
+            (Engine::specialize_module(&mutate(js, from, to), "key.mjs").unwrap(), stage),
             (compiler::compile_chunk(lua.as_bytes(), "key.lua").unwrap(),
                 Abstract::bare_host(&LuaHost::new("key.lua", Vec::new()), "_G")),
         ] {
@@ -1873,4 +1914,276 @@ fn indexed_value_requires_the_same_own_key() {
                 forwarded, "{to} {effect:?}");
         }
     }
+}
+
+#[test]
+fn indexed_value_requires_the_same_own_key() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_key_write.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_key_write.lua");
+    check_index_forwarding(js, lua, &[
+        ("storage[n]", "storage[n]", true),
+        ("storage[n]", "storage[1]", true),
+        ("last_idx + 1", "last_idx + 2", false),
+        ("n > 0", "n >= 0", false),
+        ("] = this.last_idx", "] = this.first_idx", false),
+    ]);
+}
+
+#[test]
+fn vector_argument_write_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_argument_write.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_argument_write.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_argument_write.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 80), ("'run','alt'", 9, 9)];
+    across_depths(|cap| check_reduction(cap, "vector_argument_write", js, lua, wasm, &cases));
+}
+
+#[test]
+fn argument_write_projection_requires_exact_counter_and_seed() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_argument_write.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_argument_write.lua");
+    check_index_forwarding(js, lua, &[
+        ("storage[n]", "storage[n]", true),
+        ("storage[n]", "storage[1]", true),
+        ("advance(i)", "advance(n)", false),
+        ("advance(i)", "advance(i+1)", false),
+        ("i = 1", "i = 2", false),
+        ("last_idx: 1", "last_idx: 2", false),
+    ]);
+}
+
+#[test]
+fn vector_capacity_write_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_capacity_write.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_capacity_write.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_capacity_write.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 80), ("'run','alt'", 9, 9)];
+    across_depths(|cap| check_reduction(cap, "vector_capacity_write", js, lua, wasm, &cases));
+}
+
+#[test]
+fn capacity_write_projection_requires_capacity_and_exact_counter() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_capacity_write.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_capacity_write.lua");
+    check_index_forwarding(js, lua, &[
+        ("storage[n]", "storage[n]", true),
+        ("storage[n]", "storage[1]", true),
+        ("elem > 18000", "elem > 17999", false),
+        ("elem > 18000", "elem >= 18000", false),
+        ("advance(i)", "advance(n)", false),
+    ]);
+}
+
+#[test]
+fn vector_index_guard_projection_requires_receiver_ceiling_and_exact_counter() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_index_guard.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_index_guard.lua");
+    check_index_forwarding(js, lua, &[
+        ("storage[n]", "storage[n]", true),
+        ("storage[n]", "storage[1]", true),
+        ("this.last_idx > 18000", "this.last_idx > 17999", false),
+        ("this.last_idx > 18000", "this.last_idx >= 18000", false),
+        ("last_idx + 1", "last_idx + 2", false),
+        ("this.last_idx > 18000", "this.first_idx > 0", false),
+        ("advance(i)", "advance(n)", false),
+    ]);
+}
+
+#[test]
+fn vector_index_guard_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_index_guard.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_index_guard.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_index_guard.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 80), ("'run','alt'", 9, 9)];
+    across_depths(|cap| check_reduction(cap, "vector_index_guard", js, lua, wasm, &cases));
+}
+
+#[test]
+fn vector_nested_guard_projection_requires_nested_capacity_and_exact_counter() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_nested_guard.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_nested_guard.lua");
+    check_index_forwarding(js, lua, &[
+        ("storage[n]", "storage[n]", true),
+        ("storage[n]", "storage[1]", true),
+        ("n: 18000", "n: 17999", false),
+        ("n: 18000", "n: 18001", true),
+        ("advance(i)", "advance(n)", false),
+        ("this.last_idx > this.storage.n", "this.last_idx >= this.storage.n", false),
+        ("last_idx + 1", "last_idx + 2", false),
+        ("this.last_idx > this.storage.n", "this.first_idx > 0", false),
+    ]);
+}
+
+#[test]
+fn vector_nested_guard_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_nested_guard.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_nested_guard.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_nested_guard.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 80), ("'run','alt'", 9, 9)];
+    across_depths(|cap| check_reduction(cap, "vector_nested_guard", js, lua, wasm, &cases));
+}
+
+#[test]
+fn vector_dual_guard_projection_requires_capacity_and_exact_counter() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_dual_guard.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_dual_guard.lua");
+    check_index_forwarding(js, lua, &[
+        ("storage[n]", "storage[n]", true),
+        ("storage[n]", "storage[1]", true),
+        ("n: 18000", "n: 17999", false),
+        ("advance(i)", "advance(n)", false),
+        ("last_idx + 1", "last_idx + 2", false),
+    ]);
+    let repeat = |source: &str, guard: &str| source.replace(guard, &format!("{guard}\n    {guard}"));
+    check_index_forwarding(
+        &repeat(js, "if (this.storage == null) return;"),
+        &repeat(lua, "if self.storage == nil then return end"),
+        &[("storage[n]", "storage[n]", true)],
+    );
+}
+
+#[test]
+fn vector_dual_guard_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_dual_guard.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_dual_guard.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_dual_guard.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 80), ("'run','alt'", 9, 9)];
+    across_depths(|cap| check_reduction(cap, "vector_dual_guard", js, lua, wasm, &cases));
+}
+
+#[test]
+fn vector_cold_alloc_projection_requires_capacity_and_exact_counter() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_cold_alloc.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_cold_alloc.lua");
+    check_index_forwarding(js, lua, &[
+        ("storage[n]", "storage[n]", true),
+        ("storage[n]", "storage[1]", true),
+        ("storage: {n: 18000}", "storage: {n: 17999}", false),
+        ("this.storage = {n: 18000}", "this.storage = {n: 7}", true),
+        ("advance(i)", "advance(n)", false),
+        ("last_idx + 1", "last_idx + 2", false),
+    ]);
+}
+
+#[test]
+fn vector_cold_alloc_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_cold_alloc.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_cold_alloc.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_cold_alloc.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 80), ("'run','alt'", 9, 9)];
+    across_depths(|cap| check_reduction(cap, "vector_cold_alloc", js, lua, wasm, &cases));
+}
+
+#[test]
+fn vector_loop_alloc_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_loop_alloc.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_loop_alloc.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_loop_alloc.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 7), ("'run','alt'", 9, 7)];
+    across_depths(|cap| check_reduction(cap, "vector_loop_alloc", js, lua, wasm, &cases));
+}
+
+#[test]
+fn vector_loop_alloc_requires_observable_guarded_initialization() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_loop_alloc.js");
+    for (from, to, folded) in [
+        ("== null", "=== null", true),
+        ("if (this.storage", "console.log(1); if (this.storage", false),
+        ("console.log(0)", "console.log(v.storage)", false),
+        ("v.advance(i);", "v.storage = {n: 7};", false),
+        ("v.advance(i);", "v.advance(i); v.storage.n = 9;", false),
+        ("if (this.storage == null)", "if (this.storage)", false),
+    ] {
+        let source = js.replace(from, to);
+        assert_ne!(source, js);
+        let program = Engine::specialize_module(&source, "loop_alloc.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let solved = solve_js(&set);
+        let root = solved[0].as_ref().unwrap();
+        let retired = root.before.iter().flatten().any(|row|
+            matches!(row.effect, Some(Effect::Constant(n)) if n.as_int() == Some(7)));
+        assert_eq!(retired, folded, "{source}");
+    }
+}
+
+#[test]
+fn vector_first_alloc_across_depths() {
+    lookup!("vector_first_alloc", 10);
+}
+
+#[test]
+fn vector_first_alloc_requires_private_own_data_and_quiet_factory() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_first_alloc.js");
+    for (from, to, folded) in [
+        ("== null", "=== null", true),
+        ("storage: null", "storage: undefined", true),
+        ("storage: null", "storage: {n: 7}", false),
+        ("return {", "console.log(1); return {", false),
+        ("v.advance(1);", "v.advance(1); v.storage.n = 7;", false),
+        ("v.advance(1);", "v.advance(1); console.log(v.storage);", false),
+        ("advance: vectorAdvance", "get advance() { console.log(1); return vectorAdvance; }", false),
+    ] {
+        let source = js.replace(from, to);
+        assert_ne!(source, js);
+        let program = Engine::specialize_module(&source, "first.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let solved = solve_js(&set);
+        let root = solved[0].as_ref().unwrap();
+        let retired = root.before.iter().flatten().any(|row|
+            matches!(row.effect, Some(Effect::Constant(n)) if n.as_int() == Some(10)));
+        assert_eq!(retired, folded, "{source}");
+    }
+}
+
+#[test]
+fn vector_repeat_alloc_across_depths() {
+    lookup!("vector_repeat_alloc", 10);
+    // Change the live child between visits. Reallocating would reset it to 10.
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_repeat_alloc.js")
+        .replacen("v.advance(1);", "v.advance(1); v.storage.n = 7;", 1);
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_repeat_alloc.lua")
+        .replacen("v:advance(1)", "v:advance(1) v.storage.n = 7", 1);
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_repeat_alloc.wat")
+        .replacen("(call $initialize (local.get $v))",
+            "(call $initialize (local.get $v)) (i32.store (i32.load (local.get $v)) (i32.const 7))", 1);
+    check_lookup("preserved_child", &js, &lua, &wasm, 7);
+}
+
+#[test]
+fn vector_repeat_alloc_requires_a_stable_guard_and_binding() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_repeat_alloc.js");
+    for (from, to, folded) in [
+        ("== null", "=== null", true),
+        ("v.advance(1);", "v.advance(1); v.advance(1);", true),
+        ("v.advance(1);", "v.advance(1); v.storage.n = 7;", false),
+        ("v.advance(1);", "v.advance(1); console.log(1);", false),
+        ("if (this.storage", "console.log(1); if (this.storage", false),
+        ("storage: null", "storage: {n: 7}", false),
+        ("== null", "!= null", false),
+        ("== null", "=== undefined", false),
+        ("this.storage = {n:", "this.other = {n:", false),
+    ] {
+        let source = js.replace(from, to);
+        assert_ne!(source, js);
+        let program = Engine::specialize_module(&source, "repeat.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let solved = solve_js(&set);
+        let root = solved[0].as_ref().unwrap();
+        let projected = root.before.iter().flatten().any(|row|
+            matches!(row.effect, Some(Effect::Constant(n)) if n.as_int() == Some(10)));
+        assert_eq!(projected, folded, "{source}");
+    }
+}
+
+#[test]
+fn vector_size_limit_across_depths() {
+    check_first_index!("vector_size_limit", 0, 9);
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_size_limit.js").replace("n: 18000", "n: 9");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_size_limit.lua").replace("n=18000", "n=9");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_size_limit.wat").replace("18000", "9");
+    let cases = [("", 0, 0), ("'run'", 18000, 9), ("'run','alt'", 9, 9)];
+    across_depths(|cap| check_reduction(cap, "vector_size_limit_small", &js, &lua, &wasm, &cases));
 }

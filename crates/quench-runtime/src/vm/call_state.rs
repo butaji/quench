@@ -39,9 +39,9 @@ pub struct CallState {
     >,
     /// Per learned entry, the allocation edge it holds (`Vm::edge_receiver`): held on the
     /// constructor's values, emptied at a write; forgotten by every collection.
-    pub(super) receiver_edges: Box<
-        [Option<crate::vm::cache_dependents::HeldCache<()>>;
-            preshaped_receiver::LEARNED_RECEIVER_ENTRIES],
+    pub(super) receiver_edges: lazy_table::LazyEntries<
+        Option<crate::vm::cache_dependents::HeldCache<()>>,
+        { preshaped_receiver::LEARNED_RECEIVER_ENTRIES },
     >,
     // Weak identities; captured environments remain authoritative in function cells.
     pub(super) function_values: function_cache::FunctionValues,
@@ -63,19 +63,13 @@ impl CallState {
             declined_fast: None,
             declined_resume: None,
             targets: lazy_table::LazyTable::new(&NO_CALL_TARGETS),
-            construct_targets: lazy_table::LazyEntries::new(super::EMPTY_CONSTRUCT_TARGET),
-            closure_templates: lazy_table::LazyEntries::new(None),
-            capture_walks: lazy_table::LazyEntries::new(CaptureWalk::EMPTY),
-            constructed_shapes: lazy_table::LazyEntries::new(None),
-            preshaped_receivers: lazy_table::LazyEntries::new(
-                preshaped_receiver::PreshapedReceiver::EMPTY,
-            ),
-            learned_receivers: lazy_table::LazyEntries::new(
-                preshaped_receiver::LearnedReceiver::EMPTY,
-            ),
-            receiver_edges: Box::new(
-                [const { None }; preshaped_receiver::LEARNED_RECEIVER_ENTRIES],
-            ),
+            construct_targets: Default::default(),
+            closure_templates: Default::default(),
+            capture_walks: Default::default(),
+            constructed_shapes: Default::default(),
+            preshaped_receivers: Default::default(),
+            learned_receivers: Default::default(),
+            receiver_edges: Default::default(),
             function_values: Default::default(),
             construct_target: None,
             extra_returns: Vec::new(),

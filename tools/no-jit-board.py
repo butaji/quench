@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Write no-JIT CSVs. Feed matching primitive-board JSON shards and separate CLI reports.
+"""Write no-JIT CSVs. Feed matching primitive-board JSON shards and CLI reports from one quench executable.
 
 python3 tools/no-jit-board.py --out work --twins work/twins.json \
     --report work/sieve/board.json --report work/primitives/board.json
 
-For a single step, run lua-board.py and primitive-board.py with --sieve-step.
-Repeat primitive-board.py with --no-jit-timing using the same probe, N and runs.
-Supply its CSV with --timing and --update-sieve PREVIOUS_DIR to retain prior measurements.
+Run just the active Sieve step with the same CLI for every measurement.
+python3 tools/no-jit-board.py --quench target/measure/quench --runs 51 \
+    --update-sieve PREVIOUS_DIR --out work
 """
 import argparse
 import csv
@@ -14,20 +14,22 @@ import json
 from collections import defaultdict
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 
 TOOLS = Path(__file__).resolve().parent
 BENCH = TOOLS.parent / "quench-bench"
 sys.path.insert(0, str(TOOLS / "lib"))
 import jetstream_board
+from board import BenchmarkImage
 
 LUA = runpy.run_path(str(TOOLS / "lua-board.py"))
 SIEVE = LUA["SIEVE_STEPS"]
 EVIDENCE = ("q.lua Ir/iter|best Lua Ir/iter|Lua x|q.js Ir/iter|qjs Ir/iter|JS x|q.wasm Ir/iter|"
             "Lua RSS x|JS RSS x|Lua startup x|JS startup x|N|output|CLI status|rival speed/startup/RSS x|"
             "CLI build|CLI runs")
-BASE = f"level|suite|name|{EVIDENCE}|scope|principle|check|steps|probe SHA256 prefix"
-HEADER = BASE + "|probe status|probe speed/startup/RSS x"
+BASE = f"level|suite|name|{EVIDENCE}|scope|principle|check|steps|twins SHA256 prefix"
+HEADER = BASE + "|twins status|twins speed/startup/RSS x"
 RIVALS = {("lua", "lua5.4"): "Lua", ("lua", "luajit"): "LuaJIT",
           ("js", "node"): "Node", ("js", "bun"): "Bun", ("js", "qjs"): "QuickJS"}
 GATES = {rival: LUA["NO_JIT_RSS"][guest] for (guest, _), rival in RIVALS.items()}
@@ -63,14 +65,23 @@ def summary(name, row):
             n, "ERROR " + " ".join(errors) if errors else "OK"]
 
 
+def check_image(binary, fingerprint, digest):
+    if (Path(binary).name != "quench" or fingerprint != digest or len(digest) != 64
+            or any(c not in "0123456789abcdef" for c in digest)):
+        raise ValueError("all measurements must use the same quench CLI SHA256")
+
+
 def twins(paths):
     rows = {}
     settings = None
     for path in paths:
         doc = json.loads(path.read_text())
+        if doc.get("mode") != "no-jit":
+            raise ValueError("expected no-jit quench CLI twins")
+        check_image(doc["binary"], doc["sha256"], doc["sha256"])
         current = doc["sha256"], doc["runs"], doc["n"]
         if settings and current != settings:
-            raise ValueError("probe image, run counts and N must match across shards")
+            raise ValueError("CLI image, run counts and N must match across shards")
         settings = current
         if rows.keys() & doc["primitives"].keys():
             raise ValueError("duplicate primitive result")
@@ -78,17 +89,20 @@ def twins(paths):
     return rows, settings
 
 
-def collect(paths):
+def collect(paths, digest):
     results = {}
     for path in paths:
         doc = json.loads(path.read_text())
         suite = doc["suite"]
         if suite == "jet-stream3":
+            engine, = [row for row in doc["engines"] if row["name"] == "quench"]
+            check_image(engine["executable"], engine["executable_sha256"], digest)
             rows = jetstream_board.results(doc)
             build, runs = doc["source_revision"], doc["rounds_requested"]
         elif suite in ("awfy", "primitives") and doc["mode"] == "no-jit":
+            check_image(doc["binary"], doc.get("sha256"), digest)
             rows = doc["results"]
-            build, runs = Path(doc["binary"]).name, doc["runs"]
+            build, runs = "quench@" + digest[:12], doc["runs"]
         else:
             raise ValueError(f"unsupported report {path}")
         for name, row in rows.items():
@@ -142,7 +156,7 @@ def score_cells(suite, level, report, measured, values):
 
 
 def timing_scores(path, name, digest, n, runs):
-    """Require all five rivals and the Wasm output from the same probe run settings."""
+    """Require all five rivals and the Wasm output from the same CLI run settings."""
     if not path:
         return "UNTESTED", ""
     required = {**RIVALS, ("wasm", ""): "Wasm"}
@@ -172,6 +186,9 @@ def update_step(previous, rows, reports, digest, raw):
     path = previous / "no-jit-board.csv"
     with path.open(newline="") as stream:
         reader = csv.DictReader(stream)
+        # Earlier rows used separate CLI and embedding images. Keep both
+        # identities. Only a newly checked quench@hash can advance the gate.
+        reader.fieldnames = [key.replace("probe ", "twins ") for key in reader.fieldnames]
         if reader.fieldnames not in (BASE.split("|"), HEADER.split("|")):
             raise ValueError("incompatible board columns")
         work = list(reader)
@@ -185,7 +202,7 @@ def update_step(previous, rows, reports, digest, raw):
     values = summary(name, measured)
     scores = score_cells("Twins", "primitive", reports["primitives", name], measured, values)
     target.update(zip(EVIDENCE.split("|"), [*values, *scores], strict=True))
-    target["probe SHA256 prefix"] = digest[:12]
+    target["twins SHA256 prefix"] = digest[:12]
     return work, [r for r in prior if r[0] != name] + list(raw)
 
 
@@ -248,9 +265,30 @@ def write(path, header, rows):
             writer.writerow(round(v, 6) if isinstance(v, float) else v for v in row)
 
 
+def measure_step(opts):
+    """Keep the executable fixed across the long Lua run and matched CLI twins."""
+    image = BenchmarkImage(opts.quench)
+    cli = image.path
+    opts.out.mkdir(parents=True, exist_ok=True)
+    lua = opts.out / "lua"
+    opts.twins = [opts.out / "twins.json"]
+    opts.timing = opts.out / "timing.csv"
+    opts.report = [lua / "board.json"]
+    args = [cli, "--sieve-step", "--runs", str(opts.runs)]
+    subprocess.run([sys.executable, TOOLS / "lua-board.py", *args, "--work", lua], check=True)
+    twins_cmd = [sys.executable, TOOLS / "primitive-board.py", *args]
+    subprocess.run([*twins_cmd, "--out", opts.twins[0]], check=True)
+    subprocess.run([*twins_cmd, "--no-jit-timing", "--out", opts.timing], check=True)
+    image.check()
+    check_image(cli, json.loads(opts.twins[0].read_text())["sha256"], image.sha256)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--twins", type=Path, nargs="+", required=True)
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--twins", type=Path, nargs="+")
+    inputs.add_argument("--quench", type=Path, help="measure the active Sieve step with one quench CLI")
+    parser.add_argument("--runs", type=int, default=51)
     parser.add_argument("--report", type=Path, action="append", default=[])
     parser.add_argument("--jetstream-dir", type=Path, default=BENCH / "jetstream")
     parser.add_argument("--out", type=Path, required=True)
@@ -258,13 +296,17 @@ def main():
     parser.add_argument("--update-sieve", type=Path, metavar="PREVIOUS_DIR",
                         help="update only the first open primitive in previous no-jit-board.csv and raw.csv")
     opts = parser.parse_args()
+    if opts.quench:
+        if not opts.update_sieve or opts.report or opts.timing or opts.runs < 1:
+            parser.error("--quench requires --update-sieve, positive runs and no external results")
+        measure_step(opts)
     if opts.timing and not opts.update_sieve:
         parser.error("--timing requires --update-sieve")
     rows, (digest, runs, _) = twins(opts.twins)
     raw = ([name, runtime, d.get("ir"), d.get("startup"), d.get("rss"), d.get("n"),
             *d.get("totals", [None, None]), " ".join(d.get("error", "OK").split()), runs, digest]
            for name, row in sorted(rows.items()) for runtime, d in row.items())
-    reports = collect(opts.report)
+    reports = collect(opts.report, digest)
     if opts.update_sieve:
         work, raw = update_step(opts.update_sieve, rows, reports, digest, raw)
     else:
@@ -273,12 +315,12 @@ def main():
     for row in work:
         if row["suite"] == "Twins" and row["name"] in rows:
             status, detail = timing_scores(opts.timing, row["name"], digest, row["N"], runs)
-            row.update({"probe status": status, "probe speed/startup/RSS x": detail})
+            row.update({"twins status": status, "twins speed/startup/RSS x": detail})
     work = list(order_sieve(work))
     opts.out.mkdir(parents=True, exist_ok=True)
     write(opts.out / "no-jit-board.csv", HEADER, ([row.get(k) for k in HEADER.split("|")] for row in work))
     write(opts.out / "raw.csv",
-          "primitive|runtime|Ir/iter|startup ms|peak KiB|N|Ir at 0|Ir at N|output|median runs|probe SHA256", raw)
+          "primitive|runtime|Ir/iter|startup ms|peak KiB|N|Ir at 0|Ir at N|output|median runs|twins SHA256", raw)
 
 
 if __name__ == "__main__":

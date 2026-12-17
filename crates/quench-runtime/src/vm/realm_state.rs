@@ -455,8 +455,14 @@ pub(in crate::vm) struct ErrorRealmIntrinsics {
     pub(in crate::vm) constructor: Value,
     pub(in crate::vm) stack_getter: Value,
     pub(in crate::vm) stack_setter: Value,
-    pub(in crate::vm) call_site_constructor: Value,
-    pub(in crate::vm) call_site_prototype: Value,
+    pub(in crate::vm) call_sites: Option<CallSiteIntrinsics>,
+}
+
+/// Structured stack frames expose both objects together on their first read.
+#[derive(Clone, Copy)]
+pub(in crate::vm) struct CallSiteIntrinsics {
+    pub(in crate::vm) constructor: Value,
+    pub(in crate::vm) prototype: Value,
 }
 
 #[derive(Clone, Copy)]

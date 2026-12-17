@@ -4,7 +4,9 @@
     QUENCH=BIN tiers.py names        mode names in tier order, space-separated: no-jit b-jit u-jit default
     QUENCH=BIN tiers.py flag MODE    the mode's command-line flag (prints an empty line for default)
 """
+import functools
 import os
+from pathlib import Path
 import subprocess
 import sys
 
@@ -14,6 +16,33 @@ def modes(quench):
     out = subprocess.run([quench, "--print-modes"], check=True, capture_output=True, text=True).stdout
     rows = [line.split(maxsplit=1) for line in out.splitlines() if line.strip()]
     return [(name, flag[0] if flag else "") for name, *flag in rows]
+
+
+def quench_path(binary):
+    path = Path(binary).absolute()
+    if path.name != "quench":
+        raise ValueError(f"expected the unified quench CLI, got {path}")
+    return str(path)
+
+
+@functools.lru_cache(maxsize=None)
+def interpreter_flag(binary):
+    return dict(modes(binary))["no-jit"]
+
+
+def guest_command(binary, flag, source, export=None):
+    """Build a single-CLI invocation for any tier and guest."""
+    command = [quench_path(binary)]
+    if flag:
+        command.append(flag)
+    if export is not None:
+        command.append("--invoke=" + export)
+    return [*command, str(source)]
+
+
+def interpreted(binary, source, export=None):
+    cli = quench_path(binary)
+    return guest_command(cli, interpreter_flag(cli), source, export)
 
 
 def main(argv):

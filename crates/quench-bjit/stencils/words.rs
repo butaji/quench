@@ -44,10 +44,17 @@ pub(crate) struct S {
     pub(crate) f: [f64; 8],
 }
 
+/// Keep the exit tag stable when a straight-line shard omits Taken.
+/// Renumbering it changes LLVM's folding of direct exit branches.
+#[cfg_attr(stencil_linear, repr(u8))]
 pub(crate) enum Out<T = S> {
     Next(T),
+    #[cfg(not(stencil_linear))]
     Taken(T),
+    #[cfg(not(stencil_linear))]
     Exit(T),
+    #[cfg(stencil_linear)]
+    Exit(T) = 2,
 }
 
 #[cfg(stencil_family = "numeric")]
@@ -57,6 +64,7 @@ impl<T> Out<T> {
     pub(crate) fn split(self) -> (Out<()>, T) {
         match self {
             Self::Next(state) => (Out::Next(()), state),
+            #[cfg(not(stencil_linear))]
             Self::Taken(state) => (Out::Taken(()), state),
             Self::Exit(state) => (Out::Exit(()), state),
         }
@@ -286,6 +294,7 @@ pub(crate) fn set_context_word(frame: usize, index: usize, word: u64) {
 /// A row's hit continues at TAKEN, past the helper step laid out after it where it is a fast arm; a miss
 /// leaves as it did.
 #[inline(always)]
+#[cfg(not(stencil_linear))]
 pub(crate) fn hop(out: Out) -> Out {
     match out {
         Out::Next(s) => Out::Taken(s),

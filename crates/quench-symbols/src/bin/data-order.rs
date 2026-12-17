@@ -130,8 +130,40 @@ fn order(
     }
     let mut observed = Region::ALL.map(|_| false);
     observe_trace(trace, &sections, &mut groups, &mut seen, &mut observed)?;
+    // Large tables and embedded images can separate two hot constants by
+    // megabytes. Preserve first touch within each size class and leave the
+    // already trained prefix of a standalone refresh in place.
+    pack_small_sections(&sections, &mut groups);
+    // A combined-only refresh supplies the previous composite as the tail.
+    // Restore its two boundaries after the new observations. The shared set
+    // then appends only selectors confined to the standalone or host image.
+    if prefix.is_empty()
+        && extra
+            .lines()
+            .any(|line| boundaries.iter().any(|b| b == line))
+    {
+        seed_prefix(extra, &boundaries, &mut groups, &mut seen)?;
+    }
     append_extra(extra, &mut groups, &mut seen);
     write_script(output, &groups, &observed)
+}
+
+/// The target of this script is x86-64 Linux with 4 KiB base pages.
+const PAGE_BYTES: u64 = 4096;
+
+fn pack_small_sections(sections: &[(u64, Section)], groups: &mut [Vec<Entry<'_>>]) {
+    let large: BTreeSet<_> = sections
+        .iter()
+        .filter(|(_, section)| section.size >= PAGE_BYTES)
+        .map(|(_, section)| Entry::input(&section.name))
+        .collect();
+    for entries in groups {
+        let start = entries
+            .iter()
+            .rposition(|entry| matches!(entry, Entry::Boundary(_)))
+            .map_or(0, |index| index + 1);
+        entries[start..].sort_by_key(|entry| large.contains(entry));
+    }
 }
 
 /// Appends immutable input selectors from an independently trained script.
@@ -196,7 +228,7 @@ struct Pending<'a> {
 
 /// Adds every input section touched by a load, once, to its region.
 fn observe_trace<'a>(
-    trace: impl BufRead,
+    mut trace: impl BufRead,
     sections: &'a [(u64, Section)],
     groups: &mut [Vec<Entry<'a>>],
     seen: &mut BTreeSet<Entry<'a>>,
@@ -217,10 +249,23 @@ fn observe_trace<'a>(
             }
         })
         .collect();
-    for line in trace.lines() {
-        let Some((first, last)) = access_range(&line?) else {
+    // The stream includes every instruction. Reuse one buffer and skip
+    // loads outside the image before searching the sorted section ranges.
+    let Some((lowest, _)) = sections.first() else {
+        return Ok(());
+    };
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if trace.read_line(&mut line)? == 0 {
+            break;
+        }
+        let Some((first, last)) = access_range(line.trim_end_matches(['\r', '\n'])) else {
             continue;
         };
+        if first > through || last < *lowest {
+            continue;
+        }
         let start = pending.partition_point(|row| row.through < first);
         for row in &mut pending[start..] {
             if *row.bytes.start() > last {
@@ -455,6 +500,37 @@ mod tests {
         assert_eq!(updated.matches(".both").count(), 2);
         assert_eq!(updated.matches(".new").count(), 2);
         assert!(!updated.contains(".old"));
+    }
+
+    #[test]
+    fn page_sized_sections_follow_small_constants_without_crossing_the_boundary() {
+        let map = b"10 10 1000 1 a:(.rodata.large)\n1010 1010 4 1 b:(.rodata.b)\n\
+                    1020 1020 4 1 c:(.rodata.c)\n1030 1030 8 1 d:(.data.rel.ro.d)\n";
+        let trace = b" L 10,1\n L 1020,1\n L 1030,1\n L 1010,1\n";
+        let mut out = Vec::new();
+        order(&map[..], &trace[..], ".rodata.first\n", "", &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains(
+            ".rodata.first\n/* standalone .rodata */\n.rodata.c\n.rodata.b\n.rodata.large"
+        ));
+    }
+
+    #[test]
+    fn combined_refresh_preserves_other_images_and_promotes_shared_entries() {
+        let map = b"10 10 4 1 a:(.rodata.shared)\n20 20 4 1 b:(.data.rel.ro.new)\n";
+        let trace = b" L 10,1\n L 20,1\n";
+        let old = ".rodata.other\n/* standalone .rodata */\n.rodata.shared\n.rodata.host\n\
+                   .data.rel.ro.old\n/* standalone .data.rel.ro */\n.data.rel.ro.lua\n";
+        let mut out = Vec::new();
+        order(&map[..], &trace[..], "", old, &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(
+            text.contains(".rodata.shared\n.rodata.other\n/* standalone .rodata */\n.rodata.host")
+        );
+        assert!(text.contains(
+            ".data.rel.ro.new\n.data.rel.ro.old\n/* standalone .data.rel.ro */\n.data.rel.ro.lua"
+        ));
+        assert_eq!(text.matches(".rodata.shared").count(), 1);
     }
 
     #[test]

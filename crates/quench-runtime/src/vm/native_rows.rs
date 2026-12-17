@@ -396,6 +396,10 @@ const _: () = {
     let mut index = 0;
     while index < NATIVE_ROWS.len() {
         let row = NATIVE_ROWS[index];
+        // Fresh method objects append in definition order without probing for
+        // previous keys. Their optional constructor occupies the first slot.
+        assert!(!same_text(row.name, "constructor"), "reserved constructor slot");
+        assert!(!matches!(row.name.as_bytes(), [] | [b'0'..=b'9', ..]), "expected a named method");
         let math = row.flags & MATH != 0;
         assert!(
             math == (row.holder as u8 == Holder::Math as u8),
@@ -405,6 +409,9 @@ const _: () = {
         let mut later = index + 1;
         while later < NATIVE_ROWS.len() {
             let other = NATIVE_ROWS[later];
+            if other.holder as u8 == row.holder as u8 {
+                assert!(!same_text(other.name, row.name), "duplicate method on a holder");
+            }
             if other.native as u16 == row.native as u16 {
                 assert!(
                     resolved_length(other) == resolved_length(row) && other.flags == row.flags,

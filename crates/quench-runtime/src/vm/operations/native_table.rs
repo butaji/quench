@@ -107,7 +107,9 @@ impl Vm {
                 Some(self.install_typed_array_kind_named(p, args).map(|()| Value::UNDEFINED))
             }
             Native::ProxyInitialize => Some(self.install_proxy(p).map(|()| Value::UNDEFINED)),
-            Native::WeakRefInitialize => Some(self.install_weak_ref(p).map(|()| Value::UNDEFINED)),
+            Native::WeakConstructorInitialize => {
+                Some(self.install_weak_constructor(p, args).map(|()| Value::UNDEFINED))
+            }
             Native::FinalizationRegistryInitialize => Some(
                 self.install_finalization_registry(p)
                     .map(|()| Value::UNDEFINED),

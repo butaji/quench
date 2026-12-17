@@ -240,17 +240,9 @@ fn returned_value_fits(instruction: WideInstruction) -> bool {
         {
             returns_in_lane(instruction)
         }
-        _ if spreads_rest_view(instruction) => returns_in_lane(instruction),
+        _ if quench_runtime::staged::meaning_facts::spreads_rest_view(instruction) => returns_in_lane(instruction),
         _ => true,
     }
-}
-
-/// Whether `instruction`'s staged row is a call spreading a rest parameter kept as a view
-/// (`Passing::Rest`): the interpreter's own decode names it, so no opcode is listed here.
-pub(super) fn spreads_rest_view(instruction: WideInstruction) -> bool {
-    quench_runtime::staged::meaning_facts::is_rest_spread_operation(
-        quench_runtime::staged::Operation::<u64, ()>::decode_names(instruction).as_ref(),
-    )
 }
 
 /// A `Call` record's operand, flagged when only the `Await` right after the call reads its

@@ -344,3 +344,156 @@ fn native_creation_names_survive_public_edits_and_restore() {
         .unwrap();
     restored.execute_restored(&rebased).unwrap();
 }
+
+#[test]
+fn call_sites_survive_restore_before_and_after_first_use() {
+    for source in [
+        "Error.stackTraceLimit = 0; Error.prepareStackTrace = (_, sites) => sites.length;
+         if (new Error().stack !== 0) throw Error('expected empty stack');",
+        "Error.prepareStackTrace = (_, sites) => Object.getPrototypeOf(sites[0]);
+         globalThis.saved = new Error().stack;
+         saved.marker = 42;",
+    ] {
+        let program = Engine::specialize(source, "capture.js").unwrap();
+        let mut builder = Runtime::new(quench_runtime::SystemHost);
+        builder.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+        builder.execute(&program).unwrap();
+        let snapshot = builder.snapshot_at_rest(&program, |_, _| Ok(())).unwrap();
+        let check = r#"
+            Error.stackTraceLimit = 10;
+            Error.prepareStackTrace = (_, sites) => sites[0];
+            function frame() { return new Error().stack; }
+            const a = frame(), b = frame();
+            const proto = Object.getPrototypeOf(a);
+            if (proto !== Object.getPrototypeOf(b) || proto.constructor.prototype !== proto ||
+                a.getFunctionName() !== "frame" || a.getFileName() !== "verify.js")
+                throw Error("lost CallSite identity");
+            if (globalThis.saved && (saved !== proto || proto.marker !== 42))
+                throw Error("replaced CallSite prototype");
+        "#;
+        let entry = Engine::specialize(check, "verify.js").unwrap();
+        let mut restored = Runtime::new(quench_runtime::SystemHost);
+        restored.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+        let rebased = restored
+            .restore_snapshot(Rc::new(snapshot), &entry, |_, _| Ok(()))
+            .unwrap();
+        restored.execute_restored(&rebased).unwrap();
+    }
+}
+
+#[test]
+fn lazy_constructor_families_preserve_independent_demand_across_restore() {
+    struct FamilyHost;
+    impl Host for FamilyHost {
+        fn profile(&self) -> quench_runtime::HostProfile {
+            quench_runtime::HostProfile::without_lane()
+        }
+        fn write_line(&mut self, _: &str) {}
+        fn clock_millis(&mut self) -> f64 {
+            0.0
+        }
+        fn initialize(ctx: &mut NativeContext<'_>) -> Result<(), RootedError> {
+            let global = ctx.global_root()?;
+            for name in ["WeakSet", "WeakRef", "Int32Array", "Int16Array"] {
+                assert!(ctx.is_pending_lazy_data_property_rooted(global, name)?, "{name}");
+            }
+            ctx.evaluate_script_rooted(
+                "globalThis.savedSet = WeakSet; globalThis.savedArray = Int32Array;",
+                "observe.js",
+            )?;
+            Self::resume(ctx)
+        }
+        fn resume(ctx: &mut NativeContext<'_>) -> Result<(), RootedError> {
+            let global = ctx.global_root()?;
+            for (name, pending) in [
+                ("WeakSet", false), ("WeakRef", true),
+                ("Int32Array", false), ("Int16Array", true),
+            ] {
+                assert_eq!(ctx.is_pending_lazy_data_property_rooted(global, name)?, pending, "{name}");
+            }
+            Ok(())
+        }
+    }
+
+    let program = Engine::specialize("0", "bootstrap.js").unwrap();
+    let mut builder = Runtime::new(FamilyHost);
+    builder.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+    let bytes = builder.build_snapshot(&program, |_, _| Ok(())).unwrap();
+    let source = r#"
+        const key = {};
+        if (savedSet !== WeakSet || savedArray !== Int32Array ||
+            !new savedSet([key]).has(key) || new WeakRef(key).deref() !== key ||
+            new Int16Array(3).byteLength !== 6 || new savedArray(3).byteLength !== 12)
+            throw Error("lost constructor family state");
+    "#;
+    let entry = Engine::specialize(source, "demand.js").unwrap();
+    let mut restored = Runtime::new(FamilyHost);
+    restored.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+    let rebased = restored.restore_snapshot(Rc::new(bytes), &entry, |_, _| Ok(())).unwrap();
+    restored.execute_restored(&rebased).unwrap();
+}
+
+#[test]
+fn initial_method_records_keep_descriptors_and_edits_across_restore() {
+    let setup = r#"
+        globalThis.records = [
+            [Map.prototype, "get"], [WeakMap.prototype, "get"],
+            [Number.prototype, "toFixed"], [Object.getPrototypeOf(Uint8Array.prototype), "fill"], [Reflect, "get"]
+        ].map(([owner, key]) => {
+            const d = Object.getOwnPropertyDescriptor(owner, key);
+            if (!d.writable || d.enumerable || !d.configurable || d.value.name !== key)
+                throw Error("incorrect initial method descriptor");
+            return [owner, key, d.value, Object.getOwnPropertyNames(owner).join(",")];
+        });
+        Object.defineProperty(Map.prototype, "get", { writable: false });
+        delete WeakMap.prototype.get;
+        Number.prototype.toFixed = 42;
+    "#;
+    let program = Engine::specialize(setup, "methods.js").unwrap();
+    let mut builder = Runtime::new(quench_runtime::SystemHost);
+    builder.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+    builder.execute(&program).unwrap();
+    let snapshot = builder.snapshot_at_rest(&program, |_, _| Ok(())).unwrap();
+    let check = r#"
+        for (const [owner,key,value,keys] of records) {
+            if (owner === WeakMap.prototype) {
+                if (Object.hasOwn(owner, key)) throw Error("deleted slot restored");
+            } else if (Object.getOwnPropertyNames(owner).join(",") !== keys ||
+                owner[key] !== (owner === Number.prototype ? 42 : value))
+                throw Error("lost method order or value");
+        }
+        if (Object.getOwnPropertyDescriptor(Map.prototype, "get").writable ||
+            Object.getOwnPropertyNames(Number.prototype)[0] !== "constructor")
+            throw Error("lost descriptor edit or leading constructor");
+    "#;
+    let entry = Engine::specialize(check, "check.js").unwrap();
+    let mut restored = Runtime::new(quench_runtime::SystemHost);
+    restored.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+    let rebased = restored.restore_snapshot(Rc::new(snapshot), &entry, |_, _| Ok(())).unwrap();
+    restored.execute_restored(&rebased).unwrap();
+}
+
+#[test]
+fn bound_captures_survive_collection_and_restore() {
+    let setup = r#"
+        globalThis.join = Array.prototype.join.bind(["a", "b"], ":");
+        globalThis.trim = String.prototype.trim.bind("  ok  ");
+        globalThis.List = Array.bind(null, "first");
+    "#;
+    let program = Engine::specialize(setup, "captures.js").unwrap();
+    let mut builder = Runtime::new(quench_runtime::SystemHost);
+    builder.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+    builder.execute(&program).unwrap();
+    builder.collect(&program).unwrap();
+    let snapshot = builder.snapshot_at_rest(&program, |_, _| Ok(())).unwrap();
+    let check = r#"
+        const a = new List("second");
+        if (join() !== "a:b" || trim() !== "ok" || !(a instanceof List) ||
+            a.join("-") !== "first-second") throw Error("lost bound capture");
+    "#;
+    let entry = Engine::specialize(check, "check.js").unwrap();
+    let mut restored = Runtime::new(quench_runtime::SystemHost);
+    restored.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+    let rebased = restored.restore_snapshot(Rc::new(snapshot), &entry, |_, _| Ok(())).unwrap();
+    restored.execute_restored(&rebased).unwrap();
+}

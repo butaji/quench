@@ -4,7 +4,7 @@ use super::*;
 use super::window::{Decrement, Halves, Output, Remaining};
 use crate::staged::host_rows::{NumberOr, spelling};
 use crate::staged::lifetime::Region;
-use crate::staged::steps::{Row, seq};
+use crate::staged::row::{Row, seq};
 use crate::wasm::conversion::ScalarConversionOperator as Convert;
 
 impl LoopWindow {

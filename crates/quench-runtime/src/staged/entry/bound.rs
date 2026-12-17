@@ -145,7 +145,8 @@ fn readable_record<S: ArenaStage>(
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
     let direct = super::super::value::is_kind(stage, object, super::super::value::Kind::DirectObject);
-    let id = super::super::value::direct_object_id(stage, object);
+    // This edge also accepts functions. Keep the full payload until the family is known.
+    let id = stage.and_imm(object, u64::from(u32::MAX));
     let record = stage.choose_leaving(
         direct,
         #[cfg_attr(not(quench_unoptimized), inline(always))]

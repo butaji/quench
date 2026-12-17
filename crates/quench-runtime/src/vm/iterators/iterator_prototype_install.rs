@@ -133,8 +133,12 @@ impl Vm {
     ) -> Result<(), JsError> {
         let method = self.native_in(native, realm.unwrap_or(Value::NULL), realm);
         self.set_builtin_function_name(method, name)?;
-        self.set_symbol_property(prototype, symbol, method)?;
-        self.set_builtin_method_attributes(prototype, PropertyKey::symbol(symbol));
+        self.set_key_with_attributes(
+            prototype,
+            PropertyKey::symbol(symbol),
+            method,
+            PropertyAttributes::BUILTIN,
+        )?;
         Ok(())
     }
 }

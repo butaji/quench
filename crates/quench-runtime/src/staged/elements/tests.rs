@@ -175,6 +175,59 @@ fn double_view(words: &mut [u64]) -> DenseView<u64> {
 }
 
 #[test]
+fn dense_read_shares_the_load_before_decoding() {
+    let mut trace = crate::staged::trace::Trace::default();
+    let view = DenseView {
+        values: trace.constant(0),
+        length: trace.constant(2),
+        packed: false,
+        within: false,
+        double: Some(trace.constant(0)),
+        uncounted: false,
+        origin: Some(trace.constant(0)),
+    };
+    let index = trace.constant(1);
+    read_element(&mut trace, view, index, ()).unwrap();
+    let ops = trace.ops;
+    let load = ops.iter().position(|op| op.starts_with("load_u64 ")).unwrap();
+    assert_eq!(ops.iter().filter(|op| op.starts_with("load_u64 ")).count(), 1);
+    assert!(ops[..load].iter().any(|op| op.starts_with("guard ")));
+    let branch = ops.iter().position(|op| op.starts_with("choose ")).unwrap();
+    assert!(ops[load..branch].iter().any(|op| op.starts_with("guard ")));
+}
+
+#[test]
+fn dense_views_preserve_holes_and_numeric_origin() {
+    let hole = Value::DELETED.to_bits();
+    let raw = 3.0_f64.to_bits();
+    let mut words = [raw, hole, (-0.0_f64).to_bits()];
+    for origin in [0, 1] {
+        for packed in [false, true] {
+            for within in [false, true] {
+                for double in [false, true] {
+                    let view = DenseView {
+                        packed,
+                        within,
+                        origin: Some(origin),
+                        double: Some(if double { u64::from(crate::heap::DOUBLE_LEN) } else { 0 }),
+                        ..double_view(&mut words)
+                    };
+                    let read = |i| read_element(&mut Concrete::new(), view, i, ());
+                    let first = if double && origin == 0 { Value::integer(3).to_bits() } else { raw };
+                    assert_eq!(read(origin), Some(first));
+                    assert_eq!(read(origin + 1), (packed && !double).then_some(hole));
+                    assert_eq!(read(origin + 2), Some(words[2]));
+                    if !within {
+                        assert_eq!(read(origin.wrapping_sub(1)), None);
+                        assert_eq!(read(origin + 3), None);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn a_double_view_reads_numbers_canonically_and_replaces_numbers_as_binary64() {
     let mut words = [3.0f64.to_bits(), Value::DELETED.to_bits(), 0.5f64.to_bits()];
     let view = double_view(&mut words);
@@ -323,6 +376,20 @@ fn array_with_room(first: Value) -> (crate::heap::Heap, Value, usize) {
     let capacity = elements.capacity(&heap.element_arena);
     let array = heap.alloc_fresh_array(Value::NULL, backing);
     (heap, array, capacity)
+}
+
+#[test]
+fn live_reads_resolve_arrays_without_typed_records() {
+    use crate::staged::element_rows::ElementView;
+    let (heap, array, _) = array_with_room(Value::integer(9));
+    let mut stage = Concrete::reading(&heap);
+    let view = live_view(&mut stage, array.to_bits(), false, || panic!("unused directory"));
+    let Some(ElementView::Dense(view)) = view else { panic!("expected a dense read") };
+    assert_eq!(read_element(&mut stage, view, 0, ()), Some(Value::integer(9).to_bits()));
+    assert_eq!(read_element(&mut stage, view, 1, ()), None);
+    // A read proof must never authorize a write or an unrelated receiver.
+    assert!(live_view(&mut stage, array.to_bits(), true, || None).is_none());
+    assert!(live_view(&mut stage, Value::NULL.to_bits(), false, || None).is_none());
 }
 
 #[test]

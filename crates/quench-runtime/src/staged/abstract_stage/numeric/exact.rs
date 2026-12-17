@@ -21,13 +21,17 @@ impl AbstractFrame {
 impl NumberOperation {
     fn integer_proof(self, mut range: impl FnMut(Operand) -> Option<IntRange>) -> Option<ExactInteger> {
         let NumberOperation::Arithmetic(op) = self else { return None };
-        // Canonical addition and subtraction of two int32s agree with the
-        // integer row when the result fits. Multiplication can produce -0.
-        if !op.operation.integral() || (op.mode != ArithmeticMode::Exact && !op.operation.is_additive()) {
-            return None;
-        }
+        if !op.operation.integral() { return None }
         let mut integer = |operand| range(operand).filter(IntRange::fits_int32);
         let (left, right) = (integer(op.left)?, integer(op.right)?);
+        // An int32 product loses the sign of zero. The canonical row
+        // can use it only if neither order admits zero times a negative.
+        if op.mode == ArithmeticMode::Canonical && op.operation == NumberArithmetic::Multiply {
+            let zero = IntRange::singleton(0);
+            if (left.contains(zero) && right.min < 0) || (right.contains(zero) && left.min < 0) {
+                return None;
+            }
+        }
         let result = op.operation.apply(&mut Intervals, left, right)?;
         Some(ExactInteger { op, left, right, result })
     }

@@ -15,10 +15,10 @@ mod read;
 mod walk;
 
 pub use layout::arena_extras_layout;
-pub(crate) use layout::{formed_own_layout, own_layout, proved_own_layout};
+pub(crate) use layout::{either_layout, formed_own_layout, own_layout, proved_own_layout};
 #[cfg(not(stencil_build))]
 pub use read::concrete_own_read;
-pub use read::decode_narrow_through;
+pub use read::{SlotOffsets, decode_narrow_through};
 pub(crate) use read::{decode_narrow, read_slot, read_slot_at, read_slot_value};
 use walk::{INSTANCEOF_WALK_LINKS, WALK_FAILS, WALK_HOLDS, WALK_UNDECIDED};
 pub(crate) use walk::{instance_decision, instanceof_by_words, walk_prototypes_loop};
@@ -45,6 +45,7 @@ pub struct ObjectRecords;
 impl Family for ObjectRecords {
     const TABLE: Table = Table::ObjectRecords;
     const STRIDE: u64 = OBJECT.record_size as u64;
+    const CAPACITY: Option<usize> = Some(OBJECT.record_capacity);
 }
 
 /// The extras arena's records: an object's extras id names one by its index.
@@ -276,7 +277,7 @@ pub(crate) fn direct_object_record<S: ArenaStage>(
     let present = family_base::<S, ObjectRecords>(stage);
     let present = stage.ne_imm(present, 0u32);
     stage.guard(present, miss)?;
-    let id = stage.and_imm(bits, u64::from(u32::MAX));
+    let id = super::value::direct_object_id(stage, bits);
     Some((id, object_record_at(stage, id)))
 }
 

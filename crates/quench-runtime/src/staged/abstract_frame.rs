@@ -18,6 +18,7 @@ mod edges;
 mod slots;
 mod copies;
 mod registers;
+pub(super) use registers::Join;
 pub use registers::{Registers, Snapshot};
 pub use edges::{Compared, NOTHING_COMPARED, TableEntries};
 

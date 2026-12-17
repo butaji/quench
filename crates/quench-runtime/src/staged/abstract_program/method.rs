@@ -56,17 +56,32 @@ impl Origin {
         stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
         leaders: &crate::bitset::BitSet, pc: usize, invocation: Invocation,
     ) -> Option<Self> {
+        let start = pc.checked_sub(payload(stage, invocation)?.len() + SETUP)?;
+        Self::bind_after(stage, code, rows, leaders, start, start, pc, invocation)
+    }
+
+    fn bind_after(
+        stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
+        leaders: &crate::bitset::BitSet, start: usize, after: usize, pc: usize, invocation: Invocation,
+    ) -> Option<Self> {
         let args = payload(stage, invocation)?;
         let lookup_pc = pc.checked_sub(args.len() + 1)?;
-        let start = lookup_pc.checked_sub(SETUP - 1)?;
-        if (start + 1..=pc).any(|i| leaders.contains(i)) || code[pc].op() != Op::Call { return None }
-        let [make, copy, lookup] = code[start..=lookup_pc] else { return None };
+        if (after + 1..=pc).any(|i| leaders.contains(i)) || code[pc].op() != Op::Call { return None }
+        let [copy, lookup] = code.get(after + 1..=lookup_pc)? else { return None };
+        let (copy, lookup) = (*copy, *lookup);
+        let make = code[start];
         let Effect::Direct(producer) = rows.get(start)?.as_ref()?.effect? else { return None };
-        if stage.bare.is_none() && make.op() != Op::Construct { return None }
         let receiver = Self::resolve(stage, make, copy, lookup, invocation)?;
         let protected = [receiver, copy.defined_register()?, lookup.defined_register()?];
         constants(args, code, rows, lookup_pc + 1, protected)?;
-        let site = receiver_site(stage, rows.get(lookup_pc)?.as_ref()?)?;
+        let row = rows.get(lookup_pc)?.as_ref()?;
+        let site = receiver_site(stage, row)?;
+        // Ordinary factories may bind only an own data method. A prototype
+        // lookup could invoke user code between construction and the call.
+        if stage.bare.is_none() && make.op() == Op::Call {
+            let Effect::Field { atom, .. } = row.effect? else { return None };
+            Store::own_literal(stage, site, atom)?;
+        }
         Some(Self { lookup: lookup_pc, producer, pc: start, site, receiver })
     }
 
@@ -74,16 +89,24 @@ impl Origin {
     /// may consume its bound, and the method must leave the lookup key alone.
     pub(in crate::staged) fn counted(
         stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
-        make: usize, pc: usize, invocation: Invocation, prior: u32,
+        make: usize, pc: usize, invocation: Invocation, prior: u32, counter_start: Option<i32>,
     ) -> Option<Stored> {
-        if payload(stage, invocation)?.len() != 0 { return None }
+        let mut args = payload(stage, invocation)?;
+        if args.len() != usize::from(counter_start.is_some()) { return None }
         let Effect::Direct(producer) = rows[make].as_ref()?.effect? else { return None };
-        let lookup = code[pc - 1];
-        Self::resolve(stage, code[make], code[pc - 2], lookup, invocation)?;
-        let row = rows[pc - 1].as_ref()?;
+        let at = pc.checked_sub(1 + args.len())?;
+        let lookup = code[at];
+        let copy = code[at - 1];
+        let receiver = Self::resolve(stage, code[make], copy, lookup, invocation)?;
+        if let Some(dst) = args.next() {
+            let bind = code[pc - 1];
+            if bind.op() != Op::Move || bind.returns_from_frame() || bind.defined_register()? != dst
+                || [receiver, copy.defined_register()?, lookup.defined_register()?].contains(&dst) { return None }
+        }
+        let row = rows[at].as_ref()?;
         let site = receiver_site(stage, row)?;
         let Effect::Field { atom: method, .. } = row.effect? else { return None };
-        Some(Stored::CountedReceiver { site, producer, method, prior })
+        Some(Stored::CountedReceiver { site, producer, method, prior, counter_start })
     }
 
     fn resolve(stage: &Abstract, make: WideInstruction, copy: WideInstruction, lookup: WideInstruction, invocation: Invocation) -> Option<Register> {
@@ -181,33 +204,149 @@ impl InitialRead {
 
     #[cold]
     fn prove(stage: &Abstract, ins: WideInstruction, row: &Snapshot, stored: &[Stored]) -> Option<Self> {
-        let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
-        let FieldLookup::Atom { base: operand, .. } = ins.field_lookup()? else { return None };
+        let (base, atom, dst) = Self::receiver(stage, ins, row)?;
         let site = views::single(stage, base)?;
         let producer = leaf::producer(stored, site)?;
+        Some(Self { producer, site, atom, base, dst })
+    }
+
+    fn receiver(stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<(Slot, Atom, Register)> {
+        let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
+        let FieldLookup::Atom { base: operand, .. } = ins.field_lookup()? else { return None };
         if stage.bare.is_some() {
             if operand.register_index()?.index() != 0 { return None }
         } else if operand != FieldBase::THIS { return None }
-        Some(Self { producer, site, atom, base, dst })
+        Some((base, atom, dst))
     }
 }
 
+pub(in crate::staged) struct GuardedStore {
+    replacement_join: Option<usize>,
+    pub(in crate::staged) update: usize,
+    pub(in crate::staged) bound: Option<(usize, Slot)>,
+}
+
 impl Calls {
+    /// Establish independence before either branch has been visited.
+    /// An early return may skip the update. A replacement may change
+    /// the sibling, but must reach the same counter update on either arm.
+    pub(in crate::staged) fn guarded_store(
+        &self, stage: &mut Abstract, code: &[WideInstruction], entry: usize, row: &Snapshot,
+        stored: &[Stored], set: &crate::staged::program_set::ProgramSet<'_>, source: u32,
+    ) -> Option<GuardedStore> {
+        use crate::staged::{Comparison, Operation};
+        let guard = *code.get(entry)?;
+        if guard.op() != Op::GetField { return None }
+        let context = set.context(source);
+        let branch = entry + code[entry..].iter().take(4).position(|ins| ins.op() != Op::GetField)?;
+        let test = code[branch];
+        if test.op() != Op::JumpBinaryFalse { return None }
+        let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
+        let site = views::single(stage, base)?;
+        let (producer, method) = stored.iter().find_map(|fact| match *fact {
+            Stored::CountedReceiver { site: at, producer, method, .. } if site == at => Some((producer, method)),
+            _ => None,
+        })?;
+        let FieldLookup::Atom { base: owner, .. } = guard.field_lookup()? else { return None };
+        let Operation::CompareJump { comparison: Comparison::Relation { .. }, left, right, .. } =
+            Operation::<(), ()>::decode(test, context)? else { return None };
+        if left.register_index()? != dst
+            || dst.index() <= usize::from(stage.bare.is_some()) { return None }
+        let start = test.jump_target() as usize;
+        let arm = match code.get(branch + 1..start)? {
+            [ret] if ret.op() == Op::Return => None,
+            [load, ret] if load.op() == Op::LoadConst && ret.op() == Op::Return => None,
+            arm => Some(arm),
+        };
+        let [load, key, store, ..] = code.get(start..)? else { return None };
+        if load.op() != Op::GetField || code[entry..start + 3].iter()
+            .any(|ins| ins.writes_current_this() || clobbers_receiver(stage, *ins)) { return None }
+        let FieldLookup::Atom { base: parent, atom: field, .. } = load.field_lookup()? else { return None };
+        if parent != owner { return None }
+        let indexed = field != atom;
+        let update = if indexed {
+            if key.op() != Op::GetField { return None }
+            let FieldLookup::Atom { base: receiver, atom: index, .. } = key.field_lookup()? else { return None };
+            let (store, update) = if store.op() == Op::GetField {
+                let FieldLookup::Atom { base, atom: value, .. } = store.field_lookup()? else { return None };
+                let write = code.get(start + 3)?;
+                if base != owner || value != atom || write.register_a() != store.register_a()
+                    || [load.register_a(), key.register_a()].contains(&store.register_a()) { return None }
+                (write, start + 4)
+            } else { (store, start + 3) };
+            if receiver != owner || index != atom || store.op() != Op::SetIndex
+                || store.register_b() != load.register_a() || store.register_c() != key.register_a()
+                || store.register_b() == store.register_c() { return None }
+            update
+        } else {
+            match (owner, store.op()) {
+                (FieldBase::THIS, Op::SetThisFieldStrict) => {}
+                (_, Op::SetField) if owner.register_index()? == store.register_b()
+                    && store.register_b().index() == 0 => {}
+                _ => return None,
+            }
+            if key.op() != Op::Binary || store.atom_index() != atom { return None }
+            Store::own_literal(stage, site, atom)?;
+            start
+        };
+        // A fused path and a pair of reads identify the same child.
+        let reads = &code[entry + 1..branch];
+        let program = set.function(source).0;
+        let path = if let Some(last) = reads.last() {
+            if set.programs().count() != 1 || right.register_index()? != last.register_a()
+                || reads.iter().any(|r| r.register_a() == dst
+                    || r.register_a().index() <= usize::from(stage.bare.is_some())) { return None }
+            let path = guard::ChildPath::read(program, reads, owner)?;
+            if let Some(arm) = arm {
+                if path.parent == method { return None }
+                path.replacement(stage, stored, source, program, context, arm, owner)?;
+            }
+            Some(path)
+        } else {
+            if arm.is_some() { return None }
+            context.constant(usize::from(right.constant_index()?))?.immediate()?.as_int()?;
+            None
+        };
+        let child_field = if indexed { Some(field) } else { path.map(|p| p.parent) };
+        let bound = if let Some(field) = child_field {
+            if field == atom { return None }
+            Store::own_literal(stage, site, field)?;
+            stage.watch(super::readers::Location::InitialFields(producer));
+            let fresh = self.fresh[producer as usize].as_ref()?;
+            let storage = fresh.field(stage, site, field)?;
+            let child = views::single(stage, storage)?;
+            stage.plain_indexed_literal(child)?;
+            if child == site { return None }
+            if let Some(guard::ChildPath { parent, key }) = path {
+                // A JS integer property can alias the indexed write.
+                if parent != field || (indexed && set.function(source).0.atoms.get(key.index())?.parse::<i32>().is_ok()) { return None }
+                leaf::own(stage, storage, key)?;
+                let value = stage.read_field(storage, key, &[]);
+                super::fresh::exact_int(value)?;
+                arm.is_none().then_some((branch - 1, value))
+            } else { None }
+        } else { None };
+        Some(GuardedStore { update, bound, replacement_join: arm.map(|_| start) })
+    }
+
     pub(in crate::staged) fn counted_seed(
-        &self, stage: &mut Abstract, prefix: &[WideInstruction], rows: &[Option<Snapshot>], stored: &[Stored],
+        &self, stage: &mut Abstract, ctx: DecodeContext<'_>, prefix: &[WideInstruction], rows: &[Option<Snapshot>], stored: &[Stored],
     ) -> Option<(Slot, u32)> {
         let row = rows.last()?.as_ref()?;
         let Effect::Field { base, atom, access: Access::Read(..) } = row.effect? else { return None };
         let site = views::single(stage, base)?;
         let (producer, prior) = stored.iter().find_map(|fact| match *fact {
-            Stored::CountedReceiver { site: at, producer, method, prior }
+            Stored::CountedReceiver { site: at, producer, method, prior, .. }
                 if site == at && method != atom => Some((producer, prior)),
             _ => None,
         })?;
         Store::own_literal(stage, site, atom)?;
         stage.watch(super::readers::Location::InitialFields(producer));
         let fresh = self.fresh[producer as usize].as_ref()?;
-        if !prefix.is_empty() {
+        if prefix.get(1).is_some_and(|i| i.op() == Op::JumpBinaryFalse) {
+            let (init, join) = update::Transfer::prefix(stage, prefix, rows, ctx)?;
+            if init.update().site != site || join != prefix.len() || init.initialized(stage, fresh)? == atom { return None }
+        } else if !prefix.is_empty() {
             let write = if rows.len() <= prefix.len() {
                 let path = elements::ChildWrite::path(stage, prefix, rows)?;
                 if path.key_field()? != atom { return None }
@@ -231,7 +370,7 @@ pub(super) use update::Update;
 mod projections;
 
 struct Summaries<'a> {
-    updates: &'a [Option<Update>],
+    updates: &'a [Option<update::Transfer>],
     results: &'a [Option<observers::PrivateResult>],
     fresh: &'a [Option<super::fresh::Fresh>],
 }
@@ -245,18 +384,40 @@ struct Chain<'a> {
 }
 
 impl<'a> Chain<'a> {
-    fn prove(stage: &Abstract, ctx: DecodeContext<'_>, body: &Solved, source: &Body<'_>,
+    fn prove(stage: &mut Abstract, ctx: DecodeContext<'_>, body: &Solved, source: &Body<'_>,
         pc: usize, facts: &Summaries<'a>) -> Option<Self> {
         let Effect::Direct(id) = body.before[pc].as_ref()?.effect? else { return None };
-        let update = facts.updates[id as usize].as_ref()?;
+        let transfer = facts.updates[id as usize].as_ref()?;
+        let update = transfer.update();
         let call = Invocation::of(source.code[pc], ctx)?;
         let origin = Origin::bind(stage, &source.code, &body.before, &body.leaders, pc, call)?;
         if update.element.is_some_and(|e| e.producer != origin.producer) { return None }
         let result = facts.results[origin.producer as usize].as_ref()?;
-        if !origin.private(stage, body, result) || origin.site != update.site { return None }
-        let Effect::Field { atom: method, .. } = body.before[origin.lookup].as_ref()?.effect? else { return None };
+        if origin.site != update.site { return None }
         let initial = facts.fresh[origin.producer as usize].as_ref();
-        Some(Self { origin, method, pc, update, initial })
+        if !origin.private(stage, body, result, initial) { return None }
+        let Effect::Field { atom: method, .. } = body.before[origin.lookup].as_ref()?.effect? else { return None };
+        let mut end = pc;
+        if matches!(transfer, update::Transfer::Initialize { .. }) {
+            if transfer.initialized(stage, initial?)? == method { return None }
+            // The first call installs a non-null child. Further bindings of
+            // the same method on this receiver leave that child untouched.
+            let width = pc - origin.pc;
+            while let Some(next) = end.checked_add(width)
+                && let Some(Effect::Direct(target)) = body.before.get(next).and_then(Option::as_ref).and_then(|r| r.effect)
+                && target == id
+                && let Some(call) = Invocation::of(source.code[next], ctx)
+                && let Some(bound) = Origin::bind_after(stage, &source.code, &body.before,
+                    &body.leaders, origin.pc, end, next, call)
+                && bound.site == origin.site
+                && let Some(Effect::Field { atom, .. }) = body.before[bound.lookup].as_ref()?.effect
+                && atom == method
+            {
+                end = next;
+            }
+            if end == pc { return None }
+        }
+        Some(Self { origin, method, pc: end, update, initial })
     }
 
     fn private_uses(&self, program: &ResidualProgram, source: &Body<'_>, body: &Solved, read: usize) -> Option<()> {
@@ -289,24 +450,31 @@ impl<'a> Chain<'a> {
 
     fn retire(&self, stage: &Abstract, body: &mut Solved, readers: &mut super::Readers, index: usize) {
         for at in self.origin.pc..=self.pc {
-            body.before[at].as_mut().unwrap().effect = Some(Effect::Virtual);
+            let row = body.before[at].as_mut().unwrap();
+            if matches!(row.effect, Some(Effect::Field { .. })) {
+                readers.retire_lookup(stage, self.origin.site, self.method, (index, at));
+            }
+            row.effect = Some(Effect::Virtual);
         }
-        readers.retire_lookup(stage, self.origin.site, self.method, (index, self.origin.lookup));
     }
 }
 
 impl Origin {
-    fn private(&self, stage: &Abstract, body: &Solved, result: &observers::PrivateResult) -> bool {
+    fn private(&self, stage: &Abstract, body: &Solved, result: &observers::PrivateResult, initial: Option<&super::fresh::Fresh>) -> bool {
         match result {
+            observers::PrivateResult::Builder => matches!(initial,
+                Some(super::fresh::Fresh::Literal(site, _)) if *site == self.site),
             observers::PrivateResult::Literal(site) => *site == self.site,
             observers::PrivateResult::Constructed(init) => init.owns(stage, body.source, self.pc),
-            _ => false,
         }
     }
 }
 
 #[cold]
-pub(super) fn fold(stage: &Abstract, program: &ResidualProgram, ctx: DecodeContext<'_>, solution: &mut Solution) {
+pub(super) fn fold(stage: &mut Abstract, program: &ResidualProgram, ctx: DecodeContext<'_>, solution: &mut Solution) {
+    for index in 0..solution.solved.len() {
+        update::Transfer::discard(stage, program, ctx, solution, index);
+    }
     let quiet = quiet::Quiet::new(stage, program, ctx, &solution.solved);
     let updates = summaries(stage, program, solution, &quiet);
     if updates.iter().all(Option::is_none) { return }
@@ -317,6 +485,10 @@ pub(super) fn fold(stage: &Abstract, program: &ResidualProgram, ctx: DecodeConte
         let Some(body) = body else { continue };
         let Some(source) = &solution.bodies[body.source as usize] else { continue };
         for pc in SETUP..source.code.len() {
+            if source.code[pc].op() == Op::GetField {
+                changed |= projections::counted(stage, program, ctx, source, body, &facts, &mut solution.readers, index, pc).is_some();
+                continue;
+            }
             let Some(chain) = Chain::prove(stage, ctx, body, source, pc, &facts) else { continue };
             changed |= chain.apply(stage, program, source, body, &mut solution.readers, index).is_some();
         }
@@ -325,12 +497,16 @@ pub(super) fn fold(stage: &Abstract, program: &ResidualProgram, ctx: DecodeConte
 }
 
 #[cold]
-fn summaries(stage: &Abstract, program: &ResidualProgram, solution: &Solution, quiet: &quiet::Quiet<'_>) -> Vec<Option<Update>> {
+fn summaries(stage: &Abstract, program: &ResidualProgram, solution: &Solution, quiet: &quiet::Quiet<'_>) -> Vec<Option<update::Transfer>> {
     solution.solved.iter().map(|b| {
-        let update = Update::prove(stage, program, b.as_ref()?, quiet, &solution.proofs)?;
+        let body = b.as_ref()?;
+        let Some(update) = Update::prove(stage, program, body, quiet, &solution.proofs) else {
+            let source = solution.bodies[body.source as usize].as_ref()?;
+            return update::Transfer::conditional(stage, program, body, &source.code, quiet.context);
+        };
         if let Some(element) = update.element && matches!(element.definition, leaf::Definition::Entry) {
             element.owned(stage, program, solution.solved.get(element.producer as usize)?.as_ref()?)?;
         }
-        Some(update)
+        Some(update::Transfer::Once(update))
     }).collect()
 }

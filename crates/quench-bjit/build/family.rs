@@ -3,16 +3,29 @@
 #[path = "../stencils/numeric_modules.rs"]
 mod numeric_modules;
 
-/// Only the standalone row compiler sees these cfgs. Their order is part of the shard cache key.
-pub(super) const FAMILY_CFG: &str =
-    r#"cfg(stencil_family, values("numeric", "guard", "arith", "relation", "math", "bitwise", "heap", "element", "staged", "wasm", "regexp", "call"))"#;
+/// Array operations need the indexed frame's records and store barriers.
+/// The stronger requirement therefore contains the weaker one.
+#[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Elements {
+    #[default]
+    None,
+    Indexed,
+    Array,
+}
 
 macro_rules! dependencies {
     ($($module:ident $label:literal $path:literal { $($kind:pat => $run:expr,)+ })+) => {
+        /// rustc validates the same leaf labels that dispatch and discovery consume.
+        pub(super) const FAMILY_CFG: &str = concat!(
+            r#"cfg(stencil_family, values("numeric", "#,
+            $(stringify!($label), ", ",)+
+            r#""heap", "element", "array", "staged", "wasm", "regexp", "call"))"#,
+        );
+
         #[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
         pub(super) struct Modules {
             heap: bool,
-            element: bool,
+            elements: Elements,
             staged: bool,
             numeric: bool,
             $($module: bool,)+
@@ -24,7 +37,7 @@ macro_rules! dependencies {
             }
 
             pub(super) fn javascript() -> Self {
-                Self::Js(Modules { heap: true, element: true, staged: true, numeric: true, $($module: true,)+ })
+                Self::Js(Modules { heap: true, elements: Elements::Array, staged: true, numeric: true, $($module: true,)+ })
             }
 
         }
@@ -58,7 +71,7 @@ macro_rules! dependencies {
             fn join(self, other: Self) -> Self {
                 Self {
                     heap: self.heap || other.heap,
-                    element: self.element || other.element,
+                    elements: self.elements.max(other.elements),
                     staged: self.staged || other.staged,
                     numeric: self.numeric || other.numeric,
                     $($module: self.$module || other.$module,)+
@@ -66,7 +79,12 @@ macro_rules! dependencies {
             }
 
             fn names(self) -> impl Iterator<Item = &'static str> {
-                [(self.numeric, "numeric"), (self.heap, "heap"), (self.element, "element"), (self.staged, "staged"), $((self.$module, $label),)+]
+                [
+                    (self.numeric, "numeric"), (self.heap, "heap"),
+                    (self.elements != Elements::None, "element"),
+                    (self.elements == Elements::Array, "array"),
+                    (self.staged, "staged"), $((self.$module, $label),)+
+                ]
                     .into_iter().filter_map(|(active, name)| active.then_some(name))
             }
         }
@@ -88,6 +106,7 @@ pub(super) enum Family {
 pub(super) enum HeapRoot {
     Heap,
     Element,
+    Array,
     Staged,
 }
 
@@ -96,7 +115,8 @@ impl HeapRoot {
         use super::library::*;
         match kind {
             STAGED_FIRST..=STAGED_LAST => Self::Staged,
-            ARRAY_ROW | APPEND_ROW | INDEX_ROW | STORE_ROW | LENGTH_ROW | TYPED_LENGTH_ROW
+            ARRAY_ROW | APPEND_ROW | LENGTH_ROW | TYPED_LENGTH_ROW => Self::Array,
+            INDEX_ROW | STORE_ROW
             | TYPED_INDEX_ROW..=TYPED_INDEX_LAST | TYPED_STORE_ROW..=TYPED_STORE_LAST => Self::Element,
             _ => Self::Heap,
         }
@@ -112,7 +132,11 @@ impl Family {
         let root = HeapRoot::of(kind);
         Self::Js(Modules {
             heap: root == HeapRoot::Heap,
-            element: root == HeapRoot::Element,
+            elements: match root {
+                HeapRoot::Element => Elements::Indexed,
+                HeapRoot::Array => Elements::Array,
+                HeapRoot::Heap | HeapRoot::Staged => Elements::None,
+            },
             staged: root == HeapRoot::Staged,
             ..Modules::default()
         })
@@ -134,7 +158,16 @@ impl Family {
     }
 
     pub(super) fn element(self) -> bool {
-        matches!(self, Self::Js(m) if m.element)
+        matches!(self, Self::Js(m) if m.elements != Elements::None)
+    }
+
+    /// Exactly the indexed kernel, without the array or general heap modules.
+    pub(super) fn indexed_only(self) -> bool {
+        self == Self::heap(super::library::INDEX_ROW)
+    }
+
+    pub(super) fn array(self) -> bool {
+        matches!(self, Self::Js(m) if m.elements == Elements::Array)
     }
 
     pub(super) fn staged(self) -> bool {
@@ -159,12 +192,26 @@ impl Family {
         }
     }
 
+    /// Only these modules can emit a taken edge. A shard without any of
+    /// them compiles without the constructor or the third tail call.
+    fn linear(self) -> bool {
+        let Self::Js(m) = self else { return false };
+        !(m.heap || m.staged || m.elements == Elements::Array
+            || m.relation || m.guard || m.control || m.window || m.truth)
+    }
+
     /// Emit the module selection for a discovery component or a complete shard.
     pub(super) fn args(self) -> Vec<String> {
         let select = |name: &str| ["--cfg".to_string(), format!("stencil_family=\"{name}\"")];
         match self {
             Self::Fixed => vec!["--cfg".to_owned(), "fixed_rows".to_owned()],
-            Self::Js(parts) => parts.names().flat_map(select).collect(),
+            Self::Js(parts) => {
+                let mut args: Vec<_> = parts.names().flat_map(select).collect();
+                if self.linear() {
+                    args.push("--cfg=stencil_linear".to_owned());
+                }
+                args
+            }
             other => select(&other.name()).into(),
         }
     }
@@ -218,7 +265,7 @@ fn discovery_projects_every_module_selection() {
             .into_iter()
             .filter(|arg| !family.args().contains(arg))
             .count();
-        let roots = [family.numeric(), family.uses_heap(), family.element(), family.staged()];
+        let roots = [family.numeric(), family.uses_heap(), family.element(), family.array(), family.staged()];
         assert_eq!(missing, excluded.len() + roots.iter().filter(|&&on| !on).count());
         for (name, _) in excluded {
             let flag = format!("stencil_family=\"{name}\"");
@@ -226,4 +273,20 @@ fn discovery_projects_every_module_selection() {
             assert!(!family.args().contains(&flag));
         }
     }
+}
+
+#[test]
+fn a_taken_edge_in_any_component_keeps_the_full_successor_set() {
+    use super::library::{ADD, APPEND_ROW, FIELD_ROW, GUARD, LT, STAGED_FIRST, TYPED_INDEX_ROW};
+    let straight = Family::number(ADD).join(Family::heap(TYPED_INDEX_ROW));
+    let linear = |family: Family| family.args().iter().any(|arg| arg == "--cfg=stencil_linear");
+    assert!(linear(straight));
+    for branch in [
+        Family::number(LT), Family::number(GUARD), Family::heap(FIELD_ROW),
+        Family::heap(APPEND_ROW), Family::heap(STAGED_FIRST),
+    ] {
+        assert!(!linear(branch.join(straight)));
+        assert!(!linear(straight.join(branch)));
+    }
+    assert!(!linear(Family::javascript()));
 }

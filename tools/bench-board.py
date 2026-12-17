@@ -21,7 +21,7 @@ import argparse, os, re, statistics, subprocess, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 from benches import V8_V7
-from board import C_DIR, CLEAN_ENV, STOCK_RUNNER, SUITE, compile_image, fresh_copy
+from board import BenchmarkImage, C_DIR, CLEAN_ENV, STOCK_RUNNER, SUITE, compile_image, fresh_copy
 from proc import launcher, run
 from tiers import modes as tier_modes
 WORK = None  # the run's work dir, set by main; fresh caches and image copies are made under it
@@ -133,7 +133,10 @@ def main():
     os.makedirs(work, exist_ok=True)
     WORK = work
     launcher(work)
-    quench = os.path.abspath(a.quench)
+    cli = None if a.aot_only else BenchmarkImage(a.quench)
+    if cli:
+        cli.require_combined_cli()
+    quench = cli.path if cli else os.path.abspath(a.quench)
     build = subprocess.run(["git", "-C", ROOT, "log", "-1", "--format=%h"], capture_output=True, text=True).stdout.strip()
     builds = [(f"integ {build}", quench)]
     if a.base:
@@ -145,6 +148,8 @@ def main():
     emit(out, [f"Median of {a.runs} runs per cell; Quench builds: {', '.join(l for l, _ in builds)}; one machine. Targets (user, 2026-11-28): "
                "no-jit and JIT vs the better of Node and Bun in the same mode, score >= 1.5x and peak RSS <= 0.5x; "
                "AOT vs C, parity (score >= 1x; RSS, startup, binary size <= 1x); AOT is a pure residual image.", ""])
+    if cli:
+        emit(out, [f"CLI SHA-256 `{cli.sha256}`", ""])
     # Startup: an image of an empty program against a C program that prints and exits.
     empty = os.path.join(work, "empty.js")
     open(empty, "w").write("console.log(1)\n")
@@ -222,6 +227,8 @@ def main():
             if qa[3] or ca[3]:
                 section.append(f"| note | {qa[3]} | {ca[3]} | | |")
             section.append("")
+        if cli:
+            cli.check()
         emit(out, section)
     emit(out, composite(scores, len(benches)))
     emit(out, ["Startup is an image of `console.log(1)` against a C program that prints and exits; binary size is the bench's image against its C analogue; compile time is `quench compile` vs `cc -O2` wall, the median of the runs, each cold: no warm-up build, fresh empty cache. Every Quench run starts cold: a fresh empty XDG_CACHE_HOME and, for images, a fresh copy of the image, with QUENCH_STARTUP_SNAPSHOT=off."])

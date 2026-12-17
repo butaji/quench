@@ -4,6 +4,7 @@
 use super::backing::{
     header_backing, indexed_backing, object_writable_header, writable_array_backing,
 };
+use crate::staged::element_rows::ElementView;
 use super::write::{replace_element, replace_uncounted_element};
 use super::*;
 use crate::staged::{ArenaStage};
@@ -54,6 +55,37 @@ pub(crate) fn prove_view<S: ArenaStage>(
     } else {
         indexed_backing(stage, base, miss)?
     };
+    from_backing(stage, values, length, miss)
+}
+
+/// Resolve a live view where a failed proof can fall through to the frame's
+/// ordinary element path. A direct read consumes its backing immediately.
+/// Stores still need the writable proof and barrier on the ordinary path.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub fn live_view<S: ArenaStage<Cond = bool, Miss = ()>>(
+    stage: &mut S,
+    base: S::Word,
+    writable: bool,
+    records: impl FnOnce() -> Option<crate::staged::typed_view::TypedRecords<S::Word>>,
+) -> Option<ElementView<S::Word>> {
+    use crate::staged::typed_view::{ViewAccess, prove_typed_view};
+
+    if !writable && let Some(backing) = super::backing::flagged_backing(stage, base, ()) {
+        let view = from_backing(stage, backing.values, backing.length, ())?;
+        return Some(ElementView::Dense(view));
+    }
+    let access = ViewAccess { kind: None, writable };
+    prove_typed_view(stage, records()?, base, access, ()).map(ElementView::Typed)
+}
+
+/// Both indexed objects and direct arrays supply this same flagged backing.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn from_backing<S: Stage>(
+    stage: &mut S,
+    values: S::Word,
+    length: S::Word,
+    miss: S::Miss,
+) -> Option<DenseView<S::Word>> {
     let (length, double, origin) = wide_or_double(stage, length, miss)?;
     Some(DenseView {
         values,
@@ -105,7 +137,7 @@ pub(super) fn wide_or_double<S: Stage>(
 
 /// The element `index` of `view`: `None` (leaving at `miss`) past the backing or, unless the view is
 /// packed (a wide backing's proof), at a hole. A double backing's element is its Number's `Value`
-/// (`double_element`, or raw word when `origin != 0`).
+/// (`decode_word`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn read_element<S: Stage>(
     stage: &mut S,
@@ -117,50 +149,23 @@ pub(crate) fn read_element<S: Stage>(
         Some(origin) => stage.sub(index, origin),
         None => index,
     };
-    let Some(flag) = view.double else {
-        return wide_read(stage, view, slot, miss);
-    };
-    let double = stage.ne_imm(flag, 0u32);
-    stage.choose_leaving(
-        double,
-        #[cfg_attr(not(quench_unoptimized), inline(always))]
-        |stage| read_double(stage, view, slot, miss),
-        #[cfg_attr(not(quench_unoptimized), inline(always))]
-        |stage| wide_read(stage, view, slot, miss),
-    )
-}
-
-#[cfg_attr(not(quench_unoptimized), inline(always))]
-fn read_double<S: Stage>(
-    stage: &mut S,
-    view: DenseView<S::Word>,
-    slot: S::Word,
-    miss: S::Miss,
-) -> Option<S::Word> {
+    // Tagged and double views have the same address and load width. Only
+    // the interpretation of a present word depends on the encoding.
     bounded(stage, view.within, view.length, slot, miss)?;
-    match view.origin {
-        Some(origin) => {
-            super::inline_backing::double_with_origin(stage, view.values, slot, origin, miss)
-        }
-        None => double_element(stage, view.values, slot, miss),
+    let (_, word) = loaded_element(stage, view.values, slot);
+    if !view.packed {
+        guard_present(stage, word, miss)?;
     }
-}
-
-/// `read_element` of a view whose backing is wide.
-#[cfg_attr(not(quench_unoptimized), inline(always))]
-fn wide_read<S: Stage>(
-    stage: &mut S,
-    view: DenseView<S::Word>,
-    index: S::Word,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    let (_, value) = match (view.within, view.packed) {
-        (false, false) => dense_element(stage, view.values, view.length, index, miss)?,
-        (false, true) => packed_element(stage, view.values, view.length, index, miss)?,
-        (true, false) => present_element(stage, view.values, index, miss)?,
-        (true, true) => loaded_element(stage, view.values, index),
-    };
-    Some(value)
+    let Some(flag) = view.double else { return Some(word) };
+    if view.packed {
+        // A packed consumer rejects a tagged hole itself. Boxing would
+        // erase the sentinel, so double reads must reject it first.
+        let tagged = stage.eq_imm(flag, 0u32);
+        let present = stage.ne_imm(word, crate::Value::DELETED.to_bits());
+        let allowed = stage.any(tagged, present);
+        stage.guard(allowed, miss)?;
+    }
+    Some(decode_word(stage, word, flag, view.origin))
 }
 
 /// Replaces the present element `index` of `view` with `value`, which the caller proved needs

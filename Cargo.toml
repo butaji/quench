@@ -85,6 +85,7 @@ cranelift-object = { version = "=0.137.1", default-features = false }
 libc = "0.2"
 memchr = "2"
 rustc-hash = "2.1"
+siphasher = "1"
 # The runtime's operation_kinds expander runs once for all JS shards.
 proc-macro2 = "1"
 quote = "1"

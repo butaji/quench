@@ -1,7 +1,7 @@
-"""Attribute paired no-JIT kernels to actual Rust symbols in one primitive_probe image.
+"""Attribute paired no-JIT kernels to actual Rust symbols in one quench CLI.
 
-Build the same example against each revision, keeping the guest fixtures fixed.
-Run tools/lua-board.py NEW --suite primitives --trace-core --before-probe OLD.
+Build the same CLI against each revision, keeping the guest fixtures fixed.
+Run tools/lua-board.py NEW --suite primitives --trace-core --before-cli OLD.
 The language columns count instructions attributed to runtime methods, excluding
 the outer host, CLI and compiler wrappers. Inlined code belongs to its caller.
 The overlap column measures reachability within one build. Compare changes in
@@ -22,11 +22,14 @@ import subprocess
 import tempfile
 
 import callgrind
+from tiers import interpreted
+from board import fresh_environment
 
 
 def profile(binary, script, args, expected):
-    with tempfile.NamedTemporaryFile(suffix=".cg") as out:
-        run = callgrind.profile([binary, script, *args], cg_out=out.name, check=True,
+    command = interpreted(binary, script, "run" if script.endswith(".wat") else None)
+    with tempfile.NamedTemporaryFile(suffix=".cg") as out, fresh_environment() as env:
+        run = callgrind.profile(command + args, cg_out=out.name, check=True, env=env,
                                 extra=("--compress-strings=no", "--demangle=no"), aslr_off=False)
         if run.stdout != expected:
             raise ValueError(f"{script} {args}: expected {expected!r}, got {run.stdout!r}")

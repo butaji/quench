@@ -107,13 +107,13 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordFamily for RecordSpace<T
         RecordSpace::prepare_minor(self, logged, age);
     }
     fn take_promoted(&mut self) -> Vec<RecordId> {
-        std::mem::take(&mut self.promoted)
+        self.logs.as_mut().map(|logs| std::mem::take(&mut logs.promoted)).unwrap_or_default()
     }
     fn forget_ages(&mut self) {
         RecordSpace::forget_ages(self);
     }
     fn take_aged_fates(&mut self) -> AgedFates {
-        std::mem::take(&mut self.aged_fates)
+        self.logs.as_mut().map(|logs| std::mem::take(&mut logs.aged_fates)).unwrap_or_default()
     }
     fn live_count(&self) -> usize {
         RecordSpace::live_count(self)
@@ -226,13 +226,25 @@ pub(super) struct RecordSpace<T, const CAPACITY: usize, const HOLE: usize = 0> {
     /// added only once no free word is left (`claim_slow`), and set by `load_free_word` alone.
     pub(super) free_word_occupied: *mut u64,
     pub(super) live: usize,
-    /// Old records written since the last collection, each logged once by the write barrier.
-    remembered: Vec<RecordId>,
     /// Where young records can be. Every sweep frees each occupied, unmarked record it
     /// visits, so between collections only the ids taken since the last sweep are occupied
     /// and unmarked: fresh ids from `young_floor` up, and the free words loaded since. A
     /// minor sweep visits those words alone, at a cost that follows allocation, not heap size.
     young_floor: RecordId,
+    /// Sparse generation metadata is absent until the first logged event.
+    logs: Option<Box<GenerationLogs>>,
+    /// How many ids `withhold` keeps from reuse.
+    withheld: usize,
+    /// The bump cursor the hot spaces allocate from (`RecordCursor`); empty elsewhere.
+    pub(super) cursor: RecordCursor,
+}
+
+/// Shared by all record families. Fresh records occupy a contiguous interval,
+/// so a space can allocate and sweep them without any side lists.
+#[derive(Default)]
+struct GenerationLogs {
+    /// Old records written since the last collection, each logged once by the write barrier.
+    remembered: Vec<RecordId>,
     /// The first id of each occupancy word `load_free_word` loaded since the last sweep.
     young_words: Vec<RecordId>,
     /// The first id of each occupancy word holding an aged record (`RecordBlock::aged`),
@@ -248,10 +260,12 @@ pub(super) struct RecordSpace<T, const CAPACITY: usize, const HOLE: usize = 0> {
     promoted: Vec<RecordId>,
     /// What minor sweeps found of the aged records since the collector last took it.
     aged_fates: AgedFates,
-    /// How many ids `withhold` keeps from reuse.
-    withheld: usize,
-    /// The bump cursor the hot spaces allocate from (`RecordCursor`); empty elsewhere.
-    pub(super) cursor: RecordCursor,
+}
+
+impl GenerationLogs {
+    fn recycled(logs: &Option<Box<Self>>) -> &[RecordId] {
+        logs.as_deref().map_or(&[], |logs| &logs.young_words)
+    }
 }
 
 impl<T, const CAPACITY: usize, const HOLE: usize> Default for RecordSpace<T, CAPACITY, HOLE> {
@@ -268,13 +282,8 @@ impl<T, const CAPACITY: usize, const HOLE: usize> Default for RecordSpace<T, CAP
             free_word_occupied: std::ptr::null_mut(),
             cursor: RecordCursor::default(),
             live: 0,
-            remembered: Vec::new(),
             young_floor: 0,
-            young_words: Vec::new(),
-            aged_words: Vec::new(),
-            minor_words: Vec::new(),
-            promoted: Vec::new(),
-            aged_fates: AgedFates::default(),
+            logs: None,
             withheld: 0,
         }
     }

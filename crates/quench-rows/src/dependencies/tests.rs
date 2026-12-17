@@ -294,3 +294,33 @@ fn site_projection_preserves_empty_single_and_grouped_evidence() {
         assert_eq!(snapshot, rebuilt);
     }
 }
+
+#[test]
+fn a_change_before_publication_only_creates_generation_storage() {
+    let mut registry = Dependencies::new();
+    let old = Stamp::at(CALLEE, &registry);
+    assert!(registry.retire(CALLEE).is_empty());
+    assert!(registry.generations.0.is_empty());
+    let change = invalidate(Change { dependency: CALLEE }, &mut registry);
+    assert!(change.frames.is_empty());
+    assert_ne!(change.generation, old.generation);
+    assert!(registry.resting.0.is_empty());
+    assert_eq!(registry.rested().count(), 0);
+    let current = Stamp::at(CALLEE, &registry);
+    let frame = registry.enroll(&[current]);
+    assert_eq!(registry.generation(CALLEE), current.generation);
+    assert_eq!(registry.retire(CALLEE), [frame]);
+}
+
+#[test]
+fn an_initial_reader_needs_no_generation_storage() {
+    let mut registry = Dependencies::new();
+    let frame = registry.enroll(&[Stamp::at(LAYOUT, &registry)]);
+    assert!(registry.generations.0.is_empty());
+    assert_eq!(registry.generation(LAYOUT), Generation::INITIAL);
+    assert_eq!(registry.rested().collect::<Vec<_>>(), [LAYOUT]);
+    let change = invalidate(Change { dependency: LAYOUT }, &mut registry);
+    assert_eq!(change.frames, [frame]);
+    assert!(!registry.live(frame));
+    assert!(!registry.rests(LAYOUT));
+}

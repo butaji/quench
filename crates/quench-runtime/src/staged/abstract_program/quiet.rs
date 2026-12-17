@@ -137,7 +137,9 @@ fn origin(stage: &Abstract, body: &Solved) -> Option<(Site, u32)> {
 }
 
 fn local(ins: WideInstruction, row: &Snapshot) -> bool {
-    matches!(ins.op(), Op::LoadConst | Op::Move) && row.effect.is_none()
+    matches!((ins.op(), row.effect),
+        (Op::LoadConst | Op::Move, None)
+        | (Op::LoadCapture, Some(Effect::Environment { write: false, .. })))
 }
 
 fn inherit<T: Default>(ins: WideInstruction, row: &Snapshot, target: impl FnOnce(usize) -> Option<T>) -> Option<T> {

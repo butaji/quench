@@ -7,8 +7,7 @@ use quench_edge::{LayoutId, ShapeId};
 
 use super::ArenaStage;
 use super::object::{
-    Form, formed_own_layout, object_record_at, proto_link, proto_object_record_id,
-    read_slot, recorded_shape,
+    Form, object_record_at, proto_link, proto_object_record_id, read_slot,
 };
 use super::region::Region;
 
@@ -206,10 +205,7 @@ fn auxiliary_word<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Word {
     )
 }
 
-/// The own field of the object record at `record` where its exact shape is `shape`: the interpreter's
-/// `GetField` hit (`concrete_own_field_hit`) and a stencil's inline-cache read (`quench-bjit/stencils/ic_rows.rs`)
-/// alike. The auxiliary word proves the shape and, by its storage-form bits, where the values live, so a flat
-/// run is one test away; `None`, leaving at `miss`, for another shape.
+/// A direct receiver enters the same shape and layout guard as a composed property read.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn own_field<S: ArenaStage>(
     stage: &mut S,
@@ -218,53 +214,9 @@ pub(crate) fn own_field<S: ArenaStage>(
     slot: u16,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let word = auxiliary_word(stage, record);
-    let expected = stage.shape_site(shape);
-    // The word is the shape with no storage-form bit: that shape, its values a wide flat run, on one compare.
-    let exact = stage.eq_imm(word, expected);
-    stage.choose_leaving(
-        exact,
-        #[cfg_attr(not(quench_unoptimized), inline(always))]
-        |stage| {
-            let payload = stage.load_u64(
-                Region::Payload.mutable(),
-                record,
-                OBJECT.payload_offset as i32,
-            );
-            let run = super::object::arena_run(stage, payload);
-            let layout = super::object::Layout {
-                slots: super::object::Slots::Flat(run),
-                storage_len: usize::from(slot) + 1,
-            };
-            Some(read_slot(stage, layout, slot, Rep::Tagged))
-        },
-        #[cfg_attr(not(quench_unoptimized), inline(always))]
-        |stage| own_field_miss(stage, record, word, expected, slot, miss),
-    )
-}
-
-/// The own field of a record whose shape is `expected` but whose storage form is not the exact-shape word's, read through its formed layout.
-#[cfg_attr(not(stencil_build), cold, inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
-fn own_field_miss<S: ArenaStage>(
-    stage: &mut S,
-    record: S::Word,
-    word: S::Word,
-    expected: S::Imm,
-    slot: u16,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    let recorded = recorded_shape(stage, word);
-    let same = stage.eq_imm(recorded, expected);
-    stage.guard(same, miss)?;
-    let layout = formed_own_layout(
-        stage,
-        record,
-        word,
-        Form::Either,
-        usize::from(slot) + 1,
-        miss,
-    )?;
+    let mut at = Reached::bare(record);
+    retain_layout(stage, &mut at, true);
+    let (_, layout) = guard_either_layout(stage, &at, shape, usize::from(slot) + 1, miss)?;
     Some(read_slot(stage, layout, slot, Rep::Tagged))
 }
 

@@ -1,6 +1,17 @@
 //! TypedArray builtins: installation.
 
 use super::*;
+use crate::vm::builtins::lazy_namespace::LazyFamily;
+
+impl LazyFamily for TypedArrayKind {
+    const INITIALIZER: Native = Native::TypedArrayKindInitialize;
+
+    fn members() -> impl Iterator<Item = (&'static str, Self)> {
+        crate::heap::TYPED_ARRAYS.iter()
+            .filter(|row| row.kind != Self::Uint8)
+            .map(|row| (row.name, row.kind))
+    }
+}
 
 impl Vm {
     pub(in crate::vm) fn install_typed_array(
@@ -15,11 +26,6 @@ impl Vm {
         self.install_uint8_array_constructor(program, uint8_array, typed_array)?;
         self.install_native_rows(
             program,
-            self.proto.typed_array,
-            Holder::TypedArrayPrototype,
-        )?;
-        self.install_native_rows(
-            program,
             self.proto.typed_arrays[TypedArrayKind::Uint8 as usize],
             Holder::Uint8ArrayPrototype,
         )?;
@@ -30,42 +36,16 @@ impl Vm {
             (self.realm.globals, Native::Uint8Array),
             self.proto.typed_arrays[TypedArrayKind::Uint8 as usize],
         );
-        self.install_lazy_typed_array_kinds(program)
+        TypedArrayKind::publish(self, program)
     }
 
-    /// Defines every typed array kind but Uint8Array, in `TYPED_ARRAYS` order, as its own lazy
-    /// block: one shared initializer builds the kind its global names on first demand (a read
-    /// of the global, or a native needing its prototype: `Vm::typed_array_proto`).
-    fn install_lazy_typed_array_kinds(
-        &mut self,
-        program: &ResidualProgram,
-    ) -> Result<(), JsError> {
-        let global = self.realm.globals;
-        let initializer =
-            self.native_in(Native::TypedArrayKindInitialize, Value::NULL, Some(global));
-        self.with_call_roots([initializer], |vm| {
-            for row in &crate::heap::TYPED_ARRAYS {
-                if row.kind != TypedArrayKind::Uint8 {
-                    vm.define_lazy_builtin_namespace(program, global, row.name, initializer)?;
-                }
-            }
-            Ok(())
-        })
-    }
-
-    /// `Native::TypedArrayKindInitialize`: builds the kind whose global `args[1]` names.
     pub(in crate::vm) fn install_typed_array_kind_named(
         &mut self,
         program: &ResidualProgram,
         args: &[Value],
     ) -> Result<(), JsError> {
-        let atom = args.get(1).and_then(|&key| self.string_key_atom(key));
-        let row = crate::heap::TYPED_ARRAYS
-            .iter()
-            .filter(|row| row.kind != TypedArrayKind::Uint8)
-            .find(|row| atom.is_some() && atom == self.lookup_atom(row.name))
-            .ok_or_else(|| JsError("typed array kind initializer names no kind".into()))?;
-        self.install_typed_array_kind(program, row.kind, row.native, row.name)
+        let (name, kind) = TypedArrayKind::demand(self, args)?;
+        self.install_typed_array_kind(program, kind, kind.native(), name)
     }
 
     /// Creates the `%TypedArray%.prototype` and the Uint8Array prototype, chained as the spec has them.
@@ -75,7 +55,12 @@ impl Vm {
         typed_array: Value,
     ) -> Result<(), JsError> {
         self.proto.typed_arrays[TypedArrayKind::Uint8 as usize] = self.object();
-        self.proto.typed_array = self.object();
+        let parent = self.realm_object_prototype(self.realm.globals);
+        self.proto.typed_array = self.new_method_object(
+            parent,
+            crate::vm::native_rows::Holder::TypedArrayPrototype,
+            Some(typed_array),
+        )?;
         let (typed_array_proto, function_proto) = (self.proto.typed_array, self.proto.function);
         self.heap.object_mutation(self.proto.typed_arrays[TypedArrayKind::Uint8 as usize])
             .expect("Uint8Array prototype")
@@ -84,7 +69,6 @@ impl Vm {
             .expect("TypedArray constructor")
             .set_prototype(function_proto);
         self.set_named(program, typed_array, "prototype", self.proto.typed_array)?;
-        self.set_builtin_value_named(self.proto.typed_array, "constructor", typed_array)?;
         let typed_name = self.heap.alloc_string("TypedArray".into());
         self.set_named(program, typed_array, "name", typed_name)?;
         Ok(())
@@ -165,12 +149,12 @@ impl Vm {
         let iterator = self.well_known_symbols[WellKnownSymbol::Iterator];
         let values_atom = self.intern_atom("values");
         let values = self.get_property(p, self.proto.typed_array, values_atom)?;
-        self.set_symbol_property(self.proto.typed_array, iterator, values)?;
-        self.set_property_attributes(
+        self.set_key_with_attributes(
             self.proto.typed_array,
             PropertyKey::symbol(iterator),
+            values,
             PropertyAttributes::BUILTIN,
-        );
+        )?;
         Ok(())
     }
 }

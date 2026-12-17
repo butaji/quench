@@ -17,12 +17,9 @@ fn digest_matches_the_byte_fold_at_every_split() {
 }
 
 #[test]
-fn one_field_is_independent_of_fragment_boundaries() {
+fn fields_are_length_delimited() {
     let mut whole = Fnv128::new();
     whole.field("row λ".as_bytes());
-    let mut parts = Fnv128::new();
-    parts.fragments(&["row", "", " ", "λ"]);
-    assert_eq!(whole.0, parts.0);
     let mut separate = Fnv128::new();
     separate.field(b"row");
     separate.field(" λ".as_bytes());
@@ -126,13 +123,25 @@ fn generated_inputs_and_flags_distinguish_siblings() {
     files.add(&mut family, Path::new(file!()));
     let mut left = family;
     files.add(&mut left, Path::new(file!()));
-    let key = left.fingerprint(compiler, &[]);
-    assert_ne!(key, family.fingerprint(compiler, &[]));
-    assert_ne!(
-        key,
-        left.fingerprint(compiler, &["--cfg=fixed_rows".into()])
-    );
-    assert_eq!(key, left.fingerprint(compiler, &[]));
+    let plain = Invocation::new(compiler, &[]);
+    let fixed = Invocation::new(compiler, &["--cfg=fixed_rows".into()]);
+    let key = plain.fingerprint(left);
+    assert_ne!(key, plain.fingerprint(family));
+    assert_ne!(key, fixed.fingerprint(left));
+    assert_ne!(plain.object(""), fixed.object(""));
+    assert_eq!(key, plain.fingerprint(left));
+}
+
+#[test]
+fn partial_invocations_match_the_whole_command_at_every_split() {
+    let compiler = Path::new("rustc");
+    let args = ["--target", "aarch64-apple-darwin", "-C", "target-cpu=native"].map(String::from);
+    let whole = Invocation::new(compiler, &args);
+    for at in 0..=args.len() {
+        let part = Invocation::new(compiler, &args[..at]).with_args(&args[at..]);
+        assert_eq!(whole.object(""), part.object(""));
+        assert_eq!(whole.fingerprint(Inputs::new()), part.fingerprint(Inputs::new()));
+    }
 }
 
 #[test]

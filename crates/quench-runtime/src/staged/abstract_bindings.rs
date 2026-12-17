@@ -31,7 +31,7 @@ pub enum Stored {
     /// Entry-only fact about this invocation’s receiver, intersected across calls.
     Receiver(super::abstract_stage::Site, u32),
     /// Entry-only bound on preceding invocations of one method on a fresh receiver.
-    CountedReceiver { site: super::abstract_stage::Site, producer: u32, method: Atom, prior: u32 },
+    CountedReceiver { site: super::abstract_stage::Site, producer: u32, method: Atom, prior: u32, counter_start: Option<i32> },
     Binding(Binding),
     /// This activation wrote its own slot on every path to the read.
     /// The fact expires at a call boundary, including recursive calls.
@@ -450,6 +450,17 @@ impl Abstract {
             std::collections::hash_map::Entry::Occupied(cell) => Some(*cell.get()),
             std::collections::hash_map::Entry::Vacant(cell) => Some(*cell.insert(next.try_into().ok()?)),
         }
+    }
+
+    /// Inspect a definitely initialized, unique capture before visiting its
+    /// load. The ordinary binding read registers the same invalidation edge.
+    pub(super) fn initialized_capture(
+        &mut self, source: u32, depth: u16, slot: u16, stored: &[Stored],
+    ) -> Option<Slot> {
+        let owner = self.capture_owner(source, depth)?;
+        let binding = self.bindings().scopes.slot(owner, slot);
+        if !self.single(binding) || !stored.contains(&Stored::Binding(binding)) { return None }
+        Some(self.binding(binding, true))
     }
 
     pub(super) fn capture_owner(&self, source: u32, depth: u16) -> Option<u32> {

@@ -4,6 +4,7 @@
 use super::*;
 use crate::heap::ELEMENT_RUN_LEN_OFFSET;
 use super::super::stage::{Family, id_of_bits};
+use super::super::proof::ArrayRecord;
 use super::super::{ArenaStage, Table};
 
 #[path = "backing/writes.rs"]
@@ -19,6 +20,7 @@ pub(crate) struct ArrayRecords;
 impl Family for ArrayRecords {
     const TABLE: Table = Table::ArrayRecords;
     const STRIDE: u64 = crate::heap::NATIVE_ARRAY_LAYOUT.record_size as u64;
+    const CAPACITY: Option<usize> = Some(crate::heap::NATIVE_ARRAY_LAYOUT.record_capacity);
 }
 
 /// Plain payload, before the ownership and integrity checks.
@@ -79,11 +81,11 @@ pub(crate) fn any_backing_element<S: ArenaStage>(
     index: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let is_array = super::super::value::is_kind(stage, base, super::super::value::Kind::DirectArray);
-    stage.choose_leaving(
-        is_array,
+    let edge = quench_facts::fact_edge::FactEdge::core_check_debt();
+    ArrayRecord::branch(
+        stage, base, miss, &edge,
         #[cfg_attr(not(quench_unoptimized), inline(always))]
-        |stage| array_element(stage, base, index, miss),
+        |stage, array| array_element(stage, array, index, miss),
         #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let header = object_header(stage, base, miss)?;
@@ -93,17 +95,16 @@ pub(crate) fn any_backing_element<S: ArenaStage>(
     )
 }
 
-/// `any_backing_element` of the direct array `base`: its inline element or its backing's.
+/// Read the inline element or backing of a proved array.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 fn array_element<S: ArenaStage>(
     stage: &mut S,
-    base: S::Word,
+    array: ArrayRecord<S::Word>,
     index: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    let record = guarded_array_record(stage, base, miss)?;
-    let object = stage.add_imm(record, ARRAY.object_offset as u64);
+    let record = array.record();
+    let object = array.object(stage);
     let inline = super::super::object::inline_storage(stage, object);
     stage.choose_leaving(
         inline,
@@ -141,12 +142,11 @@ pub(crate) fn indexed_header<S: ArenaStage>(
     base: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    // The array arm is `flagged_backing`'s proof: one direct-array guard for every reader.
-    let is_array = super::super::value::is_kind(stage, base, super::super::value::Kind::DirectArray);
-    stage.choose_leaving(
-        is_array,
+    let edge = quench_facts::fact_edge::FactEdge::core_check_debt();
+    ArrayRecord::branch(
+        stage, base, miss, &edge,
         #[cfg_attr(not(quench_unoptimized), inline(always))]
-        |stage| Some(flagged_backing(stage, base, miss)?.header),
+        |stage, array| array.plain_header(stage, miss, &edge),
         #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| object_header(stage, base, miss),
     )

@@ -15,16 +15,15 @@ const CRATES: [(&str, &str); 3] = [
 const DIR: &str = "stencil_deps";
 
 /// Discovery, cache keys and compilation all read the same link inputs.
-#[derive(Default)]
 pub(super) struct Inputs {
-    flags: Vec<String>,
-    links: Vec<String>,
+    prefix: cache::Invocation,
+    args: Vec<String>,
     files: Vec<(&'static str, cache::ContentHash)>,
 }
 
 impl Inputs {
-    pub(super) fn args(&self) -> impl Iterator<Item = &String> {
-        self.flags.iter().chain(&self.links)
+    pub(super) fn args(&self) -> &[String] {
+        &self.args
     }
 
     /// Only the links we generated may move. Their names and exact bytes
@@ -32,18 +31,21 @@ impl Inputs {
     pub(super) fn specialize(
         &self,
         mut body: cache::Inputs,
-        suffix: Vec<String>,
-    ) -> (String, Vec<String>) {
+        suffix: &[String],
+    ) -> (String, cache::Invocation) {
         for (name, digest) in &self.files {
             body.field(Path::new(name), digest);
         }
-        let fingerprint = body.fingerprint(&rustc(), self.flags.iter().chain(&suffix));
-        let args = self.args().cloned().chain(suffix).collect();
-        (fingerprint, args)
+        let invocation = self.prefix.with_args(suffix);
+        (invocation.fingerprint(body), invocation)
     }
 
     pub(super) fn standalone(flags: Vec<String>) -> Self {
-        Self { flags, ..Self::default() }
+        Self {
+            prefix: cache::Invocation::new(&rustc(), &flags),
+            args: flags,
+            files: Vec::new(),
+        }
     }
 }
 
@@ -54,21 +56,22 @@ pub(super) struct Linked {
 
 impl Linked {
     fn new(
-        flags: Vec<String>,
+        mut flags: Vec<String>,
         out: &Path,
         crates: Vec<(&'static str, PathBuf)>,
         files: &mut cache::Sources,
     ) -> Self {
         let dir = out.join(DIR);
-        let mut machine = Inputs::standalone(flags.clone());
-        machine.flags.push("--cfg=stencil_js".to_string());
+        let standalone = Inputs::standalone(flags.clone());
+        flags.push("--cfg=stencil_js".to_string());
+        let mut machine = Inputs::standalone(flags);
         for (name, path) in crates {
             machine.files.push((name, files.content_hash(&path)));
-            machine.links.extend(["--extern".to_string(), format!("{name}={}", path.display())]);
+            machine.args.extend(["--extern".to_string(), format!("{name}={}", path.display())]);
         }
         machine.files.push((operations::FILE, files.content_hash(&out.join(operations::FILE))));
-        machine.links.extend(["-L".to_string(), format!("dependency={}", dir.display())]);
-        Self { standalone: Inputs::standalone(flags), machine }
+        machine.args.extend(["-L".to_string(), format!("dependency={}", dir.display())]);
+        Self { standalone, machine }
     }
 
     /// Wasm and RegExp share no JS machine state. Without externs or a search path, an accidental
@@ -96,21 +99,23 @@ fn relocated_links_reuse_only_the_same_named_inputs() {
         let linked = Linked::new(flags.clone(), &out, vec![(name, path.clone())], &mut files);
         for family in [Family::Regexp, Family::Wasm] {
             let inputs = linked.for_family(family);
-            assert!(inputs.args().eq(&flags));
+            assert_eq!(inputs.args(), flags);
             assert!(inputs.files.is_empty());
         }
         let argument = format!("{name}={}", path.display());
         for family in [Family::Fixed, Family::Call, Family::number(super::library::ADD)] {
             let inputs = linked.for_family(family);
-            assert!(inputs.args().any(|arg| arg == "--cfg=stencil_js"));
-            assert!(inputs.args().any(|arg| arg == &argument));
+            assert!(inputs.args().iter().any(|arg| arg == "--cfg=stencil_js"));
+            assert!(inputs.args().iter().any(|arg| arg == &argument));
         }
-        linked.for_family(Family::Fixed).specialize(cache::Inputs::new(), Family::Fixed.args())
+        linked.for_family(Family::Fixed).specialize(cache::Inputs::new(), &Family::Fixed.args())
     };
-    let (key, args) = project("a", "layout", "rlib", "ops");
-    let (moved, command) = project("b", "layout", "rlib", "ops");
+    let (key, first) = project("a", "layout", "rlib", "ops");
+    let (moved, second) = project("b", "layout", "rlib", "ops");
     assert_eq!(key, moved);
-    assert_ne!(args, command);
+    let row = "define void @row() {\n  ret void\n}";
+    assert_eq!(first.object(row), second.object(row));
+    assert_ne!(first.object(row), second.object(&row.replace("row", "other")));
     assert_ne!(key, project("b", "edge", "rlib", "ops").0);
     assert_ne!(key, project("b", "layout", "edit", "ops").0);
     assert_ne!(key, project("b", "layout", "rlib", "edit").0);

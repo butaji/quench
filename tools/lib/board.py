@@ -2,12 +2,14 @@
 """The benchmark and AOT tools' shared core: the clean run environment, the stock and K-run programs of the V8 v7
 suite, the peak-RSS launcher, the image compile with its refusal reading, and callgrind runs of a program at fixed env.
 Driver scripts import it from here (tools/lib is on their sys.path)."""
-import json, os, shutil, tempfile
+import hashlib, json, os, shutil, tempfile
+from contextlib import contextmanager
 from collections import namedtuple
 
 import callgrind
 from callgrind import CallgrindError
 from proc import run
+from tiers import guest_command, interpreter_flag, quench_path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SUITE = os.path.join(ROOT, "quench-bench", "js-engine-benchmark", "v8-v7")
@@ -16,6 +18,55 @@ CLEAN_ENV_UNSET = ("BUN_OPTIONS", "NODE_OPTIONS", "QUENCH_TRACE")
 CLEAN_ENV = {k: v for k, v in os.environ.items() if k not in CLEAN_ENV_UNSET}
 REASON_CHARS = 120  # longest refusal reason printed in a note row
 Profile = namedtuple("Profile", "collected cg")
+
+
+@contextmanager
+def fresh_environment(no_jit=True):
+    """One empty cache per invocation, including instruction and RSS runs."""
+    with tempfile.TemporaryDirectory() as cache:
+        env = dict(CLEAN_ENV, XDG_CACHE_HOME=cache)
+        if no_jit:
+            env.update(QUENCH_STARTUP_SNAPSHOT="off", BUN_JSC_useJIT="0")
+        yield env
+
+
+class BenchmarkImage:
+    """Identify a benchmark executable and detect replacement between runs."""
+
+    def __init__(self, path):
+        requested = quench_path(path)
+        self.path = quench_path(os.path.realpath(requested))
+        with open(self.path, "rb") as binary:
+            self.identity = self._identity(os.fstat(binary.fileno()))
+            digest = hashlib.sha256()
+            for chunk in iter(lambda: binary.read(1024 * 1024), b""):
+                digest.update(chunk)
+            self.sha256 = digest.hexdigest()
+        self.check()
+
+    def require_combined_cli(self, no_jit=False):
+        # Use the same unscored GCD in each guest, outside the measured cache.
+        corpus = os.path.join(ROOT, "tools", "layout-corpus")
+        with open(os.path.join(corpus, "combined-cli.json")) as stream:
+            probe = json.load(stream)
+        flag = interpreter_flag(self.path) if no_jit else None
+        with fresh_environment(no_jit) as env:
+            for guest in probe["guests"]:
+                path = os.path.join(corpus, guest["source"])
+                command = guest_command(self.path, flag, path, guest.get("export"))
+                result = run([*command, *probe["arguments"]], env=env, timeout=30)
+                if result.status or result.out.strip() != probe["expected"]:
+                    raise ValueError(f"{self.path} failed the combined quench CLI check for {path}: "
+                                     f"{(result.err or result.out)[:180]}")
+        self.check()
+
+    @staticmethod
+    def _identity(stat):
+        return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+    def check(self):
+        if self._identity(os.stat(self.path)) != self.identity:
+            raise ValueError(f"quench executable changed during measurement: {self.path}")
 
 
 def fresh_copy(image, work):

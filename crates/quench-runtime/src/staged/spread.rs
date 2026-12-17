@@ -127,39 +127,30 @@ impl Operands {
     }
 }
 
-/// The call-out row of a spread call or a super construction; `None` for any other instruction,
-/// and for a direct eval, which the host decides.
+/// Project just the argument source. Handler selection can ask this question
+/// without decoding the other name operations or building a register window.
+#[cfg(not(stencil_build))]
+#[inline]
+pub(super) fn passing(instruction: WideInstruction) -> Option<Passing> {
+    let mode = match instruction.op().spread_route() {
+        SpreadRoute::Iterable => Passing::Iterable,
+        SpreadRoute::Rest => Passing::Rest,
+        SpreadRoute::Array => Passing::Array,
+        SpreadRoute::SuperConstruct | SpreadRoute::Other => return None,
+    };
+    (!instruction.direct_eval() && !instruction.parameter_eval()).then_some(mode)
+}
+
+/// The call-out row of a spread call or super construction. The host decides direct eval.
 #[cfg(not(stencil_build))]
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn decode<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>> {
-    match instruction.op().spread_route() {
-        SpreadRoute::Iterable | SpreadRoute::Rest | SpreadRoute::Array
-            if !instruction.direct_eval() && !instruction.parameter_eval() =>
-        {
-            Some(spread_call(instruction))
-        }
-        SpreadRoute::SuperConstruct if instruction.is_super_construct() => {
-            Some(super_call(instruction))
-        }
-        SpreadRoute::Iterable
-        | SpreadRoute::Rest
-        | SpreadRoute::Array
-        | SpreadRoute::SuperConstruct
-        | SpreadRoute::Other => None,
+    if matches!(instruction.op().spread_route(), SpreadRoute::SuperConstruct) {
+        return instruction.is_super_construct().then(|| super_call(instruction));
     }
-}
-
-/// A spread call row: the callee and receiver are registers `b` and `c`, the arguments the window
-/// of the immediate, and the opcode says how the window's register passes them.
-#[cfg(not(stencil_build))]
-fn spread_call<W, P>(instruction: WideInstruction) -> Operation<W, P> {
+    let passing = passing(instruction)?;
     let window = instruction.call_window();
-    let passing = match instruction.op().spread_route() {
-        SpreadRoute::Iterable => Passing::Iterable,
-        SpreadRoute::Rest => Passing::Rest,
-        SpreadRoute::Array | SpreadRoute::SuperConstruct | SpreadRoute::Other => Passing::Array,
-    };
-    Operation::SpreadCall {
+    Some(Operation::SpreadCall {
         destination: instruction.result_register(),
         callee: instruction.register_b(),
         receiver: instruction.register_c(),
@@ -168,7 +159,7 @@ fn spread_call<W, P>(instruction: WideInstruction) -> Operation<W, P> {
             count: window.count,
         },
         passing,
-    }
+    })
 }
 
 /// A super construction row: the arguments are the window of values the construction holds, or

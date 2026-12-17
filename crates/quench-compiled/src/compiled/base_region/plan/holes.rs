@@ -2,6 +2,7 @@
 //! row's places and its variant (`heap_holes`, `site_holes`, `slot_holes`).
 
 use super::*;
+use quench_runtime::staged::Form;
 
 /// Whether a heap row is the variant its decode's `hole` selects: an array the entry record holds
 /// is named by its record offset, else by its slot; a site read is a chain of two reads, a
@@ -26,29 +27,34 @@ pub(super) fn site_holes(
 ) -> Option<[u64; HOLES]> {
     let upper = quench_runtime::value::narrow_upper_words() as u64;
     let folded = decoded.folded.map_or(0, Folded::word);
-    let object = site_object_hole(dst_hole, a_hole);
+    let frame = ReadFrame { dst: dst_hole, receiver: a_hole };
     Some(padded_holes(match heap {
         Heap::SiteStore => [base, a_hole, decoded.hole, decoded.admitted_tags(), 0],
         Heap::ThisStore => [0, a_hole, decoded.hole, decoded.admitted_tags(), 0],
         Heap::ThisSite | Heap::ThisChain => [dst_hole, upper, decoded.hole, 0, 0],
-        Heap::Site | Heap::SiteChain => [object, upper, decoded.hole, 0, 0],
-        Heap::Held => [object, folded, decoded.hole, 0, 0],
+        Heap::Site | Heap::SiteChain => frame.bind([upper, decoded.hole]),
+        Heap::Held => frame.bind([folded, decoded.hole]),
         Heap::ThisHeld => [dst_hole, folded, decoded.hole, 0, 0],
-        _ => ic_site_holes(decoded, heap, [base, a_hole, object, upper])?,
+        _ => ic_site_holes(decoded, heap, [base, a_hole, dst_hole, upper])?,
     }))
 }
 
 /// The holes of an inline-cache site row (`Heap::IcGet` and the other `Ic` rows): the receiver and offset holes, the
-/// atom and the cache entry's words, as the row reads them. `holes` is `[base, a_hole, object, upper]`.
+/// atom and the cache entry's words, as the row reads them. `holes` is `[base, a_hole, dst_hole, upper]`.
 pub(super) fn ic_site_holes(
     decoded: &Decoded,
     heap: Heap,
-    [base, a_hole, object, upper]: [u64; 4],
+    [base, a_hole, dst_hole, upper]: [u64; 4],
 ) -> Option<[u64; HOLES]> {
-    let ic = decoded.ic.unwrap_or_default();
+    let ic = decoded.ic?;
+    let frame = ReadFrame { dst: dst_hole, receiver: a_hole };
     Some(match heap {
-        Heap::IcGet | Heap::IcKnownGet => {
-            [object, upper, ic & u64::from(u32::MAX), ic >> u32::BITS, 0]
+        Heap::IcGet(Form::Either) | Heap::IcKnownGet => frame.bind(ic.read_operands(upper)),
+        Heap::IcGet(form) => {
+            let layout = decoded.formed?;
+            let offsets = quench_runtime::staged::object::SlotOffsets::of(ic.slot);
+            let offset = if form == Form::Packed { offsets.packed } else { offsets.wide };
+            frame.bind([upper, u64::from(layout.raw()), offset])
         }
         Heap::IcSet { .. }
         | Heap::IcKnownSet {
@@ -57,14 +63,14 @@ pub(super) fn ic_site_holes(
             base,
             a_hole,
             u64::from(decoded.atom.unwrap_or_default().raw()),
-            ic & u64::from(u32::MAX),
-            ic >> u32::BITS,
+            u64::from(ic.shape),
+            ic.flat_offset(),
         ],
         // An admitted store takes no atom test, so its shape is hole 2 (`slot_store::proved_known_store`) and the offset hole 3.
         Heap::IcKnownSet { admitted: true, .. } => {
-            [base, a_hole, ic & u64::from(u32::MAX), ic >> u32::BITS, 0]
+            [base, a_hole, u64::from(ic.shape), ic.flat_offset(), 0]
         }
-        _ => return flat_ic_site_holes(decoded, heap, [base, a_hole, object, upper]),
+        _ => return flat_ic_site_holes(decoded, heap, [base, a_hole, dst_hole, upper]),
     })
 }
 
@@ -73,21 +79,22 @@ pub(super) fn ic_site_holes(
 pub(super) fn flat_ic_site_holes(
     decoded: &Decoded,
     heap: Heap,
-    [base, a_hole, object, upper]: [u64; 4],
+    [base, a_hole, dst_hole, upper]: [u64; 4],
 ) -> Option<[u64; HOLES]> {
-    let ic = decoded.ic.unwrap_or_default();
+    let ic = decoded.ic?;
+    let frame = ReadFrame { dst: dst_hole, receiver: a_hole };
     Some(match heap {
-        Heap::IcKnownGetFlat => [object, upper, 0, ic >> u32::BITS, 0],
+        Heap::IcKnownGetFlat => frame.bind([upper, 0, ic.flat_offset()]),
         Heap::IcKnownSetFlat {
             admitted: false, ..
         } => [
             base,
             a_hole,
             u64::from(decoded.atom.unwrap_or_default().raw()),
-            ic >> u32::BITS,
+            ic.flat_offset(),
             0,
         ],
-        Heap::IcKnownSetFlat { admitted: true, .. } => [base, a_hole, ic >> u32::BITS, 0, 0],
+        Heap::IcKnownSetFlat { admitted: true, .. } => [base, a_hole, ic.flat_offset(), 0, 0],
         _ => return None,
     })
 }

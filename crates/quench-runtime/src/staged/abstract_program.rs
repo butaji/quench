@@ -22,7 +22,7 @@ mod fresh;
 mod method;
 pub(super) use method::{Readback, EntryPath, Origin, Post, entry as entry_field, nested as nested_field};
 mod reaching;
-pub(super) use reaching::Reaching;
+pub(super) use reaching::{Forward, Reaching, Store};
 mod payload;
 mod predicates;
 mod parameters;
@@ -244,7 +244,7 @@ impl Calls {
         }
         let index = callee as usize;
         let grew = match &mut self.entries[index] {
-            Some(known) => known.join_round(stage, &frame, true, None),
+            Some(known) => known.join_round(stage, &frame, super::abstract_frame::Join::Cycle, None),
             slot => {
                 *slot = Some(frame);
                 true

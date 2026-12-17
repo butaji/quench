@@ -41,6 +41,11 @@ impl UnitPrefix {
 }
 
 pub(super) fn bounds(test: WideInstruction) -> Option<(Register, Register, bool)> {
+    let (counter, limit, strict) = bound_operand(test)?;
+    Some((counter, limit.register_index()?, strict))
+}
+
+pub(super) fn bound_operand(test: WideInstruction) -> Option<(Register, Operand, bool)> {
     let Operation::CompareJump {
         comparison: Comparison::Relation { relation, .. },
         left,
@@ -55,7 +60,7 @@ pub(super) fn bounds(test: WideInstruction) -> Option<(Register, Register, bool)
         NumberRelation::LessEqual => false,
         _ => return None,
     };
-    Some((left.register_index()?, right.register_index()?, strict))
+    Some((left.register_index()?, right, strict))
 }
 
 // Fused records reserve the upper five bytes for three registers and a
@@ -222,19 +227,37 @@ impl UnitWrites {
 /// A repeated store can vary between visits while remaining a pure
 /// function of its key. Resolve the key only at an observed element.
 #[derive(Clone, Copy, PartialEq)]
-pub(crate) enum IndexedValue<T> {
+pub(crate) enum IndexedValue<T, A = std::convert::Infallible> {
     Constant(T),
     Key,
+    Argument(A),
 }
 
-impl<T> IndexedValue<T> {
-    pub(crate) fn map<U>(self, f: impl FnOnce(T) -> U) -> IndexedValue<U> {
+impl<T, A> IndexedValue<T, A> {
+    /// The caller supplies a unit counter. Matching seeds establish
+    /// equality at every visit, including after a repeated call.
+    pub(crate) fn bind(self, proof: impl FnOnce(A) -> Option<(UnitWrites, i32, i32)>) -> Option<IndexedValue<T>> {
         match self {
-            Self::Constant(value) => IndexedValue::Constant(f(value)),
-            Self::Key => IndexedValue::Key,
+            Self::Constant(value) => Some(IndexedValue::Constant(value)),
+            Self::Key => Some(IndexedValue::Key),
+            Self::Argument(arg) => {
+                let (run, seed, counter) = proof(arg)?;
+                (run.last_offset(i64::from(seed), i64::from(counter))? == 0).then_some(IndexedValue::Key)
+            }
         }
     }
 
+    pub(crate) fn map<U>(self, f: impl FnOnce(T) -> U) -> IndexedValue<U, A> {
+        match self {
+            Self::Constant(value) => IndexedValue::Constant(f(value)),
+            Self::Key => IndexedValue::Key,
+            Self::Argument(arg) => IndexedValue::Argument(arg),
+        }
+    }
+
+}
+
+impl<T> IndexedValue<T> {
     pub(crate) fn at(self, key: impl FnOnce() -> T) -> T {
         match self {
             Self::Constant(value) => value,

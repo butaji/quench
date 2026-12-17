@@ -54,29 +54,6 @@ fn empty_inline_slot_value<S: ArenaStage>(
     Some(stage.constant(crate::Value::UNDEFINED.to_bits()))
 }
 
-#[cfg_attr(not(quench_unoptimized), inline(always))]
-pub(super) fn double_with_origin<S: Stage>(
-    stage: &mut S,
-    values: S::Word,
-    slot: S::Word,
-    origin: S::Word,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    let one_based = stage.ne_imm(origin, 0u32);
-    stage.choose_leaving(
-        one_based,
-        #[cfg_attr(not(quench_unoptimized), inline(always))]
-        |stage| {
-            let word = loaded_element(stage, values, slot).1;
-            let present = stage.ne_imm(word, crate::Value::DELETED.to_bits());
-            stage.guard(present, miss)?;
-            Some(word)
-        },
-        #[cfg_attr(not(quench_unoptimized), inline(always))]
-        |stage| double_element(stage, values, slot, miss),
-    )
-}
-
 /// Every backing shares the same origin and bounds. Keep the format choice
 /// in the row so a wide read need not materialize the whole arena snapshot
 /// for a possible call to the other decoders.
@@ -98,7 +75,10 @@ pub(super) fn backed_element<S: Stage>(
     stage.choose_leaving(
         double,
         #[cfg_attr(not(quench_unoptimized), inline(always))]
-        |stage| double_with_origin(stage, values, slot, origin, miss),
+        |stage| {
+            let (_, word) = present_element(stage, values, slot, miss)?;
+            Some(decode_word(stage, word, flag, Some(origin)))
+        },
         #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| narrow_or_wide_element(stage, values, length, slot, miss),
     )
@@ -127,7 +107,6 @@ fn narrow_or_wide_element<S: Stage>(
         #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| loaded_element(stage, values, slot).1,
     );
-    let present = stage.ne_imm(value, crate::Value::DELETED.to_bits());
-    stage.guard(present, miss)?;
+    guard_present(stage, value, miss)?;
     Some(value)
 }

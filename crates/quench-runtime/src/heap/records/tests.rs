@@ -38,7 +38,7 @@ fn newborn_words_exclude_logged_old_records_and_restore_their_marks() {
     arena.prepare_minor(&logged, PromotionAge::Second);
     let newborn = (1_u64 << (survivor as usize % OCCUPANCY_WORD_BITS))
         | (1_u64 << (dead as usize % OCCUPANCY_WORD_BITS));
-    assert_eq!(arena.minor_words, [(OCCUPANCY_WORD_BITS as u32, newborn)]);
+    assert_eq!(arena.logs.as_ref().unwrap().minor_words, [(OCCUPANCY_WORD_BITS as u32, newborn)]);
     assert_written_restore_barrier_state(&mut arena, written);
     assert!(arena.is_marked(old[1]));
     assert!(!arena.is_marked(survivor));
@@ -289,4 +289,49 @@ fn retiring_a_partial_word_resumes_at_the_first_unused_id() {
     assert_eq!(arena.retire_cursor(), OCCUPANCY_WORD_BITS - 1);
     assert_eq!(arena.try_insert(43), Ok(first + 1));
     assert!(arena.is_live(first));
+}
+
+#[test]
+fn untouched_spaces_and_contiguous_first_age_sweeps_need_no_logs() {
+    use super::RecordFamily;
+    let mut arena = RecordSpace::<u64, TEST_RECORD_CAPACITY>::default();
+    for age in [PromotionAge::First, PromotionAge::Second] {
+        arena.prepare_minor(&[], age);
+        assert_eq!(arena.sweep(false, age, false, |_| {}), (0, 0));
+        arena.forget_ages();
+        arena.clear_marks();
+        assert!(arena.take_remembered().is_empty());
+        assert!(arena.take_promoted().is_empty());
+        assert!(arena.logs.is_none());
+    }
+    let live = arena.try_insert(1).unwrap();
+    let dead = arena.try_insert(2).unwrap();
+    arena.prepare_minor(&[], PromotionAge::First);
+    assert!(arena.mark_if_new(live));
+    assert_eq!(arena.sweep(false, PromotionAge::First, false, |_| {}), (1, 1));
+    assert!(arena.logs.is_none());
+    assert_eq!(arena.try_insert(3), Ok(dead));
+    assert!(arena.logs.is_some());
+}
+
+#[test]
+fn a_second_age_sweep_promotes_once_and_retains_the_barrier_log() {
+    use super::RecordFamily;
+    let mut arena = RecordSpace::<u64, TEST_RECORD_CAPACITY>::default();
+    let id = arena.try_insert(17).unwrap();
+    for turn in 0..2 {
+        arena.prepare_minor(&[], PromotionAge::Second);
+        assert!(arena.mark_if_new(id));
+        assert_eq!(arena.sweep(false, PromotionAge::Second, false, |_| {}), (1, 0));
+        if turn == 0 {
+            assert!(arena.take_promoted().is_empty());
+        }
+    }
+    assert_eq!(arena.take_promoted(), [id]);
+    assert!(arena.take_promoted().is_empty());
+    assert_eq!(arena.take_aged_fates().promoted, 1);
+    arena.remember(id);
+    arena.remember(id);
+    assert_eq!(arena.remembered_count(), 1);
+    assert_eq!(arena.take_remembered(), [id]);
 }

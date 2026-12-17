@@ -188,16 +188,193 @@ impl super::Induction {
     }
 }
 
-impl super::super::Flow<'_> {
+use super::super::{Abstract, Body, Snapshot};
+use crate::staged::abstract_bindings::Stored;
+
+struct Visits<'a> {
+    code: &'a [WideInstruction],
+    context: DecodeContext<'a>,
+    blocks: &'a Blocks,
+    before: &'a [Option<Snapshot>],
+}
+
+/// Evidence shared by flow refinement and retirement of private effects.
+pub(in crate::staged) struct Covered {
+    pub(in crate::staged) origin: Stored,
+    pub(in crate::staged) receiver: Register,
+    pub(in crate::staged) make: usize,
+    pub(in crate::staged) call: usize,
+    pub(in crate::staged) test: usize,
+    pub(in crate::staged) exit: usize,
+    pub(in crate::staged) load: usize,
+    pub(in crate::staged) id: u32,
+    limit: (Register, i64),
+}
+
+use crate::staged::abstract_program::{Forward, Store};
+
+impl Body<'_> {
+    pub(in crate::staged) fn filled_element(&self, stage: &Abstract, context: DecodeContext<'_>,
+        before: &[Option<Snapshot>], pc: usize) -> Option<Forward> {
+        Visits { code: &self.code, context, blocks: &self.blocks, before }.fill(stage, pc)
+    }
+
+    pub(in crate::staged) fn covered_visit(&self, stage: &Abstract, context: DecodeContext<'_>,
+        before: &[Option<Snapshot>], pc: usize) -> Option<Covered> {
+        Visits { code: &self.code, context, blocks: &self.blocks, before }.covered(stage, pc, false)
+    }
+}
+
+/// A closed interval of visits. The register witness relates two
+/// dynamic limits only while its value survives both loops.
+struct Sweep {
+    entry: usize,
+    head: usize,
+    write: usize,
+    counter: Register,
+    first: IntRange,
+    last: IntRange,
+    limit: Option<(Register, bool)>,
+}
+
+impl Visits<'_> {
+    #[cold]
+    fn fill(&self, stage: &Abstract, pc: usize) -> Option<Forward> {
+        use crate::bytecode::Op;
+        let read = self.code[pc];
+        if read.op() != Op::GetIndex { return None }
+        let receiver = read.register_b();
+        let exit = self.blocks.ranges[self.blocks.block_of[pc]].start;
+        if exit == pc && self.code.get(pc + 1)?.op() == Op::SetIndex {
+            let dst = self.code[pc + 1].register_b();
+            for end in [pc + 3, pc + 4] {
+                if end < self.code.len() && let Some(pass) = self.sweep(end, dst)
+                    && pass.head == pc && pass.write == pc + 1 {
+                    return self.source(stage, &pass)
+                }
+            }
+        }
+        let pass = self.sweep(exit, receiver)?;
+        if pass.head != pass.write {
+            use crate::staged::abstract_frame::Effect;
+            if !matches!(self.before[pass.head].as_ref()?.effect, Some(Effect::Alias(r)) if r == pass.counter) {
+                self.source(stage, &pass)?;
+            }
+        }
+        for at in exit..pc {
+            if !Store::preserves(receiver, stage, self.code[at], self.before[at].as_ref()?) { return None }
+        }
+        Forward::filled(stage, read, self.before[pc].as_ref()?, pass.write, self.before[pass.write].as_ref()?,
+            pass.first.max..=pass.last.min)
+    }
+
+    /// A copy is itself an identity fill if each load observes the
+    /// corresponding counter written by its producer.
+    fn source(&self, stage: &Abstract, pass: &Sweep) -> Option<Forward> {
+        let read = self.code[pass.head];
+        let receiver = read.register_b();
+        let exit = self.blocks.ranges[self.blocks.block_of[pass.entry]].start;
+        let producer = self.sweep(exit, receiver)?;
+        if producer.head != producer.write || producer.first.max > pass.first.min { return None }
+        for at in exit..pass.entry {
+            if !Store::preserves(receiver, stage, self.code[at], self.before[at].as_ref()?) { return None }
+        }
+        if pass.last.max > producer.last.min {
+            let (limit, strict) = producer.limit?;
+            let (other, exclusive) = pass.limit?;
+            if limit != other || (strict && !exclusive)
+                || self.code[producer.entry..pass.head].iter()
+                    .flat_map(|ins| ins.written_registers()).any(|reg| reg == limit)
+            { return None }
+        }
+        Forward::identity(stage, read, self.before[pass.head].as_ref()?, producer.write,
+            self.before[producer.write].as_ref()?, pass.counter, self.before[pass.write].as_ref()?)
+    }
+
+    fn sweep(&self, exit: usize, receiver: Register) -> Option<Sweep> {
+        use crate::bytecode::Op;
+        use crate::staged::meaning_facts::loaded_constant_index;
+        let block = self.blocks.block_of[exit];
+        if self.blocks.ranges[block].start != exit { return None }
+        let latch = exit.checked_sub(1)?;
+        let counted = CountedLoop::decode(self.code[latch]);
+        let write = latch.checked_sub(if counted.is_some() { 1 } else { 2 })?;
+        let store = self.code[write];
+        if store.op() != Op::SetIndex || store.register_b() != receiver { return None }
+        let head = write.checked_sub(usize::from(store.register_a() != store.register_c()))?;
+        let load = self.code[head];
+        let (entry, test, counter, first, last, limit) = if let Some(step) = counted {
+            let LoopPhase::Step { register } = step.phase else { return None };
+            let entry = head.checked_sub(COUNTED_ROWS)?;
+            let prep = CountedLoop::decode(self.code[entry])?;
+            let copy = self.code[head - 1];
+            let window = step.window;
+            if prep.phase != LoopPhase::Prep || prep.window != window || prep.target as usize != exit
+                || step.target as usize != head || window.registers().contains(&receiver)
+                || window.registers().contains(&register) || copy.op() != Op::Move
+                || copy.register_a() != register || copy.register_b() != window.counter()
+            { return None }
+            let slots = &self.before[entry].as_ref()?.slots;
+            let range = |r: Register| slots[r.index()].ty.int_range().filter(IntRange::fits_int32);
+            if range(window.step())? != IntRange::singleton(1) { return None }
+            if head != write && [load.register_a(), load.register_b()].iter().any(|r| window.registers().contains(r)) {
+                return None
+            }
+            let limit = entry.checked_sub(2).and_then(|at| {
+                let ins = self.code[at];
+                (ins.op() == Op::Move && ins.register_a() == window.limit()
+                    && !self.code[at + 1].written_registers().any(|r| r == window.limit() || r == ins.register_b()))
+                    .then(|| (ins.register_b(), false))
+            });
+            (entry, entry, register, range(window.counter())?, range(window.limit())?, limit)
+        } else {
+            let test = head.checked_sub(1)?;
+            let entry = test.checked_sub(1)?;
+            let guard = self.code[test];
+            if self.code[latch].op() != Op::Jump || self.code[latch].jump_target() as usize != test
+                || guard.op() != Op::JumpBinaryFalse || guard.jump_target() as usize != exit
+            { return None }
+            let (counter, limit, strict) = crate::staged::induction::bound_operand(guard)?;
+            let init = self.code[entry];
+            let update = super::update(&self.code[write + 1..exit], self.context, &|_| None)?;
+            if Some(counter) == limit.register_index() || init.defined_register()? != counter
+                || update.register != counter || update.step != 1 { return None }
+            let seed = self.context.constant(loaded_constant_index(init)?)?.immediate()?.as_int()?;
+            let bound = if let Some(reg) = limit.register_index() {
+                self.before[entry].as_ref()?.slots[reg.index()].ty.int_range().filter(IntRange::fits_int32)?
+            } else {
+                let index = usize::from(limit.constant_index()?);
+                IntRange::singleton(self.context.constant(index)?.immediate()?.as_int()?)
+            };
+            if head != write && Some(load.register_a()) == limit.register_index() { return None }
+            (entry, test, counter, IntRange::singleton(seed), bound.subtract(IntRange::singleton(i32::from(strict)))?,
+                limit.register_index().map(|r| (r, strict)))
+        };
+        if head != write && (load.op() != Op::GetIndex || load.operand_c().register_index()? != counter
+            || load.register_a() != store.register_a() || load.register_b() == counter
+            || [receiver, counter, load.register_b()].contains(&load.register_a()))
+        { return None }
+        if receiver == counter || store.register_c() != counter || first.max > last.min
+            || last.max >= i64::from(i32::MAX) { return None }
+        self.single_entry(entry, if test == entry { head } else { test }, exit)?;
+        for (from, targets) in self.blocks.targets.iter().enumerate() {
+            for (&to, &kind) in targets.iter().zip(&self.blocks.kinds[from]) {
+                if to == block && (kind != ControlEdge::Normal
+                    || ![test, latch].contains(&(self.blocks.ranges[from].end - 1))) { return None }
+            }
+        }
+        Some(Sweep { entry, head, write, counter, first, last, limit })
+    }
+
     /// A counted visit is shared by an inline update and a direct method
     /// call. The producer must dominate every visit to this receiver.
     #[cold]
-    fn counted_visits(&self, pc: usize, receiver: Register) -> Option<(usize, IntRange)> {
+    fn counted_visits(&self, pc: usize, receiver: Register, argument: Option<Register>) -> Option<(usize, IntRange, Option<i32>)> {
         use crate::bytecode::Op;
         let prep_pc = pc.checked_sub(COUNTED_ROWS)?;
         let prep = CountedLoop::decode(self.code[prep_pc])?;
         let end = prep.target as usize;
-        if prep.phase != LoopPhase::Prep || end != pc + 4 { return None }
+        if prep.phase != LoopPhase::Prep || end != pc + 4 + usize::from(argument.is_some()) { return None }
         let step = CountedLoop::decode(*self.code.get(end - 1)?)?;
         let LoopPhase::Step { register } = step.phase else { return None };
         if step.window != prep.window || step.target as usize != pc
@@ -222,7 +399,14 @@ impl super::super::Flow<'_> {
         if range(prep.window.step())? != IntRange::singleton(1) { return None }
         let counter = Update { register: prep.window.counter(), start: Some(range(prep.window.counter())?), step: 1 };
         let visits = counter.iterations(range(prep.window.limit())?)?.join(IntRange::singleton(0));
-        Some((call, visits))
+        let initial = if let Some(arg) = argument {
+            let start = counter.start?;
+            if arg != register || start.min != start.max || self.code[pc - 1].register_b() != step.window.counter()
+                || self.code[pc..pc + 2].iter().flat_map(|op| op.written_registers()).any(|r| r == arg)
+            { return None }
+            Some(i32::try_from(start.min).ok()?)
+        } else { None };
+        Some((call, visits, initial))
     }
 
     fn single_entry(&self, call: usize, header: usize, end: usize) -> Option<()> {
@@ -244,13 +428,13 @@ impl super::super::Flow<'_> {
     /// latch. Use the bound before entering the loop, never a partial
     /// interval observed during the fixpoint.
     #[cold]
-    fn compared_visits(&self, pc: usize, receiver: Register) -> Option<(usize, IntRange)> {
+    fn compared_visits(&self, pc: usize, receiver: Register, argument: Option<Register>) -> Option<(usize, IntRange, Option<i32>)> {
         use crate::bytecode::Op;
         use crate::staged::meaning_facts::loaded_constant_index;
         let call = pc.checked_sub(3)?;
         let header = pc - 1;
-        let end = pc + 5;
-        let &[make, init, test, _, _, _, _, jump] = self.code.get(call..end)? else { return None };
+        let end = pc + 5 + usize::from(argument.is_some());
+        let &[make, init, test, .., jump] = self.code.get(call..end)? else { return None };
         if make.op() != Op::Call || jump.op() != Op::Jump || jump.jump_target() as usize != header
             || test.op() != Op::JumpBinaryFalse || test.jump_target() as usize != end
         { return None }
@@ -268,106 +452,42 @@ impl super::super::Flow<'_> {
         let last = bound.subtract(IntRange::singleton(i32::from(strict)))?;
         update.start = Some(IntRange::singleton(start));
         update.reached(last)?;
-        Some((call, update.iterations(last)?.join(IntRange::singleton(0))))
+        if argument.is_some_and(|arg| arg != counter) { return None }
+        Some((call, update.iterations(last)?.join(IntRange::singleton(0)), argument.map(|_| start)))
     }
 
-    pub(in crate::staged::abstract_flow) fn counted_receiver(
-        &mut self, pc: usize, site: crate::staged::Invocation,
-    ) -> Option<crate::staged::abstract_bindings::Stored> {
+    fn counted_call(&self, stage: &Abstract, pc: usize, site: crate::staged::Invocation)
+        -> Option<(crate::staged::abstract_bindings::Stored, Register, usize)> {
         use crate::bytecode::Op;
-        let head = pc.checked_sub(2)?;
+        let bind = self.code[pc.checked_sub(1)?];
+        let argument = (bind.op() == Op::Move).then(|| bind.register_b());
+        let head = pc.checked_sub(2 + usize::from(argument.is_some()))?;
         if self.code[head].op() != Op::Move || self.code[pc].op() != Op::Call { return None }
         let receiver = self.code[head].register_b();
-        let (make, visits) = self.counted_visits(head, receiver)
-            .or_else(|| self.compared_visits(head, receiver))?;
-        crate::staged::abstract_program::Origin::counted(
-            self.stage.get_mut(), self.code, &self.before, make, pc, site, visits.max.try_into().ok()?,
-        )
+        let (make, visits, counter_start) = self.counted_visits(head, receiver, argument)
+            .or_else(|| self.compared_visits(head, receiver, argument))?;
+        let origin = crate::staged::abstract_program::Origin::counted(
+            stage, self.code, self.before, make, pc, site, visits.max.try_into().ok()?, counter_start,
+        )?;
+        Some((origin, receiver, make))
     }
 
-    /// Both placements prove the very same read, additive row and write.
-    #[cold]
-    pub(in crate::staged::abstract_flow) fn counted_field(
-        &mut self, pc: usize, frame: &AbstractFrame,
-    ) -> Option<(Register, Slot)> {
-        use crate::bytecode::{FieldBase, FieldLookup, Op};
-        // The same receiver field can supply the key before the update.
-        // Match the update once and carry its prior range to either read.
-        let at = if (pc == 1 || pc == 2) && self.code[0].op() == Op::GetField
-            && self.code.get(2)?.op() == Op::GetField && self.code.get(3)?.op() == Op::SetIndex {
-            4
-        } else if pc == 1 && self.code[0].op() == Op::GetField {
-            let store = self.code.get(pc + 1..)?.iter().position(|i| i.op() != Op::LoadConst)? + pc + 1;
-            if self.code[store].op() != Op::SetIndex { return None }
-            store + 1
-        } else { pc };
-        let read = *self.code.get(at)?;
-        let repeated = crate::staged::abstract_program::Readback::at(self.code, at);
-        let arithmetic = at + if repeated.is_some() { 4 } else { 1 };
-        let &[update, write, exit] = self.code.get(arithmetic..arithmetic + 3)? else { return None };
-        let FieldLookup::Atom { atom, base, .. } = read.field_lookup()? else { return None };
-        if at != pc {
-            let FieldLookup::Atom { atom: key, base: owner, .. } = self.code[pc].field_lookup()? else { return None };
-            if owner != base || key != atom { return None }
-        }
-        let receiver = match (base, write.op()) {
-            (FieldBase::THIS, Op::SetThisFieldStrict) => None,
-            (_, Op::SetField) if base.register_index()? == write.register_b() => Some(write.register_b()),
-            _ => return None,
-        };
-        if write.atom_index() != atom { return None }
-        let Operation::Number(NumberOperation::Arithmetic(add)) =
-            decoded((update, &self.code[arithmetic + 1..]), self.context, false, None)? else { return None };
-        if !add.operation.is_additive() || add.left.register_index()? != read.register_a()
-            || write.register_a() != add.destination
-            || receiver.is_some_and(|r| [read.register_a(), add.destination].contains(&r))
-        { return None }
-        let (_, _, calls) = self.program.as_ref()?;
-        let returns = exit.op() == Op::Return || (exit.op() == Op::LoadConst
-            && self.code.get(arithmetic + 3)?.op() == Op::Return);
-        let (seed, visits) = if (at == 0 || self.code[at - 1].op() == Op::SetIndex) && receiver.is_none_or(|r| r.index() == 0) && returns {
-            let (seed, prior) = calls.counted_seed(
-                self.stage.get_mut(), &self.code[..at], &self.before[..=pc], &frame.stored,
-            )?;
-            (seed, IntRange { min: 0, max: i64::from(prior) })
-        } else {
-            if at != pc { return None }
-            let (call, visits) = self.counted_visits(pc, receiver?)?;
-            let (_, seed) = calls.initial_read(
-                self.stage.get_mut(), self.entry.at.0, call, [self.code[call], read],
-                [&self.before[call], &self.before[pc]],
-            )?;
-            (seed, visits)
-        };
-        let sign = add.operation.apply(&mut CheckedInt32Stage, 0, 1)?;
-        let delta = match repeated {
-            Some(path) if at == 4 && add.right.register_index()? == path.destination => {
-                let index = crate::staged::meaning_facts::loaded_constant_index(path.value)?;
-                IntRange::singleton(self.context.constant(index)?.immediate()?.as_int()?)
-            }
-            None if add.right.constant_index().is_some() => frame.operand_slot(add.right)?.ty.int_range()?,
-            _ => return None,
-        };
-        let changes = delta.multiply(IntRange::singleton(sign))?;
-        let prior = Sum::prior(seed.ty.int_range()?, visits, changes)?;
-        Some((self.code[pc].register_a(), Slot::of_ints(prior)))
-    }
-}
-
-impl super::super::Flow<'_> {
     /// A lower bound on the original limit at the read proves that the
     /// first visit took place. Never use the widened counter at loop exit.
     #[cold]
-    pub(in crate::staged::abstract_flow) fn counted_element(&mut self, pc: usize) -> Option<(Slot, crate::staged::abstract_frame::Effect)> {
+    fn covered(&self, stage: &Abstract, pc: usize, direct: bool) -> Option<Covered> {
         use crate::bytecode::Op;
         use crate::staged::{Invocation, abstract_frame::Effect};
         let previous = pc.checked_sub(1)?;
         let load = if self.code[previous].op() == Op::LoadConst { previous.checked_sub(1)? } else { previous };
         if self.code[load].op() != Op::GetField { return None }
-        let exit = self.blocks.ranges[self.blocks.block_of[load]].start.checked_sub(1)?;
-        if self.blocks.block_of[load] != self.blocks.block_of[pc]
-            || self.code[exit].op() != Op::JumpBinaryFalse
-            || self.blocks.ranges[self.blocks.block_of[exit]].start != exit { return None }
+        let first = self.blocks.ranges[self.blocks.block_of[load]].start;
+        if self.blocks.block_of[load] != self.blocks.block_of[pc] { return None }
+        let previous = first.checked_sub(1)?;
+        let guarded = self.code[previous].op() == Op::JumpBinaryFalse
+            && self.blocks.ranges[self.blocks.block_of[previous]].start == previous;
+        if !guarded && !direct { return None }
+        let exit = if guarded { previous } else { first };
         let latch = exit.checked_sub(1)?;
         let (call, bound, start, test, begin) = if let Some(step) = CountedLoop::decode(self.code[latch]) {
             let head = step.target as usize;
@@ -391,8 +511,7 @@ impl super::super::Flow<'_> {
             (latch.checked_sub(2)?, bound, i64::from(start), test, test)
         };
         let invocation = Invocation::of(self.code[call], self.context)?;
-        let origin = self.counted_receiver(call, invocation)?;
-        let receiver = self.code[call - 2].register_b();
+        let (origin, receiver, make) = self.counted_call(stage, call, invocation)?;
         let Effect::Direct(id) = self.before[call].as_ref()?.effect? else { return None };
         let inputs = &self.before[pc].as_ref()?.slots;
         if inputs[bound.index()].ty.int_range()?.min < start { return None }
@@ -402,7 +521,7 @@ impl super::super::Flow<'_> {
         let read_block = self.blocks.block_of[load];
         for (from, targets) in self.blocks.targets.iter().enumerate() {
             for (&to, &kind) in targets.iter().zip(&self.blocks.kinds[from]) {
-                if to == read_block && (from != test_block || kind != ControlEdge::Normal)
+                if guarded && to == read_block && (from != test_block || kind != ControlEdge::Normal)
                     || to == test_block && (kind != ControlEdge::Normal
                         || ![latch, test].contains(&(self.blocks.ranges[from].end - 1)))
                 { return None }
@@ -412,7 +531,115 @@ impl super::super::Flow<'_> {
             || self.code[exit..load].iter().any(|op| op.written_registers().any(|r| r == receiver)
                 || !matches!(op.op(), Op::JumpBinaryFalse | Op::LoadName | Op::LoadEnvLocal | Op::GetField))
         { return None }
+        if !guarded {
+            for at in first..load {
+                if !crate::staged::abstract_program::Store::preserves(receiver, stage,
+                    self.code[at], self.before[at].as_ref()?) { return None }
+            }
+        }
+        Some(Covered { origin, receiver, make, call, test, exit, load, id, limit: (bound, start) })
+    }
+}
+
+impl super::super::Flow<'_> {
+    fn visits(&self) -> Visits<'_> {
+        Visits { code: self.code, context: self.context, blocks: self.blocks, before: &self.before }
+    }
+
+    pub(in crate::staged::abstract_flow) fn counted_receiver(
+        &mut self, pc: usize, site: crate::staged::Invocation,
+    ) -> Option<crate::staged::abstract_bindings::Stored> {
+        self.visits().counted_call(&self.stage.borrow(), pc, site).map(|(origin, ..)| origin)
+    }
+
+    /// Both placements prove the very same read, additive row and write.
+    #[cold]
+    pub(in crate::staged::abstract_flow) fn counted_field(
+        &mut self, pc: usize, frame: &AbstractFrame,
+    ) -> Option<(Register, Slot)> {
+        use crate::bytecode::{FieldBase, FieldLookup, Op};
+        // The same receiver field can supply the key before the update.
+        // Match the update once and carry its prior range to either read.
+        let start = self.selected_start(pc)?;
+        let offset = pc.checked_sub(start)?;
+        let guarded = if (offset == 0 || matches!(self.code[pc - 1].op(), Op::Return | Op::SetField | Op::SetThisFieldStrict | Op::SetIndex)) && self.code[start..].iter().take(4).any(|i| i.op() == Op::JumpBinaryFalse) {
+            let (set, _, calls) = self.program.as_ref()?;
+            calls.guarded_store(self.stage.get_mut(), self.code, start, self.before[start].as_ref()?, &frame.stored, set, self.entry.at.0)
+                .filter(|proof| offset == 0 || proof.update == pc)
+        } else { None };
+        let guard = guarded.is_some();
+        let at = if let Some(proof) = guarded {
+            proof.update
+        } else if (offset == 1 || offset == 2) && self.code[start].op() == Op::GetField
+            && self.code.get(start + 2)?.op() == Op::GetField && self.code.get(start + 3)?.op() == Op::SetIndex {
+            start + 4
+        } else if offset == 1 && self.code[start].op() == Op::GetField {
+            let store = self.code.get(pc + 1..)?.iter().position(|i| i.op() != Op::LoadConst)? + pc + 1;
+            if self.code[store].op() != Op::SetIndex { return None }
+            store + 1
+        } else { pc };
+        let read = *self.code.get(at)?;
+        if read.op() != Op::GetField { return None }
+        let repeated = crate::staged::abstract_program::Readback::at(self.code, at);
+        let arithmetic = at + if repeated.is_some() { 4 } else { 1 };
+        let &[update, write, exit] = self.code.get(arithmetic..arithmetic + 3)? else { return None };
+        let FieldLookup::Atom { atom, base, .. } = read.field_lookup()? else { return None };
+        if at != pc {
+            let FieldLookup::Atom { atom: key, base: owner, .. } = self.code[pc].field_lookup()? else { return None };
+            if owner != base || key != atom { return None }
+        }
+        let receiver = match (base, write.op()) {
+            (FieldBase::THIS, Op::SetThisFieldStrict) => None,
+            (_, Op::SetField) if base.register_index()? == write.register_b() => Some(write.register_b()),
+            _ => return None,
+        };
+        if write.atom_index() != atom { return None }
+        let Operation::Number(NumberOperation::Arithmetic(add)) =
+            decoded((update, &self.code[arithmetic + 1..]), self.context, false, None)? else { return None };
+        if !add.operation.is_additive() || add.left.register_index()? != read.register_a()
+            || write.register_a() != add.destination
+            || receiver.is_some_and(|r| [read.register_a(), add.destination].contains(&r))
+        { return None }
         let (_, _, calls) = self.program.as_ref()?;
-        calls.covered_element(self.stage.get_mut(), id, origin, receiver, (bound, start), &self.code[load..=pc], &self.before[load..=pc])
+        let returns = exit.op() == Op::Return || (exit.op() == Op::LoadConst
+            && self.code.get(arithmetic + 3)?.op() == Op::Return);
+        let (seed, visits) = if (guard || at == start || matches!(self.code[at - 1].op(), Op::SetIndex | Op::SetField | Op::SetThisFieldStrict)) && receiver.is_none_or(|r| r.index() == 0) && returns {
+            let (seed, prior) = calls.counted_seed(
+                self.stage.get_mut(), self.context, &self.code[start..if guard { start } else { at }], &self.before[start..=pc], &frame.stored,
+            )?;
+            (seed, IntRange { min: 0, max: i64::from(prior) })
+        } else {
+            if at != pc { return None }
+            let (call, visits, _) = self.visits().counted_visits(pc, receiver?, None)?;
+            let (_, seed) = calls.initial_read(
+                self.stage.get_mut(), self.entry.at.0, call, [self.code[call], read],
+                [&self.before[call], &self.before[pc]],
+            )?;
+            (seed, visits)
+        };
+        let sign = add.operation.apply(&mut CheckedInt32Stage, 0, 1)?;
+        let delta = match repeated {
+            Some(path) if at == 4 && add.right.register_index()? == path.destination => {
+                let index = crate::staged::meaning_facts::loaded_constant_index(path.value)?;
+                IntRange::singleton(self.context.constant(index)?.immediate()?.as_int()?)
+            }
+            None if add.right.constant_index().is_some() => frame.operand_slot(add.right)?.ty.int_range()?,
+            _ => return None,
+        };
+        let changes = delta.multiply(IntRange::singleton(sign))?;
+        let prior = Sum::prior(seed.ty.int_range()?, visits, changes)?;
+        Some((self.code[pc].register_a(), Slot::of_ints(prior)))
+    }
+}
+
+impl super::super::Flow<'_> {
+    #[cold]
+    pub(in crate::staged::abstract_flow) fn counted_element(&mut self, pc: usize) -> Option<(Slot, crate::staged::abstract_frame::Effect)> {
+        if let Some(proof) = self.visits().fill(&self.stage.borrow(), pc) {
+            if let Forward::Indexed { value, .. } = proof { return Some((value, self.before[pc].as_ref()?.effect?)) }
+        }
+        let Covered { id, origin, receiver, limit, load, .. } = self.visits().covered(&self.stage.borrow(), pc, true)?;
+        let (_, _, calls) = self.program.as_ref()?;
+        calls.covered_element(self.stage.get_mut(), id, origin, receiver, limit, &self.code[load..=pc], &self.before[load..=pc])
     }
 }

@@ -1,0 +1,557 @@
+//! Source entry, argv and Wasm export selection through one executable.
+#![cfg(all(feature = "source", feature = "wasm"))]
+use std::path::Path;
+use std::process::{Command, Output};
+
+fn invoke(file: &Path, export: Option<&str>, args: &[&str]) -> Output {
+    let mut cli = Command::new(env!("CARGO_BIN_EXE_quench"));
+    cli.env_remove("NODE_OPTIONS").arg("--no-jit");
+    if let Some(name) = export {
+        cli.arg(format!("--invoke={name}"));
+    }
+    cli.arg(file).args(args).output().expect("run quench")
+}
+
+#[test]
+fn one_executable_runs_all_three_sources() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("shared-cli");
+    std::fs::create_dir_all(&root).unwrap();
+    let sources = [
+        ("entry.lua", "print(arg[1] - arg[2])", None),
+        (
+            "entry.js",
+            "console.log(process.argv[2] - process.argv[3])",
+            None,
+        ),
+        (
+            "entry.wat",
+            r#"(module (func (export "sub") (param i32 i32) (result i32)
+            local.get 0 local.get 1 i32.sub))"#,
+            Some("sub"),
+        ),
+    ];
+    for (name, source, export) in sources {
+        let file = root.join(name);
+        std::fs::write(&file, source).unwrap();
+        let output = invoke(&file, export, &["19", "7"]);
+        assert!(output.status.success(), "{name}: {output:?}");
+        assert_eq!(output.stdout, b"12\n", "{name}");
+    }
+}
+
+#[test]
+fn binary_export_uses_its_signature_and_rejects_non_functions() {
+    let source = r#"(module (memory (export "memory") 1)
+        (func (export "id") (param i64) (result i64) local.get 0))"#;
+    let buffer = wast::parser::ParseBuffer::new(source).unwrap();
+    let mut module = wast::parser::parse::<wast::Wat<'_>>(&buffer).unwrap();
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("shared-cli.wasm");
+    std::fs::write(&file, module.encode().unwrap()).unwrap();
+    let output = invoke(&file, Some("id"), &["4294967296"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"4294967296\n");
+    for (name, args) in [
+        ("memory", &["1"][..]),
+        ("missing", &["1"]),
+        ("id", &[]),
+        ("id", &["no"]),
+    ] {
+        let output = invoke(&file, Some(name), args);
+        assert_eq!(output.status.code(), Some(1), "{name}: {output:?}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+#[cfg(feature = "jit")]
+#[path = "support/aot_compile.rs"]
+mod aot_compile;
+
+/// Check the emitted control flow as well as the solved facts. A folded
+/// back edge must still leave a valid path to each observable exit.
+#[cfg(feature = "jit")]
+#[test]
+fn counted_initialization_images_preserve_both_exits() {
+    check_scalar_images(
+        "counted-initialization",
+        include_bytes!("../../../quench-bench/primitives/cd/vector_loop_alloc.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/vector_loop_alloc.lua"),
+        include_str!("../../../quench-bench/primitives/cd/vector_loop_alloc.wat"),
+        &[
+            (&[], "0", "0\n"),
+            (&["run"], "18000", "7\n"),
+            (&["run", "alt"], "9", "7\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn checked_growth_keeps_initial_values_and_guarded_writes() {
+    check_scalar_images(
+        "checked-growth",
+        include_bytes!("../../../quench-bench/primitives/cd/checked_growth.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/checked_growth.lua"),
+        include_str!("../../../quench-bench/primitives/cd/checked_growth.wat"),
+        &[(&[], "0", "1280\n"), (&["run"], "1", "1536\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn helper_reads_live_initializer_after_the_call_boundary() {
+    check_scalar_images(
+        "initializer-read",
+        include_bytes!("../../../quench-bench/primitives/cd/initializer_read.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/initializer_read.lua"),
+        include_str!("../../../quench-bench/primitives/cd/initializer_read.wat"),
+        &[(&[], "0", "10\n"), (&["run"], "1", "11\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn replacement_preserves_the_selected_storage_across_calls() {
+    check_scalar_images(
+        "replace-storage",
+        include_bytes!("../../../quench-bench/primitives/cd/replace_storage.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/replace_storage.lua"),
+        include_str!("../../../quench-bench/primitives/cd/replace_storage.wat"),
+        &[(&[], "0", "40\n"), (&["run"], "1", "24\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn conditional_replacement_preserves_the_counter_but_changes_the_bound() {
+    check_scalar_images(
+        "counter-growth",
+        include_bytes!("../../../quench-bench/primitives/cd/counter_growth.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/counter_growth.lua"),
+        include_str!("../../../quench-bench/primitives/cd/counter_growth.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "40\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn conditional_replacement_through_a_constructor_preserves_the_counter() {
+    check_scalar_images(
+        "factory-growth",
+        include_bytes!("../../../quench-bench/primitives/cd/factory_growth.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/factory_growth.lua"),
+        include_str!("../../../quench-bench/primitives/cd/factory_growth.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "40\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn unread_indexed_writes_after_replacement_preserve_capacity() {
+    check_scalar_images(
+        "index-growth",
+        include_bytes!("../../../quench-bench/primitives/cd/index_growth.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/index_growth.lua"),
+        include_str!("../../../quench-bench/primitives/cd/index_growth.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "40\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn final_index_survives_replacement_before_the_write() {
+    check_scalar_images(
+        "last-growth",
+        include_bytes!("../../../quench-bench/primitives/cd/last_growth.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/last_growth.lua"),
+        include_str!("../../../quench-bench/primitives/cd/last_growth.wat"),
+        &[(&[], "0", "11\n"), (&["run"], "1", "21\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn covered_fill_flows_through_a_second_buffer() {
+    check_scalar_images(
+        "copy-fill",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_fill.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_fill.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_fill.wat"),
+        &[(&[], "0", "1\n"), (&["run"], "1", "1\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn identity_fill_covers_first_index() {
+    check_scalar_images(
+        "first-fill",
+        include_bytes!("../../../quench-bench/primitives/cd/first_fill.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/first_fill.lua"),
+        include_str!("../../../quench-bench/primitives/cd/first_fill.wat"),
+        &[(&[], "0", "1\n"), (&["run"], "1", "1\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn indexed_transfer_preserves_dynamic_input() {
+    check_scalar_images(
+        "copy-cell",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_cell.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_cell.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_cell.wat"),
+        &[(&[], "0", "3\n"), (&["run"], "1", "5\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+fn check_scalar_images(
+    name: &str,
+    js: &[u8],
+    lua: &[u8],
+    wat: &str,
+    cases: &[(&[&str], &str, &str)],
+) {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+    let buffer = wast::parser::ParseBuffer::new(wat).unwrap();
+    let mut module = wast::parser::parse::<wast::Wat<'_>>(&buffer).unwrap();
+    let wasm = module.encode().unwrap();
+    for (lang, source) in [("js", js), ("lua", lua), ("wasm", &wasm[..])] {
+        let file = root.join("input").with_extension(lang);
+        let image = root.join(format!("image-{lang}"));
+        std::fs::write(&file, source).unwrap();
+        let built = aot_compile::compile_experiment(&file, &image);
+        assert!(built.status.success(), "{lang} {built:?}");
+        for &(args, count, expected) in cases {
+            let mut command = Command::new(&image);
+            if lang == "wasm" {
+                command.arg(count);
+            } else {
+                command.args(args);
+            }
+            let output = command.output().unwrap();
+            assert!(output.status.success(), "{lang} {count} {output:?}");
+            assert_eq!(output.stdout, expected.as_bytes(), "{lang} {count}");
+        }
+    }
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn canonical_product_images_preserve_signed_zero_and_overflow() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("canonical-products");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+    for (name, expr, zero, product) in [
+        ("negative-left", "-2 * x", "-Infinity", "-14"),
+        ("negative-right", "x * -2", "-Infinity", "-14"),
+        ("positive", "x * 2", "Infinity", "14"),
+        ("wide", "x * 1073741824", "Infinity", "7516192768"),
+    ] {
+        let file = root.join(name).with_extension("js");
+        let image = root.join(name);
+        let source = format!(
+            "function product(x) {{ return {expr}; }}
+             const x = process.argv[2] ? 7 : 0;
+             const y = product(x);
+             console.log(x ? y : 1 / y);"
+        );
+        std::fs::write(&file, source).unwrap();
+        let built = aot_compile::compile_experiment(&file, &image);
+        assert!(built.status.success(), "{expr} {built:?}");
+        for (args, expected) in [(&[][..], zero), (&["run"][..], product)] {
+            let interpreted = invoke(&file, None, args);
+            let compiled = Command::new(&image).args(args).output().unwrap();
+            for output in [interpreted, compiled] {
+                assert!(output.status.success(), "{expr} {output:?}");
+                assert_eq!(output.stdout, format!("{expected}\n").as_bytes(), "{expr}");
+            }
+        }
+    }
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn checked_capacity_survives_a_second_read_only_while_unchanged() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("checked-capacity");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+    let lua = "local n=arg[1] and 1073741824 or 10
+               local t={} t.n=n
+               local r=1
+               if t.n<1073741824 then r=2*t.n end
+               print(r)";
+    let js = "const n = process.argv[2] ? 1073741824 : 10;
+              const t = {n};
+              let r = 1;
+              if (t.n < 1073741824) r = 2 * t.n;
+              console.log(r);";
+    for (name, source, expected, required) in [
+        (
+            "copied-interior.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_fill.lua")
+                .replace("b[1]", "b[3]"),
+            ["3", "3"],
+            true,
+        ),
+        (
+            "short-producer.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_fill.js")
+                .replacen("i <= n", "i < n", 1)
+                .replace("b[1]", "b[3]"),
+            ["undefined", "3"],
+            false,
+        ),
+        (
+            "changed-producer.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_fill.lua")
+                .replace("i end", "i end; a[1] = 9;"),
+            ["9", "9"],
+            false,
+        ),
+        (
+            "short-consumer.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_fill.js")
+                .replace("i <= n; i++) b", "i <= 1; i++) b")
+                .replace("b[1]", "b[2]"),
+            ["undefined", "undefined"],
+            false,
+        ),
+        (
+            "uncovered-fill.lua",
+            include_str!("../../../quench-bench/primitives/cd/first_fill.lua")
+                .replace("print(b[1])", "print(b[4])"),
+            ["nil", "4"],
+            false,
+        ),
+        (
+            "overwrite-fill.js",
+            include_str!("../../../quench-bench/primitives/cd/first_fill.js")
+                .replace("console.log", "b[1] = 9; console.log"),
+            ["9", "9"],
+            false,
+        ),
+        (
+            "single-iteration.js",
+            include_str!("../../../quench-bench/primitives/cd/first_fill.js")
+                .replace("i <= n", "i <= 1"),
+            ["1", "1"],
+            true,
+        ),
+        (
+            "zero-iteration.lua",
+            include_str!("../../../quench-bench/primitives/cd/first_fill.lua")
+                .replace("and 5", "and 0"),
+            ["1", "nil"],
+            false,
+        ),
+        (
+            "interior-fill.js",
+            include_str!("../../../quench-bench/primitives/cd/first_fill.js")
+                .replace("b[1]", "b[3]"),
+            ["3", "3"],
+            true,
+        ),
+        (
+            "reused-receiver.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_cell.js")
+                .replace("const b = {n: 10};\na[n] = n;", "a[n] = n;\nconst b = {n: 10};"),
+            ["3", "5"],
+            true,
+        ),
+        (
+            "reused-temporary.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_cell.lua")
+                .replace("[n]", "[1]"),
+            ["3", "5"],
+            true,
+        ),
+        (
+            "rebound-key.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_cell.lua")
+                .replace("b[n] =", "n = n + 1; b[n] ="),
+            ["nil", "nil"],
+            false,
+        ),
+        (
+            "changed-cell.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_cell.js")
+                .replace("b[n] =", "a[n] = 17; b[n] ="),
+            ["17", "17"],
+            false,
+        ),
+        (
+            "changed-source.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_cell.lua")
+                .replace("a[n] = n;", "a[n] = n; n = 7;")
+                .replace("a[n]", "a[1]"),
+            ["3", "5"],
+            false,
+        ),
+        (
+            "discarded-write.lua",
+            include_str!("../../../quench-bench/primitives/cd/last_growth.lua")
+                .replace("v.storage[n]", "v.storage[1]"),
+            ["nil", "nil"],
+            false,
+        ),
+        (
+            "zero-visits.js",
+            include_str!("../../../quench-bench/primitives/cd/last_growth.js")
+                .replace("? 21 : 11", "? 21 : 0"),
+            ["undefined", "21"],
+            false,
+        ),
+        (
+            "overwritten-index.lua",
+            include_str!("../../../quench-bench/primitives/cd/last_growth.lua")
+                .replace("print(v.storage", "v.storage[n] = 7\nprint(v.storage"),
+            ["7", "7"],
+            false,
+        ),
+        (
+            "factory-mutates-counter.lua",
+            include_str!("../../../quench-bench/primitives/cd/factory_growth.lua")
+                .replace("local function allocate", "local v\nlocal function allocate")
+                .replace("return {n = n}", "v.last_idx = 0 return {n = n}")
+                .replace("local v = Vector.new()", "v = Vector.new()"),
+            ["20", "20"],
+            false,
+        ),
+        (
+            "replacement-counter-write.lua",
+            include_str!("../../../quench-bench/primitives/cd/counter_growth.lua")
+                .replace("self.storage = {", "self.last_idx = 0 self.storage = {"),
+            ["20", "20"],
+            false,
+        ),
+        (
+            "replacement-add.lua",
+            include_str!("../../../quench-bench/primitives/cd/counter_growth.lua")
+                .replace("2 * self.storage.n", "2 + self.storage.n"),
+            ["12", "22"],
+            true,
+        ),
+        ("limit.lua", lua.to_owned(), ["20", "1"], true),
+        (
+            "print.lua",
+            lua.replace(
+                "r=2*t.n end\n               print(r)",
+                "print(2*t.n) else print(1) end",
+            ),
+            ["20", "1"],
+            true,
+        ),
+        (
+            "child-write.lua",
+            lua.replace("local r=1", "local v={storage=t} local r=1")
+                .replace(
+                    "if t.n<1073741824 then r=2*t.n",
+                    "if v.storage.n<1073741824 then t.n=1073741824 r=2*v.storage.n",
+                ),
+            ["2147483648", "1"],
+            false,
+        ),
+        (
+            "nullable-root.lua",
+            "local x = arg[1] and {child = {value = 9}} or nil
+             local n = 0
+             if x ~= nil and x.child ~= nil then n = x.child.value end
+             print(n)".to_owned(),
+            ["0", "9"],
+            false,
+        ),
+        (
+            "reuse-destination.lua",
+            "local function grow(v,i)
+                 if i>v.storage.n then v.storage.n=2*v.storage.n end
+             end
+             local s={n=10}
+             local v={last=1,storage=s}
+             for i=1,40 do grow(v,i) end
+             print(v.storage.n)".to_owned(),
+            ["40", "40"],
+            true,
+        ),
+        (
+            "replace-child.lua",
+            "local function grow(v,i)
+                 if i>v.storage.n then v.storage={n=2*v.storage.n} end
+             end
+             local s={n=10}
+             local v={last=1,storage=s}
+             for i=1,40 do grow(v,i) end
+             print(v.storage.n)".to_owned(),
+            ["40", "40"],
+            true,
+        ),
+        ("limit.js", js.to_owned(), ["20", "1"], true),
+        (
+            "reversed.lua",
+            lua.replace("t.n<1073741824", "1073741823>=t.n"),
+            ["20", "1"],
+            true,
+        ),
+        (
+            "inclusive.lua",
+            lua.replace("t.n<", "t.n<="),
+            ["20", "2147483648"],
+            false,
+        ),
+        (
+            "mutation.lua",
+            lua.replace("local r", "local u=t local r")
+                .replace("then r=", "then u.n=1073741824 r="),
+            ["2147483648", "1"],
+            false,
+        ),
+    ] {
+        let file = root.join(name);
+        let image = root.join(format!("{name}.bin"));
+        std::fs::write(&file, source).unwrap();
+        let built = aot_compile::compile_experiment(&file, &image);
+        // A future wider integer representation may admit the overflow
+        // cases. Today only an explicit refusal is safe in lieu of an image.
+        if !built.status.success() {
+            assert!(
+                !required && built.stderr.starts_with(b"refused:"),
+                "{name} {built:?}"
+            );
+            assert!(!image.exists(), "{name} left an executable");
+        }
+        for (args, want) in [(&[][..], expected[0]), (&["run"][..], expected[1])] {
+            let check = |out: Output| {
+                assert!(out.status.success(), "{name} {out:?}");
+                assert_eq!(out.stdout, format!("{want}\n").as_bytes(), "{name}");
+            };
+            check(invoke(&file, None, args));
+            if built.status.success() {
+                check(Command::new(&image).args(args).output().unwrap());
+            }
+        }
+    }
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn nested_reads_preserve_counter_growth_with_or_without_parentheses() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("nested-read-growth");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+    let benchmark = include_str!("../../../quench-bench/primitives/cd/counter_growth.js");
+    let split = benchmark.replace("this.storage.n", "(this.storage).n");
+    for (name, source) in [("direct", benchmark.to_owned()), ("split", split)] {
+        let file = root.join(format!("{name}.js"));
+        let image = root.join(name);
+        std::fs::write(&file, source).unwrap();
+        let built = aot_compile::compile_experiment(&file, &image);
+        assert!(built.status.success(), "{name} {built:?}");
+        for (args, expected) in [(&[][..], "20\n"), (&["run"][..], "40\n")] {
+            let output = Command::new(&image).args(args).output().unwrap();
+            assert!(output.status.success(), "{name} {args:?} {output:?}");
+            assert_eq!(output.stdout, expected.as_bytes(), "{name} {args:?}");
+        }
+    }
+}

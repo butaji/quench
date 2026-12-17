@@ -16,25 +16,29 @@ fn bindings(root: &Path) -> PathBuf {
     root.with_file_name(STAGED).join(ROW_BINDINGS)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Gate {
     Fixed,
     Calls,
     Numeric,
     Heap,
+    Any(Vec<Gate>),
     Element,
+    Array,
     Staged,
     Leaf(Leaf),
 }
 
 impl Gate {
-    fn enabled(self, family: Family) -> bool {
+    fn enabled(&self, family: Family) -> bool {
         match self {
             Self::Fixed => family == Family::Fixed,
             Self::Calls => matches!(family, Family::Fixed | Family::Call),
             Self::Numeric => family.numeric(),
             Self::Leaf(leaf) => leaf.enabled(family),
             Self::Element => family.element(),
+            Self::Array => family.array(),
+            Self::Any(terms) => terms.iter().any(|gate| gate.enabled(family)),
             Self::Heap => family.uses_heap(),
             Self::Staged => family.staged(),
         }
@@ -42,13 +46,19 @@ impl Gate {
 
     fn of(attrs: &[Attribute]) -> Option<Self> {
         let cfg = attrs.iter().find(|a| a.path().is_ident("cfg"))?;
-        match cfg.parse_args::<Meta>().ok()? {
+        Self::parse(cfg.parse_args().ok()?)
+    }
+
+    fn parse(meta: Meta) -> Option<Self> {
+        match meta {
             Meta::NameValue(pair) => match family_name(&pair)?.as_str() {
                 "numeric" => Some(Self::Numeric),
                 "element" => Some(Self::Element),
+                "array" => Some(Self::Array),
                 "heap" => Some(Self::Heap),
                 "staged" => Some(Self::Staged),
-                _ => None,
+                label => Leaf::ALL.iter().find(|(_, name, _)| *name == label)
+                    .map(|&(leaf, _, _)| Self::Leaf(leaf)),
             },
             Meta::List(list) => Self::compound(list),
             _ => None,
@@ -60,7 +70,11 @@ impl Gate {
             .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
             .ok()?;
         if !terms.first()?.path().is_ident("fixed_rows") {
-            return None;
+            // An unknown alternative keeps the entire source unconditional.
+            if !list.path.is_ident("any") {
+                return None;
+            }
+            return terms.into_iter().map(Self::parse).collect::<Option<_>>().map(Self::Any);
         }
         if list.path.is_ident("all") {
             return Some(Self::Fixed);
@@ -141,7 +155,7 @@ impl Selection {
         let mut selected = Self::default();
         let root = manifest_dir().join(SOURCE);
         let rows = bindings(&root).with_extension("rs");
-        for path in [&root.with_file_name("staged_root.rs"), &root, &rows] {
+        for path in [&root.with_file_name("staged_root.rs"), &root.with_file_name("staged.rs"), &root, &rows] {
             for item in declarations(files, path) {
                 selected.register(path, item);
             }
@@ -157,7 +171,7 @@ impl Selection {
                 .into_iter()
                 .filter_map(|item| {
                     let Item::Mod(module) = item else { return None };
-                    Some((*gate, module_file(&module, path, &dir)?))
+                    Some((gate.clone(), module_file(&module, path, &dir)?))
                 })
                 .collect();
             selected.0.extend(children);
@@ -202,7 +216,7 @@ impl Selection {
                 self.0.extend(
                     names
                         .into_iter()
-                        .map(|id| (gate, path.with_file_name(format!("{id}.rs")))),
+                        .map(|id| (gate.clone(), path.with_file_name(format!("{id}.rs")))),
                 );
             }
             _ => {}
@@ -228,7 +242,7 @@ impl Selection {
 
 #[test]
 fn every_projection_keeps_unknown_dependencies() {
-    use super::library::{ADD, LT};
+    use super::library::{ADD, COUNTED_STEP, JUMP_FALSE_NF, LT, MOVE, NOT, POLL_COUNT};
     let selection = Selection::new(&mut Sources::new());
     let path = |file: &str| manifest_dir().join(SOURCE).with_file_name(file);
     let paths = [
@@ -241,6 +255,11 @@ fn every_projection_keeps_unknown_dependencies() {
         "places.rs",
         "../../aaa_unknown.rs",
         "numeric/relation.rs",
+        "direct_frame.rs",
+        "numeric/control.rs",
+        "numeric/transfer.rs",
+        "numeric/window.rs",
+        "numeric/truth.rs",
     ]
     .map(path);
     let all = BTreeSet::from(paths.clone());
@@ -253,11 +272,15 @@ fn every_projection_keeps_unknown_dependencies() {
         assert_eq!(projected, expected);
         assert_eq!(selection.project(family, &all), expected);
     };
-    check(Family::Fixed, &[0, 1, 5, 6]);
-    check(Family::Call, &[1, 5, 6]);
+    check(Family::Fixed, &[0, 1, 5, 6, 9]);
+    check(Family::Call, &[1, 5, 6, 9]);
     let fields = Family::heap(super::library::FIELD_ROW);
     check(fields, &[2, 5, 6]);
     check(Family::number(ADD), &[3, 5, 6]);
+    check(Family::number(POLL_COUNT), &[5, 6, 10]);
+    check(Family::number(MOVE), &[5, 6, 11]);
+    check(Family::number(COUNTED_STEP), &[5, 6, 12]);
+    check(Family::number(JUMP_FALSE_NF).join(Family::number(NOT)), &[5, 6, 13]);
     check(Family::number(LT), &[5, 6, 8]);
     check(Family::number(ADD).join(Family::number(LT)), &[3, 5, 6, 8]);
     check(Family::number(ADD).join(fields), &[2, 3, 5, 6]);
@@ -275,18 +298,21 @@ fn stencil_bindings_follow_their_family() {
     let heap = [
         rows.join("heap.rs"), rows.join("environment.rs"), rows.join("keys.rs"),
         rows.join("property.rs"), root.with_file_name("places_property.rs"),
+        root.with_file_name("places_environment.rs"), root.with_file_name("places_names.rs"),
     ];
-    let numeric = [rows.join("flow.rs"), root.with_file_name("numeric/window.rs")];
+    let numeric = [root.with_file_name("numeric/arith.rs")];
     let staged = [rows.join("values.rs"), root.with_file_name("staged_rows.rs")];
     let elements = [
         rows.join("elements.rs"), root.with_file_name("element_rows.rs"),
-        root.with_file_name("places_view.rs"),
+        root.with_file_name("places_view.rs"), root.with_file_name("places_heap.rs"),
     ];
+    let arrays = [elements.as_slice(), &[root.with_file_name("array_rows.rs")]].concat();
     let families = [
         (Family::number(ADD), numeric.as_slice()),
         (Family::heap(super::library::FIELD_ROW), heap.as_slice()),
         (Family::heap(super::library::STAGED_FIRST), staged.as_slice()),
         (Family::heap(super::library::TYPED_INDEX_ROW), elements.as_slice()),
+        (Family::heap(super::library::APPEND_ROW), arrays.as_slice()),
     ];
     let all = families.iter().flat_map(|(_, files)| files.iter().cloned()).collect();
     let (common, tail) = selection.split(all);
@@ -297,4 +323,51 @@ fn stencil_bindings_follow_their_family() {
     let mixed = families.into_iter().map(|(family, _)| family).reduce(Family::join).unwrap();
     assert_eq!(selection.project(mixed, &tail), tail.iter().collect());
     assert!(selection.project(Family::Call, &tail).is_empty());
+}
+
+#[test]
+fn dispatch_tracks_heap_and_staged_but_row_composition_is_shared() {
+    use super::library::{ADD, APPEND_ROW, FIELD_ROW, STAGED_FIRST, TYPED_INDEX_ROW};
+    let selection = Selection::new(&mut Sources::new());
+    let staged = manifest_dir().join(SOURCE).with_file_name(STAGED);
+    let row = staged.join("row.rs");
+    let files = [
+        "steps.rs", "steps/rows.rs", "steps/locals.rs", "control.rs", "delete.rs", "heap.rs", "heap/arrays.rs",
+    ].map(|file| staged.join(file));
+    let (common, tail) = selection.split(files.into_iter().chain([row.clone()]).collect());
+    assert_eq!(common, BTreeSet::from([row]));
+    let pure = Family::number(ADD).join(Family::heap(TYPED_INDEX_ROW));
+    assert!(selection.project(pure, &tail).is_empty());
+    let arrays = Family::heap(APPEND_ROW);
+    let heap = [staged.join("heap.rs"), staged.join("heap/arrays.rs")];
+    assert_eq!(selection.project(arrays, &tail), heap.iter().collect());
+    for family in [Family::heap(FIELD_ROW), Family::heap(STAGED_FIRST)] {
+        for shard in [family, family.join(pure)] {
+            assert_eq!(selection.project(shard, &tail), tail.iter().collect());
+        }
+    }
+}
+
+#[test]
+fn unknown_alternative_keeps_all_inputs() {
+    let condition = syn::parse_quote!(any(stencil_family = "heap", stencil_family = "future"));
+    assert_eq!(Gate::parse(condition), None);
+}
+
+#[test]
+fn staged_helpers_follow_their_consuming_rows() {
+    use super::library::{ADD, FIELD_ROW, POLL_COUNT};
+    let selection = Selection::new(&mut Sources::new());
+    let staged = manifest_dir().join(SOURCE).with_file_name(STAGED);
+    let heap = ["bump.rs", "parse_int.rs", "ic_flat.rs"].map(|file| staged.join(file));
+    let poll = staged.join("poll.rs");
+    let files = heap.iter().cloned().chain([poll.clone()]).collect();
+    let (common, tail) = selection.split(files);
+    assert!(common.is_empty());
+    let control = Family::number(POLL_COUNT);
+    let field = Family::heap(FIELD_ROW);
+    assert!(selection.project(Family::number(ADD), &tail).is_empty());
+    assert_eq!(selection.project(control, &tail), BTreeSet::from([&poll]));
+    assert_eq!(selection.project(field, &tail), heap.iter().collect());
+    assert_eq!(selection.project(field.join(control), &tail), tail.iter().collect());
 }

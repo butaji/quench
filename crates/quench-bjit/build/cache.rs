@@ -1,5 +1,5 @@
 //! The key of a shard's object, the name it is kept under in `OUT_DIR/objects/` and in the shared cache: the
-//! toolchain (rustc's path and its `-vV`), the target, every argument of the shard's optimized compile (cpu, cfgs, the
+//! toolchain (rustc's path and its `-vV`), the target, the logical arguments of the shard's optimized compile (cpu, cfgs, the
 //! flags file's flags), and the closure of IR its rows reach (`quench_stencil_key`). An object is reused wherever its key is the
 //! same, on any rerun, branch or box; the rows' checks still run on every read.
 
@@ -26,21 +26,39 @@ pub(super) fn digest(hash: Fnv128) -> String {
     format!("{:0DIGEST_WIDTH$x}", hash.0)
 }
 
-/// The key of a shard object built by `rustc` with `args` from rows whose IR closure is `closure`, as hex.
-pub fn object_key<'a>(
-    rustc: &Path,
-    args: impl IntoIterator<Item = &'a String>,
-    closure: &[&str],
-) -> String {
-    let mut hash = Fnv128::new();
-    hash.field(rustc.as_os_str().as_encoded_bytes());
-    hash.field(toolchain(rustc));
-    hash.field(std::env::var("TARGET").unwrap_or_default().as_bytes());
-    for arg in args {
-        hash.field(arg.as_bytes());
+/// The compiler and semantic flags shared by both stages. Generated link
+/// paths belong only to the command that materializes the projection.
+#[derive(Clone, Copy)]
+pub(super) struct Invocation(Fnv128);
+
+impl Invocation {
+    pub(super) fn new(rustc: &Path, args: &[String]) -> Self {
+        let mut hash = Fnv128::new();
+        hash.field(rustc.as_os_str().as_encoded_bytes());
+        hash.field(toolchain(rustc));
+        hash.field(std::env::var("TARGET").unwrap_or_default().as_bytes());
+        Self(hash).with_args(args)
     }
-    hash.fragments(closure);
-    digest(hash)
+
+    pub(super) fn with_args(mut self, args: &[String]) -> Self {
+        for arg in args {
+            self.0.field(arg.as_bytes());
+        }
+        self
+    }
+
+    pub(super) fn fingerprint(self, inputs: Inputs) -> String {
+        self.bind(digest(inputs.0).as_bytes())
+    }
+
+    pub(super) fn object(self, ir: &str) -> String {
+        self.bind(&quench_stencil_key::closure(ir))
+    }
+
+    fn bind(mut self, bytes: &[u8]) -> String {
+        self.0.field(bytes);
+        digest(self.0)
+    }
 }
 
 /// One read supplies the exact library input, the discovery dependency
@@ -306,14 +324,6 @@ impl Inputs {
         self.0.field(file.as_os_str().as_encoded_bytes());
         self.0.field(bytes);
     }
-
-    pub(super) fn fingerprint<'a>(
-        self,
-        rustc: &Path,
-        args: impl IntoIterator<Item = &'a String>,
-    ) -> String {
-        object_key(rustc, args, &[&digest(self.0)])
-    }
 }
 
 /// The last two input-to-object mappings cover an experiment and its rollback.
@@ -323,6 +333,7 @@ pub(super) struct History {
     previous: Option<Stamp>,
 }
 
+#[derive(Clone)]
 pub(super) struct Stamp {
     inputs: String,
     key: String,
@@ -339,6 +350,26 @@ impl Stamp {
     }
 }
 
+/// Shard numbers locate files, but only the complete input digest identifies a job.
+/// Build this index before moving any stamp so swaps cannot overwrite a later hit.
+pub(super) struct Stamps<'a>(rustc_hash::FxHashMap<&'a str, &'a Stamp>);
+
+impl<'a> Stamps<'a> {
+    pub(super) fn index(stamps: impl Iterator<Item = &'a Stamp>) -> Self {
+        Self(stamps.map(|stamp| (stamp.inputs.as_str(), stamp)).collect())
+    }
+
+    /// A published plan must bind each fingerprint exactly once.
+    pub(super) fn plan(stamps: &'a [Stamp]) -> Option<Self> {
+        let index = Self::index(stamps.iter());
+        (index.0.len() == stamps.len()).then_some(index)
+    }
+
+    pub(super) fn matching(&self, inputs: &str) -> Option<Stamp> {
+        self.0.get(inputs).copied().cloned()
+    }
+}
+
 impl History {
     pub(super) fn read(text: &str) -> Self {
         let mut lines = text.lines().filter_map(Stamp::parse);
@@ -348,19 +379,22 @@ impl History {
         }
     }
 
+    pub(super) fn stamps(&self) -> impl Iterator<Item = &Stamp> {
+        self.current.iter().chain(&self.previous)
+    }
+
     pub(super) fn lookup(&self, inputs: &str) -> Option<&str> {
-        self.current
-            .iter()
-            .chain(&self.previous)
+        self.stamps()
             .find(|stamp| stamp.inputs == inputs)
             .map(|stamp| stamp.key.as_str())
     }
 
+    #[cfg(test)]
     pub(super) fn is_empty(&self) -> bool {
         self.current.is_none() && self.previous.is_none()
     }
 
-    /// A shared hit behaves like a rollback. Recording it still writes the
+    /// A relocated or shared hit behaves like a rollback. Recording it still writes the
     /// local stamp and keeps the displaced object alive for the next edit.
     pub(super) fn seed(&mut self, inputs: &str, stamp: Stamp) -> bool {
         if stamp.inputs != inputs {

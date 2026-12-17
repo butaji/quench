@@ -152,16 +152,23 @@ fn site_values_change_holes_not_the_trace() {
             },
         ];
         run(&mut trace, &ops, at, ()).expect("a load ends the read");
+        let mut known = super::super::trace::Trace::default();
+        let record = known.constant(0);
+        own_field(&mut known, record, shape, slot, ()).expect("direct receiver");
+        assert_eq!(known.holes, trace.holes);
         trace
     };
-    let (first, second) = (read(5, 1), read(6, 0));
+    let (first, second) = (read(ShapeId::from_raw(5), 1), read(ShapeId::from_raw(6), 0));
     assert_eq!(
         first.ops, second.ops,
         "the trace never depends on a site value"
     );
-    // Either form reads through one operand, the flat byte offset (`object::site_offset`).
-    assert_eq!(first.holes, [5, 8]);
-    assert_eq!(second.holes, [6, 0]);
+    // Both physical displacements come from the same logical slot.
+    assert_eq!(first.holes, [5, 8, 4]);
+    let last = read(ShapeId::from_raw(5), u16::MAX);
+    assert_eq!(last.ops, first.ops);
+    assert_eq!(last.holes, [5, 8 * u64::from(u16::MAX), 4 * u64::from(u16::MAX)]);
+    assert_eq!(second.holes, [6, 0, 0]);
 }
 
 fn read_prototype_slot(receiver: ShapeId, holder: ShapeId) -> [IcOp<'static>; 4] {
@@ -274,5 +281,29 @@ fn a_held_read_composes_with_a_preloaded_layout_without_reloading_it() {
         let composed = trace(true);
         assert_eq!(direct.ops, composed.ops);
         assert_eq!(direct.holes, composed.holes);
+    }
+}
+
+#[test]
+fn a_layout_read_provisions_only_its_proven_displacement() {
+    use crate::staged::property::OwnRead;
+    for (bits, expected) in [(0, 8), (OBJECT.inline_form, 4)] {
+        let id = crate::heap::layouts::intern(u64::from(bits));
+        let form = form_of_layout(id);
+        let plan = OwnRead::for_form(id, 1, form);
+        assert_eq!(plan.form, Some(bits));
+        let mut trace = super::super::trace::Trace::default();
+        let record = trace.constant(0);
+        let ops = [
+            IcOp::GuardFormed { id, form: bits },
+            IcOp::LoadSlot {
+                slot: plan.slot,
+                form,
+                storage_len: 2,
+                rep: Rep::Tagged,
+            },
+        ];
+        run(&mut trace, &ops, Reached::bare(record), ()).unwrap();
+        assert_eq!(trace.holes, [u64::from(id.raw()), expected]);
     }
 }

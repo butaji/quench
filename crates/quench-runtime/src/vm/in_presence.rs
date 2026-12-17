@@ -15,7 +15,7 @@ use crate::vm::cache_dependents::HeldCache;
 pub(crate) const IN_PRESENCES: usize = 64;
 
 /// The entries of `Vm::in_presences`, each held on the layouts its answer read (`HeldCache`).
-pub(crate) type InPresenceTable = [Option<HeldCache<InPresence>>; IN_PRESENCES];
+pub(crate) type InPresenceTable = lazy_table::LazyEntries<Option<HeldCache<InPresence>>, IN_PRESENCES>;
 
 /// What `key in object` answered for receivers of one exact shape and prototype link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,12 +70,12 @@ impl Vm {
         let Some(held) = HeldCache::hold(answer, |dependent| self.hold_chain(proto, depth, dependent)) else {
             return;
         };
-        self.proof.in_presences.borrow_mut()[index] = Some(held);
+        self.proof.in_presences[index] = Some(held);
     }
 
     /// Whether the memo entry at `index` already holds the answer `(atom, shape, link, present)`.
     fn presence_memoized(&self, index: usize, answer: (Atom, ShapeId, u32, bool)) -> bool {
-        self.proof.in_presences.borrow()[index]
+        self.proof.in_presences[index]
             .as_ref()
             .and_then(|held| {
                 held.with(|entry| (entry.atom, entry.shape, entry.link, entry.present) == answer)
@@ -114,7 +114,7 @@ impl Vm {
     /// still holds (its entry is not cleared): the fact a code may hold under the dependency on the prototypes'
     /// values and layouts.
     pub fn presence_fact(&self, atom: Atom) -> Option<InPresence> {
-        let entries = self.proof.in_presences.borrow();
+        let entries = self.proof.in_presences.filled()?;
         let mut answers = entries
             .iter()
             .flatten()

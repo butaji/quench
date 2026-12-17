@@ -15,15 +15,122 @@ use path::Path;
 
 /// Only a matched store and read may supply a scalar. Keep the proof
 /// attached until the last live alias has been checked for retirement.
-pub(in crate::staged) struct Forward {
-    pub(super) store: Store,
-    pub(super) path: Option<Path>,
-    dst: Register,
+pub(in crate::staged) enum Forward {
+    Stored { store: Store, path: Option<Path>, dst: Register },
+    Indexed { site: Site, write: usize, dst: Register, value: Slot, effect: Option<Effect> },
 }
 
 impl Forward {
+    pub(in crate::staged) fn identity(stage: &Abstract, read: WideInstruction, row: &Snapshot,
+        write: usize, store: &Snapshot, counter: Register, destination: &Snapshot) -> Option<Self> {
+        let site = Self::private_cell(stage, row, store)?;
+        let Effect::Element { base, write: Some(_), .. } = destination.effect? else { return None };
+        let target = views::single(stage, base)?;
+        if target == site { return None }
+        stage.plain_indexed_literal(target)?;
+        let value = row.slots[counter.index()];
+        Some(Self::Indexed { site, write, dst: read.register_a(), value, effect: Some(Effect::Alias(counter)) })
+    }
+
+    fn private_cell(stage: &Abstract, row: &Snapshot, store: &Snapshot) -> Option<Site> {
+        if !stage.closed() || stage.escaped() { return None }
+        let Effect::Element { base, write: None, .. } = row.effect? else { return None };
+        let site = views::single(stage, base)?;
+        stage.plain_indexed_literal(site)?;
+        let Effect::Element { base, write: Some(_), .. } = store.effect? else { return None };
+        (views::single(stage, base)? == site).then_some(site)
+    }
+
+    /// An identity fill supplies the observed index itself. Reuse the
+    /// scalar retirement path, including its check for other observers.
+    pub(in crate::staged) fn filled(stage: &Abstract, read: WideInstruction, row: &Snapshot,
+        write: usize, store: &Snapshot, covered: std::ops::RangeInclusive<i64>) -> Option<Self> {
+        let site = Self::private_cell(stage, row, store)?;
+        let value = row.slots[read.operand_c().register_index()?.index()];
+        let key = super::fresh::exact_int(value)?;
+        if !covered.contains(&i64::from(key.as_int()?)) { return None }
+        Some(Self::Indexed { site, write, dst: read.register_a(), value, effect: Some(Effect::Constant(key)) })
+    }
+
     pub(in crate::staged) fn apply(&self, slots: &mut Registers) {
-        slots[self.dst.index()] = self.store.value;
+        match self {
+            Self::Stored { dst, store, .. } => slots[dst.index()] = store.value,
+            Self::Indexed { dst, value, .. } => slots[dst.index()] = *value,
+        }
+    }
+
+    /// Follow both receivers to a single fresh allocation in this block.
+    /// A site alone can denote multiple instances across loop iterations.
+    fn indexed(stage: &Abstract, owner: u32, start: usize, pc: usize, code: &[WideInstruction],
+        rows: &[Option<Snapshot>]) -> Option<Self> {
+        if !stage.closed() || stage.escaped() { return None }
+        let read = code[pc];
+        let before = rows[pc].as_ref()?;
+        let Effect::Element { base, write: None, .. } = before.effect? else { return None };
+        let site = views::single(stage, base)?;
+        stage.plain_indexed_literal(site)?;
+        let born = allocation(stage, site, owner, start..pc)?;
+        let mut receiver = read.register_b();
+        let key = read.operand_c().register_index()?;
+        let index = before.slots[key.index()];
+        if !index.ty.is_int32() { return None }
+        let fixed = super::fresh::exact_int(index);
+        for write in (born + 1..pc).rev() {
+            let ins = code[write];
+            let row = rows[write].as_ref()?;
+            if ins.returns_from_frame() { return None }
+            if ins.op() != Op::SetIndex {
+                if ins.op() == Op::Move && ins.register_a() == receiver {
+                    receiver = ins.register_b();
+                } else if !Store::preserves(receiver, stage, ins, row)
+                    && !(ins.op() == Op::MakeObjectLiteral && ins.register_a() != receiver)
+                { return None }
+                if fixed.is_none() && ins.written_registers().any(|r| r == key) { return None }
+                continue
+            }
+            let Effect::Element { base, write: Some(value), .. } = row.effect? else { return None };
+            if views::single(stage, base)? != site
+                || !value.ty.is_int32() { return None }
+            // Both registers must be copies of this allocation, even
+            // when the temporary used by the store has been reused.
+            let mut stored = ins.register_b();
+            for at in (born + 1..write).rev() {
+                let prior = code[at];
+                if prior.op() == Op::SetIndex {
+                    let base = rows[at].as_ref()?.slots[prior.register_b().index()];
+                    if views::single(stage, base)? == site { return None }
+                }
+                for reg in [&mut stored, &mut receiver] {
+                    if prior.written_registers().any(|r| r == *reg) {
+                        if prior.op() != Op::Move { return None }
+                        *reg = prior.register_b();
+                    }
+                }
+            }
+            if stored != code[born].register_a() || receiver != stored { return None }
+            let old = row.slots[ins.register_c().index()];
+            if let Some(k) = fixed {
+                if super::fresh::exact_int(old)? != k { return None }
+            } else if ins.register_c() != key || !old.ty.is_int32() { return None }
+            let effect = if let Some(number) = super::fresh::exact_int(value) {
+                Some(Effect::Constant(number))
+            } else {
+                let mut src = ins.register_a();
+                // Compose the previous forwarded load before a temporary
+                // holding its result is reused by the next consumer.
+                if write > start && code[write - 1].defined_register() == Some(src)
+                    && let Some(Effect::Alias(origin)) = rows[write - 1].as_ref()?.effect
+                {
+                    src = origin;
+                }
+                // The slot fact survives register reuse. Only a live
+                // source can replace the read in the residual program.
+                code[write + 1..pc].iter().all(|i| !i.written_registers().any(|r| r == src))
+                    .then_some(Effect::Alias(src))
+            };
+            return Some(Self::Indexed { site, write, dst: read.register_a(), value, effect })
+        }
+        None
     }
 }
 
@@ -137,7 +244,9 @@ impl Store {
             || stage.objects.cells.contains_key(&(site, ANY_KEY))
             || stage.objects.released.contains(site as usize) { return None }
         if !stage.typed_table(site) {
-            let Position::Construction(..) = stage.sites[site as usize].0 else { return None };
+            let Position::Construction(..) = stage.sites[site as usize].0 else {
+                return Self::own_literal(stage, site, atom);
+            };
             let link = *stage.objects.links.get(&site)?;
             if !stage.private_prototype(link, views::single(stage, link)?) { return None }
         }
@@ -190,7 +299,7 @@ impl Store {
     }
 
     #[cold]
-    pub(super) fn preserves(receiver: Register, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> bool {
+    pub(in crate::staged) fn preserves(receiver: Register, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> bool {
         if ins.written_registers().any(|r| r == receiver) { return false }
         match (ins.op(), row.effect) {
             (Op::LoadName, None) => stage.closed() && !stage.escaped(),
@@ -225,12 +334,18 @@ impl Reaching {
     ) -> Option<Forward> {
         let ins = code[pc];
         let row = rows.get(pc)?.as_ref()?;
+        if ins.op() == Op::GetIndex
+            && let Some(proof) = Forward::indexed(stage, owner, self.start, pc, code, rows)
+        {
+            self.pending = None;
+            return Some(proof)
+        }
         if let Some(store) = self.pending.take() {
             if let Some(dst) = store.matches(stage, ins, row) {
                 let path = if store.indexed_cell() {
                     Some(Path::prove(&store, stage, owner, self.start..pc, code, rows)?)
                 } else { None };
-                return Some(Forward { store, dst, path });
+                return Some(Forward::Stored { store, dst, path });
             }
             // A field projection can provide a different register for the
             // same object. Path::prove checks every intervening use.

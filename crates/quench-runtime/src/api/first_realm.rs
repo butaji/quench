@@ -45,6 +45,24 @@ impl<H: Host> EntryRuntime<H> {
         })
     }
 
+    /// Prepare the first program with access to the host alone. Only after the
+    /// first execution attempt may the embedder use the VM to settle jobs or errors.
+    pub fn with_deferred_entry<R, E>(
+        host: H,
+        mode: ExecutionMode,
+        memory: MemoryPolicy,
+        teardown: Teardown,
+        prepare: impl FnOnce(&mut H) -> Result<ResidualProgram, E>,
+        finish: impl FnOnce(&mut Runtime<H>, &ResidualProgram, Result<(), JsError>) -> Result<R, E>,
+    ) -> Result<R, E> {
+        Self::with(|| Runtime::new(host), mode, memory, teardown, |runtime| {
+            let program = Rc::new(prepare(runtime.host_mut())?);
+            let execution = FirstRealm(&mut runtime.vm)
+                .run(program.clone(), RealmScope::Complete, false);
+            finish(runtime, &program, execution)
+        })
+    }
+
     /// Execute a script in a new complete realm and drain its jobs.
     pub fn run_script(
         host: H,
