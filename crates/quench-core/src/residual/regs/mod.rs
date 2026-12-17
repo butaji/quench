@@ -1,13 +1,14 @@
-//! Register code (`QUENCH_DEV=regs`): a residual function printed as compact instructions over its
-//! frame's slots, run by one dispatch loop (`run`) instead of a tree of closures.
+//! Register code (the default; `QUENCH_DEV=closures` turns it off): a residual function printed as
+//! compact instructions over its frame's slots, run by one dispatch loop (`run`) instead of a tree
+//! of closures.
 //!
 //! Every value lives in a frame slot: variables take the slots of their bindings (numbered as in
 //! `compile::Scope`), and temporaries take the slots above them until their use ends. So the
 //! collector's roots are the stack, as for the closures, and a call's arguments are pushed above
 //! the frame. A constant of the function's pool is copied into its own slot above the temporaries
 //! when the function is entered, so an operand is always a slot: reading one is a plain index. A
-//! function that contains a form not covered here is printed as closures only (`emit::compile`
-//! refuses it), so every program still runs.
+//! function that contains a form not covered here (`reset`, `shift`) or takes variadic parameters
+//! is printed as closures only (`emit::compile` refuses it), so every program still runs.
 
 mod emit;
 mod run;

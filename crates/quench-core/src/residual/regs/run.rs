@@ -35,20 +35,11 @@ pub fn run(prog: &Program, st: &mut State, code: &Code, base: usize) -> Step {
                 st.stack[base + usize::from(dst)] = v;
             }
             Ins::Heap1 { .. } | Ins::Heap2 { .. } | Ins::Heap3 { .. } => heap_ins(st, base, ins)?,
-            Ins::Row { row, at, n, dst } => {
-                let v = row_call(code, st, base, row, at, n)?;
-                st.stack[base + usize::from(dst)] = v;
-            }
-            Ins::Call { func, at, n, dst } => {
-                let v = call(prog, code, st, base, func, at, n)?;
-                st.stack[base + usize::from(dst)] = v;
-            }
+            Ins::Row { row, at, n, dst } => st.stack[base + usize::from(dst)] = row_call(code, st, base, row, at, n)?,
+            Ins::Call { func, at, n, dst } => st.stack[base + usize::from(dst)] = call(prog, code, st, base, func, at, n)?,
             Ins::Tail { func, at, n } => return Err(tail(code, &st.stack, base, Callee::Func(func), at, n)),
             Ins::Closure { func, at, n, dst } => st.stack[base + usize::from(dst)] = make_closure(prog, code, st, base, func, at, n),
-            Ins::CallValue { callee, at, n, dst } => {
-                let v = call_value(prog, code, st, base, callee, at, n)?;
-                st.stack[base + usize::from(dst)] = v;
-            }
+            Ins::CallValue { callee, at, n, dst } => st.stack[base + usize::from(dst)] = call_value(prog, code, st, base, callee, at, n)?,
             Ins::TailValue { callee, at, n } => return Err(tail(code, &st.stack, base, Callee::Value(read(&st.stack, base, callee)), at, n)),
             Ins::Jump { to } => pc = to as usize,
             Ins::Branch { c, to } => {

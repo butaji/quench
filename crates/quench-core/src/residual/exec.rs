@@ -80,7 +80,7 @@ pub struct Func {
     pub body: Node,
     /// The function's source, kept only when profiling (`QUENCH_CORE_PROFILE`).
     pub label: String,
-    /// The register code of the body, when it is printed (`QUENCH_DEV=regs`): run in place of `body`.
+    /// The register code of the body, when it is printed (the default): run in place of `body`.
     pub regs: Option<Code>,
 }
 

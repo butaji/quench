@@ -88,10 +88,12 @@ type Printed = Result<Node, String>;
 /// Prints the residual program `t` (constants go into `heap`).
 /// With `jit`, the admitted definitions also run as machine code (`residual::native`).
 pub fn compile_program(store: &Store, heap: &mut Heap, t: T, jit: bool, leaves: Leaves) -> Result<Program, String> {
-    compile_program_with(store, heap, t, jit, leaves, trace::dev("regs"))
+    // Native code replaces a function's printed body, which register code would bypass: with `jit`
+    // the functions print as closures only.
+    compile_program_with(store, heap, t, jit, leaves, !jit && !trace::dev("closures"))
 }
 
-/// As [`compile_program`], with the register code of functions switched by `regs` (`QUENCH_DEV=regs`).
+/// As [`compile_program`], with the register code of functions switched by `regs` (off under `QUENCH_DEV=closures`).
 pub fn compile_program_with(store: &Store, heap: &mut Heap, t: T, jit: bool, leaves: Leaves, regs: bool) -> Result<Program, String> {
     let forms = match store.items(t) {
         Some([head, rest @ ..]) if store.is(*head, "do") => rest.to_vec(),
