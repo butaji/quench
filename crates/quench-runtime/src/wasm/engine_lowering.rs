@@ -274,6 +274,9 @@ impl Engine {
             types, memories: std::slice::from_ref(memory),
             globals: &[], data: &[], tables: &[], elements: &[], imports: &[], tags: &[],
         };
+        if let Some(sources) = code.direct_sources()? {
+            return Self::lower_wasm_sources(name, code.callable_types(), &sources, None, declarations, isolated);
+        }
         Self::lower_wasm_sources(name, code.callable_types(), &code, None, declarations, isolated)
     }
 

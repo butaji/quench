@@ -640,3 +640,35 @@ fn bounded_stores_preserve_readback_and_conditional_traps() {
     check(&image, 0, Some(20));
     check(&image, 1, None);
 }
+
+#[test]
+fn private_table_calls_require_a_trap_free_immutable_target() {
+    let source = r#"(module
+        (type $sig (func (param i32) (result i32)))
+        (memory 1)
+        (table 2 funcref)
+        (func $first (type $sig) local.get 0)
+        (func $last (type $sig) local.get 0 i32.const 7 i32.add)
+        (func $other)
+        (elem (i32.const 0) $first $first)
+        (elem (i32.const 1) $last)
+        (func (export "reduce") (type $sig)
+            local.get 0 i32.const 1 call_indirect (type $sig)))"#;
+    let image = compile("private-overlap", source, true);
+    check(&image, 12, Some(19));
+    for (name, from, to) in [
+        ("dynamic", "i32.const 1 call_indirect", "local.get 0 call_indirect"),
+        ("null", "$first $first", "$first"),
+        ("wrong-type", "1) $last", "1) $other"),
+        ("outside", "i32.const 1 call_indirect", "i32.const 2 call_indirect"),
+        ("bad-init", "0) $first $first", "1) $first $first"),
+        ("exposed", "(table 2", "(table (export \"table\") 2"),
+        ("mutation", "(func $other)", "(func $other i32.const 1 ref.null func table.set)"),
+    ] {
+        let mut case = source.replace(from, to);
+        if name == "null" {
+            case = case.replace("1) $last", "0) $last");
+        }
+        compile(&format!("private-{name}"), &case, false);
+    }
+}
