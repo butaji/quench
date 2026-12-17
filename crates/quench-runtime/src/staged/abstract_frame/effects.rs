@@ -79,7 +79,7 @@ pub enum Effect {
     /// A return window with at least two positions. The remaining
     /// results can disappear only once every observer is accounted for.
     ReturnWindow {
-        primary: Register,
+        primary: WindowValue,
         second: WindowValue,
     },
     /// An allocation or metadata update held entirely in the abstract store.
@@ -193,6 +193,13 @@ pub enum WindowValue {
 }
 
 impl WindowValue {
+    pub(in crate::staged) fn effect(self) -> Effect {
+        match self {
+            Self::Register(reg) => Effect::Alias(reg),
+            Self::Known(extra) => extra.constant().0,
+        }
+    }
+
     pub(in crate::staged) fn read(self, slots: &super::Registers) -> Slot {
         match self {
             Self::Register(reg) => slots[reg.index()],

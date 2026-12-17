@@ -630,12 +630,30 @@ fn replacement_preserves_match_state_and_extra_results() {
                 true,
             ),
             (
+                "hit-pair.lua",
+                "local x,n=string.gsub('./cd','^%./',''); print(x=='cd' and n or 26)".to_owned(),
+                ["1", "1"],
+                true,
+            ),
+            (
                 "hit.lua",
                 "local x,n=string.gsub('./cd','^%./',''); print(n)".to_owned(),
                 ["1", "1"],
                 false,
             ),
         ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn literal_prefix_hit_removes_only_the_leading_match() {
+    check_scalar_images(
+        "prefix-hit",
+        include_bytes!("../../../quench-bench/primitives/cd/prefix_hit.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/prefix_hit.lua"),
+        include_str!("../../../quench-bench/primitives/cd/prefix_hit.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
     );
 }
 

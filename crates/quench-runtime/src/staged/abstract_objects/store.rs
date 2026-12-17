@@ -27,6 +27,12 @@ impl Objects {
         let realm = Self::realm_atoms(&mut names);
         Self {
             key_rule: program.key_rule,
+            // The literal pool covers constant computed keys. Unknown keys
+            // retire this proof in any_property, even through aliases.
+            regexp_observed: !program.regexp_literal_sites.is_empty()
+                && (set.names().iter().any(|s| matches!(&**s, "RegExp" | "globalThis" | "global" | "eval" | "Function")
+                    || crate::vm::regexp::REGEXP_LEGACY_STATICS.iter().any(|(key, _)| *key == &**s))
+                    || crate::vm::regexp::REGEXP_LEGACY_STATICS.iter().any(|(key, _)| set.find_text(key).is_some())),
             literals: set
                 .programs()
                 .flat_map(|(file, program)| {

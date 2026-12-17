@@ -32,7 +32,7 @@ impl AbstractFrame {
             HostRow::SetDescriptor { index } => self.set_descriptor(stage, program, site, args, (callee, index)),
             HostRow::Raise => raise(stage, program, site, args),
             HostRow::ReturnMulti | HostRow::ReturnTrailing => return_window(stage, program, site, args, (callee, row)),
-            HostRow::StringGsub => stage.gsub_miss(set, program, site, args),
+            HostRow::StringGsub => stage.literal_gsub(set, program, site, args),
             HostRow::LiteralChunk => self.chunk(stage, set, source, args),
             HostRow::ReturnMultiIfFirstHolds => returned_argument(stage, program, site, args),
             HostRow::ParseNumber(parser) => stage.parsed_number((callee, parser), site, args, program),
@@ -123,7 +123,7 @@ fn return_window(
     let effect = if matches!(args[..prefix], [_, _, ..]) {
         let mut regs = site.arguments.registers(&program.method_arguments);
         Effect::ReturnWindow {
-            primary: regs.next()?,
+            primary: WindowValue::Register(regs.next()?),
             second: WindowValue::Register(regs.next()?),
         }
     } else {
@@ -160,7 +160,7 @@ fn held_argument(
     let mut regs = site.arguments.registers(&program.method_arguments);
     let source = regs.next()?;
     let effect = match rest.first() {
-        Some(_) => Effect::ReturnWindow { primary: source, second: WindowValue::Register(regs.next()?) },
+        Some(_) => Effect::ReturnWindow { primary: WindowValue::Register(source), second: WindowValue::Register(regs.next()?) },
         None => Effect::Alias(source),
     };
     stage.release(rest.iter().copied());
