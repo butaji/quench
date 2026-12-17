@@ -2177,3 +2177,13 @@ fn vector_repeat_alloc_requires_a_stable_guard_and_binding() {
         assert_eq!(projected, folded, "{source}");
     }
 }
+
+#[test]
+fn vector_size_limit_across_depths() {
+    check_first_index!("vector_size_limit", 0, 9);
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_size_limit.js").replace("n: 18000", "n: 9");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_size_limit.lua").replace("n=18000", "n=9");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_size_limit.wat").replace("18000", "9");
+    let cases = [("", 0, 0), ("'run'", 18000, 9), ("'run','alt'", 9, 9)];
+    across_depths(|cap| check_reduction(cap, "vector_size_limit_small", &js, &lua, &wasm, &cases));
+}
