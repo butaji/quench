@@ -153,10 +153,11 @@ impl Transfer {
         Some(atom)
     }
 
-    /// An absence guard and the literal it installs form one transfer.
+    /// An absence guard and its fresh child form one transfer.
     /// Leave the continuation to the consumer. It may read another field.
     pub(super) fn prefix(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
-        ctx: super::DecodeContext<'_>) -> Option<(Self, usize)> {
+        quiet: &quiet::Quiet<'_>) -> Option<(Self, usize)> {
+        let ctx = quiet.context;
         use crate::staged::{Comparison, Operation};
         use super::super::Type;
         let &[read, branch, ..] = code else { return None };
@@ -182,18 +183,27 @@ impl Transfer {
         for (pc, &ins) in code.get(..join)?.iter().enumerate().skip(2) {
             let row = rows.get(pc)?.as_ref()?;
             if ins.returns_from_frame() || ins.writes_current_this() || clobbers_receiver(stage, ins) { return None }
+            // A builder and a literal both produce a private child. Require
+            // the actual result register to reach the install, even when a
+            // second invocation could return a record from the same site.
+            if child.is_some_and(|(_, reg)| ins.written_registers().any(|r| r == reg)) { return None }
             match (ins.op(), row.effect) {
-                (Op::LoadConst, None) => {}
-                (Op::MakeObjectLiteral, None) if child.is_none() => {
-                    let result = rows.get(pc + 1)?.as_ref()?.slots[ins.defined_register()?.index()];
+                (Op::LoadConst | Op::LoadCapture, _) if quiet::local(ins, row) => {}
+                (Op::MakeObjectLiteral, None | Some(Effect::EmptyRecord(_)))
+                | (Op::Call, Some(Effect::Direct(_))) if child.is_none() => {
+                    if ins.op() == Op::Call && !quiet.admits(pc, ins, row) { return None }
+                    let dst = ins.defined_register()?;
+                    let result = *rows.get(pc + 1)?.as_ref()?.slots.get(dst.index())?;
                     let at = views::single(stage, result)?;
                     stage.plain_indexed_literal(at)?;
-                    child = Some(at);
+                    child = Some((at, dst));
                 }
                 (Op::SetField | Op::SetThisFieldStrict, _) if installed.is_none() => {
                     let write = Update::store(stage, ins, row, None, None)?;
                     let (key, value) = write.fields.single()?;
-                    if write.site != site || key != atom || views::single(stage, value)? != child? { return None }
+                    let (at, dst) = child?;
+                    if write.site != site || key != atom || ins.register_a() != dst
+                        || views::single(stage, value)? != at { return None }
                     installed = Some(write);
                 }
                 _ => return None,
@@ -204,9 +214,9 @@ impl Transfer {
 
     #[cold]
     pub(super) fn conditional(stage: &Abstract, program: &ResidualProgram, body: &Solved,
-        code: &[WideInstruction], ctx: super::DecodeContext<'_>) -> Option<Self> {
+        code: &[WideInstruction], quiet: &quiet::Quiet<'_>) -> Option<Self> {
         Update::plain(program, body)?;
-        let (transfer, join) = Self::prefix(stage, code, &body.before, ctx)?;
+        let (transfer, join) = Self::prefix(stage, code, &body.before, quiet)?;
         for (pc, &ins) in code.iter().enumerate().skip(join) {
             let row = body.before[pc].as_ref()?;
             if ins.returns_from_frame() || ins.writes_current_this() || clobbers_receiver(stage, ins) { return None }
@@ -257,7 +267,7 @@ impl Transfer {
         let body = solution.solved[index].as_ref()?;
         let source = solution.bodies[body.source as usize].as_ref()?;
         let code = &source.code;
-        let (transfer, join) = Self::prefix(stage, code, &body.before, ctx)?;
+        let (transfer, join) = Self::prefix(stage, code, &body.before, &quiet::Quiet::live(ctx, &solution.proofs))?;
         Update::plain(program, body)?;
         let site = transfer.update().site;
         let (producer, method) = body.entries.first()?.as_ref()?.stored.iter().find_map(|s| match *s {
