@@ -21,11 +21,14 @@ fn group(stage: &Abstract, slot: Slot) -> Option<Site> {
     stage.backing(single(stage, slot)?)
 }
 
+pub(super) fn objects(stage: &Abstract, slot: Slot) -> Option<&[Site]> {
+    let sites = stage.sites(slot.value);
+    (!sites.is_empty() && slot.ty == Type::language(crate::ValueType::Object)).then_some(sites)
+}
+
 pub(super) fn single(stage: &Abstract, slot: Slot) -> Option<Site> {
-    let &[site] = stage.sites(slot.value) else {
-        return None;
-    };
-    (slot.ty == Type::language(crate::ValueType::Object)).then_some(site)
+    let &[site] = objects(stage, slot)? else { return None };
+    Some(site)
 }
 
 #[cold]

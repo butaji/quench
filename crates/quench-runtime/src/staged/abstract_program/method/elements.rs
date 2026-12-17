@@ -147,19 +147,39 @@ fn allocated(ins: WideInstruction) -> Option<Register> {
 
 /// Straight-line write through an own data field. This proof says the
 /// parent survives unchanged. Dropping the write also requires no readers.
-pub(super) struct ChildWrite {
+pub(super) struct ChildWrite<C = Site> {
     pub(super) parent: Site,
     pub(super) atom: Atom,
-    pub(super) child: Site,
+    pub(super) child: C,
     register: Register,
     key: Option<(Atom, Register)>,
     payload: IndexedValue<(), Register>,
 }
 
 impl ChildWrite {
+    pub(super) fn path(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
+        ChildWrite::<Slot>::targets(stage, code, rows)?.unique(stage)
+    }
+
+    pub(super) fn prove(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
+        ChildWrite::<Slot>::checked(stage, code, rows)?.unique(stage)
+    }
+
+    pub(super) fn key_field(&self) -> Option<Atom> {
+        self.key.map(|(field, _)| field)
+    }
+}
+
+impl ChildWrite<Slot> {
+    fn unique(self, stage: &Abstract) -> Option<ChildWrite> {
+        let child = views::single(stage, self.child)?;
+        Some(ChildWrite { parent: self.parent, atom: self.atom, child, register: self.register,
+            key: self.key, payload: self.payload })
+    }
+
     /// The key can read a second own field. Establish independence before
     /// visiting the write so the induction range also reaches its operand.
-    pub(super) fn path(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
+    fn targets(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
         let [load, setup @ .., store] = code else { return None };
         if load.op() != Op::GetField || store.op() != Op::SetIndex
             || code.iter().any(|i| i.returns_from_frame() || i.writes_current_this() || super::clobbers_receiver(stage, *i))
@@ -168,9 +188,12 @@ impl ChildWrite {
         let parent = views::single(stage, base)?;
         Store::own_literal(stage, parent, atom)?;
         let next = rows.get(1)?.as_ref()?;
-        let child = views::single(stage, next.slots[register.index()])?;
-        stage.plain_indexed_literal(child)?;
-        if parent == child || store.register_b() != register { return None }
+        let child = next.slots[register.index()];
+        if store.register_b() != register { return None }
+        for &site in views::objects(stage, child)? {
+            if site == parent { return None }
+            stage.plain_indexed_literal(site)?;
+        }
         let (key, constants) = match setup {
             [read, rest @ ..] if read.op() == Op::GetField => {
                 let Effect::Field { base, atom: field, access: Access::Read(dst, _) } = next.effect? else { return None };
@@ -212,12 +235,8 @@ impl ChildWrite {
         Some(Self { parent, atom, child, register, key, payload })
     }
 
-    pub(super) fn key_field(&self) -> Option<Atom> {
-        self.key.map(|(field, _)| field)
-    }
-
-    pub(super) fn prove(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
-        let path = Self::path(stage, code, rows)?;
+    fn checked(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
+        let path = Self::targets(stage, code, rows)?;
         let pc = code.len() - 1;
         let row = rows[pc].as_ref()?;
         // A range proves a nonthrowing integer key, but cannot forward
@@ -232,12 +251,15 @@ impl ChildWrite {
                     }
                     IndexedValue::Key => {
                         let Effect::Field { base, atom, access: Access::Read(..) } = rows[pc-1].as_ref()?.effect? else { return None };
-                        if atom != path.key_field()? || views::single(stage, base)? != path.parent || !value.ty.is_int32() { return None }
+                        if atom != path.key?.0 || views::single(stage, base)? != path.parent || !value.ty.is_int32() { return None }
                     }
                 }
-                views::single(stage, base)?
+                base
             }
-            _ => Store::indexed(stage, pc, code[pc], row)?.site,
+            _ => {
+                let site = Store::indexed(stage, pc, code[pc], row)?.site;
+                return (views::single(stage, path.child)? == site).then_some(path);
+            }
         };
         (path.child == child).then_some(path)
     }
@@ -318,9 +340,10 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
                 && source.code[last - 1].register_a() == ins.register_c() { last - 1 } else { last };
             let start = if last > 0 && source.code[last].op() == Op::GetField
                 && source.code[last].register_a() == ins.register_c() { last - 1 } else { last };
-            let Some(write) = ChildWrite::prove(stage, &source.code[start..=pc], &body.before[start..=pc]) else { continue };
+            let Some(write) = ChildWrite::<Slot>::checked(stage, &source.code[start..=pc], &body.before[start..=pc]) else { continue };
             let load = pc + 4;
             if start + 3 == pc && load < source.code.len()
+                && let Some(child) = views::single(stage, write.child)
                 && let Some((_, slot)) = Readback::forward(stage, &source.code, &body.before, &body.leaders, load)
                 && let Some(value) = super::super::fresh::exact_int(slot)
                 && let Some((field, _)) = write.key
@@ -332,10 +355,10 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
                     solution.readers.retire_read(write.parent, atom, (index, at));
                 }
                 body.before[load].as_mut().unwrap().effect = Some(Effect::Constant(value));
-                solution.readers.retire_read(write.child, ELEMENTS, (index, load));
+                solution.readers.retire_read(child, ELEMENTS, (index, load));
             }
             if (start+1..=pc).any(|at| body.leaders.contains(at))
-                || solution.readers.observers(write.child, ELEMENTS).next().is_some()
+                || stage.sites(write.child.value).iter().any(|&site| solution.readers.observers(site, ELEMENTS).next().is_some())
                 || !source.dead_at(program, body.source, pc + 1, write.register)
             { continue }
             if let Some((field, _)) = write.key {

@@ -266,10 +266,17 @@ impl Calls {
         let update = if indexed {
             if key.op() != Op::GetField { return None }
             let FieldLookup::Atom { base: receiver, atom: index, .. } = key.field_lookup()? else { return None };
+            let (store, update) = if store.op() == Op::GetField {
+                let FieldLookup::Atom { base, atom: value, .. } = store.field_lookup()? else { return None };
+                let write = code.get(start + 3)?;
+                if base != owner || value != atom || write.register_a() != store.register_a()
+                    || [load.register_a(), key.register_a()].contains(&store.register_a()) { return None }
+                (write, start + 4)
+            } else { (store, start + 3) };
             if receiver != owner || index != atom || store.op() != Op::SetIndex
                 || store.register_b() != load.register_a() || store.register_c() != key.register_a()
                 || store.register_b() == store.register_c() { return None }
-            start + 3
+            update
         } else {
             match (owner, store.op()) {
                 (FieldBase::THIS, Op::SetThisFieldStrict) => {}
@@ -290,7 +297,7 @@ impl Calls {
                     || r.register_a().index() <= usize::from(stage.bare.is_some())) { return None }
             let path = guard::ChildPath::read(program, reads, owner)?;
             if let Some(arm) = arm {
-                if indexed || path.parent == method { return None }
+                if path.parent == method { return None }
                 path.replacement(stage, stored, source, program, context, arm, owner)?;
             }
             Some(path)

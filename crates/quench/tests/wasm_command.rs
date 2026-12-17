@@ -606,3 +606,17 @@ fn identity_calls_keep_argument_traps_and_neighboring_leaf_locals() {
     let image = compile("not-identity", &constant, true);
     check(&image, 3, Some(8));
 }
+
+#[test]
+fn bounded_stores_preserve_readback_and_conditional_traps() {
+    let source = include_str!("../../../quench-bench/primitives/cd/index_growth.wat");
+    let read = source.replace("    (local.get $capacity)))", "    (i32.load (i32.const 84))))");
+    assert_ne!(read, source);
+    let image = compile("bounded-store-read", &read, true);
+    check(&image, 0, Some(0));
+    check(&image, 1, Some(21));
+    let trap = source.replace("i32.store ", "i32.store offset=65456 ");
+    let image = compile("bounded-store-trap", &trap, true);
+    check(&image, 0, Some(20));
+    check(&image, 1, None);
+}
