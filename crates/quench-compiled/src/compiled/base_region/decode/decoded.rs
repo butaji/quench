@@ -50,9 +50,9 @@ pub struct OwnSlot {
 }
 
 impl OwnSlot {
-    pub fn read_operands(self, object: u64, upper: u64) -> [u64; 5] {
+    pub fn read_operands(self, upper: u64) -> [u64; 4] {
         let offsets = quench_runtime::staged::object::SlotOffsets::of(self.slot);
-        [object, upper, u64::from(self.shape), offsets.wide, offsets.packed]
+        [upper, u64::from(self.shape), offsets.wide, offsets.packed]
     }
 
     pub fn flat_offset(self) -> u64 {

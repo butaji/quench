@@ -411,7 +411,7 @@ impl<'a> Flow<'a> {
             if condition != taken.not() {
                 let send = outgoing.refine(to, out, edge);
                 self.narrow_receiver(block, edge, send);
-                send.present = self.present_field(block, out, send);
+                send.present = self.present_field(block, out, send).or(send.present);
             }
         }
     }

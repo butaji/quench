@@ -15,7 +15,31 @@ use holes::*;
 mod chains;
 pub use chains::{chain_reads, method_read};
 
-/// The destination and receiver offsets share a hole in field and prototype rows.
+/// Bind independent frame displacements whenever the row has space for both.
+/// Facts occupy holes starting at 1. Only a fourth fact displaces the receiver
+/// from the last hole into the upper half of the destination.
+#[derive(Clone, Copy)]
+struct ReadFrame {
+    dst: u64,
+    receiver: u64,
+}
+
+impl ReadFrame {
+    fn bind<const N: usize>(self, facts: [u64; N]) -> [u64; HOLES] {
+        const { assert!(N < HOLES) };
+        let mut holes = [0; HOLES];
+        if N == HOLES - 1 {
+            holes[0] = site_object_hole(self.dst, self.receiver);
+        } else {
+            holes[0] = self.dst;
+            holes[HOLES - 1] = self.receiver;
+        }
+        holes[1..1 + N].copy_from_slice(&facts);
+        holes
+    }
+}
+
+/// A full row shares one hole between the two frame offsets.
 fn site_object_hole(destination: u64, receiver: u64) -> u64 {
     destination | receiver << numeric::site_bits::SITE_OBJECT_AT
 }
@@ -169,7 +193,8 @@ fn heap_plan(
     );
     // The row's stencil reads pinned operands and delivers a pinned result itself.
     let row = heap_row_of(heap, (dst, a, b), entry);
-    if let Some(run) = read_arms::read_run(decoded, row, pc, site_object_hole(dst_hole, a_hole))? {
+    let frame = ReadFrame { dst: dst_hole, receiver: a_hole };
+    if let Some(run) = read_arms::read_run(decoded, row, pc, frame)? {
         return Ok(run);
     }
     let planned = planned_heap_row(decoded, homes, row, holes, pc)?;

@@ -111,18 +111,28 @@ impl Abstract {
     }
 
     pub(in crate::staged) fn local_record(&mut self, slot: Slot) -> Option<Site> {
+        if self.sites(slot.value).len() != 1 { return None }
+        let &[site] = self.local_records(slot)? else { return None };
+        Some(site)
+    }
+
+    /// Structural proofs that don't need unique identity must hold at
+    /// every possible allocation. Watch release at each of those sites.
+    pub(in crate::staged) fn local_records(&mut self, slot: Slot) -> Option<&[Site]> {
         if self.escaped() || slot.ty != Type::language(ValueType::Object) {
             return None;
         }
-        let &[site] = self.sites(slot.value) else {
-            return None;
-        };
-        // Field values do not affect record identity or release.
-        self.watch(Location::Structure(site));
-        if self.objects.released.contains(site as usize) {
-            return None;
+        let len = self.sites(slot.value).len();
+        if len == 0 { return None }
+        for i in 0..len {
+            let site = self.sites(slot.value)[i];
+            self.watch(Location::Structure(site));
+            if self.objects.released.contains(site as usize)
+                || !matches!(self.sites[site as usize].0, Position::Allocation(..)) {
+                return None;
+            }
         }
-        matches!(self.sites[site as usize].0, Position::Allocation(..)).then_some(site)
+        Some(self.sites(slot.value))
     }
 
     fn plain_table(&mut self, slot: Slot) -> Option<Site> {

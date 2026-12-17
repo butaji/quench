@@ -49,8 +49,8 @@ fn chain_read(
     let Some((folded, value)) = super::decode::fields::folded_load(load) else {
         return Ok(None);
     };
-    let object = site_object_hole(frame_slot(scratch), frame_slot(receiver));
-    let holes = padded_holes([object, folded.word(), value, 0, 0]);
+    let frame = ReadFrame { dst: frame_slot(scratch), receiver: frame_slot(receiver) };
+    let holes = frame.bind([folded.word(), value]);
     Ok(Some(ChainRead {
         callee: value,
         holder: folded.holder,
@@ -74,11 +74,11 @@ pub fn method_read(
         b: Place::Mem,
         entry: false,
     };
-    let object = site_object_hole(frame_slot(scratch), frame_slot(receiver));
+    let frame = ReadFrame { dst: frame_slot(scratch), receiver: frame_slot(receiver) };
     let upper = quench_runtime::value::narrow_upper_words() as u64;
     let entry = super::decode::site_read_row(None, receiver, cache, scratch).hole;
     Ok((
         base_rows::stencil(row)?,
-        padded_holes([object, upper, entry, 0, 0]),
+        frame.bind([upper, entry]),
     ))
 }

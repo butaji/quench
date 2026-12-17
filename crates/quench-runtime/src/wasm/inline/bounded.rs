@@ -173,7 +173,68 @@ struct Countdown<'s, 'a> {
 
 enum Transfer<'s, 'a> {
     Once(&'s [Operator<'a>]),
-    Sum { operands: &'s [Operator<'a>], update: &'s [Operator<'a>] },
+    Sum { ceiling: Option<Ceiling<'s, 'a>>, operands: &'s [Operator<'a>], update: &'s [Operator<'a>] },
+}
+
+/// An unsigned inclusive ceiling on a word read from the copied receiver.
+struct Ceiling<'s, 'a> {
+    index: &'s [Operator<'a>],
+    limit: &'s [Operator<'a>],
+}
+
+impl<'s, 'a> Ceiling<'s, 'a> {
+    fn split(rows: &'s [Operator<'a>], base: u32) -> Option<(Self, &'s [Operator<'a>])> {
+        use Operator::*;
+        let [LocalGet { local_index }, I32Load { .. }, rhs @ ..] = rows else { return None };
+        if *local_index != base { return None }
+        let n = match rhs {
+            [I32Const { .. }, ..] => 1,
+            [LocalGet { local_index }, I32Load { .. }, ..] if *local_index == base => 2,
+            _ => return None,
+        };
+        let (limit, tail) = rhs.split_at(n);
+        let [I32GtU, If { blockty: BlockType::Empty }, Br { relative_depth: 1 }, End, rest @ ..] = tail
+            else { return None };
+        Some((Self { index: &rows[..2], limit }, rest))
+    }
+
+    fn tests(&self, key: &wasmparser::MemArg) -> bool {
+        matches!(self.index[1], Operator::I32Load { memarg }
+            if memarg.memory == key.memory && memarg.offset == key.offset)
+    }
+
+    // Enter the update only for a nonempty prefix. Compare count - 1
+    // to the remaining distance so a full address range never overflows.
+    // At UINT_MAX even a wrapped index still satisfies the guard.
+    fn enter(&self, sink: &mut Sink<'_, 'a>, counter: u32) -> Result<(), Diagnostic> {
+        use Operator::*;
+        let replay = |sink: &mut Sink<'_, 'a>, rows: &[Operator<'a>]| {
+            rows.iter().try_for_each(|op| sink(op.clone()))
+        };
+        replay(sink, self.index)?;
+        replay(sink, self.limit)?;
+        sink(I32LeU)?;
+        sink(If { blockty: BlockType::Empty })?;
+        replay(sink, self.limit)?;
+        sink(I32Const { value: -1 })?;
+        sink(I32Ne)?;
+        sink(LocalGet { local_index: counter })?;
+        sink(I32Const { value: 1 })?;
+        sink(I32Sub)?;
+        replay(sink, self.limit)?;
+        replay(sink, self.index)?;
+        sink(I32Sub)?;
+        sink(I32GtU)?;
+        sink(I32And)?;
+        sink(If { blockty: BlockType::Empty })?;
+        replay(sink, self.limit)?;
+        replay(sink, self.index)?;
+        sink(I32Sub)?;
+        sink(I32Const { value: 1 })?;
+        sink(I32Add)?;
+        sink(LocalSet { local_index: counter })?;
+        sink(End)
+    }
 }
 
 impl<'s, 'a> Countdown<'s, 'a> {
@@ -273,11 +334,22 @@ impl<'s, 'a> Countdown<'s, 'a> {
         if !invariant(delta) {
             return None;
         }
-        independent(writes, Some((*src, load.memory, load.offset)))?;
+        let (ceiling, operands) = if let Some((guard, [])) = Ceiling::split(writes, *src) {
+            // Br 1 must exit the copied leaf. A store cannot modify the bound.
+            if binding.is_empty() || !guard.tests(load) || !matches!(delta, I32Const { value: 1 })
+                || !matches!(recurrence[4], I32Add)
+                || matches!(guard.limit.last()?, I32Load { memarg }
+                    if memarg.memory != load.memory || memarg.offset.abs_diff(load.offset) < 4)
+            { return None }
+            (Some(guard), &recurrence[..4])
+        } else {
+            independent(writes, Some((*src, load.memory, load.offset)))?;
+            (None, &rows[..rows.len() - 2])
+        };
         Some(Self {
             counter: *counter,
             binding,
-            body: Transfer::Sum { operands: &rows[..rows.len() - 2], update: &recurrence[4..] },
+            body: Transfer::Sum { ceiling, operands, update: &recurrence[4..] },
         })
     }
 
@@ -299,11 +371,13 @@ impl<'s, 'a> Countdown<'s, 'a> {
         }
         match self.body {
             Transfer::Once(rows) => for row in rows { sink(row.clone())?; },
-            Transfer::Sum { operands, update } => {
+            Transfer::Sum { ceiling, operands, update } => {
+                if let Some(guard) = &ceiling { guard.enter(sink, self.counter)?; }
                 for row in operands { sink(row.clone())?; }
                 sink(count)?;
                 sink(I32Mul)?;
                 for row in update { sink(row.clone())?; }
+                if ceiling.is_some() { sink(End)?; }
             }
         }
         sink(I32Const { value: 0 })?;
@@ -555,22 +629,10 @@ pub(super) fn isolated<'a>(
                 if local_index == elem && *initial == 1 => (rest, Some(I32Const { value: *value })),
             // Once the index exceeds its invariant bound, the early
             // return prevents all further increments.
-            [LocalGet { local_index }, I32Load { memarg: tested }, rhs @ ..]
-                if *initial == 1 && matches!(rhs,
-                    [I32Const { .. }, I32GtU, ..] | [LocalGet { .. }, I32Load { .. }, I32GtU, ..]) =>
-            {
-                let (limit, rest) = match rhs {
-                    [limit @ I32Const { .. }, rest @ ..] => (limit, rest),
-                    [LocalGet { local_index: owner }, limit @ I32Load { .. }, rest @ ..]
-                        if owner == param => (limit, rest),
-                    _ => return Ok(false),
-                };
-                let [I32GtU, If { blockty: BlockType::Empty }, Br { relative_depth: 1 }, End, write @ ..] = rest
-                    else { return Ok(false) };
+            _ if *initial == 1 && let Some((guard, write)) = Ceiling::split(callee, *param) => {
                 if !matches!(write, [LocalGet { local_index: base }, I32Load { memarg: key }, ..]
-                    if local_index == base && tested.memory == key.memory && tested.offset == key.offset)
-                { return Ok(false) }
-                (write, Some(limit.clone()))
+                    if base == param && guard.tests(key)) { return Ok(false) }
+                (write, guard.limit.last().cloned())
             }
             _ => (callee, None),
         };

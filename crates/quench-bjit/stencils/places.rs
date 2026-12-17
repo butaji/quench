@@ -212,10 +212,15 @@ pub(crate) fn finish_chained<const CHAINED: bool>(
     }
 }
 
-/// The object register a site row names: the word at its frame offset, which sits above the destination's in hole 0
-/// (`SITE_OBJECT_AT`).
+/// The receiver is an ordinary memory operand in the last hole of a read.
 #[inline(always)]
 pub(crate) fn site_object(s: &S) -> u64 {
+    read_place::<MEM, LAST_HOLE>(s)
+}
+
+/// Four site facts occupy every hole after the destination (`ReadFrame::bind`).
+#[inline(always)]
+pub(crate) fn packed_site_object(s: &S) -> u64 {
     word_at(s.frame, (hole64::<0>() >> SITE_OBJECT_AT) as usize)
 }
 

@@ -480,3 +480,28 @@ fn guarded_prefix_must_be_independent_of_the_sum() {
         compile(&format!("guarded-prefix-{name}"), &changed, false);
     }
 }
+
+#[test]
+fn inclusive_word_ceiling_limits_only_successful_visits() {
+    let source = include_str!("../../../quench-bench/primitives/cd/vector_size_limit.wat");
+    let image = compile("size-limit", source, true);
+    for n in [0, 1, 17999, 18000, 18001] {
+        check(&image, n, Some(n.min(18000)));
+    }
+    let read = "(i32.load (local.get $this))";
+    let trap = compile("size-limit-trap", &source.replace(read, "(i32.load offset=65536 (local.get $this))"), true);
+    check(&trap, 0, Some(0));
+    check(&trap, 1, None);
+    let seed = source.replace("(i32.const 12) (i32.const 1)", "(i32.const 12) (i32.const -2)");
+    let past = compile("size-limit-past", &seed, true);
+    check(&past, 4, Some(-3));
+    let wrap = compile("size-limit-wrap", &seed.replace(read, "(i32.const -1)"), true);
+    check(&wrap, 4, Some(1));
+    for (name, changed) in [
+        ("alias", source.replace(read, "(i32.load offset=7 (local.get $this))")),
+        ("stride", source.replace("(i32.const 1))))", "(i32.const 2))))")),
+    ] {
+        assert_ne!(changed, source);
+        compile(&format!("size-limit-{name}"), &changed, false);
+    }
+}
