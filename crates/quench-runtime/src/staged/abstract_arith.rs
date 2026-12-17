@@ -284,7 +284,14 @@ impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
     ) -> Option<(AbstractValue, Type)> {
         let stage = stage.abstract_half();
         let boolean = Type::language(ValueType::Boolean);
-        if let Some(answer) = self.text_decision(stage, binary) {
+        let answer = if binary.operator == op::In {
+            self.operand_slot(binary.left).zip(self.operand_slot(binary.right)).and_then(
+                |(key, base)| stage.reading(self.at.1, |s| s.membership(base, key, &self.stored)),
+            )
+        } else {
+            self.text_decision(stage, binary)
+        };
+        if let Some(answer) = answer {
             let bits = crate::Value::boolean(answer).to_bits();
             return Some((AbstractValue::constant(bits), boolean));
         }
