@@ -159,7 +159,7 @@ impl Owner {
             return;
         }
         for (&slot, uses) in self.slots.range(function.params..) {
-            if !uses.rejected && !uses.locals.is_empty() && !uses.captures.is_empty() {
+            if !uses.rejected && !uses.captures.is_empty() {
                 uses.shared_local(owner, slot, stage, program, ctx, s);
             }
         }
