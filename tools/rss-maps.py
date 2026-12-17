@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Linux diagnostic: rss-maps.py [--copy-sweep | --accesses] PROGRAM [ARGS...]. Guest output goes to stderr.
+"""Linux diagnostic: rss-maps.py [--copy-sweep | --accesses | --first-touch] PROGRAM [ARGS...]. Guest output goes to stderr.
 
 VmHWM is the peak. Mapping totals are a separate snapshot just before exit.
 Use the normal board for scores. This launcher also reads smaps while stopped.
@@ -9,7 +9,12 @@ Use only with relocatable executables that can safely run four times.
 --accesses runs a fixed-address ELF twice. Compare native exit RSS with
 pages touched under Valgrind Lackey. Different runs can take different
 paths. Both columns use the native mapping permissions at exit.
+--first-touch uses the same two runs and emits one row per traced image
+page in access order. The PC identifies the first instruction to access
+the page, not the cause of a native page fault. Stripped symbols, gaps
+and instructions outside the image are reported as ?. Requires GNU nm.
 """
+import bisect
 import collections
 import csv
 import hashlib
@@ -87,6 +92,62 @@ def page_range(address, size):
     return range(address // PAGE, (address + size + PAGE - 1) // PAGE) if size else range(0)
 
 
+def first_references(trace):
+    """Retain one instruction and access per page, including straddling references."""
+    pages = {}
+    pc = None
+    for line in trace:
+        op = line[:3]
+        if op not in (b"I  ", b" L ", b" M ", b" S "):
+            continue
+        address, size = line[3:].split(b",")
+        address = int(address, 16)
+        if op == b"I  ":
+            pc = address
+        for page in page_range(address, int(size)):
+            if page not in pages:
+                pages[page] = (pc, op.strip().decode(), max(address, page * PAGE))
+    return pages
+
+
+def image_symbols(binary):
+    """Index address ranges, including aliases at the same address."""
+    symbols = {}
+    with subprocess.Popen(["nm", "-nSC", binary], stdout=subprocess.PIPE,
+                          text=True, errors="replace") as proc:
+        for line in proc.stdout:
+            parts = line.rstrip().split(None, 3)
+            if len(parts) == 4 and parts[2] in {"T", "t", "W", "w", "R", "r", "D", "d", "B", "b"}:
+                start, size = (int(v, 16) for v in parts[:2])
+                if size > symbols.get(start, (0,))[0]:
+                    symbols[start] = (size, parts[3])
+    if proc.returncode:
+        sys.exit("Could not read image symbols")
+    starts = sorted(symbols)
+
+    def lookup(addr):
+        index = bisect.bisect_right(starts, addr) - 1
+        if index >= 0:
+            start = starts[index]
+            size, name = symbols[start]
+            if addr < start + size:
+                return name
+        return "?"
+
+    return lookup
+
+
+def write_first_touch(writer, binary, image, pages):
+    lookup = image_symbols(binary)
+    modes = {page: mode for mode, group in image.items() for page in group}
+    writer.writerow(["mapping", "page", "op", "pc", "instruction_symbol", "address", "target_symbol"])
+    for page, (pc, op, address) in pages.items():
+        if page in modes:
+            writer.writerow([modes[page], hex(page * PAGE), op, hex(pc) if pc is not None else "",
+                             lookup(pc) if pc is not None and pc // PAGE in modes else "?",
+                             hex(address), lookup(address)])
+
+
 def accessed_pages(argv):
     """Stream Lackey's instruction and data references separately from guest output."""
     read, write = os.pipe()
@@ -98,34 +159,33 @@ def accessed_pages(argv):
             )
         finally:
             os.close(write)
-        pages = set()
         with process:
-            for line in trace:
-                if line[:3] in (b"I  ", b" L ", b" M ", b" S "):
-                    address, size = line[3:].split(b",")
-                    pages.update(page_range(int(address, 16), int(size)))
+            pages = first_references(trace)
         if process.returncode or not pages:
             sys.exit(f"Lackey trace failed (exit {process.returncode})")
     return pages
 
 
-def compare_accesses(launcher, peak, binary, argv):
+def compare_accesses(launcher, peak, binary, argv, detail):
     headers = subprocess.check_output(["readelf", "-hW", binary], env=dict(os.environ, LC_ALL="C"))
     if not re.search(rb"Type:\s+EXEC\b", headers):
-        sys.exit("--accesses needs a fixed-address ELF executable")
+        sys.exit("Tracing needs a fixed-address ELF executable")
     image = collections.defaultdict(set)
     high, totals = measure(launcher, peak, binary, argv, image)
     touched = accessed_pages(argv)
     writer = csv.writer(sys.stdout, lineterminator="\n")
+    if detail:
+        return write_first_touch(writer, binary, image, touched)
     writer.writerow(["peak_KiB", "exit_KiB", "mapping", "resident_KiB", "traced_KiB"])
     for mode in ("r-xp", "r--p", "rw-p"):
-        traced = len(touched & image[mode]) * PAGE // 1024
+        traced = len(touched.keys() & image[mode]) * PAGE // 1024
         writer.writerow([high, sum(totals.values()), mode, totals["executable " + mode], traced])
 
 
 def main(argv):
     sweep = argv[:1] == ["--copy-sweep"]
-    accesses = argv[:1] == ["--accesses"]
+    detail = argv[:1] == ["--first-touch"]
+    accesses = detail or argv[:1] == ["--accesses"]
     if sweep or accesses:
         argv = argv[1:]
     if not argv or not (binary := shutil.which(argv[0])):
@@ -136,7 +196,7 @@ def main(argv):
         subprocess.run(["cc", "-O2", "-DRSS_MAPS", "-x", "c", "-", "-o", launcher],
                        text=True, input=LAUNCHER_C, check=True)
         if accesses:
-            return compare_accesses(launcher, peak, binary, argv)
+            return compare_accesses(launcher, peak, binary, argv, detail)
         if sweep:
             return copy_sweep(launcher, peak, pathlib.Path(binary), argv[1:])
         high, totals = measure(launcher, peak, binary, argv)
