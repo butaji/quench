@@ -226,6 +226,7 @@ pub(super) fn shard_command() -> Command {
             "--check-cfg", "cfg(quench_unoptimized)",
             "--check-cfg", "cfg(fixed_rows)",
             "--check-cfg", "cfg(stencil_js)",
+            "--check-cfg", "cfg(stencil_linear)",
             "--check-cfg", "cfg(stencil_build)",
             "--check-cfg", family::FAMILY_CFG,
             "-Adead_code",
