@@ -63,3 +63,35 @@ class FirstTouchTests(unittest.TestCase):
             with self.subTest(args=args), self.assertRaises(SystemExit):
                 RSS["cases"](args)
         self.assertEqual(RSS["cases"](["a", "-x", ":::", "b"]), {"a": ["-x"], "b": []})
+
+    def test_footprints_distinguish_bytes_lines_and_pages(self):
+        code, data = ("r-xp", 1), ("r--p", 2)
+        groups = RSS["footprint_groups"]({
+            "lua": {code: 0b11 | (1 << 63), data: 1},
+            "js": {code: 0b110 | (1 << 64)},
+            "wasm": {code: 0b1010 | (1 << (PAGE - 1))},
+        })
+        self.assertEqual(groups, {
+            ("r-xp", 1, "lua"): 2,
+            ("r-xp", 1, "js"): 2,
+            ("r-xp", 1, "wasm"): 2,
+            ("r-xp", 1, "lua+js+wasm"): 1,
+            ("r-xp", 64, "lua+js+wasm"): 1,
+            ("r-xp", 64, "js"): 1,
+            ("r-xp", 64, "wasm"): 1,
+            ("r-xp", PAGE, "lua+js+wasm"): 1,
+            ("r--p", 1, "lua"): 1,
+            ("r--p", 64, "lua"): 1,
+            ("r--p", PAGE, "lua"): 1,
+        })
+
+    def test_partition_reconstructs_every_case_without_overlap(self):
+        masks = {"a": 0b10101111, "b": 0b11010111, "c": 0b11111011, "d": 0b00001100}
+        groups = RSS["partition_masks"](masks)
+        union = 0
+        for bits in groups.values():
+            self.assertFalse(union & bits)
+            union |= bits
+        for label, mask in masks.items():
+            self.assertEqual(sum(bits for cases, bits in groups.items()
+                                 if label in cases.split("+")), mask)

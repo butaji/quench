@@ -17,6 +17,9 @@ and instructions outside the image are reported as ?. Requires GNU nm.
 natively and under Lackey, on one fixed-address image. Each CSV group
 counts pages touched by exactly that set of cases. Union and common bytes
 are distinct offsets touched by any and every member within those pages.
+--shared-footprint takes the same cases and groups individual bytes,
+64-byte lines and pages by the exact set of cases that access each unit.
+At each scale, sum the rows containing a case for its total footprint.
 These are traced accesses, not resident bytes or proof of shared behavior.
 """
 import bisect
@@ -213,14 +216,18 @@ def cases(args):
     return result
 
 
-def page_groups(traces):
+def page_masks(traces):
     pages = collections.defaultdict(dict)
     for label, trace in traces.items():
         for page, mask in trace.items():
             if mask:
                 pages[page][label] = mask
+    return pages.items()
+
+
+def page_groups(traces):
     groups = collections.defaultdict(collections.Counter)
-    for (mode, _), masks in pages.items():
+    for (mode, _), masks in page_masks(traces):
         group = groups[mode, "+".join(masks)]
         group["pages"] += 1
         group["union"] += functools.reduce(operator.or_, masks.values()).bit_count()
@@ -228,7 +235,46 @@ def page_groups(traces):
     return groups
 
 
-def shared_pages(launcher, peak, binary, args):
+def partition_masks(masks):
+    """Split only observed intersections, without enumerating all subsets of cases."""
+    groups = {}
+    for label, remaining in masks.items():
+        for labels, previous in list(groups.items()):
+            shared = previous & remaining
+            if shared:
+                remaining ^= shared
+                groups[labels + "+" + label] = shared
+                if shared == previous:
+                    del groups[labels]
+                else:
+                    groups[labels] ^= shared
+        if remaining:
+            groups[label] = remaining
+    return groups
+
+
+def line_mask(mask):
+    """One bit per aligned 64-byte line with any traced byte."""
+    lines = 0
+    while mask:
+        index = ((mask & -mask).bit_length() - 1) // 64
+        lines |= 1 << index
+        mask &= ~(((1 << 64) - 1) << (64 * index))
+    return lines
+
+
+def footprint_groups(traces):
+    counts = collections.Counter()
+    for (mode, _), masks in page_masks(traces):
+        counts[mode, PAGE, "+".join(masks)] += 1
+        lines = {label: line_mask(mask) for label, mask in masks.items()}
+        for size, units in ((1, masks), (64, lines)):
+            for labels, bits in partition_masks(units).items():
+                counts[mode, size, labels] += bits.bit_count()
+    return counts
+
+
+def shared_pages(launcher, peak, binary, args, footprint=False):
     require_fixed_image(binary)
     original = digest(binary)
     traces = {}
@@ -243,6 +289,11 @@ def shared_pages(launcher, peak, binary, args):
         traces[label] = {(mode, page): coverage[page] for mode, pages in image.items()
                          for page in pages if coverage[page]}
     writer = csv.writer(sys.stdout, lineterminator="\n")
+    if footprint:
+        writer.writerow(["sha256", "mapping", "unit_bytes", "cases", "units", "footprint_bytes"])
+        for (mode, size, labels), count in sorted(footprint_groups(traces).items()):
+            writer.writerow([original, mode, size, labels, count, size * count])
+        return
     writer.writerow(["sha256", "mapping", "cases", "pages", "page_KiB", "union_bytes", "common_bytes"])
     for (mode, labels), counts in sorted(page_groups(traces).items()):
         writer.writerow([original, mode, labels, counts["pages"], counts["pages"] * PAGE // 1024,
@@ -250,7 +301,8 @@ def shared_pages(launcher, peak, binary, args):
 
 
 def main(argv):
-    shared = argv[:1] == ["--shared-pages"]
+    footprint = argv[:1] == ["--shared-footprint"]
+    shared = footprint or argv[:1] == ["--shared-pages"]
     sweep = argv[:1] == ["--copy-sweep"]
     detail = argv[:1] == ["--first-touch"]
     accesses = detail or argv[:1] == ["--accesses"]
@@ -264,7 +316,7 @@ def main(argv):
         subprocess.run(["cc", "-O2", "-DRSS_MAPS", "-x", "c", "-", "-o", launcher],
                        text=True, input=LAUNCHER_C, check=True)
         if shared:
-            return shared_pages(launcher, peak, pathlib.Path(binary).resolve(), argv[1:])
+            return shared_pages(launcher, peak, pathlib.Path(binary).resolve(), argv[1:], footprint)
         if accesses:
             return compare_accesses(launcher, peak, binary, argv, detail)
         if sweep:
