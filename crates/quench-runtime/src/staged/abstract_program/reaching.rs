@@ -254,7 +254,7 @@ impl Store {
         Some((atom, input))
     }
 
-    fn unique_input(stage: &Abstract, site: Site, atom: Atom) -> Option<Register> {
+    pub(super) fn unique_input(stage: &Abstract, site: Site, atom: Atom) -> Option<Register> {
         Self::private_field(stage, site, atom)?;
         let mut inputs = stage.literal_inputs(site)?.filter(|&(key, _)| key == atom);
         let (_, input) = inputs.next()?;

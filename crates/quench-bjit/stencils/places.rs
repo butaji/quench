@@ -18,29 +18,12 @@ use crate::staged::{
     Concrete, Constant, Float64, Frame, GlobalFrame, Int32, ArithFrame, NumericStage, Stage,
     Step, strings, value,
 };
-use crate::staged::op_kind::KindGroup;
-use crate::staged::{NumberOperation, numeric};
-use std::marker::PhantomData;
 use crate::typed_ir::{Rep, Type};
 use crate::words::*;
 
 pub(crate) const DEST: Register = Register::from_raw(0);
 pub(crate) const LEFT: Register = Register::from_raw(HOLE_A as u16);
 pub(crate) const RIGHT: Register = Register::from_raw(HOLE_B as u16);
-
-
-/// The staged Number operation over the row's places: its word, `None` where it left.
-#[inline(always)]
-pub(crate) fn number_step<KIND: KindGroup>(
-    frame: &mut Places,
-    operation: NumberOperation,
-    _: PhantomData<KIND>,
-) -> Option<u64> {
-    match numeric::step_of::<KIND, _, _>(&mut bound_stage(&frame.s, 0), frame, operation) {
-        Step::Value(word) => Some(word),
-        _ => None,
-    }
-}
 
 /// The representation of a place.
 pub(crate) const fn rep_of(place: u8) -> Rep {
@@ -372,18 +355,6 @@ impl<V: View> Places<V> {
                 hole: 0,
             },
         }
-    }
-
-    /// The pair guard on both operands' tagged words (`Int32::guard_pair`): whether both are int
-    /// words, keeping their int32s for the row's operands so no second test runs.
-    #[inline(always)]
-    pub(crate) fn prove_ints(&mut self) -> bool {
-        self.ints = Int32::guard_pair(
-            by_place!(self, LEFT, tagged_place(&self.s)),
-            by_place!(self, RIGHT, tagged_place(&self.s)),
-            &crate::staged::FactEdge::at(crate::staged::EdgeEvent::Miss),
-        );
-        self.ints.is_some()
     }
 
     /// Whether the row may continue: nothing the staged row did was refused by a place.

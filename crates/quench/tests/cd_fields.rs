@@ -2555,3 +2555,31 @@ fn capacity_proof_crosses_only_an_unreachable_replacement() {
         }
     }
 }
+
+#[test]
+fn private_child_identity_survives_explicit_initialization() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet, storage_facts::StorageFacts,
+    };
+
+    let source = include_str!("../../../quench-bench/primitives/cd/call_nested_read.lua");
+    let program = compiler::compile_chunk(source.as_bytes(), "child.lua").unwrap();
+    let set = ProgramSet::new(vec![&program]).unwrap();
+    let mut stage = Abstract::bare_host(&LuaHost::new("child.lua", Vec::new()), "_G");
+    let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+    let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+    let storage = StorageFacts::of(&set, &stage, &solved).unwrap();
+    let root = solved[0].as_ref().unwrap();
+    let callee = solved.iter().skip(1).flatten().next().unwrap();
+    let mut reads = callee.before.iter().flatten().filter_map(|row| match row.effect {
+        Some(Effect::Field { base, atom, .. }) => Some((stage.sites(base.value), atom)),
+        _ => None,
+    });
+    let (&[parent], storage_key) = reads.next().unwrap() else { panic!("expected one owner") };
+    let (&[child], n) = reads.next().unwrap() else { panic!("expected one buffer") };
+    assert!(root.before.iter().flatten().any(|row| matches!(row.effect, Some(Effect::EmptyRecord(id)) if id == child)));
+    assert!(storage.word_held(parent, storage_key));
+    assert!(storage.word_held(child, n));
+}

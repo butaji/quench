@@ -363,3 +363,22 @@ fn staged_helpers_follow_their_consuming_rows() {
     assert_eq!(selection.project(field, &tail), heap.iter().collect());
     assert_eq!(selection.project(field.join(control), &tail), tail.iter().collect());
 }
+
+#[test]
+fn number_proofs_follow_the_consuming_rows() {
+    use super::library::{ADD, AND, FIELD_ROW, LT, MOVE, REM, STAGED_FIRST};
+    let selection = Selection::new(&mut Sources::new());
+    let proof = manifest_dir().join(SOURCE).with_file_name("places_number.rs");
+    let (common, tail) = selection.split(BTreeSet::from([proof.clone()]));
+    assert!(common.is_empty());
+    let reads = |family| selection.project(family, &tail).contains(&proof);
+    let fields = Family::heap(FIELD_ROW);
+    assert!(!reads(fields));
+    assert!(!reads(Family::number(MOVE)));
+    assert!(reads(Family::heap(STAGED_FIRST)));
+    for kind in [ADD, AND, LT, REM] {
+        let number = Family::number(kind);
+        assert!(reads(number));
+        assert!(reads(fields.join(number)));
+    }
+}

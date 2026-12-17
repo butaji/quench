@@ -135,7 +135,7 @@ impl Abstract {
         let captures = stored.iter().filter_map(|fact| match *fact {
             Stored::Local(slot) => Some(Binding::Slot { owner, slot }),
             Stored::Captured(binding) => Some(binding),
-            Stored::Binding { .. } | Stored::Field { .. } | Stored::Receiver(..) | Stored::CountedReceiver { .. } => None,
+            Stored::Binding { .. } | Stored::Field { .. } | Stored::Receiver(..) | Stored::CountedReceiver { .. } | Stored::ArgumentField { .. } => None,
         });
         match self.objects.captures.get_mut(&site) {
             Some(previous) => {

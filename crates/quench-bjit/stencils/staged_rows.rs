@@ -14,13 +14,14 @@
 //! step on a hit. They retain their original heap names and operand layout.
 
 use std::marker::PhantomData;
+use crate::places_number::number_step;
 use crate::bytecode::Operand;
 use crate::codes::{
     STAGED_BITWISE_NOT, STAGED_COERCIBLE, STAGED_INIT_LOCAL, STAGED_LOOSE_EQ, STAGED_LOOSE_NE,
     STAGED_RELVAL_LT, STAGED_RELVAL_NE, STAGED_REMAINDER, STAGED_STRICT_EQ, STAGED_STRICT_NE,
     STAGED_VOID, any_double,
 };
-use crate::places::{DEST, LEFT, Places, RIGHT, finish, number_step};
+use crate::places::{DEST, LEFT, Places, RIGHT, finish};
 use crate::staged::numeric::{BitwiseNotOperation, RemainderOperation};
 use crate::staged::stencil_rows::{
     step_coercible_of, step_equality_of, step_initialize_local_of, step_relation_value_of,

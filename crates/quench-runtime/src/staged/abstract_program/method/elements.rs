@@ -220,8 +220,9 @@ impl ChildWrite<Slot> {
             IndexedValue::Key
         } else if constants.is_empty() && key.is_some() {
             let arg = store.register_a();
-            if arg.index() != usize::from(stage.bare.is_some())
-                || [register, store.register_c()].contains(&arg) { return None }
+            // The register is already evaluated. Only a method summary
+            // needs to bind it to a particular formal parameter.
+            if [register, store.register_c()].contains(&arg) { return None }
             IndexedValue::Argument(arg)
         } else {
             for ins in constants {
@@ -233,6 +234,21 @@ impl ChildWrite<Slot> {
             IndexedValue::Constant(())
         };
         Some(Self { parent, atom, child, register, key, payload })
+    }
+
+    /// Both field preservation and dead-store elimination need the same
+    /// checked write. Only the latter must additionally exclude observers.
+    pub(super) fn ending_at(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
+        pc: usize) -> Option<(usize, Self)> {
+        let ins = code[pc];
+        let last = code[..pc].iter().rposition(|i| i.op() != Op::LoadConst)?;
+        let last = if last >= 2 && code[last].op() == Op::GetField
+            && code[last].register_a() == ins.register_a()
+            && code[last - 1].op() == Op::GetField
+            && code[last - 1].register_a() == ins.register_c() { last - 1 } else { last };
+        let start = if last > 0 && code[last].op() == Op::GetField
+            && code[last].register_a() == ins.register_c() { last - 1 } else { last };
+        Some((start, Self::checked(stage, &code[start..=pc], &rows[start..=pc])?))
     }
 
     fn checked(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
@@ -335,14 +351,7 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
         let Some(source) = &solution.bodies[body.source as usize] else { continue };
         for (pc, ins) in source.code.iter().enumerate() {
             if ins.op() != Op::SetIndex { continue }
-            let Some(last) = source.code[..pc].iter().rposition(|i| i.op() != Op::LoadConst) else { continue };
-            let last = if last >= 2 && source.code[last].op() == Op::GetField
-                && source.code[last].register_a() == ins.register_a()
-                && source.code[last - 1].op() == Op::GetField
-                && source.code[last - 1].register_a() == ins.register_c() { last - 1 } else { last };
-            let start = if last > 0 && source.code[last].op() == Op::GetField
-                && source.code[last].register_a() == ins.register_c() { last - 1 } else { last };
-            let Some(write) = ChildWrite::<Slot>::checked(stage, &source.code[start..=pc], &body.before[start..=pc]) else { continue };
+            let Some((start, write)) = ChildWrite::ending_at(stage, &source.code, &body.before, pc) else { continue };
             let load = pc + 4;
             if start + 3 == pc && load < source.code.len()
                 && let Some(child) = views::single(stage, write.child)
@@ -507,7 +516,8 @@ impl FirstWrite {
             None => Coverage::Stable(views::single(stage, path.child)?),
         };
         if let IndexedValue::Argument(arg) = path.payload
-            && (arg.index() >= f.fixed_parameters() || f.rest || f.arguments_slot.is_some()) { return None }
+            && (arg.index() != usize::from(stage.bare.is_some())
+                || arg.index() >= f.fixed_parameters() || f.rest || f.arguments_slot.is_some()) { return None }
         let key = path.key?.0;
         for ins in &prefix[..2] {
             let FieldLookup::Atom { base, .. } = ins.field_lookup()? else { return None };

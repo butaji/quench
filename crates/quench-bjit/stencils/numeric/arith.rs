@@ -1,6 +1,7 @@
 //! Number arithmetic and exact int32 rows.
 
 use std::marker::PhantomData;
+use crate::places_number::number_step;
 use super::*;
 use crate::staged::numeric::ArithmeticOperation;
 
@@ -23,7 +24,12 @@ fn arithmetic<const K: u8>(frame: &mut Places, domain: Domain) -> bool {
         right,
         operation: arithmetic_of(K),
         domain,
-        overflow: Overflow::Exit,
+        overflow: const {
+            match K {
+                ADD_NO_OVERFLOW | SUB_NO_OVERFLOW => Overflow::Impossible,
+                _ => Overflow::Exit,
+            }
+        },
         zero: NegativeZero::Exit,
         mode: mode_of(K),
     });
@@ -46,24 +52,5 @@ pub(super) fn arith_row<const K: u8, const DOUBLE: bool, const SPEC: bool>(
         (ints && arithmetic::<K>(&mut frame, Domain::Int32))
             || arithmetic::<K>(&mut frame, Domain::Float64)
     };
-    finish(frame, done)
-}
-
-/// An int32 `+` or `-` the planner proved exact (`Overflow::Impossible`): the staged int32 step with no overflow
-/// test, over int32 operands only (any other leaves through exit 0 before any write).
-#[inline(always)]
-pub(super) fn exact_arith_row<const K: u8>(mut frame: Places) -> Out {
-    let (left, right) = (Operand::register(LEFT), Operand::register(RIGHT));
-    let operation = NumberOperation::Arithmetic(ArithmeticOperation {
-        destination: DEST,
-        left,
-        right,
-        operation: arithmetic_of(K),
-        domain: Domain::Int32,
-        overflow: Overflow::Impossible,
-        zero: NegativeZero::Exit,
-        mode: ArithmeticMode::Canonical,
-    });
-    let done = number_step(&mut frame, operation, PhantomData::<numeric::kind::Arithmetic_>).is_some();
     finish(frame, done)
 }

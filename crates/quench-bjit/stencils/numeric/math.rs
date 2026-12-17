@@ -2,6 +2,7 @@
 //! `Math.imul`, `Math.clz32`, `switch`'s case slot, and unary `-`.
 
 use std::marker::PhantomData;
+use crate::places_number::number_step;
 use super::*;
 use crate::stage::bound_stage;
 use crate::staged::math::{FloatUnary, count_leading_zeros};
