@@ -60,14 +60,7 @@ pub(super) fn execute_shared_on_worker(
         mode,
         memory_policy: select_memory_policy(),
     };
-    let (mut runtime, program) = boot.start(worker, teardown)?;
-    let shared_state = runtime.host_mut().shared_state();
-    if let Some(worker) = &shared_state.borrow().modules.messaging.context {
-        worker.control.set_online();
-    }
-    let program = std::rc::Rc::new(program);
-    let execution = runtime.execute_deferred_jobs(program.clone());
-    finish_shared_execution(&mut runtime, &program, execution)
+    boot.run(worker, teardown)
 }
 
 /// What the entry's input tells its host.
@@ -169,37 +162,30 @@ fn enable_hot_replacement(shared_state: &RefCell<crate::host::SharedNodeState>, 
 }
 
 impl Boot<'_> {
-    /// Boots the entry: its host and runtime, then the program that runs in it.
-    fn start(
+    fn run(
         &self,
         worker: Option<crate::modules::worker_shared_vm::WorkerContext>,
         teardown: Teardown,
-    ) -> Result<(Box<EntryRuntime>, quench_runtime::ResidualProgram), String> {
+    ) -> Result<ImageExit, String> {
         let host = entry_host(self.seed, worker)?;
-        let mut runtime = self.configured_runtime(host, teardown);
-        let program = self.compile(&mut runtime)?;
-        Ok((runtime, program))
-    }
-
-    /// The runtime an entry boots, configured for this run.
-    fn configured_runtime(&self, host: NodeHost, teardown: Teardown) -> Box<EntryRuntime> {
-        // Start-up runs no compilation boundary before the bootstrap's first module: the host's
-        // and the realm's set-up code leave here.
         crate::host::resident_pages::release_read_only_pages();
-        let runtime = Box::new(EntryRuntime::new(
-            Runtime::new(host), self.mode, self.memory_policy, teardown,
-        ));
-        crate::host::resident_pages::release_read_only_pages();
-        runtime
-    }
-
-    fn compile(
-        &self,
-        runtime: &mut EntryRuntime,
-    ) -> Result<quench_runtime::ResidualProgram, String> {
-        runtime
-            .compile_entry(self.request)
-            .map_err(|error| format!("{error:?}"))
+        EntryRuntime::with_deferred_entry(
+            host,
+            self.mode,
+            self.memory_policy,
+            teardown,
+            |host| {
+                crate::host::resident_pages::release_read_only_pages();
+                let program = quench_runtime::Engine::compile_entry(self.request)
+                    .map_err(|error| format!("{error:?}"))?;
+                let shared_state = host.shared_state();
+                if let Some(worker) = &shared_state.borrow().modules.messaging.context {
+                    worker.control.set_online();
+                }
+                Ok(program)
+            },
+            finish_shared_execution,
+        )
     }
 }
 
