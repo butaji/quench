@@ -142,3 +142,27 @@ fn transpose_ignores_outside_targets_and_keeps_empty_rows() {
     );
     assert_eq!(live, [bit, empty, bit, bit]);
 }
+
+#[test]
+fn a_backedge_reactivates_earlier_words_without_recomputing_recovery() {
+    use std::cell::Cell;
+
+    const COUNT: usize = 1025;
+    let zero = RegisterSet::default();
+    let saved = RegisterSet::bit(1);
+    let read = RegisterSet::bit(2);
+    let mut code = vec![(zero, zero); COUNT];
+    code[0] = (read, zero);
+    code[COUNT - 1] = (zero, read);
+    let starts: Vec<_> = (0..=COUNT).collect();
+    let targets: Vec<_> = (1..COUNT).chain([0]).collect();
+    let calls = vec![Cell::new(0); COUNT + 1];
+    let live = analyze_graph(&code, &starts, &targets, &[], |pc| {
+        calls[pc].set(calls[pc].get() + 1);
+        if pc == 0 { saved } else { zero }
+    });
+    assert_eq!(live[0], saved | read);
+    assert!(live[1..COUNT].iter().all(|&mask| mask == saved));
+    assert_eq!(live[COUNT], zero);
+    assert!(calls.iter().all(|count| count.get() == 1));
+}

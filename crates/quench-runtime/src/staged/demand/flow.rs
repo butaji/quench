@@ -98,7 +98,7 @@ impl Flow {
         })
     }
 
-    fn forward(&mut self, pc: usize, point: &Point, work: &mut BitSet) {
+    fn forward(&mut self, pc: usize, point: &Point, work: &mut crate::dataflow::Pending) {
         if !self.reachable.contains(pc) {
             return;
         }
@@ -122,7 +122,7 @@ impl Flow {
         // At entry no register was produced by a wrapping sum.
         self.blocked.row_mut(0).fill(u64::MAX);
         // Losing permission changes only the forward transfer from that sum, which runs again in the same visit.
-        crate::dataflow::propagate(BitSet::from_fn(points.len(), |_| true), |pc, work| {
+        crate::dataflow::propagate(crate::dataflow::Pending::all(points.len()), |pc, work| {
             let point = &points[pc];
             if self.wrapping.contains(pc) && self.rejects(pc, point) {
                 self.wrapping.remove(pc);

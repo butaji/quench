@@ -9,7 +9,6 @@ use crate::bytecode::{
     Analysis, Backward, Cfg, ControlEdge, ControlFlowLayout, Function, Op, fold_cfg,
 };
 use crate::compile::CompileScratch;
-use quench_rows::Lattice;
 use super::{LiveMask, Narrow};
 
 /// An instruction index in a successor table.
@@ -142,11 +141,12 @@ pub(super) fn solve_with_observable<M: LiveMask>(
 /// falling off the graph. Rewritten native units add their recovery floors here.
 /// `kinds` gives how control reaches each successor (omitted suffix: normal).
 ///
-/// A backward fold over the instructions (`fold_cfg`), with one node past the last instruction
-/// that falls off the graph and holds `required` there. An instruction an abrupt completion may
-/// leave by a handler reaches the handler's live-in set whatever the instruction writes, since
-/// the write is not made on that edge: the handler's live-in is kept apart from the normal one
-/// (`Split`) until the instruction, which keeps it unmasked.
+/// The backward fold stores live-in directly. Each instruction starts with
+/// its reads and recovery floor, including the floor at the implicit exit.
+/// A normal edge contributes the successor's live-in minus this instruction's
+/// writes. A handler edge contributes the entire set because the write may
+/// never happen. Subtracting a fixed set distributes over union, so no
+/// separate normal and handler columns are needed.
 pub fn analyze_graph<M: LiveMask, P: Pc>(
     transfers: &[(M, M)],
     starts: &[P],
@@ -160,15 +160,8 @@ pub fn analyze_graph<M: LiveMask, P: Pc>(
         targets: successors,
         kinds,
     };
-    let mut flow = LiveFlow {
-        transfers,
-        required,
-        live_in: vec![M::BOTTOM; transfers.len() + 1],
-    };
-    // A backward fold joins the successors' requirements (live-out).
-    // Recovery and collection need the state before this instruction.
-    fold_cfg::<Split<M>, Backward, _, _>(&graph, &mut flow);
-    flow.live_in
+    let mut flow = LiveFlow { transfers, required };
+    fold_cfg::<M, Backward, _, _>(&graph, &mut flow)
 }
 
 /// The raw successor table `analyze_graph` is given: each pc's successors are
@@ -192,75 +185,28 @@ impl<P: Pc> Cfg for Table<'_, P> {
     }
 }
 
-/// What liveness carries along a node's edges: the live registers its normal edges lead to, and
-/// those its handler edges lead to. Both are the node's live-in on output; a predecessor reached
-/// by a handler edge keeps them apart until its own transfer.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Split<M> {
-    normal: M,
-    handler: M,
-}
-
-impl<M: Lattice> Lattice for Split<M> {
-    const TOP: Self = Self {
-        normal: M::TOP,
-        handler: M::TOP,
-    };
-    const BOTTOM: Self = Self {
-        normal: M::BOTTOM,
-        handler: M::BOTTOM,
-    };
-
-    fn join(self, other: Self) -> Self {
-        Self {
-            normal: self.normal.join(other.normal),
-            handler: self.handler.join(other.handler),
-        }
-    }
-
-    fn meet(self, other: Self) -> Self {
-        Self {
-            normal: self.normal.meet(other.normal),
-            handler: self.handler.meet(other.handler),
-        }
-    }
-}
-
-/// The liveness transfer of each instruction, with the registers `required` keeps live at it.
 struct LiveFlow<'a, M, F> {
     transfers: &'a [(M, M)],
     required: F,
-    live_in: Vec<M>,
 }
 
-impl<M: LiveMask, F: Fn(usize) -> M> Analysis<Split<M>> for LiveFlow<'_, M, F> {
-    fn transfer(&mut self, pc: usize, state: &Split<M>) -> Split<M> {
-        let (read, written) = self
-            .transfers
-            .get(pc)
-            .copied()
-            .unwrap_or((M::BOTTOM, M::BOTTOM));
-        let live = (self.required)(pc)
-            .join(read)
-            .join(state.handler)
-            .join(state.normal.meet(!written));
-        self.live_in[pc] = live;
-        Split {
-            normal: live,
-            handler: live,
+impl<M: LiveMask, F: Fn(usize) -> M> Analysis<M> for LiveFlow<'_, M, F> {
+    fn seed(&self, pc: usize) -> M {
+        let floor = (self.required)(pc);
+        match self.transfers.get(pc) {
+            Some(&(read, _)) => floor.join(read),
+            None => floor,
         }
     }
 
-    fn join_edge(&self, edge: ControlEdge, out: &Split<M>) -> Split<M> {
+    fn transfer(&mut self, _pc: usize, live: &M) -> M {
+        *live
+    }
+
+    fn join_edge_at(&self, pc: usize, edge: ControlEdge, successor: &M) -> M {
         match edge {
-            ControlEdge::Normal => Split {
-                normal: out.normal,
-                handler: M::BOTTOM,
-            },
-            ControlEdge::Handler => Split {
-                normal: M::BOTTOM,
-                handler: out.normal,
-            },
+            ControlEdge::Normal => successor.meet(!self.transfers[pc].1),
+            ControlEdge::Handler => *successor,
         }
     }
 }

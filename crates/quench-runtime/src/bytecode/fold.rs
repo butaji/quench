@@ -46,6 +46,13 @@ pub trait Analysis<L: Lattice> {
     fn join_edge(&self, _edge: ControlEdge, out: &L) -> L {
         out.clone()
     }
+
+    /// The receiving node in fold order. In a backward fold this is the
+    /// instruction whose successor supplied `out`. Distributive transfers
+    /// can project each incoming edge directly into the receiving lattice.
+    fn join_edge_at(&self, _receiver: usize, edge: ControlEdge, out: &L) -> L {
+        self.join_edge(edge, out)
+    }
 }
 
 mod sealed {
@@ -106,11 +113,10 @@ fn run<L: Lattice, C: Cfg + ?Sized, A: Analysis<L>, const BACKWARD: bool>(
         edges,
         lattice: PhantomData,
     };
-    dataflow::solve_ordered::<_, BACKWARD, L>(
-        &mut flow,
-        |flow, pc| flow.analysis.seed(pc),
-        |state| Some(state),
-    )
+    let nodes = flow.blocks();
+    let states = (0..nodes).map(|pc| flow.analysis.seed(pc)).collect();
+    let work = dataflow::Pending::all(nodes);
+    dataflow::solve_ordered::<_, BACKWARD, L>(&mut flow, states, work, |state| Some(state))
 }
 
 /// The driver's view of a fold: a node's state is the join of the outputs its edges carried in.
@@ -147,6 +153,6 @@ impl<L: Lattice, A: Analysis<L>> Dataflow for Flow<'_, L, A> {
 
     fn transfer_edge_at(&self, block: usize, index: usize, out: &L) -> L {
         let kind = self.edges.kind(block, index);
-        self.analysis.join_edge(kind, out)
+        self.analysis.join_edge_at(self.edges.of(block)[index], kind, out)
     }
 }

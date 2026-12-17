@@ -407,7 +407,8 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
                     (read.register_b(), ELEMENTS)
                 }
                 (Op::GetIndex, Some(Effect::Alias(src))) if src != read.register_b()
-                    && read.operand_c().register_index() == Some(src) => (read.register_b(), ELEMENTS),
+                    && (read.operand_c().register_index() == Some(src)
+                        || views::objects(stage, row.slots[src.index()]).is_some()) => (read.register_b(), ELEMENTS),
                 (Op::GetField, Some(Effect::Constant(_))) => {
                     let Some(crate::bytecode::FieldLookup::Atom { base, atom, .. }) = read.field_lookup() else { continue };
                     let Some(reg) = base.register_index() else { continue };
@@ -616,12 +617,13 @@ impl Writes {
             if !entry.stored.iter().any(|s| matches!(s, Stored::ArgumentField(_))) { return None }
             // Only the last write survives an arbitrary replacement. All normal
             // exits must pass through the same uninterrupted store and step.
-            let end = body.before.iter().rposition(Option::is_some)?;
-            if end < 6 || f.instruction_at(end).op() != Op::Return { return None }
-            let at = end.checked_sub(3 + usize::from(f.instruction_at(end - 1).op() == Op::LoadConst))?;
+            let (write, end) = super::post::return_tail(set, body)?;
+            let at = write.checked_sub(2)?;
             let start = at.checked_sub(3)?;
             let code = [start, start + 1, start + 2].map(|pc| f.instruction_at(pc));
-            let path = ChildWrite::<Slot>::checked(stage, &code, &body.before[start..at])?;
+            // A last write carries the actual parameter, including object
+            // identity. The unit progression below still requires an integer.
+            let path = ChildWrite::<Slot>::addressed(stage, &code, &body.before[start..at])?;
             let key = path.key?.0;
             if !entry.stored.iter().any(|s| matches!(*s, Stored::ArgumentField(field)
                 if field.site == path.parent && field.atom == key)) { return None }
@@ -778,6 +780,23 @@ impl super::Calls {
             IndexedValue::Argument(arg) if arg.raw() < count => {
                 let input = first.offset(arg.raw());
                 let slot = rows[pc].as_ref()?.slots[input.index()];
+                if views::objects(stage, slot).is_some() {
+                    // The invocation window may already have been reused.
+                    // Follow its actual moves to a surviving caller register.
+                    let mut source = input;
+                    for at in (0..pc).rev() {
+                        let ins = code[at];
+                        if !ins.written_registers().any(|r| r == source) { continue }
+                        if ins.op() != Op::Move || rows[at].as_ref()?.effect.is_some() { break }
+                        source = ins.register_b();
+                        if code[at..code.len()-1].iter().all(|i| !i.written_registers().any(|r| r == source))
+                            && rows.last()?.as_ref()?.slots[source.index()] == slot
+                        {
+                            return Some((slot, Effect::Alias(source)))
+                        }
+                    }
+                    return None
+                }
                 if !slot.ty.is_int32() { return None }
                 let sum = super::super::ExactSum::preserved(context, &code[..code.len()-1], rows, pc, input)?;
                 Some((slot, Effect::Sum(sum)))

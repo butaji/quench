@@ -646,6 +646,25 @@ fn repeated_indexed_appends_preserve_the_counter() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn private_copy_preserves_the_last_record_argument() {
+    check_scalar_images(
+        "call-copy-one",
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_one.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_one.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_copy_one.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
+    );
+    check_scalar_images(
+        "call-copy-last",
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_copy_last.wat"),
+        &[(&[], "0", "22\n"), (&["run"], "1", "24\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn repeated_private_copies_preserve_the_counter() {
     check_scalar_images(
         "call-copy-twice",
@@ -1253,6 +1272,22 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_counter_guard.lua")
                 .replace("v.last > v.storage.n", "v.last ~= v.storage.n"),
             ["6", "8"],
+            true,
+        ),
+        (
+            "growth-literal-capacity.js",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_grow.js")
+                .replace("=alloc(10)", "={n:10}")
+                .replace("log(v.last)", "log(v.storage.n)"),
+            ["10", "10"],
+            true,
+        ),
+        (
+            "growth-literal-original.js",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_grow.js")
+                .replace("=alloc(10)", "={n:10}")
+                .replace("log(v.last)", "log(a.n)"),
+            ["3", "5"],
             true,
         ),
         (

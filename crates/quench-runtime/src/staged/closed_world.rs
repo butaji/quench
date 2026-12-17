@@ -89,7 +89,8 @@ fn solve_roots<R: Reduction>(stage: &mut Abstract, set: &ProgramSet<'_>, roots: 
     if let &[entry] = roots {
         let frame = AbstractFrame::entry(set.record(entry), Slot::ANY);
         let (program, local) = set.function(entry);
-        if set.programs().count() == 1 && stage.bare.is_some() {
+        // A single file has one local function space in every host realm.
+        if set.programs().count() == 1 {
             return project_with::<R>(stage, program, set.context(entry), (local, frame));
         }
         return solve_set(stage, set, (entry, frame));
