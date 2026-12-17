@@ -13,6 +13,14 @@
 //! `startup_demand "$q" --twins lua.trace js.trace wasm.trace` partitions
 //! executed bytes on each page by the exact set of guests that executed them.
 //! Capture three complete traces from the same binary, with guest stdout separate.
+//! `startup_demand "$q" --owners quench_runtime::vm quench_runtime::heap`
+//! groups image pages by the executing symbol, with or without a leading '<'.
+//! Longest prefix wins. A data access follows the preceding Lackey I event.
+//! These are machine symbols, including inlining, not source call stacks.
+//! Exclusive pages have one group in this complete trace. Touched counts
+//! overlap. The union also includes external code accessing the main image.
+#[path = "startup_demand/owners.rs"]
+mod owners;
 #[path = "startup_demand/twins.rs"]
 mod twins;
 use std::{
@@ -48,17 +56,6 @@ fn boundary(symbol: &str) -> Option<&'static str> {
         "<quench_runtime::vm::Vm>::invoke_wasm" => "invoke",
         _ => return None,
     })
-}
-
-fn boundaries(binary: &str) -> BTreeMap<usize, &'static str> {
-    output("nm", &["-nC", "--defined-only", binary])
-        .lines()
-        .filter_map(|line| {
-            let (address, rest) = line.split_once(' ')?;
-            let (_, name) = rest.split_once(' ')?;
-            Some((hex(address), boundary(name)?))
-        })
-        .collect()
 }
 
 struct Bytes(Vec<u64>);
@@ -119,12 +116,14 @@ impl Segment {
         })
     }
 
-    fn touch(&mut self, address: usize, size: usize) {
+    fn touch(&mut self, address: usize, size: usize) -> Option<std::ops::Range<usize>> {
         let lo = address.max(self.start);
         let hi = (address + size).min(self.end);
         if lo < hi {
             self.current.mark(lo - self.start, hi - lo);
+            return Some(lo..hi);
         }
+        None
     }
 
     fn close(&mut self, phase: &str, page: usize, instructions: usize) {
@@ -159,31 +158,45 @@ fn reference(line: &str) -> Option<(bool, usize, usize)> {
     Some((instruction, hex(address), size.parse().unwrap()))
 }
 
+fn segments(binary: &str, page: usize) -> Vec<Segment> {
+    let headers = output("readelf", &["-lW", binary]);
+    assert!(
+        headers.contains("type is EXEC"),
+        "expected fixed-address ELF"
+    );
+    headers
+        .lines()
+        .filter_map(|line| Segment::parse(line, page))
+        .collect()
+}
+
 fn main() {
     let mut args = env::args().skip(1);
     let binary = args.next().expect("path to traced quench");
     let omit: Vec<_> = args.collect();
     let page = output("getconf", &["PAGESIZE"]).trim().parse().unwrap();
-    let headers = output("readelf", &["-lW", &binary]);
-    assert!(
-        headers.contains("type is EXEC"),
-        "expected fixed-address ELF"
-    );
-    let mut segments: Vec<_> = headers
-        .lines()
-        .filter_map(|l| Segment::parse(l, page))
+    let mut segments = segments(&binary, page);
+    let listing = output("nm", &["-nSC", "--defined-only", &binary]);
+    let mut markers: BTreeMap<_, _> = quench_symbols::code_symbols(&listing)
+        .filter_map(|s| Some((hex(s.address), boundary(s.name)?)))
         .collect();
-    let mut markers = boundaries(&binary);
-    assert!(markers.values().any(|&s| s == "cli"), "missing main symbol");
-    if let [mode, paths @ ..] = omit.as_slice()
-        && mode == "--twins"
-    {
-        return twins::report(
-            &segments,
-            &markers,
-            page,
-            paths.try_into().expect("expected Lua, JS and Wasm traces"),
-        );
+    let main = markers
+        .iter()
+        .find_map(|(&pc, &name)| (name == "cli").then_some(pc))
+        .expect("missing main symbol");
+    match omit.as_slice() {
+        [mode, groups @ ..] if mode == "--owners" => {
+            return owners::report(&listing, groups, main, &mut segments, page);
+        }
+        [mode, paths @ ..] if mode == "--twins" => {
+            return twins::report(
+                &segments,
+                main,
+                page,
+                paths.try_into().expect("expected Lua, JS and Wasm traces"),
+            );
+        }
+        _ => {}
     }
     println!(
         "phase,phase_instructions,segment_start,segment,distinct_bytes,page_bytes,new_bytes,new_page_bytes,cumulative_bytes,cumulative_page_bytes"
