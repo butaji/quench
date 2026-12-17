@@ -57,7 +57,7 @@ fn compile_in_workers<'a>(
                         };
                         let job = &jobs[shard];
                         let stamp = job.resolve(shard);
-                        let object = fs::read(compile(job, &stamp)).unwrap();
+                        let object = fs::read(compile(job, &stamp, parallelism)).unwrap();
                         let rows = stencil_rows(arch, shards::unpack(&object).flat_map(read));
                         done.push((stamp, rows));
                     }
@@ -122,7 +122,7 @@ fn total_counts(built: &[(Rows, Counts)]) -> Counts {
 ///
 /// Every compile holds `MEMORY` for reading. A rustc the kernel killed (out of memory beside the other shards) is
 /// run once more holding it for writing, alone, once the shards in flight are done.
-fn compile(job: &Shard, stamp: &Resolved) -> PathBuf {
+fn compile(job: &Shard, stamp: &Resolved, parallelism: usize) -> PathBuf {
     let shard = stamp.index;
     let key = &stamp.key;
     let out = job.stem.parent().expect("OUT_DIR");
@@ -141,7 +141,7 @@ fn compile(job: &Shard, stamp: &Resolved) -> PathBuf {
     let peak_file = job.stem.with_extension("peak");
     let need = shard_memory_need(&peak_file);
     let peak = AtomicU64::new(0);
-    let run = |permit| compile_once(job, &units, &peak, permit);
+    let run = |permit| compile_once(job, &units, &peak, permit, parallelism);
     let output = run_with_retries(shard, need, &run, &peak);
     assert!(
         output.status.success(),
@@ -180,10 +180,17 @@ pub(super) fn compile_once(
     units: &Path,
     peak: &AtomicU64,
     permit: Admission,
+    parallelism: usize,
 ) -> std::process::Output {
     let _ = fs::remove_dir_all(units);
     fs::create_dir_all(units).unwrap();
     let mut command = shard_command();
+    // Indexed batches share a front end across many independent LLVM units.
+    // Bound simultaneous optimizers per process without changing the units.
+    if job.family.indexed_only() {
+        let jobs = if parallelism == 1 { "--jobs-backend=3" } else { "--jobs-backend=2" };
+        command.args(["-Zunstable-options", jobs]);
+    }
     command
         .args(job.base)
         .args(&job.suffix)

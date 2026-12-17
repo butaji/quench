@@ -267,10 +267,45 @@ fn shard_parts(instances: &[Instance]) -> Vec<Part<'_>> {
                 .map(|row| row.needs)
                 .reduce(Needs::join)
                 .expect("a generated shard has at least one row");
-            parts.push(Part { body: part, needs });
+            if let Some(last) = parts.last_mut()
+                && pair_indexed(last.needs, needs)
+            {
+                last.body.extend(part);
+                last.needs = last.needs.join(needs);
+            } else {
+                parts.push(Part { body: part, needs });
+            }
         }
     }
     parts
+}
+
+/// Amortize both rustc front ends across equal indexed batches. Keep the
+/// LLVM units intact and refuse mixed dependencies or oversized units.
+/// Adjacent greedy batches already exceed one budget together, so a
+/// joined batch cannot pair again.
+fn pair_indexed(left: Needs, right: Needs) -> bool {
+    left == right && left.weight <= shards::SHARD_WEIGHT && left.family.indexed_only()
+}
+
+#[test]
+fn only_equal_bounded_indexed_batches_pair() {
+    let batch = Needs {
+        family: Family::heap(library::TYPED_INDEX_ROW),
+        weight: shards::SHARD_WEIGHT,
+        units: shards::UNIT_ELEMENT,
+    };
+    assert!(pair_indexed(batch, batch));
+    let pair = batch.join(batch);
+    assert!(!pair_indexed(pair, pair));
+    assert!(!pair_indexed(batch, Needs { units: 1, ..batch }));
+    for family in [Family::number(library::ADD), Family::heap(library::APPEND_ROW)] {
+        let mixed = Needs {
+            family: batch.family.join(family),
+            ..batch
+        };
+        assert!(!pair_indexed(mixed, mixed));
+    }
 }
 
 /// Each generated file is written and bound to its family in the same pass.
