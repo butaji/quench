@@ -204,8 +204,8 @@ fn append_compacted_slot(
     accessors: &mut Vec<ShapeAccessors>,
     (slot, entry): (usize, Option<(property_key::PropertyKey, ShapeAttributes)>),
 ) -> ShapeId {
-    let slot = u32::try_from(slot).expect("object property index exceeds u32");
-    let storage_len = slot as usize + 1;
+    let slot = quench_rows::SlotIndex::from_usize(slot);
+    let storage_len = slot.index() + 1;
     let add = entry.and_then(|(_, attributes)| AddAttributes::of(attributes));
     let transition = match entry {
         Some((key, _)) => ShapeTransition::Add {

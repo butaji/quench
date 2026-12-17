@@ -1,9 +1,9 @@
 //! Shape records: the shape tree, its facts, its lookup index and its memo.
 
 
-use super::shape_lookup::set_stored_attributes;
 use super::*;
 use quench_edge::ShapeId;
+use quench_rows::SlotIndex;
 
 pub(in crate::vm) struct ShapeLookupIndex {
     /// The shape's properties in definition order with their slots; deleted ones are `VACANT_SLOT`.
@@ -23,24 +23,31 @@ impl ShapeLookupIndex {
         key.hash(&mut hasher);
         hasher.finish()
     }
-    pub(in crate::vm) fn new(
-        entries: Vec<(property_key::PropertyKey, u32)>,
-        attributes: Vec<Option<ShapeAttributes>>,
-    ) -> Self {
-        let mut positions = hashbrown::HashTable::with_capacity(entries.len());
-        for (position, &(key, _)) in entries.iter().enumerate() {
-            let position = u32::try_from(position).expect("shape width fits u32");
-            positions.insert_unique(Self::key_hash(key), position, |&position| {
-                Self::key_hash(entries[position as usize].0)
-            });
-        }
-        Self {
-            entries,
-            positions,
-            attributes,
-            edits: 0,
-        }
+    /// Publish the same ordered entry for a layout built in bulk or extended
+    /// by one property. A hole in storage consumes no position in a fresh index.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(super) fn append_entry(
+        &mut self,
+        key: property_key::PropertyKey,
+        slot: SlotIndex,
+        attributes: ShapeAttributes,
+    ) {
+        let position = self.entries.len();
+        self.entries.push((key, slot.word()));
+        self.index_entry(position);
+        self.record_attributes(slot, attributes);
     }
+
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(super) fn index_entry(&mut self, position: usize) {
+        let entries = &self.entries;
+        let hash = Self::key_hash(entries[position].0);
+        let position = u32::try_from(position).expect("shape width fits u32");
+        self.positions.insert_unique(hash, position, |&position| {
+            Self::key_hash(entries[position as usize].0)
+        });
+    }
+
     /// The index of a child shape, from its parent's index and the transition between
     /// them, as `derive_shape_lookup_index` would build it.
     pub(in crate::vm) fn extended_by(
@@ -54,14 +61,7 @@ impl ShapeLookupIndex {
                 attributes,
             } => {
                 debug_assert!(self.slot(key).is_none(), "a shape adds only absent keys");
-                let position = u32::try_from(self.entries.len()).expect("shape width fits u32");
-                self.entries.push((key, slot));
-                let entries = &self.entries;
-                self.positions
-                    .insert_unique(Self::key_hash(key), position, |&position| {
-                        Self::key_hash(entries[position as usize].0)
-                    });
-                self.record_attributes(slot, attributes.shape());
+                self.append_entry(key, slot, attributes.shape());
             }
             ShapeTransition::Descriptor { slot, attributes } => {
                 self.record_attributes(slot, attributes);
@@ -78,9 +78,13 @@ impl ShapeLookupIndex {
         Some(self)
     }
     /// The slot's newest attributes; default ones are not stored.
-    pub(in crate::vm) fn record_attributes(&mut self, slot: u32, attributes: ShapeAttributes) {
-        let stored = (attributes != DEFAULT_SHAPE_ATTRIBUTES).then_some(attributes);
-        set_stored_attributes(&mut self.attributes, slot, stored);
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(in crate::vm) fn record_attributes(&mut self, slot: SlotIndex, attributes: ShapeAttributes) {
+        if attributes != DEFAULT_SHAPE_ATTRIBUTES {
+            crate::dense_map::write_at(&mut self.attributes, slot.index(), Some(attributes));
+        } else if let Some(entry) = self.attributes.get_mut(slot.index()) {
+            *entry = None;
+        }
     }
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn entry_position(&self, key: property_key::PropertyKey) -> Option<usize> {
@@ -466,7 +470,7 @@ fn compact_adds_project_the_same_facts_as_full_descriptors() {
     let atom = Atom::from_raw(0);
     for bits in u8::MIN..=u8::MAX {
         let attributes = AddAttributes::from_bits(bits);
-        let descriptor = ShapeTransition::Descriptor { slot: 0, attributes: attributes.shape() };
+        let descriptor = ShapeTransition::Descriptor { slot: SlotIndex::from_word(0), attributes: attributes.shape() };
         let expected = ShapeFacts::default().extended_by(descriptor);
         for key in [
             PropertyKey::String(atom),
@@ -474,7 +478,7 @@ fn compact_adds_project_the_same_facts_as_full_descriptors() {
             PropertyKey::Private(Value::TRUE, atom),
             PropertyKey::Private(super::meta_hooks::METATABLE_HOME, atom),
         ] {
-            let add = ShapeTransition::Add { key, slot: 0, attributes };
+            let add = ShapeTransition::Add { key, slot: SlotIndex::from_word(0), attributes };
             let facts = ShapeFacts::default().extended_by(add);
             assert_eq!(facts.may_have_gc_roots(), key.gc_value().is_some());
             assert_eq!(facts.has_symbol_key(), !matches!(key, PropertyKey::String(_)));

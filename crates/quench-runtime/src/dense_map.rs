@@ -9,6 +9,29 @@ use std::marker::PhantomData;
 pub use flat::{FlatMap, FlatSet};
 pub use quench_edge::DenseKey;
 
+/// A dense column can be extended, restored out of order, or rewritten.
+/// Only a gap needs default values. The new cell is written exactly once.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(crate) fn write_at<T: Default + Clone>(column: &mut Vec<T>, index: usize, value: T) {
+    if let Some(existing) = column.get_mut(index) {
+        *existing = value;
+    } else {
+        if column.len() < index {
+            column.resize(index, T::default());
+        }
+        column.push(value);
+    }
+}
+
+#[test]
+fn dense_writes_preserve_neighbors_and_fill_only_gaps() {
+    let mut column = Vec::new();
+    for (at, value) in [(0, 7), (1, 9), (4, 2), (1, 8), (3, 4)] {
+        write_at(&mut column, at, value);
+    }
+    assert_eq!(column, [7, 8, 0, 4, 2]);
+}
+
 /// Values by dense typed id (`K`); an id with no entry holds `None`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DenseMap<V, K: DenseKey = u32> {
