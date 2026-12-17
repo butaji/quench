@@ -131,9 +131,8 @@ fn copy_environment_entries(
         }
         // One entry's handles at a time, however large the environment.
         context.scoped(|context| {
-            let key = context.string_rooted(&name);
             let value = context.string_rooted(&value);
-            ensure(context.set_property_rooted(env, key, value, env)?, || RootedError::host("cannot install process.env entry"))?;
+            ensure(context.set_named_property_rooted(env, &name, value)?, || RootedError::host("cannot install process.env entry"))?;
             Ok(())
         })?;
     }

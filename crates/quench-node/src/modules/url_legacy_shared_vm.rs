@@ -182,8 +182,7 @@ impl Legacy {
     fn write(&self, c: &mut Context<'_>, object: RootId) -> Result<(), RootedError> {
         for name in FIELDS {
             let value = self.field_value(c, name);
-            let key = c.string_rooted(name);
-            c.set_property_rooted(object, key, value, object)?;
+            c.set_named_property_rooted(object, name, value)?;
         }
         Ok(())
     }

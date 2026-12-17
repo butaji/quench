@@ -147,10 +147,12 @@ impl AbstractFrame {
         ) {
             // The VM's equality hook takes two objects. A nil check cannot
             // invoke the hook or expose either operand to guest code.
-            if operands.iter().all(|slot| !primitive(slot.ty))
-                && !operands.iter().all(|&slot| stage.hook_free_table(slot))
-            {
-                stage.release(operands);
+            if operands.iter().all(|slot| !primitive(slot.ty)) {
+                if !operands.iter().all(|&slot| stage.hook_free_table(slot)) {
+                    stage.release(operands);
+                } else if operands.iter().all(|slot| slot.ty.is_subtype(super::compare::OPTIONAL_RECORD)) {
+                    self.effect = Some(Effect::TableIdentity);
+                }
             }
             return (AbstractValue::TOP, Type::language(ValueType::Boolean));
         }
@@ -418,7 +420,12 @@ impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
     ) -> Option<super::compare::PairFact> {
         let (left, right) = (self.operand_slot(left)?.ty, self.operand_slot(right)?.ty);
         let absent = |ty: Type| ty != Type::NEVER && ty.is_subtype(Type::NULLISH);
-        if (absent(left) && absent(right)) || object_and_absent(left, right) {
+        // A joined record still carries its site's identity. Comparing
+        // that identity alone would discard the path carrying absence.
+        let optional = |ty| ty == super::compare::OPTIONAL_RECORD;
+        if (absent(left) && absent(right)) || object_and_absent(left, right)
+            || (optional(left) && absent(right)) || (optional(right) && absent(left))
+        {
             return Some(super::compare::PairFact::Absent);
         }
         comparison(left, right)

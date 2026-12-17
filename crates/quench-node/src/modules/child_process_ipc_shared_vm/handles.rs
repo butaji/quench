@@ -150,8 +150,7 @@ fn detach_public_socket(
     crate::modules::net_class_shared_vm::clear_timeout_timer(context, socket)?;
     let null = context.null();
     for name in ["parser", "_httpMessage"] {
-        let key = context.string_rooted(name);
-        context.set_property_rooted(socket, key, null, socket)?;
+        context.set_named_property_rooted(socket, name, null)?;
     }
 
     // Node's net.Socket send conversion already decrements
@@ -159,8 +158,7 @@ fn detach_public_socket(
     // Our public destroy hook normally decrements _server as well, so retain
     // the socket's public server property but clear this close-accounting link
     // to avoid decrementing the same transferred connection twice.
-    let server_key = context.string_rooted("_server");
-    context.set_property_rooted(socket, server_key, null, socket)?;
+    context.set_named_property_rooted(socket, "_server", null)?;
     let key = context.string_rooted("destroy");
     let destroy = context.get_property_rooted(socket, key)?;
     if context.is_callable_rooted(destroy)? {

@@ -100,8 +100,7 @@ pub(crate) fn set_checked(
     value: RootId,
     owner_label: &str,
 ) -> Done {
-    let key = c.string_rooted(name);
-    if c.set_property_rooted(object, key, value, object)? {
+    if c.set_named_property_rooted(object, name, value)? {
         Ok(())
     } else {
         Err(RootedError::host(format!("cannot {owner_label}{name}")))

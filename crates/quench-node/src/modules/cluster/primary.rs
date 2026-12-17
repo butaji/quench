@@ -266,8 +266,7 @@ fn register_worker(
     let retained = c.retain(worker)?;
     with_state(c, |state| state.workers.insert(id, retained));
     let workers = get(c, cluster, "workers")?;
-    let key = c.string_rooted(&id.to_string());
-    c.set_property_rooted(workers, key, worker, workers)?;
+    c.set_named_property_rooted(workers, &id.to_string(), worker)?;
     let emit = get(c, cluster, "emit")?;
     let event = c.string_rooted("fork");
     next_tick(c, emit, cluster, &[event, worker])?;

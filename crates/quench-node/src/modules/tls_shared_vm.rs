@@ -73,8 +73,7 @@ pub(crate) fn build_module(context: &mut NativeContext<'_>) -> Result<RootId, Ro
         let class = crate::modules::js::get(context, module, name)?;
         define_value(context, api, field, class, Attrs::of(&[]))?;
     }
-    let key = context.string_rooted("module");
-    context.set_property_rooted(api, key, module, api)?;
+    context.set_named_property_rooted(api, "module", module)?;
     Ok(module)
 }
 

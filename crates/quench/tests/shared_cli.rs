@@ -813,6 +813,30 @@ fn tree_key_keeps_the_identity_of_a_linked_record() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn optional_node_preserves_identity_and_absence() {
+    let js = include_str!("../../../quench-bench/primitives/cd/tree_identity.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/tree_identity.lua");
+    let wat = include_str!("../../../quench-bench/primitives/cd/tree_identity.wat");
+    let cases: &[(&[&str], &str, &str)] = &[(&[], "0", "24\n"), (&["run"], "1", "26\n")];
+    check_scalar_images("tree-identity", js.as_bytes(), lua.as_bytes(), wat, cases);
+    check_scalar_images(
+        "tree-absence",
+        js.replace("current === node", "current !== undefined").replace("node.key.x", "26").as_bytes(),
+        lua.replace("current == node", "current ~= nil").replace("node.key.x", "26").as_bytes(),
+        wat,
+        cases,
+    );
+    check_scalar_images(
+        "tree-stored-identity",
+        js.replace("return current === node", "const same = node === current; return same").as_bytes(),
+        lua.replace("if current == node", "local same = node == current\n    if same").as_bytes(),
+        wat,
+        cases,
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn unused_module_parameter_keeps_the_exports_alias() {
     check_scalar_images(
         "unused-formal",

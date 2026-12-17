@@ -262,17 +262,6 @@ impl Vm {
         (!elements.is_empty(arena) && !elements.is_double(arena)).then_some(())
     }
 
-    /// The extras and element arenas, to build an object's header (`Heap::arenas_mut`).
-    #[cfg_attr(not(quench_unoptimized), inline(always))]
-    pub fn arenas_mut(
-        &mut self,
-    ) -> (
-        &mut crate::heap::extras_arena::ExtrasArena,
-        &mut crate::heap::ElementArena,
-    ) {
-        self.heap.arenas_mut()
-    }
-
     /// Slot `slot` of `environment`, for a store (`Heap::environment_slot_mut`).
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn environment_slot_mut(&mut self, environment: Value, slot: usize) -> Option<&mut Value> {
