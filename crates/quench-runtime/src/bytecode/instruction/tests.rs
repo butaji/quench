@@ -68,3 +68,55 @@ fn wide_marker_round_trips_the_full_side_table_index() {
         (0x3456, 0x2345, 0x1234)
     );
 }
+
+#[test]
+fn writes_preserve_field_pair_and_window_order() {
+    let pair =
+        ImmediateLayout::register_pair_immediate(Register::from_raw(8), Register::from_raw(3));
+    let store = crate::bytecode::NUMERIC_LOCAL_INC_STORE;
+    let cases: &[(WideInstruction, &[u16])] = &[
+        (
+            WideInstruction::new(Op::YieldStar, 3, 0, 5, pair),
+            &[3, 5, 8, 3],
+        ),
+        (WideInstruction::new(Op::LoadNameCall, 5, 5, 0, 0), &[5, 5]),
+        (WideInstruction::new(Op::LoadLocal, 6, 2, store, 0), &[6, 2]),
+        (WideInstruction::new(Op::WasmFillRegisters, 0, 4, 0, 0), &[]),
+        (
+            WideInstruction::new(Op::WasmFillRegisters, 0, 4, 3, 0),
+            &[4, 5, 6],
+        ),
+        (
+            WideInstruction::new(Op::WasmFillRegisters, 0, u16::MAX - 1, 3, 0),
+            &[u16::MAX - 1],
+        ),
+    ];
+    for &(row, expected) in cases {
+        assert!(
+            row.written_registers()
+                .map(Register::raw)
+                .eq(expected.iter().copied())
+        );
+        if let Some(packed) = Instr::try_new(row.op(), row.a(), row.b(), row.c(), row.imm()) {
+            assert!(packed.written_registers().eq(row.written_registers()));
+        }
+    }
+}
+
+#[test]
+fn loop_windows_follow_the_explicit_output() {
+    let base = 3;
+    let window = base..base + crate::bytecode::LOOP_WINDOW_LEN;
+    let prep = WideInstruction::new(Op::CountedLoopPrep, base, 0, 0, 0);
+    assert!(
+        prep.written_registers()
+            .map(Register::raw)
+            .eq(window.clone())
+    );
+    let step = WideInstruction::new(Op::CountedLoopStep, 1, base, 0, 0);
+    assert!(
+        step.written_registers()
+            .map(Register::raw)
+            .eq([1].into_iter().chain(window))
+    );
+}
