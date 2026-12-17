@@ -25,6 +25,13 @@ regression!(webassembly_paired_loads_check_both_addresses_after_growth);
 //     i32x4.sub i32x4.extract_lane 0))
 regression!(webassembly_paired_vector_loads_check_full_width_after_growth);
 
+// (module (memory 1)
+//   (func (export "flip") (param i32) (result i32)
+//     i32.const 0 local.get 0 i32.store
+//     i32.const 4 i32.const 0 f32.load f32.neg f32.store
+//     i32.const 4 i32.load))
+regression!(webassembly_paired_scalar_reads_preserve_payloads);
+
 // Exported, constructed and `JSTag` tags are all `WebAssembly.Tag` objects: .NET's runtime
 // asserts that of its module's exported `__cpp_exception` tag.
 // (module (tag (export "t") (param i32)))
