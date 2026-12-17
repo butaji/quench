@@ -14,6 +14,8 @@ pub(crate) enum Place {
     Promoted(String),
     Global(String),
     Index(T, T),
+    /// `obj.name = v` for a constant name: the field site `(cells, site)`.
+    Field { obj: T, key: T, cells: T, site: T },
 }
 
 impl Lowerer<'_> {
@@ -243,6 +245,9 @@ impl Lowerer<'_> {
                 Ok(self.app("lua-setindex", &[globals, key, value]))
             }
             Place::Index(obj, key) => Ok(self.app("lua-setindex", &[*obj, *key, value])),
+            Place::Field { obj, key, cells, site } => {
+                Ok(self.app("lua-setindex-site", &[*cells, *site, *obj, *key, value]))
+            }
         }
     }
 
@@ -257,7 +262,9 @@ impl Lowerer<'_> {
                     let obj = self.expr(table)?;
                     let tmp = self.fresh("obj");
                     pre.push((tmp, obj));
-                    Place::Index(tmp, self.bytes(key.as_bytes()))
+                    let k = self.bytes(key.as_bytes());
+                    let (cells, site) = self.call_site();
+                    Place::Field { obj: tmp, key: k, cells, site }
                 }
                 LValue::Index { table, key, .. } => {
                     let obj = self.expr(table)?;

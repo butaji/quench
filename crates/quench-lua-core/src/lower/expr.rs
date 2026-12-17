@@ -42,8 +42,10 @@ impl Lowerer<'_> {
             Expr::Table { fields, .. } => self.table(fields),
             Expr::Function(func) => self.function(&func.params, func.variadic, &func.body),
             Expr::Field { table, key, .. } => {
+                let t = self.expr(table)?;
                 let k = self.bytes(key.as_bytes());
-                self.index_value(table, k)
+                let (cells, site) = self.call_site();
+                Ok(self.app("lua-index-site", &[cells, site, t, k]))
             }
             Expr::Index { table, key, .. } => {
                 let k = self.expr(key)?;
@@ -87,7 +89,8 @@ impl Lowerer<'_> {
             None => {
                 let globals = self.atom("lua-globals");
                 let key = self.bytes(name.as_bytes());
-                self.app("lua-index", &[globals, key])
+                let (cells, site) = self.call_site();
+                self.app("lua-index-site", &[cells, site, globals, key])
             }
         }
     }
