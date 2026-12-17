@@ -167,7 +167,7 @@ def build(q, stem, lang, image, directory=FIXTURES):
     if lang == "cpp":
         return checked(["c++", "-O2", "-std=c++17", "-ffp-contract=off",
                         source, "-o", image]).seconds, None
-    ok, seconds, _, reason = board.compile_image(q, source, str(image), board.CLEAN_ENV)
+    ok, seconds, _, reason = board.compile_image(q, source, str(image), board.CLEAN_ENV, static_source=True)
     report = json.loads(Path(str(image) + ".report.json").read_text())
     if report.get("status") == "refused" and not ok and not image.exists():
         return None, reason
