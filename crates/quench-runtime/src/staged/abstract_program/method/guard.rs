@@ -89,7 +89,7 @@ impl EntryPath {
             return Self { stop: end, resume: code.len() }
         }
         let mut path = Self { stop: code.len(), resume: 0 };
-        for (from, targets) in blocks.targets.iter().enumerate() {
+        for (from, targets) in blocks.successors().enumerate() {
             for &to in targets {
                 if to <= from {
                     path.stop = path.stop.min(blocks.ranges[to].start);
