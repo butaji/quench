@@ -570,3 +570,23 @@ fn repeated_guards_preserve_both_arms_and_require_a_stable_counter() {
         compile(name, &variant, false);
     }
 }
+
+#[test]
+fn bounded_result_blocks_preserve_operands_and_reject_hidden_counter_writes() {
+    let source = r#"(module (func (export "f") (param $x i32) (result i32) (local $i i32)
+        (local.set $i (i32.const 0))
+        (block $done (loop $again
+            (br_if $done (i32.ge_u (local.get $i) (i32.const 4)))
+            (local.set $x (i32.add (local.get $x)
+                (block (result i32) (block (result i32) (local.get $i)))))
+            (local.set $i (i32.add (local.get $i) (i32.const 1)))
+            (br $again)))
+        (local.get $x)))"#;
+    let image = compile("bounded-result", source, true);
+    for x in [0i32, -7, i32::MAX] {
+        check(&image, x, Some(x.wrapping_add(6)));
+    }
+    let write = source.replace("(block (result i32) (local.get $i))",
+        "(block (result i32) (local.tee $i (local.get $x)))");
+    compile("bounded-result-counter", &write, false);
+}

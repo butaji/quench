@@ -97,6 +97,30 @@ fn checked_growth_keeps_initial_values_and_guarded_writes() {
 }
 
 #[cfg(feature = "jit")]
+#[test]
+fn helper_reads_live_initializer_after_the_call_boundary() {
+    check_scalar_images(
+        "initializer-read",
+        include_bytes!("../../../quench-bench/primitives/cd/initializer_read.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/initializer_read.lua"),
+        include_str!("../../../quench-bench/primitives/cd/initializer_read.wat"),
+        &[(&[], "0", "10\n"), (&["run"], "1", "11\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn replacement_preserves_the_selected_storage_across_calls() {
+    check_scalar_images(
+        "replace-storage",
+        include_bytes!("../../../quench-bench/primitives/cd/replace_storage.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/replace_storage.lua"),
+        include_str!("../../../quench-bench/primitives/cd/replace_storage.wat"),
+        &[(&[], "0", "40\n"), (&["run"], "1", "24\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
 fn check_scalar_images(
     name: &str,
     js: &[u8],
@@ -200,6 +224,39 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
                 ),
             ["2147483648", "1"],
             false,
+        ),
+        (
+            "nullable-root.lua",
+            "local x = arg[1] and {child = {value = 9}} or nil
+             local n = 0
+             if x ~= nil and x.child ~= nil then n = x.child.value end
+             print(n)".to_owned(),
+            ["0", "9"],
+            false,
+        ),
+        (
+            "reuse-destination.lua",
+            "local function grow(v,i)
+                 if i>v.storage.n then v.storage.n=2*v.storage.n end
+             end
+             local s={n=10}
+             local v={last=1,storage=s}
+             for i=1,40 do grow(v,i) end
+             print(v.storage.n)".to_owned(),
+            ["40", "40"],
+            true,
+        ),
+        (
+            "replace-child.lua",
+            "local function grow(v,i)
+                 if i>v.storage.n then v.storage={n=2*v.storage.n} end
+             end
+             local s={n=10}
+             local v={last=1,storage=s}
+             for i=1,40 do grow(v,i) end
+             print(v.storage.n)".to_owned(),
+            ["40", "40"],
+            true,
         ),
         ("limit.js", js.to_owned(), ["20", "1"], true),
         (

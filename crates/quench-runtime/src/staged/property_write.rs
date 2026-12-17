@@ -90,6 +90,19 @@ fn sealed_store<S: ArenaStage, F: PropertyFrame<S>>(
         base.map_or(FieldBase::THIS, FieldBase::register),
         miss,
     )?;
+    store_field_word(stage, frame, (record, value), (place, proof), miss)
+}
+
+/// Store through the actual record word. At construction the destination
+/// register's input facts still describe its previous occupant.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub fn store_field_word<S: ArenaStage, F: PropertyFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    (record, value): (S::Word, Register),
+    (place, proof): (super::sealed::Place, StoredProof),
+    miss: S::Miss,
+) -> Option<S::Word> {
     let word = match place.held {
         super::sealed::Held::Float64 => frame.stored_number(stage, value, miss)?,
         super::sealed::Held::Optional => frame.stored_optional(stage, value)?,
@@ -110,18 +123,6 @@ fn armless_join(plan: StorePlan<'_>) -> StoreJoin {
         StorePlan::Bound => StoreJoin::Bound,
         _ => unreachable!("only an armless store has no arms"),
     }
-}
-
-/// A populated literal's field store into the record its allocation just made: `record` is the register the record word
-/// was written to, `value` the register the literal holds the field's value in. The place and proof are the solve's.
-pub fn literal_field<S: ArenaStage, F: PropertyFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    (record, value): (Register, Register),
-    (place, proof): (super::sealed::Place, StoredProof),
-    miss: S::Miss,
-) -> Option<S::Word> {
-    sealed_store(stage, frame, (value, Some(record)), (place, proof), miss)
 }
 
 /// Each plan's route. The host completion reads the same word that an
