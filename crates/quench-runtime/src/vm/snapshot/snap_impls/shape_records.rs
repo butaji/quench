@@ -295,13 +295,16 @@ pub(in crate::vm::snapshot) fn shape_of_record(record: &[u8; SHAPE_RECORD]) -> S
         word(RECORD_EXTRA),
     )?;
     let storage_len = word(RECORD_STORAGE_LEN);
-    match transition {
-        ShapeTransition::Add { slot, .. }
-        | ShapeTransition::Delete { slot, .. }
-        | ShapeTransition::Descriptor { slot, .. } if slot.word() >= storage_len => {
-            return Err(SnapshotError("snapshot property slot outside shape storage".into()));
-        }
-        _ => {}
+    // Adds extend physical storage even when a prior delete left a hole.
+    // Descriptors and deletes address slots already in that storage.
+    let valid_slot = match transition {
+        ShapeTransition::Add { slot, .. } => slot.word().checked_add(1) == Some(storage_len),
+        ShapeTransition::Delete { slot, .. }
+        | ShapeTransition::Descriptor { slot, .. } => slot.word() < storage_len,
+        _ => true,
+    };
+    if !valid_slot {
+        return Err(SnapshotError("invalid snapshot property slot for shape storage".into()));
     }
     Ok(Shape {
         parent: word(RECORD_PARENT),
@@ -326,5 +329,7 @@ fn property_edits_require_a_slot_in_the_saved_layout() {
         assert_eq!(shape_record(&shape)[RECORD_SLOT], 1u32.to_le_bytes());
         record[RECORD_SLOT].copy_from_slice(&2u32.to_le_bytes());
         assert!(shape_of_record(&record).is_err());
+        record[RECORD_SLOT].copy_from_slice(&0u32.to_le_bytes());
+        assert_eq!(shape_of_record(&record).is_err(), tag == transition_tag::ADD);
     }
 }
