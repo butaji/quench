@@ -21,6 +21,7 @@ mod conversions;
 mod host_text;
 pub(crate) mod split;
 mod text_hash;
+pub(super) use text_hash::HashedUnits;
 use append_buffer::{APPEND_BUFFER_MIN_UNITS, AppendBuffer};
 use host_text::utf16_lossy;
 pub(crate) use text_hash::{TextHash, str_text_hash, table_hash};

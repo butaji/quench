@@ -86,13 +86,21 @@ pub const MAX_UNROLL_FACTOR: usize = 4;
 /// with the functions in flight; a function heavier than the bound compiles alone. A bound
 /// on the count of queued functions did not move the peak (one queued per worker instead
 /// of two, memory-first `--jit`, tsf-wasm 43.5-44.5 MB either way).
-/// Memory-first bounds them at 50,000, about a third of tsf-wasm's 157k (its largest function
-/// 53.6k). JetStream `--jit`, memory-first, unpinned x86_64, 4 cores, median of 6,
-/// 2026-10-27: tsf-wasm max RSS 46.6 -> 42.0 MB, Score 23.2 -> 22.1, First 11.2 -> 10.0;
-/// sqlite3-wasm 73.6 -> 58.4 MB, Score 16.7 -> 16.2, First 2.96 -> 2.80. Throughput keeps
-/// every worker fed (unbounded; the same rows, median of 8, were unchanged).
+/// Both memory policies bound in-flight Cranelift IR per compile burst (`[50_000, 50_000]`) so
+/// 4 parallel workers do not simultaneously materialize megabytes of whole-function IR and scratch
+/// on large Wasm modules (`sqlite3-wasm`, `dotnet`, `Kotlin`).
 pub const WASM_COMPILE_INSTRUCTIONS_IN_FLIGHT: [Option<usize>; crate::MemoryPolicy::ALL.len()] =
-    [None, Some(50_000)];
+    [Some(50_000), Some(50_000)];
+
+/// Cranelift IR instruction threshold past which a Wasm function compiles at
+/// `CompileLevel::Large` (`OptLevel::None` + single-pass regalloc) so outlier monolithic functions
+/// (`HashSet-wasm` `function=3`: 66K bytecodes) do not blow e-graph / regalloc2 scratch memory.
+pub const WASM_LARGE_BODY_IR_INSTS: usize = 65_536;
+
+/// Cranelift IR instruction threshold past which the compiling thread drops its reusable
+/// thread-local `Context` immediately after compilation so giant tables are not pinned across later
+/// small functions.
+pub const WASM_LARGE_CONTEXT_DROP_INSTS: usize = 16_384;
 
 /// The lane records a loop-free body runs below which a frameless activation is cheaper than
 /// the JavaScript tier's native entry of it. A direct native entry (the tier prologue row (`PrologueFrame::tier_prologue`),

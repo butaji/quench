@@ -168,14 +168,12 @@ impl Boot<'_> {
         teardown: Teardown,
     ) -> Result<ImageExit, String> {
         let host = entry_host(self.seed, worker)?;
-        crate::host::resident_pages::release_read_only_pages();
         EntryRuntime::with_deferred_entry(
             host,
             self.mode,
             self.memory_policy,
             teardown,
             |host| {
-                crate::host::resident_pages::release_read_only_pages();
                 let program = quench_runtime::Engine::compile_entry(self.request)
                     .map_err(|error| format!("{error:?}"))?;
                 let shared_state = host.shared_state();

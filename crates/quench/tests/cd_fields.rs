@@ -2909,3 +2909,35 @@ fn zero_result_count_requires_every_direct_caller_to_discard_it() {
         assert_eq!(stage.unobserved_return_count(1), discard, "{source}");
     }
 }
+
+#[test]
+fn exact_unary_result_subtype_reaches_the_callee() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::Value;
+    use quench_runtime::staged::{
+        Constant, abstract_frame::{AbstractFrame, Slot, constant_word}, abstract_program,
+        abstract_stage::Abstract, program_set::ProgramSet,
+    };
+
+    let float = constant_word(Constant::untyped(Value::from_float_bits64(1.5f64.to_bits()))).0.points;
+    for (expr, guaranteed) in [
+        ("math.sin(n)", true),
+        ("math.cos(n)", true),
+        ("math.sqrt(n)", true),
+        ("math.abs(n / 2)", true),
+        ("math.abs(n)", false),
+        ("math.floor(n / 2)", false),
+        ("math.ceil(n / 2)", false),
+        ("arg[1] and 13.5 or n", false),
+    ] {
+        let source = include_str!("../../../quench-bench/primitives/cd/float_relay.lua").replace("n / 2", expr);
+        let program = compiler::compile_chunk(source.as_bytes(), "float.lua").unwrap();
+        let mut stage = Abstract::bare_host(&LuaHost::new("float.lua", Vec::new()), "_G");
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+        let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+        let scale = solved[1].as_ref().unwrap();
+        let input = scale.before[0].as_ref().unwrap().slots[0];
+        assert_eq!(input.value.points == float, guaranteed, "{expr}");
+    }
+}

@@ -96,8 +96,14 @@ impl Int32Facts {
         };
         match &mut self.proofs {
             Proofs::Frame(bits) => {
+                let start = pc * self.registers;
+                if !first_visit {
+                    bits.clear_range(start..start + self.registers);
+                }
                 for (register, slot) in frame.slots.iter().enumerate() {
-                    write(bits, pc * self.registers + register, slot, first_visit);
+                    if proven(slot) {
+                        bits.insert(start + register);
+                    }
                 }
             }
             _ if !reads_operator_operands(instruction) => {}

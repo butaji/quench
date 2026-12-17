@@ -347,7 +347,7 @@ impl Calls {
         stage.watch(super::readers::Location::InitialFields(producer));
         let fresh = self.fresh[producer as usize].as_ref()?;
         if prefix.get(1).is_some_and(|i| i.op() == Op::JumpBinaryFalse) {
-            let (init, join) = update::Transfer::prefix(stage, prefix, rows, ctx)?;
+            let (init, join) = update::Transfer::prefix(stage, prefix, rows, &quiet::Quiet::live(ctx, &self.proofs))?;
             if init.update().site != site || join != prefix.len() || init.initialized(stage, fresh)? == atom { return None }
         } else if !prefix.is_empty() {
             let write = if rows.len() <= prefix.len() {
@@ -505,7 +505,7 @@ fn summaries(stage: &Abstract, program: &ResidualProgram, solution: &Solution, q
         let body = b.as_ref()?;
         let Some(update) = Update::prove(stage, program, body, quiet, &solution.proofs) else {
             let source = solution.bodies[body.source as usize].as_ref()?;
-            return update::Transfer::conditional(stage, program, body, &source.code, quiet.context);
+            return update::Transfer::conditional(stage, program, body, &source.code, quiet);
         };
         if let Some(element) = update.element && matches!(element.definition, leaf::Definition::Entry) {
             element.owned(stage, program, solution.solved.get(element.producer as usize)?.as_ref()?)?;

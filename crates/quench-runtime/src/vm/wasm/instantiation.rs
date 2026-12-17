@@ -339,7 +339,7 @@ impl crate::api::FirstRealm<'_> {
         module: &crate::WasmModule,
     ) -> Result<crate::WasmInstance, JsError> {
         let linked = self.vm().link_wasm_imports(module, &[])?;
-        let vm = self.install(&module.program, super::super::builtins::RealmScope::Core)?;
+        let vm = self.install(&module.program, super::super::builtins::RealmScope::Bare)?;
         let id = vm.attach_wasm_program(ProgramId::MAIN, module)?;
         vm.instantiate_linked(module, linked, id)
     }
