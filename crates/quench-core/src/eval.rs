@@ -339,6 +339,12 @@ fn apply(m: &mut Machine, stack: &mut Vec<Frame>, f: T, args: &[T]) -> Step {
     match (head_among(&m.store, f, CALLEES), &parts[..]) {
         (Some("prim"), &[_, name]) => call_prim(m, f, name, args),
         (Some("closure"), &[_, params, body, env]) => {
+            // A variadic `(fn args body)` binds its one symbol to the list of all the arguments.
+            if m.store.as_sym(params).is_some() {
+                let all = m.store.list(args);
+                let env = bind(m, env, params, all);
+                return Ok(Control::Eval(body, env));
+            }
             let names = m.store.items_rc(params).ok_or(Fault::NotCallable(f))?;
             if names.len() != args.len() {
                 return Err(Fault::Arity("closure"));

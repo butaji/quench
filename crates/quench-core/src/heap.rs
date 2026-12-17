@@ -26,6 +26,8 @@ pub(crate) const FALSE_SYM: u32 = 1;
 /// A closure: a residual function (by its index in the program) over the values it captured.
 pub struct Closure {
     pub func: u32,
+    /// The function's fixed parameter count, or `VARIADIC` (`Domain::arity`).
+    pub arity: i64,
     pub captured: Box<[Boxed]>,
 }
 
@@ -185,17 +187,17 @@ impl Heap {
         Boxed::big(i)
     }
 
-    /// A closure of residual function `func` over `captured`.
-    pub fn new_closure(&mut self, func: u32, captured: Box<[Boxed]>) -> Boxed {
+    /// A closure of residual function `func`, of `arity` parameters, over `captured`.
+    pub fn new_closure(&mut self, func: u32, arity: i64, captured: Box<[Boxed]>) -> Boxed {
         self.allocs += 1;
         let i = match self.free_closures.pop() {
             Some(i) => {
-                self.closures[i as usize] = Closure { func, captured };
+                self.closures[i as usize] = Closure { func, arity, captured };
                 self.closure_slots.revive(i as usize);
                 i
             }
             None => {
-                self.closures.push(Closure { func, captured });
+                self.closures.push(Closure { func, arity, captured });
                 index_of(self.closure_slots.push())
             }
         };
@@ -242,6 +244,13 @@ impl Domain for Heap {
 
     fn is_fn(&self, v: Boxed) -> bool {
         matches!(v.shape(), Shape::Func(_))
+    }
+
+    fn arity(&self, v: Boxed) -> Option<i64> {
+        match v.shape() {
+            Shape::Func(c) => Some(self.closure(c).arity),
+            _ => None,
+        }
     }
 
     fn int(&mut self, i: i64) -> Boxed {

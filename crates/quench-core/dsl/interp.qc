@@ -61,9 +61,12 @@
   (if (eq (len forms) 1) (first forms) (cons 'do forms))))
 
 ; Extends env with each parameter bound to its argument (the caller checks the lengths).
+; A variadic `(fn args body)` binds its symbol to the list of all the arguments.
 (define bind-params (fn (params args env)
+  (if (sym? params) (cons (list params args) env)
   (if (nil? params) env
-    (bind-params (rest params) (rest args) (cons (list (first params) (first args)) env)))))
+    (bind-params (rest params) (rest args) (cons (list (first params) (first args)) env))))))
+(define arity-ok? (fn (params args) (or (sym? params) (eq (len params) (len args)))))
 
 (define quote-value (fn (v) (list 'quote v)))
 
@@ -82,13 +85,13 @@
 
 ; A closure from eval.rs (host code): evaluate its body with the arguments bound.
 (define apply-rust (fn (f args)
-  (if (eq (len (item f 1)) (len args))
+  (if (arity-ok? (item f 1) args)
     (eval (env-wrap (bind-params (item f 1) args (item f 3)) (item f 2)))
     (fail! (list 'arity f)))))
 
 ; An interpreted closure: evaluate its body in its environment extended by the arguments.
 (define apply-iclosure (fn (f args k mk)
-  (if (eq (len (item f 1)) (len args))
+  (if (arity-ok? (item f 1) args)
     (ev (item f 2) (bind-params (item f 1) args (item f 3)) k mk)
     (fail! (list 'arity f)))))
 

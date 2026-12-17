@@ -2,7 +2,7 @@
 //! both worlds. The word result must read back (`Heap::to_term`) as the term result, and the
 //! two must fault alike. Equal values must be equal words, in both worlds.
 
-use crate::domain::Domain;
+use crate::domain::{Domain, VARIADIC};
 use crate::heap::Heap;
 use crate::heap::tests::WIDE;
 use crate::kernel::{self, Machine, PRIMS, Prim};
@@ -188,4 +188,38 @@ fn hashes_follow_equality_in_both_worlds() {
             }
         }
     }
+}
+
+const NO_PARAMS: i64 = 0;
+const TWO_PARAMS: i64 = 2;
+const FIVE: i64 = 5;
+
+/// `fn-arity` reads the fixed parameter count of a closure, and `VARIADIC` for one whose parameter
+/// is a single symbol, in both worlds; a value that is not a function faults in both.
+#[test]
+fn fn_arity_reads_the_parameter_count_in_both_worlds() {
+    let row = PRIMS.iter().find(|p| p.name == "fn-arity").expect("the fn-arity row");
+    let mut term = Machine::default();
+    let mut heap = Heap::new();
+    // `None` is a variadic closure: its parameter list is the one symbol `args`.
+    let cases: [(Option<&[&str]>, i64); 3] = [(Some(&[]), NO_PARAMS), (Some(&["a", "b"]), TWO_PARAMS), (None, VARIADIC)];
+    for (params, want) in cases {
+        let (nil, body) = (term.store.nil, term.store.atom("body"));
+        let names = match params {
+            Some(names) => {
+                let syms: Vec<T> = names.iter().map(|n| term.store.atom(n)).collect();
+                term.store.list(&syms)
+            }
+            None => term.store.atom("args"),
+        };
+        let closure = term.store.app("closure", &[names, body, nil]);
+        let on_terms = kernel::call(&mut term, row, &[closure]).expect("a closure has an arity");
+        assert_eq!(term.store.as_int(on_terms), Some(want), "terms {params:?}");
+        let word = heap.new_closure(0, want, Box::new([]));
+        let on_words = kernel::call_word(&mut heap, row, &[word]).expect("a shared row").expect("a closure has an arity");
+        assert_eq!(heap.as_int(on_words), Some(want), "words {params:?}");
+    }
+    let (five_t, five_w) = (term.int(FIVE), heap.int(FIVE));
+    assert!(kernel::call(&mut term, row, &[five_t]).is_err(), "terms: an integer is not a function");
+    assert!(kernel::call_word(&mut heap, row, &[five_w]).is_some_and(|r| r.is_err()), "words: an integer is not a function");
 }

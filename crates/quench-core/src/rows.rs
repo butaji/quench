@@ -142,6 +142,12 @@ pub fn is_fn<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
     predicate(d, a, |d, v| d.is_fn(v))
 }
 
+/// The fixed parameter count of a function, or `VARIADIC` (-1) when it takes a list of arguments.
+pub fn fn_arity<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    let n = d.arity(a[0]).ok_or(Fault::Type("fn", a[0]))?;
+    Ok(d.int(n))
+}
+
 pub fn list<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
     Ok(d.list(a))
 }

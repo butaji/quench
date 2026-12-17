@@ -55,7 +55,9 @@ fn candidates(store: &Store, defs: &[T], index: &FxHashMap<Sym, u32>) -> Result<
         let [_, name, f] = store.items(d).ok_or("not a definition")? else { return Err("not a definition".into()) };
         let name = store.as_sym(*name).ok_or("definition name")?;
         let [_, params, body] = store.items(*f).ok_or("definition is not a fn")? else { return Err("definition is not a fn".into()) };
-        let params = store.items(*params).ok_or("fn params")?.iter().map(|&p| store.as_sym(p).ok_or("fn param")).collect::<Result<_, _>>()?;
+        // A variadic definition takes its arguments as a list: it prints as closures only.
+        let Some(items) = store.items(*params) else { continue };
+        let params = items.iter().map(|&p| store.as_sym(p).ok_or("fn param")).collect::<Result<_, _>>()?;
         cands.push(Candidate { name, params, body: *body });
         slots.push(index[&name]);
     }
@@ -123,7 +125,7 @@ fn declare_refs(module: &mut JITModule, func: &mut Function, ids: &FxHashMap<Sym
 /// does not fit a word).
 fn wire(slot: &mut Option<Func>, entry: EntryFn) {
     let Some(f) = slot.take() else { return };
-    let Func { params, captures, slots, body: fallback, label } = f;
+    let Func { params, variadic, captures, slots, body: fallback, label } = f;
     let label = if label.is_empty() { label } else { format!("[native] {label}") };
     let body: Node = Box::new(move |prog, st, base| {
         let mut out = 0u64;
@@ -131,5 +133,5 @@ fn wire(slot: &mut Option<Func>, entry: EntryFn) {
         let ok = unsafe { entry(st.stack[base..base + params].as_ptr().cast::<u64>(), &mut out) };
         if ok != 0 { Ok(Boxed::from_bits(out)) } else { fallback(prog, st, base) }
     });
-    *slot = Some(Func { params, captures, slots, body, label });
+    *slot = Some(Func { params, variadic, captures, slots, body, label });
 }
