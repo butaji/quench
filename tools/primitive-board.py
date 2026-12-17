@@ -335,6 +335,12 @@ def main():
         for variant in ("serial", "parallel"):
             fixtures[f"list_links_{variant}"] = FIXTURES / "list/links", [variant]
             fixtures[f"list_links_{variant}_wide"] = FIXTURES / "list/links", [variant, "wide"]
+            # Wasm has no named keys and repeats the same memory loads as a control.
+            for width in ("regular", "wide"):
+                suffix = "_wide" if width == "wide" else ""
+                fixtures[f"list_links_{variant}{suffix}_mixed"] = (
+                    FIXTURES / "list/links", [variant, width, "mixed"]
+                )
     if missing := set(names) - fixtures.keys():
         parser.error(f"unknown fixtures {missing}")
     image = BenchmarkImage(opts.quench)

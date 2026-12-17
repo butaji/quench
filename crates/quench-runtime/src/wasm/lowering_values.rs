@@ -221,6 +221,9 @@ impl Lowering<'_> {
         if self.path == Reachability::Dead {
             return Ok(());
         }
+        if let Some(value) = global.immutable_i32() {
+            return self.push_alias(Alias::I32(value));
+        }
         if let Some(binding) = self.global_register(global_index) {
             return self.global_register_access(binding, write);
         }
