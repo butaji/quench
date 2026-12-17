@@ -17,7 +17,8 @@ use path::Path;
 /// lookup instead reuses the input that initialized the field.
 pub(in crate::staged) enum CopyEffect {
     Child { pc: usize, consumer: usize, store: Store },
-    Operand { pc: usize, consumer: usize, site: Site, atom: Atom },
+    Operand { pc: usize, consumer: usize, lookup: Option<(Site, Atom)> },
+    Sibling(Store),
     Owner(Store),
     Write { pc: usize, site: Site },
     Payload { make: usize, input: Register },
@@ -34,7 +35,7 @@ impl CopyEffect {
         let site = views::single(stage, base)?;
         Store::own_literal(stage, site, atom)?;
         Store::private_field(stage, site, atom)?;
-        Some(Self::Operand { pc, consumer, site, atom })
+        Some(Self::Operand { pc, consumer, lookup: Some((site, atom)) })
     }
 }
 
@@ -267,6 +268,18 @@ impl Store {
         row: &Snapshot) -> Option<Self> {
         if init.op() != Op::SetField { return None }
         Self::prove(stage, pc, init, row)
+    }
+
+    /// An own integer assignment to another cell of the same private
+    /// record cannot change the published reference.
+    pub(in crate::staged) fn sibling(self, stage: &Abstract, pc: usize, ins: WideInstruction,
+        row: &Snapshot) -> Option<Self> {
+        let other = Self::child(stage, pc, ins, row)?;
+        if other.receiver != self.receiver || other.site != self.site || other.cell == self.cell
+            || !other.value.ty.is_int32() || stage.objects.links.contains_key(&other.site) { return None }
+        Self::own_literal(stage, other.site, other.dependency())?;
+        Self::private_field(stage, other.site, other.dependency())?;
+        Some(other)
     }
 
     fn prove(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot) -> Option<Self> {

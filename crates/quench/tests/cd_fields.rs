@@ -2403,3 +2403,34 @@ fn indexed_writes_around_publication_require_an_unobserved_element() {
         }
     }
 }
+
+#[test]
+fn capacity_carrier_requires_an_unobserved_sibling_assignment() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+
+    let source = include_str!("../../../quench-bench/primitives/cd/copy_factory_counter.lua");
+    for (assignment, retired) in [
+        ("v.last=17;", true),
+        ("v.last=n+2;", true),
+        ("v.last=17; print(v.last);", false),
+        ("v.storage=a;", false),
+        ("local function value() print(71); return 17 end v.last=value();", false),
+    ] {
+        let code = source.replace("v.last=17;", assignment);
+        let program = compiler::compile_chunk(code.as_bytes(), "counter.lua").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let mut stage = Abstract::bare_host(&LuaHost::new("counter.lua", Vec::new()), "_G");
+        let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+        let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+        let body = solved[0].as_ref().unwrap();
+        let copy = program.function(0).instructions().enumerate()
+            .filter(|(_, ins)| ins.op() == Op::SetIndex).nth(1).unwrap().0;
+        assert_eq!(matches!(body.before[copy].as_ref().unwrap().effect, Some(Effect::Virtual)),
+            retired, "{assignment}");
+    }
+}

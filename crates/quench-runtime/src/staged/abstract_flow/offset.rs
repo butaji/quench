@@ -28,6 +28,14 @@ impl IntegerArithmetic {
         Some(Self { op, left: range(op.left)?, right: range(op.right)? })
     }
 
+    /// A discarded computation must have no coercion, overflow or trap.
+    pub(super) fn checked_inputs(self) -> Option<[Option<Register>; 2]> {
+        let op = self.op;
+        if !op.operation.is_additive() { return None }
+        op.operation.apply(&mut Intervals, self.left, self.right)?;
+        Some([op.left.register_index(), op.right.register_index()])
+    }
+
     /// Translate both operands by -x only after excluding overflow in
     /// the original operation. The translated offset must fit too.
     fn offset(self, base: Register) -> Option<IntRange> {
