@@ -519,6 +519,28 @@ fn membership_order_requires_a_single_entry_and_no_earlier_write() {
         &root,
         [
             (
+                "before-both.js",
+                "const o={}; const n='x' in o ? 24 : 26; o.x=1; o.x=2; console.log(n);"
+                    .to_owned(),
+                ["26", "26"],
+                true,
+            ),
+            (
+                "between.js",
+                "const o={}; o.x=1; const n='x' in o ? 24 : 26; o.x=2; console.log(n);"
+                    .to_owned(),
+                ["24", "24"],
+                false,
+            ),
+            (
+                "other-body.js",
+                "const o={}; function g(){o.x=1;} if(process.argv[2])g();
+                 const n='x' in o ? 24 : 26; o.x=1; o.x=2; console.log(n);"
+                    .to_owned(),
+                ["26", "24"],
+                false,
+            ),
+            (
                 "earlier-alias.js",
                 "const o={}, a=o; if(process.argv[2]) a.x=1;
                  const n='x' in o ? 24 : 26; o.x=1; console.log(n);"
@@ -551,6 +573,18 @@ fn membership_order_requires_a_single_entry_and_no_earlier_write() {
                 false,
             ),
         ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn cache_publication_surrounds_child_initialization() {
+    check_scalar_images(
+        "cache-publish",
+        include_bytes!("../../../quench-bench/primitives/cd/cache_publish.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/cache_publish.lua"),
+        include_str!("../../../quench-bench/primitives/cd/cache_publish.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
     );
 }
 
