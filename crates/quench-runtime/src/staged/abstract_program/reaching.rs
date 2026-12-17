@@ -18,6 +18,7 @@ use path::Path;
 pub(in crate::staged) enum CopyEffect {
     Child { pc: usize, consumer: usize, store: Store },
     Owner(Store),
+    Write { pc: usize, site: Site },
     Payload { make: usize, input: Register },
     Bound { pc: usize, input: Register, atom: Atom },
 }
@@ -59,6 +60,9 @@ impl Forward {
         stage.plain_indexed_literal(site)?;
         let Effect::Element { base, write: Some(_), .. } = rows[write].as_ref()?.effect? else { return None };
         if views::single(stage, base)? != site { return None }
+        if reads.iter().any(|effect| matches!(effect, CopyEffect::Write { site: target, .. } if *target != site)) {
+            return None
+        }
         // Locate the actual definition in this activation. A callee's
         // allocation pc belongs to a different register file.
         let make = block.rev().find(|&pc| code[pc].written_registers().any(|r| r == receiver))?;
@@ -290,11 +294,26 @@ impl Store {
         }
     }
 
-    pub(super) fn indexed(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot) -> Option<Self> {
-        if !stage.closed() || stage.escaped() { return None }
-        let index = super::fresh::exact_int(row.slots[ins.register_c().index()])?.as_int()?;
-        let (site, Some(value)) = Self::element(stage, row, index)? else { return None };
+    /// Preserving a named field needs a plain integer store. Forwarding
+    /// that store into an indexed read additionally needs an exact key.
+    pub(in crate::staged) fn integer_write(stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<(Site, Slot)> {
+        if !stage.closed() || stage.escaped() || ins.op() != Op::SetIndex || ins.returns_from_frame() { return None }
+        let key = row.slots[ins.register_c().index()];
+        if !key.ty.is_int32() { return None }
+        let (site, value) = match row.effect? {
+            Effect::Element { base, write: Some(value), .. } => (views::single(stage, base)?, value),
+            _ => {
+                let (site, value) = Self::element(stage, row, super::fresh::exact_int(key)?.as_int()?)?;
+                (site, value?)
+            }
+        };
         stage.plain_indexed_literal(site)?;
+        value.ty.is_int32().then_some((site, value))
+    }
+
+    pub(super) fn indexed(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot) -> Option<Self> {
+        let (site, value) = Self::integer_write(stage, ins, row)?;
+        let index = super::fresh::exact_int(row.slots[ins.register_c().index()])?.as_int()?;
         super::fresh::exact_int(value)?;
         Some(Self { pc, site, cell: Cell::Indexed(index), receiver: ins.register_b(), value })
     }

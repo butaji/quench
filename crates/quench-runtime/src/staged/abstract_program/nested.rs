@@ -197,7 +197,7 @@ impl super::reaching::Forward {
                         }
                     }
                     if reads.iter().any(|r| matches!(r, CopyEffect::Owner(_))) && publication.is_none() { return None }
-                    super::payload::carry(stage, pair, body, at, site, *make, *input, write, publication)?;
+                    super::payload::carry(stage, pair, body, at, site, *make, *input, write, publication, &reads)?;
                     for &candidate in stage.sites(base.value) {
                         readers.retire_lookup(stage, candidate, atom, at);
                     }
@@ -219,6 +219,7 @@ impl super::reaching::Forward {
                             body.before[pc].as_mut()?.effect = Some(Effect::Virtual);
                         }
                         CopyEffect::Owner(store) => pending.push(store.into()),
+                        CopyEffect::Write { pc, site } => pending.push(PendingWrite { pc, site, atom: ELEMENTS }),
                         CopyEffect::Payload { .. } => {}
                         CopyEffect::Bound { pc, input, atom } => {
                             if let Some(Effect::Field { base, .. }) = body.before[pc].as_ref()?.effect {
