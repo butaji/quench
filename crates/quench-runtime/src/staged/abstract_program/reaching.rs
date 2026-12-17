@@ -21,16 +21,31 @@ pub(in crate::staged) enum Forward {
 }
 
 impl Forward {
-    /// An identity fill supplies the observed index itself. Reuse the
-    /// scalar retirement path, including its check for other observers.
-    pub(in crate::staged) fn filled(stage: &Abstract, read: WideInstruction, row: &Snapshot,
-        write: usize, store: &Snapshot, covered: std::ops::RangeInclusive<i64>) -> Option<Self> {
+    pub(in crate::staged) fn identity(stage: &Abstract, read: WideInstruction, row: &Snapshot,
+        write: usize, store: &Snapshot, counter: Register, destination: &Snapshot) -> Option<Self> {
+        let site = Self::private_cell(stage, row, store)?;
+        let Effect::Element { base, write: Some(_), .. } = destination.effect? else { return None };
+        let target = views::single(stage, base)?;
+        if target == site { return None }
+        stage.plain_indexed_literal(target)?;
+        let value = row.slots[counter.index()];
+        Some(Self::Indexed { site, write, dst: read.register_a(), value, effect: Some(Effect::Alias(counter)) })
+    }
+
+    fn private_cell(stage: &Abstract, row: &Snapshot, store: &Snapshot) -> Option<Site> {
         if !stage.closed() || stage.escaped() { return None }
         let Effect::Element { base, write: None, .. } = row.effect? else { return None };
         let site = views::single(stage, base)?;
         stage.plain_indexed_literal(site)?;
         let Effect::Element { base, write: Some(_), .. } = store.effect? else { return None };
-        if views::single(stage, base)? != site { return None }
+        (views::single(stage, base)? == site).then_some(site)
+    }
+
+    /// An identity fill supplies the observed index itself. Reuse the
+    /// scalar retirement path, including its check for other observers.
+    pub(in crate::staged) fn filled(stage: &Abstract, read: WideInstruction, row: &Snapshot,
+        write: usize, store: &Snapshot, covered: std::ops::RangeInclusive<i64>) -> Option<Self> {
+        let site = Self::private_cell(stage, row, store)?;
         let value = row.slots[read.operand_c().register_index()?.index()];
         let key = super::fresh::exact_int(value)?;
         if !covered.contains(&i64::from(key.as_int()?)) { return None }

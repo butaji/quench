@@ -163,8 +163,9 @@ impl Counter {
                     Scope::Result(base) if depth == base + 1 => (0, 0),
                     _ => return None,
                 },
-                // A store consumes its address and value. Replay it in place
-                // so both memory effects and bounds traps remain observable.
+                // Replay memory rows in order. A load replaces the address
+                // with its value, and its bounds trap precedes the store.
+                I32Load { .. } => (1, 1),
                 I32Store { .. } => (2, 0),
                 LocalGet { .. } | I32Const { .. } => (0, 1),
                 LocalSet { local_index } if *local_index != self.local => (1, 0),

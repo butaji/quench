@@ -170,6 +170,18 @@ fn final_index_survives_replacement_before_the_write() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn covered_fill_flows_through_a_second_buffer() {
+    check_scalar_images(
+        "copy-fill",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_fill.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_fill.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_fill.wat"),
+        &[(&[], "0", "1\n"), (&["run"], "1", "1\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn identity_fill_covers_first_index() {
     check_scalar_images(
         "first-fill",
@@ -277,6 +289,36 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
               if (t.n < 1073741824) r = 2 * t.n;
               console.log(r);";
     for (name, source, expected, required) in [
+        (
+            "copied-interior.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_fill.lua")
+                .replace("b[1]", "b[3]"),
+            ["3", "3"],
+            true,
+        ),
+        (
+            "short-producer.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_fill.js")
+                .replacen("i <= n", "i < n", 1)
+                .replace("b[1]", "b[3]"),
+            ["undefined", "3"],
+            false,
+        ),
+        (
+            "changed-producer.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_fill.lua")
+                .replace("i end", "i end; a[1] = 9;"),
+            ["9", "9"],
+            false,
+        ),
+        (
+            "short-consumer.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_fill.js")
+                .replace("i <= n; i++) b", "i <= 1; i++) b")
+                .replace("b[1]", "b[2]"),
+            ["undefined", "undefined"],
+            false,
+        ),
         (
             "uncovered-fill.lua",
             include_str!("../../../quench-bench/primitives/cd/first_fill.lua")

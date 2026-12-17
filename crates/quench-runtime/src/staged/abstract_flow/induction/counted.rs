@@ -225,22 +225,86 @@ impl Body<'_> {
     }
 }
 
+/// A closed interval of visits. The register witness relates two
+/// dynamic limits only while its value survives both loops.
+struct Sweep {
+    entry: usize,
+    head: usize,
+    write: usize,
+    counter: Register,
+    first: IntRange,
+    last: IntRange,
+    limit: Option<(Register, bool)>,
+}
+
 impl Visits<'_> {
-    /// Every path to the read must traverse a unit-stride loop with
-    /// exactly one store of the visible counter at its own index.
     #[cold]
     fn fill(&self, stage: &Abstract, pc: usize) -> Option<Forward> {
         use crate::bytecode::Op;
-        use crate::staged::meaning_facts::loaded_constant_index;
         let read = self.code[pc];
         if read.op() != Op::GetIndex { return None }
         let receiver = read.register_b();
-        let block = self.blocks.block_of[pc];
-        let exit = self.blocks.ranges[block].start;
+        let exit = self.blocks.ranges[self.blocks.block_of[pc]].start;
+        if exit == pc && self.code.get(pc + 1)?.op() == Op::SetIndex {
+            let dst = self.code[pc + 1].register_b();
+            for end in [pc + 3, pc + 4] {
+                if end < self.code.len() && let Some(pass) = self.sweep(end, dst)
+                    && pass.head == pc && pass.write == pc + 1 {
+                    return self.source(stage, &pass)
+                }
+            }
+        }
+        let pass = self.sweep(exit, receiver)?;
+        if pass.head != pass.write {
+            use crate::staged::abstract_frame::Effect;
+            if !matches!(self.before[pass.head].as_ref()?.effect, Some(Effect::Alias(r)) if r == pass.counter) {
+                self.source(stage, &pass)?;
+            }
+        }
+        for at in exit..pc {
+            if !Store::preserves(receiver, stage, self.code[at], self.before[at].as_ref()?) { return None }
+        }
+        Forward::filled(stage, read, self.before[pc].as_ref()?, pass.write, self.before[pass.write].as_ref()?,
+            pass.first.max..=pass.last.min)
+    }
+
+    /// A copy is itself an identity fill if each load observes the
+    /// corresponding counter written by its producer.
+    fn source(&self, stage: &Abstract, pass: &Sweep) -> Option<Forward> {
+        let read = self.code[pass.head];
+        let receiver = read.register_b();
+        let exit = self.blocks.ranges[self.blocks.block_of[pass.entry]].start;
+        let producer = self.sweep(exit, receiver)?;
+        if producer.head != producer.write || producer.first.max > pass.first.min { return None }
+        for at in exit..pass.entry {
+            if !Store::preserves(receiver, stage, self.code[at], self.before[at].as_ref()?) { return None }
+        }
+        if pass.last.max > producer.last.min {
+            let (limit, strict) = producer.limit?;
+            let (other, exclusive) = pass.limit?;
+            if limit != other || (strict && !exclusive)
+                || self.code[producer.entry..pass.head].iter()
+                    .flat_map(|ins| ins.written_registers()).any(|reg| reg == limit)
+            { return None }
+        }
+        Forward::identity(stage, read, self.before[pass.head].as_ref()?, producer.write,
+            self.before[producer.write].as_ref()?, pass.counter, self.before[pass.write].as_ref()?)
+    }
+
+    fn sweep(&self, exit: usize, receiver: Register) -> Option<Sweep> {
+        use crate::bytecode::Op;
+        use crate::staged::meaning_facts::loaded_constant_index;
+        let block = self.blocks.block_of[exit];
+        if self.blocks.ranges[block].start != exit { return None }
         let latch = exit.checked_sub(1)?;
-        let (entry, test, head, counter, first, last) = if let Some(step) = CountedLoop::decode(self.code[latch]) {
+        let counted = CountedLoop::decode(self.code[latch]);
+        let write = latch.checked_sub(if counted.is_some() { 1 } else { 2 })?;
+        let store = self.code[write];
+        if store.op() != Op::SetIndex || store.register_b() != receiver { return None }
+        let head = write.checked_sub(usize::from(store.register_a() != store.register_c()))?;
+        let load = self.code[head];
+        let (entry, test, counter, first, last, limit) = if let Some(step) = counted {
             let LoopPhase::Step { register } = step.phase else { return None };
-            let head = latch.checked_sub(1)?;
             let entry = head.checked_sub(COUNTED_ROWS)?;
             let prep = CountedLoop::decode(self.code[entry])?;
             let copy = self.code[head - 1];
@@ -253,9 +317,17 @@ impl Visits<'_> {
             let slots = &self.before[entry].as_ref()?.slots;
             let range = |r: Register| slots[r.index()].ty.int_range().filter(IntRange::fits_int32);
             if range(window.step())? != IntRange::singleton(1) { return None }
-            (entry, entry, head, register, range(window.counter())?, range(window.limit())?)
+            if head != write && [load.register_a(), load.register_b()].iter().any(|r| window.registers().contains(r)) {
+                return None
+            }
+            let limit = entry.checked_sub(2).and_then(|at| {
+                let ins = self.code[at];
+                (ins.op() == Op::Move && ins.register_a() == window.limit()
+                    && !self.code[at + 1].written_registers().any(|r| r == window.limit() || r == ins.register_b()))
+                    .then(|| (ins.register_b(), false))
+            });
+            (entry, entry, register, range(window.counter())?, range(window.limit())?, limit)
         } else {
-            let head = latch.checked_sub(2)?;
             let test = head.checked_sub(1)?;
             let entry = test.checked_sub(1)?;
             let guard = self.code[test];
@@ -264,7 +336,7 @@ impl Visits<'_> {
             { return None }
             let (counter, limit, strict) = crate::staged::induction::bound_operand(guard)?;
             let init = self.code[entry];
-            let update = super::update(&self.code[head + 1..exit], self.context, &|_| None)?;
+            let update = super::update(&self.code[write + 1..exit], self.context, &|_| None)?;
             if Some(counter) == limit.register_index() || init.defined_register()? != counter
                 || update.register != counter || update.step != 1 { return None }
             let seed = self.context.constant(loaded_constant_index(init)?)?.immediate()?.as_int()?;
@@ -274,11 +346,15 @@ impl Visits<'_> {
                 let index = usize::from(limit.constant_index()?);
                 IntRange::singleton(self.context.constant(index)?.immediate()?.as_int()?)
             };
-            (entry, test, head, counter, IntRange::singleton(seed), bound.subtract(IntRange::singleton(i32::from(strict)))?)
+            if head != write && Some(load.register_a()) == limit.register_index() { return None }
+            (entry, test, counter, IntRange::singleton(seed), bound.subtract(IntRange::singleton(i32::from(strict)))?,
+                limit.register_index().map(|r| (r, strict)))
         };
-        let store = self.code[head];
-        if receiver == counter || store.op() != Op::SetIndex || store.register_b() != receiver
-            || store.register_a() != counter || store.register_c() != counter || first.max > last.min
+        if head != write && (load.op() != Op::GetIndex || load.operand_c().register_index()? != counter
+            || load.register_a() != store.register_a() || load.register_b() == counter
+            || [receiver, counter, load.register_b()].contains(&load.register_a()))
+        { return None }
+        if receiver == counter || store.register_c() != counter || first.max > last.min
             || last.max >= i64::from(i32::MAX) { return None }
         self.single_entry(entry, if test == entry { head } else { test }, exit)?;
         for (from, targets) in self.blocks.targets.iter().enumerate() {
@@ -287,10 +363,7 @@ impl Visits<'_> {
                     || ![test, latch].contains(&(self.blocks.ranges[from].end - 1))) { return None }
             }
         }
-        for at in exit..pc {
-            if !Store::preserves(receiver, stage, self.code[at], self.before[at].as_ref()?) { return None }
-        }
-        Forward::filled(stage, read, self.before[pc].as_ref()?, head, self.before[head].as_ref()?, first.max..=last.min)
+        Some(Sweep { entry, head, write, counter, first, last, limit })
     }
 
     /// A counted visit is shared by an inline update and a direct method
