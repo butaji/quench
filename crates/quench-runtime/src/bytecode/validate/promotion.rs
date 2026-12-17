@@ -171,7 +171,8 @@ pub(super) fn instruction_uses_promoted_local(
     instruction: super::super::WideInstruction,
     function: &super::super::Function,
 ) -> bool {
-    instruction
-        .addressed_local_slots()
-        .any(|slot| function.promoted_register(slot).is_some())
+    !function.local_registers.is_empty()
+        && instruction
+            .addressed_local_slots()
+            .any(|slot| function.promoted_register(slot).is_some())
 }
