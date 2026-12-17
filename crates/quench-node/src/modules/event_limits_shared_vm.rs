@@ -5,7 +5,7 @@ use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData,
     install_members,
 };
-use crate::modules::js::{get, is_nullish, node_state, set};
+use crate::modules::js::{get, is_nullish, set};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure_built};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -49,38 +49,6 @@ fn validate(context: &mut NativeContext<'_>, value: RootId, name: &str) -> Resul
     Ok(())
 }
 
-pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
-    let state = node_state(context);
-    let data = state
-        .borrow()
-        .apis
-        .event_targets_api
-        .ok_or_else(|| RootedError::host("event listener configuration missing"))?;
-    let global = context.global_root()?;
-    let emitter = get(context, global, "__nodeEventEmitter")?;
-    let prototype = get(context, emitter, "prototype")?;
-    define_max_listener_methods(context, data, emitter, prototype)?;
-    define_default_max_listeners(context, data, emitter)?;
-    let limits = [
-        get(context, data, "maxKey")?,
-        get(context, data, "warnedKey")?,
-    ];
-    install_members(
-        context,
-        emitter,
-        &[
-            Member::Data(Key::Name("kMaxEventTargetListeners"), DataValue::Capture(0)),
-            Member::Data(
-                Key::Name("kMaxEventTargetListenersWarned"),
-                DataValue::Capture(1),
-            ),
-        ],
-        Attrs::of(&[]),
-        &limits,
-    )?;
-    Ok(())
-}
-
 /// The prototype's `getMaxListeners` and `setMaxListeners`, reading the shared limit.
 const PROTOTYPE_MAX_LISTENER_METHODS: [Member; 2] = [
     Member::Method(Method::named(
@@ -112,12 +80,11 @@ const EMITTER_MAX_LISTENER_METHODS: [Member; 2] = [
     ),
 ];
 
-/// Defines `getMaxListeners` and `setMaxListeners` on the EventEmitter prototype and on the
-/// emitter constructor. Node's `EventEmitter.setMaxListeners` is an anonymous function assignment.
-fn define_max_listener_methods(
+/// Defines `getMaxListeners` and `setMaxListeners` on the EventEmitter prototype, reading the
+/// shared limit (the prototype group's initializer).
+pub(crate) fn define_prototype_max_listeners(
     context: &mut NativeContext<'_>,
     data: RootId,
-    emitter: RootId,
     prototype: RootId,
 ) -> Result<(), RootedError> {
     install_members(
@@ -126,13 +93,40 @@ fn define_max_listener_methods(
         &PROTOTYPE_MAX_LISTENER_METHODS,
         Attrs::ENUMERABLE,
         &[data],
-    )?;
+    )
+}
+
+/// Defines the emitter constructor's limit members (the statics group's initializer): its
+/// `getMaxListeners` and `setMaxListeners`, `defaultMaxListeners`, and the shared limit keys.
+pub(crate) fn define_emitter_limits(
+    context: &mut NativeContext<'_>,
+    data: RootId,
+    emitter: RootId,
+) -> Result<(), RootedError> {
     install_members(
         context,
         emitter,
         &EMITTER_MAX_LISTENER_METHODS,
         Attrs::ENUMERABLE,
         &[data],
+    )?;
+    define_default_max_listeners(context, data, emitter)?;
+    let limits = [
+        get(context, data, "maxKey")?,
+        get(context, data, "warnedKey")?,
+    ];
+    install_members(
+        context,
+        emitter,
+        &[
+            Member::Data(Key::Name("kMaxEventTargetListeners"), DataValue::Capture(0)),
+            Member::Data(
+                Key::Name("kMaxEventTargetListenersWarned"),
+                DataValue::Capture(1),
+            ),
+        ],
+        Attrs::of(&[]),
+        &limits,
     )
 }
 

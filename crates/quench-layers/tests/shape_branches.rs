@@ -237,3 +237,33 @@ fn one_store_site_observes_changed_descriptors_and_extensibility_after_restore()
     "#;
     restore_and_run(source, "checked-store.js");
 }
+
+#[test]
+fn restored_single_child_splits_by_attributes_and_key() {
+    restore_and_run(
+        r#"
+        (function() {
+            function make(key, enumerable, value) {
+                const o = {};
+                o.uniquePrefix = 1;
+                Object.defineProperty(o, key, {value, enumerable, configurable: true});
+                return o;
+            }
+            if (!globalThis.first) {
+                globalThis.first = make("left", true, 7);
+                return;
+            }
+            const hidden = make("left", false, 8);
+            const right = make("right", true, 9);
+            const again = make("left", true, 10);
+            if (first.left !== 7 || hidden.left !== 8 || right.right !== 9 ||
+                again.left !== 10 || "left" in right || "right" in first)
+                throw Error("wrong branch");
+            if (Object.keys(hidden).join() !== "uniquePrefix" ||
+                Object.keys(again).join() !== "uniquePrefix,left")
+                throw Error("wrong attributes");
+        })();
+        "#,
+        "first-split.js",
+    );
+}

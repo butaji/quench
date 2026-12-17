@@ -30,13 +30,13 @@ pub(super) struct ShapeTransitionIndex {
 /// does not edit the branch table. Only publishing another transition can move its slots.
 pub(super) struct VacantTransition {
     parent: ShapeId,
-    destination: Destination,
+    branch: Option<Branch>,
 }
 
-enum Destination {
-    First,
+/// Only a parent with an existing child needs a hash or a table position.
+enum Branch {
     Split { hash: u64 },
-    Branch { hash: u64, at: usize },
+    Extend { hash: u64, at: usize },
 }
 
 /// Upper bound on string atoms introduced by any chain. Atom zero is
@@ -122,7 +122,7 @@ impl ShapeTransitionIndex {
 
     /// Both ordinary growth and compaction publish through the same probe. Private
     /// transitions have no key and never acquire a place in the shared index.
-    #[inline]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn entry(
         &self,
         shapes: &[Shape],
@@ -132,9 +132,7 @@ impl ShapeTransitionIndex {
         let Some(key) = transition.cache_key() else {
             return Err(None);
         };
-        self.probe(shapes, parent, key).map_err(|destination| {
-            Some(VacantTransition { parent, destination })
-        })
+        self.probe(shapes, parent, key).map_err(Some)
     }
 
     #[inline]
@@ -147,32 +145,44 @@ impl ShapeTransitionIndex {
         self.probe(shapes, parent, key).ok()
     }
 
-    #[inline]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn probe(
         &self,
         shapes: &[Shape],
         parent: ShapeId,
         key: ShapeTransitionKey,
-    ) -> Result<ShapeId, Destination> {
-        let entry = &shapes[parent.index()];
-        let last = entry.last_child.get();
+    ) -> Result<ShapeId, VacantTransition> {
+        let last = shapes[parent.index()].last_child.get();
         if last == NO_LAST_CHILD {
-            return Err(Destination::First);
+            return Err(VacantTransition { parent, branch: None });
         }
-        let last = ShapeId::from_raw(last);
+        self.probe_child(shapes, parent, ShapeId::from_raw(last), key)
+    }
+
+    /// Keep the key local to the caller until there is a child to compare it with.
+    #[inline(never)]
+    fn probe_child(
+        &self,
+        shapes: &[Shape],
+        parent: ShapeId,
+        last: ShapeId,
+        key: ShapeTransitionKey,
+    ) -> Result<ShapeId, VacantTransition> {
+        let entry = &shapes[parent.index()];
+        let missed = |branch| Err(VacantTransition { parent, branch: Some(branch) });
         if is_transition(shapes, last, parent, key) {
             return Ok(last);
         }
         let hash = hash(parent, key);
         if entry.facts.children() == 1 {
-            return Err(Destination::Split { hash });
+            return missed(Branch::Split { hash });
         }
         let mask = self.slots.len() - 1;
         let mut at = home(hash, mask);
         loop {
             let slot = self.slots[at];
             if slot == EMPTY {
-                return Err(Destination::Branch { hash, at });
+                return missed(Branch::Extend { hash, at });
             }
             let child = ShapeId::from_raw(slot as u32);
             if (slot ^ hash) >> HASH_HIGH_SHIFT == 0 && is_transition(shapes, child, parent, key) {
@@ -183,27 +193,42 @@ impl ShapeTransitionIndex {
         }
     }
 
+    #[inline]
     pub(super) fn insert(
         &mut self,
         shapes: &mut [Shape],
         vacant: VacantTransition,
         child: ShapeId,
     ) {
-        let parent = vacant.parent;
-        let entry = &mut shapes[parent.index()];
+        let entry = &mut shapes[vacant.parent.index()];
         let previous = entry.last_child.replace(child.raw());
-        match vacant.destination {
-            Destination::First => entry.facts = entry.facts.with_children(1),
-            Destination::Split { hash: child_hash } => {
+        let Some(branch) = vacant.branch else {
+            entry.facts = entry.facts.with_children(1);
+            return;
+        };
+        self.insert_branch(shapes, vacant.parent, ShapeId::from_raw(previous), child, branch);
+    }
+
+    #[inline(never)]
+    fn insert_branch(
+        &mut self,
+        shapes: &mut [Shape],
+        parent: ShapeId,
+        previous: ShapeId,
+        child: ShapeId,
+        branch: Branch,
+    ) {
+        match branch {
+            Branch::Split { hash: child_hash } => {
+                let entry = &mut shapes[parent.index()];
                 entry.facts = entry.facts.with_children(ShapeFacts::CHILDREN_MANY);
-                let previous = ShapeId::from_raw(previous);
                 let first = origin(shapes, &shapes[previous.index()]);
                 let key = first.transition.cache_key().expect("shared transition");
                 self.reserve(2);
                 self.place(slot_of(hash(parent, key), previous));
                 self.place(slot_of(child_hash, child));
             }
-            Destination::Branch { hash, at } => {
+            Branch::Extend { hash, at } => {
                 let word = slot_of(hash, child);
                 if self.reserve(1) {
                     self.place(word);

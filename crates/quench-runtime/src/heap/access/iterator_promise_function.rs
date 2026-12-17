@@ -139,7 +139,7 @@ impl Heap {
                 && record.ascii()
                 && (text.len as usize) >= super::super::string_arena::ROPE_SHARED_LEAF_MIN_BYTES
             {
-                let shared = self.string_arenas.shared_ascii_leaf(text);
+                let shared = self.string_arenas.ascii_leaf(text);
                 return crate::vm::wtf16::JsString::from_shared_text(&shared);
             }
         }

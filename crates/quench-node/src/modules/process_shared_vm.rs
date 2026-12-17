@@ -100,14 +100,35 @@ fn install_exit_and_streams(
 ) -> Result<(), RootedError> {
     super::process_fatal_exception_route::install(context, process)?;
     super::report_configuration_shared_vm::install(context, process)?;
-    let stdout = create_stream(context, STDOUT_FD)?;
-    install(context, process, "stdout", stdout)?;
     crate::modules::process_stdin_shared_vm::install(context, process)?;
-    let stderr = create_stream(context, STDERR_FD)?;
-    install(context, process, "stderr", stderr)?;
-    let event_count = context.number(0.0);
-    install(context, process, "_eventsCount", event_count)?;
+    let initializer = context.host_function(operation!("processStandardStreamsInitialize"))?;
+    context.define_lazy_data_properties_rooted(process, &["stdout", "stderr"], true, initializer)?;
+    context.release_root(initializer);
     Ok(())
+}
+
+/// The initializer of the `process.stdout` and `process.stderr` group (`install_exit_and_streams`):
+/// both Node streams, of the EventEmitter prototype, are built on the first read of either.
+pub(crate) fn initialize_standard_streams(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let process = args
+        .first()
+        .copied()
+        .ok_or_else(|| RootedError::host("standard streams initializer has no process"))?;
+    let global = context.global_root()?;
+    let key = context.string_rooted("__nodeEventEmitter");
+    let emitter = context.get_property_rooted(global, key)?;
+    let key = context.string_rooted("prototype");
+    let prototype = context.get_property_rooted(emitter, key)?;
+    for (name, fd) in [("stdout", STDOUT_FD), ("stderr", STDERR_FD)] {
+        let stream = create_stream(context, fd)?;
+        context.set_prototype_rooted(stream, prototype)?;
+        install(context, process, name, stream)?;
+    }
+    Ok(context.undefined())
 }
 
 /// The `process` members hello world does not read: defined by `process_lazy::initialize` on the

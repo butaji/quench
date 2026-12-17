@@ -317,7 +317,7 @@ impl Vm {
         }
         let Some(last) = ranges.last() else {
             return Some(Ok(
-                build.unchanged(this, self.heap.string(this)?.units().len())
+                build.unchanged(this, self.heap.string_units(this)?.len())
             ));
         };
         let input = self.heap.string(this)?;

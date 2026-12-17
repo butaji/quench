@@ -26,8 +26,8 @@ impl Vm {
         match native {
             Native::NumberParseFloat => {
                 let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-                if let Some(string) = self.heap.string(value) {
-                    return Ok(Value::number(string.read_units(number::parse_float_units)));
+                if let Some(units) = self.heap.string_units(value) {
+                    return Ok(Value::number(number::parse_float_units(units)));
                 }
                 let text = self.to_string(p, value)?;
                 Ok(Value::number(number::parse_float(&text)))

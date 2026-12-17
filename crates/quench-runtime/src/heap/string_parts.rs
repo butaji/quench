@@ -52,6 +52,21 @@ impl Heap {
         self.string_arenas.text(text)
     }
 
+    /// The units of record `record_id` where they are already flat; `None` for a rope or parts
+    /// record, which a reader that only measures (`Heap::memory_composition`) must not write out.
+    ///
+    /// # Safety
+    /// As `record_units`.
+    pub(crate) unsafe fn existing_record_units(&self, record_id: u32) -> Option<Units<'_>> {
+        if let Some(local) = super::small_strings::small_string_local(record_id) {
+            // SAFETY: the caller's contract.
+            return Some(unsafe { self.small_string_text(local) }.units());
+        }
+        // SAFETY: the caller's contract.
+        let record = unsafe { self.string_records.get_live(record_id) };
+        (!record.is_parts() && !record.is_rope()).then(|| self.string_arenas.text(record.text()))
+    }
+
     /// `alloc_string` of the string of `parts` (`Vm::parts_string`): its record, which holds
     /// the parts until a read writes them out.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -353,7 +368,7 @@ impl Heap {
         }
         let text = record.text();
         if (text.len as usize) >= super::string_arena::ROPE_SHARED_LEAF_MIN_BYTES {
-            let shared = self.string_arenas.shared_ascii_leaf(text);
+            let shared = self.string_arenas.ascii_leaf(text);
             return Some(JsString::from_shared_text(&shared));
         }
         let Units::Ascii(bytes) = self.string_arenas.text(text) else {

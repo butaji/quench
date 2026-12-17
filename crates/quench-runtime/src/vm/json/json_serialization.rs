@@ -111,12 +111,9 @@ impl Vm {
             };
             return Ok(" ".repeat(count));
         }
-        if let Some(text) = self.heap.string(value) {
+        if let Some(units) = self.heap.string_units(value) {
             return Ok(String::from_utf16_lossy(
-                &text
-                    .units()
-                    .slice(0..text.units().len().min(MAX_GAP_UNITS))
-                    .wide(),
+                &units.slice(0..units.len().min(MAX_GAP_UNITS)).wide(),
             ));
         }
         Ok(String::new())

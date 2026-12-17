@@ -11,7 +11,7 @@ impl Vm {
         read: impl FnOnce(crate::vm::wtf16::Units<'_>) -> R,
     ) -> Result<Option<R>, JsError> {
         let value = self.embedding_value(root)?;
-        Ok(self.heap.string(value).map(|text| read(text.units())))
+        Ok(self.heap.string_units(value).map(read))
     }
 
     pub(crate) fn embedding_string_text(&self, root: RootId) -> Result<Option<String>, JsError> {

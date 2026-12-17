@@ -128,8 +128,8 @@ impl Vm {
             put_number(output, number);
             return true;
         }
-        if let Some(text) = self.heap.string(value) {
-            put_string(output, text.units());
+        if let Some(units) = self.heap.string_units(value) {
+            put_string(output, units);
             return true;
         }
         false
@@ -161,9 +161,9 @@ impl Vm {
                     put_tag(output, tag::BIGINT_OBJECT);
                     put_bigint_contents(output, &value.to_num());
                 }
-                _ if let Some(text) = self.heap.string(inner) => {
+                _ if let Some(units) = self.heap.string_units(inner) => {
                     put_tag(output, tag::STRING_OBJECT);
-                    put_string(output, text.units());
+                    put_string(output, units);
                 }
                 _ => return Err(self.uncloneable_with(program, hooks, wrapper)),
             }

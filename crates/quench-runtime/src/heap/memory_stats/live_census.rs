@@ -7,7 +7,7 @@ use crate::heap::{
     ArrayObject, EnvironmentRecord, FreeSlotBitmap, Object, Slot, SparseElements, SymbolData,
 };
 use crate::value_vec::INLINE_PROPERTY_COUNT;
-use crate::vm::wtf16::JsString;
+use crate::vm::wtf16::Units;
 use std::collections::{BTreeMap, HashSet};
 
 impl HeapMemoryComposition {
@@ -99,7 +99,10 @@ impl LiveCensus {
         let object_record = heap.object_record(identity);
         let cell = heap.get(identity);
         let array = heap.array(identity);
-        let string = heap.string(identity);
+        // SAFETY: string Values come only from `alloc_string` and stay live while reachable.
+        let string = identity
+            .direct_string_index()
+            .and_then(|record| unsafe { heap.existing_record_units(record) });
         self.count_environment(heap, identity);
         self.composition.direct_records += usize::from(names_direct_record(&flags));
         let kind = heap.live_cell_kind(identity, cell);
@@ -113,8 +116,8 @@ impl LiveCensus {
             self.count_object_header(heap, object);
         }
         let payload =
-            live_payload_bytes(heap, identity, &flags, object_record, array, cell, string.as_ref());
-        self.count_storage(heap, payload, string.as_ref(), array, cell);
+            live_payload_bytes(heap, identity, &flags, object_record, array, cell, string);
+        self.count_storage(heap, payload, string, array, cell);
     }
 
     fn count_environment(&mut self, heap: &Heap, identity: Value) {
@@ -161,12 +164,12 @@ impl LiveCensus {
         &mut self,
         heap: &Heap,
         payload: usize,
-        string: Option<&JsString>,
+        string: Option<Units<'_>>,
         array: Option<&ArrayObject>,
         cell: Option<&Cell>,
     ) {
-        if let Some(value) = string {
-            self.count_string_storage(value, payload);
+        if let Some(units) = string {
+            self.count_string_storage(units);
         } else if let Some(array) = array {
             self.count_array_storage(heap, array, payload);
         } else if let Some(Cell::ArrayBuffer { bytes, .. }) = cell {
@@ -180,18 +183,11 @@ impl LiveCensus {
         }
     }
 
-    fn count_string_storage(&mut self, value: &JsString, payload: usize) {
-        self.composition.other_cell_payload_bytes +=
-            payload.saturating_sub(value.existing_capacity());
-        let (units, host) = value.memory_parts();
-        // Inline text (`Short`) owns no buffer of its own.
-        if units.1 > 0 && self.string_identities.insert(units.0 as *const ()) {
-            self.count_string_buffer(units.1);
-        }
-        if let Some(host) = host
-            && self.string_identities.insert(host.0 as *const ())
-        {
-            self.count_string_buffer(host.1);
+    /// Charges the arena run a string's units are read from in place, once per run.
+    fn count_string_storage(&mut self, units: Units<'_>) {
+        let (start, bytes) = units_run(units);
+        if bytes > 0 && self.string_identities.insert(start) {
+            self.count_string_buffer(bytes);
         }
     }
 
@@ -274,7 +270,7 @@ fn live_payload_bytes(
     object_record: Option<&Object>,
     array: Option<&ArrayObject>,
     cell: Option<&Cell>,
-    string: Option<&JsString>,
+    string: Option<Units<'_>>,
 ) -> usize {
     if flags.object {
         object_record.map_or(0, |object| object.allocated_extra_bytes(heap.extras_arena()))
@@ -285,8 +281,8 @@ fn live_payload_bytes(
                 .map_or(0, |elements| elements.capacity(heap.element_arena()) * size_of::<Value>())
     } else if let Some(bytes) = record_payload_bytes(heap, identity, flags) {
         bytes
-    } else if let Some(string) = string {
-        string.existing_capacity()
+    } else if let Some(units) = string {
+        units_run(units).1
     } else {
         cell.map_or(0, |cell| Heap::cell_payload_bytes(cell, &heap.extras_arena, &heap.promise_rare))
     }
@@ -358,4 +354,12 @@ fn set_property_and_sidecar_bytes(heap: &Heap, composition: &mut HeapMemoryCompo
     composition.property_arena_metadata_bytes = metadata_bytes;
     composition.property_arena_used_values = used_values;
     composition.property_arena_capacity_values = capacity_values;
+}
+
+/// The start and byte length of the arena run `units` are read from.
+fn units_run(units: Units<'_>) -> (*const (), usize) {
+    match units {
+        Units::Ascii(bytes) | Units::Latin1(bytes) => (bytes.as_ptr().cast(), bytes.len()),
+        Units::Wide(wide) => (wide.as_ptr().cast(), size_of_val(wide)),
+    }
 }

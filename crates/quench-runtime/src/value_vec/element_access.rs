@@ -101,6 +101,22 @@ impl ValueArena {
         };
     }
 
+    /// The first `count` values of `vector` as one slice of the arena, when its values form a
+    /// flat run; `None` for inline, narrow, or dictionary storage, or a vector shorter than `count`.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(crate) fn flat_values(&self, vector: ValueVec, count: usize) -> Option<&[Value]> {
+        if vector.has_inline_property_storage() || vector.is_dictionary() || vector.is_narrow() {
+            return None;
+        }
+        if count == 0 {
+            return Some(&[]);
+        }
+        if count > self.len(vector) {
+            return None;
+        }
+        self.values.get(vector.start()..vector.start() + count)
+    }
+
     /// The values of the narrow vector `vector`, decoded: what a store that widens it copies.
     pub(crate) fn narrow_values(&self, vector: ValueVec) -> Vec<Value> {
         // SAFETY: each index is one of the live vector's values.

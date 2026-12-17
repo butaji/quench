@@ -10,9 +10,9 @@ impl Vm {
     /// whose `===` test holds.
     #[inline]
     pub fn string_case_index(&self, value: Value, cases: &[Value]) -> u32 {
-        let position = self.heap.string(value).and_then(|text| {
+        let position = self.heap.string_units(value).and_then(|units| {
             cases.iter().position(|case| {
-                *case == value || self.heap.string(*case).is_some_and(|case| case == text)
+                *case == value || self.heap.string_units(*case).is_some_and(|case| case == units)
             })
         });
         position.unwrap_or(cases.len()) as u32

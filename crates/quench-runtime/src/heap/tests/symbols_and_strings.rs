@@ -59,7 +59,7 @@ fn a_rope_flattened_and_freed_between_collections_leaves_the_payload_ledger_bala
         }
     });
     assert_eq!(is_rope, Some(true));
-    assert_eq!(heap.string(value).unwrap().units().len(), 2048);
+    assert_eq!(heap.string_units(value).unwrap().len(), 2048);
     drop(rope);
     // The freed rope releases the units it flattened, which the ledger now holds.
     collect_minor(&mut heap, [kept]);
@@ -91,11 +91,11 @@ fn reading_a_rope_keeps_its_intermediate_strings_lazy_and_independently_live() {
         let child = Value::direct_string(left);
         let expected = format!("{first}{last}");
         let full: Vec<_> = expected.repeat(2).encode_utf16().collect();
-        assert_eq!(heap.string(value).unwrap().units().to_vec(), full);
+        assert_eq!(heap.string_units(value).unwrap().to_vec(), full);
         assert!(halves(&heap, root).is_none());
         assert!(halves(&heap, left).is_some() && halves(&heap, right).is_some());
         collect_minor(&mut heap, [child]);
-        let actual = heap.string(child).unwrap().units().to_vec();
+        let actual = heap.string_units(child).unwrap().to_vec();
         assert_eq!(actual, expected.encode_utf16().collect::<Vec<_>>());
     }
 }

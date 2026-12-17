@@ -12,6 +12,11 @@ pub(crate) fn emit(
 ) -> Result<RootId, RootedError> {
     let error = error_event_name(context)?;
     if !context.strict_equal_rooted(event, error)? {
+        // Events still pending on a target were never listened to, so emitting one of them
+        // reaches no listener, and the target's events need not be built for it.
+        if context.is_pending_lazy_data_property_rooted(target, "_events")? {
+            return Ok(context.boolean(false));
+        }
         let events = get(context, target, "_events")?;
         if is_undefined(context, events) {
             return Ok(context.boolean(false));

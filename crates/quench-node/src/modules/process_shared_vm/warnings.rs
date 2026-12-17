@@ -195,11 +195,6 @@ pub(crate) fn initialize_warning_policy(
         "processEmitWarningInitialize",
     ))?;
     context.define_lazy_data_properties_rooted(process, &["emitWarning"], true, initializer)?;
-    // The bootstrap reads the environment before any script can change `process.env`.
-    let disabled = environment_is(context, "NODE_NO_WARNINGS", |value| value == "1");
-    if options.enabled("--warnings") && !disabled {
-        install_warning_listener(context, process)?;
-    }
     if options.enabled("--permission") || options.enabled("--permission-audit") {
         emit_permission_warnings(context, process, &options)?;
     }
@@ -239,7 +234,16 @@ fn apply_warning_flag_defaults(
 /// Node's own listener, registered as `process.on` would (`_events.warning`, one
 /// more event type) but made on the first read of that entry: by an emitted
 /// warning or a look at the listeners. Most runs never warn.
-fn install_warning_listener(
+/// Whether the process's warning listener is installed when `process`'s events are built: the
+/// `--warnings` flag is on and `NODE_NO_WARNINGS` is not `1`. The bootstrap reads the
+/// environment here, before any script can change `process.env`.
+pub(crate) fn warning_listener_wanted(context: &mut NativeContext<'_>) -> bool {
+    let warnings = node_state(context).borrow().config.cli.enabled("--warnings");
+    warnings && !environment_is(context, "NODE_NO_WARNINGS", |value| value == "1")
+}
+
+/// Adds the `warning` listener to `process`'s events, which must already be built.
+pub(crate) fn install_warning_listener(
     context: &mut NativeContext<'_>,
     process: RootId,
 ) -> Result<(), RootedError> {
