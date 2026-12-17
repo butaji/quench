@@ -206,7 +206,20 @@
 ; ---- primitives: pure with static arguments fold; type tests fold on known types --------
 (define pe-prim (fn (name args blk)
   (let ((shaped (pe-list-op name args)))
-    (if (not (nil? shaped)) (first shaped) (pe-prim-row name args blk)))))
+    (if (not (nil? shaped)) (first shaped)
+      (let ((sized (pe-sized-cell name args blk)))
+        (if (not (nil? sized)) (first sized) (pe-prim-row name args blk)))))))
+
+; A cell of static size knows its length: the value of alloc carries it as a fourth item,
+; (d x ty n), and cell-len of it folds. The length is a fact of the cell, not of its name, so
+; the value keeps it wherever it goes; a residual function's parameter does not (pe-rebuild).
+(define pe-sized-cell (fn (name args blk)
+  (if (and (eq name 'alloc) (pe-static-int? (first args)))
+    (list (pe-with-len (pe-prim-row name args blk) (pe-value (first args))))
+  (if (and (eq name 'cell-len) (and (pe-dynamic? (first args)) (eq (len (first args)) 4)))
+    (list (pe-s (item (first args) 3)))
+  ()))))
+(define pe-with-len (fn (pv n) (if (pe-dynamic? pv) (append1 pv n) pv)))
 
 ; List rows on partially static lists: building one keeps its items; reading a static
 ; position, the length, a static slice or a concatenation of known lists folds.

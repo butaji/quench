@@ -66,3 +66,9 @@
   '(reset (+ 1 (shift k ((fn (lp) (lp lp 0)) (fn (lp i) (if (< i (load c 0)) (lp lp (+ i 1)) i))))))))
 (pe-law 'loop-escape-law pe-loop-escape)
 (check 'loop-escape-no-resumed-shift (pe-resumed-shift? (pe-program pe-loop-escape)) false)
+
+; A cell of static size knows its length: cell-len of it folds in the residual.
+(define pe-sized (list 'let (list (list 'c '(alloc 8)))
+  '(do (store! c 7 3) (+ (cell-len c) (load c 7)))))
+(pe-law 'sized-cell-law pe-sized)
+(check 'sized-cell-len-folds (pe-mentions? (pe-program pe-sized) 'cell-len) false)
