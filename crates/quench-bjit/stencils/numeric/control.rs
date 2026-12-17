@@ -4,15 +4,11 @@ use super::*;
 use crate::staged::back_edge;
 
 impl<V: crate::places::View> Places<V> {
-    /// Continue while no interrupt is pending: the staged `gated_poll` row over the process-wide attention
-    /// byte (hole 3, an absolute word the planner patches with `execution_interrupt::attention_address`)
-    /// and the run's own byte (the context's pointer at hole 0). The frame's `safepoint` answers it for
-    /// the staged safepoint row.
+    /// Hole 0 binds the call context's interrupt slot.
     #[inline(always)]
     pub(crate) fn poll_interrupt(&self) -> Option<()> {
-        crate::staged::poll::gated_poll(
+        crate::staged::poll::context_poll(
             &mut Concrete::<crate::staged::Arenas>::from_hole(0),
-            hole64::<HOLE_FOURTH>(),
             (self.s.ctx + hole::<0>()) as u64,
             (),
         )

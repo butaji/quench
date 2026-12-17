@@ -10,33 +10,15 @@ use super::region::Region;
 /// leaves at `miss` where it is set. Any work after an interrupted edge belongs on the `miss` path.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn back_edge_poll<S: Stage>(stage: &mut S, attention: S::Word, miss: S::Miss) -> Option<()> {
-    let requested = stage.load_u8(Region::Dispatch.mutable(), attention, 0);
+    let requested = stage.load_attention(attention);
     let clear = stage.eq_imm(requested, 0u64);
     stage.guard(clear, miss)
 }
 
-/// The poll gated by the process-wide attention byte at `process`: that byte is set whenever any
-/// run's flag is, so where it reads clear no run is interrupted and the row continues. Where it is
-/// set, the run's own flag (the pointer at `flag_slot`, the call context's word) decides through
-/// `back_edge_poll`. The gate is a branch, so the common clear path makes one load.
+/// The activation binds its flag once. Resolve that binding at the
+/// safepoint so nested runs and resumed frames poll their own owner.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub fn gated_poll<S: Stage>(
-    stage: &mut S,
-    process: S::Word,
-    flag_slot: S::Word,
-    miss: S::Miss,
-) -> Option<()> {
-    let any = stage.load_u8(Region::Dispatch.mutable(), process, 0);
-    let quiet = stage.eq_imm(any, 0u64);
-    let zero = stage.constant(0);
-    stage
-        .choose_leaving(
-            quiet,
-            #[inline(always)] |_| Some(zero),
-            #[inline(always)] |stage| {
-                let flag = stage.load_u64(Region::Dispatch.mutable(), flag_slot, 0);
-                back_edge_poll(stage, flag, miss).map(|()| zero)
-            },
-        )
-        .map(drop)
+pub fn context_poll<S: Stage>(stage: &mut S, flag_slot: S::Word, miss: S::Miss) -> Option<()> {
+    let flag = stage.load_u64(Region::Dispatch.mutable(), flag_slot, 0);
+    back_edge_poll(stage, flag, miss)
 }
