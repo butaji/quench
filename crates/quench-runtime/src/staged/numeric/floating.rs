@@ -2,7 +2,7 @@
 //! floating word, or the result of an earlier row. Mapping resolves
 //! those references without changing the operation or operand order.
 use super::{NumberArithmetic, NumericStage};
-use crate::staged::{Float64, math::FloatUnary, steps::Row};
+use crate::staged::{Float64, math::FloatUnary, row::Row};
 
 #[derive(Clone, Copy)]
 pub(in crate::staged) enum Floating<T> {

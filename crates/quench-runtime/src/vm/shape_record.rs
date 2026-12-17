@@ -142,57 +142,43 @@ impl ShapeFacts {
     /// is a fact of its layout. Bit 12, between the child count and the dictionary trigger.
     pub(in crate::vm) const METATABLE: u16 = 1 << 12;
 
+    /// Match the transition once. Only a new property can introduce a
+    /// non-string key, and only a descriptor can name table accessors.
     pub(in crate::vm) fn extended_by(self, transition: ShapeTransition) -> Self {
-        Self(self.0 | Self::slot_facts(transition) | Self::function_facts(transition))
-    }
-
-    /// The facts a transition introduces about the chain's slots: their values, attributes and
-    /// accessors, and deletions.
-    pub(in crate::vm) fn slot_facts(transition: ShapeTransition) -> u16 {
-        let attributes = match transition {
-            ShapeTransition::Add { attributes, .. } => Some(attributes.shape()),
-            ShapeTransition::Descriptor { attributes, .. } => Some(attributes),
-            _ => None,
+        use ShapeTransition::*;
+        let added = match transition {
+            Add { key, attributes, .. } => attributes.facts().0 | Self::key_facts(key),
+            Descriptor { attributes, .. } => Self::of_attributes(attributes).0,
+            Delete { .. } | Vacant => Self::DELETIONS,
+            FunctionName { .. } => Self::FUNCTION_NAMED,
+            FunctionNameReconfigured => Self::NAME_RECONFIGURED,
+            FunctionLengthReconfigured => Self::LENGTH_RECONFIGURED,
+            Root | Constructed { .. } | Dictionary { .. } => 0,
         };
-        introduced(transition.introduces_gc_roots(), Self::MAY_HAVE_GC_ROOTS)
-            | introduced(
-                attributes.is_some_and(|attributes| attributes != DEFAULT_SHAPE_ATTRIBUTES),
-                Self::NON_DEFAULT_ATTRIBUTES,
-            )
-            | introduced(attributes.is_some_and(ShapeAttributes::slot_getter), Self::SLOT_GETTERS)
-            | introduced(
-                attributes.is_some_and(|attributes| attributes.accessor),
-                Self::ACCESSORS,
-            )
-            | introduced(
-                attributes.is_some_and(|attributes| {
-                    attributes.table_accessors() || attributes.slot_accessor_pair()
-                }),
-                Self::ACCESSOR_PAIRS,
-            )
-            | introduced(transition.is_deletion(), Self::DELETIONS)
-            | introduced(
-                matches!(transition, ShapeTransition::Add { key: property_key::PropertyKey::Private(home, _), .. }
-                    if home.to_bits() == super::meta_hooks::METATABLE_HOME.to_bits()),
-                Self::METATABLE,
-            )
+        Self(self.0 | added)
     }
 
-    /// The facts a transition introduces about the function's own `name` and `length`, and
-    /// about symbol keys.
-    pub(in crate::vm) fn function_facts(transition: ShapeTransition) -> u16 {
-        introduced(
-            matches!(transition, ShapeTransition::FunctionName { .. }),
-            Self::FUNCTION_NAMED,
-        ) | introduced(
-            matches!(transition, ShapeTransition::FunctionNameReconfigured),
-            Self::NAME_RECONFIGURED,
-        ) | introduced(
-            matches!(transition, ShapeTransition::FunctionLengthReconfigured),
-            Self::LENGTH_RECONFIGURED,
-        ) | introduced(
-            matches!(transition, ShapeTransition::Add { key, .. } if !matches!(key, property_key::PropertyKey::String(_))),
-            Self::HAS_SYMBOL_KEY,
+    fn key_facts(key: property_key::PropertyKey) -> u16 {
+        use property_key::PropertyKey;
+        match key {
+            PropertyKey::String(_) => 0,
+            PropertyKey::Symbol(_) => Self::MAY_HAVE_GC_ROOTS | Self::HAS_SYMBOL_KEY,
+            PropertyKey::Private(home, _) => {
+                Self::MAY_HAVE_GC_ROOTS | Self::HAS_SYMBOL_KEY
+                    | introduced(home.to_bits() == super::meta_hooks::METATABLE_HOME.to_bits(), Self::METATABLE)
+            }
+        }
+    }
+
+    /// The same descriptor laws serve arbitrary edits and the finite add table.
+    pub(in crate::vm) const fn of_attributes(attributes: ShapeAttributes) -> Self {
+        let table = attributes.table_accessors();
+        Self(
+            introduced(table, Self::MAY_HAVE_GC_ROOTS)
+                | introduced(!matches!(attributes, DEFAULT_SHAPE_ATTRIBUTES), Self::NON_DEFAULT_ATTRIBUTES)
+                | introduced(attributes.slot_getter(), Self::SLOT_GETTERS)
+                | introduced(attributes.accessor, Self::ACCESSORS)
+                | introduced(table || attributes.slot_accessor_pair(), Self::ACCESSOR_PAIRS),
         )
     }
 
@@ -286,7 +272,7 @@ impl ShapeFacts {
 }
 
 /// `bit` when a transition introduces its fact, else no bit.
-pub(in crate::vm) fn introduced(fact: bool, bit: u16) -> u16 {
+const fn introduced(fact: bool, bit: u16) -> u16 {
     if fact { bit } else { 0 }
 }
 
@@ -469,6 +455,34 @@ impl Shape {
             memo: std::cell::Cell::new(ShapeMemo::INITIAL),
             lookup_index: OnceCell::new(),
             last_child: std::cell::Cell::new(NO_LAST_CHILD),
+        }
+    }
+}
+
+#[test]
+fn compact_adds_project_the_same_facts_as_full_descriptors() {
+    use property_key::PropertyKey;
+
+    let atom = Atom::from_raw(0);
+    for bits in u8::MIN..=u8::MAX {
+        let attributes = AddAttributes::from_bits(bits);
+        let descriptor = ShapeTransition::Descriptor { slot: 0, attributes: attributes.shape() };
+        let expected = ShapeFacts::default().extended_by(descriptor);
+        for key in [
+            PropertyKey::String(atom),
+            PropertyKey::Symbol(Value::TRUE),
+            PropertyKey::Private(Value::TRUE, atom),
+            PropertyKey::Private(super::meta_hooks::METATABLE_HOME, atom),
+        ] {
+            let add = ShapeTransition::Add { key, slot: 0, attributes };
+            let facts = ShapeFacts::default().extended_by(add);
+            assert_eq!(facts.may_have_gc_roots(), key.gc_value().is_some());
+            assert_eq!(facts.has_symbol_key(), !matches!(key, PropertyKey::String(_)));
+            assert_eq!(facts.metatable(), matches!(key, PropertyKey::Private(home, _)
+                if home.to_bits() == super::meta_hooks::METATABLE_HOME.to_bits()));
+            let key_bits = ShapeFacts::MAY_HAVE_GC_ROOTS | ShapeFacts::HAS_SYMBOL_KEY | ShapeFacts::METATABLE;
+            assert_eq!(facts.0 & !key_bits, expected.0);
+            assert_eq!(facts.extended_by(add).0, facts.0);
         }
     }
 }

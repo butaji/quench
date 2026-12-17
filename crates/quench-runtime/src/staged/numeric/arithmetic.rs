@@ -286,7 +286,7 @@ fn float_operation<S: NumericStage, F: ArithFrame<S>>(
     operation: NumberArithmetic,
 ) -> Option<S::Word> {
     let (left, right) = operands(stage, frame, left, right, Domain::Float64)?;
-    use crate::staged::steps::Row;
+    use crate::staged::row::Row;
     let row = Floating::Pair(operation, [left, right]).map(Float64::of_row);
     Some(row.run(stage, (), &mut ()).word())
 }

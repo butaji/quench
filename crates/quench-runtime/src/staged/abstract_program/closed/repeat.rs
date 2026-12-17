@@ -3,7 +3,7 @@
 //! order. Only floating data may vary on subsequent visits.
 use super::*;
 use crate::staged::{
-    Float64, NumericStage, Stage, call_native::MathCall, numeric::Floating, steps::Row as StagedRow,
+    Float64, NumericStage, Stage, call_native::MathCall, numeric::Floating, row::Row as StagedRow,
 };
 use std::cell::Cell;
 use std::ops::ControlFlow;
