@@ -22,3 +22,12 @@ layout_resolve() {
     nm --no-sort --defined-only --just-symbols "$1" |
         layout_symbols "$2" "$2" - | LC_ALL=C sort -u -k1,1n -k2,2 | cut -d' ' -f2-
 }
+
+# Derive this link's data layout from LLD's live sections. Keep any caller
+# map for the final link, which also applies the resolved function order.
+layout_project() {
+    local script=$1
+    shift
+    cc "$@" -Wl,--strip-debug,--print-map |
+        "$QUENCH_LAYOUT_PROJECTOR" --project-layout "$script"
+}

@@ -43,3 +43,43 @@ int main(void){return 0;}
 C
 "$driver" "${flags[@]}" app.c -Wl,--symbol-ordering-file=trained
 printf 'Csa_second\nCsz_second\nCsb_first\n' | cmp - app.order
+
+# The same trained data group can lose a member and gain it again. Resolve
+# from each link, including the link that emits a map for retraining.
+root=$(realpath "$(dirname "$driver")/../..")
+CARGO_MANIFEST_DIR="$root/crates/quench" rustc --edition 2021 "$root/crates/quench/build.rs" -o projector
+rustc --edition 2021 --test "$root/crates/layout_projection.rs" -o projection-tests
+./projection-tests
+mkdir -p quench/link
+layout="$work/quench/link/x86_64-linux.ld"
+cat >"$layout" <<'LD'
+OVERWRITE_SECTIONS {
+.data.rel.ro : { *(
+.data.rel.ro.missing
+) *(.data.rel.ro .data.rel.ro.*) }
+.rodata : { *(
+.rodata.second.llvm.*
+) *(
+.rodata.middle
+) *(
+.rodata.first
+) *(.rodata .rodata.*) }
+}
+LD
+cat >data.c <<'C'
+const int first __attribute__((section(".rodata.first"))) = 1;
+#ifdef MIDDLE
+const int middle __attribute__((section(".rodata.middle"))) = 2;
+#endif
+const int second __attribute__((section(".rodata.second.llvm.1"))) = 3;
+C
+for change in -UMIDDLE -DMIDDLE; do
+    cc "$change" -c data.c -o data.o
+    link_args=("${flags[@]}" app.c data.o -Wl,--symbol-ordering-file=trained "-Wl,-T,$layout")
+    env -u QUENCH_LAYOUT_PROJECTOR "$driver" "${link_args[@]}"
+    cp app reference
+    QUENCH_LAYOUT_PROJECTOR="$work/projector" "$driver" "${link_args[@]}" -Wl,-Map=final.map
+    cmp app reference
+    grep -Fq ':(.rodata.second.llvm.1)' final.map
+    nm -n app | awk '/ second$/ { second=NR } / first$/ { first=NR } END { exit !(second && second < first) }'
+done
