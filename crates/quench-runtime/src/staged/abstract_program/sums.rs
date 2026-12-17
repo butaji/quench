@@ -13,7 +13,7 @@ const ROW_BUDGET: usize = 32;
 
 type Row = Operation<(), ()>;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExactSum([Operand; 2]);
 
 impl ExactSum {

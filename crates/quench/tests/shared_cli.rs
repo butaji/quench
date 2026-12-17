@@ -655,6 +655,13 @@ fn private_copy_preserves_the_last_record_argument() {
         &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
     );
     check_scalar_images(
+        "call-copy-seed",
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_seed.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_seed.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_copy_seed.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
+    );
+    check_scalar_images(
         "call-copy-last",
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.js"),
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.lua"),
@@ -1569,6 +1576,20 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_unused_read.lua")
                 .replace("v.storage = b;", "return t==nil and 19 or 20"),
             ["19", "19"],
+            false,
+        ),
+        (
+            "changed-entry-index.js",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_seed.js")
+                .replace("v.storage[v.last]=elem", "v.storage[v.last]={x:71}; v.last++; v.storage[v.last]=elem"),
+            ["71", "71"],
+            false,
+        ),
+        (
+            "changed-entry-index.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_seed.lua")
+                .replace("v.storage[v.last]=elem", "v.storage[v.last]={x=71}; v.last=v.last+1; v.storage[v.last]=elem"),
+            ["71", "71"],
             false,
         ),
         (
