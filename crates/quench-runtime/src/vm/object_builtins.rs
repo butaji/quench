@@ -114,9 +114,8 @@ impl Vm {
 
     /// The `Proxy` constructor, built when script first observes the global `Proxy`.
     pub(super) fn install_proxy(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
-        let proxy = self.native_value(Native::Proxy);
         let holder = Holder::ProxyConstructor;
-        self.set_builtin_function_name(proxy, holder.global_name())?;
+        let proxy = self.named_native_in(Native::Proxy, Value::NULL, None, holder.global_name())?;
         self.install_native_rows(program, proxy, holder)?;
         self.seal_initialized_intrinsic(proxy);
         self.global(program, holder.global_name(), proxy)
@@ -142,8 +141,7 @@ impl Vm {
     }
 
     pub(super) fn install_object(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
-        let object = self.native_value(Native::Object);
-        self.set_builtin_function_name(object, "Object")?;
+        let object = self.named_native_in(Native::Object, Value::NULL, None, "Object")?;
         self.set_named(program, object, "prototype", self.proto.object)?;
         let prototype = self.prototype_atom();
         self.set_property_attributes(

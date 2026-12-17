@@ -79,8 +79,7 @@ impl Vm {
         name: &str,
         native: Native,
     ) -> Result<(), JsError> {
-        let function = self.native_in(native, global, Some(global));
-        self.set_builtin_function_name(function, name)?;
+        let function = self.named_native_in(native, global, Some(global), name)?;
         self.set_builtin_value_named(object, name, function)
     }
 

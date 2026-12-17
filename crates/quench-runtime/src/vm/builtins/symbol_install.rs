@@ -7,8 +7,7 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<Value, JsError> {
-        let symbol = self.native_value(Native::Symbol);
-        self.set_builtin_function_name(symbol, "Symbol")?;
+        let symbol = self.named_native_in(Native::Symbol, Value::NULL, None, "Symbol")?;
         self.install_native_rows(
             program,
             symbol,
@@ -44,8 +43,7 @@ impl Vm {
 
     pub(super) fn install_function_prototype_has_instance(&mut self) -> Result<(), JsError> {
         let has_instance_symbol = self.well_known_symbols[WellKnownSymbol::HasInstance];
-        let has_instance = self.native_value(Native::FunctionPrototypeHasInstance);
-        self.set_builtin_function_name(has_instance, "[Symbol.hasInstance]")?;
+        let has_instance = self.named_native_in(Native::FunctionPrototypeHasInstance, Value::NULL, None, "[Symbol.hasInstance]")?;
         self.set_key_with_attributes(
             self.proto.function,
             property_key::PropertyKey::symbol(has_instance_symbol),

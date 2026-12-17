@@ -7,8 +7,7 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
-        let constructor = self.native_value(Native::DataView);
-        self.set_builtin_function_name(constructor, "DataView")?;
+        let constructor = self.named_native_in(Native::DataView, Value::NULL, None, "DataView")?;
         self.proto.data_view = self
             .heap
             .alloc_object(Self::empty_object(self.proto.object));
@@ -51,8 +50,7 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         for (name, native) in DATA_VIEW_ACCESSORS {
-            let getter = self.native_in(*native, global, Some(global));
-            self.set_builtin_function_name(getter, &format!("get {name}"))?;
+            let getter = self.named_native_in(*native, global, Some(global), &format!("get {name}"))?;
             let atom = self.intern_atom(name);
             self.set_property_with_attributes(
                 prototype,

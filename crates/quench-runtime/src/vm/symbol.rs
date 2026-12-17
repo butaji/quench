@@ -7,8 +7,7 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let constructor = self.native_in(Native::Symbol, global, Some(global));
-        self.set_builtin_function_name(constructor, "Symbol")?;
+        let constructor = self.named_native_in(Native::Symbol, global, Some(global), "Symbol")?;
         let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics

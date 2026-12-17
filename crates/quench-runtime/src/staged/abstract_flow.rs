@@ -35,7 +35,7 @@ mod discriminant;
 pub(super) use discriminant::PresentField;
 use propagation::{Building, Outgoing};
 mod escape;
-use escape::escape_tables;
+use escape::Catch;
 mod results;
 mod rows;
 type LiveMasks = std::cell::OnceCell<Option<crate::compile::liveness::RegisterMasks>>;
@@ -218,12 +218,8 @@ struct Flow<'a> {
     thrown: Slot,
     /// The kinds of the values in `thrown` (`escape`).
     thrown_kinds: quench_facts::thrown::Caught,
-    /// What each block's raises and throwing calls leave to its handlers (`escape`): the thrown value a catch binds.
-    caught: Vec<Slot>,
-    /// The kinds of each block's raises that reach a handler, none where none does (`escape`).
-    caught_kinds: Vec<quench_facts::thrown::Caught>,
-    /// Whether each block has a handler edge, derived once from the block structure (`escape_kinds`).
-    handled: BitSet,
+    /// One join per block with handler successors.
+    caught: Vec<Catch>,
     count: Count,
     demand: Demand<'a>,
     masks: &'a LiveMasks,
@@ -257,7 +253,6 @@ impl<'a> Flow<'a> {
             Capture::Snapshots(program) => (None, vec![None; code.len()], program),
         };
         stage.allocation_prefix(index, blocks);
-        let (handled, caught, caught_kinds) = escape_tables(blocks);
         Self {
             code,
             context,
@@ -272,9 +267,7 @@ impl<'a> Flow<'a> {
             extra_result: Slot::UNSET,
             thrown: Slot::UNSET,
             thrown_kinds: quench_facts::thrown::Caught::NONE,
-            caught,
-            caught_kinds,
-            handled,
+            caught: vec![Catch::EMPTY; blocks.catch_count()],
             count: Count::Pending,
             masks,
             demand: body.demand,
@@ -403,7 +396,9 @@ impl<'a> Flow<'a> {
             }
             None | Some(AbstractControl::Jump) => self.normal_edges(block, out, &mut outgoing),
         }
-        self.handler_edges(block, input, out, &mut outgoing);
+        if let Some(index) = self.blocks.catch_index(block) {
+            self.handler_edges(block, self.caught[index].value, input, out, &mut outgoing);
+        }
         self.outgoing = outgoing.finish(block, &mut self.induction);
         if self.end_block < self.blocks.ranges.len() {
             self.outgoing.restrict(self.end_block);
@@ -462,10 +457,7 @@ impl<'a> Flow<'a> {
         out: &AbstractFrame,
         outgoing: &mut Building,
     ) {
-        let kinds = self.blocks.targets[block]
-            .iter()
-            .zip(&self.blocks.kinds[block]);
-        for (&target, _) in kinds.filter(|(_, kind)| **kind == ControlEdge::Normal) {
+        for &target in self.blocks.normal(block) {
             outgoing.refine(target, out, Edge::Following);
         }
     }
@@ -476,15 +468,12 @@ impl<'a> Flow<'a> {
     fn handler_edges(
         &mut self,
         block: usize,
+        thrown: Slot,
         input: &AbstractFrame,
         out: &AbstractFrame,
         outgoing: &mut Building,
     ) {
-        let kinds = self.blocks.targets[block]
-            .iter()
-            .zip(&self.blocks.kinds[block]);
-        let thrown = self.caught[block];
-        for (&target, _) in kinds.filter(|(_, kind)| **kind == ControlEdge::Handler) {
+        for &target in self.blocks.handlers(block) {
             let raised = outgoing.push(target, input);
             raised.join(self.stage.get_mut(), out);
             self.bind_caught(target, thrown, raised);
@@ -530,8 +519,8 @@ impl Bypass {
         if ins.op() != Op::JumpBinaryFalse || ins.jump_target() as usize != resume
             || !matches!(before[guard].as_ref()?.effect, Some(Effect::Branch(true)))
             || before[guard + 1..resume].iter().any(Option::is_some) { return None }
-        for (from, targets) in blocks.targets.iter().enumerate() {
-            for (&to, &kind) in targets.iter().zip(&blocks.kinds[from]) {
+        for from in 0..blocks.ranges.len() {
+            for (to, kind) in blocks.edges(from) {
                 let target = blocks.ranges[to].start;
                 if guard < target && target <= resume && (kind != ControlEdge::Normal
                     || !(guard..resume).contains(&(blocks.ranges[from].end - 1))) { return None }
@@ -554,9 +543,9 @@ impl Bypass {
         if jump.op() != Op::Jump || jump.jump_target() as usize != resume
             || before[prior].as_ref()?.effect.is_some() || blocks.leaders.contains(prior)
             || prior <= entry { return None }
-        for (from, targets) in blocks.targets.iter().enumerate() {
+        for from in 0..blocks.ranges.len() {
             let at = blocks.ranges[from].end - 1;
-            for (&to, &kind) in targets.iter().zip(&blocks.kinds[from]) {
+            for (to, kind) in blocks.edges(from) {
                 let target = blocks.ranges[to].start;
                 if target <= prior || target > resume { continue }
                 if kind != ControlEdge::Normal || at >= resume { return None }
@@ -597,8 +586,8 @@ fn excluded_jump(code: &[WideInstruction], before: &[Option<Snapshot>], at: usiz
 pub(super) fn linear(blocks: &Blocks, code: &[WideInstruction], before: &[Option<Snapshot>], pc: usize) -> bool {
     let target = blocks.block_of[pc];
     let mut fallthrough = false;
-    for (from, edges) in blocks.targets.iter().enumerate() {
-        for (&to, &kind) in edges.iter().zip(&blocks.kinds[from]) {
+    for from in 0..blocks.ranges.len() {
+        for (to, kind) in blocks.edges(from) {
             if to != target { continue }
             let at = blocks.ranges[from].end - 1;
             if kind != ControlEdge::Normal || at >= pc { return false }
@@ -606,7 +595,7 @@ pub(super) fn linear(blocks: &Blocks, code: &[WideInstruction], before: &[Option
                 continue
             }
             if at + 1 == pc {
-                fallthrough = edges.len() == 1 || excluded_jump(code, before, at, None);
+                fallthrough = blocks.targets(from).len() == 1 || excluded_jump(code, before, at, None);
             } else if !excluded_jump(code, before, at, Some(pc)) {
                 return false;
             }

@@ -28,9 +28,9 @@ impl Reaching {
 
         // Edges entering the open interval must come from its prefix.
         // An inner loop is fine, a back edge around the read is not.
-        for (from, targets) in blocks.targets.iter().enumerate() {
+        for from in 0..blocks.ranges.len() {
             let at = blocks.ranges[from].end - 1;
-            for (&to, &kind) in targets.iter().zip(&blocks.kinds[from]) {
+            for (to, kind) in blocks.edges(from) {
                 let target = blocks.ranges[to].start;
                 if start < target && target <= pc && (!(start..pc).contains(&at)
                     || kind != crate::bytecode::ControlEdge::Normal) { return None }

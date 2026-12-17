@@ -274,20 +274,28 @@ impl Aliases {
         out.write_str(");\n").unwrap();
     }
 
-    /// Share the checked code and relocations before the usual unique-name merge.
-    pub(super) fn expand(&self, built: &[(Rows, Counts)], arch: Arch, counts: &mut Counts) -> Rows {
-        let mut aliases = Vec::new();
-        for (name, row) in built.iter().flat_map(|(rows, _)| rows) {
-            if let Some(names) = self.0.get(name) {
-                if arch == Arch::X86_64 {
-                    row.count(counts, names.len());
+    /// Every name borrows one checked body, including its relocation list.
+    pub(super) fn expand<'a>(&'a self, built: &'a [(Rows, Counts)], arch: Arch) -> (Vec<NamedRow<'a>>, Counts) {
+        let expected = built.iter().map(|(rows, _)| rows.len()).sum::<usize>()
+            + self.0.values().map(Vec::len).sum::<usize>();
+        let mut rows = Vec::with_capacity(expected);
+        let mut counts = Counts::default();
+        for (shard, checked) in built {
+            counts.framed += checked.framed;
+            counts.unchained += checked.unchained;
+            for (name, row) in shard {
+                rows.push((name.as_str(), row));
+                if let Some(names) = self.0.get(name) {
+                    if arch == Arch::X86_64 {
+                        row.count(&mut counts, names.len());
+                    }
+                    rows.extend(names.iter().map(|alias| (alias.as_str(), row)));
                 }
-                aliases.extend(names.iter().map(|alias| (alias.clone(), row.clone())));
             }
         }
-        let expected: usize = self.0.values().map(Vec::len).sum();
-        assert_eq!(aliases.len(), expected, "missing residual stencil");
-        aliases
+        assert_eq!(rows.len(), expected, "missing residual stencil");
+        shards::sort_unique(&mut rows);
+        (rows, counts)
     }
 }
 

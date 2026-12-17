@@ -25,8 +25,7 @@ impl Vm {
             ("return", Native::GeneratorReturn),
             ("throw", Native::GeneratorThrow),
         ] {
-            let method = self.native_in(native, realm.unwrap_or(Value::NULL), realm);
-            self.set_builtin_function_name(method, name)?;
+            let method = self.named_native_in(native, realm.unwrap_or(Value::NULL), realm, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
         Ok(())
@@ -79,8 +78,7 @@ impl Vm {
             let Some(symbol) = self.well_known_symbols.named(symbol_name) else {
                 continue;
             };
-            let method = self.native_in(native, realm.unwrap_or(Value::NULL), realm);
-            self.set_builtin_function_name(method, function_name)?;
+            let method = self.named_native_in(native, realm.unwrap_or(Value::NULL), realm, function_name)?;
             self.set_key_with_attributes(
                 prototype,
                 PropertyKey::symbol(symbol),
@@ -102,8 +100,7 @@ impl Vm {
             ("return", Native::AsyncGeneratorReturn),
             ("throw", Native::AsyncGeneratorThrow),
         ] {
-            let method = self.native_in(native, realm.unwrap_or(Value::NULL), realm);
-            self.set_builtin_function_name(method, name)?;
+            let method = self.named_native_in(native, realm.unwrap_or(Value::NULL), realm, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
