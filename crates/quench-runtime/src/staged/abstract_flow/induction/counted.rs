@@ -254,18 +254,59 @@ impl Visits<'_> {
                 }
             }
         }
-        let pass = self.sweep(exit, receiver)?;
+        // Walk the observed identity back through assignments. A
+        // replacement may move into the old buffer's register at exit.
+        let mut origin = receiver;
+        for at in (exit..pc).rev() {
+            let ins = self.code[at];
+            if ins.op() == Op::Move && ins.register_a() == origin {
+                origin = ins.register_b();
+            } else if !Store::preserves(origin, stage, ins, self.before[at].as_ref()?) {
+                return None
+            }
+        }
+        let pass = self.sweep(exit, origin)?;
         if pass.head != pass.write {
             use crate::staged::abstract_frame::Effect;
             if !matches!(self.before[pass.head].as_ref()?.effect, Some(Effect::Alias(r)) if r == pass.counter) {
                 self.source(stage, &pass)?;
             }
         }
-        for at in exit..pc {
-            if !Store::preserves(receiver, stage, self.code[at], self.before[at].as_ref()?) { return None }
-        }
+        // A read at the unchanged inclusive limit is covered even when
+        // its value exceeds the lower bound shared by all executions.
+        let key = read.operand_c().register_index()?;
+        let upper = if pass.limit == Some((key, false)) && self.stable(key, pass.entry..pc) {
+            pass.last.max
+        } else { pass.last.min };
         Forward::filled(stage, read, self.before[pc].as_ref()?, pass.write, self.before[pass.write].as_ref()?,
-            pass.first.max..=pass.last.min)
+            pass.first.max..=upper)
+    }
+
+    fn stable(&self, reg: Register, span: std::ops::Range<usize>) -> bool {
+        !self.code[span].iter().flat_map(|ins| ins.written_registers()).any(|r| r == reg)
+    }
+
+    /// Between two traversals, construction and primitive arithmetic
+    /// may compute a new buffer without touching the old one. Neither
+    /// may rebind the source, and arithmetic must not invoke coercion.
+    fn preserves_source(&self, stage: &Abstract, receiver: Register, at: usize) -> Option<()> {
+        use crate::bytecode::Op;
+        let ins = self.code[at];
+        let row = self.before[at].as_ref()?;
+        if Store::preserves(receiver, stage, ins, row) { return Some(()) }
+        if ins.written_registers().any(|reg| reg == receiver) { return None }
+        if ins.op() == Op::MakeObjectLiteral { return Some(()) }
+        if ins.op() != Op::Binary { return None }
+        let Operation::Number(NumberOperation::Arithmetic(op)) =
+            Operation::<(), ()>::decode(ins, self.context)? else { return None };
+        for operand in [op.left, op.right] {
+            if let Some(reg) = operand.register_index() {
+                if !row.slots[reg.index()].ty.is_int32() { return None }
+            } else {
+                self.context.constant(usize::from(operand.constant_index()?))?.immediate()?.as_int()?;
+            }
+        }
+        Some(())
     }
 
     /// A copy is itself an identity fill if each load observes the
@@ -277,14 +318,13 @@ impl Visits<'_> {
         let producer = self.sweep(exit, receiver)?;
         if producer.head != producer.write || producer.first.max > pass.first.min { return None }
         for at in exit..pass.entry {
-            if !Store::preserves(receiver, stage, self.code[at], self.before[at].as_ref()?) { return None }
+            self.preserves_source(stage, receiver, at)?;
         }
         if pass.last.max > producer.last.min {
             let (limit, strict) = producer.limit?;
             let (other, exclusive) = pass.limit?;
             if limit != other || (strict && !exclusive)
-                || self.code[producer.entry..pass.head].iter()
-                    .flat_map(|ins| ins.written_registers()).any(|reg| reg == limit)
+                || !self.stable(limit, producer.entry..pass.head)
             { return None }
         }
         Forward::identity(stage, read, self.before[pass.head].as_ref()?, producer.write,

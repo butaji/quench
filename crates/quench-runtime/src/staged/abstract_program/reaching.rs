@@ -46,10 +46,12 @@ impl Forward {
     pub(in crate::staged) fn filled(stage: &Abstract, read: WideInstruction, row: &Snapshot,
         write: usize, store: &Snapshot, covered: std::ops::RangeInclusive<i64>) -> Option<Self> {
         let site = Self::private_cell(stage, row, store)?;
-        let value = row.slots[read.operand_c().register_index()?.index()];
-        let key = super::fresh::exact_int(value)?;
-        if !covered.contains(&i64::from(key.as_int()?)) { return None }
-        Some(Self::Indexed { site, write, dst: read.register_a(), value, effect: Some(Effect::Constant(key)) })
+        let key = read.operand_c().register_index()?;
+        let value = row.slots[key.index()];
+        let range = value.ty.int_range().filter(crate::typed_ir::IntRange::fits_int32)?;
+        if !covered.contains(&range.min) || !covered.contains(&range.max) { return None }
+        let effect = super::fresh::exact_int(value).map_or(Effect::Alias(key), Effect::Constant);
+        Some(Self::Indexed { site, write, dst: read.register_a(), value, effect: Some(effect) })
     }
 
     pub(in crate::staged) fn apply(&self, slots: &mut Registers) {

@@ -170,6 +170,18 @@ fn final_index_survives_replacement_before_the_write() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn copied_buffer_survives_rebinding_at_the_dynamic_limit() {
+    check_scalar_images(
+        "copy-growth",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_growth.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_growth.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_growth.wat"),
+        &[(&[], "0", "3\n"), (&["run"], "1", "5\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn covered_fill_flows_through_a_second_buffer() {
     check_scalar_images(
         "copy-fill",
@@ -289,6 +301,34 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
               if (t.n < 1073741824) r = 2 * t.n;
               console.log(r);";
     for (name, source, expected, required) in [
+        (
+            "reassigned-limit.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_growth.lua")
+                .replace("a = b", "a = b; n = n + 1"),
+            ["nil", "nil"],
+            false,
+        ),
+        (
+            "exclusive-limit.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_growth.js")
+                .replace("i <= n; i++) b", "i < n; i++) b"),
+            ["undefined", "undefined"],
+            false,
+        ),
+        (
+            "reassigned-buffer.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_growth.js")
+                .replace("a = b;", "a = b; a = {3: 17, 5: 19};"),
+            ["17", "19"],
+            false,
+        ),
+        (
+            "mutated-source.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_growth.lua")
+                .replace("local b =", "a[n] = 9; local b ="),
+            ["9", "9"],
+            false,
+        ),
         (
             "copied-interior.lua",
             include_str!("../../../quench-bench/primitives/cd/copy_fill.lua")
