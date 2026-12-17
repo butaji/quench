@@ -303,7 +303,7 @@ impl Vm {
         self.private.site_homes.clear();
         for _ in 0..appended {
             let name = JsString::read_snapshot(reader)?;
-            let hash = crate::vm::wtf16::table_hash(reader.u32()?);
+            let hash = reader.u32()?;
             self.insert_dynamic_atom(name, hash);
         }
         Ok(())

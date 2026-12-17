@@ -39,6 +39,12 @@ impl Compiler {
             Expr::Paren(inner, _) => self.compile_expr_single(inner, dst),
             Expr::Name(name, _) => self.compile_load_var(name, dst),
             Expr::Unary { op, expr, .. } => self.compile_unary(*op, expr, dst),
+            Expr::Binary { op: BinOp::And | BinOp::Or, .. } if Self::boolean_test(expr) => {
+                self.boolean_value(expr, |compiler, value| {
+                    let constant = compiler.prog.const_bool(value);
+                    compiler.fn_mut().code.emit_load_const(dst, constant);
+                });
+            }
             Expr::Binary {
                 op, left, right, ..
             } => match binary_form(*op) {

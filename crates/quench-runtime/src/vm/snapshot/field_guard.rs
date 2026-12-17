@@ -217,7 +217,6 @@ macro_rules! vm_field_guard {
             },
             atom: AtomState {
                 typeof_names: _,
-                name_memo: _,
                 array_index: _,
                 sequence: _,
                 concat_memo: _,

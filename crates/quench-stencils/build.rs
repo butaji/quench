@@ -10,6 +10,9 @@ use generator::*;
 #[path = "../quench-bjit/build/columns.rs"]
 mod columns;
 #[cfg(quench_metadata)]
+#[path = "../build_write.rs"]
+mod build_write;
+#[cfg(quench_metadata)]
 #[path = "../build_mode.rs"]
 mod build_mode;
 
