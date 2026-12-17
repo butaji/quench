@@ -3,7 +3,7 @@
 //! specializer emits them.
 
 use super::region::Region;
-use super::stage::{Family, IdField, family_base, id_of_bits, id_of_index, load_id};
+use super::stage::{Family, Id, IdField, family_base, id_of_bits, id_of_index, load_id};
 use super::{ArenaStage, Stage, Table};
 use crate::heap::{NATIVE_OBJECT_LAYOUT as OBJECT, PlainPropertyStorage};
 
@@ -46,6 +46,25 @@ impl Family for ObjectRecords {
     const TABLE: Table = Table::ObjectRecords;
     const STRIDE: u64 = OBJECT.record_size as u64;
     const CAPACITY: Option<usize> = Some(OBJECT.record_capacity);
+}
+
+impl ObjectRecords {
+    /// A canonical direct handle is the family tag plus an in-range index.
+    /// Unsigned subtraction rejects words below the tag by wrapping. The same
+    /// difference then addresses the record, with no separate payload decode.
+    /// Noncanonical handles miss here and retain the general edge's semantics.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(super) fn direct_id<S: Stage>(
+        stage: &mut S,
+        bits: S::Word,
+        miss: S::Miss,
+    ) -> Option<Id<S::Word, Self>> {
+        let index = stage.add_imm(bits, crate::value::ValueLayout::DIRECT_OBJECT_TAG.wrapping_neg());
+        let outside = stage.ugt_imm(index, (OBJECT.record_capacity - 1) as u64);
+        let direct = stage.not(outside);
+        stage.guard(direct, miss)?;
+        Some(id_of_index(index))
+    }
 }
 
 /// The extras arena's records: an object's extras id names one by its index.
@@ -272,13 +291,11 @@ pub(crate) fn direct_object_record<S: ArenaStage>(
     bits: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
-    let object = super::value::is_kind(stage, bits, super::value::Kind::DirectObject);
-    stage.guard(object, miss)?;
+    let id = ObjectRecords::direct_id(stage, bits, miss)?;
     let present = family_base::<S, ObjectRecords>(stage);
     let present = stage.ne_imm(present, 0u32);
     stage.guard(present, miss)?;
-    let id = super::value::direct_object_id(stage, bits);
-    Some((id, object_record_at(stage, id)))
+    Some((id.index(), id.resolve(stage)))
 }
 
 /// The address of the first arena value of the run starting at `start`.

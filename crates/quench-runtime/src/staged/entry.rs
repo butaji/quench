@@ -174,10 +174,8 @@ pub(super) fn direct_record<S: ArenaStage>(
     object: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
-    let direct = super::value::is_kind(stage, object, super::value::Kind::DirectObject);
-    stage.guard(direct, miss)?;
-    let id = super::value::direct_object_id(stage, object);
-    Some((id, super::object::object_record_at(stage, id)))
+    let id = super::object::ObjectRecords::direct_id(stage, object, miss)?;
+    Some((id.index(), id.resolve(stage)))
 }
 
 /// The folded value of a prototype-held read (`PrototypeProof::Linked`): the receiver `record` has
