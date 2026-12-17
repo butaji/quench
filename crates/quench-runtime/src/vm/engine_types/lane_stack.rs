@@ -48,26 +48,8 @@ pub struct LaneStack {
     pub segments: std::cell::UnsafeCell<Vec<PlainSegment>>,
     /// The headers the segments hold, which `activation_count` counts.
     pub sealed: std::cell::Cell<usize>,
-    /// The admission bound emitted code checks native headers against (`JsStepDispatch::plain_depth_limit`):
-    /// the activation limit while the frames are bound, else 0. Rust's frame
-    /// changes void it (`frames_changed`), so emitted calls take the helper row until the next binding.
-    pub plain_depth_limit: Box<std::cell::Cell<usize>>,
-    /// The frames below the plain headers, records and sealed alike (`frames_below_plain`), as of the last
-    /// binding: emitted pushes index their tables by it plus the plain depth, which is `activation_count()`.
-    pub frames_below: Box<std::cell::Cell<usize>>,
-    /// The total frame count emitted native pushes index their body and descriptor tables by
-    /// (`JsStepDispatch::body_top`): `activation_count()` as of the last binding, then moved by emitted
-    /// pushes and pops. Indexing by the total count, not the plain depth, keeps a record's push from
-    /// reusing the entry of a frame it sealed (one-frame-one-call.md F5).
-    pub body_top: Box<std::cell::Cell<usize>>,
-    /// The running body (`LaneMethod`) of each native header, by its total frame index (`body_table`).
-    pub body_table: ZeroedWords,
-    /// The invalidation word's address (`EntryCell::invalidation`) of each native header's body, by its total
-    /// frame index (`body_table`); zero where the header names none. A direct call's return reads the word the
-    /// caller's entry names: nonzero once its body retired, so the call leaves the caller at its return.
-    pub invalidation_table: ZeroedWords,
-    /// The descriptor (`DirectCallee`) of each native header, by its total frame index (`native_table`).
-    pub native_table: ZeroedWords,
+    /// The fixed addresses shared by the lane and emitted native pushes.
+    pub headers: HeaderStorage,
     /// The return trampoline of the native callbacks pushed as plain activations
     /// (`CallbackTrampoline`), at an address their headers name.
     pub callback_return: Box<CallbackTrampoline>,
@@ -236,12 +218,7 @@ impl Default for LaneStack {
             sides: std::cell::UnsafeCell::new(Vec::new()),
             segments: std::cell::UnsafeCell::new(Vec::new()),
             sealed: std::cell::Cell::new(0),
-            plain_depth_limit: Box::new(std::cell::Cell::new(0)),
-            frames_below: Box::new(std::cell::Cell::new(0)),
-            body_top: Box::new(std::cell::Cell::new(0)),
-            body_table: ZeroedWords::new(LANE_STACK_ACTIVATIONS),
-            invalidation_table: ZeroedWords::new(LANE_STACK_ACTIVATIONS),
-            native_table: ZeroedWords::new(LANE_STACK_ACTIVATIONS),
+            headers: HeaderStorage::default(),
             callback_return: Box::new(CallbackTrampoline::new()),
             wasm_storage_bytes: 0,
             call_sites: std::cell::RefCell::default(),

@@ -51,13 +51,13 @@ impl Vm {
             values_top: stack.values.top_word().addr(),
             activations_top: records.top_word().addr(),
             plain_depth: (&raw const stack.plain).expose_provenance(),
-            plain_depth_limit: stack.plain_depth_limit.as_ptr().addr(),
-            activation_count: stack.frames_below.as_ptr().addr(),
+            plain_depth_limit: stack.headers.plain_depth_limit.as_ptr().addr(),
+            activation_count: stack.headers.frames_below.as_ptr().addr(),
             activation_limit: std::ptr::NonNull::from(&stack.activation_limit),
-            body_table: stack.body_table.as_ptr().addr(),
-            invalidation_table: stack.invalidation_table.as_ptr().addr(),
-            body_top: stack.body_top.as_ptr().addr(),
-            native_table: stack.native_table.as_ptr().addr(),
+            body_table: stack.headers.body_table.as_ptr().addr(),
+            invalidation_table: stack.headers.invalidation_table.as_ptr().addr(),
+            body_top: stack.headers.body_top.as_ptr().addr(),
+            native_table: stack.headers.native_table.as_ptr().addr(),
         }
     }
 }
@@ -70,14 +70,14 @@ fn bind_entry_counts(stack: &LaneStack, frames: usize) {
     // stepped may push an ordinary frame the counter does not see (an image body steps records it
     // cannot run), and a run bound inside an activation Rust pushed counts that activation, which
     // Rust pops without the counter. The binding is its one authority.
-    stack.body_top.set(stack.activation_count());
-    stack.frames_below.set(stack.frames_below_plain());
+    stack.headers.body_top.set(stack.activation_count());
+    stack.headers.frames_below.set(stack.frames_below_plain());
     // A binding that admits no direct-call frames admits no native headers either: a run with a
     // pending activation (a cell body entered as the context's leaf, `enter_cell_body_in_lane`)
     // has its caller still unmaterialized, and a header pushed over it would end above the
     // activation the leaf becomes, with a stale caller (earley-boyer under --u-jit). Its calls
     // take the helper row, which materializes the leaf first (`native_frames::in_innermost_frame`).
-    stack.plain_depth_limit.set(if frames != 0 {
+    stack.headers.plain_depth_limit.set(if frames != 0 {
         stack.activation_limit.get().min(LANE_STACK_ACTIVATIONS)
     } else {
         0
