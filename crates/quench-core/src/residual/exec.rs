@@ -55,6 +55,15 @@ pub struct Program {
     pub main: u32,
     /// Every constant word the printer made: quoted data the printed nodes return.
     pub constants: Vec<Boxed>,
+    pub native: Native,
+}
+
+/// The functions a program runs as machine code (`residual::native`): how many, and the code they
+/// run from, which lives as long as the program.
+#[derive(Default)]
+pub struct Native {
+    pub count: usize,
+    pub code: Option<Box<dyn std::any::Any>>,
 }
 
 /// The mutable world a residual program runs in.

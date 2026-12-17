@@ -8,9 +8,18 @@ description = "New core: Term, Fact, Rule, and the eval/apply kernel they are bu
 [lib]
 doctest = false
 
+[features]
+# Native printing of residual functions with Cranelift (`residual::native`).
+native = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-module", "dep:cranelift-jit", "dep:cranelift-native"]
+
 [dependencies]
 rustc-hash = { workspace = true }
 smallvec = { workspace = true }
+cranelift-codegen = { workspace = true, optional = true }
+cranelift-frontend = { workspace = true, optional = true }
+cranelift-module = { workspace = true, optional = true }
+cranelift-jit = { workspace = true, optional = true }
+cranelift-native = { workspace = true, optional = true }
 
 [lints]
 workspace = true

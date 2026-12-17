@@ -1,0 +1,75 @@
+//! A residual printed with and without native code runs to the same value.
+
+use crate::heap::Heap;
+use crate::read::{print, read};
+use crate::residual::exec::{Flow, State};
+use crate::residual::{compile_program, run_main};
+use crate::term::Store;
+
+/// Runs `src` (a residual program) printed closure-only and printed natively: the two results,
+/// and how many functions went native.
+fn run_both(src: &str) -> (String, String, usize) {
+    let mut store = Store::new();
+    let t = read(&mut store, src).expect("the residual reads");
+    let mut results = Vec::new();
+    let mut natives = 0;
+    for native in [false, true] {
+        let mut heap = Heap::new();
+        let program = compile_program(&store, &mut heap, t, native).expect("the residual prints");
+        let mut state = State::new(heap);
+        let value = match run_main(&program, &mut state) {
+            Ok(v) | Err(Flow::Abort(v)) => v,
+            Err(_) => panic!("the residual faults"),
+        };
+        let term = state.heap.to_term(value, &mut store);
+        results.push(print(&store, term));
+        natives = program.native.count;
+    }
+    let native_result = results.pop().expect("two runs");
+    let closure_result = results.pop().expect("two runs");
+    (closure_result, native_result, natives)
+}
+
+#[test]
+fn summing_loop_prints_natively_and_agrees() {
+    let src = "(do (define sum (fn (i acc n) (if (< n i) acc (sum (+ i 1) (+ acc i) n)))) (sum 1 0 1000))";
+    let (closure, native, natives) = run_both(src);
+    assert_eq!(closure, "500500");
+    assert_eq!(native, closure);
+    assert_eq!(natives, 1);
+}
+
+#[test]
+fn calls_between_native_functions_agree() {
+    let src = "(do
+        (define sq (fn (x) (* x x)))
+        (define mix (fn (a b) (let ((c (band (shl a 3) 255)) (d (bor c (shr b 2)))) (+ (sq d) (- a b)))))
+        (define loop (fn (i acc) (if (<= i 0) acc (loop (- i 1) (+ acc (mix i acc))))))
+        (loop 100 1))";
+    let (closure, native, natives) = run_both(src);
+    assert_eq!(native, closure);
+    assert_eq!(natives, 3);
+}
+
+#[test]
+fn a_result_wider_than_a_word_falls_back_and_agrees() {
+    let src = "(do (define wide (fn (x) (* x 65536))) (wide 1099511627776))";
+    let (closure, native, _) = run_both(src);
+    assert_eq!(native, closure);
+}
+
+#[test]
+fn a_non_integer_argument_falls_back_and_agrees() {
+    let src = "(do (define k (fn (x) (if (< 0 1) 7 x))) (k (quote ())))";
+    let (closure, native, _) = run_both(src);
+    assert_eq!(closure, "7");
+    assert_eq!(native, closure);
+}
+
+#[test]
+fn a_body_that_is_not_integer_code_stays_printed() {
+    let src = "(do (define s (fn (x) (+ x \"a\"))) (define t (fn (x) (if (eq x 1) 1 2))) (t 1))";
+    let (closure, native, natives) = run_both(src);
+    assert_eq!(native, closure);
+    assert_eq!(natives, 1);
+}

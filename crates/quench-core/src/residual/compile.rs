@@ -54,7 +54,8 @@ const INLINE_DEPTH: usize = 6;
 type Printed = Result<Node, String>;
 
 /// Prints the residual program `t` (constants go into `heap`).
-pub fn compile_program(store: &Store, heap: &mut Heap, t: T) -> Result<Program, String> {
+/// With `jit`, the admitted definitions also run as machine code (`residual::native`).
+pub fn compile_program(store: &Store, heap: &mut Heap, t: T, jit: bool) -> Result<Program, String> {
     let forms = match store.items(t) {
         Some([head, rest @ ..]) if store.is(*head, "do") => rest.to_vec(),
         _ => vec![t],
@@ -66,8 +67,9 @@ pub fn compile_program(store: &Store, heap: &mut Heap, t: T) -> Result<Program, 
     let mut scope = Scope::default();
     let body = p.expr(&mut scope, *main, true)?;
     p.funcs[main_index as usize] = Some(Func { params: 0, captures: 0, slots: scope.slots, body, label: "main".into() });
+    let native = crate::residual::attach_native(jit, store, defs, &p.defs, &mut p.funcs)?;
     let funcs = p.funcs.into_iter().map(|f| f.ok_or("unprinted function")).collect::<Result<_, _>>()?;
-    Ok(Program { funcs, main: main_index, constants: p.constants })
+    Ok(Program { funcs, main: main_index, constants: p.constants, native })
 }
 
 fn slot(i: usize) -> Node {

@@ -10,8 +10,31 @@
 
 pub mod compile;
 pub mod exec;
+#[cfg(feature = "native")]
+pub mod native;
 pub mod transfer;
 
 pub use compile::compile_program;
-pub use exec::{Flow, Program, State, run_main};
+pub use exec::{Flow, Func, Native, Program, State, run_main};
 pub use transfer::transfer;
+
+use rustc_hash::FxHashMap;
+
+use crate::term::{Store, Sym, T};
+
+/// The native pass over the printed definitions `defs` (their `fn` terms, with their function
+/// indices in `index`): admitted definitions run as machine code when `native` is set.
+#[cfg(feature = "native")]
+pub fn attach_native(native: bool, store: &Store, defs: &[T], index: &FxHashMap<Sym, u32>, funcs: &mut [Option<Func>]) -> Result<Native, String> {
+    if !native {
+        return Ok(Native::default());
+    }
+    let (code, count) = native::attach(store, defs, index, funcs)?;
+    Ok(Native { count, code: Some(code) })
+}
+
+/// Without the `native` feature only the closure printer exists.
+#[cfg(not(feature = "native"))]
+pub fn attach_native(native: bool, _: &Store, _: &[T], _: &FxHashMap<Sym, u32>, _: &mut [Option<Func>]) -> Result<Native, String> {
+    if native { Err("native printing needs the quench-core `native` feature".into()) } else { Ok(Native::default()) }
+}

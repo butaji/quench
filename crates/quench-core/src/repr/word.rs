@@ -29,11 +29,11 @@ const QUIET_NAN_BOUNDARY: u64 = 0x7FF0_0000_0000_0000;
 /// The only NaN a box holds.
 const NAN_CANON: u64 = QUIET_NAN;
 /// A boxed word with this prefix is tagged; a double never has it once NaNs are canonical.
-const TAG_PREFIX: u64 = SIGN_BIT | QUIET_NAN;
+pub(crate) const TAG_PREFIX: u64 = SIGN_BIT | QUIET_NAN;
 
-const PAYLOAD_BITS: u32 = 48;
-const PAYLOAD_MASK: u64 = (1 << PAYLOAD_BITS) - 1;
-const TAG_SHIFT: u32 = PAYLOAD_BITS;
+pub(crate) const PAYLOAD_BITS: u32 = 48;
+pub(crate) const PAYLOAD_MASK: u64 = (1 << PAYLOAD_BITS) - 1;
+pub(crate) const TAG_SHIFT: u32 = PAYLOAD_BITS;
 const TAG_MASK: u64 = 0b111;
 const SIGN_EXTEND_SHIFT: u32 = u64::BITS - PAYLOAD_BITS;
 const SMALL_INT_MIN: i64 = -(1 << (PAYLOAD_BITS - 1));

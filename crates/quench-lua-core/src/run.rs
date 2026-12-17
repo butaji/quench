@@ -33,8 +33,10 @@ fn run_words(m: &mut Machine, term: T) -> Result<(), String> {
     let installs = residual::transfer(m, &mut heap);
     let code = specialize(m, term, installs)?;
     clock.mark("specialize");
-    let program = residual::compile_program(&m.store, &mut heap, code)?;
+    let native = std::env::var_os("QUENCH_CORE_NATIVE").is_some_and(|v| v == "1");
+    let program = residual::compile_program(&m.store, &mut heap, code, native)?;
     clock.mark("print");
+    clock.note(&format!("native: {} of {} functions", program.native.count, program.funcs.len()));
     let mut state = State::new(heap);
     let profiling = std::env::var_os("QUENCH_CORE_PROFILE").is_some();
     if profiling {
@@ -98,6 +100,12 @@ struct Phases(Option<std::cell::Cell<std::time::Instant>>);
 impl Phases {
     fn start() -> Self {
         Self(std::env::var_os("QUENCH_CORE_TIMES").map(|_| std::cell::Cell::new(std::time::Instant::now())))
+    }
+
+    fn note(&self, text: &str) {
+        if self.0.is_some() {
+            eprintln!("{text}");
+        }
     }
 
     fn mark(&self, phase: &str) {
