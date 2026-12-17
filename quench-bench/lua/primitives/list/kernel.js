@@ -127,16 +127,17 @@ function paired_walk() {
   // See kernel.lua. Shift all lengths equally to preserve the entire call tree.
   const extra = args[2] === 'extended' ? 16 : 0;
   record(list.make_list(15 + extra), list.make_list(10 + extra), list.make_list(6 + extra));
-  // Keep one paired step and the same comparison outcome (see kernel.lua).
-  if (args[2] === 'single') {
+  // Retain the last paired step, or only its exit, in original order.
+  const terminal = args[2] === 'terminal';
+  if (terminal || args[2] === 'single') {
     for (let i = 0; i < xs.length; i++) {
       let x = xs[i], y = ys[i];
       while (x.next && y.next) {
         x = x.next;
         y = y.next;
       }
-      xs[i] = x;
-      ys[i] = y;
+      xs[i] = terminal ? x.next : x;
+      ys[i] = terminal ? y.next : y;
     }
   }
   if (args[2] === 'by_exit' || args[2] === 'by_depth' || args[2] === 'by_both') {

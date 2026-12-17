@@ -53,6 +53,8 @@
     local.get $rounds i32.const 16 i32.const 0 call $paired_walk)
   (func (export "paired_walk_single") (param $rounds i32) (result i32)
     local.get $rounds i32.const 0 i32.const 1 call $paired_walk)
+  (func (export "paired_walk_terminal") (param $rounds i32) (result i32)
+    local.get $rounds i32.const 0 i32.const -1 call $paired_walk)
   (func (export "paired_walk_by_exit") (param $rounds i32) (result i32)
     local.get $rounds i32.const 0 i32.const 2 call $paired_walk)
   (func (export "paired_walk_by_depth") (param $rounds i32) (result i32)
@@ -102,8 +104,8 @@
       local.get $b local.get $cursor i32.const 8 i32.add i32.store
       local.get $p i32.const 8 i32.add local.tee $p global.get $heap i32.lt_u br_if $scatter)
     local.get $start local.get $tmp global.get $heap local.get $start i32.sub memory.copy)
-  ;; Keep both suffixes starting one step before the first null.
-  (func $trim (param $p i32) (local $x i32) (local $y i32)
+  ;; Trim to the last step or advance once more to start at the exit.
+  (func $trim (param $p i32) (param $terminal i32) (local $x i32) (local $y i32)
     (loop $pair
       local.get $p i32.load local.set $x
       local.get $p i32.load offset=4 local.set $y
@@ -113,6 +115,10 @@
         local.get $x i32.load offset=4 local.set $x
         local.get $y i32.load offset=4 local.set $y
         br $walk))
+      local.get $terminal if
+        local.get $x i32.load offset=4 local.set $x
+        local.get $y i32.load offset=4 local.set $y
+      end
       local.get $p local.get $x i32.store
       local.get $p local.get $y i32.store offset=4
       local.get $p i32.const 8 i32.add local.tee $p global.get $heap i32.lt_u br_if $pair))
@@ -124,8 +130,11 @@
     i32.const 6 local.get $extra i32.add call $make
     global.get $heap local.set $start
     call $record drop
-    local.get $mode i32.const 1 i32.eq if local.get $start call $trim end
-    local.get $mode i32.const 1 i32.gt_u if local.get $start local.get $mode call $group end
+    local.get $mode i32.const 1 i32.gt_s
+    if local.get $start local.get $mode call $group
+    else local.get $mode if
+      local.get $start local.get $mode i32.const 0 i32.lt_s call $trim
+    end end
     (block $exit (loop $round
       local.get $rounds i32.eqz br_if $exit
       local.get $start local.set $p
