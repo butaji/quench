@@ -12,38 +12,67 @@ pub static SOURCES: &[(&str, &str)] = &[
     ("lua", include_str!("../dsl/lua.qc")),
 ];
 
+/// The text of module `name` (`SOURCES`, or a test module under `tests/`): the built-in copy,
+/// or the file on disk under `QUENCH_DEV=qc-live` so QuenchCode edits need no Rust rebuild.
+#[must_use]
+pub fn source(name: &str, built_in: &'static str) -> std::borrow::Cow<'static, str> {
+    if !crate::trace::dev("qc-live") {
+        return built_in.into();
+    }
+    let path = format!("{}/{name}.qc", live_dir());
+    std::fs::read_to_string(&path).map_or_else(
+        |e| {
+            eprintln!("qc-live: cannot read {path} ({e}); using the built-in copy");
+            built_in.into()
+        },
+        Into::into,
+    )
+}
+
+/// Where `qc-live` reads QuenchCode from: `QUENCH_QC_DIR`, else this crate's `dsl/`.
+#[must_use]
+pub fn live_dir() -> String {
+    std::env::var("QUENCH_QC_DIR").unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/dsl").to_owned())
+}
+
 /// A machine with every DSL module loaded.
 pub fn boot() -> Result<Machine, (&'static str, Fault)> {
     let mut m = Machine::default();
     for (name, src) in SOURCES {
-        run(&mut m, src).map_err(|f| (*name, f))?;
+        run(&mut m, &source(name, src)).map_err(|f| (*name, f))?;
     }
     Ok(m)
 }
 
+/// The DSL test modules, in order (`tests/*.qc`): each runs on a fresh booted machine.
+pub static TESTS: &[(&str, &str)] = &[
+    ("tests/prelude", include_str!("../dsl/tests/prelude.qc")),
+    ("tests/interp", include_str!("../dsl/tests/interp.qc")),
+    ("tests/pe", include_str!("../dsl/tests/pe.qc")),
+    ("tests/lua", include_str!("../dsl/tests/lua.qc")),
+];
+
+/// Runs every DSL test module; `Err` names the first failing module and its fault.
+pub fn run_tests() -> Result<usize, String> {
+    for (name, src) in TESTS {
+        let mut m = boot().map_err(|(module, f)| format!("boot {module}: {f:?}"))?;
+        if let Err(f) = run(&mut m, &source(name, src)) {
+            let shown = match f {
+                Fault::User(t) => crate::read::print(&m.store, t),
+                other => format!("{other:?}"),
+            };
+            return Err(format!("dsl test {name}: {shown}"));
+        }
+    }
+    Ok(TESTS.len())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    /// Every DSL test module runs on a booted machine; a `fail!` (from `check`) fails it.
-    static TESTS: &[(&str, &str)] = &[
-        ("prelude", include_str!("../dsl/tests/prelude.qc")),
-        ("interp", include_str!("../dsl/tests/interp.qc")),
-        ("pe", include_str!("../dsl/tests/pe.qc")),
-        ("lua", include_str!("../dsl/tests/lua.qc")),
-    ];
-
     #[test]
     fn dsl_test_modules_pass() {
-        for (name, src) in TESTS {
-            let mut m = boot().unwrap_or_else(|(module, f)| panic!("boot {module}: {f:?}"));
-            if let Err(f) = run(&mut m, src) {
-                let shown = match f {
-                    Fault::User(t) => crate::read::print(&m.store, t),
-                    other => format!("{other:?}"),
-                };
-                panic!("dsl test {name}: {shown}");
-            }
+        if let Err(e) = super::run_tests() {
+            panic!("{e}");
         }
     }
 }

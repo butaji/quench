@@ -5,6 +5,7 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use quench_core::dsl;
+use quench_core::trace::Phases;
 use quench_lua_core::run::run_chunk;
 use quench_lua_syntax::parse_chunk;
 
@@ -27,6 +28,7 @@ fn main() -> ExitCode {
 /// Parses and runs the program, then writes its output. `Err` is the exit status; the
 /// diagnostic has been printed.
 fn load_and_run(path: &str, args: &[String]) -> Result<(), u8> {
+    let clock = Phases::start();
     let source = std::fs::read(path).map_err(|e| {
         eprintln!("quench-lua-core: cannot read {path}: {e}");
         EXIT_FAILURE
@@ -39,7 +41,8 @@ fn load_and_run(path: &str, args: &[String]) -> Result<(), u8> {
         eprintln!("quench-lua-core: boot {module}: {fault:?}");
         EXIT_USAGE
     })?;
-    let outcome = run_chunk(&mut machine, &chunk, path, args);
+    clock.mark("boot+parse", machine.store.live());
+    let outcome = run_chunk(&mut machine, &chunk, path, args, &clock);
     write_stdout(&machine.out).map_err(|e| {
         eprintln!("quench-lua-core: cannot write stdout: {e}");
         EXIT_FAILURE

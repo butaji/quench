@@ -1,0 +1,53 @@
+//! `quench-qc`: runs QuenchCode.
+//!
+//! * `quench-qc FILE.qc` loads FILE's module forms and runs its last form specialized on words;
+//!   `--eval` runs it on the term evaluator instead. The value is printed unless it is `()`.
+//! * `quench-qc --test` runs the DSL test modules (`dsl/tests/*.qc`).
+//!
+//! With `QUENCH_DEV=qc-live` the DSL (`dsl/*.qc`) is read from disk at start, so edits to the
+//! interpreter, PE, rules and Lua semantics run without a Rust rebuild. Reports:
+//! `QUENCH_TRACE=phases,rss,residual,loops,profile` (see `quench_core::trace`).
+
+use std::io::Write;
+use std::process::ExitCode;
+
+use quench_core::qc::{self, Mode};
+use quench_core::trace::Phases;
+use quench_core::{dsl, read};
+
+const EXIT_FAILURE: u8 = 1;
+const EXIT_USAGE: u8 = 2;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let outcome = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["--test"] => dsl::run_tests().map(|n| println!("{n} QuenchCode test modules pass")),
+        ["--eval", file] => run_file(file, Mode::Eval),
+        [file] => run_file(file, Mode::Words),
+        _ => {
+            eprintln!("usage: quench-qc [--eval] FILE.qc | quench-qc --test");
+            return ExitCode::from(EXIT_USAGE);
+        }
+    };
+    outcome.map_or_else(
+        |e| {
+            eprintln!("quench-qc: {e}");
+            ExitCode::from(EXIT_FAILURE)
+        },
+        |()| ExitCode::SUCCESS,
+    )
+}
+
+fn run_file(path: &str, mode: Mode) -> Result<(), String> {
+    let src = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let clock = Phases::start();
+    let mut m = dsl::boot().map_err(|(module, f)| format!("boot {module}: {f:?}"))?;
+    clock.mark("boot", m.store.live());
+    let value = qc::run_source(&mut m, &src, mode, &clock)?;
+    let mut out = std::io::stdout().lock();
+    out.write_all(&m.out).map_err(|e| e.to_string())?;
+    if value != m.store.nil {
+        writeln!(out, "{}", read::print(&m.store, value)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}

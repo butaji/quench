@@ -289,9 +289,9 @@ impl Printer<'_> {
     }
 }
 
-/// The source of a function body, for profiles (empty unless `QUENCH_CORE_PROFILE` is set).
+/// The source of a function body, for profiles (empty unless `QUENCH_TRACE=profile`).
 fn label(store: &Store, body: T) -> String {
-    if std::env::var_os("QUENCH_CORE_PROFILE").is_none() {
+    if !crate::trace::on("profile") {
         return String::new();
     }
     crate::read::print(store, body)

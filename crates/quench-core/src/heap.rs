@@ -82,6 +82,12 @@ fn index_of(n: usize) -> u32 {
 }
 
 impl Heap {
+    /// Object counts by kind, for `QUENCH_TRACE=rss`: strings, tuple words, cells, closures.
+    #[must_use]
+    pub fn census(&self) -> [(&'static str, usize); 4] {
+        [("strings", self.strings.len()), ("tuple-words", self.pool.len()), ("cells", self.cells.len()), ("closures", self.closures.len())]
+    }
+
     #[must_use]
     pub fn new() -> Self {
         let mut heap = Self {
@@ -123,7 +129,7 @@ impl Heap {
         let hash = content::bytes(&owned);
         let i = match self.free_strings.pop() {
             Some(i) => {
-                self.strings[i as usize] = owned.clone();
+                self.strings[i as usize].clone_from(&owned);
                 self.string_hashes[i as usize] = hash;
                 self.string_slots.revive(i as usize);
                 i

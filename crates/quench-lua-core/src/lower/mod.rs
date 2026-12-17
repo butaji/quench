@@ -206,7 +206,7 @@ impl<'s> Lowerer<'s> {
         if !self.assigned.contains(name) {
             return false;
         }
-        self.funcs.last().map_or(true, |f| {
+        self.funcs.last().is_none_or(|f| {
             f.frame.captured.contains(name) || f.frame.declared.get(name).is_some_and(|&n| n > 1)
         })
     }
@@ -218,7 +218,7 @@ impl<'s> Lowerer<'s> {
 
     /// The DSL symbol holding the current value of a promoted local.
     pub(crate) fn current(&self, name: &str) -> T {
-        self.lookup(name).map_or(self.nil(), |l| l.sym)
+        self.lookup(name).map_or_else(|| self.nil(), |l| l.sym)
     }
 
     pub(crate) fn lookup(&self, name: &str) -> Option<Local> {

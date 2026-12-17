@@ -21,11 +21,12 @@
 (lattice! 'type 'list 'any)
 
 ; ---- PE state: one cell of named slots ------------------------------------------------
-(define pe-state (alloc 4))   ; 0 gensym counter, 1 residual defs, 2 memo, 3 unfold budget
+(define pe-state (alloc 5))   ; 0 gensym counter, 1 residual defs, 2 memo, 3 unfold budget,
+                              ; 4 origins: (name callee) per residual fn, read by QUENCH_TRACE
 ; The gensym counter is never reset, so residual names stay unique across programs.
 (store! pe-state 0 0)
 (define pe-reset! (fn (budget)
-  (do (store! pe-state 1 ()) (store! pe-state 2 ())
+  (do (store! pe-state 1 ()) (store! pe-state 2 ()) (store! pe-state 4 ())
       (store! pe-state 3 budget))))
 (define pe-gensym (fn (prefix)
   (let ((n (load pe-state 0)))
@@ -498,6 +499,7 @@
         (rebuilt (map (fn (pv) (pe-rebuild pv names)) whole))
         (pf (first rebuilt)) (args (rest rebuilt)))
     (do (store! pe-state 2 (cons (list key name) (load pe-state 2)))
+        (store! pe-state 4 (cons (list name (first whole)) (load pe-state 4)))
         (let ((result (pe-with-budget budget (fn () (pe-with-active pf args (fn () (pe-enter pf args inner)))))))
           (do (store! pe-state 1 (cons (list 'define name (list 'fn formals (pe-close inner (pe-residual result inner))))
                                        (load pe-state 1)))

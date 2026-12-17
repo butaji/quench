@@ -1,0 +1,67 @@
+//! The one path every front end takes (QuenchCode, Lua, later JS and Wasm): a program term is
+//! moved to words, specialized by the partial evaluator (`pe-program-with` in the DSL), printed
+//! to closures and run (spec rule W1). Front ends differ only in how they build the term and
+//! read the result; reports come from `QUENCH_TRACE` (`trace`).
+
+use crate::eval;
+use crate::heap::Heap;
+use crate::kernel::{Fault, Machine};
+use crate::read;
+use crate::residual::{self, Flow, Program, State};
+use crate::term::T;
+use crate::trace::{self, Phases};
+
+mod report;
+
+/// Runs `term` on words and returns its value as a term. Output is appended to `m.out`.
+pub fn run_words(m: &mut Machine, term: T, clock: &Phases) -> Result<T, String> {
+    let mut heap = Heap::new();
+    let installs = residual::transfer(m, &mut heap);
+    let code = specialize(m, term, installs)?;
+    clock.mark("specialize", m.store.live());
+    report::residual_reports(m, code);
+    let native = std::env::var_os("QUENCH_CORE_NATIVE").is_some_and(|v| v == "1");
+    let program = residual::compile_program(&m.store, &mut heap, code, native)?;
+    clock.mark("print", m.store.live());
+    report::owners(m, &heap, &program, "print");
+    let mut state = State::new(heap);
+    if trace::on("profile") {
+        state.profile = Some(vec![0; program.funcs.len()]);
+    }
+    let outcome = residual::run_main(&program, &mut state);
+    clock.mark("run", m.store.live());
+    report::owners(m, &state.heap, &program, "run");
+    if let Some(counts) = &state.profile {
+        report::profile(m, &program, counts, code);
+    }
+    m.out.extend_from_slice(&state.heap.out);
+    let value = match outcome {
+        Ok(v) | Err(Flow::Abort(v)) => v,
+        Err(Flow::Fault(f)) => return Err(format!("internal error: {:?}", f.map(|v| v.shape()))),
+        Err(Flow::Tail(..)) => return Err("internal error: tail call escaped".into()),
+    };
+    Ok(state.heap.to_term(value, &mut m.store))
+}
+
+/// The residual of `term` (the first projection), after storing the closures `installs` names.
+pub fn specialize(m: &mut Machine, term: T, installs: T) -> Result<T, String> {
+    let quoted = m.store.app("quote", &[term]);
+    let quoted_installs = m.store.app("quote", &[installs]);
+    let call = m.store.app("pe-program-with", &[quoted, quoted_installs]);
+    eval::eval(m, call).map_err(|f| fault_message(m, f))
+}
+
+/// The text of a fault that escaped the DSL.
+#[must_use]
+pub fn fault_message(m: &Machine, fault: Fault) -> String {
+    match fault {
+        Fault::User(t) => format!("uncaught user fault: {}", read::print(&m.store, t)),
+        Fault::NotCallable(t) => format!("internal error: not callable: {}", read::print(&m.store, t)),
+        other => format!("internal error: {other:?}"),
+    }
+}
+
+/// The residual functions of `program` text, for reports.
+fn label(program: &Program, i: usize) -> &str {
+    &program.funcs[i].label
+}

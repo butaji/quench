@@ -255,6 +255,12 @@ impl Store {
         self.as_sym(t).is_some_and(|s| self.name(s) == name)
     }
 
+    /// Nodes in use (allocated minus freed by `collect`).
+    #[must_use]
+    pub fn live(&self) -> usize {
+        self.live
+    }
+
     #[must_use]
     pub fn len(&self) -> usize {
         self.nodes.len()
