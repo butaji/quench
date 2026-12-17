@@ -20,11 +20,14 @@ impl FunctionCompiler<'_, '_> {
     /// A `boolean_test` logical expression's value: its condition's exits load `true` and `false`.
     pub(in crate::compile::ast) fn boolean_register(&mut self, value: &Expression<'_>) -> Register {
         let dst = self.reg();
-        self.boolean_value(value, |compiler, truth| {
-            let id = compiler.owner.constant(Constant::Boolean(truth));
-            compiler.emit(Op::LoadConst, dst, Register::from_raw(0), Register::from_raw(0), id);
-        });
+        self.boolean_value(value, |compiler, truth| compiler.load_boolean(dst, truth));
         dst
+    }
+
+    /// Loads the Boolean `truth` into `dst`.
+    pub(in crate::compile::ast) fn load_boolean(&mut self, dst: Register, truth: bool) {
+        let id = self.owner.constant(Constant::Boolean(truth));
+        self.emit(Op::LoadConst, dst, Register::from_raw(0), Register::from_raw(0), id);
     }
 }
 

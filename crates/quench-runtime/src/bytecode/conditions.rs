@@ -76,6 +76,27 @@ pub trait ConditionCompiler<E> {
         self.patch_test(end);
     }
 
+    /// The value of `left && right` (`short` false) or `left || right` (`short` true) whose `left` is a
+    /// `boolean_test`: where `left` short-circuits, its value is the Boolean `short` (`load`), so its
+    /// condition's exits load that constant and its fall-through takes `right` (`rest`); `left` itself is
+    /// never materialized.
+    fn boolean_left_value(
+        &mut self,
+        left: &E,
+        short: bool,
+        mut load: impl FnMut(&mut Self, bool),
+        rest: impl FnOnce(&mut Self),
+    ) where
+        Self: Sized,
+    {
+        let exits = self.condition_exits(left, short);
+        rest(self);
+        let end = self.unconditional_jump();
+        self.patch_exits(&exits);
+        load(self, short);
+        self.patch_test(end);
+    }
+
     /// Jump on `when`, otherwise fall through. A short-circuit edge
     /// either exits the entire condition or skips just the right operand.
     fn condition_exits(&mut self, value: &E, when: bool) -> ConditionExits {

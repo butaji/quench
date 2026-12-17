@@ -149,6 +149,7 @@ pub(super) fn write_rows(
 fn relocations(decoded: &transfer::Instructions, row: &ObjectRow) -> (Vec<layout::Reloc>, bool) {
     check_no_return(decoded, &row.name);
     check_call(decoded, &row.name);
+    let mut cursor = decoded.fields();
     let mut has_moves = false;
     let mut runs = 0;
     let mut fields = Vec::with_capacity(row.relocs.len());
@@ -156,11 +157,11 @@ fn relocations(decoded: &transfer::Instructions, row: &ObjectRow) -> (Vec<layout
         let (encoding, index, flow) = match hole(&row.name, &reloc.symbol, reloc.class) {
             Hole::Value(index) => {
                 has_moves |= reloc.class >= MOVW;
-                check_value_field(decoded, &row.name, reloc.offset, reloc.class);
+                check_value_field(&mut cursor, &row.name, reloc.offset, reloc.class);
                 (reloc.class, index, None)
             }
             Hole::Transfer(encoding, index) => {
-                let flow = check_transfer(decoded, row, reloc.offset, reloc.class);
+                let flow = check_transfer(&mut cursor, row, reloc.offset, reloc.class);
                 (encoding, index, flow)
             }
         };
