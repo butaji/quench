@@ -17,7 +17,7 @@ pub(crate) fn dispatch_in_lane(cx: *mut LaneContext, mut ip: Ip) -> Ip {
             registers,
             ip,
             view.bytes,
-            view.reach,
+            view.byte_len,
             quench_runtime::value::IntegerEncoding::TAG,
             acc,
         );
