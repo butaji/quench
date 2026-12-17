@@ -70,6 +70,10 @@ impl Stored {
 
 }
 
+/// Transient facts carried from a call site into a direct callee.
+/// Most edges carry at most a receiver or a pair of integer fields.
+pub(super) type CallOrigins = smallvec::SmallVec<[Stored; 2]>;
+
 mod facts;
 pub use facts::StoredFacts;
 mod activations;
