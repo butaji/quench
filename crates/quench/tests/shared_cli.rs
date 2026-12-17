@@ -410,6 +410,45 @@ fn observe_owner_counter_after_indexed_append() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn observe_owner_counter_after_empty_storage_guard() {
+    check_scalar_images(
+        "copy-factory-empty",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_empty.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_empty.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_empty.wat"),
+        &[(&[], "0", "5\n"), (&["run"], "1", "7\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn callee_reads_field_of_private_child() {
+    check_scalar_images(
+        "call-nested-read",
+        include_bytes!("../../../quench-bench/primitives/cd/call_nested_read.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_nested_read.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_nested_read.wat"),
+        &[(&[], "0", "3\n"), (&["run"], "1", "5\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn callee_replaces_and_advances_private_child() {
+    check_scalar_images(
+        "call-replace-advance",
+        include_bytes!("../../../quench-bench/primitives/cd/call_replace_advance.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_replace_advance.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_replace_advance.wat"),
+        &[
+            (&[], "0", "5\n"),
+            (&["run"], "1", "7\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn indexed_read_observes_the_published_copy() {
     check_scalar_images(
         "copy-factory-index",
@@ -881,12 +920,47 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             false,
         ),
         (
+            "nullable-owner-literal-child.lua",
+            "local a = {value = arg[1] and 9 or 3}
+             local x = arg[1] and {child = a} or nil
+             local n = 0
+             if x ~= nil then n = x.child.value end
+             print(n)".to_owned(),
+            ["0", "9"],
+            false,
+        ),
+        (
+            "nullable-owner-assigned-child.lua",
+            "local a = {}
+             a.value = arg[1] and 9 or 3
+             local x = arg[1] and {child = a} or nil
+             local n = 0
+             if x ~= nil then n = x.child.value end
+             print(n)".to_owned(),
+            ["0", "9"],
+            false,
+        ),
+        (
             "nullable-root.lua",
             "local x = arg[1] and {child = {value = 9}} or nil
              local n = 0
              if x ~= nil and x.child ~= nil then n = x.child.value end
              print(n)".to_owned(),
             ["0", "9"],
+            false,
+        ),
+        (
+            "argument-alias.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_replace_advance.lua")
+                .replace("if v.storage ==", "local alias=v alias.last=40 if v.storage =="),
+            ["41", "41"],
+            false,
+        ),
+        (
+            "argument-second-call.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_replace_advance.lua")
+                .replace("print(add", "add(v,17) print(add"),
+            ["6", "8"],
             false,
         ),
         (

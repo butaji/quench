@@ -236,7 +236,12 @@ impl Store {
     /// The caller proves straight-line control between these two rows.
     pub(in crate::staged) fn literal_scalar(stage: &Abstract, pc: usize, code: &[WideInstruction],
         rows: &[Option<Snapshot>]) -> Option<(Atom, Register)> {
-        let at = pc.checked_sub(1)?;
+        Self::scalar_from(stage, pc.checked_sub(1)?, pc, code, rows)
+    }
+
+    /// The caller has discharged intervening control and temporary reads.
+    pub(in crate::staged) fn scalar_from(stage: &Abstract, at: usize, pc: usize, code: &[WideInstruction],
+        rows: &[Option<Snapshot>]) -> Option<(Atom, Register)> {
         let make = code[at];
         if !matches!(make.op(), Op::MakeObject2 | Op::MakeObjectLiteral)
             || make.returns_from_frame() || rows[at].as_ref()?.effect.is_some() { return None }
@@ -245,11 +250,11 @@ impl Store {
         let site = views::single(stage, row.slots[receiver.index()])?;
         let (atom, _) = Self::receiver_read(stage, code[pc], row, receiver, site)?;
         let input = Self::unique_input(stage, site, atom)?;
-        if input == receiver || !row.slots[input.index()].ty.is_int32() { return None }
+        if input == receiver || !rows[at].as_ref()?.slots[input.index()].ty.is_int32() { return None }
         Some((atom, input))
     }
 
-    fn unique_input(stage: &Abstract, site: Site, atom: Atom) -> Option<Register> {
+    pub(super) fn unique_input(stage: &Abstract, site: Site, atom: Atom) -> Option<Register> {
         Self::private_field(stage, site, atom)?;
         let mut inputs = stage.literal_inputs(site)?.filter(|&(key, _)| key == atom);
         let (_, input) = inputs.next()?;

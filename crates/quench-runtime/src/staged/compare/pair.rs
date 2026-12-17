@@ -9,6 +9,34 @@ use crate::vm::operations::NumberRelation;
 use crate::staged::{ArithFrame, NumericStage};
 use crate::staged::Domain;
 
+#[cfg(not(stencil_build))]
+const fn numeric_equality(negated: bool) -> NumberRelation {
+    if negated { NumberRelation::NotEqual } else { NumberRelation::Equal }
+}
+
+#[cfg(not(stencil_build))]
+impl super::Comparison {
+    /// Project a comparison onto a pair of Numbers. The consuming row must
+    /// prove both operands numeric or leave before deciding the branch.
+    /// On this domain both equality families use the same relation as
+    /// `statically_equal`, including unordered and signed-zero comparisons.
+    pub const fn numeric_relation(self) -> Option<NumberRelation> {
+        match self {
+            Self::Relation { relation, .. } => Some(relation),
+            Self::Equality { negated, .. } | Self::ValueEquality { negated } => {
+                Some(numeric_equality(negated))
+            }
+            Self::Nullish { .. }
+            | Self::Bitwise(_)
+            | Self::Boolean { .. }
+            | Self::Instanceof
+            | Self::Membership
+            | Self::Decided(_)
+            | Self::Operator(_) => None,
+        }
+    }
+}
+
 /// What Static facts say of a comparison's two operands (`NumericFrame::static_operands`): two numbers of
 /// one domain, which a relation or an equality compares in it (rule 1, fact elimination: no tag is read), or two
 /// words of one type compared by identity (addresses and `null`, booleans). Operands of one such type compare
@@ -105,11 +133,7 @@ pub(super) fn statically_equal<S: NumericStage, F: ArithFrame<S>, const STRICT: 
 ) -> Option<S::Cond> {
     match fact {
         PairFact::Number(domain) => {
-            let relation = if NEGATED {
-                NumberRelation::NotEqual
-            } else {
-                NumberRelation::Equal
-            };
+            let relation = numeric_equality(NEGATED);
             crate::staged::numeric::relation_holds(stage, frame, left, right, relation, domain)
         }
         _ => statically_equal_otherwise::<S, F, STRICT, NEGATED>(stage, frame, [left, right], fact),

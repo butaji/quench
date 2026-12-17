@@ -3,14 +3,16 @@
 //! lays those words out in memory (`closed::Storage`) and reads only these answers. A site's fields are the named
 //! properties its stores and reads name; its elements are the one word each element of its arrays keeps, where the
 //! solve proves the array's length.
-use crate::bytecode::Atom;
+use crate::bytecode::{Atom, Op};
+use crate::typed_ir::Type;
+use std::collections::BTreeSet;
 use super::abstract_flow::Solved;
 use super::abstract_frame::{Access, Effect, Slot, Snapshot};
 use super::abstract_stage::{Abstract, Site};
 use super::closed_numbers::NumberHeld;
 use super::error_class::ErrorClass;
 use super::program_set::ProgramSet;
-use super::proofs::{ClosedRep, join_reps, rep_of_slot};
+use super::proofs::{ClosedRep, Making, join_reps, rep_of_slot};
 use super::sealed::Held;
 use super::solved_fold::{RowAt, fold_forward};
 use quench_rows::RowRef;
@@ -190,11 +192,14 @@ impl StorageFacts {
     }
 
     /// Joins the representations each site's field takes over its stores and reads, in atom order per site.
-    fn join_fields(&mut self, mut fields: Vec<FieldEntry>, stage: &Abstract, solved: &[Option<Solved>]) -> Result<(), String> {
+    fn join_fields(
+        &mut self, mut fields: Vec<FieldEntry>, stage: &Abstract, solved: &[Option<Solved>],
+        nullable: &BTreeSet<Site>,
+    ) -> Result<(), String> {
         fields.sort_unstable_by_key(|field| field.0);
         for group in fields.chunk_by(|a, b| a.0 == b.0) {
             let (site, atom) = group[0].0;
-            if let Some(rep) = FieldUse::resolve(group, || initializer(stage, solved, site, atom))? {
+            if let Some(rep) = FieldUse::resolve(group, || initializer(stage, solved, site, atom, nullable))? {
                 self.site_mut(site).fields.push((atom, rep));
             }
         }
@@ -245,6 +250,8 @@ struct Collect {
     captures: Vec<(usize, Option<ClosedRep>)>,
     /// Placement evidence and reader constraints, grouped by site and atom.
     fields: Vec<FieldEntry>,
+    /// Record addresses consumed by comparisons while still nullable.
+    nullable: BTreeSet<Site>,
     /// Each element write's site, with the representation it stores.
     elements: Vec<(Site, Option<ClosedRep>)>,
     /// The sites an element write names no representation for: their elements keep no place.
@@ -276,6 +283,18 @@ impl<'s> Semantics for Stores<'s> {
 impl Collect {
     /// Collects one row's storage facts. A refusal names its kind of access, for the message.
     fn row(&mut self, stage: &Abstract, at: &RowAt<'_>) -> Result<(), (&'static str, String)> {
+        // A later narrowed read does not prove the comparison preserved
+        // the absent arm. Inspect only operands, never stale register slots.
+        if matches!(at.instruction.op(), Op::Binary | Op::JumpBinaryFalse)
+            && let Some(reads) = &at.decoded.reads
+        {
+            for reg in reads {
+                let slot = at.before.slots[reg.index()];
+                if Type::UNDEFINED.is_subtype(slot.ty) || Type::language(crate::ValueType::Null).is_subtype(slot.ty) {
+                    self.nullable.extend(stage.sites(slot.value).iter().copied());
+                }
+            }
+        }
         match at.effect {
             Some(Effect::Environment { slot, value, .. }) => {
                 let rep = representation(stage, value).map_err(|why| ("capture", why))?;
@@ -340,7 +359,7 @@ impl Collect {
     fn seal(self, stage: &Abstract, solved: &[Option<Solved>]) -> Result<StorageFacts, String> {
         let cells = joined_cells(&self.captures)?;
         let mut facts = StorageFacts { cells, sites: Vec::new() };
-        facts.join_fields(self.fields, stage, solved)?;
+        facts.join_fields(self.fields, stage, solved, &self.nullable)?;
         facts.join_elements(stage, self.elements, &self.unplaced);
         facts.mark_errors(stage)?;
         Ok(facts)
@@ -349,15 +368,18 @@ impl Collect {
 
 /// Recover the reaching definition only for a demanded field without
 /// explicit stores. A retired literal has identity but no initializer.
-fn initializer(stage: &Abstract, solved: &[Option<Solved>], site: Site, atom: Atom) -> Option<ClosedRep> {
-    let live = |site: Site| {
+fn initializer(
+    stage: &Abstract, solved: &[Option<Solved>], site: Site, atom: Atom, nullable: &BTreeSet<Site>,
+) -> Option<ClosedRep> {
+    let record = |site: Site| {
         let super::abstract_objects::Position::Allocation(owner, pc) = stage.sites[site as usize].0 else {
             return None;
         };
         let row = solved.get(owner as usize)?.as_ref()?.before.get(pc as usize)?.as_ref()?;
-        row.effect.is_none().then_some(row)
+        (Making::at(stage, owner, pc as usize, row)? == Making::Record(site)).then_some(row)
     };
-    let row = live(site)?;
+    let row = record(site)?;
+    if row.effect.is_some() { return None }
     let (_, source) = stage.literal_inputs(site)?.find(|&(key, _)| key == atom)?;
     let value = row.slots[source.index()];
     let rep = rep_of_slot(stage, value).ok()??;
@@ -365,8 +387,14 @@ fn initializer(stage: &Abstract, solved: &[Option<Solved>], site: Site, atom: At
         ClosedRep::Int32 | ClosedRep::Float64 | ClosedRep::Byte => Some(rep),
         ClosedRep::Word if value.ty == crate::typed_ir::Type::language(crate::ValueType::Object) => {
             let &[child] = stage.sites(value.value) else { return None };
-            live(child)?;
-            stage.private_fields(child)?;
+            if nullable.contains(&site) || nullable.contains(&child) { return None }
+            // The parent stores an address, not the child's initializer.
+            // A private empty table can receive all its fields by stores.
+            if record(child)?.effect.is_some() {
+                // A retired nonempty literal may have lost its field values.
+                stage.initially_empty_table(child).then_some(())?;
+                stage.plain_indexed_literal(child)?;
+            }
             Some(rep)
         }
         _ => None,

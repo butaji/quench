@@ -2513,3 +2513,73 @@ fn private_publication_requires_a_dead_destination_and_buffer() {
         }
     }
 }
+
+#[test]
+fn capacity_proof_crosses_only_an_unreachable_replacement() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+
+    let js = include_str!("../../../quench-bench/primitives/cd/copy_factory_empty.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/copy_factory_empty.lua");
+    for varying in [false, true] {
+        // With a live replacement, 4 > 3 but 6 <= 10. The second
+        // comparison must retain both paths even though the bounds overlap.
+        let (js, lua) = if varying {
+            (js.replace("v.storage === null", "n > 3").replace("} else if", "} if"),
+             lua.replace("v.storage == nil", "n > 3").replace("elseif", "end if"))
+        } else {
+            (js.to_owned(), lua.to_owned())
+        };
+        let mut stage = Abstract::default();
+        stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+        for (program, mut stage) in [
+            (Engine::specialize_module(&js, "guard.mjs").unwrap(), stage),
+            (compiler::compile_chunk(lua.as_bytes(), "guard.lua").unwrap(),
+                Abstract::bare_host(&LuaHost::new("guard.lua", Vec::new()), "_G")),
+        ] {
+            let set = ProgramSet::new(vec![&program]).unwrap();
+            let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+            let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+            let body = solved[0].as_ref().unwrap();
+            let mut comparisons = program.function(0).instructions().enumerate()
+                .skip_while(|(_, ins)| ins.op() != Op::SetIndex)
+                .filter(|(_, ins)| ins.op() == Op::JumpBinaryFalse);
+            let (pc, _) = comparisons.nth(1).unwrap();
+            let effect = body.before[pc].as_ref().unwrap().effect;
+            assert_eq!(matches!(effect, Some(Effect::Branch(_))), !varying, "{effect:?}");
+            if !varying { assert!(matches!(effect, Some(Effect::Branch(false)))); }
+        }
+    }
+}
+
+#[test]
+fn private_child_identity_survives_explicit_initialization() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet, storage_facts::StorageFacts,
+    };
+
+    let source = include_str!("../../../quench-bench/primitives/cd/call_nested_read.lua");
+    let program = compiler::compile_chunk(source.as_bytes(), "child.lua").unwrap();
+    let set = ProgramSet::new(vec![&program]).unwrap();
+    let mut stage = Abstract::bare_host(&LuaHost::new("child.lua", Vec::new()), "_G");
+    let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+    let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+    let storage = StorageFacts::of(&set, &stage, &solved).unwrap();
+    let root = solved[0].as_ref().unwrap();
+    let callee = solved.iter().skip(1).flatten().next().unwrap();
+    let mut reads = callee.before.iter().flatten().filter_map(|row| match row.effect {
+        Some(Effect::Field { base, atom, .. }) => Some((stage.sites(base.value), atom)),
+        _ => None,
+    });
+    let (&[parent], storage_key) = reads.next().unwrap() else { panic!("expected one owner") };
+    let (&[child], n) = reads.next().unwrap() else { panic!("expected one buffer") };
+    assert!(root.before.iter().flatten().any(|row| matches!(row.effect, Some(Effect::EmptyRecord(id)) if id == child)));
+    assert!(storage.word_held(parent, storage_key));
+    assert!(storage.word_held(child, n));
+}

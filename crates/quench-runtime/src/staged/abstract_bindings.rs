@@ -28,6 +28,8 @@ pub enum Binding {
 /// come from the shared store, including all later writes through aliases.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stored {
+    /// A fresh argument carries one integer definition into this activation only.
+    ArgumentField { site: super::abstract_stage::Site, atom: Atom, range: crate::typed_ir::IntRange },
     /// Entry-only fact about this invocation’s receiver, intersected across calls.
     Receiver(super::abstract_stage::Site, u32),
     /// Entry-only bound on preceding invocations of one method on a fresh receiver.
