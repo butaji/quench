@@ -82,7 +82,8 @@ fn patch_ranges_lie_inside_the_code() {
 fn cache_rows_patch_their_entry_holes_and_take_their_successors() {
     use super::numeric::library::{MEM, heap_canonical, heap_name};
     use super::numeric::row_names::{
-        IC_GET_ARENA_ROW, IC_GET_HOLDER_ROW, IC_GET_PACKED_ROW, IC_GET_ROW, IC_SET_ROW,
+        HELD_ROW, IC_GET_ARENA_ROW, IC_GET_HOLDER_ROW, IC_GET_PACKED_ROW, IC_GET_ROW,
+        IC_KNOWN_GET_FLAT_ROW, IC_SET_ROW, SITE_ROW,
     };
     let row = |heap, chained| {
         let stencil = rustc::stencil(&heap_name(heap_canonical((heap, chained, MEM, MEM, MEM))))
@@ -98,9 +99,13 @@ fn cache_rows_patch_their_entry_holes_and_take_their_successors() {
             .collect();
         (values, successors)
     };
-    // A get's receiver offset (hole 0's upper half) and upper-word table (hole 1) are 64-bit fields.
+    // Layout reads patch both frame displacements directly. A shape or
+    // holder read uses the last hole for its second slot offset or holder slot.
     for get in [IC_GET_ARENA_ROW, IC_GET_PACKED_ROW] {
-        assert_eq!(row(get, true).0, [0, 2, 3]);
+        assert_eq!(row(get, true).0, [0, 2, 3, 4]);
+    }
+    for get in [SITE_ROW, HELD_ROW, IC_KNOWN_GET_FLAT_ROW] {
+        assert!(row(get, false).0.contains(&4), "receiver displacement for {get}");
     }
     assert_eq!(row(IC_GET_ROW, false).0, [0, 2, 3, 4]);
     assert_eq!(row(IC_GET_HOLDER_ROW, false).0, [0, 2, 3, 4]);

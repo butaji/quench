@@ -140,7 +140,7 @@ pub(crate) struct Planned<P> {
     pub(crate) callout: Callout,
     pub(crate) lexical: Option<u64>,
     /// The receiver word register `LEFT` reads, where the row's holes name it elsewhere than hole 1: an IC
-    /// get's receiver sits above the destination in hole 0 (`site_object`), and hole 1 is the upper-word table.
+    /// get's receiver is in the last hole (`site_object`), and hole 1 is the upper-word table.
     receiver: Option<u64>,
 }
 
