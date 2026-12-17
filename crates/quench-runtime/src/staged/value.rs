@@ -33,7 +33,7 @@ pub fn is_kind<S: Stage>(stage: &mut S, word: S::Word, kind: Kind) -> S::Cond {
 /// The id of the object record a direct object reference names, its low half (`Value::direct_object_index`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn direct_object_id<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
-    stage.and_imm(bits, u64::from(u32::MAX))
+    super::stage::id_of_bits::<_, super::object::ObjectRecords>(stage, bits).index()
 }
 
 /// The upper dword of the value word `value`: its bits 32..63, which hold the tag field and the family

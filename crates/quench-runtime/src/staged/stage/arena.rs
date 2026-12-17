@@ -46,6 +46,17 @@ pub trait Family: Copy {
     const TABLE: Table;
     /// Bytes per index.
     const STRIDE: u64;
+    /// Exclusive bound guaranteed by the arena for every live id, when known.
+    const CAPACITY: Option<usize> = None;
+}
+
+/// Keep exactly the index bits a proven family can use. This is a decode,
+/// never a bounds check. Unknown capacities retain the whole low word.
+const fn index_mask(capacity: Option<usize>) -> u64 {
+    match capacity {
+        Some(n) if n.is_power_of_two() && n <= u32::MAX as usize => (n - 1) as u64,
+        _ => u32::MAX as u64,
+    }
 }
 
 /// The id of a record of family `F`, as the word `W` of a stage. Opaque: only `resolve` reads it.
@@ -102,7 +113,8 @@ pub(crate) fn load_id<S: Stage, F: Family>(stage: &mut S, at: Access, record: S:
 /// untagged payload word, a tagged environment storage once its tag is tested).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn id_of_bits<S: Stage, F: Family>(stage: &mut S, bits: S::Word) -> Id<S::Word, F> {
-    Id { index: stage.and_imm(bits, u64::from(u32::MAX)), family: PhantomData }
+    let mask = const { index_mask(F::CAPACITY) };
+    id_of_index(stage.and_imm(bits, mask))
 }
 
 /// An id made from an index the stage computed (an id read from an image word or a frame
@@ -110,4 +122,27 @@ pub(crate) fn id_of_bits<S: Stage, F: Family>(stage: &mut S, bits: S::Word) -> I
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn id_of_index<W, F: Family>(index: W) -> Id<W, F> {
     Id { index, family: PhantomData }
+}
+
+#[cfg(test)]
+#[test]
+fn family_decode_preserves_wide_offsets() {
+    use crate::staged::{concrete::Concrete, elements::ArrayRecords, object::ObjectRecords};
+
+    assert_eq!(index_mask(None), u64::from(u32::MAX));
+    assert_eq!(index_mask(Some(3)), u64::from(u32::MAX));
+    fn check<F: Family>() {
+        let stage = &mut Concrete::over(Default::default());
+        let base = family_base::<_, F>(stage);
+        let last = F::CAPACITY.unwrap() as u64 - 1;
+        assert_eq!(index_mask(F::CAPACITY), last);
+        for index in [0, 1, last / 2, last] {
+            let bits = 0xffff_abcd_0000_0000 | index;
+            let id = id_of_bits::<_, F>(stage, bits);
+            assert_eq!(id.index(), index);
+            assert_eq!(id.resolve(stage), base + index * F::STRIDE);
+        }
+    }
+    check::<ObjectRecords>();
+    check::<ArrayRecords>();
 }
