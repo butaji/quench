@@ -32,6 +32,7 @@ mod views;
 pub use closed::{Kernel, Reduction};
 mod observers;
 mod quiet;
+pub(in crate::staged) use quiet::Proofs;
 mod nested;
 mod receivers;
 mod worklist;
@@ -66,7 +67,7 @@ const MAX_VARIANTS: usize = 8;
 /// returns, the functions that call it, and whether it must be solved again.
 #[derive(Default)]
 pub struct Calls {
-    proofs: quiet::Proofs,
+    pub(in crate::staged) proofs: quiet::Proofs,
     fresh: Vec<Option<fresh::Fresh>>,
     updates: Vec<method::Summary>,
     fixed: Vec<(usize, Slot)>,

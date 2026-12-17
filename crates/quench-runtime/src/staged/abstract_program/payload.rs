@@ -65,12 +65,17 @@ pub(super) fn carry(stage: &Abstract, (program, source): (&crate::ResidualProgra
     input: Register, write: usize, publication: Option<usize>) -> Option<()> {
     use crate::bytecode::Op;
     let alloc = source.code[make];
-    if alloc.op() != Op::MakeObjectLiteral || alloc.returns_from_frame()
+    if alloc.returns_from_frame()
         || u32::from(program.function(body.source as usize).registers) > RegisterSet::BITS
         || super::quiet::literal(stage, body, make, alloc)? != site { return None }
     let row = body.before[make].as_ref()?;
-    if row.effect.is_some() { return None }
-    let payload = Payload::select(site, owner, stage.literal_inputs(site)?.collect(), &row.slots)?;
+    let inputs = match (alloc.op(), row.effect) {
+        (Op::MakeObjectLiteral, None) => stage.literal_inputs(site)?.collect(),
+        // Forward::field mapped the callee's single field to its actual argument.
+        (Op::Call, Some(Effect::Direct(_))) => BTreeMap::from([(stage.literal_inputs(site)?.next()?.0, input)]),
+        _ => return None,
+    };
+    let payload = Payload::select(site, owner, inputs, &row.slots)?;
     if payload.input != input { return None }
     for pc in make + 1..end {
         let ins = source.code[pc];

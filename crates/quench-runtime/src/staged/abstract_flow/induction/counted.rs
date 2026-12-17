@@ -192,6 +192,7 @@ use super::super::{Abstract, Body, Snapshot};
 use crate::staged::abstract_bindings::Stored;
 
 struct Visits<'a> {
+    proofs: Option<&'a crate::staged::abstract_program::Proofs>,
     program: Option<&'a crate::ResidualProgram>,
     code: &'a [WideInstruction],
     context: DecodeContext<'a>,
@@ -216,13 +217,13 @@ use crate::staged::abstract_program::{CopyEffect, Forward, Store};
 
 impl Body<'_> {
     pub(in crate::staged) fn filled_element(&self, stage: &Abstract, program: &crate::ResidualProgram, context: DecodeContext<'_>,
-        before: &[Option<Snapshot>], pc: usize) -> Option<Forward> {
-        Visits { program: Some(program), code: &self.code, context, blocks: &self.blocks, before }.fill(stage, pc)
+        proofs: &crate::staged::abstract_program::Proofs, before: &[Option<Snapshot>], pc: usize) -> Option<Forward> {
+        Visits { proofs: Some(proofs), program: Some(program), code: &self.code, context, blocks: &self.blocks, before }.fill(stage, pc)
     }
 
     pub(in crate::staged) fn covered_visit(&self, stage: &Abstract, context: DecodeContext<'_>,
         before: &[Option<Snapshot>], pc: usize) -> Option<Covered> {
-        Visits { program: None, code: &self.code, context, blocks: &self.blocks, before }.covered(stage, pc, false)
+        Visits { proofs: None, program: None, code: &self.code, context, blocks: &self.blocks, before }.covered(stage, pc, false)
     }
 }
 
@@ -284,14 +285,29 @@ impl Visits<'_> {
             let parent = set.register_b();
             if parent == payload || !self.stable(parent, exit + 1..pc)
                 || !self.stable(payload, exit + 1..pc) { return None }
-            if self.code[pc - 1].op() == Op::GetField && self.code[pc - 1].register_a() == receiver {
-                store.matches(stage, self.code[pc - 1], self.before[pc - 1].as_ref()?)?;
-                reads.push(CopyEffect::Child { pc: pc - 1, store });
-                child = Some(store);
-                origin = payload;
-                end -= 1;
+            if receiver != payload {
+                // Key evaluation can separate the projection from its
+                // consumer. No intervening row may use the temporary,
+                // overwrite it or change the published object.
+                let program = self.program?;
+                while end > exit + 1 {
+                    end -= 1;
+                    let ins = self.code[end];
+                    let row = self.before[end].as_ref()?;
+                    if ins.op() == Op::GetField && ins.register_a() == receiver {
+                        store.matches(stage, ins, row)?;
+                        reads.push(CopyEffect::Child { pc: end, consumer: pc, store });
+                        child = Some(store);
+                        origin = payload;
+                        break
+                    }
+                    use crate::compile::liveness::{register_dead, transfer};
+                    if !Store::preserves(receiver, stage, ins, row) { return None }
+                    let (inputs, _) = transfer(ins, program, &program.field_sites, &program.superinstructions);
+                    if !register_dead(inputs, receiver.index()) { return None }
+                }
+                child?;
             }
-            if origin != payload { return None }
             reads.push(CopyEffect::Owner(store));
             start += 1;
         }
@@ -316,7 +332,7 @@ impl Visits<'_> {
         if read.op() == Op::GetField {
             if pass.head == pass.write || !self.stable(origin, exit..pc) { return None }
             let block = self.blocks.ranges[self.blocks.block_of[pass.entry]].start..pass.entry;
-            return Forward::field(stage, read, self.before, pc, pass.write, origin, block, child, reads)
+            return Forward::field(stage, read, self.before, pc, pass.write, origin, block, child, reads, self.code, self.context, self.proofs)
         }
         // A read at the unchanged inclusive limit is covered even when
         // its value exceeds the lower bound shared by all executions.
@@ -341,7 +357,7 @@ impl Visits<'_> {
         let row = self.before[at].as_ref()?;
         if Store::preserves(receiver, stage, ins, row) { return Some(()) }
         if ins.written_registers().any(|reg| reg == receiver) { return None }
-        if ins.op() == Op::MakeObjectLiteral { return Some(()) }
+        if ins.op() == Op::MakeObjectLiteral || self.proofs.is_some_and(|p| p.preserves(ins, row)) { return Some(()) }
         if ins.op() == Op::JumpBinaryFalse && matches!(row.effect, Some(crate::staged::abstract_frame::Effect::Branch(false))) {
             return Some(())
         }
@@ -455,7 +471,7 @@ impl Visits<'_> {
                 let (store, original) = owner?;
                 store.matches(stage, projection, self.before[pass.body].as_ref()?)?;
                 child = Some(store);
-                reads.push(CopyEffect::Child { pc: pass.body, store });
+                reads.push(CopyEffect::Child { pc: pass.body, consumer: pass.head, store });
                 receiver = original;
             }
         }
@@ -481,7 +497,7 @@ impl Visits<'_> {
                 if dst == receiver || at + 1 >= pass.entry || self.code[at + 1].op() != Op::GetField
                     || self.code[at + 1].register_b() != dst { return None }
                 binding = Some(store);
-                reads.push(CopyEffect::Child { pc: at, store });
+                reads.push(CopyEffect::Child { pc: at, consumer: at + 1, store });
                 at += 1;
             } else if self.origin(ins.register_b(), exit..at) != (receiver, None) {
                 return None
@@ -837,7 +853,8 @@ impl Visits<'_> {
 
 impl super::super::Flow<'_> {
     fn visits(&self) -> Visits<'_> {
-        Visits { program: self.program.as_ref().map(|(set, _, _)| set.function(self.entry.at.0).0), code: self.code, context: self.context, blocks: self.blocks, before: &self.before }
+        Visits { proofs: self.program.as_ref().map(|(_, _, calls)| &calls.proofs),
+            program: self.program.as_ref().map(|(set, _, _)| set.function(self.entry.at.0).0), code: self.code, context: self.context, blocks: self.blocks, before: &self.before }
     }
 
     pub(in crate::staged::abstract_flow) fn projected_limit(&self, at: usize, other: Register) -> Option<(usize, Register)> {

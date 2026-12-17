@@ -117,16 +117,30 @@ pub(super) fn fold(stage: &Abstract, program: &ResidualProgram, context: super::
         let Some(body) = body else { continue };
         let Some(source) = &solution.bodies[body.source as usize] else { continue };
         initial_reads(stage, program, source, body, index, &mut solution.readers, &solution.fresh);
-        stored_reads(stage, program, context, source, body, index, &mut solution.readers);
+        stored_reads(stage, program, context, source, body, index, &mut solution.readers, &solution.proofs);
+    }
+}
+
+/// Forwarding proves a read, but the write must survive until all
+/// observers of its dependency (including whole-object reads) are gone.
+struct PendingWrite {
+    pc: usize,
+    site: Site,
+    atom: Atom,
+}
+
+impl From<super::Store> for PendingWrite {
+    fn from(store: super::Store) -> Self {
+        Self { pc: store.pc, site: store.site, atom: store.dependency() }
     }
 }
 
 fn stored_reads(
     stage: &Abstract, program: &ResidualProgram, context: super::DecodeContext<'_>, source: &Body<'_>, body: &mut Solved,
-    index: usize, readers: &mut Readers,
+    index: usize, readers: &mut Readers, proofs: &super::Proofs,
 ) {
     let mut reaching = super::Reaching::new(0);
-    let mut owners = Vec::new();
+    let mut pending = Vec::new();
     for (pc, &ins) in source.code.iter().enumerate() {
         if body.leaders.contains(pc) {
             reaching.enter(pc, || super::prepared::linear(program, source, body, pc));
@@ -139,24 +153,24 @@ fn stored_reads(
         if !matches!(ins.op(), Op::GetField | Op::GetIndex) { continue }
         let pair = (program, source);
         let at = (index, pc);
-        if let Some(proof) = stored.or_else(|| source.filled_element(stage, program, context, &body.before, pc)) {
-            proof.replace(stage, readers, pair, body, at, &mut owners);
+        if let Some(proof) = stored.or_else(|| source.filled_element(stage, program, context, proofs, &body.before, pc)) {
+            proof.replace(stage, readers, pair, body, at, &mut pending);
         } else if ins.op() == Op::GetField {
             literal_read(stage, readers, pair, body, at);
         }
     }
-    // A later replacement may have additional readers of the same key.
-    // Decide on both writes only once all reads in this body are known.
-    for store in owners {
-        if readers.observers(store.site, store.dependency()).next().is_none() {
-            body.before[store.pc].as_mut().unwrap().effect = Some(Effect::Virtual);
+    // A joined read of a replacement can also subscribe to the old
+    // buffer. Retire writes after removing that read from every candidate.
+    for PendingWrite { pc, site, atom } in pending {
+        if readers.observers(site, atom).next().is_none() {
+            body.before[pc].as_mut().unwrap().effect = Some(Effect::Virtual);
         }
     }
 }
 
 impl super::reaching::Forward {
     fn replace(self, stage: &Abstract, readers: &mut Readers, pair: (&ResidualProgram, &Body<'_>),
-        body: &mut Solved, at: (usize, usize), owners: &mut Vec<super::Store>) -> Option<()> {
+        body: &mut Solved, at: (usize, usize), pending: &mut Vec<PendingWrite>) -> Option<()> {
         let (program, source) = pair;
         let (store, path) = match self {
             Self::Stored { store, path, .. } => (store, path),
@@ -166,9 +180,9 @@ impl super::reaching::Forward {
                 use super::CopyEffect;
                 // Validate every intermediate before retiring any lookup.
                 for read in &reads {
-                    if let CopyEffect::Child { pc, .. } = *read {
+                    if let CopyEffect::Child { pc, consumer, .. } = *read {
                         let temp = source.code[pc].defined_register()?;
-                        if !source.dead_at(program, body.source, pc + READ_PAIR, temp) { return None }
+                        if !source.dead_at(program, body.source, consumer + 1, temp) { return None }
                     }
                 }
                 if let Some(CopyEffect::Payload { make, input }) = reads.last() {
@@ -177,7 +191,7 @@ impl super::reaching::Forward {
                         || readers.observers(site, ELEMENTS).next().is_some() { return None }
                     let mut publication = None;
                     for read in &reads {
-                        if let CopyEffect::Child { pc, store } = *read {
+                        if let CopyEffect::Child { pc, store, .. } = *read {
                             if !readers.sole_read(store.site, store.dependency(), (at.0, pc)) { return None }
                             publication = Some(store.pc);
                         }
@@ -200,11 +214,11 @@ impl super::reaching::Forward {
                 row.effect = Some(effect);
                 for read in reads {
                     match read {
-                        CopyEffect::Child { pc, store } => {
+                        CopyEffect::Child { pc, store, .. } => {
                             readers.retire_lookup(stage, store.site, store.dependency(), (at.0, pc));
                             body.before[pc].as_mut()?.effect = Some(Effect::Virtual);
                         }
-                        CopyEffect::Owner(store) => owners.push(store),
+                        CopyEffect::Owner(store) => pending.push(store.into()),
                         CopyEffect::Payload { .. } => {}
                         CopyEffect::Bound { pc, input, atom } => {
                             if let Some(Effect::Field { base, .. }) = body.before[pc].as_ref()?.effect {
@@ -216,9 +230,7 @@ impl super::reaching::Forward {
                         }
                     }
                 }
-                if readers.observers(site, ELEMENTS).next().is_none() {
-                    body.before[write].as_mut()?.effect = Some(Effect::Virtual);
-                }
+                pending.push(PendingWrite { pc: write, site, atom: ELEMENTS });
                 return Some(())
             }
         };

@@ -36,7 +36,7 @@ impl<'a> Quiet<'a> {
 
     pub(super) fn builds(&self, id: usize) -> bool {
         match &self.builders {
-            Builders::Live(proofs) => matches!(proofs.0.get(id), Some(Some(Proof::Builder))),
+            Builders::Live(proofs) => matches!(proofs.0.get(id), Some(Some(Proof::Builder(_)))),
             Builders::Solved(builders) => builders.contains(id),
         }
     }
@@ -88,8 +88,12 @@ fn builder(stage: &Abstract, program: &ResidualProgram, body: &Solved) -> Option
     prefix(program, body, at as usize)?;
     let ins = f.instruction_at(at as usize);
     let row = body.before[at as usize].as_ref()?;
-    if ins.returns_from_frame() {
-        return (ins.op() == Op::MakeObjectLiteral && row.effect.is_none()).then_some(());
+    if ins.op() == Op::MakeObjectLiteral && row.effect.is_none() {
+        if ins.returns_from_frame() { return Some(()) }
+        let next = at as usize + 1;
+        let ret = f.instructions().nth(next)?;
+        return (ret.op() == Op::Return && ret.register_a() == ins.defined_register()?
+            && body.before[next].as_ref()?.effect.is_none()).then_some(())
     }
     if !matches!(row.effect, Some(Effect::EmptyRecord(id)) if id == site) {
         return None;
@@ -157,15 +161,46 @@ fn inherit<T: Default>(ins: WideInstruction, row: &Snapshot, target: impl FnOnce
 #[derive(Clone, Copy, PartialEq)]
 enum Proof {
     Scalar(NonZeroU8),
-    Builder,
+    Builder(Option<(Site, u16)>),
 }
 
 /// A scalar proof is strictly taller than each direct callee's proof. No cycle
 /// can sustain one. The return lattice supplies the value independently.
 #[derive(Default)]
-pub(super) struct Proofs(Vec<Option<Proof>>);
+pub(in crate::staged) struct Proofs(Vec<Option<Proof>>);
+
+/// Recover the formal parameter of a single-field literal through the
+/// already verified local prefix. Equal argument ranges are insufficient.
+fn parameter(stage: &Abstract, program: &ResidualProgram, body: &Solved) -> Option<(Site, u16)> {
+    let (site, at) = origin(stage, body)?;
+    let f = program.function(body.source as usize);
+    if f.rest || f.arguments_slot.is_some() || f.instruction_at(at as usize).op() != Op::MakeObjectLiteral {
+        return None
+    }
+    let mut fields = stage.literal_inputs(site)?;
+    let (_, mut input) = fields.next()?;
+    if fields.next().is_some() { return None }
+    for pc in (0..at as usize).rev() {
+        let ins = f.instruction_at(pc);
+        if ins.written_registers().any(|r| r == input) {
+            if ins.op() != Op::Move { return None }
+            input = ins.register_b();
+        }
+    }
+    (input.raw() < f.params).then_some((site, input.raw()))
+}
 
 impl Proofs {
+    pub(in crate::staged) fn payload(&self, site: Site, ins: WideInstruction, row: &Snapshot,
+        context: DecodeContext<'_>) -> Option<crate::bytecode::Register> {
+        use crate::staged::{Arguments, Invocation};
+        let (Op::Call, Some(Effect::Direct(id))) = (ins.op(), row.effect) else { return None };
+        let Proof::Builder(Some((result, index))) = self.0.get(id as usize).copied()?? else { return None };
+        let call = Invocation::of(ins, context)?;
+        let Arguments::Window { first, count } = call.arguments else { return None };
+        (result == site && !call.returns && !call.forwards && index < count).then(|| first.offset(index))
+    }
+
     fn depth(&self, ins: WideInstruction, row: &Snapshot) -> Option<u8> {
         if ins.writes_current_this() { return None }
         inherit(ins, row, |id| match self.0.get(id)? {
@@ -180,7 +215,7 @@ impl Proofs {
 
     // A fresh allocation can preserve a sibling read without being a
     // scalar producer. Retirement still checks the final allocation facts.
-    pub(super) fn preserves(&self, ins: WideInstruction, row: &Snapshot) -> bool {
+    pub(in crate::staged) fn preserves(&self, ins: WideInstruction, row: &Snapshot) -> bool {
         !ins.returns_from_frame() && !ins.writes_current_this()
             && inherit(ins, row, |id| self.0.get(id)?.map(|_| ())).is_some()
     }
@@ -209,7 +244,7 @@ impl super::Calls {
         if !stage.closed() || set.programs().count() != 1 { return }
         let program = set.function(body.source).0;
         let proven = self.proofs.prove(program, body).map(Proof::Scalar)
-            .or_else(|| builder(stage, program, body).map(|()| Proof::Builder));
+            .or_else(|| builder(stage, program, body).map(|()| Proof::Builder(parameter(stage, program, body))));
         if self.proofs.0.get(id).copied().flatten() == proven { return }
         if self.proofs.0.len() <= id { self.proofs.0.resize(id + 1, None); }
         self.proofs.0[id] = proven;

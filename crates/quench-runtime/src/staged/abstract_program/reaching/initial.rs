@@ -28,7 +28,7 @@ impl Reaching {
                 }
                 if ins.written_registers().any(|r| r == make.register_a()) { return None }
                 if at == start + 1 && Store::literal_scalar(stage, at, code, rows).is_some() { continue }
-                if ins.op() == Op::GetField {
+                if matches!(ins.op(), Op::GetField | Op::LoadConst | Op::Move) {
                     untouched(stage, at, ins, before, make.register_a())?;
                     continue
                 }
