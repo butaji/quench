@@ -219,19 +219,29 @@ fn build_native(out: &Path, table: &Path, target: StencilTarget) {
     let (linked, plans, aliases) = plan_shards(out, target);
     let variants = variants_for(target.arch(), out);
     let mut keep = Retained::new();
-    let built: Vec<_> = variants
-        .iter()
-        .map(|&(name, cpu)| {
-            let mut jobs: Vec<_> = plans
-                .iter()
-                .enumerate()
-                .map(|(index, plan)| shard_job(out, index, plan, target, cpu, linked.for_family(plan.needs.family)))
-                .collect();
-            (name, compile_shards(&mut jobs, target, &aliases, &mut keep))
-        })
-        .collect();
-    check_wasm_routines(&built);
-    build_write::write_if_changed(table, tables_source(out, &built)).unwrap();
+    let mut tables = String::new();
+    for &(name, cpu) in variants {
+        let mut jobs: Vec<_> = plans
+            .iter()
+            .enumerate()
+            .map(|(index, plan)| shard_job(out, index, plan, target, cpu, linked.for_family(plan.needs.family)))
+            .collect();
+        let built = compile_shards(&mut jobs, target, &mut keep);
+        let (rows, counts) = aliases.expand(&built, target.arch());
+        check_wasm_routines(name, &rows);
+        tables += &columns::library_source(
+            out,
+            name,
+            counts,
+            rows.iter().map(|&(name, _)| name),
+            |files, sizes| table::write_rows(&rows, files, sizes),
+        );
+    }
+    // The baseline also serves any CPU variant omitted by this target.
+    for (name, _) in &VARIANTS[variants.len()..] {
+        tables += &format!("pub(crate) use self::{} as {name};\n", variants[0].0);
+    }
+    build_write::write_if_changed(table, tables).unwrap();
     prune_objects(out, &keep);
 }
 
@@ -400,35 +410,15 @@ fn family_inputs(
 }
 
 /// Every Wasm routine is a row of each built variant, on every target but Apple AArch64 (`rows.rs` builds them there).
-fn check_wasm_routines(built: &[(&str, (Rows, Counts))]) {
+fn check_wasm_routines(name: &str, rows: &[NamedRow<'_>]) {
     if env::var("CARGO_CFG_TARGET_VENDOR").unwrap_or_default() != "apple" {
-        for (name, (rows, _)) in built {
-            for routine in wasm_library::ROUTINES {
-                assert!(
-                    rows.iter().any(|(row, _)| row.as_str() == routine),
-                    "variant {name} lacks the Wasm routine {routine}"
-                );
-            }
+        for routine in wasm_library::ROUTINES {
+            assert!(
+                rows.binary_search_by_key(&routine, |&(row, _)| row).is_ok(),
+                "variant {name} lacks the Wasm routine {routine}"
+            );
         }
     }
-}
-
-/// The table source of every variant: a variant this target does not build is the first one's table under its name.
-fn tables_source(out: &Path, built: &[(&str, (Rows, Counts))]) -> String {
-    let mut tables = String::new();
-    for (name, _) in VARIANTS {
-        tables += &match built.iter().find(|(built_name, _)| *built_name == name) {
-            Some((_, (rows, counts))) => columns::library_source(
-                out,
-                name,
-                *counts,
-                rows.iter().map(|(key, _)| key.as_str()),
-                |files, sizes| table::write_rows(rows, files, sizes),
-            ),
-            None => format!("pub(crate) use self::{} as {name};\n", built[0].0),
-        };
-    }
-    tables
 }
 
 type GeneratedFiles = [EnvFile<'static>; 2];
@@ -444,12 +434,12 @@ fn generated_files(out: &Path, shard: usize) -> GeneratedFiles {
     ]
 }
 
-/// A library's rows as (name, row), sorted by name once merged (`shards::merge`).
+/// Each shard owns its checked bodies. The sorted table borrows them by name.
 type Rows = Vec<(String, TableRow)>;
+type NamedRow<'a> = (&'a str, &'a TableRow);
 
 /// One checked row's table entry: its code laid out hot part first, the hot part's length, and its relocations as
 /// (offset, class, index, addend).
-#[derive(Clone)]
 struct TableRow {
     code: Vec<u8>,
     hot_len: usize,
