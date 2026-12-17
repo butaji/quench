@@ -12,7 +12,7 @@
 
 use crate::bytecode::Operand;
 use crate::codes::*;
-use crate::places::{DEST, LEFT, Places, RIGHT, finish, number_step, read_place, widen};
+use crate::places::{DEST, LEFT, Places, RIGHT, finish, read_place, widen};
 use crate::staged::{
     ArithFrame, ArithmeticMode, Concrete, Domain, Frame, Int32, NegativeZero,
     NumberOperation, NumberProof, Overflow, Step, TruthRule, numeric,
