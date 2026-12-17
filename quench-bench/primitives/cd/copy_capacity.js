@@ -1,0 +1,8 @@
+const n = process.argv[2] ? 5 : 3;
+let a = {n: n};
+for (let i = 1; i <= n; i++) a[i] = i;
+const v = {storage:a};
+let b = {n: 2 * v.storage.n};
+for (let i = 1; i <= v.storage.n; i++) b[i] = v.storage[i];
+v.storage = b;
+console.log(v.storage.n);

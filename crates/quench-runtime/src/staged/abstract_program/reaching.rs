@@ -18,6 +18,7 @@ use path::Path;
 pub(in crate::staged) enum CopyEffect {
     Child { pc: usize, store: Store },
     Owner(Store),
+    Payload { make: usize, input: Register },
     Bound { pc: usize, input: Register, atom: Atom },
 }
 
@@ -47,6 +48,26 @@ impl Forward {
         stage.plain_indexed_literal(site)?;
         let Effect::Element { base, write: Some(_), .. } = store.effect? else { return None };
         (views::single(stage, base)? == site).then_some(site)
+    }
+
+    pub(in crate::staged) fn field(stage: &Abstract, read: WideInstruction, rows: &[Option<Snapshot>],
+        pc: usize, write: usize, receiver: Register, block: std::ops::Range<usize>,
+        child: Option<Store>, mut reads: Vec<CopyEffect>) -> Option<Self> {
+        let Effect::Field { base, atom, access: Access::Read(..) } = rows[pc].as_ref()?.effect? else { return None };
+        let site = Store::reached_site(stage, base, child)?;
+        stage.plain_indexed_literal(site)?;
+        let Effect::Element { base, write: Some(_), .. } = rows[write].as_ref()?.effect? else { return None };
+        if views::single(stage, base)? != site { return None }
+        let Position::Allocation(_, at) = stage.sites[site as usize].0 else { return None };
+        let make = at as usize;
+        if !block.contains(&make) { return None }
+        let mut fields = stage.literal_inputs(site)?;
+        let (key, input) = fields.next()?;
+        if key != atom || fields.next().is_some() { return None }
+        let value = rows[make].as_ref()?.slots[input.index()];
+        if !value.ty.is_int32() { return None }
+        reads.push(CopyEffect::Payload { make, input });
+        Some(Self::Indexed { site, write, dst: read.register_a(), value, reads, effect: Some(Effect::Alias(receiver)) })
     }
 
     /// An identity fill supplies the observed index itself. Reuse the

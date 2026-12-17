@@ -218,6 +218,18 @@ fn copy_replacement_is_observed_through_the_same_owner() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn copy_capacity_survives_disjoint_indexed_writes() {
+    check_scalar_images(
+        "copy-capacity",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_capacity.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_capacity.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_capacity.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn copied_buffer_survives_rebinding_at_the_dynamic_limit() {
     check_scalar_images(
         "copy-growth",
@@ -349,6 +361,27 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
               if (t.n < 1073741824) r = 2 * t.n;
               console.log(r);";
     for (name, source, expected, required) in [
+        (
+            "changed-capacity.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_capacity.lua")
+                .replace("v.storage = b;", "b.n = 41; v.storage = b;"),
+            ["41", "41"],
+            false,
+        ),
+        (
+            "capacity-and-element.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_capacity.js")
+                .replace("console.log(v.storage.n)", "console.log(v.storage.n + b[n])"),
+            ["9", "15"],
+            false,
+        ),
+        (
+            "different-capacity.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_capacity.lua")
+                .replace("v.storage = b;", "v.storage = a;"),
+            ["3", "5"],
+            false,
+        ),
         (
             "changed-copy.lua",
             include_str!("../../../quench-bench/primitives/cd/copy_publish.lua")

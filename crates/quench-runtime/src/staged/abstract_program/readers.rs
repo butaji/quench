@@ -216,7 +216,11 @@ impl Readers {
     pub(super) fn sole_read(&self, site: Site, atom: Atom, at: Point) -> bool {
         !self.by_location.contains_key(&Location::Object(site))
             && self.by_location.get(&Location::Field(site, atom))
-                .is_some_and(|r| matches!(r.points, Uses::One(point) if point == at))
+                .is_some_and(|r| match &r.points {
+                    Uses::One(point) => *point == at,
+                    Uses::Many(points) => points.len() == 1 && points.contains(&at),
+                    _ => false,
+                })
     }
 
     pub(super) fn retire_read(&mut self, site: Site, atom: Atom, point: (usize, usize)) {

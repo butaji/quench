@@ -171,6 +171,23 @@ impl super::reaching::Forward {
                         if !source.dead_at(program, body.source, pc + READ_PAIR, temp) { return None }
                     }
                 }
+                if let Some(CopyEffect::Payload { make, input }) = reads.last() {
+                    let Effect::Field { base, atom, .. } = body.before[at.1].as_ref()?.effect? else { return None };
+                    if program.atoms.get(atom.index())?.parse::<i32>().is_ok()
+                        || readers.observers(site, ELEMENTS).next().is_some() { return None }
+                    let mut publication = None;
+                    for read in &reads {
+                        if let CopyEffect::Child { pc, store } = *read {
+                            if !readers.sole_read(store.site, store.dependency(), (at.0, pc)) { return None }
+                            publication = Some(store.pc);
+                        }
+                    }
+                    if reads.iter().any(|r| matches!(r, CopyEffect::Owner(_))) && publication.is_none() { return None }
+                    super::payload::carry(stage, pair, body, at, site, *make, *input, write, publication)?;
+                    for &candidate in stage.sites(base.value) {
+                        readers.retire_lookup(stage, candidate, atom, at);
+                    }
+                }
                 let row = body.before[at.1].as_mut()?;
                 if let Effect::Alias(src) = effect { row.slots[src.index()] = value; }
                 // The joined read subscribed to all candidates even
@@ -188,6 +205,7 @@ impl super::reaching::Forward {
                             body.before[pc].as_mut()?.effect = Some(Effect::Virtual);
                         }
                         CopyEffect::Owner(store) => owners.push(store),
+                        CopyEffect::Payload { .. } => {}
                         CopyEffect::Bound { pc, input, atom } => {
                             if let Some(Effect::Field { base, .. }) = body.before[pc].as_ref()?.effect {
                                 for &candidate in stage.sites(base.value) {

@@ -245,10 +245,10 @@ impl Visits<'_> {
     fn fill(&self, stage: &Abstract, pc: usize) -> Option<Forward> {
         use crate::bytecode::Op;
         let read = self.code[pc];
-        if read.op() != Op::GetIndex { return None }
+        if !matches!(read.op(), Op::GetIndex | Op::GetField) { return None }
         let receiver = read.register_b();
         let exit = self.blocks.ranges[self.blocks.block_of[pc]].start;
-        if (exit == pc || exit + 1 == pc) && self.code.get(pc + 1)?.op() == Op::SetIndex {
+        if read.op() == Op::GetIndex && (exit == pc || exit + 1 == pc) && self.code.get(pc + 1)?.op() == Op::SetIndex {
             let dst = self.code[pc + 1].register_b();
             for end in [pc + 3, pc + 4] {
                 if end < self.code.len() && let Some(mut pass) = self.sweep(end, dst)
@@ -298,6 +298,14 @@ impl Visits<'_> {
             if !matches!(self.before[pass.head].as_ref()?.effect, Some(Effect::Alias(r)) if r == pass.counter) {
                 self.source(stage, &mut pass)?;
             }
+        }
+        // A disjoint named field survives every indexed write. Reuse
+        // the literal's register to carry its value past the loop even
+        // when the initializer temporary has been reused by the counter.
+        if read.op() == Op::GetField {
+            if pass.head == pass.write || !self.stable(origin, exit..pc) { return None }
+            let block = self.blocks.ranges[self.blocks.block_of[pass.entry]].start..pass.entry;
+            return Forward::field(stage, read, self.before, pc, pass.write, origin, block, child, reads)
         }
         // A read at the unchanged inclusive limit is covered even when
         // its value exceeds the lower bound shared by all executions.
