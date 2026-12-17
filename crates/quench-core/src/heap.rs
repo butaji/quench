@@ -32,18 +32,11 @@ pub struct Closure {
     pub captured: Box<[Boxed]>,
 }
 
-/// Where a tuple's elements sit in the pool.
-#[derive(Clone, Copy, Debug)]
-struct Span {
-    start: u32,
-    len: u32,
-}
-
 /// The heap: flat tables for each kind of object, indexed by the word's index. A cell is its
 /// address, an integer, as in the term world (`alloc` has result type `int`).
 ///
 /// Objects that no root reaches are freed by `collect` (see `gc.rs`): their slots go to free
-/// lists, and a tuple's elements stay in the pool for a later tuple of the same length.
+/// lists, and a tuple's elements are dropped, so the allocator reuses their memory.
 pub struct Heap {
     strings: Vec<Box<[u8]>>,
     /// The content hash of each string (`domain::content::bytes`).
@@ -51,12 +44,11 @@ pub struct Heap {
     string_index: FxHashMap<Box<[u8]>, u32>,
     string_slots: Slots,
     free_strings: Vec<u32>,
-    /// Every tuple's elements, back to back; `spans` locates each tuple.
-    pool: Vec<Boxed>,
-    spans: Vec<Span>,
+    /// Each tuple's elements, by its index. A freed tuple's elements are dropped (empty).
+    tuples: Vec<Box<[Boxed]>>,
     tuple_slots: Slots,
-    /// Freed tuples by length (indexed by it): their spans are reused by tuples of that length.
-    free_tuples: Vec<Vec<u32>>,
+    /// Freed tuple indices, reused by `push_tuple`.
+    free_tuples: Vec<u32>,
     bigs: Vec<i64>,
     big_index: FxHashMap<i64, u32>,
     big_slots: Slots,
@@ -74,6 +66,12 @@ pub struct Heap {
     /// Allocations since the last collection, and the count at which the next one is due.
     allocs: usize,
     gc_due_at: usize,
+    /// The elements of the tuples allocated since the last collection, and the count at which the
+    /// next one is due: a list copied at each step makes garbage in proportion to its length.
+    tuple_words: usize,
+    tuple_words_due_at: usize,
+    /// The elements of the live tuples, as the last collection marked them.
+    live_words: usize,
     /// The lattices and the facts about values (`facts.rs`).
     facts: Registry,
     /// The program's standard output.
@@ -91,10 +89,10 @@ fn index_of(n: usize) -> u32 {
 }
 
 impl Heap {
-    /// Object counts by kind, for `QUENCH_TRACE=rss`: strings, tuple words, cells, closures.
+    /// Object counts by kind, for `QUENCH_TRACE=rss`: strings, tuples, cells, closures.
     #[must_use]
     pub fn census(&self) -> [(&'static str, usize); 4] {
-        [("strings", self.strings.len()), ("tuple-words", self.pool.len()), ("cells", self.cells.len()), ("closures", self.closures.len())]
+        [("strings", self.strings.len()), ("tuples", self.tuples.len()), ("cells", self.cells.len()), ("closures", self.closures.len())]
     }
 
     #[must_use]
@@ -105,8 +103,7 @@ impl Heap {
             string_index: FxHashMap::default(),
             string_slots: Slots::default(),
             free_strings: Vec::new(),
-            pool: Vec::new(),
-            spans: Vec::new(),
+            tuples: Vec::new(),
             tuple_slots: Slots::default(),
             free_tuples: Vec::new(),
             bigs: Vec::new(),
@@ -123,6 +120,9 @@ impl Heap {
             boot_cells: 0,
             allocs: 0,
             gc_due_at: gc::GC_MIN_ALLOCS,
+            tuple_words: 0,
+            tuple_words_due_at: gc::GC_MIN_TUPLE_WORDS,
+            live_words: 0,
             facts: Registry::default(),
             out: Vec::new(),
         };
@@ -158,17 +158,19 @@ impl Heap {
     /// A fresh tuple of `items` (not empty: the empty list is `nil`).
     fn push_tuple(&mut self, items: &[Boxed]) -> u32 {
         self.allocs += 1;
-        let len = index_of(items.len());
-        if let Some(i) = self.free_tuples.get_mut(len as usize).and_then(Vec::pop) {
-            let start = self.spans[i as usize].start as usize;
-            self.pool[start..start + items.len()].copy_from_slice(items);
-            self.tuple_slots.revive(i as usize);
-            return i;
+        self.tuple_words += items.len();
+        let elements: Box<[Boxed]> = items.into();
+        match self.free_tuples.pop() {
+            Some(i) => {
+                self.tuples[i as usize] = elements;
+                self.tuple_slots.revive(i as usize);
+                i
+            }
+            None => {
+                self.tuples.push(elements);
+                index_of(self.tuple_slots.push())
+            }
         }
-        let start = index_of(self.pool.len());
-        self.pool.extend_from_slice(items);
-        self.spans.push(Span { start, len });
-        index_of(self.tuple_slots.push())
     }
 
     fn big(&mut self, value: i64) -> Boxed {
@@ -261,8 +263,7 @@ impl Heap {
     }
 
     fn span(&self, i: u32) -> &[Boxed] {
-        let Span { start, len } = self.spans[i as usize];
-        &self.pool[start as usize..(start + len) as usize]
+        &self.tuples[i as usize]
     }
 }
 

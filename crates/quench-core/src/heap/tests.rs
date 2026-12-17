@@ -164,6 +164,32 @@ fn an_unreachable_tuple_is_freed_and_its_span_reused_by_one_of_the_same_length()
     assert_eq!(h.items(live), Some(&[a, b][..]), "the survivor is untouched");
 }
 
+/// The length of the lists the tuple tests make, and how many of them fill one collection's budget.
+const LIST_LEN: usize = 1 << 16;
+const LISTS_PER_BUDGET: usize = crate::heap::gc::GC_MIN_TUPLE_WORDS / LIST_LEN;
+
+#[test]
+fn a_freed_tuples_elements_are_dropped() {
+    let mut h = Heap::new();
+    let a = h.int(1);
+    let dead = h.list(&vec![a; LIST_LEN]);
+    collect(&mut h, &[]);
+    let Shape::Tuple(i) = dead.shape() else { panic!("a tuple") };
+    assert!(h.tuples[i as usize].is_empty(), "the elements of a freed tuple are released");
+}
+
+#[test]
+fn tuple_words_alone_make_a_collection_due() {
+    let mut h = Heap::new();
+    let a = h.int(1);
+    for _ in 0..LISTS_PER_BUDGET - 1 {
+        h.list(&vec![a; LIST_LEN]);
+    }
+    assert!(!h.collect_due(), "below the budget no collection is due");
+    h.list(&vec![a; LIST_LEN]);
+    assert!(h.collect_due(), "a list copied at each step fills the budget with garbage");
+}
+
 #[test]
 fn a_tuple_is_kept_with_everything_it_holds() {
     let mut h = Heap::new();

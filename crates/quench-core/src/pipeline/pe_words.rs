@@ -28,9 +28,11 @@ pub fn specialize(m: &mut Machine, e: T, installs: T, library: T) -> Result<T, S
     residual::transfer(m, &mut pe);
     fill_globals(m, &mut pe);
     let program = print(m, &mut pe)?;
-    let args = [e, installs, library].map(|t| pe.from_term(&m.store, t));
     let mut st = State::new(pe);
+    // The arguments are made after `run_main`, which may collect: a word held in a Rust local
+    // across a call is not a root.
     let entry = value(run_main(&program, &mut st))?;
+    let args = [e, installs, library].map(|t| st.heap.from_term(&m.store, t));
     let start = st.stack.len();
     st.stack.extend_from_slice(&args);
     let result = value(invoke(&program, &mut st, Callee::Value(entry), start))?;

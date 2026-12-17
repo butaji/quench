@@ -34,15 +34,19 @@
 
 (define map (fn (f xs)
   (if (nil? xs) () (cons (f (first xs)) (map f (rest xs))))))
-(define fold (fn (f acc xs)
-  (if (nil? xs) acc (fold f (f acc (first xs)) (rest xs)))))
+; By index: `rest` copies the list, so a walk by `rest` is quadratic in the garbage it makes.
+(define fold (fn (f acc xs) (fold-at f acc xs 0 (len xs))))
+(define fold-at (fn (f acc xs i n)
+  (if (< i n) (fold-at f (f acc (item xs i)) xs (+ i 1) n) acc)))
 (define all? (fn (p xs) (fold (fn (ok x) (and ok (p x))) true xs)))
 (define any? (fn (p xs) (fold (fn (ok x) (or ok (p x))) false xs)))
 
 ; Association lists: ((key value) ...), newest first.
-(define assoc (fn (key alist)
-  (if (nil? alist) ()
-    (if (eq (first (first alist)) key) (first alist) (assoc key (rest alist))))))
+(define assoc (fn (key alist) (assoc-at key alist 0 (len alist))))
+(define assoc-at (fn (key alist i n)
+  (if (< i n)
+    (let ((pair (item alist i))) (if (eq (first pair) key) pair (assoc-at key alist (+ i 1) n)))
+    ())))
 (define lookup (fn (key alist default)
   (let ((pair (assoc key alist))) (if (nil? pair) default (item pair 1)))))
 

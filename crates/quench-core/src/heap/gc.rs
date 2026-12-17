@@ -15,6 +15,8 @@ pub(super) const GC_MIN_ALLOCS: usize = 1 << 16;
 /// The next collection is due after `GC_GROWTH` times the live objects of this one, when that
 /// is more than `GC_MIN_ALLOCS`: the heap grows with the live data, not with the run.
 pub(super) const GC_GROWTH: usize = 2;
+/// Tuple elements allocated between collections, at least this many (see `tuple_words_due_at`).
+pub(super) const GC_MIN_TUPLE_WORDS: usize = 1 << 20;
 
 /// Liveness and mark bits of one table's slots, one bit each.
 #[derive(Default)]
@@ -84,12 +86,13 @@ impl Heap {
     /// Whether enough has been allocated since the last collection for another one.
     #[must_use]
     pub fn collect_due(&self) -> bool {
-        self.allocs >= self.gc_due_at
+        self.allocs >= self.gc_due_at || self.tuple_words >= self.tuple_words_due_at
     }
 
     /// Frees every object not reachable from `roots`, the boot cells or the pinned symbols.
     pub fn collect<'a>(&mut self, roots: impl IntoIterator<Item = &'a [Boxed]>) {
         let mut work: Vec<Boxed> = Vec::new();
+        self.live_words = 0;
         for root in roots {
             work.extend_from_slice(root);
         }
@@ -127,6 +130,7 @@ impl Heap {
             }
             Shape::Tuple(i) => {
                 if self.tuple_slots.mark(i as usize) {
+                    self.live_words += self.span(i).len();
                     work.extend_from_slice(self.span(i));
                 }
             }
@@ -143,11 +147,8 @@ impl Heap {
     /// Frees the unmarked slots of every table and sets when the next collection is due.
     fn sweep(&mut self) {
         for i in self.tuple_slots.sweep() {
-            let len = self.spans[i as usize].len as usize;
-            if self.free_tuples.len() <= len {
-                self.free_tuples.resize_with(len + 1, Vec::new);
-            }
-            self.free_tuples[len].push(i);
+            self.tuples[i as usize] = Box::default();
+            self.free_tuples.push(i);
         }
         for i in self.cell_slots.sweep() {
             self.cells[i as usize] = Vec::new();
@@ -169,5 +170,7 @@ impl Heap {
         let live = self.tuple_slots.live_count() + self.cell_slots.live_count() + self.string_slots.live_count() + self.big_slots.live_count() + self.closure_slots.live_count();
         self.allocs = 0;
         self.gc_due_at = GC_MIN_ALLOCS.max(live * GC_GROWTH);
+        self.tuple_words = 0;
+        self.tuple_words_due_at = GC_MIN_TUPLE_WORDS.max(self.live_words * GC_GROWTH);
     }
 }
