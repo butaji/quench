@@ -1,11 +1,13 @@
 //! The shape of an object and its layout: exact and ordinary shapes, constant marks, and the layout's stability.
 
 use super::*;
+use crate::bitset::TypedBitSet;
+use std::cell::RefCell;
 
 thread_local! {
     /// Shapes for which a stored layout may be stale. A reset of one heap cannot
     /// restore layout evidence for another heap sharing this thread.
-    static LAYOUT_UNSTABLE: std::cell::RefCell<BitSet> = std::cell::RefCell::default();
+    static LAYOUT_UNSTABLE: RefCell<TypedBitSet<ShapeId>> = const { RefCell::new(TypedBitSet::EMPTY) };
 }
 
 impl Object {
@@ -30,13 +32,13 @@ impl Object {
     /// Withdraw the fact before notifying readers, including any active frames.
     pub(crate) fn retire_shape_layout(shape: ShapeId) {
         LAYOUT_UNSTABLE.with(|set| {
-            set.borrow_mut().insert_growing(shape.index());
+            set.borrow_mut().insert_growing(shape);
         });
         crate::code_dependencies::retire(crate::code_dependencies::space::SHAPE, shape.raw());
     }
 
     pub(crate) fn layout_unstable(shape: ShapeId) -> bool {
-        LAYOUT_UNSTABLE.with(|set| set.borrow().contains(shape.index()))
+        LAYOUT_UNSTABLE.with(|set| set.borrow().contains(shape))
     }
 
     /// Whether code holds this object's values as constants (`value_vec::CONSTANT_FORM`).
