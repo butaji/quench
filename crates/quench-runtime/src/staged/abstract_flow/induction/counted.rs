@@ -192,6 +192,7 @@ use super::super::{Abstract, Body, Snapshot};
 use crate::staged::abstract_bindings::Stored;
 
 struct Visits<'a> {
+    proofs: Option<&'a crate::staged::abstract_program::Proofs>,
     program: Option<&'a crate::ResidualProgram>,
     code: &'a [WideInstruction],
     context: DecodeContext<'a>,
@@ -216,13 +217,13 @@ use crate::staged::abstract_program::{CopyEffect, Forward, Store};
 
 impl Body<'_> {
     pub(in crate::staged) fn filled_element(&self, stage: &Abstract, program: &crate::ResidualProgram, context: DecodeContext<'_>,
-        before: &[Option<Snapshot>], pc: usize) -> Option<Forward> {
-        Visits { program: Some(program), code: &self.code, context, blocks: &self.blocks, before }.fill(stage, pc)
+        proofs: &crate::staged::abstract_program::Proofs, before: &[Option<Snapshot>], pc: usize) -> Option<Forward> {
+        Visits { proofs: Some(proofs), program: Some(program), code: &self.code, context, blocks: &self.blocks, before }.fill(stage, pc)
     }
 
     pub(in crate::staged) fn covered_visit(&self, stage: &Abstract, context: DecodeContext<'_>,
         before: &[Option<Snapshot>], pc: usize) -> Option<Covered> {
-        Visits { program: None, code: &self.code, context, blocks: &self.blocks, before }.covered(stage, pc, false)
+        Visits { proofs: None, program: None, code: &self.code, context, blocks: &self.blocks, before }.covered(stage, pc, false)
     }
 }
 
@@ -316,7 +317,7 @@ impl Visits<'_> {
         if read.op() == Op::GetField {
             if pass.head == pass.write || !self.stable(origin, exit..pc) { return None }
             let block = self.blocks.ranges[self.blocks.block_of[pass.entry]].start..pass.entry;
-            return Forward::field(stage, read, self.before, pc, pass.write, origin, block, child, reads)
+            return Forward::field(stage, read, self.before, pc, pass.write, origin, block, child, reads, self.code, self.context, self.proofs)
         }
         // A read at the unchanged inclusive limit is covered even when
         // its value exceeds the lower bound shared by all executions.
@@ -341,7 +342,7 @@ impl Visits<'_> {
         let row = self.before[at].as_ref()?;
         if Store::preserves(receiver, stage, ins, row) { return Some(()) }
         if ins.written_registers().any(|reg| reg == receiver) { return None }
-        if ins.op() == Op::MakeObjectLiteral { return Some(()) }
+        if ins.op() == Op::MakeObjectLiteral || self.proofs.is_some_and(|p| p.preserves(ins, row)) { return Some(()) }
         if ins.op() == Op::JumpBinaryFalse && matches!(row.effect, Some(crate::staged::abstract_frame::Effect::Branch(false))) {
             return Some(())
         }
@@ -837,7 +838,8 @@ impl Visits<'_> {
 
 impl super::super::Flow<'_> {
     fn visits(&self) -> Visits<'_> {
-        Visits { program: self.program.as_ref().map(|(set, _, _)| set.function(self.entry.at.0).0), code: self.code, context: self.context, blocks: self.blocks, before: &self.before }
+        Visits { proofs: self.program.as_ref().map(|(_, _, calls)| &calls.proofs),
+            program: self.program.as_ref().map(|(set, _, _)| set.function(self.entry.at.0).0), code: self.code, context: self.context, blocks: self.blocks, before: &self.before }
     }
 
     pub(in crate::staged::abstract_flow) fn projected_limit(&self, at: usize, other: Register) -> Option<(usize, Register)> {

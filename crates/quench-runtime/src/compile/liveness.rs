@@ -320,10 +320,10 @@ fn field_uses(
 ) -> RegisterSet {
     let layout = instruction.op().field_layout(field);
     match layout {
-        FieldLayout::LoopWindowBase => range(
-            field_register(instruction, field),
-            crate::bytecode::LOOP_WINDOW_LEN,
-        ),
+        // Prep initializes remaining and mode. Only Step consumes them.
+        FieldLayout::LoopWindowBase => crate::staged::counted_loop::inputs(instruction)
+            .map(register_set)
+            .unwrap_or_else(|| range(field_register(instruction, field), crate::bytecode::LOOP_WINDOW_LEN)),
         FieldLayout::RegisterWindowBase => {
             let window = instruction.register_window();
             range(window.base, window.count)

@@ -66,12 +66,14 @@ impl Flow<'_> {
             return;
         }
         let previous;
-        let reaching = if pc >= 2 && self.blocks.leaders.contains(pc)
-            && pc - 2 >= self.entry.at.1 as usize
-            && self.blocks.block_of[pc - 2] == self.blocks.block_of[pc - 1]
-            && self.code[pc - 1].op() == crate::bytecode::Op::JumpBinaryFalse
-            && super::linear(self.blocks, self.code, &self.before, pc) {
-            let start = self.blocks.ranges[self.blocks.block_of[pc - 1]].start;
+        // Argument setup may precede the first field projection. The
+        // reaching proof checks each intervening row for interference.
+        let entry = self.blocks.ranges[self.blocks.block_of[pc]].start;
+        let reaching = if entry >= 2 && entry - 2 >= self.entry.at.1 as usize
+            && self.blocks.block_of[entry - 2] == self.blocks.block_of[entry - 1]
+            && self.code[entry - 1].op() == crate::bytecode::Op::JumpBinaryFalse
+            && super::linear(self.blocks, self.code, &self.before, entry) {
+            let start = self.blocks.ranges[self.blocks.block_of[entry - 1]].start;
             previous = Reaching::new(start.max(self.entry.at.1 as usize));
             &previous
         } else { reaching };

@@ -52,18 +52,28 @@ impl Forward {
 
     pub(in crate::staged) fn field(stage: &Abstract, read: WideInstruction, rows: &[Option<Snapshot>],
         pc: usize, write: usize, receiver: Register, block: std::ops::Range<usize>,
-        child: Option<Store>, mut reads: Vec<CopyEffect>) -> Option<Self> {
+        child: Option<Store>, mut reads: Vec<CopyEffect>, code: &[WideInstruction],
+        context: crate::staged::DecodeContext<'_>, proofs: Option<&super::Proofs>) -> Option<Self> {
         let Effect::Field { base, atom, access: Access::Read(..) } = rows[pc].as_ref()?.effect? else { return None };
         let site = Store::reached_site(stage, base, child)?;
         stage.plain_indexed_literal(site)?;
         let Effect::Element { base, write: Some(_), .. } = rows[write].as_ref()?.effect? else { return None };
         if views::single(stage, base)? != site { return None }
-        let Position::Allocation(_, at) = stage.sites[site as usize].0 else { return None };
-        let make = at as usize;
-        if !block.contains(&make) { return None }
+        // Locate the actual definition in this activation. A callee's
+        // allocation pc belongs to a different register file.
+        let make = block.rev().find(|&pc| code[pc].written_registers().any(|r| r == receiver))?;
+        let ins = code[make];
+        if ins.defined_register()? != receiver { return None }
         let mut fields = stage.literal_inputs(site)?;
         let (key, input) = fields.next()?;
         if key != atom || fields.next().is_some() { return None }
+        let input = if ins.op() == Op::Call {
+            proofs?.payload(site, ins, rows[make].as_ref()?, context)?
+        } else {
+            let Position::Allocation(_, at) = stage.sites[site as usize].0 else { return None };
+            if make != at as usize { return None }
+            input
+        };
         let value = rows[make].as_ref()?.slots[input.index()];
         if !value.ty.is_int32() { return None }
         reads.push(CopyEffect::Payload { make, input });

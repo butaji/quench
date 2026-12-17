@@ -117,13 +117,13 @@ pub(super) fn fold(stage: &Abstract, program: &ResidualProgram, context: super::
         let Some(body) = body else { continue };
         let Some(source) = &solution.bodies[body.source as usize] else { continue };
         initial_reads(stage, program, source, body, index, &mut solution.readers, &solution.fresh);
-        stored_reads(stage, program, context, source, body, index, &mut solution.readers);
+        stored_reads(stage, program, context, source, body, index, &mut solution.readers, &solution.proofs);
     }
 }
 
 fn stored_reads(
     stage: &Abstract, program: &ResidualProgram, context: super::DecodeContext<'_>, source: &Body<'_>, body: &mut Solved,
-    index: usize, readers: &mut Readers,
+    index: usize, readers: &mut Readers, proofs: &super::Proofs,
 ) {
     let mut reaching = super::Reaching::new(0);
     let mut owners = Vec::new();
@@ -139,7 +139,7 @@ fn stored_reads(
         if !matches!(ins.op(), Op::GetField | Op::GetIndex) { continue }
         let pair = (program, source);
         let at = (index, pc);
-        if let Some(proof) = stored.or_else(|| source.filled_element(stage, program, context, &body.before, pc)) {
+        if let Some(proof) = stored.or_else(|| source.filled_element(stage, program, context, proofs, &body.before, pc)) {
             proof.replace(stage, readers, pair, body, at, &mut owners);
         } else if ins.op() == Op::GetField {
             literal_read(stage, readers, pair, body, at);

@@ -290,6 +290,18 @@ fn growth_compares_stored_counter_and_nested_capacity() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn growth_copies_into_a_fresh_call_result() {
+    check_scalar_images(
+        "copy-factory",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn copied_buffer_survives_rebinding_at_the_dynamic_limit() {
     check_scalar_images(
         "copy-growth",
