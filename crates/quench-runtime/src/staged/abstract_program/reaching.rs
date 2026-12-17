@@ -194,6 +194,25 @@ impl Store {
         stage.sites(base.value).contains(&site).then_some(site)
     }
 
+    /// A literal defines all fields together. Select its unique reference
+    /// input without treating the whole allocation as a removable write.
+    pub(in crate::staged) fn literal_child(stage: &Abstract, pc: usize, make: WideInstruction,
+        row: &Snapshot, after: &Snapshot) -> Option<(Self, Register)> {
+        if make.returns_from_frame() || row.effect.is_some() { return None }
+        let receiver = make.defined_register()?;
+        let site = views::single(stage, after.slots[receiver.index()])?;
+        let mut child = None;
+        for (atom, input) in stage.literal_inputs(site)? {
+            let value = row.slots[input.index()];
+            if value.ty.is_int32() { continue }
+            if child.is_some() || views::single(stage, value)? == site { return None }
+            if stage.literal_keys(site)?.iter().filter(|&&key| key == atom).count() != 1 { return None }
+            Self::private_field(stage, site, atom)?;
+            child = Some((Self::returned(pc, site, atom, receiver, value), input));
+        }
+        child
+    }
+
     /// Prove the initialization independently of which alias is read.
     /// A later lookup must still match this receiver and key.
     pub(in crate::staged) fn child(stage: &Abstract, pc: usize, init: WideInstruction,

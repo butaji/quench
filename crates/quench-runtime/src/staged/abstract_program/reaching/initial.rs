@@ -1,18 +1,36 @@
 //! The site-wide join includes later writes and previous loop iterations.
-//! Recover an integer initializer only on the straight path from its own allocation.
+//! Recover an initializer only on the straight path from its own allocation.
 use super::{Abstract, Access, Effect, FieldLookup, Op, Reaching, Register, Slot, Snapshot, Store, WideInstruction, views};
 use super::super::fresh::exact_int;
 
 impl Reaching {
     #[cold]
     pub(in crate::staged) fn initial(
-        &self, stage: &Abstract, owner: u32, pc: usize, code: &[WideInstruction], rows: &[Option<Snapshot>],
+        &self, stage: &Abstract, owner: u32, context: crate::staged::DecodeContext<'_>, pc: usize, code: &[WideInstruction], rows: &[Option<Snapshot>],
     ) -> Option<(Register, Slot)> {
         let row = rows.get(pc)?.as_ref()?;
         let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
         let site = views::single(stage, base)?;
         let start = super::allocation(stage, site, owner, self.start..pc)?;
         let make = code[start];
+        // A nested read can select the original child before a later
+        // replacement widens its fields through a cycle. Keep the joined
+        // receiver for indexed writes and their lifetime checks.
+        if matches!(make.op(), Op::MakeObject2 | Op::MakeObjectLiteral)
+            && code.get(pc + 1).is_some_and(|read| read.op() == Op::GetField && read.register_b() == dst)
+            && let Some((store, _)) = Store::literal_child(stage, start, make, rows[start].as_ref()?, row)
+            && store.matches(stage, code[pc], row).is_some() {
+            for at in start + 1..pc {
+                let ins = code[at];
+                let before = rows[at].as_ref()?;
+                if ins.op() == Op::JumpBinaryFalse && matches!(before.effect, Some(Effect::Branch(false))) {
+                    continue
+                }
+                if ins.written_registers().any(|r| r == make.register_a()) { return None }
+                crate::staged::abstract_flow::IntegerArithmetic::read(ins, before, context)?;
+            }
+            return Some((dst, store.value))
+        }
         let receiver = receiver(make, code[pc])?;
         Store::private_field(stage, site, atom)?;
         // Walk to the nearest definition. A later sibling write and an

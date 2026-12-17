@@ -241,6 +241,16 @@ struct Sweep {
 }
 
 impl Visits<'_> {
+    /// A syntactic join after an untaken jump can still belong to the
+    /// same straight-line path. Stop at any loop or competing predecessor.
+    fn path_start(&self, pc: usize) -> usize {
+        let mut start = self.blocks.ranges[self.blocks.block_of[pc]].start;
+        while start > 0 && crate::staged::abstract_flow::linear(self.blocks, self.code, self.before, start) {
+            start = self.blocks.ranges[self.blocks.block_of[start - 1]].start;
+        }
+        start
+    }
+
     #[cold]
     fn fill(&self, stage: &Abstract, pc: usize) -> Option<Forward> {
         use crate::bytecode::Op;
@@ -257,6 +267,7 @@ impl Visits<'_> {
                 }
             }
         }
+        let exit = self.path_start(pc);
         // Walk the observed identity back through assignments. A
         // replacement may move into the old buffer's register at exit.
         let mut origin = receiver;
@@ -331,16 +342,10 @@ impl Visits<'_> {
         if Store::preserves(receiver, stage, ins, row) { return Some(()) }
         if ins.written_registers().any(|reg| reg == receiver) { return None }
         if ins.op() == Op::MakeObjectLiteral { return Some(()) }
-        if ins.op() != Op::Binary { return None }
-        let Operation::Number(NumberOperation::Arithmetic(op)) =
-            Operation::<(), ()>::decode(ins, self.context)? else { return None };
-        for operand in [op.left, op.right] {
-            if let Some(reg) = operand.register_index() {
-                if !row.slots[reg.index()].ty.is_int32() { return None }
-            } else {
-                self.context.constant(usize::from(operand.constant_index()?))?.immediate()?.as_int()?;
-            }
+        if ins.op() == Op::JumpBinaryFalse && matches!(row.effect, Some(crate::staged::abstract_frame::Effect::Branch(false))) {
+            return Some(())
         }
+        crate::staged::abstract_flow::IntegerArithmetic::read(ins, row, self.context)?;
         Some(())
     }
 
@@ -363,7 +368,7 @@ impl Visits<'_> {
         let read = self.code[pass.head];
         use crate::bytecode::Op;
         let mut receiver = read.register_b();
-        let exit = self.blocks.ranges[self.blocks.block_of[pass.entry]].start;
+        let exit = self.path_start(pass.entry);
         let mut start = exit;
         let mut owner = None;
         let mut child = None;
@@ -376,8 +381,20 @@ impl Visits<'_> {
             let set = self.code[exit + 1];
             if set.register_b() != parent || set.register_a() == parent
                 || !self.stable(parent, exit + 2..pass.write + 1) { return None }
-            owner = Some(Store::child(stage, exit + 1, set, self.before[exit + 1].as_ref()?)?);
+            let store = Store::child(stage, exit + 1, set, self.before[exit + 1].as_ref()?)?;
+            owner = Some((store, set.register_a()));
             start += 2;
+        } else if let Some(pc) = (exit..pass.entry).find(|&pc| matches!(self.code[pc].op(),
+            Op::MakeObject2 | Op::MakeObjectLiteral | Op::GetField))
+            && self.code[pc].op() != Op::GetField
+            && let Some((store, input)) = Store::literal_child(stage, pc, self.code[pc],
+                self.before[pc].as_ref()?, self.before[pc + 1].as_ref()?) {
+            let parent = self.code[pc].register_a();
+            let (original, None) = self.origin(input, exit..pc) else { return None };
+            if parent == original || !self.stable(parent, pc + 1..pass.write + 1) { return None }
+            for at in exit..pc { self.preserves_source(stage, original, at)?; }
+            owner = Some((store, original));
+            start = pc + 1;
         }
         if pass.body != pass.head {
             let projection = self.code[pass.body];
@@ -387,14 +404,14 @@ impl Visits<'_> {
                 let (source, None) = self.origin(parent, exit..pass.entry) else { return None };
                 receiver = source;
             } else {
-                let store = owner?;
+                let (store, original) = owner?;
                 store.matches(stage, projection, self.before[pass.body].as_ref()?)?;
                 child = Some(store);
                 reads.push(CopyEffect::Child { pc: pass.body, store });
-                receiver = self.code[exit + 1].register_a();
+                receiver = original;
             }
         }
-        if owner.is_some() && self.code[exit + 1].register_a() != receiver { return None }
+        if owner.is_some_and(|(_, reg)| reg != receiver) { return None }
         let producer = self.sweep(exit, receiver)?;
         if producer.head != producer.write || producer.first.max > pass.first.min { return None }
         let mut at = start;
@@ -406,7 +423,7 @@ impl Visits<'_> {
                 continue
             }
             let mut binding = None;
-            if let Some(store) = owner
+            if let Some((store, _)) = owner
                 && let Some(dst) = store.matches(stage, ins, self.before[at].as_ref()?) {
                 if dst == receiver || at + 1 >= pass.entry || self.code[at + 1].op() != Op::GetField
                     || self.code[at + 1].register_b() != dst { return None }
@@ -443,7 +460,7 @@ impl Visits<'_> {
             { return None }
         }
         // Only retire the owner store after all dependent reads.
-        if let Some(store) = owner { reads.push(CopyEffect::Owner(store)); }
+        if let Some((store, _)) = owner && self.code[exit].op() == Op::MakeArray { reads.push(CopyEffect::Owner(store)); }
         Forward::identity(stage, read, self.before[pass.head].as_ref()?, producer.write,
             self.before[producer.write].as_ref()?, pass.counter, self.before[pass.write].as_ref()?, child, reads)
     }

@@ -29,6 +29,8 @@ mod induction;
 mod propagation;
 mod operand_region;
 mod snapshots;
+mod offset;
+pub(super) use offset::IntegerArithmetic;
 mod discriminant;
 pub(super) use discriminant::PresentField;
 use propagation::{Building, Outgoing};
@@ -297,6 +299,11 @@ impl<'a> Flow<'a> {
                 self.context,
                 owner,
             );
+            if matches!(control, Some(AbstractControl::Branch(AbstractCond::Unknown)))
+                && let Some(taken) = self.offset_branch(pc, frame) {
+                frame.effect = Some(Effect::Branch(taken));
+                control = Some(AbstractControl::Branch(AbstractCond::of(taken)));
+            }
             if let Some(proof) = frame.present.take() {
                 frame.present = self.follow_read(pc, frame, proof);
             }
@@ -493,4 +500,27 @@ impl<'a> Flow<'a> {
             frame.slots[register.index()] = thrown;
         }
     }
+}
+
+/// A decided comparison leaves only its normal fallthrough edge.
+/// Keep unseen predecessors during solving: they may still become live.
+pub(super) fn linear(blocks: &Blocks, code: &[WideInstruction], before: &[Option<Snapshot>], pc: usize) -> bool {
+    let target = blocks.block_of[pc];
+    let mut fallthrough = false;
+    for (from, edges) in blocks.targets.iter().enumerate() {
+        for (&to, &kind) in edges.iter().zip(&blocks.kinds[from]) {
+            if to != target { continue }
+            let at = blocks.ranges[from].end - 1;
+            if kind != ControlEdge::Normal || at >= pc { return false }
+            let ins = code[at];
+            let decided = ins.op() == crate::bytecode::Op::JumpBinaryFalse
+                && matches!(before[at].as_ref().and_then(|r| r.effect), Some(Effect::Branch(false)));
+            if at + 1 == pc {
+                fallthrough = edges.len() == 1 || decided;
+            } else if !decided || ins.jump_target() as usize != pc {
+                return false;
+            }
+        }
+    }
+    fallthrough
 }
