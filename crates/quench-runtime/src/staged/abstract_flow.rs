@@ -540,6 +540,32 @@ impl Bypass {
         Some(Self { guard, resume })
     }
 
+    /// Find the assignment immediately before the only live edge to a
+    /// join. An unseen arm is safe to skip only when every external edge
+    /// into it is already excluded by a decided branch.
+    fn assignment(blocks: &Blocks, code: &[WideInstruction], before: &[Option<Snapshot>],
+        entry: usize, resume: usize) -> Option<usize> {
+        use crate::bytecode::Op;
+        let prior = before.get(entry..resume)?.iter().rposition(Option::is_some)? + entry;
+        if prior + 1 == resume && code[prior].op() != Op::Jump {
+            return linear(blocks, code, before, resume).then_some(prior)
+        }
+        let jump = code[prior];
+        if jump.op() != Op::Jump || jump.jump_target() as usize != resume
+            || before[prior].as_ref()?.effect.is_some() || blocks.leaders.contains(prior)
+            || prior <= entry { return None }
+        for (from, targets) in blocks.targets.iter().enumerate() {
+            let at = blocks.ranges[from].end - 1;
+            for (&to, &kind) in targets.iter().zip(&blocks.kinds[from]) {
+                let target = blocks.ranges[to].start;
+                if target <= prior || target > resume { continue }
+                if kind != ControlEdge::Normal || at >= resume { return None }
+                if at < prior && !excluded_jump(code, before, at, Some(target)) { return None }
+            }
+        }
+        Some(prior - 1)
+    }
+
     /// Only a direct own-field guard may temporarily overwrite the
     /// initializer register before an immediately following projection.
     fn literal(self, code: &[WideInstruction], rows: &[Option<Snapshot>], stage: &Abstract) -> Option<usize> {
@@ -560,6 +586,12 @@ impl Bypass {
     fn skips(self, pc: usize) -> bool { (self.guard..self.resume).contains(&pc) }
 }
 
+fn excluded_jump(code: &[WideInstruction], before: &[Option<Snapshot>], at: usize, target: Option<usize>) -> bool {
+    let ins = code[at];
+    ins.op() == crate::bytecode::Op::JumpBinaryFalse && target.is_none_or(|to| ins.jump_target() as usize == to)
+        && matches!(before[at].as_ref().and_then(|row| row.effect), Some(Effect::Branch(false)))
+}
+
 /// A decided comparison leaves only its normal fallthrough edge.
 /// Keep unseen predecessors during solving: they may still become live.
 pub(super) fn linear(blocks: &Blocks, code: &[WideInstruction], before: &[Option<Snapshot>], pc: usize) -> bool {
@@ -573,12 +605,9 @@ pub(super) fn linear(blocks: &Blocks, code: &[WideInstruction], before: &[Option
             if before[at].is_none() && Bypass::ending(blocks, code, before, at + 1).is_some() {
                 continue
             }
-            let ins = code[at];
-            let decided = ins.op() == crate::bytecode::Op::JumpBinaryFalse
-                && matches!(before[at].as_ref().and_then(|r| r.effect), Some(Effect::Branch(false)));
             if at + 1 == pc {
-                fallthrough = edges.len() == 1 || decided;
-            } else if !decided || ins.jump_target() as usize != pc {
+                fallthrough = edges.len() == 1 || excluded_jump(code, before, at, None);
+            } else if !excluded_jump(code, before, at, Some(pc)) {
                 return false;
             }
         }
