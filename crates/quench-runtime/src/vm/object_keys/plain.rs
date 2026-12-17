@@ -43,6 +43,7 @@ impl Vm {
     pub(crate) fn plain_enumerable_entries(&self, object: Value) -> Option<Vec<(String, Value)>> {
         let slots = self.shape_enumerable_slots(object)?;
         let data = self.object_data(object)?;
+        let read = self.heap.property_reader(data);
         slots
             .iter()
             .map(|&(atom, slot)| {
@@ -51,7 +52,7 @@ impl Vm {
                 }
                 Some((
                     self.atom_value(atom).host_string().to_owned(),
-                    self.heap.property_get(data, slot.index())?,
+                    read(slot.index())?,
                 ))
             })
             .collect()
@@ -97,6 +98,7 @@ impl Vm {
         data: &Object,
         slots: &super::super::enumerable_key_memo::EnumerableSlots,
     ) -> Option<smallvec::SmallVec<[Value; 8]>> {
+        let read = self.heap.property_reader(data);
         let data_only = !self.shape_may_have_accessors(data.shape());
         slots
             .iter()
@@ -105,7 +107,7 @@ impl Vm {
                     || self
                         .slot_attributes(data, slot)
                         .is_some_and(|attributes| !attributes.accessor))
-                .then(|| self.heap.property_get(data, slot.index()))
+                .then(|| read(slot.index()))
                 .flatten()
             })
             .collect()
