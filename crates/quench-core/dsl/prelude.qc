@@ -16,6 +16,12 @@
 (rule! '(rule or6 (or ?x0 ?x1 ?x2 ?x3 ?x4 ?x5) (or ?x0 (or ?x1 ?x2 ?x3 ?x4 ?x5))))
 (rule! '(rule or7 (or ?x0 ?x1 ?x2 ?x3 ?x4 ?x5 ?x6) (or ?x0 (or ?x1 ?x2 ?x3 ?x4 ?x5 ?x6))))
 (rule! '(rule or8 (or ?x0 ?x1 ?x2 ?x3 ?x4 ?x5 ?x6 ?x7) (or ?x0 (or ?x1 ?x2 ?x3 ?x4 ?x5 ?x6 ?x7))))
+; Tiny helpers are rules too: a call to one becomes its body inline, so no call frame is spent
+; on a nil test or a tag test in the printed code.
+(rule! '(rule nil-test (nil? ?x) (eq ?x ())))
+(rule! '(rule not-test (not ?x) (if ?x false true)))
+(rule! '(rule first-test (first ?xs) (item ?xs 0)))
+(rule! '(rule cons-test (cons ?x ?xs) (concat (list ?x) ?xs)))
 (rule! '(rule when (when ?c ?body) (if ?c ?body ())))
 (rule! '(rule unless (unless ?c ?body) (if ?c () ?body)))
 
