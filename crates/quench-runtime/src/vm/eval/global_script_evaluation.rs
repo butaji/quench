@@ -233,9 +233,7 @@ impl Vm {
         facts: &eval_source::CallerFacts,
         shared_text: Option<&eval_source::SharedText>,
     ) -> Result<ResidualProgram, JsError> {
-        let provided_text = shared_text
-            .and_then(eval_source::SharedText::whole_ascii)
-            .map(crate::bytecode::SourceText::Local);
+        let provided_text = shared_text.and_then(eval_source::SharedText::provided_source_text);
         #[cfg(feature = "lane")]
         let residual = crate::Engine::specialize_eval_with_context(
             source,

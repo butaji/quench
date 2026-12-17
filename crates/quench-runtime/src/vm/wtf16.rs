@@ -399,7 +399,7 @@ const ROPE_GATHER_READS: u8 = 32;
 /// Concatenation copies a piece at most this long into its flat neighbor instead of making a
 /// rope node: a node and the separate halves it keeps alive cost more than copying a short
 /// piece, and a rope's leaves then hold at least this many units each.
-const ROPE_LEAF_MAX_UNITS: usize = 512;
+pub(crate) const ROPE_LEAF_MAX_UNITS: usize = 512;
 /// A flat string at most this long prepended to a rope joins the rope's flat left leaf by
 /// copy (`JsString::push_js_string`). Each copy takes the whole prefix, so the bound is the
 /// most a prepend copies: from 8192,

@@ -13,11 +13,16 @@ pub(super) struct SharedText {
 }
 
 impl SharedText {
-    /// The string's ASCII storage, when the string covers all of it: the text a program
-    /// compiled from the string may keep as it is (`Engine::specialize_eval_with_context`).
-    pub(super) fn whole_ascii(&self) -> Option<std::rc::Rc<str>> {
+    /// The string's source storage (`Rope` or local ASCII), when it covers all of the source:
+    /// the text a program compiled from the string may keep as it is
+    /// (`Engine::specialize_eval_with_context`).
+    pub(super) fn provided_source_text(&self) -> Option<crate::bytecode::SourceText> {
+        if let Some(rope) = self.rope.as_ref() {
+            return Some(crate::bytecode::SourceText::Rope(rope.clone()));
+        }
         let (storage, range) = self.ascii.as_ref()?;
-        (*range == (0..storage.len())).then(|| storage.clone())
+        (*range == (0..storage.len()))
+            .then(|| crate::bytecode::SourceText::Local(storage.clone()))
     }
 }
 

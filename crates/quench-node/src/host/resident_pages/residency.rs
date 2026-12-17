@@ -56,15 +56,24 @@ impl NewHigh {
             .store(0, std::sync::atomic::Ordering::Relaxed);
     }
     pub(super) fn release_due(&self) -> bool {
-        use std::sync::atomic::Ordering::Relaxed;
         let Some(Residency { resident, file }) = residency() else {
             return false;
         };
-        // A collection boundary.
-        if self.collections_since_release.fetch_add(1, Relaxed) + 1 == REFAULT_BASELINE_COLLECTION {
-            self.refaulted.store(file, Relaxed);
+        self.evaluate(resident, file)
+    }
+
+    pub(super) fn evaluate(&self, resident: usize, file: usize) -> bool {
+        use std::sync::atomic::Ordering::Relaxed;
+        let since = self.collections_since_release.fetch_add(1, Relaxed) + 1;
+        if since < REFAULT_BASELINE_COLLECTION {
+            return false;
         }
-        if resident < self.resident.load(Relaxed) {
+        if since == REFAULT_BASELINE_COLLECTION {
+            self.refaulted.store(file, Relaxed);
+            return false;
+        }
+        let prev = self.resident.load(Relaxed);
+        if resident < prev.saturating_add(NEW_HIGH_FILE_MARGIN_BYTES) {
             return false;
         }
         self.resident.store(resident, Relaxed);
@@ -123,4 +132,30 @@ pub(super) fn file_pages_weigh() -> bool {
     residency().is_none_or(|sample| {
         sample.file >= sample.resident.div_ceil(FILE_PAGES_RELEASE_SHARE_DIVISOR)
     })
+}
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn new_high_captures_baseline_before_firing_on_file_and_resident_growth() {
+        let high = NewHigh {
+            resident: AtomicUsize::new(0),
+            refaulted: AtomicUsize::new(0),
+            collections_since_release: AtomicUsize::new(0),
+        };
+        let mb = 1usize << 20;
+        assert!(!high.evaluate(32 * mb, 3 * mb));
+        assert!(!high.evaluate(32 * mb, 3 * mb));
+        assert!(!high.evaluate(32 * mb, 3 * mb));
+        assert!(!high.evaluate(32 * mb + NEW_HIGH_FILE_MARGIN_BYTES, 3 * mb));
+        assert!(high.evaluate(33 * mb, 3 * mb + NEW_HIGH_FILE_MARGIN_BYTES));
+        high.released_now();
+        assert!(!high.evaluate(34 * mb, 4 * mb));
+        assert!(!high.evaluate(34 * mb, 4 * mb));
+        assert!(!high.evaluate(33 * mb, 4 * mb + NEW_HIGH_FILE_MARGIN_BYTES));
+        assert!(high.evaluate(34 * mb, 4 * mb + NEW_HIGH_FILE_MARGIN_BYTES));
+    }
 }

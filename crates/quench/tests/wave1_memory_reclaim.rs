@@ -253,3 +253,91 @@ fn js_ordinary_object_zero_based_elements_unaffected() {
         assert_eq!(out, "false|20|1|0,1,a|1,a\n", "mode={mode:?}");
     }
 }
+
+const JS_ROPE_EVAL_RECLAIM_PROGRAM: &str = r#"
+const payload = "/* " + "a".repeat(512 * 1024 - 6) + " */";
+const indirectEval = eval;
+const baseRss = process.memoryUsage().rss;
+for (let i = 0; i < 50; i++) {
+    const src = `function test${i}() {\n${payload}\nreturn ${i};\n}`;
+    if (src[0] !== "f" || src.charCodeAt(0) !== 102 || src.charAt(10) !== "e") {
+        throw new Error("bad rope read");
+    }
+    if (src.length !== payload.length + `function test${i}() {\n\nreturn ${i};\n}`.length) {
+        throw new Error("bad rope length");
+    }
+    indirectEval(src);
+}
+const rssDelta = process.memoryUsage().rss - baseRss;
+const bounded = rssDelta < 64 * 1024 * 1024;
+const expectedZeroLen = (`function test0() {\n` + payload + `\nreturn 0;\n}`).length;
+console.log(`${test0()}|${test49()}|${test0.toString().length === expectedZeroLen}|${test49.toString().startsWith("function test49()")}|${bounded}`);
+"#;
+
+const JS_ROPE_SEMANTICS_PROGRAM: &str = r#"
+let plusChain = "a".repeat(600);
+for (let i = 0; i < 100; i++) {
+    plusChain = plusChain + String.fromCharCode(65 + (i % 26));
+}
+let methodArgs = [];
+for (let i = 0; i < 100; i++) methodArgs.push(String.fromCharCode(97 + (i % 26)));
+const methodChain = "Z".repeat(600).concat(...methodArgs);
+const chainChecks = [
+    plusChain[0],
+    plusChain[599],
+    plusChain[600],
+    plusChain.charAt(699),
+    plusChain.charCodeAt(650),
+    methodChain[600],
+    methodChain.charAt(699),
+].join(",");
+
+const wide = "\u00e9".repeat(600) + "\u{1F600}" + "z".repeat(600);
+const wideChecks = [
+    wide.length,
+    wide[599],
+    wide.charCodeAt(600),
+    wide.charCodeAt(601),
+    wide.charAt(602),
+].join(",");
+
+const p20 = "a".repeat(1 << 20);
+const p21 = p20 + p20;
+const p22 = p21 + p21;
+const p23 = p22 + p22;
+const p24 = p23 + p23;
+const p25 = p24 + p24;
+const p26 = p25 + p25;
+const p27 = p26 + p26;
+const p28 = p27 + p27;
+const nearMax = p28 + p27 + p26 + p25 + p24 + p23 + p22 + p21 + "a".repeat(2097120);
+let tplTouched = false;
+let tplThrew = false;
+try {
+    void `${nearMax}${"1234567"}${{ toString() { tplTouched = true; return "XY"; } }}`;
+} catch (e) {
+    tplThrew = e instanceof RangeError;
+}
+let addTouched = false;
+let addThrew = false;
+try {
+    void (nearMax + { toString() { addTouched = true; return "123456789"; } });
+} catch (e) {
+    addThrew = e instanceof RangeError;
+}
+console.log(`${chainChecks}|${wideChecks}|${tplTouched}|${tplThrew}|${addTouched}|${addThrew}`);
+"#;
+
+#[test]
+fn js_heap_ropes_avoid_eval_copy_and_preserve_semantics_across_modes() {
+    for mode in [Some("--no-jit"), None] {
+        let eval_out = run_quench(mode, &["-e", JS_ROPE_EVAL_RECLAIM_PROGRAM]);
+        assert_eq!(eval_out, "0|49|true|true|true\n", "mode={mode:?}");
+        let sem_out = run_quench(mode, &["-e", JS_ROPE_SEMANTICS_PROGRAM]);
+        assert_eq!(
+            sem_out, "a,a,A,V,89,a,v|1202,\u{e9},55357,56832,z|true|true|true|true\n",
+            "mode={mode:?}"
+        );
+    }
+}
+

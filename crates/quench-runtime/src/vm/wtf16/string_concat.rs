@@ -7,6 +7,12 @@ fn rope_of(left: &JsString, right: &JsString) -> JsString {
     JsString::shared(JsStringInner::concat(left.node(), right.node()))
 }
 
+impl JsString {
+    pub(crate) fn from_rope_halves(left: &Self, right: &Self) -> Self {
+        rope_of(left, right)
+    }
+}
+
 /// Whether a piece is short enough to join flat rather than stand as a rope leaf of its own.
 fn is_short_piece(piece: &JsString) -> bool {
     piece.len() <= ROPE_LEAF_MAX_UNITS

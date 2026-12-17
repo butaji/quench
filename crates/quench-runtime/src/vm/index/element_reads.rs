@@ -36,6 +36,15 @@ impl Vm {
         Ok(())
     }
 
+    #[inline]
+    fn one_unit_string(&mut self, unit: u16) -> Value {
+        // An ASCII unit's string is shared (`ascii_unit_string`), as `charAt`'s is.
+        match self.ascii_unit_string(unit) {
+            Some(shared) => shared,
+            None => self.heap.alloc_string(JsString::from_units(&[unit])),
+        }
+    }
+
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     /// A string's, or its wrapper's, own integer index (String exotic [[GetOwnProperty]]): the
     /// one-unit string at `index`, or `None` past its end, where lookup continues on the
@@ -45,29 +54,23 @@ impl Vm {
         string: Value,
         index: usize,
     ) -> Option<Value> {
-        let text = self
-            .heap
-            .string(string)
-            .or_else(|| self.heap.string(self.string_wrapper_primitive(string)?))?;
-        let unit = text.unit_at(index)?;
-        // An ASCII unit's string is shared (`ascii_unit_string`), as `charAt`'s is.
-        Some(match self.ascii_unit_string(unit) {
-            Some(shared) => shared,
-            None => self.heap.alloc_string(JsString::from_units(&[unit])),
-        })
+        let target = if self.heap.is_string(string) {
+            string
+        } else {
+            self.string_wrapper_primitive(string)?
+        };
+        let unit = self.heap.string_unit_at(target, index)?;
+        Some(self.one_unit_string(unit))
     }
 
     /// `get_index` of a string at an integer key inside its length: the one-unit string
     /// there (`string_index_value`). `None` for any other read.
     pub fn string_element(&mut self, string: Value, key: Value) -> Option<Value> {
-        // An int32 key into flat ASCII text, as `s[i]` in a scan: the byte's shared string,
-        // read in place with no unit view built.
         if let Some(index) = key.as_int()
-            && let Some(text) = self.heap.string(string)
-            && let Some(super::super::wtf16::Units::Ascii(bytes)) = text.existing_units()
+            && let Ok(pos) = usize::try_from(index)
+            && let Some(unit) = self.heap.string_unit_at(string, pos)
         {
-            let byte = *bytes.get(usize::try_from(index).ok()?)?;
-            return Some(self.ascii_byte_string(byte));
+            return Some(self.one_unit_string(unit));
         }
         let index = key.as_number().filter(|number| {
             number.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(number)

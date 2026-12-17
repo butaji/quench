@@ -17,6 +17,15 @@ const _: () = assert!(NO_RUN == NO_PART);
 // pattern is a value of each field.
 unsafe impl Relocatable for StringText {}
 
+/// Minimum ASCII arena leaf size eligible for shared `Rc<str>` handles across ropes and eval sources.
+pub(crate) const ROPE_SHARED_LEAF_MIN_BYTES: usize = 4096;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct RunSpan {
+    run: u32,
+    len: u32,
+}
+
 /// The side arenas that hold flat string text, one per unit width.
 #[derive(Default)]
 pub(crate) struct StringArenas {
@@ -24,6 +33,8 @@ pub(crate) struct StringArenas {
     pub(crate) latin1: SideArena<u8>,
     /// Units past U+00FF, two bytes each.
     pub(crate) wide: SideArena<u16>,
+    /// Weak shared ASCII `Rc<str>` handles keyed by arena run span so large leaves copy at most once.
+    shared_ascii: std::cell::RefCell<rustc_hash::FxHashMap<RunSpan, std::rc::Weak<str>>>,
 }
 
 
@@ -96,11 +107,45 @@ impl StringArenas {
         }
     }
 
+    /// Returns one shared `Rc<str>` handle per live `KIND_ASCII` arena run (`>= ROPE_SHARED_LEAF_MIN_BYTES`),
+    /// copying bytes out of `latin1` at most once while any `RopeText` / `JsString` holds a reference.
+    pub(crate) fn shared_ascii_leaf(&self, text: StringText) -> std::rc::Rc<str> {
+        debug_assert!(
+            text.kind == KIND_ASCII && (text.len as usize) >= ROPE_SHARED_LEAF_MIN_BYTES
+        );
+        let key = RunSpan {
+            run: text.run,
+            len: text.len,
+        };
+        if let Some(existing) = self
+            .shared_ascii
+            .borrow()
+            .get(&key)
+            .and_then(std::rc::Weak::upgrade)
+        {
+            return existing;
+        }
+        let bytes = narrow_run(&self.latin1, text);
+        // SAFETY: `KIND_ASCII` runs store valid ASCII bytes, which are valid UTF-8.
+        let shared: std::rc::Rc<str> =
+            std::rc::Rc::from(unsafe { std::str::from_utf8_unchecked(bytes) });
+        self.shared_ascii
+            .borrow_mut()
+            .insert(key, std::rc::Rc::downgrade(&shared));
+        shared
+    }
+
     /// Returns the run of a flat text to its arena for reuse. A rope names no run of its own,
     /// so nothing is freed for it; its halves are released by their own records.
     pub(crate) fn release(&self, t: StringText) {
         match t.kind {
             KIND_ASCII | KIND_LATIN1 => {
+                if t.kind == KIND_ASCII && (t.len as usize) >= ROPE_SHARED_LEAF_MIN_BYTES {
+                    self.shared_ascii.borrow_mut().remove(&RunSpan {
+                        run: t.run,
+                        len: t.len,
+                    });
+                }
                 if let Some(id) = ArenaId::from_raw(t.run) {
                     self.latin1.release(id, t.len);
                 }
