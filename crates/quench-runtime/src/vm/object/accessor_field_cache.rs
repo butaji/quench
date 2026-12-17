@@ -292,13 +292,14 @@ impl Vm {
                     Some(stored()?)
                 }
             }
-            KIND_GETTER_PAIR => match self.heap.get(stored()?) {
-                Some(Cell::AccessorPair { setter: found, .. }) if setter => {
-                    Some(*found).filter(|found| !found.is_undefined())
+            KIND_GETTER_PAIR => {
+                let (get, set) = self.accessor_pair(stored()?);
+                if setter {
+                    (!set.is_undefined()).then_some(set)
+                } else {
+                    Some(get)
                 }
-                Some(Cell::AccessorPair { getter, .. }) => Some(*getter),
-                _ => return None,
-            },
+            }
             _ => {
                 let attributes = self.slot_attributes(holder, slot)?;
                 if setter {

@@ -144,7 +144,7 @@ impl Vm {
     }
 
     /// Keeps the slot of `object`'s property at `slot` as its new `attributes` need it: an
-    /// accessor's slot holds its getter, its pair cell or `undefined` (`slot_accessor_value`),
+    /// accessor's slot holds one or both functions, or `undefined` (`slot_accessor_value`),
     /// and a data property made
     /// from an accessor starts as `undefined` (ValidateAndApplyPropertyDescriptor).
     pub(super) fn store_accessor_slot(

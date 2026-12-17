@@ -16,6 +16,18 @@ struct Discriminant {
     taken: bool,
 }
 
+impl Row {
+    /// Primitive numeric operands cannot invoke conversion hooks.
+    pub(in crate::staged) fn numeric_test(self, ty: impl Fn(crate::bytecode::Operand) -> Option<Type>) -> bool {
+        use crate::staged::Comparison;
+        let Row::CompareJump {
+            comparison: Comparison::Relation { .. } | Comparison::Equality { .. } | Comparison::ValueEquality { .. },
+            left, right, ..
+        } = self else { return false };
+        [left, right].into_iter().all(|operand| ty(operand).is_some_and(|t| t.is_subtype(Type::NUMBER)))
+    }
+}
+
 impl Flow<'_> {
     fn data_read(&self, pc: usize, effect: Effect) -> Option<(FieldKey, Register, super::Slot)> {
         let Effect::Field { base, atom, access: Access::Read(dst, _) } = effect else {
@@ -161,7 +173,6 @@ impl Flow<'_> {
         &self, pc: usize, frame: &mut AbstractFrame, mut proof: PresentField,
     ) -> Option<PresentField> {
         use crate::bytecode::Op;
-        use crate::staged::Comparison;
         let ins = self.code[pc];
         for dst in ins.written_registers() {
             if dst == proof.root.receiver { return None }
@@ -172,13 +183,8 @@ impl Flow<'_> {
         match ins.op() {
             Op::LoadCapture | Op::LoadEnvLocal if matches!(frame.effect, Some(Effect::Environment { write: false, .. })) =>
                 return Some(proof),
-            Op::JumpBinaryFalse => {
-                let Row::CompareJump { comparison: Comparison::Relation { .. }, left, right, .. } =
-                    Row::decode(ins, self.context)? else { return None };
-                return [left, right].into_iter().all(|operand| {
-                    frame.operand_slot(operand).is_some_and(|slot| slot.ty.is_subtype(Type::NUMBER))
-                }).then_some(proof);
-            }
+            Op::JumpBinaryFalse => return Row::decode(ins, self.context)?
+                .numeric_test(|operand| frame.operand_slot(operand).map(|slot| slot.ty)).then_some(proof),
             _ => {}
         }
         let (field, dst, base) = self.data_read(pc, frame.effect?)?;

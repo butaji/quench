@@ -59,8 +59,8 @@ pub(in crate::vm) enum ShapeTransitionKey {
 }
 
 /// A property's attributes as a shape records them. An accessor keeps its functions in the
-/// property's slot, its getter alone (`SLOT_GETTER`) or its getter and setter as one pair
-/// cell (`SLOT_ACCESSOR_PAIR`), so its shape names no function and every object defining the
+/// property's slot, its getter alone (`SLOT_GETTER`) or its getter and setter as a pair
+/// (`SLOT_ACCESSOR_PAIR`), so its shape names no function and every object defining the
 /// same keys shares it. A lone setter is rare among shapes and lives in
 /// `Vm::shape_accessors`, which `accessors` indexes, so every shape stays small.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -202,9 +202,8 @@ pub(in crate::vm) const NO_SHAPE_ACCESSORS: u32 = u32::MAX;
 pub(in crate::vm) const SLOT_GETTER: u32 = u32::MAX - 1;
 
 /// `ShapeAttributes::accessors` of an accessor with both a getter and a setter: the slot
-/// holds a `Cell::AccessorPair` of them. An object literal's `get x() {}` and `set x(v) {}` make a pair of their own on every object (Zod's
-/// parse results); in the shape's accessor table each would give its object a shape of its
-/// own, which no field cache could keep.
+/// holds the function when both endpoints agree and a `Cell::AccessorPair`
+/// otherwise. Both representations share transitions and field caches.
 pub(in crate::vm) const SLOT_ACCESSOR_PAIR: u32 = u32::MAX - 2;
 
 /// A shape-held accessor property's getter and setter.
@@ -212,8 +211,8 @@ pub(in crate::vm) type ShapeAccessors = (Option<Value>, Option<Value>);
 
 impl ShapeAttributes {
     /// `attributes` for a shape, appending its accessor functions to `accessors`.
-    /// A `SLOT_GETTER` or `SLOT_ACCESSOR_PAIR` record leaves storing the getter, or the pair
-    /// cell, in the slot to the caller (`Vm::slot_accessor_value`).
+    /// A `SLOT_GETTER` or `SLOT_ACCESSOR_PAIR` record leaves storing the getter, or both
+    /// functions, in the slot to the caller (`Vm::slot_accessor_value`).
     pub(in crate::vm) fn record(
         attributes: PropertyAttributes,
         accessors: &mut Vec<ShapeAccessors>,
@@ -266,13 +265,13 @@ impl ShapeAttributes {
         self.accessors == SLOT_GETTER
     }
 
-    /// Whether the property's slot holds the pair cell of its getter and setter.
+    /// Whether the property's slot holds both its getter and setter.
     pub(in crate::vm) const fn slot_accessor_pair(self) -> bool {
         self.accessors == SLOT_ACCESSOR_PAIR
     }
 
     /// Whether the property's slot holds its accessor functions rather than a value: a getter
-    /// (`SLOT_GETTER`) or a pair cell (`SLOT_ACCESSOR_PAIR`).
+    /// (`SLOT_GETTER`) or both functions (`SLOT_ACCESSOR_PAIR`).
     pub(in crate::vm) fn slot_accessors(self) -> bool {
         self.slot_getter() || self.slot_accessor_pair()
     }

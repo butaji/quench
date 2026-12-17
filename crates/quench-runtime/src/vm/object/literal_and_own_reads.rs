@@ -247,10 +247,8 @@ impl Vm {
             self.transition_shape(shape, *atom)
         })
     }
-    /// A user function's own data `length`, as its closure's shape holds it: `None` for a
-    /// native or bound function, whose `length` other paths answer, a shape with getter slots
-    /// or an object with side descriptors (which may make it an accessor), and a deleted
-    /// `length` (`Function.prototype`'s answers then).
+    /// A user function's own data `length`. Native and bound functions
+    /// have their own length rules.
     pub fn plain_function_length(&self, value: Value) -> Option<Value> {
         if !matches!(
             self.heap.function(value),
@@ -258,16 +256,7 @@ impl Vm {
         ) {
             return None;
         }
-        let object = self.object_data(value)?;
-        if object.has_side_descriptors(&self.heap.extras_arena)
-            || self.shapes[object.shape().index()].facts.slot_getters()
-        {
-            return None;
-        }
-        let slot = self.shape_slot(object.shape(), self.atom.length)?;
-        self.heap
-            .property_get(object, slot.index())
-            .filter(|value| !self.is_accessor_pair(object.shape(), *value))
+        self.plain_own_data(value, self.atom.length)
     }
 
     pub fn own_property(&self, object: Value, atom: Atom) -> Option<Value> {

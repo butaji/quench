@@ -92,10 +92,10 @@ impl Vm {
         let held = self.heap.property_get(holder, cache.slot.index());
         match cache.slot_accessor {
             SlotAccessor::Getter => held.map(|getter| (Some(getter), None)),
-            SlotAccessor::Pair => match self.heap.get(held?) {
-                Some(Cell::AccessorPair { getter, setter }) => Some((Some(*getter), Some(*setter))),
-                _ => None,
-            },
+            SlotAccessor::Pair => {
+                let (getter, setter) = self.accessor_pair(held?);
+                Some((Some(getter), Some(setter)))
+            }
             SlotAccessor::Attributes => self
                 .slot_attributes(holder, cache.slot)
                 .map(|attributes| (attributes.getter, attributes.setter)),

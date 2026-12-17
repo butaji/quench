@@ -112,18 +112,12 @@ pub(in crate::vm) struct ShapeFacts(pub(in crate::vm) u16);
 impl ShapeFacts {
     /// A symbol key or a table accessor of the chain may be a GC root.
     pub(in crate::vm) const MAY_HAVE_GC_ROOTS: u16 = 1 << 0;
-    /// Some property of the chain was a `SLOT_GETTER` accessor, so a raw slot read must check
-    /// whether the slot holds a getter rather than a value. A pair cell's slot is told by its
-    /// value instead (`Vm::is_accessor_pair`), under `ACCESSOR_PAIRS`, so a shape of data
-    /// properties and pairs, as a logger object with a `level` pair, keeps reading raw.
-    pub(in crate::vm) const SLOT_GETTERS: u16 = 1 << 1;
-    /// Some property of the chain was made an accessor. Only a descriptor transition makes
-    /// one, as an add carries data attributes, so a chain without this fact holds data
-    /// properties alone and a read of any slot is its value.
+    /// The chain introduced an accessor. Raw reads must consult the slot's
+    /// attributes because a function may be either data or an accessor.
     pub(in crate::vm) const ACCESSORS: u16 = 1 << 2;
     /// Some property of the chain was made an accessor with a setter, as every lazy data
     /// property is, rather than a getter alone: its functions in `Vm::shape_accessors`
-    /// (`ShapeAttributes::table_accessors`) or a pair cell in its slot (`slot_accessor_pair`).
+    /// (`ShapeAttributes::table_accessors`) or both endpoints in its slot (`slot_accessor_pair`).
     pub(in crate::vm) const ACCESSOR_PAIRS: u16 = 1 << 3;
     /// Some property of the chain was deleted, or left a vacant slot when it was rebuilt: a
     /// deletion past `SHARED_DELETIONS` makes the object its own dictionary (`DictionaryTrigger::DeletionPattern`).
@@ -180,7 +174,6 @@ impl ShapeFacts {
         Self(
             introduced(table, Self::MAY_HAVE_GC_ROOTS)
                 | introduced(!matches!(attributes, DEFAULT_SHAPE_ATTRIBUTES), Self::NON_DEFAULT_ATTRIBUTES)
-                | introduced(attributes.slot_getter(), Self::SLOT_GETTERS)
                 | introduced(attributes.accessor, Self::ACCESSORS)
                 | introduced(table || attributes.slot_accessor_pair(), Self::ACCESSOR_PAIRS),
         )
@@ -257,9 +250,6 @@ impl ShapeFacts {
     #[quench_macros::test_visible]
     pub(in crate::vm) fn may_have_gc_roots(self) -> bool {
         self.0 & Self::MAY_HAVE_GC_ROOTS != 0
-    }
-    pub(in crate::vm) fn slot_getters(self) -> bool {
-        self.0 & Self::SLOT_GETTERS != 0
     }
     pub(in crate::vm) fn function_named(self) -> bool {
         self.0 & Self::FUNCTION_NAMED != 0

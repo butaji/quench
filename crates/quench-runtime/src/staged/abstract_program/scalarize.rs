@@ -229,6 +229,50 @@ fn unread_stores(context: super::DecodeContext<'_>, solution: &mut super::Soluti
     }
 }
 
+/// Keep both edge refinements until the call summaries stabilize.
+/// A discarded test can leave a chain of dead temporaries. Stop at
+/// the first observable producer or live result. Only plain data reads
+/// may disappear, so calls and conversions still run in source order.
+#[cold]
+pub(super) fn coincident_tests(stage: &mut Abstract, program: &ResidualProgram,
+    context: super::DecodeContext<'_>, solution: &mut super::Solution) {
+    use crate::bytecode::Op;
+    use crate::staged::abstract_frame::Access;
+    for (index, body) in solution.solved.iter_mut().enumerate() {
+        let Some(body) = body else { continue };
+        let Some(source) = &solution.bodies[body.source as usize] else { continue };
+        for (pc, ins) in source.code.iter().enumerate() {
+            if ins.op() != Op::JumpBinaryFalse || ins.jump_target() as usize != pc + 1
+                || ins.returns_from_frame() || pc + 1 >= source.code.len()
+            {
+                continue;
+            }
+            let Some(test) = &mut body.before[pc] else { continue };
+            if !matches!(test.effect, None | Some(Effect::Branch(_))) { continue }
+            let Some(operation) = crate::staged::Operation::<(), ()>::decode(*ins, context) else { continue };
+            if !operation.numeric_test(|operand| {
+                if let Some(reg) = operand.register_index() {
+                    return Some(test.slots[reg.index()].ty);
+                }
+                let constant = context.constant(usize::from(operand.constant_index()?))?;
+                Some(crate::staged::abstract_frame::constant_word(constant).1)
+            }) { continue }
+            test.effect = Some(Effect::Virtual);
+            for at in (0..pc).rev() {
+                let read = source.code[at];
+                if read.op() != Op::GetField || read.returns_from_frame() || read.writes_current_this() { break }
+                let Some(row) = &mut body.before[at] else { break };
+                let Some(Effect::Field { base, atom, access: Access::Read(dst, _) }) = row.effect else { break };
+                let Some(site) = super::views::single(stage, base) else { break };
+                if !source.dead_at(program, body.source, pc + 1, dst)
+                    || !stage.plain_field_read(base, atom) { break }
+                row.effect = Some(Effect::Virtual);
+                solution.readers.retire_read(site, atom, (index, at));
+            }
+        }
+    }
+}
+
 /// A read whose only consumer was an eliminated store no longer keeps
 /// its initializer alive. A redirect or an escaping record can invoke code.
 #[cold]
