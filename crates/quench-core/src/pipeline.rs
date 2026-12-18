@@ -23,6 +23,7 @@ pub use library::boot;
 pub use report::{OwnerRow, owner_rows};
 mod pe_words;
 mod report;
+mod residual_cache;
 mod why;
 
 /// The front end's term for the empty program, lowered into the machine it is given: the library
@@ -164,7 +165,19 @@ pub fn specialize(m: &mut Machine, term: T, installs: T, library: T, clock: &Pha
 /// `specialize`, exporting the partial evaluator's state only when `keep` (words path), and
 /// running the partial evaluator from its compiled `form` when there is one.
 fn specialize_kept(m: &mut Machine, term: T, installs: T, library: T, clock: &Phases, keep: bool, form: Option<&ProgramCode>, words: Option<std::ops::Range<usize>>) -> Result<T, String> {
-    if trace::dev("pe-eval") { specialize_terms(m, term, installs, library) } else { pe_words::specialize(m, term, installs, library, clock, keep, form, words) }
+    if trace::dev("pe-eval") {
+        return specialize_terms(m, term, installs, library);
+    }
+    // Only the cached library's words path keeps residuals, and only when no report needs the partial evaluator's state.
+    let key = (!keep && words.is_some()).then(|| residual_cache::key(m, term, installs)).flatten();
+    if let Some(residual) = key.as_ref().and_then(|k| residual_cache::load(m, k)) {
+        return Ok(residual);
+    }
+    let residual = pe_words::specialize(m, term, installs, library, clock, keep, form, words)?;
+    if let Some(k) = key {
+        residual_cache::store(m, &k, residual);
+    }
+    Ok(residual)
 }
 
 /// `specialize` on the term path (`QUENCH_DEV=pe-eval`): the reference, which evaluates
