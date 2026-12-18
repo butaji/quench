@@ -260,19 +260,42 @@ fn quicken_ordinary_store<const TYPED: bool>(
         .all(|&field| field <= quench_runtime::bytecode::REGISTER_MASK);
     // A record already on the proved row holds the fact and its subscription: a miss of that row (a key
     // its dense arm does not take) proves and subscribes nothing again.
-    if !registers || super::lane_frame::rests_on_ordinary(i) {
+    if !registers {
         return;
     }
     // SAFETY: `cx` is the running lane's context, whose views live for the run.
     let vm = unsafe { vm(cx) };
+    if super::lane_frame::rests_on_ordinary(i) {
+        note_clear_shape(vm, ip, i, object);
+        return;
+    }
     let Some(proof) = crate::dispatch_fast::proof::sites::prove_ordinary_elements(vm, object) else {
         return;
     };
     if !subscribe_ordinary_store::<TYPED>(cx, ip) {
         return;
     }
+    // The site fact is the record's own word on its ordinary row (`ordinary_shape`): whatever another row
+    // left there is cleared before the row that reads it is installed.
+    // SAFETY: as `requicken`; `ip` is a live record of the running view.
+    unsafe { (*ip.cast_mut()).mode = 0 };
+    note_clear_shape(vm, ip, i, object);
     let row = lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, FLAG_ORDINARY, TYPED);
     requicken(cx, ip, row, crate::dispatch_fast::rewrite::Why::quicken(proof));
+}
+
+/// Keeps the shape of `object`, the receiver of the ordinary element write record `i` at `ip`, as the
+/// record's site fact where the shape proves an added element's store free of hooks
+/// (`Vm::lookup_clear_shape`), so the row adds to receivers of that shape in place
+/// (`ElementFrame::lookup_clear_shape`). The first proved shape stays: a site keeps one.
+fn note_clear_shape(vm: &Vm, ip: Ip, i: &LaneInstruction, object: Value) {
+    if super::lane_frame::ordinary_shape(i) != 0 {
+        return;
+    }
+    if let Some(shape) = vm.lookup_clear_shape(object) {
+        // SAFETY: as `requicken`; the record's row reads the word only on its next run.
+        unsafe { (*ip.cast_mut()).mode = u64::from(shape) };
+    }
 }
 
 /// The stores of `index_write` that the record's hole, symbol, dense and typed paths serve, in

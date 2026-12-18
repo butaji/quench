@@ -170,6 +170,11 @@ impl<'heap> TraceSpace for ParallelMarkView<'heap> {
         unsafe { self.functions.get(id) }
     }
 
+    fn function_realm(&self, function: &FunctionRecord) -> Option<Value> {
+        let index = function.realm_index();
+        (index != 0).then(|| self.function_realms.realm(index))
+    }
+
     fn mark_environment(&self, id: RecordId) -> bool {
         self.environments.mark_if_new(id)
     }

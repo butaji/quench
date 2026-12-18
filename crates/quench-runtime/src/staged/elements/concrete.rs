@@ -222,7 +222,8 @@ impl FillRange {
         let object = frame.tagged(stage, base);
         frame.addition_records(stage)?;
         let chain = frame.index_free_chain(stage)?;
-        fill_prefix(stage, chain, object, element, self)
+        let clear_shape = frame.lookup_clear_shape(stage);
+        fill_prefix(stage, (chain, clear_shape), object, element, self)
     }
 
     /// Only consecutive stores may grow the run. A gap must take the
@@ -247,13 +248,13 @@ impl FillRange {
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn fill_prefix(
     stage: &mut Concrete<Arenas>,
-    chain: u64,
+    lookup: (u64, Option<u64>),
     base: u64,
     element: Immediate,
     range: FillRange,
 ) -> Option<FillRange<Stored>> {
     let (backing, [double, origin, flagged]) =
-        super::write::fillable_backing(stage, chain, base, ())?;
+        super::write::fillable_backing(stage, lookup, base, ())?;
     let value = element.word();
     if double != 0 || (origin != 0 && value.is_undefined()) {
         return None;

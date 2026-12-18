@@ -99,6 +99,7 @@ fn order_functions(flags: &mut Vec<String>, name: &str) -> Option<PathBuf> {
         flags.push(format!("-B{}/", directory.display()));
     }
     flags.push("-fuse-ld=lld".into());
+    flags.push("-Wl,--icf=safe".into());
     Some(order)
 }
 

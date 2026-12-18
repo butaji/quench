@@ -66,8 +66,9 @@ pub const USER_FUNCTION_CODE: u16 = u16::MAX;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct KindWords {
     pub code: u16,
-    /// Zero: keeps `a` on a word boundary.
-    pub pad: u16,
+    /// The function's creation realm: zero for the VM's main realm, else its index in the heap's
+    /// function realms (`FunctionRealms`). It fills the half word that keeps `a` aligned.
+    pub realm: u16,
     pub a: u32,
     pub b: u32,
 }

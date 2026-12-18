@@ -12,33 +12,53 @@ pub(super) fn build_body(request: BodyRequest<'_>) -> Option<ir::Function> {
     let mut builder = Builder::new(&mut func, &mut builder_context);
     let (parameters, base, length) = enter_body(&mut builder, memory, request.fixed_base);
     let (instructions, selectors, unrolled) = body_instructions(function, plan, analysis.unrolls);
-    let mut emitter = body_emitter(BodyEmitterParts {
-        regions: alias_regions(&mut builder),
-        builder,
-        analysis,
-        context: parameters[0],
-        guarded: request.guarded,
-        plan,
-        plans: request.plans,
-        reference_site_ids: request.reference_site_ids,
-        diagnostics: request.diagnostics,
-        base,
-        length,
-        grows: function_grows_memory(analysis, index),
-        memory,
-        call_conv: request.isa.default_call_conv(),
-        instructions: &instructions,
-        selectors,
-        unrolled,
+    let float_views = float_read_views(function, plan, &instructions);
+    let regions = alias_regions(&mut builder);
+    let call_conv = request.isa.default_call_conv();
+    builder.set_callout_call_conv(call_conv);
+    let emitter = body_emitter(BodyEmitterParts {
+        regions, body: emitter_body(builder, parameters[0], analysis, float_views), analysis,
+        guarded: request.guarded, plan, plans: request.plans,
+        reference_site_ids: request.reference_site_ids, diagnostics: request.diagnostics, base,
+        length, grows: function_grows_memory(analysis, index), memory, call_conv,
+        instructions: &instructions, selectors, unrolled,
     });
-    if emit_body(&mut emitter, function, &parameters) {
+    if !emit_and_finish(emitter, function, &parameters, request.isa) {
         return None;
     }
-    finish_body(emitter, function, request.isa);
-    quench_emit::jit_backend::builder::keep_context(builder_context);
+    keep_small_builder_context(builder_context, &func);
     #[cfg(feature = "test-support")]
-    BUILT_BODIES.with(|built| built.borrow_mut().push((index, func.display().to_string())));
+    record_built_body(index, &func);
     Some(func)
+}
+
+/// Lowers `function` into `emitter` and finalizes its IR; `false` when execution falls off its end.
+fn emit_and_finish(
+    mut emitter: Emitter<'_, '_>,
+    function: &Function,
+    parameters: &[ir::Value],
+    isa: &dyn quench_emit::codegen::isa::TargetIsa,
+) -> bool {
+    if emit_body(&mut emitter, function, parameters) {
+        return false;
+    }
+    finish_body(emitter, function, isa);
+    true
+}
+
+#[cfg(feature = "test-support")]
+fn record_built_body(index: usize, func: &ir::Function) {
+    BUILT_BODIES.with(|built| built.borrow_mut().push((index, func.display().to_string())));
+}
+
+/// Drops `context` instead of caching it in thread-local storage after a monolithic body.
+fn keep_small_builder_context(
+    context: quench_emit::FunctionBuilderContext,
+    func: &ir::Function,
+) {
+    if func.dfg.num_insts() <= WASM_LARGE_CONTEXT_DROP_INSTS {
+        quench_emit::jit_backend::builder::keep_context(context);
+    }
 }
 
 /// The Cranelift function of `index` with the signature of `plan`, before its body is emitted.

@@ -11,7 +11,7 @@ use super::super::{ArenaStage, Table};
 mod writes;
 pub use writes::writable_backing;
 pub(super) use writes::unbarred_record;
-pub(crate) use writes::{object_writable_header, resizable_backing};
+pub(crate) use writes::{object_fillable_header, object_writable_header, resizable_backing};
 
 /// The array arena's records: a direct array's record id names one by its index.
 #[derive(Clone, Copy)]

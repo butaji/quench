@@ -15,7 +15,7 @@ use super::object_encoding::{
 };
 use super::object_extras::{
     RECORD_ARENA_START_OFFSET, RECORD_ELEMENT_FACTS_OFFSET, RECORD_ELEMENTS_OFFSET,
-    RECORD_INLINE_PROPERTIES_OFFSET, RECORD_SIZE,
+    RECORD_INLINE_PROPERTIES_OFFSET, RECORD_RARE_OFFSET, RECORD_SIZE,
 };
 
 /// The native reader's view of an ordinary object record and its out-of-line property words.
@@ -39,6 +39,9 @@ pub struct NativeObjectLayout {
     pub extras_record_size: usize,
     pub extras_arena_start_offset: usize,
     pub extras_element_facts_offset: usize,
+    /// Where the extras record names its rare part (`ExtrasRecord::rare`, `NO_PART` zero for none),
+    /// which holds an object's value keys, indexed descriptors and arguments map.
+    pub extras_rare_offset: usize,
     /// The auxiliary bit of exotic property access (`object_encoding::EXOTIC_ACCESS`).
     pub exotic_access_mask: u32,
     /// The element fact of an object whose values the registry has readers of
@@ -86,6 +89,7 @@ pub const NATIVE_OBJECT_LAYOUT: NativeObjectLayout = NativeObjectLayout {
     extras_record_size: RECORD_SIZE,
     extras_arena_start_offset: RECORD_ARENA_START_OFFSET,
     extras_element_facts_offset: RECORD_ELEMENT_FACTS_OFFSET,
+    extras_rare_offset: RECORD_RARE_OFFSET,
     exotic_access_mask: EXOTIC_ACCESS,
     observed_values_fact: OBSERVED_VALUES_FACT,
     extras_inline_values_offset: RECORD_INLINE_PROPERTIES_OFFSET,

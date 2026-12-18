@@ -289,6 +289,15 @@ fn assert_integrity_descriptor(
 
 #[test]
 fn lazy_names_reach_proxy_traps_as_strings_and_guest_keys_keep_their_identity() {
+    fn collect_between_definitions(
+        context: &mut NativeContext<'_>,
+        _: RootId,
+        _: &[RootId],
+    ) -> Result<RootId, RootedError> {
+        context.collect()?;
+        Ok(context.undefined())
+    }
+
     fn install(
         context: &mut NativeContext<'_>,
         _: RootId,
@@ -297,7 +306,8 @@ fn lazy_names_reach_proxy_traps_as_strings_and_guest_keys_keep_their_identity() 
         let initializer = context.host_function(HostFunctionId(1))?;
         let holder = args[0];
         context.define_lazy_data_properties_rooted(holder, &["α", "0"], true, initializer)?;
-        context.define_lazy_members_rooted(holder, &[(args[1], true, false)], initializer)?;
+        let group = [(args[1], true, false), (args[2], false, false)];
+        context.define_lazy_members_rooted(holder, &group, initializer)?;
         context.collect()?;
         for target in [holder, context.object_rooted()?] {
             for id in [0.0, -1.0, 0.5, 4294967296.0, f64::NAN, f64::INFINITY] {
@@ -313,14 +323,21 @@ fn lazy_names_reach_proxy_traps_as_strings_and_guest_keys_keep_their_identity() 
     }
 
     let host = TestHost::default().with_natives(quench_runtime::host_functions![
-        global "install" (2) => install,
+        global "install" (3) => install,
         method "initializeSingle" (0) => initialize_lazy_single,
+        global "collectBetween" (0) => collect_between_definitions,
     ]);
     let program = Engine::specialize(
         r#"
 const keys = [], symbol = Symbol('key');
-install(new Proxy({}, { defineProperty(target, key) { keys.push(key); return true; } }), symbol);
-if (keys.length !== 3 || keys[0] !== 'α' || keys[1] !== '0' || keys[2] !== symbol)
+install(new Proxy({}, { defineProperty(target, key, desc) {
+    if (key === "guest") collectBetween();
+    if (desc.enumerable === (key === symbol)) throw Error("enumerability");
+    keys.push(key);
+    return true;
+} }), "guest", symbol);
+if (keys.length !== 4 || keys[0] !== 'α' || keys[1] !== '0' ||
+    keys[2] !== 'guest' || keys[3] !== symbol)
     throw new Error('lazy property keys');
 "#,
         "lazy-proxy-keys.js",

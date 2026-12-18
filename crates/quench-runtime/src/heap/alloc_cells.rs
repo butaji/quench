@@ -17,18 +17,6 @@ impl Heap {
         })
     }
 
-    /// Stores `realm` as `function`'s creation realm override. A narrow property run is widened
-    /// first: an object with extras may not keep one (`Object::extras_mut`).
-    #[inline]
-    pub(crate) fn set_function_realm_override(
-        &mut self,
-        function: &mut FunctionRecord,
-        realm: Value,
-    ) {
-        access::widen_narrow_run(&mut function.object, &mut self.properties, &mut self.extras_arena, &mut self.element_arena);
-        function.object.set_function_realm_override(&mut self.extras_arena, &mut self.element_arena, realm);
-    }
-
     /// Allocate a fixture with an explicit creation realm, including a null override.
     #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
@@ -37,7 +25,7 @@ impl Heap {
         mut function: FunctionRecord,
         realm: Value,
     ) -> Value {
-        self.set_function_realm_override(&mut function, realm);
+        function.kind.realm = self.function_realms.index_of(realm);
         self.alloc_function(function)
     }
 

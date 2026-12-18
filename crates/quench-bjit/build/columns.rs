@@ -2,7 +2,7 @@
 use std::{
     fs,
     io::{self, BufWriter, Read, Seek, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 /// The stencil libraries of an x86-64 build: the table's name and the `-C target-cpu` it is built for. Another
@@ -80,6 +80,12 @@ impl Write for Column {
     }
 }
 
+/// Both generation and validation traverse the same files in column order.
+pub(super) fn paths(out: &Path, table: &str) -> ([(&'static str, PathBuf); COLUMNS.len()], PathBuf) {
+    let parts = COLUMNS.map(|name| (name, out.join(format!("stencils_{table}_{name}.bin"))));
+    (parts, out.join(format!("stencils_{table}_sizes.txt")))
+}
+
 /// Emit the binary columns and the size gate's report in a single traversal.
 pub(super) fn library_source<'a>(
     out: &Path,
@@ -91,11 +97,10 @@ pub(super) fn library_source<'a>(
         &mut Writer,
     ) -> std::io::Result<()>,
 ) -> String {
-    let column = |name| (name, out.join(format!("stencils_{table}_{name}.bin")));
-    let parts = COLUMNS.map(column);
+    let (parts, sizes) = paths(out, table);
     let writer = |path: &Path| Column::open(path).unwrap();
     let mut files = parts.each_ref().map(|(_, path)| writer(path));
-    let mut sizes = writer(&out.join(format!("stencils_{table}_sizes.txt")));
+    let mut sizes = writer(&sizes);
     emit(&mut files, &mut sizes).unwrap();
     for file in files.into_iter().chain([sizes]) {
         Column::finish(file).unwrap();

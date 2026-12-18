@@ -127,6 +127,14 @@ pub trait ElementFrame<S: ArenaStage>: PropertyFrame<S> + ArithFrame<S> {
         None
     }
 
+    /// The receiver shape the store's site proved keeps no hook (`Vm::lookup_clear_shape`): an element
+    /// store that adds in place (`elements::store_added`) trusts a receiver of this exact shape with a
+    /// null prototype link as it trusts the empty shape. `None` where the site proved none.
+    #[inline]
+    fn lookup_clear_shape(&mut self, _stage: &mut S) -> Option<S::Word> {
+        None
+    }
+
     /// The array records the element rows address (`elements::ArrayRecords`, resolved through the
     /// stage's arenas): a frame binds its stage to them, and `None` where it answers no element read.
     #[inline]

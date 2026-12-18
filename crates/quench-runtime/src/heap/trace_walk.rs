@@ -62,6 +62,8 @@ pub(crate) trait TraceSpace {
     fn mark_await(&self, id: RecordId) -> bool;
     /// Marks a function, answering whether it was newly marked.
     fn mark_function(&self, id: RecordId) -> bool;
+    /// The realm `function` was created in when it is not the main realm (a root).
+    fn function_realm(&self, function: &FunctionRecord) -> Option<Value>;
     /// Marks an environment, answering whether it was newly marked.
     fn mark_environment(&self, id: RecordId) -> bool;
     /// Marks a string record, answering whether it was newly marked.
@@ -249,8 +251,8 @@ fn trace_array<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, id: Recor
 }
 
 /// The walk of a direct function: its object children, its closure environment, then the weak
-/// entries. The environment edge is the caller's (`MarkVisitor::closure`); the realm edge is the
-/// object's extras (`visit_extras_roots`) when overridden, and the main realm is a root.
+/// entries. The environment edge is the caller's (`MarkVisitor::closure`); its realm edge names a
+/// realm other than the main one, which is a root.
 fn trace_function<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, id: RecordId, v: &mut V) {
     if !space.mark_function(id) {
         return;
@@ -258,6 +260,9 @@ fn trace_function<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, id: Re
     let function = space.function(id);
     v.with_parts(|mut parts| object_children_of(space, &mut parts, value, &function.object));
     v.closure(id, function);
+    if let Some(realm) = space.function_realm(function) {
+        v.with_parts(|parts| parts.work.push(realm));
+    }
     notify_marked(space, v, value);
 }
 

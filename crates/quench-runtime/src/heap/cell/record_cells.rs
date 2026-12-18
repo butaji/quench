@@ -238,13 +238,13 @@ impl FunctionRecord {
         self.kind = match kind {
             FunctionKind::User(program, function) => KindWords {
                 code: USER_FUNCTION_CODE,
-                pad: 0,
+                realm: self.kind.realm,
                 a: program.raw(),
                 b: function,
             },
             FunctionKind::Native(native) => KindWords {
                 code: native.code(),
-                pad: 0,
+                realm: self.kind.realm,
                 a: 0,
                 b: 0,
             },
@@ -260,11 +260,11 @@ impl FunctionRecord {
         }
     }
 
-    /// The creation realm this function carries when it is not the VM's main realm; `None`
-    /// means the main realm (`Vm::record_realm`).
+    /// The index of this function's creation realm in the heap's function realms; zero is the
+    /// VM's main realm (`Vm::record_realm`).
     #[inline]
-    pub(crate) fn realm_override(&self, extras: &impl ExtrasRead) -> Option<Value> {
-        self.object.function_realm_override(extras)
+    pub(crate) fn realm_index(&self) -> u16 {
+        self.kind.realm
     }
 }
 

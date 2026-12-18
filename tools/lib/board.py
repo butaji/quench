@@ -142,3 +142,10 @@ def profile_run(label, argv, work, cg, expect=None):
     if done.returncode or (expect and expect not in done.stdout.splitlines()):
         raise CallgrindError(f"{label} run not clean (exit {done.returncode})\n{done.stdout + done.stderr}")
     return Profile(done.ir, cg)
+
+
+def timing_ratios(elapsed, full, cold, start, peak, rss):
+    """Project a checked pair of fresh-process measurements onto the three gates."""
+    if not all(0 < v < float("inf") for v in (elapsed, full, cold, start, peak, rss)):
+        raise ValueError("expected positive finite process measurements")
+    return full / elapsed, cold / start, peak / rss

@@ -107,8 +107,8 @@ fn prepared_module_announces_completion_before_guest_code() {
         kind: quench_runtime::SourceKind::Module,
     };
     let script = ExecutionRequest::script("print('script');", "bootstrap.js");
-    let compiled = [PhaseEnd::RealmBuilt, PhaseEnd::EntryCompiled];
-    let bootstrap = [PhaseEnd::RealmBuilt];
+    let compiled = [PhaseEnd::ProgramPrepared, PhaseEnd::RealmBuilt, PhaseEnd::EntryCompiled];
+    let bootstrap = [PhaseEnd::ProgramPrepared, PhaseEnd::RealmBuilt];
     for (request, expected) in [(module, &compiled[..]), (script, &bootstrap[..])] {
         PHASES.with_borrow_mut(Vec::clear);
         EntryRuntime::with_deferred_entry(
@@ -126,5 +126,14 @@ fn prepared_module_announces_completion_before_guest_code() {
             },
         )
         .unwrap();
+    }
+
+    // Reusable runtime installation is not a first-entry preparation.
+    let mut runtime = quench_runtime::Runtime::new(Observer::default());
+    let empty = Engine::specialize("0", "reset.js").unwrap();
+    for _ in 0..2 {
+        PHASES.with_borrow_mut(Vec::clear);
+        runtime.execute(&empty).unwrap();
+        PHASES.with_borrow(|phases| assert!(!phases.contains(&PhaseEnd::ProgramPrepared)));
     }
 }

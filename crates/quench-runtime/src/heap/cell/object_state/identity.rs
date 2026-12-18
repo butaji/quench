@@ -1,4 +1,4 @@
-//! The object's brand, its structured-serialization policy, boxed and stack data, realm override, and descriptor hooks.
+//! The object's brand, its structured-serialization policy, boxed and stack data, and descriptor hooks.
 
 use super::*;
 
@@ -48,15 +48,6 @@ impl Object {
 
     pub(crate) fn set_boxed_primitive(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, value: Value) {
         self.rare_mut(extras, elements).boxed_primitive = Some(value);
-    }
-
-    /// A function's creation realm when it is not the main realm (`FunctionRecord::realm_override`).
-    pub(crate) fn function_realm_override(&self, extras: &impl ExtrasRead) -> Option<Value> {
-        self.rare(extras)?.function_realm
-    }
-
-    pub(crate) fn set_function_realm_override(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, realm: Value) {
-        self.rare_mut(extras, elements).function_realm = Some(realm);
     }
 
     pub(crate) fn stack_data<'a>(&'a self, extras: &'a impl ExtrasRead) -> Option<&'a StackData> {

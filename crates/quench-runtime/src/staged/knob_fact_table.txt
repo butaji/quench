@@ -19,7 +19,7 @@ env QUENCH_INSTALL readers=crates/quench/tests/oracle/laws.rs writers=-
 env QUENCH_JS3_COMPARATORS readers=crates/quench-gate/src/suite_budgets.rs writers=-
 env QUENCH_JS3_SWEEP readers=crates/quench-gate/src/suite_budgets.rs writers=-
 env QUENCH_KNOB_WRITE readers=crates/quench-runtime/tests/staged_guards/knob_fact.rs writers=-
-env QUENCH_LAYOUT_PROJECTOR readers=tools/lib/layout-symbols.sh,tools/ordered-ld/test.sh writers=crates/cli_layout.rs,tools/ordered-ld/test.sh
+env QUENCH_LAYOUT_PROJECTOR readers=tools/ordered-ld/test.sh writers=crates/cli_layout.rs,tools/ordered-ld/test.sh
 env QUENCH_LINK_ORDER readers=crates/runtime_order.rs writers=tools/link-musl.sh
 env QUENCH_LINK_OUTPUT readers=crates/quench-aot/build.rs writers=-
 env QUENCH_NARROW_UPPER_WORDS readers=crates/quench-compiled/src/aot_image/object.rs,crates/quench/src/aot/compiler/catalog.rs writers=-
@@ -124,6 +124,6 @@ tier WASM_JIT_MAX_BASELINE_MAPPED_BYTES readers=crates/quench-runtime/src/vm/pro
 tier WASM_JIT_MAX_TIER_MAPPED_BYTES readers=crates/quench-runtime/src/vm/program_store.rs,crates/quench-runtime/src/vm/program_store/code_budget.rs,crates/quench-runtime/src/vm/tier_policy/limits.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier WASM_JIT_MAX_TIER_ROOTS readers=crates/quench-runtime/src/vm/program_store.rs,crates/quench-runtime/src/vm/program_store/code_budget.rs,crates/quench-runtime/src/vm/tier_policy/limits.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier WASM_LARGE_BODY_IR_INSTS readers=crates/quench-compiled/src/compiled.rs,crates/quench-compiled/src/compiled/prelude.rs,crates/quench-compiled/src/compiled/wasm_compile.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
-tier WASM_LARGE_CONTEXT_DROP_INSTS readers=crates/quench-compiled/src/compiled.rs,crates/quench-compiled/src/compiled/prelude.rs,crates/quench-compiled/src/compiled/wasm_compile.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
+tier WASM_LARGE_CONTEXT_DROP_INSTS readers=crates/quench-compiled/src/compiled.rs,crates/quench-compiled/src/compiled/prelude.rs,crates/quench-compiled/src/compiled/wasm_build/body.rs,crates/quench-compiled/src/compiled/wasm_compile.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier WASM_MODULE_MIN_COVERAGE readers=crates/quench-runtime/src/vm/program_store.rs,crates/quench-runtime/src/vm/program_store/wasm_tier_slots.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier WASM_MODULE_WEIGHED_FUNCTIONS readers=crates/quench-runtime/src/vm/program_store.rs,crates/quench-runtime/src/vm/program_store/wasm_tier_slots.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs

@@ -45,8 +45,8 @@ const CONDITION_MASK: u8 = 0x0f;
 const JCC_NEAR: std::ops::RangeInclusive<u8> = JCC_NEAR_BASE..=JCC_NEAR_BASE + CONDITION_MASK;
 const JCC_LEN: usize = 2 + REL32_BYTES;
 
-/// A row's code split into its hot part (`..hot_len`, ending in `jmp HOLE_NEXT`) and cold part.
-pub(crate) struct Layout {
+/// A checked row and its relocations. Unchanged rows keep all code in the hot part.
+pub(crate) struct TableRow {
     pub(crate) code: Vec<u8>,
     pub(crate) relocs: Vec<Reloc>,
     pub(crate) hot_len: usize,
@@ -145,23 +145,33 @@ fn leaves_row(instr: &Instruction) -> bool {
     instr.flow_control() != FlowControl::Next || instr.mnemonic() == Mnemonic::Hlt
 }
 
-/// A row borrows the shard's instruction buffer until validation and layout finish.
+type Trampoline = (u64, (u8, i32));
+
+/// Each shard reuses these buffers. Row-local relocation borrows stay in Op.
+#[derive(Default)]
+pub(crate) struct Scratch {
+    instructions: Vec<Instruction>,
+    holes: Vec<Trampoline>,
+    address: Vec<usize>,
+}
+
+/// A row borrows the shard's buffers until validation and layout finish.
 /// Only a decoded row can enter layout, which consumes it to reuse the storage.
 pub(crate) struct Decoded<'a> {
     code: &'a [u8],
-    buffer: &'a mut Vec<Instruction>,
+    scratch: &'a mut Scratch,
 }
 
 impl<'a> Decoded<'a> {
-    pub(crate) fn read(buffer: &'a mut Vec<Instruction>, code: &'a [u8]) -> Self {
-        buffer.clear();
+    pub(crate) fn read(scratch: &'a mut Scratch, code: &'a [u8]) -> Self {
+        scratch.instructions.clear();
         let decoder = Decoder::with_ip(BITNESS, code, ORIGINAL_BASE, DecoderOptions::NONE);
-        buffer.extend(decoder);
-        Self { code, buffer }
+        scratch.instructions.extend(decoder);
+        Self { code, scratch }
     }
 
     pub(crate) fn instructions(&self) -> &[Instruction] {
-        self.buffer
+        &self.scratch.instructions
     }
 
     /// A short branch within the same run is already minimal. Its target
@@ -171,13 +181,13 @@ impl<'a> Decoded<'a> {
         let end = instr.next_ip() - ORIGINAL_BASE;
         let before = relocs.partition_point(|r| u64::from(r.0) < start);
         relocs.get(before).is_none_or(|r| u64::from(r.0) >= end)
-            && self.buffer.binary_search_by_key(&instr.near_branch_target(), Instruction::ip).is_ok()
+            && self.instructions().binary_search_by_key(&instr.near_branch_target(), Instruction::ip).is_ok()
     }
 
     /// A single run ending in NEXT is already hot. Near branches need
     /// fixed successor fields because the encoder could shorten local ones.
     fn already_placed(&self, relocs: &[Reloc]) -> bool {
-        let Some((tail, body)) = self.buffer.split_last() else {
+        let Some((tail, body)) = self.instructions().split_last() else {
             return false;
         };
         if !tail.is_jmp_near()
@@ -211,15 +221,18 @@ impl<'a> Decoded<'a> {
 
     /// Reuse the drained decoder storage for the encoder. Rows without a
     /// continuation keep their built bytes.
-    pub(crate) fn reorder(self, relocs: &[Reloc]) -> Option<Layout> {
+    pub(crate) fn reorder(self, relocs: &[Reloc]) -> Option<TableRow> {
         if !relocs.iter().any(continues) || self.already_placed(relocs) {
             return None;
         }
-        let mut fields = relocs.to_vec();
-        let mut ops = operations(self.code, self.buffer, &mut fields)?;
+        let mut fields = std::borrow::Cow::Borrowed(relocs);
+        if !relocs.is_sorted_by_key(|r| r.0) {
+            fields.to_mut().sort_by_key(|r| r.0);
+        }
+        let mut ops = operations(self.code, &mut self.scratch.instructions, &fields)?;
         let tail = entry_tail(&ops);
-        fold_trampolines(&mut ops, tail);
-        assemble(&ops, placement(&ops, tail)?, self.buffer, tail)
+        fold_trampolines(&mut ops, tail, &mut self.scratch.holes);
+        assemble(&ops, placement(&ops, tail)?, self.scratch, tail)
     }
 }
 
@@ -234,10 +247,8 @@ fn fixed(ip: u64, bytes: &[u8]) -> Instruction {
 fn operations<'a>(
     code: &[u8],
     decoded: &mut Vec<Instruction>,
-    mut fields: &'a mut [Reloc],
+    mut fields: &'a [Reloc],
 ) -> Option<Vec<Op<'a>>> {
-    // Object formats need not list relocations in instruction order.
-    fields.sort_by_key(|r| r.0);
     let mut ops = Vec::with_capacity(decoded.len());
     for instr in decoded.drain(..) {
         if instr.is_invalid() {
@@ -247,7 +258,6 @@ fn operations<'a>(
         let end = start + instr.len();
         let mut count = 0;
         while count < fields.len() && usize::from(fields[count].0) < end {
-            fields[count].0 -= start as u16;
             count += 1;
         }
         let op = if count == 0 {
@@ -261,7 +271,7 @@ fn operations<'a>(
             Op {
                 instr: fixed(instr.ip(), bytes),
                 flow: hole_flow(bytes),
-                fields: Fields::Original(fields.split_off_mut(..count)?),
+                fields: Fields::Original(fields.split_off(..count)?),
             }
         };
         ops.push(op);
@@ -321,10 +331,10 @@ fn through_hole(op: &Op, (index, addend): (u8, i32)) -> Op<'static> {
 }
 
 /// Folds each trampoline into the branches that reach it, and drops the ones nothing reaches.
-fn fold_trampolines(ops: &mut Vec<Op>, tail: Tail) {
-    let holes: Vec<(u64, (u8, i32))> = (0..ops.len())
-        .filter_map(|at| Some((ops[at].instr.ip(), trampoline_hole(ops, at, tail)?)))
-        .collect();
+fn fold_trampolines(ops: &mut Vec<Op>, tail: Tail, holes: &mut Vec<Trampoline>) {
+    holes.clear();
+    holes.extend((0..ops.len())
+        .filter_map(|at| Some((ops[at].instr.ip(), trampoline_hole(ops, at, tail)?))));
     if holes.is_empty() {
         return;
     }
@@ -389,13 +399,19 @@ fn encode(
     .ok()
 }
 
-impl Layout {
+impl TableRow {
     /// Move existing fields with the instruction. Branches crossing the hot
     /// boundary need a LOCAL relocation because the stitcher separates the parts.
     fn relocate(&mut self, ops: &[Op], address: &[usize], k: usize, end: usize) -> Option<()> {
         let start = address[k];
+        // Original fields use row offsets. Folded jumps own an instruction offset.
+        let origin = match ops[k].fields {
+            Fields::Original(_) => usize::try_from(ops[k].instr.ip() - ORIGINAL_BASE).ok()?,
+            Fields::Folded(_) => 0,
+        };
         for &(offset, class, index, addend) in ops[k].relocs() {
-            let field = u16::try_from(start + usize::from(offset)).ok()?;
+            let relative = usize::from(offset).checked_sub(origin)?;
+            let field = u16::try_from(start + relative).ok()?;
             self.relocs.push((field, class, index, addend));
         }
         let Some(target) = ops[k].target() else {
@@ -424,12 +440,14 @@ impl Layout {
 fn assemble(
     ops: &[Op],
     parts: [Part; 2],
-    buffer: &mut Vec<Instruction>,
+    scratch: &mut Scratch,
     tail: Tail,
-) -> Option<Layout> {
-    let blocks = encode(ops, &parts, buffer)?;
+) -> Option<TableRow> {
+    let blocks = encode(ops, &parts, &mut scratch.instructions)?;
+    let address = &mut scratch.address;
     let hot_len = blocks.first()?.code_buffer.len();
-    let mut address = vec![0; ops.len()];
+    // Placement covers every op. Reuse the shard buffer across rows.
+    address.resize(ops.len(), 0);
     let mut code = Vec::new();
     for (indexes, block) in parts.iter().zip(blocks) {
         for (k, offset) in indexes.clone().zip(block.new_instruction_offsets) {
@@ -442,14 +460,14 @@ fn assemble(
             code.extend(block.code_buffer);
         }
     }
-    let mut layout = Layout {
+    let mut layout = TableRow {
         code,
         hot_len,
         relocs: Vec::new(),
     };
     let mut end = layout.code.len();
     for k in parts.into_iter().flatten().rev() {
-        layout.relocate(ops, &address, k, end)?;
+        layout.relocate(ops, address, k, end)?;
         end = address[k];
     }
     layout.relocs.sort_unstable();

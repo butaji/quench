@@ -42,6 +42,22 @@ impl Resolved<'_> {
 }
 
 impl Shard<'_> {
+    pub(super) fn known(&self) -> bool {
+        self.history.lookup(&self.fingerprint).is_some()
+    }
+
+    pub(super) fn selected_object(&self) -> Option<PathBuf> {
+        let key = self.history.lookup(&self.fingerprint)?;
+        Some(object(self.stem.parent()?, key))
+    }
+
+    /// After discovery only the newly selected mappings need reloading.
+    pub(super) fn refresh(&mut self) {
+        if !self.known() {
+            self.history = history(&self.stem);
+        }
+    }
+
     /// On a cache miss, emits unoptimized LLVM IR (its own arguments less the optimization, no LLVM pass, so every function
     /// a row runs is a definition of its own) and returns the key of the object those rows make (`quench_stencil_key`, `cache`).
     /// This is the shard's type check too: a source error fails here, in seconds, before any optimized compile.
@@ -99,10 +115,7 @@ impl Shard<'_> {
 
     /// Whether the store holds the object of the key this shard had on its last run: likely cached now too.
     pub(super) fn was_built(&self) -> bool {
-        let out = self.stem.parent().expect("OUT_DIR");
-        self.history
-            .lookup(&self.fingerprint)
-            .is_some_and(|key| object(out, key).is_file())
+        self.selected_object().is_some_and(|path| path.is_file())
     }
 }
 
@@ -240,6 +253,10 @@ fn shard_args(target: StencilTarget, family: Family, cpu: Option<&str>) -> Vec<S
     args
 }
 
+fn history(stem: &Path) -> cache::History {
+    cache::History::read(&fs::read_to_string(stem.with_extension("key")).unwrap_or_default())
+}
+
 pub(super) fn shard_job<'a>(
     out: &Path,
     shard: usize,
@@ -258,8 +275,7 @@ pub(super) fn shard_job<'a>(
     let envs = generated_files(out, shard);
     let (fingerprint, invocation) = base.specialize(&plan.body, &args);
     let stem = out.join(format!("rows_{name}_{shard}"));
-    let history =
-        cache::History::read(&fs::read_to_string(stem.with_extension("key")).unwrap_or_default());
+    let history = history(&stem);
     Shard {
         history,
         fingerprint,
@@ -319,7 +335,7 @@ pub(super) struct SharedPlan {
 impl SharedPlan {
     pub(super) fn restore(jobs: &mut [Shard]) -> Option<Self> {
         let mut missing = jobs.iter().enumerate()
-            .filter(|(_, job)| job.history.lookup(&job.fingerprint).is_none())
+            .filter(|(_, job)| !job.known())
             .peekable();
         missing.peek()?;
         let index = cache::Stamps::index(jobs.iter().flat_map(|job| job.history.stamps()));

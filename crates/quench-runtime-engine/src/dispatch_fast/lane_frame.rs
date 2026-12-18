@@ -131,7 +131,7 @@ fn span_store<const OP: u16>(
     let mut stage = read_stage(cx);
     let mut frame = row_frame::<OP, ACC_NONE, FLAG_SET>(cx, r, ip, i, view);
     // `ordinary`: the store rests on the ordinary-elements proof (`rests_on_ordinary`), so it adds in place.
-    frame.rests_ordinary = ordinary;
+    frame.ordinary = ordinary.then(|| ordinary_shape(i));
     // The span belongs to the frame. Strictness belongs to the instruction.
     let Some(operation) = LaneFields::<OP>(i).decode() else {
         return Err(general_step_in_lane);
@@ -158,6 +158,21 @@ pub(crate) fn rests_on_ordinary(i: &LaneInstruction) -> bool {
         lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, FLAG_ORDINARY, true),
     ];
     ORDINARY.iter().any(|row| row.handler() == i.handler())
+}
+
+/// The receiver shape the element write record `i`, on its ordinary row, keeps as its site fact
+/// (`Vm::lookup_clear_shape`, written by `note_clear_shape`): the record's `mode` word, which no fusion
+/// writes while the record is on that row. Zero, the empty shape, until a store proves one.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(crate) fn ordinary_shape(i: &LaneInstruction) -> u32 {
+    i.mode as u32
+}
+
+/// The site fact of the ordinary element write record `i`: its receiver shape (`ordinary_shape`) where the
+/// record rests on the ordinary-elements proof (`rests_on_ordinary`).
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(crate) fn ordinary_site(i: &LaneInstruction) -> Option<u32> {
+    rests_on_ordinary(i).then(|| ordinary_shape(i))
 }
 
 #[path = "generated_row_slow.rs"]
@@ -340,8 +355,9 @@ pub(crate) struct LaneFrame<const ACC: u8, const MODE: u8 = MODE_PLAIN> {
     memories: Option<WasmMemories>,
     /// The lane context for the proof span of a proved element row (`FLAG_SET`, `proof_span`).
     element_span: Option<*mut LaneContext>,
-    /// Whether the row rests on the ordinary-elements proof of its array (`FLAG_ORDINARY`), so it adds elements.
-    rests_ordinary: bool,
+    /// The receiver shape the record's site proved hook-free (`ordinary_site`), where the row rests on the
+    /// ordinary-elements proof of its array (`FLAG_ORDINARY`), so it adds elements; `None` elsewhere.
+    ordinary: Option<u32>,
     /// The lane context's vector heap callbacks, for a SIMD row (`Decoder::WasmVector`).
     vectors: Option<WasmVectors>,
     /// The constants, local slots and outer captures the staged row's operands name.

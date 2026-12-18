@@ -64,6 +64,25 @@ miss_projection! {
     ]
 }
 
+miss_projection! {
+    /// A `new` site linked to the native constructor its callee was (`native_construction`): the native's
+    /// construction (`native_construct_miss`), with no call target resolved first. A callee that is no
+    /// native moves the record back to `script_construct_miss`, which resolves it.
+    #[inline(never)]
+    pub(super) fn native_construct_linked_miss<>(cx, r, ip, i, view) chain [
+        when !constructs_natively(unsafe { vm(cx) }, r.get(Register::from_raw(i.b)))
+            => requicken protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), (crate::dispatch_fast::proof::Why::WIDEN) then sibling!(script_construct_miss);
+        resume native_construct_resumed(cx, r, ip, i, view)
+    ]
+}
+
+/// Whether `callee` is a native function, whose construction `native_construct_miss` makes with no
+/// script call target: the fact a `new` site links on (`native_construct_linked_miss`).
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(super) fn constructs_natively(vm: &Vm, callee: Value) -> bool {
+    matches!(vm.function_record(callee).map(FunctionRecord::kind), Some(FunctionKind::Native(_)))
+}
+
 /// `native_construct_miss` of a user function: the forwarded parent's construction, or the receiver
 /// a super construction allocates, else the frame's own construct.
 fn user_construct_resumed(

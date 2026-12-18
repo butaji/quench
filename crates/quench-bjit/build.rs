@@ -28,6 +28,8 @@ use direct_args::DirectArgs;
 mod call_name;
 #[path = "build/call_rows.rs"]
 mod call_rows;
+#[path = "build/generation.rs"]
+mod generation;
 #[path = "build/checks.rs"]
 pub(crate) mod checks;
 #[path = "build/family.rs"]
@@ -218,15 +220,22 @@ pub(crate) fn main() {
 fn build_native(out: &Path, table: &Path, target: StencilTarget) {
     let (linked, plans, aliases) = plan_shards(out, target);
     let variants = variants_for(target.arch(), out);
-    let mut keep = Retained::new();
-    let mut tables = String::new();
+    let mut libraries = Vec::new();
     for &(name, cpu) in variants {
-        let mut jobs: Vec<_> = plans
-            .iter()
-            .enumerate()
+        let jobs = plans.iter().enumerate()
             .map(|(index, plan)| shard_job(out, index, plan, target, cpu, linked.for_family(plan.needs.family)))
-            .collect();
-        let built = compile_shards(&mut jobs, target, &mut keep);
+            .collect::<Vec<_>>();
+        libraries.push(Library::new(name, jobs));
+    }
+    let generation = generation::Generation::new(out, table, &aliases);
+    let mut keep = Retained::new();
+    if generation.reuse(&mut libraries, &mut keep) {
+        return prune_objects(out, &keep);
+    }
+    let mut tables = String::new();
+    for library in &mut libraries {
+        let name = library.name;
+        let built = compile_shards(library, target, &mut keep);
         let (rows, counts) = aliases.expand(&built, target.arch());
         check_wasm_routines(name, &rows);
         tables += &columns::library_source(
@@ -243,6 +252,7 @@ fn build_native(out: &Path, table: &Path, target: StencilTarget) {
     }
     build_write::write_if_changed(table, tables).unwrap();
     prune_objects(out, &keep);
+    generation.record(&mut libraries);
 }
 
 fn watch_inputs(manifest: &Path) {
@@ -437,13 +447,7 @@ fn generated_files(out: &Path, shard: usize) -> GeneratedFiles {
 type Rows = Vec<(String, TableRow)>;
 type NamedRow<'a> = (&'a str, &'a TableRow);
 
-/// One checked row's table entry: its code laid out hot part first, the hot part's length, and its relocations as
-/// (offset, class, index, addend).
-struct TableRow {
-    code: Vec<u8>,
-    hot_len: usize,
-    relocs: Vec<layout::Reloc>,
-}
+use layout::TableRow;
 
 /// Environment variable that builds the V3 library in a profile other than `release` (any non-empty value).
 const V3_VAR: &str = "QUENCH_STENCILS_V3";
