@@ -12,6 +12,11 @@ const CORE_TEST_MODULES: &[&str] = &[
     "quench-runtime/src/staged/test_words.rs",
     "quench-runtime/src/staged/trace.rs",
     "quench-runtime/src/vm/tier_policy/test_support.rs",
+    "quench-runtime/src/staged/abstract_program/dependencies.rs",
+    "quench-runtime/src/staged/op_laws.rs",
+    "quench-runtime/src/staged/test_frame.rs",
+    "quench-runtime/src/staged/test_frame/callouts.rs",
+    "quench-runtime/src/staged/test_frame/scope.rs",
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -74,6 +79,12 @@ fn classifies_inputs_by_consumer() {
         ("src/test_oracle.rs", Test),
         ("src/dispatch_fast/primitive_bench/activations.rs", Test),
         ("../quench-runtime/src/staged/trace.rs", Test),
+        ("../quench-runtime/src/staged/abstract_program/dependencies.rs", Test),
+        ("../quench-runtime/src/staged/op_laws.rs", Test),
+        ("../quench-runtime/src/staged/test_frame.rs", Test),
+        ("../quench-runtime/src/staged/test_frame/callouts.rs", Test),
+        ("../quench-runtime/src/staged/test_frame/scope.rs", Test),
+        ("../other-crate/src/staged/op_laws.rs", Runtime),
         ("../quench-runtime/src/trace.rs", Runtime),
         ("src/staged/trace.rs", Runtime),
         ("src/test_runner.rs", Runtime),
