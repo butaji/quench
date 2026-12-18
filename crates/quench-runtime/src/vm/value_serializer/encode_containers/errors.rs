@@ -71,7 +71,7 @@ impl Vm {
         let name = self.to_string(program, name)?;
         if let Some((_, _, prototype)) = ERROR_PROTOTYPES
             .iter()
-            .find(|(candidate, _, _)| *candidate == name)
+            .find(|(candidate, _, _)| crate::vm::static_atoms::name_text(*candidate) == name)
         {
             put_varint(output, u64::from(*prototype));
         }
@@ -85,7 +85,7 @@ impl Vm {
         output: &WireOutput,
         error_root: RootId,
     ) -> Result<(), JsError> {
-        let stack_atom = self.intern_atom("stack");
+        let stack_atom = crate::vm::static_atoms::static_atom!("stack");
         let error = self.heap.root_value(error_root).unwrap();
         let stack = self.get_property(program, error, stack_atom)?;
         if let Some(stack) = self.heap.string(stack) {

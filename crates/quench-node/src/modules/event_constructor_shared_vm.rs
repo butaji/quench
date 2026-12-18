@@ -43,7 +43,7 @@ pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<(), RootedError
         .ok_or_else(|| RootedError::host("emitter configuration missing"))?;
     let global = context.global_root()?;
     let constructor = get(context, global, "__nodeEventEmitter")?;
-    context.assign_named_property_rooted(data, "emitterCtor", constructor)?;
+    context.assign_named_property_rooted(data, quench_runtime::static_name!("emitterCtor"), constructor)?;
     define_emitter_prototype_fields(context, data, constructor)
 }
 
@@ -143,7 +143,7 @@ pub(crate) fn event_added(
 ) -> Result<(), RootedError> {
     let count = get(context, target, "_eventsCount")?;
     let next = context.numeric_update_rooted(count, false)?;
-    context.assign_named_property_rooted(target, "_eventsCount", next)
+    context.assign_named_property_rooted(target, quench_runtime::static_name!("_eventsCount"), next)
 }
 pub(super) fn event_removed(
     context: &mut NativeContext<'_>,
@@ -155,7 +155,7 @@ pub(super) fn event_removed(
     let count = get(context, target, "_eventsCount")?;
     let one = context.number(1.0);
     let next = context.subtract_rooted(count, one)?;
-    context.assign_named_property_rooted(target, "_eventsCount", next)?;
+    context.assign_named_property_rooted(target, quench_runtime::static_name!("_eventsCount"), next)?;
     let key = get(context, data, "shapeKey")?;
     let shape = context.get_property_rooted(target, key)?;
     let zero = context.number(0.0);
@@ -164,7 +164,7 @@ pub(super) fn event_removed(
         context.assign_property_rooted(events, event, undefined)?;
     } else if context.strict_equal_rooted(next, zero)? {
         let events = context.null_object_rooted()?;
-        context.assign_named_property_rooted(target, "_events", events)?;
+        context.assign_named_property_rooted(target, quench_runtime::static_name!("_events"), events)?;
     } else {
         let delete = get(context, data, "delete")?;
         let undefined = context.undefined();

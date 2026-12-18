@@ -183,7 +183,7 @@ fn parser_member(c: &mut Context<'_>, member: ParserMember, args: &[RootId]) -> 
         }
         ParserMember::PrepareError => {
             let [error, _, raw] = first_args(c, args);
-            c.assign_named_property_rooted(error, "rawPacket", raw)?;
+            c.assign_named_property_rooted(error, quench_runtime::static_name!("rawPacket"), raw)?;
             Ok(c.undefined())
         }
     }
@@ -231,7 +231,7 @@ pub(crate) fn common_members(c: &mut Context<'_>, target: RootId) -> Result<(), 
         c.assign_named_property_rooted(target, name, value)?;
     }
     let incoming = slot(c, Slot::IncomingMessageClass)?;
-    c.assign_named_property_rooted(target, "kIncomingMessage", incoming)
+    c.assign_named_property_rooted(target, quench_runtime::static_name!("kIncomingMessage"), incoming)
 }
 
 /// The `maxHeaderSize` option as given, undefined included; a defined value must be an integer

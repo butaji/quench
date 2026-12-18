@@ -7,15 +7,15 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let constructor = self.named_native_in(Native::Symbol, global, Some(global), "Symbol")?;
+        let constructor = self.named_native_in(Native::Symbol, global, Some(global), crate::vm::static_atoms::static_atom!("Symbol"))?;
         let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Symbol), prototype);
-        self.set_named_constant(program, constructor, "prototype", prototype)?;
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
-        self.set_builtin_value_named(global, "Symbol", constructor)?;
+        self.set_named_constant(program, constructor, crate::vm::static_atoms::static_atom!("prototype"), prototype)?;
+        self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("constructor"), constructor)?;
+        self.set_builtin_value_named(global, crate::vm::static_atoms::static_atom!("Symbol"), constructor)?;
         self.install_realm_native_rows(
             constructor,
             super::native_rows::Holder::SymbolConstructor,
@@ -41,8 +41,8 @@ impl Vm {
         prototype: Value,
         getter: Value,
     ) -> Result<(), JsError> {
-        self.set_builtin_function_name(getter, "get description")?;
-        let description_atom = self.intern_atom("description");
+        self.set_builtin_function_name(getter, crate::vm::static_atoms::static_atom!("get description"))?;
+        let description_atom = crate::vm::static_atoms::static_atom!("description");
         self.set_property_with_attributes(
             prototype,
             description_atom,

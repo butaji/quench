@@ -139,14 +139,14 @@ pub(crate) fn refresh(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
 pub(crate) fn allow_unauthorized(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let state = c.host_function_data()?;
     let process = c.get_named_property_rooted(state, Slot::Process.key())?;
-    let env = c.get_named_property_rooted(process, "env")?;
-    let value = c.get_named_property_rooted(env, "NODE_TLS_REJECT_UNAUTHORIZED")?;
+    let env = c.get_named_property_rooted(process, quench_runtime::static_name!("env"))?;
+    let value = c.get_named_property_rooted(env, quench_runtime::static_name!("NODE_TLS_REJECT_UNAUTHORIZED"))?;
     let allowed = c.string_text(value)?.as_deref() == Some("0");
     let warned = c.get_named_property_rooted(state, Slot::Warned.key())?;
     if allowed && !c.truthy_rooted(warned)? {
         let yes = c.boolean(true);
         c.assign_named_property_rooted(state, Slot::Warned.key(), yes)?;
-        let emit = c.get_named_property_rooted(process, "emitWarning")?;
+        let emit = c.get_named_property_rooted(process, quench_runtime::static_name!("emitWarning"))?;
         let warning = c.string_rooted("Setting the NODE_TLS_REJECT_UNAUTHORIZED environment variable to '0' makes TLS connections and HTTPS requests insecure by disabling certificate verification.");
         c.call_rooted(emit, process, &[warning])?;
     }

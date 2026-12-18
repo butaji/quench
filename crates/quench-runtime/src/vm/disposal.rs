@@ -105,7 +105,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         // Both using forms load the intrinsic directly, bypassing the global read.
         if native == Native::DisposableStack {
-            self.materialize_global_intrinsic(p, "DisposableStack")?;
+            self.materialize_global_intrinsic(p, crate::vm::static_atoms::static_atom!("DisposableStack"))?;
         }
         let prototype = self.constructed_stack_prototype(p, native, new_target)?;
         self.alloc_disposal_stack(

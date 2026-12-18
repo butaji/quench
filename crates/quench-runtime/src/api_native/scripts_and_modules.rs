@@ -51,7 +51,7 @@ impl<'a> NativeContext<'a> {
         value: RootId,
     ) -> Result<(), RootedError> {
         self.vm
-            .define_embedding_global_lexical(name, value)
+            .define_embedding_global_lexical(name.into(), value)
             .map_err(|error| self.error(error))
     }
 

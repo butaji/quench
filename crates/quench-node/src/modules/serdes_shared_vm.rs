@@ -220,14 +220,14 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             operation!("serdesSerializer"),
             &SERIALIZER_METHODS,
         )?;
-        c.assign_named_property_rooted(binding, "Serializer", serializer)?;
+        c.assign_named_property_rooted(binding, quench_runtime::static_name!("Serializer"), serializer)?;
         let deserializer = class(
             c,
             "Deserializer",
             operation!("serdesDeserializer"),
             &DESERIALIZER_METHODS,
         )?;
-        c.assign_named_property_rooted(binding, "Deserializer", deserializer)?;
+        c.assign_named_property_rooted(binding, quench_runtime::static_name!("Deserializer"), deserializer)?;
         Ok(binding)
     })
 }
@@ -321,7 +321,7 @@ pub(crate) fn deserializer(
             "buffer must be a TypedArray or a DataView",
         ));
     };
-    c.assign_named_property_rooted(receiver, "buffer", view)?;
+    c.assign_named_property_rooted(receiver, quench_runtime::static_name!("buffer"), view)?;
     let (id, identity) = bind_handle(c, receiver)?;
     let input: SharedWireInput = Rc::new(RefCell::new(WireInput::new(bytes)));
     let deserializer = ValueDeserializer::new(input.clone());

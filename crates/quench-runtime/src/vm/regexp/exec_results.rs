@@ -298,7 +298,7 @@ impl Vm {
         named: &[(String, Option<Range<usize>>)],
     ) -> Result<(), JsError> {
         let indices = self.regexp_indices_array(matched, named)?;
-        let indices_atom = self.intern_atom("indices");
+        let indices_atom = crate::vm::static_atoms::static_atom!("indices");
         self.set_property(result, indices_atom, indices)
     }
 

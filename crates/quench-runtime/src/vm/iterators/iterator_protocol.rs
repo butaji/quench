@@ -186,7 +186,7 @@ impl Vm {
         let next_atom = self.atom.runtime.next;
         let next_method = self.get_property(p, iterator, next_atom)?;
         self.with_call_roots([iterator, next_method], |vm| {
-            let constructor_atom = vm.intern_atom("Iterator");
+            let constructor_atom = crate::vm::static_atoms::static_atom!("Iterator");
             let constructor = vm.get_property(p, vm.realm.globals, constructor_atom)?;
             let prototype_atom = vm.prototype_atom();
             let iterator_prototype = vm.get_property(p, constructor, prototype_atom)?;
@@ -259,7 +259,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
     ) -> Result<Value, JsError> {
-        let iterator_atom = self.intern_atom("Iterator");
+        let iterator_atom = crate::vm::static_atoms::static_atom!("Iterator");
         self.get_property(p, self.realm.globals, iterator_atom)
     }
 

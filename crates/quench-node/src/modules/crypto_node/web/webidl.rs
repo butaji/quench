@@ -65,7 +65,7 @@ impl Call {
         } else if c
             .has_builtin_brand_rooted(value, quench_runtime::BuiltinBrand::ArrayBufferView)?
             && {
-                let buffer = c.get_named_property_rooted(value, "buffer")?;
+                let buffer = c.get_named_property_rooted(value, quench_runtime::static_name!("buffer"))?;
                 shared(c, buffer)?
             }
         {

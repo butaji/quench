@@ -1,3 +1,4 @@
+use crate::bytecode::Atom;
 use crate::value::Value;
 
 /// The well-known symbols (ECMA-262 Table 1), in their installation order on `Symbol`.
@@ -43,26 +44,26 @@ impl WellKnownSymbol {
 
     /// The property name on `Symbol`, indexed by discriminant (`ALL` order); the description is
     /// `Symbol.` and this name.
-    const NAMES: [&'static str; Self::ALL.len()] = [
-        "asyncDispose",
-        "asyncIterator",
-        "dispose",
-        "hasInstance",
-        "isConcatSpreadable",
-        "iterator",
-        "match",
-        "matchAll",
-        "metadata",
-        "replace",
-        "search",
-        "species",
-        "split",
-        "toPrimitive",
-        "toStringTag",
-        "unscopables",
+    const NAMES: [Atom; Self::ALL.len()] = [
+        crate::vm::static_atoms::static_atom!("asyncDispose"),
+        crate::vm::static_atoms::static_atom!("asyncIterator"),
+        crate::vm::static_atoms::static_atom!("dispose"),
+        crate::vm::static_atoms::static_atom!("hasInstance"),
+        crate::vm::static_atoms::static_atom!("isConcatSpreadable"),
+        crate::vm::static_atoms::static_atom!("iterator"),
+        crate::vm::static_atoms::static_atom!("match"),
+        crate::vm::static_atoms::static_atom!("matchAll"),
+        crate::vm::static_atoms::static_atom!("metadata"),
+        crate::vm::static_atoms::static_atom!("replace"),
+        crate::vm::static_atoms::static_atom!("search"),
+        crate::vm::static_atoms::static_atom!("species"),
+        crate::vm::static_atoms::static_atom!("split"),
+        crate::vm::static_atoms::static_atom!("toPrimitive"),
+        crate::vm::static_atoms::static_atom!("toStringTag"),
+        crate::vm::static_atoms::static_atom!("unscopables"),
     ];
 
-    pub(crate) fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> Atom {
         Self::NAMES[self as usize]
     }
 }
@@ -81,14 +82,14 @@ impl WellKnownSymbols {
         self.0[symbol as usize] = Some(value);
     }
     /// The symbol whose `Symbol` property name is `name`.
-    pub(crate) fn named(&self, name: &str) -> Option<Value> {
+    pub(crate) fn named(&self, name: Atom) -> Option<Value> {
         WellKnownSymbol::ALL
             .into_iter()
             .find(|symbol| symbol.name() == name)
             .and_then(|symbol| self.get(symbol))
     }
     /// The installed symbols with their names, in `WellKnownSymbol::ALL` order.
-    pub(crate) fn entries(&self) -> impl Iterator<Item = (&'static str, Value)> + '_ {
+    pub(crate) fn entries(&self) -> impl Iterator<Item = (Atom, Value)> + '_ {
         WellKnownSymbol::ALL
             .into_iter()
             .filter_map(|symbol| self.get(symbol).map(|value| (symbol.name(), value)))

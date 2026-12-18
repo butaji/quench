@@ -21,7 +21,7 @@ pub(super) fn mutable_record(
     let warned = get(context, record, "warned")?;
     if context.truthy_rooted(warned)? {
         let yes = context.boolean(true);
-        context.assign_named_property_rooted(copy, "warned", yes)?;
+        context.assign_named_property_rooted(copy, quench_runtime::static_name!("warned"), yes)?;
     }
     context.assign_property_rooted(events, event, copy)?;
     Ok(copy)
@@ -50,9 +50,9 @@ fn registration_store(
     let events = get(context, target, "_events")?;
     if is_undefined(context, events) {
         let store = context.null_object_rooted()?;
-        context.assign_named_property_rooted(target, "_events", store)?;
+        context.assign_named_property_rooted(target, quench_runtime::static_name!("_events"), store)?;
         let zero = context.number(0.0);
-        context.assign_named_property_rooted(target, "_eventsCount", zero)?;
+        context.assign_named_property_rooted(target, quench_runtime::static_name!("_eventsCount"), zero)?;
         return Ok(store);
     }
     let notification = get(context, events, "newListener")?;
@@ -172,7 +172,7 @@ pub(crate) fn once_invoke(
         return Ok(context.undefined());
     }
     let yes = context.boolean(true);
-    context.assign_named_property_rooted(state, "fired", yes)?;
+    context.assign_named_property_rooted(state, quench_runtime::static_name!("fired"), yes)?;
     let target = get(context, state, "target")?;
     let event = get(context, state, "type")?;
     let listener = get(context, state, "listener")?;
@@ -211,8 +211,8 @@ pub(crate) fn once(
         "bound onceWrapper",
         state,
     )?;
-    context.assign_named_property_rooted(state, "wrapper", wrapper)?;
-    context.assign_named_property_rooted(wrapper, "listener", listener)?;
+    context.assign_named_property_rooted(state, quench_runtime::static_name!("wrapper"), wrapper)?;
+    context.assign_named_property_rooted(wrapper, quench_runtime::static_name!("listener"), listener)?;
     let add = get(
         context,
         target,

@@ -11,7 +11,7 @@ pub(crate) fn initialize_server(
 ) -> Result<RootId, RootedError> {
     let server = args[0];
     let generation = context.number(1.0);
-    context.assign_named_property_rooted(server, "_listeningId", generation)?;
+    context.assign_named_property_rooted(server, quench_runtime::static_name!("_listeningId"), generation)?;
     let options = copy_server_options(context, args[1])?;
     let delay = get(context, options, "keepAliveInitialDelay")?;
     let high_water = get(context, options, "highWaterMark")?;
@@ -102,7 +102,7 @@ fn store_server_flags(
         context.set_named_property_rooted(server, name, value)?;
     }
     let zero = context.number(0.0);
-    context.set_named_property_rooted(server, "_connections", zero)?;
+    context.set_named_property_rooted(server, quench_runtime::static_name!("_connections"), zero)?;
     Ok(())
 }
 
@@ -127,6 +127,6 @@ fn store_block_list(
             "options.blockList",
             "net.BlockList",
         ))?;
-    context.set_named_property_rooted(server, "blockList", block)?;
+    context.set_named_property_rooted(server, quench_runtime::static_name!("blockList"), block)?;
     Ok(())
 }

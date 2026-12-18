@@ -24,7 +24,7 @@ pub(super) fn route_queue_microtask(
         true,
     )?;
     let initializer = context.host_function(operation!("taskQueueMicrotaskInitialize"))?;
-    context.define_lazy_data_properties_rooted(global, &["queueMicrotask"], true, initializer)?;
+    context.define_lazy_data_properties_rooted(global, &[quench_runtime::static_name!("queueMicrotask")], true, initializer)?;
     context.release_root(initializer);
     Ok(())
 }

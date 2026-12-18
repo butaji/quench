@@ -7,7 +7,7 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
-        let constructor = self.named_native_in(Native::DataView, Value::NULL, None, "DataView")?;
+        let constructor = self.named_native_in(Native::DataView, Value::NULL, None, crate::vm::static_atoms::static_atom!("DataView"))?;
         self.proto.data_view = self
             .heap
             .alloc_object(Self::empty_object(self.proto.object));
@@ -29,7 +29,7 @@ impl Vm {
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::DataView), prototype);
-        self.set_builtin_function_name(constructor, "DataView")?;
+        self.set_builtin_function_name(constructor, crate::vm::static_atoms::static_atom!("DataView"))?;
         self.link_frozen_constructor(constructor, prototype)?;
         self.install_realm_native_rows(prototype, Holder::DataViewPrototype, global)?;
         self.install_data_view_accessors(global, prototype)?;
@@ -50,7 +50,7 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         for (name, native) in DATA_VIEW_ACCESSORS {
-            self.install_native_getter(prototype, name, *native, Some((global, global)))?;
+            self.install_native_getter(prototype, *name, *native, Some((global, global)))?;
         }
         Ok(())
     }
@@ -64,9 +64,9 @@ impl Vm {
         constructor: Value,
     ) -> Result<(), JsError> {
         if global == self.realm.globals {
-            return self.global(program, "DataView", constructor);
+            return self.global(program, crate::vm::static_atoms::static_atom!("DataView"), constructor);
         }
-        let atom = self.intern_atom("DataView");
+        let atom = crate::vm::static_atoms::static_atom!("DataView");
         self.set_property_with_attributes(
             global,
             atom,

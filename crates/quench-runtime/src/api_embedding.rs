@@ -1,5 +1,5 @@
 use super::Runtime;
-use crate::{JsError, RootId, Value};
+use crate::{JsError, PropertyName, RootId, Value};
 use std::fmt;
 
 /// An embedding failure and its retained guest exception, if one was thrown.
@@ -108,11 +108,12 @@ impl<H: crate::Host> Runtime<H> {
     }
 
     /// Check an own property without invoking accessors or Proxy traps.
-    pub fn has_own_property_rooted(
+    pub fn has_own_property_rooted<'n>(
         &mut self,
         object: RootId,
-        name: &str,
+        name: impl Into<PropertyName<'n>>,
     ) -> Result<bool, RootedError> {
+        let name = name.into();
         self.vm
             .embedding_has_own_property(object, name)
             .map_err(|error| self.retain_error(error))
@@ -171,11 +172,12 @@ impl<H: crate::Host> Runtime<H> {
 
     /// `object[name]` for a key given as Rust text; equivalent to `get_property_rooted` with
     /// a string key, without allocating the key.
-    pub fn get_named_property_rooted(
+    pub fn get_named_property_rooted<'n>(
         &mut self,
         object: RootId,
-        name: &str,
+        name: impl Into<PropertyName<'n>>,
     ) -> Result<RootId, RootedError> {
+        let name = name.into();
         let result = self.vm.get_named_property_rooted(object, name);
         self.retain_completion(result)
     }
@@ -196,12 +198,13 @@ impl<H: crate::Host> Runtime<H> {
 
     /// `set_property_rooted` with the receiver `object` and a string key the host spells,
     /// without allocating the key.
-    pub fn set_named_property_rooted(
+    pub fn set_named_property_rooted<'n>(
         &mut self,
         object: RootId,
-        name: &str,
+        name: impl Into<PropertyName<'n>>,
         value: RootId,
     ) -> Result<bool, RootedError> {
+        let name = name.into();
         let result = self.vm.set_named_property_rooted(object, name, value);
         result.map_err(|error| self.retain_error(error))
     }

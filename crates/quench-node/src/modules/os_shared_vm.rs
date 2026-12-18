@@ -187,8 +187,8 @@ pub(crate) fn freemem_operation(
 pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let module = context.object_rooted()?;
     let global = context.global_root()?;
-    let symbol = context.get_named_property_rooted(global, "Symbol")?;
-    let to_primitive = context.get_named_property_rooted(symbol, "toPrimitive")?;
+    let symbol = context.get_named_property_rooted(global, quench_runtime::static_name!("Symbol"))?;
+    let to_primitive = context.get_named_property_rooted(symbol, quench_runtime::static_name!("toPrimitive"))?;
     for (index, &(export, kind)) in EXPORTS.iter().enumerate() {
         let function = export_function(context, export, kind, index, to_primitive)?;
         let key = context.string_rooted(export);

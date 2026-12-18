@@ -277,7 +277,7 @@ impl Vm {
         if offset > bytes_len || (!tracking && length > bytes_len - offset) {
             return Err(self.range_error(p, "Owned DataView out of bounds".into()));
         }
-        self.materialize_global_intrinsic(p, "DataView")?;
+        self.materialize_global_intrinsic(p, crate::vm::static_atoms::static_atom!("DataView"))?;
         let proto = self.intrinsic_builtin_prototype(Native::DataView);
         Ok(self.heap.alloc(Cell::DataView {
             object: Box::new(crate::heap::BufferViewObject {
@@ -307,7 +307,7 @@ impl Vm {
         // The owned clone names a kind by its constructor's name without the `Array` suffix.
         let Some(kind) = crate::heap::TYPED_ARRAYS
             .iter()
-            .find(|row| row.name.strip_suffix("Array") == Some(stem))
+            .find(|row| crate::vm::static_atoms::name_text(row.name).strip_suffix("Array") == Some(stem))
             .map(|row| row.kind)
         else {
             return Err(self.expected_error(p, Expected::UnknownOwnedViewKind));

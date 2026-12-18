@@ -388,7 +388,7 @@ impl Vm {
             return Ok(None);
         };
         if prototype_atom.is_none() {
-            self.set_builtin_value_named(prototype, "constructor", function)?;
+            self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("constructor"), function)?;
         }
         Ok(Some((
             self.closure_shape(function),

@@ -227,9 +227,9 @@ fn reset_listener_store(
     target: RootId,
 ) -> Result<(), RootedError> {
     let events = context.null_object_rooted()?;
-    context.assign_named_property_rooted(target, "_events", events)?;
+    context.assign_named_property_rooted(target, quench_runtime::static_name!("_events"), events)?;
     let zero = context.number(0.0);
-    context.assign_named_property_rooted(target, "_eventsCount", zero)?;
+    context.assign_named_property_rooted(target, quench_runtime::static_name!("_eventsCount"), zero)?;
     let key = get(context, data, "shapeKey")?;
     let no = context.boolean(false);
     context.assign_property_rooted(target, key, no)
@@ -260,7 +260,7 @@ fn decrement_event_count(
 ) -> Result<RootId, RootedError> {
     let count = get(context, target, "_eventsCount")?;
     let next = context.numeric_update_rooted(count, true)?;
-    context.assign_named_property_rooted(target, "_eventsCount", next)?;
+    context.assign_named_property_rooted(target, quench_runtime::static_name!("_eventsCount"), next)?;
     Ok(next)
 }
 
@@ -293,7 +293,7 @@ fn drop_unobserved_record(
     let zero = context.number(0.0);
     if context.strict_equal_rooted(next, zero)? {
         let fresh = context.null_object_rooted()?;
-        context.assign_named_property_rooted(target, "_events", fresh)?;
+        context.assign_named_property_rooted(target, quench_runtime::static_name!("_events"), fresh)?;
     } else {
         delete_event_entry(context, data, events, event)?;
     }

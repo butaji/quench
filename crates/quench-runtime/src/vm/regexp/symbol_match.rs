@@ -55,7 +55,7 @@ impl Vm {
         if result.is_null() {
             return Ok(Value::number(REGEXP_SEARCH_NOT_FOUND_INDEX));
         }
-        let atom = self.intern_atom("index");
+        let atom = crate::vm::static_atoms::static_atom!("index");
         self.get_property(p, result, atom)
     }
 
@@ -250,8 +250,7 @@ impl Vm {
         result: Value,
         array: Value,
     ) -> Result<bool, JsError> {
-        let zero = self.intern_atom("0");
-        let value = self.get_property(p, result, zero)?;
+        let value = self.get_index(p, result, Value::number(0.0))?;
         let matched = self.coerce_js_string(p, value)?;
         let empty = matched.units().is_empty();
         let matched = self.heap.alloc_string(matched);

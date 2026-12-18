@@ -7,7 +7,7 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<Value, JsError> {
-        let symbol = self.named_native_in(Native::Symbol, Value::NULL, None, "Symbol")?;
+        let symbol = self.named_native_in(Native::Symbol, Value::NULL, None, crate::vm::static_atoms::static_atom!("Symbol"))?;
         self.install_native_rows(
             program,
             symbol,
@@ -18,7 +18,7 @@ impl Vm {
             let value = self
                 .heap
                 .alloc_symbol(Some(format!(
-                    "Symbol.{name}"
+                    "Symbol.{}", crate::vm::static_atoms::name_text(name)
                 )));
             self.well_known_symbols.insert(well_known, value);
             self.set_named_constant(program, symbol, name, value)?;
@@ -43,7 +43,7 @@ impl Vm {
 
     pub(super) fn install_function_prototype_has_instance(&mut self) -> Result<(), JsError> {
         let has_instance_symbol = self.well_known_symbols[WellKnownSymbol::HasInstance];
-        let has_instance = self.named_native_in(Native::FunctionPrototypeHasInstance, Value::NULL, None, "[Symbol.hasInstance]")?;
+        let has_instance = self.named_native_in(Native::FunctionPrototypeHasInstance, Value::NULL, None, crate::vm::static_atoms::static_atom!("[Symbol.hasInstance]"))?;
         self.set_key_with_attributes(
             self.proto.function,
             property_key::PropertyKey::symbol(has_instance_symbol),
@@ -61,7 +61,7 @@ impl Vm {
         if self.builtins.collections.is_some() {
             self.install_lazy_builtin_namespace(
                 program,
-                "FinalizationRegistry",
+                crate::vm::static_atoms::static_atom!("FinalizationRegistry"),
                 Native::FinalizationRegistryInitialize,
             )?;
         }

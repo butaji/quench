@@ -77,16 +77,49 @@ const REGEXP_LINE_SEPARATOR: u16 = 0x2028;
 const REGEXP_PARAGRAPH_SEPARATOR: u16 = 0x2029;
 const REPLACEMENT_CAPTURE_RADIX: usize = 10;
 const REGEXP_SEARCH_NOT_FOUND_INDEX: f64 = -1.0;
-/// The legacy statics of `RegExp`, in definition order, each with whether script may set it.
-pub(crate) const REGEXP_LEGACY_STATICS: [(&str, bool); 19] = [
-    ("$1", false), ("$2", false), ("$3", false), ("$4", false), ("$5", false),
-    ("$6", false), ("$7", false), ("$8", false), ("$9", false),
-    ("input", true), ("$_", true),
-    ("lastMatch", false), ("$&", false),
-    ("lastParen", false), ("$+", false),
-    ("leftContext", false), ("$`", false),
-    ("rightContext", false), ("$'", false),
+/// One legacy static of `RegExp`, with the atoms of its name and accessor functions.
+#[derive(Clone, Copy)]
+pub(crate) struct LegacyStatic {
+    pub(crate) name: Atom,
+    pub(crate) getter: Atom,
+    pub(crate) setter: Atom,
+    pub(crate) has_setter: bool,
+}
+
+macro_rules! legacy_static {
+    ($name:literal, $has_setter:literal) => {
+        LegacyStatic {
+            name: crate::vm::static_atoms::atom($name),
+            getter: crate::vm::static_atoms::atom(concat!("get RegExp.", $name)),
+            setter: crate::vm::static_atoms::atom(concat!("set RegExp.", $name)),
+            has_setter: $has_setter,
+        }
+    };
+}
+/// The legacy static accessors of `RegExp`, in definition order: the name, its getter and setter
+/// function names (`get RegExp.X`, `set RegExp.X`), and whether script may set it.
+pub(crate) const REGEXP_LEGACY_STATICS: [LegacyStatic; 19] = [
+    legacy_static!("$1", false),
+    legacy_static!("$2", false),
+    legacy_static!("$3", false),
+    legacy_static!("$4", false),
+    legacy_static!("$5", false),
+    legacy_static!("$6", false),
+    legacy_static!("$7", false),
+    legacy_static!("$8", false),
+    legacy_static!("$9", false),
+    legacy_static!("input", true),
+    legacy_static!("$_", true),
+    legacy_static!("lastMatch", false),
+    legacy_static!("$&", false),
+    legacy_static!("lastParen", false),
+    legacy_static!("$+", false),
+    legacy_static!("leftContext", false),
+    legacy_static!("$`", false),
+    legacy_static!("rightContext", false),
+    legacy_static!("$'", false),
 ];
+
 
 #[quench_macros::test_visible]
 pub(super) struct RegExpIntrinsics {
@@ -359,15 +392,15 @@ pub(crate) fn validated_flags(text: &str) -> RegExpFlags {
     RegExpFlags::parse(text).expect("compiled RegExp flags are valid")
 }
 
-pub(super) const REGEXP_FLAG_ACCESSORS: &[(&str, Native, RegExpFlags)] = &[
-    ("hasIndices", Native::RegExpHasIndices, RegExpFlags::HAS_INDICES),
-    ("global", Native::RegExpGlobal, RegExpFlags::GLOBAL),
-    ("ignoreCase", Native::RegExpIgnoreCase, RegExpFlags::IGNORE_CASE),
-    ("multiline", Native::RegExpMultiline, RegExpFlags::MULTILINE),
-    ("dotAll", Native::RegExpDotAll, RegExpFlags::DOT_ALL),
-    ("unicode", Native::RegExpUnicode, RegExpFlags::UNICODE),
-    ("unicodeSets", Native::RegExpUnicodeSets, RegExpFlags::UNICODE_SETS),
-    ("sticky", Native::RegExpSticky, RegExpFlags::STICKY),
+pub(super) const REGEXP_FLAG_ACCESSORS: &[(Atom, Native, RegExpFlags)] = &[
+    (crate::vm::static_atoms::static_atom!("hasIndices"), Native::RegExpHasIndices, RegExpFlags::HAS_INDICES),
+    (crate::vm::static_atoms::static_atom!("global"), Native::RegExpGlobal, RegExpFlags::GLOBAL),
+    (crate::vm::static_atoms::static_atom!("ignoreCase"), Native::RegExpIgnoreCase, RegExpFlags::IGNORE_CASE),
+    (crate::vm::static_atoms::static_atom!("multiline"), Native::RegExpMultiline, RegExpFlags::MULTILINE),
+    (crate::vm::static_atoms::static_atom!("dotAll"), Native::RegExpDotAll, RegExpFlags::DOT_ALL),
+    (crate::vm::static_atoms::static_atom!("unicode"), Native::RegExpUnicode, RegExpFlags::UNICODE),
+    (crate::vm::static_atoms::static_atom!("unicodeSets"), Native::RegExpUnicodeSets, RegExpFlags::UNICODE_SETS),
+    (crate::vm::static_atoms::static_atom!("sticky"), Native::RegExpSticky, RegExpFlags::STICKY),
 ];
 
 /// What is known of a pattern's validity when its matcher is compiled. A literal's pattern

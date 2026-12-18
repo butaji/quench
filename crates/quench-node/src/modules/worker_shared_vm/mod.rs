@@ -351,7 +351,7 @@ fn receive(c: &mut Context<'_>, id: u64) -> Result<RootId, RootedError> {
     };
     let (value, _) = deserialize(c, message)?;
     let result = c.object_rooted()?;
-    c.assign_named_property_rooted(result, "message", value)?;
+    c.assign_named_property_rooted(result, quench_runtime::static_name!("message"), value)?;
     Ok(result)
 }
 

@@ -85,7 +85,7 @@ impl Vm {
             bytes,
             state: BufferState::new(shared, resizable.then_some(max_byte_length)),
         });
-        self.intern_atom("byteLength");
+        crate::vm::static_atoms::static_atom!("byteLength");
         Ok(buffer)
     }
 
@@ -99,7 +99,7 @@ impl Vm {
         if options.is_undefined() || self.object_data(options).is_none() {
             return Ok(None);
         }
-        let atom = self.intern_atom("maxByteLength");
+        let atom = crate::vm::static_atoms::static_atom!("maxByteLength");
         let value = self.get_property(p, options, atom)?;
         (!value.is_undefined())
             .then(|| self.array_buffer_to_index(p, value))

@@ -3,10 +3,10 @@
 use super::*;
 
 /// The function-kind constructors a realm installs, in installation order.
-const FUNCTION_KIND_CONSTRUCTORS: [(&str, Native); 3] = [
-    ("AsyncFunction", Native::AsyncFunction),
-    ("GeneratorFunction", Native::GeneratorFunction),
-    ("AsyncGeneratorFunction", Native::AsyncGeneratorFunction),
+const FUNCTION_KIND_CONSTRUCTORS: [(Atom, Native); 3] = [
+    (crate::vm::static_atoms::static_atom!("AsyncFunction"), Native::AsyncFunction),
+    (crate::vm::static_atoms::static_atom!("GeneratorFunction"), Native::GeneratorFunction),
+    (crate::vm::static_atoms::static_atom!("AsyncGeneratorFunction"), Native::AsyncGeneratorFunction),
 ];
 
 impl Vm {
@@ -48,7 +48,7 @@ impl Vm {
         &mut self,
         global: Value,
         function: Value,
-        name: &str,
+        name: Atom,
         native: Native,
         prototype: Value,
         generator_protos: (Value, Value),
@@ -75,7 +75,7 @@ impl Vm {
                 realm_async_generator_proto,
             )?;
         }
-        self.install_builtin_to_string_tag(prototype, name)
+        self.install_builtin_to_string_tag(prototype, crate::vm::static_atoms::name_text(name))
     }
 
     /// Creates the constructor `name` of a function kind, registered as that kind's intrinsic
@@ -84,7 +84,7 @@ impl Vm {
         &mut self,
         global: Value,
         function: Value,
-        name: &str,
+        name: Atom,
         native: Native,
         prototype: Value,
     ) -> Result<Value, JsError> {
@@ -113,7 +113,7 @@ impl Vm {
         realm_generator_proto: Value,
     ) -> Result<(), JsError> {
         self.install_generator_prototype(realm_generator_proto, prototype, Some(global))?;
-        self.set_builtin_value_named(prototype, "prototype", realm_generator_proto)?;
+        self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("prototype"), realm_generator_proto)?;
         let prototype_atom = self.prototype_atom();
         self.set_property_attributes(
             prototype,
@@ -129,7 +129,7 @@ impl Vm {
         prototype: Value,
         realm_async_generator_proto: Value,
     ) -> Result<(), JsError> {
-        self.set_builtin_value_named(prototype, "prototype", realm_async_generator_proto)?;
+        self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("prototype"), realm_async_generator_proto)?;
         let prototype_atom = self.prototype_atom();
         self.set_property_attributes(
             prototype,

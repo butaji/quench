@@ -83,7 +83,7 @@ impl Vm {
     }
 
     /// The value of the named read `base.atom`: a private field's element, else the ordinary [[Get]].
-    pub(super) fn named_field_value(
+    pub fn named_field_value(
         &mut self,
         p: &ResidualProgram,
         base: Value,

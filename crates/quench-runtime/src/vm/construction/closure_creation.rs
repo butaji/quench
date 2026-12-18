@@ -279,7 +279,7 @@ impl Vm {
             PropertyAttributes::data(!class_constructor, false, false),
         )?;
         if !generator {
-            self.set_builtin_value_named(prototype, "constructor", function)?;
+            self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("constructor"), function)?;
         }
         Ok(())
     }

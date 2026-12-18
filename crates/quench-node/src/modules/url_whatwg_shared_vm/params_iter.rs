@@ -99,17 +99,17 @@ pub(crate) fn iterator_next(
     match pairs.get(index) {
         Some((name, value)) => {
             let value = yielded(c, kind, name, value)?;
-            c.assign_named_property_rooted(result, "value", value)?;
+            c.assign_named_property_rooted(result, quench_runtime::static_name!("value"), value)?;
             let no = c.boolean(false);
-            c.assign_named_property_rooted(result, "done", no)?;
+            c.assign_named_property_rooted(result, quench_runtime::static_name!("done"), no)?;
             let next = c.number((index + 1) as f64);
             c.assign_named_property_rooted(state, "2", next)?;
         }
         None => {
             let undefined = c.undefined();
-            c.assign_named_property_rooted(result, "value", undefined)?;
+            c.assign_named_property_rooted(result, quench_runtime::static_name!("value"), undefined)?;
             let yes = c.boolean(true);
-            c.assign_named_property_rooted(result, "done", yes)?;
+            c.assign_named_property_rooted(result, quench_runtime::static_name!("done"), yes)?;
         }
     }
     Ok(result)
@@ -131,7 +131,7 @@ fn inner_options(
     if type_of(c, depth) != ValueType::Null {
         let depth = c.to_number(depth)?;
         let depth = c.number(depth - 1.0);
-        c.assign_named_property_rooted(inner, "depth", depth)?;
+        c.assign_named_property_rooted(inner, quench_runtime::static_name!("depth"), depth)?;
     }
     Ok(inner)
 }

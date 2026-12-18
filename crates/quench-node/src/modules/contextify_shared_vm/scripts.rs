@@ -46,12 +46,12 @@ pub(super) fn report_cache(
 ) -> Result<(), RootedError> {
     if defined(c, cached) {
         let rejected = c.boolean(false);
-        c.assign_named_property_rooted(target, "cachedDataRejected", rejected)?;
+        c.assign_named_property_rooted(target, quench_runtime::static_name!("cachedDataRejected"), rejected)?;
     } else if c.truthy_rooted(produce)? {
         let data = cached_data(c, source_hash(source))?;
-        c.assign_named_property_rooted(target, "cachedData", data)?;
+        c.assign_named_property_rooted(target, quench_runtime::static_name!("cachedData"), data)?;
         let yes = c.boolean(true);
-        c.assign_named_property_rooted(target, "cachedDataProduced", yes)?;
+        c.assign_named_property_rooted(target, quench_runtime::static_name!("cachedDataProduced"), yes)?;
     }
     Ok(())
 }
@@ -243,7 +243,7 @@ fn decorate_stack(c: &mut Context<'_>, exception: RootId) -> Result<(), RootedEr
         position.line_number
     );
     let decorated_stack = c.string_rooted(&format!("{arrow}\n{stack}"));
-    c.assign_named_property_rooted(exception, "stack", decorated_stack)?;
+    c.assign_named_property_rooted(exception, quench_runtime::static_name!("stack"), decorated_stack)?;
     let yes = c.boolean(true);
     define_data(c, exception, &[(Key::Rooted(decorated), yes)], Attrs::HIDDEN)?;
     Ok(())
@@ -340,9 +340,9 @@ pub(super) fn function_result(
     (cached, produce): (RootId, RootId),
 ) -> Result<RootId, RootedError> {
     let result = c.object_rooted()?;
-    c.assign_named_property_rooted(result, "function", function)?;
+    c.assign_named_property_rooted(result, quench_runtime::static_name!("function"), function)?;
     let source_map_url = magic_comment(c, source, SOURCE_MAP_URL_DIRECTIVE);
-    c.assign_named_property_rooted(result, "sourceMapURL", source_map_url)?;
+    c.assign_named_property_rooted(result, quench_runtime::static_name!("sourceMapURL"), source_map_url)?;
     report_cache(c, result, source, cached, produce)?;
     Ok(result)
 }

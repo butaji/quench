@@ -43,7 +43,7 @@ impl Vm {
     /// The `prototype` atom, interned once per program reset instead of hashed per use.
     pub fn prototype_atom(&mut self) -> Atom {
         if self.atom.prototype == NO_CACHED_ATOM {
-            self.atom.prototype = self.intern_atom("prototype");
+            self.atom.prototype = crate::vm::static_atoms::static_atom!("prototype");
         }
         self.atom.prototype
     }

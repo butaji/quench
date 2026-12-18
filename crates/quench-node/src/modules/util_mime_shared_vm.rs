@@ -138,7 +138,7 @@ pub(crate) fn classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedErr
 fn define_mime_type(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let mime = c.host_constructor_named(operation!("mimeTypeConstruct"), "MIMEType")?;
     install_members(c, mime, &LENGTH_ONE, Attrs::CONFIGURABLE, &[])?;
-    let prototype = c.get_named_property_rooted(mime, "prototype")?;
+    let prototype = c.get_named_property_rooted(mime, quench_runtime::static_name!("prototype"))?;
     install_members(c, prototype, &TYPE_MEMBERS, Attrs::HIDDEN, &[])?;
     Ok(mime)
 }
@@ -147,7 +147,7 @@ fn define_mime_type(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 fn define_mime_params(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let params = c.host_constructor_named(operation!("mimeParamsConstruct"), "MIMEParams")?;
     install_members(c, params, &LENGTH_ZERO, Attrs::CONFIGURABLE, &[])?;
-    let params_prototype = c.get_named_property_rooted(params, "prototype")?;
+    let params_prototype = c.get_named_property_rooted(params, quench_runtime::static_name!("prototype"))?;
     install_members(c, params_prototype, &PARAMS_MEMBERS, Attrs::HIDDEN, &[])?;
     let cached = c.retain(params)?;
     node_state(c)

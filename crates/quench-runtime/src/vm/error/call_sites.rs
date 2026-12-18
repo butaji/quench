@@ -193,6 +193,7 @@ impl Vm {
             .find(|(_, candidate)| *candidate == native)
             .map(|(name, _)| *name)
             .expect("CallSite method");
+        let method = crate::vm::static_atoms::name_text(method);
         let message = if matches!(self.heap.get(receiver), Some(Cell::Proxy { .. })) {
             format!("Method {method} called on incompatible receiver #<Object>")
         } else if !self.is_object_like(receiver) {

@@ -9,21 +9,21 @@ use crate::staged::typed_elements::{
 use std::time::Instant;
 
 /// The Atomics functions, each by the name it is installed under.
-pub(crate) const ATOMICS_METHODS: &[(&str, Native)] = &[
-    ("load", Native::AtomicsLoad),
-    ("store", Native::AtomicsStore),
-    ("add", Native::AtomicsAdd),
-    ("sub", Native::AtomicsSub),
-    ("and", Native::AtomicsAnd),
-    ("or", Native::AtomicsOr),
-    ("xor", Native::AtomicsXor),
-    ("exchange", Native::AtomicsExchange),
-    ("compareExchange", Native::AtomicsCompareExchange),
-    ("isLockFree", Native::AtomicsIsLockFree),
-    ("notify", Native::AtomicsNotify),
-    ("wait", Native::AtomicsWait),
-    ("waitAsync", Native::AtomicsWaitAsync),
-    ("pause", Native::AtomicsPause),
+pub(crate) const ATOMICS_METHODS: &[(Atom, Native)] = &[
+    (crate::vm::static_atoms::static_atom!("load"), Native::AtomicsLoad),
+    (crate::vm::static_atoms::static_atom!("store"), Native::AtomicsStore),
+    (crate::vm::static_atoms::static_atom!("add"), Native::AtomicsAdd),
+    (crate::vm::static_atoms::static_atom!("sub"), Native::AtomicsSub),
+    (crate::vm::static_atoms::static_atom!("and"), Native::AtomicsAnd),
+    (crate::vm::static_atoms::static_atom!("or"), Native::AtomicsOr),
+    (crate::vm::static_atoms::static_atom!("xor"), Native::AtomicsXor),
+    (crate::vm::static_atoms::static_atom!("exchange"), Native::AtomicsExchange),
+    (crate::vm::static_atoms::static_atom!("compareExchange"), Native::AtomicsCompareExchange),
+    (crate::vm::static_atoms::static_atom!("isLockFree"), Native::AtomicsIsLockFree),
+    (crate::vm::static_atoms::static_atom!("notify"), Native::AtomicsNotify),
+    (crate::vm::static_atoms::static_atom!("wait"), Native::AtomicsWait),
+    (crate::vm::static_atoms::static_atom!("waitAsync"), Native::AtomicsWaitAsync),
+    (crate::vm::static_atoms::static_atom!("pause"), Native::AtomicsPause),
 ];
 
 mod installation;

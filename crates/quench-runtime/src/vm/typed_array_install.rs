@@ -1,8 +1,8 @@
 use super::*;
 
 /// The immutable property installed on each constructor and prototype.
-pub(crate) fn element_width(kind: TypedArrayKind) -> (&'static str, Value) {
-    ("BYTES_PER_ELEMENT", Value::number(kind.width() as f64))
+pub(crate) fn element_width(kind: TypedArrayKind) -> (Atom, Value) {
+    (crate::vm::static_atoms::static_atom!("BYTES_PER_ELEMENT"), Value::number(kind.width() as f64))
 }
 
 impl Vm {
@@ -22,7 +22,7 @@ impl Vm {
         program: &ResidualProgram,
         global: Value,
     ) -> Result<(), JsError> {
-        let typed_array = self.named_native_in(Native::TypedArray, Value::NULL, Some(global), "TypedArray")?;
+        let typed_array = self.named_native_in(Native::TypedArray, Value::NULL, Some(global), crate::vm::static_atoms::static_atom!("TypedArray"))?;
         let parent = self.realm_object_prototype(global);
         let typed_array_proto = self.heap.alloc_object(Self::empty_object(parent));
         self.link_frozen_constructor(typed_array, typed_array_proto)?;
@@ -56,7 +56,7 @@ impl Vm {
         program: &ResidualProgram,
         global: Value,
         intrinsics: (Value, Value),
-        row: (TypedArrayKind, Native, &str),
+        row: (TypedArrayKind, Native, Atom),
     ) -> Result<(), JsError> {
         let (typed_array, typed_array_proto) = intrinsics;
         let (kind, native, name) = row;
@@ -73,7 +73,7 @@ impl Vm {
             .builtin_prototypes
             .insert((global, native), prototype);
         self.set_frozen_prototype(constructor, prototype)?;
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("constructor"), constructor)?;
         self.install_typed_array_constants(program, kind, global, (constructor, prototype))?;
         self.set_builtin_value_named(global, name, constructor)
     }
@@ -108,7 +108,7 @@ impl Vm {
         program: &ResidualProgram,
         kind: TypedArrayKind,
         native: Native,
-        name: &str,
+        name: Atom,
     ) -> Result<(), JsError> {
         let constructor = self.native_value(native);
         let typed_array = self.native_value(Native::TypedArray);
@@ -128,7 +128,7 @@ impl Vm {
             .builtin_prototypes
             .insert((self.realm.globals, native), proto);
         self.set_frozen_prototype(constructor, proto)?;
-        self.set_builtin_value_named(proto, "constructor", constructor)?;
+        self.set_builtin_value_named(proto, crate::vm::static_atoms::static_atom!("constructor"), constructor)?;
         self.set_builtin_function_name(constructor, name)?;
         self.install_element_width(program, kind, (constructor, proto))?;
         self.global(program, name, constructor)

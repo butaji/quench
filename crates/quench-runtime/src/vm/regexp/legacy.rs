@@ -80,7 +80,7 @@ impl Vm {
         realm: Value,
     ) -> Result<(), JsError> {
         let initializer = self.native_in(Native::RegExpLegacyInitialize, realm, Some(realm));
-        let names = REGEXP_LEGACY_STATICS.iter().map(|&(name, _)| (name, false));
+        let names = REGEXP_LEGACY_STATICS.iter().map(|legacy| (legacy.name, false));
         self.define_lazy_names(program, constructor, names, false, initializer)
     }
 
@@ -93,8 +93,8 @@ impl Vm {
     ) -> Result<(), JsError> {
         let constructor = args.first().copied().unwrap_or(Value::UNDEFINED);
         let realm = self.active_native_env().unwrap_or(self.realm.globals);
-        for (name, has_setter) in REGEXP_LEGACY_STATICS {
-            self.install_regexp_legacy_accessor(program, constructor, realm, name, has_setter)?;
+        for legacy in REGEXP_LEGACY_STATICS {
+            self.install_regexp_legacy_accessor(program, constructor, realm, legacy)?;
         }
         Ok(())
     }
@@ -104,18 +104,17 @@ impl Vm {
         program: &ResidualProgram,
         constructor: Value,
         realm: Value,
-        name: &str,
-        has_setter: bool,
+        legacy: LegacyStatic,
     ) -> Result<(), JsError> {
-        let atom = self.intern_atom(name);
+        let atom = legacy.name;
         let selector = Value::number(atom.raw() as f64);
-        let getter = self.named_native_in(Native::RegExpLegacyGetter, selector, Some(realm), &format!("get RegExp.{name}"))?;
+        let getter = self.named_native_in(Native::RegExpLegacyGetter, selector, Some(realm), legacy.getter)?;
         let setter =
-            has_setter.then(|| self.native_in(Native::RegExpLegacySetter, selector, Some(realm)));
+            legacy.has_setter.then(|| self.native_in(Native::RegExpLegacySetter, selector, Some(realm)));
         if let Some(setter) = setter {
-            self.set_builtin_function_name(setter, &format!("set RegExp.{name}"))?;
+            self.set_builtin_function_name(setter, legacy.setter)?;
         }
-        self.set_named(program, constructor, name, getter)?;
+        self.set_named(program, constructor, atom, getter)?;
         self.set_property_attributes(
             constructor,
             PropertyKey::string(atom),

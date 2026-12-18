@@ -22,7 +22,7 @@ fn invalid_file_url_path(
         error,
         crate::modules::codes::INVALID_FILE_URL_PATH,
     )?;
-    c.assign_named_property_rooted(error, "input", input)?;
+    c.assign_named_property_rooted(error, quench_runtime::static_name!("input"), input)?;
     Ok(c.throw(error))
 }
 

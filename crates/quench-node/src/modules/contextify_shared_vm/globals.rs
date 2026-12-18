@@ -141,7 +141,7 @@ fn stored_fields(c: &mut Context<'_>, descriptor: RootId) -> Result<DescriptorFi
                 .unwrap_or(false)
         }))
     };
-    if c.has_own_property_rooted(descriptor, "value")? {
+    if c.has_own_property_rooted(descriptor, quench_runtime::static_name!("value"))? {
         fields.value = Some(get(c, descriptor, "value")?);
         fields.writable = flag(c, "writable")?;
     } else {
@@ -178,7 +178,7 @@ fn swap_self_reference(
     original: RootId,
     replacement: RootId,
 ) -> Result<RootId, RootedError> {
-    if !c.has_own_property_rooted(descriptor, "value")? {
+    if !c.has_own_property_rooted(descriptor, quench_runtime::static_name!("value"))? {
         return Ok(descriptor);
     }
     let value = get(c, descriptor, "value")?;

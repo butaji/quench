@@ -81,14 +81,16 @@ impl Bare {
 }
 
 /// The host globals, by name.
-const HOST_GLOBALS: [(&str, HostObject); 2] = [
-    ("process", HostObject::Process),
-    ("console", HostObject::Console),
+const HOST_GLOBALS: [(Atom, HostObject); 2] = [
+    (crate::vm::static_atoms::static_atom!("process"), HostObject::Process),
+    (crate::vm::static_atoms::static_atom!("console"), HostObject::Console),
 ];
 
 /// Resolve a name through the host-global table used by the abstract realm.
 pub(crate) fn named_global(name: &str) -> Option<HostObject> {
-    HOST_GLOBALS.iter().find_map(|(candidate, object)| (*candidate == name).then_some(*object))
+    HOST_GLOBALS.iter().find_map(|(candidate, object)| {
+        (crate::vm::static_atoms::name_text(*candidate) == name).then_some(*object)
+    })
 }
 
 /// The fewest elements `process.argv` holds: the executable's path and the entry's.

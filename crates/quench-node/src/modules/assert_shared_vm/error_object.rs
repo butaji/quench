@@ -223,7 +223,7 @@ fn copy_error(c: &mut Context<'_>, source: RootId) -> Result<RootId, RootedError
     let message = get(c, source, "message")?;
     let message_member = Member::Data(Key::Name("message"), DataValue::Capture(0));
     install_members(c, target, &[message_member], Attrs::of(&[]), &[message])?;
-    if c.has_own_property_rooted(source, "cause")? {
+    if c.has_own_property_rooted(source, quench_runtime::static_name!("cause"))? {
         let cause = get(c, source, "cause")?;
         let cause = if crate::modules::util_inspect_shared_vm::is_error(c, cause)? {
             copy_error(c, cause)?

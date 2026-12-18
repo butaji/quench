@@ -190,7 +190,7 @@ fn unreachable_secondary_realms_are_collected_while_live_closure_realm_survives(
         .evaluate_embedding_script_in_realm(kept_root, "(() => 42)", "kept-closure.js")
         .unwrap();
     let main_global = vm.proto.main_realm;
-    let kept_atom = vm.intern_atom("kept");
+    let kept_atom = crate::vm::static_atoms::static_atom!("kept");
     vm.set_property(main_global, kept_atom, kept_closure).unwrap();
     vm.release_root(kept_root);
 

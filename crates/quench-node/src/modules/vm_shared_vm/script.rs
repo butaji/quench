@@ -46,7 +46,7 @@ pub(super) fn script_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 fn script_options(c: &mut Context<'_>, options: RootId) -> Result<Option<RootId>, RootedError> {
     if kind(c, options) == ValueType::String {
         let wrapped = c.object_rooted()?;
-        c.assign_named_property_rooted(wrapped, "filename", options)?;
+        c.assign_named_property_rooted(wrapped, quench_runtime::static_name!("filename"), options)?;
         return Ok(Some(wrapped));
     }
     options_object(c, options)

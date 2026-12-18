@@ -118,7 +118,7 @@ impl Vm {
         }
         let function = self.native_in(Native::IntlDateTimeFormatFormat, Value::NULL, Some(self.realm.globals));
         let bound = self.bind_function(p, function, &[this])?;
-        self.override_builtin_function_name(bound, "")?;
+        self.override_builtin_function_name(bound, quench_runtime::static_atom!(""))?;
         self.set_hidden_value(this, HiddenSlot::DateTimeFormatBound, bound)?;
         Ok(bound)
     }

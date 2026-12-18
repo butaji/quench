@@ -70,7 +70,7 @@ fn queue_close_pending(context: &mut Context<'_>, server: RootId) -> Result<(), 
 /// Clears `server._handle` once the server has been closed.
 fn detach_handle(context: &mut Context<'_>, server: RootId) -> Result<(), RootedError> {
     let null = context.null();
-    context.assign_named_property_rooted(server, "_handle", null)?;
+    context.assign_named_property_rooted(server, quench_runtime::static_name!("_handle"), null)?;
     Ok(())
 }
 

@@ -8,16 +8,16 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         for (name, native) in [
-            ("add", Native::TemporalPlainTimeAdd),
-            ("subtract", Native::TemporalPlainTimeSubtract),
-            ("equals", Native::TemporalPlainTimeEquals),
-            ("round", Native::TemporalPlainTimeRound),
-            ("until", Native::TemporalPlainTimeUntil),
-            ("since", Native::TemporalPlainTimeSince),
-            ("toString", Native::TemporalPlainTimeToString),
-            ("toLocaleString", Native::TemporalToLocaleString),
-            ("toJSON", Native::TemporalPlainTimeToJSON),
-            ("with", Native::TemporalPlainTimeWith),
+            (quench_runtime::static_atom!("add"), Native::TemporalPlainTimeAdd),
+            (quench_runtime::static_atom!("subtract"), Native::TemporalPlainTimeSubtract),
+            (quench_runtime::static_atom!("equals"), Native::TemporalPlainTimeEquals),
+            (quench_runtime::static_atom!("round"), Native::TemporalPlainTimeRound),
+            (quench_runtime::static_atom!("until"), Native::TemporalPlainTimeUntil),
+            (quench_runtime::static_atom!("since"), Native::TemporalPlainTimeSince),
+            (quench_runtime::static_atom!("toString"), Native::TemporalPlainTimeToString),
+            (quench_runtime::static_atom!("toLocaleString"), Native::TemporalToLocaleString),
+            (quench_runtime::static_atom!("toJSON"), Native::TemporalPlainTimeToJSON),
+            (quench_runtime::static_atom!("with"), Native::TemporalPlainTimeWith),
         ] {
             self.set_builtin_named(p, prototype, name, native)?;
         }
@@ -26,12 +26,12 @@ impl Vm {
 
     pub(super) fn install_plain_time_getters(&mut self, prototype: Value) -> Result<(), JsError> {
         for (name, native) in [
-            ("hour", Native::TemporalPlainTimeHourGetter),
-            ("minute", Native::TemporalPlainTimeMinuteGetter),
-            ("second", Native::TemporalPlainTimeSecondGetter),
-            ("millisecond", Native::TemporalPlainTimeMillisecondGetter),
-            ("microsecond", Native::TemporalPlainTimeMicrosecondGetter),
-            ("nanosecond", Native::TemporalPlainTimeNanosecondGetter),
+            (quench_runtime::static_atom!("hour"), Native::TemporalPlainTimeHourGetter),
+            (quench_runtime::static_atom!("minute"), Native::TemporalPlainTimeMinuteGetter),
+            (quench_runtime::static_atom!("second"), Native::TemporalPlainTimeSecondGetter),
+            (quench_runtime::static_atom!("millisecond"), Native::TemporalPlainTimeMillisecondGetter),
+            (quench_runtime::static_atom!("microsecond"), Native::TemporalPlainTimeMicrosecondGetter),
+            (quench_runtime::static_atom!("nanosecond"), Native::TemporalPlainTimeNanosecondGetter),
         ] {
             self.install_getter(prototype, name, native)?;
         }

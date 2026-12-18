@@ -2,18 +2,20 @@
 //! and what the abstract realm (`staged::abstract_realm`) reads, stated once.
 
 use super::Holder;
+use crate::bytecode::Atom;
+use crate::vm::static_atoms::atom;
 use crate::staged::error_class::ErrorClass;
 
 /// The value properties of `Math` (non-writable, non-configurable), in the order Node lists them.
-pub const MATH_CONSTANTS: [(&str, f64); 8] = [
-    ("E", std::f64::consts::E),
-    ("LN10", std::f64::consts::LN_10),
-    ("LN2", std::f64::consts::LN_2),
-    ("LOG10E", std::f64::consts::LOG10_E),
-    ("LOG2E", std::f64::consts::LOG2_E),
-    ("PI", std::f64::consts::PI),
-    ("SQRT1_2", std::f64::consts::FRAC_1_SQRT_2),
-    ("SQRT2", std::f64::consts::SQRT_2),
+pub const MATH_CONSTANTS: [(Atom, f64); 8] = [
+    (atom("E"), std::f64::consts::E),
+    (atom("LN10"), std::f64::consts::LN_10),
+    (atom("LN2"), std::f64::consts::LN_2),
+    (atom("LOG10E"), std::f64::consts::LOG10_E),
+    (atom("LOG2E"), std::f64::consts::LOG2_E),
+    (atom("PI"), std::f64::consts::PI),
+    (atom("SQRT1_2"), std::f64::consts::FRAC_1_SQRT_2),
+    (atom("SQRT2"), std::f64::consts::SQRT_2),
 ];
 
 /// What a global holder is: a namespace object, or a constructor function with the holder of its
@@ -39,52 +41,52 @@ pub enum Made {
 }
 
 /// The holders the realm binds as globals, by global name.
-pub const GLOBAL_HOLDERS: [(&str, Holder, Global); 12] = [
-    ("Math", Holder::Math, Global::Namespace),
-    ("Reflect", Holder::Reflect, Global::Namespace),
-    ("JSON", Holder::Json, Global::Namespace),
+pub const GLOBAL_HOLDERS: [(Atom, Holder, Global); 12] = [
+    (atom("Math"), Holder::Math, Global::Namespace),
+    (atom("Reflect"), Holder::Reflect, Global::Namespace),
+    (atom("JSON"), Holder::Json, Global::Namespace),
     (
-        "Array",
+        atom("Array"),
         Holder::ArrayConstructor,
         Global::Constructor(Some(Holder::ArrayPrototype), Made::Elements),
     ),
     (
-        "String",
+        atom("String"),
         Holder::StringConstructor,
         Global::Constructor(Some(Holder::StringPrototype), Made::Opaque),
     ),
     (
-        "Number",
+        atom("Number"),
         Holder::NumberConstructor,
         Global::Constructor(Some(Holder::NumberPrototype), Made::Opaque),
     ),
     (
-        "Object",
+        atom("Object"),
         Holder::ObjectConstructor,
         Global::Constructor(Some(Holder::ObjectPrototype), Made::Wraps),
     ),
     (
-        "Date",
+        atom("Date"),
         Holder::DateConstructor,
         Global::Constructor(Some(Holder::DatePrototype), Made::Time),
     ),
     (
-        "Symbol",
+        atom("Symbol"),
         Holder::SymbolConstructor,
         Global::Constructor(Some(Holder::SymbolPrototype), Made::Opaque),
     ),
     (
-        "Proxy",
+        atom("Proxy"),
         Holder::ProxyConstructor,
         Global::Constructor(None, Made::Opaque),
     ),
     (
-        "Promise",
+        atom("Promise"),
         Holder::PromiseConstructor,
         Global::Constructor(Some(Holder::PromisePrototype), Made::Opaque),
     ),
     (
-        "Uint8Array",
+        atom("Uint8Array"),
         Holder::Uint8ArrayConstructor,
         Global::Constructor(Some(Holder::Uint8ArrayPrototype), Made::Opaque),
     ),
@@ -92,7 +94,7 @@ pub const GLOBAL_HOLDERS: [(&str, Holder, Global); 12] = [
 
 impl Holder {
     /// The global name the realm binds this holder under (`GLOBAL_HOLDERS`).
-    pub fn global_name(self) -> &'static str {
+    pub fn global_name(self) -> Atom {
         GLOBAL_HOLDERS
             .iter()
             .find(|(_, holder, _)| *holder == self)

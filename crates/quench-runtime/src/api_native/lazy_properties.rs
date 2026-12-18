@@ -1,6 +1,8 @@
 //! Native context API: lazy properties.
 
 use super::*;
+use crate::PropertyName;
+use crate::bytecode::Atom;
 
 impl<'a> NativeContext<'a> {
     /// Runs the initializer of `name`'s lazy group on `holder` if it is still lazy; otherwise
@@ -24,26 +26,26 @@ impl<'a> NativeContext<'a> {
         Ok(pending.map(|value| self.scoped_value(value)))
     }
 
-    pub fn materialize_lazy_data_property_rooted(
+    pub fn materialize_lazy_data_property_rooted<'n>(
         &mut self,
         holder: RootId,
-        name: &str,
+        name: impl Into<PropertyName<'n>>,
     ) -> Result<(), RootedError> {
         self.vm
-            .materialize_lazy_data_property_rooted(holder, name)
+            .materialize_lazy_data_property_rooted(holder, name.into())
             .map_err(|error| self.error(error))
     }
 
     /// Whether `holder`'s own property `name` is still a lazy data property, observing nothing:
     /// its group has not materialized and script has not replaced it, so it holds the value
     /// its initializer will define.
-    pub fn is_pending_lazy_data_property_rooted(
+    pub fn is_pending_lazy_data_property_rooted<'n>(
         &mut self,
         holder: RootId,
-        name: &str,
+        name: impl Into<PropertyName<'n>>,
     ) -> Result<bool, RootedError> {
         self.vm
-            .is_pending_lazy_data_property_rooted(holder, name)
+            .is_pending_lazy_data_property_rooted(holder, name.into())
             .map_err(|error| self.error(error))
     }
 
@@ -51,29 +53,30 @@ impl<'a> NativeContext<'a> {
     /// `initializer`: the first observation of one runs `initializer(holder, name)`, which builds
     /// that member alone. For a holder of many independent members (a module's functions), so a
     /// program pays only for the members it touches.
-    pub fn define_lazy_members_each_rooted(
+    pub fn define_lazy_members_each_rooted<'n, N: Into<PropertyName<'n>> + Copy>(
         &mut self,
         holder: RootId,
-        names: &[&str],
+        names: &[N],
         enumerable: bool,
         initializer: RootId,
     ) -> Result<(), RootedError> {
+        let atoms: Vec<Atom> = names.iter().map(|&name| self.vm.property_name_atom(name.into())).collect();
         self.vm
-            .define_lazy_slots(&[holder], names.iter().copied(), enumerable, initializer)
+            .define_lazy_slots(&[holder], atoms.into_iter(), enumerable, initializer)
             .map_err(|error| self.error(error))
     }
 
     /// Defines `names` on `holder` as one group of writable, configurable lazy data
     /// properties: the first time script observes any of them, `initializer` runs once, with
     /// the startup intrinsics in place, and defines them all.
-    pub fn define_lazy_data_properties_rooted(
+    pub fn define_lazy_data_properties_rooted<'n, N: Into<PropertyName<'n>> + Copy>(
         &mut self,
         holder: RootId,
-        names: &[&str],
+        names: &[N],
         enumerable: bool,
         initializer: RootId,
     ) -> Result<(), RootedError> {
-        let members = names.iter().map(|&name| (name, enumerable));
+        let members = names.iter().map(|&name| (name.into(), enumerable));
         self.vm
             .define_lazy_group_rooted(holder, members, false, initializer)
             .map_err(|error| self.error(error))
@@ -83,14 +86,14 @@ impl<'a> NativeContext<'a> {
     /// lazy data properties, like `define_lazy_data_properties_rooted`, whose `initializer`
     /// also adds keys the members do not name: listing `holder`'s keys with its symbols, or
     /// fixing its integrity, materializes the group first.
-    pub fn define_lazy_holder_keys_rooted(
+    pub fn define_lazy_holder_keys_rooted<'n, N: Into<PropertyName<'n>> + Copy>(
         &mut self,
         holder: RootId,
-        members: &[(&str, bool)],
+        members: &[(N, bool)],
         initializer: RootId,
     ) -> Result<(), RootedError> {
         self.vm
-            .define_lazy_group_rooted(holder, members.iter().copied(), true, initializer)
+            .define_lazy_group_rooted(holder, members.iter().map(|&(name, enumerable)| (name.into(), enumerable)), true, initializer)
             .map_err(|error| self.error(error))
     }
 
@@ -120,13 +123,14 @@ impl<const N: usize> HostClosure<N> {
         cx: &mut NativeContext<'_>,
         captures: [RootId; N],
         holders: &[RootId],
-        names: impl Iterator<Item = &'a str>,
+        names: impl Iterator<Item = crate::PropertyName<'a>>,
         enumerable: bool,
     ) -> Result<(), RootedError> {
         cx.scoped(|cx| {
             let initializer = self.bind(cx, captures)?;
+            let atoms: Vec<Atom> = names.map(|name| cx.vm.property_name_atom(name)).collect();
             cx.vm
-                .define_lazy_slots(holders, names, enumerable, initializer)
+                .define_lazy_slots(holders, atoms.into_iter(), enumerable, initializer)
                 .map_err(|error| cx.error(error))
         })
     }
@@ -144,7 +148,7 @@ impl HostClosure<2> {
         for (index, body) in cx.vm.host.global_bodies().iter().enumerate() {
             let id = cx.exact_int64(index as i64);
             let initializer = self.bind(cx, [holder, id])?;
-            cx.define_lazy_data_properties_rooted(holder, &[body.name], true, initializer)?;
+            cx.define_lazy_data_properties_rooted(holder, &[crate::PropertyName::from(body.name)], true, initializer)?;
             cx.release_root(initializer);
         }
         Ok(())

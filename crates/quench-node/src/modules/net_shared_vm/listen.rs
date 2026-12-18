@@ -348,7 +348,7 @@ pub(crate) fn register_server(
 ) -> Result<RootId, RootedError> {
     let shared = node_state(context);
     let value = context.number(listener as f64);
-    ensure(context.set_named_property_rooted(server, "__quenchNetServerId", value)?, || RootedError::host("cannot tag net server"))?;
+    ensure(context.set_named_property_rooted(server, quench_runtime::static_name!("__quenchNetServerId"), value)?, || RootedError::host("cannot tag net server"))?;
     let retained = context.retain(server)?;
     shared.borrow_mut().net.servers.insert(
         listener,
@@ -430,7 +430,7 @@ pub(crate) fn listen_error(
     let server = args[0];
     let error = args[1];
     let no = context.boolean(false);
-    context.set_named_property_rooted(server, "listening", no)?;
+    context.set_named_property_rooted(server, quench_runtime::static_name!("listening"), no)?;
     let key = context.string_rooted("emit");
     let emit = context.get_property_rooted(server, key)?;
     let event = context.string_rooted("error");

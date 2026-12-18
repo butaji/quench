@@ -28,73 +28,67 @@ use crate::temporal_date::LONGEST_ISO_MONTH_DAYS;
 const BARE_YEAR_MONTH_LENGTH: usize = 7;
 const TIME_OF_DAY_FIELD_COUNT: usize = 6;
 
-const PLAIN_MONTH_DAY_GETTERS: &[(&str, Native)] = &[
-    ("calendarId", Native::TemporalPlainMonthDayCalendarIdGetter),
-    ("day", Native::TemporalPlainMonthDayDayGetter),
-    ("monthCode", Native::TemporalPlainMonthDayMonthCodeGetter),
+const PLAIN_MONTH_DAY_GETTERS: &[(quench_runtime::bytecode::Atom, Native)] = &[
+    (quench_runtime::static_atom!("calendarId"), Native::TemporalPlainMonthDayCalendarIdGetter),
+    (quench_runtime::static_atom!("day"), Native::TemporalPlainMonthDayDayGetter),
+    (quench_runtime::static_atom!("monthCode"), Native::TemporalPlainMonthDayMonthCodeGetter),
 ];
-const PLAIN_YEAR_MONTH_GETTERS: &[(&str, Native)] = &[
-    ("calendarId", Native::TemporalPlainYearMonthCalendarIdGetter),
-    ("year", Native::TemporalPlainYearMonthYearGetter),
-    ("month", Native::TemporalPlainYearMonthMonthGetter),
-    ("monthCode", Native::TemporalPlainYearMonthMonthCodeGetter),
-    ("era", Native::TemporalPlainYearMonthEraGetter),
-    ("eraYear", Native::TemporalPlainYearMonthEraYearGetter),
-    (
-        "referenceISODay",
+const PLAIN_YEAR_MONTH_GETTERS: &[(quench_runtime::bytecode::Atom, Native)] = &[
+    (quench_runtime::static_atom!("calendarId"), Native::TemporalPlainYearMonthCalendarIdGetter),
+    (quench_runtime::static_atom!("year"), Native::TemporalPlainYearMonthYearGetter),
+    (quench_runtime::static_atom!("month"), Native::TemporalPlainYearMonthMonthGetter),
+    (quench_runtime::static_atom!("monthCode"), Native::TemporalPlainYearMonthMonthCodeGetter),
+    (quench_runtime::static_atom!("era"), Native::TemporalPlainYearMonthEraGetter),
+    (quench_runtime::static_atom!("eraYear"), Native::TemporalPlainYearMonthEraYearGetter),
+    (quench_runtime::static_atom!("referenceISODay"),
         Native::TemporalPlainYearMonthReferenceISODayGetter,
     ),
-    (
-        "daysInMonth",
+    (quench_runtime::static_atom!("daysInMonth"),
         Native::TemporalPlainYearMonthDaysInMonthGetter,
     ),
-    ("daysInYear", Native::TemporalPlainYearMonthDaysInYearGetter),
-    (
-        "monthsInYear",
+    (quench_runtime::static_atom!("daysInYear"), Native::TemporalPlainYearMonthDaysInYearGetter),
+    (quench_runtime::static_atom!("monthsInYear"),
         Native::TemporalPlainYearMonthMonthsInYearGetter,
     ),
-    ("inLeapYear", Native::TemporalPlainYearMonthInLeapYearGetter),
+    (quench_runtime::static_atom!("inLeapYear"), Native::TemporalPlainYearMonthInLeapYearGetter),
 ];
-const PLAIN_MONTH_DAY_METHODS: &[(&str, Native)] = &[
-    ("toString", Native::TemporalPlainMonthDayToString),
-    ("toJSON", Native::TemporalPlainMonthDayToJSON),
-    (
-        "toLocaleString",
+const PLAIN_MONTH_DAY_METHODS: &[(quench_runtime::bytecode::Atom, Native)] = &[
+    (quench_runtime::static_atom!("toString"), Native::TemporalPlainMonthDayToString),
+    (quench_runtime::static_atom!("toJSON"), Native::TemporalPlainMonthDayToJSON),
+    (quench_runtime::static_atom!("toLocaleString"),
         Native::TemporalPlainMonthDayToLocaleString,
     ),
-    ("toPlainDate", Native::TemporalPlainMonthDayToPlainDate),
-    ("with", Native::TemporalPlainMonthDayWith),
-    ("equals", Native::TemporalPlainMonthDayEquals),
-    ("valueOf", Native::TemporalPlainMonthDayValueOf),
+    (quench_runtime::static_atom!("toPlainDate"), Native::TemporalPlainMonthDayToPlainDate),
+    (quench_runtime::static_atom!("with"), Native::TemporalPlainMonthDayWith),
+    (quench_runtime::static_atom!("equals"), Native::TemporalPlainMonthDayEquals),
+    (quench_runtime::static_atom!("valueOf"), Native::TemporalPlainMonthDayValueOf),
 ];
-const PLAIN_YEAR_MONTH_METHODS: &[(&str, Native)] = &[
-    ("toString", Native::TemporalPlainYearMonthToString),
-    ("toJSON", Native::TemporalPlainYearMonthToJSON),
-    (
-        "toLocaleString",
+const PLAIN_YEAR_MONTH_METHODS: &[(quench_runtime::bytecode::Atom, Native)] = &[
+    (quench_runtime::static_atom!("toString"), Native::TemporalPlainYearMonthToString),
+    (quench_runtime::static_atom!("toJSON"), Native::TemporalPlainYearMonthToJSON),
+    (quench_runtime::static_atom!("toLocaleString"),
         Native::TemporalPlainYearMonthToLocaleString,
     ),
-    ("add", Native::TemporalPlainYearMonthAdd),
-    ("subtract", Native::TemporalPlainYearMonthSubtract),
-    ("until", Native::TemporalPlainYearMonthUntil),
-    ("since", Native::TemporalPlainYearMonthSince),
-    ("with", Native::TemporalPlainYearMonthWith),
-    ("equals", Native::TemporalPlainYearMonthEquals),
-    ("valueOf", Native::TemporalPlainYearMonthValueOf),
-    ("toPlainDate", Native::TemporalPlainYearMonthToPlainDate),
+    (quench_runtime::static_atom!("add"), Native::TemporalPlainYearMonthAdd),
+    (quench_runtime::static_atom!("subtract"), Native::TemporalPlainYearMonthSubtract),
+    (quench_runtime::static_atom!("until"), Native::TemporalPlainYearMonthUntil),
+    (quench_runtime::static_atom!("since"), Native::TemporalPlainYearMonthSince),
+    (quench_runtime::static_atom!("with"), Native::TemporalPlainYearMonthWith),
+    (quench_runtime::static_atom!("equals"), Native::TemporalPlainYearMonthEquals),
+    (quench_runtime::static_atom!("valueOf"), Native::TemporalPlainYearMonthValueOf),
+    (quench_runtime::static_atom!("toPlainDate"), Native::TemporalPlainYearMonthToPlainDate),
 ];
 
 const CALENDAR_PROJECTIONS: [(
-    &str,
+    quench_runtime::bytecode::Atom,
     Native,
     Native,
     Native,
-    &[(&str, Native)],
-    &[(&str, Native)],
+    &[(quench_runtime::bytecode::Atom, Native)],
+    &[(quench_runtime::bytecode::Atom, Native)],
     bool,
 ); 2] = [
-    (
-        "PlainMonthDay",
+    (quench_runtime::static_atom!("PlainMonthDay"),
         Native::TemporalPlainMonthDay,
         Native::TemporalPlainMonthDayFrom,
         Native::TemporalPlainMonthDayCompare,
@@ -102,8 +96,7 @@ const CALENDAR_PROJECTIONS: [(
         PLAIN_MONTH_DAY_METHODS,
         true,
     ),
-    (
-        "PlainYearMonth",
+    (quench_runtime::static_atom!("PlainYearMonth"),
         Native::TemporalPlainYearMonth,
         Native::TemporalPlainYearMonthFrom,
         Native::TemporalPlainYearMonthCompare,
@@ -130,13 +123,14 @@ impl Vm {
                 self.proto.temporal_plain_year_month = prototype;
             }
             self.link_frozen_constructor(constructor, prototype)?;
-            self.set_builtin_named(p, constructor, "from", from)?;
-            self.set_builtin_named(p, constructor, "compare", compare)?;
+            self.set_builtin_named(p, constructor, quench_runtime::static_atom!("from"), from)?;
+            self.set_builtin_named(p, constructor, quench_runtime::static_atom!("compare"), compare)?;
             self.install_projection_getters(prototype, getters)?;
-            for (method, native) in methods {
-                self.set_builtin_named(p, prototype, method, *native)?;
+            for &(method, native) in methods {
+                self.set_builtin_named(p, prototype, method, native)?;
             }
-            self.install_temporal_to_string_tag(prototype, name)?;
+            let tag = self.atom_name(name).to_owned();
+            self.install_temporal_to_string_tag(prototype, &tag)?;
             self.set_builtin_value_named(temporal, name, constructor)?;
         }
         Ok(())
@@ -145,12 +139,13 @@ impl Vm {
     fn install_projection_getters(
         &mut self,
         prototype: Value,
-        getters: &[(&str, Native)],
+        getters: &[(quench_runtime::bytecode::Atom, Native)],
     ) -> Result<(), JsError> {
-        for (property, getter) in getters {
-            let getter_value = self.native_value(*getter);
-            self.set_builtin_function_name(getter_value, &format!("get {property}"))?;
-            let atom = self.intern_atom(property);
+        for &(property, getter) in getters {
+            let getter_value = self.native_value(getter);
+            let getter_name = format!("get {}", self.atom_name(property));
+            self.set_builtin_function_name(getter_value, getter_name.as_str())?;
+            let atom = property;
             self.set_property_with_attributes(
                 prototype,
                 atom,

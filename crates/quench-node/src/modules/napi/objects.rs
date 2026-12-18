@@ -285,7 +285,7 @@ node_api! {
             // V8 Array::New takes an int; negative lengths create an empty array.
             let length = (length as isize as i32).max(0);
             let length = c.number(f64::from(length));
-            c.set_named_property_rooted(array, "length", length).napi(env, c)?;
+            c.set_named_property_rooted(array, quench_runtime::static_name!("length"), length).napi(env, c)?;
             out(result, env.handle(array))
         })
     }

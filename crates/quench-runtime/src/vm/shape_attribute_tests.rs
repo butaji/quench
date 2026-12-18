@@ -194,7 +194,7 @@ fn long_attribute_walks_earn_the_shape_a_lookup_index_with_the_same_answers() {
     let program = Engine::specialize(source, "shape-attribute-index.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
-    let name = vm.intern_atom("o");
+    let name = crate::vm::static_atoms::static_atom!("o");
     let object = vm.own_property(vm.realm.globals, name).unwrap();
     let shape = vm.object_data(object).unwrap().shape();
     assert!(vm.shapes[shape.index()].lookup_index.get().is_none());
@@ -244,7 +244,7 @@ fn vacant_named_slot_consumes_the_definition_and_preserves_descriptor_defaults()
     use crate::api::DescriptorFields;
     let mut vm = Vm::new(TestHost::default());
     let object = vm.heap.alloc_object(Object::new(Value::NULL));
-    let name = vm.intern_atom("field");
+    let name = crate::vm::static_atoms::static_atom!("field");
     let key = PropertyKey::string(name);
     let index = PropertyKey::string(vm.intern_atom("0"));
     assert!(vm.vacant_property(object, index).is_none());
@@ -254,7 +254,7 @@ fn vacant_named_slot_consumes_the_definition_and_preserves_descriptor_defaults()
     assert_eq!(vm.own_property(object, name), Some(Value::TRUE));
     assert!(vm.property_attributes(object, key) == Some(PropertyAttributes::FROZEN));
     assert!(vm.vacant_property(object, key).is_none());
-    let other = PropertyKey::string(vm.intern_atom("other"));
+    let other = PropertyKey::string(crate::vm::static_atoms::static_atom!("other"));
     assert!(vm.vacant_property(object, other).is_some());
     vm.heap.set_object_extensible(object, false).unwrap();
     assert!(vm.vacant_property(object, other).is_none());

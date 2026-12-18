@@ -58,7 +58,8 @@ pub(crate) fn general_step(cx: *mut LaneContext, r: Registers, ip: Ip, view: Car
     // A running leaf becomes the activation its call would have pushed.
     materialize_running_leaf_in_lane(cx);
     if vm.lane_stack.has_frames() {
-        return step_beside_activations_in_lane(cx, ip);
+        return step_beside_as_activation(cx, r, ip, view)
+            .unwrap_or_else(|| step_beside_activations_in_lane(cx, ip));
     }
     let (code, frame, pc, instruction) = frame_record(cx, ip);
     // A return op itself (a raw return such as `WasmReturn64`) completes the frame, which the general path does.
@@ -87,6 +88,88 @@ pub(crate) fn general_step(cx: *mut LaneContext, r: Registers, ip: Ip, view: Car
         // completes the activation as a returning row's does, with no exit from the lane.
         StepResult::Return(value) if returns => return_value_general_in_lane(cx, ip, value),
         _ => unreachable!("an in-place step only continues: {:?}", instruction.op()),
+    }
+}
+
+/// The general step beside frameless activations as the activation's own step
+/// (`vm_steps::activation_general_step`, the step a compiled body's call makes): a local, capture
+/// or name step over its window, a value, field, element or literal step over its registers, made
+/// in place with no activation made a frame; a step only frames make (`frames_step_in`) makes them.
+/// `None` leaves the record to the call-out step (`step_beside_activations_in_lane`): a result
+/// step, a record that returns or writes `this`, or a suspendable body's window, which carries its
+/// own view across the step.
+fn step_beside_as_activation(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    view: Carried,
+) -> Option<Resumed> {
+    use crate::compiled::{LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_LEFT};
+    let vm = unsafe { vm(cx) };
+    // SAFETY: the running lane's context.
+    if !std::ptr::eq(unsafe { (*cx).registers }.0, r.0) {
+        return None;
+    }
+    let top = vm.lane_stack.top_frame()?;
+    if !matches!(
+        top.completion(),
+        None | Some(
+            Completion::Plain
+                | Completion::Cross
+                | Completion::Constructs
+                | Completion::CrossConstructs
+                | Completion::SuperConstructs
+                | Completion::InitializesThis
+                | Completion::ReturnsToNative
+                | Completion::Forwarder
+        )
+    ) {
+        return None;
+    }
+    // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
+    // innermost activation's view.
+    let (code, pc) = unsafe { (&*(*cx).code, record_pc(cx, ip)) };
+    let body = code.function(top.function() as usize);
+    let instruction = body.widened(body.code[pc]);
+    // A call record's general step pushes its callee's frame, which the general loop runs.
+    if instruction.result_flags() != 0
+        || instruction.op().steps_with_result()
+        || instruction.op().makes_script_call()
+    {
+        return None;
+    }
+    // SAFETY: `pc` is a record of the innermost activation's function.
+    let status = unsafe { super::vm_steps::activation_general_step(cx, pc as u64) };
+    // Guest code the step ran may have made the activations frames, whose registers these are.
+    let after = unsafe { (*cx).registers };
+    let carried = |cx: *mut LaneContext, at: Registers| Carried {
+        memory: memory_after_step(cx, unsafe { (*cx).memory }),
+        ..Carried::stepped(cx, Carried::script_in(cx, view), at, instruction)
+    };
+    match status {
+        LANE_CALL_COMPLETED => Some(Resumed::At(after, following(ip), carried(cx, after))),
+        LANE_CALL_BRANCHED => {
+            let target = instruction.jump_target() as usize;
+            // SAFETY: the jump's target is a record of the same view.
+            let at = unsafe { (*cx).base.add(target) };
+            Some(if target > pc {
+                Resumed::At(after, at, carried(cx, after))
+            } else {
+                Resumed::Exit(exit(cx, LaneExit::At((at) as usize)))
+            })
+        }
+        LANE_CALL_LEFT => {
+            // SAFETY: `left_at` recorded where the run goes on.
+            let resume = unsafe { (*cx).callee.callee_resume };
+            Some(if exited(cx, resume).1 {
+                Resumed::Exit(resume)
+            } else {
+                Resumed::At(after, resume, carried(cx, after))
+            })
+        }
+        // A missed step (an operand no register holds, a raise the general path makes) is the
+        // call-out step's, which exits where it cannot make it.
+        _ => None,
     }
 }
 

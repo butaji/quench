@@ -194,7 +194,7 @@ pub(crate) fn initialize_warning_policy(
     let initializer = context.host_function(operation!(
         "processEmitWarningInitialize",
     ))?;
-    context.define_lazy_data_properties_rooted(process, &["emitWarning"], true, initializer)?;
+    context.define_lazy_data_properties_rooted(process, &[quench_runtime::static_name!("emitWarning")], true, initializer)?;
     if options.enabled("--permission") || options.enabled("--permission-audit") {
         emit_permission_warnings(context, process, &options)?;
     }
@@ -256,7 +256,7 @@ pub(crate) fn install_warning_listener(
     let count = get(context, process, "_eventsCount")?;
     let count = context.to_number(count)? + 1.0;
     let count = context.number(count);
-    context.set_named_property_rooted(process, "_eventsCount", count)?;
+    context.set_named_property_rooted(process, quench_runtime::static_name!("_eventsCount"), count)?;
     Ok(())
 }
 

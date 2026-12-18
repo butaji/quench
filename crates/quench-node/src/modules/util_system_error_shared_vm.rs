@@ -166,7 +166,7 @@ pub(crate) fn coded_system_error(
     let message_key = c.string_rooted("message");
     c.delete_property_rooted(error, message_key)?;
     let code = c.string_rooted(code.as_str());
-    c.assign_named_property_rooted(error, "code", code)?;
+    c.assign_named_property_rooted(error, quench_runtime::static_name!("code"), code)?;
     let name = c.string_rooted("SystemError");
     let key = c.string_rooted("name");
     define_data(c, error, &[(Key::Rooted(key), name)], Attrs::HIDDEN)?;
@@ -214,7 +214,7 @@ fn system_error_message(
 
 /// Rewrites the stack's `Error` header to `SystemError [code]`.
 fn name_stack(c: &mut Context<'_>, error: RootId, code: Code) -> Result<(), RootedError> {
-    let stack = c.get_named_property_rooted(error, "stack")?;
+    let stack = c.get_named_property_rooted(error, quench_runtime::static_name!("stack"))?;
     if let Some(stack) = c.string_text(stack)? {
         let stack = c.string_rooted(&stack.replacen(
             "Error",
@@ -261,10 +261,10 @@ fn build_system_error_prototype(c: &mut Context<'_>) -> Result<RootId, RootedErr
         operation!("systemErrorConstructor"),
         "SystemError",
     )?;
-    let prototype = c.get_named_property_rooted(class, "prototype")?;
+    let prototype = c.get_named_property_rooted(class, quench_runtime::static_name!("prototype"))?;
     let global = c.global_root()?;
-    let error = c.get_named_property_rooted(global, "Error")?;
-    let error_prototype = c.get_named_property_rooted(error, "prototype")?;
+    let error = c.get_named_property_rooted(global, quench_runtime::static_name!("Error"))?;
+    let error_prototype = c.get_named_property_rooted(error, quench_runtime::static_name!("prototype"))?;
     c.set_prototype_rooted(prototype, error_prototype)?;
     c.set_prototype_rooted(class, error)?;
     let code = c.string_rooted(crate::modules::codes::SYSTEM_ERROR.as_str());

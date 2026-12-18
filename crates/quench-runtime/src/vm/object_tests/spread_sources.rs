@@ -14,9 +14,9 @@ fn object_spread_of_a_plain_source_adopts_its_shape_in_key_order() {
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
     let globals = vm.realm.globals;
-    let src_name = vm.intern_atom("src");
-    let out_name = vm.intern_atom("out");
-    let result_name = vm.intern_atom("result");
+    let src_name = crate::vm::static_atoms::static_atom!("src");
+    let out_name = crate::vm::static_atoms::static_atom!("out");
+    let result_name = crate::vm::static_atoms::static_atom!("result");
     let src = vm.own_property(globals, src_name).unwrap();
     let out = vm.own_property(globals, out_name).unwrap();
     let result = vm.own_property(globals, result_name).unwrap();
@@ -209,8 +209,8 @@ fn static_three_field_object_literals_share_the_shape_site() {
     let source = STATIC_THREE_FIELD_OBJECT_LITERALS_SHARE_THE_SHAPE_SITE_SOURCE;
     let expected = ["123", "first,second,third", "3,6,9", "true"];
     for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
+        (crate::vm::static_atoms::static_atom!("specialized"), Engine::specialize as fn(Atom, &str) -> _),
+        (crate::vm::static_atoms::static_atom!("unspecialized"), Engine::specialize_unspecialized),
     ] {
         let program = compile(source, "static-object-literal.js").unwrap();
         program.compile_released();

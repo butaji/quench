@@ -129,8 +129,8 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let name = match native {
-            Native::StringMatch => "match",
-            Native::StringSearch => "search",
+            Native::StringMatch => crate::vm::static_atoms::static_atom!("match"),
+            Native::StringSearch => crate::vm::static_atoms::static_atom!("search"),
             _ => unreachable!("match/search dispatch owns only its two methods"),
         };
         self.with_call_roots(std::iter::once(this).chain(args.iter().copied()), |vm| {

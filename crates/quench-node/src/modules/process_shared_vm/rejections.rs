@@ -183,7 +183,7 @@ fn unhandled_rejection_exception(
         .map_err(|error| rooted_error_message(runtime, program, error))?;
     if is_error
         || runtime
-            .has_own_property_rooted(reason, "stack")
+            .has_own_property_rooted(reason, quench_runtime::static_name!("stack"))
             .map_err(|error| rooted_error_message(runtime, program, error))?
     {
         return Ok((reason, None));
@@ -253,7 +253,7 @@ pub(super) fn own_stack_string(
         .map_err(|error| rooted_error_message(runtime, program, error))?;
     let has_stack = is_error
         || runtime
-            .has_own_property_rooted(reason, "stack")
+            .has_own_property_rooted(reason, quench_runtime::static_name!("stack"))
             .map_err(|error| rooted_error_message(runtime, program, error))?;
     if !has_stack {
         return Ok(None);

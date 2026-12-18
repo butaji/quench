@@ -191,13 +191,13 @@ impl Vm {
     pub(crate) fn embedding_has_own_property(
         &self,
         root: RootId,
-        name: &str,
+        name: crate::vm::static_atoms::PropertyName<'_>,
     ) -> Result<bool, JsError> {
         let object = self.embedding_value(root)?;
         if matches!(self.heap.get(object), Some(Cell::Proxy { .. })) {
             return Ok(false);
         }
-        let Some(atom) = self.lookup_atom(name) else {
+        let Some(atom) = self.lookup_property_name(name) else {
             return Ok(false);
         };
         Ok(self
