@@ -1,67 +1,18 @@
 //! `qx cost FILE [NAME]`: the static cost of each function of a program, nothing run. A function's
-//! cost is the sum over its instructions of what each is composed of: the dispatch to it and the
-//! primitive blocks (`vm/prim.rs`'s `PRIMS`, in Ir) of its body. Once the cost algebra's fold
-//! lands it replaces `op_prims` as the one home of what an op is made of.
+//! cost is the sum over its instructions of the fast-path Ir of each (`opcost.rs`, read from the
+//! op Blocks).
 
-use crate::op::{COUNT, Op};
+use crate::op::{COUNT, NAMES};
 use crate::proto::Proto;
 use crate::qc::disasm;
 use crate::qc::heap::Heap;
-use crate::vm::prim::{PRIMS, Prim};
 
+use super::opcost::OpCosts;
 use super::session::{Session, is_lua};
 
-/// What an op does besides dispatching to it, as primitive blocks.
-fn op_prims(op: Op) -> &'static [Prim] {
-    use Prim::*;
-    match op {
-        Op::Move | Op::GetUpval | Op::SetUpval => &[Reg, SetReg],
-        Op::LoadK | Op::LoadI | Op::LoadNil | Op::LoadBool => &[Imm, SetReg],
-        Op::GetGlobal => &[FieldGet, SetReg],
-        Op::SetGlobal => &[Reg, FieldSet],
-        Op::GetField => &[Reg, FieldGet, SetReg],
-        Op::SetField => &[Reg, Reg, FieldSet],
-        Op::GetIndex => &[Reg, Reg, IndexGet, SetReg],
-        Op::SetIndex => &[Reg, Reg, Reg, IndexSet],
-        Op::GetIndexI => &[Reg, IndexGet, SetReg],
-        Op::SetIndexI | Op::SetList => &[Reg, IndexSet],
-        Op::SelfOp => &[Reg, FieldGet, SetReg, SetReg],
-        Op::NewTable | Op::Closure => &[Native, SetReg],
-        Op::Add | Op::Sub | Op::Mul | Op::Div | Op::IDiv | Op::Mod | Op::Pow => &[Reg, Reg, Arith, SetReg],
-        Op::BAnd | Op::BOr | Op::BXor | Op::Shl | Op::Shr => &[Reg, Reg, Arith, SetReg],
-        Op::AddI | Op::AddK | Op::SubK | Op::MulK | Op::ModK => &[Reg, Imm, Arith, SetReg],
-        Op::Unm | Op::BNot => &[Reg, Arith, SetReg],
-        Op::Not => &[Reg, Branch, SetReg],
-        Op::Len => &[Reg, Native, SetReg],
-        Op::Concat | Op::VarArg | Op::Close => &[Native],
-        Op::Jeq => &[Reg, Reg, Eq, Branch],
-        Op::Jlt | Op::Jle => &[Reg, Reg, Order, Branch],
-        Op::JeqK | Op::JeqI => &[Reg, Imm, Eq, Branch],
-        Op::JltI | Op::JleI | Op::JgtI | Op::JgeI => &[Reg, Imm, Order, Branch],
-        Op::Test => &[Reg, Branch],
-        Op::TestSet => &[Reg, Branch, SetReg],
-        Op::Jmp | Op::TForPrep => &[],
-        Op::Call | Op::TForCall => &[PushFrame],
-        Op::TailCall => &[PopFrame, PushFrame],
-        Op::Return | Op::Return0 | Op::Return1 => &[PopFrame],
-        Op::ForPrep => &[Reg, Reg, Reg, Arith, Branch, SetReg],
-        Op::ForLoop => &[Reg, Arith, Branch, SetReg],
-        Op::TForLoop => &[Reg, Branch, SetReg],
-    }
-}
-
-fn prim_cost(p: Prim) -> u32 {
-    PRIMS[p as usize].1
-}
-
-/// The cost of one instruction of op `op`: its dispatch and its blocks.
-pub fn op_cost(op: Op) -> u32 {
-    prim_cost(Prim::Next) + op_prims(op).iter().map(|&p| prim_cost(p)).sum::<u32>()
-}
-
 /// The cost of `p`'s own instructions, once each (its nested prototypes are costed apart).
-pub fn proto_cost(p: &Proto) -> u32 {
-    p.code.iter().filter_map(|i| Op::from_u8(i.code())).map(op_cost).sum()
+pub fn proto_cost(p: &Proto, costs: &OpCosts) -> u32 {
+    p.code.iter().map(|i| costs.of(NAMES[usize::from(i.code())])).sum()
 }
 
 /// One function of a program.
@@ -74,19 +25,19 @@ pub struct Report {
 }
 
 /// Every function of `root`, outermost first, in definition order.
-pub fn reports(heap: &mut dyn Heap, root: &Proto) -> Vec<Report> {
+pub fn reports(heap: &mut dyn Heap, root: &Proto, costs: &OpCosts) -> Vec<Report> {
     let mut out = Vec::new();
-    walk(heap, root, "", &mut out);
+    walk(heap, costs, root, "", &mut out);
     out
 }
 
-fn walk(heap: &mut dyn Heap, p: &Proto, parent: &str, out: &mut Vec<Report>) {
+fn walk(heap: &mut dyn Heap, costs: &OpCosts, p: &Proto, parent: &str, out: &mut Vec<Report>) {
     let name = if p.name.is_empty() { "fn" } else { &p.name };
     let base = if parent.is_empty() { name.to_string() } else { format!("{parent}/{name}") };
     let twins = out.iter().filter(|r| r.path.split('#').next() == Some(&base)).count();
     let path = if twins == 0 { base.clone() } else { format!("{base}#{}", twins + 1) };
-    out.push(Report { path, ins: p.code.len(), cost: proto_cost(p), listing: disasm::own(heap, p) });
-    p.protos.iter().for_each(|c| walk(heap, c, &base, out));
+    out.push(Report { path, ins: p.code.len(), cost: proto_cost(p, costs), listing: disasm::own(heap, p) });
+    p.protos.iter().for_each(|c| walk(heap, costs, c, &base, out));
 }
 
 /// The report line of a function: cost, instructions, path.
@@ -113,7 +64,7 @@ pub fn command(args: &[String]) -> Result<(), String> {
         let p = s.compile_qc(&src, name)?;
         (s, p)
     };
-    let all = reports(&mut s.vm, &proto);
+    let all = reports(&mut s.vm, &proto, &OpCosts::load()?);
     println!("{:>8} {:>6}  function", "cost", "ins");
     all.iter().for_each(|r| println!("{}", line(r)));
     println!("{:>8} {:>6}  total ({} ops modelled)", all.iter().map(|r| r.cost).sum::<u32>(), all.iter().map(|r| r.ins).sum::<usize>(), COUNT);

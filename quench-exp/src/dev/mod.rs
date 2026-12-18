@@ -5,6 +5,7 @@
 pub mod cost;
 pub mod diff;
 pub mod laws;
+pub mod opcost;
 pub mod repl;
 pub mod run;
 pub mod session;

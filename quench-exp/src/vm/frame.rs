@@ -81,6 +81,7 @@ impl Vm {
     }
 
     #[cold]
+    #[inline(never)]
     fn lay_vararg(&mut self, fun: &Fun, func: *mut Value, nargs: usize) -> Result<(*mut Value, usize), ()> {
         // SAFETY: as `lay_frame`.
         unsafe {
@@ -95,6 +96,7 @@ impl Vm {
     }
 
     #[cold]
+    #[inline(never)]
     fn overflow(&mut self) {
         self.err = self.error_at("stack overflow");
     }

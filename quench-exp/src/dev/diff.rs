@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::process::Command;
 
+use super::opcost::OpCosts;
 use super::cost::{Report, reports};
 use super::session::{LUA_SOURCES, Session, is_lua, root};
 
@@ -30,21 +31,22 @@ fn source(rev: &str, path: &str) -> Result<String, String> {
 /// Every function of the program `file` (the Lua compiler when `None`) as revision `rev` has it.
 fn functions(rev: &str, file: Option<&str>) -> Result<Vec<Report>, String> {
     let lua_sources: Vec<String> = LUA_SOURCES.iter().map(|p| source(rev, p)).collect::<Result<_, _>>()?;
+    let costs = OpCosts::load()?;
     match file {
         None => {
             let mut s = Session::new()?;
             let p = s.compile_qc(lua_sources.concat().as_bytes(), COMPILER_NAME)?;
-            Ok(reports(&mut s.vm, &p))
+            Ok(reports(&mut s.vm, &p, &costs))
         }
         Some(f) if is_lua(f) => {
             let mut s = Session::with_lua(&lua_sources)?;
             let p = s.compile_lua(source(rev, f)?.as_bytes(), f)?;
-            Ok(reports(&mut s.vm, &p))
+            Ok(reports(&mut s.vm, &p, &costs))
         }
         Some(f) => {
             let mut s = Session::new()?;
             let p = s.compile_qc(source(rev, f)?.as_bytes(), f)?;
-            Ok(reports(&mut s.vm, &p))
+            Ok(reports(&mut s.vm, &p, &costs))
         }
     }
 }

@@ -12,9 +12,10 @@
 //! index arithmetic, no handler-table load. Jump targets are cell addresses; a cell's size is a
 //! function of its op (`words`), so a handler steps to the next cell by a constant.
 
+use super::ops::operands;
 use super::run::{HANDLERS, Handler};
 use super::site::Site;
-use crate::op::{Ins, Op};
+use crate::op::{COUNT, Ins, Op};
 use crate::proto::Proto;
 use crate::value::Value;
 
@@ -24,30 +25,45 @@ pub const HEAD: usize = 2;
 pub const SITE_WORDS: usize = size_of::<Site>() / size_of::<u64>();
 const _: () = assert!(SITE_WORDS * size_of::<u64>() == size_of::<Site>());
 
-/// The operand that names a constant, by op (None: the op names none).
-const fn konst_field(op: Op) -> Option<Field> {
-    use Op::*;
-    match op {
-        LoadK | JeqK | GetGlobal | SetGlobal | SetField => Some(Field::B),
-        AddK | SubK | MulK | ModK | GetField | SelfOp => Some(Field::C),
-        _ => None,
-    }
+/// The cell words of an op, implied by its Block's operand leaves (`ops::operands`).
+pub struct Operands {
+    /// The field naming its constant (`(k X)`), if any.
+    pub konst: Option<Field>,
+    /// It names a jump target (`(j d)`).
+    pub jumps: bool,
+    /// It names an inline-cache site (`(s d)`).
+    pub cached: bool,
 }
 
 #[derive(Clone, Copy)]
-enum Field {
+pub enum Field {
     B,
     C,
 }
 
+/// Each op's `Operands`, by opcode: the layout is read from a table, not computed per cell.
+const OPERANDS: [Operands; COUNT] = {
+    let mut t = [const { Operands { konst: None, jumps: false, cached: false } }; COUNT];
+    let mut i = 0;
+    while i < COUNT {
+        if let Some(op) = Op::from_u8(i as u8) {
+            t[i] = operands(op);
+        }
+        i += 1;
+    }
+    t
+};
+
+const fn konst_field(op: Op) -> Option<Field> {
+    OPERANDS[op as usize].konst
+}
+
 pub const fn jumps(op: Op) -> bool {
-    use Op::*;
-    matches!(op, Jeq | Jlt | Jle | JeqK | JeqI | JltI | JleI | JgtI | JgeI | Test | TestSet | Jmp | ForPrep | ForLoop | TForPrep | TForLoop)
+    OPERANDS[op as usize].jumps
 }
 
 pub const fn cached(op: Op) -> bool {
-    use Op::*;
-    matches!(op, GetGlobal | SetGlobal | GetField | SetField | SelfOp)
+    OPERANDS[op as usize].cached
 }
 
 /// The words of `op`'s cell.

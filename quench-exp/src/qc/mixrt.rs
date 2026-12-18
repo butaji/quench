@@ -16,9 +16,9 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("throw", throw),
 ];
 
-/// The thrown error value: `{token, value}`.
+/// The thrown error value: `{token, values...}`, its count at `COUNT`.
 const TOKEN: i64 = 1;
-const VALUE: i64 = 2;
+const COUNT: &str = "n";
 
 thread_local! {
     static TOKENS: Cell<i64> = const { Cell::new(0) };
@@ -49,7 +49,7 @@ fn global_set(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 /// `(with-return f)` / `(with-break f)`: `f` called with a fresh escape; a `throw` to it ends the
-/// call with the thrown value.
+/// call with the thrown values.
 fn with_escape(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let f = vm.arg(a, 0);
     let token = Value::int(TOKENS.with(|t| {
@@ -57,20 +57,25 @@ fn with_escape(vm: &mut Vm, a: Args) -> Result<usize, Value> {
         t.get()
     }));
     match vm.call(f, &[token]) {
-        Ok(r) => Ok(vm.ret(a, &r[..r.len().min(1)])),
+        Ok(r) => Ok(vm.ret(a, &r)),
         Err(e) if vm.get(e, Value::int(TOKEN)) == token => {
-            let v = vm.get(e, Value::int(VALUE));
-            Ok(vm.ret(a, &[v]))
+            let key = vm.string(COUNT.as_bytes());
+            let n = vm.get(e, key).as_int();
+            let vals: Vec<Value> = (1..=n).map(|i| vm.get(e, Value::int(TOKEN + i))).collect();
+            Ok(vm.ret(a, &vals))
         }
         Err(e) => Err(e),
     }
 }
 
-/// `(throw k v)`: escapes to `k`'s `with-` frame with `v`.
+/// `(throw k v...)`: escapes to `k`'s `with-` frame with the values.
 fn throw(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let (k, v) = (vm.arg(a, 0), vm.arg(a, 1));
     let e = vm.table();
-    vm.set(e, Value::int(TOKEN), k)?;
-    vm.set(e, Value::int(VALUE), v)?;
+    for i in 0..a.n {
+        let v = vm.arg(a, i);
+        vm.set(e, Value::int(TOKEN + i as i64), v)?;
+    }
+    let key = vm.string(COUNT.as_bytes());
+    vm.set(e, key, Value::int(a.n as i64 - 1))?;
     Err(e)
 }
