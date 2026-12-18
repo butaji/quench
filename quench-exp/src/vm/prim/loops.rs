@@ -1,16 +1,32 @@
-//! Numeric and generic `for`. A numeric loop over integers precomputes its iteration count (Lua
-//! 5.4's scheme): R[a] is the internal index, R[a+1] the remaining count, R[a+2] the step, R[a+3] the
-//! control variable. When every index fits unboxed, the count is a raw word below 2^48 (a float bit
-//! pattern, so the collector skips it) and the step an unboxed integer; otherwise the count and
-//! step are boxed integers, which sends each step to the slow path.
+//! Numeric-for prims. A loop over integers precomputes its iteration count (Lua 5.4's scheme): R[a]
+//! is the internal index, R[a+1] the remaining count, R[a+2] the step, R[a+3] the control variable.
+//! When every index fits unboxed, the count is a raw word below 2^48 (a float bit pattern, so the
+//! collector skips it) and the step an unboxed integer; otherwise the count and step are boxed
+//! integers, which sends each step to the slow path.
 
-use super::{after, handler, next, reg, set};
 use crate::heap::func::BigInt;
-use crate::vm::code::I;
 use crate::value::Value;
 use crate::vm::Vm;
 use crate::vm::arith::{N, TWO_63, float_to_int, number};
-use crate::vm::run::{Status, dispatch, resume};
+
+use super::{reg, set};
+
+/// A step of an unboxed integer loop with count left: the count down, the index and control
+/// variable up by the step.
+#[inline(always)]
+pub(crate) fn for_int(base: *mut Value, a: usize) {
+    let (count, step) = (reg(base, a + 1).0, reg(base, a + 2));
+    set(base, a + 1, Value(count - 1));
+    let v = Value::int(reg(base, a).as_int() + step.as_int());
+    set(base, a, v);
+    set(base, a + 3, v);
+}
+
+/// Whether a raw count word is nonzero.
+#[inline(always)]
+pub(crate) fn nonzero(count: Value) -> bool {
+    count.0 != 0
+}
 
 /// The integer limit of a loop with integer step `s`; None: the loop runs zero times.
 fn int_limit(lim: N, s: i64) -> Option<i64> {
@@ -42,7 +58,7 @@ impl Vm {
 
     /// Prepares the loop at R[a]; Ok(whether it runs).
     #[cold]
-    fn for_prep(&mut self, base: *mut Value, a: usize) -> Result<bool, ()> {
+    pub(crate) fn for_prep(&mut self, base: *mut Value, a: usize) -> Result<bool, ()> {
         let (init, limit, step) = (number(reg(base, a)), number(reg(base, a + 1)), number(reg(base, a + 2)));
         let Some(limit) = limit else { return self.for_type_error("limit", reg(base, a + 1)) };
         match (init, step) {
@@ -81,9 +97,9 @@ impl Vm {
         Ok(true)
     }
 
-    /// A step of a loop off the fast path; Ok(whether it continues).
+    /// A step of a loop off the fast path (float or boxed integer); whether it continues.
     #[cold]
-    fn for_step(&mut self, base: *mut Value, a: usize) -> bool {
+    pub(crate) fn for_step(&mut self, base: *mut Value, a: usize) -> bool {
         let step = reg(base, a + 2);
         if step.is_float() {
             let (i, l, s) = (reg(base, a).as_float() + step.as_float(), reg(base, a + 1).as_float(), step.as_float());
@@ -108,54 +124,3 @@ impl Vm {
         true
     }
 }
-
-handler!(op_forprep, ForPrep, |vm, pc, base, i| {
-    vm.save(after!(pc));
-    match vm.for_prep(base, i.a()) {
-        Ok(true) => next!(vm, pc, base),
-        Ok(false) => dispatch!(vm, i.target(), base),
-        Err(()) => return Status::Error,
-    }
-});
-
-handler!(op_forloop, ForLoop, |vm, pc, base, i| {
-    let a = i.a();
-    let step = reg(base, a + 2);
-    if step.is_int() {
-        let count = reg(base, a + 1).0;
-        if count == 0 {
-            next!(vm, pc, base)
-        }
-        set(base, a + 1, Value(count - 1));
-        let v = Value::int(reg(base, a).as_int() + step.as_int());
-        set(base, a, v);
-        set(base, a + 3, v);
-        dispatch!(vm, i.target(), base)
-    }
-    #[cold]
-    extern "rust-preserve-none" fn slow(vm: &mut Vm, pc: *const u64, base: *mut Value) -> Status {
-        let i = I(pc);
-        if vm.for_step(base, i.a()) {
-            dispatch!(vm, i.target(), base)
-        }
-        next!(vm, pc, base)
-    }
-    become slow(vm, pc, base)
-});
-
-handler!(op_tforprep, TForPrep, |vm, pc, base, i| {
-    dispatch!(vm, i.target(), base)
-});
-
-handler!(op_tforcall, TForCall, |vm, pc, base, i| {
-    resume!(vm, vm.tfor_call(after!(pc), base, i.a(), i.c()))
-});
-
-handler!(op_tforloop, TForLoop, |vm, pc, base, i| {
-    let v = reg(base, i.a() + 4);
-    if !v.is_nil() {
-        set(base, i.a() + 2, v);
-        dispatch!(vm, i.target(), base)
-    }
-    next!(vm, pc, base)
-});
