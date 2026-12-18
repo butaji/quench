@@ -199,3 +199,47 @@ fn generated_qc_qc_compiles_alike() {
         assert_eq!(crate::qc::image::write(&mut vm, &got), crate::qc::image::write(&mut vm, &want), "{name}");
     }
 }
+
+/// Runs `src` compiled by the generated compiler: its last form's value.
+fn load_generated(vm: &mut Vm, g: Value, src: &str, name: &str) -> Value {
+    let t = generate(vm, g, src).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let entry = load_source(vm, &t, name).unwrap();
+    let v = vm.call(entry, &[]).map_err(|e| shown(vm, e)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let v = v.first().copied().unwrap_or(Value::NIL);
+    vm.registry.push(v);
+    v
+}
+
+/// The fixed point: mix, cogen and qc-interp compiled by the generated compiler make the seed
+/// again, and cogen again.
+#[test]
+fn seed_reproduces_itself() {
+    let (mut vm, g) = seed_vm();
+    mixrt::register(&mut vm);
+    load_generated(&mut vm, g, &MIX.concat(), "mix");
+    load_generated(&mut vm, g, PRELUDE, "mix-prelude");
+    let ann_spec = annotate(&mut vm, SPEC, "specialize", &[Value::FALSE, Value::TRUE, Value::TRUE]);
+    let spec_fn = vm.get_global("specialize");
+    let cogen = extension(&mut vm, |vm, a| vm.call(spec_fn, &[ann_spec, a[0], a[1]]).map(|r| r[0]).unwrap(), ann_spec, "cogen");
+    let cogen_text = text(&mut vm, cogen);
+    let cogen_f = load_generated(&mut vm, g, &cogen_text, "cogen");
+    load_generated(&mut vm, g, QC_INTERP, "qc-interp");
+    let ann_int = annotate(&mut vm, QC_INTERP, "qi-run", &[Value::FALSE]);
+    let again = extension(&mut vm, |vm, a| vm.call(cogen_f, a).map(|r| r[0]).unwrap(), ann_int, "qcc");
+    let residual = text(&mut vm, again);
+    let seed = format!("{SEED_HEADER}{}{residual}", statics(&residual, &[SPEC, QC_INTERP]));
+    assert!(std::fs::read_to_string(SEED_PATH).ok() == Some(seed), "the seed's own compilation of mix and qc-interp makes the seed");
+    let cogen_again = extension(&mut vm, |vm, a| vm.call(cogen_f, a).map(|r| r[0]).unwrap(), ann_spec, "cogen");
+    assert!(text(&mut vm, cogen_again) == cogen_text, "cogen compiled by the seed is cogen's fixed point");
+}
+
+/// The seed compiled by itself compiles as the seed does.
+#[test]
+fn seed_compiles_itself() {
+    let (mut vm, g) = seed_vm();
+    let seed = std::fs::read_to_string(SEED_PATH).unwrap();
+    let g2 = load_generated(&mut vm, g, &seed, "qc-compiler");
+    for &(name, src) in PROGRAMS.iter().filter(|(name, _)| *name != "forms") {
+        assert!(generate(&mut vm, g2, src) == generate(&mut vm, g, src), "{name}");
+    }
+}
