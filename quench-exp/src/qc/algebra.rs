@@ -12,6 +12,8 @@ use crate::vm::ops::PRIMS;
 pub const FOLD: &str = include_str!("../../qc/fold.qc");
 /// The algebras of cell-level Blocks, and the op Blocks of qc/ops/*.qc as their coalgebra.
 pub const ALGEBRAS: &str = concat!(include_str!("../../qc/algebras.qc"), include_str!("../../qc/ops-view.qc"));
+/// state = memo { f(events) }: inputs, memos and defstate over the VM's dependency registry.
+pub const STATE: &str = include_str!("../../qc/state.qc");
 /// Where the op Blocks are defined (the `qc_ops!` of vm/ops.rs reads them at build time).
 pub const OPS_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/qc/ops");
 
@@ -45,3 +47,5 @@ pub fn load_ops(vm: &mut Vm) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod state_tests;
