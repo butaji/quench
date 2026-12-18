@@ -109,19 +109,53 @@ impl<T> Drop for Storage<T> {
     }
 }
 
+/// Returns the whole pages of `cap - len` unwritten entries at `base` to the kernel, so that
+/// spare capacity holds no resident pages; an append faults a zero page in where it writes.
+/// Spare capacity is uninitialized to Rust, so discarding its contents is sound. Only pages
+/// wholly inside the spare tail are released, never a byte of an entry or a neighbour's block.
+#[cfg(target_os = "linux")]
+fn release_spare_pages<T>(base: *const T, len: usize, cap: usize) {
+    let entry_bytes = size_of::<T>();
+    let page = crate::host::image::page_size();
+    let spare_start = (base as usize).saturating_add(len.saturating_mul(entry_bytes));
+    let spare_end = (base as usize).saturating_add(cap.saturating_mul(entry_bytes));
+    let start = spare_start.next_multiple_of(page);
+    let end = spare_end - spare_end % page;
+    if end > start {
+        // SAFETY: `[start, end)` lies inside this table's own unwritten capacity, page-aligned
+        // on both ends; `MADV_DONTNEED` on it discards contents no initialized entry occupies.
+        unsafe {
+            libc::madvise(start as *mut libc::c_void, end - start, libc::MADV_DONTNEED);
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn release_spare_pages<T>(_base: *const T, _len: usize, _cap: usize) {}
+
 impl<T> AppendVec<T> {
     /// `entries`, with room for `headroom` more that `append` may add.
     pub(crate) fn with_headroom(mut entries: Vec<T>, headroom: usize) -> Self {
         if headroom.saturating_mul(size_of::<T>()) >= MAPPED_HEADROOM_BYTES {
             let cap = entries.len().saturating_add(headroom);
             match Storage::mapped(entries, cap) {
-                Ok(storage) => return Self(UnsafeCell::new(storage)),
+                Ok(storage) => return Self::released(storage),
                 Err(back) => entries = back,
             }
         }
         entries.shrink_to_fit();
         entries.reserve_exact(headroom);
-        Self(UnsafeCell::new(Storage::Heap(entries)))
+        Self::released(Storage::Heap(entries))
+    }
+
+    /// The table over `storage`, with its spare capacity released.
+    fn released(storage: Storage<T>) -> Self {
+        let (base, len, cap) = match &storage {
+            Storage::Heap(entries) => (entries.as_ptr(), entries.len(), entries.capacity()),
+            Storage::Mapped { ptr, len, cap } => (ptr.as_ptr().cast_const(), *len, *cap),
+        };
+        release_spare_pages(base, len, cap);
+        Self(UnsafeCell::new(storage))
     }
 
     /// Adds `entries` after the current ones, within the capacity the table was made with.
