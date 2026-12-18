@@ -2,7 +2,7 @@
 ; input cell holds a fact; a memo is a function of cells, its result cached with the cells it read;
 ; a defstate is the fold of its step over its event log, kept as the fold's running value.
 ;
-; - An input is a table whose "val" holds the value. (read x) reads an input or a memo and, inside
+; - An input is a table whose "val" holds the value. (read! x) reads an input or a memo and, inside
 ;   a memo's computation (its dynamic extent), records x as read.
 ; - A memo's "val" is its cached result. Computing it registers, for each cell read, a dependency
 ;   in the VM's one registry (vm/depend.rs, the depend! primitive): a write to that cell rebinds
@@ -16,14 +16,12 @@
 
 (define VM-DEPEND (global-get "depend!"))
 (define READS (list))
-(define MEMO-FN (table))
 (define RECOMPUTES (table))
-(define MEMO-META (table))
 
 (define (input v) (record-of (list "val" v)))
 (define (peek x) (get x "val"))
 
-(define (read x)
+(define (read! x)
   (let ((frame (get READS (len READS))))
     (if frame (put! frame (+ (len frame) 1) x))
     (get x "val")))
@@ -31,26 +29,24 @@
 ; An input's new value: its readers are dirtied (the VM pushes it), whether or not it changed.
 (define (write! x v) (put! x "val" v))
 
+; A memo's function lives in its metatable, whose __index is the miss.
 (define (memo f)
   (let ((m (table)))
-    (put! MEMO-FN m f)
-    (put! RECOMPUTES m 0)
-    (setmetatable m MEMO-META)
+    (setmetatable m (record-of (list "__index" recompute! "f" f)))
     m))
 
 ; A miss: f run with a fresh read frame, its result cached, a dependency on each cell it read.
-(define (recompute m k)
+(define (recompute! m k)
   (let ((frame (list)))
     (put! READS (+ (len READS) 1) frame)
-    (let ((v ((get MEMO-FN m))))
+    (let ((v ((get (getmetatable m) "f"))))
       (put! READS (len READS) nil)
-      (put! RECOMPUTES m (+ (get RECOMPUTES m) 1))
+      (put! RECOMPUTES m (+ (or (get RECOMPUTES m) 0) 1))
       (rawset m "val" v)
-      (depend-all frame m)
+      (depend-all! frame m)
       v)))
-(put! MEMO-META "__index" recompute)
 
-(define (depend-all frame m)
+(define (depend-all! frame m)
   (let ((i 1))
     (while (<= i (len frame))
       (VM-DEPEND (get frame i) "val" m "val" nil)

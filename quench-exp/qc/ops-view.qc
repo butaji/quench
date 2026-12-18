@@ -10,6 +10,8 @@
 (define OP-BLOCKS (table))
 (define DEFBLOCKS (table))
 (define OP-NAMES (list))
+; Each prim's kind (prims.qc): which uses are guards.
+(define PRIM-KIND (table))
 
 ; Tree t with each parameter name ps[i] replaced by as[i].
 (define (subst t ps as)
@@ -35,25 +37,27 @@
     out))
 
 ; (defop (family param...) block row...): each row (OP arg...) an op; no rows, the family is one.
-(define (load-defop d)
+(define (load-defop! d)
   (let ((head (get d 2)) (block (get d 3)) (i 4))
-    (if (< (len d) 4) (add-op (get head 1) block))
+    (if (< (len d) 4) (add-op! (get head 1) block))
     (while (<= i (len d))
       (let ((row (get d i)))
-        (add-op (get row 1) (subst block (rest head 2) (rest row 2))))
+        (add-op! (get row 1) (subst block (rest head 2) (rest row 2))))
       (set! i (+ i 1)))))
 
-(define (add-op name block)
+(define (add-op! name block)
   (put! OP-BLOCKS name block)
   (put! OP-NAMES (+ (len OP-NAMES) 1) name))
 
-; The forms of qc/ops/*.qc as data: defops and defblocks (defprims are PRIM-COST's rows).
+; The forms of qc/ops/*.qc as data: defops, defblocks and the defprims' kinds (their costs are
+; PRIM-COST's rows).
 (define (load-ops! forms)
   (let ((i 1))
     (while (<= i (len forms))
       (let ((d (get forms i)))
-        (cond ((= (get d 1) "defop") (load-defop d))
-              ((= (get d 1) "defblock") (put! DEFBLOCKS (get (get d 2) 1) d))))
+        (cond ((= (get d 1) "defop") (load-defop! d))
+              ((= (get d 1) "defblock") (put! DEFBLOCKS (get (get d 2) 1) d))
+              ((= (get d 1) "defprim") (put! PRIM-KIND (get d 2) (get d 3)))))
       (set! i (+ i 1)))))
 
 ; ---- the coalgebra ----

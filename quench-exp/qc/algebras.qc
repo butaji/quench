@@ -89,7 +89,7 @@
 
 ; ---- FOOTPRINT ----
 ;
-; One word: register n read is bit n, written is bit n + REG-BITS. Union is |, so the footprint
+; One word: register n read! is bit n, written is bit n + REG-BITS. Union is |, so the footprint
 ; of any composition is the union of its parts'.
 
 (define REG-BITS 32)
@@ -131,7 +131,7 @@
 ; The generated Blocks' prims: arith adds (Arith::Add), order is Order::Lt.
 (define EV-OPS (record-of '("arith" "ev-add" "eq" "ev-eq" "order" "ev-less" "move" "ev-first")))
 
-(define (ev-leaf leaf regs)
+(define (ev-leaf! leaf regs)
   (let ((args (leaf-args leaf regs "ev-operand")))
     (let ((v ((global-get (get EV-OPS (get leaf 2))) (get args 1) (get args 2))))
       (if (writes-first? leaf) (put! regs (operand-slot (get leaf 3)) v))
@@ -140,7 +140,7 @@
 (define (ev-unit ctx) nil)
 (define (ev-last a b) b)
 (define (ev-test v) v)
-(define EVAL (record-of '("prim" "ev-leaf" "seq-unit" "ev-unit" "seq-cat" "ev-last" "test" "ev-test")))
+(define EVAL (record-of '("prim" "ev-leaf!" "seq-unit" "ev-unit" "seq-cat" "ev-last" "test" "ev-test")))
 
 ; ---- FACTS ----
 ;
@@ -179,13 +179,13 @@
 
 ; The context: "regs" the abstract register file, "pc" DYNAMIC when a test the region depends on
 ; is, "changed" whether a write moved a fact.
-(define (fa-leaf leaf ctx)
+(define (fa-leaf! leaf ctx)
   (let ((args (leaf-args leaf ctx "fa-operand")))
     (let ((f (| (get ctx "pc") ((global-get (get FA-OPS (get leaf 2))) (get args 1) (or (get args 2) 0)))))
-      (if (writes-first? leaf) (fa-write ctx (operand-slot (get leaf 3)) f))
+      (if (writes-first? leaf) (fa-write! ctx (operand-slot (get leaf 3)) f))
       f)))
 
-(define (fa-write ctx n f)
+(define (fa-write! ctx n f)
   (let ((regs (get ctx "regs")))
     (let ((old (get regs n)))
       (if (not (= (| old f) old))
@@ -194,16 +194,16 @@
 (define (fa-unit ctx) (get KIND-BIT "nil"))
 (define (fa-last a b) b)
 ; A dynamic test makes everything after it in the region dynamic: the next round's pc.
-(define (fa-control c ctx)
+(define (fa-control! c ctx)
   (if (not (= (fact-bt c) 0)) (if (= (get ctx "pc") 0) (do (put! ctx "pc" DYNAMIC) (put! ctx "changed" #t)))))
-(define (fa-if c t e ctx) (fa-control c ctx) (| (fact-bt c) (| t e)))
-(define (fa-loop c b ctx) (fa-control c ctx) (| (fact-bt c) (get KIND-BIT "nil")))
-(define FACTS (record-of '("prim" "fa-leaf" "seq-unit" "fa-unit" "seq-cat" "fa-last" "call-unit" "fa-unit"
-                           "call-cat" "fa-last" "if" "fa-if" "loop" "fa-loop")))
+(define (fa-if! c t e ctx) (fa-control! c ctx) (| (fact-bt c) (| t e)))
+(define (fa-loop! c b ctx) (fa-control! c ctx) (| (fact-bt c) (get KIND-BIT "nil")))
+(define FACTS (record-of '("prim" "fa-leaf!" "seq-unit" "fa-unit" "seq-cat" "fa-last" "call-unit" "fa-unit"
+                           "call-cat" "fa-last" "if" "fa-if!" "loop" "fa-loop!")))
 
 ; The facts of block b from the abstract register file `regs`: rounds of the fold until no fact
 ; moves, each round's file recorded in `trace` (for L4). The result is the block's own fact.
-(define (fact-fixpoint b regs trace)
+(define (fact-fixpoint! b regs trace)
   (let ((ctx (record-of (list "regs" regs "pc" 0 "changed" #t))) (f nil))
     (while (get ctx "changed")
       (put! ctx "changed" #f)

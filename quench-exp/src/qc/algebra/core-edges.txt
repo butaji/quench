@@ -1,0 +1,159 @@
+interp-core.qc ic-set: cell-set! global-set!
+lua-expr.qc lc-fold-binary: put!
+lua-expr.qc lc-fold-division: put!
+lua-expr.qc lc-fold-unary: put!
+lua-expr.qc lc-rewrite: put!
+lua-interp.qc ic-body: cell-set! put!
+lua-interp.qc ic-ev: put!
+lua-interp.qc li-assign-values: put!
+lua-interp.qc li-assign: put!
+lua-interp.qc li-block: cell-set! put!
+lua-interp.qc li-const: put!
+lua-interp.qc li-effects: put!
+lua-interp.qc li-end: put!
+lua-interp.qc li-ev-at: put!
+lua-interp.qc li-ev: put!
+lua-interp.qc li-fields: put!
+lua-interp.qc li-forin-body: cell-set! put!
+lua-interp.qc li-forin: cell-set! put!
+lua-interp.qc li-if: cell-set! put!
+lua-interp.qc li-items: put!
+lua-interp.qc li-list: put!
+lua-interp.qc li-local-values: cell-set! put!
+lua-interp.qc li-local: cell-set! put!
+lua-interp.qc li-op: put!
+lua-interp.qc li-paren: put!
+lua-interp.qc li-return: put!
+lua-interp.qc li-run: cell-set! put!
+lua-interp.qc li-stat: cell-set! put!
+lua-interp.qc li-step: put!
+lua-interp.qc li-store: put!
+lua-interp.qc li-table: put!
+lua-scope.qc lc-append: put!
+lua-scope.qc lc-capture: put!
+lua-scope.qc lc-close-func: set!
+lua-scope.qc lc-create-label: put!
+lua-scope.qc lc-declare: put!
+lua-scope.qc lc-enter-block: put!
+lua-scope.qc lc-find: put!
+lua-scope.qc lc-goto: put!
+lua-scope.qc lc-gotos-out: put!
+lua-scope.qc lc-info: put!
+lua-scope.qc lc-label: put!
+lua-scope.qc lc-leave-block: put!
+lua-scope.qc lc-open-func: set!
+lua-scope.qc lc-push: put!
+lua-scope.qc lc-record: put!
+lua-scope.qc lc-reserve: put!
+lua-scope.qc lc-resolve: put!
+lua-scope.qc lc-restore: put!
+lua-scope.qc lc-set-line-value: set!
+lua-scope.qc lc-set-line: set!
+lua-scope.qc lc-set-top: put!
+lua-scope.qc lc-site: put!
+lua-scope.qc lc-solve-gotos: put!
+lua-scope.qc lc-temp: put!
+lua.qc lua-compile: set!
+mix-bta.qc an-call: put! set!
+mix-bta.qc an-cell: put!
+mix-bta.qc an-fn-body: put! set!
+mix-bta.qc an-fn: put! set!
+mix-bta.qc an-for: put! set!
+mix-bta.qc an-forin: put! set!
+mix-bta.qc an-from: put!
+mix-bta.qc an-if: put!
+mix-bta.qc an-let: put! set!
+mix-bta.qc an-logic: put!
+mix-bta.qc an-prim: put! set!
+mix-bta.qc an-set: put! set!
+mix-bta.qc an-slots: put! set!
+mix-bta.qc an-while: put!
+mix-bta.qc an: put!
+mix-bta.qc at-call: put!
+mix-bta.qc bta: put! set!
+mix-bta.qc fn-record: put!
+mix-bta.qc force: put! set!
+mix-bta.qc generalize: put! set!
+mix-bta.qc mark: put! set!
+mix-bta.qc mix: put! set!
+mix-bta.qc purity: put! set!
+mix-bta.qc raise: put! set!
+mix-bta.qc reach-from: put!
+mix-bta.qc reachable: put! set!
+mix-fold.qc sd-if: put!
+mix-fold.qc spec-fn: put!
+mix-fold.qc under-guard: put!
+mix-resolve.qc add-structural: put!
+mix-resolve.qc bind-names: put!
+mix-resolve.qc collect-define: put!
+mix-resolve.qc collect: put! set!
+mix-resolve.qc new-slot: put!
+mix-resolve.qc resolve-fn: put!
+mix-resolve.qc rs-args: put!
+mix-resolve.qc rs-body: put!
+mix-resolve.qc rs-call*: put!
+mix-resolve.qc rs-cell: put!
+mix-resolve.qc rs-cond: put!
+mix-resolve.qc rs-escape: put!
+mix-resolve.qc rs-fn: put!
+mix-resolve.qc rs-for: put!
+mix-resolve.qc rs-forin: put!
+mix-resolve.qc rs-form: put!
+mix-resolve.qc rs-from: put!
+mix-resolve.qc rs-if: put!
+mix-resolve.qc rs-let: put!
+mix-resolve.qc rs-letv: put!
+mix-resolve.qc rs-logic: put!
+mix-resolve.qc rs-set: put!
+mix-resolve.qc rs: put!
+mix-spec.qc add-pending: put!
+mix-spec.qc bind-arg: put!
+mix-spec.qc bind-static: put!
+mix-spec.qc fresh: put!
+mix-spec.qc memo-name: put!
+mix-spec.qc prepend: put!
+mix-spec.qc push-part: put!
+mix-spec.qc push-residual: put!
+mix-spec.qc push: put!
+mix-spec.qc sd-call: put!
+mix-spec.qc sd-cell: put!
+mix-spec.qc sd-do: put!
+mix-spec.qc sd-escape: put!
+mix-spec.qc sd-fn: put!
+mix-spec.qc sd-for: put!
+mix-spec.qc sd-frame: put!
+mix-spec.qc sd-let: put!
+mix-spec.qc sd-logic: put!
+mix-spec.qc sd-memo: put!
+mix-spec.qc sd-steal: put!
+mix-spec.qc sd-throw: put!
+mix-spec.qc sd-unfold: put!
+mix-spec.qc sd-unroll: put!
+mix-spec.qc sd-while: put!
+mix-spec.qc sd: put!
+mix-spec.qc spec-def: put!
+mix-spec.qc specialize: put!
+mix-spec.qc sv-do: put!
+mix-spec.qc sv-list: put!
+mix-spec.qc sv-op: put!
+mix-spec.qc sv: put!
+mix-spec.qc sx-list: put!
+mix-spec.qc sx: put!
+mix-spec.qc wrap-let: put!
+mix-values.qc fresh-all: put!
+mix-values.qc sd-forin: put!
+mix-values.qc sd-values: put!
+qc-interp.qc ic-body: global-set! put!
+qc-interp.qc ic-ev: global-set! put!
+qc-interp.qc qi-body: global-set! put!
+qc-interp.qc qi-cond: global-set! put!
+qc-interp.qc qi-ev: global-set! put!
+qc-interp.qc qi-form: global-set! put!
+qc-interp.qc qi-let: global-set! put!
+qc-interp.qc qi-logic: global-set! put!
+qc-interp.qc qi-prim: put!
+qc-interp.qc qi-run: global-set! put!
+qc-interp.qc qi-special: global-set! put!
+src-view.qc core-violations: put!
+src-view.qc reached-edges: put!
+state.qc memo: recompute!

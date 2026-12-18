@@ -39,8 +39,8 @@ fn m2_a_memo_is_its_function() {
     holds(&mut state_vm(), "law-m2", &[Value::int(CASES)]);
 }
 
-/// One write recomputes exactly the memos that read the input; three writes before a read still
-/// recompute each once (coalescing).
+/// One write recomputes exactly the memos that read! the input; three writes before a read! still
+/// recompute! each once (coalescing).
 #[test]
 fn m3_recomputation_is_minimal_and_coalesced() {
     let mut vm = state_vm();
@@ -59,7 +59,7 @@ fn m4_a_hit_is_one_load() {
     let prefix = vm.string(b"hit");
     let r = call(&mut vm, "mix", &[prog, entry, division, svals, prefix]).unwrap();
     assert_eq!(crate::qc::mix::text(&mut vm, r), "(define (hit%1 %1) (get %1 \"val\"))\nhit%1\n");
-    assert!(STATE.contains("(define (peek x) (get x \"val\"))"), "the specialized read is state.qc's");
+    assert!(STATE.contains("(define (peek x) (get x \"val\"))"), "the specialized read! is state.qc's");
 }
 
 /// A table's shape is state = memo { fold }: the fold of shape transitions over field-add events,

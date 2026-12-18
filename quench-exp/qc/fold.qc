@@ -94,11 +94,11 @@
 (define (in-leaf leaf ctx) leaf)
 (define (in-seq ctx) (list "seq"))
 (define (in-call ctx) (list "call"))
-(define (in-cat acc r) (put! acc (+ (len acc) 1) r) acc)
+(define (in-cat! acc r) (put! acc (+ (len acc) 1) r) acc)
 (define (in-if c t e ctx) (list "if" c t e))
 (define (in-loop c b ctx) (list "loop" c b))
-(define IN (record-of '("prim" "in-leaf" "seq-unit" "in-seq" "seq-cat" "in-cat" "call-unit" "in-call"
-                        "call-cat" "in-cat" "if" "in-if" "loop" "in-loop")))
+(define IN (record-of '("prim" "in-leaf" "seq-unit" "in-seq" "seq-cat" "in-cat!" "call-unit" "in-call"
+                        "call-cat" "in-cat!" "if" "in-if" "loop" "in-loop")))
 
 (define (cata alg b ctx) (hylo alg OUT b ctx))
 (define (ana co seed) (hylo IN co seed nil))

@@ -11,7 +11,11 @@ use crate::vm::ops::PRIMS;
 /// The recursion scheme (also part of mix's specializer, `mix::MIX`, so `vm_with_mix` loads it).
 pub const FOLD: &str = include_str!("../../qc/fold.qc");
 /// The algebras of cell-level Blocks, and the op Blocks of qc/ops/*.qc as their coalgebra.
-pub const ALGEBRAS: &str = concat!(include_str!("../../qc/algebras.qc"), include_str!("../../qc/ops-view.qc"));
+pub const ALGEBRAS: &str = concat!(
+    include_str!("../../qc/algebras.qc"),
+    include_str!("../../qc/ops-view.qc"),
+    include_str!("../../qc/src-view.qc")
+);
 /// state = memo { f(events) }: inputs, memos and defstate over the VM's dependency registry.
 pub const STATE: &str = include_str!("../../qc/state.qc");
 /// Where the op Blocks are defined (the `qc_ops!` of vm/ops.rs reads them at build time).
@@ -49,3 +53,5 @@ pub fn load_ops(vm: &mut Vm) -> Result<(), String> {
 mod tests;
 #[cfg(test)]
 mod state_tests;
+#[cfg(test)]
+mod axiom_tests;

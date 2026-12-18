@@ -53,7 +53,7 @@
 (define (l3 a b)
   (let ((r1 (gen-regs)))
     (let ((r2 (vary r1)) (facts (division r1 (vary r1))))
-      (let ((f (fact-fixpoint a facts nil)) (v1 (cata EVAL a r1)) (v2 (cata EVAL a r2)))
+      (let ((f (fact-fixpoint! a facts nil)) (v1 (cata EVAL a r1)) (v2 (cata EVAL a r2)))
         (and (fact-has? f v1) (fact-has? f v2) (registers-sound? facts r1 r2))))))
 
 (define (registers-sound? facts r1 r2)
@@ -68,7 +68,7 @@
 ; L4: facts only move down the information order: each round's file is above the last.
 (define (l4 a b)
   (let ((r1 (gen-regs)) (trace (table)))
-    (fact-fixpoint (seq2 a b) (division r1 (vary r1)) trace)
+    (fact-fixpoint! (seq2 a b) (division r1 (vary r1)) trace)
     (let ((ok #t) (i 2))
       (while (and ok (<= i (len trace)))
         (set! ok (above? (get trace (- i 1)) (get trace i)))

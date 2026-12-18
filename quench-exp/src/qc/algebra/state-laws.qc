@@ -26,12 +26,12 @@
     (set! i 1)
     (while (<= i MEMOS)
       (let ((ix (subset)))
-        (put! ms i (memo (fn () (sum-of xs ix read))))
+        (put! ms i (memo (fn () (sum-of xs ix read!))))
         (put! direct i (fn () (sum-of xs ix peek)))
         (put! deps i ix))
       (set! i (+ i 1)))
     (let ((top (list 1 2 3)))
-      (put! ms (+ MEMOS 1) (memo (fn () (sum-of ms top read))))
+      (put! ms (+ MEMOS 1) (memo (fn () (sum-of ms top read!))))
       (put! direct (+ MEMOS 1) (fn () (sum-of direct top (fn (f) (f)))))
       (put! deps (+ MEMOS 1) (union-of deps top)))
     (record-of (list "xs" xs "ms" ms "direct" direct "deps" deps))))
@@ -69,8 +69,8 @@
     (while (<= i (len (get net "ms"))) (put! c i (get RECOMPUTES (get (get net "ms") i))) (set! i (+ i 1)))
     c))
 
-; M3, minimality and coalescing: `writes` writes to one input, then a read of every memo
-; recomputes exactly the memos that read it, each once.
+; M3, minimality and coalescing: `writes` writes to one input, then a read! of every memo
+; recomputes exactly the memos that read! it, each once.
 (define (law-m3 n writes)
   (let ((net (network)) (bad nil) (i 1))
     (read-all net)
@@ -129,7 +129,7 @@
 
 (define (new-object) (defstate "root-shape" "shape-add"))
 (define (add-field! o k) (emit! o (event "field-add" k 0)))
-(define (slot-memo o k) (memo (fn () (get (get (read o) "slots") k))))
+(define (slot-memo o k) (memo (fn () (get (get (read! o) "slots") k))))
 
 (define (law-shape)
   (let ((a (new-object)) (b (new-object)))
