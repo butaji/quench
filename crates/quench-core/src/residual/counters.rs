@@ -17,6 +17,9 @@ use crate::term::Store;
 /// Rows of this name check facts (`fact.rs`): their calls are the fact checks.
 const FACT_ROWS: [&str; 4] = ["fact", "leq", "join", "assert!"];
 
+/// Rows of the top-row report, by count.
+const TOP_ROWS: usize = 15;
+
 /// The instruction kinds, in report order.
 const KIND_NAMES: [&str; 13] = [
     "mov", "bin", "heap", "row", "call", "call-value", "tail", "tail-value", "closure", "jump", "branch", "cmp-branch", "ret",
@@ -73,4 +76,12 @@ pub fn report(counts: &Counters, store: &Store, heap: &Heap, retired: usize) {
     eprintln!("counters calls={calls} allocs={allocs} fact_checks={fact_checks} retirements={retired}");
     let census: Vec<String> = heap.census().iter().map(|(k, n)| format!("{k}={n}")).collect();
     eprintln!("counters live {}", census.join(" "));
+    eprintln!("counters rows {}", top_rows(counts, store).join(" "));
+}
+
+/// The `TOP_ROWS` most-called rows, most first, as `name=count`.
+fn top_rows(counts: &Counters, store: &Store) -> Vec<String> {
+    let mut rows: Vec<(u64, u32)> = counts.rows.iter().map(|(&s, &n)| (n, s)).collect();
+    rows.sort_unstable_by(|a, b| b.cmp(a));
+    rows.iter().take(TOP_ROWS).map(|&(n, s)| format!("{}={n}", store.name(crate::term::Sym(s)))).collect()
 }
