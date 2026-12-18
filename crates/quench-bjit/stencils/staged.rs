@@ -80,8 +80,6 @@ pub(crate) mod ic_flat;
 pub(crate) mod ic_read;
 #[path = "../../quench-runtime/src/staged/iteration.rs"]
 pub(crate) mod iteration;
-#[path = "../../quench-runtime/src/staged/naming.rs"]
-pub(crate) mod naming;
 #[path = "../../quench-runtime/src/staged/narrow.rs"]
 mod narrow;
 #[path = "../../quench-runtime/src/staged/object.rs"]
