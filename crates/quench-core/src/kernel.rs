@@ -108,6 +108,42 @@ pub struct Machine {
     pub teardown: crate::pipeline::Teardown,
     /// What each symbol resolves to when read as a name, indexed by `Sym` (see `eval::slot`).
     pub slots: Vec<SymSlot>,
+    /// The head symbols of the terms `eval` builds, interned at the first entry to `eval`.
+    pub heads: Option<Heads>,
+}
+
+/// The head symbols of the terms the evaluator builds, interned once per entry to `eval`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Heads {
+    pub closure: Sym,
+    pub do_form: Sym,
+    pub let_form: Sym,
+    pub cont: Sym,
+    pub prim: Sym,
+    pub k_if: Sym,
+    pub k_seq: Sym,
+    pub k_let: Sym,
+    pub k_define: Sym,
+    pub k_reset: Sym,
+    pub k_args: Sym,
+}
+
+impl Heads {
+    pub fn intern(store: &mut Store) -> Self {
+        Self {
+            closure: store.sym("closure"),
+            do_form: store.sym("do"),
+            let_form: store.sym("let"),
+            cont: store.sym("cont"),
+            prim: store.sym("prim"),
+            k_if: store.sym("k-if"),
+            k_seq: store.sym("k-seq"),
+            k_let: store.sym("k-let"),
+            k_define: store.sym("k-define"),
+            k_reset: store.sym("k-reset"),
+            k_args: store.sym("k-args"),
+        }
+    }
 }
 
 /// The special forms of the evaluator.
@@ -171,10 +207,10 @@ pub enum SymSlot {
     Form(Form),
     /// A callable head.
     Callee(Callee),
-    /// `eval`, the primitive whose call evaluates its argument: its `(prim eval)` term.
-    Eval(T),
-    /// A kernel row, with its `(prim name)` term.
-    Prim { row: &'static Prim, term: T },
+    /// `eval`, the primitive whose call evaluates its argument; its `(prim eval)` term, once read.
+    Eval(Option<T>),
+    /// A kernel row, with its `(prim name)` term, once read.
+    Prim { row: &'static Prim, term: Option<T> },
 }
 
 impl Machine {
@@ -192,7 +228,7 @@ impl Machine {
         self.facts.roots(out);
         self.rules.roots(out);
         out.extend(self.slots.iter().filter_map(|slot| match *slot {
-            SymSlot::Eval(term) | SymSlot::Prim { term, .. } => Some(term),
+            SymSlot::Eval(term) | SymSlot::Prim { term, .. } => term,
             SymSlot::Unknown | SymSlot::Unbound | SymSlot::Literal | SymSlot::Form(_) | SymSlot::Callee(_) => None,
         }));
     }

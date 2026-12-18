@@ -25,7 +25,7 @@ pub use base::{Base, Layout, Map, RECORD_WORDS, TAG_BYTES, TAG_COUNT, TAG_F64, T
 pub struct T(pub u32);
 
 /// An interned symbol.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Sym(pub u32);
 
 /// The shape of a term, as it is built.
@@ -314,8 +314,14 @@ impl Store {
 
     /// `(head items...)` with a symbol head.
     pub fn app(&mut self, head: &str, items: &[T]) -> T {
+        let head = self.sym(head);
+        self.app_sym(head, items)
+    }
+
+    /// `(head items...)` with its head symbol already interned.
+    pub fn app_sym(&mut self, head: Sym, items: &[T]) -> T {
         let mut all = Vec::with_capacity(items.len() + 1);
-        all.push(self.atom(head));
+        all.push(self.sym_term(head));
         all.extend_from_slice(items);
         self.list(&all)
     }
