@@ -108,7 +108,7 @@ pub(in crate::compile) const STUB_ARGUMENTS: &str = "\0quench:first-call-args";
 impl ParsedProgramShape<'_> {
     /// The starts of the function declarations of `program`, of this shape, that may compile
     /// as first-call stubs: an eval's whose functions compile again from their text alone
-    /// (`replayable`), or a large classic script's (`stubbing`), when its root is sloppy and
+    /// (`replayable`), or a classic script's (`stubbing`), when its root is sloppy and
     /// declares no lexical binding. A Function-constructor body's declarations are not roots:
     /// their free names are the body's own bindings, which a root's chunk, compiled as a script,
     /// would resolve in the global environment. They stub as nested stubs (`nested_stub_captures`).
@@ -119,14 +119,7 @@ impl ParsedProgramShape<'_> {
         inherited_strict: bool,
     ) -> StartSet {
         let (strict, lexical) = top_level_mode(program, inherited_strict);
-        let script = matches!(self, Self::FirstCallScript)
-            && self
-                .stubbing(
-                    replayable,
-                    program.source_text.len(),
-                    program.source_type.is_module(),
-                )
-                .functions;
+        let script = matches!(self, Self::FirstCallScript);
         if !replayable || !(matches!(self, Self::Eval(..)) || script) || strict || lexical {
             return StartSet::default();
         }
@@ -273,11 +266,7 @@ impl Stubs<'_> {
         (free_names, call_only_found): (FreeNames, Vec<(u32, u32)>),
     ) {
         self.roots = shape.first_call_roots(replayable, program, inherited_strict);
-        let stubbing = shape.stubbing(
-            replayable,
-            program.source_text.len(),
-            program.source_type.is_module(),
-        );
+        let stubbing = shape.stubbing();
         self.streamed_roots = shape.streamed_roots(replayable, program, inherited_strict);
         self.nested_allowed = stubbing.functions;
         self.direct = stubbing.arrows;

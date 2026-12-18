@@ -128,7 +128,7 @@ fn a_chunk_without_room_compiles_as_its_own_program() {
     assert_eq!(result_and_programs(&source), ("400".to_string(), 3));
 }
 
-/// A large classic script stubs its functions as an indirect eval does, and their chunks
+/// A classic script stubs its functions as an indirect eval does, and their chunks
 /// append to the program it runs from (its kept form records their room): calls into them
 /// stay in one program. A recursive function from a chunk lowers on its first read, as the
 /// program's decoded records do.

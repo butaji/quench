@@ -57,13 +57,10 @@ impl Engine {
         let shape = request.expected_shape;
         let first_run =
             matches!(shape, ParsedProgramShape::FirstCallChunk(window) if window.first_run());
-        if (shape.lazy_functions(
-            shape.replayable(
-                request.private_name_overrides,
-                request.annex_b_forbidden_names,
-            ),
-            request.source.len(),
-        ) || first_run)
+        if (shape.lazy_functions(shape.replayable(
+            request.private_name_overrides,
+            request.annex_b_forbidden_names,
+        )) || first_run)
             && let Ok(program) = Self::specialize_parsing(request, true, DataLiterals::Admitted)
         {
             return Ok(program);
@@ -160,14 +157,7 @@ fn body_facts_for(
     annex_b_targets::Recognize,
 ) {
     let shape = request.expected_shape;
-    let stubbing = shape.stubbing(
-        shape.replayable(
-            request.private_name_overrides,
-            request.annex_b_forbidden_names,
-        ),
-        request.source.len(),
-        request.source_type.is_module(),
-    );
+    let stubbing = shape.stubbing();
     // A recognized body's check needs its call-only facts deferred, or none to find
     // (`BodyFacts::check`): only bodies with no function inside are recognized then.
     // A module checks every body alone (`BodyFacts::checks_every_body`), so a body is never
