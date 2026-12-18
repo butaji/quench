@@ -10,6 +10,7 @@ from unittest.mock import patch
 TOOLS = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(TOOLS), *sys.path]):
     from lib.startup_trace import StartupTrace
+    from lib.window_owners import WindowOwners
     RSS = runpy.run_path(str(TOOLS / "rss-maps.py"))
 PAGE = RSS["PAGE"]
 
@@ -265,5 +266,46 @@ class StartupSymbolTests(unittest.TestCase):
         with patch.dict(globals_, startup_trace=startup), \
              patch.object(RSS["shutil"], "which", side_effect=lambda path: path), \
              patch.object(RSS["subprocess"], "run"):
-            RSS["main"](["--startup-symbols", "fake-quench", "--no-jit", "fixture.js"])
-        self.assertEqual(calls, [(str(Path.cwd() / "fake-quench"), ["--no-jit", "fixture.js"], "--startup-symbols")])
+            for flag in ("--startup-symbols", "--window-owners"):
+                with self.subTest(flag=flag):
+                    RSS["main"]([flag, "fake-quench", "--no-jit", "fixture.js"])
+        expected = (str(Path.cwd() / "fake-quench"), ["--no-jit", "fixture.js"])
+        self.assertEqual(calls, [(*expected, "--startup-symbols"), (*expected, "--window-owners")])
+
+
+@unittest.skipUnless(PAGE == 4096, "window fixtures assume 4 KiB pages")
+class WindowOwnerTests(unittest.TestCase):
+    def test_first_references_attribute_data_to_issuing_pc_and_write_windows(self):
+        names = {0x1000: "alpha", 0x1100: "beta", 0x3000: "beta",
+                 0x4000: "odd+symbol", 0x6000: ""}
+        owners = WindowOwners(lambda pc: names.get(pc))
+        refs = [b"I  1000,1", b" L 2500,1", b"I  1100,1", b" M 2600,1",
+                b"I  3000,1", b"I  4000,1", b" S 5500,1", b"I  6000,1", b" L 7500,1"]
+        image = {"r-xp": {1, 3, 4, 6}, "r--p": {2, 5, 7}}
+        RSS["first_references"](refs, coverage=RSS["image_coverage"](image), startup=owners)
+        output = io.StringIO()
+        owners.write(csv.writer(output), "sha", image, RSS["window_neighbors"])
+        rows = list(csv.DictReader(io.StringIO(output.getvalue())))
+        self.assertEqual(list(rows[0].keys()), [
+            "sha256", "mapping", "instruction_symbol", "touched_pages",
+            "exclusive_pages", "window_pages", "exclusive_window_pages"])
+        actual = {(r["mapping"], r["instruction_symbol"]): tuple(int(r[k]) for k in
+                  ("touched_pages", "exclusive_pages", "window_pages", "exclusive_window_pages"))
+                  for r in rows}
+        self.assertEqual(actual, {
+            ("r-xp", "alpha"): (1, 0, 1, 0),
+            ("r-xp", "beta"): (2, 1, 3, 0),
+            ("r-xp", "odd+symbol"): (1, 1, 2, 0),
+            ("r-xp", "?"): (1, 1, 1, 1),
+            ("r--p", "alpha"): (1, 0, 1, 0),
+            ("r--p", "beta"): (1, 0, 1, 0),
+            ("r--p", "odd+symbol"): (1, 1, 1, 1),
+            ("r--p", "?"): (1, 1, 1, 1),
+        })
+
+    def test_empty_trace_fails_before_writing_header(self):
+        owners = WindowOwners(lambda _: "symbol")
+        output = io.StringIO()
+        with self.assertRaises(ValueError):
+            owners.write(csv.writer(output), "sha", {"r-xp": {1}}, RSS["window_neighbors"])
+        self.assertEqual(output.getvalue(), "")

@@ -47,6 +47,9 @@ to the containing image symbol. Symbols are attributed per exact case set.
 --startup-symbols attributes each traced image byte to its containing image
 symbol and exact set of startup phases. Sum rows containing a phase for its
 distinct byte footprint. Instruction bytes outside symbols are reported as ?.
+--window-owners attributes traced pages and modeled windows to the executing
+instruction symbol, not the accessed target. Exclusive pages have one resolved
+name; unknowns share ?. Modeled coverage does not predict reclaimed RSS.
 """
 import bisect
 import collections
@@ -312,20 +315,26 @@ def footprint_groups(traces):
     return counts
 
 
-def window_groups(image, traces):
-    """Model potential fault-around windows over contiguous same-mode image pages."""
+def window_neighbors(image, mode, page):
+    """Yield image pages modeled in the fault-around window for one access."""
     window_pages = max(1, 65536 // PAGE)
     pte_pages = 512
+    aligned = page - page % window_pages
+    start = page
+    while start > aligned and start - 1 in image[mode]:
+        start -= 1
+    end = min(start + window_pages, ((start // pte_pages) + 1) * pte_pages)
+    for neighbor in range(start, end):
+        if neighbor not in image[mode]:
+            break
+        yield neighbor
+
+
+def window_groups(image, traces):
+    """Model potential fault-around windows over contiguous same-mode image pages."""
     expanded = {label: {} for label in traces}
     for (mode, page), masks in page_masks(traces):
-        aligned = page - page % window_pages
-        start = page
-        while start > aligned and start - 1 in image[mode]:
-            start -= 1
-        end = min(start + window_pages, ((start // pte_pages) + 1) * pte_pages)
-        for neighbor in range(start, end):
-            if neighbor not in image[mode]:
-                break
+        for neighbor in window_neighbors(image, mode, page):
             for label in masks:
                 expanded[label][mode, neighbor] = 1
     return collections.Counter((mode, PAGE, "+".join(masks))
@@ -420,6 +429,14 @@ def startup_trace(launcher, peak, binary, argv, report):
     original = digest(binary) if footprint else None
     image = collections.defaultdict(set)
     measure(launcher, peak, binary, argv, image)
+    if report == "--window-owners":
+        from lib.window_owners import WindowOwners
+        trace = WindowOwners(image_symbols(binary))
+        accessed_pages(argv, coverage=image_coverage(image), startup=trace)
+        if digest(binary) != original:
+            sys.exit("Executable changed during trace")
+        writer = csv.writer(sys.stdout, lineterminator="\n")
+        return trace.write(writer, original, image, window_neighbors)
     trace = StartupTrace()
     for address, _, kind, name in symbol_ranges(binary):
         if kind in {"T", "t", "W", "w"}:
@@ -453,7 +470,7 @@ def main(argv):
     accesses = detail or argv[:1] == ["--accesses"]
     report = argv[0] if argv else None
     startup = report in {"--startup", "--startup-footprint", "--startup-lifetimes",
-                         "--startup-windows", "--startup-symbols"}
+                         "--startup-windows", "--startup-symbols", "--window-owners"}
     if shared or sweep or accesses or startup:
         argv = argv[1:]
     if not argv or not (binary := shutil.which(argv[0])):
