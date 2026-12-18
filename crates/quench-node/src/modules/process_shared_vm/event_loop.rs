@@ -266,7 +266,12 @@ fn poll_host_sources(
     let mut progressed = settle_poll(runtime, program, shared_state, ran)?;
     let ran = poll_process_signals(runtime, program, shared_state)?;
     progressed |= settle_poll(runtime, program, shared_state, ran)?;
-    let ran = crate::modules::pipe_binding::poll(runtime, program)?;
+    // A kind with no live handle is not polled: its poll would change nothing.
+    let ran = if shared_state.borrow().native.pipe.has_live_handles() {
+        crate::modules::pipe_binding::poll(runtime, program)?
+    } else {
+        false
+    };
     progressed |= settle_poll(runtime, program, shared_state, ran)?;
     // A source polls where its host links it (`HostPollers`, which an image's catalog names by
     // reach) and its module opened it (`SharedNodeState::poll_on`).

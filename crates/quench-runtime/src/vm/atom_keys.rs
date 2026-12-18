@@ -2,6 +2,7 @@ use super::wtf16::{HashedUnits, JsString};
 use super::wtf16::{TextHash, Units, str_text_hash, table_hash};
 use super::*;
 use crate::bytecode::AtomText;
+use crate::vm::static_atoms;
 
 /// Retain the canonical hash alongside its id. Growing the table moves
 /// these pairs without reading the spelling or decoding any code units.
@@ -74,6 +75,11 @@ impl Vm {
     /// owns its storage and can share it on that same path.
     fn intern_spelling(&mut self, key: HashedUnits<'_>, own: impl FnOnce() -> JsString) -> Atom {
         let hash = key.hash();
+        if let Some(atom) = static_atoms::find(hash, |atom| {
+            AtomText::Host(static_atoms::STATIC_NAMES[atom.index()]).equals_units(key.units())
+        }) {
+            return atom;
+        }
         let sequence = &self.atom.sequence;
         let slot = self.atoms.entry(
             table_hash(hash),
@@ -88,16 +94,13 @@ impl Vm {
         .id
     }
 
-    pub(super) fn find_atom(
-        &self,
-        hash: TextHash,
-        mut matches: impl FnMut(Atom) -> bool,
-    ) -> Option<Atom> {
-        self.atoms
-            .find(table_hash(hash), |entry| {
-                entry.hash == hash && matches(entry.id)
-            })
-            .map(|entry| entry.id)
+    /// The atom with text hash `hash` for which `matches` holds: a static name, else a dynamic one.
+    pub(super) fn find_atom(&self, hash: TextHash, mut matches: impl FnMut(Atom) -> bool) -> Option<Atom> {
+        static_atoms::find(hash, &mut matches).or_else(|| {
+            self.atoms
+                .find(table_hash(hash), |entry| entry.hash == hash && matches(entry.id))
+                .map(|entry| entry.id)
+        })
     }
 
     /// The atom for a run of code units, interned without a string when it already exists.

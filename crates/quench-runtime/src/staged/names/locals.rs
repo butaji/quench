@@ -8,43 +8,6 @@ use super::super::iteration::for_in_keyed_get;
 use super::*;
 use crate::Value;
 
-/// A step over the running activation's locals the host makes by its binding rules
-/// (`HostStepFrame::local_step`): an environment slot's load or store, the length or an element of its
-/// `arguments` binding, and an iteration's clone of its environment.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum LocalStep {
-    /// The environment local `slot` (`LoadEnvLocal`).
-    Load { slot: u16 },
-    /// The store to the environment local `slot`, by the binding rules (a `with` scope, TDZ, a constant),
-    /// `initialize` where it declares the binding (`StoreEnvLocal`).
-    Store { slot: u16, initialize: bool },
-    /// The length of the arguments binding in local `slot` (`ArgumentsLength`).
-    ArgumentsLength { slot: u16 },
-    /// The element at the index operand of the arguments binding in local `slot` (`ArgumentGet`).
-    Argument { slot: u16 },
-    /// The clone of the activation's environment by its clone plan `plan` (`CloneEnv`), which defines no
-    /// register.
-    Clone { plan: u32 },
-    /// The read of local `slot` by the binding rules (its dead zone raises), wherever the activation keeps
-    /// it (`LoadLocal`).
-    Read { slot: u16 },
-    /// The store to local `slot` by the function-name, dead-zone and constant rules, `initialize` where it
-    /// declares the binding (`StoreLocal`).
-    Assign { slot: u16, initialize: bool },
-    /// The dead zone of local `slot` opened, wherever the activation keeps it (`InitializeTdz`), which
-    /// defines no register.
-    Open { slot: u16 },
-}
-
-impl LocalStep {
-    /// Whether the step reads or writes the running activation's locals or `arguments`: its owner is the
-    /// activation's (`Vm::running_owner`), not the innermost frame's, which beside the lane's frameless
-    /// activations is their caller's. A clone names its frame's environment.
-    pub const fn names_activation(self) -> bool {
-        !matches!(self, Self::Clone { .. })
-    }
-}
-
 /// The host's step `step` over its operand register, where it has one, defining `destination` where it
 /// has one.
 #[cfg_attr(not(quench_unoptimized), inline(always))]

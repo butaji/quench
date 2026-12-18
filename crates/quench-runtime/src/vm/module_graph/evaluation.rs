@@ -263,12 +263,13 @@ impl Vm {
         if !p.is_module() {
             return Ok(());
         }
-        let root = ModuleSource::text(p.source_name.clone(), "");
-        let namespace = self.module_namespace(Vec::new())?;
-        self.realm.promise.modules.insert(
-            javascript_cache_key(&p.source_name),
-            ModuleRecord::evaluating_main(namespace),
-        );
+        let root = match self.publish_main_module(p)? {
+            MainLink::Ready => {
+                self.programs.set_module_imports(ProgramId::MAIN, Vec::new());
+                return Ok(());
+            }
+            MainLink::Graph(root) => root,
+        };
         self.instantiate_static_module_graph(p, &root, Some(ProgramId::MAIN))?;
         if p.module_requests.is_empty() {
             return Ok(());
@@ -293,6 +294,25 @@ impl Vm {
         )?;
         self.programs.set_module_imports(ProgramId::MAIN, imports);
         Ok(())
+    }
+
+    fn publish_main_module(&mut self, p: &ResidualProgram) -> Result<MainLink, JsError> {
+        let leaf = leaf_module_needs_no_linking(p);
+        let namespace = self.module_namespace(Vec::new())?;
+        let mut record = ModuleRecord::evaluating_main(namespace);
+        if leaf {
+            record.program = Some(ProgramId::MAIN);
+        }
+        self.realm
+            .promise
+            .modules
+            .insert(javascript_cache_key(&p.source_name), record);
+        if leaf {
+            self.maybe_collect(p);
+            Ok(MainLink::Ready)
+        } else {
+            Ok(MainLink::Graph(ModuleSource::text(p.source_name.clone(), "")))
+        }
     }
 
     pub(in crate::vm) fn evaluate_module_requests(
@@ -357,5 +377,67 @@ impl Vm {
             crate::bytecode::ModuleRequestPhase::Source => {}
         }
         Ok(())
+    }
+}
+
+enum MainLink {
+    Ready,
+    Graph(ModuleSource),
+}
+
+fn leaf_module_needs_no_linking(p: &ResidualProgram) -> bool {
+    p.module_requests.is_empty()
+        && p.module_imports.is_empty()
+        && p.module_link_plan.as_ref().is_some_and(|plan| {
+            plan.locals.is_empty() && plan.reexports.is_empty()
+        })
+}
+
+#[cfg(test)]
+mod leaf_linking_tests {
+    use super::*;
+    use crate::bytecode::{ModuleLinkPlan, ModuleRequest};
+
+    fn leaf() -> ResidualProgram {
+        let mut program = ResidualProgram::default();
+        program.kind = crate::bytecode::ProgramKind::Module;
+        program.module_link_plan = Some(ModuleLinkPlan {
+            locals: Vec::new(),
+            reexports: Vec::new(),
+            hoisted_functions: Vec::new(),
+        });
+        program
+    }
+
+    #[test]
+    fn only_compiled_empty_export_leaf_skips_graph_linking() {
+        let program = leaf();
+        assert!(leaf_module_needs_no_linking(&program));
+
+        let mut missing_plan = program.clone();
+        missing_plan.module_link_plan = None;
+        assert!(!leaf_module_needs_no_linking(&missing_plan));
+
+        let mut exported = program.clone();
+        exported.module_link_plan.as_mut().unwrap().locals.push(("x".into(), "x".into()));
+        assert!(!leaf_module_needs_no_linking(&exported));
+
+        let mut requested = program;
+        requested.module_requests.push(ModuleRequest {
+            source: "./dep.js".into(),
+            phase: crate::bytecode::ModuleRequestPhase::Evaluation,
+            module_type: None,
+        });
+        assert!(!leaf_module_needs_no_linking(&requested));
+
+        let mut imported = leaf();
+        imported.module_imports.push(crate::bytecode::ModuleImportBinding {
+            source: "./dep.js".into(),
+            phase: crate::bytecode::ModuleRequestPhase::Evaluation,
+            module_type: None,
+            imported: crate::bytecode::ModuleImportName::Named("default".into()),
+            local: "value".into(),
+        });
+        assert!(!leaf_module_needs_no_linking(&imported));
     }
 }

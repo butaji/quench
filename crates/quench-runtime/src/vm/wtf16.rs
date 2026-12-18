@@ -24,7 +24,7 @@ mod text_hash;
 pub(super) use text_hash::HashedUnits;
 use append_buffer::{APPEND_BUFFER_MIN_UNITS, AppendBuffer};
 use host_text::utf16_lossy;
-pub(crate) use text_hash::{TextHash, str_text_hash, table_hash};
+pub(crate) use text_hash::{TextHash, ascii_text_hash, str_text_hash, table_hash};
 
 mod flat_units;
 mod host_string_interop;

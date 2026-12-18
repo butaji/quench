@@ -8,6 +8,7 @@ use super::*;
 use crate::value::HeapReference;
 mod accessor_field_cache;
 mod atom_shape_slots;
+pub(in crate::vm) use atom_shape_slots::class_bits;
 mod cached_field_stores;
 mod field_add_cold;
 mod field_add_fills;

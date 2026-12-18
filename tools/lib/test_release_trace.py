@@ -18,11 +18,11 @@ SUPPORTED = sys.platform.startswith("linux") and platform.machine().lower() in (
 
 @unittest.skipUnless(SUPPORTED, "release tracing requires Linux x86-64 ptrace")
 class ReleaseTraceIntegrationTests(unittest.TestCase):
-    def run_trace(self, source):
+    def run_trace(self, source, *options):
         with tempfile.TemporaryDirectory() as directory:
             program = Path(directory, "child.py")
             program.write_text(source)
-            return subprocess.run([sys.executable, str(RSS_MAPS), "--release-trace",
+            return subprocess.run([sys.executable, str(RSS_MAPS), "--release-trace", *options,
                                    sys.executable, str(program)], text=True,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
 
@@ -69,6 +69,18 @@ print("child-stderr-marker", file=sys.stderr)
             self.assertTrue(any(r["event"] == "brk" and r["edge"] == edge and r["length"] == "0"
                                 for r in rows), rows)
         self.assert_exit_event(rows)
+
+    def test_output_boundaries_are_opt_in(self):
+        source = "print('boundary-output')\n"
+        default = self.rows(self.run_trace(source))
+        output_rows = self.rows(self.run_trace(source, "--output-boundaries"))
+        output_events = {"write", "writev", "exit_group"}
+        self.assertFalse(any(row["event"] in output_events for row in default), default)
+        self.assertTrue(any(row["event"] in {"write", "writev"} and row["edge"] == "entry"
+                            for row in output_rows), output_rows)
+        self.assertTrue(any(row["event"] == "exit_group" and row["edge"] == "entry"
+                            for row in output_rows), output_rows)
+        self.assert_exit_event(output_rows)
 
     def test_execv_child_exec_event_is_handled(self):
         source = '''import os, sys\nos.execv(sys.executable, [sys.executable, '-c', 'print(123)'])\n'''

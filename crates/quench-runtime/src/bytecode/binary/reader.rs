@@ -67,7 +67,11 @@ impl<'a> BinaryReader<'a> {
     pub(crate) fn atom_id(&self, encoded: u32) -> Result<u32, String> {
         match &self.atoms {
             None => Ok(encoded),
-            Some(ids) => ids.get(encoded as usize).copied().ok_or_else(|| "residual atom outside its table".into()),
+            Some(_) if (encoded as usize) < STATIC_COUNT => Ok(encoded),
+            Some(ids) => ids
+                .get(encoded as usize - STATIC_COUNT)
+                .copied()
+                .ok_or_else(|| "residual atom outside its table".into()),
         }
     }
     /// One instruction's record (`BinaryWriter::instruction`), read whole: its opcode, fields
@@ -173,6 +177,7 @@ impl<'a> BinaryReader<'a> {
         let len = self.u32()? as usize;
         Ok(crate::wire::text(self.wire.take(len)?)?)
     }
+    /// The program's own names, past the static prefix (`BinaryWriter::strings`).
     pub(crate) fn strings(&mut self) -> Result<AtomTable, String> {
         let count = self.u32()? as usize;
         let mut text = String::new();

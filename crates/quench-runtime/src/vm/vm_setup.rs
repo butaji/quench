@@ -1,6 +1,7 @@
 //! Setup of a VM for a program: global declarations, runtime atoms and program constants.
 
 use super::*;
+use crate::vm::static_atoms::atom;
 
 mod global_declarations;
 
@@ -59,7 +60,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         self.specialized = program.specialized;
         self.reset_atom_index(&program.atoms, crate::bytecode::AtomSequence::FIRST_CHUNK);
-        self.atom.runtime = self.intern_runtime_atoms();
+        self.atom.runtime = Self::runtime_atoms();
         self.install_sites(program);
         self.programs.insert_main(program.clone());
         self.install_main_layout(program);
@@ -161,10 +162,10 @@ impl Vm {
         self.field
             .replace_all(usize::from(program.cache_sites.capacity()));
         self.field.cache_writes = Some(Vec::new());
-        self.atom.length = self.intern_atom("length");
-        self.atom.prototype = self.intern_atom("prototype");
-        self.atom.to_fixed = self.intern_atom("toFixed");
-        self.atom.to_precision = self.intern_atom("toPrecision");
+        self.atom.length = const { atom("length") };
+        self.atom.prototype = const { atom("prototype") };
+        self.atom.to_fixed = const { atom("toFixed") };
+        self.atom.to_precision = const { atom("toPrecision") };
         *self.method.caches.borrow_mut() =
             method_cache::MethodCacheTable::with_empty(program.method_sites.capacity());
         self.shape.object = site_table::CacheSiteTable::with_empty(program.object_sites.capacity());
@@ -238,7 +239,7 @@ impl Vm {
         self.proto.temporal_plain_time = Value::NULL;
         self.proto.temporal_plain_month_day = Value::NULL;
         self.proto.temporal_plain_year_month = Value::NULL;
-        self.native.random_state = crate::clock::random_seed();
+        self.native.reset_random_state();
         self.proof.realm_native.forget();
         let globals = self.allocate_globals(scope);
         if self.proto.main_realm.is_null() {
@@ -253,33 +254,31 @@ impl Vm {
         Ok(())
     }
 
-    /// The atoms the runtime reads by name, interned in the reset realm.
-    pub(super) fn intern_runtime_atoms(&mut self) -> RuntimeAtoms {
-        let lexical_this = self.intern_atom(LEXICAL_THIS_BINDING);
-        let new_target = self.intern_atom(NEW_TARGET_BINDING);
+    /// The atoms the runtime reads by name: static atoms, so each is a constant id.
+    fn runtime_atoms() -> RuntimeAtoms {
         RuntimeAtoms {
-            lexical_this,
-            new_target,
-            regexp_exec: self.intern_atom("exec"),
-            regexp_flags: self.intern_atom("flags"),
-            last_index: self.intern_atom("lastIndex"),
+            lexical_this: const { atom(LEXICAL_THIS_BINDING) },
+            new_target: const { atom(NEW_TARGET_BINDING) },
+            regexp_exec: const { atom("exec") },
+            regexp_flags: const { atom("flags") },
+            last_index: const { atom("lastIndex") },
             regexp_flag_accessors: None,
-            then: self.intern_atom("then"),
-            constructor: self.intern_atom("constructor"),
-            value_of: self.intern_atom("valueOf"),
-            to_string: self.intern_atom("toString"),
-            next: self.intern_atom("next"),
-            name: self.intern_atom("name"),
-            empty: self.intern_atom(""),
-            value: self.intern_atom("value"),
-            done: self.intern_atom("done"),
-            iterator_return: self.intern_atom("return"),
-            writable: self.intern_atom("writable"),
-            enumerable: self.intern_atom("enumerable"),
-            configurable: self.intern_atom("configurable"),
-            get: self.intern_atom("get"),
-            set: self.intern_atom("set"),
-            copy_within: self.intern_atom("copyWithin"),
+            then: const { atom("then") },
+            constructor: const { atom("constructor") },
+            value_of: const { atom("valueOf") },
+            to_string: const { atom("toString") },
+            next: const { atom("next") },
+            name: const { atom("name") },
+            empty: const { atom("") },
+            value: const { atom("value") },
+            done: const { atom("done") },
+            iterator_return: const { atom("return") },
+            writable: const { atom("writable") },
+            enumerable: const { atom("enumerable") },
+            configurable: const { atom("configurable") },
+            get: const { atom("get") },
+            set: const { atom("set") },
+            copy_within: const { atom("copyWithin") },
             proxy_traps: [None; proxy::PROXY_TRAP_COUNT],
         }
     }

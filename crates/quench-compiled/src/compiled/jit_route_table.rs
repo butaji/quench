@@ -1,6 +1,8 @@
 //! The JIT's compile routes the compiled tiers take (`jit_routes` installs them as `Vm::new` makes a runtime).
 
 use quench_runtime::vm::layer_hooks::Linked;
+use quench_runtime::vm::tier_policy::Tiers;
+use quench_regexp::backtrack::native::NativeCompiler;
 
 /// The JIT's route of `specialize_in_lane` for a function with no ahead image.
 pub type LaneJit = fn(
@@ -18,8 +20,8 @@ pub struct JitRoutes {
     pub region: crate::compiled::RegionStart,
     /// A Wasm program's code (`compile_program_with_diagnostics_and_root_mode`).
     pub wasm: crate::compiled::WasmCompile,
-    /// The compiler of hot regexp programs (`regexp_native::enable`).
-    pub regexp: fn(bool, (u32, u32)),
+    /// The compiler policy for hot regexp programs (`regexp_native::enable`).
+    pub regexp: fn(&Tiers) -> NativeCompiler,
 }
 
 use std::ptr;

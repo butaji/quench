@@ -7,35 +7,6 @@ use super::super::{Constant, GlobalBinding};
 use super::*;
 use crate::typed_ir::Type;
 
-/// A global-name step the host makes by the binding rules of the running activation
-/// (`HostStepFrame::global_name`): a name's read, `typeof` and write, and a script-top-level lexical
-/// binding's load and store.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum GlobalName {
-    /// The closed host's immutable argument binding, including absent arguments.
-    Argument(u32),
-    /// The value of the name `atom` through cache `site` (`Vm::load_name`: a `with` scope, a global, an
-    /// uninitialized binding).
-    Load { atom: Atom, site: u16 },
-    /// The `typeof` name of the global `atom` through cache `site`.
-    Typeof { atom: Atom, site: u16 },
-    /// The store to the global name `atom` through cache `site`, `initialize` for a declaration.
-    Write {
-        atom: Atom,
-        site: u16,
-        initialize: bool,
-    },
-    /// The script-top-level binding `declaration` names, read through cache `site` (`LoadGlobalLexical`).
-    LexicalLoad { declaration: u32, site: u16 },
-    /// The store to the script-top-level binding `declaration` names, through cache `site`, `initialize`
-    /// for a declaration (`StoreGlobalLexical`).
-    LexicalStore {
-        declaration: u32,
-        site: u16,
-        initialize: bool,
-    },
-}
-
 /// The host's step `name`, storing the register `source` where it has one, defining `destination` where
 /// it has one.
 #[cfg_attr(not(quench_unoptimized), inline(always))]

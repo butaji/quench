@@ -203,9 +203,17 @@ pub fn skip_to(due: Instant) -> bool {
 /// from the process's random hash keys (which the standard library takes from the OS), so each
 /// VM, like each Node process, has its own sequence. Never zero, which xorshift never leaves.
 pub fn random_seed() -> u64 {
+    random_nonzero_seed().get()
+}
+
+/// The VM's typed nonzero seed. Keep `random_seed`'s public integer API intact for callers.
+pub(crate) fn random_nonzero_seed() -> std::num::NonZeroU64 {
     use std::hash::BuildHasher as _;
     if is_virtual() {
-        return VIRTUAL_RANDOM_SEED;
+        return std::num::NonZeroU64::new(VIRTUAL_RANDOM_SEED).expect("virtual seed is nonzero");
     }
-    std::collections::hash_map::RandomState::new().hash_one(system_now()) | 1
+    std::num::NonZeroU64::new(
+        std::collections::hash_map::RandomState::new().hash_one(system_now()) | 1,
+    )
+    .expect("random seed is nonzero")
 }

@@ -48,6 +48,29 @@ fn dynamic_import_jobs_evaluate_in_the_requesting_realm() {
     }
 }
 
+#[test]
+fn empty_leaf_module_keeps_hoisted_functions_and_self_import_identity() {
+    let source = r#"
+        if (read() !== 41) throw new Error('hoisted module function was not initialized');
+        print(import.meta.url);
+        import('leaf-module.mjs').then(namespace => {
+            print(Object.keys(namespace).length);
+        });
+        function read() { return 41; }
+    "#;
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let host = TestHost::writing_to(output.clone()).with_modules(|name| {
+        Ok(Some(quench_runtime::ModuleSource::text(
+            name.to_owned(),
+            "print('self module was reloaded');",
+        )))
+    });
+    let mut vm = Vm::new(host);
+    let program = Engine::specialize_module(source, "leaf-module.mjs").unwrap();
+    vm.execute(&program).unwrap();
+    assert_eq!(output.borrow().as_slice(), ["leaf-module.mjs", "0"]);
+}
+
 fn enqueue_dynamic_import_job(vm: &mut Vm, index: usize) -> Value {
     use super::super::module_graph::DynamicImportJob;
     let promise = vm.promise_object().unwrap();

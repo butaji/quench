@@ -41,6 +41,13 @@ pub(crate) struct State {
     entries: FlatMap<u64, Entry>,
     reads: HandleTable<super::ipc_pipe::Chunk>,
 }
+impl State {
+    /// Whether any pipe is open or an identity may need pruning. Without either, the event loop's poll
+    /// changes nothing, so it is not called.
+    pub(crate) fn has_live_handles(&self) -> bool {
+        !self.entries.is_empty() || !self.identities.is_empty()
+    }
+}
 struct Entry {
     owner: RootId,
     resource: Resource,
