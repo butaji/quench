@@ -72,6 +72,69 @@ impl Vm {
     pub fn str_bytes(&self, _v: Value) -> Option<&[u8]> {
         todo!()
     }
+    /// The function object for a native. The same `f` always yields the same value (`pairs` and
+    /// the global `next` are one object, and `ipairs` returns one iterator); `register_native`
+    /// goes through it too.
+    pub fn native_value(&mut self, _f: NativeFn) -> Value {
+        todo!()
+    }
+    /// The Lua integer `i`: unboxed when `Value::int_fits`, otherwise a BIGINT on the heap.
+    pub fn integer(&mut self, _i: i64) -> Value {
+        todo!()
+    }
+    /// `v` as an integer: an integer, or a float with an exact integer value (`lua_tointegerx`
+    /// without string conversion).
+    pub fn as_integer(&self, _v: Value) -> Option<i64> {
+        todo!()
+    }
+    /// `luaL_where(level)`: "chunk:line: " of the function at `level`, where 1 is the Lua function
+    /// that called the running native and 0 is the native itself. Empty when that frame has no
+    /// line information (a native, or a level past the stack).
+    pub fn where_at(&self, _level: usize) -> Vec<u8> {
+        todo!()
+    }
+    /// The metatable of `v`; the string metatable for strings. Nil when there is none.
+    pub fn metatable(&self, _v: Value) -> Value {
+        todo!()
+    }
+    /// Sets the metatable of table `t`; nil clears it.
+    pub fn set_metatable(&mut self, _t: Value, _mt: Value) {
+        todo!()
+    }
+    /// `lua_rawlen`: the border of a table, or the byte length of a string.
+    pub fn raw_len(&self, _v: Value) -> i64 {
+        todo!()
+    }
+    /// `#v` through `__len` (`luaL_len`): an integer, or the error when the result is not one.
+    /// Errors for a value with no length, e.g. "attempt to get length of a nil value".
+    pub fn len(&mut self, _v: Value) -> Result<i64, Value> {
+        todo!()
+    }
+    /// `t[k]` through `__index` (`lua_geti`/`lua_gettable`). Errors for a non-indexable `t`, e.g.
+    /// "attempt to index a nil value".
+    pub fn index(&mut self, _t: Value, _k: Value) -> Result<Value, Value> {
+        todo!()
+    }
+    /// `t[k] = v` through `__newindex`. Errors for a non-indexable `t`, a nil key ("table index is
+    /// nil") or a NaN key ("table index is NaN").
+    pub fn set_index(&mut self, _t: Value, _k: Value, _v: Value) -> Result<(), Value> {
+        todo!()
+    }
+    /// `next(t, k)` without metamethods: the entry after key `k` (`None` at the end). Errors with
+    /// "invalid key to 'next'" when `k` is not a key of `t`.
+    pub fn next(&mut self, _t: Value, _k: Value) -> Result<Option<(Value, Value)>, Value> {
+        todo!()
+    }
+    /// `rawequal`: equality without metamethods (numbers by value, strings by bytes, others by
+    /// identity).
+    pub fn raw_equal(&self, _a: Value, _b: Value) -> bool {
+        todo!()
+    }
+    /// `a < b` through `__lt` (`lua_lessthan`). Errors "attempt to compare ..." for incomparable
+    /// values.
+    pub fn less_than(&mut self, _a: Value, _b: Value) -> Result<bool, Value> {
+        todo!()
+    }
 }
 
 impl Default for Vm {

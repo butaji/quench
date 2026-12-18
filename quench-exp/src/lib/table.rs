@@ -1,0 +1,122 @@
+//! The table library (`ltablib.c`): insert, remove, concat, unpack and sort. Element access goes
+//! through metamethods, as Lua 5.4's `lua_geti`/`lua_seti` do.
+
+use super::args::{check_integer, check_table, opt_bytes, opt_integer, LibResult};
+use super::sort;
+use super::{arg_error, geti, is_number, lib_error, seti, set_field_fn, type_name};
+use crate::value::Value;
+use crate::vm::{Args, NativeFn, Vm};
+
+const FUNCTIONS: &[(&str, NativeFn)] = &[
+    ("insert", insert),
+    ("remove", remove),
+    ("concat", concat),
+    ("unpack", unpack),
+    ("sort", sort::sort),
+];
+
+/// Most results `table.unpack` returns (`LUAI_MAXSTACK`: a stack holds no more).
+const UNPACK_LIMIT: u64 = 1_000_000;
+
+pub fn open(vm: &mut Vm) {
+    let t = vm.table();
+    for &(name, f) in FUNCTIONS {
+        set_field_fn(vm, t, name, f);
+    }
+    vm.set_global("table", t);
+}
+
+/// `insert(t, v)` appends; `insert(t, pos, v)` shifts up from `pos`.
+fn insert(vm: &mut Vm, a: Args) -> LibResult<usize> {
+    let t = check_table(vm, a, 0, "insert")?;
+    let end = vm.len(t)? + 1;
+    match a.n {
+        2 => {
+            let v = vm.arg(a, 1);
+            seti(vm, t, end, v)?;
+        }
+        3 => {
+            let pos = check_integer(vm, a, 1, "insert")?;
+            if (pos as u64).wrapping_sub(1) >= end as u64 {
+                return Err(arg_error(vm, 1, "insert", "position out of bounds"));
+            }
+            for i in (pos + 1..=end).rev() {
+                let prev = geti(vm, t, i - 1)?;
+                seti(vm, t, i, prev)?;
+            }
+            let v = vm.arg(a, 2);
+            seti(vm, t, pos, v)?;
+        }
+        _ => return Err(lib_error(vm, "wrong number of arguments to 'insert'")),
+    }
+    Ok(0)
+}
+
+/// `remove(t, pos)` shifts the elements above `pos` down and returns the removed one; `pos`
+/// defaults to the length.
+fn remove(vm: &mut Vm, a: Args) -> LibResult<usize> {
+    let t = check_table(vm, a, 0, "remove")?;
+    let size = vm.len(t)?;
+    let mut pos = opt_integer(vm, a, 1, "remove", size)?;
+    if pos != size && (pos as u64).wrapping_sub(1) > size as u64 {
+        return Err(arg_error(vm, 1, "remove", "position out of bounds"));
+    }
+    let removed = geti(vm, t, pos)?;
+    while pos < size {
+        let next = geti(vm, t, pos + 1)?;
+        seti(vm, t, pos, next)?;
+        pos += 1;
+    }
+    seti(vm, t, pos, Value::NIL)?;
+    Ok(vm.ret(a, &[removed]))
+}
+
+/// `concat(t, sep, i, j)`: the elements i..j as strings joined by `sep`.
+fn concat(vm: &mut Vm, a: Args) -> LibResult<usize> {
+    let t = check_table(vm, a, 0, "concat")?;
+    let sep = opt_bytes(vm, a, 1, "concat", b"")?;
+    let first = opt_integer(vm, a, 2, "concat", 1)?;
+    let last = if vm.arg(a, 3).is_nil() { vm.len(t)? } else { check_integer(vm, a, 3, "concat")? };
+    let mut buf = Vec::new();
+    for i in first..=last {
+        let v = geti(vm, t, i)?;
+        push_element(vm, &mut buf, v, i)?;
+        if i < last {
+            buf.extend_from_slice(&sep);
+        }
+    }
+    let s = vm.string(&buf);
+    Ok(vm.ret(a, &[s]))
+}
+
+/// Appends a string or number element to `buf`; any other value is an error.
+fn push_element(vm: &mut Vm, buf: &mut Vec<u8>, v: Value, i: i64) -> LibResult<()> {
+    if let Some(s) = vm.str_bytes(v) {
+        buf.extend_from_slice(s);
+        return Ok(());
+    }
+    if is_number(v) {
+        buf.extend(vm.print_value(v));
+        return Ok(());
+    }
+    let msg = format!("invalid value ({}) at index {} in table for 'concat'", type_name(v), i);
+    Err(lib_error(vm, &msg))
+}
+
+/// `unpack(t, i, j)`: the elements i..j of `t`, `i` defaulting to 1 and `j` to the length.
+fn unpack(vm: &mut Vm, a: Args) -> LibResult<usize> {
+    let t = vm.arg(a, 0);
+    let first = opt_integer(vm, a, 1, "unpack", 1)?;
+    let last = if vm.arg(a, 2).is_nil() { vm.len(t)? } else { check_integer(vm, a, 2, "unpack")? };
+    if first > last {
+        return Ok(0);
+    }
+    if (last as u64).wrapping_sub(first as u64) >= UNPACK_LIMIT {
+        return Err(lib_error(vm, "too many results to unpack"));
+    }
+    let mut vals = Vec::with_capacity((last - first + 1) as usize);
+    for i in first..=last {
+        vals.push(geti(vm, t, i)?);
+    }
+    Ok(vm.ret(a, &vals))
+}
