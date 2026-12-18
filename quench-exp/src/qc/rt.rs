@@ -115,7 +115,7 @@ fn array_slot<'t>(t: Value, k: Value) -> Option<&'t mut Value> {
     }
     // SAFETY: a table value references a live table; natively compiled code holds no other
     // reference into it across this access.
-    let arr = unsafe { &mut (*t.as_ptr::<Table>()).arr };
+    let arr = unsafe { (*t.as_ptr::<Table>()).arr_mut() };
     arr.get_mut((k.as_int() as usize).wrapping_sub(1)).filter(|v| !v.is_nil())
 }
 

@@ -2,6 +2,7 @@
 //! everything reachable, and `Heap::sweep` frees the rest.
 
 use super::Heap;
+use super::arena::Arena;
 use super::func::{BigInt, Func, UpVal};
 use super::str::Str;
 use super::table::Table;
@@ -53,7 +54,7 @@ impl Marker {
                     self.table(&*v.as_ptr::<Table>());
                 } else {
                     let f = &*v.as_ptr::<Func>();
-                    f.upvals.iter().for_each(|&u| self.upval(u));
+                    f.upvals().iter().for_each(|&u| self.upval(u));
                 }
             }
         }
@@ -62,13 +63,13 @@ impl Marker {
         if !t.meta.is_null() {
             self.value(Value::ptr(TAG_TABLE, t.meta));
         }
-        self.values(&t.arr);
-        self.values(&t.slots);
-        for &(k, v) in &t.hash.ents {
+        self.values(t.arr());
+        self.values(t.slots());
+        for &(k, v) in t.hash.ents() {
             self.value(k);
             self.value(v);
         }
-        for &d in &t.watchers {
+        for &d in t.watchers() {
             if let Dep::Rebind { target, key, generic } = d {
                 self.value(Value::ptr(TAG_TABLE, target));
                 self.value(Value::ptr(TAG_STR, key));
@@ -81,38 +82,34 @@ impl Marker {
 impl Heap {
     /// Frees every unmarked object, clears the marks and sets the next threshold.
     pub fn sweep(&mut self) {
-        let mut live = self.strs.sweep();
+        let a = &mut self.arena;
+        self.strs.sweep(a);
         // SAFETY: the lists hold live objects; each freed object leaves its list.
         unsafe {
-            self.tables.retain(|&t| {
-                if std::mem::take(&mut (*t).marked) {
-                    live += (*t).bytes();
-                    return true;
-                }
-                (*t).recycle(&self.shapes);
-                self.spare_tables.push(t);
+            self.tables.retain(|&t| std::mem::take(&mut (*t).marked) || {
+                (*t).die();
+                Table::free(t, a);
                 false
             });
-            self.funcs.retain(|&f| keep(f, &mut (*f).marked, &mut live, (*f).bytes()));
-            self.upvals.retain(|&u| keep(u, &mut (*u).marked, &mut live, size_of::<UpVal>()));
-            self.bigints.retain(|_, &mut b| keep(b, &mut (*b).marked, &mut live, size_of::<BigInt>()));
+            self.funcs.retain(|&f| std::mem::take(&mut (*f).marked) || {
+                a.free(f.cast(), Func::size((*f).nup()));
+                false
+            });
+            self.upvals.retain(|&u| keep(a, u, &mut (*u).marked));
+            self.bigints.retain(|_, &mut b| keep(a, b, &mut (*b).marked));
         }
-        self.bytes = live;
-        self.threshold = (live * super::GC_GROWTH).max(super::GC_MIN);
+        self.threshold = (self.arena.bytes * super::GC_GROWTH).max(super::GC_MIN);
     }
 }
 
 /// Keeps a marked object (clearing its mark) or frees it.
 ///
 /// # Safety
-/// `p` is a live object made by `Box::into_raw`, `marked` its mark.
-unsafe fn keep<T>(p: *mut T, marked: &mut bool, live: &mut usize, size: usize) -> bool {
-    if std::mem::take(marked) {
-        *live += size;
-        true
-    } else {
+/// `p` is a live object made by `Arena::boxed`, `marked` its mark.
+unsafe fn keep<T>(a: &mut Arena, p: *mut T, marked: &mut bool) -> bool {
+    std::mem::take(marked) || {
         // SAFETY: as the contract.
-        drop(unsafe { Box::from_raw(p) });
+        unsafe { a.unbox(p) };
         false
     }
 }

@@ -122,7 +122,7 @@ impl Vm {
         // SAFETY: SetList's register holds the table its constructor made.
         let tp = unsafe { &mut *t.as_ptr::<Table>() };
         for j in 1..=n {
-            self.heap.bytes += tp.set_int((first + j) as i64, reg(base, a + j));
+            tp.set_int(&mut self.heap, (first + j) as i64, reg(base, a + j));
         }
         Ok(())
     }

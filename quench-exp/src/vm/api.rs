@@ -5,7 +5,6 @@
 use super::arith::{self, N, Order};
 use super::fun::Fun;
 use super::{Args, Name, NativeFn, Vm};
-use crate::heap::func::Func;
 use crate::heap::str::Str;
 use crate::heap::table::{Grow, Table};
 use crate::proto::Proto;
@@ -19,15 +18,16 @@ impl Vm {
         let f = Fun::load(proto, &mut |f| funs.push(f));
         // SAFETY: just loaded.
         let n = unsafe { (&(*f).upvals).len() };
-        let upvals = (0..n)
-            .map(|_| {
-                let u = self.heap.upval(std::ptr::null_mut());
-                // SAFETY: just made; a closed upvalue holds its own value.
-                unsafe { (*u).v = &raw mut (*u).closed };
-                u
-            })
-            .collect();
-        self.heap.func(Func { marked: false, fun: f, native: None, upvals })
+        let func = self.heap.func(f, None, n);
+        for i in 0..n {
+            let u = self.heap.upval(std::ptr::null_mut());
+            // SAFETY: just made; a closed upvalue holds its own value. `func` has `n` upvalues.
+            unsafe {
+                (*u).v = &raw mut (*u).closed;
+                (*func).upvals_mut()[i] = u;
+            }
+        }
+        Value::ptr(TAG_FUNC, func)
     }
 
     /// Calls `f` with `args`: its results, or the error value.
@@ -65,7 +65,7 @@ impl Vm {
         if let Some(&v) = self.natives.get(&(f as usize)) {
             return v;
         }
-        let v = self.heap.func(Func { marked: false, fun: std::ptr::null(), native: Some(f), upvals: Box::new([]) });
+        let v = self.heap.func_value(std::ptr::null(), Some(f), 0);
         self.natives.insert(f as usize, v);
         v
     }
@@ -164,7 +164,7 @@ impl Vm {
     /// `t[i + 1] = v` into a table `array` is filling.
     fn set_item(&mut self, t: *mut Table, i: usize, v: Value) {
         // SAFETY: `t` was just made by `array` and is live; no collection runs in `from_tree`.
-        self.heap.bytes += unsafe { (*t).set_int(i as i64 + 1, v) };
+        unsafe { (*t).set_int(&mut self.heap, i as i64 + 1, v) };
     }
 
     pub fn globals(&self) -> Value {
@@ -173,7 +173,7 @@ impl Vm {
     pub fn set_global(&mut self, name: &str, v: Value) {
         let k = self.heap.str(name.as_bytes());
         // SAFETY: the globals table is live.
-        self.heap.bytes += unsafe { (*self.globals).set_str(&mut self.heap.shapes, k, v, Grow::Create) };
+        unsafe { (*self.globals).set_str(&mut self.heap, k, v, Grow::Create) };
     }
     pub fn get_global(&mut self, name: &str) -> Value {
         let k = self.heap.str(name.as_bytes());
