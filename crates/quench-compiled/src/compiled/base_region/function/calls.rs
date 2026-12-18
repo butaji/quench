@@ -136,37 +136,45 @@ pub fn method_call_inlined(
     Some(std::iter::once(read).chain(dispatch(&shape, arms)).collect())
 }
 
-/// A call of a native Math function a row computes (`Math.sqrt(x)`): its callee
-/// register was defined by a field read of a Stable global's member that was that native when the
-/// code was built (`GlobalRead::NativeMember`), and the call passes one argument. The rows: the
-/// callee's identity guarded (any other callee leaves at the call, for the interpreter to call it),
-/// then the staged Math operation of the argument into the result, which leaves where it is no
-/// Number. The holder's exact shape is held, so the identity is not recycled while the code runs.
-/// The interpreter's call protocol, the native's dispatch and its argument copy fold away: partial
-/// evaluation of the call on the callee the site proves.
-pub fn math_call(
-    region: &LoopRegion,
-    sites: &Sites,
-    shape: &CallShape,
-) -> Option<Vec<Decoded>> {
+/// A call of a Math function (`Math.sqrt`, `math.floor`, etc.) whose callee comes from a member
+/// read or captured intrinsic: guards identity when needed and runs the staged row inline.
+pub fn math_call(region: &LoopRegion, sites: &Sites, shape: &CallShape) -> Option<Vec<Decoded>> {
     use quench_runtime::vm::global_facts::GlobalRead;
     (shape.form == CallForm::Plain && (1..=MAX_NATIVE_ARGUMENTS).contains(&shape.argc))
         .then_some(())?;
     let defined = defining_read(region, shape)?;
-    let GlobalRead::NativeMember {
-        value,
-        native,
-        holder,
-        cell,
-        ..
-    } = member_read(sites, region, defined)?
-    else {
-        return None;
-    };
-    let operation = fold::math_row(native, shape)?;
-    Some(member_call_rows(
-        region, defined, shape, value, holder, cell, operation,
-    ))
+    match member_read(sites, region, defined)? {
+        GlobalRead::NativeMember { value, native, holder, cell, .. } => {
+            let operation = fold::math_row(native, shape)?;
+            Some(member_call_rows(region, defined, shape, value, holder, cell, operation))
+        }
+        GlobalRead::HostIntrinsic { value, intrinsic, holder, cell, from_capture } => {
+            host_intrinsic_math_rows(region, defined, shape, (value, intrinsic, holder, cell, from_capture))
+        }
+        _ => None,
+    }
+}
+
+fn host_intrinsic_math_rows(
+    region: &LoopRegion,
+    defined: usize,
+    shape: &CallShape,
+    (value, intrinsic, holder, cell, from_capture): (
+        quench_runtime::Value,
+        quench_runtime::HostIntrinsic,
+        u32,
+        Option<quench_runtime::vm::global_facts::StableCell>,
+        bool,
+    ),
+) -> Option<Vec<Decoded>> {
+    let operation = fold::host_math_row(intrinsic, shape)?;
+    if from_capture {
+        return Some(vec![
+            identity_row(shape.callee, value.to_bits()),
+            Decoded { holder: Some(holder), cell, ..operation },
+        ]);
+    }
+    Some(member_call_rows(region, defined, shape, value, holder, cell, operation))
 }
 
 /// The rows of a Math call whose callee is the member read at `defined`: the operation alone where that read is the callee's
@@ -280,7 +288,8 @@ fn native_global(
         | GlobalRead::Slot(_)
         | GlobalRead::Lexical(_)
         | GlobalRead::Held(_)
-        | GlobalRead::Dynamic => return None,
+        | GlobalRead::Dynamic
+        | GlobalRead::HostIntrinsic { .. } => return None,
     };
     Some((value, native, holder))
 }

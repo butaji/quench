@@ -50,6 +50,7 @@ pub struct InlineBody {
     /// The other immediate constants its loads name (`null`, `undefined`, booleans: no heap reference), by pool index,
     /// which a load writes as they are.
     values: Vec<Option<quench_runtime::value::Value>>,
+    undefined_register: Option<Register>,
 }
 
 impl InlineBody {
@@ -81,6 +82,7 @@ impl InlineBody {
             feedback: std::rc::Rc::new(feedback),
             numbers,
             values,
+            undefined_register: function.undefined_register,
         })
     }
 }
@@ -444,6 +446,8 @@ impl Callees {
             captures: (callee.capture_values.addr(), callee.capture_len),
             reads: known.reads,
             field_site: &field_site,
+            undefined_register: body.undefined_register,
+            allow_empty_return: effects::ignores_return_count(region, known.program, shape),
         };
         plan_inline(shape, target, &inlinable, context)
     }
@@ -459,20 +463,11 @@ fn plan_inline(
 ) -> Option<InlineSite> {
     let mut trial = context.clone();
     let site = InlineSite::plan(shape, target, inlinable, &mut trial)
-        .inspect_err(note_inline_refusal)
+        .inspect_err(effects::note_inline_refusal)
         .ok()?;
     *context = trial;
     note_inlined();
     Some(site)
-}
-
-/// Notes a refused inline in the trace's rejections, by why it was refused.
-fn note_inline_refusal<E: std::fmt::Debug>(why: &E) {
-    super::note(|_, rejects| {
-        *rejects
-            .entry(format!("inline refused: {why:?}"))
-            .or_default() += 1
-    })
 }
 
 /// The hole of a direct row that holds its record's address (`call_plan::direct_part`).

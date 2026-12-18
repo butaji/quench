@@ -6,6 +6,7 @@ use super::*;
 use crate::heap::ArrayElements;
 use crate::host::HostIntrinsic;
 use crate::staged::object_encoding::INLINE_PROPERTY_COUNT;
+mod exact_math;
 mod sequence;
 mod string_fast;
 
@@ -99,7 +100,7 @@ impl Vm {
             .or_else(|| self.try_container_or_slice_intrinsic(intrinsic, args))
     }
 
-    fn resolve_host_intrinsic(&self, callee: Value) -> Option<HostIntrinsic> {
+    pub fn resolve_host_intrinsic(&self, callee: Value) -> Option<HostIntrinsic> {
         let record = self.function_record(callee)?;
         let FunctionKind::Native(Native::HostFunction) = record.kind() else {
             return None;
@@ -117,6 +118,8 @@ impl Vm {
             return self.intrinsic_exact_unary(args, op);
         }
         match intrinsic {
+            HostIntrinsic::ExactMin => self.intrinsic_exact_extreme(args, false),
+            HostIntrinsic::ExactMax => self.intrinsic_exact_extreme(args, true),
             HostIntrinsic::ReturnMulti => Some(self.set_return_values(args)),
             HostIntrinsic::ReturnMultiIfFirstHolds => self.intrinsic_return_if_first_holds(args),
             HostIntrinsic::TakeExtraReturns => Some(self.intrinsic_take_extra_returns()),
@@ -187,23 +190,6 @@ impl Vm {
         self.set_meta_descriptor(target, meta).ok()?;
         self.reset_extra_returns_if_set();
         Some(target)
-    }
-
-    fn intrinsic_exact_unary(&mut self, args: &[Value], op: ExactUnary) -> Option<Value> {
-        use crate::staged::host_rows::ParsedNumber;
-        let v = *args.first()?;
-        let exact = self.as_exact_int64(v);
-        let number = match exact {
-            Some(n) => ParsedNumber::Int(n),
-            None => ParsedNumber::Float(v.as_number()?),
-        };
-        let out = match op.apply(number) {
-            ParsedNumber::Int(n) if exact == Some(n) => v,
-            ParsedNumber::Int(n) => self.exact_int64(n),
-            ParsedNumber::Float(n) => Value::from_float_bits64(n.to_bits()),
-        };
-        self.reset_extra_returns_if_set();
-        Some(out)
     }
 
     fn intrinsic_take_extra_returns(&mut self) -> Value {

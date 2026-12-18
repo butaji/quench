@@ -125,6 +125,9 @@ pub struct LaneBodyTunables {
     /// a hot loop while the code compiles (Richards' first body: 300 ms); the code waits at
     /// most this many entries once ready.
     pub compile_poll_interval: u16,
+    /// The leaves (and completions) an installed lane body takes before back-pressure first weighs
+    /// whether completions repay leave recovery (`LaneViewLeaveOps::note_leave_pressure`).
+    pub leave_prior_runs: u64,
 }
 
 /// The Wasm function and module tiers.

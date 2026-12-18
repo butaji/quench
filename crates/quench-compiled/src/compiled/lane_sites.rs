@@ -7,6 +7,8 @@ mod code_flow;
 mod global_stores;
 #[path = "lane_sites/helpers.rs"]
 mod helpers;
+#[path = "lane_sites/host_intrinsics.rs"]
+mod host_intrinsics;
 #[path = "lane_sites/native_members.rs"]
 mod native_members;
 use code_flow::*;
@@ -100,6 +102,18 @@ impl Vm {
         unit: &lane_unit::Unit,
         table: GlobalTable,
     ) -> GlobalReads {
+        self.global_table_with_captures(program, function, unit, table, &[])
+    }
+
+    /// Collects the function's global and folded host-intrinsic reads, including live captured math intrinsics.
+    pub fn global_table_with_captures(
+        &mut self,
+        program: &ResidualProgram,
+        function: u32,
+        unit: &lane_unit::Unit,
+        table: GlobalTable,
+        captured: &[(usize, Value)],
+    ) -> GlobalReads {
         let reads = self.global_reads_in_lane(program, function, unit);
         let loads = reads.range(0..=usize::MAX).map(|(pc, read)| (pc, *read));
         match table {
@@ -109,6 +123,7 @@ impl Vm {
             GlobalTable::Base => {
                 let stores = self.lexical_stores(program, function, unit);
                 let lexical = lexical_loads(self, program, function, unit);
+                let captured_intrinsics = host_intrinsics::captured_host_intrinsics(self, captured);
                 loads
                     .map(|(pc, read)| {
                         let read = if held_object(&reads, pc, read) {
@@ -120,6 +135,7 @@ impl Vm {
                     })
                     .chain(stores)
                     .chain(lexical)
+                    .chain(captured_intrinsics)
                     .collect()
             }
         }
@@ -360,23 +376,28 @@ impl Vm {
         };
         let atom = member_read_atom(unit, pc)?;
         let value = self.own_plain_data(object, atom)??;
-        let native = self.native_of(value)?;
-        Some((
-            pc + 1,
-            GlobalRead::NativeMember {
-                value,
-                native,
-                holder: self.native_holder(object)?,
-                folds: true,
-                cell: stable_cell(*read),
-                link: ReceiverLink::None,
-            },
-        ))
+        let holder = self.native_holder(object)?;
+        let cell = stable_cell(*read);
+        if let Some(native) = self.native_of(value) {
+            return Some((
+                pc + 1,
+                GlobalRead::NativeMember {
+                    value,
+                    native,
+                    holder,
+                    folds: true,
+                    cell,
+                    link: ReceiverLink::None,
+                },
+            ));
+        }
+        let intrinsic = self.resolve_host_intrinsic(value)?;
+        host_intrinsics::host_intrinsic_member(value, intrinsic, holder, cell).map(|r| (pc + 1, r))
     }
 
     /// The exact shape of `holder`, an object whose own native functions code calls inline,
     /// made a watched prototype so that a write to one of its values retires that code.
-    fn native_holder(&mut self, holder: Value) -> Option<u32> {
+    pub(super) fn native_holder(&mut self, holder: Value) -> Option<u32> {
         self.mark_prototype(holder);
         Some(self.object_data(holder)?.shape().raw())
     }

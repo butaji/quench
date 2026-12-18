@@ -58,9 +58,30 @@ pub(super) fn extreme_row<const K: u8>(mut frame: Places) -> Out {
         left: Operand::register(LEFT),
         right: Operand::register(RIGHT),
         maximum: K == MAX,
+        mode: crate::staged::ArithmeticMode::Canonical,
     });
     let done = number_step(&mut frame, operation, PhantomData::<numeric::kind::Extreme_>).is_some();
     finish(frame, done)
+}
+
+/// Lua exact `math.min` or `math.max` preserving integer vs float subtypes and ties.
+#[inline(always)]
+pub(super) fn exact_extreme_row<const K: u8, const SPEC: bool>(mut frame: Places) -> Out {
+    let operation = NumberOperation::Extreme(ExtremeOperation {
+        destination: DEST,
+        left: Operand::register(LEFT),
+        right: Operand::register(RIGHT),
+        maximum: K == EXACT_MAX,
+        mode: crate::staged::ArithmeticMode::Exact,
+    });
+    if !SPEC {
+        let mut tagged = frame.with_view(crate::places::TaggedNumbers);
+        let done = number_step(&mut tagged, operation, PhantomData::<numeric::kind::Extreme_>).is_some();
+        finish(tagged, done)
+    } else {
+        let done = number_step(&mut frame, operation, PhantomData::<numeric::kind::Extreme_>).is_some();
+        finish(frame, done)
+    }
 }
 
 /// `Math.imul` of the two operands, int32s; a general row proves them first, as the remainder does.
@@ -109,11 +130,37 @@ pub(super) fn math_row<const K: u8>(mut frame: Places) -> Out {
             destination: DEST,
             source: Operand::register(LEFT),
             operation,
+            mode: crate::staged::ArithmeticMode::Canonical,
         }),
         PhantomData::<numeric::kind::Math_>,
     )
     .is_some();
     finish(frame, done)
+}
+
+/// Lua exact `math.{sqrt,floor,ceil,abs}` preserving integer vs float subtypes.
+#[inline(always)]
+pub(super) fn exact_math_row<const K: u8, const SPEC: bool>(mut frame: Places) -> Out {
+    let operation = match K {
+        EXACT_FLOOR => FloatUnary::Floor,
+        EXACT_CEIL => FloatUnary::Ceil,
+        EXACT_ABS => FloatUnary::Abs,
+        _ => FloatUnary::Sqrt,
+    };
+    let step = NumberOperation::Math(MathOperation {
+        destination: DEST,
+        source: Operand::register(LEFT),
+        operation,
+        mode: crate::staged::ArithmeticMode::Exact,
+    });
+    if const { K == EXACT_SQRT || (K == EXACT_ABS && !SPEC) } {
+        let mut tagged = frame.with_view(crate::places::TaggedNumbers);
+        let done = number_step(&mut tagged, step, PhantomData::<numeric::kind::Math_>).is_some();
+        finish(tagged, done)
+    } else {
+        let done = number_step(&mut frame, step, PhantomData::<numeric::kind::Math_>).is_some();
+        finish(frame, done)
+    }
 }
 
 /// ToUint32 and ToInt32 have the same low bits. The frame already knows

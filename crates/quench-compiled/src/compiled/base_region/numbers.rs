@@ -97,6 +97,17 @@ fn leaves_on_other(kind: Kind) -> bool {
             | Kind::FloorRem
             | Kind::ExactDiv
             | Kind::ExactNeg
+            | Kind::ExactAnd
+            | Kind::ExactOr
+            | Kind::ExactXor
+            | Kind::ExactShl
+            | Kind::ExactShr
+            | Kind::ExactSqrt
+            | Kind::ExactFloor
+            | Kind::ExactCeil
+            | Kind::ExactAbs
+            | Kind::ExactMin
+            | Kind::ExactMax
     )
 }
 

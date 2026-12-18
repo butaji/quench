@@ -90,7 +90,12 @@ impl RowFacts {
             compare_jump_operation: meaning::is_jump_binary_false(instruction),
             binary_meaning,
             compares_words: binary_meaning
-                && equality_operator(instruction.binary_operator()).is_some(),
+                && (equality_operator(instruction.binary_operator()).is_some()
+                    || matches!(
+                        instruction.binary_operator(),
+                        crate::vm::operations::BINARY_OP_VALUE_EQUAL
+                            | crate::vm::operations::BINARY_OP_VALUE_NOT_EQUAL
+                    )),
             reads: reads_of(instruction),
             binary: meaning::is_binary(instruction),
             binary_arithmetic: meaning::is_binary_arithmetic(instruction),

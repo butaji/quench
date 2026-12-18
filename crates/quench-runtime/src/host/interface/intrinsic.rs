@@ -10,6 +10,8 @@ pub enum HostIntrinsic {
     ExactFloor,
     ExactCeil,
     ExactAbs,
+    ExactMin,
+    ExactMax,
     ReturnMulti,
     /// Returns every argument (`ReturnMulti`) when the first is neither undefined, null nor
     /// `false` (Lua's `assert` passing); any other call is left to the host function.

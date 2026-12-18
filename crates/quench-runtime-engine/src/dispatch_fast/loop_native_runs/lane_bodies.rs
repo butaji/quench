@@ -110,14 +110,22 @@ pub(crate) fn jit_lane_body(
     function: u32,
     parameters: &[Value],
 ) -> crate::compiled::LaneBodyOutcome {
-    let vm = unsafe { vm(cx) };
-    // SAFETY: the context's program outlives the lane run.
+    // SAFETY: the context's program outlives the lane run; only collect captures for `own`'s own frame.
     let code = unsafe { &*(*cx).code };
+    let captured = if unsafe { (*cx).base == own.records.base() } {
+        code.function_get(function as usize)
+            .map(|body| crate::dispatch_fast::collect_capture_values(cx, 0, body.instructions()))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let vm = unsafe { vm(cx) };
     let direct = |vm: &Vm| direct_callees_of(vm, own, function, code);
     vm.base_body_work(
         code,
         function,
         parameters,
+        &captured,
         own,
         &direct,
         quench_rows::call_facts::ArgFacts::UNKNOWN,
@@ -149,7 +157,7 @@ pub(in crate::dispatch_fast) fn serve_keyed_demands(
     let direct = |vm: &Vm| direct_callees_of(vm, own, function, code);
     for demand in &demands {
         if !keyed_held(own, demand.key) {
-            vm.base_body_work(code, function, &[], own, &direct, demand.key);
+            vm.base_body_work(code, function, &[], &[], own, &direct, demand.key);
         }
         if !keyed_held(own, demand.key) {
             continue;

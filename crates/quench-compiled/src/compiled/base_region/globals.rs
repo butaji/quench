@@ -98,7 +98,8 @@ pub fn global_row(known: Known, pc: u32, instruction: WideInstruction) -> Option
         | GlobalRead::Frozen { .. }
         | GlobalRead::Held(_)
         | GlobalRead::Dynamic
-        | GlobalRead::NativeMember { .. } => None,
+        | GlobalRead::NativeMember { .. }
+        | GlobalRead::HostIntrinsic { .. } => None,
     }
 }
 

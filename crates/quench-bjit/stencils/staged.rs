@@ -154,6 +154,8 @@ pub(crate) mod stencil_rows;
 mod heap;
 #[cfg(stencil_family = "array")]
 pub(crate) use heap::{heap_step_of, arrays::{array_append_step, direct_array_step, typed_length_step}};
+#[cfg(stencil_family = "array")]
+pub(crate) use stencil_rows::step_sequence_length_of;
 #[cfg(stencil_family = "heap")]
 #[path = "../../quench-runtime/src/staged/bump.rs"]
 pub(crate) mod bump;

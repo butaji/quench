@@ -53,6 +53,8 @@ pub struct Unfolded {
     pub origin: Vec<Option<u32>>,
     /// The (window home, argument register) of each parameter read in place.
     pub aliases: Vec<(Register, Register)>,
+    /// Caller registers in the callee's window initialized to `undefined` before entry.
+    pub undefined_homes: Vec<Register>,
     /// The callee's registers: the window is `base .. base + registers`.
     pub registers: u16,
 }
@@ -118,29 +120,31 @@ pub struct Body<'a> {
     pub code: &'a [WideInstruction],
     pub registers: u16,
     pub homes: &'a [(u16, Register)],
+    pub undefined_register: Option<Register>,
+    pub allow_empty_return: bool,
 }
 
 /// `callee` unfolded at `site`.
 pub fn unfold(callee: Body<'_>, site: UnfoldSite) -> Result<Unfolded, Refused> {
     let (code, homes) = (callee.code, callee.homes);
     let reached = super::reachable_from(code, [0]);
-    if homes.iter().any(|(argument, _)| *argument >= site.argc) {
-        return Err(Refused::Arguments);
-    }
     u16::try_from(u32::from(site.base.raw()) + u32::from(callee.registers))
         .ok()
         .filter(|top| *top <= super::REGISTER_MASK)
         .ok_or(Refused::Registers)?;
     let written = live_written_registers(code, &reached);
-    let (copied, aliases) = split_parameters(site, homes, &written);
+    let (present, undefined_homes) =
+        partition_parameters(site, homes, callee.undefined_register);
+    let (copied, aliases) = split_parameters(site, &present, &written);
     let unfolding = Unfolding {
         site,
         base: site.base,
         aliases,
         reached,
         len: code.len(),
+        allow_empty_return: callee.allow_empty_return,
     };
-    unfolding.initialized(code, homes, callee.registers)?;
+    unfolding.initialized(code, homes, callee.undefined_register, callee.registers)?;
     let starts = unfolding.starts(code, copied.len() as u32);
     let out = parameter_copies(site, &copied);
     let emitted = fold_code(
@@ -156,37 +160,61 @@ pub fn unfold(callee: Body<'_>, site: UnfoldSite) -> Result<Unfolded, Refused> {
         code: emitted.code,
         origin: emitted.origin,
         aliases: unfolding.aliases,
+        undefined_homes,
         registers: callee.registers,
     })
 }
 
+/// Separates present arguments (`< site.argc`) from missing trailing parameters and `undefined_register`.
+fn partition_parameters(
+    site: UnfoldSite,
+    homes: &[(u16, Register)],
+    undefined_register: Option<Register>,
+) -> (Vec<(u16, Register)>, Vec<Register>) {
+    let mut present = Vec::with_capacity(homes.len());
+    let mut undefined_homes = Vec::new();
+    for &(argument, home) in homes {
+        if argument < site.argc {
+            present.push((argument, home));
+        } else {
+            undefined_homes.push(site.base.offset(home.raw()));
+        }
+    }
+    if let Some(undef) = undefined_register
+        && !homes.iter().any(|&(_, home)| home == undef)
+    {
+        undefined_homes.push(site.base.offset(undef.raw()));
+    }
+    (present, undefined_homes)
+}
+
 /// The copies that move each written parameter from its argument register into its home in the window.
-fn parameter_copies(site: UnfoldSite, copied: &[&(u16, Register)]) -> Out {
+fn parameter_copies(site: UnfoldSite, copied: &[(u16, Register)]) -> Out {
     let mut out = Out::default();
-    for (argument, home) in copied {
+    for &(argument, home) in copied {
         out.push(
             None,
             crate::staged::meaning::move_instruction(
                 site.base.offset(home.raw()),
-                site.window.offset(*argument),
+                site.window.offset(argument),
             ),
         );
     }
     out
 }
 
-/// Splits the parameter homes into those the callee writes, which are copied into the window
+/// Splits the present parameter homes into those the callee writes, which are copied into the window
 /// first, and those it never writes, which are read in place from their argument register.
-fn split_parameters<'h>(
+fn split_parameters(
     site: UnfoldSite,
-    homes: &'h [(u16, Register)],
+    homes: &[(u16, Register)],
     written: &[Register],
-) -> (Vec<&'h (u16, Register)>, Vec<(Register, Register)>) {
-    let (copied, aliased): (Vec<&'h (u16, Register)>, Vec<&'h (u16, Register)>) =
-        homes.iter().partition(|(_, home)| written.contains(home));
+) -> (Vec<(u16, Register)>, Vec<(Register, Register)>) {
+    let (copied, aliased): (Vec<(u16, Register)>, Vec<(u16, Register)>) =
+        homes.iter().copied().partition(|(_, home)| written.contains(home));
     let aliases: Vec<(Register, Register)> = aliased
-        .iter()
-        .map(|(argument, home)| (*home, site.window.offset(*argument)))
+        .into_iter()
+        .map(|(argument, home)| (home, site.window.offset(argument)))
         .collect();
     (copied, aliases)
 }
@@ -327,6 +355,7 @@ struct Unfolding {
     aliases: Vec<(Register, Register)>,
     reached: BitSet,
     len: usize,
+    allow_empty_return: bool,
 }
 
 /// Resolves a callee register into the caller's window, honoring read-only parameter aliases.
@@ -386,11 +415,13 @@ impl Unfolding {
         &self,
         code: &[WideInstruction],
         homes: &[(u16, Register)],
+        undefined_register: Option<Register>,
         registers: u16,
     ) -> Result<(), Refused> {
         let size = usize::from(registers);
         let entry = BitSet::from_fn(size, |register| {
             !homes.iter().any(|(_, home)| home.index() == register)
+                && undefined_register.is_none_or(|undef| undef.index() != register)
         });
         let mut flow = Unwritten {
             code,
@@ -430,6 +461,7 @@ impl Unfolding {
             completion: Completion::Elide {
                 last: !self.reached_after(pc as usize),
             },
+            allow_empty_return: self.allow_empty_return,
         };
         for part in into(instruction, &frame).ok_or(Refused::Row(pc))? {
             out.push(Some(pc), part);

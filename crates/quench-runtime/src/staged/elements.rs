@@ -11,6 +11,8 @@ mod inline_backing;
 #[path = "elements/run.rs"]
 mod run;
 pub(crate) use run::{ElementRuns, element_run, extras_run, first_value, from_values};
+#[path = "elements/sequence.rs"]
+mod sequence;
 #[path = "elements/view.rs"]
 mod view;
 #[path = "elements/write.rs"]
@@ -27,6 +29,7 @@ pub use backing::{
 };
 pub(crate) use backing::{ArrayRecords, any_backing_element, resizable_backing};
 pub(crate) use backing::array_header;
+pub use sequence::sequence_length;
 #[cfg(not(stencil_build))]
 pub(crate) use concrete::{
     concrete_append_in_room, concrete_array_length, concrete_other, concrete_record_element,

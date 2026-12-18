@@ -104,24 +104,31 @@ fn fast_arm(instruction: WideInstruction, denoted: &Denoted, known: Known) -> Op
             staged_plain_arm(instruction, numeric::row_names::STAGED_COERCIBLE)
         }
         Some(FastArm::Unary) => staged_unary_arm(instruction),
+        Some(FastArm::SequenceLength) => {
+            (instruction.result_flags() == 0 && !instruction.returns_from_frame())
+                .then_some(Heap::SequenceLength)
+        }
         Some(FastArm::TypeofWord) => typeof_arm(operation),
         None => staged_binary_arm(instruction, known).or_else(|| empty_array_arm(denoted)),
     }
 }
 
-/// The inline row of a zero-length array (`Allocation::Array` of length 0, `Heap::EmptyArray`), made from the array
-/// space's cursor and the captured template: the fast arm of its helper step. A double backing the literal's binding
-/// declares (`numbers`) is no other array's until its first Number that is no int32, so the row makes it as any.
+/// The inline row of a zero-length array (`Allocation::Array` of length 0), made from the array space's cursor
+/// and the captured template: the fast arm of its helper step.
 fn empty_array_arm(denoted: &Denoted) -> Option<Heap> {
-    matches!(
-        denoted.allocation,
+    match denoted.allocation {
         Some(quench_runtime::staged::Allocation::Array {
             length: 0,
             one_based: false,
             ..
-        })
-    )
-    .then_some(Heap::EmptyArray)
+        }) => Some(Heap::EmptyArray),
+        Some(quench_runtime::staged::Allocation::Array {
+            length: 0,
+            one_based: true,
+            ..
+        }) => Some(Heap::EmptyOneBasedArray),
+        _ => None,
+    }
 }
 
 /// The word of a staged binary's constant right operand (`x !== null`, `i < 2`), which the row reads from its hole
@@ -171,7 +178,7 @@ fn fast_operands(instruction: WideInstruction, fast: Heap) -> (Option<Source>, O
             instruction.optional_register_b().map(Source::Register),
             Some(instruction.register_a()),
         ),
-        Heap::EmptyArray => (None, None),
+        Heap::EmptyArray | Heap::EmptyOneBasedArray => (None, None),
         Heap::Staged(_) => (staged_read(instruction), None),
         _ => (Some(Source::Register(instruction.register_b())), None),
     }

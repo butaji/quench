@@ -8,10 +8,10 @@ use crate::staged::numeric::{ArithmeticMode, BitwiseOperation};
 
 const fn bitwise_of(kind: u8) -> NumberBitwise {
     match kind {
-        AND => NumberBitwise::And,
-        OR => NumberBitwise::Or,
-        XOR => NumberBitwise::Xor,
-        SHL => NumberBitwise::ShiftLeft,
+        AND | EXACT_AND => NumberBitwise::And,
+        OR | EXACT_OR => NumberBitwise::Or,
+        XOR | EXACT_XOR => NumberBitwise::Xor,
+        SHL | EXACT_SHL => NumberBitwise::ShiftLeft,
         SHR => NumberBitwise::ShiftRight,
         _ => NumberBitwise::ShiftRightUnsigned,
     }
@@ -35,12 +35,14 @@ pub(super) fn bitwise_row<const K: u8, const D: u8>(mut frame: Places) -> Out {
             left,
             right,
             operation,
-            mode: ArithmeticMode::Canonical,
+            mode: super::mode_of(K),
         }),
         PhantomData::<numeric::kind::Bitwise_>,
     )
     .is_some();
-    if const { holds_int(D) || !matches!(bitwise_of(K), NumberBitwise::ShiftRightUnsigned) } || done {
+    if const { holds_int(D) || is_exact(K) || !matches!(bitwise_of(K), NumberBitwise::ShiftRightUnsigned) }
+        || done
+    {
         return finish(frame, done);
     }
     unsigned_shift_number(frame, left, right, operation)

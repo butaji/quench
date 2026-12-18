@@ -189,8 +189,12 @@ heap::STAGED_LOOSE_EQ eq_undef_null
 heap::STAGED_LOOSE_NE eq_undef_null
 heap::STAGED_STRICT_EQ eq_int
 heap::STAGED_STRICT_NE eq_int
+heap::STAGED_VALUE_EQ eq_int
+heap::STAGED_VALUE_NE eq_int
 heap::EMPTY_OBJECT_ROW v_obj_add
 heap::EMPTY_ARRAY_ROW v_array_push_grow
+heap::EMPTY_ONE_BASED_ARRAY_ROW v_array_push_grow
+heap::SEQUENCE_LENGTH_ROW arr_length
 heap::IC_GET_ARENA_ROW field_read
 heap::IC_GET_PACKED_ROW field_read
 number::MOVE c_locals_rotate
@@ -261,3 +265,14 @@ number::EXACT_MUL int_mul
 number::FLOOR_REM int_mod
 number::EXACT_DIV dbl_div
 number::EXACT_NEG neg_op
+number::EXACT_AND bitwise
+number::EXACT_OR bitwise
+number::EXACT_XOR bitwise
+number::EXACT_SHL shl_shr
+number::EXACT_SHR shl_shr
+number::EXACT_SQRT math_sqrt
+number::EXACT_FLOOR math_floor
+number::EXACT_CEIL math_ceil
+number::EXACT_ABS math_abs
+number::EXACT_MIN math_minmax
+number::EXACT_MAX math_minmax

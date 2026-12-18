@@ -23,6 +23,7 @@ pub(super) struct FoldedInputs {
 #[quench_macros::ext(CompiledFoldedBodyVm)]
 impl Vm {
     /// The region of `function`'s body, with the callees it calls and the facts its code folds (`FoldedInputs`).
+    #[allow(clippy::too_many_arguments)]
     fn folded_inputs(
         &mut self,
         program: &ResidualProgram,
@@ -30,6 +31,7 @@ impl Vm {
         body: &quench_runtime::bytecode::Function,
         code: Vec<WideInstruction>,
         parameters: &[Value],
+        captured: &[(usize, Value)],
         direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
         key: ArgFacts,
     ) -> Option<FoldedInputs> {
@@ -42,24 +44,11 @@ impl Vm {
         let callees = self.stitch_callees(program, function, region.instructions(), &direct(self));
         // Where the VM and the program run specialized, the code holds Stable facts: stores run in place for the atoms no method cache names, prototype-held reads fold.
         let folds = self.specialized && program.specialized;
-        let site = self.site_facts(
-            folds,
-            program,
-            function,
-            (region.instructions(), parameters),
-            body,
-        );
+        let site = self.site_facts(folds, program, function, (region.instructions(), parameters, captured), body);
         let classes = self.class_prototypes(program, function, region.instructions(), parameters);
         Some(FoldedInputs {
-            param_registers: parameter_registers(body),
-            region,
-            callees,
-            seen,
-            folds,
-            site,
-            classes,
-            invalidation: Invalidation::default(),
-            key,
+            param_registers: parameter_registers(body), region, callees, seen,
+            folds, site, classes, invalidation: Invalidation::default(), key,
         })
     }
 

@@ -221,6 +221,19 @@ macro_rules! catalog {
     EXACT_DIV twin: kernel(dbl_div),
     /// Exact negation (`UNARY_OP_EXACT_NEG`, Lua's unary `-`): preserves integer type on `-0` and overflows `i32::MIN`.
     EXACT_NEG twin: kernel(neg_op),
+    /// Exact 64-bit integer bitwise ops (`BINARY_OP_INT64_*`, Lua's): reject floats instead of JS ToInt32.
+    EXACT_AND twin: kernel(bitwise),
+    EXACT_OR twin: kernel(bitwise),
+    EXACT_XOR twin: kernel(bitwise),
+    EXACT_SHL twin: kernel(shl_shr),
+    EXACT_SHR twin: kernel(shl_shr),
+    /// Lua exact math intrinsics (`math.sqrt`, `floor`, `ceil`, `abs`, `min`, `max`), preserving integer vs float subtypes.
+    EXACT_SQRT twin: kernel(math_sqrt),
+    EXACT_FLOOR twin: kernel(math_floor),
+    EXACT_CEIL twin: kernel(math_ceil),
+    EXACT_ABS twin: kernel(math_abs),
+    EXACT_MIN twin: kernel(math_minmax),
+    EXACT_MAX twin: kernel(math_minmax),
     }
         }
     };

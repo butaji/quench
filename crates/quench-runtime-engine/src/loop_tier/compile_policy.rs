@@ -58,11 +58,16 @@ pub(crate) fn loop_compile_in_lane(
         return;
     }
     count_compilation(tier);
+    let captured = crate::dispatch_fast::collect_capture_values(
+        cx,
+        region.header as usize,
+        region.instructions().iter().copied(),
+    );
     // SAFETY: the lane's VM is live, and nothing borrows it across the call.
     let machine = unsafe { vm(cx) };
     machine.host.before_native_compilation();
     let observation = region_facts(cx, machine, r, region, site.function());
-    let started = start_region(cx, machine, site, region, tier, &observation);
+    let started = start_region(cx, machine, site, region, tier, &observation, &captured);
     if let Ok(pending) = &started {
         let (watch, callees) = pending.native_calls();
         machine.programs.note_pending_native_calls(&watch, callees);
@@ -124,13 +129,15 @@ fn region_globals(
     machine: &mut Vm,
     program: &quench_runtime::bytecode::ResidualProgram,
     function: u32,
+    captured: &[(usize, Value)],
 ) -> quench_runtime::vm::global_facts::GlobalReads {
     let unit = crate::compiled::osr_compile::loop_unit(program.function(function as usize));
-    machine.global_table(
+    machine.global_table_with_captures(
         program,
         function,
         &unit,
         quench_runtime::vm::global_facts::GlobalTable::Base,
+        captured,
     )
 }
 
@@ -152,6 +159,7 @@ fn start_region(
     region: &crate::compiled::LoopRegion,
     tier: &LoopTier,
     observation: &crate::compiled::Observation,
+    captured: &[(usize, Value)],
 ) -> Result<crate::compiled::PendingOsrRegion, crate::compiled::Refusal> {
     let program = machine.programs.get(machine.active.program);
     let program = program.as_deref();
@@ -163,7 +171,7 @@ fn start_region(
     let calls = region_calls(cx, machine, program, function);
     let stores = machine.specialized && program.specialized;
     let globals =
-        (region.inlining.is_none() && stores).then(|| region_globals(machine, program, function));
+        (region.inlining.is_none() && stores).then(|| region_globals(machine, program, function, captured));
     let reads = |site: u16| site_loads(machine, site);
     crate::compiled::start_osr_region(crate::compiled::LoopCompile {
         region,

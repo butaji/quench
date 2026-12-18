@@ -120,7 +120,7 @@ impl HeapRoot {
         use super::library::*;
         match kind {
             STAGED_FIRST..=STAGED_LAST => Self::Staged,
-            ARRAY_ROW | APPEND_ROW | LENGTH_ROW | TYPED_LENGTH_ROW => Self::Array,
+            ARRAY_ROW | APPEND_ROW | LENGTH_ROW | TYPED_LENGTH_ROW | SEQUENCE_LENGTH_ROW => Self::Array,
             INDEX_ROW | TYPED_INDEX_ROW..=TYPED_INDEX_LAST => Self::Read,
             STORE_ROW | TYPED_STORE_ROW..=TYPED_STORE_LAST => Self::Store,
             IC_GET_ROW
