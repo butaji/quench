@@ -231,8 +231,8 @@ impl Vm {
         options: crate::compile::HostScriptOptions,
         goal: Option<&str>,
         provided: Option<crate::bytecode::SourceText>,
-    ) -> Result<(crate::ResidualProgram, Option<ScratchPhase>), JsError> {
-        let scratch = goal.is_some().then(ScratchPhase::begin);
+    ) -> Result<(crate::ResidualProgram, Option<crate::compile::ScratchPhase>), JsError> {
+        let scratch = goal.is_some().then(crate::compile::ScratchPhase::begin).flatten();
         // A program keeping only static text cannot compile its functions again from it. One
         // that runs from its kept form encodes each record its load releases.
         let released = if goal.is_some() {
@@ -303,7 +303,7 @@ impl Vm {
         name: &str,
         options: crate::compile::HostScriptOptions,
         goal: Option<&str>,
-        scratch: Option<ScratchPhase>,
+        scratch: Option<crate::compile::ScratchPhase>,
     ) -> Result<crate::PreparedScript, JsError> {
         // Encoded before its records are released: encoding reads every record.
         if goal.is_some()

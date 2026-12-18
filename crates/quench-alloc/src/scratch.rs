@@ -200,6 +200,11 @@ pub fn leave() {
     let _ = ADOPTED.try_with(|adopted| adopted.set(false));
 }
 
+/// Whether the calling thread's large blocks come from the arena.
+pub fn adopted() -> bool {
+    ADOPTED.try_with(Cell::get).unwrap_or(false)
+}
+
 /// Whether `layout` is served from the arena on this thread.
 pub(crate) fn applies(layout: Layout) -> bool {
     layout.size() > MAX_SMALL_BYTES
