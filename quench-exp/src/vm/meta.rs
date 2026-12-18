@@ -2,7 +2,7 @@
 //! metamethod calls, and the inline-cache fills of the cached ops (`site.rs`).
 
 use crate::proto::slot;
-use super::site::Site;
+use super::site::{DICT_ENTRY, Site};
 use super::{Name, Vm};
 use crate::heap::shape::{NO_SLOT, Shape};
 use crate::heap::str::Str;
@@ -153,6 +153,7 @@ impl Vm {
                 let tp = tab(t);
                 // SAFETY: shapes are permanent.
                 if unsafe { (*tp.shape).dict } {
+                    Self::fill_dict(tp, kv, s);
                     return self.index(t, kv);
                 }
                 let slot = Shape::find(tp.shape, key);
@@ -177,6 +178,14 @@ impl Vm {
         match self.fill_inherited(shape, slot, meta, key, s) {
             Some(v) => Ok(v),
             None => self.index(t, kv),
+        }
+    }
+
+    /// Caches dictionary table `t`'s entry of `key` at site `s`, when it holds a non-nil value.
+    fn fill_dict(t: &Table, key: Value, s: *mut Site) {
+        if let Some(e) = t.hash.find(key).filter(|&e| !t.hash.ents[e].1.is_nil()) {
+            // SAFETY: `s` is a site of the running function.
+            unsafe { *s = Site { shape: DICT_ENTRY, slot: e as u32, holder: key, ..Site::EMPTY } };
         }
     }
 
@@ -251,6 +260,7 @@ impl Vm {
         // SAFETY: shapes are permanent; `s` is a site of the running function.
         unsafe {
             if (*before).dict {
+                Self::fill_dict(tp, kv, s);
                 return Ok(());
             }
             let next = if slot != NO_SLOT {

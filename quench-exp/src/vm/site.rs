@@ -8,11 +8,19 @@
 //!   past `m`, which are watching this site), the answer is `value`;
 //! - no metatable: nil.
 //!
+//! A dictionary-mode table (the globals, past `MAX_FIELDS`): `shape` is `DICT_ENTRY`, `slot` the
+//! hash entry that held key `holder`; the entry still holding that key with a non-nil value is
+//! the answer (a get) or is overwritten (a store). Rehashing moves entries, which the key check
+//! sees.
+//!
 //! A store `t.k = v`: `shape` is t's shape, `slot` k's slot, `next` the shape after adding k (null
 //! when k exists); a metatable of shape `mshape` (none recorded: null) has no `__newindex`.
 
 use crate::heap::shape::{NO_SLOT, Shape};
 use crate::value::Value;
+
+/// The `shape` of a site caching a dictionary entry: an address no shape has.
+pub const DICT_ENTRY: *const Shape = std::ptr::dangling();
 
 #[repr(C)]
 pub struct Site {

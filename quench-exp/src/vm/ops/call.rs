@@ -156,11 +156,31 @@ macro_rules! returned {
     };
 }
 
+// A call: a Lua callee's frame is pushed in the handler itself, which stays frameless; a native
+// or a `__call` goes through a handler of its own (it needs a Rust stack frame).
 handler!(op_call, Call, |vm, pc, base, i| {
     // SAFETY: a register of the frame.
     let func = unsafe { base.add(i.a()) };
-    let nargs = arg_count(vm, func, i.b());
-    resume!(vm, vm.invoke(after!(pc), base, func, nargs, i.c() as i32 - 1))
+    // SAFETY: as above.
+    let f = unsafe { *func };
+    if f.is(TAG_FUNC) {
+        let fp = f.as_ptr::<Func>();
+        // SAFETY: a live function.
+        if unsafe { (*fp).native.is_none() } {
+            vm.save(after!(pc));
+            let nargs = arg_count(vm, func, i.b());
+            resume!(vm, vm.push_lua(fp, func, nargs, i.c() as i32 - 1))
+        }
+    }
+    #[inline(never)]
+    extern "rust-preserve-none" fn other(vm: &mut Vm, pc: *const u64, base: *mut Value) -> Status {
+        let i = I(pc);
+        // SAFETY: a register of the frame.
+        let func = unsafe { base.add(i.a()) };
+        let nargs = arg_count(vm, func, i.b());
+        resume!(vm, vm.invoke(after!(pc), base, func, nargs, i.c() as i32 - 1))
+    }
+    become other(vm, pc, base)
 });
 
 handler!(op_tailcall, TailCall, |vm, pc, base, i| {
