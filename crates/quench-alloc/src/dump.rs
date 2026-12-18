@@ -17,6 +17,11 @@ pub const DUMP_BASE: usize = 0x0f00_0000_0000;
 const DUMP_BYTES: usize = 1 << 34;
 /// The arena's range.
 const DUMP: Span = Span::new(DUMP_BASE, DUMP_BYTES);
+/// The reserved tail of the arena: the library image is mapped here while dumping (`dump_image`),
+/// so a dump's span ends below it and a snapshot does not store the image.
+pub const IMAGE_AT: usize = DUMP_BASE + DUMP_BYTES - IMAGE_RESERVE;
+/// The size of the image's window: the largest library image a dump maps.
+const IMAGE_RESERVE: usize = 1 << 30;
 
 /// The smallest alignment of an arena block.
 const MIN_BLOCK_ALIGN: usize = 16;
@@ -68,7 +73,7 @@ pub fn end_dump() -> (usize, usize) {
 pub fn align_dump_phase() {
     if DUMPING.load(Ordering::Relaxed) {
         // An empty block: the cursor moves to the boundary and no further.
-        let _ = span::bump(&TOP, PHASE_ALIGN, 0, DUMP.end());
+        let _ = span::bump(&TOP, PHASE_ALIGN, 0, IMAGE_AT);
     }
 }
 
@@ -78,15 +83,12 @@ const PHASE_ALIGN: usize = 4096;
 /// A block of the arena for `layout`, or null once it is spent.
 pub(crate) fn alloc(layout: Layout) -> *mut u8 {
     let align = layout.align().max(MIN_BLOCK_ALIGN);
-    span::bump(&TOP, align, layout.size().max(1), DUMP.end())
+    span::bump(&TOP, align, layout.size().max(1), IMAGE_AT)
         .map_or(std::ptr::null_mut(), |start| start as *mut u8)
 }
 
-/// A block of `len` bytes in the arena while dumping, or `None` when not dumping (or spent).
-pub fn dump_block(len: usize) -> Option<*mut u8> {
-    if !DUMPING.load(Ordering::Acquire) {
-        return None;
-    }
-    let block = alloc(Layout::from_size_align(len, 1).ok()?);
-    (!block.is_null()).then_some(block)
+/// The address of a library image of `len` bytes while dumping: its window at `IMAGE_AT`, which
+/// the caller maps over the reservation; `None` when not dumping or the image is too large.
+pub fn dump_image(len: usize) -> Option<usize> {
+    (DUMPING.load(Ordering::Acquire) && len <= IMAGE_RESERVE).then_some(IMAGE_AT)
 }
