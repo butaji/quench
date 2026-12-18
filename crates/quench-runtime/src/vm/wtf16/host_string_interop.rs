@@ -95,7 +95,7 @@ impl JsString {
     }
 
     /// The host text a `Wide` string made, if any.
-    pub(super) fn existing_host(&self) -> Option<&Rc<str>> {
+    pub(crate) fn existing_host(&self) -> Option<&Rc<str>> {
         match &self.repr {
             Repr::Flat(_) => None,
             Repr::Shared(inner) => inner.existing_host(),

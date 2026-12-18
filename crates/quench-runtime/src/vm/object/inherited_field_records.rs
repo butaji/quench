@@ -18,10 +18,7 @@ impl Vm {
         }
         self.note_field_cache_write(site);
         let head = self.field.inherited_indices.get(site);
-        let recorded = {
-            let mut tables = self.field.tables.borrow_mut();
-            record_mru_entry(&mut tables.inherited, head, INHERITED_FIELD_CACHE_WAYS, cache)
-        };
+        let recorded = self.field.tables.borrow_mut().record_inherited(head, cache);
         if let Some(slot) = recorded {
             self.field.inherited_indices.set(site, slot);
         }

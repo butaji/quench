@@ -47,6 +47,21 @@ pub(in crate::vm) struct ProgramCacheLayout {
 }
 
 impl ProgramCacheLayout {
+    pub(in crate::vm) fn at(
+        field_base: usize,
+        method_base: usize,
+        object_base: usize,
+        sites: crate::bytecode::CacheSiteCounts,
+    ) -> Self {
+        Self {
+            field_base,
+            method_base,
+            object_base,
+            sites,
+            shared_uncached_field: Self::shared_uncached_field(field_base, sites.fields),
+        }
+    }
+
     pub(in crate::vm) fn shared_uncached_field(
         field_base: usize,
         field_sites: u16,

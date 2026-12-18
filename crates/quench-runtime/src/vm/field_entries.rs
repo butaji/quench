@@ -274,6 +274,10 @@ pub(in crate::vm) struct FieldFactTables {
     pub(in crate::vm) accessors: Vec<AccessorFieldCache>,
     /// Inherited reads, each site's chain linked newest first through `next` (`FieldSites::inherited_indices`).
     pub(in crate::vm) inherited: Vec<InheritedFieldCache>,
+    /// The accessor and inherited entries no site's chain names any more (`release_accessor_chain`,
+    /// `release_inherited_chain`), which the next record reuses.
+    pub(in crate::vm) free_accessors: Vec<u32>,
+    pub(in crate::vm) free_inherited: Vec<u32>,
 }
 
 impl FieldFactTables {
@@ -284,6 +288,8 @@ impl FieldFactTables {
             keyed_adds: Default::default(),
             accessors: Vec::new(),
             inherited: Vec::new(),
+            free_accessors: Vec::new(),
+            free_inherited: Vec::new(),
         }
     }
 

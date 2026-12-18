@@ -21,24 +21,6 @@ mod bind;
 mod function_reflection;
 
 impl Vm {
-    pub(super) fn set_function_source(
-        &mut self,
-        function: Value,
-        source: &str,
-    ) -> Result<(), JsError> {
-        let source_value = self.heap.alloc_string(source.into());
-        self.set_function_source_value(function, source_value)
-    }
-
-    pub(super) fn set_function_source_value(
-        &mut self,
-        function: Value,
-        source: Value,
-    ) -> Result<(), JsError> {
-        let source_atom = self.intern_atom("\0quench:function-source");
-        self.set_property(function, source_atom, source)
-    }
-
     /// Read only a shape-backed data property. The shape identifies
     /// accessors even when their slot holds an ordinary function.
     pub fn plain_own_data(&self, object: Value, atom: Atom) -> Option<Value> {

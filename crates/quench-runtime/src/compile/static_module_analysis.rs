@@ -93,6 +93,8 @@ impl Engine {
         typescript: bool,
         obtain: impl FnOnce(&dyn Fn() -> StaticModuleAnalysis) -> StaticModuleAnalysis,
     ) -> Rc<StaticModuleAnalysis> {
+        /// Analyses kept before the memo starts over, bounding what a program loading modules can keep.
+        const ANALYSES_CAPACITY: usize = 16;
         thread_local! {
             static ANALYSES: std::cell::RefCell<FxHashMap<StaticModuleTextKey, Rc<StaticModuleAnalysis>>> =
                 std::cell::RefCell::default();
@@ -104,7 +106,13 @@ impl Engine {
         let analysis = Rc::new(obtain(&|| {
             Self::analyze_static_module(source, module_name, typescript)
         }));
-        ANALYSES.with(|analyses| analyses.borrow_mut().insert(key, analysis.clone()));
+        ANALYSES.with(|analyses| {
+            let mut analyses = analyses.borrow_mut();
+            if analyses.len() >= ANALYSES_CAPACITY {
+                analyses.clear();
+            }
+            analyses.insert(key, analysis.clone());
+        });
         analysis
     }
 

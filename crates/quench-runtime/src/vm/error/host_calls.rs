@@ -93,7 +93,7 @@ impl Vm {
             super::super::program_store::CompilationOrigin::FunctionConstructor { caller: origin },
         );
         let function = self.run_dynamic_function(program, program_id, function_realm)?;
-        self.finish_dynamic_function(function, kind, &parameters, &source)?;
+        self.finish_dynamic_function(function);
         Ok(function)
     }
 
@@ -129,20 +129,12 @@ impl Vm {
         Ok(Some(id))
     }
 
-    /// Names the dynamic function `function` `anonymous` and gives it its source text.
-    fn finish_dynamic_function(
-        &mut self,
-        function: Value,
-        kind: crate::compile::DynamicFunctionKind,
-        parameters: &str,
-        source: &str,
-    ) -> Result<(), JsError> {
+    /// Names the dynamic function `function` `anonymous`; its source text is the program's.
+    fn finish_dynamic_function(&mut self, function: Value) {
         self.set_function_name_text(
             function,
             crate::compile::DYNAMIC_FUNCTION_PUBLIC_NAME.to_owned(),
         );
-        let function_source = kind.source(parameters, source);
-        self.set_function_source(function, &function_source)
     }
 
     /// The parameters and body text of a dynamic function from its arguments: every argument but

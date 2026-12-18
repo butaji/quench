@@ -17,6 +17,7 @@ const EXACT: f64 = 4_503_599_627_370_496.0;
 /// The limit an integer loop runs to, as value steps. A limit past either edge clamps to it; a NaN clamps low, which
 /// skips an ascending loop and runs a descending one to the low edge, as Lua does. A limit that is not an integer
 /// rounds toward the loop's run: down when it steps up, up when it steps down. A float loop keeps its limit.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn saturate<S: NumericStage>(
     stage: &mut S,
     counted: S::Cond,
@@ -42,6 +43,7 @@ pub(super) fn saturate<S: NumericStage>(
 /// magnitude is not below `EXACT`, a NaN included. Such a count can leave binary64's exact range within a run that
 /// finishes, so the row would count it wrongly. A unit step cannot: it needs `2^52` iterations to reach there, so its
 /// count and counter stay exact over every run that can finish. A float loop, and a proven small limit, never trip it.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn exact_count<S: NumericStage>(
     stage: &mut S,
     miss: S::Miss,

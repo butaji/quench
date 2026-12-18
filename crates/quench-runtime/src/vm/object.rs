@@ -39,7 +39,7 @@ use field_census::{cached_holder_matches, declared_field_type, holder_layout_id}
 mod shape_storage;
 mod this_binding;
 pub(super) use mru_chain::MRU_CHAIN_END;
-use mru_chain::{MruEntry, mru_index_of, record_mru_entry};
+use mru_chain::{MruEntry, mru_index_of};
 const PRIVATE_NAME_PREFIX: &str = "\0quench:private:"; // AUDIT(TOD-2540 #69) open work order (do it, then delete this comment; never delete it unfixed): Replace the NUL-prefix binding kind with an atom-kind column set at intern, then delete this prefix const.
 
 /// A complete classification. The low bit keeps even an ordinary name
