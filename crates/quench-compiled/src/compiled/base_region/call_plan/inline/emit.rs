@@ -76,6 +76,22 @@ impl Emitter<'_> {
         ))
     }
 
+    /// A dense element store through a register (`writes_plain_element`), emitted as `Heap::Store`.
+    fn element_store_row(&self, renamed: WideInstruction) -> Option<Decoded> {
+        if !writes_plain_element(renamed) {
+            return None;
+        }
+        Some(Decoded {
+            base: Some(renamed.register_b()),
+            ..Decoded::heap(
+                Heap::Store,
+                None,
+                Some(Source::Register(renamed.register_a())),
+                Some(Source::Register(renamed.register_c())),
+            )
+        })
+    }
+
     /// A load of an immediate constant that is no Number (`null`, `undefined`, a boolean): a move of its word.
     fn value_row(&self, renamed: WideInstruction) -> Option<Decoded> {
         let (destination, index) =
@@ -189,6 +205,7 @@ impl Emitter<'_> {
                 None,
             ))
             .or_else(|| self.element_row(instruction))
+            .or_else(|| self.element_store_row(instruction))
             .ok_or(Refused::Unfold(unfold::Refused::Row(pc)))?;
         // A row behind which a step helper runs names its record by the running function's PC
         // (`Layout::record`), which an inlined callee's instruction has none of: the helper would make

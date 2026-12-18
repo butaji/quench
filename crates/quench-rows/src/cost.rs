@@ -131,6 +131,35 @@ pub fn repays_with_probes(table: &CostTable, unit: Unit, from: Depth, to: Depth,
         .is_some_and(|net| net > table.ir(CostKind::ProbeRead) * probes)
 }
 
+/// Whether `entries` entries running `iterations` iterations total save enough going from `from` to `to`
+/// to repay `unit.entry` per entry, `ProbeRead` per dynamic probe per iteration, and `ExitReplay` per early exit.
+pub fn repays_window(
+    table: &CostTable,
+    unit: Unit,
+    from: Depth,
+    to: Depth,
+    (entries, iterations): (Runs, Runs),
+    probes: u64,
+    early_exits: Runs,
+) -> bool {
+    let saved = exec_per_op(table, from) - exec_per_op(table, to);
+    if saved == Ir::ZERO {
+        return false;
+    }
+    let crossing = if unit.linked_call && from == Depth::Zero {
+        table.ir(CostKind::CallGuest)
+    } else {
+        Ir::ZERO
+    };
+    let gross = (u128::from(saved.0) * u128::from(unit.ops) + u128::from(crossing.0))
+        .saturating_mul(u128::from(iterations.0));
+    let probe_cost = (u128::from(table.ir(CostKind::ProbeRead).0) * u128::from(probes))
+        .saturating_mul(u128::from(iterations.0));
+    let entry_cost = u128::from(table.ir(unit.entry).0) * u128::from(entries.0);
+    let exit_cost = u128::from(table.ir(CostKind::ExitReplay).0) * u128::from(early_exits.0);
+    gross > probe_cost.saturating_add(entry_cost).saturating_add(exit_cost)
+}
+
 /// The entries after which promoting `unit` from `from` to `to` pays (deterministic ski rental, 2-competitive):
 /// `R* = mu ((1+p) c_to + lambda m_to) ops / saving`, with `c_to` the compile share (`CompileWallShare` of the compile
 /// row) and `saving` the Ir an entry saves (`entry_saving`), in exact integer arithmetic rounded up. `Runs::ZERO` where

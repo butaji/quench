@@ -94,7 +94,7 @@ impl LaneView {
         let loop_ops: u64 = self
             .loops
             .iter()
-            .map(|site| site.prior_body_trips().scaled(site.span()).get())
+            .map(|site| site.body_trips().scaled(site.span()).get())
             .fold(0, u64::saturating_add);
         let trips = if ops == 0 {
             quench_rows::cost::Runs::ONE
@@ -103,7 +103,7 @@ impl LaneView {
         };
         let mut unit = quench_rows::cost::Unit::body(ops, class);
         unit.trips = trips;
-        unit.linked_call = self.has_calls || self.tier().history.get().demanded;
+        unit.linked_call = self.tier().history.get().demanded;
         unit
     }
 
