@@ -429,17 +429,24 @@
       (put! st "wd" wd)
       (list "fn" params body))))
 
-; ("ESC" kind slot body): kind "ret" (the body of a function) or "brk" (around a while).
+; ("ESC" kind slot body): kind "ret" (the body of a function), "brk" (around a while) or "jmp" (a
+; region a throw leaves). An escape is (kind fnd wd label): a throw to it is a return, a break
+; when it wraps the innermost loop, else a goto to the label after its region, made at first use.
+(define ESC-LABEL 4)
+
 (define (sd-escape e env st)
-  (put! env (get e 3) (list (get e 2) (get st "fnd") (+ (get st "wd") 1)))
-  (sx (get e 4) env st))
+  (let ((k (list (get e 2) (get st "fnd") (+ (get st "wd") 1))))
+    (put! env (get e 3) k)
+    (let ((body (sx (get e 4) env st)))
+      (if (get k ESC-LABEL) (list "do" body (list "label" (get k ESC-LABEL))) body))))
 
 (define (sd-throw e env st)
   (let ((k (get env (get e 2))))
     (if (not (= (get k 2) (get st "fnd"))) (fail "mix: an escape crosses a function"))
     (cond ((= (get k 1) "ret") (list "return" (sx (get e 3) env st)))
-          ((= (get k 3) (get st "wd")) (list "break"))
-          (else (fail "mix: a break crosses a loop")))))
+          ((and (= (get k 1) "brk") (= (get k 3) (get st "wd"))) (list "break"))
+          (else (if (not (get k ESC-LABEL)) (put! k ESC-LABEL (fresh st #f)))
+                (list "goto" (get k ESC-LABEL))))))
 
 ; ---- the specializer ----
 

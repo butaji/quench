@@ -8,12 +8,12 @@
 ;   ("let" slot init body) ("set" slot e) ("while" c body) ("call" fname args...)
 ;   ("prim" op args...) ("fn" slots body vararg) ("dcall" f args...) ("and" a b) ("or" a b)
 ;   ("cell" slot init body name mut) ("steal" slot param-slot body name mut) ("cget" slot) ("cset" slot e)
-;   ("esc" "ret"|"brk" slot body) ("throw" slot e) ("gget" name) ("gset" name e)
+;   ("esc" "ret"|"brk"|"jmp" slot body) ("throw" slot e) ("gget" name) ("gset" name e)
 ;   ("at" line e) ("loop" c body) ("for" slot start limit step body) ("forin" slots f s ctl body) ("letv" slots e body)
 ;   ("va" slot body) ("varef" slot) ("throw*" slot args...)
 ; Beyond QuenchCode the subject language has cells ((let ((c (cell e))) ...), cell-get,
 ; cell-set!: a cell is a residual variable), escapes ((with-return (fn (k) ...)),
-; (with-break (fn (k) (while ...))), (throw k v)), globals by name (global-get, global-set!),
+; (with-break (fn (k) (while ...))), (with-goto (fn (k) body...)), (throw k v)), globals by name (global-get, global-set!),
 ; the numeric loop (for (x start limit step) body...), method calls (method o name args...), and
 ; QuenchCode's multiple values: call*, list*, let-values, forin, and a function's varargs as
 ; (let ((va (call* va-pack (...)))) ...) read by (va-all va), all residual as themselves.
@@ -226,6 +226,7 @@
 (put! RS-SPECIAL "cell-set!" (fn (e sc fi fp) (list "cset" (local-slot (get e 2) sc) (rs (get e 3) sc fi fp))))
 (put! RS-SPECIAL "with-return" (fn (e sc fi fp) (rs-escape "ret" e sc fi fp)))
 (put! RS-SPECIAL "with-break" (fn (e sc fi fp) (rs-escape "brk" e sc fi fp)))
+(put! RS-SPECIAL "with-goto" (fn (e sc fi fp) (rs-escape "jmp" e sc fi fp)))
 (put! RS-SPECIAL "throw" (fn (e sc fi fp) (list "throw" (local-slot (get e 2) sc) (rs (get e 3) sc fi fp))))
 (put! RS-SPECIAL "global-get" (fn (e sc fi fp) (list "gget" (rs (get e 2) sc fi fp))))
 (put! RS-SPECIAL "global-set!" (fn (e sc fi fp) (list "gset" (rs (get e 2) sc fi fp) (rs (get e 3) sc fi fp))))
