@@ -20,6 +20,24 @@ pub fn integer_prepare<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
         .branch(stage, frame, skip)
 }
 
+/// Unboxed integer `CountedLoopPrep` step when `frame.tagged_number_fact()` is `None` and
+/// `counter`, `limit`, and `step` are all held `i32` operands.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(super) fn unboxed_integer_prepare<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    window: LoopWindow,
+) -> Option<Step<S::Word, F::Control>> {
+    let mut held = |r| frame.held_int(stage, Operand::register(r)).map(super::super::Int32::word);
+    let ints = [held(window.counter())?, held(window.limit())?, held(window.step())?];
+    let ([remaining_word, mode_word], fact, skip) = integer_prep_from_ints(stage, frame, ints)?;
+    Some(
+        Row::write(window.remaining(), remaining_word, fact)
+            .seq(Row::write(window.mode(), mode_word, fact))
+            .branch(stage, frame, skip),
+    )
+}
+
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 fn integer_prep_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -29,7 +47,17 @@ fn integer_prep_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     frame.tagged_number_fact()?;
     let miss = frame.miss();
     let mut int = |r| frame.int_register(stage, r, miss).map(super::super::Int32::word);
-    let (counter, bound, step) = (int(window.counter())?, int(window.limit())?, int(window.step())?);
+    let ints = [int(window.counter())?, int(window.limit())?, int(window.step())?];
+    integer_prep_from_ints(stage, frame, ints)
+}
+
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn integer_prep_from_ints<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    [counter, bound, step]: [S::Word; 3],
+) -> Option<([S::Word; 2], F::Fact, S::Cond)> {
+    let miss = frame.miss();
     let zero_step = stage.i32_is_zero(step);
     stage.guard_false(zero_step, miss)?;
     let step_negative = stage.i32_is_negative(step);

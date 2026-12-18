@@ -14,6 +14,7 @@ use quench_edge::ShapeId;
 use quench_rows::Dep;
 use quench_runtime::code_dependencies::Invalidation;
 pub mod base_pending;
+pub mod full_pending;
 pub mod loop_shapes;
 pub mod pending;
 pub use base_pending::loop_pending;
@@ -135,6 +136,7 @@ impl OsrFacts {
 /// The inputs to BaseJIT's loop compile (`start_osr_region`), as one value.
 pub struct LoopCompile<'a> {
     pub region: &'a LoopRegion,
+    pub target: quench_rows::depth::Depth,
     pub views: Option<super::ElementViews>,
     pub observation: &'a Observation,
     pub tiers: &'static Tiers,

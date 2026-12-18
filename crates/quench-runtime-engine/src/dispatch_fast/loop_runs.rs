@@ -29,7 +29,8 @@ impl super::LoopSite {
         backedges: u64,
         exit: crate::compiled::LaneExit,
     ) {
-        self.note_span_trips(Depth::Stencil, backedges);
+        let depth = self.tier.borrow().installed_depth().unwrap_or(Depth::Stencil);
+        self.note_span_trips(depth, backedges);
         note_executed(self.tiers.priors.costs.ir(loop_model::crossing_cost(crossing)));
         let early = !exit.resumes_past(region);
         let mut tier = self.tier.borrow_mut();
@@ -116,12 +117,14 @@ impl super::LoopSite {
             unit.entry = loop_model::crossing_cost(code.crossing);
         }
         let probes = region.dynamic_field_reads.iter().flatten().count() as u64;
-        loop_model::window_repays_entry(
+        let depth = tier.installed_depth().unwrap_or(Depth::Stencil);
+        loop_model::window_repays_entry_at(
             self.tiers,
             unit,
             probes,
             (Runs::measured(entries), Runs::measured(iterations)),
             Runs::measured(early_exits),
+            depth,
         )
     }
 

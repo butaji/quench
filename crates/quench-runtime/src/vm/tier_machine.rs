@@ -73,9 +73,14 @@ impl CodeResidual {
 /// The code memo of a program: every installed body and loop residual by (code, depth).
 pub type Codes = Residuals<CodeId, CodeResidual>;
 
+/// The memo entry of the loop region headed at `header` in `function` at `depth`.
+pub fn loop_id_at(function: FunctionId, header: u32, depth: Depth) -> CodeId {
+    (CodeKey::Loop(function, header), depth)
+}
+
 /// The memo entry of the loop region headed at `header` in `function`: its residual is installed at stencil depth.
 pub fn loop_id(function: FunctionId, header: u32) -> CodeId {
-    (CodeKey::Loop(function, header), Depth::Stencil)
+    loop_id_at(function, header, Depth::Stencil)
 }
 
 /// A keyed memo of residuals: each published residual by key, resting on its owner function's dependency in this

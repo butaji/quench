@@ -63,10 +63,10 @@ pub fn tagged_entry<S: super::ArenaStage>(
     Some(TaggedEntry { base, length, values: run.values })
 }
 
-pub use view::{DenseEncoding, DenseView};
+pub use view::{DenseEncoding, DenseView, prove_view};
 #[cfg(any(not(stencil_build), stencil_family = "element"))]
 pub use view::live_view;
-pub(crate) use view::{prove_view, read_element, replace_with};
+pub(crate) use view::{read_element, replace_with};
 #[cfg(test)]
 pub(crate) use view::replace_present;
 pub use write::{
