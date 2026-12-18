@@ -68,7 +68,8 @@ fn run_words(m: &mut Machine, term: T, clock: &Phases, record: Option<&Recording
         None => pipeline::run_words(m, term, clock, Some(&warm_term))?,
         Some(rec) => {
             let printed = pipeline::print_program(m, term, clock, Some(&warm_term), false)?;
-            rec.write(m, &printed).map_err(|e| format!("cannot write the snapshot: {e}"))?;
+            // The snapshot is a cache: a write that fails (a full disk) leaves the next run to record.
+            let _ = rec.write(m, &printed);
             pipeline::execute(m, printed, clock)?
         }
     };
