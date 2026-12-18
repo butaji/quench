@@ -180,6 +180,9 @@ pub fn translate(p: &Proto) -> (Box<[u64]>, Box<[u32]>) {
             // SAFETY: a cell start inside the code.
             cell[TARGET] = unsafe { base.add(starts[to as usize] as usize) } as u64;
         }
+        if ins.b() == 0 {
+            specialize(cell.as_mut_ptr(), Fact::Open);
+        }
         if let Some(f) = konst_field(op) {
             let k = match f {
                 Field::B => ins.b(),
