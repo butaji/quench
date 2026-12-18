@@ -21,7 +21,7 @@ TOOLS = Path(__file__).resolve().parent
 BENCH = TOOLS.parent / "quench-bench"
 sys.path.insert(0, str(TOOLS / "lib"))
 import jetstream_board
-from board import BenchmarkImage
+from board import BenchmarkImage, timing_ratios
 
 LUA = runpy.run_path(str(TOOLS / "lua-board.py"))
 SIEVE = LUA["SIEVE_STEPS"]
@@ -119,7 +119,8 @@ def standard(data, rivals):
     for rival in rivals:
         d = data.get(rival, {})
         ok, speed, start, rss = map(d.get, ("correct", "speed", "startup", "rss"))
-        failed = (ok is False or speed is not None and speed < LUA["SPEED_GOAL"]
+        invalid = any(v is not None and not 0 < v < float("inf") for v in (speed, start, rss))
+        failed = (ok is False or invalid or speed is not None and speed < LUA["SPEED_GOAL"]
                   or start is not None and start > LUA["STARTUP_GOAL"]
                   or rss is not None and rss > GATES[rival])
         complete = ok is True and None not in (speed, start, rss)
@@ -161,6 +162,7 @@ def timing_scores(path, name, digest, n, runs):
         return "UNTESTED", ""
     required = {**RIVALS, ("wasm", ""): "Wasm"}
     results = {}
+    samples = {}
     with path.open(newline="") as stream:
         for row in csv.DictReader(stream):
             match = row["primitive"], row["sha256"], int(row["n"]), int(row["runs"])
@@ -168,13 +170,19 @@ def timing_scores(path, name, digest, n, runs):
             if match != (name, digest, n, runs) or key not in required:
                 raise ValueError(f"unexpected or duplicate timing for {key}")
             rival = required.pop(key)
+            guest = row["guest"]
+            sample = tuple(float(row[k]) for k in ("q_ms", "q_start_ms", "q_kib"))
+            if samples.setdefault(guest, sample) != sample or not all(0 < v < float("inf") for v in sample):
+                raise ValueError(f"inconsistent or invalid CLI measurements for {guest}")
             if rival == "Wasm":
                 if row["screen"] != "CHECKED":
                     raise ValueError("missing Wasm output check")
                 continue
-            speed, start, rss = (float(row[k]) for k in ("speed_x", "startup_x", "rss_x"))
-            if not all(0 < v < float("inf") for v in (speed, start, rss)):
-                raise ValueError(f"invalid timing for {key}")
+            elapsed, cold, peak = sample
+            speed, start, rss = timing_ratios(elapsed, float(row["rival_ms"]), cold,
+                                              float(row["rival_start_ms"]), peak, float(row["rival_kib"]))
+            if (speed, start, rss) != tuple(float(row[k]) for k in ("speed_x", "startup_x", "rss_x")):
+                raise ValueError(f"ratios disagree with raw measurements for {key}")
             results[rival] = dict(correct=True, speed=speed, startup=start, rss=rss)
     if required:
         raise ValueError(f"missing timings for {list(required.values())}")
@@ -295,7 +303,11 @@ def main():
     parser.add_argument("--timing", type=Path, help="matching --no-jit-timing CSV for one Sieve step")
     parser.add_argument("--update-sieve", type=Path, metavar="PREVIOUS_DIR",
                         help="update only the first open primitive in previous no-jit-board.csv and raw.csv")
+    parser.add_argument("--require-pass", action="store_true",
+                        help="exit unsuccessfully after writing the board if the measured Sieve step stays open")
     opts = parser.parse_args()
+    if opts.require_pass and not (opts.quench or opts.update_sieve and opts.timing):
+        parser.error("--require-pass needs a measured Sieve step")
     if opts.quench:
         if not opts.update_sieve or opts.report or opts.timing or opts.runs < 1:
             parser.error("--quench requires --update-sieve, positive runs and no external results")
@@ -321,6 +333,9 @@ def main():
     write(opts.out / "no-jit-board.csv", HEADER, ([row.get(k) for k in HEADER.split("|")] for row in work))
     write(opts.out / "raw.csv",
           "primitive|runtime|Ir/iter|startup ms|peak KiB|N|Ir at 0|Ir at N|output|median runs|twins SHA256", raw)
+
+    if opts.require_pass and LUA["next_sieve_step"](work) in rows:
+        raise SystemExit(f"{next(iter(rows))} still misses the no-JIT gates")
 
 
 if __name__ == "__main__":

@@ -15,6 +15,21 @@ PAGE = RSS["PAGE"]
 
 
 class FirstTouchTests(unittest.TestCase):
+    def test_lifetime_charges_idle_pages_and_retires_last_use(self):
+        groups = {("r-xp", PAGE, "start+run"): 2, ("r-xp", PAGE, "boot"): 1,
+                  ("r-xp", 1, "run"): 7}
+        rows = RSS["phase_lifetimes"](["start", "boot", "run", "exit"], groups)
+        self.assertEqual(list(rows), [
+            ["start", "r-xp", 1, 0, 0, 0, 0],
+            ["boot", "r-xp", 1, 0, 0, 0, 0],
+            ["run", "r-xp", 1, 7, 7, 7, 7],
+            ["exit", "r-xp", 1, 0, 0, 0, 0],
+            ["start", "r-xp", PAGE, 2 * PAGE, 2 * PAGE, 2 * PAGE, 0],
+            ["boot", "r-xp", PAGE, PAGE, PAGE, 3 * PAGE, PAGE],
+            ["run", "r-xp", PAGE, 0, 2 * PAGE, 2 * PAGE, 2 * PAGE],
+            ["exit", "r-xp", PAGE, 0, 0, 0, 0],
+        ])
+
     def test_recurring_and_absent_entries(self):
         trace = StartupTrace()
         trace.symbol(PAGE - 1, "main")
@@ -30,6 +45,25 @@ class FirstTouchTests(unittest.TestCase):
             ["main", "generated_row", 1, 1, 1],
             ["generated_row", "exit", 3, 0, 0],
         ])
+
+    def test_phase_footprints_separate_reuse_from_neighbors(self):
+        trace = StartupTrace()
+        trace.symbol(64, "main")
+        trace.symbol(128, "quench_entry_compiled")
+        image = {"r-xp": {0}, "r--p": {1}}
+        lines = [b"I  1,1", f" L {PAGE - 1:x},2".encode(), b"I  40,1",
+                 f" L {PAGE:x},2".encode(), b"I  80,1", b"I  40,1",
+                 f" L {PAGE * 2:x},1".encode()]
+        RSS["first_references"](lines, RSS["image_coverage"](image), trace)
+        traces = {key: RSS["mapped_accesses"](image, masks)
+                  for key, masks in trace.accesses.items()}
+        groups = RSS["footprint_groups"](traces)
+        self.assertEqual(groups["r-xp", PAGE, "start+main+entry_compiled"], 1)
+        self.assertEqual(groups["r-xp", 1, "main+entry_compiled"], 1)
+        self.assertEqual(groups["r--p", 1, "start+main"], 1)
+        self.assertEqual(groups["r--p", 1, "main"], 1)
+        self.assertEqual(sum(n for (_, unit, _), n in groups.items() if unit == 1), 6)
+        self.assertNotIn(2, trace.accesses["entry_compiled"])
 
     def test_references_retain_first_pc_and_cross_page_boundaries(self):
         trace = [

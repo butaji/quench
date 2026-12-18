@@ -15,6 +15,8 @@ mod create_require;
 mod extension_handlers;
 #[path = "module_shared_vm/install.rs"]
 mod install;
+#[path = "module_shared_vm/prototype.rs"]
+mod prototype;
 #[path = "module_shared_vm/package_lookup.rs"]
 mod package_lookup;
 #[path = "module_shared_vm/resolution_errors.rs"]
@@ -29,9 +31,8 @@ use builtins::builtin_named;
 pub(crate) use builtins::{BUILTIN_MODULES, SORTED_BUILTIN_MODULES, is_builtin, sorted_order};
 pub(crate) use compile_cache::{enable_compile_cache, flush_compile_cache, get_compile_cache_dir};
 pub(crate) use extension_handlers::{extension_default, extensions, replaced_extension_handler};
-use install::{
-    install_global_run_main, install_prototype_accessors, install_prototype_methods,
-};
+use install::install_global_run_main;
+pub(crate) use prototype::{initialize as initialize_prototype, module_parents, module_prototype};
 use package_lookup::{
     BasePathError, PackageBase, file_url_path, find_package_base, find_specifier_package,
     has_url_scheme, package_scope,
@@ -43,15 +44,17 @@ pub(crate) use search_paths::{
     resolve_lookup_paths,
 };
 
+/// The `Module` builtin. Its prototype is the shared `module_prototype`, whose members install
+/// lazily, so building the constructor installs none of them.
 pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let global = context.global_root()?;
-    let weak_map = get(context, global, "WeakMap")?;
-    let parents = context.construct_rooted(weak_map, weak_map, &[])?;
+    let parents = module_parents(context)?;
     let module = context.host_constructor_with_data(
         operation!("moduleConstruct"),
         parents,
     )?;
     name_function(context, module, "Module")?;
+    let prototype = module_prototype(context)?;
+    set_checked(context, module, "prototype", prototype, "install module.")?;
     crate::host::shared_vm::commonjs::attach_module_cache(context, module)?;
     set_checked(context, module, "Module", module, "install module.")?;
     let module_extensions = extensions(context)?;
@@ -62,9 +65,6 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         module_extensions,
         "install module.",
     )?;
-    let prototype = get(context, module, "prototype")?;
-    install_prototype_accessors(context, module, prototype, parents)?;
-    install_prototype_methods(context, prototype)?;
     install_global_run_main(context, module)?;
     surface::define_deferred(context, module)?;
     super::source_map_shared_vm::install(context, module, true)?;
@@ -181,7 +181,7 @@ pub(crate) fn constructor_get(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    context.host_function_data()
+    crate::host::shared_vm::commonjs::module_module(context)
 }
 
 pub(crate) fn parent_get(

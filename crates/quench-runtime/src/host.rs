@@ -175,6 +175,9 @@ static DEFAULT_NATIVE_COMPILATION: std::sync::OnceLock<fn(NativeCompilationBound
 /// decides what leaves memory there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PhaseEnd {
+    /// The first program is prepared. Its realm and host have yet to be installed.
+    /// A bootstrap can still request a separate entry compilation after boot.
+    ProgramPrepared,
     /// The realm's builtins are built; the host's start begins.
     RealmBuilt,
     /// The host and realm are built; the entry's compilation begins.

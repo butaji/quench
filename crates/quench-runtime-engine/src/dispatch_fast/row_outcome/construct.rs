@@ -39,7 +39,7 @@ pub(crate) fn resolve_script_construct_miss(
     // path copies the target first.
     let target = unsafe { &*entry };
     if !target.constructs() {
-        return RowOutcome::Sibling(lane_row!(native_construct_miss));
+        return native_construction(vm, callee);
     }
     construct_of(cx, r, ip, i, view, callee, target)
 }
@@ -132,8 +132,24 @@ fn uncached_construct(cx: *mut LaneContext, callee: Value) -> RowOutcome {
     if constructs {
         RowOutcome::Sibling(lane_row!(script_construct_miss))
     } else {
-        RowOutcome::Sibling(lane_row!(native_construct_miss))
+        native_construction(vm, callee)
     }
+}
+
+/// The construction of a callee no script target constructs (`native_construct_miss`). A native callee
+/// links the site to its construction (`native_construct_linked_miss`): its next `new` resolves no
+/// call target, and a callee of any other kind moves it back.
+fn native_construction(vm: &Vm, callee: Value) -> RowOutcome {
+    let after = lane_row!(native_construct_miss);
+    if !crate::dispatch_fast::call_misses::constructs_natively(vm, callee) {
+        return RowOutcome::Sibling(after);
+    }
+    let row = protocol_handler::<
+        { quench_runtime::bytecode::CONSTRUCT_ROW as u16 },
+        ACC_NONE,
+        { protocol_family::CONSTRUCT | protocol_misses::construct::NATIVE_CONSTRUCT as u16 },
+    >();
+    RowOutcome::Requicken(row, Why::INSTALL, Then::Sibling(after))
 }
 
 /// `script_construct_miss` of a forwarding target: the keeping construction, which the record moves to.

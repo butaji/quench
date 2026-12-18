@@ -140,8 +140,7 @@ struct BodyRequest<'a> {
 /// The parts that an emitter of one function's body is built from.
 struct BodyEmitterParts<'a, 'b> {
     analysis: &'a Analysis<'a>,
-    builder: Builder<'b>,
-    context: ir::Value,
+    body: Body<'b>,
     guarded: bool,
     regions: [ir::AliasRegion; Region::COUNT],
     plan: &'a Plan,
@@ -158,14 +157,13 @@ struct BodyEmitterParts<'a, 'b> {
     unrolled: Vec<Option<UnrolledLoop>>,
 }
 
-/// The emitter of one function's body, over the builder it takes over.
-fn body_emitter<'a, 'b>(mut parts: BodyEmitterParts<'a, 'b>) -> Emitter<'a, 'b> {
-    parts.builder.set_callout_call_conv(parts.call_conv);
+/// The emitter of one function's body, over the body it takes over.
+fn body_emitter<'a, 'b>(parts: BodyEmitterParts<'a, 'b>) -> Emitter<'a, 'b> {
     Emitter {
         guarded: parts.guarded,
         regions: parts.regions,
         analysis: parts.analysis,
-        body: emitter_body(parts.builder, parts.context, parts.analysis),
+        body: parts.body,
         plan: parts.plan,
         blocks: vec![None; parts.instructions.len()],
         reference_site_ids: parts.reference_site_ids,
@@ -198,16 +196,18 @@ fn body_emitter<'a, 'b>(mut parts: BodyEmitterParts<'a, 'b>) -> Emitter<'a, 'b> 
 }
 
 /// The body that an emitter takes over from `builder`, polling at the VM's interrupt.
-fn emitter_body<'b>(
+pub(super) fn emitter_body<'b>(
     builder: Builder<'b>,
     context: ir::Value,
     analysis: &Analysis<'_>,
+    float_views: Vec<u8>,
 ) -> Body<'b> {
-    Body::new(
+    Body::with_float_views(
         builder,
         context,
         poll_address(&analysis.vm.execution.interrupt),
         Int32Extension::Zero,
+        float_views,
     )
 }
 

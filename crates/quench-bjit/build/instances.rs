@@ -251,18 +251,36 @@ fn relation_residual(code: library::HeapCode) -> library::HeapCode {
 
 /// Preserve the original slots for packing. Only the residual needs a wrapper.
 #[derive(Default)]
-pub(super) struct Aliases(rustc_hash::FxHashMap<String, Vec<String>>);
+pub(super) struct Aliases {
+    names: rustc_hash::FxHashMap<String, Vec<String>>,
+    edges: fnv::Fnv128,
+}
 
 impl Aliases {
+    /// Alias names have no object symbols. Bind the edges in emission order.
+    fn insert(&mut self, body: String, alias: String) {
+        self.edges.field(body.as_bytes());
+        self.edges.field(alias.as_bytes());
+        self.names.entry(body).or_default().push(alias);
+    }
+
+    pub(super) fn digest(&self) -> [u8; 16] {
+        self.edges.0.to_le_bytes()
+    }
+
     /// Project each step once. A fused row keeps its own symbol and inlines
     /// its residual steps. A single step can share the target's object code.
     fn stencil<const N: usize>(&mut self, out: &mut impl Write, nodes: &[Node; N]) {
-        let steps = nodes.map(Node::residual);
+        use library::{MEM, STORE_ROW};
+        let steps = nodes.map(|node| match node {
+            Node::Heap((STORE_ROW, true, ..)) if N == 1 => {
+                // Places lacks proved_view for replacement; sentinel 0 is no direct array/object for addition.
+                Node::Heap((STORE_ROW, true, MEM, MEM, MEM))
+            }
+            _ => node.residual(),
+        });
         if N == 1 && *nodes != steps {
-            self.0
-                .entry(supernode_rules::name(&steps))
-                .or_default()
-                .push(supernode_rules::name(nodes));
+            self.insert(supernode_rules::name(&steps), supernode_rules::name(nodes));
             return;
         }
         out.write_str("stencil_row!(").unwrap();
@@ -277,7 +295,7 @@ impl Aliases {
     /// Every name borrows one checked body, including its relocation list.
     pub(super) fn expand<'a>(&'a self, built: &'a [(Rows, Counts)], arch: Arch) -> (Vec<NamedRow<'a>>, Counts) {
         let expected = built.iter().map(|(rows, _)| rows.len()).sum::<usize>()
-            + self.0.values().map(Vec::len).sum::<usize>();
+            + self.names.values().map(Vec::len).sum::<usize>();
         let mut rows = Vec::with_capacity(expected);
         let mut counts = Counts::default();
         for (shard, checked) in built {
@@ -285,7 +303,7 @@ impl Aliases {
             counts.unchained += checked.unchained;
             for (name, row) in shard {
                 rows.push((name.as_str(), row));
-                if let Some(names) = self.0.get(name) {
+                if let Some(names) = self.names.get(name) {
                     if arch == Arch::X86_64 {
                         row.count(&mut counts, names.len());
                     }
@@ -372,7 +390,11 @@ impl Node {
 fn emit_heap(out: &mut impl Write, (kind, entry, dst, a, b): library::HeapCode) -> std::fmt::Result {
     match HeapRoot::of(kind) {
         HeapRoot::Heap => write!(out, ", heap_rows::run::<{kind}, {entry}, {dst}, {a}, {b}>(s)"),
-        HeapRoot::Ic => write!(out, ", ic_rows::run::<{kind}, {entry}, {dst}, {a}>(s)"),
+        HeapRoot::IcRead => write!(out, ", ic_rows::run::<{kind}, {entry}, {dst}>(s)"),
+        HeapRoot::IcStore => {
+            let int = kind == library::IC_SET_INT_ROW;
+            write!(out, ", ic_store_rows::run::<{int}, {entry}, {a}>(s)")
+        }
         HeapRoot::Known => write!(out, ", known_rows::run::<{kind}, {entry}, {dst}, {a}>(s)"),
         HeapRoot::Read if kind == library::INDEX_ROW =>
             write!(out, ", element_rows::index_row::<{entry}, {dst}, {b}>(s)"),

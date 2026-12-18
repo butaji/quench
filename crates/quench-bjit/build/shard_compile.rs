@@ -3,29 +3,71 @@
 
 use super::*;
 
+/// The same CPU-specific jobs and publication survive either a full
+/// compile or a change that resolves back to the installed objects.
+pub(super) struct Library<'a> {
+    pub(super) name: &'static str,
+    pub(super) jobs: Vec<Shard<'a>>,
+    pending: Option<SharedPlan>,
+}
+
+impl<'a> Library<'a> {
+    pub(super) fn new(name: &'static str, mut jobs: Vec<Shard<'a>>) -> Self {
+        let pending = SharedPlan::restore(&mut jobs);
+        Self { name, jobs, pending }
+    }
+
+    /// Only resolve ahead of layout if every unknown input fits in a
+    /// single worker wave. Larger edits keep discovery and LLVM overlapped.
+    pub(super) fn prepare(&self) {
+        let missing = self.jobs.iter().filter(|job| !job.known()).count();
+        if missing == 0 || missing > shards::workers(self.jobs.len(), worker_count()) {
+            return;
+        }
+        thread::scope(|scope| {
+            for (index, job) in self.jobs.iter().enumerate() {
+                if !job.known() {
+                    scope.spawn(move || {
+                        job.prepare(index);
+                    });
+                }
+            }
+        });
+    }
+
+    pub(super) fn reuse(&mut self, keep: &mut Retained) {
+        let resolved = self.jobs.iter().enumerate().map(|(i, job)| job.resolve(i)).collect();
+        finish(self.pending.take(), &self.jobs, resolved, keep);
+    }
+}
+
 /// Compiles every shard of this CPU variant whose object is not cached (at most `shards::workers` rustc processes at
 /// once), reads each object's rows, and returns the checked shards for one library.
 pub(super) fn compile_shards(
-    jobs: &mut [Shard],
+    library: &mut Library,
     target: StencilTarget,
     keep: &mut Retained,
 ) -> Vec<(Rows, Counts)> {
     let parallelism = worker_count();
-    let pending = SharedPlan::restore(jobs);
+    let jobs = &library.jobs;
     // The shards likely to compile first (no object under the key of their last run), heaviest first so the longest
     // compiles do not start last and run alone; then the likely cached ones, whose rows the workers then read and
     // check beside the last compiles rather than ahead of them.
     let order = compile_order(jobs);
-    let (mut resolved, built) = compile_in_workers(jobs, &order, parallelism, target);
+    let (resolved, built) = compile_in_workers(jobs, &order, parallelism, target);
     // Every shard is checked before the build fails, so one run names every row that breaks a check.
     assert_rows_pass();
+    finish(library.pending.take(), jobs, resolved, keep);
+    built
+}
+
+fn finish(pending: Option<SharedPlan>, jobs: &[Shard], mut resolved: Vec<Resolved>, keep: &mut Retained) {
     if let Some(plan) = pending {
         plan.publish(jobs[0].stem.parent().expect("OUT_DIR"), &mut resolved);
     }
     for stamp in resolved {
         stamp.retain(keep);
     }
-    built
 }
 
 /// Compiles the shards of `jobs` in `order` on `parallelism` workers, each reading its object's rows

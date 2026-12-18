@@ -198,7 +198,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     ) -> Option<Value> {
         unsafe {
             if flag == FLAG_WINDOW {
-                crate::dispatch_fast::window_arguments_count(cx)
+                crate::dispatch_fast::window_arguments_count(cx, slot)
             } else if flag == FLAG_SET {
                 crate::dispatch_fast::arguments_count::<true>(cx, slot)
             } else {

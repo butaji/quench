@@ -35,6 +35,24 @@ impl ArrayElements {
         header.others = 0;
     }
 
+    /// Makes a double backing of holes alone, which this array owns alone, wide in place: a hole
+    /// is `Value::DELETED`'s word in both kinds and `others` counts every hole in both, so the run's
+    /// words already are its wide values and only the kind changes, marked `KEEP_WIDE` as a wide
+    /// copy is (`widened`). `new Array(n)` then takes its first non-Number with no copy. The words
+    /// stop being doubles' bits, so the running lane's array storage proofs retire first, as
+    /// `enter_double`'s do. `false` changes nothing: any element present.
+    pub(super) fn leave_double_holes(&mut self, arena: &mut ElementArena) -> bool {
+        let view = self.view(arena);
+        if view.encoding() != Encoding::Double || view.len() == 0 || view.others() as usize != view.len() {
+            return false;
+        }
+        super::super::array_proofs::retire_array_storage_proofs();
+        let header = arena.header_mut(self.run);
+        header.len &= !DOUBLE_LEN;
+        header.capacity |= KEEP_WIDE;
+        true
+    }
+
     /// `length` holes as a double backing of one owner (`double_elements`): `new Array(n)`,
     /// whose Numbers then store and load as their own bits. A hole is `Value::DELETED`'s
     /// word, which a double backing holds and `others` counts, so a hole still reads

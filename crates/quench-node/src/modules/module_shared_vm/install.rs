@@ -7,33 +7,26 @@ use super::*;
 use crate::modules::js::set;
 use crate::host::shared_vm::operation;
 
-/// `Module.prototype`'s `constructor` and `parent` accessors.
+/// `Module.prototype`'s `constructor` and `parent` accessors. The constructor reads the builtin,
+/// which builds on first use.
 pub(super) fn install_prototype_accessors(
     context: &mut NativeContext<'_>,
-    module: RootId,
     prototype: RootId,
     parents: RootId,
 ) -> Result<(), RootedError> {
-    let constructor =
-        context.host_function_with_data(operation!("moduleConstructorGet"), module)?;
+    let constructor = context.host_function(operation!("moduleConstructorGet"))?;
     name_function(context, constructor, "get")?;
     accessor(context, prototype, "constructor", constructor, None)?;
-    let (parent_get, parent_set, native_parent_set) = parent_accessors(context, parents)?;
-    accessor(context, prototype, "parent", parent_get, Some(parent_set))?;
-    crate::host::shared_vm::commonjs::register_module_parent_accessors(
-        context,
-        prototype,
-        native_parent_set,
-    )?;
-    Ok(())
+    let (parent_get, parent_set) = parent_accessors(context, parents)?;
+    accessor(context, prototype, "parent", parent_get, Some(parent_set))
 }
 
 /// `module.parent`'s deprecated getter and setter, which share one warned flag so DEP0144 is
-/// emitted once; also returns the native setter the commonjs loader registers.
+/// emitted once.
 fn parent_accessors(
     context: &mut NativeContext<'_>,
     parents: RootId,
-) -> Result<(RootId, RootId, RootId), RootedError> {
+) -> Result<(RootId, RootId), RootedError> {
     let parent_get = context.host_function_with_data(operation!("moduleParentGet"), parents)?;
     let parent_set = context.host_function_with_data(operation!("moduleParentSet"), parents)?;
     let warned = context.null_object_rooted()?;
@@ -48,7 +41,7 @@ fn parent_accessors(
             data,
         )?);
     }
-    Ok((deprecated[0], deprecated[1], parent_set))
+    Ok((deprecated[0], deprecated[1]))
 }
 
 /// `Module.prototype.require` and `_compile`.

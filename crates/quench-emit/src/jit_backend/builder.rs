@@ -24,6 +24,11 @@ pub fn keep_context(context: FunctionBuilderContext) {
     HELD.with(|held| held.set(Some(context)));
 }
 
+/// Drops this thread's held SSA builder context so oversized lowering tables return to the allocator.
+pub fn release_context() {
+    drop(HELD.with(std::cell::Cell::take));
+}
+
 /// Enters `builder`'s function at a new first block holding its signature's parameters, which it
 /// returns.
 pub fn enter(builder: &mut Builder<'_>) -> (ir::Block, Vec<ir::Value>) {

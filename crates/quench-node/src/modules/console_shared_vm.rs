@@ -12,6 +12,8 @@ use crate::host::shared_vm::operation;
 const CONSOLE: &str = "\0node/console/global";
 
 use crate::modules::keys::STDERR;
+use crate::modules::process_shared_vm::{STDERR_FD, STDOUT_FD, deliver_stream_bytes};
+use crate::modules::tty_state::is_terminal_fd;
 use crate::{modules::js::{memo, node_state}, modules::keys::STDOUT};
 /// Set once `internal/util/inspect.js` has loaded: from then on its options
 /// (`inspect.defaultOptions`) may differ from Node's defaults, so `log` leaves every
@@ -78,6 +80,13 @@ impl Stream {
         match self {
             Stream::Stdout => STDOUT,
             Stream::Stderr => STDERR,
+        }
+    }
+
+    fn descriptor(self) -> i32 {
+        match self {
+            Stream::Stdout => STDOUT_FD,
+            Stream::Stderr => STDERR_FD,
         }
     }
 }
@@ -345,11 +354,7 @@ pub(crate) use layout::{ENTRY_INDENTATION, SEPARATOR_SPACE, SINGLE_LINE_START};
 /// Whether the SDK console could colorize `stream` (`shouldColorize`): `FORCE_COLOR` is set
 /// or the stream is a terminal.
 fn may_colorize(context: &mut NativeContext<'_>, stream: Stream) -> Result<bool, RootedError> {
-    let process = node_state(context)
-        .borrow()
-        .process
-        .module
-        .ok_or_else(|| RootedError::host("process is not initialized"))?;
+    let process = process_object(context)?;
     // `process.env` unread still holds this process's environment, which the variable is read
     // from directly: building the object read every variable (1.35M instructions at start-up).
     let forced = if context.is_pending_lazy_data_property_rooted(process, "env")? {
@@ -363,6 +368,10 @@ fn may_colorize(context: &mut NativeContext<'_>, stream: Stream) -> Result<bool,
     };
     if forced {
         return Ok(true);
+    }
+    if cached(context, stream.cache_key()).is_none() {
+        // An unread stream's `isTTY` is its descriptor's terminal fact.
+        return Ok(is_terminal_fd(stream.descriptor()));
     }
     let key = context.string_rooted(stream.property());
     let stream = context.get_property_rooted(process, key)?;
@@ -388,26 +397,32 @@ fn write_name(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     Ok(name)
 }
 
-/// Writes `text` to `process[stream]`, the stream cached once first written, as the SDK
-/// console does, which ignores write errors.
+/// The `process` object the standard streams are properties of.
+fn process_object(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
+    node_state(context)
+        .borrow()
+        .process
+        .module
+        .ok_or_else(|| RootedError::host("process is not initialized"))
+}
+
+/// Writes `text` to `process[stream]`, as the SDK console does, which ignores write errors.
+/// A stream no script has read is not cached (its getter caches it on first read), so no
+/// `write` can have been reassigned: the text goes straight to the descriptor and the stream
+/// stays unbuilt. Otherwise its `write` is read per line, since user code may reassign it.
 pub(super) fn write_stream(
     context: &mut NativeContext<'_>,
     stream: Stream,
     text: &str,
 ) -> Result<RootId, RootedError> {
-    let stream = memo(context, stream.cache_key(), |context| {
-        let process = node_state(context)
-            .borrow()
-            .process
-            .module
-            .ok_or_else(|| RootedError::host("process is not initialized"))?;
-        let key = context.string_rooted(stream.property());
-        context.get_property_rooted(process, key)
-    })?;
+    let Some(target) = cached(context, stream.cache_key()) else {
+        let _ = deliver_stream_bytes(context, stream.descriptor(), text.as_bytes());
+        return Ok(context.undefined());
+    };
     let key = write_name(context)?;
-    let write = context.get_property_rooted(stream, key)?;
+    let write = context.get_property_rooted(target, key)?;
     let text = context.string_rooted(text);
-    let _ = context.call_rooted(write, stream, &[text]);
+    let _ = context.call_rooted(write, target, &[text]);
     Ok(context.undefined())
 }
 

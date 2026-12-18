@@ -276,5 +276,6 @@ thread_local! {
 /// by the largest body compiled, megabytes the thread would otherwise keep through every idle
 /// period. The thread calls this when its queue drains, so the next burst allocates them anew.
 pub fn release_compile_context() {
+    builder::release_context();
     drop(COMPILE_CONTEXT.with(std::cell::Cell::take));
 }

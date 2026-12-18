@@ -291,10 +291,36 @@ fn compile_worker(
     }
 }
 
+struct InFlight<'a> {
+    bound: Option<usize>,
+    results: &'a std::sync::mpsc::Receiver<CompiledBuilt>,
+    place: &'a mut dyn FnMut(CompiledBuilt),
+    instructions: usize,
+    pending: usize,
+}
+
+impl InFlight<'_> {
+    fn drain(&mut self, needed: usize) {
+        let Some(limit) = self
+            .bound
+            .filter(|&limit| self.instructions + needed > limit)
+            .map(|limit| limit.saturating_sub(needed))
+        else {
+            return;
+        };
+        while self.pending > 0 && self.instructions > limit {
+            let Ok(result) = self.results.recv() else { break };
+            self.instructions -= result.1;
+            self.pending -= 1;
+            (self.place)(result);
+        }
+    }
+}
+
 /// Sends each built function to the workers through `work`, placing the results they finish
 /// whenever the instructions in flight would exceed `bound`; `false` where a function fails to build.
 fn feed_workers(
-    build: impl Iterator<Item = Option<(usize, ir::Function, ir::Function)>>,
+    mut build: impl Iterator<Item = Option<(usize, ir::Function, ir::Function)>>,
     bound: Option<usize>,
     work: std::sync::mpsc::SyncSender<(usize, ir::Function, ir::Function)>,
     done: std::sync::mpsc::Sender<CompiledBuilt>,
@@ -304,27 +330,23 @@ fn feed_workers(
 ) -> bool {
     drop(done);
     let mut built_all = true;
-    // The instructions and the count of the functions sent and not yet compiled.
-    let (mut in_flight, mut pending) = (0, 0);
-    for built in build {
+    let mut flight = InFlight { bound, results, place, instructions: 0, pending: 0 };
+    loop {
+        flight.drain(1);
+        let Some(built) = build.next() else { break };
         let Some((index, func, entry)) = built else {
             built_all = false;
             break;
         };
         let instructions = func.dfg.num_insts();
-        while pending > 0 && bound.is_some_and(|bound| in_flight + instructions > bound) {
-            let Ok(result) = results.recv() else { break };
-            in_flight -= result.1;
-            pending -= 1;
-            place(result);
-        }
+        flight.drain(instructions);
         if failed.load(std::sync::atomic::Ordering::Relaxed)
             || work.send((index, func, entry)).is_err()
         {
             break;
         }
-        in_flight += instructions;
-        pending += 1;
+        flight.instructions += instructions;
+        flight.pending += 1;
     }
     drop(work);
     built_all

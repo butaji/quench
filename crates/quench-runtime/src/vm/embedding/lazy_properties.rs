@@ -1,6 +1,7 @@
 //! embedding API: lazy properties.
 
 use super::*;
+use super::super::lazy_data_property::{LazyMember, LazyMembers};
 
 impl Vm {
     pub(crate) fn pending_lazy_data_property_rooted(
@@ -98,21 +99,15 @@ impl Vm {
         let holder = self.embedding_value(holder)?;
         let initializer = self.embedding_value(initializer)?;
         let program = self.embedding_program()?;
-        let members = members
-            .iter()
-            .map(|&(key, enumerable, redefined)| {
-                Ok(super::super::lazy_data_property::LazyMember {
-                    key: super::super::property_definition::DefinitionKey::Guest(
-                        self.embedding_value(key)?,
-                    ),
-                    enumerable,
-                    redefined,
-                })
-            })
-            .collect::<Result<Vec<_>, JsError>>()?;
-        // An initializer that redefines members decides the holder's final keys, so listing
-        // them with symbols or fixing the holder's integrity materializes the group first.
-        let completes_keys = members.iter().any(|member| member.redefined);
-        self.define_lazy_data_properties(&program, holder, &members, completes_keys, initializer)
+        // Validate every key before allocating environments or exposing
+        // the first descriptor to a proxy. Roots keep guest keys alive.
+        let mut checked = LazyMembers::with_capacity(members.len());
+        for &(key, enumerable, redefined) in members {
+            let key = self.embedding_value(key)?;
+            checked.push(LazyMember::guest(
+                self, key, enumerable, redefined,
+            )?);
+        }
+        self.define_lazy_data_properties::<false>(&program, holder, &checked, false, initializer)
     }
 }

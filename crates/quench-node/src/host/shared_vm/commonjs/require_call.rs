@@ -13,13 +13,22 @@ pub(in crate::host::shared_vm) fn module_run_main(
     let filename = context
         .string_text(filename)?
         .ok_or_else(|| RootedError::host("Module.runMain entry path is not a string"))?;
+    run_main(context, Path::new(&filename))?;
+    Ok(context.undefined())
+}
+
+/// Loads the entry file as the main module, which `Module.runMain` and the entry run both do.
+pub(in crate::host::shared_vm) fn run_main(
+    context: &mut Context<'_>,
+    filename: &Path,
+) -> Result<(), RootedError> {
     let goal = node_host(context)
         .commonjs_entry
         .as_ref()
         .map_or(EntryGoal::Node, |entry| entry.goal);
-    let loaded = load(context, Path::new(&filename), None, goal)?;
+    let loaded = load(context, filename, None, goal)?;
     context.release_root(loaded);
-    Ok(context.undefined())
+    Ok(())
 }
 
 pub(in crate::host::shared_vm) fn require(

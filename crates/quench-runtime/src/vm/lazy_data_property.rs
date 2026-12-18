@@ -79,19 +79,42 @@ impl MemberSlot {
     const COUNT: usize = Self::Redefined as usize + 1;
 }
 
-/// One member of a lazy group: its key (a string or symbol), whether it is enumerable while
-/// pending, and whether the initializer defines it itself rather than assigning the data
-/// property materialization leaves in its place.
+/// Singletons live inline. Multiple members share one contiguous definition row.
+pub(super) type LazyMembers = smallvec::SmallVec<[LazyMember; 1]>;
+
+/// One checked definition. The shape consumes the normalized property,
+/// while an observable definition must preserve the guest's original key.
+/// Only the input constructors can bind the two.
 #[derive(Clone, Copy)]
-pub(crate) struct LazyMember {
-    pub(super) key: DefinitionKey,
-    pub(crate) enumerable: bool,
-    pub(crate) redefined: bool,
+pub(super) struct LazyMember {
+    key: DefinitionKey,
+    property: PropertyKey,
+    enumerable: bool,
+    redefined: bool,
 }
 
 impl LazyMember {
     fn named(atom: Atom, enumerable: bool) -> Self {
-        Self { key: DefinitionKey::Name(atom), enumerable, redefined: false }
+        Self {
+            key: DefinitionKey::Name(atom),
+            property: PropertyKey::string(atom),
+            enumerable,
+            redefined: false,
+        }
+    }
+
+    pub(super) fn guest(
+        vm: &mut Vm,
+        key: Value,
+        enumerable: bool,
+        redefined: bool,
+    ) -> Result<Self, JsError> {
+        Ok(Self {
+            property: vm.definition_key(key)?,
+            key: DefinitionKey::Guest(key),
+            enumerable,
+            redefined,
+        })
     }
 
     fn slots(self, group: Value) -> [Value; MemberSlot::COUNT] {
@@ -119,18 +142,13 @@ fn lazy_member_record(member: &LazyMember, accessor: Value) -> DescriptorFields<
 /// The initializer stays pending until observation. Even if script replaces
 /// the first accessor, any remaining member keeps the group alive.
 struct LazyGroupRow<'a> {
-    first: LazyMember,
-    rest: &'a [LazyMember],
+    first: &'a LazyMember,
+    members: &'a [LazyMember],
 }
 
 impl<'a> LazyGroupRow<'a> {
     fn of(members: &'a [LazyMember]) -> Option<Self> {
-        let (&first, rest) = members.split_first()?;
-        Some(Self { first, rest })
-    }
-
-    fn members(&self) -> impl Iterator<Item = &LazyMember> {
-        std::iter::once(&self.first).chain(self.rest)
+        Some(Self { first: members.first()?, members })
     }
 
     fn slots<const INTRINSIC: bool>(&self, holder: Value, initializer: Value, completes_keys: bool) -> [Value; GroupSlot::COUNT] {
@@ -139,17 +157,18 @@ impl<'a> LazyGroupRow<'a> {
         slots[GroupSlot::Holder as usize] = holder;
         slots[GroupSlot::Initializer as usize] = initializer;
         slots[GroupSlot::State as usize] = phase_value(Phase::Cold);
-        slots[GroupSlot::CompletesKeys as usize] = Value::boolean(completes_keys);
-        slots[GroupSlot::MaterializesOnWrite as usize] =
-            Value::boolean(INTRINSIC || self.members().any(|member| member.redefined));
-        slots[GroupSlot::Members as usize] = Value::number((1 + self.rest.len()) as f64);
+        // Redefining initializers determine the final keys and must run before writes.
+        let redefines = self.members.iter().any(|member| member.redefined);
+        slots[GroupSlot::CompletesKeys as usize] = Value::boolean(completes_keys || redefines);
+        slots[GroupSlot::MaterializesOnWrite as usize] = Value::boolean(INTRINSIC || redefines);
+        slots[GroupSlot::Members as usize] = Value::number(self.members.len() as f64);
         slots
     }
 
     /// The keys of the members after the first, in definition order, which follow the
     /// group's slots; the first member's key is its own `MemberSlot::Key`.
     fn rest_keys(&self) -> impl ExactSizeIterator<Item = Value> + '_ {
-        self.rest.iter().map(|member| member.key.slot())
+        self.members.iter().skip(1).map(|member| member.key.slot())
     }
 }
 
@@ -213,11 +232,12 @@ impl Vm {
         completes_keys: bool,
         initializer: Value,
     ) -> Result<(), JsError> {
-        let members: smallvec::SmallVec<[LazyMember; 1]> = names
-            .map(|(name, enumerable)| LazyMember::named(self.intern_atom(name), enumerable))
-            .collect();
+        let mut members = LazyMembers::with_capacity(names.size_hint().0);
+        for (name, enumerable) in names {
+            members.push(LazyMember::named(self.intern_atom(name), enumerable));
+        }
         self.with_call_roots([holder, initializer], |vm| {
-            vm.define_lazy_data_properties(program, holder, &members, completes_keys, initializer)
+            vm.define_lazy_data_properties::<false>(program, holder, &members, completes_keys, initializer)
         })
     }
 
@@ -237,7 +257,7 @@ impl Vm {
             for &holder in holders {
                 let holder = self.embedding_value(holder)?;
                 self.with_call_roots([holder, initializer], |vm| {
-                    vm.define_lazy_data_properties(&program, holder, &[member], false, initializer)
+                    vm.define_lazy_data_properties::<false>(&program, holder, &[member], false, initializer)
                 })?;
             }
         }
@@ -248,7 +268,7 @@ impl Vm {
     /// that `initializer` defines when any of them is observed. With `completes_keys`, the
     /// initializer also adds keys the members do not name, and listing the holder's keys
     /// materializes the group first (`complete_lazy_keys`).
-    pub(crate) fn define_lazy_data_properties(
+    pub(super) fn define_lazy_data_properties<const INTRINSIC: bool>(
         &mut self,
         p: &ResidualProgram,
         holder: Value,
@@ -257,7 +277,7 @@ impl Vm {
         initializer: Value,
     ) -> Result<(), JsError> {
         let Some(row) = LazyGroupRow::of(members) else { return Ok(()) };
-        let slots = row.slots::<false>(holder, initializer, completes_keys);
+        let slots = row.slots::<INTRINSIC>(holder, initializer, completes_keys);
         self.publish_lazy_group(p, holder, row, &slots)
     }
 
@@ -270,11 +290,9 @@ impl Vm {
         name: &str,
         initializer: Value,
     ) -> Result<(), JsError> {
-        let first = LazyMember::named(self.intern_atom(name), false);
-        let row = LazyGroupRow { first, rest: &[] };
-        let slots = row.slots::<true>(holder, initializer, false);
+        let member = LazyMember::named(self.intern_atom(name), false);
         self.with_call_roots([holder, initializer], |vm| {
-            vm.publish_lazy_group(p, holder, row, &slots)
+            vm.define_lazy_data_properties::<true>(p, holder, &[member], false, initializer)
         })
     }
 
@@ -293,7 +311,8 @@ impl Vm {
             // Every member's accessor first, each rooted as it is made; then the members land
             // in definition order as runs of adds that publish the holder's shape once.
             let start = vm.active.call_roots.len();
-            for (index, &member) in row.members().enumerate() {
+            vm.active.call_roots.reserve(row.members.len());
+            for (index, &member) in row.members.iter().enumerate() {
                 let environment = if index == 0 {
                     group
                 } else {
@@ -302,9 +321,8 @@ impl Vm {
                 let accessor = vm.native_in(Native::LazyDataProperty, environment, Some(vm.realm.globals));
                 vm.active.call_roots.push(accessor);
             }
-            let outcome = vm.add_lazy_members(p, holder, row, start);
-            vm.active.call_roots.truncate(start);
-            outcome
+            // The enclosing scope retires the group and all accessors together.
+            vm.add_lazy_members(p, holder, row, start)
         })
     }
 
@@ -316,26 +334,16 @@ impl Vm {
         row: LazyGroupRow<'_>,
         start: usize,
     ) -> Result<(), JsError> {
-        // Validate the whole group before a proxy can observe any prefix.
-        // Keep each original definition key for observable definitions.
-        let mut members = smallvec::SmallVec::<[(PropertyKey, &LazyMember); 16]>::new();
-        for member in row.members() {
-            let key = match member.key {
-                DefinitionKey::Name(atom) => PropertyKey::string(atom),
-                DefinitionKey::Guest(value) => self.definition_key(value)?,
-            };
-            members.push((key, member));
-        }
         self.define_property_rows(
             holder,
-            &members,
+            row.members,
             Self::uncached_define_shape,
-            |vm, index, &(key, member)| {
+            |vm, index, member| {
                 let accessor = vm.active.call_roots[start + index];
                 let record = lazy_member_record(member, accessor);
-                (key, Value::UNDEFINED, record.fold_attributes(DEFAULT_PROPERTY_ATTRIBUTES, true))
+                (member.property, Value::UNDEFINED, record.fold_attributes(DEFAULT_PROPERTY_ATTRIBUTES, true))
             },
-            |vm, index, &(_, member)| {
+            |vm, index, member| {
                 vm.define_lazy_member(p, holder, *member, vm.active.call_roots[start + index])
             },
         )

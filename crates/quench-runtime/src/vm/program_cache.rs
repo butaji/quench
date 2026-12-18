@@ -396,8 +396,15 @@ impl Vm {
         mut program: ResidualProgram,
     ) -> ResidualProgram {
         let shared_len = self.atom.sequence.len().min(program.atoms.len());
-        let is_prefix = (0..shared_len)
-            .all(|index| self.atom_name(Atom::from_raw(index as u32)) == &program.atoms[index]);
+        // A prefix taken from this VM's sequence names its atoms by the sequence's own ids: the
+        // names are not compared again.
+        let is_prefix = program
+            .atoms
+            .shared_prefix_len(&self.atom.sequence)
+            .is_some()
+            || (0..shared_len).all(|index| {
+                self.atom_name(Atom::from_raw(index as u32)) == &program.atoms[index]
+            });
         if is_prefix {
             for index in self.atom.sequence.len()..program.atoms.len() {
                 let atom = self.intern_atom(&program.atoms[index]);

@@ -102,14 +102,14 @@ impl<'b> DerefMut for RegionCore<'b> {
 
 /// Scalar Wasm and speculative JS numeric register views layered on the common region core.
 ///
-/// A register has one SSA variable per view type (`VIEW_TYPES`). Writing a value defines its
-/// own view and the other view of the same bits (`counterpart`); a view nothing reads costs
-/// nothing, since its conversion is dead. A Wasm value is its scalar; a JavaScript Number a
-/// region holds unboxed is an `i32` or an `f64` view.
+/// Each requested `(register, ty)` view is declared on first use; `float_views`, when set, skips
+/// unused `F32`/`F64` SSA variables and bitcasts on integer-only registers.
 pub struct Body<'b> {
     pub(super) core: RegionCore<'b>,
-    /// Per register, its views, declared on first use.
-    pub(super) variables: Vec<Option<[Variable; VIEW_TYPES.len()]>>,
+    /// Per register and view type, declared on first use.
+    pub(super) variables: Vec<[Option<Variable>; VIEW_TYPES.len()]>,
+    /// Per-register bitmask (`1 << view(F32|F64)`) of float views ever read.
+    pub(super) float_views: Vec<u8>,
     /// Whether i32 views retain an unsigned address offset or a signed scalar.
     pub(super) int32_extension: Int32Extension,
     /// Each i32 read from a register's view, by the extended value it was read from.
@@ -126,16 +126,17 @@ pub(super) enum Int32Extension {
 }
 
 impl<'b> Body<'b> {
-    #[quench_macros::test_visible]
-    pub(super) fn new(
+    pub(super) fn with_float_views(
         builder: Builder<'b>,
         context: ir::Value,
         poll: Option<i64>,
         int32_extension: Int32Extension,
+        float_views: Vec<u8>,
     ) -> Self {
         Self {
             core: RegionCore::new(builder, context, poll),
             variables: Vec::new(),
+            float_views,
             int32_extension,
             extended: SecondaryMap::new(),
         }
@@ -146,25 +147,40 @@ impl<'b> Body<'b> {
         self.core.into_builder()
     }
 
-    /// The register's views.
-    pub(super) fn views(&mut self, register: Register) -> [Variable; VIEW_TYPES.len()] {
+    /// Whether `register` may ever be read through its `ty` view.
+    pub(super) fn needs_view(&self, register: Register, ty: quench_runtime::WasmType) -> bool {
+        use quench_runtime::WasmType::{F32, F64};
+        if !matches!(ty, F32 | F64) {
+            return true;
+        }
+        (self.float_views.get(register.index()).copied().unwrap_or(0) & (1u8 << view(ty))) != 0
+    }
+
+    /// The register's SSA variable for `ty`, declared on first use.
+    pub(super) fn view_var(
+        &mut self,
+        register: Register,
+        ty: quench_runtime::WasmType,
+    ) -> Variable {
         let index = register.index();
         if self.variables.len() <= index {
-            self.variables.resize(index + 1, None);
+            self.variables.resize(index + 1, [None; VIEW_TYPES.len()]);
         }
-        if let Some(views) = self.variables[index] {
-            return views;
+        let slot = view(ty);
+        if let Some(var) = self.variables[index][slot] {
+            return var;
         }
-        let extension = self.int32_extension;
-        let views = VIEW_TYPES.map(|ty| self.builder.declare_var(view_ir(ty, extension)));
-        self.variables[index] = Some(views);
-        views
+        let ir_ty = view_ir(ty, self.int32_extension);
+        let var = self.core.builder.declare_var(ir_ty);
+        self.variables[index][slot] = Some(var);
+        var
     }
 
     /// The register's value viewed as `ty`.
     pub(super) fn read(&mut self, register: Register, ty: quench_runtime::WasmType) -> ir::Value {
         use quench_runtime::staged::machine::{Lane, Unary};
-        let variable = self.views(register)[view(ty)];
+        debug_assert!(self.needs_view(register, ty), "read unmasked view {ty:?} of {register:?}");
+        let variable = self.view_var(register, ty);
         let stored = self.builder.use_var(variable);
         if ty != quench_runtime::WasmType::I32 || self.int32_extension == Int32Extension::Sign {
             return stored;
@@ -210,20 +226,25 @@ impl<'b> Body<'b> {
         }
     }
 
-    /// Define the register as `value` of type `ty`, in both views of its bits.
+    /// Define the register as `value` of type `ty`, emitting only views that can be read.
     pub(super) fn write(&mut self, register: Register, ty: quench_runtime::WasmType, value: ir::Value) {
         use quench_runtime::staged::machine::Unary;
+        if self.needs_view(register, ty) {
+            let stored = self.view_value(ty, value);
+            let variable = self.view_var(register, ty);
+            self.builder.def_var(variable, stored);
+        }
         let other = counterpart(ty);
-        let converted = emitted_words::unary(
-            self.machine(),
-            Unary::Bitcast(emit_machine::of_in_lane(scalar_ir(other))),
-            value,
-        );
-        let stored = self.view_value(ty, value);
-        let converted = self.view_value(other, converted);
-        let variables = self.views(register);
-        self.builder.def_var(variables[view(ty)], stored);
-        self.builder.def_var(variables[view(other)], converted);
+        if self.needs_view(register, other) {
+            let converted = emitted_words::unary(
+                self.machine(),
+                Unary::Bitcast(emit_machine::of_in_lane(scalar_ir(other))),
+                value,
+            );
+            let converted = self.view_value(other, converted);
+            let variable = self.view_var(register, other);
+            self.builder.def_var(variable, converted);
+        }
     }
 
     #[quench_macros::test_visible]

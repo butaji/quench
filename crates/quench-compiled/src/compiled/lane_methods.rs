@@ -43,7 +43,7 @@ impl Admission {
     }
 
     /// Whether an entry made under `self` admits a call under the lane's `lane`, proved or
-    /// not: every unproved path's test (`Vm::script_call_admits`, the relinks). The proved
+    /// not: every unproved path's test (`Vm::script_call_holds`, the relinks). The proved
     /// call compares the words whole.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     const fn admits(self, lane: Admission) -> bool {
@@ -227,37 +227,23 @@ impl Vm {
         // The set's two ways, tested in turn: an array iterator here compiled to an
         // out-of-line search on every call.
         let other = set | 1;
-        if self.script_call_admits(set, callee) {
+        if self.script_call_holds(set, callee) {
             Some(set)
         } else {
-            self.script_call_admits(other, callee).then_some(other)
+            self.script_call_holds(other, callee).then_some(other)
         }
     }
 
-    /// Whether `LaneStack::resolved.script_targets` entry `index` holds `callee`'s target for this
-    /// generation and the running program: the search's test, which a link makes once.
-    #[cfg_attr(not(quench_unoptimized), inline(always))]
-    fn script_call_admits(&self, index: usize, callee: Value) -> bool {
-        self.lane_stack
-            .resolved
-            .script_targets
-            .entries
-            .get(index)
-            .is_some_and(|cached| {
-                cached.callee == callee && cached.admission.admits(self.lane_stack.admission)
-            })
-    }
-
-    /// Whether entry `index` holds `callee`'s target: the one identity compare a linked call makes. Every
-    /// entry is a fact of its callee's identity (program included), and the event that breaks a fact
-    /// empties the cache (`LaneStack::clear_script_targets`), so no admission compare is needed here.
+    /// Whether `LaneStack::resolved.script_targets` entry `index` holds `callee`'s target for
+    /// this generation and the running program. Even a previously linked slot can be displaced
+    /// by another program's callee, so every lookup verifies admission alongside identity.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn script_call_holds(&self, index: usize, callee: Value) -> bool {
         self.lane_stack
             .resolved
             .script_targets
             .linked(index, callee)
-            .is_some()
+            .is_some_and(|cached| cached.admission.admits(self.lane_stack.admission))
     }
 }
 

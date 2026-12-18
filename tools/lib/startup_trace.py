@@ -1,5 +1,5 @@
 """First entries in a fixed image partition one Lackey trace into disjoint intervals."""
-from collections import Counter
+from collections import Counter, defaultdict
 import csv
 import sys
 
@@ -27,6 +27,7 @@ class StartupTrace:
         self.seen = set()
         self.boundaries = [("start", 0, 0)]
         self.instructions = 0
+        self.accesses = defaultdict(Counter)
 
     def symbol(self, address, name):
         if name in ENTRY:
@@ -43,6 +44,11 @@ class StartupTrace:
             self.boundaries.append((label, self.instructions, pages))
         self.instructions += 1
 
+    def reference(self, page, mask):
+        """Attribute each byte to every phase that actually uses it."""
+        label = self.boundaries[-1][0]
+        self.accesses[label][page] |= mask
+
     def intervals(self, pages, image):
         # First references preserve insertion order, including pages outside the executable.
         order = list(pages)
@@ -52,9 +58,12 @@ class StartupTrace:
             counts = Counter(modes.get(page) for page in order[lo:hi])
             yield [start, stop, total - ir, *(counts[mode] for mode in sorted(image))]
 
-    def write(self, pages, image):
+    def require_markers(self):
         if not self.seen:
             sys.exit("No startup symbols executed. Use a symbolized Quench binary.")
+
+    def write(self, pages, image):
+        self.require_markers()
         writer = csv.writer(sys.stdout, lineterminator="\n")
         writer.writerow(["from_marker", "next_marker", "instructions",
                          *(f"first_pages_{mode}" for mode in sorted(image))])

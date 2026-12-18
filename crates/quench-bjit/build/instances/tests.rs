@@ -10,10 +10,15 @@ fn fusion_and_packing_require_the_same_sources() {
     let arrays = Family::heap(INDEX_ROW);
     let heap = Node::Heap((FIELD_ROW, false, MEM, MEM, MEM));
     let staged = Node::Heap((STAGED_FIRST, false, MEM, MEM, MEM));
+    let read = Node::Heap((library::IC_GET_PACKED_ROW, true, MEM, MEM, MEM));
+    let store = Node::Heap((library::IC_SET_INT_ROW, false, MEM, MEM, MEM));
+    let cache = Family::heap(library::IC_GET_ROW).join(Family::heap(library::IC_SET_ROW));
     let fields = Family::heap(FIELD_ROW);
     let values = Family::heap(STAGED_FIRST);
     for (pair, required) in [
         ([number, number], numeric),
+        ([read, store], cache),
+        ([store, read], cache),
         ([number, heap], numeric.join(fields)),
         ([heap, number], numeric.join(fields)),
         ([heap, heap], fields),
@@ -87,6 +92,38 @@ fn heap_residuals_are_closed_and_idempotent() {
         (store(K::Int16), store(K::Uint16)),
         (store(K::Int32), store(K::Uint32)),
     ]));
+}
+
+#[test]
+fn dense_entry_store_aliases_only_single_steps() {
+    use library::*;
+    let catalog = heap_library();
+    let canonical = (STORE_ROW, true, MEM, MEM, MEM);
+    let rows: Vec<_> = catalog
+        .into_iter()
+        .filter(|(kind, entry, ..)| *kind == STORE_ROW && *entry)
+        .collect();
+    assert!(rows.contains(&canonical));
+    let mut aliases = Aliases::default();
+    let mut emitted = String::new();
+    for code in &rows {
+        aliases.stencil(&mut emitted, &[Node::Heap(*code)]);
+    }
+    let target = supernode_rules::name(&[Node::Heap(canonical)]);
+    assert_eq!(emitted.lines().count(), 1);
+    assert_eq!(aliases.names.len(), 1);
+    assert_eq!(aliases.names[&target].len(), rows.len() - 1);
+
+    let pair = [
+        Node::Heap((STORE_ROW, true, MEM, 1, 2)),
+        Node::Heap((STORE_ROW, true, MEM, 3, 4)),
+    ];
+    let mut fused = String::new();
+    let mut fused_aliases = Aliases::default();
+    fused_aliases.stencil(&mut fused, &pair);
+    assert!(fused.contains("store_row::<true, 1, 2>"));
+    assert!(fused.contains("store_row::<true, 3, 4>"));
+    assert!(fused_aliases.names.is_empty());
 }
 
 #[test]
@@ -208,7 +245,10 @@ fn mixed_units_keep_dense_steps_together_with_numeric_context() {
 #[test]
 fn alias_names_share_the_checked_body_and_keep_their_counts() {
     let mut aliases = Aliases::default();
-    aliases.0.insert("b".into(), vec!["c".into(), "a".into()]);
+    aliases.insert("b".into(), "c".into());
+    let one = aliases.digest();
+    aliases.insert("b".into(), "a".into());
+    assert_ne!(aliases.digest(), one);
     let body = TableRow { code: vec![0x50], hot_len: 1, relocs: Vec::new() };
     let mut counts = Counts::default();
     body.count(&mut counts, 1);
