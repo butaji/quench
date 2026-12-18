@@ -1,0 +1,450 @@
+; mix-spec.qc: the specializer of mix, the offline partial evaluator for QuenchCode (Jones, Gomard
+; and Sestoft 1993, chapters 4-5). It runs over two-level programs, which mix-bta.qc makes, and is
+; written in mix's own subject language, so mix specializes it: (mix spec interp) is a compiler
+; and (mix spec spec) a compiler generator.
+;
+; A two-level node is a list headed by its tag. A static node (STATIC-TAGS) is evaluated at
+; specialization time to its value (`sv`); a dynamic node becomes residual QuenchCode (`sd`).
+; An environment is an array with one slot per binding of a function (the BTA numbers them): a
+; static slot holds its value, a dynamic slot the name of its residual variable, a cell slot
+; ("cell" var) and an escape slot (kind fn-depth while-depth).
+;
+; A function record: name, parameter slots, per-parameter dynamic flags, body, per-parameter
+; assigned flags (its residual variable is set!), per-parameter substitution flags (a residual
+; atom may stand for it), and whether its body writes nothing (so even a variable some set!
+; writes may stand for a parameter, read late as QuenchCode reads an operand).
+;
+; Residual variables are "%n"; residual functions "prefix%n". Neither can be a Lua or a
+; subject-program name.
+
+(define F-NAME 1)
+(define F-SLOTS 2)
+(define F-DYN 3)
+(define F-BODY 4)
+(define F-ASSIGNED 5)
+(define F-SUBST 6)
+(define F-PURE 7)
+
+(define (tag-set names)
+  (let ((t (table)) (i 1))
+    (while (<= i (len names))
+      (put! t (get names i) #t)
+      (set! i (+ i 1)))
+    t))
+
+(define STATIC-TAGS (tag-set '("K" "V" "G" "IF" "LET" "DO" "SET" "WHILE" "CALL" "P1" "P2" "PN" "AND" "OR")))
+
+; Names QuenchCode reads as forms in call position: a residual call of a global so named goes
+; through (do name).
+(define RESERVED
+  (tag-set '("define" "fn" "let" "if" "cond" "and" "or" "do" "set!" "while" "quote" "return" "break"
+             "for" "send" "emit" "+" "-" "*" "/" "//" "%" "^" "&" "|" "~" "<<" ">>" "not" "len" "get"
+             "put!" ".." "table" "list" "=" "<" "<=" ">" ">=")))
+
+(define (static? e) (get STATIC-TAGS (get e 1)))
+
+; ---- the specialization state ----
+
+(define (new-state prefix)
+  (let ((st (table)))
+    (put! st "prefix" prefix)
+    (put! st "n" 0)
+    (put! st "seen" (table))
+    (put! st "pi" 0)
+    (put! st "defs" (table))
+    (put! st "mut" (table))
+    (put! st "fnd" 0)
+    (put! st "wd" 0)
+    st))
+
+(define (push t v) (put! t (+ (len t) 1) v))
+
+(define (prepend x t)
+  (let ((out (list x)) (i 1))
+    (while (<= i (len t))
+      (push out (get t i))
+      (set! i (+ i 1)))
+    out))
+
+; A fresh residual variable; `assigned` when a set! may write it.
+(define (fresh st assigned)
+  (let ((v (.. "%" (+ (get st "n") 1))))
+    (put! st "n" (+ (get st "n") 1))
+    (if assigned (put! (get st "mut") v #t))
+    v))
+
+; ---- residual values ----
+
+(define (lift v)
+  (let ((k (kind v)))
+    (cond ((= k "string") (list "quote" v))
+          ((= k "nil") "nil")
+          ((= k "table") (fail (.. "mix: a static table cannot be residual: " (describe v))))
+          ((= k "function") (fail "mix: a static function cannot be residual"))
+          (else v))))
+
+; Whether residual code `c` may be copied for a variable: a constant or a variable, which no
+; set! may write unless `pure`.
+(define (atom? c pure st)
+  (let ((k (kind c)))
+    (cond ((= k "string") (or pure (not (get (get st "mut") c))))
+          ((= k "table") (= (get c 1) "quote"))
+          (else #t))))
+
+(define (describe t)
+  (let ((x (get t 1)))
+    (if (or (= (kind x) "string") (= (kind x) "int")) (.. "(" x " ...)") (kind x))))
+
+(define (head c) (if (and (= (kind c) "string") (get RESERVED c)) (list "do" c) c))
+
+(define SPECIAL-FORMS
+  (tag-set '("define" "fn" "let" "if" "cond" "and" "or" "do" "set!" "while" "quote" "return" "break"
+             "for" "send")))
+
+; Whether `body` applies a primitive or a function to exactly the variables `binds` makes, in
+; their order, or sets a variable to the one it makes: then their codes may take their places,
+; evaluated in the same order.
+(define (applies-binds? binds body)
+  (and (= (kind body) "table") (= (kind (get body 1)) "string") (not (bound-by? binds (get body 1)))
+       (if (= (get body 1) "set!")
+           (and (= (len binds) 1) (= (get body 3) (get (get binds 1) 1)) (not (bound-by? binds (get body 2))))
+           (and (not (get SPECIAL-FORMS (get body 1))) (args-are-binds? binds body)))))
+
+(define (args-are-binds? binds body)
+  (let ((same (= (len body) (+ (len binds) 1))) (i 1))
+    (while (and same (<= i (len binds)))
+      (set! same (= (get body (+ i 1)) (get (get binds i) 1)))
+      (set! i (+ i 1)))
+    same))
+
+(define (wrap-let binds body)
+  (cond ((= (len binds) 0) body)
+        ((applies-binds? binds body)
+         (let ((out (list (get body 1))) (i 1) (pre (- (len body) (len binds))))
+           (while (< i pre)
+             (push out (get body (+ i 1)))
+             (set! i (+ i 1)))
+           (set! i 1)
+           (while (<= i (len binds))
+             (push out (get (get binds i) 2))
+             (set! i (+ i 1)))
+           out))
+        (else (list "let" binds body))))
+
+(define (bound-by? binds v)
+  (let ((hit #f) (i 1))
+    (while (<= i (len binds))
+      (if (= (get (get binds i) 1) v) (set! hit #t))
+      (set! i (+ i 1)))
+    hit))
+
+; ---- static evaluation ----
+
+(define (prim1 op a)
+  (cond ((= op "not") (not a))
+        ((= op "-") (- a))
+        ((= op "len") (len a))
+        ((= op "~") (~ a))
+        ((= op "kind") (kind a))
+        ((= op "op-code") (op-code a))
+        (else (fail (.. "mix: no unary primitive " op)))))
+
+(define (prim2 op a b)
+  (cond ((= op "get") (get a b))
+        ((= op "=") (= a b))
+        ((= op "<") (< a b))
+        ((= op "<=") (<= a b))
+        ((= op ">") (> a b))
+        ((= op ">=") (>= a b))
+        ((= op "+") (+ a b))
+        ((= op "-") (- a b))
+        ((= op "..") (.. a b))
+        (else (prim2-arith op a b))))
+
+(define (prim2-arith op a b)
+  (cond ((= op "*") (* a b))
+        ((= op "/") (/ a b))
+        ((= op "//") (// a b))
+        ((= op "%") (% a b))
+        ((= op "^") (^ a b))
+        ((= op "&") (& a b))
+        ((= op "|") (| a b))
+        ((= op "~") (~ a b))
+        ((= op "<<") (<< a b))
+        (else (>> a b))))
+
+; An n-ary primitive over the list of its argument values.
+(define (primn op args)
+  (cond ((= op "list") args)
+        ((= op "table") (table))
+        (else (concat-all args))))
+
+(define (concat-all args)
+  (let ((s "") (i 1))
+    (while (<= i (len args))
+      (set! s (.. s (get args i)))
+      (set! i (+ i 1)))
+    s))
+
+(define (sv-list e i env st)
+  (let ((out (table)))
+    (while (<= i (len e))
+      (push out (sv (get e i) env st))
+      (set! i (+ i 1)))
+    out))
+
+(define (sv e env st)
+  (let ((t (get e 1)))
+    (cond ((= t "K") (get e 2))
+          ((= t "V") (get env (get e 2)))
+          ((= t "G") (global-get (get e 2)))
+          ((= t "IF") (if (sv (get e 2) env st) (sv (get e 3) env st) (sv (get e 4) env st)))
+          ((= t "LET") (put! env (get e 2) (sv (get e 3) env st)) (sv (get e 4) env st))
+          ((= t "DO") (sv-do e 2 env st))
+          ((= t "SET") (put! env (get e 2) (sv (get e 3) env st)))
+          ((= t "WHILE") (while (sv (get e 2) env st) (sv (get e 3) env st)))
+          ((= t "CALL") (sv (get (get e 2) F-BODY) (bind-static (get e 2) e env st) st))
+          (else (sv-op e t env st)))))
+
+(define (sv-op e t env st)
+  (cond ((= t "P1") (prim1 (get e 2) (sv (get e 3) env st)))
+        ((= t "P2") (prim2 (get e 2) (sv (get e 3) env st) (sv (get e 4) env st)))
+        ((= t "PN") (primn (get e 2) (sv-list e 3 env st)))
+        ((= t "AND") (and (sv (get e 2) env st) (sv (get e 3) env st)))
+        ((= t "OR") (or (sv (get e 2) env st) (sv (get e 3) env st)))
+        (else (fail (.. "mix: not a static node: " t)))))
+
+(define (sv-do e i env st)
+  (while (< i (len e))
+    (sv (get e i) env st)
+    (set! i (+ i 1)))
+  (sv (get e (len e)) env st))
+
+; The callee's environment for a static call: every argument static.
+(define (bind-static f e env st)
+  (let ((env2 (table)) (i 1))
+    (while (<= i (len (get f F-SLOTS)))
+      (put! env2 (get (get f F-SLOTS) i) (sv (get e (+ i 2)) env st))
+      (set! i (+ i 1)))
+    env2))
+
+; ---- residual code ----
+
+; Residual code for any node: a static node's value lifted; a static global stays a global.
+(define (sx e env st)
+  (cond ((not (static? e)) (sd e env st))
+        ((= (get e 1) "G") (get e 2))
+        (else (lift (sv e env st)))))
+
+(define (sx-list e i env st)
+  (let ((out (table)))
+    (while (<= i (len e))
+      (push out (sx (get e i) env st))
+      (set! i (+ i 1)))
+    out))
+
+(define (sd e env st)
+  (let ((t (get e 1)))
+    (cond ((= t "DV") (get env (get e 2)))
+          ((= t "IFS") (if (sv (get e 2) env st) (sx (get e 3) env st) (sx (get e 4) env st)))
+          ((= t "IFD") (list "if" (sx (get e 2) env st) (sx (get e 3) env st) (sx (get e 4) env st)))
+          ((= t "LETS") (put! env (get e 2) (sv (get e 3) env st)) (sx (get e 4) env st))
+          ((= t "LETD") (sd-let e env st))
+          ((= t "DOD") (sd-do e env st))
+          ((= t "SETD") (list "set!" (get env (get e 2)) (sx (get e 3) env st)))
+          ((= t "WHILES") (sd-unroll e env st))
+          ((= t "WHILED") (sd-while e env st))
+          (else (sd-call e t env st)))))
+
+(define (sd-call e t env st)
+  (cond ((= t "UNF") (sd-unfold e env st))
+        ((= t "MEMO") (sd-memo e env st))
+        ((= t "PD") (prepend (get e 2) (sx-list e 3 env st)))
+        ((= t "DCALL") (prepend (head (sx (get e 2) env st)) (sx-list e 3 env st)))
+        ((= t "FN") (sd-fn e env st))
+        ((= t "GGET") (sv (get e 2) env st))
+        ((= t "GSET") (list "set!" (sv (get e 2) env st) (sx (get e 3) env st)))
+        (else (sd-logic e t env st))))
+
+(define (sd-logic e t env st)
+  (cond ((= t "ANDS") (let ((a (sv (get e 2) env st))) (if a (sx (get e 3) env st) (lift a))))
+        ((= t "ORS") (let ((a (sv (get e 2) env st))) (if a (lift a) (sx (get e 3) env st))))
+        ((= t "ANDD") (list "and" (sx (get e 2) env st) (sx (get e 3) env st)))
+        ((= t "ORD") (list "or" (sx (get e 2) env st) (sx (get e 3) env st)))
+        (else (sd-frame e t env st))))
+
+(define (sd-frame e t env st)
+  (cond ((= t "CELL") (sd-cell e env st))
+        ((= t "STEAL") (sd-steal e env st))
+        ((= t "CGET") (get (get env (get e 2)) 2))
+        ((= t "CSET") (list "set!" (get (get env (get e 2)) 2) (sx (get e 3) env st)))
+        ((= t "ESC") (sd-escape e env st))
+        ((= t "THROW") (sd-throw e env st))
+        (else (fail (.. "mix: not a dynamic node: " t)))))
+
+; ("LETD" slot init body assigned subst): an atom stands for the variable when it may.
+(define (sd-let e env st)
+  (let ((c (sx (get e 3) env st)))
+    (if (and (get e 6) (atom? c #f st))
+        (do (put! env (get e 2) c)
+            (sx (get e 4) env st))
+        (let ((v (fresh st (get e 5))))
+          (put! env (get e 2) v)
+          (list "let" (list (list v c)) (sx (get e 4) env st))))))
+
+; A static part runs for its effect; a dynamic part is residual.
+(define (push-part out p env st) (if (static? p) (sv p env st) (push out (sd p env st))))
+
+(define (sd-do e env st)
+  (let ((out (list "do")) (i 2))
+    (while (< i (len e))
+      (push-part out (get e i) env st)
+      (set! i (+ i 1)))
+    (push out (sx (get e (len e)) env st))
+    (if (= (len out) 2) (get out 2) out)))
+
+; ("WHILES" test body): a static test, so the loop unrolls.
+(define (sd-unroll e env st)
+  (let ((out (list "do")))
+    (while (sv (get e 2) env st)
+      (push-part out (get e 3) env st))
+    out))
+
+(define (sd-while e env st)
+  (let ((c (sx (get e 2) env st)) (wd (get st "wd")))
+    (put! st "wd" (+ wd 1))
+    (let ((body (sx (get e 3) env st)))
+      (put! st "wd" wd)
+      (list "while" c body))))
+
+; ---- calls ----
+
+; ("UNF" f args...): the call unfolded. A dynamic argument is let-bound, or substituted when an
+; atom may stand for its parameter.
+(define (sd-unfold e env st)
+  (let ((f (get e 2)) (env2 (table)) (binds (table)) (i 1))
+    (while (<= i (len (get f F-SLOTS)))
+      (bind-arg f i (get e (+ i 2)) env env2 binds st)
+      (set! i (+ i 1)))
+    (wrap-let binds (sx (get f F-BODY) env2 st))))
+
+(define (bind-arg f i a env env2 binds st)
+  (let ((slot (get (get f F-SLOTS) i)))
+    (if (get (get f F-DYN) i)
+        (let ((c (sx a env st)))
+          (if (and (get (get f F-SUBST) i) (atom? c (get f F-PURE) st))
+              (put! env2 slot c)
+              (let ((v (fresh st (get (get f F-ASSIGNED) i))))
+                (push binds (list v c))
+                (put! env2 slot v))))
+        (put! env2 slot (sv a env st)))))
+
+; ("MEMO" f args...): a call of f specialized to its static arguments, the program point
+; (f, static values) memoized in the seen list.
+(define (sd-memo e env st)
+  (let ((f (get e 2)) (key (table)) (args (table)) (i 1))
+    (while (<= i (len (get f F-SLOTS)))
+      (if (get (get f F-DYN) i)
+          (push args (sx (get e (+ i 2)) env st))
+          (push key (sv (get e (+ i 2)) env st)))
+      (set! i (+ i 1)))
+    (prepend (memo-name (get f F-NAME) key st) args)))
+
+(define (same-key? a b)
+  (let ((same (= (len a) (len b))) (i 1))
+    (while (and same (<= i (len a)))
+      (set! same (= (get a i) (get b i)))
+      (set! i (+ i 1)))
+    same))
+
+; The residual name of program point (fname, key): found in the seen list, or added to it, and so
+; pending.
+(define (memo-name fname key st)
+  (let ((seen (get st "seen")) (i 1) (hit nil))
+    (while (and (not hit) (<= i (len seen)))
+      (if (and (= (get (get seen i) 1) fname) (same-key? (get (get seen i) 2) key))
+          (set! hit (get (get seen i) 3)))
+      (set! i (+ i 1)))
+    (or hit (add-pending fname key st))))
+
+(define (add-pending fname key st)
+  (let ((name (.. (get st "prefix") "%" (+ (len (get st "seen")) 1))))
+    (push (get st "seen") (list fname key name))
+    name))
+
+; ---- functions, cells and escapes ----
+
+; ("FN" slots assigned body)
+(define (sd-fn e env st)
+  (let ((params (table)) (i 1) (fnd (get st "fnd")) (wd (get st "wd")))
+    (while (<= i (len (get e 2)))
+      (let ((v (fresh st (get (get e 3) i))))
+        (push params v)
+        (put! env (get (get e 2) i) v))
+      (set! i (+ i 1)))
+    (put! st "fnd" (+ fnd 1))
+    (put! st "wd" 0)
+    (let ((body (sx (get e 4) env st)))
+      (put! st "fnd" fnd)
+      (put! st "wd" wd)
+      (list "fn" params body))))
+
+; ("CELL" slot init body): a cell is a residual variable.
+(define (sd-cell e env st)
+  (let ((c (sx (get e 3) env st)) (v (fresh st #t)))
+    (put! env (get e 2) (list "cell" v))
+    (list "let" (list (list v c)) (sx (get e 4) env st))))
+
+; ("STEAL" slot param body): the cell is the variable of a parameter nothing else reads.
+(define (sd-steal e env st)
+  (let ((v (get env (get e 3))))
+    (put! (get st "mut") v #t)
+    (put! env (get e 2) (list "cell" v))
+    (sx (get e 4) env st)))
+
+; ("ESC" kind slot body): kind "ret" (the body of a function) or "brk" (around a while).
+(define (sd-escape e env st)
+  (put! env (get e 3) (list (get e 2) (get st "fnd") (+ (get st "wd") 1)))
+  (sx (get e 4) env st))
+
+(define (sd-throw e env st)
+  (let ((k (get env (get e 2))))
+    (if (not (= (get k 2) (get st "fnd"))) (fail "mix: an escape crosses a function"))
+    (cond ((= (get k 1) "ret") (list "return" (sx (get e 3) env st)))
+          ((= (get k 3) (get st "wd")) (list "break"))
+          (else (fail "mix: a break crosses a loop")))))
+
+; ---- the specializer ----
+
+; Specializes function f to the static values `key`: the residual definition `name`.
+(define (spec-fn f key name st)
+  (let ((env (table)) (params (table)) (i 1) (k 0))
+    (while (<= i (len (get f F-SLOTS)))
+      (if (get (get f F-DYN) i)
+          (let ((v (fresh st (get (get f F-ASSIGNED) i))))
+            (push params v)
+            (put! env (get (get f F-SLOTS) i) v))
+          (do (set! k (+ k 1))
+              (put! env (get (get f F-SLOTS) i) (get key k))))
+      (set! i (+ i 1)))
+    (put! st "fnd" 0)
+    (put! st "wd" 0)
+    (push (get st "defs") (list "define" (prepend name params) (sx (get f F-BODY) env st)))))
+
+; A pending program point: its function found among the memoized ones by name, so the function
+; is static where the name is not (the trick, JGS 1993 section 4.8.3).
+(define (spec-pending fns p st)
+  (let ((i 1))
+    (while (<= i (len fns))
+      (if (= (get p 1) (get (get fns i) F-NAME)) (spec-fn (get fns i) (get p 2) (get p 3) st))
+      (set! i (+ i 1)))))
+
+; The residual program of the two-level program `ann` (entry record, memoized records) for the
+; entry's static arguments `svals`: definitions, then the entry's name.
+(define (specialize ann svals prefix)
+  (let ((st (new-state prefix)) (entry (memo-name (get (get ann 1) F-NAME) svals st)))
+    (while (< (get st "pi") (len (get st "seen")))
+      (put! st "pi" (+ (get st "pi") 1))
+      (spec-pending (get ann 2) (get (get st "seen") (get st "pi")) st))
+    (push (get st "defs") entry)
+    (get st "defs")))

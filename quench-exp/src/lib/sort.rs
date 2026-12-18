@@ -12,13 +12,13 @@ use crate::vm::{Args, Vm};
 const ARRAY_LIMIT: i64 = i32::MAX as i64;
 
 pub fn sort(vm: &mut Vm, a: Args) -> LibResult<usize> {
-    let t = check_table(vm, a, 0, "sort")?;
+    let t = check_table(vm, a, 0, "table.sort")?;
     let n = len_of(vm, t)?;
     if n > 1 {
         if n >= ARRAY_LIMIT {
-            return Err(arg_error(vm, 0, "sort", "array too big"));
+            return Err(arg_error(vm, 0, "table.sort", "array too big"));
         }
-        let cmp = if vm.arg(a, 1).is_nil() { None } else { Some(check_function(vm, a, 1, "sort")?) };
+        let cmp = if vm.arg(a, 1).is_nil() { None } else { Some(check_function(vm, a, 1, "table.sort")?) };
         Sorter { vm, t, cmp }.auxsort(1, n)?;
     }
     Ok(0)

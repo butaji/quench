@@ -1,7 +1,9 @@
 //! Metatables and indexing: raw access with key normalization, `__index`/`__newindex` chains,
 //! metamethod calls, and the inline-cache fills of the cached ops (`site.rs`).
 
-use super::site::Site;
+use crate::proto::slot;
+use super::depend::Dep;
+use super::site::{DICT_ENTRY, Site};
 use super::{Name, Vm};
 use crate::heap::shape::{NO_SLOT, Shape};
 use crate::heap::str::Str;
@@ -65,7 +67,7 @@ impl Vm {
 
     /// Calls metamethod `h` with `args` from Rust; its first result.
     pub(crate) fn call_mm(&mut self, h: Value, args: &[Value]) -> Result<Value, ()> {
-        let f = self.free;
+        let f = self.scratch();
         // SAFETY: the free area has room for a callee and its arguments (checked by the call).
         unsafe {
             *f = h;
@@ -97,7 +99,7 @@ impl Vm {
             } else {
                 let h = self.metamethod(t, Name::Index);
                 if h.is_nil() {
-                    return Err(self.index_error(t, k));
+                    return Err(self.index_error(t));
                 }
                 h
             };
@@ -111,9 +113,8 @@ impl Vm {
     }
 
     #[cold]
-    fn index_error(&mut self, t: Value, k: Value) {
-        let what = if k.is(TAG_STR) { format!(" (field '{}')", String::from_utf8_lossy(Str::bytes(k.as_ptr()))) } else { String::new() };
-        self.err = self.error_at(&format!("attempt to index a {} value{what}", self.type_of(t)));
+    fn index_error(&mut self, t: Value) {
+        self.err = self.error_at(&format!("attempt to index a {} value{}", self.type_of(t), self.varinfo(slot::OBJECT)));
     }
 
     /// `t[k] = v` with `__newindex`; a new string key grows shapes as `grow` says.
@@ -128,7 +129,7 @@ impl Vm {
             } else {
                 let h = self.metamethod(t, Name::NewIndex);
                 if h.is_nil() {
-                    return Err(self.index_error(t, k));
+                    return Err(self.index_error(t));
                 }
                 h
             };
@@ -153,6 +154,7 @@ impl Vm {
                 let tp = tab(t);
                 // SAFETY: shapes are permanent.
                 if unsafe { (*tp.shape).dict } {
+                    Self::fill_dict(tp, kv, s);
                     return self.index(t, kv);
                 }
                 let slot = Shape::find(tp.shape, key);
@@ -177,6 +179,14 @@ impl Vm {
         match self.fill_inherited(shape, slot, meta, key, s) {
             Some(v) => Ok(v),
             None => self.index(t, kv),
+        }
+    }
+
+    /// Caches dictionary table `t`'s entry of `key` at site `s`, when it holds a non-nil value.
+    fn fill_dict(t: &Table, key: Value, s: *mut Site) {
+        if let Some(e) = t.hash.find(key).filter(|&e| !t.hash.ents[e].1.is_nil()) {
+            // SAFETY: `s` is a site of the running function.
+            unsafe { *s = Site { shape: DICT_ENTRY, slot: e as u32, holder: key, ..Site::EMPTY } };
         }
     }
 
@@ -222,7 +232,7 @@ impl Vm {
                 }
             };
             *s = Site { shape, slot, mshape: m.shape, mslot, holder, value, next: std::ptr::null(), valid: true };
-            walked.into_iter().for_each(|t| (*t).watch(s));
+            walked.into_iter().for_each(|t| (*t).watch(Dep::Site(s)));
             Some(value)
         }
     }
@@ -251,6 +261,7 @@ impl Vm {
         // SAFETY: shapes are permanent; `s` is a site of the running function.
         unsafe {
             if (*before).dict {
+                Self::fill_dict(tp, kv, s);
                 return Ok(());
             }
             let next = if slot != NO_SLOT {

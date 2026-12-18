@@ -3,7 +3,7 @@
 
 use super::args::{int_arg, check_table, opt_bytes, int_opt, LibResult};
 use super::sort;
-use super::{arg_error, geti, len_of, lib_error, seti, set_field_fn};
+use super::{arg_error, geti, len_of, lib_error, seti, set_field, set_field_fn};
 use crate::value::Value;
 use crate::vm::{Args, NativeFn, Vm, type_name};
 
@@ -12,6 +12,7 @@ const FUNCTIONS: &[(&str, NativeFn)] = &[
     ("remove", remove),
     ("concat", concat),
     ("unpack", unpack),
+    ("pack", pack),
     ("sort", sort::sort),
 ];
 
@@ -28,7 +29,7 @@ pub fn open(vm: &mut Vm) {
 
 /// `insert(t, v)` appends; `insert(t, pos, v)` shifts up from `pos`.
 fn insert(vm: &mut Vm, a: Args) -> LibResult<usize> {
-    let t = check_table(vm, a, 0, "insert")?;
+    let t = check_table(vm, a, 0, "table.insert")?;
     let end = len_of(vm, t)? + 1;
     match a.n {
         2 => {
@@ -36,9 +37,9 @@ fn insert(vm: &mut Vm, a: Args) -> LibResult<usize> {
             seti(vm, t, end, v)?;
         }
         3 => {
-            let pos = int_arg(vm, a, 1, "insert")?;
+            let pos = int_arg(vm, a, 1, "table.insert")?;
             if (pos as u64).wrapping_sub(1) >= end as u64 {
-                return Err(arg_error(vm, 1, "insert", "position out of bounds"));
+                return Err(arg_error(vm, 1, "table.insert", "position out of bounds"));
             }
             for i in (pos + 1..=end).rev() {
                 let prev = geti(vm, t, i - 1)?;
@@ -55,11 +56,11 @@ fn insert(vm: &mut Vm, a: Args) -> LibResult<usize> {
 /// `remove(t, pos)` shifts the elements above `pos` down and returns the removed one; `pos`
 /// defaults to the length.
 fn remove(vm: &mut Vm, a: Args) -> LibResult<usize> {
-    let t = check_table(vm, a, 0, "remove")?;
+    let t = check_table(vm, a, 0, "table.remove")?;
     let size = len_of(vm, t)?;
-    let mut pos = int_opt(vm, a, 1, "remove", size)?;
+    let mut pos = int_opt(vm, a, 1, "table.remove", size)?;
     if pos != size && (pos as u64).wrapping_sub(1) > size as u64 {
-        return Err(arg_error(vm, 1, "remove", "position out of bounds"));
+        return Err(arg_error(vm, 1, "table.remove", "position out of bounds"));
     }
     let removed = geti(vm, t, pos)?;
     while pos < size {
@@ -73,10 +74,10 @@ fn remove(vm: &mut Vm, a: Args) -> LibResult<usize> {
 
 /// `concat(t, sep, i, j)`: the elements i..j as strings joined by `sep`.
 fn concat(vm: &mut Vm, a: Args) -> LibResult<usize> {
-    let t = check_table(vm, a, 0, "concat")?;
-    let sep = opt_bytes(vm, a, 1, "concat", b"")?;
-    let first = int_opt(vm, a, 2, "concat", 1)?;
-    let last = if vm.arg(a, 3).is_nil() { len_of(vm, t)? } else { int_arg(vm, a, 3, "concat")? };
+    let t = check_table(vm, a, 0, "table.concat")?;
+    let sep = opt_bytes(vm, a, 1, "table.concat", b"")?;
+    let first = int_opt(vm, a, 2, "table.concat", 1)?;
+    let last = if vm.arg(a, 3).is_nil() { len_of(vm, t)? } else { int_arg(vm, a, 3, "table.concat")? };
     let mut buf = Vec::new();
     for i in first..=last {
         let v = geti(vm, t, i)?;
@@ -103,11 +104,25 @@ fn push_element(vm: &mut Vm, buf: &mut Vec<u8>, v: Value, i: i64) -> LibResult<(
     Err(lib_error(vm, &msg))
 }
 
+/// `pack(...)`: a table of the arguments, with their count in `n`.
+fn pack(vm: &mut Vm, a: Args) -> LibResult<usize> {
+    let t = vm.table();
+    vm.registry.push(t);
+    for i in 0..a.n {
+        let v = vm.arg(a, i);
+        seti(vm, t, i as i64 + 1, v)?;
+    }
+    let n = vm.int(a.n as i64);
+    set_field(vm, t, "n", n);
+    vm.registry.pop();
+    Ok(vm.ret(a, &[t]))
+}
+
 /// `unpack(t, i, j)`: the elements i..j of `t`, `i` defaulting to 1 and `j` to the length.
 fn unpack(vm: &mut Vm, a: Args) -> LibResult<usize> {
     let t = vm.arg(a, 0);
-    let first = int_opt(vm, a, 1, "unpack", 1)?;
-    let last = if vm.arg(a, 2).is_nil() { len_of(vm, t)? } else { int_arg(vm, a, 2, "unpack")? };
+    let first = int_opt(vm, a, 1, "table.unpack", 1)?;
+    let last = if vm.arg(a, 2).is_nil() { len_of(vm, t)? } else { int_arg(vm, a, 2, "table.unpack")? };
     if first > last {
         return Ok(0);
     }

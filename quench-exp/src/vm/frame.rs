@@ -1,102 +1,120 @@
 //! Frames: a Lua call pushes a `Ci` (no Rust recursion); a call from Rust (`call_slot`: the API,
 //! natives calling back, metamethods) pushes a boundary frame and runs a nested dispatch chain
 //! until that frame returns. Results go to the callee's slot.
+//!
+//! Layout: the running closure is always the value just below the frame's base. A call without
+//! variable arguments runs at its callee slot + 1; with them, the frame moves above them and the
+//! closure is copied below the new base:
+//!
+//! ```text
+//!   ret: f  arg1 .. argP  vararg1 .. varargN  f  [base] param1 .. paramP  registers...
+//! ```
 
 use super::fun::Fun;
 use super::run::{Status, execute};
 use super::{Args, MAX_NESTED, Name, Vm};
 use crate::heap::func::{Func, UpVal};
-use crate::op::Ins;
+use crate::proto::slot;
 use crate::value::{TAG_FUNC, Value};
 
 /// Results wanted: all of them (`Call` c = 0).
 pub const MULTI: i32 = -1;
+/// Results wanted by a call from Rust: all of them, and the dispatch chain ends at the return.
+pub const BOUNDARY: i32 = -2;
 
 #[repr(C)]
 pub struct Ci {
-    pub func: *mut Func,
     pub base: *mut Value,
-    /// The frame's extent: base + registers.
-    pub top: *mut Value,
     /// Where the frame resumes (saved when it calls or may raise).
-    pub pc: *const Ins,
-    pub k: *const Value,
+    pub pc: *const u64,
     /// Where its results go: its callee slot.
     pub ret: *mut Value,
+    /// Results wanted (`MULTI`, `BOUNDARY` or a count).
     pub want: i32,
-    /// Variable arguments, just below `base`.
+    /// Variable arguments, below the closure's copy under `base`.
     pub nvar: u32,
-    /// A call from Rust waits on this frame's return.
-    pub boundary: bool,
 }
 
 impl Ci {
     pub fn base_level(ci: *mut Ci, stack: *mut Value) {
         // SAFETY: the first frame of the reservation.
-        unsafe {
-            ci.write(Ci {
-                func: std::ptr::null_mut(),
-                base: stack,
-                top: stack,
-                pc: std::ptr::null(),
-                k: std::ptr::null(),
-                ret: stack,
-                want: MULTI,
-                nvar: 0,
-                boundary: false,
-            })
-        }
+        unsafe { ci.write(Ci { base: stack, pc: std::ptr::null(), ret: stack, want: MULTI, nvar: 0 }) }
     }
 }
 
-/// Where the dispatch continues: the next instruction, the frame base and the constants.
-pub type Next = (*const Ins, *mut Value, *const Value);
+/// The running closure of the frame at `base`.
+#[inline(always)]
+pub fn closure(base: *mut Value) -> *mut Func {
+    // SAFETY: a Lua frame's closure is just below its base (see the layout).
+    unsafe { (*base.sub(1)).as_ptr::<Func>() }
+}
+
+/// The prototype of the frame at `base`.
+#[inline(always)]
+pub fn fun<'a>(base: *mut Value) -> &'a Fun {
+    // SAFETY: a Lua frame's closure is a live Lua function.
+    unsafe { &*(*closure(base)).fun }
+}
+
+/// Where the dispatch continues: the next cell and the frame base.
+pub type Next = (*const u64, *mut Value);
 
 impl Vm {
-    /// Lays out the frame of Lua function `f` called at `func` with `nargs` arguments: returns its
-    /// base and its count of variable arguments. Errors when the stack is exhausted.
+    /// Lays out the frame of `fun` called at `func` with `nargs` arguments: its base and its count
+    /// of variable arguments. Errors when the stack is exhausted.
     #[inline(always)]
     pub(crate) fn lay_frame(&mut self, fun: &Fun, func: *mut Value, nargs: usize) -> Result<(*mut Value, usize), ()> {
         // SAFETY: the arguments are on the stack; the frame is checked against its end.
         unsafe {
             let args = func.add(1);
-            let (base, nvar) = if fun.vararg && nargs > fun.params {
-                let base = args.add(nargs);
-                std::ptr::copy_nonoverlapping(args, base, fun.params);
-                (base, nargs - fun.params)
-            } else {
-                for i in nargs..fun.params {
-                    *args.add(i) = Value::NIL;
-                }
-                (args, 0)
-            };
-            if base.add(fun.regs) >= self.stack_end {
-                self.err = self.error_at("stack overflow");
-                return Err(());
+            if fun.vararg && nargs > fun.params {
+                return self.lay_vararg(fun, func, nargs);
             }
-            Ok((base, nvar))
+            if args.add(fun.regs) >= self.stack_end {
+                return Err(self.overflow());
+            }
+            for i in nargs..fun.params {
+                *args.add(i) = Value::NIL;
+            }
+            Ok((args, 0))
         }
     }
 
-    /// Pushes the frame of Lua closure `fp` at `func` (`lay_frame`); the caller's resume point is
-    /// saved first. Returns where the callee starts.
+    #[cold]
+    fn lay_vararg(&mut self, fun: &Fun, func: *mut Value, nargs: usize) -> Result<(*mut Value, usize), ()> {
+        // SAFETY: as `lay_frame`.
+        unsafe {
+            let base = func.add(nargs + 2);
+            if base.add(fun.regs) >= self.stack_end {
+                return Err(self.overflow());
+            }
+            *base.sub(1) = *func;
+            std::ptr::copy_nonoverlapping(func.add(1), base, fun.params);
+            Ok((base, nargs - fun.params))
+        }
+    }
+
+    #[cold]
+    fn overflow(&mut self) {
+        self.err = self.error_at("stack overflow");
+    }
+
+    /// Pushes the frame of Lua closure `fp` at `func` (`lay_frame`). Returns where it starts.
     #[inline(always)]
-    pub(crate) fn push_lua(&mut self, fp: *mut Func, func: *mut Value, nargs: usize, want: i32, boundary: bool) -> Result<Next, ()> {
+    pub(crate) fn push_lua(&mut self, fp: *mut Func, func: *mut Value, nargs: usize, want: i32) -> Result<Next, ()> {
         // SAFETY: `fp` is a live Lua closure; the frame slot is checked against the reservation.
         unsafe {
             let fun = &*(*fp).fun;
             let (base, nvar) = self.lay_frame(fun, func, nargs)?;
             let ci = self.ci.add(1);
             if ci >= self.ci_end {
-                self.err = self.error_at("stack overflow");
-                return Err(());
+                return Err(self.overflow());
             }
-            let top = base.add(fun.regs);
-            let pc = fun.code.as_ptr();
-            ci.write(Ci { func: fp, base, top, pc, k: fun.k, ret: func, want, nvar: nvar as u32, boundary });
+            let pc = fun.entry();
+            ci.write(Ci { base, pc, ret: func, want, nvar: nvar as u32 });
             self.ci = ci;
-            self.hwm = self.hwm.max(top);
-            Ok((pc, base, fun.k))
+            self.hwm = self.hwm.max(base.add(fun.regs));
+            Ok((pc, base))
         }
     }
 
@@ -109,7 +127,7 @@ impl Vm {
             let f = *func;
             let h = self.metamethod(f, Name::Call);
             if !h.is(TAG_FUNC) {
-                self.err = self.error_at(&format!("attempt to call a {} value", self.type_of(f)));
+                self.err = self.error_at(&format!("attempt to call a {} value{}", self.type_of(f), self.varinfo(slot::CALLEE)));
                 return Err(());
             }
             std::ptr::copy(func, func.add(1), nargs + 1);
@@ -125,8 +143,7 @@ impl Vm {
         // SAFETY: the callee and arguments are on the stack.
         unsafe {
             let args = func.add(1);
-            // SAFETY: a frame's top is not below its base.
-            self.free = args.add(nargs).max((*self.ci).top);
+            self.free = args.add(nargs);
             let n = match f(self, Args { base: self.index_of(args), n: nargs }) {
                 Ok(n) => n,
                 Err(e) => {
@@ -137,6 +154,22 @@ impl Vm {
             self.adjust(func, n, want);
             Ok(())
         }
+    }
+
+    /// The end of the running frame's registers (the stack's start at the base level; a Rust
+    /// frame's base).
+    pub(crate) fn frame_top(&self) -> *mut Value {
+        // SAFETY: frames above the base level are Lua frames.
+        unsafe {
+            let base = (*self.ci).base;
+            if self.ci == self.cis || (*self.ci).pc.is_null() { base } else { base.add(fun(base).regs) }
+        }
+    }
+
+    /// Where a call made from Rust lays its callee: above the running frame's registers and above
+    /// a running native's arguments.
+    pub(crate) fn scratch(&self) -> *mut Value {
+        self.frame_top().max(self.free)
     }
 
     /// Results `n` at `dst` made `want` (nil-filled), or `mtop` set when all are wanted.
@@ -172,6 +205,23 @@ impl Vm {
         r.map_err(|()| self.err)
     }
 
+    /// Pushes a frame without a function, for Rust calling Lua or a native (`Vm::call`): its callee
+    /// reads as called from Rust, so its errors get no position and it has no call site (`position`,
+    /// `native_name`). Metamethods and Lua calls push none: their caller is the Lua code running.
+    pub(crate) fn enter_rust_frame(&mut self) -> Result<(), Value> {
+        // SAFETY: the running frame is live; the new one is checked against the frame reservation.
+        unsafe {
+            let ci = self.ci.add(1);
+            if ci >= self.ci_end {
+                return Err(self.error_at("stack overflow"));
+            }
+            let base = self.frame_top();
+            ci.write(Ci { base, pc: std::ptr::null(), ret: base, want: MULTI, nvar: 0 });
+            self.ci = ci;
+        }
+        Ok(())
+    }
+
     fn call_slot_in(&mut self, func: *mut Value, nargs: &mut usize) -> Result<usize, ()> {
         // SAFETY: the callee is on the stack.
         let f = unsafe { *func };
@@ -186,7 +236,7 @@ impl Vm {
             // SAFETY: `mtop` is at or above `func` after a call.
             return Ok(unsafe { self.mtop.offset_from(func) } as usize);
         }
-        self.push_lua(fp, func, *nargs, MULTI, true)?;
+        self.push_lua(fp, func, *nargs, BOUNDARY)?;
         match execute(self) {
             Status::Done => Ok(self.nret),
             Status::Error => Err(()),
@@ -205,6 +255,7 @@ impl Vm {
         }
         let u = self.heap.upval(v);
         self.open.insert(at.map_or(0, |i| i + 1), u);
+        self.open_top = self.open_top.max(v);
         u
     }
 
@@ -221,6 +272,7 @@ impl Vm {
                 (*u).v = &raw mut (*u).closed;
                 self.open.pop();
             }
+            self.open_top = self.open.last().map_or(std::ptr::null_mut(), |&u| (*u).v);
         }
     }
 }

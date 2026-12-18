@@ -12,7 +12,7 @@
 use std::cell::RefCell;
 
 use crate::op::Op;
-use crate::proto::{Proto, UpvalDesc};
+use crate::proto::{Proto, UpvalDesc, VarKind};
 use crate::qc::builder::{Builder, op_named};
 use crate::qc::reader::read_all;
 use crate::qc::vm_heap::{kind as kind_name, source_data};
@@ -29,6 +29,8 @@ macro_rules! for_primitives {
         $m! {
             $($extra)* ;
             "proto-new" proto_new,
+            "set-line" set_line,
+            "note" note,
             "emit" emit,
             "patch-d" patch_d,
             "proto-pc" proto_pc,
@@ -41,26 +43,21 @@ macro_rules! for_primitives {
             "qc-read" qc_read,
             "kind" kind,
             "fail" fail,
+            "depend!" depend,
         }
     };
 }
 pub(crate) use for_primitives;
 
-/// The most arguments a primitive takes: `emit`'s prototype, op and four fields.
-const MAX_ARGS: usize = 6;
-
 macro_rules! natives {
     (; $($name:literal $f:ident),* $(,)?) => {
-        /// Each primitive's QuenchCode name with its native: the arguments go from the VM stack
-        /// to a stack array, never to the heap.
+        /// Each primitive's QuenchCode name with its native: the arguments are read in place on
+        /// the VM stack, never copied.
         const PRIMITIVES: &[(&str, NativeFn)] = &[$(($name, {
             fn native(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-                let mut args = [Value::NIL; MAX_ARGS];
-                let n = a.n.min(MAX_ARGS);
-                for (i, v) in args[..n].iter_mut().enumerate() {
-                    *v = vm.arg(a, i);
-                }
-                let r = $f(vm, &args[..n])?;
+                // SAFETY: the arguments stay on the stack below anything the primitive calls.
+                let args = unsafe { &*(vm.args(a) as *const [Value]) };
+                let r = $f(vm, args)?;
                 Ok(vm.ret(a, &[r]))
             }
             native
@@ -140,18 +137,53 @@ fn bytes(vm: &Vm, v: Value) -> Vec<u8> {
     vm.str_bytes(v).map(<[u8]>::to_vec).unwrap_or_default()
 }
 
+/// The string argument `i` as text ("" when it is not a string).
+fn text(vm: &Vm, a: &[Value], i: usize) -> String {
+    String::from_utf8_lossy(&bytes(vm, arg(a, i))).into_owned()
+}
+
+/// `(proto-new name params vararg chunk)`: a new prototype of chunk `chunk`.
 pub fn proto_new(vm: &mut Vm, a: &[Value]) -> Result1 {
-    let name = String::from_utf8_lossy(&bytes(vm, arg(a, 0))).into_owned();
+    let name = text(vm, a, 0);
     let params = int(vm, a, 1)? as u8;
     let vararg = arg(a, 2).truthy();
+    let source = text(vm, a, 3);
     let (h, roots) = BUILDERS.with_borrow_mut(|b| {
-        b.slots.push(Some(Builder::new(&name, params, vararg)));
+        let mut builder = Builder::new(&name, params, vararg);
+        builder.proto.source = source;
+        b.slots.push(Some(builder));
         (b.slots.len() - 1, b.roots)
     });
     let row = vm.table();
     let roots = vm.registry[roots];
     vm.set(roots, Value::int(h as i64), row)?;
     int_value(h)
+}
+
+/// `(depend! holder slot target key generic)`: the residual bound at `target.key` relies on the
+/// fact `holder.slot`; a write to `holder` rebinds it to `generic` (`vm/depend.rs`).
+pub fn depend(vm: &mut Vm, a: &[Value]) -> Result1 {
+    vm.depend(arg(a, 0), arg(a, 2), arg(a, 3), arg(a, 4))?;
+    Ok(Value::NIL)
+}
+
+/// `(set-line p line)`: the source line of the instructions emitted next.
+pub fn set_line(vm: &mut Vm, a: &[Value]) -> Result1 {
+    let h = handle(vm, a, 0)?;
+    let line = int(vm, a, 1)?;
+    with(h, |b| b.set_line(line as u32));
+    Ok(Value::NIL)
+}
+
+/// `(note p pc slot kind name)`: operand `slot` of the instruction at `pc` is the `kind` `name`.
+pub fn note(vm: &mut Vm, a: &[Value]) -> Result1 {
+    let h = handle(vm, a, 0)?;
+    let (pc, slot) = (int(vm, a, 1)? as usize, field(vm, a, 2)? as u8);
+    let kind = text(vm, a, 3);
+    let kind = VarKind::from_name(kind.as_bytes()).ok_or_else(|| error(vm, "note: unknown kind"))?;
+    let name = text(vm, a, 4);
+    with(h, |b| b.note(pc, slot, kind, &name));
+    Ok(Value::NIL)
 }
 
 /// `(emit p op a b c d)`: op is an opcode (as the compilers resolve constant names) or a name.

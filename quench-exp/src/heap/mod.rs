@@ -21,6 +21,8 @@ pub struct Heap {
     pub strs: Interner,
     pub shapes: Shapes,
     pub tables: Vec<*mut Table>,
+    /// Dead tables kept for reuse, recycled by the sweep (no more than were live before it).
+    pub spare_tables: Vec<*mut Table>,
     pub funcs: Vec<*mut Func>,
     pub upvals: Vec<*mut UpVal>,
     pub bigints: HashMap<i64, *mut BigInt>,
@@ -41,6 +43,7 @@ impl Heap {
             strs: Interner::new(),
             shapes: Shapes::new(),
             tables: Vec::new(),
+            spare_tables: Vec::new(),
             funcs: Vec::new(),
             upvals: Vec::new(),
             bigints: HashMap::new(),
@@ -70,7 +73,17 @@ impl Heap {
         s
     }
     pub fn table(&mut self, narr: usize, nrec: usize) -> *mut Table {
-        let t = Box::into_raw(Box::new(Table::new(&self.shapes, narr, nrec)));
+        let t = match self.spare_tables.pop() {
+            Some(t) => {
+                // SAFETY: a recycled table is owned by the spare list alone.
+                unsafe {
+                    (*t).slots.reserve(nrec);
+                    (*t).arr.reserve(narr);
+                }
+                t
+            }
+            None => Box::into_raw(Box::new(Table::new(&self.shapes, narr, nrec))),
+        };
         // SAFETY: just made.
         self.bytes += unsafe { (*t).bytes() };
         self.tables.push(t);
@@ -111,7 +124,7 @@ impl Drop for Heap {
     fn drop(&mut self) {
         // SAFETY: each object was made by `Box::into_raw` and is freed once, here.
         unsafe {
-            self.tables.iter().for_each(|&p| drop(Box::from_raw(p)));
+            self.tables.iter().chain(&self.spare_tables).for_each(|&p| drop(Box::from_raw(p)));
             self.funcs.iter().for_each(|&p| drop(Box::from_raw(p)));
             self.upvals.iter().for_each(|&p| drop(Box::from_raw(p)));
             self.bigints.values().for_each(|&p| drop(Box::from_raw(p)));

@@ -11,7 +11,7 @@ use super::hash::Hash;
 use super::shape::{MAX_FIELDS, NO_SLOT, Shape, Shapes};
 use super::str::Str;
 use crate::value::{TAG_INT, TAG_STR, Value};
-use crate::vm::site::Site;
+use crate::vm::depend::Dep;
 
 #[repr(C)]
 pub struct Table {
@@ -23,7 +23,20 @@ pub struct Table {
     pub slots: Vec<Value>,
     pub arr: Vec<Value>,
     pub hash: Hash,
-    pub watchers: Vec<*mut Site>,
+    /// What relies on this table's string keys or metatable (`vm/depend.rs`).
+    pub watchers: Vec<Dep>,
+}
+
+/// The largest buffer (in values) a recycled table keeps; a bigger one is freed so a dead big
+/// table does not pin its memory.
+const KEEP_VALUES: usize = 16;
+
+fn reuse(v: &mut Vec<Value>) {
+    if v.capacity() > KEEP_VALUES {
+        *v = Vec::new();
+    } else {
+        v.clear();
+    }
 }
 
 /// How a new string key may extend the shape: a store whose key is a constant of the code
@@ -47,6 +60,17 @@ impl Table {
             watchers: Vec::new(),
         }
     }
+    /// Makes a dead table new again for reuse (`Heap::table`), keeping its small buffers.
+    pub fn recycle(&mut self, shapes: &Shapes) {
+        // A dead holder is never written again: its rebinds stay (their targets may be dead too).
+        self.watched = false;
+        std::mem::take(&mut self.watchers).into_iter().filter(|d| matches!(d, Dep::Site(_))).for_each(Dep::invalidate);
+        self.shape = shapes.root;
+        self.meta = std::ptr::null_mut();
+        reuse(&mut self.slots);
+        reuse(&mut self.arr);
+        self.hash = Hash::default();
+    }
     pub fn bytes(&self) -> usize {
         size_of::<Table>() + (self.slots.capacity() + self.arr.capacity()) * size_of::<Value>() + self.hash.bytes()
     }
@@ -54,19 +78,30 @@ impl Table {
     #[inline]
     pub fn touch(&mut self) {
         if self.watched {
-            for &s in &self.watchers {
-                // SAFETY: sites live as long as their (permanent) functions.
-                unsafe { (*s).valid = false }
-            }
-            self.watchers.clear();
             self.watched = false;
+            std::mem::take(&mut self.watchers).into_iter().for_each(Dep::invalidate);
         }
     }
-    pub fn watch(&mut self, s: *mut Site) {
-        if !self.watchers.contains(&s) {
-            self.watchers.push(s);
+    pub fn watch(&mut self, d: Dep) {
+        if !self.watchers.contains(&d) {
+            self.watchers.push(d);
         }
         self.watched = true;
+    }
+    /// Overwrites the existing string key `k` in place (no shape change); absent keys stay absent.
+    pub fn replace_str(&mut self, k: *mut Str, v: Value) {
+        self.touch();
+        // SAFETY: shapes are permanent.
+        if unsafe { (*self.shape).dict } {
+            if let Some(e) = self.hash.find(Value::ptr(TAG_STR, k)) {
+                self.hash.ents[e].1 = v;
+            }
+        } else {
+            let s = Shape::find(self.shape, k);
+            if s != NO_SLOT {
+                self.slots[s as usize] = v;
+            }
+        }
     }
 
     #[inline]

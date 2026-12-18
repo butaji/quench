@@ -5,6 +5,7 @@ use super::Heap;
 use super::func::{BigInt, Func, UpVal};
 use super::str::Str;
 use super::table::Table;
+use crate::vm::depend::Dep;
 use crate::value::{TAG_BIGINT, TAG_FUNC, TAG_STR, TAG_TABLE, Value};
 
 /// The gray objects: marked, their references not yet traced.
@@ -67,6 +68,13 @@ impl Marker {
             self.value(k);
             self.value(v);
         }
+        for &d in &t.watchers {
+            if let Dep::Rebind { target, key, generic } = d {
+                self.value(Value::ptr(TAG_TABLE, target));
+                self.value(Value::ptr(TAG_STR, key));
+                self.value(generic);
+            }
+        }
     }
 }
 
@@ -81,8 +89,8 @@ impl Heap {
                     live += (*t).bytes();
                     return true;
                 }
-                (*t).touch();
-                drop(Box::from_raw(t));
+                (*t).recycle(&self.shapes);
+                self.spare_tables.push(t);
                 false
             });
             self.funcs.retain(|&f| keep(f, &mut (*f).marked, &mut live, (*f).bytes()));

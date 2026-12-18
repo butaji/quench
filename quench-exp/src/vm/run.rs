@@ -1,13 +1,12 @@
 //! The threaded loop: every opcode is a handler that does its work and jumps straight to the
-//! handler of the next instruction (`become`: a tail call, compiled to a jump), with the program
-//! counter, the frame base and the constants in machine registers (`rust-preserve-none` keeps them
-//! there across the jump). Dispatch is one load of the opcode byte, one load from the handler table
-//! and one indirect jump. An error ends the chain with `Status::Error` (the value in `Vm::err`); the
+//! handler of the next cell (`become`: a tail call, compiled to a jump), with the program counter
+//! and the frame base in machine registers (`rust-preserve-none` keeps them there across the jump).
+//! Dispatch is one load of the cell's handler address and one indirect jump (`code.rs`). An error ends the chain with `Status::Error` (the value in `Vm::err`); the
 //! return of a boundary frame ends it with `Status::Done`.
 
 use super::Vm;
 use super::ops::*;
-use crate::op::{COUNT, Ins, Op};
+use crate::op::{COUNT, Op};
 use crate::value::Value;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -17,16 +16,16 @@ pub enum Status {
     Error,
 }
 
-pub type Handler = extern "rust-preserve-none" fn(&mut Vm, *const Ins, *mut Value, *const Value) -> Status;
+/// A handler: the VM, the cell it runs (`code.rs`) and the frame's base.
+pub type Handler = extern "rust-preserve-none" fn(&mut Vm, *const u64, *mut Value) -> Status;
 
-/// Jumps to the handler of the instruction at `pc`.
+/// Jumps to the handler of the cell at `pc`.
 macro_rules! dispatch {
-    ($vm:expr, $pc:expr, $base:expr, $k:expr) => {{
-        let (pc, base, k): (*const $crate::op::Ins, *mut $crate::value::Value, *const $crate::value::Value) = ($pc, $base, $k);
-        // SAFETY: loaded code has only valid opcodes (`Fun::load`), and every frame's code ends
-        // in a return, so `pc` is an instruction.
-        let h = unsafe { *$crate::vm::run::HANDLERS.get_unchecked((*pc).code() as usize) };
-        become h($vm, pc, base, k)
+    ($vm:expr, $pc:expr, $base:expr) => {{
+        let (pc, base): (*const u64, *mut $crate::value::Value) = ($pc, $base);
+        // SAFETY: every frame runs translated code, whose cells start with their handler.
+        let h = unsafe { std::mem::transmute::<u64, $crate::vm::run::Handler>(*pc) };
+        become h($vm, pc, base)
     }};
 }
 pub(crate) use dispatch;
@@ -35,7 +34,7 @@ pub(crate) use dispatch;
 macro_rules! resume {
     ($vm:expr, $r:expr) => {{
         match $r {
-            Ok((pc, base, k)) => $crate::vm::run::dispatch!($vm, pc, base, k),
+            Ok((pc, base)) => $crate::vm::run::dispatch!($vm, pc, base),
             Err(()) => return $crate::vm::run::Status::Error,
         }
     }};
@@ -129,8 +128,8 @@ pub static HANDLERS: [Handler; COUNT] = {
 /// Runs the chain from the running frame's saved pc until a boundary frame returns or an error.
 pub(crate) fn execute(vm: &mut Vm) -> Status {
     // SAFETY: the running frame is live, and is a Lua frame (pushed by `push_lua`).
-    let (pc, base, k) = unsafe { ((*vm.ci).pc, (*vm.ci).base, (*vm.ci).k) };
+    let (pc, base) = unsafe { ((*vm.ci).pc, (*vm.ci).base) };
     // SAFETY: as `dispatch!`.
-    let h = unsafe { *HANDLERS.get_unchecked((*pc).code() as usize) };
-    h(vm, pc, base, k)
+    let h = unsafe { std::mem::transmute::<u64, Handler>(*pc) };
+    h(vm, pc, base)
 }

@@ -6,14 +6,14 @@
 # Usage: bench/measure.sh [benchmark ...]   (default: every bench/awfy/*.lua)
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-qx=${QX:-$here/../target/release/quench-exp}
+qx=${QX:-$here/../target/x86_64-unknown-linux-musl/release/quench-exp}
 awfy=$here/awfy
 empty=$(mktemp --suffix=.lua); trap 'rm -f "$empty"' EXIT
 declare -A engines=([quench-exp]="$qx" [lua5.4]="lua5.4" [luajit-joff]="luajit -joff")
 order=(quench-exp lua5.4 luajit-joff)
 
 ir() { valgrind --tool=callgrind --callgrind-out-file=/dev/null "$@" 2>&1 >/dev/null | grep -oP 'Collected : \K[0-9]+'; }
-rss() { "$here/../target/release/peak-rss" "$@" 2>/dev/null; }
+rss() { "$here/../target/x86_64-unknown-linux-musl/release/peak-rss" "$@" 2>/dev/null; }
 
 printf '%-12s %14s %14s %14s\n' axis "${order[@]}"
 row() { local label=$1; shift; printf '%-12s' "$label"; for e in "${order[@]}"; do printf ' %14s' "$("$@" "$e")"; done; echo; }

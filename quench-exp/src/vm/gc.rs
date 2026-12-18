@@ -19,7 +19,7 @@ impl Vm {
     #[cold]
     pub fn collect(&mut self) {
         // SAFETY: the running frame is live; the stack below its extent is initialized.
-        let extent = unsafe { (*self.ci).top.max(self.mtop).max(self.free) };
+        let extent = self.frame_top().max(self.mtop).max(self.free);
         let mut m = Marker::default();
         // SAFETY: `extent` is within the slots written since the last collection or below.
         unsafe {
@@ -40,7 +40,7 @@ impl Vm {
         self.natives.values().for_each(|&v| m.value(v));
         m.value(self.err);
         // SAFETY: loaded prototypes are permanent.
-        self.funs.iter().for_each(|&f| m.values(unsafe { (*f).consts() }));
+        self.funs.iter().for_each(|&f| m.values(unsafe { &(*f).consts }));
         m.drain();
         self.heap.sweep();
     }

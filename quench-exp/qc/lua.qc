@@ -12,6 +12,7 @@
   (let ((n (lc-count b)) (i 1))
     (while (<= i n)
       (let ((s (get b (+ i 2))))
+        (lc-set-line s)
         (if (= (get s 1) "label")
             (lc-label (get s 3) (get s 2) (lc-only-labels-after b i n))
             ((get LC-STAT (get s 1)) s)))
@@ -73,7 +74,7 @@
             (lc-expr e v)
             (lc-store-name v name (lc-operand e))))
       (let ((obj (lc-operand (get t 3))) (key (lc-key (get t 4))))
-        (lc-store-index obj key (lc-operand e)))))
+        (lc-note (lc-store-index obj key (lc-operand e)) LC-SLOT-OBJECT (lc-info (get t 3))))))
 
 (define (lc-store-name v name src)
   (cond ((= v LC-GLOBAL) (emit lc-p "SetGlobal" src (lc-const name) 0 (lc-site)))

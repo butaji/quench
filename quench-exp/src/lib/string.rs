@@ -83,26 +83,26 @@ pub fn end_pos(pos: i64, len: usize) -> i64 {
 }
 
 fn len(vm: &mut Vm, a: Args) -> LibResult<usize> {
-    let s = check_string(vm, a, 0, "len")?;
+    let s = check_string(vm, a, 0, "string.len")?;
     let n = vm.int(bytes_of(vm, s).len() as i64);
     Ok(vm.ret(a, &[n]))
 }
 
 fn sub(vm: &mut Vm, a: Args) -> LibResult<usize> {
-    let s = check_string(vm, a, 0, "sub")?;
+    let s = check_string(vm, a, 0, "string.sub")?;
     let total = bytes_of(vm, s).len();
-    let first = start_pos(int_arg(vm, a, 1, "sub")?, total);
-    let last = end_pos(int_opt(vm, a, 2, "sub", -1)?, total);
+    let first = start_pos(int_arg(vm, a, 1, "string.sub")?, total);
+    let last = end_pos(int_opt(vm, a, 2, "string.sub", -1)?, total);
     let piece = if first <= last { bytes_of(vm, s)[first as usize - 1..last as usize].to_vec() } else { Vec::new() };
     let v = vm.string(&piece);
     Ok(vm.ret(a, &[v]))
 }
 
 fn byte(vm: &mut Vm, a: Args) -> LibResult<usize> {
-    let s = check_string(vm, a, 0, "byte")?;
+    let s = check_string(vm, a, 0, "string.byte")?;
     let total = bytes_of(vm, s).len();
-    let first = start_pos(int_opt(vm, a, 1, "byte", 1)?, total);
-    let last = end_pos(int_opt(vm, a, 2, "byte", first)?, total);
+    let first = start_pos(int_opt(vm, a, 1, "string.byte", 1)?, total);
+    let last = end_pos(int_opt(vm, a, 2, "string.byte", first)?, total);
     if first > last {
         return Ok(vm.ret(a, &[]));
     }
@@ -117,9 +117,9 @@ fn byte(vm: &mut Vm, a: Args) -> LibResult<usize> {
 fn char_fn(vm: &mut Vm, a: Args) -> LibResult<usize> {
     let mut bytes = Vec::with_capacity(a.n);
     for i in 0..a.n {
-        let c = int_arg(vm, a, i, "char")?;
+        let c = int_arg(vm, a, i, "string.char")?;
         if !(0..=BYTE_MAX).contains(&c) {
-            return Err(arg_error(vm, i, "char", "value out of range"));
+            return Err(arg_error(vm, i, "string.char", "value out of range"));
         }
         bytes.push(c as u8);
     }
@@ -128,9 +128,9 @@ fn char_fn(vm: &mut Vm, a: Args) -> LibResult<usize> {
 }
 
 fn rep(vm: &mut Vm, a: Args) -> LibResult<usize> {
-    let s = check_bytes(vm, a, 0, "rep")?;
-    let n = int_arg(vm, a, 1, "rep")?;
-    let sep = opt_bytes(vm, a, 2, "rep", b"")?;
+    let s = check_bytes(vm, a, 0, "string.rep")?;
+    let n = int_arg(vm, a, 1, "string.rep")?;
+    let sep = opt_bytes(vm, a, 2, "string.rep", b"")?;
     let out = match repeat(&s, &sep, n) {
         Some(out) => out,
         None => return Err(super::lib_error(vm, "resulting string too large")),
@@ -161,21 +161,21 @@ fn repeat(s: &[u8], sep: &[u8], n: i64) -> Option<Vec<u8>> {
 }
 
 fn reverse(vm: &mut Vm, a: Args) -> LibResult<usize> {
-    let mut s = check_bytes(vm, a, 0, "reverse")?;
+    let mut s = check_bytes(vm, a, 0, "string.reverse")?;
     s.reverse();
     let v = vm.string(&s);
     Ok(vm.ret(a, &[v]))
 }
 
 fn lower(vm: &mut Vm, a: Args) -> LibResult<usize> {
-    let mut s = check_bytes(vm, a, 0, "lower")?;
+    let mut s = check_bytes(vm, a, 0, "string.lower")?;
     s.make_ascii_lowercase();
     let v = vm.string(&s);
     Ok(vm.ret(a, &[v]))
 }
 
 fn upper(vm: &mut Vm, a: Args) -> LibResult<usize> {
-    let mut s = check_bytes(vm, a, 0, "upper")?;
+    let mut s = check_bytes(vm, a, 0, "string.upper")?;
     s.make_ascii_uppercase();
     let v = vm.string(&s);
     Ok(vm.ret(a, &[v]))

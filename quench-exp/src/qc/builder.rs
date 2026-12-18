@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
 use crate::op::{Ins, NAMES, Op};
-use crate::proto::{Proto, UpvalDesc};
+use crate::proto::{Proto, UpvalDesc, VarKind, VarNote};
 use crate::value::Value;
 
 /// The most registers a frame can name: `a` is one byte.
@@ -18,6 +18,8 @@ pub struct Builder {
     pub proto: Proto,
     /// Each constant's index, by its value word: one copy of each constant.
     const_index: HashMap<u64, u16, BuildHasherDefault<WordHasher>>,
+    /// The source line instructions emitted now belong to.
+    line: u32,
 }
 
 /// Hashes a value word by one multiplication (Fibonacci hashing): the keys are the compiler's own
@@ -57,7 +59,18 @@ fn index(n: usize, what: &str) -> Result<u16, String> {
 impl Builder {
     pub fn new(name: &str, params: u8, vararg: bool) -> Builder {
         let proto = Proto { name: name.into(), params, vararg, regs: params, ..Proto::default() };
-        Builder { proto, const_index: HashMap::default() }
+        Builder { proto, const_index: HashMap::default(), line: 0 }
+    }
+
+    /// Sets the source line of the instructions emitted from now on.
+    pub fn set_line(&mut self, line: u32) {
+        self.line = line;
+    }
+
+    /// Records the description of operand `slot` of the instruction at `pc`.
+    pub fn note(&mut self, pc: usize, slot: u8, kind: VarKind, name: &str) {
+        let pc = u32::try_from(pc).expect("a pc fits a note");
+        self.proto.notes.push(VarNote { pc, slot, kind, name: name.into() });
     }
 
     pub fn pc(&self) -> usize {
@@ -66,6 +79,7 @@ impl Builder {
 
     pub fn emit(&mut self, op: Op, a: u8, b: u16, c: u16, d: u16) -> usize {
         self.proto.code.push(Ins::new(op, a, b, c, d));
+        self.proto.lines.push(self.line);
         self.pc() - 1
     }
 
