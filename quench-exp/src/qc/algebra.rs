@@ -18,6 +18,8 @@ pub const ALGEBRAS: &str = concat!(
 );
 /// state = memo { f(events) }: inputs, memos and defstate over the VM's dependency registry.
 pub const STATE: &str = include_str!("../../qc/state.qc");
+/// The budgets of the cost model and its backpressure (`defbudget` rows).
+pub const BUDGETS: &str = include_str!("../../qc/budgets.qc");
 /// Where the op Blocks are defined (the `qc_ops!` of vm/ops.rs reads them at build time).
 pub const OPS_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/qc/ops");
 
@@ -35,6 +37,12 @@ pub fn register(vm: &mut Vm) {
 pub fn load(vm: &mut Vm) -> Result<(), String> {
     register(vm);
     load_source(vm, ALGEBRAS, "algebras").map(drop)
+}
+
+/// Loads the budgets table (`BUDGETS`, `budget-limit`).
+pub fn load_budgets(vm: &mut Vm) -> Result<(), String> {
+    let forms = crate::qc::mix::data(vm, BUDGETS)?;
+    crate::qc::mix::call(vm, "load-ops!", &[forms]).map(drop)
 }
 
 /// Loads every op Block of `OPS_DIR` (`load-ops!`), so `cost-of` and the other queries read them.

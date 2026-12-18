@@ -20,6 +20,7 @@ fn state_vm() -> Vm {
     for (src, name) in [(FOLD, "fold"), (ALGEBRAS, "algebras"), (STATE, "state"), (GEN, "gen"), (LAWS, "laws")] {
         load_source(&mut vm, src, name).unwrap_or_else(|e| panic!("{name}: {e}"));
     }
+    load_budgets(&mut vm).unwrap();
     call(&mut vm, "rng-seed!", &[Value::int(SEED)]).unwrap();
     vm
 }
@@ -67,4 +68,15 @@ fn m4_a_hit_is_one_load() {
 #[test]
 fn shape_is_a_memo_of_field_adds() {
     holds(&mut state_vm(), "law-shape", &[]);
+}
+
+/// Backpressure: a fact flip-flopping on every write is demoted with exponential backoff, so its
+/// memo stops re-specializing (registering) on each write, and stays exact.
+#[test]
+fn a_flip_flopping_fact_is_demoted() {
+    let mut vm = state_vm();
+    let r = call(&mut vm, "law-demote", &[Value::int(CASES)]).unwrap();
+    assert!(r.is_int(), "{}", shown(&mut vm, r));
+    eprintln!("demotion: {} registrations over {CASES} writes", r.as_int());
+    assert!(r.as_int() < CASES / 20, "{} registrations", r.as_int());
 }

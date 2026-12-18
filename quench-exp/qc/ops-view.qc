@@ -12,6 +12,9 @@
 (define OP-NAMES (list))
 ; Each prim's kind (prims.qc): which uses are guards.
 (define PRIM-KIND (table))
+; Each budget of qc/budgets.qc by name: its limit, unit and owner.
+(define BUDGETS (table))
+(define (budget-limit name) (get (get BUDGETS name) "limit"))
 
 ; Tree t with each parameter name ps[i] replaced by as[i].
 (define (subst t ps as)
@@ -49,15 +52,16 @@
   (put! OP-BLOCKS name block)
   (put! OP-NAMES (+ (len OP-NAMES) 1) name))
 
-; The forms of qc/ops/*.qc as data: defops, defblocks and the defprims' kinds (their costs are
-; PRIM-COST's rows).
+; The forms of qc/ops/*.qc and qc/budgets.qc as data: defops, defblocks, the defprims' kinds (their
+; costs are PRIM-COST's rows) and the budgets.
 (define (load-ops! forms)
   (let ((i 1))
     (while (<= i (len forms))
       (let ((d (get forms i)))
         (cond ((= (get d 1) "defop") (load-defop! d))
               ((= (get d 1) "defblock") (put! DEFBLOCKS (get (get d 2) 1) d))
-              ((= (get d 1) "defprim") (put! PRIM-KIND (get d 2) (get d 3)))))
+              ((= (get d 1) "defprim") (put! PRIM-KIND (get d 2) (get d 3)))
+              ((= (get d 1) "defbudget") (put! BUDGETS (get d 2) (record-of (list "limit" (get d 3) "unit" (get d 4) "owner" (get d 5)))))))
       (set! i (+ i 1)))))
 
 ; ---- the coalgebra ----

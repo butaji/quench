@@ -69,9 +69,11 @@
     (while (<= i (len (get net "ms"))) (put! c i (get RECOMPUTES (get (get net "ms") i))) (set! i (+ i 1)))
     c))
 
-; M3, minimality and coalescing: `writes` writes to one input, then a read! of every memo
-; recomputes exactly the memos that read! it, each once.
+; M3, minimality and coalescing: `writes` writes to one input, then a read of every memo
+; recomputes exactly the memos that read it, each once. Minimality is stable facts' law: here
+; the budget never demotes (a demoted fact trades it for no re-specialization).
 (define (law-m3 n writes)
+  (put! (get BUDGETS "demote-strikes") "limit" (+ (* n writes) 1))
   (let ((net (network)) (bad nil) (i 1))
     (read-all net)
     (while (and (not bad) (<= i n))
@@ -145,3 +147,15 @@
               ((not (= (get RECOMPUTES ay) n-ay)) "shape: a's memo recomputed for b's field")
               ((not (= (get RECOMPUTES bx) 2)) "shape: b's memo not recomputed once")
               (else nil))))))
+
+; ---- demotion ----
+
+; A memo over an input written before every read: exact throughout; the registrations it made.
+(define (law-demote n)
+  (let ((c (input 0)) (bad nil) (i 1))
+    (let ((m (memo (fn () (* 2 (read! c))))))
+      (while (and (not bad) (<= i n))
+        (write! c i)
+        (if (not (= (peek m) (* 2 i))) (set! bad (.. "demote: wrong at " i)))
+        (set! i (+ i 1))))
+    (or bad (get REGISTRATIONS c))))

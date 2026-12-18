@@ -21,13 +21,20 @@
 (define (input v) (record-of (list "val" v)))
 (define (peek x) (get x "val"))
 
+; A read inside a memo's computation records x, unless x is demoted or a volatile memo: then the
+; computation is volatile (its result is not cached, so it depends on nothing).
 (define (read! x)
   (let ((frame (get READS (len READS))))
-    (if frame (put! frame (+ (len frame) 1) x))
+    (if frame
+        (if (or (demoted? x) (and (getmetatable x) (get (getmetatable x) "volatile")))
+            (put! frame "volatile" #t)
+            (put! frame (+ (len frame) 1) x)))
     (get x "val")))
 
 ; An input's new value: its readers are dirtied (the VM pushes it), whether or not it changed.
-(define (write! x v) (put! x "val" v))
+(define (write! x v)
+  (strike! x)
+  (put! x "val" v))
 
 ; A memo's function lives in its metatable, whose __index is the miss.
 (define (memo f)
@@ -35,22 +42,57 @@
     (setmetatable m (record-of (list "__index" recompute! "f" f)))
     m))
 
-; A miss: f run with a fresh read frame, its result cached, a dependency on each cell it read.
+; A miss: f run with a fresh read frame, its result cached with a dependency on each cell it read,
+; or, when the computation was volatile, returned uncached.
 (define (recompute! m k)
   (let ((frame (list)))
     (put! READS (+ (len READS) 1) frame)
-    (let ((v ((get (getmetatable m) "f"))))
+    (let ((v ((get (getmetatable m) "f"))) (volatile (get frame "volatile")))
       (put! READS (len READS) nil)
       (put! RECOMPUTES m (+ (or (get RECOMPUTES m) 0) 1))
-      (rawset m "val" v)
-      (depend-all! frame m)
+      (if (not (= volatile (get (getmetatable m) "volatile"))) (put! (getmetatable m) "volatile" volatile))
+      (if (not volatile) (do (rawset m "val" v) (depend-all! frame m)))
       v)))
 
 (define (depend-all! frame m)
   (let ((i 1))
     (while (<= i (len frame))
       (VM-DEPEND (get frame i) "val" m "val" nil)
+      (registered! (get frame i))
       (set! i (+ i 1)))))
+
+; ---- demotion: backpressure on a fact that will not stay stable ----
+;
+; Each cell's history (beside it, so keeping it writes nothing the cell's readers watch): its
+; writes, whether a memo registered on it since the last one, its strikes (writes that undid a
+; registration, in a row), the write count its demotion lasts until, and its next backoff. After
+; demote-strikes strikes the cell is demoted for a backoff that doubles each time: memos reading it
+; are volatile meanwhile, so its writes re-specialize nothing; then it is stable again.
+
+(define HISTORY (table))
+(define REGISTRATIONS (table))
+
+(define (history! x)
+  (or (get HISTORY x)
+      (let ((h (record-of (list "writes" 0 "registered" #f "strikes" 0 "until" 0 "backoff" (budget-limit "demote-backoff")))))
+        (put! HISTORY x h)
+        h)))
+
+(define (demoted? x) (let ((h (get HISTORY x))) (and h (< (get h "writes") (get h "until")))))
+
+(define (registered! x)
+  (put! (history! x) "registered" #t)
+  (put! REGISTRATIONS x (+ (or (get REGISTRATIONS x) 0) 1)))
+
+(define (strike! x)
+  (let ((h (history! x)))
+    (put! h "writes" (+ (get h "writes") 1))
+    (put! h "strikes" (if (get h "registered") (+ (get h "strikes") 1) 0))
+    (put! h "registered" #f)
+    (if (>= (get h "strikes") (budget-limit "demote-strikes"))
+        (do (put! h "until" (+ (get h "writes") (get h "backoff")))
+            (put! h "backoff" (* 2 (get h "backoff")))
+            (put! h "strikes" 0)))))
 
 ; ---- defstate ----
 ;
