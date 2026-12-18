@@ -1,0 +1,274 @@
+//! What natively compiled QuenchCode (`qc_macro::qc_program!`) calls into: the core's semantics
+//! with their common cases inline (integer arithmetic and comparisons, tables without
+//! metatables), closures, cells, globals and calls out to the VM.
+//!
+//! Natively compiled code holds values in Rust locals, which the collector does not see. A
+//! collection runs only inside a VM call, so `call_out`, the one way such code calls into the VM,
+//! holds collection off for the call's duration.
+
+use crate::value::{INT_MAX, INT_MIN, TAG_STR, TAG_TABLE, Value};
+use crate::vm::site::Site;
+use crate::vm::{Arith, Args, N, NativeFn, Vm, cached_get, cached_set};
+
+pub type R = Result<Value, Value>;
+
+/// The first array index: closures and cells are tables, 1-based like every list.
+const FIRST: i64 = 1;
+/// A closure table's slot of its function index.
+const CLOSURE_ID: i64 = 1;
+/// The metamethod that makes closures callable.
+const CALL_EVENT: &[u8] = b"__call";
+const LEN_EVENT: &str = "__len";
+
+#[inline(always)]
+pub fn arg(a: &[Value], i: usize) -> Value {
+    a.get(i).copied().unwrap_or(Value::NIL)
+}
+
+/// The arguments of a `__call`: every value after the callee.
+pub fn call_args(vm: &mut Vm, a: Args) -> Result<Vec<Value>, Value> {
+    Ok((1..a.n).map(|i| vm.arg(a, i)).collect())
+}
+
+fn error(vm: &mut Vm, msg: &str) -> Value {
+    vm.string(msg.as_bytes())
+}
+
+#[inline(always)]
+pub fn global(vm: &mut Vm, key: Value) -> Value {
+    let g = vm.globals();
+    vm.get(g, key)
+}
+
+pub fn set_global(vm: &mut Vm, key: Value, v: Value) -> Result<(), Value> {
+    let g = vm.globals();
+    vm.set(g, key, v)
+}
+
+#[inline(always)]
+pub fn arith(vm: &mut Vm, op: Arith, a: Value, b: Value) -> R {
+    if Value::both_int(a, b) {
+        let (x, y) = (a.as_int(), b.as_int());
+        let r = match op {
+            Arith::Add => Some(x + y),
+            Arith::Sub => Some(x - y),
+            Arith::Mul => x.checked_mul(y),
+            _ => None,
+        };
+        if let Some(r) = r.filter(|&r| Value::int_fits(r)) {
+            return Ok(Value::int(r));
+        }
+    }
+    vm.arith_value(op, a, b)
+}
+
+#[inline(always)]
+pub fn lt(vm: &mut Vm, a: Value, b: Value) -> Result<bool, Value> {
+    if Value::both_int(a, b) { Ok(a.as_int() < b.as_int()) } else { vm.less_than(a, b) }
+}
+
+#[inline(always)]
+pub fn le(vm: &mut Vm, a: Value, b: Value) -> Result<bool, Value> {
+    if Value::both_int(a, b) { Ok(a.as_int() <= b.as_int()) } else { vm.less_equal(a, b) }
+}
+
+#[inline(always)]
+pub fn eq(vm: &mut Vm, a: Value, b: Value) -> Result<bool, Value> {
+    if Value::both_int(a, b) || a.tag() == TAG_STR { Ok(a == b) } else { vm.equal_value(a, b) }
+}
+
+/// `t[k]`: a raw read when the table has the key or no metatable, else Lua's `__index`.
+#[inline(always)]
+pub fn get(vm: &mut Vm, t: Value, k: Value) -> R {
+    if t.is(TAG_TABLE) {
+        let v = vm.get(t, k);
+        if !v.is_nil() || vm.get_metatable(t).is_nil() {
+            return Ok(v);
+        }
+    }
+    vm.index_value(t, k)
+}
+
+/// A program's inline-cache sites, one per constant-key field access: permanent, like the
+/// program's functions (tables watching a site hold its address).
+pub fn sites(n: usize) -> *mut Site {
+    Box::leak((0..n).map(|_| Site::EMPTY).collect::<Box<[Site]>>()).as_mut_ptr()
+}
+
+#[inline(always)]
+pub fn site(sites: *mut Site, i: usize) -> *mut Site {
+    sites.wrapping_add(i)
+}
+
+/// `t.key` for a constant string `key`, cached at site `s` as the `GetField` instruction is.
+#[inline(always)]
+pub fn get_field(vm: &mut Vm, t: Value, key: Value, s: *mut Site) -> R {
+    match cached_get(t, s) {
+        Some(v) => Ok(v),
+        None => vm.index_str(t, key.as_ptr(), s).map_err(|()| vm.err),
+    }
+}
+
+/// `t.key = v` for a constant string `key`, cached at site `s` as the `SetField` instruction is.
+#[inline(always)]
+pub fn put_field(vm: &mut Vm, t: Value, key: Value, v: Value, s: *mut Site) -> Result<(), Value> {
+    if cached_set(vm, t, s, v) {
+        return Ok(());
+    }
+    vm.set_field(t, key.as_ptr(), v, s).map_err(|()| vm.err)
+}
+
+#[inline(always)]
+pub fn put(vm: &mut Vm, t: Value, k: Value, v: Value) -> Result<(), Value> {
+    if t.is(TAG_TABLE) && vm.get_metatable(t).is_nil() { vm.set(t, k, v) } else { vm.newindex_value(t, k, v) }
+}
+
+pub fn len(vm: &mut Vm, v: Value) -> R {
+    if let Some(n) = vm.raw_len(v)
+        && (v.is(TAG_STR) || vm.get_metatable(v).is_nil())
+    {
+        return Ok(Value::int(n as i64));
+    }
+    let h = vm.metafield(v, LEN_EVENT);
+    if h.is_nil() {
+        return Err(error(vm, "attempt to get length of a non-table value"));
+    }
+    call_out(vm, h, &[v, v])
+}
+
+pub fn concat(vm: &mut Vm, vs: &[Value]) -> R {
+    vm.concat_values(vs)
+}
+
+#[inline(always)]
+pub fn table(vm: &mut Vm) -> Value {
+    vm.table()
+}
+
+/// A table of `items` from 1 (raw sets on a fresh table cannot fail).
+pub fn list(vm: &mut Vm, items: &[Value]) -> Value {
+    let t = vm.table_with(items.len(), 0);
+    for (i, &v) in items.iter().enumerate() {
+        let _ = vm.set(t, Value::int(FIRST + i as i64), v);
+    }
+    t
+}
+
+/// A cell: a shared, assignable binding (captured and assigned).
+pub fn cell(vm: &mut Vm, v: Value) -> Value {
+    list(vm, &[v])
+}
+
+#[inline(always)]
+pub fn cell_get(vm: &mut Vm, c: Value) -> Value {
+    vm.get(c, Value::int(FIRST))
+}
+
+#[inline(always)]
+pub fn cell_set(vm: &mut Vm, c: Value, v: Value) {
+    let _ = vm.set(c, Value::int(FIRST), v);
+}
+
+/// Slot `slot` of a closure's environment.
+#[inline(always)]
+pub fn env(vm: &mut Vm, env: Value, slot: usize) -> Value {
+    vm.get(env, Value::int(slot as i64))
+}
+
+/// A flat closure: function `id` with its captured cells and values, callable through `meta`.
+pub fn closure(vm: &mut Vm, meta: Value, id: usize, caps: &[Value]) -> Value {
+    let t = vm.table_with(caps.len() + 1, 0);
+    let _ = vm.set(t, Value::int(CLOSURE_ID), Value::int(id as i64));
+    for (i, &c) in caps.iter().enumerate() {
+        let _ = vm.set(t, Value::int(CLOSURE_ID + 1 + i as i64), c);
+    }
+    vm.set_metatable(t, meta);
+    t
+}
+
+/// The function index of `f` when it is one of the program's closures (its metatable is `meta`).
+#[inline(always)]
+pub fn closure_id(vm: &mut Vm, meta: Value, f: Value) -> Option<usize> {
+    (f.is(TAG_TABLE) && vm.get_metatable(f) == meta).then(|| vm.get(f, Value::int(CLOSURE_ID)).as_int() as usize)
+}
+
+/// The metatable of a program's closures, rooted: `__call` is the program's dispatch native.
+pub fn closure_meta(vm: &mut Vm, call: NativeFn) -> R {
+    let m = vm.table();
+    vm.registry.push(m);
+    let f = vm.native(call);
+    let key = vm.string(CALL_EVENT);
+    vm.set(m, key, f)?;
+    Ok(m)
+}
+
+/// Calls `f` in the VM (bytecode, a native, anything callable) with collection held off: its
+/// first result.
+pub fn call_out(vm: &mut Vm, f: Value, args: &[Value]) -> R {
+    let held = std::mem::replace(&mut vm.heap.threshold, usize::MAX);
+    let r = vm.call(f, args);
+    vm.heap.threshold = held;
+    Ok(r?.first().copied().unwrap_or(Value::NIL))
+}
+
+/// Lua 5.4's numeric `for`: an integer loop when start and step are integers, else a float loop.
+pub enum ForLoop {
+    Int { next: i64, left: u64, step: i64 },
+    Float { next: f64, limit: f64, step: f64 },
+}
+
+impl ForLoop {
+    pub fn new(vm: &mut Vm, start: Value, limit: Value, step: Value) -> Result<ForLoop, Value> {
+        let number = |v| Vm::number(v);
+        let (Some(s), Some(l), Some(st)) = (number(start), number(limit), number(step)) else {
+            return Err(error(vm, "'for' values must be numbers"));
+        };
+        if matches!(st, N::I(0)) {
+            return Err(error(vm, "'for' step is zero"));
+        }
+        Ok(match (s, st) {
+            (N::I(s), N::I(st)) => {
+                let l = int_limit(l, st).clamp(INT_MIN, INT_MAX);
+                let span = if st > 0 { i128::from(l) - i128::from(s) } else { i128::from(s) - i128::from(l) };
+                let left = if span < 0 { 0 } else { (span / i128::from(st).abs()) as u64 + 1 };
+                ForLoop::Int { next: s, left, step: st }
+            }
+            _ => ForLoop::Float { next: s.float(), limit: l.float(), step: st.float() },
+        })
+    }
+}
+
+/// An integer loop's limit: a float limit floored (counting up) or ceiled (counting down).
+fn int_limit(l: N, step: i64) -> i64 {
+    match l {
+        N::I(l) => l,
+        N::F(f) if step > 0 => f.floor().clamp(i64::MIN as f64, i64::MAX as f64) as i64,
+        N::F(f) => f.ceil().clamp(i64::MIN as f64, i64::MAX as f64) as i64,
+    }
+}
+
+impl Iterator for ForLoop {
+    type Item = Value;
+
+    #[inline(always)]
+    fn next(&mut self) -> Option<Value> {
+        match self {
+            ForLoop::Int { next, left, step } => {
+                (*left > 0).then(|| {
+                    let v = Value::int(*next);
+                    *left -= 1;
+                    *next = next.wrapping_add(*step);
+                    v
+                })
+            }
+            ForLoop::Float { next, limit, step } => {
+                let go = if *step > 0.0 { *next <= *limit } else { *next >= *limit };
+                go.then(|| {
+                    let v = Value::float(*next);
+                    *next += *step;
+                    v
+                })
+            }
+        }
+    }
+}

@@ -12,6 +12,9 @@ license = "MIT"
 name = "ql"
 path = "src/lib.rs"
 
+[dependencies]
+qc-macro = { path = "qc-macro" }
+
 [[bin]]
 name = "quench-exp"
 path = "src/main.rs"

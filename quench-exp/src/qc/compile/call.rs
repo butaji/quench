@@ -45,7 +45,14 @@ impl Compiler<'_> {
                 None => self.expr(a, Dst::Reg(r))?,
             }
         }
-        let b = u16::try_from(args.len() + 1).map_err(|_| "qc: too many arguments".to_string())?;
+        self.finish_call(base, args.len() + 1, dst)?;
+        self.restore(m);
+        Ok(())
+    }
+
+    /// The call of `base` with the `n` values above it (the callee's arguments), for `dst`.
+    fn finish_call(&mut self, base: u8, n: usize, dst: Dst) -> R<()> {
+        let b = u16::try_from(n).map_err(|_| "qc: too many arguments".to_string())?;
         match dst {
             Dst::Tail => self.emit(Op::TailCall, base, b, 0, 0),
             Dst::Effect => self.emit(Op::Call, base, b, NO_RESULTS, 0),
@@ -54,6 +61,26 @@ impl Compiler<'_> {
                 self.deliver(base, dst);
             }
         }
+        Ok(())
+    }
+
+    /// `(send obj "name" args...)`: `SelfOp` puts the method at the base and the object above
+    /// it, the arguments follow.
+    pub(super) fn send(&mut self, obj: &Tree, name: &Tree, args: &[Tree], dst: Dst) -> R<()> {
+        let name = string_literal(name).ok_or("qc: (send obj \"name\" args...) needs a constant name")?;
+        let m = self.mark();
+        let base = self.base(dst)?;
+        let o = self.operand(obj)?;
+        let k = self.string_const(name)?;
+        let site = self.b().site()?;
+        self.emit(Op::SelfOp, base, o as u16, k, site);
+        self.restore(base + 1);
+        self.temp()?;
+        for a in args {
+            let r = self.temp()?;
+            self.expr(a, Dst::Reg(r))?;
+        }
+        self.finish_call(base, args.len() + 2, dst)?;
         self.restore(m);
         Ok(())
     }

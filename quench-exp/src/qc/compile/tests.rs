@@ -87,3 +87,4 @@ fn the_bootstrap_compiles_qc_qc() {
     let listing = listing(include_str!("../qc.qc"));
     assert!(listing.contains("fn qc-compile params=2"), "{listing}");
 }
+

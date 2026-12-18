@@ -4,7 +4,7 @@ use super::{Compiler, Dst, R, Var, list, sym};
 use crate::op::Op;
 use crate::tree::Tree;
 
-fn arity(form: &str, args: &[Tree], min: usize, max: usize) -> R<()> {
+pub(super) fn arity(form: &str, args: &[Tree], min: usize, max: usize) -> R<()> {
     if (min..=max).contains(&args.len()) { Ok(()) } else { Err(format!("qc: ({form} ...) takes {min} to {max} arguments, got {}", args.len())) }
 }
 
@@ -47,6 +47,13 @@ impl Compiler<'_> {
             "do" => self.body(args, dst),
             "set!" => arity(s, args, 2, 2).and_then(|_| self.set(sym(&args[0])?, &args[1], dst)),
             "while" => self.while_(args, dst),
+            "for" => self.for_(args, dst),
+            "break" => arity(s, args, 0, 0).and_then(|_| self.break_()),
+            "return" => arity(s, args, 0, 1).and_then(|_| self.return_(args)),
+            "send" => match args {
+                [obj, name, rest @ ..] => self.send(obj, name, rest, dst),
+                _ => Err("qc: (send obj \"name\" args...)".into()),
+            },
             "quote" if dst == Dst::Effect => arity(s, args, 1, 1),
             "quote" => arity(s, args, 1, 1).and_then(|_| self.value(dst, |c, r| c.atom(&args[0], r))),
             _ => return self.operator(s, args, dst),
@@ -137,19 +144,6 @@ impl Compiler<'_> {
             }
         }
         self.restore(m);
-        self.nil(dst);
-        Ok(())
-    }
-
-    /// `(while c body...)`: nil.
-    fn while_(&mut self, args: &[Tree], dst: Dst) -> R<()> {
-        let (c, body) = args.split_first().ok_or("qc: (while) needs a condition")?;
-        let start = self.b().pc();
-        let exits = self.test(c, false)?;
-        self.body(body, Dst::Effect)?;
-        let back = self.emit_pc(Op::Jmp, 0, 0, 0, 0);
-        self.b().patch_to(back, start);
-        self.land(&exits);
         self.nil(dst);
         Ok(())
     }
