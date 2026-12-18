@@ -206,6 +206,9 @@ pub struct LoopTier { // AUDIT(TOD-2542 #64) open work order (do it, then delete
     /// Native runs of the region and the iterations they took: the loop's mean trip count.
     pub runs: u32,
     pub iterations: u64,
+    /// Native runs that exited before completing the loop (guard or call exits).
+    pub early_exits: u64,
+    pub weighed_early: u64,
     /// Entries the guards declined: each paid for the entry's guards and ran no iteration.
     pub declined: u32,
     /// The entries and iterations at the site's last weighing (`LoopSite::settle`): the next one is due once the
@@ -254,20 +257,6 @@ impl LoopSite {
     pub fn warmup_trips(&self) -> Option<Runs> {
         let runs = u64::from(self.runs.get());
         (runs > 1).then(|| Runs::measured(u64::from(self.taken.get()) / runs))
-    }
-
-    /// Expected iterations per entry for a function's initial tier decision: repeated native runs
-    /// if measured, then repeated warm-up activations, else the tier prior (`ASSUMED_LOOP_TRIP`).
-    pub fn prior_body_trips(&self) -> Runs {
-        let tier = self.tier.borrow();
-        if tier.runs > 1
-            && let Some(mean) = tier.mean_trip()
-        {
-            return Runs::measured(mean);
-        }
-        drop(tier);
-        self.warmup_trips()
-            .unwrap_or(Runs::measured(crate::vm::tier_policy::ASSUMED_LOOP_TRIP))
     }
 
     /// A first region run can begin partway through an activation. Only repeated
@@ -329,6 +318,8 @@ impl LoopTier {
             compilations: 0,
             runs: 0,
             iterations: 0,
+            early_exits: 0,
+            weighed_early: 0,
             declined: 0,
             pressure: BackPressure::default(),
         }

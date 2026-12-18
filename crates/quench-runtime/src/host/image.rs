@@ -38,14 +38,20 @@ pub fn release_bootstrap_text(marker: extern "C" fn() -> u32) {
 }
 
 /// The first program can finish compiling before the realm is installed.
-/// Both adjacent regions are still needed. Only complete pages between
-/// the two markers in the same executable text segment may leave.
-pub fn release_compiler_text(run_end: extern "C" fn() -> u32, compile_end: extern "C" fn() -> u32) {
-    walk(CompilerText {
+/// Keep the phase prefixes: realm setup and the host still use their text and constants.
+/// Retire complete text pages between the markers and constant pages after the ranked prefix.
+pub fn release_compiler_image(run_end: extern "C" fn() -> u32, compile_end: extern "C" fn() -> u32) {
+    walk(CompilerImage {
         start: run_end as *const () as usize,
         end: compile_end as *const () as usize,
+        constants: std::ptr::addr_of!(BOOTSTRAP_CONSTANTS_END) as usize,
     });
 }
+
+// The linker places this marker after the ranked small constants.
+#[used]
+#[unsafe(link_section = ".quench.bootstrap_constants_end")]
+static BOOTSTRAP_CONSTANTS_END: u8 = 0;
 
 /// Retain text through the last page preceding the phase boundary.
 pub fn release_after(marker: extern "C" fn() -> u32) {
@@ -78,10 +84,11 @@ trait Action {
     const REGISTER: bool;
     type Scope: Mappings;
     fn apply(&self, start: usize, end: usize, page: usize);
+    fn constants(&self, _image: Image, _header: &libc::Elf64_Phdr, _base: usize, _page: usize) {}
 }
 
-/// Select the owner before walking headers. Only process-wide actions
-/// include main-image constants. Libraries contribute text to releases.
+/// Select which owners a walk may visit. `MAIN_DATA` opts in main-image data;
+/// most phase actions visit only text, while process-wide releases include constants.
 trait Mappings {
     const MAIN: bool = true;
     const LIBRARIES: bool = true;
@@ -104,13 +111,14 @@ impl Mappings for AllImages {
     const MAIN_DATA: bool = true;
 }
 
-struct CompilerText {
+struct CompilerImage {
     start: usize,
     end: usize,
+    constants: usize,
 }
 
-impl CompilerText {
-    fn pages(&self, start: usize, end: usize, page: usize) -> Option<(usize, usize)> {
+impl CompilerImage {
+    fn text_pages(&self, start: usize, end: usize, page: usize) -> Option<(usize, usize)> {
         // An unordered or split image has no proven compiler interval.
         if self.start < start || self.end >= end {
             return None;
@@ -121,15 +129,39 @@ impl CompilerText {
     }
 }
 
-impl Action for CompilerText {
+impl Action for CompilerImage {
     type Scope = BootstrapText;
     const REGISTER: bool = false;
 
     fn apply(&self, start: usize, end: usize, page: usize) {
-        if let Some((first, limit)) = self.pages(start, end, page) {
+        if let Some((first, limit)) = self.text_pages(start, end, page) {
             discard(first, limit);
         }
     }
+
+    fn constants(&self, image: Image, header: &libc::Elf64_Phdr, base: usize, page: usize) {
+        if image != Image::Main || header.p_type != libc::PT_LOAD
+            || header.p_flags & (libc::PF_W | libc::PF_X) != 0
+        {
+            return;
+        }
+        let start = base + header.p_vaddr as usize;
+        let end = start + header.p_memsz as usize;
+        if let Some((first, limit)) = constant_pages(self.constants, start, end, page) {
+            // SAFETY: only complete file-backed pages after the marker are discarded.
+            discard(first, limit);
+        }
+    }
+}
+
+/// Keep the marker's page with the ranked constants and release only the later full-page suffix.
+fn constant_pages(marker: usize, start: usize, end: usize, page: usize) -> Option<(usize, usize)> {
+    if !(start..end).contains(&marker) {
+        return None;
+    }
+    let first = (marker / page + 1) * page;
+    let limit = end - end % page;
+    (first < limit).then_some((first, limit))
 }
 
 struct Release<L>(L, usize);
@@ -198,6 +230,7 @@ unsafe extern "C" fn visit<A: Action>(
                 state.action.apply(start, end, state.page);
             }
         }
+        state.action.constants(image, header, info.dlpi_addr as usize, state.page);
     }
     if let Some((start, end)) = table {
         state.action.apply(start, end, state.page);

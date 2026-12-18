@@ -19,14 +19,23 @@ fn preinit_skips_the_executable_until_the_full_release() {
 
 #[test]
 fn compiler_pages_exclude_both_live_neighbors() {
-    assert_eq!(Walk::<CompilerText>::select_image(Some(b'/' as libc::c_char)), None);
-    let range = |start, end| CompilerText { start, end }.pages(0x1000, 0x6000, 4096);
+    assert_eq!(Walk::<CompilerImage>::select_image(Some(b'/' as libc::c_char)), None);
+    let range = |start, end| CompilerImage { start, end, constants: 0 }.text_pages(0x1000, 0x6000, 4096);
     assert_eq!(range(0x1001, 0x4fff), Some((0x2000, 0x4000)));
     assert_eq!(range(0x2000, 0x3000), Some((0x2000, 0x3000)));
     assert_eq!(range(0x2001, 0x3fff), None);
     assert_eq!(range(0x4000, 0x2000), None);
     assert_eq!(range(0, 0x4000), None);
     assert_eq!(range(0x2000, 0x6000), None);
+}
+
+#[test]
+fn constants_retire_only_full_pages_after_marker_in_own_segment() {
+    assert_eq!(constant_pages(0x2fff, 0x2000, 0x6000, 4096), Some((0x3000, 0x6000)));
+    assert_eq!(constant_pages(0x2fff, 0x2000, 0x5fff, 4096), Some((0x3000, 0x5000)));
+    assert_eq!(constant_pages(0x2fff, 0x3000, 0x6000, 4096), None);
+    assert_eq!(constant_pages(0x2fff, 0x2000, 0x3000, 4096), None);
+    assert_eq!(constant_pages(0x2000, 0x2000, 0x6000, 4096), Some((0x3000, 0x6000)));
 }
 
 #[test]

@@ -146,6 +146,25 @@ pub fn trip_repays_entry(tiers: &Tiers, unit: Unit, probes: u64) -> bool {
     )
 }
 
+/// The window savings must cover the published entries, residual probes, and early exits (`ExitReplay`).
+pub fn window_repays_entry(
+    tiers: &Tiers,
+    unit: Unit,
+    probes: u64,
+    window: (Runs, Runs),
+    early_exits: Runs,
+) -> bool {
+    quench_rows::cost::repays_window(
+        &tiers.priors.costs,
+        unit,
+        Depth::Zero,
+        REGION_DEPTH,
+        window,
+        probes,
+        early_exits,
+    )
+}
+
 /// The iterations after which a loop body of `ops` ops pays its compile over the tier below it: the b-jit region
 /// where the default mode runs one, the interpreter otherwise (`Vm::start_lane_method`). Its runs are its
 /// iterations, each entering the body once.

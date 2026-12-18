@@ -7,19 +7,22 @@ use std::io::Write;
 /// The rows of one shard's object as (name, table entry), each checked, laid out hot part first where the
 /// target's layout pass handles the row (`layout`), with what `checks` counted.
 pub(super) fn stencil_rows<'data>(
-    arch: Arch,
-    rows: impl Iterator<Item = ObjectRow<'data>>,
+    target: StencilTarget,
+    objects: impl Iterator<Item = &'data [u8]>,
 ) -> (Rows, Counts) {
+    let arch = target.arch();
     let mut counts = Counts::default();
     let mut buffer = Default::default();
-    let rows = rows
-        .filter_map(|row| {
+    let mut rows = Vec::new();
+    for data in objects {
+        target.visit_rows(data, |row| {
             // A row that fails a check is recorded (`FAILED_ROWS`) and the shard goes on with the next.
             let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 checked_row(arch, &row, &mut counts, &mut buffer)
             }));
-            checked
-                .map_err(|failure| {
+            match checked {
+                Ok(entry) => rows.push((row.name, entry)),
+                Err(failure) => {
                     let message = failure
                         .downcast_ref::<String>()
                         .cloned()
@@ -30,11 +33,10 @@ pub(super) fn stencil_rows<'data>(
                         })
                         .unwrap_or_else(|| format!("stencil {}: a check failed", row.name));
                     FAILED_ROWS.lock().unwrap().push(message);
-                })
-                .ok()
-                .map(|entry| (row.name, entry))
-        })
-        .collect();
+                }
+            }
+        });
+    }
     (rows, counts)
 }
 
@@ -44,7 +46,7 @@ pub(super) static FAILED_ROWS: std::sync::Mutex<Vec<String>> = std::sync::Mutex:
 /// Copy the original bytes only if layout did not produce a replacement.
 fn checked_row(
     arch: Arch,
-    row: &ObjectRow,
+    row: &ObjectRow<'_, '_>,
     counts: &mut Counts,
     buffer: &mut layout::Scratch,
 ) -> TableRow {
@@ -146,14 +148,14 @@ pub(super) fn write_rows(
 /// A second unconditional NEXT rules out placement before building any ops.
 /// A conditional NEXT does not end a run. Unsorted or repeated offsets
 /// retain the full layout path, which groups fields by instruction first.
-fn relocations(decoded: &transfer::Instructions, row: &ObjectRow) -> (Vec<layout::Reloc>, bool) {
+fn relocations(decoded: &transfer::Instructions, row: &ObjectRow<'_, '_>) -> (Vec<layout::Reloc>, bool) {
     check_no_return(decoded, &row.name);
     check_call(decoded, &row.name);
     let mut cursor = decoded.fields();
     let mut has_moves = false;
     let mut runs = 0;
     let mut fields = Vec::with_capacity(row.relocs.len());
-    for reloc in &row.relocs {
+    for reloc in row.relocs {
         let (encoding, index, flow) = match hole(&row.name, &reloc.symbol, reloc.class) {
             Hole::Value(index) => {
                 has_moves |= reloc.class >= MOVW;
@@ -185,7 +187,7 @@ fn relocations(decoded: &transfer::Instructions, row: &ObjectRow) -> (Vec<layout
 
 /// A 64-bit value hole is patched in four 16-bit groups: every hole the row names has all four,
 /// the same number of times, or a patch would leave part of its value as the object's zeros.
-fn check_movw_groups(row: &ObjectRow) {
+fn check_movw_groups(row: &ObjectRow<'_, '_>) {
     let mut groups: BTreeMap<&str, [usize; MOVW_GROUPS as usize]> = BTreeMap::new();
     for ObjectReloc { symbol, class, .. } in row.relocs.iter().filter(|r| r.class >= MOVW) {
         groups.entry(symbol).or_default()[usize::from(class - MOVW)] += 1;
@@ -250,7 +252,7 @@ mod tests {
         let row = ObjectRow {
             code: &code,
             name: format!("{}test", checks::CALL_ROW_PREFIX),
-            relocs: vec![ObjectReloc {
+            relocs: &[ObjectReloc {
                 offset: 0,
                 symbol: "HOLE_V1_BRANCH".into(),
                 class: class::BRANCH26,
@@ -268,7 +270,7 @@ mod tests {
         let row = ObjectRow {
             code: &code,
             name: "test".into(),
-            relocs: vec![ObjectReloc {
+            relocs: &[ObjectReloc {
                 offset: 0,
                 symbol: "HOLE_V1".into(),
                 class: MOVW,
@@ -279,19 +281,16 @@ mod tests {
     }
 
     fn eligible(code: &[u8], offsets: &[usize]) -> bool {
-        let row = ObjectRow {
-            code,
-            name: "test".into(),
-            relocs: offsets
-                .iter()
-                .map(|&offset| ObjectReloc {
-                    offset,
-                    symbol: "HOLE_NEXT".into(),
-                    class: class::REL32,
-                    addend: -(class::REL32_BYTES as i64),
-                })
-                .collect(),
-        };
+        let relocs: Vec<_> = offsets
+            .iter()
+            .map(|&offset| ObjectReloc {
+                offset,
+                symbol: "HOLE_NEXT".into(),
+                class: class::REL32,
+                addend: -(class::REL32_BYTES as i64),
+            })
+            .collect();
+        let row = ObjectRow { code, name: "test".into(), relocs: &relocs };
         let mut buffer = Default::default();
         let decoded = transfer::Instructions::read(Arch::X86_64, code, &mut buffer);
         relocations(&decoded, &row).1

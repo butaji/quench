@@ -13,6 +13,7 @@ mod property_definition;
 mod prototype_methods;
 
 impl Vm {
+    #[inline(never)]
     pub fn call_object_native(
         &mut self,
         p: &ResidualProgram,
@@ -103,6 +104,7 @@ impl Vm {
 
     /// The `Object` natives that read or set prototypes, create objects, assign, test own keys or
     /// compare values. `None` for any other native.
+    #[inline(never)]
     fn call_object_prototype_native(
         &mut self,
         p: &ResidualProgram,
@@ -136,6 +138,7 @@ impl Vm {
 
     /// The `Object` natives that change extensibility or integrity, or test them. `None` for any
     /// other native.
+    #[inline(never)]
     fn call_object_integrity_native(
         &mut self,
         p: &ResidualProgram,

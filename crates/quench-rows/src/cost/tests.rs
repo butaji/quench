@@ -176,3 +176,22 @@ fn a_linked_guest_boundary_is_priced_once_per_interpreted_trip() {
     assert_eq!(saving(unit, Depth::Zero, Depth::Stencil), Some(flat + extra * runs(20)));
     assert_eq!(saving(unit, Depth::Stencil, Depth::Full), deeper);
 }
+
+#[test]
+fn repays_window_accounts_for_early_exits() {
+    let table = &CALIBRATED;
+    let unit = Unit::region(17, runs(2));
+    assert_eq!(
+        repays_window(table, unit, Depth::Zero, Depth::Stencil, (Runs::ONE, runs(2)), 4, Runs::ZERO),
+        repays_with_probes(table, unit, Depth::Zero, Depth::Stencil, runs(4 * 2)),
+    );
+    assert!(!repays_window(
+        table,
+        unit,
+        Depth::Zero,
+        Depth::Stencil,
+        (Runs::ONE, runs(2)),
+        0,
+        Runs::ONE,
+    ));
+}

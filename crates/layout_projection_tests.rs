@@ -41,7 +41,7 @@ fn script_lists_unique_ranked_sections_and_keeps_the_catch_all() {
     let out = script(&inputs, &ranks, &unique_names(&inputs), PhaseBounds::from_hot(&HashMap::new()));
     assert!(out.starts_with("OVERWRITE_SECTIONS {\n.text : { *(.text .text.*) }"));
     assert!(out.contains(".data.rel.ro : { *(\n.data.rel.ro..Lanon.2.0\n) *(.data.rel.ro .data.rel.ro.*) }"));
-    assert!(out.contains(".rodata : { *(\n.rodata..Lanon.1.0\n) *(.rodata .rodata.*) }"));
+    assert!(out.contains(".rodata : { *(\n.rodata..Lanon.1.0\n) *(.quench.bootstrap_constants_end) *(.rodata .rodata.*) }"));
     assert!(!out.contains("str1"));
 }
 
@@ -53,7 +53,7 @@ fn distinct_ranks_emit_separate_clauses() {
     ];
     let ranks = vec![Some(Rank { hot: 2, depth: 0 }), Some(Rank { hot: 0, depth: 0 })];
     let out = script(&inputs, &ranks, &unique_names(&inputs), PhaseBounds::from_hot(&HashMap::new()));
-    let expected = "*(\n.rodata.first\n) *(\n.rodata.second\n) *(.rodata .rodata.*)";
+    let expected = "*(\n.rodata.first\n) *(\n.rodata.second\n) *(.quench.bootstrap_constants_end) *(.rodata .rodata.*)";
     assert!(out.contains(expected), "unexpected script:\n{out}");
 }
 
@@ -65,8 +65,9 @@ fn large_sections_trail_small_sections_and_merged_constants() {
     ];
     let ranks = vec![Some(Rank { hot: 0, depth: 0 }), Some(Rank { hot: 5, depth: 0 })];
     let out = script(&inputs, &ranks, &unique_names(&inputs), PhaseBounds::from_hot(&HashMap::new()));
-    let expected = format!("*(\n.rodata.small\n) {MERGED_CONSTANTS} *(\n.rodata.big\n) *(.rodata .rodata.*)");
+    let expected = format!("*(\n.rodata.small\n) {MERGED_CONSTANTS} *(.quench.bootstrap_constants_end) *(\n.rodata.big\n) *(.rodata .rodata.*)");
     assert!(out.contains(&expected), "unexpected script:\n{out}");
+    assert_eq!(out.matches("*(.quench.bootstrap_constants_end)").count(), 1, "{out}");
 }
 
 fn budget_fixture<'a>(
@@ -84,6 +85,15 @@ fn budget_fixture<'a>(
         ranks.push(Some(Rank { hot: hot[key], depth: 0 }));
     }
     (inputs, ranks)
+}
+
+#[test]
+fn bootstrap_constant_marker_is_emitted_once_before_the_catch_all_without_large_inputs() {
+    let out = script(&[], &[], &HashSet::new(), PhaseBounds::from_hot(&HashMap::new()));
+    assert_eq!(out.matches("*(.quench.bootstrap_constants_end)").count(), 1, "{out}");
+    let marker = out.find("*(.quench.bootstrap_constants_end)").unwrap();
+    let catch_all = out.find("*(.rodata .rodata.*)").unwrap();
+    assert!(marker < catch_all, "marker must be assigned before the catch-all:\n{out}");
 }
 
 #[test]
@@ -113,4 +123,57 @@ fn start_marker_after_run_end_does_not_collapse_run_band() {
     assert!(matches!(bounds.band(hot["c0"]), Band::Compile));
     assert!(matches!(bounds.band(hot["b0"]), Band::Boot));
     assert!(matches!(bounds.band(hot["s0"]), Band::Realm));
+}
+
+#[cfg(unix)]
+fn publish_fixture(name: &str) -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "quench-publish-{name}-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    dir
+}
+
+#[cfg(unix)]
+#[test]
+fn publish_image_copies_multiple_odd_blocks_and_preserves_executable_mode() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let dir = publish_fixture("copy");
+    let source = dir.join("source");
+    let destination = dir.join("destination");
+    let staging = dir.join("staging");
+    let bytes: Vec<_> = (0usize..(2 * 64 * 1024 + 137))
+        .map(|i| (i.wrapping_mul(31) >> 7) as u8)
+        .collect();
+    fs::write(&source, &bytes).unwrap();
+    fs::set_permissions(&source, fs::Permissions::from_mode(0o751)).unwrap();
+
+    publish_image(&source, &destination, &staging).unwrap();
+
+    assert_eq!(fs::read(&destination).unwrap(), bytes);
+    assert_eq!(fs::metadata(&destination).unwrap().permissions().mode() & 0o777, 0o751);
+    assert!(!staging.exists());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn publish_image_failure_does_not_replace_destination() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let dir = publish_fixture("failure");
+    let source = dir.join("missing");
+    let destination = dir.join("destination");
+    let staging = dir.join("staging");
+    fs::write(&destination, b"original image").unwrap();
+    fs::set_permissions(&destination, fs::Permissions::from_mode(0o751)).unwrap();
+
+    assert!(publish_image(&source, &destination, &staging).is_err());
+
+    assert_eq!(fs::read(&destination).unwrap(), b"original image");
+    assert_eq!(fs::metadata(&destination).unwrap().permissions().mode() & 0o777, 0o751);
+    fs::remove_dir_all(dir).unwrap();
 }

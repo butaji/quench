@@ -31,12 +31,13 @@ impl super::LoopSite {
     ) {
         self.note_span_trips(Depth::Stencil, backedges);
         note_executed(self.tiers.priors.costs.ir(loop_model::crossing_cost(crossing)));
+        let early = !exit.resumes_past(region);
         let mut tier = self.tier.borrow_mut();
-        tier.weigh_run(backedges);
-        // A guard before the first backedge paid the crossing but finished
+        tier.weigh_run(backedges, early);
+        // A non-completing run before the first backedge paid the crossing but finished
         // no iteration. Keep the run and its exact recovery PC, and space
-        // retries like entry misses. A normal short loop can complete at zero.
-        if backedges == 0 && exit.is_guard_of(region) {
+        // retries like entry misses. A normal short loop completes past the region.
+        if backedges == 0 && early {
             tier.weigh_declines(self.defer_retry());
         } else {
             self.declines_in_row.set(0);
@@ -92,26 +93,36 @@ impl super::LoopSite {
         }
         let iterations = tier.iterations();
         let (entries_since, iterations_since) = tier.pressure.window(entries, iterations);
-        let trip = iterations_since / entries_since;
-        if !self.repays_region(tier, region, trip) {
+        let early_since = tier.early_exits.saturating_sub(tier.weighed_early);
+        tier.weighed_early = tier.early_exits;
+        if !self.repays_window(tier, region, entries_since, iterations_since, early_since) {
             self.entering.set(false);
         }
     }
 
     /// Only reads whose receiver changes need a cache probe on every turn.
     /// Count them at a decision boundary, never on the hot backedge.
-    pub(crate) fn repays_region(
+    pub(crate) fn repays_window(
         &self,
         tier: &super::loop_tier::LoopTier,
         region: &crate::compiled::LoopRegion,
-        trip: u64,
+        entries: u64,
+        iterations: u64,
+        early_exits: u64,
     ) -> bool {
+        let trip = iterations / entries.max(1);
         let mut unit = Unit::region(self.span(), Runs::measured(trip));
         if let Some(code) = tier.code().and_then(|publication| publication.lease()) {
             unit.entry = loop_model::crossing_cost(code.crossing);
         }
         let probes = region.dynamic_field_reads.iter().flatten().count() as u64;
-        loop_model::trip_repays_entry(self.tiers, unit, probes)
+        loop_model::window_repays_entry(
+            self.tiers,
+            unit,
+            probes,
+            (Runs::measured(entries), Runs::measured(iterations)),
+            Runs::measured(early_exits),
+        )
     }
 
     /// Whether a loop enclosing this one is admitted by the region analysis and still enters native code

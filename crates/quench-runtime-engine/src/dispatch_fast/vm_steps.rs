@@ -16,11 +16,47 @@ pub(crate) use activation_steps::raised_step_status;
 use activation_steps::{activation_step_in, owner_record_step};
 pub(crate) use call_outs::vm_operation_step;
 
+/// Syncs the running body's and region's `environment_storage` from `WINDOW_SLOTS` when an
+/// in-place step on an environment activation completes (in case `MakeClosure` / `CloneEnv` promoted slots).
+///
+/// # Safety
+/// `cx` is the running lane's context inside `native_frames::in_innermost_frame`.
+unsafe fn sync_window_environment(cx: *mut LaneContext) {
+    let r = unsafe { (*cx).registers };
+    if r.env().is_deleted() {
+        return;
+    }
+    let machine = unsafe { vm(cx) };
+    if !machine
+        .lane_stack
+        .top_frame()
+        .and_then(|activation| activation.script())
+        .is_some_and(|script| script.environment)
+    {
+        return;
+    }
+    let body = running_body_in_lane(cx);
+    // SAFETY: an environment activation's window follows its registers (`WINDOW_SLOTS`).
+    let entries = unsafe { r.0.add(usize::from(body.registers)) };
+    let storage = unsafe { *entries.add(usize::from(WINDOW_SLOTS)) }.to_bits();
+    machine.sync_environment_storage(r.0, unsafe { (*cx).region_payload }, storage);
+}
+
 /// `step` with the context of the running body, `context` the running lane's (`native_frames::in_innermost_frame`), then the
 /// heap bases its rows and the loop region the lane runs read through their payloads reloaded: the step may have allocated or run guest code.
 pub(super) unsafe fn stepped(context: u64, step: impl FnOnce(*mut LaneContext) -> u64) -> u64 {
     let cx = context as usize as *mut LaneContext;
-    let status = native_frames::in_innermost_frame(cx, || step(cx));
+    let status = native_frames::in_innermost_frame(cx, || {
+        let status = step(cx);
+        if matches!(
+            status,
+            crate::compiled::LANE_CALL_COMPLETED | crate::compiled::LANE_CALL_BRANCHED
+        ) {
+            // SAFETY: still inside the active innermost activation frame.
+            unsafe { sync_window_environment(cx) };
+        }
+        status
+    });
     unsafe {
         refresh_body_bases(context);
         refresh_region_bases_of(context)

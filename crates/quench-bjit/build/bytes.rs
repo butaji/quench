@@ -12,10 +12,10 @@ pub struct ObjectReloc<'data> {
 }
 
 /// A global function of the object: one stencil row.
-pub struct ObjectRow<'data> {
+pub struct ObjectRow<'data, 'row> {
     pub name: String,
     pub code: &'data [u8],
-    pub relocs: Vec<ObjectReloc<'data>>,
+    pub relocs: &'row [ObjectReloc<'data>],
 }
 
 /// The supported object formats determine both the compiler flags and the reader.
@@ -34,10 +34,14 @@ impl StencilTarget {
         }
     }
 
-    pub(super) fn rows(self, data: &[u8]) -> Vec<ObjectRow<'_>> {
+    pub(super) fn visit_rows<'data>(
+        self,
+        data: &'data [u8],
+        visit: impl for<'row> FnMut(ObjectRow<'data, 'row>),
+    ) {
         match self {
-            Self::Elf(_) => elf::rows(data),
-            Self::MachOArm64 => macho::rows(data),
+            Self::Elf(_) => elf::visit_rows(data, visit),
+            Self::MachOArm64 => macho::visit_rows(data, visit),
         }
     }
 

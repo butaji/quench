@@ -33,7 +33,6 @@ pub(super) struct ViewFacts {
     pub(super) backward_jumps: usize,
     pub(super) feedback: bool,
     pub(super) this_rows: bool,
-    pub(super) has_calls: bool,
 }
 
 impl ViewFacts {
@@ -47,7 +46,6 @@ impl ViewFacts {
             let op = instruction.op();
             facts.feedback = facts.feedback || has_operand_feedback(op);
             facts.this_rows = facts.this_rows || reads_this(instruction, sites);
-            facts.has_calls |= quench_runtime::staged::Operation::<u64, ()>::is_plain_call(instruction);
             if quench_runtime::staged::jumps(op) && instruction.jump_target() <= pc as u32 {
                 facts.backward_jumps += 1;
             }

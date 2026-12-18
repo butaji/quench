@@ -100,7 +100,7 @@ fn word_at(code: &[u8], at: usize) -> u32 {
 /// A row transfers only through `jmp`/`jcc` (x86-64), `b`/`b.cond`/`cbz`/`tbz` (AArch64) holes.
 pub(super) fn check_transfer(
     decoded: &mut Fields<'_>,
-    source: &crate::bytes::ObjectRow,
+    source: &crate::bytes::ObjectRow<'_, '_>,
     at: usize,
     class: u8,
 ) -> Option<crate::layout::Flow> {

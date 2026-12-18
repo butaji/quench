@@ -124,6 +124,7 @@ impl Vm {
         Ok(self.heap.alloc_string(text))
     }
 
+    #[inline(never)]
     pub(super) fn string_basic_native(
         &mut self,
         p: &ResidualProgram,
