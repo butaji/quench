@@ -144,7 +144,6 @@ impl Vm {
         unsafe {
             let args = func.add(1);
             self.free = args.add(nargs);
-            self.callee = func;
             let n = match f(self, Args { base: self.index_of(args), n: nargs }) {
                 Ok(n) => n,
                 Err(e) => {
@@ -194,12 +193,11 @@ impl Vm {
         if self.nested >= MAX_NESTED {
             return Err(self.error_at("stack overflow (nested calls)"));
         }
-        let (ci, free, callee) = (self.ci, self.free, self.callee);
+        let (ci, free) = (self.ci, self.free);
         self.nested += 1;
         let r = self.call_slot_in(func, &mut nargs);
         self.nested -= 1;
         self.free = free;
-        self.callee = callee;
         if r.is_err() {
             self.close_upvals(func);
             self.ci = ci;

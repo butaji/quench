@@ -53,8 +53,9 @@ macro_rules! natives {
         /// Each primitive's QuenchCode name with its native.
         const PRIMITIVES: &[(&str, NativeFn)] = &[$(($name, {
             fn native(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-                let args: Vec<Value> = (0..a.n).map(|i| vm.arg(a, i)).collect();
-                let r = $f(vm, &args)?;
+                // SAFETY: the arguments stay on the stack below anything the primitive calls.
+                let args = unsafe { &*(vm.args(a) as *const [Value]) };
+                let r = $f(vm, args)?;
                 Ok(vm.ret(a, &[r]))
             }
             native

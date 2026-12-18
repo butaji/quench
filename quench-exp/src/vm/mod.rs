@@ -77,9 +77,6 @@ pub struct Vm {
     pub(crate) mtop: *mut Value,
     /// The first slot a nested call from Rust may use.
     pub(crate) free: *mut Value,
-    /// The running native's slot: below the running Lua frame's top when Lua called it, at or
-    /// above when Rust did (`call_slot`).
-    pub(crate) callee: *mut Value,
     pub(crate) heap: Heap,
     pub(crate) stack: *mut Value,
     pub(crate) stack_end: *mut Value,
@@ -127,7 +124,6 @@ impl Vm {
             ci: cis,
             mtop: stack,
             free: stack,
-            callee: stack,
             heap,
             stack,
             stack_end,
