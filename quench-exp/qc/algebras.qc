@@ -1,33 +1,60 @@
 ; algebras.qc: the domains of cell-level Blocks, each an algebra for fold.qc given as data. Adding
 ; a domain is adding an algebra, never a traversal.
 ;
-; - COST: the static cost in Ir, summed from the Prim costs of src/vm/prim.rs's PRIMS (PRIM-COST,
-;   exposed by the VM); a monoid homomorphism on Seq (law L1);
+; - COST: the static cost in Ir, summed from the prim costs of qc/ops/prims.qc (PRIM-COST, which
+;   the VM exposes from vm::ops::PRIMS); a monoid homomorphism on Seq (law L1);
 ; - PP: s-expression text, a functor from Blocks to text (L2);
 ; - FOOTPRINT: the registers a Block reads and writes, one word (L6);
 ; - FACTS: the binding-time and kind lattice (L3, L4);
 ; - EVAL: the value, over a register file (the control algebra: If and Loop run).
 
 ; ---- operands ----
+;
+; A leaf is (prim NAME ARG...) as qc/ops/*.qc writes it: an argument is an operand leaf, (r n) a
+; register, (t n) a temporary, (k c) a constant, (i n) an immediate, (n x) a number, (j d) a jump
+; target, (p a) a pointer, (s c) a cache; a nested (prim ...) whose value it is; or a parameter
+; atom (an Arith::Add, vm, base). A prim whose first argument is a register or a temporary writes
+; it, but a store's, which it writes through.
 
-(define (operand-reg? o) (or (= (get o 1) "r") (= (get o 1) "t")))
-; Prims whose first operand is read: a store writes through its table register, not to it.
-(define STORES (record-of '("FieldSet" #t "IndexSet" #t "Branch" #t "Next" #t)))
-(define (writes-first? leaf) (and (> (len leaf) 2) (= (get (get leaf 3) 1) "r") (not (get STORES (get leaf 2)))))
-; The operands a leaf reads start after its destination, when it has one.
+; A temporary's slot in a register file: after the registers.
+(define TEMP-BASE 16)
+(define (operand-slot o)
+  (cond ((not (= (kind o) "table")) nil)
+        ((= (get o 1) "r") (get o 2))
+        ((= (get o 1) "t") (+ TEMP-BASE (get o 2)))
+        (else nil)))
+(define (nested-prim? o) (and (= (kind o) "table") (= (get o 1) "prim")))
+(define STORES (record-of '("field-set" #t "index-set" #t "set-list" #t "upval-set" #t)))
+(define (writes-first? leaf) (and (> (len leaf) 2) (operand-slot (get leaf 3)) (not (get STORES (get leaf 2)))))
+; The arguments a leaf reads start after its destination, when it has one.
 (define (first-read leaf) (if (writes-first? leaf) 4 3))
+
+; The value arguments of a leaf from i on, each mapped by `f` (a global function's name, called
+; with the argument and ctx); parameter atoms are skipped. At most two: the prims' arity.
+(define (leaf-args leaf ctx f)
+  (let ((out (list)) (i (first-read leaf)))
+    (while (<= i (len leaf))
+      (if (= (kind (get leaf i)) "table") (put! out (+ (len out) 1) ((global-get f) (get leaf i) ctx)))
+      (set! i (+ i 1)))
+    out))
 
 ; ---- COST ----
 
-(define (cost-prim leaf ctx) (get PRIM-COST (get leaf 2)))
+; A leaf's cost: its prim's and its nested prims'.
+(define (cost-prim leaf ctx)
+  (let ((c (get PRIM-COST (get leaf 2))) (i 3))
+    (while (<= i (len leaf))
+      (if (nested-prim? (get leaf i)) (set! c (+ c (cost-prim (get leaf i) ctx))))
+      (set! i (+ i 1)))
+    c))
 (define (cost-unit ctx) 0)
 (define (cost-add a b) (+ a b))
-; The worst path: the test, the branch, and the dearer arm.
-(define (cost-if c t e ctx) (+ (+ c (get PRIM-COST "Branch")) (if (> t e) t e)))
+; The worst path: the test (a guard prim, which branches) and the dearer arm.
+(define (cost-if c t e ctx) (+ c (if (> t e) t e)))
 ; One trip: the test, the body and the back edge.
-(define (cost-loop c b ctx) (+ (+ c b) (get PRIM-COST "Next")))
-(define (cost-call-unit ctx) (+ (get PRIM-COST "PushFrame") (get PRIM-COST "PopFrame")))
-(define COST (record-of '("prim" "cost-prim" "seq-unit" "cost-unit" "seq-cat" "cost-add" "call-unit" "cost-call-unit"
+(define (cost-loop c b ctx) (+ (+ c b) (get PRIM-COST "goto")))
+; A call of a defblock is its body, inlined: no frame.
+(define COST (record-of '("prim" "cost-prim" "seq-unit" "cost-unit" "seq-cat" "cost-add" "call-unit" "cost-unit"
                           "call-cat" "cost-add" "if" "cost-if" "loop" "cost-loop")))
 
 ; ---- PP ----
@@ -62,9 +89,11 @@
 (define (fp-writes f) (>> f REG-BITS))
 
 (define (fp-leaf leaf ctx)
-  (let ((f (if (writes-first? leaf) (<< (reg-bit (get (get leaf 3) 2)) REG-BITS) 0)) (i (first-read leaf)))
+  (let ((f (if (writes-first? leaf) (<< (reg-bit (operand-slot (get leaf 3))) REG-BITS) 0)) (i (first-read leaf)))
     (while (<= i (len leaf))
-      (if (operand-reg? (get leaf i)) (set! f (| f (reg-bit (get (get leaf i) 2)))))
+      (let ((o (get leaf i)))
+        (cond ((nested-prim? o) (set! f (| f (fp-leaf o ctx))))
+              ((operand-slot o) (set! f (| f (reg-bit (operand-slot o)))))))
       (set! i (+ i 1)))
     f))
 
@@ -84,21 +113,19 @@
 ; The register file is the context; each Prim writes its destination and is its value. A test is
 ; truthy as QuenchCode's.
 
-(define (ev-operand o regs)
-  (if (operand-reg? o) (get regs (get o 2)) (get o 2)))
+(define (ev-operand o regs) (if (operand-slot o) (get regs (operand-slot o)) (get o 2)))
 
 (define (ev-add a b) (+ a b))
 (define (ev-eq a b) (= a b))
 (define (ev-less a b) (< a b))
 (define (ev-first a b) a)
-(define EV-OPS (record-of '("Arith" "ev-add" "Eq" "ev-eq" "Order" "ev-less" "Imm" "ev-first" "SetReg" "ev-first"
-                            "Reg" "ev-first")))
+; The generated Blocks' prims: arith adds (Arith::Add), order is Order::Lt.
+(define EV-OPS (record-of '("arith" "ev-add" "eq" "ev-eq" "order" "ev-less" "move" "ev-first")))
 
 (define (ev-leaf leaf regs)
-  (let ((i (first-read leaf)))
-    (let ((v ((global-get (get EV-OPS (get leaf 2))) (ev-operand (get leaf i) regs)
-              (if (< i (len leaf)) (ev-operand (get leaf (+ i 1)) regs) nil))))
-      (if (writes-first? leaf) (put! regs (get (get leaf 3) 2) v))
+  (let ((args (leaf-args leaf regs "ev-operand")))
+    (let ((v ((global-get (get EV-OPS (get leaf 2))) (get args 1) (get args 2))))
+      (if (writes-first? leaf) (put! regs (operand-slot (get leaf 3)) v))
       v)))
 
 (define (ev-unit ctx) nil)
@@ -128,9 +155,8 @@
 (define (fact-kinds f) (& f (~ DYNAMIC)))
 (define (fact-bt f) (& f DYNAMIC))
 
-(define (fa-operand o regs)
-  (cond ((operand-reg? o) (get (get regs "regs") (get o 2)))
-        (else (fact-of (get o 2) #f))))
+(define (fa-operand o ctx)
+  (if (operand-slot o) (get (get ctx "regs") (operand-slot o)) (fact-of (get o 2) #f)))
 
 ; A sum's kinds: int only when both may be ints, float when either may be a float.
 (define (fa-add a b)
@@ -140,17 +166,14 @@
 
 (define (fa-test a b) (| (| (fact-bt a) (fact-bt b)) (get KIND-BIT "boolean")))
 (define (fa-first a b) a)
-(define FA-OPS (record-of '("Arith" "fa-add" "Eq" "fa-test" "Order" "fa-test" "Imm" "fa-first" "SetReg" "fa-first"
-                            "Reg" "fa-first")))
+(define FA-OPS (record-of '("arith" "fa-add" "eq" "fa-test" "order" "fa-test" "move" "fa-first")))
 
 ; The context: "regs" the abstract register file, "pc" DYNAMIC when a test the region depends on
 ; is, "changed" whether a write moved a fact.
 (define (fa-leaf leaf ctx)
-  (let ((i (first-read leaf)))
-    (let ((f (| (get ctx "pc")
-                ((global-get (get FA-OPS (get leaf 2))) (fa-operand (get leaf i) ctx)
-                 (if (< i (len leaf)) (fa-operand (get leaf (+ i 1)) ctx) 0)))))
-      (if (writes-first? leaf) (fa-write ctx (get (get leaf 3) 2) f))
+  (let ((args (leaf-args leaf ctx "fa-operand")))
+    (let ((f (| (get ctx "pc") ((global-get (get FA-OPS (get leaf 2))) (get args 1) (or (get args 2) 0)))))
+      (if (writes-first? leaf) (fa-write ctx (operand-slot (get leaf 3)) f))
       f)))
 
 (define (fa-write ctx n f)

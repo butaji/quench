@@ -85,13 +85,24 @@
 
 ; ---- L6: monoidal commutation ----
 
+; A footprint is sound: a run changes no register outside the Block's writes.
+(define (writes-sound? a)
+  (let ((r1 (gen-regs)))
+    (let ((r0 (fact-copy r1)) (w (fp-writes (cata FOOTPRINT a nil))) (ok #t) (i 1))
+      (cata EVAL a r1)
+      (while (and ok (<= i REGS))
+        (set! ok (or (= (get r0 i) (get r1 i)) (not (= (& w (reg-bit i)) 0))))
+        (set! i (+ i 1)))
+      ok)))
+
 ; Blocks with disjoint footprints commute: (seq a b) and (seq b a) leave the same registers. The
 ; result counts the disjoint pairs checked, or is the counterexample.
 (define (law-l6 n)
   (let ((bad nil) (disjoint 0) (i 1))
     (while (and (not bad) (<= i n))
       (let ((a (gen-block DEPTH LEFT 0)) (b (gen-block DEPTH (if (= (rng 2) 0) RIGHT LEFT) 0)))
-        (if (fp-disjoint? (cata FOOTPRINT a nil) (cata FOOTPRINT b nil))
+        (if (not (and (writes-sound? a) (writes-sound? b))) (set! bad (counterexample "l6 writes" a b)))
+        (if (and (not bad) (fp-disjoint? (cata FOOTPRINT a nil) (cata FOOTPRINT b nil)))
             (do (set! disjoint (+ disjoint 1))
                 (if (not (commute? a b)) (set! bad (counterexample "l6" a b))))))
       (set! i (+ i 1)))
@@ -117,7 +128,7 @@
 (define (fib-shape n) (if (< n 2) "prim" "seq"))
 (define (fib-arity n) 2)
 (define (fib-kid n i) (- n i))
-(define (fib-leaf n) (list "prim" "Imm" (list "r" 1) (list "i" n)))
+(define (fib-leaf n) (list "prim" "move" (list "r" 1) (list "i" n)))
 (define FIB (record-of '("shape" "fib-shape" "arity" "fib-arity" "kid" "fib-kid" "leaf" "fib-leaf")))
 (define (fib-int-leaf n) n)
 (define FIB-SIZE (record-of '("shape" "fib-shape" "arity" "fib-arity" "kid" "fib-kid" "leaf" "fib-int-leaf")))

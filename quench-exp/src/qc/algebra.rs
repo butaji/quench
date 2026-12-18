@@ -1,15 +1,17 @@
 //! The category-theory foundations of QuenchCode's Blocks (qc/fold.qc): one recursion scheme
 //! (`hylo`, with `fold` and `unfold` its two halves) and the domains it folds into, each an
 //! algebra given as data (qc/algebras.qc). The VM contributes the Prim costs the cost algebra
-//! sums (`PRIM-COST`, from `vm::prim::PRIMS`), so the static model has one home.
+//! sums (`PRIM-COST`, from `vm::ops::PRIMS`, printed from qc/ops/prims.qc), so the static model has one home.
 
 use crate::qc::mix::load_source;
 use crate::value::Value;
 use crate::vm::Vm;
-use crate::vm::prim::PRIMS;
+use crate::vm::ops::PRIMS;
 
-/// The recursion scheme and the algebras, in load order.
-pub const ALGEBRA: [&str; 2] = [include_str!("../../qc/fold.qc"), include_str!("../../qc/algebras.qc")];
+/// The recursion scheme (also part of mix's specializer, `mix::MIX`, so `vm_with_mix` loads it).
+pub const FOLD: &str = include_str!("../../qc/fold.qc");
+/// The algebras of cell-level Blocks.
+pub const ALGEBRAS: &str = include_str!("../../qc/algebras.qc");
 
 /// `PRIM-COST`: each Prim's name to its fast-path cost in Ir.
 pub fn register(vm: &mut Vm) {
@@ -21,10 +23,10 @@ pub fn register(vm: &mut Vm) {
     vm.set_global("PRIM-COST", t);
 }
 
-/// Registers `PRIM-COST` and loads the scheme and the algebras.
+/// Registers `PRIM-COST` and loads the algebras into a VM with mix (`mix::vm_with_mix`).
 pub fn load(vm: &mut Vm) -> Result<(), String> {
     register(vm);
-    load_source(vm, &ALGEBRA.concat(), "algebra").map(drop)
+    load_source(vm, ALGEBRAS, "algebras").map(drop)
 }
 
 #[cfg(test)]

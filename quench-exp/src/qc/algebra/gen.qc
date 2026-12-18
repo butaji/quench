@@ -1,6 +1,6 @@
 ; gen.qc: a deterministic generator of cell-level Blocks for the law tests (Park and Miller's
 ; minimal standard generator, so a seed names a case set). A pool says which registers a Block
-; may use: "nums" holds numbers, "bool" the register its tests write; "calls" allows Call nodes
+; may use: "nums" holds numbers, "temp" the temporary its tests write; "calls" allows Call nodes
 ; (the algebras that do not run code). A loop counts a register its body may not write, so every
 ; generated Block ends.
 
@@ -36,15 +36,17 @@
 (define (gen-prim pool forbid)
   (let ((c (rng 4)) (d (writable pool forbid)))
     (cond ((not d) (gen-test pool))
-          ((= c 0) (list "prim" "Imm" (r d) (list "i" (rng IMM-RANGE))))
-          ((= c 1) (list "prim" "SetReg" (r d) (r (pick (get pool "nums")))))
-          ((= c 2) (list "prim" "Arith" (r d) (r (pick (get pool "nums")))
+          ((= c 0) (list "prim" "move" (r d) (list "i" (rng IMM-RANGE))))
+          ((= c 1) (list "prim" "move" (r d) (r (pick (get pool "nums")))))
+          ((= c 2) (list "prim" "arith" (r d) "Arith::Add" (r (pick (get pool "nums")))
                          (if (= (rng 2) 0) (gen-const) (r (pick (get pool "nums"))))))
           (else (gen-test pool)))))
 
+(define (temp pool) (list "t" (get pool "temp")))
 (define (gen-test pool)
-  (list "prim" (if (= (rng 2) 0) "Eq" "Order") (r (get pool "bool")) (r (pick (get pool "nums")))
-        (r (pick (get pool "nums")))))
+  (if (= (rng 2) 0)
+      (list "prim" "eq" (temp pool) (r (pick (get pool "nums"))) (r (pick (get pool "nums"))))
+      (list "prim" "order" (temp pool) "Order::Lt" (r (pick (get pool "nums"))) (r (pick (get pool "nums"))))))
 
 (define (gen-seq d pool forbid)
   (let ((b (list "seq")) (n (+ (rng SEQ-MAX) 1)) (i 1))
@@ -56,9 +58,9 @@
 (define (gen-loop d pool forbid)
   (let ((c (writable pool forbid)))
     (if (not c) (gen-test pool) (let ((body (gen-block (- d 1) pool (| forbid (<< 1 c)))))
-      (list "seq" (list "prim" "Imm" (r c) (list "i" 0))
-            (list "loop" (list "prim" "Order" (r (get pool "bool")) (r c) (list "k" LOOP-TRIPS))
-                  (list "seq" body (list "prim" "Arith" (r c) (r c) (list "i" 1)))))))))
+      (list "seq" (list "prim" "move" (r c) (list "i" 0))
+            (list "loop" (list "prim" "order" (temp pool) "Order::Lt" (r c) (list "k" LOOP-TRIPS))
+                  (list "seq" body (list "prim" "arith" (r c) "Arith::Add" (r c) (list "i" 1)))))))))
 
 (define (gen-call d pool forbid)
   (list "call" (gen-prim pool forbid) (gen-block (- d 1) pool forbid)))
@@ -71,8 +73,8 @@
           ((= c 3) (gen-loop d pool forbid))
           (else (gen-call d pool forbid)))))
 
-; A register file: numbers in the pool's registers (ints or floats), #f in its test register.
-(define REGS 8)
+; A register file: numbers (ints or floats) in every register and temporary, its slots dense.
+(define REGS (+ TEMP-BASE 1))
 (define (gen-regs)
   (let ((t (table)) (i 1))
     (while (<= i REGS)
@@ -80,8 +82,8 @@
       (set! i (+ i 1)))
     t))
 
-(define (pool nums bool calls) (record-of (list "nums" nums "bool" bool "calls" calls)))
-(define WHOLE (pool '(1 2 3 4 5 6) 7 #f))
-(define WHOLE-CALLS (pool '(1 2 3 4 5 6) 7 #t))
-(define LEFT (pool '(1 2 3) 7 #f))
-(define RIGHT (pool '(4 5 6) 8 #f))
+(define (pool nums temp calls) (record-of (list "nums" nums "temp" temp "calls" calls)))
+(define WHOLE (pool '(1 2 3 4 5 6) 0 #f))
+(define WHOLE-CALLS (pool '(1 2 3 4 5 6) 0 #t))
+(define LEFT (pool '(1 2 3) 0 #f))
+(define RIGHT (pool '(4 5 6) 1 #f))

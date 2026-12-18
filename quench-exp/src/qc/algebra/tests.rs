@@ -81,16 +81,15 @@ fn hylo_builds_no_intermediate_block() {
     let built = eval(&mut vm, "(cata SIZE (ana FIB 16) nil)");
     assert_eq!(shown(&mut vm, r), built);
     assert!(vm.heap.tables.len() > before, "ana builds the Block");
-    assert_eq!(eval(&mut vm, "(sexp (ana FIB 2))"), "(seq (prim Imm (r 1) (i 1)) (prim Imm (r 1) (i 0)))");
+    assert_eq!(eval(&mut vm, "(sexp (ana FIB 2))"), "(seq (prim move (r 1) (i 1)) (prim move (r 1) (i 0)))");
 }
 
 #[test]
 fn cost_reads_the_vm_prim_table() {
     let (mut vm, _) = law_vm();
-    let arith = PRIMS.iter().find(|p| p.0 == "Arith").unwrap().1;
-    let imm = PRIMS.iter().find(|p| p.0 == "Imm").unwrap().1;
-    let r = eval(&mut vm, "(cata COST '(seq (prim Arith (r 1) (r 2) (r 3)) (prim Imm (r 1) (i 3))) nil)");
-    assert_eq!(r, (arith + imm).to_string());
+    let cost = |name: &str| PRIMS.iter().find(|p| p.0 == name).unwrap().1;
+    let r = eval(&mut vm, "(cata COST '(seq (prim arith (r 1) Arith::Add (r 2) (r 3)) (prim goto (prim pick (prim differs (t 0) (n c)) (j d) next))) nil)");
+    assert_eq!(r, (cost("arith") + cost("goto") + cost("pick") + cost("differs")).to_string());
 }
 /// P1 on the fold: mix specializes fold to a static algebra, the Block dynamic. The Trick on
 /// the constructor names makes each algebra operation a direct call, so the residual is the
@@ -98,7 +97,7 @@ fn cost_reads_the_vm_prim_table() {
 #[test]
 fn fold_specializes_to_its_algebra() {
     let (mut vm, qc) = law_vm();
-    let src = ALGEBRA.concat();
+    let src = [FOLD, ALGEBRAS].concat();
     let prog = crate::qc::mix::data(&mut vm, &src).unwrap();
     for (alg, ops) in [("COST", ["cost-prim", "cost-add"]), ("PP", ["pp-leaf", "pp-cat"]), ("FOOTPRINT", ["fp-leaf", "fp-union"])] {
         let entry = vm.string(b"cata");

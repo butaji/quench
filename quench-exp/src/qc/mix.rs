@@ -12,13 +12,15 @@ use crate::tree::Tree;
 use crate::value::Value;
 use crate::vm::Vm;
 
-/// mix's sources in load order: the specializer with its folding of facts (itself a subject program), the resolution of
+/// mix's sources in load order: the specializer with its folding of facts and the recursion scheme
+/// its traversals become (itself a subject program), the resolution of
 /// subject programs to core terms, and the binding-time analysis with the `mix` entry.
 pub const MIX: [&str; 3] = [
     concat!(
         include_str!("../../qc/mix-spec.qc"),
         include_str!("../../qc/mix-fold.qc"),
-        include_str!("../../qc/mix-values.qc")
+        include_str!("../../qc/mix-values.qc"),
+        include_str!("../../qc/fold.qc")
     ),
     include_str!("../../qc/mix-resolve.qc"),
     include_str!("../../qc/mix-bta.qc"),
