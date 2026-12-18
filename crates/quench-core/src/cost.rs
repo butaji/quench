@@ -98,7 +98,7 @@ impl Cost {
     /// The scalar the model compares by, in units (Ir): the counts weighted by the `*_WEIGHT`
     /// constants. Bytes are not weighted: an allocation costs its `ALLOCS_WEIGHT`.
     #[must_use]
-    pub fn units(&self) -> u64 {
+    pub const fn units(&self) -> u64 {
         self.ops
             .saturating_mul(OPS_WEIGHT)
             .saturating_add(self.loads.saturating_mul(LOADS_WEIGHT))
@@ -137,61 +137,82 @@ pub const CALL: Cost = Cost {
     ..Cost::ZERO
 };
 
-/// What one kernel row costs per call.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RowCost {
-    pub cost: Cost,
-    /// The work depends on the operands' sizes (bytes ops, tuples, allocations by size): `cost`
-    /// is the cost of the smallest case, and the row's sites are counted as variable.
-    pub variable: bool,
-}
-
 /// The result type of rows that build or scan bytes.
 const BYTES: &str = "bytes";
 /// The result type of rows that build a tuple (a list).
 const LIST: &str = "list";
 
-/// One allocation of one word-sized header.
-fn allocation() -> Cost {
-    Cost {
-        allocs: 1,
-        alloc_bytes: WORD_BYTES,
-        ..Cost::ZERO
-    }
+/// What one call of a kernel row costs, on each axis. Declared on the row in the kernel table
+/// (`Prim::cost`), the one home every consumer reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PrimCost {
+    /// Ir of one call (units) on the smallest operands.
+    pub ir: u64,
+    /// Ir per item the call walks (a list, bytes or cells); 0 for rows of fixed size.
+    pub ir_per_item: u64,
+    /// The structural work of one call: its operations, loads, stores and allocation. Its
+    /// `alloc_bytes` is the bytes one call allocates.
+    pub counts: Cost,
+    /// Bytes allocated per item the call walks.
+    pub alloc_bytes_per_item: u64,
+    /// Bytes one call leaves live (its result or the cells it fills).
+    pub retained_bytes: u64,
+    /// Code pages the first call touches (cold start).
+    pub cold_pages: u64,
+    /// The work depends on the operands' sizes (bytes ops, tuples, allocations by size): the
+    /// costs above are the smallest case, and the row's sites are counted as variable.
+    pub variable: bool,
 }
 
-/// The cost of a row with `effect` and result type `result`. Pure and fact/emit rows are one
-/// operation; a read is a load; a write a store; an allocation an allocation. A row whose
-/// result is a tuple also allocates one (its items are counted as variable).
-#[must_use]
-pub fn row_cost(effect: Effect, result: &str) -> RowCost {
-    let mut cost = match effect {
-        Effect::Pure | Effect::Fact | Effect::Emit => Cost {
-            ops: 1,
-            ..Cost::ZERO
-        },
-        Effect::Read => Cost {
-            loads: 1,
-            ..Cost::ZERO
-        },
-        Effect::Write => Cost {
-            stores: 1,
-            ..Cost::ZERO
-        },
-        Effect::Alloc => allocation(),
-    };
-    if result == LIST && effect != Effect::Alloc {
-        cost += allocation();
+/// Whether `s` is the string `want` (usable in const code).
+const fn is(s: &str, want: &str) -> bool {
+    let (a, b) = (s.as_bytes(), want.as_bytes());
+    if a.len() != b.len() {
+        return false;
     }
-    let variable = effect == Effect::Alloc || result == BYTES || result == LIST;
-    RowCost { cost, variable }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+impl PrimCost {
+    /// The cost a row of `effect` and result type `result` has before measurement. Pure and
+    /// fact/emit rows are one operation; a read is a load; a write a store; an allocation an
+    /// allocation. A row whose result is a tuple also allocates one (its items are variable).
+    #[must_use]
+    pub const fn derived(effect: Effect, result: &str) -> Self {
+        let alloc = matches!(effect, Effect::Alloc) || is(result, LIST);
+        let counts = Cost {
+            ops: if matches!(effect, Effect::Pure | Effect::Fact | Effect::Emit) { 1 } else { 0 },
+            loads: if matches!(effect, Effect::Read) { 1 } else { 0 },
+            stores: if matches!(effect, Effect::Write) { 1 } else { 0 },
+            branches: 0,
+            calls: 0,
+            allocs: if alloc { 1 } else { 0 },
+            alloc_bytes: if alloc { WORD_BYTES } else { 0 },
+        };
+        Self {
+            ir: counts.units(),
+            ir_per_item: 0,
+            counts,
+            alloc_bytes_per_item: 0,
+            retained_bytes: 0,
+            cold_pages: 0,
+            variable: alloc || is(result, BYTES),
+        }
+    }
 }
 
 impl Prim {
-    /// This row's cost, derived from its effect and result type.
+    /// This row's declared cost.
     #[must_use]
-    pub fn cost(&self) -> RowCost {
-        row_cost(self.effect, self.result)
+    pub fn cost(&self) -> PrimCost {
+        self.cost
     }
 }
 
@@ -261,30 +282,16 @@ mod tests {
 
     #[test]
     fn rows_follow_their_effect() {
-        let pure = row_cost(Effect::Pure, "num");
-        assert_eq!(
-            pure,
-            RowCost {
-                cost: Cost {
-                    ops: 1,
-                    ..Cost::ZERO
-                },
-                variable: false
-            }
-        );
-        assert_eq!(row_cost(Effect::Read, "any").cost.loads, 1);
-        assert_eq!(row_cost(Effect::Write, "any").cost.stores, 1);
-        let alloc = row_cost(Effect::Alloc, "int");
-        assert_eq!(
-            (alloc.cost.allocs, alloc.cost.alloc_bytes, alloc.variable),
-            (1, WORD_BYTES, true)
-        );
-        let tuple = row_cost(Effect::Pure, LIST);
-        assert_eq!(
-            (tuple.cost.ops, tuple.cost.allocs, tuple.variable),
-            (1, 1, true)
-        );
-        assert!(row_cost(Effect::Pure, BYTES).variable);
+        let pure = PrimCost::derived(Effect::Pure, "num");
+        assert_eq!(pure.counts, Cost { ops: 1, ..Cost::ZERO });
+        assert!(!pure.variable);
+        assert_eq!(PrimCost::derived(Effect::Read, "any").counts.loads, 1);
+        assert_eq!(PrimCost::derived(Effect::Write, "any").counts.stores, 1);
+        let alloc = PrimCost::derived(Effect::Alloc, "int");
+        assert_eq!((alloc.counts.allocs, alloc.counts.alloc_bytes, alloc.variable), (1, WORD_BYTES, true));
+        let tuple = PrimCost::derived(Effect::Pure, LIST);
+        assert_eq!((tuple.counts.ops, tuple.counts.allocs, tuple.variable), (1, 1, true));
+        assert!(PrimCost::derived(Effect::Pure, BYTES).variable);
     }
 
     #[test]
@@ -292,21 +299,13 @@ mod tests {
         for p in PRIMS {
             let c = p.cost();
             assert!(
-                c.cost.units() > 0 || p.effect == Effect::Pure && p.result == "num",
+                c.ir > 0 || p.effect == Effect::Pure && p.result == "num",
                 "{} has no cost",
                 p.name
             );
         }
         let add = PRIMS.iter().find(|p| p.name == "+").expect("+ is a row");
-        assert_eq!(
-            add.cost(),
-            RowCost {
-                cost: Cost {
-                    ops: 1,
-                    ..Cost::ZERO
-                },
-                variable: false
-            }
-        );
+        assert_eq!(add.cost().counts, Cost { ops: 1, ..Cost::ZERO });
+        assert_eq!(add.cost().ir, OPS_WEIGHT);
     }
 }

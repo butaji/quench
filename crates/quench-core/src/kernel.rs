@@ -31,6 +31,7 @@ pub use frame::Frame;
 pub use print::{Base, Built, Cost, Depth, Ladder};
 pub use run::{Executor, Run};
 
+use crate::cost::PrimCost;
 use crate::fact::Facts;
 use crate::fact_rows;
 use crate::heap::Heap;
@@ -138,6 +139,8 @@ pub struct Prim {
     pub run: PrimFn,
     /// The row on words; `None` when the row only makes sense on terms.
     pub word: Option<WordFn>,
+    /// What one call costs on each axis (`cost::PrimCost`).
+    pub cost: PrimCost,
 }
 
 /// A row both worlds run: `$m::$f` is generic over `Domain`, instantiated for terms and words.
@@ -150,6 +153,7 @@ macro_rules! shared {
             result: $result,
             run: $m::$f::<Machine>,
             word: Some($m::$f::<Heap>),
+            cost: PrimCost::derived($effect, $result),
         }
     };
 }
@@ -157,7 +161,15 @@ macro_rules! shared {
 /// A row on terms only.
 macro_rules! term_only {
     ($name:literal, $arity:expr, $effect:expr, $result:literal, $run:expr) => {
-        Prim { name: $name, arity: $arity, effect: $effect, result: $result, run: $run, word: None }
+        Prim {
+            name: $name,
+            arity: $arity,
+            effect: $effect,
+            result: $result,
+            run: $run,
+            word: None,
+            cost: PrimCost::derived($effect, $result),
+        }
     };
 }
 
@@ -211,6 +223,7 @@ pub static PRIMS: &[Prim] = &[
     shared!("out!", Some(1), Emit, "bytes", words::out),
     shared!("fail!", Some(1), Emit, "any", rows::fail),
     shared!("prim-info", Some(1), Pure, "list", rows::prim_info),
+    shared!("prim-cost", Some(1), Pure, "list", rows::prim_cost),
     shared!("row-units", Some(1), Pure, "int", rows::row_units),
     shared!("call-units", Some(0), Pure, "int", rows::call_units),
     shared!("bytes?", Some(1), Pure, "bool", words::is_bytes),

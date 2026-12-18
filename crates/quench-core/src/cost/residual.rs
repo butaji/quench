@@ -333,7 +333,7 @@ impl Walk<'_> {
             Some(p) => {
                 let row = p.cost();
                 self.variable += u64::from(row.variable);
-                Span::of(row.cost).then(arguments)
+                Span::of(row.counts).then(arguments)
             }
             None => Span::of(CALL).then(arguments),
         }

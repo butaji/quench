@@ -5,7 +5,7 @@ use std::cmp::Ordering;
 
 use crate::cost::CALL;
 use crate::domain::{Domain, Outcome};
-use crate::kernel::{Effect, Fault};
+use crate::kernel::{Effect, Fault, Prim};
 
 /// The integer `v` is, or a type fault.
 pub(crate) fn as_i64<D: Domain>(d: &D, v: D::Value) -> Result<i64, Fault<D::Value>> {
@@ -247,7 +247,7 @@ fn sym_of<D: Domain>(d: &D, v: D::Value) -> Result<(), Fault<D::Value>> {
 pub fn row_units<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
     sym_of(d, a[0])?;
     let Some(p) = d.prim_named(a[0]) else { return Ok(d.nil()) };
-    Ok(d.int(i64::try_from(p.cost().cost.units()).unwrap_or(i64::MAX)))
+    Ok(d.int(i64::try_from(p.cost().ir).unwrap_or(i64::MAX)))
 }
 
 /// `(call-units)`: the units of one residual call's overhead (`cost::CALL`), what unfolding a
@@ -268,6 +268,23 @@ pub fn prim_info<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
     let effect = d.sym(effect_name(p.effect));
     let result = d.sym(p.result);
     Ok(d.list(&[a[0], arity, effect, result]))
+}
+
+/// `(ir ir_per_item alloc_bytes alloc_bytes_per_item retained_bytes cold_pages)`: the declared cost
+/// of the primitive named by symbol `a[0]` (the order of `PrimCost`), or `()`. Separate from
+/// `prim-info` so that the partial evaluator's per-site lookup allocates nothing extra.
+pub fn prim_cost<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    sym_of(d, a[0])?;
+    let Some(p) = d.prim_named(a[0]) else { return Ok(d.nil()) };
+    Ok(cost_fields(d, p))
+}
+
+/// The cost fields of `p` as a list.
+fn cost_fields<D: Domain>(d: &mut D, p: &Prim) -> D::Value {
+    let c = p.cost();
+    let fields = [c.ir, c.ir_per_item, c.counts.alloc_bytes, c.alloc_bytes_per_item, c.retained_bytes, c.cold_pages];
+    let items: [D::Value; 6] = std::array::from_fn(|i| d.int(i64::try_from(fields[i]).unwrap_or(i64::MAX)));
+    d.list(&items)
 }
 
 /// `(value)` of the primitive named `a[0]` applied to the list `a[1]`, or `()` when it
