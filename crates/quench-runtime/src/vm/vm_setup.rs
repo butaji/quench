@@ -361,6 +361,9 @@ impl<'a> crate::api::FirstRealm<'a> {
         program: &Rc<ResidualProgram>,
         scope: builtins::RealmScope,
     ) -> Result<&'a mut Vm, JsError> {
+        // Only this consuming edge owns the first program's preparation.
+        // A replacement realm can be running inside the compiler itself.
+        crate::host::phase_end(crate::host::PhaseEnd::ProgramPrepared);
         let vm = self.into_vm();
         vm.install_program(program, scope)?;
         Ok(vm)

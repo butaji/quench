@@ -1,6 +1,7 @@
 //! The run phases a process passes and the text regions whose residency ends with each.
 //!
-//! A process builds its realm, starts its host, compiles its entry, then runs. The link order
+//! A process prepares its first program, builds its realm and starts its host.
+//! A host can then compile another entry before running it. The link order
 //! (`tools/link-order.sh`, `phase-order`) places each function by the last phase that executes it:
 //!
 //! ```text
@@ -15,6 +16,9 @@ use crate::host::PhaseEnd;
 /// Emit the profiling marker and return the last text boundary to retain.
 pub(super) fn finish(end: PhaseEnd) -> extern "C" fn() -> u32 {
     match end {
+        // The first program has already been lowered. Keep the run prefix
+        // and the boot and realm suffix on either side of the compiler.
+        PhaseEnd::ProgramPrepared => quench_run_text_end,
         PhaseEnd::RealmBuilt => {
             quench_realm_built();
             quench_boot_text_end
@@ -93,7 +97,8 @@ pub const COMPILED_ENTRY_SYMBOL: &str = stringify!(quench_entry_compiled);
 
 #[cfg(test)]
 #[test]
-fn each_entry_phase_releases_only_its_suffix() {
+fn phases_retain_their_live_text_prefix() {
+    assert_eq!(finish(PhaseEnd::ProgramPrepared)(), RUN_TEXT_END_MARK);
     assert_eq!(finish(PhaseEnd::RealmBuilt)(), BOOT_TEXT_END_MARK);
     assert_eq!(finish(PhaseEnd::Boot)(), COMPILE_TEXT_END_MARK);
     assert_eq!(finish(PhaseEnd::EntryCompiled)(), RUN_TEXT_END_MARK);
