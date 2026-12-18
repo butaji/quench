@@ -15,9 +15,9 @@
 //!   default each function is also printed as register code (`residual::regs`), which runs in place
 //!   of its closures wherever the function has no `reset`, `shift` or variadic parameter. Native
 //!   code (`QUENCH_CORE_NATIVE=1`) replaces the closures, so it turns register code off.
-//! * `qc-live`: load the QuenchCode sources (`dsl/*.qc`) from disk at start, so edits to the
-//!   interpreter, PE, rules and languages run without a Rust rebuild. The directory is
-//!   `QUENCH_QC_DIR`, or this crate's `dsl/` when it is unset.
+//! * `qc-live`: load the QuenchCode modules (listed in `dsl/modules.txt`, read from `dsl/*.qc`) from
+//!   disk at start, so edits to the interpreter, PE, rules and languages run without a Rust rebuild.
+//!   The directory is `QUENCH_QC_DIR`, or this crate's `dsl/` when it is unset.
 //! * `pe-eval`: specialize on terms, not words (`pipeline::specialize`), the reference path.
 
 use std::sync::OnceLock;

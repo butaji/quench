@@ -34,6 +34,7 @@ pub mod eval;
 pub mod repr;
 pub mod lifetime;
 pub mod dsl;
+mod dsl_manifest;
 pub mod residual;
 pub mod trace;
 pub mod pipeline;
