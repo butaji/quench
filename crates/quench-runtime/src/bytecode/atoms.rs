@@ -101,6 +101,19 @@ impl AtomTable {
         matches!(&self.names, AtomNames::Shared { sequence, .. } if Rc::ptr_eq(sequence, owner))
     }
 
+    /// The count of leading names this table takes from `owner`, when it takes all of its
+    /// prefix from that sequence: those names are `owner`'s own, under the same ids.
+    pub(crate) fn shared_prefix_len(&self, owner: &Rc<AtomSequence>) -> Option<usize> {
+        match &self.names {
+            AtomNames::Shared { sequence, len } => Rc::ptr_eq(sequence, owner).then(|| len.get()),
+            AtomNames::Extended { parts, .. } => {
+                let (prefix, _) = &**parts;
+                (prefix.shared_prefix_len(owner)? == prefix.len()).then(|| prefix.len())
+            }
+            AtomNames::Packed { .. } => None,
+        }
+    }
+
     /// `prefix`, then `added` under the ids that follow it.
     pub(crate) fn extended(prefix: AtomTable, added: &[Rc<str>]) -> Self {
         let added = Self::from_rcs(added);
