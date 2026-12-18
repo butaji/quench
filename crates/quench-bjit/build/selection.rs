@@ -114,25 +114,43 @@ fn module_file(module: &syn::ItemMod, parent: &Path, dir: &Path) -> Option<PathB
     Some(dir.join(format!("{}.rs", module.ident)))
 }
 
-/// Discard function bodies before building the syntax tree. An external
-/// module declaration has no body, and modules! uses a parenthesized list.
+/// Only external modules and the parenthesized modules! list contribute
+/// paths. Rust groups keep attributes, arguments and nested items opaque.
 fn declarations(files: &mut Sources, path: &Path) -> Vec<Item> {
-    use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
-    let Some(tokens) = files
-        .source(path)
-        .and_then(|s| s.parse::<TokenStream>().ok())
-    else {
-        return Vec::new();
-    };
-    let items = tokens.into_iter().map(|token| match token {
-        TokenTree::Group(group) if group.delimiter() == Delimiter::Brace => {
-            TokenTree::Group(Group::new(Delimiter::Brace, TokenStream::new()))
-        }
-        other => other,
-    });
-    syn::parse2::<syn::File>(items.collect())
+    files.source(path).and_then(|s| s.parse().ok())
+        .and_then(|tokens| syn::parse2::<syn::File>(module_items(tokens)).ok())
         .map(|file| file.items)
         .unwrap_or_default()
+}
+
+fn module_items(tokens: proc_macro2::TokenStream) -> proc_macro2::TokenStream {
+    use proc_macro2::{Delimiter, TokenTree};
+    let mut items = Vec::new();
+    let mut start = 0;
+    let mut candidate = false;
+    for token in tokens {
+        match &token {
+            TokenTree::Group(group) if group.delimiter() == Delimiter::Brace => {
+                items.truncate(start);
+                candidate = false;
+            }
+            TokenTree::Punct(p) if p.as_char() == ';' => {
+                if candidate {
+                    items.push(token);
+                    start = items.len();
+                } else {
+                    items.truncate(start);
+                }
+                candidate = false;
+            }
+            _ => {
+                candidate |= matches!(&token, TokenTree::Ident(id) if id == "mod" || id == "modules");
+                items.push(token);
+            }
+        }
+    }
+    items.truncate(start);
+    items.into_iter().collect()
 }
 
 #[derive(Default)]
@@ -455,4 +473,26 @@ fn cache_rows_share_the_chain_and_project_receiver_proofs() {
     assert_eq!(project(field), BTreeSet::from([&site, &frame]));
     assert_eq!(project(direct), BTreeSet::from([&known, &frame, &chain, &flat, &proof]));
     assert_eq!(project(cache.join(field).join(direct)), tail.paths());
+}
+
+#[test]
+fn module_projection_preserves_external_declarations_and_their_attributes() {
+    let declarations = quote::quote! {
+        #[cfg(stencil_family = "ic")]
+        #[path = "sub/{x};.rs"]
+        pub(crate) mod external;
+        #[cfg(stencil_family = "heap")]
+        modules!(one, two);
+    };
+    let source = quote::quote! {
+        #[cfg(stencil_family = "known")]
+        mod inline { mod hidden; }
+        fn other() { modules!(hidden); }
+        const TEXT: &str = "mod fake;";
+        macro_rules! define { () => { mod generated; } }
+        #declarations
+        unrelated!(mod hidden;);
+        use nested::{one, two};
+    };
+    assert_eq!(module_items(source).to_string(), declarations.to_string());
 }
