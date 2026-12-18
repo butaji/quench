@@ -1,15 +1,19 @@
 [package]
-name = "ql"
+name = "quench-exp"
 version = "0.1.0"
 edition = "2024"
-description = "QuenchCode + Lua: a metacircular interpreter. Rust holds only what would be slower in QuenchCode."
+description = "Quench experimental: QuenchCode + Lua, interpreter only, measured on AWFY. Self-contained: no dependency on the Quench runtime."
 license = "MIT"
 
 # An independent workspace: no dependency on any other quench crate, nothing outside std.
 [workspace]
 
-[[bin]]
+[lib]
 name = "ql"
+path = "src/lib.rs"
+
+[[bin]]
+name = "quench-exp"
 path = "src/main.rs"
 
 [profile.release]
