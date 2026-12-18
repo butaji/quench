@@ -56,7 +56,7 @@ fn integer_and_float_arithmetic_follow_lua() {
         (BAnd, f(3.0), i(1), "1"),
         (Add, i(ql::value::INT_MAX), i(1), "140737488355328"),
         (Mul, i(1 << 40), i(1 << 40), "0"),
-        (Mod, i(5), i(0), "error: t:3: attempt to perform 'n%%0'"),
+        (Mod, i(5), i(0), "error: t:3: attempt to perform 'n%0'"),
         (IDiv, i(5), i(0), "error: t:3: attempt to perform 'n//0'"),
         (Add, i(1), Value::NIL, "error: t:3: attempt to perform arithmetic on a nil value"),
         (BAnd, f(1.5), i(1), "error: t:3: number has no integer representation"),

@@ -10,7 +10,7 @@
 use std::cell::RefCell;
 
 use crate::op::Op;
-use crate::proto::{Proto, UpvalDesc};
+use crate::proto::{Proto, UpvalDesc, VarKind};
 use crate::qc::builder::{Builder, op_named};
 use crate::qc::reader::read_all;
 use crate::qc::vm_heap::{kind, source_data};
@@ -20,6 +20,8 @@ use crate::vm::{Args, NativeFn, Vm};
 
 const PRIMITIVES: &[(&str, NativeFn)] = &[
     ("proto-new", proto_new),
+    ("set-line", set_line),
+    ("note", note),
     ("emit", emit),
     ("patch-d", patch_d),
     ("proto-pc", proto_pc),
@@ -89,19 +91,47 @@ fn ret_int(vm: &mut Vm, a: Args, i: usize) -> Result<usize, Value> {
     Ok(vm.ret(a, &[Value::int(i as i64)]))
 }
 
+/// The string argument `i` as text ("" when it is not a string).
+fn text(vm: &mut Vm, a: Args, i: usize) -> String {
+    let v = vm.arg(a, i);
+    vm.str_bytes(v).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default()
+}
+
+/// `(proto-new name params vararg chunk)`: a new prototype of chunk `chunk`.
 fn proto_new(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let name = vm.arg(a, 0);
-    let name = vm.str_bytes(name).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
+    let name = text(vm, a, 0);
     let params = int(vm, a, 1)? as u8;
     let vararg = vm.arg(a, 2).truthy();
+    let source = text(vm, a, 3);
     let (h, roots) = BUILDERS.with_borrow_mut(|b| {
-        b.slots.push(Some(Builder::new(&name, params, vararg)));
+        let mut builder = Builder::new(&name, params, vararg);
+        builder.proto.source = source;
+        b.slots.push(Some(builder));
         (b.slots.len() - 1, b.roots)
     });
     let row = vm.table();
     let roots = vm.registry[roots];
     vm.set(roots, Value::int(h as i64), row)?;
     ret_int(vm, a, h)
+}
+
+/// `(set-line p line)`: the source line of the instructions emitted next.
+fn set_line(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let h = handle(vm, a, 0)?;
+    let line = int(vm, a, 1)?;
+    with(h, |b| b.set_line(line as u32));
+    Ok(0)
+}
+
+/// `(note p pc slot kind name)`: operand `slot` of the instruction at `pc` is the `kind` `name`.
+fn note(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let h = handle(vm, a, 0)?;
+    let (pc, slot) = (int(vm, a, 1)? as usize, field(vm, a, 2)? as u8);
+    let kind = text(vm, a, 3);
+    let kind = VarKind::from_name(kind.as_bytes()).ok_or_else(|| error(vm, "note: unknown kind"))?;
+    let name = text(vm, a, 4);
+    with(h, |b| b.note(pc, slot, kind, &name));
+    Ok(0)
 }
 
 /// `(emit p op a b c d)`: op is an opcode (as the compiler resolves constant names) or a name.

@@ -41,8 +41,11 @@ impl Vm {
             *func = f;
             std::ptr::copy_nonoverlapping(args.as_ptr(), func.add(1), args.len());
             self.note_written(func.add(args.len() + 1));
-            let n = self.call_slot(func, args.len())?;
-            Ok(std::slice::from_raw_parts(func, n).to_vec())
+            let caller = self.ci;
+            self.enter_rust_frame()?;
+            let n = self.call_slot(func, args.len());
+            self.ci = caller;
+            Ok(std::slice::from_raw_parts(func, n?).to_vec())
         }
     }
 

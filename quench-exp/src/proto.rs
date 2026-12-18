@@ -27,5 +27,59 @@ pub struct Proto {
     pub sites: u16,
     /// The source line of each instruction, for error messages.
     pub lines: Vec<u32>,
+    /// The operand descriptions of instructions, in pc order.
+    pub notes: Vec<VarNote>,
+    pub name: String,
+    /// The chunk's display name (`chunk_id`), the prefix of messages from its code.
+    pub source: String,
+}
+
+/// What an operand is, as error messages name it (Lua's `varinfo`: "local 'x'", "global 'f'", ...).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VarKind {
+    Local,
+    Global,
+    Upvalue,
+    Field,
+    Method,
+}
+
+impl VarKind {
+    /// The word messages show before the name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            VarKind::Local => "local",
+            VarKind::Global => "global",
+            VarKind::Upvalue => "upvalue",
+            VarKind::Field => "field",
+            VarKind::Method => "method",
+        }
+    }
+
+    /// The kind named `name` (`as_str`'s word), as the compiler passes it.
+    pub fn from_name(name: &[u8]) -> Option<VarKind> {
+        [VarKind::Local, VarKind::Global, VarKind::Upvalue, VarKind::Field, VarKind::Method]
+            .into_iter()
+            .find(|k| k.as_str().as_bytes() == name)
+    }
+}
+
+/// Which operand of an instruction a description names.
+pub mod slot {
+    /// The indexed table, the operand of a unary or the left operand of a binary operator.
+    pub const OBJECT: u8 = 0;
+    /// The right operand of a binary operator.
+    pub const SECOND: u8 = 1;
+    /// The function a call calls.
+    pub const CALLEE: u8 = 2;
+}
+
+/// The description of one operand of the instruction at `pc`, recorded by the compiler from the
+/// expression it came from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VarNote {
+    pub pc: u32,
+    pub slot: u8,
+    pub kind: VarKind,
     pub name: String,
 }

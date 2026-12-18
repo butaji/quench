@@ -4,7 +4,7 @@
 //! datum, a wide integer), rebuilt on the loading heap.
 
 use crate::op::Ins;
-use crate::proto::{Proto, UpvalDesc};
+use crate::proto::{Proto, UpvalDesc, VarKind, VarNote};
 use crate::qc::heap::Heap;
 use crate::tree::Tree;
 use crate::value::Value;
@@ -39,10 +39,13 @@ fn bytes(b: &[u8], out: &mut Vec<u8>) {
 
 fn proto(heap: &mut dyn Heap, p: &Proto, out: &mut Vec<u8>) {
     bytes(p.name.as_bytes(), out);
+    bytes(p.source.as_bytes(), out);
     out.extend([p.params, p.vararg as u8, p.regs]);
     out.extend(p.sites.to_le_bytes());
     count(p.code.len(), out);
     p.code.iter().for_each(|i| out.extend(i.0.to_le_bytes()));
+    count(p.lines.len(), out);
+    p.lines.iter().for_each(|l| out.extend(l.to_le_bytes()));
     count(p.consts.len(), out);
     for &k in &p.consts {
         match heap.tree(k) {
@@ -58,6 +61,13 @@ fn proto(heap: &mut dyn Heap, p: &Proto, out: &mut Vec<u8>) {
     }
     count(p.upvals.len(), out);
     p.upvals.iter().for_each(|u| out.extend([u.in_stack as u8, u.index]));
+    count(p.notes.len(), out);
+    for n in &p.notes {
+        out.extend(n.pc.to_le_bytes());
+        out.push(n.slot);
+        bytes(n.kind.as_str().as_bytes(), out);
+        bytes(n.name.as_bytes(), out);
+    }
     count(p.protos.len(), out);
     p.protos.iter().for_each(|c| proto(heap, c, out));
 }
@@ -111,6 +121,9 @@ impl Cursor<'_> {
     fn u8(&mut self) -> Result<u8, String> {
         Ok(self.take::<1>()?[0])
     }
+    fn u32(&mut self) -> Result<u32, String> {
+        Ok(u32::from_le_bytes(self.take()?))
+    }
     fn u64(&mut self) -> Result<u64, String> {
         Ok(u64::from_le_bytes(self.take()?))
     }
@@ -126,13 +139,24 @@ impl Cursor<'_> {
 
     fn proto(&mut self, heap: &mut dyn Heap) -> Result<Proto, String> {
         let name = String::from_utf8(self.bytes()?).map_err(|_| "qc image: name is not UTF-8")?;
+        let source = String::from_utf8(self.bytes()?).map_err(|_| "qc image: source is not UTF-8")?;
         let [params, vararg, regs] = self.take()?;
         let sites = u16::from_le_bytes(self.take()?);
         let code = (0..self.count()?).map(|_| self.u64().map(Ins)).collect::<Result<_, _>>()?;
+        let lines = (0..self.count()?).map(|_| self.u32()).collect::<Result<_, _>>()?;
         let consts = (0..self.count()?).map(|_| self.constant(heap)).collect::<Result<_, _>>()?;
         let upvals = (0..self.count()?).map(|_| Ok(UpvalDesc { in_stack: self.u8()? != 0, index: self.u8()? })).collect::<Result<_, String>>()?;
+        let notes = (0..self.count()?).map(|_| self.note()).collect::<Result<_, _>>()?;
         let protos = (0..self.count()?).map(|_| self.proto(heap).map(Box::new)).collect::<Result<_, _>>()?;
-        Ok(Proto { code, consts, protos, upvals, params, vararg: vararg != 0, regs, sites, lines: Vec::new(), name })
+        Ok(Proto { code, consts, protos, upvals, params, vararg: vararg != 0, regs, sites, lines, notes, name, source })
+    }
+
+    fn note(&mut self) -> Result<VarNote, String> {
+        let pc = self.u32()?;
+        let slot = self.u8()?;
+        let kind = VarKind::from_name(&self.bytes()?).ok_or("qc image: unknown variable kind")?;
+        let name = String::from_utf8(self.bytes()?).map_err(|_| "qc image: note name is not UTF-8")?;
+        Ok(VarNote { pc, slot, kind, name })
     }
 
     fn constant(&mut self, heap: &mut dyn Heap) -> Result<Value, String> {

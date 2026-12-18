@@ -6,7 +6,7 @@ use std::alloc::{Layout, alloc, dealloc};
 
 use super::site::Site;
 use crate::op::{COUNT, Ins};
-use crate::proto::{Proto, UpvalDesc};
+use crate::proto::{Proto, UpvalDesc, VarKind, VarNote};
 use crate::value::Value;
 
 pub struct Fun {
@@ -21,7 +21,11 @@ pub struct Fun {
     pub vararg: bool,
     pub regs: usize,
     pub lines: Vec<u32>,
+    /// The operand descriptions, in pc order (`describe`).
+    pub notes: Box<[VarNote]>,
     pub name: String,
+    /// The chunk's display name: the prefix of messages from this code.
+    pub source: String,
 }
 
 fn layout(nsites: usize, nk: usize) -> Layout {
@@ -68,7 +72,9 @@ impl Fun {
             vararg: p.vararg,
             regs: usize::from(p.regs),
             lines: p.lines,
+            notes: p.notes.into_boxed_slice(),
             name: p.name,
+            source: p.source,
         }));
         keep(f);
         f
@@ -79,9 +85,19 @@ impl Fun {
     }
     /// The source line of the instruction before `pc` (a saved resume point), 0 when unknown.
     pub fn line_before(&self, pc: *const Ins) -> u32 {
+        self.at_before(pc).and_then(|i| self.lines.get(i)).copied().unwrap_or(0)
+    }
+    /// The description of operand `slot` of the instruction before `pc`, if the compiler named it.
+    pub fn describe(&self, pc: *const Ins, slot: u8) -> Option<(VarKind, &str)> {
+        let at = self.at_before(pc)? as u32;
+        let i = self.notes.partition_point(|n| n.pc < at);
+        self.notes[i..].iter().take_while(|n| n.pc == at).find(|n| n.slot == slot).map(|n| (n.kind, n.name.as_str()))
+    }
+    /// The index of the instruction before `pc`.
+    fn at_before(&self, pc: *const Ins) -> Option<usize> {
         // SAFETY: a saved pc is inside or one past this function's code.
         let at = unsafe { pc.offset_from(self.code.as_ptr()) } as usize;
-        at.checked_sub(1).and_then(|i| self.lines.get(i)).copied().unwrap_or(0)
+        at.checked_sub(1)
     }
 }
 

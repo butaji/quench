@@ -113,10 +113,10 @@ fn search(vm: &mut Vm, a: Args, fname: &str, is_find: bool) -> LibResult<usize> 
 }
 
 pub fn gmatch(vm: &mut Vm, a: Args) -> LibResult<usize> {
-    let s = check_string(vm, a, 0, "gmatch")?;
-    let p = check_string(vm, a, 1, "gmatch")?;
+    let s = check_string(vm, a, 0, "string.gmatch")?;
+    let p = check_string(vm, a, 1, "string.gmatch")?;
     let len = bytes_of(vm, s).len();
-    let init = start_pos(int_opt(vm, a, 2, "gmatch", 1)?, len) - 1;
+    let init = start_pos(int_opt(vm, a, 2, "string.gmatch", 1)?, len) - 1;
     let pos = if init as usize > len { len + 1 } else { init as usize };
     let state = vm.table();
     let meta = vm.table();
@@ -199,7 +199,7 @@ enum Repl {
 fn repl_of(vm: &mut Vm, a: Args) -> LibResult<Repl> {
     let v = vm.arg(a, 2);
     if Vm::number(v).is_some() || v.is(TAG_STR) {
-        return Ok(Repl::Text(check_bytes(vm, a, 2, "gsub")?));
+        return Ok(Repl::Text(check_bytes(vm, a, 2, "string.gsub")?));
     }
     if v.is(TAG_TABLE) {
         return Ok(Repl::Table(v));
@@ -208,14 +208,14 @@ fn repl_of(vm: &mut Vm, a: Args) -> LibResult<Repl> {
         return Ok(Repl::Func(v));
     }
     let msg = format!("string/function/table expected, got {}", type_name(v));
-    Err(arg_error(vm, 2, "gsub", &msg))
+    Err(arg_error(vm, 2, "string.gsub", &msg))
 }
 
 pub fn gsub(vm: &mut Vm, a: Args) -> LibResult<usize> {
-    let src = check_bytes(vm, a, 0, "gsub")?;
-    let pat = check_bytes(vm, a, 1, "gsub")?;
+    let src = check_bytes(vm, a, 0, "string.gsub")?;
+    let pat = check_bytes(vm, a, 1, "string.gsub")?;
     let repl = repl_of(vm, a)?;
-    let max = int_opt(vm, a, 3, "gsub", src.len() as i64 + 1)?;
+    let max = int_opt(vm, a, 3, "string.gsub", src.len() as i64 + 1)?;
     let (anchored, body) = match pat.split_first() {
         Some((&b'^', rest)) => (true, rest),
         _ => (false, &pat[..]),
