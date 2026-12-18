@@ -10,6 +10,8 @@
 //! - `dispatch`, from a closure's function index to its entry, and the `__call` native that makes
 //!   the program's closures callable from bytecode and Lua.
 
+#[path = "../../src/qc/expand/mod.rs"]
+mod expand;
 #[path = "../../src/op.rs"]
 #[allow(dead_code)]
 mod op;

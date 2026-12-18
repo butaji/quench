@@ -72,7 +72,8 @@ pub struct Compiler<'h> {
 
 /// Compiles a chunk: a vararg function of no parameters whose body is `forms`, returning the last.
 pub fn compile_chunk(heap: &mut dyn Heap, forms: &[Tree], name: &str) -> R<Proto> {
-    Compiler { heap, funcs: Vec::new() }.function(name, &[], true, forms)
+    let forms = crate::qc::expand::expand_all(forms)?;
+    Compiler { heap, funcs: Vec::new() }.function(name, &[], true, &forms)
 }
 
 fn sym(t: &Tree) -> R<&str> {

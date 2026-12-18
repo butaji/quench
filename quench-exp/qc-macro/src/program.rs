@@ -20,6 +20,7 @@ pub fn expand(paths: &[String], prims: Vec<(String, String)>) -> R<TokenStream> 
         forms.extend(read_all(&src)?);
         fulls.push(full.display().to_string());
     }
+    let forms = crate::expand::expand_all(&forms)?;
     let facts = analyze(&forms);
     let mut e = Emit::new(&facts, prims.into_iter().collect::<HashMap<_, _>>());
     let body = e.body(&forms, false)?;

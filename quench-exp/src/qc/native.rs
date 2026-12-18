@@ -58,3 +58,11 @@ pub mod values {
     use qc_macro::qc_program;
     for_primitives!(qc_program, "src/qc/values.qc");
 }
+
+/// dsl.qc, the derived forms' test program, compiled natively.
+#[cfg(test)]
+pub mod dsl {
+    use crate::qc::primitives::for_primitives;
+    use qc_macro::qc_program;
+    for_primitives!(qc_program, "src/qc/dsl.qc");
+}

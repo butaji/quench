@@ -109,6 +109,11 @@ fn loop_and_call_forms_run_alike_natively_and_as_bytecode() {
 }
 
 #[test]
+fn derived_forms_run_alike_natively_and_as_bytecode() {
+    alike(include_bytes!("dsl.qc"), crate::qc::native::dsl::install, &["3", "10", "21", "10", "26", "3", "zero", "unknown", "2", "6", "8"]);
+}
+
+#[test]
 fn varargs_multiple_values_and_goto_run_alike_natively_and_as_bytecode() {
     alike(include_bytes!("values.qc"), crate::qc::native::values::install, &["4", "3", "7", "78", "true", "true", "12", "3", "9", "2"]);
 }
