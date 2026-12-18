@@ -452,16 +452,16 @@ fn number_proofs_follow_the_consuming_rows() {
 
 #[test]
 fn cache_rows_share_the_chain_and_project_receiver_proofs() {
-    use super::library::{ADD, FIELD_ROW, IC_GET_ROW, IC_KNOWN_SET_ROW};
+    use super::library::{ADD, FIELD_ROW, IC_GET_ROW, IC_SET_ROW, IC_KNOWN_SET_ROW};
     let selection = Selection::new(&mut Sources::new());
     let root = manifest_dir().join(SOURCE);
-    let [ic, known, chain, frame, site] = [
-        "ic_rows.rs", "known_rows.rs", "ic_chain.rs", "places_property.rs", "site_rows.rs",
+    let [ic, set, known, chain, frame, site] = [
+        "ic_rows.rs", "ic_store_rows.rs", "known_rows.rs", "ic_chain.rs", "places_property.rs", "site_rows.rs",
     ].map(|file| root.with_file_name(file));
     let flat = root.with_file_name(STAGED).join("ic_flat.rs");
     let proof = bindings(&root).join("known.rs");
     let store = bindings(&root).join("property_ic.rs");
-    let paths = [&ic, &known, &chain, &frame, &site, &flat, &proof, &store];
+    let paths = [&ic, &set, &known, &chain, &frame, &site, &flat, &proof, &store];
     let (common, tail) = selection.split(paths.into_iter().cloned().collect());
     assert!(common.is_empty());
     let other = Family::number(ADD);
@@ -470,10 +470,11 @@ fn cache_rows_share_the_chain_and_project_receiver_proofs() {
     let field = Family::heap(FIELD_ROW);
     let project = |family| tail.selected(other.join(family));
     assert!(project(other).is_empty());
-    assert_eq!(project(cache), BTreeSet::from([&ic, &frame, &chain, &store]));
+    assert_eq!(project(cache), BTreeSet::from([&ic, &frame, &chain]));
+    assert_eq!(project(Family::heap(IC_SET_ROW)), BTreeSet::from([&set, &frame, &chain, &store]));
     assert_eq!(project(field), BTreeSet::from([&site, &frame]));
     assert_eq!(project(direct), BTreeSet::from([&known, &frame, &chain, &flat, &proof]));
-    assert_eq!(project(cache.join(field).join(direct)), tail.paths());
+    assert_eq!(project(cache.join(Family::heap(IC_SET_ROW)).join(field).join(direct)), tail.paths());
 }
 
 #[test]
