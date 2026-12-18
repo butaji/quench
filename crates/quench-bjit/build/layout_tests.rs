@@ -1,6 +1,6 @@
 use super::*;
 
-fn reorder(code: &[u8], relocs: &[Reloc]) -> Option<Layout> {
+fn reorder(code: &[u8], relocs: &[Reloc]) -> Option<TableRow> {
     Decoded::read(&mut Vec::new(), code).reorder(relocs, &mut Vec::new())
 }
 
@@ -32,7 +32,7 @@ fn ordered_fields_borrow_row_offsets_until_relocation() {
     assert!(ops[0].relocs().is_empty());
     assert!(std::ptr::eq(ops[1].relocs(), &fields[..2]));
     assert!(std::ptr::eq(ops[2].relocs(), &fields[2..]));
-    let mut layout = Layout { code: Vec::new(), hot_len: 0, relocs: Vec::new() };
+    let mut layout = TableRow { code: Vec::new(), hot_len: 0, relocs: Vec::new() };
     layout.relocate(&ops, &[0, 4, 14], 1, 14).unwrap();
     assert_eq!(layout.relocs, [field(6), field(10)]);
 }

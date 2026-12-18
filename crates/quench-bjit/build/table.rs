@@ -57,11 +57,11 @@ fn checked_row(
         transfer::Instructions::X86(row) if is_row && eligible => row.reorder(&relocs, address),
         _ => None,
     };
-    let (code, relocs, hot_len) = laid.map_or_else(
-        || (row.code.to_vec(), relocs, row.code.len()),
-        |l| (l.code, l.relocs, l.hot_len),
-    );
-    let entry = TableRow { code, hot_len, relocs };
+    let entry = laid.unwrap_or_else(|| TableRow {
+        code: row.code.to_vec(),
+        hot_len: row.code.len(),
+        relocs,
+    });
     if is_row {
         entry.count(counts, 1);
     }

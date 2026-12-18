@@ -45,8 +45,8 @@ const CONDITION_MASK: u8 = 0x0f;
 const JCC_NEAR: std::ops::RangeInclusive<u8> = JCC_NEAR_BASE..=JCC_NEAR_BASE + CONDITION_MASK;
 const JCC_LEN: usize = 2 + REL32_BYTES;
 
-/// A row's code split into its hot part (`..hot_len`, ending in `jmp HOLE_NEXT`) and cold part.
-pub(crate) struct Layout {
+/// A checked row and its relocations. Unchanged rows keep all code in the hot part.
+pub(crate) struct TableRow {
     pub(crate) code: Vec<u8>,
     pub(crate) relocs: Vec<Reloc>,
     pub(crate) hot_len: usize,
@@ -211,7 +211,7 @@ impl<'a> Decoded<'a> {
 
     /// Reuse the drained decoder storage for the encoder. Rows without a
     /// continuation keep their built bytes.
-    pub(crate) fn reorder(self, relocs: &[Reloc], address: &mut Vec<usize>) -> Option<Layout> {
+    pub(crate) fn reorder(self, relocs: &[Reloc], address: &mut Vec<usize>) -> Option<TableRow> {
         if !relocs.iter().any(continues) || self.already_placed(relocs) {
             return None;
         }
@@ -389,7 +389,7 @@ fn encode(
     .ok()
 }
 
-impl Layout {
+impl TableRow {
     /// Move existing fields with the instruction. Branches crossing the hot
     /// boundary need a LOCAL relocation because the stitcher separates the parts.
     fn relocate(&mut self, ops: &[Op], address: &[usize], k: usize, end: usize) -> Option<()> {
@@ -433,7 +433,7 @@ fn assemble(
     buffer: &mut Vec<Instruction>,
     address: &mut Vec<usize>,
     tail: Tail,
-) -> Option<Layout> {
+) -> Option<TableRow> {
     let blocks = encode(ops, &parts, buffer)?;
     let hot_len = blocks.first()?.code_buffer.len();
     // Placement covers every op. Reuse the shard buffer across rows.
@@ -450,7 +450,7 @@ fn assemble(
             code.extend(block.code_buffer);
         }
     }
-    let mut layout = Layout {
+    let mut layout = TableRow {
         code,
         hot_len,
         relocs: Vec::new(),
