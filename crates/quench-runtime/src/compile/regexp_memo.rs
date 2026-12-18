@@ -3,6 +3,7 @@
 //! literals, and their validation parses each pattern in full: 12.5K instructions a literal,
 //! 1,441 literals over twelve iterations. V8 keys its RegExp boilerplate the same way, by
 //! pattern and flags.
+use super::Kept;
 use rustc_hash::FxHashSet;
 use std::cell::RefCell;
 
@@ -29,6 +30,7 @@ pub(super) fn checked<E>(literal: &str, error: impl FnOnce(&str) -> Option<E>) -
 
 /// Records that `literal` validated without an early error.
 fn note_valid(literal: &str) {
+    let _kept = Kept::begin();
     VALID_LITERALS.with(|valid| {
         let mut valid = valid.borrow_mut();
         if valid.len() >= VALID_LITERALS_CAPACITY {
