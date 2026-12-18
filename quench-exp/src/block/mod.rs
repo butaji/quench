@@ -1,14 +1,14 @@
 //! The Block store: every source form the front ends read (a Lua syntax tree, a QuenchCode
 //! s-expression) is one Block, a head plus children, kept in flat structure-of-arrays storage.
 //!
-//! - `heads[n]`: node `n`'s head, a `Ref` (a predeclared `Head`, any symbol, or any item);
-//! - `kids[spans[n]..spans[n + 1]]`: its children, contiguous because a node is finished after
-//!   its children (post-order), from the build stack;
+//! - `items[spans[n]..spans[n + 1]]`: node `n`'s items, its head first (a predeclared `Head`, any
+//!   symbol, or any item) and then its children; contiguous because a node is finished after its
+//!   children (post-order), from the build stack;
 //! - a `Ref` is one word: a node index or a small payload inline, tagged by `Kind` in its low bits.
 //!
-//! QuenchCode sees node `n` as the list `(head kid...)`: item 1 is the head, item `i + 2` child
-//! `i`. A node whose head is `Ref::NONE` is the empty list. Lua nodes are `(tag line kid...)`.
-//! Building a tree allocates nothing per node: the arrays grow geometrically.
+//! QuenchCode sees node `n` as the list of its items: `(get n i)` is item `i - 1`, `(len n)` the
+//! span's length. The empty list has no head. Lua nodes are `(tag line kid...)`. Building a tree
+//! allocates nothing per node: the arrays grow geometrically.
 
 pub mod heads;
 pub mod syms;
@@ -40,7 +40,7 @@ pub enum Kind {
     Float,
     /// An integer too wide to inline: an index into `wide`.
     Wide,
-    /// One of the constants `Ref::NIL`, `FALSE`, `TRUE`, `NONE`.
+    /// One of the constants `Ref::NIL`, `FALSE`, `TRUE`.
     Const,
 }
 
@@ -54,12 +54,14 @@ impl Ref {
     pub const NIL: Ref = Ref::of(Kind::Const, 0);
     pub const FALSE: Ref = Ref::of(Kind::Const, 1);
     pub const TRUE: Ref = Ref::of(Kind::Const, 2);
-    /// The head of the empty list.
-    pub const NONE: Ref = Ref::of(Kind::Const, 3);
 
     #[inline(always)]
     pub const fn of(kind: Kind, payload: u32) -> Ref {
         Ref((payload << KIND_BITS) | kind as u32)
+    }
+    #[inline(always)]
+    pub const fn node(n: u32) -> Ref {
+        Ref::of(Kind::Node, n)
     }
     #[inline(always)]
     pub const fn head(h: Head) -> Ref {
@@ -81,25 +83,20 @@ impl Ref {
     pub const fn int(self) -> i64 {
         (self.0 as i32 >> KIND_BITS) as i64
     }
-    /// Whether this is the node `Head` `h`'s symbol.
-    pub fn is(self, h: Head) -> bool {
-        self == Ref::head(h)
-    }
 }
 
 /// A position of the store: what `truncate` returns it to.
 #[derive(Clone, Copy)]
 pub struct Mark {
     nodes: usize,
-    kids: usize,
+    items: usize,
     wide: usize,
     stack: usize,
 }
 
 pub struct Blocks {
-    heads: Vec<Ref>,
     spans: Vec<u32>,
-    kids: Vec<Ref>,
+    items: Vec<Ref>,
     wide: Vec<u64>,
     pub syms: Syms,
     /// Children of the nodes being built, inner ones above outer ones.
@@ -108,7 +105,7 @@ pub struct Blocks {
 
 impl Default for Blocks {
     fn default() -> Self {
-        let mut b = Blocks { heads: Vec::new(), spans: vec![0], kids: Vec::new(), wide: Vec::new(), syms: Syms::default(), stack: Vec::new() };
+        let mut b = Blocks { spans: vec![0], items: Vec::new(), wide: Vec::new(), syms: Syms::default(), stack: Vec::new() };
         HEAD_TEXT.iter().for_each(|h| _ = b.syms.intern(h.as_bytes()));
         b
     }
@@ -116,4 +113,4 @@ impl Default for Blocks {
 
 mod build;
 pub mod read;
-mod write;
+pub mod write;

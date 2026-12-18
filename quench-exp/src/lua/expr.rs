@@ -85,16 +85,16 @@ impl Parser<'_> {
         Ok(e)
     }
 
-    /// A literal's head and value (`Ref::NONE` when it has none).
-    fn literal(&mut self) -> Option<(Head, Ref)> {
+    /// A literal's head and value, if it has one.
+    fn literal(&mut self) -> Option<(Head, Option<Ref>)> {
         Some(match self.tok() {
-            Tok::Int => (Head::Int, self.b.int(self.lx.int)),
-            Tok::Float => (Head::Float, self.b.float(self.lx.float)),
-            Tok::Str => (Head::Str, self.b.str(&self.lx.buf)),
-            Tok::Nil => (Head::Nil, Ref::NONE),
-            Tok::True => (Head::True, Ref::NONE),
-            Tok::False => (Head::False, Ref::NONE),
-            Tok::Dots if self.vararg => (Head::Vararg, Ref::NONE),
+            Tok::Int => (Head::Int, Some(self.b.int(self.lx.int))),
+            Tok::Float => (Head::Float, Some(self.b.float(self.lx.float))),
+            Tok::Str => (Head::Str, Some(self.b.string(&self.lx.buf))),
+            Tok::Nil => (Head::Nil, None),
+            Tok::True => (Head::True, None),
+            Tok::False => (Head::False, None),
+            Tok::Dots if self.vararg => (Head::Vararg, None),
             _ => return None,
         })
     }
@@ -107,15 +107,14 @@ impl Parser<'_> {
                 Tok::LBrace => self.table(),
                 Tok::Function => {
                     self.next()?;
-                    let anonymous = self.b.str(b"");
+                    let anonymous = self.b.string(b"");
                     self.body(false, line, anonymous)
                 }
                 _ => self.suffixed(),
             };
         };
         self.next()?;
-        let kids: &[Ref] = if value == Ref::NONE { &[] } else { &[value] };
-        Ok(self.node(head, line, kids))
+        Ok(self.node(head, line, value.as_slice()))
     }
 
     fn primary(&mut self) -> R<Ref> {
@@ -237,7 +236,7 @@ impl Parser<'_> {
         self.expect(Tok::LParen)?;
         let base = self.open(line);
         if method {
-            let s = self.b.str(SELF);
+            let s = self.b.string(SELF);
             self.push(s);
         }
         let vararg = self.tok() != Tok::RParen && self.params()?;

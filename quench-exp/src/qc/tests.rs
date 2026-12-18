@@ -2,11 +2,9 @@
 //! alike; qc.qc, as bytecode compiled by itself and natively, reproduces the bootstrap's image.
 
 use crate::proto::Proto;
-use crate::qc::boot::{compile, compiler, run};
-use crate::qc::compile::compile_chunk;
+use crate::qc::boot::{bootstrap, compile, compiler, run};
 use crate::qc::image;
 use crate::qc::primitives::register;
-use crate::qc::reader::read_all;
 use crate::value::Value;
 use crate::vm::Vm;
 
@@ -35,6 +33,11 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("(let ((o (table))) (put! o \"k\" 5) (put! o \"m\" (fn (self x) (+ (get self \"k\") x))) (send o \"m\" 3))", "8"),
 ];
 
+/// The image of `p`, whose quoted data are nodes of the VM's store.
+fn image_of(vm: &mut Vm, p: &Proto) -> Vec<u8> {
+    vm.with_blocks(|vm, b| image::write(vm, b, p))
+}
+
 fn vm() -> Vm {
     let mut vm = Vm::new();
     register(&mut vm);
@@ -52,9 +55,9 @@ fn programs_run_the_same_from_the_bootstrap_and_native_qc() {
     let mut vm = vm();
     let qc = compiler(&mut vm).unwrap();
     for &(src, want) in PROGRAMS {
-        let boot = compile_chunk(&mut vm, &read_all(src.as_bytes()).unwrap(), "main").unwrap();
+        let boot = bootstrap(&mut vm, src.as_bytes(), "main").unwrap();
         let hosted = compile(&mut vm, qc, src.as_bytes(), "main").unwrap();
-        assert_eq!(image::write(&mut vm, &boot), image::write(&mut vm, &hosted), "same code: {src}");
+        assert_eq!(image_of(&mut vm, &boot), image_of(&mut vm, &hosted), "same code: {src}");
         assert_eq!(result(&mut vm, boot), want, "bootstrap: {src}");
         assert_eq!(result(&mut vm, hosted), want, "native qc.qc: {src}");
     }
@@ -63,16 +66,16 @@ fn programs_run_the_same_from_the_bootstrap_and_native_qc() {
 #[test]
 fn qc_compiles_itself_to_a_fixpoint_equal_to_the_bootstrap() {
     let mut vm = vm();
-    let boot = compile_chunk(&mut vm, &read_all(QC_SOURCE).unwrap(), "qc").unwrap();
-    let stage0 = image::write(&mut vm, &boot);
+    let boot = bootstrap(&mut vm, QC_SOURCE, "qc").unwrap();
+    let stage0 = image_of(&mut vm, &boot);
     let stage1 = run(&mut vm, boot).unwrap()[0];
     vm.registry.push(stage1);
     let p1 = compile(&mut vm, stage1, QC_SOURCE, "qc").unwrap();
-    let image1 = image::write(&mut vm, &p1);
+    let image1 = image_of(&mut vm, &p1);
     let stage2 = run(&mut vm, p1).unwrap()[0];
     vm.registry.push(stage2);
     let p2 = compile(&mut vm, stage2, QC_SOURCE, "qc").unwrap();
-    assert_eq!(image::write(&mut vm, &p2), image1, "qc.qc compiled by itself is a fixpoint");
+    assert_eq!(image_of(&mut vm, &p2), image1, "qc.qc compiled by itself is a fixpoint");
     assert_eq!(image1, stage0, "and equals the bootstrap's compilation");
 }
 
@@ -80,10 +83,10 @@ fn qc_compiles_itself_to_a_fixpoint_equal_to_the_bootstrap() {
 #[test]
 fn native_qc_compiles_qc_to_the_bootstrap_image() {
     let mut vm = vm();
-    let boot = compile_chunk(&mut vm, &read_all(QC_SOURCE).unwrap(), "qc").unwrap();
+    let boot = bootstrap(&mut vm, QC_SOURCE, "qc").unwrap();
     let qc = compiler(&mut vm).unwrap();
     let p = compile(&mut vm, qc, QC_SOURCE, "qc").unwrap();
-    assert_eq!(image::write(&mut vm, &p), image::write(&mut vm, &boot));
+    assert_eq!(image_of(&mut vm, &p), image_of(&mut vm, &boot));
 }
 
 /// forms.qc's results, as text.
@@ -95,7 +98,7 @@ fn listed(vm: &mut Vm, list: Value) -> Vec<String> {
 /// A test program's list of results, compiled to bytecode and natively (`install`).
 fn alike(src: &[u8], install: fn(&mut Vm) -> Result<Value, Value>, want: &[&str]) {
     let mut vm = vm();
-    let boot = compile_chunk(&mut vm, &read_all(src).unwrap(), "test").unwrap();
+    let boot = bootstrap(&mut vm, src, "test").unwrap();
     let bytecode = run(&mut vm, boot).unwrap()[0];
     vm.registry.push(bytecode);
     assert_eq!(listed(&mut vm, bytecode), want, "bytecode");

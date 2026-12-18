@@ -2,10 +2,10 @@
 //! (`Call`, `TailCall` in tail position) and `list` (`NewTable` + `SetList`).
 
 use super::values::{ALL_RESULTS, Out};
-use super::{Compiler, Dst, R, string_literal};
+use super::{Compiler, Dst, R};
+use crate::block::Ref;
 use crate::op::Op;
 use crate::qc::builder::op_named;
-use crate::tree::Tree;
 
 /// Items stored per `SetList`, as Lua's compiler flushes (LFIELDS_PER_FLUSH).
 const ITEMS_PER_FLUSH: usize = 50;
@@ -15,7 +15,7 @@ const EMIT: &str = "emit";
 const NO_RESULTS: u16 = 1;
 const ONE_RESULT: u16 = 2;
 
-impl Compiler<'_> {
+impl<'h> Compiler<'h> {
     /// The base register for a value built above it: the destination itself when it is the top
     /// temporary, else a fresh one.
     fn base(&mut self, dst: Dst) -> R<u8> {
@@ -34,19 +34,18 @@ impl Compiler<'_> {
         }
     }
 
-    pub(super) fn call(&mut self, head: &Tree, args: &[Tree], dst: Dst) -> R<()> {
+    pub(super) fn call(&mut self, head: Ref, args: &'h [Ref], dst: Dst) -> R<()> {
         self.call_to(head, args, Out::Dst(dst), false).map(drop)
     }
 
     /// A call whose results go to `out`, passing all of the last argument's values when `open`
     /// (`call*`); its base register.
-    pub(super) fn call_to(&mut self, head: &Tree, args: &[Tree], out: Out, open: bool) -> R<u8> {
+    pub(super) fn call_to(&mut self, head: Ref, args: &'h [Ref], out: Out, open: bool) -> R<u8> {
         let m = self.mark();
         let base = self.out_base(out)?;
         self.expr(head, Dst::Reg(base))?;
-        let emit_op = matches!(head, Tree::Sym(s) if s == EMIT && !self.is_bound(s));
-        let resolved = |i: usize, a: &Tree| string_literal(a).and_then(op_named).filter(|_| emit_op && i == 1);
-        let open = self.operands(args, open, |c, i, a, r| match resolved(i, a) {
+        let emit_op = self.src.sym(head).is_some_and(|s| s == EMIT && !self.is_bound(s));
+        let open = self.operands(args, open, |c, i, a, r| match c.string_literal(a).and_then(op_named).filter(|_| emit_op && i == 1) {
             Some(op) => {
                 c.emit(Op::LoadI, r, op as u16, 0, 0);
                 Ok(true)
@@ -68,8 +67,8 @@ impl Compiler<'_> {
 
     /// Each of `items` into a fresh register, the last one with all its values when `open_last`
     /// and it is multi-valued: whether it was. `special` may compile an item itself.
-    pub(super) fn operands(&mut self, items: &[Tree], open_last: bool, mut special: impl FnMut(&mut Self, usize, &Tree, u8) -> R<bool>) -> R<bool> {
-        for (i, a) in items.iter().enumerate() {
+    pub(super) fn operands(&mut self, items: &[Ref], open_last: bool, mut special: impl FnMut(&mut Self, usize, Ref, u8) -> R<bool>) -> R<bool> {
+        for (i, &a) in items.iter().enumerate() {
             if open_last && i + 1 == items.len() && self.multi(a) {
                 self.results(a, ALL_RESULTS)?;
                 return Ok(true);
@@ -98,14 +97,14 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    pub(super) fn send(&mut self, obj: &Tree, name: &Tree, args: &[Tree], dst: Dst) -> R<()> {
+    pub(super) fn send(&mut self, obj: Ref, name: Ref, args: &[Ref], dst: Dst) -> R<()> {
         self.send_to(obj, name, args, Out::Dst(dst), false).map(drop)
     }
 
     /// `(send obj "name" args...)`: `SelfOp` puts the method at the base and the object above
     /// it, the arguments follow; the results go to `out`.
-    pub(super) fn send_to(&mut self, obj: &Tree, name: &Tree, args: &[Tree], out: Out, open: bool) -> R<u8> {
-        let name = string_literal(name).ok_or("qc: (send obj \"name\" args...) needs a constant name")?;
+    pub(super) fn send_to(&mut self, obj: Ref, name: Ref, args: &[Ref], out: Out, open: bool) -> R<u8> {
+        let name = self.string_literal(name).ok_or("qc: (send obj \"name\" args...) needs a constant name")?;
         let m = self.mark();
         let base = self.out_base(out)?;
         let o = self.operand(obj)?;
@@ -122,7 +121,7 @@ impl Compiler<'_> {
 
     /// `(list a b ...)`: a 1-based array table; `(list* ...)` (`open`) takes all of the last
     /// item's values.
-    pub(super) fn list(&mut self, items: &[Tree], open: bool, dst: Dst) -> R<()> {
+    pub(super) fn list_of(&mut self, items: &[Ref], open: bool, dst: Dst) -> R<()> {
         let m = self.mark();
         let base = self.base(dst)?;
         self.emit(Op::NewTable, base, items.len().min(u16::MAX as usize) as u16, 0, 0);

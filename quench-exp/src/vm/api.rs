@@ -9,7 +9,6 @@ use crate::heap::func::Func;
 use crate::heap::str::Str;
 use crate::heap::table::{Grow, Table};
 use crate::proto::Proto;
-use crate::tree::Tree;
 use crate::value::{TAG_FUNC, TAG_STR, TAG_TABLE, Value};
 
 impl Vm {
@@ -132,42 +131,6 @@ impl Vm {
         let k = self.heap.str(name.as_bytes());
         // SAFETY: a live metatable.
         unsafe { (*m).get_str(k) }
-    }
-
-    /// From a source tree: a Node becomes `{tag, line, children...}`, a List an array table, Sym
-    /// and Str strings, and the atoms their values.
-    pub fn from_tree(&mut self, t: &Tree) -> Value {
-        match t {
-            Tree::Node(tag, line, kids) => {
-                let head = [self.string(tag.as_bytes()), Value::int(i64::from(*line))];
-                self.array(&head, kids)
-            }
-            Tree::List(kids) => self.array(&[], kids),
-            Tree::Sym(s) => self.string(s.as_bytes()),
-            Tree::Str(s) => self.string(s),
-            Tree::Int(i) => self.int(*i),
-            Tree::Float(f) => Value::float(*f),
-            Tree::Bool(b) => Value::bool(*b),
-            Tree::Nil => Value::NIL,
-        }
-    }
-    /// The array table `head ++ kids`, sized once: no collection runs while it is filled (the
-    /// kids are made before the table, which is reachable from nothing until returned).
-    fn array(&mut self, head: &[Value], kids: &[Tree]) -> Value {
-        let t = self.heap.table(head.len() + kids.len(), 0);
-        for (i, &v) in head.iter().enumerate() {
-            self.set_item(t, i, v);
-        }
-        for (i, k) in kids.iter().enumerate() {
-            let v = self.from_tree(k);
-            self.set_item(t, head.len() + i, v);
-        }
-        Value::ptr(TAG_TABLE, t)
-    }
-    /// `t[i + 1] = v` into a table `array` is filling.
-    fn set_item(&mut self, t: *mut Table, i: usize, v: Value) {
-        // SAFETY: `t` was just made by `array` and is live; no collection runs in `from_tree`.
-        self.heap.bytes += unsafe { (*t).set_int(i as i64 + 1, v) };
     }
 
     pub fn globals(&self) -> Value {

@@ -191,7 +191,7 @@ fn lines() {
     let (b, chunk) = parse(b"\n\nx = 1\n", "c").unwrap();
     let block = b.kids(chunk.payload())[1];
     let assign = b.kids(block.payload())[1].payload();
-    assert!(b.head(assign).is(Head::Assign));
+    assert_eq!(b.head(assign), Some(Ref::head(Head::Assign)));
     assert_eq!(b.kids(assign)[0].int(), 3);
 }
 

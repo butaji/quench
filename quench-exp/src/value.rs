@@ -7,6 +7,8 @@
 //! Every fact about the layout is named here once; nothing else shifts or masks a value.
 
 /// The canonical float NaN: positive, so it never collides with a tag.
+/// The first index of a list (an array table or a Block): lists are 1-based.
+pub const FIRST: i64 = 1;
 pub const CANON_NAN: u64 = 0x7FF8_0000_0000_0000;
 /// Bits of the payload.
 pub const PAYLOAD_BITS: u32 = 48;

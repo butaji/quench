@@ -9,6 +9,11 @@ macro_rules! heads {
         pub enum Head { $($id),* }
         /// The text of each `Head`, in declaration order.
         pub const HEAD_TEXT: &[&str] = &[$($s),*];
+        impl Head {
+            pub const fn text(self) -> &'static str {
+                HEAD_TEXT[self as usize]
+            }
+        }
     };
 }
 

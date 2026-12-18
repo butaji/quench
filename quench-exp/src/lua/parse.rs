@@ -65,7 +65,7 @@ impl<'a> Parser<'a> {
 
     /// Whether `r` is a node with one of `heads`.
     pub fn headed(&self, r: Ref, heads: &[Head]) -> bool {
-        r.kind() == Kind::Node && heads.iter().any(|&h| self.b.head(r.payload()).is(h))
+        r.kind() == Kind::Node && heads.iter().any(|&h| self.b.head(r.payload()) == Some(Ref::head(h)))
     }
 
     /// Pushes `r` as a child of the open node.
@@ -136,7 +136,7 @@ impl<'a> Parser<'a> {
         if self.tok() != Tok::Name {
             return self.expect(Tok::Name).map(|_| Ref::NIL);
         }
-        let n = self.b.str(self.lx.span());
+        let n = self.b.string(self.lx.span());
         self.next()?;
         Ok(n)
     }
@@ -313,7 +313,7 @@ impl<'a> Parser<'a> {
             let key = self.node(Head::Str, line, &[key]);
             target = self.node(Head::Index, line, &[target, key]);
         }
-        let name = self.b.str(&path);
+        let name = self.b.string(&path);
         let func = self.body(method, line, name)?;
         Ok(self.node(Head::Function, line, &[target, func]))
     }

@@ -21,18 +21,19 @@ impl Blocks {
 
     fn write_node(&self, n: u32, skip: usize, out: &mut String) {
         out.push('(');
-        if self.head(n) != Ref::NONE {
-            self.write(self.head(n), skip, out);
-        }
-        for &k in self.kids(n).iter().skip(skip) {
-            out.push(' ');
-            self.write(k, skip, out);
+        let items = self.items(n);
+        for (i, &r) in items.iter().take(1).chain(items.iter().skip(1 + skip)).enumerate() {
+            if i > 0 {
+                out.push(' ');
+            }
+            self.write(r, skip, out);
         }
         out.push(')');
     }
 }
 
-fn write_str(bytes: &[u8], out: &mut String) {
+/// Writes `bytes` as a string literal.
+pub fn write_str(bytes: &[u8], out: &mut String) {
     out.push('"');
     for &b in bytes {
         match b {

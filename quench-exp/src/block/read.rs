@@ -1,4 +1,4 @@
-//! Reading Blocks: a node's head and children, its items as QuenchCode lists them, and atoms.
+//! Reading Blocks: a node's items, head and children, and atoms.
 
 use super::{Blocks, Kind, Ref};
 
@@ -15,41 +15,57 @@ pub enum Atom<'a> {
 }
 
 impl Blocks {
+    /// The items of node `n`: its head, then its children.
     #[inline]
-    pub fn head(&self, n: u32) -> Ref {
-        self.heads[n as usize]
+    pub fn items(&self, n: u32) -> &[Ref] {
+        &self.items[self.spans[n as usize] as usize..self.spans[n as usize + 1] as usize]
     }
+    #[inline]
+    pub fn head(&self, n: u32) -> Option<Ref> {
+        self.items(n).first().copied()
+    }
+    /// The children of node `n`: its items after the head.
     #[inline]
     pub fn kids(&self, n: u32) -> &[Ref] {
-        &self.kids[self.spans[n as usize] as usize..self.spans[n as usize + 1] as usize]
+        self.items(n).get(1..).unwrap_or_default()
     }
-    /// The number of items QuenchCode sees: the head and the children.
-    #[inline]
-    pub fn len(&self, n: u32) -> usize {
-        let arity = (self.spans[n as usize + 1] - self.spans[n as usize]) as usize;
-        if self.heads[n as usize] == Ref::NONE { 0 } else { 1 + arity }
-    }
-    /// Item `i` (0-based) as QuenchCode lists them: the head, then the children.
-    #[inline]
-    pub fn item(&self, n: u32, i: usize) -> Option<Ref> {
-        match i.checked_sub(1) {
-            None => Some(self.heads[n as usize]).filter(|&h| h != Ref::NONE),
-            Some(k) => self.kids(n).get(k).copied(),
-        }
-    }
-    /// Replaces item `i` (0-based); false when the node has no such item.
+    /// Replaces item `i`; false when the node has no such item.
     pub fn set_item(&mut self, n: u32, i: usize, r: Ref) -> bool {
-        match i.checked_sub(1) {
-            None if self.heads[n as usize] != Ref::NONE => self.heads[n as usize] = r,
-            Some(k) if k < self.len(n).saturating_sub(1) => self.kids[self.spans[n as usize] as usize + k] = r,
-            _ => return false,
+        let at = self.spans[n as usize] as usize + i;
+        let fits = at < self.spans[n as usize + 1] as usize;
+        if fits {
+            self.items[at] = r;
         }
-        true
+        fits
     }
     /// The bits of a float or wide integer `r`.
     #[inline]
     pub fn wide(&self, r: Ref) -> u64 {
         self.wide[r.payload() as usize]
+    }
+
+    /// The text of symbol `r`.
+    pub fn sym(&self, r: Ref) -> Option<&str> {
+        match self.atom(r) {
+            Atom::Sym(s) => std::str::from_utf8(s).ok(),
+            _ => None,
+        }
+    }
+    /// The items of node `r`.
+    pub fn list(&self, r: Ref) -> Option<&[Ref]> {
+        (r.kind() == Kind::Node).then(|| self.items(r.payload()))
+    }
+    /// A form `(name args...)` headed by a symbol: its name and arguments.
+    pub fn form(&self, r: Ref) -> Option<(&str, &[Ref])> {
+        let (&head, args) = self.list(r)?.split_first()?;
+        Some((self.sym(head)?, args))
+    }
+    /// The quoted datum of `(quote x)`.
+    pub fn quoted(&self, r: Ref) -> Option<Ref> {
+        match self.list(r)? {
+            &[q, x] if q == Ref::head(super::Head::Quote) => Some(x),
+            _ => None,
+        }
     }
 
     pub fn atom(&self, r: Ref) -> Atom<'_> {

@@ -14,9 +14,7 @@ use std::cell::RefCell;
 use crate::op::Op;
 use crate::proto::{Proto, UpvalDesc, VarKind};
 use crate::qc::builder::{Builder, op_named};
-use crate::qc::reader::read_all;
-use crate::qc::vm_heap::{kind as kind_name, source_data};
-use crate::tree::Tree;
+use crate::qc::vm_heap::kind as kind_name;
 use crate::value::Value;
 use crate::vm::{Args, NativeFn, Vm};
 
@@ -272,11 +270,10 @@ pub fn op_code(vm: &mut Vm, a: &[Value]) -> Result1 {
     Ok(vm.str_bytes(arg(a, 0)).and_then(op_named).map_or(Value::NIL, |op| Value::int(op as i64)))
 }
 
-/// `(qc-read source)`: the forms of `source` as compiler input data (see `source_data`).
+/// `(qc-read source)`: the forms of `source` as compiler input data (see `reader`).
 pub fn qc_read(vm: &mut Vm, a: &[Value]) -> Result1 {
     let src = bytes(vm, arg(a, 0));
-    let forms = read_all(&src).map_err(|e| vm.string(e.as_bytes()))?;
-    Ok(vm.from_tree(&Tree::List(forms.iter().map(source_data).collect())))
+    crate::qc::boot::source(vm, &src).map_err(|e| vm.string(e.as_bytes()))
 }
 
 pub fn kind(vm: &mut Vm, a: &[Value]) -> Result1 {

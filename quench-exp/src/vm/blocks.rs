@@ -3,12 +3,9 @@
 //! once per symbol when the store gains them.
 
 use super::Vm;
-use crate::block::{Kind, Ref};
+use crate::block::{Blocks, Kind, Ref};
 use super::arith::N;
-use crate::value::{TAG_BIGINT, TAG_BLOCK, TAG_STR, Value};
-
-/// QuenchCode lists are 1-based.
-const FIRST: i64 = 1;
+use crate::value::{FIRST, TAG_BIGINT, TAG_BLOCK, TAG_STR, Value};
 
 impl Vm {
     /// Interns the store's symbols made since the last call as heap strings.
@@ -17,6 +14,16 @@ impl Vm {
             let v = self.heap.str_value(self.blocks.syms.bytes(s as u32));
             self.block_strs.push(v);
         }
+    }
+
+    /// Runs `f` with the store out of the VM, so `f` reads the store while it uses the VM (a
+    /// compiler reading source and making constants); the store's nodes stay the VM's.
+    pub fn with_blocks<T>(&mut self, f: impl FnOnce(&mut Vm, &mut Blocks) -> T) -> T {
+        let mut b = std::mem::take(&mut self.blocks);
+        let r = f(self, &mut b);
+        self.blocks = b;
+        self.adopt_syms();
+        r
     }
 
     /// The value `r` denotes.
@@ -36,8 +43,8 @@ impl Vm {
     /// `b[k]` of the Block `b`: nil past its items.
     #[inline]
     pub fn block_get(&mut self, b: Value, k: Value) -> Value {
-        let item = (k.is_int() && k.as_int() >= FIRST).then(|| self.blocks.item(b.payload() as u32, (k.as_int() - FIRST) as usize));
-        match item.flatten() {
+        let i = k.as_int().wrapping_sub(FIRST) as usize;
+        match self.blocks.items(b.payload() as u32).get(i).filter(|_| k.is_int()).copied() {
             Some(r) => self.block_value(r),
             None => Value::NIL,
         }
@@ -46,7 +53,7 @@ impl Vm {
     /// `#b` of the Block `b`.
     #[inline]
     pub fn block_len(&self, b: Value) -> usize {
-        self.blocks.len(b.payload() as u32)
+        self.blocks.items(b.payload() as u32).len()
     }
 
     /// `b[k] = v` of the Block `b`. Nil past the items is already there, as in a list; Err when
@@ -72,7 +79,7 @@ impl Vm {
             },
             TAG_BLOCK => Ref::of(Kind::Node, v.payload() as u32),
             TAG_STR => {
-                let r = self.blocks.sym(crate::heap::str::Str::bytes(v.as_ptr()));
+                let r = self.blocks.string(crate::heap::str::Str::bytes(v.as_ptr()));
                 self.adopt_syms();
                 r
             }

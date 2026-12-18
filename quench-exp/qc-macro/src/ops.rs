@@ -3,10 +3,10 @@
 //! direct Rust calls (a self call in tail position as a jump), primitives as direct calls into the
 //! core, and every other call through the program's closure dispatch or the VM.
 
+use crate::block::{Atom, Ref};
 use crate::emit::{Emit, R, fn_name};
 use crate::op::NAMES;
 use crate::tokens::{T, block, call, ident, rt, t, tried, value};
-use crate::tree::Tree;
 
 const BINARY: &[(&str, &str)] = &[
     ("+", "Add"),
@@ -32,19 +32,6 @@ fn lookup<'a>(table: &[(&'a str, &'a str)], s: &str) -> Option<&'a str> {
     table.iter().find(|(n, _)| *n == s).map(|&(_, v)| v)
 }
 
-/// The string `t` spells as a constant: `"s"`, `'s` or `'"s"`.
-fn string_literal(t: &Tree) -> Option<&[u8]> {
-    match t {
-        Tree::Str(s) => Some(s),
-        Tree::List(q) => match q.as_slice() {
-            [Tree::Sym(quote), Tree::Sym(s)] if quote == "quote" => Some(s.as_bytes()),
-            [Tree::Sym(quote), Tree::Str(s)] if quote == "quote" => Some(s),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
 fn arith(op: &str, a: T, b: T) -> T {
     tried(rt("arith", [t().path(&["Arith", op]), a, b]))
 }
@@ -54,10 +41,19 @@ pub fn slice(items: Vec<T>) -> T {
     t().p("&").bracket(t().commas(items))
 }
 
-impl Emit<'_> {
+impl<'f> Emit<'f> {
+    /// The string `r` spells as a constant: `"s"`, `'s` or `'"s"`.
+    fn string_literal(&self, r: Ref) -> Option<&'f [u8]> {
+        let src = self.src;
+        match src.atom(src.quoted(r)?) {
+            Atom::Str(s) | Atom::Sym(s) => Some(s),
+            _ => None,
+        }
+    }
+
     /// Operands bound to locals, then `f` of their names.
-    fn with_operands(&mut self, operands: &[Tree], f: impl FnOnce(Vec<T>) -> T) -> R<T> {
-        let exprs = operands.iter().map(|o| self.expr(o, false)).collect::<R<Vec<_>>>()?;
+    fn with_operands(&mut self, operands: &[Ref], f: impl FnOnce(Vec<T>) -> T) -> R<T> {
+        let exprs = operands.iter().map(|&o| self.expr(o, false)).collect::<R<Vec<_>>>()?;
         let (stmts, names) = self.anf(exprs);
         Ok(block(stmts, f(names)))
     }
@@ -69,7 +65,25 @@ impl Emit<'_> {
         (self.string(key), site)
     }
 
-    pub fn operator(&mut self, h: &str, args: &[Tree]) -> R<Option<T>> {
+    /// `(get o "key")` or `(put! o "key" v)`: a field access with an inline-cache site.
+    fn field_access(&mut self, h: &str, args: &[Ref]) -> R<Option<T>> {
+        let (o, k, v) = match (h, args) {
+            ("get", &[o, k]) => (o, k, None),
+            ("put!", &[o, k, v]) => (o, k, Some(v)),
+            _ => return Ok(None),
+        };
+        let Some(key) = self.string_literal(k) else { return Ok(None) };
+        let (key, site) = self.field(key);
+        Ok(Some(match v {
+            None => self.with_operands(&[o], |n| tried(rt("get_field", [n[0].clone(), key, site])))?,
+            Some(v) => self.with_operands(&[o, v], |n| block(tried(rt("put_field", [n[0].clone(), key, n[1].clone(), site])).p(";"), value("NIL")))?,
+        }))
+    }
+
+    pub fn operator(&mut self, h: &str, args: &[Ref]) -> R<Option<T>> {
+        if let Some(code) = self.field_access(h, args)? {
+            return Ok(Some(code));
+        }
         let code = match (h, args) {
             (_, [_]) if lookup(UNARY_ARITH, h).is_some() => {
                 let op = lookup(UNARY_ARITH, h).unwrap_or_default();
@@ -81,15 +95,7 @@ impl Emit<'_> {
                 let op = lookup(BINARY, h).unwrap_or_default();
                 self.with_operands(args, |n| arith(op, n[0].clone(), n[1].clone()))?
             }
-            (_, [l, r]) if COMPARE.iter().any(|c| c.0 == h) => call(&["Value", "bool"], [self.compare(h, l, r)?]),
-            ("get", [o, Tree::Str(key)]) => {
-                let (key, site) = self.field(key);
-                self.with_operands(std::slice::from_ref(o), |n| tried(rt("get_field", [n[0].clone(), key, site])))?
-            }
-            ("put!", [o, Tree::Str(key), v]) => {
-                let (key, site) = self.field(key);
-                self.with_operands(&[o.clone(), v.clone()], |n| block(tried(rt("put_field", [n[0].clone(), key, n[1].clone(), site])).p(";"), value("NIL")))?
-            }
+            (_, &[l, r]) if COMPARE.iter().any(|c| c.0 == h) => call(&["Value", "bool"], [self.compare(h, l, r)?]),
             ("get", [_, _]) => self.with_operands(args, |n| tried(rt("get", n)))?,
             ("put!", [_, _, _]) => self.with_operands(args, |n| block(tried(rt("put", n)).p(";"), value("NIL")))?,
             ("..", [_, _, ..]) => self.with_operands(args, |n| tried(rt("concat", [slice(n)])))?,
@@ -100,36 +106,35 @@ impl Emit<'_> {
         Ok(Some(code))
     }
 
-    fn compare(&mut self, h: &str, l: &Tree, r: &Tree) -> R<T> {
+    fn compare(&mut self, h: &str, l: Ref, r: Ref) -> R<T> {
         let &(_, test, swap) = COMPARE.iter().find(|c| c.0 == h).ok_or("qc native: not a comparison")?;
-        self.with_operands(&[l.clone(), r.clone()], |n| {
+        self.with_operands(&[l, r], |n| {
             let (a, b) = if swap { (n[1].clone(), n[0].clone()) } else { (n[0].clone(), n[1].clone()) };
             tried(rt(test, [a, b]))
         })
     }
 
     /// `e` as a Rust boolean: comparisons and `not`/`and`/`or` directly, anything else by truthiness.
-    pub fn test(&mut self, e: &Tree) -> R<T> {
-        if let Tree::List(items) = e
-            && let Some((Tree::Sym(h), args)) = items.split_first()
+    pub fn test(&mut self, e: Ref) -> R<T> {
+        if let Some((h, args)) = self.src.form(e)
             && !self.bound(h)
         {
-            match (h.as_str(), args) {
-                ("not", [x]) => return Ok(t().p("!").paren(self.test(x)?)),
+            match (h, args) {
+                ("not", &[x]) => return Ok(t().p("!").paren(self.test(x)?)),
                 ("and" | "or", _) => return self.test_logic(h == "and", args),
-                (_, [l, r]) if COMPARE.iter().any(|c| c.0 == h) => return self.compare(h, l, r),
+                (_, &[l, r]) if COMPARE.iter().any(|c| c.0 == h) => return self.compare(h, l, r),
                 _ => {}
             }
         }
         Ok(t().paren(self.expr(e, false)?).p(".").id("truthy").paren(t()))
     }
 
-    fn test_logic(&mut self, all: bool, args: &[Tree]) -> R<T> {
+    fn test_logic(&mut self, all: bool, args: &[Ref]) -> R<T> {
         if args.is_empty() {
             return Ok(t().id(if all { "true" } else { "false" }));
         }
         let mut out = t();
-        for (i, a) in args.iter().enumerate() {
+        for (i, &a) in args.iter().enumerate() {
             if i > 0 {
                 out = out.p(if all { "&&" } else { "||" });
             }
@@ -138,8 +143,8 @@ impl Emit<'_> {
         Ok(t().paren(out))
     }
 
-    pub fn call(&mut self, head: &Tree, args: &[Tree], tail: bool, all: bool) -> R<T> {
-        if let Tree::Sym(h) = head
+    pub fn call(&mut self, head: Ref, args: &[Ref], tail: bool, all: bool) -> R<T> {
+        if let Some(h) = self.src.sym(head)
             && !self.bound(h)
         {
             if let Some(&(l, arity)) = self.facts.functions.get(h) {
@@ -152,7 +157,7 @@ impl Emit<'_> {
         }
         let callee = self.expr(head, false)?;
         let mut exprs = vec![callee];
-        for a in args {
+        for &a in args {
             exprs.push(self.expr(a, false)?);
         }
         let (stmts, mut names) = self.anf(exprs);
@@ -163,8 +168,8 @@ impl Emit<'_> {
 
     /// A call of fixed top-level function `l`: a Rust call, or a jump when it calls itself in
     /// tail position.
-    fn direct(&mut self, h: &str, l: usize, arity: usize, args: &[Tree], tail: bool) -> R<T> {
-        let exprs = args.iter().map(|a| self.expr(a, false)).collect::<R<Vec<_>>>()?;
+    fn direct(&mut self, h: &str, l: usize, arity: usize, args: &[Ref], tail: bool) -> R<T> {
+        let exprs = args.iter().map(|&a| self.expr(a, false)).collect::<R<Vec<_>>>()?;
         let (stmts, names) = self.anf(exprs);
         let self_params = self.cur().self_fn.as_ref().filter(|(n, p)| tail && n == h && p.len() == args.len()).map(|(_, p)| p.clone());
         if let Some(params) = self_params {
@@ -178,10 +183,10 @@ impl Emit<'_> {
         Ok(block(stmts, tried(call(&[&fn_name(l)], fixed))))
     }
 
-    pub fn primitive(&mut self, h: &str, f: &str, args: &[Tree]) -> R<T> {
+    pub fn primitive(&mut self, h: &str, f: &str, args: &[Ref]) -> R<T> {
         let mut exprs = Vec::new();
-        for (i, a) in args.iter().enumerate() {
-            let op = string_literal(a).filter(|_| h == EMIT && i == 1).and_then(|n| NAMES.iter().position(|x| x.as_bytes() == n));
+        for (i, &a) in args.iter().enumerate() {
+            let op = self.string_literal(a).filter(|_| h == EMIT && i == 1).and_then(|n| NAMES.iter().position(|x| x.as_bytes() == n));
             exprs.push(match op {
                 Some(code) => call(&["Value", "int"], [t().int(code as i64)]),
                 None => self.expr(a, false)?,
@@ -192,16 +197,16 @@ impl Emit<'_> {
     }
 
     /// `(send obj "name" args...)`: `obj.name(obj, args...)`.
-    pub fn send(&mut self, obj: &Tree, name: &Tree, args: &[Tree], all: bool) -> R<T> {
+    pub fn send(&mut self, obj: Ref, name: Ref, args: &[Ref], all: bool) -> R<T> {
         let o = self.expr(obj, false)?;
-        let key = match string_literal(name) {
+        let key = match self.string_literal(name) {
             Some(s) => self.string(s),
             None => self.expr(name, false)?,
         };
         let (s1, n1) = self.anf(vec![o, key]);
         let method = tried(rt("get", [n1[0].clone(), n1[1].clone()]));
         let mut exprs = vec![method, n1[0].clone()];
-        for a in args {
+        for &a in args {
             exprs.push(self.expr(a, false)?);
         }
         let (s2, mut names) = self.anf(exprs);
