@@ -146,3 +146,23 @@ class FirstTouchTests(unittest.TestCase):
         for label, mask in masks.items():
             self.assertEqual(sum(bits for cases, bits in groups.items()
                                  if label in cases.split("+")), mask)
+
+    def test_symbol_footprint_counts_distinct_bytes_by_symbol(self):
+        # Two traces share bytes within a symbol, retain disjoint bytes there,
+        # and touch bytes on either side of both a symbol and page boundary.
+        traces = {
+            "a": {("r-xp", 0): 0b11110, ("r-xp", 1): 0b111},
+            "b": {("r-xp", 0): 0b11100, ("r-xp", 1): 0b110},
+        }
+        names = {0: "alpha", 1: "alpha", 2: "alpha", 3: "alpha",
+                 4: "beta", PAGE: "?", PAGE + 1: "gamma", PAGE + 2: "gamma"}
+        lookup = lambda address: names.get(address, "?")
+        result = RSS["symbol_footprint"](traces, lookup)
+        self.assertEqual(result["r-xp", "a+b", "alpha"], 2)
+        self.assertEqual(result["r-xp", "a", "alpha"], 1)
+        self.assertEqual(result["r-xp", "a+b", "beta"], 1)
+        self.assertEqual(result["r-xp", "a", "?"], 1)
+        self.assertEqual(result["r-xp", "a+b", "gamma"], 2)
+        groups = RSS["footprint_groups"](traces)
+        self.assertEqual(sum(result.values()), sum(n for (mode, unit, _), n in groups.items()
+                                                    if mode == "r-xp" and unit == 1))
