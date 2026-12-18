@@ -104,6 +104,8 @@ pub struct Machine {
     pub library_code: Option<crate::residual::seed::Library>,
     /// The partial evaluator's compiled program, when the machine was booted from an image that holds it.
     pub pe_form: Option<crate::residual::seed::ProgramCode>,
+    /// What the runs of this machine leave to the process (`pipeline::Teardown`).
+    pub teardown: crate::pipeline::Teardown,
 }
 
 impl Machine {

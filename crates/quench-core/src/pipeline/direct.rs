@@ -6,7 +6,7 @@
 
 use rustc_hash::FxHashSet;
 
-use super::{execute, pe_words};
+use super::{Printed, execute, pe_words};
 use crate::eval::EXPAND_BUDGET;
 use crate::heap::Heap;
 use crate::kernel::Machine;
@@ -25,7 +25,7 @@ pub(super) fn run(m: &mut Machine, term: T, clock: &Phases) -> Result<T, String>
     let register = residual::register_default(false);
     let program = residual::compile_program_seeded(&m.store, &mut heap, code, false, Leaves::Inline, register, None)?;
     clock.mark("print", m.store.live());
-    execute(m, heap, &program, code, clock)
+    execute(m, Printed { heap, program, code }, clock)
 }
 
 /// The residual program of `term`: the DSL closures it reaches are definitions, and `term` runs

@@ -54,6 +54,7 @@ pub fn specialize(m: &mut Machine, e: T, installs: T, library: T, clock: &Phases
         export(m, &st.heap);
         clock.mark("spec.export", m.store.live());
     }
+    m.teardown.end((program, st));
     Ok(code)
 }
 
