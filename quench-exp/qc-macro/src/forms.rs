@@ -129,6 +129,8 @@ impl<'f> Emit<'f> {
             ("and", operands) => self.logic(true, operands)?,
             ("or", operands) => self.logic(false, operands)?,
             ("do", forms) => self.body(forms, tail)?,
+            // Native code reports no source lines: `(at line e)` is `e`.
+            ("at", &[line, e]) if matches!(self.src.atom(line), Atom::Int(_)) => self.expr_in(e, tail, all)?,
             ("set!", &[name, v]) => self.set(self.sym(name)?, v)?,
             ("while", &[c, ref body @ ..]) => self.while_(c, body)?,
             ("for", &[header, ref body @ ..]) => self.for_(self.list(header)?, body)?,
@@ -165,6 +167,9 @@ impl<'f> Emit<'f> {
             Some((params, body)) => {
                 let fixed = self.facts.functions.get(name).is_some_and(|&(l, _)| l == self.next_lambda());
                 let l = self.function(fixed.then_some(name), params, body)?;
+                if self.native_names.iter().any(|n| n == name) {
+                    self.natives.push((name.to_string(), l));
+                }
                 self.closure(l)?
             }
             None => self.expr(rest[0], false)?,
@@ -272,7 +277,7 @@ impl<'f> Emit<'f> {
         exprs.resize(ITERATOR, value("NIL"));
         let (stmts, n) = self.anf(exprs);
         let it = self.fresh("it");
-        let new = crate::tokens::call(&["rt", "ForIn", "new"], n.into_iter().chain([t().usize(names.len())]));
+        let new = t().path(&["rt", "ForIn"]).p("::").p("<").usize(names.len()).p(">").p("::").id("new").paren(t().commas(n));
         let before = stmts.add(crate::tokens::let_mut(&it, new));
         let xs = self.fresh("xs");
         let step = tried(t().id(&it).p(".").id("step").paren(ident("vm")));

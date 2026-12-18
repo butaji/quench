@@ -73,10 +73,9 @@ pub struct Emit<'f> {
     pub items: Vec<T>,
     /// The inline-cache sites of constant-key field accesses so far.
     pub sites: usize,
-    /// The most parameters of any function: what a call from the VM passes at most.
-    pub max_arity: usize,
-    /// Whether some function takes varargs: then a call from the VM passes every argument.
-    pub has_vararg: bool,
+    /// The names of the program's `defnative`s, and each one's function once emitted.
+    pub native_names: Vec<String>,
+    pub natives: Vec<(String, usize)>,
     next_binding: usize,
     next_lambda: usize,
     scopes: Vec<Scope>,
@@ -119,8 +118,8 @@ impl<'f> Emit<'f> {
             data: Vec::new(),
             items: Vec::new(),
             sites: 0,
-            max_arity: 0,
-            has_vararg: false,
+            native_names: Vec::new(),
+            natives: Vec::new(),
             next_binding: 0,
             next_lambda: 0,
             scopes: Vec::new(),
@@ -274,8 +273,6 @@ impl<'f> Emit<'f> {
         let (params, vararg) = params_of(self.src, params);
         let l = self.next_lambda;
         self.next_lambda += 1;
-        self.max_arity = self.max_arity.max(params.len());
-        self.has_vararg |= vararg;
         let mark = self.scope_mark();
         self.ctx.push(Ctx::new(Some(l), vararg));
         let mut prologue = t();

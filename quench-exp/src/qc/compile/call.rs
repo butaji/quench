@@ -52,7 +52,8 @@ impl<'h> Compiler<'h> {
             }
             None => Ok(false),
         })?;
-        self.finish_call(base, args.len() + 1, open, out)?;
+        let pc = self.finish_call(base, args.len() + 1, open, out)?;
+        self.note(pc, crate::proto::slot::CALLEE, head)?;
         self.restore(m);
         Ok(base)
     }
@@ -83,7 +84,9 @@ impl<'h> Compiler<'h> {
 
     /// The call of `base` with the `n` values above it (the callee's arguments; up to the top
     /// when `open`), for `out`.
-    fn finish_call(&mut self, base: u8, n: usize, open: bool, out: Out) -> R<()> {
+    /// Returns the call's pc.
+    fn finish_call(&mut self, base: u8, n: usize, open: bool, out: Out) -> R<usize> {
+        let pc = self.b().pc();
         let b = if open { ALL_RESULTS } else { u16::try_from(n).map_err(|_| "qc: too many arguments".to_string())? };
         match out {
             Out::Results(c) => self.emit(Op::Call, base, b, c, 0),
@@ -94,7 +97,7 @@ impl<'h> Compiler<'h> {
                 self.deliver(base, dst);
             }
         }
-        Ok(())
+        Ok(pc)
     }
 
     pub(super) fn send(&mut self, obj: Ref, name: Ref, args: &[Ref], dst: Dst) -> R<()> {
@@ -111,10 +114,12 @@ impl<'h> Compiler<'h> {
         let k = self.string_const(name)?;
         let site = self.b().site()?;
         self.emit(Op::SelfOp, base, o as u16, k, site);
+        self.note_operands(obj, None)?;
         self.restore(base + 1);
         self.temp()?;
         let open = self.operands(args, open, |_, _, _, _| Ok(false))?;
-        self.finish_call(base, args.len() + 2, open, out)?;
+        let pc = self.finish_call(base, args.len() + 2, open, out)?;
+        self.note_method(pc, name);
         self.restore(m);
         Ok(base)
     }

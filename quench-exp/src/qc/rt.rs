@@ -26,16 +26,12 @@ pub fn arg(a: &[Value], i: usize) -> Value {
     a.get(i).copied().unwrap_or(Value::NIL)
 }
 
-/// The arguments of a `__call`, every value after the callee, up to the `N` a callee can take
-/// (extra arguments are dropped, as a Lua function drops them): the array and their count.
+/// A native's arguments in place, not borrowing the VM: they stay put for the native's whole run
+/// (`Vm::args`) and generated code only reads them.
 #[inline(always)]
-pub fn call_args<const N: usize>(vm: &mut Vm, a: Args) -> ([Value; N], usize) {
-    let mut args = [Value::NIL; N];
-    let n = a.n.saturating_sub(1).min(N);
-    for (i, v) in args[..n].iter_mut().enumerate() {
-        *v = vm.arg(a, i + 1);
-    }
-    (args, n)
+pub fn stack_args<'a>(vm: &Vm, a: Args) -> &'a [Value] {
+    // SAFETY: the slots outlive the native's run, which is the reference's whole use.
+    unsafe { &*std::ptr::from_ref(vm.args(a)) }
 }
 
 fn error(vm: &mut Vm, msg: &str) -> Value {
@@ -248,38 +244,40 @@ pub fn closure_meta(vm: &mut Vm, call: NativeFn) -> R {
 /// first result.
 pub fn call_out(vm: &mut Vm, f: Value, args: &[Value]) -> R {
     let held = std::mem::replace(&mut vm.heap.threshold, usize::MAX);
-    let r = vm.call(f, args);
+    let r = vm.call_with(f, args, |out| out.first().copied().unwrap_or(Value::NIL));
     vm.heap.threshold = held;
-    Ok(r?.first().copied().unwrap_or(Value::NIL))
+    r
 }
 
 /// Lua 5.4's generic `for`: each step calls `f(s, ctl)`; a nil first result ends the loop, else
 /// it becomes the control and the results (padded with nil to `n`) bind the loop's names.
-pub struct ForIn {
+pub struct ForIn<const NAMES: usize> {
     f: Value,
     s: Value,
     ctl: Value,
-    n: usize,
 }
 
-impl ForIn {
-    pub fn new(f: Value, s: Value, ctl: Value, n: usize) -> ForIn {
-        ForIn { f, s, ctl, n }
+impl<const NAMES: usize> ForIn<NAMES> {
+    pub fn new(f: Value, s: Value, ctl: Value) -> ForIn<NAMES> {
+        ForIn { f, s, ctl }
     }
 
-    pub fn step(&mut self, vm: &mut Vm) -> Result<Option<Vec<Value>>, Value> {
+    /// The next step's `NAMES` names, read in place from the call's results.
+    pub fn step(&mut self, vm: &mut Vm) -> Result<Option<[Value; NAMES]>, Value> {
         let held = std::mem::replace(&mut vm.heap.threshold, usize::MAX);
-        let r = vm.call(self.f, &[self.s, self.ctl]);
+        let r = vm.call_with(self.f, &[self.s, self.ctl], |out| {
+            let mut xs = [Value::NIL; NAMES];
+            let n = out.len().min(NAMES);
+            xs[..n].copy_from_slice(&out[..n]);
+            xs
+        });
         vm.heap.threshold = held;
-        let mut r = r?;
-        match r.first() {
-            Some(v) if !v.is_nil() => {
-                self.ctl = *v;
-                r.resize(self.n, Value::NIL);
-                Ok(Some(r))
-            }
-            _ => Ok(None),
+        let xs = r?;
+        if xs[0].is_nil() {
+            return Ok(None);
         }
+        self.ctl = xs[0];
+        Ok(Some(xs))
     }
 }
 
@@ -448,26 +446,19 @@ pub fn ret(vm: &mut Vm, a: Args, r: &Results, first: Value) -> usize {
 /// A call into the VM whose results all count (a tail call or a consumer of all values).
 pub fn call_out_all(vm: &mut Vm, r: &Results, f: Value, args: &[Value]) -> R {
     let held = std::mem::replace(&mut vm.heap.threshold, usize::MAX);
-    let out = vm.call(f, args);
+    let out = vm.call_with(f, args, |out| match out {
+        [v] => {
+            one(r);
+            *v
+        }
+        _ => set(r, out),
+    });
     vm.heap.threshold = held;
-    let out = out?;
-    Ok(if out.len() == 1 {
-        one(r);
-        out[0]
-    } else {
-        set(r, &out)
-    })
+    out
 }
 
 /// A vararg function's varargs as the VM passes them: after its fixed parameters.
 #[inline(always)]
 pub fn varargs(a: &[Value], fixed: usize) -> &[Value] {
     a.get(fixed..).unwrap_or(&[])
-}
-
-/// The arguments of a `__call` to a vararg program: all of them.
-pub fn call_args_all(vm: &mut Vm, a: Args) -> (Vec<Value>, usize) {
-    let v: Vec<Value> = (1..a.n).map(|i| vm.arg(a, i)).collect();
-    let n = v.len();
-    (v, n)
 }

@@ -1,16 +1,41 @@
 //! The QuenchCode reader: source bytes to s-expression Blocks. Startup-critical, so Rust.
 //!
 //! Atoms: integers (`-12`, `0x1F`), floats (`1.5`, `2e3`), strings with escapes, symbols, `#t`,
-//! `#f` and `nil`. `'x` reads as `(quote x)`; `;` starts a comment to the end of the line.
+//! `#f` and `nil`. `'x` reads as `(quote x)`, `` `x `` as `(quasiquote x)`, `,x` as `(unquote x)`
+//! and `,@x` as `(unquote-splicing x)`; `;` starts a comment to the end of the line.
 //!
 //! Source reads as compiler input: a string literal reads as `(quote "s")` and `nil` as the symbol
 //! `nil`, so symbols are the only bare strings a compiler sees and no list has a hole. Quoted data
-//! (`(quote x)`, `'x`) reads as written: strings are strings and `nil` is nil.
+//! (`(quote x)`, `'x`) reads as written: strings are strings and `nil` is nil. A quasiquote's
+//! template reads as data too, its `unquote`s and `unquote-splicing`s as code again.
 
 use crate::block::{Blocks, Head, Ref};
 
 /// Bytes that end an atom.
-const DELIMITERS: &[u8] = b"()';\"";
+const DELIMITERS: &[u8] = b"()';\"`,";
+/// The prefixes that wrap the next form, longest first: their text and the form's head.
+const PREFIXES: &[(&[u8], Head)] = &[(b"'", Head::Quote), (b"`", Head::Quasiquote), (b",@", Head::UnquoteSplicing), (b",", Head::Unquote)];
+
+/// How the form being read reads: as code, as quoted data, or as a quasiquote's template (data
+/// whose unquotes are code).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Code,
+    Data,
+    Template,
+}
+
+impl Mode {
+    /// The mode of the operand of a form headed by `head`.
+    fn under(self, head: Ref) -> Mode {
+        match self {
+            Mode::Code if head == Ref::head(Head::Quote) => Mode::Data,
+            Mode::Code if head == Ref::head(Head::Quasiquote) => Mode::Template,
+            Mode::Template if head == Ref::head(Head::Unquote) || head == Ref::head(Head::UnquoteSplicing) => Mode::Code,
+            m => m,
+        }
+    }
+}
 const HEX_PREFIX: &[u8] = b"0x";
 
 pub struct Reader<'s, 'b> {
@@ -18,24 +43,23 @@ pub struct Reader<'s, 'b> {
     pos: usize,
     line: u32,
     b: &'b mut Blocks,
-    /// Whether the form being read is quoted data.
-    quoted: bool,
+    mode: Mode,
 }
 
 /// Reads every top-level form of `src` into `b`: the list of the forms.
 pub fn read_all(b: &mut Blocks, src: &[u8]) -> Result<Ref, String> {
-    read(b, src, false)
+    read(b, src, Mode::Code)
 }
 
 /// Reads `src`, the text of quoted data (as `Blocks::write` writes it), into `b`: the list of its
 /// forms.
 pub fn read_data(b: &mut Blocks, src: &[u8]) -> Result<Ref, String> {
-    read(b, src, true)
+    read(b, src, Mode::Data)
 }
 
-fn read(b: &mut Blocks, src: &[u8], quoted: bool) -> Result<Ref, String> {
+fn read(b: &mut Blocks, src: &[u8], mode: Mode) -> Result<Ref, String> {
     let base = b.base();
-    let mut r = Reader { src, pos: 0, line: 1, b, quoted };
+    let mut r = Reader { src, pos: 0, line: 1, b, mode };
     while r.skip_blank() {
         let f = r.form()?;
         r.b.push(f);
@@ -78,46 +102,46 @@ impl Reader<'_, '_> {
                 self.list()
             }
             Some(b')') => Err(self.error("unexpected ')'")),
-            Some(b'\'') => {
-                self.pos += 1;
+            Some(b'\'' | b'`' | b',') => {
+                let rest = &self.src[self.pos..];
+                let &(text, head) = PREFIXES.iter().find(|(p, _)| rest.starts_with(p)).ok_or_else(|| self.error("unknown prefix"))?;
+                self.pos += text.len();
                 if !self.skip_blank() {
-                    return Err(self.error("nothing after '"));
+                    return Err(self.error("nothing after a quote prefix"));
                 }
-                let datum = self.quoted_form()?;
-                Ok(self.b.node_of(&[Ref::head(Head::Quote), datum]))
+                let head = Ref::head(head);
+                let outer = self.mode;
+                self.mode = outer.under(head);
+                let operand = self.form();
+                self.mode = outer;
+                Ok(self.b.node_of(&[head, operand?]))
             }
             Some(b'"') => {
                 self.pos += 1;
                 let s = self.string()?;
-                Ok(if self.quoted { s } else { self.b.node_of(&[Ref::head(Head::Quote), s]) })
+                Ok(if self.mode == Mode::Code { self.b.node_of(&[Ref::head(Head::Quote), s]) } else { s })
             }
             _ => self.atom(),
         }
     }
 
-    /// A form read as quoted data.
-    fn quoted_form(&mut self) -> Result<Ref, String> {
-        let outer = std::mem::replace(&mut self.quoted, true);
-        let f = self.form();
-        self.quoted = outer;
-        f
-    }
-
     fn list(&mut self) -> Result<Ref, String> {
         let base = self.b.base();
-        let outer = self.quoted;
+        let outer = self.mode;
         loop {
             if !self.skip_blank() {
-                self.quoted = outer;
+                self.mode = outer;
                 return Err(self.error("unclosed '('"));
             }
             if self.peek() == Some(b')') {
                 self.pos += 1;
-                self.quoted = outer;
+                self.mode = outer;
                 return Ok(self.b.close(base));
             }
             let item = self.form()?;
-            self.quoted |= self.b.base() == base && item == Ref::head(Head::Quote);
+            if self.b.base() == base {
+                self.mode = outer.under(item);
+            }
             self.b.push(item);
         }
     }
@@ -167,7 +191,7 @@ impl Reader<'_, '_> {
         Ok(match text {
             "#t" => Ref::TRUE,
             "#f" => Ref::FALSE,
-            _ if self.quoted && text == Head::Nil.text() => Ref::NIL,
+            _ if self.mode != Mode::Code && text == Head::Nil.text() => Ref::NIL,
             _ => number(self.b, text).unwrap_or_else(|| self.b.symbol(text.as_bytes())),
         })
     }

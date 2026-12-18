@@ -11,6 +11,7 @@ mod call;
 mod forms;
 mod goto;
 mod loops;
+mod notes;
 mod values;
 mod operators;
 
@@ -70,13 +71,24 @@ pub struct Compiler<'h> {
     /// The store the source was read into; quoted data are its nodes.
     src: &'h Blocks,
     funcs: Vec<Func>,
+    /// The chunk's display name, every function's `Proto::source`.
+    source: String,
+    /// Whether the chunk describes a source (`notes.rs`).
+    debug: bool,
 }
 
-/// Compiles a chunk: a vararg function of no parameters whose body is the list `forms` of `src`,
-/// returning the last.
-pub fn compile_chunk(heap: &mut dyn Heap, src: &Blocks, forms: Ref, name: &str) -> R<Proto> {
-    let forms = src.list(forms).ok_or("qc: a chunk is a list of forms")?;
-    Compiler { heap, src, funcs: Vec::new() }.function(name, &[], true, forms)
+/// Compiles a chunk: a vararg function of no parameters whose body is the list `forms` of `src`
+/// (expanded first, into `src`), returning the last. `name` is also its display name, the prefix
+/// of messages from its code.
+pub fn compile_chunk(heap: &mut dyn Heap, src: &mut Blocks, forms: Ref, name: &str) -> R<Proto> {
+    let forms = src.list(forms).ok_or("qc: a chunk is a list of forms")?.to_vec();
+    let forms = crate::qc::expand::expand_all(src, &forms)?;
+    let forms = src.node_of(&forms);
+    let src: &Blocks = src;
+    let forms = src.list(forms).unwrap_or_default();
+    let debug = notes::has_lines(src, forms);
+    let source = if debug { name.into() } else { String::new() };
+    Compiler { heap, src, funcs: Vec::new(), source, debug }.function(name, &[], true, forms)
 }
 
 /// The symbol `nil`: the source form of nil.
@@ -137,7 +149,9 @@ impl<'h> Compiler<'h> {
         }
         self.body(body, Dst::Tail)?;
         self.check_gotos()?;
-        Ok(self.funcs.pop().expect("pushed above").b.finish())
+        let mut b = self.funcs.pop().expect("pushed above").b;
+        b.proto.source.clone_from(&self.source);
+        Ok(b.finish())
     }
 
     fn temp(&mut self) -> R<u8> {

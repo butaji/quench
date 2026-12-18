@@ -67,7 +67,7 @@ impl<'h> Compiler<'h> {
         let b = self.operand(x)?;
         self.restore(m);
         self.emit(op, r, b as u16, 0, 0);
-        Ok(())
+        self.note_operands(x, None)
     }
 
     fn binary(&mut self, op: Op, l: Ref, rr: Ref, r: u8) -> R<()> {
@@ -75,7 +75,7 @@ impl<'h> Compiler<'h> {
         let (op, b, c) = self.binary_operands(op, l, rr)?;
         self.restore(m);
         self.emit(op, r, b, c, 0);
-        Ok(())
+        self.note_operands(l, Some(rr))
     }
 
     /// The op and its b and c for `(op l rr)`: an immediate or constant form when one applies.
@@ -112,6 +112,7 @@ impl<'h> Compiler<'h> {
             let kr = self.operand(k)?;
             self.emit(Op::GetIndex, r, tb, kr as u16, 0);
         }
+        self.note_operands(t, None)?;
         self.restore(m);
         Ok(())
     }
@@ -132,6 +133,7 @@ impl<'h> Compiler<'h> {
             let vr = self.operand(v)?;
             self.emit(Op::SetIndex, tb, kr as u16, vr as u16, 0);
         }
+        self.note_operands(t, None)?;
         self.restore(m);
         Ok(())
     }

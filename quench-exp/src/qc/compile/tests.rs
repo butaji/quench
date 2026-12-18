@@ -7,7 +7,7 @@ use crate::qc::reader::read_all;
 fn listing(src: &str) -> String {
     let (mut heap, mut b) = (ImageHeap::default(), Blocks::default());
     let forms = read_all(&mut b, src.as_bytes()).unwrap();
-    let p = compile_chunk(&mut heap, &b, forms, "main").unwrap();
+    let p = compile_chunk(&mut heap, &mut b, forms, "main").unwrap();
     disasm(&mut heap, &b, &p)
 }
 

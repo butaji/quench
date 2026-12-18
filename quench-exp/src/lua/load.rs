@@ -32,11 +32,17 @@ pub fn load(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Value, Value> {
 /// Parses `src` into the VM's Block store and runs the compiler on the tree: the compiler's
 /// results. The tree lives only until the caller truncates the store.
 fn compile(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Vec<Value>, Value> {
-    let tree = super::parse(&mut vm.blocks, src, chunkname).map_err(|e| vm.string(e.as_bytes()))?;
-    vm.adopt_syms();
+    let tree = source(vm, src, chunkname).map_err(|e| vm.string(e.as_bytes()))?;
     let name = vm.string(chunkname.as_bytes());
-    let (compile, tree) = (vm.get_global(COMPILE), vm.block_value(tree));
+    let compile = vm.get_global(COMPILE);
     vm.call(compile, &[tree, name])
+}
+
+/// Lua source parsed into the VM's Block store: the chunk's tree as a value.
+pub fn source(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Value, String> {
+    let tree = super::parse(&mut vm.blocks, src, chunkname)?;
+    vm.adopt_syms();
+    Ok(vm.block_value(tree))
 }
 
 /// `luaO_chunkid`'s budget for a chunk's display name (LUA_IDSIZE, its terminator included).

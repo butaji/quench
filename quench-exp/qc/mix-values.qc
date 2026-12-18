@@ -1,0 +1,43 @@
+; mix-values.qc: QuenchCode's multiple values in the specializer (part of mix-spec.qc's program):
+; a let-values, a forin, a function's varargs and a return of several values are residual as
+; themselves, their variables fresh residual variables.
+
+; ("VA" slot body): the varargs of the function being specialized, read where (va-all va) is.
+; ("VAREF" slot): (...).
+; ("THROWS" slot args...): a return of all the values; the escape is the function's own.
+(define (sd-values e t env st)
+  (cond ((= t "VA") (put! env (get e 2) (list "va" (get st "fnd"))) (sx (get e 3) env st))
+        ((= t "VAREF") (va-ref (get env (get e 2)) st))
+        ((= t "THROWS") (return-all e env st))
+        ((= t "LETV") (list "let-values" (list (fresh-all (get e 2) env st) (sx (get e 3) env st))
+                            (sx (get e 4) env st)))
+        ((= t "FORIN") (sd-forin e env st))
+        (else (fail (.. "mix: not a dynamic node: " t)))))
+
+(define (va-ref va st)
+  (if (not (= (get va 2) (get st "fnd"))) (fail "mix: varargs read across a function"))
+  (list "..."))
+
+(define (return-all e env st)
+  (let ((k (get env (get e 2))))
+    (if (not (and (= (get k 1) "ret") (= (get k 2) (get st "fnd")))) (fail "mix: a return of values crosses a function"))
+    (if (= (len e) 2) (list "return") (prepend "return*" (sx-list e 3 env st)))))
+
+; A fresh residual variable for each slot.
+(define (fresh-all slots env st)
+  (let ((vs (table)) (i 1))
+    (while (<= i (len slots))
+      (let ((v (fresh st #f)))
+        (push vs v)
+        (put! env (get slots i) v))
+      (set! i (+ i 1)))
+    vs))
+
+; ("FORIN" slots f s ctl body): a loop, so a break in the body leaves it.
+(define (sd-forin e env st)
+  (let ((triple (list (sx (get e 3) env st) (sx (get e 4) env st) (sx (get e 5) env st)))
+        (vs (fresh-all (get e 2) env st)) (wd (get st "wd")))
+    (put! st "wd" (+ wd 1))
+    (let ((body (sx (get e 6) env st)))
+      (put! st "wd" wd)
+      (list "forin" vs triple body))))

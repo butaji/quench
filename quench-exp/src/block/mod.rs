@@ -46,7 +46,7 @@ pub enum Kind {
 
 const KINDS: [Kind; 7] = [Kind::Node, Kind::Int, Kind::Sym, Kind::Str, Kind::Float, Kind::Wide, Kind::Const];
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(transparent)]
 pub struct Ref(pub u32);
 

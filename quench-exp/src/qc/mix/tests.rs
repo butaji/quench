@@ -35,7 +35,8 @@ fn power_unfolds_to_straight_line_code() {
     assert_eq!(run(&mut vm, f, &[Value::int(5)]), "125");
 }
 
-const QC_INTERP: &str = include_str!("../../../qc/qc-interp.qc");
+const QC_INTERP: &str =
+    concat!(include_str!("../../../qc/interp-core.qc"), include_str!("../../../qc/qc-interp.qc"));
 
 /// Guest programs for qc-interp, with their values.
 const QC_PROGRAMS: &[(&str, &str)] = &[
@@ -188,4 +189,54 @@ fn residuals_are_blocks_mix_takes_again() {
         let (text2, f) = specialize(&mut vm, qc, &text1, "t%1", &[], &[]);
         assert_eq!(run(&mut vm, f, &[]), want, "{text2}");
     }
+}
+
+/// Stable facts: a constant, a method's implementation and a field's slot in a shape, set before
+/// specializing.
+const STABLE_FACTS: &str = "(define PI 3)
+(define (dog-speak o) (.. \"woof \" o))
+(define (cat-speak o) (.. \"meow \" o))
+(define Animal (table)) (put! Animal \"speak\" \"dog-speak\")
+(define Point (table)) (put! Point \"x\" 1) (put! Point \"y\" 2)";
+
+/// T7, invalidation: a residual folds stable facts under a dependency; changing a fact after
+/// specializing on it reverts its dependents to their generic versions, so behaviour stays exact.
+#[test]
+fn stable_facts_fold_and_invalidate() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    load_source(&mut vm, STABLE_FACTS, "facts").unwrap();
+    let cases: &[(&str, &str, &str, &str, &str, &str)] = &[
+        ("area", "(define (area r) (* (stable \"PI\") (* r r)))", "(* 3 (* %1 %1))", "12",
+         "(stable-set! \"PI\" 4)", "16"),
+        ("speak", "(define (speak o) ((global-get (stable-field \"Animal\" \"speak\")) o))", "(dog-speak %1)",
+         "woof 2", "(stable-put! \"Animal\" \"speak\" \"cat-speak\")", "meow 2"),
+        ("px", "(define (px p) (get p (stable-field \"Point\" \"x\")))", "(get %1 1)", "2",
+         "(stable-put! \"Point\" \"x\" 2)", "3"),
+    ];
+    let point = data(&mut vm, "2 3").unwrap();
+    vm.registry.push(point);
+    for &(entry, src, folded, before, change, after) in cases {
+        let (text, f) = specialize(&mut vm, qc, src, entry, &[true], &[]);
+        assert!(text.contains(folded) && text.contains("depend!"), "{text}");
+        let arg = if entry == "px" { point } else { Value::int(2) };
+        assert_eq!(run(&mut vm, f, &[arg]), before, "{text}");
+        load_source(&mut vm, change, "change").unwrap();
+        let reverted = vm.get_global("t%1");
+        assert_eq!(run(&mut vm, reverted, &[arg]), after, "{text}");
+    }
+}
+
+/// T8, guard once: a kind test on a variable is a fact for the region it dominates, so each
+/// dynamic fact is checked at most once there, and the refuted test folds away too.
+#[test]
+fn a_guard_is_proved_once_per_region() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let src = "(define (as-int x) (if (= (kind x) \"int\") x 0))
+               (define (f x) (if (= (kind x) \"int\") (+ (as-int x) (as-int x)) (if (= (kind x) \"int\") 1 2)))";
+    let (text, f) = specialize(&mut vm, qc, src, "f", &[true], &[]);
+    assert_eq!(text.matches("(kind %1)").count(), 1, "{text}");
+    assert_eq!(text, "(define (t%1 %1) (if (= (kind %1) \"int\") (+ %1 %1) 2))\nt%1\n");
+    assert_eq!(run(&mut vm, f, &[Value::int(5)]), "10");
+    let s = vm.string(b"s");
+    assert_eq!(run(&mut vm, f, &[s]), "2");
 }

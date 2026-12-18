@@ -181,7 +181,7 @@ mod tests {
         let src = b"(define (f x) (.. x \"s\")) (define d '(1 (2.5 \"q\") sym #t)) (define big 9007199254740993) (f 1.25)";
         let (mut heap, mut b) = (ImageHeap::default(), Blocks::default());
         let forms = read_all(&mut b, src).unwrap();
-        let p = compile_chunk(&mut heap, &b, forms, "main").unwrap();
+        let p = compile_chunk(&mut heap, &mut b, forms, "main").unwrap();
         let image = write(&mut heap, &b, &p);
         let (mut fresh, mut fresh_b) = (ImageHeap::default(), Blocks::default());
         let back = read(&mut fresh, &mut fresh_b, &image).unwrap();

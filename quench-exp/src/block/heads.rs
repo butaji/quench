@@ -1,6 +1,8 @@
 //! The heads the front ends name: the store interns them first, in this order, so a `Head` is its
 //! own symbol id and a front end builds a node without hashing its head.
 
+use super::{Kind, Ref};
+
 macro_rules! heads {
     ($($id:ident = $s:literal),* $(,)?) => {
         /// A predeclared head: the symbol of its text.
@@ -9,9 +11,18 @@ macro_rules! heads {
         pub enum Head { $($id),* }
         /// The text of each `Head`, in declaration order.
         pub const HEAD_TEXT: &[&str] = &[$($s),*];
+        /// Every `Head`, in declaration order: indexed by symbol id.
+        const HEADS: &[Head] = &[$(Head::$id),*];
         impl Head {
             pub const fn text(self) -> &'static str {
                 HEAD_TEXT[self as usize]
+            }
+            /// The head symbol `r` is, if it is one.
+            pub fn of(r: Ref) -> Option<Head> {
+                if r.kind() != Kind::Sym {
+                    return None;
+                }
+                HEADS.get(r.payload() as usize).copied()
             }
         }
     };
@@ -32,5 +43,11 @@ heads! {
     Concat = "..", Eq = "==", Ne = "~=", Lt = "<", Le = "<=", Gt = ">", Ge = ">=", BAnd = "&",
     BOr = "|", BXor = "~", Shl = "<<", Shr = ">>",
     // QuenchCode.
-    Quote = "quote",
+    Quote = "quote", Quasiquote = "quasiquote", Unquote = "unquote", UnquoteSplicing = "unquote-splicing",
+    Define = "define", Fn = "fn", Let = "let", LetValues = "let-values", For = "for", Cond = "cond",
+    Else = "else", Get = "get", Put = "put!", Set = "set!", Kind = "kind", Same = "=",
+    Wildcard = "_", Ellipsis = "...",
+    // QuenchCode's derived forms (see `qc::expand`).
+    Defmacro = "defmacro", Defnative = "defnative", Record = "record", Module = "module",
+    Match = "match", Edge = "edge",
 }

@@ -40,6 +40,9 @@ impl<'h> Compiler<'h> {
     /// Whether `e` is multi-valued: `(...)`, a call or a `send`, not a special form or operator.
     pub(super) fn multi(&self, e: Ref) -> bool {
         let Some(items) = self.src.list(e) else { return false };
+        if let Some((_, inner)) = self.at_form(e) {
+            return self.multi(inner);
+        }
         match items.first().map(|&h| self.src.sym(h)) {
             Some(Some(s)) if s == VARARGS || s == "send" || s == "call*" => true,
             Some(Some(s)) if !self.is_bound(s) => !super::forms::is_special(s) && !super::operators::is_operator(s),
@@ -50,6 +53,9 @@ impl<'h> Compiler<'h> {
 
     /// The multi-valued `e`'s values from a fresh base register (`c` as `Call`'s): the base.
     pub(super) fn results(&mut self, e: Ref, c: u16) -> R<u8> {
+        if let Some((line, inner)) = self.at_form(e) {
+            return self.at_line(line, |c2| c2.results(inner, c));
+        }
         let items = self.list(e)?;
         let head = items.first().and_then(|&h| self.src.sym(h)).filter(|s| !self.is_bound(s) || *s == VARARGS);
         match (head, items) {
