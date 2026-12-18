@@ -262,7 +262,7 @@ impl Emit<'_> {
         exprs.resize(3, value("NIL"));
         let (stmts, n) = self.anf(exprs);
         let it = self.fresh("it");
-        let new = crate::tokens::call(&["rt", "ForIn", "new"], n.into_iter().chain([t().usize(names.len())]));
+        let new = t().path(&["rt", "ForIn"]).p("::").p("<").usize(names.len()).p(">").p("::").id("new").paren(t().commas(n));
         let before = stmts.add(crate::tokens::let_mut(&it, new));
         let xs = self.fresh("xs");
         let step = tried(t().id(&it).p(".").id("step").paren(ident("vm")));

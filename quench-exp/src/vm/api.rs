@@ -32,6 +32,11 @@ impl Vm {
 
     /// Calls `f` with `args`: its results, or the error value.
     pub fn call(&mut self, f: Value, args: &[Value]) -> Result<Vec<Value>, Value> {
+        self.call_with(f, args, <[Value]>::to_vec)
+    }
+
+    /// Calls `f` and hands its results, read in place on the stack, to `take`.
+    pub fn call_with<T>(&mut self, f: Value, args: &[Value], take: impl FnOnce(&[Value]) -> T) -> Result<T, Value> {
         let func = self.scratch();
         // SAFETY: the free area is above every live frame; the write is checked against the end.
         unsafe {
@@ -42,7 +47,7 @@ impl Vm {
             std::ptr::copy_nonoverlapping(args.as_ptr(), func.add(1), args.len());
             self.note_written(func.add(args.len() + 1));
             let n = self.call_at(self.index_of(func), args.len())?;
-            Ok(std::slice::from_raw_parts(func, n).to_vec())
+            Ok(take(std::slice::from_raw_parts(func, n)))
         }
     }
 
