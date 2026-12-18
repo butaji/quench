@@ -48,6 +48,7 @@
       (or c t f))))
 
 (define (an-let e fi dl)
+  (if (written? fi (get e 2)) (force (get e 3) fi))
   (let ((i (an (get e 3) fi dl)))
     (raise fi (get e 2) i)
     (put! (get fi "dlv") (get e 2) dl)
@@ -55,6 +56,7 @@
       (or i b (dyn? fi (get e 2))))))
 
 (define (an-set e fi dl)
+  (if (written? fi (get e 2)) (force (get e 3) fi))
   (let ((x (an (get e 3) fi dl)) (slot (get e 2)))
     (put! (get fi "assigned") slot #t)
     (raise fi slot (or x (> dl (or (get (get fi "dlv") slot) 0))))
@@ -68,17 +70,32 @@
   (let ((a (an (get e 2) fi dl)))
     (or (an (get e 3) fi (level dl a)) a)))
 
-; (table) makes a table to write, so it is dynamic. put! writes its table, so the table is dynamic: the variable holding it, or the static value
-; it was read from.
+; A table something writes (put!) is dynamic: (table) always, a (list ...) that is written, the
+; variable holding one (and so what it is bound or set to, or passed as) and the value it was
+; read from. (A static table a function returns and its caller writes fails as residual.)
+(define NFORCED nil)
+
+(define (mark t k)
+  (if (not (get t k))
+      (do (put! t k #t)
+          (set! CHANGED #t))))
+
 (define (force e fi)
-  (cond ((= (get e 1) "var") (raise fi (get e 2) #t))
-        ((and (= (get e 1) "prim") (= (get e 2) "get")) (force (get e 3) fi))))
+  (let ((t (get e 1)))
+    (cond ((= t "var") (raise fi (get e 2) #t) (mark (get fi "written") (get e 2)))
+          ((and (= t "prim") (= (get e 2) "get")) (force (get e 3) fi))
+          ((and (= t "prim") (= (get e 2) "list")) (mark NFORCED e))
+          ((= t "if") (force (get e 3) fi) (force (get e 4) fi))
+          ((or (= t "let") (= t "cell") (= t "steal")) (force (get e 4) fi))
+          ((= t "do") (force (get e (len e)) fi)))))
+
+(define (written? fi slot) (get (get fi "written") slot))
 
 (define (an-prim e fi dl)
   (let ((d (an-from e 3 fi dl)))
     (cond ((= (get e 2) "put!") (force (get e 3) fi) #t)
           ((= (get e 2) "table") #t)
-          (else d))))
+          (else (or d (get NFORCED e) #f)))))
 
 (define (an-fn e fi dl)
   (let ((slots (get e 2)) (i 1))
@@ -109,6 +126,7 @@
   (let ((g (get FNS (get e 2))) (i 3))
     (if (not (= (- (len e) 2) (get g "nparams"))) (bta-error (.. "wrong argument count to " (get e 2))))
     (while (<= i (len e))
+      (if (written? g (- i 2)) (force (get e i) fi))
       (raise g (- i 2) (an (get e i) fi dl))
       (set! i (+ i 1)))
     (let ((memo (and (> dl 0) (same-scc? fi g) (not (get STRUCT (get g "name"))))))
@@ -308,6 +326,7 @@
   (if (not (get FNS entry)) (bta-error (.. "no function " entry)))
   (set! NBT (table))
   (set! MEMO (table))
+  (set! NFORCED (table))
   (set! MEMO-TARGETS (table))
   (let ((names (reachable entry)) (fi (get FNS entry)) (i 1))
     (purity names)

@@ -79,7 +79,7 @@
   (let ((k (kind v)))
     (cond ((= k "string") (list "quote" v))
           ((= k "nil") "nil")
-          ((= k "table") (fail "mix: a static table cannot be residual"))
+          ((= k "table") (fail (.. "mix: a static table cannot be residual: " (describe v))))
           ((= k "function") (fail "mix: a static function cannot be residual"))
           (else v))))
 
@@ -90,6 +90,10 @@
     (cond ((= k "string") (or pure (not (get (get st "mut") c))))
           ((= k "table") (= (get c 1) "quote"))
           (else #t))))
+
+(define (describe t)
+  (let ((x (get t 1)))
+    (if (or (= (kind x) "string") (= (kind x) "int")) (.. "(" x " ...)") (kind x))))
 
 (define (head c) (if (and (= (kind c) "string") (get RESERVED c)) (list "do" c) c))
 
@@ -226,8 +230,11 @@
 
 ; ---- residual code ----
 
-; Residual code for any node: a static node's value lifted.
-(define (sx e env st) (if (static? e) (lift (sv e env st)) (sd e env st)))
+; Residual code for any node: a static node's value lifted; a static global stays a global.
+(define (sx e env st)
+  (cond ((not (static? e)) (sd e env st))
+        ((= (get e 1) "G") (get e 2))
+        (else (lift (sv e env st)))))
 
 (define (sx-list e i env st)
   (let ((out (table)))

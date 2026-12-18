@@ -68,3 +68,58 @@ fn first_projection_of_qc_interp_is_the_program() {
         assert_eq!(guest(&residual.protos[0]), guest(&direct), "{src}\n{text}");
     }
 }
+
+fn bools(vm: &mut Vm, flags: &[bool]) -> Value {
+    let v: Vec<Value> = flags.iter().map(|&d| if d { Value::TRUE } else { Value::FALSE }).collect();
+    list(vm, &v)
+}
+
+/// The two-level program of `src` for `entry` and `division`, rooted.
+fn annotate(vm: &mut Vm, src: &str, entry: &str, division: &[bool]) -> Value {
+    let prog = data(vm, src).unwrap();
+    let entry = vm.string(entry.as_bytes());
+    let division = bools(vm, division);
+    let ann = call(vm, "bta", &[prog, entry, division]).unwrap();
+    vm.registry.push(ann);
+    ann
+}
+
+/// Residual program data compiled and run: the entry function it returns.
+fn load_residual(vm: &mut Vm, qc: Value, residual: Value) -> Value {
+    let text = text(vm, residual);
+    let proto = compile_data(vm, qc, residual, "residual").unwrap_or_else(|e| panic!("{e}\n{text}"));
+    let f = boot::run(vm, proto).unwrap_or_else(|e| panic!("{e}\n{text}"))[0];
+    vm.registry.push(f);
+    f
+}
+
+/// The second projection: mix specialized to qc-interp is a QuenchCode compiler, and what it
+/// compiles is what the first projection gives.
+#[test]
+fn second_projection_of_qc_interp_is_a_compiler() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    load_source(&mut vm, QC_INTERP, "qc-interp").unwrap();
+    let ann = annotate(&mut vm, QC_INTERP, "qi-run", &[false]);
+    let spec = data(&mut vm, SPEC).unwrap();
+    let entry = vm.string(b"specialize");
+    let division = bools(&mut vm, &[false, true, true]);
+    let svals = list(&mut vm, &[ann]);
+    let prefix = vm.string(b"qcc");
+    let compiler = call(&mut vm, "mix", &[spec, entry, division, svals, prefix]).unwrap();
+    vm.registry.push(compiler);
+    let ctext = text(&mut vm, compiler);
+    eprintln!("compiler: {} lines, {} bytes", ctext.lines().count(), ctext.len());
+    std::fs::write("/tmp/claude-0/qcc.qc", &ctext).ok();
+    let compile = load_residual(&mut vm, qc, compiler);
+    for &(src, want) in QC_PROGRAMS {
+        let prog = data(&mut vm, src).unwrap();
+        let svals = list(&mut vm, &[prog]);
+        let prefix = vm.string(b"t");
+        let residual = vm.call(compile, &[svals, prefix]).unwrap_or_else(|e| panic!("{}", shown(&mut vm, e)))[0];
+        vm.registry.push(residual);
+        let (p1, _) = specialize(&mut vm, qc, QC_INTERP, "qi-run", &[false], &[prog]);
+        assert_eq!(text(&mut vm, residual), p1, "{src}");
+        let f = load_residual(&mut vm, qc, residual);
+        assert_eq!(run(&mut vm, f, &[]), want, "{src}");
+    }
+}
