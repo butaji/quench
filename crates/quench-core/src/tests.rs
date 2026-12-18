@@ -123,7 +123,9 @@ fn byte_strings_and_output() {
 #[test]
 fn primitives_describe_themselves() {
     assert_eq!(eval_str("(prim-info '+)"), "(+ 2 pure num)");
+    assert_eq!(eval_str("(len (prim-cost '+))"), "6");
     assert_eq!(eval_str("(prim-info 'store!)"), "(store! 3 write any)");
+    assert_eq!(eval_str("(len (prim-cost 'store!))"), "6");
 }
 
 #[test]

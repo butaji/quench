@@ -67,7 +67,7 @@ fn run() -> ExitCode {
         Some((flag, rest)) if flag == why::WHY_FLAG => match why::parse(rest) {
             Ok((mode, rest)) => {
                 why::enable(mode);
-                (Action::Run(Some(mode)), rest)
+                (if mode.runs() { Action::Run(Some(mode)) } else { Action::Check }, rest)
             }
             Err(message) => {
                 eprintln!("quench-lua-core: {message}");

@@ -6,6 +6,8 @@
 //!   it, and reports startup times, residual size and the cost of its loops.
 //! * `quench-qc --test [NAME]` runs the DSL test modules (`dsl/tests/*.qc`, listed in
 //!   `dsl/modules.txt`), or only NAME, and reports each module's time.
+//! * `quench-qc --calibrate [--declared] OUT.rs` measures each kernel row's price under callgrind and
+//!   writes the generated table (`kernel/prim_costs.rs`); `--declared` writes the declared prices.
 //!
 //! With `QUENCH_DEV=qc-live` the DSL (`dsl/*.qc`) is read from disk at start, so edits to the
 //! interpreter, PE, rules and Lua semantics run without a Rust rebuild. Reports:
@@ -14,9 +16,14 @@
 use std::io::Write;
 use std::process::ExitCode;
 
+use quench_core::calibrate;
+use quench_core::calibrate::alloc::Counting;
 use quench_core::qc::{self, Mode};
 use quench_core::trace::Phases;
 use quench_core::{dsl, read};
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
 
 const EXIT_FAILURE: u8 = 1;
 const EXIT_USAGE: u8 = 2;
@@ -26,6 +33,9 @@ fn main() -> ExitCode {
     let outcome = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["--test"] => run_tests(None),
         ["--test", name] => run_tests(Some(name)),
+        ["--calibrate", out] => calibrate_to(out, false),
+        ["--calibrate", "--declared", out] => calibrate_to(out, true),
+        ["--calibrate-probe", name, size, calls] => probe(name, size, calls),
         ["--eval", file] => run_file(file, Mode::Eval),
         ["--profile-check", file] => run_file(file, Mode::Check),
         [file] => run_file(file, Mode::Words),
@@ -49,6 +59,21 @@ fn run_tests(only: Option<&str>) -> Result<(), String> {
         println!("{name:<24} {:>8} ms", time.as_millis());
     }
     println!("{} QuenchCode test modules pass", timings.len());
+    Ok(())
+}
+
+fn calibrate_to(out: &str, declared_only: bool) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("cannot find quench-qc: {e}"))?;
+    let report = calibrate::run(&exe, std::path::Path::new(out), declared_only)?;
+    print!("{report}");
+    Ok(())
+}
+
+/// One probe process (`calibrate::probe`): its report line goes to stdout.
+fn probe(name: &str, size: &str, calls: &str) -> Result<(), String> {
+    let size = size.parse().map_err(|e| format!("bad size {size}: {e}"))?;
+    let calls = calls.parse().map_err(|e| format!("bad call count {calls}: {e}"))?;
+    println!("{}", calibrate::probe_main(name, size, calls)?);
     Ok(())
 }
 

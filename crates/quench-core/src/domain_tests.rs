@@ -248,8 +248,10 @@ fn row(name: &str) -> &'static Prim {
 #[test]
 fn prim_info_agrees_in_both_worlds() {
     let info = row("prim-info");
+    let cost = row("prim-cost");
     for p in PRIMS {
         check(info, &[Sample::Sym(p.name)]);
+        check(cost, &[Sample::Sym(p.name)]);
     }
     for not_a_row in [Sample::Sym("no-such-row"), Sample::Int(1)] {
         check(info, &[not_a_row]);

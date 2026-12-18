@@ -104,7 +104,7 @@ fn run_reports(m: &mut Machine, program: &Program, state: &State, code: T) {
             cost_report::counted(counts, program);
         }
         if trace::on("why") {
-            why::time(m, program, counts, code);
+            why::time(m, Some(counts), code);
         }
     }
     if residual::counters::on() {
@@ -117,6 +117,9 @@ fn run_reports(m: &mut Machine, program: &Program, state: &State, code: T) {
 pub fn check(m: &mut Machine, term: T, clock: &Phases, warm: Warm) -> Result<(), String> {
     let printed = print_program(m, term, clock, warm, true)?;
     cost_report::report(m, &printed, clock);
+    if trace::on("why") {
+        why::time(m, None, printed.code);
+    }
     Ok(())
 }
 

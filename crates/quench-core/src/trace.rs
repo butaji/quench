@@ -49,6 +49,18 @@ pub fn proc_kb(key: &str) -> u64 {
     status.lines().find_map(|l| l.strip_prefix(key)?.split_whitespace().next()?.parse().ok()).unwrap_or(0)
 }
 
+/// The field of `/proc/self/stat` that counts the process's minor faults: its position after the
+/// command name, which is in parentheses.
+const MINFLT_INDEX: usize = 7;
+
+/// The minor page faults of this process so far (Linux; 0 elsewhere).
+#[must_use]
+pub fn minor_faults() -> u64 {
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    let after_command = stat.rsplit_once(')').map_or("", |(_, rest)| rest);
+    after_command.split_whitespace().nth(MINFLT_INDEX).and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
 /// The resident set size of this process in KB (Linux; 0 elsewhere).
 #[must_use]
 pub fn rss_kb() -> u64 {
