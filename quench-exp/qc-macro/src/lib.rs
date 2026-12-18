@@ -23,9 +23,11 @@ mod tree;
 mod emit;
 mod facts;
 mod forms;
+mod goto;
 mod ops;
 mod program;
 mod tokens;
+mod values;
 
 use proc_macro::{TokenStream, TokenTree};
 

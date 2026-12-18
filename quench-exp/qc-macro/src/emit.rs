@@ -37,6 +37,27 @@ pub struct Ctx {
     pub looped: bool,
     /// The labels of the enclosing `while` loops, innermost last.
     pub loops: Vec<String>,
+    /// Whether the function takes varargs (its Rust parameter `va`).
+    pub vararg: bool,
+    /// The visible `label`s: (name, its state machine's loop label, state variable, state).
+    pub labels: Vec<(String, String, String, usize)>,
+}
+
+impl Ctx {
+    fn new(owner: Option<usize>, vararg: bool) -> Ctx {
+        Ctx { owner, self_fn: None, looped: false, loops: Vec::new(), vararg, labels: Vec::new() }
+    }
+}
+
+/// The marker of a vararg function's last parameter, and the form of its varargs.
+pub const VARARGS: &str = "...";
+
+/// A function's parameters without the vararg marker, and whether it was there.
+pub fn params_of(params: &[Tree]) -> (&[Tree], bool) {
+    match params.split_last() {
+        Some((Tree::Sym(s), rest)) if s == VARARGS => (rest, true),
+        _ => (params, false),
+    }
 }
 
 pub struct Emit<'f> {
@@ -51,6 +72,8 @@ pub struct Emit<'f> {
     pub sites: usize,
     /// The most parameters of any function: what a call from the VM passes at most.
     pub max_arity: usize,
+    /// Whether some function takes varargs: then a call from the VM passes every argument.
+    pub has_vararg: bool,
     next_binding: usize,
     next_lambda: usize,
     scopes: Vec<Scope>,
@@ -93,10 +116,11 @@ impl<'f> Emit<'f> {
             items: Vec::new(),
             sites: 0,
             max_arity: 0,
+            has_vararg: false,
             next_binding: 0,
             next_lambda: 0,
             scopes: Vec::new(),
-            ctx: vec![Ctx { owner: None, self_fn: None, looped: false, loops: Vec::new() }],
+            ctx: vec![Ctx::new(None, false)],
             tmp: 0,
         }
     }
@@ -244,11 +268,13 @@ impl<'f> Emit<'f> {
     /// Emits a QuenchCode function as Rust: `f_N(vm, k, env, params...)` and its entry
     /// `l_N(vm, k, env, args)`. Returns its index.
     pub fn function(&mut self, global: Option<&str>, params: &[Tree], body: &[Tree]) -> R<usize> {
+        let (params, vararg) = params_of(params);
         let l = self.next_lambda;
         self.next_lambda += 1;
         self.max_arity = self.max_arity.max(params.len());
+        self.has_vararg |= vararg;
         let mark = self.scope_mark();
-        self.ctx.push(Ctx { owner: Some(l), self_fn: None, looped: false, loops: Vec::new() });
+        self.ctx.push(Ctx::new(Some(l), vararg));
         let mut prologue = t();
         let mut bindings = Vec::new();
         for p in params {
@@ -260,7 +286,7 @@ impl<'f> Emit<'f> {
         let body = self.body(body, true)?;
         let ctx = self.ctx.pop().expect("pushed above");
         self.scope_reset(mark);
-        self.items.push(function_item(l, &bindings, prologue, body, ctx.looped));
+        self.items.push(function_item(l, &bindings, prologue, body, ctx.looped, vararg));
         Ok(l)
     }
 }
@@ -282,12 +308,14 @@ fn signature(name: &str, params: T) -> T {
     allow().id("fn").id(name).paren(vm.p(",").add(k).p(",").add(env).p(",").add(params)).p("->").add(ret)
 }
 
-fn function_item(l: usize, bindings: &[usize], prologue: T, body: T, looped: bool) -> T {
-    let params = t().commas(bindings.iter().map(|b| t().id(&format!("p{b}")).p(":").id("Value")));
+fn function_item(l: usize, bindings: &[usize], prologue: T, body: T, looped: bool, vararg: bool) -> T {
+    let va = vararg.then(|| t().id("va").p(":").p("&").bracket(t().id("Value")));
+    let params = t().commas(bindings.iter().map(|b| t().id(&format!("p{b}")).p(":").id("Value")).chain(va));
     let ok = call(&["Ok"], [body]);
     let inner = if looped { t().label("top").p(":").id("loop").brace(t().id("return").add(ok).p(";")) } else { ok };
     let direct = signature(&fn_name(l), params).brace(prologue.add(inner));
-    let args = (0..bindings.len()).map(|i| rt_arg(i));
+    let va = vararg.then(|| call(&["rt", "varargs"], [ident("a"), t().usize(bindings.len())]));
+    let args = (0..bindings.len()).map(rt_arg).chain(va);
     let fwd = call(&[&fn_name(l)], [ident("vm"), ident("k"), ident("env")].into_iter().chain(args));
     let entry = signature(&entry_name(l), t().id("a").p(":").p("&").bracket(t().id("Value"))).brace(fwd);
     direct.add(entry)

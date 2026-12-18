@@ -1,0 +1,157 @@
+//! Multiple values as Rust: varargs are the function's `va: &[Value]`; a multi-valued return
+//! hands its first value back as the Rust result and leaves all of them in `k.res`
+//! (`rt::Results`), which the consumers of all values (`call*`, `return*`, `list*`,
+//! `let-values`, `set-values!`) read at once. The semantics are the bytecode compiler's
+//! (`compile/values.rs`): only the last operand of a starred form passes all its values.
+
+use crate::emit::{Emit, R, VARARGS};
+use crate::forms::sym;
+use crate::ops::{res, slice};
+use crate::tokens::{T, block, call, ident, let_, rt, t, tried, value};
+use crate::tree::Tree;
+
+fn is_varargs(e: &Tree) -> bool {
+    matches!(e, Tree::List(items) if matches!(items.as_slice(), [Tree::Sym(s)] if s == VARARGS))
+}
+
+/// `{ let r = e; return Ok(r); }`.
+fn ret(e: T) -> T {
+    t().brace(let_("r", e).id("return").add(call(&["Ok"], [ident("r")])).p(";"))
+}
+
+/// `rt::fill::<n>(&k.res, &[fixed...], last)`: the first `n` values.
+fn fill(n: usize, fixed: Vec<T>, last: T) -> T {
+    t().path(&["rt", "fill"]).p("::").p("<").usize(n).p(">").paren(t().commas([res(), slice(fixed), last]))
+}
+
+/// `xs[i]`.
+fn item(xs: &str, i: usize) -> T {
+    ident(xs).bracket(t().usize(i))
+}
+
+impl Emit<'_> {
+    /// The multiple-value forms; `None` for any other head.
+    pub fn values_form(&mut self, h: &str, args: &[Tree], tail: bool, all: bool) -> R<Option<T>> {
+        Ok(Some(match (h, args) {
+            ("...", []) => self.varargs(all)?,
+            ("return", _) => self.return_(args)?,
+            ("return*", _) => self.return_star(args)?,
+            ("call*", [head, rest @ ..]) => self.call_star(head, rest, all)?,
+            ("list*", _) => self.list_star(args)?,
+            ("let-values", [Tree::List(binding), body @ ..]) => self.let_values(binding, body, tail)?,
+            ("set-values!", [Tree::List(names), e]) => self.set_values(names, e)?,
+            _ => return Ok(None),
+        }))
+    }
+
+    fn varargs(&mut self, all: bool) -> R<T> {
+        if !self.cur().vararg {
+            return Err("qc native: (...) outside a vararg function".into());
+        }
+        Ok(match all {
+            true => call(&["rt", "set"], [res(), ident("va")]),
+            false => call(&["rt", "arg"], [ident("va"), t().usize(0)]),
+        })
+    }
+
+    /// The operands: all but the last for one value each, the last for all its values.
+    fn open_operands(&mut self, args: &[Tree]) -> R<(T, Vec<T>, T)> {
+        let (last, init) = args.split_last().ok_or("qc native: a starred form needs operands")?;
+        let mut exprs = init.iter().map(|a| self.expr(a, false)).collect::<R<Vec<_>>>()?;
+        exprs.push(self.expr_all(last)?);
+        let (stmts, mut names) = self.anf(exprs);
+        let last = names.pop().expect("pushed above");
+        Ok((stmts, names, last))
+    }
+
+    /// `(return e...)`: no value, one value or a tail call, or several values.
+    fn return_(&mut self, args: &[Tree]) -> R<T> {
+        Ok(ret(match args {
+            [e] => self.expr_in(e, true, true)?,
+            _ => {
+                let exprs = args.iter().map(|a| self.expr(a, false)).collect::<R<Vec<_>>>()?;
+                let (stmts, names) = self.anf(exprs);
+                block(stmts, call(&["rt", "set"], [res(), slice(names)]))
+            }
+        }))
+    }
+
+    /// `(return* e...)`: as `return`, with all of the last operand's values.
+    fn return_star(&mut self, args: &[Tree]) -> R<T> {
+        match args {
+            [] => Ok(ret(value("NIL"))),
+            [e] if !is_varargs(e) => Ok(ret(self.expr_in(e, true, true)?)),
+            _ => {
+                let (stmts, fixed, last) = self.open_operands(args)?;
+                Ok(ret(block(stmts, call(&["rt", "set_with"], [res(), slice(fixed), last]))))
+            }
+        }
+    }
+
+    /// `(call* f a... e)`: `f` called with the `a`s and all of `e`'s values.
+    fn call_star(&mut self, head: &Tree, args: &[Tree], all: bool) -> R<T> {
+        if args.is_empty() {
+            return self.call(head, args, false, all);
+        }
+        let known = match head {
+            Tree::Sym(h) if !self.bound(h) => self.facts.functions.get(h).copied(),
+            _ => None,
+        };
+        let xs = self.fresh("xs");
+        if let Some((l, arity)) = known {
+            let (stmts, fixed, last) = self.open_operands(args)?;
+            let passed = (0..arity).map(|i| item(&xs, i));
+            let direct = tried(call(&[&crate::emit::fn_name(l)], [ident("vm"), ident("k"), value("NIL")].into_iter().chain(passed)));
+            return Ok(self.single(all, block(stmts.add(let_(&xs, fill(arity, fixed, last))), direct)));
+        }
+        let f = self.expr(head, false)?;
+        let (s0, f) = self.anf(vec![f]);
+        let (stmts, fixed, last) = self.open_operands(args)?;
+        let gather = let_(&xs, call(&["rt", "gather"], [res(), slice(fixed), last]));
+        let code = self.dynamic_call(f[0].clone(), t().p("&").id(&xs), all);
+        Ok(block(s0.add(stmts).add(gather), code))
+    }
+
+    /// `(list* a... e)`: the list of the `a`s and all of `e`'s values.
+    fn list_star(&mut self, args: &[Tree]) -> R<T> {
+        if args.is_empty() {
+            return Ok(rt("list", [slice(Vec::new())]));
+        }
+        let (stmts, fixed, last) = self.open_operands(args)?;
+        Ok(block(stmts, rt("list_all", [res(), slice(fixed), last])))
+    }
+
+    /// `e`'s first `n` values in the fresh local array it returns the name of.
+    fn first_values(&mut self, e: &Tree, n: usize) -> R<(T, String)> {
+        let x = self.expr_all(e)?;
+        let (stmts, names) = self.anf(vec![x]);
+        let xs = self.fresh("xs");
+        Ok((stmts.add(let_(&xs, fill(n, Vec::new(), names[0].clone()))), xs))
+    }
+
+    /// `(let-values ((names...) e) body...)`.
+    fn let_values(&mut self, binding: &[Tree], body: &[Tree], tail: bool) -> R<T> {
+        let [Tree::List(names), e] = binding else { return Err("qc native: a let-values binding is ((names...) e)".into()) };
+        let (mut stmts, xs) = self.first_values(e, names.len())?;
+        let mark = self.scope_mark();
+        for (i, name) in names.iter().enumerate() {
+            stmts = stmts.add(self.declare(name, item(&xs, i)));
+        }
+        let body = self.body(body, tail)?;
+        self.scope_reset(mark);
+        Ok(block(stmts, body))
+    }
+
+    /// `(set-values! (names...) e)`: nil.
+    fn set_values(&mut self, names: &[Tree], e: &Tree) -> R<T> {
+        let (mut stmts, xs) = self.first_values(e, names.len())?;
+        for (i, name) in names.iter().enumerate() {
+            let name = sym(name)?;
+            stmts = stmts.add(match self.lookup(name)? {
+                Some((b, _)) => self.write(b, item(&xs, i))?,
+                None => self.store_global(name, item(&xs, i)),
+            });
+        }
+        Ok(block(stmts, value("NIL")))
+    }
+}

@@ -43,8 +43,9 @@ fn assemble(e: &mut Emit, init_body: T, paths: &[String]) -> T {
     let track = paths.iter().fold(t(), |acc, path| acc.id("const").id("_").p(":").p("&").bracket(t().id("u8")).p("=").id("include_bytes").p("!").paren(t().lit(Literal::string(path))).p(";"));
     let lambdas = e.functions();
     let max_arity = e.max_arity;
+    let (vararg, multi) = (e.has_vararg, e.facts.multi);
     let mut out = uses.add(track).add(konst_struct(e.strings.len(), e.data.len())).add(program_cell());
-    out = out.add(init(init_body)).add(dispatch(lambdas)).add(call_native(max_arity)).add(install(e));
+    out = out.add(init(init_body)).add(dispatch(lambdas)).add(call_native(max_arity, vararg, multi)).add(install(e));
     e.items.iter().fold(out, |acc, item| acc.add(item.clone()))
 }
 
@@ -58,7 +59,7 @@ fn vm_param() -> T {
 
 fn konst_struct(strings: usize, data: usize) -> T {
     let array = |n: usize| t().bracket(t().id("Value").p(";").usize(n));
-    let fields = t().id("s").p(":").add(array(strings)).p(",").id("d").p(":").add(array(data)).p(",").id("meta").p(":").id("Value").p(",").id("g").p(":").id("usize").p(",").id("sites").p(":").p("*").id("mut").path(&["crate", "vm", "site", "Site"]);
+    let fields = t().id("s").p(":").add(array(strings)).p(",").id("d").p(":").add(array(data)).p(",").id("meta").p(":").id("Value").p(",").id("g").p(":").id("usize").p(",").id("sites").p(":").p("*").id("mut").path(&["crate", "vm", "site", "Site"]).p(",").id("res").p(":").path(&["rt", "Results"]);
     t().p("#").bracket(t().id("allow").paren(t().id("dead_code"))).id("pub").id("struct").id("K").brace(fields)
 }
 
@@ -87,18 +88,28 @@ fn dispatch(lambdas: usize) -> T {
 }
 
 /// The `__call` metamethod of the program's closures: `f(args...)` from bytecode or Lua. The
-/// arguments are copied from the VM stack into a stack array of the program's largest arity.
-fn call_native(max_arity: usize) -> T {
+/// arguments are copied from the VM stack into a stack array of the program's largest arity (all
+/// of them when a function takes varargs); all the results go back when the program has multiple
+/// values.
+fn call_native(max_arity: usize, vararg: bool, multi: bool) -> T {
+    let args = match vararg {
+        true => t().path(&["rt", "call_args_all"]),
+        false => t().path(&["rt", "call_args"]).p("::").p("<").usize(max_arity).p(">"),
+    };
+    let ret = match multi {
+        true => rt("ret", [ident("a"), crate::ops::res(), ident("r")]),
+        false => t().id("vm").p(".").id("ret").paren(t().commas([ident("a"), t().p("&").bracket(ident("r"))])),
+    };
     let params = vm_param().p(",").id("a").p(":").id("Args");
-    let ret = t().id("Result").p("<").id("usize").p(",").id("Value").p(">");
+    let result = t().id("Result").p("<").id("usize").p(",").id("Value").p(">");
     let body = t()
         .add(crate::tokens::let_("k", tried(program_with(t().id("p").p(".").id("get").paren(t())).p(".").id("ok_or").paren(t().path(&["Value", "NIL"])))))
         .add(crate::tokens::let_("f", t().id("vm").p(".").id("arg").paren(t().commas([ident("a"), t().usize(0)]))))
-        .add(t().id("let").paren(t().commas([ident("args"), ident("n")])).p("=").path(&["rt", "call_args"]).p("::").p("<").usize(max_arity).p(">").paren(t().commas([ident("vm"), ident("a")])).p(";"))
+        .add(t().id("let").paren(t().commas([ident("args"), ident("n")])).p("=").add(args).paren(t().commas([ident("vm"), ident("a")])).p(";"))
         .add(crate::tokens::let_("id", rt("closure_id", [t().id("k").p(".").id("meta"), ident("f")]).p(".").id("unwrap_or").paren(t().path(&["usize", "MAX"]))))
         .add(crate::tokens::let_("r", tried(call(&["dispatch"], [ident("vm"), ident("k"), ident("id"), ident("f"), t().p("&").id("args").bracket(t().p("..").id("n"))]))))
-        .add(call(&["Ok"], [t().id("vm").p(".").id("ret").paren(t().commas([ident("a"), t().p("&").bracket(ident("r"))]))]));
-    allow().id("fn").id("call_native").paren(params).p("->").add(ret).brace(body)
+        .add(call(&["Ok"], [ret]));
+    allow().id("fn").id("call_native").paren(params).p("->").add(result).brace(body)
 }
 
 /// `PROGRAM.with(|p| body)`.
@@ -139,7 +150,7 @@ fn install(e: &Emit) -> T {
         .p("=")
         .bracket(t().commas(data))
         .p(";");
-    let leak = call(&["Box", "leak"], [call(&["Box", "new"], [t().id("K").brace(t().commas([ident("s"), ident("d"), ident("meta"), ident("g"), ident("sites")]))])]);
+    let leak = call(&["Box", "leak"], [call(&["Box", "new"], [t().id("K").brace(t().commas([ident("s"), ident("d"), ident("meta"), ident("g"), ident("sites"), t().id("res").p(":").add(call(&["rt", "Results", "new"], []))]))])]);
     body = body
         .add(crate::tokens::let_("meta", tried(rt("closure_meta", [t().id("call_native")]))))
         .add(crate::tokens::let_("sites", call(&["rt", "sites"], [t().usize(e.sites)])))
