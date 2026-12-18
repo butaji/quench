@@ -19,7 +19,10 @@ mod meta;
 pub(crate) mod ops;
 
 mod run;
-pub mod wat;
+#[cfg(feature = "clif")]
+pub mod wire;
+#[cfg(feature = "clif")]
+pub mod clif;
 
 use std::alloc::{Layout, alloc_zeroed};
 

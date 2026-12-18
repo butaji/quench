@@ -13,7 +13,7 @@
 //! function of its op (`words`), so a handler steps to the next cell by a constant.
 
 use super::ops::{operands, specialized};
-use super::run::{HANDLERS, Handler};
+use super::run::HANDLERS;
 use super::site::{Fact, Site};
 use crate::op::{COUNT, Ins, Op};
 use crate::proto::Proto;
@@ -142,11 +142,23 @@ impl I {
     }
 }
 
+/// The handler a cell of `op` starts with: the release table's, or the dev override's (`clif`).
+#[cfg(not(feature = "clif"))]
+#[inline(always)]
+fn handler_word(op: Op) -> u64 {
+    HANDLERS[op as usize] as usize as u64
+}
+
+#[cfg(feature = "clif")]
+fn handler_word(op: Op) -> u64 {
+    super::clif::handler_word(op as usize, HANDLERS[op as usize] as usize) as u64
+}
+
 /// Points cell `c` at its op's generic handler.
 pub fn generic(c: *mut u64) {
     let op = Op::from_u8(I(c).ins().code()).expect("a translated cell's op");
     // SAFETY: a cell starts with its handler word.
-    unsafe { *c = HANDLERS[op as usize] as Handler as usize as u64 };
+    unsafe { *c = handler_word(op) };
 }
 
 /// Points cell `c` at its op's variant specialized to `fact`, if the op has one.
@@ -172,7 +184,7 @@ pub fn translate(p: &Proto) -> (Box<[u64]>, Box<[u32]>) {
     let base = code.as_mut_ptr();
     for (n, (&op, &ins)) in ops.iter().zip(&p.code).enumerate() {
         let cell = &mut code[starts[n] as usize..starts[n + 1] as usize];
-        cell[0] = HANDLERS[op as usize] as Handler as usize as u64;
+        cell[0] = handler_word(op);
         cell[HEAD - 1] = ins.0;
         if jumps(op) {
             let to = n as isize + 1 + ins.sd();

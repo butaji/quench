@@ -1,0 +1,145 @@
+//! The Block forms: `seq`, `if`, `or`, `rt` and `prim`, one rule each, whatever the op. The
+//! resume point is saved on a path just before the first prim whose kind needs it, as the Rust
+//! printer does; a guard repeated on one path is an error.
+
+use cranelift_codegen::ir::{Block, InstBuilder, Value};
+
+use crate::call::SOME;
+use crate::cx::Cx;
+use crate::model::Kind;
+use crate::tree::Tree;
+use crate::{R, int, list, sym};
+
+/// What a Block leaves behind on its path.
+#[derive(Clone, Copy)]
+pub struct Flow {
+    /// It ends the handler: the current block is terminated.
+    pub ends: bool,
+    /// The resume point is saved.
+    pub saved: bool,
+}
+
+/// A `(rt B...)` Block waiting to become a handler of its own.
+pub struct Cold {
+    pub name: String,
+    pub body: Tree,
+}
+
+impl Cx<'_, '_> {
+    pub fn block(&mut self, b: &Tree, saved: bool) -> R<Flow> {
+        let items = list(b)?;
+        match sym(&items[0])? {
+            "seq" => self.seq(&items[1..], saved),
+            "if" => self.guarded(&items[1], items.get(2), items.get(3), saved),
+            "or" => self.guarded(&items[1], None, items.get(2), saved),
+            "rt" => self.cold(&items[1..]),
+            "prim" => {
+                let (ends, saved) = self.prim(&items[1..], saved)?;
+                Ok(Flow { ends, saved })
+            }
+            other => Err(format!("{}: unknown Block form {other}", self.op)),
+        }
+    }
+
+    fn seq(&mut self, bs: &[Tree], mut saved: bool) -> R<Flow> {
+        for (n, b) in bs.iter().enumerate() {
+            let flow = self.block(b, saved)?;
+            saved = flow.saved;
+            if flow.ends {
+                if n + 1 < bs.len() {
+                    return Err(format!("{}: a Block after the handler ended", self.op));
+                }
+                return Ok(flow);
+            }
+        }
+        Ok(Flow { ends: false, saved })
+    }
+
+    /// A branch Block in `block`, under the guards proved so far (its own end with it); it
+    /// joins `join` unless it ended.
+    fn arm(&mut self, b: Option<&Tree>, block: Block, join: Block, saved: bool) -> R<Flow> {
+        self.b.switch_to_block(block);
+        let depth = self.proved.len();
+        let flow = match b {
+            Some(b) => self.block(b, saved)?,
+            None => Flow { ends: false, saved },
+        };
+        self.proved.truncate(depth);
+        if !flow.ends {
+            self.b.ins().jump(join, &[]);
+        }
+        Ok(flow)
+    }
+
+    /// `(if GUARD THEN ELSE)`: an `opt` guard binds its destination on success, a `test` guard
+    /// only branches, a `refine` guard reads an option a temporary holds.
+    fn guarded(&mut self, guard: &Tree, then: Option<&Tree>, other: Option<&Tree>, saved: bool) -> R<Flow> {
+        if self.proved.contains(guard) {
+            return Err(format!("{}: guard {guard:?} checked twice on one path", self.op));
+        }
+        let g = list(guard)?;
+        if sym(&g[0])? != "prim" {
+            return Err(format!("{}: a guard is a prim, got {guard:?}", self.op));
+        }
+        let (then_b, else_b, join) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        self.test(g, then_b, else_b)?;
+        self.proved.push(guard.clone());
+        let tf = self.arm(then, then_b, join, saved)?;
+        self.proved.pop();
+        let ef = self.arm(other, else_b, join, saved)?;
+        let saved = match (tf.ends, ef.ends) {
+            (true, _) => ef.saved,
+            (_, true) => tf.saved,
+            _ => tf.saved && ef.saved,
+        };
+        let ends = tf.ends && ef.ends;
+        if !ends {
+            self.b.switch_to_block(join);
+        }
+        Ok(Flow { ends, saved })
+    }
+
+    /// The branch of a guard prim: to `then` (its destination bound) or `other`.
+    fn test(&mut self, g: &[Tree], then: Block, other: Block) -> R<()> {
+        let (kind, name) = self.callee(&g[1])?;
+        match kind {
+            Kind::Test => {
+                let r = self.call(&name, &g[2..])?;
+                self.branch_nz(r.word, then, other);
+            }
+            Kind::Opt => {
+                let r = self.call(&name, &g[3..])?;
+                let (w0, w1) = r.coded.ok_or(format!("{}: guard {name} returns no option", self.op))?;
+                self.bind_on_success(&g[2], r.word, w0, w1, then, other)?;
+            }
+            Kind::Refine => {
+                let n = int(&list(&g[3])?[1])?;
+                let t = self.temp(n);
+                let (code, w0, w1) = (self.b.use_var(t.code), self.b.use_var(t.w0), self.b.use_var(t.w1));
+                self.bind_on_success(&g[2], code, w0, w1, then, other)?;
+            }
+            _ => return Err(format!("{}: {name} is not a guard", self.op)),
+        }
+        Ok(())
+    }
+
+    /// Branches on the code; the destination is stored at the start of the success block.
+    fn bind_on_success(&mut self, dst: &Tree, code: Value, w0: Value, w1: Value, then: Block, other: Block) -> R<()> {
+        let bind = self.b.create_block();
+        self.branch_eq(code, SOME, bind, other);
+        self.b.switch_to_block(bind);
+        let some = self.iconst(SOME);
+        self.store_dst(dst, some, w0, w1)?;
+        self.b.ins().jump(then, &[]);
+        Ok(())
+    }
+
+    /// `(rt B...)`: a handler of its own, tail-called.
+    fn cold(&mut self, bs: &[Tree]) -> R<Flow> {
+        let name = format!("{}_slow{}", self.op, self.colds.len());
+        let body = Tree::List(std::iter::once(Tree::Sym("seq".into())).chain(bs.iter().cloned()).collect());
+        self.jump_to(&name)?;
+        self.colds.push(Cold { name, body });
+        Ok(Flow { ends: true, saved: true })
+    }
+}

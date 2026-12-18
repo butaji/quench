@@ -133,4 +133,14 @@ src/heap/arena.rs cannot 160 heap: size-class arena, the Rust core keeps allocat
 src/heap/list.rs cannot 41 heap: chunked object list the GC sweeps
 src/qc/mix/project.rs glue 141 G1 Rust driver of the projections (cogen, compiler); moves into qx's QuenchCode build chain
 src/vm/build.rs glue 62 G5 parser output onto the heap; replaced by the parser streaming Blocks into the generated compiler
-src/vm/wat.rs glue 94 G2 Rust driver running wat.qc on the seed compiler; moves into qx's QuenchCode build chain
+qc-macro/src/defop/model.rs glue 236 build-time Block model shared by the Rust printer and the Cranelift printer (clif lane); replaced when the printers read the WAT module
+qc-macro/src/defop/shim.rs glue 86 build-time C-ABI shims of the prims for the Cranelift printer; replaced when the hot prims are WAT functions the printer inlines (clif lane)
+src/vm/clif.rs glue 147 dev-time host of the Cranelift handlers: tables, gates, adopt; replaced by the image loader and the whole-table tail convention (clif lane)
+src/vm/wire.rs glue 213 dev-time word conversions of the prim shims; replaced when the hot prims are WAT functions the printer inlines (clif lane)
+dev-clif/src/call.rs glue 207 dev-time WAT/Block -> Cranelift printer; becomes the trusted WAT -> Cranelift translator (clif lane)
+dev-clif/src/cx.rs glue 183 dev-time WAT/Block -> Cranelift printer; becomes the trusted WAT -> Cranelift translator (clif lane)
+dev-clif/src/fixed.rs glue 54 dev-time WAT/Block -> Cranelift printer; becomes the trusted WAT -> Cranelift translator (clif lane)
+dev-clif/src/form.rs glue 145 dev-time WAT/Block -> Cranelift printer; becomes the trusted WAT -> Cranelift translator (clif lane)
+dev-clif/src/host.rs glue 67 dev-time WAT/Block -> Cranelift printer; becomes the trusted WAT -> Cranelift translator (clif lane)
+dev-clif/src/jit.rs glue 175 dev-time WAT/Block -> Cranelift printer; becomes the trusted WAT -> Cranelift translator (clif lane)
+dev-clif/src/lib.rs glue 111 dev-time WAT/Block -> Cranelift printer; becomes the trusted WAT -> Cranelift translator (clif lane)

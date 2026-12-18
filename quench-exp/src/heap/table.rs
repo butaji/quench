@@ -48,6 +48,7 @@ const GROWTH: usize = 2;
 /// How a new string key may extend the shape: a store whose key is a constant of the code
 /// (`Create`) builds the transition tree; a dynamic store only follows it.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 pub enum Grow {
     Create,
     Follow,

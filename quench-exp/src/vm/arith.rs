@@ -9,6 +9,7 @@ use crate::num::{self, Num};
 use crate::value::{TAG_BIGINT, TAG_STR, TAG_TABLE, Value};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
 pub enum Arith {
     Add,
     Sub,
@@ -267,6 +268,7 @@ pub fn raw_eq(a: Value, b: Value) -> bool {
 
 /// Comparison kinds of the ordered metamethods.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 pub enum Order {
     Lt,
     Le,
