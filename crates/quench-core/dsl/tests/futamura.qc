@@ -69,3 +69,10 @@
 
 (define fut-cogen (mx-mix mix-prog mix-prog))
 (check 'p3 (mx-run-c fut-cogen (list interp-prog)) fut-compiler)
+
+; Purity is derived: kernel rows by prim-info, QuenchCode globals by their bodies, effects never.
+(check 'pure-cons (mx-pure? 'cons) true)
+(check 'pure-store (mx-pure? 'store!) false)
+(define fut-fold (mx-mix '((main (x y) (+ (first (cons x (quote (9)))) y))) 3))
+(check 'fold-no-cons (fut-mentions fut-fold 'cons) false)
+(check 'fold-result (mx-run fut-fold (list 4)) 7)

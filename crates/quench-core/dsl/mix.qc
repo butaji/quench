@@ -110,8 +110,7 @@
    (if (eq f (quote apply-op)) (m-pure-apply? args) (m-pure? f)))
  (m-pure-apply? (args) (if (nil? args) false (m-pure-lit? (item args 0))))
  (m-pure-lit? (node) (if (eq (item node 0) (quote lit)) (m-pure? (item node 1)) false))
- (m-pure? (op) (if (sym? op) (m-pure-info? (prim-info op)) false))
- (m-pure-info? (info) (if (nil? info) false (eq (item info 2) (quote pure))))
+ (m-pure? (op) (if (eq op (quote mx-pure?)) true (if (sym? op) (mx-pure? op) false)))
  (m-ann-each (xs benv tbl) (m-ann-each-at xs benv tbl 0 (len xs)))
  (m-ann-each-at (xs benv tbl i n)
    (if (< i n) (cons (m-ann (item xs i) benv tbl) (m-ann-each-at xs benv tbl (+ i 1) n)) (quote ())))
@@ -414,6 +413,35 @@
   (let ((names (map (fn (d) (item d 0)) defs)))
     (let ((tbl (mx-close (map (fn (d) (list (item d 0) (mx-heads (item d 2) names))) defs))))
       (fold (fn (acc e) (if (mx-in? (item e 0) (item e 1)) (append1 acc (item e 0)) acc)) () tbl)))))
+
+; Purity is derived, never listed: a kernel row is pure when prim-info says so; a QuenchCode
+; global is pure when its body calls only pure operations. The answer is memoized once per
+; operation in the fact registry; nested calls recompute (a cycle never memoizes a guess).
+(define mx-pure? (fn (op)
+  (if (sym? op) (mx-pure-memo op (fact op (quote effect))) false)))
+(define mx-pure-memo (fn (op known)
+  (if (nil? known) (mx-pure-learn op (mx-pure-derive op (quote ()))) known)))
+(define mx-pure-learn (fn (op v) (assert! op (quote effect) v)))
+(define mx-pure-derive (fn (op seen)
+  (if (not (nil? (prim-info op))) (eq (item (prim-info op) 2) (quote pure))
+  (if (mx-in? op seen) true
+  (if (mx-closure-global? op) (mx-pure-expr? (item (item (global op) 0) 2) (cons op seen)) false)))))
+; A bound global is the one-element list (value); a kernel row was answered by prim-info above, so a
+; function value here is a QuenchCode closure (closure params body env).
+(define mx-closure-global? (fn (op)
+  (let ((g (global op)))
+  (if (nil? g) false (fn? (item g 0))))))
+(define mx-pure-expr? (fn (e seen)
+  (if (not (list? e)) true
+  (if (nil? e) true
+  (let ((h (item e 0)))
+  (if (eq h (quote quote)) true
+  (if (eq h (quote if)) (mx-pure-all? (rest e) seen)
+  (if (eq h (quote fn)) (mx-pure-expr? (item e 2) seen)
+  (if (eq h (quote let)) (if (mx-pure-all? (map (fn (b) (item b 1)) (item e 1)) seen) (mx-pure-expr? (item e 2) seen) false)
+  (if (sym? h) (if (mx-pure-derive h seen) (mx-pure-all? (rest e) seen) false)
+      (mx-pure-all? e seen)))))))))))
+(define mx-pure-all? (fn (xs seen) (fold (fn (ok x) (if ok (mx-pure-expr? x seen) false)) true xs)))
 
 ; ---- the compiled form: a subset program run as QuenchCode -------------------------------
 ; The subset is a sublanguage of QuenchCode, so compiling a program is renaming: each def
