@@ -123,3 +123,45 @@ fn second_projection_of_qc_interp_is_a_compiler() {
         assert_eq!(run(&mut vm, f, &[]), want, "{src}");
     }
 }
+
+/// mix specialized to the two-level program `ann` (the specializer's own division: the program
+/// static, its static values and the prefix dynamic): a generating extension of `ann`.
+fn generating_extension(vm: &mut Vm, ann: Value, prefix: &str) -> Value {
+    let spec = data(vm, SPEC).unwrap();
+    let entry = vm.string(b"specialize");
+    let division = bools(vm, &[false, true, true]);
+    let svals = list(vm, &[ann]);
+    let prefix = vm.string(prefix.as_bytes());
+    let g = call(vm, "mix", &[spec, entry, division, svals, prefix]).unwrap();
+    vm.registry.push(g);
+    g
+}
+
+/// Runs a generating extension (or cogen) on one static value.
+fn generate(vm: &mut Vm, f: Value, sval: Value, prefix: &str) -> Value {
+    let svals = list(vm, &[sval]);
+    let prefix = vm.string(prefix.as_bytes());
+    let r = vm.call(f, &[svals, prefix]).unwrap_or_else(|e| panic!("{}", shown(vm, e)))[0];
+    vm.registry.push(r);
+    r
+}
+
+/// The third projection: mix specialized to itself is cogen; cogen of qc-interp is the second
+/// projection's compiler, and cogen of the specializer is cogen again.
+#[test]
+fn third_projection_is_cogen() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    load_source(&mut vm, QC_INTERP, "qc-interp").unwrap();
+    let ann_int = annotate(&mut vm, QC_INTERP, "qi-run", &[false]);
+    let ann_spec = annotate(&mut vm, SPEC, "specialize", &[false, true, true]);
+    let p2 = generating_extension(&mut vm, ann_int, "qcc");
+    let cogen = generating_extension(&mut vm, ann_spec, "cogen");
+    let ctext = text(&mut vm, cogen);
+    eprintln!("cogen: {} definitions, {} bytes", ctext.lines().count(), ctext.len());
+    std::fs::write("/tmp/claude-0/cogen.qc", &ctext).ok();
+    let cogen_f = load_residual(&mut vm, qc, cogen);
+    let p3 = generate(&mut vm, cogen_f, ann_int, "qcc");
+    assert_eq!(text(&mut vm, p3), text(&mut vm, p2), "cogen(qc-interp) is the second projection's compiler");
+    let again = generate(&mut vm, cogen_f, ann_spec, "cogen");
+    assert_eq!(text(&mut vm, again), ctext, "cogen(spec) is cogen");
+}
