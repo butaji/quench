@@ -22,7 +22,6 @@ pub(crate) struct SourceRequest<'r> {
     pub(super) private_name_overrides: &'r [(String, String)],
     pub(super) annex_b_forbidden_names: &'r [String],
     pub(super) expected_shape: ParsedProgramShape<'r>,
-    pub(super) released: ReleasedRecords,
     pub(super) provided_text: Option<crate::bytecode::SourceText>,
 }
 
@@ -52,15 +51,12 @@ impl Engine {
         // check, which fails the lazy compilation so the eager one reports it at load
         // (`BodyFacts::check`). Its declarations are collected where it compiles, against the
         // program's type names (`compile_parsed_again`).
-        // A streamed body's first run parses the body lazily, to compile one run of it.
         let _scratch = super::ScratchPhase::begin();
         let shape = request.expected_shape;
-        let first_run =
-            matches!(shape, ParsedProgramShape::FirstCallChunk(window) if window.first_run());
-        if (shape.lazy_functions(shape.replayable(
+        if shape.lazy_functions(shape.replayable(
             request.private_name_overrides,
             request.annex_b_forbidden_names,
-        )) || first_run)
+        ))
             && let Ok(program) = Self::specialize_parsing(request, true, DataLiterals::Admitted)
         {
             return Ok(program);

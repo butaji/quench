@@ -57,98 +57,6 @@ impl Vm {
         }
     }
 
-    /// `program`'s compact form, when every atom it names is found again by its text.
-    pub(super) fn encode_compact_program(
-        &self,
-        program: &crate::ResidualProgram,
-    ) -> Option<Vec<u8>> {
-        let (bytes, atoms) = program.encode_compact();
-        atoms
-            .iter()
-            .all(|&raw| {
-                let atom = Atom::from_raw(raw);
-                let name = &program.atoms[atom.index()];
-                let hash = Self::atom_hash_str(name);
-                self.find_atom(hash, |found| self.atom_units_equal_str(found, name)) == Some(atom)
-            })
-            .then_some(bytes)
-    }
-
-    /// A program `encode_compact_program` encoded, with this VM's atom ids and `text` as its
-    /// source, which must be what it compiled from `name` after a `base`-byte prefix, with
-    /// `specialized` as its specialization.
-    pub(in crate::vm) fn decode_cached_program(
-        &mut self,
-        bytes: crate::KeptBytes,
-        text: crate::bytecode::SourceText,
-        base: usize,
-        name: &str,
-        specialized: bool,
-    ) -> Result<crate::ResidualProgram, String> {
-        let read = bytes.clone();
-        let mut program = crate::ResidualProgram::decode_compact(
-            bytes,
-            &mut |name| self.intern_atom(name).raw(),
-            text,
-        )?;
-        // The decode read the body to check and decode it; the program reads the bytes again
-        // only for a function's record on its first call. A run that loads many modules
-        // before its first release had kept every decoded body resident (undici npm scenario:
-        // 4.2 MB of compile-cache pages at its 30 MB peak).
-        (self.execution.host_statics.kept_bytes_read)((*read).as_ref());
-        let source_matches = program
-            .source
-            .as_ref()
-            .is_some_and(|source| source.base as usize == base);
-        if program.source_name != name || !source_matches || program.specialized != specialized {
-            return Err("cached program does not match its body".into());
-        }
-        program.atoms = crate::bytecode::AtomTable::shared(
-            self.atom.sequence.clone(),
-            self.atom.sequence.len(),
-        );
-        // The bytes are this process's compiler output, which runs unvalidated when compiled in
-        // place; the decoder checked their structure and every atom is now one of this VM's.
-        Ok(program)
-    }
-
-    /// The script `source` decoded for this VM from `entry`, its kept form (`append_kept_source`),
-    /// with its origin.
-    pub(super) fn decode_kept_script(
-        &mut self,
-        entry: crate::KeptBytes,
-        source: &str,
-        name: &str,
-        origin: Option<(u32, u32)>,
-    ) -> Option<crate::PreparedScript> {
-        let (bytes, text) =
-            crate::bytecode::split_kept_source(entry, source.len()).unwrap_or_else(|entry| {
-                (
-                    entry,
-                    crate::bytecode::SourceText::Shared(std::sync::Arc::from(source)),
-                )
-            });
-        // Checking the kept text's checksum read every page of it, and the run reads it again
-        // only for a function's source text or a lazily compiled body: Air kept four sources'
-        // pages (1.5 MB of compile-cache pages) resident at its peak.
-        if let crate::bytecode::SourceText::Kept(kept) = &text {
-            (self.execution.host_statics.kept_bytes_read)(kept.as_bytes());
-        }
-        let specialized = self.specialized;
-        let mut kept = self
-            .decode_cached_program(bytes, text, 0, name, specialized)
-            .ok()?;
-        if let (Some(source), Some((line_offset, column_offset))) = (&mut kept.source, origin) {
-            source.line_offset = line_offset;
-            source.column_offset = column_offset;
-        }
-        Some(crate::PreparedScript {
-            program: Rc::new(kept),
-            #[cfg(feature = "native-execution")]
-            native: None,
-        })
-    }
-
     pub(crate) fn prepare_embedding_specialized_script(
         &mut self,
         source: &str,
@@ -194,7 +102,7 @@ impl Vm {
         let (compiled, scratch) =
             self.compile_embedding_script(&program, source, name, options, goal, provided)?;
         let residual = self.intern_program_atoms(with_embedding_text(compiled, origin, retained));
-        self.finish_embedding_script(residual, source, name, options, goal, scratch)
+        Ok(Self::finish_embedding_script(residual, goal, scratch))
     }
 
     /// The script `source` as native execution holds it under `goal`. The embedding must be
@@ -233,15 +141,8 @@ impl Vm {
         provided: Option<crate::bytecode::SourceText>,
     ) -> Result<(crate::ResidualProgram, Option<crate::compile::ScratchPhase>), JsError> {
         let scratch = goal.is_some().then(crate::compile::ScratchPhase::begin).flatten();
-        // A program keeping only static text cannot compile its functions again from it. One
-        // that runs from its kept form encodes each record its load releases.
-        let released = if goal.is_some() {
-            crate::compile::ReleasedRecords::Encoded
-        } else {
-            crate::compile::ReleasedRecords::Dropped
-        };
         let compiled = crate::Engine::specialize_host_script_provided(
-            source, name, &*self, options, released, true, provided,
+            source, name, &*self, options, true, provided,
         );
         let residual =
             compiled.map_err(|diagnostics| self.embedding_compile_error(program, &diagnostics))?;
@@ -275,53 +176,19 @@ impl Vm {
             .with_compile_failure(kind)
     }
 
-    /// The compiled `residual` of a host script encoded with its source, as the program that
-    /// runs from that compact form; `None` when it cannot be encoded.
-    fn keep_compiled_embedding_script(
-        &mut self,
-        residual: &crate::ResidualProgram,
-        source: &str,
-        name: &str,
-        origin: Option<(u32, u32)>,
-    ) -> Option<crate::PreparedScript> {
-        let mut bytes = self.encode_compact_program(residual)?;
-        crate::bytecode::append_kept_source(&mut bytes, source);
-        // The program runs from its compact form: its records decode on first call from these
-        // bytes (V8-v7 MemoryFirst max RSS of a cold entry, static x86_64, 5 pairs,
-        // 2026-10-24: NavierStokes 4708 -> 4172 KiB, RayTrace 3332 -> 3016, Crypto 3480 ->
-        // 3292, RegExp 6228 -> 6028). Settling the records instead kept every recursive
-        // function in its unlowered tier (fib(32) 8x slower, all tiers).
-        self.decode_kept_script(Rc::new(bytes) as crate::KeptBytes, source, name, origin)
-    }
-
-    /// Prepares the script that runs from the compiled `residual` of a host script: tiny scripts
-    /// run directly without paying ~250 KiB of binary codec text/rodata pages, while larger
-    /// scripts keep compact encoded bodies.
+    /// Prepares the script that runs from the compiled `residual` of a host script. A script
+    /// kept under a goal stays in its loaded form, its records unreleased; any other releases
+    /// its replayable records, which compile again from their source on their first call.
     fn finish_embedding_script(
-        &mut self,
         mut residual: crate::ResidualProgram,
-        source: &str,
-        name: &str,
-        options: crate::compile::HostScriptOptions,
         goal: Option<&str>,
         scratch: Option<crate::compile::ScratchPhase>,
-    ) -> Result<crate::PreparedScript, JsError> {
-        if goal.is_some() && is_tiny_host_script(source, &residual) {
-            drop(scratch);
-            return Ok(prepared_residual(residual));
+    ) -> crate::PreparedScript {
+        if goal.is_none() {
+            settle_compiled_records(&mut residual);
         }
-        // Encoded before its records are released: encoding reads every record.
-        if goal.is_some()
-            && let Some(kept) =
-                self.keep_compiled_embedding_script(&residual, source, name, options.origin)
-        {
-            drop(residual);
-            drop(scratch);
-            return Ok(kept);
-        }
-        settle_compiled_records(&mut residual);
         drop(scratch);
-        Ok(prepared_residual(residual))
+        prepared_residual(residual)
     }
 
     pub(in crate::vm) fn store_prepared_script(
@@ -400,14 +267,6 @@ fn with_embedding_text(
 fn settle_compiled_records(residual: &mut crate::ResidualProgram) {
     // Its final source is settled, so a function compiles again from it on first call.
     residual.release_replayable_records();
-}
-
-const COMPACT_KEEP_MIN_SOURCE_BYTES: usize = 4 * 1024;
-const COMPACT_KEEP_MIN_FUNCTIONS: usize = 2;
-
-fn is_tiny_host_script(source: &str, residual: &crate::ResidualProgram) -> bool {
-    source.len() < COMPACT_KEEP_MIN_SOURCE_BYTES
-        && residual.functions.len() <= COMPACT_KEEP_MIN_FUNCTIONS
 }
 
 fn prepared_residual(residual: crate::ResidualProgram) -> crate::PreparedScript {

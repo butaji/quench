@@ -192,16 +192,6 @@ impl<'a> FunctionTable<'a> {
         }
     }
 
-    /// Whether function `id` is an arrow, from its record or its released header.
-    pub(super) fn is_arrow(&self, id: u32) -> Option<bool> {
-        self.get(id)
-            .map(|function| function.kind.is_arrow())
-            .or_else(|| {
-                self.header_without_record(id)
-                    .map(|header| header.kind.is_arrow())
-            })
-    }
-
     /// Names a released function made from an anonymous definition.
     pub(super) fn name_released(&mut self, id: u32, name: Atom) {
         if let Some(FunctionEntry::Released(released)) = self.entry_mut(id) {

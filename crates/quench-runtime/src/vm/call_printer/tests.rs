@@ -247,7 +247,6 @@ fn specialize_case(
             typescript,
             keep_records: true,
         },
-        crate::compile::ReleasedRecords::Encoded,
         false,
     )
     .unwrap();

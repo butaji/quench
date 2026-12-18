@@ -145,7 +145,6 @@ impl Compiler<'_> {
             literal_templates: sites.literal_templates,
             superinstructions: sites.superinstructions,
             cache_sites: sites.site_counts,
-            load_encoding: crate::bytecode::LoadRecords::new(self.replays.load_encoding.take()),
             atoms,
             ..ResidualProgram::default()
         }
@@ -346,7 +345,9 @@ impl Compiler<'_> {
         atoms: &crate::bytecode::AtomTable,
         replays: DenseMap<replay::FunctionReplay>,
     ) -> Option<std::rc::Rc<replay::ProgramReplay>> {
-        self.first_call.keep_replay(replays.is_empty()).then(|| {
+        // Any first-call stub keeps the replay its chunks compile with, as its replays do.
+        let stubs = !self.first_call.roots.is_empty() || !self.first_call.nested.is_empty();
+        (!replays.is_empty() || stubs).then(|| {
             std::rc::Rc::new(replay::ProgramReplay {
                 source_type: self.source_type,
                 root_strict: self.root_strict,

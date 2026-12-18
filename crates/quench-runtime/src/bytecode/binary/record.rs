@@ -63,43 +63,6 @@ pub(super) fn enclosing_names_static(
 }
 
 
-/// Each load-encoded function's record range in the region, by function id: the ids are the
-/// program's dense function indices, so the table is a flat array. An unlowered record carries
-/// no derived facts, so the table holds whether its own names resolve statically.
-#[derive(Default)]
-pub(super) struct RecordRanges {
-    ranges: Vec<Option<std::ops::Range<u32>>>,
-    own_names_static: crate::bitset::BitSet,
-}
-
-impl RecordRanges {
-    pub(super) fn insert(&mut self, id: u32, range: std::ops::Range<u32>, own_names_static: bool) {
-        let slot = id as usize;
-        if self.ranges.len() <= slot {
-            self.ranges.resize(slot + 1, None);
-        }
-        self.ranges[slot] = Some(range);
-        if own_names_static {
-            self.own_names_static.insert_growing(slot);
-        }
-    }
-
-    #[inline]
-    pub(super) fn get(&self, id: u32) -> Option<&std::ops::Range<u32>> {
-        self.ranges.get(id as usize)?.as_ref()
-    }
-
-    #[inline]
-    pub(super) fn contains(&self, id: u32) -> bool {
-        self.get(id).is_some()
-    }
-
-    /// Whether names resolve statically in load record `id` itself, its enclosing functions aside.
-    pub(super) fn own_names_static(&self, id: u32) -> bool {
-        self.own_names_static.contains(id as usize)
-    }
-}
-
 /// Whether names resolve statically in each function encoded so far: the set's bound is the
 /// number of functions encoded, and a member is one whose names do.
 #[derive(Default)]
@@ -118,88 +81,6 @@ impl StaticNames {
     #[inline]
     pub(super) fn get(&self, index: usize) -> Option<bool> {
         (index < self.0.len()).then(|| self.0.contains(index))
-    }
-}
-
-/// The compile-cache records of the functions a compilation finishes and releases during its
-/// load (`Compiler::finish_early`), each encoded as its function is finished: the program's
-/// compact encoding extends their region (`encode_program`) instead of compiling every
-/// released function again to write it.
-pub(crate) struct LoadEncoding {
-    /// The records, one after another in the order their functions finished, under compact
-    /// atom ids, which the program's encoding continues.
-    pub(super) out: BinaryWriter,
-    /// Each encoded function's record in the region.
-    pub(super) records: RecordRanges,
-}
-
-impl Default for LoadEncoding {
-    fn default() -> Self {
-        Self {
-            out: BinaryWriter::with_atoms(AtomEncoding::Compact(CompactAtoms::default())),
-            records: Default::default(),
-        }
-    }
-}
-
-impl LoadEncoding {
-    /// Encodes the record of finished function `id`. Whether names resolve statically in it
-    /// reads its enclosing functions, which are not finished yet: the record holds the
-    /// function's own fact, which the program's encoding settles.
-    pub(crate) fn add(&mut self, id: u32, function: &Function, tables: &impl FactTables) {
-        let start = self.out.wire.bytes.len();
-        let own_names_static = function.own_names_resolve_statically(tables);
-        self.out.unlowered = true;
-        write_function(&mut self.out, function, tables.superinstructions(), 0);
-        self.out.unlowered = false;
-        let range = u32::try_from(start)
-            .ok()
-            .zip(u32::try_from(self.out.wire.bytes.len()).ok());
-        let (start, end) = range.expect("encoded records fit u32 bytes");
-        self.records.insert(id, start..end, own_names_static);
-    }
-
-    /// Names function `id`'s record by `atom`, as its load names a function it released
-    /// before naming it (`FunctionTable::name_released`).
-    #[inline]
-    pub(crate) fn name(&mut self, id: u32, atom: u32) {
-        let Some(range) = self.records.get(id) else {
-            return;
-        };
-        let at = range.start as usize + RECORD_INFERRED_NAME_AT;
-        let encoded = self.out.encoded_atom(atom);
-        self.out.wire.bytes[at..at + size_of::<u32>()].copy_from_slice(&encoded.to_le_bytes());
-    }
-}
-
-/// A program's `LoadEncoding` until its first compact encoding takes it. A clone, which its
-/// owner may change, starts without one: its encoding compiles its released records again.
-#[derive(Default)]
-pub(crate) struct LoadRecords(std::cell::Cell<Option<Box<LoadEncoding>>>);
-
-impl LoadRecords {
-    #[inline]
-    pub(crate) fn new(encoding: Option<LoadEncoding>) -> Self {
-        Self(std::cell::Cell::new(encoding.map(Box::new)))
-    }
-
-    #[inline]
-    pub(super) fn take(&self) -> Option<Box<LoadEncoding>> {
-        self.0.take()
-    }
-}
-
-impl Clone for LoadRecords {
-    fn clone(&self) -> Self {
-        Self::default()
-    }
-}
-
-impl std::fmt::Debug for LoadRecords {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("LoadRecords")
-            .finish_non_exhaustive()
     }
 }
 
