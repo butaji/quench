@@ -46,12 +46,13 @@ pub fn args(name: &str, size: usize, h: &mut Heap) -> Option<Vec<Boxed>> {
         "int?" | "fn?" | "f64?" | "sym?" | "list?" | "bytes?" | "term-id" => vec![sample_of_kind(name, h)],
         "list" => (0..size).map(|i| h.int(i as i64)).collect(),
         "len" | "item" | "slice" | "concat" | "cell->list" | "alloc" | "load" | "store!" | "cell-len" => list_args(name, size, h)?,
+
         "out!" | "bytes-len" | "byte-at" | "bytes-concat" | "bytes-slice" | "bytes<" => bytes_args(name, size, h)?,
         "byte->bytes" | "bytes->num" | "bytes->sym" | "sym->bytes" | "num->bytes" | "f64" | "int" | "fail!" => conversion_args(name, h)?,
         "floor" | "sqrt" | "sin" | "cos" | "pow" | "f64-fixed" | "f64-exp" => float_args(name, h)?,
         "prim-info" | "prim-cost" | "row-units" => vec![h.sym(PRIM_SAMPLE)],
         "call-units" => Vec::new(),
-        _ => return None,
+        _ => return table_args(name, h),
     };
     Some(v)
 }
@@ -97,6 +98,34 @@ fn list_args(name: &str, size: usize, h: &mut Heap) -> Option<Vec<Boxed>> {
         _ => return None,
     })
 }
+
+/// Operands of the table rows: a hash cell for `hash-find`, a table header for `table-get`.
+fn table_args(name: &str, h: &mut Heap) -> Option<Vec<Boxed>> {
+    Some(match name {
+        "hash-find" => vec![h.cell_new(2 * FIXED_SIZE), h.int(SLICE_START)],
+        "table-get" => {
+            let header = table_header(h);
+            vec![header, h.int(SLICE_START)]
+        }
+        _ => return None,
+    })
+}
+
+/// A table header of three words: an array cell, the array length 1, and no hash part.
+fn table_header(h: &mut Heap) -> Boxed {
+    let array = h.cell_new(FIXED_SIZE);
+    let header = h.cell_new(TABLE_HEADER_WORDS);
+    let addr = h.cell_addr(header).expect("a cell");
+    let one = h.int(ARRAY_LEN);
+    h.cell_store(addr, ARRAY_SLOT, array);
+    h.cell_store(addr, LEN_SLOT, one);
+    header
+}
+
+const TABLE_HEADER_WORDS: usize = 3;
+const ARRAY_SLOT: usize = 0;
+const LEN_SLOT: usize = 1;
+const ARRAY_LEN: i64 = 1;
 
 /// Operands of the bytes rows: `size` bytes.
 fn bytes_args(name: &str, size: usize, h: &mut Heap) -> Option<Vec<Boxed>> {
