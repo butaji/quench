@@ -1,0 +1,300 @@
+; mix-bta.qc: the binding-time analysis (JGS 1993, chapter 5) and the annotation of core terms
+; (mix-resolve.qc) as the two-level program mix-spec.qc specializes. Monovariant: one division
+; per function, the least fixpoint of the program's binding-time constraints.
+;
+; A binding time is a boolean: #t dynamic. A term is static when its value and every effect it
+; has are computable at specialization time. A set! makes its variable dynamic when a dynamic
+; conditional, loop or fn lies between the variable's binding and the set! (the variable's
+; dynamic level is lower than the set!'s).
+;
+; A call is memoized (residual, specialized per static arguments) when it is recursive (callee
+; and caller in one strongly connected component of the call graph), lies under dynamic control
+; in its caller and its callee is not STRUCTURAL; every other call unfolds. A memoized call's
+; static argument that is neither a constant, a part of a static value (get) nor the callee's
+; own parameter passed on is generalized: its parameter becomes dynamic, so a program point has
+; finitely many static variants.
+
+(define CHANGED #f)
+; Per core term: its binding time, and whether a call term is memoized.
+(define NBT nil)
+(define MEMO nil)
+; Function name -> the set of function names its calls reach.
+(define REACH nil)
+
+(define (dyn? fi slot) (if (get (get fi "bt") slot) #t #f))
+
+(define (raise fi slot d)
+  (if (and d (not (dyn? fi slot)))
+      (do (put! (get fi "bt") slot #t)
+          (set! CHANGED #t))))
+
+(define (level dl d) (if d (+ dl 1) dl))
+
+(define (an e fi dl)
+  (let ((d ((get AN (get e 1)) e fi dl)))
+    (put! NBT e d)
+    d))
+
+(define (an-from e i fi dl)
+  (let ((d #f))
+    (while (<= i (len e))
+      (if (an (get e i) fi dl) (set! d #t))
+      (set! i (+ i 1)))
+    d))
+
+(define (an-if e fi dl)
+  (let ((c (an (get e 2) fi dl)))
+    (let ((t (an (get e 3) fi (level dl c))) (f (an (get e 4) fi (level dl c))))
+      (or c t f))))
+
+(define (an-let e fi dl)
+  (let ((i (an (get e 3) fi dl)))
+    (raise fi (get e 2) i)
+    (put! (get fi "dlv") (get e 2) dl)
+    (let ((b (an (get e 4) fi dl)))
+      (or i b (dyn? fi (get e 2))))))
+
+(define (an-set e fi dl)
+  (let ((x (an (get e 3) fi dl)) (slot (get e 2)))
+    (put! (get fi "assigned") slot #t)
+    (raise fi slot (or x (> dl (or (get (get fi "dlv") slot) 0))))
+    (dyn? fi slot)))
+
+(define (an-while e fi dl)
+  (let ((c (an (get e 2) fi dl)))
+    (or (an (get e 3) fi (level dl c)) c)))
+
+(define (an-logic e fi dl)
+  (let ((a (an (get e 2) fi dl)))
+    (or (an (get e 3) fi (level dl a)) a)))
+
+; put! writes its table, so the table is dynamic: the variable holding it, or the static value
+; it was read from.
+(define (force e fi)
+  (cond ((= (get e 1) "var") (raise fi (get e 2) #t))
+        ((and (= (get e 1) "prim") (= (get e 2) "get")) (force (get e 3) fi))))
+
+(define (an-prim e fi dl)
+  (let ((d (an-from e 3 fi dl)))
+    (if (= (get e 2) "put!")
+        (do (force (get e 3) fi) #t)
+        d)))
+
+(define (an-fn e fi dl)
+  (let ((slots (get e 2)) (i 1))
+    (while (<= i (len slots))
+      (raise fi (get slots i) #t)
+      (put! (get fi "dlv") (get slots i) (+ dl 1))
+      (set! i (+ i 1)))
+    (an (get e 3) fi (+ dl 1))
+    #t))
+
+(define (an-cell e fi dl)
+  (an (get e 3) fi dl)
+  (put! (get fi "dlv") (get e 2) dl)
+  (an (get e 4) fi dl)
+  #t)
+
+(define (any-dyn-param g)
+  (let ((d #f) (i 1))
+    (while (<= i (get g "nparams"))
+      (if (dyn? g i) (set! d #t))
+      (set! i (+ i 1)))
+    d))
+
+(define (same-scc? f g)
+  (and (get (get REACH (get f "name")) (get g "name")) (get (get REACH (get g "name")) (get f "name"))))
+
+(define (an-call e fi dl)
+  (let ((g (get FNS (get e 2))) (i 3))
+    (if (not (= (- (len e) 2) (get g "nparams"))) (bta-error (.. "wrong argument count to " (get e 2))))
+    (while (<= i (len e))
+      (raise g (- i 2) (an (get e i) fi dl))
+      (set! i (+ i 1)))
+    (let ((memo (and (> dl 0) (same-scc? fi g) (not (get STRUCT (get g "name"))))))
+      (put! MEMO e memo)
+      (if memo (generalize e fi g))
+      (or memo (get g "res") (any-dyn-param g)))))
+
+(define (bounded-arg? a fi g i)
+  (let ((t (get a 1)))
+    (or (= t "const")
+        (and (= t "prim") (= (get a 2) "get"))
+        (and (= t "var") (= fi g) (= (get a 2) i)))))
+
+(define (generalize e fi g)
+  (let ((i 1))
+    (while (<= i (get g "nparams"))
+      (if (not (bounded-arg? (get e (+ i 2)) fi g i)) (raise g i #t))
+      (set! i (+ i 1)))))
+
+(define AN (table))
+(put! AN "const" (fn (e fi dl) #f))
+(put! AN "var" (fn (e fi dl) (dyn? fi (get e 2))))
+(put! AN "glob" (fn (e fi dl) #f))
+(put! AN "ext" (fn (e fi dl) #t))
+(put! AN "if" an-if)
+(put! AN "do" (fn (e fi dl) (an-from e 2 fi dl)))
+(put! AN "let" an-let)
+(put! AN "set" an-set)
+(put! AN "while" an-while)
+(put! AN "call" an-call)
+(put! AN "prim" an-prim)
+(put! AN "fn" an-fn)
+(put! AN "dcall" (fn (e fi dl) (an-from e 2 fi dl) #t))
+(put! AN "and" an-logic)
+(put! AN "or" an-logic)
+(put! AN "cell" an-cell)
+(put! AN "steal" (fn (e fi dl) (an (get e 4) fi dl) #t))
+(put! AN "cget" (fn (e fi dl) #t))
+(put! AN "cset" (fn (e fi dl) (an (get e 3) fi dl) #t))
+(put! AN "esc" (fn (e fi dl) (an (get e 4) fi dl) #t))
+(put! AN "throw" (fn (e fi dl) (an (get e 3) fi dl) #t))
+(put! AN "gget" (fn (e fi dl) (an (get e 2) fi dl) #t))
+(put! AN "gset" (fn (e fi dl) (an-from e 2 fi dl) #t))
+
+(define (an-fn-body fi)
+  (if (and (an (get fi "core") fi 0) (not (get fi "res")))
+      (do (put! fi "res" #t)
+          (set! CHANGED #t))))
+
+; ---- the call graph ----
+
+(define (reach-from name out)
+  (let ((calls (get (get FNS name) "calls")) (i 1))
+    (while (<= i (len calls))
+      (if (not (get out (get calls i)))
+          (do (put! out (get calls i) #t)
+              (reach-from (get calls i) out)))
+      (set! i (+ i 1)))
+    out))
+
+; The functions reachable from `entry`, resolved, in a list; REACH filled for each.
+(define (reachable entry)
+  (let ((out (list entry)) (i 1))
+    (put! (get FNS entry) "listed" #t)
+    (while (<= i (len out))
+      (let ((fi (get FNS (get out i))) (j 1))
+        (resolve-fn fi)
+        (while (<= j (len (get fi "calls")))
+          (let ((g (get FNS (get (get fi "calls") j))))
+            (if (not (get g "listed"))
+                (do (put! g "listed" #t)
+                    (push out (get g "name")))))
+          (set! j (+ j 1))))
+      (set! i (+ i 1)))
+    (set! REACH (table))
+    (each-fn out (fn (fi) (put! REACH (get fi "name") (reach-from (get fi "name") (table)))))
+    out))
+
+; ---- annotation ----
+
+(define (st? e) (not (get NBT e)))
+(define (at e fi) ((get AT (get e 1)) e fi))
+
+(define (at-from out e i fi)
+  (while (<= i (len e))
+    (push out (at (get e i) fi))
+    (set! i (+ i 1)))
+  out)
+
+(define (at-mixed e fi static-tag mixed-tag dyn-tag)
+  (at-from (list (cond ((not (st? (get e 2))) dyn-tag) ((st? e) static-tag) (else mixed-tag))) e 2 fi))
+
+(define (slot-flags fi slots key)
+  (let ((out (table)) (i 1))
+    (while (<= i (len slots))
+      (push out (if (get (get fi key) (get slots i)) #t #f))
+      (set! i (+ i 1)))
+    out))
+
+(define (at-let e fi)
+  (let ((slot (get e 2)) (assigned (if (get (get fi "assigned") (get e 2)) #t #f)))
+    (if (dyn? fi slot)
+        (list "LETD" slot (at (get e 3) fi) (at (get e 4) fi) assigned (not assigned))
+        (list (if (st? e) "LET" "LETS") slot (at (get e 3) fi) (at (get e 4) fi)))))
+
+(define MEMO-TARGETS nil)
+
+(define (at-call e fi)
+  (let ((g (get FNS (get e 2))))
+    (if (get MEMO e) (put! MEMO-TARGETS (get g "name") #t))
+    (at-from (list (cond ((get MEMO e) "MEMO") ((st? e) "CALL") (else "UNF")) (get g "rec")) e 3 fi)))
+
+(define (at-prim e fi)
+  (let ((n (- (len e) 2)) (op (get e 2)))
+    (at-from (list (cond ((not (st? e)) "PD") ((get N-ARY op) "PN") ((= n 1) "P1") ((= n 2) "P2") (else "PN")) op)
+             e 3 fi)))
+
+(define AT (table))
+(put! AT "const" (fn (e fi) (list "K" (get e 2))))
+(put! AT "var" (fn (e fi) (list (if (dyn? fi (get e 2)) "DV" "V") (get e 2))))
+(put! AT "glob" (fn (e fi) (list "G" (get e 2))))
+(put! AT "ext" (fn (e fi) (list "GGET" (list "K" (get e 2)))))
+(put! AT "if" (fn (e fi) (at-mixed e fi "IF" "IFS" "IFD")))
+(put! AT "do" (fn (e fi) (at-from (list (if (st? e) "DO" "DOD")) e 2 fi)))
+(put! AT "let" at-let)
+(put! AT "set" (fn (e fi) (list (if (dyn? fi (get e 2)) "SETD" "SET") (get e 2) (at (get e 3) fi))))
+(put! AT "while" (fn (e fi) (at-mixed e fi "WHILE" "WHILES" "WHILED")))
+(put! AT "call" at-call)
+(put! AT "prim" at-prim)
+(put! AT "fn" (fn (e fi) (list "FN" (get e 2) (slot-flags fi (get e 2) "assigned") (at (get e 3) fi))))
+(put! AT "dcall" (fn (e fi) (at-from (list "DCALL") e 2 fi)))
+(put! AT "and" (fn (e fi) (at-mixed e fi "AND" "ANDS" "ANDD")))
+(put! AT "or" (fn (e fi) (at-mixed e fi "OR" "ORS" "ORD")))
+(put! AT "cell" (fn (e fi) (list "CELL" (get e 2) (at (get e 3) fi) (at (get e 4) fi))))
+(put! AT "steal" (fn (e fi) (list "STEAL" (get e 2) (get e 3) (at (get e 4) fi))))
+(put! AT "cget" (fn (e fi) (list "CGET" (get e 2))))
+(put! AT "cset" (fn (e fi) (list "CSET" (get e 2) (at (get e 3) fi))))
+(put! AT "esc" (fn (e fi) (list "ESC" (get e 2) (get e 3) (at (get e 4) fi))))
+(put! AT "throw" (fn (e fi) (list "THROW" (get e 2) (at (get e 3) fi))))
+(put! AT "gget" (fn (e fi) (list "GGET" (at (get e 2) fi))))
+(put! AT "gset" (fn (e fi) (list "GSET" (at (get e 2) fi) (at (get e 3) fi))))
+
+; The two-level function record of fi (mix-spec.qc's F- fields); its body is annotated later.
+(define (fn-record fi)
+  (let ((slots (table)) (i 1))
+    (while (<= i (get fi "nparams"))
+      (push slots i)
+      (set! i (+ i 1)))
+    (list (get fi "name") slots (slot-flags fi slots "bt") nil (slot-flags fi slots "assigned")
+          (let ((subst (slot-flags fi slots "assigned")) (j 1))
+            (while (<= j (len subst))
+              (put! subst j (not (get subst j)))
+              (set! j (+ j 1)))
+            subst))))
+
+; ---- the analysis ----
+
+(define (each-fn names f)
+  (let ((i 1))
+    (while (<= i (len names))
+      (f (get FNS (get names i)))
+      (set! i (+ i 1)))))
+
+; The two-level program of `prog` for entry function `entry` with `division` (a list: #t for
+; each dynamic parameter): (entry record, memoized records).
+(define (bta prog entry division)
+  (collect prog)
+  (if (not (get FNS entry)) (bta-error (.. "no function " entry)))
+  (set! NBT (table))
+  (set! MEMO (table))
+  (set! MEMO-TARGETS (table))
+  (let ((names (reachable entry)) (fi (get FNS entry)) (i 1))
+    (while (<= i (len division))
+      (raise fi i (get division i))
+      (set! i (+ i 1)))
+    (set! CHANGED #t)
+    (while CHANGED
+      (set! CHANGED #f)
+      (each-fn names an-fn-body))
+    (each-fn names (fn (g) (put! g "rec" (fn-record g))))
+    (each-fn names (fn (g) (put! (get g "rec") F-BODY (at (get g "core") g))))
+    (let ((memo (table)))
+      (each-fn names (fn (g) (if (get MEMO-TARGETS (get g "name")) (push memo (get g "rec")))))
+      (if (not (get MEMO-TARGETS entry)) (push memo (get fi "rec")))
+      (list (get fi "rec") memo))))
+
+; mix: the residual program of `prog` specialized to the static arguments `svals` of `entry`.
+(define (mix prog entry division svals prefix)
+  (specialize (bta prog entry division) svals prefix))
