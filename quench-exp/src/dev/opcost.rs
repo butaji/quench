@@ -4,7 +4,7 @@
 //! its Block outside `(rt ...)` (the exact fallback), with an `if` counting its test and its
 //! then-branch, and `(call BLOCK ...)` the named `defblock`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use crate::qc::reader::read_all;
 use crate::tree::Tree;
@@ -22,6 +22,8 @@ pub struct OpCosts {
     prims: HashMap<String, u32>,
     blocks: HashMap<String, Tree>,
     ops: HashMap<String, u32>,
+    /// The prims and blocks each op or block is made of.
+    deps: HashMap<String, Vec<String>>,
 }
 
 fn items(t: &Tree) -> &[Tree] {
@@ -36,6 +38,16 @@ fn sym(t: &Tree) -> &str {
         Tree::Sym(s) => s,
         _ => "",
     }
+}
+
+/// The names a Block uses: the prims it applies and the blocks it calls.
+fn uses(t: &Tree) -> Vec<String> {
+    let v = items(t);
+    let own = match v.first().map_or("", sym) {
+        "prim" | "call" => v.get(1).map(|n| sym(n).to_string()),
+        _ => None,
+    };
+    own.into_iter().chain(v.iter().flat_map(uses)).collect()
 }
 
 impl OpCosts {
@@ -60,7 +72,11 @@ impl OpCosts {
         for f in forms.iter().map(items) {
             match (f.first().map_or("", sym), f) {
                 ("defprim", [_, name, _, _, Tree::Int(c)]) => _ = self.prims.insert(sym(name).into(), *c as u32),
-                ("defblock", [_, head, body]) => _ = self.blocks.insert(sym(&items(head)[0]).into(), body.clone()),
+                ("defblock", [_, head, body]) => {
+                    let name = sym(&items(head)[0]).to_string();
+                    self.deps.insert(name.clone(), uses(body));
+                    self.blocks.insert(name, body.clone());
+                }
                 _ => {}
             }
         }
@@ -72,12 +88,15 @@ impl OpCosts {
         for f in forms.iter().map(items).filter(|f| f.first().map(sym) == Some("defop")) {
             let [_, head, block, rows @ ..] = f else { continue };
             let base = self.cost(block) + dispatch;
+            let used = uses(block);
             if rows.is_empty() {
                 self.ops.insert(sym(&items(head)[0]).into(), base);
+                self.deps.insert(sym(&items(head)[0]).into(), used.clone());
             }
             for row in rows.iter().map(items) {
                 let args: u32 = row.iter().skip(1).map(|a| self.cost(a)).sum();
                 self.ops.insert(sym(&row[0]).into(), base + args);
+                self.deps.insert(sym(&row[0]).into(), used.clone());
             }
         }
     }
@@ -102,7 +121,13 @@ impl OpCosts {
         self.ops.get(name).copied().unwrap_or(0)
     }
 
-    pub fn defines(&self, name: &str) -> bool {
-        self.ops.contains_key(name)
+    /// The ops whose meaning depends on any of `blocks` (op names, `defblock`s or `defprim`s):
+    /// those named, and every op or block built on one, transitively.
+    pub fn affected_ops(&self, blocks: &[String]) -> BTreeSet<String> {
+        let mut hit: BTreeSet<String> = blocks.iter().cloned().collect();
+        while let Some(next) = self.deps.iter().find(|(k, d)| !hit.contains(*k) && d.iter().any(|x| hit.contains(x))).map(|(k, _)| k.clone()) {
+            hit.insert(next);
+        }
+        hit.into_iter().filter(|b| self.ops.contains_key(b)).collect()
     }
 }

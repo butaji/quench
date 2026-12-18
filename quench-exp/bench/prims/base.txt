@@ -1,0 +1,13 @@
+arith 96.0 34.0
+field_get 52.0 29.0
+field_inc 138.0 76.0
+field_set 56.0 37.3
+global_call 242.0 94.0
+index_get 49.0 33.0
+index_set 50.0 35.0
+loop 33.0 18.0
+method_call 263.0 104.0
+nested_get 101.0 62.0
+recursion 3212.0 1331.9
+table_ctor 1225.1 782.5
+test_compare 169.0 92.0

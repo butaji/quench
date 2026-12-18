@@ -13,6 +13,8 @@ fn main() {
     let mut vm = Vm::new();
     let r = install(&mut vm).and_then(|()| run_script(&mut vm, &args));
     vm.flush();
+    #[cfg(feature = "prof")]
+    ql::vm::prof::report();
     // The process exit frees the heap at once; dropping it object by object costs as much as
     // compiling the program (json.lua: 3.8M Ir).
     std::mem::forget(vm);
