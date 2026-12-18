@@ -55,10 +55,11 @@ fn step_ordinary_generic<const OP: u16, const ACC: u8, const FLAG: u8>(
     let mut stage = read_stage(cx);
     let mut frame = row_frame::<OP, ACC, FLAG>(cx, r, ip, i, view);
     frame.trust_this = trust_this;
-    if const { is_notes_row::<OP, FLAG>() } {
-        if arithmetic {
-            frame.feedback = Some((cx, ip));
-        }
+    if const { is_notes_row::<OP, FLAG>() }
+        && arithmetic
+        && unsafe { crate::dispatch_fast::operand_feedback::collects_feedback(cx) }
+    {
+        frame.feedback = Some((cx, ip));
     }
     step_row::<OP, _>(&mut stage, &mut frame, operation)
 }

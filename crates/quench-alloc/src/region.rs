@@ -77,6 +77,17 @@ pub fn release_empty_pages() {
     }
 }
 
+/// Returns every empty pool page and general-arena free page to the kernel immediately, without
+/// retaining prior burst pages or waiting for `PURGE_DELAY`.
+pub fn release_all_empty_pages() {
+    large::GENERAL.release();
+    let heap = thread_heap();
+    if !heap.is_null() {
+        // SAFETY: the calling thread owns its heap.
+        unsafe { (*heap).release_all_empty(Instant::now()) };
+    }
+}
+
 /// Whether `block` lies in this allocator's pages.
 #[inline(always)]
 pub fn owns(block: *const u8) -> bool {

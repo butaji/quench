@@ -78,6 +78,65 @@ pub fn prove_view<S: ArenaStage>(
     from_backing(stage, values, length, miss)
 }
 
+#[cfg(not(stencil_build))]
+fn guard_header_zero_origin<S: Stage>(stage: &mut S, header: S::Word, miss: S::Miss) -> Option<()> {
+    let origin_word = header_origin(stage, header);
+    let zero_origin = stage.eq_imm(origin_word, 0u32);
+    stage.guard(zero_origin, miss)
+}
+
+/// Guards that a hoisted `DenseView` has zero origin (`Origin::Zero`), leaving at `miss`.
+#[cfg(not(stencil_build))]
+pub fn guard_zero_origin<S: Stage>(
+    stage: &mut S,
+    view: DenseView<S::Word>,
+    miss: S::Miss,
+) -> Option<()> {
+    let DenseEncoding::Header(header) = view.encoding else {
+        return Some(());
+    };
+    guard_header_zero_origin(stage, header, miss)
+}
+
+/// Specializes a hoisted `DenseView` in a loop preheader for a wide backing: guards against
+/// `DOUBLE_LEN`, narrows the encoding to `DenseEncoding::Tagged` (guarding `origin == 0` when
+/// `fixed_zero_origin` holds, else caching `origin`), and when `writable` stores `OTHERS_UNKNOWN`
+/// so in-loop stores emit zero counting overhead (`replace_uncounted_element`).
+#[cfg(not(stencil_build))]
+pub fn specialize_wide_view<S: Stage>(
+    stage: &mut S,
+    view: DenseView<S::Word>,
+    (writable, fixed_zero_origin): (bool, bool),
+    miss: S::Miss,
+) -> Option<DenseView<S::Word>> {
+    let DenseEncoding::Header(header) = view.encoding else {
+        return Some(view);
+    };
+    let double = stage.and_imm(header, u64::from(crate::heap::DOUBLE_LEN));
+    let wide = stage.eq_imm(double, 0u32);
+    stage.guard(wide, miss)?;
+    let encoding = if fixed_zero_origin {
+        guard_header_zero_origin(stage, header, miss)?;
+        DenseEncoding::Tagged(None)
+    } else {
+        DenseEncoding::Tagged(Some(header_origin(stage, header)))
+    };
+    if writable {
+        let unknown = stage.constant(u64::from(crate::heap::OTHERS_UNKNOWN));
+        stage.store_u32(
+            Region::Elements.mutable(),
+            view.values,
+            from_values(crate::heap::ELEMENT_RUN_OTHERS_OFFSET),
+            unknown,
+        );
+    }
+    Some(DenseView {
+        encoding,
+        uncounted: writable,
+        ..view
+    })
+}
+
 /// Resolve a live view where a failed proof can fall through to the frame's
 /// ordinary element path. A direct read consumes its backing immediately.
 /// Stores still need the writable proof and barrier on the ordinary path.

@@ -139,11 +139,13 @@ fn span_store<const OP: u16>(
     let Step::Value(word) = step_row::<OP, _>(&mut stage, &mut frame, operation) else {
         return Err(crate::dispatch_fast::element_protocol_row(false, typed()).dispatch());
     };
-    // SAFETY: this is the store's record, including in a fused sequence.
-    unsafe {
-        match known {
-            Some(kinds) => note_element_kinds(cx, ip, kinds),
-            None => note_element(cx, ip, OperandKinds::DENSE, Value::from_bits(word)),
+    if unsafe { crate::dispatch_fast::operand_feedback::collects_feedback(cx) } {
+        // SAFETY: this is the store's record, including in a fused sequence.
+        unsafe {
+            match known {
+                Some(kinds) => note_element_kinds(cx, ip, kinds),
+                None => note_element(cx, ip, OperandKinds::DENSE, Value::from_bits(word)),
+            }
         }
     }
     Ok(())

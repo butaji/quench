@@ -1,5 +1,5 @@
-//! A direct eval's functions compile on first call from a source of four megabytes or more
-//! (`ParsedProgramShape::stubbing`), and behave as their eager compile does.
+//! A direct eval's functions compile on first call at any size (`ParsedProgramShape::stubbing`),
+//! and behave as their eager compile does.
 use super::tests::result_of;
 
 /// `body` as a JavaScript string literal.
@@ -13,8 +13,9 @@ fn js_literal(body: &str) -> String {
 }
 
 /// What a direct eval of `body` in a derived class's method, which also names a private field,
-/// gives: padded past the size from which a direct eval's functions compile on first call, and
-/// as the same text with a comment of one line in its place, which compiles them eagerly. The
+/// gives: padded to four megabytes, and as the same text with a comment of one line in its
+/// place. Both stub their functions now (`stubbing`), so the two results check that a stubbed
+/// eval agrees with itself at either size, not with an eager compile. The
 /// two results join with `|||`.
 fn stubbed_and_eager(body: &str) -> String {
     let source = format!(

@@ -75,6 +75,7 @@ fn field_rep(snapshot: &LoopSnapshot, lookup: FieldLookup, exact_mode: bool) -> 
     };
     match lookup_sorted(&snapshot.field_reads, cache_site) {
         Some(FieldReadSnap::Own(e)) if e.ty.is_int32() => RegRep::Int32,
+        Some(FieldReadSnap::Own(e)) if e.ty == super::BOOL_TYPE => RegRep::Bool,
         Some(FieldReadSnap::Own(e)) if e.ty.is_subtype(Type::NUMBER) => {
             RegRep::Float64 { lua_float: exact_mode }
         }
@@ -99,13 +100,15 @@ fn transfer_tagged_dest(
     modified: &mut BitSet,
 ) -> bool {
     match *op {
+        Operation::LogicalNot { destination, .. }
+        | Operation::Equality { destination, .. }
+        | Operation::TypeofTest { destination, .. } => {
+            super::join_reg(reps, modified, destination, RegRep::Bool)
+        }
         Operation::Void { destination }
         | Operation::LoadThis { destination }
         | Operation::LoadCapture { destination, .. }
         | Operation::LoadEnvLocal { destination, .. }
-        | Operation::LogicalNot { destination, .. }
-        | Operation::Equality { destination, .. }
-        | Operation::TypeofTest { destination, .. }
         | Operation::ElementRead { destination, .. } => {
             super::join_reg(reps, modified, destination, RegRep::Tagged)
         }
@@ -219,7 +222,7 @@ fn other_number_dest_rep(op: NumberOperation, exact_mode: bool) -> Option<(Regis
         NumberOperation::Remainder(r) => {
             Some((r.destination, RegRep::Float64 { lua_float: r.mode == ArithmeticMode::Exact }))
         }
-        NumberOperation::RelationValue(c) => Some((c.destination, RegRep::Tagged)),
+        NumberOperation::RelationValue(c) => Some((c.destination, RegRep::Bool)),
         _ => None,
     }
 }

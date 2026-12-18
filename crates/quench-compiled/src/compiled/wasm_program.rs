@@ -57,9 +57,11 @@ impl Vm {
         let compile_started = diagnostics.then(quench_runtime::clock::host_instant);
         let (layout, settled) =
             self.build_wasm_layout(program, env, diagnostics, (root, root_only))?;
+        quench_alloc::release_scratch_phase();
+        quench_alloc::release_all_empty_pages();
         let installed =
             self.install_wasm_program(program, compile_started, diagnostics, layout, settled);
-        quench_alloc::release_empty_pages();
+        quench_alloc::release_all_empty_pages();
         quench_alloc::release_scratch_phase();
         installed
     }

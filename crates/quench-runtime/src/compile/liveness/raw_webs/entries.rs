@@ -29,16 +29,18 @@ pub(crate) fn raw_live(function: &Function) -> Option<Vec<RegisterSet>> {
         return None;
     }
     let (transfers, successors, live) = solve_unsited(function)?;
+    let neutral = |_: usize| true;
     Some(
-        webs(
+        webs(&WebsQuery {
             function,
-            &successors,
-            &live,
-            &transfers,
-            &|_| true,
-            false,
-            true,
-        )
+            successors: &successors,
+            live: &live,
+            transfers: &transfers,
+            constant_neutral: &neutral,
+            returns_wide: false,
+            rewritten: true,
+            compute_raw_live: true,
+        })
         .raw_live,
     )
 }
@@ -67,15 +69,22 @@ pub(crate) fn use_raw_forms(
     }) {
         return Some(live);
     }
-    let webs = raw_webs(
+    let webs = webs(&WebsQuery {
         function,
-        &successors,
-        &live,
-        &transfers,
+        successors: &successors,
+        live: &live,
+        transfers: &transfers,
         constant_neutral,
         returns_wide,
-    );
-    for pc in webs.raw_ops.iter() {
+        rewritten: false,
+        compute_raw_live: false,
+    });
+    rewrite_raw_ops(function, &webs.raw_ops);
+    Some(live)
+}
+
+fn rewrite_raw_ops(function: &mut Function, raw_ops: &BitSet) {
+    for pc in raw_ops.iter() {
         let packed = function.code[pc];
         let op = function.instruction_at(pc).op();
         let Some(raw_op) = raw_form(op) else { continue };
@@ -85,5 +94,4 @@ pub(crate) fn use_raw_forms(
             function.code[pc].set_op(raw_op);
         }
     }
-    Some(live)
 }

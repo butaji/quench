@@ -16,6 +16,8 @@ pub(crate) enum SourceText {
     /// The text of a guest string the program compiled from (an eval's source), shared with
     /// that string's storage.
     Local(std::rc::Rc<str>),
+    /// Indirect eval/rope-leaf text whose heap box drops as soon as strong references hit 0.
+    LocalLeaf(std::rc::Rc<Box<str>>),
     /// The text of a host caller's owned string, which the program keeps as it is: a host that
     /// already owns its source hands the string over instead of a copy of it.
     Owned(std::rc::Rc<String>),
@@ -184,6 +186,7 @@ impl std::ops::Deref for SourceText {
         match self {
             Self::Shared(text) => text,
             Self::Local(text) => text,
+            Self::LocalLeaf(text) => text,
             Self::Owned(text) => text,
             Self::Static(text) => text,
             Self::Kept(text) => text,

@@ -46,11 +46,12 @@ pub(super) unsafe fn prove_plain_link(cx: *mut LaneContext, ip: Ip, i: &LaneInst
     }
     i.call_link.set(i.call_link.get() | PLAIN_LINK);
     // SAFETY: the record belongs to the running region, whose first record is `base`.
-    let owner = unsafe {
-        let base = (*cx).base;
-        SpecializedRegion::site_owner(base, ip.offset_from_unsigned(base))
-    };
-    retire_site_feedback(owner);
+    let base = unsafe { (*cx).base };
+    if unsafe { SpecializedRegion::has_feedback_at(base) } {
+        // SAFETY: `has_feedback_at(base)` holds only when owners were allocated.
+        let owner = unsafe { SpecializedRegion::site_owner(base, ip.offset_from_unsigned(base)) };
+        retire_site_feedback(owner);
+    }
 }
 
 const _: () = assert!(std::mem::size_of::<LaneInstruction>() == 4 * std::mem::size_of::<u64>());

@@ -181,8 +181,18 @@ fn admit_env_or_global(ctx: &mut BuildCtx<'_, '_>, pc: u32, op: &Operation<u64, 
         }
         Operation::LoadName { receiver, .. } => admit_load_name(ctx, pc, receiver),
         Operation::Call(CallOperation::Site(site)) => admit_call(ctx, pc, site),
+        Operation::Return { .. } => admit_return(ctx),
         _ => false,
     }
+}
+
+fn admit_return(ctx: &mut BuildCtx<'_, '_>) -> bool {
+    if !ctx.input.program.function(ctx.input.function_id as usize).handlers.is_empty() {
+        return false;
+    }
+    // `LANE_BODY_RETURNED` writes `returned_pc` into the dispatch payload, so `Crossing::Bare` is excluded.
+    ctx.collect.uses_heap = true;
+    true
 }
 
 fn admit_pure_op(op: &Operation<u64, ()>) -> bool {

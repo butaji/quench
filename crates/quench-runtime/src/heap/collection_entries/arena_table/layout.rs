@@ -123,12 +123,15 @@ impl<T: ArenaEntry> EntriesViewMut<'_, T> {
         let tags = alloc_run(&mut self.arenas.tags, runs);
         let slots = alloc_run(&mut self.arenas.slots, runs);
         let arenas = &mut *self.arenas;
-        let hashes =
-            &arenas.hashes.run_raw(entries.hashes, entries.capacity)[..entries.len as usize];
+        let len = entries.len as usize;
+        let keys = &arenas.keys.run_raw(entries.keys, entries.capacity)[..len];
+        let hashes = &arenas.hashes.run_raw(entries.hashes, entries.capacity)[..len];
         index::fill(
             arenas.tags.run_raw_mut(tags, runs),
             arenas.slots.run_raw_mut(slots, runs),
+            keys,
             hashes,
+            HOLE,
         );
         (tags, slots)
     }

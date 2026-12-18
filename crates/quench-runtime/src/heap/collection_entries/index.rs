@@ -88,12 +88,20 @@ pub(super) fn link(tags: &mut [u8], slots: &mut [u32], hash: u32, slot: usize) {
     slots[bucket] = u32::try_from(slot).expect("a collection's slots fit its index");
 }
 
-/// Empties `tags` and `slots` (`bucket_count` buckets each) and links the slots of `hashes`.
-pub(super) fn fill(tags: &mut [u8], slots: &mut [u32], hashes: &[u32]) {
+/// Empties `tags` and `slots` (`bucket_count` buckets each) and links the live slots of `hashes`.
+pub(super) fn fill(
+    tags: &mut [u8],
+    slots: &mut [u32],
+    keys: &[crate::Value],
+    hashes: &[u32],
+    hole: crate::Value,
+) {
     tags.fill(EMPTY);
     slots.fill(0);
-    for (slot, &hash) in hashes.iter().enumerate() {
-        link(tags, slots, hash, slot);
+    for (slot, (&key, &hash)) in keys.iter().zip(hashes.iter()).enumerate() {
+        if key != hole {
+            link(tags, slots, hash, slot);
+        }
     }
 }
 

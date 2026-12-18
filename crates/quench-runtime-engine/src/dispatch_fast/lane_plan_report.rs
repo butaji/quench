@@ -55,7 +55,7 @@ impl Vm {
     #[cfg(feature = "lane")]
     fn compile_stub_chunks(&mut self, stubs: Vec<(std::rc::Rc<ResidualProgram>, ProgramId, u32)>) {
         for (residual, id, function) in stubs {
-            if let Ok(FunctionKind::User(chunk, body)) =
+            if let Ok((chunk, body)) =
                 self.compile_first_chunk(&residual, (id, function))
             {
                 eprintln!(

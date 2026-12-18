@@ -59,10 +59,9 @@ pub struct NativeSupport {
 const BUILD_ID_HEX_DIGITS: usize = 16;
 const NATIVE_SDK_FEATURE: &str = "native-sdk";
 
-/// The linker script fragment that drops a self-contained image's unwind and landing-pad
-/// tables (`.eh_frame`, `.gcc_except_table`), inserted into the linker's default layout.
 #[cfg(target_os = "linux")]
-const DISCARD_UNWIND_TABLES: &str = "SECTIONS { /DISCARD/ : { *(.eh_frame) *(.eh_frame.*) *(.gcc_except_table) *(.gcc_except_table.*) } } INSERT AFTER .text;\n";
+#[path = "../../../discard_unwind.rs"]
+mod discard_unwind;
 
 impl NativeSupport {
     /// Fails unless the engine library is the build this compiler is (`AHEAD_BUILD_ID_MARK`, which
@@ -370,7 +369,7 @@ fn apply_static_image(command: &mut Command, executable: &Path) -> Result<(), St
     let mut script = executable.as_os_str().to_owned();
     script.push(".discard-unwind.ld");
     let script = PathBuf::from(script);
-    std::fs::write(&script, DISCARD_UNWIND_TABLES)
+    std::fs::write(&script, discard_unwind::DISCARD_UNWIND_TABLES)
         .map_err(|error| format!("{}: {error}", script.display()))?;
     command
         .arg("-C")

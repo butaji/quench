@@ -140,6 +140,7 @@ impl Heap {
         for text in std::mem::take(&mut string_out.dead_texts) {
             self.string_arenas.release(text);
         }
+        self.string_arenas.prune_dead_leaves();
         self.payload_bytes = self.payload_bytes.saturating_sub(string_out.dead_bytes);
         *live_payload_bytes += string_out.live_bytes;
         let side_live = self.sweep_side_records(full, age);

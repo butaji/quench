@@ -109,8 +109,10 @@ macro_rules! lane_arith_frame {
                 {
                     return;
                 }
-                // SAFETY: the frame holds feedback only for a record with an operand byte.
-                unsafe { crate::dispatch_fast::operand_feedback::note_widened(cx, ip, pair) };
+                if unsafe { crate::dispatch_fast::operand_feedback::collects_feedback(cx) } {
+                    // SAFETY: the frame holds feedback only for a record with an operand byte.
+                    unsafe { crate::dispatch_fast::operand_feedback::note_widened(cx, ip, pair) };
+                }
                 self.feedback = None;
             }
             /// A register's word, or the constant or local the record names.

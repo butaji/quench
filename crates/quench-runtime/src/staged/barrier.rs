@@ -89,6 +89,22 @@ pub fn value_unlogged<S: Stage>(
         .map(drop)
 }
 
+/// Continues where storing `value` into the direct array `base` logs nothing once `STORE_WATCH_COUNTS`
+/// is already known clear: a heap value needs its owner a direct array and `unmarked`.
+#[cfg(not(stencil_build))]
+#[inline]
+pub fn value_unlogged_array<S: Stage>(
+    stage: &mut S,
+    payload: S::Word,
+    list: MarkList,
+    base: S::Word,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
+    let heap = super::value::is_kind(stage, value, super::value::Kind::Heap);
+    unlogged_when(stage, heap, payload, list, base, miss)
+}
+
 /// Continues where storing `value` into the direct array `base` logs nothing, the whole rule of
 /// `RecordSpace::store_logs`: a heap value needs its owner a direct array and `unmarked`; an
 /// immediate needs that too only while old records keep counts (the `counts` bit of the payload's
@@ -110,6 +126,18 @@ pub fn counted_store_unlogged<S: Stage>(
     let counted_bit = stage.and_imm(word, counts);
     let counted = stage.ne_imm(counted_bit, 0_u64);
     let tested = stage.any(heap, counted);
+    unlogged_when(stage, tested, payload, list, base, miss)
+}
+
+#[inline]
+fn unlogged_when<S: Stage>(
+    stage: &mut S,
+    tested: S::Cond,
+    payload: S::Word,
+    list: MarkList,
+    base: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     let zero = stage.constant(0);
     stage
         .choose_leaving(

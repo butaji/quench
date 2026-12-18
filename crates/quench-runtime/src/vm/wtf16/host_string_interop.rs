@@ -36,6 +36,15 @@ impl JsString {
         Self::from_text(text)
     }
 
+    /// `text` as a string sharing its indirect ASCII leaf allocation (`FlatUnits::AsciiLeaf`)
+    /// when too long to sit inline.
+    pub(crate) fn from_shared_leaf(text: &Rc<Box<str>>) -> Self {
+        if text.is_ascii() && text.len() > SHORT_ASCII_CAPACITY {
+            return Self::from_flat(FlatUnits::AsciiLeaf(Rc::clone(text)));
+        }
+        Self::from_text(text)
+    }
+
     /// Whether this is a rope of ASCII units not made flat yet.
     pub(crate) fn is_unflattened_ascii_rope(&self) -> bool {
         matches!(&self.repr, Repr::Shared(inner) if inner.ascii && inner.flat.get().is_none() && inner.unflattened_host().is_none())
@@ -139,20 +148,13 @@ impl JsString {
         if let Some(host) = self.unflattened_host() {
             return host;
         }
-        match self.flat() {
-            FlatUnits::Short(text) => text.as_str(),
-            FlatUnits::Ascii(text) => text,
-            FlatUnits::AsciiSlice(slice) => &slice.text[slice.range.clone()],
-            // SAFETY: an ASCII buffer holds only ASCII bytes, which are UTF-8.
-            FlatUnits::AsciiPrefix(buffer, length) => unsafe {
-                std::str::from_utf8_unchecked(buffer.prefix(*length))
-            },
+        let flat = self.flat();
+        if let Some(text) = flat.ascii_str() {
+            return text;
+        }
+        match flat {
             FlatUnits::Parts(_) => parts::not_written_out(),
-            wide @ (FlatUnits::Wide(_)
-            | FlatUnits::WideSlice(_)
-            | FlatUnits::WidePrefix(..)
-            | FlatUnits::Latin1(_)
-            | FlatUnits::Latin1Prefix(..)) => match &self.repr {
+            wide => match &self.repr {
                 Repr::Shared(inner) => inner.host(|| match wide.view() {
                     Units::Wide(units) => Rc::<str>::from(utf16_lossy(units)),
                     Units::Latin1(bytes) => Rc::<str>::from(latin1_text(bytes)),

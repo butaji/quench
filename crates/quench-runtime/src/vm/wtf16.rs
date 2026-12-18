@@ -236,6 +236,8 @@ pub enum FlatUnits {
     /// and need no second allocation.
     Short(ShortAscii),
     Ascii(Rc<str>),
+    /// Shared large ASCII text behind an indirection whose box drops as soon as strong refs hit 0.
+    AsciiLeaf(Rc<Box<str>>),
     /// A run of longer ASCII storage, shared instead of copied, as V8's sliced strings are:
     /// taking the rest of a scanned text costs one small record, not a copy of the rest.
     AsciiSlice(Rc<AsciiSlice>),
@@ -274,10 +276,13 @@ pub(crate) struct WideSlice {
 /// strings start at 13 characters; a slice record here is two words past its count header.
 const WIDE_SLICE_MIN_UNITS: usize = 32;
 
+/// Owned handle re-exported from `flat_units`.
+pub(crate) use flat_units::AsciiText;
+
 /// The bytes `range` of shared ASCII storage; never shorter than `SHORT_ASCII_CAPACITY`
 /// allows inline, and never a slice of a slice.
 pub(crate) struct AsciiSlice {
-    text: Rc<str>,
+    text: AsciiText,
     range: Range<usize>,
 }
 

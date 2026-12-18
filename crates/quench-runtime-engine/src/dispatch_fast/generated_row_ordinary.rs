@@ -50,7 +50,9 @@ macro_rules! ordinary_row_body {
         } else {
             None
         };
-        let operands = if const { is_notes_row::<$op, $flag>() && $flag == FLAG_REGISTERS } {
+        let collects_feedback = const { is_notes_row::<$op, $flag>() }
+            && unsafe { crate::dispatch_fast::operand_feedback::collects_feedback($cx) };
+        let operands = if collects_feedback && const { $flag == FLAG_REGISTERS } {
             (
                 $r.get(Register::from_raw(
                     $i.b & quench_runtime::bytecode::Operand::PAYLOAD_MASK,
@@ -59,7 +61,7 @@ macro_rules! ordinary_row_body {
                     $i.c & quench_runtime::bytecode::Operand::PAYLOAD_MASK,
                 )),
             )
-        } else if const { is_notes_row::<$op, $flag>() } {
+        } else if collects_feedback {
             crate::dispatch_fast::operand_feedback::row_operands($cx, $r, $i)
         } else {
             (Value::integer(0), Value::integer(0))
@@ -79,7 +81,7 @@ macro_rules! ordinary_row_body {
             arithmetic,
             $trusts_this,
         );
-        if const { is_notes_row::<$op, $flag>() } {
+        if collects_feedback {
             if !arithmetic && let Step::Value(value) = step {
                 // SAFETY: the record is this arithmetic record of the running view.
                 unsafe {

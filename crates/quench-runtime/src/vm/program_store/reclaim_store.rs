@@ -32,6 +32,34 @@ impl ProgramStore {
                 .any(|(_, script)| script.owner.strong_count() == 0)
     }
 
+    /// Marks the programs that the compiled code of referenced first-call stubs names: a
+    /// stub's code keeps its chunk's program alive, as the stub's closures keep the stub's.
+    pub(crate) fn mark_compiled_code_references(&self, referenced: &mut BitSet) {
+        loop {
+            let mut grew = false;
+            for (index, entry) in self.programs.iter().enumerate() {
+                let Some(entry) = entry.as_deref() else {
+                    continue;
+                };
+                if !referenced.contains(index) {
+                    continue;
+                }
+                for function in 0..entry.residual.functions.len() {
+                    let Some((program, _)) = entry.residual.entered_code(function as u32) else {
+                        continue;
+                    };
+                    if !referenced.contains(program.index()) {
+                        referenced.checked_insert(program.index());
+                        grew = true;
+                    }
+                }
+            }
+            if !grew {
+                return;
+            }
+        }
+    }
+
     /// Marks the references an owned script keeps: its source, while it is owned or an instance lives,
     /// and its instances, while it is owned.
     fn mark_owned_script_references(&self, referenced: &mut BitSet) {

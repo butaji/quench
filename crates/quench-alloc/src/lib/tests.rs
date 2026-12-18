@@ -115,6 +115,30 @@ fn released_empty_pages_return_zeroed_before_fresh_ones() {
     }
 }
 
+#[test]
+fn release_all_empty_pages_purges_immediately() {
+    let allocator = enabled();
+    let layout = Layout::from_size_align(512, 16).unwrap();
+    let per_page = (PAGE_BYTES - PAGE_HEADER_BYTES) / 512;
+    let blocks: Vec<*mut u8> = (0..per_page * 6)
+        .map(|_| unsafe { allocator.alloc(layout) })
+        .collect();
+    for block in blocks {
+        unsafe { allocator.dealloc(block, layout) };
+    }
+    let state = unsafe { &*thread_heap() };
+    let empty_before = empty_pages(state);
+    assert!(empty_before > 1);
+    let returned_before = state.decommitted_len;
+    // Call `release_empty_pages` once so `released_at` is fresh, then ensure `release_all_empty_pages`
+    // bypasses both `PURGE_DELAY` and watermark retention to return every empty page at once.
+    release_empty_pages();
+    release_all_empty_pages();
+    let state = unsafe { &*thread_heap() };
+    assert_eq!(empty_pages(state), 0);
+    assert!(state.decommitted_len >= returned_before + empty_before);
+}
+
 /// The number of empty pages on the chain of `state`.
 fn empty_pages(state: &Heap) -> usize {
     let mut count = 0;

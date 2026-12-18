@@ -88,6 +88,10 @@ pub struct FunctionSlot {
     pub(super) unlowered: UnlowerCell,
     /// The unlowered record its first runs execute until it lowers (`tier0`).
     pub(super) tier0: Lazy<tier0::Tier0Block>,
+    /// The code a first-call stub's first call compiled, once it did (`Vm::compile_first_chunk`),
+    /// packed as `(program + 1) << 32 | function`, 0 while there is none. Calls of every closure
+    /// of the stub enter it.
+    pub(super) compiled: std::cell::Cell<u64>,
 }
 
 /// A slot's unlowered record: as compiled, for a function about to run (a first-call chunk's),
@@ -200,7 +204,27 @@ impl FunctionSlot {
             record,
             unlowered: UnlowerCell::new(unlowered),
             tier0: Lazy::default(),
+            compiled: Default::default(),
         }
+    }
+
+    /// The code this stub's first call compiled, which calls of the stub enter instead.
+    #[inline]
+    pub(crate) fn compiled_code(&self) -> Option<(crate::vm::ProgramId, u32)> {
+        match self.compiled.get() {
+            0 => None,
+            packed => Some((
+                crate::vm::ProgramId::from_raw((packed >> 32) as u32 - 1),
+                packed as u32,
+            )),
+        }
+    }
+
+    /// Records `code` as this stub's compiled code, which it is given once.
+    pub(crate) fn set_compiled_code(&self, (program, function): (crate::vm::ProgramId, u32)) {
+        debug_assert_eq!(self.compiled.get(), 0, "a stub compiles once");
+        self.compiled
+            .set((u64::from(program.raw()) + 1) << 32 | u64::from(function));
     }
 
     #[inline]

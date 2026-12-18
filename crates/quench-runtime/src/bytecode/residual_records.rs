@@ -84,6 +84,15 @@ impl ResidualProgram {
         (index < self.functions.len()).then(|| self.function(index))
     }
 
+    /// The code that calls of `index` enter: the code its first call compiled when it is a
+    /// first-call stub that did, else the function itself.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub fn entered_code(&self, index: u32) -> Option<(crate::vm::ProgramId, u32)> {
+        self.functions
+            .get(index as usize)
+            .and_then(|slot| slot.compiled_code())
+    }
+
     /// What a call of `function` may do to a caller's proofs (`Function::call_effects`): unknown where the program holds
     /// no such function.
     pub fn call_effects(&self, function: u32) -> quench_rows::effects::CallEffects {

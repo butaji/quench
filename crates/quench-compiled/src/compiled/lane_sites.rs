@@ -203,8 +203,18 @@ impl Vm {
         &self,
         value: quench_runtime::value::Value,
     ) -> Option<quench_runtime::tier_surface::Native> {
-        match self.function_record(value)?.kind() {
-            quench_runtime::tier_surface::FunctionKind::Native(native) => Some(native),
+        use quench_runtime::host::HostIntrinsic;
+        use quench_runtime::tier_surface::{FunctionKind, Native};
+        let record = self.function_record(value)?;
+        match record.kind() {
+            FunctionKind::Native(Native::HostFunction) => {
+                let op = self.host_operation_index(record.env)? as usize;
+                match self.host.host_function_intrinsic(op)? {
+                    HostIntrinsic::FloatSqrt => Some(Native::MathSqrt),
+                    _ => None,
+                }
+            }
+            FunctionKind::Native(native) => Some(native),
             _ => None,
         }
     }

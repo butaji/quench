@@ -23,7 +23,10 @@ impl Vm {
             FlatUnits::Short(text) => {
                 return PreparedSubject::Local(quench_regexp::Subject::short_ascii(text.as_str()));
             }
-            FlatUnits::Ascii(_) | FlatUnits::AsciiSlice(_) | FlatUnits::Wide(_) => &*flat,
+            FlatUnits::Ascii(_)
+            | FlatUnits::AsciiLeaf(_)
+            | FlatUnits::AsciiSlice(_)
+            | FlatUnits::Wide(_) => &*flat,
             // A wide slice's and Latin-1 text's subjects share the string's storage; an append
             // buffer's prefix is copied into a subject once per run (`SubjectCache::run`), since
             // its storage may still change.
@@ -71,7 +74,7 @@ impl Vm {
                 FlatUnits::Wide(units) => subject.is_text_of(units),
                 ascii => ascii
                     .shared_ascii()
-                    .is_some_and(|(text, range)| subject.is_ascii_text_of(text, &range)),
+                    .is_some_and(|(text, range)| text.matches_subject(subject, &range)),
             })
     }
 
@@ -107,7 +110,7 @@ fn whole_storage_subject(text: &FlatUnits) -> quench_regexp::Subject {
         FlatUnits::Wide(units) => quench_regexp::Subject::from_non_ascii(Rc::clone(units)),
         ascii => {
             let (text, range) = ascii.shared_ascii().expect("short subjects returned above");
-            quench_regexp::Subject::from_ascii(Rc::clone(text), range)
+            text.to_subject(range)
         }
     }
 }

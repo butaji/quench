@@ -8,9 +8,12 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 /// One registration per process. Keeping the descriptor alive preserves the
 /// kernel's registrations. A failed probe is cached too.
 static REGISTRATION: SharedLazy<Compute<Option<OwnedFd>>> = SharedLazy::computed(|| {
-    let fd = open_touched_pages_only()?;
-    walk(Register(&fd));
-    Some(fd)
+    if let Some(fd) = open_touched_pages_only() {
+        walk(Register(&fd));
+        return Some(fd);
+    }
+    walk(AdviseRandom);
+    None
 });
 
 pub(super) fn registration() -> Option<&'static OwnedFd> {
@@ -24,7 +27,7 @@ pub(super) fn registration() -> Option<&'static OwnedFd> {
 /// these mappings are never written, and asynchronous write protection
 /// (`UFFD_FEATURE_WP_ASYNC`, Linux 6.7) needs no handler, so the registration only changes
 /// fault-around. The descriptor stays open for the process's life (closing it unregisters);
-/// without the feature the mappings keep fault-around.
+/// without the feature, `MADV_RANDOM` suppresses kernel read-ahead windows across the mappings.
 pub fn map_touched_pages_only() {
     REGISTRATION.prefetch(());
 }
@@ -54,6 +57,20 @@ fn open_touched_pages_only() -> Option<OwnedFd> {
         let fd = OwnedFd::from_raw_fd(fd);
         let mut api = UffdioApi { api: UFFD_API, features: UFFD_FEATURE_WP_ASYNC, ioctls: 0 };
         (libc::ioctl(fd.as_raw_fd(), UFFDIO_API, &mut api) == 0).then_some(fd)
+    }
+}
+
+struct AdviseRandom;
+
+impl Action for AdviseRandom {
+    type Scope = super::AllImages;
+    const REGISTER: bool = true;
+
+    fn apply(&self, start: usize, end: usize, _page: usize) {
+        // SAFETY: read-only image mappings; MADV_RANDOM suppresses sequential readahead windows.
+        unsafe {
+            libc::madvise(start as *mut libc::c_void, end - start, libc::MADV_RANDOM);
+        }
     }
 }
 

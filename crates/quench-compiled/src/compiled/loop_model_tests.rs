@@ -72,10 +72,10 @@ fn a_run_of_iterations_repays_its_entry_once_its_saving_exceeds_it() {
     };
     assert!(pays(3, 0, Crossing::Bare));
     assert!(!pays(2, 0, Crossing::Bare));
-    // One probe per trip costs 3 x 24 Ir, more than the 40 Ir left after entry.
-    assert!(!pays(3, 1, Crossing::General));
-    assert!(pays(4, 1, Crossing::General));
-    // The same work amortizes a reusable dispatch before a fresh activation.
+    // At BodyEntry (1320 Ir), one probe leaves 176 Ir/trip: 7 save 1232 < 1320, 8 save 1408 > 1320.
+    assert!(!pays(7, 1, Crossing::General));
+    assert!(pays(8, 1, Crossing::General));
+    // A lean crossing pays the same entry cost.
     assert!(!pays(4, 1, Crossing::Lean));
     assert!(pays(8, 1, Crossing::Lean));
 }

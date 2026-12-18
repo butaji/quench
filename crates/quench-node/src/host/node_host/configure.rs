@@ -35,13 +35,21 @@ impl NodeHost {
         self
     }
 
-    /// Retain the Node invocation flags supplied by the fixture adapter.
-    pub fn with_exec_argv(self, exec_argv: Vec<String>) -> Result<Self, String> {
+    fn load_startup_env_if_requested(&self, exec_argv: &[String]) {
+        let has_env_file = exec_argv.iter().any(|arg| arg.starts_with("--env-file"));
+        if !has_env_file && self.shared_state.borrow().config.node_options.is_none() {
+            return;
+        }
         let (cwd, node_options) = {
             let shared = self.shared_state.borrow();
             (shared.cwd.path(), shared.config.node_options.clone())
         };
-        crate::modules::util_env::load_startup_env_files(node_options.as_deref(), &exec_argv, &cwd);
+        crate::modules::util_env::load_startup_env_files(node_options.as_deref(), exec_argv, &cwd);
+    }
+
+    /// Retain the Node invocation flags supplied by the fixture adapter.
+    pub fn with_exec_argv(self, exec_argv: Vec<String>) -> Result<Self, String> {
+        self.load_startup_env_if_requested(&exec_argv);
         let mode =
             crate::modules::process_state::UnhandledRejectionMode::from_exec_argv(&exec_argv)?;
         let net_timeout =

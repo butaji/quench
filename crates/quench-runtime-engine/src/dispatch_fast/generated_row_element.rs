@@ -60,7 +60,9 @@ macro_rules! define_element_rows {
                     ));
                 }
                 let step = step_row::<OP, _>(&mut stage, &mut frame, operation);
-                if let Step::Value(value) = step {
+                if let Step::Value(value) = step
+                    && unsafe { crate::dispatch_fast::operand_feedback::collects_feedback(cx) }
+                {
                     let element = if const { crate::dispatch_fast::typed_site_kind(FLAG).is_some() }
                     {
                         OperandKinds::TYPED

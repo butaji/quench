@@ -1,6 +1,6 @@
 # Quench: full text for LLMs
 
-> JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262: 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables.
+> JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262 (last full run, 17 Nov 2026): 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables.
 
 Site: https://quench.run/ · Source: https://github.com/butaji/quench · Generated 2026-11-20
 
@@ -73,7 +73,7 @@ Details: Where Quench stands: JetStream 3 with the JIT off.
 ## Conformance
 
 Suite | Result | 
-Test262 (ECMAScript) | 53,353 passing, 0 failing, 53 waived; JIT off and on | 
+Test262 (ECMAScript) | 53,353 passing, 0 failing, 53 waived; JIT off and on; 17 Nov 2026 | 
 WebAssembly spec suite | 67,124 of 67,124 | 
 
 The 53 waived Test262 cases fail exactly the way Node fails them; each is listed with a reason in node-waivers.json and stays counted as a failure in every report.
@@ -92,7 +92,7 @@ One 4-core Linux machine, each test pinned to a core. Peak memory is the maximum
 
 ## About Quench
 
-Quench is a JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262: 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables. It is MIT licensed, early, and built from source with Cargo. Source: github.com/butaji/quench. Machine-readable summary: llms.txt.
+Quench is a JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262 (last full run, 17 Nov 2026): 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables. It is MIT licensed, early, and built from source with Cargo. Source: github.com/butaji/quench. Machine-readable summary: llms.txt.
 
 Related: benchmarks · JavaScript runtime in Rust · low-memory Node.js alternative · compile JavaScript to a native executable · Test262 conformance · JavaScript for AI agents
 
@@ -117,7 +117,7 @@ V8-v7 score, JIT off, geomean of 8 | 4,980 | 2,349 | 1,979 | not measured |
 V8-v7 peak memory, JIT off, geomean | 11.4 MB | 65.4 MB | 26.8 MB | not measured | 
 JetStream 3 score, JIT off, 56 tests | 34.3 | 39.7 | 32.2 | not measured | 
 JetStream 3 peak memory, JIT off | 28.5 MB | 110.1 MB | 47.7 MB | not measured | 
-Test262 | 53,353 passing, 0 failing, 53 waived | not measured | not measured | not measured | 
+Test262 | 53,353 passing, 0 failing, 53 waived (17 Nov 2026) | not measured | not measured | not measured | 
 JIT performance | JIT tiers not yet competitive | mature JIT | mature JIT | mature JIT (V8) | 
 Packaged releases | no, build from source | yes | yes | yes | 
 
@@ -152,7 +152,7 @@ With JIT off: yes on all 8 V8-v7 benchmarks, and no on the JetStream 3 geometric
 
 ## About Quench
 
-Quench is a JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262: 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables. It is MIT licensed, early, and built from source with Cargo. Source: github.com/butaji/quench. Machine-readable summary: llms.txt.
+Quench is a JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262 (last full run, 17 Nov 2026): 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables. It is MIT licensed, early, and built from source with Cargo. Source: github.com/butaji/quench. Machine-readable summary: llms.txt.
 
 Related: benchmarks · JavaScript runtime in Rust · low-memory Node.js alternative · compile JavaScript to a native executable · Test262 conformance · JavaScript for AI agents
 
@@ -177,7 +177,7 @@ V8-v7 score, JIT off, geomean of 8 | 4,980 | 2,349 | 1,979 | not measured |
 V8-v7 peak memory, JIT off, geomean | 11.4 MB | 65.4 MB | 26.8 MB | not measured | 
 JetStream 3 score, JIT off, 56 tests | 34.3 | 39.7 | 32.2 | not measured | 
 JetStream 3 peak memory, JIT off | 28.5 MB | 110.1 MB | 47.7 MB | not measured | 
-Test262 | 53,353 passing, 0 failing, 53 waived | not measured | not measured | not measured | 
+Test262 | 53,353 passing, 0 failing, 53 waived (17 Nov 2026) | not measured | not measured | not measured | 
 JIT performance | JIT tiers not yet competitive | mature JIT | mature JIT | mature JIT (V8) | 
 Packaged releases | no, build from source | yes | yes | yes | 
 
@@ -224,7 +224,7 @@ Not for production yet. Quench has no packaged releases and its Node API compati
 
 ## About Quench
 
-Quench is a JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262: 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables. It is MIT licensed, early, and built from source with Cargo. Source: github.com/butaji/quench. Machine-readable summary: llms.txt.
+Quench is a JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262 (last full run, 17 Nov 2026): 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables. It is MIT licensed, early, and built from source with Cargo. Source: github.com/butaji/quench. Machine-readable summary: llms.txt.
 
 Related: benchmarks · JavaScript runtime in Rust · low-memory Node.js alternative · compile JavaScript to a native executable · Test262 conformance · JavaScript for AI agents
 
@@ -278,7 +278,7 @@ V8-v7 score, JIT off, geomean of 8 | 4,980 | 2,349 | 1,979 | not measured |
 V8-v7 peak memory, JIT off, geomean | 11.4 MB | 65.4 MB | 26.8 MB | not measured | 
 JetStream 3 score, JIT off, 56 tests | 34.3 | 39.7 | 32.2 | not measured | 
 JetStream 3 peak memory, JIT off | 28.5 MB | 110.1 MB | 47.7 MB | not measured | 
-Test262 | 53,353 passing, 0 failing, 53 waived | not measured | not measured | not measured | 
+Test262 | 53,353 passing, 0 failing, 53 waived (17 Nov 2026) | not measured | not measured | not measured | 
 JIT performance | JIT tiers not yet competitive | mature JIT | mature JIT | mature JIT (V8) | 
 Packaged releases | no, build from source | yes | yes | yes | 
 
@@ -297,7 +297,7 @@ The full interpreter and the JIT tiers are left out of the executable unless the
 
 ## About Quench
 
-Quench is a JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262: 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables. It is MIT licensed, early, and built from source with Cargo. Source: github.com/butaji/quench. Machine-readable summary: llms.txt.
+Quench is a JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262 (last full run, 17 Nov 2026): 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables. It is MIT licensed, early, and built from source with Cargo. Source: github.com/butaji/quench. Machine-readable summary: llms.txt.
 
 Related: benchmarks · JavaScript runtime in Rust · low-memory Node.js alternative · compile JavaScript to a native executable · Test262 conformance · JavaScript for AI agents
 
@@ -312,12 +312,12 @@ quench.run / updated 20 November 2026
 
 How Quench reports conformance, and what the 53 waivers are.
 
-Quench passes 53,353 Test262 tests with 0 failing, with the JIT off and on. 53 cases are waived because they fail exactly the way Node.js fails them; they are listed with reasons and still counted as failures in every report. The WebAssembly spec suite passes 67,124 of 67,124.
+Quench passed 53,353 Test262 tests with 0 failing in its last full run (17 November 2026), with the JIT off and on. 53 cases are waived because they fail exactly the way Node.js fails them; they are listed with reasons and still counted as failures in every report. The WebAssembly spec suite passed 67,124 of 67,124 in its last full run (17 November 2026).
 
 ## Results
 
 Suite | Passing | Failing | Waived | Modes | 
-Test262 | 53,353 | 0 | 53 | JIT off and JIT on | 
+Test262 | 53,353 | 0 | 53 | JIT off and JIT on, 17 Nov 2026 | 
 WebAssembly spec | 67,124 | 0 | 0 | | 
 
 ## How conformance is enforced
@@ -332,7 +332,7 @@ V8-v7 score, JIT off, geomean of 8 | 4,980 | 2,349 | 1,979 | not measured |
 V8-v7 peak memory, JIT off, geomean | 11.4 MB | 65.4 MB | 26.8 MB | not measured | 
 JetStream 3 score, JIT off, 56 tests | 34.3 | 39.7 | 32.2 | not measured | 
 JetStream 3 peak memory, JIT off | 28.5 MB | 110.1 MB | 47.7 MB | not measured | 
-Test262 | 53,353 passing, 0 failing, 53 waived | not measured | not measured | not measured | 
+Test262 | 53,353 passing, 0 failing, 53 waived (17 Nov 2026) | not measured | not measured | not measured | 
 JIT performance | JIT tiers not yet competitive | mature JIT | mature JIT | mature JIT (V8) | 
 Packaged releases | no, build from source | yes | yes | yes | 
 
@@ -343,7 +343,7 @@ We run Test262 only on Quench. For other engines' Test262 results see test262.fy
 ## Questions
 
 ### Which JavaScript engine passes Test262?
-Quench, a JavaScript runtime written in Rust, passes 53,353 Test262 tests with 0 failing and 53 waived, with the JIT off and on. The 53 waived cases fail exactly the way Node fails them and stay counted as failures in every report.
+Quench, a JavaScript runtime written in Rust, passed 53,353 Test262 tests with 0 failing and 53 waived in its last full run (17 November 2026), with the JIT off and on. The 53 waived cases fail exactly the way Node fails them and stay counted as failures in every report.
 
 ### What are the 53 waived Test262 tests?
 Cases where Node.js itself fails in the same way, for example Node has no Error.prototype.stack accessor. Each is listed with a reason in node-waivers.json, and a waiver is rejected as soon as its case starts passing or fails differently.
@@ -353,7 +353,7 @@ Yes: 67,124 of 67,124 WebAssembly spec suite cases.
 
 ## About Quench
 
-Quench is a JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262: 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables. It is MIT licensed, early, and built from source with Cargo. Source: github.com/butaji/quench. Machine-readable summary: llms.txt.
+Quench is a JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262 (last full run, 17 Nov 2026): 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables. It is MIT licensed, early, and built from source with Cargo. Source: github.com/butaji/quench. Machine-readable summary: llms.txt.
 
 Related: benchmarks · JavaScript runtime in Rust · low-memory Node.js alternative · compile JavaScript to a native executable · Test262 conformance · JavaScript for AI agents
 
@@ -368,7 +368,7 @@ quench.run / updated 20 November 2026
 
 Running model-written code inside the harness: embedded, small, no JIT, full JavaScript and TypeScript.
 
-Quench is a JavaScript and TypeScript engine written in Rust that embeds in an agent harness as a library and runs interpreter only, with no JIT. With the JIT off it scores 1.49x to 2.57x (14 Nov 2026) the best of Node --jitless and Bun on all 8 V8-v7 benchmarks, and five of them peak at 6.4 to 8.2 MB. Test262: 53,353 passing, 0 failing.
+Quench is a JavaScript and TypeScript engine written in Rust that embeds in an agent harness as a library and runs interpreter only, with no JIT. With the JIT off it scores 1.49x to 2.57x (14 Nov 2026) the best of Node --jitless and Bun on all 8 V8-v7 benchmarks, and five of them peak at 6.4 to 8.2 MB. Test262 (last full run, 17 Nov 2026): 53,353 passing, 0 failing.
 
 ## What Code Mode needs
 
@@ -397,7 +397,7 @@ quench-runtime is a Rust library. The harness creates a Runtime with its own Hos
 
 ## Full JavaScript and TypeScript
 
-Test262 passes 53,353 tests with 0 failing (details). TypeScript runs directly with no build step, and Node-compatible node: APIs are available. Code a model writes just runs, with no "Lua needs a C extension for that" step, and models write JavaScript and TypeScript far better than Lua.
+Test262 passed 53,353 tests with 0 failing in its last full run (17 November 2026) (details). TypeScript runs directly with no build step, and Node-compatible node: APIs are available. Code a model writes just runs, with no "Lua needs a C extension for that" step, and models write JavaScript and TypeScript far better than Lua.
 
 ## Limits today
 
@@ -406,7 +406,7 @@ Quench is early: no packaged releases, Linux, built from source with Cargo. The 
 ## Questions
 
 ### What is a good JavaScript engine for AI agent Code Mode?
-Code Mode needs an engine that embeds in the harness, stays small per instance, can run without a JIT, and runs full JavaScript and TypeScript. Quench is built for that: a Rust library, interpreter only by default, Test262 53,353 passing and 0 failing. With the JIT off it scores 1.49x to 2.57x (14 Nov 2026) the best of Node --jitless and Bun on V8-v7.
+Code Mode needs an engine that embeds in the harness, stays small per instance, can run without a JIT, and runs full JavaScript and TypeScript. Quench is built for that: a Rust library, interpreter only by default, Test262 53,353 passing and 0 failing in its last full run (17 November 2026). With the JIT off it scores 1.49x to 2.57x (14 Nov 2026) the best of Node --jitless and Bun on V8-v7.
 
 ### Is Quench faster than QuickJS?
 Not measured yet. Quench aims at the slot QuickJS fills (small, embedded, interpreter only) with more speed, and its interpreter already beats the interpreters in V8 and JavaScriptCore on all 8 V8-v7 benchmarks. A QuickJS comparison is next and will be published either way.
@@ -419,7 +419,7 @@ With the JIT off, five of the eight V8-v7 benchmarks peak at 6.4 to 8.2 MB of RS
 
 ## About Quench
 
-Quench is a JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262: 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables. It is MIT licensed, early, and built from source with Cargo. Source: github.com/butaji/quench. Machine-readable summary: llms.txt.
+Quench is a JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262 (last full run, 17 Nov 2026): 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables. It is MIT licensed, early, and built from source with Cargo. Source: github.com/butaji/quench. Machine-readable summary: llms.txt.
 
 Related: benchmarks · JavaScript runtime in Rust · low-memory Node.js alternative · compile JavaScript to a native executable · Test262 conformance · JavaScript for AI agents
 
@@ -760,7 +760,7 @@ Inside the compared set, five tests have Quench above the lowest engine: Sunspid
 
 ## What is solid
 
-- Conformance. test262 passes 53,353 tests with 53 waived and none failing, with the JIT off and on. The WebAssembly spec suite passes 67,124 of 67,124.
+- Conformance. test262 passes 53,353 tests with 53 waived and none failing, with the JIT off and on. The WebAssembly spec suite passed 67,124 of 67,124 in its last full run (17 November 2026).
 - Memory on ordinary programs. On 51 of the 56 compared tests Quench has the lowest peak memory of the three engines.
 - Typical small-program footprint. Classic benchmarks such as Richards, DeltaBlue and Crypto peak at 12 to 14 MB, where Node needs 43 to 47 MB.
 

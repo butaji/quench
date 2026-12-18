@@ -17,12 +17,7 @@ pub fn at_phase_end(end: PhaseEnd) {
                 image::release_compiler_image(_boundary, phase::quench_compile_text_end);
             }
             PhaseEnd::RealmBuilt | PhaseEnd::Boot => image::release_bootstrap_text(_boundary),
-            PhaseEnd::EntryCompiled => {
-                image::release_after(_boundary);
-                if !image::registration_active() {
-                    image::release_unwritten_relro();
-                }
-            }
+            PhaseEnd::EntryCompiled => image::release_after(_boundary),
         }
     }
     if end == PhaseEnd::EntryCompiled {

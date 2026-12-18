@@ -7,23 +7,25 @@ use super::*;
 /// `--watch-kill-signal`. Where a check ends the run, the status it exits with.
 pub(super) fn check_startup_environment(args: &[String]) -> Result<Option<ExitCode>, String> {
     let node_options = std::env::var("NODE_OPTIONS").ok();
-    let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
-    let warnings = match crate::modules::util_env::validate_startup_env_files(
-        node_options.as_deref(),
-        args,
-        &cwd,
-    ) {
-        Ok(warnings) => warnings,
-        Err(message) => {
-            let executable = executable_text()?;
-            eprintln!("{executable}: {message}");
-            return Ok(Some(ExitCode::from(STARTUP_FAILURE_STATUS)));
+    if node_options.is_some() || args.iter().any(|argument| argument.starts_with("--env-file")) {
+        let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
+        let warnings = match crate::modules::util_env::validate_startup_env_files(
+            node_options.as_deref(),
+            args,
+            &cwd,
+        ) {
+            Ok(warnings) => warnings,
+            Err(message) => {
+                let executable = executable_text()?;
+                eprintln!("{executable}: {message}");
+                return Ok(Some(ExitCode::from(STARTUP_FAILURE_STATUS)));
+            }
+        };
+        for warning in warnings {
+            eprintln!("{warning}");
         }
-    };
-    for warning in warnings {
-        eprintln!("{warning}");
+        crate::modules::util_env::load_startup_env_files(node_options.as_deref(), args, &cwd);
     }
-    crate::modules::util_env::load_startup_env_files(node_options.as_deref(), args, &cwd);
     if let Some(status) = check_node_options()? {
         return Ok(Some(status));
     }
