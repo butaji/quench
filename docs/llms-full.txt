@@ -312,7 +312,7 @@ quench.run / updated 20 November 2026
 
 How Quench reports conformance, and what the 53 waivers are.
 
-Quench passed 53,353 Test262 tests with 0 failing in its last full run (17 November 2026), with the JIT off and on. 53 cases are waived because they fail exactly the way Node.js fails them; they are listed with reasons and still counted as failures in every report. The WebAssembly spec suite passes 67,124 of 67,124.
+Quench passed 53,353 Test262 tests with 0 failing in its last full run (17 November 2026), with the JIT off and on. 53 cases are waived because they fail exactly the way Node.js fails them; they are listed with reasons and still counted as failures in every report. The WebAssembly spec suite passed 67,124 of 67,124 in its last full run (17 November 2026).
 
 ## Results
 
@@ -760,7 +760,7 @@ Inside the compared set, five tests have Quench above the lowest engine: Sunspid
 
 ## What is solid
 
-- Conformance. test262 passes 53,353 tests with 53 waived and none failing, with the JIT off and on. The WebAssembly spec suite passes 67,124 of 67,124.
+- Conformance. test262 passes 53,353 tests with 53 waived and none failing, with the JIT off and on. The WebAssembly spec suite passed 67,124 of 67,124 in its last full run (17 November 2026).
 - Memory on ordinary programs. On 51 of the 56 compared tests Quench has the lowest peak memory of the three engines.
 - Typical small-program footprint. Classic benchmarks such as Richards, DeltaBlue and Crypto peak at 12 to 14 MB, where Node needs 43 to 47 MB.
 
