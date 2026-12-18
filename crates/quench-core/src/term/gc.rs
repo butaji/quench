@@ -6,8 +6,9 @@
 
 use super::{GROWTH, LOAD_DEN, LOAD_NUM, Node, NodeRef, Store, T};
 
-/// The nodes and cells in use at which a collection is due, at least this many: the pacing floor.
-pub(super) const GC_MIN_LIVE: usize = 1 << 16;
+/// The smallest live set worth a collection: the in-use count below which no collection is due. A
+/// collection marks everything live, so one that reclaims less than this is not worth its marking.
+pub(super) const GC_MIN_LIVE: usize = 1 << 12;
 
 /// The cells of the machine's heap. A cell's address is an integer term, so a collection frees every
 /// cell no reachable integer names; `free` lists the slots `alloc` takes first. Image cells are
