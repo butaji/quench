@@ -5,6 +5,7 @@
 
 pub mod op;
 pub mod proto;
+pub mod qc;
 pub mod tree;
 pub mod value;
 pub mod vm;
