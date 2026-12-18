@@ -76,6 +76,18 @@ impl Vm {
         )
     }
 
+    /// Bare-realm VM used by non-JS frontends (Lua, standalone Wasm): installs only the JIT
+    /// hook without JS Wasm/source routes.
+    pub(crate) fn new_bare<T: Host>(host: T) -> Self {
+        super::layer_hooks::enable_jit();
+        Self::with_statics(
+            host,
+            ExecutionInterrupt::default(),
+            crate::host::HostStatics::of::<T>(),
+            &BuiltinTable::NONE,
+        )
+    }
+
     fn with_statics<T: Host>(
         host: T,
         interrupt: ExecutionInterrupt,

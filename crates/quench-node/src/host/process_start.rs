@@ -13,9 +13,11 @@ pub(crate) use super::resident_pages::{
 pub fn begin_main() -> Result<(), String> {
     #[cfg(unix)]
     cli_stdio::open_standard_streams();
-    #[cfg(target_os = "linux")]
-    crate::shared_run::initialize_cli_process_signals()
-        .map_err(|error| format!("initialize CLI process signals: {error}"))?;
+    #[cfg(unix)]
+    // SAFETY: a plain system call at process start before any guest execution.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+    }
     super::resident_pages::configure_main_allocator();
     Ok(())
 }

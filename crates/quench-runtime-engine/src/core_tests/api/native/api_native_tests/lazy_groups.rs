@@ -492,3 +492,6 @@ fn lazy_publication_resumes_after_existing_keys_and_stops_at_a_fixed_key() {
     .unwrap();
     Runtime::new(host).execute(&program).unwrap();
 }
+
+#[path = "lazy_group_observation.rs"]
+mod observation;

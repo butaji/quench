@@ -271,6 +271,12 @@ impl Aliases {
     /// Project each step once. A fused row keeps its own symbol and inlines
     /// its residual steps. A single step can share the target's object code.
     fn stencil<const N: usize>(&mut self, out: &mut impl Write, nodes: &[Node; N]) {
+        if let [Node::Heap(code)] = nodes.as_slice()
+            && guaranteed_exit(*code)
+        {
+            self.insert("exit_here".into(), supernode_rules::name(nodes));
+            return;
+        }
         let steps = nodes.map(Node::residual);
         if N == 1 && *nodes != steps {
             self.insert(supernode_rules::name(&steps), supernode_rules::name(nodes));
@@ -308,6 +314,13 @@ impl Aliases {
         shards::sort_unique(&mut rows);
         (rows, counts)
     }
+}
+
+fn guaranteed_exit((kind, entry, dst, a, b): library::HeapCode) -> bool {
+    use library::{STAGED_REMAINDER, STORE_ROW};
+    // Entry stores lack a Places proved_view for replacement and sentinel 0 is no direct array/object for addition.
+    // Remainder's fast path admits only integer places, so a double operand always exits.
+    (kind == STORE_ROW && entry) || (kind == STAGED_REMAINDER && library::any_double(dst, a, b))
 }
 
 /// The compile weight of a numeric row of kind `kind`.

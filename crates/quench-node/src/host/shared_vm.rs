@@ -291,9 +291,31 @@ pub fn enable_dynamic_source() {
     SOURCE_ROUTES.prefetch(());
 }
 
-/// The WebAssembly frontend, once a host that can reach it installs one (`enable_wasm`).
-static WASM_ROUTES: SharedLazy<Compute<quench_runtime::WasmFrontend>> =
-    SharedLazy::computed(|| crate::host::wasm_frontend::FRONTEND);
+/// The WebAssembly frontend, installed lazily on first validation or compilation (`enable_wasm`).
+#[cfg(feature = "wasm")]
+static WASM_ROUTES: std::sync::atomic::AtomicPtr<()> =
+    std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+#[cfg(feature = "wasm")]
+fn wasm_frontend() -> &'static quench_runtime::WasmFrontend {
+    &crate::host::wasm_frontend::FRONTEND
+}
+
+pub(super) fn wasm_routes() -> Option<&'static quench_runtime::WasmFrontend> {
+    #[cfg(feature = "wasm")]
+    {
+        let getter = WASM_ROUTES.load(std::sync::atomic::Ordering::Acquire);
+        if getter.is_null() {
+            return None;
+        }
+        // SAFETY: `enable_wasm` stores only `fn() -> &'static quench_runtime::WasmFrontend`.
+        let get: fn() -> &'static quench_runtime::WasmFrontend =
+            unsafe { std::mem::transmute(getter) };
+        Some(get())
+    }
+    #[cfg(not(feature = "wasm"))]
+    None
+}
 
 /// Lets this binary decode, validate and lower WebAssembly. The CLI's host enables it
 /// (`NodeHost::new`); an image does only where its program can reach WebAssembly
@@ -302,10 +324,16 @@ pub fn enable_wasm() {
     // A support built without the Wasm feature (a static image whose program reaches none)
     // installs no frontend, so it links no decoder.
     #[cfg(feature = "wasm")]
-    WASM_ROUTES.prefetch(());
-    // The WebAssembly JS API links with the frontend (`quench_runtime::enable_wasm_js`).
-    #[cfg(feature = "wasm")]
-    quench_runtime::enable_wasm_js();
+    {
+        let _ = WASM_ROUTES.compare_exchange(
+            std::ptr::null_mut(),
+            wasm_frontend as *mut (),
+            std::sync::atomic::Ordering::Release,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        // The WebAssembly JS API links with the frontend (`quench_runtime::enable_wasm_js`).
+        quench_runtime::enable_wasm_js();
+    }
 }
 
 /// One export-name authority for Node's ESM facade generation and AOT SDK staging.

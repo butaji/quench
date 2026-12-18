@@ -174,7 +174,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     /// Minimum contiguous byte length for returning interior empty record blocks below `pivot`;
     /// smaller fragmented holes stay warm for `free_cursor` reuse instead of thrashing `madvise`.
-    const INTERIOR_RETURN_MIN_BYTES: usize = 64 << 10;
+    const INTERIOR_RETURN_MIN_BYTES: usize = 16 << 10;
 
     /// The blocks `return_free_pages` releases, in order: the returnable tail blocks past the
     /// reserve and the contiguous interior runs of at least `INTERIOR_RETURN_MIN_BYTES` past

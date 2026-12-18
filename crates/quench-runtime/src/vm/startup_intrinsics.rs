@@ -15,6 +15,8 @@ use super::*;
 use crate::api::DescriptorFields;
 use quench_edge::ShapeId;
 
+mod snapshot;
+
 /// A slot's snapshot value: a deleted slot reads as `undefined`.
 fn snapshot_value(slot: Value) -> Value {
     if slot.is_deleted() { Value::UNDEFINED } else { slot }
@@ -68,6 +70,8 @@ pub(super) struct StartupIntrinsics {
     depth: usize,
     swapped: Vec<SwappedProperty>,
     regexp: Option<super::regexp::LegacyRegExpSnapshot>,
+    /// Valid until any constant-marked holder clears its `CONSTANT_FORM` mark on write.
+    intact: Option<Rc<crate::code_dependencies::Validity>>,
     /// Whether every root above was old (marked) when the last collection ended. A minor
     /// collection then leaves them out: an old value's mark stays until the next full
     /// collection, which traces every root, and a write into an old holder logs it for the
@@ -155,6 +159,31 @@ impl Vm {
         let prototype_atom = self.intern_atom("prototype");
         self.startup_intrinsics.holders = self.capture_intrinsics(globals, prototype_atom);
         self.startup_intrinsics.roots_old = false;
+        self.mark_holders_intact();
+    }
+
+    fn mark_holders_intact(&mut self) {
+        for index in 0..self.startup_intrinsics.holders.len() {
+            if !self.holder_marked_intact(index) {
+                let holder = self.startup_intrinsics.holders[index].holder;
+                self.heap.mark_own_constant(holder);
+            }
+        }
+        self.startup_intrinsics.intact =
+            Some(crate::code_dependencies::Validity::until_constant_write());
+    }
+
+    fn all_holders_intact(&self) -> bool {
+        self.startup_intrinsics
+            .intact
+            .as_ref()
+            .is_some_and(|intact| intact.is_valid())
+    }
+
+    fn holder_marked_intact(&self, index: usize) -> bool {
+        let holder = self.startup_intrinsics.holders[index].holder;
+        self.object_data(holder)
+            .is_some_and(Object::holds_constant_mark)
     }
 
     fn capture_intrinsics(&self, globals: Value, prototype_atom: Atom) -> Vec<SealedHolder> {
@@ -195,6 +224,7 @@ impl Vm {
             .expect("initialized intrinsic has shape slots");
         self.startup_intrinsics.holders.push(sealed);
         self.startup_intrinsics.roots_old = false;
+        self.heap.mark_own_constant(holder);
     }
 
     /// The same projection seals and compares a holder. Missing or deleted
@@ -277,27 +307,35 @@ impl Vm {
             return Ok(());
         }
         self.startup_intrinsics.regexp = Some(self.snapshot_regexp_legacy());
+        if self.all_holders_intact() {
+            return Ok(());
+        }
         for index in 0..self.startup_intrinsics.holders.len() {
-            if self.holder_unchanged(index) {
+            if self.holder_marked_intact(index) || self.holder_unchanged(index) {
                 continue;
             }
-            let holder = self.startup_intrinsics.holders[index].holder;
-            for (key, original) in self.sealed_properties(index) {
-                let current = self.slot_property(holder, key);
-                if current == Some(original) {
-                    continue;
-                }
-                // Recorded first: once overwritten, the script's values are rooted only here.
-                self.startup_intrinsics.swapped.push(SwappedProperty {
-                    holder,
-                    key,
-                    previous: current,
-                });
-                // A collection inside this loop may have found the roots old: this one is new.
-                self.startup_intrinsics.roots_old = false;
-                if !self.redefine_slot_property(p, holder, key, original)? {
-                    self.startup_intrinsics.swapped.pop();
-                }
+            self.swap_changed_holder(p, index)?;
+        }
+        Ok(())
+    }
+
+    fn swap_changed_holder(&mut self, p: &ResidualProgram, index: usize) -> Result<(), JsError> {
+        let holder = self.startup_intrinsics.holders[index].holder;
+        for (key, original) in self.sealed_properties(index) {
+            let current = self.slot_property(holder, key);
+            if current == Some(original) {
+                continue;
+            }
+            // Recorded first: once overwritten, the script's values are rooted only here.
+            self.startup_intrinsics.swapped.push(SwappedProperty {
+                holder,
+                key,
+                previous: current,
+            });
+            // A collection inside this loop may have found the roots old: this one is new.
+            self.startup_intrinsics.roots_old = false;
+            if !self.redefine_slot_property(p, holder, key, original)? {
+                self.startup_intrinsics.swapped.pop();
             }
         }
         Ok(())
@@ -313,12 +351,24 @@ impl Vm {
         if self.startup_intrinsics.depth > 0 {
             return Ok(());
         }
+        if self.startup_intrinsics.swapped.is_empty() && self.all_holders_intact() {
+            if let Some(snapshot) = self.startup_intrinsics.regexp.take() {
+                self.restore_regexp_legacy(snapshot);
+            }
+            return Ok(());
+        }
         self.seal_changed_holders();
+        let had_swaps = !self.startup_intrinsics.swapped.is_empty();
         // The swap list stays traced until every script value is back in place.
         let outcome = self.restore_swapped(p);
         self.startup_intrinsics.swapped.clear();
         if let Some(snapshot) = self.startup_intrinsics.regexp.take() {
             self.restore_regexp_legacy(snapshot);
+        }
+        if had_swaps {
+            self.startup_intrinsics.intact = None;
+        } else if outcome.is_ok() {
+            self.mark_holders_intact();
         }
         outcome
     }
@@ -327,7 +377,7 @@ impl Vm {
     /// its sealed shape keeps that shape's roots, which a shape never changes.
     fn seal_changed_holders(&mut self) {
         for index in 0..self.startup_intrinsics.holders.len() {
-            if self.holder_unchanged(index) {
+            if self.holder_marked_intact(index) || self.holder_unchanged(index) {
                 continue;
             }
             let previous = &self.startup_intrinsics.holders[index];
@@ -432,58 +482,3 @@ impl Vm {
     }
 }
 
-impl StartupIntrinsics {
-    /// The sealed holders for a snapshot (`crate::snapshot`); a snapshot is taken outside every
-    /// `enter_startup_intrinsics`, so nothing is swapped.
-    pub(super) fn write_snapshot(
-        &self,
-        writer: &mut crate::snapshot::Writer,
-    ) -> crate::snapshot::SnapshotResult<()> {
-        let Self {
-            holders,
-            depth,
-            swapped,
-            regexp,
-            roots_old: _,
-        } = self;
-        if *depth != 0 || !swapped.is_empty() || regexp.is_some() {
-            return Err(crate::snapshot::SnapshotError::unsupported(
-                "a startup intrinsics scope",
-            ));
-        }
-        writer.len(holders.len());
-        for SealedHolder {
-            holder,
-            shape,
-            values,
-            roots,
-        } in holders
-        {
-            writer.value(*holder);
-            writer.u32(shape.raw());
-            writer.values(values);
-            writer.values(roots);
-        }
-        Ok(())
-    }
-
-    pub(super) fn read_snapshot(
-        reader: &mut crate::snapshot::Reader<'_>,
-    ) -> crate::snapshot::SnapshotResult<Self> {
-        let holders = crate::snapshot::read_list(reader, |reader| {
-            Ok(SealedHolder {
-                holder: reader.value()?,
-                shape: ShapeId::from_raw(reader.u32()?),
-                values: reader.values()?.into(),
-                roots: reader.values()?.into(),
-            })
-        })?;
-        Ok(Self {
-            holders,
-            depth: 0,
-            swapped: Vec::new(),
-            regexp: None,
-            roots_old: false,
-        })
-    }
-}

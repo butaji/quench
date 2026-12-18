@@ -35,6 +35,8 @@ are distinct offsets touched by any and every member within those pages.
 64-byte lines and pages by the exact set of cases that access each unit.
 At each scale, sum the rows containing a case for its total footprint.
 These are traced accesses, not resident bytes or proof of shared behavior.
+--shared-symbols takes the same cases and charges each traced image byte
+to the containing image symbol. Symbols are attributed per exact case set.
 """
 import bisect
 import collections
@@ -315,7 +317,7 @@ def write_footprint(writer, original, traces, column):
         writer.writerow([original, mode, size, labels, count, size * count])
 
 
-def shared_pages(launcher, peak, binary, args, footprint=False):
+def shared_pages(launcher, peak, binary, args, footprint=False, symbols=False):
     require_fixed_image(binary)
     original = digest(binary)
     traces = {}
@@ -329,12 +331,31 @@ def shared_pages(launcher, peak, binary, args, footprint=False):
             sys.exit("Missing image accesses or changed executable")
         traces[label] = mapped_accesses(image, coverage)
     writer = csv.writer(sys.stdout, lineterminator="\n")
+    if symbols:
+        writer.writerow(["sha256", "mapping", "cases", "symbol", "footprint_bytes"])
+        lookup = image_symbols(binary)
+        for (mode, labels, symbol), count in sorted(symbol_footprint(traces, lookup).items()):
+            writer.writerow([original, mode, labels, symbol, count])
+        return
     if footprint:
         return write_footprint(writer, original, traces, "cases")
     writer.writerow(["sha256", "mapping", "cases", "pages", "page_KiB", "union_bytes", "common_bytes"])
     for (mode, labels), counts in sorted(page_groups(traces).items()):
         writer.writerow([original, mode, labels, counts["pages"], counts["pages"] * PAGE // 1024,
                          counts["union"], counts["common"]])
+
+
+def symbol_footprint(traces, lookup):
+    """Count distinct accessed bytes by mapping, exact cases, and symbol."""
+    counts = collections.Counter()
+    for (mode, page), masks in page_masks(traces):
+        for labels, bits in partition_masks(masks).items():
+            while bits:
+                lowbit = bits & -bits
+                offset = lowbit.bit_length() - 1
+                counts[mode, labels, lookup(page * PAGE + offset)] += 1
+                bits ^= lowbit
+    return counts
 
 
 def phase_lifetimes(labels, groups):
@@ -388,7 +409,8 @@ def startup_trace(launcher, peak, binary, argv, report):
 
 def main(argv):
     footprint = argv[:1] == ["--shared-footprint"]
-    shared = footprint or argv[:1] == ["--shared-pages"]
+    symbols = argv[:1] == ["--shared-symbols"]
+    shared = footprint or symbols or argv[:1] == ["--shared-pages"]
     sweep = argv[:1] == ["--copy-sweep"]
     detail = argv[:1] == ["--first-touch"]
     accesses = detail or argv[:1] == ["--accesses"]
@@ -406,7 +428,7 @@ def main(argv):
         if startup:
             return startup_trace(launcher, peak, pathlib.Path(binary).resolve(), argv, report)
         if shared:
-            return shared_pages(launcher, peak, pathlib.Path(binary).resolve(), argv[1:], footprint)
+            return shared_pages(launcher, peak, pathlib.Path(binary).resolve(), argv[1:], footprint, symbols)
         if accesses:
             return compare_accesses(launcher, peak, binary, argv, detail)
         if sweep:
