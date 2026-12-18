@@ -92,6 +92,8 @@ pub struct Vm {
     pub(crate) nret: usize,
     pub(crate) nested: u32,
     names: Vec<*mut Str>,
+    /// One function value per native (`Vm::native`): a native's identity is its Rust function.
+    pub(crate) natives: std::collections::HashMap<usize, Value>,
     pub(crate) out: Vec<u8>,
 }
 
@@ -130,9 +132,12 @@ impl Vm {
             nret: 0,
             nested: 0,
             names,
+            natives: std::collections::HashMap::new(),
             out: Vec::with_capacity(OUT_BUFFER),
         };
         Ci::base_level(cis, stack);
+        let mut vm = vm;
+        crate::lib::open_all(&mut vm);
         vm
     }
     #[inline(always)]

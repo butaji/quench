@@ -60,9 +60,14 @@ impl Vm {
     pub fn int(&mut self, i: i64) -> Value {
         self.heap.int(i)
     }
-    /// A native function value.
+    /// The function value of native `f`: one per Rust function, so identity is preserved.
     pub fn native(&mut self, f: NativeFn) -> Value {
-        self.heap.func(Func { marked: false, fun: std::ptr::null(), native: Some(f), upvals: Box::new([]) })
+        if let Some(&v) = self.natives.get(&(f as usize)) {
+            return v;
+        }
+        let v = self.heap.func(Func { marked: false, fun: std::ptr::null(), native: Some(f), upvals: Box::new([]) });
+        self.natives.insert(f as usize, v);
+        v
     }
 
     /// Raw `t[k] = v`; Err: a nil or NaN key, or `t` is not a table.
@@ -279,8 +284,13 @@ impl Vm {
     pub fn write(&mut self, b: &[u8]) {
         self.write_out(b);
     }
-    /// The position prefix ("name:line: ") of the Lua function `level` frames up (`error`).
+    /// For a running native, the position prefix ("name:line: ") of the Lua function `level`
+    /// levels up (`luaL_where`): level 1 is the native's caller. Natives push no frame, so that is
+    /// the running frame. Level 0 (the native itself) has no position.
     pub fn where_at(&self, level: usize) -> String {
-        self.position(level)
+        match level.checked_sub(1) {
+            Some(l) => self.position(l),
+            None => String::new(),
+        }
     }
 }
