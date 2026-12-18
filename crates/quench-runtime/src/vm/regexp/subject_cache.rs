@@ -24,8 +24,9 @@ impl SubjectCache {
     /// The subject of `run`, found again by the run's storage. A wide slice's subject shares the
     /// string's storage, so it copies nothing; a scanner searches its input from each token's end,
     /// and a copy per search was the input's length per token (postcss-wtb, 2026-11-10: 475K
-    /// searches copied 190 KB each, 18.5% of the run). Latin-1 text and append-buffer prefixes,
-    /// whose storage may still change, are copied into whole storage once per run.
+    /// searches copied 190 KB each, 18.5% of the run). Latin-1 text shares its storage the same
+    /// way; an append buffer's prefixes, whose storage may still change, are copied into whole
+    /// storage once per run.
     pub(super) fn run(&mut self, run: &FlatUnits) -> PreparedSubject {
         if let Some(position) = self
             .runs
@@ -38,9 +39,14 @@ impl SubjectCache {
         let subject = Rc::new(match run.shared_wide() {
             Some((units, range)) => quench_regexp::Subject::wide_range(Rc::clone(units), range),
             None => match run.view() {
-                crate::vm::wtf16::Units::Latin1(bytes) => quench_regexp::Subject::new(
-                    bytes.iter().map(|byte| u16::from(*byte)).collect(),
-                ),
+                crate::vm::wtf16::Units::Latin1(bytes) => {
+                    let length = bytes.len();
+                    let storage = match run {
+                        FlatUnits::Latin1(shared) => Rc::clone(shared),
+                        _ => Rc::from(bytes),
+                    };
+                    quench_regexp::Subject::latin1(storage, 0..length)
+                }
                 crate::vm::wtf16::Units::Wide(units) => {
                     quench_regexp::Subject::new(Rc::from(units))
                 }

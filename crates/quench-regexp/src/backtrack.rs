@@ -84,6 +84,7 @@ use pattern_facts::*;
 use prefix::Prefix;
 use start_set::*;
 use text::*;
+pub(crate) use text::Latin1;
 use units::*;
 
 /// A backtracking stack entry.

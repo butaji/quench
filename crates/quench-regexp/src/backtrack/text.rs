@@ -57,3 +57,24 @@ impl Text for [Unit] {
         None
     }
 }
+
+/// Latin-1 units read as they stand: one byte per unit, whose value is the unit. Its bytes are
+/// not UTF-8, so it offers no bytes to the ASCII fast paths.
+#[derive(Clone, Copy)]
+pub(crate) struct Latin1<'a>(pub(crate) &'a [u8]);
+
+impl Text for Latin1<'_> {
+    #[inline(always)]
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    #[inline(always)]
+    fn unit(&self, index: usize) -> u32 {
+        u32::from(self.0[index])
+    }
+
+    fn bytes(&self) -> Option<&[u8]> {
+        None
+    }
+}

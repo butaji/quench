@@ -13,7 +13,7 @@ pub(super) struct Unit {
 pub const INLINE_SUBJECT_BYTES: usize = 4 * size_of::<usize>() - 1;
 
 /// The text a subject matches: a string's own one-byte ASCII storage, a short ASCII copy,
-/// or its UTF-16 units.
+/// Latin-1 storage, or its UTF-16 units.
 pub(super) enum SubjectText {
     /// The bytes `range` of shared ASCII storage: a whole string, or a slice of one.
     Ascii {
@@ -30,6 +30,11 @@ pub(super) enum SubjectText {
         range: std::ops::Range<usize>,
         /// One byte per unit of `range`, present only when every such unit is ASCII.
         ascii: Option<Box<[u8]>>,
+    },
+    /// The units `range` of shared Latin-1 storage: one byte per unit, each the unit's value.
+    Latin1 {
+        bytes: std::rc::Rc<[u8]>,
+        range: std::ops::Range<usize>,
     },
 }
 
@@ -89,6 +94,15 @@ impl Subject {
         }
     }
 
+    /// A subject over the units `range` of Latin-1 storage, matched in place without a copy.
+    pub fn latin1(bytes: std::rc::Rc<[u8]>, range: std::ops::Range<usize>) -> Self {
+        debug_assert!(range.end <= bytes.len());
+        Self {
+            text: SubjectText::Latin1 { bytes, range },
+            decoded: Default::default(),
+        }
+    }
+
     /// A subject over ASCII text of at most `INLINE_SUBJECT_BYTES`, copied inline, so a
     /// short string's subject needs no storage of its own.
     pub fn short_ascii(text: &str) -> Self {
@@ -109,6 +123,7 @@ impl Subject {
             SubjectText::Ascii { range, .. } => range.len(),
             SubjectText::Inline { length, .. } => usize::from(*length),
             SubjectText::Wide { range, .. } => range.len(),
+            SubjectText::Latin1 { range, .. } => range.len(),
         }
     }
 
@@ -117,6 +132,15 @@ impl Subject {
             SubjectText::Ascii { text, range } => Some(&text.as_bytes()[range.clone()]),
             SubjectText::Inline { length, bytes } => Some(&bytes[..usize::from(*length)]),
             SubjectText::Wide { ascii, .. } => ascii.as_deref(),
+            SubjectText::Latin1 { .. } => None,
+        }
+    }
+
+    /// The bytes of a Latin-1 subject, one per unit: the units are their values.
+    pub(super) fn latin1_bytes(&self) -> Option<&[u8]> {
+        match &self.text {
+            SubjectText::Latin1 { bytes, range } => Some(&bytes[range.clone()]),
+            _ => None,
         }
     }
 
@@ -231,6 +255,16 @@ impl Block for DecodedUnits {
             SubjectText::Wide { units, range, .. } => {
                 units_from_utf16(&units[range.clone()], unicode)
             }
+            // A Latin-1 unit is its own value, with no surrogate pair in either mode.
+            SubjectText::Latin1 { bytes, range } => bytes[range.clone()]
+                .iter()
+                .enumerate()
+                .map(|(index, byte)| Unit {
+                    value: u32::from(*byte),
+                    offset_start: index,
+                    offset_end: index + 1,
+                })
+                .collect(),
         })
     }
 }
