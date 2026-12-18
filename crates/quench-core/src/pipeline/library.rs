@@ -283,7 +283,7 @@ fn facts_term(m: &mut Machine) -> T {
 }
 
 /// Writes `bytes` to `path` through a temporary file, so a concurrent run never reads half of it.
-pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }

@@ -32,11 +32,11 @@ fn run(program: &Path, cache: &str) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
-fn residual_files(cache: &Path) -> Vec<PathBuf> {
+fn snapshot_files(cache: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(cache)
         .expect("cache directory")
         .map(|e| e.expect("cache entry").path())
-        .filter(|p| p.to_string_lossy().ends_with(".residual.qc"))
+        .filter(|p| p.to_string_lossy().ends_with(".snapshot.img"))
         .collect()
 }
 
@@ -55,15 +55,15 @@ fn a_residual_hit_runs_the_same_program_as_the_partial_evaluator() {
     assert_eq!(uncached, "28");
 
     let library_built = run(&program, cache_dir);
-    let stored = run(&program, cache_dir);
-    let files = residual_files(&cache);
-    assert_eq!(files.len(), 1, "the first words run after the library stores the residual");
+    let files = snapshot_files(&cache);
+    assert_eq!(files.len(), 1, "the first words run after the library stores the snapshot");
     let stored_at = modified(&files[0]);
 
+    let stored = run(&program, cache_dir);
     let hit = run(&program, cache_dir);
-    assert_eq!(residual_files(&cache), files, "a hit stores nothing new");
-    assert_eq!(modified(&files[0]), stored_at, "a hit does not rewrite the residual");
+    assert_eq!(snapshot_files(&cache), files, "a hit stores nothing new");
+    assert_eq!(modified(&files[0]), stored_at, "a hit does not rewrite the snapshot");
     assert_eq!(library_built, uncached);
     assert_eq!(stored, uncached);
-    assert_eq!(hit, uncached, "the cached residual runs as the partial evaluator's does");
+    assert_eq!(hit, uncached, "the restored snapshot runs as the partial evaluator's residual does");
 }

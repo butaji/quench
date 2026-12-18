@@ -19,7 +19,7 @@ mod cost_report;
 mod direct;
 mod library;
 
-pub use library::boot;
+pub use library::{boot, write_atomically};
 pub use report::{OwnerRow, owner_rows};
 mod pe_words;
 mod report;
@@ -68,7 +68,7 @@ pub fn run_words(m: &mut Machine, term: T, clock: &Phases, warm: Warm) -> Result
 
 /// Runs a printed program; the value is returned as a term. `code` is the term it was printed from
 /// (for the profile's labels).
-fn execute(m: &mut Machine, Printed { mut heap, program, code }: Printed, clock: &Phases) -> Result<T, String> {
+pub fn execute(m: &mut Machine, Printed { mut heap, program, code }: Printed, clock: &Phases) -> Result<T, String> {
     heap.input = heap.from_term(&m.store, m.run_input());
     let mut state = State::new(heap);
     if trace::on("profile") || trace::on("cost") || trace::on("why") {
@@ -134,7 +134,7 @@ fn report_state() -> bool {
 
 /// Specializes `term` and prints the residual, with its reports. `keep` exports the partial
 /// evaluator's state to the machine (`specialize`).
-fn print_program(m: &mut Machine, term: T, clock: &Phases, warm: Warm, keep: bool) -> Result<Printed, String> {
+pub fn print_program(m: &mut Machine, term: T, clock: &Phases, warm: Warm, keep: bool) -> Result<Printed, String> {
     let mut heap = Heap::new();
     let installs = residual::transfer(m, &mut heap);
     let plan = library::plan(m, warm)?;
@@ -188,6 +188,18 @@ pub fn specialize_terms(m: &mut Machine, term: T, installs: T, library: T) -> Re
     let quoted_library = m.store.app("quote", &[library]);
     let call = m.store.app("pe-program-with", &[quoted, quoted_installs, quoted_library, m.store.nil]);
     eval::eval(m, call).map_err(|f| fault_message(m, f))
+}
+
+/// The library artifact's digest: what a cached form of this binary's library is keyed by.
+#[must_use]
+pub fn library_digest() -> u64 {
+    library::digest()
+}
+
+/// The file a cached form keyed by `key` is stored in, when the library cache is on.
+#[must_use]
+pub fn snapshot_file(key: &[u8]) -> Option<std::path::PathBuf> {
+    library::cache_file(library::fnv(library::FNV_OFFSET, key), "snapshot.img")
 }
 
 /// The text of a fault that escaped the DSL.
