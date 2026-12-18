@@ -11,7 +11,8 @@
 ;
 ; A function record: name, parameter slots, per-parameter dynamic flags, body, per-parameter
 ; assigned flags (its residual variable is set!), per-parameter substitution flags (a residual
-; atom may stand for it).
+; atom may stand for it), and whether its body writes nothing (so even a variable some set!
+; writes may stand for a parameter, read late as QuenchCode reads an operand).
 ;
 ; Residual variables are "%n"; residual functions "prefix%n". Neither can be a Lua or a
 ; subject-program name.
@@ -22,6 +23,7 @@
 (define F-BODY 4)
 (define F-ASSIGNED 5)
 (define F-SUBST 6)
+(define F-PURE 7)
 
 (define (tag-set names)
   (let ((t (table)) (i 1))
@@ -81,16 +83,56 @@
           ((= k "function") (fail "mix: a static function cannot be residual"))
           (else v))))
 
-; Whether residual code `c` may be copied for a variable: a constant or a variable no set! writes.
-(define (atom? c st)
+; Whether residual code `c` may be copied for a variable: a constant or a variable, which no
+; set! may write unless `pure`.
+(define (atom? c pure st)
   (let ((k (kind c)))
-    (cond ((= k "string") (not (get (get st "mut") c)))
+    (cond ((= k "string") (or pure (not (get (get st "mut") c))))
           ((= k "table") (= (get c 1) "quote"))
           (else #t))))
 
 (define (head c) (if (and (= (kind c) "string") (get RESERVED c)) (list "do" c) c))
 
-(define (wrap-let binds body) (if (= (len binds) 0) body (list "let" binds body)))
+(define SPECIAL-FORMS
+  (tag-set '("define" "fn" "let" "if" "cond" "and" "or" "do" "set!" "while" "quote" "return" "break"
+             "for" "send")))
+
+; Whether `body` applies a primitive or a function to exactly the variables `binds` makes, in
+; their order, or sets a variable to the one it makes: then their codes may take their places,
+; evaluated in the same order.
+(define (applies-binds? binds body)
+  (and (= (kind body) "table") (= (kind (get body 1)) "string") (not (bound-by? binds (get body 1)))
+       (if (= (get body 1) "set!")
+           (and (= (len binds) 1) (= (get body 3) (get (get binds 1) 1)) (not (bound-by? binds (get body 2))))
+           (and (not (get SPECIAL-FORMS (get body 1))) (args-are-binds? binds body)))))
+
+(define (args-are-binds? binds body)
+  (let ((same (= (len body) (+ (len binds) 1))) (i 1))
+    (while (and same (<= i (len binds)))
+      (set! same (= (get body (+ i 1)) (get (get binds i) 1)))
+      (set! i (+ i 1)))
+    same))
+
+(define (wrap-let binds body)
+  (cond ((= (len binds) 0) body)
+        ((applies-binds? binds body)
+         (let ((out (list (get body 1))) (i 1) (pre (- (len body) (len binds))))
+           (while (< i pre)
+             (push out (get body (+ i 1)))
+             (set! i (+ i 1)))
+           (set! i 1)
+           (while (<= i (len binds))
+             (push out (get (get binds i) 2))
+             (set! i (+ i 1)))
+           out))
+        (else (list "let" binds body))))
+
+(define (bound-by? binds v)
+  (let ((hit #f) (i 1))
+    (while (<= i (len binds))
+      (if (= (get (get binds i) 1) v) (set! hit #t))
+      (set! i (+ i 1)))
+    hit))
 
 ; ---- static evaluation ----
 
@@ -236,7 +278,7 @@
 ; ("LETD" slot init body assigned subst): an atom stands for the variable when it may.
 (define (sd-let e env st)
   (let ((c (sx (get e 3) env st)))
-    (if (and (get e 6) (atom? c st))
+    (if (and (get e 6) (atom? c #f st))
         (do (put! env (get e 2) c)
             (sx (get e 4) env st))
         (let ((v (fresh st (get e 5))))
@@ -283,7 +325,7 @@
   (let ((slot (get (get f F-SLOTS) i)))
     (if (get (get f F-DYN) i)
         (let ((c (sx a env st)))
-          (if (and (get (get f F-SUBST) i) (atom? c st))
+          (if (and (get (get f F-SUBST) i) (atom? c (get f F-PURE) st))
               (put! env2 slot c)
               (let ((v (fresh st (get (get f F-ASSIGNED) i))))
                 (push binds (list v c))

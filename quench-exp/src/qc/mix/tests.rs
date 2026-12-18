@@ -1,0 +1,70 @@
+//! mix on small subject programs: residual code shape and agreement with the unspecialized run.
+
+use super::*;
+
+/// Specializes `src`'s `entry` with `division` (#t dynamic) to `svals`: the residual program text
+/// and the residual entry function.
+fn specialize(vm: &mut Vm, qc: Value, src: &str, entry: &str, division: &[bool], svals: &[Value]) -> (String, Value) {
+    let prog = data(vm, src).unwrap();
+    let entry = vm.string(entry.as_bytes());
+    let division: Vec<Value> = division.iter().map(|&d| if d { Value::TRUE } else { Value::FALSE }).collect();
+    let division = list(vm, &division);
+    let svals = list(vm, svals);
+    let prefix = vm.string(b"t");
+    let residual = call(vm, "mix", &[prog, entry, division, svals, prefix]).unwrap_or_else(|e| panic!("{e}"));
+    vm.registry.push(residual);
+    let shown_text = text(vm, residual);
+    let proto = compile_data(vm, qc, residual, "residual").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
+    let f = boot::run(vm, proto).unwrap_or_else(|e| panic!("{e}\n{shown_text}"))[0];
+    vm.registry.push(f);
+    (shown_text, f)
+}
+
+fn run(vm: &mut Vm, f: Value, args: &[Value]) -> String {
+    let r = vm.call(f, args).unwrap_or_else(|e| panic!("{}", shown(vm, e)));
+    shown(vm, r.first().copied().unwrap_or(Value::NIL))
+}
+
+const POWER: &str = "(define (power x n) (if (= n 0) 1 (* x (power x (- n 1)))))";
+
+#[test]
+fn power_unfolds_to_straight_line_code() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (text, f) = specialize(&mut vm, qc, POWER, "power", &[true, false], &[Value::int(3)]);
+    assert_eq!(text, "(define (t%1 %1) (* %1 (* %1 (* %1 1))))\nt%1\n");
+    assert_eq!(run(&mut vm, f, &[Value::int(5)]), "125");
+}
+
+const QC_INTERP: &str = include_str!("../../../qc/qc-interp.qc");
+
+/// Guest programs for qc-interp, with their values.
+const QC_PROGRAMS: &[(&str, &str)] = &[
+    ("(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))) (fib 20)", "6765"),
+    ("(define (sum n) (let ((i 0) (s 0)) (while (< i n) (set! s (+ s i)) (set! i (+ i 1))) s)) (sum 100)", "4950"),
+    ("(define (counter) (let ((n 0)) (fn () (set! n (+ n 1)) n))) (let ((c (counter))) (c) (c) (c))", "3"),
+    ("(let ((t (table))) (put! t \"x\" 4) (put! t 1 5) (* (get t \"x\") (get t 1)))", "20"),
+    ("(cond ((and #t (not (= 1 2))) \"yes\") (else \"no\"))", "yes"),
+    ("(define (pick x) (cond ((< x 0) 'neg) ((= x 0) 'zero) (else 'pos))) (.. (pick -1) (pick 0) (pick 3))", "negzeropos"),
+    ("(or nil #f 7)", "7"),
+    ("(define (loop n acc) (if (= n 0) acc (loop (- n 1) (+ acc 2)))) (loop 1000 0)", "2000"),
+];
+
+/// The first projection on qc-interp: each guest program runs alike interpreted and specialized,
+/// and its specialized functions are its own, instruction for instruction (Jones optimality).
+#[test]
+fn first_projection_of_qc_interp_is_the_program() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    load_source(&mut vm, QC_INTERP, "qc-interp").unwrap();
+    for &(src, want) in QC_PROGRAMS {
+        let prog = data(&mut vm, src).unwrap();
+        let interpreted = call(&mut vm, "qi-run", &[prog]).unwrap();
+        assert_eq!(shown(&mut vm, interpreted), want, "interpreted: {src}");
+        let (text, f) = specialize(&mut vm, qc, QC_INTERP, "qi-run", &[false], &[prog]);
+        assert_eq!(run(&mut vm, f, &[]), want, "specialized: {src}\n{text}");
+        let direct = crate::qc::boot::compile(&mut vm, qc, src.as_bytes(), "direct").unwrap();
+        let rdata = data(&mut vm, &text).unwrap();
+        let residual = compile_data(&mut vm, qc, rdata, "residual").unwrap();
+        let guest = |p: &Proto| p.protos.iter().map(|c| instructions(c)).collect::<Vec<_>>();
+        assert_eq!(guest(&residual.protos[0]), guest(&direct), "{src}\n{text}");
+    }
+}

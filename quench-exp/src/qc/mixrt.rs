@@ -36,13 +36,15 @@ fn name(vm: &mut Vm, a: Args) -> Result<String, Value> {
 }
 
 fn global_get(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let v = vm.get_global(&name(vm, a)?);
+    let n = name(vm, a)?;
+    let v = vm.get_global(&n);
     Ok(vm.ret(a, &[v]))
 }
 
 fn global_set(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let v = vm.arg(a, 1);
-    vm.set_global(&name(vm, a)?, v);
+    let n = name(vm, a)?;
+    vm.set_global(&n, v);
     Ok(0)
 }
 

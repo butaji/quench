@@ -68,7 +68,7 @@
   (let ((a (an (get e 2) fi dl)))
     (or (an (get e 3) fi (level dl a)) a)))
 
-; put! writes its table, so the table is dynamic: the variable holding it, or the static value
+; (table) makes a table to write, so it is dynamic. put! writes its table, so the table is dynamic: the variable holding it, or the static value
 ; it was read from.
 (define (force e fi)
   (cond ((= (get e 1) "var") (raise fi (get e 2) #t))
@@ -76,9 +76,9 @@
 
 (define (an-prim e fi dl)
   (let ((d (an-from e 3 fi dl)))
-    (if (= (get e 2) "put!")
-        (do (force (get e 3) fi) #t)
-        d)))
+    (cond ((= (get e 2) "put!") (force (get e 3) fi) #t)
+          ((= (get e 2) "table") #t)
+          (else d))))
 
 (define (an-fn e fi dl)
   (let ((slots (get e 2)) (i 1))
@@ -262,7 +262,36 @@
             (while (<= j (len subst))
               (put! subst j (not (get subst j)))
               (set! j (+ j 1)))
-            subst))))
+            subst)
+          (get fi "pure"))))
+
+; ---- purity: a function whose body, and every function it calls, writes nothing ----
+
+(define IMPURE (tag-set '("set" "cset" "gset" "dcall" "throw")))
+
+(define (writes? e)
+  (cond ((not (pair? e)) #f)
+        ((get IMPURE (get e 1)) #t)
+        ((and (= (get e 1) "prim") (= (get e 2) "put!")) #t)
+        ((and (= (get e 1) "call") (not (get (get FNS (get e 2)) "pure"))) #t)
+        ((or (= (get e 1) "fn") (= (get e 1) "const")) #f)
+        (else (writes-from? e 2))))
+
+(define (writes-from? e i)
+  (let ((w #f))
+    (while (and (not w) (<= i (len e)))
+      (set! w (writes? (get e i)))
+      (set! i (+ i 1)))
+    w))
+
+; Purity as a greatest fixpoint: every function starts pure; a write makes it impure.
+(define (purity names)
+  (each-fn names (fn (g) (put! g "pure" #t)))
+  (set! CHANGED #t)
+  (while CHANGED
+    (set! CHANGED #f)
+    (each-fn names (fn (g) (if (and (get g "pure") (writes? (get g "core")))
+                               (do (put! g "pure" #f) (set! CHANGED #t)))))))
 
 ; ---- the analysis ----
 
@@ -281,6 +310,7 @@
   (set! MEMO (table))
   (set! MEMO-TARGETS (table))
   (let ((names (reachable entry)) (fi (get FNS entry)) (i 1))
+    (purity names)
     (while (<= i (len division))
       (raise fi i (get division i))
       (set! i (+ i 1)))
