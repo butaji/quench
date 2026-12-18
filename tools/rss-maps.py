@@ -13,6 +13,11 @@ paths. Both columns use the native mapping permissions at exit.
 page in access order. The PC identifies the first instruction to access
 the page, not the cause of a native page fault. Stripped symbols, gaps
 and instructions outside the image are reported as ?. Requires GNU nm.
+--startup PROGRAM [ARGS...] uses those same runs to partition the trace
+at the first execution of each recognized Quench symbol. Counts include
+the opening instruction and exclude the next marker. Missing or inlined
+markers produce no boundary. Instructions include external libraries.
+First pages count only the image, grouped by native exit permissions.
 --shared-pages PROGRAM LABEL ARGS... ::: LABEL ARGS... runs each case
 natively and under Lackey, on one fixed-address image. Each CSV group
 counts pages touched by exactly that set of cases. Union and common bytes
@@ -102,7 +107,7 @@ def page_range(address, size):
     return range(address // PAGE, (address + size + PAGE - 1) // PAGE) if size else range(0)
 
 
-def first_references(trace, coverage=None):
+def first_references(trace, coverage=None, startup=None):
     """Retain one instruction and access per page, including straddling references."""
     pages = {}
     pc = None
@@ -114,6 +119,8 @@ def first_references(trace, coverage=None):
         address = int(address, 16)
         if op == b"I  ":
             pc = address
+            if startup is not None:
+                startup.instruction(pc, len(pages))
         for page in page_range(address, int(size)):
             if coverage is not None and page in coverage:
                 start = max(0, address - page * PAGE)
@@ -124,7 +131,7 @@ def first_references(trace, coverage=None):
     return pages
 
 
-def image_symbols(binary):
+def image_symbols(binary, startup=None):
     """Index address ranges, including aliases at the same address."""
     symbols = {}
     with subprocess.Popen(["nm", "-nSC", binary], stdout=subprocess.PIPE,
@@ -133,6 +140,8 @@ def image_symbols(binary):
             parts = line.rstrip().split(None, 3)
             if len(parts) == 4 and parts[2] in {"T", "t", "W", "w", "R", "r", "D", "d", "B", "b"}:
                 start, size = (int(v, 16) for v in parts[:2])
+                if startup is not None and parts[2] in {"T", "t", "W", "w"}:
+                    startup.symbol(start, parts[3])
                 if size > symbols.get(start, (0,))[0]:
                     symbols[start] = (size, parts[3])
     if proc.returncode:
@@ -162,7 +171,7 @@ def write_first_touch(writer, binary, image, pages):
                              hex(address), lookup(address)])
 
 
-def accessed_pages(argv, coverage=None):
+def accessed_pages(argv, coverage=None, startup=None):
     """Stream Lackey's instruction and data references separately from guest output."""
     read, write = os.pipe()
     with os.fdopen(read, "rb") as trace:
@@ -174,7 +183,7 @@ def accessed_pages(argv, coverage=None):
         finally:
             os.close(write)
         with process:
-            pages = first_references(trace, coverage)
+            pages = first_references(trace, coverage, startup)
         if process.returncode or not pages:
             sys.exit(f"Lackey trace failed (exit {process.returncode})")
     return pages
@@ -300,13 +309,25 @@ def shared_pages(launcher, peak, binary, args, footprint=False):
                          counts["union"], counts["common"]])
 
 
+def startup_trace(launcher, peak, binary, argv):
+    from lib.startup_trace import StartupTrace
+
+    require_fixed_image(binary)
+    image = collections.defaultdict(set)
+    measure(launcher, peak, binary, argv, image)
+    trace = StartupTrace()
+    image_symbols(binary, trace)
+    trace.write(accessed_pages(argv, startup=trace), image)
+
+
 def main(argv):
     footprint = argv[:1] == ["--shared-footprint"]
     shared = footprint or argv[:1] == ["--shared-pages"]
     sweep = argv[:1] == ["--copy-sweep"]
     detail = argv[:1] == ["--first-touch"]
     accesses = detail or argv[:1] == ["--accesses"]
-    if shared or sweep or accesses:
+    startup = argv[:1] == ["--startup"]
+    if shared or sweep or accesses or startup:
         argv = argv[1:]
     if not argv or not (binary := shutil.which(argv[0])):
         sys.exit(__doc__)
@@ -315,6 +336,8 @@ def main(argv):
         peak = pathlib.Path(work, "peak")
         subprocess.run(["cc", "-O2", "-DRSS_MAPS", "-x", "c", "-", "-o", launcher],
                        text=True, input=LAUNCHER_C, check=True)
+        if startup:
+            return startup_trace(launcher, peak, binary, argv)
         if shared:
             return shared_pages(launcher, peak, pathlib.Path(binary).resolve(), argv[1:], footprint)
         if accesses:
