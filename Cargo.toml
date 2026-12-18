@@ -16,7 +16,7 @@ resolver = "2"
 # The vendored oxc crates are patches ([patch.crates-io]), not members: as members their
 # dev-dependencies (oxc_ast "serialize") would join `--workspace` feature resolution and
 # rebuild the oxc, regexp and runtime graph under a second feature set.
-exclude = ["vendor/oxc-parser", "vendor/oxc-regular-expression", "vendor/iana-time-zone"]
+exclude = ["crates/ql", "vendor/oxc-parser", "vendor/oxc-regular-expression", "vendor/iana-time-zone"]
 members = [
     "crates/quench-replay",
     "crates/quench-core",

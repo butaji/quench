@@ -1,0 +1,240 @@
+//! The instruction set: the one contract between the compilers (Lua and QuenchCode, written in
+//! QuenchCode) and the interpreter. An instruction is one 64-bit word:
+//!
+//! ```text
+//!   bits 0..8   op
+//!   bits 8..16  a   (a register)
+//!   bits 16..32 b   (a register, a constant index or a signed immediate)
+//!   bits 32..48 c   (a register, a constant index, a signed immediate or a flag)
+//!   bits 48..64 d   (a site index for inline caches, or a signed jump offset from the next pc)
+//! ```
+//!
+//! `R` is a register of the current frame, `K` a constant of the current function, `U` an upvalue,
+//! `S` a site (an inline-cache slot of the current function). Each op is listed once, with its
+//! meaning; the interpreter's handler table, the disassembler and the op names QuenchCode emits by
+//! are all derived from this table.
+
+macro_rules! ops {
+    ($($(#[doc = $doc:literal])* $name:ident),* $(,)?) => {
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        #[repr(u8)]
+        pub enum Op { $($(#[doc = $doc])* $name),* }
+        /// Each op's name, by opcode: what QuenchCode emits by and the disassembler prints.
+        pub const NAMES: &[&str] = &[$(stringify!($name)),*];
+        pub const COUNT: usize = NAMES.len();
+        impl Op {
+            /// The op of `code`; `None` when it names none.
+            pub const fn from_u8(code: u8) -> Option<Op> {
+                const ALL: &[Op] = &[$(Op::$name),*];
+                if (code as usize) < ALL.len() { Some(ALL[code as usize]) } else { None }
+            }
+        }
+    };
+}
+
+ops! {
+    /// R[a] = R[b]
+    Move,
+    /// R[a] = K[b]
+    LoadK,
+    /// R[a] = integer b (signed)
+    LoadI,
+    /// R[a ..= a+b] = nil
+    LoadNil,
+    /// R[a] = boolean b
+    LoadBool,
+    /// R[a] = U[b]
+    GetUpval,
+    /// U[b] = R[a]
+    SetUpval,
+    /// R[a] = globals[K[b]], cached at S[d]
+    GetGlobal,
+    /// globals[K[b]] = R[a], cached at S[d]
+    SetGlobal,
+    /// R[a] = R[b][K[c]] (K[c] a string), cached at S[d]
+    GetField,
+    /// R[a][K[b]] = R[c] (K[b] a string), cached at S[d]
+    SetField,
+    /// R[a] = R[b][R[c]]
+    GetIndex,
+    /// R[a][R[b]] = R[c]
+    SetIndex,
+    /// R[a] = R[b][c] (c a signed integer key)
+    GetIndexI,
+    /// R[a][b] = R[c] (b a signed integer key)
+    SetIndexI,
+    /// R[a+1] = R[b]; R[a] = R[b][K[c]] (method lookup through __index, cached at S[d])
+    SelfOp,
+    /// R[a] = {} with room for b array items and c fields
+    NewTable,
+    /// R[a][c+i] = R[a+i] for i in 1 ..= b (b = 0: up to the top)
+    SetList,
+    /// R[a] = R[b] + R[c]
+    Add,
+    /// R[a] = R[b] - R[c]
+    Sub,
+    /// R[a] = R[b] * R[c]
+    Mul,
+    /// R[a] = R[b] / R[c]
+    Div,
+    /// R[a] = R[b] // R[c]
+    IDiv,
+    /// R[a] = R[b] % R[c]
+    Mod,
+    /// R[a] = R[b] ^ R[c]
+    Pow,
+    /// R[a] = R[b] + c (c a signed integer)
+    AddI,
+    /// R[a] = R[b] + K[c]
+    AddK,
+    /// R[a] = R[b] - K[c]
+    SubK,
+    /// R[a] = R[b] * K[c]
+    MulK,
+    /// R[a] = R[b] % K[c]
+    ModK,
+    /// R[a] = R[b] & R[c]
+    BAnd,
+    /// R[a] = R[b] | R[c]
+    BOr,
+    /// R[a] = R[b] ~ R[c]
+    BXor,
+    /// R[a] = R[b] << R[c]
+    Shl,
+    /// R[a] = R[b] >> R[c]
+    Shr,
+    /// R[a] = -R[b]
+    Unm,
+    /// R[a] = ~R[b]
+    BNot,
+    /// R[a] = not R[b]
+    Not,
+    /// R[a] = #R[b]
+    Len,
+    /// R[a] = R[b] .. ... .. R[c]
+    Concat,
+    /// if (R[a] == R[b]) != c then pc += d
+    Jeq,
+    /// if (R[a] < R[b]) != c then pc += d
+    Jlt,
+    /// if (R[a] <= R[b]) != c then pc += d
+    Jle,
+    /// if (R[a] == K[b]) != c then pc += d
+    JeqK,
+    /// if (R[a] == integer b) != c then pc += d
+    JeqI,
+    /// if (R[a] < integer b) != c then pc += d
+    JltI,
+    /// if (R[a] <= integer b) != c then pc += d
+    JleI,
+    /// if (R[a] > integer b) != c then pc += d
+    JgtI,
+    /// if (R[a] >= integer b) != c then pc += d
+    JgeI,
+    /// if truthy(R[a]) != c then pc += d
+    Test,
+    /// if truthy(R[b]) != c then pc += d else R[a] = R[b]
+    TestSet,
+    /// pc += d
+    Jmp,
+    /// R[a], ... ,R[a+c-2] = R[a](R[a+1], ... ,R[a+b-1]); b = 0: arguments up to the top;
+    /// c = 0: results set the top
+    Call,
+    /// return R[a](R[a+1], ... ,R[a+b-1])
+    TailCall,
+    /// return R[a], ... ,R[a+b-2]; b = 0: up to the top
+    Return,
+    /// return
+    Return0,
+    /// return R[a]
+    Return1,
+    /// numeric for: prepare R[a] (start), R[a+1] (limit), R[a+2] (step); skip the loop (pc += d)
+    /// when it runs zero times; R[a+3] is the control variable
+    ForPrep,
+    /// numeric for: step; if the loop continues, R[a+3] = the next value and pc += d (backwards)
+    ForLoop,
+    /// generic for: pc += d to the TForCall
+    TForPrep,
+    /// R[a+4], ... ,R[a+3+c] = R[a](R[a+1], R[a+2])
+    TForCall,
+    /// if R[a+4] ~= nil then R[a+2] = R[a+4]; pc += d (backwards)
+    TForLoop,
+    /// R[a] = closure of the function's nested prototype b
+    Closure,
+    /// R[a], ... ,R[a+c-2] = vararg; c = 0: all, setting the top
+    VarArg,
+    /// close the upvalues of registers >= a
+    Close,
+}
+
+/// One instruction word.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct Ins(pub u64);
+
+const A_SHIFT: u32 = 8;
+const B_SHIFT: u32 = 16;
+const C_SHIFT: u32 = 32;
+const D_SHIFT: u32 = 48;
+const BYTE: u64 = 0xFF;
+const HALF: u64 = 0xFFFF;
+
+impl Ins {
+    pub const fn new(op: Op, a: u8, b: u16, c: u16, d: u16) -> Ins {
+        Ins(op as u64 | (a as u64) << A_SHIFT | (b as u64) << B_SHIFT | (c as u64) << C_SHIFT | (d as u64) << D_SHIFT)
+    }
+    #[inline(always)]
+    pub const fn code(self) -> u8 {
+        (self.0 & BYTE) as u8
+    }
+    #[inline(always)]
+    pub const fn a(self) -> usize {
+        ((self.0 >> A_SHIFT) & BYTE) as usize
+    }
+    #[inline(always)]
+    pub const fn b(self) -> usize {
+        ((self.0 >> B_SHIFT) & HALF) as usize
+    }
+    #[inline(always)]
+    pub const fn c(self) -> usize {
+        ((self.0 >> C_SHIFT) & HALF) as usize
+    }
+    #[inline(always)]
+    pub const fn d(self) -> usize {
+        (self.0 >> D_SHIFT) as usize
+    }
+    /// b, c and d read as signed: immediates and jump offsets.
+    #[inline(always)]
+    pub const fn sb(self) -> i64 {
+        (self.0 >> B_SHIFT) as u16 as i16 as i64
+    }
+    #[inline(always)]
+    pub const fn sc(self) -> i64 {
+        (self.0 >> C_SHIFT) as u16 as i16 as i64
+    }
+    #[inline(always)]
+    pub const fn sd(self) -> isize {
+        (self.0 >> D_SHIFT) as u16 as i16 as isize
+    }
+}
+
+impl std::fmt::Debug for Ins {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let name = NAMES.get(self.code() as usize).unwrap_or(&"?");
+        write!(f, "{name} {} {} {} {}", self.a(), self.b(), self.c(), self.sd())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fields_round_trip() {
+        let i = Ins::new(Op::Jlt, 7, 300, 1, (-5i16) as u16);
+        assert_eq!((Op::from_u8(i.code()), i.a(), i.b(), i.c(), i.sd()), (Some(Op::Jlt), 7, 300, 1, -5));
+        assert_eq!(Ins::new(Op::LoadI, 0, (-2i16) as u16, 0, 0).sb(), -2);
+        assert_eq!(Op::from_u8(COUNT as u8), None);
+        assert_eq!(NAMES[Op::Close as usize], "Close");
+    }
+}
