@@ -288,7 +288,9 @@ impl Vm {
     /// levels up (`luaL_where`): level 1 is the native's caller. Natives push no frame, so that is
     /// the running frame. Level 0 (the native itself) has no position.
     pub fn where_at(&self, level: usize) -> String {
-        match level.checked_sub(1) {
+        // A native called by Rust (a `pcall`'d one) has a native at level 1: no position.
+        let from_rust = self.callee >= self.frame_top();
+        match level.checked_sub(1 + usize::from(from_rust)) {
             Some(l) => self.position(l),
             None => String::new(),
         }
