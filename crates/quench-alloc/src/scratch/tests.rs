@@ -132,6 +132,41 @@ fn a_live_block_survives_a_release_and_free_blocks_stay_usable() {
     release_phase();
 }
 
+/// Whether each page of `[start, start + bytes)` is resident.
+fn resident(start: *const u8, bytes: usize) -> Vec<bool> {
+    let mut pages = vec![0u8; bytes / PAGE_BYTES];
+    // SAFETY: the range is mapped and page-aligned; `pages` holds one byte per page.
+    let status = unsafe { libc::mincore(start as *mut libc::c_void, bytes, pages.as_mut_ptr()) };
+    assert_eq!(status, 0);
+    pages.iter().map(|&flags| flags & 1 != 0).collect()
+}
+
+#[test]
+fn a_live_block_releases_the_tail_its_request_leaves_dirty() {
+    let _guard = serial();
+    adopt();
+    let (large, small) = (1usize << 16, 33_000usize);
+    let dirty = alloc(layout(large));
+    // SAFETY: the block holds `large` bytes.
+    unsafe { dirty.write_bytes(0xEE, large) };
+    free(dirty, layout(large));
+    let block = alloc(layout(small));
+    assert_eq!(block, dirty, "the freed block serves the smaller request");
+    // SAFETY: the block holds `small` bytes.
+    unsafe { block.write_bytes(0x5A, small) };
+    let tail = block as usize + small.next_multiple_of(PAGE_BYTES);
+    let tail_bytes = large - small.next_multiple_of(PAGE_BYTES);
+    assert!(resident(tail as *const u8, tail_bytes).iter().all(|&r| r));
+    release_phase();
+    assert!(!resident(tail as *const u8, tail_bytes).iter().any(|&r| r));
+    // SAFETY: `block` was not freed.
+    assert!(unsafe { std::slice::from_raw_parts(block, small) }
+        .iter()
+        .all(|&byte| byte == 0x5A));
+    free(block, layout(small));
+    release_phase();
+}
+
 #[test]
 fn freed_buddies_join_and_serve_a_larger_request() {
     let _guard = serial();
