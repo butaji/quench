@@ -22,19 +22,17 @@
 (defop (TailCall)
   (if (prim tail-lua (t 0) vm base (p a) (prim arg-count vm (p a) (n b)))
       (prim enter (t 0))
+      ; Continues in the caller the return reached, or ends the chain at a boundary frame.
       (rt (prim tail (t 1) vm next base (p a) (prim arg-count vm (p a) (n b)))
-          (call return-to (t 1) (t 2)))))
+          (if (prim some (t 2) (t 1))
+              (prim enter (t 2))
+              (prim done)))))
 
-; Continues in the caller a return reached (bound to TO), or ends the chain when a boundary frame
-; returned.
-(defblock (return-to frame to)
-  (if (prim some to frame)
-      (prim enter to)
-      (prim done)))
-
+; A return: continues in the caller, or ends the chain when a boundary frame returned.
 (defop (ret src count)
-  (seq (prim ret-frame (t 0) vm base src count)
-       (call return-to (t 0) (t 1)))
+  (if (prim ret-frame (t 0) vm base src count)
+      (prim enter (t 0))
+      (prim done))
   (Return (p a) (prim ret-count vm (p a) (n b))) (Return0 base 0) (Return1 (p a) 1))
 
 (defop (TForCall)

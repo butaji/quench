@@ -19,6 +19,7 @@ mod meta;
 mod ops;
 
 mod run;
+pub mod wat;
 
 use std::alloc::{Layout, alloc_zeroed};
 
