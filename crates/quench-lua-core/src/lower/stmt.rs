@@ -5,6 +5,7 @@
 use quench_core::term::T;
 use quench_lua_syntax::ast::{Block, Expr, FuncBody, LValue, LocalAttr, Span, Stmt};
 
+use super::types::Ty;
 use super::{Local, Lowered, Lowerer, Tail};
 
 /// Where an assignment stores: a local cell, a plain local (rebound), a global, or a field of
@@ -90,10 +91,11 @@ impl Lowerer<'_> {
             return self.err(span, "<close> variables are not supported");
         }
         let (pre, inits) = self.value_inits(names.len(), values)?;
+        let tys: Vec<Ty> = (0..names.len()).map(|i| values.get(i).map_or(Ty::Unknown, |e| self.type_of(e))).collect();
         let mut locals = Vec::with_capacity(names.len());
-        for (name, _) in names {
+        for ((name, _), ty) in names.iter().zip(tys) {
             let cell = self.needs_cell(name);
-            locals.push(self.declare(name, cell));
+            locals.push(self.declare_typed(name, cell, ty));
         }
         let mut term = self.seq(rest, tail)?;
         for (local, init) in locals.into_iter().zip(inits).rev() {

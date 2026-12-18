@@ -284,6 +284,10 @@
         (if (nil? v) (lua-index-miss t k) v))
       (if (bytes? t) (lua-rawget lua-string-lib k)
         (lua-raise "attempt to index a non-table value")))))
+; The index of a value proven to be a table (see the lowering's `Ty::Table`): no table check.
+(define lua-index-tab (fn (t k)
+  (let ((v (lua-rawget t k)))
+    (if (nil? v) (lua-index-miss t k) v))))
 (define lua-newindex (fn (t k v h)
   (if (lua-function? h)
       (do (lua-call3 h t k v) ())

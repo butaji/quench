@@ -63,9 +63,13 @@
 ; `call_site`: the next method-cache site number (the cells are the chunk's %sites cell).
 (define lw-site (fn (st)
   (let ((n (load st 1))) (do (store! st 1 (+ n 1)) n))))
-; `declare`: a Lua local's symbol `name#<n>` with its cell flag.
+; `declare`: a Lua local's symbol `name#<n>` with its cell flag and its type (unknown unless typed).
 (define lw-declare (fn (st name cell)
-  (list name (bytes->sym (bytes-concat name (bytes-concat "#" (num->bytes (lw-bump! st 0))))) cell)))
+  (list name (bytes->sym (bytes-concat name (bytes-concat "#" (num->bytes (lw-bump! st 0))))) cell 'unknown)))
+; A local declared with the type of its value, unless the chunk reassigns its name (types.rs).
+(define lw-declare-typed (fn (c name cell ty)
+  (let ((e (lw-declare (cx-st c) name cell)))
+    (list name (item e 1) cell (if (set-has? (cx-assigned c) name) 'unknown ty)))))
 
 ; ---- context and frames -------------------------------------------------------------------------
 
@@ -90,7 +94,7 @@
 ; ---- env ----------------------------------------------------------------------------------------
 
 (define lw-push-all (fn (env entries) (fold (fn (acc e) (cons e acc)) env entries)))
-(define lw-plain (fn (name sym) (list name sym false)))
+(define lw-plain (fn (name sym) (list name sym false 'unknown)))
 (define lw-push-pairs (fn (env pairs)
   (fold (fn (acc p) (cons (lw-plain (item p 0) (item p 1)) acc)) env pairs)))
 (define lw-is-promoted (fn (env name)
@@ -360,6 +364,31 @@
 
 ; ---- expressions (expr.rs, call.rs) ------------------------------------------------------------
 
+; The static type of an expression (types.rs: Ty::Int, Ty::Float, Ty::Table, Ty::Unknown).
+(define lw-type-of (fn (c env e)
+  (let ((tag (item e 0)))
+    (if (eq tag 'int) 'int
+    (if (eq tag 'float) 'float
+    (if (eq tag 'table) 'table
+    (if (eq tag 'paren) (lw-type-of c env (item e 1))
+    (if (eq tag 'name) (lw-name-type env (item e 1))
+    (if (eq tag 'unop) (lw-negated-type (lw-type-of c env (item e 2)))
+    (if (eq tag 'binop) (lw-binop-type c env (item e 1) (item e 2) (item e 3))
+      'unknown))))))))))
+(define lw-name-type (fn (env name)
+  (let ((e (assoc name env))) (if (nil? e) 'unknown (item e 3)))))
+(define lw-negated-type (fn (t)
+  (if (or (eq t 'int) (eq t 'float)) t 'unknown)))
+(define lw-num-type? (fn (t) (or (eq t 'int) (eq t 'float))))
+(define lw-binop-type (fn (c env op l r)
+  (let ((a (lw-type-of c env l)))
+    (let ((b (lw-type-of c env r)))
+      (if (or (eq op 'add) (or (eq op 'sub) (eq op 'mul)))
+        (if (and (eq a 'int) (eq b 'int)) 'int
+          (if (and (lw-num-type? a) (lw-num-type? b)) 'float 'unknown))
+        (if (and (or (eq op 'idiv) (eq op 'mod)) (and (eq a 'int) (eq b 'int)) (lw-nonzero-int? r)) 'int 'unknown))))))
+(define lw-nonzero-int? (fn (e) (and (eq (item e 0) 'int) (not (eq (item e 1) 0)))))
+
 (define lw-expr (fn (c env e)
   (let ((tag (item e 0)))
     (if (eq tag 'nil) ()
@@ -393,7 +422,7 @@
 (define lw-index-expr (fn (c env table key)
   (let ((k (lw-expr c env key)))
     (let ((t (lw-expr c env table)))
-      (lw-app 'lua-index (list t k))))))
+      (lw-app (if (eq (lw-type-of c env table) 'table) 'lua-index-tab 'lua-index) (list t k))))))
 (define lw-exprs (fn (c env es)
   (if (nil? es) ()
     (let ((h (lw-expr c env (first es))))
@@ -415,7 +444,17 @@
   (if (eq op 'ne) (lw-ne c env l r)
     (let ((a (lw-expr c env l)))
       (let ((b (lw-expr c env r)))
-        (lw-app (item (assoc op lw-heads) 1) (list a b)))))))))
+        (lw-app (lw-head c env op l r) (list a b)))))))))
+; The core operation of a proven int or float pair (types.rs typed_head), else the lua.qc one.
+(define lw-typed-heads '((add +) (sub -) (mul *) (eq eq) (lt <) (le <=)))
+(define lw-float-heads '((add +) (sub -) (mul *)))
+(define lw-head (fn (c env op l r)
+  (let ((a (lw-type-of c env l)))
+    (let ((b (lw-type-of c env r)))
+      (let ((typed (if (and (eq a 'int) (eq b 'int)) (lw-table-head lw-typed-heads op)
+                     (if (and (eq a 'float) (eq b 'float)) (lw-table-head lw-float-heads op) ()))))
+        (if (nil? typed) (item (assoc op lw-heads) 1) typed))))))
+(define lw-table-head (fn (tbl op) (let ((e (assoc op tbl))) (if (nil? e) () (item e 1)))))
 ; `a and b`, `a or b`: the operand value itself, short-circuited.
 (define lw-logical (fn (c env op l r)
   (let ((a (lw-expr c env l)))
@@ -541,10 +580,19 @@
   (let ((names (item s 1)) (values (item s 2)))
     (if (fold (fn (acc n) (or acc (eq (item n 1) 'close))) false names) (lw-unsupported)
       (let ((vi (lw-value-inits c env (len names) values)))
-        (let ((entries (lw-declare-all c (lw-first-each names))))
+        (let ((entries (lw-declare-typed-all c (lw-first-each names) (lw-value-types c env (len names) values))))
           (let ((term (lw-seq c (lw-push-all env entries) more tail ())))
             (lw-let-all (if (nil? (item vi 0)) () (list (item vi 0)))
               (lw-bind-all entries (item vi 1) term)))))))))
+; Declares each name with the type of its initial value (unknown past the values).
+(define lw-declare-typed-all (fn (c names tys)
+  (if (nil? names) ()
+    (cons (lw-declare-typed c (first names) (lw-needs-cell c (first names)) (first tys))
+          (lw-declare-typed-all c (rest names) (rest tys))))))
+(define lw-value-types (fn (c env n values)
+  (if (eq n 0) ()
+    (cons (if (nil? values) 'unknown (lw-type-of c env (first values)))
+          (lw-value-types c env (- n 1) (if (nil? values) () (rest values)))))))
 ; The initial values of n names from an expression list: (pre inits); pre binds the whole list.
 (define lw-value-inits (fn (c env n values)
   (if (eq (len values) n)
@@ -653,8 +701,6 @@
     (let ((left (lw-fresh st "left")))
       (let ((lim (lw-fresh st "lim")))
         (list i left lim (lw-fresh st "step")))))))
-(define lw-int-lit? (fn (e)
-  (or (lw-tag? e 'int) (and (lw-tag? e 'unop) (eq (item e 1) 'neg) (lw-tag? (item e 2) 'int)))))
 (define lw-fornum (fn (c env s names)
   (let ((start (item s 2)) (stop (item s 3)) (step (item s 4)))
     (let ((sv (lw-expr c env start)))
@@ -670,13 +716,13 @@
                         (let ((brk (lw-flag)))
                           (lw-checked c brk (lw-fornum-loop c env s names
                             (list sv lv stv ts tl tst check states lp control brk)
-                            (and (lw-int-lit? start) (if (nil? step) true (lw-int-lit? (item step 0))))))))))))))))))))
+                            (and (eq (lw-type-of c env start) 'int) (if (nil? step) true (eq (lw-type-of c env (item step 0)) 'int)))))))))))))))))))
 ; The loop itself. `parts` = (start limit step ts tl tst check states lp control).
 (define lw-fornum-loop (fn (c env s names parts int-known)
   (let ((sv (item parts 0)) (lv (item parts 1)) (stv (item parts 2)))
     (let ((ts (item parts 3)) (tl (item parts 4)) (tst (item parts 5)))
       (let ((check (item parts 6)) (states (item parts 7)) (lp (item parts 8)) (control (item parts 9)))
-        (let ((entry (lw-declare (cx-st c) (item s 1) (lw-needs-cell c (item s 1)))))
+        (let ((entry (lw-declare-typed c (item s 1) (lw-needs-cell c (item s 1)) (if int-known 'int 'unknown))))
           (let ((bp (lw-bind-params (cx-st c) (cons entry env) names)))
             (let ((env2 (item bp 1)))
               (let ((inner (lw-block (lw-loop c names (item parts 10)) env2 (item s 5) (list 'yield names))))
