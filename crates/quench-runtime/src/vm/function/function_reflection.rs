@@ -4,14 +4,10 @@ use super::*;
 use crate::vm::engine_calls::EngineVm;
 
 impl Vm {
-    /// The source text `Function.prototype.toString` reports for `function`: one recorded for
-    /// it (a dynamic function's synthesized source), otherwise its definition's range of the
-    /// program source, made a string on first request and shared by every closure of it.
+    /// The source text `Function.prototype.toString` reports for `function`: its definition's
+    /// range of the program source (a dynamic function's program keeps its synthesized text),
+    /// made a string on first request and shared by every closure of it.
     pub fn function_source_value(&mut self, function: Value) -> Option<Value> {
-        let source_atom = self.intern_atom("\0quench:function-source");
-        if let Some(source) = self.own_property(function, source_atom) {
-            return Some(source);
-        }
         if let Some(FunctionKind::Native(native)) =
             self.heap.function(function).map(FunctionRecord::kind)
             && native != Native::FunctionBoundCall

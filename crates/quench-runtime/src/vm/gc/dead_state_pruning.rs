@@ -35,15 +35,25 @@ impl Vm {
         self.drop_reclaimed_programs(reclaimed);
     }
 
-    /// Drops what names the reclaimed programs: their lane records, their cache layouts, their
-    /// function values, module functions and template objects.
+    /// Drops what names the reclaimed programs: their lane records, cache layouts and contexts,
+    /// their placements, function values, module functions and template objects.
     fn drop_reclaimed_programs(&mut self, reclaimed: Vec<ProgramId>) {
         // The reclaimed programs' lane records are freed, and a later view may take their
         // addresses, which name the private-name sites' entries.
         self.private.site_homes.clear();
         self.free_cache_layouts_of(reclaimed.iter().copied());
+        for program in &reclaimed {
+            if let Some(context) = self.program.contexts.get_mut(program.raw() as usize) {
+                *context = None;
+            }
+        }
         self.module.functions.drop_programs(&reclaimed);
         let reclaimed = reclaimed.into_iter().collect::<FxHashSet<_>>();
+        self.placements
+            .retain(|(program, _), _| !reclaimed.contains(program));
+        self.unpublished_placements
+            .get_mut()
+            .retain(|(program, _, _)| !reclaimed.contains(program));
         self.call
             .function_values
             .retain(|(program, _), _| !reclaimed.contains(program));

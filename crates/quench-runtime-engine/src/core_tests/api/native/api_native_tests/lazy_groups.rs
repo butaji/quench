@@ -394,3 +394,76 @@ fn one_callback_serves_independently_replaced_members_on_distinct_holders() {
     realm.execute(&Engine::specialize(source, "aliases.js").unwrap()).unwrap();
     assert_eq!(realm.host_mut().0, 3);
 }
+
+#[test]
+fn lazy_group_validation_precedes_traps_and_rejection_stops_publication() {
+    fn install(
+        context: &mut NativeContext<'_>,
+        _: RootId,
+        args: &[RootId],
+    ) -> Result<RootId, RootedError> {
+        let init = context.host_function(HostFunctionId(1))?;
+        let invalid = context.number(3.0);
+        let keys = [(args[1], true, false), (invalid, true, false)];
+        assert!(context.define_lazy_members_rooted(args[0], &keys, init).is_err());
+        let names = ["first", "second", "stop", "unreachable"];
+        assert!(context.define_lazy_data_properties_rooted(args[0], &names, true, init).is_err());
+        context.collect()?;
+        Ok(context.undefined())
+    }
+
+    let host = TestHost::default().with_natives(quench_runtime::host_functions![
+        global "install" (2) => install,
+        method "initializeSingle" (0) => initialize_lazy_single,
+    ]);
+    let program = Engine::specialize(
+        r#"
+        const seen = [];
+        install(new Proxy({}, {
+            defineProperty(target, key, descriptor) {
+                seen.push(key);
+                return key !== "stop";
+            }
+        }), "invalid-prefix");
+        if (seen.join(",") !== "first,second,stop") throw Error("lazy definition order");
+        "#,
+        "lazy-rejection.js",
+    )
+    .unwrap();
+    Runtime::new(host).execute(&program).unwrap();
+}
+
+#[test]
+fn lazy_publication_resumes_after_existing_keys_and_stops_at_a_fixed_key() {
+    fn install(
+        context: &mut NativeContext<'_>,
+        _: RootId,
+        args: &[RootId],
+    ) -> Result<RootId, RootedError> {
+        let init = context.host_function(HostFunctionId(1))?;
+        let names = ["first", "existing", "next", "fixed", "last"];
+        let result = context.define_lazy_data_properties_rooted(args[0], &names, true, init);
+        assert!(result.is_err());
+        context.collect()?;
+        for (index, name) in names.iter().enumerate() {
+            assert_eq!(context.is_pending_lazy_data_property_rooted(args[0], name)?, index < 3);
+        }
+        Ok(context.undefined())
+    }
+
+    let host = TestHost::default().with_natives(quench_runtime::host_functions![
+        global "install" (1) => install,
+        method "initializeSingle" (0) => initialize_lazy_single,
+    ]);
+    let program = Engine::specialize(
+        r#"
+        const target = {existing: 1};
+        Object.defineProperty(target, "fixed", {value: 2});
+        install(target);
+        if (target.fixed !== 2 || "last" in target) throw Error("partial publication");
+        "#,
+        "lazy-fixed-key.js",
+    )
+    .unwrap();
+    Runtime::new(host).execute(&program).unwrap();
+}

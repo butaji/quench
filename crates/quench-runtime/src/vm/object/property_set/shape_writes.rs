@@ -116,53 +116,65 @@ impl Vm {
         rows: &[(PropertyKey, Value)],
         attributes: PropertyAttributes,
     ) -> Result<(), JsError> {
-        let mut rest = rows;
-        while let Some(&(key, value)) = rest.first() {
-            let taken = self.add_vacant_run(object, rest.len(), |index| {
-                let (key, value) = rest[index];
-                (key, value, attributes)
-            });
+        self.define_property_rows(
+            object,
+            rows,
+            |vm, object| {
+                let data = vm.object_data(object)?;
+                data.is_extensible(vm.heap.extras_arena()).then(|| data.shape())
+            },
+            |_, _, &(key, value)| (key, value, attributes),
+            |vm, _, &(key, value)| vm.set_key_with_attributes(object, key, value, attributes),
+        )
+    }
+
+    /// Publish in order. Each maximal vacant run commits before the next
+    /// observable definition, which can change the shape or stop the sequence.
+    pub(in crate::vm) fn define_property_rows<R>(
+        &mut self,
+        object: Value,
+        rows: &[R],
+        shape: impl Fn(&Self, Value) -> Option<ShapeId>,
+        project: impl Fn(&Self, usize, &R) -> (PropertyKey, Value, PropertyAttributes),
+        define: impl Fn(&mut Self, usize, &R) -> Result<(), JsError>,
+    ) -> Result<(), JsError> {
+        let mut done = 0;
+        while done < rows.len() {
+            let taken = match shape(self, object) {
+                Some(shape) => self.add_vacant_run(object, shape, &rows[done..], |vm, index, row| {
+                    project(vm, done + index, row)
+                }),
+                None => 0,
+            };
             if taken == 0 {
-                self.set_key_with_attributes(object, key, value, attributes)?;
+                define(self, done, &rows[done])?;
             }
-            rest = &rest[taken.max(1)..];
+            done += taken.max(1);
         }
         Ok(())
     }
 
-    /// Adds the longest prefix of the `len` rows `row` names whose named keys the shape of the
+    /// Adds the longest prefix of `rows` whose named keys the shape of the
     /// extensible `object` lacks, each as `VacantProperty::define` adds it, as one run of adds
     /// (`Heap::record_properties_add`) that publishes the object's shape once; how many rows
     /// it took. A row is a key, a data value, and its attributes: a data property, or an
     /// accessor the shape records as a slot getter or slot pair (whose slot holds the
     /// accessor, and whose row value is unused). Any other row ends the run.
-    pub(in crate::vm) fn add_vacant_run(
+    /// Project each row only when reached. The short shared borrow lets a row
+    /// read its current root without holding a slice across shape mutations.
+    fn add_vacant_run<R>(
         &mut self,
         object: Value,
-        len: usize,
-        row: impl Fn(usize) -> (PropertyKey, Value, PropertyAttributes),
+        mut shape: ShapeId,
+        rows: &[R],
+        project: impl Fn(&Self, usize, &R) -> (PropertyKey, Value, PropertyAttributes),
     ) -> usize {
-        let Some(data) = self.object_data(object) else {
-            return 0;
-        };
-        if !data.is_extensible(self.heap.extras_arena()) {
-            return 0;
-        }
-        let mut shape = data.shape();
         let mut steps: smallvec::SmallVec<[crate::heap::PropertyAddStep; 16]> = smallvec::SmallVec::new();
         let mut keys: smallvec::SmallVec<[PropertyKey; 16]> = smallvec::SmallVec::new();
         let mut start = None;
-        for index in 0..len {
-            let (key, value, attributes) = row(index);
-            let named = match key {
-                PropertyKey::Private(..) => false,
-                PropertyKey::String(atom) => !self.is_array_index_atom(atom),
-                _ => true,
-            };
-            if !named
-                || self.property_shape_slot(shape, key).is_some()
-                || self.descriptors.contains_key(&(object, key))
-            {
+        for (index, row) in rows.iter().enumerate() {
+            let (key, value, attributes) = project(self, index, row);
+            if !self.vacant_named_key(object, shape, key) {
                 break;
             }
             let Some((next, slot, value)) = self.vacant_add_step(shape, key, value, attributes) else {
@@ -210,20 +222,23 @@ impl Vm {
         Some((next, slot, getter))
     }
 
+    fn vacant_named_key(&self, object: Value, shape: ShapeId, key: PropertyKey) -> bool {
+        match key {
+            PropertyKey::Private(..) => return false,
+            PropertyKey::String(atom) if self.is_array_index_atom(atom) => return false,
+            _ => {}
+        }
+        self.property_shape_slot(shape, key).is_none()
+            && !self.descriptors.contains_key(&(object, key))
+    }
+
     pub(in crate::vm) fn vacant_property(
         &mut self,
         object: Value,
         key: PropertyKey,
     ) -> Option<VacantProperty<'_>> {
-        match key {
-            PropertyKey::Private(..) => return None,
-            PropertyKey::String(atom) if self.is_array_index_atom(atom) => return None,
-            _ => {}
-        }
         let shape = self.ordinary_define_shape(object)?;
-        if self.property_shape_slot(shape, key).is_some()
-            || self.descriptors.contains_key(&(object, key))
-        {
+        if !self.vacant_named_key(object, shape, key) {
             return None;
         }
         Some(VacantProperty { vm: self, object, key, shape })
