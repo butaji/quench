@@ -106,7 +106,13 @@
           ((= n 1) (method o name (ic-arg es first 1 env)))
           ((= n 2) (method o name (ic-arg es first 1 env) (ic-arg es first 2 env)))
           ((= n 3) (method o name (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env)))
-          (else (fail "interp: a method call of more than three arguments")))))
+          ((= n 4) (method o name (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env)))
+          ((= n 5) (method o name (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env)))
+          ((= n 6) (method o name (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env) (ic-arg es first 6 env)))
+          ((= n 7) (method o name (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env) (ic-arg es first 6 env) (ic-arg es first 7 env)))
+          ((= n 8) (method o name (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env) (ic-arg es first 6 env) (ic-arg es first 7 env) (ic-arg es first 8 env)))
+          ((= n 9) (method o name (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env) (ic-arg es first 6 env) (ic-arg es first 7 env) (ic-arg es first 8 env) (ic-arg es first 9 env)))
+          (else (fail "interp: a method call of more than nine arguments")))))
 
 ; A vararg function: as ic-fn, and its varargs bound to "..." in the environment, one value that
 ; specialization makes the function's own (...).

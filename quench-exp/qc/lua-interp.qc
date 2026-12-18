@@ -226,15 +226,19 @@
         (li-fields t (get e 4) KIDS env)
         t)))
 
-; Items whose last passes all its values: one list* (up to four items).
+; Items whose last passes all its values: one list* (up to nine items).
 (define (li-list items env)
   (let ((n (- (len items) (- KIDS 1))))
     (cond ((= n 1) (list* (li-ev (get items 3) env)))
           ((= n 2) (list* (li-ev (get items 3) env) (li-ev (get items 4) env)))
           ((= n 3) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env)))
-          ((= n 4) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env)
-                          (li-ev (get items 6) env)))
-          (else (fail "lua-interp: a table of more than four items before a multiple value")))))
+          ((= n 4) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env)))
+          ((= n 5) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env) (li-ev (get items 7) env)))
+          ((= n 6) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env) (li-ev (get items 7) env) (li-ev (get items 8) env)))
+          ((= n 7) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env) (li-ev (get items 7) env) (li-ev (get items 8) env) (li-ev (get items 9) env)))
+          ((= n 8) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env) (li-ev (get items 7) env) (li-ev (get items 8) env) (li-ev (get items 9) env) (li-ev (get items 10) env)))
+          ((= n 9) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env) (li-ev (get items 7) env) (li-ev (get items 8) env) (li-ev (get items 9) env) (li-ev (get items 10) env) (li-ev (get items 11) env)))
+          (else (fail "lua-interp: a table of more than nine items before a multiple value")))))
 
 (define (li-items t items j env)
   (if (<= j (len items))

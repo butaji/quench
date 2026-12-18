@@ -9,7 +9,7 @@
 ;   ("prim" op args...) ("fn" slots body vararg) ("dcall" f args...) ("and" a b) ("or" a b)
 ;   ("cell" slot init body) ("steal" slot param-slot body) ("cget" slot) ("cset" slot e)
 ;   ("esc" "ret"|"brk" slot body) ("throw" slot e) ("gget" name) ("gset" name e)
-;   ("for" slot start limit step body) ("forin" slots f s ctl body) ("letv" slots e body)
+;   ("loop" c body) ("for" slot start limit step body) ("forin" slots f s ctl body) ("letv" slots e body)
 ;   ("va" slot body) ("varef" slot) ("throw*" slot args...)
 ; Beyond QuenchCode the subject language has cells ((let ((c (cell e))) ...), cell-get,
 ; cell-set!: a cell is a residual variable), escapes ((with-return (fn (k) ...)),
@@ -180,7 +180,10 @@
   (let ((f (get e 2)))
     (if (not (and (fn-form? f) (= (len (get f 2)) 1))) (bta-error "an escape takes (fn (k) body...)"))
     (let ((slot (new-slot fi)))
-      (list "esc" kind slot (rs-body f 3 (list (get (get f 2) 1) slot sc) fi fp)))))
+      (list "esc" kind slot (loop-body (rs-body f 3 (list (get (get f 2) 1) slot sc) fi fp))))))
+
+; A while a break escape encloses is a loop of the residual program whatever its test: ("loop" c body).
+(define (loop-body b) (if (= (get b 1) "while") (list "loop" (get b 2) (get b 3)) b))
 
 ; (set! x e): a local's set, or a global's by its name.
 (define (rs-set e sc fi fp)
