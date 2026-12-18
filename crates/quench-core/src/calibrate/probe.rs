@@ -5,13 +5,10 @@
 use std::hint::black_box;
 
 use super::alloc;
+use crate::trace::minor_faults;
 use super::samples;
 use crate::heap::Heap;
 use crate::kernel;
-
-/// Field of `/proc/self/stat` counting the minor faults of the process (its position after the
-/// command name, which is in parentheses).
-const MINFLT_INDEX: usize = 7;
 
 /// What one probe measured.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,13 +21,6 @@ pub struct Probe {
     pub first_faults: u64,
     /// Minor faults of the second call.
     pub steady_faults: u64,
-}
-
-/// The minor faults of this process so far (0 where `/proc` is absent).
-fn minor_faults() -> u64 {
-    let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
-    let after_command = stat.rsplit_once(')').map_or("", |(_, rest)| rest);
-    after_command.split_whitespace().nth(MINFLT_INDEX).and_then(|v| v.parse().ok()).unwrap_or(0)
 }
 
 /// The probe that calls nothing: its Ir is the loop's own cost, subtracted from every row's.

@@ -12,7 +12,9 @@ use rustc_hash::FxHashMap;
 
 use super::regs::{Code, Ins};
 use crate::heap::Heap;
+use crate::kernel;
 use crate::term::Store;
+use crate::trace;
 
 /// Rows of this name check facts (`fact.rs`): their calls are the fact checks.
 const FACT_ROWS: [&str; 4] = ["fact", "leq", "join", "assert!"];
@@ -63,6 +65,30 @@ pub fn note(counts: &mut Counters, code: &Code, ins: Ins) {
     }
 }
 
+/// What the run's rows predict: each row's count times its price (`PrimCost::price`), summed. Ir is
+/// the predicted instructions (loops and per-item parts at their smallest size); the bytes and the
+/// startup pages are the rows' allocations and the code pages their first calls touch.
+#[derive(Default, Debug, PartialEq, Eq)]
+pub struct Predicted {
+    pub ir: u64,
+    pub alloc_bytes: u64,
+    pub startup_pages: u64,
+}
+
+/// The prediction of the rows `counts` counted, by the prices of the kernel table.
+#[must_use]
+pub fn predicted(counts: &Counters, store: &Store) -> Predicted {
+    let mut p = Predicted::default();
+    for (&row, &n) in &counts.rows {
+        let Some(prim) = kernel::lookup_name(store.name(crate::term::Sym(row))) else { continue };
+        let price = prim.cost().price;
+        p.ir = p.ir.saturating_add(n.saturating_mul(price.ir));
+        p.alloc_bytes = p.alloc_bytes.saturating_add(n.saturating_mul(price.alloc_bytes));
+        p.startup_pages = p.startup_pages.saturating_add(price.cold_pages);
+    }
+    p
+}
+
 /// Prints the counts of a run to stderr. `retired` is the number of dependents the facts retired.
 pub fn report(counts: &Counters, store: &Store, heap: &Heap, retired: usize) {
     let kinds: Vec<String> = KIND_NAMES.iter().zip(counts.kinds).map(|(name, n)| format!("{name}={n}")).collect();
@@ -73,4 +99,8 @@ pub fn report(counts: &Counters, store: &Store, heap: &Heap, retired: usize) {
     eprintln!("counters calls={calls} allocs={allocs} fact_checks={fact_checks} retirements={retired}");
     let census: Vec<String> = heap.census().iter().map(|(k, n)| format!("{k}={n}")).collect();
     eprintln!("counters live {}", census.join(" "));
+    let p = predicted(counts, store);
+    eprintln!("counters predicted Ir {} bytes {} startup-pages {}", p.ir, p.alloc_bytes, p.startup_pages);
+    let (rss, hwm) = (trace::proc_kb("VmRSS:"), trace::proc_kb("VmHWM:"));
+    eprintln!("counters measured rss {rss} KB peak {hwm} KB minflt {} (heap bytes are not counted in process)", trace::minor_faults());
 }
