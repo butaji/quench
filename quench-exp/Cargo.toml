@@ -28,3 +28,17 @@ debug = 1
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
+
+[[bin]]
+name = "qx"
+path = "src/bin/qx.rs"
+
+# The feedback loop for the rare Rust edit: no LTO, incremental, light optimization.
+[profile.dev-fast]
+inherits = "dev"
+opt-level = 1
+lto = false
+incremental = true
+debug-assertions = true
+# The VM's integer arithmetic wraps as in release (`lt_num`'s `i.abs()` of i64::MIN would panic).
+overflow-checks = false
