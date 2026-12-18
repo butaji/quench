@@ -60,8 +60,18 @@ pub fn params_of(params: &[Tree]) -> (&[Tree], bool) {
     }
 }
 
+/// A `defnative`: its QuenchCode name, function, fixed parameter count and whether it takes varargs.
+pub struct Native {
+    pub name: String,
+    pub lambda: usize,
+    pub params: usize,
+    pub vararg: bool,
+}
+
 pub struct Emit<'f> {
     pub facts: &'f Facts,
+    /// The ops' Blocks, which operators inline (`defop::native`).
+    pub ops: &'f crate::defop::Program,
     /// Primitive QuenchCode name → its Rust function in `crate::qc::primitives`.
     pub prims: HashMap<String, String>,
     pub strings: Vec<Vec<u8>>,
@@ -72,7 +82,9 @@ pub struct Emit<'f> {
     pub sites: usize,
     /// The names of the program's `defnative`s, and each one's function once emitted.
     pub native_names: Vec<String>,
-    pub natives: Vec<(String, usize)>,
+    pub natives: Vec<Native>,
+    /// The top-level functions that return one value (`single.rs`).
+    pub single: std::collections::HashSet<String>,
     next_binding: usize,
     next_lambda: usize,
     scopes: Vec<Scope>,
@@ -105,9 +117,10 @@ fn konst(field: &str, i: usize) -> T {
 }
 
 impl<'f> Emit<'f> {
-    pub fn new(facts: &'f Facts, prims: HashMap<String, String>) -> Emit<'f> {
+    pub fn new(facts: &'f Facts, ops: &'f crate::defop::Program, prims: HashMap<String, String>) -> Emit<'f> {
         Emit {
             facts,
+            ops,
             prims,
             strings: Vec::new(),
             string_index: HashMap::new(),
@@ -116,6 +129,7 @@ impl<'f> Emit<'f> {
             sites: 0,
             native_names: Vec::new(),
             natives: Vec::new(),
+            single: std::collections::HashSet::new(),
             next_binding: 0,
             next_lambda: 0,
             scopes: Vec::new(),

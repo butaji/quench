@@ -120,11 +120,11 @@ fn defnatives_are_vm_natives_over_the_arguments_in_place() {
     for &(name, f) in crate::qc::native::dsl::NATIVES {
         vm.register_native(name, f);
     }
-    let src = b"(list (hyp2 5 12) (len (list* (spread 7 8 9))) (hyp2 1 2 3))";
+    let src = b"(list (hyp2 5 12) (len (list* (spread 7 8 9))) (hyp2 1 2 3) (count-args 4 5 nil))";
     let p = compile_chunk(&mut vm, &read_all(src).unwrap(), "test").unwrap();
     let v = run(&mut vm, p).unwrap()[0];
     vm.registry.push(v);
-    assert_eq!(listed(&mut vm, v), ["169", "4", "5"]);
+    assert_eq!(listed(&mut vm, v), ["169", "4", "5", "35"]);
 }
 
 #[test]

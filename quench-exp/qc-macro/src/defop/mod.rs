@@ -11,6 +11,7 @@
 //! token trees from the shared reader's `Tree`s; no Rust text is printed or parsed.
 
 mod block;
+pub mod native;
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -91,7 +92,7 @@ fn bind(body: &Tree, params: &[String], args: &[Tree]) -> Tree {
 
 impl Program {
     /// The definitions first, then the ops over them (a Block may name one defined later).
-    fn read(forms: &[Tree]) -> R<Program> {
+    pub fn read(forms: &[Tree]) -> R<Program> {
         let mut p = Program { prims: HashMap::new(), costs: Vec::new(), blocks: HashMap::new(), ops: Vec::new() };
         let mut ops = Vec::new();
         for form in forms {
@@ -137,6 +138,11 @@ impl Program {
         Ok(())
     }
 
+    /// Op `name`'s instantiated Block.
+    pub fn op(&self, name: &str) -> Option<&Tree> {
+        self.ops.iter().find(|(o, _)| o == name).map(|(_, b)| b)
+    }
+
     /// `b` with every `(call NAME ARG...)` replaced by the named Block, bound.
     fn inline(&self, b: &Tree) -> R<Tree> {
         let Tree::List(items) = b else { return Ok(b.clone()) };
@@ -150,10 +156,14 @@ impl Program {
     }
 }
 
-pub fn expand(paths: &[String]) -> R<TokenStream> {
+/// The ops' definitions, read by both stages (the handlers and natively compiled QuenchCode).
+pub const SOURCES: &[&str] = &["qc/ops/prims.qc", "qc/ops/data.qc", "qc/ops/math.qc", "qc/ops/cmp.qc", "qc/ops/table.qc", "qc/ops/call.qc", "qc/ops/loops.qc"];
+
+/// The ops program, and the statements that make its sources inputs of the expansion.
+pub fn load() -> R<(Program, T)> {
     let root = std::env::var("CARGO_MANIFEST_DIR").map_err(|_| "qc_ops!: CARGO_MANIFEST_DIR is not set")?;
     let (mut forms, mut track) = (Vec::new(), t());
-    for path in paths {
+    for path in SOURCES {
         let full = std::path::Path::new(&root).join(path);
         let src = std::fs::read(&full).map_err(|e| format!("qc_ops!: {}: {e}", full.display()))?;
         forms.extend(read_all(&src)?);
@@ -161,7 +171,11 @@ pub fn expand(paths: &[String]) -> R<TokenStream> {
         let bytes = t().id("include_bytes").p("!").paren(t().lit(Literal::string(&full.display().to_string())));
         track = track.id("const").id("_").p(":").p("&").bracket(t().id("u8")).p("=").add(bytes).p(";");
     }
-    let program = Program::read(&forms)?;
+    Ok((Program::read(&forms)?, track))
+}
+
+pub fn expand() -> R<TokenStream> {
+    let (program, track) = load()?;
     let mut out = track;
     for (op, body) in &program.ops {
         out = out.add(block::Printer::new(&program, op).op(body)?);
