@@ -43,7 +43,7 @@ pub(super) fn object(out: &Path, key: &str) -> PathBuf {
 }
 
 /// Current objects and one rollback per shard across all CPU variants.
-pub(super) type Retained = std::collections::BTreeSet<String>;
+pub(super) type Retained = rustc_hash::FxHashSet<String>;
 
 /// Retain at most two objects per active shard. Older builds can use the shared cache.
 pub(super) fn prune_objects(out: &Path, keep: &Retained) {

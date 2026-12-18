@@ -227,7 +227,7 @@ fn build_native(out: &Path, table: &Path, target: StencilTarget) {
         libraries.push(Library::new(name, jobs));
     }
     let generation = generation::Generation::new(out, table, &aliases);
-    let mut keep = Retained::new();
+    let mut keep = Retained::default();
     if generation.reuse(&mut libraries, &mut keep) {
         return prune_objects(out, &keep);
     }
@@ -268,12 +268,11 @@ fn shard_parts(instances: &[Instance]) -> Vec<Part<'_>> {
         body: vec![],
         needs: Needs::FIXED,
     }];
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = Vec::new();
     for group in instances.chunk_by(|a, b| a.needs.family.group() == b.needs.family.group()) {
-        assert!(
-            seen.insert(group[0].needs.family.group()),
-            "row groups must be contiguous"
-        );
+        let group_key = group[0].needs.family.group();
+        assert!(!seen.contains(&group_key), "row groups must be contiguous");
+        seen.push(group_key);
         let units = shards::units(group, |row| row.needs.units);
         for part in shards::split(&units, |row| row.needs.weight) {
             let needs = part

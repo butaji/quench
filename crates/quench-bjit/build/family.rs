@@ -176,11 +176,8 @@ impl Family {
     }
 
     /// Pack all JS rows together to preserve codegen unit boundaries.
-    pub(super) fn group(self) -> Self {
-        match self {
-            Self::Js(_) => Self::Js(Modules::default()),
-            other => other,
-        }
+    pub(super) fn group(self) -> std::mem::Discriminant<Self> {
+        std::mem::discriminant(&self)
     }
 
     pub(super) fn join(self, other: Self) -> Self {
