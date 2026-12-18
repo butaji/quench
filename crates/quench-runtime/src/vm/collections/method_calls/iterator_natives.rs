@@ -7,6 +7,7 @@ use super::{
 };
 
 impl Vm {
+    #[cfg_attr(not(stencil_build), inline(never))]
     pub(super) fn collection_iterator_native(
         &mut self,
         p: &ResidualProgram,
