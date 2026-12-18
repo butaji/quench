@@ -7,9 +7,10 @@ pub mod compile;
 pub mod disasm;
 pub mod heap;
 pub mod image;
+pub mod native;
 pub mod primitives;
 pub mod reader;
-mod programs;
+pub mod rt;
 pub mod vm_heap;
 
 #[cfg(test)]

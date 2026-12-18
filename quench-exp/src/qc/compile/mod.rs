@@ -9,6 +9,7 @@
 mod branch;
 mod call;
 mod forms;
+mod loops;
 mod operators;
 
 use crate::op::Op;
@@ -40,6 +41,15 @@ struct Func {
     upnames: Vec<String>,
     /// The first free register: temporaries are allocated from here.
     free: u8,
+    /// The loops being compiled, innermost last.
+    loops: Vec<Loop>,
+}
+
+/// A loop being compiled: where `break` lands.
+struct Loop {
+    /// The first register of the loop's locals: a `break` closes the captured ones from here.
+    base: u8,
+    breaks: Vec<usize>,
 }
 
 /// How a name resolves.
@@ -107,7 +117,7 @@ impl Compiler<'_> {
 
     fn function(&mut self, name: &str, params: &[Tree], vararg: bool, body: &[Tree]) -> R<Proto> {
         let arity = u8::try_from(params.len()).map_err(|_| format!("qc: {name} has too many parameters"))?;
-        self.funcs.push(Func { b: Builder::new(name, arity, vararg), locals: Vec::new(), upnames: Vec::new(), free: 0 });
+        self.funcs.push(Func { b: Builder::new(name, arity, vararg), locals: Vec::new(), upnames: Vec::new(), free: 0, loops: Vec::new() });
         for p in params {
             let r = self.temp()?;
             self.declare(sym(p)?, r);
