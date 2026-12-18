@@ -7,7 +7,7 @@ use quench_edge::{LayoutId, ShapeId};
 /// names and the loop never writes, when every observed load of its reads (`native_field_loads`) holds the same shape. The
 /// entry checks that shape once (`Heap::Shape`), so the reads of the receiver keep their known-shape rows, and the layout
 /// they all observed (`ShapeProto::layout`) is the one the entry checks when there is one.
-pub(super) fn loop_shapes(
+pub(crate) fn loop_shapes(
     region: &LoopRegion,
     observation: &Observation,
 ) -> Vec<super::super::base_region::function::ShapeProto> {
@@ -93,7 +93,7 @@ fn read_shape(
 /// A store site the observation names no load for, whose receiver register the loop just read the
 /// same field of (`o.f = o.f + x`), takes that read's loads: the store meets the shapes the read
 /// met, whose facts the region already names, and its row guards the shape it holds.
-pub(super) fn stored_after_reads(
+pub(crate) fn stored_after_reads(
     instructions: &[quench_runtime::bytecode::WideInstruction],
     fields: &mut Vec<Option<Vec<std::rc::Rc<NativeFieldLoad>>>>,
 ) {

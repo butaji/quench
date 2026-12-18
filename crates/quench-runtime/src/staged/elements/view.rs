@@ -63,7 +63,7 @@ pub struct DenseView<W> {
 /// for any other value or a narrow backing. A writable view reads no integrity bit: the caller
 /// holds the ordinary-elements proof of `base` (`Heap::holds_ordinary_elements`), or checks it.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub(crate) fn prove_view<S: ArenaStage>(
+pub fn prove_view<S: ArenaStage>(
     stage: &mut S,
     base: S::Word,
     writable: bool,

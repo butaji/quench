@@ -173,3 +173,30 @@ fn interpreted_backedges_pay_for_the_first_region_before_a_native_run_exists() {
         ));
     }
 }
+
+#[test]
+fn ujit_loop_promotion_decision_respects_threshold() {
+    use quench_rows::depth_state::{CapFor, Capped, UJit};
+    use quench_runtime::vm::{engine_types::LoopMemo, memo_entry::Decided, tier_policy::STATIC_ROWS};
+    let cap = CapFor::UJit(Capped::<UJit>::new());
+    let span = 30;
+    let trip = 50;
+    let (table, prices) = pricing(&STATIC_ROWS.priors);
+    let due = threshold(&table, &prices, Unit::region(span, Runs::measured(trip)), Depth::Zero, Depth::Full);
+    let below = due.get().saturating_sub(1);
+    assert!(matches!(
+        decide_at(STATIC_ROWS, LoopMemo::start(), span, LoopHistory::Native { entries: below, trip }, cap),
+        Decided::Settled(_) | Decided::Compile(_)
+    ));
+    let decided = decide_at(
+        STATIC_ROWS,
+        LoopMemo::start(),
+        span,
+        LoopHistory::Native { entries: due.get(), trip },
+        cap,
+    );
+    match decided {
+        Decided::Compile(promotion) => assert_eq!(promotion.full_from(), Some(Depth::Zero)),
+        Decided::Settled(_) => panic!("expected Full promotion once entries reach due threshold"),
+    }
+}

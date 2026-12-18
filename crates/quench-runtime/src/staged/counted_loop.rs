@@ -234,6 +234,11 @@ fn prepare<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     frame: &mut F,
     window: LoopWindow,
 ) -> Step<S::Word, F::Control> {
+    if frame.tagged_number_fact().is_none()
+        && let Some(step) = integer_prep::unboxed_integer_prepare(stage, frame, window)
+    {
+        return step;
+    }
     let miss = frame.miss();
     let (Some(counter), Some(bound), Some(step)) = (
         number(stage, frame, miss, window.counter()),
@@ -249,6 +254,17 @@ fn prepare<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     if limit::exact_count(stage, miss, counted, bound, step).is_none() {
         return Step::Unresolved;
     }
+    prepare_body(stage, frame, window, counted, [counter, bound, step])
+}
+
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn prepare_body<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    window: LoopWindow,
+    counted: S::Cond,
+    [counter, bound, step]: [S::Word; 3],
+) -> Step<S::Word, F::Control> {
     let zero = stage.f64_constant(0.0);
     let step_positive = stage.relation(NumberRelation::GreaterThan, Domain::Float64, step, zero);
     let bound = limit::saturate(stage, counted, step_positive, bound);
@@ -292,29 +308,11 @@ fn advance<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     register: Register,
     window: LoopWindow,
 ) -> Step<S::Word, F::Control> {
-    let ([next_bits, left_bits], fact, cont) = match integer_step(stage, frame, window, Check::Known) {
-        Some(step) => step,
-        None => match number_step(stage, frame, window) {
+    let ([next_bits, left_bits], fact, cont) =
+        match integer_step::step(stage, frame, window).or_else(|| number_step(stage, frame, window)) {
             Some(step) => step,
             None => return Step::Unresolved,
-        },
-    };
-    advance_effects(window, register, [next_bits, left_bits], fact).branch(stage, frame, cont)
-}
-
-/// `CountedLoopStep`'s integer arm alone, over a frame that keeps the window tagged (`Frame::tagged_number_fact`):
-/// the step `advance` takes for a counted integer window. `Unresolved` where the window counts no integers (a float
-/// loop, a count past the `i32` range), which the interpreter's own step makes.
-#[cfg_attr(not(quench_unoptimized), inline(always))]
-pub fn integer_advance<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    register: Register,
-    window: LoopWindow,
-) -> Step<S::Word, F::Control> {
-    let Some(([next_bits, left_bits], fact, cont)) = integer_step(stage, frame, window, Check::Guarded) else {
-        return Step::Unresolved;
-    };
+        };
     advance_effects(window, register, [next_bits, left_bits], fact).branch(stage, frame, cont)
 }
 
@@ -328,61 +326,6 @@ fn advance_effects<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     Row::write(window.counter(), next_bits, fact)
         .seq(Row::write(window.remaining(), left_bits, fact))
         .seq(Row::write(register, next_bits, fact))
-}
-
-/// How the integer arm takes its conditions: `Known` where a number arm follows it (a condition the stage cannot
-/// decide hands the step to that arm), `Guarded` where it runs alone (the condition guards, and a miss leaves).
-#[derive(Clone, Copy)]
-enum Check {
-    Known,
-    Guarded,
-}
-
-impl Check {
-    #[cfg_attr(not(quench_unoptimized), inline(always))]
-    fn holds<S: NumericStage>(self, stage: &mut S, cond: S::Cond, miss: S::Miss) -> Option<()> {
-        match self {
-            Self::Known => stage.known(cond)?.then_some(()),
-            Self::Guarded => stage.guard(cond, miss),
-        }
-    }
-}
-
-/// The prepared count already incorporates the bound. When the frame holds
-/// tagged integers, only an addition and a countdown remain. If either result
-/// needs a wider representation, leave the window untouched for number_step.
-#[cfg_attr(not(quench_unoptimized), inline(always))]
-fn integer_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    window: LoopWindow,
-    check: Check,
-) -> Option<([S::Word; 2], F::Fact, S::Cond)> {
-    frame.tagged_number_fact()?;
-    let miss = frame.miss();
-    let mode = frame.tagged(stage, window.mode());
-    let rem = stage.i32_constant(MODE_REM as i32);
-    let tag = frame.int_result(stage, rem);
-    let counted = stage.eq(mode, tag);
-    check.holds(stage, counted, miss)?;
-    let mut int = |r| frame.int_register(stage, r, miss).map(super::Int32::word);
-    let counter = int(window.counter())?;
-    let step = int(window.step())?;
-    let remaining = int(window.remaining())?;
-    // Prove the countdown before advancing. The checked add then supplies
-    // both its overflow edge and its result, with no intervening test.
-    // Neither failure has committed a write to the loop window.
-    let negative = stage.i32_is_negative(remaining);
-    let valid_count = stage.not(negative);
-    check.holds(stage, valid_count, miss)?;
-    let (next, overflow) = stage.int_arithmetic(NumberArithmetic::Add, counter, step);
-    let fits = stage.not(overflow);
-    check.holds(stage, fits, miss)?;
-    let one = stage.i32_constant(1);
-    let left = stage.int_wrapping(NumberArithmetic::Subtract, remaining, one);
-    let done = stage.i32_is_zero(remaining);
-    let words = [frame.int_result(stage, next), frame.int_result(stage, left)];
-    Some((words, frame.int_fact(), stage.not(done)))
 }
 
 #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -437,6 +380,10 @@ mod edge_tests;
 #[path = "counted_loop/integer_prep.rs"]
 mod integer_prep;
 pub use integer_prep::integer_prepare;
+
+#[path = "counted_loop/integer_step.rs"]
+mod integer_step;
+pub use integer_step::integer_advance;
 
 #[path = "counted_loop/bounded.rs"]
 mod bounded;

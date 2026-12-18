@@ -57,12 +57,19 @@ pub(crate) fn loop_compile_in_lane(
         tier.memo = promotion.abandon();
         return;
     }
-    count_compilation(tier);
+    let target = if promotion.full_from().is_some() {
+        quench_rows::depth::Depth::Full
+    } else {
+        quench_rows::depth::Depth::Stencil
+    };
     // SAFETY: the lane's VM is live, and nothing borrows it across the call.
     let machine = unsafe { vm(cx) };
     machine.host.before_native_compilation();
     let observation = region_facts(cx, machine, r, region, site.function());
-    let started = start_region(cx, machine, site, region, tier, &observation);
+    let started = start_region(cx, machine, site, region, tier, target, &observation);
+    if started.is_ok() || target == quench_rows::depth::Depth::Stencil {
+        count_compilation(tier);
+    }
     if let Ok(pending) = &started {
         let (watch, callees) = pending.native_calls();
         machine.programs.note_pending_native_calls(&watch, callees);
@@ -144,13 +151,14 @@ fn site_loads(machine: &Vm, site: u16) -> Vec<std::rc::Rc<crate::compiled::Nativ
         .collect()
 }
 
-/// Starts the BaseJIT compile from the observed facts.
+/// Starts the loop compile at `target` depth from the observed facts.
 fn start_region(
     cx: *mut LaneContext,
     machine: &mut Vm,
     site: &LoopSite,
     region: &crate::compiled::LoopRegion,
     tier: &LoopTier,
+    target: quench_rows::depth::Depth,
     observation: &crate::compiled::Observation,
 ) -> Result<crate::compiled::PendingOsrRegion, crate::compiled::Refusal> {
     let program = machine.programs.get(machine.active.program);
@@ -167,6 +175,7 @@ fn start_region(
     let reads = |site: u16| site_loads(machine, site);
     crate::compiled::start_osr_region(crate::compiled::LoopCompile {
         region,
+        target,
         views: tier.views,
         observation,
         tiers: machine.programs.tiers(),

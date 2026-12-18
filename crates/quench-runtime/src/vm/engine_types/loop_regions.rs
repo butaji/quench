@@ -200,8 +200,10 @@ pub struct LoopTier { // AUDIT(TOD-2542 #64) open work order (do it, then delete
     pub views: Option<ElementViews>,
     pub memo: LoopMemo,
     /// The installed region's residual in the code memo (`tier_machine::Codes`), held beside the memo: the memo writes
-    /// it where it installs or evicts the code, and it is set exactly where the memo stands at stencil depth.
+    /// it where it installs or evicts the code, and it is set at `Depth::Stencil` or `Depth::Full`.
     pub resident: Option<std::rc::Rc<crate::vm::tier_machine::CodeResidual>>,
+    /// Compilations a site may make: its memo (`LoopMemo`, which holds the compile under way), the element views both assume
+    /// (those the latest entry found), and the values earlier code found were no `i32`, which the next compilation holds as `f64`s.
     pub compilations: u32,
     /// Native runs of the region and the iterations they took: the loop's mean trip count.
     pub runs: u32,
@@ -211,6 +213,8 @@ pub struct LoopTier { // AUDIT(TOD-2542 #64) open work order (do it, then delete
     pub weighed_early: u64,
     /// Entries the guards declined: each paid for the entry's guards and ran no iteration.
     pub declined: u32,
+    /// Whether online Cranelift (`Depth::Full`) declined this region (unsupported op/size).
+    pub full_declined: bool,
     /// The entries and iterations at the site's last weighing (`LoopSite::settle`): the next one is due once the
     /// entries double, and weighs the runs since this one.
     pub pressure: BackPressure,
@@ -301,6 +305,12 @@ impl LoopSite {
         crate::vm::tier_machine::loop_id(self.owner(), self.header)
     }
 
+    /// The code memo's key of this loop's region at `depth` (`tier_machine::loop_id_at`).
+    #[inline]
+    pub fn code_id_at(&self, depth: quench_rows::depth::Depth) -> crate::vm::tier_machine::CodeId {
+        crate::vm::tier_machine::loop_id_at(self.owner(), self.header, depth)
+    }
+
     /// Whether the model has admitted the compile.
     #[inline]
     pub fn is_hot(&self) -> bool {
@@ -321,7 +331,22 @@ impl LoopTier {
             early_exits: 0,
             weighed_early: 0,
             declined: 0,
+            full_declined: false,
             pressure: BackPressure::default(),
+        }
+    }
+
+    /// The installed depth of the resident loop code, if any (`Depth::Stencil` when layered under a compiling `Full`).
+    pub fn installed_depth(&self) -> Option<quench_rows::depth::Depth> {
+        use crate::vm::memo_entry::DepthState;
+        use quench_rows::depth::Depth;
+        match self.memo.state() {
+            DepthState::Full(_) => Some(Depth::Full),
+            DepthState::Stencil(_) => Some(Depth::Stencil),
+            DepthState::Compiling(compiling) if compiling.is_full() && self.resident.is_some() => {
+                Some(Depth::Stencil)
+            }
+            DepthState::Zero(_) | DepthState::Compiling(_) => None,
         }
     }
 
@@ -331,22 +356,82 @@ impl LoopTier {
     }
 
     /// Retires the installed code through the code memo, if any (`Codes::remove`): the memo leaves at zero facts and the
-    /// cell withdraws. The code retires for the runs already inside it to finish.
+    /// cell withdraws. Removes both `Depth::Full` and `Depth::Stencil` entries for the loop.
     pub fn retire_code(&mut self, codes: &mut crate::vm::tier_machine::Codes, id: crate::vm::tier_machine::CodeId) {
-        if let Some(code) = codes.remove(&id) {
+        if let (crate::vm::tier_machine::CodeKey::Loop(function, header), _) = id {
+            for depth in [quench_rows::depth::Depth::Full, quench_rows::depth::Depth::Stencil] {
+                let key = crate::vm::tier_machine::loop_id_at(function, header, depth);
+                if let Some(code) = codes.remove(&key) {
+                    code.retire();
+                }
+            }
+        } else if let Some(code) = codes.remove(&id) {
             code.retire();
         }
+        let memo = std::mem::replace(&mut self.memo, LoopMemo::start());
+        self.memo = memo.abandon();
         self.evicted();
     }
 
-    /// The memo evicted this loop's code (`LaneView::retire_body`), which the caller has retired: the memo leaves at
-    /// zero facts and the cell withdraws.
+    /// The memo evicted this loop's code at `depth` (`LaneView::retire_body`), keeping any lower residual still in `codes`.
+    pub fn evicted_at(
+        &mut self,
+        codes: &crate::vm::tier_machine::Codes,
+        function: quench_rows::FunctionId,
+        header: u32,
+        depth: quench_rows::depth::Depth,
+    ) {
+        if self.memo.work().is_some() {
+            let memo = std::mem::replace(&mut self.memo, LoopMemo::start());
+            self.memo = memo.abandon();
+        }
+        self.retire_memo_to(depth);
+        self.resident = self.lower_resident(codes, function, header, depth);
+        if self.resident.is_none() {
+            self.evicted();
+        }
+    }
+
+    fn retire_memo_to(&mut self, depth: quench_rows::depth::Depth) {
+        while let Some(held) = self.installed_depth()
+            && held >= depth
+        {
+            let memo = std::mem::replace(&mut self.memo, LoopMemo::start());
+            match memo.retire() {
+                Ok((_, next)) => self.memo = next,
+                Err(kept) => {
+                    self.memo = kept;
+                    break;
+                }
+            }
+        }
+    }
+
+    fn lower_resident(
+        &self,
+        codes: &crate::vm::tier_machine::Codes,
+        function: quench_rows::FunctionId,
+        header: u32,
+        evicted_depth: quench_rows::depth::Depth,
+    ) -> Option<std::rc::Rc<crate::vm::tier_machine::CodeResidual>> {
+        let installed = self.installed_depth()?;
+        (installed < evicted_depth)
+            .then(|| codes.get(&crate::vm::tier_machine::loop_id_at(function, header, installed)).cloned())
+            .flatten()
+    }
+
+    /// The memo evicted this loop's code: drops all installed depths from the memo and clears the resident code.
     pub fn evicted(&mut self) {
-        let memo = std::mem::replace(&mut self.memo, LoopMemo::start());
-        self.memo = match memo.retire() {
-            Ok((_, memo)) => memo,
-            Err(memo) => memo,
-        };
+        while self.memo.is_installed() {
+            let memo = std::mem::replace(&mut self.memo, LoopMemo::start());
+            match memo.retire() {
+                Ok((_, next)) => self.memo = next,
+                Err(kept) => {
+                    self.memo = kept;
+                    break;
+                }
+            }
+        }
         self.resident = None;
     }
 

@@ -5,11 +5,15 @@ use super::*;
 use crate::compiled::Refusal;
 use crate::compiled::base_region::arg_facts::{ArgFacts, Forget};
 
-/// The loop region's compile from the facts it starts with (`LoopFacts`), as BaseJIT's rows.
+/// The loop region's compile from the facts it starts with, routed to `Depth::Full` (Cranelift u-jit) or
+/// `Depth::Stencil` (BaseJIT rows).
 pub fn loop_pending(mut input: LoopCompile<'_>) -> Result<PendingOsrRegion, Refusal> {
     // No run-time compile without the JIT: only image bodies run natively.
     if !cfg!(feature = "jit") || quench_emit::jit_backend::target_isa().is_none() {
         return Err(Refusal::NoJit);
+    }
+    if input.target == quench_rows::depth::Depth::Full {
+        return super::full_pending::loop_full_pending(input);
     }
     let facts = LoopFacts::of(&mut input);
     known_pending(input, facts)
@@ -261,7 +265,7 @@ fn ready_lowered(
 
 /// The loop's cached field reads, keyed by their field-cache site: the lane specializer's
 /// field-site map, from the observation's descriptors.
-fn loop_fields(
+pub(crate) fn loop_fields(
     region: &LoopRegion,
     observation: &Observation,
 ) -> Vec<Option<Vec<std::rc::Rc<NativeFieldLoad>>>> {
