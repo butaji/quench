@@ -17,7 +17,9 @@ impl Compiler<'_> {
     /// Compiles `body` as the loop whose locals start at `base`; the `break` jumps it emitted.
     fn looped(&mut self, base: u8, body: impl FnOnce(&mut Self) -> R<()>) -> R<Vec<usize>> {
         self.f().loops.push(Loop { base, breaks: Vec::new() });
+        let (nlabels, nlocals) = (self.f().labels.len(), self.f().locals.len());
         body(self)?;
+        self.drop_labels(nlabels, nlocals);
         Ok(self.f().loops.pop().expect("pushed above").breaks)
     }
 
@@ -114,16 +116,5 @@ impl Compiler<'_> {
         let j = self.emit_pc(Op::Jmp, 0, 0, 0, 0);
         self.f().loops.last_mut().expect("checked above").breaks.push(j);
         Ok(())
-    }
-
-    /// `(return [e])`: returns `e`, or nothing.
-    pub(super) fn return_(&mut self, args: &[Tree]) -> R<()> {
-        match args.first() {
-            Some(e) => self.expr(e, Dst::Tail),
-            None => {
-                self.nil(Dst::Tail);
-                Ok(())
-            }
-        }
     }
 }
