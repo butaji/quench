@@ -45,7 +45,12 @@ pub(crate) use laws;
 pub type RustLaw = (&'static str, fn());
 
 /// The law modules, by the prefix their laws are named with.
-const MODULES: &[(&str, &[RustLaw])] = &[("mix", crate::qc::mix::tests::LAWS)];
+const MODULES: &[(&str, &[RustLaw])] = &[
+    ("mix", crate::qc::mix::tests::LAWS),
+    ("algebra", crate::qc::algebra::tests::LAWS),
+    ("state", crate::qc::algebra::state_tests::LAWS),
+    ("axioms", crate::qc::algebra::axiom_tests::LAWS),
+];
 
 /// Where the Lua conformance programs and their expected output are, under the crate root.
 const LUA_DIR: &str = "tests/lua";

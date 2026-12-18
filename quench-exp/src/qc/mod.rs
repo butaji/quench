@@ -1,6 +1,7 @@
 //! QuenchCode: the reader, the bootstrap compiler, and the compiler primitives that let compilers
 //! written in QuenchCode build prototypes.
 
+pub mod algebra;
 pub mod boot;
 pub mod builder;
 pub mod compile;

@@ -16,7 +16,7 @@ mod error;
 mod frame;
 mod gc;
 mod meta;
-mod ops;
+pub(crate) mod ops;
 
 mod run;
 pub mod wat;
