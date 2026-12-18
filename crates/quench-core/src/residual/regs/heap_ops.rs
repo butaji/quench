@@ -3,12 +3,11 @@
 //! the type (`Hot<N>`). The row's hot path runs on them, and its generic body is the cold path. The
 //! other heap rows keep the generic opcodes (`Ins::Heap1..3`), which run the row's `call`.
 
-use super::run::{read, write};
 use super::{Ins, Opnd, Reg};
 use crate::domain::{Domain, Outcome};
 use crate::heap::Heap;
 use crate::repr::word::{Boxed, Shape};
-use crate::residual::exec::{Flow, State, fault};
+use crate::residual::exec::{Flow, fault};
 use crate::residual::row::{BINARY, HeapRow, TERNARY, UNARY};
 use crate::rows;
 
@@ -28,51 +27,41 @@ pub trait HeapOp<const N: usize> {
 
 /// The opcode's row runs on the values of its operands and stores its result.
 #[inline(always)]
-fn typed<const N: usize, O: HeapOp<N>>(st: &mut State, base: usize, h: Hot<N>) -> Result<(), Flow> {
-    let args = h.args.map(|o| read(&st.stack, base, o));
-    let v = match O::hot(&mut st.heap, args) {
+fn typed<const N: usize, O: HeapOp<N>>(heap: &mut Heap, h: Hot<N>, get: impl Fn(Opnd) -> Boxed) -> Result<(Reg, Boxed), Flow> {
+    let args = h.args.map(get);
+    let v = match O::hot(heap, args) {
         Some(v) => v,
-        None => O::cold(&mut st.heap, args).map_err(fault)?,
+        None => O::cold(heap, args).map_err(fault)?,
     };
-    write(&mut st.stack, base, h.dst, v);
-    Ok(())
+    Ok((h.dst, v))
 }
 
 /// The heap instruction of `ins`, run in the frame at `base`: a hot row's opcode, else the generic one.
-#[inline]
-pub fn heap_ins(st: &mut State, base: usize, ins: Ins) -> Result<(), Flow> {
+#[inline(always)]
+pub fn heap_ins(heap: &mut Heap, ins: Ins, get: impl Fn(Opnd) -> Boxed) -> Result<(Reg, Boxed), Flow> {
     match ins {
-        Ins::Load(h) => typed::<BINARY, Load>(st, base, h),
-        Ins::Item(h) => typed::<BINARY, Item>(st, base, h),
-        Ins::Store(h) => typed::<TERNARY, Store>(st, base, h),
-        Ins::ListP(h) => typed::<UNARY, ListP>(st, base, h),
-        Ins::IntP(h) => typed::<UNARY, IntP>(st, base, h),
-        Ins::FnP(h) => typed::<UNARY, FnP>(st, base, h),
-        Ins::Len(h) => typed::<UNARY, Len>(st, base, h),
-        Ins::FnArity(h) => typed::<UNARY, FnArity>(st, base, h),
-        _ => generic_ins(st, base, ins),
+        Ins::Load(h) => typed::<BINARY, Load>(heap, h, get),
+        Ins::Item(h) => typed::<BINARY, Item>(heap, h, get),
+        Ins::Store(h) => typed::<TERNARY, Store>(heap, h, get),
+        Ins::ListP(h) => typed::<UNARY, ListP>(heap, h, get),
+        Ins::IntP(h) => typed::<UNARY, IntP>(heap, h, get),
+        Ins::FnP(h) => typed::<UNARY, FnP>(heap, h, get),
+        Ins::Len(h) => typed::<UNARY, Len>(heap, h, get),
+        Ins::FnArity(h) => typed::<UNARY, FnArity>(heap, h, get),
+        _ => generic_ins(heap, ins, get),
     }
 }
 
 /// The generic heap opcodes: the row's `call` on its operand values.
-#[inline]
-fn generic_ins(st: &mut State, base: usize, ins: Ins) -> Result<(), Flow> {
-    match ins {
-        Ins::Heap1 { row, dst, args: [a] } => call(st, base, row, dst, &[read(&st.stack, base, a)]),
-        Ins::Heap2 { row, dst, args: [a, b] } => call(st, base, row, dst, &[read(&st.stack, base, a), read(&st.stack, base, b)]),
-        Ins::Heap3 { row, dst, args: [a, b, c] } => {
-            let vals = [read(&st.stack, base, a), read(&st.stack, base, b), read(&st.stack, base, c)];
-            call(st, base, row, dst, &vals)
-        }
-        _ => unreachable!("generic_ins takes a generic heap instruction"),
+#[inline(never)]
+fn generic_ins(heap: &mut Heap, ins: Ins, get: impl Fn(Opnd) -> Boxed) -> Result<(Reg, Boxed), Flow> {
+    let (row, dst, args) = ins.heap_call().expect("generic_ins takes a generic heap instruction");
+    let mut vals = [Boxed::NIL; TERNARY];
+    for (v, &a) in vals.iter_mut().zip(args) {
+        *v = get(a);
     }
-}
-
-#[inline]
-fn call(st: &mut State, base: usize, row: HeapRow, dst: Reg, vals: &[Boxed]) -> Result<(), Flow> {
-    let v = row.call(&mut st.heap, vals).map_err(fault)?;
-    write(&mut st.stack, base, dst, v);
-    Ok(())
+    let v = row.call(heap, &vals[..args.len()]).map_err(fault)?;
+    Ok((dst, v))
 }
 
 /// `load`: a cell's element by index.

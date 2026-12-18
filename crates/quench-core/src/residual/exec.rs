@@ -146,6 +146,12 @@ impl State {
         self.nil
     }
 
+    /// The two words that are false (`truthy`): nil and false.
+    #[must_use]
+    pub const fn falsy(&self) -> [Boxed; 2] {
+        [self.nil, self.false_]
+    }
+
     /// A closure of `func`, of `arity` parameters, over `captured`.
     pub fn closure(&mut self, func: u32, arity: i64, captured: Box<[Boxed]>) -> Boxed {
         self.heap.new_closure(func, arity, captured)

@@ -2,8 +2,9 @@
 //! of the operator with its row as the fallback. The loop's arm for an opcode is `bin::<O>`, so the
 //! operator is a constant of that arm.
 
-use super::run::{Cursor, binop_cold, read, write};
-use super::{Ins, Opnd, Reg};
+use super::run::binop_cold;
+use super::{Code, Ins, Opnd, Reg};
+use crate::repr::word::Boxed;
 use crate::residual::exec::{Flow, Program, State};
 use crate::residual::row::{Binary, binary_inline};
 
@@ -68,13 +69,12 @@ bin_ops!(Add, Sub, Mul, Lt, Le, Eq);
 /// A binary instruction of operator `O`: its inline path, else the cold path. `O::OP` is a constant
 /// of the arm, so the inline path has no operator dispatch.
 #[inline(always)]
-pub fn bin<O: Operator>(prog: &Program, st: &mut State, cur: &Cursor, args: BinArgs) -> Result<(), Flow> {
-    let (x, y) = (read(&st.stack, cur.base, args.a), read(&st.stack, cur.base, args.b));
+pub fn bin<O: Operator>(prog: &Program, code: &Code, st: &mut State, args: BinArgs, get: impl Fn(Opnd) -> Boxed) -> Result<(Reg, Boxed), Flow> {
+    let (x, y) = (get(args.a), get(args.b));
     let v = match binary_inline(O::OP, x, y) {
         Some(v) => v,
-        None => binop_cold(prog, cur.code, st, O::OP, args.row, x, y)?,
+        None => binop_cold(prog, code, st, O::OP, args.row, x, y)?,
     };
-    write(&mut st.stack, cur.base, args.dst, v);
-    Ok(())
+    Ok((args.dst, v))
 }
 

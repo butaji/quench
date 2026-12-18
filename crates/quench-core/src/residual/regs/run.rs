@@ -19,7 +19,9 @@ use crate::residual::exec::{Args, Callee, Flow, Program, State, Step, fault, may
 use crate::residual::row::{Binary, binary, test_inline};
 
 mod call;
+mod machine;
 mod unwind;
+use machine::Machine;
 pub use unwind::Mark;
 use call::{descend, leave, tail};
 use unwind::{escape, escape_ins};
@@ -51,16 +53,6 @@ pub fn read(stack: &[Boxed], base: usize, op: Opnd) -> Boxed {
     // SAFETY: the frame of the running code is in the stack (`frame_in`), and the code names only
     // slots of its frame (`Code::in_range`, checked where the code is made), so `i` is in range.
     unsafe { *stack.get_unchecked(i) }
-}
-
-/// The instruction at `pc`. The program counter is an index of `code.ins`: `Code::in_range` checked
-/// that every jump target is one and that the last instruction ends a path, and the counter only
-/// falls through from a non-terminal instruction or jumps to a target.
-#[inline(always)]
-fn fetch(code: &Code, pc: usize) -> &Ins {
-    debug_assert!(pc < code.ins.len());
-    // SAFETY: as above, `pc` is an index of `code.ins`.
-    unsafe { code.ins.get_unchecked(pc) }
 }
 
 /// Stores `v` in slot `dst` of the frame at `base`, under the same invariant as `read`.
@@ -111,56 +103,79 @@ pub fn run(prog: &Program, st: &mut State, func: u32, base: usize) -> Step {
 }
 
 /// The loop; `COUNT` is whether `QUENCH_TRACE=counters` counts each instruction (a choice of the
-/// monomorphized loop, so an uncounted run carries no check).
+/// monomorphized loop, so an uncounted run carries no check). The program counter and the frame
+/// are machine registers (`Machine`); the cursor is written back before an operation that reads it.
 fn exec<'p, const COUNT: bool>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, mark: usize) -> Step {
+    let mut m = Machine::load(st, cur);
+    let falsy = st.falsy();
     loop {
-        let ins = fetch(cur.code, cur.pc);
-        cur.pc += 1;
-        if COUNT { counters::note(&mut st.counts, cur.func, cur.code, *ins) }
-        let base = cur.base;
-        match *ins {
-            Ins::Mov { dst, src } => { let v = read(&st.stack, base, src); write(&mut st.stack, base, dst, v) }
-            Ins::Add(args) => bin::<op::Add>(prog, st, cur, args)?,
-            Ins::Sub(args) => bin::<op::Sub>(prog, st, cur, args)?,
-            Ins::Mul(args) => bin::<op::Mul>(prog, st, cur, args)?,
-            Ins::Lt(args) => bin::<op::Lt>(prog, st, cur, args)?,
-            Ins::Le(args) => bin::<op::Le>(prog, st, cur, args)?,
-            Ins::Eq(args) => bin::<op::Eq>(prog, st, cur, args)?,
-            Ins::Load(_) | Ins::Item(_) | Ins::Store(_) | Ins::ListP(_) | Ins::IntP(_) | Ins::FnP(_) | Ins::Len(_) | Ins::FnArity(_) => heap_ins(st, base, *ins)?,
-            Ins::Heap1 { .. } | Ins::Heap2 { .. } | Ins::Heap3 { .. } => heap_ins(st, base, *ins)?,
-            Ins::Row { .. } | Ins::Closure { .. } => alloc_op(prog, st, cur, *ins)?,
-            Ins::Call { func, at, n, dst } => descend(prog, st, cur, Callee::Func(func), at, n, dst)?,
-            Ins::CallValue { callee, at, n, dst } => descend(prog, st, cur, Callee::Value(read(&st.stack, base, callee)), at, n, dst)?,
-            Ins::Tail { func, at, n } => if let Some(v) = tail(prog, st, cur, mark, Callee::Func(func), at, n)? { return Ok(v) },
-            Ins::TailValue { callee, at, n } => {
-                let f = read(&st.stack, base, callee);
-                if let Some(v) = tail(prog, st, cur, mark, Callee::Value(f), at, n)? { return Ok(v) }
+        let ins = m.fetch();
+        if COUNT { counters::note(&mut st.counts, cur.func, cur.code, ins) }
+        let (dst, v) = match ins {
+            Ins::Mov { dst, src } => (dst, m.get(src)),
+            Ins::Add(args) => bin::<op::Add>(prog, cur.code, st, args, |o| m.get(o))?,
+            Ins::Sub(args) => bin::<op::Sub>(prog, cur.code, st, args, |o| m.get(o))?,
+            Ins::Mul(args) => bin::<op::Mul>(prog, cur.code, st, args, |o| m.get(o))?,
+            Ins::Lt(args) => bin::<op::Lt>(prog, cur.code, st, args, |o| m.get(o))?,
+            Ins::Le(args) => bin::<op::Le>(prog, cur.code, st, args, |o| m.get(o))?,
+            Ins::Eq(args) => bin::<op::Eq>(prog, cur.code, st, args, |o| m.get(o))?,
+            Ins::Load(_) | Ins::Item(_) | Ins::Store(_) | Ins::ListP(_) | Ins::IntP(_) | Ins::FnP(_) | Ins::Len(_) | Ins::FnArity(_)
+            | Ins::Heap1 { .. } | Ins::Heap2 { .. } | Ins::Heap3 { .. } => heap_ins(&mut st.heap, ins, |o| m.get(o))?,
+            Ins::Jump { to } => {
+                if (to as usize) < m.at() {
+                    maybe_collect(prog, st);
+                }
+                m.goto(to);
+                continue;
             }
-            Ins::Jump { to } => jump(prog, st, cur, to),
-            Ins::Branch { c, to } => { if !st.truthy(read(&st.stack, base, c)) { cur.pc = to as usize } }
-            Ins::CmpBranch { .. } => cmp_branch(prog, st, cur, *ins)?,
-            Ins::Ret { src } => { if let Some(v) = leave(prog, st, cur, mark, read(&st.stack, base, src)) { return Ok(v) } }
-            Ins::Enter { .. } | Ins::Leave | Ins::Abort { .. } => escape_ins(st, cur, *ins)?,
-        }
+            Ins::Branch { c, to } => {
+                if falsy.contains(&m.get(c)) {
+                    m.goto(to);
+                }
+                continue;
+            }
+            Ins::CmpBranch { op, row, a, b, to } => {
+                let (x, y) = (m.get(a), m.get(b));
+                let c = match test_inline(op, x, y) {
+                    Some(c) => c,
+                    None => !falsy.contains(&binop_cold(prog, cur.code, st, op, row, x, y)?),
+                };
+                if !c {
+                    m.goto(to);
+                }
+                continue;
+            }
+            _ => {
+                m.sync(cur);
+                if let Some(v) = frame_ins(prog, st, cur, mark, ins)? {
+                    return Ok(v);
+                }
+                m = Machine::load(st, cur);
+                continue;
+            }
+        };
+        m.set(dst, v);
     }
 }
 
-/// A fused compare and branch: jumps when the comparison is false.
+/// The instructions that read the cursor or change the frame: allocation, calls, returns and
+/// escapes. `Some` is the run's value.
 #[inline(always)]
-fn cmp_branch(prog: &Program, st: &mut State, cur: &mut Cursor, ins: Ins) -> Result<(), Flow> {
-    let Ins::CmpBranch { op, row, a, b, to } = ins else { unreachable!("cmp_branch takes a compare and branch") };
-    let (x, y) = (read(&st.stack, cur.base, a), read(&st.stack, cur.base, b));
-    let c = match test_inline(op, x, y) {
-        Some(c) => c,
-        None => {
-            let v = binop_cold(prog, cur.code, st, op, row, x, y)?;
-            st.truthy(v)
+fn frame_ins<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, mark: usize, ins: Ins) -> Result<Option<Boxed>, Flow> {
+    let base = cur.base;
+    match ins {
+        Ins::Row { .. } | Ins::Closure { .. } => alloc_op(prog, st, cur, ins)?,
+        Ins::Call { func, at, n, dst } => descend(prog, st, cur, Callee::Func(func), at, n, dst)?,
+        Ins::CallValue { callee, at, n, dst } => descend(prog, st, cur, Callee::Value(read(&st.stack, base, callee)), at, n, dst)?,
+        Ins::Tail { func, at, n } => return tail(prog, st, cur, mark, Callee::Func(func), at, n),
+        Ins::TailValue { callee, at, n } => {
+            let f = read(&st.stack, base, callee);
+            return tail(prog, st, cur, mark, Callee::Value(f), at, n);
         }
-    };
-    if !c {
-        cur.pc = to as usize;
+        Ins::Ret { src } => return Ok(leave(prog, st, cur, mark, read(&st.stack, base, src))),
+        _ => escape_ins(st, cur, ins)?,
     }
-    Ok(())
+    Ok(None)
 }
 
 /// A row's or a closure's allocation: collection runs first, where every live value is in a slot.
@@ -175,15 +190,6 @@ fn alloc_op(prog: &Program, st: &mut State, cur: &Cursor, ins: Ins) -> Result<()
     };
     write(&mut st.stack, base, dst, v);
     Ok(())
-}
-
-/// A back-edge (a jump to an earlier instruction) is where a loop allocates: collection runs there.
-#[inline(always)]
-fn jump(prog: &Program, st: &mut State, cur: &mut Cursor, to: u32) {
-    if (to as usize) < cur.pc {
-        maybe_collect(prog, st);
-    }
-    cur.pc = to as usize;
 }
 
 /// A binary operation the inline path does not cover: the generic word rule, then the row itself.

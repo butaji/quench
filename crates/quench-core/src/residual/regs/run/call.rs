@@ -8,6 +8,7 @@ use crate::residual::exec::{Args, Callee, Exit, Flow, Program, State, invoke};
 
 /// A call in the loop: the callee's frame is taken on the stack when the loop can enter it, and
 /// the caller is saved; otherwise the call goes through `invoke` and its value is stored.
+#[inline(always)]
 pub(super) fn descend<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, callee: Callee, at: u32, n: u16, dst: Reg) -> Result<(), Flow> {
     let args = arguments(cur.code, at, n);
     match enter_frame(prog, st, cur.base, args, callee) {
@@ -48,6 +49,7 @@ pub(super) fn tail<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, 
 /// Returns the function and the frame's base; `None` sends the call down the slow path (a
 /// closure-printed function, another arity, or a value that is no closure). A variadic callee's
 /// arguments are packed into one list, its only parameter.
+#[inline(always)]
 pub(super) fn enter_frame(prog: &Program, st: &mut State, base: usize, args: &[Opnd], callee: Callee) -> Option<(u32, usize)> {
     let (func, closure) = match callee {
         Callee::Func(f) => (f, None),
@@ -62,19 +64,51 @@ pub(super) fn enter_frame(prog: &Program, st: &mut State, base: usize, args: &[O
         _ => return None,
     };
     let start = st.stack.len();
-    for &a in args {
-        let v = read(&st.stack, base, a);
-        st.stack.push(v);
-    }
     if g.variadic {
+        for &a in args {
+            let v = read(&st.stack, base, a);
+            st.stack.push(v);
+        }
         let list = st.heap.list(&st.stack[start..]);
         st.stack.truncate(start);
         st.stack.push(list);
+        if let Some(c) = closure {
+            st.stack.extend_from_slice(st.heap.closure(c).captured);
+        }
+        frame_up(st, code, start);
+        return Some((func, start));
     }
-    if let Some(c) = closure {
-        st.stack.extend_from_slice(st.heap.closure(c).captured);
+    let captured = closure.map_or(&[][..], |c| st.heap.closure(c).captured);
+    let len = start + usize::from(code.konst) + code.consts.len();
+    st.stack.reserve(len - start);
+    let nil = st.nil();
+    // SAFETY: the reserve above makes room for the whole frame; the arguments are slots of the
+    // caller's frame at `base` (`Code::in_range`), below `start`. Every slot up to `len` is written
+    // before the length covers it: the arguments and captures (which fit below `konst`, the
+    // frame's layout), nil for the locals, then the constants.
+    unsafe {
+        let p = st.stack.as_mut_ptr();
+        let caller = p.add(base);
+        let mut q = p.add(start);
+        for &a in args {
+            q.write(*caller.add(usize::from(a)));
+            q = q.add(1);
+        }
+        for &c in captured {
+            q.write(c);
+            q = q.add(1);
+        }
+        let locals_end = p.add(start + usize::from(code.konst));
+        while q < locals_end {
+            q.write(nil);
+            q = q.add(1);
+        }
+        for &c in code.consts.iter() {
+            q.write(c);
+            q = q.add(1);
+        }
+        st.stack.set_len(len);
     }
-    frame_up(st, code, start);
     Some((func, start))
 }
 
@@ -96,6 +130,7 @@ pub(super) fn invoke_args(prog: &Program, st: &mut State, base: usize, args: &[O
 
 /// Makes `func` the running function in the cursor, with its frame at `base` (complete): its
 /// entry is counted when profiling.
+#[inline(always)]
 pub(super) fn switch<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, func: u32, base: usize) {
     cur.func = func;
     cur.code = code_of(prog, func);
@@ -109,6 +144,7 @@ pub(super) fn switch<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>
 
 /// Leaves the cursor's frame with `v`. The run's own frame returns `Some(v)`; a frame the loop
 /// entered is popped, the value goes to the caller's destination slot, and the caller resumes.
+#[inline(always)]
 pub(super) fn leave<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, mark: usize, v: Boxed) -> Option<Boxed> {
     st.stack.truncate(cur.base);
     if st.frames.len() == mark {
