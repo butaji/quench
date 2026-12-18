@@ -342,6 +342,21 @@ impl Vm {
         {
             return step;
         }
+        self.run_general_binary_row(p, f, i, pc, allow_inline_calls)
+    }
+
+    /// The general `Binary` of a record whose staged row declined (`run_row_then_general_binary`). Out of line:
+    /// the staged row is the hot path, and this copy of the row's step is the miss path's only.
+    #[cold]
+    #[inline(never)]
+    fn run_general_binary_row(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+        pc: &mut usize,
+        allow_inline_calls: bool,
+    ) -> Result<StepResult, JsError> {
         let operation = crate::staged::Operation::<u64, ()>::Binary {
             destination: i.result_register(),
             left: i.operand_b(),

@@ -6,6 +6,7 @@ use crate::staged::protocol_owned::OwnedVarStep;
 impl Vm {
     /// The activation-variable (local, var binding, TDZ, argument) `step` of its operand values (`first` is the first operand register's
     /// value, `second` the second's): the value it defines, if any.
+    #[inline(never)]
     pub(super) fn owned_var_step(
         &mut self,
         p: &ResidualProgram,

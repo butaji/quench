@@ -27,6 +27,8 @@ fn operand_reader(
 impl Vm {
     /// The Wasm `step` of its operand values (`first` is the first operand register's value,
     /// `second` the second's): the value it defines, if any.
+    #[cold]
+    #[inline(never)]
     pub(super) fn wasm_host_step(
         &mut self,
         _p: &ResidualProgram,

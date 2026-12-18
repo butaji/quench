@@ -8,6 +8,7 @@ use crate::staged::{Sloppy, Strict};
 impl Vm {
     /// The by-name, environment, string and iteration-cleanup `step` of its operand values (`first` is the first operand register's
     /// value, `second` the second's): the value it defines, if any.
+    #[inline(never)]
     pub(super) fn value_step(
         &mut self,
         p: &ResidualProgram,
