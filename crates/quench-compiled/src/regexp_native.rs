@@ -13,39 +13,35 @@ use quench_regexp::backtrack::native::{
 use quench_runtime::staged::regexp::{PARAMETERS, emit_search};
 use quench_emit::jit_backend::{builder::build, target_isa};
 use quench_runtime::vm::native_code::OffThread;
+use quench_runtime::vm::tier_policy::Tiers;
 use std::task::Poll;
 
-/// Whether this thread's hot regexp programs run natively: only under a compiling mode. The
-/// stencil tier stitches a program after `stitch_runs` searches, the Cranelift tiers compile it
-/// after `native_runs`, each where the mode runs it (`compiler`).
-/// Without the JIT's routes (`jit_routes`) no program compiles.
-pub fn enable(enabled: bool, runs: (u32, u32)) {
-    match crate::compiled::jit_route_table::jit() {
-        Some(routes) => (routes.regexp)(enabled, runs),
-        None => quench_regexp::backtrack::native::enable_native_search(false),
+/// Enable native searches only when the selected mode runs native code and a route is linked.
+/// `None` skips both tier reads and JIT-route resolution, but always disables this thread's TLS.
+pub fn enable(tiers: Option<&Tiers>) {
+    let compiler = tiers.and_then(|tiers| {
+        crate::compiled::jit_route_table::jit().map(|routes| (routes.regexp)(tiers))
+    });
+    if let Some(compiler) = compiler {
+        quench_regexp::backtrack::native::set_native_compiler(compiler);
     }
-}
-
-/// `enable`'s route, which `jit_routes` installs.
-pub fn enable_compiler(enabled: bool, (stitch_runs, native_runs): (u32, u32)) {
-    quench_regexp::backtrack::native::set_native_compiler(compiler(stitch_runs, native_runs));
-    quench_regexp::backtrack::native::enable_native_search(enabled);
+    quench_regexp::backtrack::native::enable_native_search(compiler.is_some());
 }
 
 /// The compiler `quench_regexp` asks for code: the tiers as the mode climbs them, as a
 /// JavaScript function climbs them (`admission::Tier`). The stencil tier first where it runs and
 /// the target has the regexp rows, then the Cranelift tiers where they run; a `--b-jit` target
 /// without the rows compiles with Cranelift, as it did before the rows.
-fn compiler(stitch_runs: u32, native_runs: u32) -> NativeCompiler {
+pub fn compiler(tiers: &Tiers) -> NativeCompiler {
     use crate::compiled::admission::{Tier, tier_runs};
     if tier_runs(&[Tier::Base]) && stitch::available() {
         NativeCompiler {
-            runs: stitch_runs,
+            runs: tiers.regexp_stitch_runs(),
             start: stitch_start,
         }
     } else {
         NativeCompiler {
-            runs: native_runs,
+            runs: tiers.regexp_native_runs,
             start,
         }
     }

@@ -90,9 +90,31 @@ pub(in crate::vm) mod storage {
     }
 }
 
+/// Zeroes the entries in the `bytes` at `start`, writing only the words that are not already
+/// zero. A write makes its page resident, while an empty page stays unwritten and reads as
+/// zero, so clearing an empty range never makes its pages resident.
+///
+/// # Safety
+/// `start..start + bytes` must be a readable and writable range of whole `u32` words inside a
+/// live mapping, with `start` word-aligned.
+unsafe fn clear_entries(start: *mut u8, bytes: usize) {
+    debug_assert!(start as usize % align_of::<u32>() == 0);
+    debug_assert!(bytes % size_of::<u32>() == 0);
+    let words = start.cast::<u32>();
+    for index in 0..bytes / size_of::<u32>() {
+        // SAFETY: per the contract, the word lies in the range.
+        unsafe {
+            if words.add(index).read() != 0 {
+                words.add(index).write(0);
+            }
+        }
+    }
+}
+
 /// Releases the whole pages inside the `bytes` at `start` to the kernel, which reads them as
-/// empty entries again, and zeroes the partial pages at either end. Returns `false`, writing
-/// nothing, when the range holds no whole page or the kernel refuses the release.
+/// empty entries again, and clears the partial pages at either end (`clear_entries`). Returns
+/// `false`, writing nothing, when the range holds no whole page or the kernel refuses the
+/// release.
 ///
 /// # Safety
 /// `start..start + bytes` must be a writable, exclusively owned range inside a live private
@@ -115,10 +137,11 @@ pub(super) unsafe fn release_whole_pages(start: *mut u8, bytes: usize) -> bool {
     if released != 0 {
         return false;
     }
-    // SAFETY: the partial pages at either end lie in the range.
+    // SAFETY: the partial pages at either end lie in the range, and their boundaries fall on
+    // entry boundaries.
     unsafe {
-        start.write_bytes(0, head);
-        start.add(tail).write_bytes(0, bytes - tail);
+        clear_entries(start, head);
+        clear_entries(start.add(tail), bytes - tail);
     }
     true
 }
@@ -280,8 +303,8 @@ impl<T: SiteEntry> CacheSiteTable<T> {
                 return;
             }
         }
-        // SAFETY: the range lies inside the mapping; zero bytes store empty entries.
-        unsafe { start.write_bytes(0, bytes) };
+        // SAFETY: the range lies inside the mapping, whole entries.
+        unsafe { clear_entries(start, bytes) };
     }
 
     #[cfg(test)]

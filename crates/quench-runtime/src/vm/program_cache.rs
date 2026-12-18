@@ -260,6 +260,12 @@ impl Vm {
         &**context
     }
 
+    /// The pending construction target, if any (`set_construct_target`).
+    #[inline]
+    pub fn construct_target(&self) -> Option<ConstructionTarget> {
+        self.call.construct_target
+    }
+
     /// Sets the construction whose callee's frame is pending (`construct_target`), which
     /// refuses cached lane calls while it is (`refresh_call_refusal`).
     #[inline]
@@ -398,11 +404,12 @@ impl Vm {
         let shared_len = self.atom.sequence.len().min(program.atoms.len());
         // A prefix taken from this VM's sequence names its atoms by the sequence's own ids: the
         // names are not compared again.
+        // The static prefix is every table's own, so only the names past it are compared.
         let is_prefix = program
             .atoms
             .shared_prefix_len(&self.atom.sequence)
             .is_some()
-            || (0..shared_len).all(|index| {
+            || (static_atoms::COUNT..shared_len).all(|index| {
                 self.atom_name(Atom::from_raw(index as u32)) == &program.atoms[index]
             });
         if is_prefix {

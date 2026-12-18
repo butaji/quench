@@ -44,12 +44,8 @@ pub(crate) mod proof;
 pub(crate) use proof::{
     Float64, Int32, IntOf, Linked, NumberOf, Pinned, Shaped, Tested, Viewed,
 };
-#[path = "../../quench-runtime/src/staged/builtins.rs"]
-pub(crate) mod builtins;
-#[path = "../../quench-runtime/src/staged/call_native.rs"]
-pub(crate) mod call_native;
 pub(crate) use crate::layout::string_layout;
-#[path = "../../quench-runtime/src/staged/strings.rs"]
+#[path = "../../quench-runtime/src/staged/strings/flat.rs"]
 pub(crate) mod strings;
 pub(crate) use numeric::{
     ArithFrame, ArithmeticMode, Domain, NegativeZero, NumberOperation, NumberProof, NumericFrame,
@@ -65,6 +61,7 @@ pub(crate) mod code_units;
 pub(crate) mod elements;
 #[path = "../../quench-runtime/src/staged/entry.rs"]
 pub(crate) mod entry;
+#[cfg(any(stencil_family = "heap", stencil_family = "staged"))]
 #[path = "../../quench-runtime/src/staged/environment.rs"]
 pub(crate) mod environment;
 pub(crate) use crate::layout::environment_run_layout;
@@ -83,8 +80,6 @@ pub(crate) mod ic_flat;
 pub(crate) mod ic_read;
 #[path = "../../quench-runtime/src/staged/iteration.rs"]
 pub(crate) mod iteration;
-#[path = "../../quench-runtime/src/staged/naming.rs"]
-pub(crate) mod naming;
 #[path = "../../quench-runtime/src/staged/narrow.rs"]
 mod narrow;
 #[path = "../../quench-runtime/src/staged/object.rs"]
@@ -100,6 +95,7 @@ pub(crate) mod spans;
 pub(crate) mod string_length;
 #[path = "../../quench-runtime/src/staged/typed_elements.rs"]
 pub(crate) mod typed_elements;
+#[cfg(stencil_family = "element")]
 #[path = "../../quench-runtime/src/staged/typed_view.rs"]
 pub(crate) mod typed_view;
 #[path = "../../quench-runtime/src/staged/value.rs"]
@@ -125,11 +121,15 @@ mod row;
 mod steps;
 #[cfg(stencil_family = "heap")]
 pub(crate) use steps::step_names_of;
+#[path = "../../quench-runtime/src/staged/names/types.rs"]
+mod name_types;
+pub(crate) use name_types::{GlobalName, LocalStep, Protocol};
+#[cfg(any(stencil_family = "heap", stencil_family = "staged"))]
 #[path = "../../quench-runtime/src/staged/names.rs"]
 mod names;
-pub(crate) use names::{GlobalName, LocalStep, Protocol};
 #[path = "../../quench-runtime/src/staged/callout.rs"]
 mod callout;
+#[cfg(any(stencil_family = "heap", stencil_family = "staged"))]
 #[path = "../../quench-runtime/src/staged/captures.rs"]
 mod captures;
 #[cfg(any(stencil_family = "heap", stencil_family = "staged"))]

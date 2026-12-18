@@ -389,7 +389,7 @@ impl Engine {
             source,
             name,
             SpecializationMode::Enabled,
-            &NoAtomPrefix,
+            &StaticAtomPrefix,
             SourceType::script().with_typescript(true),
             false,
             false,

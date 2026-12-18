@@ -29,7 +29,7 @@ fn regions_follow_the_lifetime_and_put_the_smallest_programs_code_first() {
     assert_eq!(
         out,
         [
-            "s", "_Rt", PAGES_REGISTERED, "e", "b", "d", RUN_TEXT_END, ENTRY_COMPILED,
+            "s", "_Rt", PAGES_REGISTERED, "e", "b", "d", RUN_TEXT_END, ENTRY_COMPILED, PROGRAM_PREPARED,
             "c", COMPILE_TEXT_END, BOOT_DONE, "a", BOOT_TEXT_END, REALM_BUILT, "r"
         ]
     );
@@ -41,14 +41,14 @@ fn unprofiled_symbols_keep_their_prior_phase_region() {
     let out = partition(
         &[
             "run_sym", RUN_TEXT_END, ENTRY_COMPILED, "compile_sym",
-            COMPILE_TEXT_END, BOOT_DONE, "boot_sym", BOOT_TEXT_END, REALM_BUILT, "realm_sym",
+            PROGRAM_PREPARED, COMPILE_TEXT_END, BOOT_DONE, "boot_sym", BOOT_TEXT_END, REALM_BUILT, "realm_sym",
         ],
         &empty,
     );
     assert_eq!(
         out,
         [
-            PAGES_REGISTERED, "run_sym", RUN_TEXT_END, ENTRY_COMPILED, "compile_sym",
+            PAGES_REGISTERED, "run_sym", RUN_TEXT_END, ENTRY_COMPILED, PROGRAM_PREPARED, "compile_sym",
             COMPILE_TEXT_END, BOOT_DONE, "boot_sym", BOOT_TEXT_END, REALM_BUILT, "realm_sym",
         ]
     );
@@ -77,8 +77,59 @@ fn secondary_profiles_do_not_demote_or_displace_primary() {
     assert_eq!(
         out,
         [
-            PAGES_REGISTERED, "shared", "wasm_run", "cold", RUN_TEXT_END, ENTRY_COMPILED,
+            PAGES_REGISTERED, "shared", "wasm_run", "cold", RUN_TEXT_END, ENTRY_COMPILED, PROGRAM_PREPARED,
             "wasm_parse", COMPILE_TEXT_END, BOOT_DONE, BOOT_TEXT_END, REALM_BUILT
         ]
     );
+}
+
+fn profile(dir: &std::path::Path, name: &str, parts: &[(&str, &str)]) -> String {
+    let base = dir.join(name);
+    for (suffix, contents) in parts {
+        std::fs::write(format!("{}{}", base.display(), suffix), contents).unwrap();
+    }
+    base.display().to_string()
+}
+
+#[test]
+fn prepare_only_projects_to_compile_but_later_program_use_stays_realm() {
+    let dir = std::env::temp_dir().join(format!("quench-phase-order-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let prepare = profile(
+        &dir,
+        "prepare",
+        &[(".1", "desc: Trigger: quench_program_prepared\nfn=prep_only\nfn=multi\nfn=cross\n"),
+          (".2", "desc: Trigger: quench_realm_built\nfn=multi\n"),
+          ("", "desc: Trigger: termination\n")],
+    );
+    let later_run = profile(
+        &dir,
+        "run",
+        &[(".1", "desc: Trigger: quench_program_prepared\nfn=multi\n"),
+          ("", "desc: Trigger: termination\nfn=multi\nfn=cross\n")],
+    );
+    let (placements, _) = collect_group(&[prepare.clone(), later_run.clone()], 0).unwrap();
+    assert_eq!(placements["prep_only"].lifetime, Phase::Compile);
+    // One profile's last use is Realm and another's is Run. Prepare is treated as Realm when
+    // taking the cross-profile minimum, preserving the previous shared-symbol placement.
+    assert_eq!(placements["multi"].lifetime, Phase::Realm);
+    assert_eq!(placements["cross"].lifetime, Phase::Realm);
+    let (reversed, _) = collect_group(&[later_run, prepare], 0).unwrap();
+    assert_eq!(reversed["cross"].lifetime, Phase::Realm);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn prepare_followed_by_run_within_one_profile_keeps_run_lifetime() {
+    let dir = std::env::temp_dir().join(format!("quench-phase-order-later-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let base = profile(
+        &dir,
+        "program",
+        &[(".1", "desc: Trigger: quench_program_prepared\nfn=shared\n"),
+          ("", "desc: Trigger: termination\nfn=shared\n")],
+    );
+    let (latest, _) = program_runs(&base, &mut HashSet::new()).unwrap();
+    assert_eq!(latest["shared"], Phase::Run);
+    std::fs::remove_dir_all(dir).unwrap();
 }

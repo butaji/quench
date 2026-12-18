@@ -1,4 +1,4 @@
-//! A flat string's units as a staged read of its record, and the string rows of `builtins`
+//! A flat string's units as a staged read of its record, and the string rows of `strings`
 //! over them where the width is the string's own: `charCodeAt`, `charAt` and `length` of a
 //! string in a specializer's code. The record is read in place (`staged::string_layout`): its
 //! flat text's units are a run of an arena (`LatinUnits` or `WideUnits`); a rope and a parts string are other
@@ -6,9 +6,21 @@
 //! The interpreter reads the same units through `FlatUnits::view`: `concrete_char_code_at` and
 //! `concrete_char_at` take the string in either form (`ConcreteString`).
 
-use super::{ArenaStage, Stage};
-use super::builtins::UnitWidth;
+use super::Stage;
 use super::region::Region;
+
+#[path = "strings/flat.rs"]
+mod flat;
+pub use flat::{FlatString, flat_string};
+
+/// The storage width of a flat string's units, a property of the string's form.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum UnitWidth {
+    /// ASCII or Latin-1 text, a byte a unit (`Units::Ascii`, `Units::Latin1`).
+    Narrow,
+    /// UTF-16 text (`Units::Wide`).
+    Wide,
+}
 
 #[path = "strings_trim.rs"]
 mod trim;
@@ -52,34 +64,6 @@ use super::code_units::WIDE_UNIT_BYTES;
 /// surrogate's index carries (`lone_surrogate_row`).
 const TOP_BIT: u64 = 63;
 const LONE_MARK: u64 = 1 << TOP_BIT;
-
-/// A flat string's units as the words a row reads: the address of the first, how many there
-/// are, and whether each is two bytes (one) or one (zero).
-#[derive(Clone, Copy)]
-pub struct FlatString<W> {
-    pub units: W,
-    pub length: W,
-    pub wide: W,
-}
-
-/// The flat string `value` names among the string records: its units, length and width, read
-/// from its record (`string_length::flat_record`), or `None` (leaving at `miss`) where that leaves.
-#[cfg_attr(not(quench_unoptimized), inline(always))]
-pub fn flat_string<S: ArenaStage>(
-    stage: &mut S,
-    value: S::Word,
-    miss: S::Miss,
-) -> Option<FlatString<S::Word>> {
-    let (record, wide) = super::string_length::flat_record(stage, value, miss)?;
-    let (units, length) = super::string_length::unit_words(stage, record, wide);
-    let (one, zero) = (stage.constant(1), stage.constant(0));
-    let wide = stage.select(wide, one, zero);
-    Some(FlatString {
-        units,
-        length,
-        wide,
-    })
-}
 
 /// `row` of `string` at its own width.
 #[cfg_attr(not(quench_unoptimized), inline(always))]

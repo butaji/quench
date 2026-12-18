@@ -24,10 +24,18 @@ LAUNCHER_C = r"""
 #include <errno.h>
 struct rss_sample { long rss, hwm, anon, file, shmem; };
 struct syscall_desc { long nr; const char *name; int len_arg, advice_arg; };
-struct pending_syscall { const struct syscall_desc *call; long advice; unsigned long addr, len; };
+struct pending_syscall { const struct syscall_desc *call; long advice; unsigned long addr, len;
+#ifdef RSS_RELEASE_MAPS
+    unsigned long ordinal;
+#endif
+};
 static const struct syscall_desc rss_calls[] = {
     {SYS_madvise, "madvise", 1, 2}, {SYS_munmap, "munmap", 1, -1},
-    {SYS_mremap, "mremap", 2, -1}, {SYS_brk, "brk", -1, -1}
+    {SYS_mremap, "mremap", 2, -1}, {SYS_brk, "brk", -1, -1},
+#ifdef RSS_TRACE_OUTPUT_BOUNDARIES
+    {SYS_write, "write", 2, -1}, {SYS_writev, "writev", 2, -1},
+    {SYS_exit_group, "exit_group", -1, -1}
+#endif
 };
 static struct rss_sample rss_sample(pid_t pid) {
     struct rss_sample s = {-1, -1, -1, -1, -1};
@@ -44,6 +52,69 @@ static struct rss_sample rss_sample(pid_t pid) {
     if (f) fclose(f);
     return s;
 }
+#ifdef RSS_RELEASE_MAPS
+struct release_mapping {
+    unsigned long start, end, offset;
+    unsigned long long inode;
+    char permissions[5];
+    long rss, anonymous;
+};
+static int release_map_header(const char *line, struct release_mapping *map) {
+    struct release_mapping next = {.rss = -1, .anonymous = -1};
+    if (sscanf(line, "%lx-%lx %4s %lx %*s %llu", &next.start, &next.end,
+               next.permissions, &next.offset, &next.inode) != 5) return 0;
+    *map = next;
+    return 1;
+}
+static void release_map_metric(const char *line, struct release_mapping *map) {
+    if (!strncmp(line, "Rss:", 4)) sscanf(line + 4, "%ld", &map->rss);
+    else if (!strncmp(line, "Anonymous:", 10)) sscanf(line + 10, "%ld", &map->anonymous);
+}
+static int release_map_row(unsigned long ordinal, const struct release_mapping *map,
+                           struct rss_sample status) {
+    if (map->rss < 0 || map->anonymous < 0) {
+        fprintf(stderr, "release-maps: incomplete smaps row in brk snapshot %lu\n", ordinal);
+        return -1;
+    }
+    printf("brk,%lu,0x%lx,0x%lx,%s,0x%lx,%llu,%s,%ld,%ld,%ld,%ld\n", ordinal,
+           map->start, map->end, map->permissions, map->offset, map->inode,
+           map->inode ? "file" : "anon", map->rss, map->anonymous, status.rss, status.file);
+    return 0;
+}
+static int release_maps_snapshot(pid_t pid, unsigned long ordinal) {
+    char path[64], line[8192];
+    snprintf(path, sizeof path, "/proc/%d/smaps", pid);
+    FILE *f = fopen(path, "r");
+    if (!f) { fprintf(stderr, "release-maps: cannot open %s\n", path); return -1; }
+    struct rss_sample status = rss_sample(pid);
+    if (status.rss < 0 || status.file < 0) {
+        fprintf(stderr, "release-maps: incomplete /proc status sample for %d\n", pid);
+        fclose(f); return -1;
+    }
+    struct release_mapping map;
+    int have_map = 0, count = 0;
+    while (fgets(line, sizeof line, f)) {
+        struct release_mapping next;
+        if (release_map_header(line, &next)) {
+            if (have_map) {
+                if (release_map_row(ordinal, &map, status)) goto failed;
+                count++;
+            }
+            map = next; have_map = 1;
+        } else if (have_map) release_map_metric(line, &map);
+    }
+    if (ferror(f)) { fprintf(stderr, "release-maps: failed reading %s\n", path); goto failed; }
+    fclose(f);
+    if (have_map && release_map_row(ordinal, &map, status)) return -1;
+    count += have_map;
+    if (!count) { fprintf(stderr, "release-maps: no mappings read from %s\n", path); return -1; }
+    fflush(stdout);
+    return 0;
+failed:
+    fclose(f);
+    return -1;
+}
+#endif
 static const struct syscall_desc *rss_call(long nr) {
     for (size_t i = 0; i < sizeof rss_calls / sizeof rss_calls[0]; i++)
         if (rss_calls[i].nr == nr) return &rss_calls[i];
@@ -64,18 +135,28 @@ static int rss_row(pid_t pid, const char *event, const char *edge,
 static int syscall_entry(pid_t pid, struct pending_syscall *p,
                          const struct ptrace_syscall_info *i) {
     const struct syscall_desc *d = rss_call(i->entry.nr);
+#ifdef RSS_RELEASE_MAPS
+    if (!d || d->nr != SYS_brk) return 0;
+    return release_maps_snapshot(pid, ++p->ordinal);
+#else
     p->call = d;
     if (!d) return 0;
     p->addr = i->entry.args[0]; p->len = 0; p->advice = -1;
     if (d->len_arg >= 0) p->len = i->entry.args[d->len_arg];
     if (d->advice_arg >= 0) p->advice = (long)i->entry.args[d->advice_arg];
     return rss_row(pid, d->name, "entry", p->addr, p->len, p->advice);
+#endif
 }
 static int syscall_exit(pid_t pid, struct pending_syscall *p) {
+#ifdef RSS_RELEASE_MAPS
+    p->call = NULL;
+    return 0;
+#else
     const struct syscall_desc *d = p->call;
     if (!d) return 0;
     p->call = NULL;
     return rss_row(pid, d->name, "exit", p->addr, p->len, p->advice);
+#endif
 }
 static int syscall_stop(pid_t pid, struct pending_syscall *p) {
     struct ptrace_syscall_info i;
@@ -107,7 +188,9 @@ static int trace_syscalls(pid_t pid, int *status) {
             if (syscall_stop(pid, &p)) kill(pid, SIGKILL);
             deliver = 0;
         } else if (sig == SIGTRAP && event == PTRACE_EVENT_EXIT) {
+#ifndef RSS_RELEASE_MAPS
             if (rss_row(pid, "exit", "event", 0, 0, -1)) kill(pid, SIGKILL);
+#endif
             deliver = 0;
         } else if (sig == SIGTRAP && event == PTRACE_EVENT_EXEC) deliver = 0;
         if (ptrace(PTRACE_SYSCALL, pid, 0, (void *)(long)deliver) < 0 && errno != ESRCH) {
@@ -155,7 +238,11 @@ int main(int argc, char **argv) {
     if (WIFEXITED(status)) return WEXITSTATUS(status);
     if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
     if (!WIFSTOPPED(status)) { fprintf(stderr, "release-trace: unexpected child state\n"); return 125; }
+#ifdef RSS_RELEASE_MAPS
+    puts("event,ordinal,mapping_start,mapping_end,permissions,offset,inode,backing,Rss_KiB,Anonymous_KiB,VmRSS_KiB,RssFile_KiB");
+#else
     puts("event,edge,address,length,advice,VmRSS_KiB,VmHWM_KiB,RssAnon_KiB,RssFile_KiB,RssShmem_KiB");
+#endif
     return trace_syscalls(pid, &status);
 #else
     if (WIFSTOPPED(status)) {

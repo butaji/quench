@@ -1,13 +1,15 @@
 //! Partition a trained link order by each function's residency lifetime: the last run phase that
 //! executes it. A process first starts: until `quench_pages_registered` every page it touches
 //! faults in with its 64 KiB neighbourhood, so the code that runs then (the start block) leads
-//! the order, one window wide. Then it passes four phases, each ended by a marker function the runtime's phase
-//! end calls (`quench_runtime::host::phase_end`): the realm's build (ends at `quench_realm_built`),
-//! the host's start (`quench_boot_done`), the entry's compilation (`quench_entry_compiled`) and
-//! the run. The order becomes
+//! the order, one window wide. Then it passes five phases, each ended by a marker function the runtime's phase
+//! end calls (`quench_runtime::host::phase_end`): program preparation (ends at
+//! `quench_program_prepared`), the realm's build (ends at `quench_realm_built`), the host's start
+//! (`quench_boot_done`), entry compilation (ends at `quench_entry_compiled`) and the run. The order
+//! becomes
 //!
 //! ```text
-//! start | run | quench_run_text_end | compile | quench_compile_text_end | boot | quench_boot_text_end | realm
+//! start | run | quench_run_text_end | quench_entry_compiled | quench_program_prepared |
+//! compile | quench_compile_text_end | boot | quench_boot_text_end | realm
 //! ```
 //!
 //! so each phase's end releases the code whose lifetime ended with it (`resident_pages`). A
@@ -17,7 +19,7 @@
 //! profile executed keeps the run region.
 //!
 //! Inputs are callgrind profiles split with `--dump-before=quench_pages_registered
-//! --dump-before=quench_realm_built
+//! --dump-before=quench_program_prepared --dump-before=quench_realm_built
 //! --dump-before=quench_boot_done --dump-before=quench_entry_compiled --demangle=no`: `BASE.1`,
 //! `BASE.2`, ... hold the parts a marker ended (its name on the part's `desc: Trigger:` line),
 //! `BASE` the final part.
@@ -36,6 +38,7 @@ use quench_symbols::{USAGE_EXIT, write_lines};
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Phase {
     Start,
+    Prepare,
     Realm,
     Boot,
     Compile,
@@ -47,10 +50,27 @@ impl Phase {
     fn ended_by(trigger: Option<&str>) -> Self {
         match trigger {
             Some(trigger) if trigger.contains(PAGES_REGISTERED) => Self::Start,
+            Some(trigger) if trigger.contains(PROGRAM_PREPARED) => Self::Prepare,
             Some(trigger) if trigger.contains(REALM_BUILT) => Self::Realm,
             Some(trigger) if trigger.contains(BOOT_DONE) => Self::Boot,
             Some(trigger) if trigger.contains(ENTRY_COMPILED) => Self::Compile,
             _ => Self::Run,
+        }
+    }
+
+    /// Preparation-only symbols share the existing Compile release interval.
+    fn for_layout(self) -> Self {
+        if self == Self::Prepare { Self::Compile } else { self }
+    }
+
+    /// Merge last-use observations across programs. Prepare-only stays distinct until the group
+    /// is complete; mixed observations retain the previous Prepare-as-Realm policy.
+    fn merge(self, other: Self) -> Self {
+        if self == Self::Prepare && other == Self::Prepare {
+            Self::Prepare
+        } else {
+            let layout_phase = |phase| if phase == Self::Prepare { Self::Realm } else { phase };
+            layout_phase(self).min(layout_phase(other))
         }
     }
 }
@@ -59,6 +79,8 @@ impl Phase {
 const TRIGGER: &str = "desc: Trigger:";
 /// The marker that ends the process start: faults map one page from there on.
 const PAGES_REGISTERED: &str = "quench_pages_registered";
+/// The marker that ends program preparation.
+const PROGRAM_PREPARED: &str = "quench_program_prepared";
 /// The marker that ends the realm's build.
 const REALM_BUILT: &str = "quench_realm_built";
 /// The marker that ends boot.
@@ -72,7 +94,7 @@ const COMPILE_TEXT_END: &str = "quench_compile_text_end";
 /// The function the order places after the boot region.
 const BOOT_TEXT_END: &str = "quench_boot_text_end";
 /// Phase-end and trigger markers placed explicitly rather than bucketed by callgrind hits.
-const PHASE_MARKERS: [&str; 7] = [
+const PHASE_MARKERS: [&str; 8] = [
     RUN_TEXT_END,
     COMPILE_TEXT_END,
     BOOT_TEXT_END,
@@ -80,6 +102,7 @@ const PHASE_MARKERS: [&str; 7] = [
     ENTRY_COMPILED,
     BOOT_DONE,
     REALM_BUILT,
+    PROGRAM_PREPARED,
 ];
 
 /// Process entry/exit CRT hooks and Rust startup wrappers collapsed under `(below main)` by callgrind.
@@ -208,13 +231,16 @@ fn collect_group(
         programs.push((latest.len(), runs));
         for (name, phase) in latest {
             let entry = lifetimes.entry(name).or_insert(phase);
-            *entry = (*entry).min(phase);
+            *entry = entry.merge(phase);
         }
     }
+    // Preparation is an earlier observed lifetime than Realm, but there is no separate region
+    // in the final layout. Fold preparation-only symbols into the existing Compile release
+    // interval after each program's maximum last use and the cross-program minimum are known.
     programs.sort_by_key(|(size, _)| *size);
     let mut map: HashMap<String, Placement> = lifetimes
         .into_iter()
-        .map(|(n, lt)| (n.clone(), Placement { lifetime: lt, starts: starts.contains(&n), parts: Vec::new() }))
+        .map(|(n, lt)| (n.clone(), Placement { lifetime: lt.for_layout(), starts: starts.contains(&n), parts: Vec::new() }))
         .collect();
     let mut rank = rank_offset;
     for run in programs.iter().flat_map(|(_, runs)| runs) {
@@ -342,6 +368,9 @@ fn partition<'a>(order: &[&'a str], placements: &'a HashMap<String, Placement>) 
         out.extend(region_bucket(order, placements, &prior, phase));
         out.push(boundary);
         out.push(trigger);
+        if phase == Phase::Run {
+            out.push(PROGRAM_PREPARED);
+        }
     }
     out.extend(region_bucket(order, placements, &prior, Phase::Realm));
     out

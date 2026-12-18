@@ -165,9 +165,9 @@ mod tests {
     /// Code at 0x100, a read-only table at 0x200 and a relocated pointer table at 0x210.
     fn inputs() -> Vec<Input<'static>> {
         vec![
-            Input { start: 0x100, size: 0x20, name: ".text.hot" },
-            Input { start: 0x200, size: 8, name: ".rodata..Lanon.1.0" },
-            Input { start: 0x210, size: 8, name: ".data.rel.ro..Lanon.2.0" },
+            Input { start: 0x100, size: 0x20, name: ".text.hot", early_owner: None },
+            Input { start: 0x200, size: 8, name: ".rodata..Lanon.1.0", early_owner: None },
+            Input { start: 0x210, size: 8, name: ".data.rel.ro..Lanon.2.0", early_owner: None },
         ]
     }
 

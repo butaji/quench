@@ -14,9 +14,10 @@ page in access order. The PC identifies the first instruction to access
 the page, not the cause of a native page fault. Stripped symbols, gaps
 and instructions outside the image are reported as ?. Requires GNU nm.
 --startup PROGRAM [ARGS...] uses those same runs to partition the trace
-at the first execution of each recognized Quench symbol. Counts include
-the opening instruction and exclude the next marker. Missing or inlined
-markers produce no boundary. Instructions include external libraries.
+at all recognized Quench symbols. The quench_program_prepared() marker
+identifies the ProgramPrepared boundary; if absent, a warning is emitted
+and other valid traces continue. Counts include the opening instruction
+and exclude the next marker. Instructions include external libraries.
 First pages count only the image, grouped by native exit permissions.
 --startup-footprint uses the same boundaries but tracks every access.
 Groups name the exact set of intervals sharing a byte, line or page.
@@ -47,9 +48,8 @@ to the containing image symbol. Symbols are attributed per exact case set.
 --startup-symbols attributes each traced image byte to its containing image
 symbol and exact set of startup phases. Sum rows containing a phase for its
 distinct byte footprint. Instruction bytes outside symbols are reported as ?.
---release-trace samples Linux x86-64 VmRSS/HWM and anonymous/file/shmem RSS
-for brk, madvise, mremap and munmap syscall entry/exit. It uses ptrace on
-the owned child (leader thread only); guest stdout is sent to stderr.
+--release-trace samples release syscalls; --output-boundaries adds write/exit_group.
+--release-maps samples /proc/PID/smaps at child brk entry for RSS reconciliation.
 --window-owners attributes traced pages and modeled windows to the executing
 instruction symbol, not the accessed target. Exclusive pages have one resolved
 name; unknowns share ?. Modeled coverage does not predict reclaimed RSS.
@@ -459,9 +459,9 @@ def startup_trace(launcher, peak, binary, argv, report):
 
 
 def main(argv):
-    if argv[:1] == ["--release-trace"]:
-        from lib.release_trace import release_trace
-        raise SystemExit(release_trace(argv[1:]))
+    if argv[:1] in (["--release-trace"], ["--release-maps"]):
+        from lib.release_trace import release_trace_cli
+        raise SystemExit(release_trace_cli(argv[1:], argv[0] == "--release-maps"))
     footprint = argv[:1] == ["--shared-footprint"]
     symbols = argv[:1] == ["--shared-symbols"]
     shared = footprint or symbols or argv[:1] == ["--shared-pages"]
