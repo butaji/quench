@@ -42,16 +42,11 @@ fn read(stack: &[Boxed], base: usize, op: Opnd) -> Boxed {
 }
 
 /// Completes the frame whose arguments and captures are on top of the stack, from `start`: nil for
-/// its locals, then the function's constants (the pool starts at `konst`). Two copies, and the
-/// frame's slots are all written before any collection can see them.
+/// its locals, then the function's constants (the pool starts at `konst`). The frame's slots are
+/// all written before any collection can see them.
 pub fn frame_up(st: &mut State, code: &Code, start: usize) {
-    let have = st.stack.len() - start;
-    let konst = usize::from(code.konst);
-    if st.nils.len() < konst {
-        let nil = st.nil();
-        st.nils.resize(konst, nil);
-    }
-    st.stack.extend_from_slice(&st.nils[have..konst]);
+    let nil = st.nil();
+    st.stack.resize(start + usize::from(code.konst), nil);
     st.stack.extend_from_slice(&code.consts);
 }
 
@@ -70,10 +65,11 @@ pub fn run(prog: &Program, st: &mut State, func: u32, base: usize) -> Step {
 }
 
 fn exec<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, mark: usize) -> Step {
+    let counting = counters::on();
     loop {
         let ins = cur.code.ins[cur.pc];
         cur.pc += 1;
-        if counters::on() { counters::note(&mut st.counts, cur.code, ins) }
+        if counting { counters::note(&mut st.counts, cur.code, ins) }
         let base = cur.base;
         match ins {
             Ins::Mov { dst, src } => st.stack[base + usize::from(dst)] = read(&st.stack, base, src),
