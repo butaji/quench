@@ -54,7 +54,7 @@ pub fn eval(m: &mut Machine, expr: T) -> Result<T, Fault> {
     let mut stack = Vec::new();
     let mut control = Control::Eval(expr, m.store.nil);
     loop {
-        if m.store.collect_due() {
+        if m.store.collect_due(&m.cells) {
             let roots = gc_roots(m, &control, &stack);
             m.store.collect(&roots, &mut m.heap, &mut m.cells);
         }

@@ -135,8 +135,8 @@ pub struct Store {
     freed: Vec<bool>,
     /// The overlay nodes in use: `nodes.len() - free.len()`, and the count the index holds.
     live: usize,
-    /// The live count at which the next collection is due.
-    gc_due_at: usize,
+    /// The nodes and cells in use at which the next collection is due (`term::gc`).
+    gc_at: usize,
     /// The names interned after the base's, in symbol order after them.
     owned: Vec<Box<str>>,
     /// The name index, built on the first lookup by name over every name then present.
@@ -161,7 +161,7 @@ impl Store {
             free: Vec::new(),
             freed: Vec::new(),
             live: 0,
-            gc_due_at: 0,
+            gc_at: gc::GC_MIN_LIVE,
             owned: Vec::new(),
             syms: OnceCell::new(),
             nil: T(0),
@@ -182,7 +182,7 @@ impl Store {
             free: Vec::new(),
             freed: Vec::new(),
             live: 0,
-            gc_due_at: 0,
+            gc_at: gc::GC_MIN_LIVE,
             owned: Vec::new(),
             syms: OnceCell::from(names::NameIndex::from_slots(name_slots, used)),
             nil,
