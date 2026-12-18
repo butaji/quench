@@ -68,12 +68,14 @@ for_primitives!(natives);
 /// The builders of the VM that registered the primitives last on this thread.
 struct Builders {
     slots: Vec<Option<Builder>>,
+    /// Builders whose prototypes were taken: their buffers start the next prototypes.
+    spare: Vec<Builder>,
     /// Index in `vm.registry` of the root table: handle → table of the values it keeps alive.
     roots: usize,
 }
 
 thread_local! {
-    static BUILDERS: RefCell<Builders> = const { RefCell::new(Builders { slots: Vec::new(), roots: 0 }) };
+    static BUILDERS: RefCell<Builders> = const { RefCell::new(Builders { slots: Vec::new(), spare: Vec::new(), roots: 0 }) };
 }
 
 /// Starts the primitives' state on `vm` and registers their natives as globals.
@@ -81,7 +83,7 @@ pub fn register(vm: &mut Vm) {
     let roots = vm.table();
     vm.registry.push(roots);
     let roots = vm.registry.len() - 1;
-    BUILDERS.with_borrow_mut(|b| *b = Builders { slots: Vec::new(), roots });
+    BUILDERS.with_borrow_mut(|b| *b = Builders { slots: Vec::new(), spare: Vec::new(), roots });
     for &(name, f) in PRIMITIVES {
         vm.register_native(name, f);
     }
@@ -147,7 +149,8 @@ pub fn proto_new(vm: &mut Vm, a: &[Value]) -> Result1 {
     let vararg = arg(a, 2).truthy();
     let source = text(vm, a, 3).into_owned();
     let (h, roots) = BUILDERS.with_borrow_mut(|b| {
-        let mut builder = Builder::new(&name, params, vararg);
+        let mut builder = b.spare.pop().unwrap_or_default();
+        builder.start(&name, params, vararg);
         builder.proto.source = source;
         b.slots.push(Some(builder));
         (b.slots.len() - 1, b.roots)
@@ -250,8 +253,13 @@ fn take(vm: &mut Vm, h: usize) -> Result<(Proto, Value), Value> {
     let row = roots_of(vm, h);
     let roots = vm.registry[BUILDERS.with_borrow(|b| b.roots)];
     vm.set(roots, Value::int(h as i64), Value::NIL)?;
-    let b = BUILDERS.with_borrow_mut(|b| b.slots[h].take().expect("a live handle"));
-    Ok((b.finish(), row))
+    let p = BUILDERS.with_borrow_mut(|b| {
+        let mut builder = b.slots[h].take().expect("a live handle");
+        let p = builder.finish();
+        b.spare.push(builder);
+        p
+    });
+    Ok((p, row))
 }
 
 /// Takes a finished prototype out of QuenchCode's hands, for Rust (the image, the fixpoint).
