@@ -50,6 +50,16 @@
 (define lookup (fn (key alist default)
   (let ((pair (assoc key alist))) (if (nil? pair) default (item pair 1)))))
 
+;; The bindings of a host environment as ((name value) ...), newest first. A host environment is
+;; nil or a frame (parent name value name value ...), the last binding of a frame innermost
+;; (eval/env.rs).
+(define env-pairs (fn (env)
+  (if (nil? env) ()
+    (concat (env-frame-pairs (rest env) ()) (env-pairs (first env))))))
+(define env-frame-pairs (fn (binds acc)
+  (if (nil? binds) acc
+    (env-frame-pairs (rest (rest binds)) (cons (list (first binds) (item binds 1)) acc)))))
+
 (define check (fn (label actual expected)
   (unless (eq actual expected)
     (fail! (list 'check-failed label 'got actual 'expected expected)))))

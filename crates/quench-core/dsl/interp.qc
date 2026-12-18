@@ -86,7 +86,7 @@
 ; A closure from eval.rs (host code): evaluate its body with the arguments bound.
 (define apply-rust (fn (f args)
   (if (arity-ok? (item f 1) args)
-    (eval (env-wrap (bind-params (item f 1) args (item f 3)) (item f 2)))
+    (eval (env-wrap (bind-params (item f 1) args (env-pairs (item f 3))) (item f 2)))
     (fail! (list 'arity f)))))
 
 ; An interpreted closure: evaluate its body in its environment extended by the arguments.

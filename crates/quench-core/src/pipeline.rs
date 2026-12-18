@@ -177,6 +177,7 @@ pub fn fault_message(m: &Machine, fault: Fault) -> String {
     match fault {
         Fault::User(t) => format!("uncaught user fault: {}", read::print(&m.store, t)),
         Fault::NotCallable(t) => format!("internal error: not callable: {}", read::print(&m.store, t)),
+        Fault::Unbound(t) => format!("internal error: unbound: {}", read::print(&m.store, t)),
         other => format!("internal error: {other:?}"),
     }
 }
