@@ -15,15 +15,35 @@ use layout_elf::Elf;
 use rank::{code_ranks, constant_ranks, hot_ranks, references, Rank};
 use std::{
     collections::{HashMap, HashSet},
-    env, fmt::Write, fs,
-    io::{self, Read},
+    env,
+    fmt::Write as FmtWrite,
+    fs::{self, OpenOptions},
+    io::{self, Read, Write as IoWrite},
+    path::{Path, PathBuf},
 };
 
 /// The build script is already an executable for the host running the linker.
 pub fn project_if_requested() {
     let mut args = env::args_os().skip(1);
-    if args.next().as_deref() != Some("--project-data".as_ref()) {
-        return;
+    match args.next().as_deref() {
+        Some(mode) if mode == "--publish-image" => {
+            let source = args.next().map(PathBuf::from).expect("publish-image source");
+            let destination = args.next().map(PathBuf::from).expect("publish-image destination");
+            let staging = args.next().map(PathBuf::from).expect("publish-image staging path");
+            if args.next().is_some() {
+                eprintln!("publish-image: unexpected extra argument");
+                std::process::exit(2);
+            }
+            match publish_image(&source, &destination, &staging) {
+                Ok(()) => std::process::exit(0),
+                Err(error) => {
+                    eprintln!("publish-image: {error}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Some(mode) if mode == "--project-data" => {}
+        _ => return,
     }
     let order = fs::read_to_string(args.next().expect("hot function order")).expect("read order");
     let elf = fs::read(args.next().expect("pre-linked executable")).expect("read executable");
@@ -31,6 +51,41 @@ pub fn project_if_requested() {
     io::stdin().read_to_string(&mut map).expect("read LLD map");
     print!("{}", project(&map, &order, &elf).expect("project constant layout"));
     std::process::exit(0);
+}
+
+/// Publishes one linked executable with bounded writes, preserving its exact bytes and mode.
+/// Large sequential writes can create large page-cache folios and raise startup RSS on this host.
+/// `staging` must be unique and share a directory with `destination`, so rename is atomic.
+pub fn publish_image(source: &Path, destination: &Path, staging: &Path) -> io::Result<()> {
+    if source == destination || source == staging || destination == staging
+        || destination.parent() != staging.parent()
+    {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid publication paths"));
+    }
+    let mut input = fs::File::open(source)?;
+    let metadata = input.metadata()?;
+    if !metadata.is_file() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "source is not a regular file"));
+    }
+    let permissions = metadata.permissions();
+    let mut output = OpenOptions::new().write(true).create_new(true).open(staging)?;
+    let mut buffer = [0u8; FAULT_AROUND_BYTES as usize];
+    let mut copied = 0u64;
+    loop {
+        let count = input.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        output.write_all(&buffer[..count])?;
+        copied += count as u64;
+    }
+    if copied != metadata.len() {
+        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "source changed during publication"));
+    }
+    output.flush()?;
+    output.set_permissions(permissions)?;
+    drop(output);
+    fs::rename(staging, destination)
 }
 
 /// An input section of the output: its address range and its exact name.
@@ -350,6 +405,9 @@ fn push_region(
     push_clauses(out, small_buckets);
     if region == Region::Constant && !large_buckets.is_empty() {
         write!(out, "{MERGED_CONSTANTS} ").expect("write to string");
+    }
+    if region == Region::Constant {
+        out.push_str("*(.quench.bootstrap_constants_end) ");
     }
     push_clauses(out, large_buckets);
     writeln!(out, "*({section} {section}.*) }}").expect("write to string");
