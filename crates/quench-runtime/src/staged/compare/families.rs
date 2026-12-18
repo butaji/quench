@@ -25,11 +25,11 @@ fn vm_general_decision<S: NumericStage, F: ArithFrame<S>>(
     None
 }
 
-/// The VM's decision where the staged instance gave none: the cold arm of every comparison row,
-/// out of line so the row's hit path keeps its frame in registers.
+/// The VM's decision where the staged instance gave none. In line, as `vm_word` is: only the frame's
+/// decision over the operands' values runs out of line (`ArithFrame::general_decision`). A call that
+/// took the frame made every comparison row build its whole frame on the stack at entry, hit or not.
 #[cfg(not(stencil_build))]
-#[cold]
-#[inline(never)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn vm_general_decision<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
