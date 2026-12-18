@@ -55,6 +55,7 @@ const fn kind(ins: Ins) -> usize {
     match ins {
         Ins::Mov { .. } => 0,
         Ins::Add(_) | Ins::Sub(_) | Ins::Mul(_) | Ins::Lt(_) | Ins::Le(_) | Ins::Eq(_) => 1,
+        Ins::Load(_) | Ins::Item(_) | Ins::Store(_) | Ins::ListP(_) | Ins::IntP(_) | Ins::FnP(_) | Ins::Len(_) | Ins::FnArity(_) => 2,
         Ins::Heap1 { .. } | Ins::Heap2 { .. } | Ins::Heap3 { .. } => 2,
         Ins::Row { .. } => 3,
         Ins::Call { .. } => 4,
@@ -83,7 +84,7 @@ pub fn note(counts: &mut Counters, func: u32, code: &Code, ins: Ins) {
     if let Ins::Row { row, .. } = ins {
         *counts.rows.entry(code.rows[usize::from(row)].0.0).or_default() += 1;
     }
-    if let Ins::Heap1 { row, .. } | Ins::Heap2 { row, .. } | Ins::Heap3 { row, .. } = ins {
+    if let Some((row, _, _)) = ins.heap_call() {
         counts.heap_rows[row as usize] += 1;
     }
 }

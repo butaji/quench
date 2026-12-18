@@ -5,7 +5,7 @@
 
 use rustc_hash::FxHashMap;
 
-use super::{BinArgs, CONST_BIT, Code, Ins, Konst, Opnd, Reg};
+use super::{BinArgs, CONST_BIT, Code, Ins, Konst, Opnd, Reg, heap_op};
 use crate::heap::Heap;
 use crate::kernel::{self, WordFn};
 use crate::repr::word::Boxed;
@@ -85,6 +85,10 @@ fn in_frame(op: &mut Opnd, konst: Reg) {
 /// `in_frame` for each operand of an instruction.
 fn in_frame_ins(ins: &mut Ins, konst: Reg) {
     let f = |o: &mut Opnd| in_frame(o, konst);
+    if let Some(args) = ins.heap_args_mut() {
+        args.iter_mut().for_each(f);
+        return;
+    }
     if let Some(args) = ins.bin_args_mut() {
         f(&mut args.a);
         f(&mut args.b);
@@ -97,19 +101,9 @@ fn in_frame_ins(ins: &mut Ins, konst: Reg) {
             f(a);
             f(b);
         }
-        Ins::Heap1 { a, .. } => f(a),
-        Ins::Heap2 { a, b, .. } => {
-            f(a);
-            f(b);
-        }
-        Ins::Heap3 { a, b, c, .. } => {
-            f(a);
-            f(b);
-            f(c);
-        }
         Ins::CallValue { callee, .. } | Ins::TailValue { callee, .. } => f(callee),
         Ins::Row { .. } | Ins::Call { .. } | Ins::Tail { .. } | Ins::Closure { .. } | Ins::Jump { .. } => {}
-        Ins::Add(_) | Ins::Sub(_) | Ins::Mul(_) | Ins::Lt(_) | Ins::Le(_) | Ins::Eq(_) => unreachable!("binary operands are handled above"),
+        _ => unreachable!("the operands of the binary and heap instructions are handled above"),
     }
 }
 
@@ -469,12 +463,7 @@ impl Emitter<'_> {
 
     fn row_app(&mut self, s: Sym, ops: &[Opnd], dst: Reg) -> Res {
         if let Some(row) = heap_row_of(self.store.name(s), ops.len()) {
-            let ins = match *ops {
-                [a] => Ins::Heap1 { row, dst, a },
-                [a, b] => Ins::Heap2 { row, dst, a, b },
-                [a, b, c] => Ins::Heap3 { row, dst, a, b, c },
-                _ => return Err("heap row arity".into()),
-            };
+            let ins = heap_op(row, dst, ops).ok_or("heap row arity")?;
             self.push(ins);
             return Ok(());
         }
