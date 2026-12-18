@@ -33,11 +33,27 @@ pub fn single_valued(forms: &[Tree], prims: &HashMap<String, String>) -> HashSet
 
 fn one(e: &Tree, single: &HashSet<String>, prims: &HashMap<String, String>) -> bool {
     let Tree::List(items) = e else { return true };
-    let ok = match items.split_first() {
-        Some((Tree::Sym(h), _)) if h == "quote" => return true,
-        Some((Tree::Sym(h), args)) if h == "return" => args.len() == 1,
-        Some((Tree::Sym(h), _)) => QUIET.contains(&h.as_str()) || prims.contains_key(h) || single.contains(h),
-        _ => false,
-    };
-    ok && items.iter().all(|i| one(i, single, prims))
+    let all = |es: &[Tree]| es.iter().all(|x| one(x, single, prims));
+    // The parts of a binding form that are expressions (names, parameters and clauses are not).
+    let lists = |es: &[Tree], from: usize| es.iter().all(|x| matches!(x, Tree::List(p) if p.get(from..).is_none_or(all)));
+    let Some((Tree::Sym(h), args)) = items.split_first() else { return false };
+    match (h.as_str(), args) {
+        ("quote", _) => true,
+        ("return", _) => args.len() == 1 && all(args),
+        ("let", [Tree::List(bs), body @ ..]) => lists(bs, 1) && all(body),
+        ("cond", clauses) => lists(clauses, 0),
+        ("fn", [_, body @ ..]) | ("for" | "forin", [_, body @ ..]) => all(body) && header(args, single, prims),
+        ("define", [Tree::List(_), body @ ..]) => all(body),
+        ("let-values", [Tree::List(b), body @ ..]) => b.get(1).is_none_or(|x| one(x, single, prims)) && all(body),
+        ("set-values!", [_, x]) => one(x, single, prims),
+        _ => (QUIET.contains(&h.as_str()) || prims.contains_key(h) || single.contains(h)) && all(args),
+    }
+}
+
+/// A `for`/`forin` header's expressions (a `fn`'s parameters have none).
+fn header(args: &[Tree], single: &HashSet<String>, prims: &HashMap<String, String>) -> bool {
+    match args.first() {
+        Some(Tree::List(h)) => h.iter().skip(1).all(|x| one(x, single, prims)),
+        _ => true,
+    }
 }
