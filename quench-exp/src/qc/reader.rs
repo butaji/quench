@@ -1,12 +1,15 @@
 //! The QuenchCode reader: source bytes to s-expression `Tree`s. Startup-critical, so Rust.
 //!
 //! Atoms: integers (`-12`, `0x1F`), floats (`1.5`, `2e3`), strings with escapes, symbols, `#t`,
-//! `#f` and `nil`. `'x` reads as `(quote x)`; `;` starts a comment to the end of the line.
+//! `#f` and `nil`. `'x` reads as `(quote x)`, `` `x `` as `(quasiquote x)`, `,x` as `(unquote x)`
+//! and `,@x` as `(unquote-splicing x)`; `;` starts a comment to the end of the line.
 
 use crate::tree::Tree;
 
 /// Bytes that end an atom.
-const DELIMITERS: &[u8] = b"()';\"";
+const DELIMITERS: &[u8] = b"()';\"`,";
+/// The prefixes that wrap the next form, longest first: their text and the form's head.
+const PREFIXES: &[(&[u8], &str)] = &[(b"'", "quote"), (b"`", "quasiquote"), (b",@", "unquote-splicing"), (b",", "unquote")];
 const HEX_PREFIX: &[u8] = b"0x";
 
 pub struct Reader<'s> {
@@ -60,12 +63,14 @@ impl Reader<'_> {
                 self.list()
             }
             Some(b')') => Err(self.error("unexpected ')'")),
-            Some(b'\'') => {
-                self.pos += 1;
+            Some(b'\'' | b'`' | b',') => {
+                let rest = &self.src[self.pos..];
+                let &(text, head) = PREFIXES.iter().find(|(p, _)| rest.starts_with(p)).ok_or_else(|| self.error("unknown prefix"))?;
+                self.pos += text.len();
                 if !self.skip_blank() {
-                    return Err(self.error("nothing after '"));
+                    return Err(self.error("nothing after a quote prefix"));
                 }
-                Ok(Tree::List(vec![Tree::Sym("quote".into()), self.form()?]))
+                Ok(Tree::List(vec![Tree::Sym(head.into()), self.form()?]))
             }
             Some(b'"') => {
                 self.pos += 1;

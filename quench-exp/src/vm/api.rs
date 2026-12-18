@@ -32,6 +32,11 @@ impl Vm {
 
     /// Calls `f` with `args`: its results, or the error value.
     pub fn call(&mut self, f: Value, args: &[Value]) -> Result<Vec<Value>, Value> {
+        self.call_with(f, args, <[Value]>::to_vec)
+    }
+
+    /// Calls `f` and hands its results, read in place on the stack, to `take`.
+    pub fn call_with<T>(&mut self, f: Value, args: &[Value], take: impl FnOnce(&[Value]) -> T) -> Result<T, Value> {
         let func = self.scratch();
         // SAFETY: the free area is above every live frame; the write is checked against the end.
         unsafe {
@@ -41,11 +46,8 @@ impl Vm {
             *func = f;
             std::ptr::copy_nonoverlapping(args.as_ptr(), func.add(1), args.len());
             self.note_written(func.add(args.len() + 1));
-            let caller = self.ci;
-            self.enter_rust_frame()?;
-            let n = self.call_slot(func, args.len());
-            self.ci = caller;
-            Ok(std::slice::from_raw_parts(func, n?).to_vec())
+            let n = self.call_at(self.index_of(func), args.len())?;
+            Ok(take(std::slice::from_raw_parts(func, n)))
         }
     }
 
@@ -205,6 +207,12 @@ impl Vm {
         }
         vals.len()
     }
+    /// A native's arguments in place. They stay put for the native's whole run: a call it makes
+    /// lays its frames above them.
+    pub fn args(&self, a: Args) -> &[Value] {
+        // SAFETY: `a` names live stack slots inside the reservation.
+        unsafe { std::slice::from_raw_parts(self.slot(a.base), a.n) }
+    }
     /// Returns the native's own arguments from the `from`-th (0-based) on, moved in place.
     pub fn ret_args(&mut self, a: Args, from: usize) -> usize {
         let n = a.n.saturating_sub(from);
@@ -212,10 +220,21 @@ impl Vm {
         unsafe { std::ptr::copy(self.slot(a.base + from), self.slot(a.base - 1), n) };
         n
     }
+    /// Returns `true` and the `n` results a `call_at` of the native's first argument left in place.
+    pub fn ret_flagged(&mut self, a: Args, n: usize) -> usize {
+        // SAFETY: the slot below the arguments is the native's own (where its results go).
+        unsafe { *self.slot(a.base - 1) = Value::TRUE };
+        n + 1
+    }
     /// Calls the value at stack index `func` with the `nargs` values above it, in place: the result
-    /// count (results from `func`) or the error. (`pcall` runs its function this way.)
+    /// count (results from `func`) or the error. (`pcall` runs its function this way.) The callee
+    /// reads as called from Rust (`enter_rust_frame`).
     pub fn call_at(&mut self, func: usize, nargs: usize) -> Result<usize, Value> {
-        self.call_slot(self.slot(func), nargs)
+        let caller = self.ci;
+        self.enter_rust_frame()?;
+        let n = self.call_slot(self.slot(func), nargs);
+        self.ci = caller;
+        n
     }
     /// The value at stack index `i` (results of `call_at`).
     pub fn stack_get(&self, i: usize) -> Value {
@@ -302,16 +321,17 @@ impl Vm {
     pub fn write(&mut self, b: &[u8]) {
         self.write_out(b);
     }
-    /// Whether the running native was called from Rust (`call_slot`) rather than by Lua code.
+    /// Whether the running native was called from Rust (under a Rust frame) rather than by Lua.
     pub(crate) fn native_from_rust(&self) -> bool {
-        self.callee >= self.frame_top()
+        // SAFETY: the running frame is live.
+        unsafe { (*self.ci).pc.is_null() }
     }
     /// For a running native, the position prefix ("name:line: ") of the Lua function `level`
     /// levels up (`luaL_where`): level 1 is the native's caller. Natives push no frame, so that is
-    /// the running frame. Level 0 (the native itself) has no position.
+    /// the running frame (a Rust frame, without position, when Rust called it). Level 0 (the
+    /// native itself) has no position.
     pub fn where_at(&self, level: usize) -> String {
-        // A native called by Rust (a `pcall`'d one) has a native at level 1: no position.
-        match level.checked_sub(1 + usize::from(self.native_from_rust())) {
+        match level.checked_sub(1) {
             Some(l) => self.position(l),
             None => String::new(),
         }

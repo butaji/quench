@@ -5,6 +5,7 @@ use super::Heap;
 use super::func::{BigInt, Func, UpVal};
 use super::str::Str;
 use super::table::Table;
+use crate::vm::depend::Dep;
 use crate::value::{TAG_BIGINT, TAG_FUNC, TAG_STR, TAG_TABLE, Value};
 
 /// The gray objects: marked, their references not yet traced.
@@ -66,6 +67,13 @@ impl Marker {
         for &(k, v) in &t.hash.ents {
             self.value(k);
             self.value(v);
+        }
+        for &d in &t.watchers {
+            if let Dep::Rebind { target, key, generic } = d {
+                self.value(Value::ptr(TAG_TABLE, target));
+                self.value(Value::ptr(TAG_STR, key));
+                self.value(generic);
+            }
         }
     }
 }

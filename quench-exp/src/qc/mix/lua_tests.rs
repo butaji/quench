@@ -64,7 +64,7 @@ fn tests_lua() -> (Vec<String>, Vec<String>) {
         let want = std::fs::read_to_string(format!("{dir}/{name}.expected")).unwrap_or_default();
         let src = std::fs::read(format!("{dir}/{name}.lua")).unwrap();
         let mut vm = lua_vm(b"1");
-        match first_projection(&mut vm, &src, &name) {
+        match first_projection(&mut vm, &src, &format!("{name}.lua")) {
             Ok((_, got)) if got == want => pass.push(name),
             Ok((_, got)) => fail.push(format!("{name}: got {got:?}")),
             Err(e) => fail.push(format!("{name}: {}", e.lines().next().unwrap_or(""))),

@@ -1,0 +1,193 @@
+//! Table prims: string keys through an inline-cache site, integer keys through the array part,
+//! constructors and `#`, and their runtime fallbacks.
+
+use crate::heap::shape::NO_SLOT;
+use crate::heap::str::Str;
+use crate::heap::table::Table;
+use crate::proto::slot;
+use crate::value::{TAG_STR, TAG_TABLE, Value};
+use crate::vm::site::{DICT_ENTRY, Site};
+use crate::vm::{Name, Vm};
+
+/// The cached answer of `t.k` at site `s` (see `site.rs`), if the cache holds it.
+#[inline(always)]
+pub(crate) fn field_get(t: Value, s: *const Site) -> Option<Value> {
+    if !t.is(TAG_TABLE) {
+        return None;
+    }
+    // SAFETY: a table value references a live table; a filled site's slots are slots of its shapes.
+    unsafe {
+        let tp = t.as_ptr::<Table>();
+        if (*tp).shape != (*s).shape {
+            return dict_entry(&*tp, s).map(|e| *e);
+        }
+        let slot = (*s).slot;
+        if slot != NO_SLOT {
+            let v = *(*tp).slots.as_ptr().add(slot as usize);
+            if !v.is_nil() {
+                return Some(v);
+            }
+        }
+        let m = (*tp).meta;
+        if m.is_null() {
+            return Some(Value::NIL);
+        }
+        let hit = (*m).shape == (*s).mshape && (*s).valid && *(*m).slots.as_ptr().add((*s).mslot as usize) == (*s).holder;
+        hit.then(|| (*s).value)
+    }
+}
+
+/// The dictionary entry's value slot site `s` caches for table `t`, while it still holds the key
+/// with a non-nil value.
+#[inline(always)]
+fn dict_entry(t: &Table, s: *const Site) -> Option<*mut Value> {
+    // SAFETY: `s` is a live site; the entry index is checked against the hash part.
+    unsafe {
+        if (*s).shape != DICT_ENTRY {
+            return None;
+        }
+        let e = t.hash.ents.get((*s).slot as usize)?;
+        (e.0 == (*s).holder && !e.1.is_nil()).then(|| (&raw const e.1).cast_mut())
+    }
+}
+
+/// Stores `t.k = v` through site `s` if the cache covers it; returns whether it did.
+#[inline(always)]
+pub(crate) fn field_set(vm: &mut Vm, t: Value, s: *const Site, v: Value) -> bool {
+    if !t.is(TAG_TABLE) {
+        return false;
+    }
+    // SAFETY: as `cached_get`; a transition's slot is the next one.
+    unsafe {
+        let tp = &mut *t.as_ptr::<Table>();
+        if tp.watched {
+            return false;
+        }
+        if tp.shape != (*s).shape {
+            return match dict_entry(tp, s) {
+                Some(e) if !v.is_nil() => {
+                    *e = v;
+                    true
+                }
+                _ => false,
+            };
+        }
+        let meta_ok = tp.meta.is_null() || (*tp.meta).shape == (*s).mshape;
+        if (*s).next.is_null() {
+            let slot = tp.slots.as_mut_ptr().add((*s).slot as usize);
+            if !meta_ok && (*slot).is_nil() {
+                return false;
+            }
+            *slot = v;
+        } else {
+            if !meta_ok {
+                return false;
+            }
+            let cap = tp.slots.capacity();
+            tp.slots.push(v);
+            vm.heap.bytes += (tp.slots.capacity() - cap) * size_of::<Value>();
+            tp.shape = (*s).next;
+        }
+        true
+    }
+}
+
+/// The array element `t[i]`, when `t` is a table and the element a non-nil array item.
+#[inline(always)]
+pub(crate) fn index_get(t: Value, i: Value) -> Option<Value> {
+    if !(t.is(TAG_TABLE) && i.is_int()) {
+        return None;
+    }
+    // SAFETY: a table value references a live table.
+    let arr = unsafe { &(*t.as_ptr::<Table>()).arr };
+    arr.get((i.as_int() as usize).wrapping_sub(1)).copied().filter(|v| !v.is_nil())
+}
+
+/// `t[i] = v` for an integer `i` straight into a table without a metatable.
+#[inline(always)]
+pub(crate) fn index_set(vm: &mut Vm, t: Value, i: Value, v: Value) -> bool {
+    if !(t.is(TAG_TABLE) && i.is_int() && !v.is_nil()) {
+        return false;
+    }
+    // SAFETY: a table value references a live table.
+    let tp = unsafe { &mut *t.as_ptr::<Table>() };
+    if !tp.meta.is_null() {
+        return false;
+    }
+    let at = (i.as_int() as usize).wrapping_sub(1);
+    if at < tp.arr.len() {
+        // SAFETY: in bounds.
+        unsafe { *tp.arr.as_mut_ptr().add(at) = v };
+        return true;
+    }
+    vm.heap.bytes += tp.set_int(i.as_int(), v);
+    true
+}
+
+
+/// The string a string constant references.
+#[inline(always)]
+pub(crate) fn str_of(k: Value) -> *mut Str {
+    k.as_ptr::<Str>()
+}
+
+/// `#t` for a table without a metatable (its border).
+#[inline(always)]
+pub(crate) fn len_raw(v: Value) -> Option<Value> {
+    if !v.is(TAG_TABLE) {
+        return None;
+    }
+    // SAFETY: a table value references a live table.
+    let tp = unsafe { &*v.as_ptr::<Table>() };
+    tp.meta.is_null().then(|| Value::int(tp.len() as i64))
+}
+
+impl Vm {
+    #[inline(always)]
+    pub(crate) fn globals_value(&self) -> Value {
+        Value::ptr(TAG_TABLE, self.globals)
+    }
+
+    /// A new table with room for `narr` array items and `nrec` fields.
+    pub(crate) fn new_table(&mut self, narr: usize, nrec: usize) -> Value {
+        self.heap.table_value(narr, nrec)
+    }
+
+    /// R[a][first+j] = R[a+j] for j in 1 ..= n (n = 0: up to `mtop`).
+    pub(crate) fn set_list(&mut self, base: *mut Value, a: usize, n: usize, first: usize) {
+        // SAFETY: `mtop` ends the values when n = 0; R[a] holds the table its constructor made.
+        unsafe {
+            let n = if n == 0 { self.mtop.offset_from(base.add(a + 1)) as usize } else { n };
+            let tp = &mut *(*base.add(a)).as_ptr::<Table>();
+            for j in 1..=n {
+                self.heap.bytes += tp.set_int((first + j) as i64, *base.add(a + j));
+            }
+        }
+    }
+
+    /// `#v` with every fallback: strings, `__len`, errors.
+    #[cold]
+    pub(crate) fn len(&mut self, v: Value) -> Result<Value, ()> {
+        if v.is(TAG_STR) {
+            // SAFETY: a string value references a live string.
+            return Ok(Value::int(i64::from(unsafe { (*v.as_ptr::<Str>()).len })));
+        }
+        let h = self.metamethod(v, Name::Len);
+        if !h.is_nil() {
+            return self.call_mm(h, &[v, v]);
+        }
+        if v.is(TAG_TABLE) {
+            // SAFETY: as above.
+            return Ok(Value::int(unsafe { (*v.as_ptr::<Table>()).len() } as i64));
+        }
+        self.err = self.error_at(&format!("attempt to get length of a {} value{}", self.type_of(v), self.varinfo(slot::OBJECT)));
+        Err(())
+    }
+
+    /// R[b] .. ... .. R[c].
+    pub(crate) fn concat_regs(&mut self, base: *mut Value, b: usize, c: usize) -> Result<Value, ()> {
+        // SAFETY: registers b..=c of the frame.
+        let vs = unsafe { std::slice::from_raw_parts(base.add(b), c + 1 - b) };
+        self.concat(vs)
+    }
+}

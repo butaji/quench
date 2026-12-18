@@ -1,0 +1,49 @@
+//! Reactive facts: the one registry of what relies on a stable fact, shared by every binding time
+//! (mix's residuals at build and load time, specialized cells at run time).
+//!
+//! A fact is a cell of a holder table (a global, a field, the table's shape or metatable). A holder
+//! with dependents is `watched`; any write to a watched holder's string keys or metatable
+//! (`Table::touch`) invalidates all its dependents and clears the list: O(dependents), and an
+//! unwatched write pays one bit test. Invalidating re-points the dependent at its generic form:
+//! - `Site`: a run-time specialized cell (an inline-cache site) reverts to the generic lookup;
+//! - `Rebind`: a residual function bound at `target.key` is replaced there by its generic version,
+//!   so callers through that binding run the generic code with no per-use check.
+
+use crate::heap::str::Str;
+use crate::heap::table::Table;
+use crate::value::{TAG_STR, TAG_TABLE, Value};
+use crate::vm::Vm;
+use crate::vm::site::Site;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Dep {
+    Site(*mut Site),
+    Rebind { target: *mut Table, key: *mut Str, generic: Value },
+}
+
+impl Dep {
+    /// Re-points the dependent at its generic form.
+    pub fn invalidate(self) {
+        match self {
+            // SAFETY: sites live as long as their (permanent) functions.
+            Dep::Site(s) => unsafe { (*s).valid = false },
+            // SAFETY: a rebind's target is kept alive by its holder (`gc`); the key exists there.
+            Dep::Rebind { target, key, generic } => unsafe { (*target).replace_str(key, generic) },
+        }
+    }
+}
+
+impl Vm {
+    /// `(depend! holder slot target key generic)`: the residual bound at `target.key` relies on
+    /// `holder.slot` (a table and a string key); a write to `holder` rebinds `target.key` to
+    /// `generic`.
+    pub fn depend(&mut self, holder: Value, target: Value, key: Value, generic: Value) -> Result<(), Value> {
+        if !(holder.is(TAG_TABLE) && target.is(TAG_TABLE) && key.is(TAG_STR)) {
+            return Err(self.error_msg("depend!: expected holder table, target table and string key"));
+        }
+        let dep = Dep::Rebind { target: target.as_ptr(), key: key.as_ptr(), generic };
+        // SAFETY: a table value references a live table.
+        unsafe { (*holder.as_ptr::<Table>()).watch(dep) };
+        Ok(())
+    }
+}
