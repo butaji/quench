@@ -2,6 +2,8 @@
 //! where its words do not decide it.
 
 use super::super::{AllocKind, CallKind, Float64, Int32, NumericUpdate, callout};
+use super::arithmetic::{EXACT_OVERFLOW, NOT_INT32, float_input, packed_exact_int};
+use super::operands::float_word;
 use super::*;
 
 /// The int32 operation that leaves at an overflow and at a negative zero.
@@ -15,19 +17,23 @@ pub(super) fn unary<S: NumericStage, F: ArithFrame<S>>(
     frame: &mut F,
     op: UnaryOperation,
 ) -> Step<S::Word, F::Control> {
+    if op.mode == ArithmeticMode::Exact && op.operation == NumberUnary::Negate {
+        return exact_unary(stage, frame, op);
+    }
     let UnaryOperation {
         destination,
         source,
         operation,
         domain,
+        mode: _,
     } = op;
     let miss = frame.miss();
     match domain {
         Domain::Float64 => {
-            let Some(value) = frame.number_operand(stage, source, miss).map(Float64::word) else {
+            let Some(value) = float_word(stage, frame, source, miss).map(Float64::word) else {
                 return Step::Unresolved;
             };
-            float_unary(stage, frame, destination, value, operation)
+            float_unary(stage, frame, destination, value, operation, ArithmeticMode::Canonical)
         }
         Domain::Int32 => {
             // A Number operand past the int32 domain (a double, `-0`, `i32::MIN`'s negation) takes the
@@ -40,6 +46,115 @@ pub(super) fn unary<S: NumericStage, F: ArithFrame<S>>(
     }
 }
 
+/// Exact (Lua) negation in `Domain::Int32` (interpreter/fast-lane) or `Domain::Float64` (`b-jit`):
+/// `-0` stays `Int32(0)`, overflowing `i32::MIN` falls back to `general_unary` (`Int64`), and floats preserve `Float64` via `box_float`.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn exact_unary<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    op: UnaryOperation,
+) -> Step<S::Word, F::Control> {
+    let miss = frame.miss();
+    if op.domain == Domain::Int32 {
+        let Some(value) = frame.int_operand(stage, op.source, miss).map(Int32::word) else {
+            return if frame.tagged_number_fact().is_some() {
+                exact_float_domain_negate(stage, frame, op, miss)
+            } else {
+                Step::Unresolved
+            };
+        };
+        let zero = stage.i32_constant(0);
+        return match int_arithmetic_result(
+            stage,
+            frame,
+            op.destination,
+            zero,
+            value,
+            NumberArithmetic::Subtract,
+            (Overflow::Exit, NegativeZero::Ignore),
+            miss,
+        ) {
+            Step::Unresolved if frame.tagged_number_fact().is_some() => general_unary(
+                stage,
+                frame,
+                unary_operator(op.operation, op.mode),
+                (op.destination, op.source),
+            ),
+            step => step,
+        };
+    }
+    exact_float_domain_negate(stage, frame, op, miss)
+}
+
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn exact_float_domain_negate<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    op: UnaryOperation,
+    miss: S::Miss,
+) -> Step<S::Word, F::Control> {
+    let Some(fact) = frame.tagged_number_fact() else {
+        if !float_input::<S, F>(frame, op.source) {
+            return Step::Unresolved;
+        }
+        return match float_word(stage, frame, op.source, miss).map(Float64::word) {
+            Some(value) => float_unary(stage, frame, op.destination, value, op.operation, ArithmeticMode::Exact),
+            None => Step::Unresolved,
+        };
+    };
+    let word = match fast_int(stage, frame, op.source) {
+        Some((int_word, test)) => exact_tagged_int_negate(stage, frame, op.source, (int_word, test), miss),
+        None => exact_float_negate_word(stage, frame, op.source, miss),
+    };
+    match word {
+        Some(word) => {
+            frame.write(stage, op.destination, word, fact);
+            Step::Value(word)
+        }
+        None => general_unary(
+            stage,
+            frame,
+            unary_operator(op.operation, op.mode),
+            (op.destination, op.source),
+        ),
+    }
+}
+
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn exact_tagged_int_negate<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    source: Operand,
+    (int_word, test): (S::Word, Option<S::Cond>),
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let zero = stage.i32_constant(0);
+    let packed = packed_exact_int(stage, NumberArithmetic::Subtract, (zero, int_word), [None, test]);
+    let fits = stage.ne_imm(packed, EXACT_OVERFLOW);
+    stage.guard(fits, miss)?;
+    let boxes = frame.boxes_ints();
+    let was_int = stage.ne_imm(packed, NOT_INT32);
+    stage.choose_leaving(
+        was_int,
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
+        |stage| Some(super::frame::box_int_word(stage, boxes, packed)),
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
+        |stage| exact_float_negate_word(stage, frame, source, miss),
+    )
+}
+
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn exact_float_negate_word<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    source: Operand,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let value = float_word(stage, frame, source, miss)?.word();
+    let result = stage.float_negate(value);
+    Some(stage.box_float(Float64::of_row(result)))
+}
+
 /// `operation` of the binary64 `value`, defining `destination` with the result.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 fn float_unary<S: NumericStage, F: ArithFrame<S>>(
@@ -48,11 +163,22 @@ fn float_unary<S: NumericStage, F: ArithFrame<S>>(
     destination: Register,
     value: S::Word,
     operation: NumberUnary,
+    mode: ArithmeticMode,
 ) -> Step<S::Word, F::Control> {
     let result = match operation {
         NumberUnary::Plus => value,
         NumberUnary::Negate => stage.float_negate(value),
     };
+    if mode == ArithmeticMode::Exact {
+        if let Some(fact) = frame.tagged_number_fact() {
+            let word = stage.box_float(Float64::of_row(result));
+            frame.write(stage, destination, word, fact);
+            return Step::Value(word);
+        }
+        let word = frame.float_result(result);
+        frame.write(stage, destination, word, frame.number_fact());
+        return Step::Value(word);
+    }
     define_number(stage, frame, destination, result)
 }
 
@@ -107,11 +233,18 @@ fn float_or_general_unary<S: NumericStage, F: ArithFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     let miss = frame.miss();
     match frame.number_operand(stage, source, miss).map(Float64::word) {
-        Some(value) => float_unary(stage, frame, destination, value, operation),
+        Some(value) => float_unary(
+            stage,
+            frame,
+            destination,
+            value,
+            operation,
+            ArithmeticMode::Canonical,
+        ),
         None => general_unary(
             stage,
             frame,
-            unary_operator(operation),
+            unary_operator(operation, ArithmeticMode::Canonical),
             (destination, source),
         ),
     }
@@ -119,17 +252,20 @@ fn float_or_general_unary<S: NumericStage, F: ArithFrame<S>>(
 
 /// The oxc unary operator `operation` names, which the VM's `unary` takes (`Frame::general_unary`).
 #[cfg(not(stencil_build))]
-fn unary_operator(operation: NumberUnary) -> u32 {
-    match operation {
-        NumberUnary::Plus => crate::vm::operations::unary_operator::UnaryPlus,
-        NumberUnary::Negate => crate::vm::operations::unary_operator::UnaryNegation,
+fn unary_operator(operation: NumberUnary, mode: ArithmeticMode) -> u32 {
+    match (operation, mode) {
+        (NumberUnary::Plus, _) => crate::vm::operations::unary_operator::UnaryPlus,
+        (NumberUnary::Negate, ArithmeticMode::Canonical) => {
+            crate::vm::operations::unary_operator::UnaryNegation
+        }
+        (NumberUnary::Negate, ArithmeticMode::Exact) => crate::bytecode::UNARY_OP_EXACT_NEG,
     }
 }
 
 /// The stencil build has no parser, and no stencil frame takes the VM's general operators
 /// (`NumericFrame::general_operators`), so no operator code reaches a callout there.
 #[cfg(stencil_build)]
-fn unary_operator(_operation: NumberUnary) -> u32 {
+fn unary_operator(_operation: NumberUnary, _mode: ArithmeticMode) -> u32 {
     u32::MAX
 }
 

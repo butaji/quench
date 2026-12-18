@@ -124,6 +124,7 @@ pub struct UnaryOperation {
     pub source: Operand,
     pub operation: NumberUnary,
     pub domain: Domain,
+    pub mode: ArithmeticMode,
 }
 
 /// `~source` of an int32 `source`; any other value leaves.

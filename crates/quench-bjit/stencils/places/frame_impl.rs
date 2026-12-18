@@ -48,6 +48,7 @@ impl<V: View> Frame<Concrete> for Places<V> {
     fn tagged(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
         match self.view.tagged_override(register) {
             Some(word) => word,
+            None if V::TAGGED_NUMBERS => by_place!(self, register, tagged_place_exact(&self.s)),
             None => by_place!(self, register, tagged_place(&self.s)),
         }
     }

@@ -85,6 +85,28 @@ impl LaneView {
         self.note_leave_pressure(codes)
     }
 
+    /// Prices `ops` bytecodes under `class` with the view's loop trip estimates and linked-call demand.
+    pub(crate) fn unit_for(
+        &self,
+        ops: u64,
+        class: quench_rows::cost::DependencyClass,
+    ) -> quench_rows::cost::Unit {
+        let loop_ops: u64 = self
+            .loops
+            .iter()
+            .map(|site| site.prior_body_trips().scaled(site.span()).get())
+            .fold(0, u64::saturating_add);
+        let trips = if ops == 0 {
+            quench_rows::cost::Runs::ONE
+        } else {
+            quench_rows::cost::Runs::measured(ops.saturating_add(loop_ops).div_ceil(ops))
+        };
+        let mut unit = quench_rows::cost::Unit::body(ops, class);
+        unit.trips = trips;
+        unit.linked_call = self.has_calls || self.tier().history.get().demanded;
+        unit
+    }
+
     /// The unit the body's promotion is priced as: the installed body's own, else the last body's, else the prior of a
     /// body never compiled (`LaneBodyHistory::unit`).
     pub(crate) fn body_unit(&self) -> quench_rows::cost::Unit {
@@ -92,7 +114,7 @@ impl LaneView {
             .map(|live| live.unit)
             .or_else(|| self.tier().history.get().unit)
             .unwrap_or_else(|| {
-                quench_rows::cost::Unit::body(
+                self.unit_for(
                     self.records.len() as u64,
                     quench_rows::cost::DependencyClass::Feedback,
                 )

@@ -91,6 +91,8 @@ pub const fn arithmetic_base(kind: u8) -> u8 {
         EXACT_ADD => ADD,
         EXACT_SUB => SUB,
         EXACT_MUL => MUL,
+        EXACT_DIV => DIV,
+        EXACT_NEG => NEG,
         _ => kind,
     }
 }

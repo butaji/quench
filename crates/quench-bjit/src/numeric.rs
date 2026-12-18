@@ -103,6 +103,8 @@ row_kinds! {
     Poll = POLL,
     /// `Poll` that also counts the edge in the loop entry record (`JumpPoll`'s count without its jump).
     PollCount = POLL_COUNT,
+    /// A counted loop's preparation over its window, the window's first slot at `a`.
+    CountedPrep = COUNTED_PREP,
     /// A counted loop's step over its window, the window's first slot at `a` and its visible register the destination.
     CountedStep = COUNTED_STEP,
     /// Go to `taken` when the operand is truthy (`JumpTrue`) or falsy (`JumpFalse`); a heap value
@@ -156,6 +158,8 @@ row_kinds! {
     ExactSub = EXACT_SUB,
     ExactMul = EXACT_MUL,
     FloorRem = FLOOR_REM,
+    ExactDiv = EXACT_DIV,
+    ExactNeg = EXACT_NEG,
 }
 
 impl Kind {
@@ -197,7 +201,7 @@ impl Kind {
     /// Whether the kind computes in f64 only: the library holds its rows over doubles alone, so an
     /// int32 immediate operand is read as the double constant it converts to.
     pub fn is_float_only(self) -> bool {
-        matches!(self, Kind::Div | Kind::Min | Kind::Max)
+        matches!(self, Kind::Div | Kind::ExactDiv | Kind::Min | Kind::Max)
     }
 }
 

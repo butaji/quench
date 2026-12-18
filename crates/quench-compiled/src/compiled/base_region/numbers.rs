@@ -95,6 +95,8 @@ fn leaves_on_other(kind: Kind) -> bool {
             | Kind::ExactSub
             | Kind::ExactMul
             | Kind::FloorRem
+            | Kind::ExactDiv
+            | Kind::ExactNeg
     )
 }
 

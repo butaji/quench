@@ -12,9 +12,38 @@
 # from the code order: a pre-link maps the input sections and keeps the relocations, and the
 # projector (crates/layout_projection.rs) ranks each constant section by the hot functions that
 # reach it. The final link applies that script with the resolved function order.
+#
+# `-Wl,--quench-static-process` (from crates/cli_layout.rs) links the C runtime statically into
+# a non-PIE executable from the same objects a dynamic link takes: the loader never runs, no shared
+# library is mapped, and the trained order lays the C library's functions out with the rest. The
+# shared-only inputs rustc names for the dynamic C runtime are dropped (`static_drops`).
 set -euo pipefail
-args=() data_order=0 order="" output="" previous="" has_fuse_ld=0
+static_process=0
 for argument in "$@"; do
+    [ "$argument" = -Wl,--quench-static-process ] && static_process=1
+done
+# Inputs only a dynamic executable takes: PIE, lazy binding and the switch back to shared libraries.
+# Addons bind through the CLI's own loader (`napi/addon_loader`) and its C library table.
+static_drops() {
+    case $1 in
+        -pie|-Wl,-Bdynamic|-Wl,-z,lazy|-Wl,--quench-static-process) return 0 ;;
+    esac
+    return 1
+}
+args=() data_order=0 order="" output="" previous="" has_fuse_ld=0
+[ "$static_process" -eq 1 ] && args+=(-static)
+for argument in "$@"; do
+    if [ "$static_process" -eq 1 ] && static_drops "$argument"; then
+        previous=$argument
+        continue
+    fi
+    # The shared unwinder's static archive, with the compiler runtime it depends on: the table of
+    # C library symbols (`crates/c_library_table.rs`) names the runtime's definitions too.
+    if [ "$static_process" -eq 1 ] && [ "$argument" = -lgcc_s ]; then
+        args+=(-lgcc_eh -lgcc)
+        previous=$argument
+        continue
+    fi
     case $argument in
         -Wl,--symbol-ordering-file=*) order=${argument#-Wl,--symbol-ordering-file=} ;;
         -Wl,--quench-data-order) data_order=1 ;;
@@ -53,6 +82,11 @@ if [[ -f "$resolved" && -s "$resolved" ]]; then
     ordering=("-Wl,--symbol-ordering-file=$resolved" -Wl,--no-warn-symbol-ordering)
 fi
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/layout-symbols.sh"
+# The resolved order of this link's output; a static process's start resolvers lead it.
+resolve_order() {
+    [ "$static_process" -eq 1 ] && layout_start_resolvers "$output"
+    layout_resolve "$output" "$order"
+}
 candidate=$(mktemp "$resolved.XXXXXXXX")
 trap 'rm -f -- "$candidate" "$candidate.ld" "$candidate.map"' EXIT
 
@@ -60,7 +94,7 @@ trap 'rm -f -- "$candidate" "$candidate.ld" "$candidate.map"' EXIT
 # is the output the order resolves from, so the final link replaces it.
 link_with_data_order() {
     layout_project "$candidate.map" "${args[@]}"
-    layout_resolve "$output" "$order" >"$candidate"
+    resolve_order >"$candidate"
     "$QUENCH_LAYOUT_PROJECTOR" --project-data "$candidate" "$output" <"$candidate.map" >"$candidate.ld"
     if cmp -s "$candidate" "$resolved"; then
         rm -f -- "$candidate"
@@ -75,7 +109,7 @@ if [[ $data_order == 1 && -x ${QUENCH_LAYOUT_PROJECTOR:-} ]]; then
     exit
 fi
 cc "${args[@]}" "${ordering[@]}"
-layout_resolve "$output" "$order" >"$candidate"
+resolve_order >"$candidate"
 if ! cmp -s "$candidate" "$resolved"; then
     mv -f -- "$candidate" "$resolved"
 else

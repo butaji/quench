@@ -93,6 +93,7 @@ fn ahead_lane_view(
         target_body: std::cell::OnceCell::new(),
         _string_case_filters: Box::new([]), environment_window: None,
         returns_from_entry: false,
+        has_calls: false,
         loops: Box::new([]), loop_at_backedge: Box::new([]),
         vector_regions: Box::new([]),
         prologue: SpecializedRegion::fresh_prologue(),

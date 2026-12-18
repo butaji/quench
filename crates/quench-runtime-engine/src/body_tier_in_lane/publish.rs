@@ -5,7 +5,7 @@ use super::*;
 use crate::compiled::admission::EntryDemand;
 use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
-use quench_rows::cost::{DependencyClass, Unit};
+use quench_rows::cost::DependencyClass;
 use quench_runtime::vm::back_pressure::BackPressure;
 use quench_runtime::vm::engine_types::{LaneResidual, LaneRow, PublishedLaneMethod};
 use quench_runtime::vm::tier_machine;
@@ -46,7 +46,12 @@ impl LaneView {
         let tier_prologue = self.begin_published_install(entry, &method);
         let certificate = method.lease().expect("a body just published is live").certificate;
         let residual = LaneResidual {
-            unit: Unit::body(ops, method.lease().map_or(DependencyClass::Feedback, |body| body.dependency_class())),
+            unit: self.unit_for(
+                ops,
+                method
+                    .lease()
+                    .map_or(DependencyClass::Feedback, |body| body.dependency_class()),
+            ),
             method: method.clone(),
             tier_prologue,
             leaves_at: std::cell::Cell::new(LaneLeaves::NONE),

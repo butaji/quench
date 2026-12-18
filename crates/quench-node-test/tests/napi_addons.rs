@@ -19,20 +19,28 @@ const CONTRACT_DRIVER: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/node-tests/napi/napi_contract.cjs"
 );
+const CXX_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/node-tests/napi/napi_cxx.cc");
+const CXX_DRIVER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/node-tests/napi/napi_cxx.cjs");
 const NODE_HEADERS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/node/src");
 const CONTRACT_TIMEOUT: Duration = Duration::from_secs(30);
 
-fn build_contract(directory: &Path) -> std::path::PathBuf {
-    let addon = directory.join("napi_contract.node");
-    let status = Command::new(std::env::var_os("CC").unwrap_or_else(|| "cc".into()))
+/// Builds `source` into `directory/name` as a Node-API shared object with `compiler`.
+fn build_addon(compiler: std::ffi::OsString, source: &str, directory: &Path, name: &str) -> std::path::PathBuf {
+    let addon = directory.join(name);
+    let status = Command::new(compiler)
         .args(["-shared", "-fPIC", "-O1", "-I", NODE_HEADERS, "-o"])
         .arg(&addon)
-        .arg(CONTRACT_SOURCE)
+        .arg(source)
         .arg("-lpthread")
         .status()
-        .expect("a C compiler builds the contract addon");
-    assert!(status.success(), "contract addon compilation failed");
+        .expect("a compiler builds the addon");
+    assert!(status.success(), "addon compilation failed: {source}");
     addon
+}
+
+fn build_contract(directory: &Path) -> std::path::PathBuf {
+    let compiler = std::env::var_os("CC").unwrap_or_else(|| "cc".into());
+    build_addon(compiler, CONTRACT_SOURCE, directory, "napi_contract.node")
 }
 
 #[test]
@@ -42,6 +50,19 @@ fn native_addon_contract_matches_node() {
     compare_node_command(
         |command| {
             command.arg(CONTRACT_DRIVER).arg(&addon);
+        },
+        CONTRACT_TIMEOUT,
+    );
+}
+
+#[test]
+fn native_cxx_addon_matches_node() {
+    let directory = tempfile::tempdir().unwrap();
+    let compiler = std::env::var_os("CXX").unwrap_or_else(|| "c++".into());
+    let addon = build_addon(compiler, CXX_SOURCE, directory.path(), "napi_cxx.node");
+    compare_node_command(
+        |command| {
+            command.arg(CXX_DRIVER).arg(&addon);
         },
         CONTRACT_TIMEOUT,
     );

@@ -154,6 +154,10 @@ fn number_residuals_are_closed_and_idempotent() {
         assert_eq!(Family::number(code.0), Family::number(target.0));
         assert_eq!(target, same_register(code).unwrap_or_else(|| expected_number(code)));
     }
+    assert_eq!(
+        number_residual((library::EXACT_NEG, library::MEM, library::MEM, library::MEM, true)),
+        (library::EXACT_NEG, library::MEM, library::MEM, library::MEM, true)
+    );
 }
 
 fn expected_number(code: library::Code) -> library::Code {
@@ -165,8 +169,14 @@ fn expected_number(code: library::Code) -> library::Code {
         (NULLISH_EQ..=NOT_NF, _, _) if a != MEM => (kind, dst, PIN, b, spec),
         (BIT_TEST, PINF.., PIN..=LAST_INT_PIN) => (kind, dst, b, a, spec),
         (LT..=NE, _, _) => expected_relation(code),
-        (EXACT_ADD..=EXACT_MUL, MEM | CONST, _) | (EXACT_ADD..=EXACT_MUL, _, MEM | CONST)
-            if !spec => code,
+        (EXACT_ADD..=EXACT_MUL, _, _)
+            if !spec
+                && (any_double(dst, a, b)
+                    || matches!(a, MEM | CONST)
+                    || matches!(b, MEM | CONST)) =>
+        {
+            code
+        }
         (EXACT_ADD..=EXACT_MUL, _, _) => (ADD + (kind - EXACT_ADD), dst, a, b, true),
         _ if is_bitwise(kind) => (kind, dst, a, b, true),
         _ => code,

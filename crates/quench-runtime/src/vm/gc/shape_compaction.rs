@@ -29,6 +29,7 @@ impl Vm {
         // Compiled code and proofs name shapes by id, which compaction renumbers.
         crate::heap::advance_prototype_layout_epoch();
         self.heap.dependencies_mut().retire_layouts();
+        crate::code_dependencies::retire_integrity();
         let old_shapes = std::mem::replace(&mut self.shapes, vec![Shape::root()]);
         let old_accessors = std::mem::take(&mut self.shape.accessors);
         let (mapping, shapes, transitions, accessors) =

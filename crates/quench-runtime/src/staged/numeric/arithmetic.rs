@@ -5,8 +5,8 @@ use super::*;
 
 /// The word no int32 fast path yields. An int32 word is its low 32 bits, so a word above them names no
 /// int32, and the row takes the binary64 path.
-const NOT_INT32: u64 = 1 << u32::BITS;
-const EXACT_OVERFLOW: u64 = 2 << u32::BITS;
+pub(super) const NOT_INT32: u64 = 1 << u32::BITS;
+pub(super) const EXACT_OVERFLOW: u64 = 2 << u32::BITS;
 
 /// Arithmetic of two operands in `domain`; the result in `domain` or widened to binary64.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -102,7 +102,7 @@ fn exact_untagged<S: NumericStage, F: ArithFrame<S>>(
 
 /// Whether `operand` is a proven guest float. A binary64 home alone can also hold widened integers.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-fn float_input<S: Stage, F: ArithFrame<S>>(frame: &mut F, operand: Operand) -> bool {
+pub(super) fn float_input<S: Stage, F: ArithFrame<S>>(frame: &mut F, operand: Operand) -> bool {
     if let Some(register) = operand.register_index() {
         return frame.guest_float(register);
     }
@@ -121,10 +121,11 @@ fn canonical_number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
     // A pair whose tags are not both int32 settles on its tags alone, with no int32 arithmetic spent first.
     let packed = packed_int(stage, operation, ints, tests);
     let taken = stage.ne_imm(packed, NOT_INT32);
-    let boxed_int = frame.int_result(stage, packed);
+    let boxes = frame.boxes_ints();
     stage.choose_leaving(
         taken,
-        #[inline(always)] |_| Some(boxed_int),
+        #[inline(always)]
+        |stage| Some(super::frame::box_int_word(stage, boxes, packed)),
         #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let number = float_operation(stage, frame, (left, right), operation)?;
@@ -146,19 +147,19 @@ fn exact_number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
     let packed = packed_exact_int(stage, operation, ints, tests);
     let fits = stage.ne_imm(packed, EXACT_OVERFLOW);
     stage.guard(fits, frame.miss())?;
-    let boxed_int = frame.int_result(stage, packed);
+    let boxes = frame.boxes_ints();
     let was_int = stage.ne_imm(packed, NOT_INT32);
     stage.choose_leaving(
         was_int,
         #[cfg_attr(not(quench_unoptimized), inline(always))]
-        |_| Some(boxed_int),
+        |stage| Some(super::frame::box_int_word(stage, boxes, packed)),
         #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| exact_float_word(stage, frame, operands, operation),
     )
 }
 
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-fn packed_exact_int<S: NumericStage>(
+pub(super) fn packed_exact_int<S: NumericStage>(
     stage: &mut S,
     operation: NumberArithmetic,
     (left, right): (S::Word, S::Word),

@@ -131,9 +131,14 @@ impl<W, P> Operation<W, P> {
         }
     }
 
-    /// The Number unary operators and `void` of a `Unary` record; any other operator is the VM's `Unary`.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn decode_arithmetic_unary(destination: Register, source: Register, operator: u32) -> Self {
+        #[cfg(not(stencil_build))]
+        if let Some((operation, mode)) =
+            crate::staged::numeric::ArithmeticMode::unary_from_operator(operator)
+        {
+            return Self::number_unary(destination, source, operation, mode);
+        }
         match operator {
             #[cfg(not(stencil_build))]
             _ if operator == crate::vm::operations::unary_operator::BitwiseNot => {
@@ -141,22 +146,6 @@ impl<W, P> Operation<W, P> {
                     destination,
                     source: Operand::register(source),
                 }))
-            }
-            #[cfg(not(stencil_build))]
-            _ if operator == crate::vm::operations::unary_operator::UnaryNegation => {
-                Self::number_unary(
-                    destination,
-                    source,
-                    crate::vm::operations::NumberUnary::Negate,
-                )
-            }
-            #[cfg(not(stencil_build))]
-            _ if operator == crate::vm::operations::unary_operator::UnaryPlus => {
-                Self::number_unary(
-                    destination,
-                    source,
-                    crate::vm::operations::NumberUnary::Plus,
-                )
             }
             #[cfg(not(stencil_build))]
             _ if operator == crate::vm::operations::unary_operator::Void => {
@@ -170,6 +159,7 @@ impl<W, P> Operation<W, P> {
         }
     }
 
+    /// The Number unary operators and `void` of a `Unary` record; any other operator is the VM's `Unary`.
     /// `operation` of a Number `source` in the int32 domain: an int32 operand decides it, a double
     /// or a value no Number leaves to the frame's miss edge (`Unary`'s arm).
     #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -177,12 +167,14 @@ impl<W, P> Operation<W, P> {
         destination: Register,
         source: Register,
         operation: crate::vm::operations::NumberUnary,
+        mode: crate::staged::numeric::ArithmeticMode,
     ) -> Self {
         Self::Number(NumberOperation::Unary(UnaryOperation {
             destination,
             source: Operand::register(source),
             operation,
             domain: Domain::Int32,
+            mode,
         }))
     }
 

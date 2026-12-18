@@ -434,6 +434,10 @@ mod repeat;
 #[path = "counted_loop/edge_tests.rs"]
 mod edge_tests;
 
+#[path = "counted_loop/integer_prep.rs"]
+mod integer_prep;
+pub use integer_prep::integer_prepare;
+
 #[path = "counted_loop/bounded.rs"]
 mod bounded;
 #[path = "counted_loop/limit.rs"]

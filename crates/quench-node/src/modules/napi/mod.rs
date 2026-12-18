@@ -19,6 +19,7 @@ use std::{
     sync::Arc,
 };
 
+pub mod addon_loader;
 mod abi;
 mod builtins;
 mod cleanup;
@@ -339,11 +340,21 @@ static EXPORTS: &[&[ExportedSymbol]] = &[
     work::EXPORTS,
 ];
 
+pub use addon_loader::c_library::{register_c_library, CSymbol};
 pub(crate) use cleanup::run_cleanup_hooks;
 pub(crate) use functions::invoke;
 pub(crate) use loader::dlopen;
 pub(crate) use promise::promise_executor;
 pub(crate) use work::{drain, has_work};
+
+/// The address of the exported Node-API function `name`, for the addon loader's scope.
+pub(crate) fn exported_address(name: &str) -> Option<*const ()> {
+    EXPORTS
+        .iter()
+        .flat_map(|symbols| symbols.iter())
+        .find(|symbol| symbol.name == name)
+        .map(|symbol| symbol.address)
+}
 
 /// The linker interface derives from the same declarations as the C functions.
 /// Names are compiler-only; execution support retains just the address table.
