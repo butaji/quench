@@ -49,6 +49,9 @@ pub(crate) fn signal_number(name: &str) -> Option<libc::c_int> {
 }
 
 #[cfg(target_os = "linux")]
+mod cli_reset;
+
+#[cfg(target_os = "linux")]
 mod platform {
     use super::{signal_number, SIGNALS};
     use crate::handle_table::HandleTable;
@@ -58,39 +61,6 @@ mod platform {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
     use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
     use std::sync::Mutex;
-
-    // Apply only at an executable's process boundary, before starting VM workers.
-    // Node ResetSignalHandlers resets inherited ignores for standard POSIX signals;
-    // genuine installed handlers survive. SIGPIPE and SIGXFSZ are ignored by policy.
-    pub(crate) fn reset_cli_dispositions() -> std::io::Result<()> {
-        for (index, (_, signal)) in SIGNALS.iter().enumerate() {
-            if matches!(*signal, libc::SIGKILL | libc::SIGSTOP)
-                || SIGNALS[..index].iter().any(|(_, prior)| prior == signal)
-            {
-                continue;
-            }
-            let ignore = matches!(*signal, libc::SIGPIPE | libc::SIGXFSZ);
-            let mut previous: libc::sigaction = unsafe { std::mem::zeroed() };
-            if unsafe { libc::sigaction(*signal, std::ptr::null(), &mut previous) } != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            if !ignore
-                && (previous.sa_flags & libc::SA_SIGINFO != 0
-                    || previous.sa_sigaction != libc::SIG_IGN)
-            {
-                continue;
-            }
-            let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
-            unsafe {
-                libc::sigemptyset(&mut action.sa_mask);
-            }
-            action.sa_sigaction = if ignore { libc::SIG_IGN } else { libc::SIG_DFL };
-            if unsafe { libc::sigaction(*signal, &action, std::ptr::null_mut()) } != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-        }
-        Ok(())
-    }
 
     const INVALID_FD: RawFd = -1;
     /// A `pipe2` call's two descriptors: the read end and the write end.
@@ -114,11 +84,18 @@ mod platform {
     }
     static HUB: Mutex<Option<Hub>> = Mutex::new(None);
 
+    #[cfg_attr(all(target_os = "linux", target_arch = "x86_64"), unsafe(link_section = ".text.quench_demand_pf"))]
+    #[inline(never)]
     extern "C" fn receive(
         signal: libc::c_int,
         info: *mut libc::siginfo_t,
         context: *mut libc::c_void,
     ) {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        // SAFETY: original kernel-supplied SA_SIGINFO arguments; must precede cold text calls.
+        if signal == libc::SIGSEGV && unsafe { quench_runtime::host::image::try_demand_unprotect(info) } {
+            return;
+        }
         // Owned native poll/guard faults resume before ordinary Node delivery.
         // SAFETY: these are the original kernel-supplied SA_SIGINFO arguments.
         if unsafe { quench_runtime::NativeFaultHandler::resume(signal, info, context) } {
@@ -232,6 +209,9 @@ mod platform {
                 // Composed native faults retain their alternate-stack capability.
                 action.sa_flags =
                     libc::SA_RESTART | libc::SA_SIGINFO | (previous.sa_flags & libc::SA_ONSTACK);
+                if signal == libc::SIGSEGV {
+                    action.sa_flags |= libc::SA_NODEFER;
+                }
                 unsafe {
                     libc::sigemptyset(&mut action.sa_mask);
                 }
@@ -487,4 +467,4 @@ impl Drop for ParentSignalMask {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) use platform::reset_cli_dispositions;
+pub(crate) use cli_reset::reset_cli_dispositions;

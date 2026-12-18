@@ -252,24 +252,15 @@ impl Heap {
         same == std::cmp::Ordering::Equal
     }
 
-    /// The string's UTF-16 length without flattening heap ropes; `None` if `value` is no string.
+    /// The string's UTF-16 length without flattening heap ropes or `Parts`; `None` if not a string.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn string_len_without_flatten(&self, value: Value) -> Option<usize> {
         let record_id = value.direct_string_index()?;
-        if let Some(local) = super::small_strings::small_string_local(record_id) {
-            // SAFETY: a string Value's small record is live while the Value is reachable.
-            return Some(unsafe { self.small_string_text(local) }.len());
-        }
         // SAFETY: a string Value's record is live while the Value is reachable.
-        let record = *unsafe { self.string_records.get_live(record_id) };
-        if record.is_parts() {
-            // SAFETY: as above.
-            return Some(unsafe { self.record_units(record_id) }.len());
-        }
-        Some(record.len())
+        Some(unsafe { self.record_len_without_flatten(record_id, 0) })
     }
 
-    /// Reads the UTF-16 code unit at `index` in `value` without flattening heap ropes
+    /// Reads the UTF-16 code unit at `index` in `value` without flattening heap ropes or `Parts`
     /// shallower than `ROPE_UNIT_WALK_MAX_DEPTH`.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn string_unit_at(&self, value: Value, index: usize) -> Option<u16> {
@@ -280,13 +271,9 @@ impl Heap {
         }
         // SAFETY: a string Value's record is live while the Value is reachable.
         let record = *unsafe { self.string_records.get_live(record_id) };
-        if record.is_rope() {
-            // SAFETY: `record_id` names a live rope record.
+        if record.is_rope() || record.is_parts() {
+            // SAFETY: `record_id` names a live rope or parts record.
             return unsafe { self.walk_rope_unit(record_id, index) };
-        }
-        if record.is_parts() {
-            // SAFETY: `record_id` names a live parts record.
-            return unsafe { self.record_units(record_id) }.get(index);
         }
         if record.is_pieces() {
             // SAFETY: `record_id` names a live pieces record.
@@ -295,120 +282,143 @@ impl Heap {
         self.string_arenas.text(record.text()).get(index)
     }
 
-    /// Walks down binary rope halves without flattening unless depth exceeds
+    unsafe fn record_len_without_flatten(&self, record_id: u32, depth: usize) -> usize {
+        if let Some(local) = super::small_strings::small_string_local(record_id) {
+            // SAFETY: caller holds root live, so small child is live.
+            return unsafe { self.small_string_text(local) }.len();
+        }
+        // SAFETY: caller holds live record id.
+        let record = *unsafe { self.string_records.get_live(record_id) };
+        let Some(slot) = record.held_slot() else {
+            return record.len();
+        };
+        if depth >= ROPE_UNIT_WALK_MAX_DEPTH {
+            // SAFETY: caller holds record live.
+            return unsafe { self.record_units(record_id) }.len();
+        }
+        let table = self.string_parts.borrow();
+        let Some(Held::Parts(parts)) = table.get(slot) else {
+            return record.len();
+        };
+        let parts = *parts;
+        drop(table);
+        parts
+            .each()
+            .map(|part| unsafe { self.part_len_without_flatten(part, depth + 1) })
+            .sum()
+    }
+
+    unsafe fn part_len_without_flatten(&self, part: Part, depth: usize) -> usize {
+        match part {
+            // SAFETY: caller ensures parts record and child are live.
+            Part::Text(child) => unsafe { self.record_len_without_flatten(child, depth) },
+            Part::Number(number) => {
+                let mut text = crate::number_to_string::Short::new();
+                crate::number_to_string::write(number, &mut text);
+                text.len()
+            }
+        }
+    }
+
+    unsafe fn part_unit_step(
+        &self,
+        parts: Parts,
+        mut index: usize,
+        depth: usize,
+    ) -> Option<PartStep> {
+        for part in parts.each() {
+            match part {
+                Part::Text(child) => {
+                    // SAFETY: child is kept live by parts record.
+                    let len = unsafe { self.record_len_without_flatten(child, depth + 1) };
+                    if index < len {
+                        return Some(PartStep::Child(child, index));
+                    }
+                    index -= len;
+                }
+                Part::Number(number) => {
+                    let mut text = crate::number_to_string::Short::new();
+                    crate::number_to_string::write(number, &mut text);
+                    if index < text.len() {
+                        return Some(PartStep::Unit(u16::from(text.as_slice()[index])));
+                    }
+                    index -= text.len();
+                }
+            }
+        }
+        None
+    }
+
+    unsafe fn step_walk_unit(
+        &self,
+        record_id: u32,
+        index: usize,
+        depth: usize,
+    ) -> Option<PartStep> {
+        if let Some(local) = super::small_strings::small_string_local(record_id) {
+            // SAFETY: child reachable from live root is live.
+            return unsafe { self.small_string_text(local) }
+                .unit_at(index)
+                .map(PartStep::Unit);
+        }
+        // SAFETY: every node reached from a live root is live.
+        let record = *unsafe { self.string_records.get_live(record_id) };
+        if let Some((left_id, right_id)) = record.rope_halves() {
+            // SAFETY: left half is live.
+            let left_len = unsafe { self.record_len_without_flatten(left_id, depth + 1) };
+            return Some(if index < left_len {
+                PartStep::Child(left_id, index)
+            } else {
+                PartStep::Child(right_id, index - left_len)
+            });
+        }
+        if let Some(slot) = record.held_slot() {
+            let table = self.string_parts.borrow();
+            return match table.get(slot).expect("live held string record") {
+                Held::Parts(parts) => {
+                    let parts = *parts;
+                    drop(table);
+                    unsafe { self.part_unit_step(parts, index, depth) }
+                }
+                Held::Pieces(_) => {
+                    drop(table);
+                    unsafe { self.pieces_unit_at(record_id, index) }.map(PartStep::Unit)
+                }
+            };
+        }
+        self.string_arenas.text(record.text()).get(index).map(PartStep::Unit)
+    }
+
+    /// Walks down binary ropes and `Parts` trees without flattening unless depth exceeds
     /// `ROPE_UNIT_WALK_MAX_DEPTH`.
     ///
     /// # Safety
-    /// `record_id` must name a live rope record in `self.string_records`.
+    /// `record_id` must name a live rope or parts record in `self.string_records`.
     #[cold]
     #[inline(never)]
     unsafe fn walk_rope_unit(&self, mut record_id: u32, mut index: usize) -> Option<u16> {
         // SAFETY: caller holds the root live.
-        if index >= unsafe { self.string_records.get_live(record_id) }.len() {
+        let root = *unsafe { self.string_records.get_live(record_id) };
+        if root.is_rope() && index >= root.len() {
             return None;
         }
-        for _ in 0..ROPE_UNIT_WALK_MAX_DEPTH {
-            // SAFETY: every half reached from a live rope record is live.
-            let record = *unsafe { self.string_records.get_live(record_id) };
-            let Some((left_id, right_id)) = record.rope_halves() else {
-                break;
-            };
-            // SAFETY: left half is live; `ensure_rope_child_id` materializes parts children.
-            let left_len = unsafe { self.string_records.get_live(left_id) }.len();
-            if index < left_len {
-                record_id = left_id;
-            } else {
-                index -= left_len;
-                record_id = right_id;
+        for depth in 0..ROPE_UNIT_WALK_MAX_DEPTH {
+            match unsafe { self.step_walk_unit(record_id, index, depth) }? {
+                PartStep::Child(child, sub) => (record_id, index) = (child, sub),
+                PartStep::Unit(unit) => return Some(unit),
             }
         }
         // SAFETY: reached node is live.
         unsafe { self.record_units(record_id) }.get(index)
     }
+}
 
-    /// Builds an unflattened ASCII `JsString` rope over `value`'s leaves without flattening
-    /// heap rope records, sharing large flat leaves (`>= ROPE_SHARED_LEAF_MIN_BYTES`).
-    pub(crate) fn unflattened_ascii_rope_js_string(&self, value: Value) -> Option<JsString> {
-        let record_id = value.direct_string_index()?;
-        if super::small_strings::small_string_local(record_id).is_some() {
-            return None;
-        }
-        // SAFETY: a string Value's record is live while the Value is reachable.
-        let record = *unsafe { self.string_records.get_live(record_id) };
-        if !record.is_rope() || !record.ascii() {
-            return None;
-        }
-        let mut steps = smallvec::SmallVec::<[RopeBuildStep; ROPE_BUILD_INLINE_STACK]>::new();
-        let mut built = smallvec::SmallVec::<[JsString; ROPE_BUILD_INLINE_STACK]>::new();
-        steps.push(RopeBuildStep::Visit(record_id));
-        let mut visited = 0usize;
-        while let Some(step) = steps.pop() {
-            visited += usize::from(matches!(step, RopeBuildStep::Visit(_)));
-            if visited > MAX_EVAL_ROPE_NODES
-                || !self.step_eval_rope_build(step, &mut steps, &mut built)
-            {
-                return None;
-            }
-        }
-        (built.len() == 1).then(|| built.pop()).flatten()
-    }
-
-    fn step_eval_rope_build(
-        &self,
-        step: RopeBuildStep,
-        steps: &mut smallvec::SmallVec<[RopeBuildStep; ROPE_BUILD_INLINE_STACK]>,
-        built: &mut smallvec::SmallVec<[JsString; ROPE_BUILD_INLINE_STACK]>,
-    ) -> bool {
-        match step {
-            RopeBuildStep::Visit(id) => {
-                // SAFETY: only the live root and its live children enter `steps`.
-                let record = *unsafe { self.string_records.get_live(id) };
-                if let Some((left, right)) = record.rope_halves() {
-                    steps.push(RopeBuildStep::Join);
-                    steps.push(RopeBuildStep::Visit(right));
-                    steps.push(RopeBuildStep::Visit(left));
-                    true
-                } else if let Some(leaf) = self.flat_ascii_leaf_js_string(record) {
-                    built.push(leaf);
-                    true
-                } else {
-                    false
-                }
-            }
-            RopeBuildStep::Join => {
-                let (Some(right), Some(left)) = (built.pop(), built.pop()) else {
-                    return false;
-                };
-                built.push(JsString::from_rope_halves(&left, &right));
-                true
-            }
-        }
-    }
-
-    fn flat_ascii_leaf_js_string(&self, record: StringRecord) -> Option<JsString> {
-        if !record.is_flat() || !record.ascii() {
-            return None;
-        }
-        let text = record.text();
-        if (text.len as usize) >= super::string_arena::ROPE_SHARED_LEAF_MIN_BYTES {
-            let shared = self.string_arenas.ascii_leaf(text);
-            return Some(JsString::from_shared_text(&shared));
-        }
-        let Units::Ascii(bytes) = self.string_arenas.text(text) else {
-            return None;
-        };
-        Some(JsString::from_ascii_bytes(bytes))
-    }
+enum PartStep {
+    Child(u32, usize),
+    Unit(u16),
 }
 
 /// Maximum binary-rope depth traversed without flattening when indexing a single unit.
 const ROPE_UNIT_WALK_MAX_DEPTH: usize = 64;
-/// Maximum nodes visited when constructing a temporary unflattened `JsString` rope for `eval`.
-const MAX_EVAL_ROPE_NODES: usize = 64;
-/// Inline traversal stack capacity when converting a heap rope record to a temporary `JsString`.
-const ROPE_BUILD_INLINE_STACK: usize = 16;
 
-enum RopeBuildStep {
-    Visit(u32),
-    Join,
-}
+mod eval_rope;

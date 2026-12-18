@@ -8,6 +8,7 @@ impl JsString {
         let repr = match units {
             FlatUnits::Short(_)
             | FlatUnits::Ascii(_)
+            | FlatUnits::AsciiLeaf(_)
             | FlatUnits::AsciiSlice(_)
             | FlatUnits::AsciiPrefix(..) => Repr::Flat(units),
             FlatUnits::Wide(_)

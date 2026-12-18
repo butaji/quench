@@ -169,16 +169,18 @@ pub(super) fn note_construct_site(
     constructor: Value,
     forwarded: &ScriptCallTarget,
 ) {
-    vm.lane_stack.note_site_callee(
-        &i.call_link,
-        crate::compiled::CallTarget {
-            callee: crate::compiled::CalleeBinding::Forwarded {
-                through: constructor,
-                callee: forwarded.callee,
+    if vm.execution.compiles() {
+        vm.lane_stack.note_site_callee(
+            &i.call_link,
+            crate::compiled::CallTarget {
+                callee: crate::compiled::CalleeBinding::Forwarded {
+                    through: constructor,
+                    callee: forwarded.callee,
+                },
+                function: forwarded.function,
             },
-            function: forwarded.function,
-        },
-    );
+        );
+    }
 }
 
 /// Whether a lane body's run may call bodies by their compiled entries: the lane may make

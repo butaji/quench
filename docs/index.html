@@ -987,7 +987,7 @@
             </div>
             <div class="tile">
                 <h2>Full JavaScript and TypeScript</h2>
-                <p>Test262: 53,353 passing, 0 failing. TypeScript runs directly with no build step, and <code>node:</code> APIs are there too. Code a model writes just runs, with no "Lua needs a C extension for that" step, and models write JavaScript and TypeScript far better than Lua.</p>
+                <p>Test262 (last full run, 17 Nov 2026): 53,353 passing, 0 failing. TypeScript runs directly with no build step, and <code>node:</code> APIs are there too. Code a model writes just runs, with no "Lua needs a C extension for that" step, and models write JavaScript and TypeScript far better than Lua.</p>
                 <p><a class="tlink" href="/javascript-engine-for-ai-agents/">Quench for AI agents →</a></p>
             </div>
         </section>
@@ -1124,11 +1124,11 @@
                     </details>
                     <details>
                         <summary>Is Quench Test262 compliant?</summary>
-                        <p>Yes. Quench passes 53,353 Test262 tests with 0 failing, with the JIT off and on. 53 cases are waived because they fail exactly the way Node fails them, and they stay counted as failures in every report. The WebAssembly spec suite passes 67,124 of 67,124. <a href="/test262-compliant-javascript-engine/">Details</a>.</p>
+                        <p>Yes. Quench passed 53,353 Test262 tests with 0 failing in its last full run (17 November 2026), with the JIT off and on. 53 cases are waived because they fail exactly the way Node fails them, and they stay counted as failures in every report. The WebAssembly spec suite passed 67,124 of 67,124 in its last full run (17 November 2026). <a href="/test262-compliant-javascript-engine/">Details</a>.</p>
                     </details>
                     <details>
                         <summary>Can Quench run code written by AI agents?</summary>
-                        <p>That is a use Quench is built for. It embeds in a Rust harness as a library, runs interpreter only with no JIT, and runs full JavaScript and TypeScript (Test262: 53,353 passing, 0 failing). With the JIT off it scores 1.49x to 2.57x (14 Nov 2026) the best of Node and Bun on V8-v7, peaking at 6.4 to 8.2 MB on five of eight benchmarks. <a href="/javascript-engine-for-ai-agents/">Details</a>.</p>
+                        <p>That is a use Quench is built for. It embeds in a Rust harness as a library, runs interpreter only with no JIT, and runs full JavaScript and TypeScript (Test262 (last full run, 17 Nov 2026): 53,353 passing, 0 failing). With the JIT off it scores 1.49x to 2.57x (14 Nov 2026) the best of Node and Bun on V8-v7, peaking at 6.4 to 8.2 MB on five of eight benchmarks. <a href="/javascript-engine-for-ai-agents/">Details</a>.</p>
                     </details>
                     <details>
                         <summary>Is Quench compatible with Node.js?</summary>
@@ -1178,9 +1178,9 @@
     "programmingLanguage": [
       "Rust"
     ],
-    "description": "JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262: 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables.",
+    "description": "JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262 (last full run, 17 Nov 2026): 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables.",
     "featureList": [
-      "Test262: 53,353 passing, 0 failing",
+      "Test262 (last full run, 17 Nov 2026): 53,353 passing, 0 failing",
       "Runs TypeScript, JavaScript and WebAssembly",
       "Ahead-of-time (AOT) compilation to a native executable",
       "Register-bytecode interpreter",
@@ -1249,7 +1249,7 @@
         "name": "Can Quench run code written by AI agents?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "That is a use Quench is built for. It embeds in a Rust harness as a library, runs interpreter only with no JIT, and runs full JavaScript and TypeScript (Test262: 53,353 passing, 0 failing). With the JIT off it scores 1.49x to 2.57x (14 Nov 2026) the best of Node and Bun on V8-v7, peaking at 6.4 to 8.2 MB on five of eight benchmarks."
+          "text": "That is a use Quench is built for. It embeds in a Rust harness as a library, runs interpreter only with no JIT, and runs full JavaScript and TypeScript (Test262 (last full run, 17 Nov 2026): 53,353 passing, 0 failing). With the JIT off it scores 1.49x to 2.57x (14 Nov 2026) the best of Node and Bun on V8-v7, peaking at 6.4 to 8.2 MB on five of eight benchmarks."
         }
       },
       {
@@ -1273,7 +1273,7 @@
         "name": "Is Quench Test262 compliant?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes. Quench passes 53,353 Test262 tests with 0 failing, with the JIT off and on. 53 cases are waived because they fail exactly the way Node fails them, and they stay counted as failures in every report. The WebAssembly spec suite passes 67,124 of 67,124."
+          "text": "Yes. Quench passed 53,353 Test262 tests with 0 failing in its last full run (17 November 2026), with the JIT off and on. 53 cases are waived because they fail exactly the way Node fails them, and they stay counted as failures in every report. The WebAssembly spec suite passed 67,124 of 67,124 in its last full run (17 November 2026)."
         }
       },
       {

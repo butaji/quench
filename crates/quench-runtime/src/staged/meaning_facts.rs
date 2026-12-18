@@ -114,6 +114,14 @@ pub fn reads_operator_operands(instruction: WideInstruction) -> bool {
     means(instruction, Meaning::Binary) || means(instruction, Meaning::CompareJump)
 }
 
+/// Depth and slot of a `LoadCapture` operation.
+pub fn capture_read_location<W, P>(operation: Option<&Operation<W, P>>) -> Option<(u16, u16)> {
+    match operation? {
+        Operation::LoadCapture { depth, slot, .. } => Some((*depth, *slot)),
+        _ => None,
+    }
+}
+
 /// How a decoded operation interacts with the interpreter frame (`frame_effect`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameEffect {

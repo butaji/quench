@@ -5,10 +5,13 @@ use super::*;
 /// Upper bound on the matchers the table holds strongly. Compiled automata are the largest
 /// per-RegExp allocation, so the strong set is capped; reaching the cap drops every entry and
 /// recompiles on demand.
-const REGEXP_MATCHER_CACHE_LIMIT: usize = 64;
+const REGEXP_MATCHER_CACHE_LIMIT: usize = 1024;
+
+/// Number of strong matcher portions evicted together when `REGEXP_MATCHER_CACHE_LIMIT` fills.
+const MATCHER_EVICT_DIVISOR: usize = 2;
 
 /// The fewest entries the weak table holds before its first sweep of dead ones.
-const MATCHER_SWEEP_FLOOR: usize = 64;
+const MATCHER_SWEEP_FLOOR: usize = 256;
 
 /// How many times the entries of the last sweep the weak table grows before its next sweep.
 const MATCHER_SWEEP_GROWTH: usize = 2;
@@ -68,11 +71,19 @@ impl RegExpMatcherCache {
         matcher: &Rc<quench_regexp::Regex>,
     ) {
         if self.held >= REGEXP_MATCHER_CACHE_LIMIT {
-            self.by_source
-                .values_mut()
-                .flatten()
-                .for_each(|entry| entry.held = None);
-            self.held = 0;
+            let mut drop_budget = REGEXP_MATCHER_CACHE_LIMIT / MATCHER_EVICT_DIVISOR;
+            let mut remaining = 0usize;
+            for entry in self.by_source.values_mut().flatten() {
+                if entry.held.is_some() {
+                    if drop_budget > 0 {
+                        entry.held = None;
+                        drop_budget -= 1;
+                    } else {
+                        remaining += 1;
+                    }
+                }
+            }
+            self.held = remaining;
         }
         self.held += 1;
         self.enter(source, flags, matcher, Some(Rc::clone(matcher)));

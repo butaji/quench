@@ -66,6 +66,10 @@ impl JsStepDispatch {
         // The empty array's template is dropped with the bases, as the object's is.
         self.empty_array_proto = vm.array_prototype_for_realm(vm.realm.globals).to_bits();
         (self.empty_array_layout, self.empty_array_payload) = (0, 0);
+        (
+            self.empty_one_based_array_layout,
+            self.empty_one_based_array_payload,
+        ) = quench_runtime::tier_surface::empty_one_based_array_words();
         self.array_cursor = vm.heap_reads().native_array_cursor();
     }
 

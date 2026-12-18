@@ -30,8 +30,11 @@ static_drops() {
     esac
     return 1
 }
-args=() data_order=0 order="" output="" output_index=-1 previous="" has_fuse_ld=0
-[ "$static_process" -eq 1 ] && args+=(-static)
+args=() prelink_args=() data_order=0 discard_unwind=0 order="" output="" output_index=-1 previous="" has_fuse_ld=0
+if [ "$static_process" -eq 1 ]; then
+    args+=(-static)
+    prelink_args+=(-static)
+fi
 for argument in "$@"; do
     if [ "$static_process" -eq 1 ] && static_drops "$argument"; then
         previous=$argument
@@ -41,13 +44,21 @@ for argument in "$@"; do
     # C library symbols (`crates/c_library_table.rs`) names the runtime's definitions too.
     if [ "$static_process" -eq 1 ] && [ "$argument" = -lgcc_s ]; then
         args+=(-lgcc_eh -lgcc)
+        prelink_args+=(-lgcc_eh -lgcc)
         previous=$argument
         continue
     fi
     case $argument in
         -Wl,--symbol-ordering-file=*) order=${argument#-Wl,--symbol-ordering-file=} ;;
         -Wl,--quench-data-order) data_order=1 ;;
-        *) args+=("$argument") ;;
+        -Wl,-T,*discard-unwind.ld)
+            discard_unwind=1
+            args+=("$argument")
+            ;;
+        *)
+            args+=("$argument")
+            prelink_args+=("$argument")
+            ;;
     esac
     case $argument in
         -fuse-ld=*|-Wl,-fuse-ld=*) has_fuse_ld=1 ;;
@@ -103,9 +114,10 @@ trap cleanup EXIT
 # The projector reads the resolved order of the pre-link's symbols and its map. The pre-link
 # is the output the order resolves from, so the final link replaces it.
 link_with_data_order() {
-    layout_project "$candidate.map" "${args[@]}"
+    layout_project "$candidate.map" "${prelink_args[@]}"
     resolve_order >"$candidate"
-    "$QUENCH_LAYOUT_PROJECTOR" --project-data "$candidate" "$output" <"$candidate.map" >"$candidate.ld"
+    QUENCH_DISCARD_UNWIND="$discard_unwind" \
+        "$QUENCH_LAYOUT_PROJECTOR" --project-data "$candidate" "$output" <"$candidate.map" >"$candidate.ld"
     if cmp -s "$candidate" "$resolved"; then
         rm -f -- "$candidate"
     else

@@ -391,7 +391,10 @@ impl RegExpIntrinsics {
 /// allocation (`FlatUnits::Ascii`, `AsciiSlice`) that `input` keeps: `None` for any other text.
 fn pending_storage(input: &JsString) -> Option<(usize, usize)> {
     let flat = input.existing_flat()?;
-    if !matches!(flat, FlatUnits::Ascii(_) | FlatUnits::AsciiSlice(_)) {
+    if !matches!(
+        flat,
+        FlatUnits::Ascii(_) | FlatUnits::AsciiLeaf(_) | FlatUnits::AsciiSlice(_)
+    ) {
         return None;
     }
     match flat.view() {

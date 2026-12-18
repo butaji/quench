@@ -171,7 +171,8 @@ impl Drop for WasmScratchThread {
     fn drop(&mut self) {
         quench_emit::jit_backend::release_compile_context();
         quench_alloc::leave_scratch_thread();
-        quench_alloc::release_empty_pages();
+        quench_alloc::release_scratch_phase();
+        quench_alloc::release_all_empty_pages();
     }
 }
 
@@ -197,6 +198,8 @@ fn compile_body_and_entry(
     });
     if instructions > WASM_LARGE_CONTEXT_DROP_INSTS {
         quench_emit::jit_backend::release_compile_context();
+        quench_alloc::release_scratch_phase();
+        quench_alloc::release_all_empty_pages();
     }
     compiled
 }

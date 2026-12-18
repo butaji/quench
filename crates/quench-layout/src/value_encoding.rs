@@ -172,6 +172,8 @@ pub const NARROW_TAG_CODES: [usize; ((LAST_TAG - FIRST_TAG) >> TAG_SHIFT) as usi
 };
 /// `null`'s narrow form, as `to_narrow` computes it.
 pub const NULL_NARROW: u32 = ((NARROW_HEAP_FAMILIES + 1) as u32) << NARROW_CODE_SHIFT;
+/// The deleted sentinel's narrow form, as `to_narrow` computes it.
+pub const DELETED_NARROW: u32 = ((NARROW_HEAP_FAMILIES + 3) as u32) << NARROW_CODE_SHIFT;
 /// The narrow code of a direct object handle's upper word.
 pub const DIRECT_OBJECT_NARROW_CODE: u32 =
     ((DIRECT_OBJECT_UPPER & HEAP_FAMILY_BITS) >> HEAP_FAMILY_SHIFT) as u32;
@@ -181,6 +183,7 @@ const _: () = assert!(HEAP_FAMILY_BITS >> HEAP_FAMILY_SHIFT == NARROW_HEAP_FAMIL
 const _: () = assert!(NARROW_HEAP_FAMILIES + 4 <= 1 << NARROW_CODE_BITS);
 const _: () = assert!(NARROW_HEAP_FAMILIES + 3 + NARROW_HEAP_FAMILIES <= NARROW_LOOKUP_CODES);
 const _: () = assert!(NARROW_UPPER_WORDS[NARROW_HEAP_FAMILIES + 1] == TAG_NULL);
+const _: () = assert!(NARROW_UPPER_WORDS[NARROW_HEAP_FAMILIES + 3] == TAG_DELETED);
 const _: () =
     assert!(NARROW_UPPER_WORDS[DIRECT_OBJECT_NARROW_CODE as usize] == DIRECT_OBJECT_UPPER);
 

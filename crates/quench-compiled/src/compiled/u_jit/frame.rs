@@ -28,6 +28,7 @@ use super::property::HoistedState;
 pub enum LoopControl {
     Jump,
     Branch(ir::Value),
+    Return(ir::Value),
 }
 
 /// Copyable property-plan view borrowing hoisted preheader tables for `'a`.
@@ -114,6 +115,30 @@ pub fn emit_unbox_f64(
     ))
 }
 
+pub fn emit_unbox_bool(
+    stage: &mut Emit<'_, '_>,
+    tagged: ir::Value,
+    miss: ir::Block,
+) -> Option<ir::Value> {
+    let is_bool = is_kind(stage, tagged, Kind::Boolean);
+    stage.guard(is_bool, miss)?;
+    Some(stage.eq_imm(tagged, quench_runtime::Value::TRUE.to_bits()))
+}
+
+fn convert_from_tagged(
+    stage: &mut Emit<'_, '_>,
+    tagged: ir::Value,
+    target: RegRep,
+    miss: ir::Block,
+) -> Option<ir::Value> {
+    match target {
+        RegRep::Tagged => Some(tagged),
+        RegRep::Int32 => unbox_int32(stage, tagged, miss),
+        RegRep::Bool => emit_unbox_bool(stage, tagged, miss),
+        RegRep::Float64 { lua_float } => emit_unbox_f64(stage, tagged, lua_float, miss),
+    }
+}
+
 pub(super) fn convert_for_write(
     stage: &mut Emit<'_, '_>,
     word: ir::Value,
@@ -122,19 +147,21 @@ pub(super) fn convert_for_write(
     miss: ir::Block,
 ) -> Option<ir::Value> {
     match (src_fact, target) {
-        (RegRep::Tagged, RegRep::Tagged) => Some(word),
         (_, RegRep::Tagged) => Some(box_register(stage, src_fact, word)),
+        (RegRep::Tagged, _) => convert_from_tagged(stage, word, target, miss),
         (RegRep::Int32, RegRep::Int32) => Some(to_i32(stage, word)),
-        (RegRep::Tagged, RegRep::Int32) => unbox_int32(stage, word, miss),
-        (RegRep::Float64 { .. }, RegRep::Float64 { .. }) => Some(word),
+        (RegRep::Bool, RegRep::Bool) | (RegRep::Float64 { .. }, RegRep::Float64 { .. }) => {
+            Some(word)
+        }
         (RegRep::Int32, RegRep::Float64 { .. }) => {
             let narrow = to_i32(stage, word);
             Some(stage.i32_to_f64(narrow))
         }
-        (RegRep::Tagged, RegRep::Float64 { lua_float }) => {
-            emit_unbox_f64(stage, word, lua_float, miss)
-        }
         (RegRep::Float64 { .. }, RegRep::Int32) => float_to_exact_int32(stage, word, miss),
+        _ => {
+            let boxed = box_register(stage, src_fact, word);
+            convert_from_tagged(stage, boxed, target, miss)
+        }
     }
 }
 
@@ -174,6 +201,7 @@ pub(super) fn truthiness_for_rep(
     miss: ir::Block,
 ) -> Option<ir::Value> {
     match rep {
+        RegRep::Bool => Some(val),
         RegRep::Int32 => {
             let extended = stage.uextend32(val);
             Some(stage.ne_imm(extended, 0_u64))

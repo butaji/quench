@@ -93,6 +93,17 @@ pub const fn arithmetic_base(kind: u8) -> u8 {
         EXACT_MUL => MUL,
         EXACT_DIV => DIV,
         EXACT_NEG => NEG,
+        EXACT_AND => AND,
+        EXACT_OR => OR,
+        EXACT_XOR => XOR,
+        EXACT_SHL => SHL,
+        EXACT_SHR => SHR,
+        EXACT_SQRT => SQRT,
+        EXACT_FLOOR => FLOOR,
+        EXACT_CEIL => CEIL,
+        EXACT_ABS => ABS,
+        EXACT_MIN => MIN,
+        EXACT_MAX => MAX,
         _ => kind,
     }
 }
@@ -101,7 +112,7 @@ pub const fn is_exact(kind: u8) -> bool {
     kind == FLOOR_REM || arithmetic_base(kind) != kind
 }
 pub const fn is_bitwise(kind: u8) -> bool {
-    AND <= kind && kind <= USHR
+    (AND <= kind && kind <= USHR) || (EXACT_AND <= kind && kind <= EXACT_SHR)
 }
 pub const fn is_compare(kind: u8) -> bool {
     LT <= kind && kind <= NE
@@ -115,6 +126,20 @@ pub const fn holds_int(place: u8) -> bool {
 pub fn commutes(kind: u8) -> bool {
     matches!(
         kind,
-        ADD | MUL | IMUL | AND | OR | XOR | MIN | MAX | ADD_NO_OVERFLOW | EXACT_ADD | EXACT_MUL | EQ | NE
+        ADD | MUL
+            | IMUL
+            | AND
+            | OR
+            | XOR
+            | MIN
+            | MAX
+            | ADD_NO_OVERFLOW
+            | EXACT_ADD
+            | EXACT_MUL
+            | EXACT_AND
+            | EXACT_OR
+            | EXACT_XOR
+            | EQ
+            | NE
     )
 }

@@ -10,9 +10,6 @@ use quench_runtime::vm::engine_types::LaneResidual;
 use quench_runtime::vm::tier_machine::Codes;
 use quench_runtime::vm::tier_policy::NATIVE_CREDIT_RUNS;
 
-/// The entries (leaves or completions) at which a body is first weighed.
-const FIRST_WEIGHING: u64 = 4;
-
 /// Credits the callees `method`'s body calls natively with `NATIVE_CREDIT_RUNS` completions
 /// (a bound, as the caller's completed runs need not reach each call).
 fn credit_native_callees(method: &quench_runtime::vm::engine_types::PublishedLaneMethod) {
@@ -143,11 +140,15 @@ impl LaneView {
         self.release_from_tier();
     }
 
-    /// Back pressure on the installed body from its completions, weighed at each doubling of them, so a body that
-    /// completes without leaving is weighed too. Whether it was withdrawn.
+    /// Back pressure on the installed body from its completions, weighed at each doubling of them past the prior
+    /// threshold, so a body that completes without leaving is weighed too. Whether it was withdrawn.
     #[inline]
     fn note_completion_pressure(&self, codes: &mut Codes, completions: u64) -> bool {
-        self.tier().history.get().completed_pressure.due(completions, FIRST_WEIGHING)
+        self.tier()
+            .history
+            .get()
+            .completed_pressure
+            .due(completions, self.tiers.lane_body.leave_prior_runs)
             && self.weigh_completions(codes, completions)
     }
 
@@ -168,12 +169,18 @@ impl LaneView {
 
     /// Back pressure on the installed body: a run that left it pays its recovery (the leave's replay and the lane's
     /// entry, `ExitReplay` + `BodyEntry`), a completed run saves what the body saves over the interpreter
-    /// (`entry_saving`). At each doubling of its leaves, a body whose leaves cost at least what its completions saved
-    /// over the runs since its last weighing is withdrawn and held at the interpreter's depth (`declined`). Whether it
-    /// was withdrawn.
+    /// (`entry_saving`). At each doubling of its leaves past `leave_prior_runs`, a body whose leaves cost at least
+    /// what its completions saved over the runs since its last weighing is withdrawn and held at the interpreter's depth
+    /// (`declined`). Whether it was withdrawn.
     fn note_leave_pressure(&self, codes: &mut Codes) -> bool {
         let (completions, leaves) = self.entry.note_leave();
-        if !self.tier().history.get().pressure.due(leaves, FIRST_WEIGHING) {
+        if !self
+            .tier()
+            .history
+            .get()
+            .pressure
+            .due(leaves, self.tiers.lane_body.leave_prior_runs)
+        {
             return false;
         }
         let Some(live) = self.installed() else { return false };

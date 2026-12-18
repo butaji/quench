@@ -9,7 +9,7 @@ use quench_emit::{Builder, Variable};
 use quench_runtime::Value;
 use quench_runtime::bytecode::Register;
 use quench_runtime::staged::frame::{CONTEXT_BODY, VALUE_WORD_BYTES};
-use quench_runtime::staged::machine::Lane;
+use quench_runtime::staged::machine::{Binary, Lane, Relation};
 use quench_runtime::staged::region::Region;
 use quench_runtime::staged::value::is_kind;
 use quench_runtime::staged::{NumericStage, Stage, emit_stage_rules};
@@ -18,10 +18,12 @@ use quench_runtime::vm::engine_types::CallContext;
 use crate::compiled::Crossing;
 use crate::compiled::object_slots::Emit;
 
-use super::super::frame::emit_unbox_f64;
+use super::super::frame::{emit_unbox_bool, emit_unbox_f64};
 use super::super::input::LoopSnapshot;
 use super::super::plan::{LoopPlan, RegRep};
 use super::super::property::{HoistedState, hoist_preheader};
+
+pub(super) const POLL_CHUNK: i32 = 1024;
 
 /// Runtime header words and hoisted preheader data held across a compiled `u-jit` loop body.
 pub struct EntryState {
@@ -31,7 +33,8 @@ pub struct EntryState {
     pub attention: ir::Value,
     pub capture_word: Option<ir::Value>,
     pub payload: Option<ir::Value>,
-    pub budget_var: Variable,
+    pub chunk_var: Variable,
+    pub remaining_var: Variable,
     pub vars: Vec<Variable>,
     pub hoisted: HoistedState,
 }
@@ -48,9 +51,10 @@ pub fn load_entry_state(
         property_values: None,
         gate: None,
         payload: None,
+        counts_clear_proven: false,
     };
     let attention = load_attention(&mut stage, context);
-    let budget_var = init_budget_var(&mut stage, context);
+    let (chunk_var, remaining_var) = init_budget_vars(&mut stage, context);
     let payload = load_adapter_payload(&mut stage, snapshot, context);
     stage.payload = payload;
     stage.gate = payload;
@@ -65,7 +69,8 @@ pub fn load_entry_state(
         attention,
         capture_word,
         payload,
-        budget_var,
+        chunk_var,
+        remaining_var,
         vars,
         hoisted,
     }
@@ -76,13 +81,24 @@ fn load_attention(stage: &mut Emit<'_, '_>, context: ir::Value) -> ir::Value {
     stage.load_u64(Region::Dispatch.readonly(), context, interrupt_off)
 }
 
-fn init_budget_var(stage: &mut Emit<'_, '_>, context: ir::Value) -> Variable {
+fn init_budget_vars(stage: &mut Emit<'_, '_>, context: ir::Value) -> (Variable, Variable) {
     let backedges_off = offset_of!(CallContext, head.backedges) as i32;
     let flags = stage.builder.region_flags(Region::Dispatch.mutable(), backedges_off);
     let budget = emit_stage_rules::load(stage.builder, Lane::I32, flags, context, backedges_off);
-    let var = stage.builder.declare_var(types::I32);
-    stage.builder.def_var(var, budget);
-    var
+    let chunk_limit = stage.i32_constant(POLL_CHUNK);
+    let over = emit_stage_rules::compare_imm(
+        stage.builder,
+        Relation::SignedGreater,
+        budget,
+        i64::from(POLL_CHUNK),
+    );
+    let chunk = emit_stage_rules::select(stage.builder, over, chunk_limit, budget);
+    let remaining = emit_stage_rules::binary(stage.builder, Binary::Sub, budget, chunk);
+    let chunk_var = stage.builder.declare_var(types::I32);
+    let remaining_var = stage.builder.declare_var(types::I32);
+    stage.builder.def_var(chunk_var, chunk);
+    stage.builder.def_var(remaining_var, remaining);
+    (chunk_var, remaining_var)
 }
 
 fn load_adapter_payload(
@@ -165,6 +181,7 @@ fn unbox_entry_value(
             stage.guard(is_int, entry_miss)?;
             Some(stage.narrow(tagged))
         }
+        RegRep::Bool => emit_unbox_bool(stage, tagged, entry_miss),
         RegRep::Float64 { lua_float } => emit_unbox_f64(stage, tagged, lua_float, entry_miss),
     }
 }
@@ -172,6 +189,7 @@ fn unbox_entry_value(
 fn default_entry_value(stage: &mut Emit<'_, '_>, rep: RegRep) -> ir::Value {
     match rep {
         RegRep::Int32 => stage.i32_constant(0),
+        RegRep::Bool => emit_stage_rules::constant(stage.builder, Lane::I8, 0),
         RegRep::Float64 { .. } => stage.f64_constant(0.0),
         RegRep::Tagged => stage.constant(Value::UNDEFINED.to_bits()),
     }

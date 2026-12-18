@@ -27,6 +27,9 @@ mod unwinder_wraps;
 fn main() {
     cli_layout::project_if_requested();
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo::rerun-if-changed=../layout_projection.rs");
+    println!("cargo::rerun-if-changed=../layout_early.rs");
+    println!("cargo::rerun-if-changed=../layout_selector.rs");
     link_binaries_for_target();
 }
 
@@ -46,6 +49,12 @@ fn link_binaries_for_target() {
     }
     if static_process {
         write_c_library_table();
+        if os == "linux"
+            && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
+            && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
+        {
+            wrap_libc_cold_entries();
+        }
     }
 }
 
@@ -72,6 +81,25 @@ fn link_linux_binaries(static_runtime: bool) {
         // basic blocks: the qualification build's block layout (`bolt-profile`).
         println!("cargo:rustc-link-arg-bins=-Wl,--emit-relocs");
     }
+    println!("cargo::rerun-if-changed=../discard_unwind.rs");
+    println!("cargo::rerun-if-env-changed=CARGO_ENCODED_RUSTFLAGS");
+    if discard_unwind::profile_aborts() {
+        discard_unwind_tables();
+    }
+}
+
+#[path = "../discard_unwind.rs"]
+mod discard_unwind;
+
+fn discard_unwind_tables() {
+    let out = std::path::PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
+    let script = out.join("discard-unwind.ld");
+    if std::fs::read_to_string(&script).as_deref().ok() != Some(discard_unwind::DISCARD_UNWIND_TABLES) {
+        std::fs::write(&script, discard_unwind::DISCARD_UNWIND_TABLES)
+            .expect("write discard-unwind.ld");
+    }
+    println!("cargo:rustc-link-arg-bin=quench=-Wl,--no-eh-frame-hdr");
+    println!("cargo:rustc-link-arg-bin=quench=-Wl,-T,{}", script.display());
 }
 
 /// The x86_64 huge page, 2 MiB.
@@ -91,4 +119,11 @@ fn align_code_to_huge_pages() {
 /// probe goes to the CLI's wrapper, which runs it once crypto first initializes.
 fn defer_crypto_capabilities() {
     println!("cargo:rustc-link-arg-bin=quench=-Wl,--wrap=OPENSSL_cpuid_setup");
+}
+
+/// Exempts `.quench.libc_cold` before glibc starts a thread or child with `SIGSEGV` masked.
+fn wrap_libc_cold_entries() {
+    for sym in ["pthread_create", "posix_spawn", "fork"] {
+        println!("cargo:rustc-link-arg-bin=quench=-Wl,--wrap={sym}");
+    }
 }

@@ -28,6 +28,8 @@ pub struct Emit<'a, 'b> {
     /// (`property_values` is `None`): `Table::PropertyValues` then reads the payload's property
     /// buffer where it is used, after any call the operation made before it.
     pub payload: Option<ir::Value>,
+    /// Whether the enclosing preheader already proved `(store_watch & STORE_WATCH_COUNTS) == 0`.
+    pub counts_clear_proven: bool,
 }
 
 /// An immediate of the Cranelift stage: a constant, or a value the caller holds as one (a stencil's

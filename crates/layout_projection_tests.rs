@@ -19,7 +19,10 @@ fn map_rows_keep_sized_selected_inputs() {
         names,
         [".text.hot", ".rodata..Lanon.1.0", ".data.rel.ro..Lanon.2.0", ".rodata.str1.1", ".rodata.str1.1"]
     );
-    assert_eq!(inputs[0], Input { start: 0x100, size: 0x20, name: ".text.hot", early_owner: None });
+    assert_eq!(
+        inputs[0],
+        Input { start: 0x100, size: 0x20, name: ".text.hot", owner: Some(SectionOwner::Object("a.o")) }
+    );
 }
 
 #[test]
@@ -30,6 +33,10 @@ fn containment_finds_the_section_holding_an_address() {
     assert_eq!(containing(&inputs, 0x0), None);
 }
 
+fn early_rodata(rodata: &str) -> EarlySelectors {
+    EarlySelectors { text: String::new(), rodata: rodata.to_owned(), relro: String::new() }
+}
+
 #[test]
 fn script_lists_unique_ranked_sections_and_keeps_the_catch_all() {
     let inputs = map_inputs(MAP);
@@ -38,34 +45,68 @@ fn script_lists_unique_ranked_sections_and_keeps_the_catch_all() {
     ranks[index(".rodata..Lanon.1.0")] = Some(Rank { hot: 0, depth: 0 });
     ranks[index(".data.rel.ro..Lanon.2.0")] = Some(Rank { hot: 1, depth: 0 });
     ranks[index(".rodata.str1.1")] = Some(Rank { hot: 0, depth: 0 });
-    let out = script(&inputs, &ranks, &unique_names(&inputs), PhaseBounds::from_hot(&HashMap::new()), "");
-    assert!(out.starts_with("OVERWRITE_SECTIONS {\n.text : { *(.text .text.*) }"));
+    let bounds = PhaseBounds::from_hot(&HashMap::new());
+    let out = script(
+        &inputs,
+        &ranks,
+        &unique_names(&inputs),
+        bounds,
+        &EarlySelectors::default(),
+        EarlyAnchor::Inline,
+    );
+    assert!(out.starts_with(INIT_PREFIX));
+    let overwrite = out.find(HEADER).unwrap();
+    assert!(overwrite >= INIT_PREFIX.len());
+    assert!(out.contains(".quench.libc_cold ALIGN(4096) : { __quench_libc_cold_start = .; *libc.a:*(.text .text.*) __quench_libc_cold_end = .; }"));
+    assert!(out.contains("*(EXCLUDE_FILE(*libc.a:*) .text .text.*)"));
     assert!(out.contains(".data.rel.ro : { *(\n.data.rel.ro..Lanon.2.0\n) *(.data.rel.ro .data.rel.ro.*) }"));
-    assert!(out.contains(".rodata : { *(\n.rodata..Lanon.1.0\n) *(.quench.bootstrap_constants_end) *(.rodata .rodata.*) }"));
+    assert!(out.contains(&format!(
+        ".rodata : {{ {MERGED_CONSTANTS} *(\n.rodata..Lanon.1.0\n) *(.quench.bootstrap_constants_end) *(.rodata .rodata.*) }}"
+    )));
     assert!(!out.contains("str1"));
 }
 
 #[test]
 fn distinct_ranks_emit_separate_clauses() {
     let inputs = vec![
-        Input { start: 0x100, size: 16, name: ".rodata.second", early_owner: None },
-        Input { start: 0x200, size: 16, name: ".rodata.first", early_owner: None },
+        Input { start: 0x100, size: 16, name: ".rodata.second", owner: None },
+        Input { start: 0x200, size: 16, name: ".rodata.first", owner: None },
     ];
     let ranks = vec![Some(Rank { hot: 2, depth: 0 }), Some(Rank { hot: 0, depth: 0 })];
-    let out = script(&inputs, &ranks, &unique_names(&inputs), PhaseBounds::from_hot(&HashMap::new()), "");
-    let expected = "*(\n.rodata.first\n) *(\n.rodata.second\n) *(.quench.bootstrap_constants_end) *(.rodata .rodata.*)";
-    assert!(out.contains(expected), "unexpected script:\n{out}");
+    let bounds = PhaseBounds::from_hot(&HashMap::new());
+    let out = script(
+        &inputs,
+        &ranks,
+        &unique_names(&inputs),
+        bounds,
+        &EarlySelectors::default(),
+        EarlyAnchor::Inline,
+    );
+    let expected = format!(
+        "{MERGED_CONSTANTS} *(\n.rodata.first\n) *(\n.rodata.second\n) *(.quench.bootstrap_constants_end) *(.rodata .rodata.*)"
+    );
+    assert!(out.contains(&expected), "unexpected script:\n{out}");
 }
 
 #[test]
-fn large_sections_trail_small_sections_and_merged_constants() {
+fn sections_above_one_page_trail_small_sections_and_bootstrap_end() {
     let inputs = vec![
-        Input { start: 0x100, size: FAULT_AROUND_BYTES, name: ".rodata.big", early_owner: None },
-        Input { start: 0x20000, size: 32, name: ".rodata.small", early_owner: None },
+        Input { start: 0x100, size: PAGE_BYTES + 1, name: ".rodata.big", owner: None },
+        Input { start: 0x20000, size: PAGE_BYTES, name: ".rodata.small", owner: None },
     ];
     let ranks = vec![Some(Rank { hot: 0, depth: 0 }), Some(Rank { hot: 5, depth: 0 })];
-    let out = script(&inputs, &ranks, &unique_names(&inputs), PhaseBounds::from_hot(&HashMap::new()), "");
-    let expected = format!("*(\n.rodata.small\n) {MERGED_CONSTANTS} *(.quench.bootstrap_constants_end) *(\n.rodata.big\n) *(.rodata .rodata.*)");
+    let bounds = PhaseBounds::from_hot(&HashMap::new());
+    let out = script(
+        &inputs,
+        &ranks,
+        &unique_names(&inputs),
+        bounds,
+        &EarlySelectors::default(),
+        EarlyAnchor::Inline,
+    );
+    let expected = format!(
+        "{MERGED_CONSTANTS} *(\n.rodata.small\n) *(.quench.bootstrap_constants_end) *(\n.rodata.big\n) *(.rodata .rodata.*)"
+    );
     assert!(out.contains(&expected), "unexpected script:\n{out}");
     assert_eq!(out.matches("*(.quench.bootstrap_constants_end)").count(), 1, "{out}");
 }
@@ -77,9 +118,9 @@ fn budget_fixture<'a>(
     let mut inputs: Vec<Input<'a>> = names
         .iter()
         .enumerate()
-        .map(|(i, name)| Input { start: 0x1000 + i as u64 * 0x2000, size: 4096, name, early_owner: None })
+        .map(|(i, name)| Input { start: 0x1000 + i as u64 * 0x2000, size: 4096, name, owner: None })
         .collect();
-    inputs.push(Input { start: 0x90000, size: 512, name: ".rodata.extra", early_owner: None });
+    inputs.push(Input { start: 0x90000, size: 512, name: ".rodata.extra", owner: None });
     let mut ranks: Vec<Option<Rank>> = (0..26).map(|i| Some(Rank { hot: hot["r0"], depth: i })).collect();
     for key in ["s0", "c0", "b0", "z0", "r1"] {
         ranks.push(Some(Rank { hot: hot[key], depth: 0 }));
@@ -89,7 +130,15 @@ fn budget_fixture<'a>(
 
 #[test]
 fn bootstrap_constant_marker_is_emitted_once_before_the_catch_all_without_large_inputs() {
-    let out = script(&[], &[], &HashSet::new(), PhaseBounds::from_hot(&HashMap::new()), "");
+    let bounds = PhaseBounds::from_hot(&HashMap::new());
+    let out = script(
+        &[],
+        &[],
+        &HashSet::new(),
+        bounds,
+        &EarlySelectors::default(),
+        EarlyAnchor::Inline,
+    );
     assert_eq!(out.matches("*(.quench.bootstrap_constants_end)").count(), 1, "{out}");
     let marker = out.find("*(.quench.bootstrap_constants_end)").unwrap();
     let catch_all = out.find("*(.rodata .rodata.*)").unwrap();
@@ -103,7 +152,8 @@ fn selected_early_owner_moves_constants_before_the_remaining_rodata() {
         &[],
         &HashSet::new(),
         PhaseBounds::from_hot(&HashMap::new()),
-        "*libc.a:startup.o(.rodata .rodata.*)",
+        &early_rodata("*libc.a:startup.o(.rodata .rodata.*)"),
+        EarlyAnchor::ExceptTable,
     );
     let early = out.find("SECTIONS { .quench.early : {").unwrap();
     let rodata = out.find("SECTIONS {\n.rodata : {").unwrap();
@@ -112,9 +162,56 @@ fn selected_early_owner_moves_constants_before_the_remaining_rodata() {
     assert!(out.contains("*libc.a:startup.o(.rodata .rodata.*)"));
     assert!(out.contains("} INSERT BEFORE .gcc_except_table;"));
     assert!(out.contains("} INSERT AFTER .eh_frame;"));
-    assert!(out.contains(".text : { *(.text .text.*) }"));
+    assert!(out.contains(TEXT_TAIL));
     assert!(out.contains(".data.rel.ro : {"));
     assert_eq!(out.matches("*(.quench.bootstrap_constants_end)").count(), 1);
+}
+
+#[test]
+fn selected_early_owner_uses_rela_dyn_anchor_when_unwind_tables_are_discarded() {
+    let early = EarlySelectors {
+        text: String::new(),
+        rodata: "*libc.a:libc-start.o(.rodata .rodata.*)".to_owned(),
+        relro: "*libc.a:lc-ctype.o(.data.rel.ro .data.rel.ro.*)".to_owned(),
+    };
+    let out = script(
+        &[],
+        &[],
+        &HashSet::new(),
+        PhaseBounds::from_hot(&HashMap::new()),
+        &early,
+        EarlyAnchor::RelaDyn,
+    );
+    let rela = out.find("SECTIONS {\n.quench.early : { *libc.a:libc-start.o(.rodata .rodata.*) }\n.rodata : {").unwrap();
+    let overwrite = out.find(HEADER).unwrap();
+    assert!(out.starts_with(INIT_PREFIX));
+    assert!(rela < overwrite, "{out}");
+    assert!(out.contains("} INSERT AFTER .rela.dyn;\nOVERWRITE_SECTIONS"), "{out}");
+    assert!(!out[overwrite..].contains(".rodata :"), "{out}");
+    assert!(out.contains(".data.rel.ro : { *libc.a:lc-ctype.o(.data.rel.ro .data.rel.ro.*) *(.data.rel.ro .data.rel.ro.*) }"), "{out}");
+}
+
+#[test]
+fn selected_early_owner_prepends_rodata_when_inline_fallback_is_used() {
+    let early = EarlySelectors {
+        text: String::new(),
+        rodata: "*libc.a:libc-start.o(.rodata .rodata.*)".to_owned(),
+        relro: "*libc.a:lc-ctype.o(.data.rel.ro .data.rel.ro.*)".to_owned(),
+    };
+    let out = script(
+        &[],
+        &[],
+        &HashSet::new(),
+        PhaseBounds::from_hot(&HashMap::new()),
+        &early,
+        EarlyAnchor::Inline,
+    );
+    assert!(out.starts_with(INIT_PREFIX));
+    let overwrite = out.find(HEADER).unwrap();
+    assert!(overwrite >= INIT_PREFIX.len());
+    assert!(!out.contains(".quench.early"));
+    assert!(out.contains(".data.rel.ro : { *libc.a:lc-ctype.o(.data.rel.ro .data.rel.ro.*) *(.data.rel.ro .data.rel.ro.*) }"), "{out}");
+    assert!(out.contains(&format!(".rodata : {{ *libc.a:libc-start.o(.rodata .rodata.*) {MERGED_CONSTANTS} *(.quench.bootstrap_constants_end) *(.rodata .rodata.*) }}")), "{out}");
 }
 
 #[test]
@@ -124,15 +221,53 @@ fn phase_and_run_budgets_split_large_ranked_sets() {
     let names: Vec<String> = (0..30).map(|i| format!(".rodata.s{i}")).collect();
     let hot = hot_ranks(&order);
     let (inputs, ranks) = budget_fixture(&names, &hot);
-    let out = script(&inputs, &ranks, &unique_names(&inputs), bounds, "");
+    let out = script(
+        &inputs,
+        &ranks,
+        &unique_names(&inputs),
+        bounds,
+        &EarlySelectors::default(),
+        EarlyAnchor::Inline,
+    );
     let (_, rodata) = out.split_once("\n.rodata :").unwrap();
     assert!(rodata.matches("*(").count() >= 15, "expected phase + run buckets:\n{out}");
-    assert!(rodata.matches("*(").count() <= 38, "clause count exceeded bound:\n{out}");
-    let offsets: Vec<_> = ["s26", "s0", "s27", "s28", "s29"]
+    assert!(rodata.matches("*(").count() <= 39, "clause count exceeded bound:\n{out}");
+    let offsets: Vec<_> = ["s26", "s0", "quench.bootstrap_constants_end", "s27", "s28", "s29"]
         .into_iter()
-        .map(|tag| rodata.find(&format!(".rodata.{tag}")).unwrap())
+        .map(|tag| rodata.find(tag).unwrap())
         .collect();
-    assert!(offsets.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(offsets.windows(2).all(|pair| pair[0] < pair[1]), "{out}");
+}
+
+#[test]
+fn compile_boot_realm_precede_late_run_after_early_cap() {
+    let order = format!("s0\n{START_END}\nr0\n{RUN_END}\nc0\n{COMPILE_END}\nb0\n{BOOT_END}\nz0\n");
+    let hot = hot_ranks(&order);
+    let bounds = PhaseBounds::from_hot(&hot);
+    let count = 34;
+    let names: Vec<String> = (0..count).map(|i| format!(".rodata.run{i}")).collect();
+    let mut inputs: Vec<Input<'_>> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| Input { start: 0x1000 + i as u64 * 0x1000, size: 4096, name, owner: None })
+        .collect();
+    inputs.push(Input { start: 0x90000, size: 128, name: ".rodata.comp", owner: None });
+    let mut ranks: Vec<Option<Rank>> =
+        (0..count).map(|i| Some(Rank { hot: hot["r0"], depth: i as u32 })).collect();
+    ranks.push(Some(Rank { hot: hot["c0"], depth: 0 }));
+    let out = script(
+        &inputs,
+        &ranks,
+        &unique_names(&inputs),
+        bounds,
+        &EarlySelectors::default(),
+        EarlyAnchor::Inline,
+    );
+    let early = out.find(".rodata.run0").unwrap();
+    let marker = out.find("*(.quench.bootstrap_constants_end)").unwrap();
+    let comp = out.find(".rodata.comp").unwrap();
+    let late = out.find(&format!(".rodata.run{}", count - 1)).unwrap();
+    assert!(early < marker && marker < comp && comp < late, "{out}");
 }
 
 #[test]
@@ -144,6 +279,71 @@ fn start_marker_after_run_end_does_not_collapse_run_band() {
     assert!(matches!(bounds.band(hot["c0"]), Band::Compile));
     assert!(matches!(bounds.band(hot["b0"]), Band::Boot));
     assert!(matches!(bounds.band(hot["s0"]), Band::Realm));
+}
+
+#[test]
+fn non_unique_sections_emit_deduplicated_owner_selectors() {
+    let map = "\
+          1000 1000 20 8 /build/libcore-1.rlib(core-1.rcgu.o):(.rodata)\n\
+          1020 1020 20 8 /build/libcore-1.rlib(core-1.rcgu.o):(.rodata)\n\
+          1040 1040 20 8 /build/main.o:(.data.rel.ro.local)\n\
+          1060 1060 20 8 /build/other.o:(.data.rel.ro.local)\n";
+    let inputs: Vec<_> = map.lines().filter_map(map_row).collect();
+    let ranks = vec![Some(Rank { hot: 1, depth: 0 }), Some(Rank { hot: 5, depth: 0 }), Some(Rank { hot: 2, depth: 0 }), None];
+    let bounds = PhaseBounds::from_hot(&HashMap::new());
+    let out = script(
+        &inputs,
+        &ranks,
+        &unique_names(&inputs),
+        bounds,
+        &EarlySelectors::default(),
+        EarlyAnchor::Inline,
+    );
+    assert_eq!(out.matches("*libcore-1.rlib:core-1.rcgu.o(.rodata)").count(), 1, "{out}");
+    assert_eq!(out.matches("*main.o(.data.rel.ro.local)").count(), 1, "{out}");
+    assert!(!out.contains("*other.o(.data.rel.ro.local)"), "{out}");
+}
+
+#[test]
+fn oversized_owner_qualified_section_stays_in_catch_all() {
+    let map = "\
+          1000 1000 1200 8 /build/huge.o:(.rodata)\n\
+          2200 2200   40 8 /build/small.o:(.rodata)\n";
+    let inputs: Vec<_> = map.lines().filter_map(map_row).collect();
+    let ranks = vec![Some(Rank { hot: 1, depth: 0 }), Some(Rank { hot: 2, depth: 0 })];
+    let bounds = PhaseBounds::from_hot(&HashMap::new());
+    let out = script(
+        &inputs,
+        &ranks,
+        &unique_names(&inputs),
+        bounds,
+        &EarlySelectors::default(),
+        EarlyAnchor::Inline,
+    );
+    assert!(!out.contains("*huge.o(.rodata)"), "{out}");
+    assert!(out.contains("*small.o(.rodata)"), "{out}");
+}
+
+#[test]
+fn merged_constant_pools_never_emit_owner_selectors() {
+    let map = "\
+          1080 1080 10 1 /build/libcore-1.rlib(core-1.rcgu.o):(.rodata.str1.1)\n\
+          1090 1090 10 1 /build/other.o:(.rodata.str1.1)\n\
+          10a0 10a0 10 8 /build/main.o:(.rodata.cst8)\n\
+          10b0 10b0 10 8 /build/other.o:(.rodata.cst8)\n";
+    let inputs: Vec<_> = map.lines().filter_map(map_row).collect();
+    let ranks = vec![Some(Rank { hot: 1, depth: 0 }), None, Some(Rank { hot: 1, depth: 0 }), None];
+    let bounds = PhaseBounds::from_hot(&HashMap::new());
+    let out = script(
+        &inputs,
+        &ranks,
+        &unique_names(&inputs),
+        bounds,
+        &EarlySelectors::default(),
+        EarlyAnchor::Inline,
+    );
+    assert!(!out.contains("*libcore-1.rlib:core-1.rcgu.o(.rodata.str1.1)"), "{out}");
+    assert!(!out.contains("*main.o(.rodata.cst8)"), "{out}");
 }
 
 #[cfg(unix)]

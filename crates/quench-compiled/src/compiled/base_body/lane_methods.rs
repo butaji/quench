@@ -262,7 +262,7 @@ impl Vm {
         folds: bool,
         program: &ResidualProgram,
         function: u32,
-        (code, parameters): (&[WideInstruction], &[Value]),
+        (code, parameters, captured): (&[WideInstruction], &[Value], &[(usize, Value)]),
         body: &quench_runtime::bytecode::Function,
     ) -> SiteFacts {
         if !folds {
@@ -275,11 +275,12 @@ impl Vm {
         SiteFacts {
             constructors: self.instanceof_constructors(program, code, parameters),
             presences: self.membership_facts(code),
-            globals: Some(self.global_table(
+            globals: Some(self.global_table_with_captures(
                 program,
                 function,
                 &super::osr_compile::loop_unit(body),
                 GlobalTable::Base,
+                captured,
             )),
         }
     }
@@ -411,11 +412,13 @@ impl Vm {
     /// Decode the body once. Admission inspects the same rows the region takes ownership of.
     /// The base body of `function` compiled for the argument facts `key` its callers prove (`ArgFacts::UNKNOWN` for the
     /// generic body): published to `caller`'s generic or keyed slot (`Slot`).
+    #[allow(clippy::too_many_arguments)]
     pub fn base_body_work(
         &mut self,
         program: &ResidualProgram,
         function: u32,
         parameters: &[Value],
+        captured: &[(usize, Value)],
         caller: &crate::compiled::lane_interface::LaneView,
         direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
         key: ArgFacts,
@@ -423,19 +426,21 @@ impl Vm {
         // An execution-only build (no `jit`) stitches no stencil body.
         #[cfg(not(feature = "jit"))]
         {
-            let _ = (program, function, parameters, caller, direct, key);
+            let _ = (program, function, parameters, captured, caller, direct, key);
             return LaneBodyOutcome::Declined;
         }
         #[cfg(feature = "jit")]
-        self.base_body_work_compiled(program, function, parameters, caller, direct, key)
+        self.base_body_work_compiled(program, function, parameters, captured, caller, direct, key)
     }
 
     #[cfg(feature = "jit")]
+    #[allow(clippy::too_many_arguments)]
     fn base_body_work_compiled(
         &mut self,
         program: &ResidualProgram,
         function: u32,
         parameters: &[Value],
+        captured: &[(usize, Value)],
         caller: &crate::compiled::lane_interface::LaneView,
         direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
         key: ArgFacts,
@@ -447,9 +452,7 @@ impl Vm {
         if let Err(outcome) = self.admit_base_body(body, &code, parameters, caller) {
             return outcome;
         }
-        let Some(inputs) =
-            self.folded_inputs(program, function, body, code, parameters, direct, key)
-        else {
+        let Some(inputs) = self.folded_inputs(program, function, body, code, parameters, captured, direct, key) else {
             return LaneBodyOutcome::Declined;
         };
         let built = match self.build_folded_body(program, &inputs, (function, body.registers), caller) {
@@ -461,11 +464,8 @@ impl Vm {
             Err(_) => return LaneBodyOutcome::Declined,
         };
         self.publish_base_body(
-            built,
-            (function, body.registers, key),
-            inputs.callees,
-            (inputs.region.instructions(), inputs.invalidation),
-            caller,
+            built, (function, body.registers, key), inputs.callees,
+            (inputs.region.instructions(), inputs.invalidation), caller,
             EntryFacts::of(body.call_plan(program).addresses_locals),
         )
     }

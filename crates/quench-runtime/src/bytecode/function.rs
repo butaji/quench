@@ -210,7 +210,8 @@ pub(super) struct PackedHeader {
 }
 
 const _: () = assert!(size_of::<PackedHeader>() == 24);
-const _: () = assert!(size_of::<FunctionSlot>() == 56);
+// The compiled code of a first-call stub takes one word (`FunctionSlot::compiled`).
+const _: () = assert!(size_of::<FunctionSlot>() == 64);
 
 pub(super) const NO_WORD: u32 = u32::MAX;
 

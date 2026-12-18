@@ -58,8 +58,8 @@ pub(crate) mod value {
     };
     pub(crate) use quench_edge::types::WORD32_SHIFT_MASK;
     pub(crate) use crate::layout::value_encoding::{
-        HEAP_FAMILY_BITS, HEAP_FAMILY_SHIFT, LOWER_WORD, NARROW_HEAP_FAMILIES, NarrowLayout,
-        TAG_BOOL, TAG_DELETED, TAG_NULL, TAG_UNDEFINED, ValueLayout,
+        DELETED_NARROW, HEAP_FAMILY_BITS, HEAP_FAMILY_SHIFT, LOWER_WORD, NARROW_HEAP_FAMILIES,
+        NarrowLayout, TAG_BOOL, TAG_DELETED, TAG_NULL, TAG_UNDEFINED, ValueLayout,
     };
     /// The process's upper-word table, which the one row that decodes a narrow value (the
     /// site field read, `heap_rows.rs`) is given as value hole 1.

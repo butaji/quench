@@ -146,7 +146,14 @@ impl Vm {
                     }
                     _ => false,
                 };
-                (record.kind(), derived)
+                let kind = match record.kind() {
+                    FunctionKind::User(program_id, id) => {
+                        let (program_id, id) = self.entered_code(program_id, id);
+                        FunctionKind::User(program_id, id)
+                    }
+                    native => native,
+                };
+                (kind, derived)
             }
             _ => unreachable!("IsConstructor accepted a non-function target"),
         }

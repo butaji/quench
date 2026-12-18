@@ -64,5 +64,13 @@ pub(super) fn held_object(reads: &GlobalReads, pc: usize, read: GlobalRead) -> b
     let GlobalRead::Stable { fact, .. } = read else {
         return false;
     };
-    matches!(reads.get(&(pc + 1)), Some(GlobalRead::NativeMember { cell: Some(cell), .. }) if cell.fact == fact)
+    match reads.get(&(pc + 1)) {
+        Some(GlobalRead::NativeMember { cell: Some(cell), .. }) => cell.fact == fact,
+        Some(GlobalRead::HostIntrinsic {
+            cell: Some(cell),
+            from_capture: false,
+            ..
+        }) => cell.fact == fact,
+        _ => false,
+    }
 }

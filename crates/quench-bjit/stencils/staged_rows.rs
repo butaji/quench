@@ -19,13 +19,13 @@ use crate::bytecode::Operand;
 use crate::codes::{
     STAGED_BITWISE_NOT, STAGED_COERCIBLE, STAGED_INIT_LOCAL, STAGED_LOOSE_EQ, STAGED_LOOSE_NE,
     STAGED_RELVAL_LT, STAGED_RELVAL_NE, STAGED_REMAINDER, STAGED_STRICT_EQ, STAGED_STRICT_NE,
-    STAGED_VOID, any_double,
+    STAGED_VALUE_EQ, STAGED_VALUE_NE, STAGED_VOID, any_double,
 };
 use crate::places::{DEST, LEFT, Places, RIGHT, finish};
 use crate::staged::numeric::{BitwiseNotOperation, RemainderOperation};
 use crate::staged::stencil_rows::{
     step_coercible_of, step_equality_of, step_initialize_local_of, step_relation_value_of,
-    step_void_of,
+    step_value_equality_of, step_void_of,
 };
 use crate::staged::{Concrete, Domain, NegativeZero, NumberOperation, Step, numeric, op_kind};
 use crate::words::{HOLE_A, Out, S, exit_here, hole};
@@ -155,6 +155,23 @@ pub(crate) fn equality_row<const STRICT: bool, const NEGATED: bool>(mut frame: P
     finish(frame, done)
 }
 
+/// Lua value-equality row (`BINARY_OP_VALUE_EQUAL`, or `_NOT_EQUAL` when `NEGATED`): inline Numbers and
+/// non-matching primitives settle in registers; distinct heap cells leave to the VM.
+#[inline(always)]
+pub(crate) fn value_equality_row<const NEGATED: bool>(mut frame: Places) -> Out {
+    let done = matches!(
+        step_value_equality_of::<NEGATED, _, _>(
+            &mut Concrete::from_hole(0),
+            &mut frame,
+            DEST,
+            LEFT,
+            RIGHT,
+        ),
+        Step::Value(_)
+    );
+    finish(frame, done)
+}
+
 /// The staged row of code `KIND` over the places `D`, `A`, `B`.
 #[inline(always)]
 pub(crate) fn run<const KIND: u8, const D: u8, const A: u8, const B: u8>(s: S) -> Out {
@@ -178,7 +195,14 @@ fn state_run<const KIND: u8, const D: u8, const A: u8, const B: u8>(s: S) -> Out
         coercible_row(Places::new::<D, A, B>(s))
     } else if const { KIND == STAGED_VOID } {
         void_row(Places::new::<D, A, B>(s))
-    } else if const { KIND == STAGED_LOOSE_EQ } {
+    } else {
+        equality_dispatch::<KIND, D, A, B>(s)
+    }
+}
+
+#[inline(always)]
+fn equality_dispatch<const KIND: u8, const D: u8, const A: u8, const B: u8>(s: S) -> Out {
+    if const { KIND == STAGED_LOOSE_EQ } {
         equality_row::<false, false>(Places::new::<D, A, B>(s))
     } else if const { KIND == STAGED_LOOSE_NE } {
         equality_row::<false, true>(Places::new::<D, A, B>(s))
@@ -186,6 +210,10 @@ fn state_run<const KIND: u8, const D: u8, const A: u8, const B: u8>(s: S) -> Out
         equality_row::<true, false>(Places::new::<D, A, B>(s))
     } else if const { KIND == STAGED_STRICT_NE } {
         equality_row::<true, true>(Places::new::<D, A, B>(s))
+    } else if const { KIND == STAGED_VALUE_EQ } {
+        value_equality_row::<false>(Places::new::<D, A, B>(s))
+    } else if const { KIND == STAGED_VALUE_NE } {
+        value_equality_row::<true>(Places::new::<D, A, B>(s))
     } else {
         exit_here(s)
     }

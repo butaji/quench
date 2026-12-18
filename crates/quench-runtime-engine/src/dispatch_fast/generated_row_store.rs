@@ -126,14 +126,16 @@ macro_rules! store_completed {
         use crate::dispatch_fast::operand_feedback::OperandKinds;
         use quench_edge::LayoutId;
 
-        unsafe {
-            crate::dispatch_fast::operand_feedback::note_element(
-                $cx,
-                $ip,
-                OperandKinds::NONE,
-                $r.get(Register::from_raw($i.a)),
-            )
-        };
+        if unsafe { crate::dispatch_fast::operand_feedback::collects_feedback($cx) } {
+            unsafe {
+                crate::dispatch_fast::operand_feedback::note_element(
+                    $cx,
+                    $ip,
+                    OperandKinds::NONE,
+                    $r.get(Register::from_raw($i.a)),
+                )
+            };
+        }
         let script: *mut LaneContext = $view.memory.bytes.cast();
         if let Some(hint) = $frame.stored {
             if const { $flag != crate::dispatch_fast::POLY_SITE } {

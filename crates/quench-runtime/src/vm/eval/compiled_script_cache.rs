@@ -294,8 +294,9 @@ impl Vm {
         self.decode_kept_script(Rc::new(bytes) as crate::KeptBytes, source, name, origin)
     }
 
-    /// Prepares the script that runs from the compiled `residual` of a host script: from its
-    /// compact form when it compiled from its own text (`goal`), else with its records settled.
+    /// Prepares the script that runs from the compiled `residual` of a host script: tiny scripts
+    /// run directly without paying ~250 KiB of binary codec text/rodata pages, while larger
+    /// scripts keep compact encoded bodies.
     fn finish_embedding_script(
         &mut self,
         mut residual: crate::ResidualProgram,
@@ -305,6 +306,10 @@ impl Vm {
         goal: Option<&str>,
         scratch: Option<crate::compile::ScratchPhase>,
     ) -> Result<crate::PreparedScript, JsError> {
+        if goal.is_some() && is_tiny_host_script(source, &residual) {
+            drop(scratch);
+            return Ok(prepared_residual(residual));
+        }
         // Encoded before its records are released: encoding reads every record.
         if goal.is_some()
             && let Some(kept) =
@@ -316,11 +321,7 @@ impl Vm {
         }
         settle_compiled_records(&mut residual);
         drop(scratch);
-        Ok(crate::PreparedScript {
-            program: Rc::new(residual),
-            #[cfg(feature = "native-execution")]
-            native: None,
-        })
+        Ok(prepared_residual(residual))
     }
 
     pub(in crate::vm) fn store_prepared_script(
@@ -399,4 +400,20 @@ fn with_embedding_text(
 fn settle_compiled_records(residual: &mut crate::ResidualProgram) {
     // Its final source is settled, so a function compiles again from it on first call.
     residual.release_replayable_records();
+}
+
+const COMPACT_KEEP_MIN_SOURCE_BYTES: usize = 4 * 1024;
+const COMPACT_KEEP_MIN_FUNCTIONS: usize = 2;
+
+fn is_tiny_host_script(source: &str, residual: &crate::ResidualProgram) -> bool {
+    source.len() < COMPACT_KEEP_MIN_SOURCE_BYTES
+        && residual.functions.len() <= COMPACT_KEEP_MIN_FUNCTIONS
+}
+
+fn prepared_residual(residual: crate::ResidualProgram) -> crate::PreparedScript {
+    crate::PreparedScript {
+        program: Rc::new(residual),
+        #[cfg(feature = "native-execution")]
+        native: None,
+    }
 }

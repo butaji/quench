@@ -75,6 +75,8 @@ pub struct Callee<'f> {
     /// The program's nested field lookups by index (`FieldLookup::Site`), which the callee's nested reads name: its
     /// sites are the program's, as `reads` says.
     pub field_site: &'f dyn Fn(usize) -> Option<FieldSite>,
+    pub undefined_register: Option<Register>,
+    pub allow_empty_return: bool,
 }
 
 /// The activations around a call being planned, and what is left of the stitch's budget.
@@ -197,7 +199,7 @@ fn admit(
     context: &Context,
 ) -> Result<(), Refused> {
     if let Some(why) =
-        site_refusal(shape, facts, callee, context).or_else(|| callee_refusal(shape, facts, callee))
+        site_refusal(shape, facts, callee, context).or_else(|| callee_refusal(facts, callee))
     {
         return Err(why);
     }
@@ -209,11 +211,12 @@ fn admit(
     match callee.code.iter().find(|instruction| {
         let computed = instruction.split_return().0;
         !quench_runtime::staged::meaning::stitchable(computed)
+            && !admitted_empty_return(callee, **instruction)
             && !reads_plain_receiver(computed)
             && !stores_plain_receiver(computed)
             && !reads_plain_field(computed)
             && !reads_plain_element(computed)
-            && !writes_plain_element(computed)
+            && !stores_plain_element(computed)
     }) {
         Some(instruction) => Err(Refused::Opcode(instruction.op().class())),
         None => Ok(()),
@@ -257,18 +260,12 @@ fn site_refusal(
 }
 
 /// The first refusal of the call's arguments, the callee's registers and its receiver.
-fn callee_refusal(shape: &CallShape, facts: &DirectFacts, callee: &Callee) -> Option<Refused> {
+fn callee_refusal(facts: &DirectFacts, callee: &Callee) -> Option<Refused> {
     [
-        (
-            callee
-                .homes
-                .iter()
-                .any(|(argument, _)| *argument >= shape.argc),
-            Refused::Unfold(unfold::Refused::Arguments),
-        ),
         (
             (0..callee.registers).map(Register::from_raw).any(|register| {
                 callee.live.is_live(0, register)
+                    && callee.undefined_register != Some(register)
                     && callee.homes.iter().all(|(_, home)| *home != register)
             }),
             Refused::Unfold(unfold::Refused::Uninitialized),
@@ -325,16 +322,20 @@ fn reads_plain_element(instruction: WideInstruction) -> bool {
         && instruction.operand_b().register_index().is_some()
 }
 
-/// Whether `instruction` is a plain element store (`a[i] = v`), not returning: the emitter makes it the dense element
-/// store row (`Heap::Store`).
-fn writes_plain_element(instruction: WideInstruction) -> bool {
+/// Whether `instruction` is a plain element store (`a[i] = v`) through registers, not returning:
+/// the emitter makes it the dense store row with no entry view (`Heap::Store`).
+pub(super) fn stores_plain_element(instruction: WideInstruction) -> bool {
     instruction.result_flags() == 0
         && !instruction.returns_from_frame()
         && quench_runtime::staged::meaning_facts::is_element_write_operation(
-            crate::compiled::decoded(instruction).as_ref(),
+            crate::compiled::decoded_completed(instruction).as_ref(),
         )
 }
 
+/// Whether `instruction` is an empty return (`RETURN_NO_VALUES`) admitted when the call ignores return counts.
+fn admitted_empty_return(callee: &Callee, instruction: WideInstruction) -> bool {
+    callee.allow_empty_return && instruction.result_flags() == 0 && instruction.returns_no_values()
+}
 /// Whether `instruction` is a plain named field read of a register (`next.link`) or a nested lookup through its site
 /// (`this.output.mark`), not returning: the emitter makes it the site read with no facts (`Emitter::field_row`), which
 /// leaves where the cache entry does not answer.
@@ -458,6 +459,8 @@ fn unfold_at(
             code: callee.code,
             registers: callee.registers,
             homes: callee.homes,
+            undefined_register: callee.undefined_register,
+            allow_empty_return: callee.allow_empty_return,
         },
         site,
     )

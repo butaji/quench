@@ -103,6 +103,10 @@ pub enum Heap {
     /// Planned as the fast arm of the instruction's helper step (`base_region::steps::lowering::empty_array_arm`), its
     /// exit 0 that helper step. An empty object is the allocation step (`Step::Allocate`).
     EmptyArray,
+    /// A zero-length 1-based Lua `{}` array made inline from `JsStepHead::empty_one_based_array_*`.
+    EmptyOneBasedArray,
+    /// Lua `#x` sequence length fast arm (`SEQUENCE_LENGTH_ROW`).
+    SequenceLength,
     /// Stores the value operand (hole 1) into the own data field the site's cache entry (hole 2) names
     /// of the object register whose frame offset is hole 0, where the store gate admits it.
     SiteStore,
@@ -324,6 +328,7 @@ impl Heap {
                 | Heap::TypeofIndex
                 | Heap::TypeofString
                 | Heap::Instanceof
+                | Heap::SequenceLength
                 | Heap::TypeofIs { .. }
         )
     }
@@ -342,6 +347,7 @@ impl Heap {
                 | Heap::LoadLocal(_)
                 | Heap::Word
                 | Heap::EmptyArray
+                | Heap::EmptyOneBasedArray
                 | Heap::CharCodeAt
                 | Heap::ParseInt
         )

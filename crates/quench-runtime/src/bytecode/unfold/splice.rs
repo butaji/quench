@@ -22,6 +22,7 @@ pub struct Frame<'a> {
     pub continuation: u32,
     pub target: &'a dyn Fn(u32) -> Option<u32>,
     pub completion: Completion,
+    pub allow_empty_return: bool,
 }
 
 /// The caller instructions a callee `instruction` is in `frame`, the one rule every splicing tier applies: a
@@ -57,7 +58,9 @@ pub fn into(
 ) -> Option<smallvec::SmallVec<[WideInstruction; 3]>> {
     let mut out = smallvec::SmallVec::new();
     if instruction.op().is_return() {
-        (instruction.result_flags() == 0 && !instruction.returns_no_values()).then_some(())?;
+        (instruction.result_flags() == 0
+            && (frame.allow_empty_return || !instruction.returns_no_values()))
+        .then_some(())?;
         complete(frame, (frame.register)(instruction.register_a()), &mut out);
         return Some(out);
     }

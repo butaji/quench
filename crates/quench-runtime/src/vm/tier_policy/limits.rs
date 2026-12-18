@@ -86,11 +86,11 @@ pub const MAX_UNROLL_FACTOR: usize = 4;
 /// with the functions in flight; a function heavier than the bound compiles alone. A bound
 /// on the count of queued functions did not move the peak (one queued per worker instead
 /// of two, memory-first `--jit`, tsf-wasm 43.5-44.5 MB either way).
-/// Both memory policies bound in-flight Cranelift IR per compile burst (`[50_000, 50_000]`) so
-/// 4 parallel workers do not simultaneously materialize megabytes of whole-function IR and scratch
+/// Both memory policies bound in-flight Cranelift IR per compile burst (`[24_576, 24_576]`) so
+/// parallel workers do not simultaneously materialize megabytes of whole-function IR and scratch
 /// on large Wasm modules (`sqlite3-wasm`, `dotnet`, `Kotlin`).
 pub const WASM_COMPILE_INSTRUCTIONS_IN_FLIGHT: [Option<usize>; crate::MemoryPolicy::ALL.len()] =
-    [Some(50_000), Some(50_000)];
+    [Some(24_576), Some(24_576)];
 
 /// Cranelift IR instruction threshold past which a Wasm function compiles at
 /// `CompileLevel::Large` (`OptLevel::None` + single-pass regalloc) so outlier monolithic functions

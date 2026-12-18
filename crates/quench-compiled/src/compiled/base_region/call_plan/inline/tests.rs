@@ -94,6 +94,10 @@ fn parameters_live() -> RegisterMasks {
     RegisterMasks::Narrow(vec![0b11; 16].into())
 }
 
+fn no_field_site(_: usize) -> Option<crate::compiled::base_region::call_plan::inline::FieldSite> {
+    None
+}
+
 fn callee<'f>(
     code: &'f [WideInstruction],
     homes: &'f [(u16, Register)],
@@ -112,6 +116,9 @@ fn callee<'f>(
         captures: (0, 0),
         feedback: no_feedback(),
         reads: None,
+        field_site: &no_field_site,
+        undefined_register: None,
+        allow_empty_return: false,
     }
 }
 
@@ -331,15 +338,18 @@ fn assert_argument_and_identity_refusals() {
         homes: &few,
         ..callee(&code, &HOMES, &live)
     };
+    let site = InlineSite::plan(
+        &SHAPE,
+        &facts(),
+        &missing,
+        &mut Context::root(CALLER, BASE, &TierRows::Measured.table().stitch),
+    )
+    .expect("missing trailing argument should initialize to undefined");
+    assert_eq!(site.rows[0].decoded.kind, Kind::Move);
+    assert_eq!(site.rows[0].decoded.dst, Some(BASE + 2));
     assert_eq!(
-        InlineSite::plan(
-            &SHAPE,
-            &facts(),
-            &missing,
-            &mut Context::root(CALLER, BASE, &TierRows::Measured.table().stitch)
-        )
-        .err(),
-        Some(Refused::Unfold(unfold::Refused::Arguments))
+        site.rows[0].decoded.a,
+        Some(Source::Value(Value::UNDEFINED.to_bits()))
     );
     let record = DirectFacts {
         callee: IDENTITY + 1,

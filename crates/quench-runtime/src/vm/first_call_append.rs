@@ -12,7 +12,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         (program, function): (ProgramId, u32),
-    ) -> Option<FunctionKind> {
+    ) -> Option<(ProgramId, u32)> {
         if !self.programs.accepts_chunks(program, p) {
             return None;
         }
@@ -35,6 +35,6 @@ impl Vm {
         if program == self.active.program {
             self.set_active_program(program);
         }
-        Some(FunctionKind::User(program, target))
+        Some((program, target))
     }
 }

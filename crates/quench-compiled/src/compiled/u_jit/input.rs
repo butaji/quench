@@ -1,7 +1,9 @@
 //! Synchronous loop snapshot and admission for online `u-jit` (`Depth::Full`) compilation.
 
+mod facts;
 mod sites;
 
+use facts::{AnalysisFacts, analyze_loop_facts};
 pub use sites::{FieldReadEntry, FieldReadSnap, FieldStoreSnap, GlobalSnap, MathSite, ProtoConst};
 use sites::{BuildCtx, SnapshotCollector, classify_instructions};
 
@@ -65,6 +67,10 @@ pub struct LoopSnapshot {
     pub crossing: Crossing,
     pub uses_captures: bool,
     pub admitted: BitSet,
+    pub no_overflow: BitSet,
+    pub no_neg_zero: BitSet,
+    pub non_negative_index: BitSet,
+    pub within_bounds: BitSet,
     pub stable: StableFacts,
     pub roots: FoldedRoots,
     pub dump_clif: bool,
@@ -121,7 +127,8 @@ pub fn admit_and_snapshot(
         return Err(Refusal::NoTier);
     }
     let (shapes, collect) = collect_invariant_shapes(input, collect);
-    Ok(finalize_snapshot(input, function.registers, constants, admitted, sites, shapes, collect))
+    let analysis = analyze_loop_facts(input, &admitted);
+    Ok(finalize_snapshot(input, function.registers, constants, admitted, sites, shapes, collect, analysis))
 }
 
 fn run_classification(
@@ -297,10 +304,12 @@ struct SnapMeta {
     crossing: Crossing,
     realm_proof: Option<(u64, i32)>,
     uses_captures: bool,
+    analysis: AnalysisFacts,
     stable: StableFacts,
     roots: FoldedRoots,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn finalize_snapshot(
     input: &LoopCompile<'_>,
     register_count: u16,
@@ -309,6 +318,7 @@ fn finalize_snapshot(
     sites: SnapSites,
     invariant_shapes: Vec<(Register, ShapeId)>,
     collect: SnapshotCollector,
+    analysis: AnalysisFacts,
 ) -> (LoopSnapshot, Crossing, OsrFacts, FoldedRoots, StableFacts) {
     let crossing = compute_crossing(&collect);
     let realm_proof = collect.realm_proof;
@@ -325,7 +335,7 @@ fn finalize_snapshot(
     };
     let meta = SnapMeta {
         register_count, constants, admitted, sites, invariant_shapes, crossing,
-        realm_proof, uses_captures, stable: stable.clone(), roots: roots.clone(),
+        realm_proof, uses_captures, analysis, stable: stable.clone(), roots: roots.clone(),
     };
     let snapshot = build_loop_snapshot(input, meta);
     (snapshot, crossing, facts, roots, stable)
@@ -356,6 +366,10 @@ fn build_loop_snapshot(input: &LoopCompile<'_>, meta: SnapMeta) -> LoopSnapshot 
         crossing: meta.crossing,
         uses_captures: meta.uses_captures,
         admitted: meta.admitted,
+        no_overflow: meta.analysis.no_overflow,
+        no_neg_zero: meta.analysis.no_neg_zero,
+        non_negative_index: meta.analysis.non_negative_index,
+        within_bounds: meta.analysis.within_bounds,
         stable: meta.stable,
         roots: meta.roots,
         dump_clif: native_dump_directory().is_some(),

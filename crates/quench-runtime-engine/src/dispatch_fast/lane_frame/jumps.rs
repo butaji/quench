@@ -226,7 +226,8 @@ macro_rules! row_jump_body {
                         r,
                         ip,
                         view,
-                        const { $notes && notes_compare_operands(OP, FLAG) },
+                        const { $notes && notes_compare_operands(OP, FLAG) }
+                            && unsafe { crate::dispatch_fast::operand_feedback::collects_feedback(cx) },
                     );
                     if const { matches!(compare_operands(FLAG), Some(true)) } {
                         operator.reads = operator.reads.with_immediate(Value::from_bits(i.mode));

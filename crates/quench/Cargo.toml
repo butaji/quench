@@ -31,7 +31,7 @@ default = [
 # Source entries use the interpreter and the host's native module and snapshot interfaces.
 # Static image support selects native-execution alone.
 source = ["native-execution", "quench-node/source", "quench-runtime/source", "quench-lua/lane"]
-jit = ["quench-node/jit", "quench-runtime/jit", "quench-wasm/jit", "quench-layers/jit", "quench-lua/jit"]
+jit = ["quench-node/jit", "quench-runtime/jit", "quench-wasm/jit", "quench-layers/jit", "quench-lua/jit", "dep:quench-lua-native"]
 bundled-sources = ["quench-node/bundled-sources"]
 native-execution = ["dep:quench-aot", "quench-runtime/native-execution", "quench-layers/native-execution", "quench-lua/native-execution"]
 intl = ["quench-node/intl", "quench-runtime/intl", "quench-layers/intl"]
@@ -56,6 +56,9 @@ libc = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 quench-alloc = { path = "../quench-alloc" }
+
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
+quench-lua-native = { path = "../quench-lua-native", optional = true }
 
 [dev-dependencies]
 wast = { workspace = true }

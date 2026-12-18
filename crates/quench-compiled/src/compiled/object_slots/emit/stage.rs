@@ -224,6 +224,9 @@ impl Stage for Emit<'_, '_> {
     /// Whether an immediate store needs no barrier log: the gate word's counts bit is clear. A stage
     /// with no payload is open: no heap keeps counts.
     fn immediate_store_open(&mut self) -> ir::Value {
+        if self.counts_clear_proven {
+            return emit_stage_rules::constant(self.machine(), Lane::I8, 1);
+        }
         let Some(payload) = self.gate else {
             return emit_stage_rules::constant(self.machine(), Lane::I8, 1);
         };

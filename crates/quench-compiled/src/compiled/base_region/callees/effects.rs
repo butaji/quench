@@ -57,3 +57,38 @@ fn native_returns(native: Native) -> ReturnFact {
         ArgFact::forget(Forget::Native)
     }
 }
+
+/// Lua internal helpers that consume the caller's multi-return count side channel.
+const LUA_MULTI_RETURN_HELPERS: [&str; 5] = [
+    "\0host:qlua_take_extra",
+    "\0host:qlua_take_extra1",
+    "\0host:qlua_pack_tail",
+    "\0host:qlua_append_tail",
+    "\0host:qlua_ret_tail",
+];
+
+/// Whether `shape`'s region ignores the callee's dynamic return count (neither tail-returning nor
+/// invoking any Lua multi-return helper in `region`).
+pub(super) fn ignores_return_count(
+    region: &LoopRegion,
+    program: &ResidualProgram,
+    shape: &CallShape,
+) -> bool {
+    if shape.returning {
+        return false;
+    }
+    !region.instructions().iter().any(|&instruction| {
+        quench_runtime::staged::meaning_facts::loaded_name_atom(instruction)
+            .and_then(|atom| program.atoms.get(atom.index()))
+            .is_some_and(|name| LUA_MULTI_RETURN_HELPERS.contains(&name))
+    })
+}
+
+/// Notes a refused inline in the trace's rejections, by why it was refused.
+pub(super) fn note_inline_refusal<E: std::fmt::Debug>(why: &E) {
+    super::super::note(|_, rejects| {
+        *rejects
+            .entry(format!("inline refused: {why:?}"))
+            .or_default() += 1
+    })
+}

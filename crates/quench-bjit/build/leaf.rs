@@ -176,7 +176,9 @@ fn closed(bytes: &[u8], scope: Scope) -> bool {
 fn staged_closure(text: &str) -> Option<bool> {
     if text.contains("mod ")
         || text.match_indices('!').any(|(at, _)| {
-            !text[..at].ends_with("//") && !text[at..].starts_with("!=")
+            !text[..at].ends_with("//")
+                && !text[at..].starts_with("!=")
+                && !matches!(text.as_bytes().get(at + 1), Some(byte) if byte.is_ascii_alphanumeric() || *byte == b'_')
         })
     {
         return Some(false);
@@ -388,6 +390,35 @@ fn staged_shortcut_accepts_only_literal_hints() {
         assert_ne!(staged_closure(&mixed), Some(true), "{item}");
         assert!(!closed(mixed.as_bytes(), Scope::Staged), "{item}");
     }
+}
+
+#[test]
+fn staged_shortcut_accepts_prefix_bang_and_rejects_macro_groups() {
+    for source in [
+        "fn f(flag: bool) { if !flag {} }",
+        "fn f() { let flag = true; let _ = !flag; }",
+        "fn f() { let _ = !_flag; }",
+        "const MASK: u32 = !1;",
+    ] {
+        assert_eq!(staged_closure(source), Some(true), "{source}");
+    }
+    for source in [
+        "fn f() { call!(); }",
+        "fn f() { call ! (); }",
+        "fn f() { call! /* comment */ (); }",
+        "fn f() { call!{}; }",
+        "fn f() { call![]; }",
+        "fn f() { let _ = ! flag; }",
+        "fn f() { let _ = !(flag); }",
+        "fn f() { let _ = !/* comment */flag; }",
+    ] {
+        assert_eq!(staged_closure(source), Some(false), "{source}");
+    }
+    assert_eq!(staged_closure("macro_rules!name { () => {} }"), None);
+    assert_eq!(staged_closure("fn f(flag: bool) { let _ = flag != false; }"), Some(true));
+    assert_eq!(staged_closure("// !comment"), Some(true));
+    assert_eq!(staged_closure("//! doc marker"), Some(true));
+    assert_eq!(staged_closure("/* !comment */"), Some(true));
 }
 
 #[test]

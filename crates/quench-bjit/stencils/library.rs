@@ -44,7 +44,8 @@ fn read_operands<T: Copy>(kind: u8, dst: T, a: T, b: T, mem: T) -> (T, T, T) {
         _ if is_compare(kind) => (mem, a, b),
         JUMP | JUMP_POLL | JUMP_WATCH | POLL | POLL_COUNT | TAG_INIT | COUNTED_PREP => (mem, mem, mem),
         COUNTED_STEP => (dst, mem, mem),
-        GUARD | UNBOX | UNBOX_INT | NOT | NOT_NF | NEG | EXACT_NEG | CLZ32 | MATH_FIRST..=MATH_LAST => {
+        GUARD | UNBOX | UNBOX_INT | NOT | NOT_NF | NEG | EXACT_NEG
+        | EXACT_SQRT | EXACT_FLOOR | EXACT_CEIL | EXACT_ABS | CLZ32 | MATH_FIRST..=MATH_LAST => {
             (dst, a, mem)
         }
         JUMP_TRUE | JUMP_FALSE | JUMP_TRUE_NF | JUMP_FALSE_NF | SPILL => (mem, a, mem),
@@ -59,16 +60,18 @@ pub(crate) fn double_row(kind: u8, [d, a, b]: [u8; 3]) -> bool {
     kind <= NE && !is_bitwise(kind) && any_double(d, a, b)
 }
 
-/// Whether the row speculates: double rows never do (a bitwise row reading a pinned double
-/// still speculates its int32 side), a copy or control row always does.
+/// Whether the row speculates: double rows and exact-float outputs never do; exact-value rows honor `spec`.
 fn speculates(kind: u8, places: [u8; 3], spec: bool) -> bool {
+    let exact_value = matches!(
+        kind,
+        EXACT_ADD..=EXACT_MUL | EXACT_NEG | EXACT_ABS | EXACT_MIN | EXACT_MAX
+    );
     if double_row(kind, places)
-        || kind == EXACT_DIV
-        || (matches!(kind, EXACT_ADD..=EXACT_MUL | EXACT_NEG)
-            && any_double(places[0], places[1], places[2]))
+        || matches!(kind, EXACT_DIV | EXACT_SQRT)
+        || (exact_value && any_double(places[0], places[1], places[2]))
     {
         false
-    } else if is_copy(kind) || (kind >= JUMP && !matches!(kind, EXACT_ADD..=EXACT_NEG)) {
+    } else if is_copy(kind) || (kind >= JUMP && !exact_value) {
         true
     } else {
         spec
@@ -234,24 +237,12 @@ fn int_products(places: &Places, rows: &mut Rows, copy: &[u8]) {
     product(rows, bitwise, &places.ints_dst, &places.src, &[true]);
     product(rows, bitwise, &[MEM], &places.src, &[false]);
     product(rows, bitwise, &places.ints_dst, &places.ints_src, &[false]);
+    product(rows, &[EXACT_AND, EXACT_OR, EXACT_XOR, EXACT_SHL, EXACT_SHR], &places.ints_dst, &places.ints_src, &[true]);
     let int_kinds: &[&[u8]] = &[
-        &int_arith,
-        NumberRelation::KINDS,
-        copy,
-        &[REM],
-        &[IMUL],
-        &[EXACT_ADD, EXACT_SUB, EXACT_MUL],
-        &[FLOOR_REM],
+        &int_arith, NumberRelation::KINDS, copy, &[REM, IMUL],
+        &[EXACT_ADD, EXACT_SUB, EXACT_MUL], &[FLOOR_REM],
     ];
-    for &kinds in int_kinds {
-        product(
-            rows,
-            kinds,
-            &places.ints_dst,
-            &places.ints_src,
-            &[true, false],
-        );
-    }
+    for &kinds in int_kinds { product(rows, kinds, &places.ints_dst, &places.ints_src, &[true, false]); }
     product(rows, &[EXACT_ADD, EXACT_SUB, EXACT_MUL, EXACT_DIV], &[MEM], &places.src, &[false]);
 }
 
@@ -298,7 +289,7 @@ fn control(places: &Places, rows: &mut Rows) {
     for dst in int_pins() {
         rows.insert(canonical((UNBOX_INT, dst, MEM, MEM, true)));
     }
-    for dst in [MEM].into_iter().chain(int_pins()) {
+    for dst in [MEM, MEMINT].into_iter().chain(int_pins()) {
         rows.insert(canonical((COUNTED_STEP, dst, MEM, MEM, true)));
     }
     for dst in double_pins() {
@@ -319,17 +310,18 @@ fn truthiness(places: &Places, rows: &mut Rows) {
         &places.dst,
         &[true],
     );
-    product(
-        rows,
-        &[NEG, SQRT, FLOOR, CEIL, TRUNC, ABS, ROUND, FROUND, SIGN],
-        &places.dst,
-        &places.src,
-        &[true],
-    );
+    product(rows, &[NEG, SQRT, FLOOR, CEIL, TRUNC, ABS, ROUND, FROUND, SIGN], &places.dst, &places.src, &[true]);
     // `Math.clz32` writes an int32 (0..=32) to an int destination, from an int32 or a Number.
     product(rows, &[CLZ32], &places.ints_dst, &places.src, &[true]);
     product(rows, &[EXACT_NEG], &places.ints_dst, &places.ints_src, &[true]);
     product(rows, &[EXACT_NEG], &[MEM], &places.src, &[false]);
+}
+
+fn exact_math(places: &Places, rows: &mut Rows) {
+    product(rows, &[EXACT_SQRT], &[MEM], &places.src, &[false]);
+    product(rows, &[EXACT_FLOOR, EXACT_CEIL], &places.ints_dst, &places.src, &[true]);
+    product(rows, &[EXACT_ABS, EXACT_MIN, EXACT_MAX], &places.ints_dst, &places.ints_src, &[true]);
+    product(rows, &[EXACT_ABS, EXACT_MIN, EXACT_MAX], &[MEM], &places.src, &[false]);
 }
 
 /// Bitwise tests read either Number place. Identity tests read a truthiness operand.
@@ -355,6 +347,7 @@ pub fn library() -> Vec<Code> {
     let mut rows = Rows::default();
     products(&places, &mut rows);
     exact_arithmetic(&places, &mut rows);
+    exact_math(&places, &mut rows);
     control(&places, &mut rows);
     int_case(&places, &mut rows);
     truthiness(&places, &mut rows);

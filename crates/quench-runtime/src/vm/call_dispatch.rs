@@ -370,6 +370,7 @@ impl Vm {
         let (program_id, id, env, realm) = match self.heap.function(callee) {
             Some(record) => match record.kind() {
                 FunctionKind::User(program_id, id) => {
+                    let (program_id, id) = self.entered_code(program_id, id);
                     (program_id, id, record.env, self.record_realm(record))
                 }
                 FunctionKind::Native(_) => {

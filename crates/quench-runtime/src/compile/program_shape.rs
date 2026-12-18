@@ -16,20 +16,19 @@ pub(crate) struct EvalContext {
 pub(super) enum ParsedProgramShape<'a> {
     Any,
     /// A classic host script run from its kept form, which records the room its first-call
-    /// chunks append in (`ResidualProgram::kept_chunk_room`): as `Any`, and a large one's
-    /// functions compile on first call (`stubbing`). Its functions stub as an eval's do: its
-    /// chunks append to the program it runs (`ResidualProgram::restore_chunk_room`), so calls
-    /// into them stay within one program. A module's never stub.
+    /// chunks append in (`ResidualProgram::kept_chunk_room`): as `Any`, and its functions and
+    /// arrows compile on first call (`stubbing`), as an eval's do: its chunks append to the
+    /// program it runs (`ResidualProgram::restore_chunk_room`), so calls into them stay within
+    /// one program.
     FirstCallScript,
     /// A script whose functions keep their records: a host script whose program keeps only
     /// part of its compiled text (a static body), from which they cannot compile again, or an
     /// application's entry, whose own functions mostly run.
     KeptRecords,
     /// A Function-constructor program: its root function and the functions nested in its body.
-    /// Each nested function compiles as a stub when the source is large, as a script's do, but
-    /// its captures are the body's bindings (`nested` stubs), not the global environment. Not
-    /// replayable (`FirstCallScopes`), so its root functions stay empty (`first_call_roots`); its
-    /// arrows stay eager, as an indirect eval's do.
+    /// Each nested function and arrow compiles as a stub, as a script's do, but its captures are
+    /// the body's bindings (`nested` stubs), not the global environment. Not replayable
+    /// (`FirstCallScopes`), so its root functions stay empty (`first_call_roots`).
     ///
     /// `eager` compiles every body at load, as a native image must: a stub needs a compiler the
     /// image does not carry.
@@ -67,37 +66,27 @@ impl ParsedProgramShape<'_> {
             && private_names.is_empty() && annex_b_forbidden.is_empty())
     }
 
-    /// Which functions of a source of this shape of `source_bytes` compile on first call
-    /// (`first_call`): a classic script's and an eval's that compile again from their text alone,
-    /// and a direct eval's of a source of megabytes, which its caller's scopes complete when its
-    /// chunk compiles. A script (a CommonJS module included) loads far more functions than it
-    /// calls, as engines' lazy parsing assumes; measured on npm packages, first-call compile cuts
-    /// cold startup by up to 45% at unchanged throughput.
-    ///
-    pub(super) fn stubbing(self, replayable: bool, source_bytes: usize, module: bool) -> Stubbing {
-        if matches!(self, Self::FirstCallChunk(_)) {
-            return Stubbing {
-                functions: true,
-                arrows: true,
-                skim: true,
-            };
-        }
-        let direct = self.direct_eval_stubbed(replayable, source_bytes);
-        let script = matches!(self, Self::FirstCallScript) && !module;
-        let dynamic = matches!(self, Self::DynamicFunction { eager: false, .. })
-            && source_bytes >= FIRST_CALL_DYNAMIC_BYTES;
-        let eval = matches!(self, Self::Eval(..));
+    /// Which functions and arrows of a source of this shape compile on first call (`first_call`).
+    /// Every source shape that has a compiler at run time stubs them, at any size: a classic
+    /// script, a module's or script's first-call form, an eval (replayable or not), and a
+    /// Function-constructor program built lazily. A native image's Function-constructor program
+    /// is eager (`DynamicFunction { eager: true }`): the image carries no compiler. A script
+    /// (a CommonJS module included) loads far more functions than it calls, as engines' lazy
+    /// parsing assumes; measured on npm packages, first-call compile cuts cold startup by up to
+    /// 45% at unchanged throughput.
+    pub(super) fn stubbing(self) -> Stubbing {
+        let stubs = matches!(
+            self,
+            Self::FirstCallChunk(_)
+                | Self::FirstCallScript
+                | Self::Eval(..)
+                | Self::DynamicFunction { eager: false, .. }
+        );
         Stubbing {
-            functions: (eval || script) && replayable || direct || dynamic,
-            arrows: direct,
-            skim: direct || script,
+            functions: stubs,
+            arrows: stubs,
+            skim: stubs,
         }
-    }
-
-    /// Whether a direct eval's source is stubbed: an unreplayable eval at or past
-    /// `DIRECT_EVAL_STUB_BYTES`.
-    fn direct_eval_stubbed(self, replayable: bool, source_bytes: usize) -> bool {
-        matches!(self, Self::Eval(..)) && !replayable && source_bytes >= DIRECT_EVAL_STUB_BYTES
     }
 
     /// Where in the source lazily parsed bodies begin (`lazy_bodies::parse`): past a chunk's
@@ -114,43 +103,25 @@ impl ParsedProgramShape<'_> {
 
     /// Whether function bodies of a source of this shape parse lazily (`lazy_bodies`): each
     /// compiles again from its own text (`replayable`), or compiles on first call.
-    pub(super) fn lazy_functions(self, replayable: bool, source_bytes: usize) -> bool {
-        replayable || self.stubbing(replayable, source_bytes, false).functions
+    pub(super) fn lazy_functions(self, replayable: bool) -> bool {
+        replayable || self.stubbing().functions
     }
 }
-
-/// Source bytes from which a direct eval's functions compile on first call (`stubbing`): below
-/// it most of a bundle's code runs and the chunks cost more than they save.
-const DIRECT_EVAL_STUB_BYTES: usize = 4 << 20;
 
 /// Where a Function-constructor program's root function starts: its source is the expression
 /// `(function anonymous(…`, so past the `(` (`DynamicFunctionSource::new`). A lazy body's function
 /// at or past `lazy_from` parses lazily, so the root's own body stays eager.
 const DYNAMIC_FUNCTION_ROOT_START: u32 = 1;
 
-/// Source bytes from which a classic script's functions compile on first call (`stubbing`).
-/// Size from which a lazily built Function-constructor program's functions compile on first
-/// call. Callgrind Ir per JetStream 3 iteration (no-jit, Nov 18): stubbing a script under a
-/// megabyte that mostly runs its code costs +0.3..+1.8% first load; a 5.6 MB bundle gains 16.7%.
-/// Classic scripts stub at any size since the compile cache went: cold npm startup (Dec 8,
-/// Quench-only no-jit matrix) fell 10-45% on react-ssr, fastify, zod, express, pino and lodash
-/// at throughput within 5% and RSS +0..15%.
-const FIRST_CALL_DYNAMIC_BYTES: usize = 5 << 20;
-
 /// Which functions of a source compile on first call.
 #[derive(Clone, Copy)]
 pub(super) struct Stubbing {
     pub(super) functions: bool,
-    /// Arrow functions may compile on first call too (a direct eval's, and its chunks'), so the
-    /// skim may take their bodies (`BodyFacts::skim`); otherwise they parse whole. A script's
-    /// arrows stay eager: stubbed too, babel-wtb's load fell from 421 to 361 Ir per source byte,
-    /// but its module arrows mostly run, and their chunks' second parse made the whole run cost
-    /// more (first 5.66 -> 5.90 G Ir, steady 1.79 -> 1.91 G, Nov 18).
+    /// Arrow functions compile on first call too, so the skim may take their bodies
+    /// (`BodyFacts::skim`); otherwise they parse whole.
     pub(super) arrows: bool,
     /// The lazily parsed bodies are skimmed where the skim takes them (`BodyFacts::skim`), a
-    /// body it declines parsing whole. Independent of `arrows`: a script skims its functions
-    /// but keeps its arrows eager, and checks what the skim declines. A direct eval's and a
-    /// script's declined bodies parse whole and are checked (a script) or left unchecked (a
-    /// direct eval, whose chunks check their own text).
+    /// body it declines parsing whole. A stubbed program's declined bodies parse whole and are
+    /// checked (a script) or left unchecked (an eval, whose chunks check their own text).
     pub(super) skim: bool,
 }

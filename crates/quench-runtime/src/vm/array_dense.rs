@@ -108,7 +108,14 @@ impl Vm {
         if let Some(values) = elements.wide_values(&self.heap.element_arena) {
             let values = &values[range];
             // A backing whose every value is an int32 holds no hole: the count proves it.
-            if !elements.holds_only_int32(&self.heap.element_arena) && values.iter().any(|value| value.is_deleted()) {
+            if !elements.holds_only_int32(&self.heap.element_arena)
+                && values.iter().any(|value| value.is_deleted())
+                && !(self
+                    .heap
+                    .array(source.array())
+                    .is_some_and(|array| array.proto() == self.proto.array)
+                    && self.chain_holds_no_index(self.proto.array))
+            {
                 return None;
             }
             // SAFETY: `source`'s backing is its own allocation or a nursery run behind the

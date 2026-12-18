@@ -116,8 +116,10 @@ impl Compiler<'_> {
     /// The residual program of the lowered functions, with its tables sized by the first-call
     /// room. The program is checked as it is assembled.
     pub(super) fn assemble_program(&mut self, mut lowered: LoweredProgram) -> ResidualProgram {
-        let (room, nested) = self.take_first_call_state();
+        // The replay is read before the stub state is taken: `keep_replay` needs the nested stubs.
         let atoms = self.atoms.table();
+        let replay = self.program_replay(&atoms, std::mem::take(&mut lowered.replays));
+        let (room, nested) = self.take_first_call_state();
         let sites = self.site_tables(&room);
         ResidualProgram {
             specialized: self.mode == SpecializationMode::Enabled,
@@ -127,7 +129,7 @@ impl Compiler<'_> {
             source: Some(self.program_source()),
             functions: self.function_slots(&mut lowered, &room),
             template_sites: self.sites.template_sites,
-            replay: self.program_replay(&atoms, lowered.replays),
+            replay,
             rewrite_ranges: self.rewrite_ranges(&room),
             first_call_scopes: AppendVec::with_headroom(nested, room.nested_stubs()),
             module_requests: lowered.module.requests,

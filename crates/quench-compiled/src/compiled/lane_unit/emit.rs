@@ -297,6 +297,7 @@ impl Emitter {
             continuation: placement.continuation,
             target: &target_of,
             completion: unfold::Completion::Always,
+            allow_empty_return: false,
         };
         self.push_unfolded(instruction, origin, &frame)
     }

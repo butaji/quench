@@ -8,7 +8,7 @@ catalog!(row_catalog(names));
 
 /// The first and last staged codes: one heap-space run after the parse-int row.
 pub const STAGED_FIRST: u8 = STAGED_REMAINDER;
-pub const STAGED_LAST: u8 = STAGED_STRICT_NE;
+pub const STAGED_LAST: u8 = STAGED_VALUE_NE;
 /// The last row of each typed family.
 pub const TYPED_INDEX_LAST: u8 = TYPED_INDEX_ROW + TYPED_KINDS - 1;
 pub const TYPED_STORE_LAST: u8 = TYPED_STORE_ROW + TYPED_KINDS - 1;

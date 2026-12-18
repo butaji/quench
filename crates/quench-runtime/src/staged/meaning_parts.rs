@@ -290,6 +290,8 @@ pub enum FastArm {
     Coercible,
     /// A unary operation (`Unary`).
     Unary,
+    /// Lua `#x` sequence length (`UNARY_OP_SEQUENCE_LENGTH`).
+    SequenceLength,
     /// A `typeof` string or test (`TypeofString`, `TypeofTest`).
     TypeofWord,
 }
@@ -312,6 +314,12 @@ pub fn fast_arm_kind<W, P>(operation: Option<&Operation<W, P>>) -> Option<FastAr
         Operation::TypeofIndex { .. } => FastArm::TypeofIndex,
         Operation::RequireIteratorResult { .. } => FastArm::Object,
         Operation::RequireObjectCoercible { .. } => FastArm::Coercible,
+        #[cfg(not(stencil_build))]
+        Operation::Unary { operator, .. }
+            if *operator == crate::bytecode::UNARY_OP_SEQUENCE_LENGTH =>
+        {
+            FastArm::SequenceLength
+        }
         Operation::Unary { .. } => FastArm::Unary,
         Operation::TypeofString { .. } | Operation::TypeofTest { .. } => FastArm::TypeofWord,
         _ => return None,

@@ -184,6 +184,8 @@ pub struct LaneContext {
     /// The `CallCode` of the native loop region running on this activation, zero for none: a call its
     /// direct row missed rebinds the row's record there (`rebind_region_call`).
     pub region_calls: usize,
+    /// Whether this run collects per-site operand feedback for JIT specialization.
+    pub collects_feedback: bool,
 }
 
 /// Where a lane run found the environment storage its reads go through, each found once
