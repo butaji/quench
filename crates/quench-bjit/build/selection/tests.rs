@@ -38,18 +38,30 @@ fn staged_helpers_follow_their_consuming_rows() {
 }
 
 #[test]
-fn fixed_and_call_gates_compose_without_widening_unknowns() {
-    use super::super::library::{ADD, FIELD_ROW};
-    assert_eq!(Gate::parse(syn::parse_quote!(fixed_rows)), Some(Gate::Fixed));
-    assert_eq!(Gate::parse(syn::parse_quote!(all(fixed_rows))), Some(Gate::Fixed));
+fn fixed_gates_and_fixed_wasm_behavior() {
+    assert_eq!(Gate::parse(syn::parse_quote!(fixed_rows)), Some(Gate::fixed()));
+    assert_eq!(Gate::parse(syn::parse_quote!(all(fixed_rows))), Some(Gate::fixed()));
+    assert_eq!(
+        Gate::parse(syn::parse_quote!(any(fixed_rows, stencil_family = "wasm"))),
+        Some(Gate::fixed()),
+    );
+}
+
+#[test]
+fn fixed_and_call_gates_compose() {
     assert_eq!(
         Gate::parse(syn::parse_quote!(stencil_family = "call")),
-        Some(Gate::Call),
+        Some(Gate::call()),
     );
-    assert_eq!(
-        Gate::parse(syn::parse_quote!(any(fixed_rows, stencil_family = "call"))),
-        Some(Gate::Calls),
-    );
+    let fixed_or_call = Gate::parse(syn::parse_quote!(any(fixed_rows, stencil_family = "call")))
+        .unwrap();
+    assert!(fixed_or_call.enabled(Family::Fixed));
+    assert!(fixed_or_call.enabled(Family::Call));
+}
+
+#[test]
+fn gates_union_call_heap_and_fixed_heap_alternatives() {
+    use super::super::library::{ADD, FIELD_ROW};
     let call_or_heap = Gate::parse(syn::parse_quote!(any(
         stencil_family = "call",
         stencil_family = "heap"
@@ -60,6 +72,33 @@ fn fixed_and_call_gates_compose_without_widening_unknowns() {
     let heap = Family::heap(FIELD_ROW);
     assert!(call_or_heap.enabled(heap));
     assert!(call_or_heap.enabled(heap.join(Family::number(ADD))));
+    assert_eq!(
+        call_or_heap,
+        Gate::parse(syn::parse_quote!(any(
+            stencil_family = "heap",
+            stencil_family = "call"
+        )))
+        .unwrap(),
+    );
+    let fixed_or_heap =
+        Gate::parse(syn::parse_quote!(any(fixed_rows, stencil_family = "heap"))).unwrap();
+    assert!(fixed_or_heap.enabled(Family::Fixed));
+    assert!(fixed_or_heap.enabled(heap));
+    assert!(fixed_or_heap.enabled(heap.join(Family::number(ADD))));
+    assert!(!fixed_or_heap.enabled(Family::Call));
+}
+
+#[test]
+fn element_gates_are_dynamic_and_unknown_alternatives_stay_unclassified() {
+    use super::super::library::TYPED_INDEX_ROW;
+    let element_or_call = Gate::parse(syn::parse_quote!(any(
+        stencil_family = "element",
+        stencil_family = "call"
+    )))
+    .unwrap();
+    assert!(element_or_call.enabled(Family::heap(TYPED_INDEX_ROW)));
+    assert!(element_or_call.enabled(Family::Call));
+    assert!(!element_or_call.enabled(Family::Fixed));
     assert_eq!(
         Gate::parse(syn::parse_quote!(any(
             stencil_family = "call",
