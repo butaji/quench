@@ -6,6 +6,8 @@ pub mod builder;
 pub mod compile;
 pub mod disasm;
 pub mod heap;
+pub mod mix;
+pub mod mixrt;
 pub mod image;
 pub mod native;
 pub mod primitives;
