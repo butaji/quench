@@ -281,7 +281,7 @@ fn retired_state<W>(state: DepthState<W>) -> Result<(Depth, DepthState<W>), Dept
 impl Promotion {
     /// A full promotion retains exactly the stencil it must restore on abandonment.
     /// That witness also identifies the cost gate that admitted the move.
-    pub(super) fn full_from(&self) -> Option<Depth> {
+    pub fn full_from(&self) -> Option<Depth> {
         match &self.target {
             Target::Stencil(_) => None,
             Target::Full(_, None) => Some(Depth::Zero),

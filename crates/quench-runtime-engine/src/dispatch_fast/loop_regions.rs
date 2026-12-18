@@ -73,8 +73,8 @@ fn lane_admits_code_in_lane(
     Err(site.declined(RegionDecline::Room))
 }
 
-/// Compiles the region of `site` into `tier` when it has no published code and its memo decides the compile.
-/// Returns `Compiling` where the code it starts has not published yet.
+/// Compiles the region of `site` into `tier` when it has no published code or promotes an
+/// installed stencil to `Depth::Full` once its entries repay the Cranelift compile.
 fn loop_tier_ready_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -83,25 +83,68 @@ fn loop_tier_ready_in_lane(
     tier: &mut super::loop_tier::LoopTier,
 ) -> Result<(), LoopContinuation> {
     if !tier.is_published() {
-        // SAFETY: the lane's VM is live, and nothing borrows it across the read.
-        if !tier.may_run(site.tiers, unsafe { vm(cx) }.heap_reads().memory_policy()) {
-            return Err(site.declined(RegionDecline::NoCompile));
-        }
-        let seen = site.warmup(cx);
-        // SAFETY: as `lane_body`; the code memo is borrowed for this one transition.
-        let Some(promotion) = tier.decide(unsafe { code_memo(cx) }, site, seen) else {
-            return Err(site.declined(RegionDecline::NoCompile));
-        };
+        return compile_missing_tier(cx, r, site, region, tier);
+    }
+    maybe_promote_full(cx, r, site, region, tier);
+    Ok(())
+}
+
+fn compile_missing_tier(
+    cx: *mut LaneContext,
+    r: Registers,
+    site: &LoopSite,
+    region: &crate::compiled::LoopRegion,
+    tier: &mut super::loop_tier::LoopTier,
+) -> Result<(), LoopContinuation> {
+    // SAFETY: the lane's VM is live, and nothing borrows it across the read.
+    if !tier.may_run(site.tiers, unsafe { vm(cx) }.heap_reads().memory_policy()) {
+        return Err(site.declined(RegionDecline::NoCompile));
+    }
+    let seen = site.warmup(cx);
+    // SAFETY: as `lane_body`; the code memo is borrowed for this one transition.
+    if let Some(promotion) = tier.decide(unsafe { code_memo(cx) }, site, seen) {
         loop_compile_in_lane(cx, r, site, region, tier, promotion);
-        if !tier.is_published() {
-            if !matches!(tier.memo.state(), quench_runtime::vm::memo_entry::DepthState::Compiling(_)) {
-                return Err(site.declined(RegionDecline::NoCompile));
-            }
-            site.count_decline(RegionDecline::Compiling);
-            return Err(LoopContinuation::Compiling);
+    }
+    if !tier.is_published() && tier.full_declined && tier.memo.work().is_none() {
+        // Fallback immediately from Full decline to Stencil on the same entry.
+        if let Some(promotion) = tier.decide(unsafe { code_memo(cx) }, site, seen) {
+            loop_compile_in_lane(cx, r, site, region, tier, promotion);
         }
     }
-    Ok(())
+    if tier.is_published() {
+        return Ok(());
+    }
+    if tier.memo.work().is_some() {
+        site.count_decline(RegionDecline::Compiling);
+        Err(LoopContinuation::Compiling)
+    } else {
+        Err(site.declined(RegionDecline::NoCompile))
+    }
+}
+
+fn maybe_promote_full(
+    cx: *mut LaneContext,
+    r: Registers,
+    site: &LoopSite,
+    region: &crate::compiled::LoopRegion,
+    tier: &mut super::loop_tier::LoopTier,
+) {
+    use quench_rows::cost::Runs;
+    use quench_rows::depth::Depth;
+    use quench_runtime::vm::memo_entry::DepthState;
+    if tier.full_declined || !matches!(tier.memo.state(), DepthState::Stencil(_)) {
+        return;
+    }
+    let cap = tier.effective_cap();
+    if !cap.cap().allows(Depth::Full)
+        || Runs::measured(tier.entries()) < tier.memo.next_move(cap.cap())
+    {
+        return;
+    }
+    // SAFETY: as `lane_body`; the code memo is borrowed for this one transition.
+    if let Some(promotion) = tier.decide(unsafe { code_memo(cx) }, site, site.warmup(cx)) {
+        loop_compile_in_lane(cx, r, site, region, tier, promotion);
+    }
 }
 
 /// Runs the published `code` of `region` from `from` on the lane's activation. Where the lane admits

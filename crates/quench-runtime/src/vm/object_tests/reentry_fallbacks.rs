@@ -112,7 +112,7 @@ const PROXY_METHOD_READ_SOURCE: &str = r#"
 
 /// The specialized-VM checks of `method_cache_fallback_preserves_proxy_get_trap_and_receiver`.
 fn assert_proxy_method_reads_stay_generic(vm: &mut Vm) {
-    let method = vm.intern_atom("method");
+    let method = crate::vm::static_atoms::static_atom!("method");
     assert!(
         method_cache_entries(vm).into_iter().all(|entry| entry.atom != method),
         "Proxy method reads must retain the generic trap path"
@@ -169,7 +169,7 @@ fn optional_method_lookup_reenters_accessor_once_and_preserves_receiver() {
                 "method",
                 "optional accessor lookup must retain the generic getter path",
             );
-            let method = vm.intern_atom("method");
+            let method = crate::vm::static_atoms::static_atom!("method");
             assert!(
                 method_cache_entries(vm).into_iter().all(|entry| entry.atom != method),
                 "optional accessor lookup must not enter the method cache"

@@ -83,6 +83,7 @@ impl Vm {
         Ok(Value::UNDEFINED)
     }
 
+    #[cfg_attr(not(stencil_build), inline(never))]
     pub(super) fn collection_set_native(
         &mut self,
         p: &ResidualProgram,

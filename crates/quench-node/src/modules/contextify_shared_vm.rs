@@ -202,9 +202,9 @@ pub(crate) fn script(
     let produce = arg(c, args, PRODUCE_CACHED_DATA_ARG);
     report_cache(c, receiver, &source, cached, produce)?;
     let source_url = magic_comment(c, &source, SOURCE_URL_DIRECTIVE);
-    c.assign_named_property_rooted(receiver, "sourceURL", source_url)?;
+    c.assign_named_property_rooted(receiver, quench_runtime::static_name!("sourceURL"), source_url)?;
     let source_map_url = magic_comment(c, &source, SOURCE_MAP_URL_DIRECTIVE);
-    c.assign_named_property_rooted(receiver, "sourceMapURL", source_map_url)?;
+    c.assign_named_property_rooted(receiver, quench_runtime::static_name!("sourceMapURL"), source_map_url)?;
     register_script(c, receiver, compiled, source_hash(&source))?;
     Ok(receiver)
 }

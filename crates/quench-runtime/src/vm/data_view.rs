@@ -6,10 +6,10 @@ mod element_read_write;
 mod installation;
 mod plain_access;
 
-const DATA_VIEW_ACCESSORS: &[(&str, Native)] = &[
-    ("buffer", Native::DataViewBufferGetter),
-    ("byteLength", Native::DataViewByteLengthGetter),
-    ("byteOffset", Native::DataViewByteOffsetGetter),
+const DATA_VIEW_ACCESSORS: &[(Atom, Native)] = &[
+    (crate::vm::static_atoms::static_atom!("buffer"), Native::DataViewBufferGetter),
+    (crate::vm::static_atoms::static_atom!("byteLength"), Native::DataViewByteLengthGetter),
+    (crate::vm::static_atoms::static_atom!("byteOffset"), Native::DataViewByteOffsetGetter),
 ];
 const DATA_VIEW_BYTE_WIDTH: usize = 1;
 /// A BigInt64 read's sign bit is the 63rd, and its modulus is 2^64.

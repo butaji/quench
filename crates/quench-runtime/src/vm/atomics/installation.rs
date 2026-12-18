@@ -12,7 +12,7 @@ impl Vm {
             self.set_builtin_named(program, atomics, name, native)?;
         }
         self.install_builtin_to_string_tag(atomics, "Atomics")?;
-        self.global(program, "Atomics", atomics)
+        self.global(program, crate::vm::static_atoms::static_atom!("Atomics"), atomics)
     }
 
     /// Whether an access runs on the shared backing of its array rather than on the heap.

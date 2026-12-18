@@ -67,7 +67,11 @@ impl Vm {
         GlobalSlots(record)
     }
 
-    pub(in crate::vm) fn initialize_host(&mut self, GlobalSlots(record): GlobalSlots) -> Result<(), JsError> {
+    pub(in crate::vm) fn initialize_host(
+        &mut self,
+        GlobalSlots(record): GlobalSlots,
+        projected: Option<crate::entry_runtime::ScalarEntryInitializer>,
+    ) -> Result<(), JsError> {
         match record {
             Some(record) => {
                 for (slot, &row) in record.bindings().iter().enumerate() {
@@ -82,7 +86,10 @@ impl Vm {
             }
         }
         let mut context = NativeContext::new(self);
-        (context.host_statics().initialize)(&mut context)
-            .map_err(|error| context.finish_error(error))
+        match projected {
+            Some(initialize) => initialize(&mut context),
+            None => (context.host_statics().initialize)(&mut context),
+        }
+        .map_err(|error| context.finish_error(error))
     }
 }

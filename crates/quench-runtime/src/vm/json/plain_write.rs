@@ -71,8 +71,8 @@ impl Vm {
         let mut writer = match self.shape.json_plain.write.take() {
             Some(writer) => writer,
             None => {
-                let to_json = self.intern_atom("toJSON");
-                let empty = self.intern_atom("");
+                let to_json = crate::vm::static_atoms::static_atom!("toJSON");
+                let empty = crate::vm::static_atoms::static_atom!("");
                 Box::new(JsonWriter::new(to_json, empty, epoch))
             }
         };

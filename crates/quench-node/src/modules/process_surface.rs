@@ -1,5 +1,6 @@
 //! Data for `process`'s lazily defined surface.
 
+
 /// The `process` members defined on first access (`processSurfaceInitialize`).
 pub(crate) const LAZY_MEMBERS: &[&str] = &[
     // Installed by `process_shared_vm::install_lazy_members`.
@@ -160,7 +161,7 @@ fn default_kill(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError>
     let kill = get(c, process, "kill")?;
     if !c.truthy_rooted(kill)? {
         let kill = c.host_function_named(operation!("processKillPortable"), "kill")?;
-        c.assign_named_property_rooted(process, "kill", kill)?;
+        c.assign_named_property_rooted(process, quench_runtime::static_name!("kill"), kill)?;
     }
     Ok(())
 }
@@ -168,13 +169,13 @@ fn default_kill(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError>
 /// `process.features`, created with `inspector: false` when the host defines none. A host's own
 /// `process.features` is left unread: it may be lazy (`initialize_info`), built on first read.
 fn ensure_features(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
-    if c.has_own_property_rooted(process, "features")? {
+    if c.has_own_property_rooted(process, quench_runtime::static_name!("features"))? {
         return Ok(());
     }
     let features = c.object_rooted()?;
     let no = c.boolean(false);
-    c.assign_named_property_rooted(features, "inspector", no)?;
-    c.assign_named_property_rooted(process, "features", features)?;
+    c.assign_named_property_rooted(features, quench_runtime::static_name!("inspector"), no)?;
+    c.assign_named_property_rooted(process, quench_runtime::static_name!("features"), features)?;
     Ok(())
 }
 
@@ -227,7 +228,7 @@ fn default_title(c: &mut Context<'_>, global: RootId, process: RootId) -> Result
             c.string_rooted("node")
         }
     };
-    c.assign_named_property_rooted(process, "title", title)?;
+    c.assign_named_property_rooted(process, quench_runtime::static_name!("title"), title)?;
     c.delete_property_rooted(global, cli_title_key)?;
     Ok(())
 }
@@ -237,7 +238,7 @@ fn default_load_env_file(c: &mut Context<'_>, process: RootId) -> Result<(), Roo
     let load_env_file = get(c, process, "loadEnvFile")?;
     if !c.truthy_rooted(load_env_file)? {
         let function = c.host_function_named(operation!("processLoadEnvFileNone"), "")?;
-        c.assign_named_property_rooted(process, "loadEnvFile", function)?;
+        c.assign_named_property_rooted(process, quench_runtime::static_name!("loadEnvFile"), function)?;
     }
     Ok(())
 }

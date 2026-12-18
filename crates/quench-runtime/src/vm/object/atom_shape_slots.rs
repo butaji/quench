@@ -3,57 +3,89 @@
 use quench_rows::SlotIndex;
 
 use super::*;
+use crate::vm::static_atoms;
 use quench_edge::ShapeId;
+
+/// The class slot of a dynamic atom: static atoms classify by table, the rest by `classes`.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn dynamic_class_slot(atom: Atom) -> Option<usize> {
+    atom.index().checked_sub(static_atoms::COUNT)
+}
+
+/// The classification of `name`, from its text alone: the static table holds these for the
+/// static names, and `derive_atom_class` for the rest.
+pub(in crate::vm) const fn class_bits(name: &str, canonical_numeric: bool) -> u8 {
+    let mut bits = 0;
+    if static_atoms::starts_with(name, PRIVATE_NAME_PREFIX) {
+        bits |= AtomClass::PRIVATE;
+    }
+    if canonical_numeric {
+        bits |= AtomClass::TYPED_ARRAY_INDEX;
+    }
+    if static_atoms::str_eq(name, "caller") || static_atoms::str_eq(name, "arguments") {
+        bits |= AtomClass::RESTRICTED_FUNCTION_PROPERTY;
+    }
+    if is_virtual_field_name(name) {
+        bits |= AtomClass::VIRTUAL_FIELD;
+    }
+    if static_atoms::starts_with(name, "\0") {
+        bits |= AtomClass::INTERNAL;
+    }
+    if static_atoms::contains(name, crate::bytecode::SELF_BINDING_MARKER) {
+        bits |= AtomClass::SELF_BINDING;
+    }
+    bits
+}
+
+const fn is_virtual_field_name(name: &str) -> bool {
+    const NAMES: [&str; 5] = ["length", "size", "byteLength", "byteOffset", "buffer"];
+    let mut at = 0;
+    while at < NAMES.len() {
+        if static_atoms::str_eq(name, NAMES[at]) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
 
 impl Vm {
     /// An index is always classified at registration. Asking only about
     /// indices never forces a numeric parse of an unrelated name.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn is_array_index_atom(&self, atom: Atom) -> bool {
-        self.atom.classes[atom.index()]
-            .get()
-            .is_some_and(|class| class.contains(AtomClass::ARRAY_INDEX))
+        // A static name is never an index: its class holds no `ARRAY_INDEX` bit.
+        dynamic_class_slot(atom).is_some_and(|slot| {
+            self.atom.classes[slot]
+                .get()
+                .is_some_and(|class| class.contains(AtomClass::ARRAY_INDEX))
+        })
     }
 
-    /// Name-derived property classes, computed from the atom text once per atom.
+    /// Name-derived property classes: static atoms from their table, others computed from the
+    /// atom text once per atom.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn atom_class(&self, atom: Atom) -> AtomClass {
-        self.atom.classes[atom.index()]
-            .get()
-            .unwrap_or_else(|| self.derive_atom_class(atom))
+        match dynamic_class_slot(atom) {
+            None => AtomClass::from_bits(static_atoms::class_bits_of(atom)),
+            Some(slot) => self.atom.classes[slot]
+                .get()
+                .unwrap_or_else(|| self.derive_atom_class(atom)),
+        }
     }
 
     #[cold]
     #[inline(never)]
     fn derive_atom_class(&self, atom: Atom) -> AtomClass {
         let name = self.atom_name(atom);
-        let mut bits = 0;
-        if name.starts_with(PRIVATE_NAME_PREFIX) {
-            bits |= AtomClass::PRIVATE;
-        }
-        if !matches!(
+        let canonical_numeric = !matches!(
             Self::typed_array_index_key(name),
             super::super::object_descriptors::TypedArrayIndexKey::NotCanonical
-        ) {
-            bits |= AtomClass::TYPED_ARRAY_INDEX;
+        );
+        let class = AtomClass::from_bits(class_bits(name, canonical_numeric));
+        if let Some(slot) = dynamic_class_slot(atom) {
+            self.atom.classes[slot].set(Some(class));
         }
-        if matches!(name, "caller" | "arguments") {
-            bits |= AtomClass::RESTRICTED_FUNCTION_PROPERTY;
-        }
-        if matches!(
-            name,
-            "length" | "size" | "byteLength" | "byteOffset" | "buffer"
-        ) {
-            bits |= AtomClass::VIRTUAL_FIELD;
-        }
-        if name.starts_with('\0') {
-            bits |= AtomClass::INTERNAL;
-        }
-        if name.contains(crate::bytecode::SELF_BINDING_MARKER) {
-            bits |= AtomClass::SELF_BINDING;
-        }
-        let class = AtomClass::from_bits(bits);
-        self.atom.classes[atom.index()].set(Some(class));
         class
     }
 

@@ -89,6 +89,15 @@ impl State {
     pub(crate) fn has_work(&self) -> bool {
         self.endpoints.values().any(|s| s.io.has_work())
     }
+
+    /// Whether any endpoint, closing endpoint, identity or send brand is held. Without one the poll
+    /// changes nothing, so it is not called.
+    pub(crate) fn has_live_handles(&self) -> bool {
+        !(self.endpoints.is_empty()
+            && self.closed.is_empty()
+            && self.identities.is_empty()
+            && self.send_brands.is_empty())
+    }
 }
 
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {

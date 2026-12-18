@@ -21,8 +21,8 @@ impl Vm {
             values.push(self.wasm_descriptor(
                 p,
                 &[
-                    ("name", &name),
-                    ("kind", crate::WasmExternKind::from(kind).name()),
+                    (crate::vm::static_atoms::static_atom!("name"), &name),
+                    (crate::vm::static_atoms::static_atom!("kind"), crate::WasmExternKind::from(kind).name()),
                 ],
             )?);
         }
@@ -179,8 +179,8 @@ impl Vm {
         self.heap.release_root(module_root);
         let instance = instance?;
         let result = self.object();
-        self.set_named(p, result, "module", module_object)?;
-        self.set_named(p, result, "instance", instance)?;
+        self.set_named(p, result, crate::vm::static_atoms::static_atom!("module"), module_object)?;
+        self.set_named(p, result, crate::vm::static_atoms::static_atom!("instance"), instance)?;
         Ok(result)
     }
 

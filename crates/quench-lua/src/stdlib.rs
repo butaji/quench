@@ -51,6 +51,19 @@ impl LuaHost {
             prng_state: [PRNG_INIT_SEED_0, PRNG_INIT_SEED_1],
         }
     }
+
+    pub(crate) fn initialize_scalar(cx: &mut NativeContext<'_>) -> Result<(), RootedError> {
+        cx.register_meta_hooks(METAMETHOD_NAMES);
+        let globals = cx.global_object();
+        let g_key = cx.string_rooted(crate::compiler::GLOBAL_ENV_NAME);
+        cx.raw_set(globals, g_key, globals)?;
+        for &(name, text) in GLOBAL_STRINGS {
+            let key = cx.string_rooted(name);
+            let value = cx.string_rooted(text);
+            cx.raw_set(globals, key, value)?;
+        }
+        install_arg_table(cx, globals)
+    }
 }
 
 /// Materialize the iterator on its first use and keep it rooted for the realm.
@@ -173,16 +186,8 @@ impl Host for LuaHost {
     }
 
     fn initialize(cx: &mut NativeContext<'_>) -> Result<(), RootedError> {
-        cx.register_meta_hooks(METAMETHOD_NAMES);
+        Self::initialize_scalar(cx)?;
         let globals = cx.global_object();
-        let g_key = cx.string_rooted(crate::compiler::GLOBAL_ENV_NAME);
-        cx.raw_set(globals, g_key, globals)?;
-        for &(name, text) in GLOBAL_STRINGS {
-            let key = cx.string_rooted(name);
-            let value = cx.string_rooted(text);
-            cx.raw_set(globals, key, value)?;
-        }
-        install_arg_table(cx, globals)?;
         registry::BODY_INITIALIZER.define_global_bodies(cx, globals)?;
         package::install_package(cx, globals)?;
         Ok(())

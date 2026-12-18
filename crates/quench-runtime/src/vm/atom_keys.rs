@@ -2,6 +2,8 @@ use super::wtf16::{HashedUnits, JsString};
 use super::wtf16::{TextHash, Units, str_text_hash, table_hash};
 use super::*;
 use crate::bytecode::AtomText;
+use crate::vm::static_atoms;
+use crate::vm::static_atoms::PropertyName;
 
 /// Retain the canonical hash alongside its id. Growing the table moves
 /// these pairs without reading the spelling or decoding any code units.
@@ -62,6 +64,22 @@ impl Vm {
             .insert_unique(entry.bucket_hash(), entry, IndexedAtom::bucket_hash);
     }
 
+    /// The atom a host name names: a static name is its id, runtime text is interned.
+    pub(crate) fn property_name_atom(&mut self, name: PropertyName<'_>) -> Atom {
+        match name {
+            PropertyName::Static(atom) => atom,
+            PropertyName::Text(text) => self.intern_atom(text),
+        }
+    }
+
+    /// The atom a host name names when one exists, interning nothing.
+    pub(crate) fn lookup_property_name(&self, name: PropertyName<'_>) -> Option<Atom> {
+        match name {
+            PropertyName::Static(atom) => Some(atom),
+            PropertyName::Text(text) => self.lookup_atom(text),
+        }
+    }
+
     pub fn intern_atom(&mut self, name: &str) -> Atom {
         HashedUnits::with_text(name, |key| self.intern_units(key))
     }
@@ -74,6 +92,11 @@ impl Vm {
     /// owns its storage and can share it on that same path.
     fn intern_spelling(&mut self, key: HashedUnits<'_>, own: impl FnOnce() -> JsString) -> Atom {
         let hash = key.hash();
+        if let Some(atom) = static_atoms::find(hash, |atom| {
+            AtomText::Host(static_atoms::STATIC_NAMES[atom.index()]).equals_units(key.units())
+        }) {
+            return atom;
+        }
         let sequence = &self.atom.sequence;
         let slot = self.atoms.entry(
             table_hash(hash),
@@ -88,16 +111,13 @@ impl Vm {
         .id
     }
 
-    pub(super) fn find_atom(
-        &self,
-        hash: TextHash,
-        mut matches: impl FnMut(Atom) -> bool,
-    ) -> Option<Atom> {
-        self.atoms
-            .find(table_hash(hash), |entry| {
-                entry.hash == hash && matches(entry.id)
-            })
-            .map(|entry| entry.id)
+    /// The atom with text hash `hash` for which `matches` holds: a static name, else a dynamic one.
+    pub(super) fn find_atom(&self, hash: TextHash, mut matches: impl FnMut(Atom) -> bool) -> Option<Atom> {
+        static_atoms::find(hash, &mut matches).or_else(|| {
+            self.atoms
+                .find(table_hash(hash), |entry| entry.hash == hash && matches(entry.id))
+                .map(|entry| entry.id)
+        })
     }
 
     /// The atom for a run of code units, interned without a string when it already exists.

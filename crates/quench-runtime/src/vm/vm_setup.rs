@@ -1,6 +1,8 @@
 //! Setup of a VM for a program: global declarations, runtime atoms and program constants.
 
 use super::*;
+use crate::entry_runtime::{ScalarRealmProof, ValidatedProjection};
+use crate::vm::static_atoms::atom;
 
 mod global_declarations;
 
@@ -57,13 +59,22 @@ impl Vm {
         program: &Rc<ResidualProgram>,
         scope: builtins::RealmScope,
     ) -> Result<(), JsError> {
+        self.install_program_with_projection(program, scope, None)
+    }
+
+    fn install_program_with_projection(
+        &mut self,
+        program: &Rc<ResidualProgram>,
+        scope: builtins::RealmScope,
+        projection: Option<ScalarRealmProof>,
+    ) -> Result<(), JsError> {
         self.specialized = program.specialized;
         self.reset_atom_index(&program.atoms, crate::bytecode::AtomSequence::FIRST_CHUNK);
-        self.atom.runtime = self.intern_runtime_atoms();
+        self.atom.runtime = Self::runtime_atoms();
         self.install_sites(program);
         self.programs.insert_main(program.clone());
         self.install_main_layout(program);
-        self.install_fresh_realm(program, scope)
+        self.install_fresh_realm(program, scope, projection)
     }
     /// A reset or restored heap can assign old object indices to unrelated values.
     pub(super) fn forget_heap_slots(&mut self) {
@@ -161,10 +172,10 @@ impl Vm {
         self.field
             .replace_all(usize::from(program.cache_sites.capacity()));
         self.field.cache_writes = Some(Vec::new());
-        self.atom.length = self.intern_atom("length");
-        self.atom.prototype = self.intern_atom("prototype");
-        self.atom.to_fixed = self.intern_atom("toFixed");
-        self.atom.to_precision = self.intern_atom("toPrecision");
+        self.atom.length = const { atom("length") };
+        self.atom.prototype = const { atom("prototype") };
+        self.atom.to_fixed = const { atom("toFixed") };
+        self.atom.to_precision = const { atom("toPrecision") };
         *self.method.caches.borrow_mut() =
             method_cache::MethodCacheTable::with_empty(program.method_sites.capacity());
         self.shape.object = site_table::CacheSiteTable::with_empty(program.object_sites.capacity());
@@ -229,6 +240,7 @@ impl Vm {
         &mut self,
         program: &Rc<ResidualProgram>,
         scope: builtins::RealmScope,
+        projection: Option<ScalarRealmProof>,
     ) -> Result<(), JsError> {
         self.proto.weak_set = Value::NULL;
         self.proto.weak_ref = Value::NULL;
@@ -238,7 +250,7 @@ impl Vm {
         self.proto.temporal_plain_time = Value::NULL;
         self.proto.temporal_plain_month_day = Value::NULL;
         self.proto.temporal_plain_year_month = Value::NULL;
-        self.native.random_state = crate::clock::random_seed();
+        self.native.reset_random_state();
         self.proof.realm_native.forget();
         let globals = self.allocate_globals(scope);
         if self.proto.main_realm.is_null() {
@@ -246,40 +258,52 @@ impl Vm {
         }
         self.materialize_program_constants(ProgramId::MAIN, program);
         let start = self.heap.begin_builtins();
-        self.install_builtins(program, scope)?;
+        if projection.is_some() && scope != builtins::RealmScope::Bare {
+            self.install_scalar_realm(program)?;
+        } else {
+            self.install_builtins(program, scope)?;
+        }
         self.heap.finish_builtins(start);
         crate::host::phase_end(crate::host::PhaseEnd::RealmBuilt);
-        self.initialize_host(globals)?;
+        match projection {
+            Some(projection) if scope == builtins::RealmScope::Bare => {
+                self.initialize_host(globals, Some(projection.initialize()))?;
+            }
+            Some(projection) => {
+                let mut context = crate::NativeContext::new(self);
+                (projection.initialize())(&mut context)
+                    .map_err(|error| context.finish_error(error))?;
+            }
+            None => self.initialize_host(globals, None)?,
+        }
         Ok(())
     }
 
-    /// The atoms the runtime reads by name, interned in the reset realm.
-    pub(super) fn intern_runtime_atoms(&mut self) -> RuntimeAtoms {
-        let lexical_this = self.intern_atom(LEXICAL_THIS_BINDING);
-        let new_target = self.intern_atom(NEW_TARGET_BINDING);
+    /// The atoms the runtime reads by name: static atoms, so each is a constant id.
+    fn runtime_atoms() -> RuntimeAtoms {
         RuntimeAtoms {
-            lexical_this,
-            new_target,
-            regexp_exec: self.intern_atom("exec"),
-            regexp_flags: self.intern_atom("flags"),
-            last_index: self.intern_atom("lastIndex"),
+            lexical_this: const { atom(LEXICAL_THIS_BINDING) },
+            new_target: const { atom(NEW_TARGET_BINDING) },
+            regexp_exec: const { atom("exec") },
+            regexp_flags: const { atom("flags") },
+            last_index: const { atom("lastIndex") },
             regexp_flag_accessors: None,
-            then: self.intern_atom("then"),
-            constructor: self.intern_atom("constructor"),
-            value_of: self.intern_atom("valueOf"),
-            to_string: self.intern_atom("toString"),
-            next: self.intern_atom("next"),
-            name: self.intern_atom("name"),
-            empty: self.intern_atom(""),
-            value: self.intern_atom("value"),
-            done: self.intern_atom("done"),
-            iterator_return: self.intern_atom("return"),
-            writable: self.intern_atom("writable"),
-            enumerable: self.intern_atom("enumerable"),
-            configurable: self.intern_atom("configurable"),
-            get: self.intern_atom("get"),
-            set: self.intern_atom("set"),
-            copy_within: self.intern_atom("copyWithin"),
+            then: const { atom("then") },
+            constructor: const { atom("constructor") },
+            value_of: const { atom("valueOf") },
+            to_string: const { atom("toString") },
+            next: const { atom("next") },
+            name: const { atom("name") },
+            empty: const { atom("") },
+            value: const { atom("value") },
+            done: const { atom("done") },
+            iterator_return: const { atom("return") },
+            writable: const { atom("writable") },
+            enumerable: const { atom("enumerable") },
+            configurable: const { atom("configurable") },
+            get: const { atom("get") },
+            set: const { atom("set") },
+            copy_within: const { atom("copyWithin") },
             proxy_traps: [None; proxy::PROXY_TRAP_COUNT],
         }
     }
@@ -361,11 +385,35 @@ impl<'a> crate::api::FirstRealm<'a> {
         program: &Rc<ResidualProgram>,
         scope: builtins::RealmScope,
     ) -> Result<&'a mut Vm, JsError> {
-        // Only this consuming edge owns the first program's preparation.
-        // A replacement realm can be running inside the compiler itself.
-        crate::host::phase_end(crate::host::PhaseEnd::ProgramPrepared);
+        self.install_with_projection(program, scope, None)
+    }
+
+    pub(crate) fn install_with_projection(
+        self,
+        program: &Rc<ResidualProgram>,
+        scope: builtins::RealmScope,
+        projection: Option<crate::entry_runtime::ScalarRealmProof>,
+    ) -> Result<&'a mut Vm, JsError> {
+        self.install_checked(program, scope, projection)
+    }
+
+    pub(crate) fn install_prepared_projection(
+        self,
+        prepared: ValidatedProjection,
+        scope: builtins::RealmScope,
+    ) -> Result<&'a mut Vm, JsError> {
+        let (program, projection) = prepared.into_parts();
+        self.install_checked(&program, scope, projection)
+    }
+
+    fn install_checked(
+        self,
+        program: &Rc<ResidualProgram>,
+        scope: builtins::RealmScope,
+        projection: Option<crate::entry_runtime::ScalarRealmProof>,
+    ) -> Result<&'a mut Vm, JsError> {
         let vm = self.into_vm();
-        vm.install_program(program, scope)?;
+        vm.install_program_with_projection(program, scope, projection)?;
         Ok(vm)
     }
 }

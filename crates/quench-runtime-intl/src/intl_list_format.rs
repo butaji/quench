@@ -48,11 +48,11 @@ impl Vm {
         self.realm
             .intrinsics
             .set_intl(global, IntlIntrinsic::ListFormatPrototype, prototype);
-        self.set_builtin_function_name(constructor, "ListFormat")?;
+        self.set_builtin_function_name(constructor, quench_runtime::static_atom!("ListFormat"))?;
         self.link_frozen_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.ListFormat")?;
         self.install_list_format_methods(global, prototype, constructor)?;
-        self.set_builtin_value_named(intl, "ListFormat", constructor)
+        self.set_builtin_value_named(intl, quench_runtime::static_atom!("ListFormat"), constructor)
     }
 
     fn install_list_format_methods(
@@ -62,20 +62,20 @@ impl Vm {
         constructor: Value,
     ) -> Result<(), JsError> {
         let format = self.native_in(Native::IntlListFormatFormat, global, Some(global));
-        self.set_builtin_function_name(format, "format")?;
-        self.set_builtin_value_named(prototype, "format", format)?;
+        self.set_builtin_function_name(format, quench_runtime::static_atom!("format"))?;
+        self.set_builtin_value_named(prototype, quench_runtime::static_atom!("format"), format)?;
         let format_to_parts =
             self.native_in(Native::IntlListFormatFormatToParts, global, Some(global));
-        self.set_builtin_function_name(format_to_parts, "formatToParts")?;
-        self.set_builtin_value_named(prototype, "formatToParts", format_to_parts)?;
+        self.set_builtin_function_name(format_to_parts, quench_runtime::static_atom!("formatToParts"))?;
+        self.set_builtin_value_named(prototype, quench_runtime::static_atom!("formatToParts"), format_to_parts)?;
         let resolved_options =
             self.native_in(Native::IntlListFormatResolvedOptions, global, Some(global));
-        self.set_builtin_function_name(resolved_options, "resolvedOptions")?;
-        self.set_builtin_value_named(prototype, "resolvedOptions", resolved_options)?;
+        self.set_builtin_function_name(resolved_options, quench_runtime::static_atom!("resolvedOptions"))?;
+        self.set_builtin_value_named(prototype, quench_runtime::static_atom!("resolvedOptions"), resolved_options)?;
         let supported =
             self.native_in(Native::IntlListFormatSupportedLocalesOf, global, Some(global));
-        self.set_builtin_function_name(supported, "supportedLocalesOf")?;
-        self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)
+        self.set_builtin_function_name(supported, quench_runtime::static_atom!("supportedLocalesOf"))?;
+        self.set_builtin_value_named(constructor, quench_runtime::static_atom!("supportedLocalesOf"), supported)
     }
 
     pub(super) fn intl_list_format_construct(

@@ -49,7 +49,7 @@ impl Vm {
             .intrinsics
             .builtin_prototypes
             .insert((realm, Native::RegExp), prototype);
-        self.set_builtin_function_name(constructor, "RegExp")?;
+        self.set_builtin_function_name(constructor, crate::vm::static_atoms::static_atom!("RegExp"))?;
         self.link_frozen_constructor(constructor, prototype)?;
         self.install_regexp_methods(realm, constructor, prototype)
     }
@@ -64,10 +64,10 @@ impl Vm {
     ) -> Result<(), JsError> {
         let initial_constructor = self.native_value(Native::RegExp);
         for (name, native) in [
-            ("compile", Native::RegExpCompile),
-            ("exec", Native::RegExpExec),
-            ("test", Native::RegExpTest),
-            ("toString", Native::RegExpToString),
+            (crate::vm::static_atoms::static_atom!("compile"), Native::RegExpCompile),
+            (crate::vm::static_atoms::static_atom!("exec"), Native::RegExpExec),
+            (crate::vm::static_atoms::static_atom!("test"), Native::RegExpTest),
+            (crate::vm::static_atoms::static_atom!("toString"), Native::RegExpToString),
         ] {
             let method = if constructor == initial_constructor {
                 self.native_value(native)
@@ -90,11 +90,11 @@ impl Vm {
         let constructor = self.native_value(Native::RegExp);
         self.proto.regexp = self.object();
         self.install_regexp_intrinsics(self.realm.globals, constructor, self.proto.regexp)?;
-        self.set_builtin_named(program, constructor, "escape", Native::RegExpEscape)?;
+        self.set_builtin_named(program, constructor, crate::vm::static_atoms::static_atom!("escape"), Native::RegExpEscape)?;
         self.install_regexp_symbol_properties(constructor, self.proto.regexp, self.realm.globals)?;
         self.install_regexp_accessors(self.proto.regexp, self.realm.globals)?;
         self.install_regexp_legacy_accessors(program, constructor, self.realm.globals)?;
-        self.global(program, "RegExp", constructor)
+        self.global(program, crate::vm::static_atoms::static_atom!("RegExp"), constructor)
     }
 
     pub(in crate::vm) fn install_regexp_accessors(
@@ -110,8 +110,8 @@ impl Vm {
         let flags = older_flags.iter().chain(std::iter::once(has_indices))
             .map(|&(name, native, _)| (name, native));
         for (name, native) in flags.chain([
-            ("source", Native::RegExpSource),
-            ("flags", Native::RegExpFlags),
+            (crate::vm::static_atoms::static_atom!("source"), Native::RegExpSource),
+            (crate::vm::static_atoms::static_atom!("flags"), Native::RegExpFlags),
         ]) {
             self.install_native_getter(prototype, name, native, Some((realm, realm)))?;
         }
@@ -141,7 +141,7 @@ impl Vm {
         prototype: Value,
         symbol: Value,
         native: Native,
-        name: &str,
+        name: Atom,
         realm: Value,
     ) -> Result<(), JsError> {
         let method = self.named_native_in(native, realm, Some(realm), name)?;
@@ -184,32 +184,32 @@ impl Vm {
 }
 
 /// The well-known symbols whose RegExp methods the prototype installs, with each method and its name.
-fn regexp_symbol_methods() -> [(WellKnownSymbol, Native, &'static str); 5] {
+fn regexp_symbol_methods() -> [(WellKnownSymbol, Native, Atom); 5] {
     [
         (
             WellKnownSymbol::Match,
             Native::RegExpSymbolMatch,
-            "[Symbol.match]",
+            crate::vm::static_atoms::static_atom!("[Symbol.match]"),
         ),
         (
             WellKnownSymbol::Replace,
             Native::RegExpSymbolReplace,
-            "[Symbol.replace]",
+            crate::vm::static_atoms::static_atom!("[Symbol.replace]"),
         ),
         (
             WellKnownSymbol::Search,
             Native::RegExpSymbolSearch,
-            "[Symbol.search]",
+            crate::vm::static_atoms::static_atom!("[Symbol.search]"),
         ),
         (
             WellKnownSymbol::Split,
             Native::RegExpSymbolSplit,
-            "[Symbol.split]",
+            crate::vm::static_atoms::static_atom!("[Symbol.split]"),
         ),
         (
             WellKnownSymbol::MatchAll,
             Native::RegExpSymbolMatchAll,
-            "[Symbol.matchAll]",
+            crate::vm::static_atoms::static_atom!("[Symbol.matchAll]"),
         ),
     ]
 }

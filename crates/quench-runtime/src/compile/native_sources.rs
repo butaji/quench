@@ -146,7 +146,7 @@ impl NativeJsCompiler {
     pub fn new(specialized: bool) -> Self {
         super::source_routes::enable();
         Self {
-            atoms: Rc::new(AtomSequence::new(AtomTable::default())),
+            atoms: Rc::new(AtomSequence::new(AtomTable::static_names())),
             index: FxHashMap::default(),
             specialized,
             source_requests: None,

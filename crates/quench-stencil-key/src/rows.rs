@@ -13,11 +13,20 @@ impl RowSource<'_> {
     /// Generated invocations use single separators and a final newline.
     /// Check the grammar while replacing newlines so LLVM can vectorize both.
     pub fn tokens(source: &str) -> Vec<u8> {
+        let mut out = Vec::new();
+        Self::tokens_into(source, &mut out);
+        out
+    }
+
+    /// Reuse `out` while projecting one generated source.
+    pub fn tokens_into(source: &str, out: &mut Vec<u8>) {
         let bytes = source.as_bytes();
         let Some(body) = bytes.strip_suffix(b"\n") else {
-            return super::tokens(bytes);
+            super::source::tokens_into(bytes, out);
+            return;
         };
-        let mut out = body.to_vec();
+        out.clear();
+        out.extend_from_slice(body);
         let mut fallback = bytes[0] <= b' ';
         for (byte, &next) in out.iter_mut().zip(&bytes[1..]) {
             let value = *byte;
@@ -26,7 +35,9 @@ impl RowSource<'_> {
             fallback |= (value <= b' ') & (next <= b' ');
             *byte = if value == b'\n' { b' ' } else { value };
         }
-        if fallback { super::tokens(bytes) } else { out }
+        if fallback {
+            super::source::tokens_into(bytes, out);
+        }
     }
 }
 
@@ -62,4 +73,27 @@ fn row_projection_agrees_with_rust_tokens() {
             ));
         }
     }
+}
+
+#[test]
+fn reusable_projection_matches_borrowed_and_retains_capacity_for_empty_input() {
+    let mut scratch = Vec::with_capacity(256);
+    let capacity = scratch.capacity();
+    for text in [
+        "",
+        "\n",
+        "row",
+        "mod unit_0 {\nuse super::*;\nrow!();\n}\n",
+        "a /* comment */ b\n",
+        "r#\"literal\"#\n",
+        "a\tb\n",
+        "a\n b\n",
+    ] {
+        RowSource::tokens_into(text, &mut scratch);
+        assert_eq!(scratch, super::tokens(text.as_bytes()), "{text:?}");
+        assert_eq!(scratch.capacity(), capacity);
+    }
+    RowSource::tokens_into("", &mut scratch);
+    assert!(scratch.is_empty());
+    assert_eq!(scratch.capacity(), capacity);
 }

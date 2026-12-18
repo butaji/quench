@@ -11,11 +11,11 @@ use quench_rows::depth::Depth;
 use quench_rows::depth_state::{BJit, CapFor, Capped};
 use quench_runtime::vm::engine_types::{LoopMemo, LoopPending, LoopResidual};
 use quench_runtime::vm::memo_entry::{Decided, Promotion};
-use quench_runtime::vm::tier_machine::{CodeResidual, Codes, loop_id};
+use quench_runtime::vm::tier_machine::{CodeResidual, Codes, loop_id_at};
 use quench_rows::FunctionId;
 use quench_rows::residual::Certificate;
 
-/// The depth a loop region's code runs at: the stencil stage (b-jit).
+/// The default depth a loop region's code runs at: the stencil stage (b-jit).
 const REGION_DEPTH: Depth = Depth::Stencil;
 
 /// Before a native sample, the interpreter's warm-up has counted the loop's backward jumps and runs
@@ -65,9 +65,15 @@ pub enum Admission {
     Never,
 }
 
-/// Price the same evidence that admitted the site. At its first promotion the native
+/// Price the same evidence that admitted the site at `cap`. At its first promotion the native
 /// entry count is necessarily zero, regardless of the work the interpreter has done.
-pub fn decide(tiers: &Tiers, memo: LoopMemo, span: u64, history: LoopHistory) -> Decided<LoopPending> {
+pub fn decide_at(
+    tiers: &Tiers,
+    memo: LoopMemo,
+    span: u64,
+    history: LoopHistory,
+    cap: CapFor,
+) -> Decided<LoopPending> {
     let (table, prices) = pricing(&tiers.priors);
     let (entries, unit) = match history {
         LoopHistory::Backedges(seen) => {
@@ -76,13 +82,53 @@ pub fn decide(tiers: &Tiers, memo: LoopMemo, span: u64, history: LoopHistory) ->
         }
         LoopHistory::Native { entries, trip } => (entries, Unit::region(span, Runs::measured(trip))),
     };
-    memo.decide(&table, &prices, unit, Runs::measured(entries), CapFor::BJit(Capped::new()))
+    memo.decide(&table, &prices, unit, Runs::measured(entries), cap)
 }
 
-/// Installs a loop region's code as the stencil its compile decided (`Promotion::install_stencil`). The code memo holds
-/// it under the loop's id, resting on `function`, and its exit `certificate` is counted in the Jones census by the code
-/// (`PublishedCode::count_exits`). Returns the memo and the memo's residual, which the loop's cell holds. A promotion
-/// that does not take it retires the code and hands the promotion back, and the caller gives the compile up.
+/// Price the same evidence at b-jit stencil cap.
+pub fn decide(tiers: &Tiers, memo: LoopMemo, span: u64, history: LoopHistory) -> Decided<LoopPending> {
+    decide_at(tiers, memo, span, history, CapFor::BJit(Capped::new()))
+}
+
+/// Installs a loop region's code at the depth `promotion` decided under `cap` (`Promotion::install_stencil` or
+/// `Promotion::install_full`). The code memo holds it under `(Loop(function, header), depth)`, and its exit
+/// `certificate` is counted in the Jones census by the code.
+pub fn install_at(
+    codes: &mut Codes,
+    promotion: Promotion,
+    function: FunctionId,
+    header: u32,
+    code: LoopResidual,
+    certificate: Certificate,
+    cap: CapFor,
+) -> Result<(LoopMemo, std::rc::Rc<CodeResidual>), Promotion> {
+    let (depth, memo) = install_promotion(promotion, cap, &code)?;
+    code.count_exits(certificate);
+    let key = loop_id_at(function, header, depth);
+    let resident = codes.insert(function, key, depth, CodeResidual::Loop(code), certificate);
+    Ok((memo, resident))
+}
+
+fn install_promotion(
+    promotion: Promotion,
+    cap: CapFor,
+    code: &LoopResidual,
+) -> Result<(Depth, LoopMemo), Promotion> {
+    let result = if promotion.full_from().is_some() {
+        match cap {
+            CapFor::UJit(cap) => promotion.install_full(cap).map(|memo| (Depth::Full, memo)),
+            CapFor::Compile(cap) => promotion.install_full(cap).map(|memo| (Depth::Full, memo)),
+            CapFor::NoJit(_) | CapFor::BJit(_) => Err(promotion),
+        }
+    } else {
+        promotion
+            .install_stencil(Capped::<BJit>::new())
+            .map(|memo| (REGION_DEPTH, memo))
+    };
+    result.inspect_err(|_| code.retire())
+}
+
+/// Installs a loop region's code as a stencil (`install_at` under `CapFor::BJit`).
 pub fn install(
     codes: &mut Codes,
     promotion: Promotion,
@@ -91,16 +137,7 @@ pub fn install(
     code: LoopResidual,
     certificate: Certificate,
 ) -> Result<(LoopMemo, std::rc::Rc<CodeResidual>), Promotion> {
-    let memo = match promotion.install_stencil(Capped::<BJit>::new()) {
-        Ok(memo) => memo,
-        Err(promotion) => {
-            code.retire();
-            return Err(promotion);
-        }
-    };
-    code.count_exits(certificate);
-    let resident = codes.insert(function, loop_id(function, header), REGION_DEPTH, CodeResidual::Loop(code), certificate);
-    Ok((memo, resident))
+    install_at(codes, promotion, function, header, code, certificate, CapFor::BJit(Capped::new()))
 }
 
 /// The model's word on a site whose warm-up has seen `seen`: a compile pays where the entries still to come reach the
@@ -146,7 +183,27 @@ pub fn trip_repays_entry(tiers: &Tiers, unit: Unit, probes: u64) -> bool {
     )
 }
 
-/// The window savings must cover the published entries, residual probes, and early exits (`ExitReplay`).
+/// The window savings must cover the published entries, residual probes, and early exits (`ExitReplay`) at `to`.
+pub fn window_repays_entry_at(
+    tiers: &Tiers,
+    unit: Unit,
+    probes: u64,
+    window: (Runs, Runs),
+    early_exits: Runs,
+    to: Depth,
+) -> bool {
+    quench_rows::cost::repays_window(
+        &tiers.priors.costs,
+        unit,
+        Depth::Zero,
+        to,
+        window,
+        probes,
+        early_exits,
+    )
+}
+
+/// The window savings at stencil depth (`window_repays_entry_at(..., Depth::Stencil)`).
 pub fn window_repays_entry(
     tiers: &Tiers,
     unit: Unit,
@@ -154,15 +211,7 @@ pub fn window_repays_entry(
     window: (Runs, Runs),
     early_exits: Runs,
 ) -> bool {
-    quench_rows::cost::repays_window(
-        &tiers.priors.costs,
-        unit,
-        Depth::Zero,
-        REGION_DEPTH,
-        window,
-        probes,
-        early_exits,
-    )
+    window_repays_entry_at(tiers, unit, probes, window, early_exits, REGION_DEPTH)
 }
 
 /// The iterations after which a loop body of `ops` ops pays its compile over the tier below it: the b-jit region

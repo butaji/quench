@@ -295,7 +295,9 @@ pub(super) fn cleanup_environment(
     state: &Rc<RefCell<crate::host::SharedNodeState>>,
 ) {
     let _span = crate::modules::trace_state::EnvironmentSpan::enter(state, "RunCleanup");
-    crate::modules::net_shared_vm::transport_poll::cleanup(runtime, state);
+    if crate::modules::net_shared_vm::transport_poll::has_teardown_work(state) {
+        crate::modules::net_shared_vm::transport_poll::cleanup(runtime, state);
+    }
     super::super::fs_watch_shared_vm::cleanup(runtime);
     super::super::fs_stat_watch_shared_vm::cleanup(runtime);
 }

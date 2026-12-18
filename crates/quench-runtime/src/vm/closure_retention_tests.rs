@@ -21,7 +21,7 @@ use retention_cases::CASES;
 struct Case {
     name: &'static str,
     source: &'static str,
-    probes: &'static [(&'static str, bool)],
+    probes: &'static [(Atom, bool)],
     /// Whether the case also runs `HOT_RUNS` times; the exact user example allocates a
     /// million elements per run and runs once.
     hot: bool,
@@ -34,11 +34,10 @@ const HARNESS: &str = "var weak = {}, kept = null;\nfunction release() { kept = 
 const HOT_RUNS: u32 = 4000;
 
 /// The compilations the interpreter, specialized and native tiers share.
-fn compilations(source: &str, name: &str) -> [(&'static str, crate::bytecode::ResidualProgram); 2] {
+fn compilations(source: &str, name: &str) -> [(Atom, crate::bytecode::ResidualProgram); 2] {
     [
-        ("specialized", Engine::specialize(source, name).unwrap()),
-        (
-            "unspecialized",
+        (crate::vm::static_atoms::static_atom!("specialized"), Engine::specialize(source, name).unwrap()),
+        (crate::vm::static_atoms::static_atom!("unspecialized"),
             Engine::specialize_unspecialized(source, name).unwrap(),
         ),
     ]
@@ -46,7 +45,7 @@ fn compilations(source: &str, name: &str) -> [(&'static str, crate::bytecode::Re
 
 /// Whether the object `weak[label]` refers to survived the last collection.
 fn probe_alive(vm: &mut Vm, program: &crate::bytecode::ResidualProgram, label: &str) -> bool {
-    let weak = vm.intern_atom("weak");
+    let weak = crate::vm::static_atoms::static_atom!("weak");
     let weak = vm.own_property(vm.realm.globals, weak).unwrap();
     let label_atom = vm.intern_atom(label);
     let reference = vm.get_property(program, weak, label_atom).unwrap();
@@ -74,10 +73,10 @@ fn new_vm(parallel: bool) -> Vm {
 
 /// Calls the kept closure, then `release`, which clears what the closure cannot read.
 fn run_kept_and_release(vm: &mut Vm, program: &crate::bytecode::ResidualProgram) {
-    let kept = vm.intern_atom("kept");
+    let kept = crate::vm::static_atoms::static_atom!("kept");
     let kept = vm.own_property(vm.realm.globals, kept).unwrap();
     vm.call_value(program, kept, Value::UNDEFINED, &[]).unwrap();
-    let release = vm.intern_atom("release");
+    let release = crate::vm::static_atoms::static_atom!("release");
     let release = vm.own_property(vm.realm.globals, release).unwrap();
     vm.call_value(program, release, Value::UNDEFINED, &[])
         .unwrap();

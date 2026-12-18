@@ -19,7 +19,7 @@ fn inherited_field_cache_reads_live_object_prototype_data() {
     program.compile_released();
     vm.execute(&program).unwrap();
     assert_eq!(output.borrow().as_slice(), ["1", "1", "2"]);
-    let value = vm.intern_atom("cacheValue");
+    let value = crate::vm::static_atoms::static_atom!("cacheValue");
     assert!(
         field_cache_entries(&vm, &program, value)
             .iter()
@@ -48,14 +48,14 @@ fn direct_object_field_cache_probes_nonordinary_prototype_holder() {
         released,
         &["41", "41", "41"],
         |vm, program| {
-            let receiver_atom = vm.intern_atom("receiver");
-            let holder_atom = vm.intern_atom("holder");
+            let receiver_atom = crate::vm::static_atoms::static_atom!("receiver");
+            let holder_atom = crate::vm::static_atoms::static_atom!("holder");
             let receiver = vm.own_property(vm.realm.globals, receiver_atom).unwrap();
             let holder = vm.own_property(vm.realm.globals, holder_atom).unwrap();
             assert!(vm.heap.object_record(receiver).is_some());
             assert!(vm.heap.object_record(holder).is_none());
 
-            let inherited = vm.intern_atom("inherited");
+            let inherited = crate::vm::static_atoms::static_atom!("inherited");
             assert!(
                 field_cache_entries(vm, program, inherited)
                     .iter()
@@ -97,14 +97,14 @@ fn direct_object_field_cache_probes_megamorphic_prototype_holders() {
     vm.execute(&program).unwrap();
     assert_eq!(output.borrow().as_slice(), ["41", "42", "43", "42", "43"]);
 
-    let first_atom = vm.intern_atom("first");
-    let second_atom = vm.intern_atom("second");
-    let third_atom = vm.intern_atom("third");
+    let first_atom = crate::vm::static_atoms::static_atom!("first");
+    let second_atom = crate::vm::static_atoms::static_atom!("second");
+    let third_atom = crate::vm::static_atoms::static_atom!("third");
     for atom in [first_atom, second_atom, third_atom] {
         let value = vm.own_property(vm.realm.globals, atom).unwrap();
         assert!(vm.heap.object_record(value).is_some());
     }
-    let inherited = vm.intern_atom("inherited");
+    let inherited = crate::vm::static_atoms::static_atom!("inherited");
     let mut holder_shapes = field_cache_entries(&vm, &program, inherited)
         .into_iter()
         .filter_map(|entry| (entry.holder != NO_FIELD_HOLDER).then_some(entry.holder))
@@ -147,7 +147,7 @@ fn inherited_builtin_fields_cache_array_and_object_prototypes() {
         released,
         &["true", "true", "true", "true", "true", "true", "1", "7", "true"],
         |vm, program| {
-            for atom in [vm.intern_atom("push"), vm.intern_atom("hasOwnProperty")] {
+            for atom in [crate::vm::static_atoms::static_atom!("push"), crate::vm::static_atoms::static_atom!("hasOwnProperty")] {
                 assert!(
                     field_cache_entries(vm, program, atom)
                         .iter()
@@ -170,8 +170,8 @@ fn assign_shape_adoption_yields_to_prototype_setters_read_only_keys_and_proto() 
         let mut vm = Vm::new(TestHost::default());
         vm.execute(&program).unwrap();
         let globals = vm.realm.globals;
-        let src_name = vm.intern_atom("src");
-        let target_name = vm.intern_atom("target");
+        let src_name = crate::vm::static_atoms::static_atom!("src");
+        let target_name = crate::vm::static_atoms::static_atom!("target");
         let src = vm.own_property(globals, src_name).unwrap();
         let target = vm.own_property(globals, target_name).unwrap();
         assert_eq!(
@@ -191,7 +191,7 @@ fn assign_shape_adoption_yields_to_prototype_setters_read_only_keys_and_proto() 
     }
 }
 
-fn adoption_cases() -> impl IntoIterator<Item = (&'static str, &'static str, bool)> {
+fn adoption_cases() -> impl IntoIterator<Item = (Atom, &'static str, bool)> {
     [
         ("", "{ a: 1, b: 2 }", true),
         (

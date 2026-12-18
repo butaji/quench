@@ -375,9 +375,9 @@ fn claim_store(c: &mut NativeContext<'_>, this: RootId) -> Result<bool, RootedEr
     let fresh = is_undefined(c, events) || c.strict_equal_rooted(events, inherited)?;
     if fresh {
         let store = c.null_object_rooted()?;
-        c.assign_named_property_rooted(this, "_events", store)?;
+        c.assign_named_property_rooted(this, quench_runtime::static_name!("_events"), store)?;
         let zero = c.number(0.0);
-        c.assign_named_property_rooted(this, "_eventsCount", zero)?;
+        c.assign_named_property_rooted(this, quench_runtime::static_name!("_eventsCount"), zero)?;
     }
     Ok(fresh)
 }
@@ -387,7 +387,7 @@ fn keep_max_listeners(c: &mut NativeContext<'_>, this: RootId) -> Result<(), Roo
     let maximum = get(c, this, "_maxListeners")?;
     if !c.truthy_rooted(maximum)? {
         let missing = c.undefined();
-        c.assign_named_property_rooted(this, "_maxListeners", missing)?;
+        c.assign_named_property_rooted(this, quench_runtime::static_name!("_maxListeners"), missing)?;
     }
     Ok(())
 }
@@ -456,11 +456,11 @@ fn define_statics(
 ) -> Result<(), RootedError> {
     // Node assigns `init` an anonymous function.
     let init = c.host_function_named_with_data(operation!("emitterInit"), "", data)?;
-    c.assign_named_property_rooted(emitter, "init", init)?;
+    c.assign_named_property_rooted(emitter, quench_runtime::static_name!("init"), init)?;
     let rejection = symbol_for(c, REJECTION_SYMBOL)?;
-    c.assign_named_property_rooted(emitter, "captureRejectionSymbol", rejection)?;
+    c.assign_named_property_rooted(emitter, quench_runtime::static_name!("captureRejectionSymbol"), rejection)?;
     let no = c.boolean(false);
-    c.assign_named_property_rooted(emitter, "usingDomains", no)
+    c.assign_named_property_rooted(emitter, quench_runtime::static_name!("usingDomains"), no)
 }
 
 /// Defines the shared `EventEmitter` class as `globalThis.__nodeEventEmitter`.
@@ -473,7 +473,7 @@ pub(crate) fn install_class(
         "EventEmitter",
         data,
     )?;
-    c.assign_named_property_rooted(data, "emitter", emitter)?;
+    c.assign_named_property_rooted(data, quench_runtime::static_name!("emitter"), emitter)?;
     let global = c.global_root()?;
     let global_member = Member::Data(Key::Name("__nodeEventEmitter"), DataValue::Capture(0));
     install_members(c, global, &[global_member], Attrs::CONFIGURABLE, &[emitter])?;

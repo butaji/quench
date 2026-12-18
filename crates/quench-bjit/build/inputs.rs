@@ -2,13 +2,48 @@
 
 use super::*;
 
+/// Cargo watches the union. Each family hashes just its dependencies.
+pub(super) fn family_inputs<'part, 'instance>(
+    out: &Path,
+    parts: &'part [Part<'instance>],
+    linked: &deps::Linked,
+    files: &mut cache::Sources,
+) -> Vec<(&'part Part<'instance>, cache::Inputs)> {
+    let mut discovered = Discovery::ALL.map(|_| None);
+    let selection = selection::Selection::new(files);
+    let mut inputs: Vec<(&'part Part<'instance>, cache::Inputs)> = Vec::with_capacity(parts.len());
+    for part in parts {
+        let family = part.needs.family;
+        let input = inputs
+            .iter()
+            .find_map(|(prior, input)| (prior.needs.family == family).then_some(*input))
+            .unwrap_or_else(|| {
+                let group = Discovery::of(family);
+                let (prefix, tail) = group.slot(&mut discovered).get_or_insert_with(|| {
+                    let all = group.sources(out, linked.for_family(family), files)
+                        .unwrap_or_else(|| sources::watched(manifest_dir()));
+                    let (common, tail) = selection.split(all);
+                    (files.prefix(common), tail)
+                });
+                files.family(prefix, tail.project(family))
+            });
+        inputs.push((part, input));
+    }
+    let watched = discovered.into_iter().flatten()
+        .flat_map(|(prefix, tail)| prefix.into_paths().into_iter().chain(tail.into_paths()))
+        .collect();
+    watch(&watched);
+    inputs
+}
+
+
 /// The object of key `key` in this build's store.
 pub(super) fn object(out: &Path, key: &str) -> PathBuf {
     out.join("objects").join(format!("{key}.o"))
 }
 
 /// Current objects and one rollback per shard across all CPU variants.
-pub(super) type Retained = std::collections::BTreeSet<String>;
+pub(super) type Retained = rustc_hash::FxHashSet<String>;
 
 /// Retain at most two objects per active shard. Older builds can use the shared cache.
 pub(super) fn prune_objects(out: &Path, keep: &Retained) {
@@ -36,7 +71,7 @@ pub(super) fn watch(watched: &std::collections::BTreeSet<PathBuf>) {
 
 /// JS module switches are additive. Wasm and RegExp each replace parts of
 /// the JS machine, so each needs its own dependency closure and link inputs.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Discovery {
     Machine,
     Wasm,
@@ -44,6 +79,17 @@ pub(super) enum Discovery {
 }
 
 impl Discovery {
+    pub(super) const ALL: [Self; 3] = [Self::Machine, Self::Wasm, Self::Regexp];
+
+    pub(super) fn slot<T>(self, slots: &mut [Option<T>; Self::ALL.len()]) -> &mut Option<T> {
+        let [machine, wasm, regexp] = slots;
+        match self {
+            Self::Machine => machine,
+            Self::Wasm => wasm,
+            Self::Regexp => regexp,
+        }
+    }
+
     pub(super) fn of(family: Family) -> Self {
         match family {
             Family::Wasm => Self::Wasm,
@@ -79,6 +125,43 @@ impl Discovery {
             .arg(&deps)
             .envs(bindings(&generated));
         Product::Discovery(&generated).resolve(&deps, files, command)
+    }
+}
+
+#[cfg(test)]
+mod discovery_slots_tests {
+    use super::Discovery;
+
+    #[test]
+    fn slots_cover_every_subset_deduplicate_and_keep_discovery_order() {
+        for subset in 0..(1 << Discovery::ALL.len()) {
+            let mut slots = Discovery::ALL.map(|_| None);
+            let mut constructions = [0; Discovery::ALL.len()];
+
+            for (at, &discovery) in Discovery::ALL.iter().enumerate().rev() {
+                if subset & (1 << at) != 0 {
+                    for _ in 0..2 {
+                        let value = discovery.slot(&mut slots).get_or_insert_with(|| {
+                            constructions[at] += 1;
+                            discovery
+                        });
+                        assert_eq!(*value, discovery);
+                    }
+                }
+            }
+
+            assert_eq!(
+                constructions,
+                std::array::from_fn(|at| usize::from(subset & (1 << at) != 0))
+            );
+            let actual: Vec<_> = slots.into_iter().flatten().collect();
+            let expected: Vec<_> = Discovery::ALL
+                .into_iter()
+                .enumerate()
+                .filter_map(|(at, discovery)| (subset & (1 << at) != 0).then_some(discovery))
+                .collect();
+            assert_eq!(actual, expected);
+        }
     }
 }
 

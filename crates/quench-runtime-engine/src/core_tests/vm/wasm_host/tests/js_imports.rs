@@ -411,7 +411,7 @@ fn compiled_js_import_throw_after_collection_restores_roots_and_vm_state() {
     let owner = Engine::specialize("void 0", "compiled-js-import-throw-owner.js").unwrap();
     vm.execute(&owner).unwrap();
     let gc = vm.native_value(Native::CollectGarbage);
-    vm.set_builtin_value_named(vm.realm.globals, "gc", gc)
+    vm.set_builtin_value_named(vm.realm.globals, quench_runtime::static_atom!("gc"), gc)
         .unwrap();
     let (target, marker) = throwing_gc_target(&mut vm);
     let imported = vm

@@ -67,7 +67,7 @@ impl crate::compile::AtomPrefix for SpecializedAtoms {
         None
     }
     fn table(&self) -> crate::bytecode::AtomTable {
-        crate::bytecode::AtomTable::default()
+        crate::bytecode::AtomTable::empty()
     }
     fn specialized(&self) -> bool {
         true

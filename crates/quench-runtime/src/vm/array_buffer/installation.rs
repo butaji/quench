@@ -5,46 +5,46 @@ use Member::{Getter, Method};
 
 #[derive(Clone, Copy)]
 enum Member {
-    Method(&'static str, Native),
-    Getter(&'static str, Native),
+    Method(Atom, Native),
+    Getter(Atom, Native),
 }
 
 struct BufferFamily {
-    name: &'static str,
+    name: Atom,
     constructor: Native,
-    statics: &'static [(&'static str, Native)],
+    statics: &'static [(Atom, Native)],
     prototype: &'static [Member],
 }
 
 const ARRAY: BufferFamily = BufferFamily {
-    name: "ArrayBuffer",
+    name: crate::vm::static_atoms::static_atom!("ArrayBuffer"),
     constructor: Native::ArrayBuffer,
-    statics: &[("isView", Native::ArrayBufferIsView)],
+    statics: &[(crate::vm::static_atoms::static_atom!("isView"), Native::ArrayBufferIsView)],
     prototype: &[
-        Getter("byteLength", Native::ArrayBufferByteLengthGetter),
-        Method("slice", Native::ArrayBufferSlice),
-        Getter("maxByteLength", Native::ArrayBufferMaxByteLengthGetter),
-        Getter("resizable", Native::ArrayBufferResizableGetter),
-        Method("resize", Native::ArrayBufferResize),
-        Method("transfer", Native::ArrayBufferTransfer),
-        Method("transferToFixedLength", Native::ArrayBufferTransferToFixedLength),
-        Getter("detached", Native::ArrayBufferDetachedGetter),
-        Getter("immutable", Native::ArrayBufferImmutableGetter),
-        Method("transferToImmutable", Native::ArrayBufferTransferToImmutable),
-        Method("sliceToImmutable", Native::ArrayBufferSliceToImmutable),
+        Getter(crate::vm::static_atoms::static_atom!("byteLength"), Native::ArrayBufferByteLengthGetter),
+        Method(crate::vm::static_atoms::static_atom!("slice"), Native::ArrayBufferSlice),
+        Getter(crate::vm::static_atoms::static_atom!("maxByteLength"), Native::ArrayBufferMaxByteLengthGetter),
+        Getter(crate::vm::static_atoms::static_atom!("resizable"), Native::ArrayBufferResizableGetter),
+        Method(crate::vm::static_atoms::static_atom!("resize"), Native::ArrayBufferResize),
+        Method(crate::vm::static_atoms::static_atom!("transfer"), Native::ArrayBufferTransfer),
+        Method(crate::vm::static_atoms::static_atom!("transferToFixedLength"), Native::ArrayBufferTransferToFixedLength),
+        Getter(crate::vm::static_atoms::static_atom!("detached"), Native::ArrayBufferDetachedGetter),
+        Getter(crate::vm::static_atoms::static_atom!("immutable"), Native::ArrayBufferImmutableGetter),
+        Method(crate::vm::static_atoms::static_atom!("transferToImmutable"), Native::ArrayBufferTransferToImmutable),
+        Method(crate::vm::static_atoms::static_atom!("sliceToImmutable"), Native::ArrayBufferSliceToImmutable),
     ],
 };
 
 const SHARED: BufferFamily = BufferFamily {
-    name: "SharedArrayBuffer",
+    name: crate::vm::static_atoms::static_atom!("SharedArrayBuffer"),
     constructor: Native::SharedArrayBuffer,
     statics: &[],
     prototype: &[
-        Getter("byteLength", Native::SharedArrayBufferByteLengthGetter),
-        Method("slice", Native::SharedArrayBufferSlice),
-        Getter("maxByteLength", Native::SharedArrayBufferMaxByteLengthGetter),
-        Getter("growable", Native::SharedArrayBufferGrowableGetter),
-        Method("grow", Native::SharedArrayBufferGrow),
+        Getter(crate::vm::static_atoms::static_atom!("byteLength"), Native::SharedArrayBufferByteLengthGetter),
+        Method(crate::vm::static_atoms::static_atom!("slice"), Native::SharedArrayBufferSlice),
+        Getter(crate::vm::static_atoms::static_atom!("maxByteLength"), Native::SharedArrayBufferMaxByteLengthGetter),
+        Getter(crate::vm::static_atoms::static_atom!("growable"), Native::SharedArrayBufferGrowableGetter),
+        Method(crate::vm::static_atoms::static_atom!("grow"), Native::SharedArrayBufferGrow),
     ],
 };
 
@@ -80,7 +80,7 @@ impl Vm {
         parent: Value,
     ) -> Result<Value, JsError> {
         let binding = (global != self.realm.globals).then_some((Value::NULL, global));
-        let (_, constructor) = self.prepare_native_method(family.name, family.constructor, binding)?;
+        let constructor = self.prepare_native_method(family.name, family.constructor, binding)?;
         let prototype = self.heap.alloc_object(Self::empty_object(parent));
         self.realm.intrinsics.builtin_prototypes.insert((global, family.constructor), prototype);
         self.link_frozen_constructor(constructor, prototype)?;
@@ -114,14 +114,14 @@ impl Vm {
         constructor: Value,
         prototype: Value,
         global: Value,
-        tag: &str,
+        tag: Atom,
     ) -> Result<(), JsError> {
         if self
             .well_known_symbols
             .get(WellKnownSymbol::ToStringTag)
             .is_some()
         {
-            self.install_builtin_to_string_tag(prototype, tag)?;
+            self.install_builtin_to_string_tag(prototype, crate::vm::static_atoms::name_text(tag))?;
         }
         self.install_species(constructor, |vm| {
             vm.native_in(Native::ArrayBufferSpecies, Value::NULL, Some(global))

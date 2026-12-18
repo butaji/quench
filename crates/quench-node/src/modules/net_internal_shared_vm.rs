@@ -41,7 +41,7 @@ pub(crate) fn method(
     operation: RootId,
     name: &str,
 ) -> Result<RootId, RootedError> {
-    let length = c.get_named_property_rooted(operation, "length")?;
+    let length = c.get_named_property_rooted(operation, quench_runtime::static_name!("length"))?;
     let data = c.array_rooted(&[operation, length])?;
     c.host_function_named_with_data(operation!("netReceiverCall"), name, data)
 }

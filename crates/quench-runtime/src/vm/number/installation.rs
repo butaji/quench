@@ -9,7 +9,7 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
-        let number = self.named_native_in(Native::Number, Value::NULL, None, "Number")?;
+        let number = self.named_native_in(Native::Number, Value::NULL, None, crate::vm::static_atoms::static_atom!("Number"))?;
         let parent = self.realm_object_prototype(self.realm.globals);
         let prototype = self.new_method_object(parent, Holder::NumberPrototype, Some(number))?;
         self.realm
@@ -17,7 +17,7 @@ impl Vm {
             .builtin_prototypes
             .insert((self.realm.globals, Native::Number), prototype);
         self.set_primitive_prototype(PrimitiveCell::Number, prototype);
-        self.set_builtin_value_named(number, "prototype", prototype)?;
+        self.set_builtin_value_named(number, crate::vm::static_atoms::static_atom!("prototype"), prototype)?;
         self.hide_prototype_property(number);
         self.heap
             .set_fresh_boxed_primitive(prototype, Value::number(0.0))
@@ -34,22 +34,22 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let constructor = self.named_native_in(Native::Number, global, Some(global), "Number")?;
+        let constructor = self.named_native_in(Native::Number, global, Some(global), crate::vm::static_atoms::static_atom!("Number"))?;
         let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Number), prototype);
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
+        self.set_builtin_value_named(constructor, crate::vm::static_atoms::static_atom!("prototype"), prototype)?;
         self.hide_prototype_property(constructor);
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("constructor"), constructor)?;
         self.heap
             .set_fresh_boxed_primitive(prototype, Value::number(0.0))
             .expect("primitive prototype");
         self.install_realm_native_rows(prototype, Holder::NumberPrototype, global)?;
         self.install_realm_native_rows(constructor, Holder::NumberConstructor, global)?;
         self.install_number_constants(program, constructor)?;
-        self.set_builtin_value_named(global, "Number", constructor)?;
+        self.set_builtin_value_named(global, crate::vm::static_atoms::static_atom!("Number"), constructor)?;
         Ok(())
     }
 
@@ -70,14 +70,14 @@ impl Vm {
         constructor: Value,
     ) -> Result<(), JsError> {
         for (name, value) in [
-            ("EPSILON", f64::EPSILON),
-            ("MAX_SAFE_INTEGER", MAX_SAFE_INTEGER),
-            ("MIN_SAFE_INTEGER", -MAX_SAFE_INTEGER),
-            ("MAX_VALUE", f64::MAX),
-            ("MIN_VALUE", MINIMUM_POSITIVE_SUBNORMAL),
-            ("NaN", f64::NAN),
-            ("POSITIVE_INFINITY", f64::INFINITY),
-            ("NEGATIVE_INFINITY", f64::NEG_INFINITY),
+            (crate::vm::static_atoms::static_atom!("EPSILON"), f64::EPSILON),
+            (crate::vm::static_atoms::static_atom!("MAX_SAFE_INTEGER"), MAX_SAFE_INTEGER),
+            (crate::vm::static_atoms::static_atom!("MIN_SAFE_INTEGER"), -MAX_SAFE_INTEGER),
+            (crate::vm::static_atoms::static_atom!("MAX_VALUE"), f64::MAX),
+            (crate::vm::static_atoms::static_atom!("MIN_VALUE"), MINIMUM_POSITIVE_SUBNORMAL),
+            (crate::vm::static_atoms::static_atom!("NaN"), f64::NAN),
+            (crate::vm::static_atoms::static_atom!("POSITIVE_INFINITY"), f64::INFINITY),
+            (crate::vm::static_atoms::static_atom!("NEGATIVE_INFINITY"), f64::NEG_INFINITY),
         ] {
             self.set_named_constant(program, constructor, name, Value::number(value))?;
         }

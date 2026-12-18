@@ -141,3 +141,29 @@ impl Drop for ScratchPhase {
         quench_alloc::release_scratch_phase();
     }
 }
+
+/// Allocations that outlive their compilation: while a `Kept` lives, the thread's large blocks
+/// come from the system allocator rather than the scratch arena, so the arena holds only a
+/// compilation's working set and a phase that ends with nothing live resets it whole. Each
+/// guard sits where kept data is built: a program's tables (`Compiler::finish`), its replayable
+/// call (`record_replay_call`), its encoding, decoding and kept source (`bytecode::binary`),
+/// the VM's atom names (`AtomState::append_name`) and the regexp memo (`regexp_memo`).
+pub(crate) struct Kept(bool);
+
+impl Kept {
+    pub(crate) fn begin() -> Self {
+        let adopted = quench_alloc::scratch_thread_adopted();
+        if adopted {
+            quench_alloc::leave_scratch_thread();
+        }
+        Self(adopted)
+    }
+}
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        if self.0 {
+            quench_alloc::adopt_scratch_thread();
+        }
+    }
+}

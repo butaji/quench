@@ -108,10 +108,10 @@ fn with_current<R>(body: impl FnOnce(&mut Context<'_>) -> R) -> Option<R> {
 fn weak_map_intrinsics(c: &mut Context<'_>) -> Result<(RootId, RootId, RootId), RootedError> {
     let global = c.global_root()?;
     let weak_map = c
-        .startup_data_property_rooted(global, "WeakMap")
+        .startup_data_property_rooted(global, quench_runtime::static_name!("WeakMap"))
         .ok_or_else(|| RootedError::host("WeakMap intrinsic is unavailable"))?;
     let prototype = c
-        .startup_data_property_rooted(weak_map, "prototype")
+        .startup_data_property_rooted(weak_map, quench_runtime::static_name!("prototype"))
         .ok_or_else(|| RootedError::host("WeakMap.prototype intrinsic is unavailable"))?;
     let method = |c: &mut Context<'_>, name| {
         c.startup_data_property_rooted(prototype, name)

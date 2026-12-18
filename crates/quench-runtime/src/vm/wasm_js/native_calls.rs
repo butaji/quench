@@ -135,7 +135,7 @@ impl Vm {
         let name = INTERFACES
             .iter()
             .find(|interface| interface.constructor == native)
-            .map_or("", |interface| interface.name);
+            .map_or("", |interface| crate::vm::static_atoms::name_text(interface.name));
         self.type_error(
             p,
             format!("WebAssembly.{name}(): WebAssembly.{name} must be invoked with 'new'"),
@@ -192,9 +192,9 @@ impl Vm {
             values.push(self.wasm_descriptor(
                 p,
                 &[
-                    ("module", &module),
-                    ("name", &name),
-                    ("kind", crate::WasmExternKind::from(kind).name()),
+                    (crate::vm::static_atoms::static_atom!("module"), &module),
+                    (crate::vm::static_atoms::static_atom!("name"), &name),
+                    (crate::vm::static_atoms::static_atom!("kind"), crate::WasmExternKind::from(kind).name()),
                 ],
             )?);
         }

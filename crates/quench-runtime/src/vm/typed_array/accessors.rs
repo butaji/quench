@@ -3,18 +3,18 @@
 use super::*;
 
 /// The accessor identities installed on %TypedArray%.prototype.
-pub(crate) const GEOMETRY_GETTERS: [(&str, Native); 4] = [
-    ("buffer", Native::TypedArrayBufferGetter),
-    ("byteLength", Native::TypedArrayByteLengthGetter),
-    ("byteOffset", Native::TypedArrayByteOffsetGetter),
-    ("length", Native::TypedArrayLengthGetter),
+pub(crate) const GEOMETRY_GETTERS: [(Atom, Native); 4] = [
+    (crate::vm::static_atoms::static_atom!("buffer"), Native::TypedArrayBufferGetter),
+    (crate::vm::static_atoms::static_atom!("byteLength"), Native::TypedArrayByteLengthGetter),
+    (crate::vm::static_atoms::static_atom!("byteOffset"), Native::TypedArrayByteOffsetGetter),
+    (crate::vm::static_atoms::static_atom!("length"), Native::TypedArrayLengthGetter),
 ];
 
 #[cold]
 pub(crate) fn geometry_getter(name: &str) -> Option<Native> {
     GEOMETRY_GETTERS
         .iter()
-        .find(|(key, _)| *key == name)
+        .find(|(key, _)| crate::vm::static_atoms::name_text(*key) == name)
         .map(|&(_, native)| native)
 }
 
@@ -23,7 +23,7 @@ impl Vm {
         let Some(kind) = self.typed_array_kind(this) else {
             return Value::UNDEFINED;
         };
-        let name = kind.name();
+        let name = crate::vm::static_atoms::name_text(kind.name());
         self.heap.alloc_string(name.into())
     }
 
@@ -42,6 +42,7 @@ impl Vm {
                 .find(|(_, getter)| *getter == native)
                 .expect("typed array getter");
             let receiver = self.typed_array_receiver_diagnostic(p, this)?;
+            let property = crate::vm::static_atoms::name_text(*property);
             Err(self.type_error(p, format!("Method get TypedArray.prototype.{property} called on incompatible receiver {receiver}")))
         }
     }

@@ -65,7 +65,7 @@ fn async_graph_error(
     }
     let error = context.error_rooted("")?;
     let message = context.string_units_rooted(&units);
-    context.assign_named_property_rooted(error, "message", message)?;
+    context.assign_named_property_rooted(error, quench_runtime::static_name!("message"), message)?;
     crate::modules::node_errors_shared_vm::decorate_error(
         context,
         error,

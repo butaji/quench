@@ -105,7 +105,7 @@ pub mod tier_surface;
 #[doc(hidden)]
 pub mod webs;
 mod entry_runtime;
-pub use entry_runtime::{EntryRuntime, Teardown};
+pub use entry_runtime::{ClosedScalarAttempt, EntryRuntime, PreparedProgram, Teardown};
 pub use jit_mode::DepthCap;
 pub mod clock;
 pub mod experiments;
@@ -262,3 +262,27 @@ extern crate self as quench_runtime;
 pub mod intl_layer;
 #[cfg(test)]
 pub use intl_layer::*;
+
+/// A literal property name resolved at compile time (`static_name!("length")`), or a name
+/// the host computes at run time, which converts through `From<&str>`.
+pub use vm::static_atoms::PropertyName;
+
+#[doc(hidden)]
+pub use vm::static_atoms::__static_atom;
+
+/// The `Atom` of a literal that is a static atom, resolved at compile time: the name must be in
+/// the static list.
+#[macro_export]
+macro_rules! static_atom {
+    ($name:literal) => {
+        const { $crate::__static_atom($name) }
+    };
+}
+
+/// `PropertyName` of a literal that is a static atom: the name must be in the static list.
+#[macro_export]
+macro_rules! static_name {
+    ($name:literal) => {
+        const { $crate::PropertyName::__static($name) }
+    };
+}

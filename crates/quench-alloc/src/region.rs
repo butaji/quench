@@ -63,12 +63,13 @@ pub(crate) fn take_chunk() -> Option<usize> {
     (protected == 0).then_some(chunk)
 }
 
-/// Returns the calling thread's empty pages to the kernel, as a host does after a collection
-/// has emptied them, past as many as either of its last two intervals between releases took:
-/// a steady cycle's pages stay resident for the next, and what a burst left beyond them goes.
-/// Returned pages come back zeroed when next used, before any untouched page of the chunk.
+/// Returns the calling thread's empty pages, and the general arena's free pages, to the kernel,
+/// as a host does after a collection has emptied them. The thread's pages are released past as
+/// many as either of its last two intervals between releases took: a steady cycle's pages stay
+/// resident for the next, and what a burst left beyond them goes. Returned pages come back
+/// zeroed when next used, before any untouched page of the chunk.
 pub fn release_empty_pages() {
-    large::age();
+    large::GENERAL.release();
     let heap = thread_heap();
     if !heap.is_null() {
         // SAFETY: the calling thread owns its heap.

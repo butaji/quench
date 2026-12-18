@@ -52,7 +52,7 @@ fn same_memory_vm(interrupt: quench_runtime::ExecutionInterrupt) -> (Vm, Value) 
             page_size_log2: None,
         })
         .unwrap();
-    vm.set_builtin_value_named(vm.realm.globals, "memory", memory)
+    vm.set_builtin_value_named(vm.realm.globals, quench_runtime::static_atom!("memory"), memory)
         .unwrap();
     (vm, memory)
 }
@@ -343,7 +343,7 @@ fn same_memory_custom(
     let custom_method = vm
         .evaluate_embedding_compiled_script(&custom_method_script)
         .unwrap();
-    vm.set_builtin_value_named(fresh_view, "copyWithin", custom_method)
+    vm.set_builtin_value_named(fresh_view, quench_runtime::static_atom!("copyWithin"), custom_method)
         .unwrap();
     vm.invoke_wasm(
         instance,

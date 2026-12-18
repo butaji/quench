@@ -1,6 +1,78 @@
 //! One-shot entries own construction and installation before lending a runtime to the host.
 use super::*;
+use crate::entry_runtime::{
+    PreparedProgram, PreparedProgramState, ScalarProofState, ScalarRealmProof, ValidatedProjection,
+};
 use crate::{EntryRuntime, ExecutionMode, MemoryPolicy, Teardown};
+
+/// Prepared validation and realm proof coupled to the exact program they authorize.
+pub(crate) struct PreparedProjection {
+    program: Rc<ResidualProgram>,
+    result: Result<Option<ScalarRealmProof>, JsError>,
+}
+
+impl PreparedProjection {
+    fn module_prepared(
+        prepared: PreparedProgram,
+        candidate: impl FnOnce() -> Option<crate::entry_runtime::ScalarEntryInitializer>,
+    ) -> Self {
+        match prepared.state {
+            PreparedProgramState::Invalid { program, error } => Self {
+                program,
+                result: Err(error),
+            },
+            PreparedProgramState::Valid {
+                program,
+                scalar_proof,
+            } => {
+                let initializer = (!program.functions.is_empty())
+                    .then(candidate)
+                    .flatten();
+                let proof = initializer.and_then(|initialize| {
+                    let admitted = match scalar_proof {
+                        ScalarProofState::Unchecked => {
+                            crate::staged::scalar_realm::prove_entry(program.clone()).is_some()
+                        }
+                        ScalarProofState::Rejected => false,
+                        ScalarProofState::Accepted(proof) => proof.covers(&program),
+                    };
+                    admitted.then(|| ScalarRealmProof::new(initialize))
+                });
+                Self {
+                    program,
+                    result: Ok(proof),
+                }
+            }
+        }
+    }
+
+    fn bare_prepared(
+        prepared: PreparedProgram,
+        host: &dyn Host,
+        alias: &'static str,
+        initialize: crate::entry_runtime::ScalarEntryInitializer,
+    ) -> Self {
+        match prepared.state {
+            PreparedProgramState::Invalid { program, error } => Self {
+                program,
+                result: Err(error),
+            },
+            PreparedProgramState::Valid { program, .. } => {
+                let proof = (!program.functions.is_empty()
+                    && crate::staged::scalar_realm::prove_bare(&program, host, alias))
+                .then(|| ScalarRealmProof::new(initialize));
+                Self {
+                    program,
+                    result: Ok(proof),
+                }
+            }
+        }
+    }
+
+    fn validated(self) -> Result<ValidatedProjection, JsError> {
+        Ok(ValidatedProjection::new(self.program, self.result?))
+    }
+}
 
 /// A single-use borrow issued only while constructing an entry, before the VM has escaped.
 pub(crate) struct FirstRealm<'a>(&'a mut Vm);
@@ -24,9 +96,41 @@ impl<H: Host> EntryRuntime<H> {
         memory: MemoryPolicy,
         teardown: Teardown,
     ) -> Result<(), JsError> {
-        Self::with(|| Runtime::new_bare(host), mode, memory, teardown, |runtime| {
-            FirstRealm(&mut runtime.vm).run_entry(program.into(), RealmScope::Bare, false)
-        })
+        let program = program.into();
+        Self::with_prepared(
+            host,
+            program,
+            |host| Runtime::new_bare(host),
+            mode,
+            memory,
+            teardown,
+            |runtime, program| {
+                FirstRealm(&mut runtime.vm).run_entry(program, RealmScope::Bare, false)
+            },
+        )
+    }
+
+    /// Execute a bare entry with a host-proven scalar bootstrap in place of the usual host
+    /// statics initializer, while retaining the bare host globals and record bindings.
+    pub fn run_projected_bare(
+        host: H,
+        program: impl Into<Rc<ResidualProgram>>,
+        mode: ExecutionMode,
+        memory: MemoryPolicy,
+        teardown: Teardown,
+        alias: &'static str,
+        initialize: for<'a> fn(&mut crate::NativeContext<'a>) -> Result<(), crate::RootedError>,
+    ) -> Result<(), JsError> {
+        let program = program.into();
+        let prepared = EntryRuntime::<H>::prepare_entry(program);
+        let prepared = PreparedProjection::bare_prepared(prepared, &host, alias, initialize);
+        Self::with(
+            || Runtime::new_bare(host),
+            mode,
+            memory,
+            teardown,
+            |runtime| FirstRealm(&mut runtime.vm).run_bare_projected(prepared),
+        )
     }
 
     /// Instantiate a module without imports in its own core realm. The instance and its
@@ -39,11 +143,19 @@ impl<H: Host> EntryRuntime<H> {
         teardown: Teardown,
         run: impl FnOnce(&mut Runtime<H>, &crate::WasmInstance) -> Result<R, JsError>,
     ) -> Result<R, JsError> {
-        Self::with(|| Runtime::new_bare(host), mode, memory, teardown, |runtime| {
-            let instance = FirstRealm(&mut runtime.vm).instantiate(module)?;
-            crate::host::phase_end(crate::host::PhaseEnd::EntryCompiled);
-            run(runtime, &instance)
-        })
+        Self::with_prepared(
+            host,
+            module,
+            |host| Runtime::new_bare(host),
+            mode,
+            memory,
+            teardown,
+            |runtime, module| {
+                let instance = FirstRealm(&mut runtime.vm).instantiate(module)?;
+                crate::host::phase_end(crate::host::PhaseEnd::EntryCompiled);
+                run(runtime, &instance)
+            },
+        )
     }
 
     /// Prepare the first program with access to the host alone. Only after the
@@ -56,11 +168,58 @@ impl<H: Host> EntryRuntime<H> {
         prepare: impl FnOnce(&mut H) -> Result<ResidualProgram, E>,
         finish: impl FnOnce(&mut Runtime<H>, &ResidualProgram, Result<(), JsError>) -> Result<R, E>,
     ) -> Result<R, E> {
-        Self::with(|| Runtime::new(host), mode, memory, teardown, |runtime| {
-            let program = Rc::new(prepare(runtime.host_mut())?);
-            let execution = FirstRealm(&mut runtime.vm).run_deferred(&program);
-            finish(runtime, &program, execution)
-        })
+        Self::with_projected_entry(host, mode, memory, teardown, prepare, finish, |_| None)
+    }
+
+    /// Continue a previously prepared entry without validation or a second phase boundary.
+    pub fn run_prepared_projected_entry<R, E>(
+        host: H,
+        prepared: PreparedProgram,
+        mode: ExecutionMode,
+        memory: MemoryPolicy,
+        teardown: Teardown,
+        finish: impl FnOnce(&mut Runtime<H>, &ResidualProgram, Result<(), JsError>) -> Result<R, E>,
+        project: fn(
+            &H,
+        ) -> Option<
+            for<'a> fn(&mut crate::NativeContext<'a>) -> Result<(), crate::RootedError>,
+        >,
+    ) -> Result<R, E> {
+        let prepared = PreparedProjection::module_prepared(prepared, || project(&host));
+        let program = prepared.program.clone();
+        Self::with(
+            || Runtime::new(host),
+            mode,
+            memory,
+            teardown,
+            |runtime| {
+                let execution = FirstRealm(&mut runtime.vm).run_deferred_projected(prepared);
+                finish(runtime, &program, execution)
+            },
+        )
+    }
+
+    /// Prepare an entry with the host alone, then run it with a realm projected for that
+    /// program when the host supplies an initializer and the scalar proof accepts it.
+    /// The projected initializer must install every host facility the entry will use.
+    /// Neither it nor this entry may require another realm initialization step after
+    /// the scalar realm is installed.
+    pub fn with_projected_entry<R, E>(
+        mut host: H,
+        mode: ExecutionMode,
+        memory: MemoryPolicy,
+        teardown: Teardown,
+        prepare: impl FnOnce(&mut H) -> Result<ResidualProgram, E>,
+        finish: impl FnOnce(&mut Runtime<H>, &ResidualProgram, Result<(), JsError>) -> Result<R, E>,
+        project: fn(
+            &H,
+        ) -> Option<
+            for<'a> fn(&mut crate::NativeContext<'a>) -> Result<(), crate::RootedError>,
+        >,
+    ) -> Result<R, E> {
+        let program = Rc::new(prepare(&mut host)?);
+        let prepared = EntryRuntime::<H>::prepare_entry(program);
+        Self::run_prepared_projected_entry(host, prepared, mode, memory, teardown, finish, project)
     }
 
     /// Execute a script in a new complete realm and drain its jobs.
@@ -71,35 +230,68 @@ impl<H: Host> EntryRuntime<H> {
         memory: MemoryPolicy,
         teardown: Teardown,
     ) -> Result<(), JsError> {
-        Self::with(|| Runtime::new(host), mode, memory, teardown, |runtime| {
-            FirstRealm(&mut runtime.vm).run_entry(program.into(), RealmScope::Complete, true)
-        })
+        let program = program.into();
+        Self::with_prepared(
+            host,
+            program,
+            |host| Runtime::new(host),
+            mode,
+            memory,
+            teardown,
+            |runtime, program| {
+                FirstRealm(&mut runtime.vm).run_entry(program, RealmScope::Complete, true)
+            },
+        )
     }
 }
 
 impl<'a> FirstRealm<'a> {
-    /// A module is the prepared entry itself. Its compilation precedes realm installation,
-    /// so both are complete here. A script can be a host bootstrap that compiles its own
-    /// entry and signals the boundary during installation.
-    fn run_deferred(self, program: &Rc<ResidualProgram>) -> Result<(), JsError> {
-        let vm = self.installed(program, RealmScope::Complete)?;
+    fn run_bare_projected(self, prepared: PreparedProjection) -> Result<(), JsError> {
+        let prepared = prepared.validated()?;
+        self.0.check_entry(prepared.program())?;
+        let program = prepared.clone_program();
+        let vm = self.install_prepared_projection(prepared, RealmScope::Bare)?;
+        crate::host::phase_end(crate::host::PhaseEnd::EntryCompiled);
+        vm.run_main(&program, false).map(drop)
+    }
+
+    fn run_deferred_projected(self, prepared: PreparedProjection) -> Result<(), JsError> {
+        let prepared = prepared.validated()?;
+        self.0.check_entry(prepared.program())?;
+        let program = prepared.clone_program();
+        let vm = self.install_prepared_projection(prepared, RealmScope::Complete)?;
         if program.is_module() {
             crate::host::phase_end(crate::host::PhaseEnd::EntryCompiled);
         }
-        vm.run_main(program, false).map(drop)
+        vm.run_main(&program, false).map(drop)
     }
 
     /// Runs an entry whose compilation and boot are over when its realm is installed.
-    fn run_entry(self, program: Rc<ResidualProgram>, scope: RealmScope, drain: bool) -> Result<(), JsError> {
+    fn run_entry(
+        self,
+        program: Rc<ResidualProgram>,
+        scope: RealmScope,
+        drain: bool,
+    ) -> Result<(), JsError> {
         let vm = self.installed(&program, scope)?;
         crate::host::phase_end(crate::host::PhaseEnd::EntryCompiled);
         vm.run_main(&program, drain).map(drop)
     }
 
     /// The VM with `program` checked and its realm installed.
-    fn installed(self, program: &Rc<ResidualProgram>, scope: RealmScope) -> Result<&'a mut Vm, JsError> {
-        program.validate_unless_proven().map_err(JsError::validation)?;
+    fn installed(
+        self,
+        program: &Rc<ResidualProgram>,
+        scope: RealmScope,
+    ) -> Result<&'a mut Vm, JsError> {
+        self.checked(program)?.install(program, scope)
+    }
+
+    fn checked(self, program: &ResidualProgram) -> Result<Self, JsError> {
+        program
+            .validate_unless_proven()
+            .map_err(JsError::validation)?;
         self.0.check_entry(program)?;
-        self.install(program, scope)
+        Ok(self)
     }
 }

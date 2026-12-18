@@ -88,8 +88,16 @@ impl Modules {
         Self(u32::MAX >> (u32::BITS as usize - Module::ALL.len()))
     };
 
-    fn join(self, other: Self) -> Self {
+    pub(super) const fn one(module: Module) -> Self {
+        module.bit()
+    }
+
+    pub(super) fn join(self, other: Self) -> Self {
         Self(self.0 | other.0)
+    }
+
+    pub(super) fn selected(self, family: Family) -> bool {
+        matches!(family, Family::Js(modules) if self.0 & modules.0 != 0)
     }
 
     fn has(self, module: Module) -> bool {
@@ -168,11 +176,8 @@ impl Family {
     }
 
     /// Pack all JS rows together to preserve codegen unit boundaries.
-    pub(super) fn group(self) -> Self {
-        match self {
-            Self::Js(_) => Self::Js(Modules::default()),
-            other => other,
-        }
+    pub(super) fn group(self) -> std::mem::Discriminant<Self> {
+        std::mem::discriminant(&self)
     }
 
     pub(super) fn join(self, other: Self) -> Self {

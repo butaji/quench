@@ -18,16 +18,16 @@ pub(in crate::vm) enum WeakConstructor {
     Ref,
 }
 
-pub(in crate::vm) struct Group(&'static [(&'static str, Constructor)]);
+pub(in crate::vm) struct Group(&'static [(Atom, Constructor)]);
 
 pub(in crate::vm) const WEAK: Group = Group(&[
-    ("WeakSet", Constructor::Weak(WeakConstructor::Set)),
-    ("WeakRef", Constructor::Weak(WeakConstructor::Ref)),
+    (crate::vm::static_atoms::static_atom!("WeakSet"), Constructor::Weak(WeakConstructor::Set)),
+    (crate::vm::static_atoms::static_atom!("WeakRef"), Constructor::Weak(WeakConstructor::Ref)),
 ]);
-pub(in crate::vm) const SHADOW: Group = Group(&[("ShadowRealm", Constructor::ShadowRealm)]);
+pub(in crate::vm) const SHADOW: Group = Group(&[(crate::vm::static_atoms::static_atom!("ShadowRealm"), Constructor::ShadowRealm)]);
 pub(in crate::vm) const STACKS: Group = Group(&[
-    ("DisposableStack", Constructor::Stack),
-    ("AsyncDisposableStack", Constructor::AsyncStack),
+    (crate::vm::static_atoms::static_atom!("DisposableStack"), Constructor::Stack),
+    (crate::vm::static_atoms::static_atom!("AsyncDisposableStack"), Constructor::AsyncStack),
 ]);
 
 impl Group {
@@ -39,7 +39,7 @@ impl Group {
 impl LazyFamily for Constructor {
     const INITIALIZER: Native = Native::LazyConstructorInitialize;
 
-    fn members() -> impl Iterator<Item = (&'static str, Self)> {
+    fn members() -> impl Iterator<Item = (Atom, Self)> {
         [WEAK, SHADOW, STACKS].into_iter().flat_map(|group| group.0.iter().copied())
     }
 }

@@ -161,7 +161,7 @@ fn replace_copy_within(vm: &mut Vm, view: Value) {
         "(function replacementCopyWithin() { this[0] = 99; return this; })",
         "compiled-emscripten-memcpy-custom-method.js",
     );
-    vm.set_builtin_value_named(view, "copyWithin", custom_method)
+    vm.set_builtin_value_named(view, quench_runtime::static_atom!("copyWithin"), custom_method)
         .unwrap();
 }
 

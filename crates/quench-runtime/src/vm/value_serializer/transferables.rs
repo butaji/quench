@@ -128,7 +128,7 @@ impl Vm {
             return Ok(Vec::new());
         }
         self.require_object(program, options, Expected::StructuredCloneOptionsMustBeAnObject)?;
-        let transfer_atom = self.intern_atom("transfer");
+        let transfer_atom = crate::vm::static_atoms::static_atom!("transfer");
         let transfer = self.get_property(program, options, transfer_atom)?;
         if transfer.is_null() || transfer.is_undefined() {
             return Ok(Vec::new());

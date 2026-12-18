@@ -242,6 +242,7 @@ pub use record_layouts::{
 };
 mod small_strings;
 mod string_parts;
+mod string_pieces;
 pub use quench_facts::collection::ArenaEntries;
 pub use small_strings::{
     FlatText, SMALL_STRING_ID_BASE, SMALL_STRING_ID_MASK, SmallParts, is_small_string,

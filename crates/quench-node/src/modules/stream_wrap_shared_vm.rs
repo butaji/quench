@@ -160,7 +160,7 @@ fn construct(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
     let socket = c.construct_rooted(base, base, &[options])?;
     let prototype = get(c, target, "prototype")?;
     c.set_prototype_rooted(socket, prototype)?;
-    c.assign_named_property_rooted(socket, "stream", stream)?;
+    c.assign_named_property_rooted(socket, quench_runtime::static_name!("stream"), stream)?;
     for (event, listener) in [
         ("data", Member::Data),
         ("end", Member::End),
@@ -192,7 +192,7 @@ fn warn_deprecated(c: &mut Context<'_>) -> Result<(), RootedError> {
         .process
         .module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
-    let emit = c.get_named_property_rooted(process, "emitWarning")?;
+    let emit = c.get_named_property_rooted(process, quench_runtime::static_name!("emitWarning"))?;
     let message = c.string_rooted(DEPRECATION.0);
     let kind = c.string_rooted("DeprecationWarning");
     let code = c.string_rooted(DEPRECATION.1);

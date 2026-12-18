@@ -112,20 +112,32 @@ impl LoopTier {
                 && crate::compiled::loop_tier_compiles(policy))
     }
 
+    /// Effective cap for this loop: `CapFor::BJit` if online Cranelift (`Depth::Full`) was already declined.
+    pub(crate) fn effective_cap(&self) -> quench_rows::depth_state::CapFor {
+        use quench_rows::depth::Depth;
+        use quench_rows::depth_state::{BJit, CapFor, Capped};
+        let cap = CapFor::of(quench_runtime::jit_mode::process());
+        if self.full_declined && cap.cap().allows(Depth::Full) {
+            CapFor::BJit(Capped::<BJit>::new())
+        } else {
+            cap
+        }
+    }
+
     /// Whether this entry passes to the interpreter's jump while the code compiles: entries
     /// between looks count down, and a look publishes code that is ready.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn awaits_code(&mut self, vm: &mut Vm, site: &LoopSite) -> bool {
-        // A site with published code, or none under way, has nothing to wait for. A look still
-        // counting down is one decrement here; only the look itself leaves the inline path.
+        // A site with published code keeps running it while a higher depth compiles.
+        let published = self.is_published();
         let Some(work) = self.memo.work_mut() else {
             return false;
         };
         if work.wait > 0 {
             work.wait -= 1;
-            return true;
+            return !published;
         }
-        self.poll_pending(vm, site)
+        self.poll_pending(vm, site) && !published
     }
 
     /// The entries left before the next look, which the caller runs untried (`LoopSite::skips_entry`):
@@ -155,13 +167,20 @@ impl LoopTier {
             }
             Ok(OsrCompile::Done(region)) => self.publish(vm, promotion, site, *region),
             Ok(OsrCompile::Stale) => self.memo = promotion.abandon(),
-            Ok(OsrCompile::Failed(why)) => {
-                crate::compiled::base_region::note_refusal(why);
-                self.memo = promotion.abandon();
-                self.retire_compiles(site);
-            }
+            Ok(OsrCompile::Failed(why)) => self.fail_compile(promotion, why, site),
         }
         false
+    }
+
+    fn fail_compile(&mut self, promotion: Promotion, why: crate::compiled::Refusal, site: &LoopSite) {
+        crate::compiled::base_region::note_refusal(why);
+        let full = promotion.full_from().is_some();
+        self.memo = promotion.abandon();
+        if full {
+            self.full_declined = true;
+        } else {
+            self.retire_compiles(site);
+        }
     }
 
     /// Begins the compile `promotion` decided, with `started` its region's compile: the memo is `Compiling` under the
@@ -173,39 +192,35 @@ impl LoopTier {
         vm: &mut Vm,
         site: &LoopSite,
     ) {
-        let watched = match started {
+        match started {
             Ok(pending) => {
                 let (mut facts, programs) = vm.fact_watch();
-                pending.watch(&mut facts, programs).then(|| Box::new(pending) as Box<dyn std::any::Any>)
+                if pending.watch(&mut facts, programs) {
+                    let pending = Box::new(pending) as Box<dyn std::any::Any>;
+                    self.memo = promotion.begin(LoopPending { pending, wait: 0 });
+                } else {
+                    self.memo = promotion.abandon();
+                }
             }
-            Err(why) => {
-                crate::compiled::base_region::note_refusal(why);
-                None
-            }
-        };
-        match watched {
-            Some(pending) => self.memo = promotion.begin(LoopPending { pending, wait: 0 }),
-            None => {
-                self.memo = promotion.abandon();
-                self.retire_compiles(site);
-            }
+            Err(why) => self.fail_compile(promotion, why, site),
         }
         self.awaits_code(vm, site);
     }
 
-    /// Moves the memo by the loop's cost decision after its entries (`loop_model::decide`), and returns the compile it
+    /// Moves the memo by the loop's cost decision after its entries (`loop_model::decide_at`), and returns the compile it
     /// decided, which the caller begins (`start`) or gives up. Installed code that its dependencies retired is
     /// withdrawn first, so a compile decided from there starts at zero facts.
     pub(crate) fn decide(&mut self, codes: &mut Codes, site: &LoopSite, seen: loop_model::Warmup) -> Option<Promotion> {
         if self.code().is_some_and(|code| !code.is_published()) {
             self.retire_code(codes, site.code_id());
         }
+        let cap = self.effective_cap();
         let memo = std::mem::replace(&mut self.memo, LoopMemo::start());
         let history = match self.mean_trip() {
             Some(trip) => loop_model::LoopHistory::Native { entries: self.entries(), trip },
             None => loop_model::LoopHistory::Backedges(seen),
         };
-        match loop_model::decide(site.tiers, memo, site.span(), history) {
+        match loop_model::decide_at(site.tiers, memo, site.span(), history, cap) {
             Decided::Settled(memo) => {
                 self.memo = memo;
                 None
@@ -229,16 +244,24 @@ impl LoopTier {
         }
     }
 
-    /// Publishes `region` while the facts its code names hold (`ProgramStore::publish_region`), as the stencil the
-    /// compile `promotion` decided (`loop_model::install`), held by the code memo under the site's id with the region's
-    /// exit certificate. The memo's residual is the one the loop's cell holds.
+    /// Publishes `region` while the facts its code names hold (`ProgramStore::publish_region`), at the depth `promotion`
+    /// decided (`loop_model::install_at`).
     fn publish(&mut self, vm: &mut Vm, promotion: Promotion, site: &LoopSite, region: crate::compiled::CompiledOsrRegion) {
         let certificate = region.certificate;
+        let cap = quench_rows::depth_state::CapFor::of(quench_runtime::jit_mode::process());
         let code: LoopResidual = {
             let (mut facts, programs) = vm.fact_watch();
             programs.publish_region(region, &mut facts)
         };
-        match loop_model::install(vm.programs.codes_mut(), promotion, site.owner(), site.header, code, certificate) {
+        match loop_model::install_at(
+            vm.programs.codes_mut(),
+            promotion,
+            site.owner(),
+            site.header,
+            code,
+            certificate,
+            cap,
+        ) {
             Ok((memo, resident)) => {
                 self.memo = memo;
                 self.resident = Some(resident);

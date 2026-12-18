@@ -22,7 +22,7 @@ macro_rules! vm_field_guard {
                 intrinsics: _,
                 hidden_atoms: _,
                 default_collation: _,
-                // Each process draws its own sequence (`clock::random_seed`).
+                // Each realm starts its own lazy sequence (`clock::random_seed`).
                 random_state: _,
             },
             job: JobState {

@@ -48,7 +48,7 @@ pub(crate) fn install(c: &mut Context<'_>, socket: RootId) -> Result<(), RootedE
     c.call_rooted(register, map, &[handle, socket])?;
     let function = get(c, data, "verifyError")?;
     define_value(c, handle, "verifyError", function, Attrs::ENUMERABLE)?;
-    c.assign_named_property_rooted(socket, "ssl", handle)
+    c.assign_named_property_rooted(socket, quench_runtime::static_name!("ssl"), handle)
 }
 /// The handle a TLS session's socket `args[0]` reuses, else `undefined`.
 pub(crate) fn reusable_handle(

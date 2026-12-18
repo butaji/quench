@@ -203,7 +203,7 @@ fn plain_prototype(
     let Some(constructor) = context.startup_data_property_rooted(global, name) else {
         return Ok(None);
     };
-    let Some(prototype) = context.startup_data_property_rooted(constructor, "prototype") else {
+    let Some(prototype) = context.startup_data_property_rooted(constructor, quench_runtime::static_name!("prototype")) else {
         return Ok(None);
     };
     let actual_prototype = context.prototype_rooted(value)?;
@@ -232,13 +232,13 @@ fn symbol_keys(
     context: &mut NativeContext<'_>,
     global: RootId,
 ) -> Result<Option<(RootId, RootId)>, RootedError> {
-    let Some(symbol) = context.startup_data_property_rooted(global, "Symbol") else {
+    let Some(symbol) = context.startup_data_property_rooted(global, quench_runtime::static_name!("Symbol")) else {
         return Ok(None);
     };
-    let Some(tag) = context.startup_data_property_rooted(symbol, "toStringTag") else {
+    let Some(tag) = context.startup_data_property_rooted(symbol, quench_runtime::static_name!("toStringTag")) else {
         return Ok(None);
     };
-    let Some(symbol_for) = context.startup_data_property_rooted(symbol, "for") else {
+    let Some(symbol_for) = context.startup_data_property_rooted(symbol, quench_runtime::static_name!("for")) else {
         return Ok(None);
     };
     let custom_key = context.string_rooted(INSPECT_CUSTOM);

@@ -50,14 +50,20 @@ impl BinaryWriter {
         match &mut self.atoms {
             AtomEncoding::Program | AtomEncoding::Shared => atom,
             AtomEncoding::Compact(compact) => {
+                // A static atom is named by its id, which every build agrees on; the others by
+                // their position in `order`, after the static ids.
+                if (atom as usize) < STATIC_COUNT {
+                    return atom;
+                }
                 let id = atom as usize;
                 if compact.positions.len() <= id {
                     compact.positions.resize(id + 1, None);
                 }
-                *compact.positions[id].get_or_insert_with(|| {
+                let position = *compact.positions[id].get_or_insert_with(|| {
                     compact.order.push(atom);
                     compact.order.len() as u32 - 1
-                })
+                });
+                STATIC_COUNT as u32 + position
             }
         }
     }
@@ -112,7 +118,11 @@ impl BinaryWriter {
     #[inline]
     pub(crate) fn string(&mut self, value: &str) { self.u32(value.len() as u32); self.wire.raw(value.as_bytes()); }
     #[inline]
-    pub(crate) fn strings(&mut self, values: &AtomTable) { self.u32(values.len() as u32); for value in values.iter() { self.string(value); } }
+    /// The program's own names: every name past the static prefix, which every build holds.
+    pub(crate) fn strings(&mut self, values: &AtomTable) {
+        self.u32((values.len() - STATIC_COUNT) as u32);
+        for value in values.iter().skip(STATIC_COUNT) { self.string(value); }
+    }
     /// A counted list, each item written by `write`: the mirror of `BinaryReader::list`.
     #[inline]
     pub(crate) fn list<T>(&mut self, items: &[T], mut write: impl FnMut(&mut Self, &T)) {

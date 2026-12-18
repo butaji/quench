@@ -42,7 +42,7 @@ fn install_console_global(context: &mut Context<'_>, global: RootId) -> Result<(
     let initializer = context.host_function(operation!(
         "consoleGlobalInitialize"
     ))?;
-    context.define_lazy_data_properties_rooted(global, &["console"], false, initializer)?;
+    context.define_lazy_data_properties_rooted(global, &[quench_runtime::static_name!("console")], false, initializer)?;
     Ok(())
 }
 

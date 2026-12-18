@@ -6,6 +6,7 @@ mod atom_interning;
 mod builtin_properties;
 pub(in crate::vm) mod constructors;
 mod intrinsic_installers;
+mod scalar_realm;
 pub(in crate::vm) mod lazy_namespace;
 mod symbol_install;
 
@@ -170,23 +171,23 @@ impl Vm {
         let native_iterator_close = self.native_value(Native::IteratorClose);
         self.global(
             program,
-            crate::bytecode::ITERATOR_CLOSE_BINDING,
+            const { crate::vm::static_atoms::atom(crate::bytecode::ITERATOR_CLOSE_BINDING) },
             native_iterator_close,
         )?;
         self.install_immutable_globals(program)?;
         let native_print = self.native_value(Native::Print);
-        self.global(program, "print", native_print)?;
-        self.set_builtin_named(program, self.realm.globals, "eval", Native::Eval)?;
+        self.global(program, crate::vm::static_atoms::static_atom!("print"), native_print)?;
+        self.set_builtin_named(program, self.realm.globals, crate::vm::static_atoms::static_atom!("eval"), Native::Eval)?;
         let native_with_enter = self.native_value(Native::WithEnter);
         self.global(
             program,
-            crate::bytecode::WITH_ENTER_BINDING,
+            const { crate::vm::static_atoms::atom(crate::bytecode::WITH_ENTER_BINDING) },
             native_with_enter,
         )?;
         let native_with_exit = self.native_value(Native::WithExit);
         self.global(
             program,
-            crate::bytecode::WITH_EXIT_BINDING,
+            const { crate::vm::static_atoms::atom(crate::bytecode::WITH_EXIT_BINDING) },
             native_with_exit,
         )?;
         Ok(())
@@ -241,26 +242,26 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
-        self.install_lazy_builtin_namespace(program, "Intl", Native::IntlInitialize)?;
+        self.install_lazy_builtin_namespace(program, crate::vm::static_atoms::static_atom!("Intl"), Native::IntlInitialize)?;
         for (name, native) in [
-            ("encodeURI", Native::EncodeUri),
-            ("encodeURIComponent", Native::EncodeUriComponent),
-            ("decodeURI", Native::DecodeUri),
-            ("decodeURIComponent", Native::DecodeUriComponent),
+            (crate::vm::static_atoms::static_atom!("encodeURI"), Native::EncodeUri),
+            (crate::vm::static_atoms::static_atom!("encodeURIComponent"), Native::EncodeUriComponent),
+            (crate::vm::static_atoms::static_atom!("decodeURI"), Native::DecodeUri),
+            (crate::vm::static_atoms::static_atom!("decodeURIComponent"), Native::DecodeUriComponent),
         ] {
             self.set_builtin_named(program, self.realm.globals, name, native)?;
         }
         for (name, native) in [
-            ("escape", Native::GlobalEscape),
-            ("unescape", Native::GlobalUnescape),
+            (crate::vm::static_atoms::static_atom!("escape"), Native::GlobalEscape),
+            (crate::vm::static_atoms::static_atom!("unescape"), Native::GlobalUnescape),
         ] {
             self.set_builtin_named(program, self.realm.globals, name, native)?;
         }
         if let Some(install) = self.builtins.json {
             install(self, program)?;
         }
-        self.install_lazy_builtin_namespace(program, "Reflect", Native::ReflectInitialize)?;
-        self.install_lazy_builtin_namespace(program, "Math", Native::MathInitialize)?;
+        self.install_lazy_builtin_namespace(program, crate::vm::static_atoms::static_atom!("Reflect"), Native::ReflectInitialize)?;
+        self.install_lazy_builtin_namespace(program, crate::vm::static_atoms::static_atom!("Math"), Native::MathInitialize)?;
         if let Some(install) = self.builtins.promise {
             install(self, program)?;
         }
@@ -272,8 +273,8 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
         #[cfg(feature = "wasm")]
-        self.install_lazy_builtin_namespace(program, "WebAssembly", Native::WebAssemblyInitialize)?;
-        self.install_lazy_builtin_namespace(program, "Temporal", Native::TemporalInitialize)?;
+        self.install_lazy_builtin_namespace(program, crate::vm::static_atoms::static_atom!("WebAssembly"), Native::WebAssemblyInitialize)?;
+        self.install_lazy_builtin_namespace(program, crate::vm::static_atoms::static_atom!("Temporal"), Native::TemporalInitialize)?;
         Ok(())
     }
 
@@ -347,13 +348,12 @@ impl Vm {
     pub(super) fn global(
         &mut self,
         _p: &ResidualProgram,
-        name: &str,
+        name: Atom,
         value: Value,
     ) -> Result<(), JsError> {
-        let atom = self.intern_atom(name);
         self.set_property_with_attributes(
             self.realm.globals,
-            atom,
+            name,
             value,
             PropertyAttributes::BUILTIN,
         )?;
@@ -366,8 +366,8 @@ mod math_function_tests;
 
 /// The global object's value properties that are neither writable nor configurable (ECMA-262 19.1): no global
 /// lexical declaration may shadow them (`HasRestrictedGlobalProperty`), so a read the global scope resolves is its constant.
-pub const IMMUTABLE_GLOBALS: [(&str, Value); 3] = [
-    ("undefined", Value::UNDEFINED),
-    ("NaN", Value::NAN),
-    ("Infinity", Value::INFINITY),
+pub const IMMUTABLE_GLOBALS: [(Atom, Value); 3] = [
+    (crate::vm::static_atoms::static_atom!("undefined"), Value::UNDEFINED),
+    (crate::vm::static_atoms::static_atom!("NaN"), Value::NAN),
+    (crate::vm::static_atoms::static_atom!("Infinity"), Value::INFINITY),
 ];

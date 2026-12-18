@@ -246,14 +246,14 @@ fn publish_table_and_replacement(
     vm.set_named(
         module.residual(),
         vm.realm.globals,
-        "__jitIndirectTable",
+        quench_runtime::static_atom!("__jitIndirectTable"),
         table,
     )
     .unwrap();
     vm.set_named(
         module.residual(),
         vm.realm.globals,
-        "__jitIndirectReplacement",
+        quench_runtime::static_atom!("__jitIndirectReplacement"),
         replacement_wrapper,
     )
     .unwrap();

@@ -2,6 +2,7 @@
 use super::super::{layer_hooks, number, string_extra, wtf16};
 use super::*;
 use crate::units::DECIMAL_RADIX;
+use std::num::NonZeroU64;
 
 /// The radixes `Number.prototype.toString` accepts.
 const RADIX_RANGE: std::ops::RangeInclusive<u32> = 2..=36;
@@ -130,14 +131,57 @@ impl Vm {
 
     /// `Math.random`: one xorshift64 step of the VM's state, its top 53 bits over 2^53.
     fn math_random(&mut self) -> Value {
-        let mut state = self.native.random_state;
-        state ^= state << XORSHIFT64_LEFT_FIRST;
-        state ^= state >> XORSHIFT64_RIGHT;
-        state ^= state << XORSHIFT64_LEFT_LAST;
-        self.native.random_state = state;
+        let state = next_random_state(
+            &mut self.native.random_state,
+            crate::clock::random_nonzero_seed,
+        );
         Value::number(
             (state >> (u64::BITS - RANDOM_MANTISSA_BITS)) as f64
                 / (1u64 << RANDOM_MANTISSA_BITS) as f64,
         )
+    }
+}
+
+/// Advance the nonzero xorshift state, initializing it only when `Math.random` is first used.
+fn next_random_state(state: &mut Option<NonZeroU64>, seed: impl FnOnce() -> NonZeroU64) -> u64 {
+    let mut next = state.get_or_insert_with(seed).get();
+    next ^= next << XORSHIFT64_LEFT_FIRST;
+    next ^= next >> XORSHIFT64_RIGHT;
+    next ^= next << XORSHIFT64_LEFT_LAST;
+    *state = Some(NonZeroU64::new(next).expect("xorshift preserves nonzero state"));
+    next
+}
+
+#[cfg(test)]
+mod random_tests {
+    use super::*;
+
+    #[test]
+    fn random_state_is_seeded_once_on_first_draw() {
+        let mut state = None;
+        let mut seed_calls = 0;
+        let first = next_random_state(&mut state, || {
+            seed_calls += 1;
+            NonZeroU64::new(0x9E37_79B9_7F4A_7C15).unwrap()
+        });
+        let second = next_random_state(&mut state, || {
+            seed_calls += 1;
+            unreachable!("an initialized sequence must not reseed")
+        });
+        assert_eq!(seed_calls, 1);
+        assert_eq!(first, 0xDC1B_77AE_0BF3_4DAD);
+        assert_eq!(second, 0x64F0_EEB9_026E_6076);
+        assert!(state.is_some_and(|state| state.get() != 0));
+    }
+
+    #[test]
+    fn resetting_a_realm_restarts_the_virtual_sequence_lazily() {
+        let mut state = None;
+        let seed = || NonZeroU64::new(0x9E37_79B9_7F4A_7C15).unwrap();
+        let first = next_random_state(&mut state, seed);
+        assert!(state.is_some());
+        state = None;
+        assert!(state.is_none());
+        assert_eq!(next_random_state(&mut state, seed), first);
     }
 }

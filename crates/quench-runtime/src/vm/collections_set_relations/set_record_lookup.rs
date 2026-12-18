@@ -34,7 +34,7 @@ impl Vm {
         value: Value,
         receiver_root: RootId,
     ) -> Result<f64, JsError> {
-        let size_atom = self.intern_atom("size");
+        let size_atom = crate::vm::static_atoms::static_atom!("size");
         match self
             .get_property(p, value, size_atom)
             .and_then(|value| self.to_number(p, value))
@@ -59,7 +59,7 @@ impl Vm {
         receiver_root: RootId,
     ) -> Result<RootId, JsError> {
         let receiver = self.heap.root_value(receiver_root).unwrap_or(value);
-        let has_atom = self.intern_atom("has");
+        let has_atom = crate::vm::static_atoms::static_atom!("has");
         let has = match self.get_property(p, receiver, has_atom) {
             Ok(has) => has,
             Err(error) => {
@@ -83,7 +83,7 @@ impl Vm {
         has_root: RootId,
     ) -> Result<RootId, JsError> {
         let receiver = self.heap.root_value(receiver_root).unwrap_or(value);
-        let keys_atom = self.intern_atom("keys");
+        let keys_atom = crate::vm::static_atoms::static_atom!("keys");
         let keys = match self.get_property(p, receiver, keys_atom) {
             Ok(keys) => keys,
             Err(error) => {

@@ -17,6 +17,7 @@ mod configure;
 mod entry;
 mod handles;
 mod poll;
+pub(crate) mod scalar;
 mod snapshot;
 mod state_groups;
 pub(crate) use state_groups::{CachedApis, LoaderState, ModuleStates};
@@ -27,6 +28,7 @@ pub(crate) use handles::{
     ChildHandlePhase, ChildProcessEvent, CloseEvent, ExitFact, NetSocket, SharedChildProcess,
 };
 pub(crate) use poll::{POLL_SLOTS, PollSlot, PollSource};
+pub(crate) use scalar::NodeScalarHost;
 
 /// Output callback owned by the canonical Node host boundary.
 pub type NodeOutputSink = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
@@ -73,6 +75,67 @@ pub struct NodeHost {
 }
 
 impl NodeHost {
+    /// The scalar realm is only sound for a plain file entry with no Node bootstrap options or
+    /// lifecycle observers. The bytecode proof separately limits guest-visible effects.
+    pub(crate) fn permits_scalar_realm(&self) -> bool {
+        self.scalar_realm_permit().is_some()
+    }
+
+    pub(crate) fn scalar_realm_permit(&self) -> Option<scalar::ScalarRealmPermit> {
+        let scalar_console = crate::host::shared_vm::operation!("scalarConsoleLog").0 as usize;
+        let state = self.shared_state.borrow();
+        Self::scalar_cli_permit(scalar::ScalarRealmFacts {
+            plain_file: matches!(self.input, InputKind::File),
+            no_commonjs_entry: self.commonjs_entry.is_none(),
+            no_eval_print: self.eval_print.is_none(),
+            not_building_snapshot: !self.building_snapshot,
+            not_bootstrapped: !self.bootstrapped,
+            scalar_console_available: self
+                .capabilities
+                .operations
+                .get(scalar_console)
+                .is_some_and(Option::is_some),
+            exec_argv_empty: state.exec_argv.is_empty(),
+            node_options_absent: state.config.node_options.is_none(),
+            no_pending_deprecation: !state.config.pending_deprecation,
+            no_hmr: state.loader.hmr.is_none(),
+            no_worker: state.modules.messaging.context.is_none(),
+            no_polls: state.poll_sources.iter().all(Option::is_none),
+        })
+    }
+
+    /// Installs only the Node globals admitted by the scalar bytecode proof.
+    pub(crate) fn initialize_scalar(
+        context: &mut quench_runtime::NativeContext<'_>,
+    ) -> Result<(), quench_runtime::RootedError> {
+        use crate::host::shared_vm::operation;
+        let argv = crate::modules::js::node_state(context)
+            .borrow()
+            .process_argv
+            .clone();
+        let values = argv
+            .as_slice()
+            .iter()
+            .map(|value| context.string_rooted(value))
+            .collect::<Vec<_>>();
+        let argv = context.array_rooted(&values)?;
+        let process = context.object_rooted()?;
+        let key = context.string_rooted("argv");
+        context.define_data_property_rooted(process, key, argv, true, true, true)?;
+
+        let console = context.object_rooted()?;
+        let log = context.host_function_named(operation!("scalarConsoleLog"), "log")?;
+        let key = context.string_rooted("log");
+        context.define_data_property_rooted(console, key, log, true, true, true)?;
+
+        let global = context.global_root()?;
+        let key = context.string_rooted("process");
+        context.define_data_property_rooted(global, key, process, true, true, true)?;
+        let key = context.string_rooted("console");
+        context.define_data_property_rooted(global, key, console, true, false, true)?;
+        Ok(())
+    }
+
     /// `path`'s real path through the loaders' known-real paths (`real_path`); a path that
     /// cannot be resolved is returned as it is.
     pub(crate) fn real_path(&mut self, path: std::path::PathBuf) -> std::path::PathBuf {

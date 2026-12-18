@@ -7,7 +7,11 @@ fn one_atom_sequence_preserves_units_across_growth_and_reset() {
     use crate::bytecode::{Atom, AtomSequence, AtomTable};
 
     let mut vm = super::Vm::new(TestHost::default());
-    let base = AtomTable::from_rcs(&[Rc::from("λ"), Rc::from("7")]);
+    let base = AtomTable::extended(
+        AtomTable::static_names(),
+        &[Rc::from("λ"), Rc::from("7")],
+    );
+    let first = Atom::from_raw(crate::vm::static_atoms::COUNT as u32);
     vm.reset_atom_index(&base, AtomSequence::FIRST_CHUNK);
     let original = vm.atom.sequence.clone();
     let lone = super::JsString::from_units(&[0xd800]);
@@ -19,16 +23,16 @@ fn one_atom_sequence_preserves_units_across_growth_and_reset() {
         vm.intern_atom(&format!("key{i}"));
     }
     assert!(vm.atoms.capacity() > capacity);
-    assert_eq!(vm.lookup_atom("λ"), Some(Atom::from_raw(0)));
+    assert_eq!(vm.lookup_atom("λ"), Some(first));
     assert_eq!(vm.lookup_js_atom(&lone), Some(id));
     assert_eq!(vm.lookup_atom("\u{fffd}"), Some(replacement));
     assert!(vm.atom_value(id).units() == lone.units());
 
-    vm.reset_atom_index(&AtomTable::default(), 0);
+    vm.reset_atom_index(&AtomTable::static_names(), 0);
     assert_eq!(vm.lookup_atom("λ"), None);
     assert_eq!(vm.lookup_js_atom(&lone), None);
-    assert_eq!(vm.intern_atom("7"), Atom::from_raw(0));
-    assert_eq!(original.name(1), "7");
+    assert_eq!(vm.intern_atom("7"), Atom::from_raw(first.raw() + 1));
+    assert_eq!(original.name(crate::vm::static_atoms::COUNT + 1), "7");
 }
 
 /// Equal texts held narrow and wide (an ASCII tail sliced from wide text) are one key to an

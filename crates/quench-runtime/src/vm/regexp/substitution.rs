@@ -46,6 +46,26 @@ fn select_capture(first: usize, second: Option<usize>, captures: usize) -> Optio
     }
 }
 
+/// The value of a literal replacement whose only observer is its length, when nothing reads the
+/// string or only its `.length` does: building it runs no guest code, so its length past the limit
+/// raising is the one outcome left to decide. `None` when the string itself is read.
+fn literal_length_only(
+    build: ReplaceResult,
+    input: &JsString,
+    template: &JsString,
+    ranges: &[Range<usize>],
+) -> Option<Value> {
+    if build == ReplaceResult::Value {
+        return None;
+    }
+    string_replace::replaced_length(
+        input.units().len(),
+        ranges.iter().cloned(),
+        template.units().len(),
+    )
+    .map(|length| build.value(length))
+}
+
 impl Vm {
     /// `regexp_symbol_replace_fast` for a template without `$`: GetSubstitution returns the
     /// template itself, so no match's captures are observable except the last one's, which
@@ -77,7 +97,7 @@ impl Vm {
                 self.record_regexp_legacy_pending(owner, input.clone(), Rc::clone(matcher), start)
             }
         }
-        self.literal_replacement_output(p, input, template, ranges, build)
+        self.literal_replacement_output(p, input, input_value, template, ranges, build)
     }
 
     /// The matches a literal replacement walks, and the last one for the legacy statics: a
@@ -142,26 +162,22 @@ impl Vm {
     }
 
     /// The replaced string of a literal replacement, or only its length when nothing reads
-    /// the string, or only its `.length` does.
+    /// the string, or only its `.length` does. A long result of a flat or pieces `subject` is a
+    /// pieces string over the subject's text (`alloc_replaced_pieces`), not a copy.
     fn literal_replacement_output(
         &mut self,
         p: &ResidualProgram,
         input: &JsString,
+        subject: Value,
         template: &JsString,
         ranges: Vec<Range<usize>>,
         build: ReplaceResult,
     ) -> Result<Value, JsError> {
-        // Only a length is observable when nothing reads the string, or only its `.length`
-        // does: building it runs no guest code, so its length past the limit raising is the
-        // one outcome left to decide.
-        if build != ReplaceResult::Value
-            && let Some(length) = string_replace::replaced_length(
-                input.units().len(),
-                ranges.iter().cloned(),
-                template.units().len(),
-            )
-        {
-            return Ok(build.value(length));
+        if let Some(length_only) = literal_length_only(build, input, template, &ranges) {
+            return Ok(length_only);
+        }
+        if let Some(pieces) = self.heap.alloc_replaced_pieces(subject, template, &ranges) {
+            return Ok(pieces);
         }
         let mut output = super::super::wtf16::JsStringBuilder::default();
         string_replace::walk_matches(

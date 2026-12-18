@@ -3,7 +3,7 @@ use super::*;
 fn file(
     requests: &[u32],
     imports: Vec<LinkedImport>,
-    exports: &[(&str, u16)],
+    exports: &[(Atom, u16)],
     reexports: Vec<LinkedReexport>,
 ) -> LinkedFile {
     LinkedFile {

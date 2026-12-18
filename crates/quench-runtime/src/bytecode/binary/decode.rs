@@ -2,6 +2,7 @@
 //! every tag, with the function records left in the encoding's region until their first read.
 
 use super::*;
+use crate::compile::Kept;
 use crate::compile::replay::RewriteRanges;
 
 /// How a decoder reads atoms (`AtomEncoding`).
@@ -41,6 +42,7 @@ pub(super) fn decode_program(
     mut read_atoms: ReadAtoms<'_>,
     elided: Option<crate::bytecode::SourceText>,
 ) -> Result<crate::bytecode::ResidualProgram, String> {
+    let _kept = Kept::begin();
     let encoding = encoded
         .as_ref()
         .as_ref()

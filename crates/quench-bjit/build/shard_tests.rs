@@ -86,7 +86,7 @@ fn prepared_key_is_selected_and_recorded() {
     let resolved = job.resolve(FIXED_ROWS_SHARD);
     assert_eq!(resolved.key, key);
     assert_eq!(history(&job.stem).lookup(&input), Some(key.as_str()));
-    let mut retained = Retained::new();
+    let mut retained = Retained::default();
     resolved.retain(&mut retained);
     assert!(retained.contains(&displaced));
     assert_eq!(
@@ -193,11 +193,17 @@ fn workers_publish_in_plan_order_and_retain_only_live_keys() {
         stamp(0, "first", "shared", None),
     ];
     assert_eq!(SharedPlan::body(&mut results), "first shared\nsecond shared\n");
-    let mut keep = Retained::new();
+    let mut keep = Retained::default();
     for result in results {
         result.retain(&mut keep);
     }
-    assert_eq!(keep, Retained::from(["shared".into(), "prior".into()]));
+    assert_eq!(
+        keep,
+        ["shared", "prior"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Retained>()
+    );
 }
 
 #[test]
@@ -254,9 +260,9 @@ fn checked_generation_requires_current_objects_and_exact_installed_bytes() {
     libraries[0].jobs[0].history = cache::History::read(&format!("{key} {displaced}"));
     assert!(!generation.unchanged(&libraries));
     libraries[0].jobs[0].history = cache::History::read(&format!("{key} {displaced}\n{current}"));
-    let mut keep = Retained::new();
+    let mut keep = Retained::default();
     assert!(generation.reuse(&mut libraries, &mut keep));
-    assert_eq!(keep, Retained::from([key, displaced]));
+    assert_eq!(keep, [key, displaced].into_iter().collect::<Retained>());
     assert!(fs::read_to_string(stamp).unwrap().starts_with(&current));
     fs::remove_dir_all(dir).unwrap();
 }

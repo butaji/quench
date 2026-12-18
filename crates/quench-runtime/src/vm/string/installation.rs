@@ -17,7 +17,7 @@ impl Vm {
             self.realm.globals,
         )?;
         self.set_primitive_prototype(PrimitiveCell::String, prototype);
-        self.named_native_in(Native::StringValues, Value::NULL, None, "[Symbol.iterator]")?;
+        self.named_native_in(Native::StringValues, Value::NULL, None, crate::vm::static_atoms::static_atom!("[Symbol.iterator]"))?;
         Ok(())
     }
 
@@ -29,7 +29,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let string = self.native_in(Native::String, global, Some(global));
         self.install_string_prototype(program, string, object_proto, global)?;
-        self.set_builtin_value_named(global, "String", string)?;
+        self.set_builtin_value_named(global, crate::vm::static_atoms::static_atom!("String"), string)?;
         self.install_method_rows(string, Holder::StringConstructor, Some((global, global)))
     }
 
@@ -40,14 +40,14 @@ impl Vm {
         object_proto: Value,
         realm: Value,
     ) -> Result<Value, JsError> {
-        self.set_builtin_function_name(constructor, "String")?;
+        self.set_builtin_function_name(constructor, crate::vm::static_atoms::static_atom!("String"))?;
         let empty = self.heap.alloc_string(JsString::from_text(""));
         let prototype = self.heap.alloc_object(Self::empty_object(object_proto));
         self.heap
             .set_fresh_boxed_primitive(prototype, empty)
             .expect("primitive prototype");
-        self.set_named_constant(program, prototype, "length", Value::number(0.0))?;
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.set_named_constant(program, prototype, crate::vm::static_atoms::static_atom!("length"), Value::number(0.0))?;
+        self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("constructor"), constructor)?;
         self.set_frozen_prototype(constructor, prototype)?;
         self.realm
             .intrinsics
@@ -76,8 +76,7 @@ impl Vm {
                 realm,
             )?;
         }
-        for (alias, original) in STRING_METHOD_ALIASES {
-            let original = self.intern_atom(original);
+        for &(alias, original) in STRING_METHOD_ALIASES {
             let function = self
                 .own_property(prototype, original)
                 .expect("String method aliases have installed targets");
@@ -88,7 +87,7 @@ impl Vm {
 
     /// `String.prototype[@@iterator]`: the `StringValues` iterator under its well-known symbol.
     fn install_string_iterator(&mut self, prototype: Value, realm: Value) -> Result<(), JsError> {
-        let iterator = self.named_native_in(Native::StringValues, realm, Some(realm), "[Symbol.iterator]")?;
+        let iterator = self.named_native_in(Native::StringValues, realm, Some(realm), crate::vm::static_atoms::static_atom!("[Symbol.iterator]"))?;
         let symbol = self.well_known_symbols[WellKnownSymbol::Iterator];
         self.set_key_with_attributes(
             prototype,
@@ -103,7 +102,7 @@ impl Vm {
         &mut self,
         _program: &ResidualProgram,
         object: Value,
-        name: &str,
+        name: Atom,
         native: Native,
         realm: Value,
     ) -> Result<(), JsError> {

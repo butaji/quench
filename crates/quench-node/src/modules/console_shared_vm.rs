@@ -3,6 +3,7 @@
 //! Every key but the writing methods (`WRITERS`) is a lazy member the Rust console
 //! (`console_class_shared_vm`) defines on first use. A writer writes a call of plain strings
 //! and primitives directly (`plain_line`), and formats any other (`console_format_shared_vm`).
+
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -237,6 +238,22 @@ pub(crate) fn write(
     write_line(context, args)
 }
 
+/// The scalar realm admits one numeric argument only; use the same primitive inspection and
+/// stdout path as the full console without constructing its facade or reading `process`.
+pub(crate) fn write_scalar_number(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let [value] = args else {
+        return Err(RootedError::host(
+            "scalar console.log requires one argument",
+        ));
+    };
+    let text = inspect_number(context, *value)? + "\n";
+    write_stream(context, Stream::Stdout, &text)
+}
+
 /// A writer's call of strings alone (`HostRow::PlainText`, which `NodeHost::function_row`
 /// declares for `consoleWrite`): joined by spaces and written, when the console is not
 /// indented and no format specifier applies; else `false`, and the call formats (`write`).
@@ -326,19 +343,24 @@ fn inspect_primitive(
 ) -> Result<Option<String>, RootedError> {
     use quench_runtime::ValueType;
     Ok(match context.value_type_rooted(value) {
-        Some(ValueType::Number) => {
-            let number = context.to_number(value)?;
-            Some(quench_runtime::inspect_number(
-                number,
-                |text| Ok(text.to_owned()),
-                || context.to_string(value),
-            )?)
-        }
+        Some(ValueType::Number) => Some(inspect_number(context, value)?),
         Some(ValueType::BigInt) => Some(context.to_string(value)? + "n"),
         Some(ValueType::Boolean | ValueType::Undefined | ValueType::Null) => {
             Some(context.to_string(value)?)
         }
         _ => None,
+    })
+}
+
+fn inspect_number(context: &mut NativeContext<'_>, value: RootId) -> Result<String, RootedError> {
+    let number = context.to_number(value)?;
+    Ok(format_scalar_number(number))
+}
+
+/// The numeric-only console path's exact ECMAScript text, shared with closed scalar execution.
+pub(crate) fn format_scalar_number(number: f64) -> String {
+    quench_runtime::inspect_number(number, str::to_owned, || {
+        quench_runtime::number_to_string::format(number)
     })
 }
 
@@ -357,8 +379,8 @@ fn may_colorize(context: &mut NativeContext<'_>, stream: Stream) -> Result<bool,
     let process = process_object(context)?;
     // `process.env` unread still holds this process's environment, which the variable is read
     // from directly: building the object read every variable (1.35M instructions at start-up).
-    let forced = if context.is_pending_lazy_data_property_rooted(process, "env")? {
-        std::env::var_os(FORCE_COLOR).is_some()
+    let forced = if context.is_pending_lazy_data_property_rooted(process, quench_runtime::static_name!("env"))? {
+        force_color_is_set()
     } else {
         let key = context.string_rooted("env");
         let env = context.get_property_rooted(process, key)?;
@@ -371,13 +393,27 @@ fn may_colorize(context: &mut NativeContext<'_>, stream: Stream) -> Result<bool,
     }
     if cached(context, stream.cache_key()).is_none() {
         // An unread stream's `isTTY` is its descriptor's terminal fact.
-        return Ok(is_terminal_fd(stream.descriptor()));
+        return Ok(descriptor_is_terminal(stream));
     }
     let key = context.string_rooted(stream.property());
     let stream = context.get_property_rooted(process, key)?;
     let key = context.string_rooted("isTTY");
     let terminal = context.get_property_rooted(stream, key)?;
     context.truthy_rooted(terminal)
+}
+
+/// Whether scalar `console.log` could select the SDK's colored formatter before process.env
+/// or stdout has been observed by guest code.
+pub(crate) fn scalar_stdout_colorization_possible() -> bool {
+    force_color_is_set() || descriptor_is_terminal(Stream::Stdout)
+}
+
+fn force_color_is_set() -> bool {
+    std::env::var_os(FORCE_COLOR).is_some()
+}
+
+fn descriptor_is_terminal(stream: Stream) -> bool {
+    is_terminal_fd(stream.descriptor())
 }
 
 /// Called as `internal/util/inspect.js` finishes loading (`INSPECT_LOADED`).

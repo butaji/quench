@@ -118,7 +118,7 @@ impl Copier {
         match self.kind {
             CopyKind::Renamed => Ok(value),
             CopyKind::RenamedBound => {
-                let bind = c.get_named_property_rooted(value, "bind")?;
+                let bind = c.get_named_property_rooted(value, quench_runtime::static_name!("bind"))?;
                 c.call_rooted(bind, value, &[self.src])
             }
             CopyKind::Prototype => {
@@ -198,7 +198,7 @@ impl Copier {
 /// first code unit upper-cased; a symbol's gains the `Symbol` prefix.
 fn new_key(c: &mut Context<'_>, key: RootId) -> Result<Vec<u16>, RootedError> {
     let (prefix, name, first) = if c.is_symbol_rooted(key)? {
-        let description = c.get_named_property_rooted(key, "description")?;
+        let description = c.get_named_property_rooted(key, quench_runtime::static_name!("description"))?;
         (
             units("Symbol"),
             c.string_code_units(description)?,

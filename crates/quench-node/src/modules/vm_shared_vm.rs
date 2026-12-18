@@ -65,7 +65,7 @@ fn constant_symbol(c: &mut Context<'_>, name: &str) -> Result<RootId, RootedErro
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let module = c.object_rooted()?;
     let script = script_class(c)?;
-    c.assign_named_property_rooted(module, "Script", script)?;
+    c.assign_named_property_rooted(module, quench_runtime::static_name!("Script"), script)?;
     for (name, function) in [
         ("createContext", operation!("vmCreateContext")),
         ("createScript", operation!("vmCreateScript")),
@@ -81,6 +81,6 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         c.assign_named_property_rooted(module, name, function)?;
     }
     let constants = constants(c)?;
-    c.assign_named_property_rooted(module, "constants", constants)?;
+    c.assign_named_property_rooted(module, quench_runtime::static_name!("constants"), constants)?;
     Ok(module)
 }

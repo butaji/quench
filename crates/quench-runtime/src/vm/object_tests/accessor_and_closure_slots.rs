@@ -73,8 +73,8 @@ const GETTER_ONLY_OUTPUT: [&str; 10] = [
 fn getter_only_accessors_keep_their_getters_in_slots_and_share_shapes() {
     let source = GETTER_ONLY_ACCESSORS_KEEP_THEIR_GETTERS_IN_SLOTS_AND_SHARE_SHAPES_SOURCE;
     for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
+        (crate::vm::static_atoms::static_atom!("specialized"), Engine::specialize as fn(Atom, &str) -> _),
+        (crate::vm::static_atoms::static_atom!("unspecialized"), Engine::specialize_unspecialized),
     ] {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));

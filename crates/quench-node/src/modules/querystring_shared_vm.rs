@@ -75,11 +75,11 @@ use crate::modules::util_shared_vm::type_of_value as type_of;
 /// `ERR_INVALID_URI`.
 fn invalid_uri(c: &mut Context<'_>) -> Result<RootedError, RootedError> {
     let global = c.global_root()?;
-    let class = c.get_named_property_rooted(global, "URIError")?;
+    let class = c.get_named_property_rooted(global, quench_runtime::static_name!("URIError"))?;
     let message = c.string_rooted("URI malformed");
     let error = c.construct_rooted(class, class, &[message])?;
     let code = c.string_rooted(crate::modules::codes::INVALID_URI.as_str());
-    c.assign_named_property_rooted(error, "code", code)?;
+    c.assign_named_property_rooted(error, quench_runtime::static_name!("code"), code)?;
     Ok(c.throw(error))
 }
 
@@ -154,7 +154,7 @@ fn unescape_units(
     decode_spaces: bool,
 ) -> Result<Vec<u16>, RootedError> {
     let global = c.global_root()?;
-    let decode = c.get_named_property_rooted(global, "decodeURIComponent")?;
+    let decode = c.get_named_property_rooted(global, quench_runtime::static_name!("decodeURIComponent"))?;
     let undefined = c.undefined();
     if let Ok(decoded) = c.call_rooted(decode, undefined, &[value]) {
         return c.to_string_code_units(decoded);
@@ -294,9 +294,9 @@ fn stringify_encoder(
     options: RootId,
     codecs: &Codecs,
 ) -> Result<Option<RootId>, RootedError> {
-    let mut encoder = c.get_named_property_rooted(codecs.module, "escape")?;
+    let mut encoder = c.get_named_property_rooted(codecs.module, quench_runtime::static_name!("escape"))?;
     if c.truthy_rooted(options)? {
-        let custom = c.get_named_property_rooted(options, "encodeURIComponent")?;
+        let custom = c.get_named_property_rooted(options, quench_runtime::static_name!("encodeURIComponent"))?;
         if c.is_callable_rooted(custom)? {
             encoder = custom;
         }

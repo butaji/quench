@@ -8,32 +8,32 @@ const ERROR_OPTIONS_ARGUMENT: usize = 1;
 const SUPPRESSED_MESSAGE_ARGUMENT: usize = 2;
 const DEFAULT_STACK_TRACE_LIMIT: usize = 10;
 
-const CALL_SITE_METHODS: &[(&str, Native)] = &[
-    ("getColumnNumber", Native::CallSiteGetColumnNumber),
-    ("getEvalOrigin", Native::CallSiteGetEvalOrigin),
-    ("getFileName", Native::CallSiteGetFileName),
-    ("getFunction", Native::CallSiteGetFunction),
-    ("getFunctionName", Native::CallSiteGetFunctionName),
-    ("getLineNumber", Native::CallSiteGetLineNumber),
-    ("getMethodName", Native::CallSiteGetMethodName),
-    ("getThis", Native::CallSiteGetThis),
-    ("getTypeName", Native::CallSiteGetTypeName),
-    ("isConstructor", Native::CallSiteIsConstructor),
-    ("isEval", Native::CallSiteIsEval),
-    ("isNative", Native::CallSiteIsNative),
-    ("toString", Native::CallSiteToString),
+const CALL_SITE_METHODS: &[(Atom, Native)] = &[
+    (crate::vm::static_atoms::static_atom!("getColumnNumber"), Native::CallSiteGetColumnNumber),
+    (crate::vm::static_atoms::static_atom!("getEvalOrigin"), Native::CallSiteGetEvalOrigin),
+    (crate::vm::static_atoms::static_atom!("getFileName"), Native::CallSiteGetFileName),
+    (crate::vm::static_atoms::static_atom!("getFunction"), Native::CallSiteGetFunction),
+    (crate::vm::static_atoms::static_atom!("getFunctionName"), Native::CallSiteGetFunctionName),
+    (crate::vm::static_atoms::static_atom!("getLineNumber"), Native::CallSiteGetLineNumber),
+    (crate::vm::static_atoms::static_atom!("getMethodName"), Native::CallSiteGetMethodName),
+    (crate::vm::static_atoms::static_atom!("getThis"), Native::CallSiteGetThis),
+    (crate::vm::static_atoms::static_atom!("getTypeName"), Native::CallSiteGetTypeName),
+    (crate::vm::static_atoms::static_atom!("isConstructor"), Native::CallSiteIsConstructor),
+    (crate::vm::static_atoms::static_atom!("isEval"), Native::CallSiteIsEval),
+    (crate::vm::static_atoms::static_atom!("isNative"), Native::CallSiteIsNative),
+    (crate::vm::static_atoms::static_atom!("toString"), Native::CallSiteToString),
 ];
 
-pub(super) const ERROR_CONSTRUCTORS: &[(&str, Native)] = &[
-    ("Error", Native::Error),
-    ("AggregateError", Native::AggregateError),
-    ("SuppressedError", Native::SuppressedError),
-    ("EvalError", Native::EvalError),
-    ("RangeError", Native::RangeError),
-    ("ReferenceError", Native::ReferenceError),
-    ("SyntaxError", Native::SyntaxError),
-    ("TypeError", Native::TypeError),
-    ("URIError", Native::URIError),
+pub(super) const ERROR_CONSTRUCTORS: &[(Atom, Native)] = &[
+    (crate::vm::static_atoms::static_atom!("Error"), Native::Error),
+    (crate::vm::static_atoms::static_atom!("AggregateError"), Native::AggregateError),
+    (crate::vm::static_atoms::static_atom!("SuppressedError"), Native::SuppressedError),
+    (crate::vm::static_atoms::static_atom!("EvalError"), Native::EvalError),
+    (crate::vm::static_atoms::static_atom!("RangeError"), Native::RangeError),
+    (crate::vm::static_atoms::static_atom!("ReferenceError"), Native::ReferenceError),
+    (crate::vm::static_atoms::static_atom!("SyntaxError"), Native::SyntaxError),
+    (crate::vm::static_atoms::static_atom!("TypeError"), Native::TypeError),
+    (crate::vm::static_atoms::static_atom!("URIError"), Native::URIError),
 ];
 
 /// The `length` of `Error.captureStackTrace`: the target object and its constructor filter.

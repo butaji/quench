@@ -290,8 +290,8 @@ fn destroy_connected(
         .net_pending_destroys
         .push((id, was_connected));
     let null = context.null();
-    context.set_named_property_rooted(socket, "_handle", null)?;
-    context.set_named_property_rooted(socket, "_sockname", null)?;
+    context.set_named_property_rooted(socket, quench_runtime::static_name!("_handle"), null)?;
+    context.set_named_property_rooted(socket, quench_runtime::static_name!("_sockname"), null)?;
     let undefined = context.undefined();
     context.call_rooted(callback, undefined, &[error])?;
     crate::modules::net_server_admission::socket_destroyed(context, socket, Some(id))?;
@@ -347,14 +347,14 @@ pub(crate) fn server_address_operation(
     };
     let object = context.object_rooted()?;
     let address_value = context.string_rooted(&address.ip().to_string());
-    context.set_named_property_rooted(object, "address", address_value)?;
+    context.set_named_property_rooted(object, quench_runtime::static_name!("address"), address_value)?;
     let family = context.string_rooted(if address.ip().is_ipv4() {
         "IPv4"
     } else {
         "IPv6"
     });
-    context.set_named_property_rooted(object, "family", family)?;
+    context.set_named_property_rooted(object, quench_runtime::static_name!("family"), family)?;
     let port = context.number(address.port() as f64);
-    context.set_named_property_rooted(object, "port", port)?;
+    context.set_named_property_rooted(object, quench_runtime::static_name!("port"), port)?;
     Ok(object)
 }

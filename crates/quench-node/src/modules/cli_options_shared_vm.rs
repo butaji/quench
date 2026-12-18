@@ -41,18 +41,18 @@ pub(crate) fn info(
 ) -> Result<RootId, RootedError> {
     let (map, set) = context.with_startup_intrinsics(|context| {
         let global = context.global_root()?;
-        let map = context.get_named_property_rooted(global, "Map")?;
-        let prototype = context.get_named_property_rooted(map, "prototype")?;
-        let set = context.get_named_property_rooted(prototype, "set")?;
+        let map = context.get_named_property_rooted(global, quench_runtime::static_name!("Map"))?;
+        let prototype = context.get_named_property_rooted(map, quench_runtime::static_name!("prototype"))?;
+        let set = context.get_named_property_rooted(prototype, quench_runtime::static_name!("set"))?;
         Ok((map, set))
     })?;
     let options = context.construct_rooted(map, map, &[])?;
     for (name, kind, default) in super::cli_options::option_types() {
         let entry = context.object_rooted()?;
         let kind = context.number(f64::from(kind as u8));
-        context.assign_named_property_rooted(entry, "type", kind)?;
+        context.assign_named_property_rooted(entry, quench_runtime::static_name!("type"), kind)?;
         let default = context.boolean(default);
-        context.assign_named_property_rooted(entry, "defaultIsTrue", default)?;
+        context.assign_named_property_rooted(entry, quench_runtime::static_name!("defaultIsTrue"), default)?;
         let name = context.string_rooted(name);
         context.call_rooted(set, options, &[name, entry])?;
     }
@@ -64,8 +64,8 @@ pub(crate) fn info(
         context.call_rooted(set, aliases, &[alias, names])?;
     }
     let result = context.object_rooted()?;
-    context.assign_named_property_rooted(result, "options", options)?;
-    context.assign_named_property_rooted(result, "aliases", aliases)?;
+    context.assign_named_property_rooted(result, quench_runtime::static_name!("options"), options)?;
+    context.assign_named_property_rooted(result, quench_runtime::static_name!("aliases"), aliases)?;
     Ok(result)
 }
 /// Original arguments in startup precedence order, retained for permission policy.

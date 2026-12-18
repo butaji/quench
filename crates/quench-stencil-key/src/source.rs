@@ -24,7 +24,14 @@ const UTF8_FOUR_BYTES: usize = 4;
 /// a line number reaches IR), so an edit that only moves lines or rewrites comments leaves every shard key, and so
 /// the digest, as it was, and no shard's IR is emitted again.
 pub fn tokens(source: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(source.len());
+    let mut out = Vec::new();
+    tokens_into(source, &mut out);
+    out
+}
+
+pub(super) fn tokens_into(source: &[u8], out: &mut Vec<u8>) {
+    out.clear();
+    out.reserve(source.len());
     let mut run = source;
     let mut rest = source;
     while let [byte, tail @ ..] = rest {
@@ -50,14 +57,13 @@ pub fn tokens(source: &[u8]) -> Vec<u8> {
             b' ' | b'\t' | b'\n' | b'\r' | 0x0c => {}
             _ => continue,
         }
-        append_run(&mut out, &run[..run.len() - here.len()]);
+        append_run(out, &run[..run.len() - here.len()]);
         while let [b' ', more @ ..] = rest {
             rest = more;
         }
         run = rest;
     }
-    append_run(&mut out, run);
-    out
+    append_run(out, run);
 }
 
 fn append_run(out: &mut Vec<u8>, run: &[u8]) {

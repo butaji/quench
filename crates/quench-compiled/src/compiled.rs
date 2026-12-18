@@ -100,6 +100,7 @@ pub mod osr_lane;
 pub use base_body::image_body;
 pub mod base_rows;
 pub mod stencil_run;
+pub mod u_jit;
 #[cfg(feature = "jit")]
 pub use osr_compile::loop_pending;
 pub use osr_compile::{

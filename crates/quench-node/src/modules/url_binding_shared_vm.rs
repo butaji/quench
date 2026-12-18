@@ -149,7 +149,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         c.with_startup_intrinsics(|c| {
             let binding = c.object_rooted()?;
             let global = c.global_root()?;
-            let constructor = c.get_named_property_rooted(global, "Uint32Array")?;
+            let constructor = c.get_named_property_rooted(global, quench_runtime::static_name!("Uint32Array"))?;
             let length = c.number(COMPONENTS as f64);
             let components = c.construct_rooted(constructor, constructor, &[length])?;
             define_data(

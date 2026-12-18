@@ -2,13 +2,18 @@
 
 use super::*;
 use crate::bytecode::AtomSequence;
+use crate::vm::static_atoms;
+use crate::compile::Kept;
 use crate::vm::wtf16::TextHash;
 
 impl Vm {
     /// A fresh realm and a restored snapshot start with the same indexed
     /// prefix. Keep existing capacity on reset and hash each base name once.
+    /// `base` starts with the static atoms, which need no index entry: they are found in their
+    /// table. Only the names past them are indexed.
     pub(in crate::vm) fn reset_atom_index(&mut self, base: &AtomTable, extra: usize) {
-        let capacity = base.len() + extra;
+        let dynamic = base.len() - static_atoms::COUNT;
+        let capacity = dynamic + extra;
         self.atom.sequence = Rc::new(AtomSequence::new(base.clone()));
         self.native.forget_hidden_atoms();
         if self.atoms.capacity() < capacity {
@@ -20,7 +25,8 @@ impl Vm {
         self.atom.classes.clear();
         self.atom.classes.reserve(capacity);
         self.native.intrinsics.clear();
-        for (id, name) in base.iter().enumerate() {
+        for id in static_atoms::COUNT..base.len() {
+            let name = &base[id];
             let atom = Atom::from_raw(id as u32);
             self.atom
                 .register_atom_index(super::super::object_static::array_index(name), atom);
@@ -37,7 +43,7 @@ impl Vm {
     /// The `prototype` atom, interned once per program reset instead of hashed per use.
     pub fn prototype_atom(&mut self) -> Atom {
         if self.atom.prototype == NO_CACHED_ATOM {
-            self.atom.prototype = self.intern_atom("prototype");
+            self.atom.prototype = crate::vm::static_atoms::static_atom!("prototype");
         }
         self.atom.prototype
     }
@@ -65,6 +71,7 @@ impl Vm {
 
 impl AtomState {
     pub(in crate::vm) fn append_name(&mut self, name: JsString) -> Atom {
+        let _kept = Kept::begin();
         let atom = Atom::from_raw(self.sequence.len() as u32);
         self.register_atom_index(name.array_index(), atom);
         self.sequence.append(name);
@@ -73,7 +80,7 @@ impl AtomState {
 
     /// Classify the spelling once for both directions of index lookup.
     fn register_atom_index(&mut self, index: Option<u32>, atom: Atom) {
-        debug_assert_eq!(atom.index(), self.classes.len());
+        debug_assert_eq!(atom.index() - static_atoms::COUNT, self.classes.len());
         let class = index.map(|index| {
             self.array_index.insert_first(index, atom);
             AtomClass::array_index()

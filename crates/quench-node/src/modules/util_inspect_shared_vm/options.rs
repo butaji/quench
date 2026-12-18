@@ -229,7 +229,7 @@ impl Options {
     pub(super) fn user_object(&self, c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let object = c.object_rooted()?;
         let stylize = self.stylize_value(c)?;
-        c.assign_named_property_rooted(object, "stylize", stylize)?;
+        c.assign_named_property_rooted(object, quench_runtime::static_name!("stylize"), stylize)?;
         for (name, value) in self.option_values(c) {
             c.assign_named_property_rooted(object, name, value)?;
         }

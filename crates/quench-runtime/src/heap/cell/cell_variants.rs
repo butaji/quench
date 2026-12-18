@@ -238,7 +238,7 @@ impl Cell {
     pub(crate) fn class_name(&self) -> Option<&'static str> {
         match self {
             Self::ArrayBuffer { state, .. } if state.shared() => Some("SharedArrayBuffer"),
-            Self::TypedArray { object, .. } => Some(object.native.kind().name()),
+            Self::TypedArray { object, .. } => Some(crate::vm::static_atoms::name_text(object.native.kind().name())),
             _ => self.table_class_name(),
         }
     }

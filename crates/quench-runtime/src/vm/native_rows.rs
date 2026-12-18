@@ -9,8 +9,9 @@
 //! The flag predicates (`is_math_function`, `is_pure_string_method`) read the rows' flags, so each
 //! flag is stated once, in its row.
 
+use crate::bytecode::Atom;
 use crate::heap::Native;
-use crate::property_names::same_text;
+use crate::vm::static_atoms::{atom, name_text};
 
 /// The object whose own property a row's function is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -117,7 +118,7 @@ pub(super) enum Length {
 pub struct NativeRow {
     pub holder: Holder,
     /// The property name, and the function's `name`.
-    pub(super) name: &'static str,
+    pub(super) name: Atom,
     pub native: Native,
     /// The function's `length`.
     pub(super) length: Length,
@@ -144,7 +145,7 @@ macro_rules! row_table {
         pub(super) const ROWS: &[NativeRow] = &[
             $( NativeRow {
                 holder: Holder::$holder,
-                name: $name,
+                name: atom($name),
                 native: Native::$native,
                 length: length_of!($length),
                 flags: 0 $(| $flag)*,
@@ -208,7 +209,7 @@ const fn concat_rows<const N: usize>(tables: &[&[NativeRow]]) -> [NativeRow; N] 
 /// The placeholder `concat_rows` starts from; every slot is overwritten.
 const FILLER_ROW: NativeRow = NativeRow {
     holder: Holder::Math,
-    name: "",
+    name: atom(""),
     native: Native::Print,
     length: Length::Fixed(0),
     flags: 0,
@@ -244,11 +245,11 @@ const fn fixed_length(native: Native) -> Option<u8> {
 pub(super) fn method_name(holder: Holder, native: Native) -> Option<&'static str> {
     holder.rows().iter()
         .find(|row| row.native == native)
-        .map(|row| row.name)
+        .map(|row| name_text(row.name))
 }
 
 /// The name of some row that names `native`: a native's `name` as its holder installs it.
-pub(super) fn row_name(native: Native) -> Option<&'static str> {
+pub(super) fn row_name(native: Native) -> Option<Atom> {
     NATIVE_ROWS
         .iter()
         .find(|row| row.native == native)
@@ -266,7 +267,7 @@ pub(super) fn shared_array_native(native: Native) -> Option<Native> {
 /// Whether `Object.prototype` holds a property `name`: one of its rows, its `__proto__` accessor or `constructor`.
 pub fn object_prototype_has(name: &str) -> bool {
     matches!(name, "__proto__" | "constructor")
-        || Holder::ObjectPrototype.rows().iter().any(|row| row.name == name)
+        || Holder::ObjectPrototype.rows().iter().any(|row| name_text(row.name) == name)
 }
 
 /// The rows a compiled lane runs inline by name (`LANE_METHOD`).
@@ -274,14 +275,14 @@ pub fn method_inlined_in_lane(name: &str) -> Option<NativeRow> {
     NATIVE_ROWS
         .iter()
         .copied()
-        .find(|row| row.flags & LANE_METHOD != 0 && row.name == name)
+        .find(|row| row.flags & LANE_METHOD != 0 && name_text(row.name) == name)
 }
 
 /// The first row named `name` of a collection prototype that installs a native a compiled loop calls in
 /// place (`crate::vm::engine_calls::in_place_in_loop`).
 pub fn in_place_method(name: &str) -> Option<NativeRow> {
     NATIVE_ROWS.iter().copied().find(|row| {
-        row.name == name
+        name_text(row.name) == name
             && crate::vm::engine_calls::in_place_in_loop(row.native)
             && matches!(
                 row.holder,
@@ -321,7 +322,7 @@ impl Holder {
 /// The native of the row that installs `name` on `holder`, if one does.
 pub fn holder_native(holder: Holder, name: &str) -> Option<Native> {
     holder.rows().iter()
-        .find(|row| row.name == name)
+        .find(|row| name_text(row.name) == name)
         .map(|row| row.native)
 }
 
@@ -398,8 +399,8 @@ const _: () = {
         let row = NATIVE_ROWS[index];
         // Fresh method objects append in definition order without probing for
         // previous keys. Their optional constructor occupies the first slot.
-        assert!(!same_text(row.name, "constructor"), "reserved constructor slot");
-        assert!(!matches!(row.name.as_bytes(), [] | [b'0'..=b'9', ..]), "expected a named method");
+        assert!(row.name.raw() != atom("constructor").raw(), "reserved constructor slot");
+        assert!(!matches!(name_text(row.name).as_bytes(), [] | [b'0'..=b'9', ..]), "expected a named method");
         let math = row.flags & MATH != 0;
         assert!(
             math == (row.holder as u8 == Holder::Math as u8),
@@ -410,7 +411,7 @@ const _: () = {
         while later < NATIVE_ROWS.len() {
             let other = NATIVE_ROWS[later];
             if other.holder as u8 == row.holder as u8 {
-                assert!(!same_text(other.name, row.name), "duplicate method on a holder");
+                assert!(other.name.raw() != row.name.raw(), "duplicate method on a holder");
             }
             if other.native as u16 == row.native as u16 {
                 assert!(
@@ -418,7 +419,7 @@ const _: () = {
                     "alias rows disagree on length or flags"
                 );
                 assert!(
-                    same_text(other.name, row.name),
+                    other.name.raw() == row.name.raw(),
                     "alias rows disagree on name"
                 );
             }

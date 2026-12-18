@@ -72,7 +72,7 @@ impl Vm {
                 slot.header().prototype_unobservable && !slot.header().kind.is_arrow()
             })
         });
-        let atom = self.intern_atom("prototype");
+        let atom = crate::vm::static_atoms::static_atom!("prototype");
         if deferred && self.own_property(caller, atom).is_none() {
             let parent = self.realm_object_prototype(realm);
             let prototype = self.heap.alloc_object(Self::empty_object(parent));

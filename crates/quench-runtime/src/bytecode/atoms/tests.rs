@@ -1,6 +1,14 @@
 use super::*;
 
 #[test]
+fn default_atom_table_is_the_static_prefix() {
+    let table = AtomTable::default();
+    let static_names = AtomTable::static_names();
+    assert_eq!(table.len(), static_names.len());
+    assert!(table.iter().eq(static_names.iter()));
+}
+
+#[test]
 fn namespace_prefix_proof_follows_shared_storage_but_not_foreign_appends() {
     let base = AtomTable::from_rcs(&[Rc::from("alpha"), Rc::from("beta")]);
     let current = Rc::new(AtomSequence::new(base.clone()));
@@ -27,7 +35,7 @@ fn packed_atoms_preserve_empty_and_unicode_boundaries() {
 
 #[test]
 fn extensions_freeze_their_shared_prefix_length() {
-    let sequence = Rc::new(AtomSequence::new(AtomTable::default()));
+    let sequence = Rc::new(AtomSequence::new(AtomTable::empty()));
     sequence.append(JsString::from_text("a"));
     let source = AtomTable::shared(sequence.clone(), 1);
     let extended = AtomTable::extended(source.clone(), &[Rc::from("b")]);

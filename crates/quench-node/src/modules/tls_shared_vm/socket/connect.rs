@@ -151,7 +151,7 @@ fn apply_tls_defaults(
         let default_ciphers = get(context, module, "DEFAULT_CIPHERS")?;
         set(context, options, "ciphers", default_ciphers)?;
     }
-    let check_was_provided = context.has_own_property_rooted(options, "checkServerIdentity")?;
+    let check_was_provided = context.has_own_property_rooted(options, quench_runtime::static_name!("checkServerIdentity"))?;
     if !check_was_provided {
         let check = get(context, module, "checkServerIdentity")?;
         set(context, options, "checkServerIdentity", check)?;
@@ -229,7 +229,7 @@ fn set_reject_unauthorized(
     options: RootId,
     allow_unauthorized: bool,
 ) -> Result<(), RootedError> {
-    let reject = if context.has_own_property_rooted(options, "rejectUnauthorized")? {
+    let reject = if context.has_own_property_rooted(options, quench_runtime::static_name!("rejectUnauthorized"))? {
         let reject = get(context, options, "rejectUnauthorized")?;
         !context
             .rooted_value(reject)

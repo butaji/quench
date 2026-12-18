@@ -13,7 +13,7 @@ impl Vm {
     pub(super) fn wasm_descriptor(
         &mut self,
         p: &ResidualProgram,
-        fields: &[(&str, &str)],
+        fields: &[(Atom, &str)],
     ) -> Result<Value, JsError> {
         let descriptor = self.object();
         for &(name, text) in fields {

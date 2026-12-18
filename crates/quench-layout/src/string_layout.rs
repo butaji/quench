@@ -13,13 +13,16 @@
 use core::mem::{offset_of, size_of};
 
 /// The kinds of a `StringText`: ASCII bytes, Latin-1 bytes and wide units, each flat text in its
-/// arena; a rope, whose halves are string record ids; and parts, whose parts are in the side table
-/// (`heap::string_parts`) until a read writes them out. The flat kinds are the first three.
+/// arena; a rope, whose halves are string record ids; parts, whose parts are in the side table
+/// (`heap::string_parts`) until a read writes them out; and pieces, whose pieces are ranges of
+/// flat records held in that same table, and which a read leaves unwritten. The flat kinds are the
+/// first three; the last two are held out of their record, and `held` names both.
 pub const KIND_ASCII: u8 = 0;
 pub const KIND_LATIN1: u8 = 1;
 pub const KIND_WIDE: u8 = 2;
 pub const KIND_ROPE: u8 = 3;
 pub const KIND_PARTS: u8 = 4;
+pub const KIND_PIECES: u8 = 5;
 
 /// The run a text names when it has none: an empty text, a rope, and parts.
 pub const NO_RUN: u32 = 0;
@@ -65,6 +68,11 @@ impl StringText {
     /// The placeholder text of an unwritten string of parts whose `Parts` live at slab index `slot`.
     pub const fn parts(slot: u32) -> Self {
         Self { kind: KIND_PARTS, pad: ZERO_PAD, len: 0, run: NO_RUN, left: slot, right: NO_RUN }
+    }
+
+    /// The text of a string of `len` units made of pieces whose `Pieces` live at slab index `slot`.
+    pub const fn pieces(len: u32, slot: u32) -> Self {
+        Self { kind: KIND_PIECES, pad: ZERO_PAD, len, run: NO_RUN, left: slot, right: NO_RUN }
     }
 
     pub const fn is_rope(self) -> bool {
@@ -119,6 +127,12 @@ impl StringRecordHead {
         Self::flat(StringText::parts(slot), false)
     }
 
+    /// The record of a string of `len` units made of pieces, unwritten: its pieces sit at slot
+    /// index `slot` of the same table as parts, and it is ASCII when `ascii` says so.
+    pub const fn pieces(len: u32, slot: u32, ascii: bool) -> Self {
+        Self::flat(StringText::pieces(len, slot), ascii)
+    }
+
     /// The text the record names (a placeholder for parts).
     pub const fn text(&self) -> StringText {
         self.text
@@ -129,9 +143,20 @@ impl StringRecordHead {
         self.text.kind == KIND_PARTS
     }
 
-    /// The `Slab<Parts>` slot of an unwritten string of parts.
-    pub const fn parts_slot(&self) -> Option<u32> {
-        if self.text.kind == KIND_PARTS {
+    /// Whether the record holds a rope or pieces: text whose units are not in its own run, which
+    /// a reader that only needs existing units leaves alone.
+    pub fn is_rope_or_pieces(&self) -> bool {
+        matches!(self.text.kind, KIND_ROPE | KIND_PIECES)
+    }
+
+    /// Whether the record holds pieces, which a read leaves unwritten.
+    pub fn is_pieces(&self) -> bool {
+        self.text.kind == KIND_PIECES
+    }
+
+    /// The slab slot of the parts or pieces an unwritten string holds out of its record.
+    pub const fn held_slot(&self) -> Option<u32> {
+        if self.text.kind == KIND_PARTS || self.text.kind == KIND_PIECES {
             Some(self.text.left)
         } else {
             None
@@ -148,7 +173,7 @@ impl StringRecordHead {
         self.is_rope().then_some((self.text.left, self.text.right))
     }
 
-    /// Whether the record holds flat text: no parts or rope to write out or flatten.
+    /// Whether the record holds flat text: no parts, pieces or rope to write out or flatten.
     pub fn is_flat(&self) -> bool {
         matches!(self.text.kind, KIND_ASCII | KIND_LATIN1 | KIND_WIDE)
     }
@@ -179,7 +204,7 @@ impl StringRecordHead {
     }
 
     /// Bytes of flat units the record's text holds, which its payload is charged for. A rope, a
-    /// string of parts, and a view (whose owner holds its units) hold none of their own.
+    /// string of parts or pieces, and a view (whose owner holds its units) hold none of their own.
     pub fn payload_bytes(&self) -> usize {
         if self.view_owner().is_some() {
             return 0;

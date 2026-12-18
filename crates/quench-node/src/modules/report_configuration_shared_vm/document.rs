@@ -107,7 +107,7 @@ fn javascript_stack(
 ) -> Result<RootId, RootedError> {
     let result = context.object_rooted()?;
     let stack = match error {
-        Some(error) => context.get_named_property_rooted(error, "stack")?,
+        Some(error) => context.get_named_property_rooted(error, quench_runtime::static_name!("stack"))?,
         None => context.undefined(),
     };
     let stack = context
@@ -218,7 +218,7 @@ fn heap_spaces(context: &mut Context<'_>, spaces: RootId) -> Result<RootId, Root
     let report_spaces = context.object_rooted()?;
     for space in context.array_like_values_rooted(spaces)? {
         let record = heap_space_record(context, space)?;
-        let name = context.get_named_property_rooted(space, "space_name")?;
+        let name = context.get_named_property_rooted(space, quench_runtime::static_name!("space_name"))?;
         let name = context.to_string(name)?;
         define_value(context, report_spaces, &name, record, Attrs::ENUMERABLE)?;
     }

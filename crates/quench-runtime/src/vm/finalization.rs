@@ -14,9 +14,9 @@ pub(super) const fn finalization_native_length(native: Native) -> Option<u8> {
 }
 
 /// The methods of `FinalizationRegistry.prototype`, in the order they are installed.
-const REGISTRY_METHODS: [(&str, Native); 2] = [
-    ("register", Native::FinalizationRegistryRegister),
-    ("unregister", Native::FinalizationRegistryUnregister),
+const REGISTRY_METHODS: [(Atom, Native); 2] = [
+    (crate::vm::static_atoms::static_atom!("register"), Native::FinalizationRegistryRegister),
+    (crate::vm::static_atoms::static_atom!("unregister"), Native::FinalizationRegistryUnregister),
 ];
 
 impl Vm {
@@ -31,7 +31,7 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
-        let registry = self.named_native_in(Native::FinalizationRegistry, Value::NULL, None, "FinalizationRegistry")?;
+        let registry = self.named_native_in(Native::FinalizationRegistry, Value::NULL, None, crate::vm::static_atoms::static_atom!("FinalizationRegistry"))?;
         let prototype = self.object();
         self.proto.finalization_registry = prototype;
         self.link_frozen_constructor(registry, prototype)?;
@@ -41,7 +41,7 @@ impl Vm {
         }
         self.seal_initialized_intrinsic(registry);
         self.seal_initialized_intrinsic(prototype);
-        self.global(program, "FinalizationRegistry", registry)
+        self.global(program, crate::vm::static_atoms::static_atom!("FinalizationRegistry"), registry)
     }
 
     pub(super) fn install_finalization_registry_for_realm(
@@ -49,12 +49,12 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let constructor = self.named_native_in(Native::FinalizationRegistry, global, Some(global), "FinalizationRegistry")?;
+        let constructor = self.named_native_in(Native::FinalizationRegistry, global, Some(global), crate::vm::static_atoms::static_atom!("FinalizationRegistry"))?;
         let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.link_frozen_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "FinalizationRegistry")?;
         self.install_realm_registry_methods(global, prototype)?;
-        let name = self.intern_atom("FinalizationRegistry");
+        let name = crate::vm::static_atoms::static_atom!("FinalizationRegistry");
         self.set_property_with_attributes(
             global,
             name,
@@ -98,7 +98,7 @@ impl Vm {
                 .heap
                 .function(new_target)
                 .map_or(self.realm.globals, |function| self.record_realm(function));
-            let constructor_atom = self.intern_atom("FinalizationRegistry");
+            let constructor_atom = crate::vm::static_atoms::static_atom!("FinalizationRegistry");
             let realm_constructor = self.get_property(p, realm, constructor_atom)?;
             let realm_prototype = self.get_property(p, realm_constructor, prototype_atom)?;
             if self.object_data(realm_prototype).is_some() {

@@ -173,8 +173,8 @@ node_api! {
         js_api(env, |env, c| {
             let key = c.string_rooted(&c_text(text, length)?);
             let global = c.global_root().napi(env, c)?;
-            let symbol = c.startup_data_property_rooted(global, "Symbol").ok_or(Status::GenericFailure)?;
-            let symbol_for = c.startup_data_property_rooted(symbol, "for").ok_or(Status::GenericFailure)?;
+            let symbol = c.startup_data_property_rooted(global, quench_runtime::static_name!("Symbol")).ok_or(Status::GenericFailure)?;
+            let symbol_for = c.startup_data_property_rooted(symbol, quench_runtime::static_name!("for")).ok_or(Status::GenericFailure)?;
             let value = c.call_rooted(symbol_for, symbol, &[key]).napi(env, c)?;
             out(result, env.handle(value))
         })
@@ -284,7 +284,7 @@ node_api! {
         js_api(env, |env, c| {
             let value = env.value(value)?;
             let global = c.global_root().napi(env, c)?;
-            let object = c.startup_data_property_rooted(global, "Object").ok_or(Status::GenericFailure)?;
+            let object = c.startup_data_property_rooted(global, quench_runtime::static_name!("Object")).ok_or(Status::GenericFailure)?;
             if value_type(c, value)?.is_nullish() {
                 let error = c.type_error_rooted("Cannot convert undefined or null to object").napi(env, c)?;
                 return Err(env.throw_value(c, error));

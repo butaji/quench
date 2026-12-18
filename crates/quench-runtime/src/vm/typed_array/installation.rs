@@ -6,7 +6,7 @@ use crate::vm::builtins::lazy_namespace::LazyFamily;
 impl LazyFamily for TypedArrayKind {
     const INITIALIZER: Native = Native::TypedArrayKindInitialize;
 
-    fn members() -> impl Iterator<Item = (&'static str, Self)> {
+    fn members() -> impl Iterator<Item = (Atom, Self)> {
         crate::heap::TYPED_ARRAYS.iter()
             .filter(|row| row.kind != Self::Uint8)
             .map(|row| (row.name, row.kind))
@@ -68,16 +68,16 @@ impl Vm {
         self.heap.object_mutation(typed_array)
             .expect("TypedArray constructor")
             .set_prototype(function_proto);
-        self.set_named(program, typed_array, "prototype", self.proto.typed_array)?;
+        self.set_named(program, typed_array, crate::vm::static_atoms::static_atom!("prototype"), self.proto.typed_array)?;
         let typed_name = self.heap.alloc_string("TypedArray".into());
-        self.set_named(program, typed_array, "name", typed_name)?;
+        self.set_named(program, typed_array, crate::vm::static_atoms::static_atom!("name"), typed_name)?;
         Ok(())
     }
 
     /// The `length`, `name` and `prototype` attributes of the `%TypedArray%` constructor.
     fn hide_typed_array_constructor_properties(&mut self, typed_array: Value) {
-        for (name, configurable) in [("length", true), ("name", true), ("prototype", false)] {
-            let atom = self.intern_atom(name);
+        for (name, configurable) in [(crate::vm::static_atoms::static_atom!("length"), true), (crate::vm::static_atoms::static_atom!("name"), true), (crate::vm::static_atoms::static_atom!("prototype"), false)] {
+            let atom = name;
             self.set_property_attributes(
                 typed_array,
                 PropertyKey::string(atom),
@@ -132,7 +132,7 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         let iterator = self.well_known_symbols[WellKnownSymbol::Iterator];
-        let values_atom = self.intern_atom("values");
+        let values_atom = crate::vm::static_atoms::static_atom!("values");
         let values = self.get_property(p, prototype, values_atom)?;
         self.set_key_with_attributes(
             prototype,

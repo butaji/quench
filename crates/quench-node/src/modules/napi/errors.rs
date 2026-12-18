@@ -8,7 +8,7 @@ use quench_runtime::{RootId, RootedError, ValueType};
 use std::ffi::c_char;
 
 fn set_code(c: &mut Context<'_>, error: RootId, code: RootId) -> Result<(), RootedError> {
-    c.set_named_property_rooted(error, "code", code).map(drop)
+    c.set_named_property_rooted(error, quench_runtime::static_name!("code"), code).map(drop)
 }
 
 /// A host error carrying Node's `code` property, as C++ `THROW_ERR_*` creates it.

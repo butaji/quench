@@ -108,7 +108,7 @@ impl NghttpCode {
     pub(super) fn error(self, c: &mut Context<'_>) -> Outcome {
         let error = Fault::Nghttp.error(c, &[self.message()])?;
         let errno = c.number(f64::from(self as i32));
-        c.assign_named_property_rooted(error, "errno", errno)?;
+        c.assign_named_property_rooted(error, quench_runtime::static_name!("errno"), errno)?;
         Ok(error)
     }
 }

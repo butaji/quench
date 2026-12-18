@@ -228,11 +228,11 @@ impl LaneView {
         self.set_resident(lower);
     }
 
-    /// The memo evicted the loop region of the loop headed at `header`: that loop's memo falls to zero facts and its
-    /// cell withdraws (`LoopTier::evicted`).
-    fn loop_evicted(&self, header: u32) {
+    /// The memo evicted the loop region of the loop headed at `header` at `depth`: its memo drops past `depth`
+    /// and its cell repoints to the lower residual if one remains (`LoopTier::evicted_at`).
+    fn loop_evicted(&self, codes: &Codes, depth: quench_rows::depth::Depth, header: u32) {
         if let Some(site) = self.loops.iter().find(|site| site.header == header) {
-            site.tier.borrow_mut().evicted();
+            site.tier.borrow_mut().evicted_at(codes, self.function, header, depth);
         }
     }
 
@@ -247,7 +247,7 @@ impl LaneView {
             residual.retire();
             match code {
                 CodeKey::Body(_) => self.body_evicted(codes, depth, residual),
-                CodeKey::Loop(_, header) => self.loop_evicted(header),
+                CodeKey::Loop(_, header) => self.loop_evicted(codes, depth, header),
             }
         }
     }
@@ -274,7 +274,7 @@ impl LaneView {
     }
 
     /// Retain the entry count when a hold releases a previously claimed prologue.
-    pub fn body_detail_in_lane(&self) -> (&'static str, Option<u32>, bool, bool) {
+    pub fn body_detail_in_lane(&self) -> (&str, Option<u32>, bool, bool) {
         let state = self.body_state();
         let entries = match state {
             BodyState::Warming(count) | BodyState::Held(count) => Some(count.saturating_u32()),

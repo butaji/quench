@@ -306,6 +306,18 @@ impl Callees {
             .collect()
     }
 
+    /// The native callee and holder shape observed at `pc`, if any.
+    pub fn native(
+        &self,
+        pc: usize,
+    ) -> Option<(
+        quench_runtime::value::Value,
+        quench_runtime::tier_surface::Native,
+        u32,
+    )> {
+        self.natives.get(pc).copied().flatten()
+    }
+
     /// Whether every call of `code` that has run is a direct one (`LaneMethod::closed`), as the
     /// u-jit's `lane_facts::unit_closed` decides: a call whose site linked no target (`unrun`, by
     /// PC) has not run, and where it first does it leaves, as any helper call does under a direct

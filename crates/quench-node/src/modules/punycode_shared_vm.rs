@@ -301,7 +301,7 @@ fn warn_deprecated_unless_in_node_modules(c: &mut Context<'_>) -> Result<(), Roo
             .process
             .module
             .ok_or_else(|| RootedError::host("process is not initialized"))?;
-        let emit = c.get_named_property_rooted(process, "emitWarning")?;
+        let emit = c.get_named_property_rooted(process, quench_runtime::static_name!("emitWarning"))?;
         let message = c.string_rooted(DEPRECATION.0);
         let kind = c.string_rooted("DeprecationWarning");
         let code = c.string_rooted(DEPRECATION.1);
@@ -336,9 +336,9 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     warn_deprecated_unless_in_node_modules(c)?;
     let module = c.object_rooted()?;
     let version = c.string_rooted(VERSION);
-    c.assign_named_property_rooted(module, "version", version)?;
+    c.assign_named_property_rooted(module, quench_runtime::static_name!("version"), version)?;
     let ucs2 = ucs2_object(c)?;
-    c.assign_named_property_rooted(module, "ucs2", ucs2)?;
+    c.assign_named_property_rooted(module, quench_runtime::static_name!("ucs2"), ucs2)?;
     for &(export, name, operation_name) in FUNCTIONS {
         let function = c.host_function_named(operation_name.id(), name)?;
         c.assign_named_property_rooted(module, export, function)?;

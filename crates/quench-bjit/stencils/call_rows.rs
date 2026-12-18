@@ -46,19 +46,27 @@
 //! writes the live pinned registers back: the lowering of an instruction whose operation only
 //! the interpreter runs.
 
+#[cfg(stencil_family = "call")]
 use crate::codes::{LAST_INT_PIN, PIN, PINF};
+#[cfg(stencil_family = "call")]
 use crate::direct_frame::{Direct, LEXICAL, SLOPPY, STRICT};
 use crate::words::{payload, word_at};
-use crate::layout::call_record::{
-    DirectHole, HelperHole, LANE_BODY_RETIRED, Leave, Outcome, helper_outcome,
-};
+#[cfg(stencil_family = "call")]
+use crate::layout::call_record::DirectHole;
+use crate::layout::call_record::{HelperHole, LANE_BODY_RETIRED, Leave, Outcome, helper_outcome};
 use crate::layout::{JS_STEP_CALLEE_ACC, JS_STEP_LANE_CONTEXT, JS_STEP_RESIDUAL, JS_STEP_VM};
-use crate::stage::{StencilStage, bound_stage};
+use crate::stage::bound_stage;
+#[cfg(stencil_family = "call")]
+use crate::stage::StencilStage;
+#[cfg(stencil_family = "call")]
+use crate::staged::call_outcome::{CallOutcome, Word};
 use crate::staged::call_outcome::{
-    CallOutcome, LANE_BODY_NOT_ENTERED, LANE_BODY_RETURNED, NATIVE_JS_STOPPED, TERMINATED_STATUS, Word,
+    LANE_BODY_NOT_ENTERED, LANE_BODY_RETURNED, NATIVE_JS_STOPPED, TERMINATED_STATUS,
 };
 use crate::staged::protocol::step_leave_of;
+#[cfg(stencil_family = "call")]
 use crate::staged::region::Region;
+#[cfg(stencil_family = "call")]
 use crate::staged::{Held, Pinned, Stage, Step};
 use crate::words::{S, dead, hole64, leaving};
 use crate::{HOLE_NEXT, HOLE_TAKEN, HOLE_EXIT0, Value};
@@ -172,6 +180,7 @@ helper_row!(call_helper_packed_linked, true, true);
 /// The direct call: the staged call (`invoke::invoke`, its `enter_direct`) over the row's frame
 /// (`Places<direct_frame::Direct>`), which holds the record's plan, the argument places, admission, the
 /// entry and the settle; how the call ended is the frame's after the step.
+#[cfg(stencil_family = "call")]
 #[inline(always)]
 unsafe fn enter<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>(
     s: &S,
@@ -188,6 +197,7 @@ unsafe fn enter<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PL
     frame.view.ended(returned)
 }
 
+#[cfg(stencil_family = "call")]
 macro_rules! direct_row {
     ($name:ident, $argc:expr, $mode:expr, $checked:expr, $placed:expr) => {
         row_abi!(row_entry $name, s, {
@@ -238,6 +248,7 @@ macro_rules! direct_row {
 /// proved the word (an int word, a Number), so the reload proves nothing again: an int pin takes its low
 /// 32 bits, a double pin the binary64 the Number fact decodes (`Float64::of_number`). Backend glue: the
 /// planner's spill slots, which no protocol row names.
+#[cfg(stencil_family = "call")]
 #[inline(always)]
 unsafe fn reload<const P: u8>(s: S) -> S {
     let mut s = s;
@@ -254,6 +265,7 @@ unsafe fn reload<const P: u8>(s: S) -> S {
     s
 }
 
+#[cfg(stencil_family = "call")]
 macro_rules! reload_row {
     ($name:ident, $place:expr) => {
         row_abi!(row_entry $name, s, { go!(HOLE_NEXT, reload::<{ $place }>(s)) });
@@ -262,4 +274,5 @@ macro_rules! reload_row {
 
 // The direct-call and reload row instances, one per argc, mode, identity check and window variant, and one
 // reload per pinned place (build/call_rows.rs).
+#[cfg(stencil_family = "call")]
 include!(env!("QUENCH_STENCIL_CALL_ROWS"));

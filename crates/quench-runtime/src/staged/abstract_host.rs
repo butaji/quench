@@ -81,15 +81,30 @@ impl Bare {
 }
 
 /// The host globals, by name.
-const HOST_GLOBALS: [(&str, HostObject); 2] = [
-    ("process", HostObject::Process),
-    ("console", HostObject::Console),
+const HOST_GLOBALS: [(Atom, HostObject); 2] = [
+    (crate::vm::static_atoms::static_atom!("process"), HostObject::Process),
+    (crate::vm::static_atoms::static_atom!("console"), HostObject::Console),
 ];
+
+/// Resolve a name through the host-global table used by the abstract realm.
+pub(crate) fn named_global(name: &str) -> Option<HostObject> {
+    HOST_GLOBALS.iter().find_map(|(candidate, object)| {
+        (crate::vm::static_atoms::name_text(*candidate) == name).then_some(*object)
+    })
+}
 
 /// The fewest elements `process.argv` holds: the executable's path and the entry's.
 const LEAST_ARGUMENTS: i64 = 2;
 
 impl HostObject {
+    pub(crate) fn named_member(self, name: &str) -> Option<Self> {
+        match (self, name) {
+            (Self::Process, "argv") => Some(Self::Arguments),
+            (Self::Console, "log") => Some(Self::ConsoleLog),
+            _ => None,
+        }
+    }
+
     fn ty(self) -> Type {
         Type::language(match self {
             Self::ConsoleLog | Self::Operation(..) => ValueType::Function,
@@ -218,8 +233,7 @@ impl Abstract {
             let object = *bare.globals.get(name)?;
             return Some(self.host_object(object));
         }
-        let &(_, object) = HOST_GLOBALS.iter().find(|(global, _)| *global == name)?;
-        Some(self.host_object(object))
+        Some(self.host_object(named_global(name)?))
     }
 
     /// The host object `object` as a value: its one site's record.
@@ -434,17 +448,16 @@ impl Abstract {
                 let method = self.bare.as_ref()?.methods.get(table)?.get(name).copied();
                 Some(method.map_or(Slot::ANY, |op| self.host_object(op)))
             }
-            HostObject::Console if name == "log" => Some(self.host_object(HostObject::ConsoleLog)),
-            HostObject::Process if name == "argv" => Some(self.host_object(HostObject::Arguments)),
+            object @ (HostObject::Console | HostObject::Process) => object
+                .named_member(name)
+                .map(|member| self.host_object(member)),
             HostObject::Arguments if name == "length" => {
                 IntRange::bounds(LEAST_ARGUMENTS, i64::from(i32::MAX)).map(Slot::of_ints)
             }
             HostObject::ConsoleLog
             | HostObject::Operation(..)
             | HostObject::Arguments
-            | HostObject::ArgumentSlice { .. }
-            | HostObject::Console
-            | HostObject::Process => None,
+            | HostObject::ArgumentSlice { .. } => None,
         }
     }
 }

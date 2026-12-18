@@ -230,8 +230,8 @@ pub(super) fn text_address_options(
     };
     crate::modules::util_shared_vm::validate_string(c, family, "family")?;
     let options = c.object_rooted()?;
-    c.assign_named_property_rooted(options, "address", address)?;
-    c.assign_named_property_rooted(options, "family", family)?;
+    c.assign_named_property_rooted(options, quench_runtime::static_name!("address"), address)?;
+    c.assign_named_property_rooted(options, quench_runtime::static_name!("family"), family)?;
     Ok(options)
 }
 
@@ -293,13 +293,13 @@ pub(crate) fn socket_address_to_json(c: &mut Context<'_>, this: RootId, _: &[Roo
     let address = this_socket(c, this)?;
     let json = c.object_rooted()?;
     let text = c.string_rooted(&address.family.text(address.address));
-    c.assign_named_property_rooted(json, "address", text)?;
+    c.assign_named_property_rooted(json, quench_runtime::static_name!("address"), text)?;
     let port = c.number(f64::from(address.port));
-    c.assign_named_property_rooted(json, "port", port)?;
+    c.assign_named_property_rooted(json, quench_runtime::static_name!("port"), port)?;
     let family = c.string_rooted(address.family.option());
-    c.assign_named_property_rooted(json, "family", family)?;
+    c.assign_named_property_rooted(json, quench_runtime::static_name!("family"), family)?;
     let flowlabel = c.number(f64::from(address.flowlabel));
-    c.assign_named_property_rooted(json, "flowlabel", flowlabel)?;
+    c.assign_named_property_rooted(json, quench_runtime::static_name!("flowlabel"), flowlabel)?;
     Ok(json)
 }
 

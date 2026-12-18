@@ -42,7 +42,7 @@ impl Vm {
             Native::TypedArrayToStringTag,
             Value::NULL,
             Some(realm),
-            "get [Symbol.toStringTag]",
+            crate::vm::static_atoms::static_atom!("get [Symbol.toStringTag]"),
         )?;
         let tag_symbol = self
             .well_known_symbols

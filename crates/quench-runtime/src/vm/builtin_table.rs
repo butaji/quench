@@ -229,8 +229,8 @@ fn install_regexp(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError>
 fn install_typed_memory(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError> {
     vm.install_array_buffer()?;
     vm.install_typed_array(program)?;
-    vm.install_lazy_builtin_namespace(program, "DataView", Native::DataViewInitialize)?;
-    vm.install_lazy_builtin_namespace(program, "Atomics", Native::AtomicsInitialize)
+    vm.install_lazy_builtin_namespace(program, crate::vm::static_atoms::static_atom!("DataView"), Native::DataViewInitialize)?;
+    vm.install_lazy_builtin_namespace(program, crate::vm::static_atoms::static_atom!("Atomics"), Native::AtomicsInitialize)
 }
 
 fn install_collections(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError> {
@@ -239,11 +239,11 @@ fn install_collections(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsE
 }
 
 fn install_date(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError> {
-    vm.install_lazy_builtin_namespace(program, "Date", Native::DateInitialize)
+    vm.install_lazy_builtin_namespace(program, crate::vm::static_atoms::static_atom!("Date"), Native::DateInitialize)
 }
 
 fn install_json(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError> {
-    vm.install_lazy_builtin_namespace(program, "JSON", Native::JsonInitialize)
+    vm.install_lazy_builtin_namespace(program, crate::vm::static_atoms::static_atom!("JSON"), Native::JsonInitialize)
 }
 
 fn install_promise(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError> {

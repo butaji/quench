@@ -174,8 +174,8 @@ impl Heap {
             && super::small_strings::small_string_local(id).is_none()
         {
             // SAFETY: caller passes a live string Value.
-            if unsafe { self.string_records.get_live(id) }.is_parts() {
-                // SAFETY: `id` names a live parts string.
+            if unsafe { self.string_records.get_live(id) }.held_slot().is_some() {
+                // SAFETY: `id` names a live parts or pieces string.
                 unsafe { self.write_out_string(id) };
             }
             return id;
@@ -237,7 +237,7 @@ impl Heap {
 
     /// Inserts `record` in the string record space and charges it as `alloc_string_record` does.
     #[inline]
-    fn insert_string_record(&mut self, record: StringRecord) -> Value {
+    pub(super) fn insert_string_record(&mut self, record: StringRecord) -> Value {
         self.charge_materialized_text();
         let payload = record.payload_bytes();
         let weight = 1 + payload / payload_unit();

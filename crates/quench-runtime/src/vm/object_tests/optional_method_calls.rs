@@ -17,7 +17,7 @@ fn optional_method_call_field_cache_observes_callable_replacement() {
         released,
         &["1", "2"],
         |vm, program| {
-            let method = vm.intern_atom("method");
+            let method = crate::vm::static_atoms::static_atom!("method");
             assert!(
                 field_cache_entries(vm, program, method)
                     .iter()
@@ -30,7 +30,7 @@ fn optional_method_call_field_cache_observes_callable_replacement() {
 
 /// The specialized-VM checks of `optional_method_cache_observes_callable_replacement_without_shape_change`.
 fn assert_method_cache_populated(vm: &mut Vm) {
-    let method = vm.intern_atom("method");
+    let method = crate::vm::static_atoms::static_atom!("method");
     assert!(
         method_cache_entries(vm).into_iter().any(|entry| entry.atom == method && entry.target.is_some()),
         "specialized method site should populate its method cache"
@@ -102,10 +102,10 @@ fn assert_megamorphic_refill(vm: &mut Vm) {
         vm.method.megamorphic.borrow().is_empty(),
         "mutation should clear the megamorphic method cache"
     );
-    let third_atom = vm.intern_atom("third");
+    let third_atom = crate::vm::static_atoms::static_atom!("third");
     let third = vm.own_property(vm.realm.globals, third_atom).unwrap();
     let third_shape = vm.object_data(third).unwrap().shape();
-    let method_atom = vm.intern_atom("method");
+    let method_atom = crate::vm::static_atoms::static_atom!("method");
     let target = vm
         .call_target(vm.own_property(third, method_atom).unwrap())
         .unwrap();

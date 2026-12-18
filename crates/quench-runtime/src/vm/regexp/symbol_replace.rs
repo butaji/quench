@@ -236,14 +236,14 @@ impl Vm {
         let length = self.get_property(p, result, atom)?;
         let length = self.regexp_to_length_value(p, length)?;
         let matched = self.protocol_matched_text(p, result)?;
-        let atom = self.intern_atom("index");
+        let atom = crate::vm::static_atoms::static_atom!("index");
         let position = self.get_property(p, result, atom)?;
         let position = self.to_primitive(p, position, "number")?;
         let position =
             crate::integer_conversion::to_integer_or_infinity(self.to_number(p, position)?);
         let position = position.max(0.0).min(input_length as f64) as usize;
         let captures = self.protocol_captures(p, result, length)?;
-        let atom = self.intern_atom("groups");
+        let atom = crate::vm::static_atoms::static_atom!("groups");
         let groups = self.get_property(p, result, atom)?;
         Ok(ProtocolMatch {
             matched,
