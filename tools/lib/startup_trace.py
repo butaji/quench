@@ -15,7 +15,7 @@ ENTRY = {
     "<quench_wasm::Module>::lower_shared_module_for": "lower_wasm",
     "<quench_runtime::vm::Vm>::general_cursor": "general_cursor",
     "<quench_runtime::compile::Engine>::compile_source": "compile_source",
-    "<quench_runtime::vm::Vm>::install_program": "install_program",
+    "quench_program_prepared": "program_prepared",
     "<quench_runtime::vm::Vm>::run_main": "run_main",
     "quench_runtime_engine::dispatch_fast::lane_view_derivation::derive_lane_view": "derive_lane_view",
 }
@@ -61,6 +61,9 @@ class StartupTrace:
     def require_markers(self):
         if not self.seen:
             sys.exit("No startup symbols executed. Use a symbolized Quench binary.")
+        if "program_prepared" not in self.seen:
+            print("Warning: quench_program_prepared marker not observed; trace may not prepare a program.",
+                  file=sys.stderr)
 
     def write(self, pages, image):
         self.require_markers()

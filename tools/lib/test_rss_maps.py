@@ -5,6 +5,7 @@ from pathlib import Path
 import runpy
 import sys
 import unittest
+from contextlib import redirect_stderr
 from unittest.mock import patch
 
 TOOLS = Path(__file__).resolve().parents[1]
@@ -14,6 +15,32 @@ with patch.object(sys, "path", [str(TOOLS), *sys.path]):
     RSS = runpy.run_path(str(TOOLS / "rss-maps.py"))
 PAGE = RSS["PAGE"]
 
+
+
+class StartupMarkerTests(unittest.TestCase):
+    def test_program_prepared_marker_warns_when_absent_and_labels_when_seen(self):
+        trace = StartupTrace()
+        trace.symbol(0x1000, "main")
+        trace.instruction(0x1000, 0)
+        warning = io.StringIO()
+        output = io.StringIO()
+        with redirect_stderr(warning), patch("sys.stdout", output):
+            trace.write({}, {"r-xp": set()})
+        self.assertIn("quench_program_prepared", warning.getvalue())
+        self.assertTrue(output.getvalue().startswith("from_marker,next_marker"))
+        trace = StartupTrace()
+        trace.symbol(0x1000, "quench_program_prepared")
+        trace.instruction(0x1000, 0)
+        trace.require_markers()
+        self.assertEqual(trace.boundaries[1][0], "program_prepared")
+
+    def test_install_program_is_not_used_as_a_prepared_proxy(self):
+        trace = StartupTrace()
+        trace.symbol(0x1000, "<quench_runtime::vm::Vm>::install_program")
+        trace.instruction(0x1000, 0)
+        self.assertEqual(trace.seen, set())
+        with self.assertRaisesRegex(SystemExit, "No startup symbols executed"):
+            trace.require_markers()
 
 class FirstTouchTests(unittest.TestCase):
     def test_lifetime_charges_idle_pages_and_retires_last_use(self):

@@ -14,9 +14,10 @@ page in access order. The PC identifies the first instruction to access
 the page, not the cause of a native page fault. Stripped symbols, gaps
 and instructions outside the image are reported as ?. Requires GNU nm.
 --startup PROGRAM [ARGS...] uses those same runs to partition the trace
-at the first execution of each recognized Quench symbol. Counts include
-the opening instruction and exclude the next marker. Missing or inlined
-markers produce no boundary. Instructions include external libraries.
+at all recognized Quench symbols. The quench_program_prepared() marker
+identifies the ProgramPrepared boundary; if absent, a warning is emitted
+and other valid traces continue. Counts include the opening instruction
+and exclude the next marker. Instructions include external libraries.
 First pages count only the image, grouped by native exit permissions.
 --startup-footprint uses the same boundaries but tracks every access.
 Groups name the exact set of intervals sharing a byte, line or page.
