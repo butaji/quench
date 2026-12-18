@@ -100,14 +100,14 @@
 ; Hash part. A cell of 2*cap words; the slot of key i is words 2i (key) and 2i+1 (value).
 (define lua-hcap (fn (hc) (/ (cell-len hc) 2)))
 (define lua-bump (fn (a) (store! a 5 (+ (load a 5) 1))))
+; Store key at the probed slot p of its hash cell: a fresh slot takes the key (claim).
+(define lua-put-at (fn (a p key v)
+  (let ((hc (load a 2)) (i (probe-slot p)))
+    (do (lua-bump a)
+        (if (probe-found? p) () (do (lua-claim a i key) (store! hc (* 2 i) key)))
+        (store! hc (+ (* 2 i) 1) v)))))
 ; Store into a hash cell that has room (no growth check).
-(define lua-hput-raw (fn (a key v)
-  (let ((hc (load a 2)))
-    (let ((i (hash-find hc key)))
-      (do (lua-bump a)
-          (if (nil? (load hc (* 2 i))) (lua-claim a i key) ())
-          (store! hc (* 2 i) key)
-          (store! hc (+ (* 2 i) 1) v))))))
+(define lua-hput-raw (fn (a key v) (lua-put-at a (hash-find (load a 2) key) key v)))
 ; A fresh slot i takes key: the used count and the shape grow.
 (define lua-claim (fn (a i key)
   (do (store! a 3 (+ (load a 3) 1))
@@ -125,21 +125,30 @@
         (store! a 6 (list 'shape cap))
         (if (nil? old) () (lua-reinsert a old 0 (lua-hcap old)))
         ()))))
-; An existing key is overwritten in its slot: no growth check and no second probe.
+; Store under key of a hash part with a probe p (hash-find's packed word): an existing key is
+; overwritten in its slot, a nil value under an absent key stores nothing, and any other absent key
+; takes the probed slot (or a grown cell, which is probed again).
 (define lua-hset (fn (a key v)
   (let ((hc (load a 2)))
-    (if (nil? hc) (lua-hset-new a key v)
-      (let ((i (hash-find hc key)))
-        (if (eq (load hc (* 2 i)) key) (do (lua-bump a) (store! hc (+ (* 2 i) 1) v)) (lua-hset-new a key v)))))))
-(define lua-hset-new (fn (a key v)
-  (if (and (nil? v) (nil? (table-get a key))) () (lua-hinsert a key v))))
-; A new key takes a fresh slot (growing the cell first when it is full).
+    (if (nil? hc) (if (nil? v) () (lua-hinsert a key v))
+      (let ((p (hash-find hc key)))
+        (if (probe-found? p) (do (lua-bump a) (store! hc (+ (* 2 (probe-slot p)) 1) v))
+          (if (nil? v) () (lua-hinsert-at a key v p))))))))
+; Full when the used count (with the new key) passes 3/4 of the cell's capacity.
+(define lua-full? (fn (a)
+  (let ((hc (load a 2)))
+    (< (* 3 (lua-hcap hc)) (* 4 (+ (load a 3) 1))))))
+; A new key takes the probed slot p, or a grown cell's slot when the cell is full.
+(define lua-hinsert-at (fn (a key v p)
+  (if (lua-full? a) (lua-hinsert a key v) (lua-put-at a p key v))))
+; A new key takes a fresh slot (growing the cell first when it is full or absent).
 (define lua-hinsert (fn (a key v)
   (let ((hc (load a 2)))
-    (if (or (nil? hc) (< (* 3 (lua-hcap hc)) (* 4 (+ (load a 3) 1))))
-        (do (lua-hrehash a (if (nil? hc) 8 (* 2 (lua-hcap hc))))
-            (lua-hput-raw a key v))
-        (lua-hput-raw a key v)))))
+    (if (nil? hc)
+        (do (lua-hrehash a 8) (lua-hput-raw a key v))
+        (if (lua-full? a)
+            (do (lua-hrehash a (* 2 (lua-hcap hc))) (lua-hput-raw a key v))
+            (lua-hput-raw a key v))))))
 
 ; Array part.
 (define lua-copy (fn (src dst i n)
@@ -179,7 +188,13 @@
       (lua-rawset t k v))))
 
 (define lua-rawget (fn (t k) (table-get (item t 1) k)))
+; A store takes table-set's word: stored (true), declined (nil: the slow path), or the packed probe
+; of an absent hash key, which takes the slot there without probing again.
 (define lua-rawset (fn (t k v)
+  (let ((r (table-set (item t 1) k v)))
+    (if (int? r) (lua-hinsert-at (item t 1) (lua-key k) v r)
+      (if (nil? r) (lua-rawset-slow t k v) ())))))
+(define lua-rawset-slow (fn (t k v)
   (let ((a (item t 1)) (key (lua-key k)))
     (if (nil? key) (lua-raise "table index is nil")
       (if (and (int? key) (and (< 0 key) (< key (+ (load a 1) 1))))
@@ -211,7 +226,7 @@
   (let ((a (item t 1)) (key (lua-key k)))
     (if (and (int? key) (and (< 0 key) (< key (+ (load a 1) 1))))
         key
-        (+ (load a 1) (+ (hash-find (load a 2) key) 1))))))
+        (+ (load a 1) (+ (probe-slot (hash-find (load a 2) key)) 1))))))
 (define lua-next (fn (t k)
   (let ((r (lua-next-pos t (if (nil? k) 0 (lua-after t k)))))
     (if (nil? r) () (list (item r 1) (item r 2))))))
@@ -245,10 +260,12 @@
   (if (lua-function? h)
       (do (lua-call3 h t k v) ())
       (lua-setindex h k v))))
+; An assignment without __newindex is a raw store (lua-rawset, through table-set).
 (define lua-setindex (fn (t k v)
   (if (lua-table? t)
       (let ((h (lua-metafield t "__newindex")))
-        (if (nil? h) (lua-rawset t k v)
+        (if (nil? h)
+          (lua-rawset t k v)
           (if (nil? (lua-rawget t k)) (lua-newindex t k v h) (lua-rawset t k v))))
       (lua-raise "attempt to index a non-table value"))))
 ; Calls. A Lua function value is a closure: a fixed-parameter one, (fn (p1 ... pn) body), takes
@@ -370,10 +387,10 @@
 (define lua-fill-field (fn (sites s a name)
   (let ((hc (load a 2)))
     (if (nil? hc) ()
-      (let ((i (hash-find hc name)))
-        (if (eq (load hc (* 2 i)) name)
+      (let ((p (hash-find hc name)))
+        (if (probe-found? p)
           (do (store! sites (+ (* 58 s) 56) (load a 6))
-              (store! sites (+ (* 58 s) 57) i))
+              (store! sites (+ (* 58 s) 57) (probe-slot p)))
           ()))))))
 (define lua-index-site (fn (sites s o name)
   (if (lua-table? o)

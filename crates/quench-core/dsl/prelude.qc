@@ -68,12 +68,16 @@
 ; Each body means the same as its row; the partial evaluator unfolds it where the row's cell is
 ; fresh and the key static, so the loads fold as they would in the source.
 (define hash-spread 2654435)
+; A probe is one int: the slot times 2, plus 1 when the slot holds the key (see rows/table.rs).
+(define probe-slot (fn (p) (shr p 1)))
+(define probe-found? (fn (p) (eq (band p 1) 1)))
 (define hash-find-ref (fn (hc key)
   (let ((mask (- (/ (cell-len hc) 2) 1)))
     (hash-probe-ref hc key mask (band (* (term-id key) hash-spread) mask)))))
 (define hash-probe-ref (fn (hc key mask i)
   (let ((k (load hc (* 2 i))))
-    (if (or (nil? k) (eq k key)) i (hash-probe-ref hc key mask (band (+ i 1) mask))))))
+    (if (eq k key) (+ (* 2 i) 1)
+      (if (nil? k) (* 2 i) (hash-probe-ref hc key mask (band (+ i 1) mask)))))))
 (define normal-key (fn (k) (if (f64? k) (let ((i (int k))) (if (nil? i) k i)) k)))
 (define table-get-ref (fn (h key)
   (let ((k (normal-key key)))
@@ -82,4 +86,19 @@
         (table-hash-ref h k)))))
 (define table-hash-ref (fn (h k)
   (let ((hc (load h 2)))
-    (if (nil? hc) () (load hc (+ (* 2 (hash-find hc k)) 1))))))
+    (if (nil? hc) () (load hc (+ (* 2 (probe-slot (hash-find hc k))) 1))))))
+(define table-set-ref (fn (h key v)
+  (let ((k (normal-key key)))
+    (if (nil? k) ()
+      (if (and (int? k) (and (< 0 k) (< k (+ (load h 1) 1))))
+          (if (or (< k (load h 1)) (not (nil? v))) (do (store! (load h 0) (- k 1) v) true) ())
+          (table-hash-set-ref h k v))))))
+; A hash key: stored in its slot when present; when absent, the packed probe of the empty slot
+; (nil for a nil value, which stores nothing). The key n+1 is the caller's append.
+(define table-hash-set-ref (fn (h k v)
+  (let ((hc (load h 2)))
+    (if (or (nil? hc) (eq k (+ (load h 1) 1))) ()
+      (let ((p (hash-find hc k)))
+        (if (probe-found? p)
+            (do (store! hc (+ (* 2 (probe-slot p)) 1) v) (store! h 5 (+ (load h 5) 1)) true)
+            (if (nil? v) true p)))))))

@@ -329,6 +329,7 @@ pub static PRIMS: &[Prim] = &[
     shared!("term-id", Some(1), Pure, "int", rows::term_id),
     shared!("hash-find", Some(2), Read, "int", rows::hash_find),
     shared!("table-get", Some(2), Read, "any", rows::table_get),
+    shared!("table-set", Some(3), Write, "any", rows::table_set),
     shared!("global", Some(1), Read, "list", rows::global),
     shared!("run-input", Some(0), Read, "list", rows::run_input),
     shared!("try-prim", Some(2), Pure, "list", rows::try_prim),
@@ -378,7 +379,12 @@ pub fn reference_of(name: &str) -> Option<&'static str> {
     REFERENCES.iter().find(|(row, _)| *row == name).map(|&(_, reference)| reference)
 }
 
-const REFERENCES: &[(&str, &str)] = &[("hash-find", "hash-find-ref"), ("table-get", "table-get-ref")];
+const REFERENCES: &[(&str, &str)] = &[
+    ("hash-find", "hash-find-ref"),
+    ("table-get", "table-get-ref"),
+    ("table-set", "table-set-ref"),
+
+];
 
 /// The primitive named `s`.
 #[must_use]
