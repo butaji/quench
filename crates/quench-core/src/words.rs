@@ -3,7 +3,7 @@
 
 use crate::domain::{Domain, Outcome};
 use crate::kernel::Fault;
-use crate::rows::{as_i64, num};
+use crate::rows::{as_i64, exact_int, num};
 
 /// The byte string `v` is, or a type fault.
 fn bytes_of<D: Domain>(d: &D, v: D::Value) -> Result<&[u8], Fault<D::Value>> {
@@ -88,9 +88,10 @@ pub fn to_f64<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
 
 /// The integer a double spells exactly, or nil.
 pub fn to_int<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
-    let x = num(d, a[0])?;
-    let exact = x.fract() == 0.0 && x >= i64::MIN as f64 && x < i64::MAX as f64;
-    Ok(if exact { d.int(x as i64) } else { d.nil() })
+    Ok(match exact_int(num(d, a[0])?) {
+        Some(i) => d.int(i),
+        None => d.nil(),
+    })
 }
 
 fn unary<D: Domain>(d: &mut D, a: &[D::Value], f: fn(f64) -> f64) -> Outcome<D::Value> {
