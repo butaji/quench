@@ -18,6 +18,106 @@ LAUNCHER_C = r"""
 #include <unistd.h>
 #include <sys/ptrace.h>
 #include <sys/wait.h>
+#ifdef RSS_RELEASE_TRACE
+#include <linux/ptrace.h>
+#include <sys/syscall.h>
+#include <errno.h>
+struct rss_sample { long rss, hwm, anon, file, shmem; };
+struct syscall_desc { long nr; const char *name; int len_arg, advice_arg; };
+struct pending_syscall { const struct syscall_desc *call; long advice; unsigned long addr, len; };
+static const struct syscall_desc rss_calls[] = {
+    {SYS_madvise, "madvise", 1, 2}, {SYS_munmap, "munmap", 1, -1},
+    {SYS_mremap, "mremap", 2, -1}, {SYS_brk, "brk", -1, -1}
+};
+static struct rss_sample rss_sample(pid_t pid) {
+    struct rss_sample s = {-1, -1, -1, -1, -1};
+    char path[64], line[256];
+    snprintf(path, sizeof path, "/proc/%d/status", pid);
+    FILE *f = fopen(path, "r");
+    while (f && fgets(line, sizeof line, f)) {
+        if (!strncmp(line, "VmRSS:", 6)) sscanf(line + 6, "%ld", &s.rss);
+        else if (!strncmp(line, "VmHWM:", 6)) sscanf(line + 6, "%ld", &s.hwm);
+        else if (!strncmp(line, "RssAnon:", 8)) sscanf(line + 8, "%ld", &s.anon);
+        else if (!strncmp(line, "RssFile:", 8)) sscanf(line + 8, "%ld", &s.file);
+        else if (!strncmp(line, "RssShmem:", 9)) sscanf(line + 9, "%ld", &s.shmem);
+    }
+    if (f) fclose(f);
+    return s;
+}
+static const struct syscall_desc *rss_call(long nr) {
+    for (size_t i = 0; i < sizeof rss_calls / sizeof rss_calls[0]; i++)
+        if (rss_calls[i].nr == nr) return &rss_calls[i];
+    return NULL;
+}
+static int rss_row(pid_t pid, const char *event, const char *edge,
+                    unsigned long addr, unsigned long len, long advice) {
+    struct rss_sample s = rss_sample(pid);
+    if (s.rss < 0 || s.hwm < 0 || s.anon < 0 || s.file < 0 || s.shmem < 0) {
+        fprintf(stderr, "release-trace: incomplete /proc RSS sample for %d\n", pid);
+        return -1;
+    }
+    printf("%s,%s,0x%lx,%lu,%ld,%ld,%ld,%ld,%ld,%ld\n", event, edge,
+           addr, len, advice, s.rss, s.hwm, s.anon, s.file, s.shmem);
+    fflush(stdout);
+    return 0;
+}
+static int syscall_entry(pid_t pid, struct pending_syscall *p,
+                         const struct ptrace_syscall_info *i) {
+    const struct syscall_desc *d = rss_call(i->entry.nr);
+    p->call = d;
+    if (!d) return 0;
+    p->addr = i->entry.args[0]; p->len = 0; p->advice = -1;
+    if (d->len_arg >= 0) p->len = i->entry.args[d->len_arg];
+    if (d->advice_arg >= 0) p->advice = (long)i->entry.args[d->advice_arg];
+    return rss_row(pid, d->name, "entry", p->addr, p->len, p->advice);
+}
+static int syscall_exit(pid_t pid, struct pending_syscall *p) {
+    const struct syscall_desc *d = p->call;
+    if (!d) return 0;
+    p->call = NULL;
+    return rss_row(pid, d->name, "exit", p->addr, p->len, p->advice);
+}
+static int syscall_stop(pid_t pid, struct pending_syscall *p) {
+    struct ptrace_syscall_info i;
+    if (ptrace(PTRACE_GET_SYSCALL_INFO, pid, sizeof i, &i) < 0) {
+        perror("release-trace: PTRACE_GET_SYSCALL_INFO"); return -1;
+    }
+    if (i.op == PTRACE_SYSCALL_INFO_ENTRY) return syscall_entry(pid, p, &i);
+    if (i.op == PTRACE_SYSCALL_INFO_EXIT) return syscall_exit(pid, p);
+    return 0;
+}
+static int trace_syscalls(pid_t pid, int *status) {
+    struct pending_syscall p = {0};
+    int rc = 125;
+    if (ptrace(PTRACE_SETOPTIONS, pid, 0, PTRACE_O_TRACESYSGOOD | PTRACE_O_TRACEEXEC |
+               PTRACE_O_TRACEEXIT | PTRACE_O_EXITKILL) < 0) {
+        perror("release-trace: ptrace options");
+        kill(pid, SIGKILL); waitpid(pid, status, 0); return 125;
+    }
+    if (ptrace(PTRACE_SYSCALL, pid, 0, 0) < 0) {
+        perror("release-trace: ptrace syscall"); return 125;
+    }
+    while (waitpid(pid, status, 0) == pid) {
+        if (WIFEXITED(*status)) { rc = WEXITSTATUS(*status); break; }
+        if (WIFSIGNALED(*status)) { rc = 128 + WTERMSIG(*status); break; }
+        if (!WIFSTOPPED(*status)) continue;
+        int sig = WSTOPSIG(*status), deliver = sig;
+        unsigned event = (unsigned)*status >> 16;
+        if (sig == (SIGTRAP | 0x80)) {
+            if (syscall_stop(pid, &p)) kill(pid, SIGKILL);
+            deliver = 0;
+        } else if (sig == SIGTRAP && event == PTRACE_EVENT_EXIT) {
+            if (rss_row(pid, "exit", "event", 0, 0, -1)) kill(pid, SIGKILL);
+            deliver = 0;
+        } else if (sig == SIGTRAP && event == PTRACE_EVENT_EXEC) deliver = 0;
+        if (ptrace(PTRACE_SYSCALL, pid, 0, (void *)(long)deliver) < 0 && errno != ESRCH) {
+            perror("release-trace: ptrace syscall"); kill(pid, SIGKILL);
+        }
+    }
+    if (WIFSIGNALED(*status)) rc = 128 + WTERMSIG(*status);
+    return rc;
+}
+#endif
 static long peak_kb(pid_t pid) {
     char path[64], line[256]; long kb = -1;
     snprintf(path, sizeof path, "/proc/%d/status", pid);
@@ -38,15 +138,26 @@ static void copy_maps(pid_t pid) {
 }
 #endif
 int main(int argc, char **argv) {
+#ifdef RSS_RELEASE_TRACE
+    if (argc < 3) { fprintf(stderr, "usage: rss-run PEAK PROGRAM [ARGS...]\n"); return 2; }
+#endif
     pid_t pid = fork();
     if (pid == 0) {
-#ifdef RSS_MAPS
+#if defined(RSS_MAPS) || defined(RSS_RELEASE_TRACE)
         dup2(STDERR_FILENO, STDOUT_FILENO);
 #endif
         ptrace(PTRACE_TRACEME, 0, 0, 0); execvp(argv[2], argv + 2); _exit(127);
     }
     int status; long kb = -1;
-    waitpid(pid, &status, 0);  /* the stop at execve */
+    if (pid < 0) { perror("rss-run: fork"); return 125; }
+    if (waitpid(pid, &status, 0) != pid) { perror("rss-run: waitpid"); return 125; }
+#ifdef RSS_RELEASE_TRACE
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+    if (!WIFSTOPPED(status)) { fprintf(stderr, "release-trace: unexpected child state\n"); return 125; }
+    puts("event,edge,address,length,advice,VmRSS_KiB,VmHWM_KiB,RssAnon_KiB,RssFile_KiB,RssShmem_KiB");
+    return trace_syscalls(pid, &status);
+#else
     if (WIFSTOPPED(status)) {
         ptrace(PTRACE_SETOPTIONS, pid, 0, PTRACE_O_TRACEEXIT | PTRACE_O_EXITKILL);
         ptrace(PTRACE_CONT, pid, 0, 0);
@@ -65,6 +176,7 @@ int main(int argc, char **argv) {
     }
     FILE *f = fopen(argv[1], "w"); fprintf(f, "%ld\n", kb); fclose(f);
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+#endif
 }
 """
 _launcher = None

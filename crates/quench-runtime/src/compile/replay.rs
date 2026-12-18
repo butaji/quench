@@ -406,11 +406,5 @@ fn lazy_bodies_within(all: &[u32], start: u32, end: u32) -> StartSet {
 }
 
 #[cfg(test)]
-mod tests {
-    /// An entry costs a pointer plus its tag however large a record is: a released entry,
-    /// which most of a large program's are while it compiles, holds nothing else.
-    #[test]
-    fn function_entries_hold_records_out_of_line() {
-        assert_eq!(size_of::<super::FunctionEntry>(), 2 * size_of::<usize>());
-    }
-}
+#[path = "replay/tests.rs"]
+mod tests;
