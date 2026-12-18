@@ -324,3 +324,24 @@ fn an_initial_reader_needs_no_generation_storage() {
     assert!(!registry.live(frame));
     assert!(!registry.rests(LAYOUT));
 }
+
+#[test]
+fn active_spaces_tracks_enrollments_and_clears_on_space_reset() {
+    let mut registry = Dependencies::new();
+    assert_eq!(registry.active_spaces(), 0);
+    let _frame = registry.enroll(&[Stamp::at(LAYOUT, &registry)]);
+    assert_ne!(
+        registry.active_spaces() & Dependencies::space_bit(LAYOUT.space()),
+        0
+    );
+    assert_eq!(
+        registry.active_spaces() & Dependencies::space_bit(CALLEE.space()),
+        0
+    );
+    registry.clear_space_active(LAYOUT.space());
+    assert_eq!(
+        registry.active_spaces() & Dependencies::space_bit(LAYOUT.space()),
+        0
+    );
+}
+

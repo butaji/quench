@@ -274,14 +274,15 @@ fn args_of(spec: Specialization) -> Option<ArgFactBits> {
 }
 
 impl Vm {
-    /// Observes the argument kinds `seen` of the call at `pc` of `function`: the one minting point of a call site's
-    /// observation (`Specializations::observe`), widened over the calls it has made. A widened observation retires what
-    /// rests on the site's dependency, the compiled callers that keyed their plans by its kinds among them. Returns
-    /// whether it widened, so the caller retires the interpreter's own linked calls too.
-    pub fn observe_call_arguments(&mut self, function: u32, pc: u32, seen: ArgFactBits) -> bool {
-        let Some(instr) = instr_site(function, pc as usize) else {
-            return false;
-        };
+    /// Observes the argument kinds `seen` of the call at `pc` of `function`, returning `(widened, updated_bits)`
+    /// if published (`None` when out of PC bounds or stale).
+    pub fn observe_call_arguments_bits(
+        &mut self,
+        function: u32,
+        pc: u32,
+        seen: ArgFactBits,
+    ) -> Option<(bool, ArgFactBits)> {
+        let instr = instr_site(function, pc as usize)?;
         let site = Site::Instr(instr);
         let previous = self
             .specializations()
@@ -292,7 +293,7 @@ impl Vm {
             None => seen,
             Some(mut held) => {
                 if !rise(&mut held, seen, |_, _| true).moved() {
-                    return false;
+                    return Some((false, held));
                 }
                 held
             }
@@ -304,23 +305,33 @@ impl Vm {
         if previous.is_some() {
             self.retire_dependency(dependency);
         }
-        self.mint_call_observation(site, dependency, next);
-        previous.is_some()
+        self.mint_call_observation(site, dependency, next)
+            .then_some((previous.is_some(), next))
+    }
+
+    /// Observes the argument kinds `seen` of the call at `pc` of `function`: the one minting point of a call site's
+    /// observation (`Specializations::observe`), widened over the calls it has made. A widened observation retires what
+    /// rests on the site's dependency, the compiled callers that keyed their plans by its kinds among them. Returns
+    /// whether it widened, so the caller retires the interpreter's own linked calls too.
+    pub fn observe_call_arguments(&mut self, function: u32, pc: u32, seen: ArgFactBits) -> bool {
+        self.observe_call_arguments_bits(function, pc, seen)
+            .is_some_and(|(widened, _)| widened)
     }
 
     /// Mints the observation of the call site `site` as the argument kinds `next` under `dependency`, and publishes
     /// the fact it yields.
-    fn mint_call_observation(&mut self, site: Site, dependency: Dep, next: ArgFactBits) {
+    fn mint_call_observation(&mut self, site: Site, dependency: Dep, next: ArgFactBits) -> bool {
         let observed = self.specializations().borrow().observe(
             site,
             dependency,
             (SiteFact::Args(next), Observed::Args(next)),
         );
-        if let Some(observed) = observed {
-            self.specializations()
-                .borrow_mut()
-                .publish_fact(&observed.specialization());
-        }
+        let Some(observed) = observed else {
+            return false;
+        };
+        self.specializations()
+            .borrow_mut()
+            .publish_fact(&observed.specialization())
     }
 
     /// The one invalidation path. Retires what rests on `dependency` (`Specializations::retire`); a heap-wide fact
@@ -334,6 +345,10 @@ impl Vm {
             .specializations()
             .borrow_mut()
             .retire(&Change { dependency });
+        if dependency == META_HOOKS || dependency == PROTOTYPE_AFTER_NIL || dependency.spans_heap()
+        {
+            self.lane_stack.forget_call_args();
+        }
         if dependency.spans_heap() {
             self.clear_retired_caches();
             self.invalidate_method_caches();

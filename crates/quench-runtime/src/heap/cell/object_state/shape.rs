@@ -2,12 +2,22 @@
 
 use super::*;
 use crate::bitset::TypedBitSet;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+
+/// Inline unstable-shape bitset width: one 64-byte cache line (`INLINE_UNSTABLE_SHAPES` shapes).
+const INLINE_UNSTABLE_WORDS: usize = 8;
+const INLINE_UNSTABLE_SHAPES: u32 = (INLINE_UNSTABLE_WORDS as u32) * u64::BITS;
+const WORD_SHIFT: u32 = u64::BITS.trailing_zeros();
+const BIT_MASK: u32 = u64::BITS - 1;
 
 thread_local! {
-    /// Shapes for which a stored layout may be stale. A reset of one heap cannot
+    /// First `INLINE_UNSTABLE_SHAPES` shapes whose stored layout may be stale, lock-free via `Cell<u64>`.
+    static LAYOUT_UNSTABLE_INLINE: [Cell<u64>; INLINE_UNSTABLE_WORDS] =
+        const { [const { Cell::new(0) }; INLINE_UNSTABLE_WORDS] };
+    /// Shapes past `INLINE_UNSTABLE_SHAPES` whose stored layout may be stale. A reset of one heap cannot
     /// restore layout evidence for another heap sharing this thread.
-    static LAYOUT_UNSTABLE: RefCell<TypedBitSet<ShapeId>> = const { RefCell::new(TypedBitSet::EMPTY) };
+    static LAYOUT_UNSTABLE_OVERFLOW: RefCell<TypedBitSet<ShapeId>> =
+        const { RefCell::new(TypedBitSet::EMPTY) };
 }
 
 impl Object {
@@ -31,14 +41,31 @@ impl Object {
     /// Both shape departures and in-place changes invalidate a stored layout.
     /// Withdraw the fact before notifying readers, including any active frames.
     pub(crate) fn retire_shape_layout(shape: ShapeId) {
-        LAYOUT_UNSTABLE.with(|set| {
-            set.borrow_mut().insert_growing(shape);
-        });
-        crate::code_dependencies::retire(crate::code_dependencies::space::SHAPE, shape.raw());
+        let raw = shape.raw();
+        if raw < INLINE_UNSTABLE_SHAPES {
+            let word = (raw >> WORD_SHIFT) as usize;
+            let bit = 1u64 << (raw & BIT_MASK);
+            LAYOUT_UNSTABLE_INLINE.with(|words| {
+                let current = words[word].get();
+                if current & bit == 0 {
+                    words[word].set(current | bit);
+                }
+            });
+        } else {
+            retire_shape_layout_overflow(shape);
+        }
+        crate::code_dependencies::retire(crate::code_dependencies::space::SHAPE, raw);
     }
 
     pub(crate) fn layout_unstable(shape: ShapeId) -> bool {
-        LAYOUT_UNSTABLE.with(|set| set.borrow().contains(shape))
+        let raw = shape.raw();
+        if raw < INLINE_UNSTABLE_SHAPES {
+            let word = (raw >> WORD_SHIFT) as usize;
+            let bit = 1u64 << (raw & BIT_MASK);
+            LAYOUT_UNSTABLE_INLINE.with(|words| words[word].get() & bit != 0)
+        } else {
+            layout_unstable_overflow(shape)
+        }
     }
 
     /// Whether code holds this object's values as constants (`value_vec::CONSTANT_FORM`).
@@ -112,5 +139,19 @@ impl Object {
         self.note_prototype_layout_change(extras);
         self.note_global_layout_change(extras);
     }
-
 }
+
+#[cold]
+#[inline(never)]
+fn retire_shape_layout_overflow(shape: ShapeId) {
+    LAYOUT_UNSTABLE_OVERFLOW.with(|set| {
+        set.borrow_mut().insert_growing(shape);
+    });
+}
+
+#[cold]
+#[inline(never)]
+fn layout_unstable_overflow(shape: ShapeId) -> bool {
+    LAYOUT_UNSTABLE_OVERFLOW.with(|set| set.borrow().contains(shape))
+}
+
