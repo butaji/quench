@@ -399,11 +399,10 @@ fn family_inputs(
             let (common, tail) = selection.split(all);
             (files.prefix(common), tail)
         });
-        let sources = selection.project(family, tail);
-        inputs.insert(family, files.family(prefix, sources.iter().copied()));
+        inputs.insert(family, files.family(prefix, tail.project(family)));
     }
     let watched = discovered.into_values()
-        .flat_map(|(prefix, tail)| prefix.into_paths().into_iter().chain(tail))
+        .flat_map(|(prefix, tail)| prefix.into_paths().into_iter().chain(tail.into_paths()))
         .collect();
     watch(&watched);
     inputs
