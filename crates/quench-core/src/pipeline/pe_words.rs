@@ -54,7 +54,6 @@ pub fn specialize(m: &mut Machine, e: T, installs: T, library: T, clock: &Phases
     if keep {
         export_kept(m, &st.heap, clock);
     }
-    m.teardown.end((program, st));
     Ok(code)
 }
 
