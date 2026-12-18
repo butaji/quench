@@ -36,8 +36,9 @@ impl Vm {
             format!("{}:{}: ", fun.name, fun.line_before((*ci).pc))
         }
     }
-    /// A runtime error raised by the running Lua function.
-    pub(crate) fn error_at(&mut self, msg: &str) -> Value {
+    /// A runtime error raised by the running Lua function, or for a native, by its caller
+    /// (`where_at(1)`: natives push no frame).
+    pub fn error_at(&mut self, msg: &str) -> Value {
         let m = format!("{}{msg}", self.position(0));
         self.heap.str_value(m.as_bytes())
     }
