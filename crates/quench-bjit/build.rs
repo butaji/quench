@@ -102,7 +102,6 @@ use shard::*;
 use shard_compile::*;
 use shared::*;
 use std::{
-    collections::BTreeMap,
     env, fs,
     path::{Path, PathBuf},
     process::Command,

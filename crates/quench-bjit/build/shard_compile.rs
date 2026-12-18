@@ -122,17 +122,52 @@ fn worker_count() -> usize {
         })
 }
 
+type OrderKey = (bool, std::cmp::Reverse<usize>, usize);
+
+fn insert_order_key(order: &mut Vec<OrderKey>, index: usize, built: bool, weight: usize) {
+    let key = (built, std::cmp::Reverse(weight), index);
+    let at = order.binary_search(&key).unwrap_or_else(|at| at);
+    order.insert(at, key);
+}
+
 /// The order the shards compile in: indices into `jobs`, those without an object under their key
 /// first, and heaviest first within each group.
 fn compile_order(jobs: &[Shard]) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..jobs.len()).collect();
-    order.sort_by_cached_key(|&shard| {
-        (
-            jobs[shard].was_built(),
-            std::cmp::Reverse(jobs[shard].weight),
-        )
-    });
-    order
+    let mut order = Vec::with_capacity(jobs.len());
+    for (index, job) in jobs.iter().enumerate() {
+        insert_order_key(&mut order, index, job.was_built(), job.weight);
+    }
+    order.into_iter().map(|(_, _, index)| index).collect()
+}
+
+#[cfg(test)]
+mod compile_order_tests {
+    use super::insert_order_key;
+
+    fn order(keys: &[(bool, usize)]) -> Vec<usize> {
+        let mut ordered = Vec::with_capacity(keys.len());
+        for (index, &(built, weight)) in keys.iter().enumerate() {
+            insert_order_key(&mut ordered, index, built, weight);
+        }
+        ordered.into_iter().map(|(_, _, index)| index).collect()
+    }
+
+    #[test]
+    fn insertion_order_matches_cached_sort_for_all_three_job_keys() {
+        let choices = [(false, 0), (false, 1), (true, 0), (true, 1)];
+        for &a in &choices {
+            for &b in &choices {
+                for &c in &choices {
+                    let keys = [a, b, c];
+                    let mut expected: Vec<_> = (0..keys.len()).collect();
+                    expected.sort_by_cached_key(|&index| {
+                        (keys[index].0, std::cmp::Reverse(keys[index].1))
+                    });
+                    assert_eq!(order(&keys), expected, "keys: {keys:?}");
+                }
+            }
+        }
+    }
 }
 
 /// Panics, naming every row that failed its checks, when any shard's row failed one.
