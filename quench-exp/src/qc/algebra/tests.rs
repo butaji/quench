@@ -1,0 +1,127 @@
+//! The laws of the Block algebra as property tests over generated Blocks (gen.qc, a fixed seed),
+//! the hylomorphism's fusion, and fold specialized by mix.
+
+use super::*;
+use crate::qc::mix::{call, shown, vm_with_mix};
+
+const GEN: &str = include_str!("gen.qc");
+const LAWS: &str = include_str!("laws.qc");
+/// Cases per law, and the seed that names them.
+const CASES: i64 = 2000;
+const SEED: i64 = 20_261_218;
+
+fn law_vm() -> (Vm, Value) {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    load(&mut vm).unwrap();
+    load_source(&mut vm, GEN, "gen").unwrap();
+    load_source(&mut vm, LAWS, "laws").unwrap();
+    call(&mut vm, "rng-seed!", &[Value::int(SEED)]).unwrap();
+    (vm, qc)
+}
+
+/// QuenchCode source evaluated: its last form's value, shown.
+fn eval(vm: &mut Vm, src: &str) -> String {
+    let v = load_source(vm, src, "eval").unwrap_or_else(|e| panic!("{e}\n{src}"));
+    shown(vm, v)
+}
+
+fn law(vm: &mut Vm, name: &str) -> Value {
+    call(vm, name, &[Value::int(CASES)]).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+#[test]
+fn l1_cost_is_a_monoid_homomorphism() {
+    let (mut vm, _) = law_vm();
+    let r = law(&mut vm, "law-l1");
+    assert!(r.is_nil(), "{}", shown(&mut vm, r));
+}
+
+#[test]
+fn l2_the_printer_is_a_functor() {
+    let (mut vm, _) = law_vm();
+    let r = law(&mut vm, "law-l2");
+    assert!(r.is_nil(), "{}", shown(&mut vm, r));
+}
+
+#[test]
+fn l3_facts_are_sound() {
+    let (mut vm, _) = law_vm();
+    let r = law(&mut vm, "law-l3");
+    assert!(r.is_nil(), "{}", shown(&mut vm, r));
+}
+
+#[test]
+fn l4_facts_only_move_down() {
+    let (mut vm, _) = law_vm();
+    let r = law(&mut vm, "law-l4");
+    assert!(r.is_nil(), "{}", shown(&mut vm, r));
+}
+
+/// L5, Jones optimality, is `mix::tests::first_projection_of_qc_interp_is_the_program` (T1).
+#[test]
+fn l6_disjoint_blocks_commute() {
+    let (mut vm, _) = law_vm();
+    let r = law(&mut vm, "law-l6");
+    assert!(r.is_int(), "{}", shown(&mut vm, r));
+    eprintln!("L6: {} disjoint pairs of {CASES}", r.as_int());
+    assert!(r.as_int() > CASES / 4, "too few disjoint pairs: {}", r.as_int());
+}
+
+/// The hylomorphism folds the Block its coalgebra describes without building it: no table is
+/// allocated, where cata after ana builds every node.
+#[test]
+fn hylo_builds_no_intermediate_block() {
+    let (mut vm, _) = law_vm();
+    let fused = vm.get_global("hylo");
+    let (size, fib) = (vm.get_global("SIZE"), vm.get_global("FIB-SIZE"));
+    let seed = Value::int(16);
+    let before = vm.heap.tables.len();
+    let r = vm.call(fused, &[size, fib, seed, Value::NIL]).unwrap()[0];
+    assert_eq!(vm.heap.tables.len(), before, "hylo allocated");
+    let built = eval(&mut vm, "(cata SIZE (ana FIB 16) nil)");
+    assert_eq!(shown(&mut vm, r), built);
+    assert!(vm.heap.tables.len() > before, "ana builds the Block");
+    assert_eq!(eval(&mut vm, "(sexp (ana FIB 2))"), "(seq (prim Imm (r 1) (i 1)) (prim Imm (r 1) (i 0)))");
+}
+
+#[test]
+fn cost_reads_the_vm_prim_table() {
+    let (mut vm, _) = law_vm();
+    let arith = PRIMS.iter().find(|p| p.0 == "Arith").unwrap().1;
+    let imm = PRIMS.iter().find(|p| p.0 == "Imm").unwrap().1;
+    let r = eval(&mut vm, "(cata COST '(seq (prim Arith (r 1) (r 2) (r 3)) (prim Imm (r 1) (i 3))) nil)");
+    assert_eq!(r, (arith + imm).to_string());
+}
+/// P1 on the fold: mix specializes fold to a static algebra, the Block dynamic. The Trick on
+/// the constructor names makes each algebra operation a direct call, so the residual is the
+/// traversal for that domain with no algebra lookup left, and it computes what fold does.
+#[test]
+fn fold_specializes_to_its_algebra() {
+    let (mut vm, qc) = law_vm();
+    let src = ALGEBRA.concat();
+    let prog = crate::qc::mix::data(&mut vm, &src).unwrap();
+    for (alg, ops) in [("COST", ["cost-prim", "cost-add"]), ("PP", ["pp-leaf", "pp-cat"]), ("FOOTPRINT", ["fp-leaf", "fp-union"])] {
+        let entry = vm.string(b"cata");
+        let division = crate::qc::mix::list(&mut vm, &[Value::FALSE, Value::TRUE, Value::TRUE]);
+        let a = vm.get_global(alg);
+        let svals = crate::qc::mix::list(&mut vm, &[a]);
+        let prefix = vm.string(alg.as_bytes());
+        let residual = call(&mut vm, "mix", &[prog, entry, division, svals, prefix]).unwrap();
+        vm.registry.push(residual);
+        let text = crate::qc::mix::text(&mut vm, residual);
+        for op in ops {
+            assert!(text.contains(&format!("({op} ")), "{op} is a direct call\n{text}");
+        }
+        for lookup in ["(get %", "global-get", "\"seq-cat\"", "\"test\"", "(and "] {
+            assert!(!text.contains(lookup), "{lookup} left in the residual\n{text}");
+        }
+        let proto = crate::qc::mix::compile_data(&mut vm, qc, residual, alg).unwrap_or_else(|e| panic!("{e}\n{text}"));
+        let f = crate::qc::boot::run(&mut vm, proto).unwrap()[0];
+        vm.registry.push(f);
+        eval(&mut vm, "(define PROBE (gen-block 3 WHOLE-CALLS 0))");
+        let b = vm.get_global("PROBE");
+        let got = vm.call(f, &[b, Value::NIL]).unwrap()[0];
+        let want = eval(&mut vm, &format!("(cata {alg} PROBE nil)"));
+        assert_eq!(shown(&mut vm, got), want);
+    }
+}
