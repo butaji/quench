@@ -1,0 +1,10 @@
+a12.5z
+a-1-2.5-z
+1, 2.5
+2.5z
+	
+10203
+false	invalid value (table) at index 2 in table for 'concat'
+false	invalid value (nil) at index 3 in table for 'concat'
+false	invalid value (boolean) at index 1 in table for 'concat'
+false	bad argument #1 to 'concat' (table expected, got nil)

@@ -1,0 +1,13 @@
+ipairs	1	10
+ipairs	2	20
+a=1 b=2 c=3
+nil
+1	5
+false	invalid key to 'next'
+false	bad argument #1 to 'next' (table expected, got nil)
+__pairs	1	one
+true
+proxy	1	1
+proxy	2	4
+proxy	3	9
+false	bad argument #1 to 'ipairs' (value expected)
