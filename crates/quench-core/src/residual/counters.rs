@@ -26,8 +26,9 @@ const TOP_ROWS: usize = 15;
 const TOP_FUNCS: usize = 10;
 
 /// The instruction kinds, in report order.
-const KIND_NAMES: [&str; 13] = [
+const KIND_NAMES: [&str; 16] = [
     "mov", "bin", "heap", "row", "call", "call-value", "tail", "tail-value", "closure", "jump", "branch", "cmp-branch", "ret",
+    "enter", "leave", "abort",
 ];
 
 /// Whether counting is on (`QUENCH_TRACE=counters`), read once.
@@ -63,10 +64,28 @@ const fn kind(ins: Ins) -> usize {
         Ins::Tail { .. } => 6,
         Ins::TailValue { .. } => 7,
         Ins::Closure { .. } => 8,
-        Ins::Jump { .. } => 9,
-        Ins::Branch { .. } => 10,
-        Ins::CmpBranch { .. } => 11,
-        Ins::Ret { .. } => 12,
+        _ => flow_kind(ins),
+    }
+}
+
+const JUMP_KIND: usize = 9;
+const BRANCH_KIND: usize = 10;
+const CMP_BRANCH_KIND: usize = 11;
+const RET_KIND: usize = 12;
+const ENTER_KIND: usize = 13;
+const LEAVE_KIND: usize = 14;
+const ABORT_KIND: usize = 15;
+
+/// The kind index of a jump, a branch, a return or an escape.
+const fn flow_kind(ins: Ins) -> usize {
+    match ins {
+        Ins::Jump { .. } => JUMP_KIND,
+        Ins::Branch { .. } => BRANCH_KIND,
+        Ins::CmpBranch { .. } => CMP_BRANCH_KIND,
+        Ins::Ret { .. } => RET_KIND,
+        Ins::Enter { .. } => ENTER_KIND,
+        Ins::Leave => LEAVE_KIND,
+        _ => ABORT_KIND,
     }
 }
 

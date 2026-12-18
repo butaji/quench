@@ -22,7 +22,7 @@ pub use binary::{BinArgs, Operator, op};
 pub use codec::{decode, encode};
 pub use heap_ops::{Hot, heap1, heap2, heap3, heap_op};
 pub use emit::{Links, Lifts, compile};
-pub use run::{Frame, frame_up, run};
+pub use run::{Frame, Mark, frame_up, run};
 
 use crate::kernel::WordFn;
 use crate::repr::word::Boxed;
@@ -78,6 +78,14 @@ pub enum Ins {
     /// Jumps when the binary operation's result is false: a fused compare and branch.
     CmpBranch { op: Binary, row: u16, a: Opnd, b: Opnd, to: u32 },
     Ret { src: Opnd },
+    /// Opens a reset in this frame: a mark of the frame, whose value goes to `dst` and resumes at
+    /// `to` (the instruction after its `Leave`). The body runs in non-tail position.
+    Enter { to: u32, dst: Reg },
+    /// Closes the innermost mark of the frame (the body finished normally).
+    Leave,
+    /// An escape: the value goes to the innermost open mark of the run, its frames are discarded,
+    /// and the run resumes there. Without one, the run leaves with `Exit::Abort`.
+    Abort { src: Opnd },
 }
 
 /// An instruction fits two machine words with room to spare.
@@ -143,6 +151,7 @@ fn written(ins: &Ins) -> Option<Reg> {
     }
     match *ins {
         Ins::Mov { dst, .. }
+        | Ins::Enter { dst, .. }
         | Ins::Row { dst, .. }
         | Ins::Call { dst, .. }
         | Ins::Closure { dst, .. }
@@ -161,7 +170,7 @@ fn reads(ins: &Ins) -> [Option<Opnd>; 3] {
         return std::array::from_fn(|i| args.get(i).copied());
     }
     match *ins {
-        Ins::Mov { src: a, .. } | Ins::Ret { src: a } | Ins::Branch { c: a, .. } => [Some(a), None, None],
+        Ins::Mov { src: a, .. } | Ins::Ret { src: a } | Ins::Abort { src: a } | Ins::Branch { c: a, .. } => [Some(a), None, None],
         Ins::CmpBranch { a, b, .. } => [Some(a), Some(b), None],
         Ins::CallValue { callee: a, .. } | Ins::TailValue { callee: a, .. } => [Some(a), None, None],
         _ => [None, None, None],
@@ -172,7 +181,7 @@ fn reads(ins: &Ins) -> [Option<Opnd>; 3] {
 #[must_use]
 fn target(ins: &Ins) -> Option<u32> {
     match *ins {
-        Ins::Jump { to } | Ins::Branch { to, .. } | Ins::CmpBranch { to, .. } => Some(to),
+        Ins::Jump { to } | Ins::Branch { to, .. } | Ins::CmpBranch { to, .. } | Ins::Enter { to, .. } => Some(to),
         _ => None,
     }
 }

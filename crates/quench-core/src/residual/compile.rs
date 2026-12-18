@@ -383,7 +383,7 @@ fn label(store: &Store, body: T) -> String {
 
 /// Whether `t` uses the continuation `x`: not inside a quote, nor under a `shift` that binds `x`
 /// again (the partial evaluator's `pe-resumes?` reads it the same way).
-fn mentions(store: &Store, t: T, x: T) -> bool {
+pub(crate) fn mentions(store: &Store, t: T, x: T) -> bool {
     if t == x {
         return true;
     }
