@@ -16,6 +16,9 @@ use crate::qc_lower::lower_qc;
 /// Lowers `chunk` and evaluates it on `m`. `Ok` when the chunk completes; `Err` with the
 /// Lua-style message of an uncaught error. Output is left in `m.out`.
 pub fn run_chunk(m: &mut Machine, chunk: &Block, script: &str, args: &[String], clock: &Phases) -> Result<(), String> {
+    if crate::mix::requested() {
+        return crate::mix::run_mix(m, chunk, script, args, clock);
+    }
     let term = lower_term(m, chunk, script, args)?;
     if std::env::var_os("QUENCH_CORE_WORDS").is_some() {
         clock.mark("lower", m.store.live());
