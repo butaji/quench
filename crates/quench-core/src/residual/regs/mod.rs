@@ -20,7 +20,7 @@ mod tests;
 
 pub use binary::{BinArgs, Operator, op};
 pub use codec::{decode, encode};
-pub use heap_ops::{Hot, heap_op};
+pub use heap_ops::{Hot, heap1, heap2, heap3, heap_op};
 pub use emit::{Links, Lifts, compile};
 pub use run::{Frame, frame_up, run};
 

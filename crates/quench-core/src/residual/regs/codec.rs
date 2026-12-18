@@ -5,7 +5,7 @@
 //! Layout: the frame's slots, the constant base, the instructions (each `INS_WORDS` words: a tag and
 //! its fields), the argument operands, the constant sources (a kind and an id), the row names.
 
-use super::{BinArgs, Code, Ins, Konst, Opnd, Reg, heap_op};
+use super::{BinArgs, Code, Ins, Konst, Opnd, Reg, heap1, heap2, heap3};
 use crate::heap::Heap;
 use crate::kernel;
 use crate::repr::word::Boxed;
@@ -205,9 +205,9 @@ fn value_of(w: &[u32]) -> Option<Ins> {
     Some(match tag {
         T_MOV => Ins::Mov { dst: reg(a)?, src: reg(b)? },
         T_BIN => Ins::bin(binary_of_word(a)?, BinArgs { row: small(b)?, dst: reg(c)?, a: reg(d)?, b: reg(e)? }),
-        T_HEAP1 => heap_op(heap_row_of_word(a)?, reg(b)?, &[reg(c)?])?,
-        T_HEAP2 => heap_op(heap_row_of_word(a)?, reg(b)?, &[reg(c)?, reg(d)?])?,
-        T_HEAP3 => heap_op(heap_row_of_word(a)?, reg(b)?, &[reg(c)?, reg(d)?, reg(e)?])?,
+        T_HEAP1 => heap1(heap_row_of_word(a)?, reg(b)?, reg(c)?),
+        T_HEAP2 => heap2(heap_row_of_word(a)?, reg(b)?, reg(c)?, reg(d)?),
+        T_HEAP3 => heap3(heap_row_of_word(a)?, reg(b)?, reg(c)?, reg(d)?, reg(e)?),
         T_ROW => Ins::Row { row: small(a)?, at: b, n: small(c)?, dst: reg(d)? },
         T_CALL => Ins::Call { func: a, at: b, n: small(c)?, dst: reg(d)? },
         T_TAIL => Ins::Tail { func: a, at: b, n: small(c)? },

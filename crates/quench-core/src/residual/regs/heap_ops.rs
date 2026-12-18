@@ -163,32 +163,48 @@ impl HeapOp<UNARY> for FnArity {
     }
 }
 
-/// The heap instruction of row `row` on `ops` (of the row's arity): its own opcode when it is a hot
-/// row, else the generic opcode of its arity. `None` for an arity the row does not take.
+/// The instruction of a one-operand heap row: its own opcode when it is a hot row, else the generic.
+#[must_use]
+pub fn heap1(row: HeapRow, dst: Reg, a: Opnd) -> Ins {
+    let args = [a];
+    match row {
+        HeapRow::IsList => Ins::ListP(Hot { dst, args }),
+        HeapRow::IsInt => Ins::IntP(Hot { dst, args }),
+        HeapRow::IsFn => Ins::FnP(Hot { dst, args }),
+        HeapRow::Len => Ins::Len(Hot { dst, args }),
+        HeapRow::FnArity => Ins::FnArity(Hot { dst, args }),
+        _ => Ins::Heap1 { row, dst, args },
+    }
+}
+
+/// The instruction of a two-operand heap row (see `heap1`).
+#[must_use]
+pub fn heap2(row: HeapRow, dst: Reg, a: Opnd, b: Opnd) -> Ins {
+    let args = [a, b];
+    match row {
+        HeapRow::Load => Ins::Load(Hot { dst, args }),
+        HeapRow::Item => Ins::Item(Hot { dst, args }),
+        _ => Ins::Heap2 { row, dst, args },
+    }
+}
+
+/// The instruction of a three-operand heap row (see `heap1`).
+#[must_use]
+pub fn heap3(row: HeapRow, dst: Reg, a: Opnd, b: Opnd, c: Opnd) -> Ins {
+    let args = [a, b, c];
+    match row {
+        HeapRow::StoreCell => Ins::Store(Hot { dst, args }),
+        _ => Ins::Heap3 { row, dst, args },
+    }
+}
+
+/// The heap instruction of row `row` on `ops`, of the row's arity; `None` for any other arity.
 #[must_use]
 pub fn heap_op(row: HeapRow, dst: Reg, ops: &[Opnd]) -> Option<Ins> {
-    typed_op(row, dst, ops).or_else(|| generic_op(row, dst, ops))
-}
-
-fn typed_op(row: HeapRow, dst: Reg, ops: &[Opnd]) -> Option<Ins> {
-    Some(match (row, ops) {
-        (HeapRow::Load, &[a, b]) => Ins::Load(Hot { dst, args: [a, b] }),
-        (HeapRow::Item, &[a, b]) => Ins::Item(Hot { dst, args: [a, b] }),
-        (HeapRow::StoreCell, &[a, b, c]) => Ins::Store(Hot { dst, args: [a, b, c] }),
-        (HeapRow::IsList, &[a]) => Ins::ListP(Hot { dst, args: [a] }),
-        (HeapRow::IsInt, &[a]) => Ins::IntP(Hot { dst, args: [a] }),
-        (HeapRow::IsFn, &[a]) => Ins::FnP(Hot { dst, args: [a] }),
-        (HeapRow::Len, &[a]) => Ins::Len(Hot { dst, args: [a] }),
-        (HeapRow::FnArity, &[a]) => Ins::FnArity(Hot { dst, args: [a] }),
-        _ => return None,
-    })
-}
-
-fn generic_op(row: HeapRow, dst: Reg, ops: &[Opnd]) -> Option<Ins> {
     Some(match *ops {
-        [a] => Ins::Heap1 { row, dst, args: [a] },
-        [a, b] => Ins::Heap2 { row, dst, args: [a, b] },
-        [a, b, c] => Ins::Heap3 { row, dst, args: [a, b, c] },
+        [a] => heap1(row, dst, a),
+        [a, b] => heap2(row, dst, a, b),
+        [a, b, c] => heap3(row, dst, a, b, c),
         _ => return None,
     })
 }
@@ -196,6 +212,7 @@ fn generic_op(row: HeapRow, dst: Reg, ops: &[Opnd]) -> Option<Ins> {
 impl Ins {
     /// The row, destination and operands of a heap instruction.
     #[must_use]
+    #[inline]
     pub fn heap_call(&self) -> Option<(HeapRow, Reg, &[Opnd])> {
         match self {
             Ins::Heap1 { row, dst, args } => Some((*row, *dst, &args[..])),
@@ -205,6 +222,7 @@ impl Ins {
         }
     }
 
+    #[inline]
     fn typed_call(&self) -> Option<(HeapRow, Reg, &[Opnd])> {
         Some(match self {
             Ins::Load(h) => (HeapRow::Load, h.dst, &h.args[..]),
@@ -220,6 +238,7 @@ impl Ins {
     }
 
     /// The operands of a heap instruction, rewritten in place (`Code::in_range`'s rebasing).
+    #[inline]
     pub fn heap_args_mut(&mut self) -> Option<&mut [Opnd]> {
         match self {
             Ins::Heap1 { args, .. } => Some(&mut args[..]),
@@ -229,6 +248,7 @@ impl Ins {
         }
     }
 
+    #[inline]
     fn typed_args_mut(&mut self) -> Option<&mut [Opnd]> {
         Some(match self {
             Ins::Load(h) => &mut h.args[..],
