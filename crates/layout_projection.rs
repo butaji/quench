@@ -5,6 +5,8 @@
 //! OVERWRITE_SECTIONS script that lists the ranked input sections in rank order.
 #[path = "layout_elf.rs"]
 mod layout_elf;
+#[path = "layout_early.rs"]
+mod early;
 #[path = "layout_rank.rs"]
 mod rank;
 #[path = "quench-symbols/src/hex.rs"]
@@ -94,6 +96,34 @@ struct Input<'a> {
     start: u64,
     size: u64,
     name: &'a str,
+    early_owner: Option<LibcMember<'a>>,
+}
+
+/// A validated literal member of libc.a for an early read-only selector.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct LibcMember<'a>(&'a str);
+
+impl<'a> LibcMember<'a> {
+    fn from_columns(columns: &'a str) -> Option<Self> {
+        let owner = columns.split_ascii_whitespace().last()?;
+        let (archive, member) = owner.split_once('(')?;
+        let member = member.strip_suffix(')')?;
+        (archive.rsplit('/').next() == Some("libc.a") && literal_member(member))
+            .then_some(Self(member))
+    }
+
+    fn selector(self) -> String {
+        format!("*libc.a:{}(.rodata .rodata.*)", self.0)
+    }
+}
+
+fn literal_bytes(name: &str, allow_hyphen: bool) -> bool {
+    !name.is_empty()
+        && name.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric()
+                || matches!(byte, b'.' | b'_' | b'$')
+                || (allow_hyphen && byte == b'-')
+        })
 }
 
 /// The constant output sections whose input sections the projection orders.
@@ -128,7 +158,20 @@ fn project(map: &str, order: &str, elf_bytes: &[u8]) -> Result<String, String> {
     let code = code_ranks(&inputs, &symbols, &hot);
     let edges = references(&inputs, &elf.relocations()?, &symbols, &elf.sections);
     let ranks = constant_ranks(&inputs, &code, &edges);
-    Ok(script(&inputs, &ranks, &unique_names(&inputs), PhaseBounds::from_hot(&hot)))
+    let bounds = PhaseBounds::from_hot(&hot);
+    let has_early_anchor = elf.sections.iter().any(|section| section.name == ".gcc_except_table");
+    let early = if has_early_anchor {
+        early::early_owners(&inputs, &code, bounds)
+    } else {
+        String::new()
+    };
+    Ok(script(
+        &inputs,
+        &ranks,
+        &unique_names(&inputs),
+        bounds,
+        &early,
+    ))
 }
 
 /// The input sections of an LLD map. Linker-generated pools have no selector, and a TLS
@@ -150,7 +193,7 @@ fn map_row(line: &str) -> Option<Input<'_>> {
     let start = hex(fields.next()?)?;
     let _load_address = fields.next()?;
     let size = hex(fields.next()?)?;
-    Some(Input { start, size, name })
+    Some(Input { start, size, name, early_owner: LibcMember::from_columns(columns) })
 }
 
 /// The input whose range contains `address`, from inputs sorted by start.
@@ -175,8 +218,11 @@ fn unique_names<'a>(inputs: &[Input<'a>]) -> HashSet<&'a str> {
 
 /// A name a script can spell as a literal pattern: no glob or quoting characters.
 fn literal(name: &str) -> bool {
-    name.bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'$'))
+    literal_bytes(name, false)
+}
+
+fn literal_member(name: &str) -> bool {
+    literal_bytes(name, true)
 }
 
 const HEADER: &str = "OVERWRITE_SECTIONS {
@@ -254,6 +300,7 @@ fn script(
     ranks: &[Option<Rank>],
     unique: &HashSet<&str>,
     bounds: PhaseBounds,
+    early: &str,
 ) -> String {
     let mut ranked: Vec<usize> = (0..inputs.len())
         .filter(|&index| {
@@ -265,15 +312,32 @@ fn script(
         })
         .collect();
     ranked.sort_by_key(|&index| (ranks[index], inputs[index].start));
-    let mut out = String::from(HEADER);
+    let mut out = String::new();
+    let mut overwrite = String::from(HEADER);
+    if !early.is_empty() {
+        writeln!(out, "SECTIONS {{ .quench.early : {{ {early} }} }} INSERT BEFORE .gcc_except_table;").expect("write to string");
+        out.push_str("SECTIONS {\n");
+    }
     for region in Region::ALL {
         let (small, large) = partition_region(inputs, &ranked, region);
         let small_buckets = bucket_small(inputs, ranks, &small, bounds);
         let large_buckets = bucket_large(inputs, &large);
-        push_region(&mut out, region, &small_buckets, &large_buckets);
+        let target = if !early.is_empty() && region == Region::Constant {
+            &mut out
+        } else {
+            &mut overwrite
+        };
+        push_region(target, region, &small_buckets, &large_buckets);
     }
-    out.push_str("}\n");
-    out
+    if early.is_empty() {
+        overwrite.push_str("}\n");
+        overwrite
+    } else {
+        out.push_str("} INSERT AFTER .eh_frame;\n");
+        out.push_str(&overwrite);
+        out.push_str("}\n");
+        out
+    }
 }
 
 fn partition_region(inputs: &[Input], ranked: &[usize], region: Region) -> (Vec<usize>, Vec<usize>) {

@@ -105,3 +105,49 @@ nm -n app | awk '
     / cold_table$/ { cold = NR }
     END { exit !(first && second && big && cold && first < second && second < big && big < cold) }
 '
+
+# Startup-ranked libc archive members move their constants into an early output section;
+# later members remain in ordinary rodata. Keep this independent of any runtime features.
+mkdir -p early
+cat >early/startup.c <<'C'
+const char startup_constant[] = "startup-member-constant";
+int startup_fn(void) { return startup_constant[0]; }
+C
+cat >early/cold.c <<'C'
+const char cold_constant[] = "cold-member-constant";
+int cold_fn(void) { return cold_constant[0]; }
+C
+cat >early/main.c <<'C'
+int startup_fn(void);
+int cold_fn(void);
+const char except_anchor[] __attribute__((section(".gcc_except_table"))) = "anchor";
+void quench_pages_registered(void) {}
+void quench_run_text_end(void) {}
+int main(void) { return startup_fn() == 's' && cold_fn() == 'c' ? 0 : 1; }
+C
+"$REAL_CC" -c -O2 -ffunction-sections early/startup.c -o early/bootstrap.o
+"$REAL_CC" -c -O2 -ffunction-sections early/cold.c -o early/cold.o
+"$REAL_CC" -c -O2 -ffunction-sections -fdata-sections -funwind-tables early/main.c -o early/main.o
+ar rcs early/libc.a early/bootstrap.o early/cold.o
+printf 'startup_fn\nquench_pages_registered\nquench_run_text_end\ncold_fn\n' >early/order
+(
+    cd early
+    QUENCH_LAYOUT_PROJECTOR="$work/projector" "$driver" "${flags[@]}" main.o libc.a \
+        -Wl,--symbol-ordering-file=order -Wl,--quench-data-order -Wl,-Map=early.map
+    ./app
+    grep -Fq '.quench.early' early.map
+    grep -Fq '.gcc_except_table' early.map
+    grep -Fq '.eh_frame' early.map
+    objdump -h app | awk '
+        $2 == ".quench.early" { early = $1 }
+        $2 == ".gcc_except_table" { except = $1 }
+        END { exit !(early && except && early < except) }
+    '
+    grep -Fq 'libc.a(bootstrap.o):(.rodata' early.map
+    grep -Fq 'libc.a(cold.o):(.rodata' early.map
+    objdump -t app | awk '
+        $NF == "startup_constant" && $(NF-2) == ".quench.early" { startup = 1 }
+        $NF == "cold_constant" && $(NF-2) == ".rodata" { cold = 1 }
+        END { exit !(startup && cold) }
+    '
+)

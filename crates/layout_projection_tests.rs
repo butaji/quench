@@ -19,7 +19,7 @@ fn map_rows_keep_sized_selected_inputs() {
         names,
         [".text.hot", ".rodata..Lanon.1.0", ".data.rel.ro..Lanon.2.0", ".rodata.str1.1", ".rodata.str1.1"]
     );
-    assert_eq!(inputs[0], Input { start: 0x100, size: 0x20, name: ".text.hot" });
+    assert_eq!(inputs[0], Input { start: 0x100, size: 0x20, name: ".text.hot", early_owner: None });
 }
 
 #[test]
@@ -38,7 +38,7 @@ fn script_lists_unique_ranked_sections_and_keeps_the_catch_all() {
     ranks[index(".rodata..Lanon.1.0")] = Some(Rank { hot: 0, depth: 0 });
     ranks[index(".data.rel.ro..Lanon.2.0")] = Some(Rank { hot: 1, depth: 0 });
     ranks[index(".rodata.str1.1")] = Some(Rank { hot: 0, depth: 0 });
-    let out = script(&inputs, &ranks, &unique_names(&inputs), PhaseBounds::from_hot(&HashMap::new()));
+    let out = script(&inputs, &ranks, &unique_names(&inputs), PhaseBounds::from_hot(&HashMap::new()), "");
     assert!(out.starts_with("OVERWRITE_SECTIONS {\n.text : { *(.text .text.*) }"));
     assert!(out.contains(".data.rel.ro : { *(\n.data.rel.ro..Lanon.2.0\n) *(.data.rel.ro .data.rel.ro.*) }"));
     assert!(out.contains(".rodata : { *(\n.rodata..Lanon.1.0\n) *(.quench.bootstrap_constants_end) *(.rodata .rodata.*) }"));
@@ -48,11 +48,11 @@ fn script_lists_unique_ranked_sections_and_keeps_the_catch_all() {
 #[test]
 fn distinct_ranks_emit_separate_clauses() {
     let inputs = vec![
-        Input { start: 0x100, size: 16, name: ".rodata.second" },
-        Input { start: 0x200, size: 16, name: ".rodata.first" },
+        Input { start: 0x100, size: 16, name: ".rodata.second", early_owner: None },
+        Input { start: 0x200, size: 16, name: ".rodata.first", early_owner: None },
     ];
     let ranks = vec![Some(Rank { hot: 2, depth: 0 }), Some(Rank { hot: 0, depth: 0 })];
-    let out = script(&inputs, &ranks, &unique_names(&inputs), PhaseBounds::from_hot(&HashMap::new()));
+    let out = script(&inputs, &ranks, &unique_names(&inputs), PhaseBounds::from_hot(&HashMap::new()), "");
     let expected = "*(\n.rodata.first\n) *(\n.rodata.second\n) *(.quench.bootstrap_constants_end) *(.rodata .rodata.*)";
     assert!(out.contains(expected), "unexpected script:\n{out}");
 }
@@ -60,11 +60,11 @@ fn distinct_ranks_emit_separate_clauses() {
 #[test]
 fn large_sections_trail_small_sections_and_merged_constants() {
     let inputs = vec![
-        Input { start: 0x100, size: FAULT_AROUND_BYTES, name: ".rodata.big" },
-        Input { start: 0x20000, size: 32, name: ".rodata.small" },
+        Input { start: 0x100, size: FAULT_AROUND_BYTES, name: ".rodata.big", early_owner: None },
+        Input { start: 0x20000, size: 32, name: ".rodata.small", early_owner: None },
     ];
     let ranks = vec![Some(Rank { hot: 0, depth: 0 }), Some(Rank { hot: 5, depth: 0 })];
-    let out = script(&inputs, &ranks, &unique_names(&inputs), PhaseBounds::from_hot(&HashMap::new()));
+    let out = script(&inputs, &ranks, &unique_names(&inputs), PhaseBounds::from_hot(&HashMap::new()), "");
     let expected = format!("*(\n.rodata.small\n) {MERGED_CONSTANTS} *(.quench.bootstrap_constants_end) *(\n.rodata.big\n) *(.rodata .rodata.*)");
     assert!(out.contains(&expected), "unexpected script:\n{out}");
     assert_eq!(out.matches("*(.quench.bootstrap_constants_end)").count(), 1, "{out}");
@@ -77,9 +77,9 @@ fn budget_fixture<'a>(
     let mut inputs: Vec<Input<'a>> = names
         .iter()
         .enumerate()
-        .map(|(i, name)| Input { start: 0x1000 + i as u64 * 0x2000, size: 4096, name })
+        .map(|(i, name)| Input { start: 0x1000 + i as u64 * 0x2000, size: 4096, name, early_owner: None })
         .collect();
-    inputs.push(Input { start: 0x90000, size: 512, name: ".rodata.extra" });
+    inputs.push(Input { start: 0x90000, size: 512, name: ".rodata.extra", early_owner: None });
     let mut ranks: Vec<Option<Rank>> = (0..26).map(|i| Some(Rank { hot: hot["r0"], depth: i })).collect();
     for key in ["s0", "c0", "b0", "z0", "r1"] {
         ranks.push(Some(Rank { hot: hot[key], depth: 0 }));
@@ -89,11 +89,32 @@ fn budget_fixture<'a>(
 
 #[test]
 fn bootstrap_constant_marker_is_emitted_once_before_the_catch_all_without_large_inputs() {
-    let out = script(&[], &[], &HashSet::new(), PhaseBounds::from_hot(&HashMap::new()));
+    let out = script(&[], &[], &HashSet::new(), PhaseBounds::from_hot(&HashMap::new()), "");
     assert_eq!(out.matches("*(.quench.bootstrap_constants_end)").count(), 1, "{out}");
     let marker = out.find("*(.quench.bootstrap_constants_end)").unwrap();
     let catch_all = out.find("*(.rodata .rodata.*)").unwrap();
     assert!(marker < catch_all, "marker must be assigned before the catch-all:\n{out}");
+}
+
+#[test]
+fn selected_early_owner_moves_constants_before_the_remaining_rodata() {
+    let out = script(
+        &[],
+        &[],
+        &HashSet::new(),
+        PhaseBounds::from_hot(&HashMap::new()),
+        "*libc.a:startup.o(.rodata .rodata.*)",
+    );
+    let early = out.find("SECTIONS { .quench.early : {").unwrap();
+    let rodata = out.find("SECTIONS {\n.rodata : {").unwrap();
+    let overwrite = out.find("OVERWRITE_SECTIONS {").unwrap();
+    assert!(early < rodata && rodata < overwrite, "unexpected section order:\n{out}");
+    assert!(out.contains("*libc.a:startup.o(.rodata .rodata.*)"));
+    assert!(out.contains("} INSERT BEFORE .gcc_except_table;"));
+    assert!(out.contains("} INSERT AFTER .eh_frame;"));
+    assert!(out.contains(".text : { *(.text .text.*) }"));
+    assert!(out.contains(".data.rel.ro : {"));
+    assert_eq!(out.matches("*(.quench.bootstrap_constants_end)").count(), 1);
 }
 
 #[test]
@@ -103,7 +124,7 @@ fn phase_and_run_budgets_split_large_ranked_sets() {
     let names: Vec<String> = (0..30).map(|i| format!(".rodata.s{i}")).collect();
     let hot = hot_ranks(&order);
     let (inputs, ranks) = budget_fixture(&names, &hot);
-    let out = script(&inputs, &ranks, &unique_names(&inputs), bounds);
+    let out = script(&inputs, &ranks, &unique_names(&inputs), bounds, "");
     let (_, rodata) = out.split_once("\n.rodata :").unwrap();
     assert!(rodata.matches("*(").count() >= 15, "expected phase + run buckets:\n{out}");
     assert!(rodata.matches("*(").count() <= 38, "clause count exceeded bound:\n{out}");
