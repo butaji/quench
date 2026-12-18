@@ -257,6 +257,13 @@ impl Heap {
         self.arena.block(cell.cell_index()?, Kind::Cell)?.get(k).copied()
     }
 
+    /// `cell-len` on a cell word: the block's length, as an integer (see `item_hot`).
+    #[inline(always)]
+    pub fn cell_len_hot(&self, cell: Boxed) -> Option<Boxed> {
+        let n = self.arena.block(cell.cell_index()?, Kind::Cell)?.len();
+        Boxed::int_word(i64::try_from(n).ok()?)
+    }
+
     /// `store!` on a cell word and an in-range index (see `item_hot`).
     #[inline(always)]
     pub fn store_hot(&mut self, cell: Boxed, i: Boxed, v: Boxed) -> Option<()> {

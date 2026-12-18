@@ -85,7 +85,7 @@ fn exec<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, mark: usize
                 };
                 st.stack[base + usize::from(dst)] = v;
             }
-            Ins::Heap1 { .. } | Ins::Heap2 { .. } | Ins::Heap3 { .. } => heap_op(prog, st, base, ins)?,
+            Ins::Heap1 { .. } | Ins::Heap2 { .. } | Ins::Heap3 { .. } => heap_ins(st, base, ins)?,
             Ins::Row { .. } | Ins::Closure { .. } => alloc_op(prog, st, cur, ins)?,
             Ins::Call { func, at, n, dst } => descend(prog, st, cur, Callee::Func(func), at, n, dst)?,
             Ins::CallValue { callee, at, n, dst } => descend(prog, st, cur, Callee::Value(read(&st.stack, base, callee)), at, n, dst)?,
@@ -133,13 +133,6 @@ fn jump(prog: &Program, st: &mut State, cur: &mut Cursor, to: u32) {
         maybe_collect(prog, st);
     }
     cur.pc = to as usize;
-}
-
-/// A hot heap row's instruction, after the collection check that an allocating row needs.
-#[inline(always)]
-fn heap_op(prog: &Program, st: &mut State, base: usize, ins: Ins) -> Result<(), Flow> {
-    maybe_collect(prog, st);
-    heap_ins(st, base, ins)
 }
 
 /// A binary operation the inline path does not cover: the generic word rule, then the row itself.
