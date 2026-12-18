@@ -51,6 +51,9 @@ impl ArrayElements {
     #[cold]
     #[inline(never)]
     pub(super) fn detach(&mut self, arena: &mut ElementArena) {
+        if self.owner_count(arena) == 1 && self.leave_double_holes(arena) {
+            return;
+        }
         let fresh = self.widened(arena);
         self.replace_run(arena, fresh);
     }

@@ -401,7 +401,7 @@ fn affine_store<const STORE: u16>(
 ) {
     let Some(write) = LaneFields::<STORE>(i).decode() else { return };
     let mut frame = row_frame::<STORE, ACC_NONE, FLAG_SET>(cx, r, ip, i, view);
-    frame.rests_ordinary = rests_on_ordinary(i);
+    frame.ordinary = ordinary_site(i);
     let mut stage = read_stage(cx);
     let constant = |op: Operand| operand_value_in_lane(cx, r, op.0)?.as_int();
     // SAFETY: the active lane has exclusive access through the whole prefix.
@@ -428,7 +428,7 @@ fn repeat_store<const LOAD: u16, const STORE: u16>(
     let Some(load) = LaneFields::<LOAD>(load).decode() else { return };
     let Some(write) = LaneFields::<STORE>(store).decode() else { return };
     let mut frame = row_frame::<STORE, ACC_NONE, FLAG_SET>(cx, r, ip, store, view);
-    frame.rests_ordinary = rests_on_ordinary(store);
+    frame.ordinary = ordinary_site(store);
     let mut stage = read_stage(cx);
     if let Some(spent) = jump.repeat_store(&mut stage, &mut frame, [load, write], fuel) {
         // SAFETY: no calls or safepoints inside the proved prefix.

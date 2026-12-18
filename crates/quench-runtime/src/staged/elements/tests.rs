@@ -515,7 +515,7 @@ fn a_fill_stops_at_capacity_and_publishes_the_exact_counts() {
     let mut fill = |start, value| {
         let element = immediate(value)?;
         let range = FillRange::new(start, u32::MAX, std::num::NonZeroU32::MIN)?;
-        fill_prefix(&mut stage, 0, array.to_bits(), element, range).map(|prefix| prefix.count())
+        fill_prefix(&mut stage, (0, None), array.to_bits(), element, range).map(|prefix| prefix.count())
     };
     assert_eq!(fill(0, array), None);
     assert_eq!(fill(0, Value::DELETED), None);
@@ -544,7 +544,7 @@ fn a_strided_fill_projects_only_the_nonempty_stored_prefix() {
     let mut stage = Concrete::reading(&heap);
     let requested = FillRange::new(0, u32::MAX, stride).unwrap();
     let element = immediate(Value::TRUE).unwrap();
-    let done = fill_prefix(&mut stage, 0, array.to_bits(), element, requested).unwrap();
+    let done = fill_prefix(&mut stage, (0, None), array.to_bits(), element, requested).unwrap();
     assert_eq!((done.count(), done.last()), (2, 2));
     let elements = heap.array(array).unwrap().elements(&heap.extras_arena);
     assert_eq!(elements.len(&heap.element_arena), 3);

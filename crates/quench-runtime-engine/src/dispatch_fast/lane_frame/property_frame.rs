@@ -346,7 +346,13 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for L
     /// The row rests on the ordinary-elements proof its quickening took (`FLAG_ORDINARY`).
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn rests_on_ordinary(&self) -> bool {
-        self.rests_ordinary
+        self.ordinary.is_some()
+    }
+
+    /// The receiver shape the record's site proved hook-free (`ordinary_site`).
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    fn lookup_clear_shape(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
+        self.ordinary.map(u64::from)
     }
 
     /// The lane keeps no views: a read takes the element of any backing in place.

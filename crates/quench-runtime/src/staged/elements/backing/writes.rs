@@ -25,6 +25,47 @@ pub(crate) fn object_writable_header<S: ArenaStage>(
     unshared_header(stage, header, miss)
 }
 
+/// The header of the object record `record`'s indexed store where an element may be added in
+/// place: its extras name an element run owned by it alone, the extras hold no fact beside the
+/// shape (`ElementFacts`: no descriptor, sparse key, prototype role or observed values) and no rare
+/// part (value keys, indexed descriptors, an arguments map), and the object is extensible. Its
+/// prototype chain and hooks are the caller's (`clear_lookup`). Any other object leaves at `miss`.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(crate) fn object_fillable_header<S: ArenaStage>(
+    stage: &mut S,
+    record: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
+    let meta = crate::staged::object::header_u32(
+        stage,
+        Region::ShapeWord.mutable(),
+        record,
+        OBJECT.meta_offset,
+    );
+    let barred = stage.and_imm(meta, u64::from(OBJECT.integrity_mask));
+    let extensible = stage.eq_imm(barred, 0u32);
+    stage.guard(extensible, miss)?;
+    let extras = extras_of_record(stage, record, miss)?;
+    let facts = stage.load_u8(
+        Region::Payload.mutable(),
+        extras,
+        OBJECT.extras_element_facts_offset as i32,
+    );
+    let plain = stage.eq_imm(facts, 0u32);
+    stage.guard(plain, miss)?;
+    let rare = stage.load_u32(
+        Region::Payload.mutable(),
+        extras,
+        OBJECT.extras_rare_offset as i32,
+    );
+    let common = stage.eq_imm(rare, 0u32);
+    stage.guard(common, miss)?;
+    let run = extras_run(stage, extras);
+    let header = element_run(stage, run);
+    unshared_header(stage, header, miss)
+}
+
 /// The header of the element run `header` proved owned by its array alone (`owners` is one).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 fn unshared_header<S: Stage>(stage: &mut S, header: S::Word, miss: S::Miss) -> Option<S::Word> {
@@ -85,6 +126,17 @@ pub(crate) fn resizable_backing<S: ArenaStage>(
         values: backing.values,
         length: backing.length,
     })
+}
+
+impl<W: Copy> Backing<W, Resizable> {
+    /// The backing whose header is `header`, once its owner's proofs made it fillable
+    /// (`write::fillable_backing`): owned alone, extensible, plain. Past those proofs nothing reads
+    /// the record of a resizable backing, so the header stands in for it, as both families
+    /// (an array record, an object's extras) name their run by it alike.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(in super::super) fn fillable(header: W, values: W, length: W) -> Self {
+        Backing { permission: std::marker::PhantomData, record: header, header, values, length }
+    }
 }
 
 /// The private backing constructor already proved a plain payload. Ownership
