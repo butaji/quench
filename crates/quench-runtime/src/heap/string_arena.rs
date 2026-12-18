@@ -84,6 +84,14 @@ impl StringArenas {
         String::from_utf8_lossy(&self.text(t).to_utf8()).into_owned()
     }
 
+    /// The bytes of a flat ASCII text (`KIND_ASCII`), borrowed from its arena: the run an equality reads in
+    /// the row, with no dispatch on the kind its caller already read.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(crate) fn ascii_run(&self, t: StringText) -> &[u8] {
+        debug_assert_eq!(t.kind, KIND_ASCII);
+        narrow_run(&self.latin1, t)
+    }
+
     /// The units of a flat text, borrowed from its arena. A rope has none of its own: flatten it
     /// (`flatten`) before reading it. Reading a rope is a caller error (debug-asserted); in
     /// release it answers no units.
@@ -160,6 +168,7 @@ impl StringArenas {
 }
 
 /// The bytes of a flat run of `t` in `arena`; empty for an empty run.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn narrow_run(arena: &SideArena<u8>, t: StringText) -> &[u8] {
     match ArenaId::from_raw(t.run) {
         Some(id) => arena.run(id, t.len),

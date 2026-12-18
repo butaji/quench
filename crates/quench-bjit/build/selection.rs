@@ -277,10 +277,23 @@ fn every_projection_keeps_unknown_dependencies() {
     }
 }
 
+#[cfg(test)]
+fn check_bindings(families: &[(Family, &[PathBuf])]) {
+    let selection = Selection::new(&mut Sources::new());
+    let all = families.iter().flat_map(|(_, files)| files.iter().cloned()).collect();
+    let (common, tail) = selection.split(all);
+    assert!(common.is_empty());
+    for &(family, files) in families {
+        assert_eq!(selection.project(family, &tail), files.iter().collect());
+    }
+    let mixed = families.iter().map(|&(family, _)| family).reduce(Family::join).unwrap();
+    assert_eq!(selection.project(mixed, &tail), tail.iter().collect());
+    assert!(selection.project(Family::Call, &tail).is_empty());
+}
+
 #[test]
 fn stencil_bindings_follow_their_family() {
-    use super::library::ADD;
-    let selection = Selection::new(&mut Sources::new());
+    use super::library::{ADD, FIELD_ROW, STAGED_FIRST};
     let root = manifest_dir().join(SOURCE);
     let rows = bindings(&root);
     let heap = [
@@ -290,31 +303,31 @@ fn stencil_bindings_follow_their_family() {
     ];
     let numeric = [root.with_file_name("numeric/arith.rs")];
     let staged = [rows.join("values.rs"), root.with_file_name("staged_rows.rs")];
-    let elements = [
-        rows.join("elements.rs"),
-        root.with_file_name("places_view.rs"), root.with_file_name("places_heap.rs"),
-    ];
-    let with = |file: &str| [elements.as_slice(), &[root.with_file_name(file)]].concat();
-    let reads = with("element_rows.rs");
-    let stores = with("element_store_rows.rs");
+    check_bindings(&[
+        (Family::number(ADD), &numeric),
+        (Family::heap(FIELD_ROW), &heap),
+        (Family::heap(STAGED_FIRST), &staged),
+    ]);
+}
+
+#[test]
+fn indexed_bindings_share_places_but_only_select_their_own_step() {
+    use super::library::{ADD, APPEND_ROW, TYPED_INDEX_ROW, TYPED_STORE_ROW};
+    let root = manifest_dir().join(SOURCE);
+    let rows = bindings(&root);
+    let places = ["places_view.rs", "places_heap.rs"].map(|file| root.with_file_name(file));
+    let with = |file: &str| [places.as_slice(), &[root.with_file_name(file)]].concat();
+    let mut reads = with("element_rows.rs");
+    reads.push(rows.join("element_read.rs"));
+    let mut stores = with("element_store_rows.rs");
+    stores.push(rows.join("element_write.rs"));
     let arrays = with("array_rows.rs");
-    let families = [
-        (Family::number(ADD), numeric.as_slice()),
-        (Family::heap(super::library::FIELD_ROW), heap.as_slice()),
-        (Family::heap(super::library::STAGED_FIRST), staged.as_slice()),
-        (Family::heap(super::library::TYPED_INDEX_ROW), reads.as_slice()),
-        (Family::heap(super::library::TYPED_STORE_ROW), stores.as_slice()),
-        (Family::heap(super::library::APPEND_ROW), arrays.as_slice()),
-    ];
-    let all = families.iter().flat_map(|(_, files)| files.iter().cloned()).collect();
-    let (common, tail) = selection.split(all);
-    assert!(common.is_empty());
-    for (family, files) in families {
-        assert_eq!(selection.project(family, &tail), files.iter().collect());
-    }
-    let mixed = families.into_iter().map(|(family, _)| family).reduce(Family::join).unwrap();
-    assert_eq!(selection.project(mixed, &tail), tail.iter().collect());
-    assert!(selection.project(Family::Call, &tail).is_empty());
+    check_bindings(&[
+        (Family::number(ADD), &[]),
+        (Family::heap(TYPED_INDEX_ROW), &reads),
+        (Family::heap(TYPED_STORE_ROW), &stores),
+        (Family::heap(APPEND_ROW), &arrays),
+    ]);
 }
 
 #[test]

@@ -55,6 +55,11 @@ impl Vm {
         left: Value,
         right: Value,
     ) -> Option<bool> {
+        // Two strings first, under every language's equality: their texts decide it, and they are most of
+        // what the rows leave here (a key, a character).
+        if let Some(holds) = self.string_equality(operator, left, right) {
+            return Some(holds);
+        }
         relation_probes(operator)
             .iter()
             .find_map(|probe| self.relation_probe(*probe, operator, left, right))
@@ -77,8 +82,6 @@ impl Vm {
             }
             // In line: the lane leaves here every value-equality pair its words did not decide.
             RelationProbe::ValueEqual => self.value_equal_without_guest(operator, left, right),
-            // In line: Lua's `==` of two strings (a key, a character) is most of what reaches the probes.
-            RelationProbe::StringEqual => self.string_equality(operator, left, right),
             _ => self.relation_probe_unnumbered(probe, operator, left, right),
         }
     }
@@ -122,7 +125,6 @@ impl Vm {
             | RelationProbe::LooseUnconverted
             | RelationProbe::StrictEqual
             | RelationProbe::ValueEqual
-            | RelationProbe::StringEqual
             | RelationProbe::Identity => None,
         }
     }

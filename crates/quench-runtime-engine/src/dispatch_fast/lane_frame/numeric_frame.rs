@@ -29,7 +29,8 @@ macro_rules! lane_arith_frame {
                 };
                 let [left, right] = self.binary_operands(stage, binary)?;
                 decisions
-                    .decide(binary.operator, left, right)
+                    .strings(binary.operator, left, right)
+                    .or_else(|| decisions.decide(binary.operator, left, right))
                     .map(|holds| (Value::boolean(holds).to_bits(), Boxing::Value))
             }
 

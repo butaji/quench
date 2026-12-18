@@ -99,6 +99,22 @@ pub const fn equality_operator(op: u32) -> Option<(bool, bool)> {
     }
 }
 
+/// Whether `op` is an equality of any language (`==`, `===`, the value `==`), and whether negated: two
+/// strings convert nothing and have no hook, so their texts decide each of them. `None` for any other.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub const fn string_equality_negation(op: u32) -> Option<bool> {
+    if op == BINARY_OP_VALUE_EQUAL {
+        return Some(false);
+    }
+    if op == BINARY_OP_VALUE_NOT_EQUAL {
+        return Some(true);
+    }
+    match equality_operator(op) {
+        Some((_, negated)) => Some(negated),
+        None => None,
+    }
+}
+
 /// The equality operator code of `(strict, negated)` (`equality_operator`'s inverse).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn equality_binary_operator(strict: bool, negated: bool) -> u32 {
