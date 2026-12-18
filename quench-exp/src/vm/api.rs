@@ -208,7 +208,7 @@ impl Vm {
     /// reads as called from Rust (`enter_rust_frame`).
     pub fn call_at(&mut self, func: usize, nargs: usize) -> Result<usize, Value> {
         let caller = self.ci;
-        self.enter_rust_frame()?;
+        self.enter_rust_frame();
         let n = self.call_slot(self.slot(func), nargs);
         self.ci = caller;
         n

@@ -14,7 +14,9 @@ pub struct Fun {
     pub protos: Box<[*const Fun]>,
     pub upvals: Box<[UpvalDesc]>,
     pub params: usize,
-    pub vararg: bool,
+    /// The most arguments a call passes with the frame in place: its parameter count when it takes
+    /// variable arguments (more move the frame, `lay_frame`), else any number.
+    pub fixed: usize,
     pub regs: usize,
     pub lines: Vec<u32>,
     /// The operand descriptions, in pc order (`describe`).
@@ -37,7 +39,7 @@ impl Fun {
             protos,
             upvals: p.upvals.into_boxed_slice(),
             params: usize::from(p.params),
-            vararg: p.vararg,
+            fixed: if p.vararg { usize::from(p.params) } else { usize::MAX },
             regs: usize::from(p.regs),
             lines: p.lines,
             notes: p.notes.into_boxed_slice(),
@@ -61,6 +63,9 @@ impl Fun {
     fn at_before(&self, pc: *const u64) -> Option<usize> {
         let at = (pc as usize).wrapping_sub(self.code.as_ptr() as usize) / size_of::<u64>();
         self.starts.partition_point(|&s| (s as usize) < at).checked_sub(1)
+    }
+    pub fn vararg(&self) -> bool {
+        self.fixed != usize::MAX
     }
     pub fn entry(&self) -> *const u64 {
         self.code.as_ptr()
