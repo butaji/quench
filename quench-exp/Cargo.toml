@@ -14,6 +14,11 @@ path = "src/lib.rs"
 
 [dependencies]
 qc-macro = { path = "qc-macro" }
+# Dev only: the Cranelift printer of the op Blocks (`qx run --clif`). Never in the release binary.
+dev-clif = { path = "dev-clif", optional = true }
+
+[features]
+clif = ["dep:dev-clif"]
 
 [[bin]]
 name = "quench-exp"

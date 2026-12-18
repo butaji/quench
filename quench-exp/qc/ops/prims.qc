@@ -8,6 +8,7 @@
 ;   val      DST = f(...)                      a value; nested, an expression
 ;   act      f(...)                            an effect that needs no resume point
 ;   opt      guard: Some(v) => DST = v, then   None => else
+;   refine   an opt guard over an option a temporary already holds
 ;   test     guard: true => then               false => else
 ;   try      DST = f(...)?                     may raise or reenter: the resume point is saved first
 ;   try-act  f(...)?                           as try, without a value
@@ -25,7 +26,7 @@
 (defprim raw-eq val raw_eq 12)
 (defprim order opt prim::order 11)
 (defprim non-nil opt prim::non_nil 2)
-(defprim some opt prim::some 1)
+(defprim some refine prim::some 1)
 
 ; Control.
 (defprim differs test prim::differs 2)

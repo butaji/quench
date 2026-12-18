@@ -23,8 +23,45 @@ fn run(vm: &mut Vm, args: &[String]) -> Result<(), String> {
     vm.call(f, &[]).map(drop).map_err(|e| shown(vm, e))
 }
 
+/// `run [--clif] script.lua args...`: `--clif` first compiles the op Blocks in `qc/ops/*.qc` with
+/// Cranelift, in memory, and runs on those handlers (dev builds with the `clif` feature).
+#[cfg(feature = "clif")]
+fn dev_run(mut args: Vec<String>) -> Vec<String> {
+    if args.first().map(String::as_str) != Some("run") {
+        return args;
+    }
+    args.remove(0);
+    if args.first().map(String::as_str) == Some("--clif") {
+        args.remove(0);
+        if let Err(e) = clif_install() {
+            eprintln!("quench-exp: --clif: {e}");
+            std::process::exit(FAILURE);
+        }
+    }
+    args
+}
+
+/// The Blocks on disk (`QX_OPS` names the directory) compiled and installed; the time on stderr
+/// when `QX_TIMING` is set.
+#[cfg(feature = "clif")]
+fn clif_install() -> Result<(), String> {
+    let dir = std::env::var("QX_OPS").unwrap_or_else(|_| "qc/ops".into());
+    let start = std::time::Instant::now();
+    let mut paths: Vec<_> = std::fs::read_dir(&dir).map_err(|e| format!("{dir}: {e}"))?.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "qc")).collect();
+    paths.sort();
+    let sources = paths.iter().map(|p| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))).collect::<Result<Vec<_>, _>>()?;
+    let report = ql::vm::clif::install(&sources)?;
+    if std::env::var_os("QX_TIMING").is_some() {
+        eprintln!("clif: {} ops compiled in {:.1} ms, {} left to the release handlers", report.compiled.len(), start.elapsed().as_secs_f64() * 1e3, report.skipped.len());
+        report.skipped.iter().for_each(|(op, why)| eprintln!("  {op}: {why}"));
+    }
+    Ok(())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(feature = "clif")]
+    let args = dev_run(args);
     let mut vm = Vm::new();
     let r = run(&mut vm, &args);
     vm.flush();

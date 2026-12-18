@@ -1,0 +1,13 @@
+[package]
+name = "dev-clif"
+version = "0.1.0"
+edition = "2024"
+description = "Dev-time printer of the QuenchCode op Blocks (qc/ops/*.qc) as Cranelift IR, JIT-compiled in memory. Never part of the release binary."
+license = "MIT"
+
+[dependencies]
+cranelift-codegen = "0.137"
+cranelift-frontend = "0.137"
+cranelift-jit = "0.137"
+cranelift-module = "0.137"
+cranelift-native = "0.137"

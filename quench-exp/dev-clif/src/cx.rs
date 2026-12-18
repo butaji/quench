@@ -1,0 +1,182 @@
+//! One handler being printed: the Cranelift function under construction and the leaves of a Block
+//! (registers, constants, immediates, cell fields, temporaries) as values of it.
+
+use std::collections::HashMap;
+
+use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, StackSlot, Value, types};
+use cranelift_frontend::{FunctionBuilder, Variable};
+use cranelift_jit::JITModule;
+use cranelift_module::FuncId;
+
+use crate::form::Cold;
+
+use crate::host::Host;
+use crate::model::Program;
+use crate::tree::Tree;
+use crate::value::{PAYLOAD_BITS, PAYLOAD_MASK, TAG_INT};
+use crate::{R, int, list, sym};
+
+/// Bytes of a cell word and of a register: one machine word.
+pub const WORD: i64 = 8;
+/// The bytes of a primitive's coded result slot: two payload words.
+pub const SLOT_BYTES: u32 = 16;
+/// Where the second payload word sits in the slot.
+pub const SLOT_W1: i32 = 8;
+/// Shift from a register index to its byte offset.
+const WORD_SHIFT: i64 = 3;
+
+/// Cell words, registers and the stack slot are aligned and always mapped.
+fn mem_flags() -> MemFlagsData {
+    MemFlagsData::trusted()
+}
+
+/// A temporary: the result code and the two payload words of the call that bound it.
+#[derive(Clone, Copy)]
+pub struct Temp {
+    pub code: Variable,
+    pub w0: Variable,
+    pub w1: Variable,
+}
+
+pub struct Cx<'a, 'b> {
+    pub b: FunctionBuilder<'b>,
+    pub host: &'a Host,
+    pub prog: &'a Program,
+    pub op: &'a str,
+    /// The cell: words, where its constant sits.
+    pub words: usize,
+    pub konst_at: usize,
+    pub vm: Value,
+    pub pc: Value,
+    pub base: Value,
+    pub slot: StackSlot,
+    pub temps: HashMap<i64, Temp>,
+    /// The guards proved on the path being printed (a fact is checked once).
+    pub proved: Vec<Tree>,
+    pub module: &'a mut JITModule,
+    /// The cold handlers this one named, and the functions declared for the op so far.
+    pub colds: Vec<Cold>,
+    pub declared: &'a mut Vec<(String, FuncId)>,
+    pub sigs: HashMap<usize, ir::SigRef>,
+    pub gate_sig: ir::SigRef,
+}
+
+impl<'a, 'b> Cx<'a, 'b> {
+    pub fn iconst(&mut self, n: i64) -> Value {
+        self.b.ins().iconst(types::I64, n)
+    }
+
+    pub fn load(&mut self, addr: Value, offset: i32) -> Value {
+        self.b.ins().load(types::I64, mem_flags(), addr, offset)
+    }
+
+    pub fn store(&mut self, v: Value, addr: Value, offset: i32) {
+        self.b.ins().store(mem_flags(), v, addr, offset);
+    }
+
+    pub fn word_at(&mut self, cell_word: usize) -> Value {
+        self.load(self.pc, (cell_word as i64 * WORD) as i32)
+    }
+
+    pub fn cell_addr(&mut self, cell_word: usize) -> Value {
+        self.b.ins().iadd_imm_s(self.pc, cell_word as i64 * WORD)
+    }
+
+    pub fn slot_addr(&mut self) -> Value {
+        self.b.ins().stack_addr(types::I64, self.slot, 0)
+    }
+
+    /// The temporary `n`, its variables declared on first use.
+    pub fn temp(&mut self, n: i64) -> Temp {
+        if let Some(t) = self.temps.get(&n) {
+            return *t;
+        }
+        let t = Temp { code: self.b.declare_var(types::I64), w0: self.b.declare_var(types::I64), w1: self.b.declare_var(types::I64) };
+        self.temps.insert(n, t);
+        t
+    }
+
+    /// `i.F()` of a field leaf `(_ F [OFF])`, as an index (unsigned) or signed.
+    fn field(&mut self, items: &[Tree], signed: bool) -> R<Value> {
+        let name = sym(&items[1])?;
+        let f = self.host.field(name).ok_or(format!("{}: no cell field {name}", self.op))?;
+        let (offset, bytes) = (f.offset, f.bytes);
+        let ty = if bytes == 1 { types::I8 } else { types::I16 };
+        let flags = mem_flags();
+        let raw = self.b.ins().load(ty, flags, self.pc, offset);
+        let v = if signed { self.b.ins().sextend(types::I64, raw) } else { self.b.ins().uextend(types::I64, raw) };
+        Ok(match items.get(2) {
+            Some(Tree::Int(off)) => self.b.ins().iadd_imm_s(v, *off),
+            _ => v,
+        })
+    }
+
+    /// The address of register `(r X [OFF])`: base + 8 * index.
+    fn reg_addr(&mut self, items: &[Tree]) -> R<Value> {
+        let idx = self.field(items, false)?;
+        let bytes = self.b.ins().ishl_imm_s(idx, WORD_SHIFT);
+        Ok(self.b.ins().iadd(self.base, bytes))
+    }
+
+    /// The Value of the immediate `(i X)`: the integer tag over the payload bits of the signed field.
+    fn immediate(&mut self, items: &[Tree]) -> R<Value> {
+        let v = self.field(items, true)?;
+        let payload = self.b.ins().band_imm_s(v, PAYLOAD_MASK as i64);
+        Ok(self.b.ins().bor_imm_s(payload, (TAG_INT << PAYLOAD_BITS) as i64))
+    }
+
+    /// A leaf `(KIND X ...)` as a value.
+    pub fn leaf(&mut self, items: &[Tree]) -> R<Value> {
+        Ok(match sym(&items[0])? {
+            "r" => {
+                let a = self.reg_addr(items)?;
+                self.load(a, 0)
+            }
+            "p" => self.reg_addr(items)?,
+            "k" => self.word_at(self.konst_at),
+            "i" => self.immediate(items)?,
+            "n" => self.field(items, false)?,
+            "s" => self.cell_addr(self.host.layout.site),
+            "j" => self.word_at(self.host.layout.head),
+            "t" => {
+                let t = self.temp(int(&items[1])?);
+                self.b.use_var(t.w0)
+            }
+            other => return Err(format!("{}: unknown leaf {other}", self.op)),
+        })
+    }
+
+    /// An atom: `vm`, `base`, `next`, an integer or a Rust path with a known value.
+    pub fn atom(&mut self, a: &Tree) -> R<Value> {
+        match a {
+            Tree::Sym(s) if s == "vm" => Ok(self.vm),
+            Tree::Sym(s) if s == "base" => Ok(self.base),
+            Tree::Sym(s) if s == "next" => Ok(self.cell_addr(self.words)),
+            Tree::Sym(s) => match self.host.konst(s) {
+                Some(v) => Ok(self.iconst(v as i64)),
+                None => Err(format!("{}: unknown operand {s}", self.op)),
+            },
+            Tree::Int(n) => Ok(self.iconst(*n)),
+            other => Err(format!("{}: unknown operand {other:?}", self.op)),
+        }
+    }
+
+    /// The store of `v` to a destination leaf: a temporary or a register.
+    pub fn store_dst(&mut self, dst: &Tree, code: Value, w0: Value, w1: Value) -> R<()> {
+        let items = list(dst)?;
+        match sym(&items[0])? {
+            "t" => {
+                let t = self.temp(int(&items[1])?);
+                self.b.def_var(t.code, code);
+                self.b.def_var(t.w0, w0);
+                self.b.def_var(t.w1, w1);
+            }
+            "r" => {
+                let a = self.reg_addr(items)?;
+                self.store(w0, a, 0);
+            }
+            other => return Err(format!("{}: {other} is not a destination", self.op)),
+        }
+        Ok(())
+    }
+}

@@ -17,6 +17,10 @@ mod ops;
 
 pub(crate) use prim::{field_get as cached_get, field_set as cached_set};
 mod run;
+#[cfg(feature = "clif")]
+pub mod wire;
+#[cfg(feature = "clif")]
+pub mod clif;
 
 use std::alloc::{Layout, alloc_zeroed};
 

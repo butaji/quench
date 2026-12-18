@@ -13,7 +13,7 @@
 //! function of its op (`words`), so a handler steps to the next cell by a constant.
 
 use super::ops::operands;
-use super::run::{HANDLERS, Handler};
+use super::run::HANDLERS;
 use super::site::Site;
 use crate::op::{COUNT, Ins, Op};
 use crate::proto::Proto;
@@ -87,10 +87,10 @@ pub struct I(pub *const u64);
 
 /// Where the instruction word starts in a cell, in bytes, and its fields (`op.rs`'s layout:
 /// op, a, then b and c as half-words; little-endian).
-const INS_BYTE: usize = (HEAD - 1) * size_of::<u64>();
-const A_BYTE: usize = INS_BYTE + 1;
-const B_HALF: usize = (INS_BYTE + 2) / 2;
-const C_HALF: usize = (INS_BYTE + 4) / 2;
+pub(crate) const INS_BYTE: usize = (HEAD - 1) * size_of::<u64>();
+pub(crate) const A_BYTE: usize = INS_BYTE + 1;
+pub(crate) const B_HALF: usize = (INS_BYTE + 2) / 2;
+pub(crate) const C_HALF: usize = (INS_BYTE + 4) / 2;
 
 impl I {
     #[inline(always)]
@@ -142,6 +142,18 @@ impl I {
     }
 }
 
+/// The handler a cell of `op` starts with: the release table's, or the dev override's (`clif`).
+#[cfg(not(feature = "clif"))]
+#[inline(always)]
+fn handler_word(op: Op) -> u64 {
+    HANDLERS[op as usize] as usize as u64
+}
+
+#[cfg(feature = "clif")]
+fn handler_word(op: Op) -> u64 {
+    super::clif::handler_word(op as usize, HANDLERS[op as usize] as usize) as u64
+}
+
 /// The threaded code of `p`, and the word offset where each instruction's cell starts.
 pub fn translate(p: &Proto) -> (Box<[u64]>, Box<[u32]>) {
     let ops: Vec<Op> = p.code.iter().map(|i| Op::from_u8(i.code()).unwrap_or_else(|| panic!("{}: unknown opcode", p.name))).collect();
@@ -156,7 +168,7 @@ pub fn translate(p: &Proto) -> (Box<[u64]>, Box<[u32]>) {
     let base = code.as_mut_ptr();
     for (n, (&op, &ins)) in ops.iter().zip(&p.code).enumerate() {
         let cell = &mut code[starts[n] as usize..starts[n + 1] as usize];
-        cell[0] = HANDLERS[op as usize] as Handler as usize as u64;
+        cell[0] = handler_word(op);
         cell[HEAD - 1] = ins.0;
         if jumps(op) {
             let to = n as isize + 1 + ins.sd();

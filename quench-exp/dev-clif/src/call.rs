@@ -1,0 +1,207 @@
+//! Primitive uses: a call through the shim's address, and what each kind does with the result.
+
+use cranelift_codegen::ir::condcodes::IntCC;
+use cranelift_codegen::ir::{AbiParam, InstBuilder, SigRef, Value, types};
+use cranelift_module::{Linkage, Module};
+
+use crate::cx::{Cx, SLOT_W1};
+use crate::jit::{HANDLER_PARAMS, handler_sig};
+use crate::model::Kind;
+use crate::tree::Tree;
+use crate::{R, list, sym};
+
+/// A call's result: the returned word (the value of a word shim, else the code) and the payload.
+pub struct Ret {
+    pub word: Value,
+    pub coded: Option<(Value, Value)>,
+}
+
+/// The result codes of a coded shim (`vm/wire.rs`).
+pub const SOME: i64 = 1;
+pub const ERR: i64 = 2;
+
+impl Cx<'_, '_> {
+    /// A prim's kind and its shim's name.
+    pub fn callee(&self, name: &Tree) -> R<(Kind, String)> {
+        let name = sym(name)?;
+        let p = self.prog.prims.get(name).ok_or(format!("{}: no prim {name}", self.op))?;
+        Ok((p.kind, name.to_string()))
+    }
+
+    /// An operand: a leaf, an atom, or a nested value prim called first.
+    pub fn operand(&mut self, a: &Tree) -> R<Value> {
+        let Tree::List(items) = a else { return self.atom(a) };
+        if sym(&items[0])? != "prim" {
+            return self.leaf(items);
+        }
+        let (kind, name) = self.callee(&items[1])?;
+        if !matches!(kind, Kind::Val | Kind::Test) {
+            return Err(format!("{}: a nested prim is a value or a test, got {a:?}", self.op));
+        }
+        Ok(self.call(&name, &items[2..])?.word)
+    }
+
+    /// `name(args...)` through its shim; a coded result's payload is read from the slot.
+    pub fn call(&mut self, name: &str, args: &[Tree]) -> R<Ret> {
+        let shim = self.host.shim(name).ok_or(format!("{}: prim {name} has no shim", self.op))?;
+        let (addr, coded) = (shim.addr, shim.coded);
+        let mut vals = Vec::with_capacity(args.len() + 1);
+        vals.push(self.slot_addr());
+        for a in args {
+            vals.push(self.operand(a)?);
+        }
+        let sig = self.shim_sig(vals.len());
+        let callee = self.iconst(addr as i64);
+        let call = self.b.ins().call_indirect(sig, callee, &vals);
+        let word = self.b.inst_results(call)[0];
+        let coded = coded.then(|| {
+            let slot = self.slot_addr();
+            (self.load(slot, 0), self.load(slot, SLOT_W1))
+        });
+        Ok(Ret { word, coded })
+    }
+
+    /// Branches on `word == code`: to `then` when it holds.
+    pub fn branch_eq(&mut self, word: Value, code: i64, then: cranelift_codegen::ir::Block, other: cranelift_codegen::ir::Block) {
+        let c = self.b.ins().icmp_imm_s(IntCC::Equal, word, code);
+        self.b.ins().brif(c, then, &[], other, &[]);
+    }
+
+    /// Branches on a word: nonzero to `then`.
+    pub fn branch_nz(&mut self, word: Value, then: cranelift_codegen::ir::Block, other: cranelift_codegen::ir::Block) {
+        self.b.ins().brif(word, then, &[], other, &[]);
+    }
+
+    /// Ends the handler with `Status::Error` when the call's code is `ERR`, else continues.
+    pub fn check_err(&mut self, code: Value) {
+        let (fail, go) = (self.b.create_block(), self.b.create_block());
+        self.branch_eq(code, ERR, fail, go);
+        self.b.switch_to_block(fail);
+        let status = self.b.ins().iconst(types::I8, self.host.error);
+        self.b.ins().return_(&[status]);
+        self.b.switch_to_block(go);
+    }
+
+    /// `vm.save(next)`: the running frame resumes at the next cell.
+    pub fn save_resume(&mut self) {
+        let next = self.cell_addr(self.words);
+        let ci = self.load(self.vm, self.host.layout.vm_ci);
+        self.store(next, ci, self.host.layout.ci_pc);
+    }
+
+    /// The whole of a `prim` statement of kinds that do not guard.
+    pub fn prim(&mut self, items: &[Tree], saved: bool) -> R<(bool, bool)> {
+        let (kind, name) = self.callee(&items[0])?;
+        let args = &items[1..];
+        match kind {
+            Kind::Val => {
+                let r = self.call(&name, &args[1..])?;
+                let (code, w0, w1) = self.triple(&r);
+                self.store_dst(&args[0], code, w0, w1)?;
+                Ok((false, saved))
+            }
+            Kind::Act | Kind::Sync => {
+                let saved = if kind == Kind::Sync && !saved { self.save_resume(); true } else { saved };
+                self.call(&name, args)?;
+                Ok((false, saved))
+            }
+            Kind::Try | Kind::Frame => {
+                if kind == Kind::Try && !saved {
+                    self.save_resume();
+                }
+                let r = self.call(&name, &args[1..])?;
+                self.check_err(r.word);
+                let (code, w0, w1) = self.triple(&r);
+                self.store_dst(&args[0], code, w0, w1)?;
+                Ok((false, true))
+            }
+            Kind::TryAct => {
+                if !saved {
+                    self.save_resume();
+                }
+                let r = self.call(&name, args)?;
+                self.check_err(r.word);
+                Ok((false, true))
+            }
+            Kind::End => self.end(&name, args).map(|()| (true, saved)),
+            Kind::Opt | Kind::Refine | Kind::Test => Err(format!("{}: guard {name} outside if", self.op)),
+        }
+    }
+
+    /// The code, first and second payload words of a result (a word shim's value is its first).
+    fn triple(&mut self, r: &Ret) -> (Value, Value, Value) {
+        match r.coded {
+            Some((w0, w1)) => (r.word, w0, w1),
+            None => {
+                let zero = self.iconst(0);
+                (zero, r.word, zero)
+            }
+        }
+    }
+
+    /// `goto PC`, `enter NEXT` and `done`.
+    fn end(&mut self, name: &str, args: &[Tree]) -> R<()> {
+        match name {
+            "goto" => {
+                let pc = self.operand(&args[0])?;
+                self.dispatch(pc, self.base);
+            }
+            "enter" => {
+                let items = list(&args[0])?;
+                let (pc, base) = (self.leaf(items)?, self.temp_w1(items)?);
+                self.dispatch(pc, base);
+            }
+            "done" => {
+                let status = self.b.ins().iconst(types::I8, self.host.done);
+                self.b.ins().return_(&[status]);
+            }
+            other => return Err(format!("{}: unknown end {other}", self.op)),
+        }
+        Ok(())
+    }
+
+    /// The second payload word of the temporary `(t N)`: the base of a (pc, base) pair.
+    fn temp_w1(&mut self, items: &[Tree]) -> R<Value> {
+        let n = crate::int(&items[1])?;
+        let t = self.temp(n);
+        Ok(self.b.use_var(t.w1))
+    }
+
+    /// Continues at the cell `pc`: its handler is the cell's first word.
+    pub fn dispatch(&mut self, pc: Value, base: Value) {
+        let handler = self.load(pc, 0);
+        self.gate(pc, base, handler);
+    }
+}
+
+impl Cx<'_, '_> {
+    /// The signature of a shim taking `n` words (the result slot first) and returning one.
+    pub fn shim_sig(&mut self, n: usize) -> SigRef {
+        if let Some(s) = self.sigs.get(&n) {
+            return *s;
+        }
+        let mut sig = self.module.make_signature();
+        sig.params = vec![AbiParam::new(types::I64); n];
+        sig.returns = vec![AbiParam::new(types::I64)];
+        let s = self.b.import_signature(sig);
+        self.sigs.insert(n, s);
+        s
+    }
+
+    /// Continues at `(pc, base)` in the handler `handler` of the host's convention, through the
+    /// gate that adapts the registers.
+    pub fn gate(&mut self, pc: Value, base: Value, handler: Value) {
+        let gate = self.iconst(self.host.gate as i64);
+        self.b.ins().return_call_indirect(self.gate_sig, gate, &[self.vm, pc, base, handler]);
+    }
+
+    /// Tail-calls the cold handler `name` of this op, declaring it on first use.
+    pub fn jump_to(&mut self, name: &str) -> R<()> {
+        let sig = handler_sig(self.module, HANDLER_PARAMS);
+        let id = self.module.declare_function(&format!("h_{name}"), Linkage::Local, &sig).map_err(|e| e.to_string())?;
+        self.declared.push((name.to_string(), id));
+        let f = self.module.declare_func_in_func(id, self.b.func);
+        self.b.ins().return_call(f, &[self.vm, self.pc, self.base]);
+        Ok(())
+    }
+}

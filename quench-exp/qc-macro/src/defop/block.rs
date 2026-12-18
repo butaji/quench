@@ -39,17 +39,6 @@ pub struct Printer<'p> {
     proved: Vec<Tree>,
 }
 
-/// Collects the operand leaves `(KIND FIELD ...)` of `b` (kind k, j, s ...).
-pub fn leaves(b: &Tree, out: &mut Vec<(String, String)>) {
-    let Tree::List(items) = b else { return };
-    if let [Tree::Sym(kind), Tree::Sym(field), ..] = items.as_slice()
-        && kind.len() == 1
-    {
-        out.push((kind.clone(), field.clone()));
-    }
-    items.iter().for_each(|i| leaves(i, out));
-}
-
 /// The temporaries `(t N)` a handler's own body binds (not its `rt` handlers').
 fn temps(b: &Tree, out: &mut std::collections::BTreeSet<i64>) {
     let Tree::List(items) = b else { return };
@@ -174,6 +163,7 @@ impl<'p> Printer<'p> {
             return Err(format!("qc_ops!: {}: a guard is a prim, got {guard:?}", self.op));
         }
         let (kind, f) = self.callee(&g[1])?;
+        let kind = if kind == Kind::Refine { Kind::Opt } else { kind };
         let (dst, ins) = if kind == Kind::Opt { (Some(&g[2]), &g[3..]) } else { (None, &g[2..]) };
         let (pre, call) = self.call(&f, ins)?;
         self.proved.push(guard.clone());
@@ -247,7 +237,7 @@ impl<'p> Printer<'p> {
                 go(Self::save(saved).add(pre).add(tried(call)).p(";"), true)
             }
             Kind::End => self.end(&f, args).map(|code| (code, Flow { ends: true, saved })),
-            Kind::Opt | Kind::Test => Err(format!("qc_ops!: {}: guard {} outside if", self.op, sym(&items[0])?)),
+            Kind::Opt | Kind::Refine | Kind::Test => Err(format!("qc_ops!: {}: guard {} outside if", self.op, sym(&items[0])?)),
         }
     }
 

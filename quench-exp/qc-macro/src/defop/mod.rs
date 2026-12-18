@@ -11,144 +11,18 @@
 //! token trees from the shared reader's `Tree`s; no Rust text is printed or parsed.
 
 mod block;
+pub mod model;
+mod shim;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 use proc_macro::{Literal, TokenStream};
 
 use crate::emit::R;
 use crate::reader::read_all;
 use crate::tokens::{T, t};
-use crate::tree::Tree;
 
-/// How a primitive's use reads (prims.qc lists the kinds).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Val,
-    Act,
-    Opt,
-    Test,
-    Try,
-    TryAct,
-    Sync,
-    Frame,
-    End,
-}
-
-const KINDS: &[(&str, Kind)] = &[
-    ("val", Kind::Val),
-    ("act", Kind::Act),
-    ("opt", Kind::Opt),
-    ("test", Kind::Test),
-    ("try", Kind::Try),
-    ("try-act", Kind::TryAct),
-    ("sync", Kind::Sync),
-    ("frame", Kind::Frame),
-    ("end", Kind::End),
-];
-
-pub struct Prim {
-    pub path: String,
-    pub kind: Kind,
-}
-
-/// The program read: primitives by name, named Blocks, and each op's instantiated Block.
-pub struct Program {
-    pub prims: HashMap<String, Prim>,
-    costs: Vec<(String, i64)>,
-    blocks: HashMap<String, (Vec<String>, Tree)>,
-    ops: Vec<(String, Tree)>,
-}
-
-pub fn sym(t: &Tree) -> R<&str> {
-    match t {
-        Tree::Sym(s) => Ok(s),
-        other => Err(format!("qc_ops!: expected a symbol, got {other:?}")),
-    }
-}
-
-pub fn list(t: &Tree) -> R<&[Tree]> {
-    match t {
-        Tree::List(items) if !items.is_empty() => Ok(items),
-        other => Err(format!("qc_ops!: expected a form, got {other:?}")),
-    }
-}
-
-/// `(NAME PARAM...)`.
-fn signature(t: &Tree) -> R<(String, Vec<String>)> {
-    let items = list(t)?;
-    Ok((sym(&items[0])?.to_string(), items[1..].iter().map(|p| sym(p).map(str::to_string)).collect::<R<_>>()?))
-}
-
-/// `body` with each parameter symbol replaced by its argument.
-fn bind(body: &Tree, params: &[String], args: &[Tree]) -> Tree {
-    match body {
-        Tree::Sym(s) => params.iter().position(|p| p == s).map_or_else(|| body.clone(), |n| args[n].clone()),
-        Tree::List(items) => Tree::List(items.iter().map(|b| bind(b, params, args)).collect()),
-        other => other.clone(),
-    }
-}
-
-impl Program {
-    /// The definitions first, then the ops over them (a Block may name one defined later).
-    fn read(forms: &[Tree]) -> R<Program> {
-        let mut p = Program { prims: HashMap::new(), costs: Vec::new(), blocks: HashMap::new(), ops: Vec::new() };
-        let mut ops = Vec::new();
-        for form in forms {
-            let items = list(form)?;
-            match sym(&items[0])? {
-                "defprim" => p.defprim(items)?,
-                "defblock" => {
-                    let (name, params) = signature(&items[1])?;
-                    p.blocks.insert(name, (params, items[2].clone()));
-                }
-                "defop" => ops.push(items),
-                other => return Err(format!("qc_ops!: unknown form {other}")),
-            }
-        }
-        ops.into_iter().try_for_each(|items| p.defop(items))?;
-        Ok(p)
-    }
-
-    fn defprim(&mut self, items: &[Tree]) -> R<()> {
-        let [_, name, kind, path, Tree::Int(cost)] = items else { return Err(format!("qc_ops!: bad defprim {items:?}")) };
-        let kind = sym(kind)?;
-        let kind = KINDS.iter().find(|(k, _)| *k == kind).ok_or(format!("qc_ops!: unknown kind {kind}"))?.1;
-        self.costs.push((sym(name)?.to_string(), *cost));
-        self.prims.insert(sym(name)?.to_string(), Prim { path: sym(path)?.to_string(), kind });
-        Ok(())
-    }
-
-    fn defop(&mut self, items: &[Tree]) -> R<()> {
-        let (family, params) = signature(&items[1])?;
-        let rows = &items[3..];
-        if rows.is_empty() {
-            let body = self.inline(&items[2])?;
-            self.ops.push((family.clone(), body));
-        }
-        for row in rows {
-            let row = list(row)?;
-            if row.len() != params.len() + 1 {
-                return Err(format!("qc_ops!: {family}: row {row:?} does not bind {params:?}"));
-            }
-            let body = self.inline(&bind(&items[2], &params, &row[1..]))?;
-            self.ops.push((sym(&row[0])?.to_string(), body));
-        }
-        Ok(())
-    }
-
-    /// `b` with every `(call NAME ARG...)` replaced by the named Block, bound.
-    fn inline(&self, b: &Tree) -> R<Tree> {
-        let Tree::List(items) = b else { return Ok(b.clone()) };
-        let items: Vec<Tree> = items.iter().map(|i| self.inline(i)).collect::<R<_>>()?;
-        if items.first() != Some(&Tree::Sym("call".into())) {
-            return Ok(Tree::List(items));
-        }
-        let name = sym(&items[1])?;
-        let (params, body) = self.blocks.get(name).ok_or(format!("qc_ops!: no block {name}"))?;
-        self.inline(&bind(body, params, &items[2..]))
-    }
-}
+pub use model::{Kind, Program, list, sym};
 
 pub fn expand(paths: &[String]) -> R<TokenStream> {
     let root = std::env::var("CARGO_MANIFEST_DIR").map_err(|_| "qc_ops!: CARGO_MANIFEST_DIR is not set")?;
@@ -166,7 +40,7 @@ pub fn expand(paths: &[String]) -> R<TokenStream> {
     for (op, body) in &program.ops {
         out = out.add(block::Printer::new(&program, op).op(body)?);
     }
-    Ok(out.add(handler_fn(&program)).add(operands_fn(&program)?).add(costs(&program)).into())
+    Ok(out.add(shim::expand(&program)).add(handler_fn(&program)).add(operands_fn(&program)?).add(costs(&program)).into())
 }
 
 /// `pub const fn NAME(op: Op) -> RET { match op { Op::X => arm, ... } }`: exhaustive over `Op`.
@@ -185,7 +59,7 @@ fn operands_fn(p: &Program) -> R<T> {
     let mut arms = Vec::new();
     for (op, body) in &p.ops {
         let mut leaves = Vec::new();
-        block::leaves(body, &mut leaves);
+        model::leaves(body, &mut leaves);
         let konst: BTreeSet<&String> = leaves.iter().filter(|(kind, _)| kind == "k").map(|(_, f)| f).collect();
         let has = |k: &str| t().id(if leaves.iter().any(|(kind, _)| kind == k) { "true" } else { "false" });
         let field = match konst.first() {
