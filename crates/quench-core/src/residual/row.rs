@@ -221,8 +221,8 @@ pub fn heap_row_of_word(w: u32) -> Option<HeapRow> {
 /// An integer operation on two small integers: its result, or `None` when the operands are not
 /// both integers or the result is not a small integer (the row decides those).
 #[inline(always)]
-fn int_op(args: &[Boxed], op: fn(i64, i64) -> Option<i64>) -> Option<Boxed> {
-    let (a, b) = Boxed::int_pair(args[0], args[1])?;
+fn int_op(x: Boxed, y: Boxed, op: fn(i64, i64) -> Option<i64>) -> Option<Boxed> {
+    let (a, b) = Boxed::int_pair(x, y)?;
     Boxed::int_word(op(a, b)?)
 }
 
@@ -238,13 +238,13 @@ impl HeapRow {
 
     #[inline(always)]
     fn hot(self, heap: &mut Heap, args: &[Boxed]) -> Option<Boxed> {
-        match self {
-            Self::Item => heap.item_hot(args[0], args[1]),
-            Self::Load => heap.load_hot(args[0], args[1]),
-            Self::StoreCell => heap.store_hot(args[0], args[1], args[2]).map(|()| args[2]),
-            Self::Band => int_op(args, |a, b| Some(a & b)),
-            Self::Div => int_op(args, i64::checked_div),
-            Self::CellLen => heap.cell_len_hot(args[0]),
+        match (self, args) {
+            (Self::Item, &[list, i]) => heap.item_hot(list, i),
+            (Self::Load, &[cell, i]) => heap.load_hot(cell, i),
+            (Self::StoreCell, &[cell, i, v]) => heap.store_hot(cell, i, v).map(|()| v),
+            (Self::Band, &[x, y]) => int_op(x, y, |a, b| Some(a & b)),
+            (Self::Div, &[x, y]) => int_op(x, y, i64::checked_div),
+            (Self::CellLen, &[cell]) => heap.cell_len_hot(cell),
             _ => None,
         }
     }
