@@ -9,7 +9,6 @@ pub mod heap;
 pub mod image;
 pub mod primitives;
 pub mod reader;
-mod programs;
 pub mod vm_heap;
 
 #[cfg(test)]
