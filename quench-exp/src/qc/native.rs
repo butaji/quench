@@ -50,3 +50,19 @@ pub mod forms {
     use qc_macro::qc_program;
     for_primitives!(qc_program, "src/qc/forms.qc");
 }
+
+/// values.qc, the multiple-value and goto forms' test program, compiled natively.
+#[cfg(test)]
+pub mod values {
+    use crate::qc::primitives::for_primitives;
+    use qc_macro::qc_program;
+    for_primitives!(qc_program, "src/qc/values.qc");
+}
+
+/// dsl.qc, the derived forms' test program, compiled natively.
+#[cfg(test)]
+pub mod dsl {
+    use crate::qc::primitives::for_primitives;
+    use qc_macro::qc_program;
+    for_primitives!(qc_program, "src/qc/dsl.qc");
+}

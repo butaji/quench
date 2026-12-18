@@ -50,7 +50,7 @@ fn arith(op: &str, a: T, b: T) -> T {
 }
 
 /// `&[items...]`.
-fn slice(items: Vec<T>) -> T {
+pub fn slice(items: Vec<T>) -> T {
     t().p("&").bracket(t().commas(items))
 }
 
@@ -138,12 +138,13 @@ impl Emit<'_> {
         Ok(t().paren(out))
     }
 
-    pub fn call(&mut self, head: &Tree, args: &[Tree], tail: bool) -> R<T> {
+    pub fn call(&mut self, head: &Tree, args: &[Tree], tail: bool, all: bool) -> R<T> {
         if let Tree::Sym(h) = head
             && !self.bound(h)
         {
             if let Some(&(l, arity)) = self.facts.functions.get(h) {
-                return self.direct(h, l, arity, args, tail);
+                let code = self.direct(h, l, arity, args, tail)?;
+                return Ok(self.single(all, code));
             }
             if let Some(f) = self.prims.get(h).cloned() {
                 return self.primitive(h, &f, args);
@@ -156,7 +157,8 @@ impl Emit<'_> {
         }
         let (stmts, mut names) = self.anf(exprs);
         let f = names.remove(0);
-        Ok(block(stmts, dynamic_call(f, names)))
+        let code = self.dynamic_call(f, slice(names), all);
+        Ok(block(stmts, code))
     }
 
     /// A call of fixed top-level function `l`: a Rust call, or a jump when it calls itself in
@@ -176,7 +178,7 @@ impl Emit<'_> {
         Ok(block(stmts, tried(call(&[&fn_name(l)], fixed))))
     }
 
-    fn primitive(&mut self, h: &str, f: &str, args: &[Tree]) -> R<T> {
+    pub fn primitive(&mut self, h: &str, f: &str, args: &[Tree]) -> R<T> {
         let mut exprs = Vec::new();
         for (i, a) in args.iter().enumerate() {
             let op = string_literal(a).filter(|_| h == EMIT && i == 1).and_then(|n| NAMES.iter().position(|x| x.as_bytes() == n));
@@ -190,7 +192,7 @@ impl Emit<'_> {
     }
 
     /// `(send obj "name" args...)`: `obj.name(obj, args...)`.
-    pub fn send(&mut self, obj: &Tree, name: &Tree, args: &[Tree]) -> R<T> {
+    pub fn send(&mut self, obj: &Tree, name: &Tree, args: &[Tree], all: bool) -> R<T> {
         let o = self.expr(obj, false)?;
         let key = match string_literal(name) {
             Some(s) => self.string(s),
@@ -204,16 +206,35 @@ impl Emit<'_> {
         }
         let (s2, mut names) = self.anf(exprs);
         let f = names.remove(0);
-        Ok(block(s1.add(s2), dynamic_call(f, names)))
+        let code = self.dynamic_call(f, slice(names), all);
+        Ok(block(s1.add(s2), code))
+    }
+
+    /// A call of the value `f` with the argument slice `args`: the program's own closures
+    /// dispatch directly, others go to the VM (for all their values when `all`).
+    pub fn dynamic_call(&self, f: T, args: T, all: bool) -> T {
+        let meta = t().id("k").p(".").id("meta");
+        let id = rt("closure_id", [meta, f.clone()]);
+        let mine = tried(call(&["dispatch"], [ident("vm"), ident("k"), ident("id"), f.clone(), args.clone()]));
+        let other = match all && self.facts.multi {
+            true => tried(rt("call_out_all", [res(), f, args])),
+            false => tried(rt("call_out", [f, args])),
+        };
+        let arms = t().id("Some").paren(ident("id")).p("=>").add(mine).p(",").id("None").p("=>").add(other).p(",");
+        self.single(all, t().id("match").add(id).brace(arms))
+    }
+
+    /// A call whose single value is taken: later readers of `k.res` see one value. Programs
+    /// without multiple values keep no protocol.
+    pub fn single(&self, all: bool, call_code: T) -> T {
+        if all || !self.facts.multi {
+            return call_code;
+        }
+        block(crate::tokens::let_("r_", call_code).add(call(&["rt", "one"], [res()])).p(";"), ident("r_"))
     }
 }
 
-/// A call of the value `f`: the program's own closures dispatch directly, others go to the VM.
-fn dynamic_call(f: T, args: Vec<T>) -> T {
-    let meta = t().id("k").p(".").id("meta");
-    let id = rt("closure_id", [meta, f.clone()]);
-    let mine = tried(call(&["dispatch"], [ident("vm"), ident("k"), ident("id"), f.clone(), slice(args.clone())]));
-    let other = tried(rt("call_out", [f, slice(args)]));
-    let arms = t().id("Some").paren(ident("id")).p("=>").add(mine).p(",").id("None").p("=>").add(other).p(",");
-    t().id("match").add(id).brace(arms)
+/// `&k.res`: the program's multiple values.
+pub fn res() -> T {
+    t().p("&").id("k").p(".").id("res")
 }

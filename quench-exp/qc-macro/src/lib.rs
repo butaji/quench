@@ -10,6 +10,9 @@
 //! - `dispatch`, from a closure's function index to its entry, and the `__call` native that makes
 //!   the program's closures callable from bytecode and Lua.
 
+#[path = "../../src/qc/expand/mod.rs"]
+#[allow(dead_code)]
+mod expand;
 #[path = "../../src/op.rs"]
 #[allow(dead_code)]
 mod op;
@@ -24,9 +27,11 @@ mod defop;
 mod emit;
 mod facts;
 mod forms;
+mod goto;
 mod ops;
 mod program;
 mod tokens;
+mod values;
 
 use proc_macro::{TokenStream, TokenTree};
 
