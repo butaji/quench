@@ -87,10 +87,10 @@ pub struct I(pub *const u64);
 
 /// Where the instruction word starts in a cell, in bytes, and its fields (`op.rs`'s layout:
 /// op, a, then b and c as half-words; little-endian).
-const INS_BYTE: usize = (HEAD - 1) * size_of::<u64>();
-const A_BYTE: usize = INS_BYTE + 1;
-const B_HALF: usize = (INS_BYTE + 2) / 2;
-const C_HALF: usize = (INS_BYTE + 4) / 2;
+pub(crate) const INS_BYTE: usize = (HEAD - 1) * size_of::<u64>();
+pub(crate) const A_BYTE: usize = INS_BYTE + 1;
+pub(crate) const B_HALF: usize = (INS_BYTE + 2) / 2;
+pub(crate) const C_HALF: usize = (INS_BYTE + 4) / 2;
 
 impl I {
     #[inline(always)]
