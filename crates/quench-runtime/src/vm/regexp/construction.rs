@@ -101,7 +101,7 @@ impl Vm {
             });
         }
         let source = if pattern_is_regexp {
-            let source_atom = self.intern_atom("source");
+            let source_atom = crate::vm::static_atoms::static_atom!("source");
             self.get_property(p, pattern_value, source_atom)?
         } else {
             pattern_value

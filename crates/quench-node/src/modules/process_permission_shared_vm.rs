@@ -378,12 +378,12 @@ pub(crate) fn has(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Roo
     if !allowed {
         let message = c.object_rooted()?;
         let permission = c.string_rooted(scope.permission);
-        c.assign_named_property_rooted(message, "permission", permission)?;
+        c.assign_named_property_rooted(message, quench_runtime::static_name!("permission"), permission)?;
         let resource = match &target {
             Some(target) => c.string_rooted(target),
             None => c.undefined(),
         };
-        c.assign_named_property_rooted(message, "resource", resource)?;
+        c.assign_named_property_rooted(message, quench_runtime::static_name!("resource"), resource)?;
         let _ = publish(c, scope, message);
     }
     Ok(c.boolean(allowed))
@@ -392,9 +392,9 @@ pub(crate) fn has(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Roo
 fn publish_drop(c: &mut Context<'_>, scope: &Scope) -> Result<(), RootedError> {
     let message = c.object_rooted()?;
     let permission = c.string_rooted(scope.permission);
-    c.assign_named_property_rooted(message, "permission", permission)?;
+    c.assign_named_property_rooted(message, quench_runtime::static_name!("permission"), permission)?;
     let yes = c.boolean(true);
-    c.assign_named_property_rooted(message, "drop", yes)?;
+    c.assign_named_property_rooted(message, quench_runtime::static_name!("drop"), yes)?;
     let _ = publish(c, scope, message);
     Ok(())
 }

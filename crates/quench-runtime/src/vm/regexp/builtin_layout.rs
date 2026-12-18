@@ -269,7 +269,7 @@ impl Vm {
         let accessors = match self.atom.runtime.regexp_flag_accessors {
             Some(atoms) => atoms,
             None => {
-                let atoms = std::array::from_fn(|i| self.intern_atom(REGEXP_FLAG_ACCESSORS[i].0));
+                let atoms = std::array::from_fn(|i| REGEXP_FLAG_ACCESSORS[i].0);
                 self.atom.runtime.regexp_flag_accessors = Some(atoms);
                 atoms
             }

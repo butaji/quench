@@ -14,17 +14,17 @@ impl Vm {
     ) -> Result<(), JsError> {
         let now = self.object();
         for (name, native) in [
-            ("instant", Native::TemporalNowInstant),
-            ("plainDateISO", Native::TemporalNowPlainDateISO),
-            ("plainDateTimeISO", Native::TemporalNowPlainDateTimeISO),
-            ("plainTimeISO", Native::TemporalNowPlainTimeISO),
-            ("timeZoneId", Native::TemporalNowTimeZoneId),
-            ("zonedDateTimeISO", Native::TemporalNowZonedDateTimeISO),
+            (quench_runtime::static_atom!("instant"), Native::TemporalNowInstant),
+            (quench_runtime::static_atom!("plainDateISO"), Native::TemporalNowPlainDateISO),
+            (quench_runtime::static_atom!("plainDateTimeISO"), Native::TemporalNowPlainDateTimeISO),
+            (quench_runtime::static_atom!("plainTimeISO"), Native::TemporalNowPlainTimeISO),
+            (quench_runtime::static_atom!("timeZoneId"), Native::TemporalNowTimeZoneId),
+            (quench_runtime::static_atom!("zonedDateTimeISO"), Native::TemporalNowZonedDateTimeISO),
         ] {
             self.set_builtin_named(p, now, name, native)?;
         }
         self.install_temporal_to_string_tag(now, "Now")?;
-        self.set_builtin_value_named(temporal, "Now", now)
+        self.set_builtin_value_named(temporal, quench_runtime::static_atom!("Now"), now)
     }
 
     pub(super) fn temporal_now_native(

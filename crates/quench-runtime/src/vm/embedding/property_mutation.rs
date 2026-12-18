@@ -1,6 +1,7 @@
 //! embedding API: property mutation.
 
 use super::*;
+use crate::vm::static_atoms::PropertyName;
 use crate::api::DescriptorFields;
 use crate::staged::{Strict, Sloppy};
 
@@ -62,12 +63,12 @@ impl Vm {
     /// a Script's top-level `let name = value` does; an existing one is a SyntaxError.
     pub(crate) fn define_embedding_global_lexical(
         &mut self,
-        name: &str,
+        name: PropertyName<'_>,
         root: RootId,
     ) -> Result<(), JsError> {
         let program = self.embedding_program()?;
         let value = self.embedding_value(root)?;
-        let atom = self.intern_atom(name);
+        let atom = self.property_name_atom(name);
         if self.realm.declares(atom) {
             return self
                 .syntax_error_result(&program, "global lexical declaration already exists")
@@ -94,15 +95,17 @@ impl Vm {
     pub(crate) fn get_named_property_rooted(
         &mut self,
         object: RootId,
-        name: &str,
+        name: PropertyName<'_>,
     ) -> Result<Value, JsError> {
         let object = self.embedding_value(object)?;
         let program = self.embedding_program()?;
-        if super::super::object_static::array_index(name).is_some() {
-            let key = self.heap.alloc_string(JsString::from_text(name));
+        if let PropertyName::Text(text) = name
+            && super::super::object_static::array_index(text).is_some()
+        {
+            let key = self.heap.alloc_string(JsString::from_text(text));
             return self.get_index(&program, object, key);
         }
-        let atom = self.intern_atom(name);
+        let atom = self.property_name_atom(name);
         self.get_property(&program, object, atom)
     }
 
@@ -111,17 +114,19 @@ impl Vm {
     pub(crate) fn assign_named_property_rooted(
         &mut self,
         object: RootId,
-        name: &str,
+        name: PropertyName<'_>,
         value: RootId,
     ) -> Result<(), JsError> {
         let object = self.embedding_value(object)?;
         let value = self.embedding_value(value)?;
         let program = self.embedding_program()?;
-        if super::super::object_static::array_index(name).is_some() {
-            let key = self.heap.alloc_string(JsString::from_text(name));
+        if let PropertyName::Text(text) = name
+            && super::super::object_static::array_index(text).is_some()
+        {
+            let key = self.heap.alloc_string(JsString::from_text(text));
             return self.set_index_mode::<Strict>(&program, object, key, value);
         }
-        let atom = self.intern_atom(name);
+        let atom = self.property_name_atom(name);
         self.set_property_with_program_mode::<Strict>(&program, object, atom, value)
     }
 
@@ -189,7 +194,7 @@ impl Vm {
     pub(crate) fn set_named_property_rooted(
         &mut self,
         object: RootId,
-        name: &str,
+        name: PropertyName<'_>,
         value: RootId,
     ) -> Result<bool, JsError> {
         let object = self.embedding_value(object)?;
@@ -198,7 +203,7 @@ impl Vm {
         if !self.is_object_like(object) {
             return Err(self.type_error(&program, "Reflect target is not an object".into()));
         }
-        let atom = self.intern_atom(name);
+        let atom = self.property_name_atom(name);
         self.set_property_with_receiver(&program, object, atom, value, object)
     }
 
@@ -237,7 +242,7 @@ impl Vm {
     pub(crate) fn define_named_data_property_rooted(
         &mut self,
         object: RootId,
-        name: &str,
+        name: PropertyName<'_>,
         value: RootId,
         writable: bool,
         enumerable: bool,
@@ -246,7 +251,7 @@ impl Vm {
         let object = self.embedding_value(object)?;
         let value = self.embedding_value(value)?;
         let program = self.embedding_program()?;
-        let atom = self.intern_atom(name);
+        let atom = self.property_name_atom(name);
         let key = super::super::property_key::PropertyKey::string(atom);
         if self.is_absent_plain_named(object, atom, key) {
             let attributes = super::super::PropertyAttributes {

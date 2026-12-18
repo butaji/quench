@@ -188,63 +188,62 @@ impl WasmJsIntrinsics {
 
 /// The interface constructors: name, constructor, prototype methods and accessors.
 struct Interface {
-    name: &'static str,
+    name: Atom,
     constructor: Native,
-    statics: &'static [(&'static str, Native)],
-    methods: &'static [(&'static str, Native)],
-    getters: &'static [(&'static str, Native, Option<Native>)],
+    statics: &'static [(Atom, Native)],
+    methods: &'static [(Atom, Native)],
+    getters: &'static [(Atom, Native, Option<Native>)],
 }
 
 const INTERFACES: &[Interface] = &[
     Interface {
-        name: "Module",
+        name: crate::vm::static_atoms::static_atom!("Module"),
         constructor: Native::WasmModule,
         statics: &[
-            ("exports", Native::WasmModuleExports),
-            ("imports", Native::WasmModuleImports),
-            ("customSections", Native::WasmModuleCustomSections),
+            (crate::vm::static_atoms::static_atom!("exports"), Native::WasmModuleExports),
+            (crate::vm::static_atoms::static_atom!("imports"), Native::WasmModuleImports),
+            (crate::vm::static_atoms::static_atom!("customSections"), Native::WasmModuleCustomSections),
         ],
         methods: &[],
         getters: &[],
     },
     Interface {
-        name: "Instance",
+        name: crate::vm::static_atoms::static_atom!("Instance"),
         constructor: Native::WasmInstance,
         statics: &[],
         methods: &[],
-        getters: &[("exports", Native::WasmInstanceExportsGetter, None)],
+        getters: &[(crate::vm::static_atoms::static_atom!("exports"), Native::WasmInstanceExportsGetter, None)],
     },
     Interface {
-        name: "Memory",
+        name: crate::vm::static_atoms::static_atom!("Memory"),
         constructor: Native::WasmMemory,
         statics: &[],
-        methods: &[("grow", Native::WasmMemoryGrow)],
-        getters: &[("buffer", Native::WasmMemoryBufferGetter, None)],
+        methods: &[(crate::vm::static_atoms::static_atom!("grow"), Native::WasmMemoryGrow)],
+        getters: &[(crate::vm::static_atoms::static_atom!("buffer"), Native::WasmMemoryBufferGetter, None)],
     },
     Interface {
-        name: "Table",
+        name: crate::vm::static_atoms::static_atom!("Table"),
         constructor: Native::WasmTable,
         statics: &[],
         methods: &[
-            ("grow", Native::WasmTableGrow),
-            ("get", Native::WasmTableGet),
-            ("set", Native::WasmTableSet),
+            (crate::vm::static_atoms::static_atom!("grow"), Native::WasmTableGrow),
+            (crate::vm::static_atoms::static_atom!("get"), Native::WasmTableGet),
+            (crate::vm::static_atoms::static_atom!("set"), Native::WasmTableSet),
         ],
-        getters: &[("length", Native::WasmTableLengthGetter, None)],
+        getters: &[(crate::vm::static_atoms::static_atom!("length"), Native::WasmTableLengthGetter, None)],
     },
     Interface {
-        name: "Global",
+        name: crate::vm::static_atoms::static_atom!("Global"),
         constructor: Native::WasmGlobal,
         statics: &[],
-        methods: &[("valueOf", Native::WasmGlobalValueOf)],
-        getters: &[(
-            "value",
+        methods: &[(crate::vm::static_atoms::static_atom!("valueOf"), Native::WasmGlobalValueOf)],
+        getters: &[(crate::vm::static_atoms::static_atom!("value"),
             Native::WasmGlobalValueGetter,
             Some(Native::WasmGlobalValueSetter),
         )],
     },
     Interface {
-        name: "Tag",
+        name: crate::vm::static_atoms::static_atom!("Tag"),
         constructor: Native::WasmTag,
         statics: &[],
         methods: &[],
@@ -252,30 +251,30 @@ const INTERFACES: &[Interface] = &[
     },
 ];
 
-const NAMESPACE_FUNCTIONS: &[(&str, Native)] = &[
-    ("compile", Native::WebAssemblyCompile),
-    ("validate", Native::WebAssemblyValidate),
-    ("instantiate", Native::WebAssemblyInstantiate),
+const NAMESPACE_FUNCTIONS: &[(Atom, Native)] = &[
+    (crate::vm::static_atoms::static_atom!("compile"), Native::WebAssemblyCompile),
+    (crate::vm::static_atoms::static_atom!("validate"), Native::WebAssemblyValidate),
+    (crate::vm::static_atoms::static_atom!("instantiate"), Native::WebAssemblyInstantiate),
 ];
 
 fn wasm_source_consumer_name(native: Native) -> &'static str {
     NAMESPACE_FUNCTIONS
         .iter()
         .find(|(_, operation)| *operation == native)
-        .map(|(name, _)| *name)
+        .map(|(name, _)| crate::vm::static_atoms::name_text(*name))
         .or_else(|| {
             INTERFACES
                 .iter()
                 .find(|interface| interface.constructor == native)
-                .map(|interface| interface.name)
+                .map(|interface| crate::vm::static_atoms::name_text(interface.name))
         })
         .expect("Wasm source consumer has installed API metadata")
 }
 
-pub(super) const WASM_ERRORS: &[(&str, Native)] = &[
-    ("CompileError", Native::WasmCompileError),
-    ("LinkError", Native::WasmLinkError),
-    ("RuntimeError", Native::WasmRuntimeError),
+pub(super) const WASM_ERRORS: &[(Atom, Native)] = &[
+    (crate::vm::static_atoms::static_atom!("CompileError"), Native::WasmCompileError),
+    (crate::vm::static_atoms::static_atom!("LinkError"), Native::WasmLinkError),
+    (crate::vm::static_atoms::static_atom!("RuntimeError"), Native::WasmRuntimeError),
 ];
 
 /// The largest page count or element count a WebIDL `unsigned long` descriptor member holds.

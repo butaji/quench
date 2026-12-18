@@ -76,7 +76,7 @@ impl Vm {
         constructor_root: RootId,
         capability: &AggregateCapabilityRoots,
     ) -> Result<Option<Value>, JsError> {
-        let resolve_atom = self.intern_atom("resolve");
+        let resolve_atom = crate::vm::static_atoms::static_atom!("resolve");
         let constructor = self.heap.root_value(constructor_root).unwrap();
         match self.get_property(p, constructor, resolve_atom) {
             Ok(resolve) if self.is_function(resolve) => Ok(Some(resolve)),

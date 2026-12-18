@@ -57,7 +57,7 @@ fn numeric_field_pointer_keeps_the_reference_store_barrier_intact() {
     let mut vm = Vm::new(TestHost::default());
     vm.set_memory_policy(crate::MemoryPolicy::Throughput);
     vm.execute(&program).unwrap();
-    let receiver_atom = vm.intern_atom("receiver");
+    let receiver_atom = crate::vm::static_atoms::static_atom!("receiver");
     let receiver = vm.own_property(vm.realm.globals, receiver_atom).unwrap();
     vm.collect_now(&program);
     let (shape, slot) = install_int32_slot_cache(&mut vm, receiver, atom, site);
@@ -221,7 +221,7 @@ fn cached_field_reads_follow_in_place_writes() {
         released,
         &["1", "1", "2"],
         |vm, program| {
-            let value = vm.intern_atom("value");
+            let value = crate::vm::static_atoms::static_atom!("value");
             assert!(
                 field_cache_entries(vm, program, value)
                     .iter()

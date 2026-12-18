@@ -15,7 +15,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let global = self.object();
         self.copy_creator_internal_names(global)?;
-        self.set_builtin_value_named(global, "globalThis", global)?;
+        self.set_builtin_value_named(global, crate::vm::static_atoms::static_atom!("globalThis"), global)?;
         self.install_throw_type_error_for_realm(global)?;
         self.define_global_constants(global)?;
         let (type_error, type_error_prototype) = self.install_global_type_error(program, global)?;
@@ -68,15 +68,14 @@ impl Vm {
     /// global properties.
     fn define_global_constants(&mut self, global: Value) -> Result<(), JsError> {
         for (name, value) in [
-            ("undefined", Value::UNDEFINED),
-            ("NaN", Value::number(f64::NAN)),
-            ("Infinity", Value::number(f64::INFINITY)),
+            (crate::vm::static_atoms::static_atom!("undefined"), Value::UNDEFINED),
+            (crate::vm::static_atoms::static_atom!("NaN"), Value::number(f64::NAN)),
+            (crate::vm::static_atoms::static_atom!("Infinity"), Value::number(f64::INFINITY)),
         ] {
             self.set_builtin_value_named(global, name, value)?;
-            let atom = self.intern_atom(name);
             self.set_property_attributes(
                 global,
-                PropertyKey::string(atom),
+                PropertyKey::string(name),
                 PropertyAttributes::FROZEN,
             );
         }
@@ -99,14 +98,14 @@ impl Vm {
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::RealmTypeError), type_error_prototype);
-        self.set_named_constant(program, type_error, "prototype", type_error_prototype)?;
-        self.set_builtin_value_named(type_error_prototype, "constructor", type_error)?;
+        self.set_named_constant(program, type_error, crate::vm::static_atoms::static_atom!("prototype"), type_error_prototype)?;
+        self.set_builtin_value_named(type_error_prototype, crate::vm::static_atoms::static_atom!("constructor"), type_error)?;
         let type_error_name = self.heap.alloc_string("TypeError".into());
-        self.set_builtin_value_named(type_error_prototype, "name", type_error_name)?;
+        self.set_builtin_value_named(type_error_prototype, crate::vm::static_atoms::static_atom!("name"), type_error_name)?;
         let empty_message = self.heap.alloc_string("".into());
-        self.set_builtin_value_named(type_error_prototype, "message", empty_message)?;
+        self.set_builtin_value_named(type_error_prototype, crate::vm::static_atoms::static_atom!("message"), empty_message)?;
         self.set_builtin_function_length(type_error, 1.0)?;
-        self.set_builtin_value_named(global, "TypeError", type_error)?;
+        self.set_builtin_value_named(global, crate::vm::static_atoms::static_atom!("TypeError"), type_error)?;
         Ok((type_error, type_error_prototype))
     }
 
@@ -119,9 +118,9 @@ impl Vm {
         global: Value,
     ) -> Result<(Value, Value), JsError> {
         let eval = self.native_in(Native::Eval, global, Some(global));
-        self.set_builtin_function_value_named(global, "eval", eval)?;
+        self.set_builtin_function_value_named(global, crate::vm::static_atoms::static_atom!("eval"), eval)?;
         let function = self.native_in(Native::Function, global, Some(global));
-        self.set_named(program, global, "Function", function)?;
+        self.set_named(program, global, crate::vm::static_atoms::static_atom!("Function"), function)?;
         // %Object.prototype% ends every prototype chain of the realm.
         let object_prototype = self.heap.alloc_object(Self::empty_object(Value::NULL));
         self.realm
@@ -162,13 +161,13 @@ impl Vm {
     ) -> Result<(Value, Value), JsError> {
         let set = self.native_in(Native::Set, global, Some(global));
         let set_prototype = self.install_set_prototype(program, set, object_prototype)?;
-        self.set_builtin_value_named(global, "Set", set)?;
+        self.set_builtin_value_named(global, crate::vm::static_atoms::static_atom!("Set"), set)?;
         let shadow_realm = self.native_in(Native::ShadowRealm, global, Some(global));
         self.install_shadow_realm_for_realm(program, global, shadow_realm, object_prototype)?;
-        let proxy = self.named_native_in(Native::Proxy, global, Some(global), "Proxy")?;
-        let revocable = self.named_native_in(Native::ProxyRevocable, global, Some(global), "revocable")?;
-        self.set_builtin_value_named(proxy, "revocable", revocable)?;
-        self.set_builtin_value_named(global, "Proxy", proxy)?;
+        let proxy = self.named_native_in(Native::Proxy, global, Some(global), crate::vm::static_atoms::static_atom!("Proxy"))?;
+        let revocable = self.named_native_in(Native::ProxyRevocable, global, Some(global), crate::vm::static_atoms::static_atom!("revocable"))?;
+        self.set_builtin_value_named(proxy, crate::vm::static_atoms::static_atom!("revocable"), revocable)?;
+        self.set_builtin_value_named(global, crate::vm::static_atoms::static_atom!("Proxy"), proxy)?;
         Ok((set, set_prototype))
     }
 
@@ -221,9 +220,9 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let object = self.named_native_in(Native::Object, global, Some(global), "Object")?;
-        self.set_named(program, object, "prototype", object_prototype)?;
-        self.set_builtin_value_named(object_prototype, "constructor", object)?;
+        let object = self.named_native_in(Native::Object, global, Some(global), crate::vm::static_atoms::static_atom!("Object"))?;
+        self.set_named(program, object, crate::vm::static_atoms::static_atom!("prototype"), object_prototype)?;
+        self.set_builtin_value_named(object_prototype, crate::vm::static_atoms::static_atom!("constructor"), object)?;
         let prototype_atom = self.prototype_atom();
         self.set_property_attributes(
             object,
@@ -235,8 +234,8 @@ impl Vm {
             super::super::native_rows::Holder::ObjectConstructor,
             global,
         )?;
-        self.set_builtin_value_named(global, "Object", object)?;
-        let object_name = self.intern_atom("Object");
+        self.set_builtin_value_named(global, crate::vm::static_atoms::static_atom!("Object"), object)?;
+        let object_name = crate::vm::static_atoms::static_atom!("Object");
         self.set_property_attributes(
             global,
             PropertyKey::string(object_name),
@@ -259,9 +258,9 @@ impl Vm {
         self.install_array_for_realm(program, global, array_prototype)?;
         let map = self.native_in(Native::Map, global, Some(global));
         let map_prototype = self.install_map(program, global, map, object_prototype)?;
-        self.set_builtin_value_named(global, "Map", map)?;
+        self.set_builtin_value_named(global, crate::vm::static_atoms::static_atom!("Map"), map)?;
         let prototype_atom = self.prototype_atom();
-        let atom = self.intern_atom("WeakMap");
+        let atom = crate::vm::static_atoms::static_atom!("WeakMap");
         let weak_map_prototype = self.own_property(global, atom)
             .and_then(|constructor| self.own_property(constructor, prototype_atom))
             .expect("realm WeakMap is installed");
@@ -276,14 +275,14 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<(), JsError> {
         let regexp = self.native_in(Native::RegExp, global, Some(global));
-        let regexp_escape = self.named_native_in(Native::RegExpEscape, global, Some(global), "escape")?;
-        self.set_builtin_value_named(regexp, "escape", regexp_escape)?;
+        let regexp_escape = self.named_native_in(Native::RegExpEscape, global, Some(global), crate::vm::static_atoms::static_atom!("escape"))?;
+        self.set_builtin_value_named(regexp, crate::vm::static_atoms::static_atom!("escape"), regexp_escape)?;
         let regexp_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_regexp_intrinsics(global, regexp, regexp_prototype)?;
         self.install_regexp_accessors(regexp_prototype, global)?;
         self.install_regexp_legacy_accessors(program, regexp, global)?;
         self.install_regexp_symbol_properties(regexp, regexp_prototype, global)?;
-        self.set_builtin_value_named(global, "RegExp", regexp)?;
+        self.set_builtin_value_named(global, crate::vm::static_atoms::static_atom!("RegExp"), regexp)?;
         self.install_array_buffer_for_realm(global, object_prototype).map(drop)
     }
 
@@ -307,7 +306,7 @@ impl Vm {
             .object_mutation(type_error)
             .expect("realm TypeError constructor")
             .set_prototype(realm_error_constructor);
-        self.set_builtin_function_name(type_error, "TypeError")?;
+        self.set_builtin_function_name(type_error, crate::vm::static_atoms::static_atom!("TypeError"))?;
         self.install_error_constructor_rows(
             program,
             global,
@@ -333,12 +332,12 @@ impl Vm {
         self.set_named_constant(
             program,
             realm_error_constructor,
-            "prototype",
+            crate::vm::static_atoms::static_atom!("prototype"),
             realm_error_prototype,
         )?;
         self.set_builtin_value_named(
             realm_error_prototype,
-            "constructor",
+            crate::vm::static_atoms::static_atom!("constructor"),
             realm_error_constructor,
         )?;
         self.install_realm_error_members(
@@ -360,17 +359,17 @@ impl Vm {
         realm_error_constructor: Value,
     ) -> Result<(), JsError> {
         let realm_error_name = self.heap.alloc_string("Error".into());
-        self.set_builtin_value_named(realm_error_prototype, "name", realm_error_name)?;
+        self.set_builtin_value_named(realm_error_prototype, crate::vm::static_atoms::static_atom!("name"), realm_error_name)?;
         let realm_empty_message = self.heap.alloc_string("".into());
-        self.set_builtin_value_named(realm_error_prototype, "message", realm_empty_message)?;
-        let realm_is_error = self.named_native_in(Native::ErrorIsError, global, Some(global), "isError")?;
-        self.set_builtin_value_named(realm_error_constructor, "isError", realm_is_error)?;
-        self.set_builtin_function_name(realm_error_constructor, "Error")?;
-        self.set_builtin_value_named(global, "Error", realm_error_constructor)?;
+        self.set_builtin_value_named(realm_error_prototype, crate::vm::static_atoms::static_atom!("message"), realm_empty_message)?;
+        let realm_is_error = self.named_native_in(Native::ErrorIsError, global, Some(global), crate::vm::static_atoms::static_atom!("isError"))?;
+        self.set_builtin_value_named(realm_error_constructor, crate::vm::static_atoms::static_atom!("isError"), realm_is_error)?;
+        self.set_builtin_function_name(realm_error_constructor, crate::vm::static_atoms::static_atom!("Error"))?;
+        self.set_builtin_value_named(global, crate::vm::static_atoms::static_atom!("Error"), realm_error_constructor)?;
         self.set_realm_builtin_named(
             program,
             realm_error_prototype,
-            "toString",
+            crate::vm::static_atoms::static_atom!("toString"),
             Native::ErrorToString,
             Some(global),
         )
@@ -397,12 +396,12 @@ impl Vm {
                 .intrinsics
                 .builtin_prototypes
                 .insert((global, native), prototype);
-            self.set_named_constant(program, constructor, "prototype", prototype)?;
-            self.set_builtin_value_named(prototype, "constructor", constructor)?;
-            let name_value = self.heap.alloc_string(name.into());
-            self.set_builtin_value_named(prototype, "name", name_value)?;
+            self.set_named_constant(program, constructor, crate::vm::static_atoms::static_atom!("prototype"), prototype)?;
+            self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("constructor"), constructor)?;
+            let name_value = self.heap.alloc_string(self.atom_value(name));
+            self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("name"), name_value)?;
             let empty_message = self.heap.alloc_string("".into());
-            self.set_builtin_value_named(prototype, "message", empty_message)?;
+            self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("message"), empty_message)?;
             self.set_builtin_value_named(global, name, constructor)?;
             self.heap
                 .object_mutation(constructor)
@@ -422,14 +421,13 @@ impl Vm {
     ) -> Result<(), JsError> {
         // The realm's Number constructor installs parseFloat/parseInt once (install_number_for_realm);
         // the global bindings reuse those function objects, since Number.parseInt === parseInt.
-        let number_atom = self.intern_atom("Number");
+        let number_atom = crate::vm::static_atoms::static_atom!("Number");
         let number = self
             .own_property(global, number_atom)
             .expect("realm Number constructor");
-        for name in ["parseFloat", "parseInt"] {
-            let atom = self.intern_atom(name);
+        for name in [crate::vm::static_atoms::static_atom!("parseFloat"), crate::vm::static_atoms::static_atom!("parseInt")] {
             let intrinsic = self
-                .own_property(number, atom)
+                .own_property(number, name)
                 .expect("realm Number parse function");
             self.set_builtin_value_named(global, name, intrinsic)?;
         }
@@ -437,6 +435,6 @@ impl Vm {
         self.install_json_for_realm(program, global)?;
         self.install_symbol_for_realm(program, global, object_prototype)?;
         let intl = self.native_in(Native::IntlInitialize, Value::NULL, Some(global));
-        self.define_lazy_builtin_namespace(program, global, "Intl", intl)
+        self.define_lazy_builtin_namespace(program, global, crate::vm::static_atoms::static_atom!("Intl"), intl)
     }
 }

@@ -214,7 +214,7 @@ impl Vm {
             Some(Cell::RegExp { .. }) => "RegExp",
             Some(Cell::ArrayBuffer { .. }) => "ArrayBuffer",
             Some(Cell::DataView { .. }) => "DataView",
-            Some(Cell::TypedArray { object, .. }) => object.native.kind().name(),
+            Some(Cell::TypedArray { object, .. }) => crate::vm::static_atoms::name_text(object.native.kind().name()),
             Some(Cell::WeakRef { .. }) => "WeakRef",
             Some(Cell::FinalizationRegistry { .. }) => "FinalizationRegistry",
             Some(Cell::Error(_)) => "Error",
@@ -229,9 +229,9 @@ impl Vm {
         realm: Option<Value>,
     ) -> Result<(), JsError> {
         self.install_rows_in_realm(program, prototype, Holder::ObjectPrototype, realm)?;
-        let prototype_atom = self.intern_atom("__proto__");
-        let getter = self.named_native_in(Native::ObjectPrototypeProtoGetter, Value::NULL, realm, "get __proto__")?;
-        let setter = self.named_native_in(Native::ObjectPrototypeProtoSetter, Value::NULL, realm, "set __proto__")?;
+        let prototype_atom = crate::vm::static_atoms::static_atom!("__proto__");
+        let getter = self.named_native_in(Native::ObjectPrototypeProtoGetter, Value::NULL, realm, crate::vm::static_atoms::static_atom!("get __proto__"))?;
+        let setter = self.named_native_in(Native::ObjectPrototypeProtoSetter, Value::NULL, realm, crate::vm::static_atoms::static_atom!("set __proto__"))?;
         self.set_property_with_attributes(
             prototype,
             prototype_atom,
@@ -245,7 +245,7 @@ impl Vm {
         &mut self,
         _program: &ResidualProgram,
         object: Value,
-        name: &str,
+        name: Atom,
         native: Native,
         realm: Option<Value>,
     ) -> Result<(), JsError> {

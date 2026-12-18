@@ -1,62 +1,66 @@
 //! Realm builtin installation: builtin properties.
 
 use super::*;
+use crate::vm::static_atoms;
+use crate::vm::static_atoms::PropertyName;
 
 impl Vm {
-    pub fn set_named(
+    pub fn set_named<'n>(
         &mut self,
         _p: &ResidualProgram,
         object: Value,
-        name: &str,
+        name: impl Into<PropertyName<'n>>,
         value: Value,
     ) -> Result<(), JsError> {
-        let atom = self.intern_atom(name);
-        self.set_property(object, atom, value)
+        let name = self.property_name_atom(name.into());
+        self.set_property(object, name, value)
     }
 
     pub(in crate::vm) fn set_named_constant(
         &mut self,
         _program: &ResidualProgram,
         object: Value,
-        name: &str,
+        name: Atom,
         value: Value,
     ) -> Result<(), JsError> {
-        let atom = self.intern_atom(name);
-        self.set_property_with_attributes(object, atom, value, PropertyAttributes::FROZEN)
+        self.set_property_with_attributes(object, name, value, PropertyAttributes::FROZEN)
     }
 
-    pub fn set_builtin_named(
+    pub fn set_builtin_named<'n>(
         &mut self,
         _program: &ResidualProgram,
         object: Value,
-        name: &str,
+        name: impl Into<PropertyName<'n>>,
         native: Native,
     ) -> Result<(), JsError> {
+        let name = self.property_name_atom(name.into());
         self.install_native_method(object, name, native, None)
     }
 
     pub(in crate::vm) fn install_native_method(
         &mut self,
         object: Value,
-        name: &str,
+        name: Atom,
         native: Native,
         private: Option<(Value, Value)>,
     ) -> Result<(), JsError> {
-        let (atom, function) = self.prepare_native_method(name, native, private)?;
-        self.set_property_with_attributes(object, atom, function, PropertyAttributes::BUILTIN)
+        let function = self.prepare_native_method(name, native, private)?;
+        self.set_property_with_attributes(object, name, function, PropertyAttributes::BUILTIN)
     }
 
     /// A fresh prototype's declared getter never has an intermediate data
     /// slot. Bind its function exactly as a method, then publish the accessor.
+    /// The function is named `get NAME`, which the static atoms derive from `name`.
     pub(in crate::vm) fn install_native_getter(
         &mut self,
         prototype: Value,
-        name: &str,
+        name: Atom,
         native: Native,
         binding: Option<(Value, Value)>,
     ) -> Result<(), JsError> {
-        let (_, getter) = self.prepare_native_method(&format!("get {name}"), native, binding)?;
-        let key = PropertyKey::string(self.intern_atom(name));
+        let getter_name = static_atoms::getter_of(name).expect("a static accessor has a get-name");
+        let getter = self.prepare_native_method(getter_name, native, binding)?;
+        let key = PropertyKey::string(name);
         self.create_shape_accessor_property(
             prototype,
             key,
@@ -68,42 +72,40 @@ impl Vm {
     /// object or adding the value to an unpublished record.
     pub(in crate::vm) fn prepare_native_method(
         &mut self,
-        name: &str,
+        name: Atom,
         native: Native,
         private: Option<(Value, Value)>,
-    ) -> Result<(Atom, Value), JsError> {
-        let atom = self.intern_atom(name);
-        let function = if private.is_none()
+    ) -> Result<Value, JsError> {
+        if private.is_none()
             && let Some(function) = self.native.table.get(native)
         {
-            function
-        } else {
-            let info = crate::vm::promise::native_length(native).map(|length| (atom, length));
-            let function = self.create_builtin(native, private, info);
-            if info.is_some() {
-                return Ok((atom, function));
-            }
-            function
-        };
-        self.set_builtin_function_name(function, name)?;
-        Ok((atom, function))
+            self.set_builtin_function_name(function, name)?;
+            return Ok(function);
+        }
+        let info = crate::vm::promise::native_length(native).map(|length| (name, length));
+        let function = self.create_builtin(native, private, info);
+        if info.is_none() {
+            self.set_builtin_function_name(function, name)?;
+        }
+        Ok(function)
     }
 
     pub(in crate::vm) fn set_builtin_function_value_named(
         &mut self,
         object: Value,
-        name: &str,
+        name: Atom,
         function: Value,
     ) -> Result<(), JsError> {
         self.set_builtin_function_name(function, name)?;
         self.set_builtin_value_named(object, name, function)
     }
 
-    pub fn set_builtin_function_name(
+    pub fn set_builtin_function_name<'n>(
         &mut self,
         function: Value,
-        name: &str,
+        name: impl Into<PropertyName<'n>>,
     ) -> Result<(), JsError> {
+        let name = self.property_name_atom(name.into());
         let atom = self.atom.runtime.name;
         let current = self.own_property(function, atom);
         if current.is_some_and(|value| {
@@ -117,11 +119,7 @@ impl Vm {
         self.override_builtin_function_name(function, name)
     }
 
-    pub fn override_builtin_function_name(
-        &mut self,
-        function: Value,
-        name: &str,
-    ) -> Result<(), JsError> {
+    pub fn override_builtin_function_name(&mut self, function: Value, name: Atom) -> Result<(), JsError> {
         let atom = self.atom.runtime.name;
         let property = PropertyKey::string(atom);
         // An existing `name` is made writable so the store below replaces it. A function
@@ -137,12 +135,11 @@ impl Vm {
         }
         // A builtin's name usually spells the key it is installed under, whose interned
         // string the name then shares instead of copying the text for every function.
-        let name_atom = self.intern_atom(name);
-        let value = self.heap.alloc_string(self.atom_value(name_atom));
+        let value = self.heap.alloc_string(self.atom_value(name));
         self.store_builtin_function_name(function, existing, value)?;
         // A native function's source text derives from this name when requested
         // (`function_source_value`), so creating one records no source string.
-        self.capture_function_name_for_atom(function, name_atom);
+        self.capture_function_name_for_atom(function, name);
         Ok(())
     }
 
@@ -168,16 +165,16 @@ impl Vm {
         Ok(())
     }
 
-    pub fn set_builtin_value_named(
+    pub fn set_builtin_value_named<'n>(
         &mut self,
         object: Value,
-        name: &str,
+        name: impl Into<PropertyName<'n>>,
         value: Value,
     ) -> Result<(), JsError> {
-        let atom = self.intern_atom(name);
+        let name = self.property_name_atom(name.into());
         self.set_property_with_attributes(
             object,
-            atom,
+            name,
             value,
             PropertyAttributes::BUILTIN,
         )?;

@@ -45,9 +45,9 @@ impl Vm {
     /// The target, caller and target realm that the wrapper's native env records.
     fn shadow_wrapper_slots(&mut self) -> (Value, Value, Value) {
         let env = self.active_native_env().unwrap_or(Value::NULL);
-        let target_atom = self.intern_atom("\0quench:shadow-target");
-        let caller_atom = self.intern_atom("\0quench:shadow-caller");
-        let target_realm_atom = self.intern_atom("\0quench:shadow-target-realm");
+        let target_atom = crate::vm::static_atoms::static_atom!("\0quench:shadow-target");
+        let caller_atom = crate::vm::static_atoms::static_atom!("\0quench:shadow-caller");
+        let target_realm_atom = crate::vm::static_atoms::static_atom!("\0quench:shadow-target-realm");
         let target = self
             .own_property(env, target_atom)
             .unwrap_or(Value::UNDEFINED);
@@ -166,9 +166,9 @@ impl Vm {
         target_realm: Value,
     ) -> Result<Value, JsError> {
         let env = self.object();
-        let target_atom = self.intern_atom("\0quench:shadow-target");
-        let caller_atom = self.intern_atom("\0quench:shadow-caller");
-        let target_realm_atom = self.intern_atom("\0quench:shadow-target-realm");
+        let target_atom = crate::vm::static_atoms::static_atom!("\0quench:shadow-target");
+        let caller_atom = crate::vm::static_atoms::static_atom!("\0quench:shadow-caller");
+        let target_realm_atom = crate::vm::static_atoms::static_atom!("\0quench:shadow-target-realm");
         self.set_property(
             env,
             target_atom,
@@ -177,7 +177,7 @@ impl Vm {
         self.set_property(env, caller_atom, caller)?;
         self.set_property(env, target_realm_atom, target_realm)?;
         let wrapper = self.native_in(Native::ShadowRealmWrappedFunction, env, Some(caller));
-        let function_atom = self.intern_atom("Function");
+        let function_atom = crate::vm::static_atoms::static_atom!("Function");
         let constructor = self.get_property(p, caller, function_atom)?;
         let prototype_atom = self.prototype_atom();
         let function_prototype = self.get_property(p, constructor, prototype_atom)?;

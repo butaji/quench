@@ -153,15 +153,15 @@ impl Vm {
         promise: Value,
         prototype: Value,
     ) -> Result<(), JsError> {
-        self.set_builtin_function_name(promise, "Promise")?;
-        self.set_builtin_value_named(promise, "prototype", prototype)?;
+        self.set_builtin_function_name(promise, crate::vm::static_atoms::static_atom!("Promise"))?;
+        self.set_builtin_value_named(promise, crate::vm::static_atoms::static_atom!("prototype"), prototype)?;
         let prototype_atom = self.prototype_atom();
         self.set_property_attributes(
             promise,
             property_key::PropertyKey::string(prototype_atom),
             PropertyAttributes::FROZEN,
         );
-        self.set_builtin_value_named(prototype, "constructor", promise)
+        self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("constructor"), promise)
     }
 
     pub fn promise_object(&mut self) -> Result<Value, JsError> {
@@ -250,9 +250,9 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let (promise, resolve, reject) = self.new_promise_capability(p, constructor)?;
         let result = self.object();
-        self.set_named(p, result, "promise", promise)?;
-        self.set_named(p, result, "resolve", resolve)?;
-        self.set_named(p, result, "reject", reject)?;
+        self.set_named(p, result, crate::vm::static_atoms::static_atom!("promise"), promise)?;
+        self.set_named(p, result, crate::vm::static_atoms::static_atom!("resolve"), resolve)?;
+        self.set_named(p, result, crate::vm::static_atoms::static_atom!("reject"), reject)?;
         Ok(result)
     }
 

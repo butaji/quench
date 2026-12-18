@@ -11,8 +11,8 @@ struct ErrorPrototypes {
 }
 
 impl ErrorPrototypes {
-    fn allocate(&self, vm: &mut Vm, constructor: Value, name: &str) -> Value {
-        let name = vm.heap.alloc_string(JsString::from_text(name));
+    fn allocate(&self, vm: &mut Vm, constructor: Value, name: Atom) -> Value {
+        let name = vm.heap.alloc_string(vm.atom_value(name));
         let message = vm.heap.alloc_string(JsString::from_text(""));
         let values = [constructor, name, message];
         vm.heap.alloc_retained_record(self.header, self.parent, &values)
@@ -31,16 +31,16 @@ impl Vm {
         let (&(name, native), subclasses) = ERROR_CONSTRUCTORS.split_first().expect("Error");
         self.install_error_class(program, native, name, error_prototype)?;
         self.install_error_subclasses(program, error_prototype, subclasses, |_, _, _| Ok(()))?;
-        self.set_builtin_named(program, error_prototype, "toString", Native::ErrorToString)?;
+        self.set_builtin_named(program, error_prototype, crate::vm::static_atoms::static_atom!("toString"), Native::ErrorToString)?;
         let error_constructor = self.native_value(Native::Error);
         self.install_error_stack_api(program, error_constructor)?;
-        self.set_builtin_named(program, error_constructor, "isError", Native::ErrorIsError)?;
+        self.set_builtin_named(program, error_constructor, crate::vm::static_atoms::static_atom!("isError"), Native::ErrorIsError)?;
         let realm_constructor = self.native_value(Native::RealmTypeError);
         let realm_prototype = self.heap.alloc_object(Self::empty_object(error_prototype));
-        self.set_named(program, realm_constructor, "prototype", realm_prototype)?;
-        self.set_named(program, realm_prototype, "constructor", realm_constructor)?;
+        self.set_named(program, realm_constructor, crate::vm::static_atoms::static_atom!("prototype"), realm_prototype)?;
+        self.set_named(program, realm_prototype, crate::vm::static_atoms::static_atom!("constructor"), realm_constructor)?;
         let realm_name = self.heap.alloc_string(JsString::from_text("TypeError"));
-        self.set_named(program, realm_prototype, "name", realm_name)?;
+        self.set_named(program, realm_prototype, crate::vm::static_atoms::static_atom!("name"), realm_name)?;
         Ok(())
     }
 
@@ -50,8 +50,8 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
         parent: Value,
-        classes: &[(&str, Native)],
-        mut publish: impl FnMut(&mut Vm, &str, Value) -> Result<(), JsError>,
+        classes: &[(Atom, Native)],
+        mut publish: impl FnMut(&mut Vm, Atom, Value) -> Result<(), JsError>,
     ) -> Result<(), JsError> {
         let Some((&(name, native), rest)) = classes.split_first() else {
             return Ok(());
@@ -79,17 +79,17 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
         native: Native,
-        name: &str,
+        name: Atom,
         prototype: Value,
     ) -> Result<Value, JsError> {
         let constructor = self.native_value(native);
         self.link_error_prototype(program, native, prototype, constructor)?;
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("constructor"), constructor)?;
         self.set_builtin_function_name(constructor, name)?;
-        let name_value = self.heap.alloc_string(JsString::from_text(name));
-        self.set_builtin_value_named(prototype, "name", name_value)?;
+        let name_value = self.heap.alloc_string(self.atom_value(name));
+        self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("name"), name_value)?;
         let empty_message = self.heap.alloc_string(JsString::from_text(""));
-        self.set_builtin_value_named(prototype, "message", empty_message)?;
+        self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("message"), empty_message)?;
         if native != Native::Error {
             self.inherit_error_constructor(constructor);
         }
@@ -107,7 +107,7 @@ impl Vm {
             .intrinsics
             .builtin_prototypes
             .insert((self.realm.globals, native), prototype);
-        self.set_named_constant(program, constructor, "prototype", prototype)
+        self.set_named_constant(program, constructor, crate::vm::static_atoms::static_atom!("prototype"), prototype)
     }
 
     fn inherit_error_constructor(&mut self, constructor: Value) {
@@ -255,10 +255,10 @@ impl Vm {
                 let message = self.coerce_js_string(program, value)?;
                 let message = self.heap.alloc_string(message);
                 let object = self.heap.root_value(root).unwrap();
-                self.set_builtin_value_named(object, "message", message)?;
+                self.set_builtin_value_named(object, crate::vm::static_atoms::static_atom!("message"), message)?;
             }
             if let Some([error, suppressed]) = suppressed {
-                for (name, value) in [("error", error), ("suppressed", suppressed)] {
+                for (name, value) in [(crate::vm::static_atoms::static_atom!("error"), error), (crate::vm::static_atoms::static_atom!("suppressed"), suppressed)] {
                     let value = self.heap.root_value(value).unwrap();
                     let object = self.heap.root_value(root).unwrap();
                     self.set_builtin_value_named(object, name, value)?;
@@ -282,14 +282,14 @@ impl Vm {
         object: RootId,
         options: RootId,
     ) -> Result<(), JsError> {
-        let cause_atom = self.intern_atom("cause");
+        let cause_atom = crate::vm::static_atoms::static_atom!("cause");
         let cause_key = self.heap.alloc_string("cause".into());
         let value = self.heap.root_value(options).unwrap();
         if self.has_property(program, value, cause_key)? {
             let options = self.heap.root_value(options).unwrap();
             let cause = self.get_property(program, options, cause_atom)?;
             let object = self.heap.root_value(object).unwrap();
-            self.set_builtin_value_named(object, "cause", cause)?;
+            self.set_builtin_value_named(object, crate::vm::static_atoms::static_atom!("cause"), cause)?;
         }
         Ok(())
     }
@@ -390,7 +390,7 @@ impl Vm {
         roots.errors = self.iterable_to_rooted_list(program, input)?;
         let errors = self.aggregate_errors_array(&roots.errors);
         let value = self.heap.root_value(root).unwrap();
-        self.set_builtin_value_named(value, "errors", errors)?;
+        self.set_builtin_value_named(value, crate::vm::static_atoms::static_atom!("errors"), errors)?;
         Ok(value)
     }
 
@@ -405,7 +405,7 @@ impl Vm {
         let message = self.coerce_js_string(program, message)?;
         let message = self.heap.alloc_string(message);
         let value = self.heap.root_value(root).unwrap();
-        self.set_builtin_value_named(value, "message", message)
+        self.set_builtin_value_named(value, crate::vm::static_atoms::static_atom!("message"), message)
     }
 
     /// Captures the stack of the AggregateError `root`, whose stack skips the frames above

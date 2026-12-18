@@ -53,12 +53,12 @@ fn eager_result(c: &mut Context<'_>, mode: &str) -> Result<RootId, RootedError> 
     let used = c.heap_memory_composition().used_bytes() as f64;
     let result = c.object_rooted()?;
     let total = measurement(c, used)?;
-    c.assign_named_property_rooted(result, "total", total)?;
+    c.assign_named_property_rooted(result, quench_runtime::static_name!("total"), total)?;
     if mode == DETAILED_MODE {
         let current = measurement(c, used)?;
-        c.assign_named_property_rooted(result, "current", current)?;
+        c.assign_named_property_rooted(result, quench_runtime::static_name!("current"), current)?;
         let other = c.array_rooted(&[])?;
-        c.assign_named_property_rooted(result, "other", other)?;
+        c.assign_named_property_rooted(result, quench_runtime::static_name!("other"), other)?;
     }
     Ok(result)
 }
@@ -67,8 +67,8 @@ fn eager_result(c: &mut Context<'_>, mode: &str) -> Result<RootId, RootedError> 
 fn measurement(c: &mut Context<'_>, used: f64) -> Result<RootId, RootedError> {
     let result = c.object_rooted()?;
     let estimate = c.number(used);
-    c.assign_named_property_rooted(result, "jsMemoryEstimate", estimate)?;
+    c.assign_named_property_rooted(result, quench_runtime::static_name!("jsMemoryEstimate"), estimate)?;
     let range = c.array_rooted(&[estimate, estimate])?;
-    c.assign_named_property_rooted(result, "jsMemoryRange", range)?;
+    c.assign_named_property_rooted(result, quench_runtime::static_name!("jsMemoryRange"), range)?;
     Ok(result)
 }

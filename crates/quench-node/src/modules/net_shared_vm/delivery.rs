@@ -127,7 +127,7 @@ pub(crate) fn readable_end(
     let allow = context.get_property_rooted(socket, key)?;
     if !context.truthy_rooted(allow)? {
         let replacement = context.host_function_data()?;
-        context.set_named_property_rooted(socket, "write", replacement)?;
+        context.set_named_property_rooted(socket, quench_runtime::static_name!("write"), replacement)?;
     }
     Ok(context.undefined())
 }

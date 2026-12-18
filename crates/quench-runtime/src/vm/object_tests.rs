@@ -150,8 +150,8 @@ fn assert_output_in_both_modes(
     check: impl Fn(&mut Vm, &ResidualProgram),
 ) {
     for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
+        (crate::vm::static_atoms::static_atom!("specialized"), Engine::specialize as fn(Atom, &str) -> _),
+        (crate::vm::static_atoms::static_atom!("unspecialized"), Engine::specialize_unspecialized),
     ] {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));

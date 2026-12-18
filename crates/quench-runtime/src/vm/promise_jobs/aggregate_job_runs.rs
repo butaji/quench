@@ -120,7 +120,7 @@ impl Vm {
         let result = self
             .heap
             .alloc_object(Self::empty_object(self.proto.object));
-        let status_atom = self.intern_atom("status");
+        let status_atom = crate::vm::static_atoms::static_atom!("status");
         let status = if rejected { "rejected" } else { "fulfilled" };
         let status_value = self.heap.alloc_string(status.into());
         self.set_property(result, status_atom, status_value)?;

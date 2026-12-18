@@ -67,12 +67,12 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         c.assign_named_property_rooted(class, name, function)?;
     }
     let module = c.object_rooted()?;
-    c.assign_named_property_rooted(module, "BuiltinModule", class)?;
+    c.assign_named_property_rooted(module, quench_runtime::static_name!("BuiltinModule"), class)?;
     let binding = c.host_function_named(
         operation!("traceInternal"),
         "internalBinding",
     )?;
-    c.assign_named_property_rooted(module, "internalBinding", binding)?;
+    c.assign_named_property_rooted(module, quench_runtime::static_name!("internalBinding"), binding)?;
     Ok(module)
 }
 

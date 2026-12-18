@@ -15,7 +15,7 @@ impl Vm {
         if matches!(primitive.as_number(), Some(number) if !number.is_finite()) {
             return Ok(Value::NULL);
         }
-        let key = self.intern_atom("toISOString");
+        let key = crate::vm::static_atoms::static_atom!("toISOString");
         let method = self.get_property(p, receiver, key)?;
         self.call_value(p, method, receiver, &[])
     }

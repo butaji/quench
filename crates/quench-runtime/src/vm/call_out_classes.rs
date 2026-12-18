@@ -232,18 +232,18 @@ impl Vm {
         if let Some(source_name) = self.programs.source_name(program).map(str::to_owned) {
             let url = self.host.import_meta_url(&source_name);
             let url = self.heap.alloc_string(url.into());
-            let url_atom = self.intern_atom("url");
+            let url_atom = crate::vm::static_atoms::static_atom!("url");
             self.set_property(value, url_atom, url)?;
             if let Some(filename) = self.host.import_meta_filename(&source_name) {
                 let filename_value = self.heap.alloc_string(filename.as_str().into());
-                let filename_atom = self.intern_atom("filename");
+                let filename_atom = crate::vm::static_atoms::static_atom!("filename");
                 self.set_property(value, filename_atom, filename_value)?;
                 let dirname = std::path::Path::new(&filename)
                     .parent()
                     .and_then(|path| path.to_str());
                 if let Some(dirname) = dirname {
                     let dirname_value = self.heap.alloc_string(dirname.into());
-                    let dirname_atom = self.intern_atom("dirname");
+                    let dirname_atom = crate::vm::static_atoms::static_atom!("dirname");
                     self.set_property(value, dirname_atom, dirname_value)?;
                 }
             }

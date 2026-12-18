@@ -198,7 +198,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         "StringDecoder",
     )?;
     install_members(c, class, &LENGTH_ONE, Attrs::CONFIGURABLE, &[])?;
-    let prototype = c.get_named_property_rooted(class, "prototype")?;
+    let prototype = c.get_named_property_rooted(class, quench_runtime::static_name!("prototype"))?;
     install_members(c, prototype, &DECODER_METHODS, Attrs::ENUMERABLE, &[])?;
     install_members(c, prototype, &FIELD_GETTERS, Attrs::ENUMERABLE, &[])?;
     let module = c.object_rooted()?;
@@ -373,7 +373,7 @@ pub(crate) fn text(
     let undefined = c.undefined();
     let input = args.first().copied().unwrap_or(undefined);
     let offset = args.get(1).copied().unwrap_or(undefined);
-    let slice = c.get_named_property_rooted(input, "slice")?;
+    let slice = c.get_named_property_rooted(input, quench_runtime::static_name!("slice"))?;
     let sliced = c.call_rooted(slice, input, &[offset])?;
     write(c, this, &[sliced])
 }
@@ -394,7 +394,7 @@ pub(crate) fn field(
     };
     match index {
         0 => {
-            let subarray = c.get_named_property_rooted(state, "subarray")?;
+            let subarray = c.get_named_property_rooted(state, quench_runtime::static_name!("subarray"))?;
             let start = c.number(Layout::INCOMPLETE_START as f64);
             let end = c.number(Layout::INCOMPLETE_END as f64);
             c.call_rooted(subarray, state, &[start, end])

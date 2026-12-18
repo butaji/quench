@@ -25,7 +25,7 @@ impl Vm {
                 edge.set_prototype(Value::NULL);
             }
             vm.heap.set_fresh_raw_json(object);
-            let raw_atom = vm.intern_atom("rawJSON");
+            let raw_atom = crate::vm::static_atoms::static_atom!("rawJSON");
             let raw_text_value = vm.heap.alloc_string(text);
             vm.with_call_roots([raw_text_value], |vm| {
                 let key = vm.heap.alloc_string(vm.atom_name(raw_atom).into());
@@ -88,7 +88,7 @@ impl Vm {
         };
         let reviver_root = self.heap.root(reviver);
         let holder = self.json_object();
-        let empty = self.intern_atom("");
+        let empty = crate::vm::static_atoms::static_atom!("");
         let result = self.with_call_roots([holder], |vm| {
             vm.set_property(holder, empty, value)?;
             vm.json_internalize(
@@ -256,7 +256,7 @@ impl Vm {
         context: RootId,
         source: JsString,
     ) -> Result<(), JsError> {
-        let source_atom = self.intern_atom("source");
+        let source_atom = crate::vm::static_atoms::static_atom!("source");
         let source_value = self.heap.alloc_string(source);
         let source_root = self.heap.root(source_value);
         let context = self.heap.root_value(context).unwrap();

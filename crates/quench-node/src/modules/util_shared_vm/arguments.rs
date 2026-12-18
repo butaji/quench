@@ -257,7 +257,7 @@ pub(crate) fn argument_type_error_with_expected<N: ArgName>(
     units.extend(format!(" must be {expected}. Received {received}").encode_utf16());
     let error = context.type_error_rooted("")?;
     let message = context.string_units_rooted(&units);
-    context.assign_named_property_rooted(error, "message", message)?;
+    context.assign_named_property_rooted(error, quench_runtime::static_name!("message"), message)?;
     crate::modules::node_errors_shared_vm::decorate_argument_type(context, error)?;
     Ok(context.throw(error))
 }
@@ -303,7 +303,7 @@ pub(crate) fn argument_value_error_inspected<N: ArgName>(
     units.extend(detail);
     let message = context.string_units_rooted(&units);
     let error = context.type_error_rooted("")?;
-    context.set_named_property_rooted(error, "message", message)?;
+    context.set_named_property_rooted(error, quench_runtime::static_name!("message"), message)?;
     crate::modules::node_errors_shared_vm::decorate_type_error(
         context,
         error,

@@ -161,7 +161,7 @@ impl Vm {
         descriptor: Value,
     ) -> Result<Value, JsError> {
         self.require_object(p, descriptor, Expected::WebAssemblyTagDescriptorMustBeAnObject)?;
-        let atom = self.intern_atom("parameters");
+        let atom = crate::vm::static_atoms::static_atom!("parameters");
         let parameters = self.get_property(p, descriptor, atom)?;
         let parameters = self.create_list_from_array_like(
             p,

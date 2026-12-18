@@ -25,41 +25,41 @@ pub(crate) enum OptionValue {
     Absent,
 }
 
-const LOCALE_METHODS: &[(&str, Native)] = &[
-    ("toString", Native::IntlLocaleToString),
-    ("maximize", Native::IntlLocaleMaximize),
-    ("minimize", Native::IntlLocaleMinimize),
-    ("getCalendars", Native::IntlLocaleGetCalendars),
-    ("getCollations", Native::IntlLocaleGetCollations),
-    ("getHourCycles", Native::IntlLocaleGetHourCycles),
-    ("getNumberingSystems", Native::IntlLocaleGetNumberingSystems),
-    ("getTimeZones", Native::IntlLocaleGetTimeZones),
-    ("getTextInfo", Native::IntlLocaleGetTextInfo),
-    ("getWeekInfo", Native::IntlLocaleGetWeekInfo),
+const LOCALE_METHODS: &[(quench_runtime::bytecode::Atom, Native)] = &[
+    (quench_runtime::static_atom!("toString"), Native::IntlLocaleToString),
+    (quench_runtime::static_atom!("maximize"), Native::IntlLocaleMaximize),
+    (quench_runtime::static_atom!("minimize"), Native::IntlLocaleMinimize),
+    (quench_runtime::static_atom!("getCalendars"), Native::IntlLocaleGetCalendars),
+    (quench_runtime::static_atom!("getCollations"), Native::IntlLocaleGetCollations),
+    (quench_runtime::static_atom!("getHourCycles"), Native::IntlLocaleGetHourCycles),
+    (quench_runtime::static_atom!("getNumberingSystems"), Native::IntlLocaleGetNumberingSystems),
+    (quench_runtime::static_atom!("getTimeZones"), Native::IntlLocaleGetTimeZones),
+    (quench_runtime::static_atom!("getTextInfo"), Native::IntlLocaleGetTextInfo),
+    (quench_runtime::static_atom!("getWeekInfo"), Native::IntlLocaleGetWeekInfo),
 ];
 
-const LOCALE_GETTERS: &[(&str, Native)] = &[
-    ("baseName", Native::IntlLocaleBaseNameGetter),
-    ("language", Native::IntlLocaleLanguageGetter),
-    ("script", Native::IntlLocaleScriptGetter),
-    ("region", Native::IntlLocaleRegionGetter),
-    ("variants", Native::IntlLocaleVariantsGetter),
-    ("calendar", Native::IntlLocaleCalendarGetter),
-    ("collation", Native::IntlLocaleCollationGetter),
-    ("hourCycle", Native::IntlLocaleHourCycleGetter),
-    ("caseFirst", Native::IntlLocaleCaseFirstGetter),
-    ("firstDayOfWeek", Native::IntlLocaleFirstDayOfWeekGetter),
-    ("numberingSystem", Native::IntlLocaleNumberingSystemGetter),
-    ("numeric", Native::IntlLocaleNumericGetter),
+const LOCALE_GETTERS: &[(quench_runtime::bytecode::Atom, Native)] = &[
+    (quench_runtime::static_atom!("baseName"), Native::IntlLocaleBaseNameGetter),
+    (quench_runtime::static_atom!("language"), Native::IntlLocaleLanguageGetter),
+    (quench_runtime::static_atom!("script"), Native::IntlLocaleScriptGetter),
+    (quench_runtime::static_atom!("region"), Native::IntlLocaleRegionGetter),
+    (quench_runtime::static_atom!("variants"), Native::IntlLocaleVariantsGetter),
+    (quench_runtime::static_atom!("calendar"), Native::IntlLocaleCalendarGetter),
+    (quench_runtime::static_atom!("collation"), Native::IntlLocaleCollationGetter),
+    (quench_runtime::static_atom!("hourCycle"), Native::IntlLocaleHourCycleGetter),
+    (quench_runtime::static_atom!("caseFirst"), Native::IntlLocaleCaseFirstGetter),
+    (quench_runtime::static_atom!("firstDayOfWeek"), Native::IntlLocaleFirstDayOfWeekGetter),
+    (quench_runtime::static_atom!("numberingSystem"), Native::IntlLocaleNumberingSystemGetter),
+    (quench_runtime::static_atom!("numeric"), Native::IntlLocaleNumericGetter),
 ];
 
 /// `Intl.NumberFormat.prototype`'s members in key order.
-const NUMBER_FORMAT_MEMBERS: [(&str, Native); 5] = [
-    ("resolvedOptions", Native::IntlNumberFormatResolvedOptions),
-    ("format", Native::IntlNumberFormatFormatGetter),
-    ("formatToParts", Native::IntlNumberFormatFormatToParts),
-    ("formatRange", Native::IntlNumberFormatFormatRange),
-    ("formatRangeToParts", Native::IntlNumberFormatFormatRangeToParts),
+const NUMBER_FORMAT_MEMBERS: [(quench_runtime::bytecode::Atom, Native); 5] = [
+    (quench_runtime::static_atom!("resolvedOptions"), Native::IntlNumberFormatResolvedOptions),
+    (quench_runtime::static_atom!("format"), Native::IntlNumberFormatFormatGetter),
+    (quench_runtime::static_atom!("formatToParts"), Native::IntlNumberFormatFormatToParts),
+    (quench_runtime::static_atom!("formatRange"), Native::IntlNumberFormatFormatRange),
+    (quench_runtime::static_atom!("formatRangeToParts"), Native::IntlNumberFormatFormatRangeToParts),
 ];
 
 #[quench_macros::ext(IntlNamespaceVm)]
@@ -74,7 +74,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let Some(env) = self.active_native_env() else {
             let intl = self.build_intl_namespace(program, object_prototype)?;
-            return self.set_builtin_value_named(global, "Intl", intl);
+            return self.set_builtin_value_named(global, quench_runtime::static_atom!("Intl"), intl);
         };
         let (intl, index) = self.namespace_group_of_env(program, env)?;
         let (_, _, install) = INTL_GROUPS[index];
@@ -92,10 +92,10 @@ impl Vm {
         let intl = self.allocate_object(Self::empty_object(object_prototype));
         let get_canonical_locales =
             self.native_in(Native::IntlGetCanonicalLocales, global, Some(global));
-        self.install_builtin_static_function(intl, "getCanonicalLocales", get_canonical_locales)?;
+        self.install_builtin_static_function(intl, quench_runtime::static_atom!("getCanonicalLocales"), get_canonical_locales)?;
         let supported_values =
             self.native_in(Native::IntlSupportedValuesOf, global, Some(global));
-        self.install_builtin_static_function(intl, "supportedValuesOf", supported_values)?;
+        self.install_builtin_static_function(intl, quench_runtime::static_atom!("supportedValuesOf"), supported_values)?;
         self.install_builtin_to_string_tag(intl, "Intl")?;
         for (index, &(name, _, _)) in INTL_GROUPS.iter().enumerate() {
             self.define_namespace_group(program, intl, Native::IntlInitialize, index, &[name])?;
@@ -112,11 +112,11 @@ impl Vm {
         holder: Value,
         initialize: Native,
         index: usize,
-        names: &[&str],
+        names: &[quench_runtime::bytecode::Atom],
     ) -> Result<(), JsError> {
         let env = self.namespace_group_env(holder, index)?;
         let initializer = self.native_in(initialize, env, Some(self.realm.globals));
-        let members = names.iter().map(|name| (*name, false)).collect::<Vec<_>>();
+        let members = names.iter().map(|&name| (name, false)).collect::<Vec<_>>();
         self.define_lazy_members(program, holder, &members, initializer)
     }
 
@@ -149,8 +149,8 @@ impl Vm {
     pub(crate) fn materialize_namespace_member(
         &mut self,
         program: &ResidualProgram,
-        namespace: &str,
-        member: &str,
+        namespace: quench_runtime::bytecode::Atom,
+        member: quench_runtime::bytecode::Atom,
         built: impl Fn(&Self) -> bool,
         detached: impl FnOnce(&mut Self) -> Result<Value, JsError>,
     ) -> Result<(), JsError> {
@@ -158,8 +158,8 @@ impl Vm {
             return Ok(());
         }
         let global = self.realm.globals;
-        let namespace_atom = self.intern_atom(namespace);
-        let member_key = PropertyKey::string(self.intern_atom(member));
+        let namespace_atom = namespace;
+        let member_key = PropertyKey::string(member);
         self.materialize_lazy_data_property(program, global, PropertyKey::string(namespace_atom))?;
         if let Some(holder) = self
             .own_property(global, namespace_atom)
@@ -186,7 +186,7 @@ impl Vm {
             IntlIntrinsic::NumberFormatConstructor,
             constructor,
         );
-        self.set_builtin_function_name(constructor, "NumberFormat")?;
+        self.set_builtin_function_name(constructor, quench_runtime::static_atom!("NumberFormat"))?;
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm.intrinsics.set_intl(
             global,
@@ -202,11 +202,11 @@ impl Vm {
         self.link_frozen_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.NumberFormat")?;
         self.install_number_format_methods(global, prototype)?;
-        self.set_builtin_value_named(intl, "NumberFormat", constructor)?;
+        self.set_builtin_value_named(intl, quench_runtime::static_atom!("NumberFormat"), constructor)?;
         let supported =
             self.native_in(Native::IntlNumberFormatSupportedLocalesOf, global, Some(global));
-        self.set_builtin_function_name(supported, "supportedLocalesOf")?;
-        self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)
+        self.set_builtin_function_name(supported, quench_runtime::static_atom!("supportedLocalesOf"))?;
+        self.set_builtin_value_named(constructor, quench_runtime::static_atom!("supportedLocalesOf"), supported)
     }
 
     /// The prototype members in key order; `format` is a getter, the rest are methods.
@@ -222,9 +222,9 @@ impl Vm {
                 self.set_builtin_value_named(prototype, name, function)?;
                 continue;
             }
-            self.set_builtin_function_name(function, "get format")?;
+            self.set_builtin_function_name(function, quench_runtime::static_atom!("get format"))?;
             self.set_builtin_value_named(prototype, name, function)?;
-            let atom = self.intern_atom(name);
+            let atom = name;
             self.set_property_attributes(
                 prototype,
                 PropertyKey::string(atom),
@@ -246,7 +246,7 @@ impl Vm {
         };
         self.materialize_namespace_member(
             program,
-            "Intl",
+            quench_runtime::static_atom!("Intl"),
             name,
             |vm| vm.intl_constructor_built(constructor),
             |vm| {
@@ -287,7 +287,7 @@ impl Vm {
         self.realm
             .intrinsics
             .set_intl(global, IntlIntrinsic::LocalePrototype, prototype);
-        self.set_builtin_function_name(locale, "Locale")?;
+        self.set_builtin_function_name(locale, quench_runtime::static_atom!("Locale"))?;
         self.link_frozen_constructor(locale, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.Locale")?;
         for &(name, native) in LOCALE_METHODS {
@@ -297,22 +297,23 @@ impl Vm {
         }
         for &(name, native) in LOCALE_GETTERS {
             let getter = self.native_in(native, global, Some(global));
-            self.set_builtin_function_name(getter, &format!("get {name}"))?;
+            let getter_name = format!("get {}", self.atom_name(name));
+            self.set_builtin_function_name(getter, getter_name.as_str())?;
             self.set_builtin_value_named(prototype, name, getter)?;
-            let atom = self.intern_atom(name);
+            let atom = name;
             self.set_property_attributes(
                 prototype,
                 PropertyKey::string(atom),
                 PropertyAttributes::builtin_accessor(Some(getter), None),
             );
         }
-        self.set_builtin_value_named(intl, "Locale", locale)
+        self.set_builtin_value_named(intl, quench_runtime::static_atom!("Locale"), locale)
     }
 
     fn install_builtin_static_function(
         &mut self,
         object: Value,
-        name: &str,
+        name: quench_runtime::bytecode::Atom,
         function: Value,
     ) -> Result<(), JsError> {
         self.set_builtin_function_name(function, name)?;

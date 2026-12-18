@@ -4,26 +4,26 @@ use super::*;
 
 /// The constructors whose fallback prototype is the `prototype` of a named global. Typed array
 /// constructors, error constructors and WASM errors are named by their own tables.
-const CONSTRUCTOR_INTRINSIC_NAMES: &[(Native, &str)] = &[
-    (Native::Object, "Object"),
-    (Native::Function, "Function"),
-    (Native::AsyncFunction, "AsyncFunction"),
-    (Native::GeneratorFunction, "GeneratorFunction"),
-    (Native::AsyncGeneratorFunction, "AsyncGeneratorFunction"),
-    (Native::RegExp, "RegExp"),
-    (Native::Number, "Number"),
-    (Native::String, "String"),
-    (Native::Iterator, "Iterator"),
-    (Native::Boolean, "Boolean"),
-    (Native::DataView, "DataView"),
-    (Native::Date, "Date"),
-    (Native::Promise, "Promise"),
-    (Native::RealmTypeError, "TypeError"),
+const CONSTRUCTOR_INTRINSIC_NAMES: &[(Native, Atom)] = &[
+    (Native::Object, crate::vm::static_atoms::static_atom!("Object")),
+    (Native::Function, crate::vm::static_atoms::static_atom!("Function")),
+    (Native::AsyncFunction, crate::vm::static_atoms::static_atom!("AsyncFunction")),
+    (Native::GeneratorFunction, crate::vm::static_atoms::static_atom!("GeneratorFunction")),
+    (Native::AsyncGeneratorFunction, crate::vm::static_atoms::static_atom!("AsyncGeneratorFunction")),
+    (Native::RegExp, crate::vm::static_atoms::static_atom!("RegExp")),
+    (Native::Number, crate::vm::static_atoms::static_atom!("Number")),
+    (Native::String, crate::vm::static_atoms::static_atom!("String")),
+    (Native::Iterator, crate::vm::static_atoms::static_atom!("Iterator")),
+    (Native::Boolean, crate::vm::static_atoms::static_atom!("Boolean")),
+    (Native::DataView, crate::vm::static_atoms::static_atom!("DataView")),
+    (Native::Date, crate::vm::static_atoms::static_atom!("Date")),
+    (Native::Promise, crate::vm::static_atoms::static_atom!("Promise")),
+    (Native::RealmTypeError, crate::vm::static_atoms::static_atom!("TypeError")),
 ];
 
 /// The global whose `prototype` a native constructor falls back to: a typed array kind's global,
 /// a table entry, or a WASM error's global.
-fn constructor_intrinsic_name(native: Native) -> Option<&'static str> {
+fn constructor_intrinsic_name(native: Native) -> Option<Atom> {
     TypedArrayKind::of_constructor(native)
         .map(TypedArrayKind::name)
         .or_else(|| {
@@ -73,7 +73,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         native: Native,
-        intrinsic: &str,
+        intrinsic: Atom,
         realm: Value,
         prototype_atom: Atom,
     ) -> Result<Value, JsError> {
@@ -92,7 +92,7 @@ impl Vm {
         {
             return Ok(prototype);
         }
-        let constructor_atom = self.intern_atom(intrinsic);
+        let constructor_atom = intrinsic;
         let constructor = self.get_property(p, realm, constructor_atom)?;
         self.get_property(p, constructor, prototype_atom)
     }
@@ -116,7 +116,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         match TypedArrayKind::of_constructor(native) {
             Some(kind) => {
-                let name = kind.name();
+                let name = crate::vm::static_atoms::name_text(kind.name());
                 self.construct_typed_array_with_new_target(p, args, kind, name, Some(new_target))
             }
             None => self.construct_core_native(p, native, args, new_target),

@@ -12,6 +12,7 @@
 
 use crate::heap::mutation::Integrity;
 use super::*;
+use crate::vm::static_atoms::PropertyName;
 use crate::api::DescriptorFields;
 use quench_edge::ShapeId;
 
@@ -93,8 +94,8 @@ impl StartupIntrinsics {
 impl Vm {
     /// Read a captured data property without temporarily changing guest state.
     /// This also works after a script makes its replacement non-configurable.
-    pub(crate) fn startup_data_property(&self, holder: Value, name: &str) -> Option<Value> {
-        let key = PropertyKey::string(self.lookup_atom(name)?);
+    pub(crate) fn startup_data_property(&self, holder: Value, name: PropertyName<'_>) -> Option<Value> {
+        let key = PropertyKey::string(self.lookup_property_name(name)?);
         let sealed = self
             .startup_intrinsics
             .holders
@@ -169,7 +170,7 @@ impl Vm {
     #[quench_macros::test_visible]
     pub(crate) fn seal_startup_intrinsics(&mut self) {
         let globals = self.realm.globals;
-        let prototype_atom = self.intern_atom("prototype");
+        let prototype_atom = crate::vm::static_atoms::static_atom!("prototype");
         self.startup_intrinsics.holders = self.capture_intrinsics(globals, prototype_atom);
         self.startup_intrinsics.roots_old = false;
         self.mark_holders_intact();

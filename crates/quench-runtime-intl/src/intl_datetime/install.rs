@@ -13,7 +13,7 @@ impl Vm {
             IntlIntrinsic::DateTimeFormatConstructor,
             constructor,
         );
-        self.set_builtin_function_name(constructor, "DateTimeFormat")?;
+        self.set_builtin_function_name(constructor, quench_runtime::static_atom!("DateTimeFormat"))?;
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
@@ -35,9 +35,9 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         let getter = self.native_in(Native::IntlDateTimeFormatFormatGetter, global, Some(global));
-        self.set_builtin_function_name(getter, "get format")?;
+        self.set_builtin_function_name(getter, quench_runtime::static_atom!("get format"))?;
         let format_atom = self.intern_atom("format");
-        self.set_builtin_value_named(prototype, "format", getter)?;
+        self.set_builtin_value_named(prototype, quench_runtime::static_atom!("format"), getter)?;
         self.set_property_attributes(
             prototype,
             PropertyKey::string(format_atom),
@@ -45,13 +45,13 @@ impl Vm {
         );
         let resolved =
             self.native_in(Native::IntlDateTimeFormatResolvedOptions, global, Some(global));
-        self.set_builtin_function_name(resolved, "resolvedOptions")?;
-        self.set_builtin_value_named(prototype, "resolvedOptions", resolved)?;
+        self.set_builtin_function_name(resolved, quench_runtime::static_atom!("resolvedOptions"))?;
+        self.set_builtin_value_named(prototype, quench_runtime::static_atom!("resolvedOptions"), resolved)?;
         for (name, native) in [
-            ("formatToParts", Native::IntlDateTimeFormatFormatToParts),
-            ("formatRange", Native::IntlDateTimeFormatFormatRange),
+            (quench_runtime::static_atom!("formatToParts"), Native::IntlDateTimeFormatFormatToParts),
+            (quench_runtime::static_atom!("formatRange"), Native::IntlDateTimeFormatFormatRange),
             (
-                "formatRangeToParts",
+                quench_runtime::static_atom!("formatRangeToParts"),
                 Native::IntlDateTimeFormatFormatRangeToParts,
             ),
         ] {
@@ -70,8 +70,8 @@ impl Vm {
     ) -> Result<(), JsError> {
         let supported =
             self.native_in(Native::IntlDateTimeFormatSupportedLocalesOf, global, Some(global));
-        self.set_builtin_function_name(supported, "supportedLocalesOf")?;
-        self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)?;
-        self.set_builtin_value_named(intl, "DateTimeFormat", constructor)
+        self.set_builtin_function_name(supported, quench_runtime::static_atom!("supportedLocalesOf"))?;
+        self.set_builtin_value_named(constructor, quench_runtime::static_atom!("supportedLocalesOf"), supported)?;
+        self.set_builtin_value_named(intl, quench_runtime::static_atom!("DateTimeFormat"), constructor)
     }
 }

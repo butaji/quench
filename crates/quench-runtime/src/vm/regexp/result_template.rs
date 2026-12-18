@@ -52,9 +52,9 @@ impl Vm {
     ) -> Result<(), JsError> {
         let [index, input, groups] = values;
         let atoms = [
-            self.intern_atom("index"),
-            self.intern_atom("input"),
-            self.intern_atom("groups"),
+            crate::vm::static_atoms::static_atom!("index"),
+            crate::vm::static_atoms::static_atom!("input"),
+            crate::vm::static_atoms::static_atom!("groups"),
         ];
         for (atom, value) in atoms.into_iter().zip([index, input, groups]) {
             self.set_property(result, atom, value)?;

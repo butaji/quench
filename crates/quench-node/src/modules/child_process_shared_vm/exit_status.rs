@@ -22,9 +22,9 @@ pub(crate) fn prepare_exit(
         .copied()
         .unwrap_or_else(|| context.null());
     if context.truthy_rooted(signal)? {
-        context.assign_named_property_rooted(child, "signalCode", signal)?;
+        context.assign_named_property_rooted(child, quench_runtime::static_name!("signalCode"), signal)?;
     } else {
-        context.assign_named_property_rooted(child, "exitCode", code)?;
+        context.assign_named_property_rooted(child, quench_runtime::static_name!("exitCode"), code)?;
     }
     let stdin = property(context, child, "stdin")?;
     if context.truthy_rooted(stdin)? {
@@ -34,7 +34,7 @@ pub(crate) fn prepare_exit(
     // The poller has already moved the native process handle to Closing.
     // Clear its guest projection after input destruction, as Node does.
     let null = context.null();
-    context.assign_named_property_rooted(child, "_handle", null)?;
+    context.assign_named_property_rooted(child, quench_runtime::static_name!("_handle"), null)?;
     Ok(context.undefined())
 }
 

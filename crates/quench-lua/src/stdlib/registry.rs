@@ -186,6 +186,6 @@ pub(super) fn install_libraries(
 ) -> Result<(), RootedError> {
     let cache = cx.create_bare_object();
     install_string_library(cx, globals, loaded, cache)?;
-    let names = LIBRARIES.iter().map(|&(name, ..)| name).filter(|&name| name != STRING_LIBRARY);
+    let names = LIBRARIES.iter().map(|&(name, ..)| name).filter(|&name| name != STRING_LIBRARY).map(quench_runtime::PropertyName::from);
     LIBRARY_INITIALIZER.define_lazy_members_on(cx, [cache], &[globals, loaded], names, true)
 }

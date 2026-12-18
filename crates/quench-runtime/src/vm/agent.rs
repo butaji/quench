@@ -26,18 +26,18 @@ enum AgentMethod {
     MonotonicNow,
 }
 
-const AGENT_METHODS: &[(AgentMethod, &str, f64)] = &[
-    (AgentMethod::Start, "start", 1.0),
-    (AgentMethod::Broadcast, "broadcast", 1.0),
-    (AgentMethod::Report, "report", 1.0),
-    (AgentMethod::GetReport, "getReport", 0.0),
-    (AgentMethod::Leaving, "leaving", 0.0),
-    (AgentMethod::ReceiveBroadcast, "receiveBroadcast", 1.0),
-    (AgentMethod::Sleep, "sleep", 1.0),
-    (AgentMethod::TryYield, "tryYield", 0.0),
-    (AgentMethod::TrySleep, "trySleep", 1.0),
-    (AgentMethod::SetTimeout, "setTimeout", 2.0),
-    (AgentMethod::MonotonicNow, "monotonicNow", 0.0),
+const AGENT_METHODS: &[(AgentMethod, Atom, f64)] = &[
+    (AgentMethod::Start, crate::vm::static_atoms::static_atom!("start"), 1.0),
+    (AgentMethod::Broadcast, crate::vm::static_atoms::static_atom!("broadcast"), 1.0),
+    (AgentMethod::Report, crate::vm::static_atoms::static_atom!("report"), 1.0),
+    (AgentMethod::GetReport, crate::vm::static_atoms::static_atom!("getReport"), 0.0),
+    (AgentMethod::Leaving, crate::vm::static_atoms::static_atom!("leaving"), 0.0),
+    (AgentMethod::ReceiveBroadcast, crate::vm::static_atoms::static_atom!("receiveBroadcast"), 1.0),
+    (AgentMethod::Sleep, crate::vm::static_atoms::static_atom!("sleep"), 1.0),
+    (AgentMethod::TryYield, crate::vm::static_atoms::static_atom!("tryYield"), 0.0),
+    (AgentMethod::TrySleep, crate::vm::static_atoms::static_atom!("trySleep"), 1.0),
+    (AgentMethod::SetTimeout, crate::vm::static_atoms::static_atom!("setTimeout"), 2.0),
+    (AgentMethod::MonotonicNow, crate::vm::static_atoms::static_atom!("monotonicNow"), 0.0),
 ];
 
 impl Vm {
@@ -47,24 +47,24 @@ impl Vm {
         global: Value,
     ) -> Result<(), JsError> {
         let agent = self.object();
-        for (method, name, length) in AGENT_METHODS {
-            let state = self.heap.alloc_array_of(self.proto.array, &[Value::number(*method as u8 as f64)]);
+        for &(method, name, length) in AGENT_METHODS {
+            let state = self.heap.alloc_array_of(self.proto.array, &[Value::number(method as u8 as f64)]);
             let function = self.named_native_in(Native::HostAgent, state, Some(self.realm.globals), name)?;
-            self.define_native_length(function, *length);
+            self.define_native_length(function, length);
             self.set_builtin_value_named(agent, name, function)?;
         }
         let timeouts = self.object();
         for (name, timeout) in [
-            ("yield", AGENT_YIELD_TIMEOUT_MS),
-            ("small", AGENT_SMALL_TIMEOUT_MS),
-            ("long", AGENT_LONG_TIMEOUT_MS),
-            ("huge", AGENT_HUGE_TIMEOUT_MS),
+            (crate::vm::static_atoms::static_atom!("yield"), AGENT_YIELD_TIMEOUT_MS),
+            (crate::vm::static_atoms::static_atom!("small"), AGENT_SMALL_TIMEOUT_MS),
+            (crate::vm::static_atoms::static_atom!("long"), AGENT_LONG_TIMEOUT_MS),
+            (crate::vm::static_atoms::static_atom!("huge"), AGENT_HUGE_TIMEOUT_MS),
         ] {
             self.set_named(p, timeouts, name, Value::number(timeout))?;
         }
-        self.set_builtin_value_named(agent, "timeouts", timeouts)?;
+        self.set_builtin_value_named(agent, crate::vm::static_atoms::static_atom!("timeouts"), timeouts)?;
         self.job.host_agent.installed = true;
-        self.set_builtin_value_named(global, "agent", agent)
+        self.set_builtin_value_named(global, crate::vm::static_atoms::static_atom!("agent"), agent)
     }
 
     pub(super) fn call_host_agent(

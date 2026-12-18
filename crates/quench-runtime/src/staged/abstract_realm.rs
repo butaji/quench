@@ -196,7 +196,7 @@ impl Abstract {
     /// else what its holder holds.
     fn typed_own(&mut self, position: Position, (prototype, name): (bool, &str), kind: TypedArrayKind) -> Option<Slot> {
         let (key, width) = crate::vm::typed_array_install::element_width(kind);
-        if key == name {
+        if crate::vm::static_atoms::name_text(key) == name {
             return Some(constant_slot(width));
         }
         match position {
@@ -233,7 +233,7 @@ impl Abstract {
         }
         let constant = MATH_CONSTANTS
             .iter()
-            .find(|(constant, _)| *constant == name);
+            .find(|(constant, _)| crate::vm::static_atoms::name_text(*constant) == name);
         if let (Holder::Math, Some((_, value))) = (holder, constant) {
             return Some(constant_slot(Value::number(*value)));
         }
@@ -291,9 +291,9 @@ impl Abstract {
         {
             return Some(self.native_value(native));
         }
-        let Some(&(_, holder, _)) = GLOBAL_HOLDERS.iter().find(|(global, ..)| *global == &*name)
+        let Some(&(_, holder, _)) = GLOBAL_HOLDERS.iter().find(|(global, ..)| crate::vm::static_atoms::name_text(*global) == &*name)
         else {
-            return match TYPED_ARRAYS.iter().find(|row| row.name == &*name) {
+            return match TYPED_ARRAYS.iter().find(|row| crate::vm::static_atoms::name_text(row.name) == &*name) {
                 Some(row) => Some(self.native_value(row.native)),
                 None => match ErrorClass::ALL.into_iter().find(|class| class.name() == &*name) {
                     Some(class) => Some(self.native_value(error_native(class))),

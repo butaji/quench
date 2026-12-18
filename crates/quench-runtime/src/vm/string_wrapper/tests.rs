@@ -50,7 +50,7 @@ fn boxing_a_long_string_costs_no_shape_per_unit() {
 #[test]
 fn added_indices_follow_virtual_units_before_ordinary_names() {
     let mut vm = Vm::new(TestHost::default());
-    vm.atom.length = vm.intern_atom("length");
+    vm.atom.length = crate::vm::static_atoms::static_atom!("length");
     let text = vm.heap.alloc_string("hi".into());
     let object = vm.box_primitive_object(text).unwrap();
     for name in ["b", "4294967294", "7", "01", "3", "4294967295", "a"] {

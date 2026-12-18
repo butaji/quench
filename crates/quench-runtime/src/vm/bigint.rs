@@ -18,7 +18,7 @@ impl Vm {
         object_prototype: Value,
         constructor: Value,
     ) -> Result<(), JsError> {
-        self.set_builtin_function_name(constructor, "BigInt")?;
+        self.set_builtin_function_name(constructor, crate::vm::static_atoms::static_atom!("BigInt"))?;
         let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
@@ -38,16 +38,16 @@ impl Vm {
         constructor: Value,
         prototype: Value,
     ) -> Result<(), JsError> {
-        self.set_realm_bigint_method(global, constructor, "asIntN", Native::BigIntAsIntN)?;
-        self.set_realm_bigint_method(global, constructor, "asUintN", Native::BigIntAsUintN)?;
-        self.set_realm_bigint_method(global, prototype, "toString", Native::BigIntToString)?;
+        self.set_realm_bigint_method(global, constructor, crate::vm::static_atoms::static_atom!("asIntN"), Native::BigIntAsIntN)?;
+        self.set_realm_bigint_method(global, constructor, crate::vm::static_atoms::static_atom!("asUintN"), Native::BigIntAsUintN)?;
+        self.set_realm_bigint_method(global, prototype, crate::vm::static_atoms::static_atom!("toString"), Native::BigIntToString)?;
         self.set_realm_bigint_method(
             global,
             prototype,
-            "toLocaleString",
+            crate::vm::static_atoms::static_atom!("toLocaleString"),
             Native::BigIntToLocaleString,
         )?;
-        self.set_realm_bigint_method(global, prototype, "valueOf", Native::BigIntValueOf)
+        self.set_realm_bigint_method(global, prototype, crate::vm::static_atoms::static_atom!("valueOf"), Native::BigIntValueOf)
     }
 
     /// Binds `BigInt` on the realm's global object: the main realm's through the global
@@ -59,9 +59,9 @@ impl Vm {
         constructor: Value,
     ) -> Result<(), JsError> {
         if global == self.realm.globals {
-            self.global(p, "BigInt", constructor)
+            self.global(p, crate::vm::static_atoms::static_atom!("BigInt"), constructor)
         } else {
-            let atom = self.intern_atom("BigInt");
+            let atom = crate::vm::static_atoms::static_atom!("BigInt");
             self.set_property_with_attributes(
                 global,
                 atom,
@@ -76,7 +76,7 @@ impl Vm {
         &mut self,
         global: Value,
         object: Value,
-        name: &str,
+        name: Atom,
         native: Native,
     ) -> Result<(), JsError> {
         let function = self.named_native_in(native, global, Some(global), name)?;

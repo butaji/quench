@@ -73,8 +73,8 @@ pub(crate) fn internal_hooks(c: &mut Context<'_>) -> Result<RootId, RootedError>
             })
             .collect();
         install_members(c, internal, &copies, Attrs::of(&[]), &[public])?;
-        let symbols = c.get_named_property_rooted(public, "symbols")?;
-        let async_id_symbol = c.get_named_property_rooted(symbols, "async_id_symbol")?;
+        let symbols = c.get_named_property_rooted(public, quench_runtime::static_name!("symbols"))?;
+        let async_id_symbol = c.get_named_property_rooted(symbols, quench_runtime::static_name!("async_id_symbol"))?;
         let hooks = [
             Member::method(
                 "getOrSetAsyncId",

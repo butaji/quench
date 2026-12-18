@@ -19,7 +19,7 @@ impl Vm {
                 prototype,
                 symbol,
                 Native::IteratorSelf,
-                "[Symbol.iterator]",
+                crate::vm::static_atoms::static_atom!("[Symbol.iterator]"),
                 realm,
             )?;
         }
@@ -28,7 +28,7 @@ impl Vm {
                 prototype,
                 symbol,
                 Native::IteratorDispose,
-                "[Symbol.dispose]",
+                crate::vm::static_atoms::static_atom!("[Symbol.dispose]"),
                 realm,
             )?;
         }
@@ -40,19 +40,19 @@ impl Vm {
         for (native, name) in [
             (
                 Native::IteratorPrototypeConstructorGetter,
-                "get constructor",
+                crate::vm::static_atoms::static_atom!("get constructor"),
             ),
             (
                 Native::IteratorPrototypeConstructorSetter,
-                "set constructor",
+                crate::vm::static_atoms::static_atom!("set constructor"),
             ),
             (
                 Native::IteratorPrototypeToStringTagGetter,
-                "get [Symbol.toStringTag]",
+                crate::vm::static_atoms::static_atom!("get [Symbol.toStringTag]"),
             ),
             (
                 Native::IteratorPrototypeToStringTagSetter,
-                "set [Symbol.toStringTag]",
+                crate::vm::static_atoms::static_atom!("set [Symbol.toStringTag]"),
             ),
         ] {
             self.named_native_in(native, realm.unwrap_or(Value::NULL), realm, name)?;
@@ -103,17 +103,17 @@ impl Vm {
         realm: Option<Value>,
     ) -> Result<(), JsError> {
         for (name, native) in [
-            ("map", Native::IteratorMap),
-            ("filter", Native::IteratorFilter),
-            ("take", Native::IteratorTake),
-            ("drop", Native::IteratorDrop),
-            ("flatMap", Native::IteratorFlatMap),
-            ("reduce", Native::IteratorReduce),
-            ("toArray", Native::IteratorToArray),
-            ("forEach", Native::IteratorForEach),
-            ("every", Native::IteratorEvery),
-            ("find", Native::IteratorFind),
-            ("some", Native::IteratorSome),
+            (crate::vm::static_atoms::static_atom!("map"), Native::IteratorMap),
+            (crate::vm::static_atoms::static_atom!("filter"), Native::IteratorFilter),
+            (crate::vm::static_atoms::static_atom!("take"), Native::IteratorTake),
+            (crate::vm::static_atoms::static_atom!("drop"), Native::IteratorDrop),
+            (crate::vm::static_atoms::static_atom!("flatMap"), Native::IteratorFlatMap),
+            (crate::vm::static_atoms::static_atom!("reduce"), Native::IteratorReduce),
+            (crate::vm::static_atoms::static_atom!("toArray"), Native::IteratorToArray),
+            (crate::vm::static_atoms::static_atom!("forEach"), Native::IteratorForEach),
+            (crate::vm::static_atoms::static_atom!("every"), Native::IteratorEvery),
+            (crate::vm::static_atoms::static_atom!("find"), Native::IteratorFind),
+            (crate::vm::static_atoms::static_atom!("some"), Native::IteratorSome),
         ] {
             let method = self.named_native_in(native, realm.unwrap_or(Value::NULL), realm, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
@@ -126,7 +126,7 @@ impl Vm {
         prototype: Value,
         symbol: Value,
         native: Native,
-        name: &str,
+        name: Atom,
         realm: Option<Value>,
     ) -> Result<(), JsError> {
         let method = self.named_native_in(native, realm.unwrap_or(Value::NULL), realm, name)?;

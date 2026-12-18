@@ -59,7 +59,7 @@ pub(super) fn install_shared_web_globals(context: &mut Context<'_>) -> Result<()
     }
     // `fetch`, enumerable as in Node, is built on its first read, as Node loads undici then.
     let initializer = context.host_function(operation!("webFetchFunctionInitialize"))?;
-    context.define_lazy_data_properties_rooted(global, &["fetch"], true, initializer)?;
+    context.define_lazy_data_properties_rooted(global, &[quench_runtime::static_name!("fetch")], true, initializer)?;
     context.release_root(initializer);
     Ok(())
 }
@@ -347,7 +347,7 @@ pub(crate) fn lazy_global_get(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let slot = context.host_function_data()?;
-    if context.has_own_property_rooted(slot, "value")? {
+    if context.has_own_property_rooted(slot, quench_runtime::static_name!("value"))? {
         return get(context, slot, "value");
     }
     let global = context.global_root()?;

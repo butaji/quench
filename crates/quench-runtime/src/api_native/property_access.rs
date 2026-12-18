@@ -1,6 +1,7 @@
 //! Native context API: property access.
 
 use super::*;
+use crate::PropertyName;
 
 impl<'a> NativeContext<'a> {
     /// Apply [[HasProperty]], including prototype lookup and Proxy has traps.
@@ -114,19 +115,24 @@ impl<'a> NativeContext<'a> {
 
     /// Capture an original data property from the sealed startup snapshot.
     /// Accessors, absent properties and expired holders return `None`.
-    pub fn startup_data_property_rooted(&mut self, holder: RootId, name: &str) -> Option<RootId> {
+    pub fn startup_data_property_rooted<'n>(
+        &mut self,
+        holder: RootId,
+        name: impl Into<PropertyName<'n>>,
+    ) -> Option<RootId> {
         let holder = self.vm.root_value(holder)?;
-        let value = self.vm.startup_data_property(holder, name)?;
+        let value = self.vm.startup_data_property(holder, name.into())?;
         Some(self.scoped_value(value))
     }
 
     /// `startup_data_property_rooted` for a holder's member that may still be a lazy data
     /// property: the member's group materializes first, so the captured value is the built one.
-    pub fn materialized_startup_data_property_rooted(
+    pub fn materialized_startup_data_property_rooted<'n>(
         &mut self,
         holder: RootId,
-        name: &str,
+        name: impl Into<PropertyName<'n>>,
     ) -> Result<Option<RootId>, RootedError> {
+        let name = name.into();
         let value = self
             .vm
             .materialized_startup_data_property_rooted(holder, name)
@@ -135,11 +141,12 @@ impl<'a> NativeContext<'a> {
     }
 
     /// Diagnostic own-property test shared with Runtime; no accessors or Proxy traps.
-    pub fn has_own_property_rooted(
+    pub fn has_own_property_rooted<'n>(
         &mut self,
         object: RootId,
-        name: &str,
+        name: impl Into<PropertyName<'n>>,
     ) -> Result<bool, RootedError> {
+        let name = name.into();
         self.vm
             .embedding_has_own_property(object, name)
             .map_err(|error| self.error(error))
@@ -183,22 +190,24 @@ impl<'a> NativeContext<'a> {
 
     /// `object[name]` for a key given as Rust text; equivalent to `get_property_rooted` with
     /// a string key, without allocating the key.
-    pub fn get_named_property_rooted(
+    pub fn get_named_property_rooted<'n>(
         &mut self,
         object: RootId,
-        name: &str,
+        name: impl Into<PropertyName<'n>>,
     ) -> Result<RootId, RootedError> {
+        let name = name.into();
         let result = self.vm.get_named_property_rooted(object, name);
         self.completion(result)
     }
 
     /// Perform the same strict named assignment as guest JavaScript.
-    pub fn assign_named_property_rooted(
+    pub fn assign_named_property_rooted<'n>(
         &mut self,
         object: RootId,
-        name: &str,
+        name: impl Into<PropertyName<'n>>,
         value: RootId,
     ) -> Result<(), RootedError> {
+        let name = name.into();
         self.vm
             .assign_named_property_rooted(object, name, value)
             .map_err(|error| self.error(error))
@@ -251,15 +260,16 @@ impl<'a> NativeContext<'a> {
 
     /// `define_data_property_rooted` with a string key the host spells, without allocating
     /// the key where the object is plain.
-    pub fn define_named_data_property_rooted(
+    pub fn define_named_data_property_rooted<'n>(
         &mut self,
         object: RootId,
-        name: &str,
+        name: impl Into<PropertyName<'n>>,
         value: RootId,
         writable: bool,
         enumerable: bool,
         configurable: bool,
     ) -> Result<bool, RootedError> {
+        let name = name.into();
         let result = self.vm.define_named_data_property_rooted(
             object,
             name,
@@ -273,12 +283,13 @@ impl<'a> NativeContext<'a> {
 
     /// `set_property_rooted` with the receiver `object` and a string key the host spells,
     /// without allocating the key.
-    pub fn set_named_property_rooted(
+    pub fn set_named_property_rooted<'n>(
         &mut self,
         object: RootId,
-        name: &str,
+        name: impl Into<PropertyName<'n>>,
         value: RootId,
     ) -> Result<bool, RootedError> {
+        let name = name.into();
         let result = self.vm.set_named_property_rooted(object, name, value);
         result.map_err(|error| self.error(error))
     }

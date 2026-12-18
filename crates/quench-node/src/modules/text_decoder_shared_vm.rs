@@ -1,5 +1,6 @@
 //! Shared-VM TextDecoder facade over the Node-owned decoder semantics.
 
+
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::node_errors_shared_vm::illegal_invocation_coded;
@@ -31,7 +32,7 @@ pub(crate) fn initialize(
         operation!("textDecoderConstructor"),
         "TextDecoder",
     )?;
-    let decoder_prototype = context.get_named_property_rooted(decoder, "prototype")?;
+    let decoder_prototype = context.get_named_property_rooted(decoder, quench_runtime::static_name!("prototype"))?;
     functions(
         context,
         decoder_prototype,
@@ -144,8 +145,8 @@ fn constructor_flags(
     options: RootId,
 ) -> Result<(bool, bool), RootedError> {
     if context.is_object_rooted(options)? {
-        let fatal = context.get_named_property_rooted(options, "fatal")?;
-        let ignore = context.get_named_property_rooted(options, "ignoreBOM")?;
+        let fatal = context.get_named_property_rooted(options, quench_runtime::static_name!("fatal"))?;
+        let ignore = context.get_named_property_rooted(options, quench_runtime::static_name!("ignoreBOM"))?;
         return Ok((
             context.truthy_rooted(fatal)?,
             context.truthy_rooted(ignore)?,
@@ -322,7 +323,7 @@ fn decoder_settings(
 /// The `stream` option of `decode`: absent or non-object options mean a final chunk.
 fn stream_option(context: &mut NativeContext<'_>, options: RootId) -> Result<bool, RootedError> {
     if context.is_object_rooted(options)? {
-        let stream = context.get_named_property_rooted(options, "stream")?;
+        let stream = context.get_named_property_rooted(options, quench_runtime::static_name!("stream"))?;
         context.truthy_rooted(stream)
     } else {
         Ok(false)
@@ -399,7 +400,7 @@ pub(crate) fn canonical_encoding(
             units.extend("\" encoding is not supported".encode_utf16());
             let message = context.string_units_rooted(&units);
             let error = context.range_error_rooted("")?;
-            context.assign_named_property_rooted(error, "message", message)?;
+            context.assign_named_property_rooted(error, quench_runtime::static_name!("message"), message)?;
             super::node_errors_shared_vm::decorate_range_error(
                 context,
                 error,

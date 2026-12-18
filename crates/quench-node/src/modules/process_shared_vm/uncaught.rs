@@ -29,7 +29,7 @@ pub(crate) fn set_uncaught_exception_capture_callback(
     if !is_null {
         reject_active_capture(context, state)?;
     }
-    context.assign_named_property_rooted(state, "captureFn", callback)?;
+    context.assign_named_property_rooted(state, quench_runtime::static_name!("captureFn"), callback)?;
     sync_report_flag(context, state, is_null)?;
     Ok(context.undefined())
 }
@@ -81,7 +81,7 @@ fn sync_report_flag(
     } else {
         let enabled = report_on_uncaught_exception(context);
         let enabled = context.boolean(enabled);
-        context.assign_named_property_rooted(state, "reportFlag", enabled)?;
+        context.assign_named_property_rooted(state, quench_runtime::static_name!("reportFlag"), enabled)?;
         set_report_on_uncaught_exception(context, false);
     }
     Ok(())
@@ -127,9 +127,9 @@ pub(crate) fn add_uncaught_exception_capture_callback(
     if no_primary && no_auxiliary {
         let report = crate::modules::js::get(context, process, "report")?;
         let flag = crate::modules::js::get(context, report, "reportOnUncaughtException")?;
-        context.assign_named_property_rooted(state, "reportFlag", flag)?;
+        context.assign_named_property_rooted(state, quench_runtime::static_name!("reportFlag"), flag)?;
         let no = context.boolean(false);
-        context.assign_named_property_rooted(report, "reportOnUncaughtException", no)?;
+        context.assign_named_property_rooted(report, quench_runtime::static_name!("reportOnUncaughtException"), no)?;
     }
 
     let push_key = context.string_rooted("push");
@@ -303,11 +303,11 @@ fn fatal_error_text(
         let errors = runtime.call_rooted(require, global, &[specifier]).ok()?;
         roots.push(errors);
         let enhancers = runtime
-            .get_named_property_rooted(errors, "fatalExceptionStackEnhancers")
+            .get_named_property_rooted(errors, quench_runtime::static_name!("fatalExceptionStackEnhancers"))
             .ok()?;
         roots.push(enhancers);
         let after = runtime
-            .get_named_property_rooted(enhancers, "afterInspector")
+            .get_named_property_rooted(enhancers, quench_runtime::static_name!("afterInspector"))
             .ok()?;
         roots.push(after);
         let text = runtime.call_rooted(after, enhancers, &[error]).ok()?;

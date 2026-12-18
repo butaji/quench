@@ -60,18 +60,18 @@ impl Options {
             Some(depth) => c.number(depth),
             None => c.null(),
         };
-        c.assign_named_property_rooted(options, "depth", depth)?;
+        c.assign_named_property_rooted(options, quench_runtime::static_name!("depth"), depth)?;
         let maximum = c.number(self.max_array_length as f64);
-        c.assign_named_property_rooted(options, "maxArrayLength", maximum)?;
+        c.assign_named_property_rooted(options, quench_runtime::static_name!("maxArrayLength"), maximum)?;
         match self.layout {
             Layout::Fitted => {}
             Layout::SingleLine => {
                 let infinity = c.number(f64::INFINITY);
-                c.assign_named_property_rooted(options, "breakLength", infinity)?;
+                c.assign_named_property_rooted(options, quench_runtime::static_name!("breakLength"), infinity)?;
             }
             Layout::Expanded => {
                 let no = c.boolean(false);
-                c.assign_named_property_rooted(options, "compact", no)?;
+                c.assign_named_property_rooted(options, quench_runtime::static_name!("compact"), no)?;
             }
         }
         for (name, value) in [

@@ -479,7 +479,7 @@ impl Vm {
         kind: TypedArrayKind,
         length: usize,
     ) -> Result<Value, JsError> {
-        let name = kind.name();
+        let name = crate::vm::static_atoms::name_text(kind.name());
         self.construct_typed_array_native(p, &[Value::number(length as f64)], kind, name)
     }
 

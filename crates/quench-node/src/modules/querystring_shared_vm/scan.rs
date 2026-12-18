@@ -25,7 +25,7 @@ impl Decoder {
                 match c.call_rooted(function, undefined, &[text]) {
                     Ok(decoded) => c.to_string_code_units(decoded),
                     Err(_) => {
-                        let unescape = c.get_named_property_rooted(module, "unescape")?;
+                        let unescape = c.get_named_property_rooted(module, quench_runtime::static_name!("unescape"))?;
                         let yes = c.boolean(true);
                         let decoded = c.call_rooted(unescape, undefined, &[text, yes])?;
                         c.to_string_code_units(decoded)
@@ -64,7 +64,7 @@ fn add_pair(
     if type_of(c, current) == ValueType::Undefined {
         c.set_property_rooted(result, key, value, result)?;
     } else if c.is_array_rooted(current)? {
-        let length = c.get_named_property_rooted(current, "length")?;
+        let length = c.get_named_property_rooted(current, quench_runtime::static_name!("length"))?;
         c.set_property_rooted(current, length, value, current)?;
     } else {
         let pair = c.array_rooted(&[current, value])?;
@@ -301,11 +301,11 @@ fn max_keys_and_decoder(
     let mut pairs = DEFAULT_MAX_KEYS;
     let mut decoder = default_decoder;
     if c.truthy_rooted(options)? {
-        let max_keys = c.get_named_property_rooted(options, "maxKeys")?;
+        let max_keys = c.get_named_property_rooted(options, quench_runtime::static_name!("maxKeys"))?;
         if let Some(max_keys) = c.rooted_value(max_keys).and_then(|value| value.as_number()) {
             pairs = if max_keys > 0.0 { max_keys } else { -1.0 };
         }
-        let custom = c.get_named_property_rooted(options, "decodeURIComponent")?;
+        let custom = c.get_named_property_rooted(options, quench_runtime::static_name!("decodeURIComponent"))?;
         if c.is_callable_rooted(custom)? {
             decoder = custom;
         }
@@ -323,7 +323,7 @@ fn parse_setup(
     let equals_units = separator(c, args, EQUALS_ARGUMENT, DEFAULT_EQUALS)?;
     let options = arg(c, args, OPTIONS_ARGUMENT);
     let codecs = codecs(c)?;
-    let own_decoder = c.get_named_property_rooted(codecs.module, "unescape")?;
+    let own_decoder = c.get_named_property_rooted(codecs.module, quench_runtime::static_name!("unescape"))?;
     let (pairs, decoder) = max_keys_and_decoder(c, options, own_decoder)?;
     let custom = !c.strict_equal_rooted(decoder, codecs.unescape)?;
     let plus: Vec<u16> = if custom {

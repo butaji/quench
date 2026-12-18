@@ -3,6 +3,7 @@
 //! Every key but the writing methods (`WRITERS`) is a lazy member the Rust console
 //! (`console_class_shared_vm`) defines on first use. A writer writes a call of plain strings
 //! and primitives directly (`plain_line`), and formats any other (`console_format_shared_vm`).
+
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -357,7 +358,7 @@ fn may_colorize(context: &mut NativeContext<'_>, stream: Stream) -> Result<bool,
     let process = process_object(context)?;
     // `process.env` unread still holds this process's environment, which the variable is read
     // from directly: building the object read every variable (1.35M instructions at start-up).
-    let forced = if context.is_pending_lazy_data_property_rooted(process, "env")? {
+    let forced = if context.is_pending_lazy_data_property_rooted(process, quench_runtime::static_name!("env"))? {
         std::env::var_os(FORCE_COLOR).is_some()
     } else {
         let key = context.string_rooted("env");

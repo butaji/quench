@@ -13,8 +13,7 @@ pub(super) fn name_load_reads(
     vm.global_name_loads(program, function, unit)
         .into_iter()
         .map(|(pc, atom, site)| {
-            let name = vm.atom_name(atom);
-            let read = match immutable.iter().find(|(global, _)| *global == name) {
+            let read = match immutable.iter().find(|(global, _)| *global == atom) {
                 Some((_, value)) => GlobalRead::Constant(*value),
                 None => match stored.get(atom.index()).copied().flatten() {
                     Some(slot) => slot,

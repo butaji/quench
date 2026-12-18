@@ -310,7 +310,7 @@ fn install_run_state(context: &mut NativeContext<'_>, process: RootId) -> Result
     if let Some(title) = title {
         let global = context.global_root()?;
         let value = context.string_rooted(&title);
-        ensure(context.set_named_property_rooted(global, "__quench_cli_title", value)?, || RootedError::host("cannot install CLI process title"))?;
+        ensure(context.set_named_property_rooted(global, quench_runtime::static_name!("__quench_cli_title"), value)?, || RootedError::host("cannot install CLI process title"))?;
         set_text(context, process, "title", &title)?;
     }
     Ok(())
@@ -325,7 +325,7 @@ fn install_environment(
     // it, and every variable costs a key and a string.
     let initializer =
         context.host_function(operation!("processEnvInitialize"))?;
-    context.define_lazy_data_properties_rooted(process, &["env"], true, initializer)?;
+    context.define_lazy_data_properties_rooted(process, &[quench_runtime::static_name!("env")], true, initializer)?;
     let load_env_file =
         context.host_function(operation!("processLoadEnvFile"))?;
     install(context, process, "loadEnvFile", load_env_file)?;
@@ -349,7 +349,7 @@ fn install_environment(
     // Built on their first read (`initialize_info`): few runs read them, and each is an
     // object of a dozen or more members.
     let info = context.host_function(operation!("processInfoInitialize"))?;
-    context.define_lazy_data_properties_rooted(process, &["config", "features", "versions"], true, info)
+    context.define_lazy_data_properties_rooted(process, &[quench_runtime::static_name!("config"), quench_runtime::static_name!("features"), quench_runtime::static_name!("versions")], true, info)
 }
 
 /// Makes `process` the realm's: `global`, the `process` global and the host's record.

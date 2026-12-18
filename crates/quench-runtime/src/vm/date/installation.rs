@@ -42,7 +42,7 @@ impl Vm {
         constructor: Value,
         prototype: Value,
     ) -> Result<(), JsError> {
-        self.set_builtin_function_name(constructor, "Date")?;
+        self.set_builtin_function_name(constructor, crate::vm::static_atoms::static_atom!("Date"))?;
         self.realm
             .intrinsics
             .builtin_prototypes
@@ -62,8 +62,7 @@ impl Vm {
             super::super::native_rows::Holder::DatePrototype,
             global,
         )?;
-        for (alias, original) in DATE_PROTOTYPE_ALIASES {
-            let original = self.intern_atom(original);
+        for &(alias, original) in DATE_PROTOTYPE_ALIASES {
             let method = self
                 .own_property(prototype, original)
                 .expect("Date method aliases have installed targets");
@@ -82,7 +81,7 @@ impl Vm {
         if global == self.realm.globals {
             self.global(program, crate::vm::native_rows::Holder::DateConstructor.global_name(), constructor)
         } else {
-            let atom = self.intern_atom("Date");
+            let atom = crate::vm::static_atoms::static_atom!("Date");
             self.set_property_with_attributes(
                 global,
                 atom,

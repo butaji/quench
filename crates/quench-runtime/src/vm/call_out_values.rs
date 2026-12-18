@@ -113,7 +113,7 @@ impl Vm {
 
     /// Calls the `__close` metamethod of `value` with `(value, err)`; a value that has none raises.
     fn close_value(&mut self, p: &ResidualProgram, value: Value, err: Value) -> Result<(), JsError> {
-        let atom = self.intern_atom("__close");
+        let atom = crate::vm::static_atoms::static_atom!("__close");
         let hook = match self.get_meta_descriptor(value) {
             Some(meta) => self.get_property(p, meta, atom)?,
             None => Value::UNDEFINED,

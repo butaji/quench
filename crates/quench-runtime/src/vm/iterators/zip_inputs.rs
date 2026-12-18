@@ -25,7 +25,7 @@ impl Vm {
             return Ok((IteratorZipMode::Shortest, Value::UNDEFINED));
         }
         self.require_object(p, options, Expected::IteratorZipOptionsMustBeAnObject)?;
-        let mode_atom = self.intern_atom("mode");
+        let mode_atom = crate::vm::static_atoms::static_atom!("mode");
         let mode_value = self.get_property(p, options, mode_atom)?;
         let mode = match self
             .heap
@@ -37,7 +37,7 @@ impl Vm {
             None => return Err(self.expected_error(p, Expected::IteratorZipModeIsInvalid)),
         };
         let padding = if matches!(mode, IteratorZipMode::Longest) {
-            let padding_atom = self.intern_atom("padding");
+            let padding_atom = crate::vm::static_atoms::static_atom!("padding");
             self.get_property(p, options, padding_atom)?
         } else {
             Value::UNDEFINED

@@ -2,40 +2,40 @@ use super::*;
 use super::native_rows::Holder;
 
 /// The names `Array.prototype[@@unscopables]` hides from `with` statements.
-const UNSCOPABLE_NAMES: [&str; 16] = [
-    "at",
-    "copyWithin",
-    "entries",
-    "fill",
-    "find",
-    "findIndex",
-    "findLast",
-    "findLastIndex",
-    "flat",
-    "flatMap",
-    "includes",
-    "keys",
-    "values",
-    "toReversed",
-    "toSorted",
-    "toSpliced",
+const UNSCOPABLE_NAMES: [Atom; 16] = [
+    crate::vm::static_atoms::static_atom!("at"),
+    crate::vm::static_atoms::static_atom!("copyWithin"),
+    crate::vm::static_atoms::static_atom!("entries"),
+    crate::vm::static_atoms::static_atom!("fill"),
+    crate::vm::static_atoms::static_atom!("find"),
+    crate::vm::static_atoms::static_atom!("findIndex"),
+    crate::vm::static_atoms::static_atom!("findLast"),
+    crate::vm::static_atoms::static_atom!("findLastIndex"),
+    crate::vm::static_atoms::static_atom!("flat"),
+    crate::vm::static_atoms::static_atom!("flatMap"),
+    crate::vm::static_atoms::static_atom!("includes"),
+    crate::vm::static_atoms::static_atom!("keys"),
+    crate::vm::static_atoms::static_atom!("values"),
+    crate::vm::static_atoms::static_atom!("toReversed"),
+    crate::vm::static_atoms::static_atom!("toSorted"),
+    crate::vm::static_atoms::static_atom!("toSpliced"),
 ];
 
 const ARRAY_CONSTRUCTOR_LENGTH: f64 = 1.0;
 
 impl Vm {
     pub(super) fn install_array(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
-        let array = self.named_native_in(Native::Array, Value::NULL, None, "Array")?;
+        let array = self.named_native_in(Native::Array, Value::NULL, None, crate::vm::static_atoms::static_atom!("Array"))?;
         self.proto.array = self.heap.alloc_array_of(self.proto.object, &[]);
         self.realm
             .intrinsics
             .builtin_prototypes
             .insert((self.realm.globals, Native::Array), self.proto.array);
         self.install_native_rows(program, self.proto.array, Holder::ArrayPrototype)?;
-        self.set_builtin_named(program, self.proto.array, "constructor", Native::Array)?;
-        self.set_builtin_value_named(array, "length", Value::number(ARRAY_CONSTRUCTOR_LENGTH))?;
+        self.set_builtin_named(program, self.proto.array, crate::vm::static_atoms::static_atom!("constructor"), Native::Array)?;
+        self.set_builtin_value_named(array, crate::vm::static_atoms::static_atom!("length"), Value::number(ARRAY_CONSTRUCTOR_LENGTH))?;
         self.set_array_length_attributes(array);
-        self.set_builtin_value_named(array, "prototype", self.proto.array)?;
+        self.set_builtin_value_named(array, crate::vm::static_atoms::static_atom!("prototype"), self.proto.array)?;
         self.set_array_prototype_attributes(array);
         self.install_native_rows(program, array, Holder::ArrayConstructor)?;
         self.global(program, crate::vm::native_rows::Holder::ArrayConstructor.global_name(), array)
@@ -47,14 +47,14 @@ impl Vm {
         global: Value,
         prototype: Value,
     ) -> Result<(), JsError> {
-        let array = self.named_native_in(Native::Array, global, Some(global), "Array")?;
+        let array = self.named_native_in(Native::Array, global, Some(global), crate::vm::static_atoms::static_atom!("Array"))?;
         self.realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Array), prototype);
-        self.set_builtin_value_named(array, "prototype", prototype)?;
-        self.set_builtin_value_named(prototype, "constructor", array)?;
-        self.set_builtin_value_named(array, "length", Value::number(ARRAY_CONSTRUCTOR_LENGTH))?;
+        self.set_builtin_value_named(array, crate::vm::static_atoms::static_atom!("prototype"), prototype)?;
+        self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("constructor"), array)?;
+        self.set_builtin_value_named(array, crate::vm::static_atoms::static_atom!("length"), Value::number(ARRAY_CONSTRUCTOR_LENGTH))?;
         self.set_array_length_attributes(array);
         self.set_array_prototype_attributes(array);
         self.install_realm_native_rows(prototype, Holder::ArrayPrototype, global)?;
@@ -64,7 +64,7 @@ impl Vm {
             vm.native_in(Native::ArraySpecies, global, Some(global))
         })?;
         self.install_array_unscopables(prototype)?;
-        self.set_builtin_value_named(global, "Array", array)
+        self.set_builtin_value_named(global, crate::vm::static_atoms::static_atom!("Array"), array)
     }
 
     /// `Array`'s own `length`: not writable, not enumerable, configurable.
@@ -95,7 +95,7 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         if let Some(iterator_symbol) = self.well_known_symbols.get(WellKnownSymbol::Iterator) {
-            let values_atom = self.intern_atom("values");
+            let values_atom = crate::vm::static_atoms::static_atom!("values");
             let values = self.get_property(program, prototype, values_atom)?;
             self.set_key_with_attributes(
                 prototype,
@@ -114,8 +114,7 @@ impl Vm {
 
     pub(super) fn install_array_unscopables(&mut self, array_proto: Value) -> Result<(), JsError> {
         let unscopables = self.heap.alloc_object(Self::empty_object(Value::NULL));
-        for name in UNSCOPABLE_NAMES {
-            let atom = self.intern_atom(name);
+        for atom in UNSCOPABLE_NAMES {
             self.set_property(unscopables, atom, Value::TRUE)?;
         }
         let symbol = self

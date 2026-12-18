@@ -12,15 +12,15 @@ impl Vm {
         let parent = self.realm_object_prototype(self.realm.globals);
         self.proto.weak_map = self.new_weak_map_prototype(parent, weak_map)?;
         self.set_frozen_prototype(weak_map, self.proto.weak_map)?;
-        self.set_builtin_function_name(weak_map, "WeakMap")?;
-        self.global(program, "WeakMap", weak_map)?;
+        self.set_builtin_function_name(weak_map, crate::vm::static_atoms::static_atom!("WeakMap"))?;
+        self.global(program, crate::vm::static_atoms::static_atom!("WeakMap"), weak_map)?;
         WEAK.publish(self, program)
     }
 
     pub(in crate::vm) fn build_weak_constructor(
         &mut self,
         program: &ResidualProgram,
-        name: &str,
+        name: Atom,
         member: WeakConstructor,
     ) -> Result<(Value, Value), JsError> {
         let prototype = self.object();
@@ -29,7 +29,7 @@ impl Vm {
                 self.proto.weak_set = prototype;
                 let set = self.native_value(Native::WeakSet);
                 self.install_native_rows(program, prototype, Holder::WeakSetPrototype)?;
-                self.set_builtin_value_named(prototype, "constructor", set)?;
+                self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("constructor"), set)?;
                 set
             }
             WeakConstructor::Ref => {
@@ -39,7 +39,7 @@ impl Vm {
                 weak_ref
             }
         };
-        self.install_builtin_to_string_tag(prototype, name)?;
+        self.install_builtin_to_string_tag(prototype, crate::vm::static_atoms::name_text(name))?;
         self.set_frozen_prototype(constructor, prototype)?;
         self.set_builtin_function_name(constructor, name)?;
         self.global(program, name, constructor)?;
@@ -52,8 +52,8 @@ impl Vm {
         constructor: Value,
         prototype: Value,
     ) -> Result<(), JsError> {
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
-        self.set_builtin_named(program, prototype, "deref", Native::WeakRefDeref)?;
+        self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("constructor"), constructor)?;
+        self.set_builtin_named(program, prototype, crate::vm::static_atoms::static_atom!("deref"), Native::WeakRefDeref)?;
         Ok(())
     }
 
@@ -63,7 +63,7 @@ impl Vm {
         constructor: Value,
     ) -> Result<Value, JsError> {
         let prototype = self.new_method_object(parent, Holder::WeakMapPrototype, None)?;
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("constructor"), constructor)?;
         Ok(prototype)
     }
 
@@ -73,25 +73,25 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let weak_map = self.named_native_in(Native::WeakMap, Value::NULL, Some(global), "WeakMap")?;
+        let weak_map = self.named_native_in(Native::WeakMap, Value::NULL, Some(global), crate::vm::static_atoms::static_atom!("WeakMap"))?;
         let weak_map_prototype = self.new_weak_map_prototype(object_prototype, weak_map)?;
         self.set_frozen_prototype(weak_map, weak_map_prototype)?;
-        self.set_builtin_value_named(global, "WeakMap", weak_map)?;
+        self.set_builtin_value_named(global, crate::vm::static_atoms::static_atom!("WeakMap"), weak_map)?;
 
-        let weak_set = self.named_native_in(Native::WeakSet, Value::NULL, Some(global), "WeakSet")?;
+        let weak_set = self.named_native_in(Native::WeakSet, Value::NULL, Some(global), crate::vm::static_atoms::static_atom!("WeakSet"))?;
         let weak_set_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.set_frozen_prototype(weak_set, weak_set_prototype)?;
-        self.set_builtin_value_named(weak_set_prototype, "constructor", weak_set)?;
+        self.set_builtin_value_named(weak_set_prototype, crate::vm::static_atoms::static_atom!("constructor"), weak_set)?;
         self.install_native_rows(program, weak_set_prototype, Holder::WeakSetPrototype)?;
         self.install_builtin_to_string_tag(weak_set_prototype, "WeakSet")?;
-        self.set_builtin_value_named(global, "WeakSet", weak_set)?;
+        self.set_builtin_value_named(global, crate::vm::static_atoms::static_atom!("WeakSet"), weak_set)?;
 
-        let weak_ref = self.named_native_in(Native::WeakRef, Value::NULL, Some(global), "WeakRef")?;
+        let weak_ref = self.named_native_in(Native::WeakRef, Value::NULL, Some(global), crate::vm::static_atoms::static_atom!("WeakRef"))?;
         let weak_ref_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_weak_ref_prototype(program, weak_ref, weak_ref_prototype)?;
         self.install_builtin_to_string_tag(weak_ref_prototype, "WeakRef")?;
         self.set_frozen_prototype(weak_ref, weak_ref_prototype)?;
-        self.set_builtin_value_named(global, "WeakRef", weak_ref)
+        self.set_builtin_value_named(global, crate::vm::static_atoms::static_atom!("WeakRef"), weak_ref)
     }
 
     pub(in crate::vm) fn install_collections(
@@ -102,10 +102,10 @@ impl Vm {
         let global = self.realm.globals;
         let parent = self.realm_object_prototype(global);
         self.proto.map = self.install_map(program, global, map, parent)?;
-        self.global(program, "Map", map)?;
+        self.global(program, crate::vm::static_atoms::static_atom!("Map"), map)?;
         let set = self.native_value(Native::Set);
         self.proto.set = self.install_set_prototype(program, set, self.proto.object)?;
-        self.global(program, "Set", set)
+        self.global(program, crate::vm::static_atoms::static_atom!("Set"), set)
     }
 
     /// Installs the Map constructor and returns its new prototype for this realm.
@@ -121,11 +121,11 @@ impl Vm {
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Map), map_proto);
-        self.set_builtin_value_named(map_proto, "constructor", map)?;
-        self.install_native_getter(map_proto, "size", Native::MapSizeGetter, None)?;
+        self.set_builtin_value_named(map_proto, crate::vm::static_atoms::static_atom!("constructor"), map)?;
+        self.install_native_getter(map_proto, crate::vm::static_atoms::static_atom!("size"), Native::MapSizeGetter, None)?;
         self.set_frozen_prototype(map, map_proto)?;
-        self.set_builtin_function_name(map, "Map")?;
-        self.set_builtin_named(program, map, "groupBy", Native::MapGroupBy)?;
+        self.set_builtin_function_name(map, crate::vm::static_atoms::static_atom!("Map"))?;
+        self.set_builtin_named(program, map, crate::vm::static_atoms::static_atom!("groupBy"), Native::MapGroupBy)?;
         Ok(map_proto)
     }
 
@@ -141,13 +141,13 @@ impl Vm {
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Set), set_proto);
-        self.install_native_getter(set_proto, "size", Native::SetSizeGetter, None)?;
+        self.install_native_getter(set_proto, crate::vm::static_atoms::static_atom!("size"), Native::SetSizeGetter, None)?;
         self.install_native_rows(program, set_proto, Holder::SetPrototype)?;
         let values = self.native_value(Native::SetValues);
-        self.set_builtin_value_named(set_proto, "keys", values)?;
-        self.set_builtin_value_named(set_proto, "constructor", set)?;
+        self.set_builtin_value_named(set_proto, crate::vm::static_atoms::static_atom!("keys"), values)?;
+        self.set_builtin_value_named(set_proto, crate::vm::static_atoms::static_atom!("constructor"), set)?;
         self.set_frozen_prototype(set, set_proto)?;
-        self.set_builtin_function_name(set, "Set")?;
+        self.set_builtin_function_name(set, crate::vm::static_atoms::static_atom!("Set"))?;
         Ok(set_proto)
     }
 
@@ -202,7 +202,7 @@ impl Vm {
         self.set_builtin_named(
             program,
             self.proto.map_iterator,
-            "next",
+            crate::vm::static_atoms::static_atom!("next"),
             Native::IteratorNext,
         )?;
         self.install_builtin_to_string_tag(self.proto.map_iterator, "Map Iterator")?;
@@ -213,7 +213,7 @@ impl Vm {
         self.set_builtin_named(
             program,
             self.proto.set_iterator,
-            "next",
+            crate::vm::static_atoms::static_atom!("next"),
             Native::IteratorNext,
         )?;
         self.install_builtin_to_string_tag(self.proto.set_iterator, "Set Iterator")?;

@@ -4,9 +4,9 @@ use super::*;
 
 /// The global whose lazy family builds `native`'s realm prototype, for natives that need the
 /// prototype before script has read the global (`Vm::intrinsic_builtin_prototype`).
-pub(in crate::vm) fn lazy_constructor_global(native: Native) -> Option<&'static str> {
+pub(in crate::vm) fn lazy_constructor_global(native: Native) -> Option<Atom> {
     match native {
-        Native::Date => Some("Date"),
+        Native::Date => Some(crate::vm::static_atoms::static_atom!("Date")),
         _ => crate::heap::TypedArrayKind::of_constructor(native)
             .filter(|&kind| kind != crate::heap::TypedArrayKind::Uint8)
             .map(crate::heap::TypedArrayKind::name),
@@ -18,7 +18,7 @@ pub(in crate::vm) fn lazy_constructor_global(native: Native) -> Option<&'static 
 pub(in crate::vm) trait LazyFamily: Sized {
     const INITIALIZER: Native;
 
-    fn members() -> impl Iterator<Item = (&'static str, Self)>;
+    fn members() -> impl Iterator<Item = (Atom, Self)>;
 
     fn publish(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError> {
         Self::publish_members(vm, program, Self::members())
@@ -27,7 +27,7 @@ pub(in crate::vm) trait LazyFamily: Sized {
     fn publish_members(
         vm: &mut Vm,
         program: &ResidualProgram,
-        members: impl Iterator<Item = (&'static str, Self)>,
+        members: impl Iterator<Item = (Atom, Self)>,
     ) -> Result<(), JsError> {
         let global = vm.realm.globals;
         let initializer = vm.native_in(Self::INITIALIZER, Value::NULL, Some(global));
@@ -39,10 +39,10 @@ pub(in crate::vm) trait LazyFamily: Sized {
         })
     }
 
-    fn demand(vm: &mut Vm, args: &[Value]) -> Result<(&'static str, Self), JsError> {
+    fn demand(vm: &mut Vm, args: &[Value]) -> Result<(Atom, Self), JsError> {
         let atom = args.get(1).and_then(|&key| vm.string_key_atom(key));
         Self::members()
-            .find(|(name, _)| atom.is_some() && atom == vm.lookup_atom(name))
+            .find(|(name, _)| atom.is_some() && atom == Some(*name))
             .ok_or_else(|| JsError("lazy initializer names no family member".into()))
     }
 }
@@ -51,7 +51,7 @@ impl Vm {
     pub(in crate::vm) fn install_lazy_builtin_namespace(
         &mut self,
         program: &ResidualProgram,
-        name: &str,
+        name: Atom,
         initializer: Native,
     ) -> Result<(), JsError> {
         let initializer = self.native_in(initializer, Value::NULL, Some(self.realm.globals));
@@ -64,10 +64,9 @@ impl Vm {
     pub(in crate::vm) fn materialize_global_intrinsic(
         &mut self,
         program: &ResidualProgram,
-        name: &str,
+        name: Atom,
     ) -> Result<(), JsError> {
         let global = self.realm.globals;
-        let atom = self.intern_atom(name);
-        self.materialize_lazy_data_property(program, global, PropertyKey::string(atom))
+        self.materialize_lazy_data_property(program, global, PropertyKey::string(name))
     }
 }

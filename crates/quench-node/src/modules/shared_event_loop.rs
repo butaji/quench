@@ -122,8 +122,8 @@ pub(crate) fn invoke_tick(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let receiver = context.host_function_data()?;
-    let callback = context.get_named_property_rooted(resource, "callback")?;
-    let args = context.get_named_property_rooted(resource, "args")?;
+    let callback = context.get_named_property_rooted(resource, quench_runtime::static_name!("callback"))?;
+    let args = context.get_named_property_rooted(resource, quench_runtime::static_name!("args"))?;
     if context
         .rooted_value(args)
         .is_some_and(|value| value.is_undefined())

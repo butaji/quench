@@ -158,7 +158,7 @@ fn detach_public_socket(
     // Our public destroy hook normally decrements _server as well, so retain
     // the socket's public server property but clear this close-accounting link
     // to avoid decrementing the same transferred connection twice.
-    context.set_named_property_rooted(socket, "_server", null)?;
+    context.set_named_property_rooted(socket, quench_runtime::static_name!("_server"), null)?;
     let key = context.string_rooted("destroy");
     let destroy = context.get_property_rooted(socket, key)?;
     if context.is_callable_rooted(destroy)? {

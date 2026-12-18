@@ -128,8 +128,8 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
         let throw_type_error = self.throw_type_error_for_current_realm();
-        for name in ["caller", "arguments"] {
-            let atom = self.intern_atom(name);
+        for name in [crate::vm::static_atoms::static_atom!("caller"), crate::vm::static_atoms::static_atom!("arguments")] {
+            let atom = name;
             self.set_named(program, self.proto.function, name, Value::UNDEFINED)?;
             self.set_property_attributes(
                 self.proto.function,
@@ -141,15 +141,15 @@ impl Vm {
     }
 
     pub(super) fn install_object(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
-        let object = self.named_native_in(Native::Object, Value::NULL, None, "Object")?;
-        self.set_named(program, object, "prototype", self.proto.object)?;
+        let object = self.named_native_in(Native::Object, Value::NULL, None, crate::vm::static_atoms::static_atom!("Object"))?;
+        self.set_named(program, object, crate::vm::static_atoms::static_atom!("prototype"), self.proto.object)?;
         let prototype = self.prototype_atom();
         self.set_property_attributes(
             object,
             super::property_key::PropertyKey::string(prototype),
             PropertyAttributes::FROZEN,
         );
-        self.set_builtin_named(program, self.proto.object, "constructor", Native::Object)?;
+        self.set_builtin_named(program, self.proto.object, crate::vm::static_atoms::static_atom!("constructor"), Native::Object)?;
         self.install_native_rows(program, self.proto.function, Holder::FunctionPrototype)?;
         self.install_restricted_function_properties(program)?;
         self.install_lazy_builtin_namespace(

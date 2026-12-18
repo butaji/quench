@@ -13,7 +13,7 @@ impl Vm {
         object_prototype: Value,
         constructor: Value,
     ) -> Result<(), JsError> {
-        self.set_builtin_function_name(constructor, "Boolean")?;
+        self.set_builtin_function_name(constructor, crate::vm::static_atoms::static_atom!("Boolean"))?;
         self.install_boolean_prototype(global, object_prototype, constructor)?;
         self.install_boolean_global(p, global, constructor)
     }
@@ -50,9 +50,9 @@ impl Vm {
         constructor: Value,
     ) -> Result<(), JsError> {
         if global == self.realm.globals {
-            self.global(p, "Boolean", constructor)
+            self.global(p, crate::vm::static_atoms::static_atom!("Boolean"), constructor)
         } else {
-            let atom = self.intern_atom("Boolean");
+            let atom = crate::vm::static_atoms::static_atom!("Boolean");
             self.set_property_with_attributes(
                 global,
                 atom,

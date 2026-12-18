@@ -24,7 +24,7 @@ impl Vm {
         } else {
             Value::UNDEFINED
         };
-        let groups_atom = self.intern_atom("groups");
+        let groups_atom = crate::vm::static_atoms::static_atom!("groups");
         self.set_property(indices, groups_atom, groups)?;
         Ok(indices)
     }

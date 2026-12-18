@@ -248,9 +248,9 @@ fn emit_non_primitive_env_warning(
     );
     let options = context.object_rooted()?;
     let kind = context.string_rooted("DeprecationWarning");
-    context.assign_named_property_rooted(options, "type", kind)?;
+    context.assign_named_property_rooted(options, quench_runtime::static_name!("type"), kind)?;
     let code = context.string_rooted("DEP0104");
-    context.assign_named_property_rooted(options, "code", code)?;
+    context.assign_named_property_rooted(options, quench_runtime::static_name!("code"), code)?;
     context.call_rooted(emit, process, &[message, options])?;
     Ok(())
 }

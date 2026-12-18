@@ -228,13 +228,13 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
         holder: Value,
-        names: impl Iterator<Item = (&'a str, bool)>,
+        names: impl Iterator<Item = (Atom, bool)>,
         completes_keys: bool,
         initializer: Value,
     ) -> Result<(), JsError> {
         let mut members = LazyMembers::with_capacity(names.size_hint().0);
         for (name, enumerable) in names {
-            members.push(LazyMember::named(self.intern_atom(name), enumerable));
+            members.push(LazyMember::named(name, enumerable));
         }
         self.with_call_roots([holder, initializer], |vm| {
             vm.define_lazy_data_properties::<false>(program, holder, &members, completes_keys, initializer)
@@ -246,14 +246,14 @@ impl Vm {
     pub(crate) fn define_lazy_slots<'a>(
         &mut self,
         holders: &[RootId],
-        names: impl Iterator<Item = &'a str>,
+        names: impl Iterator<Item = Atom>,
         enumerable: bool,
         initializer: RootId,
     ) -> Result<(), JsError> {
         let initializer = self.embedding_value(initializer)?;
         let program = self.embedding_program()?;
         for name in names {
-            let member = LazyMember::named(self.intern_atom(name), enumerable);
+            let member = LazyMember::named(name, enumerable);
             for &holder in holders {
                 let holder = self.embedding_value(holder)?;
                 self.with_call_roots([holder, initializer], |vm| {
@@ -287,10 +287,10 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         holder: Value,
-        name: &str,
+        name: Atom,
         initializer: Value,
     ) -> Result<(), JsError> {
-        let member = LazyMember::named(self.intern_atom(name), false);
+        let member = LazyMember::named(name, false);
         self.with_call_roots([holder, initializer], |vm| {
             vm.define_lazy_data_properties::<true>(p, holder, &[member], false, initializer)
         })

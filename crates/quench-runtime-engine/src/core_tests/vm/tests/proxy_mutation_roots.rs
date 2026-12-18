@@ -126,7 +126,7 @@ fn assert_receiver_write_outcome(
 
 fn ranked_object(vm: &mut Vm, program: &quench_runtime::ResidualProgram, rank: f64) -> Value {
     let object = vm.object();
-    vm.set_named(program, object, "rank", Value::number(rank))
+    vm.set_named(program, object, quench_runtime::static_atom!("rank"), Value::number(rank))
         .unwrap();
     object
 }

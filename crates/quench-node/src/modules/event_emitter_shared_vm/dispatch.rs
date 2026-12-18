@@ -14,7 +14,7 @@ pub(crate) fn emit(
     if !context.strict_equal_rooted(event, error)? {
         // Events still pending on a target were never listened to, so emitting one of them
         // reaches no listener, and the target's events need not be built for it.
-        if context.is_pending_lazy_data_property_rooted(target, "_events")? {
+        if context.is_pending_lazy_data_property_rooted(target, quench_runtime::static_name!("_events"))? {
             return Ok(context.boolean(false));
         }
         let events = get(context, target, "_events")?;
@@ -144,7 +144,7 @@ fn unhandled_error(
         crate::modules::codes::UNHANDLED_ERROR,
         &format!("Unhandled error. ({detail})"),
     )?;
-    context.assign_named_property_rooted(unhandled, "context", error)?;
+    context.assign_named_property_rooted(unhandled, quench_runtime::static_name!("context"), error)?;
     Ok(context.throw(unhandled))
 }
 

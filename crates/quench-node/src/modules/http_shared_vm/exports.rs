@@ -186,17 +186,17 @@ fn define_internal_extras(
         }
         "_http_outgoing" => {
             let mark = slot(c, Slot::HighWaterMark)?;
-            c.assign_named_property_rooted(module, "kHighWaterMark", mark)?;
+            c.assign_named_property_rooted(module, quench_runtime::static_name!("kHighWaterMark"), mark)?;
             let unique = slot(c, Slot::UniqueHeaders)?;
-            c.assign_named_property_rooted(module, "kUniqueHeaders", unique)?;
+            c.assign_named_property_rooted(module, quench_runtime::static_name!("kUniqueHeaders"), unique)?;
         }
         "_http_server" => {
             let interval = slot(c, Slot::ConnectionsCheckingInterval)?;
-            c.assign_named_property_rooted(module, "kConnectionsCheckingInterval", interval)?;
+            c.assign_named_property_rooted(module, quench_runtime::static_name!("kConnectionsCheckingInterval"), interval)?;
             let response = slot(c, Slot::ServerResponseClass)?;
-            c.assign_named_property_rooted(module, "kServerResponse", response)?;
+            c.assign_named_property_rooted(module, quench_runtime::static_name!("kServerResponse"), response)?;
             let close = function(c, Module::PreClose, "httpServerPreClose", &[])?;
-            c.assign_named_property_rooted(module, "httpServerPreClose", close)?;
+            c.assign_named_property_rooted(module, quench_runtime::static_name!("httpServerPreClose"), close)?;
         }
         _ => {}
     }

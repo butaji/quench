@@ -70,7 +70,7 @@ fn active_handle_and_network_queries_release_state_borrow_before_gc() {
     let handles = runtime.call_rooted(get_handles, undefined, &[]).unwrap();
     assert!(shared.try_borrow_mut().is_ok());
     let length = runtime
-        .get_named_property_rooted(handles, "length")
+        .get_named_property_rooted(handles, quench_runtime::static_name!("length"))
         .unwrap();
     assert_eq!(
         runtime.rooted_value(length).unwrap().as_number(),

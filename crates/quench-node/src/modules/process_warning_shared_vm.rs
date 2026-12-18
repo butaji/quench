@@ -192,7 +192,7 @@ fn new_warning_error(
 ) -> Result<RootId, RootedError> {
     let warning = c.error_rooted(message)?;
     let name = warning_name(c, parsed.kind)?;
-    c.assign_named_property_rooted(warning, "name", name)?;
+    c.assign_named_property_rooted(warning, quench_runtime::static_name!("name"), name)?;
     for (key, value) in [("code", parsed.code), ("detail", parsed.detail)] {
         if !is_undefined(c, value) {
             c.assign_named_property_rooted(warning, key, value)?;

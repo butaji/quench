@@ -66,7 +66,7 @@ fn state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 fn build_state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let state = c.null_object_rooted()?;
     let global = c.global_root()?;
-    let wm = match c.startup_data_property_rooted(global, "WeakMap") {
+    let wm = match c.startup_data_property_rooted(global, quench_runtime::static_name!("WeakMap")) {
         Some(value) => value,
         None => get(c, global, "WeakMap")?,
     };
@@ -78,7 +78,7 @@ fn build_state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     }
     let map = get(c, state, "handles")?;
     let prototype = c.prototype_rooted(map)?;
-    let setter = match c.startup_data_property_rooted(prototype, "set") {
+    let setter = match c.startup_data_property_rooted(prototype, quench_runtime::static_name!("set")) {
         Some(value) => value,
         None => get(c, map, "set")?,
     };

@@ -170,7 +170,7 @@ pub(super) fn start(
         "emitLookup",
         owner,
     )?;
-    context.set_named_property_rooted(socket, "_host", host)?;
+    context.set_named_property_rooted(socket, quench_runtime::static_name!("_host"), host)?;
     context.call_rooted(lookup, undefined, &[host, dns_options, callback])?;
     Ok(socket)
 }

@@ -107,7 +107,7 @@ fn shared_hooks(context: &mut NativeContext<'_>) -> Result<SharedHooks, RootedEr
         init_server_options,
     ] = crate::modules::net_socket_options::install(context, internal_net)?;
     let normalized_args =
-        context.get_named_property_rooted(internal_net, "normalizedArgsSymbol")?;
+        context.get_named_property_rooted(internal_net, quench_runtime::static_name!("normalizedArgsSymbol"))?;
     Ok(SharedHooks {
         destroy,
         duplex,
@@ -141,10 +141,10 @@ fn close_destroy(context: &mut NativeContext<'_>) -> Result<RootId, RootedError>
 /// The Duplex class and `Buffer.byteLength`, from which the stream operations are built.
 fn stream_base(context: &mut NativeContext<'_>) -> Result<(RootId, RootId), RootedError> {
     let stream = crate::host::shared_vm::commonjs::stream_module(context)?;
-    let duplex = context.get_named_property_rooted(stream, "Duplex")?;
+    let duplex = context.get_named_property_rooted(stream, quench_runtime::static_name!("Duplex"))?;
     let global = context.global_root()?;
-    let buffer = context.get_named_property_rooted(global, "Buffer")?;
-    let byte_length = context.get_named_property_rooted(buffer, "byteLength")?;
+    let buffer = context.get_named_property_rooted(global, quench_runtime::static_name!("Buffer"))?;
+    let byte_length = context.get_named_property_rooted(buffer, quench_runtime::static_name!("byteLength"))?;
     Ok((duplex, byte_length))
 }
 
@@ -169,8 +169,8 @@ fn end_stream_hook(
     duplex: RootId,
     byte_length: RootId,
 ) -> Result<RootId, RootedError> {
-    let duplex_prototype = context.get_named_property_rooted(duplex, "prototype")?;
-    let original_end = context.get_named_property_rooted(duplex_prototype, "end")?;
+    let duplex_prototype = context.get_named_property_rooted(duplex, quench_runtime::static_name!("prototype"))?;
+    let original_end = context.get_named_property_rooted(duplex_prototype, quench_runtime::static_name!("end"))?;
     let end_data = context.array_rooted(&[original_end, byte_length])?;
     context.host_function_with_data(
         operation!("netSocketEndStream"),
@@ -189,12 +189,12 @@ fn emitter_constructor(context: &mut NativeContext<'_>) -> Result<RootId, Rooted
         .apis
         .event_targets_api
         .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
-    context.get_named_property_rooted(emitter_api, "emitterCtor")
+    context.get_named_property_rooted(emitter_api, quench_runtime::static_name!("emitterCtor"))
 }
 
 fn async_id_symbol(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let symbols = crate::modules::util_shared_vm::symbols_binding(context)?;
-    context.get_named_property_rooted(symbols, "async_id_symbol")
+    context.get_named_property_rooted(symbols, quench_runtime::static_name!("async_id_symbol"))
 }
 
 fn export(

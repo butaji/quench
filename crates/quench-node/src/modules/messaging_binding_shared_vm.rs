@@ -65,6 +65,6 @@ pub(crate) fn set_deserializer(
 ) -> Result<RootId, RootedError> {
     let binding = context.host_function_data()?;
     let value = args.first().copied().unwrap_or_else(|| context.undefined());
-    context.set_named_property_rooted(binding, "deserializerCreateObjectFunction", value)?;
+    context.set_named_property_rooted(binding, quench_runtime::static_name!("deserializerCreateObjectFunction"), value)?;
     Ok(context.undefined())
 }

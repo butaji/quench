@@ -26,7 +26,7 @@ impl Vm {
             IntlIntrinsic::CollatorConstructor,
             constructor,
         );
-        self.set_builtin_function_name(constructor, "Collator")?;
+        self.set_builtin_function_name(constructor, quench_runtime::static_atom!("Collator"))?;
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
@@ -34,11 +34,11 @@ impl Vm {
         self.link_frozen_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.Collator")?;
         self.install_collator_accessors(global, prototype)?;
-        self.set_builtin_value_named(intl, "Collator", constructor)?;
+        self.set_builtin_value_named(intl, quench_runtime::static_atom!("Collator"), constructor)?;
         let supported =
             self.native_in(Native::IntlCollatorSupportedLocalesOf, global, Some(global));
-        self.set_builtin_function_name(supported, "supportedLocalesOf")?;
-        self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)?;
+        self.set_builtin_function_name(supported, quench_runtime::static_atom!("supportedLocalesOf"))?;
+        self.set_builtin_value_named(constructor, quench_runtime::static_atom!("supportedLocalesOf"), supported)?;
         let _ = program;
         Ok(())
     }
@@ -49,13 +49,13 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         let resolved = self.native_in(Native::IntlCollatorResolvedOptions, global, Some(global));
-        self.set_builtin_function_name(resolved, "resolvedOptions")?;
-        self.set_builtin_value_named(prototype, "resolvedOptions", resolved)?;
+        self.set_builtin_function_name(resolved, quench_runtime::static_atom!("resolvedOptions"))?;
+        self.set_builtin_value_named(prototype, quench_runtime::static_atom!("resolvedOptions"), resolved)?;
         let compare_getter =
             self.native_in(Native::IntlCollatorCompareGetter, global, Some(global));
-        self.set_builtin_function_name(compare_getter, "get compare")?;
+        self.set_builtin_function_name(compare_getter, quench_runtime::static_atom!("get compare"))?;
         let compare_atom = self.intern_atom("compare");
-        self.set_builtin_value_named(prototype, "compare", compare_getter)?;
+        self.set_builtin_value_named(prototype, quench_runtime::static_atom!("compare"), compare_getter)?;
         self.set_property_attributes(
             prototype,
             PropertyKey::string(compare_atom),
@@ -219,7 +219,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let compare =
             self.native_in(Native::IntlCollatorCompare, Value::NULL, Some(self.realm.globals));
-        self.set_builtin_function_name(compare, "compare")?;
+        self.set_builtin_function_name(compare, quench_runtime::static_atom!("compare"))?;
         let bound = self.bind_function(p, compare, &[this])?;
         let name = self.allocate_string("".into());
         let name_atom = self.intern_atom("name");
