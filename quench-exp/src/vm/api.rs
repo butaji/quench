@@ -32,7 +32,7 @@ impl Vm {
 
     /// Calls `f` with `args`: its results, or the error value.
     pub fn call(&mut self, f: Value, args: &[Value]) -> Result<Vec<Value>, Value> {
-        let func = self.free;
+        let func = self.scratch();
         // SAFETY: the free area is above every live frame; the write is checked against the end.
         unsafe {
             if func.add(args.len() + 1) >= self.stack_end {
@@ -41,8 +41,11 @@ impl Vm {
             *func = f;
             std::ptr::copy_nonoverlapping(args.as_ptr(), func.add(1), args.len());
             self.note_written(func.add(args.len() + 1));
-            let n = self.call_slot(func, args.len())?;
-            Ok(std::slice::from_raw_parts(func, n).to_vec())
+            let caller = self.ci;
+            self.enter_rust_frame()?;
+            let n = self.call_slot(func, args.len());
+            self.ci = caller;
+            Ok(std::slice::from_raw_parts(func, n?).to_vec())
         }
     }
 
@@ -194,6 +197,13 @@ impl Vm {
         }
         vals.len()
     }
+    /// Returns the native's own arguments from the `from`-th (0-based) on, moved in place.
+    pub fn ret_args(&mut self, a: Args, from: usize) -> usize {
+        let n = a.n.saturating_sub(from);
+        // SAFETY: the arguments are on the stack; the results go just below them.
+        unsafe { std::ptr::copy(self.slot(a.base + from), self.slot(a.base - 1), n) };
+        n
+    }
     /// Calls the value at stack index `func` with the `nargs` values above it, in place: the result
     /// count (results from `func`) or the error. (`pcall` runs its function this way.)
     pub fn call_at(&mut self, func: usize, nargs: usize) -> Result<usize, Value> {
@@ -284,11 +294,16 @@ impl Vm {
     pub fn write(&mut self, b: &[u8]) {
         self.write_out(b);
     }
+    /// Whether the running native was called from Rust (`call_slot`) rather than by Lua code.
+    pub(crate) fn native_from_rust(&self) -> bool {
+        self.callee >= self.frame_top()
+    }
     /// For a running native, the position prefix ("name:line: ") of the Lua function `level`
     /// levels up (`luaL_where`): level 1 is the native's caller. Natives push no frame, so that is
     /// the running frame. Level 0 (the native itself) has no position.
     pub fn where_at(&self, level: usize) -> String {
-        match level.checked_sub(1) {
+        // A native called by Rust (a `pcall`'d one) has a native at level 1: no position.
+        match level.checked_sub(1 + usize::from(self.native_from_rust())) {
             Some(l) => self.position(l),
             None => String::new(),
         }

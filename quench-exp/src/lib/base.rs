@@ -1,7 +1,7 @@
 //! The base library (`lbaselib.c`): printing and conversion, metatables, raw access, iteration,
 //! and the protected call and error functions.
 
-use super::args::{check_any, int_arg, check_table, int_opt, type_error};
+use super::args::{check_any, check_function, int_arg, check_table, int_opt, type_error};
 use super::{arg_error, geti, lib_error, CALLER};
 use crate::num;
 use crate::value::{Value, TAG_STR, TAG_TABLE};
@@ -26,6 +26,7 @@ const FUNCTIONS: &[(&str, NativeFn)] = &[
     ("assert", assert),
     ("error", error),
     ("pcall", pcall),
+    ("xpcall", xpcall),
 ];
 
 /// `tonumber(s, base)` accepts bases in this range.
@@ -149,8 +150,7 @@ fn select(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     if from < 1 {
         return Err(arg_error(vm, 0, "select", "index out of range"));
     }
-    let rest: Vec<Value> = (from as usize..a.n).map(|i| vm.arg(a, i)).collect();
-    Ok(vm.ret(a, &rest))
+    Ok(vm.ret_args(a, from as usize))
 }
 
 fn setmetatable(vm: &mut Vm, a: Args) -> Result<usize, Value> {
@@ -213,8 +213,7 @@ fn rawlen(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 fn assert(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let v = check_any(vm, a, 0, "assert")?;
     if v.truthy() {
-        let all: Vec<Value> = (0..a.n).map(|i| vm.arg(a, i)).collect();
-        return Ok(vm.ret(a, &all));
+        return Ok(vm.ret_args(a, 0));
     }
     let msg = if a.n >= 2 { vm.arg(a, 1) } else { vm.string(b"assertion failed!") };
     Err(with_position(vm, msg, CALLER))
@@ -236,6 +235,25 @@ fn with_position(vm: &mut Vm, msg: Value, level: usize) -> Value {
     let mut bytes = vm.where_at(level).into_bytes();
     bytes.extend_from_slice(vm.str_bytes(msg).unwrap_or(&[]));
     vm.string(&bytes)
+}
+
+/// `xpcall(f, msgh, ...)`: `pcall`, where an error value goes through the handler `msgh` first and
+/// its result is the error value returned.
+fn xpcall(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let f = check_any(vm, a, 0, "xpcall")?;
+    let handler = check_function(vm, a, 1, "xpcall")?;
+    let rest: Vec<Value> = (2..a.n).map(|i| vm.arg(a, i)).collect();
+    let out = match vm.call(f, &rest) {
+        Ok(vals) => std::iter::once(Value::TRUE).chain(vals).collect(),
+        Err(e) => {
+            vm.registry.push(e);
+            let handled = vm.call(handler, &[e]);
+            vm.registry.pop();
+            let e = handled.map(|r| r.first().copied().unwrap_or(Value::NIL)).unwrap_or_else(|h| h);
+            vec![Value::FALSE, e]
+        }
+    };
+    Ok(vm.ret(a, &out))
 }
 
 /// `pcall(f, ...)`: `true` and f's results, or `false` and the error value.

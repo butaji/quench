@@ -1,51 +1,51 @@
 //! Moves, constants, upvalues, closures, varargs and the plain jumps.
 
-use super::{after, handler, jump, konst, next, reg, set};
+use super::{after, handler, next, reg, set};
 use crate::heap::func::Func;
 use crate::value::Value;
 use crate::vm::Vm;
+use crate::vm::frame::closure;
 use crate::vm::run::dispatch;
 
-handler!(op_move, |vm, pc, base, k, i| {
+handler!(op_move, Move, |vm, pc, base, i| {
     set(base, i.a(), reg(base, i.b()));
-    next!(vm, pc, base, k)
+    next!(vm, pc, base)
 });
 
-handler!(op_loadk, |vm, pc, base, k, i| {
-    set(base, i.a(), konst(k, i.b()));
-    next!(vm, pc, base, k)
+handler!(op_loadk, LoadK, |vm, pc, base, i| {
+    set(base, i.a(), i.konst(OP));
+    next!(vm, pc, base)
 });
 
-handler!(op_loadi, |vm, pc, base, k, i| {
+handler!(op_loadi, LoadI, |vm, pc, base, i| {
     set(base, i.a(), Value::int(i.sb()));
-    next!(vm, pc, base, k)
+    next!(vm, pc, base)
 });
 
-handler!(op_loadnil, |vm, pc, base, k, i| {
+handler!(op_loadnil, LoadNil, |vm, pc, base, i| {
     for r in i.a()..=i.a() + i.b() {
         set(base, r, Value::NIL);
     }
-    next!(vm, pc, base, k)
+    next!(vm, pc, base)
 });
 
-handler!(op_loadbool, |vm, pc, base, k, i| {
+handler!(op_loadbool, LoadBool, |vm, pc, base, i| {
     set(base, i.a(), Value::bool(i.b() != 0));
-    next!(vm, pc, base, k)
+    next!(vm, pc, base)
 });
+
+/// Upvalue `n` of the closure running at `base`.
+#[inline(always)]
+fn upval(base: *mut Value, n: usize) -> *mut Value {
+    // SAFETY: the running closure has the upvalues its code names.
+    unsafe { (**(&(*closure(base)).upvals).get_unchecked(n)).v }
+}
 
 impl Vm {
-    /// Upvalue `n` of the running closure.
-    #[inline(always)]
-    fn upval(&self, n: usize) -> *mut Value {
-        // SAFETY: the running frame is a Lua closure with the upvalues its code names.
-        unsafe { (**(&(*(*self.ci).func).upvals).get_unchecked(n)).v }
-    }
-
-    #[cold]
     fn make_closure(&mut self, base: *mut Value, n: usize) -> Value {
         // SAFETY: the running closure is live; its prototype has nested prototype `n`.
         unsafe {
-            let parent = (*self.ci).func;
+            let parent = closure(base);
             let fun = (&(*(*parent).fun).protos)[n];
             let upvals = (*fun)
                 .upvals
@@ -56,13 +56,12 @@ impl Vm {
         }
     }
 
-    #[cold]
     fn vararg(&mut self, base: *mut Value, a: usize, c: usize) -> Result<(), ()> {
-        // SAFETY: the variable arguments are the `nvar` slots below the frame's base; the copy is
-        // checked against the stack's end.
+        // SAFETY: the variable arguments are the `nvar` slots below the closure's copy under the
+        // base; the copy is checked against the stack's end.
         unsafe {
             let nvar = (*self.ci).nvar as usize;
-            let (src, dst) = (base.sub(nvar), base.add(a));
+            let (src, dst) = (base.sub(nvar + 1), base.add(a));
             let n = if c == 0 { nvar } else { c - 1 };
             if dst.add(n) >= self.stack_end {
                 self.err = self.error_at("stack overflow");
@@ -81,55 +80,56 @@ impl Vm {
     }
 }
 
-handler!(op_getupval, |vm, pc, base, k, i| {
+handler!(op_getupval, GetUpval, |vm, pc, base, i| {
     // SAFETY: an upvalue's variable is live.
-    set(base, i.a(), unsafe { *vm.upval(i.b()) });
-    next!(vm, pc, base, k)
+    set(base, i.a(), unsafe { *upval(base, i.b()) });
+    next!(vm, pc, base)
 });
 
-handler!(op_setupval, |vm, pc, base, k, i| {
+handler!(op_setupval, SetUpval, |vm, pc, base, i| {
     // SAFETY: as `op_getupval`.
-    unsafe { *vm.upval(i.b()) = reg(base, i.a()) };
-    next!(vm, pc, base, k)
+    unsafe { *upval(base, i.b()) = reg(base, i.a()) };
+    next!(vm, pc, base)
 });
 
-handler!(op_closure, |vm, pc, base, k, i| {
-    let f = vm.make_closure(base, i.b());
-    set(base, i.a(), f);
-    vm.save(pc);
-    vm.gc_point();
-    next!(vm, pc, base, k)
+handler!(op_closure, Closure, |vm, pc, base, i| {
+    super::step!(vm, pc, base, i => {
+        let f = vm.make_closure(base, i.b());
+        set(base, i.a(), f);
+        vm.gc_point();
+        Ok(())
+    })
 });
 
-handler!(op_vararg, |vm, pc, base, k, i| {
-    super::step!(vm, pc, base, k, vm.vararg(base, i.a(), i.c()))
+handler!(op_vararg, VarArg, |vm, pc, base, i| {
+    super::step!(vm, pc, base, i => vm.vararg(base, i.a(), i.c()))
 });
 
-handler!(op_close, |vm, pc, base, k, i| {
+handler!(op_close, Close, |vm, pc, base, i| {
     // SAFETY: a register of the frame.
     vm.close_upvals(unsafe { base.add(i.a()) });
-    next!(vm, pc, base, k)
+    next!(vm, pc, base)
 });
 
-handler!(op_not, |vm, pc, base, k, i| {
+handler!(op_not, Not, |vm, pc, base, i| {
     set(base, i.a(), Value::bool(!reg(base, i.b()).truthy()));
-    next!(vm, pc, base, k)
+    next!(vm, pc, base)
 });
 
-handler!(op_jmp, |vm, pc, base, k, i| {
-    dispatch!(vm, jump(pc, i), base, k)
+handler!(op_jmp, Jmp, |vm, pc, base, i| {
+    dispatch!(vm, i.target(), base)
 });
 
-handler!(op_test, |vm, pc, base, k, i| {
-    let to = if reg(base, i.a()).truthy() != (i.c() != 0) { jump(pc, i) } else { after(pc) };
-    dispatch!(vm, to, base, k)
+handler!(op_test, Test, |vm, pc, base, i| {
+    let to = if reg(base, i.a()).truthy() != (i.c() != 0) { i.target() } else { after!(pc) };
+    dispatch!(vm, to, base)
 });
 
-handler!(op_testset, |vm, pc, base, k, i| {
+handler!(op_testset, TestSet, |vm, pc, base, i| {
     let v = reg(base, i.b());
     if v.truthy() != (i.c() != 0) {
-        dispatch!(vm, jump(pc, i), base, k)
+        dispatch!(vm, i.target(), base)
     }
     set(base, i.a(), v);
-    next!(vm, pc, base, k)
+    next!(vm, pc, base)
 });

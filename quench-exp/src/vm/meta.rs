@@ -1,6 +1,7 @@
 //! Metatables and indexing: raw access with key normalization, `__index`/`__newindex` chains,
 //! metamethod calls, and the inline-cache fills of the cached ops (`site.rs`).
 
+use crate::proto::slot;
 use super::site::Site;
 use super::{Name, Vm};
 use crate::heap::shape::{NO_SLOT, Shape};
@@ -65,7 +66,7 @@ impl Vm {
 
     /// Calls metamethod `h` with `args` from Rust; its first result.
     pub(crate) fn call_mm(&mut self, h: Value, args: &[Value]) -> Result<Value, ()> {
-        let f = self.free;
+        let f = self.scratch();
         // SAFETY: the free area has room for a callee and its arguments (checked by the call).
         unsafe {
             *f = h;
@@ -97,7 +98,7 @@ impl Vm {
             } else {
                 let h = self.metamethod(t, Name::Index);
                 if h.is_nil() {
-                    return Err(self.index_error(t, k));
+                    return Err(self.index_error(t));
                 }
                 h
             };
@@ -111,9 +112,8 @@ impl Vm {
     }
 
     #[cold]
-    fn index_error(&mut self, t: Value, k: Value) {
-        let what = if k.is(TAG_STR) { format!(" (field '{}')", String::from_utf8_lossy(Str::bytes(k.as_ptr()))) } else { String::new() };
-        self.err = self.error_at(&format!("attempt to index a {} value{what}", self.type_of(t)));
+    fn index_error(&mut self, t: Value) {
+        self.err = self.error_at(&format!("attempt to index a {} value{}", self.type_of(t), self.varinfo(slot::OBJECT)));
     }
 
     /// `t[k] = v` with `__newindex`; a new string key grows shapes as `grow` says.
@@ -128,7 +128,7 @@ impl Vm {
             } else {
                 let h = self.metamethod(t, Name::NewIndex);
                 if h.is_nil() {
-                    return Err(self.index_error(t, k));
+                    return Err(self.index_error(t));
                 }
                 h
             };

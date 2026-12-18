@@ -77,7 +77,7 @@
 (define (lc-error line msg) (fail (.. (get lc-f LC-F-CHUNK) ":" line ": " msg)))
 
 (define (lc-open-func name nparams vararg chunk)
-  (let ((f (list (proto-new name nparams vararg) lc-f chunk vararg (table) 0 (table) 0 0 0 0 #f (table) 0 (table) 0)))
+  (let ((f (list (proto-new name nparams vararg chunk) lc-f chunk vararg (table) 0 (table) 0 0 0 0 #f (table) 0 (table) 0)))
     (set! lc-f f)
     (set! lc-p (get f LC-F-P))
     f))
@@ -88,6 +88,35 @@
     (set! lc-f (get f LC-F-OUTER))
     (set! lc-p (and lc-f (get lc-f LC-F-P)))
     (get f LC-F-P)))
+
+; ---- source lines: each statement and expression sets the line of what it emits; a nested
+; expression restores its parent's line when it is done ----
+
+(define lc-line 0)
+(define (lc-set-line-value n) (set! lc-line n) (set-line lc-p n))
+(define (lc-set-line n) (lc-set-line-value (get n 2)))
+
+; ---- operand descriptions: what an error names for an operand, as Lua's varinfo does. Slots
+; are the vm's (slot OBJECT: the indexed or left operand; SECOND: the right; CALLEE: the function) ----
+
+(define LC-SLOT-OBJECT 0)
+(define LC-SLOT-SECOND 1)
+(define LC-SLOT-CALLEE 2)
+
+; The description of expression e as a list (kind name), or nil when it has none.
+(define (lc-info e)
+  (cond ((not e) nil)
+        ((= (get e 1) "name")
+         (let ((v (lc-resolve (get e 3))))
+           (list (cond ((= v LC-GLOBAL) "global") ((lc-local? v) "local") (else "upvalue")) (get e 3))))
+        ((and (= (get e 1) "index") (= (get (get e 4) 1) "str")) (list "field" (get (get e 4) 3)))
+        (else nil)))
+
+; Records the description of operand slot of the instruction at pc, when it has one; pc is the
+; instruction's.
+(define (lc-note pc slot info)
+  (if info (note lc-p pc slot (get info 1) (get info 2)))
+  pc)
 
 ; ---- registers ----
 

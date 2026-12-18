@@ -26,6 +26,18 @@ pub struct Table {
     pub watchers: Vec<*mut Site>,
 }
 
+/// The largest buffer (in values) a recycled table keeps; a bigger one is freed so a dead big
+/// table does not pin its memory.
+const KEEP_VALUES: usize = 16;
+
+fn reuse(v: &mut Vec<Value>) {
+    if v.capacity() > KEEP_VALUES {
+        *v = Vec::new();
+    } else {
+        v.clear();
+    }
+}
+
 /// How a new string key may extend the shape: a store whose key is a constant of the code
 /// (`Create`) builds the transition tree; a dynamic store only follows it.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -46,6 +58,15 @@ impl Table {
             hash: Hash::default(),
             watchers: Vec::new(),
         }
+    }
+    /// Makes a dead table new again for reuse (`Heap::table`), keeping its small buffers.
+    pub fn recycle(&mut self, shapes: &Shapes) {
+        self.touch();
+        self.shape = shapes.root;
+        self.meta = std::ptr::null_mut();
+        reuse(&mut self.slots);
+        reuse(&mut self.arr);
+        self.hash = Hash::default();
     }
     pub fn bytes(&self) -> usize {
         size_of::<Table>() + (self.slots.capacity() + self.arr.capacity()) * size_of::<Value>() + self.hash.bytes()

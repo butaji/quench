@@ -1,20 +1,49 @@
 //! `peak-rss CMD ARGS...`: runs the command, discards its output and prints its peak resident set
-//! size in KB (the kernel's ru_maxrss of the reaped child), for bench/measure.sh.
+//! size in KB, for bench/measure.sh.
+//!
+//! The child's own address space is measured: its `VmHWM` read from /proc while it is stopped at
+//! exit under ptrace. The reaped child's ru_maxrss would not do: exec folds the high-water mark of
+//! the address space it replaces into it, and a spawned child starts in a copy of (or, with vfork,
+//! inside) this process, so every command would measure at least this tool's own size.
 
+use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 
-/// `struct rusage` up to ru_maxrss: two `timeval`s (16 bytes each on 64-bit Linux), then the max RSS
-/// in KB; the rest of the struct is reserved space the kernel fills.
-#[repr(C)]
-struct Rusage {
-    utime: [i64; 2],
-    stime: [i64; 2],
-    maxrss: i64,
-    rest: [i64; 13],
-}
+const PTRACE_TRACEME: i32 = 0;
+const PTRACE_CONT: i32 = 7;
+const PTRACE_SETOPTIONS: i32 = 0x4200;
+const PTRACE_O_TRACEEXIT: usize = 0x40;
+/// The `waitpid` status of a ptrace event stop: SIGTRAP with the event number in bits 16..24.
+const SIGTRAP: i32 = 5;
+const EVENT_SHIFT: i32 = 16;
+const PTRACE_EVENT_EXIT: i32 = 6;
+const STOPPED: i32 = 0x7f;
+const SIGNAL_BITS: i32 = 8;
 
 unsafe extern "C" {
-    fn wait4(pid: i32, status: *mut i32, options: i32, usage: *mut Rusage) -> i32;
+    fn ptrace(req: i32, pid: i32, addr: usize, data: usize) -> i64;
+    fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
+}
+
+fn wait(pid: i32) -> i32 {
+    let mut status = 0;
+    // SAFETY: our own child; the pointer is to a live local.
+    if unsafe { waitpid(pid, &mut status, 0) } < 0 {
+        fail("waitpid failed");
+    }
+    status
+}
+
+fn fail(msg: &str) -> ! {
+    eprintln!("peak-rss: {msg}");
+    std::process::exit(1);
+}
+
+/// `VmHWM` of a live process, in KB.
+fn hwm(pid: i32) -> u64 {
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default();
+    let line = status.lines().find_map(|l| l.strip_prefix("VmHWM:")).unwrap_or_else(|| fail("no VmHWM"));
+    line.trim().trim_end_matches("kB").trim().parse().unwrap_or_else(|_| fail("bad VmHWM"))
 }
 
 fn main() {
@@ -23,14 +52,32 @@ fn main() {
         eprintln!("usage: peak-rss CMD ARGS...");
         std::process::exit(2);
     };
-    let child = Command::new(cmd).args(rest).stdout(Stdio::null()).spawn().expect("spawn");
-    let mut usage = Rusage { utime: [0; 2], stime: [0; 2], maxrss: 0, rest: [0; 13] };
-    let mut status = 0;
-    // SAFETY: the pid is our own unreaped child; both pointers are to live locals.
-    let pid = unsafe { wait4(child.id() as i32, &mut status, 0, &mut usage) };
-    if pid < 0 {
-        eprintln!("peak-rss: wait4 failed");
-        std::process::exit(1);
+    let mut command = Command::new(cmd);
+    command.args(rest).stdout(Stdio::null());
+    // SAFETY: ptrace(TRACEME) is async-signal-safe and touches no memory of this process.
+    unsafe { command.pre_exec(|| if ptrace(PTRACE_TRACEME, 0, 0, 0) < 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }) };
+    let pid = command.spawn().unwrap_or_else(|e| fail(&e.to_string())).id() as i32;
+    wait(pid); // the stop at exec
+    // SAFETY: a traced, stopped child of ours.
+    unsafe {
+        ptrace(PTRACE_SETOPTIONS, pid, 0, PTRACE_O_TRACEEXIT);
+        ptrace(PTRACE_CONT, pid, 0, 0);
     }
-    println!("{}", usage.maxrss);
+    let exit_stop = STOPPED | SIGTRAP << SIGNAL_BITS | PTRACE_EVENT_EXIT << EVENT_SHIFT;
+    let mut peak = 0;
+    loop {
+        let status = wait(pid);
+        if status & STOPPED != STOPPED {
+            break; // exited or killed
+        }
+        let signal = if status == exit_stop {
+            peak = hwm(pid);
+            0
+        } else {
+            ((status >> SIGNAL_BITS) & ((1 << SIGNAL_BITS) - 1)) as usize
+        };
+        // SAFETY: a traced, stopped child of ours; a signal stop passes its signal on.
+        unsafe { ptrace(PTRACE_CONT, pid, 0, signal) };
+    }
+    println!("{peak}");
 }
