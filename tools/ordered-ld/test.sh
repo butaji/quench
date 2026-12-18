@@ -50,36 +50,22 @@ root=$(realpath "$(dirname "$driver")/../..")
 CARGO_MANIFEST_DIR="$root/crates/quench" rustc --edition 2021 "$root/crates/quench/build.rs" -o projector
 rustc --edition 2021 --test "$root/crates/layout_projection.rs" -o projection-tests
 ./projection-tests
-mkdir -p quench/link
-layout="$work/quench/link/x86_64-linux.ld"
-cat >"$layout" <<'LD'
-OVERWRITE_SECTIONS {
-.data.rel.ro : { *(
-.data.rel.ro.missing
-) *(.data.rel.ro .data.rel.ro.*) }
-.rodata : { *(
-.rodata.second.llvm.*
-) *(
-.rodata.middle
-) *(
-.rodata.first
-) *(.rodata .rodata.*) }
-}
-LD
+# The constant data follows the hot code that reads it. The hot function's table lands before the
+# cold function's table, which the object order alone would place first. The marker is consumed
+# by the driver, so an unprojected link (no projector) must still link and keep the object order.
 cat >data.c <<'C'
-const int first __attribute__((section(".rodata.first"))) = 1;
-#ifdef MIDDLE
-const int middle __attribute__((section(".rodata.middle"))) = 2;
-#endif
-const int second __attribute__((section(".rodata.second.llvm.1"))) = 3;
+const int cold_table[4] __attribute__((section(".rodata.cold_table"))) = {1, 2, 3, 4};
+const int hot_table[4] __attribute__((section(".rodata.hot_table"))) = {5, 6, 7, 8};
+int hot_fn(void) { const int *p = hot_table; __asm__ volatile("" : "+r"(p)); return p[1]; }
+int cold_fn(void) { const int *p = cold_table; __asm__ volatile("" : "+r"(p)); return p[1]; }
+int main(void) { return hot_fn() + cold_fn() == 8 ? 0 : 1; }
 C
-for change in -UMIDDLE -DMIDDLE; do
-    cc "$change" -c data.c -o data.o
-    link_args=("${flags[@]}" app.c data.o -Wl,--symbol-ordering-file=trained "-Wl,-T,$layout")
-    env -u QUENCH_LAYOUT_PROJECTOR "$driver" "${link_args[@]}"
-    cp app reference
-    QUENCH_LAYOUT_PROJECTOR="$work/projector" "$driver" "${link_args[@]}" -Wl,-Map=final.map
-    cmp app reference
-    grep -Fq ':(.rodata.second.llvm.1)' final.map
-    nm -n app | awk '/ second$/ { second=NR } / first$/ { first=NR } END { exit !(second && second < first) }'
-done
+printf 'hot_fn\n' >hot
+data_args=("${flags[@]}" data.c -Wl,--symbol-ordering-file=hot -Wl,--quench-data-order)
+env -u QUENCH_LAYOUT_PROJECTOR "$driver" "${data_args[@]}"
+./app
+nm -n app | awk '/ cold_table$/ { cold=NR } / hot_table$/ { hot=NR } END { exit !(cold && cold < hot) }'
+QUENCH_LAYOUT_PROJECTOR="$work/projector" "$driver" "${data_args[@]}" -Wl,-Map=final.map
+./app
+grep -Fq ':(.rodata.hot_table)' final.map
+nm -n app | awk '/ hot_table$/ { hot=NR } / cold_table$/ { cold=NR } END { exit !(hot && hot < cold) }'

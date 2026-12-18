@@ -56,12 +56,10 @@ LAYOUT_TOOLS=("${LAYOUT_BUILD[@]}")
 LAYOUT_ROOT="${CARGO_TARGET_DIR:-$PWD/target}"
 LAYOUT_DIR="$LAYOUT_ROOT"
 LAYOUT_ORDER=crates/quench/link/x86_64-linux.order
-LAYOUT_DATA=crates/quench/link/x86_64-linux.ld
 if [[ -n ${QUENCH_LAYOUT_TARGET:-} ]]; then
     LAYOUT_BUILD+=(--target "$QUENCH_LAYOUT_TARGET")
     LAYOUT_DIR="$LAYOUT_ROOT/$QUENCH_LAYOUT_TARGET"
     LAYOUT_ORDER="$LAYOUT_DIR/$LAYOUT_PROFILE/runtime.order"
-    LAYOUT_DATA="$LAYOUT_DIR/$LAYOUT_PROFILE/runtime.ld"
 fi
 LAYOUT_HOST=("${LAYOUT_BUILD[@]}" -p quench-lua --example primitive_probe "${LAYOUT_FEATURES[@]}")
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Train the standalone CLI and the shared Lua/JS/Wasm embedding on Linux x86-64.
+# Train the standalone CLI's code order and the shared Lua/JS/Wasm embedding on Linux x86-64.
+# Constant data is laid out from the code order at link time, so it has no trained order here.
 # Requires rustup target add x86_64-unknown-linux-musl and Valgrind.
 # The corpus controls placement only. Unobserved code remains demand-paged.
 set -euo pipefail
@@ -14,19 +15,17 @@ output="$LAYOUT_DIR/$LAYOUT_PROFILE"
 mkdir -p "$output"
 # Retain the shared spans, then specialize the common order from this link.
 cp crates/quench/link/x86_64-linux.order "$LAYOUT_ORDER"
-: >"$LAYOUT_DATA"
 images=$(mktemp -d)
 trap 'rm -rf -- "$images"' EXIT
 layout_capture_pair "$images"
 bash tools/link-order.sh --lua-only "$images/quench-lua" "$images/primitive_probe"
-bash tools/link-data.sh --lua-only "$images"
-# Cargo fingerprints linker arguments. Name both inputs by their contents
+# Cargo fingerprints linker arguments. Name the input by its contents
 # so retraining after a corpus change always relinks the affected images.
-stamp=$(sha256sum "$LAYOUT_DATA" "$LAYOUT_ORDER" | sha256sum | cut -c1-24)
+stamp=$(sha256sum "$LAYOUT_ORDER" | sha256sum | cut -c1-24)
 inputs="$output/layout-$stamp"
 mkdir -p "$inputs"
-cp "$LAYOUT_DATA" "$LAYOUT_ORDER" "$inputs/"
-link=(-C link-arg=-fuse-ld=lld -C "link-arg=-Wl,-T,$inputs/runtime.ld"
+cp "$LAYOUT_ORDER" "$inputs/"
+link=(-C link-arg=-fuse-ld=lld
       -C "link-arg=-Wl,--symbol-ordering-file=$inputs/runtime.order" -C link-arg=-Wl,--no-warn-symbol-ordering)
 cargo rustc "${LAYOUT_BUILD[@]}" -p quench-lua --bin quench-lua "${LAYOUT_FEATURES[@]}" -- "${link[@]}"
 cargo rustc "${LAYOUT_HOST[@]}" -- "${link[@]}"
