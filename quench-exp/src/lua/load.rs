@@ -21,8 +21,10 @@ pub fn install(vm: &mut Vm) -> Result<(), String> {
 /// Lua source to a closure: the closure or the error value (Lua's message). `chunkname` is the
 /// name messages show.
 pub fn load(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Value, Value> {
-    let tree = super::parse(src, chunkname).map_err(|e| vm.string(e.as_bytes()))?;
-    let tree = vm.from_tree(&tree);
+    let tree = match super::parse(src, chunkname) {
+        Ok(t) => vm.from_tree(&t),
+        Err(e) => return Err(vm.string(e.as_bytes())),
+    };
     let name = vm.string(chunkname.as_bytes());
     let compile = vm.get_global(COMPILE);
     let handle = vm.call(compile, &[tree, name])?;
