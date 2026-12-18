@@ -7,7 +7,7 @@ fn listing(src: &str) -> String {
     let mut heap = ImageHeap::default();
     let forms = read_all(src.as_bytes()).unwrap();
     let p = compile_chunk(&mut heap, &forms, "main").unwrap();
-    disasm(&heap, &p)
+    disasm(&mut heap, &p)
 }
 
 fn assert_listing(src: &str, expected: &str) {

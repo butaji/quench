@@ -1,7 +1,7 @@
 //! Control: tests compiled to jumps (comparisons fused into `Jlt` and friends), `if`, `cond`,
 //! `and` and `or`.
 
-use super::{Compiler, Dst, R, list};
+use super::{Compiler, Dst, R, list, string_literal};
 use crate::op::Op;
 use crate::tree::Tree;
 
@@ -40,7 +40,7 @@ pub(super) fn immediate(t: &Tree) -> Option<u16> {
 
 /// Whether `t` is a constant that `JeqK` can compare against.
 fn eq_constant(t: &Tree) -> bool {
-    matches!(t, Tree::Str(_) | Tree::Float(_) | Tree::Int(_))
+    string_literal(t).is_some() || matches!(t, Tree::Float(_) | Tree::Int(_))
 }
 
 impl Compiler<'_> {
@@ -106,8 +106,7 @@ impl Compiler<'_> {
         } else if cmp.reg == Op::Jeq && (eq_constant(r) || eq_constant(l)) {
             let (x, k) = if eq_constant(r) { (l, r) } else { (r, l) };
             let a = self.operand(x)?;
-            let v = self.heap.datum(k);
-            let k = self.b().constant(v)?;
+            let k = self.literal(k)?;
             self.emit_pc(Op::JeqK, a, k, flag, 0)
         } else {
             let (x, y) = if cmp.swap { (r, l) } else { (l, r) };

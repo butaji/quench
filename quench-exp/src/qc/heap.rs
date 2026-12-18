@@ -14,7 +14,7 @@ pub trait Heap {
     /// `t` as data: a list is a 1-based array table, a symbol an interned string.
     fn datum(&mut self, t: &Tree) -> Value;
     /// The source form of the heap value `v` (a string, a datum table, a boxed integer).
-    fn tree(&self, v: Value) -> Option<Tree>;
+    fn tree(&mut self, v: Value) -> Option<Tree>;
 }
 
 /// The data form of an atom that needs no heap object, or `None`.
@@ -73,7 +73,7 @@ impl Heap for ImageHeap {
         }
     }
 
-    fn tree(&self, v: Value) -> Option<Tree> {
+    fn tree(&mut self, v: Value) -> Option<Tree> {
         let recorded = matches!(v.tag(), TAG_STR | TAG_TABLE | TAG_BIGINT);
         let i = (v.payload() as usize).checked_sub(1).filter(|_| recorded)?;
         self.objects.get(i).cloned()

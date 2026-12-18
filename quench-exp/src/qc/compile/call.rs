@@ -1,7 +1,7 @@
 //! Calls and the forms that need their operands in consecutive registers above a base: calls
 //! (`Call`, `TailCall` in tail position) and `list` (`NewTable` + `SetList`).
 
-use super::{Compiler, Dst, R};
+use super::{Compiler, Dst, R, string_literal};
 use crate::op::Op;
 use crate::qc::builder::op_named;
 use crate::tree::Tree;
@@ -40,11 +40,9 @@ impl Compiler<'_> {
         let emit_op = matches!(head, Tree::Sym(s) if s == EMIT && !self.is_bound(s));
         for (i, a) in args.iter().enumerate() {
             let r = self.temp()?;
-            match a {
-                Tree::Str(name) if emit_op && i == 1 && op_named(name).is_some() => {
-                    self.emit(Op::LoadI, r, op_named(name).map_or(0, |op| op as u16), 0, 0);
-                }
-                _ => self.expr(a, Dst::Reg(r))?,
+            match string_literal(a).and_then(op_named).filter(|_| emit_op && i == 1) {
+                Some(op) => self.emit(Op::LoadI, r, op as u16, 0, 0),
+                None => self.expr(a, Dst::Reg(r))?,
             }
         }
         let b = u16::try_from(args.len() + 1).map_err(|_| "qc: too many arguments".to_string())?;

@@ -74,6 +74,19 @@ fn list(t: &Tree) -> R<&[Tree]> {
     }
 }
 
+/// The string `t` spells as a constant: `"s"`, `'s` or `'"s"`.
+fn string_literal(t: &Tree) -> Option<&[u8]> {
+    match t {
+        Tree::Str(s) => Some(s),
+        Tree::List(q) => match q.as_slice() {
+            [Tree::Sym(quote), Tree::Sym(s)] if quote == "quote" => Some(s.as_bytes()),
+            [Tree::Sym(quote), Tree::Str(s)] if quote == "quote" => Some(s),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 impl Compiler<'_> {
     fn f(&mut self) -> &mut Func {
         self.funcs.last_mut().expect("a function is being compiled")
@@ -200,6 +213,20 @@ impl Compiler<'_> {
         }
     }
 
+    /// The constant index of the datum `t`, or of `x` when `t` is `(quote x)`.
+    fn literal(&mut self, t: &Tree) -> R<u16> {
+        let datum = match t {
+            Tree::List(q) if matches!(q.as_slice(), [Tree::Sym(quote), _] if quote == "quote") => &q[1],
+            _ => t,
+        };
+        self.datum(datum)
+    }
+
+    fn datum(&mut self, t: &Tree) -> R<u16> {
+        let v = self.heap.datum(t);
+        self.b().constant(v)
+    }
+
     /// A constant or quoted datum into `r`.
     fn atom(&mut self, t: &Tree, r: u8) -> R<()> {
         match *t {
@@ -207,8 +234,7 @@ impl Compiler<'_> {
             Tree::Bool(b) => self.emit(Op::LoadBool, r, b as u16, 0, 0),
             Tree::Nil => self.emit(Op::LoadNil, r, 0, 0, 0),
             _ => {
-                let v = self.heap.datum(t);
-                let k = self.b().constant(v)?;
+                let k = self.datum(t)?;
                 self.emit(Op::LoadK, r, k, 0, 0)
             }
         };

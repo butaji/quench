@@ -2,7 +2,7 @@
 //! comparisons, `not`, `len`, `get`, `put!`, `..` and `table`.
 
 use super::branch::{immediate, is_comparison};
-use super::{Compiler, Dst, R};
+use super::{Compiler, Dst, R, string_literal};
 use crate::op::Op;
 use crate::tree::Tree;
 
@@ -33,18 +33,6 @@ fn lookup<T: Copy>(table: &[(&str, T)], s: &str) -> Option<T> {
 /// Whether `(s ...)` is an operator that writes its destination only after reading its operands.
 pub(super) fn is_single_op(s: &str) -> bool {
     lookup(BINARY, s).or(lookup(UNARY, s)).is_some() || is_comparison(s) || READ_THEN_WRITE.contains(&s)
-}
-
-/// The string `k` names when it is a constant field name: `"name"` or `'name`.
-fn field_name(k: &Tree) -> Option<&[u8]> {
-    match k {
-        Tree::Str(s) => Some(s),
-        Tree::List(q) => match q.as_slice() {
-            [Tree::Sym(quote), Tree::Sym(name)] if quote == "quote" => Some(name.as_bytes()),
-            _ => None,
-        },
-        _ => None,
-    }
 }
 
 impl Compiler<'_> {
@@ -99,8 +87,7 @@ impl Compiler<'_> {
         let with_constant = WITH_CONSTANT.iter().find(|(o, _)| *o == op).map(|&(_, k)| k);
         if let Some(kop) = with_constant.filter(|_| matches!(rr, Tree::Int(_) | Tree::Float(_))) {
             let a = self.operand(l)?;
-            let v = self.heap.datum(rr);
-            return Ok((kop, a as u16, self.b().constant(v)?));
+            return Ok((kop, a as u16, self.literal(rr)?));
         }
         let a = self.operand(l)?;
         Ok((op, a as u16, self.operand(rr)? as u16))
@@ -109,7 +96,7 @@ impl Compiler<'_> {
     fn get(&mut self, t: &Tree, k: &Tree, r: u8) -> R<()> {
         let m = self.mark();
         let tb = self.operand(t)? as u16;
-        if let Some(name) = field_name(k) {
+        if let Some(name) = string_literal(k) {
             let k = self.string_const(name)?;
             let site = self.b().site()?;
             self.emit(Op::GetField, r, tb, k, site);
@@ -126,7 +113,7 @@ impl Compiler<'_> {
     fn put(&mut self, t: &Tree, k: &Tree, v: &Tree) -> R<()> {
         let m = self.mark();
         let tb = self.operand(t)?;
-        if let Some(name) = field_name(k) {
+        if let Some(name) = string_literal(k) {
             let k = self.string_const(name)?;
             let vr = self.operand(v)?;
             let site = self.b().site()?;

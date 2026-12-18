@@ -5,4 +5,7 @@ pub mod builder;
 pub mod compile;
 pub mod disasm;
 pub mod heap;
+pub mod image;
+pub mod primitives;
 pub mod reader;
+pub mod vm_heap;
