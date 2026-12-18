@@ -82,10 +82,7 @@ const STATIC_PROCESS_FLAG: &str = "-Wl,--quench-static-process";
 /// one C library through the CLI's own addon loader. A target that already links the C runtime
 /// statically (`crt-static`) takes the same layout from `link_layout`.
 fn link_static_process(binary: &str) -> bool {
-    let gnu_x86_64 = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
-        && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
-        && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64");
-    if !gnu_x86_64 {
+    if !static_process_target() {
         return false;
     }
     println!("cargo::rustc-link-arg-bin={binary}={STATIC_PROCESS_FLAG}");
@@ -93,6 +90,14 @@ fn link_static_process(binary: &str) -> bool {
         println!("cargo::rustc-link-arg-bin={binary}={flag}");
     }
     true
+}
+
+/// Whether the target links its CLI binaries as static processes (`link_static_process`): x86-64
+/// GNU/Linux. The C library table of such a binary is generated with the static link.
+pub fn static_process_target() -> bool {
+    env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
+        && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
+        && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
 }
 
 /// The C compiler's static unwinder, which `-static-libgcc` links.

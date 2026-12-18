@@ -15,13 +15,14 @@
 use cli_layout::BinaryInputs;
 use std::env;
 
+#[path = "../c_library_table.rs"]
+mod c_library_table;
 #[path = "../cli_layout.rs"]
 mod cli_layout;
 #[path = "../link_layout.rs"]
 mod link_layout;
-
-/// The Node-API functions `process.dlopen`ed addons import from the executable.
-const NODE_API_DYNAMIC_LIST: &str = "link/node-api.dynamic-list";
+#[path = "../unwinder_wraps.rs"]
+mod unwinder_wraps;
 
 fn main() {
     cli_layout::project_if_requested();
@@ -33,25 +34,32 @@ fn main() {
 fn link_binaries_for_target() {
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let static_runtime = link_layout::static_runtime();
-    let mut inputs = BinaryInputs::default();
+    let static_process = static_runtime || cli_layout::static_process_target();
     if os == "linux" {
-        link_linux_binaries(static_runtime, &mut inputs);
+        link_linux_binaries(static_runtime);
     }
-    let layout = cli_layout::link::<false>("quench", inputs);
+    unwinder_wraps::emit("bin=quench");
+    unwinder_wraps::emit("tests");
+    let layout = cli_layout::link::<false>("quench", BinaryInputs::default());
     if layout.driver().is_some() {
         align_code_to_huge_pages();
     }
+    if static_process {
+        write_c_library_table();
+    }
 }
 
-/// The Linux link arguments: the dynamic list of a dynamic runtime, the
-/// deferred crypto probe, and the relocations of a static one.
-fn link_linux_binaries(static_runtime: bool, inputs: &mut BinaryInputs) {
+/// Writes the C library table the static executable registers at start (`src/bin/quench.rs`).
+/// A dynamic executable has no table: its addons bind to the shared C library.
+fn write_c_library_table() {
+    let out = std::path::PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
+    c_library_table::write_table(&out.join("c_library_table.rs"));
+}
+
+/// The Linux link arguments: lazy binding of a dynamic runtime, the deferred crypto probe, and
+/// the relocations of a static one.
+fn link_linux_binaries(static_runtime: bool) {
     if !static_runtime {
-        let list = inputs.track(NODE_API_DYNAMIC_LIST);
-        println!(
-            "cargo:rustc-link-arg-bins=-Wl,--dynamic-list={}",
-            list.display()
-        );
         println!("cargo:rustc-link-arg-bin=quench=-Wl,-z,lazy");
     }
     if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")

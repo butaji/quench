@@ -1,18 +1,13 @@
-//! The test engines load Node-API addons, so they export the executable's Node-API symbols
-//! from the list `quench` links its own executable with.
+//! The test engines load Node-API addons through the CLI's own loader, so the binaries and tests
+//! that link `quench-node` take its unwinder wraps.
 
-#[path = "../target_crt.rs"]
-mod target_crt;
+#[path = "../unwinder_wraps.rs"]
+mod unwinder_wraps;
 
 fn main() {
-    let list = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../quench/link/node-api.dynamic-list");
-    println!("cargo:rerun-if-changed={}", list.display());
-    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
-    if os == "linux" && !target_crt::static_runtime() {
-        println!(
-            "cargo:rustc-link-arg-bins=-Wl,--dynamic-list={}",
-            list.display()
-        );
-    }
+    println!("cargo:rerun-if-changed=build.rs");
+    // Only the shared worker and the tests run addons; other bins never link `quench-node`, so
+    // the wrap symbols would be undefined there.
+    unwinder_wraps::emit("bin=run-parallel");
+    unwinder_wraps::emit("tests");
 }

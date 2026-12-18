@@ -16,8 +16,22 @@ const RESULT_WRITE_FAILURE_STATUS: u8 = 2;
 /// 1.7M, 2026-11-29). The rest of that start the CLI does itself: the standard descriptors
 /// (`process_start::begin_main`), `SIGPIPE` (`reset_cli_dispositions`) and, here, the flush of
 /// the standard output at exit. The arguments come from `std::env::args` as before.
+#[cfg(quench_static_process)]
+mod c_library_table {
+    include!(concat!(env!("OUT_DIR"), "/c_library_table.rs"));
+
+    /// The table, read only when an addon binds (`register_c_library`).
+    #[cold]
+    #[inline(never)]
+    pub(super) fn table() -> &'static [quench_node::modules::napi::CSymbol] {
+        C_LIBRARY
+    }
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn main(_: libc::c_int, _: *const *const libc::c_char) -> libc::c_int {
+    #[cfg(quench_static_process)]
+    quench_node::modules::napi::register_c_library(c_library_table::table);
     #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
     crypto_capabilities::MAIN.store(true, std::sync::atomic::Ordering::Release);
     cli_entry::exit(run())
