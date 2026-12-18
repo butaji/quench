@@ -55,7 +55,7 @@ impl Vm {
     pub(crate) fn raw_set(&mut self, t: Value, k: Value, v: Value, grow: Grow) -> Result<(), ()> {
         match self.norm_key(k) {
             Ok(k) => {
-                self.heap.bytes += tab(t).set(&mut self.heap.shapes, k, v, grow);
+                tab(t).set(&mut self.heap, k, v, grow);
                 Ok(())
             }
             Err(m) => {
@@ -162,10 +162,10 @@ impl Vm {
                     return self.index(t, kv);
                 }
                 let slot = Shape::find(tp.shape, key);
-                if slot != NO_SLOT && !tp.slots[slot as usize].is_nil() {
+                if slot != NO_SLOT && !tp.slots()[slot as usize].is_nil() {
                     // SAFETY: `s` is a site of the running function.
                     unsafe { *s = Site { shape: tp.shape, slot, ..Site::EMPTY } };
-                    return Ok(tp.slots[slot as usize]);
+                    return Ok(tp.slots()[slot as usize]);
                 }
                 (tp.shape, slot, tp.meta)
             }
@@ -188,7 +188,7 @@ impl Vm {
 
     /// Caches dictionary table `t`'s entry of `key` at site `s`, when it holds a non-nil value.
     fn fill_dict(t: &Table, key: Value, s: *mut Site) {
-        if let Some(e) = t.hash.find(key).filter(|&e| !t.hash.ents[e].1.is_nil()) {
+        if let Some(e) = t.hash.find(key).filter(|&e| !t.hash.ents()[e].1.is_nil()) {
             // SAFETY: `s` is a site of the running function.
             unsafe { *s = Site { shape: DICT_ENTRY, slot: e as u32, holder: key, ..Site::EMPTY } };
         }
@@ -199,7 +199,7 @@ impl Vm {
     fn string_hit(t: Value, m: *mut Table, s: *const Site) -> Option<Value> {
         // SAFETY: `m` is a live metatable, `s` a site; `mslot` is a slot of `mshape`.
         unsafe {
-            let hit = t.is(TAG_STR) && (*m).shape == (*s).mshape && (*s).valid && (&(*m).slots)[(*s).mslot as usize] == (*s).holder;
+            let hit = t.is(TAG_STR) && (*m).shape == (*s).mshape && (*s).valid && (*m).slots()[(*s).mslot as usize] == (*s).holder;
             hit.then(|| (*s).value)
         }
     }
@@ -216,7 +216,7 @@ impl Vm {
             if (*m.shape).dict || mslot == NO_SLOT {
                 return None;
             }
-            let holder = m.slots[mslot as usize];
+            let holder = m.slots()[mslot as usize];
             let mut walked = Vec::new();
             let mut h = holder;
             let value = loop {
@@ -261,7 +261,7 @@ impl Vm {
             }
         };
         let slot = Shape::find(before, key);
-        self.heap.bytes += tp.set_str(&mut self.heap.shapes, key, v, Grow::Create);
+        tp.set_str(&mut self.heap, key, v, Grow::Create);
         // SAFETY: shapes are permanent; `s` is a site of the running function.
         unsafe {
             if (*before).dict {

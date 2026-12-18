@@ -5,6 +5,15 @@ pub const GOLDEN: u64 = 0x9E37_79B9_7F4A_7C15;
 const WORD: usize = 8;
 pub const HALF_BITS: u32 = 32;
 
+/// An open-addressed table grows when holding `count` entries would fill more than
+/// LOAD_NUM / LOAD_DEN of its `cap` slots.
+const LOAD_NUM: usize = 3;
+const LOAD_DEN: usize = 4;
+
+pub fn overloaded(count: usize, cap: usize) -> bool {
+    count * LOAD_DEN > cap * LOAD_NUM
+}
+
 pub fn hash_bytes(b: &[u8]) -> u32 {
     let mut h = (b.len() as u64).wrapping_mul(GOLDEN);
     let mut chunks = b.chunks_exact(WORD);

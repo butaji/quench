@@ -8,8 +8,6 @@ use crate::hash::hash_bytes;
 const EMPTY: u32 = u32::MAX;
 /// Starting capacity of the lookup table (a power of two).
 const SLOTS_MIN: usize = 256;
-/// The table grows before it is more than half full.
-const LOAD_SHIFT: u32 = 1;
 
 pub struct Syms {
     bytes: Vec<u8>,
@@ -62,7 +60,7 @@ impl Syms {
         self.ends.push(self.bytes.len() as u32);
         self.hashes.push(h);
         self.slots[i] = s;
-        if self.ends.len() << LOAD_SHIFT > self.slots.len() {
+        if crate::hash::overloaded(self.ends.len(), self.slots.len()) {
             self.grow();
         }
         s

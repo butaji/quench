@@ -26,6 +26,8 @@ pub fn load(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Value, Value> {
     vm.blocks.truncate(mark);
     let proto = take_proto(vm, handle?.first().copied().unwrap_or(Value::NIL))
         .ok_or_else(|| vm.string(b"lua compiler: no prototype"))?;
+    // The tree and the compiler's working data are dead now: free them before the code runs.
+    vm.collect_soon();
     Ok(vm.load(Box::new(proto)))
 }
 
