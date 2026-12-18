@@ -2,9 +2,10 @@
 //! (`quench_alloc::begin_dump`) before it allocates anything it keeps, so every block the machine
 //! and the printed program reach lies at `DUMP_BASE`. At the point the program is ready to run,
 //! the arena and the two structs are written. A later run of the same key maps the arena back at
-//! `DUMP_BASE` and takes the structs from the file: no parse, lowering, library boot, partial
+//! `DUMP_BASE`, maps the library image at `IMAGE_AT` (the dump mapped it there, so the store's base
+//! is not stored), and takes the structs from the file: no parse, lowering, library boot, partial
 //! evaluation or printing. Pointers stay valid because the binary is not position-independent
-//! (`relocation-model=static`) and every block they reach is in the arena.
+//! (`relocation-model=static`) and every block they reach is in the arena or the image.
 
 use std::fs::File;
 use std::io::Read;
@@ -12,16 +13,17 @@ use std::mem::size_of;
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
-use quench_alloc::{DUMP_BASE, begin_dump, end_dump};
+use quench_alloc::{DUMP_BASE, IMAGE_AT, begin_dump, end_dump};
 use quench_core::kernel::Machine;
 use std::os::unix::fs::MetadataExt;
-use quench_core::pipeline::{Printed, image_cached, library_digest, snapshot_file, write_atomically};
+use quench_core::pipeline::{Printed, library_digest, library_image, snapshot_file, write_atomically};
 
-const MAGIC: &[u8; 8] = b"QSNAP001";
+const MAGIC: &[u8; 8] = b"QSNAP002";
 /// A header word: a `u64`, little-endian.
 const HEADER_WORD: usize = size_of::<u64>();
-/// The header's words after the magic: the arena's length and offset, the two structs' sizes and the key's length.
-const HEADER_WORDS: usize = 5;
+/// The header's words after the magic: the arena's length and offset, the two structs' sizes, the
+/// key's length and the library image's length.
+const HEADER_WORDS: usize = 6;
 const HEADER_LEN: usize = MAGIC.len() + HEADER_WORDS * HEADER_WORD;
 const PAGE: usize = 4096;
 /// The environment switches under which a run takes no snapshot: each one changes what runs.
@@ -48,13 +50,13 @@ pub struct Restored {
 pub struct Recording {
     file: PathBuf,
     key: Vec<u8>,
+    image_len: usize,
 }
 
 /// Decides how the run of the script at `path` starts. Called before the process enables its
 /// allocator: a recording starts the dump arena, and a restore maps it.
 pub fn plan(path: &Path) -> Plan {
-    // A run that builds the library records nothing: the build's transients would fill the image.
-    if !words_run() || !image_cached() {
+    if !words_run() {
         return Plan::Off;
     }
     let Ok(source) = std::fs::read(path) else { return Plan::Off };
@@ -63,10 +65,14 @@ pub fn plan(path: &Path) -> Plan {
     if let Some(restored) = restore(&file, &key) {
         return Plan::Restore(restored);
     }
+    // A run that builds the library records nothing: the build's transients would fill the image.
+    let Some(image_len) = library_image().and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len() as usize) else {
+        return Plan::Off;
+    };
     if !begin_dump() {
         return Plan::Off;
     }
-    Plan::Record(Recording { file, key })
+    Plan::Record(Recording { file, key, image_len })
 }
 
 /// Whether this run may use a snapshot: the words path, with no switch that changes the run.
@@ -102,7 +108,7 @@ impl Recording {
         let arena_off = (HEADER_LEN + self.key.len() + machine_bytes.len() + printed_bytes.len()).next_multiple_of(PAGE);
         let mut file = Vec::with_capacity(arena_off + arena_len);
         file.extend_from_slice(MAGIC);
-        for w in [arena_len, arena_off, machine_bytes.len(), printed_bytes.len(), self.key.len()] {
+        for w in [arena_len, arena_off, machine_bytes.len(), printed_bytes.len(), self.key.len(), self.image_len] {
             file.extend_from_slice(&(w as u64).to_le_bytes());
         }
         file.extend_from_slice(&self.key);
@@ -135,6 +141,7 @@ fn restore(file: &Path, key: &[u8]) -> Option<Restored> {
     let machine_len = read_word(&mut f)?;
     let printed_len = read_word(&mut f)?;
     let key_len = read_word(&mut f)?;
+    let image_len = read_word(&mut f)?;
     if machine_len != size_of::<Machine>() || printed_len != size_of::<Printed>() || key_len != key.len() {
         return None;
     }
@@ -153,7 +160,7 @@ fn restore(file: &Path, key: &[u8]) -> Option<Restored> {
     if usize::try_from(f.metadata().ok()?.len()).ok()? < whole {
         return None;
     }
-    map_arena(&f, arena_off, arena_len)?;
+    map_library_and_arena(&f, (arena_off, arena_len), image_len)?;
     // SAFETY: the bytes are a `Machine` and a `Printed` written by `record` of this binary (the key
     // holds its digest); their pointers now name the arena just mapped at the same addresses.
     let machine = unsafe { std::ptr::read_unaligned(machine_bytes.as_ptr().cast::<Machine>()) };
@@ -162,21 +169,32 @@ fn restore(file: &Path, key: &[u8]) -> Option<Restored> {
     Some(Restored { machine, printed })
 }
 
-/// Maps `len` bytes of `f` from `offset` at `DUMP_BASE`, where nothing else may be: a mapping
-/// that would replace one fails.
-fn map_arena(f: &File, offset: usize, len: usize) -> Option<()> {
+/// Maps the library image (which must be `image_len` bytes) at `IMAGE_AT` and the arena of the
+/// snapshot `f` at `DUMP_BASE`.
+fn map_library_and_arena(f: &File, (arena_off, arena_len): (usize, usize), image_len: usize) -> Option<()> {
+    let image = File::open(library_image()?).ok()?;
+    if image.metadata().ok()?.len() != image_len as u64 {
+        return None;
+    }
+    map_fixed(&image, IMAGE_AT, 0, image_len, libc::PROT_READ)?;
+    map_fixed(f, DUMP_BASE, arena_off, arena_len, libc::PROT_READ | libc::PROT_WRITE)
+}
+
+/// Maps `len` bytes of `f` from `offset` at `at`, where nothing else may be: a mapping that would
+/// replace one fails.
+fn map_fixed(f: &File, at: usize, offset: usize, len: usize, prot: libc::c_int) -> Option<()> {
     // SAFETY: a fixed, no-replace mapping of a file the caller opened; the range must be free.
-    let at = unsafe {
+    let mapped = unsafe {
         libc::mmap(
-            DUMP_BASE as *mut libc::c_void,
+            at as *mut libc::c_void,
             len,
-            libc::PROT_READ | libc::PROT_WRITE,
+            prot,
             libc::MAP_PRIVATE | libc::MAP_FIXED_NOREPLACE,
             f.as_raw_fd(),
             libc::off_t::try_from(offset).ok()?,
         )
     };
-    (at as usize == DUMP_BASE).then_some(())
+    (mapped as usize == at).then_some(())
 }
 
 /// One header word after the current position.

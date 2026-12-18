@@ -103,10 +103,9 @@ pub fn plan(m: &mut Machine, warm: Warm) -> Result<Plan, String> {
     Ok(Plan { library: artifact, words, code, pe })
 }
 
-/// Whether the library's boot image is cached. A run that finds it builds nothing for the library,
-/// so its state is the program's alone; a run that does not build the library first.
-pub fn image_cached() -> bool {
-    cache_file(digest(), IMAGE_EXT).is_some_and(|path| path.exists())
+/// The file of the library's boot image, when the library cache is on (it need not exist yet).
+pub fn image_file() -> Option<PathBuf> {
+    cache_file(digest(), IMAGE_EXT)
 }
 
 /// Writes the boot image of `m`, whose library is the full `artifact`: the image holds the

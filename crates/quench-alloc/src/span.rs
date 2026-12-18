@@ -68,10 +68,6 @@ impl Span {
         Self { base, len }
     }
 
-    pub(crate) const fn end(self) -> usize {
-        self.base + self.len
-    }
-
     /// Whether `block` lies in the range: one compare.
     #[inline(always)]
     pub(crate) fn contains(self, block: *const u8) -> bool {
