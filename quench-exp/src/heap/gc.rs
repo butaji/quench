@@ -81,8 +81,8 @@ impl Heap {
                     live += (*t).bytes();
                     return true;
                 }
-                (*t).touch();
-                drop(Box::from_raw(t));
+                (*t).recycle(&self.shapes);
+                self.spare_tables.push(t);
                 false
             });
             self.funcs.retain(|&f| keep(f, &mut (*f).marked, &mut live, (*f).bytes()));

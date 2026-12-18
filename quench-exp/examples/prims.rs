@@ -193,4 +193,6 @@ fn main() {
         eprintln!("error: {}", String::from_utf8_lossy(&vm.print_value(e)));
         std::process::exit(1);
     }
+    // The heap's teardown is not part of any operation's cost.
+    std::mem::forget(vm);
 }
