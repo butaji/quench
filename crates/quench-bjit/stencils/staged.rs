@@ -44,10 +44,6 @@ pub(crate) mod proof;
 pub(crate) use proof::{
     Float64, Int32, IntOf, Linked, NumberOf, Pinned, Shaped, Tested, Viewed,
 };
-#[path = "../../quench-runtime/src/staged/builtins.rs"]
-pub(crate) mod builtins;
-#[path = "../../quench-runtime/src/staged/call_native.rs"]
-pub(crate) mod call_native;
 pub(crate) use crate::layout::string_layout;
 #[path = "../../quench-runtime/src/staged/strings.rs"]
 pub(crate) mod strings;

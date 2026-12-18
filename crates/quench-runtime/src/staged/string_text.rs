@@ -26,9 +26,9 @@ pub(crate) fn trim_range<T: Copy + Into<u16>>(
     from_end: bool,
 ) -> Range<usize> {
     let width = if size_of::<T>() == WIDE_UNIT_BYTES {
-        super::builtins::UnitWidth::Wide
+        super::strings::UnitWidth::Wide
     } else {
-        super::builtins::UnitWidth::Narrow
+        super::strings::UnitWidth::Narrow
     };
     let mut stage = super::Concrete::new();
     let (start, end) = super::strings::trim_bounds(
