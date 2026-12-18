@@ -4,6 +4,7 @@
 use super::backing::{
     header_backing, indexed_backing, object_writable_header, writable_array_backing,
 };
+#[cfg(any(not(stencil_build), stencil_family = "element"))]
 use crate::staged::element_rows::ElementView;
 use super::write::{replace_element, replace_uncounted_element};
 use super::*;
@@ -80,6 +81,7 @@ pub(crate) fn prove_view<S: ArenaStage>(
 /// Resolve a live view where a failed proof can fall through to the frame's
 /// ordinary element path. A direct read consumes its backing immediately.
 /// Stores still need the writable proof and barrier on the ordinary path.
+#[cfg(any(not(stencil_build), stencil_family = "element"))]
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn live_view<S: ArenaStage<Cond = bool, Miss = ()>>(
     stage: &mut S,
