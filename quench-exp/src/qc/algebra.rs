@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use crate::dev::session::root;
+use crate::root;
 use crate::qc::mix::{call, data, load_source};
 use crate::qc::vm_heap::source_data;
 use crate::qc::{mixrt, primitives};

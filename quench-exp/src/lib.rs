@@ -6,8 +6,9 @@
 #![feature(explicit_tail_calls, rust_preserve_none_cc, thread_local)]
 #![allow(incomplete_features)]
 
+use std::path::Path;
+
 pub mod asm;
-pub mod dev;
 pub mod heap;
 /// The standard libraries (`src/lib/`); the path attribute is needed because the crate root is `lib.rs`.
 #[path = "lib/mod.rs"]
@@ -22,3 +23,32 @@ pub mod value;
 pub mod vm;
 
 pub use vm::{Args, NativeFn, Vm};
+
+/// The crate root: the QuenchCode sources, the Lua programs and the ledger's files live under it.
+pub fn root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// Wraps the law functions of a module (each marked `#[law]`; other items pass through): they
+/// stay ordinary public functions, `LAWS` lists them for `qx laws` (qx/src/dev/laws.rs), and under
+/// `cargo test` each is also a test, so a law has one body.
+macro_rules! laws {
+    (@collect [$($done:ident)*]) => {
+        /// The module's laws by name.
+        pub const LAWS: &[(&str, fn())] = &[$((stringify!($done), $done)),*];
+        #[cfg(test)]
+        mod as_tests {
+            $(#[test] fn $done() { super::$done() })*
+        }
+    };
+    (@collect [$($done:ident)*] $(#[doc = $d:literal])* #[law] fn $name:ident() $body:block $($rest:tt)*) => {
+        $(#[doc = $d])* pub fn $name() $body
+        $crate::laws!(@collect [$($done)* $name] $($rest)*);
+    };
+    (@collect [$($done:ident)*] $item:item $($rest:tt)*) => {
+        $item
+        $crate::laws!(@collect [$($done)*] $($rest)*);
+    };
+    ($($all:tt)*) => { $crate::laws!(@collect [] $($all)*); };
+}
+pub(crate) use laws;

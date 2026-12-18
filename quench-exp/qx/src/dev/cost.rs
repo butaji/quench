@@ -2,10 +2,10 @@
 //! cost is the sum over its instructions of the fast-path Ir of each (`opcost.rs`, read from the
 //! op Blocks).
 
-use crate::op::{COUNT, NAMES};
-use crate::proto::Proto;
-use crate::qc::disasm;
-use crate::qc::heap::Heap;
+use ql::op::{COUNT, NAMES};
+use ql::proto::Proto;
+use ql::qc::disasm;
+use ql::qc::heap::Heap;
 
 use super::opcost::OpCosts;
 use super::session::{Session, is_lua};

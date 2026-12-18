@@ -1,0 +1,20 @@
+[package]
+name = "qx"
+version = "0.1.0"
+edition = "2024"
+description = "Quench developer tools: qx runs, measures and checks QuenchCode and Lua on the quench-exp engine; peak-rss measures a process's peak memory."
+license = "MIT"
+
+[dependencies]
+ql = { package = "quench-exp", path = ".." }
+
+[[bin]]
+name = "qx"
+path = "src/main.rs"
+
+[[bin]]
+name = "peak-rss"
+path = "src/bin/peak-rss.rs"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

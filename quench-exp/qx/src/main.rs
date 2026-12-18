@@ -12,7 +12,9 @@
 //! qx prim [--rebase] [NAME...]     Ir per iteration of bench/prims/NAME against lua5.4, luajit
 //! ```
 
-use ql::dev::{cost, diff, laws, prim, prof, repl, run};
+mod dev;
+
+use dev::{cost, diff, laws, prim, prof, repl, run};
 
 /// The exit status of a failed subcommand.
 const FAILURE: i32 = 1;

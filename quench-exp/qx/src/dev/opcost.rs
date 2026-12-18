@@ -6,8 +6,8 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use crate::qc::reader::read_all;
-use crate::tree::Tree;
+use ql::qc::reader::read_all;
+use ql::tree::Tree;
 
 use super::session::root;
 
