@@ -1,6 +1,9 @@
 //! One lifecycle for an engine entry, including modules instantiated in its realm.
 use crate::{ExecutionMode, Host, MemoryPolicy, Runtime};
 
+pub(crate) type ScalarEntryInitializer =
+    for<'a> fn(&mut crate::NativeContext<'a>) -> Result<(), crate::RootedError>;
+
 /// What becomes of an entry's runtime once the entry finishes.
 #[derive(Clone, Copy)]
 pub enum Teardown {

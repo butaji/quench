@@ -174,6 +174,7 @@ macro_rules! util {
     }
     family crate::modules::console_shared_vm {
         method "consoleWrite" (0) => write [row plain_text(1, "consoleWritePlain")],
+        method "scalarConsoleLog" (0) => write_scalar_number,
         method "consoleWritePlain" (0) => write_plain,
         method "consoleLoad" (0) => load,
         method "consoleWriterInitialize" (0) => initialize_writer,

@@ -6,6 +6,7 @@ mod atom_interning;
 mod builtin_properties;
 pub(in crate::vm) mod constructors;
 mod intrinsic_installers;
+mod scalar_realm;
 pub(in crate::vm) mod lazy_namespace;
 mod symbol_install;
 

@@ -58,13 +58,22 @@ impl Vm {
         program: &Rc<ResidualProgram>,
         scope: builtins::RealmScope,
     ) -> Result<(), JsError> {
+        self.install_program_with_projection(program, scope, None)
+    }
+
+    fn install_program_with_projection(
+        &mut self,
+        program: &Rc<ResidualProgram>,
+        scope: builtins::RealmScope,
+        projection: Option<ScalarRealmProof>,
+    ) -> Result<(), JsError> {
         self.specialized = program.specialized;
         self.reset_atom_index(&program.atoms, crate::bytecode::AtomSequence::FIRST_CHUNK);
         self.atom.runtime = Self::runtime_atoms();
         self.install_sites(program);
         self.programs.insert_main(program.clone());
         self.install_main_layout(program);
-        self.install_fresh_realm(program, scope)
+        self.install_fresh_realm(program, scope, projection)
     }
     /// A reset or restored heap can assign old object indices to unrelated values.
     pub(super) fn forget_heap_slots(&mut self) {
@@ -230,6 +239,7 @@ impl Vm {
         &mut self,
         program: &Rc<ResidualProgram>,
         scope: builtins::RealmScope,
+        projection: Option<ScalarRealmProof>,
     ) -> Result<(), JsError> {
         self.proto.weak_set = Value::NULL;
         self.proto.weak_ref = Value::NULL;
@@ -247,10 +257,20 @@ impl Vm {
         }
         self.materialize_program_constants(ProgramId::MAIN, program);
         let start = self.heap.begin_builtins();
-        self.install_builtins(program, scope)?;
+        if projection.is_some() {
+            self.install_scalar_realm(program)?;
+        } else {
+            self.install_builtins(program, scope)?;
+        }
         self.heap.finish_builtins(start);
         crate::host::phase_end(crate::host::PhaseEnd::RealmBuilt);
-        self.initialize_host(globals)?;
+        if let Some(projection) = projection {
+            let mut context = crate::NativeContext::new(self);
+            (projection.initialize)(&mut context)
+                .map_err(|error| context.finish_error(error))?;
+        } else {
+            self.initialize_host(globals)?;
+        }
         Ok(())
     }
 
@@ -360,11 +380,29 @@ impl<'a> crate::api::FirstRealm<'a> {
         program: &Rc<ResidualProgram>,
         scope: builtins::RealmScope,
     ) -> Result<&'a mut Vm, JsError> {
+        self.install_with_projection(program, scope, None)
+    }
+
+    pub(crate) fn install_with_projection(
+        self,
+        program: &Rc<ResidualProgram>,
+        scope: builtins::RealmScope,
+        candidate: Option<crate::entry_runtime::ScalarEntryInitializer>,
+    ) -> Result<&'a mut Vm, JsError> {
         // Only this consuming edge owns the first program's preparation.
         // A replacement realm can be running inside the compiler itself.
         crate::host::phase_end(crate::host::PhaseEnd::ProgramPrepared);
         let vm = self.into_vm();
-        vm.install_program(program, scope)?;
+        let projection = candidate
+            .filter(|_| crate::staged::scalar_realm::prove(program))
+            .map(|initialize| ScalarRealmProof { initialize });
+        vm.install_program_with_projection(program, scope, projection)?;
         Ok(vm)
     }
+}
+
+/// A scalar projection proven for this exact residual entry and host callback.
+/// Kept private so it cannot be used as a general realm scope.
+struct ScalarRealmProof {
+    initialize: for<'a> fn(&mut crate::NativeContext<'a>) -> Result<(), crate::RootedError>,
 }

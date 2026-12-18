@@ -56,9 +56,33 @@ impl<H: Host> EntryRuntime<H> {
         prepare: impl FnOnce(&mut H) -> Result<ResidualProgram, E>,
         finish: impl FnOnce(&mut Runtime<H>, &ResidualProgram, Result<(), JsError>) -> Result<R, E>,
     ) -> Result<R, E> {
+        Self::with_projected_entry(host, mode, memory, teardown, prepare, finish, |_| None)
+    }
+
+    /// Prepare an entry with the host alone, then run it with a realm projected for that
+    /// program when the host supplies an initializer and the scalar proof accepts it.
+    /// The projected initializer must install every host facility the entry will use.
+    /// Neither it nor this entry may require another realm initialization step after
+    /// the scalar realm is installed.
+    pub fn with_projected_entry<R, E>(
+        host: H,
+        mode: ExecutionMode,
+        memory: MemoryPolicy,
+        teardown: Teardown,
+        prepare: impl FnOnce(&mut H) -> Result<ResidualProgram, E>,
+        finish: impl FnOnce(&mut Runtime<H>, &ResidualProgram, Result<(), JsError>) -> Result<R, E>,
+        project: fn(
+            &H,
+        ) -> Option<
+            for<'a> fn(&mut crate::NativeContext<'a>) -> Result<(), crate::RootedError>,
+        >,
+    ) -> Result<R, E> {
         Self::with(|| Runtime::new(host), mode, memory, teardown, |runtime| {
             let program = Rc::new(prepare(runtime.host_mut())?);
-            let execution = FirstRealm(&mut runtime.vm).run_deferred(&program);
+            // Resolve the host's opt-in while only the host is borrowed. The callback is
+            // consumed only after validation and the entry check in `run_deferred_projected`.
+            let candidate = project(runtime.host_mut());
+            let execution = FirstRealm(&mut runtime.vm).run_deferred_projected(&program, candidate);
             finish(runtime, &program, execution)
         })
     }
@@ -78,11 +102,14 @@ impl<H: Host> EntryRuntime<H> {
 }
 
 impl<'a> FirstRealm<'a> {
-    /// A module is the prepared entry itself. Its compilation precedes realm installation,
-    /// so both are complete here. A script can be a host bootstrap that compiles its own
-    /// entry and signals the boundary during installation.
-    fn run_deferred(self, program: &Rc<ResidualProgram>) -> Result<(), JsError> {
-        let vm = self.installed(program, RealmScope::Complete)?;
+    fn run_deferred_projected(
+        self,
+        program: &Rc<ResidualProgram>,
+        candidate: Option<crate::entry_runtime::ScalarEntryInitializer>,
+    ) -> Result<(), JsError> {
+        let vm = self
+            .checked(program)?
+            .install_with_projection(program, RealmScope::Complete, candidate)?;
         if program.is_module() {
             crate::host::phase_end(crate::host::PhaseEnd::EntryCompiled);
         }
@@ -98,8 +125,12 @@ impl<'a> FirstRealm<'a> {
 
     /// The VM with `program` checked and its realm installed.
     fn installed(self, program: &Rc<ResidualProgram>, scope: RealmScope) -> Result<&'a mut Vm, JsError> {
+        self.checked(program)?.install(program, scope)
+    }
+
+    fn checked(self, program: &ResidualProgram) -> Result<Self, JsError> {
         program.validate_unless_proven().map_err(JsError::validation)?;
         self.0.check_entry(program)?;
-        self.install(program, scope)
+        Ok(self)
     }
 }

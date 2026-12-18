@@ -73,6 +73,64 @@ pub struct NodeHost {
 }
 
 impl NodeHost {
+    /// The scalar realm is only sound for a plain file entry with no Node bootstrap options or
+    /// lifecycle observers. The bytecode proof separately limits guest-visible effects.
+    pub(crate) fn permits_scalar_realm(&self) -> bool {
+        let scalar_console = crate::host::shared_vm::operation!("scalarConsoleLog").0 as usize;
+        if self.commonjs_entry.is_some()
+            || !matches!(self.input, InputKind::File)
+            || self.eval_print.is_some()
+            || self.building_snapshot
+            || self.bootstrapped
+            || crate::modules::console_shared_vm::scalar_stdout_colorization_possible()
+        {
+            return false;
+        }
+        let state = self.shared_state.borrow();
+        self.capabilities
+            .operations
+            .get(scalar_console)
+            .is_some_and(Option::is_some)
+            && state.exec_argv.is_empty()
+            && state.config.node_options.is_none()
+            && !state.config.pending_deprecation
+            && state.loader.hmr.is_none()
+            && state.modules.messaging.context.is_none()
+            && state.poll_sources.iter().all(Option::is_none)
+    }
+
+    /// Installs only the Node globals admitted by the scalar bytecode proof.
+    pub(crate) fn initialize_scalar(
+        context: &mut quench_runtime::NativeContext<'_>,
+    ) -> Result<(), quench_runtime::RootedError> {
+        use crate::host::shared_vm::operation;
+        let argv = crate::modules::js::node_state(context)
+            .borrow()
+            .process_argv
+            .clone();
+        let values = argv
+            .as_slice()
+            .iter()
+            .map(|value| context.string_rooted(value))
+            .collect::<Vec<_>>();
+        let argv = context.array_rooted(&values)?;
+        let process = context.object_rooted()?;
+        let key = context.string_rooted("argv");
+        context.define_data_property_rooted(process, key, argv, true, true, true)?;
+
+        let console = context.object_rooted()?;
+        let log = context.host_function_named(operation!("scalarConsoleLog"), "log")?;
+        let key = context.string_rooted("log");
+        context.define_data_property_rooted(console, key, log, true, true, true)?;
+
+        let global = context.global_root()?;
+        let key = context.string_rooted("process");
+        context.define_data_property_rooted(global, key, process, true, true, true)?;
+        let key = context.string_rooted("console");
+        context.define_data_property_rooted(global, key, console, true, false, true)?;
+        Ok(())
+    }
+
     /// `path`'s real path through the loaders' known-real paths (`real_path`); a path that
     /// cannot be resolved is returned as it is.
     pub(crate) fn real_path(&mut self, path: std::path::PathBuf) -> std::path::PathBuf {

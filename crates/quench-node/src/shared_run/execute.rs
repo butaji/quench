@@ -168,7 +168,7 @@ impl Boot<'_> {
         teardown: Teardown,
     ) -> Result<ImageExit, String> {
         let host = entry_host(self.seed, worker)?;
-        EntryRuntime::with_deferred_entry(
+        EntryRuntime::with_projected_entry(
             host,
             self.mode,
             self.memory_policy,
@@ -183,6 +183,7 @@ impl Boot<'_> {
                 Ok(program)
             },
             finish_shared_execution,
+            |host| host.permits_scalar_realm().then_some(NodeHost::initialize_scalar),
         )
     }
 }
