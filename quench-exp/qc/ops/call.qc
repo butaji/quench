@@ -3,10 +3,19 @@
 ; record it themselves: that is where a frame link word (LuaJIT-style, replacing the Ci record of
 ; a Lua frame) slots in, without changing these Blocks.
 
+; FRAME-PRIM into DST: the callee CALLEE at R[a], its arguments and results as the cell says.
+(defblock (call-frame frame-prim dst callee)
+  (prim frame-prim dst vm next callee (p a) (prim arg-count vm (p a) (n b)) (prim want (n c))))
+
+; A Lua callee whose frame needs no moving and fits is entered in the handler itself, which stays
+; frameless; a moving frame (variable arguments), an overflow, a native or a __call goes through a
+; cold handler.
 (defop (Call)
   (if (prim lua-callee (t 0) (r a))
-      (seq (prim push-lua (t 1) vm next (t 0) (p a) (prim arg-count vm (p a) (n b)) (prim want (n c)))
-           (prim enter (t 1)))
+      (if (call call-frame push-fixed (t 1) (t 0))
+          (prim enter (t 1))
+          (rt (call call-frame push-lua (t 1) (prim func-of (r a)))
+              (prim enter (t 1))))
       (rt (prim invoke (t 1) vm next base (p a) (prim arg-count vm (p a) (n b)) (prim want (n c)))
           (prim enter (t 1)))))
 

@@ -16,6 +16,12 @@ pub(crate) fn lua_callee(f: Value) -> Option<*mut Func> {
     (f.is(TAG_FUNC) && unsafe { (*fp).native.is_none() }).then_some(fp)
 }
 
+/// The function a value known to be one references.
+#[inline(always)]
+pub(crate) fn func_of(f: Value) -> *mut Func {
+    f.as_ptr::<Func>()
+}
+
 /// Results wanted by a call cell's c: c - 1, or `MULTI` (c = 0).
 #[inline(always)]
 pub(crate) fn want(c: usize) -> i32 {
@@ -35,6 +41,28 @@ impl Vm {
     pub(crate) fn ret_count(&self, src: *mut Value, b: usize) -> usize {
         // SAFETY: with b = 0 the results end at `mtop`, above `src`.
         if b != 0 { b - 1 } else { unsafe { self.mtop.offset_from(src) as usize } }
+    }
+
+    /// Calls Lua closure `fp` at `func` when its frame needs no moving (no variable arguments
+    /// beyond its parameters) and fits the stack and the frame reservation; the caller resumes at
+    /// `next`. Where the callee starts; None: the general call (`call_lua`).
+    #[inline(always)]
+    pub(crate) fn call_fixed(&mut self, next: *const u64, fp: *mut Func, func: *mut Value, nargs: usize, want: i32) -> Option<Next> {
+        // SAFETY: `fp` is a live Lua closure; its frame is checked against the stack and the
+        // frame reservation before it is written.
+        unsafe {
+            let fun = &*(*fp).fun;
+            let (base, ci, params) = (func.add(1), self.ci.add(1), fun.params);
+            let (top, pc) = (base.add(fun.regs), fun.entry());
+            if (fun.vararg && nargs > params) || top >= self.stack_end || ci >= self.ci_end {
+                return None;
+            }
+            self.save(next);
+            for i in nargs..params {
+                *base.add(i) = Value::NIL;
+            }
+            Some(self.enter_frame(ci, pc, base, top, func, want, 0))
+        }
     }
 
     /// Calls Lua closure `fp` at `func`; the caller resumes at `next`.

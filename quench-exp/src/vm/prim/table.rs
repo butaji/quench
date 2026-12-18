@@ -9,7 +9,8 @@ use crate::value::{TAG_BLOCK, TAG_STR, TAG_TABLE, Value};
 use crate::vm::site::{DICT_ENTRY, Site};
 use crate::vm::{Name, Vm};
 
-/// The cached answer of `t.k` at site `s` (see `site.rs`), if the cache holds it.
+/// The cached answer of `t.k` at a cell's site `s` when `t` has it in its own fields (or a
+/// dictionary entry), or has no metatable; an inherited answer runs in the `Fact::Proto` variant.
 #[inline(always)]
 pub(crate) fn field_get(t: Value, s: *const Site) -> Option<Value> {
     if !t.is(TAG_TABLE) {
@@ -28,13 +29,49 @@ pub(crate) fn field_get(t: Value, s: *const Site) -> Option<Value> {
                 return Some(v);
             }
         }
-        let m = (*tp).meta;
-        if m.is_null() {
-            return Some(Value::NIL);
-        }
-        let hit = (*m).shape == (*s).mshape && (*s).valid && *(*m).slot_ptr((*s).mslot as usize) == (*s).holder;
-        hit.then(|| (*s).value)
+        (*tp).meta.is_null().then_some(Value::NIL)
     }
+}
+
+/// Whether table `tp`'s metatable has the shape and `__index` site `s` was filled with.
+#[inline(always)]
+fn meta_matches(tp: *const Table, s: *const Site) -> bool {
+    // SAFETY: a live table; `mslot` is a slot of `mshape`.
+    unsafe {
+        let m = (*tp).meta;
+        !m.is_null() && (*m).shape == (*s).mshape && *(*m).slot_ptr((*s).mslot as usize) == (*s).holder
+    }
+}
+
+/// The table of `t` when it is one with site `s`'s shape.
+#[inline(always)]
+fn of_shape(t: Value, s: *const Site) -> Option<*const Table> {
+    let tp = t.as_ptr::<Table>().cast_const();
+    // SAFETY: a table value references a live table (checked first).
+    (t.is(TAG_TABLE) && unsafe { (*tp).shape == (*s).shape }).then_some(tp)
+}
+
+/// The inherited answer of `t.k` at a cell's site `s` (filled with the key absent from `t`'s
+/// shape): only the receiver is checked (its shape, its metatable's shape and `__index`); the
+/// answer is a dependency (the cell reverts on change).
+#[inline(always)]
+pub(crate) fn proto_get(t: Value, s: *const Site) -> Option<Value> {
+    let tp = of_shape(t, s)?;
+    // SAFETY: `s` is a live site.
+    meta_matches(tp, s).then(|| unsafe { (*s).value })
+}
+
+/// `t.k` at a cell's site `s` filled with the key's slot in `t`'s shape unset: the slot when it is
+/// set, else the inherited answer as `proto_get`.
+#[inline(always)]
+pub(crate) fn slot_or_proto_get(t: Value, s: *const Site) -> Option<Value> {
+    let tp = of_shape(t, s)?;
+    // SAFETY: a receiver of the site's shape has the slot.
+    let v = unsafe { *(*tp).slot_ptr((*s).slot as usize) };
+    if !v.is_nil() {
+        return Some(v);
+    }
+    proto_get(t, s)
 }
 
 /// The dictionary entry's value slot site `s` caches for table `t`, while it still holds the key

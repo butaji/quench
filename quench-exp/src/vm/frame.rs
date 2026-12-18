@@ -112,12 +112,19 @@ impl Vm {
             if ci >= self.ci_end {
                 return Err(self.overflow());
             }
-            let pc = fun.entry();
-            ci.write(Ci { base, pc, ret: func, want, nvar: nvar as u32 });
-            self.ci = ci;
-            self.hwm = self.hwm.max(base.add(fun.regs));
-            Ok((pc, base))
+            Ok(self.enter_frame(ci, fun.entry(), base, base.add(fun.regs), func, want, nvar))
         }
+    }
+
+    /// Makes `ci` (the slot above the running frame, inside the reservation) the running frame
+    /// whose code starts at `pc` and whose registers are `base..top`; where it starts.
+    #[inline(always)]
+    pub(crate) fn enter_frame(&mut self, ci: *mut Ci, pc: *const u64, base: *mut Value, top: *mut Value, func: *mut Value, want: i32, nvar: usize) -> Next {
+        // SAFETY: `ci` is inside the frame reservation.
+        unsafe { ci.write(Ci { base, pc, ret: func, want, nvar: nvar as u32 }) };
+        self.hwm = self.hwm.max(top);
+        self.ci = ci;
+        (pc, base)
     }
 
     /// Replaces the callable at `func` that is not a function by its `__call` metamethod, the

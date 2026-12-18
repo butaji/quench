@@ -3,7 +3,8 @@
 
 use crate::proto::slot;
 use super::depend::Dep;
-use super::site::{DICT_ENTRY, Site};
+use super::code::{generic, specialize};
+use super::site::{DICT_ENTRY, Fact, Site};
 use super::{Name, Vm};
 use crate::heap::shape::{NO_SLOT, Shape};
 use crate::heap::str::Str;
@@ -149,9 +150,14 @@ impl Vm {
 
 /// Inline-cache fills.
 impl Vm {
-    /// `t.key` for a cached op whose fast path missed; fills site `s`.
+    /// `t.key` for a cached op whose fast path missed; fills site `s`. A cell's site (`cell` not
+    /// null) runs the cell's generic handler until the fill proves an inherited answer for a table
+    /// receiver, which specializes the cell (`Fact::Proto`).
     #[cold]
-    pub(crate) fn index_str(&mut self, t: Value, key: *mut Str, s: *mut Site) -> Result<Value, ()> {
+    pub(crate) fn index_str(&mut self, t: Value, key: *mut Str, s: *mut Site, cell: *mut u64) -> Result<Value, ()> {
+        if !cell.is_null() {
+            generic(cell);
+        }
         let kv = Value::ptr(TAG_STR, key);
         let (shape, slot, meta) = match t.tag() {
             TAG_TABLE => {
@@ -180,10 +186,11 @@ impl Vm {
         if let Some(v) = Self::string_hit(t, meta, s) {
             return Ok(v);
         }
-        match self.fill_inherited(shape, slot, meta, key, s) {
-            Some(v) => Ok(v),
-            None => self.index(t, kv),
+        let Some(v) = self.fill_inherited(shape, slot, meta, key, s, cell) else { return self.index(t, kv) };
+        if !cell.is_null() && t.is(TAG_TABLE) {
+            specialize(cell, if slot == NO_SLOT { Fact::Proto } else { Fact::ProtoUnset });
         }
+        Ok(v)
     }
 
     /// Caches dictionary table `t`'s entry of `key` at site `s`, when it holds a non-nil value.
@@ -205,9 +212,9 @@ impl Vm {
     }
 
     /// Resolves `key` through metatable `meta`'s `__index` tables and caches the answer in `s`,
-    /// with every table walked watching it. None: the chain is not cacheable (a function, a
-    /// dictionary metatable, too long).
-    fn fill_inherited(&mut self, shape: *const Shape, slot: u32, meta: *mut Table, key: *mut Str, s: *mut Site) -> Option<Value> {
+    /// with every table walked past `meta` watching it (the cell, for a cell's site). None: the
+    /// chain is not cacheable (a function, a dictionary metatable, too long).
+    fn fill_inherited(&mut self, shape: *const Shape, slot: u32, meta: *mut Table, key: *mut Str, s: *mut Site, cell: *mut u64) -> Option<Value> {
         // SAFETY: the metatables and `__index` tables are live; shapes permanent.
         unsafe {
             let index = self.name(Name::Index);
@@ -216,27 +223,30 @@ impl Vm {
             if (*m.shape).dict || mslot == NO_SLOT {
                 return None;
             }
+            // Each table is watched as the walk reaches it: one the walk then rejects only
+            // costs a spurious revert.
+            let dep = if cell.is_null() { Dep::Site(s) } else { Dep::Cell(cell) };
             let holder = m.slots()[mslot as usize];
-            let mut walked = Vec::new();
             let mut h = holder;
+            let mut steps = 0;
             let value = loop {
-                if !h.is(TAG_TABLE) || walked.len() >= MAX_CHAIN {
+                steps += 1;
+                if !h.is(TAG_TABLE) || steps > MAX_CHAIN {
                     return None;
                 }
                 let ht = h.as_ptr::<Table>();
-                walked.push(ht);
+                (*ht).watch(dep);
                 let v = (*ht).get_str(key);
                 if !v.is_nil() || (*ht).meta.is_null() {
                     break v;
                 }
-                walked.push((*ht).meta);
+                (*(*ht).meta).watch(dep);
                 h = (*(*ht).meta).get_str(index);
                 if h.is_nil() {
                     break Value::NIL;
                 }
             };
-            *s = Site { shape, slot, mshape: m.shape, mslot, holder, value, next: std::ptr::null(), valid: true };
-            walked.into_iter().for_each(|t| (*t).watch(Dep::Site(s)));
+            *s = Site { shape, slot, mslot, mshape: m.shape, holder, value, next: std::ptr::null(), valid: true };
             Some(value)
         }
     }

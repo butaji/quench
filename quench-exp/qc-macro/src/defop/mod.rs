@@ -4,10 +4,12 @@
 //! - `(defprim NAME KIND RUST-FUNCTION COST)`: a primitive block, the leaf every op is composed of;
 //! - `(defblock (NAME PARAM...) BLOCK)`: a named Block, inlined by `(call NAME ARG...)`;
 //! - `(defop (FAMILY PARAM...) BLOCK (OP ARG...)...)`: one op per row, its PARAMs bound to the
-//!   row's ARGs (a family without rows is the op FAMILY itself).
+//!   row's ARGs (a family without rows is the op FAMILY itself). A row `OP:FACT` is a variant: the
+//!   op's handler specialized to a proved fact, which a cell swaps to once the fact holds and back
+//!   when it is invalidated (the run stage).
 //!
 //! It expands to `h_<Op>` per op (and its `#[cold]` slow handlers, `block.rs`), `handler(op)`,
-//! `operands(op)` (the cell layout each op's operand leaves imply) and `PRIMS` (name, cost). Built as
+//! `specialized(op, fact)` (a variant's handler), `operands(op)` (the cell layout each op's operand leaves imply) and `PRIMS` (name, cost). Built as
 //! token trees from the shared reader's Blocks; no Rust text is printed or parsed.
 
 mod block;
@@ -206,7 +208,7 @@ pub fn expand() -> R<TokenStream> {
     for (op, body) in &program.ops {
         out = out.add(block::Printer::new(&program, op).op(*body)?);
     }
-    Ok(out.add(handler_fn(&program)).add(operands_fn(&program)?).add(costs(&program)).into())
+    Ok(out.add(handler_fn(&program)).add(specialized_fn(&program)).add(operands_fn(&program)?).add(costs(&program)).into())
 }
 
 /// `pub const fn NAME(op: Op) -> RET { match op { Op::X => arm, ... } }`: exhaustive over `Op`.
@@ -216,16 +218,37 @@ fn op_match(name: &str, ret: &str, arms: impl Iterator<Item = (String, T)>) -> T
     t().id("pub").id("const").id("fn").id(name).paren(t().id("op").p(":").id("Op")).p("->").id(ret).brace(body)
 }
 
+/// The ops, without their variants.
+fn generic(p: &Program) -> impl Iterator<Item = &(String, Ref)> {
+    p.ops.iter().filter(|(name, _)| !name.contains(':'))
+}
+
 fn handler_fn(p: &Program) -> T {
-    op_match("handler", "Handler", p.ops.iter().map(|(op, _)| (op.clone(), t().id(&format!("h_{op}")))))
+    op_match("handler", "Handler", generic(p).map(|(op, _)| (op.clone(), t().id(&block::handler_name(op)))))
+}
+
+/// `specialized(op, fact)`: the handler of `op` specialized to `fact`, if the op has that variant.
+fn specialized_fn(p: &Program) -> T {
+    let mut arms = t();
+    for (name, _) in p.ops.iter().filter(|(name, _)| name.contains(':')) {
+        let (op, fact) = name.split_once(':').unwrap_or_default();
+        let pat = t().paren(t().path(&["Op", op]).p(",").path(&["Fact", fact]));
+        arms = arms.add(pat).p("=>").id("Some").paren(t().id(&block::handler_name(name))).p(",");
+    }
+    arms = arms.id("_").p("=>").id("None").p(",");
+    let params = t().id("op").p(":").id("Op").p(",").id("fact").p(":").id("Fact");
+    let ret = t().id("Option").p("<").id("Handler").p(">");
+    let body = t().id("match").paren(t().id("op").p(",").id("fact")).brace(arms);
+    t().id("pub").id("const").id("fn").id("specialized").paren(params).p("->").add(ret).brace(body)
 }
 
 /// The cell words an op's operand leaves imply: its constant field (k), jump target (j), site (s).
 fn operands_fn(p: &Program) -> R<T> {
     let mut arms = Vec::new();
-    for (op, body) in &p.ops {
+    for (op, body) in generic(p) {
         let mut leaves = Vec::new();
         block::leaves(p, *body, &mut leaves);
+        variant_leaves(p, op, *body)?;
         let konst: BTreeSet<&String> = leaves.iter().filter(|(kind, _)| kind == "k").map(|(_, f)| f).collect();
         let has = |k: &str| t().id(if leaves.iter().any(|(kind, _)| kind == k) { "true" } else { "false" });
         let field = match konst.first() {
@@ -237,6 +260,22 @@ fn operands_fn(p: &Program) -> R<T> {
         arms.push((op.clone(), t().id("Operands").brace(fields)));
     }
     Ok(op_match("operands", "Operands", arms.into_iter()))
+}
+
+/// A variant runs in its op's cells: its operand leaves must be the op's.
+fn variant_leaves(p: &Program, op: &str, body: Ref) -> R<()> {
+    let kinds = |b: Ref| {
+        let mut l = Vec::new();
+        block::leaves(p, b, &mut l);
+        l.into_iter().filter(|(k, _)| matches!(k.as_str(), "k" | "j" | "s")).collect::<BTreeSet<_>>()
+    };
+    let own = kinds(body);
+    for (name, v) in p.ops.iter().filter(|(name, _)| name.split(':').next() == Some(op) && name.contains(':')) {
+        if kinds(*v) != own {
+            return Err(format!("qc_ops!: {name}: its cell layout differs from {op}'s"));
+        }
+    }
+    Ok(())
 }
 
 fn costs(p: &Program) -> T {

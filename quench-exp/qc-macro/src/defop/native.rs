@@ -158,6 +158,8 @@ impl<'p> Inline<'p> {
         let p = self.program;
         match p.b.atom(a) {
             Atom::Sym(b"vm") => return Ok((t(), t().id("vm"))),
+            // Native code has no cell for a fill to specialize.
+            Atom::Sym(b"cell") => return Ok((t(), super::block::path("std::ptr::null_mut").paren(t()))),
             Atom::Sym(_) => return Ok((t(), super::block::path(p.sym(a)?))),
             Atom::Int(n) => return Ok((t(), t().lit(proc_macro::Literal::i64_unsuffixed(n)))),
             Atom::Node(_) => {}

@@ -16,7 +16,8 @@ pub const MIX: [&str; 3] = [
     concat!(
         include_str!("../../qc/mix-spec.qc"),
         include_str!("../../qc/mix-fold.qc"),
-        include_str!("../../qc/mix-values.qc")
+        include_str!("../../qc/mix-values.qc"),
+        include_str!("../../qc/mix-cells.qc")
     ),
     include_str!("../../qc/mix-resolve.qc"),
     include_str!("../../qc/mix-bta.qc"),
@@ -143,7 +144,8 @@ pub fn instructions(p: &Proto) -> usize {
     p.code.len() + p.protos.iter().map(|c| instructions(c)).sum::<usize>()
 }
 
-#[cfg(test)]
-mod tests;
+pub mod project;
+/// mix's laws: the projections on QuenchCode's own interpreter (`qx laws`, `cargo test mix`).
+pub mod tests;
 #[cfg(test)]
 mod lua_tests;

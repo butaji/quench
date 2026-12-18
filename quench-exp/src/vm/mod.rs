@@ -5,6 +5,8 @@ pub mod code;
 pub mod depend;
 pub mod prim;
 pub mod fun;
+#[cfg(feature = "prof")]
+pub mod prof;
 pub mod site;
 
 mod api;
