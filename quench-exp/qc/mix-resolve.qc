@@ -9,9 +9,11 @@
 ;   ("prim" op args...) ("fn" slots body) ("dcall" f args...) ("and" a b) ("or" a b)
 ;   ("cell" slot init body) ("steal" slot param-slot body) ("cget" slot) ("cset" slot e)
 ;   ("esc" "ret"|"brk" slot body) ("throw" slot e) ("gget" name) ("gset" name e)
+;   ("for" slot start limit step body)
 ; Beyond QuenchCode the subject language has cells ((let ((c (cell e))) ...), cell-get,
 ; cell-set!: a cell is a residual variable), escapes ((with-return (fn (k) ...)),
-; (with-break (fn (k) (while ...))), (throw k v)) and globals by name (global-get, global-set!).
+; (with-break (fn (k) (while ...))), (throw k v)), globals by name (global-get, global-set!),
+; the numeric loop (for (x start limit step) body...) and method calls (method o name args...).
 
 (define (bta-error msg) (fail (.. "mix bta: " msg)))
 (define (sym? t) (= (kind t) "string"))
@@ -20,7 +22,7 @@
 ; The primitives: their values depend only on their arguments, but put!, which writes.
 (define PRIMS (tag-set '("+" "-" "*" "/" "//" "%" "^" "&" "|" "~" "<<" ">>" "=" "<" "<=" ">" ">="
                         "not" "len" "get" ".." "list" "table" "kind" "op-code" "put!"
-                        "stable" "stable-field")))
+                        "stable" "stable-field" "method")))
 (define N-ARY (tag-set '("list" "table")))
 
 ; The program being analyzed: function infos by name, constant names, structural functions.
@@ -155,6 +157,14 @@
         (list "set" slot (rs (get e 3) sc fi fp))
         (list "gset" (list "const" (get e 2)) (rs (get e 3) sc fi fp)))))
 
+; (for (x start limit step) body...): x a new local, a steal candidate in the body as a parameter
+; is in a function's.
+(define (rs-for e sc fi fp)
+  (let ((h (get e 2)) (slot (new-slot fi)) (fp2 (table)))
+    (put! fp2 slot #t)
+    (list "for" slot (rs (get h 2) sc fi fp) (rs (get h 3) sc fi fp) (rs (get h 4) sc fi fp)
+          (rs-body e 3 (list (get h 1) slot sc) fi fp2))))
+
 (define RS-SPECIAL (table))
 (put! RS-SPECIAL "quote" (fn (e sc fi fp) (list "const" (get e 2))))
 (put! RS-SPECIAL "if" rs-if)
@@ -166,6 +176,7 @@
 (put! RS-SPECIAL "set!" rs-set)
 (put! RS-SPECIAL "while" (fn (e sc fi fp) (list "while" (rs (get e 2) sc fi fp) (rs-body e 3 sc fi fp))))
 (put! RS-SPECIAL "fn" rs-fn)
+(put! RS-SPECIAL "for" rs-for)
 (put! RS-SPECIAL "cell" (fn (e sc fi fp) (bta-error "a cell is made only as a let binding")))
 (put! RS-SPECIAL "cell-get" (fn (e sc fi fp) (list "cget" (local-slot (get e 2) sc))))
 (put! RS-SPECIAL "cell-set!" (fn (e sc fi fp) (list "cset" (local-slot (get e 2) sc) (rs (get e 3) sc fi fp))))

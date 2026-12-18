@@ -27,3 +27,6 @@
 
 (define (stable-set! name v) (global-set! name v) (invalidate! name))
 (define (stable-put! name k v) (put! (global-get name) k v) (invalidate! (.. name "." k)))
+
+; A method call o:name(args): residual, the VM's self call (send).
+(define (method o name a b c d) ((get o name) o a b c d))

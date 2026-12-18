@@ -125,3 +125,5 @@ pub fn instructions(p: &Proto) -> usize {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod lua_tests;

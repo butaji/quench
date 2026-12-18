@@ -282,6 +282,7 @@
         ((= t "CGET") (get (get env (get e 2)) 2))
         ((= t "CSET") (list "set!" (get (get env (get e 2)) 2) (sx (get e 3) env st)))
         ((= t "ESC") (sd-escape e env st))
+        ((= t "FOR") (sd-for e env st))
         ((= t "THROW") (sd-throw e env st))
         (else (fail (.. "mix: not a dynamic node: " t)))))
 
@@ -319,6 +320,16 @@
     (let ((body (sx (get e 3) env st)))
       (put! st "wd" wd)
       (list "while" c body))))
+
+; ("FOR" slot start limit step body): the loop variable a fresh residual variable.
+(define (sd-for e env st)
+  (let ((h (list (fresh st #f) (sx (get e 3) env st) (sx (get e 4) env st) (sx (get e 5) env st)))
+        (wd (get st "wd")))
+    (put! env (get e 2) (get h 1))
+    (put! st "wd" (+ wd 1))
+    (let ((body (sx (get e 6) env st)))
+      (put! st "wd" wd)
+      (list "for" h body))))
 
 ; ---- calls ----
 

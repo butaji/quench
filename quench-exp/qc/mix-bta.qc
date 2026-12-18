@@ -62,8 +62,9 @@
     (raise fi slot (or x (> dl (or (get (get fi "dlv") slot) 0))))
     (dyn? fi slot)))
 
+; A constant test is a loop only an escape ends: dynamic, never unrolled.
 (define (an-while e fi dl)
-  (let ((c (an (get e 2) fi dl)))
+  (let ((c (or (an (get e 2) fi dl) (= (get (get e 2) 1) "const"))))
     (or (an (get e 3) fi (level dl c)) c)))
 
 (define (an-logic e fi dl)
@@ -92,7 +93,7 @@
 (define (written? fi slot) (get (get fi "written") slot))
 
 ; A new table is residual; a stable fact folds when residual, under its dependency.
-(define ALWAYS-DYNAMIC (tag-set '("table" "stable" "stable-field")))
+(define ALWAYS-DYNAMIC (tag-set '("table" "stable" "stable-field" "method")))
 
 (define (an-prim e fi dl)
   (let ((d (an-from e 3 fi dl)))
@@ -149,6 +150,16 @@
       (if (not (bounded-arg? (get e (+ i 2)) fi g i)) (raise g i #t))
       (set! i (+ i 1)))))
 
+; The loop variable is dynamic, set at the body's level.
+(define (an-for e fi dl)
+  (an (get e 3) fi dl)
+  (an (get e 4) fi dl)
+  (an (get e 5) fi dl)
+  (raise fi (get e 2) #t)
+  (put! (get fi "dlv") (get e 2) (+ dl 1))
+  (an (get e 6) fi (+ dl 1))
+  #t)
+
 (define AN (table))
 (put! AN "const" (fn (e fi dl) #f))
 (put! AN "var" (fn (e fi dl) (dyn? fi (get e 2))))
@@ -159,6 +170,7 @@
 (put! AN "let" an-let)
 (put! AN "set" an-set)
 (put! AN "while" an-while)
+(put! AN "for" an-for)
 (put! AN "call" an-call)
 (put! AN "prim" an-prim)
 (put! AN "fn" an-fn)
@@ -267,6 +279,7 @@
 (put! AT "steal" (fn (e fi) (list "STEAL" (get e 2) (get e 3) (at (get e 4) fi))))
 (put! AT "cget" (fn (e fi) (list "CGET" (get e 2))))
 (put! AT "cset" (fn (e fi) (list "CSET" (get e 2) (at (get e 3) fi))))
+(put! AT "for" (fn (e fi) (at-from (list "FOR" (get e 2)) e 3 fi)))
 (put! AT "esc" (fn (e fi) (list "ESC" (get e 2) (get e 3) (at (get e 4) fi))))
 (put! AT "throw" (fn (e fi) (list "THROW" (get e 2) (at (get e 3) fi))))
 (put! AT "gget" (fn (e fi) (list "GGET" (at (get e 2) fi))))
@@ -293,7 +306,7 @@
 (define (writes? e)
   (cond ((not (pair? e)) #f)
         ((get IMPURE (get e 1)) #t)
-        ((and (= (get e 1) "prim") (= (get e 2) "put!")) #t)
+        ((and (= (get e 1) "prim") (or (= (get e 2) "put!") (= (get e 2) "method"))) #t)
         ((and (= (get e 1) "call") (not (get (get FNS (get e 2)) "pure"))) #t)
         ((or (= (get e 1) "fn") (= (get e 1) "const")) #f)
         (else (writes-from? e 2))))
