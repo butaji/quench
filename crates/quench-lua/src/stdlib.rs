@@ -66,6 +66,43 @@ impl LuaHost {
     }
 }
 
+impl quench_runtime::staged::scalar_realm::closed::io::BareScalarHost for LuaHost {
+    type Error = std::convert::Infallible;
+
+    fn argument(&self, index: i64) -> Option<&str> {
+        match index {
+            0 => Some(&self.script_name),
+            1.. => self
+                .script_args
+                .get(usize::try_from(index - 1).ok()?)
+                .map(String::as_str),
+            _ => None,
+        }
+    }
+
+    fn parse_number(
+        &mut self,
+        index: i64,
+        parser: &'static quench_runtime::staged::host_rows::NumberParser,
+    ) -> Result<Option<quench_runtime::staged::host_rows::ParsedNumber>, Self::Error> {
+        Ok(self.argument(index).and_then(|text| parser.parse(text)))
+    }
+
+    fn write_lua_number(
+        &mut self,
+        number: quench_runtime::staged::host_rows::ParsedNumber,
+    ) -> Result<(), Self::Error> {
+        let text = match number {
+            quench_runtime::staged::host_rows::ParsedNumber::Int(value) => value.to_string(),
+            quench_runtime::staged::host_rows::ParsedNumber::Float(value) => {
+                quench_runtime::string_patterns::helpers::format_lua_float(value)
+            }
+        };
+        self.write_line(&text);
+        Ok(())
+    }
+}
+
 /// Materialize the iterator on its first use and keep it rooted for the realm.
 fn iterator_triple(
     cx: &mut NativeContext<'_>,

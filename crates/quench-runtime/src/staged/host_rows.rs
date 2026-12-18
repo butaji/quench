@@ -12,14 +12,14 @@ pub use grammar::{Grammar, NumberGrammar, NumberOr};
 
 use super::Stage;
 use super::concrete_projection::concrete_projection;
+#[cfg(not(stencil_build))]
+use super::program_set::ProgramSet;
 use super::value::{Kind, is_kind};
 use crate::Value;
-#[cfg(not(stencil_build))]
-use super::program_set::{ProgramSet};
-use quench_facts::ids::{TextId};
+use quench_facts::ids::TextId;
 
 /// Preserve the integer subtype until the consumer chooses its representation.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ParsedNumber {
     Int(i64),
     Float(f64),
@@ -76,7 +76,11 @@ impl ExactUnary {
             (Self::Sqrt, x) => Float(apply(FloatUnary::Sqrt, x.float())),
             (Self::Abs, Float(n)) => Float(apply(FloatUnary::Abs, n)),
             (round, Float(n)) => {
-                let op = if round == Self::Floor { FloatUnary::Floor } else { FloatUnary::Ceil };
+                let op = if round == Self::Floor {
+                    FloatUnary::Floor
+                } else {
+                    FloatUnary::Ceil
+                };
                 let f = apply(op, n);
                 float_as_exact_i64(f).map_or(Float(f), Int)
             }
@@ -85,6 +89,15 @@ impl ExactUnary {
 }
 
 impl ParsedNumber {
+    /// Lua exact addition: preserve the integer subtype and wrap integer
+    /// overflow as Lua 5.4 does; mixed or floating operands use binary64.
+    pub(crate) fn add(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Int(left), Self::Int(right)) => Self::Int(left.wrapping_add(right)),
+            (left, right) => Self::Float(left.float() + right.float()),
+        }
+    }
+
     /// Convert only after the consumer has chosen floating semantics.
     pub fn float(self) -> f64 {
         match self {
@@ -127,8 +140,14 @@ impl core::hash::Hash for NumberParser {
 
 impl NumberParser {
     /// With no radix, the first argument alone decides the result.
-    pub fn default_argument<'a, T>(&self, args: &'a [T], absent: impl FnOnce(&T) -> bool) -> Option<&'a T> {
-        if let Some(base) = args.get(1) && !absent(base) {
+    pub fn default_argument<'a, T>(
+        &self,
+        args: &'a [T],
+        absent: impl FnOnce(&T) -> bool,
+    ) -> Option<&'a T> {
+        if let Some(base) = args.get(1)
+            && !absent(base)
+        {
             return None;
         }
         args.first()
@@ -195,7 +214,11 @@ pub enum Extremum {
 impl Extremum {
     /// The caller establishes that the first argument exists. A comparison
     /// may raise at runtime or lack sufficient proof during specialization.
-    pub fn winner<E>(self, count: usize, mut greater: impl FnMut(usize, usize) -> Result<bool, E>) -> Result<usize, E> {
+    pub fn winner<E>(
+        self,
+        count: usize,
+        mut greater: impl FnMut(usize, usize) -> Result<bool, E>,
+    ) -> Result<usize, E> {
         let mut best = 0;
         for candidate in 1..count {
             let take = match self {
@@ -236,7 +259,9 @@ pub enum HostRow {
     ReturnMultiIfFirstHolds,
     /// Two tables. The second supplies the first's metadata and the call
     /// returns the first. A sole table-valued index hook delegates reads.
-    SetDescriptor { index: &'static str },
+    SetDescriptor {
+        index: &'static str,
+    },
     /// With no radix, numbers pass through and text parses to a number
     /// or undefined. An explicit nil argument yields undefined.
     ParseNumber(&'static NumberParser),
@@ -250,7 +275,10 @@ pub enum HostRow {
     /// passes) are all strings is first a call of host operation `plain`, with the same
     /// arguments, which writes them as text and answers `undefined`, or answers `false` for a
     /// call it leaves to the operation's own steps; any other call runs those steps.
-    PlainText { bound: u8, plain: u32 },
+    PlainText {
+        bound: u8,
+        plain: u32,
+    },
 }
 
 impl HostRow {
@@ -265,22 +293,32 @@ impl HostRow {
             HostIntrinsic::ReturnMultiIfFirstHolds => Self::ReturnMultiIfFirstHolds,
             HostIntrinsic::PackTrailingReturns => Self::PackTrailingReturns,
             HostIntrinsic::TakeFirstExtraReturn => Self::TakeFirstExtraReturn,
-            HostIntrinsic::FloatSin | HostIntrinsic::FloatCos |
-            HostIntrinsic::FloatSqrt | HostIntrinsic::ExactFloor |
-            HostIntrinsic::ExactCeil | HostIntrinsic::ExactAbs |
-            HostIntrinsic::TakeExtraReturns | HostIntrinsic::RawNext |
-            HostIntrinsic::SequenceConcatOneBased |
-            HostIntrinsic::SequenceAppendOneBased |
-            HostIntrinsic::SequenceRemoveOneBased |
-            HostIntrinsic::SequenceUnpackOneBased |
-            HostIntrinsic::StringSliceOneBased |
-            HostIntrinsic::FloatRemainderTruncated | HostIntrinsic::FloatSplit |
-            HostIntrinsic::RestCount | HostIntrinsic::RestFrom |
-            HostIntrinsic::StringLen | HostIntrinsic::StringFind |
-            HostIntrinsic::StringByte | HostIntrinsic::StringChar | HostIntrinsic::StringRep |
-            HostIntrinsic::StringMatch | HostIntrinsic::StringGmatch |
-            HostIntrinsic::StringFormat |
-            HostIntrinsic::SetMetaDescriptor => return None,
+            HostIntrinsic::FloatSin
+            | HostIntrinsic::FloatCos
+            | HostIntrinsic::FloatSqrt
+            | HostIntrinsic::ExactFloor
+            | HostIntrinsic::ExactCeil
+            | HostIntrinsic::ExactAbs
+            | HostIntrinsic::TakeExtraReturns
+            | HostIntrinsic::RawNext
+            | HostIntrinsic::SequenceConcatOneBased
+            | HostIntrinsic::SequenceAppendOneBased
+            | HostIntrinsic::SequenceRemoveOneBased
+            | HostIntrinsic::SequenceUnpackOneBased
+            | HostIntrinsic::StringSliceOneBased
+            | HostIntrinsic::FloatRemainderTruncated
+            | HostIntrinsic::FloatSplit
+            | HostIntrinsic::RestCount
+            | HostIntrinsic::RestFrom
+            | HostIntrinsic::StringLen
+            | HostIntrinsic::StringFind
+            | HostIntrinsic::StringByte
+            | HostIntrinsic::StringChar
+            | HostIntrinsic::StringRep
+            | HostIntrinsic::StringMatch
+            | HostIntrinsic::StringGmatch
+            | HostIntrinsic::StringFormat
+            | HostIntrinsic::SetMetaDescriptor => return None,
         })
     }
 
@@ -337,7 +375,10 @@ pub fn literal_chunk(set: &ProgramSet<'_>, file: usize, text: TextId) -> Option<
         .find(|&index| {
             let function = program.function(index);
             function.parent.is_none()
-                && function.name.and_then(|atom| program.atoms.get(atom.index())) == Some(text)
+                && function
+                    .name
+                    .and_then(|atom| program.atoms.get(atom.index()))
+                    == Some(text)
         })
         .map(|index| set.global(file, index as u32))
 }

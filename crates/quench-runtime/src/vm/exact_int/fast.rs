@@ -29,8 +29,12 @@ fn fast_extended_i32_bitwise(op: u32, a: i32, b: i32) -> Option<Value> {
         BINARY_OP_INT64_AND => a & b,
         BINARY_OP_INT64_OR => a | b,
         BINARY_OP_INT64_XOR => a ^ b,
-        BINARY_OP_INT64_SHL => i32::try_from(Shift::<true>.exact(i64::from(a), i64::from(b))).ok()?,
-        BINARY_OP_INT64_SHR => i32::try_from(Shift::<false>.exact(i64::from(a), i64::from(b))).ok()?,
+        BINARY_OP_INT64_SHL => {
+            i32::try_from(Shift::<true>.exact(i64::from(a), i64::from(b))).ok()?
+        }
+        BINARY_OP_INT64_SHR => {
+            i32::try_from(Shift::<false>.exact(i64::from(a), i64::from(b))).ok()?
+        }
         _ => return None,
     }))
 }
@@ -74,13 +78,16 @@ pub(super) fn exact_int64_binary(
     right: i64,
 ) -> Option<Result<i64, &'static str>> {
     Some(match op {
-        BINARY_OP_EXACT_ADD => Ok(left.wrapping_add(right)),
+        BINARY_OP_EXACT_ADD => match crate::staged::host_rows::ParsedNumber::Int(left)
+            .add(crate::staged::host_rows::ParsedNumber::Int(right))
+        {
+            crate::staged::host_rows::ParsedNumber::Int(sum) => Ok(sum),
+            crate::staged::host_rows::ParsedNumber::Float(_) => unreachable!(),
+        },
         BINARY_OP_EXACT_SUB => Ok(left.wrapping_sub(right)),
         BINARY_OP_EXACT_MUL => Ok(left.wrapping_mul(right)),
         BINARY_OP_FLOOR_DIVIDE => floor_div_i64(left, right).ok_or("attempt to divide by zero"),
-        BINARY_OP_FLOOR_REMAINDER => {
-            floor_rem_i64(left, right).ok_or("attempt to perform 'n%0'")
-        }
+        BINARY_OP_FLOOR_REMAINDER => floor_rem_i64(left, right).ok_or("attempt to perform 'n%0'"),
         _ => return None,
     })
 }

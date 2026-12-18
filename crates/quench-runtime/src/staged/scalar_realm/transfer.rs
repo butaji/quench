@@ -243,7 +243,7 @@ fn return_value(state: &State, source: Register, entry: Entry<'_>) -> Option<()>
     let value = read_register(state, source)?;
     match entry {
         Entry::Module => value.is_scalar().then_some(()),
-        Entry::Bare { .. } => Some(()),
+        Entry::Bare { .. } => (value == Fact::Undefined).then_some(()),
     }
 }
 

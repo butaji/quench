@@ -12,7 +12,6 @@
 //! `limit::exact_count` leaves the row where its count is not exact in binary64.
 //! A prepare whose operands the frame's type facts prove small integers skips that operand check.
 
-use crate::staged::ArenaStage;
 use super::math::FloatUnary;
 use super::register_frame::{Effects, Row};
 use super::value::{Kind, is_kind};
@@ -21,6 +20,7 @@ pub(crate) use crate::bytecode::LoopWindow;
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
 use crate::bytecode::{Operand, Register};
+use crate::staged::ArenaStage;
 use crate::vm::operations::{NumberArithmetic, NumberRelation};
 
 /// Only the step writes a visible register.
@@ -64,7 +64,9 @@ impl CountedLoop {
             Op::CountedLoopPrep => (instruction.register_a(), LoopPhase::Prep),
             Op::CountedLoopStep => (
                 instruction.register_b(),
-                LoopPhase::Step { register: instruction.register_a() },
+                LoopPhase::Step {
+                    register: instruction.register_a(),
+                },
             ),
             _ => return None,
         };
@@ -248,7 +250,9 @@ fn prepare<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
         return Step::Unresolved;
     };
     let counted = integer_loop(stage, frame, window);
-    if !proven_bounds::<S, F>(frame, window) && exact_operands(stage, miss, [counter, step]).is_none() {
+    if !proven_bounds::<S, F>(frame, window)
+        && exact_operands(stage, miss, [counter, step]).is_none()
+    {
         return Step::Unresolved;
     }
     if limit::exact_count(stage, miss, counted, bound, step).is_none() {
@@ -308,11 +312,12 @@ fn advance<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     register: Register,
     window: LoopWindow,
 ) -> Step<S::Word, F::Control> {
-    let ([next_bits, left_bits], fact, cont) =
-        match integer_step::step(stage, frame, window).or_else(|| number_step(stage, frame, window)) {
-            Some(step) => step,
-            None => return Step::Unresolved,
-        };
+    let ([next_bits, left_bits], fact, cont) = match integer_step::step(stage, frame, window)
+        .or_else(|| number_step(stage, frame, window))
+    {
+        Some(step) => step,
+        None => return Step::Unresolved,
+    };
     advance_effects(window, register, [next_bits, left_bits], fact).branch(stage, frame, cont)
 }
 
@@ -354,7 +359,12 @@ fn number_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 /// Whether the loop continues after the step: its count is nonnegative in a counted loop, the counter is within
 /// the limit in the loop's direction otherwise.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-fn continues<S: NumericStage>(stage: &mut S, [next, bound, left]: [S::Word; 3], mode: S::Word, is_counted: S::Cond) -> S::Cond {
+fn continues<S: NumericStage>(
+    stage: &mut S,
+    [next, bound, left]: [S::Word; 3],
+    mode: S::Word,
+    is_counted: S::Cond,
+) -> S::Cond {
     let zero = stage.f64_constant(0.0);
     let ascending_constant = stage.f64_constant(MODE_ASC);
     let is_ascending = stage.float_eq(mode, ascending_constant);
@@ -371,11 +381,19 @@ fn continues<S: NumericStage>(stage: &mut S, [next, bound, left]: [S::Word; 3], 
     stage.either(counted_cont, ordered)
 }
 
-#[cfg(not(stencil_build))]
-mod repeat;
 #[cfg(all(test, not(stencil_build)))]
 #[path = "counted_loop/edge_tests.rs"]
 mod edge_tests;
+#[cfg(not(stencil_build))]
+#[path = "counted_loop/exact.rs"]
+mod exact;
+#[cfg(not(stencil_build))]
+mod repeat;
+#[cfg(not(stencil_build))]
+pub(crate) use exact::{
+    CountedAddResult, ExactLoopError, ExactLoopPrep, ExactLoopState, advance_exact_loop,
+    prepare_exact_loop, repeat_counted_add,
+};
 
 #[path = "counted_loop/integer_prep.rs"]
 mod integer_prep;
@@ -394,11 +412,11 @@ mod proven;
 use proven::{int_range, proven_bounds};
 
 #[cfg(not(stencil_build))]
-#[path = "counted_loop/window.rs"]
-mod window;
-#[cfg(not(stencil_build))]
 #[path = "counted_loop/trips.rs"]
 mod trips;
+#[cfg(not(stencil_build))]
+#[path = "counted_loop/window.rs"]
+mod window;
 #[cfg(not(stencil_build))]
 pub use trips::Trips;
 
@@ -410,7 +428,11 @@ const STEP_INPUTS: usize = 5;
 #[cfg(not(stencil_build))]
 pub(crate) fn inputs(instruction: WideInstruction) -> Option<impl Iterator<Item = Register>> {
     let edge = CountedLoop::decode(instruction)?;
-    let count = if matches!(edge.phase, LoopPhase::Prep) { PREP_INPUTS } else { STEP_INPUTS };
+    let count = if matches!(edge.phase, LoopPhase::Prep) {
+        PREP_INPUTS
+    } else {
+        STEP_INPUTS
+    };
     Some(edge.window.registers().into_iter().take(count))
 }
 

@@ -30,6 +30,18 @@ pub(super) fn global(host: &dyn crate::Host, alias: &str, name: &str) -> Option<
     .then_some(HostObject::Operation(id.0, row))
 }
 
+pub(super) fn number_parser(
+    host: &dyn crate::Host,
+    alias: &str,
+) -> Option<&'static crate::staged::host_rows::NumberParser> {
+    match global(host, alias, "tonumber")? {
+        HostObject::Operation(_, crate::staged::host_rows::HostRow::ParseNumber(parser)) => {
+            Some(parser)
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn environment_local(
     row: crate::staged::Operation<u64, ()>,
     state: &mut State,
@@ -61,24 +73,37 @@ pub(super) fn environment_local(
 }
 
 pub(super) fn counted_loop(state: &mut State, edge: crate::staged::CountedLoop) -> Option<()> {
+    use crate::staged::LoopPhase;
     let registers = edge.window.registers();
-    let checked = match edge.phase {
-        crate::staged::LoopPhase::Prep => &registers[..3],
-        crate::staged::LoopPhase::Step { .. } => &registers[..],
-    };
-    if checked
-        .iter()
-        .any(|&r| !state.register(r).is_some_and(Fact::is_number))
-    {
-        return None;
+    match edge.phase {
+        LoopPhase::Prep => {
+            if !state.register(registers[0]).is_some_and(Fact::is_number)
+                || !state.register(registers[1]).is_some_and(Fact::is_number)
+            {
+                return None;
+            }
+            let Fact::Number(Some(step)) = state.register(registers[2])? else {
+                return None;
+            };
+            if step == 0 {
+                return None;
+            }
+            state.write_register(registers[0], Fact::Number(None))?;
+            state.write_register(registers[1], Fact::Number(None))?;
+            state.write_register(registers[3], Fact::Number(None))?;
+            state.write_register(registers[4], Fact::Number(None))?;
+            Some(())
+        }
+        LoopPhase::Step { register } => {
+            if registers.iter().any(|&r| !state.register(r).is_some_and(Fact::is_number)) {
+                return None;
+            }
+            if !matches!(state.register(registers[2]), Some(Fact::Number(Some(step))) if step > 0) {
+                return None;
+            }
+            state.write_register(register, Fact::Number(None))
+        }
     }
-    for register in registers {
-        state.write_register(register, Fact::Number(None))?;
-    }
-    if let crate::staged::LoopPhase::Step { register } = edge.phase {
-        state.write_register(register, Fact::Number(None))?;
-    }
-    Some(())
 }
 
 pub(super) fn special_row(row: crate::staged::Operation<u64, ()>, state: &mut State) -> Option<()> {

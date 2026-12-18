@@ -1,5 +1,6 @@
 //! Closed execution for scalar module entries.
 
+pub(crate) mod exact;
 mod host;
 pub mod io;
 pub(crate) mod number;
@@ -19,5 +20,8 @@ pub(crate) struct ClosedProgram<'a> {
     program: &'a ResidualProgram,
     rows: Vec<(WideInstruction, Operation<u64, ()>)>,
     constants: Vec<Value>,
+    lua_constants: Vec<Option<exact::ExactNumber>>,
+    lua_parser: Option<&'static crate::staged::host_rows::NumberParser>,
     loops: Vec<Option<number::RelationalPlan>>,
+    counted_adds: Vec<Option<exact::CountedAddPlan>>,
 }

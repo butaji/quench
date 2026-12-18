@@ -170,3 +170,156 @@ impl From<Slot> for ScalarValue {
         }
     }
 }
+
+pub(super) fn dispatch_lua<H: super::io::BareScalarHost>(
+    program: &ResidualProgram,
+    parser: &'static crate::staged::host_rows::NumberParser,
+    frame: &mut Frame,
+    row: Operation<u64, ()>,
+    constants: &[Option<super::exact::ExactNumber>],
+    host: &mut H,
+) -> Result<Option<Control>, H::Error> {
+    let control = match row {
+        Operation::LoadName {
+            destination,
+            atom,
+            receiver: None,
+            ..
+        } => load_lua_name(program, frame, atom.index(), destination, parser),
+        Operation::GetField {
+            base,
+            lookup: FieldLookup::Atom { atom, .. },
+            destination,
+        } => get_lua_field(
+            program,
+            frame,
+            base.register_index().expect("proved register base"),
+            atom.index(),
+            destination,
+            parser,
+        ),
+        Operation::ElementRead {
+            base,
+            key,
+            destination,
+        } => lua_argument(frame, base, key, destination, constants, host),
+        Operation::Call(CallOperation::Site(invocation)) => {
+            return call_lua(program, frame, invocation, host).map(Some);
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(control))
+}
+
+fn load_lua_name(
+    program: &ResidualProgram,
+    frame: &mut Frame,
+    atom: usize,
+    destination: crate::bytecode::Register,
+    parser: &'static crate::staged::host_rows::NumberParser,
+) -> Control {
+    let slot = match program.atoms.get(atom).expect("preproved Lua global") {
+        "_G" => Slot::Globals,
+        "arg" => Slot::Arguments,
+        "tonumber" => Slot::LuaCall(super::slot::LuaCall::ParseNumber(parser)),
+        "print" => Slot::LuaCall(super::slot::LuaCall::Print),
+        _ => unreachable!("preproved Lua global"),
+    };
+    frame.write(destination, slot);
+    Control::Next
+}
+
+fn get_lua_field(
+    program: &ResidualProgram,
+    frame: &mut Frame,
+    base: crate::bytecode::Register,
+    atom: usize,
+    destination: crate::bytecode::Register,
+    parser: &'static crate::staged::host_rows::NumberParser,
+) -> Control {
+    debug_assert!(matches!(frame.registers[base.index()], Slot::Globals));
+    let slot = match program.atoms.get(atom).expect("preproved Lua field") {
+        "arg" => Slot::Arguments,
+        "tonumber" => Slot::LuaCall(super::slot::LuaCall::ParseNumber(parser)),
+        "print" => Slot::LuaCall(super::slot::LuaCall::Print),
+        _ => unreachable!("preproved Lua field"),
+    };
+    frame.write(destination, slot);
+    Control::Next
+}
+
+fn lua_argument<H: super::io::BareScalarHost>(
+    frame: &mut Frame,
+    base: crate::bytecode::Register,
+    key: crate::bytecode::Operand,
+    destination: crate::bytecode::Register,
+    constants: &[Option<super::exact::ExactNumber>],
+    host: &H,
+) -> Control {
+    debug_assert!(matches!(frame.registers[base.index()], Slot::Arguments));
+    let index = frame
+        .read_lua_operand(key, constants)
+        .and_then(argument_index);
+    let value = index
+        .filter(|&index| host.argument(index).is_some())
+        .map_or(Slot::Nil, Slot::LuaArgument);
+    frame.write(destination, value);
+    Control::Next
+}
+
+fn argument_index(slot: Slot) -> Option<i64> {
+    match slot {
+        Slot::Number(super::exact::ExactNumber::Int(index)) => Some(index),
+        Slot::Number(super::exact::ExactNumber::Float(index))
+            if index.is_finite()
+                && index.fract() == 0.0
+                && index >= i64::MIN as f64
+                && index < 9_223_372_036_854_775_808.0 =>
+        {
+            Some(index as i64)
+        }
+        _ => None,
+    }
+}
+
+fn call_lua<H: super::io::BareScalarHost>(
+    program: &ResidualProgram,
+    frame: &mut Frame,
+    invocation: Invocation,
+    host: &mut H,
+) -> Result<Control, H::Error> {
+    let (Callee::Register(callee), Receiver::Register(receiver)) =
+        (invocation.callee, invocation.receiver)
+    else {
+        unreachable!("preproved Lua call registers")
+    };
+    let mut arguments = invocation.arguments.registers(&program.method_arguments);
+    let argument = arguments
+        .next()
+        .map(|register| frame.registers[register.index()]);
+    assert!(arguments.next().is_none());
+    let result = match (
+        frame.registers[callee.index()],
+        frame.registers[receiver.index()],
+        argument,
+    ) {
+        (
+            Slot::LuaCall(super::slot::LuaCall::ParseNumber(parser)),
+            _,
+            Some(Slot::LuaArgument(index)),
+        ) => host
+            .parse_number(index, parser)?
+            .map_or(Slot::Nil, Slot::Number),
+        (Slot::LuaCall(super::slot::LuaCall::ParseNumber(_)), _, Some(Slot::Nil)) => Slot::Nil,
+        (Slot::LuaCall(super::slot::LuaCall::ParseNumber(_)), _, Some(Slot::Number(value))) => {
+            Slot::Number(value)
+        }
+        (Slot::LuaCall(super::slot::LuaCall::Print), _, Some(Slot::Number(value))) => {
+            host.write_lua_number(value)?;
+            Slot::Nil
+        }
+        _ => unreachable!("preproved Lua call shape"),
+    };
+    frame.write(invocation.result, result);
+    Ok(Control::Next)
+}
