@@ -292,10 +292,12 @@ fn advance<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     register: Register,
     window: LoopWindow,
 ) -> Step<S::Word, F::Control> {
-    let Some(([next_bits, left_bits], fact, cont)) = integer_step(stage, frame, window, Check::Known)
-        .or_else(|| number_step(stage, frame, window))
-    else {
-        return Step::Unresolved;
+    let ([next_bits, left_bits], fact, cont) = match integer_step(stage, frame, window, Check::Known) {
+        Some(step) => step,
+        None => match number_step(stage, frame, window) {
+            Some(step) => step,
+            None => return Step::Unresolved,
+        },
     };
     advance_effects(window, register, [next_bits, left_bits], fact).branch(stage, frame, cont)
 }

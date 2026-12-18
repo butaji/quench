@@ -56,6 +56,8 @@ impl Heap {
         if let Some(strings) = self.ascii_unit_strings.peek_mut() {
             strings.fill(Value::UNDEFINED);
         }
+        // The sweep may free a record whose id a later string takes.
+        self.host_texts.clear();
         self.charge_materialized_text();
         // The sweep may free an array whose record a later array reuses.
         retire_array_storage_proofs();

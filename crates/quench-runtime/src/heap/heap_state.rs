@@ -124,6 +124,11 @@ pub struct Heap {
     /// (`alloc_string`): strings have no identity, so one record serves every such text, as
     /// V8's single-character string table does. A collection empties it.
     pub(super) ascii_unit_strings: Lazy<UnitStrings>,
+    /// The host text (`JsString`) made of each of a few long strings (`string_record_by_id`), by
+    /// record id. A string never changes its units, so the text a record made is its text until a
+    /// collection frees the id: a reader that takes one long subject again and again (a tokenizer's
+    /// regexp over its whole source) copies it once, not per call. A collection empties it.
+    pub(super) host_texts: super::host_texts::HostTexts,
     /// What the last full collection kept, which the generational pacing grows from.
     pub(super) live_after_full: usize, // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Keep one post-sweep live record: fold live_after_full and the legacy_live alias into it; delete the overlapping baseline.
     /// What the full collection that last traced closure environments through their reads

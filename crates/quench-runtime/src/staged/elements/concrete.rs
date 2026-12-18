@@ -211,7 +211,7 @@ impl FillRange {
 
     /// Both loop forms commit their register effects only after a nonempty
     /// prefix. The frame owns all heap and prototype lookups.
-    #[inline]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in super::super) fn store<F: super::super::NumericFrame<Concrete<Arenas>>>(
         self,
         stage: &mut Concrete<Arenas>,
@@ -244,7 +244,7 @@ impl FillRange {
 /// allocation or an exit. The writable proof expires on return. Existing
 /// slots (including holes) use the same accounting as a strided replacement.
 /// Appends never read the uninitialized suffix.
-#[inline]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn fill_prefix(
     stage: &mut Concrete<Arenas>,
     chain: u64,

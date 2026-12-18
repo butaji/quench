@@ -3,7 +3,7 @@
 use super::Compiler;
 use super::expr::peel_parens;
 use super::scope::Helper;
-use crate::ast::{Expr, LValue, LocalAttr, Stmt, TableField};
+use crate::ast::{CallExpr, Expr, LValue, LocalAttr, Stmt, TableField};
 use quench_runtime::bytecode::{Atom, ProgramBuilder, Register};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
 use rustc_hash::FxHashSet;
@@ -22,7 +22,7 @@ pub(super) enum InitialStorage {
 pub(super) fn initial_storage(
     names: &[(String, LocalAttr)],
     values: &[Expr],
-    next: Option<&Stmt>,
+    rest: &[Stmt],
 ) -> Option<InitialStorage> {
     let ([(name, LocalAttr::None | LocalAttr::Const)], [init]) = (names, values) else {
         return None;
@@ -30,27 +30,117 @@ pub(super) fn initial_storage(
     if !matches!(peel_parens(init), Expr::Table { fields, .. } if fields.is_empty()) {
         return None;
     }
-    let next = next?;
-    if starts_record(name, next) {
+    if starts_record(name, rest) {
         return Some(InitialStorage::Record);
     }
-    initial_extent(name, next).map(InitialStorage::Sequence)
+    rest.first()
+        .and_then(|next| initial_extent(name, next))
+        .map(InitialStorage::Sequence)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RecordProbe {
+    Record,
+    Other,
+    Skip,
 }
 
 /// Both function declaration spellings and ordinary named stores establish
-/// the same layout demand. A nested path writes some other receiver.
-fn starts_record(name: &str, next: &Stmt) -> bool {
-    match next {
-        Stmt::FuncDecl { path, method, .. } => {
-            path.first().is_some_and(|root| root == name)
-                && path.len() == if method.is_some() { 1 } else { 2 }
+/// the same layout demand, including across module `do ... end` blocks and
+/// `setmetatable(name, ...)` calls that do not read `name` otherwise.
+fn starts_record(name: &str, stmts: &[Stmt]) -> bool {
+    matches!(probe_record_block(name, stmts), RecordProbe::Record)
+}
+
+fn probe_record_block(name: &str, stmts: &[Stmt]) -> RecordProbe {
+    for stmt in stmts {
+        match probe_record_stmt(name, stmt) {
+            RecordProbe::Skip => {}
+            found => return found,
         }
-        Stmt::Assign { targets, .. } => matches!(
-            targets.as_slice(),
-            [LValue::Field { table, .. }]
-                if matches!(peel_parens(table), Expr::Name(root, _) if root == name)
-        ),
+    }
+    RecordProbe::Skip
+}
+
+fn probe_record_stmt(name: &str, stmt: &Stmt) -> RecordProbe {
+    match stmt {
+        Stmt::FuncDecl { path, method, .. } => func_decl_probe(name, path, method.is_some()),
+        Stmt::Assign { targets, .. } => field_assign_probe(name, targets),
+        Stmt::Do { body } => probe_record_block(name, &body.stmts),
+        other if skippable_stmt(name, other) => RecordProbe::Skip,
+        _ => RecordProbe::Other,
+    }
+}
+
+fn func_decl_probe(name: &str, path: &[String], has_method: bool) -> RecordProbe {
+    match (path, has_method) {
+        ([root], true) | ([root, _], false) if root == name => RecordProbe::Record,
+        _ => RecordProbe::Other,
+    }
+}
+
+fn field_assign_probe(name: &str, targets: &[LValue]) -> RecordProbe {
+    match targets {
+        [LValue::Field { table, .. }]
+            if matches!(peel_parens(table), Expr::Name(root, _) if root == name) =>
+        {
+            RecordProbe::Record
+        }
+        _ => RecordProbe::Other,
+    }
+}
+
+fn skippable_stmt(name: &str, stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::LocalFunc { name: fn_name, .. } => fn_name != name,
+        Stmt::Local { names, values, .. } => local_skippable(name, names, values),
+        Stmt::Call(call) => is_setmetatable_on(call, name),
         _ => false,
+    }
+}
+
+fn local_skippable(name: &str, names: &[(String, LocalAttr)], values: &[Expr]) -> bool {
+    !names.iter().any(|(n, _)| n == name) && !values.iter().any(|v| expr_mentions(v, name))
+}
+
+fn is_setmetatable_on(call: &CallExpr, name: &str) -> bool {
+    call.method.is_none()
+        && matches!(peel_parens(&call.callee), Expr::Name(callee, _) if callee == "setmetatable")
+        && matches!(call.args.first().map(peel_parens), Some(Expr::Name(arg, _)) if arg == name)
+        && !call.args[1..].iter().any(|arg| expr_mentions(arg, name))
+}
+
+fn expr_mentions(expr: &Expr, name: &str) -> bool {
+    match expr {
+        Expr::Nil(_)
+        | Expr::Bool(..)
+        | Expr::Int(..)
+        | Expr::Float(..)
+        | Expr::Str(..)
+        | Expr::Vararg(_) => false,
+        Expr::Name(ident, _) => ident == name,
+        Expr::Paren(inner, _) | Expr::Unary { expr: inner, .. } => expr_mentions(inner, name),
+        Expr::Binary { left, right, .. } => expr_mentions(left, name) || expr_mentions(right, name),
+        other => compound_mentions(other, name),
+    }
+}
+
+fn compound_mentions(expr: &Expr, name: &str) -> bool {
+    match expr {
+        Expr::Field { table, .. } => expr_mentions(table, name),
+        Expr::Index { table, key, .. } => expr_mentions(table, name) || expr_mentions(key, name),
+        Expr::Table { fields, .. } => fields.iter().any(|f| table_field_mentions(f, name)),
+        Expr::Call(call) => {
+            expr_mentions(&call.callee, name) || call.args.iter().any(|a| expr_mentions(a, name))
+        }
+        _ => true,
+    }
+}
+
+fn table_field_mentions(field: &TableField, name: &str) -> bool {
+    match field {
+        TableField::Positional(v) | TableField::Named(_, v) => expr_mentions(v, name),
+        TableField::Indexed(k, v) => expr_mentions(k, name) || expr_mentions(v, name),
     }
 }
 
@@ -295,7 +385,7 @@ mod tests {
         let Stmt::Local { names, values, .. } = &block.stmts[0] else {
             unreachable!()
         };
-        initial_storage(names, values, block.stmts.get(1))
+        initial_storage(names, values, &block.stmts[1..])
     }
 
     fn extent(source: &str) -> Option<u32> {
@@ -307,8 +397,14 @@ mod tests {
 
     #[test]
     fn a_named_first_write_selects_record_storage_for_its_own_receiver() {
-        for write in ["function t:m() end", "function t.m() end", "t.x = 1"] {
-            assert_eq!(storage(&format!("local t = {{}} {write}")), Some(InitialStorage::Record));
+        for write in [
+            "function t:m() end",
+            "function t.m() end",
+            "t.x = 1",
+            "do setmetatable(t, {__index = base}) function t:m() end end",
+            "do local function helper() end local k = 1 function t:m() end end",
+        ] {
+            assert_eq!(storage(&format!("local t = {{}} {write}")), Some(InitialStorage::Record), "{write}");
         }
         for other in [
             "function t() end",
@@ -319,6 +415,10 @@ mod tests {
             "t[1] = 3",
             "t[key] = 3",
             "observe(t) t.x = 1",
+            "do t[1] = 1 end",
+            "do local t = {} t.x = 1 end",
+            "do local alias = t t.x = 1 end",
+            "do setmetatable(t, {__index = t}) function t:m() end end",
         ] {
             assert_eq!(storage(&format!("local t = {{}} {other}")), None, "{other}");
         }

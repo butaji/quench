@@ -144,6 +144,7 @@ pub(crate) mod growth;
 pub mod layouts;
 mod maintenance;
 mod reset;
+mod host_texts;
 mod sparse;
 mod sweep;
 mod trace_walk;
