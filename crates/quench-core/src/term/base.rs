@@ -136,8 +136,10 @@ impl Base {
 
     /// The `i`th word of the mapping, at byte offset `at`.
     fn word(&self, at: usize) -> u32 {
-        let bytes: [u8; WORD] = self.map.bytes()[at..at + WORD].try_into().expect("a word");
-        u32::from_le_bytes(bytes)
+        debug_assert!(at + WORD <= self.map.len, "a word of the image");
+        // SAFETY: `image::load` checked that every record, item and name the layout places lies in
+        // the mapping, and the image is read only on a little-endian host (see the module docs).
+        u32::from_le(unsafe { self.map.ptr.add(at).cast::<u32>().read_unaligned() })
     }
 
     fn payload(&self, at: usize) -> u64 {
