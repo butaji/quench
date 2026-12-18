@@ -42,9 +42,11 @@ fn read_operands<T: Copy>(kind: u8, dst: T, a: T, b: T, mem: T) -> (T, T, T) {
     match kind {
         _ if is_copy(kind) => (dst, a, mem),
         _ if is_compare(kind) => (mem, a, b),
-        JUMP | JUMP_POLL | JUMP_WATCH | POLL | POLL_COUNT | TAG_INIT => (mem, mem, mem),
+        JUMP | JUMP_POLL | JUMP_WATCH | POLL | POLL_COUNT | TAG_INIT | COUNTED_PREP => (mem, mem, mem),
         COUNTED_STEP => (dst, mem, mem),
-        GUARD | UNBOX | UNBOX_INT | NOT | NOT_NF | NEG | CLZ32 | MATH_FIRST..=MATH_LAST => (dst, a, mem),
+        GUARD | UNBOX | UNBOX_INT | NOT | NOT_NF | NEG | EXACT_NEG | CLZ32 | MATH_FIRST..=MATH_LAST => {
+            (dst, a, mem)
+        }
         JUMP_TRUE | JUMP_FALSE | JUMP_TRUE_NF | JUMP_FALSE_NF | SPILL => (mem, a, mem),
         BIT_TEST => (mem, a, b),
         NULLISH_EQ..=BOOL_FALSE => (mem, a, mem),
@@ -60,9 +62,13 @@ pub(crate) fn double_row(kind: u8, [d, a, b]: [u8; 3]) -> bool {
 /// Whether the row speculates: double rows never do (a bitwise row reading a pinned double
 /// still speculates its int32 side), a copy or control row always does.
 fn speculates(kind: u8, places: [u8; 3], spec: bool) -> bool {
-    if double_row(kind, places) {
+    if double_row(kind, places)
+        || kind == EXACT_DIV
+        || (matches!(kind, EXACT_ADD..=EXACT_MUL | EXACT_NEG)
+            && any_double(places[0], places[1], places[2]))
+    {
         false
-    } else if is_copy(kind) || (kind >= JUMP && !matches!(kind, EXACT_ADD..=EXACT_MUL)) {
+    } else if is_copy(kind) || (kind >= JUMP && !matches!(kind, EXACT_ADD..=EXACT_NEG)) {
         true
     } else {
         spec
@@ -246,6 +252,7 @@ fn int_products(places: &Places, rows: &mut Rows, copy: &[u8]) {
             &[true, false],
         );
     }
+    product(rows, &[EXACT_ADD, EXACT_SUB, EXACT_MUL, EXACT_DIV], &[MEM], &places.src, &[false]);
 }
 
 /// The double rows of [`products`]: arithmetic, compare, copy, `MIN` and `MAX`.
@@ -282,7 +289,7 @@ fn exact_arithmetic(places: &Places, rows: &mut Rows) {
 /// Jumps, entry tagging, guards and spills (of a pinned double to a canonical word, of a pinned
 /// int32 back to a tagged int word).
 fn control(places: &Places, rows: &mut Rows) {
-    for kind in [JUMP, JUMP_POLL, JUMP_WATCH, POLL, POLL_COUNT, TAG_INIT] {
+    for kind in [JUMP, JUMP_POLL, JUMP_WATCH, POLL, POLL_COUNT, TAG_INIT, COUNTED_PREP] {
         rows.insert(canonical((kind, MEM, MEM, MEM, true)));
     }
     for &dst in &places.dst {
@@ -321,6 +328,8 @@ fn truthiness(places: &Places, rows: &mut Rows) {
     );
     // `Math.clz32` writes an int32 (0..=32) to an int destination, from an int32 or a Number.
     product(rows, &[CLZ32], &places.ints_dst, &places.src, &[true]);
+    product(rows, &[EXACT_NEG], &places.ints_dst, &places.ints_src, &[true]);
+    product(rows, &[EXACT_NEG], &[MEM], &places.src, &[false]);
 }
 
 /// Bitwise tests read either Number place. Identity tests read a truthiness operand.

@@ -375,7 +375,7 @@ pub fn retire_field_cache(site: u32) {
 }
 
 /// The one owner of `space::INTEGRITY`: an edge that breaks an element record's fact (an integrity bit, an element
-/// fact, a collection) does not name the record, so every enrolled store row retires together.
+/// fact, a shape compaction) does not name the record, so every enrolled store row retires together.
 const ANY_ORDINARY_ELEMENTS: u32 = 0;
 
 /// The stamp the ordinary-elements fact an element store row rests on: an edge that breaks the fact retires it

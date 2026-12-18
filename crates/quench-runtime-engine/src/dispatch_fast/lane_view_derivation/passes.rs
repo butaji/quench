@@ -141,11 +141,17 @@ impl<'a, 'live> Lane<'a, 'live> {
         self.spec.environment_window = if self.facts.wasm {
             None
         } else {
-            specialize_environment_window(
+            let window = specialize_environment_window(
                 self.facts.function,
                 &self.facts.decoded,
                 &mut self.scanned.records,
-            )
+            );
+            specialize_proved_arrays(
+                &self.facts.decoded,
+                &mut self.scanned.records,
+                self.facts.typed,
+            );
+            window
         };
         self.spec.loops = self.loop_sites(function_id, sites, tiers, specializations);
     }
@@ -190,7 +196,6 @@ impl<'a, 'live> Lane<'a, 'live> {
                 self.facts.function.undefined_register,
                 self.facts.admits_returns,
             );
-            specialize_proved_arrays(&self.facts.decoded, &mut self.scanned.records, self.facts.typed);
         }
     }
 
@@ -403,6 +408,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             entries: self.spec.entries,
             environment_window: self.spec.environment_window,
             returns_from_entry: self.spec.returns_from_entry,
+            has_calls: facts.has_calls,
             loops: self.spec.loops,
             vector_regions: self.spec.vector_regions,
         }

@@ -166,3 +166,68 @@ class FirstTouchTests(unittest.TestCase):
         groups = RSS["footprint_groups"](traces)
         self.assertEqual(sum(result.values()), sum(n for (mode, unit, _), n in groups.items()
                                                     if mode == "r-xp" and unit == 1))
+
+
+
+@unittest.skipUnless(PAGE == 4096, "window fixtures assume 4 KiB pages")
+class WindowGroupTests(unittest.TestCase):
+    def test_window_groups_deduplicates_pages_across_phases(self):
+        image = {"r-xp": set(range(16))}
+        traces = {
+            "start": {("r-xp", 1): 1, ("r-xp", 2): 1},
+            "boot": {("r-xp", 2): 1, ("r-xp", 4): 1},
+        }
+        self.assertEqual(RSS["window_groups"](image, traces), {
+            ("r-xp", PAGE, "start+boot"): 16,
+        })
+
+    def test_window_groups_respects_alignment_and_image_gaps(self):
+        window_pages = 65536 // PAGE
+        image = {"r-xp": set(range(window_pages - 2, window_pages + 2))}
+        traces = {"start": {("r-xp", window_pages - 1): 1,
+                             ("r-xp", window_pages): 1}}
+        self.assertEqual(RSS["window_groups"](image, traces), {
+            ("r-xp", PAGE, "start"): 4,
+        })
+        image = {"r-xp": {1, 2, 4, 5}}
+        traces = {"start": {("r-xp", 1): 1, ("r-xp", 4): 0}}
+        self.assertEqual(RSS["window_groups"](image, traces), {
+            ("r-xp", PAGE, "start"): 2,
+        })
+
+    def test_window_groups_never_mix_permissions(self):
+        image = {"r-xp": {0, 1}, "r--p": {2, 3}}
+        traces = {"start": {("r-xp", 0): 1}}
+        self.assertEqual(RSS["window_groups"](image, traces), {
+            ("r-xp", PAGE, "start"): 2,
+        })
+
+    def test_window_groups_unions_phase_lifetime_per_image_page(self):
+        image = {"r-xp": set(range(8))}
+        traces = {
+            "start": {("r-xp", 0): 1, ("r-xp", 1): 1},
+            "boot": {("r-xp", 2): 1},
+            "run": {("r-xp", 1): 1, ("r-xp", 3): 1},
+        }
+        self.assertEqual(RSS["window_groups"](image, traces), {
+            ("r-xp", PAGE, "start+boot+run"): 8,
+        })
+
+    def test_window_groups_models_v618_vma_clamp_and_overlap_union(self):
+        image = {"r-xp": set(range(3, 33))}
+        traces = {
+            "start": {("r-xp", 5): 1},
+            "run": {("r-xp", 16): 1},
+        }
+        self.assertEqual(RSS["window_groups"](image, traces), {
+            ("r-xp", PAGE, "start"): 13,
+            ("r-xp", PAGE, "start+run"): 3,
+            ("r-xp", PAGE, "run"): 13,
+        })
+
+    def test_window_groups_clip_at_512_page_pte_boundary(self):
+        image = {"r-xp": set(range(500, 520))}
+        traces = {"start": {("r-xp", 510): 1}}
+        self.assertEqual(RSS["window_groups"](image, traces), {
+            ("r-xp", PAGE, "start"): 12,
+        })

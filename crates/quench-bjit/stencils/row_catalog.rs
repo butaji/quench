@@ -150,6 +150,9 @@ macro_rules! catalog {
     /// `POLL` that also counts the edge in the loop entry record, as `JUMP_POLL` does: the guard a loop region's
     /// conditional branch back passes first.
     POLL_COUNT twin: kernel(empty),
+    /// A counted loop's preparation over its window (`counted_loop::integer_prepare`): computes count and mode,
+    /// skipping the loop where no iteration runs.
+    COUNTED_PREP twin: none("counted loop preparation; its loop body's rows measure it"),
     /// A counted loop's step over its window (`counted_loop::integer_advance`): back to the head while the count
     /// runs, on past the loop at its end.
     COUNTED_STEP twin: none("counted loop step; its loop body's rows measure it"),
@@ -214,6 +217,10 @@ macro_rules! catalog {
     EXACT_MUL twin: kernel(int_mul),
     /// The floored remainder (`ArithmeticMode::Exact` `%`, Lua's): the staged remainder in the exact mode.
     FLOOR_REM twin: kernel(int_mod),
+    /// Exact float division (`BINARY_OP_FLOAT_DIV`, Lua's `/`): always produces a tagged float preserving float subtype.
+    EXACT_DIV twin: kernel(dbl_div),
+    /// Exact negation (`UNARY_OP_EXACT_NEG`, Lua's unary `-`): preserves integer type on `-0` and overflows `i32::MIN`.
+    EXACT_NEG twin: kernel(neg_op),
     }
         }
     };

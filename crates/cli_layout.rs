@@ -42,9 +42,11 @@ impl BinaryInputs {
 pub fn link<const EXAMPLES: bool>(binary: &str, mut inputs: BinaryInputs) -> LinkLayout {
     println!("cargo::rerun-if-changed=../cli_layout.rs");
     println!("cargo::rustc-check-cfg=cfg(quench_static_unwinder)");
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
+    println!("cargo::rustc-check-cfg=cfg(quench_static_process)");
+    if link_layout::static_runtime() || link_static_process(binary) {
+        println!("cargo::rustc-cfg=quench_static_process");
+    } else if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
         && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
-        && !link_layout::static_runtime()
     {
         link_static_unwinder();
     }
@@ -57,9 +59,7 @@ pub fn link<const EXAMPLES: bool>(binary: &str, mut inputs: BinaryInputs) -> Lin
     if let Some(driver) = layout.driver() {
         inputs.track(driver);
         inputs.track("../../tools/lib/layout-symbols.sh");
-        if !link_layout::static_runtime()
-            && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
-        {
+        if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
             let projector = env::current_exe().expect("locate the Cargo host build script");
             println!("cargo::rustc-env=QUENCH_LAYOUT_PROJECTOR={}", projector.display());
             println!("cargo::rustc-link-arg-bin={binary}={DATA_ORDER_FLAG}");
@@ -70,6 +70,34 @@ pub fn link<const EXAMPLES: bool>(binary: &str, mut inputs: BinaryInputs) -> Lin
     }
     inputs.emit();
     layout
+}
+
+/// The driver's marker: link `binary` as a static process (`tools/ordered-ld/cc`).
+const STATIC_PROCESS_FLAG: &str = "-Wl,--quench-static-process";
+
+/// Links the command-line `binary` as a static, non-PIE process on x86-64 GNU/Linux, where the
+/// ordering driver is the linker: no program interpreter runs and no shared library is mapped
+/// (JS hello, 2026-12-18: 3.78 -> 3.35 MB peak, about 0.8 ms less). Its objects are the ones a
+/// dynamic link takes, so the other crates' builds are unchanged; native addons bind to this
+/// one C library through the CLI's own addon loader. A target that already links the C runtime
+/// statically (`crt-static`) takes the same layout from `link_layout`.
+fn link_static_process(binary: &str) -> bool {
+    if !static_process_target() {
+        return false;
+    }
+    println!("cargo::rustc-link-arg-bin={binary}={STATIC_PROCESS_FLAG}");
+    for flag in link_layout::static_start_flags() {
+        println!("cargo::rustc-link-arg-bin={binary}={flag}");
+    }
+    true
+}
+
+/// Whether the target links its CLI binaries as static processes (`link_static_process`): x86-64
+/// GNU/Linux. The C library table of such a binary is generated with the static link.
+pub fn static_process_target() -> bool {
+    env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
+        && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
+        && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
 }
 
 /// The C compiler's static unwinder, which `-static-libgcc` links.

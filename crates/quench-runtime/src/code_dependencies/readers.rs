@@ -16,7 +16,7 @@ use quench_rows::cost::DependencyClass;
 use quench_rows::{Dep, Dependencies, Space, Stamp};
 use crate::trace::Trace;
 use crate::vm::cost_facts;
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::{Rc, Weak};
 
 /// A reader: a code, by its allocation's address, and an owner it read. One entry per pair. The entry's `Weak` keeps the
@@ -33,6 +33,16 @@ type Code = Weak<dyn DependentCode>;
 thread_local! {
     /// This thread's one reader table (every owner space of `code_dependencies::space`).
     static READERS: OnceCell<RefCell<CodeReaders>> = const { OnceCell::new() };
+    /// Bitmask of dependency spaces with at least one enrolled frame in `READERS`.
+    static ACTIVE_SPACES: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Whether any frame is currently enrolled on `space` on this thread.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn space_active(space: Space) -> bool {
+    ACTIVE_SPACES
+        .try_with(|bits| bits.get() & Dependencies::space_bit(space) != 0)
+        .unwrap_or(false)
 }
 
 #[derive(Default)]
@@ -102,7 +112,9 @@ impl CodeReaders {
     /// `take` of every owner of `space`.
     pub(crate) fn take_all(&mut self, space: Space) -> Vec<Rc<dyn DependentCode>> {
         let rested: Vec<Dep> = self.registry.rested_in(space).collect();
-        self.take_deps(rested)
+        let codes = self.take_deps(rested);
+        self.registry.clear_space_active(space);
+        codes
     }
 
     /// Changes each of `dependencies` in turn, and takes the live code its changes retire.
@@ -140,13 +152,19 @@ impl Drop for CodeReaders {
     fn drop(&mut self) {
         let rested: Vec<Dep> = self.registry.rested().collect();
         retire_codes(self.take_deps(rested));
+        let _ = ACTIVE_SPACES.try_with(|bits| bits.set(0));
     }
 }
 
 /// Runs `work` on this thread's reader table. Retiring code is never done inside `work`: it drops code, which may
 /// reach the table again.
 pub(crate) fn readers<R>(work: impl FnOnce(&mut CodeReaders) -> R) -> R {
-    READERS.with(|slot| work(&mut slot.get_or_init(RefCell::default).borrow_mut()))
+    READERS.with(|slot| {
+        let mut table = slot.get_or_init(RefCell::default).borrow_mut();
+        let result = work(&mut table);
+        ACTIVE_SPACES.with(|bits| bits.set(table.registry.active_spaces()));
+        result
+    })
 }
 
 /// Runs `work` on this thread's one registry (`quench_rows::Dependencies`): the registry the reader table and the
@@ -202,6 +220,14 @@ pub(crate) fn subscribe(space: Space, owner: u32, code: &Rc<dyn DependentCode>) 
 /// A change of `owner` of `space` on this thread: retires its readers, whether any were.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn retire(space: Space, owner: u32) -> bool {
+    if !space_active(space) {
+        return false;
+    }
+    retire_active(space, owner)
+}
+
+#[inline(never)]
+fn retire_active(space: Space, owner: u32) -> bool {
     let Some(codes) = existing(|table| table.borrow_mut().retire(space, owner)) else {
         return false;
     };
@@ -231,7 +257,13 @@ fn class_of(space: Space) -> DependencyClass {
 /// Retires every reader of `space` on this thread: a holder that dies or resets calls this for its own space. Once
 /// the thread's table is gone (thread exit), it has retired every reader already.
 pub(crate) fn reset(space: Space) {
-    let codes = existing(|table| table.borrow_mut().take_all(space)).unwrap_or_default();
+    let codes = existing(|table| {
+        let mut table = table.borrow_mut();
+        let codes = table.take_all(space);
+        ACTIVE_SPACES.with(|bits| bits.set(table.registry.active_spaces()));
+        codes
+    })
+    .unwrap_or_default();
     retire_codes(codes);
 }
 

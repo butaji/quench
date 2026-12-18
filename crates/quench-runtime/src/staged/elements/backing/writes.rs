@@ -7,11 +7,9 @@ use super::super::{element_run, extras_run};
 use crate::staged::{ArenaStage};
 
 /// The header of the direct object `base`'s indexed store where a present element may be replaced
-/// in place, as `Vm::try_replace_dense_element` requires of an object: the element run its extras
-/// name, owned by it alone (`unshared_header`). The object's integrity, exotic and element facts
-/// are not read here: a row that writes through this header is installed under the proof of
-/// `Heap::holds_ordinary_elements`, which every edge that breaks those facts retires. Any other
-/// value or object leaves at `miss`.
+/// in place (`object_fillable_header`): owned alone, extensible, and holding no element facts
+/// beside the shape or rare extras (indexed descriptors, sparse elements, an arguments map). Any
+/// other value or object leaves at `miss`.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn object_writable_header<S: ArenaStage>(
     stage: &mut S,
@@ -19,10 +17,7 @@ pub(crate) fn object_writable_header<S: ArenaStage>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     let (_, record) = crate::staged::object::direct_object_record(stage, base, miss)?;
-    let extras = extras_of_record(stage, record, miss)?;
-    let run = extras_run(stage, extras);
-    let header = element_run(stage, run);
-    unshared_header(stage, header, miss)
+    object_fillable_header(stage, record, miss)
 }
 
 /// The header of the object record `record`'s indexed store where an element may be added in

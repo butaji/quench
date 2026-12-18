@@ -248,6 +248,7 @@ pub(crate) fn concrete_unary(value: NumberWord, operation: NumberUnary) -> Optio
         source: Operand::register(0),
         operation,
         domain: Domain::Float64,
+        mode: ArithmeticMode::Canonical,
     }));
     match step(&mut stage, &mut frame, operation) {
         Step::Value(_) => Some(frame.values[2]),
