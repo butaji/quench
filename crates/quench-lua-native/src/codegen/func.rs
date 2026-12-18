@@ -1,46 +1,34 @@
-//! Function prologue/epilogue, shadow GC root frame, local/upval/global access, and uniform wrapper emission.
+//! Function prologue/epilogue, local/upval/global access, and uniform wrapper emission.
 
 use cranelift_codegen::ir::types::{F64, I64, I8};
 use cranelift_codegen::ir::{self, AbiParam, Block, InstBuilder, MemFlagsData, UserFuncName};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_module::Module;
 
-use crate::abi::{CLOSURE_ENV_OFF, PAYLOAD_MASK, PTR_ALIGN, UPVAL_VAL_OFF, VAL_NIL};
+use crate::abi::{CLOSURE_ENV_OFF, INT_NIL_SENTINEL, PAYLOAD_MASK, PTR_ALIGN, UPVAL_VAL_OFF, VAL_NIL};
 use crate::hir::{CaptureKind, GlobalId, LocalId, ProgramHir, UpvalId};
 use crate::types::{ProgramFacts, ValType};
 
-use super::budget::{block_has_calls, block_temp_roots, collect_non_alloc_locals};
+use super::budget::block_has_calls;
 pub(super) use super::repr::{
     convert_repr, is_tag_arr_or_unboxed, make_arr_base, repr_for_ty, tag_of_ir, to_bool, to_val,
     val_to_f64, ExprVal, Repr,
 };
 use super::{emit, uniform_lua_sig, CodegenCtx};
 
-const MIN_TEMP_ROOTS: usize = 4;
-const MAX_TEMP_ROOTS: usize = 256;
-pub(super) const TEMP_ROOT_HEADROOM: usize = 2;
-
 #[derive(Clone, Copy)]
 pub(super) enum VarSlot {
     Unboxed(Variable, ValType),
-    Rooted(usize, ValType),
-    Boxed(usize),
+    Boxed(Variable),
 }
 
 pub(super) struct FuncState {
     pub(super) env_param: ir::Value,
-    pub(super) env_root_slot: Option<usize>,
-    pub(super) root_base: Option<ir::Value>,
-    pub(super) root_rsp_addr: Option<ir::Value>,
     pub(super) slots: Vec<VarSlot>,
     pub(super) loop_exits: Vec<Block>,
     pub(super) hoisted_arrs: Vec<(LocalId, u16, Variable, LocalId, i64)>,
     pub(super) hoisted_arr_ptrs: Vec<(LocalId, u16, Variable, Variable)>,
     pub(super) has_calls: bool,
-    pub(super) temp_cursor: usize,
-    pub(super) temp_base: usize,
-    pub(super) temp_cap: usize,
-    pub(super) suppress_temp_roots: bool,
     pub(super) proven_non_nil: Vec<LocalId>,
 }
 
@@ -79,7 +67,7 @@ pub(super) fn clif_ty_for_repr(repr: Repr) -> ir::Type {
     match repr {
         Repr::F64 => F64,
         Repr::Bool => I8,
-        Repr::I64 | Repr::Val => I64,
+        Repr::I64 | Repr::IntOrNil | Repr::Val => I64,
     }
 }
 
@@ -135,6 +123,7 @@ fn default_val_for_repr(b: &mut FunctionBuilder<'_>, repr: Repr) -> ir::Value {
         Repr::F64 => emit(b).f64const(0.0),
         Repr::Bool => emit(b).iconst(I8, 0),
         Repr::I64 => emit(b).iconst(I64, 0),
+        Repr::IntOrNil => emit(b).iconst(I64, INT_NIL_SENTINEL),
         Repr::Val => emit(b).iconst(I64, VAL_NIL as i64),
     }
 }
@@ -146,31 +135,8 @@ fn init_func_state(
     entry: Block,
 ) -> FuncState {
     let f = &ctx.prog.funcs[fidx];
-    let may_alloc = ctx.facts.func_may_alloc[fidx];
-    let (slots, num_rooted) = allocate_var_slots(ctx, b, fidx, may_alloc);
+    let slots = allocate_var_slots(ctx, b, fidx);
     let has_calls = block_has_calls(&f.body);
-    let need_env_root = may_alloc
-        && !f.upvals.is_empty()
-        && (has_calls || f.local_captures.iter().any(|c| *c == CaptureKind::MutableBox));
-    let env_root_slot = need_env_root.then_some(num_rooted);
-    let total_rooted = num_rooted + usize::from(need_env_root);
-    let max_needed = if may_alloc { block_temp_roots(&f.body) } else { 0 };
-    let temp_cap = if max_needed > 0 {
-        (max_needed + TEMP_ROOT_HEADROOM).clamp(MIN_TEMP_ROOTS, MAX_TEMP_ROOTS)
-    } else {
-        0
-    };
-    let mut is_param_slot = vec![false; total_rooted];
-    for lid in &f.params {
-        match slots[lid.0 as usize] {
-            VarSlot::Rooted(idx, _) | VarSlot::Boxed(idx) => is_param_slot[idx] = true,
-            VarSlot::Unboxed(..) => {}
-        }
-    }
-    if let Some(idx) = env_root_slot {
-        is_param_slot[idx] = true;
-    }
-    let (root_base, root_rsp_addr) = emit_root_prologue(ctx, b, total_rooted, temp_cap > 0, &is_param_slot);
     let env_param = if direct_has_env(ctx.prog, fidx) {
         b.block_params(entry)[0]
     } else {
@@ -178,23 +144,13 @@ fn init_func_state(
     };
     let mut fs = FuncState {
         env_param,
-        env_root_slot,
-        root_base,
-        root_rsp_addr,
         slots,
         loop_exits: Vec::new(),
         hoisted_arrs: Vec::new(),
         hoisted_arr_ptrs: Vec::new(),
         has_calls,
-        temp_cursor: 0,
-        temp_base: total_rooted,
-        temp_cap,
-        suppress_temp_roots: false,
         proven_non_nil: Vec::new(),
     };
-    if let Some(slot) = env_root_slot {
-        store_root_slot(&fs, b, slot, env_param);
-    }
     init_params_and_locals(ctx, &mut fs, b, fidx, entry);
     fs
 }
@@ -214,65 +170,23 @@ fn allocate_var_slots(
     ctx: &CodegenCtx<'_>,
     b: &mut FunctionBuilder<'_>,
     fidx: usize,
-    may_alloc: bool,
-) -> (Vec<VarSlot>, usize) {
+) -> Vec<VarSlot> {
     let f = &ctx.prog.funcs[fidx];
-    let non_alloc = if may_alloc {
-        collect_non_alloc_locals(ctx.prog, ctx.facts, fidx)
-    } else {
-        Vec::new()
-    };
     let mut slots = Vec::with_capacity(f.num_locals);
-    let mut num_rooted = 0;
     for lid in 0..f.num_locals {
         let ty = ctx.facts.local_types[fidx][lid];
-        let cap = f.local_captures[lid];
-        if cap == CaptureKind::MutableBox {
-            slots.push(VarSlot::Boxed(num_rooted));
-            num_rooted += 1;
-        } else if !may_alloc || (cap == CaptureKind::None && (is_unboxed_scalar(ty) || non_alloc[lid])) {
-            slots.push(VarSlot::Unboxed(b.declare_var(clif_ty_for(ty)), ty));
+        if f.local_captures[lid] == CaptureKind::MutableBox {
+            slots.push(VarSlot::Boxed(b.declare_var(I64)));
         } else {
-            slots.push(VarSlot::Rooted(num_rooted, ty));
-            num_rooted += 1;
+            slots.push(VarSlot::Unboxed(b.declare_var(clif_ty_for(ty)), ty));
         }
     }
-    (slots, num_rooted)
-}
-
-fn is_unboxed_scalar(ty: ValType) -> bool {
-    matches!(ty, ValType::Int | ValType::IntOrNil | ValType::Float | ValType::Bool | ValType::Nil)
+    slots
 }
 
 #[inline]
 fn clif_ty_for(ty: ValType) -> ir::Type {
     clif_ty_for_repr(repr_for_ty(ty))
-}
-
-fn emit_root_prologue(
-    ctx: &mut CodegenCtx<'_>,
-    b: &mut FunctionBuilder<'_>,
-    total_rooted: usize,
-    has_temp_roots: bool,
-    is_param_slot: &[bool],
-) -> (Option<ir::Value>, Option<ir::Value>) {
-    if total_rooted == 0 && !has_temp_roots {
-        return (None, None);
-    }
-    let gv = ctx.module.declare_data_in_func(ctx.rt.root_stack_ptr, b.func);
-    let ptr_addr = emit(b).symbol_value(I64, gv);
-    let base = emit(b).load(I64, MemFlagsData::trusted(), ptr_addr, 0);
-    let nil = emit(b).iconst(I64, VAL_NIL as i64);
-    for (i, &is_param) in is_param_slot.iter().enumerate().take(total_rooted) {
-        if !is_param {
-            emit(b).store(MemFlagsData::trusted(), nil, base, (i * PTR_ALIGN) as i32);
-        }
-    }
-    if total_rooted > 0 {
-        let next = emit(b).iadd_imm_s(base, (total_rooted * PTR_ALIGN) as i64);
-        emit(b).store(MemFlagsData::trusted(), next, ptr_addr, 0);
-    }
-    (Some(base), Some(ptr_addr))
 }
 
 fn init_params_and_locals(
@@ -292,18 +206,12 @@ fn init_params_and_locals(
                 let raw = convert_repr(b, ExprVal { val: pval, repr: p_repr, ty }, repr_for_ty(ty));
                 b.def_var(var, raw);
             }
-            VarSlot::Rooted(idx, _) | VarSlot::Boxed(idx) => {
+            VarSlot::Boxed(var) => {
                 let ty = ctx.facts.local_types[fidx][lid.0 as usize];
                 let boxed = to_val(b, ExprVal { val: pval, repr: p_repr, ty });
-                store_root_slot(fs, b, idx, boxed);
+                let box_v = call_rt_upval_new(ctx, b, boxed);
+                b.def_var(var, box_v);
             }
-        }
-    }
-    for lid in &params {
-        if let VarSlot::Boxed(idx) = fs.slots[lid.0 as usize] {
-            let rooted = load_root_slot(fs, b, idx);
-            let box_v = call_rt_upval_new(ctx, b, rooted);
-            store_root_slot(fs, b, idx, box_v);
         }
     }
     init_non_param_locals(ctx, fs, b, fidx, &params);
@@ -320,13 +228,16 @@ fn init_non_param_locals(
         if params.iter().any(|p| p.0 as usize == idx) {
             continue;
         }
-        if let VarSlot::Boxed(slot_idx) = fs.slots[idx] {
-            let nil = emit(b).iconst(I64, VAL_NIL as i64);
-            let box_v = call_rt_upval_new(ctx, b, nil);
-            store_root_slot(fs, b, slot_idx, box_v);
-        } else if let VarSlot::Unboxed(var, ty) = fs.slots[idx] {
-            let zero = default_val_for_repr(b, repr_for_ty(ty));
-            b.def_var(var, zero);
+        match fs.slots[idx] {
+            VarSlot::Boxed(var) => {
+                let nil = emit(b).iconst(I64, VAL_NIL as i64);
+                let box_v = call_rt_upval_new(ctx, b, nil);
+                b.def_var(var, box_v);
+            }
+            VarSlot::Unboxed(var, ty) => {
+                let zero = default_val_for_repr(b, repr_for_ty(ty));
+                b.def_var(var, zero);
+            }
         }
     }
 }
@@ -348,59 +259,11 @@ pub(super) fn store_extra_ret_count(ctx: &mut CodegenCtx<'_>, b: &mut FunctionBu
     emit(b).store(MemFlagsData::trusted(), val, addr, 0);
 }
 
-#[inline]
-pub(super) fn store_root_slot(fs: &FuncState, b: &mut FunctionBuilder<'_>, slot: usize, val: ir::Value) {
-    if let Some(base) = fs.root_base {
-        emit(b).store(MemFlagsData::trusted(), val, base, (slot * PTR_ALIGN) as i32);
-    }
-}
-
-#[inline]
-pub(super) fn load_root_slot(fs: &FuncState, b: &mut FunctionBuilder<'_>, slot: usize) -> ir::Value {
-    let base = fs.root_base.expect("rooted slot requires root_base");
-    emit(b).load(I64, MemFlagsData::trusted(), base, (slot * PTR_ALIGN) as i32)
-}
-
-pub(super) fn push_temp_root(fs: &mut FuncState, b: &mut FunctionBuilder<'_>, val: ir::Value) -> Option<usize> {
-    if fs.suppress_temp_roots || fs.temp_cursor >= fs.temp_cap {
-        return None;
-    }
-    let (Some(base), Some(addr)) = (fs.root_base, fs.root_rsp_addr) else {
-        return None;
-    };
-    let slot = fs.temp_base + fs.temp_cursor;
-    fs.temp_cursor += 1;
-    emit(b).store(MemFlagsData::trusted(), val, base, (slot * PTR_ALIGN) as i32);
-    let next = emit(b).iadd_imm_s(base, ((slot + 1) * PTR_ALIGN) as i64);
-    emit(b).store(MemFlagsData::trusted(), next, addr, 0);
-    Some(slot)
-}
-
-pub(super) fn load_temp_root(fs: &FuncState, b: &mut FunctionBuilder<'_>, slot: Option<usize>, fallback: ir::Value) -> ir::Value {
-    match slot {
-        Some(idx) => load_root_slot(fs, b, idx),
-        None => fallback,
-    }
-}
-
-impl FuncState {
-    pub(super) fn restore_temp_roots(&mut self, b: &mut FunctionBuilder<'_>, saved: usize) {
-        if self.temp_cursor != saved {
-            self.temp_cursor = saved;
-            if let (Some(base), Some(addr)) = (self.root_base, self.root_rsp_addr) {
-                let ptr = emit(b).iadd_imm_s(base, ((self.temp_base + saved) * PTR_ALIGN) as i64);
-                emit(b).store(MemFlagsData::trusted(), ptr, addr, 0);
-            }
-        }
-    }
-}
-
 pub(super) fn load_local_val(fs: &FuncState, b: &mut FunctionBuilder<'_>, lid: LocalId) -> ExprVal {
     match fs.slots[lid.0 as usize] {
         VarSlot::Unboxed(var, ty) => ExprVal { val: b.use_var(var), repr: repr_for_ty(ty), ty },
-        VarSlot::Rooted(slot, ty) => ExprVal { val: load_root_slot(fs, b, slot), repr: Repr::Val, ty },
-        VarSlot::Boxed(slot) => {
-            let box_v = load_root_slot(fs, b, slot);
+        VarSlot::Boxed(var) => {
+            let box_v = b.use_var(var);
             let mask = emit(b).iconst(I64, PAYLOAD_MASK as i64);
             let ptr = emit(b).band(box_v, mask);
             let v = emit(b).load(I64, MemFlagsData::trusted(), ptr, UPVAL_VAL_OFF as i32);
@@ -420,13 +283,9 @@ pub(super) fn store_local_val(
             let raw = convert_repr(b, ev, repr_for_ty(ty));
             b.def_var(var, raw);
         }
-        VarSlot::Rooted(slot, _) => {
+        VarSlot::Boxed(var) => {
             let val = to_val(b, ev);
-            store_root_slot(fs, b, slot, val);
-        }
-        VarSlot::Boxed(slot) => {
-            let val = to_val(b, ev);
-            let box_v = load_root_slot(fs, b, slot);
+            let box_v = b.use_var(var);
             let mask = emit(b).iconst(I64, PAYLOAD_MASK as i64);
             let ptr = emit(b).band(box_v, mask);
             emit(b).store(MemFlagsData::trusted(), val, ptr, UPVAL_VAL_OFF as i32);
@@ -435,11 +294,7 @@ pub(super) fn store_local_val(
 }
 
 pub(super) fn load_env_ptr(fs: &FuncState, b: &mut FunctionBuilder<'_>) -> ir::Value {
-    let raw = match fs.env_root_slot {
-        Some(slot) => load_root_slot(fs, b, slot),
-        None => fs.env_param,
-    };
-    make_arr_base(b, raw)
+    make_arr_base(b, fs.env_param)
 }
 
 pub(super) fn load_upval(fs: &FuncState, b: &mut FunctionBuilder<'_>, uid: UpvalId, is_box: bool) -> ir::Value {
@@ -480,10 +335,7 @@ pub(super) fn store_global(ctx: &mut CodegenCtx<'_>, b: &mut FunctionBuilder<'_>
 }
 
 pub(super) fn emit_return(ctx: &CodegenCtx<'_>, fs: &FuncState, b: &mut FunctionBuilder<'_>, val: ir::Value) {
-    let _ = ctx;
-    if let (Some(base), Some(addr)) = (fs.root_base, fs.root_rsp_addr) {
-        emit(b).store(MemFlagsData::trusted(), base, addr, 0);
-    }
+    let _ = (ctx, fs);
     emit(b).return_(&[val]);
 }
 

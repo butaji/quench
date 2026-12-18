@@ -14,11 +14,10 @@ use crate::abi::{
 use crate::hir::*;
 use crate::types::ValType;
 
-use super::call::{emit_method_slow, invoke_rooted_rt_call};
-use super::expr::{emit_expr, load_root_or};
+use super::call::{emit_method_slow, invoke_rt_call};
+use super::expr::emit_expr;
 use super::func::{
-    convert_repr, make_arr_base, push_temp_root, tag_of_ir, to_bool, to_val, val_to_f64,
-    ExprVal, FuncState, Repr,
+    convert_repr, make_arr_base, tag_of_ir, to_bool, to_val, val_to_f64, ExprVal, FuncState, Repr,
 };
 use super::{emit, CodegenCtx};
 
@@ -208,20 +207,15 @@ fn emit_min_max_fast(
     a0: &IrExpr,
     a1: &IrExpr,
 ) -> ExprVal {
-    let saved = fs.temp_cursor;
-    let e0_raw = emit_expr(ctx, fs, b, fidx, a0);
-    let s0 = (e0_raw.repr == Repr::Val).then(|| push_temp_root(fs, b, e0_raw.val)).flatten();
+    let e0 = emit_expr(ctx, fs, b, fidx, a0);
     let e1 = emit_expr(ctx, fs, b, fidx, a1);
-    let e0 = ExprVal { val: load_root_or(fs, b, s0, e0_raw.val), ..e0_raw };
     if e0.repr == Repr::I64 && e1.repr == Repr::I64 {
-        fs.restore_temp_roots(b, saved);
         let cc = if bf == BuiltinFn::MathMin { IntCC::SignedLessThan } else { IntCC::SignedGreaterThan };
         let cmp = emit(b).icmp(cc, e1.val, e0.val);
         let val = emit(b).select(cmp, e1.val, e0.val);
         return ExprVal { val, repr: Repr::I64, ty: ValType::Int };
     }
     if matches!(e0.repr, Repr::F64 | Repr::I64) && matches!(e1.repr, Repr::F64 | Repr::I64) {
-        fs.restore_temp_roots(b, saved);
         let fa = val_to_f64(ctx, b, e0);
         let fb = val_to_f64(ctx, b, e1);
         let cmp = if bf == BuiltinFn::MathMin {
@@ -232,10 +226,8 @@ fn emit_min_max_fast(
         let val = emit(b).select(cmp, fb, fa);
         return ExprVal { val, repr: Repr::F64, ty: ValType::Float };
     }
-    let s1 = (e1.repr == Repr::Val).then(|| push_temp_root(fs, b, e1.val)).flatten();
-    let slots = [(to_val(b, e0), s0), (to_val(b, e1), s1)];
-    let res = call_builtin_slots(ctx, fs, b, bf, &slots);
-    fs.restore_temp_roots(b, saved);
+    let vals = [to_val(b, e0), to_val(b, e1)];
+    let res = call_builtin_vals(ctx, fs, b, bf, &vals);
     ExprVal { val: res, repr: Repr::Val, ty: ValType::Any }
 }
 
@@ -294,12 +286,8 @@ fn emit_bitwise_builtin_fast(
     a0: &IrExpr,
     a1: &IrExpr,
 ) -> ExprVal {
-    let saved = fs.temp_cursor;
-    let e0_raw = emit_expr(ctx, fs, b, fidx, a0);
-    let s0 = (e0_raw.repr == Repr::Val).then(|| push_temp_root(fs, b, e0_raw.val)).flatten();
+    let e0 = emit_expr(ctx, fs, b, fidx, a0);
     let e1 = emit_expr(ctx, fs, b, fidx, a1);
-    let e0 = ExprVal { val: load_root_or(fs, b, s0, e0_raw.val), ..e0_raw };
-    fs.restore_temp_roots(b, saved);
     if e0.repr == Repr::I64 && e1.repr == Repr::I64 {
         let val = match bf {
             BuiltinFn::BitBand => emit(b).band(e0.val, e1.val),
@@ -330,26 +318,24 @@ fn call_builtin_one_val(
     bf: BuiltinFn,
     ev: ExprVal,
 ) -> ExprVal {
-    let saved = fs.temp_cursor;
+    let _ = fs;
     let raw = to_val(b, ev);
-    let slot = push_temp_root(fs, b, raw);
-    let res = call_builtin_slots(ctx, fs, b, bf, &[(raw, slot)]);
-    fs.restore_temp_roots(b, saved);
+    let res = call_builtin_vals(ctx, fs, b, bf, &[raw]);
     ExprVal { val: res, repr: Repr::Val, ty: ValType::Any }
 }
 
-fn call_builtin_slots(
+fn call_builtin_vals(
     ctx: &mut CodegenCtx<'_>,
-    fs: &FuncState,
+    _fs: &FuncState,
     b: &mut FunctionBuilder<'_>,
     bf: BuiltinFn,
-    slots: &[(ir::Value, Option<usize>)],
+    vals: &[ir::Value],
 ) -> ir::Value {
     let gv = ctx.module.declare_data_in_func(ctx.rt.builtin_closures[bf as usize], b.func);
     let addr = emit(b).symbol_value(I64, gv);
     let tag = emit(b).iconst(I64, TAG_FN_BASE as i64);
     let cls = emit(b).bor(addr, tag);
-    invoke_rooted_rt_call(ctx, fs, b, cls, None, slots, false)
+    invoke_rt_call(ctx, b, cls, vals, false)
 }
 
 fn match_str_sub_call<'a>(
@@ -379,19 +365,11 @@ fn try_emit_str_sub_byte(
     call: &IrCall,
 ) -> Option<ExprVal> {
     let (method, recv_e, i_e, j_e) = match_str_sub_call(&ctx.prog.strings, call)?;
-    let saved = fs.temp_cursor;
     let s_ev = emit_expr(ctx, fs, b, fidx, recv_e);
-    let s_raw = to_val(b, s_ev);
-    let s_slot = push_temp_root(fs, b, s_raw);
-    let i_ev_raw = emit_expr(ctx, fs, b, fidx, i_e);
-    let i_slot = (i_ev_raw.repr == Repr::Val).then(|| push_temp_root(fs, b, i_ev_raw.val)).flatten();
-    let j_ev_raw = emit_expr(ctx, fs, b, fidx, j_e);
-    let j_slot = (j_ev_raw.repr == Repr::Val).then(|| push_temp_root(fs, b, j_ev_raw.val)).flatten();
-    let s_cur = load_root_or(fs, b, s_slot, s_raw);
-    let i_cur = ExprVal { val: load_root_or(fs, b, i_slot, i_ev_raw.val), ..i_ev_raw };
-    let j_cur = ExprVal { val: load_root_or(fs, b, j_slot, j_ev_raw.val), ..j_ev_raw };
-    let res = emit_str_sub_guarded(ctx, fs, b, method, (s_cur, s_slot), (i_cur, i_slot), (j_cur, j_slot));
-    fs.restore_temp_roots(b, saved);
+    let s_cur = to_val(b, s_ev);
+    let i_cur = emit_expr(ctx, fs, b, fidx, i_e);
+    let j_cur = emit_expr(ctx, fs, b, fidx, j_e);
+    let res = emit_str_sub_guarded(ctx, b, method, s_cur, i_cur, j_cur);
     let out_ty = if method.is_none() || s_ev.ty == ValType::Str { ValType::Str } else { ValType::Any };
     Some(ExprVal { val: res, repr: Repr::Val, ty: out_ty })
 }
@@ -399,6 +377,7 @@ fn try_emit_str_sub_byte(
 fn check_int_or_val(b: &mut FunctionBuilder<'_>, ev: ExprVal) -> ir::Value {
     match ev.repr {
         Repr::I64 => emit(b).iconst(I8, 1),
+        Repr::IntOrNil => emit(b).icmp_imm_s(IntCC::NotEqual, ev.val, crate::abi::INT_NIL_SENTINEL),
         Repr::Val => {
             let t = tag_of_ir(b, ev.val);
             emit(b).icmp_imm_s(IntCC::Equal, t, TAG_INT as i64)
@@ -409,12 +388,11 @@ fn check_int_or_val(b: &mut FunctionBuilder<'_>, ev: ExprVal) -> ir::Value {
 
 fn emit_str_sub_guarded(
     ctx: &mut CodegenCtx<'_>,
-    fs: &FuncState,
     b: &mut FunctionBuilder<'_>,
     method: Option<StrId>,
-    (s_cur, s_slot): (ir::Value, Option<usize>),
-    (i_ev, i_slot): (ExprVal, Option<usize>),
-    (j_ev, j_slot): (ExprVal, Option<usize>),
+    s_cur: ir::Value,
+    i_ev: ExprVal,
+    j_ev: ExprVal,
 ) -> ir::Value {
     let s_tag = tag_of_ir(b, s_cur);
     let is_str = emit(b).icmp_imm_s(IntCC::Equal, s_tag, TAG_STR as i64);
@@ -430,7 +408,7 @@ fn emit_str_sub_guarded(
     emit_str_sub_fast_load(ctx, b, s_ptr, idx0, fast_blk, merge);
     b.switch_to_block(slow_blk);
     b.seal_block(slow_blk);
-    let slow_v = emit_str_sub_slow(ctx, fs, b, method, (s_cur, s_slot), (i_ev, i_slot), (j_ev, j_slot));
+    let slow_v = emit_str_sub_slow(ctx, b, method, s_cur, i_ev, j_ev);
     emit(b).jump(merge, &[slow_v.into()]);
     b.switch_to_block(merge);
     b.seal_block(merge);
@@ -487,19 +465,22 @@ fn emit_str_sub_fast_load(
 
 fn emit_str_sub_slow(
     ctx: &mut CodegenCtx<'_>,
-    fs: &FuncState,
     b: &mut FunctionBuilder<'_>,
     method: Option<StrId>,
-    (s_cur, s_slot): (ir::Value, Option<usize>),
-    (i_ev, i_slot): (ExprVal, Option<usize>),
-    (j_ev, j_slot): (ExprVal, Option<usize>),
+    s_cur: ir::Value,
+    i_ev: ExprVal,
+    j_ev: ExprVal,
 ) -> ir::Value {
     let i_val = to_val(b, i_ev);
     let j_val = to_val(b, j_ev);
-    let all_slots = [(s_cur, s_slot), (i_val, i_slot), (j_val, j_slot)];
+    let all_vals = [s_cur, i_val, j_val];
     if let Some(m) = method {
-        emit_method_slow(ctx, fs, b, m, &all_slots, false)
+        emit_method_slow(ctx, b, m, &all_vals, false)
     } else {
-        call_builtin_slots(ctx, fs, b, BuiltinFn::StrSub, &all_slots)
+        let gv = ctx.module.declare_data_in_func(ctx.rt.builtin_closures[BuiltinFn::StrSub as usize], b.func);
+        let addr = emit(b).symbol_value(I64, gv);
+        let tag = emit(b).iconst(I64, TAG_FN_BASE as i64);
+        let cls = emit(b).bor(addr, tag);
+        invoke_rt_call(ctx, b, cls, &all_vals, false)
     }
 }

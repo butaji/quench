@@ -109,6 +109,7 @@ pub const FIELD_VAL: u8 = 0;
 pub const FIELD_I64: u8 = 1;
 pub const FIELD_F64: u8 = 2;
 pub const FIELD_BOOL: u8 = 3;
+pub const FIELD_I64_OPT: u8 = 4;
 
 #[repr(C)]
 #[derive(Clone, Copy)]

@@ -11,9 +11,8 @@ use crate::hir::*;
 use crate::types::ValType;
 
 use super::func::{
-    convert_repr, direct_ret_repr, emit_return, load_root_slot, load_temp_root, make_arr_base,
-    push_temp_root, store_extra_ret_count, store_global, store_local_val, store_upval, tag_of_ir,
-    to_val, ExprVal, FuncState, Repr,
+    convert_repr, direct_ret_repr, emit_return, make_arr_base, store_extra_ret_count, store_global,
+    store_local_val, store_upval, tag_of_ir, to_val, ExprVal, FuncState, Repr,
 };
 use super::{emit, CodegenCtx};
 
@@ -100,26 +99,20 @@ fn emit_multi_return(
     vals: &[IrExpr],
     first_v: ir::Value,
 ) -> ir::Value {
-    let saved = fs.temp_cursor;
-    let r_first = push_temp_root(fs, b, first_v);
-    let mut temp_slots = Vec::with_capacity(vals.len());
+    let mut extras = Vec::with_capacity(vals.len().saturating_sub(1));
     for expr in vals.iter().skip(1) {
         let v_ev = super::expr::emit_expr(ctx, fs, b, fidx, expr);
-        let v = to_val(b, v_ev);
-        temp_slots.push((push_temp_root(fs, b, v), v));
+        extras.push(to_val(b, v_ev));
     }
     let gv_rets = ctx.module.declare_data_in_func(ctx.rt.extra_rets, b.func);
     let rets_ptr = emit(b).symbol_value(I64, gv_rets);
     let mut count = 1;
-    for (slot, raw) in temp_slots {
-        let val = load_temp_root(fs, b, slot, raw);
+    for val in extras {
         emit(b).store(MemFlagsData::trusted(), val, rets_ptr, (count * PTR_ALIGN) as i32);
         count += 1;
     }
     store_extra_ret_count(ctx, b, count);
-    let res = load_temp_root(fs, b, r_first, first_v);
-    fs.restore_temp_roots(b, saved);
-    res
+    first_v
 }
 
 fn emit_stmt_control(
@@ -164,16 +157,11 @@ fn emit_local_assign(
     locals: &[LocalId],
     values: &[IrExpr],
 ) {
-    let saved = fs.temp_cursor;
-    let vals = eval_rhs_list(ctx, fs, b, fidx, values, locals.len(), false);
+    let vals = eval_rhs_list(ctx, fs, b, fidx, values, locals.len());
     for (idx, lid) in locals.iter().enumerate() {
-        let ev = match vals.get(idx) {
-            Some(&item) => reload_rhs_slot(fs, b, item),
-            None => nil_expr_val(b),
-        };
+        let ev = vals.get(idx).copied().unwrap_or_else(|| nil_expr_val(b));
         store_local_val(fs, b, *lid, ev);
     }
-    fs.restore_temp_roots(b, saved);
 }
 
 fn emit_assign(
@@ -184,28 +172,11 @@ fn emit_assign(
     targets: &[IrLValue],
     values: &[IrExpr],
 ) {
-    let saved = fs.temp_cursor;
-    let root_all = targets.len() > 1;
-    let vals = eval_rhs_list(ctx, fs, b, fidx, values, targets.len(), root_all);
+    let vals = eval_rhs_list(ctx, fs, b, fidx, values, targets.len());
     for (idx, lv) in targets.iter().enumerate() {
-        let ev = match vals.get(idx) {
-            Some(&item) => reload_rhs_slot(fs, b, item),
-            None => nil_expr_val(b),
-        };
+        let ev = vals.get(idx).copied().unwrap_or_else(|| nil_expr_val(b));
         emit_store_lvalue(ctx, fs, b, fidx, lv, ev);
     }
-    fs.restore_temp_roots(b, saved);
-}
-
-pub(super) fn reload_rhs_slot(
-    fs: &FuncState,
-    b: &mut FunctionBuilder<'_>,
-    (mut ev, slot): (ExprVal, Option<usize>),
-) -> ExprVal {
-    if let Some(s) = slot {
-        ev.val = load_root_slot(fs, b, s);
-    }
-    ev
 }
 
 pub(super) fn eval_rhs_list(
@@ -215,12 +186,10 @@ pub(super) fn eval_rhs_list(
     fidx: usize,
     values: &[IrExpr],
     target_len: usize,
-    root_all: bool,
-) -> Vec<(ExprVal, Option<usize>)> {
+) -> Vec<ExprVal> {
     if values.len() == 1 && target_len > 1 && values[0].is_call() {
         let first = super::expr::emit_expr_multi(ctx, fs, b, fidx, &values[0], true);
-        let first_slot = (first.repr == Repr::Val).then(|| push_temp_root(fs, b, first.val)).flatten();
-        let mut out = vec![(first, first_slot)];
+        let mut out = vec![first];
         let gv_rets = ctx.module.declare_data_in_func(ctx.rt.extra_rets, b.func);
         let rets_ptr = emit(b).symbol_value(I64, gv_rets);
         let gv_cnt = ctx.module.declare_data_in_func(ctx.rt.extra_ret_count, b.func);
@@ -228,19 +197,15 @@ pub(super) fn eval_rhs_list(
         let cnt = emit(b).load(I64, MemFlagsData::trusted(), cnt_ptr, 0);
         for idx in 1..target_len {
             let v = load_extra_ret(b, cnt, rets_ptr, idx);
-            let slot = push_temp_root(fs, b, v);
-            out.push((ExprVal { val: v, repr: Repr::Val, ty: ValType::Any }, slot));
+            out.push(ExprVal { val: v, repr: Repr::Val, ty: ValType::Any });
         }
         return out;
     }
-    let mut rooted = Vec::with_capacity(values.len());
-    for (i, expr) in values.iter().enumerate() {
-        let ev = super::expr::emit_expr(ctx, fs, b, fidx, expr);
-        let need_root = ev.repr == Repr::Val && (root_all || i + 1 < values.len());
-        let slot = need_root.then(|| push_temp_root(fs, b, ev.val)).flatten();
-        rooted.push((ev, slot));
+    let mut out = Vec::with_capacity(values.len());
+    for expr in values {
+        out.push(super::expr::emit_expr(ctx, fs, b, fidx, expr));
     }
-    rooted
+    out
 }
 
 pub(super) fn load_extra_ret(
@@ -274,45 +239,31 @@ fn emit_store_lvalue(
             store_global(ctx, b, *gid, val);
         }
         IrLValue::Field { table, key } => {
-            let saved = fs.temp_cursor;
-            let val_slot = (ev.repr == Repr::Val && !super::budget::expr_cannot_alloc(table))
-                .then(|| push_temp_root(fs, b, ev.val))
-                .flatten();
             let table_lid = match table {
                 IrExpr::Local(l) => Some(*l),
                 _ => None,
             };
             let tbl_ev = super::expr::emit_expr(ctx, fs, b, fidx, table);
-            let tbl_v = to_val(b, tbl_ev);
-            let tbl_slot = push_temp_root(fs, b, tbl_v);
-            let val_cur_ev = ExprVal {
-                val: val_slot.map_or(ev.val, |idx| load_root_slot(fs, b, idx)),
-                ..ev
-            };
-            let tbl_cur = load_temp_root(fs, b, tbl_slot, tbl_v);
+            let tbl_cur = to_val(b, tbl_ev);
             if let ValType::Struct(sid, maybe_nil) = tbl_ev.ty {
-                super::structs::emit_struct_field_store(ctx, fs, b, fidx, tbl_cur, sid, maybe_nil, table_lid, *key, val_cur_ev);
-                fs.restore_temp_roots(b, saved);
+                super::structs::emit_struct_field_store(ctx, fs, b, fidx, tbl_cur, sid, maybe_nil, table_lid, *key, ev);
                 return;
             }
             if let ValType::SizedArr(sk, maybe_nil, _) = tbl_ev.ty
                 && *key == sk
             {
-                emit_sized_field_set(ctx, fs, b, fidx, tbl_cur, maybe_nil, table_lid, val_cur_ev);
-                fs.restore_temp_roots(b, saved);
+                emit_sized_field_set(ctx, fs, b, fidx, tbl_cur, maybe_nil, table_lid, ev);
                 return;
             }
             if let Some(shared) = ctx.facts.shared_struct_field[key.0 as usize]
-                && super::structs::emit_shared_field_store(ctx, b, tbl_cur, *key, val_cur_ev, shared)
+                && super::structs::emit_shared_field_store(ctx, b, tbl_cur, *key, ev, shared)
             {
-                fs.restore_temp_roots(b, saved);
                 return;
             }
             let k_v = ctx.str_val_expr(b, *key);
-            let val_v = to_val(b, val_cur_ev);
+            let val_v = to_val(b, ev);
             let fref = ctx.module.declare_func_in_func(ctx.rt.tbl_set, b.func);
             emit(b).call(fref, &[tbl_cur, k_v, val_v]);
-            fs.restore_temp_roots(b, saved);
         }
         IrLValue::Index { table, key } => {
             super::packed_store::emit_index_store(ctx, fs, b, fidx, table, key, ev);

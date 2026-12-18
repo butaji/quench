@@ -11,13 +11,13 @@ use crate::hir::*;
 use crate::types::ValType;
 
 use super::call::{
-    emit_indirect_closure_call, emit_pic_direct_hit, eval_and_root_args, invoke_rooted_rt_call,
+    emit_indirect_closure_call, emit_pic_direct_hit, eval_args, invoke_rt_call,
     method_direct_ret_repr,
 };
-use super::expr::{emit_expr, load_root_or};
+use super::expr::emit_expr;
 use super::func::{
-    clif_ty_for_repr, convert_repr, make_arr_base, push_temp_root, store_extra_ret_count,
-    tag_of_ir, to_val, ExprVal, FuncState, Repr,
+    clif_ty_for_repr, convert_repr, make_arr_base, store_extra_ret_count, tag_of_ir, to_val,
+    ExprVal, FuncState, Repr,
 };
 use super::{emit, CodegenCtx};
 
@@ -36,7 +36,6 @@ pub(super) fn try_emit_builtin_extra(
     if bf == BuiltinFn::Setmetatable && call.args.len() == SETMETATABLE_ARGC {
         return Some(emit_setmetatable(ctx, fs, b, fidx, &call.args));
     }
-    let _ = eval_and_root_args;
     None
 }
 
@@ -77,17 +76,13 @@ fn emit_setmetatable_direct(
     tbl_expr: &IrExpr,
     meta_expr: &IrExpr,
 ) -> ExprVal {
-    let saved = fs.temp_cursor;
     let t_ev = emit_expr(ctx, fs, b, fidx, tbl_expr);
     let out_ty = if matches!(t_ev.ty, ValType::Struct(..)) { t_ev.ty } else { ValType::Table };
     let t_raw = to_val(b, t_ev);
-    let t_slot = push_temp_root(fs, b, t_raw);
     let m_ev = emit_expr(ctx, fs, b, fidx, meta_expr);
     let m_raw = to_val(b, m_ev);
-    let tbl_cur = load_root_or(fs, b, t_slot, t_raw);
     let fref = ctx.module.declare_func_in_func(ctx.rt.setmetatable, b.func);
-    let inst = emit(b).call(fref, &[tbl_cur, m_raw]);
-    fs.restore_temp_roots(b, saved);
+    let inst = emit(b).call(fref, &[t_raw, m_raw]);
     ExprVal { val: b.inst_results(inst)[0], repr: Repr::Val, ty: out_ty }
 }
 
@@ -100,19 +95,13 @@ fn emit_interned_meta(
     target_expr: &IrExpr,
     pic_slot: usize,
 ) -> ExprVal {
-    let saved = fs.temp_cursor;
     let t_ev = emit_expr(ctx, fs, b, fidx, tbl_expr);
     let out_ty = if matches!(t_ev.ty, ValType::Struct(..)) { t_ev.ty } else { ValType::Table };
     let t_raw = to_val(b, t_ev);
-    let t_slot = push_temp_root(fs, b, t_raw);
     let tgt_ev = emit_expr(ctx, fs, b, fidx, target_expr);
     let tgt_raw = to_val(b, tgt_ev);
-    let tgt_slot = push_temp_root(fs, b, tgt_raw);
-    let tgt_cur = load_root_or(fs, b, tgt_slot, tgt_raw);
-    let meta = lookup_or_intern_meta(ctx, b, tgt_cur, pic_slot);
-    let tbl_cur = load_root_or(fs, b, t_slot, t_raw);
-    fs.restore_temp_roots(b, saved);
-    let out = emit_attach_meta(ctx, b, tbl_expr, out_ty, tbl_cur, meta);
+    let meta = lookup_or_intern_meta(ctx, b, tgt_raw, pic_slot);
+    let out = emit_attach_meta(ctx, b, tbl_expr, out_ty, t_raw, meta);
     ExprVal { val: out, repr: Repr::Val, ty: out_ty }
 }
 
@@ -208,28 +197,24 @@ pub(super) fn emit_field_pic(
     pic_slot: usize,
     multi_ret: bool,
 ) -> ExprVal {
-    let saved = fs.temp_cursor;
     let t_ev = emit_expr(ctx, fs, b, fidx, table);
-    let t_raw = to_val(b, t_ev);
-    let t_slot = push_temp_root(fs, b, t_raw);
-    let arg_slots = eval_and_root_args(ctx, fs, b, fidx, args);
-    let tbl_v = load_root_or(fs, b, t_slot, t_raw);
+    let tbl_v = to_val(b, t_ev);
+    let arg_vals = eval_args(ctx, fs, b, fidx, args);
     let (ret_repr, res_ty) = method_direct_ret_repr(ctx, key);
     let (hit_blk, miss_blk, merge) = (b.create_block(), b.create_block(), b.create_block());
     b.append_block_param(merge, clif_ty_for_repr(ret_repr));
     branch_on_field_pic(ctx, b, tbl_v, pic_slot, hit_blk, miss_blk);
     b.switch_to_block(hit_blk);
     b.seal_block(hit_blk);
-    let hit_res = emit_field_pic_hit(ctx, fs, b, key, pic_slot, &arg_slots, multi_ret);
+    let hit_res = emit_field_pic_hit(ctx, b, key, pic_slot, &arg_vals, multi_ret);
     emit(b).jump(merge, &[hit_res.into()]);
     b.switch_to_block(miss_blk);
     b.seal_block(miss_blk);
-    let miss_raw = emit_field_pic_miss(ctx, fs, b, key, pic_slot, (t_raw, t_slot), &arg_slots, multi_ret);
+    let miss_raw = emit_field_pic_miss(ctx, b, key, pic_slot, tbl_v, &arg_vals, multi_ret);
     let miss_conv = convert_repr(b, ExprVal { val: miss_raw, repr: Repr::Val, ty: res_ty }, ret_repr);
     emit(b).jump(merge, &[miss_conv.into()]);
     b.switch_to_block(merge);
     b.seal_block(merge);
-    fs.restore_temp_roots(b, saved);
     ExprVal { val: b.block_params(merge)[0], repr: ret_repr, ty: res_ty }
 }
 
@@ -245,12 +230,9 @@ pub(super) fn emit_field_pic_mono(
     pic_slot: usize,
     multi_ret: bool,
 ) -> ExprVal {
-    let saved = fs.temp_cursor;
     let t_ev = emit_expr(ctx, fs, b, fidx, table);
-    let t_raw = to_val(b, t_ev);
-    let t_slot = push_temp_root(fs, b, t_raw);
+    let tbl_v = to_val(b, t_ev);
     let eval_args = super::call::eval_args_preserving_repr(ctx, fs, b, fidx, args);
-    let tbl_v = load_root_or(fs, b, t_slot, t_raw);
     let fi = fid.0 as usize;
     let ret_repr = super::func::direct_ret_repr(ctx.facts, fi);
     let res_ty = ctx.facts.func_returns[fi];
@@ -262,17 +244,16 @@ pub(super) fn emit_field_pic_mono(
     if multi_ret {
         store_extra_ret_count(ctx, b, 1);
     }
-    let hit_res = super::call::emit_pic_direct_hit_ev(ctx, fs, b, fid, pic_slot, &eval_args);
+    let hit_res = super::call::emit_pic_direct_hit_ev(ctx, b, fid, pic_slot, &eval_args);
     emit(b).jump(merge, &[hit_res.into()]);
     b.switch_to_block(miss_blk);
     b.seal_block(miss_blk);
-    let arg_slots = super::call::box_evs_to_slots(fs, b, &eval_args);
-    let miss_raw = emit_field_pic_miss(ctx, fs, b, key, pic_slot, (t_raw, t_slot), &arg_slots, multi_ret);
+    let arg_vals = super::call::box_evs_to_vals(b, &eval_args);
+    let miss_raw = emit_field_pic_miss(ctx, b, key, pic_slot, tbl_v, &arg_vals, multi_ret);
     let miss_conv = convert_repr(b, ExprVal { val: miss_raw, repr: Repr::Val, ty: res_ty }, ret_repr);
     emit(b).jump(merge, &[miss_conv.into()]);
     b.switch_to_block(merge);
     b.seal_block(merge);
-    fs.restore_temp_roots(b, saved);
     ExprVal { val: b.block_params(merge)[0], repr: ret_repr, ty: res_ty }
 }
 
@@ -298,44 +279,38 @@ fn branch_on_field_pic(
 
 fn emit_field_pic_hit(
     ctx: &mut CodegenCtx<'_>,
-    fs: &FuncState,
     b: &mut FunctionBuilder<'_>,
     key: StrId,
     pic_slot: usize,
-    arg_slots: &[(ir::Value, Option<usize>)],
+    arg_vals: &[ir::Value],
     multi_ret: bool,
 ) -> ir::Value {
     if multi_ret {
         store_extra_ret_count(ctx, b, 1);
     }
     if let Some(fid) = ctx.facts.single_method_target[key.0 as usize] {
-        return emit_pic_direct_hit(ctx, fs, b, fid, pic_slot, arg_slots);
+        return emit_pic_direct_hit(ctx, b, fid, pic_slot, arg_vals);
     }
     let gv = ctx.module.declare_data_in_func(ctx.globals_data, b.func);
     let gbase = emit(b).symbol_value(I64, gv);
     let pic_fn = emit(b).load(I64, MemFlagsData::trusted(), gbase, ((pic_slot + 1) * PTR_ALIGN) as i32);
-    emit_indirect_closure_call(ctx, fs, b, pic_fn, arg_slots)
+    emit_indirect_closure_call(ctx, b, pic_fn, arg_vals)
 }
 
 fn emit_field_pic_miss(
     ctx: &mut CodegenCtx<'_>,
-    fs: &mut FuncState,
     b: &mut FunctionBuilder<'_>,
     key: StrId,
     pic_slot: usize,
-    tbl: (ir::Value, Option<usize>),
-    arg_slots: &[(ir::Value, Option<usize>)],
+    tbl_cur: ir::Value,
+    arg_vals: &[ir::Value],
     multi_ret: bool,
 ) -> ir::Value {
-    let tbl_cur = load_root_or(fs, b, tbl.1, tbl.0);
     let key_v = ctx.str_val_expr(b, key);
     let get_ref = ctx.module.declare_func_in_func(ctx.rt.tbl_get, b.func);
     let inst = emit(b).call(get_ref, &[tbl_cur, key_v]);
-    let fn_v = b.inst_results(inst)[0];
-    let fn_slot = push_temp_root(fs, b, fn_v);
-    let tbl_after = load_root_or(fs, b, tbl.1, tbl.0);
-    let fn_after = load_root_or(fs, b, fn_slot, fn_v);
-    let t_tag = tag_of_ir(b, tbl_after);
+    let fn_after = b.inst_results(inst)[0];
+    let t_tag = tag_of_ir(b, tbl_cur);
     let f_tag = tag_of_ir(b, fn_after);
     let is_tbl = emit(b).icmp_imm_s(IntCC::Equal, t_tag, TAG_TBL as i64);
     let is_obj = emit(b).icmp_imm_s(IntCC::Equal, t_tag, TAG_OBJ as i64);
@@ -348,10 +323,10 @@ fn emit_field_pic_miss(
     b.seal_block(cache_blk);
     let gv = ctx.module.declare_data_in_func(ctx.globals_data, b.func);
     let gbase = emit(b).symbol_value(I64, gv);
-    emit(b).store(MemFlagsData::trusted(), tbl_after, gbase, (pic_slot * PTR_ALIGN) as i32);
+    emit(b).store(MemFlagsData::trusted(), tbl_cur, gbase, (pic_slot * PTR_ALIGN) as i32);
     emit(b).store(MemFlagsData::trusted(), fn_after, gbase, ((pic_slot + 1) * PTR_ALIGN) as i32);
     emit(b).jump(invoke_blk, &[]);
     b.switch_to_block(invoke_blk);
     b.seal_block(invoke_blk);
-    invoke_rooted_rt_call(ctx, fs, b, fn_after, fn_slot, arg_slots, multi_ret)
+    invoke_rt_call(ctx, b, fn_after, arg_vals, multi_ret)
 }

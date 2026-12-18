@@ -3,7 +3,7 @@
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::types::{F64, I64, I8};
 use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, StackSlotData, StackSlotKind};
-use cranelift_frontend::FunctionBuilder;
+use cranelift_frontend::{FunctionBuilder, Variable};
 use cranelift_module::Module;
 
 use quench_lua::ast::{BinOp, UnOp};
@@ -15,10 +15,10 @@ use crate::hir::*;
 use crate::types::ValType;
 
 use super::func::{
-    convert_repr, load_local_val, load_root_slot, make_arr_base, store_local_val, tag_of_ir,
-    to_bool, val_to_f64, ExprVal, FuncState, Repr,
+    convert_repr, load_local_val, make_arr_base, store_local_val, tag_of_ir, to_bool, val_to_f64,
+    ExprVal, FuncState, Repr,
 };
-use super::stmt::{emit_block, eval_rhs_list, load_extra_ret, reload_rhs_slot};
+use super::stmt::{emit_block, eval_rhs_list, load_extra_ret};
 use super::{emit, CodegenCtx, STACK_ALIGN_SHIFT};
 
 const FOR_IN_STATE_COUNT: usize = 3;
@@ -115,12 +115,7 @@ pub(super) fn emit_while(
         super::func::mark_proven_non_nil(ctx.prog, fs, fidx, lid);
     }
     fs.loop_exits.push(exit_blk);
-    let prev_sup = fs.suppress_temp_roots;
-    if !super::budget::block_may_alloc(ctx.prog, ctx.facts, fidx, body) {
-        fs.suppress_temp_roots = true;
-    }
     let term = emit_block(ctx, fs, b, fidx, body);
-    fs.suppress_temp_roots = prev_sup;
     fs.loop_exits.pop();
     fs.proven_non_nil.truncate(saved_nn);
     if !term {
@@ -145,12 +140,7 @@ pub(super) fn emit_repeat(
     b.switch_to_block(loop_blk);
     let saved_nn = fs.proven_non_nil.len();
     fs.loop_exits.push(exit_blk);
-    let prev_sup = fs.suppress_temp_roots;
-    if !super::budget::block_may_alloc(ctx.prog, ctx.facts, fidx, body) {
-        fs.suppress_temp_roots = true;
-    }
     let term = emit_block(ctx, fs, b, fidx, body);
-    fs.suppress_temp_roots = prev_sup;
     fs.loop_exits.pop();
     fs.proven_non_nil.truncate(saved_nn);
     if !term {
@@ -261,10 +251,6 @@ pub(super) fn emit_for_num(
         Some(s) => super::expr::emit_expr(ctx, fs, b, fidx, s),
         None => ExprVal { val: emit(b).iconst(I64, 1), repr: Repr::I64, ty: ValType::Int },
     };
-    let prev_sup = fs.suppress_temp_roots;
-    if !super::budget::block_may_alloc(ctx.prog, ctx.facts, fidx, body) {
-        fs.suppress_temp_roots = true;
-    }
     if st.repr == Repr::I64 && step_ev.repr == Repr::I64 {
         let static_step = match step_e {
             Some(IrExpr::Int(k)) => Some(*k),
@@ -276,7 +262,6 @@ pub(super) fn emit_for_num(
     } else {
         emit_for_num_float(ctx, fs, b, fidx, var, st, sp, step_ev, body);
     }
-    fs.suppress_temp_roots = prev_sup;
 }
 
 fn match_bool_arr_fill(
@@ -837,18 +822,15 @@ pub(super) fn emit_for_in(
     iters: &[IrExpr],
     body: &IrBlock,
 ) {
-    let saved = fs.temp_cursor;
-    let init = eval_rhs_list(ctx, fs, b, fidx, iters, FOR_IN_STATE_COUNT, true);
-    let fn_s = (init[0].1, reload_rhs_slot(fs, b, init[0]).val);
-    let st_s = (init[1].1, reload_rhs_slot(fs, b, init[1]).val);
-    let ct_s = (init[FOR_IN_CALL_ARGS].1, reload_rhs_slot(fs, b, init[FOR_IN_CALL_ARGS]).val);
+    let init = eval_rhs_list(ctx, fs, b, fidx, iters, FOR_IN_STATE_COUNT);
+    let ctrl_var = b.declare_var(I64);
+    b.def_var(ctrl_var, init[FOR_IN_CALL_ARGS].val);
     let args_stack = b.create_sized_stack_slot(StackSlotData::new(
         StackSlotKind::ExplicitSlot,
         (FOR_IN_CALL_ARGS * PTR_ALIGN) as u32,
         STACK_ALIGN_SHIFT,
     ));
-    emit_for_in_loop(ctx, fs, b, fidx, vars, body, fn_s, st_s, ct_s, args_stack);
-    fs.restore_temp_roots(b, saved);
+    emit_for_in_loop(ctx, fs, b, fidx, vars, body, (init[0].val, init[1].val, ctrl_var), args_stack);
 }
 
 fn emit_for_in_loop(
@@ -858,9 +840,7 @@ fn emit_for_in_loop(
     fidx: usize,
     vars: &[LocalId],
     body: &IrBlock,
-    fn_s: (Option<usize>, ir::Value),
-    st_s: (Option<usize>, ir::Value),
-    ct_s: (Option<usize>, ir::Value),
+    (iter_fn, state_v, ctrl_var): (ir::Value, ir::Value, Variable),
     args_stack: ir::StackSlot,
 ) {
     let hdr = b.create_block();
@@ -868,15 +848,13 @@ fn emit_for_in_loop(
     let exit = b.create_block();
     emit(b).jump(hdr, &[]);
     b.switch_to_block(hdr);
-    let ret0 = call_for_in_step(ctx, fs, b, fn_s, st_s, ct_s, args_stack);
+    let ret0 = call_for_in_step(ctx, b, iter_fn, state_v, ctrl_var, args_stack);
     let is_nil = emit(b).icmp_imm_s(IntCC::Equal, ret0, VAL_NIL as i64);
     emit(b).brif(is_nil, exit, &[], body_blk, &[]);
     b.switch_to_block(body_blk);
     b.seal_block(body_blk);
     store_local_val(fs, b, vars[0], ExprVal { val: ret0, repr: Repr::Val, ty: ValType::Any });
-    if let Some(cs) = ct_s.0 {
-        super::func::store_root_slot(fs, b, cs, ret0);
-    }
+    b.def_var(ctrl_var, ret0);
     bind_extra_for_in_vars(ctx, fs, b, vars);
     let saved_nn = fs.proven_non_nil.len();
     fs.loop_exits.push(exit);
@@ -893,16 +871,13 @@ fn emit_for_in_loop(
 
 fn call_for_in_step(
     ctx: &mut CodegenCtx<'_>,
-    fs: &FuncState,
     b: &mut FunctionBuilder<'_>,
-    fn_s: (Option<usize>, ir::Value),
-    st_s: (Option<usize>, ir::Value),
-    ct_s: (Option<usize>, ir::Value),
+    iter_fn: ir::Value,
+    state_v: ir::Value,
+    ctrl_var: Variable,
     args_stack: ir::StackSlot,
 ) -> ir::Value {
-    let iter_fn = load_temp_root_peek(fs, b, fn_s.0, fn_s.1);
-    let state_v = load_temp_root_peek(fs, b, st_s.0, st_s.1);
-    let ctrl_v = load_temp_root_peek(fs, b, ct_s.0, ct_s.1);
+    let ctrl_v = b.use_var(ctrl_var);
     emit(b).stack_store(I64, state_v, args_stack, 0);
     emit(b).stack_store(I64, ctrl_v, args_stack, PTR_ALIGN as i32);
     let args_addr = emit(b).stack_addr(I64, args_stack, 0);
@@ -930,17 +905,5 @@ fn bind_extra_for_in_vars(
     for (idx, lid) in vars.iter().enumerate().skip(1) {
         let v = load_extra_ret(b, cnt, rets_ptr, idx);
         store_local_val(fs, b, *lid, ExprVal { val: v, repr: Repr::Val, ty: ValType::Any });
-    }
-}
-
-fn load_temp_root_peek(
-    fs: &FuncState,
-    b: &mut FunctionBuilder<'_>,
-    slot: Option<usize>,
-    fallback: ir::Value,
-) -> ir::Value {
-    match slot {
-        Some(idx) => load_root_slot(fs, b, idx),
-        None => fallback,
     }
 }

@@ -7,8 +7,8 @@ use cranelift_frontend::FunctionBuilder;
 use cranelift_module::Module;
 
 use crate::abi::{
-    ARR_SIZED_VAL, PAYLOAD_MASK, QNAN_TAG_MIN, TAG_ARR_BASE, TAG_INT, TAG_INT_BASE, VAL_FALSE,
-    VAL_NIL, VAL_TRUE,
+    ARR_SIZED_VAL, INT_NIL_SENTINEL, PAYLOAD_MASK, QNAN_TAG_MIN, TAG_ARR_BASE, TAG_INT,
+    TAG_INT_BASE, VAL_FALSE, VAL_NIL, VAL_TRUE,
 };
 use crate::types::ValType;
 
@@ -21,6 +21,7 @@ const TAG_SHIFT_I64: i64 = 48;
 pub(super) enum Repr {
     Val,
     I64,
+    IntOrNil,
     F64,
     Bool,
 }
@@ -50,6 +51,14 @@ pub(super) fn to_val(b: &mut FunctionBuilder<'_>, ev: ExprVal) -> ir::Value {
             let tag = emit(b).iconst(I64, TAG_INT_BASE as i64);
             emit(b).bor(masked, tag)
         }
+        Repr::IntOrNil => {
+            let is_nil = emit(b).icmp_imm_s(IntCC::Equal, ev.val, INT_NIL_SENTINEL);
+            let masked = emit(b).band_imm_s(ev.val, PAYLOAD_MASK as i64);
+            let tag = emit(b).iconst(I64, TAG_INT_BASE as i64);
+            let boxed = emit(b).bor(masked, tag);
+            let nil = emit(b).iconst(I64, VAL_NIL as i64);
+            emit(b).select(is_nil, nil, boxed)
+        }
         Repr::F64 => emit(b).bitcast(I64, MemFlagsData::new(), ev.val),
         Repr::Bool => {
             let tv = emit(b).iconst(I64, VAL_TRUE as i64);
@@ -63,6 +72,7 @@ pub(super) fn to_bool(b: &mut FunctionBuilder<'_>, ev: ExprVal) -> ir::Value {
     match ev.repr {
         Repr::Bool => ev.val,
         Repr::I64 | Repr::F64 => emit(b).iconst(I8, 1),
+        Repr::IntOrNil => emit(b).icmp_imm_s(IntCC::NotEqual, ev.val, INT_NIL_SENTINEL),
         Repr::Val => {
             let nil = emit(b).iconst(I64, VAL_NIL as i64);
             let x = emit(b).bxor(ev.val, nil);
@@ -74,12 +84,22 @@ pub(super) fn to_bool(b: &mut FunctionBuilder<'_>, ev: ExprVal) -> ir::Value {
 pub(super) fn convert_repr(b: &mut FunctionBuilder<'_>, ev: ExprVal, want: Repr) -> ir::Value {
     match (ev.repr, want) {
         (a, b_) if a == b_ => ev.val,
+        (Repr::IntOrNil, Repr::I64) | (Repr::I64, Repr::IntOrNil) => ev.val,
         (_, Repr::Val) => to_val(b, ev),
         (_, Repr::Bool) => to_bool(b, ev),
+        (Repr::Val, Repr::IntOrNil) => {
+            if ev.ty == ValType::Nil {
+                return emit(b).iconst(I64, INT_NIL_SENTINEL);
+            }
+            let is_nil = emit(b).icmp_imm_s(IntCC::Equal, ev.val, VAL_NIL as i64);
+            let s = emit(b).iconst(I64, INT_NIL_SENTINEL);
+            let i = sign_ext_i48(b, ev.val);
+            emit(b).select(is_nil, s, i)
+        }
+        (Repr::F64, Repr::IntOrNil) | (Repr::F64, Repr::I64) => emit(b).fcvt_to_sint(I64, ev.val),
         (Repr::Val, Repr::I64) => sign_ext_i48(b, ev.val),
-        (Repr::F64, Repr::I64) => emit(b).fcvt_to_sint(I64, ev.val),
         (Repr::Val, Repr::F64) => emit(b).bitcast(F64, MemFlagsData::new(), ev.val),
-        (Repr::I64, Repr::F64) => emit(b).fcvt_from_sint(F64, ev.val),
+        (Repr::I64 | Repr::IntOrNil, Repr::F64) => emit(b).fcvt_from_sint(F64, ev.val),
         _ => to_val(b, ev),
     }
 }
@@ -90,6 +110,10 @@ pub(super) fn val_to_f64(ctx: &mut CodegenCtx<'_>, b: &mut FunctionBuilder<'_>, 
     }
     if ev.repr == Repr::I64 {
         return emit(b).fcvt_from_sint(F64, ev.val);
+    }
+    if ev.repr == Repr::IntOrNil {
+        let boxed = to_val(b, ev);
+        return val_to_f64_dynamic(ctx, b, boxed);
     }
     if ev.ty == ValType::Float {
         return emit(b).bitcast(F64, MemFlagsData::new(), ev.val);

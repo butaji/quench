@@ -1,7 +1,8 @@
 //! Connected-component static struct shape inference (`KIND_STRUCT`) and type promotion.
 
 use crate::abi::{
-    FIELD_BOOL, FIELD_F64, FIELD_I64, FIELD_VAL, MAX_STRUCT_FIELDS, PTR_ALIGN, STRUCT_FIELDS_OFF,
+    FIELD_BOOL, FIELD_F64, FIELD_I64, FIELD_I64_OPT, FIELD_VAL, MAX_STRUCT_FIELDS, PTR_ALIGN,
+    STRUCT_FIELDS_OFF,
 };
 use crate::hir::*;
 use crate::types::Analyzer;
@@ -215,22 +216,25 @@ impl<'a> Analyzer<'a> {
             }
         }
         let always_init = all_init && !any_nil && joined != ValType::Unknown;
-        let kind = if always_init {
-            match joined {
+        let (kind, val_ty) = if always_init {
+            let k = match joined {
                 ValType::Int => FIELD_I64,
                 ValType::Float => FIELD_F64,
                 ValType::Bool => FIELD_BOOL,
                 _ => FIELD_VAL,
-            }
+            };
+            (k, joined)
+        } else if !self.meta_defined_keys[key.0 as usize]
+            && matches!(joined, ValType::Int | ValType::IntOrNil)
+        {
+            (FIELD_I64_OPT, ValType::IntOrNil)
         } else {
-            FIELD_VAL
-        };
-        let val_ty = if joined == ValType::Unknown {
-            ValType::Any
-        } else if always_init {
-            joined
-        } else {
-            joined.join(ValType::Nil)
+            let ty = if joined == ValType::Unknown {
+                ValType::Any
+            } else {
+                joined.join(ValType::Nil)
+            };
+            (FIELD_VAL, ty)
         };
         StructFieldInfo {
             key,

@@ -32,10 +32,14 @@ pub unsafe extern "C" fn rt_struct_alloc(shape_id: u16) -> u64 {
         *(ptr.add(STRUCT_META_OFF) as *mut u64) = VAL_NIL;
         let fields = ptr.add(STRUCT_FIELDS_OFF) as *mut u64;
         let n = shape.num_fields as usize;
-        let mask = shape.ptr_mask;
         let mut i = 0;
         while i < n {
-            *fields.add(i) = if ((mask >> i) & 1) != 0 { VAL_NIL } else { 0 };
+            let kind = (*shape.fields_ptr.add(i)).kind;
+            *fields.add(i) = match kind {
+                FIELD_VAL => VAL_NIL,
+                FIELD_I64_OPT => INT_NIL_SENTINEL as u64,
+                _ => 0,
+            };
             i += 1;
         }
     }
@@ -79,6 +83,13 @@ pub unsafe fn struct_raw_get(obj_val: u64, key: u64) -> u64 {
     match fd.kind {
         FIELD_VAL => raw,
         FIELD_I64 => crate::string::box_int_or_float(raw as i64),
+        FIELD_I64_OPT => {
+            if raw == INT_NIL_SENTINEL as u64 {
+                VAL_NIL
+            } else {
+                crate::string::box_int_or_float(raw as i64)
+            }
+        }
         FIELD_F64 => raw,
         FIELD_BOOL => if raw != 0 { VAL_TRUE } else { VAL_FALSE },
         _ => VAL_NIL,
@@ -95,6 +106,13 @@ pub unsafe fn struct_set(obj_val: u64, key: u64, val: u64) {
     let word = match fd.kind {
         FIELD_VAL => val,
         FIELD_I64 => crate::val::to_i64_checked(val) as u64,
+        FIELD_I64_OPT => {
+            if val == VAL_NIL {
+                INT_NIL_SENTINEL as u64
+            } else {
+                crate::val::to_i64_checked(val) as u64
+            }
+        }
         FIELD_F64 => crate::val::to_f64_checked(val).to_bits(),
         FIELD_BOOL => u64::from(is_truthy(val)),
         _ => val,

@@ -10,11 +10,10 @@ use crate::abi::{CLOSURE_FN_OFF, PTR_ALIGN, STRUCT_META_OFF, TAG_FN, TAG_OBJ, TA
 use crate::hir::*;
 use crate::types::ValType;
 
-use super::expr::{emit_expr, load_root_or};
+use super::expr::emit_expr;
 use super::func::{
     clif_ty_for_repr, convert_repr, direct_has_env, direct_param_repr, direct_ret_repr,
-    make_arr_base, push_temp_root, store_extra_ret_count, tag_of_ir, to_val, ExprVal, FuncState,
-    Repr,
+    make_arr_base, store_extra_ret_count, tag_of_ir, to_val, ExprVal, FuncState, Repr,
 };
 use super::{emit, uniform_lua_sig, CodegenCtx, STACK_ALIGN_SHIFT};
 
@@ -115,26 +114,22 @@ fn emit_direct_call(
     args: &[IrExpr],
     multi_ret: bool,
 ) -> ExprVal {
-    let saved = fs.temp_cursor;
     let fi = callee_fid.0 as usize;
-    let env_slot = if direct_has_env(ctx.prog, fi) {
+    let env_val = if direct_has_env(ctx.prog, fi) {
         let c_ev = emit_expr(ctx, fs, b, fidx, callee);
-        let c_raw = to_val(b, c_ev);
-        let c_slot = push_temp_root(fs, b, c_raw);
-        Some((c_raw, c_slot))
+        Some(to_val(b, c_ev))
     } else {
         None
     };
     let evaluated = eval_args_preserving_repr(ctx, fs, b, fidx, args);
     let num_params = ctx.prog.funcs[fi].params.len();
-    let mut call_args = Vec::with_capacity(num_params + usize::from(env_slot.is_some()));
-    if let Some((c_raw, c_slot)) = env_slot {
-        call_args.push(load_root_or(fs, b, c_slot, c_raw));
+    let mut call_args = Vec::with_capacity(num_params + usize::from(env_val.is_some()));
+    if let Some(ev) = env_val {
+        call_args.push(ev);
     }
-    for (pidx, (ev, slot)) in evaluated.iter().take(num_params).enumerate() {
-        let cur_v = load_root_or(fs, b, *slot, ev.val);
+    for (pidx, ev) in evaluated.iter().take(num_params).enumerate() {
         let want = direct_param_repr(ctx.prog, ctx.facts, fi, pidx);
-        call_args.push(convert_repr(b, ExprVal { val: cur_v, ..*ev }, want));
+        call_args.push(convert_repr(b, *ev, want));
     }
     for pidx in evaluated.len()..num_params {
         let want = direct_param_repr(ctx.prog, ctx.facts, fi, pidx);
@@ -148,7 +143,6 @@ fn emit_direct_call(
     let fref = ctx.module.declare_func_in_func(direct_id, b.func);
     let call_inst = emit(b).call(fref, &call_args);
     let res = b.inst_results(call_inst)[0];
-    fs.restore_temp_roots(b, saved);
     ExprVal { val: res, repr: direct_ret_repr(ctx.facts, fi), ty: ctx.facts.func_returns[fi] }
 }
 
@@ -158,12 +152,10 @@ pub(super) fn eval_args_preserving_repr(
     b: &mut FunctionBuilder<'_>,
     fidx: usize,
     args: &[IrExpr],
-) -> Vec<(ExprVal, Option<usize>)> {
+) -> Vec<ExprVal> {
     let mut out = Vec::with_capacity(args.len());
     for a in args {
-        let ev = emit_expr(ctx, fs, b, fidx, a);
-        let slot = (ev.repr == Repr::Val).then(|| push_temp_root(fs, b, ev.val)).flatten();
-        out.push((ev, slot));
+        out.push(emit_expr(ctx, fs, b, fidx, a));
     }
     out
 }
@@ -190,24 +182,20 @@ fn emit_method_call(
     if let Some(fid) = mono_direct {
         return emit_mono_method_call(ctx, fs, b, fidx, call, fid, multi_ret);
     }
-    let saved = fs.temp_cursor;
     let r_ev = emit_expr(ctx, fs, b, fidx, &call.callee);
     let r_raw = to_val(b, r_ev);
-    let r_slot = push_temp_root(fs, b, r_raw);
-    let rooted_args = eval_and_root_args(ctx, fs, b, fidx, &call.args);
-    let mut all_slots = Vec::with_capacity(1 + rooted_args.len());
-    all_slots.push((r_raw, r_slot));
-    all_slots.extend_from_slice(&rooted_args);
+    let arg_vals = eval_args(ctx, fs, b, fidx, &call.args);
+    let mut all_vals = Vec::with_capacity(1 + arg_vals.len());
+    all_vals.push(r_raw);
+    all_vals.extend_from_slice(&arg_vals);
     let res_ty = ctx.facts.call_ret_types[call.id as usize];
-    let ev = if immutable && let Some(pic_slot) = ctx.alloc_pic_slot() {
-        let res = emit_method_pic(ctx, fs, b, r_ev.ty, method, pic_slot, &all_slots, multi_ret, (Repr::Val, res_ty));
+    if immutable && let Some(pic_slot) = ctx.alloc_pic_slot() {
+        let res = emit_method_pic(ctx, b, r_ev.ty, method, pic_slot, &all_vals, multi_ret, (Repr::Val, res_ty));
         ExprVal { val: res, repr: Repr::Val, ty: res_ty }
     } else {
-        let res = emit_method_slow(ctx, fs, b, method, &all_slots, multi_ret);
+        let res = emit_method_slow(ctx, b, method, &all_vals, multi_ret);
         ExprVal { val: res, repr: Repr::Val, ty: res_ty }
-    };
-    fs.restore_temp_roots(b, saved);
-    ev
+    }
 }
 
 fn emit_mono_method_call(
@@ -219,23 +207,21 @@ fn emit_mono_method_call(
     fid: FuncId,
     multi_ret: bool,
 ) -> ExprVal {
-    let saved = fs.temp_cursor;
     let fi = fid.0 as usize;
     let ret_repr = direct_ret_repr(ctx.facts, fi);
     let res_ty = ctx.facts.func_returns[fi];
     let r_ev = emit_expr(ctx, fs, b, fidx, &call.callee);
     let r_raw = to_val(b, r_ev);
-    let r_slot = push_temp_root(fs, b, r_raw);
     let eval_args = eval_args_preserving_repr(ctx, fs, b, fidx, &call.args);
     let mut all_evs = Vec::with_capacity(1 + eval_args.len());
-    all_evs.push((ExprVal { val: r_raw, repr: Repr::Val, ty: r_ev.ty }, r_slot));
+    all_evs.push(ExprVal { val: r_raw, repr: Repr::Val, ty: r_ev.ty });
     all_evs.extend_from_slice(&eval_args);
     let method = call.method.expect("method name");
     let res = if ctx.facts.call_direct_no_pic[call.id as usize] && !direct_has_env(ctx.prog, fi) {
         if multi_ret {
             store_extra_ret_count(ctx, b, 1);
         }
-        emit_direct_callee_evs(ctx, fs, b, fid, None, &all_evs)
+        emit_direct_callee_evs(ctx, b, fid, None, &all_evs)
     } else if ctx.facts.call_all_sites_mono[call.id as usize]
         && !direct_has_env(ctx.prog, fi)
         && matches!(r_ev.ty, ValType::Struct(_, true))
@@ -244,52 +230,47 @@ fn emit_mono_method_call(
             IrExpr::Local(l) => Some(*l),
             _ => None,
         };
-        let r_cur = load_root_or(fs, b, r_slot, r_raw);
-        super::structs::emit_struct_non_nil_guard(ctx, fs, b, fidx, r_cur, true, table_lid);
+        super::structs::emit_struct_non_nil_guard(ctx, fs, b, fidx, r_raw, true, table_lid);
         if multi_ret {
             store_extra_ret_count(ctx, b, 1);
         }
-        emit_direct_callee_evs(ctx, fs, b, fid, None, &all_evs)
+        emit_direct_callee_evs(ctx, b, fid, None, &all_evs)
     } else if let Some(pic_slot) = ctx.alloc_pic_slot() {
-        emit_method_pic_ev(ctx, fs, b, r_ev.ty, method, fid, pic_slot, &all_evs, multi_ret, (ret_repr, res_ty))
+        emit_method_pic_ev(ctx, b, r_ev.ty, method, fid, pic_slot, &all_evs, multi_ret, (ret_repr, res_ty))
     } else {
-        let all_slots = box_evs_to_slots(fs, b, &all_evs);
-        let slow = emit_method_slow(ctx, fs, b, method, &all_slots, multi_ret);
+        let all_vals = box_evs_to_vals(b, &all_evs);
+        let slow = emit_method_slow(ctx, b, method, &all_vals, multi_ret);
         convert_repr(b, ExprVal { val: slow, repr: Repr::Val, ty: res_ty }, ret_repr)
     };
-    fs.restore_temp_roots(b, saved);
     ExprVal { val: res, repr: ret_repr, ty: res_ty }
 }
 
 pub(super) fn emit_method_slow(
     ctx: &mut CodegenCtx<'_>,
-    fs: &FuncState,
     b: &mut FunctionBuilder<'_>,
     method: StrId,
-    all_slots: &[(ir::Value, Option<usize>)],
+    all_vals: &[ir::Value],
     multi_ret: bool,
 ) -> ir::Value {
-    let recv_cur = load_root_or(fs, b, all_slots[0].1, all_slots[0].0);
     let key_v = ctx.str_val_expr(b, method);
     let get_ref = ctx.module.declare_func_in_func(ctx.rt.tbl_get, b.func);
-    let call_inst = emit(b).call(get_ref, &[recv_cur, key_v]);
+    let call_inst = emit(b).call(get_ref, &[all_vals[0], key_v]);
     let callee_v = b.inst_results(call_inst)[0];
-    invoke_rooted_rt_call(ctx, fs, b, callee_v, None, all_slots, multi_ret)
+    invoke_rt_call(ctx, b, callee_v, all_vals, multi_ret)
 }
 
 fn emit_method_pic_ev(
     ctx: &mut CodegenCtx<'_>,
-    fs: &mut FuncState,
     b: &mut FunctionBuilder<'_>,
     recv_ty: ValType,
     method: StrId,
     fid: FuncId,
     pic_slot: usize,
-    all_evs: &[(ExprVal, Option<usize>)],
+    all_evs: &[ExprVal],
     multi_ret: bool,
     (ret_repr, res_ty): (Repr, ValType),
 ) -> ir::Value {
-    let recv_v = load_root_or(fs, b, all_evs[0].1, all_evs[0].0.val);
+    let recv_v = all_evs[0].val;
     let (chk_meta, hit_blk, miss_blk, merge) = (b.create_block(), b.create_block(), b.create_block(), b.create_block());
     b.append_block_param(merge, clif_ty_for_repr(ret_repr));
     branch_on_recv_tag(b, recv_v, recv_ty, chk_meta, miss_blk);
@@ -299,12 +280,12 @@ fn emit_method_pic_ev(
     if multi_ret {
         store_extra_ret_count(ctx, b, 1);
     }
-    let hit_res = emit_pic_direct_hit_ev(ctx, fs, b, fid, pic_slot, all_evs);
+    let hit_res = emit_pic_direct_hit_ev(ctx, b, fid, pic_slot, all_evs);
     emit(b).jump(merge, &[hit_res.into()]);
     b.switch_to_block(miss_blk);
     b.seal_block(miss_blk);
-    let all_slots = box_evs_to_slots(fs, b, all_evs);
-    let miss_raw = emit_pic_miss(ctx, fs, b, method, pic_slot, &all_slots, multi_ret);
+    let all_vals = box_evs_to_vals(b, all_evs);
+    let miss_raw = emit_pic_miss(ctx, b, method, pic_slot, &all_vals, multi_ret);
     let miss_conv = convert_repr(b, ExprVal { val: miss_raw, repr: Repr::Val, ty: res_ty }, ret_repr);
     emit(b).jump(merge, &[miss_conv.into()]);
     b.switch_to_block(merge);
@@ -312,19 +293,8 @@ fn emit_method_pic_ev(
     b.block_params(merge)[0]
 }
 
-pub(super) fn box_evs_to_slots(
-    fs: &FuncState,
-    b: &mut FunctionBuilder<'_>,
-    all_evs: &[(ExprVal, Option<usize>)],
-) -> Vec<(ir::Value, Option<usize>)> {
-    all_evs
-        .iter()
-        .map(|&(ev, slot)| {
-            let cur = load_root_or(fs, b, slot, ev.val);
-            let val = to_val(b, ExprVal { val: cur, ..ev });
-            (val, slot)
-        })
-        .collect()
+pub(super) fn box_evs_to_vals(b: &mut FunctionBuilder<'_>, all_evs: &[ExprVal]) -> Vec<ir::Value> {
+    all_evs.iter().map(|&ev| to_val(b, ev)).collect()
 }
 
 fn branch_on_recv_tag(
@@ -355,24 +325,23 @@ fn branch_on_recv_tag(
 
 fn emit_method_pic(
     ctx: &mut CodegenCtx<'_>,
-    fs: &mut FuncState,
     b: &mut FunctionBuilder<'_>,
     recv_ty: ValType,
     method: StrId,
     pic_slot: usize,
-    all_slots: &[(ir::Value, Option<usize>)],
+    all_vals: &[ir::Value],
     multi_ret: bool,
     (ret_repr, res_ty): (Repr, ValType),
 ) -> ir::Value {
-    let recv_v = load_root_or(fs, b, all_slots[0].1, all_slots[0].0);
+    let recv_v = all_vals[0];
     let (chk_meta, hit_blk, miss_blk, merge) = (b.create_block(), b.create_block(), b.create_block(), b.create_block());
     b.append_block_param(merge, clif_ty_for_repr(ret_repr));
     branch_on_recv_tag(b, recv_v, recv_ty, chk_meta, miss_blk);
     emit_pic_meta_check(ctx, b, recv_v, recv_ty, pic_slot, chk_meta, hit_blk, miss_blk);
-    emit_pic_hit(ctx, fs, b, method, pic_slot, all_slots, multi_ret, hit_blk, merge);
+    emit_pic_hit(ctx, b, method, pic_slot, all_vals, multi_ret, hit_blk, merge);
     b.switch_to_block(miss_blk);
     b.seal_block(miss_blk);
-    let miss_raw = emit_pic_miss(ctx, fs, b, method, pic_slot, all_slots, multi_ret);
+    let miss_raw = emit_pic_miss(ctx, b, method, pic_slot, all_vals, multi_ret);
     let miss_conv = convert_repr(b, ExprVal { val: miss_raw, repr: Repr::Val, ty: res_ty }, ret_repr);
     emit(b).jump(merge, &[miss_conv.into()]);
     b.switch_to_block(merge);
@@ -418,11 +387,10 @@ fn emit_pic_meta_check(
 
 fn emit_pic_hit(
     ctx: &mut CodegenCtx<'_>,
-    fs: &FuncState,
     b: &mut FunctionBuilder<'_>,
     method: StrId,
     pic_slot: usize,
-    all_slots: &[(ir::Value, Option<usize>)],
+    all_vals: &[ir::Value],
     multi_ret: bool,
     hit_blk: ir::Block,
     merge: ir::Block,
@@ -433,14 +401,14 @@ fn emit_pic_hit(
         store_extra_ret_count(ctx, b, 1);
     }
     if let Some(fid) = ctx.facts.single_method_target[method.0 as usize] {
-        let res = emit_pic_direct_hit(ctx, fs, b, fid, pic_slot, all_slots);
+        let res = emit_pic_direct_hit(ctx, b, fid, pic_slot, all_vals);
         emit(b).jump(merge, &[res.into()]);
         return;
     }
     let gv = ctx.module.declare_data_in_func(ctx.globals_data, b.func);
     let gbase = emit(b).symbol_value(I64, gv);
     let pic_fn = emit(b).load(I64, MemFlagsData::trusted(), gbase, ((pic_slot + 1) * PTR_ALIGN) as i32);
-    let res = emit_indirect_closure_call(ctx, fs, b, pic_fn, all_slots);
+    let res = emit_indirect_closure_call(ctx, b, pic_fn, all_vals);
     emit(b).jump(merge, &[res.into()]);
 }
 
@@ -452,24 +420,22 @@ fn load_pic_fn(ctx: &mut CodegenCtx<'_>, b: &mut FunctionBuilder<'_>, pic_slot: 
 
 pub(super) fn emit_pic_direct_hit_ev(
     ctx: &mut CodegenCtx<'_>,
-    fs: &FuncState,
     b: &mut FunctionBuilder<'_>,
     fid: FuncId,
     pic_slot: usize,
-    all_evs: &[(ExprVal, Option<usize>)],
+    all_evs: &[ExprVal],
 ) -> ir::Value {
     let fi = fid.0 as usize;
     let env_v = direct_has_env(ctx.prog, fi).then(|| load_pic_fn(ctx, b, pic_slot));
-    emit_direct_callee_evs(ctx, fs, b, fid, env_v, all_evs)
+    emit_direct_callee_evs(ctx, b, fid, env_v, all_evs)
 }
 
 fn emit_direct_callee_evs(
     ctx: &mut CodegenCtx<'_>,
-    fs: &FuncState,
     b: &mut FunctionBuilder<'_>,
     fid: FuncId,
     env_v: Option<ir::Value>,
-    all_evs: &[(ExprVal, Option<usize>)],
+    all_evs: &[ExprVal],
 ) -> ir::Value {
     let fi = fid.0 as usize;
     let num_params = ctx.prog.funcs[fi].params.len();
@@ -477,10 +443,9 @@ fn emit_direct_callee_evs(
     if let Some(ev) = env_v {
         call_args.push(ev);
     }
-    for (pidx, (ev, slot)) in all_evs.iter().take(num_params).enumerate() {
-        let cur = load_root_or(fs, b, *slot, ev.val);
+    for (pidx, ev) in all_evs.iter().take(num_params).enumerate() {
         let want = direct_param_repr(ctx.prog, ctx.facts, fi, pidx);
-        call_args.push(convert_repr(b, ExprVal { val: cur, ..*ev }, want));
+        call_args.push(convert_repr(b, *ev, want));
     }
     for pidx in all_evs.len()..num_params {
         let want = direct_param_repr(ctx.prog, ctx.facts, fi, pidx);
@@ -495,11 +460,10 @@ fn emit_direct_callee_evs(
 
 pub(super) fn emit_pic_direct_hit(
     ctx: &mut CodegenCtx<'_>,
-    fs: &FuncState,
     b: &mut FunctionBuilder<'_>,
     fid: FuncId,
     pic_slot: usize,
-    all_slots: &[(ir::Value, Option<usize>)],
+    all_vals: &[ir::Value],
 ) -> ir::Value {
     let fi = fid.0 as usize;
     let num_params = ctx.prog.funcs[fi].params.len();
@@ -508,14 +472,13 @@ pub(super) fn emit_pic_direct_hit(
     if has_env {
         call_args.push(load_pic_fn(ctx, b, pic_slot));
     }
-    for (pidx, item) in all_slots.iter().take(num_params).enumerate() {
-        let raw = load_root_or(fs, b, item.1, item.0);
+    for (pidx, &raw) in all_vals.iter().take(num_params).enumerate() {
         let lid = ctx.prog.funcs[fi].params[pidx].0 as usize;
         let ty = ctx.facts.local_types[fi][lid];
         let want = direct_param_repr(ctx.prog, ctx.facts, fi, pidx);
         call_args.push(convert_repr(b, ExprVal { val: raw, repr: Repr::Val, ty }, want));
     }
-    for pidx in all_slots.len()..num_params {
+    for pidx in all_vals.len()..num_params {
         let want = direct_param_repr(ctx.prog, ctx.facts, fi, pidx);
         let nil_ev = ExprVal { val: emit(b).iconst(I64, VAL_NIL as i64), repr: Repr::Val, ty: ValType::Nil };
         call_args.push(convert_repr(b, nil_ev, want));
@@ -528,15 +491,14 @@ pub(super) fn emit_pic_direct_hit(
 
 pub(super) fn emit_indirect_closure_call(
     ctx: &CodegenCtx<'_>,
-    fs: &FuncState,
     b: &mut FunctionBuilder<'_>,
     cls_val: ir::Value,
-    all_slots: &[(ir::Value, Option<usize>)],
+    all_vals: &[ir::Value],
 ) -> ir::Value {
     let cls_ptr = make_arr_base(b, cls_val);
     let fn_addr = emit(b).load(I64, MemFlagsData::trusted(), cls_ptr, CLOSURE_FN_OFF as i32);
-    let args_addr = pack_args_to_stack(fs, b, all_slots);
-    let nargs_v = emit(b).iconst(I64, all_slots.len() as i64);
+    let args_addr = pack_args_to_stack(b, all_vals);
+    let nargs_v = emit(b).iconst(I64, all_vals.len() as i64);
     let sig = uniform_lua_sig(ctx.module.isa().default_call_conv());
     let sig_ref = b.import_signature(sig);
     let call_inst = emit(b).call_indirect(sig_ref, fn_addr, &[cls_val, nargs_v, args_addr]);
@@ -545,22 +507,20 @@ pub(super) fn emit_indirect_closure_call(
 
 fn emit_pic_miss(
     ctx: &mut CodegenCtx<'_>,
-    fs: &mut FuncState,
     b: &mut FunctionBuilder<'_>,
     method: StrId,
     pic_slot: usize,
-    all_slots: &[(ir::Value, Option<usize>)],
+    all_vals: &[ir::Value],
     multi_ret: bool,
 ) -> ir::Value {
-    let recv_v = load_root_or(fs, b, all_slots[0].1, all_slots[0].0);
     let key_v = ctx.str_val_expr(b, method);
     let gv = ctx.module.declare_data_in_func(ctx.globals_data, b.func);
     let gbase = emit(b).symbol_value(I64, gv);
     let pic_ptr = emit(b).iadd_imm_s(gbase, (pic_slot * PTR_ALIGN) as i64);
     let fref = ctx.module.declare_func_in_func(ctx.rt.pic_method, b.func);
-    let call_inst = emit(b).call(fref, &[recv_v, key_v, pic_ptr]);
+    let call_inst = emit(b).call(fref, &[all_vals[0], key_v, pic_ptr]);
     let callee_v = b.inst_results(call_inst)[0];
-    invoke_rooted_rt_call(ctx, fs, b, callee_v, None, all_slots, multi_ret)
+    invoke_rt_call(ctx, b, callee_v, all_vals, multi_ret)
 }
 
 fn emit_dynamic_call(
@@ -573,30 +533,24 @@ fn emit_dynamic_call(
     args: &[IrExpr],
     multi_ret: bool,
 ) -> ExprVal {
-    let saved = fs.temp_cursor;
     let c_ev = emit_expr(ctx, fs, b, fidx, callee);
     let c_raw = to_val(b, c_ev);
-    let c_slot = push_temp_root(fs, b, c_raw);
-    let rooted_args = eval_and_root_args(ctx, fs, b, fidx, args);
+    let arg_vals = eval_args(ctx, fs, b, fidx, args);
     let res_ty = ctx.facts.call_ret_types[call_id as usize];
     let res = if !multi_ret {
-        emit_dyn_fn_fast(ctx, fs, b, c_raw, c_slot, &rooted_args)
+        emit_dyn_fn_fast(ctx, b, c_raw, &arg_vals)
     } else {
-        invoke_rooted_rt_call(ctx, fs, b, c_raw, c_slot, &rooted_args, true)
+        invoke_rt_call(ctx, b, c_raw, &arg_vals, true)
     };
-    fs.restore_temp_roots(b, saved);
     ExprVal { val: res, repr: Repr::Val, ty: res_ty }
 }
 
 fn emit_dyn_fn_fast(
     ctx: &mut CodegenCtx<'_>,
-    fs: &FuncState,
     b: &mut FunctionBuilder<'_>,
-    c_raw: ir::Value,
-    c_slot: Option<usize>,
-    rooted_args: &[(ir::Value, Option<usize>)],
+    c_cur: ir::Value,
+    arg_vals: &[ir::Value],
 ) -> ir::Value {
-    let c_cur = load_root_or(fs, b, c_slot, c_raw);
     let tag = tag_of_ir(b, c_cur);
     let is_fn = emit(b).icmp_imm_s(IntCC::Equal, tag, TAG_FN as i64);
     let (fast_blk, slow_blk, merge) = (b.create_block(), b.create_block(), b.create_block());
@@ -604,45 +558,40 @@ fn emit_dyn_fn_fast(
     emit(b).brif(is_fn, fast_blk, &[], slow_blk, &[]);
     b.switch_to_block(fast_blk);
     b.seal_block(fast_blk);
-    let fast_v = emit_indirect_closure_call(ctx, fs, b, c_cur, rooted_args);
+    let fast_v = emit_indirect_closure_call(ctx, b, c_cur, arg_vals);
     emit(b).jump(merge, &[fast_v.into()]);
     b.switch_to_block(slow_blk);
     b.seal_block(slow_blk);
-    let slow_v = invoke_rooted_rt_call(ctx, fs, b, c_raw, c_slot, rooted_args, false);
+    let slow_v = invoke_rt_call(ctx, b, c_cur, arg_vals, false);
     emit(b).jump(merge, &[slow_v.into()]);
     b.switch_to_block(merge);
     b.seal_block(merge);
     b.block_params(merge)[0]
 }
 
-pub(super) fn eval_and_root_args(
+pub(super) fn eval_args(
     ctx: &mut CodegenCtx<'_>,
     fs: &mut FuncState,
     b: &mut FunctionBuilder<'_>,
     fidx: usize,
     args: &[IrExpr],
-) -> Vec<(ir::Value, Option<usize>)> {
+) -> Vec<ir::Value> {
     let mut out = Vec::with_capacity(args.len());
     for a in args {
         let ev = emit_expr(ctx, fs, b, fidx, a);
-        let v = to_val(b, ev);
-        let slot = push_temp_root(fs, b, v);
-        out.push((v, slot));
+        out.push(to_val(b, ev));
     }
     out
 }
 
-pub(super) fn invoke_rooted_rt_call(
+pub(super) fn invoke_rt_call(
     ctx: &mut CodegenCtx<'_>,
-    fs: &FuncState,
     b: &mut FunctionBuilder<'_>,
-    callee_raw: ir::Value,
-    callee_slot: Option<usize>,
-    args: &[(ir::Value, Option<usize>)],
+    callee_cur: ir::Value,
+    args: &[ir::Value],
     multi_ret: bool,
 ) -> ir::Value {
-    let args_addr = pack_args_to_stack(fs, b, args);
-    let callee_cur = load_root_or(fs, b, callee_slot, callee_raw);
+    let args_addr = pack_args_to_stack(b, args);
     if multi_ret {
         store_extra_ret_count(ctx, b, 1);
     }
@@ -652,11 +601,7 @@ pub(super) fn invoke_rooted_rt_call(
     b.inst_results(call_inst)[0]
 }
 
-fn pack_args_to_stack(
-    fs: &FuncState,
-    b: &mut FunctionBuilder<'_>,
-    args: &[(ir::Value, Option<usize>)],
-) -> ir::Value {
+fn pack_args_to_stack(b: &mut FunctionBuilder<'_>, args: &[ir::Value]) -> ir::Value {
     if args.is_empty() {
         return emit(b).iconst(I64, 0);
     }
@@ -665,8 +610,7 @@ fn pack_args_to_stack(
         (args.len() * PTR_ALIGN) as u32,
         STACK_ALIGN_SHIFT,
     ));
-    for (idx, item) in args.iter().enumerate() {
-        let v = load_root_or(fs, b, item.1, item.0);
+    for (idx, &v) in args.iter().enumerate() {
         emit(b).stack_store(I64, v, slot, (idx * PTR_ALIGN) as i32);
     }
     emit(b).stack_addr(I64, slot, 0)

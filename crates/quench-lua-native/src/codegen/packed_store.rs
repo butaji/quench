@@ -15,8 +15,8 @@ use crate::hir::{IrExpr, LocalId};
 use crate::types::ValType;
 
 use super::func::{
-    convert_repr, is_tag_arr_or_unboxed, load_local_val, load_root_slot, make_arr_base,
-    push_temp_root, tag_of_ir, to_bool, to_val, ExprVal, FuncState, Repr,
+    convert_repr, is_tag_arr_or_unboxed, load_local_val, make_arr_base, tag_of_ir, to_bool, to_val,
+    ExprVal, FuncState, Repr,
 };
 use super::loops::{match_hoisted_idx_key, refresh_hoisted_arr_ptrs};
 use super::{emit, CodegenCtx};
@@ -52,31 +52,20 @@ pub(super) fn emit_index_store(
         emit_hoisted_ptr_store(ctx, fs, b, fidx, *al, (kind, data_var, cap_var), key, ev);
         return;
     }
-    let saved = fs.temp_cursor;
-    let val_slot = (ev.repr == Repr::Val
-        && (!super::budget::expr_cannot_alloc(table) || !super::budget::expr_cannot_alloc(key)))
-    .then(|| push_temp_root(fs, b, ev.val))
-    .flatten();
     let tbl_ev = super::expr::emit_expr(ctx, fs, b, fidx, table);
-    let tbl_v = to_val(b, tbl_ev);
-    let tbl_slot = (!super::budget::expr_cannot_alloc(key))
-        .then(|| push_temp_root(fs, b, tbl_v))
-        .flatten();
+    let tbl_cur = to_val(b, tbl_ev);
     let key_ev = super::expr::emit_expr(ctx, fs, b, fidx, key);
-    let tbl_cur = load_root_slot_or(fs, b, tbl_slot, tbl_ev.val);
-    let val_cur = ExprVal { val: load_root_slot_or(fs, b, val_slot, ev.val), ..ev };
     if let Some((kind, maybe_nil, track_len, _)) = is_tag_arr_or_unboxed(tbl_ev.ty)
         && matches!(key_ev.ty, ValType::Int | ValType::IntOrNil | ValType::Any)
     {
-        emit_packed_arr_set(ctx, b, tbl_cur, (maybe_nil, track_len), kind, key_ev, val_cur);
+        emit_packed_arr_set(ctx, b, tbl_cur, (maybe_nil, track_len), kind, key_ev, ev);
     } else {
-        let val_v = to_val(b, val_cur);
+        let val_v = to_val(b, ev);
         emit_generic_tbl_set(ctx, b, tbl_cur, key_ev, val_v);
     }
     if !fs.hoisted_arr_ptrs.is_empty() {
         refresh_hoisted_arr_ptrs(fs, b);
     }
-    fs.restore_temp_roots(b, saved);
 }
 
 fn emit_hoisted_ptr_store(
@@ -89,23 +78,19 @@ fn emit_hoisted_ptr_store(
     key: &IrExpr,
     ev: ExprVal,
 ) {
-    let saved = fs.temp_cursor;
-    let val_slot = (ev.repr == Repr::Val).then(|| push_temp_root(fs, b, ev.val)).flatten();
     let key_ev = super::expr::emit_expr(ctx, fs, b, fidx, key);
-    let val_cur = ExprVal { val: load_root_slot_or(fs, b, val_slot, ev.val), ..ev };
     if key_ev.repr != Repr::I64 {
         let tbl_cur = load_local_val(fs, b, al).val;
         let tbl_ty = ctx.facts.local_types[fidx][al.0 as usize];
         if let Some((k, maybe_nil, track_len, _)) = is_tag_arr_or_unboxed(tbl_ty)
             && matches!(key_ev.ty, ValType::Int | ValType::IntOrNil | ValType::Any)
         {
-            emit_packed_arr_set(ctx, b, tbl_cur, (maybe_nil, track_len), k, key_ev, val_cur);
+            emit_packed_arr_set(ctx, b, tbl_cur, (maybe_nil, track_len), k, key_ev, ev);
         } else {
-            let val_v = to_val(b, val_cur);
+            let val_v = to_val(b, ev);
             emit_generic_tbl_set(ctx, b, tbl_cur, key_ev, val_v);
         }
         refresh_hoisted_arr_ptrs(fs, b);
-        fs.restore_temp_roots(b, saved);
         return;
     }
     let cap = b.use_var(cap_var);
@@ -116,23 +101,22 @@ fn emit_hoisted_ptr_store(
     emit(b).brif(in_bounds, fast_blk, &[], slow_blk, &[]);
     b.switch_to_block(fast_blk);
     b.seal_block(fast_blk);
-    emit_hoisted_store(b, data_ptr, key_ev.val, kind, val_cur);
+    emit_hoisted_store(b, data_ptr, key_ev.val, kind, ev);
     emit(b).jump(done_blk, &[]);
     b.switch_to_block(slow_blk);
     b.seal_block(slow_blk);
     let tbl_cur = load_local_val(fs, b, al).val;
-    call_packed_set_slow(ctx, b, tbl_cur, key_ev, val_cur);
+    call_packed_set_slow(ctx, b, tbl_cur, key_ev, ev);
     refresh_hoisted_arr_ptrs(fs, b);
     emit(b).jump(done_blk, &[]);
     b.switch_to_block(done_blk);
     b.seal_block(done_blk);
-    fs.restore_temp_roots(b, saved);
 }
 
 fn is_safe_hoisted_store(kind: u16, ev: ExprVal) -> bool {
     match kind {
         ARR_BYTE_BOOL | ARR_VAL => true,
-        ARR_INT64 => ev.repr == Repr::I64 || matches!(ev.ty, ValType::Nil | ValType::Int),
+        ARR_INT64 => matches!(ev.repr, Repr::I64 | Repr::IntOrNil) || matches!(ev.ty, ValType::Nil | ValType::Int),
         ARR_FLOAT64 => {
             matches!(ev.repr, Repr::F64 | Repr::I64) || matches!(ev.ty, ValType::Nil | ValType::Float)
         }
@@ -174,18 +158,6 @@ fn emit_hoisted_store(b: &mut FunctionBuilder<'_>, data: ir::Value, idx: ir::Val
             let v = to_val(b, val_ev);
             emit(b).store(MemFlagsData::trusted(), v, elem_ptr, 0);
         }
-    }
-}
-
-fn load_root_slot_or(
-    fs: &FuncState,
-    b: &mut FunctionBuilder<'_>,
-    slot: Option<usize>,
-    fallback: ir::Value,
-) -> ir::Value {
-    match slot {
-        Some(idx) => load_root_slot(fs, b, idx),
-        None => fallback,
     }
 }
 
@@ -257,6 +229,11 @@ fn branch_on_int(b: &mut FunctionBuilder<'_>, ev: ExprVal, ok_blk: ir::Block, sl
         emit(b).jump(ok_blk, &[]);
         return;
     }
+    if ev.repr == Repr::IntOrNil {
+        let is_i = emit(b).icmp_imm_s(IntCC::NotEqual, ev.val, INT_NIL_SENTINEL);
+        emit(b).brif(is_i, ok_blk, &[], slow_blk, &[]);
+        return;
+    }
     let tag = tag_of_ir(b, ev.val);
     let is_i = emit(b).icmp_imm_s(IntCC::Equal, tag, TAG_INT as i64);
     emit(b).brif(is_i, ok_blk, &[], slow_blk, &[]);
@@ -310,7 +287,7 @@ fn store_packed_i64(
         let s = emit(b).iconst(I64, INT_NIL_SENTINEL);
         emit(b).store(MemFlagsData::trusted(), s, elem_ptr, 0);
         mark_len_dirty_and_done(b, arr_ptr, track_len, done_blk);
-    } else if val_ev.repr == Repr::I64 {
+    } else if matches!(val_ev.repr, Repr::I64 | Repr::IntOrNil) {
         emit(b).store(MemFlagsData::trusted(), val_ev.val, elem_ptr, 0);
         mark_len_dirty_and_done(b, arr_ptr, track_len, done_blk);
     } else if val_ev.repr == Repr::F64 {
@@ -347,6 +324,8 @@ fn store_packed_f64(
         let bits = emit(b).bitcast(I64, MemFlagsData::new(), fv);
         emit(b).store(MemFlagsData::trusted(), bits, elem_ptr, 0);
         mark_len_dirty_and_done(b, arr_ptr, track_len, done_blk);
+    } else if val_ev.repr == Repr::IntOrNil {
+        emit(b).jump(slow_blk, &[]);
     } else {
         let is_ok = emit(b).icmp_imm_u(IntCC::UnsignedLessThanOrEqual, val_ev.val, VAL_NIL as i64);
         let ok_blk = b.create_block();
@@ -375,6 +354,12 @@ fn mark_len_dirty_and_done(
 fn encode_byte_bool(b: &mut FunctionBuilder<'_>, val_ev: ExprVal) -> ir::Value {
     if val_ev.ty == ValType::Nil {
         return emit(b).iconst(I8, BYTE_NIL as i64);
+    }
+    if val_ev.repr == Repr::IntOrNil {
+        let is_nil = emit(b).icmp_imm_s(IntCC::Equal, val_ev.val, INT_NIL_SENTINEL);
+        let t_v = emit(b).iconst(I8, BYTE_TRUE as i64);
+        let nil_v = emit(b).iconst(I8, BYTE_NIL as i64);
+        return emit(b).select(is_nil, nil_v, t_v);
     }
     let bool_i8 = to_bool(b, val_ev);
     let t_v = emit(b).iconst(I8, BYTE_TRUE as i64);

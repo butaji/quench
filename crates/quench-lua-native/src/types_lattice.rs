@@ -232,6 +232,7 @@ pub struct ProgramFacts {
     pub site_uses_len: Vec<bool>,
     pub immutable_methods: Vec<u8>,
     pub single_method_target: Vec<Option<FuncId>>,
+    #[cfg_attr(not(test), expect(dead_code))]
     pub func_may_alloc: Vec<bool>,
     pub func_escapes: Vec<bool>,
     pub func_needs_closure: Vec<bool>,

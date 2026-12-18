@@ -39,6 +39,7 @@ global_asm!(
     "mov rdi, [rsp]",
     "lea rsi, [rsp + 8]",
     "and rsp, -16",
+    "mov rdx, rsp",
     "call {entry}",
     "mov rdi, rax",
     "call {exit}",
@@ -50,9 +51,9 @@ unsafe extern "C" fn exit_trampoline(code: i32) -> ! {
     unsafe { sys::exit_group(code) }
 }
 
-unsafe extern "C" fn rt_entry(argc: usize, argv: *const *const u8) -> i32 {
+unsafe extern "C" fn rt_entry(argc: usize, argv: *const *const u8, stack_top: *const u64) -> i32 {
     unsafe {
-        gc::init_gc();
+        gc::init_gc(stack_top);
         stdlib::init_arg_table(argc, argv);
         let _ = lua_main();
         sys::flush_stdout();

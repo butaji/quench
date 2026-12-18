@@ -487,3 +487,5 @@ print(bx.v[1], bx.v[3], total, mv, early, ok)
 mod tests_5c;
 #[cfg(test)]
 mod tests_5d;
+#[cfg(test)]
+mod tests_5e;

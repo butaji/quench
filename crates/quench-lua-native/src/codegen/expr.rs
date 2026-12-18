@@ -16,8 +16,8 @@ use crate::types::ValType;
 
 use super::expr_ops::{emit_binary, emit_unary};
 use super::func::{
-    convert_repr, is_tag_arr_or_unboxed, load_global, load_local_val, load_root_slot, load_upval,
-    make_arr_base, push_temp_root, tag_of_ir, to_val, ExprVal, FuncState, Repr, VarSlot,
+    convert_repr, is_tag_arr_or_unboxed, load_global, load_local_val, load_upval, make_arr_base,
+    tag_of_ir, to_val, ExprVal, FuncState, Repr, VarSlot,
 };
 use super::{emit, CodegenCtx};
 
@@ -211,15 +211,9 @@ fn emit_index_get(
         IrExpr::Local(l) => Some(*l),
         _ => None,
     };
-    let saved = fs.temp_cursor;
     let tbl_ev = emit_expr(ctx, fs, b, fidx, table);
-    let tbl_v = to_val(b, tbl_ev);
-    let tbl_slot = (!super::budget::expr_cannot_alloc(key))
-        .then(|| push_temp_root(fs, b, tbl_v))
-        .flatten();
+    let tbl_cur = to_val(b, tbl_ev);
     let key_ev = emit_expr(ctx, fs, b, fidx, key);
-    let tbl_cur = load_root_or(fs, b, tbl_slot, tbl_v);
-    fs.restore_temp_roots(b, saved);
     if let Some((kind, maybe_nil, _, elem_id)) = is_tag_arr_or_unboxed(tbl_ev.ty)
         && matches!(key_ev.ty, ValType::Int | ValType::Any)
     {
@@ -426,12 +420,8 @@ fn emit_table_ctor(
     if fields.is_empty() {
         return ExprVal { val: init, repr: Repr::Val, ty };
     }
-    let saved = fs.temp_cursor;
-    let tbl_slot = push_temp_root(fs, b, init);
-    populate_table_fields(ctx, fs, b, fidx, tbl_slot, init, fields, None);
-    let final_tbl = load_root_or(fs, b, tbl_slot, init);
-    fs.restore_temp_roots(b, saved);
-    ExprVal { val: final_tbl, repr: Repr::Val, ty }
+    populate_table_fields(ctx, fs, b, fidx, init, fields, None);
+    ExprVal { val: init, repr: Repr::Val, ty }
 }
 
 fn emit_sized_arr_ctor(
@@ -472,12 +462,8 @@ fn emit_sized_arr_ctor(
     if !has_other {
         return ExprVal { val: init, repr: Repr::Val, ty };
     }
-    let saved = fs.temp_cursor;
-    let tbl_slot = push_temp_root(fs, b, init);
-    populate_table_fields(ctx, fs, b, fidx, tbl_slot, init, fields, Some(sk));
-    let final_tbl = load_root_or(fs, b, tbl_slot, init);
-    fs.restore_temp_roots(b, saved);
-    ExprVal { val: final_tbl, repr: Repr::Val, ty }
+    populate_table_fields(ctx, fs, b, fidx, init, fields, Some(sk));
+    ExprVal { val: init, repr: Repr::Val, ty }
 }
 
 fn alloc_table_or_arr(
@@ -506,41 +492,35 @@ fn populate_table_fields(
     fs: &mut FuncState,
     b: &mut FunctionBuilder<'_>,
     fidx: usize,
-    tbl_slot: Option<usize>,
     raw_tbl: ir::Value,
     fields: &[IrTableField],
     skip_key: Option<StrId>,
 ) {
     let mut pos: i64 = 1;
     for f in fields {
-        let saved_inner = fs.temp_cursor;
         match f {
             IrTableField::Positional(e) => {
                 let v_ev = emit_expr(ctx, fs, b, fidx, e);
                 let v = to_val(b, v_ev);
                 let idx_v = emit(b).iconst(I64, pos);
-                let t = load_root_or(fs, b, tbl_slot, raw_tbl);
                 let fref = ctx.module.declare_func_in_func(ctx.rt.tbl_set_int, b.func);
-                emit(b).call(fref, &[t, idx_v, v]);
+                emit(b).call(fref, &[raw_tbl, idx_v, v]);
                 pos += 1;
             }
             IrTableField::Named(k, e) => {
                 if skip_key == Some(*k) {
-                    fs.restore_temp_roots(b, saved_inner);
                     continue;
                 }
                 let v_ev = emit_expr(ctx, fs, b, fidx, e);
                 let v = to_val(b, v_ev);
                 let kv = ctx.str_val_expr(b, *k);
-                let t = load_root_or(fs, b, tbl_slot, raw_tbl);
                 let fref = ctx.module.declare_func_in_func(ctx.rt.tbl_set, b.func);
-                emit(b).call(fref, &[t, kv, v]);
+                emit(b).call(fref, &[raw_tbl, kv, v]);
             }
             IrTableField::Indexed(k, e) => {
-                store_indexed_field(ctx, fs, b, fidx, tbl_slot, raw_tbl, k, e);
+                store_indexed_field(ctx, fs, b, fidx, raw_tbl, k, e);
             }
         }
-        fs.restore_temp_roots(b, saved_inner);
     }
 }
 
@@ -549,20 +529,16 @@ fn store_indexed_field(
     fs: &mut FuncState,
     b: &mut FunctionBuilder<'_>,
     fidx: usize,
-    tbl_slot: Option<usize>,
     raw_tbl: ir::Value,
     k: &IrExpr,
     e: &IrExpr,
 ) {
     let k_ev = emit_expr(ctx, fs, b, fidx, k);
     let kv = to_val(b, k_ev);
-    let ks = push_temp_root(fs, b, kv);
     let v_ev = emit_expr(ctx, fs, b, fidx, e);
     let v = to_val(b, v_ev);
-    let kc = load_root_or(fs, b, ks, kv);
-    let t = load_root_or(fs, b, tbl_slot, raw_tbl);
     let fref = ctx.module.declare_func_in_func(ctx.rt.tbl_set, b.func);
-    emit(b).call(fref, &[t, kc, v]);
+    emit(b).call(fref, &[raw_tbl, kv, v]);
 }
 
 fn emit_closure(
@@ -590,18 +566,13 @@ fn emit_closure(
     let fref = ctx.module.declare_func_in_func(ctx.rt.closure_new, b.func);
     let cls_inst = emit(b).call(fref, &[fn_addr, arity_v, env_len_v]);
     let cls_raw = b.inst_results(cls_inst)[0];
-    let saved = fs.temp_cursor;
-    let cls_slot = push_temp_root(fs, b, cls_raw);
     let set_fref = ctx.module.declare_func_in_func(ctx.rt.closure_set_env, b.func);
     for (idx, cap) in upvals.iter().enumerate() {
         let cap_v = load_capture_for_child(fs, b, cap);
-        let cls_cur = load_root_or(fs, b, cls_slot, cls_raw);
         let idx_v = emit(b).iconst(I64, idx as i64);
-        emit(b).call(set_fref, &[cls_cur, idx_v, cap_v]);
+        emit(b).call(set_fref, &[cls_raw, idx_v, cap_v]);
     }
-    let final_cls = load_root_or(fs, b, cls_slot, cls_raw);
-    fs.restore_temp_roots(b, saved);
-    ExprVal { val: final_cls, repr: Repr::Val, ty: ValType::Fn(Some(fid)) }
+    ExprVal { val: cls_raw, repr: Repr::Val, ty: ValType::Fn(Some(fid)) }
 }
 
 fn load_capture_for_child(fs: &FuncState, b: &mut FunctionBuilder<'_>, cap: &UpvalCapture) -> ir::Value {
@@ -611,23 +582,11 @@ fn load_capture_for_child(fs: &FuncState, b: &mut FunctionBuilder<'_>, cap: &Upv
         return emit(b).load(I64, MemFlagsData::trusted(), env_ptr, off);
     }
     match fs.slots[cap.source_index as usize] {
-        VarSlot::Boxed(slot) | VarSlot::Rooted(slot, _) => load_root_slot(fs, b, slot),
+        VarSlot::Boxed(var) => b.use_var(var),
         VarSlot::Unboxed(var, ty) => {
             let repr = super::func::repr_for_ty(ty);
             let raw_v = b.use_var(var);
             to_val(b, ExprVal { val: raw_v, repr, ty })
         }
-    }
-}
-
-pub(super) fn load_root_or(
-    fs: &FuncState,
-    b: &mut FunctionBuilder<'_>,
-    slot: Option<usize>,
-    fallback: ir::Value,
-) -> ir::Value {
-    match slot {
-        Some(idx) => load_root_slot(fs, b, idx),
-        None => fallback,
     }
 }

@@ -57,7 +57,8 @@ const BUILTIN_SYM_NAMES: [&str; BUILTIN_SYM_COUNT] = [
 ];
 
 pub(super) struct RtSymbols {
-    pub(super) root_stack_ptr: DataId,
+    pub(super) arena_base: DataId,
+    pub(super) alloc_bits: DataId,
     pub(super) global_roots_ptr: DataId,
     pub(super) global_roots_len: DataId,
     pub(super) heap_ptr: DataId,
@@ -139,7 +140,8 @@ impl RtSymbols {
 
     fn empty(z: ClifFuncId, builtin_closures: [DataId; BUILTIN_SYM_COUNT], m: &mut ObjectModule) -> Result<Self, String> {
         Ok(Self {
-            root_stack_ptr: decl_data(m, "ROOT_STACK_PTR", true)?,
+            arena_base: decl_data(m, "ARENA_BASE", true)?,
+            alloc_bits: decl_data(m, "ALLOC_BITS", true)?,
             global_roots_ptr: decl_data(m, "GLOBAL_ROOTS_PTR", true)?,
             global_roots_len: decl_data(m, "GLOBAL_ROOTS_LEN", true)?,
             heap_ptr: decl_data(m, "HEAP_PTR", true)?,

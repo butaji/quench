@@ -7,14 +7,13 @@ use cranelift_frontend::FunctionBuilder;
 use cranelift_module::Module;
 use quench_lua::ast::{BinOp, UnOp};
 
-use crate::abi::{ARR_LEN_OFF, QNAN_TAG_MIN, STR_LEN_OFF, TAG_INT, VAL_NIL};
+use crate::abi::{ARR_LEN_OFF, INT_NIL_SENTINEL, QNAN_TAG_MIN, STR_LEN_OFF, TAG_INT, VAL_NIL};
 use crate::hir::*;
 use crate::types::ValType;
 
-use super::expr::{emit_expr, load_root_or};
+use super::expr::emit_expr;
 use super::func::{
-    convert_repr, make_arr_base, push_temp_root, tag_of_ir, to_bool, to_val, val_to_f64, ExprVal,
-    FuncState, Repr,
+    convert_repr, make_arr_base, tag_of_ir, to_bool, to_val, val_to_f64, ExprVal, FuncState, Repr,
 };
 use super::{emit, CodegenCtx};
 
@@ -252,14 +251,8 @@ fn emit_binary_eager(
     left: &IrExpr,
     right: &IrExpr,
 ) -> ExprVal {
-    let saved = fs.temp_cursor;
-    let lev_raw = emit_expr(ctx, fs, b, fidx, left);
-    let lslot = (lev_raw.repr == Repr::Val && !super::budget::expr_cannot_alloc(right))
-        .then(|| push_temp_root(fs, b, lev_raw.val))
-        .flatten();
+    let lev = emit_expr(ctx, fs, b, fidx, left);
     let rev = emit_expr(ctx, fs, b, fidx, right);
-    let lev = ExprVal { val: load_root_or(fs, b, lslot, lev_raw.val), ..lev_raw };
-    fs.restore_temp_roots(b, saved);
     if op == BinOp::Concat {
         let args = [to_val(b, lev), to_val(b, rev)];
         let fref = ctx.module.declare_func_in_func(ctx.rt.str_concat, b.func);
@@ -581,6 +574,8 @@ fn try_emit_fast_eq(b: &mut FunctionBuilder<'_>, op: BinOp, lev: ExprVal, rev: E
         let other = if lev.ty == ValType::Nil { rev } else { lev };
         let val = if other.ty == ValType::Nil {
             emit(b).iconst(I8, i64::from(op == BinOp::Eq))
+        } else if other.repr == Repr::IntOrNil {
+            emit(b).icmp_imm_s(cc, other.val, INT_NIL_SENTINEL)
         } else if other.repr != Repr::Val {
             emit(b).iconst(I8, i64::from(op == BinOp::Ne))
         } else {
@@ -694,7 +689,7 @@ fn call_rt_binop(
 }
 
 fn may_be_int(ev: ExprVal) -> bool {
-    matches!(ev.repr, Repr::I64)
+    matches!(ev.repr, Repr::I64 | Repr::IntOrNil)
         || matches!(ev.ty, ValType::Int | ValType::IntOrNil | ValType::Any | ValType::Unknown)
 }
 
@@ -702,14 +697,23 @@ fn may_be_float(ev: ExprVal) -> bool {
     matches!(ev.repr, Repr::F64) || matches!(ev.ty, ValType::Float | ValType::Any | ValType::Unknown)
 }
 
+fn is_ev_int(b: &mut FunctionBuilder<'_>, ev: ExprVal) -> ir::Value {
+    match ev.repr {
+        Repr::I64 => emit(b).iconst(I8, 1),
+        Repr::IntOrNil => emit(b).icmp_imm_s(IntCC::NotEqual, ev.val, INT_NIL_SENTINEL),
+        Repr::Val => is_tag_int(b, ev.val),
+        Repr::F64 | Repr::Bool => emit(b).iconst(I8, 0),
+    }
+}
+
 fn check_both_int(b: &mut FunctionBuilder<'_>, a: ExprVal, c: ExprVal) -> ir::Value {
     match (a.repr == Repr::I64, c.repr == Repr::I64) {
         (true, true) => emit(b).iconst(I8, 1),
-        (true, false) => is_tag_int(b, c.val),
-        (false, true) => is_tag_int(b, a.val),
+        (true, false) => is_ev_int(b, c),
+        (false, true) => is_ev_int(b, a),
         (false, false) => {
-            let ta = is_tag_int(b, a.val);
-            let tc = is_tag_int(b, c.val);
+            let ta = is_ev_int(b, a);
+            let tc = is_ev_int(b, c);
             emit(b).band(ta, tc)
         }
     }
@@ -725,7 +729,7 @@ fn check_both_float(b: &mut FunctionBuilder<'_>, a: ExprVal, c: ExprVal) -> ir::
 fn is_val_float(b: &mut FunctionBuilder<'_>, ev: ExprVal) -> ir::Value {
     match ev.repr {
         Repr::F64 => emit(b).iconst(I8, 1),
-        Repr::I64 | Repr::Bool => emit(b).iconst(I8, 0),
+        Repr::I64 | Repr::IntOrNil | Repr::Bool => emit(b).iconst(I8, 0),
         Repr::Val => emit(b).icmp_imm_u(IntCC::UnsignedLessThan, ev.val, QNAN_TAG_MIN as i64),
     }
 }

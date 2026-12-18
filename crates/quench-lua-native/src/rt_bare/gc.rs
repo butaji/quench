@@ -1,30 +1,46 @@
-//! Minimal Cheney semi-space copying garbage collector with shadow root stack.
+//! Non-moving Mark-Region (Immix) garbage collector with large-object space and shadow root stack.
 
 use crate::abi::*;
 use crate::sys;
 
-const INITIAL_SPACE_BYTES: usize = 65536;
-const REUSE_NO_MADVISE_LIMIT: usize = 128 * 1024;
-const SMALL_SPACE_LIMIT: usize = 512 * 1024;
-const ONE_MB: usize = 1024 * 1024;
+const BLOCK_SHIFT: usize = 14;
+const BLOCK_SIZE: usize = 1 << BLOCK_SHIFT;
+const LINE_SHIFT: usize = 7;
+const LINE_SIZE: usize = 1 << LINE_SHIFT;
+const LINES_PER_BLOCK: usize = BLOCK_SIZE / LINE_SIZE;
+const ARENA_BYTES: usize = 256 * 1024 * 1024;
+const NUM_BLOCKS: usize = ARENA_BYTES / BLOCK_SIZE;
+const MARK_BITS_PER_BLOCK: usize = BLOCK_SIZE / 64;
+const MARK_BITS_BYTES: usize = ARENA_BYTES / 64;
+const LINE_MARKS_BYTES: usize = ARENA_BYTES / LINE_SIZE;
+const MARK_STACK_CAP: usize = 512 * 1024;
+const MARK_STACK_BYTES: usize = MARK_STACK_CAP * PTR_ALIGN;
+const LARGE_OBJ_THRESH: usize = 8192;
 const PAGE_BYTES: usize = 4096;
-const GROW_NUM: usize = 3;
-const GROW_DEN: usize = 2;
-const LIVE_GROW_NUM: usize = 5;
-const LIVE_GROW_DEN: usize = 8;
-const LIVE_NEED_NUM: usize = 3;
-const LIVE_NEED_DEN: usize = 4;
-const SHRINK_THRESHOLD_DIV: usize = 4;
+const INITIAL_GC_THRESHOLD: usize = 64 * 1024;
+const MAX_GC_THRESHOLD: usize = 2 * 1024 * 1024;
+const REUSE_NO_MADVISE_LIMIT: usize = 128 * 1024;
+const BLK_EMPTY: u8 = 0;
+const BLK_USED: u8 = 1;
 const ROOT_STACK_CAP: usize = 65536;
 const GLOBAL_SLOTS_MAX: usize = 4096;
 pub const EXTRA_RETS_CAP: usize = 16;
 pub const STDLIB_MOD_COUNT: usize = 6;
+const U64_WORDS_PER_LINE_BLOCK: usize = LINES_PER_BLOCK / 8;
+
+#[repr(C)]
+struct LargeHdr {
+    next: *mut LargeHdr,
+    size_and_mark: usize,
+}
+const LARGE_HDR_SIZE: usize = core::mem::size_of::<LargeHdr>();
 
 static mut ROOT_STACK: [u64; ROOT_STACK_CAP] = [0; ROOT_STACK_CAP];
 static mut GLOBAL_SLOTS: [u64; GLOBAL_SLOTS_MAX] = [0; GLOBAL_SLOTS_MAX];
+static mut BLK_STATES: [u8; NUM_BLOCKS] = [BLK_EMPTY; NUM_BLOCKS];
+
 #[unsafe(no_mangle)]
 pub static mut STDLIB_MODULES: [u64; STDLIB_MOD_COUNT] = [VAL_NIL; STDLIB_MOD_COUNT];
-
 #[unsafe(no_mangle)]
 pub static mut HEAP_PTR: *mut u8 = core::ptr::null_mut();
 #[unsafe(no_mangle)]
@@ -41,28 +57,44 @@ pub static mut LUA_ARG_TABLE: u64 = VAL_NIL;
 pub static mut EXTRA_RETS: [u64; EXTRA_RETS_CAP] = [VAL_NIL; EXTRA_RETS_CAP];
 #[unsafe(no_mangle)]
 pub static mut EXTRA_RET_COUNT: usize = 1;
-
-static mut FROM_START: *mut u8 = core::ptr::null_mut();
-static mut TO_START: *mut u8 = core::ptr::null_mut();
-static mut SPACE_CAP: usize = 0;
-static mut TO_CAP: usize = 0;
-static mut LAST_LIVE: usize = 0;
 #[unsafe(no_mangle)]
 pub static mut NEXT_OBJ_ID: u64 = 1;
-static mut SCAN_PTR: *mut u8 = core::ptr::null_mut();
-static mut COPY_PTR: *mut u8 = core::ptr::null_mut();
 
-pub unsafe fn init_gc() {
+#[unsafe(no_mangle)]
+pub static mut ARENA_BASE: *mut u8 = core::ptr::null_mut();
+#[unsafe(no_mangle)]
+pub static mut ALLOC_BITS: *mut u8 = core::ptr::null_mut();
+static mut STACK_TOP: *const u64 = core::ptr::null();
+static mut MARK_BITS: *mut u8 = core::ptr::null_mut();
+static mut LINE_MARKS: *mut u8 = core::ptr::null_mut();
+static mut MARK_STACK: *mut *mut u8 = core::ptr::null_mut();
+static mut MARK_SP: usize = 0;
+static mut MARK_OVERFLOW: bool = false;
+static mut HIGH_BLOCK: usize = 0;
+static mut ACTIVE_BLOCKS: usize = 0;
+static mut SCAN_BLOCK: usize = 0;
+static mut SCAN_LINE: usize = 0;
+static mut LARGE_HEAD: *mut LargeHdr = core::ptr::null_mut();
+static mut LARGE_COUNT: usize = 0;
+static mut LARGE_MIN: usize = usize::MAX;
+static mut LARGE_MAX: usize = 0;
+static mut ALLOC_SINCE_GC: usize = 0;
+static mut LIVE_BYTES: usize = 0;
+static mut GC_THRESHOLD: usize = INITIAL_GC_THRESHOLD;
+
+pub unsafe fn init_gc(stack_top: *const u64) {
     unsafe {
+        STACK_TOP = stack_top;
         ROOT_STACK_PTR = (&raw mut ROOT_STACK).cast::<u64>();
         GLOBAL_ROOTS_PTR = (&raw mut GLOBAL_SLOTS).cast::<u64>();
-        SPACE_CAP = INITIAL_SPACE_BYTES;
-        TO_CAP = INITIAL_SPACE_BYTES;
-        LAST_LIVE = 0;
-        FROM_START = sys::mmap_anon(SPACE_CAP);
-        TO_START = sys::mmap_anon(TO_CAP);
-        HEAP_PTR = FROM_START;
-        HEAP_END = FROM_START.add(SPACE_CAP);
+        let raw = sys::mmap_reserve(ARENA_BYTES + BLOCK_SIZE);
+        let mask = BLOCK_SIZE - 1;
+        ARENA_BASE = ((raw as usize + mask) & !mask) as *mut u8;
+        ALLOC_BITS = sys::mmap_reserve(MARK_BITS_BYTES);
+        MARK_BITS = sys::mmap_reserve(MARK_BITS_BYTES);
+        LINE_MARKS = sys::mmap_reserve(LINE_MARKS_BYTES);
+        MARK_STACK = sys::mmap_reserve(MARK_STACK_BYTES).cast::<*mut u8>();
+        GC_THRESHOLD = INITIAL_GC_THRESHOLD;
     }
 }
 
@@ -91,20 +123,34 @@ pub unsafe fn root_push(v: u64) {
 
 #[inline]
 pub unsafe fn root_restore(mark: *mut u64) {
-    unsafe {
-        ROOT_STACK_PTR = mark;
-    }
+    unsafe { ROOT_STACK_PTR = mark }
+}
+
+#[inline]
+unsafe fn mark_alloc_bit(p: *mut u8) {
+    let word_idx = (p as usize - unsafe { ARENA_BASE } as usize) >> 3;
+    let byte_p = unsafe { ALLOC_BITS.add(word_idx >> 3) };
+    unsafe { *byte_p |= 1_u8 << (word_idx & 7) };
+}
+
+#[inline]
+unsafe fn is_alloc_bit(word_idx: usize) -> bool {
+    let byte = unsafe { *ALLOC_BITS.add(word_idx >> 3) };
+    (byte & (1_u8 << (word_idx & 7))) != 0
 }
 
 #[inline]
 pub unsafe fn alloc_bytes(size: usize) -> *mut u8 {
     let aligned = align_up_8(size);
     unsafe {
-        let avail = (HEAP_END as usize).saturating_sub(HEAP_PTR as usize);
-        if aligned <= avail {
-            let p = HEAP_PTR;
-            HEAP_PTR = p.add(aligned);
-            return p;
+        if aligned <= LARGE_OBJ_THRESH {
+            let avail = (HEAP_END as usize).saturating_sub(HEAP_PTR as usize);
+            if aligned <= avail {
+                let p = HEAP_PTR;
+                HEAP_PTR = p.add(aligned);
+                mark_alloc_bit(p);
+                return p;
+            }
         }
         alloc_slow(aligned)
     }
@@ -114,24 +160,145 @@ pub unsafe fn alloc_bytes(size: usize) -> *mut u8 {
 #[inline(never)]
 unsafe fn alloc_slow(aligned: usize) -> *mut u8 {
     unsafe {
-        collect(aligned);
+        if aligned > LARGE_OBJ_THRESH {
+            if ALLOC_SINCE_GC >= GC_THRESHOLD {
+                collect();
+            }
+            return alloc_large(aligned);
+        }
+        if ALLOC_SINCE_GC < GC_THRESHOLD && (find_next_hole(aligned) || grab_fresh_block()) {
+            return bump_current(aligned);
+        }
+        collect();
+        if find_next_hole(aligned) || grab_fresh_block() {
+            return bump_current(aligned);
+        }
+        sys::exit_group(1)
+    }
+}
+
+#[inline]
+unsafe fn bump_current(aligned: usize) -> *mut u8 {
+    unsafe {
         let p = HEAP_PTR;
         HEAP_PTR = p.add(aligned);
+        mark_alloc_bit(p);
         p
     }
 }
 
 #[inline]
-fn is_heap_tagged(v: u64) -> bool {
-    let tag = tag_of(v);
-    tag >= TAG_STR && v != TOMBSTONE_KEY
+fn align_page(n: usize) -> usize {
+    let mask = PAGE_BYTES - 1;
+    (n + mask) & !mask
+}
+
+unsafe fn alloc_large(aligned: usize) -> *mut u8 {
+    let map_bytes = align_page(LARGE_HDR_SIZE + aligned);
+    let raw = unsafe { sys::mmap_anon(map_bytes) };
+    let hdr = raw.cast::<LargeHdr>();
+    unsafe {
+        (*hdr).next = LARGE_HEAD;
+        (*hdr).size_and_mark = map_bytes;
+        LARGE_HEAD = hdr;
+        LARGE_COUNT += 1;
+        let payload = raw.add(LARGE_HDR_SIZE);
+        let addr = payload as usize;
+        if addr < LARGE_MIN {
+            LARGE_MIN = addr;
+        }
+        if addr > LARGE_MAX {
+            LARGE_MAX = addr;
+        }
+        ALLOC_SINCE_GC += map_bytes;
+        payload
+    }
 }
 
 #[inline]
-unsafe fn in_from_space(ptr: *const u8) -> bool {
-    let base = unsafe { FROM_START } as usize;
-    let addr = ptr as usize;
-    addr.wrapping_sub(base) < unsafe { SPACE_CAP }
+unsafe fn blk_state(b: usize) -> u8 {
+    unsafe { *(&raw const BLK_STATES).cast::<u8>().add(b) }
+}
+
+#[inline]
+unsafe fn set_blk_state(b: usize, val: u8) {
+    unsafe { *(&raw mut BLK_STATES).cast::<u8>().add(b) = val };
+}
+
+unsafe fn grab_fresh_block() -> bool {
+    unsafe {
+        if HIGH_BLOCK >= NUM_BLOCKS {
+            return false;
+        }
+        let b = HIGH_BLOCK;
+        HIGH_BLOCK += 1;
+        SCAN_BLOCK = HIGH_BLOCK;
+        SCAN_LINE = 0;
+        set_blk_state(b, BLK_USED);
+        ACTIVE_BLOCKS += 1;
+        let ptr = ARENA_BASE.add(b << BLOCK_SHIFT);
+        HEAP_PTR = ptr;
+        HEAP_END = ptr.add(BLOCK_SIZE);
+        ALLOC_SINCE_GC += BLOCK_SIZE;
+        true
+    }
+}
+
+unsafe fn find_next_hole(needed: usize) -> bool {
+    let need_lines = (needed + LINE_SIZE - 1) >> LINE_SHIFT;
+    unsafe {
+        let mut b = SCAN_BLOCK;
+        let mut l = SCAN_LINE;
+        while b < HIGH_BLOCK {
+            let lm = LINE_MARKS.add(b * LINES_PER_BLOCK);
+            while l < LINES_PER_BLOCK {
+                if *lm.add(l) != 0 {
+                    l += 1;
+                    continue;
+                }
+                let start = l;
+                while l < LINES_PER_BLOCK && *lm.add(l) == 0 {
+                    l += 1;
+                }
+                if l - start >= need_lines {
+                    return commit_hole(b, start, l);
+                }
+            }
+            b += 1;
+            l = 0;
+        }
+        SCAN_BLOCK = HIGH_BLOCK;
+        SCAN_LINE = 0;
+        false
+    }
+}
+
+unsafe fn commit_hole(b: usize, start: usize, end: usize) -> bool {
+    unsafe {
+        if blk_state(b) == BLK_EMPTY {
+            set_blk_state(b, BLK_USED);
+            ACTIVE_BLOCKS += 1;
+        }
+        let base = ARENA_BASE.add((b << BLOCK_SHIFT) + (start << LINE_SHIFT));
+        let bytes = (end - start) << LINE_SHIFT;
+        HEAP_PTR = base;
+        HEAP_END = base.add(bytes);
+        SCAN_BLOCK = b;
+        SCAN_LINE = end;
+        ALLOC_SINCE_GC += bytes;
+        true
+    }
+}
+
+#[inline]
+fn is_heap_tagged(v: u64) -> bool {
+    tag_of(v) >= TAG_STR && v != TOMBSTONE_KEY
+}
+
+#[inline]
+unsafe fn in_arena(ptr: *const u8) -> bool {
+    let base = unsafe { ARENA_BASE } as usize;
+    (ptr as usize).wrapping_sub(base) < ARENA_BYTES
 }
 
 unsafe fn obj_byte_size(ptr: *const u8) -> usize {
@@ -158,217 +325,384 @@ unsafe fn obj_byte_size(ptr: *const u8) -> usize {
     }
 }
 
-unsafe fn forward_ptr(ptr: *mut u8) -> *mut u8 {
-    if ptr.is_null() || !unsafe { in_from_space(ptr) } {
-        return ptr;
-    }
-    let hdr = unsafe { *(ptr as *const u64) };
-    if (hdr & HDR_FWD_BIT) != 0 {
-        return (hdr & !HDR_FWD_BIT) as *mut u8;
-    }
-    let size = unsafe { obj_byte_size(ptr) };
-    let dst = unsafe { COPY_PTR };
-    unsafe {
-        COPY_PTR = dst.add(size);
-        sys::memcpy(dst.cast(), ptr.cast(), size);
-        *(ptr as *mut u64) = (dst as u64) | HDR_FWD_BIT;
-    }
-    dst
-}
-
 #[inline]
-unsafe fn forward_val(slot: *mut u64) {
-    let v = unsafe { *slot };
-    if is_heap_tagged(v) {
-        let tag_bits = v & !PAYLOAD_MASK;
-        let ptr = (v & PAYLOAD_MASK) as *mut u8;
-        let new_ptr = unsafe { forward_ptr(ptr) };
-        unsafe { *slot = tag_bits | (new_ptr as u64 & PAYLOAD_MASK) };
-    }
-}
-
-unsafe fn forward_interior_buf(slot: *mut *mut u8) {
-    let data = unsafe { *slot };
-    if !data.is_null() {
-        let raw = unsafe { data.sub(RAW_BUF_DATA_OFF) };
-        let new_raw = unsafe { forward_ptr(raw) };
-        unsafe { *slot = new_raw.add(RAW_BUF_DATA_OFF) };
-    }
-}
-
-unsafe fn scan_object(ptr: *mut u8) -> usize {
-    let hdr = unsafe { *(ptr as *const u64) };
-    let kind = hdr_kind(hdr);
-    let sub = hdr_sub(hdr);
-    let meta = hdr_meta(hdr) as usize;
+unsafe fn push_mark(ptr: *mut u8) {
     unsafe {
-        scan_object_fields(ptr, kind, sub, meta);
-        obj_byte_size(ptr)
-    }
-}
-
-unsafe fn scan_object_fields(ptr: *mut u8, kind: u64, sub: u16, meta: usize) {
-    unsafe {
-        match kind {
-            KIND_STR if sub == STR_SUB_SLICE => forward_val(ptr.add(STR_SLICE_BASE_OFF) as *mut u64),
-            KIND_TBL => {
-                forward_interior_buf(ptr.add(TBL_ARR_DATA_OFF) as *mut *mut u8);
-                forward_interior_buf(ptr.add(TBL_HASH_DATA_OFF) as *mut *mut u8);
-                forward_val(ptr.add(TBL_META_OFF) as *mut u64);
-            }
-            KIND_ARR => forward_interior_buf(ptr.add(ARR_DATA_OFF) as *mut *mut u8),
-            KIND_CLOSURE => forward_val_slice(ptr.add(CLOSURE_ENV_OFF) as *mut u64, meta),
-            KIND_UPVAL => forward_val(ptr.add(UPVAL_VAL_OFF) as *mut u64),
-            KIND_STRUCT => {
-                forward_val(ptr.add(STRUCT_META_OFF) as *mut u64);
-                let mut mask = crate::struct_rt::struct_ptr_mask(sub);
-                while mask != 0 {
-                    let bit = mask.trailing_zeros() as usize;
-                    mask &= mask - 1;
-                    forward_val(ptr.add(STRUCT_FIELDS_OFF + bit * PTR_ALIGN) as *mut u64);
-                }
-            }
-            KIND_RAW_BUF if sub == RAW_SUB_VALS => {
-                forward_val_slice(ptr.add(RAW_BUF_DATA_OFF) as *mut u64, meta);
-            }
-            _ => {}
+        if MARK_SP < MARK_STACK_CAP {
+            *MARK_STACK.add(MARK_SP) = ptr;
+            MARK_SP += 1;
+        } else {
+            MARK_OVERFLOW = true;
         }
     }
 }
 
+unsafe fn mark_ptr(ptr: *mut u8) {
+    if ptr.is_null() {
+        return;
+    }
+    if unsafe { in_arena(ptr) } {
+        let word_idx = (ptr as usize - unsafe { ARENA_BASE } as usize) >> 3;
+        let byte_p = unsafe { MARK_BITS.add(word_idx >> 3) };
+        let bit = 1_u8 << (word_idx & 7);
+        let cur = unsafe { *byte_p };
+        if (cur & bit) == 0 {
+            unsafe {
+                *byte_p = cur | bit;
+                push_mark(ptr);
+            }
+        }
+        return;
+    }
+    let addr = ptr as usize;
+    unsafe {
+        if LARGE_COUNT == 0 || addr < LARGE_MIN || addr > LARGE_MAX {
+            return;
+        }
+        mark_large_if_found(ptr);
+    }
+}
+
+unsafe fn mark_large_if_found(ptr: *mut u8) {
+    let mut cur = unsafe { LARGE_HEAD };
+    while !cur.is_null() {
+        let payload = unsafe { cur.cast::<u8>().add(LARGE_HDR_SIZE) };
+        if payload == ptr {
+            let sm = unsafe { (*cur).size_and_mark };
+            if (sm & 1) == 0 {
+                unsafe {
+                    (*cur).size_and_mark = sm | 1;
+                    push_mark(ptr);
+                }
+            }
+            return;
+        }
+        cur = unsafe { (*cur).next };
+    }
+}
+
 #[inline]
-unsafe fn forward_val_slice(mut ptr: *mut u64, count: usize) {
+unsafe fn mark_val(v: u64) {
+    if is_heap_tagged(v) {
+        unsafe { mark_ptr((v & PAYLOAD_MASK) as *mut u8) };
+    }
+}
+
+unsafe fn mark_interior_buf(data: *mut u8) {
+    if !data.is_null() {
+        unsafe { mark_ptr(data.sub(RAW_BUF_DATA_OFF)) };
+    }
+}
+
+unsafe fn mark_val_slice(mut ptr: *const u64, count: usize) {
     let mut i = 0;
     while i < count {
         unsafe {
-            forward_val(ptr);
+            mark_val(*ptr);
             ptr = ptr.add(1);
         }
         i += 1;
     }
 }
 
-unsafe fn scan_roots() {
+unsafe fn mark_obj_lines(ptr: *mut u8, size: usize) {
+    let off = ptr as usize - unsafe { ARENA_BASE } as usize;
+    let l0 = off >> LINE_SHIFT;
+    let l1 = (off + size - 1) >> LINE_SHIFT;
+    let mut l = l0;
+    while l <= l1 {
+        unsafe { *LINE_MARKS.add(l) = 1 };
+        l += 1;
+    }
+}
+
+unsafe fn scan_object_fields(ptr: *const u8) {
+    let hdr = unsafe { *(ptr as *const u64) };
+    let kind = hdr_kind(hdr);
+    let sub = hdr_sub(hdr);
+    let meta = hdr_meta(hdr) as usize;
     unsafe {
-        let root_base = (&raw mut ROOT_STACK).cast::<u64>();
-        let root_count = (ROOT_STACK_PTR as usize - root_base as usize) / PTR_ALIGN;
-        forward_val_slice(root_base, root_count);
-        forward_val_slice(GLOBAL_ROOTS_PTR, GLOBAL_ROOTS_LEN);
-        forward_val(&raw mut LUA_ARG_TABLE);
-        forward_val_slice((&raw mut STDLIB_MODULES).cast::<u64>(), STDLIB_MOD_COUNT);
-        forward_val_slice((&raw mut EXTRA_RETS).cast::<u64>(), EXTRA_RET_COUNT.min(EXTRA_RETS_CAP));
+        match kind {
+            KIND_STR if sub == STR_SUB_SLICE => mark_val(*(ptr.add(STR_SLICE_BASE_OFF) as *const u64)),
+            KIND_TBL => {
+                mark_interior_buf(*(ptr.add(TBL_ARR_DATA_OFF) as *const *mut u8));
+                mark_interior_buf(*(ptr.add(TBL_HASH_DATA_OFF) as *const *mut u8));
+                mark_val(*(ptr.add(TBL_META_OFF) as *const u64));
+            }
+            KIND_ARR => mark_interior_buf(*(ptr.add(ARR_DATA_OFF) as *const *mut u8)),
+            KIND_CLOSURE => mark_val_slice(ptr.add(CLOSURE_ENV_OFF) as *const u64, meta),
+            KIND_UPVAL => mark_val(*(ptr.add(UPVAL_VAL_OFF) as *const u64)),
+            KIND_STRUCT => {
+                mark_val(*(ptr.add(STRUCT_META_OFF) as *const u64));
+                let mut mask = crate::struct_rt::struct_ptr_mask(sub);
+                while mask != 0 {
+                    let bit = mask.trailing_zeros() as usize;
+                    mask &= mask - 1;
+                    mark_val(*(ptr.add(STRUCT_FIELDS_OFF + bit * PTR_ALIGN) as *const u64));
+                }
+            }
+            KIND_RAW_BUF if sub == RAW_SUB_VALS => {
+                mark_val_slice(ptr.add(RAW_BUF_DATA_OFF) as *const u64, meta);
+            }
+            _ => {}
+        }
     }
 }
 
-unsafe fn align_page(n: usize) -> usize {
-    let mask = PAGE_BYTES - 1;
-    (n + mask) & !mask
+unsafe fn scan_native_stack(sp: *const u64) {
+    let top = unsafe { STACK_TOP };
+    let mut p = sp;
+    while p < top {
+        unsafe { conservative_mark_word(*p) };
+        p = unsafe { p.add(1) };
+    }
 }
 
-fn choose_target_cap(old_cap: usize, last_live: usize, needed: usize) -> usize {
-    let need_floor = unsafe { align_page(last_live + needed + INITIAL_SPACE_BYTES) };
-    let should_grow = last_live > (old_cap * LIVE_GROW_NUM) / LIVE_GROW_DEN
-        || last_live + needed > (old_cap * LIVE_NEED_NUM) / LIVE_NEED_DEN
-        || needed > old_cap / 2;
-    if should_grow {
-        let grown = if old_cap >= ONE_MB {
-            (old_cap * GROW_NUM) / GROW_DEN
-        } else {
-            old_cap * 2
-        };
-        return unsafe { align_page(grown) }.max(need_floor);
+unsafe fn conservative_mark_word(w: u64) {
+    let candidate = if is_heap_tagged(w) {
+        w & PAYLOAD_MASK
+    } else if (w >> 48) == 0 {
+        w
+    } else {
+        return;
+    };
+    if candidate == 0 || (candidate & 7) != 0 {
+        return;
     }
-    let should_shrink = last_live < old_cap / SHRINK_THRESHOLD_DIV
-        && old_cap > INITIAL_SPACE_BYTES * 2
-        && last_live + needed <= old_cap / 2;
-    if should_shrink {
-        return unsafe { align_page(old_cap / 2) }.max(need_floor);
-    }
-    unsafe { align_page(old_cap) }.max(need_floor)
-}
-
-unsafe fn ensure_to_space(min_cap: usize) {
-    unsafe {
-        if !TO_START.is_null() && TO_CAP >= min_cap && !(TO_CAP > min_cap * 2 && TO_CAP > SMALL_SPACE_LIMIT) {
+    let off = (candidate as usize).wrapping_sub(unsafe { ARENA_BASE } as usize);
+    let limit = unsafe { HIGH_BLOCK } << BLOCK_SHIFT;
+    if off < limit {
+        let word_idx = off >> 3;
+        if unsafe { is_alloc_bit(word_idx) } {
+            unsafe { mark_ptr(candidate as *mut u8) };
             return;
         }
-        if !TO_START.is_null() {
-            sys::munmap_anon(TO_START, TO_CAP);
-        }
-        TO_START = sys::mmap_anon(min_cap);
-        TO_CAP = min_cap;
-    }
-}
-
-pub unsafe fn collect(needed: usize) {
-    unsafe {
-        let old_from = FROM_START;
-        let old_cap = SPACE_CAP;
-        let used = (HEAP_PTR as usize).saturating_sub(old_from as usize);
-        let target_cap = choose_target_cap(old_cap, LAST_LIVE, needed);
-        let copy_cap = target_cap.max(align_page(used));
-        ensure_to_space(copy_cap);
-        let live = run_cheney_pass();
-        LAST_LIVE = live;
-        let new_from = TO_START;
-        let new_alloc_cap = TO_CAP;
-        let limit_cap = target_cap.max(align_page(live + needed)).min(new_alloc_cap);
-        if old_cap <= REUSE_NO_MADVISE_LIMIT && old_cap == new_alloc_cap {
-            TO_START = old_from;
-            TO_CAP = old_cap;
-        } else if old_cap <= SMALL_SPACE_LIMIT && old_cap >= limit_cap {
-            sys::madvise_dontneed(old_from, old_cap);
-            TO_START = old_from;
-            TO_CAP = old_cap;
-        } else {
-            sys::munmap_anon(old_from, old_cap);
-            TO_START = core::ptr::null_mut();
-            TO_CAP = 0;
-        }
-        FROM_START = new_from;
-        SPACE_CAP = new_alloc_cap;
-        HEAP_PTR = FROM_START.add(live);
-        HEAP_END = FROM_START.add(limit_cap);
-        if live + needed > limit_cap {
-            if live + needed <= SPACE_CAP {
-                let raised = align_page(live + needed + INITIAL_SPACE_BYTES).min(SPACE_CAP);
-                HEAP_END = FROM_START.add(raised);
-            } else {
-                grow_once(live, needed);
+        if word_idx > 0 && unsafe { is_alloc_bit(word_idx - 1) } {
+            let obj = unsafe { (candidate as *mut u8).sub(RAW_BUF_DATA_OFF) };
+            if hdr_kind(unsafe { *(obj as *const u64) }) == KIND_RAW_BUF {
+                unsafe { mark_ptr(obj) };
             }
         }
+        return;
     }
+    unsafe { mark_large_conservative(candidate as *mut u8) };
 }
 
-unsafe fn run_cheney_pass() -> usize {
+unsafe fn mark_large_conservative(ptr: *mut u8) {
+    let addr = ptr as usize;
     unsafe {
-        COPY_PTR = TO_START;
-        SCAN_PTR = TO_START;
-        scan_roots();
-        while (SCAN_PTR as usize) < (COPY_PTR as usize) {
-            let size = scan_object(SCAN_PTR);
-            SCAN_PTR = SCAN_PTR.add(size);
+        if LARGE_COUNT == 0 || addr < LARGE_MIN || addr > LARGE_MAX.saturating_add(RAW_BUF_DATA_OFF) {
+            return;
         }
-        COPY_PTR as usize - TO_START as usize
+        let mut cur = LARGE_HEAD;
+        while !cur.is_null() {
+            let payload = cur.cast::<u8>().add(LARGE_HDR_SIZE);
+            if payload == ptr || payload.add(RAW_BUF_DATA_OFF) == ptr {
+                let sm = (*cur).size_and_mark;
+                if (sm & 1) == 0 {
+                    (*cur).size_and_mark = sm | 1;
+                    push_mark(payload);
+                }
+                return;
+            }
+            cur = (*cur).next;
+        }
     }
 }
 
-#[cold]
-#[inline(never)]
-unsafe fn grow_once(live: usize, needed: usize) {
+unsafe fn scan_roots(sp: *const u64) {
     unsafe {
-        let target_cap = align_page(((live + needed) * GROW_NUM) / GROW_DEN + INITIAL_SPACE_BYTES);
-        ensure_to_space(target_cap);
-        let old_from = FROM_START;
-        let old_cap = SPACE_CAP;
-        let new_live = run_cheney_pass();
-        LAST_LIVE = new_live;
-        sys::munmap_anon(old_from, old_cap);
-        FROM_START = TO_START;
-        SPACE_CAP = target_cap;
-        TO_START = core::ptr::null_mut();
-        TO_CAP = 0;
-        HEAP_PTR = FROM_START.add(new_live);
-        HEAP_END = FROM_START.add(SPACE_CAP);
+        scan_native_stack(sp);
+        let root_base = (&raw mut ROOT_STACK).cast::<u64>();
+        let root_count = (ROOT_STACK_PTR as usize - root_base as usize) / PTR_ALIGN;
+        mark_val_slice(root_base, root_count);
+        mark_val_slice(GLOBAL_ROOTS_PTR, GLOBAL_ROOTS_LEN);
+        mark_val(LUA_ARG_TABLE);
+        mark_val_slice((&raw const STDLIB_MODULES).cast::<u64>(), STDLIB_MOD_COUNT);
+        mark_val_slice((&raw const EXTRA_RETS).cast::<u64>(), EXTRA_RET_COUNT.min(EXTRA_RETS_CAP));
+    }
+}
+
+unsafe fn trace_one(ptr: *mut u8) {
+    unsafe {
+        if in_arena(ptr) {
+            let size = obj_byte_size(ptr);
+            mark_obj_lines(ptr, size);
+            LIVE_BYTES += size;
+        } else {
+            let hdr = ptr.sub(LARGE_HDR_SIZE).cast::<LargeHdr>();
+            LIVE_BYTES += (*hdr).size_and_mark & !1;
+        }
+        scan_object_fields(ptr);
+    }
+}
+
+unsafe fn drain_mark_stack() {
+    unsafe {
+        loop {
+            while MARK_SP > 0 {
+                MARK_SP -= 1;
+                let ptr = *MARK_STACK.add(MARK_SP);
+                trace_one(ptr);
+            }
+            if !MARK_OVERFLOW {
+                return;
+            }
+            MARK_OVERFLOW = false;
+            rescan_marked_overflow();
+        }
+    }
+}
+
+unsafe fn rescan_marked_overflow() {
+    let mb_len = unsafe { HIGH_BLOCK } * MARK_BITS_PER_BLOCK;
+    let mut bi = 0;
+    while bi < mb_len {
+        let mut byte = unsafe { *MARK_BITS.add(bi) };
+        while byte != 0 {
+            let bit = byte.trailing_zeros() as usize;
+            byte &= byte - 1;
+            let word_idx = (bi << 3) + bit;
+            let ptr = unsafe { ARENA_BASE.add(word_idx << 3) };
+            let size = unsafe { obj_byte_size(ptr) };
+            unsafe {
+                mark_obj_lines(ptr, size);
+                scan_object_fields(ptr);
+            }
+        }
+        bi += 1;
+    }
+    let mut cur = unsafe { LARGE_HEAD };
+    while !cur.is_null() {
+        if (unsafe { (*cur).size_and_mark } & 1) != 0 {
+            unsafe { scan_object_fields(cur.cast::<u8>().add(LARGE_HDR_SIZE)) };
+        }
+        cur = unsafe { (*cur).next };
+    }
+}
+
+unsafe fn sweep_large() {
+    let mut prev: *mut *mut LargeHdr = &raw mut LARGE_HEAD;
+    let mut min_a = usize::MAX;
+    let mut max_a = 0_usize;
+    let mut count = 0_usize;
+    unsafe {
+        let mut cur = *prev;
+        while !cur.is_null() {
+            let next = (*cur).next;
+            let sm = (*cur).size_and_mark;
+            if (sm & 1) == 0 {
+                *prev = next;
+                sys::munmap_anon(cur.cast::<u8>(), sm);
+            } else {
+                (*cur).size_and_mark = sm & !1;
+                let addr = cur.cast::<u8>().add(LARGE_HDR_SIZE) as usize;
+                if addr < min_a {
+                    min_a = addr;
+                }
+                if addr > max_a {
+                    max_a = addr;
+                }
+                count += 1;
+                prev = &raw mut (*cur).next;
+            }
+            cur = next;
+        }
+        LARGE_COUNT = count;
+        LARGE_MIN = min_a;
+        LARGE_MAX = max_a;
+    }
+}
+
+unsafe fn block_all_lines_free(b: usize) -> bool {
+    let p = unsafe { LINE_MARKS.add(b * LINES_PER_BLOCK).cast::<u64>() };
+    let mut i = 0;
+    while i < U64_WORDS_PER_LINE_BLOCK {
+        if unsafe { *p.add(i) } != 0 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+unsafe fn sweep_blocks() {
+    unsafe {
+        let mut b = 0;
+        while b < HIGH_BLOCK {
+            if blk_state(b) == BLK_USED
+                && block_all_lines_free(b)
+                && ACTIVE_BLOCKS * BLOCK_SIZE > REUSE_NO_MADVISE_LIMIT
+            {
+                sys::madvise_dontneed(ARENA_BASE.add(b << BLOCK_SHIFT), BLOCK_SIZE);
+                set_blk_state(b, BLK_EMPTY);
+                ACTIVE_BLOCKS -= 1;
+            }
+            b += 1;
+        }
+        while HIGH_BLOCK > 0 && blk_state(HIGH_BLOCK - 1) == BLK_EMPTY {
+            HIGH_BLOCK -= 1;
+        }
+    }
+}
+
+core::arch::global_asm!(
+    "gc_collect_trampoline:",
+    "push rbx",
+    "push rbp",
+    "push r12",
+    "push r13",
+    "push r14",
+    "push r15",
+    "sub rsp, 8",
+    "mov rdi, rsp",
+    "call {inner}",
+    "add rsp, 8",
+    "pop r15",
+    "pop r14",
+    "pop r13",
+    "pop r12",
+    "pop rbp",
+    "pop rbx",
+    "ret",
+    inner = sym collect_inner,
+);
+
+unsafe extern "C" {
+    fn gc_collect_trampoline();
+}
+
+pub unsafe fn collect() {
+    unsafe { gc_collect_trampoline() };
+}
+
+#[inline(never)]
+unsafe extern "C" fn collect_inner(sp: *const u64) {
+    unsafe {
+        let old_hb = HIGH_BLOCK;
+        if old_hb > 0 {
+            sys::memset(MARK_BITS.cast(), 0, old_hb * MARK_BITS_PER_BLOCK);
+            sys::memset(LINE_MARKS.cast(), 0, old_hb * LINES_PER_BLOCK);
+        }
+        MARK_SP = 0;
+        MARK_OVERFLOW = false;
+        LIVE_BYTES = 0;
+        scan_roots(sp);
+        drain_mark_stack();
+        sweep_large();
+        sweep_blocks();
+        if HIGH_BLOCK < old_hb {
+            let off = HIGH_BLOCK * MARK_BITS_PER_BLOCK;
+            sys::memset(ALLOC_BITS.add(off).cast(), 0, (old_hb - HIGH_BLOCK) * MARK_BITS_PER_BLOCK);
+        }
+        let tmp = ALLOC_BITS;
+        ALLOC_BITS = MARK_BITS;
+        MARK_BITS = tmp;
+        ALLOC_SINCE_GC = 0;
+        GC_THRESHOLD = (LIVE_BYTES / 2).clamp(INITIAL_GC_THRESHOLD, MAX_GC_THRESHOLD);
+        SCAN_BLOCK = 0;
+        SCAN_LINE = 0;
+        HEAP_PTR = core::ptr::null_mut();
+        HEAP_END = core::ptr::null_mut();
     }
 }

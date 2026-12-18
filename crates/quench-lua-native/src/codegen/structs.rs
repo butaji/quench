@@ -9,17 +9,18 @@ use cranelift_object::ObjectModule;
 
 use crate::abi::{
     align_up_8, fnv1a_hash, make_hdr, StructFieldDesc, StructShapeDesc, FIELD_BOOL, FIELD_F64,
-    FIELD_I64, FIELD_VAL, KIND_STRUCT, META_SHIFT, PAYLOAD_MASK, STATIC_BYTE_STR_SIZE,
-    STRUCT_HDR_OFF, STRUCT_META_OFF, SUB_MASK, SUB_SHIFT, TAG_OBJ, TAG_OBJ_BASE, VAL_NIL,
+    FIELD_I64, FIELD_I64_OPT, FIELD_VAL, INT_NIL_SENTINEL, KIND_STRUCT, META_SHIFT, PAYLOAD_MASK,
+    STATIC_BYTE_STR_SIZE, STRUCT_HDR_OFF, STRUCT_META_OFF, SUB_MASK, SUB_SHIFT, TAG_OBJ,
+    TAG_OBJ_BASE, VAL_NIL,
 };
 use crate::hir::{IrTableField, LocalId, ProgramHir, StrId};
 use crate::types::ValType;
 use crate::types_lattice::{ProgramFacts, StructFieldInfo, StructShapeInfo};
 
-use super::expr::{emit_expr, load_root_or};
+use super::expr::emit_expr;
 use super::func::{
-    convert_repr, make_arr_base, mark_proven_non_nil, push_temp_root,
-    repr_for_ty, tag_of_ir, to_bool, to_val, val_to_f64, ExprVal, FuncState, Repr,
+    convert_repr, make_arr_base, mark_proven_non_nil, repr_for_ty, tag_of_ir, to_bool, to_val,
+    val_to_f64, ExprVal, FuncState, Repr,
 };
 use super::{emit, CodegenCtx};
 
@@ -112,20 +113,13 @@ pub(super) fn emit_struct_ctor(
     if fields.is_empty() {
         return ExprVal { val: init, repr: Repr::Val, ty };
     }
-    let saved = fs.temp_cursor;
-    let obj_slot = push_temp_root(fs, b, init);
     for f in fields {
         if let IrTableField::Named(k, e) = f {
-            let saved_inner = fs.temp_cursor;
             let v_ev = emit_expr(ctx, fs, b, fidx, e);
-            let obj_cur = load_root_or(fs, b, obj_slot, init);
-            emit_struct_field_store(ctx, fs, b, fidx, obj_cur, shape_id, false, None, *k, v_ev);
-            fs.restore_temp_roots(b, saved_inner);
+            emit_struct_field_store(ctx, fs, b, fidx, init, shape_id, false, None, *k, v_ev);
         }
     }
-    let final_obj = load_root_or(fs, b, obj_slot, init);
-    fs.restore_temp_roots(b, saved);
-    ExprVal { val: final_obj, repr: Repr::Val, ty }
+    ExprVal { val: init, repr: Repr::Val, ty }
 }
 
 fn emit_inline_struct_alloc(
@@ -173,6 +167,23 @@ fn emit_inline_alloc_fast(
     b.seal_block(fast_blk);
     let next_hp = emit(b).iadd_imm_s(hp, aligned_sz);
     emit(b).store(MemFlagsData::trusted(), next_hp, hp_addr, 0);
+    let arena_gv = ctx.module.declare_data_in_func(ctx.rt.arena_base, b.func);
+    let arena_addr = emit(b).symbol_value(I64, arena_gv);
+    let arena_base = emit(b).load(I64, MemFlagsData::trusted(), arena_addr, 0);
+    let off = emit(b).isub(hp, arena_base);
+    let word_idx = emit(b).ushr_imm_u(off, 3);
+    let byte_off = emit(b).ushr_imm_u(word_idx, 3);
+    let bit_idx = emit(b).band_imm_s(word_idx, 7);
+    let bit_i8 = emit(b).ireduce(I8, bit_idx);
+    let one_i8 = emit(b).iconst(I8, 1);
+    let bit_mask = emit(b).ishl(one_i8, bit_i8);
+    let ab_gv = ctx.module.declare_data_in_func(ctx.rt.alloc_bits, b.func);
+    let ab_addr = emit(b).symbol_value(I64, ab_gv);
+    let ab_base = emit(b).load(I64, MemFlagsData::trusted(), ab_addr, 0);
+    let byte_ptr = emit(b).iadd(ab_base, byte_off);
+    let old_b = emit(b).load(I8, MemFlagsData::trusted(), byte_ptr, 0);
+    let new_b = emit(b).bor(old_b, bit_mask);
+    emit(b).store(MemFlagsData::trusted(), new_b, byte_ptr, 0);
     let id_gv = ctx.module.declare_data_in_func(ctx.rt.next_obj_id, b.func);
     let id_addr = emit(b).symbol_value(I64, id_gv);
     let id = emit(b).load(I64, MemFlagsData::trusted(), id_addr, 0);
@@ -183,10 +194,15 @@ fn emit_inline_alloc_fast(
     let hdr = emit(b).bor(base_hdr, shifted_id);
     emit(b).store(MemFlagsData::trusted(), hdr, hp, STRUCT_HDR_OFF as i32);
     let nil_v = emit(b).iconst(I64, VAL_NIL as i64);
+    let int_nil_v = emit(b).iconst(I64, INT_NIL_SENTINEL);
     let zero_v = emit(b).iconst(I64, 0);
     emit(b).store(MemFlagsData::trusted(), nil_v, hp, STRUCT_META_OFF as i32);
     for fi in &shape.fields {
-        let init_v = if fi.kind == FIELD_VAL { nil_v } else { zero_v };
+        let init_v = match fi.kind {
+            FIELD_VAL => nil_v,
+            FIELD_I64_OPT => int_nil_v,
+            _ => zero_v,
+        };
         emit(b).store(MemFlagsData::trusted(), init_v, hp, fi.offset as i32);
     }
     let masked = emit(b).band_imm_s(hp, PAYLOAD_MASK as i64);
@@ -250,6 +266,7 @@ pub(super) fn emit_struct_field_get(
     };
     let out_ty = match fi.kind {
         FIELD_I64 => ValType::Int,
+        FIELD_I64_OPT => ValType::IntOrNil,
         FIELD_F64 => ValType::Float,
         FIELD_BOOL => ValType::Bool,
         _ if !fi.always_init && ctx.facts.meta_defined_keys[key.0 as usize] => {
@@ -257,7 +274,11 @@ pub(super) fn emit_struct_field_get(
         }
         _ => fi.val_ty,
     };
-    let want_repr = if fi.kind == FIELD_VAL { Repr::Val } else { repr_for_ty(out_ty) };
+    let want_repr = match fi.kind {
+        FIELD_VAL => Repr::Val,
+        FIELD_I64_OPT => Repr::IntOrNil,
+        _ => repr_for_ty(out_ty),
+    };
     emit_struct_non_nil_guard(ctx, fs, b, fidx, tv, maybe_nil, table_lid);
     let val = load_struct_slot(ctx, b, tv, &fi, key);
     ExprVal { val, repr: want_repr, ty: out_ty }
@@ -272,7 +293,7 @@ fn load_struct_slot(
 ) -> ir::Value {
     let ptr = make_arr_base(b, tv);
     match fi.kind {
-        FIELD_I64 => emit(b).load(I64, MemFlagsData::trusted(), ptr, fi.offset as i32),
+        FIELD_I64 | FIELD_I64_OPT => emit(b).load(I64, MemFlagsData::trusted(), ptr, fi.offset as i32),
         FIELD_F64 => emit(b).load(F64, MemFlagsData::trusted(), ptr, fi.offset as i32),
         FIELD_BOOL => emit(b).load(I8, MemFlagsData::trusted(), ptr, fi.offset as i32),
         _ => {
@@ -361,6 +382,10 @@ pub(super) fn emit_shared_field_get(
             let raw = emit(b).load(I64, MemFlagsData::trusted(), ptr, offset as i32);
             to_val(b, ExprVal { val: raw, repr: Repr::I64, ty: ValType::Int })
         }
+        FIELD_I64_OPT => {
+            let raw = emit(b).load(I64, MemFlagsData::trusted(), ptr, offset as i32);
+            to_val(b, ExprVal { val: raw, repr: Repr::IntOrNil, ty: ValType::IntOrNil })
+        }
         FIELD_F64 => emit(b).load(I64, MemFlagsData::trusted(), ptr, offset as i32),
         FIELD_BOOL => {
             let raw = emit(b).load(I8, MemFlagsData::trusted(), ptr, offset as i32);
@@ -395,6 +420,7 @@ pub(super) fn emit_shared_field_store(
 ) -> bool {
     let type_ok = kind == FIELD_VAL
         || (kind == FIELD_I64 && val_ev.ty == ValType::Int)
+        || (kind == FIELD_I64_OPT && matches!(val_ev.ty, ValType::Int | ValType::IntOrNil | ValType::Nil))
         || (kind == FIELD_F64 && matches!(val_ev.ty, ValType::Float | ValType::Int))
         || (kind == FIELD_BOOL && val_ev.ty == ValType::Bool);
     if !type_ok {
@@ -410,7 +436,7 @@ pub(super) fn emit_shared_field_store(
     emit(b).brif(hit, fast_blk, &[], slow_blk, &[]);
     b.switch_to_block(fast_blk);
     b.seal_block(fast_blk);
-    let fi = StructFieldInfo { key, offset, kind, val_ty: val_ev.ty, always_init: true };
+    let fi = StructFieldInfo { key, offset, kind, val_ty: val_ev.ty, always_init: kind != FIELD_I64_OPT };
     store_struct_slot(ctx, b, tv, &fi, val_ev);
     emit(b).jump(done_blk, &[]);
     b.switch_to_block(slow_blk);
@@ -436,6 +462,10 @@ fn store_struct_slot(
     match fi.kind {
         FIELD_I64 => {
             let iv = convert_repr(b, val_ev, Repr::I64);
+            emit(b).store(MemFlagsData::trusted(), iv, ptr, fi.offset as i32);
+        }
+        FIELD_I64_OPT => {
+            let iv = convert_repr(b, val_ev, Repr::IntOrNil);
             emit(b).store(MemFlagsData::trusted(), iv, ptr, fi.offset as i32);
         }
         FIELD_F64 => {

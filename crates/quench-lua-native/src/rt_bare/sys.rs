@@ -12,6 +12,7 @@ const STDOUT_FD: usize = 1;
 const STDERR_FD: usize = 2;
 const PROT_READ_WRITE: usize = 3;
 const MAP_PRIVATE_ANON: usize = 0x22;
+const MAP_NORESERVE: usize = 0x4000;
 const MADV_DONTNEED: usize = 4;
 const ERR_MMAP_THRESHOLD: isize = -4095;
 
@@ -80,22 +81,20 @@ pub unsafe fn exit_group(code: i32) -> ! {
     }
 }
 
-pub unsafe fn mmap_anon(bytes: usize) -> *mut u8 {
-    let res = unsafe {
-        syscall6(
-            SYS_MMAP,
-            0,
-            bytes,
-            PROT_READ_WRITE,
-            MAP_PRIVATE_ANON,
-            usize::MAX,
-            0,
-        )
-    };
+unsafe fn mmap_with_flags(bytes: usize, flags: usize) -> *mut u8 {
+    let res = unsafe { syscall6(SYS_MMAP, 0, bytes, PROT_READ_WRITE, flags, usize::MAX, 0) };
     if res < 0 && res >= ERR_MMAP_THRESHOLD {
         unsafe { exit_group(1) }
     }
     res as *mut u8
+}
+
+pub unsafe fn mmap_anon(bytes: usize) -> *mut u8 {
+    unsafe { mmap_with_flags(bytes, MAP_PRIVATE_ANON) }
+}
+
+pub unsafe fn mmap_reserve(bytes: usize) -> *mut u8 {
+    unsafe { mmap_with_flags(bytes, MAP_PRIVATE_ANON | MAP_NORESERVE) }
 }
 
 pub unsafe fn munmap_anon(ptr: *mut u8, bytes: usize) {
