@@ -2,6 +2,7 @@
 //! QuenchCode and Lua front ends code against.
 
 pub mod code;
+pub mod depend;
 pub mod prim;
 pub mod fun;
 pub mod site;

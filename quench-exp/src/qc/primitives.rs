@@ -43,6 +43,7 @@ macro_rules! for_primitives {
             "qc-read" qc_read,
             "kind" kind,
             "fail" fail,
+            "depend!" depend,
         }
     };
 }
@@ -150,6 +151,13 @@ pub fn proto_new(vm: &mut Vm, a: &[Value]) -> Result1 {
     let roots = vm.registry[roots];
     vm.set(roots, Value::int(h as i64), row)?;
     int_value(h)
+}
+
+/// `(depend! holder slot target key generic)`: the residual bound at `target.key` relies on the
+/// fact `holder.slot`; a write to `holder` rebinds it to `generic` (`vm/depend.rs`).
+pub fn depend(vm: &mut Vm, a: &[Value]) -> Result1 {
+    vm.depend(arg(a, 0), arg(a, 2), arg(a, 3), arg(a, 4))?;
+    Ok(Value::NIL)
 }
 
 /// `(set-line p line)`: the source line of the instructions emitted next.

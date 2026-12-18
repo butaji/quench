@@ -2,6 +2,7 @@
 //! metamethod calls, and the inline-cache fills of the cached ops (`site.rs`).
 
 use crate::proto::slot;
+use super::depend::Dep;
 use super::site::{DICT_ENTRY, Site};
 use super::{Name, Vm};
 use crate::heap::shape::{NO_SLOT, Shape};
@@ -231,7 +232,7 @@ impl Vm {
                 }
             };
             *s = Site { shape, slot, mshape: m.shape, mslot, holder, value, next: std::ptr::null(), valid: true };
-            walked.into_iter().for_each(|t| (*t).watch(s));
+            walked.into_iter().for_each(|t| (*t).watch(Dep::Site(s)));
             Some(value)
         }
     }
