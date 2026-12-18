@@ -100,10 +100,25 @@ fn tree(vm: &mut Vm, v: Value) -> Tree {
     }
     let items = vm.items(v);
     let quoted = items.len() == 2 && vm.str_bytes(items[0]) == Some(b"quote");
-    match vm.str_bytes(items.get(1).copied().unwrap_or(Value::NIL)) {
-        Some(s) if quoted => Tree::Str(s.to_vec()),
+    match items.get(1) {
+        Some(&d) if quoted => match datum(vm, d) {
+            Tree::List(l) => Tree::List(vec![Tree::Sym("quote".into()), Tree::List(l)]),
+            s => s,
+        },
         _ => Tree::List(items.into_iter().map(|x| tree(vm, x)).collect()),
     }
+}
+
+/// Quoted data as written: a string is a string literal.
+fn datum(vm: &mut Vm, v: Value) -> Tree {
+    if let Some(s) = vm.str_bytes(v) {
+        return Tree::Str(s.to_vec());
+    }
+    if crate::qc::vm_heap::kind(v) != "table" {
+        return tree(vm, v);
+    }
+    let items = vm.items(v);
+    Tree::List(items.into_iter().map(|x| datum(vm, x)).collect())
 }
 
 fn atom(v: Value) -> Tree {
@@ -125,3 +140,6 @@ pub fn instructions(p: &Proto) -> usize {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod differential;

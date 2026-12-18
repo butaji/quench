@@ -78,11 +78,13 @@
 
 ; ---- residual values ----
 
+; A static table lifts to a quoted constant, which every evaluation of the residual shares:
+; sound only because the subject never writes a table it read as data (a written table is
+; dynamic, see mix-bta.qc's force), and guests never write their quoted data.
 (define (lift v)
   (let ((k (kind v)))
-    (cond ((= k "string") (list "quote" v))
+    (cond ((or (= k "string") (= k "table")) (list "quote" v))
           ((= k "nil") "nil")
-          ((= k "table") (fail (.. "mix: a static table cannot be residual: " (describe v))))
           ((= k "function") (fail "mix: a static function cannot be residual"))
           (else v))))
 
@@ -93,10 +95,6 @@
     (cond ((= k "string") (or pure (not (get (get st "mut") c))))
           ((= k "table") (= (get c 1) "quote"))
           (else #t))))
-
-(define (describe t)
-  (let ((x (get t 1)))
-    (if (or (= (kind x) "string") (= (kind x) "int")) (.. "(" x " ...)") (kind x))))
 
 (define (head c) (if (and (= (kind c) "string") (get RESERVED c)) (list "do" c) c))
 

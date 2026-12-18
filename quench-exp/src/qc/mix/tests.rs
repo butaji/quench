@@ -167,7 +167,7 @@ fn third_projection_is_cogen() {
     assert_eq!(text(&mut vm, again), ctext, "cogen(spec) is cogen");
     for (name, r) in [("compiler", p2), ("cogen", cogen)] {
         assert!(is_block_program(&mut vm, r), "{name} is a Block program");
-        assert!(!text(&mut vm, r).contains("(quote"), "{name} quotes no Block: code is data, unencoded");
+        assert!(!text(&mut vm, r).contains("(quote (("), "{name} quotes no nested Block: code is data, unencoded");
     }
 }
 
