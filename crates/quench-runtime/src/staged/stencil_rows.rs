@@ -2,6 +2,11 @@
 //! same family gates as rustc, including both sets for a fused shard.
 #![cfg(stencil_build)]
 
+#[cfg(stencil_family = "array")]
+#[path = "stencil_rows/sequence.rs"]
+mod sequence;
+#[cfg(stencil_family = "array")]
+pub(crate) use sequence::step_sequence_length_of;
 #[cfg(stencil_family = "element_read")]
 #[path = "stencil_rows/element_read.rs"]
 mod element_read;

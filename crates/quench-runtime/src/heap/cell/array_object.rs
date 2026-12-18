@@ -69,6 +69,14 @@ impl ArrayObject {
         Some(Self { object })
     }
 
+    /// Template `(layout, payload)` words for an unhooked inline 1-based `{}` Lua table.
+    pub fn empty_one_based_array_words() -> (u64, u64) {
+        let record = Self::fresh_inline(Value::NULL, [Value::DELETED; INLINE_PROPERTY_COUNT], true)
+            .expect("empty inline array packs deleted markers");
+        let (payload, layout) = record.stored_words();
+        (u64::from(layout), payload)
+    }
+
     pub fn new(
         mut object: Object,
         elements: super::ArrayElements,

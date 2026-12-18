@@ -34,7 +34,7 @@ fn containment_finds_the_section_holding_an_address() {
 }
 
 fn early_rodata(rodata: &str) -> EarlySelectors {
-    EarlySelectors { rodata: rodata.to_owned(), relro: String::new() }
+    EarlySelectors { text: String::new(), rodata: rodata.to_owned(), relro: String::new() }
 }
 
 #[test]
@@ -55,8 +55,10 @@ fn script_lists_unique_ranked_sections_and_keeps_the_catch_all() {
         EarlyAnchor::Inline,
     );
     assert!(out.starts_with(INIT_PREFIX));
-    let overwrite = out.find("OVERWRITE_SECTIONS {\n.text : { *(.text .text.*) }").unwrap();
+    let overwrite = out.find(HEADER).unwrap();
     assert!(overwrite >= INIT_PREFIX.len());
+    assert!(out.contains(".quench.libc_cold ALIGN(4096) : { __quench_libc_cold_start = .; *libc.a:*(.text .text.*) __quench_libc_cold_end = .; }"));
+    assert!(out.contains("*(EXCLUDE_FILE(*libc.a:*) .text .text.*)"));
     assert!(out.contains(".data.rel.ro : { *(\n.data.rel.ro..Lanon.2.0\n) *(.data.rel.ro .data.rel.ro.*) }"));
     assert!(out.contains(&format!(
         ".rodata : {{ {MERGED_CONSTANTS} *(\n.rodata..Lanon.1.0\n) *(.quench.bootstrap_constants_end) *(.rodata .rodata.*) }}"
@@ -160,7 +162,7 @@ fn selected_early_owner_moves_constants_before_the_remaining_rodata() {
     assert!(out.contains("*libc.a:startup.o(.rodata .rodata.*)"));
     assert!(out.contains("} INSERT BEFORE .gcc_except_table;"));
     assert!(out.contains("} INSERT AFTER .eh_frame;"));
-    assert!(out.contains(".text : { *(.text .text.*) }"));
+    assert!(out.contains(TEXT_TAIL));
     assert!(out.contains(".data.rel.ro : {"));
     assert_eq!(out.matches("*(.quench.bootstrap_constants_end)").count(), 1);
 }
@@ -168,6 +170,7 @@ fn selected_early_owner_moves_constants_before_the_remaining_rodata() {
 #[test]
 fn selected_early_owner_uses_rela_dyn_anchor_when_unwind_tables_are_discarded() {
     let early = EarlySelectors {
+        text: String::new(),
         rodata: "*libc.a:libc-start.o(.rodata .rodata.*)".to_owned(),
         relro: "*libc.a:lc-ctype.o(.data.rel.ro .data.rel.ro.*)".to_owned(),
     };
@@ -180,7 +183,7 @@ fn selected_early_owner_uses_rela_dyn_anchor_when_unwind_tables_are_discarded() 
         EarlyAnchor::RelaDyn,
     );
     let rela = out.find("SECTIONS {\n.quench.early : { *libc.a:libc-start.o(.rodata .rodata.*) }\n.rodata : {").unwrap();
-    let overwrite = out.find("OVERWRITE_SECTIONS {\n.text : { *(.text .text.*) }").unwrap();
+    let overwrite = out.find(HEADER).unwrap();
     assert!(out.starts_with(INIT_PREFIX));
     assert!(rela < overwrite, "{out}");
     assert!(out.contains("} INSERT AFTER .rela.dyn;\nOVERWRITE_SECTIONS"), "{out}");
@@ -191,6 +194,7 @@ fn selected_early_owner_uses_rela_dyn_anchor_when_unwind_tables_are_discarded() 
 #[test]
 fn selected_early_owner_prepends_rodata_when_inline_fallback_is_used() {
     let early = EarlySelectors {
+        text: String::new(),
         rodata: "*libc.a:libc-start.o(.rodata .rodata.*)".to_owned(),
         relro: "*libc.a:lc-ctype.o(.data.rel.ro .data.rel.ro.*)".to_owned(),
     };
@@ -203,7 +207,7 @@ fn selected_early_owner_prepends_rodata_when_inline_fallback_is_used() {
         EarlyAnchor::Inline,
     );
     assert!(out.starts_with(INIT_PREFIX));
-    let overwrite = out.find("OVERWRITE_SECTIONS {\n.text : { *(.text .text.*) }").unwrap();
+    let overwrite = out.find(HEADER).unwrap();
     assert!(overwrite >= INIT_PREFIX.len());
     assert!(!out.contains(".quench.early"));
     assert!(out.contains(".data.rel.ro : { *libc.a:lc-ctype.o(.data.rel.ro .data.rel.ro.*) *(.data.rel.ro .data.rel.ro.*) }"), "{out}");

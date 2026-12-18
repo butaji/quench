@@ -91,6 +91,8 @@ pub struct JsStepHead<V> {
     pub empty_array_layout: u64,
     pub empty_array_payload: u64,
     pub empty_array_proto: u64,
+    pub empty_one_based_array_layout: u64,
+    pub empty_one_based_array_payload: u64,
     /// The address of the thread's armed array proofs word (`heap::array_proofs::armed_proofs_address`).
     /// Its word is nonzero while a lane run's proofs are armed, which a row that shrinks an array's
     /// backing must miss on: it cannot retire them. Read at every use, so never stale.

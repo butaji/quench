@@ -110,6 +110,13 @@ pub enum GlobalRead {
         cell: Option<StableCell>,
         link: ReceiverLink,
     },
+    HostIntrinsic {
+        value: Value,
+        intrinsic: crate::HostIntrinsic,
+        holder: u32,
+        cell: Option<StableCell>,
+        from_capture: bool,
+    },
     /// A `Slot` read (the b-jit's) of a global name whose function is the native `native` (`parseInt`) when the body was
     /// compiled, held by the global object's watched exact shape `holder` (`NativeMember`'s code dependency). The read is the
     /// slot's; a call of the register it defines guards the function's identity (`base_region::function::native_call`).
@@ -413,5 +420,32 @@ impl Vm {
         let result = self.instantiate_global_declarations(&residual);
         self.eval.script_context = eval_script_context;
         result
+    }
+
+    /// Value and dependency cell of the active realm's own plain data property `atom` on the
+    /// global object when its slot is still foldable (`heap::global_value_fact`).
+    pub fn stable_global_cell(&mut self, atom: Atom) -> Option<(Value, StableCell)> {
+        if !self.global_name_hintable(atom) {
+            return None;
+        }
+        let globals = self.realm.globals;
+        let hint = self.own_data_field_hint::<false>(globals, atom)?;
+        let data = self.heap.object_record_by_id(globals.direct_object_index()?);
+        let value = self.heap.property_get(data, hint.slot.index())?;
+        let cell = GlobalCell::Slot(hint.slot.word());
+        let table = self
+            .heap
+            .object_mutation(globals)
+            .map(|mut edge| edge.observe_global_values())?;
+        let fact = crate::heap::global_value_fact(table, cell)?;
+        Some((
+            value,
+            StableCell {
+                fact,
+                global: globals,
+                realm_offset: Self::realm_globals_offset(),
+                value,
+            },
+        ))
     }
 }

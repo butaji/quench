@@ -366,11 +366,30 @@ fn equality_words<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const N
     [left, right]: [Operand; 2],
     words: [S::Word; 2],
 ) -> Step<S::Word, F::Control> {
-    let (decided, equal) = decide::<S, STRICT>(stage, words);
+    let decided = decide::<S, STRICT>(stage, words);
+    finish_equality_words::<S, F, NEGATED>(
+        stage,
+        frame,
+        destination,
+        [left, right],
+        decided,
+        equality_binary_operator(STRICT, NEGATED),
+    )
+}
+
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn finish_equality_words<S: NumericStage, F: ArithFrame<S>, const NEGATED: bool>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    [left, right]: [Operand; 2],
+    (decided, equal): (S::Cond, S::Cond),
+    operator: u32,
+) -> Step<S::Word, F::Control> {
     let result = if NEGATED { stage.not(equal) } else { equal };
     let (decision, fact) = frame.boolean(stage, result);
     let call = GeneralBinary {
-        operator: equality_binary_operator(STRICT, NEGATED),
+        operator,
         left,
         right,
     };
@@ -379,6 +398,52 @@ fn equality_words<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const N
     };
     frame.write(stage, destination, value, fact);
     Step::Value(value)
+}
+
+/// `left` value-equals `right` (negated when `NEGATED`): registers settle inline Numbers,
+/// identical words and primitive pairs; two heap cells or misses call the VM's value equality.
+#[allow(dead_code)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(super) fn value_equality<S: NumericStage, F: ArithFrame<S>, const NEGATED: bool>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    operands: [Operand; 2],
+) -> Step<S::Word, F::Control> {
+    #[cfg(not(stencil_build))]
+    if let Some(step) = crate::staged::compare::stored_equality(
+        stage,
+        frame,
+        destination,
+        operands,
+        Comparison::ValueEquality { negated: NEGATED },
+    ) {
+        return step;
+    }
+    let operator = crate::staged::compare::value_equality_operator(NEGATED);
+    match (frame.operand_word(stage, operands[0]), frame.operand_word(stage, operands[1])) {
+        (Some(left_word), Some(right_word)) => {
+            let decided = decide_value_equal(stage, [left_word, right_word]);
+            finish_equality_words::<S, F, NEGATED>(
+                stage,
+                frame,
+                destination,
+                operands,
+                decided,
+                operator,
+            )
+        }
+        _ => equality_by_vm(
+            stage,
+            frame,
+            destination,
+            GeneralBinary {
+                operator,
+                left: operands[0],
+                right: operands[1],
+            },
+        ),
+    }
 }
 
 /// `equality_instance` of the flags `(strict, negated)` the decode gave the row.

@@ -101,3 +101,24 @@ pub(crate) fn step_relation_value_of<KIND: KindGroup, S: NumericStage + crate::s
         }),
     )
 }
+
+/// Value equality step (`BINARY_OP_VALUE_EQUAL`, or `_NOT_EQUAL` when `NEGATED`) over stencil register places.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(crate) fn step_value_equality_of<
+    const NEGATED: bool,
+    S: NumericStage + crate::staged::ArenaStage,
+    F: NumericFrame<S>,
+>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    left: Register,
+    right: Register,
+) -> Step<S::Word, F::Control> {
+    super::super::generic::step_value_equality_of::<NEGATED, S, F>(
+        stage,
+        frame,
+        destination,
+        [crate::bytecode::Operand::register(left), crate::bytecode::Operand::register(right)],
+    )
+}

@@ -62,8 +62,8 @@ quench_runtime::host_functions! {
         method "math_floor" (1, leaf) => m::host_math_floor as "floor", ExactFloor;
         method "math_fmod" (2, leaf) => m::host_math_fmod as "fmod", FloatRemainderTruncated;
         method "math_log" (1, leaf) => m::host_math_log as "log";
-        method "math_max" (1, leaf) => m::host_math_max as "max";
-        method "math_min" (1, leaf) => m::host_math_min as "min";
+        method "math_max" (1, leaf) => m::host_math_max as "max", ExactMax;
+        method "math_min" (1, leaf) => m::host_math_min as "min", ExactMin;
         method "math_modf" (1, beside) => m::host_math_modf as "modf", FloatSplit;
         method "math_rad" (1, leaf) => m::host_math_rad as "rad";
         method "math_random" (0, beside) => m::host_math_random as "random";

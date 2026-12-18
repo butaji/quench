@@ -122,6 +122,10 @@ pub(crate) const JS_STEP_EMPTY_ARRAY_LAYOUT: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_array_layout);
 pub(crate) const JS_STEP_EMPTY_ARRAY_PAYLOAD: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_array_payload);
+pub(crate) const JS_STEP_EMPTY_ONE_BASED_ARRAY_LAYOUT: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_one_based_array_layout);
+pub(crate) const JS_STEP_EMPTY_ONE_BASED_ARRAY_PAYLOAD: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_one_based_array_payload);
 pub(crate) const JS_STEP_ARRAY_CHAIN_INDEX_FREE_ADDRESS: usize = core::mem::offset_of!(
     super::js_step_head::JsStepHead<u8>,
     array_chain_index_free_address

@@ -299,6 +299,8 @@ impl HostRow {
             | HostIntrinsic::ExactFloor
             | HostIntrinsic::ExactCeil
             | HostIntrinsic::ExactAbs
+            | HostIntrinsic::ExactMin
+            | HostIntrinsic::ExactMax
             | HostIntrinsic::TakeExtraReturns
             | HostIntrinsic::RawNext
             | HostIntrinsic::SequenceConcatOneBased

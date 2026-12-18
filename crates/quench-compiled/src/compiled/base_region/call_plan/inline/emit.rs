@@ -76,9 +76,9 @@ impl Emitter<'_> {
         ))
     }
 
-    /// A dense element store through a register (`writes_plain_element`), emitted as `Heap::Store`.
+    /// A plain element store (`stores_plain_element`): `Heap::Store` with no entry view (`hole = 0`), matching `index_write_row`.
     fn element_store_row(&self, renamed: WideInstruction) -> Option<Decoded> {
-        if !writes_plain_element(renamed) {
+        if !stores_plain_element(renamed) {
             return None;
         }
         Some(Decoded {
@@ -216,10 +216,24 @@ impl Emitter<'_> {
         }
         Ok(row)
     }
-    /// Lays out `unfolded`: a parameter copy runs before the callee with only the copies so far live; a completion's move
-    /// reads the value its instruction defined, live with the rest.
+    /// Lays out `unfolded`: undefined homes initialize first, parameter copies run before the callee with only
+    /// the initialized slots live so far, and a completion's move reads the value its instruction defined.
     pub(super) fn lay_out(&mut self, unfolded: &unfold::Unfolded) -> Result<(), Refused> {
         let mut copied = Vec::new();
+        for &home in &unfolded.undefined_homes {
+            self.rows.push(SiteRow {
+                decoded: Decoded::number(
+                    Kind::Move,
+                    Some(home),
+                    Some(Source::Value(Value::UNDEFINED.to_bits())),
+                    None,
+                    None,
+                ),
+                pc: None,
+                live: copied.clone(),
+            });
+            copied.push(home);
+        }
         let mut starts = Vec::with_capacity(unfolded.code.len() + 1);
         for (index, (instruction, origin)) in unfolded.code.iter().zip(&unfolded.origin).enumerate()
         {

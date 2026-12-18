@@ -81,7 +81,14 @@ const fn value_family(kind: u8) -> Family {
         DECLARED_ROW | CAPTURE_IDENTITY_ROW | PROTOTYPE_ROW | SHAPE_ROW | SHAPE_FLAT_ROW | STORES_ROW
     ) {
         Family::Guard
-    } else if matches!(kind, CHAR_CODE_AT_ROW | PARSE_INT_ROW | EMPTY_OBJECT_ROW | EMPTY_ARRAY_ROW) {
+    } else if matches!(
+        kind,
+        CHAR_CODE_AT_ROW
+            | PARSE_INT_ROW
+            | EMPTY_OBJECT_ROW
+            | EMPTY_ARRAY_ROW
+            | EMPTY_ONE_BASED_ARRAY_ROW
+    ) {
         Family::Heap
     } else {
         panic!("unknown heap row")

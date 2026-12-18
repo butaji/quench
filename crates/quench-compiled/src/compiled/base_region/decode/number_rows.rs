@@ -258,32 +258,39 @@ fn unary_row(
 /// value. `kind_of` names none of them for a value form, so they reach the lowering (`steps::fast_arm`).
 pub fn staged_binary(operator: u32) -> Option<u8> {
     use numeric::row_names as rows;
+    use quench_runtime::vm::operations::{BINARY_OP_VALUE_EQUAL, BINARY_OP_VALUE_NOT_EQUAL};
     [
-        (BinaryOperator::Remainder, rows::STAGED_REMAINDER),
-        (BinaryOperator::LessThan, rows::STAGED_RELVAL_LT),
-        (BinaryOperator::LessEqualThan, rows::STAGED_RELVAL_LE),
-        (BinaryOperator::GreaterThan, rows::STAGED_RELVAL_GT),
-        (BinaryOperator::GreaterEqualThan, rows::STAGED_RELVAL_GE),
-        (BinaryOperator::Equality, rows::STAGED_LOOSE_EQ),
-        (BinaryOperator::Inequality, rows::STAGED_LOOSE_NE),
-        (BinaryOperator::StrictEquality, rows::STAGED_STRICT_EQ),
-        (BinaryOperator::StrictInequality, rows::STAGED_STRICT_NE),
+        (BinaryOperator::Remainder as u32, rows::STAGED_REMAINDER),
+        (BinaryOperator::LessThan as u32, rows::STAGED_RELVAL_LT),
+        (BinaryOperator::LessEqualThan as u32, rows::STAGED_RELVAL_LE),
+        (BinaryOperator::GreaterThan as u32, rows::STAGED_RELVAL_GT),
+        (BinaryOperator::GreaterEqualThan as u32, rows::STAGED_RELVAL_GE),
+        (BinaryOperator::Equality as u32, rows::STAGED_LOOSE_EQ),
+        (BinaryOperator::Inequality as u32, rows::STAGED_LOOSE_NE),
+        (BinaryOperator::StrictEquality as u32, rows::STAGED_STRICT_EQ),
+        (BinaryOperator::StrictInequality as u32, rows::STAGED_STRICT_NE),
+        (BINARY_OP_VALUE_EQUAL, rows::STAGED_VALUE_EQ),
+        (BINARY_OP_VALUE_NOT_EQUAL, rows::STAGED_VALUE_NE),
     ]
     .into_iter()
-    .find(|(candidate, _)| *candidate as u32 == operator)
+    .find(|(candidate, _)| *candidate == operator)
     .map(|(_, code)| code)
 }
 
-/// The staged row of a `Unary` that no unary row takes: `~` and `void`.
+/// The staged row of a `Unary` that no unary row takes: `~` (JS and Lua) and `void`.
 pub fn staged_unary(operator: u32) -> Option<u8> {
     [
         (
-            UnaryOperator::BitwiseNot,
+            UnaryOperator::BitwiseNot as u32,
             numeric::row_names::STAGED_BITWISE_NOT,
         ),
-        (UnaryOperator::Void, numeric::row_names::STAGED_VOID),
+        (
+            quench_runtime::bytecode::UNARY_OP_INT64_NOT,
+            numeric::row_names::STAGED_BITWISE_NOT,
+        ),
+        (UnaryOperator::Void as u32, numeric::row_names::STAGED_VOID),
     ]
     .into_iter()
-    .find(|(candidate, _)| *candidate as u32 == operator)
+    .find(|(candidate, _)| *candidate == operator)
     .map(|(_, code)| code)
 }

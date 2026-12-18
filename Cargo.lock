@@ -2064,6 +2064,7 @@ dependencies = [
  "quench-emit",
  "quench-layers",
  "quench-lua",
+ "quench-lua-native",
  "quench-node",
  "quench-rows",
  "quench-runtime",
@@ -2255,6 +2256,22 @@ dependencies = [
  "quench-layers",
  "quench-runtime",
  "quench-wasm",
+ "rustc-hash",
+]
+
+[[package]]
+name = "quench-lua-native"
+version = "0.1.0"
+dependencies = [
+ "cranelift-codegen",
+ "cranelift-frontend",
+ "cranelift-module",
+ "cranelift-native",
+ "cranelift-object",
+ "libc",
+ "log",
+ "object",
+ "quench-lua",
  "rustc-hash",
 ]
 

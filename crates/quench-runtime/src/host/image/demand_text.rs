@@ -1,0 +1,364 @@
+//! Exact 4 KiB demand-paging for main-image `.text` when `userfaultfd` write protection is absent.
+//!
+//! On Linux kernels where `MADV_RANDOM` does not clamp fault-around over warm large-order page-cache
+//! folios, marking cold executable pages `PROT_NONE` forces a `SIGSEGV(SEGV_ACCERR)` per untouched
+//! 4 KiB page. The handler restores `PROT_READ | PROT_EXEC` on that single page via a raw syscall,
+//! so `do_fault_around()` clamps to the single-page VMA boundary.
+
+use super::relro::{PAGEMAP_ENTRY_BYTES, PAGEMAP_PRESENT};
+use std::cell::UnsafeCell;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+const SYS_MPROTECT: usize = 10;
+const SEGV_ACCERR: libc::c_int = 2;
+const SI_ADDR_OFFSET_WORDS: usize = 2;
+const PROT_NONE_MASK: usize = 0;
+const PROT_RX_MASK: usize = (libc::PROT_READ | libc::PROT_EXEC) as usize;
+const STARTUP_EXEMPT_BYTES: usize = 512 * 1024;
+const RUN_UNPROTECT_BYTES: usize = 16 * 1024;
+const DEFAULT_PAGE_BYTES: usize = 4096;
+const PAGEMAP_CSTR: *const libc::c_char = c"/proc/self/pagemap".as_ptr();
+const PAGEMAP_CHUNK_PAGES: usize = 512;
+const MIN_UNMAPPED_RUN_PAGES: usize = 4;
+const VG_USERREQ_RUNNING_ON_VALGRIND: u64 = 0x1001;
+
+struct PreviousSegv(UnsafeCell<libc::sigaction>);
+// SAFETY: written strictly before `demand_text_sigaction` is installed and `PROTECT_START` is
+// published with `Ordering::Release`; read-only afterward.
+unsafe impl Sync for PreviousSegv {}
+
+static PROTECT_START: AtomicUsize = AtomicUsize::new(0);
+static PROTECT_END: AtomicUsize = AtomicUsize::new(0);
+static RUN_BAND_END: AtomicUsize = AtomicUsize::new(0);
+static EXEMPT_TAIL_START: AtomicUsize = AtomicUsize::new(0);
+static PAGE_SIZE: AtomicUsize = AtomicUsize::new(DEFAULT_PAGE_BYTES);
+static PREVIOUS_SEGV: PreviousSegv =
+    PreviousSegv(UnsafeCell::new(unsafe { std::mem::zeroed() }));
+
+#[unsafe(link_section = ".text.quench_demand_pf")]
+#[inline(never)]
+unsafe fn raw_mprotect(addr: usize, len: usize, prot: usize) -> isize {
+    let ret: isize;
+    // SAFETY: invokes Linux x86_64 `mprotect(addr, len, prot)` without touching libc or the stack.
+    unsafe {
+        core::arch::asm!(
+            "syscall",
+            inlateout("rax") SYS_MPROTECT => ret,
+            in("rdi") addr,
+            in("rsi") len,
+            in("rdx") prot,
+            lateout("rcx") _,
+            lateout("r11") _,
+            options(nostack, preserves_flags),
+        );
+    }
+    ret
+}
+
+/// Restores `PROT_READ | PROT_EXEC` for a single 4 KiB page inside the armed `.text` range.
+///
+/// # Safety
+/// Must be called only with a valid kernel-supplied `siginfo_t` pointer (or null). Performs no
+/// libc, allocator, or stack-overflow-prone calls so it can run safely while `.text` is `PROT_NONE`.
+#[unsafe(link_section = ".text.quench_demand_pf")]
+#[inline(never)]
+pub unsafe fn try_demand_unprotect(info: *const libc::siginfo_t) -> bool {
+    if info.is_null() {
+        return false;
+    }
+    // SAFETY: caller guarantees `info` points to a kernel-supplied `siginfo_t`.
+    if unsafe { (*info).si_code } != SEGV_ACCERR {
+        return false;
+    }
+    let start = PROTECT_START.load(Ordering::Acquire);
+    let end = PROTECT_END.load(Ordering::Relaxed);
+    // SAFETY: on Linux x86_64 `siginfo_t.si_addr` sits at byte offset 16 (2 `usize` words).
+    let addr = unsafe { info.cast::<usize>().add(SI_ADDR_OFFSET_WORDS).read() };
+    if start == 0 || addr < start || addr >= end {
+        return false;
+    }
+    let page = PAGE_SIZE.load(Ordering::Relaxed);
+    let run_end = RUN_BAND_END.load(Ordering::Relaxed);
+    let (aligned, len) = if addr < run_end {
+        let chunk = RUN_UNPROTECT_BYTES.max(page);
+        let lo = (addr & !(chunk - 1)).max(start);
+        let hi = (lo + chunk).min(run_end).min(end);
+        (lo, hi - lo)
+    } else {
+        (addr & !(page - 1), page)
+    };
+    // SAFETY: `[aligned, aligned + len)` is page-aligned within `[start, end)`.
+    unsafe { raw_mprotect(aligned, len, PROT_RX_MASK) == 0 }
+}
+
+/// Permanently exempts a trailing executable range (`.quench.libc_cold`) from `PROT_NONE` so
+/// threads and spawned children running with `SIGSEGV` masked can never fault inside `libc.a`.
+#[unsafe(link_section = ".text.quench_demand_pf")]
+#[inline(never)]
+pub fn exempt_text_tail(start: usize, end: usize) {
+    let page = PAGE_SIZE.load(Ordering::Relaxed);
+    let aligned_start = start & !(page - 1);
+    let aligned_end = end.next_multiple_of(page);
+    if aligned_start >= aligned_end {
+        return;
+    }
+    let mut current = EXEMPT_TAIL_START.load(Ordering::Acquire);
+    while current == 0 || aligned_start < current {
+        match EXEMPT_TAIL_START.compare_exchange_weak(
+            current,
+            aligned_start,
+            Ordering::Release,
+            Ordering::Acquire,
+        ) {
+            Ok(_) => break,
+            Err(observed) => current = observed,
+        }
+    }
+    if PROTECT_START.load(Ordering::Acquire) != 0 {
+        // SAFETY: caller supplies the bounds of `.quench.libc_cold` inside the executable load.
+        unsafe {
+            let _ = raw_mprotect(aligned_start, aligned_end - aligned_start, PROT_RX_MASK);
+        }
+    }
+}
+
+#[unsafe(link_section = ".text.quench_demand_pf")]
+#[inline(never)]
+extern "C" fn demand_text_sigaction(
+    signal: libc::c_int,
+    info: *mut libc::siginfo_t,
+    context: *mut libc::c_void,
+) {
+    // SAFETY: `info` is supplied by the kernel SA_SIGINFO signal ABI.
+    if unsafe { try_demand_unprotect(info) } {
+        return;
+    }
+    // SAFETY: `PREVIOUS_SEGV` was initialized before installing this handler.
+    let prev = unsafe { &*PREVIOUS_SEGV.0.get() };
+    forward_previous(signal, info, context, prev);
+}
+
+#[unsafe(link_section = ".text.quench_demand_pf")]
+#[inline(never)]
+fn forward_previous(
+    signal: libc::c_int,
+    info: *mut libc::siginfo_t,
+    context: *mut libc::c_void,
+    previous: &libc::sigaction,
+) {
+    // SAFETY: forwards the exact POSIX signal ABI to the saved predecessor disposition.
+    unsafe {
+        match previous.sa_sigaction {
+            libc::SIG_IGN => {}
+            libc::SIG_DFL => {
+                libc::sigaction(signal, previous, std::ptr::null_mut());
+                libc::raise(signal);
+            }
+            handler if previous.sa_flags & libc::SA_SIGINFO != 0 => {
+                std::mem::transmute::<
+                    usize,
+                    extern "C" fn(libc::c_int, *mut libc::siginfo_t, *mut libc::c_void),
+                >(handler)(signal, info, context);
+            }
+            handler => {
+                std::mem::transmute::<usize, extern "C" fn(libc::c_int)>(handler)(signal);
+            }
+        }
+    }
+}
+
+/// Discards clean text pages and re-arms any overlap with `[PROTECT_START, PROTECT_END)` so the
+/// next instruction fetch faults in a single 4 KiB page rather than a large folio.
+#[unsafe(link_section = ".text.quench_demand_pf")]
+#[inline(never)]
+pub(super) fn discard_and_rearm_text(start: usize, end: usize) {
+    // SAFETY: clean file-backed executable pages; re-executing refetches identical bytes.
+    unsafe {
+        libc::madvise(start as *mut libc::c_void, end - start, libc::MADV_DONTNEED);
+    }
+    let p_start = PROTECT_START.load(Ordering::Acquire);
+    let mut p_end = PROTECT_END.load(Ordering::Relaxed);
+    if p_start == 0 {
+        return;
+    }
+    let exempt = EXEMPT_TAIL_START.load(Ordering::Acquire);
+    if exempt != 0 {
+        p_end = p_end.min(exempt);
+    }
+    let ov_start = start.max(p_start);
+    let ov_end = end.min(p_end);
+    if ov_start < ov_end {
+        // SAFETY: overlap lies inside the already-armed executable range.
+        unsafe {
+            let _ = raw_mprotect(ov_start, ov_end - ov_start, PROT_NONE_MASK);
+        }
+    }
+}
+
+#[unsafe(link_section = ".text.quench_demand_pf")]
+#[inline(never)]
+fn startup_exempt_end(seg_start: usize, page: usize) -> usize {
+    let marker_end = (super::super::resident_pages::quench_pages_registered as *const () as usize)
+        .next_multiple_of(page);
+    (seg_start + STARTUP_EXEMPT_BYTES).next_multiple_of(page).max(marker_end)
+}
+
+#[unsafe(link_section = ".text.quench_demand_pf")]
+#[inline(never)]
+fn effective_protect_end(seg_end: usize) -> usize {
+    let exempt_tail = EXEMPT_TAIL_START.load(Ordering::Acquire);
+    if exempt_tail != 0 { seg_end.min(exempt_tail) } else { seg_end }
+}
+
+#[unsafe(link_section = ".text.quench_demand_pf")]
+#[inline(never)]
+fn running_on_valgrind() -> bool {
+    let args: [u64; 6] = [VG_USERREQ_RUNNING_ON_VALGRIND, 0, 0, 0, 0, 0];
+    let mut res: u64 = 0;
+    // SAFETY: Valgrind's x86_64 client-request no-op sequence; leaves `rdi`/`rbx` unchanged.
+    unsafe {
+        core::arch::asm!(
+            "rol rdi, 3",
+            "rol rdi, 13",
+            "rol rdi, 61",
+            "rol rdi, 51",
+            "xchg rbx, rbx",
+            in("rax") args.as_ptr(),
+            inout("rdx") res,
+            options(nostack),
+        );
+    }
+    res != 0
+}
+
+fn handlers_below_protect(seg_start: usize, exempt_start: usize) -> bool {
+    let handlers = [
+        try_demand_unprotect as *const () as usize,
+        exempt_text_tail as *const () as usize,
+        demand_text_sigaction as *const () as usize,
+        forward_previous as *const () as usize,
+        discard_and_rearm_text as *const () as usize,
+        raw_mprotect as *const () as usize,
+        startup_exempt_end as *const () as usize,
+        effective_protect_end as *const () as usize,
+        flush_unmapped_run as *const () as usize,
+        protect_unmapped_runs as *const () as usize,
+        running_on_valgrind as *const () as usize,
+        arm_at_entry_compiled as *const () as usize,
+    ];
+    handlers.into_iter().all(|addr| addr >= seg_start && addr < exempt_start)
+}
+
+fn install_demand_handler() -> bool {
+    // SAFETY: called once after Rust's stack-overflow handler is installed and before arming.
+    unsafe {
+        let mut previous: libc::sigaction = std::mem::zeroed();
+        if libc::sigaction(libc::SIGSEGV, std::ptr::null(), &mut previous) != 0 {
+            return false;
+        }
+        PREVIOUS_SEGV.0.get().write(previous);
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = demand_text_sigaction as *const () as usize;
+        action.sa_flags =
+            libc::SA_SIGINFO | libc::SA_NODEFER | (previous.sa_flags & libc::SA_ONSTACK);
+        libc::sigemptyset(&mut action.sa_mask);
+        libc::sigaction(libc::SIGSEGV, &action, std::ptr::null_mut()) == 0
+    }
+}
+
+#[unsafe(link_section = ".text.quench_demand_pf")]
+#[inline(never)]
+fn flush_unmapped_run(run_start: &mut usize, run_pages: &mut usize, page: usize) {
+    if *run_pages >= MIN_UNMAPPED_RUN_PAGES {
+        // SAFETY: `[run_start, run_start + run_pages * page)` lies inside the executable load.
+        unsafe {
+            let _ = raw_mprotect(*run_start, *run_pages * page, PROT_NONE_MASK);
+        }
+    }
+    *run_start = 0;
+    *run_pages = 0;
+}
+
+#[unsafe(link_section = ".text.quench_demand_pf")]
+#[inline(never)]
+fn protect_unmapped_runs(start: usize, end: usize, page: usize) {
+    // SAFETY: opens read-only procfs pagemap with CLOEXEC.
+    let fd = unsafe { libc::open(PAGEMAP_CSTR, libc::O_RDONLY | libc::O_CLOEXEC) };
+    if fd < 0 {
+        return;
+    }
+    let mut entries = [0u64; PAGEMAP_CHUNK_PAGES];
+    let (mut run_start, mut run_pages) = (0usize, 0usize);
+    let mut chunk_addr = start;
+    while chunk_addr < end {
+        let count = ((end - chunk_addr) / page).min(PAGEMAP_CHUNK_PAGES);
+        let bytes = count * PAGEMAP_ENTRY_BYTES;
+        let offset = (chunk_addr / page * PAGEMAP_ENTRY_BYTES) as libc::off_t;
+        // SAFETY: `entries` holds `count` `u64` words.
+        let read = unsafe { libc::pread(fd, entries.as_mut_ptr().cast(), bytes, offset) };
+        if read != bytes as isize {
+            break;
+        }
+        for (idx, &entry) in entries[..count].iter().enumerate() {
+            if entry & PAGEMAP_PRESENT == 0 {
+                if run_pages == 0 {
+                    run_start = chunk_addr + idx * page;
+                }
+                run_pages += 1;
+            } else {
+                flush_unmapped_run(&mut run_start, &mut run_pages, page);
+            }
+        }
+        chunk_addr += count * page;
+    }
+    flush_unmapped_run(&mut run_start, &mut run_pages, page);
+    // SAFETY: closes the descriptor opened above.
+    unsafe {
+        libc::close(fd);
+    }
+}
+
+/// Arms demand paging at `EntryCompiled` when `userfaultfd` write protection is unavailable:
+/// protects the freshly discarded tail `[run_end, protect_end)` at 4 KiB granularity and only
+/// non-present runs inside `[exempt_start, run_end)` (unprotected in 16 KiB chunks).
+#[unsafe(link_section = ".text.quench_demand_pf")]
+#[inline(never)]
+pub fn arm_at_entry_compiled(run_end: usize) {
+    if super::registration_active()
+        || PROTECT_START.load(Ordering::Relaxed) != 0
+        || running_on_valgrind()
+    {
+        return;
+    }
+    let page = super::page_size();
+    let Some((seg_start, seg_end)) = super::main_load_segment(page, libc::PF_X, libc::PF_X, true)
+    else {
+        return;
+    };
+    let exempt_start = startup_exempt_end(seg_start, page);
+    let protect_end = effective_protect_end(seg_end);
+    let run_end_aligned = run_end.next_multiple_of(page).clamp(exempt_start, protect_end);
+    if exempt_start >= protect_end || !handlers_below_protect(seg_start, exempt_start) {
+        return;
+    }
+    if !install_demand_handler() {
+        return;
+    }
+    PAGE_SIZE.store(page, Ordering::Relaxed);
+    RUN_BAND_END.store(run_end_aligned, Ordering::Relaxed);
+    PROTECT_END.store(protect_end, Ordering::Relaxed);
+    PROTECT_START.store(exempt_start, Ordering::Release);
+    if run_end_aligned < protect_end {
+        let tail_len = protect_end - run_end_aligned;
+        // SAFETY: handlers sit strictly below `exempt_start`; discard tail pages touched by
+        // `dl_iterate_phdr`/`sigaction` so `PROT_NONE` leaves zero `---p` zombies.
+        unsafe {
+            libc::madvise(run_end_aligned as *mut libc::c_void, tail_len, libc::MADV_DONTNEED);
+            if raw_mprotect(run_end_aligned, tail_len, PROT_NONE_MASK) != 0 {
+                PROTECT_START.store(0, Ordering::Release);
+                return;
+            }
+        }
+    }
+    protect_unmapped_runs(exempt_start, run_end_aligned, page);
+}

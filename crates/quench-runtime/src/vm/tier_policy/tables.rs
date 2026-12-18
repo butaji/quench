@@ -40,6 +40,7 @@ pub(super) const MEASURED: Tiers = Tiers {
         late_call_calls: 4096,
         max_inlined_instructions: 96,
         compile_poll_interval: 64,
+        leave_prior_runs: 16,
     },
     wasm: Wasm {
         promotion_entries: 32,

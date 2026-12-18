@@ -30,6 +30,8 @@ fn body(code: &[WideInstruction]) -> Body<'_> {
         code,
         registers: 3,
         homes: &HOMES,
+        undefined_register: None,
+        allow_empty_return: false,
     }
 }
 
@@ -39,6 +41,7 @@ fn a_returned_result_may_reuse_a_parameter_without_writing_the_caller() {
     assert_eq!(read_registers(code[0]).unwrap(), [reg(0), reg(1)]);
     let unit = unfold(body(&code), SITE).unwrap();
     assert_eq!(unit.aliases, [(reg(1), SITE.window.offset(1))]);
+    assert!(unit.undefined_homes.is_empty());
     let [copy, sum, result] = unit.code.as_slice() else {
         panic!("expected a parameter copy, binary operation and result copy");
     };
@@ -56,4 +59,29 @@ fn a_returning_operation_still_requires_initialized_inputs() {
         unfold(body(&code), SITE),
         Err(Refused::Uninitialized)
     ));
+}
+
+#[test]
+fn missing_trailing_arguments_and_empty_return_initialize_undefined_homes() {
+    use quench_runtime::bytecode::RETURN_NO_VALUES;
+    const HOMES: [(u16, Register); 2] = [(0, reg(0)), (1, reg(1))];
+    let code = [WideInstruction::new(Op::Return, 2, RETURN_NO_VALUES, 0, 0)];
+    let unit = unfold(
+        Body {
+            code: &code,
+            registers: 3,
+            homes: &HOMES,
+            undefined_register: Some(reg(2)),
+            allow_empty_return: true,
+        },
+        UnfoldSite { argc: 1, ..SITE },
+    )
+    .unwrap();
+    assert_eq!(unit.aliases, [(reg(0), SITE.window)]);
+    assert_eq!(unit.undefined_homes, [SITE.base.offset(1), SITE.base.offset(2)]);
+    let [result] = unit.code.as_slice() else {
+        panic!("expected a single completion move for empty return");
+    };
+    assert_eq!(result.result_register(), SITE.result);
+    assert_eq!(result.operand_b(), Operand::register(SITE.base.offset(2)));
 }

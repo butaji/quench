@@ -1,7 +1,7 @@
 //! Array proofs, lengths and append bind known operation fields to the staged heap steps.
 
 use crate::bytecode::Register;
-use crate::codes::{APPEND_ROW, ARRAY_ROW, LENGTH_ROW, MEM, TYPED_LENGTH_ROW};
+use crate::codes::{APPEND_ROW, ARRAY_ROW, LENGTH_ROW, MEM, SEQUENCE_LENGTH_ROW, TYPED_LENGTH_ROW};
 use crate::layout::{JS_STEP_LOOP_ENTRY, LOOP_ENTRY_ARRAY_COUNT_AT};
 use crate::places::{DEST, LEFT, Places, View, deliver, finish, finish_fast};
 use crate::places_view::ELEMENT_SITES;
@@ -10,11 +10,12 @@ use crate::staged::op_kind::kind_types::{
     ArrayAppendFields, ArrayLength_, DirectArrayFields, TypedLengthFields,
 };
 use crate::staged::{
-    Concrete, ElementFrame, Frame, Operation, Step, array_append_step, heap_step_of, direct_array_step,
-    elements, entry, string_length, typed_length_step, value,
+    Concrete, ElementFrame, Frame, Operation, Step, array_append_step, direct_array_step,
+    elements, entry, heap_step_of, step_sequence_length_of, string_length, typed_length_step,
+    value,
 };
 use crate::typed_ir::Rep;
-use crate::words::{HOLE_A, Out, S, int_bits, payload, word_at};
+use crate::words::{HOLE_A, Out, S, hop, int_bits, payload, word_at};
 
 #[inline(always)]
 pub(super) fn run<const KIND: u8, const D: u8, const A: u8>(s: S) -> Out {
@@ -23,6 +24,7 @@ pub(super) fn run<const KIND: u8, const D: u8, const A: u8>(s: S) -> Out {
         LENGTH_ROW => length_row::<D>(s),
         TYPED_LENGTH_ROW => typed_length_row::<D>(s),
         APPEND_ROW => append_row::<A>(s),
+        SEQUENCE_LENGTH_ROW => sequence_length_row::<D>(s),
         _ => unreachable!(),
     }
 }
@@ -56,6 +58,16 @@ fn length_row<const D: u8>(s: S) -> Out {
     let mut stage = StencilStage::with_payload(0, payload(&s) as u64);
     let base = frame.read(&mut stage, LEFT);
     deliver::<D>(frame.s, need!(frame.s, string_length::length_of(&mut stage, base, ())))
+}
+
+/// Lua sequence length (`#x`) fast arm; skips slow helper via `hop` on hit.
+#[inline(always)]
+fn sequence_length_row<const D: u8>(s: S) -> Out {
+    let mut frame = Places::new::<D, MEM, MEM>(s);
+    let mut stage = bound_stage(&s, 0);
+    let base = frame.read(&mut stage, LEFT);
+    let word = need!(frame.s, step_sequence_length_of(&mut stage, base, ()));
+    hop(deliver::<D>(frame.s, word))
 }
 
 /// A successful append skips the site's fallback.
