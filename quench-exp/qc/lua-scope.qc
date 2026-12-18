@@ -16,16 +16,11 @@
 ; A call's result count: every result (setting the top), or none because it is a tail call.
 (define LC-OPEN -1)
 (define LC-TAIL -2)
-; The first kid of a node {tag, line, kids...}.
-(define LC-KID0 3)
 
 ; ---- nodes ----
 
-(define (lc-tag n) (get n 1))
-(define (lc-line n) (get n 2))
 (define (lc-kid n i) (get n (+ i 2)))
 (define (lc-count n) (- (len n) 2))
-(define (lc-is n t) (and (= (kind n) "table") (= (get n 1) t)))
 (define (lc-int? n) (= (get n 1) "int"))
 (define (lc-imm? n)
   (and (= (get n 1) "int") (>= (get n 3) LC-IMM-MIN) (<= (get n 3) LC-IMM-MAX)))
