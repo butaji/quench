@@ -18,14 +18,21 @@ pub fn page_size() -> usize {
     unsafe { libc::sysconf(libc::_SC_PAGESIZE) as usize }
 }
 
+/// During preinitialization the executable is still entering its first phase.
+/// With ordinary fault-around, dropping its headers and startup instructions
+/// just faults the same windows back in. Release only library text used during relocation.
+pub fn release_loader_code() {
+    walk(Release::<false>(0));
+}
+
 /// Release clean code and constants without inspecting the page map.
 pub fn release_clean() {
-    walk(Release(0));
+    walk(Release::<true>(0));
 }
 
 /// Retain text through the last page preceding the phase boundary.
 pub fn release_after(marker: extern "C" fn() -> u32) {
-    walk(Release(marker as *const () as usize));
+    walk(Release::<true>(marker as *const () as usize));
 }
 
 /// Include clean runs from the executable's relocated data. Discovery may
@@ -52,12 +59,13 @@ fn discard(start: usize, end: usize) {
 
 trait Action {
     const REGISTER: bool;
+    const INCLUDE_MAIN: bool = true;
     fn apply(&self, start: usize, end: usize, page: usize);
 }
 
-struct Release(usize);
+struct Release<const INCLUDE_MAIN: bool>(usize);
 
-impl Release {
+impl<const MAIN: bool> Release<MAIN> {
     fn first_page(&self, start: usize, end: usize, page: usize) -> usize {
         // Test membership before rounding. A boundary in the final page
         // leaves an empty suffix, never the entire text segment.
@@ -65,7 +73,8 @@ impl Release {
     }
 }
 
-impl Action for Release {
+impl<const MAIN: bool> Action for Release<MAIN> {
+    const INCLUDE_MAIN: bool = MAIN;
     const REGISTER: bool = false;
 
     fn apply(&self, start: usize, end: usize, page: usize) {
@@ -74,6 +83,12 @@ impl Action for Release {
             discard(first, end);
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Image {
+    Main,
+    Library,
 }
 
 struct Walk<A> {
@@ -98,15 +113,15 @@ unsafe extern "C" fn visit<A: Action>(
     let (info, state) = unsafe { (&*info, &*data.cast::<Walk<A>>()) };
     // SAFETY: a non-null name is a loader-owned C string.
     let name = (!info.dlpi_name.is_null()).then(|| unsafe { *info.dlpi_name });
-    let main = name == Some(0);
-    if (!main && name != Some(b'/' as libc::c_char)) || info.dlpi_phdr.is_null() {
+    let Some(image) = Walk::<A>::select_image(name) else { return 0 };
+    if info.dlpi_phdr.is_null() {
         return 0;
     }
     // SAFETY: the loader owns this table until the callback returns.
     let headers = unsafe { std::slice::from_raw_parts(info.dlpi_phdr, info.dlpi_phnum.into()) };
     let mut table = None;
     for header in headers {
-        if let Some((start, end)) = state.range(info.dlpi_addr as usize, main, header) {
+        if let Some((start, end)) = state.range(info.dlpi_addr as usize, image, header) {
             // Finish reading the table before dropping its own mapping.
             if (start..end).contains(&(headers.as_ptr() as usize)) {
                 table = Some((start, end));
@@ -122,11 +137,20 @@ unsafe extern "C" fn visit<A: Action>(
 }
 
 impl<A: Action> Walk<A> {
-    fn range(&self, base: usize, main: bool, h: &libc::Elf64_Phdr) -> Option<(usize, usize)> {
+    /// Classify once per object before borrowing any of its program headers.
+    fn select_image(name: Option<libc::c_char>) -> Option<Image> {
+        match name {
+            Some(0) if A::INCLUDE_MAIN => Some(Image::Main),
+            Some(first) if first == b'/' as libc::c_char => Some(Image::Library),
+            _ => None,
+        }
+    }
+
+    fn range(&self, base: usize, image: Image, h: &libc::Elf64_Phdr) -> Option<(usize, usize)> {
         let relro = h.p_type == libc::PT_GNU_RELRO;
         let read_only = h.p_type == libc::PT_LOAD && h.p_flags & libc::PF_W == 0;
         let code = h.p_flags & libc::PF_X != 0;
-        let selected = if A::REGISTER { read_only || relro } else { read_only && (main || code) };
+        let selected = if A::REGISTER { read_only || relro } else { read_only && (image == Image::Main || code) };
         if !selected || h.p_memsz == 0 {
             return None;
         }
@@ -145,26 +169,40 @@ mod tests {
 
     #[test]
     fn boundary_in_final_page_retains_the_entire_prefix() {
-        assert_eq!(Release(0x3fff).first_page(0x1000, 0x4000, 4096), 0x4000);
-        assert_eq!(Release(0x2000).first_page(0x1000, 0x4000, 4096), 0x2000);
-        assert_eq!(Release(0x4000).first_page(0x1000, 0x4000, 4096), 0x1000);
+        assert_eq!(Release::<true>(0x3fff).first_page(0x1000, 0x4000, 4096), 0x4000);
+        assert_eq!(Release::<true>(0x2000).first_page(0x1000, 0x4000, 4096), 0x2000);
+        assert_eq!(Release::<true>(0x4000).first_page(0x1000, 0x4000, 4096), 0x1000);
+    }
+
+    #[test]
+    fn preinit_skips_the_executable_until_the_full_release() {
+        type Loader = Walk<Release<false>>;
+        assert_eq!(Loader::select_image(Some(0)), None);
+        assert_eq!(Loader::select_image(Some(b'/' as libc::c_char)), Some(Image::Library));
+        assert_eq!(Loader::select_image(None), None);
+        assert_eq!(Loader::select_image(Some(b'l' as libc::c_char)), None);
+        assert_eq!(Walk::<Release<true>>::select_image(Some(0)), Some(Image::Main));
     }
 
     #[test]
     fn release_excludes_writable_loads_library_data_and_relro() {
-        let walk = Walk { action: Release(0), page: 4096 };
+        let walk = Walk { action: Release::<true>(0), page: 4096 };
+        let loader = Walk { action: Release::<false>(0), page: 4096 };
         // SAFETY: ELF program headers contain only integers.
         let mut h: libc::Elf64_Phdr = unsafe { std::mem::zeroed() };
         h.p_type = libc::PT_LOAD;
         h.p_vaddr = 7;
         h.p_memsz = 4096;
-        assert_eq!(walk.range(4096, false, &h), None);
-        assert_eq!(walk.range(4096, true, &h), Some((4096, 12288)));
+        assert_eq!(walk.range(4096, Image::Library, &h), None);
+        assert_eq!(walk.range(4096, Image::Main, &h), Some((4096, 12288)));
+        assert_eq!(loader.range(4096, Image::Library, &h), None);
         h.p_flags = libc::PF_X;
-        assert_eq!(walk.range(4096, false, &h), Some((4096, 12288)));
+        assert_eq!(loader.range(4096, Image::Library, &h), Some((4096, 12288)));
+        assert_eq!(walk.range(4096, Image::Library, &h), Some((4096, 12288)));
         h.p_flags |= libc::PF_W;
-        assert_eq!(walk.range(4096, true, &h), None);
+        assert_eq!(loader.range(4096, Image::Library, &h), None);
+        assert_eq!(walk.range(4096, Image::Main, &h), None);
         h.p_type = libc::PT_GNU_RELRO;
-        assert_eq!(walk.range(4096, true, &h), None);
+        assert_eq!(walk.range(4096, Image::Main, &h), None);
     }
 }

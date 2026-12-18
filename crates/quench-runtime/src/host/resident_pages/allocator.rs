@@ -1,6 +1,6 @@
-//! The allocator settings a process's memory policy selects (`shared_run::select_memory_policy`).
+//! The allocator settings a process's memory policy selects (`select_memory_policy`).
 
-use quench_runtime::MemoryPolicy;
+use crate::MemoryPolicy;
 
 /// Under the throughput policy (`MemoryPolicy::Throughput`), glibc's trim threshold is raised
 /// from its 128 KiB default, which pinning the mmap threshold (quench's `main`) also pins:
@@ -31,11 +31,8 @@ const TRIM_THRESHOLD_VARIABLE: &str = "MALLOC_TRIM_THRESHOLD_";
 /// max RSS (static x86_64, unbolted, 2026-10-18, KiB): Crypto 4272 -> 4640, Richards 3716 ->
 /// 4064, RayTrace 3884 -> 4128, DeltaBlue 3840 -> 4120, RegExp 7612 -> 7980. Blocks the system
 /// allocator handed out before the selection stay its own (`quench_alloc::owns`).
-pub(crate) fn apply(policy: MemoryPolicy) {
-    #[cfg(unix)]
-    if policy == MemoryPolicy::Throughput {
-        quench_alloc::QuenchAlloc::enable();
-    }
+pub(super) fn apply(policy: MemoryPolicy) {
+    select_size_classes(policy);
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     if policy == MemoryPolicy::Throughput && std::env::var_os(TRIM_THRESHOLD_VARIABLE).is_none() {
         // SAFETY: mallopt only adjusts allocator parameters.
@@ -43,6 +40,37 @@ pub(crate) fn apply(policy: MemoryPolicy) {
             libc::mallopt(libc::M_TRIM_THRESHOLD, TRIM_THRESHOLD_BYTES);
         }
     }
-    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+}
+
+/// A core image uses the same size classes without taking over process tuning.
+pub(crate) fn select_size_classes(policy: MemoryPolicy) {
+    #[cfg(unix)]
+    if policy == MemoryPolicy::Throughput {
+        quench_alloc::QuenchAlloc::enable();
+    }
+    #[cfg(not(unix))]
     let _ = policy;
+}
+
+/// glibc serves allocations of this size and larger with their own mappings, and would raise
+/// the threshold each time such a mapping is freed, after which large allocations stay in the
+/// heap and remain resident once freed. Pinning it keeps a freed large allocation (a module's
+/// source, a compiler arena) returned to the system; at glibc's initial 128 KiB each mapped
+/// allocation refaulted all its pages (no-JIT x86_64, 2026-11-08, minor faults 128 KiB -> 1 MiB:
+/// web-ssr 36K -> 30K, first-inspector-code-load 24K -> 18K, Sunspider 50K -> 37K, typescript-lib
+/// 122K -> 119K; max RSS +0-2 MB, pdfjs 39 -> 29 MB). 4 MiB peaked 3-4 MB higher on mandreel.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const MMAP_THRESHOLD_BYTES: libc::c_int = 1 << 20;
+
+/// The glibc tunable that, when set, already fixes the threshold.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const MMAP_THRESHOLD_VARIABLE: &str = "MALLOC_MMAP_THRESHOLD_";
+
+/// Apply the launcher's mapping policy after the CLI has opened its streams.
+pub fn configure_main_allocator() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    if std::env::var_os(MMAP_THRESHOLD_VARIABLE).is_none() {
+        // SAFETY: mallopt only adjusts allocator parameters; no allocation is in flight.
+        unsafe { libc::mallopt(libc::M_MMAP_THRESHOLD, MMAP_THRESHOLD_BYTES) };
+    }
 }
