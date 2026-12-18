@@ -30,6 +30,7 @@ mod forms;
 mod goto;
 mod ops;
 mod program;
+mod single;
 mod tokens;
 mod values;
 

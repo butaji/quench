@@ -26,6 +26,7 @@ pub fn expand(paths: &[String], prims: Vec<(String, String)>) -> R<TokenStream> 
     let (ops, ops_track) = crate::defop::load()?;
     let mut e = Emit::new(&facts, &ops, prims.into_iter().collect::<HashMap<_, _>>());
     e.native_names = native_names;
+    e.single = crate::single::single_valued(&forms, &e.prims);
     let body = e.body(&forms, false)?;
     Ok(ops_track.add(assemble(&mut e, body, &fulls)).into())
 }
@@ -51,7 +52,7 @@ fn assemble(e: &mut Emit, init_body: T, paths: &[String]) -> T {
     let lambdas = e.functions();
     let multi = e.facts.multi;
     let mut out = uses.add(track).add(konst_struct(e.strings.len(), e.data.len())).add(program_cell());
-    out = out.add(init(init_body)).add(dispatch(lambdas)).add(call_native(multi)).add(natives(&e.natives, multi)).add(install(e));
+    out = out.add(init(init_body)).add(dispatch(lambdas)).add(call_native(multi)).add(natives(&e.natives, &e.single, multi)).add(install(e));
     e.items.iter().fold(out, |acc, item| acc.add(item.clone()))
 }
 
@@ -70,11 +71,11 @@ fn konst_struct(strings: usize, data: usize) -> T {
 }
 
 /// The installed program's constants, for the `__call` native.
+/// A `#[thread_local]` static: one load, no lazy initialization (each thread's VM installs its own).
 fn program_cell() -> T {
-    let ty = t().path(&["std", "cell", "Cell"]).p("<").id("Option").p("<").p("&").label("static").id("K").p(">").p(">");
-    let init = t().id("const").brace(call(&["std", "cell", "Cell", "new"], [ident("None")]));
-    let decl = t().id("static").id("PROGRAM").p(":").add(ty).p("=").add(init).p(";");
-    t().id("thread_local").p("!").brace(decl)
+    let ty = t().path(&["std", "cell", "Cell"]).p("<").p("*").id("const").id("K").p(">");
+    let init = call(&["std", "cell", "Cell", "new"], [call(&["std", "ptr", "null"], [])]);
+    t().p("#").bracket(t().id("thread_local")).id("static").id("PROGRAM").p(":").add(ty).p("=").add(init).p(";")
 }
 
 fn init(body: T) -> T {
@@ -95,7 +96,11 @@ fn dispatch(lambdas: usize) -> T {
 
 /// The installed program's constants, or nil when it is not installed.
 fn program_k() -> T {
-    crate::tokens::let_("k", tried(program_with(t().id("p").p(".").id("get").paren(t())).p(".").id("ok_or").paren(t().path(&["Value", "NIL"]))))
+    let p = crate::tokens::let_("p", t().id("PROGRAM").p(".").id("get").paren(t()));
+    let installed = t().id("if").id("p").p(".").id("is_null").paren(t()).brace(t().id("return").id("Err").paren(t().path(&["Value", "NIL"])).p(";"));
+    // SAFETY: an installed program's constants are leaked, so live for the process.
+    let k = crate::tokens::let_("k", t().id("unsafe").brace(t().p("&").p("*").id("p")));
+    p.add(installed).add(k)
 }
 
 /// A native's results: all of them when the program has multiple values.
@@ -128,14 +133,17 @@ fn call_native(multi: bool) -> T {
 
 /// Each `defnative`'s VM native, `NAME_native`, which calls its function's entry directly, and
 /// `NATIVES`, the program's natives by QuenchCode name.
-fn natives(list: &[(String, usize)], multi: bool) -> T {
+fn natives(list: &[crate::emit::Native], single: &std::collections::HashSet<String>, multi: bool) -> T {
     let mut out = t();
     let mut rows = Vec::new();
-    for (name, l) in list {
-        let rust = native_name(name);
-        let r = crate::tokens::let_("r", tried(call(&[&entry_name(*l)], [ident("vm"), ident("k"), t().path(&["Value", "NIL"]), ident("av")])));
-        out = out.add(native(&rust, true, r, multi));
-        rows.push(t().paren(t().commas([t().lit(Literal::string(name)), ident(&rust)])));
+    for n in list {
+        let rust = native_name(&n.name);
+        let fixed = (0..n.params).map(|i| call(&["rt", "arg"], [ident("av"), t().usize(i)]));
+        let va = n.vararg.then(|| call(&["rt", "varargs"], [ident("av"), t().usize(n.params)]));
+        let args = [ident("vm"), ident("k"), t().path(&["Value", "NIL"])].into_iter().chain(fixed).chain(va);
+        let r = crate::tokens::let_("r", tried(call(&[&crate::emit::fn_name(n.lambda)], args)));
+        out = out.add(native(&rust, true, r, multi && !single.contains(&n.name)));
+        rows.push(t().paren(t().commas([t().lit(Literal::string(&n.name)), ident(&rust)])));
     }
     let ty = t().p("&").bracket(t().paren(t().commas([t().p("&").id("str"), t().path(&["crate", "vm", "NativeFn"])])));
     out.id("pub").id("const").id("NATIVES").p(":").add(ty).p("=").p("&").bracket(t().commas(rows)).p(";")
@@ -162,10 +170,6 @@ fn defnatives(forms: &[Tree]) -> Vec<String> {
     forms.iter().filter_map(name).collect()
 }
 
-/// `PROGRAM.with(|p| body)`.
-fn program_with(body: T) -> T {
-    t().id("PROGRAM").p(".").id("with").paren(t().p("|").id("p").p("|").add(body))
-}
 
 /// `crate::tree::Tree` building `d` (symbols as strings: the data form).
 fn tree(d: &Tree) -> T {
@@ -210,7 +214,7 @@ fn install(e: &Emit) -> T {
         .add(t().id("let").id("k").p(":").p("&").label("static").id("K").p("=").add(leak).p(";"))
         .add(t().id("vm").p(".").id("registry").p(".").id("extend_from_slice").paren(t().p("&").id("k").p(".").id("s")).p(";"))
         .add(t().id("vm").p(".").id("registry").p(".").id("extend_from_slice").paren(t().p("&").id("k").p(".").id("d")).p(";"))
-        .add(program_with(t().id("p").p(".").id("set").paren(t().id("Some").paren(ident("k")))).p(";"))
+        .add(t().id("PROGRAM").p(".").id("set").paren(ident("k")).p(";"))
         .add(call(&["init"], [ident("vm"), ident("k")]));
     t().id("pub").id("fn").id("install").paren(vm_param()).p("->").add(result()).brace(body)
 }
