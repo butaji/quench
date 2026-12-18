@@ -151,15 +151,23 @@ impl Vm {
             Tree::Nil => Value::NIL,
         }
     }
+    /// The array table `head ++ kids`, sized once: no collection runs while it is filled (the
+    /// kids are made before the table, which is reachable from nothing until returned).
     fn array(&mut self, head: &[Value], kids: &[Tree]) -> Value {
-        let mut items = head.to_vec();
-        items.extend(kids.iter().map(|k| self.from_tree(k)));
-        let t = self.heap.table(items.len(), 0);
-        for (i, v) in items.into_iter().enumerate() {
-            // SAFETY: just made; no collection runs here.
-            self.heap.bytes += unsafe { (*t).set_int(i as i64 + 1, v) };
+        let t = self.heap.table(head.len() + kids.len(), 0);
+        for (i, &v) in head.iter().enumerate() {
+            self.set_item(t, i, v);
+        }
+        for (i, k) in kids.iter().enumerate() {
+            let v = self.from_tree(k);
+            self.set_item(t, head.len() + i, v);
         }
         Value::ptr(TAG_TABLE, t)
+    }
+    /// `t[i + 1] = v` into a table `array` is filling.
+    fn set_item(&mut self, t: *mut Table, i: usize, v: Value) {
+        // SAFETY: `t` was just made by `array` and is live; no collection runs in `from_tree`.
+        self.heap.bytes += unsafe { (*t).set_int(i as i64 + 1, v) };
     }
 
     pub fn globals(&self) -> Value {
