@@ -9,6 +9,7 @@
 //! interned since, in `nodes`: term `base.len() + i` is `nodes[i]`. The base is closed (its lists
 //! hold base terms only) and never changes, so collection frees overlay nodes alone.
 
+use std::cell::OnceCell;
 use std::hash::Hasher;
 use std::rc::Rc;
 
@@ -18,7 +19,7 @@ mod base;
 mod gc;
 mod names;
 
-pub use base::{Base, Layout, Map, RECORD_WORDS, TAG_BYTES, TAG_COUNT, TAG_F64, TAG_INT, TAG_LIST, TAG_SYM, WORD, index_for};
+pub use base::{Base, Layout, Map, NAME_BYTES, RECORD_WORDS, TAG_BYTES, TAG_COUNT, TAG_F64, TAG_INT, TAG_LIST, TAG_SYM, WORD, index_for};
 
 /// A term: an index into its `Store`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -135,8 +136,10 @@ pub struct Store {
     live: usize,
     /// The live count at which the next collection is due.
     gc_due_at: usize,
-    names: Vec<Box<str>>,
-    syms: names::NameIndex,
+    /// The names interned after the base's, in symbol order after them.
+    owned: Vec<Box<str>>,
+    /// The name index, built on the first lookup by name over every name then present.
+    syms: OnceCell<names::NameIndex>,
     /// The empty list, interned at construction.
     pub nil: T,
 }
@@ -158,8 +161,8 @@ impl Store {
             freed: Vec::new(),
             live: 0,
             gc_due_at: 0,
-            names: Vec::new(),
-            syms: names::NameIndex::default(),
+            owned: Vec::new(),
+            syms: OnceCell::new(),
             nil: T(0),
         };
         store.nil = store.intern(Node::List(Rc::from(Vec::new())));
@@ -168,9 +171,9 @@ impl Store {
 
     /// A store whose terms are `base`'s, named by `names` (the symbols of the image, in order).
     #[must_use]
-    pub fn from_base(base: Base, names: Vec<Box<str>>) -> Self {
+    pub fn from_base(base: Base, name_slots: Vec<u32>) -> Self {
         let nil = base.nil();
-        let syms = names::NameIndex::of(&names);
+        let used = base.names();
         Self {
             base: Some(base),
             nodes: Vec::new(),
@@ -179,8 +182,8 @@ impl Store {
             freed: Vec::new(),
             live: 0,
             gc_due_at: 0,
-            names,
-            syms,
+            owned: Vec::new(),
+            syms: OnceCell::from(names::NameIndex::from_slots(name_slots, used)),
             nil,
         }
     }
@@ -266,24 +269,49 @@ impl Store {
     }
 
     pub fn sym(&mut self, name: &str) -> Sym {
-        if let Some(s) = self.syms.get(&self.names, name) {
+        if let Some(s) = self.index().get(self.names_view(), name) {
             return s;
         }
-        let s = Sym(u32::try_from(self.names.len()).expect("symbol overflow"));
-        self.names.push(name.into());
-        self.syms.insert(&self.names, s);
+        let s = Sym(u32::try_from(self.name_count()).expect("symbol overflow"));
+        let Self { base, owned, syms, .. } = self;
+        owned.push(name.into());
+        let names = names::Names { base: base.as_ref(), owned };
+        if let Some(index) = syms.get_mut() {
+            index.insert(names, s);
+        }
         s
+    }
+
+    /// The names of the store: the base's, then those interned since.
+    fn names_view(&self) -> names::Names<'_> {
+        names::Names { base: self.base.as_ref(), owned: &self.owned }
+    }
+
+    /// The name index, built over the names present on its first use.
+    fn index(&self) -> &names::NameIndex {
+        self.syms.get_or_init(|| names::NameIndex::of(self.names_view()))
+    }
+
+    /// The symbol index's slots, as the image holds them.
+    #[must_use]
+    pub fn name_slots(&self) -> &[u32] {
+        self.index().slots()
+    }
+
+    /// The number of symbols.
+    #[must_use]
+    pub fn name_count(&self) -> usize {
+        self.names_view().len()
     }
 
     #[must_use]
     pub fn name(&self, s: Sym) -> &str {
-        &self.names[s.0 as usize]
+        self.names_view().get(s.0 as usize)
     }
 
     /// Every symbol's name, in symbol order.
-    #[must_use]
-    pub fn names(&self) -> &[Box<str>] {
-        &self.names
+    pub fn names(&self) -> impl Iterator<Item = &str> + '_ {
+        (0..self.name_count()).map(move |i| self.name(Sym(u32::try_from(i).expect("symbol overflow"))))
     }
 
     pub fn int(&mut self, i: i64) -> T {

@@ -255,7 +255,7 @@ fn slot(m: &mut Machine, s: Sym) -> SymSlot {
 fn resolve_slot(m: &mut Machine, s: Sym) -> SymSlot {
     let i = s.0 as usize;
     if i >= m.slots.len() {
-        m.slots.resize(m.store.names().len().max(i + 1), SymSlot::Unknown);
+        m.slots.resize(m.store.name_count().max(i + 1), SymSlot::Unknown);
     }
     m.slots[i] = resolve(m, s);
     m.slots[i]
