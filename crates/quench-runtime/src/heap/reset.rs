@@ -72,6 +72,8 @@ impl Heap {
         self.folded = Default::default();
         // The shared unit strings name cells of the discarded heap.
         self.ascii_unit_strings.release(());
+        self.host_texts.clear();
+        self.function_realms.clear();
         self.collection_state = CollectionState::Idle;
     }
     /// Restarts the GC and memory profiles when their features are on.

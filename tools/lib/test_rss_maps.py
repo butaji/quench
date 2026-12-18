@@ -9,11 +9,28 @@ from unittest.mock import patch
 
 TOOLS = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(TOOLS), *sys.path]):
+    from lib.startup_trace import StartupTrace
     RSS = runpy.run_path(str(TOOLS / "rss-maps.py"))
 PAGE = RSS["PAGE"]
 
 
 class FirstTouchTests(unittest.TestCase):
+    def test_recurring_and_absent_entries(self):
+        trace = StartupTrace()
+        trace.symbol(PAGE - 1, "main")
+        trace.symbol(7, "quench_entry_compiled")
+        trace.symbol(8, "foo::generated_row::<X>")
+        trace.symbol(9, "foo::generated_row::<Y>")
+        lines = [b"I  1,1", f"I  {PAGE - 1:x},2".encode(), f" L {3 * PAGE - 1:x},2".encode(),
+                 b"I  8,1", b"I  9,1", f"I  {PAGE - 1:x},2".encode()]
+        pages = RSS["first_references"](lines, startup=trace)
+        image = {"r-xp": {0, 1}, "r--p": {2}}
+        self.assertEqual(list(trace.intervals(pages, image)), [
+            ["start", "main", 1, 0, 1],
+            ["main", "generated_row", 1, 1, 1],
+            ["generated_row", "exit", 3, 0, 0],
+        ])
+
     def test_references_retain_first_pc_and_cross_page_boundaries(self):
         trace = [
             b"==123== Lackey\n",

@@ -79,7 +79,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     /// Every record becomes young: a full collection's starting state.
     pub(in crate::heap) fn clear_marks(&mut self) {
-        for block in &mut self.blocks {
+        for block in self.blocks.iter_mut() {
             for word in &mut block.marked {
                 *word.get_mut() = 0;
             }

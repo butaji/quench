@@ -5,13 +5,13 @@ use super::{
 
 mod prefetch;
 mod reservation;
+mod storage;
 pub(in crate::heap) use reservation::return_pages;
 pub(super) mod sweep_support;
 #[cfg(test)]
 mod vacancy_tests;
 use crate::bitset::BitSet;
 use crate::value::Value;
-use crate::heap::budget::Reserved;
 use std::mem::MaybeUninit;
 
 pub(super) type RecordId = u32;
@@ -206,10 +206,9 @@ pub(super) struct RecordCursor {
 pub(super) struct RecordSpace<T, const CAPACITY: usize, const HOLE: usize = 0> {
     /// The reservation owns both the address and the capacity. An absent range
     /// holds no records, including before the first allocation.
-    range: Option<Reserved<MaybeUninit<T>>>,
+    blocks: storage::Storage<T>,
     /// A failed address-space request is never retried.
     reservation_failed: bool,
-    blocks: Vec<RecordBlock>,
     /// Per block, whether a record was written in it since its pages were last returned to the
     /// kernel (`return_free_pages`); a block not dirty holds no touched record page. Kept in step
     /// with `blocks`, outside the block so that `RecordBlock` keeps the layout native code reads.
@@ -271,9 +270,8 @@ impl GenerationLogs {
 impl<T, const CAPACITY: usize, const HOLE: usize> Default for RecordSpace<T, CAPACITY, HOLE> {
     fn default() -> Self {
         Self {
-            range: None,
+            blocks: storage::Storage::default(),
             reservation_failed: false,
-            blocks: Vec::new(),
             dirty: BitSet::default(),
             next_id: 0,
             free_cursor: 0,
@@ -294,7 +292,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// reservation there are no such ids and the address is null.
     #[inline]
     fn base(&self) -> *mut MaybeUninit<T> {
-        self.range.as_ref().map_or(std::ptr::null_mut(), |range| range.base().as_ptr())
+        self.blocks.records().map_or(std::ptr::null_mut(), |base| base.as_ptr())
     }
 
     /// Brings in record `id` for the visit that follows. A stray address before reservation is
@@ -306,7 +304,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     #[inline]
     fn capacity(&self) -> usize {
-        self.range.as_ref().map_or(0, Reserved::capacity)
+        CAPACITY.min(self.blocks.capacity() * RECORDS_PER_BLOCK)
     }
 
     /// The first address in this record family's reserved range, if it has been reserved.
@@ -317,7 +315,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// safepoint. In particular, a record's owned suballocations may change when the VM runs.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn base_ptr(&self) -> Option<*const T> {
-        self.range.as_ref().map(|range| range.base().as_ptr().cast::<T>().cast_const())
+        self.blocks.records().map(|base| base.as_ptr().cast::<T>().cast_const())
     }
 }
 

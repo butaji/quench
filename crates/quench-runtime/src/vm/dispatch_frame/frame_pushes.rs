@@ -1,6 +1,7 @@
 //! Interpreter frames: frame pushes.
 
 use super::*;
+use crate::bytecode::LoopDemand;
 
 mod frame_bindings;
 mod wasm_frames;
@@ -34,8 +35,13 @@ impl Vm {
         // A script lane can borrow the expansion of this interpreted entry.
         // Wasm decides first whether it will run entirely from lane records.
         let wasm = program.kind == crate::bytecode::ProgramKind::Wasm;
+        let demand = if admitted {
+            self.execution.loop_demand(program.kind)
+        } else {
+            LoopDemand::AtEntry
+        };
         let mut decoded = if interprets && !wasm {
-            function_code.interpreter_entry()
+            function_code.interpreter_entry(demand)
         } else {
             None
         };
@@ -45,7 +51,7 @@ impl Vm {
             std::ptr::null()
         };
         if interprets && wasm && view.is_null() {
-            decoded = function_code.interpreter_entry();
+            decoded = function_code.interpreter_entry(demand);
         }
         GeneralCodeCursor {
             program: program_id,
@@ -58,27 +64,28 @@ impl Vm {
         }
     }
 
-    /// Counts a backward jump of `cursor`'s activation in the general path to `header`, over `span`
-    /// instructions. Once the loop's back edges are due (`ProgramStore::loop_back_edge_due`) and
-    /// their spans repay a view (`HotLoop`), its function's lane view is derived, which the lane
-    /// enters at the loop's next instruction.
+    /// An observed hot edge can pay for a local proof before it pays for
+    /// a view of the whole function. Both executions return at the header.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
-    pub(super) fn note_back_edge(&self, cursor: &mut GeneralCodeCursor, header: usize, span: usize) {
+    pub(super) fn note_back_edge(&mut self, s: &mut GeneralLoop<'_>, latch: usize) {
+        let cursor = &mut s.cursor;
         let Some(hot) = cursor.back_edges.as_mut() else {
             return;
         };
-        hot.work = hot
-            .work
-            .saturating_add(u32::try_from(span).unwrap_or(u32::MAX));
-        let due = self
-            .programs
-            .loop_back_edge_due(cursor.program, TakenBackEdge {
-                function: cursor.function,
-                header: header as u32,
-            });
-        if due && hot.work >= hot.due {
-            cursor.back_edges = None;
-            cursor.lane = self.hot_loop_lane_view(cursor.program, cursor.function);
+        let span = latch + 1 - s.pc;
+        hot.work = hot.work.saturating_add(u32::try_from(span).unwrap_or(u32::MAX));
+        let paid = hot.work >= hot.due;
+        let edge = TakenBackEdge { function: cursor.function, header: s.pc as u32 };
+        if !self.programs.loop_back_edge_due(cursor.program, edge) {
+            return;
+        }
+        if let Some(spent) = self.repeat_packed_edge(s, latch) {
+            crate::clock::note_backedges(spent);
+            return;
+        }
+        if paid {
+            s.cursor.back_edges = None;
+            s.cursor.lane = self.hot_loop_lane_view(s.cursor.program, s.cursor.function);
         }
     }
 
@@ -249,7 +256,7 @@ impl Vm {
             decoded: if !view.is_null() && p.kind == crate::bytecode::ProgramKind::Wasm {
                 std::ptr::null()
             } else {
-                body.interpreter_entry()
+                body.interpreter_entry(LoopDemand::AtEntry)
                     .map_or(std::ptr::null(), <[WideInstruction]>::as_ptr)
             },
             lane: view,

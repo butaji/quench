@@ -149,7 +149,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// A returned page reads back as zero. That is no record: a record is read only where its
     /// occupancy bit is set, and the sweep, the marks and the drop all read occupancy first.
     pub(in crate::heap) fn return_free_pages(&mut self) -> usize {
-        if self.range.is_none() || self.cursor.next < self.cursor.limit || self.free_word != 0 {
+        if self.blocks.records().is_none() || self.cursor.next < self.cursor.limit || self.free_word != 0 {
             return 0;
         }
         let end_block = self

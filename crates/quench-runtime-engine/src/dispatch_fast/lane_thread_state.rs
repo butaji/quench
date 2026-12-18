@@ -129,7 +129,7 @@ pub(super) static LANE_FUEL: TlsCell<*mut u32> =
 
 /// Backward jumps a lane run takes between two safepoint visits: the bound on how long a
 /// termination request from another thread waits (it raises the floor, which the visit reads).
-pub(super) const LANE_FUEL_BATCH: u32 = 4096;
+pub(super) use quench_runtime::staged::induction::BACK_EDGE_BATCH as LANE_FUEL_BATCH;
 
 /// A lane run's raised floor (`Vm::enter_lane_floor`): the VM's floor cell, and the cell and
 /// floor of the run it nests in, which leaving restores.

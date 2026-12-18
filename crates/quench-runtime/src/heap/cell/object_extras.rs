@@ -36,9 +36,6 @@ pub(crate) struct RareExtras {
     pub(super) brand: ObjectBrand,
     pub(super) external_address: Option<usize>,
     pub(super) boxed_primitive: Option<Value>,
-    /// A function's creation realm when it differs from the VM's main realm (`FunctionRecord`
-    /// keeps no realm of its own); `Some(Value::NULL)` is an explicit null realm.
-    pub(super) function_realm: Option<Value>,
     pub(super) structured_serialization: StructuredSerialization,
     pub(super) structured_transfer_forbidden: bool,
     pub(super) module_bindings: Option<Box<Vec<(Atom, ProgramId, u16)>>>,

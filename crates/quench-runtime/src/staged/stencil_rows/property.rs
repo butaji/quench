@@ -2,7 +2,7 @@
 //! holds (lookup, atom and site zero), run as the row's property step.
 
 use crate::bytecode::Atom;
-use crate::staged::op_kind::kind_types::{FieldGetHostFields, GetFieldFields, SetFieldFields, StoreFieldFields};
+use crate::staged::op_kind::kind_types::{FieldGetHostFields, GetFieldFields, StoreFieldFields};
 use super::super::property;
 use super::super::{NumericFrame, NumericStage, Step};
 use crate::bytecode::{FieldBase, FieldLookup, Register};
@@ -26,29 +26,6 @@ pub(crate) fn step_field_read_of<S: NumericStage + crate::staged::ArenaStage, F:
         },
         frame.miss(),
     )
-}
-
-/// `SetField` of `value` into `base` (`this` for `None`) through the site's store plan, run as its property step.
-#[cfg_attr(not(quench_unoptimized), inline(always))]
-pub(crate) fn step_field_set_of<S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    value: Register,
-    base: Option<Register>,
-) -> Step<S::Word, F::Control> {
-    property::set_step(
-        stage,
-        frame,
-        SetFieldFields {
-            value,
-            base,
-            atom: Atom::from_raw(0),
-            site: 0,
-            strict: false,
-        },
-        frame.miss(),
-    )
-    .map_or(Step::Unresolved, Step::Value)
 }
 
 /// `FieldGetHost` of `object` read through the frame's site probe, run as its property step.

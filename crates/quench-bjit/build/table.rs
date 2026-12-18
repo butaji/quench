@@ -11,7 +11,7 @@ pub(super) fn stencil_rows<'data>(
     rows: impl Iterator<Item = ObjectRow<'data>>,
 ) -> (Rows, Counts) {
     let mut counts = Counts::default();
-    let mut buffer = Vec::new();
+    let mut buffer = Default::default();
     let rows = rows
         .filter_map(|row| {
             // A row that fails a check is recorded (`FAILED_ROWS`) and the shard goes on with the next.
@@ -46,7 +46,7 @@ fn checked_row(
     arch: Arch,
     row: &ObjectRow,
     counts: &mut Counts,
-    buffer: &mut Vec<iced_x86::Instruction>,
+    buffer: &mut layout::Scratch,
 ) -> TableRow {
     let decoded = transfer::Instructions::read(arch, row.code, buffer);
     let (relocs, eligible) = relocations(&decoded, row);
@@ -55,11 +55,11 @@ fn checked_row(
         transfer::Instructions::X86(row) if is_row && eligible => row.reorder(&relocs),
         _ => None,
     };
-    let (code, relocs, hot_len) = laid.map_or_else(
-        || (row.code.to_vec(), relocs, row.code.len()),
-        |l| (l.code, l.relocs, l.hot_len),
-    );
-    let entry = TableRow { code, hot_len, relocs };
+    let entry = laid.unwrap_or_else(|| TableRow {
+        code: row.code.to_vec(),
+        hot_len: row.code.len(),
+        relocs,
+    });
     if is_row {
         entry.count(counts, 1);
     }
@@ -292,7 +292,7 @@ mod tests {
                 })
                 .collect(),
         };
-        let mut buffer = Vec::new();
+        let mut buffer = Default::default();
         let decoded = transfer::Instructions::read(Arch::X86_64, code, &mut buffer);
         relocations(&decoded, &row).1
     }

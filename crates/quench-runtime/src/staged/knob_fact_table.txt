@@ -19,7 +19,7 @@ env QUENCH_INSTALL readers=crates/quench/tests/oracle/laws.rs writers=-
 env QUENCH_JS3_COMPARATORS readers=crates/quench-gate/src/suite_budgets.rs writers=-
 env QUENCH_JS3_SWEEP readers=crates/quench-gate/src/suite_budgets.rs writers=-
 env QUENCH_KNOB_WRITE readers=crates/quench-runtime/tests/staged_guards/knob_fact.rs writers=-
-env QUENCH_LAYOUT_PROJECTOR readers=tools/lib/layout-symbols.sh,tools/ordered-ld/test.sh writers=crates/cli_layout.rs,tools/ordered-ld/test.sh
+env QUENCH_LAYOUT_PROJECTOR readers=tools/ordered-ld/test.sh writers=crates/cli_layout.rs,tools/ordered-ld/test.sh
 env QUENCH_LINK_ORDER readers=crates/runtime_order.rs writers=tools/link-musl.sh
 env QUENCH_LINK_OUTPUT readers=crates/quench-aot/build.rs writers=-
 env QUENCH_NARROW_UPPER_WORDS readers=crates/quench-compiled/src/aot_image/object.rs,crates/quench/src/aot/compiler/catalog.rs writers=-

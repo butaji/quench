@@ -1,4 +1,4 @@
-//! Visiting the roots an object's extras hold: its boxed value, realm, value keys, stack data and sparse values.
+//! Visiting the roots an object's extras hold: its boxed value, value keys, stack data and sparse values.
 
 use super::*;
 
@@ -18,9 +18,6 @@ impl Object {
         };
         if let Some(value) = rare.boxed_primitive {
             visit(value);
-        }
-        if let Some(realm) = rare.function_realm {
-            visit(realm);
         }
         if let Some(ref value_keys) = rare.value_keys {
             value_keys.visit_roots(&mut visit);

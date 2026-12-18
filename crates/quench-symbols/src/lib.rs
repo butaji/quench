@@ -5,13 +5,8 @@
 /// The exit status of a usage error.
 pub const USAGE_EXIT: u8 = 2;
 
-/// The radix of the hexadecimal addresses `nm`, `objdump`, lld and Lackey print, without a prefix.
-const HEX_RADIX: u32 = 16;
-
-/// Parses a hexadecimal address word.
-pub fn hex(word: &str) -> Option<u64> {
-    u64::from_str_radix(word, HEX_RADIX).ok()
-}
+mod hex;
+pub use hex::hex;
 
 /// Writes `lines`, each ended by a newline, to `path`.
 pub fn write_lines(path: &str, lines: &[&str]) -> std::io::Result<()> {
