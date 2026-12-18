@@ -15,7 +15,6 @@ mod gc;
 mod meta;
 mod ops;
 
-pub(crate) use prim::{field_get as cached_get, field_set as cached_set};
 mod run;
 
 use std::alloc::{Layout, alloc_zeroed};
@@ -29,6 +28,7 @@ use fun::Fun;
 use frame::Ci;
 
 pub use arith::{Arith, N};
+pub(crate) use arith::{Order, raw_eq};
 pub use arith::{float_to_int, to_int};
 pub use error::type_name;
 

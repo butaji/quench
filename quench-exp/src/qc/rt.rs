@@ -8,10 +8,9 @@
 
 use std::cell::{Cell, UnsafeCell};
 
-use crate::heap::table::Table;
-use crate::value::{INT_MAX, INT_MIN, TAG_STR, TAG_TABLE, Value};
+use crate::value::{INT_MAX, INT_MIN, TAG_TABLE, Value};
 use crate::vm::site::Site;
-use crate::vm::{Arith, Args, N, NativeFn, Vm, cached_get, cached_set};
+use crate::vm::{Args, N, NativeFn, Vm};
 
 pub type R = Result<Value, Value>;
 
@@ -21,104 +20,22 @@ const FIRST: i64 = 1;
 const CLOSURE_ID: i64 = 1;
 /// The metamethod that makes closures callable.
 const CALL_EVENT: &[u8] = b"__call";
-const LEN_EVENT: &str = "__len";
 
 #[inline(always)]
 pub fn arg(a: &[Value], i: usize) -> Value {
     a.get(i).copied().unwrap_or(Value::NIL)
 }
 
-/// The arguments of a `__call`, every value after the callee, up to the `N` a callee can take
-/// (extra arguments are dropped, as a Lua function drops them): the array and their count.
+/// A native's arguments in place, not borrowing the VM: they stay put for the native's whole run
+/// (`Vm::args`) and generated code only reads them.
 #[inline(always)]
-pub fn call_args<const N: usize>(vm: &mut Vm, a: Args) -> ([Value; N], usize) {
-    let mut args = [Value::NIL; N];
-    let n = a.n.saturating_sub(1).min(N);
-    for (i, v) in args[..n].iter_mut().enumerate() {
-        *v = vm.arg(a, i + 1);
-    }
-    (args, n)
+pub fn stack_args<'a>(vm: &Vm, a: Args) -> &'a [Value] {
+    // SAFETY: the slots outlive the native's run, which is the reference's whole use.
+    unsafe { &*std::ptr::from_ref(vm.args(a)) }
 }
 
 fn error(vm: &mut Vm, msg: &str) -> Value {
     vm.string(msg.as_bytes())
-}
-
-#[inline(always)]
-pub fn global(vm: &mut Vm, key: Value) -> Value {
-    let g = vm.globals();
-    vm.get(g, key)
-}
-
-pub fn set_global(vm: &mut Vm, key: Value, v: Value) -> Result<(), Value> {
-    let g = vm.globals();
-    vm.set(g, key, v)
-}
-
-#[inline(always)]
-pub fn arith(vm: &mut Vm, op: Arith, a: Value, b: Value) -> R {
-    if Value::both_int(a, b) {
-        let (x, y) = (a.as_int(), b.as_int());
-        let r = match op {
-            Arith::Add => Some(x + y),
-            Arith::Sub => Some(x - y),
-            Arith::Mul => x.checked_mul(y),
-            _ => None,
-        };
-        if let Some(r) = r.filter(|&r| Value::int_fits(r)) {
-            return Ok(Value::int(r));
-        }
-    }
-    vm.arith_value(op, a, b)
-}
-
-#[inline(always)]
-pub fn lt(vm: &mut Vm, a: Value, b: Value) -> Result<bool, Value> {
-    if Value::both_int(a, b) { Ok(a.as_int() < b.as_int()) } else { vm.less_than(a, b) }
-}
-
-#[inline(always)]
-pub fn le(vm: &mut Vm, a: Value, b: Value) -> Result<bool, Value> {
-    if Value::both_int(a, b) { Ok(a.as_int() <= b.as_int()) } else { vm.less_equal(a, b) }
-}
-
-#[inline(always)]
-pub fn eq(vm: &mut Vm, a: Value, b: Value) -> Result<bool, Value> {
-    if Value::both_int(a, b) || a.tag() == TAG_STR { Ok(a == b) } else { vm.equal_value(a, b) }
-}
-
-/// `t[k]`: a raw read when the table has the key or no metatable, else Lua's `__index`.
-#[inline(always)]
-pub fn get(vm: &mut Vm, t: Value, k: Value) -> R {
-    if let Some(v) = array_item(t, k) {
-        return Ok(v);
-    }
-    if t.is(TAG_TABLE) {
-        let v = vm.get(t, k);
-        if !v.is_nil() || vm.get_metatable(t).is_nil() {
-            return Ok(v);
-        }
-    }
-    vm.index_value(t, k)
-}
-
-/// The array item `t[k]` when `t` is a table and `k` an integer naming a present item: the answer
-/// with or without a metatable, as `__index` only answers absent keys.
-#[inline(always)]
-fn array_item(t: Value, k: Value) -> Option<Value> {
-    array_slot(t, k).map(|s| *s)
-}
-
-/// The slot of the present array item `t[k]`, which a store overwrites without `__newindex`.
-#[inline(always)]
-fn array_slot<'t>(t: Value, k: Value) -> Option<&'t mut Value> {
-    if !(t.is(TAG_TABLE) && k.is_int()) {
-        return None;
-    }
-    // SAFETY: a table value references a live table; natively compiled code holds no other
-    // reference into it across this access.
-    let arr = unsafe { &mut (*t.as_ptr::<Table>()).arr };
-    arr.get_mut((k.as_int() as usize).wrapping_sub(1)).filter(|v| !v.is_nil())
 }
 
 /// A program's inline-cache sites, one per constant-key field access: permanent, like the
@@ -130,48 +47,6 @@ pub fn sites(n: usize) -> *mut Site {
 #[inline(always)]
 pub fn site(sites: *mut Site, i: usize) -> *mut Site {
     sites.wrapping_add(i)
-}
-
-/// `t.key` for a constant string `key`, cached at site `s` as the `GetField` instruction is.
-#[inline(always)]
-pub fn get_field(vm: &mut Vm, t: Value, key: Value, s: *mut Site) -> R {
-    match cached_get(t, s) {
-        Some(v) => Ok(v),
-        None => vm.index_str(t, key.as_ptr(), s).map_err(|()| vm.err),
-    }
-}
-
-/// `t.key = v` for a constant string `key`, cached at site `s` as the `SetField` instruction is.
-#[inline(always)]
-pub fn put_field(vm: &mut Vm, t: Value, key: Value, v: Value, s: *mut Site) -> Result<(), Value> {
-    if cached_set(vm, t, s, v) {
-        return Ok(());
-    }
-    vm.set_field(t, key.as_ptr(), v, s).map_err(|()| vm.err)
-}
-
-#[inline(always)]
-pub fn put(vm: &mut Vm, t: Value, k: Value, v: Value) -> Result<(), Value> {
-    if let Some(slot) = array_slot(t, k)
-        && !v.is_nil()
-    {
-        *slot = v;
-        return Ok(());
-    }
-    if t.is(TAG_TABLE) && vm.get_metatable(t).is_nil() { vm.set(t, k, v) } else { vm.newindex_value(t, k, v) }
-}
-
-pub fn len(vm: &mut Vm, v: Value) -> R {
-    if let Some(n) = vm.raw_len(v)
-        && (v.is(TAG_STR) || vm.get_metatable(v).is_nil())
-    {
-        return Ok(Value::int(n as i64));
-    }
-    let h = vm.metafield(v, LEN_EVENT);
-    if h.is_nil() {
-        return Err(error(vm, "attempt to get length of a non-table value"));
-    }
-    call_out(vm, h, &[v, v])
 }
 
 pub fn concat(vm: &mut Vm, vs: &[Value]) -> R {
@@ -461,11 +336,4 @@ pub fn call_out_all(vm: &mut Vm, r: &Results, f: Value, args: &[Value]) -> R {
 #[inline(always)]
 pub fn varargs(a: &[Value], fixed: usize) -> &[Value] {
     a.get(fixed..).unwrap_or(&[])
-}
-
-/// The arguments of a `__call` to a vararg program: all of them.
-pub fn call_args_all(vm: &mut Vm, a: Args) -> (Vec<Value>, usize) {
-    let v: Vec<Value> = (1..a.n).map(|i| vm.arg(a, i)).collect();
-    let n = v.len();
-    (v, n)
 }

@@ -12,6 +12,8 @@
 //! - `(module name form...)`: the module's top-level definitions become `name/x`, so programs'
 //!   globals never collide.
 //!
+//! - `(defnative (name params...) body...)`: a `define` whose function the native printer also
+//!   exposes as a VM native (`NATIVES`);
 //! - `(edge (define ...)...)`: the program's edge functions; every other function is checked
 //!   to be core (`effects.rs`).
 //!
@@ -90,6 +92,8 @@ impl Expander {
         let Some((Tree::Sym(h), args)) = items.split_first() else { return self.list(items) };
         match (h.as_str(), args) {
             ("quote", _) => Ok(e.clone()),
+            // A function also callable as a VM native (the native printer prints its entry).
+            ("defnative", rest) => self.expr(&form("define", rest.iter().cloned())),
             ("quasiquote", [x]) => self.quasi(x),
             ("match", [subject, clauses @ ..]) => self.match_(subject, clauses),
             _ if self.macros.contains_key(h) => {

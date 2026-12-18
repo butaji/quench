@@ -60,8 +60,18 @@ pub fn params_of(params: &[Tree]) -> (&[Tree], bool) {
     }
 }
 
+/// A `defnative`: its QuenchCode name, function, fixed parameter count and whether it takes varargs.
+pub struct Native {
+    pub name: String,
+    pub lambda: usize,
+    pub params: usize,
+    pub vararg: bool,
+}
+
 pub struct Emit<'f> {
     pub facts: &'f Facts,
+    /// The ops' Blocks, which operators inline (`defop::native`).
+    pub ops: &'f crate::defop::Program,
     /// Primitive QuenchCode name → its Rust function in `crate::qc::primitives`.
     pub prims: HashMap<String, String>,
     pub strings: Vec<Vec<u8>>,
@@ -70,10 +80,11 @@ pub struct Emit<'f> {
     pub items: Vec<T>,
     /// The inline-cache sites of constant-key field accesses so far.
     pub sites: usize,
-    /// The most parameters of any function: what a call from the VM passes at most.
-    pub max_arity: usize,
-    /// Whether some function takes varargs: then a call from the VM passes every argument.
-    pub has_vararg: bool,
+    /// The names of the program's `defnative`s, and each one's function once emitted.
+    pub native_names: Vec<String>,
+    pub natives: Vec<Native>,
+    /// The top-level functions that return one value (`single.rs`).
+    pub single: std::collections::HashSet<String>,
     next_binding: usize,
     next_lambda: usize,
     scopes: Vec<Scope>,
@@ -106,17 +117,19 @@ fn konst(field: &str, i: usize) -> T {
 }
 
 impl<'f> Emit<'f> {
-    pub fn new(facts: &'f Facts, prims: HashMap<String, String>) -> Emit<'f> {
+    pub fn new(facts: &'f Facts, ops: &'f crate::defop::Program, prims: HashMap<String, String>) -> Emit<'f> {
         Emit {
             facts,
+            ops,
             prims,
             strings: Vec::new(),
             string_index: HashMap::new(),
             data: Vec::new(),
             items: Vec::new(),
             sites: 0,
-            max_arity: 0,
-            has_vararg: false,
+            native_names: Vec::new(),
+            natives: Vec::new(),
+            single: std::collections::HashSet::new(),
             next_binding: 0,
             next_lambda: 0,
             scopes: Vec::new(),
@@ -271,8 +284,6 @@ impl<'f> Emit<'f> {
         let (params, vararg) = params_of(params);
         let l = self.next_lambda;
         self.next_lambda += 1;
-        self.max_arity = self.max_arity.max(params.len());
-        self.has_vararg |= vararg;
         let mark = self.scope_mark();
         self.ctx.push(Ctx::new(Some(l), vararg));
         let mut prologue = t();
