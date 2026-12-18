@@ -192,9 +192,9 @@ impl Base {
 
 /// The index words a base needs over `views`, built as the base's `find` reads them.
 #[must_use]
-pub fn index_for(views: &[NodeRef], slots: usize) -> Vec<u32> {
+pub fn index_for<'a>(terms: impl Iterator<Item = (usize, NodeRef<'a>)>, slots: usize) -> Vec<u32> {
     let mut index = vec![0u32; slots];
-    for (i, &view) in views.iter().enumerate() {
+    for (i, view) in terms {
         let slot = empty_slot(&index, view);
         index[slot] = u32::try_from(i + 1).expect("term store overflow");
     }

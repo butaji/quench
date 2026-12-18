@@ -424,6 +424,14 @@ impl Store {
 
     /// Nodes in use: the base and the overlay nodes not freed by `collect`.
     #[must_use]
+    /// The terms in use, with their ids: every term but the freed overlay nodes.
+    pub fn live_views(&self) -> impl Iterator<Item = (usize, NodeRef<'_>)> + '_ {
+        let base = self.base_len();
+        (0..self.len())
+            .filter(move |&t| t < base || !self.freed[t - base])
+            .map(move |t| (t, self.node(T(u32::try_from(t).expect("term store overflow")))))
+    }
+
     pub fn live(&self) -> usize {
         self.base_len() + self.live
     }
