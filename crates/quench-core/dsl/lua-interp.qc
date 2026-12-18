@@ -7,11 +7,11 @@
 ;   1. normalization (li-norm, static): loops, repeat, local function, function declarations
 ;      and method definitions become the core forms; every function literal becomes (fnlit FID)
 ;      and an entry (FID names plist np body) of the static table ents.
-;   2. execution (li-run, li-st, li-up): statements run in tail position. The continuation k is
-;      static: frames (seq REST NAMES) for the rest of an enclosing block, (loop W NAMES) for a
-;      while statement, and (call) at a function's end. `return` yields its value list directly;
-;      `break` continues after the nearest loop frame. The environment is static names (NAMES,
-;      newest first) with dynamic values (VALS, a list of cells, newest first).
+;   2. execution (li-block, li-st): a block is consumed by static recursion over its statements;
+;      each statement returns its status (normal, break, ret) with the values, and the status is
+;      tested after each one. Loops are recursive functions of their static parts (li-while).
+;      The environment is static names (NAMES, newest first) with dynamic values (VALS, a list of
+;      cells, newest first).
 ;   3. values: a closure is (lclosure FID VALS); a call with a dynamic callee dispatches over the
 ;      static table ents (li-disp, The Trick), and a builtin goes to lua.qc through lw-builtin.
 ;
@@ -44,7 +44,7 @@
  (main (chunk vals script)
    (let ((nz (li-norm chunk)))
    (let ((u (lw-gset vals "arg" (lw-arg-table script vals))))
-     (li-run (item nz 0) (quote ("...")) (cons (lw-new-cell vals vals) vals) (item nz 1) (quote ((call)))))))
+     (item (li-block (item nz 0) (quote ("...")) (cons (lw-new-cell vals vals) vals) (item nz 1)) 2))))
 
  ; ---- static helpers over names and lists ----
  (li-suffix (n names)
@@ -53,9 +53,9 @@
  (li-pos (n names)
    (if (eq (len (li-suffix n names)) 0) (- 0 1) (- (len names) (len (li-suffix n names)))))
  (li-names-add (xs names)
-   (if (eq (len xs) 0) names (li-names-add (slice xs 1 (len xs)) (cons (item xs 0) names))))
+   (if (eq (len xs) 0) names (li-names-add (slice xs 1 (len xs)) (concat (list (item xs 0)) names))))
  (li-pnames (ns)
-   (if (eq (len ns) 0) (quote ()) (cons (item (item ns 0) 0) (li-pnames (slice ns 1 (len ns))))))
+   (if (eq (len ns) 0) (quote ()) (concat (list (item (item ns 0) 0)) (li-pnames (slice ns 1 (len ns))))))
  (li-fn-plist (fb)
    (if (eq (item fb 2) (quote true)) (concat (item fb 1) (list "...")) (item fb 1)))
 
@@ -73,7 +73,7 @@
    (if (eq (item s 0) (quote do)) (li-ns-do s names st)
    (if (eq (item s 0) (quote if)) (li-ns-if s names st)
    (if (eq (item s 0) (quote while)) (li-ns-while s names st)
-   (if (eq (item s 0) (quote forin)) (fail! (quote forin))
+   (if (eq (item s 0) (quote forin)) (list (list (quote unsupported) (quote forin)) names st)
    (if (eq (item s 0) (quote localfunc)) (li-nb (li-desugar s) names st)
    (if (eq (item s 0) (quote funcdecl)) (li-nb (li-desugar s) names st)
    (if (eq (item s 0) (quote fornum)) (li-nb (li-desugar s) names st)
@@ -115,7 +115,7 @@
    (if (eq i n) (list (quote ()) st)
      (let ((x (li-nx (item e i) names st)))
        (let ((rest (li-nx-items e names (item x 1) (+ i 1) n)))
-         (list (cons (item x 0) (item rest 0)) (item rest 1))))))
+         (list (concat (list (item x 0)) (item rest 0)) (item rest 1))))))
  (li-nx-fn (e names st)
    (let ((fb (item e 1)))
      (let ((fid (item st 0)))
@@ -123,7 +123,7 @@
          (let ((b (li-nb (item fb 3) (li-names-add plist names) (list (+ fid 1) (item st 1)))))
            (list (list (quote fnlit) fid)
                  (list (item (item b 2) 0)
-                       (cons (list fid names plist (item b 0)) (item (item b 2) 1)))))))))
+                       (concat (list (list fid names plist (item b 0))) (item (item b 2) 1)))))))))
  (li-desugar (s)
    (if (eq (item s 0) (quote localfunc)) (li-d-localfunc s)
    (if (eq (item s 0) (quote funcdecl)) (li-d-funcdecl s)
@@ -166,52 +166,55 @@
      (concat (item s 1)
              (list (list (quote if) (list (list (item s 2) (list (list (quote break))))) (quote ())))))))
 
- ; ---- execution: (run stmts names vals ents k); names and k static, vals dynamic ----
- (li-run (stmts names vals ents k)
-   (if (eq (len stmts) 0) (li-up k names vals ents)
-     (li-st (item stmts 0) (slice stmts 1 (len stmts)) names vals ents k)))
- (li-st (s rest names vals ents k)
-   (if (eq (item s 0) (quote local)) (li-local s rest names vals ents k)
-   (if (eq (item s 0) (quote assign))
-       (let ((v2 (li-assign s names vals ents))) (li-run rest names v2 ents k))
-   (if (eq (item s 0) (quote call))
-       (let ((u (li-call (item s 1) names vals ents))) (li-run rest names vals ents k))
-   (if (eq (item s 0) (quote if)) (li-if (item s 1) (item s 2) rest names vals ents k)
-   (if (eq (item s 0) (quote while))
-       (li-while s names vals ents (cons (list (quote seq) rest names) k))
-   (if (eq (item s 0) (quote do))
-       (li-run (item s 1) names vals ents (cons (list (quote seq) rest names) k))
-   (if (eq (item s 0) (quote return)) (li-evs (item s 1) names vals ents)
-   (if (eq (item s 0) (quote break)) (li-up (li-after-loop k) names vals ents)
-   (fail! (quote statement)))))))))))
- (li-after-loop (k)
-   (if (eq (len k) 0) (fail! (quote break-outside-loop))
-   (if (eq (item (item k 0) 0) (quote loop)) (slice k 1 (len k))
-     (li-after-loop (slice k 1 (len k))))))
- ; The continuation's top frame: its block's names are the target; vals drop the inner locals.
- (li-up (k names vals ents)
-   (if (eq (len k) 0) (quote ())
-   (if (eq (item (item k 0) 0) (quote call)) (quote ())
-   (let ((v2 (slice vals (- (len names) (len (item (item k 0) 2))) (len vals))))
-   (if (eq (item (item k 0) 0) (quote seq))
-       (li-run (item (item k 0) 1) (item (item k 0) 2) v2 ents (slice k 1 (len k)))
-       (li-while (item (item k 0) 1) (item (item k 0) 2) v2 ents (slice k 1 (len k))))))))
- (li-while (w names vals ents k)
-   (if (lua-truthy (li-ev (item w 1) names vals ents))
-       (li-run (item w 2) names vals ents (cons (list (quote loop) w names) k))
-       (li-up k names vals ents)))
- (li-if (brs els rest names vals ents k)
-   (if (eq (len brs) 0)
-       (if (eq (len els) 0) (li-run rest names vals ents k)
-           (li-run (item els 0) names vals ents (cons (list (quote seq) rest names) k)))
-   (if (lua-truthy (li-ev (item (item brs 0) 0) names vals ents))
-       (li-run (item (item brs 0) 1) names vals ents (cons (list (quote seq) rest names) k))
-       (li-if (slice brs 1 (len brs)) els rest names vals ents k))))
- (li-local (s rest names vals ents k)
+ ; ---- execution ----
+ ; A block runs its statements in static order: li-block consumes the static statement list by
+ ; recursion, so no statement reaches the residual as data and no continuation holds code. Each
+ ; statement returns (list STATUS vals rets): normal (vals: the bindings so far), break, or ret
+ ; (rets: the returned values). The status is tested after each statement; a loop is one
+ ; recursive function over its static parts, and a scope drops the bindings it added.
+ (li-block (stmts names vals ents)
+   (if (eq (len stmts) 0) (list (quote normal) vals (quote ()))
+     (let ((r (li-st (item stmts 0) names vals ents)))
+       (if (eq (item r 0) (quote normal))
+           (li-block (slice stmts 1 (len stmts)) (li-st-names (item stmts 0) names) (item r 1) ents)
+           r))))
+ (li-st-names (s names)
+   (if (eq (item s 0) (quote local)) (li-names-add (li-pnames (item s 1)) names) names))
+ (li-scope (stmts names vals ents)
+   (let ((r (li-block stmts names vals ents)))
+     (list (item r 0) (li-drop (item r 1) vals) (item r 2))))
+ ; The bindings a scope added are in front of the values it was entered with.
+ (li-drop (after before) (slice after (- (len after) (len before)) (len after)))
+ (li-st (s names vals ents)
+   (if (eq (item s 0) (quote local)) (list (quote normal) (li-local s names vals ents) (quote ()))
+   (if (eq (item s 0) (quote assign)) (list (quote normal) (li-assign s names vals ents) (quote ()))
+   (if (eq (item s 0) (quote call)) (list (quote normal) (li-call-st s names vals ents) (quote ()))
+   (if (eq (item s 0) (quote if)) (li-if (item s 1) (item s 2) names vals ents)
+   (if (eq (item s 0) (quote while)) (li-while s names vals ents)
+   (if (eq (item s 0) (quote do)) (li-scope (item s 1) names vals ents)
+   (if (eq (item s 0) (quote return)) (list (quote ret) vals (li-evs (item s 1) names vals ents))
+   (if (eq (item s 0) (quote break)) (list (quote break) vals (quote ()))
+   (if (eq (item s 0) (quote unsupported)) (fail! (item s 1)) (fail! (quote statement))))))))))))
+ (li-call-st (s names vals ents)
+   (let ((u (li-call (item s 1) names vals ents))) vals))
+ (li-local (s names vals ents)
    (let ((vs (li-evs (item s 2) names vals ents)))
-     (li-run rest (li-names-add (li-pnames (item s 1)) names)
-             (li-bind-cells (li-pnames (item s 1)) vs vals)
-             ents k)))
+     (li-bind-cells (li-pnames (item s 1)) vs vals)))
+ (li-if (brs els names vals ents)
+   (if (eq (len brs) 0)
+       (if (eq (len els) 0) (list (quote normal) vals (quote ())) (li-scope (item els 0) names vals ents))
+   (if (lua-truthy (li-ev (item (item brs 0) 0) names vals ents))
+       (li-scope (item (item brs 0) 1) names vals ents)
+       (li-if (slice brs 1 (len brs)) els names vals ents))))
+ ; A loop is a recursive function of its static parts (the statement and the names): one
+ ; residual function per loop, its dynamic state the values only.
+ (li-while (w names vals ents)
+   (if (lua-truthy (li-ev (item w 1) names vals ents))
+       (let ((r (li-scope (item w 2) names vals ents)))
+         (if (eq (item r 0) (quote normal)) (li-while w names (item r 1) ents)
+         (if (eq (item r 0) (quote break)) (list (quote normal) (item r 1) (quote ()))
+             r)))
+       (list (quote normal) vals (quote ()))))
  (li-bind-cells (ps vs base)
    (if (eq (len ps) 0) base
      (li-bind-cells (slice ps 1 (len ps)) (li-rest vs) (cons (lw-new-cell base (lua-arg vs 0)) base))))
@@ -309,9 +312,8 @@
        (li-disp f args (slice ents 1 (len ents))))))
  ; A function body: its names are the site's names extended by the parameters (and `...`).
  (li-enter (entry capvals args ents)
-   (li-run (item entry 3) (li-names-add (item entry 2) (item entry 1))
-           (li-bind (item entry 2) args capvals)
-           ents (quote ((call)))))
+   (item (li-block (item entry 3) (li-names-add (item entry 2) (item entry 1))
+                   (li-bind (item entry 2) args capvals) ents) 2))
  ; np: the number of named parameters; the list's last item is `...` when the function is variadic.
  (li-rest (vs) (if (eq (len vs) 0) (quote ()) (slice vs 1 (len vs))))
  ; A parameter takes one argument; a trailing `...` takes the rest of the list.
