@@ -193,7 +193,7 @@ fn a_strict_eval_var_is_a_register() {
     let eval = Engine::specialize_eval_with_context(
         "\"use strict\"; var s = 0; for (let i = 0; i < 3; i++) { s++; }",
         "eval.js",
-        &NoAtomPrefix,
+        &StaticAtomPrefix,
         false,
         EvalContext::default(),
         &[],

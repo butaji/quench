@@ -159,7 +159,7 @@ fn read_atom_table(
     read_atoms: &mut ReadAtoms<'_>,
 ) -> Result<AtomTable, String> {
     match read_atoms {
-        ReadAtoms::Program => input.strings(),
+        ReadAtoms::Program => Ok(AtomTable::above_static(input.strings()?)),
         ReadAtoms::Shared(count) => {
             **count = input.u32()? as usize;
             Ok(AtomTable::default())

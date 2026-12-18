@@ -135,6 +135,7 @@ pub mod array_indexed;
 pub mod array_modern;
 pub mod array_view;
 pub mod atom_keys;
+pub(crate) mod static_atoms;
 pub mod atomics;
 pub mod bigint;
 pub mod boolean;

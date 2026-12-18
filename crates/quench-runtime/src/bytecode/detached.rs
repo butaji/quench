@@ -58,7 +58,12 @@ impl ResidualProgram {
     /// A copy of the program for a lowering that reads the functions `functions` (and any
     /// header): see `DetachedProgram`.
     pub fn detached(&self, functions: &[u32]) -> DetachedProgram {
-        let names: Vec<std::rc::Rc<str>> = self.atoms.iter().map(std::rc::Rc::from).collect();
+        let names: Vec<std::rc::Rc<str>> = self
+            .atoms
+            .iter()
+            .skip(crate::vm::static_atoms::COUNT)
+            .map(std::rc::Rc::from)
+            .collect();
         DetachedProgram(ResidualProgram {
             specialized: self.specialized,
             kind: self.kind,
@@ -69,7 +74,7 @@ impl ResidualProgram {
             declared_types: None,
             source_name: String::new(),
             source: None,
-            atoms: AtomTable::from_rcs(&names),
+            atoms: AtomTable::extended(AtomTable::static_names(), &names),
             constants: copy_table(&self.constants, Constant::detached),
             functions: self.detached_functions(functions).into(),
             cache_sites: self.cache_sites.clone(),

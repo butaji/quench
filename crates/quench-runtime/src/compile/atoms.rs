@@ -27,24 +27,24 @@ pub(crate) trait AtomPrefix {
     }
 }
 
-/// A standalone program numbers its atoms from zero.
-pub(crate) struct NoAtomPrefix;
+/// A compilation with no host: its atoms are the static atoms, then the names it adds.
+pub(crate) struct StaticAtomPrefix;
 
-impl AtomPrefix for NoAtomPrefix {
+impl AtomPrefix for StaticAtomPrefix {
     fn len(&self) -> usize {
-        0
+        crate::vm::static_atoms::COUNT
     }
 
     fn name(&self, atom: Atom) -> &str {
-        unreachable!("atom {atom:?} lies outside the empty prefix")
+        crate::vm::static_atoms::NAMES[atom.index()]
     }
 
-    fn find(&self, _name: &str) -> Option<Atom> {
-        None
+    fn find(&self, name: &str) -> Option<Atom> {
+        crate::vm::static_atoms::find_str(name)
     }
 
     fn table(&self) -> AtomTable {
-        AtomTable::default()
+        AtomTable::static_names()
     }
 
     fn specialized(&self) -> bool {

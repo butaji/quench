@@ -145,7 +145,9 @@ impl AtomState {
     fn new(heap: &mut Heap) -> Self {
         Self {
             array_index: IndexAtoms::default(),
-            sequence: Rc::new(crate::bytecode::AtomSequence::new(Default::default())),
+            sequence: Rc::new(crate::bytecode::AtomSequence::new(
+                crate::bytecode::AtomTable::static_names(),
+            )),
             concat_memo: Default::default(),
             classes: vec![],
             typeof_names: Self::allocate_typeof_names(heap),

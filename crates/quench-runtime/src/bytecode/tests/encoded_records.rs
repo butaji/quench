@@ -290,7 +290,7 @@ fn load_encoded_records_decode_as_records_compiled_again() {
             crate::Engine::specialize_script_with_atom_prefix(
                 source,
                 &name,
-                &crate::compile::NoAtomPrefix,
+                &crate::compile::StaticAtomPrefix,
                 released,
             )
             .unwrap()

@@ -423,13 +423,13 @@ fn read_base_atoms(
     native: Option<&AtomTable>,
 ) -> SnapshotResult<AtomTable> {
     let Some(atoms) = native else {
-        return read_snapshot_atom_text(reader, base);
+        return Ok(AtomTable::above_static(read_snapshot_atom_text(reader, base)?));
     };
     let mismatch = || SnapshotError("native script atom IDs do not match runtime namespace".into());
-    if atoms.len() != base {
+    if atoms.len() != static_atoms::COUNT + base {
         return Err(mismatch());
     }
-    for name in atoms.iter() {
+    for name in atoms.iter().skip(static_atoms::COUNT) {
         if reader.str()? != name {
             return Err(mismatch());
         }

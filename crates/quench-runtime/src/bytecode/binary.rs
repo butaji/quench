@@ -142,6 +142,9 @@ const CONSTANT_STRING_UNITS: u8 = 7;
 const CONSTANT_EXACT_INT64: u8 = 10;
 const CONSTANT_FLOAT64: u8 = 11;
 
+/// The static atoms: every encoding names them by id, and writes no text for them.
+const STATIC_COUNT: usize = crate::vm::static_atoms::COUNT;
+
 /// The tables a first-call chunk appends to, each with its room and its length (`KeptChunkRoom`).
 const CHUNK_TABLE_COUNT: usize = 9;
 /// The instructions a superinstruction fuses.

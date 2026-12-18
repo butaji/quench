@@ -146,7 +146,7 @@ mod template;
 mod typescript;
 use ast::{FunctionCompiler, FunctionFrame, StatementCompletion};
 use atoms::CompilerAtoms;
-pub(crate) use atoms::{AtomPrefix, NoAtomPrefix};
+pub(crate) use atoms::{AtomPrefix, StaticAtomPrefix};
 pub use typescript::{CheckedParameters, ParameterSite};
 
 /// The synthetic method supplies parsing context only; execution uses its body.
