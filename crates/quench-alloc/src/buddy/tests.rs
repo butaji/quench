@@ -1,4 +1,5 @@
 use super::*;
+use std::ffi::c_void;
 
 fn layout(size: usize) -> Layout {
     Layout::from_size_align(size, 16).unwrap()
@@ -208,6 +209,74 @@ fn realloc_in_place_keeps_a_block_within_its_class() {
         "16 KiB is another class"
     );
     arena.free(block, layout(6000));
+    arena.release();
+}
+
+#[test]
+fn release_returns_the_pages_freed_since_the_last_release() {
+    let arena = arena();
+    let size = 64 << 10;
+    let (kept, freed) = (arena.alloc(layout(size)), arena.alloc(layout(size)));
+    // SAFETY: both blocks hold `size` bytes.
+    unsafe { kept.write_bytes(0x11, size) };
+    unsafe { freed.write_bytes(0x22, size) };
+    arena.free(freed, layout(size));
+    arena.release();
+    assert!(resident(kept, size).iter().all(|&r| r));
+    assert!(!resident(freed, size).iter().any(|&r| r));
+    arena.free(kept, layout(size));
+    arena.release();
+}
+
+#[test]
+fn a_block_taken_back_after_its_free_keeps_its_pages() {
+    let arena = arena();
+    let size = 64 << 10;
+    let block = arena.alloc(layout(size));
+    arena.free(block, layout(size));
+    let again = arena.alloc(layout(size));
+    assert_eq!(again, block);
+    // SAFETY: the block holds `size` bytes.
+    unsafe { again.write_bytes(0x33, size) };
+    arena.release();
+    assert!(resident(block, size).iter().all(|&r| r));
+    arena.free(again, layout(size));
+    arena.release();
+}
+
+#[test]
+fn the_halves_of_a_split_block_release_their_pages() {
+    let arena = arena();
+    let (big, small) = (256usize << 10, 64usize << 10);
+    let block = arena.alloc(layout(big));
+    // SAFETY: the block holds `big` bytes.
+    unsafe { block.write_bytes(0x44, big) };
+    arena.free(block, layout(big));
+    let taken = arena.alloc(layout(small));
+    assert_eq!(taken, block, "the freed block is split to serve the request");
+    // SAFETY: the block holds `small` bytes.
+    unsafe { taken.write_bytes(0x55, small) };
+    arena.release();
+    assert!(resident(block, small).iter().all(|&r| r));
+    assert!(!resident(unsafe { block.add(small) }, big - small)
+        .iter()
+        .any(|&r| r));
+    arena.free(taken, layout(small));
+    arena.release();
+}
+
+#[test]
+fn many_alloc_free_release_cycles_stay_cheap() {
+    let arena = arena();
+    let keeper = arena.alloc(layout(3000));
+    let start = std::time::Instant::now();
+    for _ in 0..10_000 {
+        let block = arena.alloc(layout(70_000));
+        arena.free(block, layout(70_000));
+        arena.release();
+    }
+    assert!(start.elapsed() < std::time::Duration::from_secs(10));
+    arena.free(keeper, layout(3000));
     arena.release();
 }
 
