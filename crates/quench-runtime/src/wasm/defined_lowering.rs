@@ -229,6 +229,9 @@ fn finish_function(
     let (mut function, lowering_constants) = wasm_function(lowering, params);
     let returns_wide = matches!(results, [WasmType::I64 | WasmType::F64]);
     solve_function(&mut function, &lowering_constants, settled, returns_wide);
+    if function.code.len() >= crate::vm::tier_policy::WASM_LARGE_CONTEXT_DROP_INSTS {
+        quench_alloc::release_all_empty_pages();
+    }
     *constants = lowering_constants;
     Ok(function)
 }

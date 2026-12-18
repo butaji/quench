@@ -1,6 +1,21 @@
 use super::*;
 
 #[test]
+fn family_group_keys_collapse_javascript_and_separate_variants() {
+    let javascript = Family::javascript().group();
+    let single_module = Family::heap(library::FIELD_ROW).group();
+    assert_eq!(javascript, single_module);
+
+    let other = [Family::Fixed, Family::Wasm, Family::Regexp, Family::Call];
+    for (i, family) in other.iter().enumerate() {
+        assert_ne!(javascript, family.group());
+        for different in &other[i + 1..] {
+            assert_ne!(family.group(), different.group());
+        }
+    }
+}
+
+#[test]
 fn fusion_and_packing_require_the_same_sources() {
     let code = library::library()[0];
     let numeric = Family::number(code.0);

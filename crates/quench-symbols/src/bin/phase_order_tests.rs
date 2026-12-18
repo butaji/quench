@@ -29,8 +29,8 @@ fn regions_follow_the_lifetime_and_put_the_smallest_programs_code_first() {
     assert_eq!(
         out,
         [
-            "s", "_Rt", PAGES_REGISTERED, "e", "b", "d", RUN_TEXT_END, ENTRY_COMPILED, PROGRAM_PREPARED,
-            "c", COMPILE_TEXT_END, BOOT_DONE, "a", BOOT_TEXT_END, REALM_BUILT, "r"
+            "s", "_Rt", PROGRAM_PREPARED, REALM_BUILT, BOOT_DONE, ENTRY_COMPILED, PAGES_REGISTERED,
+            "e", "b", "d", RUN_TEXT_END, "c", COMPILE_TEXT_END, "a", BOOT_TEXT_END, "r"
         ]
     );
 }
@@ -48,8 +48,8 @@ fn unprofiled_symbols_keep_their_prior_phase_region() {
     assert_eq!(
         out,
         [
-            PAGES_REGISTERED, "run_sym", RUN_TEXT_END, ENTRY_COMPILED, PROGRAM_PREPARED, "compile_sym",
-            COMPILE_TEXT_END, BOOT_DONE, "boot_sym", BOOT_TEXT_END, REALM_BUILT, "realm_sym",
+            PROGRAM_PREPARED, REALM_BUILT, BOOT_DONE, ENTRY_COMPILED, PAGES_REGISTERED, "run_sym",
+            RUN_TEXT_END, "compile_sym", COMPILE_TEXT_END, "boot_sym", BOOT_TEXT_END, "realm_sym",
         ]
     );
 }
@@ -57,10 +57,19 @@ fn unprofiled_symbols_keep_their_prior_phase_region() {
 #[test]
 fn process_entry_symbols_stay_in_start_block() {
     let empty = HashMap::new();
-    let out = partition(&["run_sym", "_start", "_RNvNtCs_3std2rt19lang_start_internal"], &empty);
+    let syms = [
+        "run_sym",
+        "_start",
+        "_RNvNtCs_3std2rt19lang_start_internal",
+        "__cpu_indicator_init",
+        "_RNvNvNtNtNtNtCs_3std3sys4args4unix3imp15ARGV_INIT_ARRAY12init_wrapper",
+        "_RNvNtNtCs_14quench_runtime4heap7layouts15map_fixed_table",
+    ];
+    let out = partition(&syms, &empty);
     let reg = out.iter().position(|&s| s == PAGES_REGISTERED).unwrap();
-    assert!(out[..reg].contains(&"_start"));
-    assert!(out[..reg].contains(&"_RNvNtCs_3std2rt19lang_start_internal"));
+    for entry in &syms[1..] {
+        assert!(out[..reg].contains(entry), "{entry} missing before {PAGES_REGISTERED}");
+    }
     assert!(out[reg + 1..].contains(&"run_sym"));
 }
 
@@ -77,8 +86,8 @@ fn secondary_profiles_do_not_demote_or_displace_primary() {
     assert_eq!(
         out,
         [
-            PAGES_REGISTERED, "shared", "wasm_run", "cold", RUN_TEXT_END, ENTRY_COMPILED, PROGRAM_PREPARED,
-            "wasm_parse", COMPILE_TEXT_END, BOOT_DONE, BOOT_TEXT_END, REALM_BUILT
+            PROGRAM_PREPARED, REALM_BUILT, BOOT_DONE, ENTRY_COMPILED, PAGES_REGISTERED, "shared",
+            "wasm_run", "cold", RUN_TEXT_END, "wasm_parse", COMPILE_TEXT_END, BOOT_TEXT_END
         ]
     );
 }

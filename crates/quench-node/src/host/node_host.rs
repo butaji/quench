@@ -17,6 +17,7 @@ mod configure;
 mod entry;
 mod handles;
 mod poll;
+pub(crate) mod scalar;
 mod snapshot;
 mod state_groups;
 pub(crate) use state_groups::{CachedApis, LoaderState, ModuleStates};
@@ -27,6 +28,7 @@ pub(crate) use handles::{
     ChildHandlePhase, ChildProcessEvent, CloseEvent, ExitFact, NetSocket, SharedChildProcess,
 };
 pub(crate) use poll::{POLL_SLOTS, PollSlot, PollSource};
+pub(crate) use scalar::NodeScalarHost;
 
 /// Output callback owned by the canonical Node host boundary.
 pub type NodeOutputSink = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
@@ -76,27 +78,30 @@ impl NodeHost {
     /// The scalar realm is only sound for a plain file entry with no Node bootstrap options or
     /// lifecycle observers. The bytecode proof separately limits guest-visible effects.
     pub(crate) fn permits_scalar_realm(&self) -> bool {
+        self.scalar_realm_permit().is_some()
+    }
+
+    pub(crate) fn scalar_realm_permit(&self) -> Option<scalar::ScalarRealmPermit> {
         let scalar_console = crate::host::shared_vm::operation!("scalarConsoleLog").0 as usize;
-        if self.commonjs_entry.is_some()
-            || !matches!(self.input, InputKind::File)
-            || self.eval_print.is_some()
-            || self.building_snapshot
-            || self.bootstrapped
-            || crate::modules::console_shared_vm::scalar_stdout_colorization_possible()
-        {
-            return false;
-        }
         let state = self.shared_state.borrow();
-        self.capabilities
-            .operations
-            .get(scalar_console)
-            .is_some_and(Option::is_some)
-            && state.exec_argv.is_empty()
-            && state.config.node_options.is_none()
-            && !state.config.pending_deprecation
-            && state.loader.hmr.is_none()
-            && state.modules.messaging.context.is_none()
-            && state.poll_sources.iter().all(Option::is_none)
+        Self::scalar_cli_permit(scalar::ScalarRealmFacts {
+            plain_file: matches!(self.input, InputKind::File),
+            no_commonjs_entry: self.commonjs_entry.is_none(),
+            no_eval_print: self.eval_print.is_none(),
+            not_building_snapshot: !self.building_snapshot,
+            not_bootstrapped: !self.bootstrapped,
+            scalar_console_available: self
+                .capabilities
+                .operations
+                .get(scalar_console)
+                .is_some_and(Option::is_some),
+            exec_argv_empty: state.exec_argv.is_empty(),
+            node_options_absent: state.config.node_options.is_none(),
+            no_pending_deprecation: !state.config.pending_deprecation,
+            no_hmr: state.loader.hmr.is_none(),
+            no_worker: state.modules.messaging.context.is_none(),
+            no_polls: state.poll_sources.iter().all(Option::is_none),
+        })
     }
 
     /// Installs only the Node globals admitted by the scalar bytecode proof.

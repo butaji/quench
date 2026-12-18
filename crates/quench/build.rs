@@ -72,6 +72,25 @@ fn link_linux_binaries(static_runtime: bool) {
         // basic blocks: the qualification build's block layout (`bolt-profile`).
         println!("cargo:rustc-link-arg-bins=-Wl,--emit-relocs");
     }
+    println!("cargo::rerun-if-changed=../discard_unwind.rs");
+    println!("cargo::rerun-if-env-changed=CARGO_ENCODED_RUSTFLAGS");
+    if discard_unwind::profile_aborts() {
+        discard_unwind_tables();
+    }
+}
+
+#[path = "../discard_unwind.rs"]
+mod discard_unwind;
+
+fn discard_unwind_tables() {
+    let out = std::path::PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
+    let script = out.join("discard-unwind.ld");
+    if std::fs::read_to_string(&script).as_deref().ok() != Some(discard_unwind::DISCARD_UNWIND_TABLES) {
+        std::fs::write(&script, discard_unwind::DISCARD_UNWIND_TABLES)
+            .expect("write discard-unwind.ld");
+    }
+    println!("cargo:rustc-link-arg-bin=quench=-Wl,--no-eh-frame-hdr");
+    println!("cargo:rustc-link-arg-bin=quench=-Wl,-T,{}", script.display());
 }
 
 /// The x86_64 huge page, 2 MiB.

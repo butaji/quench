@@ -9,7 +9,7 @@ pub(super) struct SharedText {
     /// compiled the rope's whole text (`SourceText::Rope`).
     rope: Option<crate::bytecode::RopeText>,
     /// The string's shared ASCII storage and the bytes of it the string covers.
-    ascii: Option<(std::rc::Rc<str>, std::ops::Range<usize>)>,
+    ascii: Option<(crate::vm::wtf16::AsciiText, std::ops::Range<usize>)>,
     /// The host text a Latin-1 or wide string made for the compiler: the text itself, which the
     /// program keeps instead of a copy.
     host: Option<std::rc::Rc<str>>,
@@ -27,8 +27,7 @@ impl SharedText {
             return Some(crate::bytecode::SourceText::Local(host.clone()));
         }
         let (storage, range) = self.ascii.as_ref()?;
-        (*range == (0..storage.len()))
-            .then(|| crate::bytecode::SourceText::Local(storage.clone()))
+        (*range == (0..storage.len())).then(|| storage.to_source_text())
     }
 }
 
@@ -60,7 +59,7 @@ pub(super) fn shared_text(value: Value, source: &JsString, text: &str) -> Option
     (ascii.1.len() == text.len()).then(|| SharedText {
         value,
         rope: None,
-        ascii: Some((ascii.0.clone(), ascii.1)),
+        ascii: Some((ascii.0.to_owned(), ascii.1)),
         host: None,
     })
 }
@@ -86,18 +85,18 @@ fn wrapped_offset(text: &str, body: &str) -> Option<usize> {
 /// else returns the view of the storage that its own text holds behind a compiler wrapper.
 fn keep_ascii_text(
     text: &mut crate::bytecode::SourceText,
-    ascii: Option<(std::rc::Rc<str>, std::ops::Range<usize>)>,
+    ascii: Option<(crate::vm::wtf16::AsciiText, std::ops::Range<usize>)>,
 ) -> Option<JsString> {
     let (storage, range) = ascii?;
-    if **text == *storage {
-        *text = crate::bytecode::SourceText::Local(storage);
+    if &**text == storage.as_str() {
+        *text = storage.to_source_text();
         return None;
     }
     let crate::bytecode::SourceText::Local(own) = &*text else {
         return None;
     };
     let start = (range == (0..storage.len()))
-        .then(|| wrapped_offset(own, &storage))
+        .then(|| wrapped_offset(own, storage.as_str()))
         .flatten()?;
     Some(JsString::from_shared_text(own).substring(start..start + storage.len()))
 }

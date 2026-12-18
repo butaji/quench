@@ -302,19 +302,33 @@ pub(crate) fn deliver_stream_bytes(
 /// Stdout bytes go to the embedding sink when one is installed, else to the process's stdout.
 fn write_stdout(context: &mut NativeContext<'_>, bytes: &[u8]) -> Result<(), RootedError> {
     let shared = node_state(context);
-    let state = shared.borrow();
-    let output = state.stdout_output.clone().or_else(|| state.output.clone());
-    drop(state);
+    write_scalar_stdout(&shared, bytes).map_err(|error| RootedError::host(error.to_string()))
+}
+
+/// The same stdout sink as normal console writes, available without a VM context.
+pub(crate) fn write_scalar_stdout(
+    shared: &std::rc::Rc<std::cell::RefCell<crate::host::node_host::SharedNodeState>>,
+    bytes: &[u8],
+) -> std::io::Result<()> {
+    let output = {
+        let state = shared.borrow();
+        state.stdout_output.clone().or_else(|| state.output.clone())
+    };
+    write_scalar_stdout_with_sink(output, bytes)
+}
+
+/// Writes through the same sink as normal console output, or to process stdout when absent.
+pub(crate) fn write_scalar_stdout_with_sink(
+    output: Option<crate::host::node_host::NodeOutputSink>,
+    bytes: &[u8],
+) -> std::io::Result<()> {
     if let Some(output) = output {
         // Preserve the embedding API's existing text-only sink contract.
         output(&String::from_utf8_lossy(bytes));
         return Ok(());
     }
     let mut stdout = std::io::stdout().lock();
-    stdout
-        .write_all(bytes)
-        .and_then(|()| stdout.flush())
-        .map_err(|error| RootedError::host(error.to_string()))
+    stdout.write_all(bytes).and_then(|()| stdout.flush())
 }
 
 fn invalid_stream_chunk(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {

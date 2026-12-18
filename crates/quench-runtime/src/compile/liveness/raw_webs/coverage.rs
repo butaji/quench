@@ -17,12 +17,9 @@ fn wide_coverage(
     }
     let wide = classes.add();
     for &register in wide_uses {
-        let node = row
-            .get(register.index())
-            .copied()
-            .flatten()
-            .unwrap_or_else(|| classes.add());
-        classes.union(node, wide);
+        if let Some(node) = row.get(register.index()).copied().flatten() {
+            classes.union(node, wide);
+        }
         covered_uses.insert(register.index());
     }
     for &register in wide_definitions {
@@ -35,7 +32,7 @@ fn wide_coverage(
 }
 
 /// The coverage of a copy: its destination's node joins each source's, where the destination is
-/// defined. A use of a source not live on entry reads a value no definition reached: a fresh node.
+/// defined.
 fn copy_coverage(
     classes: &mut Classes,
     defined: &[Option<u32>],
@@ -47,12 +44,9 @@ fn copy_coverage(
     let mut covered_definitions = RegisterSet::default();
     if let Some(node) = defined.get(destination.index()).copied().flatten() {
         for &source in sources {
-            let from = row
-                .get(source.index())
-                .copied()
-                .flatten()
-                .unwrap_or_else(|| classes.add());
-            classes.union(node, from);
+            if let Some(from) = row.get(source.index()).copied().flatten() {
+                classes.union(node, from);
+            }
             covered_uses.insert(source.index());
         }
         covered_definitions.insert(destination.index());

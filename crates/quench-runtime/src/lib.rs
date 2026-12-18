@@ -105,7 +105,7 @@ pub mod tier_surface;
 #[doc(hidden)]
 pub mod webs;
 mod entry_runtime;
-pub use entry_runtime::{EntryRuntime, Teardown};
+pub use entry_runtime::{ClosedScalarAttempt, EntryRuntime, PreparedProgram, Teardown};
 pub use jit_mode::DepthCap;
 pub mod clock;
 pub mod experiments;

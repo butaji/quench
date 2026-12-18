@@ -188,17 +188,23 @@ fn relocations(decoded: &transfer::Instructions, row: &ObjectRow<'_, '_>) -> (Ve
 /// A 64-bit value hole is patched in four 16-bit groups: every hole the row names has all four,
 /// the same number of times, or a patch would leave part of its value as the object's zeros.
 fn check_movw_groups(row: &ObjectRow<'_, '_>) {
-    let mut groups: BTreeMap<&str, [usize; MOVW_GROUPS as usize]> = BTreeMap::new();
-    for ObjectReloc { symbol, class, .. } in row.relocs.iter().filter(|r| r.class >= MOVW) {
-        groups.entry(symbol).or_default()[usize::from(class - MOVW)] += 1;
-    }
-    for (symbol, counts) in groups {
+    for (symbol, counts) in movw_groups(row) {
         assert!(
             counts.iter().all(|n| *n == counts[0]),
             "stencil {}: hole {symbol} lacks a movz/movk group: {counts:?}",
             row.name
         );
     }
+}
+
+/// Group all move-wide relocations by symbol in symbol order.
+fn movw_groups<'row>(row: &'row ObjectRow<'_, '_>) -> Vec<(&'row str, [usize; MOVW_GROUPS as usize])> {
+    let mut groups: supernodes::Groups<&'row str, [usize; MOVW_GROUPS as usize]> =
+        supernodes::Groups::with_capacity(0);
+    for ObjectReloc { symbol, class, .. } in row.relocs.iter().filter(|r| r.class >= MOVW) {
+        groups.get_or_default(symbol.as_ref())[usize::from(class - MOVW)] += 1;
+    }
+    groups.into_entries()
 }
 
 /// The suffix a hole's symbol carries where a branch names it (`stencils/call_rows.rs`).
@@ -261,6 +267,50 @@ mod tests {
         };
         let (fields, _) = relocations(&transfer::Instructions::Arm(&code), &row);
         assert_eq!(fields, [(0, class::CALL26, 1, 0)]);
+    }
+
+    #[test]
+    fn move_wide_groups_count_interleaved_repeated_symbols_in_sorted_order() {
+        let code = 0xd280_0000u32.to_le_bytes();
+        let relocs = [
+            ("HOLE_V2", MOVW + 2),
+            ("HOLE_V1", MOVW),
+            ("HOLE_V2", MOVW),
+            ("HOLE_V1", MOVW + 1),
+            ("HOLE_V2", MOVW + 3),
+            ("HOLE_V1", MOVW + 2),
+            ("HOLE_V1", MOVW + 3),
+            ("HOLE_V2", MOVW + 1),
+            ("HOLE_V1", MOVW),
+            ("HOLE_V2", MOVW + 2),
+            ("HOLE_V1", MOVW + 1),
+            ("HOLE_V2", MOVW + 3),
+        ]
+        .map(|(symbol, class)| ObjectReloc {
+            offset: 0,
+            symbol: symbol.into(),
+            class,
+            addend: 0,
+        });
+        let row = ObjectRow { code: &code, name: "test".into(), relocs: &relocs };
+        assert_eq!(
+            movw_groups(&row),
+            [("HOLE_V1", [2, 2, 1, 1]), ("HOLE_V2", [1, 1, 2, 2])]
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "hole HOLE_V1 lacks a movz/movk group")]
+    fn move_wide_group_failures_remain_symbol_sorted() {
+        let code = 0xd280_0000u32.to_le_bytes();
+        let relocs = ["HOLE_V2", "HOLE_V1"].map(|symbol| ObjectReloc {
+            offset: 0,
+            symbol: symbol.into(),
+            class: MOVW,
+            addend: 0,
+        });
+        let row = ObjectRow { code: &code, name: "test".into(), relocs: &relocs };
+        check_movw_groups(&row);
     }
 
     #[test]

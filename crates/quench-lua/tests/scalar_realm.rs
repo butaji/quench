@@ -54,6 +54,38 @@ fn multiplication_expression_authorizes_the_projection() {
 }
 
 #[test]
+fn numeric_loop_backedge_join_authorizes_the_projection() {
+    let source = r#"
+        local value = 0
+        for i = 1, 5 do
+            if i == 3 then value = i else value = value + 1 end
+        end
+        print(value)
+    "#;
+    assert!(run_chunk(source, Vec::new()).is_err());
+    INITIALIZER_CALLS.with(|calls| assert_eq!(calls.get(), 1));
+}
+
+#[test]
+fn loop_backedge_widening_to_object_declines_projection() {
+    let source = r#"
+        local value = 0
+        for i = 1, 5 do
+            if i == 3 then value = {} end
+        end
+        print(type(value))
+    "#;
+    assert_declines_projection(source);
+}
+
+#[test]
+fn malformed_chunk_preparation_fails_before_projection() {
+    INITIALIZER_CALLS.with(|calls| calls.set(0));
+    assert!(compiler::compile_chunk(b"local =", "scalar_realm.lua").is_err());
+    INITIALIZER_CALLS.with(|calls| assert_eq!(calls.get(), 0));
+}
+
+#[test]
 fn host_access_and_dynamic_shapes_decline_the_projection() {
     let cases = [
         "print(package.path)",

@@ -5,6 +5,10 @@
 //! The rules (`stencils/supernode_rules.rs`) decide what a pattern means; this file only reads the
 //! data and writes the list's Rust text.
 
+#[path = "supernodes/groups.rs"]
+mod groups;
+pub(crate) use groups::Groups;
+
 use super::supernode_rules::{
     self as rules, Family, MAX_SUPERNODES, MAX_VARIANTS, NODES, Node, Operand, Shape, Supernode,
 };
@@ -60,13 +64,13 @@ pub fn load(manifest: &std::path::Path) -> (Vec<Variant>, String) {
 
 /// Keep file order for alternatives with the same row kinds.
 fn matcher(entries: &[(Supernode<'_, Vec<Operand>>, Shape)]) -> String {
-    let mut groups = std::collections::BTreeMap::new();
+    let mut groups: Groups<Shape, Vec<usize>> = Groups::with_capacity(entries.len());
     for (index, (_, shape)) in entries.iter().enumerate() {
-        groups.entry(shape).or_insert_with(Vec::new).push(index);
+        groups.get_or_default(*shape).push(index);
     }
     let mut text =
         String::from("pub fn candidates(shape: Shape) -> &'static [usize] { match shape {\n");
-    for (shape, indices) in groups {
+    for (shape, indices) in groups.into_entries() {
         let keys = shape.map(|key| format!("Key::{key:?}"));
         text += &format!("    [{}] => &{indices:?},\n", keys.join(", "));
     }

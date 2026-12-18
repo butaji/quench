@@ -3,10 +3,23 @@ name = "quench-symbols"
 version = "0.1.0"
 edition = "2024"
 publish = false
+autobins = false
 description = "Link-layout tools (symbol-order, bolt-profile): std only, so training a link order builds in seconds instead of rebuilding the runtime under another package's feature set"
 
 [lib]
 doctest = false
+
+[[bin]]
+name = "bolt-profile"
+path = "src/bin/bolt-profile.rs"
+
+[[bin]]
+name = "phase-order"
+path = "src/bin/phase-order.rs"
+
+[[bin]]
+name = "symbol-order"
+path = "src/bin/symbol-order.rs"
 
 [lints]
 workspace = true

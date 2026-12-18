@@ -119,6 +119,7 @@ pub(super) fn wasm_residual_program(
         specialized: false,
         kind: ProgramKind::Wasm,
         source_name: name.into(),
+        atoms: crate::bytecode::AtomTable::static_names(),
         constants: program_constants.into(),
         functions: slots.into(),
         wasm_lazy,

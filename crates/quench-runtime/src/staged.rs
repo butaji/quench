@@ -30,7 +30,7 @@ pub mod emitted_words;
 pub mod emit_stage_rules;
 pub mod scalar_stage_rules;
 #[cfg(not(stencil_build))]
-pub(crate) mod scalar_realm;
+pub mod scalar_realm;
 pub mod wasm_instance_rules;
 pub mod wasm_gc_rules;
 pub mod wasm_table_rules;

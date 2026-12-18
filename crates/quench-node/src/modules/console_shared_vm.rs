@@ -354,11 +354,14 @@ fn inspect_primitive(
 
 fn inspect_number(context: &mut NativeContext<'_>, value: RootId) -> Result<String, RootedError> {
     let number = context.to_number(value)?;
-    quench_runtime::inspect_number(
-        number,
-        |text| Ok(text.to_owned()),
-        || context.to_string(value),
-    )
+    Ok(format_scalar_number(number))
+}
+
+/// The numeric-only console path's exact ECMAScript text, shared with closed scalar execution.
+pub(crate) fn format_scalar_number(number: f64) -> String {
+    quench_runtime::inspect_number(number, str::to_owned, || {
+        quench_runtime::number_to_string::format(number)
+    })
 }
 
 #[path = "console_shared_vm/inspect.rs"]

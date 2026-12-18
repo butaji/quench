@@ -27,6 +27,9 @@ pub(crate) struct StringArenas {
     pub(crate) latin1: SideArena<u8>,
     /// Units past U+00FF, two bytes each.
     pub(crate) wide: SideArena<u16>,
+    /// Weak cache of indirect `Box<str>` handles for large unviewed `KIND_ASCII` runs;
+    /// `Box<str>` frees immediately when the last strong handle drops, while alive copies share.
+    leaves: std::cell::RefCell<rustc_hash::FxHashMap<(u32, u32), std::rc::Weak<Box<str>>>>,
 }
 
 
@@ -107,16 +110,27 @@ impl StringArenas {
         }
     }
 
-    /// A shared `Rc<str>` copy of a large `KIND_ASCII` run (`>= ROPE_SHARED_LEAF_MIN_BYTES`), which
-    /// ropes and eval sources hold by reference. Each call copies, and the copy lives only as long
-    /// as its holders: no cache keeps a block alive beside the run.
-    pub(crate) fn ascii_leaf(&self, text: StringText) -> std::rc::Rc<str> {
+    /// A shared indirect leaf `Rc<Box<str>>` for a large owned `KIND_ASCII` run
+    /// (`>= ROPE_SHARED_LEAF_MIN_BYTES`), cached weakly by `(run, len)` so multiple ropes/evals
+    /// share the same backing block while dropping the payload immediately when strong refs hit 0.
+    pub(crate) fn ascii_leaf(&self, text: StringText) -> std::rc::Rc<Box<str>> {
         debug_assert!(
-            text.kind == KIND_ASCII && (text.len as usize) >= ROPE_SHARED_LEAF_MIN_BYTES
+            text.kind == KIND_ASCII
+                && (text.len as usize) >= ROPE_SHARED_LEAF_MIN_BYTES
+                && text.left == NO_RUN
         );
+        let key = (text.run, text.len);
+        if let Some(shared) = self.leaves.borrow().get(&key).and_then(std::rc::Weak::upgrade) {
+            return shared;
+        }
         let bytes = narrow_run(&self.latin1, text);
         // SAFETY: `KIND_ASCII` runs store valid ASCII bytes, which are valid UTF-8.
-        std::rc::Rc::from(unsafe { std::str::from_utf8_unchecked(bytes) })
+        let boxed: Box<str> = unsafe { std::str::from_utf8_unchecked(bytes) }.into();
+        let shared = std::rc::Rc::new(boxed);
+        self.leaves
+            .borrow_mut()
+            .insert(key, std::rc::Rc::downgrade(&shared));
+        shared
     }
 
     /// Returns the run of a flat text to its arena for reuse. A rope names no run of its own,
@@ -125,6 +139,9 @@ impl StringArenas {
     pub(crate) fn release(&self, t: StringText) {
         match t.kind {
             KIND_ASCII | KIND_LATIN1 if t.left == NO_RUN => {
+                if t.kind == KIND_ASCII && (t.len as usize) >= ROPE_SHARED_LEAF_MIN_BYTES {
+                    self.leaves.borrow_mut().remove(&(t.run, t.len));
+                }
                 if let Some(id) = ArenaId::from_raw(t.run) {
                     self.latin1.release(id, t.len);
                 }
@@ -136,6 +153,11 @@ impl StringArenas {
             }
             _ => {}
         }
+    }
+
+    /// Drops stale weak entries after a GC sweep so the leaf table stays bounded by live shares.
+    pub(crate) fn prune_dead_leaves(&self) {
+        self.leaves.borrow_mut().retain(|_, weak| weak.strong_count() > 0);
     }
 
     /// Read the leaf widths before allocating, then copy the leaves in string order.

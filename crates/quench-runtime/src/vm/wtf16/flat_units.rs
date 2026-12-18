@@ -2,6 +2,81 @@
 
 use super::*;
 
+/// Owned handle to shared ASCII text, either direct (`Rc<str>`) or an indirect leaf (`Rc<Box<str>>`).
+#[derive(Clone)]
+pub(crate) enum AsciiText {
+    Str(Rc<str>),
+    Leaf(Rc<Box<str>>),
+}
+
+impl AsciiText {
+    pub(crate) fn as_str(&self) -> &str {
+        match self {
+            Self::Str(text) => text,
+            Self::Leaf(text) => text,
+        }
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.as_str().len()
+    }
+
+    pub(crate) fn as_ref(&self) -> AsciiRef<'_> {
+        match self {
+            Self::Str(text) => AsciiRef::Str(text),
+            Self::Leaf(text) => AsciiRef::Leaf(text),
+        }
+    }
+
+    pub(crate) fn to_source_text(&self) -> crate::bytecode::SourceText {
+        match self {
+            Self::Str(text) => crate::bytecode::SourceText::Local(Rc::clone(text)),
+            Self::Leaf(text) => crate::bytecode::SourceText::LocalLeaf(Rc::clone(text)),
+        }
+    }
+}
+
+/// Borrowed reference to shared ASCII text backing a string or slice.
+#[derive(Clone, Copy)]
+pub(crate) enum AsciiRef<'a> {
+    Str(&'a Rc<str>),
+    Leaf(&'a Rc<Box<str>>),
+}
+
+impl<'a> AsciiRef<'a> {
+    pub(crate) fn as_bytes(self) -> &'a [u8] {
+        match self {
+            Self::Str(text) => text.as_bytes(),
+            Self::Leaf(text) => text.as_bytes(),
+        }
+    }
+
+    pub(crate) fn to_owned(self) -> AsciiText {
+        match self {
+            Self::Str(text) => AsciiText::Str(Rc::clone(text)),
+            Self::Leaf(text) => AsciiText::Leaf(Rc::clone(text)),
+        }
+    }
+
+    pub(crate) fn matches_subject(
+        self,
+        subject: &quench_regexp::Subject,
+        range: &Range<usize>,
+    ) -> bool {
+        match self {
+            Self::Str(text) => subject.is_ascii_text_of(text, range),
+            Self::Leaf(text) => subject.is_ascii_leaf_of(text, range),
+        }
+    }
+
+    pub(crate) fn to_subject(self, range: Range<usize>) -> quench_regexp::Subject {
+        match self {
+            Self::Str(text) => quench_regexp::Subject::from_ascii(Rc::clone(text), range),
+            Self::Leaf(text) => quench_regexp::Subject::from_ascii_leaf(Rc::clone(text), range),
+        }
+    }
+}
+
 impl FlatUnits {
     /// ASCII `text` in its canonical storage.
     #[inline]
@@ -53,6 +128,7 @@ impl FlatUnits {
         match self {
             Self::Short(text) => usize::from(text.length),
             Self::Ascii(text) => text.len(),
+            Self::AsciiLeaf(text) => text.len(),
             Self::AsciiSlice(slice) => slice.range.len(),
             Self::Wide(units) => units.len(),
             Self::WideSlice(slice) => slice.range.len(),
@@ -67,23 +143,14 @@ impl FlatUnits {
     /// The unit at `index`, read from the representation without making a view.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn unit(&self, index: usize) -> Option<u16> {
+        if let Some(text) = self.ascii_str() {
+            return text.as_bytes().get(index).map(|byte| u16::from(*byte));
+        }
         match self {
-            Self::Short(text) => text
-                .as_str()
-                .as_bytes()
-                .get(index)
-                .map(|byte| u16::from(*byte)),
-            Self::Ascii(text) => text.as_bytes().get(index).map(|byte| u16::from(*byte)),
-            Self::AsciiSlice(slice) => (index < slice.range.len())
-                .then(|| u16::from(slice.text.as_bytes()[slice.range.start + index])),
             Self::Wide(units) => units.get(index).copied(),
             Self::WideSlice(slice) => {
                 (index < slice.range.len()).then(|| slice.units[slice.range.start + index])
             }
-            Self::AsciiPrefix(buffer, length) => buffer
-                .prefix(*length)
-                .get(index)
-                .map(|byte| u16::from(*byte)),
             Self::WidePrefix(buffer, length) => buffer.prefix(*length).get(index).copied(),
             Self::Latin1(units) => units.get(index).map(|byte| u16::from(*byte)),
             Self::Latin1Prefix(buffer, length) => buffer
@@ -91,6 +158,7 @@ impl FlatUnits {
                 .get(index)
                 .map(|byte| u16::from(*byte)),
             Self::Parts(_) => parts::not_written_out(),
+            _ => unreachable!("ASCII units handled above"),
         }
     }
 
@@ -98,7 +166,7 @@ impl FlatUnits {
     pub fn view(&self) -> Units<'_> {
         match self {
             Self::Short(text) => Units::Ascii(text.as_str().as_bytes()),
-            Self::Ascii(_) | Self::AsciiSlice(_) => {
+            Self::Ascii(_) | Self::AsciiLeaf(_) | Self::AsciiSlice(_) => {
                 let (text, range) = self.shared_ascii().expect("shared ASCII storage");
                 Units::Ascii(&text.as_bytes()[range])
             }
@@ -133,6 +201,7 @@ impl FlatUnits {
             self,
             Self::Short(_)
                 | Self::Ascii(_)
+                | Self::AsciiLeaf(_)
                 | Self::AsciiSlice(_)
                 | Self::AsciiPrefix(..)
                 | Self::Latin1(_)
@@ -147,6 +216,7 @@ impl FlatUnits {
             Self::WideSlice(slice) => Some((&slice.units, slice.range.clone())),
             Self::Short(_)
             | Self::Ascii(_)
+            | Self::AsciiLeaf(_)
             | Self::AsciiSlice(_)
             | Self::AsciiPrefix(..)
             | Self::WidePrefix(..)
@@ -161,7 +231,8 @@ impl FlatUnits {
         Some(match self {
             Self::Short(text) => text.as_str(),
             Self::Ascii(text) => text,
-            Self::AsciiSlice(slice) => &slice.text[slice.range.clone()],
+            Self::AsciiLeaf(text) => text,
+            Self::AsciiSlice(slice) => &slice.text.as_str()[slice.range.clone()],
             // SAFETY: an ASCII buffer holds only ASCII bytes, which are UTF-8.
             Self::AsciiPrefix(buffer, length) => unsafe {
                 std::str::from_utf8_unchecked(buffer.prefix(*length))
@@ -176,10 +247,11 @@ impl FlatUnits {
     }
 
     /// The shared ASCII storage these units view and the bytes they cover.
-    pub(crate) fn shared_ascii(&self) -> Option<(&Rc<str>, Range<usize>)> {
+    pub(crate) fn shared_ascii(&self) -> Option<(AsciiRef<'_>, Range<usize>)> {
         match self {
-            Self::Ascii(text) => Some((text, 0..text.len())),
-            Self::AsciiSlice(slice) => Some((&slice.text, slice.range.clone())),
+            Self::Ascii(text) => Some((AsciiRef::Str(text), 0..text.len())),
+            Self::AsciiLeaf(text) => Some((AsciiRef::Leaf(text), 0..text.len())),
+            Self::AsciiSlice(slice) => Some((slice.text.as_ref(), slice.range.clone())),
             Self::Short(_)
             | Self::Wide(_)
             | Self::WideSlice(_)
@@ -207,7 +279,7 @@ impl FlatUnits {
                 return self.clone();
             }
             return Self::AsciiSlice(Rc::new(AsciiSlice {
-                text: Rc::clone(text),
+                text: text.to_owned(),
                 range: own.start + range.start..own.start + range.end,
             }));
         }
@@ -233,6 +305,7 @@ impl FlatUnits {
     pub(crate) fn same_storage(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Ascii(left), Self::Ascii(right)) => Rc::ptr_eq(left, right),
+            (Self::AsciiLeaf(left), Self::AsciiLeaf(right)) => Rc::ptr_eq(left, right),
             (Self::AsciiSlice(left), Self::AsciiSlice(right)) => Rc::ptr_eq(left, right),
             (Self::Wide(left), Self::Wide(right)) => Rc::ptr_eq(left, right),
             (Self::Latin1(left), Self::Latin1(right)) => Rc::ptr_eq(left, right),

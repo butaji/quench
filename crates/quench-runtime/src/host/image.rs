@@ -53,9 +53,13 @@ pub fn release_compiler_image(run_end: extern "C" fn() -> u32, compile_end: exte
 #[unsafe(link_section = ".quench.bootstrap_constants_end")]
 static BOOTSTRAP_CONSTANTS_END: u8 = 0;
 
-/// Retain text through the last page preceding the phase boundary.
+/// Retain text through the last page preceding the phase boundary, and ranked constants
+/// preceding `BOOTSTRAP_CONSTANTS_END`.
 pub fn release_after(marker: extern "C" fn() -> u32) {
-    walk(Release(AllImages, marker as *const () as usize));
+    walk(ReleaseAfter {
+        text: marker as *const () as usize,
+        constants: std::ptr::addr_of!(BOOTSTRAP_CONSTANTS_END) as usize,
+    });
 }
 
 /// Include clean runs from the executable's relocated data. Discovery may
@@ -140,17 +144,53 @@ impl Action for CompilerImage {
     }
 
     fn constants(&self, image: Image, header: &libc::Elf64_Phdr, base: usize, page: usize) {
-        if image != Image::Main || header.p_type != libc::PT_LOAD
-            || header.p_flags & (libc::PF_W | libc::PF_X) != 0
-        {
-            return;
+        discard_trailing_constants(self.constants, image, header, base, page);
+    }
+}
+
+struct ReleaseAfter {
+    text: usize,
+    constants: usize,
+}
+
+impl Action for ReleaseAfter {
+    type Scope = BootstrapText;
+    const REGISTER: bool = false;
+
+    fn apply(&self, start: usize, end: usize, page: usize) {
+        let first = if (start..end).contains(&self.text) {
+            self.text.next_multiple_of(page)
+        } else {
+            start
+        };
+        if first < end {
+            discard(first, end);
         }
-        let start = base + header.p_vaddr as usize;
-        let end = start + header.p_memsz as usize;
-        if let Some((first, limit)) = constant_pages(self.constants, start, end, page) {
-            // SAFETY: only complete file-backed pages after the marker are discarded.
-            discard(first, limit);
-        }
+    }
+
+    fn constants(&self, image: Image, header: &libc::Elf64_Phdr, base: usize, page: usize) {
+        discard_trailing_constants(self.constants, image, header, base, page);
+    }
+}
+
+fn discard_trailing_constants(
+    marker: usize,
+    image: Image,
+    header: &libc::Elf64_Phdr,
+    base: usize,
+    page: usize,
+) {
+    if image != Image::Main
+        || header.p_type != libc::PT_LOAD
+        || header.p_flags & (libc::PF_W | libc::PF_X) != 0
+    {
+        return;
+    }
+    let start = base + header.p_vaddr as usize;
+    let end = start + header.p_memsz as usize;
+    if let Some((first, limit)) = constant_pages(marker, start, end, page) {
+        // SAFETY: only complete file-backed pages after the marker are discarded.
+        discard(first, limit);
     }
 }
 

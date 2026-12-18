@@ -184,6 +184,7 @@ const NODE_BUDGET: usize = 1 << 22;
 /// The raw webs of the Wasm function `function`, whose registers live on entry to each pc are
 /// `live` (one entry per pc, from the liveness pass) and whose instructions touch `transfers`
 /// (uses, definitions). A function with exception handlers, or past the node budget, has none.
+#[cfg(test)]
 pub(crate) fn raw_webs(
     function: &Function,
     successors: &Successors,
@@ -192,213 +193,157 @@ pub(crate) fn raw_webs(
     constant_neutral: &dyn Fn(usize) -> bool,
     returns_wide: bool,
 ) -> RawWebs {
-    webs(
+    webs(&WebsQuery {
         function,
         successors,
         live,
         transfers,
         constant_neutral,
         returns_wide,
-        false,
-    )
+        rewritten: false,
+        compute_raw_live: true,
+    })
 }
 
-fn webs(
-    function: &Function,
-    successors: &Successors,
-    live: &[RegisterSet],
-    transfers: &[(RegisterSet, RegisterSet)],
-    constant_neutral: &dyn Fn(usize) -> bool,
-    returns_wide: bool,
-    rewritten: bool,
-) -> RawWebs {
-    let count = function.code.len();
-    let registers = usize::from(function.registers);
-    if !function.handlers.is_empty() || live.len() < count || transfers.len() < count {
+fn webs(q: &WebsQuery<'_>) -> RawWebs {
+    let count = q.function.code.len();
+    let registers = usize::from(q.function.registers);
+    if !q.function.handlers.is_empty() || q.live.len() < count || q.transfers.len() < count {
         return RawWebs::default();
     }
     let mut classes = Classes {
         sets: crate::webs::DefSets::default(),
         boxed: BitSet::default(),
     };
-    let Some(live_in) = live_in_nodes(&live[..count], registers, &mut classes) else {
+    let leaders = q.successors.leaders(count);
+    let Some(entries) = BlockEntries::build(&q.live[..count], &leaders, registers, &mut classes)
+    else {
         return RawWebs::default();
     };
-    box_entry_values(&mut classes, &live_in);
-    let wide_group = fold(
-        function,
+    box_entry_values(&mut classes, &entries);
+    let state = WalkState::new(q, &mut classes, &entries, &leaders, registers);
+    let (mut state, wide_group, overflow) = fold(
+        q.function,
         WideGroups {
-            classes: &mut classes,
-            live_in: &live_in,
-            live,
-            successors,
-            transfers,
-            constant_neutral,
-            returns_wide,
-            rewritten,
-            registers,
-            defined: vec![None; registers],
+            state,
             wide_group: vec![None; count],
+            budget_exceeded: false,
         },
     );
-    raw_results(&wide_group, &live_in, live, &mut classes, registers)
+    finish_webs(&mut state, &wide_group, overflow, count, registers)
 }
 
-/// The entry writes Values: every live-in node at the entry is boxed.
-fn box_entry_values(classes: &mut Classes, live_in: &[Vec<Option<u32>>]) {
-    if let Some(entry) = live_in.first() {
-        for node in entry.iter().flatten() {
-            classes.mark_boxed(*node);
-        }
-    }
-}
-
-/// The wide group of each instruction that has one, by pc, after every instruction's share of the
-/// webs: `web_step` as a fold algebra over the instructions in pc order.
-struct WideGroups<'a> {
-    classes: &'a mut Classes,
-    live_in: &'a [Vec<Option<u32>>],
-    live: &'a [RegisterSet],
-    successors: &'a Successors,
-    transfers: &'a [(RegisterSet, RegisterSet)],
-    constant_neutral: &'a dyn Fn(usize) -> bool,
-    returns_wide: bool,
-    rewritten: bool,
+fn finish_webs(
+    state: &mut WalkState<'_>,
+    wide_group: &[Option<u32>],
+    overflow: bool,
+    count: usize,
     registers: usize,
-    /// Each definition's node by register, for the instruction at hand: cleared after it, so a pc
-    /// costs its members alone.
-    defined: Vec<Option<u32>>,
-    wide_group: Vec<Option<u32>>,
+) -> RawWebs {
+    if overflow {
+        return RawWebs::default();
+    }
+    let raw_ops = BitSet::from_fn(wide_group.len(), |pc| {
+        wide_group[pc].is_some_and(|group| !state.classes.is_boxed(group))
+    });
+    let raw_live = match state.changes.as_deref() {
+        Some(changes) => reconstruct_raw_live(
+            count,
+            registers,
+            state.classes,
+            state.entries,
+            state.leaders,
+            state.live,
+            changes,
+        ),
+        None => Vec::new(),
+    };
+    RawWebs { raw_ops, raw_live }
 }
 
-impl Algebra for WideGroups<'_> {
-    type Out = Vec<Option<u32>>;
+/// The wide group of each instruction that has one, by pc, after walking instructions in order.
+struct WideGroups<'a> {
+    state: WalkState<'a>,
+    wide_group: Vec<Option<u32>>,
+    budget_exceeded: bool,
+}
+
+impl<'a> Algebra for WideGroups<'a> {
+    type Out = (WalkState<'a>, Vec<Option<u32>>, bool);
 
     fn instr(&mut self, pc: usize, instruction: WideInstruction) {
-        let group = web_step(
-            self.classes,
-            &mut self.defined,
-            self.live_in,
-            self.live,
-            self.successors,
-            pc,
-            instruction,
-            self.transfers[pc],
-            self.constant_neutral,
-            self.returns_wide,
-            self.rewritten,
-            self.registers,
-        );
+        if self.budget_exceeded {
+            return;
+        }
+        let group = web_step(&mut self.state, pc, instruction);
         if let Some(group) = group {
             self.wide_group[pc] = Some(group);
         }
+        if self.state.classes.len() > NODE_BUDGET {
+            self.budget_exceeded = true;
+        }
     }
 
-    fn finish(self) -> Vec<Option<u32>> {
-        self.wide_group
+    fn finish(self) -> Self::Out {
+        (self.state, self.wide_group, self.budget_exceeded)
     }
 }
 
 /// One instruction's share of the webs, returning its wide group if it has one.
-fn web_step(
-    classes: &mut Classes,
-    defined: &mut [Option<u32>],
-    live_in: &[Vec<Option<u32>>],
-    live: &[RegisterSet],
-    successors: &Successors,
-    pc: usize,
-    instruction: WideInstruction,
-    (uses, definitions): (RegisterSet, RegisterSet),
-    constant_neutral: &dyn Fn(usize) -> bool,
-    returns_wide: bool,
-    rewritten: bool,
-    registers: usize,
-) -> Option<u32> {
-    let roles = roles(instruction, constant_neutral, returns_wide, rewritten);
-    flow_nodes(
-        classes,
-        defined,
-        live_in,
-        live,
-        successors,
-        pc,
-        definitions,
-        registers,
+fn web_step(state: &mut WalkState<'_>, pc: usize, instruction: WideInstruction) -> Option<u32> {
+    if state.leaders.contains(pc) {
+        apply_block_entry(
+            state.entries,
+            pc,
+            &mut state.current,
+            &mut state.active,
+        );
+    }
+    let (uses, definitions) = state.transfers[pc];
+    for register in definitions
+        .members()
+        .take_while(|&register| register < state.registers)
+    {
+        state.defined[register] = Some(state.classes.add());
+    }
+    let roles = roles(
+        instruction,
+        state.constant_neutral,
+        state.returns_wide,
+        state.rewritten,
     );
-    let (covered_uses, covered_definitions, group) =
-        role_coverage(classes, defined, &live_in[pc], &roles, definitions);
-    // Every other register the instruction touches, it touches boxed.
+    let (covered_uses, covered_definitions, group) = role_coverage(
+        state.classes,
+        &state.defined,
+        &state.current,
+        &roles,
+        definitions,
+    );
     mark_uncovered(
-        classes,
-        defined,
-        &live_in[pc],
+        state.classes,
+        &state.defined,
+        &state.current,
         (uses, definitions),
         (covered_uses, covered_definitions),
-        registers,
+        state.registers,
     );
-    clear_definitions(defined, definitions, registers);
+    finish_step(state, pc, definitions);
     group
 }
 
-/// Clears the nodes of the registers an instruction defines, after it.
-fn clear_definitions(defined: &mut [Option<u32>], definitions: RegisterSet, registers: usize) {
+fn finish_step(state: &mut WalkState<'_>, pc: usize, definitions: RegisterSet) {
+    let next_pc = pc + 1;
+    if next_pc < state.live.len() && !state.leaders.contains(next_pc) {
+        advance_fallthrough(state, next_pc, definitions);
+    } else {
+        union_terminator(state, pc);
+    }
     for register in definitions
         .members()
-        .take_while(|&register| register < registers)
+        .take_while(|&register| register < state.registers)
     {
-        defined[register] = None;
+        state.defined[register] = None;
     }
-}
-
-/// The live-in node of each register at each of the first `live.len()` pcs, a fresh node per
-/// register live there; None once the classes outgrow `NODE_BUDGET`.
-fn live_in_nodes(
-    live: &[RegisterSet],
-    registers: usize,
-    classes: &mut Classes,
-) -> Option<Vec<Vec<Option<u32>>>> {
-    // The node of each live-in register at each pc.
-    let mut live_in: Vec<Vec<Option<u32>>> = Vec::with_capacity(live.len());
-    for set in live {
-        let mut row = vec![None; registers];
-        for register in set.members().take_while(|&register| register < registers) {
-            row[register] = Some(classes.add());
-        }
-        live_in.push(row);
-        if classes.len() > NODE_BUDGET {
-            return None;
-        }
-    }
-    Some(live_in)
-}
-
-/// The flows of one instruction's definitions and live-across registers: each definition's node
-/// joins the nodes of its live successors, and each live register the instruction does not define
-/// carries its node on to them.
-fn flow_nodes(
-    classes: &mut Classes,
-    defined: &mut [Option<u32>],
-    live_in: &[Vec<Option<u32>>],
-    live: &[RegisterSet],
-    successors: &Successors,
-    pc: usize,
-    definitions: RegisterSet,
-    registers: usize,
-) {
-    // Each definition is a node, flowing into the successors where its register is live.
-    for register in definitions
-        .members()
-        .take_while(|&register| register < registers)
-    {
-        let node = classes.add();
-        defined[register] = Some(node);
-        for (successor, _) in successors.at(pc) {
-            if let Some(Some(next)) = live_in.get(successor).map(|row| row[register]) {
-                classes.union(node, next);
-            }
-        }
-    }
-    carry_live_registers(classes, defined, live_in, live, successors, pc, registers);
 }
 
 /// Marks boxed the node of each use or definition of an instruction that its roles do not cover.
@@ -414,12 +359,10 @@ fn mark_uncovered(
         .members()
         .take_while(|&register| register < registers)
     {
-        if uses.contains(register) && !covered_uses.contains(register) {
-            let node = row
-                .get(register)
-                .copied()
-                .flatten()
-                .unwrap_or_else(|| classes.add());
+        if uses.contains(register)
+            && !covered_uses.contains(register)
+            && let Some(node) = row.get(register).copied().flatten()
+        {
             classes.mark_boxed(node);
         }
         if definitions.contains(register)
@@ -431,40 +374,16 @@ fn mark_uncovered(
     }
 }
 
-/// The raw ops and raw live registers of the webs the classes leave unboxed.
-fn raw_results(
-    wide_group: &[Option<u32>],
-    live_in: &[Vec<Option<u32>>],
-    live: &[RegisterSet],
-    classes: &mut Classes,
-    registers: usize,
-) -> RawWebs {
-    let raw_ops = BitSet::from_fn(wide_group.len(), |pc| {
-        wide_group[pc].is_some_and(|group| !classes.is_boxed(group))
-    });
-    let raw_live = live_in
-        .iter()
-        .zip(live)
-        .map(|(row, set)| {
-            let mut raw = RegisterSet::default();
-            for register in set.members().take_while(|&register| register < registers) {
-                if row[register].is_some_and(|node| !classes.is_boxed(node)) {
-                    raw.insert(register);
-                }
-            }
-            raw
-        })
-        .collect();
-    RawWebs { raw_ops, raw_live }
-}
-
 mod coverage;
 mod entries;
 mod flow;
 mod roles;
 use coverage::role_coverage;
 pub(crate) use entries::{raw_live, use_raw_forms};
-use flow::carry_live_registers;
+use flow::{
+    BlockEntries, WalkState, WebsQuery, advance_fallthrough, apply_block_entry, box_entry_values,
+    reconstruct_raw_live, union_terminator,
+};
 use roles::roles;
 
 #[cfg(test)]
