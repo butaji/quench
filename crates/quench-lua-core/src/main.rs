@@ -48,6 +48,12 @@ fn main() -> ExitCode {
     run()
 }
 
+/// Small requests come from Quench's size-classed allocator: the run frees cells and argument
+/// buffers in bulk and asks for the same sizes again, which a general-purpose allocator pays a
+/// size search and coalescing for on every call.
+#[global_allocator]
+static ALLOCATOR: quench_alloc::QuenchAlloc = quench_alloc::QuenchAlloc::new();
+
 const EXIT_FAILURE: u8 = 1;
 const EXIT_USAGE: u8 = 2;
 const PROFILE_CHECK: &str = "--profile-check";
@@ -61,6 +67,7 @@ enum Action {
 }
 
 fn run() -> ExitCode {
+    quench_alloc::QuenchAlloc::enable();
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let (action, rest) = match argv.split_first() {
         Some((flag, rest)) if flag == PROFILE_CHECK => (Action::Check, rest),

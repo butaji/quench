@@ -24,7 +24,16 @@ rustflags = ["-D", "warnings", "-Z", "merge-functions=disabled", "-Z", "threads=
 # without LTO, so a runtime edit rebuilds in about a minute. Every measurement, A/B and test
 # run uses this binary (`quench-bench` defaults to it); `release` stays for the qualification
 # screens of a settled tree.
+# The Lua core CLI ships as one static musl executable (`cargo luacore`): no ld.so, no shared libc
+# to map and relocate. Empty program, peak RSS: 4.98 MB dynamic glibc against 3.36 MB static
+# (default mode), 6.82 against 5.17 MB (words mode); words startup 35.0M against 33.7M Ir and
+# towers 440M against 418M Ir per iteration, with the size-classed allocator (2026-12-18).
+# Non-PIE: a static-pie linked by the host `cc` carries a glibc interpreter and faults at load.
+[target.x86_64-unknown-linux-musl]
+rustflags = ["-D", "warnings", "-C", "llvm-args=-align-all-functions=6", "-Z", "merge-functions=disabled", "-Z", "threads=4", "-C", "relocation-model=static", "-C", "target-feature=+crt-static"]
+
 [alias]
+luacore = "build --profile experiment -j4 --target x86_64-unknown-linux-musl -p quench-lua-core --bin quench-lua-core"
 # Check both CLIs and their full Rust dependency graph while the optimized build
 # holds its target lock. Metadata checks need no executable stencil objects or duplicate LLVM units.
 qcheck = [
