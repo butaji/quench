@@ -1,4 +1,4 @@
-//! A flat string's units as a staged read of its record, and the string rows of `builtins`
+//! A flat string's units as a staged read of its record, and the string rows of `strings`
 //! over them where the width is the string's own: `charCodeAt`, `charAt` and `length` of a
 //! string in a specializer's code. The record is read in place (`staged::string_layout`): its
 //! flat text's units are a run of an arena (`LatinUnits` or `WideUnits`); a rope and a parts string are other
@@ -7,8 +7,16 @@
 //! `concrete_char_at` take the string in either form (`ConcreteString`).
 
 use super::{ArenaStage, Stage};
-use super::builtins::UnitWidth;
 use super::region::Region;
+
+/// The storage width of a flat string's units, a property of the string's form.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum UnitWidth {
+    /// ASCII or Latin-1 text, a byte a unit (`Units::Ascii`, `Units::Latin1`).
+    Narrow,
+    /// UTF-16 text (`Units::Wide`).
+    Wide,
+}
 
 #[path = "strings_trim.rs"]
 mod trim;

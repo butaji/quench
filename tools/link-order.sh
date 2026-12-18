@@ -115,6 +115,9 @@ rm -rf "$start"
 mkdir -p "$start/bin" "$start/home" "$start/profiles" "$start/runtime" "$start/embedding"
 cp "$binary" "$start/bin/quench"
 start_run() { local entry=$1; shift; env -i PATH="$PATH" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} HOME="$start/home" "$@" "$start/$entry" >/dev/null; }
+write_hello_wasm() {
+    printf '\x00asm\x01\x00\x00\x00\x01\x05\x01\x60\x00\x01\x7f\x03\x02\x01\x00\x07\x08\x01\x04main\x00\x00\x0a\x06\x01\x04\x00\x41\x2a\x0b' >"$1"
+}
 # Profile execution at both depths. The interpreter and compiler share
 # paths, so order by the set of (mode, program) pairs touching each symbol.
 # Keep the interpreter-only startup spans independent of JIT compilation.
@@ -200,6 +203,18 @@ start_run hello.lua valgrind --tool=cachegrind --cache-sim=no --demangle=no --sm
     --cachegrind-out-file="$start/lua.out" "$start/bin/quench" --no-jit 2>/dev/null
 "$symbols" "$start/bin/quench" "$work/current-lua.order" --sets "$start/lua.out"
 cat "$work/previous-lua.order" "$work/current-lua.order" >"$work/lua.order"
+if [[ $training != --lua-only ]]; then
+    write_hello_wasm "$start/hello.wasm"
+    env -i PATH="$PATH" HOME="$start/home" \
+        "$start/bin/quench" --no-jit --invoke=main "$start/hello.wasm" | cmp - <(printf '42\n')
+    env -i PATH="$PATH" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} HOME="$start/home" \
+        valgrind --tool=cachegrind --cache-sim=no --demangle=no --smc-check=all \
+        --cachegrind-out-file="$start/wasm.out" "$start/bin/quench" --no-jit --invoke=main "$start/hello.wasm" >/dev/null 2>&1
+    [ -s "$start/wasm.out" ] || { echo "missing wasm startup profile" >&2; exit 1; }
+    "$symbols" "$start/bin/quench" "$work/wasm.order" --sets "$start/wasm.out"
+else
+    : >"$work/wasm.order"
+fi
 # Match the embedding's own symbol table before unifying names across links.
 if [[ $# == 2 ]]; then
     host=$(realpath "$2")
@@ -223,7 +238,7 @@ layout_embedding "$host" profile_entry profile_run
 # (tools/ordered-ld/cc resolves them in each link).
 source tools/lib/layout-symbols.sh
 unhash() { layout_symbols "" "$@" | { grep -v '^quench_[a-z_]*start_text_' || true; } | awk '!seen[$0]++'; }
-for set in start interpreter lua lua-run host; do unhash "$work/$set.order" >"$work/$set.names"; done
+for set in start interpreter lua wasm lua-run host; do unhash "$work/$set.order" >"$work/$set.names"; done
 # Each start's span (its marks in `host::start_text`) is one run of the order: the block holds the code
 # only the JIT's JavaScript start runs, then what the interpreter's runs and no Lua start does, then
 # what both run; after the block, the code only a Lua start runs, then a Lua program's.
@@ -253,6 +268,7 @@ host_last() { only "$1" "$work/host.names"; host_order "$1"; }
     only "$work/lua.names" "$work/start.names" >"$work/lua-only.names"
     host_last "$work/lua-only.names"
     echo quench_lua_start_text_end
+    cat "$work/wasm.names"
     # Common API paths first, then the remaining standalone and embedding
     # paths. Keep previously trained symbols that this build did not reach.
     host_order "$work/lua-run.names"
@@ -276,20 +292,35 @@ cargo build "${LAYOUT_TOOLS[@]}" -p quench-symbols --bin phase-order >/dev/null
 export binary corpus phases
 export QUENCH_LAYOUT_NODE_MODULES="${QUENCH_LAYOUT_NODE_MODULES:-$packages/node_modules}"
 phase_profile() {
-    local script=$1 mode home
+    local script=$1 outdir=${2:-$phases/profiles} mode home
+    shift $(( $# >= 2 ? 2 : $# ))
     for mode in no-jit default; do
         local flags=(--no-jit)
         [ "$mode" = default ] && flags=()
+        flags+=("$@")
         home="$phases/homes/$mode-${script##*/}"
         mkdir -p "$home"
         (cd "${script%/*}" && env -i PATH="$PATH" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} HOME="$home" QUENCH_LAYOUT_NODE_MODULES="$QUENCH_LAYOUT_NODE_MODULES" \
             timeout 900 valgrind --tool=callgrind --demangle=no --smc-check=all \
-            --dump-before=quench_pages_registered --dump-before=quench_realm_built --dump-before=quench_boot_done --dump-before=quench_entry_compiled \
-            --callgrind-out-file="$phases/profiles/$mode-${script##*/}.out" "$binary" "${flags[@]}" "$script" >/dev/null 2>&1 || true)
+            --dump-before=quench_pages_registered --dump-before=quench_program_prepared --dump-before=quench_realm_built --dump-before=quench_boot_done --dump-before=quench_entry_compiled \
+            --callgrind-out-file="$outdir/$mode-${script##*/}.out" "$binary" "${flags[@]}" "$script" >/dev/null 2>&1 || true)
     done
 }
 export -f phase_profile
 { ls "$phases/programs"/*.js "$phases/programs"/*.lua; if [ -d "$corpus" ]; then ls "$corpus"/*.js "$corpus"/*.cjs; fi; } | xargs -P "$(nproc)" -I{} bash -c 'phase_profile {}'
-"$LAYOUT_ROOT/$LAYOUT_PROFILE/phase-order" "$work/order" "$work/phased.order" "$phases/profiles"/*.out
+if [[ $training != --lua-only ]]; then
+    mkdir -p "$phases/wasm" "$phases/wasm-profiles"
+    write_hello_wasm "$phases/wasm/hello.wasm"
+    phase_profile "$phases/wasm/hello.wasm" "$phases/wasm-profiles" --invoke=main
+fi
+wasm_profiles=()
+shopt -s nullglob
+wasm_profiles=("$phases/wasm-profiles"/*.out)
+shopt -u nullglob
+if (( ${#wasm_profiles[@]} )); then
+    "$LAYOUT_ROOT/$LAYOUT_PROFILE/phase-order" "$work/order" "$work/phased.order" "$phases/profiles"/*.out -- "${wasm_profiles[@]}"
+else
+    "$LAYOUT_ROOT/$LAYOUT_PROFILE/phase-order" "$work/order" "$work/phased.order" "$phases/profiles"/*.out
+fi
 mv "$work/phased.order" "$order"
 tools/check-link-order.sh "$binary" "$order" 0

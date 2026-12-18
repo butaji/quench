@@ -10,8 +10,8 @@ use quench_runtime::vm::engine_types::LaneResidual;
 use quench_runtime::vm::tier_machine::Codes;
 use quench_runtime::vm::tier_policy::NATIVE_CREDIT_RUNS;
 
-/// The entries (leaves or completions) at which a body is first weighed: its first one.
-const FIRST_WEIGHING: u64 = 1;
+/// The entries (leaves or completions) at which a body is first weighed.
+const FIRST_WEIGHING: u64 = 4;
 
 /// Credits the callees `method`'s body calls natively with `NATIVE_CREDIT_RUNS` completions
 /// (a bound, as the caller's completed runs need not reach each call).
@@ -83,12 +83,16 @@ impl LaneView {
         codes: &mut Codes,
         method: &quench_runtime::vm::engine_types::PublishedLaneMethod,
     ) -> bool {
-        // A native run executes the body's ops at the stencil depth, and pays its entry.
-        let costs = &self.tiers.priors.costs;
-        let ops = self.records.len() as u64;
-        note_executed(executed_ir(costs, Depth::Stencil, ops, Runs::ONE) + costs.ir(CostKind::BodyEntry));
         let completions = self.entry.note_completions(1);
         if completions.is_multiple_of(NATIVE_CREDIT_RUNS) {
+            // A native run executes the body's ops at the stencil depth, and pays its entry.
+            let costs = &self.tiers.priors.costs;
+            let ops = self.records.len() as u64;
+            let batch = Runs::measured(NATIVE_CREDIT_RUNS);
+            note_executed(
+                executed_ir(costs, Depth::Stencil, ops, batch)
+                    + costs.ir(CostKind::BodyEntry) * batch,
+            );
             credit_native_callees(method);
         }
         if self.note_completion_pressure(codes, completions) {

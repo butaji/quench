@@ -181,6 +181,7 @@ impl Vm {
     }
 
     /// `repeat`: the receiver's text written `count` times.
+    #[inline(never)]
     fn string_repeat(
         &mut self,
         p: &ResidualProgram,
@@ -241,6 +242,7 @@ impl Vm {
 
     /// `padStart` and `padEnd`: the receiver's text filled with the second argument up to the
     /// target length.
+    #[inline(never)]
     fn string_pad(
         &mut self,
         p: &ResidualProgram,

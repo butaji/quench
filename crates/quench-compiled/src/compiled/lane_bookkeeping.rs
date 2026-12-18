@@ -162,6 +162,31 @@ impl Vm {
         unsafe { (*lane).dispatch.refresh_object_bases(self) };
     }
 
+    /// Updates the running body's and loop region's `environment_storage` after an in-place step
+    /// promotes an environment window's slots.
+    pub fn sync_environment_storage(
+        &mut self,
+        registers: *mut Value,
+        region_payload: usize,
+        storage: u64,
+    ) {
+        LANE_FRAME.with(|frame| {
+            // SAFETY: the thread-local lane frame outlives the lane run; only this helper touches its payload here.
+            if let Some(frame) = unsafe { &mut *frame.get() }.as_mut()
+                && frame.dispatch.native_registers == registers
+            {
+                frame.dispatch.environment_storage = storage;
+            }
+        });
+        // SAFETY: a region's payload lives for its run, which the helper that calls this is made from.
+        if region_payload != 0
+            && let Some(payload) = unsafe { (region_payload as *mut JsStepDispatch).as_mut() }
+            && payload.native_registers == registers
+        {
+            payload.environment_storage = storage;
+        }
+    }
+
     /// Publishes `receiver`, a `this` the running body's frame has just bound (`InitializeThis`), in the
     /// window's header the body's rows read: the frame's own and the header's are written by the one step.
     pub fn publish_body_receiver(&self, receiver: Value) {

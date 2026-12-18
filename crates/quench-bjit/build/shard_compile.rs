@@ -96,7 +96,7 @@ fn compile_in_workers<'a>(
                         let job = &jobs[shard];
                         let stamp = job.resolve(shard);
                         let object = fs::read(compile(job, &stamp, parallelism)).unwrap();
-                        let rows = stencil_rows(target.arch(), shards::unpack(&object).flat_map(|data| target.rows(data)));
+                        let rows = stencil_rows(target, shards::unpack(&object));
                         done.push((stamp, rows));
                     }
                 })

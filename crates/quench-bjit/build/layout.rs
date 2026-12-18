@@ -15,8 +15,7 @@
 use std::ops::Range;
 
 use iced_x86::{
-    BlockEncoder, BlockEncoderOptions, BlockEncoderResult, Decoder, DecoderOptions, FlowControl,
-    Instruction, InstructionBlock, Mnemonic,
+    Decoder, DecoderOptions, FlowControl, Instruction, Mnemonic,
 };
 
 /// A relocation as `build.rs` reads it: (offset, class, hole index, addend).
@@ -61,18 +60,12 @@ pub(crate) enum Flow {
     Branch(Option<u64>),
 }
 
-/// Existing fields borrow the row's sorted storage. Folding a branch
-/// synthesizes exactly one field, which the branch owns.
-enum Fields<'a> {
-    Original(&'a [Reloc]),
-    Folded(Reloc),
-}
-
-struct Op<'a> {
-    fields: Fields<'a>,
-    instr: Instruction,
-    flow: Flow,
-}
+#[path = "layout/ops.rs"]
+mod ops;
+use ops::{Fields, Op, Projection};
+#[path = "layout/encoding.rs"]
+mod encoding;
+use encoding::encode_parts;
 
 pub(crate) fn continues(r: &Reloc) -> bool {
     Tail::Next.targets(r)
@@ -94,22 +87,6 @@ impl Tail {
 
     fn ends(self, flow: Flow, fields: &[Reloc]) -> bool {
         flow == Flow::Jump(None) && fields.iter().any(|r| self.targets(r))
-    }
-}
-
-impl Op<'_> {
-    fn relocs(&self) -> &[Reloc] {
-        match &self.fields {
-            Fields::Original(fields) => fields,
-            Fields::Folded(field) => std::slice::from_ref(field),
-        }
-    }
-
-    fn target(&self) -> Option<u64> {
-        match self.flow {
-            Flow::Jump(target) | Flow::Branch(target) => target,
-            Flow::Plain => None,
-        }
     }
 }
 
@@ -147,12 +124,13 @@ fn leaves_row(instr: &Instruction) -> bool {
 
 type Trampoline = (u64, (u8, i32));
 
-/// Each shard reuses these buffers. Row-local relocation borrows stay in Op.
+/// Each shard reuses these buffers.
 #[derive(Default)]
 pub(crate) struct Scratch {
     instructions: Vec<Instruction>,
     holes: Vec<Trampoline>,
     address: Vec<usize>,
+    ops: Vec<Op>,
 }
 
 /// A row borrows the shard's buffers until validation and layout finish.
@@ -225,14 +203,15 @@ impl<'a> Decoded<'a> {
         if !relocs.iter().any(continues) || self.already_placed(relocs) {
             return None;
         }
-        let mut fields = std::borrow::Cow::Borrowed(relocs);
+        let Scratch { instructions, holes, address, ops } = self.scratch;
+        let mut projection = Projection { fields: std::borrow::Cow::Borrowed(relocs), ops };
         if !relocs.is_sorted_by_key(|r| r.0) {
-            fields.to_mut().sort_by_key(|r| r.0);
+            projection.fields.to_mut().sort_by_key(|r| r.0);
         }
-        let mut ops = operations(self.code, &mut self.scratch.instructions, &fields)?;
-        let tail = entry_tail(&ops);
-        fold_trampolines(&mut ops, tail, &mut self.scratch.holes);
-        assemble(&ops, placement(&ops, tail)?, self.scratch, tail)
+        operations(self.code, instructions, &mut projection)?;
+        let tail = entry_tail(&projection);
+        fold_trampolines(&mut projection, tail, holes);
+        assemble(&projection, placement(&projection, tail)?, instructions, address, tail)
     }
 }
 
@@ -244,54 +223,61 @@ fn fixed(ip: u64, bytes: &[u8]) -> Instruction {
     data
 }
 
-fn operations<'a>(
+fn operations(
     code: &[u8],
     decoded: &mut Vec<Instruction>,
-    mut fields: &'a [Reloc],
-) -> Option<Vec<Op<'a>>> {
-    let mut ops = Vec::with_capacity(decoded.len());
+    projection: &mut Projection<'_, '_>,
+) -> Option<()> {
+    projection.ops.clear();
+    projection.ops.reserve_exact(decoded.len());
+    let fields = projection.fields.as_ref();
+    let ops = &mut *projection.ops;
+    let mut first = 0;
     for instr in decoded.drain(..) {
         if instr.is_invalid() {
             return None;
         }
         let start = usize::try_from(instr.ip() - ORIGINAL_BASE).ok()?;
         let end = start + instr.len();
-        let mut count = 0;
-        while count < fields.len() && usize::from(fields[count].0) < end {
-            count += 1;
+        let mut last = first;
+        while last < fields.len() && usize::from(fields[last].0) < end {
+            last += 1;
         }
-        let op = if count == 0 {
+        let span = first..last;
+        first = last;
+        let op = if span.is_empty() {
             Op {
                 instr,
                 flow: flow_of(&instr)?,
-                fields: Fields::Original(&[]),
+                fields: Fields::Original(span),
             }
         } else {
             let bytes = &code[start..end];
             Op {
                 instr: fixed(instr.ip(), bytes),
                 flow: hole_flow(bytes),
-                fields: Fields::Original(fields.split_off(..count)?),
+                fields: Fields::Original(span),
             }
         };
         ops.push(op);
     }
-    Some(ops)
+    Some(())
 }
 
 /// When NEXT occurs only in guards or their trampolines, keep the
 /// entry run's TAKEN jump as the tail. Other runs may have the same
 /// successor. The stitcher drops only the physically adjacent jump.
-fn entry_tail(ops: &[Op]) -> Tail {
+fn entry_tail(projection: &Projection<'_, '_>) -> Tail {
+    let ops = &projection.ops;
     for (at, op) in ops.iter().enumerate() {
         if !matches!(op.flow, Flow::Jump(_)) {
             continue;
         }
-        if !Tail::Taken.ends(op.flow, op.relocs()) {
+        if !Tail::Taken.ends(op.flow, projection.relocs(op)) {
             return Tail::Next;
         }
         for [previous, next] in ops[at..].array_windows() {
-            if continuation(next.flow, next.relocs())
+            if continuation(next.flow, projection.relocs(next))
                 && !matches!(previous.flow, Flow::Jump(_))
             {
                 return Tail::Next;
@@ -303,17 +289,22 @@ fn entry_tail(ops: &[Op]) -> Tail {
 }
 
 /// The hole (index, addend) of a lone jump other than the selected tail.
-fn trampoline_hole(ops: &[Op], at: usize, tail: Tail) -> Option<(u8, i32)> {
+fn trampoline_hole(
+    ops: &[Op],
+    at: usize,
+    tail: Tail,
+    fields: &[Reloc],
+) -> Option<(u8, i32)> {
     let op = &ops[at];
     if op.flow != Flow::Jump(None) || at == 0 || !matches!(ops[at - 1].flow, Flow::Jump(_)) {
         return None;
     }
-    let reloc = op.relocs().first()?;
+    let reloc = op.fields.slice(fields).first()?;
     (reloc.1 == SUCCESSOR && !tail.targets(reloc)).then_some((reloc.2, reloc.3))
 }
 
 /// `op`'s branch, going through `hole` itself.
-fn through_hole(op: &Op, (index, addend): (u8, i32)) -> Op<'static> {
+fn through_hole(op: &Op, (index, addend): (u8, i32)) -> Op {
     let bytes: &[u8] = match op.flow {
         Flow::Branch(_) => {
             // iced orders conditions by the low nibble of the Jcc opcode.
@@ -331,10 +322,16 @@ fn through_hole(op: &Op, (index, addend): (u8, i32)) -> Op<'static> {
 }
 
 /// Folds each trampoline into the branches that reach it, and drops the ones nothing reaches.
-fn fold_trampolines(ops: &mut Vec<Op>, tail: Tail, holes: &mut Vec<Trampoline>) {
+fn fold_trampolines(
+    projection: &mut Projection<'_, '_>,
+    tail: Tail,
+    holes: &mut Vec<Trampoline>,
+) {
+    let fields = projection.fields.as_ref();
+    let ops = &mut *projection.ops;
     holes.clear();
     holes.extend((0..ops.len())
-        .filter_map(|at| Some((ops[at].instr.ip(), trampoline_hole(ops, at, tail)?))));
+        .filter_map(|at| Some((ops[at].instr.ip(), trampoline_hole(ops, at, tail, fields)?))));
     if holes.is_empty() {
         return;
     }
@@ -353,7 +350,8 @@ fn fold_trampolines(ops: &mut Vec<Op>, tail: Tail, holes: &mut Vec<Trampoline>) 
 /// contiguous spans per part. The encoder and relocator share this order.
 type Part = std::iter::Chain<Range<usize>, Range<usize>>;
 
-fn placement(ops: &[Op], tail: Tail) -> Option<[Part; 2]> {
+fn placement(projection: &Projection<'_, '_>, tail: Tail) -> Option<[Part; 2]> {
+    let ops = &projection.ops;
     if !matches!(ops.last()?.flow, Flow::Jump(_)) {
         return None;
     }
@@ -364,7 +362,7 @@ fn placement(ops: &[Op], tail: Tail) -> Option<[Part; 2]> {
             continue;
         }
         let end = at + 1;
-        if tail.ends(op.flow, op.relocs()) {
+        if tail.ends(op.flow, projection.relocs(op)) {
             let hot = (0..entry_end).chain(start..end);
             let cold = (entry_end..start).chain(end..ops.len());
             return Some([hot, cold]);
@@ -377,39 +375,24 @@ fn placement(ops: &[Op], tail: Tail) -> Option<[Part; 2]> {
     None
 }
 
-fn encode(
-    ops: &[Op],
-    [hot, cold]: &[Part; 2],
-    buffer: &mut Vec<Instruction>,
-) -> Option<Vec<BlockEncoderResult>> {
-    let instruction = |k: usize| ops[k].instr;
-    buffer.extend(hot.clone().map(instruction));
-    let split = buffer.len();
-    buffer.extend(cold.clone().map(instruction));
-    let (hot, cold) = buffer.split_at(split);
-    let blocks = [
-        InstructionBlock::new(hot, HOT_BASE),
-        InstructionBlock::new(cold, COLD_BASE),
-    ];
-    BlockEncoder::encode_slice(
-        BITNESS,
-        &blocks[..if cold.is_empty() { 1 } else { blocks.len() }],
-        BlockEncoderOptions::RETURN_NEW_INSTRUCTION_OFFSETS,
-    )
-    .ok()
-}
-
 impl TableRow {
     /// Move existing fields with the instruction. Branches crossing the hot
     /// boundary need a LOCAL relocation because the stitcher separates the parts.
-    fn relocate(&mut self, ops: &[Op], address: &[usize], k: usize, end: usize) -> Option<()> {
+    fn relocate(
+        &mut self,
+        projection: &Projection<'_, '_>,
+        address: &[usize],
+        k: usize,
+        end: usize,
+    ) -> Option<()> {
+        let ops = &projection.ops;
         let start = address[k];
         // Original fields use row offsets. Folded jumps own an instruction offset.
         let origin = match ops[k].fields {
             Fields::Original(_) => usize::try_from(ops[k].instr.ip() - ORIGINAL_BASE).ok()?,
             Fields::Folded(_) => 0,
         };
-        for &(offset, class, index, addend) in ops[k].relocs() {
+        for &(offset, class, index, addend) in projection.relocs(&ops[k]) {
             let relative = usize::from(offset).checked_sub(origin)?;
             let field = u16::try_from(start + relative).ok()?;
             self.relocs.push((field, class, index, addend));
@@ -438,36 +421,22 @@ impl TableRow {
 /// Encoder offsets correspond one-to-one to the ops of each part. Reject
 /// rewritten instruction sequences for which iced returns no unique offset.
 fn assemble(
-    ops: &[Op],
+    projection: &Projection<'_, '_>,
     parts: [Part; 2],
-    scratch: &mut Scratch,
+    instructions: &mut Vec<Instruction>,
+    address: &mut Vec<usize>,
     tail: Tail,
 ) -> Option<TableRow> {
-    let blocks = encode(ops, &parts, &mut scratch.instructions)?;
-    let address = &mut scratch.address;
-    let hot_len = blocks.first()?.code_buffer.len();
-    // Placement covers every op. Reuse the shard buffer across rows.
-    address.resize(ops.len(), 0);
-    let mut code = Vec::new();
-    for (indexes, block) in parts.iter().zip(blocks) {
-        for (k, offset) in indexes.clone().zip(block.new_instruction_offsets) {
-            let offset = (offset != NO_NEW_OFFSET).then_some(offset)?;
-            address[k] = code.len() + usize::try_from(offset).ok()?;
-        }
-        if code.is_empty() {
-            code = block.code_buffer;
-        } else {
-            code.extend(block.code_buffer);
-        }
-    }
+    let ops = &projection.ops;
+    let (code, hot_len) = encode_parts(ops, &parts, instructions, address)?;
     let mut layout = TableRow {
         code,
         hot_len,
-        relocs: Vec::new(),
+        relocs: Vec::with_capacity(projection.fields.len()),
     };
     let mut end = layout.code.len();
     for k in parts.into_iter().flatten().rev() {
-        layout.relocate(ops, address, k, end)?;
+        layout.relocate(projection, address, k, end)?;
         end = address[k];
     }
     layout.relocs.sort_unstable();

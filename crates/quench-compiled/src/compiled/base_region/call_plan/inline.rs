@@ -213,6 +213,7 @@ fn admit(
             && !stores_plain_receiver(computed)
             && !reads_plain_field(computed)
             && !reads_plain_element(computed)
+            && !writes_plain_element(computed)
     }) {
         Some(instruction) => Err(Refused::Opcode(instruction.op().class())),
         None => Ok(()),
@@ -322,6 +323,16 @@ fn reads_plain_element(instruction: WideInstruction) -> bool {
             crate::compiled::decoded_completed(instruction).as_ref(),
         )
         && instruction.operand_b().register_index().is_some()
+}
+
+/// Whether `instruction` is a plain element store (`a[i] = v`), not returning: the emitter makes it the dense element
+/// store row (`Heap::Store`).
+fn writes_plain_element(instruction: WideInstruction) -> bool {
+    instruction.result_flags() == 0
+        && !instruction.returns_from_frame()
+        && quench_runtime::staged::meaning_facts::is_element_write_operation(
+            crate::compiled::decoded(instruction).as_ref(),
+        )
 }
 
 /// Whether `instruction` is a plain named field read of a register (`next.link`) or a nested lookup through its site

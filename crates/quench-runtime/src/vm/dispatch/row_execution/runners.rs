@@ -29,6 +29,8 @@ impl Vm {
     }
 
     /// A row-only record whose staged row declined, by the VM's general operation for its opcode.
+    #[cold]
+        #[inline(never)]
     fn run_declined_row(
         &mut self,
         p: &ResidualProgram,

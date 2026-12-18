@@ -93,14 +93,11 @@ pub(super) fn resolved_call_form(
     Some(lane_row!(script_call_cross_miss))
 }
 
-/// Links a plain call site of a leaf host function (`Vm::linkable_leaf_host`) once: its record
-/// keeps the function's index in its call link, and its row calls the leaf directly
-/// (`host_leaf_call_miss`). A returning call or a forwarding record (`forward_return_window`)
-/// keeps the general native row.
+/// Links a call site of a leaf or fast-intrinsic host function (`Vm::linkable_leaf_host`) once:
+/// its record keeps the function's index in its call link, and its row calls the leaf directly
+/// (`host_leaf_call_miss`). A forwarding record (`forward_return_window`) keeps the general native row.
 fn link_leaf_host_call(cx: *mut LaneContext, i: &LaneInstruction, callee: Value) -> Option<LaneRow> {
-    if i.mode != 0
-        || quench_runtime::staged::call_complete::concrete_returns_callee_completion(Register::from_raw(i.a))
-    {
+    if i.mode != 0 {
         return None;
     }
     let index = unsafe { vm(cx) }.linkable_leaf_host(callee)?;

@@ -30,7 +30,7 @@ static_drops() {
     esac
     return 1
 }
-args=() data_order=0 order="" output="" previous="" has_fuse_ld=0
+args=() data_order=0 order="" output="" output_index=-1 previous="" has_fuse_ld=0
 [ "$static_process" -eq 1 ] && args+=(-static)
 for argument in "$@"; do
     if [ "$static_process" -eq 1 ] && static_drops "$argument"; then
@@ -52,7 +52,10 @@ for argument in "$@"; do
     case $argument in
         -fuse-ld=*|-Wl,-fuse-ld=*) has_fuse_ld=1 ;;
     esac
-    [ "$previous" = -o ] && output=$argument
+    if [ "$previous" = -o ]; then
+        output=$argument
+        output_index=$((${#args[@]} - 1))
+    fi
     previous=$argument
 done
 
@@ -88,7 +91,14 @@ resolve_order() {
     layout_resolve "$output" "$order"
 }
 candidate=$(mktemp "$resolved.XXXXXXXX")
-trap 'rm -f -- "$candidate" "$candidate.ld" "$candidate.map"' EXIT
+link_image=""
+published_image=""
+cleanup() {
+    rm -f -- "$candidate" "$candidate.ld" "$candidate.map"
+    [[ -z $link_image ]] || rm -f -- "$link_image"
+    [[ -z $published_image ]] || rm -f -- "$published_image"
+}
+trap cleanup EXIT
 
 # The projector reads the resolved order of the pre-link's symbols and its map. The pre-link
 # is the output the order resolves from, so the final link replaces it.
@@ -101,10 +111,17 @@ link_with_data_order() {
     else
         mv -f -- "$candidate" "$resolved"
     fi
-    cc "${args[@]}" "-Wl,-T,$candidate.ld" "-Wl,--symbol-ordering-file=$resolved" -Wl,--no-warn-symbol-ordering
+    # Publish projected ELF through a 64 KiB write pass; same-directory staging makes rename atomic.
+    link_image="$candidate.image"
+    published_image="$candidate.publish"
+    local -a final_args=("${args[@]}")
+    final_args[$output_index]=$link_image
+    cc "${final_args[@]}" "-Wl,-T,$candidate.ld" "-Wl,--symbol-ordering-file=$resolved" -Wl,--no-warn-symbol-ordering
+    "$QUENCH_LAYOUT_PROJECTOR" --publish-image "$link_image" "$output" "$published_image"
 }
 
-if [[ $data_order == 1 && -x ${QUENCH_LAYOUT_PROJECTOR:-} ]]; then
+# The Rust driver supplies data-order only for the Linux x86-64 GNU CLI ELF path.
+if [[ $data_order == 1 && $(uname -s) == Linux && -x ${QUENCH_LAYOUT_PROJECTOR:-} ]]; then
     link_with_data_order
     exit
 fi

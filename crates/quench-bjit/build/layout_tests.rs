@@ -26,14 +26,19 @@ fn ordered_fields_borrow_row_offsets_until_relocation() {
     ];
     let field = |offset| (offset, crate::class::ABS32, 0, 0);
     let fields = [field(3), field(7), successor(12, 0)];
-    let mut buffer = Default::default();
+    let mut ops = Vec::new();
+    let mut projection = Projection {
+        fields: std::borrow::Cow::Borrowed(&fields),
+        ops: &mut ops,
+    };
+    let mut buffer = Scratch::default();
     let decoded = Decoded::read(&mut buffer, &code);
-    let ops = operations(decoded.code, &mut decoded.scratch.instructions, &fields).unwrap();
-    assert!(ops[0].relocs().is_empty());
-    assert!(std::ptr::eq(ops[1].relocs(), &fields[..2]));
-    assert!(std::ptr::eq(ops[2].relocs(), &fields[2..]));
+    operations(decoded.code, &mut decoded.scratch.instructions, &mut projection).unwrap();
+    assert!(projection.relocs(&projection.ops[0]).is_empty());
+    assert!(std::ptr::eq(projection.relocs(&projection.ops[1]), &fields[..2]));
+    assert!(std::ptr::eq(projection.relocs(&projection.ops[2]), &fields[2..]));
     let mut layout = TableRow { code: Vec::new(), hot_len: 0, relocs: Vec::new() };
-    layout.relocate(&ops, &[0, 4, 14], 1, 14).unwrap();
+    layout.relocate(&projection, &[0, 4, 14], 1, 14).unwrap();
     assert_eq!(layout.relocs, [field(6), field(10)]);
 }
 
@@ -156,10 +161,16 @@ fn a_shard_reuses_storage_across_rejected_and_encoded_rows() {
     };
     let storage = buffer.address.as_ptr();
     let holes = buffer.holes.as_ptr();
+    let mut ops = None;
     let next = [successor(1, 0)];
     for _ in 0..2 {
         let rejected = Decoded::read(&mut buffer, &[NOP, NOP, 0xc3]);
         assert!(rejected.reorder(&[]).is_none());
+        let code = [&[NOP, 0xc3][..], &HOLE_JMP].concat();
+        let rejected = Decoded::read(&mut buffer, &code);
+        assert!(rejected.reorder(&[successor(3, 0)]).is_none());
+        assert_eq!(buffer.ops.len(), 1);
+        let rejected_ops = buffer.ops.as_ptr();
         let row = Decoded::read(&mut buffer, &HOLE_JMP);
         assert_eq!(row.instructions().len(), 1);
         assert!(row.reorder(&next).is_none());
@@ -167,11 +178,18 @@ fn a_shard_reuses_storage_across_rejected_and_encoded_rows() {
         let layout = Decoded::read(&mut buffer, &code)
             .reorder(&[successor(3, 0), successor(8, EXIT0)])
             .unwrap();
+        assert_eq!(buffer.ops.as_ptr(), rejected_ops);
         assert_eq!(layout.hot_len, layout.code.len());
         assert_eq!(buffer.address.as_ptr(), storage);
         assert_eq!(buffer.holes.as_ptr(), holes);
         assert_eq!(buffer.holes.len(), 1);
         assert_eq!(buffer.address, [0, JCC_LEN]);
+        if let Some(pointer) = ops {
+            assert_eq!(buffer.ops.as_ptr(), pointer);
+        } else {
+            ops = Some(buffer.ops.as_ptr());
+        }
+        assert!(!buffer.ops.is_empty());
     }
 }
 

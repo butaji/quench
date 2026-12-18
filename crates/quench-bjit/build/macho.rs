@@ -32,38 +32,66 @@ fn class_of(row: &str, reloc: &RelocationInfo) -> u8 {
 
 /// Local symbols also end the preceding row. Aliases at one address share
 /// both the same extent and the same relocation list in object order.
-pub fn rows(data: &[u8]) -> Vec<ObjectRow<'_>> {
+pub fn visit_rows<'data>(data: &'data [u8], mut visit: impl for<'row> FnMut(ObjectRow<'data, 'row>)) {
     let file = MachOFile64::<LE>::parse(data).expect("a little-endian Mach-O 64 object");
     assert_eq!(file.macho_header().cputype.get(LE), CPU_TYPE_ARM64);
     let text = file.section_by_name("__text").expect("a __text section");
     let code = text.data().expect("Mach-O text bytes");
     let symbols = file.macho_symbol_table();
-    let in_text = |s: &&Nlist64<LE>| {
-        usize::from(s.n_sect) == text.index().0 && !s.n_type.is_stab() && s.n_type.typ() == N_SECT
-    };
-    let start_of = |s: &Nlist64<LE>| (s.n_value.get(LE) - text.address()) as usize;
-    let functions = symbols.iter().filter(in_text);
-    let mut starts: Vec<_> = functions.clone().map(start_of).collect();
-    starts.sort_unstable();
-    starts.dedup();
+    let functions = symbols.iter().filter(|s| belongs_to_text(s, text.index().0));
+    let starts = text_starts(functions.clone(), text.address());
     let fields = relocs_by_row(&text, code.len(), &starts);
-    let mut rows = Vec::new();
+    let mut relocs = Vec::new();
     for row in functions.filter(|s| s.n_type.is_ext()) {
         let name = macho_name(symbols, row);
         if !is_row_name(&name) {
             continue;
         }
-        let start = start_of(row);
+        let start = symbol_start(row, text.address());
         let index = starts.binary_search(&start).expect("indexed text symbol");
         let end = starts.get(index + 1).copied().unwrap_or(code.len());
-        let relocs = row_relocs(&name, &fields[index], start, symbols);
-        rows.push(ObjectRow {
-            name: name.into_owned(),
-            code: &code[start..end],
-            relocs,
-        });
+        visit_row(name, start, end, &fields[index], code, symbols, &mut relocs, &mut visit);
     }
-    rows
+}
+
+fn belongs_to_text(symbol: &Nlist64<LE>, section: usize) -> bool {
+    usize::from(symbol.n_sect) == section
+        && !symbol.n_type.is_stab()
+        && symbol.n_type.typ() == N_SECT
+}
+
+fn symbol_start(symbol: &Nlist64<LE>, address: u64) -> usize {
+    (symbol.n_value.get(LE) - address) as usize
+}
+
+fn text_starts<'data>(
+    functions: impl Iterator<Item = &'data Nlist64<LE>>,
+    address: u64,
+) -> Vec<usize> {
+    let mut starts: Vec<_> = functions.map(|s| symbol_start(s, address)).collect();
+    starts.sort_unstable();
+    starts.dedup();
+    starts
+}
+
+fn visit_row<'data>(
+    name: Cow<'data, str>,
+    start: usize,
+    end: usize,
+    fields: &[RelocationInfo],
+    code: &'data [u8],
+    symbols: &SymbolTable<'data, MachHeader64<LE>>,
+    relocs: &mut Vec<ObjectReloc<'data>>,
+    visit: &mut impl for<'row> FnMut(ObjectRow<'data, 'row>),
+) {
+    relocs.clear();
+    relocs.extend(fields.iter().map(|r| ObjectReloc {
+        offset: r.r_address as usize - start,
+        class: class_of(&name, r),
+        symbol: macho_name(symbols, &symbols.symbols()[r.r_symbolnum as usize]),
+        addend: 0,
+    }));
+    visit(ObjectRow { name: name.into_owned(), code: &code[start..end], relocs });
 }
 
 /// The name of a Mach-O symbol, without its leading underscore.
@@ -85,22 +113,4 @@ fn relocs_by_row(text: &MachOSection<'_, '_, MachHeader64<LE>>, code_len: usize,
         }
     }
     fields
-}
-
-/// The hole relocations of one row, offsets relative to its start.
-fn row_relocs<'data>(
-    name: &str,
-    infos: &[RelocationInfo],
-    start: usize,
-    symbols: &SymbolTable<'data, MachHeader64<LE>>,
-) -> Vec<ObjectReloc<'data>> {
-    infos
-        .iter()
-        .map(|r| ObjectReloc {
-            offset: r.r_address as usize - start,
-            class: class_of(name, r),
-            symbol: macho_name(symbols, &symbols.symbols()[r.r_symbolnum as usize]),
-            addend: 0,
-        })
-        .collect()
 }

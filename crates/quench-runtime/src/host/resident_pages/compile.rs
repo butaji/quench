@@ -14,7 +14,7 @@ pub fn at_phase_end(end: PhaseEnd) {
         record_release();
         match end {
             PhaseEnd::ProgramPrepared => {
-                image::release_compiler_text(_boundary, phase::quench_compile_text_end);
+                image::release_compiler_image(_boundary, phase::quench_compile_text_end);
             }
             PhaseEnd::RealmBuilt | PhaseEnd::Boot => image::release_bootstrap_text(_boundary),
             PhaseEnd::EntryCompiled => {

@@ -159,7 +159,7 @@ const COMPACTED_CAPACITY_FACTOR: usize = 2;
 /// The arena size from which a full collection that leaves over half its values released gives
 /// the pages of those released runs back (`ValueArena::return_free_pages`). Below it the
 /// resident waste is small and the next compaction recovers it.
-const FREE_PAGES_MIN_BYTES: usize = 16 << 20;
+pub(crate) const FREE_PAGES_MIN_BYTES: usize = 16 << 20;
 /// The values the nursery (`Nursery`) adds to its range at a time once its runs reach the end
 /// of it, while it ends the arena: one resize and one fill of `undefined` per that many values
 /// rather than per run. A range keeps its size across collections, so it grows to the largest
