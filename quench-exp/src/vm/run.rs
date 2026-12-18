@@ -23,6 +23,9 @@ pub type Handler = extern "rust-preserve-none" fn(&mut Vm, *const u64, *mut Valu
 macro_rules! dispatch {
     ($vm:expr, $pc:expr, $base:expr) => {{
         let (pc, base): (*const u64, *mut $crate::value::Value) = ($pc, $base);
+        #[cfg(feature = "prof")]
+        // SAFETY: as below.
+        $crate::vm::prof::count(unsafe { *pc });
         // SAFETY: every frame runs translated code, whose cells start with their handler.
         let h = unsafe { std::mem::transmute::<u64, $crate::vm::run::Handler>(*pc) };
         become h($vm, pc, base)
@@ -50,5 +53,7 @@ pub(crate) fn execute(vm: &mut Vm) -> Status {
     let (pc, base) = unsafe { ((*vm.ci).pc, (*vm.ci).base) };
     // SAFETY: as `dispatch!`.
     let h = unsafe { std::mem::transmute::<u64, Handler>(*pc) };
+    #[cfg(feature = "prof")]
+    super::prof::count(h as usize as u64);
     h(vm, pc, base)
 }
