@@ -19,7 +19,8 @@
 
 ; The primitives: their values depend only on their arguments, but put!, which writes.
 (define PRIMS (tag-set '("+" "-" "*" "/" "//" "%" "^" "&" "|" "~" "<<" ">>" "=" "<" "<=" ">" ">="
-                        "not" "len" "get" ".." "list" "table" "kind" "op-code" "put!")))
+                        "not" "len" "get" ".." "list" "table" "kind" "op-code" "put!"
+                        "stable" "stable-field")))
 (define N-ARY (tag-set '("list" "table")))
 
 ; The program being analyzed: function infos by name, constant names, structural functions.

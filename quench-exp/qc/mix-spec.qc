@@ -55,6 +55,9 @@
     (put! st "mut" (table))
     (put! st "fnd" 0)
     (put! st "wd" 0)
+    (put! st "facts" (table))
+    (put! st "deps" (table))
+    (put! st "stable" #t)
     st))
 
 (define (push t v) (put! t (+ (len t) 1) v))
@@ -247,7 +250,7 @@
   (let ((t (get e 1)))
     (cond ((= t "DV") (get env (get e 2)))
           ((= t "IFS") (if (sv (get e 2) env st) (sx (get e 3) env st) (sx (get e 4) env st)))
-          ((= t "IFD") (list "if" (sx (get e 2) env st) (sx (get e 3) env st) (sx (get e 4) env st)))
+          ((= t "IFD") (sd-if e env st))
           ((= t "LETS") (put! env (get e 2) (sv (get e 3) env st)) (sx (get e 4) env st))
           ((= t "LETD") (sd-let e env st))
           ((= t "DOD") (sd-do e env st))
@@ -259,10 +262,10 @@
 (define (sd-call e t env st)
   (cond ((= t "UNF") (sd-unfold e env st))
         ((= t "MEMO") (sd-memo e env st))
-        ((= t "PD") (prepend (get e 2) (sx-list e 3 env st)))
+        ((= t "PD") (fold (get e 2) (sx-list e 3 env st) st))
         ((= t "DCALL") (prepend (head (sx (get e 2) env st)) (sx-list e 3 env st)))
         ((= t "FN") (sd-fn e env st))
-        ((= t "GGET") (sv (get e 2) env st))
+        ((= t "GGET") (sd-gget e env st))
         ((= t "GSET") (list "set!" (sv (get e 2) env st) (sx (get e 3) env st)))
         (else (sd-logic e t env st))))
 
@@ -416,8 +419,9 @@
 
 ; ---- the specializer ----
 
-; Specializes function f to the static values `key`: the residual definition `name`.
-(define (spec-fn f key name st)
+; Function f specialized to the static values `key`: the residual definition `name`, a region of
+; its own (no guard's fact reaches it).
+(define (spec-def f key name st)
   (let ((env (table)) (params (table)) (i 1) (k 0))
     (while (<= i (len (get f F-SLOTS)))
       (if (get (get f F-DYN) i)
@@ -429,7 +433,8 @@
       (set! i (+ i 1)))
     (put! st "fnd" 0)
     (put! st "wd" 0)
-    (push (get st "defs") (list "define" (prepend name params) (sx (get f F-BODY) env st)))))
+    (put! st "facts" (table))
+    (list "define" (prepend name params) (sx (get f F-BODY) env st))))
 
 ; A pending program point: its function found among the memoized ones by name, so the function
 ; is static where the name is not (the trick, JGS 1993 section 4.8.3).

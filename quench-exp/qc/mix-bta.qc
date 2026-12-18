@@ -91,10 +91,13 @@
 
 (define (written? fi slot) (get (get fi "written") slot))
 
+; A new table is residual; a stable fact folds when residual, under its dependency.
+(define ALWAYS-DYNAMIC (tag-set '("table" "stable" "stable-field")))
+
 (define (an-prim e fi dl)
   (let ((d (an-from e 3 fi dl)))
     (cond ((= (get e 2) "put!") (force (get e 3) fi) #t)
-          ((= (get e 2) "table") #t)
+          ((get ALWAYS-DYNAMIC (get e 2)) #t)
           (else (or d (get NFORCED e) #f)))))
 
 (define (an-fn e fi dl)

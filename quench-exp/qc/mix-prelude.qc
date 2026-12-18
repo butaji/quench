@@ -4,3 +4,26 @@
 (define (cell v) (list v))
 (define (cell-get c) (get c 1))
 (define (cell-set! c v) (put! c 1 v))
+
+; Stable facts (mix-fold.qc): read as any global or field; written through stable-set! and
+; stable-put!, which revert each residual function folded under the fact to its generic version.
+(define (stable name) (global-get name))
+(define (stable-field name k) (get (global-get name) k))
+
+; The residual functions folded under each fact's key: (name generic) pairs.
+(define DEPENDENTS (table))
+
+(define (depend! key name generic)
+  (let ((l (get DEPENDENTS key)))
+    (if (not l) (do (set! l (table)) (put! DEPENDENTS key l)))
+    (put! l (+ (len l) 1) (list name generic))))
+
+(define (invalidate! key)
+  (let ((l (get DEPENDENTS key)) (i 1))
+    (put! DEPENDENTS key nil)
+    (while (and l (<= i (len l)))
+      (global-set! (get (get l i) 1) (get (get l i) 2))
+      (set! i (+ i 1)))))
+
+(define (stable-set! name v) (global-set! name v) (invalidate! name))
+(define (stable-put! name k v) (put! (global-get name) k v) (invalidate! (.. name "." k)))
