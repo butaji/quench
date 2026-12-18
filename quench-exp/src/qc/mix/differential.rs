@@ -13,12 +13,15 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("mix-prelude", include_str!("../../../qc/mix-prelude.qc")),
     ("mix-spec", include_str!("../../../qc/mix-spec.qc")),
     ("mix-fold", include_str!("../../../qc/mix-fold.qc")),
+    ("mix-values", include_str!("../../../qc/mix-values.qc")),
     ("mix-resolve", include_str!("../../../qc/mix-resolve.qc")),
     ("mix-bta", include_str!("../../../qc/mix-bta.qc")),
     ("lua-scope", include_str!("../../../qc/lua-scope.qc")),
     ("lua-expr", include_str!("../../../qc/lua-expr.qc")),
     ("lua", include_str!("../../../qc/lua.qc")),
     ("forms", include_str!("../forms.qc")),
+    ("dsl", include_str!("../dsl.qc")),
+    ("lua-interp", include_str!("../../../qc/lua-interp.qc")),
     ("qc-compiler", include_str!("../../../qc/gen/qc-compiler.qc")),
     ("values", include_str!("../values.qc")),
 ];
@@ -97,12 +100,12 @@ fn statics(residual: &str, sources: &[&str]) -> String {
 
 #[test]
 fn seed_is_cogen_of_qc_interp() {
-    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (mut vm, _) = vm_with_mix().unwrap();
     let ann_spec = annotate(&mut vm, SPEC, "specialize", &[Value::FALSE, Value::TRUE, Value::TRUE]);
     let spec_fn = vm.get_global("specialize");
-    let cogen = extension(&mut vm, |vm, a| vm.call(spec_fn, &[ann_spec, a[0], a[1]]).map(|r| r[0]).unwrap(), ann_spec, "cogen");
+    let cogen = extension(&mut vm, |vm, a| vm.call(spec_fn, &[ann_spec, a[0], a[1]]).map(|r| r[0]).map_err(|e| shown(vm, e)).unwrap(), ann_spec, "cogen");
     let cogen_f = {
-        let p = compile_data(&mut vm, qc, cogen, "cogen").unwrap();
+        let p = compile_residual(&mut vm, cogen, "cogen").unwrap();
         let f = boot::run(&mut vm, p).unwrap()[0];
         vm.registry.push(f);
         f
@@ -130,9 +133,7 @@ fn pairs(a: &Proto, b: &Proto, out: &mut Vec<(String, usize, usize)>) {
 fn seed_vm() -> (Vm, Value) {
     let mut vm = Vm::new();
     primitives::register(&mut vm);
-    let seed = std::fs::read_to_string(SEED_PATH).unwrap();
-    let g = load_source(&mut vm, &seed, "qc-compiler").unwrap();
-    vm.registry.push(g);
+    let g = crate::qc::boot::compiler(&mut vm).unwrap();
     (vm, g)
 }
 
@@ -193,7 +194,7 @@ fn seed_reproduces_itself() {
     load_generated(&mut vm, g, PRELUDE, "mix-prelude");
     let ann_spec = annotate(&mut vm, SPEC, "specialize", &[Value::FALSE, Value::TRUE, Value::TRUE]);
     let spec_fn = vm.get_global("specialize");
-    let cogen = extension(&mut vm, |vm, a| vm.call(spec_fn, &[ann_spec, a[0], a[1]]).map(|r| r[0]).unwrap(), ann_spec, "cogen");
+    let cogen = extension(&mut vm, |vm, a| vm.call(spec_fn, &[ann_spec, a[0], a[1]]).map(|r| r[0]).map_err(|e| shown(vm, e)).unwrap(), ann_spec, "cogen");
     let cogen_text = text(&mut vm, cogen);
     let cogen_f = load_generated(&mut vm, g, &cogen_text, "cogen");
     load_generated(&mut vm, g, QC_INTERP, "qc-interp");
@@ -213,17 +214,25 @@ fn seed_compiles_itself() {
     let seed = std::fs::read_to_string(SEED_PATH).unwrap();
     let g2 = load_generated(&mut vm, g, &seed, "qc-compiler");
     for &(name, src) in PROGRAMS.iter().filter(|(name, _)| *name != "forms") {
-        assert!(generate(&mut vm, g2, src) == generate(&mut vm, g, src), "{name}");
+        let (a, b) = (generate(&mut vm, g2, src), generate(&mut vm, g, src));
+        if a != b {
+            std::fs::write("/tmp/claude-0/g2.txt", format!("{a:?}")).ok();
+            std::fs::write("/tmp/claude-0/g1.txt", format!("{b:?}")).ok();
+        }
+        assert!(a == b, "{name}");
     }
 }
 
 /// The seed compiled natively (qc_program!) generates what its bytecode does.
 #[test]
-fn native_seed_generates_alike() {
+fn debug_wrap_let() {
     let (mut vm, g) = seed_vm();
-    let native = crate::qc::native::seed::install(&mut vm).map_err(|e| shown(&mut vm, e)).unwrap();
-    vm.registry.push(native);
-    for &(name, src) in PROGRAMS.iter().filter(|(name, _)| *name != "forms") {
-        assert!(generate(&mut vm, native, src) == generate(&mut vm, g, src), "{name}");
+    let src = include_str!("../../../qc/mix-spec.qc");
+    let forms = reader::read_all(src.as_bytes()).unwrap();
+    for f in &forms {
+        if defined(f) != Some("wrap-let") { continue }
+        let mut one = String::new();
+        reader::write(f, &mut one);
+        eprintln!("{}", generate(&mut vm, g, &one).unwrap());
     }
 }

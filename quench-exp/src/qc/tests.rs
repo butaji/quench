@@ -67,25 +67,43 @@ fn listed(vm: &mut Vm, list: Value) -> Vec<String> {
     items.into_iter().map(|v| String::from_utf8_lossy(&vm.print_value(v)).into_owned()).collect()
 }
 
-#[test]
-fn loop_and_call_forms_run_alike_natively_and_as_bytecode() {
-    const WANT: [&str; 8] = ["15", "6", "5", "7", "10070401", "7", "true", "8"];
+/// A test program's list of results, compiled to bytecode and natively (`install`).
+fn alike(src: &[u8], install: fn(&mut Vm) -> Result<Value, Value>, want: &[&str]) {
     let mut vm = vm();
-    let src = include_bytes!("forms.qc");
-    let boot = compile_chunk(&mut vm, &read_all(src).unwrap(), "forms").unwrap();
+    let boot = compile_chunk(&mut vm, &read_all(src).unwrap(), "test").unwrap();
     let bytecode = run(&mut vm, boot).unwrap()[0];
     vm.registry.push(bytecode);
-    assert_eq!(listed(&mut vm, bytecode), WANT, "bytecode");
-    let native = crate::qc::native::forms::install(&mut vm).unwrap();
-    assert_eq!(listed(&mut vm, native), WANT, "native");
+    assert_eq!(listed(&mut vm, bytecode), want, "bytecode");
+    let native = install(&mut vm).unwrap();
+    assert_eq!(listed(&mut vm, native), want, "native");
 }
 
 #[test]
-fn varargs_multiple_values_and_goto_run_as_bytecode() {
-    const WANT: [&str; 10] = ["4", "3", "7", "78", "true", "true", "12", "3", "9", "2"];
-    let mut vm = vm();
-    let boot = compile_chunk(&mut vm, &read_all(include_bytes!("values.qc")).unwrap(), "values").unwrap();
-    let v = run(&mut vm, boot).unwrap()[0];
-    vm.registry.push(v);
-    assert_eq!(listed(&mut vm, v), WANT);
+fn loop_and_call_forms_run_alike_natively_and_as_bytecode() {
+    alike(include_bytes!("forms.qc"), crate::qc::native::forms::install, &["15", "6", "5", "7", "10070401", "7", "true", "8"]);
+}
+
+#[test]
+fn derived_forms_run_alike_natively_and_as_bytecode() {
+    alike(include_bytes!("dsl.qc"), crate::qc::native::dsl::install, &["3", "10", "21", "10", "26", "3", "zero", "unknown", "2", "6", "8"]);
+}
+
+#[test]
+fn varargs_multiple_values_and_goto_run_alike_natively_and_as_bytecode() {
+    alike(include_bytes!("values.qc"), crate::qc::native::values::install, &["4", "3", "7", "78", "true", "true", "12", "3", "9", "2"]);
+}
+
+#[test]
+fn errors_name_the_line_and_the_operand_as_lua_does() {
+    let cases = [
+        ("(define (f t%3) (at 7 (get t%3 \"k\"))) (f nil)", "chunk:7: attempt to index a nil value (local 't')"),
+        ("(at 2 (+ 1 (get undefined-g \"x\")))", "chunk:2: attempt to index a nil value (global 'undefined-g')"),
+        ("(let ((t (table))) (at 4 ((get t \"insert\") 1)))", "chunk:4: attempt to call a nil value (field 'insert')"),
+        ("(let ((t (table))) (at 5 (send t \"m\")))", "chunk:5: attempt to call a nil value (method 'm')"),
+    ];
+    for (src, want) in cases {
+        let mut vm = vm();
+        let p = compile_chunk(&mut vm, &read_all(src.as_bytes()).unwrap(), "chunk").unwrap();
+        assert_eq!(run(&mut vm, p).unwrap_err(), want, "{src}");
+    }
 }

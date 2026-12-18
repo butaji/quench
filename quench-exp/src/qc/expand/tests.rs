@@ -1,0 +1,30 @@
+//! The expander's checks.
+
+use super::effects::census;
+use super::expand_all;
+use crate::qc::reader::read_all;
+
+const QC_TEXT: &str = include_str!("../../../qc/gen/qc-compiler.qc");
+crate::qc::native::lua_sources!(crate::qc::native::source_text, LUA_TEXT);
+
+fn expanded(src: &str) -> Result<Vec<crate::tree::Tree>, String> {
+    expand_all(&read_all(src.as_bytes())?)
+}
+
+#[test]
+fn core_functions_may_not_write_or_allocate() {
+    let ok = "(edge (define (push! t v) (put! t 1 v))) (define (sq x) (let ((y x)) (set! y (* y y)) y))";
+    assert!(expanded(ok).is_ok());
+    for bad in ["(edge) (define (f t) (put! t 1 2))", "(edge) (define (f) (list 1))", "(edge (define (g! t) (put! t 1 1))) (define (f t) (g! t))"] {
+        assert!(expanded(bad).unwrap_err().contains("core function f"), "{bad}");
+    }
+}
+
+#[test]
+fn census_of_the_existing_programs() {
+    for (name, src) in [("qc", QC_TEXT), ("lua", LUA_TEXT)] {
+        let (edge, all) = census(&expand_all(&read_all(src.as_bytes()).unwrap()).unwrap());
+        println!("{name}: {edge} of {all} functions are edge");
+        assert!(edge <= all);
+    }
+}

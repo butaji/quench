@@ -1,5 +1,5 @@
 //! The QuenchCode compiler: the generating extension cogen makes of qc-interp (the seed,
-//! qc/gen/qc-compiler.qc, natively compiled) takes source to a residual Block program, and the
+//! qc/gen/qc-compiler.qc, loaded as bytecode) takes source to a residual Block program, and the
 //! Block compiler (`compile`) takes that to prototypes. Running a chunk, and taking its prototype.
 
 use crate::proto::Proto;
@@ -20,9 +20,15 @@ pub fn run(vm: &mut Vm, p: Proto) -> Result<Vec<Value>, String> {
     vm.call(f, &[]).map_err(|e| error(vm, e))
 }
 
-/// The QuenchCode compiler (the seed, native), installed on `vm`: its generating function, rooted.
+/// The generated QuenchCode compiler, qc/gen/qc-compiler.qc.
+pub const SEED: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/gen/qc-compiler.qc"));
+
+/// The QuenchCode compiler (the seed, compiled to bytecode by the Block compiler when QuenchCode
+/// first needs compiling) installed on `vm`: its generating function, rooted.
 pub fn compiler(vm: &mut Vm) -> Result<Value, String> {
-    let f = crate::qc::native::seed::install(vm).map_err(|e| error(vm, e))?;
+    let proto = compile_chunk(vm, &read_all(SEED.as_bytes())?, "qc-compiler")?;
+    let r = run(vm, proto)?;
+    let f = r.first().copied().ok_or("qc: the seed has no entry")?;
     vm.registry.push(f);
     Ok(f)
 }
@@ -50,7 +56,7 @@ pub fn compile_data(vm: &mut Vm, qc: Value, program: Value, name: &str) -> Resul
 
 /// QuenchCode `src` compiled by the QuenchCode compiler `qc` (see `compiler`).
 pub fn compile(vm: &mut Vm, qc: Value, src: &[u8], name: &str) -> Result<Proto, String> {
-    let forms = read_all(src)?;
+    let forms = crate::qc::expand::expand_all(&read_all(src)?)?;
     let data = vm.from_tree(&Tree::List(forms.iter().map(source_data).collect()));
     compile_data(vm, qc, data, name)
 }

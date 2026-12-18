@@ -256,13 +256,12 @@ fn xpcall(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     Ok(vm.ret(a, &out))
 }
 
-/// `pcall(f, ...)`: `true` and f's results, or `false` and the error value.
+/// `pcall(f, ...)`: `true` and f's results, or `false` and the error value. f runs in place, its
+/// results landing just above the `true`.
 fn pcall(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let f = check_any(vm, a, 0, "pcall")?;
-    let rest: Vec<Value> = (1..a.n).map(|i| vm.arg(a, i)).collect();
-    let out = match vm.call(f, &rest) {
-        Ok(vals) => std::iter::once(Value::TRUE).chain(vals).collect(),
-        Err(e) => vec![Value::FALSE, e],
-    };
-    Ok(vm.ret(a, &out))
+    check_any(vm, a, 0, "pcall")?;
+    match vm.call_at(a.base, a.n - 1) {
+        Ok(n) => Ok(vm.ret_flagged(a, n)),
+        Err(e) => Ok(vm.ret(a, &[Value::FALSE, e])),
+    }
 }

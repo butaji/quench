@@ -62,6 +62,11 @@ impl Builder {
         Builder { proto, const_index: HashMap::default(), line: 0 }
     }
 
+    /// The source line of the instructions emitted now.
+    pub fn line(&self) -> u32 {
+        self.line
+    }
+
     /// Sets the source line of the instructions emitted from now on.
     pub fn set_line(&mut self, line: u32) {
         self.line = line;

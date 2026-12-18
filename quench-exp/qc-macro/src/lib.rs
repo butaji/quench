@@ -10,6 +10,9 @@
 //! - `dispatch`, from a closure's function index to its entry, and the `__call` native that makes
 //!   the program's closures callable from bytecode and Lua.
 
+#[path = "../../src/qc/expand/mod.rs"]
+#[allow(dead_code)]
+mod expand;
 #[path = "../../src/op.rs"]
 #[allow(dead_code)]
 mod op;
@@ -20,12 +23,15 @@ mod reader;
 #[allow(dead_code)]
 mod tree;
 
+mod defop;
 mod emit;
 mod facts;
 mod forms;
+mod goto;
 mod ops;
 mod program;
 mod tokens;
+mod values;
 
 use proc_macro::{TokenStream, TokenTree};
 
@@ -68,4 +74,15 @@ pub fn qc_program(input: TokenStream) -> TokenStream {
 
 fn compile_error(msg: &str) -> TokenStream {
     tokens::t().id("compile_error").p("!").paren(tokens::t().lit(proc_macro::Literal::string(msg))).p(";").into()
+}
+
+/// `qc_ops!("a.qc", ...)`: the interpreter's handlers printed from their Block definitions
+/// (`defop.rs`).
+#[proc_macro]
+pub fn qc_ops(input: TokenStream) -> TokenStream {
+    let paths: Vec<String> = input.into_iter().filter_map(|tt| string_literal(&tt)).collect();
+    match defop::expand(&paths) {
+        Ok(ts) => ts,
+        Err(e) => compile_error(&e),
+    }
 }

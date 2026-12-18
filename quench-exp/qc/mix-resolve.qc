@@ -6,14 +6,17 @@
 ; Resolution numbers every binding of a function with a slot and makes the core term:
 ;   ("const" v) ("var" slot) ("glob" name) ("ext" name) ("if" c t e) ("do" e...)
 ;   ("let" slot init body) ("set" slot e) ("while" c body) ("call" fname args...)
-;   ("prim" op args...) ("fn" slots body) ("dcall" f args...) ("and" a b) ("or" a b)
-;   ("cell" slot init body) ("steal" slot param-slot body) ("cget" slot) ("cset" slot e)
+;   ("prim" op args...) ("fn" slots body vararg) ("dcall" f args...) ("and" a b) ("or" a b)
+;   ("cell" slot init body name) ("steal" slot param-slot body name) ("cget" slot) ("cset" slot e)
 ;   ("esc" "ret"|"brk" slot body) ("throw" slot e) ("gget" name) ("gset" name e)
-;   ("for" slot start limit step body)
+;   ("at" line e) ("loop" c body) ("for" slot start limit step body) ("forin" slots f s ctl body) ("letv" slots e body)
+;   ("va" slot body) ("varef" slot) ("throw*" slot args...)
 ; Beyond QuenchCode the subject language has cells ((let ((c (cell e))) ...), cell-get,
 ; cell-set!: a cell is a residual variable), escapes ((with-return (fn (k) ...)),
 ; (with-break (fn (k) (while ...))), (throw k v)), globals by name (global-get, global-set!),
-; the numeric loop (for (x start limit step) body...) and method calls (method o name args...).
+; the numeric loop (for (x start limit step) body...), method calls (method o name args...), and
+; QuenchCode's multiple values: call*, list*, let-values, forin, and a function's varargs as
+; (let ((va (call* va-pack (...)))) ...) read by (va-all va), all residual as themselves.
 
 (define (bta-error msg) (fail (.. "mix bta: " msg)))
 (define (sym? t) (= (kind t) "string"))
@@ -22,7 +25,7 @@
 ; The primitives: their values depend only on their arguments, but put!, which writes.
 (define PRIMS (tag-set '("+" "-" "*" "/" "//" "%" "^" "&" "|" "~" "<<" ">>" "=" "<" "<=" ">" ">="
                         "not" "len" "get" ".." "list" "table" "kind" "op-code" "put!"
-                        "stable" "stable-field" "method")))
+                        "stable" "stable-field" "method" "list*")))
 (define N-ARY (tag-set '("list" "table")))
 
 ; The program being analyzed: function infos by name, constant names, structural functions.
@@ -72,12 +75,13 @@
           ((and free (get PRIMS h)) (rs-args (list "prim" h) e sc fi fp))
           (else (rs-args (list "dcall" (rs h sc fi fp)) e sc fi fp)))))
 
-(define (rs-args out e sc fi fp)
-  (let ((i 2))
-    (while (<= i (len e))
-      (push out (rs (get e i) sc fi fp))
-      (set! i (+ i 1)))
-    out))
+(define (rs-args out e sc fi fp) (rs-from out e 2 sc fi fp))
+
+(define (rs-from out e i sc fi fp)
+  (while (<= i (len e))
+    (push out (rs (get e i) sc fi fp))
+    (set! i (+ i 1)))
+  out)
 
 ; The forms e[i..] as one term.
 (define (rs-body e i sc fi fp)
@@ -108,8 +112,10 @@
         ((= i (len e)) (rs (get e i) sc fi fp))
         (else (list op (rs (get e i) sc fi fp) (rs-logic op e (+ i 1) sc fi fp)))))
 
-(define (cell-form? x) (and (pair? x) (= (get x 1) "cell") (= (len x) 2)))
+; (cell e) or (cell e name): name, a static string, names the residual variable for messages.
+(define (cell-form? x) (and (pair? x) (= (get x 1) "cell") (or (= (len x) 2) (= (len x) 3))))
 (define (fn-form? x) (and (pair? x) (= (get x 1) "fn")))
+(define (va-form? x) (and (pair? x) (= (get x 1) "call*") (= (get x 2) "va-pack")))
 
 ; Binding j of the let form e, and the rest of it in the scope that binding makes.
 (define (rs-let e j sc fi fp)
@@ -118,37 +124,68 @@
         (rs-body e 3 sc fi fp)
         (let ((name (get (get bs j) 1)) (init (get (get bs j) 2)) (slot (new-slot fi)))
           (let ((inner (list name slot sc)))
-            (cond ((cell-form? init) (rs-cell e j slot (get init 2) sc inner fi fp))
+            (cond ((cell-form? init) (rs-cell e j slot init sc inner fi fp))
+                  ((va-form? init) (list "va" slot (rs-let e (+ j 1) inner fi fp)))
                   ((fn-form? init) (list "let" slot (rs init inner fi fp) (rs-let e (+ j 1) inner fi fp)))
                   (else (list "let" slot (rs init sc fi fp) (rs-let e (+ j 1) inner fi fp)))))))))
 
 ; A cell over a parameter of the nearest fn that nothing after reads takes the parameter's
 ; variable over; any other cell is a new variable.
-(define (rs-cell e j slot x sc inner fi fp)
-  (let ((from (and (sym? x) (lookup sc x))))
-    (if (and from (get fp from) (not (occurs-from? x (get e 2) (+ j 1))) (not (occurs-from? x e 3)))
-        (list "steal" slot from (rs-let e (+ j 1) inner fi fp))
-        (list "cell" slot (rs x sc fi fp) (rs-let e (+ j 1) inner fi fp)))))
+(define (rs-cell e j slot init sc inner fi fp)
+  (let ((x (get init 2)) (name (rs (get init 3) sc fi fp)))
+    (let ((from (and (sym? x) (lookup sc x))))
+      (if (and from (get fp from) (not (occurs-from? x (get e 2) (+ j 1))) (not (occurs-from? x e 3)))
+          (list "steal" slot from (rs-let e (+ j 1) inner fi fp) name)
+          (list "cell" slot (rs x sc fi fp) (rs-let e (+ j 1) inner fi fp) name)))))
 
 (define (local-slot x sc)
   (or (and (sym? x) (lookup sc x)) (bta-error (.. "not a local: " x))))
 
 ; (fn (params...) body...): fi gets the parameters' slots; they are the steal candidates inside.
 (define (rs-fn e sc fi fp)
-  (let ((params (get e 2)) (slots (table)) (inner sc) (fp2 (table)) (i 1))
-    (while (<= i (len params))
+  (let ((b (bind-names (get e 2) sc fi)))
+    (list "fn" (get b 1) (rs-body e 3 (get b 2) fi (get b 3)) (vararg? (get e 2)))))
+
+; Whether parameters end in `...`, which takes no slot.
+(define (vararg? names) (and (> (len names) 0) (= (get names (len names)) "...")))
+
+; New slots for `names`: (slots, the scope they extend, them as steal candidates).
+(define (bind-names names sc fi)
+  (let ((slots (table)) (inner sc) (fp (table)) (i 1))
+    (while (and (<= i (len names)) (not (= (get names i) "...")))
       (let ((s (new-slot fi)))
         (push slots s)
-        (put! fp2 s #t)
-        (set! inner (list (get params i) s inner)))
+        (put! fp s #t)
+        (set! inner (list (get names i) s inner)))
       (set! i (+ i 1)))
-    (list "fn" slots (rs-body e 3 inner fi fp2))))
+    (list slots inner fp)))
+
+; (let-values ((names...) e) body...) and (forin (names...) (f s ctl) body...): the names are
+; steal candidates in the body, as parameters are.
+(define (rs-letv e sc fi fp)
+  (let ((h (get e 2)))
+    (let ((b (bind-names (get h 1) sc fi)))
+      (list "letv" (get b 1) (rs (get h 2) sc fi fp) (rs-body e 3 (get b 2) fi (get b 3))))))
+
+(define (rs-forin e sc fi fp)
+  (let ((b (bind-names (get e 2) sc fi)) (t (get e 3)))
+    (list "forin" (get b 1) (rs (get t 1) sc fi fp) (rs (get t 2) sc fi fp) (rs (get t 3) sc fi fp)
+          (rs-body e 4 (get b 2) fi (get b 3)))))
+
+; (call* f args...): a call passing all values of its last operand; to `throw`, a return of them.
+(define (rs-call* e sc fi fp)
+  (if (= (get e 2) "throw")
+      (rs-from (list "throw*" (local-slot (get e 3) sc)) e 4 sc fi fp)
+      (rs-args (list "prim" "call*") e sc fi fp)))
 
 (define (rs-escape kind e sc fi fp)
   (let ((f (get e 2)))
     (if (not (and (fn-form? f) (= (len (get f 2)) 1))) (bta-error "an escape takes (fn (k) body...)"))
     (let ((slot (new-slot fi)))
-      (list "esc" kind slot (rs-body f 3 (list (get (get f 2) 1) slot sc) fi fp)))))
+      (list "esc" kind slot (loop-body (rs-body f 3 (list (get (get f 2) 1) slot sc) fi fp))))))
+
+; A while a break escape encloses is a loop of the residual program whatever its test: ("loop" c body).
+(define (loop-body b) (if (= (get b 1) "while") (list "loop" (get b 2) (get b 3)) b))
 
 ; (set! x e): a local's set, or a global's by its name.
 (define (rs-set e sc fi fp)
@@ -177,6 +214,11 @@
 (put! RS-SPECIAL "while" (fn (e sc fi fp) (list "while" (rs (get e 2) sc fi fp) (rs-body e 3 sc fi fp))))
 (put! RS-SPECIAL "fn" rs-fn)
 (put! RS-SPECIAL "for" rs-for)
+(put! RS-SPECIAL "at" (fn (e sc fi fp) (list "at" (rs (get e 2) sc fi fp) (rs (get e 3) sc fi fp))))
+(put! RS-SPECIAL "forin" rs-forin)
+(put! RS-SPECIAL "let-values" rs-letv)
+(put! RS-SPECIAL "call*" rs-call*)
+(put! RS-SPECIAL "va-all" (fn (e sc fi fp) (list "varef" (local-slot (get e 2) sc))))
 (put! RS-SPECIAL "cell" (fn (e sc fi fp) (bta-error "a cell is made only as a let binding")))
 (put! RS-SPECIAL "cell-get" (fn (e sc fi fp) (list "cget" (local-slot (get e 2) sc))))
 (put! RS-SPECIAL "cell-set!" (fn (e sc fi fp) (list "cset" (local-slot (get e 2) sc) (rs (get e 3) sc fi fp))))

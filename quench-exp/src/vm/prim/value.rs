@@ -1,0 +1,103 @@
+//! Value prims: arithmetic, comparison, truth, and the control choices a Block ends in.
+
+use crate::value::{CANON_NAN, TAG_STR, Value};
+use crate::vm::arith::{Arith, Order, float_arith};
+
+/// A value as it is (a register or constant moved).
+#[inline(always)]
+pub(crate) fn id(v: Value) -> Value {
+    v
+}
+
+/// An option as it is: the guard over a value that is already an option.
+#[inline(always)]
+pub(crate) fn some<T>(o: Option<T>) -> Option<T> {
+    o
+}
+
+/// The boolean of a flag field (nonzero: true).
+#[inline(always)]
+pub(crate) fn boolean(flag: usize) -> Value {
+    Value::bool(flag != 0)
+}
+
+#[inline(always)]
+pub(crate) fn not(v: Value) -> Value {
+    Value::bool(!v.truthy())
+}
+
+/// Whether a test's outcome differs from the cell's flag (a conditional jump is taken).
+#[inline(always)]
+pub(crate) fn differs(cond: bool, flag: usize) -> bool {
+    cond != (flag != 0)
+}
+
+#[inline(always)]
+pub(crate) fn pick(cond: bool, then: *const u64, other: *const u64) -> *const u64 {
+    if cond { then } else { other }
+}
+
+#[inline(always)]
+pub(crate) fn non_nil(v: Value) -> Option<Value> {
+    (!v.is_nil()).then_some(v)
+}
+
+/// `x op y` when both are unboxed integers giving an unboxed integer, or both floats.
+#[inline(always)]
+pub(crate) fn arith(op: Arith, x: Value, y: Value) -> Option<Value> {
+    use Arith::*;
+    if Value::both_int(x, y) {
+        let (a, b) = (x.as_int(), y.as_int());
+        let r = match op {
+            Add | Sub => return Value::add_ints(x, y, op == Sub),
+            Mul => a.checked_mul(b)?,
+            Mod if b != 0 => {
+                let r = a % b;
+                if r != 0 && (r ^ b) < 0 { r + b } else { r }
+            }
+            BAnd => a & b,
+            BOr => a | b,
+            BXor => a ^ b,
+            Div => return Some(Value::float(a as f64 / b as f64)),
+            // Unboxed integers are 48-bit: negation cannot overflow i64; int_fits rejects -INT_MIN.
+            Unm => -a,
+            BNot => !a,
+            _ => return None,
+        };
+        return Value::int_fits(r).then(|| Value::int(r));
+    }
+    // Float `%` and `^` call libm: they stay off the frameless fast path.
+    if x.is_float() && y.is_float() && matches!(op, Add | Sub | Mul | Div | IDiv | Unm) {
+        return Some(Value::float(float_arith(op, x.as_float(), y.as_float())));
+    }
+    None
+}
+
+/// Equality decided without metamethods or number conversion, when it can be.
+#[inline(always)]
+pub(crate) fn eq(x: Value, y: Value) -> Option<bool> {
+    if x.0 == y.0 {
+        Some(x.0 != CANON_NAN)
+    } else if Value::both_int(x, y) || x.is(TAG_STR) || y.is(TAG_STR) {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+pub(crate) fn order(ord: Order, x: Value, y: Value) -> Option<bool> {
+    let lt = ord == Order::Lt;
+    if Value::both_int(x, y) {
+        let (a, b) = (x.as_int(), y.as_int());
+        Some(if lt { a < b } else { a <= b })
+    } else if (x.is_float() || x.is_int()) && (y.is_float() || y.is_int()) {
+        // An unboxed integer converts to a float exactly (48 bits).
+        let f = |v: Value| if v.is_int() { v.as_int() as f64 } else { v.as_float() };
+        let (a, b) = (f(x), f(y));
+        Some(if lt { a < b } else { a <= b })
+    } else {
+        None
+    }
+}
+
