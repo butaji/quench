@@ -56,8 +56,9 @@ pub(crate) fn collect_garbage(
     Ok(context.undefined())
 }
 
-const STDOUT_FD: i32 = 1;
-const STDERR_FD: i32 = 2;
+pub(crate) const STDOUT_FD: i32 = 1;
+pub(crate) const STDERR_FD: i32 = 2;
+pub(crate) use stdio::deliver_stream_bytes;
 use crate::CASE_RESULT_ENV;
 use crate::modules::node_errors_shared_vm::ensure;
 const MAX_SAFE_EXIT_CODE: f64 = quench_runtime::units::MAX_SAFE_INTEGER;
@@ -101,34 +102,8 @@ fn install_exit_and_streams(
     super::process_fatal_exception_route::install(context, process)?;
     super::report_configuration_shared_vm::install(context, process)?;
     crate::modules::process_stdin_shared_vm::install(context, process)?;
-    let initializer = context.host_function(operation!("processStandardStreamsInitialize"))?;
-    context.define_lazy_data_properties_rooted(process, &["stdout", "stderr"], true, initializer)?;
-    context.release_root(initializer);
+    stdio::install_standard_streams(context, process)?;
     Ok(())
-}
-
-/// The initializer of the `process.stdout` and `process.stderr` group (`install_exit_and_streams`):
-/// both Node streams, of the EventEmitter prototype, are built on the first read of either.
-pub(crate) fn initialize_standard_streams(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let process = args
-        .first()
-        .copied()
-        .ok_or_else(|| RootedError::host("standard streams initializer has no process"))?;
-    let global = context.global_root()?;
-    let key = context.string_rooted("__nodeEventEmitter");
-    let emitter = context.get_property_rooted(global, key)?;
-    let key = context.string_rooted("prototype");
-    let prototype = context.get_property_rooted(emitter, key)?;
-    for (name, fd) in [("stdout", STDOUT_FD), ("stderr", STDERR_FD)] {
-        let stream = create_stream(context, fd)?;
-        context.set_prototype_rooted(stream, prototype)?;
-        install(context, process, name, stream)?;
-    }
-    Ok(context.undefined())
 }
 
 /// The `process` members hello world does not read: defined by `process_lazy::initialize` on the

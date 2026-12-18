@@ -41,20 +41,6 @@ pub(super) fn module_parent_api(context: &mut Context<'_>) -> Result<RootId, Roo
     Ok(api)
 }
 
-/// Records the public CJS module prototype while the `node:module` builtin is
-/// being initialized. CommonJS module records created after this point inherit
-/// the real Module prototype, so `module.parent` goes through its getter and
-/// setter instead of being shadowed by an own data property.
-pub(crate) fn register_module_parent_accessors(
-    context: &mut Context<'_>,
-    prototype: RootId,
-    native_parent_setter: RootId,
-) -> Result<(), RootedError> {
-    let api = module_parent_api(context)?;
-    set(context, api, "modulePrototype", prototype)?;
-    set(context, api, "moduleParentSetter", native_parent_setter)
-}
-
 pub(super) fn delete_relative_resolution(
     context: &mut Context<'_>,
     cache: RootId,
@@ -166,7 +152,7 @@ pub(super) fn module_record(
     let directory = set_module_identity(context, module, filename, parent, is_main)?;
     let parent = parent.unwrap_or_else(|| context.null());
     let api = module_parent_api(context)?;
-    set_module_prototype(context, module, api, parent)?;
+    set_module_prototype(context, module, parent)?;
     let map = get(context, api, "map")?;
     let setter = get(context, api, "set")?;
     context.call_rooted(setter, map, &[module, parent])?;
@@ -357,29 +343,22 @@ fn set_module_identity<'a>(
     Ok(directory)
 }
 
-/// Links the record's prototype to the public Module prototype, else sets its `parent` directly.
+/// Links the record to the public Module prototype and records its parent in the parent map
+/// `module.parent` reads, through the prototype's native setter.
 fn set_module_prototype(
     context: &mut Context<'_>,
     module: RootId,
-    api: RootId,
     parent: RootId,
 ) -> Result<(), RootedError> {
-    let module_prototype = get(context, api, "modulePrototype")?;
-    if context.is_object_rooted(module_prototype)? {
-        if !context.set_prototype_rooted(module, module_prototype)? {
-            context.release_root(module_prototype);
-            return Err(RootedError::host(
-                "CommonJS module rejected the public Module prototype",
-            ));
-        }
-        let parent_setter = get(context, api, "moduleParentSetter")?;
-        let set_parent = context.call_rooted(parent_setter, module, &[parent]);
-        context.release_root(parent_setter);
-        set_parent?;
-    } else {
-        set(context, module, "parent", parent)?;
+    let prototype = crate::modules::module_shared_vm::module_prototype(context)?;
+    if !context.set_prototype_rooted(module, prototype)? {
+        return Err(RootedError::host(
+            "CommonJS module rejected the public Module prototype",
+        ));
     }
-    context.release_root(module_prototype);
+    let parents = crate::modules::module_shared_vm::module_parents(context)?;
+    let set_parent = get(context, parents, "set")?;
+    context.call_rooted(set_parent, parents, &[module, parent])?;
     Ok(())
 }
 
@@ -413,6 +392,9 @@ fn install_main_and_require(
     set(context, require, "cache", cache)?;
     let extensions = crate::modules::module_shared_vm::extensions(context)?;
     set(context, require, "extensions", extensions)?;
-    set(context, module, "require", require)?;
+    // An own property, defined rather than set: a set would read the prototype's `require`,
+    // which is a lazy member that installs the whole prototype.
+    let key = context.string_rooted("require");
+    context.define_data_property_rooted(module, key, require, true, true, true)?;
     Ok(())
 }

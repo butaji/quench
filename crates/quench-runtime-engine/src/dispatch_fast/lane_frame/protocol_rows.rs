@@ -105,6 +105,16 @@ pub(crate) const fn protocol_handler<const OP: u16, const ACC: u8, const MISS: u
     }
 }
 
+/// Whether `miss` only runs in JavaScript/Lua script views (never Wasm linear memory),
+/// so `view.memory.bytes` already holds the running `LaneContext`.
+pub(crate) const fn is_script_protocol_miss(miss: u16) -> bool {
+    use super::super::protocol_misses::element::{GET_INDEX_TYPED, SET_INDEX_TYPED};
+    call_form(miss).is_some()
+        || return_form(miss).is_some()
+        || miss == (protocol_family::ELEMENT | GET_INDEX_TYPED as u16)
+        || miss == (protocol_family::ELEMENT | SET_INDEX_TYPED as u16)
+}
+
 sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP];
     /// The lane handler of a protocol record (a call, a construction, a return, an iterator or
     /// generator step, a frame or tier protocol record), generated from its staged row as
@@ -115,7 +125,12 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
     /// handler. An opcode with no staged decoder decodes to nothing and takes that arm directly
     /// until its row lands.
     pub(crate) fn protocol_row<OP: u16, ACC: u8, MISS: u16>(cx, r, ip, i, view) {
-        let cx: *mut LaneContext = row_context::<OP>(cx);
+        let cx: *mut LaneContext = if const { is_script_protocol_miss(MISS) } {
+            debug_assert_eq!(cx, context_in_lane(), "a JavaScript view carries its context");
+            cx
+        } else {
+            row_context::<OP>(cx)
+        };
         // A plain or leaf script call's row (`call_form`) decodes by the call decoder, which the
         // generic decode (`LaneFields::decode`) leaves out, and steps over a frame whose call hooks make the
         // proved call (`call_frame`, `CallFrame::call_hand_over`).

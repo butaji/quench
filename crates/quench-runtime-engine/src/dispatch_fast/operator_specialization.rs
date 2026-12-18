@@ -411,6 +411,22 @@ pub(super) fn specialize_constant_returns(records: &mut [RecordDraft]) {
     }
 }
 
+/// Installs `return_miss` directly on `Return` records of no values (`RETURN_NO_VALUES`),
+/// skipping `protocol_row`'s guaranteed `decode_flow` miss.
+pub(super) fn specialize_void_returns(records: &mut [RecordDraft]) {
+    let ret = return_row!(
+        quench_runtime::bytecode::RETURN_ROW,
+        returning_code(RETURN_KIND, NOT_LEAF)
+    )
+    .kind();
+    let miss = lane_row!(return_miss::<NOT_LEAF>; NOT_LEAF);
+    for record in records.iter_mut() {
+        if record.kind() == ret && record.b == quench_runtime::bytecode::RETURN_NO_VALUES {
+            rewrite::draft(record, miss, Why::INSTALL.rule());
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "operator_specialization/tests.rs"]
 mod tests;

@@ -121,8 +121,11 @@ fn native_construct_resumed(
     let vm = unsafe { vm(cx) };
     let callee = r.get(Register::from_raw(i.b));
     let returns = i.returns_from_frame();
-    match vm.function_record(callee).map(FunctionRecord::kind) {
+    let kind = vm.function_record(callee).map(FunctionRecord::kind);
+    match kind {
         Some(FunctionKind::User(..)) => return user_construct_resumed(cx, r, ip, i, callee, view),
+        // The intrinsic `Array` construction below, with no other native case asked first.
+        Some(FunctionKind::Native(Native::Array)) => {}
         Some(FunctionKind::Native(native)) if native.constructs_from_lane() && !returns => {
             let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
             // SAFETY: the construction's window is registers of the running function.
@@ -143,7 +146,11 @@ fn native_construct_resumed(
     let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
     // SAFETY: the construction's window is registers of the running function.
     let args = unsafe { std::slice::from_raw_parts(r.0.add(usize::from(i.c)), argc) };
-    let Some(array) = vm.intrinsic_array_construction(callee, args) else {
+    let array = match kind {
+        Some(FunctionKind::Native(Native::Array)) => vm.array_constructor_construction(callee, args),
+        _ => None,
+    };
+    let Some(array) = array else {
         return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
     note_allocation(vm);

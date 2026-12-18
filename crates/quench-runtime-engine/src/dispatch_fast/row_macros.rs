@@ -254,6 +254,7 @@ macro_rules! leaf_return_rows {
     (@rows $leaf:expr; $($arithmetic:ident),*; $($relation:ident),*) => {
         [
             return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(RETURN_KIND, $leaf)),
+            lane_row!(return_miss::<{ $leaf }>; { $leaf }),
             return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(CONSTANT_KIND, $leaf)),
             returning_row_of!(quench_runtime::bytecode::index::UNARY, RETURNING_UNARY, $leaf),
             returning_row_of!(quench_runtime::bytecode::index::BINARY, RETURNING_BINARY, $leaf),
