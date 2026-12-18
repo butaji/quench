@@ -16,6 +16,7 @@
 //! `$XDG_CACHE_HOME/quench`).
 
 use std::collections::HashSet;
+use std::sync::OnceLock;
 use std::path::{Path, PathBuf};
 
 use super::{Warm, pe_words};
@@ -138,18 +139,41 @@ fn text_artifact(m: &mut Machine, warm: &dyn Fn(&mut Machine) -> Result<T, Strin
     }
 }
 
-/// The digest the cache file is named by: the DSL sources as boot reads them, the format, the
-/// crate version and the running executable's identity, so a build never reads the image or the
-/// compiled form of another build.
+/// The digest the cache files are named by: the format, the crate version, the running
+/// executable's identity and the DSL sources as boot reads them, so a build never reads the image
+/// or the compiled form of another build. Computed once per process; the built-in sources are a
+/// build constant, and `QUENCH_DEV=qc-live` reads the live sources once per run.
 #[must_use]
 pub fn digest() -> u64 {
-    let mut h = fnv(FNV_OFFSET, FORMAT.as_bytes());
-    h = fnv(h, env!("CARGO_PKG_VERSION").as_bytes());
-    h = fnv(h, &exe_identity());
-    for (name, src) in dsl::SOURCES {
-        h = fnv(fnv(h, name.as_bytes()), dsl::source(name, src).as_bytes());
+    static KEY: OnceLock<u64> = OnceLock::new();
+    *KEY.get_or_init(|| {
+        let mut h = fnv(FNV_OFFSET, FORMAT.as_bytes());
+        h = fnv(h, env!("CARGO_PKG_VERSION").as_bytes());
+        h = fnv(h, &exe_identity());
+        let dsl = if crate::trace::dev("qc-live") { live_dsl_digest() } else { BUILT_IN_DSL_DIGEST };
+        fnv(h, &dsl.to_le_bytes())
+    })
+}
+
+/// The DSL sources of the built-in copy, folded at compile time.
+const BUILT_IN_DSL_DIGEST: u64 = dsl_digest(dsl::SOURCES);
+
+/// The digest of `sources`: each module's name and text, in load order.
+const fn dsl_digest(sources: &[(&str, &str)]) -> u64 {
+    let mut h = FNV_OFFSET;
+    let mut i = 0;
+    while i < sources.len() {
+        h = fnv(fnv(h, sources[i].0.as_bytes()), sources[i].1.as_bytes());
+        i += 1;
     }
     h
+}
+
+/// The DSL sources as `QUENCH_DEV=qc-live` reads them, digested.
+fn live_dsl_digest() -> u64 {
+    let live: Vec<(&str, String)> = dsl::SOURCES.iter().map(|&(name, src)| (name, dsl::source(name, src).into_owned())).collect();
+    let refs: Vec<(&str, &str)> = live.iter().map(|(name, src)| (*name, src.as_str())).collect();
+    dsl_digest(&refs)
 }
 
 /// The size (bytes) and modification time (nanoseconds) of the running executable, as bytes; zeros
@@ -170,8 +194,14 @@ fn nanos_since_epoch(t: std::time::SystemTime) -> Option<u128> {
     t.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_nanos())
 }
 
-fn fnv(h: u64, bytes: &[u8]) -> u64 {
-    bytes.iter().fold(h, |h, &b| (h ^ u64::from(b)).wrapping_mul(FNV_PRIME))
+const fn fnv(h: u64, bytes: &[u8]) -> u64 {
+    let mut h = h;
+    let mut i = 0;
+    while i < bytes.len() {
+        h = (h ^ bytes[i] as u64).wrapping_mul(FNV_PRIME);
+        i += 1;
+    }
+    h
 }
 
 /// The cache file `digest` names, with extension `ext`, or `None` when the cache is off or has no
