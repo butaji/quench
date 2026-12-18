@@ -1,34 +1,19 @@
 //! Loading Lua source: the Rust parser makes the tree, the compiler in QuenchCode (qc/lua-*.qc,
-//! qc/lua.qc) makes the prototype, the VM makes the closure.
+//! qc/lua.qc, compiled ahead of time by `qc::native`) makes the prototype, the VM makes the closure.
 
-use crate::qc::compile::compile_chunk;
 use crate::qc::primitives::{self, take_proto};
-use crate::qc::reader::read_all;
 use crate::value::Value;
 use crate::vm::{Args, Vm};
-
-/// The compiler's sources, in load order: loading them evaluates to `lua-compile`.
-pub const COMPILER: [&str; 3] = [
-    include_str!("../../qc/lua-scope.qc"),
-    include_str!("../../qc/lua-expr.qc"),
-    include_str!("../../qc/lua.qc"),
-];
 
 /// The global holding the compiler: hyphenated, so no Lua name reaches it.
 const COMPILE: &str = "lua-compile";
 
-/// Compiles the compiler with the bootstrap, runs its chunk and keeps the `lua-compile` function
-/// it yields as a global; registers Lua's `load` over it.
+/// Installs the native compiler and keeps the `lua-compile` function it yields as a global;
+/// registers Lua's `load` over it.
 pub fn install(vm: &mut Vm) -> Result<(), String> {
     primitives::register(vm);
-    let mut forms = Vec::new();
-    for src in COMPILER {
-        forms.extend(read_all(src.as_bytes())?);
-    }
-    let proto = compile_chunk(vm, &forms, "lua compiler")?;
-    let chunk = vm.load(Box::new(proto));
-    let compile = vm.call(chunk, &[]).map_err(|e| String::from_utf8_lossy(&vm.print_value(e)).into_owned())?;
-    vm.set_global(COMPILE, compile.first().copied().unwrap_or(Value::NIL));
+    let compile = crate::qc::native::lua::install(vm).map_err(|e| String::from_utf8_lossy(&vm.print_value(e)).into_owned())?;
+    vm.set_global(COMPILE, compile);
     vm.register_native("load", load_native);
     Ok(())
 }

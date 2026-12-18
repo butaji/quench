@@ -11,19 +11,22 @@ use crate::reader::read_all;
 use crate::tokens::{T, call, ident, rt, t, tried};
 use crate::tree::Tree;
 
-pub fn expand(path: &str, prims: Vec<(String, String)>) -> R<TokenStream> {
+pub fn expand(paths: &[String], prims: Vec<(String, String)>) -> R<TokenStream> {
     let root = std::env::var("CARGO_MANIFEST_DIR").map_err(|_| "qc_program!: CARGO_MANIFEST_DIR is not set")?;
-    let full = std::path::Path::new(&root).join(path);
-    let src = std::fs::read(&full).map_err(|e| format!("qc_program!: {}: {e}", full.display()))?;
-    let forms = read_all(&src)?;
+    let (mut forms, mut fulls) = (Vec::new(), Vec::new());
+    for path in paths {
+        let full = std::path::Path::new(&root).join(path);
+        let src = std::fs::read(&full).map_err(|e| format!("qc_program!: {}: {e}", full.display()))?;
+        forms.extend(read_all(&src)?);
+        fulls.push(full.display().to_string());
+    }
     let facts = analyze(&forms);
     let mut e = Emit::new(&facts, prims.into_iter().collect::<HashMap<_, _>>());
     let body = e.body(&forms, false)?;
-    let full = full.display().to_string();
-    Ok(assemble(&mut e, body, &full).into())
+    Ok(assemble(&mut e, body, &fulls).into())
 }
 
-fn assemble(e: &mut Emit, init_body: T, path: &str) -> T {
+fn assemble(e: &mut Emit, init_body: T, paths: &[String]) -> T {
     let uses = t()
         .id("use")
         .path(&["crate", "value", "Value"])
@@ -36,8 +39,8 @@ fn assemble(e: &mut Emit, init_body: T, path: &str) -> T {
         .id("use")
         .path(&["crate", "qc", "rt"])
         .p(";");
-    // The source is an input of the expansion: rebuild when it changes.
-    let track = t().id("const").id("_").p(":").p("&").bracket(t().id("u8")).p("=").id("include_bytes").p("!").paren(t().lit(Literal::string(path))).p(";");
+    // The sources are inputs of the expansion: rebuild when one changes.
+    let track = paths.iter().fold(t(), |acc, path| acc.id("const").id("_").p(":").p("&").bracket(t().id("u8")).p("=").id("include_bytes").p("!").paren(t().lit(Literal::string(path))).p(";"));
     let lambdas = e.functions();
     let mut out = uses.add(track).add(konst_struct(e.strings.len(), e.data.len())).add(program_cell());
     out = out.add(init(init_body)).add(dispatch(lambdas)).add(call_native()).add(install(e));
@@ -54,7 +57,7 @@ fn vm_param() -> T {
 
 fn konst_struct(strings: usize, data: usize) -> T {
     let array = |n: usize| t().bracket(t().id("Value").p(";").usize(n));
-    let fields = t().id("s").p(":").add(array(strings)).p(",").id("d").p(":").add(array(data)).p(",").id("meta").p(":").id("Value");
+    let fields = t().id("s").p(":").add(array(strings)).p(",").id("d").p(":").add(array(data)).p(",").id("meta").p(":").id("Value").p(",").id("g").p(":").id("usize");
     t().p("#").bracket(t().id("allow").paren(t().id("dead_code"))).id("pub").id("struct").id("K").brace(fields)
 }
 
@@ -134,9 +137,12 @@ fn install(e: &Emit) -> T {
         .p("=")
         .bracket(t().commas(data))
         .p(";");
-    let leak = call(&["Box", "leak"], [call(&["Box", "new"], [t().id("K").brace(t().commas([ident("s"), ident("d"), ident("meta")]))])]);
+    let leak = call(&["Box", "leak"], [call(&["Box", "new"], [t().id("K").brace(t().commas([ident("s"), ident("d"), ident("meta"), ident("g")]))])]);
     body = body
         .add(crate::tokens::let_("meta", tried(rt("closure_meta", [t().id("call_native")]))))
+        // The program's globals: registry slots from `g`, nil until defined.
+        .add(crate::tokens::let_("g", t().id("vm").p(".").id("registry").p(".").id("len").paren(t())))
+        .add(t().id("vm").p(".").id("registry").p(".").id("resize").paren(t().commas([t().id("g").p("+").usize(e.facts.globals.len()), t().path(&["Value", "NIL"])])).p(";"))
         .add(t().id("let").id("k").p(":").p("&").label("static").id("K").p("=").add(leak).p(";"))
         .add(t().id("vm").p(".").id("registry").p(".").id("extend_from_slice").paren(t().p("&").id("k").p(".").id("s")).p(";"))
         .add(t().id("vm").p(".").id("registry").p(".").id("extend_from_slice").paren(t().p("&").id("k").p(".").id("d")).p(";"))

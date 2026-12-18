@@ -4,6 +4,8 @@
 //!   live in cells and every other binding is a plain Rust local;
 //! - each function (`fn` or `define`d), in source pre-order: the bindings it captures, which make
 //!   its flat closure environment;
+//! - the program's own globals, the names it `define`s: slots of the program, not of the VM's
+//!   global table, so no other code reaches them and a use costs an index;
 //! - the globals that are fixed: defined once at top level and never assigned, so a function is
 //!   called directly and a literal is folded.
 //!
@@ -41,6 +43,8 @@ pub struct Facts {
     pub functions: HashMap<String, (usize, usize)>,
     /// Fixed top-level literals: name → the literal.
     pub literals: HashMap<String, Tree>,
+    /// The program's own globals: name → slot, in first-definition order.
+    pub globals: HashMap<String, usize>,
 }
 
 /// The parameters and body of `(fn params body...)`.
@@ -188,6 +192,8 @@ impl Walk<'_> {
     fn count(&mut self, name: Option<&Tree>) {
         if let Some(Tree::Sym(n)) = name {
             *self.defines.entry(n.clone()).or_default() += 1;
+            let slot = self.facts.globals.len();
+            self.facts.globals.entry(n.clone()).or_insert(slot);
         }
     }
 
