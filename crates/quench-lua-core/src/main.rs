@@ -1,5 +1,7 @@
 //! `quench-lua-core <file.lua> [args...]`: runs a Lua program on the new core and writes its
 //! standard output. An uncaught error prints `lua: <message>` to stderr and exits with 1.
+//! `quench-lua-core --why time <file.lua> [args...]` runs the program and reports its costliest
+//! residual functions on stderr (`why.rs`).
 //! `quench-lua-core --profile-check <file.lua> [args...]` specializes the program without running
 //! it and prints the profile check report (startup, residual size, loop costs).
 
@@ -8,6 +10,7 @@ use std::process::ExitCode;
 
 use quench_core::trace::Phases;
 use quench_lua_core::run::run_chunk;
+use quench_lua_core::why;
 use quench_lua_syntax::parse_chunk;
 use quench_lua_core::run::check_chunk;
 
@@ -26,6 +29,16 @@ fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let (action, rest) = match argv.split_first() {
         Some((flag, rest)) if flag == PROFILE_CHECK => (Action::Check, rest),
+        Some((flag, rest)) if flag == why::WHY_FLAG => match why::parse(rest) {
+            Ok((mode, rest)) => {
+                why::enable(mode);
+                (Action::Run, rest)
+            }
+            Err(message) => {
+                eprintln!("quench-lua-core: {message}");
+                return ExitCode::from(EXIT_USAGE);
+            }
+        },
         _ => (Action::Run, &argv[..]),
     };
     let Some((path, args)) = rest.split_first() else {
