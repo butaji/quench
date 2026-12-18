@@ -16,10 +16,25 @@ impl Heap {
         {
             return;
         }
-        self.released_at = Some(now);
         let keep = self.taken.max(self.taken_before);
         self.taken_before = self.taken;
         self.taken = 0;
+        // SAFETY: caller owns `self`.
+        unsafe { self.release_empty_keeping(now, keep) };
+    }
+
+    /// Returns every empty pool page to the kernel immediately, bypassing `PURGE_DELAY` and
+    /// resetting the burst watermarks so phase spikes return pages straight after dropping.
+    pub(super) unsafe fn release_all_empty(&mut self, now: Instant) {
+        self.taken = 0;
+        self.taken_before = 0;
+        // SAFETY: caller owns `self`.
+        unsafe { self.release_empty_keeping(now, 0) };
+        self.released_at = None;
+    }
+
+    unsafe fn release_empty_keeping(&mut self, now: Instant, keep: usize) {
+        self.released_at = Some(now);
         unsafe { self.collect_remote() };
         let first_returned = self.decommitted_len;
         self.unlink_surplus_empty(keep);

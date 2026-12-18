@@ -364,6 +364,7 @@ impl Engine {
         )?;
         let facts = plan.facts();
         finish_wasm_module(&bindings, lazy, constants, slots, facts, signature_pool)
+            .inspect(|_| quench_alloc::release_all_empty_pages())
     }
 }
 

@@ -62,7 +62,7 @@ mod remote;
 mod thread_heap;
 use filing::PageState;
 use region::*;
-pub use region::{owns, release_empty_pages};
+pub use region::{owns, release_all_empty_pages, release_empty_pages};
 use remote::{free_remote, is_quiescent};
 use thread_heap::*;
 

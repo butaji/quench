@@ -12,12 +12,28 @@ pub(super) struct Unit {
 /// variant's four words, less the length byte.
 pub const INLINE_SUBJECT_BYTES: usize = 4 * size_of::<usize>() - 1;
 
+/// Shared ASCII storage for [`SubjectText::Ascii`]: a direct string (`Rc<str>`) or an indirect
+/// leaf box (`Rc<Box<str>>`) whose heap payload drops as soon as strong references hit zero.
+pub(super) enum AsciiStorage {
+    Str(std::rc::Rc<str>),
+    Leaf(std::rc::Rc<Box<str>>),
+}
+
+impl AsciiStorage {
+    fn as_bytes(&self) -> &[u8] {
+        match self {
+            Self::Str(text) => text.as_bytes(),
+            Self::Leaf(text) => text.as_bytes(),
+        }
+    }
+}
+
 /// The text a subject matches: a string's own one-byte ASCII storage, a short ASCII copy,
 /// Latin-1 storage, or its UTF-16 units.
 pub(super) enum SubjectText {
     /// The bytes `range` of shared ASCII storage: a whole string, or a slice of one.
     Ascii {
-        text: std::rc::Rc<str>,
+        text: AsciiStorage,
         range: std::ops::Range<usize>,
     },
     Inline {
@@ -89,7 +105,22 @@ impl Subject {
     pub fn from_ascii(text: std::rc::Rc<str>, range: std::ops::Range<usize>) -> Self {
         debug_assert!(text.is_ascii() && range.end <= text.len());
         Self {
-            text: SubjectText::Ascii { text, range },
+            text: SubjectText::Ascii {
+                text: AsciiStorage::Str(text),
+                range,
+            },
+            decoded: Default::default(),
+        }
+    }
+
+    /// A subject over the bytes `range` of a shared ASCII leaf, matched in place without a copy.
+    pub fn from_ascii_leaf(text: std::rc::Rc<Box<str>>, range: std::ops::Range<usize>) -> Self {
+        debug_assert!(text.is_ascii() && range.end <= text.len());
+        Self {
+            text: SubjectText::Ascii {
+                text: AsciiStorage::Leaf(text),
+                range,
+            },
             decoded: Default::default(),
         }
     }
@@ -172,8 +203,28 @@ impl Subject {
         text: &std::rc::Rc<str>,
         range: &std::ops::Range<usize>,
     ) -> bool {
-        matches!(&self.text, SubjectText::Ascii { text: own, range: own_range }
-            if std::rc::Rc::ptr_eq(own, text) && own_range == range)
+        matches!(
+            &self.text,
+            SubjectText::Ascii {
+                text: AsciiStorage::Str(own),
+                range: own_range,
+            } if std::rc::Rc::ptr_eq(own, text) && own_range == range
+        )
+    }
+
+    /// Whether this subject is the bytes `range` of the same ASCII leaf as `text`.
+    pub fn is_ascii_leaf_of(
+        &self,
+        text: &std::rc::Rc<Box<str>>,
+        range: &std::ops::Range<usize>,
+    ) -> bool {
+        matches!(
+            &self.text,
+            SubjectText::Ascii {
+                text: AsciiStorage::Leaf(own),
+                range: own_range,
+            } if std::rc::Rc::ptr_eq(own, text) && own_range == range
+        )
     }
 }
 

@@ -110,7 +110,7 @@ impl JsString {
         // string the same way, by a cons string.
         if matches!(
             self.existing_flat(),
-            Some(FlatUnits::AsciiSlice(_) | FlatUnits::WideSlice(_))
+            Some(FlatUnits::AsciiLeaf(_) | FlatUnits::AsciiSlice(_) | FlatUnits::WideSlice(_))
         ) && self.len() > APPEND_BUFFER_MIN_UNITS
         {
             return rope_of(self, text);

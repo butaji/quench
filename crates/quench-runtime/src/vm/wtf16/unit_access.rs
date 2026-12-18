@@ -97,6 +97,7 @@ impl JsString {
         Some(match flat {
             FlatUnits::Short(_) => 0,
             FlatUnits::Ascii(text) => text.len(),
+            FlatUnits::AsciiLeaf(text) => text.len(),
             // The storage belongs to the string sliced; the slice owns its record.
             FlatUnits::AsciiSlice(_) => std::mem::size_of::<AsciiSlice>(),
             FlatUnits::AsciiPrefix(buffer, length) => buffer.charge(*length),
@@ -126,6 +127,7 @@ impl JsString {
             FlatUnits::Parts(_) => parts::not_written_out(),
             FlatUnits::Short(_)
             | FlatUnits::Ascii(_)
+            | FlatUnits::AsciiLeaf(_)
             | FlatUnits::AsciiSlice(_)
             | FlatUnits::AsciiPrefix(..) => {
                 unreachable!("ASCII storage is counted by `ascii_capacity`")
