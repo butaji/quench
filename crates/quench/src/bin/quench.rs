@@ -116,7 +116,7 @@ mod crypto_capabilities {
 #[cfg(all(
     target_os = "linux",
     target_env = "gnu",
-    not(target_feature = "crt-static")
+    not(quench_static_process)
 ))]
 mod math_library {
     use std::ffi::{CStr, c_void};

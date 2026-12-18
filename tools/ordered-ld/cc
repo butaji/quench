@@ -12,9 +12,33 @@
 # from the code order: a pre-link maps the input sections and keeps the relocations, and the
 # projector (crates/layout_projection.rs) ranks each constant section by the hot functions that
 # reach it. The final link applies that script with the resolved function order.
+#
+# `-Wl,--quench-static-process` (from crates/cli_layout.rs) links the C runtime statically into
+# a non-PIE executable from the same objects a dynamic link takes: the loader never runs, no shared
+# library is mapped, and the trained order lays the C library's functions out with the rest. The
+# shared-only inputs rustc names for the dynamic C runtime are dropped (`static_drops`).
 set -euo pipefail
-args=() data_order=0 order="" output="" previous="" has_fuse_ld=0
+static_process=0
 for argument in "$@"; do
+    [ "$argument" = -Wl,--quench-static-process ] && static_process=1
+done
+# Inputs only a dynamic executable takes: PIE, lazy binding, the exported Node-API list (addons
+# bind through the CLI's own loader, `napi/addon_loader`) and the switch back to shared libraries.
+static_drops() {
+    case $1 in
+        -pie|-Wl,-Bdynamic|-Wl,-z,lazy|-Wl,--dynamic-list=*|-Wl,--quench-static-process) return 0 ;;
+    esac
+    return 1
+}
+args=() data_order=0 order="" output="" previous="" has_fuse_ld=0
+[ "$static_process" -eq 1 ] && args+=(-static)
+for argument in "$@"; do
+    if [ "$static_process" -eq 1 ] && static_drops "$argument"; then
+        previous=$argument
+        continue
+    fi
+    # The shared unwinder's static archive.
+    [ "$static_process" -eq 1 ] && [ "$argument" = -lgcc_s ] && argument=-lgcc_eh
     case $argument in
         -Wl,--symbol-ordering-file=*) order=${argument#-Wl,--symbol-ordering-file=} ;;
         -Wl,--quench-data-order) data_order=1 ;;

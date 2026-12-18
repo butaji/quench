@@ -12,9 +12,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The trained symbol orders, one per C runtime linkage, whose builds name symbols differently.
+/// The trained symbol order. Symbols are named without crate hashes, so one order serves both
+/// C runtime linkages: a static link only adds the C library's own functions.
 const X86_64_LINUX_ORDER: &str = "x86_64-linux.order";
-const X86_64_LINUX_STATIC_ORDER: &str = "x86_64-linux-static.order";
 
 /// The C runtime's frame registration hooks. A static C runtime's start code (`crtbeginT.o`)
 /// registers `.eh_frame` with the unwinder when these weak references resolve, which makes the
@@ -63,22 +63,14 @@ pub fn link_binaries<const BINS: bool>(order_dir: Option<&str>) -> LinkLayout {
     }
     let static_runtime = static_runtime();
     if static_runtime {
-        layout.flags.extend(
-            FRAME_REGISTRATION_HOOKS
-                .iter()
-                .map(|hook| format!("-Wl,--defsym={hook}=0")),
-        );
+        layout.flags.extend(static_start_flags());
     } else {
         layout.flags.push("-no-pie".into());
     }
     let x86_64 = env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64");
     if let Some(directory) = order_dir.filter(|_| x86_64) {
-        let order = if static_runtime {
-            X86_64_LINUX_STATIC_ORDER
-        } else {
-            X86_64_LINUX_ORDER
-        };
-        layout.order = order_functions(&mut layout.flags, &format!("{directory}/{order}"));
+        layout.order =
+            order_functions(&mut layout.flags, &format!("{directory}/{X86_64_LINUX_ORDER}"));
     }
     if BINS {
         for argument in layout.arguments() {
@@ -86,6 +78,14 @@ pub fn link_binaries<const BINS: bool>(order_dir: Option<&str>) -> LinkLayout {
         }
     }
     layout
+}
+
+/// The start flags of a statically linked C runtime: its frame registration hooks resolve to
+/// null (`FRAME_REGISTRATION_HOOKS`).
+pub fn static_start_flags() -> impl Iterator<Item = String> {
+    FRAME_REGISTRATION_HOOKS
+        .iter()
+        .map(|hook| format!("-Wl,--defsym={hook}=0"))
 }
 
 fn order_functions(flags: &mut Vec<String>, name: &str) -> Option<PathBuf> {

@@ -15,6 +15,9 @@ use super::*;
 use crate::api::DescriptorFields;
 use quench_edge::ShapeId;
 
+#[path = "startup_intrinsics_snapshot.rs"]
+mod snapshot;
+
 /// A slot's snapshot value: a deleted slot reads as `undefined`.
 fn snapshot_value(slot: Value) -> Value {
     if slot.is_deleted() { Value::UNDEFINED } else { slot }
@@ -46,9 +49,10 @@ struct SealedHolder {
     shape: ShapeId,
     values: Box<[Value]>,
     /// The sealed shape's symbol keys and accessor functions (`Vm::shape_roots`): fixed once
-    /// sealed, so derived then rather than walked at every collection, and per holder, so
-    /// resealing one holder derives only its own.
-    roots: Box<[Value]>,
+    /// sealed, so derived at the first collection that traces them rather than at every one (or
+    /// at sealing, which a run without a collection never needs), and per holder, so resealing
+    /// one holder derives only its own.
+    roots: std::cell::OnceCell<Box<[Value]>>,
 }
 
 /// A property holding its original during the outermost `enter_startup_intrinsics`, with the
@@ -129,9 +133,10 @@ impl Vm {
             .holders
             .iter()
             .flat_map(|sealed| {
+                let roots = sealed.roots.get_or_init(|| self.shape_roots(sealed.shape));
                 std::iter::once(sealed.holder)
                     .chain(sealed.values.iter().copied())
-                    .chain(sealed.roots.iter().copied())
+                    .chain(roots.iter().copied())
             })
             .chain(
                 intrinsics
@@ -233,7 +238,7 @@ impl Vm {
             holder,
             shape,
             values: self.intrinsic_values(object, count).into_boxed_slice(),
-            roots: self.shape_roots(shape),
+            roots: std::cell::OnceCell::new(),
         })
     }
 
@@ -245,12 +250,32 @@ impl Vm {
         })
     }
 
-    /// Sealed holder `index`'s recorded properties: key and original state.
-    fn sealed_properties(&self, index: usize) -> Vec<(PropertyKey, SlotProperty)> {
+    /// The slots of sealed holder `index` that may differ from their sealed state: those whose
+    /// value changed while the holder kept its sealed shape (a shape fixes every key, slot and
+    /// attribute), or every slot once the shape changed.
+    fn differing_slots(&self, index: usize) -> Vec<bool> {
+        let sealed = &self.startup_intrinsics.holders[index];
+        let Some(object) = self
+            .object_data(sealed.holder)
+            .filter(|object| object.shape() == sealed.shape)
+        else {
+            return vec![true; sealed.values.len()];
+        };
+        (0..sealed.values.len())
+            .map(self.heap.property_reader(object))
+            .zip(sealed.values.iter())
+            .map(|(slot, &value)| slot.unwrap_or(Value::UNDEFINED) != value)
+            .collect()
+    }
+
+    /// Sealed holder `index`'s recorded properties at the slots `differing` names: key and
+    /// original state.
+    fn sealed_properties(&self, index: usize, differing: &[bool]) -> Vec<(PropertyKey, SlotProperty)> {
         let sealed = &self.startup_intrinsics.holders[index];
         super::shape_lookup::active_shape_attributes(&self.shapes, sealed.shape)
             .into_iter()
             .enumerate()
+            .filter(|(slot, _)| differing.get(*slot).copied().unwrap_or(true))
             .filter_map(|(slot, entry)| {
                 let (key, attributes) = entry?;
                 let raw = sealed.values.get(slot).copied();
@@ -282,7 +307,8 @@ impl Vm {
                 continue;
             }
             let holder = self.startup_intrinsics.holders[index].holder;
-            for (key, original) in self.sealed_properties(index) {
+            let differing = self.differing_slots(index);
+            for (key, original) in self.sealed_properties(index, &differing) {
                 let current = self.slot_property(holder, key);
                 if current == Some(original) {
                     continue;
@@ -340,7 +366,7 @@ impl Vm {
             let roots = if shape == previous.shape {
                 previous.roots.clone()
             } else {
-                self.shape_roots(shape)
+                std::cell::OnceCell::new()
             };
             let sealed = SealedHolder {
                 holder,
@@ -429,61 +455,5 @@ impl Vm {
             }
             PropertyKey::Symbol(symbol) => symbol,
         }
-    }
-}
-
-impl StartupIntrinsics {
-    /// The sealed holders for a snapshot (`crate::snapshot`); a snapshot is taken outside every
-    /// `enter_startup_intrinsics`, so nothing is swapped.
-    pub(super) fn write_snapshot(
-        &self,
-        writer: &mut crate::snapshot::Writer,
-    ) -> crate::snapshot::SnapshotResult<()> {
-        let Self {
-            holders,
-            depth,
-            swapped,
-            regexp,
-            roots_old: _,
-        } = self;
-        if *depth != 0 || !swapped.is_empty() || regexp.is_some() {
-            return Err(crate::snapshot::SnapshotError::unsupported(
-                "a startup intrinsics scope",
-            ));
-        }
-        writer.len(holders.len());
-        for SealedHolder {
-            holder,
-            shape,
-            values,
-            roots,
-        } in holders
-        {
-            writer.value(*holder);
-            writer.u32(shape.raw());
-            writer.values(values);
-            writer.values(roots);
-        }
-        Ok(())
-    }
-
-    pub(super) fn read_snapshot(
-        reader: &mut crate::snapshot::Reader<'_>,
-    ) -> crate::snapshot::SnapshotResult<Self> {
-        let holders = crate::snapshot::read_list(reader, |reader| {
-            Ok(SealedHolder {
-                holder: reader.value()?,
-                shape: ShapeId::from_raw(reader.u32()?),
-                values: reader.values()?.into(),
-                roots: reader.values()?.into(),
-            })
-        })?;
-        Ok(Self {
-            holders,
-            depth: 0,
-            swapped: Vec::new(),
-            regexp: None,
-            roots_old: false,
-        })
     }
 }

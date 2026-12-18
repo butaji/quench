@@ -17,8 +17,6 @@ pub(in crate::host::shared_vm) fn initialize(context: &mut Context<'_>) -> Resul
     #[cfg(quench_openssl_provider)]
     initialize_crypto_global(context)?;
     install_console_global(context, global)?;
-    // Capture once, after the last intrinsic definition and before any preload or entry.
-    context.seal_startup_intrinsics();
     // Node exposes these web and timer globals as enumerable own properties.
     // The host bindings and several bootstrap polyfills use non-enumerable
     // descriptors by default, so normalize their public descriptors before
@@ -26,6 +24,10 @@ pub(in crate::host::shared_vm) fn initialize(context: &mut Context<'_>) -> Resul
     // default; retain the standard getter shape even when the engine lacks it.
     // Before the snapshot point: it reads nothing of the process.
     context.scoped(install_global_descriptors)?;
+    // Capture once, after the last intrinsic definition (the descriptors above included) and
+    // before any preload or entry: a holder sealed in its final startup state compares equal at
+    // every later `enter_startup_intrinsics`, so entering swaps nothing until a script changes it.
+    context.seal_startup_intrinsics();
     finish_or_build_snapshot(context)
 }
 
