@@ -11,7 +11,7 @@ pub struct Asm {
 
 impl Asm {
     pub fn new(name: &str, regs: u8) -> Asm {
-        Asm { p: Proto { name: name.into(), regs, ..Proto::default() } }
+        Asm { p: Proto { name: name.into(), source: name.into(), regs, ..Proto::default() } }
     }
     pub fn params(mut self, n: u8, vararg: bool) -> Asm {
         self.p.params = n;

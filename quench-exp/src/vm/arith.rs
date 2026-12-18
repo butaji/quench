@@ -1,6 +1,7 @@
 //! Lua 5.4 number semantics: integer and float arithmetic, string coercion, exact mixed
 //! comparisons, and the metamethod fallbacks of arithmetic, comparison and concatenation.
 
+use crate::proto::slot;
 use super::{Name, Vm};
 use crate::heap::func::BigInt;
 use crate::heap::str::Str;
@@ -139,7 +140,7 @@ pub fn int_arith(op: Arith, a: i64, b: i64) -> Result<i64, &'static str> {
         Add => a.wrapping_add(b),
         Sub => a.wrapping_sub(b),
         Mul => a.wrapping_mul(b),
-        Mod if b == 0 => return Err("attempt to perform 'n%%0'"),
+        Mod if b == 0 => return Err("attempt to perform 'n%0'"),
         Mod => {
             let r = a.wrapping_rem(b);
             if r != 0 && (r ^ b) < 0 { r + b } else { r }
@@ -208,12 +209,18 @@ impl Vm {
     }
 
     fn arith_error(&mut self, op: Arith, a: Value, b: Value) -> Value {
-        let bad = if to_number(a).is_some() { b } else { a };
+        if !op.bitwise() && (a.is(TAG_STR) || b.is(TAG_STR)) {
+            // The string library's arithmetic metamethods raise this for a string that is not a number.
+            let event = Str::bytes(self.name(op.event()));
+            let verb = String::from_utf8_lossy(event.strip_prefix(b"__").unwrap_or(event));
+            return self.error_at(&format!("attempt to {verb} a '{}' with a '{}'", self.type_of(a), self.type_of(b)));
+        }
+        let (bad, operand) = if to_number(a).is_some() { (b, slot::SECOND) } else { (a, slot::OBJECT) };
         if op.bitwise() && to_number(a).is_some() && to_number(b).is_some() {
             return self.error_at("number has no integer representation");
         }
         let what = if op.bitwise() { "perform bitwise operation on" } else { "perform arithmetic on" };
-        self.error_at(&format!("attempt to {what} a {} value", self.type_of(bad)))
+        self.error_at(&format!("attempt to {what} a {} value{}", self.type_of(bad), self.varinfo(operand)))
     }
 }
 

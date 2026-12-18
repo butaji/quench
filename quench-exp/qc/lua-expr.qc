@@ -2,7 +2,11 @@
 ; after reading every operand unless r is the top temporary; `(lc-test e jump-if)` compiles e as a
 ; condition: the jumps it returns are taken when e's truthiness is jump-if.
 
-(define (lc-expr e r) ((get LC-EXPR (get e 1)) e r))
+(define (lc-expr e r)
+  (let ((outer lc-line))
+    (lc-set-line e)
+    ((get LC-EXPR (get e 1)) e r)
+    (lc-set-line-value outer)))
 
 ; e's register: a local's own, or a fresh temporary holding its value.
 (define (lc-operand e)
@@ -45,10 +49,11 @@
 ; ---- indexing: a string key is a field (GetField at a site), a small integer an immediate ----
 
 (define (lc-index e r)
-  (let ((m (lc-mark)) (obj (lc-operand (get e 3))) (key (lc-folded (get e 4))))
-    (cond ((= (get key 1) "str") (emit lc-p "GetField" r obj (lc-value-const key) (lc-site)))
-          ((lc-imm? key) (emit lc-p "GetIndexI" r obj (get key 3) 0))
-          (else (emit lc-p "GetIndex" r obj (lc-operand key) 0)))
+  (let ((m (lc-mark)) (obj (lc-operand (get e 3))) (key (lc-folded (get e 4))) (pc nil))
+    (set! pc (cond ((= (get key 1) "str") (emit lc-p "GetField" r obj (lc-value-const key) (lc-site)))
+                   ((lc-imm? key) (emit lc-p "GetIndexI" r obj (get key 3) 0))
+                   (else (emit lc-p "GetIndex" r obj (lc-operand key) 0))))
+    (lc-note pc LC-SLOT-OBJECT (lc-info (get e 3)))
     (lc-restore m)))
 
 ; ---- arithmetic: folded when constant, else one op, with an immediate or constant operand when
@@ -62,24 +67,29 @@
           (lc-arith-op op l rr r)
           (lc-restore m)))))
 
+; Notes the operands x (in the instruction's first register) and y (its second) of the instruction at pc.
+(define (lc-operands-note pc x y)
+  (lc-note pc LC-SLOT-OBJECT (lc-info x))
+  (lc-note pc LC-SLOT-SECOND (lc-info y)))
+
 (define (lc-arith-op op l rr r)
-  (cond ((and (= op "+") (lc-imm? rr)) (emit lc-p "AddI" r (lc-operand l) (get rr 3) 0))
-        ((and (= op "+") (lc-imm? l)) (emit lc-p "AddI" r (lc-operand rr) (get l 3) 0))
+  (cond ((and (= op "+") (lc-imm? rr)) (lc-operands-note (emit lc-p "AddI" r (lc-operand l) (get rr 3) 0) l nil))
+        ((and (= op "+") (lc-imm? l)) (lc-operands-note (emit lc-p "AddI" r (lc-operand rr) (get l 3) 0) rr nil))
         ((and (= op "-") (lc-imm? rr) (> (get rr 3) LC-IMM-MIN))
-         (emit lc-p "AddI" r (lc-operand l) (- (get rr 3)) 0))
+         (lc-operands-note (emit lc-p "AddI" r (lc-operand l) (- (get rr 3)) 0) l nil))
         ((and (get LC-WITH-K op) (lc-number? rr))
-         (emit lc-p (get LC-WITH-K op) r (lc-operand l) (lc-value-const rr) 0))
+         (lc-operands-note (emit lc-p (get LC-WITH-K op) r (lc-operand l) (lc-value-const rr) 0) l nil))
         ((and (or (= op "+") (= op "*")) (lc-number? l))
-         (emit lc-p (get LC-WITH-K op) r (lc-operand rr) (lc-value-const l) 0))
+         (lc-operands-note (emit lc-p (get LC-WITH-K op) r (lc-operand rr) (lc-value-const l) 0) rr nil))
         (else (let ((a (lc-operand l)) (b (lc-operand rr)))
-                (emit lc-p (get LC-BINARY op) r a b 0)))))
+                (lc-operands-note (emit lc-p (get LC-BINARY op) r a b 0) l rr)))))
 
 (define (lc-unary e r)
   (let ((f (lc-folded e)))
     (if (lc-number? f)
         (lc-expr f r)
         (let ((m (lc-mark)))
-          (emit lc-p (get LC-UNARY (get e 1)) r (lc-operand (get e 3)) 0 0)
+          (lc-operands-note (emit lc-p (get LC-UNARY (get e 1)) r (lc-operand (get e 3)) 0 0) (get e 3) nil)
           (lc-restore m)))))
 
 ; ---- constant folding, as lcode.c's constfolding: numbers only, no division by zero, no NaN
@@ -184,7 +194,7 @@
   (let ((method (= (get e 1) "method")) (args nil) (nfixed 1))
     (if method
         (let ((obj (lc-operand (get e 3))))
-          (emit lc-p "SelfOp" base obj (lc-const (get e 4)) (lc-site))
+          (lc-note (emit lc-p "SelfOp" base obj (lc-const (get e 4)) (lc-site)) LC-SLOT-OBJECT (lc-info (get e 3)))
           (lc-restore (+ base 1))
           (lc-temp)
           (set! args (get e 5))
@@ -193,9 +203,9 @@
             (set! args (get e 4))))
     (let ((open (lc-explist args LC-OPEN))
           (b (if open 0 (+ (lc-count args) nfixed))))
-      (if (= nres LC-TAIL)
-          (emit lc-p "TailCall" base b 0 0)
-          (emit lc-p "Call" base b (+ nres 1) 0)))
+      (lc-note (if (= nres LC-TAIL) (emit lc-p "TailCall" base b 0 0) (emit lc-p "Call" base b (+ nres 1) 0))
+               LC-SLOT-CALLEE
+               (if method (list "method" (get e 4)) (lc-info (get e 3)))))
     (lc-set-top (+ base (lc-max0 nres)))))
 
 (define (lc-vararg-at e base nres)

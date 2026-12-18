@@ -34,11 +34,17 @@ impl Vm {
         Err(())
     }
 
+    /// Lua's `luaG_forerror`: loop control value `v` (`what`) is not a number.
+    fn for_type_error(&mut self, what: &str, v: Value) -> Result<bool, ()> {
+        self.err = self.error_at(&format!("bad 'for' {what} (number expected, got {})", self.type_of(v)));
+        Err(())
+    }
+
     /// Prepares the loop at R[a]; Ok(whether it runs).
     #[cold]
     fn for_prep(&mut self, base: *mut Value, a: usize) -> Result<bool, ()> {
         let (init, limit, step) = (number(reg(base, a)), number(reg(base, a + 1)), number(reg(base, a + 2)));
-        let Some(limit) = limit else { return self.for_error("limit must be a number") };
+        let Some(limit) = limit else { return self.for_type_error("limit", reg(base, a + 1)) };
         match (init, step) {
             (Some(N::I(i)), Some(N::I(s))) => self.int_prep(base, a, i, limit, s),
             (Some(i), Some(s)) => {
@@ -51,8 +57,8 @@ impl Vm {
                 }
                 Ok(if s > 0.0 { i <= l } else { i >= l })
             }
-            (None, _) => self.for_error("initial value must be a number"),
-            (_, None) => self.for_error("step must be a number"),
+            (None, _) => self.for_type_error("initial value", reg(base, a)),
+            (_, None) => self.for_type_error("step", reg(base, a + 2)),
         }
     }
 

@@ -23,7 +23,7 @@ const NAN_LITERAL: &str = "(0/0)";
 const FIRST_ARG: usize = 1;
 
 pub fn format(vm: &mut Vm, a: Args) -> LibResult<usize> {
-    let fmt = check_bytes(vm, a, 0, "format")?;
+    let fmt = check_bytes(vm, a, 0, "string.format")?;
     let mut out = Vec::with_capacity(fmt.len());
     let (mut i, mut arg) = (0, FIRST_ARG);
     while i < fmt.len() {
@@ -48,15 +48,15 @@ pub fn format(vm: &mut Vm, a: Args) -> LibResult<usize> {
 /// One conversion, from argument `arg` of the call.
 fn conversion(vm: &mut Vm, a: Args, arg: usize, dir: &Directive, out: &mut Vec<u8>) -> LibResult<()> {
     if arg >= a.n {
-        return Err(arg_error(vm, arg, "format", "no value"));
+        return Err(arg_error(vm, arg, "string.format", "no value"));
     }
     match dir.kind {
         Kind::Char => {
-            let c = int_arg(vm, a, arg, "format")?;
+            let c = int_arg(vm, a, arg, "string.format")?;
             out.extend(pad_text(&[c as u8], &dir.spec));
         }
         Kind::Int(_) => {
-            let i = int_arg(vm, a, arg, "format")?;
+            let i = int_arg(vm, a, arg, "string.format")?;
             out.extend(number_text(vm, Num::Int(i), dir)?);
         }
         Kind::Float(_) => {
@@ -70,7 +70,7 @@ fn conversion(vm: &mut Vm, a: Args, arg: usize, dir: &Directive, out: &mut Vec<u
                 out.extend(text);
             } else if dir.spec.width > 0 || dir.spec.precision.is_some() {
                 if text.contains(&0) {
-                    return Err(arg_error(vm, arg, "format", "string contains zeros"));
+                    return Err(arg_error(vm, arg, "string.format", "string contains zeros"));
                 }
                 out.extend(pad_text(&text, &dir.spec));
             } else {
@@ -87,7 +87,7 @@ fn check_number(vm: &mut Vm, a: Args, i: usize) -> LibResult<Num> {
     match Vm::to_number(vm.arg(a, i)) {
         Some(N::I(n)) => Ok(Num::Int(n)),
         Some(N::F(x)) => Ok(Num::Float(x)),
-        None => Err(type_error(vm, a, i, "format", "number")),
+        None => Err(type_error(vm, a, i, "string.format", "number")),
     }
 }
 
@@ -134,7 +134,7 @@ fn quoted(vm: &mut Vm, a: Args, arg: usize, out: &mut Vec<u8>) -> LibResult<()> 
         Some(N::I(i)) => out.extend_from_slice(i.to_string().as_bytes()),
         Some(N::F(f)) => out.extend_from_slice(&quote_float(f)),
         None if v.is_nil() || v == Value::TRUE || v == Value::FALSE => vm.raw_tostring(v, out),
-        None => return Err(arg_error(vm, arg, "format", "value has no literal form")),
+        None => return Err(arg_error(vm, arg, "string.format", "value has no literal form")),
     }
     Ok(())
 }

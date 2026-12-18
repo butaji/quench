@@ -104,9 +104,15 @@ pub fn lib_error(vm: &mut Vm, msg: &str) -> Value {
     vm.error_msg(&text)
 }
 
-/// "bad argument #i to 'f' (msg)" for the 0-based argument `i`, with the caller's position.
+/// "bad argument #i to 'f' (msg)" for the 0-based argument `i`, with the caller's position. `f` is
+/// the function's qualified name, which its call site's name replaces; a method call does not count
+/// `self`, as `luaL_argerror` has it.
 pub fn arg_error(vm: &mut Vm, i: usize, f: &str, msg: &str) -> Value {
-    lib_error(vm, &format!("bad argument #{} to '{}' ({})", i + 1, f, msg))
+    let (name, method) = vm.native_name(f);
+    match i + 1 - usize::from(method) {
+        0 => lib_error(vm, &format!("calling '{name}' on bad self ({msg})")),
+        n => lib_error(vm, &format!("bad argument #{n} to '{name}' ({msg})")),
+    }
 }
 
 #[cfg(test)]
@@ -154,6 +160,6 @@ mod tests {
         let insert = vm.get(tbl, key);
         let r = call_global(&mut vm, "pcall", &[insert, Value::NIL, Value::int(1)]).unwrap();
         assert_eq!(r[0], Value::FALSE);
-        assert_eq!(text(&mut vm, r[1]), "bad argument #1 to 'insert' (table expected, got nil)");
+        assert_eq!(text(&mut vm, r[1]), "bad argument #1 to 'table.insert' (table expected, got nil)");
     }
 }

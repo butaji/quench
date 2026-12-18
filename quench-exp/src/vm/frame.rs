@@ -14,6 +14,7 @@ use super::fun::Fun;
 use super::run::{Status, execute};
 use super::{Args, MAX_NESTED, Name, Vm};
 use crate::heap::func::{Func, UpVal};
+use crate::proto::slot;
 use crate::value::{TAG_FUNC, Value};
 
 /// Results wanted: all of them (`Call` c = 0).
@@ -126,7 +127,7 @@ impl Vm {
             let f = *func;
             let h = self.metamethod(f, Name::Call);
             if !h.is(TAG_FUNC) {
-                self.err = self.error_at(&format!("attempt to call a {} value", self.type_of(f)));
+                self.err = self.error_at(&format!("attempt to call a {} value{}", self.type_of(f), self.varinfo(slot::CALLEE)));
                 return Err(());
             }
             std::ptr::copy(func, func.add(1), nargs + 1);
@@ -156,12 +157,13 @@ impl Vm {
         }
     }
 
-    /// The end of the running frame's registers (the stack's start at the base level).
+    /// The end of the running frame's registers (the stack's start at the base level; a Rust
+    /// frame's base).
     pub(crate) fn frame_top(&self) -> *mut Value {
         // SAFETY: frames above the base level are Lua frames.
         unsafe {
             let base = (*self.ci).base;
-            if self.ci == self.cis { base } else { base.add(fun(base).regs) }
+            if self.ci == self.cis || (*self.ci).pc.is_null() { base } else { base.add(fun(base).regs) }
         }
     }
 
@@ -203,6 +205,23 @@ impl Vm {
             self.ci = ci;
         }
         r.map_err(|()| self.err)
+    }
+
+    /// Pushes a frame without a function, for Rust calling Lua or a native (`Vm::call`): its callee
+    /// reads as called from Rust, so its errors get no position and it has no call site (`position`,
+    /// `native_name`). Metamethods and Lua calls push none: their caller is the Lua code running.
+    pub(crate) fn enter_rust_frame(&mut self) -> Result<(), Value> {
+        // SAFETY: the running frame is live; the new one is checked against the frame reservation.
+        unsafe {
+            let ci = self.ci.add(1);
+            if ci >= self.ci_end {
+                return Err(self.error_at("stack overflow"));
+            }
+            let base = self.frame_top();
+            ci.write(Ci { base, pc: std::ptr::null(), ret: base, want: MULTI, nvar: 0 });
+            self.ci = ci;
+        }
+        Ok(())
     }
 
     fn call_slot_in(&mut self, func: *mut Value, nargs: &mut usize) -> Result<usize, ()> {

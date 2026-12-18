@@ -41,8 +41,11 @@ impl Vm {
             *func = f;
             std::ptr::copy_nonoverlapping(args.as_ptr(), func.add(1), args.len());
             self.note_written(func.add(args.len() + 1));
-            let n = self.call_slot(func, args.len())?;
-            Ok(std::slice::from_raw_parts(func, n).to_vec())
+            let caller = self.ci;
+            self.enter_rust_frame()?;
+            let n = self.call_slot(func, args.len());
+            self.ci = caller;
+            Ok(std::slice::from_raw_parts(func, n?).to_vec())
         }
     }
 
@@ -291,13 +294,16 @@ impl Vm {
     pub fn write(&mut self, b: &[u8]) {
         self.write_out(b);
     }
+    /// Whether the running native was called from Rust (`call_slot`) rather than by Lua code.
+    pub(crate) fn native_from_rust(&self) -> bool {
+        self.callee >= self.frame_top()
+    }
     /// For a running native, the position prefix ("name:line: ") of the Lua function `level`
     /// levels up (`luaL_where`): level 1 is the native's caller. Natives push no frame, so that is
     /// the running frame. Level 0 (the native itself) has no position.
     pub fn where_at(&self, level: usize) -> String {
         // A native called by Rust (a `pcall`'d one) has a native at level 1: no position.
-        let from_rust = self.callee >= self.frame_top();
-        match level.checked_sub(1 + usize::from(from_rust)) {
+        match level.checked_sub(1 + usize::from(self.native_from_rust())) {
             Some(l) => self.position(l),
             None => String::new(),
         }

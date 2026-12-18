@@ -1,6 +1,7 @@
 //! Table access: the cached string-key ops (fields, globals, methods), integer-key access through
 //! the array part, constructors and `#`.
 
+use crate::proto::slot;
 use crate::vm::prim;
 use super::{handler, next, reg, set, step};
 use crate::heap::str::Str;
@@ -137,7 +138,7 @@ impl Vm {
                 // SAFETY: as above.
                 Value::int(unsafe { (*v.as_ptr::<Table>()).len() } as i64)
             } else {
-                self.err = self.error_at(&format!("attempt to get length of a {} value", self.type_of(v)));
+                self.err = self.error_at(&format!("attempt to get length of a {} value{}", self.type_of(v), self.varinfo(slot::OBJECT)));
                 return Err(());
             }
         };
