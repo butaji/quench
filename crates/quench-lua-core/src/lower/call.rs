@@ -103,40 +103,53 @@ impl Lowerer<'_> {
         Ok(self.runtime_list(&[closure]))
     }
 
-    /// A table constructor: fields are stored in source order into a fresh table.
+    /// A table constructor: fields are stored in source order into a fresh table, which is sized
+    /// up front for its counted fields (`lua-new-table-sized`): the positional items (less a
+    /// multi-value tail, whose length is dynamic) and the others.
     pub(crate) fn table(&mut self, fields: &[TableField]) -> Lowered<T> {
         let t = self.fresh("tbl");
+        let positional_total = fields.iter().filter(|f| matches!(f, TableField::Positional(_))).count();
+        let tail_multi = matches!(fields.last(), Some(TableField::Positional(e)) if e.is_multival());
+        let na = positional_total - usize::from(tail_multi);
+        let nh = fields.len() - positional_total;
+        let sizes = [self.int(na as i64), self.int(nh as i64)];
         let mut sets = Vec::with_capacity(fields.len() + 1);
         let mut positional = 0_i64;
         for (i, field) in fields.iter().enumerate() {
             let last = i + 1 == fields.len();
-            match field {
-                TableField::Positional(e) if last && e.is_multival() => {
-                    let start = self.int(positional + 1);
-                    let values = self.multi(e)?;
-                    sets.push(self.app("lua-setlist", &[t, start, values]));
-                }
-                TableField::Positional(e) => {
-                    positional += 1;
-                    let key = self.int(positional);
-                    let value = self.expr(e)?;
-                    sets.push(self.app("lua-rawset", &[t, key, value]));
-                }
-                TableField::Named(name, e) => {
-                    let key = self.bytes(name.as_bytes());
-                    let value = self.expr(e)?;
-                    sets.push(self.app("lua-init-field", &[t, key, value]));
-                }
-                TableField::Indexed(k, e) => {
-                    let key = self.expr(k)?;
-                    let value = self.expr(e)?;
-                    sets.push(self.app("lua-rawset", &[t, key, value]));
-                }
-            }
+            sets.push(self.table_store(t, field, last, &mut positional)?);
         }
         sets.push(t);
         let body = self.app("do", &sets);
-        let new_table = self.app("lua-new-table", &[]);
+        let new_table = self.app("lua-new-table-sized", &sizes);
         Ok(self.let1(t, new_table, body))
+    }
+
+    /// One constructor field as a store into the table `t`; `positional` counts the
+    /// array items written so far.
+    fn table_store(&mut self, t: T, field: &TableField, last: bool, positional: &mut i64) -> Lowered<T> {
+        match field {
+            TableField::Positional(e) if last && e.is_multival() => {
+                let start = self.int(*positional + 1);
+                let values = self.multi(e)?;
+                Ok(self.app("lua-setlist", &[t, start, values]))
+            }
+            TableField::Positional(e) => {
+                *positional += 1;
+                let key = self.int(*positional);
+                let value = self.expr(e)?;
+                Ok(self.app("lua-rawset", &[t, key, value]))
+            }
+            TableField::Named(name, e) => {
+                let key = self.bytes(name.as_bytes());
+                let value = self.expr(e)?;
+                Ok(self.app("lua-init-field", &[t, key, value]))
+            }
+            TableField::Indexed(k, e) => {
+                let key = self.expr(k)?;
+                let value = self.expr(e)?;
+                Ok(self.app("lua-rawset", &[t, key, value]))
+            }
+        }
     }
 }

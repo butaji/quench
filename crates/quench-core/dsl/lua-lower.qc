@@ -436,10 +436,21 @@
     (let ((b (lw-expr c env r)))
       (lw-app 'if (list (lw-app 'lua-eq (list a b)) 'false 'true))))))
 
+; The constructor is sized by its counted fields: the positional items (less a multi-value tail,
+; whose length is dynamic) and the others. The Rust lowering counts the same.
+(define lw-count-tag (fn (fields tag)
+  (fold (fn (acc f) (if (eq (item f 0) tag) (+ acc 1) acc)) 0 fields)))
+(define lw-tail-multi? (fn (fields)
+  (let ((n (len fields)))
+    (and (< 0 n) (let ((f (item fields (- n 1))))
+      (and (eq (item f 0) 'positional) (lw-multival? (item f 1))))))))
 (define lw-table (fn (c env fields)
   (let ((t (lw-fresh (cx-st c) "tbl")))
     (let ((sets (lw-fields c env t fields 0 (len fields) 0)))
-      (lw-let1 t (lw-app 'lua-new-table ()) (lw-app 'do (concat sets (list t))))))))
+      (let ((pos (lw-count-tag fields 'positional)))
+        (let ((na (if (lw-tail-multi? fields) (- pos 1) pos)))
+          (lw-let1 t (lw-app 'lua-new-table-sized (list na (- (len fields) pos)))
+                   (lw-app 'do (concat sets (list t))))))))))
 (define lw-fields (fn (c env t fields k n pos)
   (if (< k n)
     (let ((step (lw-field c env t (item fields k) (eq (+ k 1) n) pos)))

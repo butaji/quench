@@ -82,16 +82,22 @@
     (do (fold (fn (i x) (do (lua-rawset t i x) (+ i 1))) 0 argv)
         (lua-setindex lua-globals "arg" t)
         (reset (lua-apply main (rest argv)))))))
-(define lua-new-table (fn ()
-  (let ((h (alloc 7)))
-    (do (store! h 0 (alloc 0))
+(define lua-new-table (fn () (lua-new-table-sized 0 0)))
+; A table with room for na array items and nh hash keys up front: the array cell holds na, and the
+; hash cell the smallest probe size that holds nh keys within the load limit (the size the
+; incremental growth of lua-hinsert reaches, so a constructor's slots do not depend on its order of
+; fields). A table with no hash keys has no hash cell (nil), as before.
+(define lua-new-table-sized (fn (na nh)
+  (let ((h (alloc 7)) (cap (if (eq nh 0) 0 (lua-presize 8 nh))))
+    (do (store! h 0 (alloc na))
         (store! h 1 0)
-        (store! h 2 ())
+        (store! h 2 (if (eq nh 0) () (alloc (* 2 cap))))
         (store! h 3 0)
         (store! h 4 ())
         (store! h 5 0)
-        (store! h 6 (list 'shape 0))
+        (store! h 6 (list 'shape cap))
         (list 'lua-table h)))))
+(define lua-presize (fn (cap nh) (if (< (* 3 cap) (* 4 nh)) (lua-presize (* 2 cap) nh) cap)))
 
 ; Keys: integral floats become integers.
 (define lua-or-int (fn (f) (let ((i (int f))) (if (nil? i) f i))))

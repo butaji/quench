@@ -319,3 +319,10 @@
 (set-fill set-grow 1 100)
 (check 'set-grow-100-len (lua-len-raw set-grow) 100)
 (check 'set-grow-100-value (lua-rawget set-grow 77) 5929)
+; A constructor sized up front (lua-new-table-sized) holds the same fields in the same order as an
+; unsized one (its hash cell grows the same way for up to six keys): #t and the next sequence agree.
+(define ctor-fill (fn (t) (do (lua-rawset t 1 10) (lua-rawset t 2 20) (lua-init-field t "x" 1) (lua-init-field t "y" 3) t)))
+(define ctor-seq (fn (t k acc) (let ((r (lua-next t k))) (if (nil? r) acc (ctor-seq t (item r 0) (cons (item r 0) acc))))))
+(check 'ctor-sized-len (lua-len-raw (ctor-fill (lua-new-table-sized 2 2))) 2)
+(check 'ctor-sized-order (ctor-seq (ctor-fill (lua-new-table-sized 2 2)) () ()) (ctor-seq (ctor-fill (lua-new-table)) () ()))
+(check 'ctor-sized-value (lua-rawget (ctor-fill (lua-new-table-sized 2 2)) "y") 3)
