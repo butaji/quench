@@ -2,7 +2,7 @@
 //! of the source for names and numerals, `buf` for a string's decoded bytes, `int`/`float` for a
 //! numeral's value), so scanning allocates nothing; the parser copies out what a tree keeps.
 
-use super::num::{self, Num};
+use crate::num::{self, Num};
 
 #[rustfmt::skip]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -356,7 +356,7 @@ impl<'a> Lexer<'a> {
             p += 1;
         }
         self.pos = p;
-        match num::convert(&self.src[self.start..p]) {
+        match num::parse(&self.src[self.start..p]) {
             Some(Num::Int(i)) => {
                 self.int = i;
                 Ok(Tok::Int)

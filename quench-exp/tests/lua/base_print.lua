@@ -1,0 +1,16 @@
+-- print, tostring, type, select, and the raw accessors.
+print()
+print(1, "two", nil, false, 3.0, -0.0)
+print(tostring(nil), tostring(true), tostring(12), tostring(1e100), tostring(2^53))
+print(type(nil), type(1), type(1.5), type("s"), type({}), type(print), type(true))
+print(select("#"), select("#", nil, nil), select("#", 1, 2, 3))
+print(select(2, "a", "b", "c"))
+print(select(-1, "a", "b", "c"))
+print(select(-3, "a", "b", "c"))
+print(select(5, "a"))
+print(rawequal("ab", "a" .. "b"), rawequal({}, {}), rawequal(1, 1.0))
+print(rawlen({1, 2, 3}), rawlen("hello"))
+local t = {}
+rawset(t, "k", 9)
+print(rawget(t, "k"), rawget(t, "missing"))
+print(_VERSION)

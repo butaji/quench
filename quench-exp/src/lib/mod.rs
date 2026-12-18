@@ -1,0 +1,124 @@
+//! The base and table libraries, as natives over the VM API. Argument indices are 0-based
+//! (`Vm::arg`); error messages number them from 1, as Lua does.
+
+pub mod args;
+pub mod base;
+pub mod format;
+pub mod pattern;
+pub mod printf;
+pub mod sort;
+pub mod string;
+pub mod strmatch;
+pub mod table;
+
+use crate::value::Value;
+use crate::vm::{N, NativeFn, Vm, type_name};
+
+/// Opens the base and table libraries into the VM's globals.
+pub fn open_all(vm: &mut Vm) {
+    base::open(vm);
+    string::open(vm);
+    table::open(vm);
+}
+
+/// `luaL_where` level of the Lua code that called the running native.
+pub const CALLER: usize = 1;
+
+/// Registers the native `f` as field `name` of table `t`.
+pub fn set_field_fn(vm: &mut Vm, t: Value, name: &str, f: NativeFn) {
+    let func = vm.native(f);
+    let key = vm.string(name.as_bytes());
+    // A string key cannot be invalid.
+    let _ = vm.set(t, key, func);
+}
+
+/// `t[i]` through metamethods, with an integer key.
+pub fn geti(vm: &mut Vm, t: Value, i: i64) -> Result<Value, Value> {
+    let k = vm.int(i);
+    vm.index_value(t, k)
+}
+
+/// `t[i] = v` through metamethods, with an integer key.
+pub fn seti(vm: &mut Vm, t: Value, i: i64, v: Value) -> Result<(), Value> {
+    let k = vm.int(i);
+    vm.newindex_value(t, k, v)
+}
+
+/// `#v` through `__len` (`luaL_len`): an integer length, or the error for a value with none.
+pub fn len_of(vm: &mut Vm, v: Value) -> Result<i64, Value> {
+    let hook = vm.metafield(v, "__len");
+    if !hook.is_nil() {
+        let r = vm.call(hook, &[v])?;
+        return match r.first().and_then(|&n| Vm::number(n)) {
+            Some(N::I(i)) => Ok(i),
+            _ => Err(lib_error(vm, "object length is not an integer")),
+        };
+    }
+    match vm.raw_len(v) {
+        Some(n) => Ok(n as i64),
+        None => {
+            let msg = format!("attempt to get length of a {} value", type_name(v));
+            Err(vm.error_msg(&msg))
+        }
+    }
+}
+
+/// An error value with the caller's position prefixed (`luaL_error`).
+pub fn lib_error(vm: &mut Vm, msg: &str) -> Value {
+    let text = format!("{}{}", vm.where_at(CALLER), msg);
+    vm.error_msg(&text)
+}
+
+/// "bad argument #i to 'f' (msg)" for the 0-based argument `i`, with the caller's position.
+pub fn arg_error(vm: &mut Vm, i: usize, f: &str, msg: &str) -> Value {
+    lib_error(vm, &format!("bad argument #{} to '{}' ({})", i + 1, f, msg))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn call_global(vm: &mut Vm, name: &str, args: &[Value]) -> Result<Vec<Value>, Value> {
+        let f = vm.get_global(name);
+        vm.call(f, args)
+    }
+
+    fn text(vm: &mut Vm, v: Value) -> String {
+        String::from_utf8(vm.print_value(v)).unwrap()
+    }
+
+    #[test]
+    fn tonumber_reads_lua_numerals() {
+        let mut vm = Vm::new();
+        open_all(&mut vm);
+        let s = vm.string(b" 0x10 ");
+        let r = call_global(&mut vm, "tonumber", &[s]).unwrap();
+        assert_eq!(text(&mut vm, r[0]), "16");
+        let s = vm.string(b"zz");
+        let r = call_global(&mut vm, "tonumber", &[s, Value::int(36)]).unwrap();
+        assert_eq!(text(&mut vm, r[0]), "1295");
+    }
+
+    #[test]
+    fn select_counts_and_indexes() {
+        let mut vm = Vm::new();
+        open_all(&mut vm);
+        let hash = vm.string(b"#");
+        let r = call_global(&mut vm, "select", &[hash, Value::NIL, Value::NIL]).unwrap();
+        assert_eq!(text(&mut vm, r[0]), "2");
+        let r = call_global(&mut vm, "select", &[Value::int(-1), Value::int(1), Value::int(2)]).unwrap();
+        assert_eq!(text(&mut vm, r[0]), "2");
+    }
+
+    #[test]
+    fn pcall_reports_argument_errors() {
+        let mut vm = Vm::new();
+        open_all(&mut vm);
+        let tbl = vm.get_global("table");
+        let key = vm.string(b"insert");
+        let insert = vm.get(tbl, key);
+        let r = call_global(&mut vm, "pcall", &[insert, Value::NIL, Value::int(1)]).unwrap();
+        assert_eq!(r[0], Value::FALSE);
+        assert_eq!(text(&mut vm, r[1]), "bad argument #1 to 'insert' (table expected, got nil)");
+    }
+}
