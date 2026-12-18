@@ -1,6 +1,9 @@
 //! mix on small subject programs: residual code shape and agreement with the unspecialized run.
 
 use super::*;
+use crate::dev::laws::laws;
+
+laws! {
 
 /// Specializes `src`'s `entry` with `division` (#t dynamic) to `svals`: the residual program text
 /// and the residual entry function.
@@ -27,7 +30,7 @@ fn run(vm: &mut Vm, f: Value, args: &[Value]) -> String {
 
 const POWER: &str = "(define (power x n) (if (= n 0) 1 (* x (power x (- n 1)))))";
 
-#[test]
+#[law]
 fn power_unfolds_to_straight_line_code() {
     let (mut vm, qc) = vm_with_mix().unwrap();
     let (text, f) = specialize(&mut vm, qc, POWER, "power", &[true, false], &[Value::int(3)]);
@@ -52,7 +55,7 @@ const QC_PROGRAMS: &[(&str, &str)] = &[
 
 /// The first projection on qc-interp: each guest program runs alike interpreted and specialized,
 /// and its specialized functions are its own, instruction for instruction (Jones optimality).
-#[test]
+#[law]
 fn first_projection_of_qc_interp_is_the_program() {
     let (mut vm, qc) = vm_with_mix().unwrap();
     load_source(&mut vm, QC_INTERP, "qc-interp").unwrap();
@@ -96,7 +99,7 @@ fn load_residual(vm: &mut Vm, qc: Value, residual: Value) -> Value {
 
 /// The second projection: mix specialized to qc-interp is a QuenchCode compiler, and what it
 /// compiles is what the first projection gives.
-#[test]
+#[law]
 fn second_projection_of_qc_interp_is_a_compiler() {
     let (mut vm, qc) = vm_with_mix().unwrap();
     load_source(&mut vm, QC_INTERP, "qc-interp").unwrap();
@@ -149,7 +152,7 @@ fn generate(vm: &mut Vm, f: Value, sval: Value, prefix: &str) -> Value {
 
 /// The third projection: mix specialized to itself is cogen; cogen of qc-interp is the second
 /// projection's compiler, and cogen of the specializer is cogen again.
-#[test]
+#[law]
 fn third_projection_is_cogen() {
     let (mut vm, qc) = vm_with_mix().unwrap();
     load_source(&mut vm, QC_INTERP, "qc-interp").unwrap();
@@ -177,7 +180,7 @@ fn is_block_program(vm: &mut Vm, prog: Value) -> bool {
 
 /// Closure: a residual is a Block program, and mix takes it again as a subject program, giving
 /// the same program back.
-#[test]
+#[law]
 fn residuals_are_blocks_mix_takes_again() {
     let (mut vm, qc) = vm_with_mix().unwrap();
     load_source(&mut vm, QC_INTERP, "qc-interp").unwrap();
@@ -201,7 +204,7 @@ const STABLE_FACTS: &str = "(define PI 3)
 
 /// T7, invalidation: a residual folds stable facts under a dependency; changing a fact after
 /// specializing on it reverts its dependents to their generic versions, so behaviour stays exact.
-#[test]
+#[law]
 fn stable_facts_fold_and_invalidate() {
     let (mut vm, qc) = vm_with_mix().unwrap();
     load_source(&mut vm, STABLE_FACTS, "facts").unwrap();
@@ -228,7 +231,7 @@ fn stable_facts_fold_and_invalidate() {
 
 /// T8, guard once: a kind test on a variable is a fact for the region it dominates, so each
 /// dynamic fact is checked at most once there, and the refuted test folds away too.
-#[test]
+#[law]
 fn a_guard_is_proved_once_per_region() {
     let (mut vm, qc) = vm_with_mix().unwrap();
     let src = "(define (as-int x) (if (= (kind x) \"int\") x 0))
@@ -239,4 +242,5 @@ fn a_guard_is_proved_once_per_region() {
     assert_eq!(run(&mut vm, f, &[Value::int(5)]), "10");
     let s = vm.string(b"s");
     assert_eq!(run(&mut vm, f, &[s]), "2");
+}
 }
