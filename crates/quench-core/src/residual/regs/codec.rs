@@ -62,7 +62,7 @@ pub fn decode(words: &[u32], store: &Store, heap: &mut Heap, constants: &mut Vec
     let sources = (0..r.next()?).map(|_| source_of(&mut r)).collect::<Option<Box<[Konst]>>>()?;
     let consts = sources.iter().map(|&src| make_const(src, store, heap, constants)).collect::<Option<Box<[Boxed]>>>()?;
     let rows = (0..r.next()?).map(|_| row_of(store, Sym(r.next()?))).collect::<Option<Box<[_]>>>()?;
-    (r.at == words.len()).then_some(Code { ins, args, consts, sources, konst, rows, slots })
+    (r.at == words.len()).then(|| Code { ins, args, consts, sources, konst, rows, slots }.checked()).flatten()
 }
 
 fn make_const(src: Konst, store: &Store, heap: &mut Heap, constants: &mut Vec<Boxed>) -> Option<Boxed> {

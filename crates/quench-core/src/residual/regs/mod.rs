@@ -85,3 +85,70 @@ pub struct Code {
     pub rows: Box<[(Sym, WordFn)]>,
     pub slots: usize,
 }
+
+impl Code {
+    /// Whether the code is in range: every slot it names lies in its frame of `slots`, every jump
+    /// target is an instruction, and the last instruction ends its path. The loop reads slots and
+    /// fetches instructions without bounds checks on this fact (`run::read`, `run::fetch`), so it is
+    /// established once where the code is made.
+    #[must_use]
+    pub fn in_range(&self) -> bool {
+        let slot = |r: usize| r < self.slots;
+        let targets = self.ins.len();
+        let ends = matches!(self.ins.last(), Some(Ins::Ret { .. } | Ins::Tail { .. } | Ins::TailValue { .. } | Ins::Jump { .. }));
+        ends && self.args.iter().all(|&a| slot(usize::from(a)))
+            && self.ins.iter().all(|ins| {
+                written(ins).is_none_or(|d| slot(usize::from(d)))
+                    && reads(ins).iter().flatten().all(|&o| slot(usize::from(o)))
+                    && target(ins).is_none_or(|t| (t as usize) < targets)
+            })
+    }
+}
+
+impl Code {
+    /// The code if it is in range (`in_range`).
+    #[must_use]
+    pub fn checked(self) -> Option<Code> {
+        self.in_range().then_some(self)
+    }
+}
+
+/// The slot an instruction writes, if it writes one.
+#[must_use]
+fn written(ins: &Ins) -> Option<Reg> {
+    match *ins {
+        Ins::Mov { dst, .. }
+        | Ins::Bin { dst, .. }
+        | Ins::Heap1 { dst, .. }
+        | Ins::Heap2 { dst, .. }
+        | Ins::Heap3 { dst, .. }
+        | Ins::Row { dst, .. }
+        | Ins::Call { dst, .. }
+        | Ins::Closure { dst, .. }
+        | Ins::CallValue { dst, .. } => Some(dst),
+        _ => None,
+    }
+}
+
+/// The slots an instruction reads (its operands, not its argument table).
+#[must_use]
+fn reads(ins: &Ins) -> [Option<Opnd>; 3] {
+    match *ins {
+        Ins::Mov { src: a, .. } | Ins::Ret { src: a } | Ins::Branch { c: a, .. } => [Some(a), None, None],
+        Ins::Bin { a, b, .. } | Ins::CmpBranch { a, b, .. } => [Some(a), Some(b), None],
+        Ins::Heap1 { a, .. } => [Some(a), None, None],
+        Ins::Heap2 { a, b, .. } => [Some(a), Some(b), None],
+        Ins::Heap3 { a, b, c, .. } => [Some(a), Some(b), Some(c)],
+        Ins::CallValue { callee: a, .. } | Ins::TailValue { callee: a, .. } => [Some(a), None, None],
+        _ => [None, None, None],
+    }
+}
+
+/// The instruction a jump-like instruction may continue at.
+#[must_use]
+fn target(ins: &Ins) -> Option<u32> {
+    match *ins {
+        Ins::Jump { to } | Ins::Branch { to, .. } | Ins::CmpBranch { to, .. } => Some(to),
+        _ => None,
+    }
+}

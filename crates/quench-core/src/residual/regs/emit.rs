@@ -72,7 +72,7 @@ pub fn compile(heap: &mut Heap, constants: &mut Vec<Boxed>, links: Links, me: Op
         in_frame(a, konst);
     }
     let slots = usize::from(konst) + e.consts.len();
-    Ok(Code { ins: e.ins.into(), args: e.args.into(), consts: e.consts.into(), sources: e.sources.into(), konst, rows: e.rows.into(), slots })
+    Code { ins: e.ins.into(), args: e.args.into(), consts: e.consts.into(), sources: e.sources.into(), konst, rows: e.rows.into(), slots }.checked().ok_or("code outside its frame".into())
 }
 
 /// Moves a constant operand of the pool into its frame slot: the pool's `k` is slot `konst + k`.
