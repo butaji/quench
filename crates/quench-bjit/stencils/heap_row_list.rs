@@ -105,8 +105,8 @@ macro_rules! heap_rows {
     /// at TAKEN, past the helper step laid out after the row, which also takes the exhausted step's jump; a
     /// miss leaves through EXIT0 into it.
     FOR_IN_ROW: uses(Unread, Unread, Unread, Never) twin: kernel(v_for_in) = Heap::ForIn,
-    /// The inline-cache rows (`ic_rows.rs`): a read of the receiver's own flat slot, a read of the slot its
-    /// prototype holds, and a store of a Number into the receiver's own flat slot, whose slot type is `ANY` or
+    /// The inline-cache rows read the receiver's own flat slot, read the slot its
+    /// prototype holds, or store a Number into the receiver's own flat slot, whose slot type is `ANY` or
     /// `NUMBER` (`IC_SET_ROW`) or `INT32` (`IC_SET_INT_ROW`).
     IC_GET_ROW: uses(Dst, Unread, Unread, Kept) twin: kernel(field_read) = Heap::IcGet(Form::Either),
     IC_GET_HOLDER_ROW: uses(Dst, Unread, Unread, Kept) twin: kernel(v_proto_chain3_field) = Heap::IcGetHolder,

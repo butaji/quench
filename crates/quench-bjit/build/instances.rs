@@ -383,7 +383,11 @@ impl Node {
 fn emit_heap(out: &mut impl Write, (kind, entry, dst, a, b): library::HeapCode) -> std::fmt::Result {
     match HeapRoot::of(kind) {
         HeapRoot::Heap => write!(out, ", heap_rows::run::<{kind}, {entry}, {dst}, {a}, {b}>(s)"),
-        HeapRoot::Ic => write!(out, ", ic_rows::run::<{kind}, {entry}, {dst}, {a}>(s)"),
+        HeapRoot::IcRead => write!(out, ", ic_rows::run::<{kind}, {entry}, {dst}>(s)"),
+        HeapRoot::IcStore => {
+            let int = kind == library::IC_SET_INT_ROW;
+            write!(out, ", ic_store_rows::run::<{int}, {entry}, {a}>(s)")
+        }
         HeapRoot::Known => write!(out, ", known_rows::run::<{kind}, {entry}, {dst}, {a}>(s)"),
         HeapRoot::Read if kind == library::INDEX_ROW =>
             write!(out, ", element_rows::index_row::<{entry}, {dst}, {b}>(s)"),

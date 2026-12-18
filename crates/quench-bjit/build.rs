@@ -252,7 +252,7 @@ fn build_native(out: &Path, table: &Path, target: StencilTarget) {
     }
     build_write::write_if_changed(table, tables).unwrap();
     prune_objects(out, &keep);
-    generation.record(&mut libraries);
+    generation.record(&libraries);
 }
 
 fn watch_inputs(manifest: &Path) {

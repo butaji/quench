@@ -173,11 +173,13 @@ modules!(
 );
 #[cfg(stencil_family = "ic")]
 mod ic_rows;
+#[cfg(stencil_family = "ic_store")]
+mod ic_store_rows;
 #[cfg(stencil_family = "known")]
 mod known_rows;
-#[cfg(any(stencil_family = "ic", stencil_family = "known"))]
+#[cfg(any(stencil_family = "ic", stencil_family = "ic_store", stencil_family = "known"))]
 mod ic_chain;
-#[cfg(any(stencil_family = "heap", stencil_family = "ic", stencil_family = "known"))]
+#[cfg(any(stencil_family = "heap", stencil_family = "ic", stencil_family = "ic_store", stencil_family = "known"))]
 mod places_property;
 
 #[cfg(stencil_family = "staged")]
