@@ -81,17 +81,29 @@
 (define pe-known-list? (fn (pv) (or (pe-plist? pv) (and (pe-static? pv) (list? (pe-value pv))))))
 (define pe-value (fn (pv) (item pv 1)))
 
+; A record is a list whose head is a symbol K: its type is (rec K) (K any symbol; the head is the
+; record's kind). Any other list is 'list.
+(define pe-list-type (fn (v)
+  (if (and (not (nil? v)) (sym? (item v 0))) (list 'rec (item v 0)) 'list)))
 (define pe-type-of-value (fn (v)
   (if (int? v) 'int
   (if (f64? v) 'f64
   (if (bytes? v) 'bytes
   (if (or (eq v true) (eq v false)) 'bool
-  (if (sym? v) 'sym 'list)))))))
+  (if (sym? v) 'sym (if (list? v) (pe-list-type v) 'list))))))))
+(define pe-static-sym? (fn (pv) (and (pe-static? pv) (sym? (pe-value pv)))))
+(define pe-plist-type (fn (pvs)
+  (if (and (not (nil? pvs)) (pe-static-sym? (first pvs))) (list 'rec (pe-value (first pvs))) 'list)))
 (define pe-type (fn (pv)
   (if (pe-static? pv) (pe-type-of-value (pe-value pv))
-  (if (pe-plist? pv) 'list
+  (if (pe-plist? pv) (pe-plist-type (pe-items pv))
   (if (pe-dynamic? pv) (item pv 2) 'list)))))
-(define pe-join (fn (a b) (join 'type a b)))
+(define pe-rec-type? (fn (t) (and (list? t) (eq (item t 0) 'rec))))
+(define pe-rec-base (fn (t) (if (pe-rec-type? t) 'list t)))
+(define pe-join (fn (a b)
+  (if (or (pe-rec-type? a) (pe-rec-type? b))
+    (if (and (pe-rec-type? a) (pe-rec-type? b)) (if (eq a b) a 'list) (join 'type (pe-rec-base a) (pe-rec-base b)))
+    (join 'type a b))))
 
 ; ---- blocks and let-insertion -----------------------------------------------------------
 ; A block holds its bindings (slot 0, newest first) and the memory it knows (slot 1): an alist
@@ -317,6 +329,32 @@
     env)))
 
 ; The then-arm of a test on a variable sees the subject with the tested type: its own tests fold.
+; A test that holds `(eq (item x 0) K)` (its true arm, through the `if` chain of a record test
+; `(if (list? x) (if (nil? x) false (eq (item x 0) K)) false)`) gives x the type (rec K).
+(define pe-quoted (fn (e) (if (and (list? e) (eq (item e 0) 'quote)) (item e 1) e)))
+(define pe-refine-rec (fn (c env) (pe-refine-rec-as c env ())))
+; `al` maps the aliases a `let` of a variable introduces to that variable.
+(define pe-refine-rec-as (fn (c env al)
+  (if (or (not (list? c)) (nil? c)) env
+  (if (and (eq (item c 0) 'eq) (eq (len c) 3))
+    (let ((ref (item c 1)))
+      (if (and (list? ref) (and (eq (item ref 0) 'item) (and (sym? (item ref 1)) (eq (item ref 2) 0))))
+        (pe-refine-rec-var (pe-unalias (item ref 1) al) (pe-quoted (item c 2)) env)
+        env))
+  (if (and (eq (item c 0) 'let) (eq (len c) 3))
+    (let ((pair (first (item c 1))))
+      (if (sym? (item pair 1)) (pe-refine-rec-as (item c 2) env (cons (list (item pair 0) (pe-unalias (item pair 1) al)) al)) env))
+  (if (and (eq (item c 0) 'if) (eq (len c) 4))
+    (if (eq (item c 3) false) (pe-refine-rec-as (item c 2) env al)
+    (if (eq (item c 2) false) (pe-refine-rec-as (item c 3) env al) env))
+  env))))))
+(define pe-unalias (fn (x al) (let ((h (assoc x al))) (if (nil? h) x (item h 1)))))
+; The record type goes to the residual variable the name is bound to (every alias of it).
+(define pe-refine-rec-var (fn (name k env)
+  (let ((b (assoc name env)))
+    (if (or (nil? b) (or (not (pe-dynamic? (item b 1))) (not (sym? k)))) env
+      (pe-retype env (item (item b 1) 1) (list 'rec k))))))
+
 (define pe-refine-tag (fn (blk pc env)
   (let ((key (fold (fn (acc e) (if (eq (item e 1) (item pc 1)) (item e 0) acc)) () (load blk 3))))
     (if (or (nil? key) (not (pe-dynamic? pc))) env
@@ -339,7 +377,7 @@
       (let ((pc (item pr 0)) (st1 (item pr 1)))
         (if (pe-static? pc)
           (pe (if (eq (pe-value pc) false) els (if (nil? (pe-value pc)) els then)) env blk st1)
-          (let ((a (pe-arm then (pe-refine-tag blk pc (pe-refine c env)) blk st1)))
+          (let ((a (pe-arm then (pe-refine-tag blk pc (pe-refine-rec c (pe-refine c env))) blk st1)))
             (let ((b (pe-arm els env blk (item a 1))))
               (let ((rc (pe-residual pc blk (item b 1))))
                 (list (pe-emit blk (list 'if (item rc 0) (item (item a 0) 0) (item (item b 0) 0))
@@ -404,10 +442,24 @@
   (if (not (nil? arity)) (list (first arity) st)
   (let ((shaped (pe-list-op name args)))
     (if (not (nil? shaped)) (list (first shaped) st)
-      (let ((mem (pe-memory name args blk st)))
-        (if (not (nil? mem)) mem
-          (let ((tag (pe-tag-test name args blk st)))
-            (if (not (nil? tag)) tag (pe-prim-row name args blk st)))))))))))
+      (let ((rec (pe-rec-op name args)))
+        (if (not (nil? rec)) (list (first rec) st)
+          (let ((mem (pe-memory name args blk st)))
+            (if (not (nil? mem)) mem
+              (let ((tag (pe-tag-test name args blk st)))
+                (if (not (nil? tag)) tag (pe-prim-row name args blk st)))))))))))))
+
+; Folds on a record of known kind K (a dynamic value of type (rec K)): its head is K, it is not
+; nil, so `(item x 0)` is the static K and `(eq x ())` is false.
+(define pe-rec-op (fn (name args)
+  (if (and (eq name 'item) (and (eq (len args) 2) (pe-rec-dyn? (first args)) (pe-static-int? (item args 1))))
+    (if (eq (pe-value (item args 1)) 0) (list (pe-s (item (item (first args) 2) 1))) ())
+  (if (and (eq name 'eq) (eq (len args) 2) (pe-rec-nil-pair? args)) (list (pe-s false)) ()))))
+(define pe-rec-dyn? (fn (pv) (and (pe-dynamic? pv) (pe-rec-type? (item pv 2)))))
+(define pe-rec-nil-pair? (fn (args)
+  (or (and (pe-rec-dyn? (first args)) (pe-static-nil? (item args 1)))
+      (and (pe-rec-dyn? (item args 1)) (pe-static-nil? (first args))))))
+(define pe-static-nil? (fn (pv) (and (pe-static? pv) (nil? (pe-value pv)))))
 
 ; A tag test on a dynamic variable: folded when the variable's type is known, else emitted once
 ; per block and reused by every later test of the same variable.
@@ -482,7 +534,8 @@
     (if (or (nil? test) (not (eq (len args) 1))) ()
       (let ((ty (pe-type (first args))))
         (if (eq ty (item test 1)) true
-        (if (or (eq ty 'any) (eq ty 'num)) () false)))))))
+        (if (and (pe-rec-type? ty) (eq (item test 1) 'list)) true
+        (if (or (eq ty 'any) (eq ty 'num)) () false))))))))
 
 (define pe-arith '(+ - * /))
 (define pe-result-type (fn (name info args)
