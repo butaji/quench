@@ -204,6 +204,7 @@ def paired_board(opts, names, fixtures, work, image):
         flag = interpreter_flag(baseline.path)
         if not flag or flag != interpreter_flag(image.path):
             raise ValueError("paired builds must advertise the same explicit no-JIT flag")
+    regressions = []
     with opts.out.open("w", newline="") as out:
         writer = csv.writer(out, lineterminator="\n")
         writer.writerow(["primitive", "guest", "metric", "n", "pairs", "baseline", "candidate",
@@ -218,10 +219,15 @@ def paired_board(opts, names, fixtures, work, image):
                 image.check()
                 metrics = ("startup_ms", "elapsed_ms", "peak_kib")
                 for metric, a, b in zip(metrics, before, after, strict=True):
+                    interval = paired_median(a, b)
+                    if interval[1] > 1:
+                        regressions.append(f"{name}/{guest}/{metric} {interval[0]:.4f}x")
                     writer.writerow([name, guest, metric, 0 if metric == "startup_ms" else count,
-                                     opts.runs, median(a), median(b), *paired_median(a, b),
+                                     opts.runs, median(a), median(b), *interval,
                                      baseline.sha256, image.sha256])
                 out.flush()
+    if opts.require_no_regression and regressions:
+        sys.exit("Paired regressions (individual lower 95% bounds above 1): " + ", ".join(regressions))
 
 
 def instruction_rows(command, cases, by_row):
@@ -294,6 +300,9 @@ def main():
     parser.add_argument("--baseline", type=Path, metavar="QUENCH",
                         help="with --default-cli or --no-jit-timing, compare two builds in alternating pairs "
                              "(even --runs >= 6). Ratios below one favor the candidate")
+    parser.add_argument("--require-no-regression", action="store_true",
+                        help="with --baseline, fail after writing all rows if any metric's "
+                             "individual paired 95%% interval lies entirely above 1")
     parser.add_argument("--ir-rows", action="store_true",
                         help="split --ir-window by JIT row and interpreter frame symbol, including unmapped Ir and dump overhead")
     parser.add_argument("--ir-window", nargs=2, type=int, metavar=("LOW", "HIGH"),
@@ -306,6 +315,8 @@ def main():
     selection.add_argument("--sieve-step", action="store_true", help="profile only the active Sieve primitive")
     parser.add_argument("--out", type=Path, required=True)
     opts = parser.parse_args()
+    if opts.require_no_regression and not opts.baseline:
+        parser.error("--require-no-regression requires --baseline")
     if opts.baseline:
         if not (opts.default_cli or opts.no_jit_timing) or opts.ir_window:
             parser.error("--baseline requires --default-cli or --no-jit-timing without --ir-window")
