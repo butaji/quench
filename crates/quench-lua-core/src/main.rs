@@ -3,13 +3,46 @@
 //! `quench-lua-core --profile-check <file.lua> [args...]` specializes the program without running
 //! it and prints the profile check report (startup, residual size, loop costs).
 
+#![cfg_attr(
+    all(target_os = "linux", target_env = "gnu", not(test)),
+    no_main,
+    feature(exitcode_exit_method)
+)]
+
 use std::io::Write;
 use std::process::ExitCode;
+
+include!(concat!(env!("OUT_DIR"), "/cli_link_inputs.rs"));
 
 use quench_core::trace::Phases;
 use quench_lua_core::run::run_chunk;
 use quench_lua_syntax::parse_chunk;
 use quench_lua_core::run::check_chunk;
+
+#[cfg(all(target_os = "linux", target_env = "gnu", not(test)))]
+#[path = "../../cli_entry.rs"]
+mod cli_entry;
+#[cfg(all(target_os = "linux", target_env = "gnu", not(test)))]
+#[path = "../../cli_stdio.rs"]
+mod cli_stdio;
+
+// Entered from the C runtime, as the other CLIs do: the Rust start would read `/proc/self/maps`
+// for the main thread's stack guard, a cost every run pays before its first line.
+#[cfg(all(target_os = "linux", target_env = "gnu", not(test)))]
+#[unsafe(no_mangle)]
+extern "C" fn main(_: libc::c_int, _: *const *const libc::c_char) -> libc::c_int {
+    cli_stdio::open_standard_streams();
+    // SAFETY: preserve the Rust executable's SIGPIPE disposition before I/O.
+    if unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) } == libc::SIG_ERR {
+        cli_entry::exit(ExitCode::FAILURE);
+    }
+    cli_entry::exit(run())
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu", not(test))))]
+fn main() -> ExitCode {
+    run()
+}
 
 const EXIT_FAILURE: u8 = 1;
 const EXIT_USAGE: u8 = 2;
@@ -22,7 +55,7 @@ enum Action {
     Check,
 }
 
-fn main() -> ExitCode {
+fn run() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let (action, rest) = match argv.split_first() {
         Some((flag, rest)) if flag == PROFILE_CHECK => (Action::Check, rest),
