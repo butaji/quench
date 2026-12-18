@@ -81,12 +81,14 @@
   (let ((x (guard-var a b st)))
     (and x (get (get st "facts") (.. x " " (get b 2))))))
 
-; ("IFD" test then else): a constant test picks its branch; a guard is a fact in each branch.
+; ("IFD" test then else): a constant test picks its branch; a guard is a fact in each branch. A nil
+; else is left out, as (if c t) means it.
 (define (sd-if e env st)
   (let ((c (sx (get e 2) env st)))
     (if (constant? c)
         (if (const-value c) (sx (get e 3) env st) (sx (get e 4) env st))
-        (list "if" c (under-guard c #t e 3 env st) (under-guard c #f e 4 env st)))))
+        (let ((t (under-guard c #t e 3 env st)) (f (under-guard c #f e 4 env st)))
+          (if (= f "nil") (list "if" c t) (list "if" c t f))))))
 
 ; Branch e[i], where test `c` came out `holds`: x's kind is k, or is not k. It unfolds where sd-if
 ; calls it (JGS 1993 section 5.5), so mix's own BTA keeps the branch static.

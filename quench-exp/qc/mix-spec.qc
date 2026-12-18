@@ -38,7 +38,7 @@
 ; through (do name).
 (define RESERVED
   (tag-set '("define" "fn" "let" "if" "cond" "and" "or" "do" "set!" "while" "quote" "return" "break"
-             "for" "send" "emit" "+" "-" "*" "/" "//" "%" "^" "&" "|" "~" "<<" ">>" "not" "len" "get"
+             "for" "send" "+" "-" "*" "/" "//" "%" "^" "&" "|" "~" "<<" ">>" "not" "len" "get"
              "put!" ".." "table" "list" "=" "<" "<=" ">" ">=")))
 
 (define (static? e) (get STATIC-TAGS (get e 1)))
@@ -104,35 +104,39 @@
   (tag-set '("define" "fn" "let" "if" "cond" "and" "or" "do" "set!" "while" "quote" "return" "break"
              "for" "send")))
 
-; Whether `body` applies a primitive or a function to exactly the variables `binds` makes, in
-; their order, or sets a variable to the one it makes: then their codes may take their places,
-; evaluated in the same order.
-(define (applies-binds? binds body)
-  (and (= (kind body) "table") (= (kind (get body 1)) "string") (not (bound-by? binds (get body 1)))
+; Whether `body` applies a primitive or a function to the variables `binds` makes (the head
+; among them), each once
+; and in their order, its other operands constants or variables no set! writes, or sets a
+; variable to the one it makes: then their codes may take their places, evaluated in the same
+; order, and nothing they run can change what the other operands read.
+(define (applies-binds? binds body st)
+  (and (= (kind body) "table")
        (if (= (get body 1) "set!")
            (and (= (len binds) 1) (= (get body 3) (get (get binds 1) 1)) (not (bound-by? binds (get body 2))))
-           (and (not (get SPECIAL-FORMS (get body 1))) (args-are-binds? binds body)))))
+           (and (not (get SPECIAL-FORMS (get body 1))) (args-take-binds? binds body st)))))
 
-(define (args-are-binds? binds body)
-  (let ((same (= (len body) (+ (len binds) 1))) (i 1))
-    (while (and same (<= i (len binds)))
-      (set! same (= (get body (+ i 1)) (get (get binds i) 1)))
+(define (args-take-binds? binds body st)
+  (let ((k 1) (ok #t) (i 1))
+    (while (and ok (<= i (len body)))
+      (let ((a (get body i)))
+        (cond ((and (<= k (len binds)) (= a (get (get binds k) 1))) (set! k (+ k 1)))
+              ((bound-by? binds a) (set! ok #f))
+              (else (set! ok (or (constant? a) (and (= (kind a) "string") (not (get (get st "mut") a))))))))
       (set! i (+ i 1)))
-    same))
+    (and ok (> k (len binds)))))
 
-(define (wrap-let binds body)
-  (cond ((= (len binds) 0) body)
-        ((applies-binds? binds body)
-         (let ((out (list (get body 1))) (i 1) (pre (- (len body) (len binds))))
-           (while (< i pre)
-             (push out (get body (+ i 1)))
-             (set! i (+ i 1)))
-           (set! i 1)
-           (while (<= i (len binds))
-             (push out (get (get binds i) 2))
-             (set! i (+ i 1)))
-           out))
-        (else (list "let" binds body))))
+(define (wrap-let binds body st)
+  (if (= (len binds) 0)
+      body
+      (if (applies-binds? binds body st)
+          (let ((out (list)) (k 1) (i 1))
+            (while (<= i (len body))
+              (if (and (<= k (len binds)) (= (get body i) (get (get binds k) 1)))
+                  (do (push out (get (get binds k) 2)) (set! k (+ k 1)))
+                  (push out (get body i)))
+              (set! i (+ i 1)))
+            out)
+          (list "let" binds body))))
 
 (define (bound-by? binds v)
   (let ((hit #f) (i 1))
@@ -284,7 +288,7 @@
         ((= t "ESC") (sd-escape e env st))
         ((= t "FOR") (sd-for e env st))
         ((= t "THROW") (sd-throw e env st))
-        (else (fail (.. "mix: not a dynamic node: " t)))))
+        (else (sd-values e t env st))))
 
 ; ("LETD" slot init body assigned subst): an atom stands for the variable when it may.
 (define (sd-let e env st)
@@ -296,8 +300,18 @@
           (put! env (get e 2) v)
           (list "let" (list (list v c)) (sx (get e 4) env st))))))
 
-; A static part runs for its effect; a dynamic part is residual.
-(define (push-part out p env st) (if (static? p) (sv p env st) (push out (sd p env st))))
+; A static part runs for its effect; a dynamic part is residual, a nested do's parts its own, and a
+; constant left out where its value is unused.
+(define (push-part out p env st) (if (static? p) (sv p env st) (push-residual out (sd p env st))))
+
+(define (push-residual out c)
+  (cond ((constant? c) nil)
+        ((and (= (kind c) "table") (= (get c 1) "do"))
+         (let ((i 2))
+           (while (<= i (len c))
+             (push-residual out (get c i))
+             (set! i (+ i 1)))))
+        (else (push out c))))
 
 (define (sd-do e env st)
   (let ((out (list "do")) (i 2))
@@ -340,7 +354,7 @@
     (while (<= i (len (get f F-SLOTS)))
       (bind-arg f i (get e (+ i 2)) env env2 binds st)
       (set! i (+ i 1)))
-    (wrap-let binds (sx (get f F-BODY) env2 st))))
+    (wrap-let binds (sx (get f F-BODY) env2 st) st)))
 
 (define (bind-arg f i a env env2 binds st)
   (let ((slot (get (get f F-SLOTS) i)))
@@ -388,7 +402,7 @@
 
 ; ---- functions, cells and escapes ----
 
-; ("FN" slots assigned body)
+; ("FN" slots assigned body vararg)
 (define (sd-fn e env st)
   (let ((params (table)) (i 1) (fnd (get st "fnd")) (wd (get st "wd")))
     (while (<= i (len (get e 2)))
@@ -396,6 +410,7 @@
         (push params v)
         (put! env (get (get e 2) i) v))
       (set! i (+ i 1)))
+    (if (get e 5) (push params "..."))
     (put! st "fnd" (+ fnd 1))
     (put! st "wd" 0)
     (let ((body (sx (get e 4) env st)))

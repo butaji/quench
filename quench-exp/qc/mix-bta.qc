@@ -93,7 +93,7 @@
 (define (written? fi slot) (get (get fi "written") slot))
 
 ; A new table is residual; a stable fact folds when residual, under its dependency.
-(define ALWAYS-DYNAMIC (tag-set '("table" "stable" "stable-field" "method")))
+(define ALWAYS-DYNAMIC (tag-set '("table" "stable" "stable-field" "method" "call*" "list*")))
 
 (define (an-prim e fi dl)
   (let ((d (an-from e 3 fi dl)))
@@ -160,6 +160,22 @@
   (an (get e 6) fi (+ dl 1))
   #t)
 
+; Variables a let-values or a forin binds: dynamic, set at level `dl`.
+(define (an-slots slots fi dl)
+  (let ((i 1))
+    (while (<= i (len slots))
+      (raise fi (get slots i) #t)
+      (put! (get fi "dlv") (get slots i) dl)
+      (set! i (+ i 1)))))
+
+(define (an-forin e fi dl)
+  (an (get e 3) fi dl)
+  (an (get e 4) fi dl)
+  (an (get e 5) fi dl)
+  (an-slots (get e 2) fi (+ dl 1))
+  (an (get e 6) fi (+ dl 1))
+  #t)
+
 (define AN (table))
 (put! AN "const" (fn (e fi dl) #f))
 (put! AN "var" (fn (e fi dl) (dyn? fi (get e 2))))
@@ -171,6 +187,11 @@
 (put! AN "set" an-set)
 (put! AN "while" an-while)
 (put! AN "for" an-for)
+(put! AN "forin" an-forin)
+(put! AN "letv" (fn (e fi dl) (an (get e 3) fi dl) (an-slots (get e 2) fi dl) (an (get e 4) fi dl) #t))
+(put! AN "va" (fn (e fi dl) (an (get e 3) fi dl) #t))
+(put! AN "varef" (fn (e fi dl) #t))
+(put! AN "throw*" (fn (e fi dl) (an-from e 3 fi dl) #t))
 (put! AN "call" an-call)
 (put! AN "prim" an-prim)
 (put! AN "fn" an-fn)
@@ -271,7 +292,7 @@
 (put! AT "while" (fn (e fi) (at-mixed e fi "WHILE" "WHILES" "WHILED")))
 (put! AT "call" at-call)
 (put! AT "prim" at-prim)
-(put! AT "fn" (fn (e fi) (list "FN" (get e 2) (slot-flags fi (get e 2) "assigned") (at (get e 3) fi))))
+(put! AT "fn" (fn (e fi) (list "FN" (get e 2) (slot-flags fi (get e 2) "assigned") (at (get e 3) fi) (get e 4))))
 (put! AT "dcall" (fn (e fi) (at-from (list "DCALL") e 2 fi)))
 (put! AT "and" (fn (e fi) (at-mixed e fi "AND" "ANDS" "ANDD")))
 (put! AT "or" (fn (e fi) (at-mixed e fi "OR" "ORS" "ORD")))
@@ -280,6 +301,11 @@
 (put! AT "cget" (fn (e fi) (list "CGET" (get e 2))))
 (put! AT "cset" (fn (e fi) (list "CSET" (get e 2) (at (get e 3) fi))))
 (put! AT "for" (fn (e fi) (at-from (list "FOR" (get e 2)) e 3 fi)))
+(put! AT "forin" (fn (e fi) (at-from (list "FORIN" (get e 2)) e 3 fi)))
+(put! AT "letv" (fn (e fi) (list "LETV" (get e 2) (at (get e 3) fi) (at (get e 4) fi))))
+(put! AT "va" (fn (e fi) (list "VA" (get e 2) (at (get e 3) fi))))
+(put! AT "varef" (fn (e fi) (list "VAREF" (get e 2))))
+(put! AT "throw*" (fn (e fi) (at-from (list "THROWS" (get e 2)) e 3 fi)))
 (put! AT "esc" (fn (e fi) (list "ESC" (get e 2) (get e 3) (at (get e 4) fi))))
 (put! AT "throw" (fn (e fi) (list "THROW" (get e 2) (at (get e 3) fi))))
 (put! AT "gget" (fn (e fi) (list "GGET" (at (get e 2) fi))))
@@ -301,12 +327,13 @@
 
 ; ---- purity: a function whose body, and every function it calls, writes nothing ----
 
-(define IMPURE (tag-set '("set" "cset" "gset" "dcall" "throw")))
+(define IMPURE (tag-set '("set" "cset" "gset" "dcall" "throw" "throw*" "forin")))
+(define IMPURE-PRIMS (tag-set '("put!" "method" "call*")))
 
 (define (writes? e)
   (cond ((not (pair? e)) #f)
         ((get IMPURE (get e 1)) #t)
-        ((and (= (get e 1) "prim") (or (= (get e 2) "put!") (= (get e 2) "method"))) #t)
+        ((and (= (get e 1) "prim") (get IMPURE-PRIMS (get e 2))) #t)
         ((and (= (get e 1) "call") (not (get (get FNS (get e 2)) "pure"))) #t)
         ((or (= (get e 1) "fn") (= (get e 1) "const")) #f)
         (else (writes-from? e 2))))

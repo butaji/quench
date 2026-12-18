@@ -8,8 +8,8 @@ const LUA_INTERP: &str =
     concat!(include_str!("../../../qc/interp-core.qc"), include_str!("../../../qc/lua-interp.qc"));
 
 /// A VM with mix, lua-interp and Lua's library, `arg` = {"1", inner, "1"} as AWFY reads it.
-fn lua_vm(inner: &[u8]) -> (Vm, Value) {
-    let (mut vm, qc) = vm_with_mix().unwrap();
+fn lua_vm(inner: &[u8]) -> Vm {
+    let (mut vm, _) = vm_with_mix().unwrap();
     crate::lib::open_all(&mut vm);
     load_source(&mut vm, LUA_INTERP, "lua-interp").unwrap();
     let arg = vm.table();
@@ -18,11 +18,11 @@ fn lua_vm(inner: &[u8]) -> (Vm, Value) {
         vm.set(arg, Value::int(i as i64 + 1), a).expect("an integer key");
     }
     vm.set_global("arg", arg);
-    (vm, qc)
+    vm
 }
 
 /// The first projection of lua-interp on `src`: the residual program's text and what it prints.
-fn first_projection(vm: &mut Vm, qc: Value, src: &[u8], name: &str) -> Result<(String, String), String> {
+fn first_projection(vm: &mut Vm, src: &[u8], name: &str) -> Result<(String, String), String> {
     let tree = crate::lua::parse(src, name)?;
     let chunk = vm.from_tree(&tree);
     vm.registry.push(chunk);
@@ -34,7 +34,7 @@ fn first_projection(vm: &mut Vm, qc: Value, src: &[u8], name: &str) -> Result<(S
     let residual = call(vm, "mix", &[prog, entry, division, svals, prefix])?;
     vm.registry.push(residual);
     let shown_text = text(vm, residual);
-    let proto = compile_data(vm, qc, residual, name).map_err(|e| format!("{e}\n{shown_text}"))?;
+    let proto = compile_residual(vm, residual, name).map_err(|e| format!("{e}\n{shown_text}"))?;
     let main = boot::run(vm, proto).map_err(|e| format!("{e}\n{shown_text}"))?[0];
     vm.out.clear();
     let r = vm.call(main, &[]);
@@ -55,8 +55,8 @@ fn tests_lua() -> (Vec<String>, Vec<String>) {
     for name in names {
         let want = std::fs::read_to_string(format!("{dir}/{name}.expected")).unwrap_or_default();
         let src = std::fs::read(format!("{dir}/{name}.lua")).unwrap();
-        let (mut vm, qc) = lua_vm(b"1");
-        match first_projection(&mut vm, qc, &src, &name) {
+        let mut vm = lua_vm(b"1");
+        match first_projection(&mut vm, &src, &name) {
             Ok((_, got)) if got == want => pass.push(name),
             Ok((_, got)) => fail.push(format!("{name}: got {got:?}")),
             Err(e) => fail.push(format!("{name}: {}", e.lines().next().unwrap_or(""))),
@@ -67,13 +67,13 @@ fn tests_lua() -> (Vec<String>, Vec<String>) {
 
 #[test]
 fn first_projection_of_lua_interp_runs_lua() {
-    let (mut vm, qc) = lua_vm(b"1");
+    let mut vm = lua_vm(b"1");
     let src = b"local function fib(n) if n < 2 then return n end return fib(n - 1) + fib(n - 2) end
 local t = {} for i = 1, 10 do t[i] = fib(i) end
 local s = 0 local i = 1 while i <= #t do s = s + t[i] i = i + 1 end
 local o = {v = 3} function o:get(k) return self.v + k end
 print(s, o:get(4), 'a' .. 1)";
-    let (text, out) = first_projection(&mut vm, qc, src, "t").unwrap_or_else(|e| panic!("{e}"));
+    let (text, out) = first_projection(&mut vm, src, "t").unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(out, "143\t7\ta1\n", "{text}");
 }
 
@@ -81,4 +81,27 @@ print(s, o:get(4), 'a' .. 1)";
 fn first_projection_on_tests_lua() {
     let (pass, fail) = tests_lua();
     eprintln!("P1 on tests/lua: {} pass, {} fail\n{}", pass.len(), fail.len(), fail.join("\n"));
+}
+
+/// Prints the residual of the tests/lua program QL_PROBE names, for debugging.
+#[test]
+fn probe_residual() {
+    if let Ok(name) = std::env::var("QL_PROBE") {
+        let src = std::fs::read(format!("{}/tests/lua/{name}.lua", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let mut vm = lua_vm(b"1");
+        match first_projection(&mut vm, &src, &name) {
+            Ok((text, out)) => eprintln!("{text}\n--- output ---\n{out}"),
+            Err(e) => eprintln!("{e}"),
+        }
+    }
+}
+
+/// Runs the QuenchCode QC_PROBE holds through the bootstrap compiler, for debugging.
+#[test]
+fn probe_qc() {
+    if let Ok(src) = std::env::var("QC_PROBE") {
+        let mut vm = lua_vm(b"1");
+        let r = load_source(&mut vm, &src, "probe");
+        eprintln!("{r:?}\n{}", String::from_utf8_lossy(&vm.out));
+    }
 }

@@ -5,8 +5,9 @@
 ; specialized to it is the Lua compiler (the second).
 ;
 ; What Lua adds to the core: statements and blocks (a local scopes over the rest of its block),
-; return and break as escapes, the numeric for, method calls, its operator names and table
-; constructors. Its values and operations are the VM's own, so metamethods, coercions and
+; return and break as escapes, the numeric and generic for, method calls, multiple values (a
+; call, method call or `...` last in a list passes all its values), its operator names and
+; table constructors. Its values and operations are the VM's own, so metamethods, coercions and
 ; int/float arithmetic come with them.
 ;
 ; A block runs as (li-block b i env ret brk until): its statements from b[i], `ret` the escape of
@@ -15,7 +16,8 @@
 
 (define STRUCTURAL '("li-ev" "li-block" "li-stat" "li-local" "li-effects" "li-if" "li-assign"
                      "li-store" "li-table" "li-fields" "li-items" "li-op" "li-end" "li-return"
-                     "ic-ev" "ic-body" "li-const" "li-ev-at" "li-step"))
+                     "ic-ev" "ic-body" "li-const" "li-ev-at" "li-step" "li-func" "li-call"
+                     "li-local-values" "li-assign-values" "li-forin" "li-forin-body" "li-list"))
 
 (define (ic-ev e env) (li-ev e env))
 (define (ic-body f env) (with-return (fn (ret) (li-block (get f 5) KIDS env ret nil nil))))
@@ -33,7 +35,7 @@
               ((= tag "localfunc")
                (let ((c (cell nil)))
                  (let ((inner (list (get s 3) c env)))
-                   (cell-set! c (ic-fn (get (get s 4) 3) KIDS (get s 4) inner))
+                   (cell-set! c (li-func (get s 4) inner))
                    (li-block b (+ i 1) inner ret brk until))))
               ((= tag "return") (li-return (get s 3) env ret))
               (else (li-stat s env ret brk) (li-block b (+ i 1) env ret brk until))))))
@@ -45,10 +47,31 @@
 ; local names = exprs: each name a cell of its expression, evaluated in the scope before them.
 (define (li-local s j b i env inner ret brk until)
   (let ((names (get s 3)) (exprs (get s 4)))
-    (if (> j (len names))
-        (do (li-effects exprs j env) (li-block b (+ i 1) inner ret brk until))
-        (let ((c (cell (li-ev-at exprs j env))))
-          (li-local s (+ j 1) b i env (list (li-name (get names j)) c inner) ret brk until)))))
+    (cond ((> j (len names)) (li-effects exprs j env) (li-block b (+ i 1) inner ret brk until))
+          ((and (= j (len exprs)) (< j (len names)) (li-multi? exprs))
+           (li-local-values s j b i env inner ret brk until))
+          (else (let ((c (cell (li-ev-at exprs j env))))
+          (li-local s (+ j 1) b i env (list (li-name (get names j)) c inner) ret brk until))))))
+
+; Whether the last of a list of expressions passes all its values.
+(define MULTI (tag-set '("call" "method" "vararg")))
+(define (li-multi? es) (and (>= (len es) KIDS) (get MULTI (get (get es (len es)) 1))))
+
+; The names from j on bound to the values of the last expression (2 to 4 of them).
+(define (li-local-values s j b i env inner ret brk until)
+  (let ((ns (get s 3)) (e (get (get s 4) j)) (m (- (len (get s 3)) (- j 1))))
+    (cond ((= m 2)
+           (let-values ((x1 x2) (li-ev e env))
+             (let ((c1 (cell x1)) (c2 (cell x2)))
+               (li-block b (+ i 1) (list (li-name (get ns (+ j 1))) c2 (list (li-name (get ns j)) c1 inner))
+                         ret brk until))))
+          ((= m 3)
+           (let-values ((x1 x2 x3) (li-ev e env))
+             (let ((c1 (cell x1)) (c2 (cell x2)) (c3 (cell x3)))
+               (li-block b (+ i 1) (list (li-name (get ns (+ j 2))) c3 (list (li-name (get ns (+ j 1))) c2
+                                         (list (li-name (get ns j)) c1 inner)))
+                         ret brk until))))
+          (else (fail "lua-interp: a local of more than three values from one expression")))))
 
 ; A name, or an attributed name {attrib, line, name, attribute}.
 (define (li-name x) (if (= (kind x) "string") x (get x 3)))
@@ -59,8 +82,17 @@
 (define (li-effects es j env)
   (if (<= j (len es)) (do (li-ev (get es j) env) (li-effects es (+ j 1) env))))
 
+; return exprs: one value, or all of them, the last passing all its values.
 (define (li-return es env ret)
-  (throw ret (li-ev-at es KIDS env)))
+  (let ((n (- (len es) (- KIDS 1))))
+    (cond ((= n 0) (call* throw ret))
+          ((and (= n 1) (not (li-multi? es))) (throw ret (li-ev (get es KIDS) env)))
+          ((= n 1) (call* throw ret (li-ev (get es KIDS) env)))
+          ((= n 2) (call* throw ret (li-ev (get es 3) env) (li-ev (get es 4) env)))
+          ((= n 3) (call* throw ret (li-ev (get es 3) env) (li-ev (get es 4) env) (li-ev (get es 5) env)))
+          ((= n 4) (call* throw ret (li-ev (get es 3) env) (li-ev (get es 4) env) (li-ev (get es 5) env)
+                          (li-ev (get es 6) env)))
+          (else (fail "lua-interp: a return of more than four expressions")))))
 
 (define (li-stat s env ret brk)
   (let ((tag (get s 1)))
@@ -75,6 +107,7 @@
            (with-break (fn (k) (for (x (li-ev (get s 4) env) (li-ev (get s 5) env) (li-step s env))
                                  (let ((c (cell x))) (li-block (get s 7) KIDS (list (get s 3) c env) ret k nil))))))
           ((= tag "function") (li-store (get s 3) (li-ev (get s 4) env) env))
+          ((= tag "forin") (with-break (fn (k) (li-forin s env ret k))))
           ((= tag "break") (throw brk nil))
           ((= tag "do") (li-block (get s 3) KIDS env ret brk nil))
           (else (fail (.. "lua-interp: no statement " tag))))))
@@ -92,10 +125,42 @@
 ; targets = exprs: every expression evaluated, then the targets stored right to left.
 (define (li-assign ts es j env)
   (cond ((> j (len ts)) (li-effects es j env))
+        ((and (= j (len es)) (< j (len ts)) (li-multi? es)) (li-assign-values ts (get es j) j env))
         ((= (len ts) KIDS) (li-store (get ts j) (li-ev-at es j env) env) (li-effects es (+ j 1) env))
         (else (let ((c (cell (li-ev-at es j env))))
                 (li-assign ts es (+ j 1) env)
                 (li-store (get ts j) (cell-get c) env)))))
+
+; The targets from j on set to the values of e (2 or 3 of them), right to left.
+(define (li-assign-values ts e j env)
+  (let ((m (- (len ts) (- j 1))))
+    (cond ((= m 2) (let-values ((x1 x2) (li-ev e env))
+                     (li-store (get ts (+ j 1)) x2 env)
+                     (li-store (get ts j) x1 env)))
+          ((= m 3) (let-values ((x1 x2 x3) (li-ev e env))
+                     (li-store (get ts (+ j 2)) x3 env)
+                     (li-store (get ts (+ j 1)) x2 env)
+                     (li-store (get ts j) x1 env)))
+          (else (fail "lua-interp: an assignment of more than three values from one expression")))))
+
+; for names in exprs: the iterator triple, from one expression's values or up to three.
+(define (li-forin s env ret k)
+  (let ((es (get s 4)))
+    (if (= (len es) KIDS)
+        (let-values ((f st ctl) (li-ev (get es KIDS) env)) (li-forin-body s f st ctl env ret k))
+        (li-forin-body s (li-ev-at es 3 env) (li-ev-at es 4 env) (li-ev-at es 5 env) env ret k))))
+
+(define (li-forin-body s f st ctl env ret k)
+  (let ((ns (get s 3)) (b (get s 5)) (n (- (len (get s 3)) (- KIDS 1))))
+    (cond ((= n 1) (forin (x1) (f st ctl)
+                     (let ((c1 (cell x1))) (li-block b KIDS (list (get ns 3) c1 env) ret k nil))))
+          ((= n 2) (forin (x1 x2) (f st ctl)
+                     (let ((c1 (cell x1)) (c2 (cell x2)))
+                       (li-block b KIDS (list (get ns 4) c2 (list (get ns 3) c1 env)) ret k nil))))
+          ((= n 3) (forin (x1 x2 x3) (f st ctl)
+                     (let ((c1 (cell x1)) (c2 (cell x2)) (c3 (cell x3)))
+                       (li-block b KIDS (list (get ns 5) c3 (list (get ns 4) c2 (list (get ns 3) c1 env))) ret k nil))))
+          (else (fail "lua-interp: a generic for of more than three names")))))
 
 (define (li-store t v env)
   (if (= (get t 1) "name")
@@ -108,14 +173,20 @@
   (let ((tag (get e 1)))
     (cond ((= tag "name") (ic-var (get e 3) env))
           ((= tag "index") (get (li-ev (get e 3) env) (li-ev (get e 4) env)))
-          ((= tag "call") (ic-call (li-ev (get e 3) env) (get e 4) KIDS env))
+          ((= tag "call") (li-call (li-ev (get e 3) env) (get e 4) env))
           ((= tag "method") (ic-method (li-ev (get e 3) env) (get e 4) (get e 5) KIDS env))
           ((= tag "and") (and (li-ev (get e 3) env) (li-ev (get e 4) env)))
           ((= tag "or") (or (li-ev (get e 3) env) (li-ev (get e 4) env)))
-          ((= tag "func") (ic-fn (get e 3) KIDS e env))
+          ((= tag "func") (li-func e env))
+          ((= tag "vararg") (let ((va (ic-lookup env "..."))) (va-all va)))
           ((= tag "table") (li-table e env))
           ((= tag "paren") (li-ev (get e 3) env))
           (else (li-const e tag env)))))
+
+(define (li-call f es env) (if (li-multi? es) (ic-call* f es KIDS env) (ic-call f es KIDS env)))
+
+; A func node {func, line, names, vararg, block, name}.
+(define (li-func e env) (if (get e 4) (ic-fn-va (get e 3) KIDS e env) (ic-fn (get e 3) KIDS e env)))
 
 (define (li-const e tag env)
   (cond ((= tag "nil") nil)
@@ -136,10 +207,24 @@
 
 ; {items..., fields...}: a new table, items at 1, 2, ..., then each field.
 (define (li-table e env)
-  (let ((t (table)))
-    (li-items t (get e 3) KIDS env)
-    (li-fields t (get e 4) KIDS env)
-    t))
+  (if (li-multi? (get e 3))
+      (let ((t (li-list (get e 3) env)))
+        (li-fields t (get e 4) KIDS env)
+        t)
+      (let ((t (table)))
+        (li-items t (get e 3) KIDS env)
+        (li-fields t (get e 4) KIDS env)
+        t)))
+
+; Items whose last passes all its values: one list* (up to four items).
+(define (li-list items env)
+  (let ((n (- (len items) (- KIDS 1))))
+    (cond ((= n 1) (list* (li-ev (get items 3) env)))
+          ((= n 2) (list* (li-ev (get items 3) env) (li-ev (get items 4) env)))
+          ((= n 3) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env)))
+          ((= n 4) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env)
+                          (li-ev (get items 6) env)))
+          (else (fail "lua-interp: a table of more than four items before a multiple value")))))
 
 (define (li-items t items j env)
   (if (<= j (len items))

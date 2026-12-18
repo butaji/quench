@@ -30,3 +30,7 @@
 
 ; A method call o:name(args): residual, the VM's self call (send).
 (define (method o name a b c d) ((get o name) o a b c d))
+
+; A function's varargs as one value, and all of them again (Lua's table.pack and table.unpack).
+(define (va-pack ...) (call* (get table "pack") (...)))
+(define (va-all va) (call* (get table "unpack") va 1 (get va "n")))
