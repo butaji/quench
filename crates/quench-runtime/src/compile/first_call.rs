@@ -276,9 +276,12 @@ impl Stubs<'_> {
     }
 
     /// Whether a program keeps a replay: it has functions a replay compiles (unless
-    /// `no_replays`), or first-call stubs, whose chunks compile with its layout tables.
+    /// `no_replays`), or any first-call stub, whose chunks compile with its layout tables.
     pub(super) fn keep_replay(&self, no_replays: bool) -> bool {
-        !no_replays || !self.roots.is_empty() || !self.nested.is_empty()
+        !no_replays
+            || !self.roots.is_empty()
+            || !self.nested.is_empty()
+            || !self.streamed_roots.is_empty()
     }
 }
 
