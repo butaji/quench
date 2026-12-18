@@ -129,6 +129,9 @@ pub struct Heap {
     /// collection frees the id: a reader that takes one long subject again and again (a tokenizer's
     /// regexp over its whole source) copies it once, not per call. A collection empties it.
     pub(super) host_texts: super::host_texts::HostTexts,
+    /// The realms other than the main one that functions were created in, by the index their
+    /// records hold (`KindWords::realm`).
+    pub(crate) function_realms: super::FunctionRealms,
     /// What the last full collection kept, which the generational pacing grows from.
     pub(super) live_after_full: usize, // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Keep one post-sweep live record: fold live_after_full and the legacy_live alias into it; delete the overlapping baseline.
     /// What the full collection that last traced closure environments through their reads

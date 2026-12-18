@@ -91,6 +91,8 @@ macro_rules! parallel_mark_view {
             /// iterator's trace.
             iterator_helpers: &'heap Slab<Box<IteratorHelper>>,
             generators: &'heap Slab<Box<GeneratorRecord>>,
+            /// The realms function records name by index, read by a function's trace.
+            function_realms: &'heap super::FunctionRealms,
             $($view: ParallelRecordMarks<'heap, $elem>,)*
             /// The keys weak map values wait for, which change only between rounds.
             ephemerons: &'heap weak::EphemeronWork,
@@ -120,6 +122,7 @@ macro_rules! parallel_mark_view {
                     environment_scopes: &heap.environment_scopes,
                     iterator_helpers: &heap.iterator_helpers,
                     generators: &heap.generators,
+                    function_realms: &heap.function_realms,
                     $($view: heap.$field.parallel_marks(),)*
                     ephemerons,
                     reads_closures,

@@ -145,6 +145,8 @@ pub mod layouts;
 mod maintenance;
 mod reset;
 mod host_texts;
+mod function_realms;
+pub(crate) use function_realms::FunctionRealms;
 mod sparse;
 mod sweep;
 mod trace_walk;
