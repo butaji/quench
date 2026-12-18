@@ -65,10 +65,11 @@ pub fn run(prog: &Program, st: &mut State, func: u32, base: usize) -> Step {
 }
 
 fn exec<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, mark: usize) -> Step {
+    let counting = counters::on();
     loop {
         let ins = cur.code.ins[cur.pc];
         cur.pc += 1;
-        if counters::on() { counters::note(&mut st.counts, cur.code, ins) }
+        if counting { counters::note(&mut st.counts, cur.code, ins) }
         let base = cur.base;
         match ins {
             Ins::Mov { dst, src } => st.stack[base + usize::from(dst)] = read(&st.stack, base, src),
