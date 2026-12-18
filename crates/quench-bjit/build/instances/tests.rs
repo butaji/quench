@@ -95,6 +95,38 @@ fn heap_residuals_are_closed_and_idempotent() {
 }
 
 #[test]
+fn dense_entry_store_aliases_only_single_steps() {
+    use library::*;
+    let catalog = heap_library();
+    let canonical = (STORE_ROW, true, MEM, MEM, MEM);
+    let rows: Vec<_> = catalog
+        .into_iter()
+        .filter(|(kind, entry, ..)| *kind == STORE_ROW && *entry)
+        .collect();
+    assert!(rows.contains(&canonical));
+    let mut aliases = Aliases::default();
+    let mut emitted = String::new();
+    for code in &rows {
+        aliases.stencil(&mut emitted, &[Node::Heap(*code)]);
+    }
+    let target = supernode_rules::name(&[Node::Heap(canonical)]);
+    assert_eq!(emitted.lines().count(), 1);
+    assert_eq!(aliases.names.len(), 1);
+    assert_eq!(aliases.names[&target].len(), rows.len() - 1);
+
+    let pair = [
+        Node::Heap((STORE_ROW, true, MEM, 1, 2)),
+        Node::Heap((STORE_ROW, true, MEM, 3, 4)),
+    ];
+    let mut fused = String::new();
+    let mut fused_aliases = Aliases::default();
+    fused_aliases.stencil(&mut fused, &pair);
+    assert!(fused.contains("store_row::<true, 1, 2>"));
+    assert!(fused.contains("store_row::<true, 3, 4>"));
+    assert!(fused_aliases.names.is_empty());
+}
+
+#[test]
 fn number_residuals_are_closed_and_idempotent() {
     use library::*;
     let catalog: std::collections::BTreeSet<_> = library().into_iter().collect();
