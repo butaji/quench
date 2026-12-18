@@ -16,6 +16,21 @@ pub use source::tokens;
 #[path = "../../quench-runtime/src/fnv.rs"]
 pub mod fnv;
 
+/// Digest exact binary inputs without retaining an entire library or executable.
+pub fn file_digest(path: &std::path::Path) -> std::io::Result<[u8; 16]> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path)?;
+    let mut hash = SipHasher13::new();
+    let mut buffer = [0; 32 * 1024];
+    loop {
+        let n = file.read(&mut buffer)?;
+        if n == 0 {
+            return Ok(hash.finish128().as_bytes());
+        }
+        hash.write(&buffer[..n]);
+    }
+}
+
 /// A change to the token projection retires saved family folds.
 pub const TOKEN_RULE: u128 =
     fnv::fnv128_bytes(fnv::FNV128_OFFSET_BASIS, include_bytes!("source.rs"));
