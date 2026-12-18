@@ -3,11 +3,23 @@
 
 use super::*;
 
+/// The running frame of this thread, created on the first call. Its address never changes.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn frame_in_lane() -> *mut BodyRunContext {
-    let frame = LANE_FRAME.with(std::cell::UnsafeCell::get);
-    // SAFETY: the frame is reached only through this pointer, on its thread, and no
-    // reference into it outlives the statement that makes it.
-    unsafe { (*frame).get_or_insert_with(BodyRunContext::new) as *mut BodyRunContext }
+    let frame = LANE_FRAME.get();
+    if frame.is_null() {
+        return new_lane_frame();
+    }
+    frame
+}
+
+/// Allocates this thread's frame once; it lives for the thread.
+#[cold]
+#[inline(never)]
+fn new_lane_frame() -> *mut BodyRunContext {
+    let frame = Box::into_raw(Box::new(BodyRunContext::new()));
+    LANE_FRAME.set(frame);
+    frame
 }
 
 /// Direct calls a run nests natively: past them, a call takes the lane's helper path. The
@@ -170,6 +182,6 @@ impl Default for BodyRunContext {
     }
 }
 
-thread_local! {
-    pub static LANE_FRAME: std::cell::UnsafeCell<Option<BodyRunContext>> = const { std::cell::UnsafeCell::new(None) };
-}
+/// This thread's lane frame, leaked on first use (null until then).
+#[thread_local]
+pub static LANE_FRAME: std::cell::Cell<*mut BodyRunContext> = std::cell::Cell::new(std::ptr::null_mut());

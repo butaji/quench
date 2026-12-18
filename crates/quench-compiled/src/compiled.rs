@@ -420,18 +420,16 @@ pub fn body_running_in_lane() -> bool {
 /// VM takes the old one's addresses, binds its run and rereads the bases (`refresh_object_bases`).
 #[unsafe(no_mangle)]
 fn quench_engine_end_lane_run() {
-    LANE_FRAME.with(|frame| {
-        // SAFETY: as `frame_in_lane`; no lane body runs while a VM's programs drop.
-        if let Some(frame) = unsafe { &mut *frame.get() } {
-            let dispatch = &mut frame.dispatch;
-            (
-                dispatch.vm,
-                dispatch.residual,
-                dispatch.field_entries,
-                dispatch.bases_vm,
-            ) = (0, 0, 0, 0);
-        }
-    });
+    // SAFETY: as `frame_in_lane`; no lane body runs while a VM's programs drop.
+    if let Some(frame) = unsafe { LANE_FRAME.get().as_mut() } {
+        let dispatch = &mut frame.dispatch;
+        (
+            dispatch.vm,
+            dispatch.residual,
+            dispatch.field_entries,
+            dispatch.bases_vm,
+        ) = (0, 0, 0, 0);
+    }
 }
 const _: quench_runtime::vm::layer_hooks::signatures::end_lane_run = quench_engine_end_lane_run;
 
