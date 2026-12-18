@@ -1,0 +1,15 @@
+false	plain
+here
+up
+7
+false	nil
+assertion failed!
+custom
+true
+1	unused	3
+false	bad argument #1 to 'assert' (value expected)
+false	bad argument #1 to 'pcall' (value expected)
+true	1	nil	3
+attempt to perform arithmetic on a nil value
+false	nil
+1
