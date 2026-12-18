@@ -7,6 +7,8 @@
 //! * memory: peak RSS of the measured run; time: wall time of the measured run (`--args`, else
 //!   `1 20 1`, or a size the benchmark verifies: `VERIFIED_ARGS`).
 //!
+//! `quench-board --gate [all]` runs the correctness gate (`gate.rs`).
+//!
 //! `quench-board --limits [--json FILE] [--runs N] [--floor BIN] [--label NAME]` instead measures the
 //! physical limits of startup and RSS per program (an empty file and `print(1)`) against the floor
 //! binary and the best peer: callgrind instructions, page faults, RSS at exit, wall time and
@@ -21,11 +23,13 @@
 //! through, so `QUENCH_DEV=qc-live` checks QuenchCode edits with no rebuild. Peers come from
 //! `QUENCH_LUA` and `QUENCH_LUAJIT` (default `lua5.4` and `luajit` on PATH).
 
+use quench_core::trace::MS;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 mod ab;
+mod gate;
 mod limits;
 mod limits_report;
 mod measure;
@@ -44,6 +48,8 @@ const DEFAULT_TIMEOUT_SECS: u64 = 120;
 const EXIT_FAILURE: i32 = 1;
 const EXIT_USAGE: i32 = 2;
 const LIMITS_FLAG: &str = "--limits";
+const GATE_FLAG: &str = "--gate";
+const GATE_ALL: &str = "all";
 const AB_FLAG: &str = "--ab";
 
 struct Options {
@@ -167,27 +173,38 @@ fn row(name: &str, q: &Result2, peers: &[Result2]) -> bool {
     pass
 }
 
-const MS: f64 = 1000.0;
 const KB: f64 = 1024.0;
 
-fn main() {
-    if let Some(i) = std::env::args().position(|a| a == AB_FLAG) {
-        let argv: Vec<String> = std::env::args().skip(i + 1).collect();
-        match ab::parse(&argv) {
-            Ok(args) if ab::run(&args, &default_options()) => return,
-            Ok(_) => std::process::exit(EXIT_FAILURE),
+/// The exit status of a subcommand (`--ab`, `--gate`, `--limits`), or `None` for the board itself.
+fn subcommand() -> Option<i32> {
+    let argv: Vec<String> = std::env::args().collect();
+    let at = |flag: &str| argv.iter().position(|a| a == flag);
+    if let Some(i) = at(AB_FLAG) {
+        return Some(match ab::parse(&argv[i + 1..]) {
+            Ok(args) if ab::run(&args, &default_options()) => 0,
+            Ok(_) => EXIT_FAILURE,
             Err(e) => {
                 eprintln!("quench-board --ab: {e}");
-                std::process::exit(EXIT_USAGE);
+                EXIT_USAGE
             }
-        }
+        });
     }
-    if std::env::args().any(|a| a == LIMITS_FLAG) {
-        if let Err(e) = limits::execute(std::env::args().skip(1).filter(|a| a != LIMITS_FLAG)) {
+    if let Some(i) = at(GATE_FLAG) {
+        let all = argv.get(i + 1).is_some_and(|a| a == GATE_ALL);
+        return Some(if gate::execute(all, &engines().swap_remove(0).program) { 0 } else { EXIT_FAILURE });
+    }
+    at(LIMITS_FLAG).map(|_| match limits::execute(argv.iter().skip(1).filter(|a| *a != LIMITS_FLAG).cloned()) {
+        Ok(()) => 0,
+        Err(e) => {
             eprintln!("quench-board --limits: {e}");
-            std::process::exit(EXIT_FAILURE);
+            EXIT_FAILURE
         }
-        return;
+    })
+}
+
+fn main() {
+    if let Some(code) = subcommand() {
+        std::process::exit(code);
     }
     let o = options();
     let engines = engines();
