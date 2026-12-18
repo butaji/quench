@@ -1,0 +1,4 @@
+11	4.0	16	10
+integer	float	4.0
+10	-2	3
+false	arith_string_numbers.lua:4: attempt to add a 'string' with a 'number'

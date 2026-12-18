@@ -24,6 +24,7 @@ use fun::Fun;
 use frame::Ci;
 
 pub use arith::{Arith, N};
+pub use arith::{float_to_int, to_int};
 pub use error::type_name;
 
 /// A native call's arguments: `n` values on the VM stack from `base`. A native writes its results

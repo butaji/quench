@@ -1,18 +1,25 @@
-//! The base and table libraries, as natives over the VM API. Argument indices are 0-based
+//! The standard libraries (base, table, math, os, io), as natives over the VM API. Argument indices are 0-based
 //! (`Vm::arg`); error messages number them from 1, as Lua does.
 
 pub mod args;
 pub mod base;
+pub mod io;
+pub mod math;
+pub mod os;
+pub mod random;
 pub mod sort;
 pub mod table;
 
 use crate::value::Value;
 use crate::vm::{N, NativeFn, Vm, type_name};
 
-/// Opens the base and table libraries into the VM's globals.
+/// Opens every library into the VM's globals.
 pub fn open_all(vm: &mut Vm) {
     base::open(vm);
     table::open(vm);
+    math::open(vm);
+    os::open(vm);
+    io::open(vm);
 }
 
 /// `luaL_where` level of the Lua code that called the running native.
@@ -21,9 +28,37 @@ pub const CALLER: usize = 1;
 /// Registers the native `f` as field `name` of table `t`.
 pub fn set_field_fn(vm: &mut Vm, t: Value, name: &str, f: NativeFn) {
     let func = vm.native(f);
-    let key = vm.string(name.as_bytes());
-    // A string key cannot be invalid.
-    let _ = vm.set(t, key, func);
+    set_field(vm, t, name, func);
+}
+
+/// A new table whose fields are the natives `funcs`. Values Rust holds while it is built are
+/// rooted in the registry until it is complete.
+pub fn table_of(vm: &mut Vm, funcs: &[(&str, NativeFn)]) -> Value {
+    let mark = vm.registry.len();
+    let t = vm.table();
+    vm.registry.push(t);
+    for &(key, f) in funcs {
+        let k = vm.string(key.as_bytes());
+        vm.registry.push(k);
+        let v = vm.native(f);
+        vm.registry.push(v);
+        vm.set(t, k, v).expect("library keys are strings");
+    }
+    vm.registry.truncate(mark);
+    t
+}
+
+/// `table_of`, set as the global `name`.
+pub fn module(vm: &mut Vm, name: &str, funcs: &[(&str, NativeFn)]) -> Value {
+    let t = table_of(vm, funcs);
+    vm.set_global(name, t);
+    t
+}
+
+/// Sets field `key` of the table `t` to `v`.
+pub fn set_field(vm: &mut Vm, t: Value, key: &str, v: Value) {
+    let k = vm.string(key.as_bytes());
+    vm.set(t, k, v).expect("library keys are strings");
 }
 
 /// `t[i]` through metamethods, with an integer key.

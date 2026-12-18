@@ -1,7 +1,7 @@
 //! The table library (`ltablib.c`): insert, remove, concat, unpack and sort. Element access goes
 //! through metamethods, as Lua 5.4's `lua_geti`/`lua_seti` do.
 
-use super::args::{check_integer, check_table, opt_bytes, opt_integer, LibResult};
+use super::args::{int_arg, check_table, opt_bytes, int_opt, LibResult};
 use super::sort;
 use super::{arg_error, geti, len_of, lib_error, seti, set_field_fn};
 use crate::value::Value;
@@ -36,7 +36,7 @@ fn insert(vm: &mut Vm, a: Args) -> LibResult<usize> {
             seti(vm, t, end, v)?;
         }
         3 => {
-            let pos = check_integer(vm, a, 1, "insert")?;
+            let pos = int_arg(vm, a, 1, "insert")?;
             if (pos as u64).wrapping_sub(1) >= end as u64 {
                 return Err(arg_error(vm, 1, "insert", "position out of bounds"));
             }
@@ -57,7 +57,7 @@ fn insert(vm: &mut Vm, a: Args) -> LibResult<usize> {
 fn remove(vm: &mut Vm, a: Args) -> LibResult<usize> {
     let t = check_table(vm, a, 0, "remove")?;
     let size = len_of(vm, t)?;
-    let mut pos = opt_integer(vm, a, 1, "remove", size)?;
+    let mut pos = int_opt(vm, a, 1, "remove", size)?;
     if pos != size && (pos as u64).wrapping_sub(1) > size as u64 {
         return Err(arg_error(vm, 1, "remove", "position out of bounds"));
     }
@@ -75,8 +75,8 @@ fn remove(vm: &mut Vm, a: Args) -> LibResult<usize> {
 fn concat(vm: &mut Vm, a: Args) -> LibResult<usize> {
     let t = check_table(vm, a, 0, "concat")?;
     let sep = opt_bytes(vm, a, 1, "concat", b"")?;
-    let first = opt_integer(vm, a, 2, "concat", 1)?;
-    let last = if vm.arg(a, 3).is_nil() { len_of(vm, t)? } else { check_integer(vm, a, 3, "concat")? };
+    let first = int_opt(vm, a, 2, "concat", 1)?;
+    let last = if vm.arg(a, 3).is_nil() { len_of(vm, t)? } else { int_arg(vm, a, 3, "concat")? };
     let mut buf = Vec::new();
     for i in first..=last {
         let v = geti(vm, t, i)?;
@@ -106,8 +106,8 @@ fn push_element(vm: &mut Vm, buf: &mut Vec<u8>, v: Value, i: i64) -> LibResult<(
 /// `unpack(t, i, j)`: the elements i..j of `t`, `i` defaulting to 1 and `j` to the length.
 fn unpack(vm: &mut Vm, a: Args) -> LibResult<usize> {
     let t = vm.arg(a, 0);
-    let first = opt_integer(vm, a, 1, "unpack", 1)?;
-    let last = if vm.arg(a, 2).is_nil() { len_of(vm, t)? } else { check_integer(vm, a, 2, "unpack")? };
+    let first = int_opt(vm, a, 1, "unpack", 1)?;
+    let last = if vm.arg(a, 2).is_nil() { len_of(vm, t)? } else { int_arg(vm, a, 2, "unpack")? };
     if first > last {
         return Ok(0);
     }

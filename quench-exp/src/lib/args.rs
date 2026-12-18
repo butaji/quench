@@ -1,13 +1,10 @@
 //! Argument checks, as lauxlib's `luaL_check*`: a failure is the error value Lua raises for it.
 
-use super::arg_error;
-use crate::value::{TAG_FUNC, TAG_TABLE, Value};
-use crate::vm::{Args, N, Vm, type_name};
+pub use super::arg_error;
+use crate::value::{TAG_FUNC, TAG_STR, TAG_TABLE, Value};
+use crate::vm::{Args, N, Vm, to_int, type_name};
 
 pub type LibResult<T> = Result<T, Value>;
-
-/// 2^63: floats at or past it (or below its negation) have no 64-bit integer value.
-const INT_LIMIT: f64 = 9_223_372_036_854_775_808.0;
 
 /// "f: bad argument #i (expected, got T)" for argument `i`, "no value" past the arguments.
 pub fn type_error(vm: &mut Vm, a: Args, i: usize, f: &str, expected: &str) -> Value {
@@ -34,23 +31,6 @@ pub fn check_function(vm: &mut Vm, a: Args, i: usize, f: &str) -> LibResult<Valu
     if v.is(TAG_FUNC) { Ok(v) } else { Err(type_error(vm, a, i, f, "function")) }
 }
 
-/// Argument `i` as an integer, which must be present (`luaL_checkinteger`): a number, or a
-/// numeric string, with an exact integer value.
-pub fn check_integer(vm: &mut Vm, a: Args, i: usize, f: &str) -> LibResult<i64> {
-    let v = vm.arg(a, i);
-    match Vm::to_number(v) {
-        Some(N::I(n)) => Ok(n),
-        Some(N::F(x)) if x.fract() == 0.0 && (-INT_LIMIT..INT_LIMIT).contains(&x) => Ok(x as i64),
-        Some(N::F(_)) => Err(arg_error(vm, i, f, "number has no integer representation")),
-        None => Err(type_error(vm, a, i, f, "number")),
-    }
-}
-
-/// Argument `i` as an integer, or `default` when it is absent or nil (`luaL_optinteger`).
-pub fn opt_integer(vm: &mut Vm, a: Args, i: usize, f: &str, default: i64) -> LibResult<i64> {
-    if vm.arg(a, i).is_nil() { Ok(default) } else { check_integer(vm, a, i, f) }
-}
-
 /// Argument `i` as bytes: a string, or a number converted to its text (`luaL_checklstring`).
 pub fn check_bytes(vm: &mut Vm, a: Args, i: usize, f: &str) -> LibResult<Vec<u8>> {
     let v = vm.arg(a, i);
@@ -66,4 +46,45 @@ pub fn check_bytes(vm: &mut Vm, a: Args, i: usize, f: &str) -> LibResult<Vec<u8>
 /// Argument `i` as bytes, or `default` when it is absent or nil (`luaL_optlstring`).
 pub fn opt_bytes(vm: &mut Vm, a: Args, i: usize, f: &str, default: &[u8]) -> LibResult<Vec<u8>> {
     if vm.arg(a, i).is_nil() { Ok(default.to_vec()) } else { check_bytes(vm, a, i, f) }
+}
+
+/// The number `v` denotes as a library argument: an integer stays one, and a string converts to
+/// a float (`luaL_checknumber`).
+pub fn number_of(v: Value) -> Option<N> {
+    if v.is(TAG_STR) { Vm::to_number(v).map(|n| N::F(n.float())) } else { Vm::number(v) }
+}
+
+/// Argument `i` as a number (`luaL_checknumber`), or the error.
+pub fn number_arg(vm: &mut Vm, a: Args, i: usize, name: &str) -> Result<N, Value> {
+    match number_of(vm.arg(a, i)) {
+        Some(n) => Ok(n),
+        None => Err(type_error(vm, a, i, name, "number")),
+    }
+}
+
+/// Argument `i` as a float (`luaL_checknumber`).
+pub fn float_arg(vm: &mut Vm, a: Args, i: usize, name: &str) -> Result<f64, Value> {
+    number_arg(vm, a, i, name).map(|n| n.float())
+}
+
+/// Argument `i` as a float, or `default` when it is absent or nil (`luaL_optnumber`).
+pub fn float_opt(vm: &mut Vm, a: Args, i: usize, name: &str, default: f64) -> Result<f64, Value> {
+    if vm.arg(a, i).is_nil() { Ok(default) } else { float_arg(vm, a, i, name) }
+}
+
+/// Argument `i` as an integer (`luaL_checkinteger`): integers, integral floats, numeric strings.
+pub fn int_arg(vm: &mut Vm, a: Args, i: usize, name: &str) -> Result<i64, Value> {
+    let v = vm.arg(a, i);
+    if let Some(n) = to_int(v) {
+        return Ok(n);
+    }
+    if Vm::to_number(v).is_some() {
+        return Err(arg_error(vm, i, name, "number has no integer representation"));
+    }
+    Err(type_error(vm, a, i, name, "number"))
+}
+
+/// Argument `i` as an integer, or `default` when it is absent or nil (`luaL_optinteger`).
+pub fn int_opt(vm: &mut Vm, a: Args, i: usize, name: &str, default: i64) -> Result<i64, Value> {
+    if vm.arg(a, i).is_nil() { Ok(default) } else { int_arg(vm, a, i, name) }
 }
