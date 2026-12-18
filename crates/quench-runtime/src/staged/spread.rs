@@ -42,6 +42,23 @@ pub struct GatheredCall {
     pub passing: Passing,
 }
 
+impl<W, P> Operation<W, P> {
+    /// The call whose arguments the VM gathers: a spread call or a `super(...)` construction.
+    pub fn gathered_call(&self) -> Option<(GatheredCall, Option<Register>)> {
+        match *self {
+            Self::SpreadCall { destination, callee, receiver, arguments, passing } => Some((
+                GatheredCall { callee, receiver: Some(receiver), arguments, passing },
+                Some(destination),
+            )),
+            Self::SuperCall { destination, callee, arguments, passing } => Some((
+                GatheredCall { callee, receiver: None, arguments, passing },
+                Some(destination),
+            )),
+            _ => None,
+        }
+    }
+}
+
 impl GatheredCall {
     /// An array call passes the array's elements. An iterable can run
     /// guest code while gathering, and a super construction needs new.target.
