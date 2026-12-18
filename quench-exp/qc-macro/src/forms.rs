@@ -158,6 +158,9 @@ impl Emit<'_> {
             Some((params, body)) => {
                 let fixed = self.facts.functions.get(name).is_some_and(|&(l, _)| l == self.next_lambda());
                 let l = self.function(fixed.then_some(name), params, body)?;
+                if self.native_names.iter().any(|n| n == name) {
+                    self.natives.push((name.to_string(), l));
+                }
                 self.closure(l)?
             }
             None => self.expr(&rest[0], false)?,

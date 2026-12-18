@@ -28,16 +28,12 @@ pub fn arg(a: &[Value], i: usize) -> Value {
     a.get(i).copied().unwrap_or(Value::NIL)
 }
 
-/// The arguments of a `__call`, every value after the callee, up to the `N` a callee can take
-/// (extra arguments are dropped, as a Lua function drops them): the array and their count.
+/// A native's arguments in place, not borrowing the VM: they stay put for the native's whole run
+/// (`Vm::args`) and generated code only reads them.
 #[inline(always)]
-pub fn call_args<const N: usize>(vm: &mut Vm, a: Args) -> ([Value; N], usize) {
-    let mut args = [Value::NIL; N];
-    let n = a.n.saturating_sub(1).min(N);
-    for (i, v) in args[..n].iter_mut().enumerate() {
-        *v = vm.arg(a, i + 1);
-    }
-    (args, n)
+pub fn stack_args<'a>(vm: &Vm, a: Args) -> &'a [Value] {
+    // SAFETY: the slots outlive the native's run, which is the reference's whole use.
+    unsafe { &*std::ptr::from_ref(vm.args(a)) }
 }
 
 fn error(vm: &mut Vm, msg: &str) -> Value {
@@ -461,11 +457,4 @@ pub fn call_out_all(vm: &mut Vm, r: &Results, f: Value, args: &[Value]) -> R {
 #[inline(always)]
 pub fn varargs(a: &[Value], fixed: usize) -> &[Value] {
     a.get(fixed..).unwrap_or(&[])
-}
-
-/// The arguments of a `__call` to a vararg program: all of them.
-pub fn call_args_all(vm: &mut Vm, a: Args) -> (Vec<Value>, usize) {
-    let v: Vec<Value> = (1..a.n).map(|i| vm.arg(a, i)).collect();
-    let n = v.len();
-    (v, n)
 }
