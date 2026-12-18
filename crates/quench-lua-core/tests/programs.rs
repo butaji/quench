@@ -12,7 +12,7 @@ use quench_lua_syntax::parse_chunk;
 fn run_case(source: &[u8], path: &str) -> Result<String, String> {
     let chunk = parse_chunk(source).map_err(|e| format!("parse: {e}"))?;
     let mut machine = dsl::boot().map_err(|(module, fault)| format!("boot {module}: {fault:?}"))?;
-    run_chunk(&mut machine, &chunk, path, &[], &quench_core::trace::Phases::start()).map_err(|e| format!("error: {e}"))?;
+    run_chunk(&mut machine, &chunk, path, &[], &quench_core::trace::Phases::start(), None).map_err(|e| format!("error: {e}"))?;
     Ok(String::from_utf8_lossy(&machine.out).into_owned())
 }
 

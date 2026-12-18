@@ -18,8 +18,10 @@ include!(concat!(env!("OUT_DIR"), "/cli_link_inputs.rs"));
 
 use quench_core::pipeline::Teardown;
 use quench_core::trace::Phases;
-use quench_lua_core::run::run_chunk;
+use quench_lua_core::run::{run_chunk, run_restored};
+use quench_lua_core::snapshot::{self, Plan};
 use quench_lua_core::why::{self, Mode};
+use quench_lua_syntax::ast::Block;
 use quench_lua_syntax::parse_chunk;
 use quench_lua_core::run::check_chunk;
 
@@ -67,7 +69,6 @@ enum Action {
 }
 
 fn run() -> ExitCode {
-    quench_alloc::QuenchAlloc::enable();
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let (action, rest) = match argv.split_first() {
         Some((flag, rest)) if flag == PROFILE_CHECK => (Action::Check, rest),
@@ -87,12 +88,23 @@ fn run() -> ExitCode {
         eprintln!("usage: quench-lua-core [--profile-check] <file.lua> [args...]");
         return ExitCode::from(EXIT_USAGE);
     };
-    let code = match load_and_run(path, args, action) {
+    let plan = plan_for(action, path);
+    quench_alloc::QuenchAlloc::enable();
+    let code = match load_and_run(path, args, action, plan) {
         Ok(()) => ExitCode::SUCCESS,
         Err(status) => ExitCode::from(status),
     };
     limits_report();
     code
+}
+
+/// The snapshot decision comes before the allocator is enabled: a restore maps the dump arena, and
+/// a recording starts it, both before the process allocates through the small-object allocator.
+fn plan_for(action: Action, path: &str) -> Plan {
+    match action {
+        Action::Run(None) => snapshot::plan(std::path::Path::new(path)),
+        _ => Plan::Off,
+    }
 }
 
 const LIMITS: &str = "limits";
@@ -117,8 +129,36 @@ fn limits_report() {
 
 /// Parses and runs the program, then writes its output. `Err` is the exit status; the
 /// diagnostic has been printed.
-fn load_and_run(path: &str, args: &[String], action: Action) -> Result<(), u8> {
+fn load_and_run(path: &str, args: &[String], action: Action, plan: Plan) -> Result<(), u8> {
     let clock = Phases::start();
+    let (outcome, machine, chunk) = match plan {
+        Plan::Restore(restored) => {
+            let snapshot::Restored { mut machine, printed } = restored;
+            let outcome = run_restored(&mut machine, printed, path, args, &clock);
+            (outcome, machine, None)
+        }
+        Plan::Off | Plan::Record(_) => {
+            let (machine, chunk, outcome) = run_fresh(path, args, action, &plan, &clock)?;
+            (outcome, machine, Some(chunk))
+        }
+    };
+    let written = write_stdout(&machine.out);
+    if let Action::Run(Some(mode)) = action {
+        why::report(mode, &clock);
+    }
+    Teardown::Process.end((machine, chunk));
+    written.map_err(|e| {
+        eprintln!("quench-lua-core: cannot write stdout: {e}");
+        EXIT_FAILURE
+    })?;
+    outcome.map_err(|message| {
+        eprintln!("lua: {message}");
+        EXIT_FAILURE
+    })
+}
+
+/// Parses and runs `path` on a booted machine, recording its snapshot when the plan asks for one.
+fn run_fresh(path: &str, args: &[String], action: Action, plan: &Plan, clock: &Phases) -> Result<(quench_core::kernel::Machine, Block, Result<(), String>), u8> {
     let source = std::fs::read(path).map_err(|e| {
         eprintln!("quench-lua-core: cannot read {path}: {e}");
         EXIT_FAILURE
@@ -135,23 +175,15 @@ fn load_and_run(path: &str, args: &[String], action: Action) -> Result<(), u8> {
     })?;
     clock.mark("load", machine.store.live());
     machine.teardown = Teardown::Process;
-    let outcome = match action {
-        Action::Run(_) => run_chunk(&mut machine, &chunk, path, args, &clock),
-        Action::Check => check_chunk(&mut machine, &chunk, path, args, &clock),
+    let record = match plan {
+        Plan::Record(rec) => Some(rec),
+        _ => None,
     };
-    let written = write_stdout(&machine.out);
-    if let Action::Run(Some(mode)) = action {
-        why::report(mode, &clock);
-    }
-    Teardown::Process.end((machine, chunk));
-    written.map_err(|e| {
-        eprintln!("quench-lua-core: cannot write stdout: {e}");
-        EXIT_FAILURE
-    })?;
-    outcome.map_err(|message| {
-        eprintln!("lua: {message}");
-        EXIT_FAILURE
-    })
+    let outcome = match action {
+        Action::Run(_) => run_chunk(&mut machine, &chunk, path, args, clock, record),
+        Action::Check => check_chunk(&mut machine, &chunk, path, args, clock),
+    };
+    Ok((machine, chunk, outcome))
 }
 
 fn write_stdout(out: &[u8]) -> std::io::Result<()> {

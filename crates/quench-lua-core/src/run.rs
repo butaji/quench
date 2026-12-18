@@ -2,7 +2,7 @@
 
 use quench_core::eval;
 use quench_core::kernel::Machine;
-use quench_core::pipeline::{self, fault_message};
+use quench_core::pipeline::{self, Printed, fault_message};
 use quench_core::read;
 use quench_core::term::T;
 use quench_core::trace::Phases;
@@ -11,18 +11,19 @@ use quench_lua_syntax::parse_chunk;
 
 use crate::lower::lower_program;
 use crate::peer;
+use crate::snapshot::Recording;
 use crate::qc_lower::lower_qc;
 
 /// Lowers `chunk` and evaluates it on `m`. `Ok` when the chunk completes; `Err` with the
 /// Lua-style message of an uncaught error. Output is left in `m.out`.
-pub fn run_chunk(m: &mut Machine, chunk: &Block, script: &str, args: &[String], clock: &Phases) -> Result<(), String> {
+pub fn run_chunk(m: &mut Machine, chunk: &Block, script: &str, args: &[String], clock: &Phases, record: Option<&Recording>) -> Result<(), String> {
     if crate::mix::requested() {
         return crate::mix::run_mix(m, chunk, script, args, clock);
     }
     let term = lower_term(m, chunk, script, args)?;
     if std::env::var_os("QUENCH_CORE_WORDS").is_some() {
         clock.mark("lower", m.store.live());
-        return run_words(m, term, clock);
+        return run_words(m, term, clock, record);
     }
     let term = if std::env::var_os("QUENCH_CORE_PE").is_some() { pipeline::specialize(m, term, m.store.nil, m.store.nil, &Phases::start())? } else { term };
     let result = eval::eval(m, term).map_err(|f| fault_message(m, f))?;
@@ -60,9 +61,25 @@ fn run_input(m: &mut Machine, script: &str, args: &[String]) -> T {
     m.store.list(&items)
 }
 
-/// Runs `term` on the shared path (`pipeline::run_words`): specialized, printed, run on words.
-fn run_words(m: &mut Machine, term: T, clock: &Phases) -> Result<(), String> {
-    let result = pipeline::run_words(m, term, clock, Some(&warm_term))?;
+/// Runs `term` on the shared path (`pipeline::run_words`): specialized, printed, run on words. A
+/// recording writes the snapshot of the printed program before it runs.
+fn run_words(m: &mut Machine, term: T, clock: &Phases, record: Option<&Recording>) -> Result<(), String> {
+    let result = match record {
+        None => pipeline::run_words(m, term, clock, Some(&warm_term))?,
+        Some(rec) => {
+            let printed = pipeline::print_program(m, term, clock, Some(&warm_term), false)?;
+            rec.write(m, &printed).map_err(|e| format!("cannot write the snapshot: {e}"))?;
+            pipeline::execute(m, printed, clock)?
+        }
+    };
+    escaped_error(m, result).map_or(Ok(()), |v| Err(error_text(m, v)))
+}
+
+/// Runs a restored snapshot: the run input of `script` and `args` is built on its machine, then
+/// the program runs as it was printed.
+pub fn run_restored(m: &mut Machine, printed: Printed, script: &str, args: &[String], clock: &Phases) -> Result<(), String> {
+    m.input = Some(run_input(m, script, args));
+    let result = pipeline::execute(m, printed, clock)?;
     escaped_error(m, result).map_or(Ok(()), |v| Err(error_text(m, v)))
 }
 
