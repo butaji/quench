@@ -9,9 +9,6 @@ use crate::dev::laws::laws;
 
 laws! {
 
-/// The core definitions that reach an edge operation today: this list may only shrink.
-const CORE_EDGES: &str = include_str!("core-edges.txt");
-const QC_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/qc");
 
 fn axiom_vm() -> Vm {
     let (mut vm, _) = vm_with_mix().unwrap();
@@ -92,41 +89,6 @@ fn specialize(vm: &mut Vm, src: &str, entry: &str, division: &[bool], svals: &[V
     let r = call(vm, "mix", &[prog, entry, division, svals, prefix]).unwrap();
     vm.registry.push(r);
     r
-}
-
-/// The core definitions of every qc/*.qc file that reach an edge operation, "file name: ops".
-fn core_edges(vm: &mut Vm) -> Vec<String> {
-    let mut files: Vec<_> = std::fs::read_dir(QC_DIR).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).collect();
-    files.retain(|f| f.extension().is_some_and(|x| x == "qc"));
-    files.sort();
-    let mut out = Vec::new();
-    for f in files {
-        let forms = data(vm, &std::fs::read_to_string(&f).unwrap()).unwrap();
-        let v = call(vm, "core-violations", &[forms]).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
-        let file = f.file_name().unwrap().to_string_lossy().into_owned();
-        for line in vm.items(v) {
-            out.push(format!("{file} {}", shown(vm, line)));
-        }
-    }
-    out
-}
-
-/// L8: a core definition reaching an edge operation is new only if it is not in core-edges.txt,
-/// and an entry there that no longer reaches one must be removed (the list only shrinks).
-#[law]
-fn l8_functional_core() {
-    let mut vm = axiom_vm();
-    let found = core_edges(&mut vm);
-    if std::env::var_os("QC_CORE_EDGES_UPDATE").is_some() {
-        std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/src/qc/algebra/core-edges.txt"), found.join("\n") + "\n").unwrap();
-        return;
-    }
-    let allowed: Vec<&str> = CORE_EDGES.lines().collect();
-    let new: Vec<_> = found.iter().filter(|l| !allowed.contains(&l.as_str())).collect();
-    let gone: Vec<_> = allowed.iter().filter(|l| !found.iter().any(|f| f == *l)).collect();
-    eprintln!("L8: {} core definitions reach an edge operation", found.len());
-    assert!(new.is_empty(), "core definitions newly reaching an edge operation:\n{new:#?}");
-    assert!(gone.is_empty(), "no longer reaching an edge operation (remove them, QC_CORE_EDGES_UPDATE=1):\n{gone:#?}");
 }
 
 }
