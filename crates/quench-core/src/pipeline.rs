@@ -134,11 +134,12 @@ fn report_state() -> bool {
 fn print_program(m: &mut Machine, term: T, clock: &Phases, warm: Warm, keep: bool) -> Result<Printed, String> {
     let mut heap = Heap::new();
     let installs = residual::transfer(m, &mut heap);
-    let plan = library::plan(m, warm, installs)?;
+    let plan = library::plan(m, warm)?;
+    let installs = library::settle(m, &plan, &mut heap, installs);
     clock.mark("library", m.store.live());
     // The shipped form is the DSL's as built; `qc-live` reads the DSL from disk, so it is not used.
     let form = plan.pe.as_ref().filter(|_| !trace::dev("qc-live"));
-    let code = specialize_kept(m, term, plan.installs, plan.library, clock, keep, form, plan.words)?;
+    let code = specialize_kept(m, term, installs, plan.library, clock, keep, form, plan.words)?;
     clock.mark("specialize", m.store.live());
     report::residual_reports(m, code);
     let native = std::env::var_os("QUENCH_CORE_NATIVE").is_some_and(|v| v == "1");
@@ -170,7 +171,7 @@ pub fn specialize_terms(m: &mut Machine, term: T, installs: T, library: T) -> Re
     let quoted = m.store.app("quote", &[term]);
     let quoted_installs = m.store.app("quote", &[installs]);
     let quoted_library = m.store.app("quote", &[library]);
-    let call = m.store.app("pe-program-with", &[quoted, quoted_installs, quoted_library]);
+    let call = m.store.app("pe-program-with", &[quoted, quoted_installs, quoted_library, m.store.nil]);
     eval::eval(m, call).map_err(|f| fault_message(m, f))
 }
 

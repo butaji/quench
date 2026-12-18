@@ -18,12 +18,12 @@ use crate::term::{NodeRef, Sym, T};
 use crate::trace::Phases;
 use super::finish;
 
-/// The DSL entry: `(pe-program-with e installs library)`, the first projection.
+/// The DSL entry: `(pe-program-with e installs library skip)`, the first projection.
 const ENTRY: &str = "pe-program-with";
 /// The DSL cell of the partial evaluator's state (`pe-state`), exported after a run.
 const STATE: &str = "pe-state";
 /// The parameters of the printed entry, in call order.
-const PARAMS: [&str; 3] = ["e", "installs", "library"];
+const PARAMS: [&str; 4] = ["e", "installs", "library", "skip"];
 
 /// The residual of `e` with the installs it needs and the library seeded, computed on words.
 /// Equal to `pipeline::specialize` on the term path. `form` is the partial evaluator's compiled
@@ -43,12 +43,13 @@ pub fn specialize(m: &mut Machine, e: T, installs: T, library: T, clock: &Phases
     // across a call is not a root.
     let entry = finish(run_main(&program, &mut st))?;
     clock.mark("spec.init", m.store.live());
-    let [e, installs] = [e, installs].map(|t| st.heap.from_term(&m.store, t));
+    let skip_term = if library_words.is_some() { m.store.int(1) } else { m.store.nil };
+    let [e, installs, skip] = [e, installs, skip_term].map(|t| st.heap.from_term(&m.store, t));
     let library = match library_words {
         Some(range) => st.heap.graft(&m.store.image_bytes()[range]).ok_or("the library image does not graft")?,
         None => st.heap.from_term(&m.store, library),
     };
-    let args = [e, installs, library];
+    let args = [e, installs, library, skip];
     clock.mark("spec.args", m.store.live());
     let start = st.stack.len();
     st.stack.extend_from_slice(&args);
@@ -87,9 +88,9 @@ fn program_forms(m: &mut Machine) -> Vec<T> {
         let f = m.store.app("fn", &[params, body]);
         forms.push(m.store.app("define", &[name, f]));
     }
-    let [e, installs, library] = PARAMS.map(|p| m.store.atom(p));
-    let call = m.store.app(ENTRY, &[e, installs, library]);
-    let params = m.store.list(&[e, installs, library]);
+    let [e, installs, library, skip] = PARAMS.map(|p| m.store.atom(p));
+    let call = m.store.app(ENTRY, &[e, installs, library, skip]);
+    let params = m.store.list(&[e, installs, library, skip]);
     forms.push(m.store.app("fn", &[params, call]));
     forms
 }
