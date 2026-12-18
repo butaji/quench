@@ -97,3 +97,19 @@ impl View for Plain {
 }
 
 impl super::StepView for Plain {}
+
+/// Exact arithmetic over tagged frame words (`TAGGED_NUMBERS = true`), preserving float subtypes.
+#[derive(Clone, Copy)]
+pub(crate) struct TaggedNumbers;
+
+impl View for TaggedNumbers {
+    type Plans = NoPlans;
+    const TAGGED_NUMBERS: bool = true;
+
+    #[inline(always)]
+    fn plans(&self) -> NoPlans {
+        NoPlans
+    }
+}
+
+impl super::StepView for TaggedNumbers {}

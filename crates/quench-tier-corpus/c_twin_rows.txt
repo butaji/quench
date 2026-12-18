@@ -221,6 +221,7 @@ number::SPILL - register spill; no kernel isolates it
 number::JUMP_WATCH - watched jump; no kernel isolates it
 number::POLL empty
 number::POLL_COUNT empty
+number::COUNTED_PREP - counted loop preparation; its loop body's rows measure it
 number::COUNTED_STEP - counted loop step; its loop body's rows measure it
 number::JUMP_TRUE truthy_int
 number::JUMP_FALSE truthy_int
@@ -258,3 +259,5 @@ number::EXACT_ADD int_add
 number::EXACT_SUB int_sub
 number::EXACT_MUL int_mul
 number::FLOOR_REM int_mod
+number::EXACT_DIV dbl_div
+number::EXACT_NEG neg_op

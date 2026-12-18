@@ -63,6 +63,14 @@ impl crate::places::StepView for Window {}
 /// destination: the staged step's integer arm (`counted_loop::integer_advance`), taken back to the loop's head while
 /// the count runs, on past the loop at its end; a window that counts no integers leaves, and the interpreter steps.
 #[inline(always)]
+pub(super) fn counted_prep_row(frame: Places) -> Out {
+    let window = Window { first: slot::<HOLE_A>(&frame.s) };
+    let mut frame = frame.with_view(window);
+    let step = crate::staged::counted_loop::integer_prepare(&mut Concrete::from_hole(0), &mut frame, WINDOW);
+    branched(step, frame)
+}
+
+#[inline(always)]
 pub(super) fn counted_row(frame: Places) -> Out {
     let window = Window { first: slot::<HOLE_A>(&frame.s) };
     let mut frame = frame.with_view(window);

@@ -73,6 +73,17 @@ pub(crate) fn tagged_place<const P: u8, const H: u8>(s: &S) -> u64 {
     }
 }
 
+/// The place's tagged word preserving float subtypes on unboxed `f64` places.
+#[inline]
+pub(crate) fn tagged_place_exact<const P: u8, const H: u8>(s: &S) -> u64 {
+    let word = read_place::<P, H>(s);
+    match rep_of(P) {
+        Rep::Tagged => word,
+        Rep::Int32 | Rep::Int64 => value::int_word(&mut stage(), word as u32 as u64),
+        Rep::Float64 => stage().box_float(Float64::of_row(word)),
+    }
+}
+
 /// Writes the int32 in the low half of `value` to the destination.
 #[inline]
 fn put_int<const D: u8>(s: &mut S, value: u64) {
@@ -237,7 +248,7 @@ mod arms;
 pub(crate) use arms::{at_place, by_place, on_place};
 #[path = "places/view.rs"]
 mod view;
-pub(crate) use view::{Plain, View};
+pub(crate) use view::{Plain, TaggedNumbers, View};
 
 impl Places {
     #[inline(always)]

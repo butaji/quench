@@ -56,3 +56,54 @@ fn malformed_loop_edges_cannot_authorize_a_step() {
         assert!(CountedLoop::decode(record).is_none());
     }
 }
+
+fn run_prep(counter: crate::Value, limit: crate::Value, step: crate::Value) -> Option<(i32, i32, bool)> {
+    use crate::staged::{Concrete, Edge, Step, test_frame::{Hooks, TestFrame}};
+    let sentinel = crate::Value::UNDEFINED.to_bits();
+    let window = LoopWindow::new(Register::from_raw(0)).unwrap();
+    let mut frame = TestFrame::with(
+        vec![counter.to_bits(), limit.to_bits(), step.to_bits(), sentinel, sentinel],
+        Hooks { tagged_number_fact: Some(()), boxed_ints: true, ..Default::default() },
+    );
+    let mut stage = Concrete::over(Default::default());
+    match integer_prepare(&mut stage, &mut frame, window) {
+        Step::Control(edge) => {
+            let rem = crate::Value::from_bits(frame.word(window.remaining())).as_int().unwrap();
+            let mode = crate::Value::from_bits(frame.word(window.mode())).as_int().unwrap();
+            Some((rem, mode, edge == Edge::Target))
+        }
+        Step::Unresolved => {
+            assert_eq!(frame.word(window.remaining()), sentinel);
+            assert_eq!(frame.word(window.mode()), sentinel);
+            None
+        }
+        Step::Value(_) => unreachable!("prepare returns Control or Unresolved"),
+    }
+}
+
+#[test]
+fn integer_prepare_handles_ascending_descending_and_skip() {
+    let i = crate::Value::integer;
+    let rem_mode = MODE_REM as i32;
+    let skip_mode = MODE_SKIP as i32;
+    assert_eq!(run_prep(i(1), i(10), i(1)), Some((9, rem_mode, false)));
+    assert_eq!(run_prep(i(1), i(10), i(3)), Some((3, rem_mode, false)));
+    assert_eq!(run_prep(i(1), i(1), i(1)), Some((0, rem_mode, false)));
+    assert_eq!(run_prep(i(10), i(1), i(-1)), Some((9, rem_mode, false)));
+    assert_eq!(run_prep(i(10), i(1), i(-4)), Some((2, rem_mode, false)));
+    assert_eq!(run_prep(i(10), i(1), i(1)), Some((0, skip_mode, true)));
+    assert_eq!(run_prep(i(1), i(10), i(-1)), Some((0, skip_mode, true)));
+    assert_eq!(run_prep(i(i32::MAX), i(i32::MIN), i(i32::MIN)), Some((1, rem_mode, false)));
+    assert_eq!(run_prep(i(0), i(i32::MIN), i(1)), Some((0, skip_mode, true)));
+}
+
+#[test]
+fn integer_prepare_leaves_zero_step_float_and_count_overflow() {
+    let i = crate::Value::integer;
+    assert_eq!(run_prep(i(1), i(10), i(0)), None);
+    assert_eq!(run_prep(crate::Value::number(1.5), i(10), i(1)), None);
+    assert_eq!(run_prep(i(1), crate::Value::number(10.5), i(1)), None);
+    assert_eq!(run_prep(i(1), i(10), crate::Value::number(0.5)), None);
+    assert_eq!(run_prep(i(i32::MIN), i(i32::MAX), i(1)), None);
+    assert_eq!(run_prep(i(-10), i(i32::MAX), i(1)), None);
+}

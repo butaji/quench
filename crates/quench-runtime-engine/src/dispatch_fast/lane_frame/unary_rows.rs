@@ -4,7 +4,6 @@
 
 use super::*;
 use quench_runtime::staged::numeric::UnaryOperation;
-use quench_runtime::vm::operations::NumberUnary;
 
 /// The unary operation the record makes in place, or `None` where the generated row takes the record.
 fn fixed_unary_step<const OP: u16, const OPERATOR: u8>(
@@ -29,12 +28,14 @@ fn number_unary_step<const OP: u16, const OPERATOR: u8>(
     i: &LaneInstruction,
     view: Carried,
 ) -> Option<Resumed> {
-    let operation = NumberUnary::from_operator(OPERATOR as u32)?;
+    let (operation, mode) =
+        quench_runtime::staged::ArithmeticMode::unary_from_operator(OPERATOR as u32)?;
     let number = NumberOperation::Unary(UnaryOperation {
         destination: Register::from_raw(i.a),
         source: Operand::register(Register::from_raw(i.b & Operand::PAYLOAD_MASK)),
         operation,
         domain: quench_runtime::staged::Domain::Int32,
+        mode,
     });
     let mut stage = read_stage(cx);
     let mut frame = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
