@@ -63,7 +63,8 @@ impl NewHigh {
 
     pub(super) fn collection_due(&self, pace_elapsed: bool) -> Option<usize> {
         let Residency { resident, file } = residency()?;
-        self.evaluate_collection(resident, file, pace_elapsed)
+        let fault_around = !crate::host::image::registration_active();
+        self.evaluate_collection(resident, file, pace_elapsed, fault_around)
     }
 
     pub(super) fn evaluate_collection(
@@ -71,10 +72,12 @@ impl NewHigh {
         resident: usize,
         file: usize,
         pace_elapsed: bool,
+        fault_around: bool,
     ) -> Option<usize> {
         use std::sync::atomic::Ordering::Relaxed;
         let since = self.collections_since_release.fetch_add(1, Relaxed) + 1;
-        let periodic_ready = pace_elapsed && file_pages_weigh_sample(resident, file);
+        let periodic_ready =
+            pace_elapsed && file_pages_weigh_sample(resident, file, fault_around);
         if periodic_ready && !self.has_collection_release.load(Relaxed) {
             return Some(file);
         }
@@ -165,14 +168,23 @@ fn residency() -> Option<Residency> {
 /// iteration (web-ssr: about 80 releases and 21K refaults per iteration).
 const FILE_PAGES_RELEASE_SHARE_DIVISOR: usize = 4;
 
-fn file_pages_weigh_sample(resident: usize, file: usize) -> bool {
+/// Resident file pages at or above this floor justify paced collection releases on hosts
+/// without `userfaultfd` (`!image::registration_active()`), where 64–80 KiB fault-around pulls
+/// 10–29 MiB of cold binary pages beside a larger heap (`file < resident / 4`).
+const NO_UFFD_FILE_PAGES_RELEASE_MIN_BYTES: usize = 8 << 20;
+
+fn file_pages_weigh_sample(resident: usize, file: usize, fault_around: bool) -> bool {
     file >= resident.div_ceil(FILE_PAGES_RELEASE_SHARE_DIVISOR)
+        || (fault_around && file >= NO_UFFD_FILE_PAGES_RELEASE_MIN_BYTES)
 }
 
 /// Whether the resident file pages are a large enough share of the resident set to release
-/// (`FILE_PAGES_RELEASE_SHARE_DIVISOR`); `true` when either count cannot be read.
+/// (`FILE_PAGES_RELEASE_SHARE_DIVISOR`, or `NO_UFFD_FILE_PAGES_RELEASE_MIN_BYTES` with
+/// fault-around); `true` when either count cannot be read.
 pub(super) fn file_pages_weigh() -> bool {
-    residency().is_none_or(|sample| file_pages_weigh_sample(sample.resident, sample.file))
+    let fault_around = !crate::host::image::registration_active();
+    residency()
+        .is_none_or(|sample| file_pages_weigh_sample(sample.resident, sample.file, fault_around))
 }
 
 #[cfg(test)]
@@ -190,48 +202,37 @@ mod tests {
         }
     }
 
+    fn eval(high: &NewHigh, resident: usize, file: usize, pace_elapsed: bool) -> Option<usize> {
+        high.evaluate_collection(resident, file, pace_elapsed, false)
+    }
+
     #[test]
     fn new_high_captures_baseline_before_firing_on_file_and_resident_growth() {
         let high = new_high();
-        let mb = 1usize << 20;
-        assert_eq!(high.evaluate_collection(32 * mb, 3 * mb, false), None);
-        assert_eq!(high.evaluate_collection(32 * mb, 3 * mb, false), None);
-        assert_eq!(high.evaluate_collection(32 * mb, 3 * mb, false), None);
-        assert_eq!(
-            high.evaluate_collection(32 * mb + NEW_HIGH_FILE_MARGIN_BYTES, 3 * mb, false),
-            None
-        );
-        assert_eq!(
-            high.evaluate_collection(33 * mb, 3 * mb + NEW_HIGH_FILE_MARGIN_BYTES, false),
-            Some(3 * mb + NEW_HIGH_FILE_MARGIN_BYTES)
-        );
+        let (mb, step) = (1usize << 20, NEW_HIGH_FILE_MARGIN_BYTES);
+        for _ in 0..3 {
+            assert_eq!(eval(&high, 32 * mb, 3 * mb, false), None);
+        }
+        assert_eq!(eval(&high, 32 * mb + step, 3 * mb, false), None);
+        assert_eq!(eval(&high, 33 * mb, 3 * mb + step, false), Some(3 * mb + step));
         high.released_now();
-        assert_eq!(high.evaluate_collection(34 * mb, 4 * mb, false), None);
-        assert_eq!(high.evaluate_collection(34 * mb, 4 * mb, false), None);
-        assert_eq!(
-            high.evaluate_collection(33 * mb, 4 * mb + NEW_HIGH_FILE_MARGIN_BYTES, false),
-            None
-        );
-        assert_eq!(
-            high.evaluate_collection(34 * mb, 4 * mb + NEW_HIGH_FILE_MARGIN_BYTES, false),
-            Some(4 * mb + NEW_HIGH_FILE_MARGIN_BYTES)
-        );
+        assert_eq!(eval(&high, 34 * mb, 4 * mb, false), None);
+        assert_eq!(eval(&high, 34 * mb, 4 * mb, false), None);
+        assert_eq!(eval(&high, 33 * mb, 4 * mb + step, false), None);
+        assert_eq!(eval(&high, 34 * mb, 4 * mb + step, false), Some(4 * mb + step));
     }
 
     #[test]
     fn periodic_release_runs_once_before_baseline_then_requires_file_growth() {
         let high = new_high();
         let mb = 1usize << 20;
-        assert_eq!(
-            high.evaluate_collection(32 * mb, 10 * mb, true),
-            Some(10 * mb)
-        );
+        assert_eq!(eval(&high, 32 * mb, 10 * mb, true), Some(10 * mb));
         high.record_collection_release(10 * mb);
-        assert_eq!(high.evaluate_collection(32 * mb, 8 * mb, true), None);
-        assert_eq!(high.evaluate_collection(32 * mb, 8 * mb, true), None);
-        assert_eq!(high.evaluate_collection(32 * mb, 8 * mb, true), None);
+        for _ in 0..3 {
+            assert_eq!(eval(&high, 32 * mb, 8 * mb, true), None);
+        }
         assert_eq!(
-            high.evaluate_collection(32 * mb, 8 * mb + NEW_HIGH_FILE_MARGIN_BYTES, true),
+            eval(&high, 32 * mb, 8 * mb + NEW_HIGH_FILE_MARGIN_BYTES, true),
             Some(8 * mb + NEW_HIGH_FILE_MARGIN_BYTES)
         );
     }
@@ -240,40 +241,27 @@ mod tests {
     fn recurring_two_phase_working_set_stops_periodic_ping_pong() {
         let high = new_high();
         let mib = 1usize << 20;
-        let baseline_file = (58 * mib) / 10;
-        let phase_file = (65 * mib) / 10;
-        assert_eq!(
-            high.evaluate_collection(32 * mib, 14 * mib, true),
-            Some(14 * mib)
-        );
+        let (base_file, phase_file, cold_file) = ((58 * mib) / 10, (65 * mib) / 10, (85 * mib) / 10);
+        assert_eq!(eval(&high, 32 * mib, 14 * mib, true), Some(14 * mib));
         high.record_collection_release(14 * mib);
-        assert_eq!(
-            high.evaluate_collection(32 * mib, baseline_file, true),
-            None
-        );
-        assert_eq!(
-            high.evaluate_collection(32 * mib, baseline_file, true),
-            None
-        );
-        assert_eq!(
-            high.evaluate_collection(32 * mib, phase_file, true),
-            Some(phase_file)
-        );
+        assert_eq!(eval(&high, 32 * mib, base_file, true), None);
+        assert_eq!(eval(&high, 32 * mib, base_file, true), None);
+        assert_eq!(eval(&high, 32 * mib, phase_file, true), Some(phase_file));
         high.record_collection_release(phase_file);
+        assert_eq!(eval(&high, 32 * mib, base_file, true), None);
+        assert_eq!(eval(&high, 32 * mib, base_file, true), None);
+        assert_eq!(eval(&high, 32 * mib, phase_file, true), None);
+        assert_eq!(eval(&high, 32 * mib, phase_file, true), None);
+        assert_eq!(eval(&high, 32 * mib, cold_file, true), Some(cold_file));
+    }
+
+    #[test]
+    fn no_uffd_fault_around_releases_large_file_pages_beside_large_heap() {
+        let mb = 1usize << 20;
+        assert_eq!(new_high().evaluate_collection(128 * mb, 10 * mb, true, false), None);
         assert_eq!(
-            high.evaluate_collection(32 * mib, baseline_file, true),
-            None
-        );
-        assert_eq!(
-            high.evaluate_collection(32 * mib, baseline_file, true),
-            None
-        );
-        assert_eq!(high.evaluate_collection(32 * mib, phase_file, true), None);
-        assert_eq!(high.evaluate_collection(32 * mib, phase_file, true), None);
-        let cold_file = (85 * mib) / 10;
-        assert_eq!(
-            high.evaluate_collection(32 * mib, cold_file, true),
-            Some(cold_file)
+            new_high().evaluate_collection(128 * mb, 10 * mb, true, true),
+            Some(10 * mb)
         );
     }
 }

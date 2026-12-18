@@ -113,26 +113,24 @@ impl Emitter<'_, '_> {
             self.known.push((register, bits as i32));
         }
         // The i32 view holds the constant zero-extended (`view_ir`).
-        let (integer, float) = match kind {
-            Kind::I32 => emitted_words::constant_pair(
-                self.machine(),
-                (Lane::I64, i64::from(bits as u32)),
-                (Lane::F32, bits),
-            ),
-            Kind::I64 | Kind::Reference => {
-                emitted_words::constant_pair(self.machine(), (Lane::I64, bits), (Lane::F64, bits))
-            }
+        let int_ty = kind.integer();
+        let extended = match kind {
+            Kind::I32 => i64::from(bits as u32),
+            Kind::I64 | Kind::Reference => bits,
         };
-        let float_type = counterpart(kind.integer());
-        let variables = self.body.views(register);
-        self.body
-            .core
-            .builder
-            .def_var(variables[view(kind.integer())], integer);
-        self.body
-            .core
-            .builder
-            .def_var(variables[view(float_type)], float);
+        let integer = emitted_words::constant(self.machine(), Lane::I64, extended);
+        let int_var = self.body.view_var(register, int_ty);
+        self.body.core.builder.def_var(int_var, integer);
+        let float_type = counterpart(int_ty);
+        if self.body.needs_view(register, float_type) {
+            let float_lane = match kind {
+                Kind::I32 => Lane::F32,
+                Kind::I64 | Kind::Reference => Lane::F64,
+            };
+            let float = emitted_words::constant(self.machine(), float_lane, bits);
+            let float_var = self.body.view_var(register, float_type);
+            self.body.core.builder.def_var(float_var, float);
+        }
     }
 
     /// The kind of the `b` register of instruction `pc`.
