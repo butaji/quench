@@ -228,6 +228,7 @@ impl Machine {
             out.extend([printer, term]);
         }
         out.extend_from_slice(&self.pinned);
+        out.extend(self.input);
         out.extend(self.library);
         self.facts.roots(out);
         self.rules.roots(out);

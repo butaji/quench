@@ -4,7 +4,7 @@
 //! point, and passes every term it holds as a root (`eval::gc_roots`); a term held anywhere else
 //! would be reused under its holder.
 
-use super::{GROWTH, LOAD_DEN, LOAD_NUM, Node, Store, T};
+use super::{GROWTH, LOAD_DEN, LOAD_NUM, Node, NodeRef, Store, T};
 
 /// The nodes and cells in use at which a collection is due, at least this many: the pacing floor.
 pub(super) const GC_MIN_LIVE: usize = 1 << 16;
@@ -63,19 +63,20 @@ impl Store {
             work.extend_from_slice(&heap[a]);
         }
         while let Some(T(t)) = work.pop() {
-            let Some(i) = (t as usize).checked_sub(base) else { continue };
+            let Some(i) = (t as usize).checked_sub(base) else {
+                // A base-layer integer can be a cell's address too: `int` returns the base's node.
+                if let NodeRef::Int(addr) = self.node(T(t)) {
+                    reach_cell(addr, heap, &mut cell_marked, &mut work);
+                }
+                continue;
+            };
             if marked[i] {
                 continue;
             }
             marked[i] = true;
             match &self.nodes[i] {
                 Node::List(items) => work.extend_from_slice(items),
-                Node::Int(addr) => {
-                    if let Some(a) = usize::try_from(*addr).ok().filter(|&a| a < cell_marked.len() && !cell_marked[a]) {
-                        cell_marked[a] = true;
-                        work.extend_from_slice(&heap[a]);
-                    }
-                }
+                Node::Int(addr) => reach_cell(*addr, heap, &mut cell_marked, &mut work),
                 _ => {}
             }
         }
@@ -94,6 +95,14 @@ impl Store {
         self.gc_at = pace(self.in_use);
     }
 
+}
+
+/// Marks the cell at address `addr`, if it is one not yet marked, and queues what it holds.
+fn reach_cell(addr: i64, heap: &[Vec<T>], cell_marked: &mut [bool], work: &mut Vec<T>) {
+    if let Some(a) = usize::try_from(addr).ok().filter(|&a| a < cell_marked.len() && !cell_marked[a]) {
+        cell_marked[a] = true;
+        work.extend_from_slice(&heap[a]);
+    }
 }
 
 /// Clears the cells no mark reached, and lists them as the free slots (a freed slot is listed
