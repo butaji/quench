@@ -100,7 +100,7 @@ fn proto_new(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     });
     let row = vm.table();
     let roots = vm.registry[roots];
-    vm.set(roots, Value::int(h as i64), row);
+    vm.set(roots, Value::int(h as i64), row)?;
     ret_int(vm, a, h)
 }
 
@@ -137,7 +137,7 @@ fn constant(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let v = vm.arg(a, 1);
     let k = with(h, |b| b.constant(v)).map_err(|e| error(vm, &e))?;
     let row = roots_of(vm, h);
-    vm.set(row, Value::int(k as i64 + 1), v);
+    vm.set(row, Value::int(k as i64 + 1), v)?;
     ret_int(vm, a, k as usize)
 }
 
@@ -147,7 +147,7 @@ fn child(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let proto = take(vm, q);
     let i = with(h, |b| b.child(proto.0)).map_err(|e| error(vm, &e))?;
     let row = roots_of(vm, h);
-    vm.set(row, Value::int(-(q as i64)), proto.1);
+    vm.set(row, Value::int(-(q as i64)), proto.1)?;
     ret_int(vm, a, i as usize)
 }
 
@@ -173,7 +173,7 @@ fn finish(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 fn take(vm: &mut Vm, h: usize) -> (Proto, Value) {
     let row = roots_of(vm, h);
     let roots = vm.registry[BUILDERS.with_borrow(|b| b.roots)];
-    vm.set(roots, Value::int(h as i64), Value::NIL);
+    vm.set(roots, Value::int(h as i64), Value::NIL).expect("an integer key");
     let b = BUILDERS.with_borrow_mut(|b| b.slots[h].take().expect("a live handle"));
     (b.finish(), row)
 }
