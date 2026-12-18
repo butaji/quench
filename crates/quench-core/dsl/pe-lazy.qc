@@ -48,11 +48,18 @@
 ; is stored as its residual text `(fn ...)`; any other closure is specialized here. Each store is
 ; recorded in slot 5 for the library artifact.
 (define pe-install (fn (ins blk st)
-  (let ((r (if (pe-residual-fn? (item ins 2)) (list (item ins 2) st) (pe-lift-static (item ins 2) blk st))))
+  (let ((r (pe-install-value (item ins 2) blk st)))
     (let ((text (item r 0)))
       (do (store! pe-state 5 (cons (list (item ins 0) (item ins 1) text) (load pe-state 5)))
           (list (pe-emit blk (list 'store! (item ins 0) (item ins 1) text) 'any) (item r 1)))))))
 (define pe-residual-fn? (fn (v) (and (list? v) (eq (first v) 'fn))))
+; An install's closure is a named definition: a residual `fn` becomes one (its index is stable
+; in the library), a name is stored as it is, and any other closure is specialized.
+(define pe-install-value (fn (v blk st)
+  (if (pe-residual-fn? v)
+    (let ((name (pe-gensym "install")))
+      (do (store! pe-state 1 (cons (list 'define name v) (load pe-state 1))) (list name st)))
+    (if (sym? v) (list v st) (pe-lift-static v blk st)))))
 
 ; Installs the pending closures the residual code reads, then those that the closures just
 ; specialized read, until none is left.
