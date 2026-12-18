@@ -5,6 +5,7 @@ pub mod arena;
 pub mod func;
 pub mod gc;
 pub mod hash;
+pub mod list;
 pub mod shape;
 pub mod str;
 pub mod table;
@@ -13,6 +14,7 @@ use std::collections::HashMap;
 
 use arena::Arena;
 use func::{BigInt, Func, UpVal};
+use list::ObjList;
 use shape::Shapes;
 use str::{Interner, Str};
 use table::Table;
@@ -26,16 +28,16 @@ pub struct Heap {
     pub arena: Arena,
     pub strs: Interner,
     pub shapes: Shapes,
-    pub tables: Vec<*mut Table>,
-    pub funcs: Vec<*mut Func>,
-    pub upvals: Vec<*mut UpVal>,
+    pub tables: ObjList<Table>,
+    pub funcs: ObjList<Func>,
+    pub upvals: ObjList<UpVal>,
     pub bigints: HashMap<i64, *mut BigInt>,
     /// A collection is due when the arena's bytes pass this.
     pub threshold: usize,
 }
 
 /// The heap size below which no collection runs.
-pub const GC_MIN: usize = 1 << 20;
+pub const GC_MIN: usize = 1 << 19;
 /// After a collection the next is due when the heap has grown by this factor of the live bytes.
 pub const GC_GROWTH: usize = 2;
 
@@ -45,12 +47,16 @@ impl Heap {
             arena: Arena::new(),
             strs: Interner::new(),
             shapes: Shapes::new(),
-            tables: Vec::new(),
-            funcs: Vec::new(),
-            upvals: Vec::new(),
+            tables: ObjList::new(),
+            funcs: ObjList::new(),
+            upvals: ObjList::new(),
             bigints: HashMap::new(),
             threshold: GC_MIN,
         }
+    }
+    /// Makes a collection due at the next safe point (a phase's working data just died).
+    pub fn collect_soon(&mut self) {
+        self.threshold = 0;
     }
     #[inline]
     pub fn gc_due(&self) -> bool {
@@ -115,9 +121,9 @@ impl Drop for Heap {
         let a = &mut self.arena;
         // SAFETY: each object is freed once, here.
         unsafe {
-            self.tables.iter().for_each(|&p| Table::free(p, a));
-            self.funcs.iter().for_each(|&p| a.free(p.cast(), Func::size((*p).nup())));
-            self.upvals.iter().for_each(|&p| a.unbox(p));
+            self.tables.iter().for_each(|p| Table::free(p, a));
+            self.funcs.iter().for_each(|p| a.free(p.cast(), Func::size((*p).nup())));
+            self.upvals.iter().for_each(|p| a.unbox(p));
             self.bigints.values().for_each(|&p| a.unbox(p));
         }
         self.strs.free_all(a);

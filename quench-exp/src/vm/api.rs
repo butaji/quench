@@ -42,10 +42,18 @@ impl Vm {
             std::ptr::copy_nonoverlapping(args.as_ptr(), func.add(1), args.len());
             self.note_written(func.add(args.len() + 1));
             let n = self.call_at(self.index_of(func), args.len())?;
-            Ok(std::slice::from_raw_parts(func, n).to_vec())
+            let results = std::slice::from_raw_parts(func, n).to_vec();
+            // The slots are dead now: a frame laid here later must not keep their values alive
+            // through registers it has not written yet.
+            std::slice::from_raw_parts_mut(func, n.max(args.len() + 1)).fill(Value::NIL);
+            Ok(results)
         }
     }
 
+    /// Collects at the next safe point: the data of a finished phase (a load) is dead.
+    pub fn collect_soon(&mut self) {
+        self.heap.collect_soon();
+    }
     pub fn string(&mut self, s: &[u8]) -> Value {
         self.heap.str_value(s)
     }
@@ -131,40 +139,9 @@ impl Vm {
         unsafe { (*m).get_str(k) }
     }
 
-    /// From a source tree: a Node becomes `{tag, line, children...}`, a List an array table, Sym
-    /// and Str strings, and the atoms their values.
+    /// From a source tree: the compilers' data (`Build for Vm`).
     pub fn from_tree(&mut self, t: &Tree) -> Value {
-        match t {
-            Tree::Node(tag, line, kids) => {
-                let head = [self.string(tag.as_bytes()), Value::int(i64::from(*line))];
-                self.array(&head, kids)
-            }
-            Tree::List(kids) => self.array(&[], kids),
-            Tree::Sym(s) => self.string(s.as_bytes()),
-            Tree::Str(s) => self.string(s),
-            Tree::Int(i) => self.int(*i),
-            Tree::Float(f) => Value::float(*f),
-            Tree::Bool(b) => Value::bool(*b),
-            Tree::Nil => Value::NIL,
-        }
-    }
-    /// The array table `head ++ kids`, sized once: no collection runs while it is filled (the
-    /// kids are made before the table, which is reachable from nothing until returned).
-    fn array(&mut self, head: &[Value], kids: &[Tree]) -> Value {
-        let t = self.heap.table(head.len() + kids.len(), 0);
-        for (i, &v) in head.iter().enumerate() {
-            self.set_item(t, i, v);
-        }
-        for (i, k) in kids.iter().enumerate() {
-            let v = self.from_tree(k);
-            self.set_item(t, head.len() + i, v);
-        }
-        Value::ptr(TAG_TABLE, t)
-    }
-    /// `t[i + 1] = v` into a table `array` is filling.
-    fn set_item(&mut self, t: *mut Table, i: usize, v: Value) {
-        // SAFETY: `t` was just made by `array` and is live; no collection runs in `from_tree`.
-        unsafe { (*t).set_int(&mut self.heap, i as i64 + 1, v) };
+        t.build(self)
     }
 
     pub fn globals(&self) -> Value {

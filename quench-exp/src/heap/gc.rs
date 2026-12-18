@@ -86,16 +86,16 @@ impl Heap {
         self.strs.sweep(a);
         // SAFETY: the lists hold live objects; each freed object leaves its list.
         unsafe {
-            self.tables.retain(|&t| std::mem::take(&mut (*t).marked) || {
+            self.tables.retain(|t| std::mem::take(&mut (*t).marked) || {
                 (*t).die();
                 Table::free(t, a);
                 false
             });
-            self.funcs.retain(|&f| std::mem::take(&mut (*f).marked) || {
+            self.funcs.retain(|f| std::mem::take(&mut (*f).marked) || {
                 a.free(f.cast(), Func::size((*f).nup()));
                 false
             });
-            self.upvals.retain(|&u| keep(a, u, &mut (*u).marked));
+            self.upvals.retain(|u| keep(a, u, &mut (*u).marked));
             self.bigints.retain(|_, &mut b| keep(a, b, &mut (*b).marked));
         }
         self.threshold = (self.arena.bytes * super::GC_GROWTH).max(super::GC_MIN);

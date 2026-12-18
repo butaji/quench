@@ -52,6 +52,11 @@ pub struct Interner {
 
 /// Starting capacity of the interner (a power of two).
 const INTERN_MIN: usize = 256;
+/// The set grows when a string would fill more than LOAD_NUM / LOAD_DEN of it; a sweep sizes it
+/// to at most half full.
+const LOAD_NUM: usize = 3;
+const LOAD_DEN: usize = 4;
+const SWEPT_ROOM: usize = 2;
 
 impl Interner {
     pub fn new() -> Interner {
@@ -76,7 +81,7 @@ impl Interner {
         let s = Self::make(arena, b, h);
         self.slots[i] = s;
         self.count += 1;
-        if self.count * 2 > self.slots.len() {
+        if self.count * LOAD_DEN > self.slots.len() * LOAD_NUM {
             self.rehash(self.slots.len() * 2);
         }
         (s, true)
@@ -119,7 +124,7 @@ impl Interner {
                 }
             }
         }
-        let cap = (live.len() * 4).next_power_of_two().max(INTERN_MIN);
+        let cap = (live.len() * SWEPT_ROOM).next_power_of_two().max(INTERN_MIN);
         self.slots = vec![null_mut(); cap];
         self.count = live.len();
         live.into_iter().for_each(|s| Self::insert(&mut self.slots, s));
