@@ -43,6 +43,23 @@ impl Vm {
         atom
     }
 
+    /// The exact shape of the record `object` where the shape alone clears an absent element's store
+    /// of every hook: a fixed (not dictionary) shape of ordinary access that keeps no metatable slot.
+    /// A shape never gains a metatable in place (an attachment is an add transition), so an element
+    /// store row may keep the shape as a site fact (`ElementFrame::lookup_clear_shape`) and trust
+    /// any receiver of that exact shape whose prototype link is null. `None` for any other value.
+    pub fn lookup_clear_shape(&self, object: Value) -> Option<u32> {
+        let data = self.object_data(object)?;
+        // The empty shape is clear already (`clear_lookup`): no fact to keep.
+        let exact = data.exact_shape().raw();
+        if exact == 0 {
+            return None;
+        }
+        let shape = &self.shapes[data.shape().index()];
+        let clear = !shape.facts.is_dictionary() && !shape.facts.metatable() && !data.has_exotic_access();
+        clear.then_some(exact)
+    }
+
     /// Whether `data`'s layout keeps a metatable slot: a fact of its shape. The slot may hold
     /// `null` after the metatable was removed, which every reader treats as none.
     #[cfg_attr(not(quench_unoptimized), inline(always))]

@@ -165,7 +165,7 @@ fn element_frame<const ACC: u8, const FLAG: u8>(
     _cx: *mut LaneContext,
     r: Registers,
     _ip: super::super::Ip,
-    _i: &LaneInstruction,
+    i: &LaneInstruction,
     view: Carried,
 ) -> LaneFrame<ACC> {
     // A JavaScript view carries its context (`script_handler!`), so no thread-local load.
@@ -174,7 +174,7 @@ fn element_frame<const ACC: u8, const FLAG: u8>(
     LaneFrame::<ACC> {
         heap: Some(heap),
         element_span: (FLAG == FLAG_SET || FLAG == FLAG_ORDINARY).then_some(script),
-        rests_ordinary: FLAG == FLAG_ORDINARY,
+        ordinary: (FLAG == FLAG_ORDINARY).then(|| super::ordinary_shape(i)),
         ..LaneFrame::<ACC>::new(r, view)
     }
 }

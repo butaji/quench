@@ -58,6 +58,50 @@ pub(super) fn counterpart(ty: quench_runtime::WasmType) -> quench_runtime::WasmT
     }
 }
 
+/// Bitmask per register recording which `F32`/`F64` views reachable Wasm instructions ever read.
+pub(super) fn float_read_views(
+    function: &Function,
+    plan: &Plan,
+    instructions: &[WideInstruction],
+) -> Vec<u8> {
+    let count = usize::from(function.registers).saturating_add(usize::from(function.locals));
+    let mut mask = vec![0u8; count];
+    for (pc, instruction) in instructions.iter().copied().enumerate() {
+        if plan.reachable(pc)
+            && let Some(step) = Step::of(instruction.op(), instruction.imm())
+        {
+            mark_float_step(step, instruction, &mut mask);
+        }
+    }
+    mask
+}
+
+fn mark_float_step(step: Step, instruction: WideInstruction, mask: &mut Vec<u8>) {
+    use quench_runtime::WasmType::{F32, F64};
+    use quench_runtime::staged::wasm_memory::Memory;
+    let mut mark = |register: Register, ty: quench_runtime::WasmType| {
+        if matches!(ty, F32 | F64) {
+            let index = register.index();
+            if mask.len() <= index {
+                mask.resize(index + 1, 0);
+            }
+            mask[index] |= 1u8 << view(ty);
+        }
+    };
+    match step {
+        Step::Numeric(op) => {
+            let ty = op.operand_type();
+            let (left, right) = op.reads(instruction);
+            mark(left, ty);
+            if let Some(right) = right {
+                mark(right, ty);
+            }
+        }
+        Step::Memory(Memory::Store(access)) => mark(instruction.register_a(), access.ty),
+        _ => {}
+    }
+}
+
 /// What a register holds at an instruction, as the analysis derives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
