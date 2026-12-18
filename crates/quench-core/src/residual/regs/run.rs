@@ -38,7 +38,37 @@ struct Cursor<'p> {
 /// The value of operand `op` in the frame at `base`.
 #[inline]
 fn read(stack: &[Boxed], base: usize, op: Opnd) -> Boxed {
-    stack[base + usize::from(op)]
+    let i = base + usize::from(op);
+    debug_assert!(i < stack.len());
+    // SAFETY: the frame of the running code is in the stack (`frame_in`), and the code names only
+    // slots of its frame (`Code::in_range`, checked where the code is made), so `i` is in range.
+    unsafe { *stack.get_unchecked(i) }
+}
+
+/// The instruction at `pc`. The program counter is an index of `code.ins`: `Code::in_range` checked
+/// that every jump target is one and that the last instruction ends a path, and the counter only
+/// falls through from a non-terminal instruction or jumps to a target.
+#[inline(always)]
+fn fetch(code: &Code, pc: usize) -> &Ins {
+    debug_assert!(pc < code.ins.len());
+    // SAFETY: as above, `pc` is an index of `code.ins`.
+    unsafe { code.ins.get_unchecked(pc) }
+}
+
+/// Stores `v` in slot `dst` of the frame at `base`, under the same invariant as `read`.
+#[inline]
+fn write(stack: &mut [Boxed], base: usize, dst: Reg, v: Boxed) {
+    let i = base + usize::from(dst);
+    debug_assert!(i < stack.len());
+    // SAFETY: as `read`: `dst` is a slot of the running frame, which is in the stack.
+    unsafe { *stack.get_unchecked_mut(i) = v }
+}
+
+/// Checks that the frame of `code` at `base` is in the stack. Called where a frame becomes the
+/// running one (once per call or return), so each slot access needs no check of its own.
+#[inline]
+fn frame_in(st: &State, base: usize, code: &Code) {
+    assert!(base + code.slots <= st.stack.len(), "the running frame is in the stack");
 }
 
 /// Completes the frame whose arguments and captures are on top of the stack, from `start`: nil for
@@ -59,30 +89,32 @@ fn code_of(prog: &Program, func: u32) -> &Code {
 pub fn run(prog: &Program, st: &mut State, func: u32, base: usize) -> Step {
     let mark = st.frames.len();
     let mut cur = Cursor { func, code: code_of(prog, func), base, pc: 0 };
-    let result = exec(prog, st, &mut cur, mark);
+    frame_in(st, base, cur.code);
+    let result = if counters::on() { exec::<true>(prog, st, &mut cur, mark) } else { exec::<false>(prog, st, &mut cur, mark) };
     st.frames.truncate(mark);
     result
 }
 
-fn exec<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, mark: usize) -> Step {
-    let counting = counters::on();
+/// The loop; `COUNT` is whether `QUENCH_TRACE=counters` counts each instruction (a choice of the
+/// monomorphized loop, so an uncounted run carries no check).
+fn exec<'p, const COUNT: bool>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, mark: usize) -> Step {
     loop {
-        let ins = cur.code.ins[cur.pc];
+        let ins = fetch(cur.code, cur.pc);
         cur.pc += 1;
-        if counting { counters::note(&mut st.counts, cur.code, ins) }
+        if COUNT { counters::note(&mut st.counts, cur.code, *ins) }
         let base = cur.base;
-        match ins {
-            Ins::Mov { dst, src } => st.stack[base + usize::from(dst)] = read(&st.stack, base, src),
+        match *ins {
+            Ins::Mov { dst, src } => { let v = read(&st.stack, base, src); write(&mut st.stack, base, dst, v) }
             Ins::Bin { op, row, dst, a, b } => {
                 let (x, y) = (read(&st.stack, base, a), read(&st.stack, base, b));
                 let v = match binary_inline(op, x, y) {
                     Some(v) => v,
                     None => binop_cold(prog, cur.code, st, op, row, x, y)?,
                 };
-                st.stack[base + usize::from(dst)] = v;
+                write(&mut st.stack, base, dst, v);
             }
-            Ins::Heap1 { .. } | Ins::Heap2 { .. } | Ins::Heap3 { .. } => heap_ins(st, base, ins)?,
-            Ins::Row { .. } | Ins::Closure { .. } => alloc_op(prog, st, cur, ins)?,
+            Ins::Heap1 { .. } | Ins::Heap2 { .. } | Ins::Heap3 { .. } => heap_ins(st, base, *ins)?,
+            Ins::Row { .. } | Ins::Closure { .. } => alloc_op(prog, st, cur, *ins)?,
             Ins::Call { func, at, n, dst } => descend(prog, st, cur, Callee::Func(func), at, n, dst)?,
             Ins::CallValue { callee, at, n, dst } => descend(prog, st, cur, Callee::Value(read(&st.stack, base, callee)), at, n, dst)?,
             Ins::Tail { func, at, n } => if let Some(v) = tail(prog, st, cur, mark, Callee::Func(func), at, n)? { return Ok(v) },
@@ -118,7 +150,7 @@ fn alloc_op(prog: &Program, st: &mut State, cur: &Cursor, ins: Ins) -> Result<()
         Ins::Closure { func, at, n, dst } => (make_closure(prog, cur.code, st, base, func, at, n), dst),
         _ => unreachable!("alloc_op takes a row or a closure"),
     };
-    st.stack[base + usize::from(dst)] = v;
+    write(&mut st.stack, base, dst, v);
     Ok(())
 }
 
@@ -164,7 +196,7 @@ fn heap_ins(st: &mut State, base: usize, ins: Ins) -> Result<(), Flow> {
         }
         _ => unreachable!("heap_ins takes a heap row"),
     };
-    st.stack[base + usize::from(dst)] = v.map_err(fault)?;
+    write(&mut st.stack, base, dst, v.map_err(fault)?);
     Ok(())
 }
 
@@ -198,7 +230,7 @@ fn descend<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, callee: 
         }
         None => {
             let v = invoke_args(prog, st, cur.base, args, callee)?;
-            st.stack[cur.base + usize::from(dst)] = v;
+            write(&mut st.stack, cur.base, dst, v);
             Ok(())
         }
     }
@@ -273,6 +305,7 @@ fn invoke_args(prog: &Program, st: &mut State, base: usize, args: &[Opnd], calle
 fn switch<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, func: u32, base: usize) {
     cur.func = func;
     cur.code = code_of(prog, func);
+    frame_in(st, base, cur.code);
     cur.base = base;
     cur.pc = 0;
     if let Some(counts) = st.profile.as_mut() {
@@ -288,9 +321,10 @@ fn leave<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, mark: usiz
         return Some(v);
     }
     let Some(fr) = st.frames.pop() else { return Some(v) };
-    st.stack[fr.base + usize::from(fr.dst)] = v;
+    write(&mut st.stack, fr.base, fr.dst, v);
     cur.func = fr.func;
     cur.code = code_of(prog, fr.func);
+    frame_in(st, fr.base, cur.code);
     cur.base = fr.base;
     cur.pc = fr.pc;
     None
