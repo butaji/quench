@@ -155,32 +155,31 @@ fn visit_items(tokens: proc_macro2::TokenStream, mut visit: impl FnMut(Item)) ->
 
 fn module_items(tokens: proc_macro2::TokenStream) -> proc_macro2::TokenStream {
     use proc_macro2::{Delimiter, TokenTree};
-    let mut items = Vec::new();
-    let mut start = 0;
+    let mut selected = proc_macro2::TokenStream::new();
+    let mut pending = Vec::new();
     let mut candidate = false;
     for token in tokens {
         match &token {
             TokenTree::Group(group) if group.delimiter() == Delimiter::Brace => {
-                items.truncate(start);
+                pending.clear();
                 candidate = false;
             }
             TokenTree::Punct(p) if p.as_char() == ';' => {
                 if candidate {
-                    items.push(token);
-                    start = items.len();
+                    pending.push(token);
+                    selected.extend(pending.drain(..));
                 } else {
-                    items.truncate(start);
+                    pending.clear();
                 }
                 candidate = false;
             }
             _ => {
                 candidate |= matches!(&token, TokenTree::Ident(id) if id == "mod" || id == "modules");
-                items.push(token);
+                pending.push(token);
             }
         }
     }
-    items.truncate(start);
-    items.into_iter().collect()
+    selected
 }
 
 #[derive(Default)]
