@@ -219,6 +219,11 @@ impl Arena {
         true
     }
 
+    /// Whether the block at `off` is marked in the current collection.
+    pub fn is_marked(&self, off: u32) -> bool {
+        self.words[off as usize].to_bits() & MARK_BIT != 0
+    }
+
     /// The kind of the block at `off`, after `mark` (the caller reads its payload).
     #[inline(always)]
     pub fn kind(&self, off: u32) -> Kind {

@@ -27,16 +27,32 @@ pub(super) struct Registry {
 }
 
 impl Registry {
-    /// Every word the tables name (the collector's roots).
+    /// The collector's strong roots: each table's kinds, and the lattices' keys and values. The
+    /// `Values` facts are not roots: a fact is held while its subject is live (`held_mut`).
     pub(super) fn roots(&self, out: &mut Vec<Boxed>) {
-        for bucket in &self.tables {
+        for (t, bucket) in self.tables.iter().enumerate() {
             for (&(kind, _), pairs) in bucket {
                 out.push(kind);
-                for &(k, v) in pairs {
-                    out.extend([k, v]);
+                if t != Table::Values as usize {
+                    for &(k, v) in pairs {
+                        out.extend([k, v]);
+                    }
                 }
             }
         }
+    }
+
+    /// The `Values` facts as (subject, value) pairs, for the collector's ephemeron pass.
+    pub(super) fn held(&self) -> impl Iterator<Item = &(Boxed, Boxed)> {
+        self.tables[Table::Values as usize].values().flatten()
+    }
+
+    /// Drops the `Values` facts whose subject `keep` rejects, and the buckets left empty.
+    pub(super) fn retain_held(&mut self, keep: impl Fn(Boxed) -> bool) {
+        self.tables[Table::Values as usize].retain(|_, pairs| {
+            pairs.retain(|&(subject, _)| keep(subject));
+            !pairs.is_empty()
+        });
     }
 }
 
