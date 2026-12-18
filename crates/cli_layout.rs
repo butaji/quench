@@ -59,6 +59,9 @@ pub fn link<const EXAMPLES: bool>(binary: &str, mut inputs: BinaryInputs) -> Lin
     if let Some(driver) = layout.driver() {
         inputs.track(driver);
         inputs.track("../../tools/lib/layout-symbols.sh");
+        inputs.track("../layout_projection.rs");
+        inputs.track("../layout_rank.rs");
+        inputs.track("../layout_elf.rs");
         if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
             let projector = env::current_exe().expect("locate the Cargo host build script");
             println!("cargo::rustc-env=QUENCH_LAYOUT_PROJECTOR={}", projector.display());
