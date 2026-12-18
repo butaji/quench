@@ -28,6 +28,9 @@ fn main() {
     let mut vm = Vm::new();
     let r = run(&mut vm, &args);
     vm.flush();
+    // The process exit frees the heap at once; dropping it object by object costs as much as
+    // compiling the program (json.lua: 3.8M Ir).
+    std::mem::forget(vm);
     if let Err(e) = r {
         eprintln!("quench-exp: {e}");
         std::process::exit(FAILURE);

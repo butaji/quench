@@ -48,13 +48,21 @@ macro_rules! for_primitives {
 }
 pub(crate) use for_primitives;
 
+/// The most arguments a primitive takes: `emit`'s prototype, op and four fields.
+const MAX_ARGS: usize = 6;
+
 macro_rules! natives {
     (; $($name:literal $f:ident),* $(,)?) => {
-        /// Each primitive's QuenchCode name with its native.
+        /// Each primitive's QuenchCode name with its native: the arguments go from the VM stack
+        /// to a stack array, never to the heap.
         const PRIMITIVES: &[(&str, NativeFn)] = &[$(($name, {
             fn native(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-                let args: Vec<Value> = (0..a.n).map(|i| vm.arg(a, i)).collect();
-                let r = $f(vm, &args)?;
+                let mut args = [Value::NIL; MAX_ARGS];
+                let n = a.n.min(MAX_ARGS);
+                for (i, v) in args[..n].iter_mut().enumerate() {
+                    *v = vm.arg(a, i);
+                }
+                let r = $f(vm, &args[..n])?;
                 Ok(vm.ret(a, &[r]))
             }
             native
@@ -94,9 +102,15 @@ fn arg(a: &[Value], i: usize) -> Value {
     a.get(i).copied().unwrap_or(Value::NIL)
 }
 
+#[inline(always)]
 fn int(vm: &mut Vm, a: &[Value], i: usize) -> Result<i64, Value> {
     let v = arg(a, i);
-    if v.is_int() { Ok(v.as_int()) } else { Err(error(vm, &format!("argument {} must be an integer", i + 1))) }
+    if v.is_int() { Ok(v.as_int()) } else { Err(not_int(vm, i)) }
+}
+
+#[cold]
+fn not_int(vm: &mut Vm, i: usize) -> Value {
+    error(vm, &format!("argument {} must be an integer", i + 1))
 }
 
 /// A 16-bit field from an integer argument: signed values wrap to their two's complement.
