@@ -93,12 +93,14 @@ pub(super) fn time(m: &mut Machine, counts: Option<&[u64]>, code: T) {
     let from = origins(m);
     let costs = of_residual(&m.store, code, &from);
     let predicted = predicted_entries(&costs, &main_calls(&m.store, code, &from));
-    let mut lines = lines(&costs, &predicted, counts);
-    lines.sort_by_key(|l| Reverse(l.counted_ir().unwrap_or(l.hi())));
+    let lines = lines(&costs, &predicted, counts);
+    let mut order: Vec<(Reverse<u64>, usize)> =
+        lines.iter().enumerate().map(|(i, l)| (Reverse(l.counted_ir().unwrap_or(l.hi())), i)).collect();
+    order.sort_unstable();
     print_totals(&costs, &predicted, &lines, counts.is_some());
     print_header(counts.is_some());
-    for (rank, l) in lines.iter().take(TOP).enumerate() {
-        print_line(rank + 1, l, &from, &costs[l.index].name);
+    for (rank, &(_, i)) in order.iter().take(TOP).enumerate() {
+        print_line(rank + 1, &lines[i], &from, &costs[lines[i].index].name);
     }
 }
 
