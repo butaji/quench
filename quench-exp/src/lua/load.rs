@@ -1,6 +1,7 @@
 //! Loading Lua source: the Rust parser makes the tree, the compiler in QuenchCode (qc/lua-*.qc,
 //! qc/lua.qc, compiled ahead of time by `qc::native`) makes the prototype, the VM makes the closure.
 
+use crate::proto::Proto;
 use crate::qc::primitives::{self, take_proto};
 use crate::value::Value;
 use crate::vm::{Args, Vm};
@@ -13,22 +14,51 @@ const COMPILE: &str = "lua-compile";
 pub fn install(vm: &mut Vm) -> Result<(), String> {
     primitives::register(vm);
     let compile = crate::qc::native::lua::install(vm).map_err(|e| String::from_utf8_lossy(&vm.print_value(e)).into_owned())?;
+    install_compiler(vm, compile);
+    Ok(())
+}
+
+/// Makes `compile`, a `lua-compile` function however it was built, the VM's Lua compiler.
+pub fn install_compiler(vm: &mut Vm, compile: Value) {
     vm.set_global(COMPILE, compile);
     vm.register_native("load", load_native);
-    Ok(())
+}
+
+/// Runs the Lua script `args[0]` as `lua5.4 script args...` does, once `install`ed.
+pub fn run_script(vm: &mut Vm, args: &[String]) -> Result<(), String> {
+    let script = args.first().ok_or("usage: script.lua [args...]")?;
+    let src = std::fs::read(script).map_err(|e| format!("cannot open {script}: {e}"))?;
+    set_arg(vm, args);
+    let shown = |vm: &mut Vm, e| String::from_utf8_lossy(&vm.print_value(e)).into_owned();
+    let f = load(vm, &src, script).map_err(|e| shown(vm, e))?;
+    vm.call(f, &[]).map(drop).map_err(|e| shown(vm, e))
+}
+
+/// The global `arg`: the script at 0 and its arguments after it.
+pub fn set_arg(vm: &mut Vm, args: &[String]) {
+    let arg = vm.table();
+    for (i, a) in args.iter().enumerate() {
+        let s = vm.string(a.as_bytes());
+        vm.set(arg, Value::int(i as i64), s).expect("an integer key");
+    }
+    vm.set_global("arg", arg);
 }
 
 /// Lua source to a closure: the closure or the error value (Lua's message). `chunkname` is the
 /// name messages show.
 pub fn load(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Value, Value> {
+    let proto = compile(vm, src, chunkname)?;
+    Ok(vm.load(Box::new(proto)))
+}
+
+/// Lua source to its prototype, before the VM makes a closure of it.
+pub fn compile(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Proto, Value> {
     let tree = super::parse(src, chunkname).map_err(|e| vm.string(e.as_bytes()))?;
     let tree = vm.from_tree(&tree);
     let name = vm.string(chunkname.as_bytes());
     let compile = vm.get_global(COMPILE);
     let handle = vm.call(compile, &[tree, name])?;
-    let proto = take_proto(vm, handle.first().copied().unwrap_or(Value::NIL))
-        .ok_or_else(|| vm.string(b"lua compiler: no prototype"))?;
-    Ok(vm.load(Box::new(proto)))
+    take_proto(vm, handle.first().copied().unwrap_or(Value::NIL)).ok_or_else(|| vm.string(b"lua compiler: no prototype"))
 }
 
 /// `luaO_chunkid`'s budget for a chunk's display name (LUA_IDSIZE, its terminator included).

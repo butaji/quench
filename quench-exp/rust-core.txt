@@ -1,0 +1,116 @@
+# Every .rs file under src/ and qc-macro/src: `path class lines reason`.
+# class: cannot (QuenchCode with Cranelift cannot do it), slower (reason starts `ref:` a measurement), glue (scheduled for replacement).
+# Shrink-only like crates/quench-lint/oversized.txt: a new file must be listed, and a glue file may not grow past its lines (qx ledger --update lowers them).
+qc-macro/src/defop/block.rs glue 338 build-time compiler of qc_program!/qc_ops!; replaced by the seed evaluator running mix and cogen (qc-pure lane)
+qc-macro/src/defop/mod.rs glue 206 build-time compiler of qc_program!/qc_ops!; replaced by the seed evaluator running mix and cogen (qc-pure lane)
+qc-macro/src/emit.rs glue 299 build-time compiler of qc_program!/qc_ops!; replaced by the seed evaluator running mix and cogen (qc-pure lane)
+qc-macro/src/facts.rs glue 245 build-time compiler of qc_program!/qc_ops!; replaced by the seed evaluator running mix and cogen (qc-pure lane)
+qc-macro/src/forms.rs glue 291 build-time compiler of qc_program!/qc_ops!; replaced by the seed evaluator running mix and cogen (qc-pure lane)
+qc-macro/src/lib.rs glue 83 build-time compiler of qc_program!/qc_ops!; replaced by the seed evaluator running mix and cogen (qc-pure lane)
+qc-macro/src/ops.rs glue 219 build-time compiler of qc_program!/qc_ops!; replaced by the seed evaluator running mix and cogen (qc-pure lane)
+qc-macro/src/program.rs glue 155 build-time compiler of qc_program!/qc_ops!; replaced by the seed evaluator running mix and cogen (qc-pure lane)
+qc-macro/src/tokens.rs glue 135 build-time compiler of qc_program!/qc_ops!; replaced by the seed evaluator running mix and cogen (qc-pure lane)
+src/asm.rs cannot 58 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/bin/peak-rss.rs cannot 83 drives cargo, valgrind and git processes and the OS: the host boundary
+src/bin/qx.rs cannot 43 drives cargo, valgrind and git processes and the OS: the host boundary
+src/dev/build.rs cannot 48 drives cargo, valgrind and git processes and the OS: the host boundary
+src/dev/cost.rs cannot 75 drives cargo, valgrind and git processes and the OS: the host boundary
+src/dev/diff.rs cannot 100 drives cargo, valgrind and git processes and the OS: the host boundary
+src/dev/laws.rs cannot 158 drives cargo, valgrind and git processes and the OS: the host boundary
+src/dev/ledger.rs cannot 120 drives cargo, valgrind and git processes and the OS: the host boundary
+src/dev/mod.rs cannot 16 drives cargo, valgrind and git processes and the OS: the host boundary
+src/dev/opcost.rs cannot 108 drives cargo, valgrind and git processes and the OS: the host boundary
+src/dev/perf.rs cannot 71 perf_event_open and the OS: the host boundary
+src/dev/prim.rs cannot 114 drives cargo, valgrind and git processes and the OS: the host boundary
+src/dev/prof.rs cannot 86 drives cargo, valgrind and git processes and the OS: the host boundary
+src/dev/repl.rs cannot 81 drives cargo, valgrind and git processes and the OS: the host boundary
+src/dev/run.rs cannot 33 drives cargo, valgrind and git processes and the OS: the host boundary
+src/dev/session.rs cannot 85 drives cargo, valgrind and git processes and the OS: the host boundary
+src/dev/valgrind.rs cannot 78 drives cargo, valgrind and git processes and the OS: the host boundary
+src/heap/func.rs cannot 37 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/heap/gc.rs cannot 118 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/heap/hash.rs cannot 109 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/heap/mod.rs cannot 133 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/heap/shape.rs cannot 109 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/heap/str.rs cannot 146 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/heap/table.rs cannot 263 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/lib.rs cannot 24 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/lib/args.rs glue 90 Lua standard library natives; QC defs printed to Rust (charter: library in QuenchCode)
+src/lib/base.rs glue 267 Lua standard library natives; QC defs printed to Rust (charter: library in QuenchCode)
+src/lib/format.rs glue 170 Lua standard library natives; QC defs printed to Rust (charter: library in QuenchCode)
+src/lib/io.rs glue 69 Lua standard library natives; QC defs printed to Rust (charter: library in QuenchCode)
+src/lib/math.rs glue 208 Lua standard library natives; QC defs printed to Rust (charter: library in QuenchCode)
+src/lib/mod.rs glue 165 Lua standard library natives; QC defs printed to Rust (charter: library in QuenchCode)
+src/lib/os.rs glue 115 Lua standard library natives; QC defs printed to Rust (charter: library in QuenchCode)
+src/lib/pattern.rs glue 389 Lua standard library natives; QC defs printed to Rust (charter: library in QuenchCode)
+src/lib/pattern/tests.rs cannot 88 the cargo test harness (the laws themselves are QuenchCode/Lua programs)
+src/lib/printf.rs glue 147 Lua standard library natives; QC defs printed to Rust (charter: library in QuenchCode)
+src/lib/printf/tests.rs cannot 80 the cargo test harness (the laws themselves are QuenchCode/Lua programs)
+src/lib/random.rs glue 155 Lua standard library natives; QC defs printed to Rust (charter: library in QuenchCode)
+src/lib/sort.rs glue 131 Lua standard library natives; QC defs printed to Rust (charter: library in QuenchCode)
+src/lib/string.rs glue 185 Lua standard library natives; QC defs printed to Rust (charter: library in QuenchCode)
+src/lib/string/tests.rs cannot 111 the cargo test harness (the laws themselves are QuenchCode/Lua programs)
+src/lib/strmatch.rs glue 313 Lua standard library natives; QC defs printed to Rust (charter: library in QuenchCode)
+src/lib/table.rs glue 137 Lua standard library natives; QC defs printed to Rust (charter: library in QuenchCode)
+src/lua/awfy_tests.rs cannot 62 the cargo test harness (the laws themselves are QuenchCode/Lua programs)
+src/lua/expr.rs glue 261 Lua parser and loader in Rust; scheduled for QuenchCode
+src/lua/lex.rs glue 466 Lua parser and loader in Rust; scheduled for QuenchCode
+src/lua/load.rs glue 97 Lua parser and loader in Rust; scheduled for QuenchCode
+src/lua/mod.rs glue 70 Lua parser and loader in Rust; scheduled for QuenchCode
+src/lua/parse.rs glue 422 Lua parser and loader in Rust; scheduled for QuenchCode
+src/lua/run_tests.rs cannot 88 the cargo test harness (the laws themselves are QuenchCode/Lua programs)
+src/lua/string.rs glue 199 Lua parser and loader in Rust; scheduled for QuenchCode
+src/lua/tests.rs cannot 256 the cargo test harness (the laws themselves are QuenchCode/Lua programs)
+src/main.rs cannot 25 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/num.rs cannot 220 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/num/spec.rs cannot 213 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/num/tests.rs cannot 251 the cargo test harness (the laws themselves are QuenchCode/Lua programs)
+src/op.rs cannot 240 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/proto.rs cannot 85 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/qc/boot.rs glue 36 Rust driver of mix/qc.qc and the proto image; moves to the generated toolchain
+src/qc/builder.rs cannot 157 the boundary QuenchCode compilers call: prototype builder, reader and heap access before any QuenchCode runs
+src/qc/compile/branch.rs glue 188 bootstrap QuenchCode compiler; qc.qc compiled by the seed replaces it
+src/qc/compile/call.rs glue 140 bootstrap QuenchCode compiler; qc.qc compiled by the seed replaces it
+src/qc/compile/forms.rs glue 172 bootstrap QuenchCode compiler; qc.qc compiled by the seed replaces it
+src/qc/compile/goto.rs glue 95 bootstrap QuenchCode compiler; qc.qc compiled by the seed replaces it
+src/qc/compile/loops.rs glue 120 bootstrap QuenchCode compiler; qc.qc compiled by the seed replaces it
+src/qc/compile/mod.rs glue 326 bootstrap QuenchCode compiler; qc.qc compiled by the seed replaces it
+src/qc/compile/operators.rs glue 150 bootstrap QuenchCode compiler; qc.qc compiled by the seed replaces it
+src/qc/compile/tests.rs cannot 91 the cargo test harness (the laws themselves are QuenchCode/Lua programs)
+src/qc/compile/values.rs glue 156 bootstrap QuenchCode compiler; qc.qc compiled by the seed replaces it
+src/qc/disasm.rs cannot 51 the boundary QuenchCode compilers call: prototype builder, reader and heap access before any QuenchCode runs
+src/qc/heap.rs cannot 81 the boundary QuenchCode compilers call: prototype builder, reader and heap access before any QuenchCode runs
+src/qc/image.rs glue 202 Rust driver of mix/qc.qc and the proto image; moves to the generated toolchain
+src/qc/mix.rs glue 140 Rust driver of mix/qc.qc and the proto image; moves to the generated toolchain
+src/qc/mix/lua_tests.rs cannot 155 the cargo test harness (the laws themselves are QuenchCode/Lua programs)
+src/qc/mix/tests.rs cannot 246 the cargo test harness (the laws themselves are QuenchCode/Lua programs)
+src/qc/mixrt.rs glue 81 Rust driver of mix/qc.qc and the proto image; moves to the generated toolchain
+src/qc/mod.rs cannot 19 the boundary QuenchCode compilers call: prototype builder, reader and heap access before any QuenchCode runs
+src/qc/native.rs cannot 52 the boundary QuenchCode compilers call: prototype builder, reader and heap access before any QuenchCode runs
+src/qc/primitives.rs cannot 290 the boundary QuenchCode compilers call: prototype builder, reader and heap access before any QuenchCode runs
+src/qc/reader.rs cannot 239 the boundary QuenchCode compilers call: prototype builder, reader and heap access before any QuenchCode runs
+src/qc/rt.rs cannot 340 the boundary QuenchCode compilers call: prototype builder, reader and heap access before any QuenchCode runs
+src/qc/tests.rs cannot 116 the cargo test harness (the laws themselves are QuenchCode/Lua programs)
+src/qc/vm_heap.rs cannot 85 the boundary QuenchCode compilers call: prototype builder, reader and heap access before any QuenchCode runs
+src/tree.rs cannot 57 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/value.rs cannot 164 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/vm/api.rs cannot 334 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/vm/arith.rs cannot 350 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/vm/code.rs cannot 182 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/vm/depend.rs cannot 49 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/vm/error.rs cannot 76 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/vm/frame.rs cannot 280 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/vm/fun.rs cannot 68 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/vm/gc.rs cannot 47 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/vm/meta.rs cannot 279 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/vm/mod.rs cannot 204 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/vm/ops.rs cannot 32 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/vm/prim/call.rs cannot 170 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/vm/prim/data.rs cannot 75 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/vm/prim/loops.rs cannot 126 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/vm/prim/mod.rs cannot 39 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/vm/prim/table.rs cannot 193 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/vm/prim/value.rs cannot 103 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/vm/prof.rs cannot 45 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/vm/run.rs cannot 59 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/vm/site.rs cannot 48 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
