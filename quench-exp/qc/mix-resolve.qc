@@ -209,7 +209,14 @@
     (cond ((pair? target) (put! FNS (get target 1) (fn-info (get target 1) target d 3)))
           ((fn-form? x) (put! FNS target (fn-info target (prepend target (get x 2)) x 3)))
           (else (put! CONSTS target #t)
-                (if (= target "STRUCTURAL") (set! STRUCT (tag-set (get x 2))))))))
+                (if (= target "STRUCTURAL") (add-structural (get x 2)))))))
+
+; STRUCTURAL may be defined by each part of a program: the parts' lists add up.
+(define (add-structural names)
+  (let ((i 1))
+    (while (<= i (len names))
+      (put! STRUCT (get names i) #t)
+      (set! i (+ i 1)))))
 
 ; Resolves function fi: its parameters are slots 1..n.
 (define (resolve-fn fi)

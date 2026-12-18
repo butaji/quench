@@ -35,7 +35,8 @@ fn power_unfolds_to_straight_line_code() {
     assert_eq!(run(&mut vm, f, &[Value::int(5)]), "125");
 }
 
-const QC_INTERP: &str = include_str!("../../../qc/qc-interp.qc");
+const QC_INTERP: &str =
+    concat!(include_str!("../../../qc/interp-core.qc"), include_str!("../../../qc/qc-interp.qc"));
 
 /// Guest programs for qc-interp, with their values.
 const QC_PROGRAMS: &[(&str, &str)] = &[
