@@ -11,26 +11,23 @@ pub(super) const GC_MIN_LIVE: usize = 1 << 16;
 
 /// The cells of the machine's heap. A cell's address is an integer term, so a collection frees every
 /// cell no reachable integer names; `free` lists the slots `alloc` takes first. Image cells are
-/// pinned: they are roots of every collection and never freed. `in_use` counts the cells in use (the
-/// pinned ones, and those allocated and not freed), which the pacing of `Store::collect_due` counts
-/// with the nodes.
+/// pinned: they are roots of every collection and never freed.
 #[derive(Default)]
 pub struct CellLiveness {
     free: Vec<usize>,
     pinned: usize,
-    in_use: usize,
 }
 
 impl CellLiveness {
     /// The liveness of the `count` cells an image holds: all pinned.
     #[must_use]
     pub fn pinned(count: usize) -> Self {
-        Self { free: Vec::new(), pinned: count, in_use: count }
+        Self { free: Vec::new(), pinned: count }
     }
 
-    /// Stores `cell` in a free slot of `heap`, or in a new one, and returns its address.
-    pub fn alloc(&mut self, heap: &mut Vec<Vec<T>>, cell: Vec<T>) -> usize {
-        self.in_use += 1;
+    /// Stores `cell` in a free slot of `heap` (not counted), or in a new one (counted in `store`'s
+    /// `in_use`), and returns its address.
+    pub fn alloc(&mut self, store: &mut Store, heap: &mut Vec<Vec<T>>, cell: Vec<T>) -> usize {
         match self.free.pop() {
             Some(a) => {
                 heap[a] = cell;
@@ -38,6 +35,7 @@ impl CellLiveness {
             }
             None => {
                 heap.push(cell);
+                store.in_use += 1;
                 heap.len() - 1
             }
         }
@@ -45,11 +43,11 @@ impl CellLiveness {
 }
 
 impl Store {
-    /// Whether a collection is due: the nodes and cells in use reach the due point the last
-    /// collection set.
+    /// Whether a collection is due: the count of nodes and run-time cell slots in use has reached the
+    /// due point. The safe point's whole check.
     #[must_use]
-    pub fn collect_due(&self, cells: &CellLiveness) -> bool {
-        self.live + cells.in_use >= self.gc_at
+    pub fn collect_due(&self) -> bool {
+        self.in_use >= self.gc_at
     }
 
     /// Frees every overlay node not reachable from `roots` or `nil`, and every cell of `heap` that no
@@ -92,7 +90,8 @@ impl Store {
         }
         self.live = self.nodes.len() - self.free.len();
         self.rebuild_index((self.live * LOAD_DEN / LOAD_NUM).next_power_of_two());
-        self.gc_at = pace(self.live, heap.len() - cells.pinned);
+        self.in_use = self.live + (heap.len() - cells.pinned);
+        self.gc_at = pace(self.in_use);
     }
 
 }
@@ -107,14 +106,13 @@ fn sweep_cells(heap: &mut [Vec<T>], cells: &mut CellLiveness, cell_marked: &[boo
             cells.free.push(a);
         }
     }
-    cells.in_use = heap.len() - cells.free.len();
 }
 
-/// The in-use count at which the next collection is due: twice the live nodes and run-time cell slots
-/// after this one, at least `GC_MIN_LIVE`. The slots, not the cells in use, set the due point: a freed
-/// cell does not bring the next collection in.
-fn pace(live_nodes: usize, cell_slots: usize) -> usize {
-    GC_MIN_LIVE.max(GROWTH * (live_nodes + cell_slots))
+/// The in-use count at which the next collection is due: twice the count in use after a collection,
+/// at least `GC_MIN_LIVE`. Freed cell slots stay in the count, so freeing a cell does not bring the
+/// next collection in.
+fn pace(in_use: usize) -> usize {
+    GC_MIN_LIVE.max(GROWTH * in_use)
 }
 
 #[cfg(test)]

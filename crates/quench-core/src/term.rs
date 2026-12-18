@@ -135,7 +135,9 @@ pub struct Store {
     freed: Vec<bool>,
     /// The overlay nodes in use: `nodes.len() - free.len()`, and the count the index holds.
     live: usize,
-    /// The nodes and cells in use at which the next collection is due (`term::gc`).
+    /// The nodes and run-time cell slots in use, counted as they are allocated and reset by a
+    /// collection, and the count at which the next one is due (both kept by `term::gc`).
+    in_use: usize,
     gc_at: usize,
     /// The names interned after the base's, in symbol order after them.
     owned: Vec<Box<str>>,
@@ -161,6 +163,7 @@ impl Store {
             free: Vec::new(),
             freed: Vec::new(),
             live: 0,
+            in_use: 0,
             gc_at: gc::GC_MIN_LIVE,
             owned: Vec::new(),
             syms: OnceCell::new(),
@@ -182,6 +185,7 @@ impl Store {
             free: Vec::new(),
             freed: Vec::new(),
             live: 0,
+            in_use: 0,
             gc_at: gc::GC_MIN_LIVE,
             owned: Vec::new(),
             syms: OnceCell::from(names::NameIndex::from_slots(name_slots, used)),
@@ -222,6 +226,7 @@ impl Store {
         let t = T(u32::try_from(self.base_len() + i).expect("term store overflow"));
         self.index[slot] = t.0 + 1;
         self.live += 1;
+        self.in_use += 1;
         if self.live * LOAD_DEN > self.index.len() * LOAD_NUM {
             self.rebuild_index(self.index.len() * GROWTH);
         }
