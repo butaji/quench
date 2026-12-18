@@ -1,8 +1,9 @@
 //! Printing a residual function as register code. The forms are those `compile` prints as
 //! closures, with the same meaning. A lifted `fn` is a `Closure` of the function the closure
-//! printer made for it (`Lifts`), and a call of a value is a `CallValue`; a `reset` or `shift`
-//! makes the whole function refuse, and it stays closures.
-
+//! printer made for it (`Lifts`), and a call of a value is a `CallValue`; the escapes are in
+//! `escape`, and a `shift` that resumes its continuation makes the whole function refuse.
+mod escape;
+mod slots;
 use rustc_hash::FxHashMap;
 
 use super::{BinArgs, CONST_BIT, Code, Ins, Konst, Opnd, Reg};
@@ -66,51 +67,13 @@ pub fn compile(heap: &mut Heap, constants: &mut Vec<Boxed>, links: Links, me: Op
     e.expr(body, Sink::Tail)?;
     let konst = Reg::try_from(e.slots).ok().filter(|&k| usize::from(k) + e.consts.len() < usize::from(CONST_BIT)).ok_or("frame")?;
     for ins in &mut e.ins {
-        in_frame_ins(ins, konst);
+        slots::in_frame_ins(ins, konst);
     }
     for a in &mut e.args {
-        in_frame(a, konst);
+        slots::in_frame(a, konst);
     }
     let slots = usize::from(konst) + e.consts.len();
     Code { ins: e.ins.into(), args: e.args.into(), consts: e.consts.into(), sources: e.sources.into(), konst, rows: e.rows.into(), slots }.checked().ok_or("code outside its frame".into())
-}
-
-/// Moves a constant operand of the pool into its frame slot: the pool's `k` is slot `konst + k`.
-fn in_frame(op: &mut Opnd, konst: Reg) {
-    if *op & CONST_BIT != 0 {
-        *op = konst + (*op & !CONST_BIT);
-    }
-}
-
-/// `in_frame` for each operand of an instruction.
-fn in_frame_ins(ins: &mut Ins, konst: Reg) {
-    let f = |o: &mut Opnd| in_frame(o, konst);
-    if let Some(args) = ins.bin_args_mut() {
-        f(&mut args.a);
-        f(&mut args.b);
-        return;
-    }
-    match ins {
-        Ins::Mov { src, .. } | Ins::Ret { src } => f(src),
-        Ins::Branch { c, .. } => f(c),
-        Ins::CmpBranch { a, b, .. } => {
-            f(a);
-            f(b);
-        }
-        Ins::Heap1 { a, .. } => f(a),
-        Ins::Heap2 { a, b, .. } => {
-            f(a);
-            f(b);
-        }
-        Ins::Heap3 { a, b, c, .. } => {
-            f(a);
-            f(b);
-            f(c);
-        }
-        Ins::CallValue { callee, .. } | Ins::TailValue { callee, .. } => f(callee),
-        Ins::Row { .. } | Ins::Call { .. } | Ins::Tail { .. } | Ins::Closure { .. } | Ins::Jump { .. } => {}
-        Ins::Add(_) | Ins::Sub(_) | Ins::Mul(_) | Ins::Lt(_) | Ins::Le(_) | Ins::Eq(_) => unreachable!("binary operands are handled above"),
-    }
 }
 
 impl Emitter<'_> {
@@ -126,7 +89,7 @@ impl Emitter<'_> {
     /// Points the jump at `at` to the instruction `to`.
     fn patch(&mut self, at: usize, to: u32) {
         match &mut self.ins[at] {
-            Ins::Jump { to: t } | Ins::Branch { to: t, .. } | Ins::CmpBranch { to: t, .. } => *t = to,
+            Ins::Jump { to: t } | Ins::Branch { to: t, .. } | Ins::CmpBranch { to: t, .. } | Ins::Enter { to: t, .. } => *t = to,
             _ => {}
         }
     }
@@ -247,7 +210,7 @@ impl Emitter<'_> {
             (Some("if"), &[_, c, then, els]) => self.if_form(c, then, Some(els), sink),
             (Some("do"), &[_, ref forms @ ..]) => self.do_form(forms, sink),
             (Some("fn"), &[_, params, body]) => self.lifted(params, body, sink),
-            (Some("reset" | "shift"), _) => Err("a form without register code".into()),
+            (Some("reset" | "shift"), _) => self.escape(items, sink),
             _ => self.app(items, sink),
         }
     }

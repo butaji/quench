@@ -85,3 +85,22 @@ fn closures_and_value_calls_agree_with_closures() {
         assert_eq!(closures, "(5 40 7 7 8 2 8)");
     }
 }
+
+/// An abort (a `shift` that ignores its continuation) two calls deep under a reset: the reset's value
+/// is the abort's, and the frames in between are discarded. The second call does not abort.
+const ESCAPE_FIXTURE: &str = "(do (define leaf (fn (x) (if (< x 0) (shift k (list (quote err) x)) (+ x 1))))
+  (define mid (fn (x) (+ 100 (leaf x))))
+  (define top (fn (x) (reset (+ 1000 (mid x)))))
+  (list (top 5) (top (- 0 3)) (top 1)))";
+
+#[test]
+fn an_escape_under_a_reset_agrees_with_closures() {
+    for leaves in [Leaves::Call, Leaves::Inline] {
+        let (closures, none, _) = run_counted(ESCAPE_FIXTURE, false, leaves);
+        let (regs, coded, total) = run_counted(ESCAPE_FIXTURE, true, leaves);
+        assert_eq!(none, 0);
+        assert_eq!(coded, total, "the escape's functions print as register code");
+        assert_eq!(regs, closures);
+        assert_eq!(closures, "(1106 (err -3) 1102)");
+    }
+}

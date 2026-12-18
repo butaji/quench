@@ -12,10 +12,16 @@
 use super::{Code, Ins, Opnd, Reg};
 use super::binary::{bin, op};
 use crate::heap::Heap;
-use crate::repr::word::{Boxed, Shape};
+use crate::repr::word::Boxed;
 use crate::residual::counters;
-use crate::residual::exec::{Args, Callee, Exit, Flow, Program, State, Step, fault, invoke, maybe_collect};
+use crate::residual::exec::{Args, Callee, Flow, Program, State, Step, fault, maybe_collect};
 use crate::residual::row::{Binary, binary, test_inline};
+
+mod call;
+mod unwind;
+pub use unwind::Mark;
+use call::{descend, leave, tail};
+use unwind::{escape, escape_ins};
 
 /// A caller the loop is inside of: its function, where it resumes, its frame's base, and the
 /// slot its callee's value goes to.
@@ -68,7 +74,7 @@ pub fn write(stack: &mut [Boxed], base: usize, dst: Reg, v: Boxed) {
 /// Checks that the frame of `code` at `base` is in the stack. Called where a frame becomes the
 /// running one (once per call or return), so each slot access needs no check of its own.
 #[inline]
-fn frame_in(st: &State, base: usize, code: &Code) {
+pub(super) fn frame_in(st: &State, base: usize, code: &Code) {
     assert!(base + code.slots <= st.stack.len(), "the running frame is in the stack");
 }
 
@@ -81,7 +87,7 @@ pub fn frame_up(st: &mut State, code: &Code, start: usize) {
     st.stack.extend_from_slice(&code.consts);
 }
 
-fn code_of(prog: &Program, func: u32) -> &Code {
+pub(super) fn code_of(prog: &Program, func: u32) -> &Code {
     prog.funcs[func as usize].regs.as_ref().expect("a register function has code")
 }
 
@@ -89,9 +95,16 @@ fn code_of(prog: &Program, func: u32) -> &Code {
 /// (`frame_up`).
 pub fn run(prog: &Program, st: &mut State, func: u32, base: usize) -> Step {
     let mark = st.frames.len();
+    let marks = st.marks.len();
     let mut cur = Cursor { func, code: code_of(prog, func), base, pc: 0 };
     frame_in(st, base, cur.code);
-    let result = if counters::on() { exec::<true>(prog, st, &mut cur, mark) } else { exec::<false>(prog, st, &mut cur, mark) };
+    let result = loop {
+        let step = if counters::on() { exec::<true>(prog, st, &mut cur, mark) } else { exec::<false>(prog, st, &mut cur, mark) };
+        match step {
+            Err(flow) => if let Err(flow) = escape(prog, st, &mut cur, marks, flow) { break Err(flow) },
+            ok => break ok,
+        }
+    };
     st.frames.truncate(mark);
     result
 }
@@ -123,20 +136,29 @@ fn exec<'p, const COUNT: bool>(prog: &'p Program, st: &mut State, cur: &mut Curs
             }
             Ins::Jump { to } => jump(prog, st, cur, to),
             Ins::Branch { c, to } => { if !st.truthy(read(&st.stack, base, c)) { cur.pc = to as usize } }
-            Ins::CmpBranch { op, row, a, b, to } => {
-                let (x, y) = (read(&st.stack, base, a), read(&st.stack, base, b));
-                let c = match test_inline(op, x, y) {
-                    Some(c) => c,
-                    None => {
-                        let v = binop_cold(prog, cur.code, st, op, row, x, y)?;
-                        st.truthy(v)
-                    }
-                };
-                if !c { cur.pc = to as usize }
-            }
+            Ins::CmpBranch { .. } => cmp_branch(prog, st, cur, *ins)?,
             Ins::Ret { src } => { if let Some(v) = leave(prog, st, cur, mark, read(&st.stack, base, src)) { return Ok(v) } }
+            Ins::Enter { .. } | Ins::Leave | Ins::Abort { .. } => escape_ins(st, cur, *ins)?,
         }
     }
+}
+
+/// A fused compare and branch: jumps when the comparison is false.
+#[inline(always)]
+fn cmp_branch(prog: &Program, st: &mut State, cur: &mut Cursor, ins: Ins) -> Result<(), Flow> {
+    let Ins::CmpBranch { op, row, a, b, to } = ins else { unreachable!("cmp_branch takes a compare and branch") };
+    let (x, y) = (read(&st.stack, cur.base, a), read(&st.stack, cur.base, b));
+    let c = match test_inline(op, x, y) {
+        Some(c) => c,
+        None => {
+            let v = binop_cold(prog, cur.code, st, op, row, x, y)?;
+            st.truthy(v)
+        }
+    };
+    if !c {
+        cur.pc = to as usize;
+    }
+    Ok(())
 }
 
 /// A row's or a closure's allocation: collection runs first, where every live value is in a slot.
@@ -217,125 +239,7 @@ fn make_closure(prog: &Program, code: &Code, st: &mut State, base: usize, func: 
     st.closure(func, arity, captured)
 }
 
-/// A call in the loop: the callee's frame is taken on the stack when the loop can enter it, and
-/// the caller is saved; otherwise the call goes through `invoke` and its value is stored.
-fn descend<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, callee: Callee, at: u32, n: u16, dst: Reg) -> Result<(), Flow> {
-    let args = arguments(cur.code, at, n);
-    match enter_frame(prog, st, cur.base, args, callee) {
-        Some((func, start)) => {
-            st.frames.push(Frame { func: cur.func, pc: cur.pc, base: cur.base, dst });
-            switch(prog, st, cur, func, start);
-            Ok(())
-        }
-        None => {
-            let v = invoke_args(prog, st, cur.base, args, callee)?;
-            write(&mut st.stack, cur.base, dst, v);
-            Ok(())
-        }
-    }
-}
-
-/// A tail call: the callee's frame replaces the current one, at its base, when the loop can enter
-/// it. Otherwise the call is made as `descend` makes one, and its value leaves the frame; at the
-/// run's own frame that is the trampoline's job (`Exit::Tail`).
-fn tail<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, mark: usize, callee: Callee, at: u32, n: u16) -> Result<Option<Boxed>, Flow> {
-    let args = arguments(cur.code, at, n);
-    if let Some((func, start)) = enter_frame(prog, st, cur.base, args, callee) {
-        let size = code_of(prog, func).slots;
-        st.stack.copy_within(start..start + size, cur.base);
-        st.stack.truncate(cur.base + size);
-        switch(prog, st, cur, func, cur.base);
-        return Ok(None);
-    }
-    if st.frames.len() == mark {
-        return Err(exit_tail(cur.code, &st.stack, cur.base, callee, at, n));
-    }
-    let v = invoke_args(prog, st, cur.base, args, callee)?;
-    Ok(leave(prog, st, cur, mark, v))
-}
-
-/// Builds the frame of `callee` on top of the stack when the loop can enter it: the arguments
-/// (read from the frame at `base`), then the captures of a closure, then the rest of the frame.
-/// Returns the function and the frame's base; `None` sends the call down the slow path (a
-/// closure-printed or variadic function, another arity, or a value that is no closure).
-fn enter_frame(prog: &Program, st: &mut State, base: usize, args: &[Opnd], callee: Callee) -> Option<(u32, usize)> {
-    let (func, closure) = match callee {
-        Callee::Func(f) => (f, None),
-        Callee::Value(v) => match v.shape() {
-            Shape::Func(c) => (st.heap.closure(c).func, Some(c)),
-            _ => return None,
-        },
-    };
-    let g = &prog.funcs[func as usize];
-    let code = match &g.regs {
-        Some(code) if !g.variadic && g.params == args.len() => code,
-        _ => return None,
-    };
-    let start = st.stack.len();
-    for &a in args {
-        let v = read(&st.stack, base, a);
-        st.stack.push(v);
-    }
-    if let Some(c) = closure {
-        st.stack.extend_from_slice(st.heap.closure(c).captured);
-    }
-    frame_up(st, code, start);
-    Some((func, start))
-}
-
-/// Calls `callee` through `invoke` on the arguments read from the frame at `base`: the slow path.
-fn invoke_args(prog: &Program, st: &mut State, base: usize, args: &[Opnd], callee: Callee) -> Result<Boxed, Flow> {
-    let mark = st.stack.len();
-    if let Callee::Value(f) = callee {
-        st.stack.push(f);
-    }
-    let start = st.stack.len();
-    for &a in args {
-        let v = read(&st.stack, base, a);
-        st.stack.push(v);
-    }
-    let result = invoke(prog, st, callee, start);
-    st.stack.truncate(mark);
-    result
-}
-
-/// Makes `func` the running function in the cursor, with its frame at `base` (complete): its
-/// entry is counted when profiling.
-fn switch<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, func: u32, base: usize) {
-    cur.func = func;
-    cur.code = code_of(prog, func);
-    frame_in(st, base, cur.code);
-    cur.base = base;
-    cur.pc = 0;
-    if let Some(counts) = st.profile.as_mut() {
-        counts[func as usize] += 1;
-    }
-}
-
-/// Leaves the cursor's frame with `v`. The run's own frame returns `Some(v)`; a frame the loop
-/// entered is popped, the value goes to the caller's destination slot, and the caller resumes.
-fn leave<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, mark: usize, v: Boxed) -> Option<Boxed> {
-    st.stack.truncate(cur.base);
-    if st.frames.len() == mark {
-        return Some(v);
-    }
-    let Some(fr) = st.frames.pop() else { return Some(v) };
-    write(&mut st.stack, fr.base, fr.dst, v);
-    cur.func = fr.func;
-    cur.code = code_of(prog, fr.func);
-    frame_in(st, fr.base, cur.code);
-    cur.base = fr.base;
-    cur.pc = fr.pc;
-    None
-}
-
-/// The tail call's exit: the trampoline pushes the arguments after this frame is gone.
-fn exit_tail(code: &Code, stack: &[Boxed], base: usize, callee: Callee, at: u32, n: u16) -> Flow {
-    let values: Args = arguments(code, at, n).iter().map(|&a| read(stack, base, a)).collect();
-    Box::new(Exit::Tail(callee, values))
-}
-
-fn arguments(code: &Code, at: u32, n: u16) -> &[Opnd] {
+pub(super) fn arguments(code: &Code, at: u32, n: u16) -> &[Opnd] {
     let start = at as usize;
     &code.args[start..start + usize::from(n)]
 }

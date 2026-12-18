@@ -31,6 +31,9 @@ const T_RET: u32 = 11;
 const T_CALL_VALUE: u32 = 12;
 const T_TAIL_VALUE: u32 = 13;
 const T_CLOSURE: u32 = 14;
+const T_ENTER: u32 = 15;
+const T_LEAVE: u32 = 16;
+const T_ABORT: u32 = 17;
 
 /// The code's words (see the module's layout).
 #[must_use]
@@ -142,11 +145,21 @@ fn ins_words(ins: Ins) -> [u32; INS_WORDS] {
         return [T_BIN, binary_word(op), r(args.row), r(args.dst), r(args.a), r(args.b)];
     }
     match ins {
-        Ins::Jump { .. } | Ins::Branch { .. } | Ins::CmpBranch { .. } => flow_words(ins),
+        Ins::Jump { .. } | Ins::Branch { .. } | Ins::CmpBranch { .. } | Ins::Enter { .. } => flow_words(ins),
         Ins::CallValue { callee, at, n, dst } => [T_CALL_VALUE, u32::from(callee), at, u32::from(n), u32::from(dst), 0],
         Ins::TailValue { callee, at, n } => [T_TAIL_VALUE, u32::from(callee), at, u32::from(n), 0, 0],
         Ins::Closure { func, at, n, dst } => [T_CLOSURE, func, at, u32::from(n), u32::from(dst), 0],
+        Ins::Leave | Ins::Abort { .. } => escape_words(ins),
         _ => value_words(ins),
+    }
+}
+
+/// The words of an escape's instructions (`Leave`, `Abort`).
+fn escape_words(ins: Ins) -> [u32; INS_WORDS] {
+    match ins {
+        Ins::Leave => [T_LEAVE, 0, 0, 0, 0, 0],
+        Ins::Abort { src } => [T_ABORT, u32::from(src), 0, 0, 0, 0],
+        _ => unreachable!("escape_words takes an escape"),
     }
 }
 
@@ -173,6 +186,7 @@ fn flow_words(ins: Ins) -> [u32; INS_WORDS] {
         Ins::Jump { to } => [T_JUMP, to, 0, 0, 0, 0],
         Ins::Branch { c, to } => [T_BRANCH, r(c), to, 0, 0, 0],
         Ins::CmpBranch { op, row, a, b, to } => [T_CMP, binary_word(op), r(row), r(a), r(b), to],
+        Ins::Enter { to, dst } => [T_ENTER, to, r(dst), 0, 0, 0],
         _ => value_words(ins),
     }
 }
@@ -181,11 +195,21 @@ fn flow_words(ins: Ins) -> [u32; INS_WORDS] {
 fn ins_of(w: &[u32]) -> Option<Ins> {
     let [tag, ..] = *w else { return None };
     match tag {
-        T_JUMP | T_BRANCH | T_CMP => flow_of(w),
+        T_JUMP | T_BRANCH | T_CMP | T_ENTER => flow_of(w),
         T_CALL_VALUE | T_TAIL_VALUE => value_call_of(w),
         T_CLOSURE => closure_of(w),
+        T_LEAVE | T_ABORT => escape_of(w),
         _ => value_of(w),
     }
+}
+
+fn escape_of(w: &[u32]) -> Option<Ins> {
+    let [tag, a, ..] = *w else { return None };
+    Some(match tag {
+        T_LEAVE => Ins::Leave,
+        T_ABORT => Ins::Abort { src: reg(a)? },
+        _ => return None,
+    })
 }
 
 fn closure_of(w: &[u32]) -> Option<Ins> {
@@ -227,6 +251,7 @@ fn flow_of(w: &[u32]) -> Option<Ins> {
         T_JUMP => Ins::Jump { to: a },
         T_BRANCH => Ins::Branch { c: reg(a)?, to: b },
         T_CMP => Ins::CmpBranch { op: binary_of_word(a)?, row: small(b)?, a: reg(c)?, b: reg(d)?, to: e },
+        T_ENTER => Ins::Enter { to: a, dst: reg(b)? },
         _ => return None,
     })
 }

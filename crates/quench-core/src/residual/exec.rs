@@ -20,7 +20,7 @@ use crate::domain::{Domain, VARIADIC};
 use crate::heap::Heap;
 use crate::kernel::Fault;
 use crate::repr::word::{Boxed, Shape};
-use crate::residual::regs::{self, Code, Frame};
+use crate::residual::regs::{self, Code, Frame, Mark};
 
 /// Arguments of one call, inline for the common small arities.
 pub type Args = SmallVec<[Boxed; 6]>;
@@ -119,6 +119,8 @@ pub struct State {
     pub stack: Vec<Boxed>,
     /// The callers the register loop is inside of (`regs::run`): their frames are on `stack`.
     pub frames: Vec<Frame>,
+    /// The open resets of the register loop (`Enter`), innermost last.
+    pub marks: Vec<Mark>,
     /// Calls per function, when profiling.
     pub profile: Option<Vec<u64>>,
     /// What the run executed, when counting (`counters`).
@@ -131,7 +133,7 @@ impl State {
     #[must_use]
     pub fn new(mut heap: Heap) -> Self {
         let (nil, false_) = (heap.nil(), heap.truth(false));
-        Self { heap, stack: Vec::new(), frames: Vec::new(), profile: None, counts: Default::default(), nil, false_ }
+        Self { heap, stack: Vec::new(), frames: Vec::new(), marks: Vec::new(), profile: None, counts: Default::default(), nil, false_ }
     }
 
     #[must_use]
