@@ -102,7 +102,7 @@ handler!(op_closure, |vm, pc, base, k, i| {
 });
 
 handler!(op_vararg, |vm, pc, base, k, i| {
-    super::step!(vm, pc, base, k, vm.vararg(base, i.a(), i.c()))
+    super::step!(vm, pc, base, k, i => vm.vararg(base, i.a(), i.c()))
 });
 
 handler!(op_close, |vm, pc, base, k, i| {

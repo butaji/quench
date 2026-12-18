@@ -112,7 +112,7 @@ handler!(op_getglobal, |vm, pc, base, k, i| {
     let (t, s) = (vm.globals_value(), site(k, i.d()));
     match cached_get(t, s) {
         Some(v) => set(base, i.a(), v),
-        None => step!(vm, pc, base, k, vm.get_into(base, i.a(), t, key_str(k, i.b()), s)),
+        None => step!(vm, pc, base, k, i => vm.get_into(base, i.a(), vm.globals_value(), key_str(k, i.b()), site(k, i.d()))),
     }
     next!(vm, pc, base, k)
 });
@@ -120,7 +120,7 @@ handler!(op_getglobal, |vm, pc, base, k, i| {
 handler!(op_setglobal, |vm, pc, base, k, i| {
     let (t, s, v) = (vm.globals_value(), site(k, i.d()), reg(base, i.a()));
     if !cached_set(vm, t, s, v) {
-        step!(vm, pc, base, k, vm.set_field(t, key_str(k, i.b()), v, s))
+        step!(vm, pc, base, k, i => vm.set_field(vm.globals_value(), key_str(k, i.b()), reg(base, i.a()), site(k, i.d())))
     }
     next!(vm, pc, base, k)
 });
@@ -129,7 +129,7 @@ handler!(op_getfield, |vm, pc, base, k, i| {
     let (t, s) = (reg(base, i.b()), site(k, i.d()));
     match cached_get(t, s) {
         Some(v) => set(base, i.a(), v),
-        None => step!(vm, pc, base, k, vm.get_into(base, i.a(), t, key_str(k, i.c()), s)),
+        None => step!(vm, pc, base, k, i => vm.get_into(base, i.a(), reg(base, i.b()), key_str(k, i.c()), site(k, i.d()))),
     }
     next!(vm, pc, base, k)
 });
@@ -139,7 +139,7 @@ handler!(op_self, |vm, pc, base, k, i| {
     set(base, i.a() + 1, t);
     match cached_get(t, s) {
         Some(v) => set(base, i.a(), v),
-        None => step!(vm, pc, base, k, vm.get_into(base, i.a(), t, key_str(k, i.c()), s)),
+        None => step!(vm, pc, base, k, i => vm.get_into(base, i.a(), reg(base, i.b()), key_str(k, i.c()), site(k, i.d()))),
     }
     next!(vm, pc, base, k)
 });
@@ -147,7 +147,7 @@ handler!(op_self, |vm, pc, base, k, i| {
 handler!(op_setfield, |vm, pc, base, k, i| {
     let (t, s, v) = (reg(base, i.a()), site(k, i.d()), reg(base, i.c()));
     if !cached_set(vm, t, s, v) {
-        step!(vm, pc, base, k, vm.set_field(t, key_str(k, i.b()), v, s))
+        step!(vm, pc, base, k, i => vm.set_field(reg(base, i.a()), key_str(k, i.b()), reg(base, i.c()), site(k, i.d())))
     }
     next!(vm, pc, base, k)
 });
@@ -167,7 +167,7 @@ handler!(op_getindex, |vm, pc, base, k, i| {
     let (t, key) = (reg(base, i.b()), reg(base, i.c()));
     match array_get(t, key) {
         Some(v) => set(base, i.a(), v),
-        None => step!(vm, pc, base, k, vm.index_into(base, i.a(), t, key)),
+        None => step!(vm, pc, base, k, i => vm.index_into(base, i.a(), reg(base, i.b()), reg(base, i.c()))),
     }
     next!(vm, pc, base, k)
 });
@@ -176,7 +176,7 @@ handler!(op_getindexi, |vm, pc, base, k, i| {
     let (t, key) = (reg(base, i.b()), Value::int(i.sc()));
     match array_get(t, key) {
         Some(v) => set(base, i.a(), v),
-        None => step!(vm, pc, base, k, vm.index_into(base, i.a(), t, key)),
+        None => step!(vm, pc, base, k, i => vm.index_into(base, i.a(), reg(base, i.b()), Value::int(i.sc()))),
     }
     next!(vm, pc, base, k)
 });
@@ -184,7 +184,7 @@ handler!(op_getindexi, |vm, pc, base, k, i| {
 handler!(op_setindex, |vm, pc, base, k, i| {
     let (t, key, v) = (reg(base, i.a()), reg(base, i.b()), reg(base, i.c()));
     if !vm.set_int_fast(t, key, v) {
-        step!(vm, pc, base, k, vm.newindex(t, key, v, Grow::Follow))
+        step!(vm, pc, base, k, i => vm.newindex(reg(base, i.a()), reg(base, i.b()), reg(base, i.c()), Grow::Follow))
     }
     next!(vm, pc, base, k)
 });
@@ -192,7 +192,7 @@ handler!(op_setindex, |vm, pc, base, k, i| {
 handler!(op_setindexi, |vm, pc, base, k, i| {
     let (t, key, v) = (reg(base, i.a()), Value::int(i.sb()), reg(base, i.c()));
     if !vm.set_int_fast(t, key, v) {
-        step!(vm, pc, base, k, vm.newindex(t, key, v, Grow::Follow))
+        step!(vm, pc, base, k, i => vm.newindex(reg(base, i.a()), Value::int(i.sb()), reg(base, i.c()), Grow::Follow))
     }
     next!(vm, pc, base, k)
 });
@@ -241,7 +241,7 @@ impl Vm {
 }
 
 handler!(op_setlist, |vm, pc, base, k, i| {
-    step!(vm, pc, base, k, vm.set_list(base, i.a(), i.b(), i.c()))
+    step!(vm, pc, base, k, i => vm.set_list(base, i.a(), i.b(), i.c()))
 });
 
 handler!(op_len, |vm, pc, base, k, i| {
@@ -254,5 +254,5 @@ handler!(op_len, |vm, pc, base, k, i| {
             next!(vm, pc, base, k)
         }
     }
-    step!(vm, pc, base, k, vm.len_into(base, i.a(), v))
+    step!(vm, pc, base, k, i => vm.len_into(base, i.a(), reg(base, i.b())))
 });

@@ -13,8 +13,7 @@ fn fast(op: Arith, x: Value, y: Value) -> Option<Value> {
     if Value::both_int(x, y) {
         let (a, b) = (x.as_int(), y.as_int());
         let r = match op {
-            Add => a + b,
-            Sub => a - b,
+            Add | Sub => return Value::add_ints(x, y, op == Sub),
             Mul => a.checked_mul(b)?,
             Mod if b != 0 => {
                 let r = a % b;
@@ -23,12 +22,13 @@ fn fast(op: Arith, x: Value, y: Value) -> Option<Value> {
             BAnd => a & b,
             BOr => a | b,
             BXor => a ^ b,
-            Div | Pow => return Some(Value::float(float_arith(op, a as f64, b as f64))),
+            Div => return Some(Value::float(a as f64 / b as f64)),
             _ => return None,
         };
         return Value::int_fits(r).then(|| Value::int(r));
     }
-    if x.is_float() && y.is_float() && !matches!(op, BAnd | BOr | BXor | Shl | Shr | BNot) {
+    // Float `%` and `^` call libm: they stay off the frameless fast path.
+    if x.is_float() && y.is_float() && matches!(op, Add | Sub | Mul | Div | IDiv) {
         return Some(Value::float(float_arith(op, x.as_float(), y.as_float())));
     }
     None
@@ -50,7 +50,7 @@ macro_rules! binary {
             let (x, y) = (reg($base, $i.b()), $rhs);
             match fast($op, x, y) {
                 Some(v) => set($base, $i.a(), v),
-                None => step!(vm, pc, $base, $k, vm.arith_into($base, $i.a(), $op, x, y)),
+                None => step!(vm, pc, $base, $k, $i => vm.arith_into($base, $i.a(), $op, reg($base, $i.b()), $rhs)),
             }
             next!(vm, pc, $base, $k)
         });
@@ -82,7 +82,7 @@ handler!(op_unm, |vm, pc, base, k, i| {
     } else if x.is_float() {
         set(base, i.a(), Value::float(-x.as_float()));
     } else {
-        step!(vm, pc, base, k, vm.arith_into(base, i.a(), Arith::Unm, x, x))
+        step!(vm, pc, base, k, i => vm.arith_into(base, i.a(), Arith::Unm, reg(base, i.b()), reg(base, i.b())))
     }
     next!(vm, pc, base, k)
 });
@@ -93,7 +93,7 @@ handler!(op_bnot, |vm, pc, base, k, i| {
         set(base, i.a(), Value::int(!x.as_int()));
         next!(vm, pc, base, k)
     }
-    step!(vm, pc, base, k, vm.arith_into(base, i.a(), Arith::BNot, x, x))
+    step!(vm, pc, base, k, i => vm.arith_into(base, i.a(), Arith::BNot, reg(base, i.b()), reg(base, i.b())))
 });
 
 impl Vm {
@@ -109,5 +109,5 @@ impl Vm {
 }
 
 handler!(op_concat, |vm, pc, base, k, i| {
-    step!(vm, pc, base, k, vm.concat_into(base, i.a(), i.b(), i.c()))
+    step!(vm, pc, base, k, i => vm.concat_into(base, i.a(), i.b(), i.c()))
 });

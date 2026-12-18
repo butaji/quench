@@ -88,14 +88,29 @@ macro_rules! next {
 }
 pub(crate) use next;
 
-/// Runs a cold step `$e` (Ok: done; Err: raise) and continues at the next instruction.
+/// Leaves the fast path: tail-calls a cold handler that runs `$e` (Ok: done; Err: raise) and
+/// continues at the next instruction. `$e` may use only the handler's arguments and `$i`, so the
+/// fast path makes no call (and needs no stack frame).
 macro_rules! step {
-    ($vm:ident, $pc:ident, $base:ident, $k:ident, $e:expr) => {{
-        $vm.save($pc);
-        match $e {
-            Ok(()) => $crate::vm::ops::next!($vm, $pc, $base, $k),
-            Err(()) => return $crate::vm::run::Status::Error,
+    ($vm:ident, $pc:ident, $base:ident, $k:ident, $i:ident => $e:expr) => {{
+        #[cold]
+        #[inline(never)]
+        #[allow(unused_variables)]
+        extern "rust-preserve-none" fn slow(
+            $vm: &mut $crate::vm::Vm,
+            $pc: *const $crate::op::Ins,
+            $base: *mut $crate::value::Value,
+            $k: *const $crate::value::Value,
+        ) -> $crate::vm::run::Status {
+            // SAFETY: the instruction of the handler that left its fast path.
+            let $i = unsafe { *$pc };
+            $vm.save($pc);
+            match $e {
+                Ok(()) => $crate::vm::ops::next!($vm, $pc, $base, $k),
+                Err(()) => return $crate::vm::run::Status::Error,
+            }
         }
+        become slow($vm, $pc, $base, $k)
     }};
 }
 pub(crate) use step;

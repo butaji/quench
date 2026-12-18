@@ -6,6 +6,7 @@
 
 use super::{handler, jump, next, reg, set};
 use crate::heap::func::BigInt;
+use crate::op::Ins;
 use crate::value::Value;
 use crate::vm::Vm;
 use crate::vm::arith::{N, TWO_63, float_to_int, number};
@@ -125,11 +126,18 @@ handler!(op_forloop, |vm, pc, base, k, i| {
         set(base, a + 3, v);
         dispatch!(vm, jump(pc, i), base, k)
     }
-    if vm.for_step(base, a) {
+    become forloop_slow(vm, pc, base, k)
+});
+
+#[cold]
+extern "rust-preserve-none" fn forloop_slow(vm: &mut Vm, pc: *const Ins, base: *mut Value, k: *const Value) -> Status {
+    // SAFETY: the ForLoop that left its fast path.
+    let i = unsafe { *pc };
+    if vm.for_step(base, i.a()) {
         dispatch!(vm, jump(pc, i), base, k)
     }
     next!(vm, pc, base, k)
-});
+}
 
 handler!(op_tforprep, |vm, pc, base, k, i| {
     dispatch!(vm, jump(pc, i), base, k)

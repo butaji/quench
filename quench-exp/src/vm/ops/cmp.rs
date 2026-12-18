@@ -41,34 +41,31 @@ fn branch(pc: *const Ins, i: Ins, cond: bool) -> *const Ins {
     if cond != (i.c() != 0) { jump(pc, i) } else { super::after(pc) }
 }
 
-impl Vm {
-    #[cold]
-    fn slow_order(&mut self, pc: *const Ins, ord: Order, x: Value, y: Value) -> Result<bool, ()> {
-        self.save(pc);
-        self.order(ord, x, y)
-    }
-    #[cold]
-    fn slow_eq(&mut self, pc: *const Ins, x: Value, y: Value) -> Result<bool, ()> {
-        self.save(pc);
-        self.equal(x, y)
-    }
-}
-
-/// Finishes a jump whose condition came from a fallible slow path.
+/// Leaves the fast path for a cold handler deciding the jump by `$cond` (fallible; it may use only
+/// the handler's arguments and `$i`).
 macro_rules! decide {
-    ($vm:ident, $pc:ident, $base:ident, $k:ident, $i:ident, $cond:expr) => {
-        match $cond {
-            Ok(c) => dispatch!($vm, branch($pc, $i, c), $base, $k),
-            Err(()) => return Status::Error,
+    ($vm:ident, $pc:ident, $base:ident, $k:ident, $i:ident => $cond:expr) => {{
+        #[cold]
+        #[inline(never)]
+        #[allow(unused_variables)]
+        extern "rust-preserve-none" fn slow($vm: &mut Vm, $pc: *const Ins, $base: *mut Value, $k: *const Value) -> Status {
+            // SAFETY: the instruction of the handler that left its fast path.
+            let $i = unsafe { *$pc };
+            $vm.save($pc);
+            match $cond {
+                Ok(c) => dispatch!($vm, branch($pc, $i, c), $base, $k),
+                Err(()) => return Status::Error,
+            }
         }
-    };
+        become slow($vm, $pc, $base, $k)
+    }};
 }
 
 handler!(op_jeq, |vm, pc, base, k, i| {
     let (x, y) = (reg(base, i.a()), reg(base, i.b()));
     match quick_eq(x, y) {
         Some(c) => dispatch!(vm, branch(pc, i, c), base, k),
-        None => decide!(vm, pc, base, k, i, vm.slow_eq(pc, x, y)),
+        None => decide!(vm, pc, base, k, i => vm.equal(reg(base, i.a()), reg(base, i.b()))),
     }
 });
 
@@ -89,7 +86,7 @@ macro_rules! ordered {
             let (x, y) = ($x, $y);
             match quick_order($ord, x, y) {
                 Some(c) => dispatch!(vm, branch(pc, $i, c), $base, k),
-                None => decide!(vm, pc, $base, k, $i, vm.slow_order(pc, $ord, x, y)),
+                None => decide!(vm, pc, $base, k, $i => vm.order($ord, $x, $y)),
             }
         });
     };
