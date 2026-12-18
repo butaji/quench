@@ -3,10 +3,11 @@
 //! the compilers (Lua's and QuenchCode's own) are QuenchCode programs that run on the same
 //! interpreter.
 
-#![feature(explicit_tail_calls, rust_preserve_none_cc)]
+#![feature(explicit_tail_calls, rust_preserve_none_cc, thread_local)]
 #![allow(incomplete_features)]
 
 pub mod asm;
+pub mod dev;
 pub mod heap;
 /// The standard libraries (`src/lib/`); the path attribute is needed because the crate root is `lib.rs`.
 #[path = "lib/mod.rs"]

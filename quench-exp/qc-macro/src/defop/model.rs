@@ -81,6 +81,11 @@ fn bind(body: &Tree, params: &[String], args: &[Tree]) -> Tree {
 }
 
 impl Program {
+    /// Op `name`'s instantiated Block.
+    pub fn op(&self, name: &str) -> Option<&Tree> {
+        self.ops.iter().find(|(o, _)| o == name).map(|(_, b)| b)
+    }
+
     /// The definitions first, then the ops over them (a Block may name one defined later).
     pub fn read(forms: &[Tree]) -> R<Program> {
         let mut p = Program { prims: HashMap::new(), costs: Vec::new(), blocks: HashMap::new(), ops: Vec::new() };

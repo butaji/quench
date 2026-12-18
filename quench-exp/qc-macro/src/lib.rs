@@ -30,6 +30,7 @@ mod forms;
 mod goto;
 mod ops;
 mod program;
+mod single;
 mod tokens;
 mod values;
 
@@ -76,12 +77,11 @@ fn compile_error(msg: &str) -> TokenStream {
     tokens::t().id("compile_error").p("!").paren(tokens::t().lit(proc_macro::Literal::string(msg))).p(";").into()
 }
 
-/// `qc_ops!("a.qc", ...)`: the interpreter's handlers printed from their Block definitions
-/// (`defop.rs`).
+/// `qc_ops!()`: the interpreter's handlers printed from their Block definitions
+/// (`defop::SOURCES`).
 #[proc_macro]
-pub fn qc_ops(input: TokenStream) -> TokenStream {
-    let paths: Vec<String> = input.into_iter().filter_map(|tt| string_literal(&tt)).collect();
-    match defop::expand(&paths) {
+pub fn qc_ops(_input: TokenStream) -> TokenStream {
+    match defop::expand() {
         Ok(ts) => ts,
         Err(e) => compile_error(&e),
     }

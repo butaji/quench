@@ -3,12 +3,19 @@
 //! keys in the hash part, the dictionary shape) past `MAX_FIELDS` fields, or when a string key is
 //! added by a dynamic store that no existing transition covers.
 //!
+//! Layout: a 64-byte header, then an inline region sized at creation for the constructor's fields
+//! and items, so a table built by its constructor is one arena block. The slots and the array
+//! part start in the inline region and move out of it, to a buffer of their own, only to grow.
+//! The slot count is the shape's length, so the header stores capacities, not lengths, for slots.
+//!
 //! Invariants: string keys are all in the slots (shaped) or all in the hash part (dictionary); the
-//! hash part never holds the integer key `arr.len() + 1`, and the array part never ends in nil, so
-//! `arr.len()` is a border (`#t`).
+//! hash part never holds the integer key `arr_len + 1`, and the array part never ends in nil, so
+//! `arr_len` is a border (`#t`).
 
+use super::Heap;
+use super::arena::Arena;
 use super::hash::Hash;
-use super::shape::{MAX_FIELDS, NO_SLOT, Shape, Shapes};
+use super::shape::{MAX_FIELDS, NO_SLOT, Shape};
 use super::str::Str;
 use crate::value::{TAG_INT, TAG_STR, Value};
 use crate::vm::depend::Dep;
@@ -16,28 +23,27 @@ use crate::vm::depend::Dep;
 #[repr(C)]
 pub struct Table {
     pub marked: bool,
-    /// Some inline cache depends on this table's string keys or metatable (`watchers`).
-    pub watched: bool,
+    /// Values in the inline region after the header.
+    inline: u16,
+    slot_cap: u32,
     pub shape: *const Shape,
     pub meta: *mut Table,
-    pub slots: Vec<Value>,
-    pub arr: Vec<Value>,
+    slots: *mut Value,
+    arr: *mut Value,
+    arr_len: u32,
+    arr_cap: u32,
     pub hash: Hash,
-    /// What relies on this table's string keys or metatable (`vm/depend.rs`).
-    pub watchers: Vec<Dep>,
+    /// What relies on this table's string keys or metatable (`vm/depend.rs`); null when nothing.
+    watchers: *mut Vec<Dep>,
 }
 
-/// The largest buffer (in values) a recycled table keeps; a bigger one is freed so a dead big
-/// table does not pin its memory.
-const KEEP_VALUES: usize = 16;
-
-fn reuse(v: &mut Vec<Value>) {
-    if v.capacity() > KEEP_VALUES {
-        *v = Vec::new();
-    } else {
-        v.clear();
-    }
-}
+/// The largest inline region (the `inline` field's range); a bigger constructor's parts start
+/// in buffers of their own.
+const INLINE_MAX: usize = u16::MAX as usize;
+/// The capacity a part's first buffer of its own holds at least.
+const GROW_MIN: usize = 4;
+/// A buffer of its own grows by this factor.
+const GROWTH: usize = 2;
 
 /// How a new string key may extend the shape: a store whose key is a constant of the code
 /// (`Create`) builds the transition tree; a dynamic store only follows it.
@@ -48,46 +54,151 @@ pub enum Grow {
     Follow,
 }
 
+fn block_size(inline: usize) -> usize {
+    size_of::<Table>() + inline * size_of::<Value>()
+}
+
+/// A buffer of `n` values (dangling, never read, when empty).
+fn values(arena: &mut Arena, n: usize) -> *mut Value {
+    if n == 0 { std::ptr::NonNull::dangling().as_ptr() } else { arena.alloc(n * size_of::<Value>()).cast() }
+}
+
 impl Table {
-    pub fn new(shapes: &Shapes, narr: usize, nrec: usize) -> Table {
-        Table {
-            marked: false,
-            watched: false,
-            shape: shapes.root,
-            meta: std::ptr::null_mut(),
-            slots: Vec::with_capacity(nrec),
-            arr: Vec::with_capacity(narr),
-            hash: Hash::default(),
-            watchers: Vec::new(),
+    /// A new table with room for `narr` array items and `nrec` fields: inline when they fit.
+    pub fn make(heap: &mut Heap, narr: usize, nrec: usize) -> *mut Table {
+        let n = narr + nrec;
+        let inline = if n <= INLINE_MAX { n } else { 0 };
+        let t = heap.arena.alloc(block_size(inline)).cast::<Table>();
+        // SAFETY: a fresh block sized for the header and `inline` values.
+        unsafe {
+            let region = t.add(1).cast::<Value>();
+            let (slots, arr) = if inline == n {
+                (region, region.add(nrec))
+            } else {
+                (values(&mut heap.arena, nrec), values(&mut heap.arena, narr))
+            };
+            t.write(Table {
+                marked: false,
+                inline: inline as u16,
+                slot_cap: nrec as u32,
+                shape: heap.shapes.root,
+                meta: std::ptr::null_mut(),
+                slots,
+                arr,
+                arr_len: 0,
+                arr_cap: narr as u32,
+                hash: Hash::EMPTY,
+                watchers: std::ptr::null_mut(),
+            });
+        }
+        t
+    }
+    /// Frees `t` and its buffers (its dependents are not told: the sweep tells them first).
+    ///
+    /// # Safety
+    /// `t` is a dead table of `arena`, unreachable and not used again.
+    pub unsafe fn free(t: *mut Table, arena: &mut Arena) {
+        // SAFETY: as the contract; a watcher list is a box of the table's.
+        unsafe {
+            let tp = &mut *t;
+            drop(tp.take_watchers());
+            tp.free_values(arena, tp.slots, tp.slot_cap as usize);
+            tp.free_values(arena, tp.arr, tp.arr_cap as usize);
+            std::mem::replace(&mut tp.hash, Hash::EMPTY).free(arena);
+            arena.free(t.cast(), block_size(tp.inline as usize));
         }
     }
-    /// Makes a dead table new again for reuse (`Heap::table`), keeping its small buffers.
-    pub fn recycle(&mut self, shapes: &Shapes) {
-        // A dead holder is never written again: its rebinds stay (their targets may be dead too).
-        self.watched = false;
-        std::mem::take(&mut self.watchers).into_iter().filter(|d| matches!(d, Dep::Site(_))).for_each(Dep::invalidate);
-        self.shape = shapes.root;
-        self.meta = std::ptr::null_mut();
-        reuse(&mut self.slots);
-        reuse(&mut self.arr);
-        self.hash = Hash::default();
+    /// Frees a part's buffer of `cap` values unless it is (in) the inline region.
+    fn free_values(&self, arena: &mut Arena, p: *mut Value, cap: usize) {
+        let region = (self as *const Table).wrapping_add(1).cast::<Value>().cast_mut();
+        if cap > 0 && !(region <= p && p < region.wrapping_add(self.inline as usize)) {
+            // SAFETY: a part's own buffer, allocated with its capacity.
+            unsafe { arena.free(p.cast(), cap * size_of::<Value>()) }
+        }
     }
-    pub fn bytes(&self) -> usize {
-        size_of::<Table>() + (self.slots.capacity() + self.arr.capacity()) * size_of::<Value>() + self.hash.bytes()
+    /// Moves a part's `len` values from `p` (capacity `cap`) to a buffer of its own of at least
+    /// `need` values: the new buffer and its capacity.
+    fn regrow(&self, arena: &mut Arena, p: *mut Value, len: usize, cap: usize, need: usize) -> (*mut Value, usize) {
+        let cap2 = need.max(cap * GROWTH).max(GROW_MIN);
+        let q = values(arena, cap2);
+        // SAFETY: `p` holds `len` values; `q` has room for `cap2` >= `len`.
+        unsafe { std::ptr::copy_nonoverlapping(p, q, len) };
+        self.free_values(arena, p, cap);
+        (q, cap2)
     }
-    /// Invalidates the inline caches that depend on this table's string keys or metatable.
+
+    /// The field slots (as many as the shape has keys; none in a dictionary).
+    #[inline(always)]
+    pub fn slots(&self) -> &[Value] {
+        // SAFETY: the slots buffer holds the shape's length of initialized values.
+        unsafe { std::slice::from_raw_parts(self.slots, Shape::len(self.shape)) }
+    }
+    /// Slot `i`'s address; `i` is a slot of the shape.
+    #[inline(always)]
+    pub fn slot_ptr(&self, i: usize) -> *mut Value {
+        self.slots.wrapping_add(i)
+    }
+    /// Appends a field's value: the shape becomes one with a key more (the caller sets it).
+    #[inline]
+    pub fn push_slot(&mut self, arena: &mut Arena, v: Value) {
+        let len = Shape::len(self.shape);
+        if len == self.slot_cap as usize {
+            let (p, cap) = self.regrow(arena, self.slots, len, len, len + 1);
+            (self.slots, self.slot_cap) = (p, cap as u32);
+        }
+        // SAFETY: below the capacity.
+        unsafe { self.slots.add(len).write(v) };
+    }
+    /// The array part.
+    #[inline(always)]
+    pub fn arr(&self) -> &[Value] {
+        // SAFETY: the array buffer holds `arr_len` initialized values.
+        unsafe { std::slice::from_raw_parts(self.arr, self.arr_len as usize) }
+    }
+    #[inline(always)]
+    pub fn arr_mut(&mut self) -> &mut [Value] {
+        // SAFETY: as `arr`, uniquely borrowed.
+        unsafe { std::slice::from_raw_parts_mut(self.arr, self.arr_len as usize) }
+    }
+
+    #[inline(always)]
+    pub fn watched(&self) -> bool {
+        !self.watchers.is_null()
+    }
+    /// The dependents, taken off the table (none when unwatched).
+    fn take_watchers(&mut self) -> Vec<Dep> {
+        if !self.watched() {
+            return Vec::new();
+        }
+        // SAFETY: a watcher list is a box of this table's.
+        *unsafe { Box::from_raw(std::mem::replace(&mut self.watchers, std::ptr::null_mut())) }
+    }
+    /// The dependents (empty when unwatched).
+    pub fn watchers(&self) -> &[Dep] {
+        // SAFETY: a watcher list is a live box of this table's.
+        if self.watched() { unsafe { &*self.watchers } } else { &[] }
+    }
+    /// Invalidates what relies on this table's string keys or metatable.
     #[inline]
     pub fn touch(&mut self) {
-        if self.watched {
-            self.watched = false;
-            std::mem::take(&mut self.watchers).into_iter().for_each(Dep::invalidate);
+        if self.watched() {
+            self.take_watchers().into_iter().for_each(Dep::invalidate);
         }
     }
+    /// Tells a dead table's cache sites; its rebinds stay (their targets may be dead too, and a
+    /// dead holder is never written again).
+    pub fn die(&mut self) {
+        self.take_watchers().into_iter().filter(|d| matches!(d, Dep::Site(_))).for_each(Dep::invalidate);
+    }
     pub fn watch(&mut self, d: Dep) {
-        if !self.watchers.contains(&d) {
-            self.watchers.push(d);
+        if !self.watched() {
+            self.watchers = Box::into_raw(Box::default());
         }
-        self.watched = true;
+        // SAFETY: the list is live (just made or kept).
+        let ws = unsafe { &mut *self.watchers };
+        if !ws.contains(&d) {
+            ws.push(d);
+        }
     }
     /// Overwrites the existing string key `k` in place (no shape change); absent keys stay absent.
     pub fn replace_str(&mut self, k: *mut Str, v: Value) {
@@ -95,19 +206,20 @@ impl Table {
         // SAFETY: shapes are permanent.
         if unsafe { (*self.shape).dict } {
             if let Some(e) = self.hash.find(Value::ptr(TAG_STR, k)) {
-                self.hash.ents[e].1 = v;
+                self.hash.ents_mut()[e].1 = v;
             }
         } else {
             let s = Shape::find(self.shape, k);
             if s != NO_SLOT {
-                self.slots[s as usize] = v;
+                // SAFETY: a slot of the shape.
+                unsafe { *self.slots.add(s as usize) = v };
             }
         }
     }
 
     #[inline]
     pub fn get_int(&self, i: i64) -> Value {
-        match self.arr.get((i as usize).wrapping_sub(1)) {
+        match self.arr().get((i as usize).wrapping_sub(1)) {
             Some(&v) => v,
             None if self.hash.is_empty() => Value::NIL,
             None => self.hash.get(Value::int(i)),
@@ -122,7 +234,7 @@ impl Table {
         match Shape::find(self.shape, k) {
             NO_SLOT => Value::NIL,
             // SAFETY: a shaped table has a slot for each key of its shape.
-            s => unsafe { *self.slots.get_unchecked(s as usize) },
+            s => unsafe { *self.slots.add(s as usize) },
         }
     }
     /// Raw get of a normalized key.
@@ -135,85 +247,94 @@ impl Table {
         }
     }
 
-    /// `self[i] = v`; returns the bytes the table grew by.
-    pub fn set_int(&mut self, i: i64, v: Value) -> usize {
-        let n = self.arr.len();
+    /// `self[i] = v`.
+    pub fn set_int(&mut self, heap: &mut Heap, i: i64, v: Value) {
+        let n = self.arr_len as usize;
         let at = (i as usize).wrapping_sub(1);
         if at < n {
-            self.arr[at] = v;
+            self.arr_mut()[at] = v;
             if v.is_nil() && at + 1 == n {
-                while self.arr.last().is_some_and(|x| x.is_nil()) {
-                    self.arr.pop();
-                }
+                let kept = self.arr().iter().rposition(|x| !x.is_nil()).map_or(0, |j| j + 1);
+                self.arr_len = kept as u32;
             }
-            0
         } else if at == n && !v.is_nil() {
-            self.push(v)
+            self.push(&mut heap.arena, v);
         } else if Value::int_fits(i) {
-            self.hash.set(Value::int(i), v)
+            self.hash.set(&mut heap.arena, Value::int(i), v);
         } else {
             unreachable!("big integer keys are stored by `set`")
         }
     }
-    fn push(&mut self, v: Value) -> usize {
-        let cap = self.arr.capacity();
-        self.arr.push(v);
+    /// Appends `v` to the array part, then moves the keys that follow it out of the hash part.
+    fn push(&mut self, arena: &mut Arena, v: Value) {
+        self.push_item(arena, v);
         while !self.hash.is_empty() {
-            let k = Value::int(self.arr.len() as i64 + 1);
+            let k = Value::int(i64::from(self.arr_len) + 1);
             let Some(e) = self.hash.find(k) else { break };
-            let moved = std::mem::replace(&mut self.hash.ents[e].1, Value::NIL);
+            let moved = std::mem::replace(&mut self.hash.ents_mut()[e].1, Value::NIL);
             if moved.is_nil() {
                 break;
             }
-            self.arr.push(moved);
+            self.push_item(arena, moved);
         }
-        (self.arr.capacity() - cap) * size_of::<Value>()
     }
-    /// `self[k] = v` for a string key; returns the bytes the table grew by.
-    pub fn set_str(&mut self, shapes: &mut Shapes, k: *mut Str, v: Value, grow: Grow) -> usize {
+    fn push_item(&mut self, arena: &mut Arena, v: Value) {
+        let len = self.arr_len as usize;
+        if len == self.arr_cap as usize {
+            let (p, cap) = self.regrow(arena, self.arr, len, len, len + 1);
+            (self.arr, self.arr_cap) = (p, cap as u32);
+        }
+        // SAFETY: below the capacity.
+        unsafe { self.arr.add(len).write(v) };
+        self.arr_len += 1;
+    }
+    /// `self[k] = v` for a string key.
+    pub fn set_str(&mut self, heap: &mut Heap, k: *mut Str, v: Value, grow: Grow) {
         self.touch();
         // SAFETY: shapes are permanent.
         if unsafe { (*self.shape).dict } {
-            return self.hash.set(Value::ptr(TAG_STR, k), v);
+            return self.hash.set(&mut heap.arena, Value::ptr(TAG_STR, k), v);
         }
         let slot = Shape::find(self.shape, k);
         if slot != NO_SLOT {
-            self.slots[slot as usize] = v;
-            return 0;
+            // SAFETY: a slot of the shape.
+            unsafe { *self.slots.add(slot as usize) = v };
+            return;
         }
         if v.is_nil() {
-            return 0;
+            return;
         }
         let next = match grow {
-            Grow::Create if Shape::len(self.shape) < MAX_FIELDS => Some(shapes.child(self.shape, k)),
-            _ => Shapes::existing(self.shape, k),
+            Grow::Create if Shape::len(self.shape) < MAX_FIELDS => Some(heap.shapes.child(self.shape, k)),
+            _ => super::shape::Shapes::existing(self.shape, k),
         };
         match next {
             Some(s) => {
-                let cap = self.slots.capacity();
-                self.slots.push(v);
+                self.push_slot(&mut heap.arena, v);
                 self.shape = s;
-                (self.slots.capacity() - cap) * size_of::<Value>()
             }
-            None => self.to_dict(shapes) + self.hash.set(Value::ptr(TAG_STR, k), v),
+            None => {
+                self.to_dict(heap);
+                self.hash.set(&mut heap.arena, Value::ptr(TAG_STR, k), v);
+            }
         }
     }
-    fn to_dict(&mut self, shapes: &Shapes) -> usize {
-        let before = self.hash.bytes();
-        let keys = Shape::keys(self.shape);
-        let slots = std::mem::take(&mut self.slots);
-        for (&k, v) in keys.iter().zip(slots) {
-            self.hash.set(Value::ptr(TAG_STR, k), v);
+    fn to_dict(&mut self, heap: &mut Heap) {
+        for (i, &k) in Shape::keys(self.shape).iter().enumerate() {
+            // SAFETY: a slot of the shape.
+            let v = unsafe { *self.slots.add(i) };
+            self.hash.set(&mut heap.arena, Value::ptr(TAG_STR, k), v);
         }
-        self.shape = shapes.dict;
-        self.hash.bytes().saturating_sub(before)
+        self.free_values(&mut heap.arena, self.slots, self.slot_cap as usize);
+        (self.slots, self.slot_cap) = (values(&mut heap.arena, 0), 0);
+        self.shape = heap.shapes.dict;
     }
     /// Raw set of a normalized, non-nil, non-NaN key.
-    pub fn set(&mut self, shapes: &mut Shapes, k: Value, v: Value, grow: Grow) -> usize {
+    pub fn set(&mut self, heap: &mut Heap, k: Value, v: Value, grow: Grow) {
         match k.tag() {
-            TAG_INT => self.set_int(k.as_int(), v),
-            TAG_STR => self.set_str(shapes, k.as_ptr(), v, grow),
-            _ => self.hash.set(k, v),
+            TAG_INT => self.set_int(heap, k.as_int(), v),
+            TAG_STR => self.set_str(heap, k.as_ptr(), v, grow),
+            _ => self.hash.set(&mut heap.arena, k, v),
         }
     }
     pub fn set_meta(&mut self, m: *mut Table) {
@@ -224,30 +345,26 @@ impl Table {
     /// `#t`: the array part's border.
     #[inline]
     pub fn len(&self) -> usize {
-        self.arr.len()
+        self.arr_len as usize
     }
 
     /// The entry after normalized key `k` (nil: the first) in iteration order (array, slots,
     /// hash); `Err` when `k` is not a key of the table.
     pub fn next(&self, k: Value) -> Result<Option<(Value, Value)>, ()> {
         let from = self.position(k)?;
-        let n = self.arr.len();
-        for i in from..n {
-            if !self.arr[i].is_nil() {
-                return Ok(Some((Value::int(i as i64 + 1), self.arr[i])));
-            }
+        let (arr, slots) = (self.arr(), self.slots());
+        if let Some(i) = (from..arr.len()).find(|&i| !arr[i].is_nil()) {
+            return Ok(Some((Value::int(i as i64 + 1), arr[i])));
         }
         let keys = Shape::keys(self.shape);
-        for i in from.saturating_sub(n)..self.slots.len() {
-            if !self.slots[i].is_nil() {
-                return Ok(Some((Value::ptr(TAG_STR, keys[i]), self.slots[i])));
-            }
+        if let Some(i) = (from.saturating_sub(arr.len())..slots.len()).find(|&i| !slots[i].is_nil()) {
+            return Ok(Some((Value::ptr(TAG_STR, keys[i]), slots[i])));
         }
-        Ok(self.hash.next_from(from.saturating_sub(n + self.slots.len())))
+        Ok(self.hash.next_from(from.saturating_sub(arr.len() + slots.len())))
     }
     /// The iteration position just after key `k`.
     fn position(&self, k: Value) -> Result<usize, ()> {
-        let (n, f) = (self.arr.len(), self.slots.len());
+        let (n, f) = (self.len(), self.slots().len());
         if k.is_nil() {
             return Ok(0);
         }

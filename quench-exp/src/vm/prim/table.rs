@@ -9,7 +9,8 @@ use crate::value::{TAG_STR, TAG_TABLE, Value};
 use crate::vm::site::{DICT_ENTRY, Site};
 use crate::vm::{Name, Vm};
 
-/// The cached answer of `t.k` at site `s` (see `site.rs`), if the cache holds it.
+/// The cached answer of `t.k` at a cell's site `s` when `t` has it in its own fields (or a
+/// dictionary entry), or has no metatable; an inherited answer runs in the `Fact::Proto` variant.
 #[inline(always)]
 pub(crate) fn field_get(t: Value, s: *const Site) -> Option<Value> {
     if !t.is(TAG_TABLE) {
@@ -23,18 +24,54 @@ pub(crate) fn field_get(t: Value, s: *const Site) -> Option<Value> {
         }
         let slot = (*s).slot;
         if slot != NO_SLOT {
-            let v = *(*tp).slots.as_ptr().add(slot as usize);
+            let v = *(*tp).slot_ptr(slot as usize);
             if !v.is_nil() {
                 return Some(v);
             }
         }
-        let m = (*tp).meta;
-        if m.is_null() {
-            return Some(Value::NIL);
-        }
-        let hit = (*m).shape == (*s).mshape && (*s).valid && *(*m).slots.as_ptr().add((*s).mslot as usize) == (*s).holder;
-        hit.then(|| (*s).value)
+        (*tp).meta.is_null().then_some(Value::NIL)
     }
+}
+
+/// Whether table `tp`'s metatable has the shape and `__index` site `s` was filled with.
+#[inline(always)]
+fn meta_matches(tp: *const Table, s: *const Site) -> bool {
+    // SAFETY: a live table; `mslot` is a slot of `mshape`.
+    unsafe {
+        let m = (*tp).meta;
+        !m.is_null() && (*m).shape == (*s).mshape && *(*m).slot_ptr((*s).mslot as usize) == (*s).holder
+    }
+}
+
+/// The table of `t` when it is one with site `s`'s shape.
+#[inline(always)]
+fn of_shape(t: Value, s: *const Site) -> Option<*const Table> {
+    let tp = t.as_ptr::<Table>().cast_const();
+    // SAFETY: a table value references a live table (checked first).
+    (t.is(TAG_TABLE) && unsafe { (*tp).shape == (*s).shape }).then_some(tp)
+}
+
+/// The inherited answer of `t.k` at a cell's site `s` (filled with the key absent from `t`'s
+/// shape): only the receiver is checked (its shape, its metatable's shape and `__index`); the
+/// answer is a dependency (the cell reverts on change).
+#[inline(always)]
+pub(crate) fn proto_get(t: Value, s: *const Site) -> Option<Value> {
+    let tp = of_shape(t, s)?;
+    // SAFETY: `s` is a live site.
+    meta_matches(tp, s).then(|| unsafe { (*s).value })
+}
+
+/// `t.k` at a cell's site `s` filled with the key's slot in `t`'s shape unset: the slot when it is
+/// set, else the inherited answer as `proto_get`.
+#[inline(always)]
+pub(crate) fn slot_or_proto_get(t: Value, s: *const Site) -> Option<Value> {
+    let tp = of_shape(t, s)?;
+    // SAFETY: a receiver of the site's shape has the slot.
+    let v = unsafe { *(*tp).slot_ptr((*s).slot as usize) };
+    if !v.is_nil() {
+        return Some(v);
+    }
+    proto_get(t, s)
 }
 
 /// The dictionary entry's value slot site `s` caches for table `t`, while it still holds the key
@@ -46,7 +83,7 @@ fn dict_entry(t: &Table, s: *const Site) -> Option<*mut Value> {
         if (*s).shape != DICT_ENTRY {
             return None;
         }
-        let e = t.hash.ents.get((*s).slot as usize)?;
+        let e = t.hash.ents().get((*s).slot as usize)?;
         (e.0 == (*s).holder && !e.1.is_nil()).then(|| (&raw const e.1).cast_mut())
     }
 }
@@ -60,7 +97,7 @@ pub(crate) fn field_set(vm: &mut Vm, t: Value, s: *const Site, v: Value) -> bool
     // SAFETY: as `cached_get`; a transition's slot is the next one.
     unsafe {
         let tp = &mut *t.as_ptr::<Table>();
-        if tp.watched {
+        if tp.watched() {
             return false;
         }
         if tp.shape != (*s).shape {
@@ -74,7 +111,7 @@ pub(crate) fn field_set(vm: &mut Vm, t: Value, s: *const Site, v: Value) -> bool
         }
         let meta_ok = tp.meta.is_null() || (*tp.meta).shape == (*s).mshape;
         if (*s).next.is_null() {
-            let slot = tp.slots.as_mut_ptr().add((*s).slot as usize);
+            let slot = tp.slot_ptr((*s).slot as usize);
             if !meta_ok && (*slot).is_nil() {
                 return false;
             }
@@ -83,9 +120,7 @@ pub(crate) fn field_set(vm: &mut Vm, t: Value, s: *const Site, v: Value) -> bool
             if !meta_ok {
                 return false;
             }
-            let cap = tp.slots.capacity();
-            tp.slots.push(v);
-            vm.heap.bytes += (tp.slots.capacity() - cap) * size_of::<Value>();
+            tp.push_slot(&mut vm.heap.arena, v);
             tp.shape = (*s).next;
         }
         true
@@ -99,7 +134,7 @@ pub(crate) fn index_get(t: Value, i: Value) -> Option<Value> {
         return None;
     }
     // SAFETY: a table value references a live table.
-    let arr = unsafe { &(*t.as_ptr::<Table>()).arr };
+    let arr = unsafe { (*t.as_ptr::<Table>()).arr() };
     arr.get((i.as_int() as usize).wrapping_sub(1)).copied().filter(|v| !v.is_nil())
 }
 
@@ -115,12 +150,11 @@ pub(crate) fn index_set(vm: &mut Vm, t: Value, i: Value, v: Value) -> bool {
         return false;
     }
     let at = (i.as_int() as usize).wrapping_sub(1);
-    if at < tp.arr.len() {
-        // SAFETY: in bounds.
-        unsafe { *tp.arr.as_mut_ptr().add(at) = v };
+    if let Some(slot) = tp.arr_mut().get_mut(at) {
+        *slot = v;
         return true;
     }
-    vm.heap.bytes += tp.set_int(i.as_int(), v);
+    tp.set_int(&mut vm.heap, i.as_int(), v);
     true
 }
 
@@ -160,7 +194,7 @@ impl Vm {
             let n = if n == 0 { self.mtop.offset_from(base.add(a + 1)) as usize } else { n };
             let tp = &mut *(*base.add(a)).as_ptr::<Table>();
             for j in 1..=n {
-                self.heap.bytes += tp.set_int((first + j) as i64, *base.add(a + j));
+                tp.set_int(&mut self.heap, (first + j) as i64, *base.add(a + j));
             }
         }
     }

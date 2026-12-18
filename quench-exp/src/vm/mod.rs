@@ -5,9 +5,12 @@ pub mod code;
 pub mod depend;
 pub mod prim;
 pub mod fun;
+#[cfg(feature = "prof")]
+pub mod prof;
 pub mod site;
 
 mod api;
+mod build;
 mod arith;
 mod error;
 mod frame;
@@ -15,7 +18,6 @@ mod gc;
 mod meta;
 mod ops;
 
-pub(crate) use prim::{field_get as cached_get, field_set as cached_set};
 mod run;
 #[cfg(feature = "clif")]
 pub mod wire;
@@ -33,6 +35,7 @@ use fun::Fun;
 use frame::Ci;
 
 pub use arith::{Arith, N};
+pub(crate) use arith::{Order, raw_eq};
 pub use arith::{float_to_int, to_int};
 pub use error::type_name;
 

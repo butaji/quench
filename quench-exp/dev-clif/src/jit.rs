@@ -81,7 +81,7 @@ impl Jit {
     pub fn compile(mut self, host: &Host, prog: &Program) -> R<(Compiled, JITModule)> {
         let mut out = Compiled { bodies: Vec::new(), skipped: Vec::new() };
         let mut ids = Vec::new();
-        for (op, body) in &prog.ops {
+        for (op, body) in prog.ops.iter().filter(|(op, _)| !op.contains(':')) {
             let idx = host.ops.iter().position(|(n, _)| n == op).ok_or(format!("no op {op}"))?;
             match self.op(host, prog, op, body, host.ops[idx].1) {
                 Ok(id) => ids.push((idx, id)),

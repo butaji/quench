@@ -151,6 +151,7 @@ impl<'a, 'b> Cx<'a, 'b> {
         match a {
             Tree::Sym(s) if s == "vm" => Ok(self.vm),
             Tree::Sym(s) if s == "base" => Ok(self.base),
+            Tree::Sym(s) if s == "cell" => Ok(self.pc),
             Tree::Sym(s) if s == "next" => Ok(self.cell_addr(self.words)),
             Tree::Sym(s) => match self.host.konst(s) {
                 Some(v) => Ok(self.iconst(v as i64)),

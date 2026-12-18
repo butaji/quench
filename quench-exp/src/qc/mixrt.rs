@@ -1,7 +1,8 @@
 //! What mix's subject language needs beyond QuenchCode when a subject program runs unspecialized:
 //! globals by a computed name (`global-get`, `global-set!`) and escapes (`with-return`,
-//! `with-break`, `throw`). Specialized, mix turns each into a residual global access, `return` or
-//! `break`; here an escape is an error value that its `with-` frame recognizes by its token.
+//! `with-break`, `with-goto`, `throw`). Specialized, mix turns each into a residual global access,
+//! `return`, `break` or `goto`; here an escape is an error value that its `with-` frame recognizes
+//! by its token.
 
 use std::cell::Cell;
 
@@ -13,6 +14,7 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("global-set!", global_set),
     ("with-return", with_escape),
     ("with-break", with_escape),
+    ("with-goto", with_escape),
     ("throw", throw),
 ];
 
@@ -48,7 +50,7 @@ fn global_set(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     Ok(0)
 }
 
-/// `(with-return f)` / `(with-break f)`: `f` called with a fresh escape; a `throw` to it ends the
+/// `(with-return f)` / `(with-break f)` / `(with-goto f)`: `f` called with a fresh escape; a `throw` to it ends the
 /// call with the thrown values.
 fn with_escape(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let f = vm.arg(a, 0);

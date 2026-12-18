@@ -8,6 +8,7 @@ use super::arith::{Arith, Order, raw_eq};
 use super::code::{Field, I, Operands, words};
 use super::prim::{self, at, reg, set};
 use super::run::{Handler, Status, dispatch};
+use super::site::Fact;
 use crate::heap::table::Grow;
 use crate::op::Op;
 use crate::value::Value;
@@ -21,12 +22,4 @@ impl Vm {
     }
 }
 
-qc_macro::qc_ops!(
-    "qc/ops/prims.qc",
-    "qc/ops/data.qc",
-    "qc/ops/math.qc",
-    "qc/ops/cmp.qc",
-    "qc/ops/table.qc",
-    "qc/ops/call.qc",
-    "qc/ops/loops.qc"
-);
+qc_macro::qc_ops!();

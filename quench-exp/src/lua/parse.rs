@@ -1,9 +1,10 @@
 //! The Lua 5.4 parser, statements: recursive descent over the lexer's current token (one token
-//! of lookahead only in table constructors), producing the `Tree` encoding of `tree.rs`. Node
-//! lines are Lua's: the line of the current token when the construct is recognised.
+//! of lookahead only in table constructors), building the `Tree` encoding of `tree.rs` through a
+//! `Build` (a `Tree`, or the heap data directly). Node lines are Lua's: the line of the current
+//! token when the construct is recognised.
 
 use super::lex::{EOF_TEXT, Lexer, Near, Tok, fixed_text};
-use crate::tree::Tree;
+use crate::tree::Build;
 
 pub type R<T> = Result<T, String>;
 
@@ -11,10 +12,6 @@ pub type R<T> = Result<T, String>;
 const MAX_SYNTAX_DEPTH: u32 = 200;
 const ATTRIB_CONST: &[u8] = b"const";
 const ATTRIB_CLOSE: &[u8] = b"close";
-
-pub fn node(tag: &'static str, line: u32, kids: Vec<Tree>) -> Tree {
-    Tree::Node(tag, line, kids)
-}
 
 /// How a token reads in "X expected": quoted when fixed, `<name>` style otherwise.
 fn token_name(t: Tok) -> String {
@@ -28,24 +25,26 @@ fn token_name(t: Tok) -> String {
     }
 }
 
-pub struct Parser<'a> {
+pub struct Parser<'a, B: Build> {
     pub lx: Lexer<'a>,
+    pub b: &'a mut B,
     /// Whether the function being parsed takes `...`.
     pub vararg: bool,
     depth: u32,
     /// Scratch for the lists being built, nested ones above outer ones: a finished list leaves
     /// with one exact allocation instead of a chain of regrowths.
-    pub stack: Vec<Tree>,
+    pub stack: Vec<B::T>,
     /// The same for a table constructor's keyed fields, which interleave with its items.
-    pub fields: Vec<Tree>,
+    pub fields: Vec<B::T>,
 }
 
-impl<'a> Parser<'a> {
-    pub fn new(src: &'a [u8], chunk: &'a str) -> R<Self> {
+impl<'a, B: Build> Parser<'a, B> {
+    pub fn new(src: &'a [u8], chunk: &'a str, b: &'a mut B) -> R<Self> {
         let mut lx = Lexer::new(src, chunk);
         lx.next()?;
         Ok(Parser {
             lx,
+            b,
             vararg: true,
             depth: 0,
             stack: Vec::new(),
@@ -78,7 +77,7 @@ impl<'a> Parser<'a> {
     }
 
     /// The list pushed on `stack` since `base`.
-    pub fn list_from(&mut self, base: usize) -> Vec<Tree> {
+    pub fn list_from(&mut self, base: usize) -> Vec<B::T> {
         self.stack.split_off(base)
     }
 
@@ -141,14 +140,24 @@ impl<'a> Parser<'a> {
         )
     }
 
-    pub fn chunk(&mut self) -> R<Tree> {
+    /// Node `tag` at `line` over `kids`.
+    pub fn node(&mut self, tag: &'static str, line: u32, kids: Vec<B::T>) -> B::T {
+        self.b.node(tag, line, kids)
+    }
+    /// The string leaf of a name read.
+    pub fn name_leaf(&mut self) -> R<B::T> {
+        let n = self.name()?;
+        Ok(self.b.str(&n))
+    }
+
+    pub fn chunk(&mut self) -> R<B::T> {
         let line = self.line();
         let b = self.block()?;
         self.expect(Tok::Eof)?;
-        Ok(node("chunk", line, vec![b]))
+        Ok(self.node("chunk", line, vec![b]))
     }
 
-    pub fn block(&mut self) -> R<Tree> {
+    pub fn block(&mut self) -> R<B::T> {
         let line = self.line();
         let base = self.stack.len();
         while !self.block_follows() {
@@ -161,10 +170,11 @@ impl<'a> Parser<'a> {
                 self.stack.push(s);
             }
         }
-        Ok(node("block", line, self.list_from(base)))
+        let stats = self.list_from(base);
+        Ok(self.node("block", line, stats))
     }
 
-    fn statement(&mut self) -> R<Option<Tree>> {
+    fn statement(&mut self) -> R<Option<B::T>> {
         self.enter()?;
         let line = self.line();
         let s = match self.tok() {
@@ -182,11 +192,12 @@ impl<'a> Parser<'a> {
             Tok::DColon => Some(self.label_stat(line)?),
             Tok::Break => {
                 self.next()?;
-                Some(node("break", line, Vec::new()))
+                Some(self.node("break", line, Vec::new()))
             }
             Tok::Goto => {
                 self.next()?;
-                Some(node("goto", line, vec![Tree::Str(self.name()?)]))
+                let label = self.name_leaf()?;
+                Some(self.node("goto", line, vec![label]))
             }
             _ => Some(self.expr_stat(line)?),
         };
@@ -194,7 +205,7 @@ impl<'a> Parser<'a> {
         Ok(s)
     }
 
-    fn if_stat(&mut self, line: u32) -> R<Tree> {
+    fn if_stat(&mut self, line: u32) -> R<B::T> {
         let base = self.stack.len();
         loop {
             self.next()?;
@@ -212,34 +223,35 @@ impl<'a> Parser<'a> {
             self.stack.push(body);
         }
         self.check_match(Tok::End, Tok::If, line)?;
-        Ok(node("if", line, self.list_from(base)))
+        let arms = self.list_from(base);
+        Ok(self.node("if", line, arms))
     }
 
-    fn while_stat(&mut self, line: u32) -> R<Tree> {
+    fn while_stat(&mut self, line: u32) -> R<B::T> {
         self.next()?;
         let cond = self.expr()?;
         self.expect(Tok::Do)?;
         let body = self.block()?;
         self.check_match(Tok::End, Tok::While, line)?;
-        Ok(node("while", line, vec![cond, body]))
+        Ok(self.node("while", line, vec![cond, body]))
     }
 
-    fn do_stat(&mut self, line: u32) -> R<Tree> {
+    fn do_stat(&mut self, line: u32) -> R<B::T> {
         self.next()?;
         let body = self.block()?;
         self.check_match(Tok::End, Tok::Do, line)?;
-        Ok(node("do", line, vec![body]))
+        Ok(self.node("do", line, vec![body]))
     }
 
-    fn repeat_stat(&mut self, line: u32) -> R<Tree> {
+    fn repeat_stat(&mut self, line: u32) -> R<B::T> {
         self.next()?;
         let body = self.block()?;
         self.check_match(Tok::Until, Tok::Repeat, line)?;
         let cond = self.expr()?;
-        Ok(node("repeat", line, vec![body, cond]))
+        Ok(self.node("repeat", line, vec![body, cond]))
     }
 
-    fn for_stat(&mut self, line: u32) -> R<Tree> {
+    fn for_stat(&mut self, line: u32) -> R<B::T> {
         self.next()?;
         let first = self.name()?;
         match self.tok() {
@@ -249,14 +261,14 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn for_body(&mut self, line: u32) -> R<Tree> {
+    fn for_body(&mut self, line: u32) -> R<B::T> {
         self.expect(Tok::Do)?;
         let body = self.block()?;
         self.check_match(Tok::End, Tok::For, line)?;
         Ok(body)
     }
 
-    fn for_num(&mut self, line: u32, var: Vec<u8>) -> R<Tree> {
+    fn for_num(&mut self, line: u32, var: Vec<u8>) -> R<B::T> {
         self.next()?;
         let start = self.expr()?;
         self.expect(Tok::Comma)?;
@@ -264,40 +276,36 @@ impl<'a> Parser<'a> {
         let step = if self.test(Tok::Comma)? {
             self.expr()?
         } else {
-            Tree::Nil
+            self.b.nil()
         };
         let body = self.for_body(line)?;
-        Ok(node(
-            "fornum",
-            line,
-            vec![Tree::Str(var), start, limit, step, body],
-        ))
+        let var = self.b.str(&var);
+        Ok(self.node("fornum", line, vec![var, start, limit, step, body]))
     }
 
-    fn for_in(&mut self, line: u32, first: Vec<u8>) -> R<Tree> {
+    fn for_in(&mut self, line: u32, first: Vec<u8>) -> R<B::T> {
         let base = self.stack.len();
-        self.stack.push(Tree::Str(first));
+        let first = self.b.str(&first);
+        self.stack.push(first);
         while self.test(Tok::Comma)? {
-            let name = self.name()?;
-            self.stack.push(Tree::Str(name));
+            let name = self.name_leaf()?;
+            self.stack.push(name);
         }
         let names = self.list_from(base);
         self.expect(Tok::In)?;
         let exprs = self.expr_list()?;
         let body = self.for_body(line)?;
-        Ok(node(
-            "forin",
-            line,
-            vec![node("names", line, names), exprs, body],
-        ))
+        let names = self.node("names", line, names);
+        Ok(self.node("forin", line, vec![names, exprs, body]))
     }
 
     /// `function a.b.c:m (...) ... end`: the target is the name or index chain, a method adds
     /// `self`, and the function's name is the path as written.
-    fn function_stat(&mut self, line: u32) -> R<Tree> {
+    fn function_stat(&mut self, line: u32) -> R<B::T> {
         self.next()?;
         let mut path = self.name()?;
-        let mut target = node("name", line, vec![Tree::Str(path.clone())]);
+        let first = self.b.str(&path);
+        let mut target = self.node("name", line, vec![first]);
         let mut method = false;
         while matches!(self.tok(), Tok::Dot | Tok::Colon) && !method {
             method = self.tok() == Tok::Colon;
@@ -305,32 +313,32 @@ impl<'a> Parser<'a> {
             self.next()?;
             let key = self.name()?;
             path.extend_from_slice(&key);
-            target = node(
-                "index",
-                line,
-                vec![target, node("str", line, vec![Tree::Str(key)])],
-            );
+            let key = self.b.str(&key);
+            let key = self.node("str", line, vec![key]);
+            target = self.node("index", line, vec![target, key]);
         }
         let func = self.body(method, line, path)?;
-        Ok(node("function", line, vec![target, func]))
+        Ok(self.node("function", line, vec![target, func]))
     }
 
-    fn local_stat(&mut self, line: u32) -> R<Tree> {
+    fn local_stat(&mut self, line: u32) -> R<B::T> {
         self.next()?;
         if self.test(Tok::Function)? {
             let name = self.name()?;
             let func = self.body(false, line, name.clone())?;
-            return Ok(node("localfunc", line, vec![Tree::Str(name), func]));
+            let name = self.b.str(&name);
+            return Ok(self.node("localfunc", line, vec![name, func]));
         }
         let base = self.stack.len();
         let mut closes = 0;
         loop {
-            let name = self.name()?;
+            let name = self.name_leaf()?;
             let entry = match self.attrib()? {
-                None => Tree::Str(name),
+                None => name,
                 Some(a) => {
                     closes += usize::from(a == ATTRIB_CLOSE);
-                    node("attrib", line, vec![Tree::Str(name), Tree::Str(a)])
+                    let a = self.b.str(&a);
+                    self.node("attrib", line, vec![name, a])
                 }
             };
             self.stack.push(entry);
@@ -348,9 +356,10 @@ impl<'a> Parser<'a> {
         let exprs = if self.test(Tok::Assign)? {
             self.expr_list()?
         } else {
-            node("list", line, Vec::new())
+            self.node("list", line, Vec::new())
         };
-        Ok(node("local", line, vec![node("names", line, names), exprs]))
+        let names = self.node("names", line, names);
+        Ok(self.node("local", line, vec![names, exprs]))
     }
 
     /// `<const>` or `<close>` after a local's name.
@@ -367,33 +376,33 @@ impl<'a> Parser<'a> {
         Ok(Some(a))
     }
 
-    fn label_stat(&mut self, line: u32) -> R<Tree> {
+    fn label_stat(&mut self, line: u32) -> R<B::T> {
         self.next()?;
-        let name = self.name()?;
+        let name = self.name_leaf()?;
         self.expect(Tok::DColon)?;
-        Ok(node("label", line, vec![Tree::Str(name)]))
+        Ok(self.node("label", line, vec![name]))
     }
 
-    fn return_stat(&mut self) -> R<Tree> {
+    fn return_stat(&mut self) -> R<B::T> {
         let line = self.line();
         self.next()?;
         let exprs = if self.block_follows() || self.tok() == Tok::Semi {
-            node("list", line, Vec::new())
+            self.node("list", line, Vec::new())
         } else {
             self.expr_list()?
         };
         self.test(Tok::Semi)?;
-        Ok(node("return", line, vec![exprs]))
+        Ok(self.node("return", line, vec![exprs]))
     }
 
     /// A call statement, or an assignment `targets = exprs`.
-    fn expr_stat(&mut self, line: u32) -> R<Tree> {
+    fn expr_stat(&mut self, line: u32) -> R<B::T> {
         let first = self.suffixed()?;
         if !matches!(self.tok(), Tok::Assign | Tok::Comma) {
-            return match first {
-                Tree::Node("call" | "method", ..) => Ok(node("callstat", line, vec![first])),
-                _ => self.error("syntax error"),
-            };
+            if self.b.is_node(&first, &["call", "method"]) {
+                return Ok(self.node("callstat", line, vec![first]));
+            }
+            return self.error("syntax error");
         }
         let base = self.stack.len();
         let first = self.target(first)?;
@@ -406,17 +415,11 @@ impl<'a> Parser<'a> {
         let targets = self.list_from(base);
         self.expect(Tok::Assign)?;
         let exprs = self.expr_list()?;
-        Ok(node(
-            "assign",
-            line,
-            vec![node("list", line, targets), exprs],
-        ))
+        let targets = self.node("list", line, targets);
+        Ok(self.node("assign", line, vec![targets, exprs]))
     }
 
-    fn target(&self, t: Tree) -> R<Tree> {
-        match t {
-            Tree::Node("name" | "index", ..) => Ok(t),
-            _ => self.error("syntax error"),
-        }
+    fn target(&self, t: B::T) -> R<B::T> {
+        if self.b.is_node(&t, &["name", "index"]) { Ok(t) } else { self.error("syntax error") }
     }
 }
