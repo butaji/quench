@@ -46,13 +46,21 @@ macro_rules! for_primitives {
 }
 pub(crate) use for_primitives;
 
+/// The most arguments a primitive takes: `emit`'s prototype, op and four fields.
+const MAX_ARGS: usize = 6;
+
 macro_rules! natives {
     (; $($name:literal $f:ident),* $(,)?) => {
-        /// Each primitive's QuenchCode name with its native.
+        /// Each primitive's QuenchCode name with its native: the arguments go from the VM stack
+        /// to a stack array, never to the heap.
         const PRIMITIVES: &[(&str, NativeFn)] = &[$(($name, {
             fn native(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-                let args: Vec<Value> = (0..a.n).map(|i| vm.arg(a, i)).collect();
-                let r = $f(vm, &args)?;
+                let mut args = [Value::NIL; MAX_ARGS];
+                let n = a.n.min(MAX_ARGS);
+                for (i, v) in args[..n].iter_mut().enumerate() {
+                    *v = vm.arg(a, i);
+                }
+                let r = $f(vm, &args[..n])?;
                 Ok(vm.ret(a, &[r]))
             }
             native
