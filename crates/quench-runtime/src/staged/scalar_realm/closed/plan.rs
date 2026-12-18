@@ -16,43 +16,13 @@ fn prepare_admitted<'a>(
     lua_parser: Option<&'static crate::staged::host_rows::NumberParser>,
 ) -> Option<ClosedProgram<'a>> {
     let rows = rows(program, entry)?;
-    if matches!(
-        entry,
-        crate::staged::scalar_realm::ScalarEntryKind::Bare { .. }
-    ) && !safe_lua_loops(&rows)
-    {
+    if !entry_rows_are_closed(entry, &rows) {
         return None;
     }
-    if matches!(entry, crate::staged::scalar_realm::ScalarEntryKind::Module)
-        && !returns_undefined(&rows)
-    {
-        return None;
-    }
+    let (lua_constants, lua_parser) = entry_constants(program, entry, lua_parser)?;
     let constants = constants(program);
-    let lua_constants = if matches!(
-        entry,
-        crate::staged::scalar_realm::ScalarEntryKind::Bare { .. }
-    ) {
-        exact_constants(program)?
-    } else {
-        Vec::new()
-    };
-    if matches!(
-        entry,
-        crate::staged::scalar_realm::ScalarEntryKind::Bare { .. }
-    ) && lua_parser.is_none()
-    {
-        return None;
-    }
     let loops = loops(&rows);
-    let counted_adds = if matches!(
-        entry,
-        crate::staged::scalar_realm::ScalarEntryKind::Bare { .. }
-    ) {
-        counted_adds(&rows, &lua_constants)
-    } else {
-        vec![None; rows.len()]
-    };
+    let counted_adds = counted_add_plans(entry, &rows, &lua_constants);
     Some(ClosedProgram {
         program,
         rows,
@@ -62,6 +32,59 @@ fn prepare_admitted<'a>(
         loops,
         counted_adds,
     })
+}
+
+fn entry_rows_are_closed(
+    entry: crate::staged::scalar_realm::ScalarEntryKind,
+    rows: &[(WideInstruction, Operation<u64, ()>)],
+) -> bool {
+    if matches!(
+        entry,
+        crate::staged::scalar_realm::ScalarEntryKind::Bare { .. }
+    ) && !safe_lua_loops(rows)
+    {
+        return false;
+    }
+    if matches!(entry, crate::staged::scalar_realm::ScalarEntryKind::Module)
+        && !returns_undefined(&rows)
+    {
+        return false;
+    }
+
+    true
+}
+
+fn entry_constants(
+    program: &ResidualProgram,
+    entry: crate::staged::scalar_realm::ScalarEntryKind,
+    parser: Option<&'static crate::staged::host_rows::NumberParser>,
+) -> Option<(
+    Vec<Option<super::exact::ExactNumber>>,
+    Option<&'static crate::staged::host_rows::NumberParser>,
+)> {
+    if matches!(
+        entry,
+        crate::staged::scalar_realm::ScalarEntryKind::Bare { .. }
+    ) {
+        Some((exact_constants(program)?, Some(parser?)))
+    } else {
+        Some((Vec::new(), parser))
+    }
+}
+
+fn counted_add_plans(
+    entry: crate::staged::scalar_realm::ScalarEntryKind,
+    rows: &[(WideInstruction, Operation<u64, ()>)],
+    constants: &[Option<super::exact::ExactNumber>],
+) -> Vec<Option<super::exact::CountedAddPlan>> {
+    if matches!(
+        entry,
+        crate::staged::scalar_realm::ScalarEntryKind::Bare { .. }
+    ) {
+        counted_adds(rows, constants)
+    } else {
+        vec![None; rows.len()]
+    }
 }
 
 fn rows(
@@ -191,31 +214,13 @@ fn counted_add_at(
     constants: &[Option<super::exact::ExactNumber>],
     pc: usize,
 ) -> Option<super::exact::CountedAddPlan> {
-    let (instruction, Operation::CountedLoop(step)) = *rows.get(pc)? else {
-        return None;
-    };
-    let LoopPhase::Step { register: visible } = step.phase else {
-        return None;
-    };
-    let add_pc = pc.checked_sub(1)?;
-    if instruction.jump_target() as usize != add_pc {
-        return None;
-    }
-    let (_, row) = rows[add_pc];
-    let (sum, delta_operand) = row.additive_recurrence()?;
-    let Operation::Number(crate::staged::NumberOperation::Arithmetic(operation)) = row else {
-        return None;
-    };
+    let (step, visible, sum, delta_operand) = counted_add_body(rows, pc)?;
     let delta = exact_delta(delta_operand, constants)?;
     let window = step.window;
     if window.registers().contains(&sum) || window.registers().contains(&visible) {
         return None;
     }
-    if operation.mode != crate::staged::ArithmeticMode::Exact
-        || operation.operation != crate::vm::operations::NumberArithmetic::Add
-    {
-        return None;
-    }
+    let add_pc = pc.checked_sub(1)?;
     let (prep_pc, (_, Operation::CountedLoop(prep))) = rows[..add_pc].iter().enumerate().rev().find(|(_, (_, row))| matches!(row, Operation::CountedLoop(edge) if edge.phase == LoopPhase::Prep && edge.window == window))? else { return None };
     let start = exact_register_definition(rows, prep_pc, window.counter(), constants)?;
     let step_value = exact_register_definition(rows, prep_pc, window.step(), constants)?;
@@ -231,6 +236,35 @@ fn counted_add_at(
         sum,
         delta,
     })
+}
+
+fn counted_add_body(
+    rows: &[(WideInstruction, Operation<u64, ()>)],
+    pc: usize,
+) -> Option<(
+    crate::staged::CountedLoop,
+    crate::bytecode::Register,
+    crate::bytecode::Register,
+    crate::bytecode::Operand,
+)> {
+    let (instruction, Operation::CountedLoop(step)) = *rows.get(pc)? else {
+        return None;
+    };
+    let LoopPhase::Step { register: visible } = step.phase else {
+        return None;
+    };
+    let add_pc = pc.checked_sub(1)?;
+    if instruction.jump_target() as usize != add_pc {
+        return None;
+    }
+    let row = rows[add_pc].1;
+    let (sum, delta) = row.additive_recurrence()?;
+    let Operation::Number(crate::staged::NumberOperation::Arithmetic(op)) = row else {
+        return None;
+    };
+    (op.mode == crate::staged::ArithmeticMode::Exact
+        && op.operation == crate::vm::operations::NumberArithmetic::Add)
+        .then_some((step, visible, sum, delta))
 }
 
 fn exact_delta(

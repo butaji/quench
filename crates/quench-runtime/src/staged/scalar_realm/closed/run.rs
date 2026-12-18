@@ -236,19 +236,22 @@ fn local_lua_row(
             frame.write(destination, frame.registers[source.index()]);
         }
         Operation::LoadConst { destination, .. } => {
-            let index = instruction.constant_index();
-            let value = constants
-                .get(index)
-                .copied()?
-                .map_or(Slot::Nil, Slot::Number);
-            frame.write(destination, value);
+            frame.write(destination, lua_constant(instruction, constants)?);
         }
+        Operation::LoadEnvLocal { .. } | Operation::StoreEnvLocal { .. } => {
+            local_lua_environment(row, frame)?;
+        }
+        _ => return None,
+    }
+    Some(Control::Next)
+}
+
+fn local_lua_environment(row: Operation<u64, ()>, frame: &mut Frame) -> Option<()> {
+    match row {
         Operation::LoadEnvLocal {
             destination,
             slot: 0,
-        } => {
-            frame.write(destination, frame.locals[0]);
-        }
+        } => frame.write(destination, frame.locals[0]),
         Operation::StoreEnvLocal {
             source,
             slot: 0,
@@ -263,7 +266,17 @@ fn local_lua_row(
         }
         _ => return None,
     }
-    Some(Control::Next)
+    Some(())
+}
+
+fn lua_constant(
+    instruction: crate::bytecode::WideInstruction,
+    constants: &[Option<super::exact::ExactNumber>],
+) -> Option<Slot> {
+    constants
+        .get(instruction.constant_index())
+        .copied()
+        .map(|value| value.map_or(Slot::Nil, Slot::Number))
 }
 
 fn exact_lua_row(

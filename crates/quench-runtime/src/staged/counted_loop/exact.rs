@@ -37,69 +37,88 @@ pub(crate) fn prepare_exact_loop(
     limit: ParsedNumber,
     step: ParsedNumber,
 ) -> Result<ExactLoopPrep, ExactLoopError> {
-    use ParsedNumber::{Float, Int};
     match (init, step) {
-        (Int(init), Int(step)) => {
-            let Some(step_nz) = std::num::NonZeroI64::new(step) else {
-                return Err(ExactLoopError::ZeroStep);
-            };
-            let bound = match limit {
-                Int(bound) => Some(bound),
-                Float(number) => {
-                    let rounded = if step < 0 {
-                        number.ceil()
-                    } else {
-                        number.floor()
-                    };
-                    if (I64_MIN_F64..I64_BOUND_F64).contains(&rounded) {
-                        Some(rounded as i64)
-                    } else {
-                        match (0.0 < number, step < 0) {
-                            (true, false) => Some(i64::MAX),
-                            (false, true) => Some(i64::MIN),
-                            _ => None,
-                        }
-                    }
-                }
-            };
-            let Some(bound) = bound else {
-                return Ok(ExactLoopPrep::Skip);
-            };
-            if (step > 0 && init > bound) || (step < 0 && init < bound) {
-                return Ok(ExactLoopPrep::Skip);
-            }
-            let remaining = init.abs_diff(bound) / step_nz.get().unsigned_abs();
-            Ok(ExactLoopPrep::Run(ExactLoopState {
-                counter: Int(init),
-                limit: Int(bound),
-                step: Int(step),
-                remaining,
-                mode: MODE_REM,
-            }))
+        (ParsedNumber::Int(init), ParsedNumber::Int(step)) => {
+            prepare_integer_loop(init, limit, step)
         }
-        _ => {
-            let (init, limit, step) = (init.float(), limit.float(), step.float());
-            if step == 0.0 {
-                return Err(ExactLoopError::ZeroStep);
-            }
-            if (step > 0.0 && init > limit) || (step < 0.0 && init < limit) {
-                return Ok(ExactLoopPrep::Skip);
-            }
-            let mode = if init.is_nan() || limit.is_nan() || step.is_nan() {
-                MODE_REM
-            } else if step > 0.0 {
-                MODE_ASC
-            } else {
-                MODE_DESC
-            };
-            Ok(ExactLoopPrep::Run(ExactLoopState {
-                counter: Float(init),
-                limit: Float(limit),
-                step: Float(step),
-                remaining: 0,
-                mode,
-            }))
-        }
+        _ => prepare_float_loop(init, limit, step),
+    }
+}
+
+fn prepare_integer_loop(
+    init: i64,
+    limit: ParsedNumber,
+    step: i64,
+) -> Result<ExactLoopPrep, ExactLoopError> {
+    let Some(step_nz) = std::num::NonZeroI64::new(step) else {
+        return Err(ExactLoopError::ZeroStep);
+    };
+    let bound = integer_limit(limit, step);
+    let Some(bound) = bound else {
+        return Ok(ExactLoopPrep::Skip);
+    };
+    if (step > 0 && init > bound) || (step < 0 && init < bound) {
+        return Ok(ExactLoopPrep::Skip);
+    }
+    let remaining = init.abs_diff(bound) / step_nz.get().unsigned_abs();
+    Ok(ExactLoopPrep::Run(ExactLoopState {
+        counter: ParsedNumber::Int(init),
+        limit: ParsedNumber::Int(bound),
+        step: ParsedNumber::Int(step),
+        remaining,
+        mode: MODE_REM,
+    }))
+}
+
+fn integer_limit(limit: ParsedNumber, step: i64) -> Option<i64> {
+    let number = match limit {
+        ParsedNumber::Int(bound) => return Some(bound),
+        ParsedNumber::Float(number) => number,
+    };
+    let rounded = if step < 0 {
+        number.ceil()
+    } else {
+        number.floor()
+    };
+    if (I64_MIN_F64..I64_BOUND_F64).contains(&rounded) {
+        return Some(rounded as i64);
+    }
+    match (0.0 < number, step < 0) {
+        (true, false) => Some(i64::MAX),
+        (false, true) => Some(i64::MIN),
+        _ => None,
+    }
+}
+
+fn prepare_float_loop(
+    init: ParsedNumber,
+    limit: ParsedNumber,
+    step: ParsedNumber,
+) -> Result<ExactLoopPrep, ExactLoopError> {
+    let (init, limit, step) = (init.float(), limit.float(), step.float());
+    if step == 0.0 {
+        return Err(ExactLoopError::ZeroStep);
+    }
+    if (step > 0.0 && init > limit) || (step < 0.0 && init < limit) {
+        return Ok(ExactLoopPrep::Skip);
+    }
+    let mode = float_mode(init, limit, step);
+    Ok(ExactLoopPrep::Run(ExactLoopState {
+        counter: ParsedNumber::Float(init),
+        limit: ParsedNumber::Float(limit),
+        step: ParsedNumber::Float(step),
+        remaining: 0,
+        mode,
+    }))
+}
+
+fn float_mode(init: f64, limit: f64, step: f64) -> f64 {
+    if init.is_nan() || limit.is_nan() || step.is_nan() {
+        MODE_REM
+    } else if step > 0.0 {
+        MODE_ASC
+    } else {
+        MODE_DESC
     }
 }
 

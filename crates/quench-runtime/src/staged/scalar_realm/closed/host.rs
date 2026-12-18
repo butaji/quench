@@ -288,6 +288,17 @@ fn call_lua<H: super::io::BareScalarHost>(
     invocation: Invocation,
     host: &mut H,
 ) -> Result<Control, H::Error> {
+    let (callee, receiver, argument) = lua_call_operands(program, frame, invocation);
+    let result = lua_call_value(callee, receiver, argument, host)?;
+    frame.write(invocation.result, result);
+    Ok(Control::Next)
+}
+
+fn lua_call_operands(
+    program: &ResidualProgram,
+    frame: &Frame,
+    invocation: Invocation,
+) -> (Slot, Slot, Option<Slot>) {
     let (Callee::Register(callee), Receiver::Register(receiver)) =
         (invocation.callee, invocation.receiver)
     else {
@@ -298,11 +309,20 @@ fn call_lua<H: super::io::BareScalarHost>(
         .next()
         .map(|register| frame.registers[register.index()]);
     assert!(arguments.next().is_none());
-    let result = match (
+    (
         frame.registers[callee.index()],
         frame.registers[receiver.index()],
         argument,
-    ) {
+    )
+}
+
+fn lua_call_value<H: super::io::BareScalarHost>(
+    callee: Slot,
+    receiver: Slot,
+    argument: Option<Slot>,
+    host: &mut H,
+) -> Result<Slot, H::Error> {
+    let result = match (callee, receiver, argument) {
         (
             Slot::LuaCall(super::slot::LuaCall::ParseNumber(parser)),
             _,
@@ -320,6 +340,5 @@ fn call_lua<H: super::io::BareScalarHost>(
         }
         _ => unreachable!("preproved Lua call shape"),
     };
-    frame.write(invocation.result, result);
-    Ok(Control::Next)
+    Ok(result)
 }

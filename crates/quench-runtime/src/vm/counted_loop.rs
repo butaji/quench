@@ -88,45 +88,9 @@ impl Vm {
         visible: Register,
         window: LoopWindow,
     ) -> bool {
-        let mode = self
-            .read(frame, window.mode())
-            .as_number()
-            .unwrap_or(MODE_SKIP);
-        let counter = self.read(frame, window.counter());
-        let limit = self.read(frame, window.limit());
-        let step = self.read(frame, window.step());
-        let counter_int = self.as_exact_int64(counter);
-        let limit_int = self.as_exact_int64(limit);
-        let step_int = self.as_exact_int64(step);
-        let integer_values = if mode == MODE_REM {
-            counter_int.zip(step_int)
-        } else {
-            None
-        };
-        let integer_loop = integer_values.is_some();
-        let counter = integer_values.map_or_else(
-            || ParsedNumber::Float(counter.as_number().unwrap_or(f64::NAN)),
-            |(counter, _)| ParsedNumber::Int(counter),
-        );
-        let limit = if integer_loop {
-            limit_int.map_or_else(
-                || ParsedNumber::Float(limit.as_number().unwrap_or(f64::NAN)),
-                ParsedNumber::Int,
-            )
-        } else {
-            ParsedNumber::Float(limit.as_number().unwrap_or(f64::NAN))
-        };
-        let step = integer_values.map_or_else(
-            || ParsedNumber::Float(step.as_number().unwrap_or(f64::NAN)),
-            |(_, step)| ParsedNumber::Int(step),
-        );
-        let mut state = ExactLoopState {
-            counter,
-            limit,
-            step,
-            remaining: count_of(self, self.read(frame, window.remaining())),
-            mode,
-        };
+        let (mode, counter, limit, step, remaining) = self.loop_values(frame, window);
+        let (mut state, integer_loop) =
+            exact_loop_state(self, mode, counter, limit, step, remaining);
         let continues = advance_exact_loop(&mut state);
         self.write_loop_number(frame, window.counter(), state.counter);
         self.write_loop_number(frame, visible, state.counter);
@@ -136,4 +100,72 @@ impl Vm {
         }
         continues
     }
+
+    fn loop_values(&self, frame: usize, window: LoopWindow) -> (f64, Value, Value, Value, u64) {
+        let mode = self
+            .read(frame, window.mode())
+            .as_number()
+            .unwrap_or(MODE_SKIP);
+        let counter = self.read(frame, window.counter());
+        let limit = self.read(frame, window.limit());
+        let step = self.read(frame, window.step());
+        let remaining = count_of(self, self.read(frame, window.remaining()));
+        (mode, counter, limit, step, remaining)
+    }
+}
+
+fn exact_loop_state(
+    vm: &Vm,
+    mode: f64,
+    counter: Value,
+    limit: Value,
+    step: Value,
+    remaining: u64,
+) -> (ExactLoopState, bool) {
+    let integer_values = exact_integer_values(vm, mode, counter, step);
+    let integer_loop = integer_values.is_some();
+    let counter = loop_counter(counter, integer_values);
+    let limit = loop_limit(vm, limit, integer_loop);
+    let step = loop_step(step, integer_values);
+    (
+        ExactLoopState {
+            counter,
+            limit,
+            step,
+            remaining,
+            mode,
+        },
+        integer_loop,
+    )
+}
+
+fn exact_integer_values(vm: &Vm, mode: f64, counter: Value, step: Value) -> Option<(i64, i64)> {
+    (mode == MODE_REM)
+        .then(|| vm.as_exact_int64(counter).zip(vm.as_exact_int64(step)))
+        .flatten()
+}
+
+fn loop_counter(value: Value, integers: Option<(i64, i64)>) -> ParsedNumber {
+    integers.map_or_else(
+        || ParsedNumber::Float(value.as_number().unwrap_or(f64::NAN)),
+        |(counter, _)| ParsedNumber::Int(counter),
+    )
+}
+
+fn loop_limit(vm: &Vm, value: Value, integer_loop: bool) -> ParsedNumber {
+    if integer_loop {
+        vm.as_exact_int64(value).map_or_else(
+            || ParsedNumber::Float(value.as_number().unwrap_or(f64::NAN)),
+            ParsedNumber::Int,
+        )
+    } else {
+        ParsedNumber::Float(value.as_number().unwrap_or(f64::NAN))
+    }
+}
+
+fn loop_step(value: Value, integers: Option<(i64, i64)>) -> ParsedNumber {
+    integers.map_or_else(
+        || ParsedNumber::Float(value.as_number().unwrap_or(f64::NAN)),
+        |(_, step)| ParsedNumber::Int(step),
+    )
 }
