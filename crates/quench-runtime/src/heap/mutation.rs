@@ -128,6 +128,7 @@ impl Mutation<'_> {
     /// layout and the array-integrity readers (`code_dependencies::space::INTEGRITY`) retire before
     /// the bit changes.
     pub fn set_integrity(&mut self, integrity: Integrity) {
+        self.object.note_constant_write();
         self.object.note_prototype_layout_change(self.extras);
         self.object.note_global_layout_change(self.extras);
         self.object.note_shape_layout_change();

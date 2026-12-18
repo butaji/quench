@@ -33,21 +33,47 @@ struct WasmJsRoutes {
 }
 
 static WASM_JS_ROUTES: Linked<WasmJsRoutes> = Linked::unlinked();
+static WASM_JS_INSTALLER: std::sync::atomic::AtomicPtr<()> =
+    std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
 
-/// Links the WebAssembly JS API into this binary; the first installation holds.
-pub fn enable_wasm_js() {
+fn wasm_js_table() -> &'static WasmJsRoutes {
     static TABLE: WasmJsRoutes = WasmJsRoutes {
         install: |vm, p| vm.install_webassembly(p),
         call: |vm, p, native, this, args| vm.call_wasm_js_native(p, native, this, args),
         construct: |vm, p, constructor, args| vm.construct_wasm_js_native(p, constructor, args),
     };
-    WASM_JS_ROUTES.install(&TABLE);
+    &TABLE
+}
+
+/// Links the WebAssembly JS API into this binary; the first installation holds.
+pub fn enable_wasm_js() {
+    let _ = WASM_JS_INSTALLER.compare_exchange(
+        std::ptr::null_mut(),
+        wasm_js_table as *mut (),
+        std::sync::atomic::Ordering::Release,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+#[cold]
+#[inline(never)]
+fn resolve_wasm_js_routes() -> Option<&'static WasmJsRoutes> {
+    let installer = WASM_JS_INSTALLER.load(std::sync::atomic::Ordering::Acquire);
+    if installer.is_null() {
+        return None;
+    }
+    // SAFETY: `enable_wasm_js` stores only `fn() -> &'static WasmJsRoutes`.
+    let make: fn() -> &'static WasmJsRoutes = unsafe { std::mem::transmute(installer) };
+    let table = make();
+    WASM_JS_ROUTES.install(table);
+    Some(table)
 }
 
 impl Vm {
     fn wasm_js_routes(&mut self, p: &ResidualProgram) -> Result<&'static WasmJsRoutes, JsError> {
         WASM_JS_ROUTES
             .get()
+            .or_else(resolve_wasm_js_routes)
             .ok_or_else(|| self.type_error(p, "WebAssembly is not linked into this image".into()))
     }
 

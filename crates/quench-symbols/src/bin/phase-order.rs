@@ -71,6 +71,16 @@ const RUN_TEXT_END: &str = "quench_run_text_end";
 const COMPILE_TEXT_END: &str = "quench_compile_text_end";
 /// The function the order places after the boot region.
 const BOOT_TEXT_END: &str = "quench_boot_text_end";
+/// Phase-end and trigger markers placed explicitly rather than bucketed by callgrind hits.
+const PHASE_MARKERS: [&str; 7] = [
+    RUN_TEXT_END,
+    COMPILE_TEXT_END,
+    BOOT_TEXT_END,
+    PAGES_REGISTERED,
+    ENTRY_COMPILED,
+    BOOT_DONE,
+    REALM_BUILT,
+];
 
 /// A symbol's name as trained orders write it: crate hashes as `Cs_`, no LTO module hash.
 fn stable(name: &str) -> String {
@@ -218,32 +228,27 @@ fn placements(bases: &[String]) -> Result<HashMap<String, Placement>, String> {
 /// region, functions sort by the profile parts that run them, the smallest program's first: the
 /// code the smallest program runs in each phase is one dense block, then what the next smallest
 /// adds, so each program's code spans few pages. Functions run by the same parts keep the trained order.
-fn partition<'a>(order: &[&'a str], placements: &'a HashMap<String, Placement>) -> Vec<&'a str> {
-    let unplaced = Placement {
-        lifetime: Phase::Run,
-        starts: false,
-        parts: Vec::new(),
-    };
-    let placement = |name: &str| placements.get(name).unwrap_or(&unplaced);
-    let markers = [RUN_TEXT_END, COMPILE_TEXT_END, BOOT_TEXT_END];
-    let region = |wanted: Phase| {
-        let mut names: Vec<&'a str> = order
-            .iter()
-            .copied()
-            .filter(|name| {
-                let placement = placement(name);
-                !markers.contains(name) && !placement.starts && placement.lifetime == wanted
-            })
-            .collect();
-        // A function no part runs (empty) sorts last.
-        names.sort_by(|a, b| {
-            let (a, b) = (&placement(a).parts, &placement(b).parts);
-            a.is_empty().cmp(&b.is_empty()).then_with(|| a.cmp(b))
-        });
-        names
-    };
-    let mut out: Vec<&str> = Vec::with_capacity(order.len() + markers.len());
-    out.extend(order.iter().copied().filter(|name| placement(name).starts));
+fn prior_lifetimes<'a>(order: &[&'a str]) -> HashMap<&'a str, Phase> {
+    let mut prior = HashMap::new();
+    let mut phase = Phase::Run;
+    for &name in order {
+        match name {
+            RUN_TEXT_END => phase = Phase::Compile,
+            COMPILE_TEXT_END => phase = Phase::Boot,
+            BOOT_TEXT_END => phase = Phase::Realm,
+            _ if PHASE_MARKERS.contains(&name) => {}
+            _ => {
+                prior.entry(name).or_insert(phase);
+            }
+        }
+    }
+    prior
+}
+
+fn unlisted_starts<'a>(
+    order: &[&'a str],
+    placements: &'a HashMap<String, Placement>,
+) -> Vec<&'a str> {
     // A start function the trained order lacks would land wherever the linker puts unordered code.
     let listed: HashSet<&str> = order.iter().copied().collect();
     let mut unlisted: Vec<&'a str> = placements
@@ -255,14 +260,56 @@ fn partition<'a>(order: &[&'a str], placements: &'a HashMap<String, Placement>) 
         .map(|(name, _)| name.as_str())
         .collect();
     unlisted.sort_unstable();
-    out.extend(unlisted);
-    out.extend(region(Phase::Run));
-    out.push(RUN_TEXT_END);
-    out.extend(region(Phase::Compile));
-    out.push(COMPILE_TEXT_END);
-    out.extend(region(Phase::Boot));
-    out.push(BOOT_TEXT_END);
-    out.extend(region(Phase::Realm));
+    unlisted
+}
+
+fn region_bucket<'a>(
+    order: &[&'a str],
+    placements: &'a HashMap<String, Placement>,
+    prior: &HashMap<&'a str, Phase>,
+    wanted: Phase,
+) -> Vec<&'a str> {
+    let mut names: Vec<&'a str> = order
+        .iter()
+        .copied()
+        .filter(|name| {
+            let entry = placements.get(*name);
+            let lifetime = entry.map_or_else(
+                || prior.get(name).copied().unwrap_or(Phase::Run),
+                |it| it.lifetime,
+            );
+            !PHASE_MARKERS.contains(name)
+                && !entry.is_some_and(|it| it.starts)
+                && lifetime == wanted
+        })
+        .collect();
+    // A function no part runs (empty) sorts last.
+    names.sort_by(|a, b| {
+        let parts = |name: &str| placements.get(name).map_or(&[][..], |it| it.parts.as_slice());
+        let (a, b) = (parts(a), parts(b));
+        a.is_empty().cmp(&b.is_empty()).then_with(|| a.cmp(b))
+    });
+    names
+}
+
+fn partition<'a>(order: &[&'a str], placements: &'a HashMap<String, Placement>) -> Vec<&'a str> {
+    let prior = prior_lifetimes(order);
+    let mut out: Vec<&str> = Vec::with_capacity(order.len() + PHASE_MARKERS.len());
+    out.extend(order.iter().copied().filter(|name| {
+        !PHASE_MARKERS.contains(name) && placements.get(*name).is_some_and(|it| it.starts)
+    }));
+    out.extend(unlisted_starts(order, placements));
+    out.push(PAGES_REGISTERED);
+    for (phase, boundary, trigger) in [
+        (Phase::Run, RUN_TEXT_END, ENTRY_COMPILED),
+        (Phase::Compile, COMPILE_TEXT_END, BOOT_DONE),
+        (Phase::Boot, BOOT_TEXT_END, REALM_BUILT),
+    ] {
+        out.extend(region_bucket(order, placements, &prior, phase));
+        out.push(boundary);
+        out.push(trigger);
+    }
+    out.extend(region_bucket(order, placements, &prior, Phase::Realm));
     out
 }
 
@@ -359,15 +406,55 @@ mod tests {
             [
                 "s",
                 "_Rt",
+                PAGES_REGISTERED,
                 "e",
                 "b",
                 "d",
                 RUN_TEXT_END,
+                ENTRY_COMPILED,
                 "c",
                 COMPILE_TEXT_END,
+                BOOT_DONE,
                 "a",
                 BOOT_TEXT_END,
+                REALM_BUILT,
                 "r"
+            ]
+        );
+    }
+
+    #[test]
+    fn unprofiled_symbols_keep_their_prior_phase_region() {
+        let empty = HashMap::new();
+        let out = partition(
+            &[
+                "run_sym",
+                RUN_TEXT_END,
+                ENTRY_COMPILED,
+                "compile_sym",
+                COMPILE_TEXT_END,
+                BOOT_DONE,
+                "boot_sym",
+                BOOT_TEXT_END,
+                REALM_BUILT,
+                "realm_sym",
+            ],
+            &empty,
+        );
+        assert_eq!(
+            out,
+            [
+                PAGES_REGISTERED,
+                "run_sym",
+                RUN_TEXT_END,
+                ENTRY_COMPILED,
+                "compile_sym",
+                COMPILE_TEXT_END,
+                BOOT_DONE,
+                "boot_sym",
+                BOOT_TEXT_END,
+                REALM_BUILT,
+                "realm_sym",
             ]
         );
     }

@@ -202,6 +202,8 @@ impl Heap {
         self.retire_dead_prototypes();
         if cycle.full {
             self.return_freed_memory(swept.payload_before_sweep);
+        } else {
+            self.return_minor_freed_memory(swept.payload_before_sweep);
         }
         self.collection_state = CollectionState::Idle;
     }
