@@ -135,7 +135,7 @@ fn print_program(m: &mut Machine, term: T, clock: &Phases, warm: Warm, keep: boo
     clock.mark("library", m.store.live());
     // The shipped form is the DSL's as built; `qc-live` reads the DSL from disk, so it is not used.
     let form = plan.pe.as_ref().filter(|_| !trace::dev("qc-live"));
-    let code = specialize_kept(m, term, plan.installs, plan.library, clock, keep, form)?;
+    let code = specialize_kept(m, term, plan.installs, plan.library, clock, keep, form, plan.words)?;
     clock.mark("specialize", m.store.live());
     report::residual_reports(m, code);
     let native = std::env::var_os("QUENCH_CORE_NATIVE").is_some_and(|v| v == "1");
@@ -152,13 +152,13 @@ fn print_program(m: &mut Machine, term: T, clock: &Phases, warm: Warm, keep: boo
 /// with the library artifact `library` seeded (`nil` for none). The partial evaluator runs on
 /// words; `QUENCH_DEV=pe-eval` selects the term path, the reference.
 pub fn specialize(m: &mut Machine, term: T, installs: T, library: T, clock: &Phases) -> Result<T, String> {
-    specialize_kept(m, term, installs, library, clock, true, None)
+    specialize_kept(m, term, installs, library, clock, true, None, None)
 }
 
 /// `specialize`, exporting the partial evaluator's state only when `keep` (words path), and
 /// running the partial evaluator from its compiled `form` when there is one.
-fn specialize_kept(m: &mut Machine, term: T, installs: T, library: T, clock: &Phases, keep: bool, form: Option<&ProgramCode>) -> Result<T, String> {
-    if trace::dev("pe-eval") { specialize_terms(m, term, installs, library) } else { pe_words::specialize(m, term, installs, library, clock, keep, form) }
+fn specialize_kept(m: &mut Machine, term: T, installs: T, library: T, clock: &Phases, keep: bool, form: Option<&ProgramCode>, words: Option<std::ops::Range<usize>>) -> Result<T, String> {
+    if trace::dev("pe-eval") { specialize_terms(m, term, installs, library) } else { pe_words::specialize(m, term, installs, library, clock, keep, form, words) }
 }
 
 /// `specialize` on the term path (`QUENCH_DEV=pe-eval`): the reference, which evaluates

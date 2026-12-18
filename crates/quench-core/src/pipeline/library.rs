@@ -55,6 +55,9 @@ const FACT_LEN: usize = 3;
 /// library does not hold, which the run stores lazily.
 pub struct Plan {
     pub library: T,
+    /// The library as words in the image (`heap::image_of`), when the image holds them; the words
+    /// path grafts these instead of converting `library`.
+    pub words: Option<std::ops::Range<usize>>,
     pub installs: T,
     /// The library's compiled form, restored into the program's functions (`None` without it).
     pub code: Option<Library>,
@@ -78,20 +81,20 @@ pub fn boot() -> Result<Machine, (String, Fault)> {
 /// partial evaluator's compiled form (`pe`).
 pub fn plan(m: &mut Machine, warm: Warm, installs: T) -> Result<Plan, String> {
     let nil = m.store.nil;
-    let plain = Plan { library: nil, installs, code: None, pe: None };
+    let plain = Plan { library: nil, words: None, installs, code: None, pe: None };
     let (Some(warm), Some(path)) = (warm, cache_file(digest(), LIBRARY_EXT)) else { return Ok(plain) };
-    let (artifact, code, pe) = match m.library {
-        Some(artifact) => (artifact, m.library_code.take(), m.pe_form.take()),
+    let (artifact, words, code, pe) = match m.library {
+        Some(artifact) => (artifact, m.library_words.take(), m.library_code.take(), m.pe_form.take()),
         None => {
             let Some(artifact) = text_artifact(m, warm, &path) else { return Ok(plain) };
             m.library = Some(artifact);
             let pe = pe_words::compiled(m);
             write_image(m, artifact, pe.as_ref());
-            (artifact, None, pe)
+            (artifact, None, None, pe)
         }
     };
     assert_facts(m, artifact);
-    Ok(Plan { library: artifact, installs: fresh(m, artifact, plain.installs), code, pe })
+    Ok(Plan { library: artifact, words, installs: fresh(m, artifact, plain.installs), code, pe })
 }
 
 /// Writes the boot image of `m`, whose library is the full `artifact`: the image holds the
@@ -101,7 +104,8 @@ fn write_image(m: &mut Machine, artifact: T, pe: Option<&ProgramCode>) {
     let Some(file) = cache_file(digest(), IMAGE_EXT) else { return };
     let (Some(code), Some(pe)) = (library_form(m, artifact), pe) else { return };
     let filtered = filtered_artifact(m, artifact, &code);
-    if let Some(bytes) = image::write(m, digest(), Some((filtered, &code, pe))) {
+    let words = Heap::image_of(&m.store, filtered);
+    if let Some(bytes) = image::write(m, digest(), Some((filtered, &code, pe, &words))) {
         let _ = write_atomically(&file, &bytes);
     }
 }
