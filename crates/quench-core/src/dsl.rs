@@ -4,7 +4,8 @@
 use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
-use crate::dsl_manifest::{self, Kind};
+use crate::dsl_manifest;
+pub use crate::dsl_manifest::Kind;
 use crate::eval::run;
 use crate::kernel::{Fault, Machine};
 

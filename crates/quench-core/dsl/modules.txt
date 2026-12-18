@@ -10,6 +10,7 @@ module lua
 module lua-lower
 support mix
 support qc-interp
+support lua-interp
 test tests/prelude
 test tests/interp
 test tests/pe

@@ -13,12 +13,6 @@ use quench_lua_syntax::ast::Block;
 
 use crate::qc_ast;
 
-/// The DSL modules the mix paths need, in load order (on top of the booted DSL).
-const MIX_MODULES: &[(&str, &str)] = &[
-    ("mix", include_str!("../../quench-core/dsl/mix.qc")),
-    ("lua-interp", include_str!("../../quench-core/dsl/lua-interp.qc")),
-];
-
 /// The dev switch that selects the mix path: `mix` specializes, `mix-interp` interprets.
 #[must_use]
 pub fn requested() -> bool {
@@ -56,11 +50,11 @@ pub fn run_mix(m: &mut Machine, chunk: &Block, script: &str, args: &[String], cl
     result
 }
 
-/// Loads the mix modules into `m` (`dsl::source` honours `QUENCH_DEV=qc-live`).
+/// Loads the manifest's support modules (`mix`, `lua-interp`, ...) into `m`, live under
+/// `QUENCH_DEV=qc-live`.
 fn load_modules(m: &mut Machine) -> Result<(), String> {
-    for (name, text) in MIX_MODULES {
-        let src = dsl::source(name, text);
-        eval::run(m, &src).map_err(|f| format!("module {name}: {}", fault_message(m, f)))?;
+    for module in dsl::modules(dsl::Kind::Support) {
+        eval::run(m, &module.text).map_err(|f| format!("module {}: {}", module.name, fault_message(m, f)))?;
     }
     Ok(())
 }
