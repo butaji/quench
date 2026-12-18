@@ -14,8 +14,6 @@
   "run-time specialized cells one prototype may hold: beyond it, sites stay generic")
 (defbudget load-spec-work 100000 residual-nodes futamura
   "residual nodes mix may build while a chunk loads: beyond it, the rest runs on the interpreter")
-(defbudget gc-debt-ratio 2 heap-growth memory
-  "the heap may grow to this multiple of the live bytes before a collection (heap::GC_GROWTH)")
 (defbudget demote-strikes 4 invalidations algebra
   "consecutive invalidations of a stable fact, each after a re-specialization, before it is demoted")
 (defbudget demote-backoff 8 writes algebra
