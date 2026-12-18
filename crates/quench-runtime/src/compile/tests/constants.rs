@@ -7,7 +7,7 @@ fn test_compiler() -> Compiler<'static> {
         "test.js",
         "",
         SpecializationMode::Enabled,
-        &NoAtomPrefix,
+        &StaticAtomPrefix,
         FxHashMap::default(),
     )
 }

@@ -152,6 +152,7 @@ impl Vm {
 
     /// `Object(value)` and `new Object(value)`: the argument itself when it is an object, a
     /// wrapper for other primitives, and a fresh object otherwise.
+    #[cfg_attr(not(stencil_build), inline(never))]
     fn construct_object_native(
         &mut self,
         args: &[Value],
@@ -172,6 +173,7 @@ impl Vm {
     }
 
     /// `new Proxy(target, handler)`: both must be objects; the proxy's kind follows its target.
+    #[cfg_attr(not(stencil_build), inline(never))]
     fn construct_proxy_native(
         &mut self,
         p: &ResidualProgram,
@@ -225,6 +227,7 @@ impl Vm {
     /// The third route: WASM JavaScript API constructors, weak and finalization records,
     /// disposable stacks, promises, regular expressions and dates. Every other native goes to
     /// `construct_value_native`.
+    #[cfg_attr(not(stencil_build), inline(never))]
     fn construct_stateful_native(
         &mut self,
         p: &ResidualProgram,
@@ -258,6 +261,7 @@ impl Vm {
 
     /// The value constructors: Intl and Temporal, `AggregateError` and `Symbol`. Every other
     /// native goes to `construct_error_or_wrapper_native`.
+    #[cfg_attr(not(stencil_build), inline(never))]
     fn construct_value_native(
         &mut self,
         p: &ResidualProgram,
@@ -293,6 +297,7 @@ impl Vm {
     }
 
     /// The error constructors and the primitive wrappers. Any other native is not constructible.
+    #[cfg_attr(not(stencil_build), inline(never))]
     fn construct_error_or_wrapper_native(
         &mut self,
         p: &ResidualProgram,

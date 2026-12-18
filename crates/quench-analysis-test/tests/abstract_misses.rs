@@ -31,6 +31,7 @@ fn negate(domain: Domain) -> NumberOperation {
         source: Operand::register(LEFT),
         operation: NumberUnary::Negate,
         domain,
+        mode: quench_runtime::staged::numeric::ArithmeticMode::Canonical,
     })
 }
 

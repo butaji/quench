@@ -10,7 +10,7 @@ fn completion_capturing_host_scripts_keep_script_declarations() {
     let script = Engine::specialize_script_with_atom_prefix(
         source,
         "host.js",
-        &NoAtomPrefix,
+        &StaticAtomPrefix,
         super::ReleasedRecords::Dropped,
     )
     .unwrap();
@@ -19,7 +19,7 @@ fn completion_capturing_host_scripts_keep_script_declarations() {
     let eval = Engine::specialize_eval_with_context(
         source,
         "eval.js",
-        &NoAtomPrefix,
+        &StaticAtomPrefix,
         false,
         EvalContext::default(),
         &[],
@@ -44,7 +44,7 @@ fn provided_eval_text_is_kept_without_a_copy() {
     let shared = Engine::specialize_eval_with_context(
         &source,
         "eval-provided.js",
-        &NoAtomPrefix,
+        &StaticAtomPrefix,
         false,
         EvalContext::default(),
         &[],
@@ -58,7 +58,7 @@ fn provided_eval_text_is_kept_without_a_copy() {
     let copied = Engine::specialize_eval_with_context(
         &source,
         "eval-provided.js",
-        &NoAtomPrefix,
+        &StaticAtomPrefix,
         false,
         EvalContext::default(),
         &[],
@@ -166,7 +166,7 @@ fn global_declarations_include_bindings_whose_initializers_never_execute() {
     let program = Engine::specialize_script_with_atom_prefix(
         source,
         "declarations.js",
-        &NoAtomPrefix,
+        &StaticAtomPrefix,
         super::ReleasedRecords::Dropped,
     )
     .unwrap();
@@ -235,7 +235,7 @@ fn a_script_root_keeps_only_global_declarations_in_its_environment() {
     let script = Engine::specialize_script_with_atom_prefix(
         "\"use strict\"; let s = 0; const f = n => { s += n }; for (let i = 0; i < 9; i++) { f(i) }",
         "host.js",
-        &NoAtomPrefix,
+        &StaticAtomPrefix,
         super::ReleasedRecords::Dropped,
     )
     .unwrap();
@@ -250,7 +250,7 @@ fn a_script_root_keeps_only_global_declarations_in_its_environment() {
     let capturing = Engine::specialize_script_with_atom_prefix(
         "const fs = []; for (let i = 0; i < 3; i++) { fs.push(() => i) }",
         "host.js",
-        &NoAtomPrefix,
+        &StaticAtomPrefix,
         super::ReleasedRecords::Dropped,
     )
     .unwrap();

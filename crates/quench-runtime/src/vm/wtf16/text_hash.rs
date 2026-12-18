@@ -3,7 +3,6 @@
 //! (`Heap::string_hash`). It reads the UTF-16 units, so every spelling of the same units
 //! (narrow or wide, a slice or a copy) hashes alike.
 
-use std::hash::Hasher;
 
 use super::{
     FlatUnits, JsString, JsStringInner, Repr, SHORT_ASCII_CAPACITY, ShortAscii, Units,
@@ -115,7 +114,7 @@ pub(super) fn ascii_equal_without_flatten(left: &JsString, right: &JsString) -> 
 }
 
 fn feed_ascii_chunk(
-    hasher: &mut rustc_hash::FxHasher,
+    hasher: &mut WordHasher,
     tail: &mut [u8; ASCII_BYTES_PER_WORD],
     tail_len: &mut usize,
     mut bytes: &[u8],
@@ -148,7 +147,7 @@ impl JsString {
             return None;
         }
         let mut cursor = AsciiLeafCursor::new(self)?;
-        let mut hasher = text_hasher(self.len());
+        let mut hasher = WordHasher::new(self.len());
         let mut tail = [0u8; ASCII_BYTES_PER_WORD];
         let mut tail_len = 0usize;
         while let Some(bytes) = cursor.next_slice().ok()? {
@@ -246,19 +245,37 @@ pub(crate) fn table_hash(hash: TextHash) -> u64 {
     u64::from(hash) | (u64::from(hash) << u32::BITS)
 }
 
-/// Folds a hasher's word to a nonzero `TextHash`. The hasher's multiplies carry a word's
-/// bits only upward, so its high half is folded down and the product's high half kept,
-/// which every input bit reaches; tables pick buckets and tags from all 32 bits alike.
-fn fold(hash: u64) -> TextHash {
-    let mixed = (hash ^ (hash >> u32::BITS)).wrapping_mul(crate::fibonacci::MULTIPLIER);
-    ((mixed >> u32::BITS) as u32).max(1)
-}
-
 /// The hash of ASCII text: its length, then each `ASCII_BYTES_PER_WORD` bytes as one
 /// little-endian word, the last one zero-padded. Wide units that are all ASCII hash as
 /// their bytes would, so equal texts agree whatever their storage.
 fn ascii_hash(bytes: &[impl Copy + Into<u16>]) -> TextHash {
     hash_units::<ASCII_BYTES_PER_WORD, _>(bytes)
+}
+
+/// `ascii_hash` of ASCII bytes in a const context: the static atom table hashes its names with it.
+pub(crate) const fn ascii_text_hash(bytes: &[u8]) -> TextHash {
+    let mut hasher = WordHasher::new(bytes.len());
+    let mut start = 0;
+    while start < bytes.len() {
+        let mut word = [0u8; ASCII_BYTES_PER_WORD];
+        let mut lane = 0;
+        while lane < ASCII_BYTES_PER_WORD && start + lane < bytes.len() {
+            word[lane] = bytes[start + lane];
+            lane += 1;
+        }
+        hasher = hasher.add(u64::from_le_bytes(word));
+        start += ASCII_BYTES_PER_WORD;
+    }
+    fold(hasher.finish())
+}
+
+/// Folds a hasher's word to a nonzero `TextHash`. The hasher's multiplies carry a word's
+/// bits only upward, so its high half is folded down and the product's high half kept,
+/// which every input bit reaches; tables pick buckets and tags from all 32 bits alike.
+const fn fold(hash: u64) -> TextHash {
+    let mixed = (hash ^ (hash >> u32::BITS)).wrapping_mul(crate::fibonacci::MULTIPLIER);
+    let folded = (mixed >> u32::BITS) as u32;
+    if folded == 0 { 1 } else { folded }
 }
 
 /// `ascii_hash` of inline text, its words read in place: copying them out first would
@@ -267,7 +284,7 @@ fn short_hash(text: &ShortAscii) -> TextHash {
     let length = usize::from(text.length);
     let words =
         (0..length.div_ceil(ASCII_BYTES_PER_WORD)).map(|index| short_word(&text.bytes, index));
-    let mut hasher = text_hasher(length);
+    let mut hasher = WordHasher::new(length);
     words.for_each(|word| hasher.write_u64(word));
     fold(hasher.finish())
 }
@@ -283,10 +300,33 @@ fn short_word(bytes: &[u8; SHORT_ASCII_CAPACITY], index: usize) -> u64 {
     u64::from_le_bytes(*word) >> ((wanted - start) as u32 * u8::BITS)
 }
 
-fn text_hasher(len: usize) -> rustc_hash::FxHasher {
-    let mut hasher = rustc_hash::FxHasher::default();
-    hasher.write_usize(len);
-    hasher
+/// The word hash of every text hash: `rustc_hash::FxHasher`'s step, written as a const
+/// function so the static atom table computes its names' hashes at compile time.
+#[derive(Clone, Copy)]
+pub(crate) struct WordHasher(u64);
+
+impl WordHasher {
+    const MULTIPLIER: u64 = 0xf135_7aea_2e62_a9c5;
+
+    pub(crate) const fn new(len: usize) -> Self {
+        Self(0).add(len as u64)
+    }
+
+    pub(crate) const fn add(self, word: u64) -> Self {
+        Self((self.0.wrapping_add(word)).wrapping_mul(Self::MULTIPLIER))
+    }
+
+    pub(crate) fn write_u64(&mut self, word: u64) {
+        *self = self.add(word);
+    }
+
+    pub(crate) fn write_u16(&mut self, unit: u16) {
+        self.write_u64(u64::from(unit));
+    }
+
+    pub(crate) const fn finish(self) -> u64 {
+        self.0
+    }
 }
 
 /// The storage type supplies the units. The proven alphabet chooses the lane
@@ -301,7 +341,7 @@ fn hash_words<const LANES: usize, T: Copy + Into<u16>>(
 ) -> Option<TextHash> {
     const { assert!(LANES == ASCII_BYTES_PER_WORD || LANES == WIDE_UNITS_PER_WORD) };
     let bits = const { u64::BITS as usize / LANES };
-    let mut hasher = text_hasher(units.len());
+    let mut hasher = WordHasher::new(units.len());
     let (words, rest) = units.as_chunks::<LANES>();
     let pack = |part: &[T]| {
         part.iter().rev().fold(0u64, |word, &unit| (word << bits) | u64::from(unit.into()))
@@ -327,80 +367,5 @@ fn hash_words<const LANES: usize, T: Copy + Into<u16>>(
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn host_key_preserves_units_and_hash_in_every_byte_lane() {
-        for prefix in 0..=2 * super::ASCII_BYTES_PER_WORD {
-            for suffix in 0..super::ASCII_BYTES_PER_WORD {
-                for middle in ["", "\0", "\u{7f}", "\u{80}", "é", "λ", "😀"] {
-                    let text = format!("{}{}{}", "a".repeat(prefix), middle, "z".repeat(suffix));
-                    let wide: Vec<_> = text.encode_utf16().collect();
-                    super::HashedUnits::with_text(&text, |key| {
-                        assert!(key.units() == super::Units::Wide(&wide));
-                        assert_eq!(key.hash(), super::Units::Wide(&wide).text_hash());
-                        assert_eq!(matches!(key.units(), super::Units::Ascii(_)), text.is_ascii());
-                    });
-                }
-            }
-        }
-    }
-
-    /// ASCII text hashes as its UTF-16 units and its inline form do, at every inline length.
-    #[test]
-    fn ascii_and_wide_hashes_agree() {
-        let text = "abcdefghijklmnopqrstuv";
-        for len in 0..=text.len() {
-            let ascii = &text.as_bytes()[..len];
-            let wide: Vec<u16> = ascii.iter().map(|&byte| u16::from(byte)).collect();
-            assert_eq!(
-                super::Units::Ascii(ascii).text_hash(),
-                super::Units::Wide(&wide).text_hash()
-            );
-            assert_eq!(
-                super::str_text_hash(&text[..len]),
-                super::Units::Ascii(ascii).text_hash()
-            );
-            let inline = super::JsString::from_text(&text[..len]);
-            assert_eq!(
-                inline.inline_text_hash(),
-                Some(super::Units::Ascii(ascii).text_hash())
-            );
-        }
-        let wide = "ключ-значение";
-        let units: Vec<u16> = wide.encode_utf16().collect();
-        assert_eq!(
-            super::str_text_hash(wide),
-            super::Units::Wide(&units).text_hash()
-        );
-    }
-
-    /// Strings agree with their UTF-16 units across word edges, including split surrogate pairs.
-    #[test]
-    fn text_hash_agrees_across_utf16_word_boundaries() {
-        for text in [
-            "\0",
-            "é",
-            "Ā",
-            "😀",
-            "abc😀x",
-            "abcd😀x",
-            "abcdefg😀x",
-            "abcdefgh😀x",
-            "abcdefghijkl😀x",
-            "a longer non-ASCII string with a split 😀 and \0",
-        ] {
-            let units: Vec<u16> = text.encode_utf16().collect();
-            let expected = super::str_text_hash(text);
-            assert_eq!(expected, super::Units::Wide(&units).text_hash(), "{text:?}");
-
-            let bytes = units.iter().copied().map(u8::try_from).collect::<Result<Vec<_>, _>>();
-            if let Ok(latin1) = bytes {
-                assert_eq!(
-                    expected,
-                    super::Units::Latin1(&latin1).text_hash(),
-                    "{text:?}"
-                );
-            }
-        }
-    }
-}
+#[path = "text_hash/tests.rs"]
+mod tests;

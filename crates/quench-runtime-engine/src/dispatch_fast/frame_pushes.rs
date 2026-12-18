@@ -189,6 +189,57 @@ impl Vm {
         }
     }
 
+    /// The `new.target` a materialized `Constructs`, `CrossConstructs`, or `SuperConstructs`
+    /// activation carried in the lane; `None` for any non-construction frame.
+    fn materialized_new_target(
+        &self,
+        run: &MaterializeRun,
+        script: ScriptActivation,
+    ) -> Option<Value> {
+        match script.completion {
+            Completion::Constructs | Completion::CrossConstructs => Some(script.callee),
+            Completion::SuperConstructs => self
+                .frames
+                .len()
+                .checked_sub(1)
+                .or(Some(run.caller))
+                .and_then(|caller| {
+                    self.dynamic_binding(self.frame_caller(caller), self.atom.runtime.new_target)
+                })
+                .filter(|value| !value.is_undefined()),
+            _ => None,
+        }
+    }
+
+    /// Pushes the script frame of `frame`, preserving any lane construction target (`new.target`)
+    /// without disturbing an outer pending construction target.
+    fn push_script_activation_frame(
+        &mut self,
+        frame: &ActivationFrame,
+        script: ScriptActivation,
+        passed: &[Value],
+        new_target: Option<Value>,
+    ) -> FrameHandle<Live> {
+        let previous = self.construct_target();
+        if let Some(new_target) = new_target {
+            self.set_construct_target(Some(quench_runtime::vm::ConstructionTarget {
+                callee: script.callee,
+                new_target,
+            }));
+        }
+        let callee = self.push_script_frame_with_registers(
+            frame.code,
+            frame.activation.function(),
+            frame.state.env,
+            frame.state.this,
+            activation_context(frame, script),
+            passed,
+            frame.window,
+        );
+        self.set_construct_target(previous);
+        callee
+    }
+
     /// The frame of a script activation that is not windowed: a construction's forwarder first makes its
     /// skipped constructor's frame, then the activation's own, with its environment, iterators and scope objects.
     fn push_script_frame(
@@ -207,15 +258,8 @@ impl Vm {
         if script.completion == Completion::Forwarder {
             self.push_forwarder_frame(frame, passed, pending, ret);
         }
-        let callee = self.push_script_frame_with_registers(
-            frame.code,
-            frame.activation.function(),
-            frame.state.env,
-            frame.state.this,
-            activation_context(frame, script),
-            passed,
-            frame.window,
-        );
+        let new_target = self.materialized_new_target(run, script);
+        let callee = self.push_script_activation_frame(frame, script, passed, new_target);
         if script.environment {
             self.materialize_environment_frame(
                 frame.code,

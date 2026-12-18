@@ -6,18 +6,24 @@
 //! search, coalescing and consolidation on each of those calls. Here every small size
 //! class has its own pages, and a free is one push onto its page's free list.
 //!
+//! Three places serve a request, by size:
+//!
+//! - Small requests (at most `MAX_SMALL_BYTES`, alignment at most `GRANULE_BYTES`) take a
+//!   block of their size class, as described below.
+//! - Larger requests up to 32 MiB take a power-of-two block from a buddy arena (`buddy`): the
+//!   compile arena (`scratch::SCRATCH`) for a thread that adopted it, else the general arena
+//!   (`large::GENERAL`), which serves every thread.
+//! - Larger still take a direct mapping of their own (`large`), unmapped when freed.
+//!
 //! Layout: address space is reserved in `CHUNK_BYTES` chunks and faulted page by page, so
 //! untouched pages are never resident. A `PAGE_BYTES` page holds one size class behind a
 //! header. A page that becomes empty returns to a pool any class can take, so freed memory
 //! is not stranded in one class. Pages are small (one base page) to keep the per-class
-//! floor small: a heap touches at most one partly used page per class. Sizes above
-//! `MAX_SMALL_BYTES`, alignments above `GRANULE_BYTES`, and any request after reservation
-//! fails go to the system allocator. Every chunk comes from one reservation made once per
-//! process (at most `REGION_BYTES`, halved until the host grants it), so whether a block is
-//! this allocator's is one address-range compare
-//! (`owns`): a free goes to whichever allocator holds the block. That lets a process serve
-//! everything from the system allocator until it chooses this one (`QuenchAlloc::enable`),
-//! and lets an allocation fall back to the system allocator when no page can be had.
+//! floor small: a heap touches at most one partly used page per class. Every chunk comes from
+//! one reservation made once per process (at most `REGION_BYTES`, halved until the host grants
+//! it), so whether a block is a small-class block is one address-range compare (`owns`). A
+//! free goes to whichever place holds the block. Until `QuenchAlloc::enable`, every request
+//! goes to the system allocator, which also frees and reallocates the blocks it made.
 //!
 //! Threads: each thread allocates from its own heap, so neither path takes a lock or an
 //! atomic read-modify-write. A page belongs to the heap that took it (`Page::owner`); a
@@ -33,6 +39,7 @@ mod fixed_thread;
 mod span;
 pub use dump::{DUMP_BASE, align_dump_phase, begin_dump, end_dump, owns_dump};
 pub use fixed_thread::run_fixed as run_on_fixed_stack;
+mod buddy;
 mod large;
 mod release;
 mod scratch;
@@ -41,6 +48,7 @@ pub use scratch::{
     adopt as adopt_scratch_thread, adopted as scratch_thread_adopted, leave as leave_scratch_thread,
     release_phase as release_scratch_phase,
 };
+use buddy::BuddyArena;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::UnsafeCell;
 use std::ptr;
@@ -96,7 +104,7 @@ const _: () = assert!(CHUNK_BYTES.is_multiple_of(PAGE_BYTES));
 
 /// The granule-scheme size class serving `size` bytes: one class per granule up to
 /// `GRANULE_CLASSES_MAX_BYTES`, then four classes per doubling (`CLASS_SIZES`). `None` above
-/// `MAX_SMALL_BYTES`. The scratch arena's power-of-two classes are `scratch::pow2_class_of`.
+/// `MAX_SMALL_BYTES`. The buddy arenas' power-of-two classes are their own (`buddy`).
 pub fn granule_class_of(size: usize) -> Option<usize> {
     if size <= GRANULE_CLASSES_MAX_BYTES {
         return Some(size.max(1).div_ceil(GRANULE_BYTES) - 1);
@@ -240,35 +248,48 @@ impl QuenchAlloc {
         granule_class_of(layout.size())
     }
 
-    /// A block of `layout`'s small class, or null when the layout is not small or no page can
-    /// serve it.
+    /// A block of `layout` from the small classes, else a buddy arena, or null when neither can
+    /// serve it. A small layout takes a small class; any other takes the calling thread's
+    /// compile arena when it adopted one, else the general arena.
     #[inline(always)]
-    unsafe fn allocate_small(layout: Layout) -> *mut u8 {
-        match Self::small_class(layout) {
+    unsafe fn allocate_pooled(layout: Layout) -> *mut u8 {
+        if let Some(class) = Self::small_class(layout) {
             // SAFETY: a small class.
-            Some(class) => unsafe { allocate(class) },
-            None => ptr::null_mut(),
+            let block = unsafe { allocate(class) };
+            if !block.is_null() {
+                return block;
+            }
         }
+        if scratch::adopted() {
+            let block = scratch::SCRATCH.alloc(layout);
+            if !block.is_null() {
+                return block;
+            }
+        }
+        large::GENERAL.alloc(layout)
     }
 
-    /// Whether a block this allocator does not own stays the system allocator's when resized to
-    /// `new_layout`: no small class takes it and no scratch region does.
-    fn system_keeps(block: *mut u8, new_layout: Layout) -> bool {
-        let moves_here = ENABLED.load(Ordering::Acquire) && Self::small_class(new_layout).is_some();
-        !moves_here && !scratch::owns(block) && !scratch::applies(new_layout)
-    }
-
-    /// `alloc` once the switch is on: a small request from its class, any other (or one no
-    /// page can serve) from the system allocator, which then frees it (`owns`).
+    /// `alloc` once the switch is on: a block from `allocate_pooled`, else a direct mapping.
     #[inline(never)]
     unsafe fn alloc_enabled(layout: Layout) -> *mut u8 {
-        // SAFETY: a small class, or none.
-        let block = unsafe { Self::allocate_small(layout) };
+        // SAFETY: forwarded unchanged.
+        let block = unsafe { Self::allocate_pooled(layout) };
         if !block.is_null() {
             return block;
         }
-        // SAFETY: forwarded unchanged.
-        unsafe { large::alloc(layout) }
+        large::alloc_direct(layout)
+    }
+}
+
+/// The buddy arena that holds `block`, if one does.
+#[inline]
+fn arena_owning(block: *mut u8) -> Option<&'static BuddyArena> {
+    if scratch::SCRATCH.owns(block) {
+        Some(&scratch::SCRATCH)
+    } else if large::GENERAL.owns(block) {
+        Some(&large::GENERAL)
+    } else {
+        None
     }
 }
 
@@ -366,25 +387,22 @@ unsafe impl GlobalAlloc for QuenchAlloc {
     #[inline]
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         if ENABLED.load(Ordering::Acquire) {
-            let scratch_block = scratch::alloc_for(layout);
-            // SAFETY: a small class, or none.
-            let block = if scratch_block.is_null() {
-                unsafe { Self::allocate_small(layout) }
-            } else {
-                scratch_block
-            };
-            if !block.is_null() {
-                // SAFETY: the block holds at least `layout.size()` bytes.
-                unsafe { block.write_bytes(0, layout.size()) };
-                return block;
+            // SAFETY: forwarded unchanged.
+            let block = unsafe { Self::allocate_pooled(layout) };
+            if block.is_null() {
+                // A direct mapping's pages are zero when mapped.
+                return large::alloc_direct(layout);
             }
+            // SAFETY: the block holds at least `layout.size()` bytes. A reused block is not zero.
+            unsafe { block.write_bytes(0, layout.size()) };
+            return block;
         }
-        // The system allocator's zeroed allocation: a large one maps fresh zero pages
-        // instead of writing every byte resident.
         if dump::DUMPING.load(Ordering::Relaxed) {
             // The arena's pages are fresh and never reused, so already zero.
             return dump::alloc(layout);
         }
+        // The system allocator's zeroed allocation: a large one maps fresh zero pages
+        // instead of writing every byte resident.
         // SAFETY: forwarded unchanged.
         unsafe { System.alloc_zeroed(layout) }
     }
@@ -392,35 +410,47 @@ unsafe impl GlobalAlloc for QuenchAlloc {
     #[inline]
     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
         // Until the switch is on, no block is this allocator's.
-        if ENABLED.load(Ordering::Acquire) && owns(block) {
-            // SAFETY: a block in this allocator's pages came from `alloc`, which took it
-            // from its page.
-            unsafe { free(block) };
-            return;
+        if ENABLED.load(Ordering::Acquire) {
+            if owns(block) {
+                // SAFETY: a block in this allocator's pages came from `alloc`, which took it
+                // from its page.
+                unsafe { free(block) };
+                return;
+            }
+            if let Some(arena) = arena_owning(block) {
+                arena.free(block, layout);
+                return;
+            }
+            if large::free_direct(block) {
+                return;
+            }
         }
         // A dump's block is never freed (`dump`).
         if owns_dump(block) {
             return;
         }
         // SAFETY: any other block came from the system allocator.
-        unsafe { large::free(block, layout) }
+        unsafe { System.dealloc(block, layout) }
     }
 
     #[inline]
     unsafe fn realloc(&self, block: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        let owned = owns(block);
-        if !owned && !ENABLED.load(Ordering::Acquire) && outside_dump(block) {
-            // SAFETY: the system allocator's block, and it serves every request.
-            return unsafe { System.realloc(block, layout, new_size) };
-        }
         let Ok(new_layout) = Layout::from_size_align(new_size, layout.align()) else {
             return ptr::null_mut();
         };
-        if owned && Self::small_class(layout) == Self::small_class(new_layout) {
-            return block;
-        }
-        if !owned && outside_dump(block) && Self::system_keeps(block, new_layout) {
-            // SAFETY: both sides are the system allocator's.
+        if ENABLED.load(Ordering::Acquire) {
+            if let Some(arena) = arena_owning(block) {
+                if arena.realloc_in_place(block, layout, new_size) {
+                    return block;
+                }
+            } else if owns(block)
+                && Self::small_class(layout) == Self::small_class(new_layout)
+            {
+                return block;
+            }
+        } else if !owns_dump(block) && !dump::DUMPING.load(Ordering::Relaxed) {
+            // A system block before the switch stays the system allocator's.
+            // SAFETY: the system allocator's block, and it serves every request.
             return unsafe { System.realloc(block, layout, new_size) };
         }
         // SAFETY: a fresh block of the new layout; the old one is valid for its size.
@@ -433,12 +463,6 @@ unsafe impl GlobalAlloc for QuenchAlloc {
             new_block
         }
     }
-}
-
-/// Whether `block` is outside the dump arena and no dump is running: the system allocator's
-/// block, as far as `realloc` is concerned.
-fn outside_dump(block: *mut u8) -> bool {
-    !owns_dump(block) && !dump::DUMPING.load(Ordering::Relaxed)
 }
 
 #[cfg(test)]

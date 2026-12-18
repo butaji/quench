@@ -23,12 +23,12 @@ const STRING_METHODS: &[super::native_rows::NativeRow] =
 const STRING_METHOD_ALIASES: &[(&str, &str)] =
     &[("trimLeft", "trimStart"), ("trimRight", "trimEnd")];
 
-pub(super) const fn string_native_length(native: Native) -> Option<f64> {
+pub(super) const fn string_native_length(native: Native) -> Option<u8> {
     let mut index = 0;
     while index < STRING_HTML_METHODS.len() {
         let method = &STRING_HTML_METHODS[index];
         if method.native as u16 == native as u16 {
-            return Some(if method.attribute.is_some() { 1.0 } else { 0.0 });
+            return Some(if method.attribute.is_some() { 1 } else { 0 });
         }
         index += 1;
     }
@@ -124,6 +124,7 @@ impl Vm {
         Ok(self.heap.alloc_string(text))
     }
 
+    #[inline(never)]
     pub(super) fn string_basic_native(
         &mut self,
         p: &ResidualProgram,

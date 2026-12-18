@@ -40,7 +40,7 @@ pub fn lane_cfgs() {
     println!("cargo::rustc-check-cfg=cfg(quench_profiled)");
     println!("cargo::rustc-check-cfg=cfg(quench_unoptimized)");
     println!("cargo::rustc-check-cfg=cfg(stencil_build)");
-    println!("cargo::rustc-check-cfg=cfg(stencil_family, values(\"js\", \"wasm\", \"regexp\"))");
+    println!("cargo::rustc-check-cfg=cfg(stencil_family, values(\"js\", \"wasm\", \"regexp\", \"element\"))");
     println!("cargo::rerun-if-changed=build.rs");
     if PROFILING_FEATURES
         .iter()

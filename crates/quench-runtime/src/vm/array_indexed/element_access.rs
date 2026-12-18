@@ -5,6 +5,7 @@ use crate::vm::array_copy::CopyingNative;
 use crate::staged::Strict;
 
 impl Vm {
+    #[cfg_attr(not(stencil_build), inline(never))]
     pub(in crate::vm) fn array_indexed_native(
         &mut self,
         p: &ResidualProgram,

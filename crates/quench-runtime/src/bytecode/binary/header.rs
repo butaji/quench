@@ -159,20 +159,20 @@ fn read_atom_table(
     read_atoms: &mut ReadAtoms<'_>,
 ) -> Result<AtomTable, String> {
     match read_atoms {
-        ReadAtoms::Program => input.strings(),
+        ReadAtoms::Program => Ok(AtomTable::above_static(input.strings()?)),
         ReadAtoms::Shared(count) => {
             **count = input.u32()? as usize;
-            Ok(AtomTable::default())
+            Ok(AtomTable::empty())
         }
         ReadAtoms::Interned(intern) => {
             let ids = read_interned_names(input, &mut **intern)?;
             input.atoms = Some(ids.into());
-            Ok(AtomTable::default())
+            Ok(AtomTable::empty())
         }
         ReadAtoms::Compact(intern) => {
             let ids = read_compact_names(input, &mut **intern)?;
             input.atoms = Some(ids.into());
-            Ok(AtomTable::default())
+            Ok(AtomTable::empty())
         }
     }
 }

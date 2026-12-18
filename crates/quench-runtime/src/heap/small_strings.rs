@@ -222,7 +222,7 @@ impl Heap {
             return Some(unsafe { self.write_out_small_string(local) }.text_bytes());
         }
         // SAFETY: string Values keep their live record until collection.
-        if unsafe { self.string_records.get_live(record_id) }.is_rope() {
+        if unsafe { self.string_records.get_live(record_id) }.is_rope_or_pieces() {
             return None;
         }
         // SAFETY: as above.
@@ -237,7 +237,7 @@ impl Heap {
     pub(crate) fn existing_flat_text(&self, value: Value) -> Option<FlatText<'_>> {
         let id = value.direct_string_index()?;
         // SAFETY: string Values keep their live record until collection.
-        if small_string_local(id).is_none() && unsafe { self.string_records.get_live(id) }.is_rope() {
+        if small_string_local(id).is_none() && unsafe { self.string_records.get_live(id) }.is_rope_or_pieces() {
             return None;
         }
         // SAFETY: as above.

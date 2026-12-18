@@ -24,7 +24,19 @@ pub unsafe fn concrete_own_field_hit(
 ) -> Option<crate::Value> {
     let mut stage = Concrete::reading(heap);
     let record = object as *const crate::heap::Object as u64;
-    own_field(&mut stage, record, shape, slot, ()).map(crate::Value::from_bits)
+    let word = auxiliary_word(&mut stage, record)
+        & !u64::from(crate::staged::object_encoding::CONSTANT_FORM);
+    let at = Reached {
+        auxiliary: Some(word),
+        ..Reached::bare(record)
+    };
+    let (_, layout) = guard_either_layout(&mut stage, &at, shape, usize::from(slot) + 1, ())?;
+    Some(crate::Value::from_bits(read_slot(
+        &mut stage,
+        layout,
+        slot,
+        Rep::Tagged,
+    )))
 }
 
 /// `concrete_own_field_hit` of the global object, whose values the native tiers' planning moves behind
@@ -42,7 +54,8 @@ pub unsafe fn concrete_global_field_hit(
 ) -> Option<crate::Value> {
     let mut stage = Concrete::reading(heap);
     let record = object as *const crate::heap::Object as u64;
-    let word = auxiliary_word(&mut stage, record);
+    let word = auxiliary_word(&mut stage, record)
+        & !u64::from(crate::staged::object_encoding::CONSTANT_FORM);
     let shaped = Shaped::of_guard(record);
     // Each arm's form is a constant, so its layout tests no bit.
     let layout = if word == u64::from(shape.raw()) {

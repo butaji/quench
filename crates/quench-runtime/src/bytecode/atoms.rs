@@ -3,6 +3,7 @@ use std::fmt;
 use std::ops::Index;
 use std::rc::Rc;
 
+use crate::vm::static_atoms;
 use crate::vm::wtf16::JsString;
 
 /// A program's atom names, indexed by atom id.
@@ -13,6 +14,8 @@ pub struct AtomTable {
 
 #[derive(Clone, Debug)]
 enum AtomNames {
+    /// The static atom names (`vm::static_atoms`), the first ids of every table.
+    Static,
     /// Names packed into one text, with each name's end offset.
     Packed { text: Rc<str>, ends: Rc<[u32]> },
     /// The first `len` names of a VM's atom sequence, whose ids the program shares.
@@ -32,14 +35,28 @@ enum AtomNames {
 
 impl Default for AtomNames {
     fn default() -> Self {
-        Self::Packed {
-            text: Rc::from(""),
-            ends: Rc::from([]),
-        }
+        Self::Static
     }
 }
 
 impl AtomTable {
+    /// An explicitly empty table, for decoders that install a caller-owned atom namespace later.
+    pub(crate) fn empty() -> Self {
+        Self {
+            names: AtomNames::Packed {
+                text: Rc::from(""),
+                ends: Rc::from([]),
+            },
+        }
+    }
+
+    /// The static atom names: the prefix every atom table and sequence begins with.
+    pub(crate) fn static_names() -> Self {
+        Self {
+            names: AtomNames::Static,
+        }
+    }
+
     pub(crate) fn from_rcs(values: &[Rc<str>]) -> Self {
         let bytes = values.iter().map(|value| value.len()).sum();
         let mut text = String::with_capacity(bytes);
@@ -102,21 +119,30 @@ impl AtomTable {
     }
 
     /// The count of leading names this table takes from `owner`, when it takes all of its
-    /// prefix from that sequence: those names are `owner`'s own, under the same ids.
+    /// prefix from that sequence: those names are `owner`'s own, under the same ids. The static
+    /// prefix is not taken from a sequence, so it is never counted here.
     pub(crate) fn shared_prefix_len(&self, owner: &Rc<AtomSequence>) -> Option<usize> {
         match &self.names {
+            AtomNames::Static | AtomNames::Packed { .. } => None,
             AtomNames::Shared { sequence, len } => Rc::ptr_eq(sequence, owner).then(|| len.get()),
             AtomNames::Extended { parts, .. } => {
                 let (prefix, _) = &**parts;
                 (prefix.shared_prefix_len(owner)? == prefix.len()).then(|| prefix.len())
             }
-            AtomNames::Packed { .. } => None,
         }
     }
 
     /// `prefix`, then `added` under the ids that follow it.
     pub(crate) fn extended(prefix: AtomTable, added: &[Rc<str>]) -> Self {
-        let added = Self::from_rcs(added);
+        Self::joined(prefix, Self::from_rcs(added))
+    }
+
+    /// The program's own names `dynamic`, under the static prefix.
+    pub(crate) fn above_static(dynamic: AtomTable) -> Self {
+        Self::joined(Self::static_names(), dynamic)
+    }
+
+    fn joined(prefix: AtomTable, added: AtomTable) -> Self {
         if prefix.is_empty() {
             return added;
         }
@@ -128,10 +154,24 @@ impl AtomTable {
         }
     }
 
+    /// The storage the names are read from, by identity: equal storage holds equal names.
+    #[cfg(any(feature = "native-execution", test))]
+    fn storage(&self) -> Option<Storage> {
+        match &self.names {
+            AtomNames::Packed { text, ends } => Some(Storage::Packed(
+                Rc::as_ptr(text) as *const u8,
+                Rc::as_ptr(ends) as *const u8,
+            )),
+            AtomNames::Extended { parts, .. } => Some(Storage::Joined(Rc::as_ptr(parts) as *const u8)),
+            AtomNames::Static | AtomNames::Shared { .. } => None,
+        }
+    }
+
     // Every atom lookup compares an id against this count, so keep it in the caller.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn len(&self) -> usize {
         match &self.names {
+            AtomNames::Static => static_atoms::COUNT,
             AtomNames::Packed { ends, .. } => ends.len(),
             AtomNames::Shared { len, .. } => len.get(),
             AtomNames::Extended { len, .. } => *len,
@@ -160,6 +200,7 @@ impl Index<usize> for AtomTable {
     #[inline]
     fn index(&self, index: usize) -> &Self::Output {
         match &self.names {
+            AtomNames::Static => static_atoms::STATIC_NAMES[index],
             AtomNames::Packed { text, ends } => {
                 let end = ends[index] as usize;
                 let start = index
@@ -183,6 +224,14 @@ impl Index<usize> for AtomTable {
             }
         }
     }
+}
+
+/// Identity of a table's storage (`AtomTable::storage`).
+#[cfg(any(feature = "native-execution", test))]
+#[derive(PartialEq)]
+enum Storage {
+    Packed(*const u8, *const u8),
+    Joined(*const u8),
 }
 
 /// Names an `AtomSequence` chunk holds. A chunk is allocated at this capacity and never
@@ -230,20 +279,16 @@ impl AtomSequence {
         if atoms.belongs_to(self) {
             return true;
         }
-        let AtomNames::Packed { text, ends } = &self.base.names else {
+        let Some(base) = self.base.storage() else {
             return false;
         };
-        let (candidate_text, candidate_ends) = match &atoms.names {
-            AtomNames::Packed { text, ends } => (text, ends),
-            AtomNames::Shared { sequence, len } if len.get() <= ends.len() => {
-                let AtomNames::Packed { text, ends } = &sequence.base.names else {
-                    return false;
-                };
-                (text, ends)
+        let candidate = match &atoms.names {
+            AtomNames::Shared { sequence, len } if len.get() <= self.base.len() => {
+                sequence.base.storage()
             }
-            _ => return false,
+            _ => atoms.storage(),
         };
-        Rc::ptr_eq(text, candidate_text) && Rc::ptr_eq(ends, candidate_ends)
+        candidate == Some(base)
     }
 
     pub fn len(&self) -> usize {
@@ -292,6 +337,9 @@ impl AtomSequence {
 
     #[inline]
     pub(crate) fn text(&self, index: usize) -> AtomText<'_> {
+        if index < static_atoms::COUNT {
+            return AtomText::Host(static_atoms::STATIC_NAMES[index]);
+        }
         match index.checked_sub(self.base.len()) {
             None => AtomText::Host(&self.base[index]),
             Some(offset) => AtomText::Js(self.appended(offset)),
@@ -317,62 +365,5 @@ impl fmt::Debug for AtomSequence {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn namespace_prefix_proof_follows_shared_storage_but_not_foreign_appends() {
-        let base = AtomTable::from_rcs(&[Rc::from("alpha"), Rc::from("beta")]);
-        let current = Rc::new(AtomSequence::new(base.clone()));
-        let source = Rc::new(AtomSequence::new(base.clone()));
-        assert!(current.proves_prefix(&base));
-        assert!(current.proves_prefix(&AtomTable::shared(source.clone(), 1)));
-        current.append(JsString::from_text("current"));
-        source.append(JsString::from_text("foreign"));
-        assert!(current.proves_prefix(&AtomTable::shared(current.clone(), 3)));
-        assert!(current.proves_prefix(&AtomTable::shared(source.clone(), 2)));
-        assert!(!current.proves_prefix(&AtomTable::shared(source, 3)));
-        let independent = AtomTable::from_rcs(&[Rc::from("alpha"), Rc::from("beta")]);
-        assert!(!current.proves_prefix(&independent));
-    }
-
-    #[test]
-    fn packed_atoms_preserve_empty_and_unicode_boundaries() {
-        let values = [Rc::from("alpha"), Rc::from(""), Rc::from("λ")];
-        let table = AtomTable::from_rcs(&values);
-        assert_eq!(table.iter().collect::<Vec<_>>(), ["alpha", "", "λ"]);
-        let cloned = table;
-        assert_eq!(&cloned[2], "λ");
-    }
-
-    #[test]
-    fn extensions_freeze_their_shared_prefix_length() {
-        let sequence = Rc::new(AtomSequence::new(AtomTable::default()));
-        sequence.append(JsString::from_text("a"));
-        let source = AtomTable::shared(sequence.clone(), 1);
-        let extended = AtomTable::extended(source.clone(), &[Rc::from("b")]);
-        let nested = AtomTable::extended(extended.clone(), &[Rc::from("c"), Rc::from("")]);
-        sequence.append(JsString::from_text("later"));
-        source.extend_shared(2);
-        assert_eq!(source.len(), 2);
-        assert_eq!(extended.len(), 2);
-        assert_eq!(extended.iter().collect::<Vec<_>>(), ["a", "b"]);
-        assert_eq!(nested.len(), 4);
-        assert_eq!(nested.iter().collect::<Vec<_>>(), ["a", "b", "c", ""]);
-        assert_eq!(nested.get(4), None);
-    }
-
-    #[test]
-    fn shared_prefixes_keep_names_across_appends() {
-        let sequence = Rc::new(AtomSequence::new(AtomTable::from_rcs(&[Rc::from("base")])));
-        sequence.append(JsString::from_text("first"));
-        let prefix = AtomTable::shared(sequence.clone(), 2);
-        let first = &prefix[1];
-        for index in 0..64 {
-            sequence.append(JsString::from_text(&format!("later{index}")));
-        }
-        assert_eq!(first, "first");
-        assert_eq!(prefix.iter().collect::<Vec<_>>(), ["base", "first"]);
-        assert_eq!(&AtomTable::shared(sequence, 66)[65], "later63");
-    }
-}
+#[path = "atoms/tests.rs"]
+mod tests;

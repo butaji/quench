@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Linux diagnostic: rss-maps.py [--copy-sweep | --accesses | --first-touch] PROGRAM [ARGS...]. Guest output goes to stderr.
 
-VmHWM is the peak. Mapping totals are a separate snapshot just before exit.
+Exit VmHWM can understate earlier RSS samples. Mapping totals are a separate snapshot just before exit.
 Use the normal board for scores. This launcher also reads smaps while stopped.
 --copy-sweep runs the original and three byte-identical copies in temporary
 directories. Write granularity can affect resident file pages on Linux.
@@ -14,9 +14,10 @@ page in access order. The PC identifies the first instruction to access
 the page, not the cause of a native page fault. Stripped symbols, gaps
 and instructions outside the image are reported as ?. Requires GNU nm.
 --startup PROGRAM [ARGS...] uses those same runs to partition the trace
-at the first execution of each recognized Quench symbol. Counts include
-the opening instruction and exclude the next marker. Missing or inlined
-markers produce no boundary. Instructions include external libraries.
+at all recognized Quench symbols. The quench_program_prepared() marker
+identifies the ProgramPrepared boundary; if absent, a warning is emitted
+and other valid traces continue. Counts include the opening instruction
+and exclude the next marker. Instructions include external libraries.
 First pages count only the image, grouped by native exit permissions.
 --startup-footprint uses the same boundaries but tracks every access.
 Groups name the exact set of intervals sharing a byte, line or page.
@@ -27,6 +28,13 @@ For each granularity, touched counts the interval's own references. Live
 also includes units held across gaps until their last use. First and last
 count newly needed and retiring units. These model a policy that never
 refaults a traced image unit. They exclude external libraries and the heap.
+--startup-windows reports modeled image pages covered by aligned virtual
+64KiB windows using Linux v6.18 do_fault_around: x86-64 aligns the start
+page, clamps it to the contiguous mapping start, then adds the window width.
+The end is limited by the mapping and 512-page page-table boundaries. It
+assumes every neighbor is eligible. This models potential fault-around, not
+measured RSS or actual faults. Adjacent mappings with identical permissions
+cannot reveal VMA boundaries.
 --shared-pages PROGRAM LABEL ARGS... ::: LABEL ARGS... runs each case
 natively and under Lackey, on one fixed-address image. Each CSV group
 counts pages touched by exactly that set of cases. Union and common bytes
@@ -37,13 +45,16 @@ At each scale, sum the rows containing a case for its total footprint.
 These are traced accesses, not resident bytes or proof of shared behavior.
 --shared-symbols takes the same cases and charges each traced image byte
 to the containing image symbol. Symbols are attributed per exact case set.
+--startup-symbols attributes each traced image byte to its containing image
+symbol and exact set of startup phases. Sum rows containing a phase for its
+distinct byte footprint. Instruction bytes outside symbols are reported as ?.
+--release-trace samples release syscalls; --output-boundaries adds write/exit_group.
+--release-maps samples /proc/PID/smaps at child brk entry for RSS reconciliation.
+--window-owners attributes traced pages and modeled windows to the executing
+instruction symbol, not the accessed target. Exclusive pages have one resolved
+name; unknowns share ?. Modeled coverage does not predict reclaimed RSS.
 """
-import bisect
-import collections
-import csv
-import functools
-import hashlib
-import operator
+import bisect, collections, csv, functools, hashlib, operator
 import os
 import pathlib
 import re
@@ -51,7 +62,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-
 from lib.proc import LAUNCHER_C
 
 PAGE = os.sysconf("SC_PAGE_SIZE")
@@ -302,6 +312,32 @@ def footprint_groups(traces):
     return counts
 
 
+def window_neighbors(image, mode, page):
+    """Yield image pages modeled in the fault-around window for one access."""
+    window_pages = max(1, 65536 // PAGE)
+    pte_pages = 512
+    aligned = page - page % window_pages
+    start = page
+    while start > aligned and start - 1 in image[mode]:
+        start -= 1
+    end = min(start + window_pages, ((start // pte_pages) + 1) * pte_pages)
+    for neighbor in range(start, end):
+        if neighbor not in image[mode]:
+            break
+        yield neighbor
+
+
+def window_groups(image, traces):
+    """Model potential fault-around windows over contiguous same-mode image pages."""
+    expanded = {label: {} for label in traces}
+    for (mode, page), masks in page_masks(traces):
+        for neighbor in window_neighbors(image, mode, page):
+            for label in masks:
+                expanded[label][mode, neighbor] = 1
+    return collections.Counter((mode, PAGE, "+".join(masks))
+                               for (mode, _), masks in page_masks(expanded))
+
+
 def image_coverage(image):
     return {page: 0 for pages in image.values() for page in pages}
 
@@ -315,6 +351,14 @@ def write_footprint(writer, original, traces, column):
     writer.writerow(["sha256", "mapping", "unit_bytes", column, "units", "footprint_bytes"])
     for (mode, size, labels), count in sorted(footprint_groups(traces).items()):
         writer.writerow([original, mode, size, labels, count, size * count])
+
+
+def write_symbols(writer, original, traces, column, binary):
+    """Write distinct traced image bytes grouped by symbol and case or phase."""
+    writer.writerow(["sha256", "mapping", column, "symbol", "footprint_bytes"])
+    lookup = image_symbols(binary)
+    for (mode, labels, symbol), count in sorted(symbol_footprint(traces, lookup).items()):
+        writer.writerow([original, mode, labels, symbol, count])
 
 
 def shared_pages(launcher, peak, binary, args, footprint=False, symbols=False):
@@ -332,11 +376,7 @@ def shared_pages(launcher, peak, binary, args, footprint=False, symbols=False):
         traces[label] = mapped_accesses(image, coverage)
     writer = csv.writer(sys.stdout, lineterminator="\n")
     if symbols:
-        writer.writerow(["sha256", "mapping", "cases", "symbol", "footprint_bytes"])
-        lookup = image_symbols(binary)
-        for (mode, labels, symbol), count in sorted(symbol_footprint(traces, lookup).items()):
-            writer.writerow([original, mode, labels, symbol, count])
-        return
+        return write_symbols(writer, original, traces, "cases", binary)
     if footprint:
         return write_footprint(writer, original, traces, "cases")
     writer.writerow(["sha256", "mapping", "cases", "pages", "page_KiB", "union_bytes", "common_bytes"])
@@ -386,6 +426,14 @@ def startup_trace(launcher, peak, binary, argv, report):
     original = digest(binary) if footprint else None
     image = collections.defaultdict(set)
     measure(launcher, peak, binary, argv, image)
+    if report == "--window-owners":
+        from lib.window_owners import WindowOwners
+        trace = WindowOwners(image_symbols(binary))
+        accessed_pages(argv, coverage=image_coverage(image), startup=trace)
+        if digest(binary) != original:
+            sys.exit("Executable changed during trace")
+        writer = csv.writer(sys.stdout, lineterminator="\n")
+        return trace.write(writer, original, image, window_neighbors)
     trace = StartupTrace()
     for address, _, kind, name in symbol_ranges(binary):
         if kind in {"T", "t", "W", "w"}:
@@ -398,16 +446,22 @@ def startup_trace(launcher, peak, binary, argv, report):
         sys.exit("Missing image accesses or changed executable")
     traces = {label: mapped_accesses(image, masks) for label, masks in trace.accesses.items()}
     writer = csv.writer(sys.stdout, lineterminator="\n")
+    if report == "--startup-symbols":
+        return write_symbols(writer, original, traces, "phases", binary)
     if report == "--startup-footprint":
         return write_footprint(writer, original, traces, "phases")
     labels = [label for label, _, _ in trace.boundaries]
     writer.writerow(["sha256", "phase", "mapping", "unit_bytes", "first_bytes",
                      "touched_bytes", "live_bytes", "last_bytes"])
-    for row in phase_lifetimes(labels, footprint_groups(traces)):
+    groups = window_groups(image, traces) if report == "--startup-windows" else footprint_groups(traces)
+    for row in phase_lifetimes(labels, groups):
         writer.writerow([original, *row])
 
 
 def main(argv):
+    if argv[:1] in (["--release-trace"], ["--release-maps"]):
+        from lib.release_trace import release_trace_cli
+        raise SystemExit(release_trace_cli(argv[1:], argv[0] == "--release-maps"))
     footprint = argv[:1] == ["--shared-footprint"]
     symbols = argv[:1] == ["--shared-symbols"]
     shared = footprint or symbols or argv[:1] == ["--shared-pages"]
@@ -415,7 +469,8 @@ def main(argv):
     detail = argv[:1] == ["--first-touch"]
     accesses = detail or argv[:1] == ["--accesses"]
     report = argv[0] if argv else None
-    startup = report in {"--startup", "--startup-footprint", "--startup-lifetimes"}
+    startup = report in {"--startup", "--startup-footprint", "--startup-lifetimes",
+                         "--startup-windows", "--startup-symbols", "--window-owners"}
     if shared or sweep or accesses or startup:
         argv = argv[1:]
     if not argv or not (binary := shutil.which(argv[0])):

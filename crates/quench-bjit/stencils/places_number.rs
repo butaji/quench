@@ -9,8 +9,8 @@ use std::marker::PhantomData;
 
 /// The staged Number operation over the row's places: its word, `None` where it left.
 #[inline(always)]
-pub(crate) fn number_step<KIND: KindGroup>(
-    frame: &mut Places,
+pub(crate) fn number_step<KIND: KindGroup, V: crate::places::StepView>(
+    frame: &mut Places<V>,
     operation: NumberOperation,
     _: PhantomData<KIND>,
 ) -> Option<u64> {

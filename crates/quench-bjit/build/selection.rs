@@ -1,7 +1,7 @@
 //! JS switches only add modules. Discover the union with rustc, then
 //! specialize the root declarations for each shard. Unclassified inputs
 //! stay in every projection, including new transitive dependencies.
-use super::{Discovery, Family, SOURCE, cache::Sources, family::Module, manifest_dir};
+use super::{Discovery, Family, SOURCE, cache::Sources, family::{Module, Modules}, manifest_dir};
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
@@ -16,24 +16,45 @@ fn bindings(root: &Path) -> PathBuf {
     root.with_file_name(STAGED).join(ROW_BINDINGS)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Gate {
-    Fixed,
-    Calls,
-    Module(Module),
-    Any(Vec<Gate>),
-    Element,
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+struct Gate {
+    fixed: bool,
+    call: bool,
+    modules: Modules,
+    element: bool,
 }
 
 impl Gate {
-    fn enabled(&self, family: Family) -> bool {
-        match self {
-            Self::Fixed => family == Family::Fixed,
-            Self::Calls => matches!(family, Family::Fixed | Family::Call),
-            Self::Module(module) => module.enabled(family),
-            Self::Element => family.element(),
-            Self::Any(terms) => terms.iter().any(|gate| gate.enabled(family)),
+    fn fixed() -> Self {
+        Self { fixed: true, ..Self::default() }
+    }
+
+    fn call() -> Self {
+        Self { call: true, ..Self::default() }
+    }
+
+    fn module(module: Module) -> Self {
+        Self { modules: Modules::one(module), ..Self::default() }
+    }
+
+    fn element() -> Self {
+        Self { element: true, ..Self::default() }
+    }
+
+    fn union(self, other: Self) -> Self {
+        Self {
+            fixed: self.fixed || other.fixed,
+            call: self.call || other.call,
+            modules: self.modules.join(other.modules),
+            element: self.element || other.element,
         }
+    }
+
+    fn enabled(&self, family: Family) -> bool {
+        (self.fixed && family == Family::Fixed)
+            || (self.call && family == Family::Call)
+            || self.modules.selected(family)
+            || (self.element && family.element())
     }
 
     fn of(attrs: &[Attribute]) -> Option<Self> {
@@ -43,10 +64,12 @@ impl Gate {
 
     fn parse(meta: Meta) -> Option<Self> {
         match meta {
+            Meta::Path(path) if path.is_ident("fixed_rows") => Some(Self::fixed()),
             Meta::NameValue(pair) => match family_name(&pair)?.as_str() {
-                "element" => Some(Self::Element),
+                "call" => Some(Self::call()),
+                "element" => Some(Self::element()),
                 label => Module::ALL.iter().find(|(_, name)| *name == label)
-                    .map(|&(module, _)| Self::Module(module)),
+                    .map(|&(module, _)| Self::module(module)),
             },
             Meta::List(list) => Self::compound(list),
             _ => None,
@@ -57,28 +80,25 @@ impl Gate {
         let terms = list
             .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
             .ok()?;
-        if !terms.first()?.path().is_ident("fixed_rows") {
-            // An unknown alternative keeps the entire source unconditional.
-            if !list.path.is_ident("any") {
-                return None;
+        if terms.first().is_some_and(|term| term.path().is_ident("fixed_rows")) {
+            if list.path.is_ident("all") {
+                return Some(Self::fixed());
             }
-            return terms.into_iter().map(Self::parse).collect::<Option<_>>().map(Self::Any);
+            if list.path.is_ident("any") && terms.len() == 2 {
+                if let Meta::NameValue(pair) = &terms[1]
+                    && family_name(pair).as_deref() == Some("wasm")
+                {
+                    // Wasm has a separate discovery without the JS machine.
+                    return Some(Self::fixed());
+                }
+            }
         }
-        if list.path.is_ident("all") {
-            return Some(Self::Fixed);
-        }
-        if !list.path.is_ident("any") || terms.len() != 2 {
+        if !list.path.is_ident("any") || terms.is_empty() {
             return None;
         }
-        let Meta::NameValue(pair) = terms.last()? else {
-            return None;
-        };
-        match family_name(pair)?.as_str() {
-            "call" => Some(Self::Calls),
-            // Wasm has a separate discovery without the JS machine.
-            "wasm" => Some(Self::Fixed),
-            _ => None,
-        }
+        terms.into_iter().try_fold(Self::default(), |gate, term| {
+            Some(gate.union(Self::parse(term)?))
+        })
     }
 }
 
@@ -185,7 +205,7 @@ impl Selection {
         selected.0.extend(
             Module::LEAVES
                 .iter()
-                .map(|&(leaf, path)| (Gate::Module(leaf), root.with_file_name(path))),
+                .map(|&(leaf, path)| (Gate::module(leaf), root.with_file_name(path))),
         );
         selected.0.sort_unstable_by(|a, b| a.1.cmp(&b.1));
         selected
@@ -287,10 +307,11 @@ fn projection_paths() -> [PathBuf; 14] {
 fn repeated_paths_preserve_all_constraints_and_hash_order() {
     let a = PathBuf::from("a.rs");
     let b = PathBuf::from("b.rs");
+    let fixed_or_call = Gate::parse(syn::parse_quote!(any(fixed_rows, stencil_family = "call"))).unwrap();
     let selection = Selection(vec![
-        (Gate::Calls, a.clone()),
-        (Gate::Fixed, a.clone()),
-        (Gate::Calls, b.clone()),
+        (fixed_or_call, a.clone()),
+        (Gate::fixed(), a.clone()),
+        (fixed_or_call, b.clone()),
     ]);
     let (common, tail) = selection.split(BTreeSet::from([b.clone(), a.clone()]));
     assert!(common.is_empty());
@@ -313,7 +334,7 @@ fn every_projection_keeps_unknown_dependencies() {
         let projected: BTreeSet<_> = common.iter().chain(tail.project(family)).collect();
         assert_eq!(projected, expected);
     };
-    check(Family::Fixed, &[0, 1, 5, 6, 9]);
+    check(Family::Fixed, &[0, 5, 6]);
     check(Family::Call, &[1, 5, 6, 9]);
     let fields = Family::heap(super::library::FIELD_ROW);
     check(fields, &[2, 5, 6]);
@@ -413,88 +434,6 @@ fn unknown_alternative_keeps_all_inputs() {
     assert_eq!(Gate::parse(condition), None);
 }
 
-#[test]
-fn staged_helpers_follow_their_consuming_rows() {
-    use super::library::{ADD, FIELD_ROW, POLL_COUNT};
-    let selection = Selection::new(&mut Sources::new());
-    let staged = manifest_dir().join(SOURCE).with_file_name(STAGED);
-    let heap = ["bump.rs", "parse_int.rs"].map(|file| staged.join(file));
-    let poll = staged.join("poll.rs");
-    let files = heap.iter().cloned().chain([poll.clone()]).collect();
-    let (common, tail) = selection.split(files);
-    assert!(common.is_empty());
-    let control = Family::number(POLL_COUNT);
-    let field = Family::heap(FIELD_ROW);
-    assert!(tail.selected(Family::number(ADD)).is_empty());
-    assert_eq!(tail.selected(control), BTreeSet::from([&poll]));
-    assert_eq!(tail.selected(field), heap.iter().collect());
-    assert_eq!(tail.selected(field.join(control)), tail.paths());
-}
-
-#[test]
-fn number_proofs_follow_the_consuming_rows() {
-    use super::library::{ADD, AND, FIELD_ROW, LT, MOVE, REM, STAGED_FIRST};
-    let selection = Selection::new(&mut Sources::new());
-    let proof = manifest_dir().join(SOURCE).with_file_name("places_number.rs");
-    let (common, tail) = selection.split(BTreeSet::from([proof.clone()]));
-    assert!(common.is_empty());
-    let reads = |family| tail.selected(family).contains(&proof);
-    let fields = Family::heap(FIELD_ROW);
-    assert!(!reads(fields));
-    assert!(!reads(Family::number(MOVE)));
-    assert!(reads(Family::heap(STAGED_FIRST)));
-    for kind in [ADD, AND, LT, REM] {
-        let number = Family::number(kind);
-        assert!(reads(number));
-        assert!(reads(fields.join(number)));
-    }
-}
-
-#[test]
-fn cache_rows_share_the_chain_and_project_receiver_proofs() {
-    use super::library::{ADD, FIELD_ROW, IC_GET_ROW, IC_SET_ROW, IC_KNOWN_SET_ROW};
-    let selection = Selection::new(&mut Sources::new());
-    let root = manifest_dir().join(SOURCE);
-    let [ic, set, known, chain, frame, site] = [
-        "ic_rows.rs", "ic_store_rows.rs", "known_rows.rs", "ic_chain.rs", "places_property.rs", "site_rows.rs",
-    ].map(|file| root.with_file_name(file));
-    let flat = root.with_file_name(STAGED).join("ic_flat.rs");
-    let proof = bindings(&root).join("known.rs");
-    let store = bindings(&root).join("property_ic.rs");
-    let paths = [&ic, &set, &known, &chain, &frame, &site, &flat, &proof, &store];
-    let (common, tail) = selection.split(paths.into_iter().cloned().collect());
-    assert!(common.is_empty());
-    let other = Family::number(ADD);
-    let cache = Family::heap(IC_GET_ROW);
-    let direct = Family::heap(IC_KNOWN_SET_ROW);
-    let field = Family::heap(FIELD_ROW);
-    let project = |family| tail.selected(other.join(family));
-    assert!(project(other).is_empty());
-    assert_eq!(project(cache), BTreeSet::from([&ic, &frame, &chain]));
-    assert_eq!(project(Family::heap(IC_SET_ROW)), BTreeSet::from([&set, &frame, &chain, &store]));
-    assert_eq!(project(field), BTreeSet::from([&site, &frame]));
-    assert_eq!(project(direct), BTreeSet::from([&known, &frame, &chain, &flat, &proof]));
-    assert_eq!(project(cache.join(Family::heap(IC_SET_ROW)).join(field).join(direct)), tail.paths());
-}
-
-#[test]
-fn module_projection_preserves_external_declarations_and_their_attributes() {
-    let declarations = quote::quote! {
-        #[cfg(stencil_family = "ic")]
-        #[path = "sub/{x};.rs"]
-        pub(crate) mod external;
-        #[cfg(stencil_family = "heap")]
-        modules!(one, two);
-    };
-    let source = quote::quote! {
-        #[cfg(stencil_family = "known")]
-        mod inline { mod hidden; }
-        fn other() { modules!(hidden); }
-        const TEXT: &str = "mod fake;";
-        macro_rules! define { () => { mod generated; } }
-        #declarations
-        unrelated!(mod hidden;);
-        use nested::{one, two};
-    };
-    assert_eq!(module_items(source).to_string(), declarations.to_string());
-}
+#[cfg(test)]
+#[path = "selection/tests.rs"]
+mod tests;

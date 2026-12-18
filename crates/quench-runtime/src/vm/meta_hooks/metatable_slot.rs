@@ -69,7 +69,7 @@ impl Vm {
             || (shape.facts.is_dictionary() && self.own_metatable_slot(data).is_some())
     }
 
-    fn own_metatable_slot(&self, data: &Object) -> Option<SlotIndex> {
+    pub(in crate::vm) fn own_metatable_slot(&self, data: &Object) -> Option<SlotIndex> {
         self.property_shape_slot(data.shape(), self.metatable_key()?)
     }
 
@@ -104,6 +104,17 @@ impl Vm {
             None if metatable.is_null() => {}
             None => self.add_layout_slot(target, key, metatable),
         }
+    }
+
+    /// Overwrites an existing metatable slot in place when `target` keeps its shape.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(in crate::vm) fn write_existing_metatable_slot(
+        &mut self,
+        target: Value,
+        slot: SlotIndex,
+        metatable: Value,
+    ) {
+        self.heap.property_set(target, slot.index(), metatable);
     }
 
     /// Adds private `key` to `object` at `value`: an add with none of a guest add's questions,

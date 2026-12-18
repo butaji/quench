@@ -5,6 +5,7 @@ impl Flow<'_> {
     /// A declaration overwrites the dead-zone marker before any observer
     /// if its initializer only moves registers or loads constants. Keep the
     /// initializing store itself, including its captured cell and all uses.
+    #[cfg_attr(not(stencil_build), inline(never))]
     fn overwritten_open(&self, source: u32, pc: usize, opened: u16) -> bool {
         let Some((program, ..)) = self.program.as_ref() else {
             return false;
@@ -71,6 +72,7 @@ impl Flow<'_> {
     }
 
     /// A single-entry presence test. Under this truth rule zero is present.
+    #[cfg_attr(not(stencil_build), inline(never))]
     fn presence_edges(&self, pc: usize, result: Register) -> Option<(usize, usize)> {
         let branch = pc + 1;
         if self.code[pc].returns_from_frame() || self.blocks.leaders.contains(branch) {
@@ -98,6 +100,7 @@ impl Flow<'_> {
 
     /// Only a pure overwrite that immediately rejoins the present arm
     /// can disappear. The regular truth row then proves its own edge.
+    #[cfg_attr(not(stencil_build), inline(never))]
     fn integer_default(&self, present: usize, missing: usize, result: Register) -> Option<i32> {
         let load = *self.code.get(missing)?;
         if missing + 1 != present || load.returns_from_frame() {

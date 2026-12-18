@@ -149,6 +149,8 @@ mod heap;
 pub mod int_math;
 pub mod machine;
 pub mod math;
+#[path = "staged/names/types.rs"]
+mod name_types;
 mod names;
 #[cfg_attr(not(feature = "jit"), allow(dead_code))]
 // a specializer's operations; the interpreter has native Numbers

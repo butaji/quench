@@ -1,6 +1,6 @@
 //! Searches of an ASCII subject's bytes, for a caller that holds them and needs no `Subject`.
 
-use super::{backtrack, Match, Regex};
+use super::{backtrack, LiteralFinder, Match, Regex};
 use std::ops::Range;
 
 impl Regex {
@@ -103,13 +103,37 @@ impl Regex {
     /// (`CompleteMatcher::literal_reach`), so a search from `begin` finds the leftmost match a
     /// search from `start` does.
     fn ascii_begin(&self, bytes: &[u8], start: usize, sticky: bool) -> Option<usize> {
+        // `required_bytes` holds no literal the program's own prefix search finds
+        // (`CompleteMatcher::lower`), so a held one is the only scan of the subject for it.
+        self.begin_at(bytes, start, sticky, self.complete().required_bytes.as_ref())
+    }
+
+    /// Where the backtracking program begins a search of a Latin-1 subject's `bytes` from
+    /// `start`, by the rule of `ascii_begin`, with the literal's Latin-1 finder. A literal
+    /// unit past Latin-1 occurs in no such subject, so the search finds nothing.
+    pub(super) fn latin1_begin(&self, bytes: &[u8], start: usize, sticky: bool) -> Option<usize> {
+        let complete = self.complete();
+        let literal = complete.required_latin1();
+        if literal.is_none() && !complete.required_literal.is_empty() {
+            return None;
+        }
+        self.begin_at(bytes, start, sticky, literal)
+    }
+
+    /// The begin of a search of `bytes` from `start` for the literal `literal` (`None` where
+    /// there is none to scan for), as `ascii_begin` and `latin1_begin` define it.
+    fn begin_at(
+        &self,
+        bytes: &[u8],
+        start: usize,
+        sticky: bool,
+        literal: Option<&LiteralFinder>,
+    ) -> Option<usize> {
         let complete = self.complete();
         if start > bytes.len() || bytes.len() - start < complete.min_length {
             return None;
         }
-        // `required_bytes` holds no literal the program's own prefix search finds
-        // (`CompleteMatcher::lower`), so a held one is the only scan of the subject for it.
-        let Some(literal) = complete.required_bytes.as_ref().filter(|_| !sticky) else {
+        let Some(literal) = literal.filter(|_| !sticky) else {
             return Some(start);
         };
         let hit = literal.find(&bytes[start..])?;

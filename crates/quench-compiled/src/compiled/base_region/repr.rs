@@ -235,6 +235,14 @@ fn arithmetic_repr(
         Kind::Add | Kind::Sub | Kind::AddNoOverflow | Kind::SubNoOverflow | Kind::Mul | Kind::Rem => {
             sum(operands, widened)
         }
+        Kind::ExactDiv => Some(Rep::Tagged),
+        Kind::ExactAdd | Kind::ExactSub | Kind::ExactMul | Kind::FloorRem | Kind::ExactNeg => {
+            if widened || matches!(operands, Some(Rep::Float64 | Rep::Tagged)) {
+                Some(Rep::Tagged)
+            } else {
+                plain(widened)
+            }
+        }
         _ => plain(widened),
     }
 }
@@ -401,13 +409,18 @@ pub fn representations(
     fixpoint(&facts).unwrap_or_else(|never| match never {})
 }
 
-/// Raises each register a row writes beside its result (`also`) to a tagged word, where it is not one already. Whether
-/// one was raised is the change.
+/// Raises each register a row writes beside its result (`also`) and any `CountedPrep` window inputs to tagged
+/// words, returning whether any representation rose.
 fn settle_also(row: &Decoded, reprs: &mut [Option<Rep>]) -> bool {
+    let inputs = (row.kind == Kind::CountedPrep).then_some([
+        row.a.and_then(register_of),
+        row.b.and_then(register_of),
+        row.base,
+    ]);
     let mut raised = false;
-    for also in row.also.into_iter().flatten() {
-        if !at_least(reprs[also.index()], Rep::Tagged) {
-            reprs[also.index()] = Some(Rep::Tagged);
+    for reg in row.also.into_iter().chain(inputs.into_iter().flatten()).flatten() {
+        if !at_least(reprs[reg.index()], Rep::Tagged) {
+            reprs[reg.index()] = Some(Rep::Tagged);
             raised = true;
         }
     }

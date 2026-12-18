@@ -134,7 +134,7 @@ mod rest_alias;
 mod rewrite;
 mod scratch;
 pub use scratch::estimated_instructions;
-pub(crate) use scratch::{CompileScratch, ScratchPhase, code_capacity_hint, trim_slack};
+pub(crate) use scratch::{CompileScratch, Kept, ScratchPhase, code_capacity_hint, trim_slack};
 mod checks;
 mod diagnostics;
 mod sequence;
@@ -146,7 +146,7 @@ mod template;
 mod typescript;
 use ast::{FunctionCompiler, FunctionFrame, StatementCompletion};
 use atoms::CompilerAtoms;
-pub(crate) use atoms::{AtomPrefix, NoAtomPrefix};
+pub(crate) use atoms::{AtomPrefix, StaticAtomPrefix};
 pub use typescript::{CheckedParameters, ParameterSite};
 
 /// The synthetic method supplies parsing context only; execution uses its body.

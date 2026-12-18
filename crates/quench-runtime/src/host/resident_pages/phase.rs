@@ -18,7 +18,10 @@ pub(super) fn finish(end: PhaseEnd) -> extern "C" fn() -> u32 {
     match end {
         // The first program has already been lowered. Keep the run prefix
         // and the boot and realm suffix on either side of the compiler.
-        PhaseEnd::ProgramPrepared => quench_run_text_end,
+        PhaseEnd::ProgramPrepared => {
+            quench_program_prepared();
+            quench_run_text_end
+        }
         PhaseEnd::RealmBuilt => {
             quench_realm_built();
             quench_boot_text_end
@@ -39,6 +42,14 @@ pub(super) fn finish(end: PhaseEnd) -> extern "C" fn() -> u32 {
 #[unsafe(no_mangle)]
 #[inline(never)]
 pub extern "C" fn quench_pages_registered() {
+    std::hint::black_box(());
+}
+
+/// Marks the point after the first program has been prepared. It does nothing: profiling splits
+/// there.
+#[unsafe(no_mangle)]
+#[inline(never)]
+pub extern "C" fn quench_program_prepared() {
     std::hint::black_box(());
 }
 

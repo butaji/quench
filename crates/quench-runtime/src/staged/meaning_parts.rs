@@ -128,6 +128,20 @@ pub fn counted_step_parts<W, P>(
     }
 }
 
+/// The window of a decoded counted loop preparation (`CountedLoopPrep`), where `operation` is one.
+#[allow(unreachable_patterns)]
+pub fn counted_prep_parts<W, P>(
+    operation: Option<&Operation<W, P>>,
+) -> Option<crate::bytecode::LoopWindow> {
+    match operation? {
+        Operation::CountedLoop(edge) => match edge.phase {
+            super::LoopPhase::Prep => Some(edge.window),
+            super::LoopPhase::Step { .. } => None,
+        },
+        _ => None,
+    }
+}
+
 /// The destination and constant of a decoded `LoadConst`, where `operation` is one.
 #[allow(unreachable_patterns)]
 pub fn load_const_parts<W, P>(

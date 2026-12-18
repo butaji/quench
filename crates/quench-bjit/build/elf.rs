@@ -59,7 +59,7 @@ fn class_of(machine: Machine, row: &str, kind: RelocationType) -> u8 {
 }
 
 /// Index only sections containing rows. Aliases can share a complete extent.
-pub fn rows(data: &[u8]) -> Vec<ObjectRow<'_>> {
+pub fn visit_rows<'data>(data: &'data [u8], mut visit: impl for<'row> FnMut(ObjectRow<'data, 'row>)) {
     let file = ElfFile64::<LE>::parse(data).expect("an ELF64 little-endian object");
     let machine = file.elf_header().e_machine.get(LE);
     let sections = file.elf_section_table();
@@ -67,7 +67,7 @@ pub fn rows(data: &[u8]) -> Vec<ObjectRow<'_>> {
     assert!(!symbols.is_empty(), "a symbol table");
     let links = file.elf_relocation_sections();
     let mut indexed: Vec<Option<Text<'_>>> = (0..sections.len()).map(|_| None).collect();
-    let mut rows = Vec::new();
+    let mut relocs = Vec::new();
     for (index, symbol) in symbols.enumerate() {
         if symbol.st_type() != STT_FUNC || symbol.st_bind() != STB_GLOBAL {
             continue;
@@ -83,9 +83,8 @@ pub fn rows(data: &[u8]) -> Vec<ObjectRow<'_>> {
             continue;
         }
         let text = indexed[section.0].get_or_insert_with(|| Text::read(data, sections, links, section));
-        rows.push(text.row(symbol, machine, name, symbols));
+        text.visit_row(symbol, machine, name, symbols, &mut relocs, &mut visit);
     }
-    rows
 }
 
 /// The name of an ELF symbol, lossily decoded.
@@ -149,13 +148,15 @@ impl<'data> Text<'data> {
         rest[..count].iter().map(move |r| (r.r_offset.get(LE) as usize - range.start, r))
     }
 
-    fn row(
+    fn visit_row<'row>(
         &mut self,
         symbol: &Sym64<LE>,
         machine: Machine,
         name: Cow<'data, str>,
         symbols: &SymbolTable<'data, FileHeader64<LE>>,
-    ) -> ObjectRow<'data> {
+        relocs: &'row mut Vec<ObjectReloc<'data>>,
+        visit: &mut impl FnMut(ObjectRow<'data, 'row>),
+    ) {
         let start = usize::try_from(symbol.st_value(LE)).expect("ELF function offset");
         let len = if machine == EM_AARCH64 {
             assert_eq!(start, 0, "{name}: one function per section");
@@ -165,15 +166,15 @@ impl<'data> Text<'data> {
         };
         assert!(len > 0 && len <= self.code.len().saturating_sub(start), "{name}: bad row extent");
         let range = start..start + len;
-        let relocs = self.fields_in(range.clone())
+        relocs.clear();
+        relocs.extend(self.fields_in(range.clone())
             .map(|(offset, entry)| ObjectReloc {
                 offset,
                 symbol: elf_name(symbols, &symbols.symbols()[entry.r_sym(LE, false) as usize]),
                 class: class_of(machine, &name, entry.r_type(LE, false)),
                 addend: entry.r_addend.get(LE),
-            })
-            .collect();
-        ObjectRow { name: name.into_owned(), code: &self.code[range], relocs }
+            }));
+        visit(ObjectRow { name: name.into_owned(), code: &self.code[range], relocs: relocs.as_slice() });
     }
 }
 

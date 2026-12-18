@@ -241,7 +241,7 @@ fn specialize_case(
     let mut program = crate::Engine::specialize_host_script(
         text,
         "calls.js",
-        &crate::compile::NoAtomPrefix,
+        &crate::compile::StaticAtomPrefix,
         crate::HostScriptOptions {
             origin,
             typescript,

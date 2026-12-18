@@ -38,14 +38,20 @@ pub fn release_bootstrap_text(marker: extern "C" fn() -> u32) {
 }
 
 /// The first program can finish compiling before the realm is installed.
-/// Both adjacent regions are still needed. Only complete pages between
-/// the two markers in the same executable text segment may leave.
-pub fn release_compiler_text(run_end: extern "C" fn() -> u32, compile_end: extern "C" fn() -> u32) {
-    walk(CompilerText {
+/// Keep the phase prefixes: realm setup and the host still use their text and constants.
+/// Retire complete text pages between the markers and constant pages after the ranked prefix.
+pub fn release_compiler_image(run_end: extern "C" fn() -> u32, compile_end: extern "C" fn() -> u32) {
+    walk(CompilerImage {
         start: run_end as *const () as usize,
         end: compile_end as *const () as usize,
+        constants: std::ptr::addr_of!(BOOTSTRAP_CONSTANTS_END) as usize,
     });
 }
+
+// The linker places this marker after the ranked small constants.
+#[used]
+#[unsafe(link_section = ".quench.bootstrap_constants_end")]
+static BOOTSTRAP_CONSTANTS_END: u8 = 0;
 
 /// Retain text through the last page preceding the phase boundary.
 pub fn release_after(marker: extern "C" fn() -> u32) {
@@ -78,10 +84,11 @@ trait Action {
     const REGISTER: bool;
     type Scope: Mappings;
     fn apply(&self, start: usize, end: usize, page: usize);
+    fn constants(&self, _image: Image, _header: &libc::Elf64_Phdr, _base: usize, _page: usize) {}
 }
 
-/// Select the owner before walking headers. Only process-wide actions
-/// include main-image constants. Libraries contribute text to releases.
+/// Select which owners a walk may visit. `MAIN_DATA` opts in main-image data;
+/// most phase actions visit only text, while process-wide releases include constants.
 trait Mappings {
     const MAIN: bool = true;
     const LIBRARIES: bool = true;
@@ -104,13 +111,14 @@ impl Mappings for AllImages {
     const MAIN_DATA: bool = true;
 }
 
-struct CompilerText {
+struct CompilerImage {
     start: usize,
     end: usize,
+    constants: usize,
 }
 
-impl CompilerText {
-    fn pages(&self, start: usize, end: usize, page: usize) -> Option<(usize, usize)> {
+impl CompilerImage {
+    fn text_pages(&self, start: usize, end: usize, page: usize) -> Option<(usize, usize)> {
         // An unordered or split image has no proven compiler interval.
         if self.start < start || self.end >= end {
             return None;
@@ -121,15 +129,39 @@ impl CompilerText {
     }
 }
 
-impl Action for CompilerText {
+impl Action for CompilerImage {
     type Scope = BootstrapText;
     const REGISTER: bool = false;
 
     fn apply(&self, start: usize, end: usize, page: usize) {
-        if let Some((first, limit)) = self.pages(start, end, page) {
+        if let Some((first, limit)) = self.text_pages(start, end, page) {
             discard(first, limit);
         }
     }
+
+    fn constants(&self, image: Image, header: &libc::Elf64_Phdr, base: usize, page: usize) {
+        if image != Image::Main || header.p_type != libc::PT_LOAD
+            || header.p_flags & (libc::PF_W | libc::PF_X) != 0
+        {
+            return;
+        }
+        let start = base + header.p_vaddr as usize;
+        let end = start + header.p_memsz as usize;
+        if let Some((first, limit)) = constant_pages(self.constants, start, end, page) {
+            // SAFETY: only complete file-backed pages after the marker are discarded.
+            discard(first, limit);
+        }
+    }
+}
+
+/// Keep the marker's page with the ranked constants and release only the later full-page suffix.
+fn constant_pages(marker: usize, start: usize, end: usize, page: usize) -> Option<(usize, usize)> {
+    if !(start..end).contains(&marker) {
+        return None;
+    }
+    let first = (marker / page + 1) * page;
+    let limit = end - end % page;
+    (first < limit).then_some((first, limit))
 }
 
 struct Release<L>(L, usize);
@@ -198,6 +230,7 @@ unsafe extern "C" fn visit<A: Action>(
                 state.action.apply(start, end, state.page);
             }
         }
+        state.action.constants(image, header, info.dlpi_addr as usize, state.page);
     }
     if let Some((start, end)) = table {
         state.action.apply(start, end, state.page);
@@ -237,75 +270,5 @@ impl<A: Action> Walk<A> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn boundary_in_final_page_retains_the_entire_prefix() {
-        assert_eq!(Release(AllImages, 0x3fff).first_page(0x1000, 0x4000, 4096), 0x4000);
-        assert_eq!(Release(AllImages, 0x2000).first_page(0x1000, 0x4000, 4096), 0x2000);
-        assert_eq!(Release(AllImages, 0x4000).first_page(0x1000, 0x4000, 4096), 0x1000);
-    }
-
-    #[test]
-    fn preinit_skips_the_executable_until_the_full_release() {
-        type Loader = Walk<Release<LoaderText>>;
-        assert_eq!(Loader::select_image(Some(0)), None);
-        assert_eq!(Loader::select_image(Some(b'/' as libc::c_char)), Some(Image::Library));
-        assert_eq!(Loader::select_image(None), None);
-        assert_eq!(Loader::select_image(Some(b'l' as libc::c_char)), None);
-        assert_eq!(Walk::<Release<AllImages>>::select_image(Some(0)), Some(Image::Main));
-    }
-
-    #[test]
-    fn compiler_pages_exclude_both_live_neighbors() {
-        assert_eq!(Walk::<CompilerText>::select_image(Some(b'/' as libc::c_char)), None);
-        let range = |start, end| CompilerText { start, end }.pages(0x1000, 0x6000, 4096);
-        assert_eq!(range(0x1001, 0x4fff), Some((0x2000, 0x4000)));
-        assert_eq!(range(0x2000, 0x3000), Some((0x2000, 0x3000)));
-        assert_eq!(range(0x2001, 0x3fff), None);
-        assert_eq!(range(0x4000, 0x2000), None);
-        assert_eq!(range(0, 0x4000), None);
-        assert_eq!(range(0x2000, 0x6000), None);
-    }
-
-    #[test]
-    fn bootstrap_retires_only_main_text() {
-        type Bootstrap = Walk<Release<BootstrapText>>;
-        assert_eq!(Bootstrap::select_image(Some(0)), Some(Image::Main));
-        assert_eq!(Bootstrap::select_image(Some(b'/' as libc::c_char)), None);
-        let walk = Walk { action: Release(BootstrapText, 0), page: 4096 };
-        // SAFETY: ELF program headers contain only integers.
-        let mut h: libc::Elf64_Phdr = unsafe { std::mem::zeroed() };
-        h.p_type = libc::PT_LOAD;
-        h.p_memsz = 4096;
-        h.p_flags = libc::PF_R;
-        assert_eq!(walk.range(4096, Image::Main, &h), None);
-        h.p_flags |= libc::PF_X;
-        assert_eq!(walk.range(4096, Image::Main, &h), Some((4096, 8192)));
-        h.p_flags |= libc::PF_W;
-        assert_eq!(walk.range(4096, Image::Main, &h), None);
-    }
-
-    #[test]
-    fn release_excludes_writable_loads_library_data_and_relro() {
-        let walk = Walk { action: Release(AllImages, 0), page: 4096 };
-        let loader = Walk { action: Release(LoaderText, 0), page: 4096 };
-        // SAFETY: ELF program headers contain only integers.
-        let mut h: libc::Elf64_Phdr = unsafe { std::mem::zeroed() };
-        h.p_type = libc::PT_LOAD;
-        h.p_vaddr = 7;
-        h.p_memsz = 4096;
-        assert_eq!(walk.range(4096, Image::Library, &h), None);
-        assert_eq!(walk.range(4096, Image::Main, &h), Some((4096, 12288)));
-        assert_eq!(loader.range(4096, Image::Library, &h), None);
-        h.p_flags = libc::PF_X;
-        assert_eq!(loader.range(4096, Image::Library, &h), Some((4096, 12288)));
-        assert_eq!(walk.range(4096, Image::Library, &h), Some((4096, 12288)));
-        h.p_flags |= libc::PF_W;
-        assert_eq!(loader.range(4096, Image::Library, &h), None);
-        assert_eq!(walk.range(4096, Image::Main, &h), None);
-        h.p_type = libc::PT_GNU_RELRO;
-        assert_eq!(walk.range(4096, Image::Main, &h), None);
-    }
-}
+#[path = "image/tests.rs"]
+mod tests;

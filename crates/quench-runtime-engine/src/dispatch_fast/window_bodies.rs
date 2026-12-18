@@ -123,11 +123,9 @@ unsafe fn osr_window<const ENVIRONMENT: bool>(
         // SAFETY: the activation's window follows its register file.
         .map_or(none, |body| unsafe {
             let entries = registers.add(usize::from(body.registers));
-            // Only script environment activations have this header. In-place
-            // slots can move to a closure, so only publish materialized runs.
-            let environment = if ENVIRONMENT
-                && !(*entries.add(usize::from(WINDOW_ENVIRONMENT))).is_deleted()
-            {
+            // Only script environment activations carry `WINDOW_SLOTS`, which starts as the
+            // in-place storage and moves to the heap storage if a closure promotes the window.
+            let environment = if ENVIRONMENT {
                 (*entries.add(usize::from(WINDOW_SLOTS))).to_bits()
             } else {
                 none.environment

@@ -18,10 +18,10 @@ script_handler! {
     #[inline(never)]
     pub(crate) fn super_construct_in_lane<>(cx, r, ip, i, view) {
         let vm = unsafe { vm(cx) };
-        let Some(caller) = super_caller_in_lane(cx, vm, i) else {
+        if !super_caller_in_lane(cx, vm, i) {
             return exit(cx, LaneExit::At(ip as usize));
-        };
-        let Some(new_target) = caller.script().map(|script| script.callee) else {
+        }
+        let Some(new_target) = lane_new_target(vm) else {
             return exit(cx, LaneExit::At(ip as usize));
         };
         let parent = r.get(Register::from_raw(i.b));
@@ -88,31 +88,56 @@ script_handler! {
     }
 }
 
-/// The running derived activation a `super(...)` binds `this` of, when the lane may bind it in place: the innermost
-/// activation, a `new` (`Completion::Constructs`) of a derived class constructor whose instance initializer (if any)
-/// activates, whose body runs and whose `this` is still uninitialized, whose arrows read no implicit binding (they
-/// would read the `this` the lane does not store in the environment), and whose `super(...)` does not return from
-/// the frame.
+/// `new.target` of the innermost lane activation or `super(...)` chain: walks past
+/// `Completion::SuperConstructs` frames to the enclosing `Constructs` or `CrossConstructs`
+/// frame's `callee`.
+pub(super) fn lane_new_target(vm: &Vm) -> Option<Value> {
+    for frame in vm.lane_stack.frames_innermost() {
+        let script = frame.script()?;
+        match script.completion {
+            Completion::Constructs | Completion::CrossConstructs => return Some(script.callee),
+            Completion::SuperConstructs => continue,
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// Whether the running derived activation is one a `super(...)` binds `this` of in place: the
+/// innermost activation, a `new` (`Constructs`, `CrossConstructs`) or enclosing `super(...)`
+/// (`SuperConstructs`) of a derived class constructor whose instance initializer (if any) activates,
+/// whose body runs and whose `this` is still uninitialized, whose arrows read no implicit binding,
+/// and whose `super(...)` does not return from the frame.
 #[inline]
 fn super_caller_in_lane(
     cx: *mut LaneContext,
     vm: &mut Vm,
     i: &LaneInstruction,
-) -> Option<ActivationView> {
-    let top = vm.lane_stack.top_frame()?;
+) -> bool {
+    let Some(top) = vm.lane_stack.top_frame() else {
+        return false;
+    };
     // SAFETY: the context's program is the running one, which outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    let function = code.function_get(top.function() as usize)?;
+    let Some(function) = code.function_get(top.function() as usize) else {
+        return false;
+    };
     // SAFETY: the running lane's context.
     let registers = unsafe { (*cx).registers };
-    let admitted = registers.0 == top.window_ptr()
-        && top.completion() == Some(Completion::Constructs)
+    registers.0 == top.window_ptr()
+        && matches!(
+            top.completion(),
+            Some(
+                Completion::Constructs
+                    | Completion::CrossConstructs
+                    | Completion::SuperConstructs
+            )
+        )
         && function.kind.derived()
         && !function.makes_arrows_reading_implicit_bindings(code)
         && registers.this().is_deleted()
         && !i.returns_from_frame()
-        && initializer_admitted(cx, vm, function, registers.env());
-    admitted.then_some(top)
+        && initializer_admitted(cx, vm, function, registers.env())
 }
 
 /// Whether the lane may run the instance initializer of `function`, a derived constructor whose `super(...)` binds
@@ -224,7 +249,7 @@ fn super_parent_in_lane(
         && target.constructs()
         && !target.constructs_in_environment()
         && super::body_calls::activation_form(&target, argc).is_some_and(|form| !form.environment)
-        && !body.construct_reads_bindings_beside_this(code))
+        && (target.derives() || !body.construct_reads_bindings_beside_new_target(code)))
     .then_some(target)
 }
 

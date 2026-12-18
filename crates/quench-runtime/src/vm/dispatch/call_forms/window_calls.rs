@@ -28,6 +28,7 @@ impl Vm {
     /// The calls through registers: a plain call (direct eval included), a forwarding call that passes the
     /// activation's `arguments`, and the calls of a spread array or iterable. The callee and receiver are
     /// registers, and the arguments are the window, the array's elements or the iterable's values.
+    #[cfg_attr(not(stencil_build), inline(never))]
     pub(super) fn call_window_form(
         &mut self,
         p: &ResidualProgram,

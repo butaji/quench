@@ -3,7 +3,7 @@
 use super::super::property_key::PropertyKey;
 use super::super::*;
 use quench_rows::SlotIndex;
-use super::{AttachPlan, HookSet, MetaHook, NIL_CANDIDATES, PrimitiveCell};
+use super::{HookSet, MetaHook, PrimitiveCell};
 use crate::heap::DescriptorHooks;
 use smallvec::SmallVec;
 
@@ -28,6 +28,16 @@ impl Vm {
             }
             return Ok(());
         }
+        self.set_meta_slow(target, next_meta, plan_inputs);
+        Ok(())
+    }
+
+    fn set_meta_slow(
+        &mut self,
+        target: Value,
+        next_meta: Option<Value>,
+        plan_inputs: Option<(quench_edge::ShapeId, quench_edge::ShapeId)>,
+    ) {
         let proto = match next_meta {
             Some(descriptor) => self.attach_descriptor(target, descriptor),
             None => Value::NULL,
@@ -45,155 +55,6 @@ impl Vm {
             self.keep_attach_plan(target, descriptor, inputs, proto);
         }
         self.purge_shadowing_undefined_properties(target);
-        Ok(())
-    }
-
-    /// The shapes an attachment plan is keyed by (`AttachPlan`): `target`'s where it is a fresh
-    /// table, an ordinary object that no object inherits from with no prototype and no metatable,
-    /// and `descriptor`'s where it is an ordinary object, while no write of `__index` was seen
-    /// (`descriptor_prototype`). `None` for any other attachment, which takes the general path.
-    fn attach_plan_inputs(&self, target: Value, descriptor: Value) -> Option<(quench_edge::ShapeId, quench_edge::ShapeId)> {
-        if self.atom.meta_hooks.index_mutated || self.heap.object_was_used_as_prototype(target) {
-            return None;
-        }
-        let data = self.heap.ordinary_object(target)?;
-        if !data.proto().is_null() || self.has_metatable(data) {
-            return None;
-        }
-        Some((data.shape(), self.heap.ordinary_object(descriptor)?.shape()))
-    }
-
-    /// The attachment of `descriptor` to the fresh table `target` by the plan kept for their
-    /// shapes (`inputs`): where `descriptor`'s `__index` slot holds an ordinary table that already
-    /// serves as a prototype, the general attachment would mark `descriptor` (`meta_to`), add
-    /// `target`'s metatable slot (`to`) and give `target` that table as its prototype, and nothing
-    /// else: the hooks it records were recorded installed when the plan was kept, adopting an
-    /// adopted prototype only marks it, and no chain reaches a table that no object inherits from,
-    /// so a prototype change of `target` invalidates nothing (`invalidate_after_prototype_change`).
-    /// `None`, with nothing done, for any other.
-    fn attach_by_plan(&mut self, target: Value, descriptor: Value, inputs: (quench_edge::ShapeId, quench_edge::ShapeId)) -> Option<AttachPlan> {
-        let (from, meta_from) = inputs;
-        let Some(plan) = self.atom.meta_hooks.attach_plans[AttachPlan::index(from, meta_from)]
-            .filter(|plan| plan.from == from && plan.meta_from == meta_from)
-        else {
-            return None;
-        };
-        let Some(proto) = self
-            .heap
-            .ordinary_object(descriptor)
-            .and_then(|data| self.slot_data_value(data, plan.index_slot))
-        else {
-            return None;
-        };
-        if self.heap.ordinary_object(proto).is_none() || !self.heap.object_was_used_as_prototype(proto) {
-            return None;
-        }
-        if plan.meta_to != meta_from {
-            self.heap.property_add(descriptor, Value::TRUE, plan.meta_to);
-        }
-        self.heap.property_add(target, descriptor, plan.to);
-        self.heap.mark_prototype(proto);
-        self.heap
-            .object_mutation(target)
-            .expect("target checked as an ordinary object")
-            .set_prototype(proto);
-        Some(plan)
-    }
-
-    /// `purge_shadowing_undefined_properties` of a table just attached by `plan`, which retains
-    /// every `nil` among its named slots (`AttachPlan::nil_candidates`): the attachment gave it a
-    /// prototype and it serves as none, and no `__index` write was seen, so the general purge
-    /// would retain each one no prototype chain defines and note it. False, with nothing done,
-    /// where the plan names no candidates or the chain may define one: the general purge decides.
-    fn purge_by_plan(&mut self, target: Value, plan: AttachPlan) -> bool {
-        let Some((candidates, count)) = plan.nil_candidates else {
-            return false;
-        };
-        let Some(data) = self.heap.ordinary_object(target) else {
-            return false;
-        };
-        let mut retained: SmallVec<[Atom; NIL_CANDIDATES]> = SmallVec::new();
-        for &(slot, atom) in &candidates[..usize::from(count)] {
-            if self.heap.property_get(data, slot as usize).is_some_and(Value::is_undefined) {
-                if self.chain_may_define(target, atom) {
-                    return false;
-                }
-                retained.push(atom);
-            }
-        }
-        for atom in retained {
-            self.note_nil_retained_on_object(target, atom);
-        }
-        true
-    }
-
-    /// Keeps the general attachment of `descriptor` to the fresh table `target` that `inputs`
-    /// named as its plan (`attach_by_plan`), where it was one: `descriptor`'s only hook key is
-    /// `__index` and its table became `target`'s prototype `proto`, `target` gained one appended
-    /// slot and `descriptor` at most one.
-    fn keep_attach_plan(&mut self, target: Value, descriptor: Value, inputs: (quench_edge::ShapeId, quench_edge::ShapeId), proto: Value) {
-        let (from, meta_from) = inputs;
-        if proto.is_null() || self.heap.ordinary_object(proto).is_none() {
-            return;
-        }
-        let (Some(to), Some(meta_to)) = (
-            self.heap.ordinary_object(target).map(Object::shape),
-            self.heap.ordinary_object(descriptor).map(Object::shape),
-        ) else {
-            return;
-        };
-        let Some(index_atom) = self.meta_hook_atom(MetaHook::Index) else {
-            return;
-        };
-        let Some(index_slot) = self.shape_slot(meta_to, index_atom) else {
-            return;
-        };
-        if self.shape_slot(meta_from, index_atom) != Some(index_slot)
-            || !self.shape_appends_one_slot(from, to)
-            || (meta_to != meta_from && !self.shape_appends_one_slot(meta_from, meta_to))
-            || !self.shape_hooks_only_index(meta_from)
-        {
-            return;
-        }
-        let plan = AttachPlan { from, meta_from, to, meta_to, index_slot, nil_candidates: self.nil_candidates(from) };
-        self.atom.meta_hooks.attach_plans[AttachPlan::index(from, meta_from)] = Some(plan);
-    }
-
-    /// The named data slots of a fresh table of `shape` whose `nil` an attachment retains
-    /// (`undefined_named_atoms_unordered`), with their names: `None` past `NIL_CANDIDATES`.
-    fn nil_candidates(&self, shape: quench_edge::ShapeId) -> Option<([(u32, Atom); NIL_CANDIDATES], u8)> {
-        let mut found: SmallVec<[(u32, Atom); NIL_CANDIDATES]> = SmallVec::new();
-        self.visit_shape_entries(shape, |key, slot| {
-            if let PropertyKey::String(atom) = key
-                && !self.is_internal_property_name(atom)
-                && self
-                    .shape_slot_attributes(shape, SlotIndex::from_word(slot))
-                    .and_then(ShapeAttributes::data)
-                    .is_some()
-            {
-                found.push((slot, atom));
-            }
-        });
-        if found.len() > NIL_CANDIDATES {
-            return None;
-        }
-        let mut candidates = [(0, Atom::from_raw(0)); NIL_CANDIDATES];
-        candidates[..found.len()].copy_from_slice(&found);
-        Some((candidates, found.len() as u8))
-    }
-
-    /// Whether `__index` is the only hook name among `shape`'s keys: a metatable of the shape has
-    /// no hook but `__index`, whatever its slots hold.
-    fn shape_hooks_only_index(&self, shape: quench_edge::ShapeId) -> bool {
-        let mut only_index = true;
-        self.visit_shape_entries(shape, |key, _| {
-            if let PropertyKey::String(atom) = key
-                && self.meta_hook_of_atom(atom).is_some_and(|hook| hook != MetaHook::Index)
-            {
-                only_index = false;
-            }
-        });
-        only_index
     }
 
     /// Marks `descriptor` a metatable and derives the prototype it gives `target`. A metatable
@@ -440,7 +301,7 @@ impl Vm {
     /// prototype has held (`is_prototype_atom`, grown at every prototype's adoption and add):
     /// any other atom no chain defines.
     #[inline]
-    fn chain_may_define(&self, receiver: Value, atom: Atom) -> bool {
+    pub(super) fn chain_may_define(&self, receiver: Value, atom: Atom) -> bool {
         self.is_prototype_atom(atom) && self.prototype_chain_defines_atom(receiver, atom)
     }
 

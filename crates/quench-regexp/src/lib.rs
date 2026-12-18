@@ -168,7 +168,7 @@ impl Iterator for Matches {
 pub use backtrack::Assertion;
 
 // The projection seal, which the rows' stages name as `crate::projection` in every build that mounts them.
-use backtrack::{FOLDED_WORD_UNITS, LINE_TERMINATORS, WORD_UNITS};
+use backtrack::{Latin1, FOLDED_WORD_UNITS, LINE_TERMINATORS, WORD_UNITS};
 
 use quench_stack::{
     lazy::{Block, Lazy},
@@ -214,6 +214,13 @@ struct CompleteMatcher {
     /// search (`CompleteMatcher::required_wide`): most programs search only ASCII subjects,
     /// and a finder is several hundred bytes (110 of V8-v7 RegExp's 237 patterns had one).
     required_wide: Lazy<WideLiteralFinder>,
+    /// `required_literal` as Latin-1 bytes, which a Latin-1 subject's search looks for with
+    /// memchr: `None` where it is empty or a unit lies past Latin-1, where no Latin-1 text
+    /// holds it. Built by the first such search (`CompleteMatcher::required_latin1`), as
+    /// `required_wide` is, and unlike `required_bytes` it is kept even where the program's own
+    /// prefix search finds the literal, since a Latin-1 subject's bytes give that search no
+    /// scan.
+    required_latin1: Lazy<Latin1LiteralFinder>,
     /// The finder of a pattern that is its literal alone (`range_search::literal_run`).
     literal_run: range_search::LiteralRun,
     /// The fewest code points any match consumes (`min_length`). A code point is at least
@@ -223,6 +230,25 @@ struct CompleteMatcher {
     /// no assertion, lookaround or backreference on it. A search from any position then
     /// succeeds at that position (`Regex::matches_at_every_start`).
     empty_everywhere: bool,
+}
+
+struct Latin1LiteralFinder;
+
+impl Block for Latin1LiteralFinder {
+    type Source = ();
+    type Ready = Option<LiteralFinder>;
+    type Ctx<'c> = &'c [u32];
+    type Error = std::convert::Infallible;
+
+    fn materialize((): &(), required: &[u32]) -> Result<Self::Ready, Self::Error> {
+        let bytes = required
+            .iter()
+            .map(|unit| u8::try_from(*unit).ok())
+            .collect::<Option<Vec<u8>>>();
+        Ok(bytes
+            .filter(|bytes| !bytes.is_empty())
+            .map(|bytes| literal_finder(&bytes)))
+    }
 }
 
 struct WideLiteralFinder;
@@ -260,6 +286,11 @@ impl CompleteMatcher {
         self.required_wide.get(&self.required_literal).as_ref()
     }
 
+    /// `required_latin1`, built on first use.
+    fn required_latin1(&self) -> Option<&LiteralFinder> {
+        self.required_latin1.get(&self.required_literal).as_ref()
+    }
+
     /// Lowers a parsed pattern whose capture names are `names`.
     fn lower(pattern: &ast::Pattern<'_>, source: &str, names: &[String], flags: RegExpFlags) -> Self {
         let program = lower_tree(pattern, source, names);
@@ -289,6 +320,7 @@ impl CompleteMatcher {
             bounds,
             required_bytes,
             required_wide: Lazy::default(),
+            required_latin1: Lazy::default(),
             literal_run,
             min_length,
             empty_everywhere,

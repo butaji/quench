@@ -158,13 +158,39 @@ pub(super) fn int_case_row(mut frame: Places) -> Out {
 /// The Number negation of the first operand, through doubles (`-0` is a double, which an int32
 /// zero negates to): the staged `NumberOperation::Unary`.
 #[inline(always)]
-pub(super) fn neg_row(mut frame: Places) -> Out {
+pub(super) fn neg_row(frame: Places) -> Out {
+    unary_neg_row::<true, false>(
+        frame,
+        crate::staged::numeric::ArithmeticMode::Canonical,
+        Domain::Float64,
+    )
+}
+
+#[inline(always)]
+pub(super) fn exact_neg_row<const SPEC: bool>(frame: Places) -> Out {
+    let domain = if SPEC { Domain::Int32 } else { Domain::Float64 };
+    unary_neg_row::<SPEC, true>(frame, crate::staged::numeric::ArithmeticMode::Exact, domain)
+}
+
+#[inline(always)]
+fn unary_neg_row<const SPEC: bool, const EXACT: bool>(
+    mut frame: Places,
+    mode: crate::staged::numeric::ArithmeticMode,
+    domain: Domain,
+) -> Out {
     let operation = NumberOperation::Unary(UnaryOperation {
         destination: DEST,
         source: Operand::register(LEFT),
         operation: NumberUnary::Negate,
-        domain: Domain::Float64,
+        mode,
+        domain,
     });
-    let done = number_step(&mut frame, operation, PhantomData::<numeric::kind::Unary_>).is_some();
-    finish(frame, done)
+    if EXACT && !SPEC {
+        let mut tagged = frame.with_view(crate::places::TaggedNumbers);
+        let done = number_step(&mut tagged, operation, PhantomData::<numeric::kind::Unary_>).is_some();
+        finish(tagged, done)
+    } else {
+        let done = number_step(&mut frame, operation, PhantomData::<numeric::kind::Unary_>).is_some();
+        finish(frame, done)
+    }
 }

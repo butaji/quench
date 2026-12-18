@@ -9,7 +9,7 @@ use super::side_arena::RunRead;
 use super::extras_arena::ExtrasRead;
 use super::small_strings::{SmallParts, is_small_string, small_string_local};
 use super::string_parts::for_each_held;
-use crate::vm::wtf16::Parts;
+use super::string_parts::Held;
 use super::string_record::StringRecord;
 use super::*;
 use std::ops::Deref;
@@ -98,8 +98,8 @@ pub(crate) trait TraceSpace {
     fn string(&self, id: RecordId) -> &StringRecord;
     /// The parts of a marked small string.
     fn small_parts(&self, local: RecordId) -> &SmallParts;
-    /// The parts of the strings of parts, by record id.
-    fn string_parts(&self) -> impl Deref<Target = Slab<Parts>> + '_;
+    /// The parts and pieces of the strings that hold them out of their records, by slot.
+    fn string_parts(&self) -> impl Deref<Target = Slab<Held>> + '_;
     /// The record of a marked function.
     fn function(&self, id: RecordId) -> &FunctionRecord;
     /// The record of a marked iterator.

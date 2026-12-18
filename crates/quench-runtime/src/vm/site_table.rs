@@ -90,11 +90,38 @@ pub(in crate::vm) mod storage {
     }
 }
 
+/// Zeroes the entries in the `bytes` at `start`, writing only the words that are not already
+/// zero. A write makes its page resident, while an empty page stays unwritten and reads as
+/// zero, so clearing an empty range never makes its pages resident.
+///
+/// # Safety
+/// `start..start + bytes` must be a readable and writable range of whole `u32` words inside a
+/// live mapping, with `start` word-aligned.
+unsafe fn clear_entries(start: *mut u8, bytes: usize) {
+    debug_assert!(start as usize % align_of::<u32>() == 0);
+    debug_assert!(bytes % size_of::<u32>() == 0);
+    let words = start.cast::<u32>();
+    for index in 0..bytes / size_of::<u32>() {
+        // SAFETY: per the contract, the word lies in the range.
+        unsafe {
+            if words.add(index).read() != 0 {
+                words.add(index).write(0);
+            }
+        }
+    }
+}
+
 /// Releases the whole pages inside the `bytes` at `start` to the kernel, which reads them as
-/// empty entries again, and zeroes the partial pages at either end. Returns `false`, writing
-/// nothing, when the range holds no whole page or the kernel refuses the release.
+/// empty entries again, and clears the partial pages at either end (`clear_entries`). Returns
+/// `false`, writing nothing, when the range holds no whole page or the kernel refuses the
+/// release.
+///
+/// # Safety
+/// `start..start + bytes` must be a writable, exclusively owned range inside a live private
+/// anonymous mapping. No code may read the range before it is reinitialized, unless zero is
+/// its empty value.
 #[cfg(target_os = "linux")]
-fn release_whole_pages(start: *mut u8, bytes: usize) -> bool {
+pub(super) unsafe fn release_whole_pages(start: *mut u8, bytes: usize) -> bool {
     let page = page_size();
     let address = start as usize;
     let head = address.next_multiple_of(page) - address;
@@ -110,10 +137,11 @@ fn release_whole_pages(start: *mut u8, bytes: usize) -> bool {
     if released != 0 {
         return false;
     }
-    // SAFETY: the partial pages at either end lie in the range.
+    // SAFETY: the partial pages at either end lie in the range, and their boundaries fall on
+    // entry boundaries.
     unsafe {
-        start.write_bytes(0, head);
-        start.add(tail).write_bytes(0, bytes - tail);
+        clear_entries(start, head);
+        clear_entries(start.add(tail), bytes - tail);
     }
     true
 }
@@ -270,12 +298,13 @@ impl<T: SiteEntry> CacheSiteTable<T> {
         let bytes = range.len() * Self::ENTRY_BYTES;
         #[cfg(target_os = "linux")]
         {
-            if release_whole_pages(start, bytes) {
+            // SAFETY: this subrange lies within the table's private anonymous mapping.
+            if unsafe { release_whole_pages(start, bytes) } {
                 return;
             }
         }
-        // SAFETY: the range lies inside the mapping; zero bytes store empty entries.
-        unsafe { start.write_bytes(0, bytes) };
+        // SAFETY: the range lies inside the mapping, whole entries.
+        unsafe { clear_entries(start, bytes) };
     }
 
     #[cfg(test)]
@@ -398,21 +427,5 @@ impl<T: SiteEntry> CacheSiteTable<T> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn empty_entries_read_back_and_growth_keeps_recorded_entries() {
-        let mut table = CacheSiteTable::<u32>::with_empty(3);
-        assert!(table.iter().all(|entry| entry == u32::MAX));
-        table.set(1, 7);
-        table.extend_empty(MAPPING_GRANULE_BYTES);
-        assert_eq!(table.get(1), 7);
-        assert_eq!(table.get(MAPPING_GRANULE_BYTES), u32::MAX);
-        table.set(MAPPING_GRANULE_BYTES, 0);
-        table.reset();
-        assert!(table.iter().all(|entry| entry == u32::MAX));
-        table.clear();
-        assert_eq!(table.len(), 0);
-    }
-}
+#[path = "site_table/tests.rs"]
+mod tests;

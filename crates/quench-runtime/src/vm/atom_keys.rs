@@ -2,6 +2,7 @@ use super::wtf16::{HashedUnits, JsString};
 use super::wtf16::{TextHash, Units, str_text_hash, table_hash};
 use super::*;
 use crate::bytecode::AtomText;
+use crate::vm::static_atoms;
 
 /// Retain the canonical hash alongside its id. Growing the table moves
 /// these pairs without reading the spelling or decoding any code units.
@@ -74,6 +75,11 @@ impl Vm {
     /// owns its storage and can share it on that same path.
     fn intern_spelling(&mut self, key: HashedUnits<'_>, own: impl FnOnce() -> JsString) -> Atom {
         let hash = key.hash();
+        if let Some(atom) = static_atoms::find(hash, |atom| {
+            AtomText::Host(static_atoms::STATIC_NAMES[atom.index()]).equals_units(key.units())
+        }) {
+            return atom;
+        }
         let sequence = &self.atom.sequence;
         let slot = self.atoms.entry(
             table_hash(hash),
@@ -88,16 +94,13 @@ impl Vm {
         .id
     }
 
-    pub(super) fn find_atom(
-        &self,
-        hash: TextHash,
-        mut matches: impl FnMut(Atom) -> bool,
-    ) -> Option<Atom> {
-        self.atoms
-            .find(table_hash(hash), |entry| {
-                entry.hash == hash && matches(entry.id)
-            })
-            .map(|entry| entry.id)
+    /// The atom with text hash `hash` for which `matches` holds: a static name, else a dynamic one.
+    pub(super) fn find_atom(&self, hash: TextHash, mut matches: impl FnMut(Atom) -> bool) -> Option<Atom> {
+        static_atoms::find(hash, &mut matches).or_else(|| {
+            self.atoms
+                .find(table_hash(hash), |entry| entry.hash == hash && matches(entry.id))
+                .map(|entry| entry.id)
+        })
     }
 
     /// The atom for a run of code units, interned without a string when it already exists.
@@ -181,78 +184,5 @@ impl crate::compile::AtomPrefix for Vm {
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::Engine;
-    use crate::test_host::TestHost;
-    use std::{cell::RefCell, rc::Rc};
-
-    #[test]
-    fn one_atom_sequence_preserves_units_across_growth_and_reset() {
-        use crate::bytecode::{Atom, AtomSequence, AtomTable};
-
-        let mut vm = super::Vm::new(TestHost::default());
-        let base = AtomTable::from_rcs(&[Rc::from("λ"), Rc::from("7")]);
-        vm.reset_atom_index(&base, AtomSequence::FIRST_CHUNK);
-        let original = vm.atom.sequence.clone();
-        let lone = super::JsString::from_units(&[0xd800]);
-        let id = vm.intern_js_atom(&lone);
-        let replacement = vm.intern_atom("\u{fffd}");
-        assert_ne!(id, replacement);
-        let capacity = vm.atoms.capacity();
-        for i in 0..=capacity {
-            vm.intern_atom(&format!("key{i}"));
-        }
-        assert!(vm.atoms.capacity() > capacity);
-        assert_eq!(vm.lookup_atom("λ"), Some(Atom::from_raw(0)));
-        assert_eq!(vm.lookup_js_atom(&lone), Some(id));
-        assert_eq!(vm.lookup_atom("\u{fffd}"), Some(replacement));
-        assert!(vm.atom_value(id).units() == lone.units());
-
-        vm.reset_atom_index(&AtomTable::default(), 0);
-        assert_eq!(vm.lookup_atom("λ"), None);
-        assert_eq!(vm.lookup_js_atom(&lone), None);
-        assert_eq!(vm.intern_atom("7"), Atom::from_raw(0));
-        assert_eq!(original.name(1), "7");
-    }
-
-    /// Equal texts held narrow and wide (an ASCII tail sliced from wide text) are one key to an
-    /// indexed Map and Set, and to an object, whatever storage made them.
-    #[test]
-    fn equal_texts_in_any_storage_are_one_key() {
-        let source = r#"
-          const tail = "a".repeat(100), wide = ("é" + tail).slice(1);
-          const m = new Map(), s = new Set(), o = {};
-          for (let i = 0; i < 20; i++) { m.set("x" + i, i); s.add("x" + i); }
-          m.set(tail, "found"); s.add(tail); o[tail] = "prop";
-          print([wide === tail, m.get(wide), s.has(wide), o[wide], m.get("ü" + tail)].join());
-        "#;
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = super::Vm::new(TestHost::writing_to(output.clone()));
-        vm.execute(&Engine::specialize(source, "string-keys.js").unwrap())
-            .unwrap();
-        assert_eq!(output.borrow().as_slice(), ["true,found,true,prop,"]);
-    }
-
-    #[test]
-    fn similar_short_keys_find_their_atom_in_about_one_comparison() {
-        // `d0`..`d255` differ only in late units; a weak hash shares their table control bits.
-        let mut vm = super::Vm::new(crate::test_host::TestHost::default());
-        let source = "var o = {}; for (var i = 0; i < 256; i++) o['d' + i] = i;";
-        vm.execute(&crate::Engine::specialize(source, "keys.js").unwrap())
-            .unwrap();
-        let mut comparisons = 0;
-        for index in 0..256 {
-            let name = super::JsString::from_text(&format!("d{index}"));
-            let hash = super::Vm::atom_hash_units(name.units());
-            let found = vm.find_atom(hash, |atom| {
-                comparisons += 1;
-                vm.atom_units_equal(atom, name.units())
-            });
-            assert!(found.is_some(), "d{index} is interned");
-        }
-        assert!(
-            comparisons < 256 * 5 / 4,
-            "{comparisons} comparisons for 256 lookups"
-        );
-    }
-}
+#[path = "atom_keys/tests.rs"]
+mod tests;

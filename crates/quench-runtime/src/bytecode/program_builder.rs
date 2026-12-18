@@ -92,8 +92,14 @@ impl ProgramBuilder {
         if let Some(&id) = self.atom_ids.get(name) {
             return id;
         }
-        let id = Atom::from_raw(u32::try_from(self.atoms.len()).expect("atom table capacity exceeded"));
-        self.atoms.push(Rc::from(name));
+        let id = match crate::vm::static_atoms::find_str(name) {
+            Some(atom) => atom,
+            None => {
+                let index = crate::vm::static_atoms::COUNT + self.atoms.len();
+                self.atoms.push(Rc::from(name));
+                Atom::from_raw(u32::try_from(index).expect("atom table capacity exceeded"))
+            }
+        };
         self.atom_ids.insert(name.to_owned(), id);
         id
     }
@@ -228,7 +234,7 @@ impl ProgramBuilder {
             declared_types: None,
             source_name: self.source_name,
             source: self.source,
-            atoms: AtomTable::from_rcs(&self.atoms),
+            atoms: AtomTable::extended(AtomTable::static_names(), &self.atoms),
             constants: self.constants.into_constants().into(),
             functions: functions.into(),
             cache_sites: self.cache_sites.into(),

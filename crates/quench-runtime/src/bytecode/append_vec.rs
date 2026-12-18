@@ -8,14 +8,9 @@ use std::ops::Deref;
 
 pub struct AppendVec<T>(UnsafeCell<Storage<T>>);
 
-/// Headroom of at least this many bytes is reserved as fresh zero pages of its own mapping,
-/// which stay out of the resident set until an append writes them: a heap block of that
-/// size may be one a past phase left resident (an indirect eval of a 2 MB bundle reserved
-/// 7 MB of room for chunks its one stub would append, and kept it resident every eval).
-const MAPPED_HEADROOM_BYTES: usize = 64 << 10;
-
-/// The largest alignment a page-aligned mapping satisfies.
-const MAX_MAPPED_ALIGN: usize = 4096;
+/// The system page size. A table of at least this many bytes of capacity gets a mapping of its
+/// own; a mapping is page-aligned, so a table aligned to more than a page stays on the heap.
+const PAGE_BYTES: usize = 4096;
 
 enum Storage<T> {
     Heap(Vec<T>),
@@ -62,7 +57,7 @@ impl<T> Storage<T> {
         let Some(bytes) = cap.checked_mul(size_of::<T>()).filter(|bytes| *bytes != 0) else {
             return Err(entries);
         };
-        if align_of::<T>() > MAX_MAPPED_ALIGN {
+        if align_of::<T>() > PAGE_BYTES {
             return Err(entries);
         }
         // SAFETY: a fresh private anonymous mapping, owned by the storage until `Drop`.
@@ -134,18 +129,21 @@ fn release_spare_pages<T>(base: *const T, len: usize, cap: usize) {
 fn release_spare_pages<T>(_base: *const T, _len: usize, _cap: usize) {}
 
 impl<T> AppendVec<T> {
-    /// `entries`, with room for `headroom` more that `append` may add.
+    /// `entries`, with room for `headroom` more that `append` may add. A table of at least a
+    /// page of capacity gets a mapping of its own, whose untouched room stays out of the
+    /// resident set until an append writes it; a smaller table moves into a fresh heap block,
+    /// so it never holds a block of the scratch arena.
     pub(crate) fn with_headroom(mut entries: Vec<T>, headroom: usize) -> Self {
-        if headroom.saturating_mul(size_of::<T>()) >= MAPPED_HEADROOM_BYTES {
-            let cap = entries.len().saturating_add(headroom);
+        let cap = entries.len().saturating_add(headroom);
+        if cap.saturating_mul(size_of::<T>()) >= PAGE_BYTES {
             match Storage::mapped(entries, cap) {
                 Ok(storage) => return Self::released(storage),
                 Err(back) => entries = back,
             }
         }
-        entries.shrink_to_fit();
-        entries.reserve_exact(headroom);
-        Self::released(Storage::Heap(entries))
+        let mut heap = Vec::with_capacity(cap);
+        heap.append(&mut entries);
+        Self::released(Storage::Heap(heap))
     }
 
     /// The table over `storage`, with its spare capacity released.
@@ -287,44 +285,5 @@ impl<'a, T> IntoIterator for &'a AppendVec<T> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::AppendVec;
-
-    /// Appending within the reserved capacity leaves the buffer, and so the slices into it, in place.
-    #[test]
-    fn append_keeps_earlier_slices_valid() {
-        let table = AppendVec::with_headroom(vec![1u32, 2, 3], 4);
-        let before = table.as_ptr();
-        let held: &[u32] = &table;
-        table.append([4, 5].into_iter());
-        assert_eq!(table.as_ptr(), before);
-        assert_eq!(held, [1, 2, 3]);
-        assert_eq!(&*table, [1, 2, 3, 4, 5]);
-        *table.entry_mut(0) = 9;
-        assert_eq!(table[0], 9);
-    }
-
-    /// A clone holds exactly the original's entries, not its headroom.
-    #[test]
-    fn clone_drops_headroom() {
-        let table = AppendVec::with_headroom(vec![1u8], 2);
-        let copy = table.clone();
-        assert_eq!(copy.capacity(), 1);
-        assert_eq!(&*copy, [1]);
-    }
-
-    /// `spare` is what a caller checks before appending, so production never reaches the panic.
-    #[test]
-    fn spare_counts_remaining_room() {
-        let table = AppendVec::with_headroom(vec![1u8], 3);
-        assert!(table.spare() >= 3);
-        table.append([2, 3, 4].into_iter());
-        assert!(table.spare() < 3);
-    }
-
-    #[test]
-    #[should_panic(expected = "reserved capacity")]
-    fn append_past_capacity_panics() {
-        AppendVec::with_headroom(vec![1u8], 0).append([2].into_iter());
-    }
-}
+#[path = "append_vec/tests.rs"]
+mod tests;

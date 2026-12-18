@@ -11,6 +11,8 @@ use super::proof::sites::{
 use super::rewrite::Why;
 
 mod first_reads;
+mod length_other;
+use length_other::length_other_resumed;
 use first_reads::requicken_first_read;
 
 miss_projection! {
@@ -128,43 +130,6 @@ miss_projection! {
         step requicken_first_read(cx, ip, i);
         general
     ]
-}
-
-/// The requicken of the `length` row's miss (`ARRAY_LENGTH_SITE`, `STRING_LENGTH_SITE`): an array in a
-/// form the row does not read (`Vm::array_length_value`), then a string primitive's length
-/// (`Vm::string_length`), whose site takes the string row. Any other receiver `length_read`
-/// answers (an arguments object's or a user function's own `length`, a typed view's geometry)
-/// takes the host read row (`TYPED_LENGTH_SITE`), a plain object's own `length` the own-field row.
-fn requicken_length_other(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> bool {
-    let vm = unsafe { vm(cx) };
-    let receiver = r.get(Register::from_raw(i.b));
-    if vm.array_length_value(receiver).is_some() {
-        return true;
-    }
-    if let Some(proof) = prove_string_length(vm, receiver) {
-        // A site that reads a string's length mostly reads strings, as a scan over one does.
-        requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, STRING_LENGTH_SITE, false), Why::quicken(proof));
-    } else if let Some(proof) = prove_typed_length(vm, receiver) {
-        // A site that reads such a `length` mostly reads these receivers, as a loop over a typed array does.
-        requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, TYPED_LENGTH_SITE, false), Why::quicken(proof));
-    } else if let Some(proof) = prove_plain_own_length(cx, i, receiver) {
-        // A plain object's own `length` data slot (`{ length: n }`): a site that read one
-        // mostly reads such objects, so it takes the own-field handler.
-        requicken(cx, ip, own_formed_handler::<false>(None), Why::quicken(proof));
-    } else {
-        return false;
-    }
-    true
-}
-
-/// `row_length_other`'s outcome: a receiver with a `length` form keeps or takes its length row and reads by the
-/// general step; any other receiver (an inherited `length` method, a getter) names an ordinary field, which the
-/// field-read miss moves to the row its site's tier calls for and reads through the caches.
-fn length_other_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
-    if requicken_length_other(cx, r, ip, i) {
-        return general_step(cx, r, ip, Carried::script_in(cx, view));
-    }
-    get_field_miss_resumed(cx, r, ip, i, view)
 }
 
 miss_projection! {

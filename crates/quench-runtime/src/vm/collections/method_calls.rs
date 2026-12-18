@@ -268,6 +268,7 @@ impl Vm {
         }
     }
 
+    #[cfg_attr(not(stencil_build), inline(never))]
     fn collection_constructors_and_statics(
         &mut self,
         p: &ResidualProgram,
@@ -301,6 +302,7 @@ impl Vm {
 
     /// `get` and `has` of a Map, a Set or a weak collection: answered from the entries, after
     /// the brand check when the fast path did not answer.
+    #[cfg_attr(not(stencil_build), inline(never))]
     fn collection_lookup(
         &mut self,
         p: &ResidualProgram,
@@ -320,6 +322,7 @@ impl Vm {
             .ok_or_else(|| self.incompatible_receiver(p, subject))
     }
 
+    #[cfg_attr(not(stencil_build), inline(never))]
     fn collection_map_native(
         &mut self,
         p: &ResidualProgram,

@@ -1,6 +1,7 @@
 //! Native code's state the VM holds (`NativeState`), and the hidden slots native objects keep.
 
 use super::*;
+use std::num::NonZeroU64;
 
 /// Declares every hidden slot: the closed set of keys native objects keep their internal state
 /// under. The enum and its key table come from this one list.
@@ -154,7 +155,8 @@ pub struct NativeState {
     /// The collation `String.prototype.localeCompare` resolves without locales or options
     /// (`Vm::locale_compare_collation`); the host's default locale fixes it.
     pub default_collation: Option<std::rc::Rc<intl_core::Collation>>,
-    pub(super) random_state: u64,
+    /// Seeded on the first `Math.random` call and reset for each installed realm.
+    pub(super) random_state: Option<NonZeroU64>,
 }
 
 impl NativeState {
@@ -174,8 +176,13 @@ impl NativeState {
             intrinsics: Vec::new(),
             hidden_atoms: std::array::from_fn(|_| std::cell::Cell::new(None)),
             default_collation: None,
-            random_state: crate::clock::random_seed(),
+            random_state: None,
         }
+    }
+
+    /// Restarts the realm's random sequence without drawing a seed until it is used.
+    pub(super) fn reset_random_state(&mut self) {
+        self.random_state = None;
     }
 
     /// Forgets every hidden slot's atom, as the atom table is rebuilt and its atoms renumbered.
@@ -183,6 +190,16 @@ impl NativeState {
         for atom in &self.hidden_atoms {
             atom.set(None);
         }
+    }
+}
+
+#[cfg(test)]
+mod random_state_tests {
+    use super::*;
+
+    #[test]
+    fn native_state_starts_without_seeding_random() {
+        assert_eq!(NativeState::new().random_state, None);
     }
 }
 

@@ -357,6 +357,7 @@ impl Vm {
     }
 
     /// `AppendArray` of `length` elisions, then the operand: a spread into the array, or one element.
+    #[inline(never)]
     fn append_array_step(
         &mut self,
         p: &ResidualProgram,

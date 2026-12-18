@@ -169,6 +169,10 @@ pub fn held_integrity(decoded: &[Decoded]) -> bool {
     decoded.iter().any(|row| {
         row.makes_calls()
             || matches!(
+                row.heap,
+                Some(Heap::Store | Heap::TypedStore(_) | Heap::Append)
+            )
+            || matches!(
                 row.step,
                 Some(
                     Step::Fast(Heap::Store | Heap::TypedStore(_) | Heap::Append)

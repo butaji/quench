@@ -11,7 +11,7 @@ use crate::places::on_place;
 use crate::places::{Places, View, index_of};
 use crate::staged::barrier::{MarkList, counted_store_unlogged};
 use crate::staged::element_rows::ElementView;
-use crate::staged::elements::live_view;
+use crate::staged::elements::{DenseView, live_view, prove_view};
 use crate::staged::typed_view::{TypedRecords, prove_viewed};
 use crate::staged::{Concrete, ElementFrame, Frame};
 use crate::words::{HOLE_A, HOLE_B, payload, word_at};
@@ -85,9 +85,27 @@ impl<V: View> ElementFrame<Concrete> for Places<V> {
     }
 
     /// Every b-jit body with an append row is enrolled on `space::INTEGRITY` (`Input::Integrity`), so its code retires when the ordinary-elements fact breaks.
+    /// An entry-view row holds no object word and never takes `store_added`.
     #[inline(always)]
     fn rests_on_ordinary(&self) -> bool {
-        true
+        self.view.entry_view().is_none()
+    }
+
+    #[inline(always)]
+    fn proved_view(
+        &mut self,
+        stage: &mut Concrete,
+        object: u64,
+        writable: bool,
+    ) -> Option<DenseView<u64>> {
+        if !writable {
+            return None;
+        }
+        if let Some(ElementView::Dense(view)) = self.view.entry_view() {
+            return Some(view);
+        }
+        self.array_records(stage)?;
+        prove_view(stage, object, true, ())
     }
 
     /// Supply the entry view or let the row demand records from this dispatch.

@@ -11,21 +11,64 @@ use crate::dispatch_fast::this_trust::record_pc;
 use quench_edge::Proven;
 use quench_facts::call_facts::ArgFactBits;
 
+/// Shift distributing `LaneInstruction` addresses into `CALL_ARGS_SLOTS`.
+const CALL_ARGS_ALIGN_SHIFT: u32 = std::mem::align_of::<LaneInstruction>().trailing_zeros();
+const CALL_ARGS_MIX_SHIFT: u32 = 12;
+
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn call_args_slot(address: usize) -> usize {
+    ((address >> CALL_ARGS_ALIGN_SHIFT) ^ (address >> CALL_ARGS_MIX_SHIFT))
+        & (quench_runtime::vm::engine_types::CALL_ARGS_SLOTS - 1)
+}
+
 /// Notes the kinds the arguments of the call record `ip` hold at its miss: the call site's observation
-/// (`Vm::observe_call_arguments`) widens through the registry, which retires the compiled callers keyed by it. A widened
-/// observation also retires the lane's linked calls, whose keyed callees' facts no longer hold.
+/// (`Vm::observe_call_arguments_bits`) widens through the registry, which retires the compiled callers keyed by it.
+/// A widened observation also retires the lane's linked calls, whose keyed callees' facts no longer hold.
 ///
 /// # Safety
 /// `cx` is the running lane's context and `ip` a record of its view, with `r` the registers `i` belongs to.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 unsafe fn note_call_arguments(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) {
+    // SAFETY: the context's VM is the running lane's.
+    let vm = unsafe { vm(cx) };
+    if !vm.programs.js_jit_lane_methods_enabled() {
+        return;
+    }
+    let key = ip as usize;
+    let slot = &vm.lane_stack.call_args_observed[call_args_slot(key)];
+    let (noted_key, held) = slot.get();
+    if noted_key == key && held == ArgFactBits::NONE {
+        return;
+    }
     let window = unsafe { call_window_in_lane(r, i) };
     let seen = ArgFactBits::of_words(window.iter().map(|value| value.to_bits()));
+    if noted_key == key
+        && (held.numbers & seen.numbers) == held.numbers
+        && (held.int32s & seen.int32s) == held.int32s
+    {
+        return;
+    }
+    // SAFETY: `cx` and `ip` belong to the running lane.
+    unsafe { note_call_arguments_miss(cx, ip, key, seen) };
+}
+
+#[cold]
+#[inline(never)]
+unsafe fn note_call_arguments_miss(
+    cx: *mut LaneContext,
+    ip: Ip,
+    key: usize,
+    seen: ArgFactBits,
+) {
     let pc = unsafe { record_pc(cx, ip) } as u32;
     let function = crate::dispatch_fast::running_function_in_lane(cx);
     // SAFETY: the context's VM is the running lane's; the retirement reads only the lane's linked calls.
     let vm = unsafe { vm(cx) };
-    if vm.observe_call_arguments(function, pc, seen) {
-        retire_requickens(&mut vm.lane_stack.resolved.linked_calls);
+    if let Some((widened, updated)) = vm.observe_call_arguments_bits(function, pc, seen) {
+        vm.lane_stack.call_args_observed[call_args_slot(key)].set((key, updated));
+        if widened {
+            retire_requickens(&mut vm.lane_stack.resolved.linked_calls);
+        }
     }
 }
 

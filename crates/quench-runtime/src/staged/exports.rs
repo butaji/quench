@@ -111,7 +111,7 @@ pub use super::steps::{
     step_wasm_vector,
 };
 
-pub use super::counted_loop::{CountedLoop, LoopPhase, integer_advance};
+pub use super::counted_loop::{CountedLoop, LoopPhase, integer_advance, integer_prepare};
 
 pub use crate::bytecode::LoopWindow;
 

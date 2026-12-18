@@ -106,6 +106,43 @@ fn sticky_matches_only_at_the_start_position() {
 }
 
 #[test]
+fn latin1_subject_matches_like_its_widened_units() {
+    let bytes: std::rc::Rc<[u8]> = std::rc::Rc::from(&b"caf\xe9 \xff\x80x\xe9 caf\xe9"[..]);
+    let widened: std::rc::Rc<[u16]> = bytes
+        .iter()
+        .map(|byte| u16::from(*byte))
+        .collect::<Vec<_>>()
+        .into();
+    let latin1 = super::Subject::latin1(std::rc::Rc::clone(&bytes), 0..bytes.len());
+    let wide = super::Subject::new(widened);
+    for flags in ["", "u"] {
+        for pattern in [
+            r"\xe9",
+            r"caf.",
+            r"[\x80-\xff]+",
+            r"\W",
+            r"(caf)\xe9\s(caf)",
+            r"x\xe9$",
+            // The literal lies only after a Latin-1 byte, and then absent, then past Latin-1.
+            r"\x80x\xe9",
+            r"\xffq",
+            r"\u0100",
+        ] {
+            let regex = Regex::with_flags(pattern, RegExpFlags::parse(flags).unwrap()).unwrap();
+            for start in 0..=bytes.len() {
+                let found = |subject: &super::Subject| {
+                    regex
+                        .find_in_subject(subject, start)
+                        .next()
+                        .map(|found| (found.range, found.captures))
+                };
+                assert_eq!(found(&latin1), found(&wide), "/{pattern}/{flags} from {start}");
+            }
+        }
+    }
+}
+
+#[test]
 fn captures_partition_a_greedy_run() {
     let regex = Regex::with_flags("(b+)(b+)(b+)", RegExpFlags::default()).unwrap();
     let matched = regex.find_from("abbbbbbbc", 0).next().unwrap();

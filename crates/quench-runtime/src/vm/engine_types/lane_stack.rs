@@ -5,6 +5,9 @@ use super::*;
 /// The generator slots kept by `LaneStack::last_generator`.
 const LAST_GENERATOR_SLOTS: usize = 2;
 
+/// Number of direct-mapped slots in `LaneStack::call_args_observed`.
+pub const CALL_ARGS_SLOTS: usize = 512;
+
 /// Activations a lane runs without VM frames, innermost last, over the
 /// bottom VM frame of the lane run. They exist only while the lane runs:
 /// every exit makes them VM frames with pending calls, exactly as frame
@@ -27,6 +30,9 @@ pub struct LaneStack {
     /// `noted` for the script-target entries a link resolved (`Vm::note_linked_callee`): a link address and
     /// the callee its record holds as `CalleeBinding::Identity`, by link address and entry index.
     pub linked: Box<[std::cell::Cell<(usize, Value)>; NOTED_SITE_CALLEES]>,
+    /// Direct-mapped record of observed call-site argument facts, keyed by record address (`ip as usize`,
+    /// `0` = empty), cleared whenever target memos or `META_ASSUMPTIONS` retire.
+    pub call_args_observed: Box<[std::cell::Cell<(usize, quench_edge::ArgFactBits)>; CALL_ARGS_SLOTS]>,
     pub values: LaneValues,
     /// The activation records. Read and written only through `activations` and
     /// `activations_mut` (call protocol v2 stage C): a plain activation keeps its frame header
@@ -199,31 +205,36 @@ const NO_GENERATOR_MEMOS: [(Value, u64, *mut crate::vm::activation::GeneratorRec
     LAST_GENERATOR_SLOTS] =
     [(Value::UNDEFINED, u64::MAX, std::ptr::null_mut()); LAST_GENERATOR_SLOTS];
 
-/// The activation records of a fresh lane, reserved once with room for `LANE_STACK_ACTIVATIONS`.
-fn initial_activation_records() -> std::cell::UnsafeCell<LaneActivations> {
-    std::cell::UnsafeCell::new(LaneActivations::with_capacity(LANE_STACK_ACTIVATIONS))
-}
-
 /// The `linked` table of a fresh lane: no link holds a callee.
 fn unlinked_site_callees() -> Box<[std::cell::Cell<(usize, Value)>; NOTED_SITE_CALLEES]> {
     Box::new([const { std::cell::Cell::new((0, Value::UNDEFINED)) }; NOTED_SITE_CALLEES])
 }
 
+/// The `call_args_observed` table of a fresh lane: no site observed yet.
+fn unnoted_call_args(
+) -> Box<[std::cell::Cell<(usize, quench_edge::ArgFactBits)>; CALL_ARGS_SLOTS]> {
+    Box::new(
+        [const { std::cell::Cell::new((0, quench_edge::ArgFactBits::NONE)) }; CALL_ARGS_SLOTS],
+    )
+}
+
 impl Default for LaneStack {
     fn default() -> Self {
+        let (headers, values, activations) = HeaderStorage::for_lane();
         Self {
-            values: LaneValues::with_capacity(LANE_STACK_VALUES),
-            activation_records: initial_activation_records(),
+            values: LaneValues::from_lane(values),
+            activation_records: std::cell::UnsafeCell::new(LaneActivations::from_lane(activations)),
             plain: PlainFrames::default(),
             sides: std::cell::UnsafeCell::new(Vec::new()),
             segments: std::cell::UnsafeCell::new(Vec::new()),
             sealed: std::cell::Cell::new(0),
-            headers: HeaderStorage::default(),
+            headers,
             callback_return: Box::new(CallbackTrampoline::new()),
             wasm_storage_bytes: 0,
             call_sites: std::cell::RefCell::default(),
             noted: Box::new([const { std::cell::Cell::new(None) }; NOTED_SITE_CALLEES]),
             linked: unlinked_site_callees(),
+            call_args_observed: unnoted_call_args(),
             resolved: ResolvedCalls::default(),
             construct_plans: ConstructPlans::default(),
             setter_sites: Vec::new(),

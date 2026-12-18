@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Layout step of the qualification binary (the Linear command reference, "Wasm execution modes and link
-# order"): trains the static x86_64 link order and the BOLT profile on the binary being laid
+# order"): trains the x86_64 link order (one order for both C runtime linkages) and the BOLT profile on the binary being laid
 # out, relinks with the order, and rewrites the relinked binary's block layout with llvm-bolt.
 #
 # usage: tools/bolt-layout.sh [--pgo PROFDATA] [PROFILE]   (default: release)
@@ -28,7 +28,7 @@
 # 3. Profiles start-up (cachegrind) and the run phase after the entry's compilation
 #    (callgrind, split at quench_entry_compiled), with --no-jit and by default (JIT), under the
 #    default memory policy the scored binary runs.
-# 4. Writes crates/quench/link/x86_64-linux-static.order, converts the profiles for
+# 4. Writes crates/quench/link/x86_64-linux.order, converts the profiles for
 #    BOLT, relinks, and writes the bolted binary beside the relinked one (`-bolt`).
 #
 # Requires valgrind, npm with registry access, and llvm-bolt (BOLT 20; LLVM_BOLT names it
@@ -50,7 +50,7 @@ jobs="$(nproc)"
 corpus="$target_dir/layout-corpus"
 startup="$target_dir/layout-startup"
 run="$target_dir/layout-run"
-order="$root_dir/crates/quench/link/x86_64-linux-static.order"
+order="$root_dir/crates/quench/link/x86_64-linux.order"
 binary="$target_dir/$host/$profile/quench"
 tools_dir="$target_dir/$profile"
 
