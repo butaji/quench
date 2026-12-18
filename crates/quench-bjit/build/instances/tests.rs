@@ -208,7 +208,10 @@ fn mixed_units_keep_dense_steps_together_with_numeric_context() {
 #[test]
 fn alias_names_share_the_checked_body_and_keep_their_counts() {
     let mut aliases = Aliases::default();
-    aliases.0.insert("b".into(), vec!["c".into(), "a".into()]);
+    aliases.insert("b".into(), "c".into());
+    let one = aliases.digest();
+    aliases.insert("b".into(), "a".into());
+    assert_ne!(aliases.digest(), one);
     let body = TableRow { code: vec![0x50], hot_len: 1, relocs: Vec::new() };
     let mut counts = Counts::default();
     body.count(&mut counts, 1);

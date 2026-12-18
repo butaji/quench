@@ -190,3 +190,43 @@ fn fingerprints_follow_swapped_jobs_and_a_shorter_recent_plan() {
     assert_eq!(jobs[0].history.lookup(&a), Some(first.as_str()));
     assert_eq!(jobs[1].history.lookup(&b), Some(second.as_str()));
 }
+
+#[test]
+fn checked_generation_requires_current_objects_and_exact_installed_bytes() {
+    let dir = env::temp_dir().join(format!("quench-generation-{}", std::process::id()));
+    fs::create_dir_all(dir.join("objects")).unwrap();
+    let table = dir.join("rustc_stencils.rs");
+    columns::write_empty_table(&dir, &table);
+    let plan = ShardPlan { body: fixed_source(), needs: Needs::FIXED };
+    let base = deps::Inputs::standalone(Vec::new());
+    let job = shard_job(&dir, FIXED_ROWS_SHARD, &plan, ELF, None, &base);
+    let key = "a".repeat(32);
+    let current = format!("{} {key}", job.fingerprint);
+    let stamp = job.stem.with_extension("key");
+    fs::write(&stamp, &current).unwrap();
+    let object = object(&dir, &key);
+    fs::write(&object, b"body").unwrap();
+    let aliases = Aliases::default();
+    let generation = generation::Generation::new(&dir, &table, &aliases);
+    let mut libraries = [Library::new("BASELINE", vec![job])];
+    assert!(!generation.unchanged(&libraries));
+    generation.record(&mut libraries);
+    assert!(generation.unchanged(&libraries));
+    let (parts, sizes) = columns::paths(&dir, "BASELINE");
+    for path in parts.map(|(_, path)| path).into_iter().chain([sizes, table.clone(), object]) {
+        let bytes = fs::read(&path).unwrap();
+        fs::write(&path, b"edit").unwrap();
+        assert!(!generation.unchanged(&libraries));
+        fs::write(path, bytes).unwrap();
+    }
+    assert!(generation.unchanged(&libraries));
+    let displaced = "b".repeat(32);
+    libraries[0].jobs[0].history = cache::History::read(&format!("{key} {displaced}"));
+    assert!(!generation.unchanged(&libraries));
+    libraries[0].jobs[0].history = cache::History::read(&format!("{key} {displaced}\n{current}"));
+    let mut keep = Retained::new();
+    assert!(generation.reuse(&mut libraries, &mut keep));
+    assert_eq!(keep, Retained::from([key, displaced]));
+    assert!(fs::read_to_string(stamp).unwrap().starts_with(&current));
+    fs::remove_dir_all(dir).unwrap();
+}
