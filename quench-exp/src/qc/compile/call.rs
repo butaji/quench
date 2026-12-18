@@ -1,6 +1,7 @@
 //! Calls and the forms that need their operands in consecutive registers above a base: calls
 //! (`Call`, `TailCall` in tail position) and `list` (`NewTable` + `SetList`).
 
+use super::values::{ALL_RESULTS, Out};
 use super::{Compiler, Dst, R, string_literal};
 use crate::op::Op;
 use crate::qc::builder::op_named;
@@ -34,29 +35,62 @@ impl Compiler<'_> {
     }
 
     pub(super) fn call(&mut self, head: &Tree, args: &[Tree], dst: Dst) -> R<()> {
-        let m = self.mark();
-        let base = self.base(dst)?;
-        self.expr(head, Dst::Reg(base))?;
-        let emit_op = matches!(head, Tree::Sym(s) if s == EMIT && !self.is_bound(s));
-        for (i, a) in args.iter().enumerate() {
-            let r = self.temp()?;
-            match string_literal(a).and_then(op_named).filter(|_| emit_op && i == 1) {
-                Some(op) => self.emit(Op::LoadI, r, op as u16, 0, 0),
-                None => self.expr(a, Dst::Reg(r))?,
-            }
-        }
-        self.finish_call(base, args.len() + 1, dst)?;
-        self.restore(m);
-        Ok(())
+        self.call_to(head, args, Out::Dst(dst), false).map(drop)
     }
 
-    /// The call of `base` with the `n` values above it (the callee's arguments), for `dst`.
-    fn finish_call(&mut self, base: u8, n: usize, dst: Dst) -> R<()> {
-        let b = u16::try_from(n).map_err(|_| "qc: too many arguments".to_string())?;
-        match dst {
-            Dst::Tail => self.emit(Op::TailCall, base, b, 0, 0),
-            Dst::Effect => self.emit(Op::Call, base, b, NO_RESULTS, 0),
-            Dst::Reg(_) => {
+    /// A call whose results go to `out`, passing all of the last argument's values when `open`
+    /// (`call*`); its base register.
+    pub(super) fn call_to(&mut self, head: &Tree, args: &[Tree], out: Out, open: bool) -> R<u8> {
+        let m = self.mark();
+        let base = self.out_base(out)?;
+        self.expr(head, Dst::Reg(base))?;
+        let emit_op = matches!(head, Tree::Sym(s) if s == EMIT && !self.is_bound(s));
+        let resolved = |i: usize, a: &Tree| string_literal(a).and_then(op_named).filter(|_| emit_op && i == 1);
+        let open = self.operands(args, open, |c, i, a, r| match resolved(i, a) {
+            Some(op) => {
+                c.emit(Op::LoadI, r, op as u16, 0, 0);
+                Ok(true)
+            }
+            None => Ok(false),
+        })?;
+        self.finish_call(base, args.len() + 1, open, out)?;
+        self.restore(m);
+        Ok(base)
+    }
+
+    /// The base of a value built above it for `out`: an open result list starts at the top.
+    fn out_base(&mut self, out: Out) -> R<u8> {
+        match out {
+            Out::Dst(dst) => self.base(dst),
+            Out::Results(_) => self.temp(),
+        }
+    }
+
+    /// Each of `items` into a fresh register, the last one with all its values when `open_last`
+    /// and it is multi-valued: whether it was. `special` may compile an item itself.
+    pub(super) fn operands(&mut self, items: &[Tree], open_last: bool, mut special: impl FnMut(&mut Self, usize, &Tree, u8) -> R<bool>) -> R<bool> {
+        for (i, a) in items.iter().enumerate() {
+            if open_last && i + 1 == items.len() && self.multi(a) {
+                self.results(a, ALL_RESULTS)?;
+                return Ok(true);
+            }
+            let r = self.temp()?;
+            if !special(self, i, a, r)? {
+                self.expr(a, Dst::Reg(r))?;
+            }
+        }
+        Ok(false)
+    }
+
+    /// The call of `base` with the `n` values above it (the callee's arguments; up to the top
+    /// when `open`), for `out`.
+    fn finish_call(&mut self, base: u8, n: usize, open: bool, out: Out) -> R<()> {
+        let b = if open { ALL_RESULTS } else { u16::try_from(n).map_err(|_| "qc: too many arguments".to_string())? };
+        match out {
+            Out::Results(c) => self.emit(Op::Call, base, b, c, 0),
+            Out::Dst(Dst::Tail) => self.emit(Op::TailCall, base, b, 0, 0),
+            Out::Dst(Dst::Effect) => self.emit(Op::Call, base, b, NO_RESULTS, 0),
+            Out::Dst(dst) => {
                 self.emit(Op::Call, base, b, ONE_RESULT, 0);
                 self.deliver(base, dst);
             }
@@ -64,38 +98,39 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    /// `(send obj "name" args...)`: `SelfOp` puts the method at the base and the object above
-    /// it, the arguments follow.
     pub(super) fn send(&mut self, obj: &Tree, name: &Tree, args: &[Tree], dst: Dst) -> R<()> {
+        self.send_to(obj, name, args, Out::Dst(dst), false).map(drop)
+    }
+
+    /// `(send obj "name" args...)`: `SelfOp` puts the method at the base and the object above
+    /// it, the arguments follow; the results go to `out`.
+    pub(super) fn send_to(&mut self, obj: &Tree, name: &Tree, args: &[Tree], out: Out, open: bool) -> R<u8> {
         let name = string_literal(name).ok_or("qc: (send obj \"name\" args...) needs a constant name")?;
         let m = self.mark();
-        let base = self.base(dst)?;
+        let base = self.out_base(out)?;
         let o = self.operand(obj)?;
         let k = self.string_const(name)?;
         let site = self.b().site()?;
         self.emit(Op::SelfOp, base, o as u16, k, site);
         self.restore(base + 1);
         self.temp()?;
-        for a in args {
-            let r = self.temp()?;
-            self.expr(a, Dst::Reg(r))?;
-        }
-        self.finish_call(base, args.len() + 2, dst)?;
+        let open = self.operands(args, open, |_, _, _, _| Ok(false))?;
+        self.finish_call(base, args.len() + 2, open, out)?;
         self.restore(m);
-        Ok(())
+        Ok(base)
     }
 
-    /// `(list a b ...)`: a 1-based array table.
-    pub(super) fn list(&mut self, items: &[Tree], dst: Dst) -> R<()> {
+    /// `(list a b ...)`: a 1-based array table; `(list* ...)` (`open`) takes all of the last
+    /// item's values.
+    pub(super) fn list(&mut self, items: &[Tree], open: bool, dst: Dst) -> R<()> {
         let m = self.mark();
         let base = self.base(dst)?;
         self.emit(Op::NewTable, base, items.len().min(u16::MAX as usize) as u16, 0, 0);
+        let chunks = items.len().div_ceil(ITEMS_PER_FLUSH);
         for (n, chunk) in items.chunks(ITEMS_PER_FLUSH).enumerate() {
-            for item in chunk {
-                let r = self.temp()?;
-                self.expr(item, Dst::Reg(r))?;
-            }
-            self.emit(Op::SetList, base, chunk.len() as u16, (n * ITEMS_PER_FLUSH) as u16, 0);
+            let all = self.operands(chunk, open && n + 1 == chunks, |_, _, _, _| Ok(false))?;
+            let count = if all { ALL_RESULTS } else { chunk.len() as u16 };
+            self.emit(Op::SetList, base, count, (n * ITEMS_PER_FLUSH) as u16, 0);
             self.restore(base + 1);
         }
         self.deliver(base, dst);
