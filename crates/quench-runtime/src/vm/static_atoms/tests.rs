@@ -42,3 +42,13 @@ fn absent_names_have_no_static_atom() {
     assert_eq!(find_str("/tmp/not-a-static-name"), None);
     assert_eq!(find_str("prototypes"), None);
 }
+
+#[test]
+fn accessor_names_are_static_only_when_spelled_and_never_out_of_range() {
+    let size = find_str("size").unwrap();
+    assert_eq!(getter_of(size), find_str("get size"));
+    assert_eq!(setter_of(size), None);
+    // A runtime atom (id past the static list) has no prefixed static form.
+    assert_eq!(getter_of(Atom::from_raw(COUNT as u32)), None);
+    assert_eq!(setter_of(Atom::from_raw(COUNT as u32)), None);
+}

@@ -275,18 +275,21 @@ const fn prefixed_table(prefix: &str) -> [u32; COUNT] {
     table
 }
 
-/// The static atom of the accessor function name `get NAME` for the static atom `name`.
+/// The static atom of the accessor function name `get NAME` for the static atom `name`, when the
+/// static list spells it. `Vm::getter_name_atom` interns the name when it does not.
 pub(crate) fn getter_of(name: Atom) -> Option<Atom> {
     accessor_of(&GETTERS, name)
 }
 
-/// The static atom of the accessor function name `set NAME` for the static atom `name`.
+/// The static atom of the accessor function name `set NAME` for the static atom `name`, when the
+/// static list spells it. `Vm::setter_name_atom` interns the name when it does not.
 pub(crate) fn setter_of(name: Atom) -> Option<Atom> {
     accessor_of(&SETTERS, name)
 }
 
 fn accessor_of(table: &[u32; COUNT], name: Atom) -> Option<Atom> {
-    match table[name.index()] {
+    // A runtime atom has no row in the table: only static names carry prefixed forms.
+    match table.get(name.index()).copied()? {
         0 => None,
         id => Some(Atom::from_raw(id - 1)),
     }

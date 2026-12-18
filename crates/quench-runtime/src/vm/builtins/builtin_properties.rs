@@ -5,6 +5,30 @@ use crate::vm::static_atoms;
 use crate::vm::static_atoms::PropertyName;
 
 impl Vm {
+    /// The atom of the accessor function name `get NAME` for the accessor key `name`. The static
+    /// list answers the common names without hashing; any other name is spelled and interned, so
+    /// no accessor declaration can lack its function name.
+    pub(in crate::vm) fn getter_name_atom(&mut self, name: Atom) -> Atom {
+        match static_atoms::getter_of(name) {
+            Some(atom) => atom,
+            None => self.prefixed_name_atom("get ", name),
+        }
+    }
+
+    /// The atom of the accessor function name `set NAME` for the accessor key `name`; see
+    /// `getter_name_atom`.
+    pub(in crate::vm) fn setter_name_atom(&mut self, name: Atom) -> Atom {
+        match static_atoms::setter_of(name) {
+            Some(atom) => atom,
+            None => self.prefixed_name_atom("set ", name),
+        }
+    }
+
+    fn prefixed_name_atom(&mut self, prefix: &str, name: Atom) -> Atom {
+        let text = format!("{prefix}{}", self.atom_name(name));
+        self.intern_atom(&text)
+    }
+
     pub fn set_named<'n>(
         &mut self,
         _p: &ResidualProgram,
@@ -58,7 +82,7 @@ impl Vm {
         native: Native,
         binding: Option<(Value, Value)>,
     ) -> Result<(), JsError> {
-        let getter_name = static_atoms::getter_of(name).expect("a static accessor has a get-name");
+        let getter_name = self.getter_name_atom(name);
         let getter = self.prepare_native_method(getter_name, native, binding)?;
         let key = PropertyKey::string(name);
         self.create_shape_accessor_property(

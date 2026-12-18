@@ -57,11 +57,11 @@ impl Vm {
         accessors: &[(Atom, Native, Option<Native>)],
     ) -> Result<(), JsError> {
         for &(name, getter, setter) in accessors {
-            let getter_name = crate::vm::static_atoms::getter_of(name).expect("a static accessor has a get-name");
+            let getter_name = self.getter_name_atom(name);
             let getter = self.named_native_in(getter, Value::NULL, None, getter_name)?;
             let setter = setter.map(|setter| self.native_value(setter));
             if let Some(setter) = setter {
-                let setter_name = crate::vm::static_atoms::setter_of(name).expect("a static accessor has a set-name");
+                let setter_name = self.setter_name_atom(name);
                 self.set_builtin_function_name(setter, setter_name)?;
             }
             let atom = name;
