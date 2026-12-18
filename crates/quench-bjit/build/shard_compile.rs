@@ -18,11 +18,15 @@ impl<'a> Library<'a> {
     }
 
     /// Only resolve ahead of layout if every unknown input fits in a
-    /// single worker wave. Larger edits keep discovery and LLVM overlapped.
-    pub(super) fn prepare(&self) {
+    /// single worker wave. Larger edits keep discovery and LLVM overlapped;
+    /// reuse cannot be proved while any selected object key is unknown.
+    pub(super) fn prepare_for_reuse(&self) -> bool {
         let missing = self.jobs.iter().filter(|job| !job.known()).count();
-        if missing == 0 || missing > shards::workers(self.jobs.len(), worker_count()) {
-            return;
+        if missing == 0 {
+            return true;
+        }
+        if missing > shards::workers(self.jobs.len(), worker_count()) {
+            return false;
         }
         thread::scope(|scope| {
             for (index, job) in self.jobs.iter().enumerate() {
@@ -33,6 +37,7 @@ impl<'a> Library<'a> {
                 }
             }
         });
+        true
     }
 
     pub(super) fn reuse(&mut self, keep: &mut Retained) {

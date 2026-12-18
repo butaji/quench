@@ -206,6 +206,7 @@ fn auxiliary_word<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Word {
 }
 
 /// A direct receiver enters the same shape and layout guard as a composed property read.
+#[cfg(any(stencil_build, test))]
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn own_field<S: ArenaStage>(
     stage: &mut S,

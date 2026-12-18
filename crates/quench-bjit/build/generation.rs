@@ -54,8 +54,8 @@ impl<'a> Generation<'a> {
         if !self.stamp.is_file() {
             return false;
         }
-        for library in &mut *libraries {
-            library.prepare();
+        if !libraries.iter().all(Library::prepare_for_reuse) {
+            return false;
         }
         if !self.unchanged(libraries) {
             return false;

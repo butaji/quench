@@ -27,6 +27,13 @@ For each granularity, touched counts the interval's own references. Live
 also includes units held across gaps until their last use. First and last
 count newly needed and retiring units. These model a policy that never
 refaults a traced image unit. They exclude external libraries and the heap.
+--startup-windows reports modeled image pages covered by aligned virtual
+64KiB windows using Linux v6.18 do_fault_around: x86-64 aligns the start
+page, clamps it to the contiguous mapping start, then adds the window width.
+The end is limited by the mapping and 512-page page-table boundaries. It
+assumes every neighbor is eligible. This models potential fault-around, not
+measured RSS or actual faults. Adjacent mappings with identical permissions
+cannot reveal VMA boundaries.
 --shared-pages PROGRAM LABEL ARGS... ::: LABEL ARGS... runs each case
 natively and under Lackey, on one fixed-address image. Each CSV group
 counts pages touched by exactly that set of cases. Union and common bytes
@@ -302,6 +309,26 @@ def footprint_groups(traces):
     return counts
 
 
+def window_groups(image, traces):
+    """Model potential fault-around windows over contiguous same-mode image pages."""
+    window_pages = max(1, 65536 // PAGE)
+    pte_pages = 512
+    expanded = {label: {} for label in traces}
+    for (mode, page), masks in page_masks(traces):
+        aligned = page - page % window_pages
+        start = page
+        while start > aligned and start - 1 in image[mode]:
+            start -= 1
+        end = min(start + window_pages, ((start // pte_pages) + 1) * pte_pages)
+        for neighbor in range(start, end):
+            if neighbor not in image[mode]:
+                break
+            for label in masks:
+                expanded[label][mode, neighbor] = 1
+    return collections.Counter((mode, PAGE, "+".join(masks))
+                               for (mode, _), masks in page_masks(expanded))
+
+
 def image_coverage(image):
     return {page: 0 for pages in image.values() for page in pages}
 
@@ -403,7 +430,8 @@ def startup_trace(launcher, peak, binary, argv, report):
     labels = [label for label, _, _ in trace.boundaries]
     writer.writerow(["sha256", "phase", "mapping", "unit_bytes", "first_bytes",
                      "touched_bytes", "live_bytes", "last_bytes"])
-    for row in phase_lifetimes(labels, footprint_groups(traces)):
+    groups = window_groups(image, traces) if report == "--startup-windows" else footprint_groups(traces)
+    for row in phase_lifetimes(labels, groups):
         writer.writerow([original, *row])
 
 
@@ -415,7 +443,7 @@ def main(argv):
     detail = argv[:1] == ["--first-touch"]
     accesses = detail or argv[:1] == ["--accesses"]
     report = argv[0] if argv else None
-    startup = report in {"--startup", "--startup-footprint", "--startup-lifetimes"}
+    startup = report in {"--startup", "--startup-footprint", "--startup-lifetimes", "--startup-windows"}
     if shared or sweep or accesses or startup:
         argv = argv[1:]
     if not argv or not (binary := shutil.which(argv[0])):
