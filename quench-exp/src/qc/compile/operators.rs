@@ -1,5 +1,5 @@
 //! Operators compiled inline, each to a single op (or a fused compare-and-jump): arithmetic,
-//! comparisons, `not`, `len`, `get`, `put!`, `..` and `table`.
+//! comparisons, `not`, `len`, `get`, `put!`, `..`, `table` and the list constructors.
 
 use super::branch::{immediate, is_comparison};
 use super::{Compiler, Dst, R, string_literal};
@@ -35,6 +35,11 @@ pub(super) fn is_single_op(s: &str) -> bool {
     lookup(BINARY, s).or(lookup(UNARY, s)).is_some() || is_comparison(s) || READ_THEN_WRITE.contains(&s)
 }
 
+/// Whether `(s ...)` is an operator form rather than a call.
+pub(super) fn is_operator(s: &str) -> bool {
+    is_single_op(s) || ["put!", "list", "list*"].contains(&s)
+}
+
 impl Compiler<'_> {
     pub(super) fn operator(&mut self, s: &str, args: &[Tree], dst: Dst) -> Option<R<()>> {
         Some(match (s, args) {
@@ -51,7 +56,8 @@ impl Compiler<'_> {
             ("put!", [t, k, v]) => self.put(t, k, v).map(|_| self.nil(dst)),
             ("..", [_, _, ..]) => self.value(dst, |c, r| c.concat(args, r)),
             ("table", []) => self.value(dst, |c, r| { c.emit(Op::NewTable, r, 0, 0, 0); Ok(()) }),
-            ("list", _) => self.list(args, dst),
+            ("list", _) => self.list(args, false, dst),
+            ("list*", _) => self.list(args, true, dst),
             _ => return None,
         })
     }

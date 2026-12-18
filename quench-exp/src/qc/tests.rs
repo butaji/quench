@@ -104,3 +104,13 @@ fn loop_and_call_forms_run_alike_natively_and_as_bytecode() {
     let native = crate::qc::native::forms::install(&mut vm).unwrap();
     assert_eq!(listed(&mut vm, native), WANT, "native");
 }
+
+#[test]
+fn varargs_multiple_values_and_goto_run_as_bytecode() {
+    const WANT: [&str; 10] = ["4", "3", "7", "78", "true", "true", "12", "3", "9", "2"];
+    let mut vm = vm();
+    let boot = compile_chunk(&mut vm, &read_all(include_bytes!("values.qc")).unwrap(), "values").unwrap();
+    let v = run(&mut vm, boot).unwrap()[0];
+    vm.registry.push(v);
+    assert_eq!(listed(&mut vm, v), WANT);
+}
