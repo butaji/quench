@@ -54,3 +54,20 @@ pub enum HostIntrinsic {
     /// present metatable, or an argument of another type, is left to the host function.
     SetMetaDescriptor,
 }
+
+impl HostIntrinsic {
+    /// Whether `Vm::host_intrinsic_value` handles the common fast path of this intrinsic.
+    #[inline]
+    pub const fn has_vm_fast_path(self) -> bool {
+        !matches!(
+            self,
+            Self::PackTrailingReturns
+                | Self::StringFind
+                | Self::StringMatch
+                | Self::StringGmatch
+                | Self::StringGsub
+                | Self::StringFormat
+        )
+    }
+}
+
