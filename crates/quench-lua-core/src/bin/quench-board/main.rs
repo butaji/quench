@@ -7,6 +7,11 @@
 //! * memory: peak RSS of the measured run; time: wall time of the measured run (`--args`, else
 //!   `1 20 1`, or a size the benchmark verifies: `VERIFIED_ARGS`).
 //!
+//! `quench-board --limits [--json FILE] [--runs N] [--floor BIN] [--label NAME]` instead measures the
+//! physical limits of startup and RSS per program (an empty file and `print(1)`) against the floor
+//! binary and the best peer: callgrind instructions, page faults, RSS at exit, wall time and
+//! syscalls. See `limits.rs`.
+//!
 //! Bars against the best peer: startup <= 0.75x, memory <= 0.75x, speed >= 2.0x. A run counts
 //! when it exits 0 and prints the AWFY success line (`... ok N`).
 //! Quench is the `quench-lua-core` next to this binary, run on words; the environment passes
@@ -17,6 +22,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+mod limits;
+mod limits_report;
 mod measure;
 use measure::{Run, run};
 
@@ -31,6 +38,7 @@ const STARTUP_ARGS: &str = "1 1 1";
 const STARTUP_VERIFIED: &[(&str, &str)] = &[("cd", "1 2 1")];
 const DEFAULT_TIMEOUT_SECS: u64 = 120;
 const EXIT_FAILURE: i32 = 1;
+const LIMITS_FLAG: &str = "--limits";
 
 struct Options {
     args: Option<String>,
@@ -147,6 +155,13 @@ const MS: f64 = 1000.0;
 const KB: f64 = 1024.0;
 
 fn main() {
+    if std::env::args().any(|a| a == LIMITS_FLAG) {
+        if let Err(e) = limits::execute(std::env::args().skip(1).filter(|a| a != LIMITS_FLAG)) {
+            eprintln!("quench-board --limits: {e}");
+            std::process::exit(EXIT_FAILURE);
+        }
+        return;
+    }
     let o = options();
     let engines = engines();
     println!("args {}; bars: startup <= {STARTUP_BAR}x, RSS <= {MEMORY_BAR}x, speed >= {SPEED_BAR}x of the best of lua5.4 / luajit -joff", o.args.as_deref().unwrap_or("per benchmark (default 1 20 1)"));
