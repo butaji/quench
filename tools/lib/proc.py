@@ -31,7 +31,11 @@ struct pending_syscall { const struct syscall_desc *call; long advice; unsigned 
 };
 static const struct syscall_desc rss_calls[] = {
     {SYS_madvise, "madvise", 1, 2}, {SYS_munmap, "munmap", 1, -1},
-    {SYS_mremap, "mremap", 2, -1}, {SYS_brk, "brk", -1, -1}
+    {SYS_mremap, "mremap", 2, -1}, {SYS_brk, "brk", -1, -1},
+#ifdef RSS_TRACE_OUTPUT_BOUNDARIES
+    {SYS_write, "write", 2, -1}, {SYS_writev, "writev", 2, -1},
+    {SYS_exit_group, "exit_group", -1, -1}
+#endif
 };
 static struct rss_sample rss_sample(pid_t pid) {
     struct rss_sample s = {-1, -1, -1, -1, -1};
