@@ -2,11 +2,16 @@
 //! same family gates as rustc, including both sets for a fused shard.
 #![cfg(stencil_build)]
 
-#[cfg(stencil_family = "element")]
-#[path = "stencil_rows/elements.rs"]
-mod elements;
-#[cfg(stencil_family = "element")]
-pub(crate) use elements::*;
+#[cfg(stencil_family = "element_read")]
+#[path = "stencil_rows/element_read.rs"]
+mod element_read;
+#[cfg(stencil_family = "element_read")]
+pub(crate) use element_read::step_element_read_of;
+#[cfg(stencil_family = "element_store")]
+#[path = "stencil_rows/element_write.rs"]
+mod element_write;
+#[cfg(stencil_family = "element_store")]
+pub(crate) use element_write::step_element_write_of;
 #[cfg(stencil_family = "heap")]
 #[path = "stencil_rows/environment.rs"]
 mod environment;

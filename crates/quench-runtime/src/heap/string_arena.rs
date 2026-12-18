@@ -20,12 +20,6 @@ unsafe impl Relocatable for StringText {}
 /// Minimum ASCII arena leaf size eligible for shared `Rc<str>` handles across ropes and eval sources.
 pub(crate) const ROPE_SHARED_LEAF_MIN_BYTES: usize = 4096;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-struct RunSpan {
-    run: u32,
-    len: u32,
-}
-
 /// The side arenas that hold flat string text, one per unit width.
 #[derive(Default)]
 pub(crate) struct StringArenas {
@@ -33,8 +27,6 @@ pub(crate) struct StringArenas {
     pub(crate) latin1: SideArena<u8>,
     /// Units past U+00FF, two bytes each.
     pub(crate) wide: SideArena<u16>,
-    /// Weak shared ASCII `Rc<str>` handles keyed by arena run span so large leaves copy at most once.
-    shared_ascii: std::cell::RefCell<rustc_hash::FxHashMap<RunSpan, std::rc::Weak<str>>>,
 }
 
 
@@ -92,6 +84,14 @@ impl StringArenas {
         String::from_utf8_lossy(&self.text(t).to_utf8()).into_owned()
     }
 
+    /// The bytes of a flat ASCII text (`KIND_ASCII`), borrowed from its arena: the run an equality reads in
+    /// the row, with no dispatch on the kind its caller already read.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(crate) fn ascii_run(&self, t: StringText) -> &[u8] {
+        debug_assert_eq!(t.kind, KIND_ASCII);
+        narrow_run(&self.latin1, t)
+    }
+
     /// The units of a flat text, borrowed from its arena. A rope has none of its own: flatten it
     /// (`flatten`) before reading it. Reading a rope is a caller error (debug-asserted); in
     /// release it answers no units.
@@ -107,32 +107,16 @@ impl StringArenas {
         }
     }
 
-    /// Returns one shared `Rc<str>` handle per live `KIND_ASCII` arena run (`>= ROPE_SHARED_LEAF_MIN_BYTES`),
-    /// copying bytes out of `latin1` at most once while any `RopeText` / `JsString` holds a reference.
-    pub(crate) fn shared_ascii_leaf(&self, text: StringText) -> std::rc::Rc<str> {
+    /// A shared `Rc<str>` copy of a large `KIND_ASCII` run (`>= ROPE_SHARED_LEAF_MIN_BYTES`), which
+    /// ropes and eval sources hold by reference. Each call copies, and the copy lives only as long
+    /// as its holders: no cache keeps a block alive beside the run.
+    pub(crate) fn ascii_leaf(&self, text: StringText) -> std::rc::Rc<str> {
         debug_assert!(
             text.kind == KIND_ASCII && (text.len as usize) >= ROPE_SHARED_LEAF_MIN_BYTES
         );
-        let key = RunSpan {
-            run: text.run,
-            len: text.len,
-        };
-        if let Some(existing) = self
-            .shared_ascii
-            .borrow()
-            .get(&key)
-            .and_then(std::rc::Weak::upgrade)
-        {
-            return existing;
-        }
         let bytes = narrow_run(&self.latin1, text);
         // SAFETY: `KIND_ASCII` runs store valid ASCII bytes, which are valid UTF-8.
-        let shared: std::rc::Rc<str> =
-            std::rc::Rc::from(unsafe { std::str::from_utf8_unchecked(bytes) });
-        self.shared_ascii
-            .borrow_mut()
-            .insert(key, std::rc::Rc::downgrade(&shared));
-        shared
+        std::rc::Rc::from(unsafe { std::str::from_utf8_unchecked(bytes) })
     }
 
     /// Returns the run of a flat text to its arena for reuse. A rope names no run of its own,
@@ -140,12 +124,6 @@ impl StringArenas {
     pub(crate) fn release(&self, t: StringText) {
         match t.kind {
             KIND_ASCII | KIND_LATIN1 => {
-                if t.kind == KIND_ASCII && (t.len as usize) >= ROPE_SHARED_LEAF_MIN_BYTES {
-                    self.shared_ascii.borrow_mut().remove(&RunSpan {
-                        run: t.run,
-                        len: t.len,
-                    });
-                }
                 if let Some(id) = ArenaId::from_raw(t.run) {
                     self.latin1.release(id, t.len);
                 }
@@ -190,6 +168,7 @@ impl StringArenas {
 }
 
 /// The bytes of a flat run of `t` in `arena`; empty for an empty run.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn narrow_run(arena: &SideArena<u8>, t: StringText) -> &[u8] {
     match ArenaId::from_raw(t.run) {
         Some(id) => arena.run(id, t.len),

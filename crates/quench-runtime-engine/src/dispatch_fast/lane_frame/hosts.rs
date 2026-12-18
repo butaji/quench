@@ -86,6 +86,14 @@ impl Decisions {
         unsafe { vm(self.0) }.relation_without_guest(operator, left, right)
     }
 
+    /// The equality `operator` of two strings their records' heads decide (`Vm::string_equality_by_heads`),
+    /// in the row: a character or a key against another leaves no row. `None` for any other pair.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(super) fn strings(self, operator: u32, left: Value, right: Value) -> Option<bool> {
+        // SAFETY: as `decide`.
+        unsafe { vm(self.0) }.string_equality_by_heads(operator, left, right)
+    }
+
     /// The encoded `prototype` link of a constructor the VM proved Stable (`Vm::instanceof_fact`).
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn prototype(self, constructor: Value) -> Option<u32> {

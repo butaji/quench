@@ -5,7 +5,7 @@ pub(crate) mod node_host;
 pub mod pollers;
 pub mod process_start;
 pub(crate) mod real_path;
-pub mod resident_pages;
+pub use quench_runtime::host::resident_pages;
 pub mod shared_vm;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub mod start_text;

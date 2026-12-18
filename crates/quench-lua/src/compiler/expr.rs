@@ -293,6 +293,17 @@ impl Compiler {
     }
 
     fn compile_short_circuit(&mut self, on_true: bool, left: &Expr, right: &Expr, dst: Register) {
+        if Self::boolean_test(left) {
+            return self.boolean_left_value(
+                left,
+                on_true,
+                |compiler, value| {
+                    let constant = compiler.prog.const_bool(value);
+                    compiler.fn_mut().code.emit_load_const(dst, constant);
+                },
+                |compiler| compiler.compile_expr_single(right, dst),
+            );
+        }
         let exits = conditions::Selected::new(self, dst).condition_exits(left, on_true);
         self.compile_expr_single(right, dst);
         self.patch_exits(&exits);

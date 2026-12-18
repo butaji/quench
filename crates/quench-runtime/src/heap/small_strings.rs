@@ -289,15 +289,28 @@ impl Heap {
 
     pub(crate) fn strings_equal(&self, left: Value, right: Value) -> Option<bool> {
         let (a, b) = (left.direct_string_index()?, right.direct_string_index()?);
-        if a == b {
-            return Some(true);
-        }
-        if let Some(equal) = self.record_heads_equal(a, b) {
+        if let Some(equal) = self.ids_equal(a, b) {
             return Some(equal);
         }
         // SAFETY: as `compare_strings`.
         let (a, b) = unsafe { (self.flat_text_by_id(a), self.flat_text_by_id(b)) };
         Some(a.units() == b.units())
+    }
+
+    /// The equality of two strings where their ids or their records' heads decide it (`record_heads_equal`),
+    /// reading no text that would have to be written out; `None` for a pair that is not two strings or that
+    /// only the units decide.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub fn string_heads_equal(&self, left: Value, right: Value) -> Option<bool> {
+        self.ids_equal(left.direct_string_index()?, right.direct_string_index()?)
+    }
+
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    fn ids_equal(&self, a: u32, b: u32) -> Option<bool> {
+        if a == b {
+            return Some(true);
+        }
+        self.record_heads_equal(a, b)
     }
 
     /// The equality of two distinct string records their heads decide: unequal lengths (a rope's
@@ -320,10 +333,10 @@ impl Heap {
         if a.kind != KIND_ASCII || b.kind != KIND_ASCII {
             return None;
         }
-        match (self.string_arenas.text(a), self.string_arenas.text(b)) {
-            (Units::Ascii(left), Units::Ascii(right)) => Some(left == right),
-            _ => None,
-        }
+        Some(short_bytes_equal(
+            self.string_arenas.ascii_run(a),
+            self.string_arenas.ascii_run(b),
+        ))
     }
 
     pub(crate) fn string_order(&self, left: Value, right: Value) -> Option<std::cmp::Ordering> {
@@ -363,4 +376,22 @@ impl Heap {
             }),
         )
     }
+}
+
+/// Two byte runs of one length, equal: a short run unit by unit in line (most compared strings are a
+/// character or a key), a longer one by the library's compare.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn short_bytes_equal(left: &[u8], right: &[u8]) -> bool {
+    const SHORT: usize = 8;
+    if left.len() != right.len() {
+        return false;
+    }
+    if left.len() > SHORT {
+        return left == right;
+    }
+    let mut differ = 0u8;
+    for (x, y) in left.iter().zip(right) {
+        differ |= x ^ y;
+    }
+    differ == 0
 }

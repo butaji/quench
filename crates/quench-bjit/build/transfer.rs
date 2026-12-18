@@ -25,8 +25,8 @@ const IMM64_BYTES: usize = 8;
 
 /// One decode per row for all transfer and value checks. Fixed-width AArch64
 /// instructions can be addressed directly in the original byte slice.
-pub(super) enum Instructions<'a> {
-    X86(crate::layout::Decoded<'a>),
+pub(super) enum Instructions<'a, X = crate::layout::Decoded<'a>> {
+    X86(X),
     Arm(&'a [u8]),
 }
 
@@ -37,18 +37,42 @@ impl<'a> Instructions<'a> {
             Arch::Aarch64 => Self::Arm(code),
         }
     }
+
+    pub(super) fn fields(&self) -> Fields<'_> {
+        match self {
+            Self::X86(row) => Instructions::X86(Cursor { code: row.instructions(), next: 0 }),
+            Self::Arm(code) => Instructions::Arm(code),
+        }
+    }
 }
 
-/// Instructions are contiguous and ordered by their exclusive end address.
-/// The field must fit within the instruction ending at `at + width`.
-fn ends_at(instructions: &[Instruction], at: usize, width: usize) -> Option<&Instruction> {
-    let field = instructions.first()?.ip().checked_add(at as u64)?;
-    let end = field.checked_add(width as u64)?;
-    let index = instructions
-        .binary_search_by_key(&end, Instruction::next_ip)
-        .ok()?;
-    let instr = &instructions[index];
-    (instr.ip() <= field).then_some(instr)
+/// Relocations usually arrive in order. Keep the last candidate so equal
+/// offsets still check their own widths. Search only the prefix for a rewind.
+pub(super) struct Cursor<'a> {
+    code: &'a [Instruction],
+    next: usize,
+}
+
+type Fields<'a> = Instructions<'a, Cursor<'a>>;
+
+impl<'a> Cursor<'a> {
+    fn ends_at(&mut self, at: usize, width: usize) -> Option<&'a Instruction> {
+        let field = self.code.first()?.ip().checked_add(at as u64)?;
+        let end = field.checked_add(width as u64)?;
+        while self.next < self.code.len() && self.code[self.next].next_ip() < end {
+            self.next += 1;
+        }
+        let instr = match self.code.get(self.next) {
+            Some(instr) if instr.next_ip() == end => instr,
+            _ => {
+                let index = self.code[..self.next]
+                    .binary_search_by_key(&end, Instruction::next_ip)
+                    .ok()?;
+                &self.code[index]
+            }
+        };
+        (instr.ip() <= field).then_some(instr)
+    }
 }
 
 /// `blr xN`.
@@ -75,7 +99,7 @@ fn word_at(code: &[u8], at: usize) -> u32 {
 
 /// A row transfers only through `jmp`/`jcc` (x86-64), `b`/`b.cond`/`cbz`/`tbz` (AArch64) holes.
 pub(super) fn check_transfer(
-    decoded: &Instructions,
+    decoded: &mut Fields<'_>,
     source: &crate::bytes::ObjectRow,
     at: usize,
     class: u8,
@@ -84,7 +108,7 @@ pub(super) fn check_transfer(
     let mut flow = None;
     let ok = match decoded {
         Instructions::X86(decoded) => {
-            ends_at(decoded.instructions(), at, REL32_BYTES).is_some_and(|instr| {
+            decoded.ends_at(at, REL32_BYTES).is_some_and(|instr| {
                 let end = at + REL32_BYTES;
                 flow = Some(crate::layout::hole_flow(&source.code[end - instr.len()..end]));
                 instr.is_jmp_short_or_near()
@@ -152,10 +176,10 @@ pub(super) fn check_no_return(decoded: &Instructions, row: &str) {
 
 /// A 64-bit value hole sits on the instruction the patcher rewrites: a `movabs` immediate
 /// (x86-64) or a move-wide (`MOVW`, AArch64).
-pub(super) fn check_value_field(decoded: &Instructions, row: &str, at: usize, class: u8) {
+pub(super) fn check_value_field(decoded: &mut Fields<'_>, row: &str, at: usize, class: u8) {
     match decoded {
         Instructions::X86(decoded) if class == ABS64 => {
-            let movabs = ends_at(decoded.instructions(), at, IMM64_BYTES)
+            let movabs = decoded.ends_at(at, IMM64_BYTES)
                 .is_some_and(|instr| instr.code() == Code::Mov_r64_imm64);
             assert!(
                 movabs,
@@ -181,18 +205,41 @@ mod tests {
     fn fields_must_end_at_an_instruction_and_fit_inside_it() {
         let bytes = [0x90, 0xe9, 0, 0, 0, 0, 0x90];
         let mut buffer = Vec::new();
-        let Instructions::X86(decoded) = Instructions::read(Arch::X86_64, &bytes, &mut buffer)
-        else {
+        let row = Instructions::read(Arch::X86_64, &bytes, &mut buffer);
+        let Instructions::X86(mut decoded) = row.fields() else {
             unreachable!()
         };
         assert!(
-            ends_at(decoded.instructions(), 2, REL32_BYTES)
+            decoded.ends_at(2, REL32_BYTES)
                 .unwrap()
                 .is_jmp_short_or_near()
         );
-        assert!(ends_at(decoded.instructions(), 1, REL32_BYTES).is_none());
-        assert!(ends_at(decoded.instructions(), 3, REL32_BYTES).is_none());
-        assert!(ends_at(decoded.instructions(), usize::MAX, REL32_BYTES).is_none());
+        assert!(decoded.ends_at(1, REL32_BYTES).is_none());
+        assert!(decoded.ends_at(3, REL32_BYTES).is_none());
+        assert!(decoded.ends_at(usize::MAX, REL32_BYTES).is_none());
+        assert!(decoded.ends_at(bytes.len(), REL32_BYTES).is_none());
+        assert!(decoded.ends_at(2, REL32_BYTES).is_some());
+    }
+
+    #[test]
+    fn field_cursor_matches_instruction_boundaries_in_both_directions() {
+        let bytes = [0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xe9, 0, 0, 0, 0];
+        let mut buffer = Vec::new();
+        let row = Instructions::read(Arch::X86_64, &bytes, &mut buffer);
+        let Instructions::X86(mut cursor) = row.fields() else {
+            unreachable!()
+        };
+        let base = cursor.code[0].ip();
+        let offsets = 0..=bytes.len();
+        for at in offsets.clone().chain(offsets.rev()) {
+            for width in [REL32_BYTES, IMM64_BYTES, REL32_BYTES] {
+                let field = base + at as u64;
+                let expected = cursor.code.iter().find(|instr| {
+                    instr.ip() <= field && instr.next_ip() == field + width as u64
+                });
+                assert_eq!(cursor.ends_at(at, width).map(Instruction::ip), expected.map(Instruction::ip));
+            }
+        }
     }
 
     #[test]
@@ -201,6 +248,6 @@ mod tests {
         let bytes = [0x90; IMM64_BYTES];
         let mut buffer = Vec::new();
         let decoded = Instructions::read(Arch::X86_64, &bytes, &mut buffer);
-        check_value_field(&decoded, "invalid", 0, ABS64);
+        check_value_field(&mut decoded.fields(), "invalid", 0, ABS64);
     }
 }

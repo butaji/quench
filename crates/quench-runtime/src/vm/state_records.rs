@@ -254,11 +254,13 @@ impl FieldSites {
 
     /// Empties the entry of `site` in every per-site table, to that table's empty entry.
     pub(super) fn reset_site(&mut self, site: usize) {
+        self.release_add_sets(site..site + 1);
         each_field_site_table!(self, |table, empty| table.set(site, empty));
     }
 
     /// Empties every per-site table.
     pub(super) fn reset_all(&mut self) {
+        self.release_add_sets(0..self.add_indices.len());
         each_field_site_table!(self, |table, _| table.reset());
     }
 
@@ -281,7 +283,20 @@ impl FieldSites {
     /// Empties the entries of `range` in every per-site table.
     pub(super) fn empty_range_all(&mut self, range: std::ops::Range<usize>) {
         let (start, end) = (range.start, range.end);
+        self.release_add_sets(start..end);
         each_field_site_table!(self, |table, _| table.empty_range(start..end));
+    }
+
+    /// Releases the add sets the sites of `range` name (`FieldFactTables::release_add_set`), before
+    /// their indices empty.
+    fn release_add_sets(&mut self, range: std::ops::Range<usize>) {
+        let mut tables = self.tables.borrow_mut();
+        for site in range.start..range.end.min(self.add_indices.len()) {
+            let set = self.add_indices.get(site);
+            if set != super::site_entries::NO_FIELD_ADD_SET {
+                tables.release_add_set(set);
+            }
+        }
     }
 }
 

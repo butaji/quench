@@ -9,12 +9,21 @@ impl Vm {
         relation.of_ordering(self.heap.string_order(left, right)?)
     }
 
-    /// Equality of two string operands, without guest conversion.
+    /// Any language's equality `op` of two strings, by their texts (`string_equality_negation`); `None`
+    /// for another operator or a pair that is not two strings.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn string_equality(&self, op: u32, left: Value, right: Value) -> Option<bool> {
-        let equal = self.heap.strings_equal(left, right)?;
-        let negated = op == BINARY_OP_VALUE_NOT_EQUAL || equality_operator(op).is_some_and(|(_, negated)| negated);
-        Some(equal != negated)
+        let negated = string_equality_negation(op)?;
+        Some(self.heap.strings_equal(left, right)? != negated)
+    }
+
+    /// `string_equality` where the two string records' heads decide it (`Heap::string_heads_equal`): the
+    /// row's own decision, which reads no text it would have to write out. `None` leaves the pair to the
+    /// relation's probes.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub fn string_equality_by_heads(&self, op: u32, left: Value, right: Value) -> Option<bool> {
+        let negated = string_equality_negation(op)?;
+        Some(self.heap.string_heads_equal(left, right)? != negated)
     }
 
     #[inline(never)]

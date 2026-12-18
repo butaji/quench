@@ -266,6 +266,8 @@ impl InheritedFieldCache {
 /// it weakly and its clear reaches the entries without the site table.
 pub(in crate::vm) struct FieldFactTables {
     pub(in crate::vm) add_sets: Vec<FieldAddCacheSet>,
+    /// The add sets no site names any more (`release_add_set`), which `new_add_set` hands out again.
+    free_add_sets: Vec<u32>,
     /// Keyed adds, direct-mapped by source shape and atom (`shape_key_index`).
     pub(in crate::vm) keyed_adds: lazy_table::LazyEntries<FieldAddCache, KEYED_ADD_ENTRIES>,
     /// Accessor reads, each site's chain linked newest first through `next` (`FieldSites::accessor_indices`).
@@ -278,16 +280,29 @@ impl FieldFactTables {
     pub(in crate::vm) fn new() -> Self {
         Self {
             add_sets: Vec::new(),
+            free_add_sets: Vec::new(),
             keyed_adds: Default::default(),
             accessors: Vec::new(),
             inherited: Vec::new(),
         }
     }
 
-    /// Appends an empty add set and returns its index.
+    /// An empty add set's index: a released one, else a new one.
     pub(in crate::vm) fn new_add_set(&mut self) -> usize {
+        if let Some(set) = self.free_add_sets.pop() {
+            return set as usize;
+        }
         self.add_sets.push(FieldAddCacheSet::EMPTY);
         self.add_sets.len() - 1
+    }
+
+    /// Empties the add set `set` a site stopped naming and keeps it for `new_add_set`: the site's
+    /// index is the set's one owner, so a set outlives no site.
+    pub(in crate::vm) fn release_add_set(&mut self, set: u32) {
+        if let Some(entry) = self.add_sets.get_mut(set as usize) {
+            *entry = FieldAddCacheSet::EMPTY;
+            self.free_add_sets.push(set);
+        }
     }
 
     /// Empties the entries resting on `key` at the `places` named for it (the dependent of `key` retired, and took

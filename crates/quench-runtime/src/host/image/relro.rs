@@ -37,28 +37,61 @@ const PAGEMAP_FILE: u64 = 1 << 61;
 fn file_page_runs(start: usize, end: usize) -> Vec<(usize, usize)> {
     use std::os::unix::fs::FileExt;
     let page = page_size();
-    let mut entries = vec![0; (end - start) / page * PAGEMAP_ENTRY_BYTES];
+    let mut storage = Box::<[u8]>::new_uninit_slice((end - start) / page * PAGEMAP_ENTRY_BYTES);
+    let mut entries = std::io::BorrowedBuf::from(&mut *storage);
     let offset = (start / page * PAGEMAP_ENTRY_BYTES) as u64;
-    let read =
-        std::fs::File::open(PAGEMAP_PATH).and_then(|map| map.read_exact_at(&mut entries, offset));
+    let read = std::fs::File::open(PAGEMAP_PATH)
+        .and_then(|map| map.read_buf_exact_at(entries.unfilled(), offset));
     if read.is_err() {
         return Vec::new();
     }
-    let mut runs: Vec<(usize, usize)> = Vec::new();
-    for (index, entry) in entries.as_chunks::<PAGEMAP_ENTRY_BYTES>().0.iter().enumerate() {
-        let entry = u64::from_le_bytes(*entry);
-        let private = entry & PAGEMAP_SWAPPED != 0
-            || entry & (PAGEMAP_PRESENT | PAGEMAP_FILE) == PAGEMAP_PRESENT;
-        if private {
-            continue;
+    clean_runs(entries.filled().as_chunks().0, start, page)
+}
+
+type PageEntry = [u8; PAGEMAP_ENTRY_BYTES];
+
+/// Only a private page can end a run. A present file page and an absent
+/// page both leave it open. Swapped pages always keep their contents.
+fn clean_runs(entries: &[PageEntry], start: usize, page: usize) -> Vec<(usize, usize)> {
+    let mut runs = Vec::new();
+    let mut first = 0;
+    let mut close = |index| {
+        if first < index {
+            runs.push((start + first * page, start + index * page));
         }
-        let address = start + index * page;
-        match runs.last_mut() {
-            Some(run) if run.1 == address => run.1 += page,
-            _ => runs.push((address, address + page)),
+        first = index + 1;
+    };
+    let (groups, tail) = entries.as_chunks::<GROUP>();
+    for (group, entries) in groups.iter().enumerate() {
+        // Reduce the flags in parallel. Only groups containing private pages
+        // need individual boundaries, and those reuse the same flags.
+        let flags = entries.map(private_bits);
+        if flags.iter().fold(0, |all, bits| all | bits) != 0 {
+            for (slot, bits) in flags.iter().enumerate() {
+                if *bits != 0 {
+                    close(group * GROUP + slot);
+                }
+            }
         }
     }
+    for (slot, entry) in tail.iter().enumerate() {
+        if private_bits(*entry) != 0 {
+            close(groups.len() * GROUP + slot);
+        }
+    }
+    close(entries.len());
     runs
+}
+
+/// Two cache lines of pagemap entries. LLVM can reduce them using packed
+/// integer operations even on the baseline x86-64 target.
+const GROUP: usize = 16;
+
+/// Align the file flag with the present flag before combining entries.
+fn private_bits(entry: PageEntry) -> u64 {
+    let word = u64::from_le_bytes(entry);
+    let file = (word & PAGEMAP_FILE) << (PAGEMAP_PRESENT.ilog2() - PAGEMAP_FILE.ilog2());
+    word & (PAGEMAP_SWAPPED | (PAGEMAP_PRESENT & !file))
 }
 
 /// The whole pages of the executable's RELRO range (`PT_GNU_RELRO`), whose partial first and
@@ -98,6 +131,50 @@ fn executable_relro() -> Option<(usize, usize)> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn clean_runs_match_page_classification_across_groups() {
+        const FLAGS: [u64; 8] = [
+            0,
+            PAGEMAP_FILE,
+            PAGEMAP_PRESENT,
+            PAGEMAP_PRESENT | PAGEMAP_FILE,
+            PAGEMAP_SWAPPED,
+            PAGEMAP_SWAPPED | PAGEMAP_FILE,
+            PAGEMAP_SWAPPED | PAGEMAP_PRESENT,
+            PAGEMAP_SWAPPED | PAGEMAP_PRESENT | PAGEMAP_FILE,
+        ];
+        for count in 0..=2 * GROUP + 1 {
+            for flag in FLAGS {
+                for position in 0..=count {
+                    let mut entries = vec![0u64.to_le_bytes(); count];
+                    for entry in entries.iter_mut().skip(position).take(2) {
+                        *entry = (flag | 17).to_le_bytes();
+                    }
+                    check_runs(&entries);
+                }
+            }
+            check_runs(&vec![PAGEMAP_PRESENT.to_le_bytes(); count]);
+        }
+    }
+
+    fn check_runs(entries: &[PageEntry]) {
+        let page = 4096;
+        let start = 3 * page;
+        let runs = clean_runs(entries, start, page);
+        assert!(runs.iter().all(|(a, b)| a < b && a % page == 0 && b % page == 0));
+        assert!(runs.windows(2).all(|pair| pair[0].1 < pair[1].0));
+        let actual = runs.into_iter().flat_map(|(a, b)| (a..b).step_by(page));
+        let expected = entries.iter().enumerate().filter_map(|(index, entry)| {
+            let word = u64::from_le_bytes(*entry);
+            let clean = word & PAGEMAP_SWAPPED == 0
+                && (word & PAGEMAP_PRESENT == 0 || word & PAGEMAP_FILE != 0);
+            clean.then_some(start + index * page)
+        });
+        assert!(actual.eq(expected));
+    }
+
     /// A private file mapping's written page is a private copy, left out of the runs; a page
     /// read and a page never touched both still hold the file's contents.
     #[test]
