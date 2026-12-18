@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Linux diagnostic: rss-maps.py [--copy-sweep | --accesses | --first-touch] PROGRAM [ARGS...]. Guest output goes to stderr.
 
-VmHWM is the peak. Mapping totals are a separate snapshot just before exit.
+Exit VmHWM can understate earlier RSS samples. Mapping totals are a separate snapshot just before exit.
 Use the normal board for scores. This launcher also reads smaps while stopped.
 --copy-sweep runs the original and three byte-identical copies in temporary
 directories. Write granularity can affect resident file pages on Linux.
@@ -47,16 +47,14 @@ to the containing image symbol. Symbols are attributed per exact case set.
 --startup-symbols attributes each traced image byte to its containing image
 symbol and exact set of startup phases. Sum rows containing a phase for its
 distinct byte footprint. Instruction bytes outside symbols are reported as ?.
+--release-trace samples Linux x86-64 VmRSS/HWM and anonymous/file/shmem RSS
+for brk, madvise, mremap and munmap syscall entry/exit. It uses ptrace on
+the owned child (leader thread only); guest stdout is sent to stderr.
 --window-owners attributes traced pages and modeled windows to the executing
 instruction symbol, not the accessed target. Exclusive pages have one resolved
 name; unknowns share ?. Modeled coverage does not predict reclaimed RSS.
 """
-import bisect
-import collections
-import csv
-import functools
-import hashlib
-import operator
+import bisect, collections, csv, functools, hashlib, operator
 import os
 import pathlib
 import re
@@ -64,7 +62,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-
 from lib.proc import LAUNCHER_C
 
 PAGE = os.sysconf("SC_PAGE_SIZE")
@@ -462,6 +459,9 @@ def startup_trace(launcher, peak, binary, argv, report):
 
 
 def main(argv):
+    if argv[:1] == ["--release-trace"]:
+        from lib.release_trace import release_trace
+        raise SystemExit(release_trace(argv[1:]))
     footprint = argv[:1] == ["--shared-footprint"]
     symbols = argv[:1] == ["--shared-symbols"]
     shared = footprint or symbols or argv[:1] == ["--shared-pages"]
