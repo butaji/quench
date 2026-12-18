@@ -349,6 +349,36 @@ impl Vm {
         self.record_body_exit(exit)
     }
 
+    /// A call's entry of a published body through its cell (`dispatch_fast::enter_cell_body_in_lane`), as one
+    /// step: the body's invalidation word, its window, locals and captures bound in the thread's lane frame,
+    /// the call, and its exit. The run's words stand across the lane run's entries (`bind_run_words`).
+    pub fn run_cell_body(&mut self, site: EntrySite<'_>, call: EntryCall) -> LaneExit {
+        let run = BodyRun::enter(EntryPath::Cell, site, call);
+        let lane = run.lane_context.cast::<quench_runtime::vm::engine_types::LaneContext>();
+        // SAFETY: a body runs in the lane context its entry names, which outlives the run.
+        let outer = unsafe { std::mem::replace(&mut (*lane).running_invalidation, run.method.invalidation.address()) };
+        let frame = frame_in_lane();
+        // SAFETY: the activation's capture slots outlive its body's run, which collects nothing.
+        let (view, stores) = unsafe { crate::compiled::lane_words::capture_view(run.captures) };
+        let (capture_values, capture_len) = view.unwrap_or((std::ptr::null(), 0));
+        // SAFETY: the frame lives for the thread; no reference into it is held across the call.
+        let outer_locals = unsafe { saved_locals(frame) };
+        let context = unsafe { self.bind_body_entry(frame, &run) };
+        let captures = entry_cell::capture_word(capture_values, capture_len, stores);
+        // SAFETY: the window is the live activation the body runs in.
+        let descriptor = unsafe { body_descriptor(&run, captures) };
+        let callee = entry_protocol::entry_call(context as usize as u64);
+        // SAFETY: the body was compiled for this function and reads only what the entry bound.
+        let returned = unsafe { self.call_body(&run, &descriptor, context) };
+        unsafe { restore_locals(frame, outer_locals) };
+        let exit = entry_protocol::exit(&descriptor, callee, returned, || unsafe {
+            (*frame).dispatch.head.returned_pc
+        });
+        // SAFETY: as above.
+        unsafe { (*lane).running_invalidation = outer };
+        exit
+    }
+
     /// Records the exit of a body's run: `Returned` where the body returned.
     fn record_body_exit(&self, exit: LaneExit) -> LaneExit {
         self.programs.tier_events().record(Event::ended(exit));
