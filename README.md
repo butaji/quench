@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/tc39/test262"><img alt="Test262 (last full run, 17 Nov 2026): 53,353 passing, 0 failing" src="https://img.shields.io/badge/Test262%20(17%20Nov)-53%2C353%20pass%20%C2%B7%200%20fail-EF5102?style=flat-square"></a>
-  <a href="https://github.com/WebAssembly/spec"><img alt="Wasm spec: 67,124 / 67,124" src="https://img.shields.io/badge/Wasm%20spec-67%2C124%20%2F%2067%2C124-3C3C3C?style=flat-square"></a>
+  <a href="https://github.com/WebAssembly/spec"><img alt="Wasm spec, 17 Nov 2026: 67,124 / 67,124" src="https://img.shields.io/badge/Wasm%20spec-67%2C124%20%2F%2067%2C124-3C3C3C?style=flat-square"></a>
   <img alt="Written in Rust" src="https://img.shields.io/badge/engine-100%25%20Rust-3C3C3C?style=flat-square&logo=rust">
   <a href="LICENSE-MIT"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-3C3C3C?style=flat-square"></a>
   <a href="https://github.com/butaji/quench/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/butaji/quench?style=flat-square&color=EF5102"></a>
@@ -37,7 +37,7 @@ $ ./app
 
 ## Why Quench
 
-- **Conformant first.** Test262 passed 53,353 tests with zero failures in its last full run (17 November 2026), with the JIT off and on. The WebAssembly spec suite passes 67,124 of 67,124.
+- **Conformant first.** Test262 passed 53,353 tests with zero failures in its last full run (17 November 2026), with the JIT off and on. The WebAssembly spec suite passed 67,124 of 67,124 in its last full run (17 November 2026).
 - **Small.** On the official V8-v7 board (13 December 2026, build `b598306d`), seven of eight benchmarks run with the JIT on in under half the memory of the smaller of Node and Bun.
 - **Measured progress, not wins yet.** A benchmark counts as won only when every tier is a pure projection of the staged rows, and not every tier is one yet (the last purity-debt count was 104 on 13 December 2026; since 14 December hand-written paths are blocked by private types and crate boundaries rather than counted). On the official V8-v7 board of 13 December (build `b598306d`), with the JIT on, four of eight V8-v7 benchmarks reach the target of 1.5x the score at 0.5x the memory of the better of Node and Bun; crypto (0.07x) and earley-boyer (0.12x) are far behind. With the JIT off, none reaches both the score and the memory target yet.
 - **One semantics.** The interpreter, b-jit, u-jit and AOT derive each opcode's meaning from one shared definition, so the tiers agree about what a program means. The few hand-written exceptions left are not counted; the types and crate boundaries are the only gate.
