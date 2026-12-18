@@ -35,6 +35,14 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("(let ((o (table))) (put! o \"k\" 5) (put! o \"m\" (fn (self x) (+ (get self \"k\") x))) (send o \"m\" 3))", "8"),
 ];
 
+/// Pure table updates: the bootstrap lowers them in place where the value is unique, qc.qc always
+/// copies; both give the same values.
+const PURE_PROGRAMS: &[(&str, &str)] = &[
+    ("(define (fill t i n) (if (> i n) t (fill (conj t (* i i)) (+ i 1) n))) (get (fill (list) 1 5) 5)", "25"),
+    ("(let ((a (list 1 2)) (b (assoc a 1 9))) (.. (get a 1) (get b 1)))", "19"),
+    ("(let ((a (assoc (table) \"k\" 3))) (get (assoc a \"k\" 4) \"k\"))", "4"),
+];
+
 fn vm() -> Vm {
     let mut vm = Vm::new();
     register(&mut vm);
@@ -57,6 +65,18 @@ fn programs_run_the_same_from_the_bootstrap_and_native_qc() {
         assert_eq!(image::write(&mut vm, &boot), image::write(&mut vm, &hosted), "same code: {src}");
         assert_eq!(result(&mut vm, boot), want, "bootstrap: {src}");
         assert_eq!(result(&mut vm, hosted), want, "native qc.qc: {src}");
+    }
+}
+
+#[test]
+fn pure_updates_in_place_and_copying_agree() {
+    let mut vm = vm();
+    let qc = compiler(&mut vm).unwrap();
+    for &(src, want) in PURE_PROGRAMS {
+        let boot = compile_chunk(&mut vm, &read_all(src.as_bytes()).unwrap(), "main").unwrap();
+        let hosted = compile(&mut vm, qc, src.as_bytes(), "main").unwrap();
+        assert_eq!(result(&mut vm, boot), want, "in place: {src}");
+        assert_eq!(result(&mut vm, hosted), want, "copying: {src}");
     }
 }
 

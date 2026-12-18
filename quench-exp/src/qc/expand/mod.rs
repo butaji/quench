@@ -20,6 +20,7 @@
 //! Definitions (`defmacro`, `record`) are expansion-time facts: they leave no code behind.
 
 pub mod effects;
+mod unique;
 mod macros;
 mod matching;
 mod quasi;
@@ -56,7 +57,7 @@ pub fn form(head: &str, args: impl IntoIterator<Item = Tree>) -> Tree {
 /// Expands a program's top-level forms. A program that declares edge functions (`(edge ...)`)
 /// is checked: its other functions must be core (`effects.rs`).
 pub fn expand_all(forms: &[Tree]) -> R<Vec<Tree>> {
-    let forms = Expander::default().seq(forms)?;
+    let forms = unique::lower(Expander::default().seq(forms)?);
     if !forms.iter().any(|f| matches!(head(f), Some((effects::EDGE, _)))) {
         return Ok(forms);
     }
