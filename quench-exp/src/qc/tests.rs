@@ -38,7 +38,6 @@ fn result(vm: &mut Vm, p: Proto) -> String {
 }
 
 #[test]
-#[ignore = "needs the vm lane's interpreter"]
 fn programs_run_the_same_from_both_compilers() {
     let mut vm = vm();
     let qc = compiler(&mut vm, "qc").unwrap();
@@ -51,7 +50,6 @@ fn programs_run_the_same_from_both_compilers() {
 }
 
 #[test]
-#[ignore = "needs the vm lane's interpreter"]
 fn qc_compiles_itself_to_a_fixpoint_equal_to_the_bootstrap() {
     let mut vm = vm();
     let boot = compile_chunk(&mut vm, &read_all(QC_SOURCE).unwrap(), "qc").unwrap();

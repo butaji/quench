@@ -100,7 +100,7 @@ fn proto_new(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     });
     let row = vm.table();
     let roots = vm.registry[roots];
-    vm.set(roots, Value::int(h as i64), row);
+    vm.set(roots, Value::int(h as i64), row)?;
     ret_int(vm, a, h)
 }
 
@@ -137,17 +137,17 @@ fn constant(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let v = vm.arg(a, 1);
     let k = with(h, |b| b.constant(v)).map_err(|e| error(vm, &e))?;
     let row = roots_of(vm, h);
-    vm.set(row, Value::int(k as i64 + 1), v);
+    vm.set(row, Value::int(k as i64 + 1), v)?;
     ret_int(vm, a, k as usize)
 }
 
 /// `(child p q)`: q, finished, becomes p's nested prototype; its handle is spent.
 fn child(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let (h, q) = (handle(vm, a, 0)?, handle(vm, a, 1)?);
-    let proto = take(vm, q);
+    let proto = take(vm, q)?;
     let i = with(h, |b| b.child(proto.0)).map_err(|e| error(vm, &e))?;
     let row = roots_of(vm, h);
-    vm.set(row, Value::int(-(q as i64)), proto.1);
+    vm.set(row, Value::int(-(q as i64)), proto.1)?;
     ret_int(vm, a, i as usize)
 }
 
@@ -170,24 +170,24 @@ fn finish(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 /// Takes handle `h`'s prototype and its root row out of the tables.
-fn take(vm: &mut Vm, h: usize) -> (Proto, Value) {
+fn take(vm: &mut Vm, h: usize) -> Result<(Proto, Value), Value> {
     let row = roots_of(vm, h);
     let roots = vm.registry[BUILDERS.with_borrow(|b| b.roots)];
-    vm.set(roots, Value::int(h as i64), Value::NIL);
+    vm.set(roots, Value::int(h as i64), Value::NIL)?;
     let b = BUILDERS.with_borrow_mut(|b| b.slots[h].take().expect("a live handle"));
-    (b.finish(), row)
+    Ok((b.finish(), row))
 }
 
 /// Takes a finished prototype out of QuenchCode's hands, for Rust (the image, the fixpoint).
 pub fn take_proto(vm: &mut Vm, handle: Value) -> Option<Proto> {
     let h = handle.is_int().then(|| handle.as_int() as usize)?;
     let live = BUILDERS.with_borrow(|b| b.slots.get(h).is_some_and(Option::is_some));
-    live.then(|| take(vm, h).0)
+    if live { take(vm, h).ok().map(|(p, _)| p) } else { None }
 }
 
 fn proto_load(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let h = handle(vm, a, 0)?;
-    let p = take(vm, h).0;
+    let p = take(vm, h)?.0;
     let f = vm.load(Box::new(p));
     Ok(vm.ret(a, &[f]))
 }
