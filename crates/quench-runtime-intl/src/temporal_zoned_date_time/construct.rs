@@ -29,14 +29,14 @@ impl Vm {
     ) -> Result<(), JsError> {
         let constructor =
             self.native_in(Native::TemporalZonedDateTime, temporal, Some(self.realm.globals));
-        self.set_builtin_function_name(constructor, "ZonedDateTime")?;
+        self.set_builtin_function_name(constructor, quench_runtime::static_atom!("ZonedDateTime"))?;
         let prototype = self.object();
         self.link_frozen_constructor(constructor, prototype)?;
-        self.set_builtin_named(p, constructor, "from", Native::TemporalZonedDateTimeFrom)?;
+        self.set_builtin_named(p, constructor, quench_runtime::static_atom!("from"), Native::TemporalZonedDateTimeFrom)?;
         self.set_builtin_named(
             p,
             constructor,
-            "compare",
+            quench_runtime::static_atom!("compare"),
             Native::TemporalZonedDateTimeCompare,
         )?;
         self.install_zoned_getters(prototype)?;
@@ -44,7 +44,7 @@ impl Vm {
             self.set_builtin_named(p, prototype, name, native)?;
         }
         self.install_temporal_to_string_tag(prototype, "ZonedDateTime")?;
-        self.set_builtin_value_named(temporal, "ZonedDateTime", constructor)
+        self.set_builtin_value_named(temporal, quench_runtime::static_atom!("ZonedDateTime"), constructor)
     }
 
     /// The accessor properties of the ZonedDateTime prototype, one per getter.

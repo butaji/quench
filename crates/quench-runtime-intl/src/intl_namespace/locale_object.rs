@@ -345,9 +345,9 @@ impl Vm {
                 ]
             };
         let result = self.object();
-        self.set_named(p, result, "firstDay", Value::number(first_day))?;
+        self.set_named(p, result, quench_runtime::static_atom!("firstDay"), Value::number(first_day))?;
         let weekend = self.new_array(weekend);
-        self.set_named(p, result, "weekend", weekend)?;
+        self.set_named(p, result, quench_runtime::static_atom!("weekend"), weekend)?;
         Ok(result)
     }
 

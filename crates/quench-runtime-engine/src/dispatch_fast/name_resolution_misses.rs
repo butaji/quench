@@ -194,11 +194,23 @@ fn global_name_refresh_outcome<const KIND: u8, const SCOPED: bool>(
     }
     // SAFETY: the context's program outlives the lane run.
     match vm.global_name_read(unsafe { &*(*cx).code }, atom, i.c) {
-        quench_runtime::vm::field_cache::GlobalNameRead::Value(_, hint) => {
+        quench_runtime::vm::field_cache::GlobalNameRead::Value(value, hint) => {
             if let Some(hint) = hint {
                 set_field_hint(cx, ip, hint);
             } else if !SCOPED {
                 bind_declared_name::<KIND>(cx, ip, vm, atom);
+                // No hint names the binding (a global object whose shape no hint holds, such as a
+                // dictionary's): the read is the value the general step would read, answered in
+                // place, as a call's `undefined` receiver of a binding of the global environment.
+                if KIND == LOAD_NAME_CALL {
+                    r.set(Register::from_raw(i.b), Value::UNDEFINED);
+                }
+                r.set(Register::from_raw(i.a), value);
+                return NameMiss::Resumed(Resumed::At(
+                    r,
+                    following(ip),
+                    Carried { acc: Slot::of(value), ..Carried::script_in(cx, view) },
+                ));
             }
         }
         quench_runtime::vm::field_cache::GlobalNameRead::Uninitialized => {}

@@ -189,7 +189,7 @@ fn aligned_view_buffer(
         .bytes_prefix_rooted(buffer, start + byte_length)
         .unwrap_or_default();
     let copy = c.uint8_array_rooted(&bytes[start.min(bytes.len())..])?;
-    Ok((c.get_named_property_rooted(copy, "buffer")?, 0))
+    Ok((c.get_named_property_rooted(copy, quench_runtime::static_name!("buffer"))?, 0))
 }
 
 /// The bytes of an ArrayBuffer view; none for any other value.

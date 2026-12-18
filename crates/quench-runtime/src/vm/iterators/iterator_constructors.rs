@@ -13,23 +13,23 @@ impl Vm {
         self.install_generator_prototype(self.proto.generator, generator_function_proto, None)?;
         self.install_iterator_constructor(self.realm.globals, self.proto.iterator, None)?;
         self.install_function_constructors([
-            (Native::AsyncFunction, async_function_proto, "AsyncFunction"),
+            (Native::AsyncFunction, async_function_proto, crate::vm::static_atoms::static_atom!("AsyncFunction")),
             (
                 Native::GeneratorFunction,
                 generator_function_proto,
-                "GeneratorFunction",
+                crate::vm::static_atoms::static_atom!("GeneratorFunction"),
             ),
             (
                 Native::AsyncGeneratorFunction,
                 async_generator_function_proto,
-                "AsyncGeneratorFunction",
+                crate::vm::static_atoms::static_atom!("AsyncGeneratorFunction"),
             ),
         ])?;
         let native_iterator_next = self.native_value(Native::IteratorNext);
         self.set_named(
             program,
             self.proto.async_from_sync_iterator,
-            "next",
+            crate::vm::static_atoms::static_atom!("next"),
             native_iterator_next,
         )
     }
@@ -44,7 +44,7 @@ impl Vm {
         self.set_builtin_named(
             program,
             self.proto.string_iterator,
-            "next",
+            crate::vm::static_atoms::static_atom!("next"),
             Native::StringIteratorNext,
         )?;
         self.proto.regexp_string_iterator = self
@@ -53,7 +53,7 @@ impl Vm {
         self.set_builtin_named(
             program,
             self.proto.regexp_string_iterator,
-            "next",
+            crate::vm::static_atoms::static_atom!("next"),
             Native::RegExpStringIteratorNext,
         )?;
         self.proto.generator = self
@@ -81,7 +81,7 @@ impl Vm {
         self.set_named(
             program,
             async_generator_function_proto,
-            "prototype",
+            crate::vm::static_atoms::static_atom!("prototype"),
             self.proto.async_generator,
         )?;
         let prototype_atom = self.prototype_atom();
@@ -117,11 +117,11 @@ impl Vm {
         async_generator_function_proto: Value,
     ) -> Result<(), JsError> {
         let native_async_function = self.native_value(Native::AsyncFunction);
-        self.set_builtin_value_named(async_function_proto, "constructor", native_async_function)?;
+        self.set_builtin_value_named(async_function_proto, crate::vm::static_atoms::static_atom!("constructor"), native_async_function)?;
         let native_async_generator_function = self.native_value(Native::AsyncGeneratorFunction);
         self.set_builtin_value_named(
             async_generator_function_proto,
-            "constructor",
+            crate::vm::static_atoms::static_atom!("constructor"),
             native_async_generator_function,
         )?;
         let constructor_atom = self.atom.runtime.constructor;
@@ -160,13 +160,13 @@ impl Vm {
         self.set_named(
             program,
             generator_function_proto,
-            "prototype",
+            crate::vm::static_atoms::static_atom!("prototype"),
             self.proto.generator,
         )?;
         let native_generator_function = self.native_value(Native::GeneratorFunction);
         self.set_builtin_value_named(
             generator_function_proto,
-            "constructor",
+            crate::vm::static_atoms::static_atom!("constructor"),
             native_generator_function,
         )
     }
@@ -174,7 +174,7 @@ impl Vm {
     /// Each function kind's constructor, bound to its prototype (`prototypes`).
     fn install_function_constructors(
         &mut self,
-        constructors: [(Native, Value, &str); 3],
+        constructors: [(Native, Value, Atom); 3],
     ) -> Result<(), JsError> {
         for (native, prototype, name) in constructors {
             self.realm
@@ -277,11 +277,11 @@ impl Vm {
         self.set_builtin_named(
             p,
             self.proto.array_iterator,
-            "next",
+            crate::vm::static_atoms::static_atom!("next"),
             Native::ArrayIteratorNext,
         )?;
         let native_array = self.native_value(Native::Array);
-        self.set_builtin_value_named(self.proto.array_iterator, "constructor", native_array)?;
+        self.set_builtin_value_named(self.proto.array_iterator, crate::vm::static_atoms::static_atom!("constructor"), native_array)?;
         self.install_builtin_to_string_tag(self.proto.array_iterator, "Array Iterator")?;
         self.install_collection_iterators(p)
     }
@@ -324,8 +324,8 @@ impl Vm {
         realm: Option<Value>,
     ) -> Result<(), JsError> {
         for (name, native) in [
-            ("next", Native::IteratorHelperNext),
-            ("return", Native::IteratorHelperReturn),
+            (crate::vm::static_atoms::static_atom!("next"), Native::IteratorHelperNext),
+            (crate::vm::static_atoms::static_atom!("return"), Native::IteratorHelperReturn),
         ] {
             let method = self.named_native_in(native, realm.unwrap_or(Value::NULL), realm, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
@@ -338,10 +338,10 @@ impl Vm {
         prototype: Value,
         realm: Option<Value>,
     ) -> Result<(), JsError> {
-        let next = self.named_native_in(Native::IteratorProtocolNext, realm.unwrap_or(Value::NULL), realm, "next")?;
-        self.set_builtin_value_named(prototype, "next", next)?;
-        let return_method = self.named_native_in(Native::IteratorProtocolReturn, realm.unwrap_or(Value::NULL), realm, "return")?;
-        self.set_builtin_value_named(prototype, "return", return_method)?;
+        let next = self.named_native_in(Native::IteratorProtocolNext, realm.unwrap_or(Value::NULL), realm, crate::vm::static_atoms::static_atom!("next"))?;
+        self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("next"), next)?;
+        let return_method = self.named_native_in(Native::IteratorProtocolReturn, realm.unwrap_or(Value::NULL), realm, crate::vm::static_atoms::static_atom!("return"))?;
+        self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("return"), return_method)?;
         Ok(())
     }
 
@@ -358,17 +358,17 @@ impl Vm {
         let constructor = realm
             .map(|realm| self.native_in(Native::Iterator, realm, Some(realm)))
             .unwrap_or_else(|| self.native_value(Native::Iterator));
-        self.set_builtin_function_name(constructor, "Iterator")?;
+        self.set_builtin_function_name(constructor, crate::vm::static_atoms::static_atom!("Iterator"))?;
         self.set_frozen_prototype(constructor, prototype)?;
         let from = realm
             .map(|realm| self.native_in(Native::IteratorFrom, realm, Some(realm)))
             .unwrap_or_else(|| self.native_value(Native::IteratorFrom));
-        self.set_builtin_function_name(from, "from")?;
-        self.set_builtin_value_named(constructor, "from", from)?;
+        self.set_builtin_function_name(from, crate::vm::static_atoms::static_atom!("from"))?;
+        self.set_builtin_value_named(constructor, crate::vm::static_atoms::static_atom!("from"), from)?;
         for (name, native) in [
-            ("concat", Native::IteratorConcat),
-            ("zip", Native::IteratorZip),
-            ("zipKeyed", Native::IteratorZipKeyed),
+            (crate::vm::static_atoms::static_atom!("concat"), Native::IteratorConcat),
+            (crate::vm::static_atoms::static_atom!("zip"), Native::IteratorZip),
+            (crate::vm::static_atoms::static_atom!("zipKeyed"), Native::IteratorZipKeyed),
         ] {
             let method = self.named_native_in(native, realm.unwrap_or(Value::NULL), realm, name)?;
             self.set_builtin_value_named(constructor, name, method)?;
@@ -378,7 +378,7 @@ impl Vm {
 
     /// Binds the `Iterator` global to `constructor`.
     fn set_iterator_global(&mut self, global: Value, constructor: Value) -> Result<(), JsError> {
-        let iterator_atom = self.intern_atom("Iterator");
+        let iterator_atom = crate::vm::static_atoms::static_atom!("Iterator");
         self.set_property_with_attributes(
             global,
             iterator_atom,

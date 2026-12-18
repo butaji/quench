@@ -159,7 +159,7 @@ fn assert_construct_scope_releases(compile: Compile, fails: bool) {
     let atom = vm.intern_atom("constructor");
     let constructor = vm.own_property(vm.realm.globals, atom).unwrap();
     let argument = vm.object();
-    vm.set_named(&program, argument, "answer", Value::number(42.0))
+    vm.set_named(&program, argument, quench_runtime::static_atom!("answer"), Value::number(42.0))
         .unwrap();
     let weak = vm.heap.weak_handle(argument).unwrap();
     let roots = vm.heap.root_count_for_test();
@@ -239,10 +239,10 @@ fn error_new_target_args(
 ) -> Vec<Value> {
     let coerce = global_binding(vm, "coerce");
     let message = vm.object();
-    vm.set_named(program, message, "toString", coerce).unwrap();
+    vm.set_named(program, message, quench_runtime::static_atom!("toString"), coerce).unwrap();
     let cause = vm.object();
     let options = vm.object();
-    vm.set_named(program, options, "cause", cause).unwrap();
+    vm.set_named(program, options, quench_runtime::static_atom!("cause"), cause).unwrap();
     match native {
         Native::AggregateError => vec![vm.new_array(vec![cause]), message, options],
         Native::SuppressedError => vec![cause, options, message],

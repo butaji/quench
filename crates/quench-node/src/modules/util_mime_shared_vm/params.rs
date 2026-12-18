@@ -126,7 +126,7 @@ fn snapshot_iterator(
         items.push(select(c, pair)?);
     }
     let array = c.array_rooted(&items)?;
-    let values = c.get_named_property_rooted(array, "values")?;
+    let values = c.get_named_property_rooted(array, quench_runtime::static_name!("values"))?;
     c.call_rooted(values, array, &[])
 }
 

@@ -90,7 +90,7 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<(), JsError> {
         let constructor = self.native_in(Native::IntlPluralRules, global, Some(global));
-        self.set_builtin_function_name(constructor, "PluralRules")?;
+        self.set_builtin_function_name(constructor, quench_runtime::static_atom!("PluralRules"))?;
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
@@ -98,9 +98,9 @@ impl Vm {
         self.link_frozen_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.PluralRules")?;
         for (name, native) in [
-            ("select", Native::IntlPluralRulesSelect),
-            ("selectRange", Native::IntlPluralRulesSelectRange),
-            ("resolvedOptions", Native::IntlPluralRulesResolvedOptions),
+            (quench_runtime::static_atom!("select"), Native::IntlPluralRulesSelect),
+            (quench_runtime::static_atom!("selectRange"), Native::IntlPluralRulesSelectRange),
+            (quench_runtime::static_atom!("resolvedOptions"), Native::IntlPluralRulesResolvedOptions),
         ] {
             let method = self.native_in(native, global, Some(global));
             self.set_builtin_function_name(method, name)?;
@@ -108,9 +108,9 @@ impl Vm {
         }
         let supported =
             self.native_in(Native::IntlPluralRulesSupportedLocalesOf, global, Some(global));
-        self.set_builtin_function_name(supported, "supportedLocalesOf")?;
-        self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)?;
-        self.set_builtin_value_named(intl, "PluralRules", constructor)
+        self.set_builtin_function_name(supported, quench_runtime::static_atom!("supportedLocalesOf"))?;
+        self.set_builtin_value_named(constructor, quench_runtime::static_atom!("supportedLocalesOf"), supported)?;
+        self.set_builtin_value_named(intl, quench_runtime::static_atom!("PluralRules"), constructor)
     }
 
     pub(super) fn intl_plural_rules_construct(

@@ -81,9 +81,9 @@ impl Bare {
 }
 
 /// The host globals, by name.
-const HOST_GLOBALS: [(&str, HostObject); 2] = [
-    ("process", HostObject::Process),
-    ("console", HostObject::Console),
+const HOST_GLOBALS: [(Atom, HostObject); 2] = [
+    (crate::vm::static_atoms::static_atom!("process"), HostObject::Process),
+    (crate::vm::static_atoms::static_atom!("console"), HostObject::Console),
 ];
 
 /// The fewest elements `process.argv` holds: the executable's path and the entry's.
@@ -218,7 +218,7 @@ impl Abstract {
             let object = *bare.globals.get(name)?;
             return Some(self.host_object(object));
         }
-        let &(_, object) = HOST_GLOBALS.iter().find(|(global, _)| *global == name)?;
+        let &(_, object) = HOST_GLOBALS.iter().find(|(global, _)| crate::vm::static_atoms::name_text(*global) == name)?;
         Some(self.host_object(object))
     }
 

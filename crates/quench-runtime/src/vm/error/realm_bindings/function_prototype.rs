@@ -12,7 +12,7 @@ impl Vm {
         self.install_function_constructor_properties(constructor)?;
         let prototype = self.alloc_function_prototype(global, object_prototype, constructor)?;
         self.install_function_prototype_members(global, prototype)?;
-        let name = self.intern_atom("Function");
+        let name = crate::vm::static_atoms::static_atom!("Function");
         self.set_property_attributes(
             global,
             PropertyKey::string(name),
@@ -26,8 +26,8 @@ impl Vm {
         &mut self,
         constructor: Value,
     ) -> Result<(), JsError> {
-        self.set_builtin_function_name(constructor, "Function")?;
-        self.set_builtin_value_named(constructor, "length", Value::number(1.0))?;
+        self.set_builtin_function_name(constructor, crate::vm::static_atoms::static_atom!("Function"))?;
+        self.set_builtin_value_named(constructor, crate::vm::static_atoms::static_atom!("length"), Value::number(1.0))?;
         let constructor_length = self.atom.length;
         self.set_property_attributes(
             constructor,
@@ -72,19 +72,19 @@ impl Vm {
         global: Value,
         prototype: Value,
     ) -> Result<(), JsError> {
-        self.set_builtin_value_named(prototype, "length", Value::number(0.0))?;
+        self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("length"), Value::number(0.0))?;
         let length = self.atom.length;
         self.set_property_attributes(
             prototype,
             PropertyKey::string(length),
             PropertyAttributes::READ_ONLY,
         );
-        self.set_builtin_function_name(prototype, "")?;
+        self.set_builtin_function_name(prototype, crate::vm::static_atoms::static_atom!(""))?;
         for (name, native) in [
-            ("call", Native::FunctionCall),
-            ("apply", Native::FunctionApply),
-            ("bind", Native::FunctionBind),
-            ("toString", Native::FunctionToString),
+            (crate::vm::static_atoms::static_atom!("call"), Native::FunctionCall),
+            (crate::vm::static_atoms::static_atom!("apply"), Native::FunctionApply),
+            (crate::vm::static_atoms::static_atom!("bind"), Native::FunctionBind),
+            (crate::vm::static_atoms::static_atom!("toString"), Native::FunctionToString),
         ] {
             let method = self.named_native_in(native, global, Some(global), name)?;
             self.set_builtin_value_named(prototype, name, method)?;
@@ -104,7 +104,7 @@ impl Vm {
                 Native::FunctionPrototypeHasInstance,
                 global,
                 Some(global),
-                "[Symbol.hasInstance]",
+                crate::vm::static_atoms::static_atom!("[Symbol.hasInstance]"),
             )?;
             self.set_key_with_attributes(
                 prototype,

@@ -120,7 +120,7 @@ fn install_hook_set(context: &mut NativeContext<'_>, api: RootId) -> Result<(), 
     let constructor = get(context, global, "Set")?;
     let prototype = get(context, constructor, "prototype")?;
     let hooks = context.construct_rooted(constructor, constructor, &[])?;
-    context.assign_named_property_rooted(api, "hooks", hooks)?;
+    context.assign_named_property_rooted(api, quench_runtime::static_name!("hooks"), hooks)?;
     for name in ["add", "delete", "has"] {
         let method = get(context, prototype, name)?;
         context.assign_named_property_rooted(api, name, method)?;
@@ -134,11 +134,11 @@ fn install_hook_metadata(context: &mut NativeContext<'_>, api: RootId) -> Result
         .map(|kind| context.symbol_rooted(Some(kind.name())))
         .collect::<Vec<_>>();
     let keys = context.array_rooted(&keys)?;
-    context.assign_named_property_rooted(api, "keys", keys)?;
+    context.assign_named_property_rooted(api, quench_runtime::static_name!("keys"), keys)?;
     let no_promise = context.symbol_rooted(Some("kNoPromiseHook"));
-    context.assign_named_property_rooted(api, "noPromiseKey", no_promise)?;
+    context.assign_named_property_rooted(api, quench_runtime::static_name!("noPromiseKey"), no_promise)?;
     let resource = context.object_rooted()?;
-    context.assign_named_property_rooted(api, "defaultResource", resource)
+    context.assign_named_property_rooted(api, quench_runtime::static_name!("defaultResource"), resource)
 }
 
 fn key(

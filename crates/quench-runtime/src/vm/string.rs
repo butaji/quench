@@ -20,8 +20,8 @@ const MATCH_ALL_FLAGS: &str = "g";
 const STRING_METHODS: &[super::native_rows::NativeRow] =
     super::native_rows::Holder::StringPrototype.rows();
 
-const STRING_METHOD_ALIASES: &[(&str, &str)] =
-    &[("trimLeft", "trimStart"), ("trimRight", "trimEnd")];
+const STRING_METHOD_ALIASES: &[(Atom, Atom)] =
+    &[(crate::vm::static_atoms::static_atom!("trimLeft"), crate::vm::static_atoms::static_atom!("trimStart")), (crate::vm::static_atoms::static_atom!("trimRight"), crate::vm::static_atoms::static_atom!("trimEnd"))];
 
 pub(super) const fn string_native_length(native: Native) -> Option<u8> {
     let mut index = 0;

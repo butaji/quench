@@ -155,7 +155,7 @@ fn serialize_options_transfer(
     ensure(!(!context.is_object_rooted(options)? && !context.is_callable_rooted(options)?),
         || conversion_error(context, NOT_DICTIONARY),
     )?;
-    let transfer = context.get_named_property_rooted(options, "transfer")?;
+    let transfer = context.get_named_property_rooted(options, quench_runtime::static_name!("transfer"))?;
     if context
         .rooted_value(transfer)
         .is_some_and(|value| value.is_undefined())

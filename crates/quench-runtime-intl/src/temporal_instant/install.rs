@@ -18,14 +18,14 @@ impl Vm {
         constructor: Value,
     ) -> Result<(), JsError> {
         for (name, native) in [
-            ("from", Native::TemporalInstantFrom),
-            ("compare", Native::TemporalInstantCompare),
+            (quench_runtime::static_atom!("from"), Native::TemporalInstantFrom),
+            (quench_runtime::static_atom!("compare"), Native::TemporalInstantCompare),
             (
-                "fromEpochMilliseconds",
+                quench_runtime::static_atom!("fromEpochMilliseconds"),
                 Native::TemporalInstantFromEpochMilliseconds,
             ),
             (
-                "fromEpochNanoseconds",
+                quench_runtime::static_atom!("fromEpochNanoseconds"),
                 Native::TemporalInstantFromEpochNanoseconds,
             ),
         ] {
@@ -37,11 +37,11 @@ impl Vm {
     fn install_instant_accessors(&mut self, prototype: Value) -> Result<(), JsError> {
         for (name, native) in [
             (
-                "epochNanoseconds",
+                quench_runtime::static_atom!("epochNanoseconds"),
                 Native::TemporalInstantEpochNanosecondsGetter,
             ),
             (
-                "epochMilliseconds",
+                quench_runtime::static_atom!("epochMilliseconds"),
                 Native::TemporalInstantEpochMillisecondsGetter,
             ),
         ] {
@@ -56,18 +56,18 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         for (name, native) in [
-            ("toString", Native::TemporalInstantToString),
-            ("toLocaleString", Native::TemporalToLocaleString),
-            ("toJSON", Native::TemporalInstantToJSON),
-            ("valueOf", Native::TemporalInstantValueOf),
-            ("equals", Native::TemporalInstantEquals),
-            ("add", Native::TemporalInstantAdd),
-            ("subtract", Native::TemporalInstantSubtract),
-            ("round", Native::TemporalInstantRound),
-            ("since", Native::TemporalInstantSince),
-            ("until", Native::TemporalInstantUntil),
+            (quench_runtime::static_atom!("toString"), Native::TemporalInstantToString),
+            (quench_runtime::static_atom!("toLocaleString"), Native::TemporalToLocaleString),
+            (quench_runtime::static_atom!("toJSON"), Native::TemporalInstantToJSON),
+            (quench_runtime::static_atom!("valueOf"), Native::TemporalInstantValueOf),
+            (quench_runtime::static_atom!("equals"), Native::TemporalInstantEquals),
+            (quench_runtime::static_atom!("add"), Native::TemporalInstantAdd),
+            (quench_runtime::static_atom!("subtract"), Native::TemporalInstantSubtract),
+            (quench_runtime::static_atom!("round"), Native::TemporalInstantRound),
+            (quench_runtime::static_atom!("since"), Native::TemporalInstantSince),
+            (quench_runtime::static_atom!("until"), Native::TemporalInstantUntil),
             (
-                "toZonedDateTimeISO",
+                quench_runtime::static_atom!("toZonedDateTimeISO"),
                 Native::TemporalInstantToZonedDateTimeISO,
             ),
         ] {

@@ -164,11 +164,11 @@ pub(crate) fn emit(c: &mut Context<'_>, target: RootId, event: &str, args: &[Roo
 /// the realm's own `Symbol.toStringTag` (startup data first, as a primordial).
 pub(crate) fn define_to_string_tag(c: &mut Context<'_>, holder: RootId, tag: &str) -> Done {
     let global = c.global_root()?;
-    let symbol = match c.startup_data_property_rooted(global, "Symbol") {
+    let symbol = match c.startup_data_property_rooted(global, quench_runtime::static_name!("Symbol")) {
         Some(symbol) => symbol,
         None => get(c, global, "Symbol")?,
     };
-    let key = match c.startup_data_property_rooted(symbol, "toStringTag") {
+    let key = match c.startup_data_property_rooted(symbol, quench_runtime::static_name!("toStringTag")) {
         Some(key) => key,
         None => get(c, symbol, "toStringTag")?,
     };

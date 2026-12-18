@@ -236,7 +236,7 @@ fn inspect_as(
             Some(depth) => c.number(depth - 1.0),
             None => c.null(),
         };
-        c.assign_named_property_rooted(copy, "depth", depth)?;
+        c.assign_named_property_rooted(copy, quench_runtime::static_name!("depth"), depth)?;
     }
     let inspect = super::util_shared_vm::internal_inspect(c)?;
     let undefined = c.undefined();

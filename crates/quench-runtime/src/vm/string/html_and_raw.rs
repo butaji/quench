@@ -51,7 +51,7 @@ impl Vm {
             } else {
                 vm.box_primitive_object(template)?
             };
-            let atom = vm.intern_atom("raw");
+            let atom = crate::vm::static_atoms::static_atom!("raw");
             let raw = vm.get_property(p, template, atom)?;
             vm.require_object_coercible(p, raw)?;
             let raw = if vm.is_object_like(raw) {

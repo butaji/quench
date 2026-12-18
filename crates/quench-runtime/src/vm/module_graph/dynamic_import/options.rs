@@ -12,10 +12,10 @@ impl Vm {
             return Ok(None);
         }
         self.require_object(p, options, Expected::DynamicImportOptionsMustBeAnObject)?;
-        let with_atom = self.intern_atom("with");
+        let with_atom = crate::vm::static_atoms::static_atom!("with");
         let mut attributes = self.get_property(p, options, with_atom)?;
         if attributes.is_undefined() {
-            let assert_atom = self.intern_atom("assert");
+            let assert_atom = crate::vm::static_atoms::static_atom!("assert");
             attributes = self.get_property(p, options, assert_atom)?;
         }
         if attributes.is_undefined() {

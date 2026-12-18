@@ -423,7 +423,7 @@ pub(crate) fn to_json(
     let data = c.array_rooted(&values)?;
     let record = c.object_rooted()?;
     let kind = c.string_rooted("Buffer");
-    c.assign_named_property_rooted(record, "type", kind)?;
-    c.assign_named_property_rooted(record, "data", data)?;
+    c.assign_named_property_rooted(record, quench_runtime::static_name!("type"), kind)?;
+    c.assign_named_property_rooted(record, quench_runtime::static_name!("data"), data)?;
     Ok(record)
 }

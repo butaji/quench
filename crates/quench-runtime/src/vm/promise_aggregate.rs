@@ -39,7 +39,7 @@ impl Vm {
             let error = self.construct_error_native(p, Native::AggregateError, &[message])?;
             self.with_call_roots([error], |vm| {
                 let errors = vm.heap.root_value(errors).unwrap_or(Value::UNDEFINED);
-                vm.set_builtin_value_named(error, "errors", errors)?;
+                vm.set_builtin_value_named(error, crate::vm::static_atoms::static_atom!("errors"), errors)?;
                 Ok(error)
             })
         })();

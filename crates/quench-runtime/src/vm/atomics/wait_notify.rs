@@ -48,10 +48,10 @@ impl Vm {
         self.set_named(
             p,
             result,
-            "async",
+            crate::vm::static_atoms::static_atom!("async"),
             if is_async { Value::TRUE } else { Value::FALSE },
         )?;
-        self.set_named(p, result, "value", value)?;
+        self.set_named(p, result, crate::vm::static_atoms::static_atom!("value"), value)?;
         Ok(result)
     }
 

@@ -42,7 +42,7 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<(), JsError> {
         let constructor = self.native_in(Native::IntlRelativeTimeFormat, global, Some(global));
-        self.set_builtin_function_name(constructor, "RelativeTimeFormat")?;
+        self.set_builtin_function_name(constructor, quench_runtime::static_atom!("RelativeTimeFormat"))?;
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm.intrinsics.set_intl(
             global,
@@ -52,7 +52,7 @@ impl Vm {
         self.link_frozen_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.RelativeTimeFormat")?;
         self.install_relative_methods(global, prototype, constructor)?;
-        self.set_builtin_value_named(intl, "RelativeTimeFormat", constructor)
+        self.set_builtin_value_named(intl, quench_runtime::static_atom!("RelativeTimeFormat"), constructor)
     }
 
     fn install_relative_methods(
@@ -62,19 +62,19 @@ impl Vm {
         constructor: Value,
     ) -> Result<(), JsError> {
         let resolved = self.native_in(Native::IntlRelativeTimeFormatResolvedOptions, global, Some(global));
-        self.set_builtin_function_name(resolved, "resolvedOptions")?;
-        self.set_builtin_value_named(prototype, "resolvedOptions", resolved)?;
+        self.set_builtin_function_name(resolved, quench_runtime::static_atom!("resolvedOptions"))?;
+        self.set_builtin_value_named(prototype, quench_runtime::static_atom!("resolvedOptions"), resolved)?;
         for (name, native) in [
-            ("format", Native::IntlRelativeTimeFormatFormat),
-            ("formatToParts", Native::IntlRelativeTimeFormatFormatToParts),
+            (quench_runtime::static_atom!("format"), Native::IntlRelativeTimeFormatFormat),
+            (quench_runtime::static_atom!("formatToParts"), Native::IntlRelativeTimeFormatFormatToParts),
         ] {
             let method = self.native_in(native, global, Some(global));
             self.set_builtin_function_name(method, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
         let supported = self.native_in(Native::IntlRelativeTimeFormatSupportedLocalesOf, global, Some(global));
-        self.set_builtin_function_name(supported, "supportedLocalesOf")?;
-        self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)
+        self.set_builtin_function_name(supported, quench_runtime::static_atom!("supportedLocalesOf"))?;
+        self.set_builtin_value_named(constructor, quench_runtime::static_atom!("supportedLocalesOf"), supported)
     }
 
     pub(super) fn intl_relative_time_format_format(

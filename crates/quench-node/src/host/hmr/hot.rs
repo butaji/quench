@@ -196,7 +196,7 @@ fn set_hot_flag(context: &mut Context<'_>, key: &str) -> Result<RootId, RootedEr
 }
 
 fn data(context: &mut Context<'_>, hot: RootId) -> Result<RootId, RootedError> {
-    context.get_named_property_rooted(hot, "data")
+    context.get_named_property_rooted(hot, quench_runtime::static_name!("data"))
 }
 
 pub(crate) fn set_data(

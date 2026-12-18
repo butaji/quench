@@ -249,7 +249,7 @@ impl Vm {
             return Ok(namespace);
         }
         let namespace = self.evaluate_static_synthetic_module(p, module, module_type)?;
-        let default_atom = self.intern_atom("default");
+        let default_atom = crate::vm::static_atoms::static_atom!("default");
         let default_value = self
             .own_property(namespace, default_atom)
             .ok_or_else(|| self.expected_error(p, Expected::SyntheticModuleHasNoDefaultExport))?;

@@ -59,7 +59,7 @@ impl Vm {
             .heap
             .alloc_object(Self::empty_object(realm_async_iterator_proto));
         let native_iterator_next = self.native_value(Native::IteratorNext);
-        self.set_builtin_value_named(realm_async_generator_proto, "next", native_iterator_next)?;
+        self.set_builtin_value_named(realm_async_generator_proto, crate::vm::static_atoms::static_atom!("next"), native_iterator_next)?;
         Ok(realm_async_generator_proto)
     }
 }

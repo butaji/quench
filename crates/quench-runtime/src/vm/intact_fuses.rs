@@ -140,7 +140,7 @@ impl Vm {
                 let Expect::Native(native) = expect else {
                     return None;
                 };
-                PropertyKey::string(self.lookup_atom(super::native_rows::row_name(native)?)?)
+                PropertyKey::string(super::native_rows::row_name(native)?)
             }
             FuseKey::SpeciesSymbol => {
                 PropertyKey::symbol(self.well_known_symbols.get(WellKnownSymbol::Species)?)

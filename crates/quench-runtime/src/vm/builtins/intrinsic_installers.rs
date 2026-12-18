@@ -33,14 +33,14 @@ impl Vm {
         let native_print = self.native_value(Native::Print);
         let native_error = self.native_value(Native::PrintError);
         for (name, value) in [
-            ("log", native_print),
-            ("info", native_print),
-            ("warn", native_error),
-            ("error", native_error),
+            (crate::vm::static_atoms::static_atom!("log"), native_print),
+            (crate::vm::static_atoms::static_atom!("info"), native_print),
+            (crate::vm::static_atoms::static_atom!("warn"), native_error),
+            (crate::vm::static_atoms::static_atom!("error"), native_error),
         ] {
             self.set_named(program, console, name, value)?;
         }
-        self.global(program, "console", console)
+        self.global(program, crate::vm::static_atoms::static_atom!("console"), console)
     }
 
     /// `prototype[@@toPrimitive]`: the built-in `native`, of the realm of `global` when given.
@@ -62,7 +62,7 @@ impl Vm {
             Some(global) => self.native_in(native, global, Some(global)),
             None => self.native_value(native),
         };
-        self.set_builtin_function_name(method, "[Symbol.toPrimitive]")?;
+        self.set_builtin_function_name(method, crate::vm::static_atoms::static_atom!("[Symbol.toPrimitive]"))?;
         self.define_builtin_symbol_value(prototype, WellKnownSymbol::ToPrimitive, method)?;
         Ok(())
     }
@@ -157,7 +157,7 @@ impl Vm {
             return Ok(());
         };
         let getter = getter(self);
-        self.set_builtin_function_name(getter, "get [Symbol.species]")?;
+        self.set_builtin_function_name(getter, crate::vm::static_atoms::static_atom!("get [Symbol.species]"))?;
         self.set_symbol_property(constructor, species, Value::UNDEFINED)?;
         let attributes = PropertyAttributes::builtin_accessor(Some(getter), None);
         self.set_property_attributes(constructor, PropertyKey::symbol(species), attributes);
@@ -181,7 +181,7 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         self.set_frozen_prototype(constructor, prototype)?;
-        self.set_builtin_value_named(prototype, "constructor", constructor)
+        self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("constructor"), constructor)
     }
 
     pub fn install_builtin_to_string_tag(
@@ -206,7 +206,7 @@ impl Vm {
         global: Value,
     ) -> Result<Value, JsError> {
         const INTRINSIC_KEY: &str = "\0quench:throw-type-error";
-        let thrower = self.named_native_in(Native::ThrowTypeError, global, Some(global), "")?;
+        let thrower = self.named_native_in(Native::ThrowTypeError, global, Some(global), crate::vm::static_atoms::static_atom!(""))?;
         for name in ["length", "name"] {
             let atom = self.intern_atom(name);
             self.set_property_attributes(
@@ -216,7 +216,7 @@ impl Vm {
             );
         }
         self.heap.object_mutation(thrower).expect("ThrowTypeError is a function object").set_integrity(Integrity::Extensible(false));
-        self.set_builtin_value_named(global, INTRINSIC_KEY, thrower)?;
+        self.set_builtin_value_named(global, const { crate::vm::static_atoms::atom(INTRINSIC_KEY) }, thrower)?;
         Ok(thrower)
     }
 
@@ -242,8 +242,8 @@ impl Vm {
             append(self, self.atom.runtime.constructor, constructor);
         }
         for row in rows {
-            let (key, value) = self.prepare_native_method(row.name, row.native, None)?;
-            append(self, key, value);
+            let value = self.prepare_native_method(row.name, row.native, None)?;
+            append(self, row.name, value);
         }
         Ok(self.heap.alloc_object_with_properties(parent, shape, &values))
     }
@@ -258,8 +258,8 @@ impl Vm {
     ) -> Result<(), JsError> {
         let mut methods = Vec::with_capacity(holder.rows().len());
         for row in holder.rows() {
-            let (atom, function) = self.prepare_native_method(row.name, row.native, binding)?;
-            methods.push((PropertyKey::string(atom), function));
+            let function = self.prepare_native_method(row.name, row.native, binding)?;
+            methods.push((PropertyKey::string(row.name), function));
         }
         self.define_data_rows(target, &methods, PropertyAttributes::BUILTIN)
     }

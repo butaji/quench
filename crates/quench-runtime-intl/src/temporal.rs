@@ -81,6 +81,19 @@ pub(crate) const DURATION_FIELDS: [&str; TEMPORAL_DURATION_FIELDS] = [
     "microseconds",
     "nanoseconds",
 ];
+/// The atoms of `DURATION_FIELDS`, for the duration prototype's getters.
+const DURATION_GETTER_NAMES: [quench_runtime::bytecode::Atom; TEMPORAL_DURATION_FIELDS] = [
+    quench_runtime::static_atom!("years"),
+    quench_runtime::static_atom!("months"),
+    quench_runtime::static_atom!("weeks"),
+    quench_runtime::static_atom!("days"),
+    quench_runtime::static_atom!("hours"),
+    quench_runtime::static_atom!("minutes"),
+    quench_runtime::static_atom!("seconds"),
+    quench_runtime::static_atom!("milliseconds"),
+    quench_runtime::static_atom!("microseconds"),
+    quench_runtime::static_atom!("nanoseconds"),
+];
 const DURATION_GETTERS: [Native; TEMPORAL_DURATION_FIELDS] = [
     Native::TemporalDurationYearsGetter,
     Native::TemporalDurationMonthsGetter,
@@ -108,26 +121,26 @@ type TemporalGroupInstall = fn(&mut Vm, &ResidualProgram, Value) -> Result<(), J
 
 /// The Temporal namespace's lazy groups in key order, each with the names it defines. `Now` is
 /// defined eagerly between the first and second groups.
-const TEMPORAL_GROUPS: [(&[&str], TemporalGroupInstall); 7] = [
-    (&["Duration"], |vm, p, temporal| {
+const TEMPORAL_GROUPS: [(&[quench_runtime::bytecode::Atom], TemporalGroupInstall); 7] = [
+    (&[quench_runtime::static_atom!("Duration")], |vm, p, temporal| {
         vm.install_temporal_duration(p, temporal)
     }),
-    (&["PlainTime"], |vm, p, temporal| {
+    (&[quench_runtime::static_atom!("PlainTime")], |vm, p, temporal| {
         vm.install_temporal_plain_time(p, temporal)
     }),
-    (&["PlainDate"], |vm, p, temporal| {
+    (&[quench_runtime::static_atom!("PlainDate")], |vm, p, temporal| {
         vm.install_temporal_plain_date(p, temporal)
     }),
-    (&["PlainMonthDay", "PlainYearMonth"], |vm, p, temporal| {
+    (&[quench_runtime::static_atom!("PlainMonthDay"), quench_runtime::static_atom!("PlainYearMonth")], |vm, p, temporal| {
         vm.install_temporal_calendar_projections(p, temporal)
     }),
-    (&["PlainDateTime"], |vm, p, temporal| {
+    (&[quench_runtime::static_atom!("PlainDateTime")], |vm, p, temporal| {
         vm.install_temporal_plain_date_time(p, temporal)
     }),
-    (&["Instant"], |vm, p, temporal| {
+    (&[quench_runtime::static_atom!("Instant")], |vm, p, temporal| {
         vm.install_temporal_instant(p, temporal)
     }),
-    (&["ZonedDateTime"], |vm, p, temporal| {
+    (&[quench_runtime::static_atom!("ZonedDateTime")], |vm, p, temporal| {
         vm.install_temporal_zoned_date_time(p, temporal)
     }),
 ];
@@ -152,7 +165,7 @@ impl Vm {
         let Some(env) = self.active_native_env() else {
             let temporal = self.build_temporal_namespace(p)?;
             let global = self.realm.globals;
-            return self.set_builtin_value_named(global, "Temporal", temporal);
+            return self.set_builtin_value_named(global, quench_runtime::static_atom!("Temporal"), temporal);
         };
         let (temporal, index) = self.namespace_group_of_env(p, env)?;
         let (_, install) = TEMPORAL_GROUPS[index];
@@ -185,21 +198,21 @@ impl Vm {
     ) -> Result<(), JsError> {
         let duration =
             self.native_in(Native::TemporalDuration, temporal, Some(self.realm.globals));
-        self.set_builtin_function_name(duration, "Duration")?;
+        self.set_builtin_function_name(duration, quench_runtime::static_atom!("Duration"))?;
         let prototype = self.object();
-        self.set_builtin_value_named(duration, "prototype", prototype)?;
+        self.set_builtin_value_named(duration, quench_runtime::static_atom!("prototype"), prototype)?;
         self.lock_temporal_constructor_prototype(duration)?;
-        self.set_builtin_value_named(prototype, "constructor", duration)?;
+        self.set_builtin_value_named(prototype, quench_runtime::static_atom!("constructor"), duration)?;
         self.install_builtin_to_string_tag(prototype, "Temporal.Duration")?;
         for (name, native) in [
-            ("from", Native::TemporalDurationFrom),
-            ("compare", Native::TemporalDurationCompare),
+            (quench_runtime::static_atom!("from"), Native::TemporalDurationFrom),
+            (quench_runtime::static_atom!("compare"), Native::TemporalDurationCompare),
         ] {
             self.set_builtin_named(p, duration, name, native)?;
         }
         self.install_duration_getters(prototype)?;
         self.install_duration_methods(p, prototype)?;
-        self.set_builtin_value_named(temporal, "Duration", duration)
+        self.set_builtin_value_named(temporal, quench_runtime::static_atom!("Duration"), duration)
     }
 
     /// The current value of `kind`'s prototype, `NULL` while its group is not built.
@@ -221,7 +234,7 @@ impl Vm {
         let group = TEMPORAL_PROTOTYPE_GROUPS[kind as usize];
         self.materialize_namespace_member(
             p,
-            "Temporal",
+            quench_runtime::static_atom!("Temporal"),
             TEMPORAL_GROUPS[group].0[0],
             |vm| !vm.temporal_prototype_slot(kind).is_null(),
             |vm| vm.build_temporal_namespace(p),
@@ -240,12 +253,13 @@ impl Vm {
     pub(crate) fn install_getter(
         &mut self,
         prototype: Value,
-        name: &str,
+        name: Atom,
         native: Native,
     ) -> Result<(), JsError> {
         let getter = self.native_value(native);
-        self.set_builtin_function_name(getter, &format!("get {name}"))?;
-        let atom = self.intern_atom(name);
+        let getter_name = format!("get {}", self.atom_name(name));
+        self.set_builtin_function_name(getter, getter_name.as_str())?;
+        let atom = name;
         self.set_property_with_attributes(
             prototype,
             atom,
@@ -256,9 +270,9 @@ impl Vm {
     }
 
     fn install_duration_getters(&mut self, prototype: Value) -> Result<(), JsError> {
-        let getters = DURATION_FIELDS.into_iter().zip(DURATION_GETTERS).chain([
-            ("sign", Native::TemporalDurationSignGetter),
-            ("blank", Native::TemporalDurationBlankGetter),
+        let getters = DURATION_GETTER_NAMES.into_iter().zip(DURATION_GETTERS).chain([
+            (quench_runtime::static_atom!("sign"), Native::TemporalDurationSignGetter),
+            (quench_runtime::static_atom!("blank"), Native::TemporalDurationBlankGetter),
         ]);
         for (name, native) in getters {
             self.install_getter(prototype, name, native)?;
@@ -272,17 +286,17 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         for (name, native) in [
-            ("toString", Native::TemporalDurationToString),
-            ("toLocaleString", Native::TemporalToLocaleString),
-            ("toJSON", Native::TemporalDurationToJSON),
-            ("valueOf", Native::TemporalDurationValueOf),
-            ("add", Native::TemporalDurationAdd),
-            ("subtract", Native::TemporalDurationSubtract),
-            ("with", Native::TemporalDurationWith),
-            ("abs", Native::TemporalDurationAbs),
-            ("negated", Native::TemporalDurationNegated),
-            ("total", Native::TemporalDurationTotal),
-            ("round", Native::TemporalDurationRound),
+            (quench_runtime::static_atom!("toString"), Native::TemporalDurationToString),
+            (quench_runtime::static_atom!("toLocaleString"), Native::TemporalToLocaleString),
+            (quench_runtime::static_atom!("toJSON"), Native::TemporalDurationToJSON),
+            (quench_runtime::static_atom!("valueOf"), Native::TemporalDurationValueOf),
+            (quench_runtime::static_atom!("add"), Native::TemporalDurationAdd),
+            (quench_runtime::static_atom!("subtract"), Native::TemporalDurationSubtract),
+            (quench_runtime::static_atom!("with"), Native::TemporalDurationWith),
+            (quench_runtime::static_atom!("abs"), Native::TemporalDurationAbs),
+            (quench_runtime::static_atom!("negated"), Native::TemporalDurationNegated),
+            (quench_runtime::static_atom!("total"), Native::TemporalDurationTotal),
+            (quench_runtime::static_atom!("round"), Native::TemporalDurationRound),
         ] {
             self.set_builtin_named(p, prototype, name, native)?;
         }

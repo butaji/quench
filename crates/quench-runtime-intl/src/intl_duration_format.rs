@@ -128,11 +128,11 @@ impl Vm {
         self.realm
             .intrinsics
             .set_intl(global, IntlIntrinsic::DurationFormatPrototype, prototype);
-        self.set_builtin_function_name(constructor, "DurationFormat")?;
+        self.set_builtin_function_name(constructor, quench_runtime::static_atom!("DurationFormat"))?;
         self.link_frozen_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.DurationFormat")?;
         self.install_duration_format_methods(global, prototype, constructor)?;
-        self.set_builtin_value_named(intl, "DurationFormat", constructor)
+        self.set_builtin_value_named(intl, quench_runtime::static_atom!("DurationFormat"), constructor)
     }
 
     fn install_duration_format_methods(
@@ -142,11 +142,11 @@ impl Vm {
         constructor: Value,
     ) -> Result<(), JsError> {
         let format = self.native_in(Native::IntlDurationFormatFormat, global, Some(global));
-        self.set_builtin_function_name(format, "format")?;
-        self.set_builtin_value_named(prototype, "format", format)?;
+        self.set_builtin_function_name(format, quench_runtime::static_atom!("format"))?;
+        self.set_builtin_value_named(prototype, quench_runtime::static_atom!("format"), format)?;
         for (name, native) in [
-            ("formatToParts", Native::IntlDurationFormatFormatToParts),
-            ("resolvedOptions", Native::IntlDurationFormatResolvedOptions),
+            (quench_runtime::static_atom!("formatToParts"), Native::IntlDurationFormatFormatToParts),
+            (quench_runtime::static_atom!("resolvedOptions"), Native::IntlDurationFormatResolvedOptions),
         ] {
             let method = self.native_in(native, global, Some(global));
             self.set_builtin_function_name(method, name)?;
@@ -154,8 +154,8 @@ impl Vm {
         }
         let supported =
             self.native_in(Native::IntlDurationFormatSupportedLocalesOf, global, Some(global));
-        self.set_builtin_function_name(supported, "supportedLocalesOf")?;
-        self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)?;
+        self.set_builtin_function_name(supported, quench_runtime::static_atom!("supportedLocalesOf"))?;
+        self.set_builtin_value_named(constructor, quench_runtime::static_atom!("supportedLocalesOf"), supported)?;
         Ok(())
     }
 

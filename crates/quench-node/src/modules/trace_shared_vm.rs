@@ -149,7 +149,7 @@ fn array_join(context: &mut NativeContext<'_>, global: RootId) -> Result<RootId,
     let array = get(context, global, "Array")?;
     let array_prototype = get(context, array, "prototype")?;
     context
-        .startup_data_property_rooted(array_prototype, "join")
+        .startup_data_property_rooted(array_prototype, quench_runtime::static_name!("join"))
         .map_or_else(|| get(context, array_prototype, "join"), Ok)
 }
 

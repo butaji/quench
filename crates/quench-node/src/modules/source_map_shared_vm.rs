@@ -175,7 +175,7 @@ pub(crate) fn install(
             "",
             data,
         )?;
-        c.define_lazy_data_properties_rooted(target, &["SourceMap"], true, initializer)?;
+        c.define_lazy_data_properties_rooted(target, &[quench_runtime::static_name!("SourceMap")], true, initializer)?;
     }
     Ok(())
 }

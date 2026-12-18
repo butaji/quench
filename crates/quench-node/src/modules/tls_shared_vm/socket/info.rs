@@ -231,7 +231,7 @@ fn peer_certificate_object(
     // consistent with its toLegacyObject() projection.
     if super::super::certificate::multiline_name(cert.subject_name()).ok()
         == super::super::certificate::multiline_name(cert.issuer_name()).ok()
-        && !context.has_own_property_rooted(leaf, "issuerCertificate")?
+        && !context.has_own_property_rooted(leaf, quench_runtime::static_name!("issuerCertificate"))?
     {
         define_issuer(context, leaf, leaf)?;
     }

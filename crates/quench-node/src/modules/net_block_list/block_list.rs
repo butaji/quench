@@ -281,7 +281,7 @@ pub(crate) fn rules_getter(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> O
 pub(crate) fn block_list_inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let rules = rules_getter(c, this, &[])?;
     let shown = c.object_rooted()?;
-    c.assign_named_property_rooted(shown, "rules", rules)?;
+    c.assign_named_property_rooted(shown, quench_runtime::static_name!("rules"), rules)?;
     inspect_as(c, this, "BlockList", shown, args)
 }
 

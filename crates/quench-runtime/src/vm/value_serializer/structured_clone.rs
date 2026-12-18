@@ -192,7 +192,7 @@ impl Vm {
             .construct_error_native(program, Native::Error, &[message_value])
             .unwrap_or_else(|_| self.heap.alloc_error_object(self.proto.object));
         let name = self.heap.alloc_string("DataCloneError".into());
-        let _ = self.set_builtin_value_named(error, "name", name);
+        let _ = self.set_builtin_value_named(error, crate::vm::static_atoms::static_atom!("name"), name);
         JsError::data_clone(error, message)
     }
 }

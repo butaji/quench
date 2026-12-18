@@ -254,7 +254,7 @@ fn define_statics(c: &mut Context<'_>, buffer: RootId) -> Result<(), RootedError
     install_members(c, buffer, &ALLOCATORS, Attrs::ENUMERABLE, &[])?;
     install_members(c, buffer, &QUERIES, Attrs::ENUMERABLE, &[])?;
     let pool = c.number(POOL_SIZE);
-    c.assign_named_property_rooted(buffer, "poolSize", pool)?;
+    c.assign_named_property_rooted(buffer, quench_runtime::static_name!("poolSize"), pool)?;
     Ok(())
 }
 
@@ -264,7 +264,7 @@ fn define_prototype_methods(c: &mut Context<'_>, prototype: RootId) -> Result<()
     install_members(c, prototype, &BYTE_METHODS, Attrs::ENUMERABLE, &[])?;
     install_members(c, prototype, &VIEW_METHODS, Attrs::ENUMERABLE, &[])?;
     let to_string = get(c, prototype, "toString")?;
-    c.assign_named_property_rooted(prototype, "toLocaleString", to_string)?; // one function, as Node assigns it
+    c.assign_named_property_rooted(prototype, quench_runtime::static_name!("toLocaleString"), to_string)?; // one function, as Node assigns it
     Ok(())
 }
 
@@ -434,22 +434,22 @@ pub(crate) fn slow_buffer(
 /// The `buffer` module's exports.
 pub(crate) fn exports(c: &mut Context<'_>, buffer: RootId) -> Result<RootId, RootedError> {
     let module = c.object_rooted()?;
-    c.assign_named_property_rooted(module, "Buffer", buffer)?;
+    c.assign_named_property_rooted(module, quench_runtime::static_name!("Buffer"), buffer)?;
     let slow = c.host_function_named(
         operation!("bufferSlowBuffer"),
         "SlowBuffer",
     )?;
-    c.assign_named_property_rooted(module, "SlowBuffer", slow)?;
+    c.assign_named_property_rooted(module, quench_runtime::static_name!("SlowBuffer"), slow)?;
     let max_length = c.number(MAX_LENGTH);
     let max_string = c.number(Context::MAX_STRING_CODE_UNITS as f64);
-    c.assign_named_property_rooted(module, "kMaxLength", max_length)?;
-    c.assign_named_property_rooted(module, "kStringMaxLength", max_string)?;
+    c.assign_named_property_rooted(module, quench_runtime::static_name!("kMaxLength"), max_length)?;
+    c.assign_named_property_rooted(module, quench_runtime::static_name!("kStringMaxLength"), max_string)?;
     let constants = c.object_rooted()?;
-    c.assign_named_property_rooted(constants, "MAX_LENGTH", max_length)?;
-    c.assign_named_property_rooted(constants, "MAX_STRING_LENGTH", max_string)?;
-    c.assign_named_property_rooted(module, "constants", constants)?;
+    c.assign_named_property_rooted(constants, quench_runtime::static_name!("MAX_LENGTH"), max_length)?;
+    c.assign_named_property_rooted(constants, quench_runtime::static_name!("MAX_STRING_LENGTH"), max_string)?;
+    c.assign_named_property_rooted(module, quench_runtime::static_name!("constants"), constants)?;
     let inspect_max = c.number(INSPECT_MAX_BYTES as f64);
-    c.assign_named_property_rooted(module, "INSPECT_MAX_BYTES", inspect_max)?;
+    c.assign_named_property_rooted(module, quench_runtime::static_name!("INSPECT_MAX_BYTES"), inspect_max)?;
     let binding = binding::binding(c)?;
     for name in ["atob", "btoa", "isUtf8", "isAscii", "isLatin1"] {
         let value = get(c, binding, name)?;

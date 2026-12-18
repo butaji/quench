@@ -16,7 +16,7 @@ use local_zone::local_timezone;
 pub use local_zone::local_timezone_changed;
 
 /// The `Date.prototype` aliases the rows do not hold: each names a row's function under another name.
-const DATE_PROTOTYPE_ALIASES: &[(&str, &str)] = &[("toGMTString", "toUTCString")];
+const DATE_PROTOTYPE_ALIASES: &[(Atom, Atom)] = &[(crate::vm::static_atoms::static_atom!("toGMTString"), crate::vm::static_atoms::static_atom!("toUTCString"))];
 use crate::units::SECONDS_PER_MINUTE;
 const LEGACY_DATE_YEAR_OFFSET: i32 = 1900;
 const MONTHS_PER_YEAR: f64 = 12.0;

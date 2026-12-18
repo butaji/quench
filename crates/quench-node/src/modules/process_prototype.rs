@@ -12,7 +12,7 @@ pub(crate) fn inherit_emitter(
     emitter_prototype: RootId,
 ) -> Result<(), RootedError> {
     let constructor = c.host_constructor_named(operation!("processConstructor"), "process")?;
-    let prototype = c.get_named_property_rooted(constructor, "prototype")?;
+    let prototype = c.get_named_property_rooted(constructor, quench_runtime::static_name!("prototype"))?;
     c.set_prototype_rooted(prototype, emitter_prototype)?;
     c.set_prototype_rooted(process, prototype).map(drop)
 }

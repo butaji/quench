@@ -184,7 +184,7 @@ fn add_interface_entry(
 ) -> Result<(), RootedError> {
     let existing = context.get_property_rooted(result, name)?;
     if context.is_array_rooted(existing)? {
-        let length = context.get_named_property_rooted(existing, "length")?;
+        let length = context.get_named_property_rooted(existing, quench_runtime::static_name!("length"))?;
         context.set_property_rooted(existing, length, entry, existing)?;
     } else {
         let list = context.array_rooted(&[entry])?;

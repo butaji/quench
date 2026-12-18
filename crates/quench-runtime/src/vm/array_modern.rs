@@ -103,7 +103,7 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         self.require_object_coercible(p, this)?;
-        let join = self.intern_atom("join");
+        let join = crate::vm::static_atoms::static_atom!("join");
         let method = self.get_property(p, this, join)?;
         if self.is_function(method) {
             self.call_value(p, method, this, &[])
@@ -130,7 +130,7 @@ impl Vm {
         length: usize,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let to_locale_string = self.intern_atom("toLocaleString");
+        let to_locale_string = crate::vm::static_atoms::static_atom!("toLocaleString");
         let invoke_arguments = [
             args.first().copied().unwrap_or(Value::UNDEFINED),
             args.get(1).copied().unwrap_or(Value::UNDEFINED),

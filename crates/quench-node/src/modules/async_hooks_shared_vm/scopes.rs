@@ -191,7 +191,7 @@ pub(super) fn async_field_key(
 ) -> Result<RootId, RootedError> {
     if name == LOCAL_ID {
         let data = context.host_function_data()?;
-        context.get_named_property_rooted(data, "localId")
+        context.get_named_property_rooted(data, quench_runtime::static_name!("localId"))
     } else {
         Ok(context.string_rooted(name))
     }

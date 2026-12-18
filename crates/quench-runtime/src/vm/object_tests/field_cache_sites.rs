@@ -30,13 +30,13 @@ fn third_receiver_promotes_field_site_to_megamorphic() {
 #[test]
 fn shape_slot_index_is_derived_from_immutable_shape_keys() {
     let mut vm = Vm::new(TestHost::default());
-    let first = vm.intern_atom("first");
-    let second = vm.intern_atom("second");
+    let first = crate::vm::static_atoms::static_atom!("first");
+    let second = crate::vm::static_atoms::static_atom!("second");
     let first_shape = vm.transition_shape(quench_rows::ShapeId::from_word(0), first);
     let shape = vm.transition_shape(first_shape, second);
     assert_eq!(vm.shape_slot(shape, first).map(SlotIndex::index), Some(0));
     assert_eq!(vm.shape_slot(shape, second).map(SlotIndex::index), Some(1));
-    let missing = vm.intern_atom("missing");
+    let missing = crate::vm::static_atoms::static_atom!("missing");
     assert_eq!(vm.shape_slot(shape, missing), None);
 }
 
@@ -49,7 +49,7 @@ fn assert_index_keys_skip_field_sites(vm: &mut Vm, program: &ResidualProgram) {
         field_cache_entries(vm, program, index).is_empty(),
         "canonical index names read as integer keys"
     );
-    let atom = vm.intern_atom("view");
+    let atom = crate::vm::static_atoms::static_atom!("view");
     let view = vm.own_property(vm.realm.globals, atom).unwrap();
     let noncanonical = vm.intern_atom("01");
     assert!(
@@ -74,8 +74,8 @@ fn static_index_field_cache_admits_only_shape_backed_storage() {
       print(noncanonical(view)); print(noncanonical(view));
     "#;
     for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
+        (crate::vm::static_atoms::static_atom!("specialized"), Engine::specialize as fn(Atom, &str) -> _),
+        (crate::vm::static_atoms::static_atom!("unspecialized"), Engine::specialize_unspecialized),
     ] {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
@@ -101,8 +101,8 @@ fn exhausted_field_cache_preserves_generic_reads() {
     );
     let expected = (count * (count + 1) / 2).to_string();
     for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
+        (crate::vm::static_atoms::static_atom!("specialized"), Engine::specialize as fn(Atom, &str) -> _),
+        (crate::vm::static_atoms::static_atom!("unspecialized"), Engine::specialize_unspecialized),
     ] {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
@@ -149,9 +149,9 @@ fn an_empty_field_cache_stores_as_zero_words() {
 #[test]
 fn fresh_names_skip_slot_memo_until_added_even_out_of_order() {
     let mut vm = Vm::new(TestHost::default());
-    let older = vm.intern_atom("older");
-    let newer = vm.intern_atom("newer");
-    let fresh = vm.intern_atom("fresh");
+    let older = crate::vm::static_atoms::static_atom!("older");
+    let newer = crate::vm::static_atoms::static_atom!("newer");
+    let fresh = crate::vm::static_atoms::static_atom!("fresh");
     let first = vm.transition_shape(ROOT_SHAPE, newer);
     let second = vm.transition_shape(first, older);
     assert_eq!(vm.shape_slot(second, newer), Some(SlotIndex::from_word(0)));

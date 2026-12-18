@@ -81,11 +81,11 @@ pub(crate) fn set_engine(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Out
 pub(crate) fn install_global(c: &mut Context<'_>) -> Result<(), RootedError> {
     let global = c.global_root()?;
     let exceptions = c.host_function(operation!("webDomExceptionInitialize"))?;
-    c.define_lazy_data_properties_rooted(global, &["DOMException"], false, exceptions)?;
+    c.define_lazy_data_properties_rooted(global, &[quench_runtime::static_name!("DOMException")], false, exceptions)?;
     let initialize = c.host_function(operation!("cryptoWebClassGlobals"))?;
     c.define_lazy_data_properties_rooted(
         global,
-        &["Crypto", "SubtleCrypto", "CryptoKey"],
+        &[quench_runtime::static_name!("Crypto"), quench_runtime::static_name!("SubtleCrypto"), quench_runtime::static_name!("CryptoKey")],
         false,
         initialize,
     )?;

@@ -36,7 +36,7 @@ fn parse_error(
     message: RootId,
 ) -> Result<RootedError, RootedError> {
     let error = c.type_error_rooted("")?;
-    c.set_named_property_rooted(error, "message", message)?;
+    c.set_named_property_rooted(error, quench_runtime::static_name!("message"), message)?;
     crate::modules::node_errors_shared_vm::decorate_type_error(c, error, code)?;
     Ok(c.throw(error))
 }
@@ -241,7 +241,7 @@ pub(super) fn store_option(
     }
     if allow_negative && op.starts(c, name, "no-")? && undefined(c, value) {
         name = op.slice(c, name, NEGATION_PREFIX_LENGTH, None)?;
-        c.assign_named_property_rooted(token, "name", name)?;
+        c.assign_named_property_rooted(token, quench_runtime::static_name!("name"), name)?;
         value = c.boolean(false);
     }
     let value = if is_nullish(c, value) {

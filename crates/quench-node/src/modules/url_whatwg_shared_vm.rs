@@ -95,10 +95,10 @@ pub(crate) fn invalid_url(
         crate::modules::codes::INVALID_URL,
     )?;
     let input = c.string_rooted(input);
-    c.assign_named_property_rooted(error, "input", input)?;
+    c.assign_named_property_rooted(error, quench_runtime::static_name!("input"), input)?;
     if let Some(base) = base {
         let base = c.string_rooted(base);
-        c.assign_named_property_rooted(error, "base", base)?;
+        c.assign_named_property_rooted(error, quench_runtime::static_name!("base"), base)?;
     }
     Ok(c.throw(error))
 }

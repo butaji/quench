@@ -150,11 +150,11 @@ impl Vm {
             return self.syntax_error_result(p, "invalid base64/hex input");
         }
         let result = self.object();
-        self.set_named(p, result, "read", Value::number(decoded.read as f64))?;
+        self.set_named(p, result, crate::vm::static_atoms::static_atom!("read"), Value::number(decoded.read as f64))?;
         self.set_named(
             p,
             result,
-            "written",
+            crate::vm::static_atoms::static_atom!("written"),
             Value::number(decoded.bytes.len() as f64),
         )?;
         Ok(result)

@@ -219,8 +219,8 @@ impl Vm {
             let revoke = vm.native_in(Native::ProxyRevoke, proxy, Some(vm.realm.globals));
             vm.with_call_roots([revoke], |vm| {
                 let result = vm.object();
-                let proxy_atom = vm.intern_atom("proxy");
-                let revoke_atom = vm.intern_atom("revoke");
+                let proxy_atom = crate::vm::static_atoms::static_atom!("proxy");
+                let revoke_atom = crate::vm::static_atoms::static_atom!("revoke");
                 vm.set_property(result, proxy_atom, proxy)?;
                 vm.set_property(result, revoke_atom, revoke)?;
                 Ok(result)

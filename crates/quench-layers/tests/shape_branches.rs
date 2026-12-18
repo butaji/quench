@@ -46,7 +46,7 @@ fn grow_collect_restore_and_revisit_branches() {
     let mut runtime = restore_and_run(&source, "branch.js");
     let global = runtime.global_root().unwrap();
     let marker = runtime
-        .get_named_property_rooted(global, "completed")
+        .get_named_property_rooted(global, quench_runtime::static_name!("completed"))
         .unwrap();
     assert_eq!(
         runtime.string_text_rooted(marker).unwrap().as_deref(),

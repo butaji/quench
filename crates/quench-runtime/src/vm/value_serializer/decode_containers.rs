@@ -293,7 +293,7 @@ impl Vm {
         length_tracking: bool,
     ) -> Read<Value> {
         let program = self.embedding_program()?;
-        self.materialize_global_intrinsic(&program, "DataView")?;
+        self.materialize_global_intrinsic(&program, crate::vm::static_atoms::static_atom!("DataView"))?;
         let prototype = self.intrinsic_builtin_prototype(Native::DataView);
         Ok(self.heap.alloc(Cell::DataView {
             object: Box::new(crate::heap::BufferViewObject {
@@ -341,7 +341,7 @@ impl Vm {
     fn set_decoded_error_message(&mut self, root: RootId, message: JsString) -> Read<()> {
         let message = self.heap.alloc_string(message);
         let error = self.heap.root_value(root).unwrap();
-        self.set_builtin_value_named(error, "message", message)?;
+        self.set_builtin_value_named(error, crate::vm::static_atoms::static_atom!("message"), message)?;
         Ok(())
     }
 
@@ -391,7 +391,7 @@ impl Vm {
     ) -> Read<u8> {
         let cause = self.wire_read(program, deserializer, hooks)?;
         let error = self.heap.root_value(root).unwrap();
-        self.set_builtin_value_named(error, "cause", cause)?;
+        self.set_builtin_value_named(error, crate::vm::static_atoms::static_atom!("cause"), cause)?;
         next_error_tag(deserializer)
     }
 }

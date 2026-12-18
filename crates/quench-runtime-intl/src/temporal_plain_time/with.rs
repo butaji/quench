@@ -32,7 +32,7 @@ impl Vm {
             let integer = self.plain_date_integer(p, value)?;
             let source_index = PLAIN_TIME_FIELDS
                 .iter()
-                .position(|field| field == &name)
+                .position(|field| *field == name)
                 .expect("PlainTime with fields map to canonical field slots");
             time[source_index] =
                 self.constrain_plain_time_field(p, integer, maximum, overflow)?;
@@ -63,7 +63,7 @@ impl Vm {
         PLAIN_TIME_WITH_FIELDS
             .iter()
             .map(|(name, _)| {
-                let key = self.intern_atom(name);
+                let key = *name;
                 self.get_property(p, this, key)
             })
             .collect::<Result<Vec<_>, _>>()
@@ -78,7 +78,7 @@ impl Vm {
         PLAIN_TIME_WITH_FIELDS
             .iter()
             .map(|(name, _)| {
-                let key = self.intern_atom(name);
+                let key = *name;
                 let value = self.get_property(p, fields, key)?;
                 if value.is_undefined() {
                     Ok(Value::UNDEFINED)

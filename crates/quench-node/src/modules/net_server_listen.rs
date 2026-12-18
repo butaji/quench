@@ -83,7 +83,7 @@ fn publish_listen_events(
 fn advance(context: &mut Context<'_>, server: RootId) -> Result<RootId, RootedError> {
     let previous = get(context, server, "_listeningId")?;
     let generation = context.numeric_update_rooted(previous, false)?;
-    context.assign_named_property_rooted(server, "_listeningId", generation)?;
+    context.assign_named_property_rooted(server, quench_runtime::static_name!("_listeningId"), generation)?;
     Ok(generation)
 }
 

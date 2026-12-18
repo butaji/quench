@@ -193,16 +193,14 @@ impl Vm {
         kind: Native,
         env: Value,
         realm: Option<Value>,
-        name: &str,
+        name: Atom,
     ) -> Result<Value, JsError> {
         let built = match (realm, native_length(kind)) {
             (Some(realm), Some(length)) => {
-                let atom = self.intern_atom(name);
-                Some(self.native_with_info(kind, env, realm, length, Some(atom)))
+                Some(self.native_with_info(kind, env, realm, length, Some(name)))
             }
             (None, Some(length)) if self.native.table.get(kind).is_none() => {
-                let atom = self.intern_atom(name);
-                Some(self.create_builtin(kind, None, Some((atom, length))))
+                Some(self.create_builtin(kind, None, Some((name, length))))
             }
             _ => None,
         };

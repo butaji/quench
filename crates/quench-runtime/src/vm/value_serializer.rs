@@ -39,17 +39,16 @@ mod tag;
 mod error_tag;
 
 /// Native error constructors and their prototype tags; other names deserialize as Error.
-const ERROR_PROTOTYPES: [(&str, Native, u8); 6] = [
-    ("EvalError", Native::EvalError, error_tag::EVAL_ERROR),
-    ("RangeError", Native::RangeError, error_tag::RANGE_ERROR),
-    (
-        "ReferenceError",
+const ERROR_PROTOTYPES: [(Atom, Native, u8); 6] = [
+    (crate::vm::static_atoms::static_atom!("EvalError"), Native::EvalError, error_tag::EVAL_ERROR),
+    (crate::vm::static_atoms::static_atom!("RangeError"), Native::RangeError, error_tag::RANGE_ERROR),
+    (crate::vm::static_atoms::static_atom!("ReferenceError"),
         Native::ReferenceError,
         error_tag::REFERENCE_ERROR,
     ),
-    ("SyntaxError", Native::SyntaxError, error_tag::SYNTAX_ERROR),
-    ("TypeError", Native::TypeError, error_tag::TYPE_ERROR),
-    ("URIError", Native::URIError, error_tag::URI_ERROR),
+    (crate::vm::static_atoms::static_atom!("SyntaxError"), Native::SyntaxError, error_tag::SYNTAX_ERROR),
+    (crate::vm::static_atoms::static_atom!("TypeError"), Native::TypeError, error_tag::TYPE_ERROR),
+    (crate::vm::static_atoms::static_atom!("URIError"), Native::URIError, error_tag::URI_ERROR),
 ];
 
 /// `ArrayBufferViewTag` per typed array kind; DataView has its own.

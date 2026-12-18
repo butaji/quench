@@ -97,11 +97,11 @@ impl Vm {
         self.realm
             .intrinsics
             .set_intl(global, IntlIntrinsic::DisplayNamesPrototype, prototype);
-        self.set_builtin_function_name(constructor, "DisplayNames")?;
+        self.set_builtin_function_name(constructor, quench_runtime::static_atom!("DisplayNames"))?;
         self.link_frozen_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.DisplayNames")?;
         self.install_display_names_methods(global, prototype, constructor)?;
-        self.set_builtin_value_named(intl, "DisplayNames", constructor)?;
+        self.set_builtin_value_named(intl, quench_runtime::static_atom!("DisplayNames"), constructor)?;
         let _ = program;
         Ok(())
     }
@@ -113,9 +113,9 @@ impl Vm {
         constructor: Value,
     ) -> Result<(), JsError> {
         for (name, native, length) in [
-            ("of", Native::IntlDisplayNamesOf, "of"),
+            (quench_runtime::static_atom!("of"), Native::IntlDisplayNamesOf, "of"),
             (
-                "resolvedOptions",
+                quench_runtime::static_atom!("resolvedOptions"),
                 Native::IntlDisplayNamesResolvedOptions,
                 "resolvedOptions",
             ),
@@ -126,8 +126,8 @@ impl Vm {
         }
         let supported_locales =
             self.native_in(Native::IntlDisplayNamesSupportedLocalesOf, global, Some(global));
-        self.set_builtin_function_name(supported_locales, "supportedLocalesOf")?;
-        self.set_builtin_value_named(constructor, "supportedLocalesOf", supported_locales)
+        self.set_builtin_function_name(supported_locales, quench_runtime::static_atom!("supportedLocalesOf"))?;
+        self.set_builtin_value_named(constructor, quench_runtime::static_atom!("supportedLocalesOf"), supported_locales)
     }
 
     pub(super) fn intl_display_names_construct(

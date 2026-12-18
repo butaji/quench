@@ -58,7 +58,7 @@ impl Vm {
             return self.error_default_stack(program, receiver_root, records);
         };
         roots.push(self.heap.root(constructor));
-        let prepare_atom = self.intern_atom("prepareStackTrace");
+        let prepare_atom = crate::vm::static_atoms::static_atom!("prepareStackTrace");
         let prepare = self.get_property(program, constructor, prepare_atom)?;
         roots.push(self.heap.root(prepare));
         if self.is_function(prepare) {
@@ -205,7 +205,7 @@ impl Vm {
         };
         let getter = intrinsics.stack_getter;
         let setter = intrinsics.stack_setter;
-        let atom = self.intern_atom("stack");
+        let atom = crate::vm::static_atoms::static_atom!("stack");
         let key = self.atom_string(atom);
         self.define_property_or_throw(
             program,
@@ -243,7 +243,7 @@ impl Vm {
             .error_intrinsics
             .get(&self.realm.globals)
             .map(|intrinsics| intrinsics.constructor)?;
-        let atom = self.intern_atom("stackTraceLimit");
+        let atom = crate::vm::static_atoms::static_atom!("stackTraceLimit");
         loop {
             if self
                 .property_attributes(constructor, PropertyKey::string(atom))
@@ -308,15 +308,15 @@ impl Vm {
         self.set_builtin_named(
             program,
             constructor,
-            "captureStackTrace",
+            crate::vm::static_atoms::static_atom!("captureStackTrace"),
             Native::ErrorCaptureStackTrace,
         )?;
         self.set_builtin_value_named(
             constructor,
-            "stackTraceLimit",
+            crate::vm::static_atoms::static_atom!("stackTraceLimit"),
             Value::number(DEFAULT_STACK_TRACE_LIMIT as f64),
         )?;
-        self.set_builtin_value_named(constructor, "prepareStackTrace", Value::UNDEFINED)
+        self.set_builtin_value_named(constructor, crate::vm::static_atoms::static_atom!("prepareStackTrace"), Value::UNDEFINED)
     }
 
     /// The `stack` accessor pair of the error constructor `constructor` in `global`.
@@ -336,8 +336,8 @@ impl Vm {
                 self.native_in(Native::ErrorStackSetter, global, Some(global)),
             )
         };
-        self.set_builtin_function_name(stack_getter, "")?;
-        self.set_builtin_function_name(stack_setter, "")?;
+        self.set_builtin_function_name(stack_getter, crate::vm::static_atoms::static_atom!(""))?;
+        self.set_builtin_function_name(stack_setter, crate::vm::static_atoms::static_atom!(""))?;
         Ok((stack_getter, stack_setter))
     }
 
@@ -372,17 +372,17 @@ impl Vm {
             } else {
                 self.native_in(Native::CallSiteConstructor, Value::NULL, Some(global))
             };
-        self.set_builtin_function_name(call_site_constructor, "CallSite")?;
+        self.set_builtin_function_name(call_site_constructor, crate::vm::static_atoms::static_atom!("CallSite"))?;
         let call_site_prototype = self
             .heap
             .alloc_object(Self::empty_object(self.realm_object_prototype(global)));
         self.set_named_constant(
             program,
             call_site_constructor,
-            "prototype",
+            crate::vm::static_atoms::static_atom!("prototype"),
             call_site_prototype,
         )?;
-        self.set_builtin_value_named(call_site_prototype, "constructor", call_site_constructor)?;
+        self.set_builtin_value_named(call_site_prototype, crate::vm::static_atoms::static_atom!("constructor"), call_site_constructor)?;
         self.install_call_site_methods(constructor, global, call_site_prototype)?;
         Ok(CallSiteIntrinsics {
             constructor: call_site_constructor,
@@ -404,10 +404,9 @@ impl Vm {
                 self.native_in(native, Value::NULL, Some(global))
             };
             self.set_builtin_function_name(function, name)?;
-            let key = self.intern_atom(name);
             self.set_property_with_attributes(
                 call_site_prototype,
-                key,
+                name,
                 function,
                 PropertyAttributes::FROZEN,
             )?;

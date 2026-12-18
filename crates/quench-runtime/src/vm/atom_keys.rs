@@ -3,6 +3,7 @@ use super::wtf16::{TextHash, Units, str_text_hash, table_hash};
 use super::*;
 use crate::bytecode::AtomText;
 use crate::vm::static_atoms;
+use crate::vm::static_atoms::PropertyName;
 
 /// Retain the canonical hash alongside its id. Growing the table moves
 /// these pairs without reading the spelling or decoding any code units.
@@ -61,6 +62,22 @@ impl Vm {
         let entry = IndexedAtom { id, hash };
         self.atoms
             .insert_unique(entry.bucket_hash(), entry, IndexedAtom::bucket_hash);
+    }
+
+    /// The atom a host name names: a static name is its id, runtime text is interned.
+    pub(crate) fn property_name_atom(&mut self, name: PropertyName<'_>) -> Atom {
+        match name {
+            PropertyName::Static(atom) => atom,
+            PropertyName::Text(text) => self.intern_atom(text),
+        }
+    }
+
+    /// The atom a host name names when one exists, interning nothing.
+    pub(crate) fn lookup_property_name(&self, name: PropertyName<'_>) -> Option<Atom> {
+        match name {
+            PropertyName::Static(atom) => Some(atom),
+            PropertyName::Text(text) => self.lookup_atom(text),
+        }
     }
 
     pub fn intern_atom(&mut self, name: &str) -> Atom {

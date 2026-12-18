@@ -75,8 +75,7 @@ impl Vm {
             }
             let mut flags = RegExpFlags::default();
             for (property, _, flag) in REGEXP_FLAG_ACCESSORS {
-                let atom = vm.intern_atom(property);
-                let value = vm.get_property(p, receiver, atom)?;
+                let value = vm.get_property(p, receiver, *property)?;
                 if vm.truthy(value) {
                     flags = flags | *flag;
                 }
@@ -93,7 +92,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.with_call_roots([receiver], |vm| {
             vm.require_object(p, receiver, Expected::RegExpPrototypeToStringCalledOnIncompatibleReceiver)?;
-            let source_atom = vm.intern_atom("source");
+            let source_atom = crate::vm::static_atoms::static_atom!("source");
             let flags_atom = vm.atom.runtime.regexp_flags;
             let source = vm.get_property(p, receiver, source_atom)?;
             let source = vm.coerce_js_string(p, source)?;

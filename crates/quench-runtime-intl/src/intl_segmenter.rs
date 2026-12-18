@@ -24,7 +24,7 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<(), JsError> {
         let constructor = self.native_in(Native::IntlSegmenter, global, Some(global));
-        self.set_builtin_function_name(constructor, "Segmenter")?;
+        self.set_builtin_function_name(constructor, quench_runtime::static_atom!("Segmenter"))?;
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
@@ -32,8 +32,8 @@ impl Vm {
         self.link_frozen_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.Segmenter")?;
         for (name, native) in [
-            ("segment", Native::IntlSegmenterSegment),
-            ("resolvedOptions", Native::IntlSegmenterResolvedOptions),
+            (quench_runtime::static_atom!("segment"), Native::IntlSegmenterSegment),
+            (quench_runtime::static_atom!("resolvedOptions"), Native::IntlSegmenterResolvedOptions),
         ] {
             let method = self.native_in(native, global, Some(global));
             self.set_builtin_function_name(method, name)?;
@@ -42,13 +42,13 @@ impl Vm {
         let segments_prototype = self.install_segments_prototype(global, object_prototype)?;
         let containing =
             self.native_in(Native::IntlSegmenterSegmentsContaining, global, Some(global));
-        self.set_builtin_function_name(containing, "containing")?;
-        self.set_builtin_value_named(segments_prototype, "containing", containing)?;
+        self.set_builtin_function_name(containing, quench_runtime::static_atom!("containing"))?;
+        self.set_builtin_value_named(segments_prototype, quench_runtime::static_atom!("containing"), containing)?;
         let supported =
             self.native_in(Native::IntlSegmenterSupportedLocalesOf, global, Some(global));
-        self.set_builtin_function_name(supported, "supportedLocalesOf")?;
-        self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)?;
-        self.set_builtin_value_named(intl, "Segmenter", constructor)
+        self.set_builtin_function_name(supported, quench_runtime::static_atom!("supportedLocalesOf"))?;
+        self.set_builtin_value_named(constructor, quench_runtime::static_atom!("supportedLocalesOf"), supported)?;
+        self.set_builtin_value_named(intl, quench_runtime::static_atom!("Segmenter"), constructor)
     }
 
     fn install_segments_prototype(
@@ -72,11 +72,11 @@ impl Vm {
         );
         self.install_builtin_to_string_tag(iterator_prototype, "Segmenter String Iterator")?;
         let next = self.native_in(Native::IntlSegmenterIteratorNext, global, Some(global));
-        self.set_builtin_function_name(next, "next")?;
-        self.set_builtin_value_named(iterator_prototype, "next", next)?;
+        self.set_builtin_function_name(next, quench_runtime::static_atom!("next"))?;
+        self.set_builtin_value_named(iterator_prototype, quench_runtime::static_atom!("next"), next)?;
         let iterator =
             self.native_in(Native::IntlSegmenterSegmentsIterator, global, Some(global));
-        self.set_builtin_function_name(iterator, "[Symbol.iterator]")?;
+        self.set_builtin_function_name(iterator, quench_runtime::static_atom!("[Symbol.iterator]"))?;
         let symbol_iterator = self.well_known_symbols[WellKnownSymbol::Iterator];
         self.set_symbol_property(segments_prototype, symbol_iterator, iterator)?;
         Ok(segments_prototype)
@@ -286,14 +286,14 @@ impl Vm {
             self.realm_object_prototype(self.realm.globals),
         ));
         let text = self.allocate_string(text);
-        self.set_named(p, object, "segment", text)?;
-        self.set_named(p, object, "index", Value::number(start as f64))?;
-        self.set_named(p, object, "input", input)?;
+        self.set_named(p, object, quench_runtime::static_atom!("segment"), text)?;
+        self.set_named(p, object, quench_runtime::static_atom!("index"), Value::number(start as f64))?;
+        self.set_named(p, object, quench_runtime::static_atom!("input"), input)?;
         if word {
             self.set_named(
                 p,
                 object,
-                "isWordLike",
+                quench_runtime::static_atom!("isWordLike"),
                 if word_like { Value::TRUE } else { Value::FALSE },
             )?;
         }

@@ -120,7 +120,7 @@ pub(crate) fn exception_with_host_port(
         c.assign_named_property_rooted(error, name, value)?;
     }
     if has_port {
-        c.assign_named_property_rooted(error, "port", port)?;
+        c.assign_named_property_rooted(error, quench_runtime::static_name!("port"), port)?;
     }
     Ok(error)
 }

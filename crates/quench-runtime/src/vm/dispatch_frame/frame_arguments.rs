@@ -305,7 +305,7 @@ impl Vm {
         }
         self.heap.set_fresh_arguments_object(arguments);
         self.define_length_property(arguments, self.atom.length, args.len())?;
-        let callee = self.intern_atom("callee");
+        let callee = crate::vm::static_atoms::static_atom!("callee");
         self.initialize_callee_property(arguments, callee, callable, expose_callee)?;
         if let Some(iterator) = self.well_known_symbols.get(WellKnownSymbol::Iterator) {
             self.define_iterator_property(arguments, iterator)?;

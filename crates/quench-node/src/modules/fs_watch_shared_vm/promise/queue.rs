@@ -17,7 +17,7 @@ pub(super) fn queue_length(context: &mut NativeContext<'_>, queue: RootId) -> Re
 
 pub(super) fn clear_queue(context: &mut NativeContext<'_>, queue: RootId) -> Result<(), RootedError> {
     let zero = context.number(0.0);
-    context.set_named_property_rooted(queue, "length", zero)?;
+    context.set_named_property_rooted(queue, quench_runtime::static_name!("length"), zero)?;
     Ok(())
 }
 

@@ -203,7 +203,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         c.with_startup_intrinsics(|c| {
             let binding = c.object_rooted()?;
             let global = c.global_root()?;
-            let array_buffer = c.get_named_property_rooted(global, "ArrayBuffer")?;
+            let array_buffer = c.get_named_property_rooted(global, quench_runtime::static_name!("ArrayBuffer"))?;
             for &(name, operation, registration) in NATIVES {
                 let display = match registration {
                     Registration::Method => name,

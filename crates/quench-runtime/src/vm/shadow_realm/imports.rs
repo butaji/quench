@@ -64,9 +64,9 @@ impl Vm {
         rejected: bool,
     ) -> Result<Value, JsError> {
         let env = self.object();
-        let export_atom = self.intern_atom("\0quench:shadow-export-name");
-        let caller_atom = self.intern_atom("\0quench:shadow-import-caller");
-        let rejected_atom = self.intern_atom("\0quench:shadow-import-rejected");
+        let export_atom = crate::vm::static_atoms::static_atom!("\0quench:shadow-export-name");
+        let caller_atom = crate::vm::static_atoms::static_atom!("\0quench:shadow-import-caller");
+        let rejected_atom = crate::vm::static_atoms::static_atom!("\0quench:shadow-import-rejected");
         self.set_property(env, export_atom, export_name)?;
         self.set_property(env, caller_atom, caller_global)?;
         self.set_property(
@@ -83,9 +83,9 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let env = self.active_native_env().unwrap_or(Value::NULL);
-        let export_atom = self.intern_atom("\0quench:shadow-export-name");
-        let caller_atom = self.intern_atom("\0quench:shadow-import-caller");
-        let rejected_atom = self.intern_atom("\0quench:shadow-import-rejected");
+        let export_atom = crate::vm::static_atoms::static_atom!("\0quench:shadow-export-name");
+        let caller_atom = crate::vm::static_atoms::static_atom!("\0quench:shadow-import-caller");
+        let rejected_atom = crate::vm::static_atoms::static_atom!("\0quench:shadow-import-rejected");
         let export_name = self
             .own_property(env, export_atom)
             .unwrap_or(Value::UNDEFINED);

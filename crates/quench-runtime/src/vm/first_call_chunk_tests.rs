@@ -12,7 +12,7 @@ fn stub_constructed_by_super_keeps_the_derived_new_target() {
     let program = Engine::specialize(source, "first-call-super.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
-    let name = vm.intern_atom("result");
+    let name = crate::vm::static_atoms::static_atom!("result");
     let value = vm.own_property(vm.realm.globals, name).unwrap();
     assert_eq!(
         vm.to_string(&program, value).unwrap(),
@@ -25,7 +25,7 @@ pub(super) fn result_of(source: &str) -> String {
     let program = Engine::specialize(source, "first-call-direct.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
-    let name = vm.intern_atom("result");
+    let name = crate::vm::static_atoms::static_atom!("result");
     let value = vm.own_property(vm.realm.globals, name).unwrap();
     vm.to_string(&program, value).unwrap()
 }
@@ -93,7 +93,7 @@ fn result_and_programs(source: &str) -> (String, usize) {
     let program = Engine::specialize(source, "first-call-append.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
-    let name = vm.intern_atom("result");
+    let name = crate::vm::static_atoms::static_atom!("result");
     let value = vm.own_property(vm.realm.globals, name).unwrap();
     (vm.to_string(&program, value).unwrap(), vm.programs.len())
 }
@@ -147,7 +147,7 @@ fn a_large_host_scripts_chunks_append_to_the_program_it_runs() {
     let programs = vm.programs.len();
     vm.evaluate_embedding_specialized_script(&source, "large-script.js")
         .unwrap();
-    let name = vm.intern_atom("result");
+    let name = crate::vm::static_atoms::static_atom!("result");
     let value = vm.own_property(vm.realm.globals, name).unwrap();
     assert_eq!(vm.to_string(&entry, value).unwrap(), "11,15,50");
     assert_eq!(
@@ -178,7 +178,7 @@ fn a_large_dynamic_functions_nested_declarations_compile_on_first_call() {
     vm.execute(&entry).unwrap();
     let programs = vm.programs.len();
     vm.execute(&program).unwrap();
-    let name = vm.intern_atom("result");
+    let name = crate::vm::static_atoms::static_atom!("result");
     let value = vm.own_property(vm.realm.globals, name).unwrap();
     assert_eq!(vm.to_string(&program, value).unwrap(), "11,15,50;6");
     assert_eq!(
@@ -208,7 +208,7 @@ fn a_function_past_the_local_slot_limit_is_rejected() {
     .unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
-    let name = vm.intern_atom("result");
+    let name = crate::vm::static_atoms::static_atom!("result");
     let value = vm.own_property(vm.realm.globals, name).unwrap();
     assert_eq!(vm.to_string(&program, value).unwrap(), "function");
 }

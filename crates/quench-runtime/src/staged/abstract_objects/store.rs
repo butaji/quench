@@ -31,7 +31,7 @@ impl Objects {
             // constant computed keys. Unknown keys retire this proof.
             regexp_observed: !program.regexp_literal_sites.is_empty()
                 && (["RegExp", "globalThis", "global", "eval", "Function"].into_iter()
-                    .chain(crate::vm::regexp::REGEXP_LEGACY_STATICS.iter().map(|(key, _)| *key))
+                    .chain(crate::vm::regexp::REGEXP_LEGACY_STATICS.iter().map(|legacy| crate::vm::static_atoms::name_text(legacy.name)))
                     .any(|key| set.find_text(key).is_some())),
             literals: set
                 .programs()

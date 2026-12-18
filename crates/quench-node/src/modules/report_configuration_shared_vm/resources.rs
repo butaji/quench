@@ -77,7 +77,7 @@ pub(super) fn resource_usage(context: &mut Context<'_>) -> Result<RootId, Rooted
     memory_members(context, record)?;
     let usage = rusage(libc::RUSAGE_SELF)?;
     let cpu = cpu_usage(context, &usage)?;
-    let activity = context.get_named_property_rooted(cpu, "fsActivity")?;
+    let activity = context.get_named_property_rooted(cpu, quench_runtime::static_name!("fsActivity"))?;
     copy_cpu_members(context, record, cpu)?;
     number(context, record, "maxRss", usage.max_rss_bytes)?;
     let faults = context.object_rooted()?;
@@ -138,7 +138,7 @@ fn copy_cpu_members(
 /// `process.env` as the script sees it.
 pub(super) fn environment(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     let process = process(context)?;
-    let env = context.get_named_property_rooted(process, "env")?;
+    let env = context.get_named_property_rooted(process, quench_runtime::static_name!("env"))?;
     let result = context.object_rooted()?;
     for key in context.enumerable_own_keys_rooted(env, false, true)? {
         let value = context.get_property_rooted(env, key)?;

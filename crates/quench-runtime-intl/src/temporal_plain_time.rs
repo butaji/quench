@@ -15,13 +15,13 @@ use self::install::TemporalPlainTimeInstallVm;
 pub(crate) use self::string::TemporalPlainTimeStringVm;
 pub(crate) use self::with::TemporalPlainTimeWithVm;
 
-const PLAIN_TIME_FIELDS: [&str; 6] = [
-    "hour",
-    "minute",
-    "second",
-    "millisecond",
-    "microsecond",
-    "nanosecond",
+const PLAIN_TIME_FIELDS: [quench_runtime::bytecode::Atom; 6] = [
+    quench_runtime::static_atom!("hour"),
+    quench_runtime::static_atom!("minute"),
+    quench_runtime::static_atom!("second"),
+    quench_runtime::static_atom!("millisecond"),
+    quench_runtime::static_atom!("microsecond"),
+    quench_runtime::static_atom!("nanosecond"),
 ];
 const PLAIN_TIME_FIELD_COUNT: usize = 6;
 const DEFAULT_DIFFERENCE_LARGEST_UNIT: &str = "hour";
@@ -32,13 +32,13 @@ const PLAIN_TIME_MINIMUM: i32 = 0;
 const PLAIN_TIME_HOUR_LIMIT: i32 = 23;
 const PLAIN_TIME_MINUTE_SECOND_LIMIT: i32 = 59;
 const PLAIN_TIME_SUBSECOND_LIMIT: i32 = 999;
-const PLAIN_TIME_WITH_FIELDS: [(&str, i32); 6] = [
-    ("hour", PLAIN_TIME_HOUR_LIMIT),
-    ("microsecond", PLAIN_TIME_SUBSECOND_LIMIT),
-    ("millisecond", PLAIN_TIME_SUBSECOND_LIMIT),
-    ("minute", PLAIN_TIME_MINUTE_SECOND_LIMIT),
-    ("nanosecond", PLAIN_TIME_SUBSECOND_LIMIT),
-    ("second", PLAIN_TIME_MINUTE_SECOND_LIMIT),
+const PLAIN_TIME_WITH_FIELDS: [(quench_runtime::bytecode::Atom, i32); 6] = [
+    (quench_runtime::static_atom!("hour"), PLAIN_TIME_HOUR_LIMIT),
+    (quench_runtime::static_atom!("microsecond"), PLAIN_TIME_SUBSECOND_LIMIT),
+    (quench_runtime::static_atom!("millisecond"), PLAIN_TIME_SUBSECOND_LIMIT),
+    (quench_runtime::static_atom!("minute"), PLAIN_TIME_MINUTE_SECOND_LIMIT),
+    (quench_runtime::static_atom!("nanosecond"), PLAIN_TIME_SUBSECOND_LIMIT),
+    (quench_runtime::static_atom!("second"), PLAIN_TIME_MINUTE_SECOND_LIMIT),
 ];
 const DECIMAL_BASE: i128 = 10;
 pub(crate) const MINUTES_PER_HOUR: i128 = 60;
@@ -56,17 +56,17 @@ impl Vm {
     ) -> Result<(), JsError> {
         let constructor =
             self.native_in(Native::TemporalPlainTime, temporal, Some(self.realm.globals));
-        self.set_builtin_function_name(constructor, "PlainTime")?;
+        self.set_builtin_function_name(constructor, quench_runtime::static_atom!("PlainTime"))?;
         let prototype = self.object();
         self.proto.temporal_plain_time = prototype;
         self.link_frozen_constructor(constructor, prototype)?;
-        self.set_builtin_named(p, constructor, "compare", Native::TemporalPlainTimeCompare)?;
-        self.set_builtin_named(p, constructor, "from", Native::TemporalPlainTimeFrom)?;
+        self.set_builtin_named(p, constructor, quench_runtime::static_atom!("compare"), Native::TemporalPlainTimeCompare)?;
+        self.set_builtin_named(p, constructor, quench_runtime::static_atom!("from"), Native::TemporalPlainTimeFrom)?;
         self.install_plain_time_methods(p, prototype)?;
         self.install_plain_time_getters(prototype)?;
-        self.set_builtin_named(p, prototype, "valueOf", Native::TemporalPlainTimeValueOf)?;
+        self.set_builtin_named(p, prototype, quench_runtime::static_atom!("valueOf"), Native::TemporalPlainTimeValueOf)?;
         self.install_temporal_to_string_tag(prototype, "PlainTime")?;
-        self.set_builtin_value_named(temporal, "PlainTime", constructor)
+        self.set_builtin_value_named(temporal, quench_runtime::static_atom!("PlainTime"), constructor)
     }
 
     pub(super) fn temporal_plain_time_construct(
@@ -216,8 +216,7 @@ impl Vm {
         let prototype = self.temporal_prototype(p, TemporalPrototype::PlainTime)?;
         let object = self.allocate_object(Self::empty_object(prototype));
         for (name, value) in PLAIN_TIME_FIELDS.into_iter().zip(time) {
-            let atom = self.intern_atom(name);
-            self.set_property(object, atom, Value::number(f64::from(value)))?;
+            self.set_property(object, name, Value::number(f64::from(value)))?;
         }
         Ok(object)
     }

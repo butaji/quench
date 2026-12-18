@@ -367,7 +367,7 @@ pub(crate) fn parent_deprecated(
         .iter()
         .any(|flag| flag == "--pending-deprecation")
         || process_env(context, "NODE_PENDING_DEPRECATION")?.as_deref() == Some("1");
-    if pending && !context.has_own_property_rooted(warned, "done")? {
+    if pending && !context.has_own_property_rooted(warned, quench_runtime::static_name!("done"))? {
         let yes = context.boolean(true);
         set_checked(context, warned, "done", yes, "install module.")?;
         let global = context.global_root()?;

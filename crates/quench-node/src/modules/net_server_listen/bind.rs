@@ -77,7 +77,7 @@ pub(super) fn record_connection_key(
         IPV4_KEY_FAMILY
     };
     let value = context.string_rooted(&format!("{family}:{}:{port}", bound.ip()));
-    ensure(context.set_named_property_rooted(server, "_connectionKey", value)?, || RootedError::host("cannot set net server connection key"))?;
+    ensure(context.set_named_property_rooted(server, quench_runtime::static_name!("_connectionKey"), value)?, || RootedError::host("cannot set net server connection key"))?;
     Ok(())
 }
 

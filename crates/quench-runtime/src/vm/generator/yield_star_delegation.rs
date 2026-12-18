@@ -214,7 +214,7 @@ impl Vm {
         destination: Register,
         value: Value,
     ) -> Result<Value, JsError> {
-        let throw_atom = self.intern_atom("throw");
+        let throw_atom = crate::vm::static_atoms::static_atom!("throw");
         let method = match self.get_property(p, iterator, throw_atom) {
             Ok(method) => method,
             Err(error) => return self.resume_generator(p, generator, &[], Some(error)),

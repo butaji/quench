@@ -34,7 +34,7 @@ pub struct TypedArrayRow {
     pub(crate) kind: TypedArrayKind,
     pub(crate) native: Native,
     pub(crate) brand: crate::BuiltinBrand,
-    pub(crate) name: &'static str,
+    pub(crate) name: crate::bytecode::Atom,
     pub(crate) width: usize,
 }
 
@@ -47,7 +47,7 @@ macro_rules! typed_array_rows {
                 kind: TypedArrayKind::$kind,
                 native: Native::$native,
                 brand: crate::BuiltinBrand::$native,
-                name: $name,
+                name: crate::vm::static_atoms::atom($name),
                 width: $width,
             },
         )*];
@@ -112,7 +112,7 @@ impl TypedArrayKind {
     }
 
     /// The constructor's name, which is also the kind's class name.
-    pub(crate) const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> crate::bytecode::Atom {
         TYPED_ARRAYS[self as usize].name
     }
 

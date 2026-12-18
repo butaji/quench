@@ -39,16 +39,16 @@ impl Vm {
     ) -> Result<(), JsError> {
         let constructor =
             self.native_in(Native::TemporalInstant, temporal, Some(self.realm.globals));
-        self.set_builtin_function_name(constructor, "Instant")?;
+        self.set_builtin_function_name(constructor, quench_runtime::static_atom!("Instant"))?;
         let prototype = self.object();
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
+        self.set_builtin_value_named(constructor, quench_runtime::static_atom!("prototype"), prototype)?;
         self.lock_instant_constructor_prototype(constructor)?;
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.set_builtin_value_named(prototype, quench_runtime::static_atom!("constructor"), constructor)?;
         self.install_instant_statics(p, constructor)?;
         self.install_instant_accessors(prototype)?;
         self.install_instant_methods(p, prototype)?;
         self.install_temporal_to_string_tag(prototype, "Instant")?;
-        self.set_builtin_value_named(temporal, "Instant", constructor)
+        self.set_builtin_value_named(temporal, quench_runtime::static_atom!("Instant"), constructor)
     }
 
     pub(super) fn temporal_instant_construct(

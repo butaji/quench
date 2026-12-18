@@ -44,8 +44,8 @@ fn binding() -> Binding {
         .host_function(operation!("cryptoHashBinding"))
         .unwrap();
     let binding = runtime.call_rooted(initialize, undefined, &[]).unwrap();
-    let hash = runtime.get_named_property_rooted(binding, "Hash").unwrap();
-    let hmac = runtime.get_named_property_rooted(binding, "Hmac").unwrap();
+    let hash = runtime.get_named_property_rooted(binding, quench_runtime::static_name!("Hash")).unwrap();
+    let hmac = runtime.get_named_property_rooted(binding, quench_runtime::static_name!("Hmac")).unwrap();
     let key = runtime
         .uint8_array_from_rooted(vec![0, 255, 1, 128, 42])
         .unwrap();
@@ -200,7 +200,7 @@ fn assert_survivor_and_rejected_receiver(
         hex_digest(runtime, handle),
         expected[0][1].as_str().unwrap()
     );
-    let update_method = runtime.get_named_property_rooted(handle, "update").unwrap();
+    let update_method = runtime.get_named_property_rooted(handle, quench_runtime::static_name!("update")).unwrap();
     let wrong = runtime.object_rooted().unwrap();
     let error = runtime
         .call_rooted(update_method, wrong, &[algorithm])

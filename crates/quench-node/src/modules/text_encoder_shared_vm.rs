@@ -20,7 +20,7 @@ pub(crate) fn constructor(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                 "TextEncoder",
                 brand,
             )?;
-            let prototype = c.get_named_property_rooted(constructor, "prototype")?;
+            let prototype = c.get_named_property_rooted(constructor, quench_runtime::static_name!("prototype"))?;
             define_data(
                 c,
                 constructor,
@@ -244,6 +244,6 @@ fn own_named_constructor(
     if !c.is_callable_rooted(value)? {
         return Ok(None);
     }
-    let name = c.get_named_property_rooted(value, "name")?;
+    let name = c.get_named_property_rooted(value, quench_runtime::static_name!("name"))?;
     Ok((c.string_text(name)?.as_deref() != Some("")).then_some(value))
 }

@@ -43,7 +43,7 @@ impl Vm {
         receiver: Value,
     ) -> Result<(JsString, JsString), JsError> {
         let name_atom = self.atom.runtime.name;
-        let message_atom = self.intern_atom("message");
+        let message_atom = crate::vm::static_atoms::static_atom!("message");
         let name = self.get_property(program, receiver, name_atom)?;
         let name = if name.is_undefined() {
             JsString::from_text("Error")
@@ -71,7 +71,7 @@ impl Vm {
             return display;
         }
         let name_atom = self.atom.runtime.name;
-        let message_atom = self.intern_atom("message");
+        let message_atom = crate::vm::static_atoms::static_atom!("message");
         let name = self
             .get_property(program, value, name_atom)
             .ok()
@@ -187,7 +187,7 @@ impl Vm {
         let message = self
             .heap
             .alloc_string(crate::stack::STACK_EXHAUSTED_MESSAGE.into());
-        self.set_builtin_value_named(object, "message", message)
+        self.set_builtin_value_named(object, crate::vm::static_atoms::static_atom!("message"), message)
             .expect("fresh error object accepts message");
         // A stack-limit error is created without invoking guest constructors,
         // but it should still preserve the active guest call sites for APIs

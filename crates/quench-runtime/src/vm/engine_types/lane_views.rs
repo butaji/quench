@@ -274,7 +274,7 @@ impl LaneView {
     }
 
     /// Retain the entry count when a hold releases a previously claimed prologue.
-    pub fn body_detail_in_lane(&self) -> (&'static str, Option<u32>, bool, bool) {
+    pub fn body_detail_in_lane(&self) -> (&str, Option<u32>, bool, bool) {
         let state = self.body_state();
         let entries = match state {
             BodyState::Warming(count) | BodyState::Held(count) => Some(count.saturating_u32()),

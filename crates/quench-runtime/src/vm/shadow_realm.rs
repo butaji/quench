@@ -16,9 +16,9 @@ impl Vm {
         let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_shadow_realm_methods(prototype, global)?;
         self.link_frozen_constructor(constructor, prototype)?;
-        self.set_builtin_function_name(constructor, "ShadowRealm")?;
+        self.set_builtin_function_name(constructor, crate::vm::static_atoms::static_atom!("ShadowRealm"))?;
         self.set_builtin_function_length(constructor, 0.0)?;
-        self.set_builtin_value_named(global, "ShadowRealm", constructor)?;
+        self.set_builtin_value_named(global, crate::vm::static_atoms::static_atom!("ShadowRealm"), constructor)?;
         self.install_builtin_to_string_tag(prototype, "ShadowRealm")?;
         Ok(prototype)
     }
@@ -30,9 +30,8 @@ impl Vm {
         global: Value,
     ) -> Result<(), JsError> {
         for (name, native, length) in [
-            ("evaluate", Native::ShadowRealmEvaluate, 1.0),
-            (
-                "importValue",
+            (crate::vm::static_atoms::static_atom!("evaluate"), Native::ShadowRealmEvaluate, 1.0),
+            (crate::vm::static_atoms::static_atom!("importValue"),
                 Native::ShadowRealmImportValue,
                 IMPORT_VALUE_LENGTH,
             ),
@@ -224,7 +223,7 @@ impl Vm {
         let result = (|| {
             let realm_record = self.create_realm(p)?;
             let record_root = self.heap.root(realm_record);
-            let global_atom = self.intern_atom("global");
+            let global_atom = crate::vm::static_atoms::static_atom!("global");
             let global = self.get_property(p, realm_record, global_atom);
             self.heap.release_root(record_root);
             let global_root = self.heap.root(global?);

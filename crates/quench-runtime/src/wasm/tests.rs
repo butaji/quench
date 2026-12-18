@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn lowered_module_atoms_start_with_the_static_prefix() {
+    let bodies = std::iter::empty::<WasmFunctionBody<
+        std::iter::Empty<Result<Operator<'static>, BinaryReaderError>>,
+    >>();
+    let module = Engine::lower_wasm_module_definition(
+        "static atom prefix",
+        bodies,
+        &WasmTypes::default(),
+        &[],
+    )
+    .unwrap();
+    assert_eq!(
+        module.residual().atoms.len(),
+        crate::bytecode::AtomTable::static_names().len()
+    );
+}
+
+#[test]
 fn hidden_if_inputs_do_not_expand_the_guest_local_index_domain() {
     let types = WasmTypes::from_functions([wasmparser::FuncType::new(
         [wasmparser::ValType::I32],

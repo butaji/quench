@@ -21,9 +21,9 @@ impl Vm {
         realm: Option<Value>,
     ) -> Result<(), JsError> {
         for (name, native) in [
-            ("next", Native::GeneratorNext),
-            ("return", Native::GeneratorReturn),
-            ("throw", Native::GeneratorThrow),
+            (crate::vm::static_atoms::static_atom!("next"), Native::GeneratorNext),
+            (crate::vm::static_atoms::static_atom!("return"), Native::GeneratorReturn),
+            (crate::vm::static_atoms::static_atom!("throw"), Native::GeneratorThrow),
         ] {
             let method = self.named_native_in(native, realm.unwrap_or(Value::NULL), realm, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
@@ -36,7 +36,7 @@ impl Vm {
         prototype: Value,
         constructor: Value,
     ) -> Result<(), JsError> {
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("constructor"), constructor)?;
         let constructor_atom = self.atom.runtime.constructor;
         self.set_property_attributes(
             prototype,
@@ -64,15 +64,13 @@ impl Vm {
             .expect("async iterator prototype is an object")
             .set_prototype(parent);
         for (symbol_name, native, function_name) in [
-            (
-                "asyncIterator",
+            (crate::vm::static_atoms::static_atom!("asyncIterator"),
                 Native::AsyncIteratorSelf,
-                "[Symbol.asyncIterator]",
+                crate::vm::static_atoms::static_atom!("[Symbol.asyncIterator]"),
             ),
-            (
-                "asyncDispose",
+            (crate::vm::static_atoms::static_atom!("asyncDispose"),
                 Native::AsyncIteratorDispose,
-                "[Symbol.asyncDispose]",
+                crate::vm::static_atoms::static_atom!("[Symbol.asyncDispose]"),
             ),
         ] {
             let Some(symbol) = self.well_known_symbols.named(symbol_name) else {
@@ -96,14 +94,14 @@ impl Vm {
         realm: Option<Value>,
     ) -> Result<(), JsError> {
         for (name, native) in [
-            ("next", Native::AsyncGeneratorNext),
-            ("return", Native::AsyncGeneratorReturn),
-            ("throw", Native::AsyncGeneratorThrow),
+            (crate::vm::static_atoms::static_atom!("next"), Native::AsyncGeneratorNext),
+            (crate::vm::static_atoms::static_atom!("return"), Native::AsyncGeneratorReturn),
+            (crate::vm::static_atoms::static_atom!("throw"), Native::AsyncGeneratorThrow),
         ] {
             let method = self.named_native_in(native, realm.unwrap_or(Value::NULL), realm, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.set_builtin_value_named(prototype, crate::vm::static_atoms::static_atom!("constructor"), constructor)?;
         let constructor_atom = self.atom.runtime.constructor;
         self.set_property_attributes(
             prototype,

@@ -38,7 +38,7 @@ impl Vm {
         if let Some(atom) = self.atom.meta_hooks.metatable_atom {
             return atom;
         }
-        let atom = self.intern_atom("\0quench:metatable");
+        let atom = crate::vm::static_atoms::static_atom!("\0quench:metatable");
         self.atom.meta_hooks.metatable_atom = Some(atom);
         atom
     }
