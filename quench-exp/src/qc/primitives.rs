@@ -53,7 +53,7 @@ macro_rules! natives {
     (; $($name:literal $f:ident),* $(,)?) => {
         /// Each primitive's QuenchCode name with its native: the arguments are read in place on
         /// the VM stack, never copied.
-        const PRIMITIVES: &[(&str, NativeFn)] = &[$(($name, {
+        pub(crate) const PRIMITIVES: &[(&str, NativeFn)] = &[$(($name, {
             fn native(vm: &mut Vm, a: Args) -> Result<usize, Value> {
                 // SAFETY: the arguments stay on the stack below anything the primitive calls.
                 let args = unsafe { &*(vm.args(a) as *const [Value]) };

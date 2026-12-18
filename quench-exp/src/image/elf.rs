@@ -16,6 +16,14 @@ const E_TYPE: usize = 16;
 const E_PHOFF: usize = 32;
 const E_PHENTSIZE: usize = 54;
 const E_PHNUM: usize = 56;
+const E_SHOFF: usize = 40;
+const E_SHENTSIZE: usize = 58;
+const E_SHNUM: usize = 60;
+const E_SHSTRNDX: usize = 62;
+/// Offsets in a section header.
+const SH_NAME: usize = 0;
+const SH_OFFSET: usize = 24;
+const SH_SIZE: usize = 32;
 /// The size of one program header, and the table's alignment.
 pub const PHDR_SIZE: usize = 56;
 const PHDR_ALIGN: u64 = 8;
@@ -133,4 +141,18 @@ pub fn with_segments(bootstrap: &[u8], segs: &[Segment]) -> Result<Vec<u8>, Stri
     let n = u16::try_from(table_len / PHDR_SIZE).map_err(|_| "too many program headers")?;
     out[E_PHNUM..E_PHNUM + 2].copy_from_slice(&n.to_le_bytes());
     Ok(out)
+}
+
+fn u32_at(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(b[at..at + 4].try_into().expect("4 bytes"))
+}
+
+/// The file bytes of the section named `name`.
+pub fn section<'e>(elf: &'e [u8], name: &str) -> Option<&'e [u8]> {
+    let (off, size, n) = (u64_at(elf, E_SHOFF) as usize, usize::from(u16_at(elf, E_SHENTSIZE)), usize::from(u16_at(elf, E_SHNUM)));
+    let header = |i: usize| elf.get(off + i * size..off + (i + 1) * size);
+    let bytes = |h: &[u8]| elf.get(u64_at(h, SH_OFFSET) as usize..(u64_at(h, SH_OFFSET) + u64_at(h, SH_SIZE)) as usize);
+    let names = bytes(header(usize::from(u16_at(elf, E_SHSTRNDX)))?)?;
+    let named = |h: &&[u8]| names.get(u32_at(h, SH_NAME) as usize..).is_some_and(|s| s.split(|&c| c == 0).next() == Some(name.as_bytes()));
+    (0..n).filter_map(header).find(named).and_then(bytes)
 }

@@ -11,7 +11,7 @@ const BYTE_MAX: i64 = u8::MAX as i64;
 /// `string.byte` refuses slices this long (`INT_MAX` in C).
 const SLICE_MAX: i64 = i32::MAX as i64;
 
-const FUNCTIONS: &[(&str, NativeFn)] = &[
+pub(crate) const FUNCTIONS: &[(&str, NativeFn)] = &[
     ("len", len),
     ("sub", sub),
     ("byte", byte),

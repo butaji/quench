@@ -7,7 +7,7 @@ use super::{arg_error, geti, len_of, lib_error, seti, set_field, set_field_fn};
 use crate::value::Value;
 use crate::vm::{Args, NativeFn, Vm, type_name};
 
-const FUNCTIONS: &[(&str, NativeFn)] = &[
+pub(crate) const FUNCTIONS: &[(&str, NativeFn)] = &[
     ("insert", insert),
     ("remove", remove),
     ("concat", concat),

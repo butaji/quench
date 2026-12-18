@@ -100,7 +100,7 @@ pub fn chunk_id(name: &[u8]) -> String {
 }
 
 /// Lua's `load(chunk [, chunkname])` for a string chunk: the function, or nil and the message.
-fn load_native(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+pub(crate) fn load_native(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let chunk = vm.arg(a, 0);
     let Some(src) = vm.str_bytes(chunk).map(<[u8]>::to_vec) else {
         let msg = vm.string(b"load: only string chunks are supported");

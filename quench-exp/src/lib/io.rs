@@ -10,8 +10,8 @@ use std::cell::Cell;
 
 type Res = Result<usize, Value>;
 
-const FUNCS: &[(&str, NativeFn)] = &[("write", write)];
-const FILE_FUNCS: &[(&str, NativeFn)] = &[("write", file_write)];
+pub(crate) const FUNCS: &[(&str, NativeFn)] = &[("write", write)];
+pub(crate) const FILE_FUNCS: &[(&str, NativeFn)] = &[("write", file_write)];
 
 thread_local! {
     /// The stdout file object, rooted in the registry for the life of the VM; `io.write` returns it.

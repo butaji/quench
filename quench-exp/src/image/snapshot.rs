@@ -42,6 +42,7 @@ pub fn build(alloc: &ImageAlloc, startup: impl FnOnce() -> Result<Vm, String>) -
     // SAFETY: the header's other fields, written once the arena is done.
     unsafe {
         (&raw mut (*h).magic).write(MAGIC);
+        (&raw mut (*h).abi).write(super::imports::ABI);
         (&raw mut (*h).vm).write(vm);
         (&raw mut (*h).words).write(words::save());
         Ok(std::slice::from_raw_parts(QDATA_BASE as *const u8, (*arena).top - QDATA_BASE))

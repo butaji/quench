@@ -9,6 +9,7 @@
 pub mod alloc;
 pub mod arena;
 pub mod elf;
+pub mod imports;
 pub mod layout;
 pub mod snapshot;
 pub mod words;
@@ -48,7 +49,7 @@ pub fn adopt(alloc: &ImageAlloc) -> Option<&'static mut Vm> {
     let h = QDATA_BASE as *mut Header;
     // SAFETY: a mapped `.qdata` starts with its header, and this process owns it from here on.
     let h = unsafe { &mut *h };
-    assert!(h.magic == MAGIC, "image: .qdata of another format");
+    assert!(h.abi == imports::ABI, "image: built against another bootstrap's imports");
     alloc.serve(&mut h.arena);
     words::restore(&h.words);
     // The per-process part of the startup: Lua seeds its generator from the clock and the pid.
@@ -89,8 +90,17 @@ pub fn qcode_segment(code: &[u8]) -> Option<Segment<'_>> {
     (!code.is_empty()).then_some(Segment { vaddr: QCODE_BASE, flags: PF_R | PF_X, bytes: code, memsz: code.len() })
 }
 
-/// The executable: `bootstrap` carrying `code` and the `.qdata` bytes `qdata`.
+/// The executable: `bootstrap` carrying `code` and the `.qdata` bytes `qdata`, refused when the
+/// image was built against other imports than the bootstrap's.
 pub fn executable(bootstrap: &[u8], code: &[u8], qdata: &[u8]) -> Result<Vec<u8>, String> {
+    let theirs = elf::section(bootstrap, imports::SECTION).and_then(imports::abi_of).ok_or("bootstrap: no import table")?;
+    let at = std::mem::offset_of!(Header, magic);
+    let header = qdata.get(..size_of::<Header>()).filter(|h| h[at..at + MAGIC.len()] == MAGIC).ok_or("image: not an image")?;
+    let at = std::mem::offset_of!(Header, abi);
+    let ours = u64::from_le_bytes(header[at..at + size_of::<u64>()].try_into().expect("8 bytes"));
+    if ours != theirs {
+        return Err(format!("image ABI {ours:016x} is not the bootstrap's {theirs:016x}"));
+    }
     let segs: Vec<Segment> = qcode_segment(code).into_iter().chain(qdata_segments(qdata)).collect();
     elf::with_segments(bootstrap, &segs)
 }

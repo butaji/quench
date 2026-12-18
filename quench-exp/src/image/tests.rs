@@ -9,6 +9,15 @@ fn pages(n: usize, used: &[usize]) -> Vec<u8> {
     b
 }
 
+/// `pages` starting with an image header built against `abi`.
+fn image(n: usize, used: &[usize], abi: u64) -> Vec<u8> {
+    let mut b = pages(n, used);
+    let (m, a) = (std::mem::offset_of!(Header, magic), std::mem::offset_of!(Header, abi));
+    b[m..m + MAGIC.len()].copy_from_slice(&MAGIC);
+    b[a..a + size_of::<u64>()].copy_from_slice(&abi.to_le_bytes());
+    b
+}
+
 #[test]
 fn long_zero_runs_become_segment_tails() {
     let gap = ZERO_RUN_PAGES;
@@ -29,7 +38,7 @@ fn short_zero_runs_stay_in_the_file() {
 #[test]
 fn segments_are_appended_with_a_mapped_table() {
     let boot = std::fs::read(std::env::current_exe().unwrap()).unwrap();
-    let qdata = pages(1, &[0]);
+    let qdata = image(1, &[0], imports::ABI);
     let exe = executable(&boot, b"code", &qdata).unwrap();
     let all = phdrs(&exe).unwrap();
     assert!(phdrs(&boot).unwrap().iter().all(|p| all.contains(p)));
@@ -45,8 +54,15 @@ fn segments_are_appended_with_a_mapped_table() {
 #[test]
 fn an_image_cannot_take_a_second_image() {
     let boot = std::fs::read(std::env::current_exe().unwrap()).unwrap();
-    let once = executable(&boot, &[], &pages(1, &[0])).unwrap();
-    assert!(executable(&once, &[], &pages(1, &[0])).is_err());
+    let once = executable(&boot, &[], &image(1, &[0], imports::ABI)).unwrap();
+    assert!(executable(&once, &[], &image(1, &[0], imports::ABI)).is_err());
+}
+
+#[test]
+fn an_image_of_other_imports_is_refused() {
+    let boot = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+    let err = executable(&boot, &[], &image(1, &[0], !imports::ABI)).unwrap_err();
+    assert!(err.contains("ABI"), "{err}");
 }
 
 #[test]

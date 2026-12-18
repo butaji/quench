@@ -22,6 +22,8 @@ pub const MAGIC: [u8; 8] = *b"QLIMG\0\0\x01";
 #[repr(C)]
 pub struct Header {
     pub magic: [u8; 8],
+    /// The ABI hash of the bootstrap's import table the image was built against.
+    pub abi: u64,
     /// The allocator's state: where it bumps next, and its free blocks.
     pub arena: super::arena::Arena,
     /// The startup VM, ready to run a script.
