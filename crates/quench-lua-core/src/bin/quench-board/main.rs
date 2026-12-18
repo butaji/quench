@@ -12,6 +12,9 @@
 //! binary and the best peer: callgrind instructions, page faults, RSS at exit, wall time and
 //! syscalls. See `limits.rs`.
 //!
+//! `quench-board --ab BASE_BIN NEW_BIN [benches...]` runs two quench builds on the same benchmarks
+//! and prints NEW over BASE (startup, RSS, time) with the bars against the best peer. See `ab.rs`.
+//!
 //! Bars against the best peer: startup <= 0.75x, memory <= 0.75x, speed >= 2.0x. A run counts
 //! when it exits 0 and prints the AWFY success line (`... ok N`).
 //! Quench is the `quench-lua-core` next to this binary, run on words; the environment passes
@@ -22,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+mod ab;
 mod limits;
 mod limits_report;
 mod measure;
@@ -38,7 +42,9 @@ const STARTUP_ARGS: &str = "1 1 1";
 const STARTUP_VERIFIED: &[(&str, &str)] = &[("cd", "1 2 1")];
 const DEFAULT_TIMEOUT_SECS: u64 = 120;
 const EXIT_FAILURE: i32 = 1;
+const EXIT_USAGE: i32 = 2;
 const LIMITS_FLAG: &str = "--limits";
+const AB_FLAG: &str = "--ab";
 
 struct Options {
     args: Option<String>,
@@ -47,7 +53,7 @@ struct Options {
 }
 
 fn options() -> Options {
-    let mut o = Options { args: None, timeout: Duration::from_secs(DEFAULT_TIMEOUT_SECS), files: Vec::new() };
+    let mut o = default_options();
     let mut argv = std::env::args().skip(1);
     while let Some(a) = argv.next() {
         match a.as_str() {
@@ -62,8 +68,13 @@ fn options() -> Options {
     o
 }
 
+/// The AWFY Lua benchmarks of the repository.
+fn awfy_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../quench-bench/lua/awfy")
+}
+
 fn awfy_files() -> Vec<PathBuf> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../quench-bench/lua/awfy");
+    let dir = awfy_dir();
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir).map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).collect()).unwrap_or_default();
     files.retain(|p| p.extension().is_some_and(|e| e == "lua"));
     files.sort();
@@ -84,6 +95,11 @@ impl Engine {
         c.stdout(Stdio::piped()).stderr(Stdio::piped());
         c
     }
+}
+
+/// The options of a run with no flags: the default timeout and the benchmarks' own sizes.
+fn default_options() -> Options {
+    Options { args: None, timeout: Duration::from_secs(DEFAULT_TIMEOUT_SECS), files: Vec::new() }
 }
 
 fn engines() -> Vec<Engine> {
@@ -155,6 +171,17 @@ const MS: f64 = 1000.0;
 const KB: f64 = 1024.0;
 
 fn main() {
+    if let Some(i) = std::env::args().position(|a| a == AB_FLAG) {
+        let argv: Vec<String> = std::env::args().skip(i + 1).collect();
+        match ab::parse(&argv) {
+            Ok(args) if ab::run(&args, &default_options()) => return,
+            Ok(_) => std::process::exit(EXIT_FAILURE),
+            Err(e) => {
+                eprintln!("quench-board --ab: {e}");
+                std::process::exit(EXIT_USAGE);
+            }
+        }
+    }
     if std::env::args().any(|a| a == LIMITS_FLAG) {
         if let Err(e) = limits::execute(std::env::args().skip(1).filter(|a| a != LIMITS_FLAG)) {
             eprintln!("quench-board --limits: {e}");
