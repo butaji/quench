@@ -164,4 +164,28 @@ fn third_projection_is_cogen() {
     assert_eq!(text(&mut vm, p3), text(&mut vm, p2), "cogen(qc-interp) is the second projection's compiler");
     let again = generate(&mut vm, cogen_f, ann_spec, "cogen");
     assert_eq!(text(&mut vm, again), ctext, "cogen(spec) is cogen");
+    for (name, r) in [("compiler", p2), ("cogen", cogen)] {
+        assert!(is_block_program(&mut vm, r), "{name} is a Block program");
+        assert!(!text(&mut vm, r).contains("(quote"), "{name} quotes no Block: code is data, unencoded");
+    }
+}
+
+fn is_block_program(vm: &mut Vm, prog: Value) -> bool {
+    call(vm, "block-program?", &[prog]).unwrap().truthy()
+}
+
+/// Closure: a residual is a Block program, and mix takes it again as a subject program, giving
+/// the same program back.
+#[test]
+fn residuals_are_blocks_mix_takes_again() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    load_source(&mut vm, QC_INTERP, "qc-interp").unwrap();
+    for &(src, want) in QC_PROGRAMS {
+        let prog = data(&mut vm, src).unwrap();
+        let (text1, _) = specialize(&mut vm, qc, QC_INTERP, "qi-run", &[false], &[prog]);
+        let r = data(&mut vm, &text1).unwrap();
+        assert!(is_block_program(&mut vm, r), "{text1}");
+        let (text2, f) = specialize(&mut vm, qc, &text1, "t%1", &[], &[]);
+        assert_eq!(run(&mut vm, f, &[]), want, "{text2}");
+    }
 }

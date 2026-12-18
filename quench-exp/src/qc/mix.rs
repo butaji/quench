@@ -23,6 +23,8 @@ pub const MIX: [&str; 3] = [
 pub const SPEC: &str = MIX[0];
 /// What a subject program running unspecialized needs beyond QuenchCode (cells).
 pub const PRELUDE: &str = include_str!("../../qc/mix-prelude.qc");
+/// The source-level Block grammar (`block-program?`).
+pub const BLOCK: &str = include_str!("../../qc/block.qc");
 
 pub fn shown(vm: &mut Vm, e: Value) -> String {
     String::from_utf8_lossy(&vm.print_value(e)).into_owned()
@@ -36,6 +38,7 @@ pub fn vm_with_mix() -> Result<(Vm, Value), String> {
     let qc = boot::compiler(&mut vm)?;
     load_source(&mut vm, &MIX.concat(), "mix")?;
     load_source(&mut vm, PRELUDE, "mix-prelude")?;
+    load_source(&mut vm, BLOCK, "block")?;
     Ok((vm, qc))
 }
 

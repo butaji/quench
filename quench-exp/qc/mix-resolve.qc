@@ -147,6 +147,13 @@
     (let ((slot (new-slot fi)))
       (list "esc" kind slot (rs-body f 3 (list (get (get f 2) 1) slot sc) fi fp)))))
 
+; (set! x e): a local's set, or a global's by its name.
+(define (rs-set e sc fi fp)
+  (let ((slot (lookup sc (get e 2))))
+    (if slot
+        (list "set" slot (rs (get e 3) sc fi fp))
+        (list "gset" (list "const" (get e 2)) (rs (get e 3) sc fi fp)))))
+
 (define RS-SPECIAL (table))
 (put! RS-SPECIAL "quote" (fn (e sc fi fp) (list "const" (get e 2))))
 (put! RS-SPECIAL "if" rs-if)
@@ -155,7 +162,7 @@
 (put! RS-SPECIAL "or" (fn (e sc fi fp) (rs-logic "or" e 2 sc fi fp)))
 (put! RS-SPECIAL "do" (fn (e sc fi fp) (rs-body e 2 sc fi fp)))
 (put! RS-SPECIAL "let" (fn (e sc fi fp) (rs-let e 1 sc fi fp)))
-(put! RS-SPECIAL "set!" (fn (e sc fi fp) (list "set" (local-slot (get e 2) sc) (rs (get e 3) sc fi fp))))
+(put! RS-SPECIAL "set!" rs-set)
 (put! RS-SPECIAL "while" (fn (e sc fi fp) (list "while" (rs (get e 2) sc fi fp) (rs-body e 3 sc fi fp))))
 (put! RS-SPECIAL "fn" rs-fn)
 (put! RS-SPECIAL "cell" (fn (e sc fi fp) (bta-error "a cell is made only as a let binding")))
