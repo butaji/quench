@@ -79,12 +79,12 @@ fn hylo_builds_no_intermediate_block() {
     let fused = vm.get_global("hylo");
     let (size, fib) = (vm.get_global("SIZE"), vm.get_global("FIB-SIZE"));
     let seed = Value::int(16);
-    let before = vm.heap.tables.len();
+    let before = vm.heap.tables.iter().count();
     let r = vm.call(fused, &[size, fib, seed, Value::NIL]).unwrap()[0];
-    assert_eq!(vm.heap.tables.len(), before, "hylo allocated");
+    assert_eq!(vm.heap.tables.iter().count(), before, "hylo allocated");
     let built = eval(&mut vm, "(cata SIZE (ana FIB 16) nil)");
     assert_eq!(shown(&mut vm, r), built);
-    assert!(vm.heap.tables.len() > before, "ana builds the Block");
+    assert!(vm.heap.tables.iter().count() > before, "ana builds the Block");
     assert_eq!(eval(&mut vm, "(sexp (ana FIB 2))"), "(seq (prim move (r 1) (i 1)) (prim move (r 1) (i 0)))");
 }
 

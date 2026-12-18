@@ -18,14 +18,17 @@ lua-interp.qc li-forin-body: cell-set! put!
 lua-interp.qc li-forin: cell-set! put!
 lua-interp.qc li-if: cell-set! put!
 lua-interp.qc li-items: put!
+lua-interp.qc li-label: cell-set! put!
 lua-interp.qc li-list: put!
 lua-interp.qc li-local-values: cell-set! put!
 lua-interp.qc li-local: cell-set! put!
 lua-interp.qc li-op: put!
 lua-interp.qc li-paren: put!
+lua-interp.qc li-region: cell-set! put!
 lua-interp.qc li-return: put!
 lua-interp.qc li-run: cell-set! put!
 lua-interp.qc li-stat: cell-set! put!
+lua-interp.qc li-statement: cell-set! put!
 lua-interp.qc li-step: put!
 lua-interp.qc li-store: put!
 lua-interp.qc li-table: put!
@@ -80,6 +83,8 @@ mix-bta.qc purity: put! set!
 mix-bta.qc raise: put! set!
 mix-bta.qc reach-from: put!
 mix-bta.qc reachable: put! set!
+mix-cells.qc sd-cell: put!
+mix-cells.qc sd-steal: put!
 mix-fold.qc sd-if: put!
 mix-fold.qc spec-fn: put!
 mix-fold.qc under-guard: put!
@@ -111,12 +116,13 @@ mix-spec.qc bind-arg: put!
 mix-spec.qc bind-static: put!
 mix-spec.qc fresh: put!
 mix-spec.qc memo-name: put!
+mix-spec.qc name-var: put!
+mix-spec.qc named: put!
 mix-spec.qc prepend: put!
 mix-spec.qc push-part: put!
 mix-spec.qc push-residual: put!
 mix-spec.qc push: put!
 mix-spec.qc sd-call: put!
-mix-spec.qc sd-cell: put!
 mix-spec.qc sd-do: put!
 mix-spec.qc sd-escape: put!
 mix-spec.qc sd-fn: put!
@@ -125,7 +131,6 @@ mix-spec.qc sd-frame: put!
 mix-spec.qc sd-let: put!
 mix-spec.qc sd-logic: put!
 mix-spec.qc sd-memo: put!
-mix-spec.qc sd-steal: put!
 mix-spec.qc sd-throw: put!
 mix-spec.qc sd-unfold: put!
 mix-spec.qc sd-unroll: put!
