@@ -92,9 +92,15 @@ fn arg(a: &[Value], i: usize) -> Value {
     a.get(i).copied().unwrap_or(Value::NIL)
 }
 
+#[inline(always)]
 fn int(vm: &mut Vm, a: &[Value], i: usize) -> Result<i64, Value> {
     let v = arg(a, i);
-    if v.is_int() { Ok(v.as_int()) } else { Err(error(vm, &format!("argument {} must be an integer", i + 1))) }
+    if v.is_int() { Ok(v.as_int()) } else { Err(not_int(vm, i)) }
+}
+
+#[cold]
+fn not_int(vm: &mut Vm, i: usize) -> Value {
+    error(vm, &format!("argument {} must be an integer", i + 1))
 }
 
 /// A 16-bit field from an integer argument: signed values wrap to their two's complement.

@@ -3,6 +3,7 @@
 //! primitives QuenchCode compilers call (`emit`, `const`, `child`, ...) both build through it.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 
 use crate::op::{Ins, NAMES, Op};
 use crate::proto::{Proto, UpvalDesc};
@@ -16,7 +17,27 @@ pub const MAX_INDEX: usize = u16::MAX as usize;
 pub struct Builder {
     pub proto: Proto,
     /// Each constant's index, by its value word: one copy of each constant.
-    const_index: HashMap<u64, u16>,
+    const_index: HashMap<u64, u16, BuildHasherDefault<WordHasher>>,
+}
+
+/// Hashes a value word by one multiplication (Fibonacci hashing): the keys are the compiler's own
+/// constants, so no flooding defense is needed, and SipHash cost more than the rest of `constant`.
+#[derive(Default)]
+struct WordHasher(u64);
+
+/// 2^64 / φ, odd: spreads consecutive words over the high bits the table reads.
+const FIBONACCI: u64 = 0x9E37_79B9_7F4A_7C15;
+
+impl Hasher for WordHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        bytes.iter().for_each(|&b| self.write_u64(u64::from(b)));
+    }
+    fn write_u64(&mut self, w: u64) {
+        self.0 = (self.0 ^ w).wrapping_mul(FIBONACCI);
+    }
 }
 
 /// The op called `name` in op.rs.
@@ -36,7 +57,7 @@ fn index(n: usize, what: &str) -> Result<u16, String> {
 impl Builder {
     pub fn new(name: &str, params: u8, vararg: bool) -> Builder {
         let proto = Proto { name: name.into(), params, vararg, regs: params, ..Proto::default() };
-        Builder { proto, const_index: HashMap::new() }
+        Builder { proto, const_index: HashMap::default() }
     }
 
     pub fn pc(&self) -> usize {
