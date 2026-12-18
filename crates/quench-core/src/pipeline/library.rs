@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 
 use super::{Warm, pe_words};
 use crate::dsl;
+use crate::dsl_manifest::Kind;
 use crate::heap::Heap;
 use crate::image;
 use crate::kernel::{Fault, Machine};
@@ -63,7 +64,7 @@ pub struct Plan {
 
 /// The machine a run starts from: restored from the boot image when it is valid, else booted from
 /// the DSL sources. The image holds the artifact and its facts, so `plan` need not read them again.
-pub fn boot() -> Result<Machine, (&'static str, Fault)> {
+pub fn boot() -> Result<Machine, (String, Fault)> {
     let image = cache_file(digest(), IMAGE_EXT).and_then(|path| image::load(&path, digest()));
     image.map_or_else(dsl::boot, Ok)
 }
@@ -146,8 +147,8 @@ pub fn digest() -> u64 {
     let mut h = fnv(FNV_OFFSET, FORMAT.as_bytes());
     h = fnv(h, env!("CARGO_PKG_VERSION").as_bytes());
     h = fnv(h, &exe_identity());
-    for (name, src) in dsl::SOURCES {
-        h = fnv(fnv(h, name.as_bytes()), dsl::source(name, src).as_bytes());
+    for module in dsl::modules(Kind::Source) {
+        h = fnv(fnv(h, module.name.as_bytes()), module.text.as_bytes());
     }
     h
 }
