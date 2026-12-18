@@ -62,6 +62,8 @@ pub fn params_of(params: &[Tree]) -> (&[Tree], bool) {
 
 pub struct Emit<'f> {
     pub facts: &'f Facts,
+    /// The ops' Blocks, which operators inline (`defop::native`).
+    pub ops: &'f crate::defop::Program,
     /// Primitive QuenchCode name → its Rust function in `crate::qc::primitives`.
     pub prims: HashMap<String, String>,
     pub strings: Vec<Vec<u8>>,
@@ -105,9 +107,10 @@ fn konst(field: &str, i: usize) -> T {
 }
 
 impl<'f> Emit<'f> {
-    pub fn new(facts: &'f Facts, prims: HashMap<String, String>) -> Emit<'f> {
+    pub fn new(facts: &'f Facts, ops: &'f crate::defop::Program, prims: HashMap<String, String>) -> Emit<'f> {
         Emit {
             facts,
+            ops,
             prims,
             strings: Vec::new(),
             string_index: HashMap::new(),

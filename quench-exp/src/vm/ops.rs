@@ -21,12 +21,4 @@ impl Vm {
     }
 }
 
-qc_macro::qc_ops!(
-    "qc/ops/prims.qc",
-    "qc/ops/data.qc",
-    "qc/ops/math.qc",
-    "qc/ops/cmp.qc",
-    "qc/ops/table.qc",
-    "qc/ops/call.qc",
-    "qc/ops/loops.qc"
-);
+qc_macro::qc_ops!();

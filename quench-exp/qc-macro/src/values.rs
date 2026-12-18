@@ -163,7 +163,7 @@ impl Emit<'_> {
             let name = sym(name)?;
             stmts = stmts.add(match self.lookup(name)? {
                 Some((b, _)) => self.write(b, item(&xs, i))?,
-                None => self.store_global(name, item(&xs, i)),
+                None => self.store_global(name, item(&xs, i))?,
             });
         }
         Ok(block(stmts, value("NIL")))

@@ -23,10 +23,11 @@ pub fn expand(paths: &[String], prims: Vec<(String, String)>) -> R<TokenStream> 
     let native_names = defnatives(&forms);
     let forms = crate::expand::expand_all(&forms)?;
     let facts = analyze(&forms);
-    let mut e = Emit::new(&facts, prims.into_iter().collect::<HashMap<_, _>>());
+    let (ops, ops_track) = crate::defop::load()?;
+    let mut e = Emit::new(&facts, &ops, prims.into_iter().collect::<HashMap<_, _>>());
     e.native_names = native_names;
     let body = e.body(&forms, false)?;
-    Ok(assemble(&mut e, body, &fulls).into())
+    Ok(ops_track.add(assemble(&mut e, body, &fulls)).into())
 }
 
 fn assemble(e: &mut Emit, init_body: T, paths: &[String]) -> T {
@@ -42,6 +43,9 @@ fn assemble(e: &mut Emit, init_body: T, paths: &[String]) -> T {
         .id("use")
         .path(&["crate", "qc", "rt"])
         .p(";");
+    // The paths the ops' Blocks name (as `src/vm/ops.rs` resolves them for the handlers).
+    let block_paths = [&["crate", "vm", "prim"][..], &["crate", "vm", "Order"], &["crate", "vm", "raw_eq"], &["crate", "heap", "table", "Grow"]];
+    let uses = block_paths.iter().fold(uses, |acc, p| acc.p("#").bracket(t().id("allow").paren(t().id("unused_imports"))).id("use").path(p).p(";"));
     // The sources are inputs of the expansion: rebuild when one changes.
     let track = paths.iter().fold(t(), |acc, path| acc.id("const").id("_").p(":").p("&").bracket(t().id("u8")).p("=").id("include_bytes").p("!").paren(t().lit(Literal::string(path))).p(";"));
     let lambdas = e.functions();

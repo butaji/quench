@@ -84,8 +84,8 @@ impl Emit<'_> {
         if let Some(slot) = self.global_slot(name) {
             return Ok(slot);
         }
-        let key = self.string(name.as_bytes());
-        Ok(rt("global", [key]))
+        let (key, site) = self.field(name.as_bytes());
+        self.inline("GetGlobal", vec![("b", key), ("d", site)])
     }
 
     /// The program's global `name`: its slot in the registry, `vm.registry[k.g + i]`.
@@ -96,14 +96,14 @@ impl Emit<'_> {
     }
 
     /// Stores `v` into global `name`: the program's slot, or the VM's global table.
-    pub fn store_global(&mut self, name: &str, v: T) -> T {
-        match self.global_slot(name) {
+    pub fn store_global(&mut self, name: &str, v: T) -> R<T> {
+        Ok(match self.global_slot(name) {
             Some(slot) => slot.p("=").add(v).p(";"),
             None => {
-                let key = self.string(name.as_bytes());
-                tried(rt("set_global", [key, v])).p(";")
+                let (key, site) = self.field(name.as_bytes());
+                self.inline("SetGlobal", vec![("b", key), ("a", v), ("d", site)])?.p(";")
             }
-        }
+        })
     }
 
     fn special(&mut self, h: &str, args: &[Tree], tail: bool, all: bool) -> R<Option<T>> {
@@ -166,7 +166,7 @@ impl Emit<'_> {
             None => self.expr(&rest[0], false)?,
         };
         let (stmts, names) = self.anf(vec![v]);
-        let store = self.store_global(name, names[0].clone());
+        let store = self.store_global(name, names[0].clone())?;
         Ok(block(stmts.add(store), value("NIL")))
     }
 
@@ -239,7 +239,7 @@ impl Emit<'_> {
         let (stmts, n) = self.anf(vec![e]);
         let store = match self.lookup(name)? {
             Some((b, _)) => self.write(b, n[0].clone())?,
-            None => self.store_global(name, n[0].clone()),
+            None => self.store_global(name, n[0].clone())?,
         };
         Ok(block(stmts.add(store), value("NIL")))
     }
