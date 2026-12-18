@@ -3,6 +3,7 @@
 //! the compilers (Lua's and QuenchCode's own) are QuenchCode programs that run on the same
 //! interpreter.
 
+pub mod lua;
 pub mod op;
 pub mod proto;
 pub mod tree;

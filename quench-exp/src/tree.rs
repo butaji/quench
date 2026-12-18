@@ -9,6 +9,7 @@
 //! chunk      block
 //! block      stat*                               (a Node with tag "block")
 //! local      names exprs                         (names: a "names" node of Str)
+//! attrib     Str(name) Str("const"|"close")      (a local's name in "names" when it has an attrib)
 //! assign     targets exprs                       (targets/exprs: "list" nodes)
 //! callstat   call                                (a "call" or "method" node)
 //! if         cond block (cond block)* [block]    (pairs of test and body; an odd last is the else)
