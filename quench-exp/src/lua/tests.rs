@@ -37,27 +37,27 @@ fn awfy_programs_parse() {
 fn precedence_and_associativity() {
     assert_eq!(
         expr("1 + 2 * 3"),
-        r#"(binop "+" (int 1) (binop "*" (int 2) (int 3)))"#
+        r#"(+ (int 1) (* (int 2) (int 3)))"#
     );
     assert_eq!(
         expr("1 - 2 - 3"),
-        r#"(binop "-" (binop "-" (int 1) (int 2)) (int 3))"#
+        r#"(- (- (int 1) (int 2)) (int 3))"#
     );
     assert_eq!(
         expr("a .. b .. c"),
-        r#"(binop ".." (name "a") (binop ".." (name "b") (name "c")))"#
+        r#"(.. (name "a") (.. (name "b") (name "c")))"#
     );
     assert_eq!(
         expr("2 ^ 3 ^ 4"),
-        r#"(binop "^" (int 2) (binop "^" (int 3) (int 4)))"#
+        r#"(^ (int 2) (^ (int 3) (int 4)))"#
     );
     assert_eq!(
         expr("-x ^ 2"),
-        r#"(unop "-" (binop "^" (name "x") (int 2)))"#
+        r#"(neg (^ (name "x") (int 2)))"#
     );
     assert_eq!(
         expr("not a == b"),
-        r#"(binop "==" (unop "not" (name "a")) (name "b"))"#
+        r#"(== (not (name "a")) (name "b"))"#
     );
     assert_eq!(
         expr("a or b and c"),
@@ -65,17 +65,17 @@ fn precedence_and_associativity() {
     );
     assert_eq!(
         expr("1 + 2 .. 3"),
-        r#"(binop ".." (binop "+" (int 1) (int 2)) (int 3))"#
+        r#"(.. (+ (int 1) (int 2)) (int 3))"#
     );
     assert_eq!(
         expr("a | b ~ c & d << 1"),
-        r#"(binop "|" (name "a") (binop "~" (name "b") (binop "&" (name "c") (binop "<<" (name "d") (int 1)))))"#
+        r#"(| (name "a") (~ (name "b") (& (name "c") (<< (name "d") (int 1)))))"#
     );
     assert_eq!(
         expr("a // b % c"),
-        r#"(binop "%" (binop "//" (name "a") (name "b")) (name "c"))"#
+        r#"(% (// (name "a") (name "b")) (name "c"))"#
     );
-    assert_eq!(expr("~#t"), r##"(unop "~" (unop "#" (name "t")))"##);
+    assert_eq!(expr("~#t"), r##"(bnot (len (name "t")))"##);
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn strings() {
     assert_eq!(expr("'a\\z  \n  b'"), r#"(str "ab")"#);
     assert_eq!(
         expr(r#""it's" .. 'say "hi"'"#),
-        r#"(binop ".." (str "it's") (str "say \"hi\""))"#
+        r#"(.. (str "it's") (str "say \"hi\""))"#
     );
     assert_eq!(expr("\"a\\\nb\""), r#"(str "a\nb")"#);
     assert_eq!(expr("[[\nx]]"), r#"(str "x")"#);
@@ -174,7 +174,7 @@ fn tables_and_suffixes() {
     );
     assert_eq!(
         expr("{x == 1}"),
-        r#"(table (list (binop "==" (name "x") (int 1))) (list))"#
+        r#"(table (list (== (name "x") (int 1))) (list))"#
     );
     assert_eq!(expr("function() end"), r#"(func (names) #f (block) "")"#);
 }

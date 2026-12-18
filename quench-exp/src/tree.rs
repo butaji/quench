@@ -33,10 +33,10 @@
 //! index      obj key
 //! call       f exprs
 //! method     obj Str exprs
-//! binop      Str(op) l r                         (op: + - * / // % ^ .. == ~= < <= > >= & | ~ << >>)
-//! unop       Str(op) e                           (op: - not # ~)
+//! + - * / // % ^ .. == ~= < <= > >= & | ~ << >>   l r   (a binary operator is its node's tag)
 //! and        l r
 //! or         l r
+//! neg | not | len | bnot   e                     (unary - not # ~)
 //! table      list(items) list(field)             (field: a "field" node: key value)
 //! paren      e
 //! ```

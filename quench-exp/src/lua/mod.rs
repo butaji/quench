@@ -2,11 +2,15 @@
 
 mod expr;
 mod lex;
-pub(crate) mod num;
+pub mod load;
 mod parse;
 mod string;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod run_tests;
+#[cfg(test)]
+mod awfy_tests;
 
 use crate::tree::Tree;
 use std::fmt::Write;
