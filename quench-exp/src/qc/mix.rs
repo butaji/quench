@@ -2,9 +2,10 @@
 //! Futamura projections it makes: driving it from Rust, QuenchCode source as its data, and its
 //! residual programs compiled by qc.qc.
 
+pub use crate::qc::boot::compile_data;
 use crate::proto::Proto;
 use crate::qc::compile::compile_chunk;
-use crate::qc::primitives::{self, take_proto};
+use crate::qc::primitives;
 use crate::qc::reader::{self, read_all};
 use crate::qc::vm_heap::source_data;
 use crate::qc::{boot, mixrt};
@@ -74,63 +75,14 @@ pub fn list(vm: &mut Vm, items: &[Value]) -> Value {
     t
 }
 
-/// Program data (as mix makes it) compiled by qc.qc: the chunk's prototype.
-pub fn compile_data(vm: &mut Vm, qc: Value, program: Value, name: &str) -> Result<Proto, String> {
-    let name = vm.string(name.as_bytes());
-    let h = vm.call(qc, &[program, name]).map_err(|e| shown(vm, e))?;
-    h.first().and_then(|&h| take_proto(vm, h)).ok_or_else(|| "mix: qc.qc returned no prototype".into())
-}
-
 /// Program data as QuenchCode text: a string is a symbol, `(quote "s")` a string literal.
 pub fn text(vm: &mut Vm, program: Value) -> String {
     let mut out = String::new();
     for form in vm.items(program) {
-        reader::write(&tree(vm, form), &mut out);
+        reader::write(&boot::tree(vm, form), &mut out);
         out.push('\n');
     }
     out
-}
-
-fn tree(vm: &mut Vm, v: Value) -> Tree {
-    if let Some(s) = vm.str_bytes(v) {
-        return Tree::Sym(String::from_utf8_lossy(s).into_owned());
-    }
-    if crate::qc::vm_heap::kind(v) != "table" {
-        return crate::qc::heap::Heap::tree(vm, v).unwrap_or_else(|| atom(v));
-    }
-    let items = vm.items(v);
-    let quoted = items.len() == 2 && vm.str_bytes(items[0]) == Some(b"quote");
-    match items.get(1) {
-        Some(&d) if quoted => match datum(vm, d) {
-            Tree::List(l) => Tree::List(vec![Tree::Sym("quote".into()), Tree::List(l)]),
-            s => s,
-        },
-        _ => Tree::List(items.into_iter().map(|x| tree(vm, x)).collect()),
-    }
-}
-
-/// Quoted data as written: a string is a string literal.
-fn datum(vm: &mut Vm, v: Value) -> Tree {
-    if let Some(s) = vm.str_bytes(v) {
-        return Tree::Str(s.to_vec());
-    }
-    if crate::qc::vm_heap::kind(v) != "table" {
-        return tree(vm, v);
-    }
-    let items = vm.items(v);
-    Tree::List(items.into_iter().map(|x| datum(vm, x)).collect())
-}
-
-fn atom(v: Value) -> Tree {
-    if v.is_int() {
-        Tree::Int(v.as_int())
-    } else if v.is_float() {
-        Tree::Float(v.as_float())
-    } else if v == Value::TRUE || v == Value::FALSE {
-        Tree::Bool(v == Value::TRUE)
-    } else {
-        Tree::Nil
-    }
 }
 
 /// Instructions of a prototype and its nested ones.

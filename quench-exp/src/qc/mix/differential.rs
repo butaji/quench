@@ -19,8 +19,8 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("lua-expr", include_str!("../../../qc/lua-expr.qc")),
     ("lua", include_str!("../../../qc/lua.qc")),
     ("forms", include_str!("../forms.qc")),
-    ("qc", include_str!("../qc.qc")),
-    ("qc-ops", include_str!("../qc-ops.qc")),
+    ("qc-compiler", include_str!("../../../qc/gen/qc-compiler.qc")),
+    ("values", include_str!("../values.qc")),
 ];
 
 /// The seed: the QuenchCode compiler cogen makes of qc-interp, committed as generated.
@@ -146,58 +146,31 @@ fn generate(vm: &mut Vm, g: Value, src: &str) -> Result<String, String> {
     Ok(text(vm, r))
 }
 
-/// The generated compiler on every program, against qc.qc: the same function tree, and per
-/// function at most as many instructions.
+/// The generated compiler on every program, against the bootstrap (whose images qc.qc, the
+/// hand-written compiler the seed replaced, reproduced): the same function tree, and the
+/// instructions per function.
 #[test]
 fn generated_compiler_over_all_programs() {
     let (mut vm, g) = seed_vm();
-    let qc = boot::compiler(&mut vm).unwrap();
     let mut total = (0, 0);
     for &(name, src) in PROGRAMS {
-        let t = match generate(&mut vm, g, src) {
-            Ok(t) => t,
+        let generated = match boot::compile(&mut vm, g, src.as_bytes(), name) {
+            Ok(p) => p,
             Err(e) => {
                 eprintln!("{name}: generated compiler: {e}");
                 continue;
             }
         };
-        let residual = compile_chunk(&mut vm, &reader::read_all(t.as_bytes()).unwrap(), name).unwrap();
-        let direct = boot::compile(&mut vm, qc, src.as_bytes(), name).unwrap();
-        let guest = &residual.protos[0];
-        assert_eq!(guest.protos.len(), direct.protos.len(), "{name}: the guest's functions");
+        let direct = compile_chunk(&mut vm, &reader::read_all(src.as_bytes()).unwrap(), name).unwrap();
+        assert_eq!(generated.protos.len(), direct.protos.len(), "{name}: the program's functions");
         let mut ps = Vec::new();
-        pairs(guest, &direct, &mut ps);
-        let worse: Vec<_> = ps.iter().filter(|p| p.1 > p.2).collect();
+        pairs(&generated, &direct, &mut ps);
+        let longer = ps.iter().filter(|p| p.1 > p.2).count();
         let (a, b) = ps.iter().fold((0, 0), |s, p| (s.0 + p.1, s.1 + p.2));
         total = (total.0 + a, total.1 + b);
-        eprintln!("{name}: {} functions, {a} vs {b} instructions, {} longer", ps.len(), worse.len());
+        eprintln!("{name}: {} functions, {a} vs {b} instructions, {longer} longer", ps.len());
     }
     eprintln!("all: {} vs {} instructions", total.0, total.1);
-}
-
-/// qc.qc compiled by the generated compiler is a compiler that makes qc.qc's (the bootstrap's)
-/// images.
-#[test]
-fn generated_qc_qc_compiles_alike() {
-    let (mut vm, g) = seed_vm();
-    let qc = boot::compiler(&mut vm).unwrap();
-    crate::qc::native::qc_sources!(crate::qc::native::source_text, QC_TEXT);
-    let t = generate(&mut vm, g, QC_TEXT).unwrap();
-    let chunk = load_source(&mut vm, &t, "qc").unwrap();
-    let generated = vm.call(chunk, &[]).map_err(|e| shown(&mut vm, e)).unwrap()[0];
-    vm.registry.push(generated);
-    let compiled: Vec<_> = PROGRAMS.iter().filter(|(_, src)| boot::compile(&mut vm, qc, src.as_bytes(), "qc.qc").is_ok()).collect();
-    for &&(name, src) in &compiled {
-        let got = boot::compile(&mut vm, generated, src.as_bytes(), name).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let want = compile_chunk(&mut vm, &reader::read_all(src.as_bytes()).unwrap(), name).unwrap();
-        let (a, b) = (crate::qc::disasm::disasm(&mut vm, &got), crate::qc::disasm::disasm(&mut vm, &want));
-        if a != b {
-            std::fs::write("/tmp/claude-0/got.txt", &a).ok();
-            std::fs::write("/tmp/claude-0/want.txt", &b).ok();
-        }
-        assert!(a == b, "{name}");
-        assert_eq!(crate::qc::image::write(&mut vm, &got), crate::qc::image::write(&mut vm, &want), "{name}");
-    }
 }
 
 /// Runs `src` compiled by the generated compiler: its last form's value.
@@ -241,5 +214,16 @@ fn seed_compiles_itself() {
     let g2 = load_generated(&mut vm, g, &seed, "qc-compiler");
     for &(name, src) in PROGRAMS.iter().filter(|(name, _)| *name != "forms") {
         assert!(generate(&mut vm, g2, src) == generate(&mut vm, g, src), "{name}");
+    }
+}
+
+/// The seed compiled natively (qc_program!) generates what its bytecode does.
+#[test]
+fn native_seed_generates_alike() {
+    let (mut vm, g) = seed_vm();
+    let native = crate::qc::native::seed::install(&mut vm).map_err(|e| shown(&mut vm, e)).unwrap();
+    vm.registry.push(native);
+    for &(name, src) in PROGRAMS.iter().filter(|(name, _)| *name != "forms") {
+        assert!(generate(&mut vm, native, src) == generate(&mut vm, g, src), "{name}");
     }
 }
