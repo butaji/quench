@@ -149,9 +149,7 @@ impl Heap {
     fn push_tuple(&mut self, items: &[Boxed]) -> u32 {
         self.allocs += 1;
         self.tuple_words += items.len();
-        let off = self.arena.alloc(Kind::Tuple, items.len());
-        self.arena.payload_mut(off).copy_from_slice(items);
-        off
+        self.arena.alloc_from(Kind::Tuple, items)
     }
 
     fn big(&mut self, value: i64) -> Boxed {
@@ -177,11 +175,11 @@ impl Heap {
     /// A closure of residual function `func`, of `arity` parameters, over `captured`.
     pub fn new_closure(&mut self, func: u32, arity: i64, captured: Box<[Boxed]>) -> Boxed {
         self.allocs += 1;
-        let off = self.arena.alloc(Kind::Closure, CLOSURE_FIXED + captured.len());
-        let block = self.arena.payload_mut(off);
-        block[0] = Boxed::from_bits(u64::from(func));
-        block[1] = Boxed::from_bits(arity as u64);
-        block[CLOSURE_FIXED..].copy_from_slice(&captured);
+        let off = self.arena.alloc_with(Kind::Closure, CLOSURE_FIXED + captured.len(), |block| {
+            block[0] = Boxed::from_bits(u64::from(func));
+            block[1] = Boxed::from_bits(arity as u64);
+            block[CLOSURE_FIXED..].copy_from_slice(&captured);
+        });
         Boxed::func(off)
     }
 
