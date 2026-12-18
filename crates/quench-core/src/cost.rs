@@ -198,58 +198,60 @@ const fn is(s: &str, want: &str) -> bool {
     true
 }
 
-impl PrimCost {
-    /// The cost of the row `name` of `effect` and result type `result`: its measured price when the
-    /// calibrator has one (resolved here, at compile time), else the declared one.
-    #[must_use]
-    pub const fn of(name: &str, effect: Effect, result: &str) -> Self {
-        let mut declared = Self::derived(effect, result);
-        let mut i = 0;
-        while i < prim_costs::PRICES.len() {
-            let (row, _, price) = prim_costs::PRICES[i];
-            if is(row, name) {
-                declared.price = price;
-            }
-            i += 1;
-        }
-        declared
-    }
+/// The structure of a row of `effect` and result type `result`: its counts and whether its work
+/// depends on operand sizes. Pure and fact/emit rows are one operation; a read is a load; a write a
+/// store; an allocation an allocation. A row whose result is a tuple also allocates one.
+#[must_use]
+const fn shape(effect: Effect, result: &str) -> (Cost, bool) {
+    let alloc = matches!(effect, Effect::Alloc) || is(result, LIST);
+    let counts = Cost {
+        ops: if matches!(effect, Effect::Pure | Effect::Fact | Effect::Emit) { 1 } else { 0 },
+        loads: if matches!(effect, Effect::Read) { 1 } else { 0 },
+        stores: if matches!(effect, Effect::Write) { 1 } else { 0 },
+        branches: 0,
+        calls: 0,
+        allocs: if alloc { 1 } else { 0 },
+        alloc_bytes: if alloc { WORD_BYTES } else { 0 },
+    };
+    (counts, alloc || is(result, BYTES))
+}
 
-    /// The cost a row of `effect` and result type `result` has before measurement. Pure and
-    /// fact/emit rows are one operation; a read is a load; a write a store; an allocation an
-    /// allocation. A row whose result is a tuple also allocates one (its items are variable).
-    #[must_use]
-    pub const fn derived(effect: Effect, result: &str) -> Self {
-        let alloc = matches!(effect, Effect::Alloc) || is(result, LIST);
-        let counts = Cost {
-            ops: if matches!(effect, Effect::Pure | Effect::Fact | Effect::Emit) { 1 } else { 0 },
-            loads: if matches!(effect, Effect::Read) { 1 } else { 0 },
-            stores: if matches!(effect, Effect::Write) { 1 } else { 0 },
-            branches: 0,
-            calls: 0,
-            allocs: if alloc { 1 } else { 0 },
-            alloc_bytes: if alloc { WORD_BYTES } else { 0 },
-        };
-        Self {
-            price: Price {
-                ir: counts.units(),
-                ir_per_item: 0,
-                alloc_bytes: counts.alloc_bytes,
-                alloc_bytes_per_item: 0,
-                retained_bytes: 0,
-                cold_pages: 0,
-            },
-            counts,
-            variable: alloc || is(result, BYTES),
-        }
+/// The price of a row before measurement: its structure's units and bytes, nothing else.
+#[must_use]
+pub const fn declared_price(effect: Effect, result: &str) -> Price {
+    let (counts, _) = shape(effect, result);
+    Price {
+        ir: counts.units(),
+        ir_per_item: 0,
+        alloc_bytes: counts.alloc_bytes,
+        alloc_bytes_per_item: 0,
+        retained_bytes: 0,
+        cold_pages: 0,
     }
 }
 
+/// The slot of the row `name` in the price table, resolved at compile time (the kernel table stores
+/// it, so a run reads a price by index). A row with no entry is a compile error: run
+/// `quench-qc --calibrate` to add it.
+#[must_use]
+pub const fn price_slot(name: &str) -> u16 {
+    let mut i = 0;
+    while i < prim_costs::PRICES.len() {
+        if is(prim_costs::PRICES[i].0, name) {
+            return i as u16;
+        }
+        i += 1;
+    }
+    panic!("no price for a kernel row: run quench-qc --calibrate")
+}
+
 impl Prim {
-    /// This row's cost: its structure and its price (measured, or declared).
+    /// This row's cost: its structure, and its price (measured, or declared) from the table.
     #[must_use]
-    pub const fn cost(&self) -> PrimCost {
-        self.cost
+    pub fn cost(&self) -> PrimCost {
+        let price = prim_costs::PRICES[usize::from(self.slot)].2;
+        let (structure, variable) = shape(self.effect, self.result);
+        PrimCost { price, counts: Cost { alloc_bytes: price.alloc_bytes, ..structure }, variable }
     }
 }
 
@@ -319,16 +321,16 @@ mod tests {
 
     #[test]
     fn rows_follow_their_effect() {
-        let pure = PrimCost::derived(Effect::Pure, "num");
-        assert_eq!(pure.counts, Cost { ops: 1, ..Cost::ZERO });
-        assert!(!pure.variable);
-        assert_eq!(PrimCost::derived(Effect::Read, "any").counts.loads, 1);
-        assert_eq!(PrimCost::derived(Effect::Write, "any").counts.stores, 1);
-        let alloc = PrimCost::derived(Effect::Alloc, "int");
-        assert_eq!((alloc.counts.allocs, alloc.price.alloc_bytes, alloc.variable), (1, WORD_BYTES, true));
-        let tuple = PrimCost::derived(Effect::Pure, LIST);
-        assert_eq!((tuple.counts.ops, tuple.counts.allocs, tuple.variable), (1, 1, true));
-        assert!(PrimCost::derived(Effect::Pure, BYTES).variable);
+        let (pure, pure_var) = shape(Effect::Pure, "num");
+        assert_eq!(pure, Cost { ops: 1, ..Cost::ZERO });
+        assert!(!pure_var);
+        assert_eq!(shape(Effect::Read, "any").0.loads, 1);
+        assert_eq!(shape(Effect::Write, "any").0.stores, 1);
+        let (alloc, alloc_var) = shape(Effect::Alloc, "int");
+        assert_eq!((alloc.allocs, alloc.alloc_bytes, alloc_var), (1, WORD_BYTES, true));
+        let (tuple, tuple_var) = shape(Effect::Pure, LIST);
+        assert_eq!((tuple.ops, tuple.allocs, tuple_var), (1, 1, true));
+        assert!(shape(Effect::Pure, BYTES).1);
     }
 
     #[test]

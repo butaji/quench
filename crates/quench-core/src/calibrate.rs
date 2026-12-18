@@ -54,7 +54,7 @@ pub fn run(exe: &Path, out: &Path, declared_only: bool) -> Result<String, String
             Some(price) => rows.push(Row { name: p.name, measured: true, price }),
             None => {
                 let _ = writeln!(report, "unmeasured {}", p.name);
-                rows.push(Row { name: p.name, measured: false, price: p.cost.price });
+                rows.push(Row { name: p.name, measured: false, price: crate::cost::declared_price(p.effect, p.result) });
             }
         }
     }

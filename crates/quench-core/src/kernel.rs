@@ -32,7 +32,7 @@ pub use frame::Frame;
 pub use print::{Base, Built, Cost, Depth, Ladder};
 pub use run::{Executor, Run};
 
-use crate::cost::PrimCost;
+use crate::cost::price_slot;
 use crate::fact::Facts;
 use crate::fact_rows;
 use crate::heap::Heap;
@@ -140,8 +140,8 @@ pub struct Prim {
     pub run: PrimFn,
     /// The row on words; `None` when the row only makes sense on terms.
     pub word: Option<WordFn>,
-    /// What one call costs on each axis (`cost::PrimCost`).
-    pub cost: PrimCost,
+    /// The row's slot in the price table (`kernel::prim_costs`), resolved at compile time.
+    pub slot: u16,
 }
 
 /// A row both worlds run: `$m::$f` is generic over `Domain`, instantiated for terms and words.
@@ -154,7 +154,7 @@ macro_rules! shared {
             result: $result,
             run: $m::$f::<Machine>,
             word: Some($m::$f::<Heap>),
-            cost: PrimCost::of($name, $effect, $result),
+            slot: price_slot($name),
         }
     };
 }
@@ -169,7 +169,7 @@ macro_rules! term_only {
             result: $result,
             run: $run,
             word: None,
-            cost: PrimCost::of($name, $effect, $result),
+            slot: price_slot($name),
         }
     };
 }

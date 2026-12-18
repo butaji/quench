@@ -91,12 +91,10 @@ impl<P: Pricing> Span<P> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kernel::Effect;
-
     #[test]
     fn either_keeps_the_priced_path_of_each_chosen_branch() {
-        let read = Span::<Priced>::of_row(PrimCost::derived(Effect::Read, "any"));
-        let pure = Span::<Priced>::of_row(PrimCost::derived(Effect::Pure, "num"));
+        let read = Span::<Priced>::of_row(crate::kernel::lookup_name("load").expect("load is a row").cost());
+        let pure = Span::<Priced>::of_row(crate::kernel::lookup_name("+").expect("+ is a row").cost());
         let both = Span::either(read, pure);
         assert_eq!(both.worst_priced.ir, read.worst_priced.ir);
         assert_eq!(both.best_priced.ir, pure.best_priced.ir);
