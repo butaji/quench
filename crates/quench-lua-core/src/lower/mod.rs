@@ -109,19 +109,11 @@ pub struct Lowerer<'s> {
 
 /// Lowers the main chunk: sets `arg`, then runs the chunk as a function of its arguments
 /// inside a reset. The result is the results list, or an error payload `(lua-error v)`.
-pub fn lower_program(store: &mut Store, chunk: &Block, script: &str, args: &[String]) -> Lowered<T> {
+pub fn lower_program(store: &mut Store, chunk: &Block) -> Lowered<T> {
     let mut lw = Lowerer::new(store);
     lw.assigned = analysis::assigned_names(chunk);
     let main = lw.function(&[], true, chunk)?;
-    let values: Vec<T> = args.iter().map(|a| lw.bytes(a.as_bytes())).collect();
-    let arg_list = lw.runtime_list(&values);
-    let called = lw.app("lua-apply", &[main, arg_list]);
-    let run = lw.app("reset", &[called]);
-    let arg_table = lw.arg_table(script, args);
-    let globals = lw.atom("lua-globals");
-    let arg_key = lw.bytes(b"arg");
-    let set_arg = lw.app("lua-setindex", &[globals, arg_key, arg_table]);
-    let body = lw.app("do", &[set_arg, run]);
+    let body = lw.app("lua-run-chunk", &[main]);
     Ok(lw.with_sites(body))
 }
 
@@ -136,26 +128,6 @@ impl<'s> Lowerer<'s> {
             loops: Vec::new(),
             fresh_count: 0,
         }
-    }
-
-    /// The value of `arg`: `arg[0]` is the script, `arg[1..]` the arguments.
-    fn arg_table(&mut self, script: &str, args: &[String]) -> T {
-        let t = self.fresh("arg");
-        let mut sets = vec![self.rawset(t, 0, script.as_bytes())];
-        for (i, a) in args.iter().enumerate() {
-            let index = i64::try_from(i).map_or(0, |i| i + 1);
-            sets.push(self.rawset(t, index, a.as_bytes()));
-        }
-        sets.push(t);
-        let body = self.app("do", &sets);
-        let new_table = self.app("lua-new-table", &[]);
-        self.let1(t, new_table, body)
-    }
-
-    fn rawset(&mut self, t: T, key: i64, value: &[u8]) -> T {
-        let k = self.store.int(key);
-        let v = self.store.bytes(value);
-        self.app("lua-rawset", &[t, k, v])
     }
 
     pub(crate) fn atom(&mut self, name: &str) -> T {

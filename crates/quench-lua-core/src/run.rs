@@ -45,12 +45,19 @@ pub fn check_chunk(m: &mut Machine, chunk: &Block, script: &str, args: &[String]
 /// The term of the program: lowered in QuenchCode under `QUENCH_DEV=qc-lower`, else by the Rust
 /// lowering (which is also what the QuenchCode lowering falls back to).
 fn lower_term(m: &mut Machine, chunk: &Block, script: &str, args: &[String]) -> Result<T, String> {
+    m.input = Some(run_input(m, script, args));
     if quench_core::trace::dev("qc-lower")
-        && let Some(term) = lower_qc(m, chunk, script, args)?
+        && let Some(term) = lower_qc(m, chunk)?
     {
         return Ok(term);
     }
-    lower_program(&mut m.store, chunk, script, args).map_err(|e| e.to_string())
+    lower_program(&mut m.store, chunk).map_err(|e| e.to_string())
+}
+
+/// The run's input the host gives the program: the script, then its arguments.
+fn run_input(m: &mut Machine, script: &str, args: &[String]) -> T {
+    let items: Vec<T> = std::iter::once(script).chain(args.iter().map(String::as_str)).map(|s| m.store.bytes(s.as_bytes())).collect();
+    m.store.list(&items)
 }
 
 /// Runs `term` on the shared path (`pipeline::run_words`): specialized, printed, run on words.
@@ -62,7 +69,7 @@ fn run_words(m: &mut Machine, term: T, clock: &Phases) -> Result<(), String> {
 /// The term of the empty program: specializing it stores the whole runtime library (the library cache).
 fn warm_term(m: &mut Machine) -> Result<T, String> {
     let empty = parse_chunk(b"").map_err(|e| e.to_string())?;
-    lower_program(&mut m.store, &empty, "", &[]).map_err(|e| e.to_string())
+    lower_program(&mut m.store, &empty).map_err(|e| e.to_string())
 }
 
 /// The error value of an uncaught error payload `(lua-error v)`, if `result` is one.

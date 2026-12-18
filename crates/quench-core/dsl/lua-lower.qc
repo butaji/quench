@@ -308,33 +308,21 @@
 
 ; ---- the program ----------------------------------------------------------------------------
 
-(define lua-lower (fn (chunk script args)
-  (reset (lw-program chunk script args))))
+(define lua-lower (fn (chunk)
+  (reset (lw-program chunk))))
 (define lw-unsupported (fn () (shift k 'unsupported)))
 
-(define lw-program (fn (chunk script args)
+(define lw-program (fn (chunk)
   (let ((st (lw-new-state)))
     (let ((c0 (list st () () () ())))
       (do (store! st 2 (lw-assigned-all chunk))
       (let ((main (lw-function c0 () () true chunk)))
-        (let ((called (lw-app 'lua-apply (list main (lw-app 'list args)))))
-          (let ((run (lw-app 'reset (list called))))
-            (let ((set-arg (lw-app 'lua-setindex
-                             (list 'lua-globals "arg" (lw-arg-table st script args)))))
-              (lw-with-sites st (lw-app 'do (list set-arg run))))))))))))
+        (lw-with-sites st (lw-app 'lua-run-chunk (list main)))))))))
 
 (define lw-with-sites (fn (st body)
   (if (eq (load st 1) 0) body
     (lw-let1 (lw-sym "%sites") (lw-app 'lua-site-alloc (list (load st 1))) body))))
 
-(define lw-rawsets (fn (t args i)
-  (if (nil? args) ()
-    (cons (lw-app 'lua-rawset (list t i (first args))) (lw-rawsets t (rest args) (+ i 1))))))
-; The global `arg`: arg[0] is the script, arg[1..] the arguments.
-(define lw-arg-table (fn (st script args)
-  (let ((t (lw-fresh st "arg")))
-    (let ((sets (cons (lw-app 'lua-rawset (list t 0 script)) (lw-rawsets t args 1))))
-      (lw-let1 t (lw-app 'lua-new-table ()) (lw-app 'do (concat sets (list t))))))))
 
 ; ---- functions (func.rs) ----------------------------------------------------------------------
 

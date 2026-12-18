@@ -103,6 +103,7 @@ impl Heap {
             work.extend_from_slice(root);
         }
         self.facts.roots(&mut work);
+        work.push(self.input);
         if self.pinned {
             for k in 0..self.boot.len() {
                 self.visit_block(self.boot[k], &mut work);

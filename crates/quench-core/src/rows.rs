@@ -158,6 +158,11 @@ pub fn list<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
     Ok(d.list(a))
 }
 
+/// The run's input, as the host gave it.
+pub fn run_input<D: Domain>(d: &mut D, _: &[D::Value]) -> Outcome<D::Value> {
+    Ok(d.run_input())
+}
+
 pub fn len<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
     let n = list_of(d, a[0])?.len();
     Ok(d.int(n as i64))

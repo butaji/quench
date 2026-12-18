@@ -3,6 +3,7 @@
 //! to closures and run (spec rule W1). Front ends differ only in how they build the term and
 //! read the result; reports come from `QUENCH_TRACE` (`trace`).
 
+use crate::domain::Domain;
 use crate::eval;
 use crate::heap::Heap;
 use crate::kernel::{Fault, Machine};
@@ -66,7 +67,8 @@ pub fn run_words(m: &mut Machine, term: T, clock: &Phases, warm: Warm) -> Result
 
 /// Runs a printed program; the value is returned as a term. `code` is the term it was printed from
 /// (for the profile's labels).
-fn execute(m: &mut Machine, Printed { heap, program, code }: Printed, clock: &Phases) -> Result<T, String> {
+fn execute(m: &mut Machine, Printed { mut heap, program, code }: Printed, clock: &Phases) -> Result<T, String> {
+    heap.input = heap.from_term(&m.store, m.run_input());
     let mut state = State::new(heap);
     if trace::on("profile") || trace::on("cost") || trace::on("why") {
         state.profile = Some(vec![0; program.funcs.len()]);

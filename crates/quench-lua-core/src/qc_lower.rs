@@ -11,14 +11,10 @@ use quench_lua_syntax::ast::Block;
 use crate::qc_ast;
 
 /// The lowered program, or `None` when `lua-lower` does not handle the program.
-pub fn lower_qc(m: &mut Machine, chunk: &Block, script: &str, args: &[String]) -> Result<Option<T>, String> {
+pub fn lower_qc(m: &mut Machine, chunk: &Block) -> Result<Option<T>, String> {
     let ast = qc_ast::block(&mut m.store, chunk);
-    let script_t = m.store.bytes(script.as_bytes());
-    let arg_ts: Vec<T> = args.iter().map(|a| m.store.bytes(a.as_bytes())).collect();
-    let args_list = m.store.list(&arg_ts);
     let quoted_ast = m.store.app("quote", &[ast]);
-    let quoted_args = m.store.app("quote", &[args_list]);
-    let call = m.store.app("lua-lower", &[quoted_ast, script_t, quoted_args]);
+    let call = m.store.app("lua-lower", &[quoted_ast]);
     m.pinned.push(ast);
     let result = eval::eval(m, call);
     m.pinned.pop();

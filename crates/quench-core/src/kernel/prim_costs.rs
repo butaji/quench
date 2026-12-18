@@ -24,6 +24,7 @@ pub const PRICES: &[(&str, bool, Price)] = &[
     ("list?", true, Price::new(51, 0, 0, 0, 0, 0)),
     ("fn?", true, Price::new(41, 0, 0, 0, 0, 0)),
     ("fn-arity", false, Price::new(59, 0, 0, 0, 0, 0)),
+    ("run-input", false, Price::new(772, 0, 8, 0, 0, 0)),
     ("list", true, Price::new(210, 2, 8, 8, 16, 0)),
     ("len", true, Price::new(76, 0, 0, 0, 0, 0)),
     ("item", true, Price::new(73, 0, 0, 0, 0, 0)),
