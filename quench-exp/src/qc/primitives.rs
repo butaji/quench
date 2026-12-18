@@ -173,7 +173,7 @@ fn finish(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 fn take(vm: &mut Vm, h: usize) -> (Proto, Value) {
     let row = roots_of(vm, h);
     let roots = vm.registry[BUILDERS.with_borrow(|b| b.roots)];
-    vm.set(roots, Value::int(h as i64), Value::NIL).expect("an integer key in the roots table");
+    vm.set(roots, Value::int(h as i64), Value::NIL).expect("an integer key");
     let b = BUILDERS.with_borrow_mut(|b| b.slots[h].take().expect("a live handle"));
     (b.finish(), row)
 }
