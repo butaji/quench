@@ -169,13 +169,13 @@ fn specialize_kept(m: &mut Machine, term: T, installs: T, library: T, clock: &Ph
         return specialize_terms(m, term, installs, library);
     }
     // Only the cached library's words path keeps residuals, and only when no report needs the partial evaluator's state.
-    let cache = (!keep && words.is_some()).then(|| residual_cache::path(m, term, installs)).flatten();
-    if let Some(residual) = cache.as_deref().and_then(|p| residual_cache::load(m, p)) {
+    let key = (!keep && words.is_some()).then(|| residual_cache::key(m, term, installs)).flatten();
+    if let Some(residual) = key.as_ref().and_then(|k| residual_cache::load(m, k)) {
         return Ok(residual);
     }
     let residual = pe_words::specialize(m, term, installs, library, clock, keep, form, words)?;
-    if let Some(p) = cache {
-        residual_cache::store(m, &p, residual);
+    if let Some(k) = key {
+        residual_cache::store(m, &k, residual);
     }
     Ok(residual)
 }
