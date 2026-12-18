@@ -64,16 +64,17 @@ fn code_of(prog: &Program, func: u32) -> &Code {
 pub fn run(prog: &Program, st: &mut State, func: u32, base: usize) -> Step {
     let mark = st.frames.len();
     let mut cur = Cursor { func, code: code_of(prog, func), base, pc: 0 };
-    let result = exec(prog, st, &mut cur, mark);
+    let result = exec(prog, st, &mut cur, mark, counters::on());
     st.frames.truncate(mark);
     result
 }
 
-fn exec<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, mark: usize) -> Step {
+/// The dispatch loop. `counting` is read once per run (`counters::on`), not per instruction.
+fn exec<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, mark: usize, counting: bool) -> Step {
     loop {
         let ins = cur.code.ins[cur.pc];
         cur.pc += 1;
-        if counters::on() { counters::note(&mut st.counts, cur.code, ins) }
+        if counting { counters::note(&mut st.counts, cur.code, ins) }
         let base = cur.base;
         match ins {
             Ins::Mov { dst, src } => st.stack[base + usize::from(dst)] = read(&st.stack, base, src),
