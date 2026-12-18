@@ -82,6 +82,26 @@
     (do (fold (fn (i x) (do (lua-rawset t i x) (+ i 1))) 0 argv)
         (lua-setindex lua-globals "arg" t)
         (reset (lua-apply main (rest argv)))))))
+; Shapes: the layout of a table's hash part as a node of a transition tree. A node is a cell: word 0
+; the slot of the key it claimed, word 1 that key, word 2 its first child (the node that claiming a
+; key gives), word 3 its next sibling. Equal shapes are one node, so a site's shape check is an
+; identity compare; a node is made once per (parent, key).
+(define lua-shape-node (fn (i key sibling)
+  (let ((s (alloc 4)))
+    (do (store! s 0 i) (store! s 1 key) (store! s 2 ()) (store! s 3 sibling) s))))
+(define lua-shape-find (fn (c key)
+  (if (nil? c) ()
+    (if (eq (load c 1) key) c (lua-shape-find (load c 3) key)))))
+(define lua-shape-child (fn (s key i)
+  (let ((hit (lua-shape-find (load s 2) key)))
+    (if (nil? hit)
+        (let ((c (lua-shape-node i key (load s 2))))
+          (do (store! s 2 c) c))
+        hit))))
+(define lua-shape-root (lua-shape-node 0 () ()))
+; The shape of a table with no hash part: the root's sibling word caches it (made once).
+(define lua-shape-empty (fn () (let ((e (load lua-shape-root 3)))
+  (if (nil? e) (let ((c (lua-shape-node 0 0 ()))) (do (store! lua-shape-root 3 c) c)) e))))
 (define lua-new-table (fn () (lua-new-table-sized 0 0)))
 ; A table with room for na array items and nh hash keys up front: the array cell holds na, and the
 ; hash cell the smallest probe size that holds nh keys within the load limit (the size the
@@ -95,7 +115,7 @@
         (store! h 3 0)
         (store! h 4 ())
         (store! h 5 0)
-        (store! h 6 (list 'shape cap))
+        (store! h 6 (if (eq nh 0) (lua-shape-empty) (lua-shape-child lua-shape-root cap 0)))
         (list 'lua-table h)))))
 (define lua-presize (fn (cap nh) (if (< (* 3 cap) (* 4 nh)) (lua-presize (* 2 cap) nh) cap)))
 
@@ -116,7 +136,7 @@
 (define lua-hput-raw (fn (a key v) (lua-put-at a (hash-find (load a 2) key) key v)))
 ; A fresh slot i takes key: the used count and the shape grow. The row (table-set) counts its own
 ; claims, so it records only the shape (lua-shape-claim).
-(define lua-shape-claim (fn (a i key) (store! a 6 (list 'claim (load a 6) i key))))
+(define lua-shape-claim (fn (a i key) (store! a 6 (lua-shape-child (load a 6) key i))))
 (define lua-claim (fn (a i key)
   (do (store! a 3 (+ (load a 3) 1))
       (lua-shape-claim a i key))))
@@ -130,7 +150,7 @@
   (let ((old (load a 2)) (fresh (alloc (* 2 cap))))
     (do (store! a 2 fresh)
         (store! a 3 0)
-        (store! a 6 (list 'shape cap))
+        (store! a 6 (lua-shape-child lua-shape-root cap 0))
         (if (nil? old) () (lua-reinsert a old 0 (lua-hcap old)))
         ()))))
 ; Store under key of a hash part with a probe p (hash-find's packed word): an existing key is
