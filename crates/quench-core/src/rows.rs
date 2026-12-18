@@ -247,7 +247,7 @@ fn sym_of<D: Domain>(d: &D, v: D::Value) -> Result<(), Fault<D::Value>> {
 pub fn row_units<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
     sym_of(d, a[0])?;
     let Some(p) = d.prim_named(a[0]) else { return Ok(d.nil()) };
-    Ok(d.int(i64::try_from(p.cost().ir).unwrap_or(i64::MAX)))
+    Ok(d.int(i64::try_from(p.cost().price.ir).unwrap_or(i64::MAX)))
 }
 
 /// `(call-units)`: the units of one residual call's overhead (`cost::CALL`), what unfolding a
@@ -281,8 +281,8 @@ pub fn prim_cost<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
 
 /// The cost fields of `p` as a list.
 fn cost_fields<D: Domain>(d: &mut D, p: &Prim) -> D::Value {
-    let c = p.cost();
-    let fields = [c.ir, c.ir_per_item, c.counts.alloc_bytes, c.alloc_bytes_per_item, c.retained_bytes, c.cold_pages];
+    let c = p.cost().price;
+    let fields = [c.ir, c.ir_per_item, c.alloc_bytes, c.alloc_bytes_per_item, c.retained_bytes, c.cold_pages];
     let items: [D::Value; 6] = std::array::from_fn(|i| d.int(i64::try_from(fields[i]).unwrap_or(i64::MAX)));
     d.list(&items)
 }

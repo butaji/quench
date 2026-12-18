@@ -8,6 +8,7 @@
 
 pub mod residual;
 
+use crate::kernel::prim_costs;
 use crate::kernel::{Effect, Prim};
 
 /// Units (Ir) of one ALU or compare operation: the fitted weight (`quench-bench/lua/primitives/
@@ -142,23 +143,40 @@ const BYTES: &str = "bytes";
 /// The result type of rows that build a tuple (a list).
 const LIST: &str = "list";
 
-/// What one call of a kernel row costs, on each axis. Declared on the row in the kernel table
-/// (`Prim::cost`), the one home every consumer reads.
+/// What one call of a kernel row costs on the time, memory and startup axes. Measured by the
+/// calibrator (`calibrate.rs`, written to `kernel/prim_costs.rs`) or, for rows it cannot sample,
+/// the value declared from the row's effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PrimCost {
+pub struct Price {
     /// Ir of one call (units) on the smallest operands.
     pub ir: u64,
     /// Ir per item the call walks (a list, bytes or cells); 0 for rows of fixed size.
     pub ir_per_item: u64,
-    /// The structural work of one call: its operations, loads, stores and allocation. Its
-    /// `alloc_bytes` is the bytes one call allocates.
-    pub counts: Cost,
+    /// Bytes one call allocates.
+    pub alloc_bytes: u64,
     /// Bytes allocated per item the call walks.
     pub alloc_bytes_per_item: u64,
     /// Bytes one call leaves live (its result or the cells it fills).
     pub retained_bytes: u64,
     /// Code pages the first call touches (cold start).
     pub cold_pages: u64,
+}
+
+impl Price {
+    /// A price from its fields, in the order of the struct (the generated table's entries).
+    #[must_use]
+    pub const fn new(ir: u64, ir_per_item: u64, alloc_bytes: u64, alloc_bytes_per_item: u64, retained_bytes: u64, cold_pages: u64) -> Self {
+        Self { ir, ir_per_item, alloc_bytes, alloc_bytes_per_item, retained_bytes, cold_pages }
+    }
+}
+
+/// What one kernel row is: its price, its structural counts (the residual cost model's view),
+/// and whether its work depends on operand sizes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PrimCost {
+    pub price: Price,
+    /// The structural work of one call: its operations, loads, stores and allocations.
+    pub counts: Cost,
     /// The work depends on the operands' sizes (bytes ops, tuples, allocations by size): the
     /// costs above are the smallest case, and the row's sites are counted as variable.
     pub variable: bool,
@@ -181,6 +199,22 @@ const fn is(s: &str, want: &str) -> bool {
 }
 
 impl PrimCost {
+    /// The cost of the row `name` of `effect` and result type `result`: its measured price when the
+    /// calibrator has one (resolved here, at compile time), else the declared one.
+    #[must_use]
+    pub const fn of(name: &str, effect: Effect, result: &str) -> Self {
+        let mut declared = Self::derived(effect, result);
+        let mut i = 0;
+        while i < prim_costs::PRICES.len() {
+            let (row, _, price) = prim_costs::PRICES[i];
+            if is(row, name) {
+                declared.price = price;
+            }
+            i += 1;
+        }
+        declared
+    }
+
     /// The cost a row of `effect` and result type `result` has before measurement. Pure and
     /// fact/emit rows are one operation; a read is a load; a write a store; an allocation an
     /// allocation. A row whose result is a tuple also allocates one (its items are variable).
@@ -197,21 +231,24 @@ impl PrimCost {
             alloc_bytes: if alloc { WORD_BYTES } else { 0 },
         };
         Self {
-            ir: counts.units(),
-            ir_per_item: 0,
+            price: Price {
+                ir: counts.units(),
+                ir_per_item: 0,
+                alloc_bytes: counts.alloc_bytes,
+                alloc_bytes_per_item: 0,
+                retained_bytes: 0,
+                cold_pages: 0,
+            },
             counts,
-            alloc_bytes_per_item: 0,
-            retained_bytes: 0,
-            cold_pages: 0,
             variable: alloc || is(result, BYTES),
         }
     }
 }
 
 impl Prim {
-    /// This row's declared cost.
+    /// This row's cost: its structure and its price (measured, or declared).
     #[must_use]
-    pub fn cost(&self) -> PrimCost {
+    pub const fn cost(&self) -> PrimCost {
         self.cost
     }
 }
@@ -288,7 +325,7 @@ mod tests {
         assert_eq!(PrimCost::derived(Effect::Read, "any").counts.loads, 1);
         assert_eq!(PrimCost::derived(Effect::Write, "any").counts.stores, 1);
         let alloc = PrimCost::derived(Effect::Alloc, "int");
-        assert_eq!((alloc.counts.allocs, alloc.counts.alloc_bytes, alloc.variable), (1, WORD_BYTES, true));
+        assert_eq!((alloc.counts.allocs, alloc.price.alloc_bytes, alloc.variable), (1, WORD_BYTES, true));
         let tuple = PrimCost::derived(Effect::Pure, LIST);
         assert_eq!((tuple.counts.ops, tuple.counts.allocs, tuple.variable), (1, 1, true));
         assert!(PrimCost::derived(Effect::Pure, BYTES).variable);
@@ -299,13 +336,13 @@ mod tests {
         for p in PRIMS {
             let c = p.cost();
             assert!(
-                c.ir > 0 || p.effect == Effect::Pure && p.result == "num",
+                c.price.ir > 0 || p.effect == Effect::Pure && p.result == "num",
                 "{} has no cost",
                 p.name
             );
         }
         let add = PRIMS.iter().find(|p| p.name == "+").expect("+ is a row");
         assert_eq!(add.cost().counts, Cost { ops: 1, ..Cost::ZERO });
-        assert_eq!(add.cost().ir, OPS_WEIGHT);
+        assert!(add.cost().price.ir > 0);
     }
 }

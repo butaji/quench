@@ -19,6 +19,7 @@ pub mod cells;
 pub mod cont;
 pub mod cost;
 pub mod frame;
+pub mod prim_costs;
 pub mod print;
 pub mod run;
 mod term_rows;
@@ -153,7 +154,7 @@ macro_rules! shared {
             result: $result,
             run: $m::$f::<Machine>,
             word: Some($m::$f::<Heap>),
-            cost: PrimCost::derived($effect, $result),
+            cost: PrimCost::of($name, $effect, $result),
         }
     };
 }
@@ -168,7 +169,7 @@ macro_rules! term_only {
             result: $result,
             run: $run,
             word: None,
-            cost: PrimCost::derived($effect, $result),
+            cost: PrimCost::of($name, $effect, $result),
         }
     };
 }
