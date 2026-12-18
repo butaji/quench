@@ -16,6 +16,7 @@
     (else 'unknown)))
 (defnative (hyp2 a b) (+ (* a a) (* b b)))
 (defnative (spread ...) (return* 0 (...)))
+(defnative (count-args ...) (+ (* 10 (nargs)) (get-va 1)))
 (define (shape n) (match n ((Pair _ (Pair x _)) x) (_ 'flat)))
 (let ((p (point 3 4)) (tmp 1) (other 2) (xs (list 7 8)))
   (set-point-y! p 10)
