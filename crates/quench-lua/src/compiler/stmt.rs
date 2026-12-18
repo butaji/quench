@@ -20,7 +20,7 @@ impl Compiler {
     pub(super) fn compile_block_stmts(&mut self, stmts: &[Stmt]) -> Flow {
         let mut flow = Flow::Falls;
         for (index, stmt) in stmts.iter().enumerate() {
-            match self.compile_stmt(stmt, stmts.get(index + 1)) {
+            match self.compile_stmt(stmt, &stmts[index + 1..]) {
                 Ok(next_flow) => flow = next_flow,
                 Err(err) => {
                     self.error = Some(err);
@@ -36,7 +36,7 @@ impl Compiler {
     }
 
     /// Compiles one statement and returns how its flow ends (a `return`, or a block that ends in one).
-    fn compile_stmt(&mut self, stmt: &Stmt, next: Option<&Stmt>) -> Result<Flow, LuaError> {
+    fn compile_stmt(&mut self, stmt: &Stmt, rest: &[Stmt]) -> Result<Flow, LuaError> {
         match stmt {
             Stmt::Do { body } => self.compile_scoped_block(body),
             Stmt::Assign { targets, values, .. } => {
@@ -44,7 +44,7 @@ impl Compiler {
                 Ok(Flow::Falls)
             }
             Stmt::Local { names, values, .. } => {
-                self.compile_local_decl(names, values, next);
+                self.compile_local_decl(names, values, rest);
                 Ok(Flow::Falls)
             }
             Stmt::LocalFunc { name, func } => {
@@ -137,7 +137,7 @@ impl Compiler {
         &mut self,
         names: &[(String, LocalAttr)],
         values: &[Expr],
-        next: Option<&Stmt>,
+        rest: &[Stmt],
     ) {
         let storages: Vec<VarStorage> = names
             .iter()
@@ -146,7 +146,7 @@ impl Compiler {
         let saved = self.fn_mut().next_reg;
         let regs = self.alloc_storage_eval_regs(&storages);
         use super::tables::InitialStorage;
-        match super::tables::initial_storage(names, values, next) {
+        match super::tables::initial_storage(names, values, rest) {
             Some(InitialStorage::Record) => {
                 self.fn_mut().code.emit_make_object(regs[0]);
             }

@@ -309,6 +309,7 @@ impl Vm {
         let main_realm = self.proto.main_realm;
         self.realm
             .prune_dead_secondary_realms(main_realm, |realm| heap.is_live(realm));
+        self.heap.prune_function_realms();
         self.prune_function_values(full);
         self.prune_module_functions();
         self.prune_wasm_exported_functions();

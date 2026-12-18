@@ -165,7 +165,7 @@ static LANE_RUNS_LEFT: std::cell::Cell<u32> = std::cell::Cell::new(LANE_RUN_BATC
 const LANE_RUN_BATCH: u32 = 256;
 /// Work, in typical-host nanoseconds, of one loop iteration in the lane.
 const WORK_PER_BACKEDGE: u64 = 10;
-/// Credit `count` backward jumps a lane run took (its safepoint, once per fuel batch).
+/// Credit a batch of backward jumps consumed by a lane or a packed recurrence.
 #[inline]
 pub fn note_backedges(count: u32) {
     charge_work(u64::from(count) * WORK_PER_BACKEDGE);

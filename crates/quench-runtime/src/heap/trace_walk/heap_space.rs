@@ -112,6 +112,11 @@ impl TraceSpace for Heap {
         unsafe { self.function_records.get_live(id) }
     }
 
+    fn function_realm(&self, function: &FunctionRecord) -> Option<Value> {
+        let index = function.realm_index();
+        (index != 0).then(|| self.function_realms.realm(index))
+    }
+
     fn mark_collection(&self, id: RecordId) -> bool {
         self.collection_records.mark_if_new(id)
     }

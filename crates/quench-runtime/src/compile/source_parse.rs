@@ -53,6 +53,7 @@ impl Engine {
         // (`BodyFacts::check`). Its declarations are collected where it compiles, against the
         // program's type names (`compile_parsed_again`).
         // A streamed body's first run parses the body lazily, to compile one run of it.
+        let _scratch = super::ScratchPhase::begin();
         let shape = request.expected_shape;
         let first_run =
             matches!(shape, ParsedProgramShape::FirstCallChunk(window) if window.first_run());

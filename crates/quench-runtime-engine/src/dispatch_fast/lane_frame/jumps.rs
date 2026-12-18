@@ -5,30 +5,39 @@ use crate::dispatch_fast::proof::{self, Why};
 
 use quench_runtime::staged::JumpEffect;
 
-/// Project a single, paired or chained jump through the same continuation.
-/// The row is a thunk so admission always precedes any window writes.
+/// Prepare a jump's carried view and check safepoint exit before its step runs.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub(super) fn project_jump<const OP: u16>(
+pub(super) fn admit_jump<const OP: u16>(
     cx: *mut LaneContext,
-    r: Registers,
     ip: Ip,
     backward: bool,
     view: Carried,
-    row: impl FnOnce() -> Step<u64, LaneControl>,
-) -> Option<Resumed> {
-    let effect = const { JumpEffect::of(LaneFields::<OP>::OPCODE) };
-    let carried = match effect {
-        JumpEffect::ControlOnly => view,
+) -> Result<Carried, Resumed> {
+    match const { JumpEffect::of(LaneFields::<OP>::OPCODE) } {
+        JumpEffect::ControlOnly => Ok(view),
         JumpEffect::WritesRegisters => {
             // SAFETY: the lane owns its context. When collection is due
             // the general row must publish the target's live roots.
             if backward && unsafe { (*cx).fuel == 0 && vm(cx).collection_due() } {
-                return Some(Resumed::Exit(exit(cx, LaneExit::At(ip as usize))));
+                return Err(Resumed::Exit(exit(cx, LaneExit::At(ip as usize))));
             }
-            Carried::past_result(view)
+            Ok(Carried::past_result(view))
         }
-    };
-    Some(match row() {
+    }
+}
+
+/// Complete a jump from its resolved `Step` to its continuation or `None` on unresolved.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(super) fn finish_jump<const OP: u16>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    backward: bool,
+    carried: Carried,
+    step: Step<u64, LaneControl>,
+) -> Option<Resumed> {
+    let effect = const { JumpEffect::of(LaneFields::<OP>::OPCODE) };
+    Some(match step {
         Step::Control(LaneControl::Edge(Edge::Target)) => {
             take_jump(cx, r, ip, backward, carried, effect)
         }
@@ -209,43 +218,49 @@ macro_rules! row_jump_body {
             }
         }
         let result = if const { quench_runtime::staged::compare_jump(LaneFields::<OP>::OPCODE) } {
-            project_jump::<OP>(cx, r, ip, BACKWARD, view, || {
-                let mut operator = operator_frame::<OP, ACC_NONE>(
-                    cx,
-                    r,
-                    ip,
-                    view,
-                    const { $notes && notes_compare_operands(OP, FLAG) },
-                );
-                if const { matches!(compare_operands(FLAG), Some(true)) } {
-                    operator.reads = operator.reads.with_immediate(Value::from_bits(i.mode));
-                }
-                operator.operands_int = const { proven_compare_flag(FLAG) };
-                let step = (const { crate::dispatch_fast::lane_frame::select_compare_step::<FLAG>() })(
-                    i,
-                    cx,
-                    &mut operator,
-                );
-                // The staged row consumes its feedback slot only on a widened pair. Once
-                // settled, the twin skips observation entirely, including the tag reads.
-                if const { $notes && notes_compare_operands(OP, FLAG) } {
-                    if operator.feedback.is_none()
+            match admit_jump::<OP>(cx, ip, BACKWARD, view) {
+                Err(resumed) => Some(resumed),
+                Ok(carried) => {
+                    let mut operator = operator_frame::<OP, ACC_NONE>(
+                        cx,
+                        r,
+                        ip,
+                        view,
+                        const { $notes && notes_compare_operands(OP, FLAG) },
+                    );
+                    if const { matches!(compare_operands(FLAG), Some(true)) } {
+                        operator.reads = operator.reads.with_immediate(Value::from_bits(i.mode));
+                    }
+                    operator.operands_int = const { proven_compare_flag(FLAG) };
+                    let step = (const { crate::dispatch_fast::lane_frame::select_compare_step::<FLAG>() })(
+                        i,
+                        cx,
+                        &mut operator,
+                    );
+                    // The staged row consumes its feedback slot only on a widened pair. Once
+                    // settled, the twin skips observation entirely, including the tag reads.
+                    if const { $notes && notes_compare_operands(OP, FLAG) }
+                        && operator.feedback.is_none()
                         && !matches!(step, Step::Unresolved)
                         && unsafe { proof::derivation::compare_settled(cx, ip) }
                     {
                         requicken(cx, ip, lane_row!(row_jump_noted; OP, BACKWARD, FLAG), Why::INSTALL);
                     }
+                    finish_jump::<OP>(cx, r, ip, BACKWARD, carried, step)
                 }
-                step
-            })
+            }
         } else {
             let Some(operation) = LaneFields::<OP, FLAG>(i).decode() else {
                 sibling!(general_step_in_lane, r, ip, view)
             };
-            project_jump::<OP>(cx, r, ip, BACKWARD, view, || {
-                let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
-                step_row::<OP, _>(&mut read_stage(cx), &mut frame, operation)
-            })
+            match admit_jump::<OP>(cx, ip, BACKWARD, view) {
+                Err(resumed) => Some(resumed),
+                Ok(carried) => {
+                    let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
+                    let step = step_row::<OP, _>(&mut read_stage(cx), &mut frame, operation);
+                    finish_jump::<OP>(cx, r, ip, BACKWARD, carried, step)
+                }
+            }
         };
         let Some(resumed) = result else {
             sibling!(const { jump_row_miss::<BACKWARD>(LaneFields::<OP>::OPCODE) }, r, ip, view)

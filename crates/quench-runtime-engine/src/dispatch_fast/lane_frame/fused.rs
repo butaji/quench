@@ -218,10 +218,13 @@ fn last_jump<const L: u16, const BACKWARD: bool>(head: &Head, ip: Ip) -> SeqFlow
     } else {
         head.mode & quench_runtime::staged::MODE_BACKWARD != 0
     };
-    match project_jump::<L>(head.cx, head.r, ip, backward, head.view, || {
-        let mut frame = row_frame::<L, ACC_NONE, FLAG_UNREAD>(head.cx, head.r, ip, i, head.view);
-        step_row::<L, _>(&mut stage, &mut frame, operation)
-    }) {
+    let carried = match admit_jump::<L>(head.cx, ip, backward, head.view) {
+        Ok(carried) => carried,
+        Err(resumed) => return SeqFlow::Resumed(resumed),
+    };
+    let mut frame = row_frame::<L, ACC_NONE, FLAG_UNREAD>(head.cx, head.r, ip, i, head.view);
+    let step = step_row::<L, _>(&mut stage, &mut frame, operation);
+    match finish_jump::<L>(head.cx, head.r, ip, backward, carried, step) {
         Some(resumed) => SeqFlow::Resumed(resumed),
         None => SeqFlow::Miss(
             if backward {

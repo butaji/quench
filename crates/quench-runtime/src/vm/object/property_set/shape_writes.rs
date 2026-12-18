@@ -226,6 +226,11 @@ impl Vm {
         match key {
             PropertyKey::Private(..) => return false,
             PropertyKey::String(atom) if self.is_array_index_atom(atom) => return false,
+            PropertyKey::String(atom)
+                if self.heap.is_function_value(object) && !self.function_links_answer(atom) =>
+            {
+                return false;
+            }
             _ => {}
         }
         self.property_shape_slot(shape, key).is_none()
@@ -237,7 +242,7 @@ impl Vm {
         object: Value,
         key: PropertyKey,
     ) -> Option<VacantProperty<'_>> {
-        let shape = self.ordinary_define_shape(object)?;
+        let shape = self.uncached_define_shape(object)?;
         if !self.vacant_named_key(object, shape, key) {
             return None;
         }

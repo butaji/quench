@@ -1,8 +1,7 @@
 //! A record space's address range: reserved on its first allocation, released with it.
 
 use super::{HOLE_SPAN_FACTOR, OCCUPANCY_WORD_BITS, RECORDS_PER_BLOCK, RecordId, RecordSpace};
-use crate::heap::budget::{MetadataBudget, PAGE_BYTES_FALLBACK, TableKind};
-use std::mem::MaybeUninit;
+use super::storage::Storage;
 
 pub(super) use crate::heap::budget::page_bytes;
 
@@ -33,38 +32,29 @@ const MIN_RESERVED_RECORDS: usize = crate::staged::object_encoding::PROTO_RECORD
 impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE> {
     /// Reserves its address range on the first call; `false` where that failed.
     pub(super) fn ensure_reserved(&mut self) -> bool {
-        if self.range.is_some() {
+        if self.blocks.records().is_some() {
             return true;
         }
         if self.reservation_failed {
             return false;
         }
-        // The mapping is page aligned, so it serves any record alignment up to a page.
-        const { assert!(std::mem::align_of::<MaybeUninit<T>>() <= PAGE_BYTES_FALLBACK) };
         const { assert!(CAPACITY < u32::MAX as usize) };
         // The whole range where the address space allows it, else half of it, and so on down to
         // `MIN_RESERVED_RECORDS` (`MetadataBudget::reserve`). A space with a hole (`HOLE`) keeps
         // the ids past it, so it never maps less than them.
         let floor = CAPACITY.min(MIN_RESERVED_RECORDS.max(HOLE_SPAN_FACTOR * HOLE));
-        let Some(range) =
-            MetadataBudget::reserve::<MaybeUninit<T>>(TableKind::RecordSpace, CAPACITY, floor)
-        else {
+        let Some(blocks) = Storage::reserve(CAPACITY, floor) else {
             self.reservation_failed = true;
             return false;
         };
-        // The block metadata never moves either: room for every block the range can hold
-        // is taken now, as address space only, and a block's pages are touched when it is
-        // made. A pointer into it (`native_mark_blocks`) stays valid for the space's life.
-        self.blocks
-            .reserve_exact(range.capacity().div_ceil(RECORDS_PER_BLOCK));
-        self.range = Some(range);
+        self.blocks = blocks;
         true
     }
 }
 
 impl<T, const CAPACITY: usize, const HOLE: usize> Drop for RecordSpace<T, CAPACITY, HOLE> {
     fn drop(&mut self) {
-        let Some(range) = &self.range else { return };
+        let Some(base) = self.blocks.records() else { return };
         // The cursor's unallocated run is occupied but uninitialized: its ids are not dropped.
         let cursor = self.cursor;
         for (block_index, block) in self.blocks.iter().enumerate() {
@@ -81,7 +71,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> Drop for RecordSpace<T, CAPACI
                     }
                     // SAFETY: every set bit outside the cursor's unallocated run denotes exactly one initialized record.
                     unsafe {
-                        range.base()
+                        base
                             .as_ptr()
                             .add(id as usize)
                             .as_mut()
@@ -92,6 +82,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> Drop for RecordSpace<T, CAPACI
                 }
             }
         }
-        // The range is unmapped when `range` drops, after this body (`MetadataBudget`).
+        // The range is unmapped when `blocks` drops, after this body (`MetadataBudget`).
     }
 }

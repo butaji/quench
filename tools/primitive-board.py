@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "tools/lib"))
 import callgrind
 import jit_rows
 import proc
-from board import BenchmarkImage, fresh_environment
+from board import BenchmarkImage, fresh_environment, timing_ratios
 from tiers import interpreted, interpreter_flag
 
 FIXTURES = ROOT / "quench-bench/lua/primitives"
@@ -274,7 +274,7 @@ def timing_board(opts, names, fixtures, work, image):
                     writer.writerow([name, guest, "", count, opts.runs, elapsed, "", "",
                                      cold, "", "", peak, "", "", "CHECKED", image.sha256])
                 for cmd, (start, full, rss) in zip(cmds[1:], others, strict=True):
-                    speed, startup, memory = full / elapsed, cold / start, peak / rss
+                    speed, startup, memory = timing_ratios(elapsed, full, cold, start, peak, rss)
                     limit = LUA["NO_JIT_RSS"][guest] if opts.no_jit_timing else LUA["RSS_GOALS"]["default"]
                     met = (speed >= LUA["SPEED_GOAL"] and startup <= LUA["STARTUP_GOAL"]
                            and memory <= limit)

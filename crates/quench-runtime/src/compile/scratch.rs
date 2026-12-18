@@ -117,3 +117,27 @@ pub(crate) fn code_capacity_hint(span: Option<SourceSpan>) -> usize {
     })
     .min(MAX_RESERVED_INSTRUCTIONS)
 }
+
+/// A compilation's scratch phase: while it lives the thread's large blocks come from the scratch
+/// arena (`quench_alloc::adopt_scratch_thread`), and when it ends the arena's free pages go back
+/// (`quench_alloc::release_scratch_phase`), so a compilation's freed tree and passes leave the
+/// resident set at once instead of staying in the system allocator's arena. The outermost phase
+/// owns the adoption: one begun inside it is `None`.
+pub(crate) struct ScratchPhase(());
+
+impl ScratchPhase {
+    pub(crate) fn begin() -> Option<Self> {
+        if quench_alloc::scratch_thread_adopted() {
+            return None;
+        }
+        quench_alloc::adopt_scratch_thread();
+        Some(Self(()))
+    }
+}
+
+impl Drop for ScratchPhase {
+    fn drop(&mut self) {
+        quench_alloc::leave_scratch_thread();
+        quench_alloc::release_scratch_phase();
+    }
+}

@@ -38,7 +38,7 @@ mod release;
 mod scratch;
 pub use fixed_space::map_anonymous;
 pub use scratch::{
-    adopt as adopt_scratch_thread, leave as leave_scratch_thread,
+    adopt as adopt_scratch_thread, adopted as scratch_thread_adopted, leave as leave_scratch_thread,
     release_phase as release_scratch_phase,
 };
 use std::alloc::{GlobalAlloc, Layout, System};

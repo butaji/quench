@@ -60,6 +60,7 @@ fn open_touched_pages_only() -> Option<OwnedFd> {
 struct Register<'a>(&'a OwnedFd);
 
 impl Action for Register<'_> {
+    type Scope = super::AllImages;
     const REGISTER: bool = true;
 
     fn apply(&self, start: usize, end: usize, _page: usize) {

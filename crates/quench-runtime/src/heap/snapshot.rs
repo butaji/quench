@@ -97,6 +97,7 @@ impl Heap {
         write_image_index(writer, &self.object_records);
         write_image_index(writer, &self.array_records);
         write_image_index(writer, &self.function_records);
+        self.function_realms.write(writer);
         write_image_index(writer, &self.promise_records);
         if self.await_records.live_count() != 0 {
             return Err(SnapshotError::unsupported("a suspended async function"));
@@ -234,6 +235,7 @@ impl Heap {
         read_image_index(reader, &mut heap.object_records, &images.objects)?;
         read_image_index(reader, &mut heap.array_records, &images.arrays)?;
         read_image_index(reader, &mut heap.function_records, &images.functions)?;
+        heap.function_realms = super::FunctionRealms::read(reader)?;
         read_image_index(reader, &mut heap.promise_records, &images.promises)?;
         heap.iterator_helpers = read_compact(reader, <Box<IteratorHelper> as Snap>::unsnap)?;
         heap.generators = read_compact(reader, <Box<GeneratorRecord> as Snap>::unsnap)?;

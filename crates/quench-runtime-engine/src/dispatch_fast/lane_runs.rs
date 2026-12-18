@@ -13,10 +13,17 @@ impl Vm {
         if !self.profile.runs_lane || !self.may_run_in_lane(program, code) {
             return std::ptr::null();
         }
-        // A Wasm function that may loop, or one of a program with an AOT image, gets its view at entry; any
-        // other derives it once a loop turns hot (`Vm::note_back_edge`).
+        // An image already paid for its entry. A packed script can wait for
+        // observed work without even scanning the body for possible jumps.
         let image = self.holds_ahead_image(program, code);
-        self.programs.entry_lane_view(program, function, |code| image || may_loop(code), |input| crate::ahead_runner::view_in_lane(self, program, function, image, input))
+        let demand = self.execution.loop_demand(code.kind);
+        self.programs
+            .entry_lane_view(
+                program,
+                function,
+                |body| image || (demand == quench_runtime::bytecode::LoopDemand::AtEntry && may_loop(body)),
+                |input| crate::ahead_runner::view_in_lane(self, program, function, image, input),
+            )
             .unwrap_or(std::ptr::null())
     }
 

@@ -31,7 +31,7 @@ pub(super) enum Instructions<'a, X = crate::layout::Decoded<'a>> {
 }
 
 impl<'a> Instructions<'a> {
-    pub(super) fn read(arch: Arch, code: &'a [u8], buffer: &'a mut Vec<Instruction>) -> Self {
+    pub(super) fn read(arch: Arch, code: &'a [u8], buffer: &'a mut crate::layout::Scratch) -> Self {
         match arch {
             Arch::X86_64 => Self::X86(crate::layout::Decoded::read(buffer, code)),
             Arch::Aarch64 => Self::Arm(code),
@@ -204,7 +204,7 @@ mod tests {
     #[test]
     fn fields_must_end_at_an_instruction_and_fit_inside_it() {
         let bytes = [0x90, 0xe9, 0, 0, 0, 0, 0x90];
-        let mut buffer = Vec::new();
+        let mut buffer = Default::default();
         let row = Instructions::read(Arch::X86_64, &bytes, &mut buffer);
         let Instructions::X86(mut decoded) = row.fields() else {
             unreachable!()
@@ -224,7 +224,7 @@ mod tests {
     #[test]
     fn field_cursor_matches_instruction_boundaries_in_both_directions() {
         let bytes = [0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xe9, 0, 0, 0, 0];
-        let mut buffer = Vec::new();
+        let mut buffer = Default::default();
         let row = Instructions::read(Arch::X86_64, &bytes, &mut buffer);
         let Instructions::X86(mut cursor) = row.fields() else {
             unreachable!()
@@ -246,7 +246,7 @@ mod tests {
     #[should_panic(expected = "not a movabs")]
     fn reject_value_field_across_instructions() {
         let bytes = [0x90; IMM64_BYTES];
-        let mut buffer = Vec::new();
+        let mut buffer = Default::default();
         let decoded = Instructions::read(Arch::X86_64, &bytes, &mut buffer);
         check_value_field(&mut decoded.fields(), "invalid", 0, ABS64);
     }

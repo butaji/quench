@@ -10,11 +10,25 @@ impl Vm {
     /// own properties. A non-index descriptor kept outside a shape belongs to one of those
     /// exotic objects, and recording one clears every field cache.
     pub(in crate::vm) fn ordinary_define_shape(&self, target: Value) -> Option<ShapeId> {
-        let object = self.heap.ordinary_object(target)?;
-        (object.admits_cached_add(self.heap.extras_arena())
-            && self.heap.object_boxed_primitive(target).is_none()
-            && self.heap.object_stack_data(target).is_none()
-            && !object.has_error_data(self.heap.extras_arena()))
+        self.extensible_definition_shape(self.heap.ordinary_object(target)?)
+    }
+
+    /// A direct function also has ordinary slots, but only for keys proved
+    /// by `vacant_named_key`. A field cache cannot use this weaker proof.
+    pub(in crate::vm) fn uncached_define_shape(&self, target: Value) -> Option<ShapeId> {
+        let object = match self.heap.function(target) {
+            Some(function) => &function.object,
+            None => self.heap.ordinary_object(target)?,
+        };
+        self.extensible_definition_shape(object)
+    }
+
+    fn extensible_definition_shape(&self, object: &Object) -> Option<ShapeId> {
+        let extras = self.heap.extras_arena();
+        (object.admits_cached_add(extras)
+            && object.boxed_primitive(extras).is_none()
+            && object.stack_data(extras).is_none()
+            && !object.has_error_data(extras))
         .then(|| object.shape())
     }
 
