@@ -71,8 +71,12 @@ def core_costs(runs):
             costs[name + mark + context] += callgrind.per_iter(full[key], base[key], hi - lo)
     lane_entry = any("dispatch_fast" in key and value > 0 for key, value in costs.items())
     closed_entry = any(
-        "scalar_realm::closed::ClosedProgram>::execute" in key and value > 0
+        marker in key and value > 0
         for key, value in costs.items()
+        for marker in (
+            "scalar_realm::closed::ClosedProgram>::execute",
+            "scalar_realm::closed::ClosedProgram>::run",
+        )
     )
     if not (lane_entry or closed_entry):
         raise ValueError("no lane or closed-runner entry symbol found in runtime trace")

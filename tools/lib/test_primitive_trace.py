@@ -31,6 +31,25 @@ class CoreCostTests(unittest.TestCase):
             primitive_trace.require_shared({"js": costs, "lua": costs}, "UnitPrefix>::sum")
         self.assertIn("Shared", output.getvalue())
 
+    def test_closed_lua_execute_accepts_without_lane_or_shared_vm_symbol(self):
+        costs = self.costs({
+            "<quench_runtime::staged::scalar_realm::closed::ClosedProgram>::execute_lua::<LuaHost>": 12,
+            "<quench_runtime::staged::induction::UnitPrefix>::sum": 5,
+        })
+        self.assertTrue(any("ClosedProgram>::execute_lua" in name for name in costs))
+
+    def test_closed_run_entry_accepts_positive_run_cost(self):
+        costs = self.costs({
+            "<quench_runtime::staged::scalar_realm::closed::ClosedProgram>::run::<Host>": 12,
+        })
+        self.assertTrue(any("ClosedProgram>::run" in name for name in costs))
+
+    def test_zero_cost_closed_lua_execute_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "no lane or closed-runner entry"):
+            self.costs({
+                "<quench_runtime::staged::scalar_realm::closed::ClosedProgram>::execute_lua::<LuaHost>": 0,
+            })
+
     def test_runtime_symbol_without_entry_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "no lane or closed-runner entry"):
             self.costs({
