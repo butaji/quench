@@ -3,11 +3,16 @@
 
 pub mod args;
 pub mod base;
+pub mod format;
 pub mod io;
 pub mod math;
 pub mod os;
+pub mod pattern;
+pub mod printf;
 pub mod random;
 pub mod sort;
+pub mod string;
+pub mod strmatch;
 pub mod table;
 
 use crate::value::Value;
@@ -16,6 +21,7 @@ use crate::vm::{N, NativeFn, Vm, type_name};
 /// Opens every library into the VM's globals.
 pub fn open_all(vm: &mut Vm) {
     base::open(vm);
+    string::open(vm);
     table::open(vm);
     math::open(vm);
     os::open(vm);

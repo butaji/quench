@@ -2,7 +2,6 @@
 
 mod expr;
 mod lex;
-pub(crate) mod num;
 mod parse;
 mod string;
 #[cfg(test)]
