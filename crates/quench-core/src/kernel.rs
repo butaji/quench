@@ -106,6 +106,75 @@ pub struct Machine {
     pub pe_form: Option<crate::residual::seed::ProgramCode>,
     /// What the runs of this machine leave to the process (`pipeline::Teardown`).
     pub teardown: crate::pipeline::Teardown,
+    /// What each symbol resolves to when read as a name, indexed by `Sym` (see `eval::slot`).
+    pub slots: Vec<SymSlot>,
+}
+
+/// The special forms of the evaluator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    Quote,
+    If,
+    Fn,
+    Let,
+    Do,
+    Define,
+    Reset,
+    Shift,
+}
+
+impl Form {
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "quote" => Self::Quote,
+            "if" => Self::If,
+            "fn" => Self::Fn,
+            "let" => Self::Let,
+            "do" => Self::Do,
+            "define" => Self::Define,
+            "reset" => Self::Reset,
+            "shift" => Self::Shift,
+            _ => return None,
+        })
+    }
+}
+
+/// The heads of callable values: `(prim name)`, `(closure ...)`, `(cont ...)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Callee {
+    Prim,
+    Closure,
+    Cont,
+}
+
+impl Callee {
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "prim" => Self::Prim,
+            "closure" => Self::Closure,
+            "cont" => Self::Cont,
+            _ => return None,
+        })
+    }
+}
+
+/// What a symbol read as a name resolves to, decided once per symbol.
+#[derive(Clone, Copy)]
+pub enum SymSlot {
+    Unknown,
+    Unbound,
+    /// `true` and `false` evaluate to themselves.
+    Literal,
+    /// A special form, named as the head of an application.
+    Form(Form),
+    /// A callable head.
+    Callee(Callee),
+    /// `eval`, the primitive whose call evaluates its argument: its `(prim eval)` term.
+    Eval(T),
+    /// A kernel row, with its `(prim name)` term.
+    Prim { row: &'static Prim, term: T },
 }
 
 impl Machine {
@@ -122,6 +191,10 @@ impl Machine {
         out.extend(self.library);
         self.facts.roots(out);
         self.rules.roots(out);
+        out.extend(self.slots.iter().filter_map(|slot| match *slot {
+            SymSlot::Eval(term) | SymSlot::Prim { term, .. } => Some(term),
+            SymSlot::Unknown | SymSlot::Unbound | SymSlot::Literal | SymSlot::Form(_) | SymSlot::Callee(_) => None,
+        }));
     }
 }
 
