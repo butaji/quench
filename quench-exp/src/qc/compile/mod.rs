@@ -9,7 +9,10 @@
 mod branch;
 mod call;
 mod forms;
+mod goto;
 mod loops;
+mod notes;
+mod values;
 mod operators;
 
 use crate::op::Op;
@@ -43,6 +46,9 @@ struct Func {
     free: u8,
     /// The loops being compiled, innermost last.
     loops: Vec<Loop>,
+    /// The visible labels, and the gotos waiting for theirs.
+    labels: Vec<goto::Label>,
+    gotos: Vec<goto::Goto>,
 }
 
 /// A loop being compiled: where `break` lands.
@@ -63,11 +69,19 @@ enum Var {
 pub struct Compiler<'h> {
     heap: &'h mut dyn Heap,
     funcs: Vec<Func>,
+    /// The chunk's display name, every function's `Proto::source`.
+    source: String,
+    /// Whether the chunk describes a source (`notes.rs`).
+    debug: bool,
 }
 
 /// Compiles a chunk: a vararg function of no parameters whose body is `forms`, returning the last.
+/// `name` is also its display name, the prefix of messages from its code.
 pub fn compile_chunk(heap: &mut dyn Heap, forms: &[Tree], name: &str) -> R<Proto> {
-    Compiler { heap, funcs: Vec::new() }.function(name, &[], true, forms)
+    let forms = crate::qc::expand::expand_all(forms)?;
+    let debug = notes::has_lines(&forms);
+    let source = if debug { name.into() } else { String::new() };
+    Compiler { heap, funcs: Vec::new(), source, debug }.function(name, &[], true, &forms)
 }
 
 fn sym(t: &Tree) -> R<&str> {
@@ -117,13 +131,17 @@ impl Compiler<'_> {
 
     fn function(&mut self, name: &str, params: &[Tree], vararg: bool, body: &[Tree]) -> R<Proto> {
         let arity = u8::try_from(params.len()).map_err(|_| format!("qc: {name} has too many parameters"))?;
-        self.funcs.push(Func { b: Builder::new(name, arity, vararg), locals: Vec::new(), upnames: Vec::new(), free: 0, loops: Vec::new() });
+        let b = Builder::new(name, arity, vararg);
+        self.funcs.push(Func { b, locals: Vec::new(), upnames: Vec::new(), free: 0, loops: Vec::new(), labels: Vec::new(), gotos: Vec::new() });
         for p in params {
             let r = self.temp()?;
             self.declare(sym(p)?, r);
         }
         self.body(body, Dst::Tail)?;
-        Ok(self.funcs.pop().expect("pushed above").b.finish())
+        self.check_gotos()?;
+        let mut b = self.funcs.pop().expect("pushed above").b;
+        b.proto.source.clone_from(&self.source);
+        Ok(b.finish())
     }
 
     fn temp(&mut self) -> R<u8> {
@@ -148,6 +166,8 @@ impl Compiler<'_> {
     /// Leaves a scope: drops the locals declared after the first `kept`, frees their registers and
     /// closes their upvalues when a nested function captured one, unless the function returned.
     fn end_scope(&mut self, kept: usize, mark: u8, dst: Dst) {
+        let nlabels = self.f().labels.len();
+        self.drop_labels(nlabels, kept);
         let captured = self.f().locals.drain(kept..).any(|l| l.captured);
         if captured && dst != Dst::Tail {
             self.emit(Op::Close, mark, 0, 0, 0);

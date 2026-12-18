@@ -3,10 +3,10 @@
 
 use crate::emit::{Emit, R};
 use crate::facts::as_fn;
-use crate::tokens::{T, block, ident, let_, rt, t, tried, value};
+use crate::tokens::{T, block, ident, rt, t, tried, value};
 use crate::tree::Tree;
 
-fn sym(t: &Tree) -> R<&str> {
+pub fn sym(t: &Tree) -> R<&str> {
     match t {
         Tree::Sym(s) => Ok(s),
         _ => Err(format!("qc native: expected a name, found {t:?}")),
@@ -21,6 +21,14 @@ fn effect(e: T) -> T {
 impl Emit<'_> {
     /// A sequence: every form for its effect, the last for its value.
     pub fn body(&mut self, forms: &[Tree], tail: bool) -> R<T> {
+        if crate::goto::has_labels(forms) {
+            return self.labelled(forms, tail);
+        }
+        self.straight(forms, tail)
+    }
+
+    /// A sequence without labels.
+    pub fn straight(&mut self, forms: &[Tree], tail: bool) -> R<T> {
         let Some((last, init)) = forms.split_last() else { return Ok(value("NIL")) };
         let mut stmts = t();
         for f in init {
@@ -30,7 +38,10 @@ impl Emit<'_> {
     }
 
     /// Forms run for their effect: statements.
-    fn effects(&mut self, forms: &[Tree]) -> R<T> {
+    pub fn effects(&mut self, forms: &[Tree]) -> R<T> {
+        if crate::goto::has_labels(forms) {
+            return Ok(effect(self.labelled(forms, false)?));
+        }
         let mut stmts = t();
         for f in forms {
             stmts = stmts.add(effect(self.expr(f, false)?));
@@ -39,15 +50,25 @@ impl Emit<'_> {
     }
 
     pub fn expr(&mut self, e: &Tree, tail: bool) -> R<T> {
+        self.expr_in(e, tail, tail)
+    }
+
+    /// `e` for a consumer of all its values: its first, the rest in `k.res`.
+    pub fn expr_all(&mut self, e: &Tree) -> R<T> {
+        self.expr_in(e, false, true)
+    }
+
+    /// `e`, in tail position (`tail`) or for all its values (`all`).
+    pub fn expr_in(&mut self, e: &Tree, tail: bool, all: bool) -> R<T> {
         match e {
             Tree::Sym(s) => self.variable(s),
             Tree::List(items) => match items.split_first() {
                 None => Err("qc native: () is not an expression".into()),
-                Some((Tree::Sym(h), args)) if !self.bound(h) => match self.special(h, args, tail)? {
+                Some((Tree::Sym(h), args)) if !self.bound(h) => match self.special(h, args, tail, all)? {
                     Some(code) => Ok(code),
-                    None => self.call(&items[0], args, tail),
+                    None => self.call(&items[0], args, tail, all),
                 },
-                Some((head, args)) => self.call(head, args, tail),
+                Some((head, args)) => self.call(head, args, tail, all),
             },
             _ => Ok(self.atom(e)),
         }
@@ -63,8 +84,8 @@ impl Emit<'_> {
         if let Some(slot) = self.global_slot(name) {
             return Ok(slot);
         }
-        let key = self.string(name.as_bytes());
-        Ok(rt("global", [key]))
+        let (key, site) = self.field(name.as_bytes());
+        self.inline("GetGlobal", vec![("b", key), ("d", site)])
     }
 
     /// The program's global `name`: its slot in the registry, `vm.registry[k.g + i]`.
@@ -75,17 +96,17 @@ impl Emit<'_> {
     }
 
     /// Stores `v` into global `name`: the program's slot, or the VM's global table.
-    fn store_global(&mut self, name: &str, v: T) -> T {
-        match self.global_slot(name) {
+    pub fn store_global(&mut self, name: &str, v: T) -> R<T> {
+        Ok(match self.global_slot(name) {
             Some(slot) => slot.p("=").add(v).p(";"),
             None => {
-                let key = self.string(name.as_bytes());
-                tried(rt("set_global", [key, v])).p(";")
+                let (key, site) = self.field(name.as_bytes());
+                self.inline("SetGlobal", vec![("b", key), ("a", v), ("d", site)])?.p(";")
             }
-        }
+        })
     }
 
-    fn special(&mut self, h: &str, args: &[Tree], tail: bool) -> R<Option<T>> {
+    fn special(&mut self, h: &str, args: &[Tree], tail: bool, all: bool) -> R<Option<T>> {
         Ok(Some(match (h, args) {
             ("quote", [d]) => self.atom(d),
             ("define", [target, rest @ ..]) => self.define(target, rest)?,
@@ -99,14 +120,19 @@ impl Emit<'_> {
             ("and", operands) => self.logic(true, operands)?,
             ("or", operands) => self.logic(false, operands)?,
             ("do", forms) => self.body(forms, tail)?,
+            // Native code reports no source lines: `(at line e)` is `e`.
+            ("at", [Tree::Int(_), e]) => self.expr_in(e, tail, all)?,
             ("set!", [name, v]) => self.set(sym(name)?, v)?,
             ("while", [c, body @ ..]) => self.while_(c, body)?,
             ("for", [Tree::List(header), body @ ..]) => self.for_(header, body)?,
             ("forin", [Tree::List(names), Tree::List(triple), body @ ..]) if !names.is_empty() && (1..=3).contains(&triple.len()) => self.forin(names, triple, body)?,
-            ("return", rest) if rest.len() <= 1 => self.return_(rest.first())?,
             ("break", []) => self.break_()?,
-            ("send", [obj, name, rest @ ..]) => self.send(obj, name, rest)?,
-            _ => return self.operator(h, args),
+            ("send", [obj, name, rest @ ..]) => self.send(obj, name, rest, all)?,
+            ("goto", [Tree::Sym(name)]) => self.goto(name)?,
+            _ => match self.values_form(h, args, tail, all)? {
+                Some(code) => code,
+                None => return self.operator(h, args),
+            },
         }))
     }
 
@@ -132,12 +158,16 @@ impl Emit<'_> {
             Some((params, body)) => {
                 let fixed = self.facts.functions.get(name).is_some_and(|&(l, _)| l == self.next_lambda());
                 let l = self.function(fixed.then_some(name), params, body)?;
+                if self.native_names.iter().any(|n| n == name) {
+                    let (fixed, vararg) = crate::emit::params_of(params);
+                    self.natives.push(crate::emit::Native { name: name.to_string(), lambda: l, params: fixed.len(), vararg });
+                }
                 self.closure(l)?
             }
             None => self.expr(&rest[0], false)?,
         };
         let (stmts, names) = self.anf(vec![v]);
-        let store = self.store_global(name, names[0].clone());
+        let store = self.store_global(name, names[0].clone())?;
         Ok(block(stmts.add(store), value("NIL")))
     }
 
@@ -210,7 +240,7 @@ impl Emit<'_> {
         let (stmts, n) = self.anf(vec![e]);
         let store = match self.lookup(name)? {
             Some((b, _)) => self.write(b, n[0].clone())?,
-            None => self.store_global(name, n[0].clone()),
+            None => self.store_global(name, n[0].clone())?,
         };
         Ok(block(stmts.add(store), value("NIL")))
     }
@@ -238,7 +268,7 @@ impl Emit<'_> {
         exprs.resize(3, value("NIL"));
         let (stmts, n) = self.anf(exprs);
         let it = self.fresh("it");
-        let new = crate::tokens::call(&["rt", "ForIn", "new"], n.into_iter().chain([t().usize(names.len())]));
+        let new = t().path(&["rt", "ForIn"]).p("::").p("<").usize(names.len()).p(">").p("::").id("new").paren(t().commas(n));
         let before = stmts.add(crate::tokens::let_mut(&it, new));
         let xs = self.fresh("xs");
         let step = tried(t().id(&it).p(".").id("step").paren(ident("vm")));
@@ -274,14 +304,6 @@ impl Emit<'_> {
         });
         self.scope_reset(mark);
         out
-    }
-
-    fn return_(&mut self, v: Option<&Tree>) -> R<T> {
-        let e = match v {
-            Some(v) => self.expr(v, false)?,
-            None => value("NIL"),
-        };
-        Ok(t().brace(let_("r", e).id("return").add(crate::tokens::call(&["Ok"], [ident("r")])).p(";")))
     }
 
     fn break_(&mut self) -> R<T> {

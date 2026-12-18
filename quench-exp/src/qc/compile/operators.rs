@@ -1,5 +1,5 @@
 //! Operators compiled inline, each to a single op (or a fused compare-and-jump): arithmetic,
-//! comparisons, `not`, `len`, `get`, `put!`, `..` and `table`.
+//! comparisons, `not`, `len`, `get`, `put!`, `..`, `table` and the list constructors.
 
 use super::branch::{immediate, is_comparison};
 use super::{Compiler, Dst, R, string_literal};
@@ -35,6 +35,11 @@ pub(super) fn is_single_op(s: &str) -> bool {
     lookup(BINARY, s).or(lookup(UNARY, s)).is_some() || is_comparison(s) || READ_THEN_WRITE.contains(&s)
 }
 
+/// Whether `(s ...)` is an operator form rather than a call.
+pub(super) fn is_operator(s: &str) -> bool {
+    is_single_op(s) || ["put!", "list", "list*"].contains(&s)
+}
+
 impl Compiler<'_> {
     pub(super) fn operator(&mut self, s: &str, args: &[Tree], dst: Dst) -> Option<R<()>> {
         Some(match (s, args) {
@@ -51,7 +56,8 @@ impl Compiler<'_> {
             ("put!", [t, k, v]) => self.put(t, k, v).map(|_| self.nil(dst)),
             ("..", [_, _, ..]) => self.value(dst, |c, r| c.concat(args, r)),
             ("table", []) => self.value(dst, |c, r| { c.emit(Op::NewTable, r, 0, 0, 0); Ok(()) }),
-            ("list", _) => self.list(args, dst),
+            ("list", _) => self.list(args, false, dst),
+            ("list*", _) => self.list(args, true, dst),
             _ => return None,
         })
     }
@@ -61,7 +67,7 @@ impl Compiler<'_> {
         let b = self.operand(x)?;
         self.restore(m);
         self.emit(op, r, b as u16, 0, 0);
-        Ok(())
+        self.note_operands(x, None)
     }
 
     fn binary(&mut self, op: Op, l: &Tree, rr: &Tree, r: u8) -> R<()> {
@@ -69,7 +75,7 @@ impl Compiler<'_> {
         let (op, b, c) = self.binary_operands(op, l, rr)?;
         self.restore(m);
         self.emit(op, r, b, c, 0);
-        Ok(())
+        self.note_operands(l, Some(rr))
     }
 
     /// The op and its b and c for `(op l rr)`: an immediate or constant form when one applies.
@@ -106,6 +112,7 @@ impl Compiler<'_> {
             let kr = self.operand(k)?;
             self.emit(Op::GetIndex, r, tb, kr as u16, 0);
         }
+        self.note_operands(t, None)?;
         self.restore(m);
         Ok(())
     }
@@ -126,6 +133,7 @@ impl Compiler<'_> {
             let vr = self.operand(v)?;
             self.emit(Op::SetIndex, tb, kr as u16, vr as u16, 0);
         }
+        self.note_operands(t, None)?;
         self.restore(m);
         Ok(())
     }

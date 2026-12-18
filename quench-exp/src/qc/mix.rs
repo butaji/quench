@@ -12,10 +12,14 @@ use crate::tree::Tree;
 use crate::value::Value;
 use crate::vm::Vm;
 
-/// mix's sources in load order: the specializer (itself a subject program), the resolution of
+/// mix's sources in load order: the specializer with its folding of facts (itself a subject program), the resolution of
 /// subject programs to core terms, and the binding-time analysis with the `mix` entry.
 pub const MIX: [&str; 3] = [
-    include_str!("../../qc/mix-spec.qc"),
+    concat!(
+        include_str!("../../qc/mix-spec.qc"),
+        include_str!("../../qc/mix-fold.qc"),
+        include_str!("../../qc/mix-values.qc")
+    ),
     include_str!("../../qc/mix-resolve.qc"),
     include_str!("../../qc/mix-bta.qc"),
 ];
@@ -81,6 +85,13 @@ pub fn compile_data(vm: &mut Vm, qc: Value, program: Value, name: &str) -> Resul
     h.first().and_then(|&h| take_proto(vm, h)).ok_or_else(|| "mix: qc.qc returned no prototype".into())
 }
 
+/// Program data compiled by the bootstrap compiler, which has every QuenchCode form (qc.qc is
+/// frozen before multiple values): the chunk's prototype.
+pub fn compile_residual(vm: &mut Vm, program: Value, name: &str) -> Result<Proto, String> {
+    let forms: Vec<Tree> = vm.items(program).into_iter().map(|f| tree(vm, f)).collect();
+    compile_chunk(vm, &forms, name)
+}
+
 /// Program data as QuenchCode text: a string is a symbol, `(quote "s")` a string literal.
 pub fn text(vm: &mut Vm, program: Value) -> String {
     let mut out = String::new();
@@ -125,3 +136,5 @@ pub fn instructions(p: &Proto) -> usize {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod lua_tests;
