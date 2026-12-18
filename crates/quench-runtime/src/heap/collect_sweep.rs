@@ -192,7 +192,7 @@ impl Heap {
     ) -> (StoppedStringSweep<'a>, StoppedRecordSweep<'a>) {
         let strings = StoppedStringSweep {
             records: &mut self.string_records,
-            parts: self.string_parts.get_mut(),
+            held: self.string_parts.get_mut(),
             small: &mut self.small_strings,
             atoms: &mut self.string_atoms,
             full: flags.full,

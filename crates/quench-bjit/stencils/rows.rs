@@ -99,7 +99,7 @@ row_abi!(transfers);
 #[cfg(any(fixed_rows, stencil_family = "call"))]
 mod call_rows;
 #[macro_use]
-#[cfg(any(fixed_rows, stencil_family = "call"))]
+#[cfg(stencil_family = "call")]
 mod direct_frame;
 #[path = "heap_row_list.rs"]
 mod heap_row_list;

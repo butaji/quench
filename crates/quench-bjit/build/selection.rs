@@ -19,6 +19,7 @@ fn bindings(root: &Path) -> PathBuf {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Gate {
     Fixed,
+    Call,
     Calls,
     Module(Module),
     Any(Vec<Gate>),
@@ -29,6 +30,7 @@ impl Gate {
     fn enabled(&self, family: Family) -> bool {
         match self {
             Self::Fixed => family == Family::Fixed,
+            Self::Call => family == Family::Call,
             Self::Calls => matches!(family, Family::Fixed | Family::Call),
             Self::Module(module) => module.enabled(family),
             Self::Element => family.element(),
@@ -43,7 +45,9 @@ impl Gate {
 
     fn parse(meta: Meta) -> Option<Self> {
         match meta {
+            Meta::Path(path) if path.is_ident("fixed_rows") => Some(Self::Fixed),
             Meta::NameValue(pair) => match family_name(&pair)?.as_str() {
+                "call" => Some(Self::Call),
                 "element" => Some(Self::Element),
                 label => Module::ALL.iter().find(|(_, name)| *name == label)
                     .map(|&(module, _)| Self::Module(module)),
@@ -313,7 +317,7 @@ fn every_projection_keeps_unknown_dependencies() {
         let projected: BTreeSet<_> = common.iter().chain(tail.project(family)).collect();
         assert_eq!(projected, expected);
     };
-    check(Family::Fixed, &[0, 1, 5, 6, 9]);
+    check(Family::Fixed, &[0, 5, 6]);
     check(Family::Call, &[1, 5, 6, 9]);
     let fields = Family::heap(super::library::FIELD_ROW);
     check(fields, &[2, 5, 6]);

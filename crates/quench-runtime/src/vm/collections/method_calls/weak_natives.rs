@@ -131,6 +131,7 @@ impl Vm {
         Ok(value)
     }
 
+    #[cfg_attr(not(stencil_build), inline(never))]
     pub(super) fn collection_weak_native(
         &mut self,
         p: &ResidualProgram,

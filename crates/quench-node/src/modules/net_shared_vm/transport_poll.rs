@@ -66,10 +66,18 @@ pub(crate) fn poll(
     Ok(progressed)
 }
 
+/// Whether teardown has a socket or endpoint to release. Without one `cleanup` changes nothing.
+pub(crate) fn has_teardown_work(shared_state: &Rc<RefCell<SharedNodeState>>) -> bool {
+    let state = shared_state.borrow();
+    !(state.net.sockets.is_empty()
+        && state.net.closing_sockets.is_empty()
+        && state.tcp.is_quiescent())
+}
+
 /// Whether the pump has nothing queued: no pending commands, no native servers and a quiescent
 /// transport. Zero capacity also proves emptiness, while the general path still releases
 /// allocated empty command buffers as before.
-fn is_quiescent(
+pub(crate) fn is_quiescent(
     runtime: &mut Runtime<NodeHost>,
     shared_state: &Rc<RefCell<SharedNodeState>>,
 ) -> bool {

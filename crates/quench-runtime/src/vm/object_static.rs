@@ -37,6 +37,7 @@ impl Vm {
 
     /// The `Object` natives that box, list, describe, define or build from their arguments. `None`
     /// for any other native.
+    #[cfg_attr(not(stencil_build), inline(never))]
     fn call_object_listing_native(
         &mut self,
         p: &ResidualProgram,
@@ -69,6 +70,7 @@ impl Vm {
 
     /// `Object.keys`, `Object.values` and `Object.entries` (`native`, of `kind`) of the first argument:
     /// the plain listing where it answers, else the general path.
+    #[cfg_attr(not(stencil_build), inline(never))]
     fn enumerable_own_native(
         &mut self,
         p: &ResidualProgram,

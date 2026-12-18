@@ -5,7 +5,8 @@ use super::collection_entries::CollectionArenas;
 use super::element_arena::ElementArena;
 use super::environment_arena::EnvironmentRuns;
 use super::*;
-use crate::vm::wtf16::Parts;
+use super::string_parts::Held;
+use super::string_pieces::PiecesFlat;
 use quench_stack::lazy::{Block, Lazy};
 use std::convert::Infallible;
 
@@ -55,9 +56,11 @@ pub struct Heap {
     pub(super) string_records: StringRecordSpace,
     /// The out-of-line units of flat strings (`string_arena`): Latin-1 and wide runs.
     pub(super) string_arenas: StringArenas,
-    /// The parts of the strings of parts, by slab slot (`string_parts`). A cell: a read of a string
+    /// The parts and pieces of the strings that hold them, by slab slot (`string_parts`). A cell: a read of a string
     /// writes its parts out through a shared borrow of the heap.
-    pub(super) string_parts: std::cell::RefCell<Slab<Parts>>,
+    pub(super) string_parts: std::cell::RefCell<Slab<Held>>,
+    /// The flat copies of pieces strings that readers of their units were handed (`pieces_units`).
+    pub(super) pieces_flat: PiecesFlat,
     /// Small strings (`small_strings`): ids of the string records' hole, and the texts read.
     pub(super) small_strings: small_strings::SmallStringSpace,
     pub(super) small_views: small_strings::SmallViews,

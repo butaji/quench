@@ -1,7 +1,7 @@
 //! The sweep's borrowed state and results: slot slabs, parallel results, stopped strings.
 
 use super::*;
-use crate::vm::wtf16::Parts;
+use super::string_parts::Held;
 
 pub(crate) struct Slot {
     pub(super) cell: Option<Cell>,
@@ -66,7 +66,7 @@ pub(super) struct ParallelSweepResult {
 /// to its arena (`StringArenas::release`) once the sweep joins, so no worker writes an arena.
 pub(super) struct StoppedStringSweep<'a> {
     pub(super) records: &'a mut StringRecordSpace,
-    pub(super) parts: &'a mut Slab<Parts>,
+    pub(super) held: &'a mut Slab<Held>,
     pub(super) small: &'a mut small_strings::SmallStringSpace,
     pub(super) atoms: &'a mut string_atoms::StringAtoms,
     pub(super) full: bool,
@@ -92,7 +92,7 @@ impl StoppedStringSweep<'_> {
     pub(super) fn run(self) -> StringSweepOutput {
         let mut out = StringSweepOutput::default();
         let atoms = self.atoms;
-        let parts = self.parts;
+        let held = self.held;
         // Survivors are visited only by a full sweep, which recounts the payload ledger.
         let (live, _) = self
             .records
@@ -102,8 +102,8 @@ impl StoppedStringSweep<'_> {
                     atoms.forget(record_id);
                     out.dead_bytes += record.payload_bytes();
                     out.dead_texts.push(record.text());
-                    if let Some(slot) = record.parts_slot() {
-                        parts.remove(slot);
+                    if let Some(slot) = record.held_slot() {
+                        held.remove(slot);
                     }
                 }
             });

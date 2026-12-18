@@ -5,6 +5,7 @@ use super::*;
 impl Vm {
     /// A call of the function the record names (`Callee::Known`), with no receiver: a wasm program's call
     /// compiled or pushed as its frame, else the user call (or its tail call).
+    #[cfg_attr(not(stencil_build), inline(never))]
     pub(super) fn call_known_form(
         &mut self,
         p: &ResidualProgram,

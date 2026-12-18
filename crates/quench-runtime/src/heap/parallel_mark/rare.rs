@@ -238,7 +238,7 @@ impl<'heap> TraceSpace for ParallelMarkView<'heap> {
         unsafe { self.small_strings.get(local) }
     }
 
-    fn string_parts(&self) -> impl Deref<Target = Slab<Parts>> + '_ {
+    fn string_parts(&self) -> impl Deref<Target = Slab<Held>> + '_ {
         self.string_parts
     }
 

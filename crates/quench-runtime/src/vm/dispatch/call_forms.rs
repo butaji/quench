@@ -142,6 +142,7 @@ impl Vm {
 
     /// A construction: a plain one with its arguments in registers or an array, which a plain user function
     /// may be pushed for in place, or `super(...)`, which constructs the running activation's parent.
+    #[cfg_attr(not(stencil_build), inline(never))]
     fn construct_form(
         &mut self,
         p: &ResidualProgram,
