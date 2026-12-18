@@ -12,11 +12,17 @@
 //! - `(module name form...)`: the module's top-level definitions become `name/x`, so programs'
 //!   globals never collide.
 //!
+//! - `(edge (define ...)...)`: the program's edge functions; every other function is checked
+//!   to be core (`effects.rs`).
+//!
 //! Definitions (`defmacro`, `record`) are expansion-time facts: they leave no code behind.
 
+pub mod effects;
 mod macros;
 mod matching;
 mod quasi;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashMap;
 
@@ -45,9 +51,14 @@ pub fn form(head: &str, args: impl IntoIterator<Item = Tree>) -> Tree {
     Tree::List(std::iter::once(Tree::Sym(head.into())).chain(args).collect())
 }
 
-/// Expands a program's top-level forms.
+/// Expands a program's top-level forms. A program that declares edge functions (`(edge ...)`)
+/// is checked: its other functions must be core (`effects.rs`).
 pub fn expand_all(forms: &[Tree]) -> R<Vec<Tree>> {
-    Expander::default().seq(forms)
+    let forms = Expander::default().seq(forms)?;
+    if !forms.iter().any(|f| matches!(head(f), Some((effects::EDGE, _)))) {
+        return Ok(forms);
+    }
+    Ok(effects::check(forms)?.0)
 }
 
 impl Expander {
