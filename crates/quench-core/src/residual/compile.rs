@@ -419,7 +419,8 @@ impl Printer<'_> {
         let label = label(self.store, body);
         let entry = entry_cost(self.store, body);
         let printed = self.expr(&mut sc, body, true)?;
-        let regs = if variadic { None } else { self.register_code(me.map(|i| (i, count)), &bound, body) };
+        let me = me.filter(|_| !variadic).map(|i| (i, count));
+        let regs = self.register_code(me, &bound, body);
         let slots = regs.as_ref().map_or(sc.slots, |c| c.slots);
         Ok(Func { params: count, variadic, captures: captured.len(), slots, body: printed, label, regs, entry })
     }
