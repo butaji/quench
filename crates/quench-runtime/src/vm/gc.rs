@@ -238,7 +238,6 @@ impl Vm {
     }
 
     fn retire_lane_caches(&mut self) {
-        self.prune_first_chunks();
         let heap = &self.heap;
         self.lane_stack
             .forget_dead_callees(|value| heap.is_live(value));

@@ -378,8 +378,6 @@ pub struct ProgramState {
     pub(super) contexts: Vec<Option<crate::vm::pinned::Pinned<ProgramContext>>>,
     /// The context active before any program is, which `active_context` names until then.
     pub(super) idle_context: Box<ProgramContext>,
-    /// The compiled chunk of each first-call stub, by its program and function, while both live.
-    pub(super) first_chunks: first_call_chunk::FirstChunks,
     pub(super) streamed_stubs: first_call_chunk::StreamedStubs,
 }
 
@@ -392,7 +390,6 @@ impl ProgramState {
             free_cache_layouts: FxHashMap::default(),
             contexts: Vec::new(),
             idle_context: Box::new(ProgramContext::idle()),
-            first_chunks: Default::default(),
             streamed_stubs: Default::default(),
         }
     }

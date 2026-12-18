@@ -28,6 +28,7 @@ impl Vm {
             .iter()
             .for_each(|frame| reference(frame.program));
         self.heap.for_each_program_reference(&mut reference);
+        self.programs.mark_compiled_code_references(&mut referenced);
         let reclaimed = self.programs.reclaim_unreferenced(referenced);
         if reclaimed.is_empty() {
             return;
