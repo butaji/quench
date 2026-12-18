@@ -124,7 +124,7 @@ impl<V: View> ArithFrame<Concrete> for Places<V> {
 
     #[inline(always)]
     fn tagged_number_fact(&self) -> Option<Rep> {
-        V::TAGGED_NUMBERS.then_some(Rep::Int32)
+        V::TAGGED_NUMBERS.then_some(Rep::Tagged)
     }
 }
 

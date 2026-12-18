@@ -7,6 +7,21 @@ use super::super::{Concrete, Float64};
 use super::*;
 use crate::staged::ArenaStage;
 
+/// Boxes an int32 `word` as a tagged Int32 when `boxes` is true, leaving unboxed frames as-is.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(super) fn box_int_word<S: Stage>(
+    stage: &mut S,
+    boxes: bool,
+    word: S::Word,
+) -> S::Word {
+    if boxes {
+        let payload = stage.uextend32(word);
+        crate::staged::value::int_word(stage, payload)
+    } else {
+        word
+    }
+}
+
 /// Machine primitives for the two Number representations: int32 words hold the unsigned
 /// low 32 bits, float64 words hold their IEEE bits.
 ///
@@ -128,12 +143,7 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     /// int32 word itself, unless the frame keeps its registers tagged.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn int_result(&mut self, stage: &mut S, word: S::Word) -> S::Word {
-        if self.boxes_ints() {
-            let payload = stage.uextend32(word);
-            crate::staged::value::int_word(stage, payload)
-        } else {
-            word
-        }
+        box_int_word(stage, self.boxes_ints(), word)
     }
 
     /// Integer result encoding is a frame property. Applying it through the

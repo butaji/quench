@@ -282,9 +282,10 @@ pub(super) fn plain_run<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss)
     Some(word)
 }
 
-/// `flagged_backing` and `writable_backing` in one: the array's payload word is proved plain (no
-/// extras) first, so it is the backing's header with no choice between the two words
-/// (`array_header`), and the plain test is made once. The length word keeps its form's flags.
+/// `flagged_backing` and `writable_backing` in one, with the array's own integrity bits clear:
+/// the array's payload word is proved plain (no extras) first, so it is the backing's header
+/// with no choice between the two words (`array_header`), and the plain test is made once. The
+/// length word keeps its form's flags.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn writable_array_backing<S: ArenaStage>(
     stage: &mut S,
@@ -293,6 +294,12 @@ pub(super) fn writable_array_backing<S: ArenaStage>(
 ) -> Option<Backing<S::Word>> {
     let backing = flagged_backing(stage, base, miss)?;
     writable_backing(stage, backing, miss)?;
+    unbarred_record(
+        stage,
+        backing.record,
+        crate::heap::NATIVE_ARRAY_LAYOUT.integrity_mask,
+        miss,
+    )?;
     Some(backing)
 }
 

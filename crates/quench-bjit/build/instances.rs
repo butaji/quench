@@ -182,9 +182,8 @@ fn guarded_residual(code: library::Code) -> library::Code {
         };
     }
     // Both Int32 modes exit on overflow and negative zero.
-    let base = arithmetic_base(kind);
-    if base != kind && !any_double(dst, a, b) && guarded {
-        (base, dst, a, b, true)
+    if matches!(kind, EXACT_ADD | EXACT_SUB | EXACT_MUL) && !any_double(dst, a, b) && guarded {
+        (arithmetic_base(kind), dst, a, b, true)
     } else {
         code
     }

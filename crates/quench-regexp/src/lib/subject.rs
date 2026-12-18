@@ -24,9 +24,11 @@ pub(super) enum SubjectText {
         length: u8,
         bytes: [u8; INLINE_SUBJECT_BYTES],
     },
+    /// The units `range` of shared UTF-16 storage: a whole string, or a slice of one.
     Wide {
         units: std::rc::Rc<[u16]>,
-        /// One byte per unit, present only when every unit is ASCII.
+        range: std::ops::Range<usize>,
+        /// One byte per unit of `range`, present only when every such unit is ASCII.
         ascii: Option<Box<[u8]>>,
     },
 }
@@ -42,12 +44,23 @@ pub struct Subject {
 
 impl Subject {
     pub fn new(units: std::rc::Rc<[u16]>) -> Self {
+        let length = units.len();
+        Self::wide_range(units, 0..length)
+    }
+
+    /// A subject over the units `range` of UTF-16 storage, matched in place without a copy.
+    pub fn wide_range(units: std::rc::Rc<[u16]>, range: std::ops::Range<usize>) -> Self {
         // One branch-free pass classifies the text (vectorizable); a second narrows ASCII
         // text to bytes. Early-exit scans would stop the compiler from vectorizing either.
-        let all_bits = units.iter().fold(0, |bits, unit| bits | *unit);
-        let ascii = (all_bits <= ASCII_MAX).then(|| units.iter().map(|unit| *unit as u8).collect());
+        let window = &units[range.clone()];
+        let all_bits = window.iter().fold(0, |bits, unit| bits | *unit);
+        let ascii = (all_bits <= ASCII_MAX).then(|| window.iter().map(|unit| *unit as u8).collect());
         Self {
-            text: SubjectText::Wide { units, ascii },
+            text: SubjectText::Wide {
+                units,
+                range,
+                ascii,
+            },
             decoded: Default::default(),
         }
     }
@@ -58,7 +71,11 @@ impl Subject {
     pub fn from_non_ascii(units: std::rc::Rc<[u16]>) -> Self {
         debug_assert!(units.iter().any(|unit| *unit > ASCII_MAX));
         Self {
-            text: SubjectText::Wide { units, ascii: None },
+            text: SubjectText::Wide {
+                range: 0..units.len(),
+                units,
+                ascii: None,
+            },
             decoded: Default::default(),
         }
     }
@@ -91,7 +108,7 @@ impl Subject {
         match &self.text {
             SubjectText::Ascii { range, .. } => range.len(),
             SubjectText::Inline { length, .. } => usize::from(*length),
-            SubjectText::Wide { units, .. } => units.len(),
+            SubjectText::Wide { range, .. } => range.len(),
         }
     }
 
@@ -110,13 +127,19 @@ impl Subject {
     /// The UTF-16 units of a subject that is not all ASCII.
     pub(super) fn wide(&self) -> Option<&[u16]> {
         match &self.text {
-            SubjectText::Wide { units, ascii: None } => Some(units),
+            SubjectText::Wide {
+                units,
+                range,
+                ascii: None,
+            } => Some(&units[range.clone()]),
             _ => None,
         }
     }
 
+    /// Whether this subject is the whole of the UTF-16 storage `units`.
     pub fn is_text_of(&self, units: &std::rc::Rc<[u16]>) -> bool {
-        matches!(&self.text, SubjectText::Wide { units: own, .. } if std::rc::Rc::ptr_eq(own, units))
+        matches!(&self.text, SubjectText::Wide { units: own, range, .. }
+            if std::rc::Rc::ptr_eq(own, units) && *range == (0..units.len()))
     }
 
     /// Whether this subject is the bytes `range` of the same ASCII storage as `text`.
@@ -205,7 +228,9 @@ impl Block for DecodedUnits {
                 let units = ascii.iter().copied().map(u16::from).collect::<Vec<_>>();
                 units_from_utf16(&units, unicode)
             }
-            SubjectText::Wide { units, .. } => units_from_utf16(units, unicode),
+            SubjectText::Wide { units, range, .. } => {
+                units_from_utf16(&units[range.clone()], unicode)
+            }
         })
     }
 }

@@ -24,14 +24,13 @@ pub fn kind_of(class: BinaryClass) -> Option<Kind> {
     }
 }
 
-/// The row kind of an exact (integer) arithmetic operation: its exact twin of the canonical kind. Exact division
-/// (`BINARY_OP_FLOAT_DIV`) always gives a binary64, which no int row writes, so it has none.
+/// The row kind of an exact arithmetic operation: its exact twin of the canonical kind.
 fn exact_kind(op: NumberArithmetic) -> Option<Kind> {
     match op {
         NumberArithmetic::Add => Some(Kind::ExactAdd),
         NumberArithmetic::Subtract => Some(Kind::ExactSub),
         NumberArithmetic::Multiply => Some(Kind::ExactMul),
-        NumberArithmetic::Divide => None,
+        NumberArithmetic::Divide => Some(Kind::ExactDiv),
     }
 }
 

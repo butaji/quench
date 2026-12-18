@@ -3,7 +3,7 @@ macro_rules! numeric_modules {
     ($emit:ident) => {
         $emit! {
             arith "arith" "numeric/arith.rs" {
-                ADD..=DIV | EXACT_ADD..=EXACT_MUL => arith::arith_row::<K, DOUBLE, SPEC>,
+                ADD..=DIV | EXACT_ADD..=EXACT_MUL | EXACT_DIV => arith::arith_row::<K, DOUBLE, SPEC>,
                 ADD_NO_OVERFLOW | SUB_NO_OVERFLOW => arith::arith_row::<K, false, true>,
             }
             relation "relation" "numeric/relation.rs" {
@@ -37,12 +37,14 @@ macro_rules! numeric_modules {
                 CLZ32 => math::leading_zeros_row,
                 INT_CASE => math::int_case_row,
                 NEG => math::neg_row,
+                EXACT_NEG => math::exact_neg_row::<SPEC>,
             }
             transfer "transfer" "numeric/transfer.rs" {
                 MOVE | COPY | SPILL => transfer::copy_row,
                 TAG_INIT => transfer::tag_init,
             }
             window "window" "numeric/window.rs" {
+                COUNTED_PREP => window::counted_prep_row,
                 COUNTED_STEP => window::counted_row,
             }
             truth "truth" "numeric/truth.rs" {

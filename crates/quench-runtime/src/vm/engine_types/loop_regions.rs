@@ -250,11 +250,38 @@ impl LoopSite {
         u64::from(self.backedge - self.header + 1)
     }
 
+    /// Repeated warm-up activations establish the loop's trips before native runs do.
+    pub fn warmup_trips(&self) -> Option<Runs> {
+        let runs = u64::from(self.runs.get());
+        (runs > 1).then(|| Runs::measured(u64::from(self.taken.get()) / runs))
+    }
+
+    /// Expected iterations per entry for a function's initial tier decision: repeated native runs
+    /// if measured, then repeated warm-up activations, else the tier prior (`ASSUMED_LOOP_TRIP`).
+    pub fn prior_body_trips(&self) -> Runs {
+        let tier = self.tier.borrow();
+        if tier.runs > 1
+            && let Some(mean) = tier.mean_trip()
+        {
+            return Runs::measured(mean);
+        }
+        drop(tier);
+        self.warmup_trips()
+            .unwrap_or(Runs::measured(crate::vm::tier_policy::ASSUMED_LOOP_TRIP))
+    }
+
     /// A first region run can begin partway through an activation. Only repeated
     /// samples establish the loop work attributable to one whole body entry.
     pub fn body_trips(&self) -> Runs {
         let tier = self.tier.borrow();
-        body_trips(Runs::measured(u64::from(tier.runs)), tier.mean_trip())
+        if tier.runs > 1 {
+            return body_trips(Runs::measured(u64::from(tier.runs)), tier.mean_trip());
+        }
+        drop(tier);
+        self.warmup_trips().unwrap_or_else(|| {
+            let tier = self.tier.borrow();
+            body_trips(Runs::measured(u64::from(tier.runs)), tier.mean_trip())
+        })
     }
 
     /// The admitted region of this loop, as the memo of `specializations` holds it (`region_at`).

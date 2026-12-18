@@ -127,6 +127,28 @@ impl ArithmeticMode {
             _ => None,
         }
     }
+
+    /// Decodes a bytecode unary operator code into its `NumberUnary` and `ArithmeticMode`.
+    #[cfg(not(stencil_build))]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub const fn unary_from_operator(operator: u32) -> Option<(NumberUnary, Self)> {
+        if operator == crate::bytecode::UNARY_OP_EXACT_NEG {
+            return Some((NumberUnary::Negate, Self::Exact));
+        }
+        match NumberUnary::from_operator(operator) {
+            Some(operation) => Some((operation, Self::Canonical)),
+            None => None,
+        }
+    }
+
+    /// Decodes a unary instruction's opcode and immediate into its `NumberUnary` and `ArithmeticMode`.
+    #[cfg(not(stencil_build))]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub fn unary_from_js_instruction(op: crate::bytecode::Op, operator: u32) -> Option<(NumberUnary, Self)> {
+        crate::staged::computes_unary(op)
+            .then(|| Self::unary_from_operator(operator))
+            .flatten()
+    }
 }
 
 #[path = "numeric/frame.rs"]

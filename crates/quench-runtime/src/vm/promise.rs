@@ -34,13 +34,11 @@ pub(super) struct PromiseThenMemo {
 }
 
 /// Immutable arities derived from the same builtin definitions used for installation.
-const NATIVE_LENGTHS: [Option<f64>; Native::COUNT as usize] = {
+static NATIVE_LENGTHS: [Option<u8>; Native::COUNT as usize] = {
     let mut lengths = [None; Native::COUNT as usize];
     let mut index = 0;
     while index < lengths.len() {
-        let Some(native) = Native::from_discriminant(index as u16) else {
-            panic!("native discriminant");
-        };
+        let native = Native::ALL[index];
         lengths[index] = native_length_definition(native);
         index += 1;
     }
@@ -48,7 +46,7 @@ const NATIVE_LENGTHS: [Option<f64>; Native::COUNT as usize] = {
 };
 
 pub(super) fn native_length(kind: Native) -> Option<f64> {
-    NATIVE_LENGTHS[kind as usize]
+    NATIVE_LENGTHS[kind as usize].map(f64::from)
 }
 
 mod capability;
@@ -62,7 +60,7 @@ mod species;
 mod then;
 pub(super) use then::ThenCapability;
 
-pub(super) const fn native_length_definition(kind: Native) -> Option<f64> {
+pub(super) const fn native_length_definition(kind: Native) -> Option<u8> {
     if let Some(length) = super::string::string_native_length(kind) {
         return Some(length);
     }
@@ -75,10 +73,7 @@ pub(super) const fn native_length_definition(kind: Native) -> Option<f64> {
     if let Some(length) = super::wasm_js::wasm_js_native_length(kind) {
         return Some(length);
     }
-    match native_lengths::ROW_LENGTHS[kind as usize] {
-        Some(length) => Some(length as f64),
-        None => None,
-    }
+    native_lengths::ROW_LENGTHS[kind as usize]
 }
 
 #[quench_macros::test_visible]

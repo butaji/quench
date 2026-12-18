@@ -165,8 +165,6 @@ pub(crate) use element_frame::ElementFrame;
 #[path = "../../quench-runtime/src/staged/property.rs"]
 pub(crate) mod property;
 pub(crate) use property::{NoPlans, PropertyFrame};
-#[path = "../../quench-runtime/src/staged/plan_fields.rs"]
-pub(crate) mod plan_fields;
 #[path = "../../quench-runtime/src/staged/property_write.rs"]
 mod property_write;
 #[path = "../../quench-runtime/src/staged/store.rs"]

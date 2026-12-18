@@ -38,6 +38,12 @@ const MAX_ALIGN: usize = 1 << MIN_SHIFT;
 /// Address space reserved for the arena, faulted by first touch: a compile's scratch peaked
 /// near 100 MB on the largest bodies; past this the system allocator serves the rest.
 const ARENA_BYTES: usize = 1 << 30;
+/// Bytes of one requested-size slot: a `u32`.
+const SLOT_BYTES: usize = 4;
+/// One slot per smallest class: the arena's blocks of that class start at most one per slot.
+const SLOTS: usize = ARENA_BYTES >> MIN_SHIFT;
+/// The arena's mapping: the arena, then the slot table that `requested_slot` indexes.
+const MAPPED_BYTES: usize = ARENA_BYTES + SLOTS * SLOT_BYTES;
 /// log2 of the system page: `release_phase` returns the free blocks of a page or more.
 const PAGE_SHIFT: u32 = 12;
 /// Bits in one word of the free bitmaps.
@@ -172,13 +178,23 @@ fn lock() -> std::sync::MutexGuard<'static, Arena> {
     ARENA.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The requested-size slot of the block at `offset` from `base`: the size its `alloc` was asked
+/// for while a live block starts there, zero otherwise.
+///
+/// # Safety
+/// `base` is the arena's mapping, whose slot table follows the arena, and `offset` is below
+/// `ARENA_BYTES`.
+unsafe fn requested_slot(base: usize, offset: usize) -> *mut u32 {
+    ((base + ARENA_BYTES) as *mut u32).add(offset >> MIN_SHIFT)
+}
+
 /// Makes the calling thread's large blocks come from the arena, reserving it on first use.
 pub fn adopt() {
     if BASE.load(Ordering::Relaxed) == 0 {
         // SAFETY: a fresh anonymous mapping, faulted on first touch; the result is checked.
         let base = unsafe {
             span::anon(
-                ARENA_BYTES,
+                MAPPED_BYTES,
                 libc::PROT_READ | libc::PROT_WRITE,
                 libc::MAP_NORESERVE,
             )
@@ -187,7 +203,7 @@ pub fn adopt() {
             let _ = BASE.compare_exchange(0, base as usize, Ordering::AcqRel, Ordering::Relaxed);
             if BASE.load(Ordering::Relaxed) != base as usize {
                 // SAFETY: lost the race; the mapping is unused.
-                unsafe { libc::munmap(base, ARENA_BYTES) };
+                unsafe { libc::munmap(base, MAPPED_BYTES) };
             }
         }
     }
@@ -261,6 +277,8 @@ fn alloc(layout: Layout) -> *mut u8 {
             arena.used - bytes
         }
     };
+    // SAFETY: `offset` is the start of the block just taken, so its slot is in the table.
+    unsafe { *requested_slot(base, offset) = layout.size() as u32 };
     arena.live += 1;
     (base + offset) as *mut u8
 }
@@ -271,13 +289,17 @@ pub(crate) fn free(block: *mut u8, layout: Layout) {
     let class = pow2_class_of(layout.size());
     let base = BASE.load(Ordering::Relaxed);
     let mut arena = lock();
-    arena.release_block(class, block as usize - base);
+    let offset = block as usize - base;
+    // SAFETY: `block` is the arena's, so `offset` is below `ARENA_BYTES`; its slot is in the table.
+    unsafe { *requested_slot(base, offset) = 0 };
+    arena.release_block(class, offset);
     arena.live -= 1;
 }
 
 /// Returns the arena's pages to the system. With no live block the arena resets and its used
-/// span goes in one call; otherwise every free block of a page or more goes, while blocks stay
-/// live: a phase that ends (`leave`) with a few of its blocks kept returns the rest of its pages.
+/// span goes in one call; otherwise every free block of a page or more goes, and so does the
+/// unused tail of each live block (`release_live_tails`), while blocks stay live: a phase that
+/// ends (`leave`) with a few of its blocks kept returns the rest of its pages.
 pub fn release_phase() {
     release_from(PAGE_SHIFT);
 }
@@ -309,6 +331,33 @@ fn release_from(partial_release_shift: u32) {
                 libc::madvise(
                     (base + offset) as *mut libc::c_void,
                     bytes,
+                    libc::MADV_DONTNEED,
+                )
+            };
+        }
+    }
+    release_live_tails(base, arena.used);
+}
+
+/// Returns the page-aligned unused tail of each live block: the class bytes past its request,
+/// which hold whatever an earlier, larger use of those pages left. The caller holds the lock.
+fn release_live_tails(base: usize, used: usize) {
+    for slot in 0..used >> MIN_SHIFT {
+        let offset = slot << MIN_SHIFT;
+        // SAFETY: `offset` is below `used`, so its slot is in the table.
+        let requested = unsafe { *requested_slot(base, offset) } as usize;
+        if requested == 0 {
+            continue;
+        }
+        let class_end = offset + class_bytes(pow2_class_of(requested));
+        let start = (offset + requested).next_multiple_of(PAGE_BYTES);
+        let end = class_end & !(PAGE_BYTES - 1);
+        if end > start {
+            // SAFETY: the tail lies within the live block's class region, past its request.
+            unsafe {
+                libc::madvise(
+                    (base + start) as *mut libc::c_void,
+                    end - start,
                     libc::MADV_DONTNEED,
                 )
             };

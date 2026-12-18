@@ -15,11 +15,13 @@ pub fn numeric_row(
         return Some(row);
     }
     // `-x` and `+x`: the Number unary the interpreter's operations name (`NumberUnary`).
-    if let Some(operation) = quench_runtime::vm::operations::NumberUnary::from_js_instruction(
-        instruction.op(),
-        instruction.imm(),
-    ) {
-        return Some(unary_row(instruction, operation).filter(|_| plain));
+    if let Some((operation, mode)) =
+        quench_runtime::staged::numeric::ArithmeticMode::unary_from_js_instruction(
+            instruction.op(),
+            instruction.imm(),
+        )
+    {
+        return Some(unary_row(instruction, operation, mode).filter(|_| plain));
     }
     if let Some((destination, index)) = Operation::<(), ()>::decode_constant_load(instruction) {
         return Some(
@@ -82,10 +84,29 @@ fn staged_row(numbers: Numbers, instruction: WideInstruction) -> Option<Option<D
             checked: true,
             ..copy()
         }))
+    } else if let Some(window) = quench_runtime::staged::meaning_facts::counted_prep_parts(op.as_ref()) {
+        Some(plain.then(|| counted_prep(window, instruction.jump_target())))
     } else if let Some((window, visible)) = counted_step_parts(op.as_ref()) {
         Some(plain.then(|| counted_step(window, visible, instruction.jump_target())))
     } else {
         jump_row(op, instruction, numbers, plain)
+    }
+}
+
+/// The row of a counted loop's preparation: reads counter (`a`), limit (`b`), and step (`base`), writes
+/// remaining count and mode (`also`), and branches to `target` when the loop skips.
+fn counted_prep(window: quench_runtime::bytecode::LoopWindow, target: u32) -> Decoded {
+    let mut written = [window.remaining(), window.mode()].into_iter();
+    Decoded {
+        also: std::array::from_fn(|_| written.next()),
+        base: Some(window.step()),
+        ..Decoded::number(
+            Kind::CountedPrep,
+            None,
+            Some(Source::Register(window.counter())),
+            Some(Source::Register(window.limit())),
+            Some(target),
+        )
     }
 }
 
@@ -214,16 +235,19 @@ fn truthiness_jump(
 fn unary_row(
     instruction: WideInstruction,
     operation: quench_runtime::vm::operations::NumberUnary,
+    mode: quench_runtime::staged::numeric::ArithmeticMode,
 ) -> Option<Decoded> {
+    use quench_runtime::staged::numeric::ArithmeticMode;
     use quench_runtime::vm::operations::NumberUnary;
     let (result, operand) = (
         instruction.result_register(),
         Some(Source::Register(instruction.register_b())),
     );
     let row = |kind| Decoded::number(kind, Some(result), operand, None, None);
-    Some(match operation {
-        NumberUnary::Negate => row(Kind::Neg),
-        NumberUnary::Plus => Decoded {
+    Some(match (operation, mode) {
+        (NumberUnary::Negate, ArithmeticMode::Canonical) => row(Kind::Neg),
+        (NumberUnary::Negate, ArithmeticMode::Exact) => row(Kind::ExactNeg),
+        (NumberUnary::Plus, _) => Decoded {
             checked: true,
             ..row(Kind::Move)
         },

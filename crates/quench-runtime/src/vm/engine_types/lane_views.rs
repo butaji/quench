@@ -66,6 +66,8 @@ pub struct LaneView {
     /// (`Vm::run_frame_from_lane`), whatever the run's length, since that call enters no
     /// general loop the lane would save.
     pub returns_from_entry: bool,
+    /// Whether the function contains plain calls whose linked native work justifies lane entry.
+    pub has_calls: bool,
     /// The loops whose backward jumps run `loop_jump_row` (`loop_jump_miss` on a miss). The view owns them for the
     /// records that point into them, which are their only readers.
     pub loops: Box<[LoopSite]>,

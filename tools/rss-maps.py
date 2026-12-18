@@ -44,6 +44,9 @@ At each scale, sum the rows containing a case for its total footprint.
 These are traced accesses, not resident bytes or proof of shared behavior.
 --shared-symbols takes the same cases and charges each traced image byte
 to the containing image symbol. Symbols are attributed per exact case set.
+--startup-symbols attributes each traced image byte to its containing image
+symbol and exact set of startup phases. Sum rows containing a phase for its
+distinct byte footprint. Instruction bytes outside symbols are reported as ?.
 """
 import bisect
 import collections
@@ -344,6 +347,14 @@ def write_footprint(writer, original, traces, column):
         writer.writerow([original, mode, size, labels, count, size * count])
 
 
+def write_symbols(writer, original, traces, column, binary):
+    """Write distinct traced image bytes grouped by symbol and case or phase."""
+    writer.writerow(["sha256", "mapping", column, "symbol", "footprint_bytes"])
+    lookup = image_symbols(binary)
+    for (mode, labels, symbol), count in sorted(symbol_footprint(traces, lookup).items()):
+        writer.writerow([original, mode, labels, symbol, count])
+
+
 def shared_pages(launcher, peak, binary, args, footprint=False, symbols=False):
     require_fixed_image(binary)
     original = digest(binary)
@@ -359,11 +370,7 @@ def shared_pages(launcher, peak, binary, args, footprint=False, symbols=False):
         traces[label] = mapped_accesses(image, coverage)
     writer = csv.writer(sys.stdout, lineterminator="\n")
     if symbols:
-        writer.writerow(["sha256", "mapping", "cases", "symbol", "footprint_bytes"])
-        lookup = image_symbols(binary)
-        for (mode, labels, symbol), count in sorted(symbol_footprint(traces, lookup).items()):
-            writer.writerow([original, mode, labels, symbol, count])
-        return
+        return write_symbols(writer, original, traces, "cases", binary)
     if footprint:
         return write_footprint(writer, original, traces, "cases")
     writer.writerow(["sha256", "mapping", "cases", "pages", "page_KiB", "union_bytes", "common_bytes"])
@@ -425,6 +432,8 @@ def startup_trace(launcher, peak, binary, argv, report):
         sys.exit("Missing image accesses or changed executable")
     traces = {label: mapped_accesses(image, masks) for label, masks in trace.accesses.items()}
     writer = csv.writer(sys.stdout, lineterminator="\n")
+    if report == "--startup-symbols":
+        return write_symbols(writer, original, traces, "phases", binary)
     if report == "--startup-footprint":
         return write_footprint(writer, original, traces, "phases")
     labels = [label for label, _, _ in trace.boundaries]
@@ -443,7 +452,8 @@ def main(argv):
     detail = argv[:1] == ["--first-touch"]
     accesses = detail or argv[:1] == ["--accesses"]
     report = argv[0] if argv else None
-    startup = report in {"--startup", "--startup-footprint", "--startup-lifetimes", "--startup-windows"}
+    startup = report in {"--startup", "--startup-footprint", "--startup-lifetimes",
+                         "--startup-windows", "--startup-symbols"}
     if shared or sweep or accesses or startup:
         argv = argv[1:]
     if not argv or not (binary := shutil.which(argv[0])):

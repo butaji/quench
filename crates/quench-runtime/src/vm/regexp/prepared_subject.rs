@@ -24,9 +24,9 @@ impl Vm {
                 return PreparedSubject::Local(quench_regexp::Subject::short_ascii(text.as_str()));
             }
             FlatUnits::Ascii(_) | FlatUnits::AsciiSlice(_) | FlatUnits::Wide(_) => &*flat,
-            // A matcher subject owns whole storage, so a run of shared storage is copied into
-            // one, once per run (`SubjectCache::run`). Latin-1 text is widened there too: the
-            // engine reads UTF-16 or ASCII subjects only.
+            // A wide slice's subject shares the string's storage; an append buffer's prefix and
+            // Latin-1 text are copied into a subject once per run (`SubjectCache::run`), since
+            // the engine reads UTF-16 or ASCII subjects only.
             FlatUnits::WideSlice(_)
             | FlatUnits::WidePrefix(..)
             | FlatUnits::AsciiPrefix(..)

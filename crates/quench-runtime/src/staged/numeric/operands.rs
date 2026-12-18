@@ -71,7 +71,7 @@ pub(in crate::staged) fn bitwise_word<S: NumericStage, F: ArithFrame<S>>(
 /// `number_operand`'s. Subsumes the constant-left Number handlers (`lane_operator_constant_left`, one per
 /// operator): the operator is the row's, and the constant folds in every tier.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-fn float_word<S: NumericStage, F: ArithFrame<S>>(
+pub(super) fn float_word<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operand: Operand,
