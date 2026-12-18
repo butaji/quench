@@ -117,19 +117,53 @@
    (if (m-in? (item node 0) (quote (si ci di))) (list (item node 1) (item node 2) (item node 3))
    (if (m-in? (item node 0) (quote (lets dlet))) (list (item node 2) (item node 3))
    (quote ())))))
- (m-calls (node)
-   (concat (m-self-call node) (m-calls-list (m-kids node) 0 (len (m-kids node)))))
- (m-self-call (node)
-   (if (m-in? (item node 0) (quote (sc uc mc))) (list node) (quote ())))
- (m-calls-list (xs i n)
-   (if (< i n) (concat (m-calls (item xs i)) (m-calls-list xs (+ i 1) n)) (quote ())))
- (m-ap-calls (ap i n)
-   (if (< i n) (concat (m-calls (item (item ap i) 4)) (m-ap-calls ap (+ i 1) n)) (quote ())))
+ ; A call is collected as (node ctl), ctl being d under the branches of a dynamic if or in
+ ; the body of a function that is itself called under dynamic control (a fixpoint, m-dset).
+ ; A memoized call under dynamic control generalizes its growing static arguments (static
+ ; arithmetic) to d: such an argument would make a new residual function per value, without
+ ; end (an index walking a dynamic list). Static control keeps them static (an interpreter's
+ ; static pc); a static call (sc) is evaluated, so it is never generalized.
+ (m-calls (node ctl)
+   (concat (m-self-call node ctl) (m-calls-kids node ctl)))
+ (m-calls-kids (node ctl)
+   (if (eq (item node 0) (quote di))
+       (concat (m-calls (item node 1) ctl) (concat (m-calls (item node 2) (quote d)) (m-calls (item node 3) (quote d))))
+       (m-calls-list (m-kids node) ctl 0 (len (m-kids node)))))
+ (m-self-call (node ctl)
+   (if (m-in? (item node 0) (quote (sc uc mc))) (list (list node ctl)) (quote ())))
+ (m-calls-list (xs ctl i n)
+   (if (< i n) (concat (m-calls (item xs i) ctl) (m-calls-list xs ctl (+ i 1) n)) (quote ())))
+ (m-ap-calls (ap dset i n)
+   (if (< i n)
+       (concat (m-calls (item (item ap i) 4) (if (m-in? (item (item ap i) 0) dset) (quote d) (quote s)))
+               (m-ap-calls ap dset (+ i 1) n))
+       (quote ())))
+ (m-dset (ap dset) (m-dset-calls ap dset (m-ap-calls ap dset 0 (len ap))))
+ (m-dset-calls (ap dset calls) (m-dset-next ap dset (m-dnames calls dset 0 (len calls))))
+ (m-dset-next (ap dset nxt) (if (eq (len nxt) (len dset)) dset (m-dset ap nxt)))
+ (m-dnames (calls acc i n)
+   (if (< i n)
+       (m-dnames calls (m-dname-add (item calls i) acc) (+ i 1) n)
+       acc))
+ (m-dname-add (c acc)
+   (if (eq (item c 1) (quote d))
+       (if (m-in? (item (item c 0) 1) acc) acc (cons (item (item c 0) 1) acc))
+       acc))
+ (m-gen-call (c)
+   (if (eq (item c 1) (quote d))
+       (if (eq (item (item c 0) 0) (quote mc))
+           (list (quote mc) (item (item c 0) 1) (m-gen-args (item (item c 0) 2) 0 (len (item (item c 0) 2))))
+           (item c 0))
+       (item c 0)))
+ (m-gen-args (args i n)
+   (if (< i n) (cons (m-gen-arg (item args i)) (m-gen-args args (+ i 1) n)) (quote ())))
+ (m-gen-arg (a)
+   (if (eq (item a 0) (quote sp)) (if (m-in? (item a 1) (quote (+ - *))) (list (quote dv) (quote gen)) a) a))
  (m-call-divs (name divs calls) (m-call-divs-at name divs calls 0 (len calls)))
  (m-call-divs-at (name divs calls i n)
    (if (< i n)
-       (if (eq (item (item calls i) 1) name)
-           (m-call-divs-at name (m-join-divs divs (m-bts (item (item calls i) 2))) calls (+ i 1) n)
+       (if (eq (item (item (item calls i) 0) 1) name)
+           (m-call-divs-at name (m-join-divs divs (m-bts (item (m-gen-call (item calls i)) 2))) calls (+ i 1) n)
            (m-call-divs-at name divs calls (+ i 1) n))
        divs))
 
@@ -159,7 +193,7 @@
  (m-round (defs tbl recs maindivs)
    (m-round-ap (m-ann-all defs tbl) recs maindivs))
  (m-round-ap (ap recs maindivs)
-   (list (m-tbl-build ap (m-ap-calls ap 0 (len ap)) recs maindivs) ap))
+   (list (m-tbl-build ap (m-ap-calls ap (m-dset ap (quote ())) 0 (len ap)) recs maindivs) ap))
  (m-fix (defs tbl recs maindivs)
    (m-fix-step defs tbl recs maindivs (m-round defs tbl recs maindivs)))
  (m-fix-step (defs tbl recs maindivs r)
@@ -367,8 +401,37 @@
     (let ((tbl (mx-close (map (fn (d) (list (item d 0) (mx-heads (item d 2) names))) defs))))
       (fold (fn (acc e) (if (mx-in? (item e 0) (item e 1)) (append1 acc (item e 0)) acc)) () tbl)))))
 
-; The mix of subj with s: subj's first parameter is static with value s.
-(define mx-mix (fn (subj s) (mx-run mix-prog (list subj s))))
+; ---- the compiled form: a subset program run as QuenchCode -------------------------------
+; The subset is a sublanguage of QuenchCode, so compiling a program is renaming: each def
+; becomes (define c<id>/name (fn params body)), id being the program's term id (equal programs
+; are one term). The global environment is the memo: a program whose main is defined is not
+; compiled again. mx-run stays the reference; mx-run-c == mx-run is the law.
+(define mc-pre (fn (defs) (bytes-concat "c" (bytes-concat (num->bytes (term-id defs)) "/"))))
+(define mc-name (fn (pre x) (bytes->sym (bytes-concat pre (sym->bytes x)))))
+(define mc-expr (fn (e pre names)
+  (if (not (list? e)) e
+  (if (nil? e) e
+  (let ((h (first e)))
+    (if (eq h 'quote) e
+    (if (eq h 'let)
+        (let ((b (item (item e 1) 0)))
+          (list 'let (list (list (item b 0) (mc-expr (item b 1) pre names))) (mc-expr (item e 2) pre names)))
+    (let ((args (map (fn (a) (mc-expr a pre names)) (rest e))))
+      (if (mx-in? h names) (cons (mc-name pre h) args)
+      (if (eq h 'apply-op) (cons 'mc-apply-op args) (cons h args)))))))))))
+; apply-op of compiled code: a kernel primitive, or a host function such as mx-recs.
+(define mc-apply-op (fn (op args) (if (nil? (global op)) (item (try-prim op args) 0) (eval (cons op (map mx-quote args))))))
+(define mx-compile (fn (defs pre)
+  (let ((names (map (fn (d) (item d 0)) defs)))
+    (map (fn (d) (list 'define (mc-name pre (item d 0)) (list 'fn (item d 1) (mc-expr (item d 2) pre names)))) defs))))
+(define mx-run-c (fn (defs args)
+  (let ((pre (mc-pre defs)))
+    (let ((main (mc-name pre 'main)))
+      (do (if (nil? (global main)) (map eval (mx-compile defs pre)) ())
+          (eval (cons main (map mx-quote args))))))))
+
+; The mix of subj with s: subj's first parameter is static with value s. Mix runs compiled.
+(define mx-mix (fn (subj s) (mx-run-c mix-prog (list subj s))))
 
 ; The subject interpreter: runs prog's main on its argument list. Environments are a static
 ; list of names and a dynamic list of values, so variable access is a static position.
