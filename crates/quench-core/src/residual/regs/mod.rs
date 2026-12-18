@@ -39,6 +39,7 @@ const CONST_BIT: Opnd = 0x8000;
 /// One instruction. Jump targets are indices into `Code::ins`; argument lists are ranges
 /// `at..at + n` of `Code::args`; a row's index is into `Code::rows`.
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub enum Ins {
     Mov { dst: Reg, src: Opnd },
     /// An integer or double operation with the row as its fallback, one opcode per operator (see

@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use quench_alloc::{DUMP_BASE, begin_dump, end_dump};
 use quench_core::kernel::Machine;
+use std::os::unix::fs::MetadataExt;
 use quench_core::pipeline::{Printed, library_digest, snapshot_file, write_atomically};
 
 const MAGIC: &[u8; 8] = b"QSNAP001";
@@ -27,6 +28,8 @@ const PAGE: usize = 4096;
 const SWITCHES: [&str; 4] = ["QUENCH_TRACE", "QUENCH_DEV", "QUENCH_CORE_PE", "QUENCH_CORE_NATIVE"];
 /// The switch that selects the words path, the only one a snapshot holds.
 const WORDS: &str = "QUENCH_CORE_WORDS";
+/// The running executable's file.
+const EXECUTABLE: &str = "/proc/self/exe";
 
 /// How the run starts.
 pub enum Plan {
@@ -70,10 +73,16 @@ fn words_run() -> bool {
     std::env::var_os(WORDS).is_some() && SWITCHES.iter().all(|v| std::env::var_os(v).is_none())
 }
 
-/// What a snapshot is valid for: this binary's library (its digest), the script's path and its
-/// bytes. The run input (arguments) is not part of it: a run builds its input from its own.
+/// What a snapshot is valid for: this executable (the snapshot holds its code addresses, so any
+/// other build, even of the same library, must miss), its library (the digest), the script's path
+/// and its bytes. The run input (arguments) is not part of it: a run builds its input from its own.
 fn key_of(path: &Path, source: &[u8]) -> Vec<u8> {
     let mut key = library_digest().to_le_bytes().to_vec();
+    if let Ok(exe) = std::fs::metadata(EXECUTABLE) {
+        for word in [exe.dev(), exe.ino(), exe.size(), exe.mtime().cast_unsigned(), exe.mtime_nsec().cast_unsigned()] {
+            key.extend_from_slice(&word.to_le_bytes());
+        }
+    }
     key.extend_from_slice(path.as_os_str().as_encoded_bytes());
     key.push(0);
     key.extend_from_slice(source);
@@ -137,6 +146,12 @@ fn restore(file: &Path, key: &[u8]) -> Option<Restored> {
     f.read_exact(&mut machine_bytes).ok()?;
     let mut printed_bytes = vec![0u8; printed_len];
     f.read_exact(&mut printed_bytes).ok()?;
+    // A file cut short (a write that ran out of space) holds no snapshot: a mapping past its end
+    // would fault on first touch.
+    let whole = arena_off.checked_add(arena_len)?;
+    if usize::try_from(f.metadata().ok()?.len()).ok()? < whole {
+        return None;
+    }
     map_arena(&f, arena_off, arena_len)?;
     // SAFETY: the bytes are a `Machine` and a `Printed` written by `record` of this binary (the key
     // holds its digest); their pointers now name the arena just mapped at the same addresses.

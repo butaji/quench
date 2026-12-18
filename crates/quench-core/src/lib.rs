@@ -19,6 +19,8 @@
 //! regions, escape and barriers.
 //!
 //! Spec: Linear "Quench new core spec (v2-experimental)", decisions 10-21.
+#![feature(explicit_tail_calls, rust_preserve_none_cc)]
+#![allow(incomplete_features)]
 
 pub mod term;
 pub mod read;

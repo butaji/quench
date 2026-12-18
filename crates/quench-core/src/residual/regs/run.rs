@@ -10,18 +10,16 @@
 //! value is in a frame slot, and the stack holds every frame, so the stack is the root set.
 
 use super::{Code, Ins, Opnd, Reg};
-use super::binary::{bin, op};
-use super::heap_ops::heap_ins;
 use crate::heap::Heap;
 use crate::repr::word::Boxed;
 use crate::residual::counters;
 use crate::residual::exec::{Args, Callee, Flow, Program, State, Step, fault, maybe_collect};
-use crate::residual::row::{Binary, binary, test_inline};
+use crate::residual::row::{Binary, binary};
 
 mod call;
 mod machine;
+mod threaded;
 mod unwind;
-use machine::Machine;
 pub use unwind::Mark;
 use call::{descend, leave, tail};
 use unwind::{escape, escape_ins};
@@ -92,7 +90,7 @@ pub fn run(prog: &Program, st: &mut State, func: u32, base: usize) -> Step {
     let mut cur = Cursor { func, code: code_of(prog, func), base, pc: 0 };
     frame_in(st, base, cur.code);
     let result = loop {
-        let step = if counters::on() { exec::<true>(prog, st, &mut cur, mark) } else { exec::<false>(prog, st, &mut cur, mark) };
+        let step = if counters::on() { threaded::exec::<true>(prog, st, &mut cur, mark) } else { threaded::exec::<false>(prog, st, &mut cur, mark) };
         match step {
             Err(flow) => if let Err(flow) = escape(prog, st, &mut cur, marks, flow) { break Err(flow) },
             ok => break ok,
@@ -102,66 +100,10 @@ pub fn run(prog: &Program, st: &mut State, func: u32, base: usize) -> Step {
     result
 }
 
-/// The loop; `COUNT` is whether `QUENCH_TRACE=counters` counts each instruction (a choice of the
-/// monomorphized loop, so an uncounted run carries no check). The program counter and the frame
-/// are machine registers (`Machine`); the cursor is written back before an operation that reads it.
-fn exec<'p, const COUNT: bool>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, mark: usize) -> Step {
-    let mut m = Machine::load(st, cur);
-    let falsy = st.falsy();
-    loop {
-        let ins = m.fetch();
-        if COUNT { counters::note(&mut st.counts, cur.func, cur.code, ins) }
-        let (dst, v) = match ins {
-            Ins::Mov { dst, src } => (dst, m.get(src)),
-            Ins::Add(args) => bin::<op::Add>(prog, cur.code, st, args, |o| m.get(o))?,
-            Ins::Sub(args) => bin::<op::Sub>(prog, cur.code, st, args, |o| m.get(o))?,
-            Ins::Mul(args) => bin::<op::Mul>(prog, cur.code, st, args, |o| m.get(o))?,
-            Ins::Lt(args) => bin::<op::Lt>(prog, cur.code, st, args, |o| m.get(o))?,
-            Ins::Le(args) => bin::<op::Le>(prog, cur.code, st, args, |o| m.get(o))?,
-            Ins::Eq(args) => bin::<op::Eq>(prog, cur.code, st, args, |o| m.get(o))?,
-            Ins::Load(_) | Ins::Item(_) | Ins::Store(_) | Ins::ListP(_) | Ins::IntP(_) | Ins::FnP(_) | Ins::Len(_) | Ins::FnArity(_)
-            | Ins::Heap1 { .. } | Ins::Heap2 { .. } | Ins::Heap3 { .. } => heap_ins(&mut st.heap, ins, |o| m.get(o))?,
-            Ins::Jump { to } => {
-                if (to as usize) < m.at() {
-                    maybe_collect(prog, st);
-                }
-                m.goto(to);
-                continue;
-            }
-            Ins::Branch { c, to } => {
-                if falsy.contains(&m.get(c)) {
-                    m.goto(to);
-                }
-                continue;
-            }
-            Ins::CmpBranch { op, row, a, b, to } => {
-                let (x, y) = (m.get(a), m.get(b));
-                let c = match test_inline(op, x, y) {
-                    Some(c) => c,
-                    None => !falsy.contains(&binop_cold(prog, cur.code, st, op, row, x, y)?),
-                };
-                if !c {
-                    m.goto(to);
-                }
-                continue;
-            }
-            _ => {
-                m.sync(cur);
-                if let Some(v) = frame_ins(prog, st, cur, mark, ins)? {
-                    return Ok(v);
-                }
-                m = Machine::load(st, cur);
-                continue;
-            }
-        };
-        m.set(dst, v);
-    }
-}
-
 /// The instructions that read the cursor or change the frame: allocation, calls, returns and
 /// escapes. `Some` is the run's value.
 #[inline(always)]
-fn frame_ins<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, mark: usize, ins: Ins) -> Result<Option<Boxed>, Flow> {
+pub(super) fn frame_ins<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, mark: usize, ins: Ins) -> Result<Option<Boxed>, Flow> {
     let base = cur.base;
     match ins {
         Ins::Row { .. } | Ins::Closure { .. } => alloc_op(prog, st, cur, ins)?,
