@@ -12,10 +12,13 @@
 //! application. Values are terms: closures are `(closure params body env)`, primitives
 //! `(prim name)`, environments association lists `((name value) ...)`.
 
+mod env;
+
 use std::rc::Rc;
 
-use crate::kernel::{self, Fault, Machine};
-use crate::term::{Store, T};
+use crate::kernel::{self, Fault, Machine, SymSlot};
+use env::{bind, bind_all, local};
+use crate::term::{Store, Sym, T};
 
 enum Control {
     Eval(T, T),
@@ -265,39 +268,47 @@ fn term_frame(m: &Machine, t: T) -> Result<Frame, Fault> {
     })
 }
 
-fn bind(m: &mut Machine, env: T, name: T, value: T) -> T {
-    let pair = m.store.list(&[name, value]);
-    let mut all = vec![pair];
-    all.extend_from_slice(m.store.items(env).unwrap_or(&[]));
-    m.store.list(&all)
+/// What symbol `s` resolves to when read as a name, decided once per symbol.
+fn slot(m: &mut Machine, s: Sym) -> SymSlot {
+    let i = s.0 as usize;
+    if i >= m.slots.len() {
+        m.slots.resize(m.store.names().len().max(i + 1), SymSlot::Unknown);
+    }
+    if matches!(m.slots[i], SymSlot::Unknown) {
+        m.slots[i] = resolve(m, s);
+    }
+    m.slots[i]
 }
 
-/// `env` extended with each `names[i]` bound to `values[i]`: the last one is innermost, as
-/// binding them one by one would make it.
-fn bind_all(m: &mut Machine, env: T, names: &[T], values: &[T]) -> T {
-    let mut all: Vec<T> = names.iter().zip(values).map(|(&n, &v)| m.store.list(&[n, v])).collect();
-    all.reverse();
-    all.extend_from_slice(m.store.items(env).unwrap_or(&[]));
-    m.store.list(&all)
+fn resolve(m: &mut Machine, s: Sym) -> SymSlot {
+    match m.store.name(s) {
+        "true" | "false" => SymSlot::Literal,
+        "eval" => SymSlot::Eval(prim_term(m, s)),
+        _ => match kernel::lookup(&m.store, s) {
+            Some(row) => SymSlot::Prim { row, term: prim_term(m, s) },
+            None => SymSlot::Unbound,
+        },
+    }
+}
+
+/// The term `(prim name)` for symbol `s`.
+fn prim_term(m: &mut Machine, s: Sym) -> T {
+    let name = m.store.sym_term(s);
+    m.store.app("prim", &[name])
 }
 
 fn lookup(m: &mut Machine, name: T, env: T) -> Result<T, Fault> {
-    let local = m.store.items(env).unwrap_or(&[]).iter().find_map(|&pair| match m.store.items(pair)? {
-        &[n, v] if n == name => Some(v),
-        _ => None,
-    });
-    if let Some(v) = local {
+    if let Some(v) = local(&m.store, name, env) {
         return Ok(v);
     }
     let s = m.store.as_sym(name).ok_or(Fault::Unbound(name))?;
     if let Some(&v) = m.globals.get(&s) {
         return Ok(v);
     }
-    match m.store.name(s) {
-        "true" | "false" => Ok(name),
-        "eval" => Ok(m.store.app("prim", &[name])),
-        _ if kernel::lookup(&m.store, s).is_some() => Ok(m.store.app("prim", &[name])),
-        _ => Err(Fault::Unbound(name)),
+    match slot(m, s) {
+        SymSlot::Literal => Ok(name),
+        SymSlot::Eval(term) | SymSlot::Prim { term, .. } => Ok(term),
+        SymSlot::Unknown | SymSlot::Unbound => Err(Fault::Unbound(name)),
     }
 }
 
@@ -363,11 +374,13 @@ fn apply(m: &mut Machine, stack: &mut Vec<Frame>, f: T, args: &[T]) -> Step {
 }
 
 fn call_prim(m: &mut Machine, f: T, name: T, args: &[T]) -> Step {
-    if m.store.is(name, "eval") {
-        let &[expr] = args else { return Err(Fault::Arity("eval")) };
-        return Ok(Control::Eval(expr, m.store.nil));
-    }
     let s = m.store.as_sym(name).ok_or(Fault::NotCallable(f))?;
-    let p = kernel::lookup(&m.store, s).ok_or(Fault::NotCallable(f))?;
-    kernel::call(m, p, args).map(Control::Return)
+    match slot(m, s) {
+        SymSlot::Eval(_) => {
+            let &[expr] = args else { return Err(Fault::Arity("eval")) };
+            Ok(Control::Eval(expr, m.store.nil))
+        }
+        SymSlot::Prim { row, .. } => kernel::call(m, row, args).map(Control::Return),
+        SymSlot::Unknown | SymSlot::Unbound | SymSlot::Literal => Err(Fault::NotCallable(f)),
+    }
 }

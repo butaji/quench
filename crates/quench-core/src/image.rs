@@ -174,6 +174,7 @@ pub fn load(path: &Path, digest: u64) -> Option<Machine> {
         library: image.library,
         library_code: image.code,
         pe_form: image.pe,
+        slots: Vec::new(),
     })
 }
 

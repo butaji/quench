@@ -104,6 +104,21 @@ pub struct Machine {
     pub library_code: Option<crate::residual::seed::Library>,
     /// The partial evaluator's compiled program, when the machine was booted from an image that holds it.
     pub pe_form: Option<crate::residual::seed::ProgramCode>,
+    /// What each symbol resolves to when read as a name, indexed by `Sym` (see `eval::slot`).
+    pub slots: Vec<SymSlot>,
+}
+
+/// What a symbol read as a name resolves to, decided once per symbol.
+#[derive(Clone, Copy)]
+pub enum SymSlot {
+    Unknown,
+    Unbound,
+    /// `true` and `false` evaluate to themselves.
+    Literal,
+    /// `eval`, the primitive whose call evaluates its argument: its `(prim eval)` term.
+    Eval(T),
+    /// A kernel row, with its `(prim name)` term.
+    Prim { row: &'static Prim, term: T },
 }
 
 impl Machine {
@@ -120,6 +135,10 @@ impl Machine {
         out.extend(self.library);
         self.facts.roots(out);
         self.rules.roots(out);
+        out.extend(self.slots.iter().filter_map(|slot| match *slot {
+            SymSlot::Eval(term) | SymSlot::Prim { term, .. } => Some(term),
+            SymSlot::Unknown | SymSlot::Unbound | SymSlot::Literal => None,
+        }));
     }
 }
 
