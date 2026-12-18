@@ -4,8 +4,9 @@
 //!   `--eval` runs it on the term evaluator instead. The value is printed unless it is `()`.
 //! * `quench-qc --profile-check FILE.qc` specializes and prints FILE's main form without running
 //!   it, and reports startup times, residual size and the cost of its loops.
-//! * `quench-qc --test [NAME]` runs the DSL test modules (`dsl/tests/*.qc`, listed in
-//!   `dsl/modules.txt`), or only NAME, and reports each module's time.
+//! * `quench-qc --test [--all | NAME...]` runs the DSL test modules (`dsl/tests/*.qc`, listed in
+//!   `dsl/modules.txt`): the quick ones, with `--all` also the `slow` ones, or only NAME (any kind).
+//!   Each module's time is reported.
 //! * `quench-qc --calibrate [--declared] OUT.rs` measures each kernel row's price under callgrind and
 //!   writes the generated table (`kernel/prim_costs.rs`); `--declared` writes the declared prices.
 //!
@@ -31,7 +32,8 @@ const EXIT_USAGE: u8 = 2;
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let outcome = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        ["--test", names @ ..] => run_tests(names),
+        ["--test", "--all"] => run_tests(&[], true),
+        ["--test", names @ ..] => run_tests(names, false),
         ["--calibrate", out] => calibrate_to(out, false),
         ["--calibrate", "--declared", out] => calibrate_to(out, true),
         ["--calibrate-probe", name, size, calls] => probe(name, size, calls),
@@ -39,7 +41,7 @@ fn main() -> ExitCode {
         ["--profile-check", file] => run_file(file, Mode::Check),
         [file] => run_file(file, Mode::Words),
         _ => {
-            eprintln!("usage: quench-qc [--eval | --profile-check] FILE.qc | quench-qc --test [NAME]");
+            eprintln!("usage: quench-qc [--eval | --profile-check] FILE.qc | quench-qc --test [--all | NAME...]");
             return ExitCode::from(EXIT_USAGE);
         }
     };
@@ -52,8 +54,8 @@ fn main() -> ExitCode {
     )
 }
 
-fn run_tests(only: &[&str]) -> Result<(), String> {
-    let timings = dsl::run_tests(only)?;
+fn run_tests(only: &[&str], all: bool) -> Result<(), String> {
+    let timings = dsl::run_tests(only, all)?;
     for (name, time) in &timings {
         println!("{name:<24} {:>8} ms", time.as_millis());
     }

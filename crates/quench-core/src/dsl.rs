@@ -79,12 +79,16 @@ pub fn boot() -> Result<Machine, (String, Fault)> {
 /// Stack for a test module's thread: the evaluator recurses in the partial evaluator and printer.
 const TEST_STACK: usize = 64 << 20;
 
-/// Runs the DSL test modules named in `only` (a name as in the manifest, or without its `tests/`
-/// prefix; all of them when `only` is empty). Each module boots its own machine in its own
-/// thread, so the modules run in parallel. Results come in manifest order, and `Err` names the
-/// first failing module in that order.
-pub fn run_tests(only: &[&str]) -> Result<Vec<(String, Duration)>, String> {
-    let tests: Vec<Module> = modules(Kind::Test).into_iter().filter(|t| selected(&t.name, only)).collect();
+/// Runs the DSL test modules: the `test` ones, plus the `slow` ones when `all` or when `only` names
+/// them; `only` restricts to the named ones (as in the manifest, or without their `tests/` prefix).
+/// Each module boots its own machine in its own thread, so the modules run in parallel. Results come
+/// in manifest order, and `Err` names the first failing module in that order.
+pub fn run_tests(only: &[&str], all: bool) -> Result<Vec<(String, Duration)>, String> {
+    let mut candidates = modules(Kind::Test);
+    if all || !only.is_empty() {
+        candidates.extend(modules(Kind::Slow));
+    }
+    let tests: Vec<Module> = candidates.into_iter().filter(|t| selected(&t.name, only)).collect();
     for wanted in only {
         if !tests.iter().any(|t| selected(&t.name, &[wanted])) {
             return Err(format!("no test module named {wanted}"));
@@ -186,7 +190,7 @@ fn selected(name: &str, only: &[&str]) -> bool {
 mod tests {
     #[test]
     fn dsl_test_modules_pass() {
-        if let Err(e) = super::run_tests(&[]) {
+        if let Err(e) = super::run_tests(&[], true) {
             panic!("{e}");
         }
     }
