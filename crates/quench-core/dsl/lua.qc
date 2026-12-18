@@ -350,20 +350,17 @@
 (define lua-call4 (fn (f a b c d)
   (if (fn? f) (let ((n (fn-arity f))) (if (or (eq n 4) (eq n -1)) (f a b c d) (lua-spread f (list a b c d) n)))
       (lua-call-meta f (list a b c d)))))
-; Method lookup for obj:name(...) through a call site's cache. The chunk's cache cell holds, for
-; call site s, eight entries of seven words at 58*s + 7*w: entry w is the one whose class c has
-; term id = w (mod 8). An entry is the class c that a receiver's metatable indexes, then the tables
-; the method was found through, each with its version at the fill: m (c's metatable) and h (m.__index),
-; and the method v that h holds under the name. A method of c itself has m = h = c. A hit needs the
-; receiver to lack the name in its own hash, and its metatable to index c (both read live: a
-; metatable is often one per object), and every table of the entry to be unchanged since the fill.
-; Every hash write and metatable change bumps the version, so a stale entry is never used; a miss
-; refills the entry. Methods found deeper than two tables are not cached.
-; A site's block is lua-site-stride words: the method ways (words 0..55), then the field entry
+; Method lookup for obj:name(...) through a call site's cache. The receiver's own hash is probed
+; first (a method set on the object itself is found there). A miss under a metatable m takes one of
+; the site's eight ways, at lua-way-words*w (w = m's term id mod 8): m, m's version, the __index
+; table h, h's version, and the method v that h holds at the fill. A hit needs m unchanged and h's
+; version unchanged: every hash write and metatable change bumps the version, so a stale entry is
+; never used. A name h does not hold falls through to the general lookup (lua-index-miss), uncached.
+; A site's block is lua-site-stride words: the method ways (words 0..47), then the field entry
 ; (lua-site-field: the shape and the value offset of obj.name, see lua-index-site).
 ; The layout facts of a table and of its site blocks, each named once here:
 (define lua-site-stride 58)
-(define lua-way-words 7)
+(define lua-way-words 6)
 (define lua-way-mask 7)
 (define lua-hash-slot 2)
 (define lua-shape-slot 6)
@@ -375,44 +372,33 @@
 (define lua-site-field-of (fn (s) (+ (* lua-site-stride s) lua-site-field)))
 (define lua-value-offset (fn (i) (+ 1 (* 2 i))))
 (define lua-site-alloc (fn (n) (alloc (* lua-site-stride n))))
-(define lua-way (fn (s c) (+ (* lua-site-stride s) (* lua-way-words (band (term-id c) lua-way-mask)))))
-(define lua-ver (fn (t) (load (item t 1) 5)))
+(define lua-way (fn (s m) (+ (* lua-site-stride s) (* lua-way-words (band (term-id m) lua-way-mask)))))
+(define lua-ver (fn (t) (load (item t 1) lua-version-slot)))
+; The metatable compare and the two version reads are inline: a residual call costs more than the
+; reads it would make.
 (define lua-site-index (fn (sites s o name)
   (if (lua-table? o)
-      (let ((v (table-get (item o 1) name)))
-        (if (nil? v) (lua-site-miss sites s o name) v))
+      (let ((a (item o 1)) (v (table-get (item o 1) name)))
+        (if (nil? v) (lua-site-inherit-m sites s o name a) v))
       (lua-index o name))))
-(define lua-site-miss (fn (sites s o name)
-  (let ((mt (load (item o 1) 4)))
-    (if (nil? mt) ()
-      (let ((c (table-get (item mt 1) "__index")))
-        (if (lua-table? c)
-          (let ((w (lua-way s c)))
-            (if (lua-site-valid? sites w c) (load sites (+ w 6))
-                (lua-site-fill sites w c o name)))
-          (lua-index-miss o name)))))))
-(define lua-site-valid? (fn (sites w c)
-  (and (eq c (load sites w))
-    (and (eq (lua-ver c) (load sites (+ w 1)))
-      (and (eq (lua-ver (load sites (+ w 2))) (load sites (+ w 3)))
-        (eq (lua-ver (load sites (+ w 4))) (load sites (+ w 5))))))))
-(define lua-site-fill (fn (sites w c o name)
-  (let ((v (table-get (item c 1) name)))
-    (if (nil? v) (lua-site-fill-up sites w c o name) (lua-site-store sites w c c c v)))))
-(define lua-site-fill-up (fn (sites w c o name)
-  (let ((m (load (item c 1) 4)))
-    (if (nil? m) (lua-index-miss o name)
-      (let ((h (table-get (item m 1) "__index")))
-        (if (lua-table? h)
-          (let ((v (table-get (item h 1) name)))
-            (if (nil? v) (lua-index-miss o name) (lua-site-store sites w c m h v)))
-          (lua-index-miss o name)))))))
-(define lua-site-store (fn (sites w c m h v)
-  (do (store! sites w c) (store! sites (+ w 1) (lua-ver c))
-      (store! sites (+ w 2) m) (store! sites (+ w 3) (lua-ver m))
-      (store! sites (+ w 4) h) (store! sites (+ w 5) (lua-ver h))
-      (store! sites (+ w 6) v)
-      v)))
+(define lua-site-inherit-m (fn (sites s o name a)
+  (let ((m (load a 4)))
+    (if (nil? m) (lua-index o name)
+      (let ((w (lua-way s m)))
+        (if (and (eq m (load sites w)) (and (eq (load (item m 1) lua-version-slot) (load sites (+ w 1)))
+              (eq (load (item (load sites (+ w 2)) 1) lua-version-slot) (load sites (+ w 3)))))
+            (load sites (+ w 4))
+            (lua-site-miss sites w o name m)))))))
+(define lua-site-miss (fn (sites w o name m)
+  (let ((h (table-get (item m 1) "__index")))
+    (if (lua-table? h)
+      (let ((v (table-get (item h 1) name)))
+        (if (nil? v) (lua-index-miss o name)
+          (do (store! sites w m) (store! sites (+ w 1) (lua-ver m))
+              (store! sites (+ w 2) h) (store! sites (+ w 3) (lua-ver h))
+              (store! sites (+ w 4) v)
+              v)))
+      (lua-index-miss o name)))))
 ; obj:name(...): the method is looked up once, and obj is its first argument.
 (define lua-method-apply (fn (sites s o name xs) (lua-apply (lua-site-index sites s o name) (cons o xs))))
 (define lua-method0 (fn (sites s o name) (lua-call1 (lua-site-index sites s o name) o)))
