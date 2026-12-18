@@ -47,6 +47,7 @@ impl Compiler<'_> {
             "do" => self.body(args, dst),
             "set!" => arity(s, args, 2, 2).and_then(|_| self.set(sym(&args[0])?, &args[1], dst)),
             "while" => self.while_(args, dst),
+            "quote" if dst == Dst::Effect => arity(s, args, 1, 1),
             "quote" => arity(s, args, 1, 1).and_then(|_| self.value(dst, |c, r| c.atom(&args[0], r))),
             _ => return self.operator(s, args, dst),
         })

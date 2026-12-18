@@ -24,7 +24,7 @@ const UNARY: &[(&str, Op)] = &[("-", Op::Unm), ("~", Op::BNot), ("not", Op::Not)
 /// Arithmetic with a constant right operand.
 const WITH_CONSTANT: &[(Op, Op)] = &[(Op::Add, Op::AddK), (Op::Sub, Op::SubK), (Op::Mul, Op::MulK), (Op::Mod, Op::ModK)];
 /// Operators that read every operand before writing their destination.
-const READ_THEN_WRITE: &[&str] = &["get", "..", "table"];
+const READ_THEN_WRITE: &[&str] = &["get", "..", "table", "quote"];
 
 fn lookup<T: Copy>(table: &[(&str, T)], s: &str) -> Option<T> {
     table.iter().find(|(n, _)| *n == s).map(|&(_, v)| v)
