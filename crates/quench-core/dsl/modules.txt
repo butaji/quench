@@ -9,8 +9,10 @@ module pe-lazy
 module lua
 module lua-lower
 support mix
+support qc-interp
 test tests/prelude
 test tests/interp
 test tests/pe
 test tests/lua
 test tests/futamura
+test tests/futamura-qc
