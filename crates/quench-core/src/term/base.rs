@@ -29,25 +29,35 @@ const SECOND: usize = WORD + WORD;
 /// The payload of a 64-bit number is its low word, then its high word.
 const HALF_BITS: u32 = 32;
 
-/// A read-only mapping of an image file, unmapped when dropped.
+/// A read-only image of a file, unmapped when dropped. While the process dumps (`quench_alloc`),
+/// the image is a copy in the dump arena instead: the arena is never unmapped, and a restored
+/// snapshot finds the image at the address it has in the dump.
 pub struct Map {
     ptr: *const u8,
     len: usize,
+    /// Whether `ptr` is a mapping of the file (unmapped on drop) rather than an arena copy.
+    mapped: bool,
 }
 
 impl Map {
-    /// Maps all of `file` read-only and privately.
+    /// The image of `file`: mapped read-only and privately, or copied into the dump arena.
     pub fn open(file: &File) -> std::io::Result<Self> {
         let len = usize::try_from(file.metadata()?.len()).map_err(|_| std::io::ErrorKind::InvalidData)?;
         if len == 0 {
             return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        if let Some(block) = quench_alloc::dump_block(len) {
+            // SAFETY: `block` is `len` bytes of the arena, reserved for this image and not yet read.
+            let bytes = unsafe { std::slice::from_raw_parts_mut(block, len) };
+            std::os::unix::fs::FileExt::read_exact_at(file, bytes, 0)?;
+            return Ok(Self { ptr: block, len, mapped: false });
         }
         // SAFETY: a new mapping of `len` bytes of an open file; nothing else is mapped over it.
         let ptr = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_PRIVATE, file.as_raw_fd(), 0) };
         if ptr == libc::MAP_FAILED {
             return Err(std::io::Error::last_os_error());
         }
-        Ok(Self { ptr: ptr.cast(), len })
+        Ok(Self { ptr: ptr.cast(), len, mapped: true })
     }
 
     /// The bytes of the mapping.
@@ -60,9 +70,11 @@ impl Map {
 
 impl Drop for Map {
     fn drop(&mut self) {
-        // SAFETY: the mapping made by `open` is unmapped once, here.
-        unsafe {
-            libc::munmap(self.ptr.cast_mut().cast(), self.len);
+        if self.mapped {
+            // SAFETY: the mapping made by `open` is unmapped once, here.
+            unsafe {
+                libc::munmap(self.ptr.cast_mut().cast(), self.len);
+            }
         }
     }
 }

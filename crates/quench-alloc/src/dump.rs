@@ -81,3 +81,12 @@ pub(crate) fn alloc(layout: Layout) -> *mut u8 {
     span::bump(&TOP, align, layout.size().max(1), DUMP.end())
         .map_or(std::ptr::null_mut(), |start| start as *mut u8)
 }
+
+/// A block of `len` bytes in the arena while dumping, or `None` when not dumping (or spent).
+pub fn dump_block(len: usize) -> Option<*mut u8> {
+    if !DUMPING.load(Ordering::Acquire) {
+        return None;
+    }
+    let block = alloc(Layout::from_size_align(len, 1).ok()?);
+    (!block.is_null()).then_some(block)
+}
