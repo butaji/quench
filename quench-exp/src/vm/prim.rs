@@ -10,7 +10,7 @@ use crate::heap::table::Table;
 use crate::value::{CANON_NAN, TAG_STR, TAG_TABLE, Value};
 use crate::vm::Vm;
 use crate::vm::arith::{Arith, Order, float_arith};
-use crate::vm::site::Site;
+use crate::vm::site::{DICT_ENTRY, Site};
 
 macro_rules! prims {
     ($($(#[doc = $doc:literal])* $name:ident = $cost:literal),* $(,)?) => {
@@ -121,7 +121,7 @@ pub(crate) fn field_get(t: Value, s: *const Site) -> Option<Value> {
     unsafe {
         let tp = t.as_ptr::<Table>();
         if (*tp).shape != (*s).shape {
-            return None;
+            return dict_entry(&*tp, s).map(|e| *e);
         }
         let slot = (*s).slot;
         if slot != NO_SLOT {
@@ -139,6 +139,20 @@ pub(crate) fn field_get(t: Value, s: *const Site) -> Option<Value> {
     }
 }
 
+/// The dictionary entry's value slot site `s` caches for table `t`, while it still holds the key
+/// with a non-nil value.
+#[inline(always)]
+fn dict_entry(t: &Table, s: *const Site) -> Option<*mut Value> {
+    // SAFETY: `s` is a live site; the entry index is checked against the hash part.
+    unsafe {
+        if (*s).shape != DICT_ENTRY {
+            return None;
+        }
+        let e = t.hash.ents.get((*s).slot as usize)?;
+        (e.0 == (*s).holder && !e.1.is_nil()).then(|| (&raw const e.1).cast_mut())
+    }
+}
+
 /// Stores `t.k = v` through site `s` if the cache covers it; returns whether it did.
 #[inline(always)]
 pub(crate) fn field_set(vm: &mut Vm, t: Value, s: *const Site, v: Value) -> bool {
@@ -148,8 +162,17 @@ pub(crate) fn field_set(vm: &mut Vm, t: Value, s: *const Site, v: Value) -> bool
     // SAFETY: as `cached_get`; a transition's slot is the next one.
     unsafe {
         let tp = &mut *t.as_ptr::<Table>();
-        if tp.shape != (*s).shape || tp.watched {
+        if tp.watched {
             return false;
+        }
+        if tp.shape != (*s).shape {
+            return match dict_entry(tp, s) {
+                Some(e) if !v.is_nil() => {
+                    *e = v;
+                    true
+                }
+                _ => false,
+            };
         }
         let meta_ok = tp.meta.is_null() || (*tp.meta).shape == (*s).mshape;
         if (*s).next.is_null() {
