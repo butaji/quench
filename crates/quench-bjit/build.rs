@@ -334,15 +334,14 @@ fn only_equal_bounded_indexed_batches_pair() {
 fn project_shards(
     target: StencilTarget,
     out: &Path,
-    parts: &[Part<'_>],
-    inputs: &BTreeMap<Family, cache::Inputs>,
+    parts: &[(&Part<'_>, cache::Inputs)],
 ) -> (Vec<ShardPlan>, Aliases) {
     use std::fmt::Write;
     let mut aliases = Aliases::default();
     let mut plans = Vec::with_capacity(parts.len());
     let mut rows = String::new();
     let mut tokens = Vec::new();
-    for (shard, part) in parts.iter().enumerate() {
+    for (shard, &(part, inputs)) in parts.iter().enumerate() {
         rows.clear();
         let layout = UnitLayout::of(target, part);
         let units = part.body.iter().flat_map(|members| layout.units(members));
@@ -358,7 +357,7 @@ fn project_shards(
             Family::Call => ["", rows.as_str()],
             _ => [rows.as_str(), ""],
         };
-        let mut digest = inputs[&part.needs.family];
+        let mut digest = inputs;
         for (EnvFile(name, path), source) in generated_files(out, shard).into_iter().zip(generated) {
             if shard != FIXED_ROWS_SHARD {
                 build_write::write_if_changed(&path, source).unwrap();
@@ -386,39 +385,10 @@ fn plan_shards(out: &Path, target: StencilTarget) -> (deps::Linked, Vec<ShardPla
     let linked = deps::build(out, base_args(target.arch()), &mut files);
     let inputs = family_inputs(out, &parts, &linked, &mut files);
     files.save(out);
-    let (plans, aliases) = project_shards(target, out, &parts, &inputs);
+    let (plans, aliases) = project_shards(target, out, &inputs);
     (linked, plans, aliases)
 }
 
-/// Cargo watches the union. Each family hashes just its dependencies.
-fn family_inputs(
-    out: &Path,
-    parts: &[Part<'_>],
-    linked: &deps::Linked,
-    files: &mut cache::Sources,
-) -> BTreeMap<Family, cache::Inputs> {
-    use std::collections::BTreeSet;
-    let mut discovered = BTreeMap::new();
-    let selection = selection::Selection::new(files);
-    let mut inputs = BTreeMap::new();
-    let families: BTreeSet<_> =
-        parts.iter().map(|part| part.needs.family).collect();
-    for family in families {
-        let group = Discovery::of(family);
-        let (prefix, tail) = discovered.entry(group).or_insert_with(|| {
-            let all = group.sources(out, linked.for_family(family), files)
-                .unwrap_or_else(|| sources::watched(manifest_dir()));
-            let (common, tail) = selection.split(all);
-            (files.prefix(common), tail)
-        });
-        inputs.insert(family, files.family(prefix, tail.project(family)));
-    }
-    let watched = discovered.into_values()
-        .flat_map(|(prefix, tail)| prefix.into_paths().into_iter().chain(tail.into_paths()))
-        .collect();
-    watch(&watched);
-    inputs
-}
 
 /// Every Wasm routine is a row of each built variant, on every target but Apple AArch64 (`rows.rs` builds them there).
 fn check_wasm_routines(name: &str, rows: &[NamedRow<'_>]) {
