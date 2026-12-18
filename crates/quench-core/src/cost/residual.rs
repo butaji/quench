@@ -105,6 +105,67 @@ pub fn of_residual(st: &Store, code: T, origins: &FxHashMap<Sym, String>) -> Vec
         .collect()
 }
 
+/// The residual functions `main` (the last form of `code`) calls, one entry per call site.
+#[must_use]
+pub fn main_calls(st: &Store, code: T, origins: &FxHashMap<Sym, String>) -> Vec<Sym> {
+    let defined: FxHashSet<Sym> = definitions(st, code).iter().map(|&(s, _)| s).collect();
+    let Some(&main) = st.items(code).and_then(|items| items.last()) else {
+        return Vec::new();
+    };
+    let mut walk = Walk {
+        st,
+        defined: &defined,
+        origins,
+        me: None,
+        self_calls: 0,
+        calls: Vec::new(),
+        generic: Vec::new(),
+        variable: 0,
+    };
+    walk.expr(main);
+    walk.calls
+}
+
+/// The entries a static walk of the call graph predicts for each function, with no run. `main`
+/// enters each function once per call site it has, and a function enters its callees once per call
+/// site (self calls are loop iterations, not entries). Every site is assumed to run once per entry
+/// of its caller, so a branch or a loop's trip count is where a run departs from the prediction.
+/// A call cycle contributes nothing on its back edge.
+#[must_use]
+pub fn predicted_entries(costs: &[FnCost], main: &[Sym]) -> Vec<u64> {
+    let index: FxHashMap<Sym, usize> = costs.iter().enumerate().map(|(i, c)| (c.name, i)).collect();
+    let mut callers: Vec<Vec<usize>> = vec![Vec::new(); costs.len()];
+    for (i, c) in costs.iter().enumerate() {
+        for callee in c.calls.iter().filter_map(|s| index.get(s)) {
+            callers[*callee].push(i);
+        }
+    }
+    let mut from_main = vec![0u64; costs.len()];
+    for s in main {
+        if let Some(&j) = index.get(s) {
+            from_main[j] += 1;
+        }
+    }
+    let mut memo: Vec<Option<u64>> = vec![None; costs.len()];
+    (0..costs.len()).map(|i| predict(i, &callers, &from_main, &mut memo, &mut vec![false; costs.len()])).collect()
+}
+
+/// The predicted entries of function `i`: its direct entries from `main`, plus its callers' entries.
+fn predict(i: usize, callers: &[Vec<usize>], from_main: &[u64], memo: &mut [Option<u64>], open: &mut [bool]) -> u64 {
+    if let Some(known) = memo[i] {
+        return known;
+    }
+    if open[i] {
+        return 0;
+    }
+    open[i] = true;
+    let from_callers: u64 = callers[i].iter().map(|&c| predict(c, callers, from_main, memo, open)).fold(0, u64::saturating_add);
+    open[i] = false;
+    let total = from_main[i].saturating_add(from_callers);
+    memo[i] = Some(total);
+    total
+}
+
 /// What one entry of a function costs: along its dearest path and its cheapest.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Entry {

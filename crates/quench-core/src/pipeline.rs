@@ -17,8 +17,10 @@ mod direct;
 mod library;
 
 pub use library::boot;
+pub use report::{OwnerRow, owner_rows};
 mod pe_words;
 mod report;
+mod why;
 
 /// The front end's term for the empty program, lowered into the machine it is given: the library
 /// cache specializes it to build the library. `None` runs without the cache.
@@ -44,7 +46,7 @@ pub fn run_words(m: &mut Machine, term: T, clock: &Phases, warm: Warm) -> Result
 /// printed from (for the profile's labels).
 fn execute(m: &mut Machine, heap: Heap, program: &Program, code: T, clock: &Phases) -> Result<T, String> {
     let mut state = State::new(heap);
-    if trace::on("profile") || trace::on("cost") {
+    if trace::on("profile") || trace::on("cost") || trace::on("why") {
         state.profile = Some(vec![0; program.funcs.len()]);
     }
     let outcome = residual::run_main(program, &mut state);
@@ -56,6 +58,9 @@ fn execute(m: &mut Machine, heap: Heap, program: &Program, code: T, clock: &Phas
         }
         if trace::on("cost") {
             cost_report::counted(counts, program);
+        }
+        if trace::on("why") {
+            why::time(m, program, counts, code);
         }
     }
     if residual::counters::on() {
@@ -84,7 +89,7 @@ pub fn check(m: &mut Machine, term: T, clock: &Phases, warm: Warm) -> Result<(),
 /// Whether a report reads the partial evaluator's state after a run (`pe-state`, the origins of the
 /// residual functions); the state is exported to the term side only then.
 fn report_state() -> bool {
-    ["residual", "loops", "profile"].iter().any(|name| trace::on(name))
+    ["residual", "loops", "profile", "why"].iter().any(|name| trace::on(name))
 }
 
 /// Specializes `term` and prints the residual, with its reports. `keep` exports the partial
