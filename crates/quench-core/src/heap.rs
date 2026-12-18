@@ -6,6 +6,8 @@
 //! tuples structurally. `hash` is a function of the content, so equal values hash equal in both
 //! worlds. Cells are mutable and not interned; a cell is its address.
 
+use std::sync::Arc;
+
 use rustc_hash::FxHashMap;
 
 use crate::domain::{Domain, Outcome, VARIADIC, content};
@@ -42,10 +44,10 @@ pub struct Closure<'a> {
 /// Objects that no root reaches are freed by `collect` (see `gc.rs`): their blocks go to the
 /// arena's bins, and `alloc` reuses them.
 pub struct Heap {
-    strings: Vec<Box<[u8]>>,
+    strings: Vec<Arc<[u8]>>,
     /// The content hash of each string (`domain::content::bytes`).
     string_hashes: Vec<u64>,
-    string_index: FxHashMap<Box<[u8]>, u32>,
+    string_index: FxHashMap<Arc<[u8]>, u32>,
     string_slots: Slots,
     free_strings: Vec<u32>,
     /// Tuples, cells and closures: one block each (`arena.rs`).
@@ -127,11 +129,11 @@ impl Heap {
             return i;
         }
         self.allocs += 1;
-        let owned: Box<[u8]> = bytes.into();
+        let owned: Arc<[u8]> = bytes.into();
         let hash = content::bytes(&owned);
         let i = match self.free_strings.pop() {
             Some(i) => {
-                self.strings[i as usize].clone_from(&owned);
+                self.strings[i as usize] = owned.clone();
                 self.string_hashes[i as usize] = hash;
                 self.string_slots.revive(i as usize);
                 i

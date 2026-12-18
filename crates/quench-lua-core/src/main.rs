@@ -16,6 +16,7 @@ use std::process::ExitCode;
 
 include!(concat!(env!("OUT_DIR"), "/cli_link_inputs.rs"));
 
+use quench_core::pipeline::Teardown;
 use quench_core::trace::Phases;
 use quench_lua_core::run::run_chunk;
 use quench_lua_core::why::{self, Mode};
@@ -126,17 +127,20 @@ fn load_and_run(path: &str, args: &[String], action: Action) -> Result<(), u8> {
         EXIT_USAGE
     })?;
     clock.mark("load", machine.store.live());
+    machine.teardown = Teardown::Process;
     let outcome = match action {
         Action::Run(_) => run_chunk(&mut machine, &chunk, path, args, &clock),
         Action::Check => check_chunk(&mut machine, &chunk, path, args, &clock),
     };
-    write_stdout(&machine.out).map_err(|e| {
-        eprintln!("quench-lua-core: cannot write stdout: {e}");
-        EXIT_FAILURE
-    })?;
+    let written = write_stdout(&machine.out);
     if let Action::Run(Some(mode)) = action {
         why::report(mode, &clock);
     }
+    Teardown::Process.end((machine, chunk));
+    written.map_err(|e| {
+        eprintln!("quench-lua-core: cannot write stdout: {e}");
+        EXIT_FAILURE
+    })?;
     outcome.map_err(|message| {
         eprintln!("lua: {message}");
         EXIT_FAILURE

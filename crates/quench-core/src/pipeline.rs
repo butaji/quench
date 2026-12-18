@@ -7,7 +7,8 @@ use crate::eval;
 use crate::heap::Heap;
 use crate::kernel::{Fault, Machine};
 use crate::read;
-use crate::residual::exec::Exit;
+use crate::repr::word::Boxed;
+use crate::residual::exec::{Exit, Step};
 use crate::residual::seed::ProgramCode;
 use crate::residual::{self, Program, State};
 use crate::term::T;
@@ -34,35 +35,62 @@ pub struct Printed {
     pub code: T,
 }
 
+/// What happens to the owners a machine's runs build (the printed program, the run state, the
+/// partial evaluator's state) when they end. A process that exits after its run leaks them: the OS
+/// reclaims the memory, and freeing every node is pure cost. Library and test callers drop them.
+#[derive(Clone, Copy, Default)]
+pub enum Teardown {
+    #[default]
+    Scoped,
+    Process,
+}
+
+impl Teardown {
+    /// Ends the lifetime of `owner`: dropped, or leaked when the process exits right after.
+    pub fn end<T>(self, owner: T) {
+        match self {
+            Self::Scoped => drop(owner),
+            Self::Process => std::mem::forget(owner),
+        }
+    }
+}
+
 /// Runs `term` on words and returns its value as a term. Output is appended to `m.out`.
 pub fn run_words(m: &mut Machine, term: T, clock: &Phases, warm: Warm) -> Result<T, String> {
     if trace::dev("direct") {
         return direct::run(m, term, clock);
     }
-    let Printed { heap, program, code } = print_program(m, term, clock, warm, report_state())?;
-    execute(m, heap, &program, code, clock)
+    let printed = print_program(m, term, clock, warm, report_state())?;
+    execute(m, printed, clock)
 }
 
-/// Runs a printed program on `heap`; the value is returned as a term. `code` is the term it was
-/// printed from (for the profile's labels).
-fn execute(m: &mut Machine, heap: Heap, program: &Program, code: T, clock: &Phases) -> Result<T, String> {
+/// Runs a printed program; the value is returned as a term. `code` is the term it was printed from
+/// (for the profile's labels).
+fn execute(m: &mut Machine, Printed { heap, program, code }: Printed, clock: &Phases) -> Result<T, String> {
     let mut state = State::new(heap);
     if trace::on("profile") || trace::on("cost") || trace::on("why") {
         state.profile = Some(vec![0; program.funcs.len()]);
     }
-    let outcome = residual::run_main(program, &mut state);
+    let outcome = residual::run_main(&program, &mut state);
     clock.mark("run", m.store.live());
-    run_reports(m, program, &state, code);
+    run_reports(m, &program, &state, code);
     m.out.extend_from_slice(&state.heap.out);
-    let value = match outcome {
-        Ok(v) => v,
+    let value = finish(outcome)?;
+    let result = state.heap.to_term(value, &mut m.store);
+    m.teardown.end((program, state));
+    Ok(result)
+}
+
+/// The value of a run's outcome, as the heap value it returns.
+fn finish(outcome: Step) -> Result<Boxed, String> {
+    match outcome {
+        Ok(v) => Ok(v),
         Err(flow) => match *flow {
-            Exit::Abort(v) => v,
-            Exit::Fault(f) => return Err(format!("internal error: {:?}", f.map(|v| v.shape()))),
-            Exit::Tail(..) => return Err("internal error: tail call escaped".into()),
+            Exit::Abort(v) => Ok(v),
+            Exit::Fault(f) => Err(format!("internal error: {:?}", f.map(|v| v.shape()))),
+            Exit::Tail(..) => Err("internal error: tail call escaped".into()),
         },
-    };
-    Ok(state.heap.to_term(value, &mut m.store))
+    }
 }
 
 /// The reports of a finished run: owners, then what `QUENCH_TRACE` asks for.

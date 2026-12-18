@@ -465,7 +465,10 @@ impl Printer<'_> {
     /// `(head args...)`: a call of a residual function, a kernel row, or a computed value.
     fn app(&mut self, sc: &mut Scope, items: &[T], tail: bool) -> Printed {
         let head = items[0];
-        let args = items[1..].iter().map(|&a| self.operand(sc, a)).collect::<Result<Vec<_>, _>>()?;
+        let mut args = Vec::with_capacity(items.len() - 1);
+        for &a in &items[1..] {
+            args.push(self.operand(sc, a)?);
+        }
         let named = self.store.as_sym(head).filter(|&s| sc.slot(s).is_none());
         if let Some(s) = named {
             if let Some(&(params, body)) = self.leaves.get(&s).filter(|_| self.inlining.len() < INLINE_DEPTH && !self.inlining.contains(&s)) {
