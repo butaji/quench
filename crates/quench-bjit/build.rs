@@ -341,6 +341,7 @@ fn project_shards(
     let mut aliases = Aliases::default();
     let mut plans = Vec::with_capacity(parts.len());
     let mut rows = String::new();
+    let mut tokens = Vec::new();
     for (shard, part) in parts.iter().enumerate() {
         rows.clear();
         let layout = UnitLayout::of(target, part);
@@ -362,7 +363,8 @@ fn project_shards(
             if shard != FIXED_ROWS_SHARD {
                 build_write::write_if_changed(&path, source).unwrap();
             }
-            digest.field(Path::new(name), &quench_stencil_key::RowSource::tokens(source));
+            quench_stencil_key::RowSource::tokens_into(source, &mut tokens);
+            digest.field(Path::new(name), &tokens);
         }
         let body = Source { inputs: digest, layout };
         plans.push(ShardPlan { body, needs: part.needs });
