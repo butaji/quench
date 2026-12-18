@@ -9,6 +9,7 @@ use rustc_hash::FxHashSet;
 
 use crate::domain::Domain;
 use crate::heap::Heap;
+use crate::repr::word::Boxed;
 use crate::kernel::Machine;
 use crate::residual::exec::{Callee, Exit, Step, invoke, run_main};
 use crate::residual::{self, Program, State};
@@ -130,8 +131,8 @@ fn export(m: &mut Machine, pe: &Heap) {
     pe.export_facts(m);
     let sym = m.store.sym(STATE);
     let Some(addr) = m.globals.get(&sym).and_then(|&v| m.store.as_int(v)) else { return };
+    let Some(cell) = Boxed::int_word(addr).and_then(|w| pe.cell_addr(w)).and_then(|a| pe.cell_items(a)) else { return };
     let Ok(addr) = usize::try_from(addr) else { return };
-    let Some(cell) = pe.cell_items(addr) else { return };
     let words: Vec<T> = cell.iter().map(|&w| pe.to_term(w, &mut m.store)).collect();
     if let Some(slot) = m.heap.get_mut(addr) {
         *slot = words;
@@ -179,5 +180,18 @@ mod tests {
         let src = "(define sum (fn (xs) (fold (fn (acc x) (+ acc x)) 0 xs))) (define twice (fn (f x) (f (f x)))) (twice (fn (y) (+ y 1)) (sum (list 1 2 3)))";
         let (terms, words) = residuals(src);
         assert_eq!(terms, words);
+    }
+
+    /// The gensym counter a words run leaves in `pe-state` reaches the term side, so a library
+    /// artifact built from it keeps the program's residual names apart from the library's.
+    #[test]
+    fn export_carries_the_gensym_counter() {
+        let mut m = dsl::boot().expect("the DSL boots");
+        let main = read::read(&mut m.store, "(fn (x) (+ x 1))").expect("the source reads");
+        let nil = m.store.nil;
+        super::specialize(&mut m, main, nil, nil, &Phases::start(), true).expect("the program specializes");
+        let load = read::read(&mut m.store, "(load pe-state 0)").expect("the load reads");
+        let counter = eval::eval(&mut m, load).expect("the counter loads");
+        assert!(m.store.as_int(counter).is_some_and(|n| n > 0));
     }
 }
