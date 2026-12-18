@@ -96,6 +96,7 @@ pub(crate) mod spans;
 pub(crate) mod string_length;
 #[path = "../../quench-runtime/src/staged/typed_elements.rs"]
 pub(crate) mod typed_elements;
+#[cfg(stencil_family = "element")]
 #[path = "../../quench-runtime/src/staged/typed_view.rs"]
 pub(crate) mod typed_view;
 #[path = "../../quench-runtime/src/staged/value.rs"]

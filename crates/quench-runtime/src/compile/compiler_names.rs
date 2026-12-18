@@ -303,6 +303,7 @@ impl<'a> Compiler<'a> {
             && !self.encloses_nested_stub(id, self.replays.function_exits.at(id).functions)
             && private_names == (self.private_name_references, self.private_name_ids.len())
         {
+            let _kept = Kept::begin();
             self.replays.replay_calls.insert(id, (entry, call));
             self.finish_early(id);
         }

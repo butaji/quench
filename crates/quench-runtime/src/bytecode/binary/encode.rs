@@ -3,6 +3,7 @@
 //! tables, the table rooms, and the atom table.
 
 use super::*;
+use crate::compile::Kept;
 
 /// The function a program runs first, whose record a decoder always decodes.
 const ROOT_FUNCTION: usize = 0;
@@ -20,6 +21,7 @@ pub(super) fn encode_program(
     atoms: AtomEncoding,
     source_encoding: SourceEncoding,
 ) -> (Vec<u8>, Vec<u32>) {
+    let _kept = Kept::begin();
     let mut header = write_program_header(program, source_encoding);
     let mut out = BinaryWriter::with_atoms(atoms);
     out.wire.bytes
