@@ -35,23 +35,31 @@ fn one(b: &Blocks, e: Ref, single: &HashSet<String>, prims: &HashMap<String, Str
     if b.list(e).is_none() {
         return true;
     }
-    let all = |es: &[Ref]| es.iter().all(|&x| one(b, x, single, prims));
-    // The parts of a binding form that are expressions (names, parameters and clauses are not).
-    let lists = |es: &[Ref], from: usize| es.iter().all(|&x| b.list(x).is_some_and(|p| p.get(from..).is_none_or(all)));
     let Some((h, args)) = b.form(e) else { return false };
+    let all = |es: &[Ref]| es.iter().all(|&x| one(b, x, single, prims));
     match (h, args) {
         ("quote", _) => true,
         ("return", _) => args.len() == 1 && all(args),
-        ("let", [bs, body @ ..]) if b.list(*bs).is_some() => lists(b.list(*bs).unwrap_or_default(), 1) && all(body),
-        ("cond", clauses) => lists(clauses, 0),
-        ("fn" | "for" | "forin", [_, body @ ..]) => all(body) && header(b, args, single, prims),
-        ("define", [sig, body @ ..]) if b.list(*sig).is_some() => all(body),
-        ("let-values", [bs, body @ ..]) if b.list(*bs).is_some() => {
-            b.list(*bs).unwrap_or_default().get(1).is_none_or(|&x| one(b, x, single, prims)) && all(body)
-        }
-        ("set-values!", &[_, x]) => one(b, x, single, prims),
-        _ => (QUIET.contains(&h) || prims.contains_key(h) || single.contains(h)) && all(args),
+        _ => binding(b, h, args, single, prims)
+            .unwrap_or_else(|| (QUIET.contains(&h) || prims.contains_key(h) || single.contains(h)) && all(args)),
     }
+}
+
+/// A binding form read by its structure: only its expressions are walked (names, parameters and
+/// clauses are not calls). `None` for any other form.
+fn binding(b: &Blocks, h: &str, args: &[Ref], single: &HashSet<String>, prims: &HashMap<String, String>) -> Option<bool> {
+    let all = |es: &[Ref]| es.iter().all(|&x| one(b, x, single, prims));
+    let lists = |es: &[Ref], from: usize| es.iter().all(|&x| b.list(x).is_some_and(|p| p.get(from..).is_none_or(all)));
+    let (first, body) = args.split_first()?;
+    Some(match (h, b.list(*first)) {
+        ("let", Some(bs)) => lists(bs, 1) && all(body),
+        ("cond", _) => lists(args, 0),
+        ("fn" | "for" | "forin", _) => all(body) && header(b, args, single, prims),
+        ("define", Some(_)) => all(body),
+        ("let-values", Some(bs)) => bs.get(1).is_none_or(|&x| one(b, x, single, prims)) && all(body),
+        ("set-values!", _) if body.len() == 1 => one(b, body[0], single, prims),
+        _ => return None,
+    })
 }
 
 /// A `for`/`forin` header's expressions (a `fn`'s parameters have none).
