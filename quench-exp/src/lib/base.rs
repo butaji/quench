@@ -149,8 +149,7 @@ fn select(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     if from < 1 {
         return Err(arg_error(vm, 0, "select", "index out of range"));
     }
-    let rest: Vec<Value> = (from as usize..a.n).map(|i| vm.arg(a, i)).collect();
-    Ok(vm.ret(a, &rest))
+    Ok(vm.ret_args(a, from as usize))
 }
 
 fn setmetatable(vm: &mut Vm, a: Args) -> Result<usize, Value> {
@@ -213,8 +212,7 @@ fn rawlen(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 fn assert(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let v = check_any(vm, a, 0, "assert")?;
     if v.truthy() {
-        let all: Vec<Value> = (0..a.n).map(|i| vm.arg(a, i)).collect();
-        return Ok(vm.ret(a, &all));
+        return Ok(vm.ret_args(a, 0));
     }
     let msg = if a.n >= 2 { vm.arg(a, 1) } else { vm.string(b"assertion failed!") };
     Err(with_position(vm, msg, CALLER))

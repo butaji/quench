@@ -5,7 +5,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
-qx=${QX:-$root/target/release/quench-exp}
+qx=${QX:-$root/target/x86_64-unknown-linux-musl/release/quench-exp}
 
 if [[ ! -x $qx ]]; then
   echo "no quench-exp binary at $qx (build: cd quench-exp && RUSTC_BOOTSTRAP=1 cargo build --release)"

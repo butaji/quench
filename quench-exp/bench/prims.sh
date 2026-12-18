@@ -5,7 +5,7 @@
 # Usage: bench/prims.sh [primitive ...]   (default: every bench/prims/*.lua)
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-qx=${QX:-$here/../target/release/quench-exp}
+qx=${QX:-$here/../target/x86_64-unknown-linux-musl/release/quench-exp}
 N1=${N1:-1000}
 N2=${N2:-21000}
 ir() { valgrind --tool=callgrind --callgrind-out-file=/dev/null "$@" 2>&1 >/dev/null | grep -oP 'Collected : \K[0-9]+'; }

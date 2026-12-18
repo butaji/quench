@@ -1,0 +1,6 @@
+# quench-exp links statically against musl: the empty program's peak RSS is its own touched pages
+# (about 1.7 MB) rather than glibc's shared images (3.9 MB with the dynamic glibc build; 2.4 MB
+# with static glibc, whose libm variants and stdio fill the text). Per-iteration Ir on AWFY is
+# within 1% of the glibc build (the interpreter does not allocate on its hot paths).
+[build]
+target = "x86_64-unknown-linux-musl"

@@ -194,6 +194,13 @@ impl Vm {
         }
         vals.len()
     }
+    /// Returns the native's own arguments from the `from`-th (0-based) on, moved in place.
+    pub fn ret_args(&mut self, a: Args, from: usize) -> usize {
+        let n = a.n.saturating_sub(from);
+        // SAFETY: the arguments are on the stack; the results go just below them.
+        unsafe { std::ptr::copy(self.slot(a.base + from), self.slot(a.base - 1), n) };
+        n
+    }
     /// Calls the value at stack index `func` with the `nargs` values above it, in place: the result
     /// count (results from `func`) or the error. (`pcall` runs its function this way.)
     pub fn call_at(&mut self, func: usize, nargs: usize) -> Result<usize, Value> {
