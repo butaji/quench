@@ -41,26 +41,21 @@ macro_rules! for_primitives {
             "qc-read" qc_read,
             "kind" kind,
             "fail" fail,
+            "depend!" depend,
         }
     };
 }
 pub(crate) use for_primitives;
 
-/// The most arguments a primitive takes: `emit`'s prototype, op and four fields.
-const MAX_ARGS: usize = 6;
-
 macro_rules! natives {
     (; $($name:literal $f:ident),* $(,)?) => {
-        /// Each primitive's QuenchCode name with its native: the arguments go from the VM stack
-        /// to a stack array, never to the heap.
+        /// Each primitive's QuenchCode name with its native: the arguments are read in place on
+        /// the VM stack, never copied.
         const PRIMITIVES: &[(&str, NativeFn)] = &[$(($name, {
             fn native(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-                let mut args = [Value::NIL; MAX_ARGS];
-                let n = a.n.min(MAX_ARGS);
-                for (i, v) in args[..n].iter_mut().enumerate() {
-                    *v = vm.arg(a, i);
-                }
-                let r = $f(vm, &args[..n])?;
+                // SAFETY: the arguments stay on the stack below anything the primitive calls.
+                let args = unsafe { &*(vm.args(a) as *const [Value]) };
+                let r = $f(vm, args)?;
                 Ok(vm.ret(a, &[r]))
             }
             native
@@ -161,6 +156,13 @@ pub fn proto_new(vm: &mut Vm, a: &[Value]) -> Result1 {
     let roots = vm.registry[roots];
     vm.set(roots, Value::int(h as i64), row)?;
     int_value(h)
+}
+
+/// `(depend! holder slot target key generic)`: the residual bound at `target.key` relies on the
+/// fact `holder.slot`; a write to `holder` rebinds it to `generic` (`vm/depend.rs`).
+pub fn depend(vm: &mut Vm, a: &[Value]) -> Result1 {
+    vm.depend(arg(a, 0), arg(a, 2), arg(a, 3), arg(a, 4))?;
+    Ok(Value::NIL)
 }
 
 /// `(set-line p line)`: the source line of the instructions emitted next.

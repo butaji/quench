@@ -68,6 +68,14 @@ impl Blocks {
         }
     }
 
+    /// Whether `a` and `b` are the same datum: equal atoms, or nodes with the same items.
+    pub fn same(&self, a: Ref, b: Ref) -> bool {
+        match (self.list(a), self.list(b)) {
+            (Some(x), Some(y)) => x.len() == y.len() && x.iter().zip(y).all(|(&p, &q)| self.same(p, q)),
+            _ => self.atom(a) == self.atom(b),
+        }
+    }
+
     pub fn atom(&self, r: Ref) -> Atom<'_> {
         match r.kind() {
             Kind::Node => Atom::Node(r.payload()),

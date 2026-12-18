@@ -22,6 +22,7 @@ mod hash;
 #[allow(dead_code)]
 mod block;
 
+mod defop;
 mod emit;
 mod facts;
 mod forms;
@@ -72,4 +73,15 @@ pub fn qc_program(input: TokenStream) -> TokenStream {
 
 fn compile_error(msg: &str) -> TokenStream {
     tokens::t().id("compile_error").p("!").paren(tokens::t().lit(proc_macro::Literal::string(msg))).p(";").into()
+}
+
+/// `qc_ops!("a.qc", ...)`: the interpreter's handlers printed from their Block definitions
+/// (`defop.rs`).
+#[proc_macro]
+pub fn qc_ops(input: TokenStream) -> TokenStream {
+    let paths: Vec<String> = input.into_iter().filter_map(|tt| string_literal(&tt)).collect();
+    match defop::expand(&paths) {
+        Ok(ts) => ts,
+        Err(e) => compile_error(&e),
+    }
 }
