@@ -5,7 +5,7 @@
 use super::{In, Out};
 use crate::cost::{COST_FIELDS, Cost};
 use crate::cost::residual::Entry;
-use crate::residual::seed::{Coded, Library};
+use crate::residual::seed::{Coded, Library, ProgramCode};
 
 const NO_CODE: u32 = 0;
 const HAS_CODE: u32 = 1;
@@ -18,10 +18,7 @@ pub fn encode(lib: &Library, out: &mut Out) {
             None => out.word(NO_CODE),
             Some(c) => {
                 out.word(HAS_CODE);
-                out.word(c.params);
-                put_entry(out, &c.entry);
-                out.count(c.words.len());
-                out.words(&c.words);
+                put_code(out, c);
             }
         }
     }
@@ -45,15 +42,51 @@ pub fn decode(input: &mut In) -> Option<Library> {
 fn coded(input: &mut In) -> Option<Option<Coded>> {
     match input.word()? {
         NO_CODE => Some(None),
-        HAS_CODE => {
-            let params = input.word()?;
-            let entry = get_entry(input)?;
-            let n = input.count()?;
-            let words = (0..n).map(|_| input.word()).collect::<Option<Vec<_>>>()?;
-            Some(Some(Coded { params, words, entry }))
-        }
+        HAS_CODE => Some(Some(get_code(input)?)),
         _ => None,
     }
+}
+
+/// A function's code: its parameter count, variadic flag, captures, entry and register words.
+fn put_code(out: &mut Out, c: &Coded) {
+    out.word(c.params);
+    out.word(u32::from(c.variadic));
+    out.word(c.captures);
+    put_entry(out, &c.entry);
+    out.count(c.words.len());
+    out.words(&c.words);
+}
+
+fn get_code(input: &mut In) -> Option<Coded> {
+    let params = input.word()?;
+    let variadic = flag(input.word()?)?;
+    let captures = input.word()?;
+    let entry = get_entry(input)?;
+    let n = input.count()?;
+    let words = (0..n).map(|_| input.word()).collect::<Option<Vec<_>>>()?;
+    Some(Coded { params, variadic, captures, words, entry })
+}
+
+fn flag(w: u32) -> Option<bool> {
+    match w {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}
+
+/// The whole program's code: its functions in index order, then the entry's index.
+pub fn encode_program(p: &ProgramCode, out: &mut Out) {
+    out.count(p.funcs.len());
+    p.funcs.iter().for_each(|c| put_code(out, c));
+    out.word(p.main);
+}
+
+pub fn decode_program(input: &mut In) -> Option<ProgramCode> {
+    let n = input.count()?;
+    let funcs = (0..n).map(|_| get_code(input)).collect::<Option<Vec<_>>>()?;
+    let main = input.word()?;
+    ((main as usize) < n).then_some(ProgramCode { funcs, main })
 }
 
 /// Each count of an entry is two words: its low half, then its high half.

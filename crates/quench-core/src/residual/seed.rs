@@ -8,19 +8,30 @@
 //! still in the residual the partial evaluator returns).
 
 use super::compile::{Leaves, compile_program_seeded};
-use super::exec::{Func, Node};
+use super::exec::{Func, Native, Node, Program};
 use super::regs::{self, Code};
 use crate::cost::residual::Entry;
 use crate::heap::Heap;
 use crate::repr::word::Boxed;
 use crate::term::{NodeRef, Store, Sym, T};
 
-/// A function's register code, encoded (`regs::encode`), with its parameter count.
+/// A function's register code, encoded (`regs::encode`), with its parameter count, whether it is
+/// variadic, and its captures (a lifted `fn`'s).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Coded {
     pub params: u32,
+    pub variadic: bool,
+    pub captures: u32,
     pub words: Vec<u32>,
     pub entry: Entry,
+}
+
+/// A printed program as register code: every function in index order, and the index of its entry.
+/// Lifted closures keep their indices, so the whole program restores together.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProgramCode {
+    pub funcs: Vec<Coded>,
+    pub main: u32,
 }
 
 /// The library's compiled form: the names of its definitions in order, the code of each (when it
@@ -51,7 +62,25 @@ fn coded(f: &Func) -> Option<Coded> {
     if code.ins.iter().any(|i| matches!(i, regs::Ins::Closure { .. })) {
         return None;
     }
-    Some(Coded { params: f.params as u32, words: regs::encode(code), entry: f.entry })
+    Some(coded_of(f, code))
+}
+
+fn coded_of(f: &Func, code: &Code) -> Coded {
+    Coded { params: f.params as u32, variadic: f.variadic, captures: f.captures as u32, words: regs::encode(code), entry: f.entry }
+}
+
+/// The whole of `p` as register code, or `None` when a function has none (it then prints as before).
+pub fn program_code(p: &Program) -> Option<ProgramCode> {
+    let funcs = p.funcs.iter().map(|f| f.regs.as_ref().map(|code| coded_of(f, code))).collect::<Option<Vec<_>>>()?;
+    Some(ProgramCode { funcs, main: p.main })
+}
+
+/// The program of a `ProgramCode`, restored into `heap`: every function at its index, with no
+/// labels (labels are for profiles, which only the printed program's functions report).
+pub fn restore_program(store: &Store, heap: &mut Heap, p: &ProgramCode) -> Result<Program, String> {
+    let mut constants = Vec::new();
+    let funcs = p.funcs.iter().map(|c| restore_one(store, heap, &mut constants, c, String::new())).collect::<Result<Vec<_>, _>>()?;
+    Ok(Program { funcs, main: p.main, constants, native: Native::default() })
 }
 
 /// The name and the `fn` term of a definition.
@@ -103,15 +132,15 @@ pub fn restore(store: &Store, heap: &mut Heap, constants: &mut Vec<Boxed>, lib: 
     lib.funcs
         .iter()
         .zip(&lib.names)
-        .map(|(code, &name)| code.as_ref().map(|c| restore_one(store, heap, constants, c, name)).transpose())
+        .map(|(code, &name)| code.as_ref().map(|c| restore_one(store, heap, constants, c, store.name(name).to_owned())).transpose())
         .collect()
 }
 
-fn restore_one(store: &Store, heap: &mut Heap, constants: &mut Vec<Boxed>, c: &Coded, name: Sym) -> Result<Func, String> {
-    let code: Code = regs::decode(&c.words, store, heap, constants).ok_or("library code does not decode")?;
+fn restore_one(store: &Store, heap: &mut Heap, constants: &mut Vec<Boxed>, c: &Coded, label: String) -> Result<Func, String> {
+    let code: Code = regs::decode(&c.words, store, heap, constants).ok_or("compiled code does not decode")?;
     let slots = code.slots;
     let params = c.params as usize;
-    Ok(Func { params, variadic: false, captures: 0, slots, body: no_body(), label: store.name(name).to_owned(), regs: Some(code), entry: c.entry })
+    Ok(Func { params, variadic: c.variadic, captures: c.captures as usize, slots, body: no_body(), label, regs: Some(code), entry: c.entry })
 }
 
 /// The body of a function that runs as register code: the trampoline never calls it.

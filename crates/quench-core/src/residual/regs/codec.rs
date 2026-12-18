@@ -30,6 +30,7 @@ const T_CMP: u32 = 10;
 const T_RET: u32 = 11;
 const T_CALL_VALUE: u32 = 12;
 const T_TAIL_VALUE: u32 = 13;
+const T_CLOSURE: u32 = 14;
 
 /// The code's words (see the module's layout).
 #[must_use]
@@ -163,7 +164,7 @@ fn ins_words(ins: Ins) -> [u32; INS_WORDS] {
         Ins::Jump { .. } | Ins::Branch { .. } | Ins::CmpBranch { .. } => flow_words(ins),
         Ins::CallValue { callee, at, n, dst } => [T_CALL_VALUE, u32::from(callee), at, u32::from(n), u32::from(dst), 0],
         Ins::TailValue { callee, at, n } => [T_TAIL_VALUE, u32::from(callee), at, u32::from(n), 0, 0],
-        Ins::Closure { .. } => unreachable!("a function that makes a closure is not encoded (seed::coded)"),
+        Ins::Closure { func, at, n, dst } => [T_CLOSURE, func, at, u32::from(n), u32::from(dst), 0],
         _ => value_words(ins),
     }
 }
@@ -202,8 +203,14 @@ fn ins_of(w: &[u32]) -> Option<Ins> {
     match tag {
         T_JUMP | T_BRANCH | T_CMP => flow_of(w),
         T_CALL_VALUE | T_TAIL_VALUE => value_call_of(w),
+        T_CLOSURE => closure_of(w),
         _ => value_of(w),
     }
+}
+
+fn closure_of(w: &[u32]) -> Option<Ins> {
+    let [_, func, at, n, dst, _] = *w else { return None };
+    Some(Ins::Closure { func, at, n: u16::try_from(n).ok()?, dst: reg(dst)? })
 }
 
 fn value_of(w: &[u32]) -> Option<Ins> {
