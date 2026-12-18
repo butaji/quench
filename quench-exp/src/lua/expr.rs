@@ -34,16 +34,12 @@ fn binary(t: Tok) -> Option<(u8, u8, &'static str)> {
 
 fn unary(t: Tok) -> Option<&'static str> {
     Some(match t {
-        Tok::Minus => "-",
+        Tok::Minus => "neg",
         Tok::Not => "not",
-        Tok::Hash => "#",
-        Tok::Tilde => "~",
+        Tok::Hash => "len",
+        Tok::Tilde => "bnot",
         _ => return None,
     })
-}
-
-fn op(name: &'static str) -> Tree {
-    Tree::Str(name.as_bytes().to_vec())
 }
 
 impl Parser<'_> {
@@ -70,7 +66,7 @@ impl Parser<'_> {
             Some(name) => {
                 let line = self.line();
                 self.next()?;
-                node("unop", line, vec![op(name), self.subexpr(UNARY_PRIORITY)?])
+                node(name, line, vec![self.subexpr(UNARY_PRIORITY)?])
             }
             None => self.simple()?,
         };
@@ -81,10 +77,7 @@ impl Parser<'_> {
             let line = self.line();
             self.next()?;
             let r = self.subexpr(right)?;
-            e = match name {
-                "and" | "or" => node(name, line, vec![e, r]),
-                _ => node("binop", line, vec![op(name), e, r]),
-            };
+            e = node(name, line, vec![e, r]);
         }
         self.leave();
         Ok(e)
