@@ -1,5 +1,5 @@
 //! The compiler primitives: native functions through which a compiler written in QuenchCode
-//! builds prototypes (`proto-new`, `emit`, `patch-d`, `const`, `child`, `upval`, `finish`,
+//! builds prototypes (`proto-new`, `emit`, `patch-d`, `proto-pc`, `const`, `child`, `upval`, `finish`,
 //! `proto-load`), plus what such a compiler needs to read its input (`qc-read`, `kind`,
 //! `op-code`, `fail`).
 //!
@@ -22,6 +22,7 @@ const PRIMITIVES: &[(&str, NativeFn)] = &[
     ("proto-new", proto_new),
     ("emit", emit),
     ("patch-d", patch_d),
+    ("proto-pc", proto_pc),
     ("const", constant),
     ("child", child),
     ("upval", upval),
@@ -122,6 +123,13 @@ fn patch_d(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let (pc, d) = (int(vm, a, 1)? as usize, field(vm, a, 2)?);
     with(h, |b| (pc < b.pc()).then(|| b.patch_d(pc, d))).ok_or_else(|| error(vm, "patch-d: no such pc"))?;
     Ok(0)
+}
+
+/// `(proto-pc p)`: the pc the next instruction gets, where a jump lands.
+fn proto_pc(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let h = handle(vm, a, 0)?;
+    let pc = with(h, |b| b.pc());
+    ret_int(vm, a, pc)
 }
 
 fn constant(vm: &mut Vm, a: Args) -> Result<usize, Value> {
