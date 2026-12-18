@@ -12,10 +12,11 @@
 use std::hash::Hasher;
 use std::rc::Rc;
 
-use rustc_hash::{FxHashMap, FxHasher};
+use rustc_hash::FxHasher;
 
 mod base;
 mod gc;
+mod names;
 
 pub use base::{Base, Layout, Map, RECORD_WORDS, TAG_BYTES, TAG_COUNT, TAG_F64, TAG_INT, TAG_LIST, TAG_SYM, WORD, index_for};
 
@@ -101,8 +102,8 @@ pub fn hash_view(node: NodeRef) -> u64 {
 }
 
 /// The index holds at most half its slots full: linear probing stays short.
-const LOAD_NUM: usize = 1;
-const LOAD_DEN: usize = 2;
+pub(super) const LOAD_NUM: usize = 1;
+pub(super) const LOAD_DEN: usize = 2;
 const INDEX_MIN: usize = 1 << 10;
 const GROWTH: usize = 2;
 
@@ -135,7 +136,7 @@ pub struct Store {
     /// The live count at which the next collection is due.
     gc_due_at: usize,
     names: Vec<Box<str>>,
-    syms: FxHashMap<Box<str>, Sym>,
+    syms: names::NameIndex,
     /// The empty list, interned at construction.
     pub nil: T,
 }
@@ -158,7 +159,7 @@ impl Store {
             live: 0,
             gc_due_at: 0,
             names: Vec::new(),
-            syms: FxHashMap::default(),
+            syms: names::NameIndex::default(),
             nil: T(0),
         };
         store.nil = store.intern(Node::List(Rc::from(Vec::new())));
@@ -169,7 +170,7 @@ impl Store {
     #[must_use]
     pub fn from_base(base: Base, names: Vec<Box<str>>) -> Self {
         let nil = base.nil();
-        let syms = names.iter().enumerate().map(|(i, n)| (n.clone(), Sym(i as u32))).collect();
+        let syms = names::NameIndex::of(&names);
         Self {
             base: Some(base),
             nodes: Vec::new(),
@@ -265,12 +266,12 @@ impl Store {
     }
 
     pub fn sym(&mut self, name: &str) -> Sym {
-        if let Some(&s) = self.syms.get(name) {
+        if let Some(s) = self.syms.get(&self.names, name) {
             return s;
         }
         let s = Sym(u32::try_from(self.names.len()).expect("symbol overflow"));
         self.names.push(name.into());
-        self.syms.insert(name.into(), s);
+        self.syms.insert(&self.names, s);
         s
     }
 
