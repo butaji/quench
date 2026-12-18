@@ -1,144 +1,188 @@
 //! The virtual machine: the heap, the threaded interpreter and the builtins, behind the API the
-//! QuenchCode and Lua front ends code against. (Stub bodies: the API is fixed first.)
+//! QuenchCode and Lua front ends code against.
 
-use crate::proto::Proto;
-use crate::tree::Tree;
+pub mod fun;
+pub mod site;
+
+mod api;
+mod arith;
+mod error;
+mod frame;
+mod gc;
+mod meta;
+mod ops;
+mod run;
+
+use std::alloc::{Layout, alloc_zeroed};
+
+use crate::heap::Heap;
+use crate::heap::func::UpVal;
+use crate::heap::str::Str;
+use crate::heap::table::Table;
 use crate::value::Value;
+use fun::Fun;
+use frame::Ci;
+
+pub use arith::{Arith, N};
+pub use error::type_name;
 
 /// A native call's arguments: `n` values on the VM stack from `base`. A native writes its results
-/// over them from `base` (`Vm::ret`) and returns how many it wrote.
+/// with `Vm::ret` (over the callee slot and the arguments) and returns how many it wrote.
 #[derive(Clone, Copy, Debug)]
 pub struct Args {
     pub base: usize,
     pub n: usize,
 }
 
-/// A builtin: Ok(number of results written at `args.base`) or Err(the Lua error value).
+/// A builtin: Ok(number of results written by `Vm::ret`) or Err(the Lua error value).
 pub type NativeFn = fn(&mut Vm, Args) -> Result<usize, Value>;
 
+macro_rules! names {
+    ($($id:ident = $s:literal),* $(,)?) => {
+        /// Names the VM looks up by: the metamethod events and metafields.
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        #[repr(u8)]
+        pub enum Name { $($id),* }
+        const NAME_TEXT: &[&str] = &[$($s),*];
+    };
+}
+
+names! {
+    Index = "__index", NewIndex = "__newindex", Call = "__call", Eq = "__eq", Lt = "__lt", Le = "__le",
+    Add = "__add", Sub = "__sub", Mul = "__mul", Div = "__div", Mod = "__mod", Pow = "__pow",
+    IDiv = "__idiv", BAnd = "__band", BOr = "__bor", BXor = "__bxor", Shl = "__shl", Shr = "__shr",
+    Unm = "__unm", BNot = "__bnot", Concat = "__concat", Len = "__len", ToString = "__tostring",
+    TypeName = "__name", Metatable = "__metatable",
+}
+
+/// Slots of the VM stack (Lua's LUAI_MAXSTACK). The stack is reserved once and never moves; the
+/// pages are committed as they are touched.
+pub const STACK_SLOTS: usize = 1_000_000;
+/// Call frames (Lua and boundary) the VM holds.
+pub const FRAMES: usize = 200_000;
+/// Nested Rust-level calls (natives calling back into Lua, metamethods) allowed (LUAI_MAXCCALLS).
+pub const MAX_NESTED: u32 = 200;
+/// Output buffered before it is written.
+const OUT_BUFFER: usize = 1 << 13;
+
 pub struct Vm {
+    /// The running frame.
+    pub(crate) ci: *mut Ci,
+    /// The end of the last variable-count results (`Call` with c = 0, `VarArg` with c = 0).
+    pub(crate) mtop: *mut Value,
+    /// The first slot a nested call from Rust may use.
+    pub(crate) free: *mut Value,
+    pub(crate) heap: Heap,
+    pub(crate) stack: *mut Value,
+    pub(crate) stack_end: *mut Value,
+    /// Above this no slot has been written since the last collection.
+    pub(crate) hwm: *mut Value,
+    pub(crate) cis: *mut Ci,
+    pub(crate) ci_end: *mut Ci,
+    pub(crate) globals: *mut Table,
+    pub(crate) string_meta: *mut Table,
+    /// Open upvalues, by ascending stack slot.
+    pub(crate) open: Vec<*mut UpVal>,
+    pub(crate) funs: Vec<*mut Fun>,
     /// Values Rust holds across calls that may collect: roots of the collector.
     pub registry: Vec<Value>,
+    /// The error being raised.
+    pub(crate) err: Value,
+    /// Results of the boundary frame that just returned.
+    pub(crate) nret: usize,
+    pub(crate) nested: u32,
+    names: Vec<*mut Str>,
+    pub(crate) out: Vec<u8>,
+}
+
+fn reserve<T>(n: usize) -> *mut T {
+    let lay = Layout::array::<T>(n).expect("reservation");
+    // SAFETY: a nonzero size; zeroed memory is a valid `Value` (0.0) and `Ci` (all null/zero).
+    let p = unsafe { alloc_zeroed(lay) }.cast::<T>();
+    assert!(!p.is_null(), "out of memory");
+    p
 }
 
 impl Vm {
     pub fn new() -> Vm {
-        Vm { registry: Vec::new() }
+        let mut heap = Heap::new();
+        let names = NAME_TEXT.iter().map(|n| heap.fixed_str(n.as_bytes())).collect();
+        let globals = heap.table(0, 0);
+        let (stack, cis) = (reserve::<Value>(STACK_SLOTS), reserve::<Ci>(FRAMES));
+        // SAFETY: both reservations have these lengths.
+        let (stack_end, ci_end) = unsafe { (stack.add(STACK_SLOTS), cis.add(FRAMES)) };
+        let vm = Vm {
+            ci: cis,
+            mtop: stack,
+            free: stack,
+            heap,
+            stack,
+            stack_end,
+            hwm: stack,
+            cis,
+            ci_end,
+            globals,
+            string_meta: std::ptr::null_mut(),
+            open: Vec::new(),
+            funs: Vec::new(),
+            registry: Vec::new(),
+            err: Value::NIL,
+            nret: 0,
+            nested: 0,
+            names,
+            out: Vec::with_capacity(OUT_BUFFER),
+        };
+        Ci::base_level(cis, stack);
+        vm
     }
-    /// The main chunk of `proto`: a closure with no upvalues.
-    pub fn load(&mut self, _proto: Box<Proto>) -> Value {
-        todo!()
+    #[inline(always)]
+    pub(crate) fn name(&self, n: Name) -> *mut Str {
+        self.names[n as usize]
     }
-    pub fn call(&mut self, _f: Value, _args: &[Value]) -> Result<Vec<Value>, Value> {
-        todo!()
+    /// The stack index of slot `p`.
+    #[inline]
+    pub(crate) fn index_of(&self, p: *const Value) -> usize {
+        // SAFETY: `p` is a slot of the stack.
+        unsafe { p.offset_from(self.stack) as usize }
     }
-    pub fn string(&mut self, _s: &[u8]) -> Value {
-        todo!()
+    #[inline]
+    pub(crate) fn slot(&self, i: usize) -> *mut Value {
+        // SAFETY: callers name slots inside the reservation.
+        unsafe { self.stack.add(i) }
     }
-    pub fn table(&mut self) -> Value {
-        todo!()
+    pub(crate) fn note_written(&mut self, end: *mut Value) {
+        self.hwm = self.hwm.max(end);
     }
-    /// Raw `t[k] = v`.
-    pub fn set(&mut self, _t: Value, _k: Value, _v: Value) {
-        todo!()
+    /// Writes buffered output.
+    pub fn flush(&mut self) {
+        use std::io::Write;
+        let mut o = std::io::stdout().lock();
+        // Output errors (a closed pipe) end the output, as in C stdio.
+        let _ = o.write_all(&self.out).and_then(|_| o.flush());
+        self.out.clear();
     }
-    /// Raw `t[k]`.
-    pub fn get(&mut self, _t: Value, _k: Value) -> Value {
-        todo!()
-    }
-    /// A Node becomes `{tag, line, children...}`, a List an array table, Sym and Str strings.
-    pub fn from_tree(&mut self, _t: &Tree) -> Value {
-        todo!()
-    }
-    pub fn set_global(&mut self, _name: &str, _v: Value) {
-        todo!()
-    }
-    pub fn register_native(&mut self, _name: &str, _f: NativeFn) {
-        todo!()
-    }
-    /// `tostring(v)`.
-    pub fn print_value(&mut self, _v: Value) -> Vec<u8> {
-        todo!()
-    }
-    /// Argument `i` of a native call (nil past the end).
-    pub fn arg(&self, _a: Args, _i: usize) -> Value {
-        todo!()
-    }
-    /// Writes a native call's results; returns their count.
-    pub fn ret(&mut self, _a: Args, _vals: &[Value]) -> usize {
-        todo!()
-    }
-    /// The bytes of a string value.
-    pub fn str_bytes(&self, _v: Value) -> Option<&[u8]> {
-        todo!()
-    }
-    /// The function object for a native. The same `f` always yields the same value (`pairs` and
-    /// the global `next` are one object, and `ipairs` returns one iterator); `register_native`
-    /// goes through it too.
-    pub fn native_value(&mut self, _f: NativeFn) -> Value {
-        todo!()
-    }
-    /// The Lua integer `i`: unboxed when `Value::int_fits`, otherwise a BIGINT on the heap.
-    pub fn integer(&mut self, _i: i64) -> Value {
-        todo!()
-    }
-    /// `v` as an integer: an integer, or a float with an exact integer value (`lua_tointegerx`
-    /// without string conversion).
-    pub fn as_integer(&self, _v: Value) -> Option<i64> {
-        todo!()
-    }
-    /// `luaL_where(level)`: "chunk:line: " of the function at `level`, where 1 is the Lua function
-    /// that called the running native and 0 is the native itself. Empty when that frame has no
-    /// line information (a native, or a level past the stack).
-    pub fn where_at(&self, _level: usize) -> Vec<u8> {
-        todo!()
-    }
-    /// The metatable of `v`; the string metatable for strings. Nil when there is none.
-    pub fn metatable(&self, _v: Value) -> Value {
-        todo!()
-    }
-    /// Sets the metatable of table `t`; nil clears it.
-    pub fn set_metatable(&mut self, _t: Value, _mt: Value) {
-        todo!()
-    }
-    /// `lua_rawlen`: the border of a table, or the byte length of a string.
-    pub fn raw_len(&self, _v: Value) -> i64 {
-        todo!()
-    }
-    /// `#v` through `__len` (`luaL_len`): an integer, or the error when the result is not one.
-    /// Errors for a value with no length, e.g. "attempt to get length of a nil value".
-    pub fn len(&mut self, _v: Value) -> Result<i64, Value> {
-        todo!()
-    }
-    /// `t[k]` through `__index` (`lua_geti`/`lua_gettable`). Errors for a non-indexable `t`, e.g.
-    /// "attempt to index a nil value".
-    pub fn index(&mut self, _t: Value, _k: Value) -> Result<Value, Value> {
-        todo!()
-    }
-    /// `t[k] = v` through `__newindex`. Errors for a non-indexable `t`, a nil key ("table index is
-    /// nil") or a NaN key ("table index is NaN").
-    pub fn set_index(&mut self, _t: Value, _k: Value, _v: Value) -> Result<(), Value> {
-        todo!()
-    }
-    /// `next(t, k)` without metamethods: the entry after key `k` (`None` at the end). Errors with
-    /// "invalid key to 'next'" when `k` is not a key of `t`.
-    pub fn next(&mut self, _t: Value, _k: Value) -> Result<Option<(Value, Value)>, Value> {
-        todo!()
-    }
-    /// `rawequal`: equality without metamethods (numbers by value, strings by bytes, others by
-    /// identity).
-    pub fn raw_equal(&self, _a: Value, _b: Value) -> bool {
-        todo!()
-    }
-    /// `a < b` through `__lt` (`lua_lessthan`). Errors "attempt to compare ..." for incomparable
-    /// values.
-    pub fn less_than(&mut self, _a: Value, _b: Value) -> Result<bool, Value> {
-        todo!()
+    pub(crate) fn write_out(&mut self, b: &[u8]) {
+        self.out.extend_from_slice(b);
+        if self.out.len() >= OUT_BUFFER {
+            self.flush();
+        }
     }
 }
 
 impl Default for Vm {
     fn default() -> Vm {
         Vm::new()
+    }
+}
+
+impl Drop for Vm {
+    fn drop(&mut self) {
+        self.flush();
+        // SAFETY: the reservations were made by `reserve` with these sizes; each `Fun` once.
+        unsafe {
+            std::alloc::dealloc(self.stack.cast(), Layout::array::<Value>(STACK_SLOTS).unwrap());
+            std::alloc::dealloc(self.cis.cast(), Layout::array::<Ci>(FRAMES).unwrap());
+            self.funs.iter().for_each(|&f| drop(Box::from_raw(f)));
+        }
     }
 }

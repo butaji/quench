@@ -1,11 +1,13 @@
 //! Argument checks, as lauxlib's `luaL_check*`: a failure is the error value Lua raises for it.
 
-use super::{arg_error, is_number, type_name};
-use crate::lua::num::{self, Num};
-use crate::value::{Value, TAG_FUNC, TAG_TABLE};
-use crate::vm::{Args, Vm};
+use super::arg_error;
+use crate::value::{TAG_FUNC, TAG_TABLE, Value};
+use crate::vm::{Args, N, Vm, type_name};
 
 pub type LibResult<T> = Result<T, Value>;
+
+/// 2^63: floats at or past it (or below its negation) have no 64-bit integer value.
+const INT_LIMIT: f64 = 9_223_372_036_854_775_808.0;
 
 /// "f: bad argument #i (expected, got T)" for argument `i`, "no value" past the arguments.
 pub fn type_error(vm: &mut Vm, a: Args, i: usize, f: &str, expected: &str) -> Value {
@@ -24,61 +26,35 @@ pub fn check_any(vm: &mut Vm, a: Args, i: usize, f: &str) -> LibResult<Value> {
 
 pub fn check_table(vm: &mut Vm, a: Args, i: usize, f: &str) -> LibResult<Value> {
     let v = vm.arg(a, i);
-    if v.is(TAG_TABLE) {
-        Ok(v)
-    } else {
-        Err(type_error(vm, a, i, f, "table"))
-    }
+    if v.is(TAG_TABLE) { Ok(v) } else { Err(type_error(vm, a, i, f, "table")) }
 }
 
 pub fn check_function(vm: &mut Vm, a: Args, i: usize, f: &str) -> LibResult<Value> {
     let v = vm.arg(a, i);
-    if v.is(TAG_FUNC) {
-        Ok(v)
-    } else {
-        Err(type_error(vm, a, i, f, "function"))
-    }
+    if v.is(TAG_FUNC) { Ok(v) } else { Err(type_error(vm, a, i, f, "function")) }
 }
 
-/// `v` as a number: itself, or the number its string reads as (`lua_tonumberx`).
-pub fn to_number(vm: &mut Vm, v: Value) -> Option<Value> {
-    if is_number(v) {
-        return Some(v);
-    }
-    let n = num::str2num(vm.str_bytes(v)?)?;
-    Some(num_value(vm, n))
-}
-
-/// A parsed numeral as a Lua value.
-pub fn num_value(vm: &mut Vm, n: Num) -> Value {
-    match n {
-        Num::Int(i) => vm.integer(i),
-        Num::Float(f) => Value::float(f),
-    }
-}
-
-/// Argument `i` as an integer, which must be present (`luaL_checkinteger`).
+/// Argument `i` as an integer, which must be present (`luaL_checkinteger`): a number, or a
+/// numeric string, with an exact integer value.
 pub fn check_integer(vm: &mut Vm, a: Args, i: usize, f: &str) -> LibResult<i64> {
     let v = vm.arg(a, i);
-    match to_number(vm, v) {
-        Some(n) => vm.as_integer(n).ok_or_else(|| arg_error(vm, i, f, "number has no integer representation")),
+    match Vm::to_number(v) {
+        Some(N::I(n)) => Ok(n),
+        Some(N::F(x)) if x.fract() == 0.0 && (-INT_LIMIT..INT_LIMIT).contains(&x) => Ok(x as i64),
+        Some(N::F(_)) => Err(arg_error(vm, i, f, "number has no integer representation")),
         None => Err(type_error(vm, a, i, f, "number")),
     }
 }
 
 /// Argument `i` as an integer, or `default` when it is absent or nil (`luaL_optinteger`).
 pub fn opt_integer(vm: &mut Vm, a: Args, i: usize, f: &str, default: i64) -> LibResult<i64> {
-    if vm.arg(a, i).is_nil() {
-        Ok(default)
-    } else {
-        check_integer(vm, a, i, f)
-    }
+    if vm.arg(a, i).is_nil() { Ok(default) } else { check_integer(vm, a, i, f) }
 }
 
 /// Argument `i` as bytes: a string, or a number converted to its text (`luaL_checklstring`).
 pub fn check_bytes(vm: &mut Vm, a: Args, i: usize, f: &str) -> LibResult<Vec<u8>> {
     let v = vm.arg(a, i);
-    if is_number(v) {
+    if Vm::number(v).is_some() {
         return Ok(vm.print_value(v));
     }
     if let Some(s) = vm.str_bytes(v) {
@@ -89,9 +65,5 @@ pub fn check_bytes(vm: &mut Vm, a: Args, i: usize, f: &str) -> LibResult<Vec<u8>
 
 /// Argument `i` as bytes, or `default` when it is absent or nil (`luaL_optlstring`).
 pub fn opt_bytes(vm: &mut Vm, a: Args, i: usize, f: &str, default: &[u8]) -> LibResult<Vec<u8>> {
-    if vm.arg(a, i).is_nil() {
-        Ok(default.to_vec())
-    } else {
-        check_bytes(vm, a, i, f)
-    }
+    if vm.arg(a, i).is_nil() { Ok(default.to_vec()) } else { check_bytes(vm, a, i, f) }
 }

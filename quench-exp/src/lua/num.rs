@@ -19,51 +19,13 @@ const LDEXP_STEP: i32 = 1000;
 const F64_EXPONENT_BIAS: i32 = 1023;
 const F64_MANTISSA_BITS: u32 = 52;
 
-/// Lua's `lisspace` bytes.
-const LUA_SPACE: &[u8] = b" \x0c\n\r\t\x0b";
-
-/// `s` without the surrounding spaces Lua's `lisspace` accepts.
-pub fn trim(s: &[u8]) -> &[u8] {
-    let start = s.iter().position(|c| !LUA_SPACE.contains(c)).unwrap_or(s.len());
-    let end = s.iter().rposition(|c| !LUA_SPACE.contains(c)).map_or(start, |e| e + 1);
-    &s[start..end]
-}
-
-/// A leading `-` (true) or `+` (false), and the text after it.
-pub fn split_sign(s: &[u8]) -> (bool, &[u8]) {
-    match s {
-        [b'-', rest @ ..] => (true, rest),
-        [b'+', rest @ ..] => (false, rest),
-        _ => (false, s),
-    }
-}
-
-/// `lua_stringtonumber`: surrounding spaces and a sign are allowed and the whole text must be a
-/// numeral. `inf` and `nan` are not numerals (`l_str2d` rejects any `n`).
-pub fn str2num(s: &[u8]) -> Option<Num> {
-    let (neg, body) = split_sign(trim(s));
-    if body.iter().any(|&c| c == b'n' || c == b'N') {
-        return None;
-    }
-    // A decimal integer takes the sign before the range check, so the most negative one fits.
-    if let Some(m) = decimal_magnitude(body) {
-        if m <= i64::MAX as u64 + u64::from(neg) {
-            return Some(Num::Int(if neg { (m as i64).wrapping_neg() } else { m as i64 }));
-        }
-    }
-    Some(match convert(body)? {
-        Num::Int(i) => Num::Int(if neg { i.wrapping_neg() } else { i }),
-        Num::Float(f) => Num::Float(if neg { -f } else { f }),
-    })
-}
-
 pub fn convert(s: &[u8]) -> Option<Num> {
     match hex_body(s) {
         Some(h) => match hex_int(h) {
             Some(i) => Some(Num::Int(i)),
             None => hex_float(h).map(Num::Float),
         },
-        None => match decimal_magnitude(s).and_then(|m| i64::try_from(m).ok()) {
+        None => match decimal_int(s) {
             Some(i) => Some(Num::Int(i)),
             None => std::str::from_utf8(s).ok()?.parse().ok().map(Num::Float),
         },
@@ -92,45 +54,14 @@ fn hex_int(h: &[u8]) -> Option<i64> {
         .map(|a| a as i64)
 }
 
-/// The value of a non-empty string of decimal digits, if it fits in a `u64`.
-fn decimal_magnitude(s: &[u8]) -> Option<u64> {
+fn decimal_int(s: &[u8]) -> Option<i64> {
     if s.is_empty() {
         return None;
     }
-    s.iter().try_fold(0u64, |a, &c| {
-        a.checked_mul(DECIMAL_RADIX)?
-            .checked_add(digit(c, DECIMAL_RADIX)?)
+    s.iter().try_fold(0i64, |a, &c| {
+        a.checked_mul(DECIMAL_RADIX as i64)?
+            .checked_add(digit(c, DECIMAL_RADIX)? as i64)
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn int(s: &str) -> Option<i64> {
-        match str2num(s.as_bytes())? {
-            Num::Int(i) => Some(i),
-            Num::Float(_) => None,
-        }
-    }
-
-    #[test]
-    fn signed_and_spaced_numerals() {
-        assert_eq!(int("  -7  "), Some(-7));
-        assert_eq!(int("+12"), Some(12));
-        assert_eq!(int("-0x10"), Some(-16));
-        assert_eq!(int("-9223372036854775808"), Some(i64::MIN));
-        assert_eq!(int("9223372036854775808"), None);
-        assert_eq!(int("1 2"), None);
-        assert!(str2num(b"").is_none() && str2num(b"-").is_none());
-    }
-
-    #[test]
-    fn floats_inf_and_nan() {
-        assert!(matches!(str2num(b" 1e1 "), Some(Num::Float(f)) if f == 10.0));
-        assert!(str2num(b"inf").is_none() && str2num(b"-nan").is_none());
-        assert!(str2num(b"1e").is_none());
-    }
 }
 
 /// `lua_strx2number` on the text after `0x`: hex digits with an optional point, then an optional

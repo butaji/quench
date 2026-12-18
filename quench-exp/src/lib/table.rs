@@ -3,9 +3,9 @@
 
 use super::args::{check_integer, check_table, opt_bytes, opt_integer, LibResult};
 use super::sort;
-use super::{arg_error, geti, is_number, lib_error, seti, set_field_fn, type_name};
+use super::{arg_error, geti, len_of, lib_error, seti, set_field_fn};
 use crate::value::Value;
-use crate::vm::{Args, NativeFn, Vm};
+use crate::vm::{Args, NativeFn, Vm, type_name};
 
 const FUNCTIONS: &[(&str, NativeFn)] = &[
     ("insert", insert),
@@ -29,7 +29,7 @@ pub fn open(vm: &mut Vm) {
 /// `insert(t, v)` appends; `insert(t, pos, v)` shifts up from `pos`.
 fn insert(vm: &mut Vm, a: Args) -> LibResult<usize> {
     let t = check_table(vm, a, 0, "insert")?;
-    let end = vm.len(t)? + 1;
+    let end = len_of(vm, t)? + 1;
     match a.n {
         2 => {
             let v = vm.arg(a, 1);
@@ -56,7 +56,7 @@ fn insert(vm: &mut Vm, a: Args) -> LibResult<usize> {
 /// defaults to the length.
 fn remove(vm: &mut Vm, a: Args) -> LibResult<usize> {
     let t = check_table(vm, a, 0, "remove")?;
-    let size = vm.len(t)?;
+    let size = len_of(vm, t)?;
     let mut pos = opt_integer(vm, a, 1, "remove", size)?;
     if pos != size && (pos as u64).wrapping_sub(1) > size as u64 {
         return Err(arg_error(vm, 1, "remove", "position out of bounds"));
@@ -76,7 +76,7 @@ fn concat(vm: &mut Vm, a: Args) -> LibResult<usize> {
     let t = check_table(vm, a, 0, "concat")?;
     let sep = opt_bytes(vm, a, 1, "concat", b"")?;
     let first = opt_integer(vm, a, 2, "concat", 1)?;
-    let last = if vm.arg(a, 3).is_nil() { vm.len(t)? } else { check_integer(vm, a, 3, "concat")? };
+    let last = if vm.arg(a, 3).is_nil() { len_of(vm, t)? } else { check_integer(vm, a, 3, "concat")? };
     let mut buf = Vec::new();
     for i in first..=last {
         let v = geti(vm, t, i)?;
@@ -95,7 +95,7 @@ fn push_element(vm: &mut Vm, buf: &mut Vec<u8>, v: Value, i: i64) -> LibResult<(
         buf.extend_from_slice(s);
         return Ok(());
     }
-    if is_number(v) {
+    if Vm::number(v).is_some() {
         buf.extend(vm.print_value(v));
         return Ok(());
     }
@@ -107,7 +107,7 @@ fn push_element(vm: &mut Vm, buf: &mut Vec<u8>, v: Value, i: i64) -> LibResult<(
 fn unpack(vm: &mut Vm, a: Args) -> LibResult<usize> {
     let t = vm.arg(a, 0);
     let first = opt_integer(vm, a, 1, "unpack", 1)?;
-    let last = if vm.arg(a, 2).is_nil() { vm.len(t)? } else { check_integer(vm, a, 2, "unpack")? };
+    let last = if vm.arg(a, 2).is_nil() { len_of(vm, t)? } else { check_integer(vm, a, 2, "unpack")? };
     if first > last {
         return Ok(0);
     }

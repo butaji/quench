@@ -4,7 +4,7 @@
 //! middle element throughout.
 
 use super::args::{check_function, check_table, LibResult};
-use super::{arg_error, geti, lib_error, seti};
+use super::{arg_error, geti, len_of, lib_error, seti};
 use crate::value::Value;
 use crate::vm::{Args, Vm};
 
@@ -13,7 +13,7 @@ const ARRAY_LIMIT: i64 = i32::MAX as i64;
 
 pub fn sort(vm: &mut Vm, a: Args) -> LibResult<usize> {
     let t = check_table(vm, a, 0, "sort")?;
-    let n = vm.len(t)?;
+    let n = len_of(vm, t)?;
     if n > 1 {
         if n >= ARRAY_LIMIT {
             return Err(arg_error(vm, 0, "sort", "array too big"));

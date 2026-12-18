@@ -2,7 +2,7 @@
 
 mod expr;
 mod lex;
-pub mod num;
+mod num;
 mod parse;
 mod string;
 #[cfg(test)]
