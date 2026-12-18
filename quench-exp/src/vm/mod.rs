@@ -3,7 +3,7 @@
 
 use crate::proto::Proto;
 use crate::tree::Tree;
-use crate::value::Value;
+use crate::value::{Value, TAG_BIGINT};
 
 /// A native call's arguments: `n` values on the VM stack from `base`. A native writes its results
 /// over them from `base` (`Vm::ret`) and returns how many it wrote.
@@ -55,6 +55,24 @@ impl Vm {
     }
     pub fn register_native(&mut self, _name: &str, _f: NativeFn) {
         todo!()
+    }
+    /// A function value that calls the builtin `f`.
+    pub fn native(&mut self, _f: NativeFn) -> Value {
+        todo!()
+    }
+    /// The Lua integer `i`: unboxed when it fits in 48 bits (`Value::int`), else heap-boxed.
+    pub fn int(&mut self, i: i64) -> Value {
+        if Value::int_fits(i) { Value::int(i) } else { todo!("heap-boxed integers") }
+    }
+    /// The integer `v` holds, unboxed or heap-boxed; None when `v` is not an integer.
+    pub fn int_of(&self, v: Value) -> Option<i64> {
+        if v.is_int() {
+            Some(v.as_int())
+        } else if v.is(TAG_BIGINT) {
+            todo!("heap-boxed integers")
+        } else {
+            None
+        }
     }
     /// `tostring(v)`.
     pub fn print_value(&mut self, _v: Value) -> Vec<u8> {
