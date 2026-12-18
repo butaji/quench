@@ -37,13 +37,13 @@ pub(super) const ERROR_CONSTRUCTORS: &[(&str, Native)] = &[
 ];
 
 /// The `length` of `Error.captureStackTrace`: the target object and its constructor filter.
-const CAPTURE_STACK_TRACE_LENGTH: f64 = 2.0;
+const CAPTURE_STACK_TRACE_LENGTH: u8 = 2;
 
-pub(super) const fn error_native_length(native: Native) -> Option<f64> {
+pub(super) const fn error_native_length(native: Native) -> Option<u8> {
     Some(match native {
-        Native::ErrorIsError => 1.0,
+        Native::ErrorIsError => 1,
         Native::ErrorCaptureStackTrace => CAPTURE_STACK_TRACE_LENGTH,
-        Native::ErrorStackSetter => 1.0,
+        Native::ErrorStackSetter => 1,
         Native::ErrorToString
         | Native::CallSiteConstructor
         | Native::ErrorStackGetter
@@ -59,7 +59,7 @@ pub(super) const fn error_native_length(native: Native) -> Option<f64> {
         | Native::CallSiteGetEvalOrigin
         | Native::CallSiteIsConstructor
         | Native::CallSiteIsNative
-        | Native::CallSiteToString => 0.0,
+        | Native::CallSiteToString => 0,
         _ => return None,
     })
 }
