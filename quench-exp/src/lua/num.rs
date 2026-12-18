@@ -2,6 +2,7 @@
 //! integers wrap modulo 2^64, decimal ones that overflow fall through to float), else a float
 //! (decimal through Rust's correctly rounded parse, as `strtod`; hex as `lua_strx2number`).
 
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Num {
     Int(i64),
     Float(f64),
