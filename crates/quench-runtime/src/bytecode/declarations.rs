@@ -5,10 +5,19 @@ use std::convert::Infallible;
 
 use super::*;
 
+/// Evidence that justifies expanding a potentially looping activation.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LoopDemand {
+    /// Native entry points and indirect branches need their targets up front.
+    AtEntry,
+    /// The general interpreter can measure work at each taken back edge.
+    TakenEdges,
+}
+
 /// Entries after which a function's packed code is expanded into fixed-width instructions.
 /// Decoding costs 1.5x the packed code's memory, so cold bootstrap and one-shot code keeps
 /// decoding on the fly while repeatedly entered functions skip the per-dispatch unpacking.
-/// An interpreted loop expands on its first entry, which can dispatch without bound.
+/// With taken-edge accounting the lane can promote a hot loop directly from packed code.
 pub(super) const HOT_DECODE_ENTRIES: u32 = 64;
 
 #[derive(Debug, Default)]
@@ -56,14 +65,16 @@ impl Function {
     /// Count an interpreted activation. Cold code and native-only programs
     /// need no decode scan during installation or snapshot restoration.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
-    pub(crate) fn interpreter_entry(&self) -> Option<&[WideInstruction]> {
+    pub(crate) fn interpreter_entry(&self, demand: LoopDemand) -> Option<&[WideInstruction]> {
         let cache = &self.decoded;
         if let Some(decoded) = cache.code.peek() {
             return Some(decoded);
         }
         let entries = cache.entries.get() + 1;
         cache.entries.set(entries);
-        if entries >= HOT_DECODE_ENTRIES || (entries == 1 && self.dispatch_loops()) {
+        if entries >= HOT_DECODE_ENTRIES
+            || (entries == 1 && demand == LoopDemand::AtEntry && self.dispatch_loops())
+        {
             return Some(self.expand());
         }
         None

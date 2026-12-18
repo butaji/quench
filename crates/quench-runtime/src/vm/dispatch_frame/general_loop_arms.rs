@@ -41,11 +41,15 @@ impl Vm {
     ) -> Option<Result<StepResult, JsError>> {
         s.pc += 1;
         let arm = crate::staged::frame_arm::arm(ins.op());
-        if self.fast_arm(s, arm, ins, instruction_pc) {
-            return None;
+        let step = (!self.fast_arm(s, arm, ins))
+            .then(|| self.general_step(s, arm, ins, instruction_pc));
+        // The next PC is authoritative for both inline arms and staged rows
+        // (including counted loops). Calls, errors and returns transfer control
+        // outside this activation and cannot supply a loop edge.
+        if s.pc <= instruction_pc && matches!(step, None | Some(Ok(StepResult::Continue))) {
+            self.note_back_edge(&mut s.cursor, s.pc, instruction_pc + 1 - s.pc);
         }
-        let step = self.general_step(s, arm, ins, instruction_pc);
-        Some(step)
+        step
     }
 
     /// The step of an instruction no fast arm completed. Returns and inline calls produce their
@@ -86,7 +90,6 @@ impl Vm {
         s: &mut GeneralLoop<'_>,
         arm: FrameArm,
         ins: WideInstruction,
-        instruction_pc: usize,
     ) -> bool {
         match arm {
             FrameArm::LoadLocalPlain
@@ -95,7 +98,7 @@ impl Vm {
             | FrameArm::ConstLoad
             | FrameArm::LoadCapture => self.fast_slot_move(s.frame, arm, ins),
             FrameArm::JumpIf | FrameArm::CompareJump | FrameArm::Jump => {
-                self.fast_branch(s, arm, ins, instruction_pc)
+                self.fast_branch(s, arm, ins)
             }
             FrameArm::FieldStore | FrameArm::GetField | FrameArm::GetIndex | FrameArm::SetIndex => {
                 self.fast_property_access(s.residual(), s.frame, arm, ins)
@@ -155,7 +158,6 @@ impl Vm {
         s: &mut GeneralLoop<'_>,
         arm: FrameArm,
         ins: WideInstruction,
-        instruction_pc: usize,
     ) -> bool {
         match arm {
             FrameArm::JumpIf => {
@@ -167,14 +169,14 @@ impl Vm {
                 ));
                 let truthy = self.truthy_under(value, rule);
                 if truthy == crate::staged::frame_arm::jump_taken(ins) {
-                    self.take_jump(s, ins, instruction_pc);
+                    s.pc = ins.jump_target() as usize;
                 }
                 true
             }
-            FrameArm::CompareJump => self.fast_compare_jump(s, ins, instruction_pc),
+            FrameArm::CompareJump => self.fast_compare_jump(s, ins),
             // A back edge collects only once the allocation threshold is reached.
             FrameArm::Jump if !self.heap.should_collect() => {
-                self.take_jump(s, ins, instruction_pc);
+                s.pc = ins.jump_target() as usize;
                 true
             }
             _ => false,
@@ -188,7 +190,6 @@ impl Vm {
         &mut self,
         s: &mut GeneralLoop<'_>,
         ins: WideInstruction,
-        instruction_pc: usize,
     ) -> bool {
         let operator = ins.binary_operator_field();
         let Some((left, right)) = self.inert_operands(s.frame, ins) else {
@@ -202,18 +203,9 @@ impl Vm {
             return false;
         };
         if !truthy {
-            self.take_jump(s, ins, instruction_pc);
+            s.pc = ins.jump_target() as usize;
         }
         true
-    }
-
-    /// Jumps to `ins`'s target, noting a back edge.
-    #[inline]
-    fn take_jump(&self, s: &mut GeneralLoop<'_>, ins: WideInstruction, instruction_pc: usize) {
-        s.pc = ins.jump_target() as usize;
-        if s.pc <= instruction_pc {
-            self.note_back_edge(&mut s.cursor, s.pc, instruction_pc + 1 - s.pc);
-        }
     }
 
     /// Cached field reads and writes and present dense array elements.

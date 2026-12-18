@@ -141,36 +141,31 @@ impl ProgramStore {
         )
     }
 
-    /// The lane view a general-loop entry of `function` runs with. A function that may loop
-    /// gets it at its first entry; any other once its deferred runs are complete
-    /// (`WARMUP_RUNS`), so code that runs a few times without looping (a module
-    /// body) runs on the general path instead of first deriving a view of every instruction,
-    /// which costs more than those runs. A function still unlowered derives from its unlowered
+    /// Reuse a published view. Allocate the table only when an entry
+    /// actually demands a view or its runs are due. A cold script loop
+    /// can also promote in place at a taken back edge. A function still unlowered derives from its unlowered
     /// record once a live frame of it blocked its lowering (`ResidualProgram::tier0_blocked`), as
     /// a lane call does: a recursion entered from the general loop otherwise never reaches the lane.
     pub fn entry_lane_view<'s>(
         &'s self,
         id: ProgramId,
         function: u32,
-        may_loop: impl FnOnce(&crate::bytecode::Function) -> bool,
+        eager: impl FnOnce(&crate::bytecode::Function) -> bool,
         derive: impl FnOnce(LaneViewInput<'_, 's>) -> crate::vm::engine_types::LaneView,
     ) -> Option<*const crate::vm::engine_types::LaneView> {
         let entry = self.entry_in_lane(id)?;
-        let view = entry
-            .views_in_lane
-            .of(&entry.residual)
-            .get(function as usize)?;
-        if let Some(view) = view.get() {
-            return Some(view.as_ptr());
+        if let Some(view) = entry.views_in_lane.derived(function) {
+            return Some(std::ptr::from_ref(view));
         }
         let code = entry.residual.function_get(function as usize)?;
         let runs = entry.unit_runs.get(function as usize)?.get();
-        if !self.function_lane_due(runs) && !may_loop(code)
+        if !self.function_lane_due(runs) && !eager(code)
             || entry.residual.runs_tier0(function as usize)
                 && !entry.residual.tier0_blocked(function as usize, runs, Depth::Lane, Depth::Lane, self.tiers())
         {
             return None;
         }
+        let view = entry.views_in_lane.of(&entry.residual).get(function as usize)?;
         Some(store_lane_view(entry, function, code, view, derive))
     }
 

@@ -1,6 +1,7 @@
 //! Interpreter frames: frame pushes.
 
 use super::*;
+use crate::bytecode::LoopDemand;
 
 mod frame_bindings;
 mod wasm_frames;
@@ -34,8 +35,13 @@ impl Vm {
         // A script lane can borrow the expansion of this interpreted entry.
         // Wasm decides first whether it will run entirely from lane records.
         let wasm = program.kind == crate::bytecode::ProgramKind::Wasm;
+        let demand = if admitted {
+            self.execution.loop_demand(program.kind)
+        } else {
+            LoopDemand::AtEntry
+        };
         let mut decoded = if interprets && !wasm {
-            function_code.interpreter_entry()
+            function_code.interpreter_entry(demand)
         } else {
             None
         };
@@ -45,7 +51,7 @@ impl Vm {
             std::ptr::null()
         };
         if interprets && wasm && view.is_null() {
-            decoded = function_code.interpreter_entry();
+            decoded = function_code.interpreter_entry(demand);
         }
         GeneralCodeCursor {
             program: program_id,
@@ -249,7 +255,7 @@ impl Vm {
             decoded: if !view.is_null() && p.kind == crate::bytecode::ProgramKind::Wasm {
                 std::ptr::null()
             } else {
-                body.interpreter_entry()
+                body.interpreter_entry(LoopDemand::AtEntry)
                     .map_or(std::ptr::null(), <[WideInstruction]>::as_ptr)
             },
             lane: view,
