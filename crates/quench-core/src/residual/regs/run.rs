@@ -11,6 +11,7 @@
 
 use super::{Code, Ins, Opnd, Reg};
 use super::binary::{bin, op};
+use crate::domain::Domain;
 use crate::heap::Heap;
 use crate::repr::word::{Boxed, Shape};
 use crate::residual::counters;
@@ -257,7 +258,8 @@ fn tail<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, mark: usize
 /// Builds the frame of `callee` on top of the stack when the loop can enter it: the arguments
 /// (read from the frame at `base`), then the captures of a closure, then the rest of the frame.
 /// Returns the function and the frame's base; `None` sends the call down the slow path (a
-/// closure-printed or variadic function, another arity, or a value that is no closure).
+/// closure-printed function, another arity, or a value that is no closure). A variadic callee's
+/// arguments are packed into one list, its only parameter.
 fn enter_frame(prog: &Program, st: &mut State, base: usize, args: &[Opnd], callee: Callee) -> Option<(u32, usize)> {
     let (func, closure) = match callee {
         Callee::Func(f) => (f, None),
@@ -268,13 +270,18 @@ fn enter_frame(prog: &Program, st: &mut State, base: usize, args: &[Opnd], calle
     };
     let g = &prog.funcs[func as usize];
     let code = match &g.regs {
-        Some(code) if !g.variadic && g.params == args.len() => code,
+        Some(code) if g.variadic || g.params == args.len() => code,
         _ => return None,
     };
     let start = st.stack.len();
     for &a in args {
         let v = read(&st.stack, base, a);
         st.stack.push(v);
+    }
+    if g.variadic {
+        let list = st.heap.list(&st.stack[start..]);
+        st.stack.truncate(start);
+        st.stack.push(list);
     }
     if let Some(c) = closure {
         st.stack.extend_from_slice(st.heap.closure(c).captured);
