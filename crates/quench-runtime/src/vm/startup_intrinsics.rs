@@ -47,10 +47,6 @@ struct SealedHolder {
     holder: Value,
     shape: ShapeId,
     values: Box<[Value]>,
-    /// The sealed shape's symbol keys and accessor functions (`Vm::shape_roots`): fixed once
-    /// sealed, so derived then rather than walked at every collection, and per holder, so
-    /// resealing one holder derives only its own.
-    roots: Box<[Value]>,
 }
 
 /// A property holding its original during the outermost `enter_startup_intrinsics`, with the
@@ -64,7 +60,7 @@ struct SwappedProperty {
 
 #[derive(Default)]
 pub(super) struct StartupIntrinsics {
-    /// The sealed holders; they, their values and their shapes' roots are roots read from here.
+    /// The sealed holders; they and their values are roots read from here.
     holders: Vec<SealedHolder>,
     /// Open `enter_startup_intrinsics` calls; only the outermost one swaps.
     depth: usize,
@@ -120,13 +116,20 @@ impl Vm {
             .is_some_and(|holder| self.shape_slot(holder.shape, atom).is_some())
     }
 
-    /// Values the snapshot keeps alive: holders, their sealed values, the symbol keys and
-    /// accessor functions of their sealed shapes, and the script's state of a swap.
-    /// Whether a minor collection may leave out `startup_intrinsic_roots` (`roots_old`).
+    /// Whether a minor collection may leave out `startup_intrinsic_roots` (`roots_old`). A holder
+    /// that has left its sealed shape roots that shape's symbols and accessors, which are new
+    /// roots, so this is false while any holder has.
     pub(super) fn startup_roots_old(&self) -> bool {
         self.startup_intrinsics.roots_old
+            && !self
+                .startup_intrinsics
+                .holders
+                .iter()
+                .any(|sealed| self.holder_left_sealed_shape(sealed))
     }
 
+    /// Values the snapshot keeps alive: holders, their sealed values, the symbol keys and
+    /// accessor functions of the sealed shapes a holder has left, and the script's state of a swap.
     pub(super) fn startup_intrinsic_roots(&self) -> impl Iterator<Item = Value> + '_ {
         let intrinsics = &self.startup_intrinsics;
         intrinsics
@@ -135,7 +138,7 @@ impl Vm {
             .flat_map(|sealed| {
                 std::iter::once(sealed.holder)
                     .chain(sealed.values.iter().copied())
-                    .chain(sealed.roots.iter().copied())
+                    .chain(self.left_shape_roots(sealed))
             })
             .chain(
                 intrinsics
@@ -145,10 +148,20 @@ impl Vm {
             )
     }
 
-    fn shape_roots(&self, shape: ShapeId) -> Box<[Value]> {
+    /// The symbol keys and accessor functions of `sealed`'s shape, derived only for a holder that
+    /// has left it. A holder still in its sealed shape reaches them through its own shape.
+    fn left_shape_roots(&self, sealed: &SealedHolder) -> Vec<Value> {
         let mut roots = Vec::new();
-        super::gc::append_shape_roots(&self.shapes, &self.shape.accessors, shape, &mut roots);
-        roots.into_boxed_slice()
+        if self.holder_left_sealed_shape(sealed) {
+            super::gc::append_shape_roots(&self.shapes, &self.shape.accessors, sealed.shape, &mut roots);
+        }
+        roots
+    }
+
+    /// Whether `sealed`'s holder is no longer in its sealed shape (or is gone).
+    fn holder_left_sealed_shape(&self, sealed: &SealedHolder) -> bool {
+        self.object_data(sealed.holder)
+            .is_none_or(|object| object.shape() != sealed.shape)
     }
 
     /// Records the intrinsics: every own shape property of the global object, of each object a
@@ -263,7 +276,6 @@ impl Vm {
             holder,
             shape,
             values: self.intrinsic_values(object, count).into_boxed_slice(),
-            roots: self.shape_roots(shape),
         })
     }
 
@@ -373,30 +385,15 @@ impl Vm {
         outcome
     }
 
-    /// Replaces each holder the host changed meanwhile with its sealed state. A holder still in
-    /// its sealed shape keeps that shape's roots, which a shape never changes.
+    /// Replaces each holder the host changed meanwhile with its sealed state.
     fn seal_changed_holders(&mut self) {
         for index in 0..self.startup_intrinsics.holders.len() {
             if self.holder_marked_intact(index) || self.holder_unchanged(index) {
                 continue;
             }
-            let previous = &self.startup_intrinsics.holders[index];
-            let holder = previous.holder;
-            let Some(object) = self.object_data(holder) else {
+            let holder = self.startup_intrinsics.holders[index].holder;
+            let Some(sealed) = self.sealed_holder(holder) else {
                 continue;
-            };
-            let shape = object.shape();
-            let count = self.shapes[shape.index()].storage_len();
-            let roots = if shape == previous.shape {
-                previous.roots.clone()
-            } else {
-                self.shape_roots(shape)
-            };
-            let sealed = SealedHolder {
-                holder,
-                shape,
-                values: self.intrinsic_values(object, count).into_boxed_slice(),
-                roots,
             };
             self.startup_intrinsics.holders[index] = sealed;
             self.startup_intrinsics.roots_old = false;
