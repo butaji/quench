@@ -268,6 +268,16 @@ impl ArrayStorageProofs {
         self.bounds = [Bound::EMPTY; ARRAY_PROOF_SLOTS];
         self.forgotten = [Bound::EMPTY; ARRAY_PROOF_SLOTS];
     }
+
+    /// Retires only declined slots (`Bound::DECLINED`), keeping all wide array proofs alive.
+    #[inline]
+    pub fn retire_declined(&mut self) {
+        for bound in &mut self.bounds {
+            if *bound == Bound::DECLINED {
+                *bound = Bound::EMPTY;
+            }
+        }
+    }
 }
 
 impl Heap {
@@ -456,6 +466,16 @@ pub fn retire_array_storage_proofs() {
     let proofs = ARMED_PROOFS.get();
     if !proofs.is_null() {
         retire_armed(proofs);
+    }
+}
+
+/// Retires only declined (`Bound::DECLINED`) slots in `ARMED_PROOFS`, preserving wide array proofs.
+#[inline]
+pub(crate) fn retire_declined_array_proofs() {
+    let proofs = ARMED_PROOFS.get();
+    if !proofs.is_null() {
+        // SAFETY: armed proofs belong to the running lane and no reference to them is held across this call.
+        unsafe { (*proofs).retire_declined() };
     }
 }
 

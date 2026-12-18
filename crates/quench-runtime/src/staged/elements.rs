@@ -63,6 +63,8 @@ pub fn tagged_entry<S: super::ArenaStage>(
     Some(TaggedEntry { base, length, values: run.values })
 }
 
+#[cfg(not(stencil_build))]
+pub use view::{guard_zero_origin, specialize_wide_view};
 pub use view::{DenseEncoding, DenseView, prove_view};
 #[cfg(any(not(stencil_build), stencil_family = "element"))]
 pub use view::live_view;

@@ -5,15 +5,18 @@ use super::input::{
     FieldReadEntry, FieldReadSnap, FieldStoreSnap, LoopSnapshot, ProtoConst, lookup_sorted,
 };
 use super::plan::{ArrayHoist, LoopPlan, RegRep};
-use quench_edge::ShapeId;
+use quench_edge::{Kind, ShapeId};
 use quench_emit::codegen::ir;
 use quench_runtime::bytecode::Register;
-use quench_runtime::staged::Form;
-use quench_runtime::staged::elements::{DenseView, prove_view};
+use quench_runtime::staged::elements::{
+    DenseView, guard_zero_origin, prove_view, specialize_wide_view,
+};
 use quench_runtime::staged::ic::{self, IcOp};
 use quench_runtime::staged::property::{
     FieldPlan, PrototypeProof, StoreArm, StoreJoin, StorePlan, receiver,
 };
+use quench_runtime::staged::value::is_kind;
+use quench_runtime::staged::{Form, Stage};
 use quench_runtime::typed_ir::Rep;
 
 pub struct HoistedState {
@@ -22,6 +25,7 @@ pub struct HoistedState {
     pub hoisted_views: Vec<(Register, DenseView<ir::Value>, bool)>,
     pub field_ops: Vec<(u16, FieldPlanHolder)>,
     pub store_arms: Vec<(u16, StoreArm)>,
+    pub store_watch_clean: bool,
 }
 
 pub enum FieldPlanHolder {
@@ -139,12 +143,21 @@ pub fn hoist_preheader(
     }
     let hoisted_views = hoist_array_views(stage, snapshot, plan, vars, entry_miss);
     let (field_ops, store_arms) = build_plans(snapshot);
+    let store_watch_clean = if plan.has_stores
+        && let Some(payload) = stage.payload
+    {
+        let clear = stage.counts_clear(payload);
+        stage.guard(clear, entry_miss).is_some()
+    } else {
+        false
+    };
     HoistedState {
         proven_shapes,
         hoisted_records,
         hoisted_views,
         field_ops,
         store_arms,
+        store_watch_clean,
     }
 }
 
@@ -161,15 +174,37 @@ fn hoist_array_views(
     {
         return hoisted_views;
     }
-    for &ArrayHoist { register, writable } in &plan.invariant_arrays {
-        if matches!(plan.rep(register), RegRep::Tagged) {
-            let base = stage.builder.use_var(vars[register.index()]);
-            if let Some(view) = prove_view(stage, base, writable, entry_miss) {
-                hoisted_views.push((register, view, writable));
-            }
+    for hoist in &plan.invariant_arrays {
+        if let Some(view) = hoist_one_array_view(stage, plan, vars, hoist, entry_miss) {
+            hoisted_views.push((hoist.register, view, hoist.writable));
         }
     }
     hoisted_views
+}
+
+fn hoist_one_array_view(
+    stage: &mut Emit<'_, '_>,
+    plan: &LoopPlan,
+    vars: &[quench_emit::Variable],
+    hoist: &ArrayHoist,
+    entry_miss: ir::Block,
+) -> Option<DenseView<ir::Value>> {
+    if !matches!(plan.rep(hoist.register), RegRep::Tagged) {
+        return None;
+    }
+    let base = stage.builder.use_var(vars[hoist.register.index()]);
+    if hoist.needs_array_kind {
+        let is_array = is_kind(stage, base, Kind::DirectArray);
+        stage.guard(is_array, entry_miss)?;
+    }
+    let view = prove_view(stage, base, hoist.writable, entry_miss)?;
+    if hoist.wide_expected {
+        return specialize_wide_view(stage, view, (hoist.writable, !plan.exact_mode), entry_miss);
+    }
+    if hoist.needs_array_kind && !plan.exact_mode {
+        guard_zero_origin(stage, view, entry_miss)?;
+    }
+    Some(view)
 }
 
 pub fn store_plan(arm: Option<&StoreArm>) -> Option<StorePlan<'_>> {

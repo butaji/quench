@@ -191,13 +191,16 @@ impl Machine for ConcreteWasm {
             Conversion::ExtendI32Signed => i64::from(value as i32) as u64,
             Conversion::PromoteF32 => f64::from(f32::from_bits(value as u32)).to_bits(),
             Conversion::DemoteF64 => u64::from((f64::from_bits(value) as f32).to_bits()),
-            _ => convert_slow(operator, value),
+            _ => match int_to_float_convert(operator, value) {
+                Some(bits) => bits,
+                None => convert_slow(operator, value),
+            },
         }
     }
 }
 
-/// Conversions beyond trivial register reinterpret/extend/wrap/promote/demote:
-/// saturating float-to-integer truncations and integer-to-float conversions.
+/// Conversions beyond trivial register reinterpret/extend/wrap/promote/demote
+/// and fast integer-to-float conversions: saturating float-to-integer truncations.
 #[cfg_attr(not(stencil_build), cold, inline(never))]
 #[cfg_attr(stencil_build, inline(always))]
 fn convert_slow(operator: ScalarConversionOperator, value: u64) -> u64 {
@@ -209,7 +212,8 @@ fn convert_slow(operator: ScalarConversionOperator, value: u64) -> u64 {
             truncation.signed,
         );
     }
-    int_to_float(operator, value, value as u32)
+    int_to_float_convert(operator, value)
+        .expect("only float-to-integer and int-to-float conversions reach convert_slow")
 }
 
 crate::projection!(ConcreteWasm => Concrete);
@@ -283,45 +287,40 @@ impl MachineStage for ConcreteWasm {
 
 }
 
-/// An integer converted to a float: its bits, from the 32-bit payload `low` or the word `value`.
+/// An integer converted to a float: its bits, `None` for any other conversion.
 #[cfg_attr(stencil_build, inline(always))]
-fn int_to_float(operator: ScalarConversionOperator, value: u64, low: u32) -> u64 {
-    use ScalarConversionOperator as Conversion;
-    match operator {
-        Conversion::ConvertI32SignedF32 |
-        Conversion::ConvertI32UnsignedF32 |
-        Conversion::ConvertI64SignedF32 |
-        Conversion::ConvertI64UnsignedF32 => int_to_f32_bits(operator, value, low),
-        Conversion::ConvertI32SignedF64 |
-        Conversion::ConvertI32UnsignedF64 |
-        Conversion::ConvertI64SignedF64 |
-        Conversion::ConvertI64UnsignedF64 => int_to_f64_bits(operator, value, low),
-        _ => unreachable!("only integer-to-float conversions reach here"),
-    }
+#[cfg_attr(not(stencil_build), inline)]
+fn int_to_float_convert(operator: ScalarConversionOperator, value: u64) -> Option<u64> {
+    let low = value as u32;
+    int_to_f64_bits(operator, value, low).or_else(|| int_to_f32_bits(operator, value, low))
 }
 
-/// An integer converted to `f32`: its bit pattern, widened to a word.
+/// An integer converted to `f32`: its bit pattern widened to a word, `None` otherwise.
 #[cfg_attr(stencil_build, inline(always))]
-fn int_to_f32_bits(operator: ScalarConversionOperator, value: u64, low: u32) -> u64 {
+#[cfg_attr(not(stencil_build), inline)]
+fn int_to_f32_bits(operator: ScalarConversionOperator, value: u64, low: u32) -> Option<u64> {
     use ScalarConversionOperator as Conversion;
-    match operator {
+    Some(match operator {
         Conversion::ConvertI32SignedF32 => u64::from((low as i32 as f32).to_bits()),
         Conversion::ConvertI32UnsignedF32 => u64::from((low as f32).to_bits()),
         Conversion::ConvertI64SignedF32 => u64::from((value as i64 as f32).to_bits()),
-        _ => u64::from(unsigned_to_f32(value).to_bits()),
-    }
+        Conversion::ConvertI64UnsignedF32 => u64::from(unsigned_to_f32(value).to_bits()),
+        _ => return None,
+    })
 }
 
-/// An integer converted to `f64`: its bit pattern.
+/// An integer converted to `f64`: its bit pattern, `None` otherwise.
 #[cfg_attr(stencil_build, inline(always))]
-fn int_to_f64_bits(operator: ScalarConversionOperator, value: u64, low: u32) -> u64 {
+#[cfg_attr(not(stencil_build), inline)]
+fn int_to_f64_bits(operator: ScalarConversionOperator, value: u64, low: u32) -> Option<u64> {
     use ScalarConversionOperator as Conversion;
-    match operator {
+    Some(match operator {
         Conversion::ConvertI32SignedF64 => f64::from(low as i32).to_bits(),
         Conversion::ConvertI32UnsignedF64 => f64::from(low).to_bits(),
         Conversion::ConvertI64SignedF64 => (value as i64 as f64).to_bits(),
-        _ => unsigned_to_f64(value).to_bits(),
-    }
+        Conversion::ConvertI64UnsignedF64 => unsigned_to_f64(value).to_bits(),
+        _ => return None,
+    })
 }
 
 /// Methods that are `ConcreteWasm`'s: one definition, delegated.

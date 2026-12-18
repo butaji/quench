@@ -166,13 +166,14 @@ fn weigh_warmup(priors: &Priors, span: u64, seen: Warmup) -> Admission {
     Admission::Wait(seen.taken.saturating_mul(2))
 }
 
-/// A lean stencil builds a lane activation on every run (`run_fresh`). Bare regions
-/// use the registers directly and general regions park their dispatch for reuse.
+/// A lean stencil builds a lane activation on every run (`run_fresh`), and a general region runs
+/// entry checks, parked dispatch rewarming, capture binding, and lane bookkeeping (exceeding
+/// `BodyEntry`). Only bare regions enter the registers directly (`RegionEntry`).
 pub fn crossing_cost(crossing: quench_runtime::vm::engine_types::Crossing) -> CostKind {
     use quench_runtime::vm::engine_types::Crossing;
     match crossing {
-        Crossing::Lean => CostKind::BodyEntry,
-        Crossing::Bare | Crossing::General => CostKind::RegionEntry,
+        Crossing::Lean | Crossing::General => CostKind::BodyEntry,
+        Crossing::Bare => CostKind::RegionEntry,
     }
 }
 

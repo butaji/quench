@@ -56,6 +56,7 @@ pub(super) fn compiled_row(
         property_values: None,
         gate: None,
         payload: None,
+        counts_clear_proven: false,
     };
     let [left, right] = [(left, kinds[0]), (right, kinds[1])].map(|(word, kind)| match kind {
         Domain::Int32 => (stage.narrow(word), kind),

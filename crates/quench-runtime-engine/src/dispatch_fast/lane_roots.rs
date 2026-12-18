@@ -217,6 +217,7 @@ impl Vm {
             proofs: quench_runtime::tier_surface::ArrayStorageProofs::new(),
             region_payload: 0,
             region_calls: 0,
+            collects_feedback: self.execution.compiles(),
             vm: self,
             code: start.code,
             program: start.program,

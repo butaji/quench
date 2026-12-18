@@ -118,6 +118,32 @@ fn for_of_test(form: u8) -> Option<ForOfTest> {
     }
 }
 
+/// Fast path for array values `for..of` / destructuring steps whose `done`/`value` reads match
+/// the realm atoms: skips `step_iteration_of` and `step_in_place` when `array_values_next` yields directly.
+#[inline]
+fn try_array_values_step(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    view: Carried,
+    reads: StepReads,
+    (done_atom, value_atom): (u32, u32),
+    past: usize,
+) -> Option<Resumed> {
+    let vm = unsafe { vm(cx) };
+    let atoms = &vm.atom.runtime;
+    if done_atom != atoms.done.raw() || value_atom != atoms.value.raw() {
+        return None;
+    }
+    let iterator = r.get(Register::from_raw(i.c));
+    let method = r.get(Register::from_raw(i.b));
+    let element = vm.array_values_next(iterator, method)?;
+    quench_runtime::staged::call_iteration::concrete_step_yielded(r.0, reads, element);
+    // SAFETY: the view checked the step's records (`iteration_step_in_lane`).
+    Some(Resumed::At(r, unsafe { ip.add(past) }, Carried::script_in(cx, view)))
+}
+
 /// The iteration step's records delivered and the record past them, or `None` where the general step takes it.
 fn iteration_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried, form: u8) -> Option<Resumed> {
     let (done, value, flag, exit, past) = step_records(form);
@@ -128,6 +154,18 @@ fn iteration_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstructio
         value: Register::from_raw(value_read.a),
         flag: flag.map(|flag| Register::from_raw(unsafe { (*ip.add(flag)).a })),
     };
+    if let Some(resumed) = try_array_values_step(
+        cx,
+        r,
+        ip,
+        i,
+        view,
+        reads,
+        (done_read.imm(), value_read.imm()),
+        past,
+    ) {
+        return Some(resumed);
+    }
     let site = StepSite {
         method: Register::from_raw(i.b),
         iterator: Register::from_raw(i.c),

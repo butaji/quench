@@ -99,7 +99,9 @@ impl Vm {
             };
             // The callee in hand joins the site's record (`LaneStack::call_sites`): the entry it
             // linked may hold another site's callee since, so only the record names its own.
-            self.note_linked_callee(link, index);
+            if self.execution.compiles() {
+                self.note_linked_callee(link, index);
+            }
             // The entry count stays below `NO_CALL_LINK` (`SCRIPT_CALL_TARGETS`).
             link.set(index as u16);
             index

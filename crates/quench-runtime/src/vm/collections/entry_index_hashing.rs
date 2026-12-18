@@ -67,7 +67,7 @@ impl Vm {
     /// Set.prototype.add's effect on a Set; `false` for any other receiver. The value is
     /// canonicalized, then hashed once; a probe that finds it adds nothing, and a miss
     /// appends the entry.
-    pub(in crate::vm) fn set_add(&mut self, set: Value, value: Value) -> bool {
+    pub fn set_add(&mut self, set: Value, value: Value) -> bool {
         if !self.heap.is_set(set) {
             return false;
         }
@@ -103,6 +103,44 @@ impl Vm {
         self.heap
             .with_map_entries_mut(map, |entries| entries.push((key, value), key_hash));
         true
+    }
+
+    /// `Map.prototype.delete` in place on a Map receiver: returns `None` when `map` is no Map,
+    /// otherwise whether `key` was present and removed (with active iterators adjusted).
+    pub fn map_delete_in_place(&mut self, map: Value, key: Value) -> Option<bool> {
+        if !self.heap.is_map(map) {
+            return None;
+        }
+        let Some(index) = self.map_entry_index(map, key) else {
+            return Some(false);
+        };
+        let removed = self
+            .heap
+            .with_map_entries_mut(map, |entries| entries.remove(index))?;
+        if let Some(compaction) = removed {
+            self.heap
+                .move_collection_iterators(map, |slot| compaction.new_slot(slot));
+        }
+        Some(true)
+    }
+
+    /// `Set.prototype.delete` in place on a Set receiver: returns `None` when `set` is no Set,
+    /// otherwise whether `value` was present and removed (with active iterators adjusted).
+    pub fn set_delete_in_place(&mut self, set: Value, value: Value) -> Option<bool> {
+        if !self.heap.is_set(set) {
+            return None;
+        }
+        let Some(index) = self.set_entry_index(set, value) else {
+            return Some(false);
+        };
+        let removed = self
+            .heap
+            .with_set_entries_mut(set, |entries| entries.remove(index))?;
+        if let Some(compaction) = removed {
+            self.heap
+                .move_collection_iterators(set, |slot| compaction.new_slot(slot));
+        }
+        Some(true)
     }
 
     pub(in crate::vm) fn map_entry_index(&self, map: Value, key: Value) -> Option<usize> {

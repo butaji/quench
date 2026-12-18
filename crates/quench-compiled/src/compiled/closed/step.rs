@@ -125,6 +125,7 @@ fn execute(
         property_values: None,
         gate: None,
         payload: None,
+        counts_clear_proven: false,
     };
     let mut frame = ClosedFrame { homes, miss, residue: false, plans, called: None, context, emitters };
     // A `super(...)` is the call of the frame's `this`, realized in the row as a call's is (`guarded_call`).

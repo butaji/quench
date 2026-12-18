@@ -27,23 +27,13 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.require_brand(p, this, Brand::Set, "Set.prototype.delete")?;
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let Some(index) = self.set_entry_index(this, value) else {
-            return Ok(Value::FALSE);
-        };
-        let Some(removed) = self
-            .heap
-            .with_set_entries_mut(this, |entries| entries.remove(index))
-        else {
+        let Some(deleted) = self.set_delete_in_place(this, value) else {
             return Err(self.type_error(
                 p,
                 "Set.prototype.delete called on incompatible receiver".into(),
             ));
         };
-        if let Some(compaction) = removed {
-            self.heap
-                .move_collection_iterators(this, |slot| compaction.new_slot(slot));
-        }
-        Ok(Value::TRUE)
+        Ok(Value::boolean(deleted))
     }
 
     fn collection_set_clear(&mut self, p: &ResidualProgram, this: Value) -> Result<Value, JsError> {

@@ -46,7 +46,7 @@ impl ArrayElements {
         if view.encoding() != Encoding::Double || view.len() == 0 || view.others() as usize != view.len() {
             return false;
         }
-        super::super::array_proofs::retire_array_storage_proofs();
+        super::super::array_proofs::retire_declined_array_proofs();
         let header = arena.header_mut(self.run);
         header.len &= !DOUBLE_LEN;
         header.capacity |= KEEP_WIDE;

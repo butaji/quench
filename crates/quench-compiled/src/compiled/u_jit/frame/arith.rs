@@ -123,6 +123,7 @@ impl ArithFrame<Emit<'_, '_>> for UjitFrame<'_, '_> {
     ) -> Option<Proven<ir::Value>> {
         match self.plan.rep(register) {
             RegRep::Int32 | RegRep::Float64 { .. } => Some(Proven::of(self.read_var(stage, register))),
+            RegRep::Bool => None,
             RegRep::Tagged => {
                 let bits = self.read_var(stage, register);
                 let int = is_kind(stage, bits, Kind::Int32);
@@ -149,6 +150,9 @@ impl ArithFrame<Emit<'_, '_>> for UjitFrame<'_, '_> {
         if is_numeric_operand(self, left) && is_numeric_operand(self, right) {
             return Some(PairFact::Number(Domain::Float64));
         }
+        if is_bool_operand(self, left) && is_bool_operand(self, right) {
+            return Some(PairFact::Boolean);
+        }
         None
     }
 }
@@ -166,6 +170,7 @@ fn number_value_word(
                 let w = frame.read_var(stage, reg);
                 Some(stage.i32_to_f64(w))
             }
+            RegRep::Bool => None,
             RegRep::Tagged => {
                 let tagged = frame.read_var(stage, reg);
                 emit_unbox_f64(stage, tagged, false, miss)
@@ -174,6 +179,22 @@ fn number_value_word(
     }
     let num = frame.constant_operand(operand)?.as_number()?;
     Some(stage.f64_constant(num))
+}
+
+fn overflow_policy(frame: &UjitFrame<'_, '_>) -> Overflow {
+    if frame.snapshot.no_overflow.contains(frame.current_off) {
+        Overflow::Impossible
+    } else {
+        Overflow::Exit
+    }
+}
+
+fn neg_zero_policy(frame: &UjitFrame<'_, '_>) -> NegativeZero {
+    if frame.snapshot.no_neg_zero.contains(frame.current_off) {
+        NegativeZero::Ignore
+    } else {
+        NegativeZero::Exit
+    }
 }
 
 fn specialize_number_op(frame: &UjitFrame<'_, '_>, decoded: NumberOperation) -> NumberOperation {
@@ -186,8 +207,8 @@ fn specialize_number_op(frame: &UjitFrame<'_, '_>, decoded: NumberOperation) -> 
                 && is_i32_operand(frame, a.right) =>
         {
             a.domain = Domain::Int32;
-            a.overflow = Overflow::Exit;
-            a.zero = NegativeZero::Exit;
+            a.overflow = overflow_policy(frame);
+            a.zero = neg_zero_policy(frame);
             NumberOperation::Arithmetic(a)
         }
         NumberOperation::Unary(mut u) if !widened && is_i32_operand(frame, u.source) => {
@@ -198,7 +219,7 @@ fn specialize_number_op(frame: &UjitFrame<'_, '_>, decoded: NumberOperation) -> 
             if !widened && is_i32_operand(frame, r.left) && is_i32_operand(frame, r.right) =>
         {
             r.domain = Domain::Int32;
-            r.zero = NegativeZero::Exit;
+            r.zero = neg_zero_policy(frame);
             NumberOperation::Remainder(r)
         }
         other => specialize_rel_and_inc(frame, widened, other),
@@ -225,7 +246,7 @@ fn specialize_rel_and_inc(
         }
         NumberOperation::IncDec(mut id) => {
             id.overflow = if !widened && frame.plan.rep(id.source) == RegRep::Int32 {
-                Overflow::Exit
+                overflow_policy(frame)
             } else {
                 Overflow::Widen
             };
@@ -242,6 +263,15 @@ fn is_i32_operand(frame: &UjitFrame<'_, '_>, op: Operand) -> bool {
     op.constant_index()
         .and_then(|idx| frame.snapshot.constants.get(usize::from(idx)))
         .is_some_and(|v| *v != Value::DELETED && v.as_int().is_some())
+}
+
+fn is_bool_operand(frame: &UjitFrame<'_, '_>, op: Operand) -> bool {
+    if let Some(reg) = op.register_index() {
+        return frame.plan.rep(reg) == RegRep::Bool;
+    }
+    op.constant_index()
+        .and_then(|idx| frame.snapshot.constants.get(usize::from(idx)))
+        .is_some_and(|v| *v != Value::DELETED && v.as_bool().is_some())
 }
 
 fn is_numeric_operand(frame: &UjitFrame<'_, '_>, op: Operand) -> bool {

@@ -43,8 +43,10 @@ impl Emit<'_, '_> {
         let (logged, join) = (self.builder.create_block(), self.builder.create_block());
         self.builder.set_cold_block(logged);
         let open = self.builder.append_block_param(join, types::I8);
-        let clear = self.counts_clear(payload);
-        emit_js_guard(self.builder, clear, logged);
+        if !self.counts_clear_proven {
+            let clear = self.counts_clear(payload);
+            emit_js_guard(self.builder, clear, logged);
+        }
         quench_runtime::staged::barrier::value_unlogged(
             self,
             payload,

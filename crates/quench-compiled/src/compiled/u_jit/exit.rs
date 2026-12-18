@@ -8,9 +8,10 @@ use crate::compiled::exit_protocol::LaneExitOps2;
 use quench_edge::{Held, Pinned};
 use quench_emit::codegen::flowgraph::ControlFlowGraph;
 use quench_emit::{Builder, Variable, codegen::ir};
+use quench_runtime::Value;
 use quench_runtime::staged::frame::VALUE_WORD_BYTES;
 use quench_runtime::staged::helpers::call_outcome::NATIVE_JS_STOPPED;
-use quench_runtime::staged::machine::Lane;
+use quench_runtime::staged::machine::{Binary, Lane};
 use quench_runtime::staged::region::Region;
 use quench_runtime::staged::{Float64, Stage, emit_stage_rules, value};
 use quench_runtime::vm::engine_types::CallContext;
@@ -21,7 +22,8 @@ pub struct ExitEmitter<'a> {
     pub plan: &'a LoopPlan,
     pub context: ir::Value,
     pub registers: ir::Value,
-    pub budget_var: Variable,
+    pub chunk_var: Variable,
+    pub remaining_var: Variable,
     pub vars: &'a [Variable],
     pub entry_miss: ir::Block,
     pub exits: Vec<(u32, ir::Block)>,
@@ -65,8 +67,10 @@ impl<'a> ExitEmitter<'a> {
         count
     }
 
-    fn emit_exit_body(&self, builder: &mut Builder<'_>, pc: u32) {
-        let budget = builder.use_var(self.budget_var);
+    fn store_backedges(&self, builder: &mut Builder<'_>) {
+        let remaining = builder.use_var(self.remaining_var);
+        let chunk = builder.use_var(self.chunk_var);
+        let budget = emit_stage_rules::binary(builder, Binary::Add, remaining, chunk);
         let backedges_offset = offset_of!(CallContext, head.backedges) as i32;
         let flags = builder.region_flags(Region::Dispatch.mutable(), backedges_offset);
         emit_stage_rules::store(
@@ -77,11 +81,16 @@ impl<'a> ExitEmitter<'a> {
             self.context,
             backedges_offset,
         );
+    }
+
+    fn emit_exit_body(&self, builder: &mut Builder<'_>, pc: u32) {
+        self.store_backedges(builder);
         let mut stage = Emit {
             builder,
             property_values: None,
             gate: None,
             payload: None,
+            counts_clear_proven: false,
         };
         for reg in 0..usize::from(self.snapshot.register_count) {
             if !self.plan.modified_regs.contains(reg) || !self.snapshot.is_live_at(pc, reg as u16) {
@@ -101,6 +110,25 @@ impl<'a> ExitEmitter<'a> {
         );
         emit_stage_rules::leave(stage.machine(), &[status, word]);
     }
+
+    pub(super) fn emit_return(
+        &self,
+        stage: &mut Emit<'_, '_>,
+        payload: ir::Value,
+        pc: u32,
+        value: ir::Value,
+    ) {
+        self.store_backedges(stage.builder);
+        let pc_off = offset_of!(crate::compiled::JsStepDispatch, head.returned_pc) as i32;
+        let pc_val = stage.constant(u64::from(pc));
+        stage.store_u64(Region::Dispatch.mutable(), payload, pc_off, pc_val);
+        let status = emit_stage_rules::constant(
+            stage.machine(),
+            Lane::I64,
+            i64::from(crate::compiled::LANE_BODY_RETURNED),
+        );
+        emit_stage_rules::leave(stage.machine(), &[status, value]);
+    }
 }
 
 fn emit_entry_miss_body(builder: &mut Builder<'_>, entry_miss: ir::Block) {
@@ -116,6 +144,11 @@ pub fn box_register(stage: &mut Emit<'_, '_>, rep: RegRep, val: ir::Value) -> ir
         RegRep::Int32 => {
             let extended = stage.uextend32(val);
             value::int_word(stage, extended)
+        }
+        RegRep::Bool => {
+            let truth = stage.constant(Value::TRUE.to_bits());
+            let falsity = stage.constant(Value::FALSE.to_bits());
+            stage.select(val, truth, falsity)
         }
         RegRep::Float64 { lua_float: false } => {
             stage.box_number(Float64::by_fact(Held::pinned(val, Pinned::float64())))
