@@ -23,11 +23,10 @@ layout_resolve() {
         layout_symbols "$2" "$2" - | LC_ALL=C sort -u -k1,1n -k2,2 | cut -d' ' -f2-
 }
 
-# Derive this link's data layout from LLD's live sections. Keep any caller
-# map for the final link, which also applies the resolved function order.
+# Pre-link for the constant data: the map names every input section, and --emit-relocs keeps the
+# relocations that say which code and constants reach each one. The executable stays at the output.
 layout_project() {
-    local script=$1
+    local map=$1
     shift
-    cc "$@" -Wl,--strip-debug,--print-map |
-        "$QUENCH_LAYOUT_PROJECTOR" --project-layout "$script"
+    cc "$@" -Wl,--strip-debug,--print-map,--emit-relocs >"$map"
 }

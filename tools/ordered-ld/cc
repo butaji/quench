@@ -7,17 +7,17 @@
 # whenever a crate's dependencies or features change, and lld silently ignores a name it does not
 # find. Try the last resolution for this output, then resolve again from the actual symbols.
 # A changed resolution needs one corrective link. Unordered links go straight to cc.
+#
+# `-Wl,--quench-data-order` (from crates/cli_layout.rs) also derives the constant data's layout
+# from the code order: a pre-link maps the input sections and keeps the relocations, and the
+# projector (crates/layout_projection.rs) ranks each constant section by the hot functions that
+# reach it. The final link applies that script with the resolved function order.
 set -euo pipefail
-args=() data="" order="" output="" previous="" has_fuse_ld=0
+args=() data_order=0 order="" output="" previous="" has_fuse_ld=0
 for argument in "$@"; do
     case $argument in
         -Wl,--symbol-ordering-file=*) order=${argument#-Wl,--symbol-ordering-file=} ;;
-        -Wl,-T,*/quench/link/x86_64-linux.ld)
-            if [[ -x ${QUENCH_LAYOUT_PROJECTOR:-} && -z $data ]]; then
-                data=${argument#-Wl,-T,}
-            else
-                args+=("$argument")
-            fi ;;
+        -Wl,--quench-data-order) data_order=1 ;;
         *) args+=("$argument") ;;
     esac
     case $argument in
@@ -45,7 +45,7 @@ lld_flags() {
 
 if [ -z "$order" ] || [ -z "$output" ]; then
     lld_flags
-    exec cc "${lld[@]}" "$@"
+    exec cc "${lld[@]}" "${args[@]}"
 fi
 resolved="$output.order"
 ordering=()
@@ -54,17 +54,31 @@ if [[ -f "$resolved" && -s "$resolved" ]]; then
 fi
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/layout-symbols.sh"
 candidate=$(mktemp "$resolved.XXXXXXXX")
-trap 'rm -f -- "$candidate" "$candidate.ld"' EXIT
-if [[ -n $data ]]; then
-    layout_project "$data" "${args[@]}" >"$candidate.ld"
-    args+=("-Wl,-T,$candidate.ld")
-else
-    cc "${args[@]}" "${ordering[@]}"
+trap 'rm -f -- "$candidate" "$candidate.ld" "$candidate.map"' EXIT
+
+# The projector reads the resolved order of the pre-link's symbols and its map. The pre-link
+# is the output the order resolves from, so the final link replaces it.
+link_with_data_order() {
+    layout_project "$candidate.map" "${args[@]}"
+    layout_resolve "$output" "$order" >"$candidate"
+    "$QUENCH_LAYOUT_PROJECTOR" --project-data "$candidate" "$output" <"$candidate.map" >"$candidate.ld"
+    if cmp -s "$candidate" "$resolved"; then
+        rm -f -- "$candidate"
+    else
+        mv -f -- "$candidate" "$resolved"
+    fi
+    cc "${args[@]}" "-Wl,-T,$candidate.ld" "-Wl,--symbol-ordering-file=$resolved" -Wl,--no-warn-symbol-ordering
+}
+
+if [[ $data_order == 1 && -x ${QUENCH_LAYOUT_PROJECTOR:-} ]]; then
+    link_with_data_order
+    exit
 fi
+cc "${args[@]}" "${ordering[@]}"
 layout_resolve "$output" "$order" >"$candidate"
 if ! cmp -s "$candidate" "$resolved"; then
     mv -f -- "$candidate" "$resolved"
-elif [[ -z $data ]]; then
+else
     exit 0
 fi
 cc "${args[@]}" "-Wl,--symbol-ordering-file=$resolved" -Wl,--no-warn-symbol-ordering

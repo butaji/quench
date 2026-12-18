@@ -12,7 +12,10 @@ use std::{env, path::PathBuf};
 
 #[path = "runtime_order.rs"]
 mod runtime_order;
-use runtime_order::RUNTIME_LINK;
+
+/// The driver's marker: the link derives its constant-data layout from the code layout. The
+/// driver consumes it, so the linker never sees it.
+const DATA_ORDER_FLAG: &str = "-Wl,--quench-data-order";
 
 /// Files read only by the CLI linker. Anonymous constants give rustc the
 /// binary's dependencies without embedding their bytes or rebuilding the host.
@@ -34,8 +37,8 @@ impl BinaryInputs {
     }
 }
 
-/// Track the driver and constant script as inputs of the binary that uses them.
-/// Images share the code order but have their own constant layout.
+/// Track the driver and the projector as inputs of the binary that uses them. The constant
+/// layout is derived at link time from the code order, so it has no input file of its own.
 pub fn link<const EXAMPLES: bool>(binary: &str, mut inputs: BinaryInputs) -> LinkLayout {
     println!("cargo::rerun-if-changed=../cli_layout.rs");
     println!("cargo::rustc-check-cfg=cfg(quench_static_unwinder)");
@@ -59,11 +62,9 @@ pub fn link<const EXAMPLES: bool>(binary: &str, mut inputs: BinaryInputs) -> Lin
         {
             let projector = env::current_exe().expect("locate the Cargo host build script");
             println!("cargo::rustc-env=QUENCH_LAYOUT_PROJECTOR={}", projector.display());
-            let data = inputs.track(&format!("{RUNTIME_LINK}/x86_64-linux.ld"));
-            let script = format!("-Wl,-T,{}", data.display());
-            println!("cargo::rustc-link-arg-bin={binary}={script}");
+            println!("cargo::rustc-link-arg-bin={binary}={DATA_ORDER_FLAG}");
             if EXAMPLES {
-                println!("cargo::rustc-link-arg-examples={script}");
+                println!("cargo::rustc-link-arg-examples={DATA_ORDER_FLAG}");
             }
         }
     }

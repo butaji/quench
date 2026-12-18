@@ -51,6 +51,18 @@ impl ExecutionState {
         self.mode.compiles()
     }
 
+    /// A Wasm branch table can bypass the general interpreter's jump accounting.
+    /// Native tiers also require entry metadata before any back edge is taken.
+    #[inline]
+    pub fn loop_demand(&self, kind: crate::bytecode::ProgramKind) -> crate::bytecode::LoopDemand {
+        use crate::bytecode::{LoopDemand, ProgramKind};
+        if self.runs_native() || kind == ProgramKind::Wasm {
+            LoopDemand::AtEntry
+        } else {
+            LoopDemand::TakenEdges
+        }
+    }
+
     /// Fact: some native code runs, linked ahead or compiled on demand.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn runs_native(&self) -> bool {

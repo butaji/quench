@@ -23,9 +23,8 @@ impl Vm {
 /// (`PendingGeneralCall::completion`), and a caller the general path runs without a view
 /// (`ProgramStore::entry_lane_view` deferred it) resumes there, rather than deriving a view of
 /// every instruction of a function that may run once (mandreel's `global_init`: 614K records,
-/// 14 MB; babylonjs's module scope: 124K records, each iteration). Only a caller that loops
-/// takes its view here; any other frame returns at its call record on the general path
-/// (`frame_return`).
+/// 14 MB; babylonjs's module scope: 124K records, each iteration). An interpreted caller keeps counting its own
+/// taken edges after the return (`frame_return`).
 pub(crate) fn completes_return_in_lane(
     cx: *mut LaneContext,
     call: &PendingGeneralCall,
@@ -48,9 +47,9 @@ fn caller_runs_general(cx: *mut LaneContext, call: &PendingGeneralCall) -> bool 
     let views = match &call.caller_program {
         // SAFETY: the context's table holds the running program's views for the lane run.
         None => unsafe { &*(*cx).views },
-        Some(saved) => match vm.programs.views_in_lane(saved.id) {
+        Some(saved) => match vm.programs.made_lane_views(saved.id) {
             Some(views) => views,
-            None => return false,
+            None => return true,
         },
     };
     views
@@ -58,15 +57,14 @@ fn caller_runs_general(cx: *mut LaneContext, call: &PendingGeneralCall) -> bool 
         .is_some_and(|view| quench_runtime::vm::program_store::derived_lane_view(view).is_none())
 }
 
-/// Whether `call`'s caller loops, so its view repays itself where its loop runs on.
+/// Only eager loops can demand a new view at a call return.
 fn caller_loops(cx: *mut LaneContext, call: &PendingGeneralCall) -> bool {
     let vm = unsafe { vm(cx) };
     let program = call
         .caller_program
         .as_ref()
         .map_or(unsafe { (*cx).program }, |saved| saved.id);
-    vm.programs
-        .function_loops(program, vm.frames[call.caller].function)
+    vm.eager_caller_loop(program, vm.frames[call.caller].function)
 }
 
 /// A helper call to a callee the caller's code could call by its entry, which it compiled before: past
