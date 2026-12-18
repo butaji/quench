@@ -276,18 +276,11 @@ fn exceeds_trim_threshold(freed: usize, payload_before: usize) -> bool {
     freed > FREED_TRIM_BYTES || share_freed
 }
 
-/// Returns the allocator's free memory to the kernel. Quench's small-object allocator, where it
-/// is the global allocator, releases its empty pages and ages its kept large blocks
-/// (`quench_alloc::release_empty_pages`; paced by its own purge delay). Glibc's free heap is
-/// trimmed too (`malloc_trim`): it serves every block past the small classes, which the
-/// allocator's purge does not reach.
+/// Returns the allocator's free memory to the kernel: the small-object allocator's empty pages
+/// and the general arena's free pages (`quench_alloc::release_empty_pages`, paced by its own
+/// purge delay). Blocks the global allocator serves after its switch are its own, not glibc's.
 pub(super) fn release_freed_allocator_memory() {
     quench_alloc::release_empty_pages();
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    // SAFETY: `malloc_trim` only advises the kernel about free allocator memory.
-    unsafe {
-        libc::malloc_trim(0);
-    }
 }
 /// Orders packed owner keys by arena offset in linear time. Offsets are distinct arena
 /// positions, so stable passes over the offset half give a full ordering.

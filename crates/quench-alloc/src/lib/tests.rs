@@ -57,11 +57,9 @@ fn blocks_are_reused_and_empty_pages_change_class() {
         })
         .collect();
     for (index, block) in blocks.iter().enumerate() {
-        assert!(
-            unsafe { std::slice::from_raw_parts(*block, small.size()) }
-                .iter()
-                .all(|byte| *byte == index as u8)
-        );
+        assert!(unsafe { std::slice::from_raw_parts(*block, small.size()) }
+            .iter()
+            .all(|byte| *byte == index as u8));
     }
     for block in &blocks {
         unsafe { allocator.dealloc(*block, small) };
@@ -225,17 +223,13 @@ fn realloc_moves_between_classes_and_the_system_allocator() {
         let same = allocator.realloc(block, layout, 48);
         assert_eq!(same, block);
         let grown = allocator.realloc(same, Layout::from_size_align(48, 8).unwrap(), 4000);
-        assert!(
-            std::slice::from_raw_parts(grown, 40)
-                .iter()
-                .all(|byte| *byte == 7)
-        );
+        assert!(std::slice::from_raw_parts(grown, 40)
+            .iter()
+            .all(|byte| *byte == 7));
         let shrunk = allocator.realloc(grown, Layout::from_size_align(4000, 8).unwrap(), 100);
-        assert!(
-            std::slice::from_raw_parts(shrunk, 40)
-                .iter()
-                .all(|byte| *byte == 7)
-        );
+        assert!(std::slice::from_raw_parts(shrunk, 40)
+            .iter()
+            .all(|byte| *byte == 7));
         allocator.dealloc(shrunk, Layout::from_size_align(100, 8).unwrap());
     }
 }
@@ -250,11 +244,9 @@ fn zeroed_blocks_are_zero_in_either_allocator() {
             block.write_bytes(9, size);
             allocator.dealloc(block, layout);
             let zeroed = allocator.alloc_zeroed(layout);
-            assert!(
-                std::slice::from_raw_parts(zeroed, size)
-                    .iter()
-                    .all(|byte| *byte == 0)
-            );
+            assert!(std::slice::from_raw_parts(zeroed, size)
+                .iter()
+                .all(|byte| *byte == 0));
             allocator.dealloc(zeroed, layout);
         }
     }
@@ -274,11 +266,9 @@ fn frees_go_to_the_allocator_that_holds_the_block() {
         system.write_bytes(5, 48);
         let moved = allocator.realloc(system, layout, 64);
         assert!(owns(moved));
-        assert!(
-            std::slice::from_raw_parts(moved, 48)
-                .iter()
-                .all(|byte| *byte == 5)
-        );
+        assert!(std::slice::from_raw_parts(moved, 48)
+            .iter()
+            .all(|byte| *byte == 5));
         allocator.dealloc(moved, Layout::from_size_align(64, 8).unwrap());
         allocator.dealloc(here, layout);
     }
@@ -368,3 +358,96 @@ fn release_grows_decommitted_stack_past_initial_capacity() {
     }
 }
 
+#[test]
+fn general_blocks_resize_in_place_within_their_class() {
+    let allocator = enabled();
+    let layout = Layout::from_size_align(5000, 8).unwrap();
+    unsafe {
+        let block = allocator.alloc(layout);
+        assert!(large::GENERAL.owns(block));
+        block.write_bytes(3, 5000);
+        assert_eq!(
+            allocator.realloc(block, layout, 6000),
+            block,
+            "the 8 KiB class holds both"
+        );
+        let grown_layout = Layout::from_size_align(6000, 8).unwrap();
+        let grown = allocator.realloc(block, grown_layout, 9000);
+        assert_ne!(grown, block, "16 KiB is another class");
+        assert!(std::slice::from_raw_parts(grown, 5000)
+            .iter()
+            .all(|byte| *byte == 3));
+        allocator.dealloc(grown, Layout::from_size_align(9000, 8).unwrap());
+    }
+}
+
+#[test]
+fn blocks_above_the_arena_classes_are_direct_mappings() {
+    let allocator = enabled();
+    let size = (32 << 20) + 1;
+    let layout = Layout::from_size_align(size, 16).unwrap();
+    unsafe {
+        let block = allocator.alloc(layout);
+        assert!(!block.is_null());
+        assert!(!large::GENERAL.owns(block) && !scratch::SCRATCH.owns(block));
+        block.write(1);
+        block.add(size - 1).write(2);
+        assert_eq!((block.read(), block.add(size - 1).read()), (1, 2));
+        allocator.dealloc(block, layout);
+    }
+}
+
+#[test]
+fn alloc_zeroed_over_a_reused_general_block_reads_zero() {
+    let allocator = enabled();
+    let layout = Layout::from_size_align(100 << 10, 16).unwrap();
+    unsafe {
+        let block = allocator.alloc(layout);
+        block.write_bytes(0x77, layout.size());
+        allocator.dealloc(block, layout);
+        let zeroed = allocator.alloc_zeroed(layout);
+        assert!(std::slice::from_raw_parts(zeroed, layout.size())
+            .iter()
+            .all(|byte| *byte == 0));
+        allocator.dealloc(zeroed, layout);
+    }
+}
+
+#[test]
+fn threads_allocate_and_free_general_blocks_concurrently() {
+    QuenchAlloc::enable();
+    std::thread::scope(|scope| {
+        for thread in 0..4usize {
+            scope.spawn(move || {
+                let allocator = QuenchAlloc::new();
+                let mut held: Vec<(*mut u8, Layout, u8)> = Vec::new();
+                for round in 0..200usize {
+                    let size = 1025 + (round * 7919 + thread * 104_729) % (4 << 20);
+                    let layout = Layout::from_size_align(size, 16).unwrap();
+                    let pattern = (round as u8) ^ (thread as u8);
+                    let block = unsafe { allocator.alloc(layout) };
+                    assert!(!block.is_null());
+                    unsafe { block.write_bytes(pattern, size) };
+                    held.push((block, layout, pattern));
+                    if held.len() > 8 {
+                        let (block, layout, pattern) = held.swap_remove(round % held.len());
+                        unsafe { check_and_free(&allocator, block, layout, pattern) };
+                    }
+                }
+                for (block, layout, pattern) in held {
+                    unsafe { check_and_free(&allocator, block, layout, pattern) };
+                }
+            });
+        }
+    });
+}
+
+/// Checks that `block` still holds `pattern` throughout, then frees it.
+unsafe fn check_and_free(allocator: &QuenchAlloc, block: *mut u8, layout: Layout, pattern: u8) {
+    unsafe {
+        assert!(std::slice::from_raw_parts(block, layout.size())
+            .iter()
+            .all(|b| *b == pattern));
+        allocator.dealloc(block, layout);
+    }
+}

@@ -7,7 +7,7 @@ const TEST_PARTS_SLOT: u32 = 42;
 fn parts_record_encodes_and_reads_slab_slot() {
     let record = StringRecordHead::parts(TEST_PARTS_SLOT);
     assert!(record.is_parts());
-    assert_eq!(record.parts_slot(), Some(TEST_PARTS_SLOT));
+    assert_eq!(record.held_slot(), Some(TEST_PARTS_SLOT));
     assert!(!record.is_flat());
     assert!(!record.is_rope());
     assert_eq!(record.rope_halves(), None);
@@ -39,4 +39,20 @@ fn owning_flat_record_has_no_view_owner() {
     assert_eq!(record.payload_bytes(), 5);
     let rope = StringRecordHead::rope(5, 1, 2, true);
     assert_eq!(rope.view_owner(), None);
+}
+
+#[test]
+fn pieces_record_encodes_length_and_slab_slot() {
+    const PIECES_LEN: u32 = 9000;
+    const TEST_PIECES_SLOT: u32 = 5;
+    let record = StringRecordHead::pieces(PIECES_LEN, TEST_PIECES_SLOT, true);
+    assert!(record.is_pieces());
+    assert!(!record.is_parts());
+    assert_eq!(record.held_slot(), Some(TEST_PIECES_SLOT));
+    assert_eq!(record.len(), PIECES_LEN as usize);
+    assert!(record.ascii());
+    assert!(!record.is_flat());
+    assert!(!record.is_rope());
+    assert_eq!(record.view_owner(), None);
+    assert_eq!(record.payload_bytes(), 0);
 }

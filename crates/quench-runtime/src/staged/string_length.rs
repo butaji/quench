@@ -6,7 +6,7 @@ use super::Stage;
 use super::region::Region;
 use super::stage::{Family, family_base, id_of_bits, id_of_index};
 use super::string_layout::{
-    KIND_PARTS, KIND_ROPE, KIND_WIDE, STRING_KIND_OFFSET, STRING_LATIN1_UNIT_BYTES, STRING_LEN_OFFSET,
+    KIND_PARTS, KIND_PIECES, KIND_ROPE, KIND_WIDE, STRING_KIND_OFFSET, STRING_LATIN1_UNIT_BYTES, STRING_LEN_OFFSET,
     STRING_RECORD_SIZE, STRING_RUN_OFFSET, STRING_WIDE_UNIT_BYTES,
 };
 use super::value::{Kind, is_kind, length_value};
@@ -66,8 +66,8 @@ fn string_record<S: ArenaStage>(
 }
 
 /// The record of the flat string `value` names, and whether its text is wide: `None` (leaving at
-/// `miss`) for any other value, for a small string, or for a record that is not flat (a rope or a
-/// string of parts, which a row does not read).
+/// `miss`) for any other value, for a small string, or for a record that is not flat (a rope, a
+/// string of parts or of pieces, which a row does not read).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn flat_record<S: ArenaStage>(
     stage: &mut S,
@@ -77,7 +77,9 @@ pub(crate) fn flat_record<S: ArenaStage>(
     let (record, kind) = string_record(stage, value, miss)?;
     let rope = stage.eq_imm(kind, u64::from(KIND_ROPE));
     let parts = stage.eq_imm(kind, u64::from(KIND_PARTS));
-    let unflat = stage.any(rope, parts);
+    let pieces = stage.eq_imm(kind, u64::from(KIND_PIECES));
+    let held = stage.any(rope, parts);
+    let unflat = stage.any(held, pieces);
     let flat = stage.not(unflat);
     stage.guard(flat, miss)?;
     let wide = stage.eq_imm(kind, u64::from(KIND_WIDE));

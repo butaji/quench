@@ -42,7 +42,7 @@ use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
 use super::extras_arena::ExtrasReader;
 use super::slab::Slab;
-use crate::vm::wtf16::Parts;
+use super::string_parts::Held;
 use super::trace_walk::VisitParts;
 use rayon::{Scope, ThreadPool, ThreadPoolBuilder};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -81,8 +81,8 @@ macro_rules! parallel_mark_view {
             /// The environment runs' slots, which a traced environment's slots are read in (`environment_children`).
             environments_runs: ArenaReader<u64>,
             marks: &'heap [AtomicU64],
-            /// The parts of the strings of parts (`string_parts`), read by a string's trace.
-            string_parts: &'heap Slab<Parts>,
+            /// The parts and pieces of the strings that hold them (`string_parts`), read by a string's trace.
+            string_parts: &'heap Slab<Held>,
             /// The rare parts of promises, read by a promise's trace.
             promise_rare: &'heap PromiseRareTable,
             /// The owned scopes of environments (`Heap::environment_scopes`), read by an environment's trace.
