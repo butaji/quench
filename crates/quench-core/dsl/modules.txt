@@ -17,3 +17,4 @@ test tests/pe
 test tests/lua
 test tests/futamura
 test tests/futamura-qc
+test tests/futamura-lua

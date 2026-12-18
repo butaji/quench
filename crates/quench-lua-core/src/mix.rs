@@ -16,7 +16,7 @@ use crate::qc_ast;
 /// The dev switch that selects the mix path: `mix` specializes, `mix-interp` interprets.
 #[must_use]
 pub fn requested() -> bool {
-    dev("mix") || dev("mix-interp")
+    dev("mix") || dev("mix-interp") || dev("mix-p2")
 }
 
 /// Runs `chunk` (with the script arguments) through the interpreter, or its P1 residual.
@@ -28,6 +28,8 @@ pub fn run_mix(m: &mut Machine, chunk: &Block, script: &str, args: &[String], cl
     let quoted_ast = m.store.app("quote", &[ast]);
     let (program, inputs) = if dev("mix-interp") {
         (interp, vec![quoted_ast])
+    } else if dev("mix-p2") {
+        (residual_p2(m, ast, clock)?, Vec::new())
     } else {
         let mix_call = m.store.app("mx-mix", &[interp, quoted_ast]);
         let residual = eval_term(m, mix_call)?;
@@ -39,6 +41,25 @@ pub fn run_mix(m: &mut Machine, chunk: &Block, script: &str, args: &[String], cl
     let result = run_term(m, call);
     clock.mark("run", m.store.live());
     result
+}
+
+/// The second projection: the compiler (mix of mix-prog on the interpreter) is built once per
+/// process, then runs on the AST and gives the residual program of mix.
+fn residual_p2(m: &mut Machine, ast: T, clock: &Phases) -> Result<T, String> {
+    let mix_prog = m.store.atom("mix-prog");
+    let interp = m.store.atom("lua-interp-prog");
+    let build = m.store.app("mx-mix", &[mix_prog, interp]);
+    let compiler = eval_term(m, build)?;
+    m.pinned.push(compiler);
+    clock.mark("compiler", m.store.live());
+    let quoted_compiler = m.store.app("quote", &[compiler]);
+    // Quoted after the build: the build may collect what no root holds.
+    let quoted_ast = m.store.app("quote", &[ast]);
+    let compile = m.store.app("list", &[quoted_ast]);
+    let call = m.store.app("mx-run-c", &[quoted_compiler, compile]);
+    let residual = eval_term(m, call)?;
+    clock.mark("mix", m.store.live());
+    Ok(m.store.app("quote", &[residual]))
 }
 
 /// `(mx-run-c program (list inputs... args script))`, the run of `program` on the script inputs.
