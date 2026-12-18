@@ -41,7 +41,7 @@ const ENV_CACHE: &str = "QUENCH_LIBRARY_CACHE";
 const OFF: &str = "off";
 const EXE_LEN_BYTES: usize = std::mem::size_of::<u64>();
 const EXE_TIME_BYTES: usize = std::mem::size_of::<u128>();
-const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+pub(super) const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 /// The artifact's items, the head `library` included: counter, defs, memo, installs, facts, reads.
 const ARTIFACT_LEN: usize = 7;
@@ -203,7 +203,7 @@ fn nanos_since_epoch(t: std::time::SystemTime) -> Option<u128> {
     t.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_nanos())
 }
 
-const fn fnv(h: u64, bytes: &[u8]) -> u64 {
+pub(super) const fn fnv(h: u64, bytes: &[u8]) -> u64 {
     let mut h = h;
     let mut i = 0;
     while i < bytes.len() {
@@ -215,7 +215,7 @@ const fn fnv(h: u64, bytes: &[u8]) -> u64 {
 
 /// The cache file `digest` names, with extension `ext`, or `None` when the cache is off or has no
 /// directory.
-fn cache_file(digest: u64, ext: &str) -> Option<PathBuf> {
+pub(super) fn cache_file(digest: u64, ext: &str) -> Option<PathBuf> {
     let dir = match std::env::var_os(ENV_CACHE) {
         Some(v) if v == OFF => return None,
         Some(v) => PathBuf::from(v),
