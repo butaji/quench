@@ -51,9 +51,11 @@
    (if (eq name (quote main)) maindivs (m-rep (len params) (quote s))))
 
  ; ---- binding times of annotated nodes ----
+ ; A dlet is dynamic whatever its body: its residual binding keeps a dynamic value (and its
+ ; effects) in order, even when the body does not use it.
  (m-bt (node)
    (if (m-in? (item node 0) (quote (lit sv sp si sc))) (quote s)
-   (if (m-in? (item node 0) (quote (lets dlet))) (m-bt (item node 3)) (quote d))))
+   (if (eq (item node 0) (quote lets)) (m-bt (item node 3)) (quote d))))
  (m-all-s (nodes) (m-all-s-at nodes 0 (len nodes)))
  (m-all-s-at (nodes i n)
    (if (< i n) (if (eq (m-bt (item nodes i)) (quote s)) (m-all-s-at nodes (+ i 1) n) false) true))
@@ -97,9 +99,19 @@
    (m-mk-app (item node 0) (m-ann-each (slice node 1 (len node)) benv tbl) (assq (item node 0) tbl)))
  (m-mk-app (f args entry)
    (if (eq entry (quote ()))
-       (if (m-all-s args) (list (quote sp) f args) (list (quote dp) f args))
+       (if (m-static-call? f args) (list (quote sp) f args) (list (quote dp) f args))
        (if (eq (item entry 2) (quote s)) (list (quote sc) f args)
        (if (item entry 3) (list (quote mc) f args) (list (quote uc) f args)))))
+ ; A primitive call is static only if the primitive is pure and all its arguments are static:
+ ; effects (output, cells, allocation, faults) happen at run time, once, in order. apply-op's
+ ; primitive is its first argument, known here only when that is a literal symbol.
+ (m-static-call? (f args) (if (m-all-s args) (m-pure-call? f args) false))
+ (m-pure-call? (f args)
+   (if (eq f (quote apply-op)) (m-pure-apply? args) (m-pure? f)))
+ (m-pure-apply? (args) (if (nil? args) false (m-pure-lit? (item args 0))))
+ (m-pure-lit? (node) (if (eq (item node 0) (quote lit)) (m-pure? (item node 1)) false))
+ (m-pure? (op) (if (sym? op) (m-pure-info? (prim-info op)) false))
+ (m-pure-info? (info) (if (nil? info) false (eq (item info 2) (quote pure))))
  (m-ann-each (xs benv tbl) (m-ann-each-at xs benv tbl 0 (len xs)))
  (m-ann-each-at (xs benv tbl i n)
    (if (< i n) (cons (m-ann (item xs i) benv tbl) (m-ann-each-at xs benv tbl (+ i 1) n)) (quote ())))
@@ -217,14 +229,16 @@
  (m-sx (node senv ap)
    (if (eq (item node 0) (quote lit)) (item node 1)
    (if (eq (item node 0) (quote sv)) (item (assq (item node 1) senv) 1)
-   (if (eq (item node 0) (quote sp)) (apply-op (item node 1) (m-sx-each (item node 2) senv ap))
+   (if (eq (item node 0) (quote sp)) (m-sx-prim node senv ap)
    (if (eq (item node 0) (quote si))
        (if (m-sx (item node 1) senv ap) (m-sx (item node 2) senv ap) (m-sx (item node 3) senv ap))
    (if (eq (item node 0) (quote lets))
        (m-sx (item node 3) (cons (list (item node 1) (m-sx (item node 2) senv ap)) senv) ap)
-   (if (eq (item node 0) (quote dlet)) (m-sx (item node 3) senv ap)
    (if (eq (item node 0) (quote sc)) (m-sx-call (item node 1) (item node 2) senv ap)
-   (m-error node)))))))))
+   (m-error node))))))))
+ (m-sx-prim (node senv ap)
+   (let ((vs (m-sx-each (item node 2) senv ap)))
+    (if (eq (item node 1) (quote apply-op)) (apply-op (item vs 0) (item vs 1)) (apply-op (item node 1) vs))))
  (m-sx-each (nodes senv ap) (m-sx-each-at nodes senv ap 0 (len nodes)))
  (m-sx-each-at (nodes senv ap i n)
    (if (< i n) (cons (m-sx (item nodes i) senv ap) (m-sx-each-at nodes senv ap (+ i 1) n)) (quote ())))
