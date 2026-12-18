@@ -1,38 +1,12 @@
 //! Arithmetic, bitwise and concatenation handlers. The fast path covers two unboxed integers with
 //! an unboxed result, and two floats; everything else is `Vm::arith`.
 
+use crate::vm::prim;
 use super::{handler, next, reg, set, step};
 use crate::value::Value;
 use crate::vm::Vm;
-use crate::vm::arith::{Arith, float_arith};
+use crate::vm::arith::Arith;
 
-/// `x op y` when both are unboxed integers giving an unboxed integer, or both floats.
-#[inline(always)]
-fn fast(op: Arith, x: Value, y: Value) -> Option<Value> {
-    use Arith::*;
-    if Value::both_int(x, y) {
-        let (a, b) = (x.as_int(), y.as_int());
-        let r = match op {
-            Add | Sub => return Value::add_ints(x, y, op == Sub),
-            Mul => a.checked_mul(b)?,
-            Mod if b != 0 => {
-                let r = a % b;
-                if r != 0 && (r ^ b) < 0 { r + b } else { r }
-            }
-            BAnd => a & b,
-            BOr => a | b,
-            BXor => a ^ b,
-            Div => return Some(Value::float(a as f64 / b as f64)),
-            _ => return None,
-        };
-        return Value::int_fits(r).then(|| Value::int(r));
-    }
-    // Float `%` and `^` call libm: they stay off the frameless fast path.
-    if x.is_float() && y.is_float() && matches!(op, Add | Sub | Mul | Div | IDiv) {
-        return Some(Value::float(float_arith(op, x.as_float(), y.as_float())));
-    }
-    None
-}
 
 impl Vm {
     fn arith_into(&mut self, base: *mut Value, a: usize, op: Arith, x: Value, y: Value) -> Result<(), ()> {
@@ -46,7 +20,7 @@ impl Vm {
 macro_rules! binary {
     ($name:ident, $opc:ident, $op:expr, |$base:ident, $i:ident| $rhs:expr) => {
         handler!($name, $opc, |vm, pc, $base, $i| {
-            match fast($op, reg($base, $i.b()), $rhs) {
+            match prim::arith($op, reg($base, $i.b()), $rhs) {
                 Some(v) => set($base, $i.a(), v),
                 None => step!(vm, pc, $base, $i => vm.arith_into($base, $i.a(), $op, reg($base, $i.b()), $rhs)),
             }
