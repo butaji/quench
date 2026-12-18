@@ -17,7 +17,7 @@
 (define STRUCTURAL '("li-ev" "li-block" "li-stat" "li-local" "li-effects" "li-if" "li-assign"
                      "li-store" "li-table" "li-fields" "li-items" "li-op" "li-end" "li-return"
                      "ic-ev" "ic-body" "li-const" "li-ev-at" "li-step" "li-func" "li-call"
-                     "li-local-values" "li-assign-values" "li-forin" "li-forin-body" "li-list"))
+                     "li-local-values" "li-assign-values" "li-forin" "li-forin-body" "li-list" "li-paren"))
 
 (define (ic-ev e env) (li-ev e env))
 (define (ic-body f env) (with-return (fn (ret) (li-block (get f 5) KIDS env ret nil nil))))
@@ -71,7 +71,13 @@
                (li-block b (+ i 1) (list (li-name (get ns (+ j 2))) c3 (list (li-name (get ns (+ j 1))) c2
                                          (list (li-name (get ns j)) c1 inner)))
                          ret brk until))))
-          (else (fail "lua-interp: a local of more than three values from one expression")))))
+          ((= m 4)
+           (let-values ((x1 x2 x3 x4) (li-ev e env))
+             (let ((c1 (cell x1)) (c2 (cell x2)) (c3 (cell x3)) (c4 (cell x4)))
+               (li-block b (+ i 1) (list (li-name (get ns (+ j 3))) c4 (list (li-name (get ns (+ j 2))) c3
+                                         (list (li-name (get ns (+ j 1))) c2 (list (li-name (get ns j)) c1 inner))))
+                         ret brk until))))
+          (else (fail "lua-interp: a local of more than four values from one expression")))))
 
 ; A name, or an attributed name {attrib, line, name, attribute}.
 (define (li-name x) (if (= (kind x) "string") x (get x 3)))
@@ -180,8 +186,12 @@
           ((= tag "func") (li-func e env))
           ((= tag "vararg") (let ((va (ic-lookup env "..."))) (va-all va)))
           ((= tag "table") (li-table e env))
-          ((= tag "paren") (li-ev (get e 3) env))
+          ((= tag "paren") (li-paren (get e 3) env))
           (else (li-const e tag env)))))
+
+; (e): one value of e. A let keeps one value of a call; any other expression has one.
+(define (li-paren e env)
+  (if (get MULTI (get e 1)) (let ((v (li-ev e env))) v) (li-ev e env)))
 
 (define (li-call f es env) (if (li-multi? es) (ic-call* f es KIDS env) (ic-call f es KIDS env)))
 
@@ -216,15 +226,19 @@
         (li-fields t (get e 4) KIDS env)
         t)))
 
-; Items whose last passes all its values: one list* (up to four items).
+; Items whose last passes all its values: one list* (up to nine items).
 (define (li-list items env)
   (let ((n (- (len items) (- KIDS 1))))
     (cond ((= n 1) (list* (li-ev (get items 3) env)))
           ((= n 2) (list* (li-ev (get items 3) env) (li-ev (get items 4) env)))
           ((= n 3) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env)))
-          ((= n 4) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env)
-                          (li-ev (get items 6) env)))
-          (else (fail "lua-interp: a table of more than four items before a multiple value")))))
+          ((= n 4) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env)))
+          ((= n 5) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env) (li-ev (get items 7) env)))
+          ((= n 6) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env) (li-ev (get items 7) env) (li-ev (get items 8) env)))
+          ((= n 7) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env) (li-ev (get items 7) env) (li-ev (get items 8) env) (li-ev (get items 9) env)))
+          ((= n 8) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env) (li-ev (get items 7) env) (li-ev (get items 8) env) (li-ev (get items 9) env) (li-ev (get items 10) env)))
+          ((= n 9) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env) (li-ev (get items 7) env) (li-ev (get items 8) env) (li-ev (get items 9) env) (li-ev (get items 10) env) (li-ev (get items 11) env)))
+          (else (fail "lua-interp: a table of more than nine items before a multiple value")))))
 
 (define (li-items t items j env)
   (if (<= j (len items))

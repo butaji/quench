@@ -105,10 +105,10 @@
              "for" "send")))
 
 ; Whether `body` applies a primitive or a function to the variables `binds` makes (the head
-; among them), each once
-; and in their order, its other operands constants or variables no set! writes, or sets a
-; variable to the one it makes: then their codes may take their places, evaluated in the same
-; order, and nothing they run can change what the other operands read.
+; among them), each once and in their order, the operands before the last of them constants or
+; variables no set! writes (any not reading them may follow), or sets a variable to the one it makes: then their
+; codes may take their places, evaluated in the same order, and nothing they run can change
+; what the operands before them read.
 (define (applies-binds? binds body st)
   (and (= (kind body) "table")
        (if (= (get body 1) "set!")
@@ -121,9 +121,20 @@
       (let ((a (get body i)))
         (cond ((and (<= k (len binds)) (= a (get (get binds k) 1))) (set! k (+ k 1)))
               ((bound-by? binds a) (set! ok #f))
-              (else (set! ok (or (constant? a) (and (= (kind a) "string") (not (get (get st "mut") a))))))))
+              ((<= k (len binds)) (set! ok (or (constant? a) (and (= (kind a) "string") (not (get (get st "mut") a))))))
+              (else (set! ok (not (mentions? a binds))))))
       (set! i (+ i 1)))
     (and ok (> k (len binds)))))
+
+; Whether residual code c reads a variable binds makes.
+(define (mentions? c binds)
+  (if (= (kind c) "table")
+      (let ((hit #f) (i 1))
+        (while (and (not hit) (<= i (len c)))
+          (set! hit (mentions? (get c i) binds))
+          (set! i (+ i 1)))
+        hit)
+      (bound-by? binds c)))
 
 (define (wrap-let binds body st)
   (if (= (len binds) 0)

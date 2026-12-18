@@ -29,7 +29,7 @@
 (define (stable-put! name k v) (put! (global-get name) k v) (invalidate! (.. name "." k)))
 
 ; A method call o:name(args): residual, the VM's self call (send).
-(define (method o name a b c d) ((get o name) o a b c d))
+(define (method o name ...) (call* (get o name) o (...)))
 
 ; A function's varargs as one value, and all of them again (Lua's table.pack and table.unpack).
 (define (va-pack ...) (call* (get table "pack") (...)))
