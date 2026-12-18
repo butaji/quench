@@ -11,7 +11,6 @@ pub(in crate::host::shared_vm) fn initialize(context: &mut Context<'_>) -> Resul
     context.scoped(crate::modules::util_lazy_shared_vm::install_lazy_globals)?;
     let global = context.global_root()?;
     install_bootstrap_require(context, global)?;
-    route_queue_microtask(context, global)?;
     install_host_hooks(context, global)?;
     context.scoped(install_performance_global)?;
     #[cfg(quench_openssl_provider)]
@@ -24,6 +23,9 @@ pub(in crate::host::shared_vm) fn initialize(context: &mut Context<'_>) -> Resul
     // default; retain the standard getter shape even when the engine lacks it.
     // Before the snapshot point: it reads nothing of the process.
     context.scoped(install_global_descriptors)?;
+    // After the descriptors: they read `queueMicrotask`'s own fields, which would otherwise build
+    // its lazy binding during startup.
+    route_queue_microtask(context, global)?;
     // Capture once, after the last intrinsic definition (the descriptors above included) and
     // before any preload or entry: a holder sealed in its final startup state compares equal at
     // every later `enter_startup_intrinsics`, so entering swaps nothing until a script changes it.
@@ -45,14 +47,31 @@ fn install_console_global(context: &mut Context<'_>, global: RootId) -> Result<(
 }
 
 /// Defines the `require` the process `getBuiltinModule` bootstrap reaches builtins through, under
-/// a private global key so ESM does not acquire a user-visible global `require`.
+/// a private global key so ESM does not acquire a user-visible global `require`. It is a lazy
+/// global: its record is built on the first read of the key, in the startup intrinsics.
 fn install_bootstrap_require(context: &mut Context<'_>, global: RootId) -> Result<(), RootedError> {
+    let initializer = context.host_function(operation!("bootstrapRequireInitialize"))?;
+    context.define_lazy_data_properties_rooted(global, &[BOOTSTRAP_REQUIRE], true, initializer)?;
+    context.release_root(initializer);
+    Ok(())
+}
+
+/// The lazy initializer of the bootstrap `require`: builds its record and defines the key with
+/// it. The initializer runs with the startup intrinsics in place, so the record's parent map
+/// captures the original primordials whatever a preload or the entry has done.
+pub(crate) fn initialize_bootstrap_require(
+    context: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let bootstrap_filename =
         inline_directory(context)?.join(node_host(context).input.inline_source().label());
     let bootstrap_require = create_require(context, &bootstrap_filename)?;
-    set(context, global, BOOTSTRAP_REQUIRE, bootstrap_require)?;
+    let global = context.global_root()?;
+    let key = context.string_rooted(BOOTSTRAP_REQUIRE);
+    context.define_data_property_rooted(global, key, bootstrap_require, true, true, true)?;
     context.release_root(bootstrap_require);
-    Ok(())
+    Ok(context.undefined())
 }
 
 /// Defines the host hooks the bootstrap reads from the global: the builtin export values and
@@ -220,6 +239,9 @@ pub(super) fn preload_modules(context: &mut Context<'_>) -> Result<(), RootedErr
         .repeated_values()
         .find_map(|(name, values)| (name == "--require").then(|| values.to_vec()))
         .unwrap_or_default();
+    if requires.is_empty() {
+        return Ok(());
+    }
     let global = context.global_root()?;
     let require = get(context, global, BOOTSTRAP_REQUIRE)?;
     let undefined = context.undefined();
