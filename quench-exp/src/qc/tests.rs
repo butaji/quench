@@ -1,8 +1,8 @@
-//! QuenchCode end to end on the VM: programs compiled by the bootstrap and by qc.qc run alike,
-//! and qc.qc compiled by itself is a fixpoint equal to the bootstrap's image.
+//! QuenchCode end to end on the VM: programs compiled by the bootstrap and by native qc.qc run
+//! alike; qc.qc, as bytecode compiled by itself and natively, reproduces the bootstrap's image.
 
 use crate::proto::Proto;
-use crate::qc::boot::{compile, compiler, program, run};
+use crate::qc::boot::{compile, compiler, run};
 use crate::qc::compile::compile_chunk;
 use crate::qc::image;
 use crate::qc::primitives::register;
@@ -38,14 +38,14 @@ fn result(vm: &mut Vm, p: Proto) -> String {
 }
 
 #[test]
-fn programs_run_the_same_from_both_compilers() {
+fn programs_run_the_same_from_the_bootstrap_and_native_qc() {
     let mut vm = vm();
-    let qc = compiler(&mut vm, "qc").unwrap();
+    let qc = compiler(&mut vm).unwrap();
     for &(src, want) in PROGRAMS {
         let boot = compile_chunk(&mut vm, &read_all(src.as_bytes()).unwrap(), "main").unwrap();
         assert_eq!(result(&mut vm, boot), want, "bootstrap: {src}");
         let hosted = compile(&mut vm, qc, src.as_bytes(), "main").unwrap();
-        assert_eq!(result(&mut vm, hosted), want, "qc.qc: {src}");
+        assert_eq!(result(&mut vm, hosted), want, "native qc.qc: {src}");
     }
 }
 
@@ -63,6 +63,14 @@ fn qc_compiles_itself_to_a_fixpoint_equal_to_the_bootstrap() {
     let p2 = compile(&mut vm, stage2, QC_SOURCE, "qc").unwrap();
     assert_eq!(image::write(&mut vm, &p2), image1, "qc.qc compiled by itself is a fixpoint");
     assert_eq!(image1, stage0, "and equals the bootstrap's compilation");
-    let embedded = program(&mut vm, "qc").unwrap();
-    assert_eq!(image::write(&mut vm, &embedded), stage0, "the embedded image is the bootstrap's");
+}
+
+
+#[test]
+fn native_qc_compiles_qc_to_the_bootstrap_image() {
+    let mut vm = vm();
+    let boot = compile_chunk(&mut vm, &read_all(QC_SOURCE).unwrap(), "qc").unwrap();
+    let qc = compiler(&mut vm).unwrap();
+    let p = compile(&mut vm, qc, QC_SOURCE, "qc").unwrap();
+    assert_eq!(image::write(&mut vm, &p), image::write(&mut vm, &boot));
 }

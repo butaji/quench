@@ -3,5 +3,12 @@
 version = 4
 
 [[package]]
+name = "qc-macro"
+version = "0.1.0"
+
+[[package]]
 name = "quench-exp"
 version = "0.1.0"
+dependencies = [
+ "qc-macro",
+]
