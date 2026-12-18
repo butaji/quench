@@ -105,10 +105,10 @@
              "for" "send")))
 
 ; Whether `body` applies a primitive or a function to the variables `binds` makes (the head
-; among them), each once
-; and in their order, its other operands constants or variables no set! writes, or sets a
-; variable to the one it makes: then their codes may take their places, evaluated in the same
-; order, and nothing they run can change what the other operands read.
+; among them), each once and in their order, the operands before the last of them constants or
+; variables no set! writes (any may follow), or sets a variable to the one it makes: then their
+; codes may take their places, evaluated in the same order, and nothing they run can change
+; what the operands before them read.
 (define (applies-binds? binds body st)
   (and (= (kind body) "table")
        (if (= (get body 1) "set!")
@@ -121,7 +121,7 @@
       (let ((a (get body i)))
         (cond ((and (<= k (len binds)) (= a (get (get binds k) 1))) (set! k (+ k 1)))
               ((bound-by? binds a) (set! ok #f))
-              (else (set! ok (or (constant? a) (and (= (kind a) "string") (not (get (get st "mut") a))))))))
+              ((<= k (len binds)) (set! ok (or (constant? a) (and (= (kind a) "string") (not (get (get st "mut") a))))))))
       (set! i (+ i 1)))
     (and ok (> k (len binds)))))
 
