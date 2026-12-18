@@ -4,6 +4,11 @@ use crate::domain::Domain;
 use crate::heap::Heap;
 use crate::repr::word::{Boxed, Shape};
 use crate::term::{NodeRef, Store, T};
+use smallvec::SmallVec;
+
+/// The parts of a list node held inline: a node of up to this many items is built without a heap
+/// buffer.
+const INLINE_PARTS: usize = 8;
 
 impl Heap {
     /// The word of a quoted constant: integers, doubles, symbols, byte strings and lists of them.
@@ -14,7 +19,7 @@ impl Heap {
             NodeRef::Sym(s) => self.sym(store.name(s)),
             NodeRef::Bytes(b) => self.bytes(b),
             NodeRef::List(items) => {
-                let words: Vec<Boxed> = items.iter().map(|&x| self.from_term(store, x)).collect();
+                let words: SmallVec<[Boxed; INLINE_PARTS]> = items.iter().map(|&x| self.from_term(store, x)).collect();
                 self.list(&words)
             }
         }
@@ -24,7 +29,7 @@ impl Heap {
     pub fn to_term(&self, v: Boxed, store: &mut Store) -> T {
         match v.shape() {
             Shape::Tuple(i) => {
-                let parts: Vec<T> = self.span(i).iter().map(|&x| self.to_term(x, store)).collect();
+                let parts: SmallVec<[T; INLINE_PARTS]> = self.span(i).iter().map(|&x| self.to_term(x, store)).collect();
                 store.list(&parts)
             }
             _ => self.leaf_term(v, store),
