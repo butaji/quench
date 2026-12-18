@@ -83,8 +83,8 @@
 (define (lc-set-top t)
   (if (> t (get lc-f "regs")) (put! lc-f "regs" t))
   (put! lc-f "free" t))
-; Whether r is the top temporary: a value built at a base may be built right there.
-(define (lc-top? r) (= (+ r 1) (get lc-f "free")))
+; Whether r is the top temporary (not a local): a value built at a base may be built right there.
+(define (lc-top? r) (and (= (+ r 1) (get lc-f "free")) (>= r (lc-level (get lc-f "nvars")))))
 (define (lc-site)
   (let ((s (get lc-f "sites")))
     (put! lc-f "sites" (+ s 1))

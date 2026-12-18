@@ -26,11 +26,12 @@ fn print(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 pub fn run(src: &str) -> Result<String, String> {
     let mut vm = Vm::new();
+    crate::lib::open_all(&mut vm);
     vm.register_native("print", print);
-    let compiler = install(&mut vm)?;
+    install(&mut vm)?;
     OUT.with_borrow_mut(Vec::clear);
     let shown = |vm: &mut Vm, e: Value| String::from_utf8_lossy(&vm.print_value(e)).into_owned();
-    let f = load(&mut vm, compiler, src.as_bytes(), "t").map_err(|e| shown(&mut vm, e))?;
+    let f = load(&mut vm, src.as_bytes(), "t").map_err(|e| shown(&mut vm, e))?;
     vm.call(f, &[]).map_err(|e| shown(&mut vm, e))?;
     Ok(OUT.with_borrow(|o| String::from_utf8_lossy(o).into_owned()))
 }
@@ -47,6 +48,7 @@ fn arithmetic_and_print() {
 #[test]
 fn locals_assignment_and_control() {
     check("local a, b = 1, 2; a, b = b, a; print(a, b)", "2\t1\n");
+    check("local o = {f = function(_, x) return x end} local q = 1 q = o:f(q) q = {q} print(q[1])", "1\n");
     check("local x = 0; for i = 1, 10 do x = x + i end; print(x)", "55\n");
     check("local x = 0; for i = 10, 1, -2 do x = x + i end; print(x)", "30\n");
     check("local i = 0; while i < 5 do i = i + 1; if i == 3 then break end end; print(i)", "3\n");
@@ -82,4 +84,5 @@ fn folding_goto_and_errors() {
     assert_eq!(run("::a:: ::a::").unwrap_err(), "t:1: label 'a' already defined on line 1");
     assert_eq!(run("goto f; local a; ::f:: print(a)").unwrap_err(), "t:1: <goto f> at line 1 jumps into the scope of local 'a'");
 }
+
 
