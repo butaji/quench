@@ -148,8 +148,10 @@ impl Base {
 
     /// The `i`th word of the mapping, at byte offset `at`.
     fn word(&self, at: usize) -> u32 {
-        let bytes: [u8; WORD] = self.map.bytes()[at..at + WORD].try_into().expect("a word");
-        u32::from_le_bytes(bytes)
+        debug_assert!(at + WORD <= self.map.len, "a word of the image");
+        // SAFETY: `image::load` checked that every record, item and name the layout places lies in
+        // the mapping, and the image is read only on a little-endian host (see the module docs).
+        u32::from_le(unsafe { self.map.ptr.add(at).cast::<u32>().read_unaligned() })
     }
 
     fn payload(&self, at: usize) -> u64 {
@@ -202,9 +204,9 @@ impl Base {
 
 /// The index words a base needs over `views`, built as the base's `find` reads them.
 #[must_use]
-pub fn index_for(views: &[NodeRef], slots: usize) -> Vec<u32> {
+pub fn index_for<'a>(terms: impl Iterator<Item = (usize, NodeRef<'a>)>, slots: usize) -> Vec<u32> {
     let mut index = vec![0u32; slots];
-    for (i, &view) in views.iter().enumerate() {
+    for (i, view) in terms {
         let slot = empty_slot(&index, view);
         index[slot] = u32::try_from(i + 1).expect("term store overflow");
     }

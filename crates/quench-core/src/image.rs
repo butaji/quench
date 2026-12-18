@@ -215,7 +215,7 @@ struct Sections {
 
 fn encode(m: &Machine, digest: u64, lib: Option<(T, &Library, &ProgramCode, &[u32])>) -> Option<Out> {
     let st = &m.store;
-    if st.live() != st.len() || !m.out.is_empty() || !m.pinned.is_empty() {
+    if !m.out.is_empty() || !m.pinned.is_empty() {
         return None;
     }
     let mut s = node_sections(st);
@@ -225,8 +225,7 @@ fn encode(m: &Machine, digest: u64, lib: Option<(T, &Library, &ProgramCode, &[u3
     }
     pad(&mut s.blob);
     let slots = (st.len() * SLOTS_PER_TERM).next_power_of_two().max(MIN_SLOTS);
-    let views: Vec<NodeRef> = (0..st.len()).map(|i| st.node(T(word_of(i)))).collect();
-    let index = index_for(&views, slots);
+    let index = index_for(st.live_views(), slots);
     let name_slots = st.name_slots();
     let mut out = Out::new();
     let library = lib.map_or(NONE, |(t, _, _, _)| t.0);
