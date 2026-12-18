@@ -11,11 +11,12 @@ use crate::domain::Domain;
 use crate::heap::Heap;
 use crate::repr::word::Boxed;
 use crate::kernel::Machine;
-use crate::residual::exec::{Callee, Exit, Step, invoke, run_main};
+use crate::residual::exec::{Callee, invoke, run_main};
 use crate::residual::seed::ProgramCode;
 use crate::residual::{self, Program, State};
 use crate::term::{NodeRef, Sym, T};
 use crate::trace::Phases;
+use super::finish;
 
 /// The DSL entry: `(pe-program-with e installs library)`, the first projection.
 const ENTRY: &str = "pe-program-with";
@@ -40,34 +41,27 @@ pub fn specialize(m: &mut Machine, e: T, installs: T, library: T, clock: &Phases
     let mut st = State::new(pe);
     // The arguments are made after `run_main`, which may collect: a word held in a Rust local
     // across a call is not a root.
-    let entry = value(run_main(&program, &mut st))?;
+    let entry = finish(run_main(&program, &mut st))?;
     clock.mark("spec.init", m.store.live());
     let args = [e, installs, library].map(|t| st.heap.from_term(&m.store, t));
     clock.mark("spec.args", m.store.live());
     let start = st.stack.len();
     st.stack.extend_from_slice(&args);
-    let result = value(invoke(&program, &mut st, Callee::Value(entry), start))?;
+    let result = finish(invoke(&program, &mut st, Callee::Value(entry), start))?;
     clock.mark("spec.pe", m.store.live());
     let code = st.heap.to_term(result, &mut m.store);
     clock.mark("spec.to_term", m.store.live());
     if keep {
-        export(m, &st.heap);
-        clock.mark("spec.export", m.store.live());
+        export_kept(m, &st.heap, clock);
     }
     m.teardown.end((program, st));
     Ok(code)
 }
 
-/// The value of a step that must not fail.
-fn value(step: Step) -> Result<crate::repr::word::Boxed, String> {
-    match step {
-        Ok(v) => Ok(v),
-        Err(flow) => match *flow {
-            Exit::Abort(v) => Ok(v),
-            Exit::Fault(f) => Err(format!("internal error: {:?}", f.map(|v| v.shape()))),
-            Exit::Tail(..) => Err("internal error: tail call escaped".into()),
-        },
-    }
+/// Exports the partial evaluator's state for the words path (`keep`).
+fn export_kept(m: &mut Machine, heap: &Heap, clock: &Phases) {
+    export(m, heap);
+    clock.mark("spec.export", m.store.live());
 }
 
 /// Every DSL value the machine holds, as a word: a closure as its data (`(closure params body ())`),
