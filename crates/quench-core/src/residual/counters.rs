@@ -43,6 +43,8 @@ pub struct Counters {
     rows: FxHashMap<u32, u64>,
     /// The instructions executed in each function, by function index.
     funcs: Vec<u64>,
+    /// The static calls made, by (caller, callee) function index.
+    edges: FxHashMap<(u32, u32), u64>,
 }
 
 /// The kind index of an instruction.
@@ -72,6 +74,9 @@ pub fn note(counts: &mut Counters, func: u32, code: &Code, ins: Ins) {
         counts.funcs.resize(f + 1, 0);
     }
     counts.funcs[f] += 1;
+    if let Ins::Call { func: callee, .. } | Ins::Tail { func: callee, .. } = ins {
+        *counts.edges.entry((func, callee)).or_default() += 1;
+    }
     if let Ins::Row { row, .. } = ins {
         *counts.rows.entry(code.rows[usize::from(row)].0.0).or_default() += 1;
     }
@@ -128,6 +133,12 @@ pub fn report_funcs(counts: &Counters, program: &super::exec::Program) {
     for (n, i) in funcs.into_iter().take(TOP_FUNCS) {
         let label = program.funcs.get(i).map_or("", |f| f.label.as_str());
         eprintln!("counters function #{i} {n} {label}");
+    }
+    let mut edges: Vec<(u64, (u32, u32))> = counts.edges.iter().map(|(&e, &n)| (n, e)).collect();
+    edges.sort_unstable_by(|a, b| b.cmp(a));
+    for (n, (caller, callee)) in edges.into_iter().take(TOP_FUNCS) {
+        let label = program.funcs.get(caller as usize).map_or("", |f| f.label.as_str());
+        eprintln!("counters call #{caller} -> #{callee} {n} {}", label.chars().take(150).collect::<String>());
     }
 }
 
