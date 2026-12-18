@@ -1,0 +1,3 @@
+float	true
+integer	true
+false	bad argument #1 to 'os.time' (table expected, got number)
