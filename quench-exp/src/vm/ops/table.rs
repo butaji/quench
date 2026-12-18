@@ -12,7 +12,7 @@ use crate::vm::site::Site;
 
 /// The cached answer of `t.k` at site `s` (see `site.rs`), if the cache holds it.
 #[inline(always)]
-fn cached_get(t: Value, s: *const Site) -> Option<Value> {
+pub(crate) fn cached_get(t: Value, s: *const Site) -> Option<Value> {
     if !t.is(TAG_TABLE) {
         return None;
     }
@@ -40,7 +40,7 @@ fn cached_get(t: Value, s: *const Site) -> Option<Value> {
 
 /// Stores `t.k = v` through site `s` if the cache covers it; returns whether it did.
 #[inline(always)]
-fn cached_set(vm: &mut Vm, t: Value, s: *const Site, v: Value) -> bool {
+pub(crate) fn cached_set(vm: &mut Vm, t: Value, s: *const Site, v: Value) -> bool {
     if !t.is(TAG_TABLE) {
         return false;
     }

@@ -57,7 +57,7 @@ fn vm_param() -> T {
 
 fn konst_struct(strings: usize, data: usize) -> T {
     let array = |n: usize| t().bracket(t().id("Value").p(";").usize(n));
-    let fields = t().id("s").p(":").add(array(strings)).p(",").id("d").p(":").add(array(data)).p(",").id("meta").p(":").id("Value").p(",").id("g").p(":").id("usize");
+    let fields = t().id("s").p(":").add(array(strings)).p(",").id("d").p(":").add(array(data)).p(",").id("meta").p(":").id("Value").p(",").id("g").p(":").id("usize").p(",").id("sites").p(":").p("*").id("mut").path(&["crate", "vm", "site", "Site"]);
     t().p("#").bracket(t().id("allow").paren(t().id("dead_code"))).id("pub").id("struct").id("K").brace(fields)
 }
 
@@ -137,9 +137,10 @@ fn install(e: &Emit) -> T {
         .p("=")
         .bracket(t().commas(data))
         .p(";");
-    let leak = call(&["Box", "leak"], [call(&["Box", "new"], [t().id("K").brace(t().commas([ident("s"), ident("d"), ident("meta"), ident("g")]))])]);
+    let leak = call(&["Box", "leak"], [call(&["Box", "new"], [t().id("K").brace(t().commas([ident("s"), ident("d"), ident("meta"), ident("g"), ident("sites")]))])]);
     body = body
         .add(crate::tokens::let_("meta", tried(rt("closure_meta", [t().id("call_native")]))))
+        .add(crate::tokens::let_("sites", call(&["rt", "sites"], [t().usize(e.sites)])))
         // The program's globals: registry slots from `g`, nil until defined.
         .add(crate::tokens::let_("g", t().id("vm").p(".").id("registry").p(".").id("len").paren(t())))
         .add(t().id("vm").p(".").id("registry").p(".").id("resize").paren(t().commas([t().id("g").p("+").usize(e.facts.globals.len()), t().path(&["Value", "NIL"])])).p(";"))

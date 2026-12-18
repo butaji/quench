@@ -7,7 +7,8 @@
 //! holds collection off for the call's duration.
 
 use crate::value::{INT_MAX, INT_MIN, TAG_STR, TAG_TABLE, Value};
-use crate::vm::{Arith, Args, N, NativeFn, Vm};
+use crate::vm::site::Site;
+use crate::vm::{Arith, Args, N, NativeFn, Vm, cached_get, cached_set};
 
 pub type R = Result<Value, Value>;
 
@@ -86,6 +87,35 @@ pub fn get(vm: &mut Vm, t: Value, k: Value) -> R {
         }
     }
     vm.index_value(t, k)
+}
+
+/// A program's inline-cache sites, one per constant-key field access: permanent, like the
+/// program's functions (tables watching a site hold its address).
+pub fn sites(n: usize) -> *mut Site {
+    Box::leak((0..n).map(|_| Site::EMPTY).collect::<Box<[Site]>>()).as_mut_ptr()
+}
+
+#[inline(always)]
+pub fn site(sites: *mut Site, i: usize) -> *mut Site {
+    sites.wrapping_add(i)
+}
+
+/// `t.key` for a constant string `key`, cached at site `s` as the `GetField` instruction is.
+#[inline(always)]
+pub fn get_field(vm: &mut Vm, t: Value, key: Value, s: *mut Site) -> R {
+    match cached_get(t, s) {
+        Some(v) => Ok(v),
+        None => vm.index_str(t, key.as_ptr(), s).map_err(|()| vm.err),
+    }
+}
+
+/// `t.key = v` for a constant string `key`, cached at site `s` as the `SetField` instruction is.
+#[inline(always)]
+pub fn put_field(vm: &mut Vm, t: Value, key: Value, v: Value, s: *mut Site) -> Result<(), Value> {
+    if cached_set(vm, t, s, v) {
+        return Ok(());
+    }
+    vm.set_field(t, key.as_ptr(), v, s).map_err(|()| vm.err)
 }
 
 #[inline(always)]

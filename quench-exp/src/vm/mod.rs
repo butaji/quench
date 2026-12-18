@@ -11,6 +11,8 @@ mod frame;
 mod gc;
 mod meta;
 mod ops;
+
+pub(crate) use ops::{cached_get, cached_set};
 mod run;
 
 use std::alloc::{Layout, alloc_zeroed};
