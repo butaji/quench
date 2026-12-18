@@ -257,19 +257,23 @@ impl Vm {
         }
         self.materialize_program_constants(ProgramId::MAIN, program);
         let start = self.heap.begin_builtins();
-        if projection.is_some() {
+        if projection.is_some() && scope != builtins::RealmScope::Bare {
             self.install_scalar_realm(program)?;
         } else {
             self.install_builtins(program, scope)?;
         }
         self.heap.finish_builtins(start);
         crate::host::phase_end(crate::host::PhaseEnd::RealmBuilt);
-        if let Some(projection) = projection {
-            let mut context = crate::NativeContext::new(self);
-            (projection.initialize)(&mut context)
-                .map_err(|error| context.finish_error(error))?;
-        } else {
-            self.initialize_host(globals)?;
+        match projection {
+            Some(projection) if scope == builtins::RealmScope::Bare => {
+                self.initialize_host(globals, Some(projection.initialize))?;
+            }
+            Some(projection) => {
+                let mut context = crate::NativeContext::new(self);
+                (projection.initialize)(&mut context)
+                    .map_err(|error| context.finish_error(error))?;
+            }
+            None => self.initialize_host(globals, None)?,
         }
         Ok(())
     }
@@ -389,13 +393,30 @@ impl<'a> crate::api::FirstRealm<'a> {
         scope: builtins::RealmScope,
         candidate: Option<crate::entry_runtime::ScalarEntryInitializer>,
     ) -> Result<&'a mut Vm, JsError> {
-        // Only this consuming edge owns the first program's preparation.
-        // A replacement realm can be running inside the compiler itself.
-        crate::host::phase_end(crate::host::PhaseEnd::ProgramPrepared);
-        let vm = self.into_vm();
         let projection = candidate
             .filter(|_| crate::staged::scalar_realm::prove(program))
             .map(|initialize| ScalarRealmProof { initialize });
+        self.install_checked(program, scope, projection)
+    }
+
+    pub(crate) fn install_bare_with_projection(
+        self,
+        program: &Rc<ResidualProgram>,
+        alias: &'static str,
+        initialize: crate::entry_runtime::ScalarEntryInitializer,
+    ) -> Result<&'a mut Vm, JsError> {
+        let projection = crate::staged::scalar_realm::prove_bare(program, &*self.vm().host, alias)
+            .then_some(ScalarRealmProof { initialize });
+        self.install_checked(program, builtins::RealmScope::Bare, projection)
+    }
+
+    fn install_checked(
+        self,
+        program: &Rc<ResidualProgram>,
+        scope: builtins::RealmScope,
+        projection: Option<ScalarRealmProof>,
+    ) -> Result<&'a mut Vm, JsError> {
+        let vm = self.into_vm();
         vm.install_program_with_projection(program, scope, projection)?;
         Ok(vm)
     }

@@ -4,8 +4,11 @@ use crate::staged::abstract_host::HostObject;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Fact {
     Number(Option<u32>),
+    NumberOrUndefined,
     Scalar,
     Undefined,
+    ArgumentText,
+    ArgumentTextOrUndefined,
     Host(HostObject),
     NumberFunction,
     Unknown,
@@ -17,9 +20,15 @@ impl Fact {
         match (self, other) {
             (a, b) if a == b => a,
             (Number(a), Number(b)) => Number(if a == b { a } else { None }),
-            (Number(_), Scalar | Undefined)
-            | (Scalar | Undefined, Number(_))
-            | (Scalar | Undefined, Scalar | Undefined) => Scalar,
+            (Number(_), NumberOrUndefined | Undefined)
+            | (NumberOrUndefined | Undefined, Number(_))
+            | (NumberOrUndefined, Undefined)
+            | (Undefined, NumberOrUndefined) => NumberOrUndefined,
+            (ArgumentText, ArgumentTextOrUndefined | Undefined)
+            | (ArgumentTextOrUndefined | Undefined, ArgumentText)
+            | (ArgumentTextOrUndefined, Undefined)
+            | (Undefined, ArgumentTextOrUndefined) => ArgumentTextOrUndefined,
+            (a, b) if a.is_scalar() && b.is_scalar() => Scalar,
             _ => Unknown,
         }
     }
@@ -28,7 +37,15 @@ impl Fact {
         matches!(self, Self::Number(_))
     }
     pub(super) const fn is_scalar(self) -> bool {
-        matches!(self, Self::Number(_) | Self::Scalar | Self::Undefined)
+        matches!(
+            self,
+            Self::Number(_)
+                | Self::NumberOrUndefined
+                | Self::Scalar
+                | Self::Undefined
+                | Self::ArgumentText
+                | Self::ArgumentTextOrUndefined
+        )
     }
 }
 

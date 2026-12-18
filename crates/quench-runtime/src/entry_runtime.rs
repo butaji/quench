@@ -21,6 +21,22 @@ pub struct EntryRuntime<H: Host> {
 }
 
 impl<H: Host> EntryRuntime<H> {
+    /// Ends preparation before the VM is constructed for any one-shot entry.
+    pub(crate) fn with_prepared<R, P>(
+        host: H,
+        prepared: P,
+        make: impl FnOnce(H) -> Runtime<H>,
+        mode: ExecutionMode,
+        memory: MemoryPolicy,
+        teardown: Teardown,
+        run: impl FnOnce(&mut Runtime<H>, P) -> R,
+    ) -> R {
+        crate::host::phase_end(crate::host::PhaseEnd::ProgramPrepared);
+        Self::with(|| make(host), mode, memory, teardown, |runtime| {
+            run(runtime, prepared)
+        })
+    }
+
     /// Construct and run the entry in the same scope. Pass the constructor so the
     /// caller passes only its captures across the call boundary, even without inlining.
     pub fn with<R>(

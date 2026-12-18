@@ -51,8 +51,16 @@ fn execute_chunk(
 ) -> Result<(), String> {
     let program = compiler::compile_chunk(input, source_name).map_err(|err| err.to_string())?;
     let host = stdlib::LuaHost::new(source_name, script_args);
-    EntryRuntime::run_bare(host, program, mode, memory_policy(mode), teardown)
-        .map_err(|err| format!("{err}"))
+    EntryRuntime::run_projected_bare(
+        host,
+        program,
+        mode,
+        memory_policy(mode),
+        teardown,
+        compiler::GLOBAL_ENV_NAME,
+        stdlib::LuaHost::initialize_scalar,
+    )
+    .map_err(|err| format!("{err}"))
 }
 
 /// Parses Lua CLI flags/arguments and executes the selected chunks on the calling thread.
