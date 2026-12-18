@@ -14,19 +14,10 @@
 //! returns the final state.
 
 use quench_core::term::T;
-use quench_lua_syntax::ast::{Block, Expr, UnOp};
+use quench_lua_syntax::ast::{Block, Expr};
 
+use super::types::Ty;
 use super::{LoopCtx, Lowered, Lowerer, Tail};
-
-/// An integer literal, possibly negated: a loop whose start and step are such literals is an int
-/// loop, so its entry needs no test.
-fn is_int_literal(e: &Expr) -> bool {
-    match e {
-        Expr::Int(..) => true,
-        Expr::Unary { op: UnOp::Neg, expr, .. } => matches!(**expr, Expr::Int(..)),
-        _ => false,
-    }
-}
 
 /// The slots of the iterator triple a generic `for` evaluates to: function, state, control.
 const ITER_FN: i64 = 0;
@@ -183,19 +174,20 @@ impl Lowerer<'_> {
         let states = self.currents(names);
         let lp = self.fresh("lp");
         let control = [self.fresh("i"), self.fresh("left"), self.fresh("lim"), self.fresh("step")];
-        let (closure, breaks) = self.for_step(var, lp, control, body, names)?;
-        let int_known = is_int_literal(start) && step.is_none_or(is_int_literal);
-        let looped = self.for_entry(lp, closure, [ts, tl, tst], &states, int_known);
+        let int_loop = self.type_of(start) == Ty::Int && step.is_none_or(|e| self.type_of(e) == Ty::Int);
+        let var_ty = if int_loop { Ty::Int } else { Ty::Unknown };
+        let (closure, breaks) = self.for_step(var, var_ty, lp, control, body, names)?;
+        let looped = self.for_entry(lp, closure, [ts, tl, tst], &states, int_loop);
         let with_start = self.for_bounds([ts, tl, tst], [s, l, st], check, looped);
         Ok(self.checked(with_start, breaks))
     }
 
     /// The step closure of a numeric for: the loop variable is bound to the control value, then
     /// the body runs and the step recurs. Also returns whether the body has a `break`.
-    fn for_step(&mut self, var: &str, lp: T, control: [T; 4], body: &Block, names: &[String]) -> Lowered<(T, bool)> {
+    fn for_step(&mut self, var: &str, var_ty: Ty, lp: T, control: [T; 4], body: &Block, names: &[String]) -> Lowered<(T, bool)> {
         let mark = self.scope_mark();
         let cell = self.needs_cell(var);
-        let local = self.declare(var, cell);
+        let local = self.declare_typed(var, cell, var_ty);
         let params = self.bind_params(names);
         let (inner, breaks) = self.in_loop(names, |me| me.block(&body.stmts, Tail::Yield(names)))?;
         let done = self.done_state(names);

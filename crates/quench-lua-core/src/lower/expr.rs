@@ -3,6 +3,7 @@
 use quench_core::term::T;
 use quench_lua_syntax::ast::{BinOp, Expr, Span, UnOp};
 
+use super::types::{Ty, typed_head};
 use super::{Lowered, Lowerer};
 
 impl Lowerer<'_> {
@@ -55,10 +56,11 @@ impl Lowerer<'_> {
         }
     }
 
-    /// `(lua-index table key)`.
+    /// `(lua-index table key)`, or `(lua-index-tab table key)` when the table is proven to be one.
     fn index_value(&mut self, table: &Expr, key: T) -> Lowered<T> {
+        let head = if self.type_of(table) == Ty::Table { "lua-index-tab" } else { "lua-index" };
         let t = self.expr(table)?;
-        Ok(self.app("lua-index", &[t, key]))
+        Ok(self.app(head, &[t, key]))
     }
 
     /// The list of all values of a multi-valued expression (a call or `...`); any other
@@ -127,7 +129,8 @@ impl Lowerer<'_> {
                 Ok(self.app("if", &[eq, no, yes]))
             }
             _ => {
-                let head = binary_head(op);
+                let typed = typed_head(op, self.type_of(left), self.type_of(right));
+                let head = typed.unwrap_or_else(|| binary_head(op));
                 let (a, b) = (self.expr(left)?, self.expr(right)?);
                 Ok(self.app(head, &[a, b]))
             }

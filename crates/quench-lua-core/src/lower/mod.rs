@@ -21,12 +21,15 @@ mod func;
 mod loops;
 mod rebind;
 mod stmt;
+mod types;
 
 use std::collections::HashSet;
 use std::fmt;
 
 use quench_core::term::{Store, T};
 use quench_lua_syntax::ast::{Block, Span};
+
+use types::Ty;
 
 /// A construct this lowering does not handle, or a compile-time error in the source.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,11 +46,12 @@ impl fmt::Display for LowerError {
 
 pub type Lowered<X> = Result<X, LowerError>;
 
-/// A local in scope: its DSL symbol, and whether it is a one-slot cell.
+/// A local in scope: its DSL symbol, whether it is a one-slot cell, and its proven type.
 #[derive(Clone, Debug)]
 pub(crate) struct Local {
     sym: T,
     cell: bool,
+    ty: Ty,
 }
 
 /// A loop around the current statement: its state names, and whether a `break` exits it (which
@@ -202,16 +206,22 @@ impl<'s> Lowerer<'s> {
 
     /// Declares a Lua local in the current scope; it is a cell when `cell` is set.
     pub(crate) fn declare(&mut self, name: &str, cell: bool) -> Local {
+        self.declare_typed(name, cell, Ty::Unknown)
+    }
+
+    /// Declares a local whose value has type `ty`, when no assignment in the chunk reassigns it.
+    pub(crate) fn declare_typed(&mut self, name: &str, cell: bool, ty: Ty) -> Local {
         self.fresh_count += 1;
         let sym = self.atom(&format!("{name}#{}", self.fresh_count));
-        let local = Local { sym, cell };
+        let ty = if self.assigned.contains(name) { Ty::Unknown } else { ty };
+        let local = Local { sym, cell, ty };
         self.locals.push((name.to_owned(), local.clone()));
         local
     }
 
     /// Brings a plain (non-cell) local into scope under a DSL symbol already bound.
     pub(crate) fn push_local(&mut self, name: &str, sym: T) {
-        self.locals.push((name.to_owned(), Local { sym, cell: false }));
+        self.locals.push((name.to_owned(), Local { sym, cell: false, ty: Ty::Unknown }));
     }
 
     /// Whether a new local of this name must be a cell: it is assigned, and a closure captures
