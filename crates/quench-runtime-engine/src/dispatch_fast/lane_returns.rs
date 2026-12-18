@@ -128,7 +128,7 @@ fn constant_return_step<const LEAF: u8>(cx: *mut LaneContext, r: Registers, ip: 
     Resumed::At(r, following(ip), view)
 }
 
-miss_projection! { @return @raw
+miss_projection! { @raw
     /// `LoadConst` of the register the next record, a `Return`, returns
     /// (`specialize_constant_returns`): the constant's return in one record (`step_constant_return_of`).
     /// Any return past the common one completes as the `Return` record after it does: a
@@ -154,11 +154,11 @@ pub(crate) fn return_counted_in_lane<const LEAF: u8>(
     }
 }
 
-miss_projection! { @return @raw
+miss_projection! { @raw
     /// A `Return` record's miss: a record of no values, which the staged decoder refuses
     /// (`RETURN_NO_VALUES`), settles its count and completes as the decoded record does
     /// (`return_counted_in_lane`); any other return takes `return_general_in_lane`.
-    pub(super) fn return_miss<LEAF: u8>(cx, r, ip, i, view)
+    pub(crate) fn return_miss<LEAF: u8>(cx, r, ip, i, view)
         => let Some(resumed) = if i.b == quench_runtime::bytecode::RETURN_NO_VALUES {
             // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
             unsafe { (*(*cx).vm).settle_return_count(true) };

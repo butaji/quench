@@ -208,6 +208,7 @@ macro_rules! module {
         method "moduleConstruct" (0) => construct,
         method "moduleConstructorGet" (0) => constructor_get,
         method "moduleSurfaceInitialize" (0) => initialize_surface,
+        method "modulePrototypeInitialize" (0) => initialize_prototype,
         method "moduleParentGet" (0) => parent_get,
         method "moduleParentSet" (1) => parent_set,
         method "moduleRequire" (1) => require,

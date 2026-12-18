@@ -11,4 +11,6 @@ miss_table! { fn construct_miss_of {
     PLANNED_CONSTRUCT_RETURNED = 2 => lane_row!(super::super::planned_construct_returned_miss),
     /// A construction of a target that keeps its passed values (`script_construct_keeping_miss`).
     SCRIPT_CONSTRUCT_KEEPING = 3 => lane_row!(super::super::script_construct_keeping_miss),
+    /// A construction linked to a native constructor (`native_construct_linked_miss`).
+    NATIVE_CONSTRUCT = 4 => lane_row!(super::super::native_construct_linked_miss),
 } }

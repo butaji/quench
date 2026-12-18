@@ -197,10 +197,7 @@ fn run_entry(context: &mut Context<'_>) -> Result<(), RootedError> {
         #[cfg(not(feature = "native-execution"))]
         let filename = std::fs::canonicalize(entry.path)
             .map_err(|error| RootedError::host(error.to_string()))?;
-        let module = builtin!(context, "module")?;
-        let run_main = get(context, module, "runMain")?;
-        let filename = context.string_rooted(&filename.to_string_lossy());
-        context.call_rooted(run_main, module, &[filename])?;
+        super::require_call::run_main(context, &filename)?;
     } else {
         // An inline entry (`-e`, `-p`), which only a binary that compiles source runs.
         let install = super::super::source_route(|routes| routes.inline_entry)

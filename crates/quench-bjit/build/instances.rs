@@ -271,7 +271,14 @@ impl Aliases {
     /// Project each step once. A fused row keeps its own symbol and inlines
     /// its residual steps. A single step can share the target's object code.
     fn stencil<const N: usize>(&mut self, out: &mut impl Write, nodes: &[Node; N]) {
-        let steps = nodes.map(Node::residual);
+        use library::{MEM, STORE_ROW};
+        let steps = nodes.map(|node| match node {
+            Node::Heap((STORE_ROW, true, ..)) if N == 1 => {
+                // Places lacks proved_view for replacement; sentinel 0 is no direct array/object for addition.
+                Node::Heap((STORE_ROW, true, MEM, MEM, MEM))
+            }
+            _ => node.residual(),
+        });
         if N == 1 && *nodes != steps {
             self.insert(supernode_rules::name(&steps), supernode_rules::name(nodes));
             return;
@@ -383,7 +390,11 @@ impl Node {
 fn emit_heap(out: &mut impl Write, (kind, entry, dst, a, b): library::HeapCode) -> std::fmt::Result {
     match HeapRoot::of(kind) {
         HeapRoot::Heap => write!(out, ", heap_rows::run::<{kind}, {entry}, {dst}, {a}, {b}>(s)"),
-        HeapRoot::Ic => write!(out, ", ic_rows::run::<{kind}, {entry}, {dst}, {a}>(s)"),
+        HeapRoot::IcRead => write!(out, ", ic_rows::run::<{kind}, {entry}, {dst}>(s)"),
+        HeapRoot::IcStore => {
+            let int = kind == library::IC_SET_INT_ROW;
+            write!(out, ", ic_store_rows::run::<{int}, {entry}, {a}>(s)")
+        }
         HeapRoot::Known => write!(out, ", known_rows::run::<{kind}, {entry}, {dst}, {a}>(s)"),
         HeapRoot::Read if kind == library::INDEX_ROW =>
             write!(out, ", element_rows::index_row::<{entry}, {dst}, {b}>(s)"),

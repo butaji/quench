@@ -64,6 +64,25 @@ miss_projection! {
     ]
 }
 
+miss_projection! {
+    /// A `new` site linked to the native constructor its callee was (`native_construction`): the native's
+    /// construction (`native_construct_miss`), with no call target resolved first. A callee that is no
+    /// native moves the record back to `script_construct_miss`, which resolves it.
+    #[inline(never)]
+    pub(super) fn native_construct_linked_miss<>(cx, r, ip, i, view) chain [
+        when !constructs_natively(unsafe { vm(cx) }, r.get(Register::from_raw(i.b)))
+            => requicken protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), (crate::dispatch_fast::proof::Why::WIDEN) then sibling!(script_construct_miss);
+        resume native_construct_resumed(cx, r, ip, i, view)
+    ]
+}
+
+/// Whether `callee` is a native function, whose construction `native_construct_miss` makes with no
+/// script call target: the fact a `new` site links on (`native_construct_linked_miss`).
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(super) fn constructs_natively(vm: &Vm, callee: Value) -> bool {
+    matches!(vm.function_record(callee).map(FunctionRecord::kind), Some(FunctionKind::Native(_)))
+}
+
 /// `native_construct_miss` of a user function: the forwarded parent's construction, or the receiver
 /// a super construction allocates, else the frame's own construct.
 fn user_construct_resumed(
@@ -102,8 +121,11 @@ fn native_construct_resumed(
     let vm = unsafe { vm(cx) };
     let callee = r.get(Register::from_raw(i.b));
     let returns = i.returns_from_frame();
-    match vm.function_record(callee).map(FunctionRecord::kind) {
+    let kind = vm.function_record(callee).map(FunctionRecord::kind);
+    match kind {
         Some(FunctionKind::User(..)) => return user_construct_resumed(cx, r, ip, i, callee, view),
+        // The intrinsic `Array` construction below, with no other native case asked first.
+        Some(FunctionKind::Native(Native::Array)) => {}
         Some(FunctionKind::Native(native)) if native.constructs_from_lane() && !returns => {
             let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
             // SAFETY: the construction's window is registers of the running function.
@@ -124,7 +146,11 @@ fn native_construct_resumed(
     let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
     // SAFETY: the construction's window is registers of the running function.
     let args = unsafe { std::slice::from_raw_parts(r.0.add(usize::from(i.c)), argc) };
-    let Some(array) = vm.intrinsic_array_construction(callee, args) else {
+    let array = match kind {
+        Some(FunctionKind::Native(Native::Array)) => vm.array_constructor_construction(callee, args),
+        _ => None,
+    };
+    let Some(array) = array else {
         return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
     note_allocation(vm);

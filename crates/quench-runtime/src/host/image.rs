@@ -37,6 +37,16 @@ pub fn release_bootstrap_text(marker: extern "C" fn() -> u32) {
     walk(Release(BootstrapText, marker as *const () as usize));
 }
 
+/// The first program can finish compiling before the realm is installed.
+/// Both adjacent regions are still needed. Only complete pages between
+/// the two markers in the same executable text segment may leave.
+pub fn release_compiler_text(run_end: extern "C" fn() -> u32, compile_end: extern "C" fn() -> u32) {
+    walk(CompilerText {
+        start: run_end as *const () as usize,
+        end: compile_end as *const () as usize,
+    });
+}
+
 /// Retain text through the last page preceding the phase boundary.
 pub fn release_after(marker: extern "C" fn() -> u32) {
     walk(Release(AllImages, marker as *const () as usize));
@@ -92,6 +102,34 @@ impl Mappings for BootstrapText {
 
 impl Mappings for AllImages {
     const MAIN_DATA: bool = true;
+}
+
+struct CompilerText {
+    start: usize,
+    end: usize,
+}
+
+impl CompilerText {
+    fn pages(&self, start: usize, end: usize, page: usize) -> Option<(usize, usize)> {
+        // An unordered or split image has no proven compiler interval.
+        if self.start < start || self.end >= end {
+            return None;
+        }
+        let first = self.start.next_multiple_of(page);
+        let limit = self.end - self.end % page;
+        (first < limit).then_some((first, limit))
+    }
+}
+
+impl Action for CompilerText {
+    type Scope = BootstrapText;
+    const REGISTER: bool = false;
+
+    fn apply(&self, start: usize, end: usize, page: usize) {
+        if let Some((first, limit)) = self.pages(start, end, page) {
+            discard(first, limit);
+        }
+    }
 }
 
 struct Release<L>(L, usize);
@@ -217,6 +255,18 @@ mod tests {
         assert_eq!(Loader::select_image(None), None);
         assert_eq!(Loader::select_image(Some(b'l' as libc::c_char)), None);
         assert_eq!(Walk::<Release<AllImages>>::select_image(Some(0)), Some(Image::Main));
+    }
+
+    #[test]
+    fn compiler_pages_exclude_both_live_neighbors() {
+        assert_eq!(Walk::<CompilerText>::select_image(Some(b'/' as libc::c_char)), None);
+        let range = |start, end| CompilerText { start, end }.pages(0x1000, 0x6000, 4096);
+        assert_eq!(range(0x1001, 0x4fff), Some((0x2000, 0x4000)));
+        assert_eq!(range(0x2000, 0x3000), Some((0x2000, 0x3000)));
+        assert_eq!(range(0x2001, 0x3fff), None);
+        assert_eq!(range(0x4000, 0x2000), None);
+        assert_eq!(range(0, 0x4000), None);
+        assert_eq!(range(0x2000, 0x6000), None);
     }
 
     #[test]

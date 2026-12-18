@@ -282,7 +282,8 @@ pub(crate) const fn select_complete_plain_activation(
 
 /// The completion of a `Return` record of leaf form `LEAF` past its one op (`step_return_past_op_of`),
 /// from the running activation.
-#[cfg_attr(not(quench_unoptimized), inline(always))]
+#[cold]
+#[inline(never)]
 pub(crate) fn complete_past_op_in_lane<const LEAF: u8>(
     cx: *mut LaneContext,
     value: Value,

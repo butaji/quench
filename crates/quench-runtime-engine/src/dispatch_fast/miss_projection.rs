@@ -13,8 +13,8 @@
 /// `=> enter FORM, TARGET = RESOLVE [, else sibling!(H)]` resolves the target, then enters it by `enter_resolved`
 /// (its `None` takes the fallback too). `=> exit REASON [, when TEST]` leaves the lane by `exit`, where TEST holds.
 ///
-/// A leading `@lane`, `@return` or `@view` names the definer that defines the handler (`lane_handler!`,
-/// `return_handler!`, `view_handler!`); without one it is `script_handler!`. A `@raw` after the definer
+/// A leading `@lane` or `@view` names the definer that defines the handler (`lane_handler!`,
+/// `view_handler!`); without one it is `script_handler!`. A `@raw` after the definer
 /// makes the fallback continue with the raw view rather than `Carried::script_in` of it; `@script` makes it `Carried::script`.
 /// `=> requicken ROW, RULE [, when TEST]` switches the record to ROW (when TEST holds), then takes the
 /// general step; `=> refresh PAT = TEST, hold HOLD [, else sibling!(H)]` writes the hint HOLD makes from what
@@ -184,9 +184,6 @@ macro_rules! miss_projection {
     (@lane @raw $($decl:tt)*) => { miss_projection!(@define lane_handler raw; $($decl)*); };
     (@lane @script $($decl:tt)*) => { miss_projection!(@define lane_handler script; $($decl)*); };
     (@lane $($decl:tt)*) => { miss_projection!(@define lane_handler script_in; $($decl)*); };
-    (@return @raw $($decl:tt)*) => { miss_projection!(@define return_handler raw; $($decl)*); };
-    (@return @script $($decl:tt)*) => { miss_projection!(@define return_handler script; $($decl)*); };
-    (@return $($decl:tt)*) => { miss_projection!(@define return_handler script_in; $($decl)*); };
     (@view @raw $($decl:tt)*) => { miss_projection!(@define view_handler raw; $($decl)*); };
     (@view @script $($decl:tt)*) => { miss_projection!(@define view_handler script; $($decl)*); };
     (@view $($decl:tt)*) => { miss_projection!(@define view_handler script_in; $($decl)*); };

@@ -22,6 +22,11 @@ First pages count only the image, grouped by native exit permissions.
 Groups name the exact set of intervals sharing a byte, line or page.
 An interval is named by its opening marker. A page shared across phases
 may contain completely disjoint code or data within it.
+--startup-lifetimes uses the same trace to model retirement at phase ends.
+For each granularity, touched counts the interval's own references. Live
+also includes units held across gaps until their last use. First and last
+count newly needed and retiring units. These model a policy that never
+refaults a traced image unit. They exclude external libraries and the heap.
 --shared-pages PROGRAM LABEL ARGS... ::: LABEL ARGS... runs each case
 natively and under Lackey, on one fixed-address image. Each CSV group
 counts pages touched by exactly that set of cases. Union and common bytes
@@ -332,9 +337,30 @@ def shared_pages(launcher, peak, binary, args, footprint=False):
                          counts["union"], counts["common"]])
 
 
-def startup_trace(launcher, peak, binary, argv, footprint):
+def phase_lifetimes(labels, groups):
+    """Charge an image unit once from first to last use, including idle intervals."""
+    positions = {label: index for index, label in enumerate(labels)}
+    rows = collections.defaultdict(lambda: [collections.Counter() for _ in labels])
+    for (mode, size, phases), count in groups.items():
+        indices = [positions[label] for label in phases.split("+")]
+        timeline = rows[mode, size]
+        amount = size * count
+        timeline[min(indices)]["first"] += amount
+        timeline[max(indices)]["last"] += amount
+        for index in indices:
+            timeline[index]["touched"] += amount
+    for (mode, size), timeline in sorted(rows.items()):
+        live = 0
+        for label, row in zip(labels, timeline):
+            live += row["first"]
+            yield [label, mode, size, row["first"], row["touched"], live, row["last"]]
+            live -= row["last"]
+
+
+def startup_trace(launcher, peak, binary, argv, report):
     from lib.startup_trace import StartupTrace
 
+    footprint = report != "--startup"
     require_fixed_image(binary)
     original = digest(binary) if footprint else None
     image = collections.defaultdict(set)
@@ -350,7 +376,14 @@ def startup_trace(launcher, peak, binary, argv, footprint):
     if digest(binary) != original or not trace.accesses:
         sys.exit("Missing image accesses or changed executable")
     traces = {label: mapped_accesses(image, masks) for label, masks in trace.accesses.items()}
-    write_footprint(csv.writer(sys.stdout, lineterminator="\n"), original, traces, "phases")
+    writer = csv.writer(sys.stdout, lineterminator="\n")
+    if report == "--startup-footprint":
+        return write_footprint(writer, original, traces, "phases")
+    labels = [label for label, _, _ in trace.boundaries]
+    writer.writerow(["sha256", "phase", "mapping", "unit_bytes", "first_bytes",
+                     "touched_bytes", "live_bytes", "last_bytes"])
+    for row in phase_lifetimes(labels, footprint_groups(traces)):
+        writer.writerow([original, *row])
 
 
 def main(argv):
@@ -359,8 +392,8 @@ def main(argv):
     sweep = argv[:1] == ["--copy-sweep"]
     detail = argv[:1] == ["--first-touch"]
     accesses = detail or argv[:1] == ["--accesses"]
-    phases = argv[:1] == ["--startup-footprint"]
-    startup = phases or argv[:1] == ["--startup"]
+    report = argv[0] if argv else None
+    startup = report in {"--startup", "--startup-footprint", "--startup-lifetimes"}
     if shared or sweep or accesses or startup:
         argv = argv[1:]
     if not argv or not (binary := shutil.which(argv[0])):
@@ -371,7 +404,7 @@ def main(argv):
         subprocess.run(["cc", "-O2", "-DRSS_MAPS", "-x", "c", "-", "-o", launcher],
                        text=True, input=LAUNCHER_C, check=True)
         if startup:
-            return startup_trace(launcher, peak, pathlib.Path(binary).resolve(), argv, phases)
+            return startup_trace(launcher, peak, pathlib.Path(binary).resolve(), argv, report)
         if shared:
             return shared_pages(launcher, peak, pathlib.Path(binary).resolve(), argv[1:], footprint)
         if accesses:

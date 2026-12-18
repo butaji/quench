@@ -19,17 +19,16 @@ impl<'a> Library<'a> {
 
     /// Only resolve ahead of layout if every unknown input fits in a
     /// single worker wave. Larger edits keep discovery and LLVM overlapped.
-    pub(super) fn prepare(&mut self) {
+    pub(super) fn prepare(&self) {
         let missing = self.jobs.iter().filter(|job| !job.known()).count();
         if missing == 0 || missing > shards::workers(self.jobs.len(), worker_count()) {
             return;
         }
         thread::scope(|scope| {
-            for (index, job) in self.jobs.iter_mut().enumerate() {
+            for (index, job) in self.jobs.iter().enumerate() {
                 if !job.known() {
                     scope.spawn(move || {
-                        job.resolve(index);
-                        job.refresh();
+                        job.prepare(index);
                     });
                 }
             }

@@ -15,6 +15,21 @@ PAGE = RSS["PAGE"]
 
 
 class FirstTouchTests(unittest.TestCase):
+    def test_lifetime_charges_idle_pages_and_retires_last_use(self):
+        groups = {("r-xp", PAGE, "start+run"): 2, ("r-xp", PAGE, "boot"): 1,
+                  ("r-xp", 1, "run"): 7}
+        rows = RSS["phase_lifetimes"](["start", "boot", "run", "exit"], groups)
+        self.assertEqual(list(rows), [
+            ["start", "r-xp", 1, 0, 0, 0, 0],
+            ["boot", "r-xp", 1, 0, 0, 0, 0],
+            ["run", "r-xp", 1, 7, 7, 7, 7],
+            ["exit", "r-xp", 1, 0, 0, 0, 0],
+            ["start", "r-xp", PAGE, 2 * PAGE, 2 * PAGE, 2 * PAGE, 0],
+            ["boot", "r-xp", PAGE, PAGE, PAGE, 3 * PAGE, PAGE],
+            ["run", "r-xp", PAGE, 0, 2 * PAGE, 2 * PAGE, 2 * PAGE],
+            ["exit", "r-xp", PAGE, 0, 0, 0, 0],
+        ])
+
     def test_recurring_and_absent_entries(self):
         trace = StartupTrace()
         trace.symbol(PAGE - 1, "main")

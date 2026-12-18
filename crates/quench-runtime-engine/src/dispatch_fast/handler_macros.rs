@@ -193,21 +193,6 @@ macro_rules! sharded_handler {
     ($($handler:tt)*) => { row_shards!(sharded_handler $($handler)*); };
 }
 
-/// `lane_handler!` for a return record of any view that has a leaf form
-/// (`LaneView::specialize_leaf_returns`): a leaf's records are JavaScript, so its form takes
-/// the context as `script_handler!` does, and only the others load it.
-macro_rules! return_handler {
-    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $body:block) => {
-        lane_handler!(@define bytes [if LEAF == NOT_LEAF {
-            context_in_lane()
-        } else {
-            let cx: *mut LaneContext = bytes.cast();
-            debug_assert_eq!(cx, context_in_lane(), "a JavaScript view carries its context");
-            cx
-        }] $(#[$meta])* $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) $body);
-    };
-}
-
 /// Every generated own-field read: `$each!(site)` for each site, `this` and register alike.
 macro_rules! own_sites {
     ($each:ident) => {
