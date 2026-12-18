@@ -231,3 +231,39 @@ class WindowGroupTests(unittest.TestCase):
         self.assertEqual(RSS["window_groups"](image, traces), {
             ("r-xp", PAGE, "start"): 12,
         })
+
+
+class StartupSymbolTests(unittest.TestCase):
+    def test_phase_symbol_rows_conserve_distinct_bytes_and_exact_sets(self):
+        traces = {
+            "start": {("r-xp", 0): 0b1111},
+            "compile": {("r-xp", 0): 0b1100},
+            "run": {("r-xp", 0): 0b10000},
+        }
+        names = {0: "alpha", 1: "alpha", 2: "beta", 3: "beta", 4: "alpha"}
+        lookup = lambda address: names.get(address, "?")
+        output = io.StringIO()
+        with patch.dict(RSS["write_symbols"].__globals__, image_symbols=lambda _: lookup):
+            RSS["write_symbols"](csv.writer(output), "abc", traces, "phases", "fake-bin")
+        rows = list(csv.DictReader(io.StringIO(output.getvalue())))
+        actual = {(r["mapping"], r["phases"], r["symbol"]): int(r["footprint_bytes"]) for r in rows}
+        self.assertEqual(actual, {
+            ("r-xp", "start", "alpha"): 2,
+            ("r-xp", "start+compile", "beta"): 2,
+            ("r-xp", "run", "alpha"): 1,
+        })
+        union = 0
+        for case in traces.values():
+            union |= case["r-xp", 0]
+        self.assertEqual(sum(actual.values()), union.bit_count())
+
+    def test_startup_symbols_cli_wiring(self):
+        calls = []
+        def startup(launcher, peak, binary, argv, report):
+            calls.append((str(binary), argv[1:], report))
+        globals_ = RSS["main"].__globals__
+        with patch.dict(globals_, startup_trace=startup), \
+             patch.object(RSS["shutil"], "which", side_effect=lambda path: path), \
+             patch.object(RSS["subprocess"], "run"):
+            RSS["main"](["--startup-symbols", "fake-quench", "--no-jit", "fixture.js"])
+        self.assertEqual(calls, [(str(Path.cwd() / "fake-quench"), ["--no-jit", "fixture.js"], "--startup-symbols")])
