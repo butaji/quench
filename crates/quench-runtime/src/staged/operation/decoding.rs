@@ -112,7 +112,7 @@ impl<W, P> Operation<W, P> {
 
     /// The register an element access indexes (`ElementRead`, `ElementWrite`), if this is one: a frame local's base
     /// (`ElementReadOperand`) is no register.
-    #[inline]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn element_base(&self) -> Option<Register> {
         match self {
             Self::ElementRead { base, .. } | Self::ElementWrite { base, .. } => Some(*base),
