@@ -221,7 +221,7 @@ fn heap_residual(code: library::HeapCode) -> library::HeapCode {
     match kind {
         // A reference cannot land in a numeric place. Both allocations
         // leave before touching the cursor or any operand.
-        EMPTY_ARRAY_ROW | EMPTY_OBJECT_ROW if number_source(dst) =>
+        EMPTY_ARRAY_ROW | EMPTY_OBJECT_ROW | EMPTY_ONE_BASED_ARRAY_ROW if number_source(dst) =>
             (EMPTY_OBJECT_ROW, entry, MEMINT, a, b),
         // An Int32 is neither null nor undefined.
         STAGED_COERCIBLE if int_source(a) => (kind, entry, dst, PIN, b),
@@ -237,8 +237,8 @@ fn relation_residual(code: library::HeapCode) -> library::HeapCode {
         return (less, entry, dst, b, a);
     }
     let relation = match kind {
-        STAGED_LOOSE_EQ | STAGED_STRICT_EQ => STAGED_RELVAL_EQ,
-        STAGED_LOOSE_NE | STAGED_STRICT_NE => STAGED_RELVAL_NE,
+        STAGED_LOOSE_EQ | STAGED_STRICT_EQ | STAGED_VALUE_EQ => STAGED_RELVAL_EQ,
+        STAGED_LOOSE_NE | STAGED_STRICT_NE | STAGED_VALUE_NE => STAGED_RELVAL_NE,
         _ => return code,
     };
     if number_source(a) && number_source(b) {

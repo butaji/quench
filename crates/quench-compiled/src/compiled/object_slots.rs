@@ -15,6 +15,7 @@ pub fn emit<'a, 'b>(builder: &'a mut Builder<'b>) -> Emit<'a, 'b> {
         property_values: None,
         gate: None,
         payload: None,
+        counts_clear_proven: false,
     }
 }
 

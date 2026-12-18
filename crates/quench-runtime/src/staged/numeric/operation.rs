@@ -152,6 +152,7 @@ pub struct MathOperation {
     pub destination: Register,
     pub source: Operand,
     pub operation: super::super::math::FloatUnary,
+    pub mode: ArithmeticMode,
 }
 
 /// `Math.max` (`maximum`) or `Math.min` of two Numbers, a double: `staged::math::float_extreme`.
@@ -162,6 +163,7 @@ pub struct ExtremeOperation {
     pub left: Operand,
     pub right: Operand,
     pub maximum: bool,
+    pub mode: ArithmeticMode,
 }
 
 /// `Math.imul` of two int32s: `staged::math::multiply`, the wrapping product. Any other value leaves.

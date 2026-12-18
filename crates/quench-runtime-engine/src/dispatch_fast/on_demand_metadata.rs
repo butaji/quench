@@ -14,7 +14,9 @@ impl Vm {
         link: &std::cell::Cell<u16>,
         target: crate::compiled::CallTarget,
     ) {
-        self.lane_stack.note_site_callee(link, target);
+        if self.execution.compiles() {
+            self.lane_stack.note_site_callee(link, target);
+        }
     }
 }
 

@@ -209,6 +209,7 @@ pub fn number(
         property_values: None,
         gate: None,
         payload: None,
+        counts_clear_proven: false,
     };
     let plans = ClosedPlans::default();
     let mut frame = ClosedFrame {

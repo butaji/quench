@@ -12,20 +12,10 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.require_brand(p, this, Brand::Map, "Map method")?;
         let key = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let Some(index) = self.map_entry_index(this, key) else {
-            return Ok(Value::FALSE);
-        };
-        let removed = self
-            .heap
-            .with_map_entries_mut(this, |entries| entries.remove(index));
-        let Some(removed) = removed else {
-            return Err(self.incompatible_receiver(p, "Map method"));
-        };
-        if let Some(compaction) = removed {
-            self.heap
-                .move_collection_iterators(this, |slot| compaction.new_slot(slot));
-        }
-        Ok(Value::TRUE)
+        let deleted = self
+            .map_delete_in_place(this, key)
+            .ok_or_else(|| self.incompatible_receiver(p, "Map method"))?;
+        Ok(Value::boolean(deleted))
     }
 
     pub(super) fn map_clear(&mut self, p: &ResidualProgram, this: Value) -> Result<Value, JsError> {

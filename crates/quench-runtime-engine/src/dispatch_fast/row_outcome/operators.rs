@@ -96,6 +96,10 @@ fn note_value<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
     operands: (Value, Value),
     value: u64,
 ) {
+    if !unsafe { crate::dispatch_fast::operand_feedback::collects_feedback(cx) } {
+        requicken(cx, ip, noted_twin::<OP, ACC, OPERATOR, FORM>(), Why::INSTALL);
+        return;
+    }
     // A relation's result is a Boolean, which only its operands' tags decide.
     let relation = const {
         matches!(binary_number_shape(OPERATOR as u32), Some(NumberOperation::RelationValue(_)))
@@ -103,8 +107,6 @@ fn note_value<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
     let result = if relation { operands.0 } else { Value::from_bits(value) };
     // SAFETY: the record is this arithmetic record of the running view.
     // An int32 pair notes nothing, so only a noted pair asks whether the kinds settled.
-    // SAFETY: as the note's.
-    // SAFETY: as the note's.
     if unsafe { proof::derivation::operands_settled(cx, ip, operands, result, const { OperandForm::<FORM>::FACTS.general }) } {
         requicken(cx, ip, noted_twin::<OP, ACC, OPERATOR, FORM>(), Why::INSTALL);
     }
@@ -242,7 +244,9 @@ pub(crate) fn resolve_operator_row_full<const OP: u16, const ACC: u8, const OPER
 /// The operand pair a noting form reads before its step writes its register: the record's operands where
 /// the form notes, else nothing.
 fn noted_operands<const FORM: u8>(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> (Value, Value) {
-    if const { OperandForm::<FORM>::FACTS.notes } {
+    if const { OperandForm::<FORM>::FACTS.notes }
+        && unsafe { crate::dispatch_fast::operand_feedback::collects_feedback(cx) }
+    {
         crate::dispatch_fast::operand_feedback::row_operands(cx, r, i)
     } else {
         (Value::integer(0), Value::integer(0))

@@ -40,10 +40,34 @@ fn parse_int_row<const D: u8>(s: S) -> Out {
 /// words name for the kind (the record table, layout and words): the direct reference it makes, if its run holds.
 #[inline(always)]
 fn empty_allocation<const KIND: u8>(payload: usize) -> Option<u64> {
-    if KIND == EMPTY_OBJECT_ROW {
-        empty_allocation_of::<ObjectRecords>(payload, (JS_STEP_OBJECT_CURSOR, DIRECT_OBJECT_TAG, JS_STEP_EMPTY_OBJECT_LAYOUT, JS_STEP_EMPTY_OBJECT_PAYLOAD))
-    } else {
-        empty_allocation_of::<ArrayRecords>(payload, (JS_STEP_ARRAY_CURSOR, DIRECT_ARRAY_TAG, JS_STEP_EMPTY_ARRAY_LAYOUT, JS_STEP_EMPTY_ARRAY_PAYLOAD))
+    match KIND {
+        EMPTY_OBJECT_ROW => empty_allocation_of::<ObjectRecords>(
+            payload,
+            (
+                JS_STEP_OBJECT_CURSOR,
+                DIRECT_OBJECT_TAG,
+                JS_STEP_EMPTY_OBJECT_LAYOUT,
+                JS_STEP_EMPTY_OBJECT_PAYLOAD,
+            ),
+        ),
+        EMPTY_ONE_BASED_ARRAY_ROW => empty_allocation_of::<ArrayRecords>(
+            payload,
+            (
+                JS_STEP_ARRAY_CURSOR,
+                DIRECT_ARRAY_TAG,
+                JS_STEP_EMPTY_ONE_BASED_ARRAY_LAYOUT,
+                JS_STEP_EMPTY_ONE_BASED_ARRAY_PAYLOAD,
+            ),
+        ),
+        _ => empty_allocation_of::<ArrayRecords>(
+            payload,
+            (
+                JS_STEP_ARRAY_CURSOR,
+                DIRECT_ARRAY_TAG,
+                JS_STEP_EMPTY_ARRAY_LAYOUT,
+                JS_STEP_EMPTY_ARRAY_PAYLOAD,
+            ),
+        ),
     }
 }
 
@@ -62,11 +86,12 @@ fn empty_allocation_of<F: Family>(payload: usize, (cursor_at, tag, layout_at, wo
     step_empty_allocation_of::<_, F>(&mut stage, cursor, template, ())
 }
 
-/// An empty allocation of kind `KIND` (`EMPTY_OBJECT_ROW` or `EMPTY_ARRAY_ROW`): while the kind's cursor has a
-/// run left (`next < limit`) and its template is captured, the cursor's `next` is bumped, the record of the
-/// bumped id gets the template's two words, and the destination (hole 0) takes the direct reference of that id.
-/// No occupancy is written: the run was occupied when it was claimed. Every other case exits 0 with nothing
-/// written, so the lane's helper or the interpreter makes the object. Nothing here can panic.
+/// An empty allocation of kind `KIND` (`EMPTY_OBJECT_ROW`, `EMPTY_ARRAY_ROW`, or `EMPTY_ONE_BASED_ARRAY_ROW`):
+/// while the kind's cursor has a run left (`next < limit`) and its template is captured, the cursor's `next` is
+/// bumped, the record of the bumped id gets the template's two words, and the destination (hole 0) takes the direct
+/// reference of that id, hopping past the slow helper to TAKEN. No occupancy is written: the run was occupied when
+/// it was claimed. Every other case exits 0 with nothing written, so the lane's helper or the interpreter makes the
+/// object. Nothing here can panic.
 #[inline(always)]
 fn empty_row<const KIND: u8, const D: u8>(s: S, payload: usize) -> Out {
     // A tagged reference cannot land in an int or double place: such a destination leaves before anything is written.
@@ -74,7 +99,7 @@ fn empty_row<const KIND: u8, const D: u8>(s: S, payload: usize) -> Out {
         return Out::Exit(s);
     }
     let value = need!(s, empty_allocation::<KIND>(payload));
-    deliver::<D>(s, value)
+    crate::words::hop(deliver::<D>(s, value))
 }
 
 /// The value row of `KIND` (`heap_rows::families`' `Heap`): a string step, else an empty allocation.

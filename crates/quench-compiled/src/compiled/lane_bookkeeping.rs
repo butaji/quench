@@ -62,9 +62,8 @@ impl Vm {
     pub fn rebind_lane_field_entries(&self) {
         // SAFETY: the frame is reached only through this pointer, on its thread; the table
         // moves in the VM's own code, never inside a payload access.
-        let frame = unsafe { &mut *LANE_FRAME.with(std::cell::UnsafeCell::get) };
+        let frame = unsafe { LANE_FRAME.get().as_mut() };
         if let Some(frame) = frame
-            .as_mut()
             .filter(|frame| frame.dispatch.vm == std::ptr::from_ref(self).addr())
         {
             frame.dispatch.field_entries = self
@@ -170,14 +169,12 @@ impl Vm {
         region_payload: usize,
         storage: u64,
     ) {
-        LANE_FRAME.with(|frame| {
-            // SAFETY: the thread-local lane frame outlives the lane run; only this helper touches its payload here.
-            if let Some(frame) = unsafe { &mut *frame.get() }.as_mut()
-                && frame.dispatch.native_registers == registers
-            {
-                frame.dispatch.environment_storage = storage;
-            }
-        });
+        // SAFETY: the thread-local lane frame outlives the lane run; only this helper touches its payload here.
+        if let Some(frame) = unsafe { LANE_FRAME.get().as_mut() }
+            && frame.dispatch.native_registers == registers
+        {
+            frame.dispatch.environment_storage = storage;
+        }
         // SAFETY: a region's payload lives for its run, which the helper that calls this is made from.
         if region_payload != 0
             && let Some(payload) = unsafe { (region_payload as *mut JsStepDispatch).as_mut() }
@@ -222,15 +219,13 @@ impl Vm {
     /// Hands `write` each of the `count` registers an inlined callee its lane body left
     /// inside held, as the body wrote them to the scratch window (`BodyRunContext::scratch`).
     pub fn scratch_in_lane(start: usize, count: usize, mut write: impl FnMut(u16, Value)) {
-        LANE_FRAME.with(|frame| {
-            // SAFETY: as in `run_lane_method`; no lane body runs while the lane reads it.
-            let Some(frame) = (unsafe { &*frame.get() }).as_ref() else {
-                return;
-            };
-            for (register, value) in frame.scratch[start..start + count].iter().enumerate() {
-                write(register as u16, *value);
-            }
-        });
+        // SAFETY: as in `run_lane_method`; no lane body runs while the lane reads it.
+        let Some(frame) = (unsafe { LANE_FRAME.get().as_ref() }) else {
+            return;
+        };
+        for (register, value) in frame.scratch[start..start + count].iter().enumerate() {
+            write(register as u16, *value);
+        }
     }
 }
 

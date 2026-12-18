@@ -73,6 +73,26 @@ fn admits(held: &OperandKinds, joined: &OperandKinds) -> bool {
     joined.0.count_ones() <= ADMITTED_KINDS[RUNG_BY_KINDS[held.0.count_ones() as usize]]
 }
 
+/// Whether the running activation collects operand feedback (`LaneContext::collects_feedback`).
+///
+/// # Safety
+/// `cx` is a valid pointer to the active `LaneContext`.
+#[inline]
+pub(crate) unsafe fn collects_feedback(cx: *mut LaneContext) -> bool {
+    // SAFETY: caller guarantees `cx` is a valid active `LaneContext`.
+    unsafe { (*cx).collects_feedback }
+}
+
+/// Whether both the running activation collects feedback and the active region allocated feedback bytes.
+///
+/// # Safety
+/// `cx` is a valid pointer to the active `LaneContext` whose `base` is a `SpecializedRegion`'s first record.
+#[inline]
+unsafe fn region_has_feedback(cx: *mut LaneContext) -> bool {
+    // SAFETY: caller guarantees `cx` and `(*cx).base` are valid.
+    unsafe { collects_feedback(cx) && SpecializedRegion::has_feedback_at((*cx).base) }
+}
+
 /// The feedback owner (`SpecializedRegion::site_owner`) of the record at `ip` in the active region.
 ///
 /// # Safety
@@ -103,6 +123,9 @@ unsafe fn feedback_cell<'a>(cx: *mut LaneContext, ip: Ip) -> &'a std::cell::Cell
 /// (`has_operand_feedback`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn note_operands(cx: *mut LaneContext, ip: Ip, left: Value, right: Value) -> bool {
+    if !unsafe { region_has_feedback(cx) } {
+        return false;
+    }
     // SAFETY: as the function's own.
     let cell = unsafe { feedback_cell(cx, ip) };
     let site = unsafe { feedback_site(cx, ip) };
@@ -153,6 +176,9 @@ unsafe fn note_element_cold(cx: *mut LaneContext, ip: Ip, element: OperandKinds,
 /// `ip` is a record of the running view that has a feedback byte (`has_operand_feedback`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn note_element(cx: *mut LaneContext, ip: Ip, element: OperandKinds, value: Value) {
+    if !unsafe { region_has_feedback(cx) } {
+        return;
+    }
     if let Some(word_kind) = OperandKinds::of_word(value) {
         let kinds = word_kind.join(element);
         unsafe { note_element_kinds(cx, ip, kinds) };
@@ -167,6 +193,9 @@ pub(crate) unsafe fn note_element(cx: *mut LaneContext, ip: Ip, element: Operand
 /// As `note_element`. The kinds must describe the completed access.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn note_element_kinds(cx: *mut LaneContext, ip: Ip, kinds: OperandKinds) {
+    if !unsafe { region_has_feedback(cx) } {
+        return;
+    }
     // SAFETY: as the function's own.
     let cell = unsafe { feedback_cell(cx, ip) };
     if cell.get().contains(kinds) {
@@ -219,6 +248,9 @@ pub(crate) unsafe fn note_unless_int32(
     (left, right): (Value, Value),
     result: Value,
 ) -> Noted {
+    if !unsafe { region_has_feedback(cx) } {
+        return Noted::Steady;
+    }
     if Value::int_pair(left, right).is_some()
         && (result.as_int().is_some() || result.as_bool().is_some())
     {
@@ -235,6 +267,9 @@ pub(crate) unsafe fn note_unless_int32(
 /// As `note_operands`.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn note_widened(cx: *mut LaneContext, ip: Ip, (left, right): (Value, Value)) -> bool {
+    if !unsafe { region_has_feedback(cx) } {
+        return false;
+    }
     // SAFETY: the caller's contract.
     !unsafe { noted_by_words(cx, ip, left, right) } && unsafe { note_completed(cx, ip, left, right) }
 }
@@ -248,6 +283,9 @@ pub(crate) unsafe fn note_widened(cx: *mut LaneContext, ip: Ip, (left, right): (
 /// As `note_operands`.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn form_noted(cx: *mut LaneContext, ip: Ip, any: bool) -> bool {
+    if !unsafe { region_has_feedback(cx) } {
+        return true;
+    }
     // SAFETY: the caller's contract.
     let kinds = unsafe { feedback_cell(cx, ip) }.get();
     if any {
@@ -270,6 +308,9 @@ pub(crate) unsafe fn noted_by_words(
     left: Value,
     right: Value,
 ) -> bool {
+    if !unsafe { region_has_feedback(cx) } {
+        return true;
+    }
     let (Some(left), Some(right)) = (OperandKinds::of_word(left), OperandKinds::of_word(right))
     else {
         return false;

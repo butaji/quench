@@ -57,6 +57,15 @@ impl Vm {
                 self.pure_collection_lookup(native, receiver, first.unwrap_or(Value::UNDEFINED))
             }
             Native::MapSet if self.map_set(receiver, args) => Some(receiver),
+            Native::SetAdd if self.set_add(receiver, first.unwrap_or(Value::UNDEFINED)) => {
+                Some(receiver)
+            }
+            Native::MapDelete => self
+                .map_delete_in_place(receiver, first.unwrap_or(Value::UNDEFINED))
+                .map(Value::boolean),
+            Native::SetDelete => self
+                .set_delete_in_place(receiver, first.unwrap_or(Value::UNDEFINED))
+                .map(Value::boolean),
             _ => self.steady_native_other(native, args, first),
         }
     }

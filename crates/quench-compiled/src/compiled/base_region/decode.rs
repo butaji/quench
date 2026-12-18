@@ -20,6 +20,7 @@ pub fn kind_of(class: BinaryClass) -> Option<Kind> {
         BinaryClass::Remainder(ArithmeticMode::Canonical) => Some(Kind::Rem),
         BinaryClass::Remainder(ArithmeticMode::Exact) => Some(Kind::FloorRem),
         BinaryClass::Bitwise(op) => Some(op.row_kind()),
+        BinaryClass::ExactBitwise(op) => Some(exact_bitwise_kind(op)),
         BinaryClass::Relation(_) | BinaryClass::Other => None,
     }
 }
@@ -31,6 +32,18 @@ fn exact_kind(op: NumberArithmetic) -> Option<Kind> {
         NumberArithmetic::Subtract => Some(Kind::ExactSub),
         NumberArithmetic::Multiply => Some(Kind::ExactMul),
         NumberArithmetic::Divide => Some(Kind::ExactDiv),
+    }
+}
+
+/// The row kind of an exact bitwise operation (`BINARY_OP_INT64_*`).
+fn exact_bitwise_kind(op: quench_runtime::vm::operations::NumberBitwise) -> Kind {
+    use quench_runtime::vm::operations::NumberBitwise as B;
+    match op {
+        B::And => Kind::ExactAnd,
+        B::Or => Kind::ExactOr,
+        B::Xor => Kind::ExactXor,
+        B::ShiftLeft => Kind::ExactShl,
+        B::ShiftRightUnsigned | B::ShiftRight => Kind::ExactShr,
     }
 }
 
@@ -148,7 +161,11 @@ pub(super) fn bound_test(
         Some((NullishTest::Null, true)) => Kind::StrictNullNe,
         Some((NullishTest::Undefined, false)) => Kind::StrictUndefinedEq,
         Some((NullishTest::Undefined, true)) => Kind::StrictUndefinedNe,
-        None if matches!(comparison, Comparison::Equality { strict: true, negated: false }) => {
+        None if matches!(
+            comparison,
+            Comparison::Equality { strict: true, negated: false }
+                | Comparison::ValueEquality { negated: false }
+        ) => {
             boolean_mismatch(value.as_bool()?)
         }
         None => return None,

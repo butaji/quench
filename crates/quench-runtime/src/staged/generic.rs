@@ -199,3 +199,15 @@ pub(super) fn nullish<S: NumericStage>(stage: &mut S, bits: S::Word) -> S::Cond 
     let undefined = stage.eq_imm(bits, Value::UNDEFINED.to_bits());
     stage.either(null, undefined)
 }
+
+/// Value equality step over register/operand pair (`BINARY_OP_VALUE_EQUAL` / `_NOT_EQUAL`).
+#[allow(dead_code)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(crate) fn step_value_equality_of<const NEGATED: bool, S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    operands: [Operand; 2],
+) -> Step<S::Word, F::Control> {
+    predicate::value_equality::<S, F, NEGATED>(stage, frame, destination, operands)
+}

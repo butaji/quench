@@ -46,7 +46,7 @@ fn run_cell_body_in_lane(
 ) -> Resumed {
     let (direct_calls, materialized) = cell_direct_calls_in_lane(cx, method);
     let site = cell_entry_site(cx, method, target, window, receiver);
-    let exit = unsafe { vm(cx) }.run_lane_method(EntryPath::Cell, site, EntryCall { direct_calls, materialized });
+    let exit = unsafe { vm(cx) }.run_cell_body(site, EntryCall { direct_calls, materialized });
     cell_body_ended_in_lane(cx, window, own, target.function, method, exit)
 }
 

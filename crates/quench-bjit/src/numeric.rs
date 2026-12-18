@@ -160,6 +160,17 @@ row_kinds! {
     FloorRem = FLOOR_REM,
     ExactDiv = EXACT_DIV,
     ExactNeg = EXACT_NEG,
+    ExactAnd = EXACT_AND,
+    ExactOr = EXACT_OR,
+    ExactXor = EXACT_XOR,
+    ExactShl = EXACT_SHL,
+    ExactShr = EXACT_SHR,
+    ExactSqrt = EXACT_SQRT,
+    ExactFloor = EXACT_FLOOR,
+    ExactCeil = EXACT_CEIL,
+    ExactAbs = EXACT_ABS,
+    ExactMin = EXACT_MIN,
+    ExactMax = EXACT_MAX,
 }
 
 impl Kind {
@@ -176,6 +187,9 @@ impl Kind {
                 | Kind::Xor
                 | Kind::ExactAdd
                 | Kind::ExactMul
+                | Kind::ExactAnd
+                | Kind::ExactOr
+                | Kind::ExactXor
         )
     }
 

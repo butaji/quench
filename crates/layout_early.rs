@@ -14,6 +14,7 @@ const EARLY_LIBC_RODATA_LIMIT: u64 = 16 * 1024;
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub(super) struct EarlySelectors {
+    pub(super) text: String,
     pub(super) rodata: String,
     pub(super) relro: String,
 }
@@ -79,9 +80,13 @@ pub(super) fn early_owners(
 ) -> EarlySelectors {
     assert_eq!(inputs.len(), code.len(), "code ranks must align with map inputs");
     let (rodata_bytes, has_relro, ctype_members) = libc_section_totals(inputs);
-    let (mut seen_ro, mut seen_relro) = (HashSet::new(), HashSet::new());
-    let (mut ro_clauses, mut relro_clauses) = (Vec::new(), Vec::new());
+    let (mut seen_text, mut seen_ro, mut seen_relro) =
+        (HashSet::new(), HashSet::new(), HashSet::new());
+    let (mut text_clauses, mut ro_clauses, mut relro_clauses) = (Vec::new(), Vec::new(), Vec::new());
     for member in ranked_start_members(inputs, code, bounds) {
+        if seen_text.insert(member) {
+            text_clauses.push(member.text_selector());
+        }
         if rodata_bytes.get(&member).copied().unwrap_or(0) < EARLY_LIBC_RODATA_LIMIT
             && seen_ro.insert(member)
         {
@@ -96,7 +101,11 @@ pub(super) fn early_owners(
             relro_clauses.push(member.relro_selector());
         }
     }
-    EarlySelectors { rodata: ro_clauses.join("\n"), relro: relro_clauses.join("\n") }
+    EarlySelectors {
+        text: text_clauses.join("\n"),
+        rodata: ro_clauses.join("\n"),
+        relro: relro_clauses.join("\n"),
+    }
 }
 
 #[cfg(test)]
@@ -120,6 +129,7 @@ mod tests {
         assert_eq!(
             early_owners(&inputs, &code, bounds()),
             EarlySelectors {
+                text: "*libc.a:libc-start.o(.text .text.*)".to_owned(),
                 rodata: "*libc.a:libc-start.o(.rodata .rodata.*)".to_owned(),
                 relro: String::new(),
             }
@@ -138,6 +148,7 @@ mod tests {
         assert_eq!(
             early_owners(&inputs, &code, bounds()),
             EarlySelectors {
+                text: "*libc.a:huge.o(.text .text.*)".to_owned(),
                 rodata: String::new(),
                 relro: "*libc.a:huge.o(.data.rel.ro .data.rel.ro.*)\n*libc.a:lc-ctype.o(.data.rel.ro .data.rel.ro.*)".to_owned(),
             }

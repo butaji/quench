@@ -13,6 +13,7 @@ pub(super) struct Library<'a> {
 
 impl<'a> Library<'a> {
     pub(super) fn new(name: &'static str, mut jobs: Vec<Shard<'a>>) -> Self {
+        select_pairs(&mut jobs);
         let pending = SharedPlan::restore(&mut jobs);
         Self { name, jobs, pending }
     }
@@ -94,6 +95,12 @@ fn compile_in_workers<'a>(
                             return done;
                         };
                         let job = &jobs[shard];
+                        if let Some(pair) = job.pair {
+                            let (left, right) = pair.indices(shard);
+                            if !jobs[left].known() && !jobs[right].known() {
+                                jobs[left].prepare_pair(left, &jobs[right]);
+                            }
+                        }
                         let stamp = job.resolve(shard);
                         let object = fs::read(compile(job, &stamp, parallelism)).unwrap();
                         let rows = stencil_rows(target, shards::unpack(&object));
@@ -107,6 +114,34 @@ fn compile_in_workers<'a>(
             .flat_map(|worker| worker.join().expect("a shard worker"))
             .unzip()
     })
+}
+
+/// Pairs eligible jobs once, by shard index, before history is restored.
+fn select_pairs(jobs: &mut [Shard]) {
+    for left in 0..jobs.len() {
+        if jobs[left].pair.is_some() {
+            continue;
+        }
+        let right = find_pair_mate(
+            jobs.len(),
+            left,
+            |right| jobs[right].pair.is_none(),
+            |right| jobs[left].can_pair(&jobs[right]),
+        );
+        if let Some(right) = right {
+            jobs[left].pair = Some(PairMember::First(right));
+            jobs[right].pair = Some(PairMember::Second(left));
+        }
+    }
+}
+
+fn find_pair_mate(
+    len: usize,
+    left: usize,
+    mut available: impl FnMut(usize) -> bool,
+    mut can_pair: impl FnMut(usize) -> bool,
+) -> Option<usize> {
+    (left + 1..len).find(|&right| available(right) && can_pair(right))
 }
 
 /// The rustc processes to run at once: `QUENCH_STENCIL_WORKERS` when it is set, else one per core
@@ -246,7 +281,7 @@ pub(super) fn compile_once(
         .arg("--out-dir")
         .arg(units)
         .arg(SOURCE);
-    run_yielding(job, command, peak, permit)
+    run_yielding(&job.envs, command, peak, permit)
 }
 
 /// Runs a shard's rustc `command` (its unoptimized IR or its optimized compile) as the kernel's first out-of-memory
@@ -254,13 +289,13 @@ pub(super) fn compile_once(
 /// beside the runtime crates at the default `oom_score_adj` let the kernel kill quench-runtime-engine instead
 /// (2026-12-11: four IR emits of a hot edit beside the engine's 8-11 GB failed the build at -j4).
 pub(super) fn run_yielding(
-    job: &Shard,
+    envs: &GeneratedFiles,
     mut command: Command,
     peak: &AtomicU64,
     permit: Admission,
 ) -> std::process::Output {
     let child = command
-        .envs(bindings(&job.envs))
+        .envs(bindings(envs))
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::inherit())
         .spawn()

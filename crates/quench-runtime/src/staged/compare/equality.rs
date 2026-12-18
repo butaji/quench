@@ -152,7 +152,9 @@ fn resolve_equality<S: NumericStage, F: ArithFrame<S>, const NEGATED: bool>(
     (decided, equal): (S::Cond, S::Cond),
 ) -> Option<S::Cond> {
     let holds = if NEGATED { stage.not(equal) } else { equal };
-    let (decision, _) = frame.boolean(stage, holds);
+    let truth = stage.constant(Value::TRUE.to_bits());
+    let falsity = stage.constant(Value::FALSE.to_bits());
+    let decision = stage.select(holds, truth, falsity);
     let value = equality_word(stage, frame, [left, right], operator, decided, decision)?;
     Some(stage.eq_imm(value, Value::TRUE.to_bits()))
 }

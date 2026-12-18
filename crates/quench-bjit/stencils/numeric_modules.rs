@@ -19,7 +19,7 @@ macro_rules! numeric_modules {
                 BOOL_FALSE => relation::boolean_row::<false>,
             }
             bitwise "bitwise" "numeric/bitwise.rs" {
-                AND..=USHR => bitwise::bitwise_row::<K, D>,
+                AND..=USHR | EXACT_AND..=EXACT_SHR => bitwise::bitwise_row::<K, D>,
             }
             guard "guard" "numeric/guard.rs" {
                 GUARD => guard::guard_row::<D>,
@@ -38,6 +38,8 @@ macro_rules! numeric_modules {
                 INT_CASE => math::int_case_row,
                 NEG => math::neg_row,
                 EXACT_NEG => math::exact_neg_row::<SPEC>,
+                EXACT_SQRT | EXACT_FLOOR | EXACT_CEIL | EXACT_ABS => math::exact_math_row::<K, SPEC>,
+                EXACT_MIN | EXACT_MAX => math::exact_extreme_row::<K, SPEC>,
             }
             transfer "transfer" "numeric/transfer.rs" {
                 MOVE | COPY | SPILL => transfer::copy_row,

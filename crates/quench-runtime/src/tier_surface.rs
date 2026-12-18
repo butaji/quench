@@ -50,3 +50,8 @@ pub fn subscribe_stamps(
 ) -> bool {
     crate::code_dependencies::subscribe_stamps(stamps, code)
 }
+
+/// Template `(layout, payload)` words for fast inline allocation of Lua `{}` arrays.
+pub fn empty_one_based_array_words() -> (u64, u64) {
+    ArrayObject::empty_one_based_array_words()
+}

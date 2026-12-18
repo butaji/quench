@@ -53,6 +53,23 @@ pub fn pairs(
         .collect()
 }
 
+fn foldable_member(member: &quench_runtime::vm::global_facts::GlobalRead) -> Option<()> {
+    use quench_runtime::vm::global_facts::GlobalRead;
+    match member {
+        &GlobalRead::NativeMember { native, .. } => {
+            (native == quench_runtime::tier_surface::Native::StringCharCodeAt
+                || math_kind(native).is_some())
+            .then_some(())
+        }
+        &GlobalRead::HostIntrinsic {
+            intrinsic,
+            from_capture: false,
+            ..
+        } => host_math_kind(intrinsic).map(|_| ()),
+        _ => None,
+    }
+}
+
 /// The field read at the instruction `k` of `region`, with the call it folds into, if it is one (see the module's notes).
 fn fold_at(
     region: &LoopRegion,
@@ -61,18 +78,12 @@ fn fold_at(
     lands: &BitSet,
     k: usize,
 ) -> Option<Fold> {
-    use quench_runtime::vm::global_facts::GlobalRead;
     let code = region.instructions();
     let read = code[k];
     let pc = region.header + k as u32;
     (!lands.contains(k) && read.result_flags() == 0).then_some(())?;
     let member = known.globals?.get(&(pc as usize))?;
-    let &GlobalRead::NativeMember { native, .. } = member else {
-        return None;
-    };
-    (native == quench_runtime::tier_surface::Native::StringCharCodeAt
-        || math_kind(native).is_some())
-    .then_some(())?;
+    foldable_member(member)?;
     let callee = read.result_register();
     let Some(FieldLookup::Atom { base, .. }) = quench_runtime::staged::meaning_facts::read_field_lookup(
         quench_runtime::staged::meaning::performed(read).as_ref(),
@@ -94,16 +105,6 @@ fn fold_call(
     (callee, receiver): (Register, Register),
     between: Between,
 ) -> Option<Fold> {
-    use quench_runtime::vm::global_facts::GlobalRead;
-    let &GlobalRead::NativeMember {
-        native,
-        holder,
-        cell,
-        ..
-    } = member
-    else {
-        return None;
-    };
     let Between {
         call: j,
         reads,
@@ -120,22 +121,38 @@ fn fold_call(
     Some(Fold {
         read: pc,
         call: region.header + j as u32,
-        row: native_call_row(native, (holder, cell), &shape)?,
+        row: member_call_row(member, &shape)?,
         completion: completion_of(&shape),
         arithmetic,
     })
 }
 
-/// The call row of the native `native` read from `holder` through `cell`, taking the arguments of `shape`.
-fn native_call_row(
-    native: quench_runtime::tier_surface::Native,
-    (holder, cell): (u32, Option<quench_runtime::vm::global_facts::StableCell>),
+/// The call row of `member` read from `holder` through `cell`, taking the arguments of `shape`.
+fn member_call_row(
+    member: &quench_runtime::vm::global_facts::GlobalRead,
     shape: &CallShape,
 ) -> Option<Decoded> {
+    use quench_runtime::vm::global_facts::GlobalRead;
+    let (row, holder, cell) = match *member {
+        GlobalRead::NativeMember {
+            native,
+            holder,
+            cell,
+            ..
+        } => (row_of(native, shape)?, holder, cell),
+        GlobalRead::HostIntrinsic {
+            intrinsic,
+            holder,
+            cell,
+            from_capture: false,
+            ..
+        } => (host_math_row(intrinsic, shape)?, holder, cell),
+        _ => return None,
+    };
     Some(Decoded {
         holder: Some(holder),
         cell,
-        ..row_of(native, shape)?
+        ..row
     })
 }
 
@@ -311,8 +328,36 @@ pub fn math_row(
     native: quench_runtime::tier_surface::Native,
     shape: &CallShape,
 ) -> Option<Decoded> {
-    let kind = math_kind(native)?;
-    let binary = matches!(kind, Kind::Min | Kind::Max | Kind::Imul);
+    kind_math_row(math_kind(native)?, shape)
+}
+
+/// Exact Lua `HostIntrinsic` mapped to BaseJIT `Kind`.
+fn host_math_kind(intrinsic: quench_runtime::HostIntrinsic) -> Option<Kind> {
+    use quench_runtime::HostIntrinsic;
+    Some(match intrinsic {
+        HostIntrinsic::FloatSqrt => Kind::ExactSqrt,
+        HostIntrinsic::ExactFloor => Kind::ExactFloor,
+        HostIntrinsic::ExactCeil => Kind::ExactCeil,
+        HostIntrinsic::ExactAbs => Kind::ExactAbs,
+        HostIntrinsic::ExactMin => Kind::ExactMin,
+        HostIntrinsic::ExactMax => Kind::ExactMax,
+        _ => return None,
+    })
+}
+
+/// Builds a math row for an exact Lua `HostIntrinsic` call with `shape`.
+pub fn host_math_row(
+    intrinsic: quench_runtime::HostIntrinsic,
+    shape: &CallShape,
+) -> Option<Decoded> {
+    kind_math_row(host_math_kind(intrinsic)?, shape)
+}
+
+fn kind_math_row(kind: Kind, shape: &CallShape) -> Option<Decoded> {
+    let binary = matches!(
+        kind,
+        Kind::Min | Kind::Max | Kind::Imul | Kind::ExactMin | Kind::ExactMax
+    );
     (u16::from(binary) + 1 == shape.argc).then_some(())?;
     let second = binary.then(|| Source::Register(shape.window.offset(1)));
     Some(Decoded::number(

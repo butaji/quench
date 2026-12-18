@@ -28,9 +28,10 @@ miss_projection! {
     pub(crate) fn binary_miss_in_lane<>(cx, r, ip, i, view)
         let operands = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c));
         => let Some(value) = match operands {
-            // SAFETY: the record is an arithmetic record of the running view.
             (Some(left), Some(right)) => {
-                unsafe { note_operands(cx, ip, left, right) };
+                if unsafe { crate::dispatch_fast::operand_feedback::collects_feedback(cx) } {
+                    unsafe { note_operands(cx, ip, left, right) };
+                }
                 unsafe { binary_values(cx, i.imm(), left, right) }
             }
             _ => None,

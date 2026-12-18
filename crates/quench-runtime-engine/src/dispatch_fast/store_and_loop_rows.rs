@@ -177,7 +177,9 @@ miss_projection! {
     pub(super) fn binary_false_chain_miss<BACKWARD: bool>(cx, r, ip, i, view) chain [
         let (Some(left), Some(right)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c)), else exit;
         // SAFETY: the record is a comparison record of the running view.
-        step unsafe { note_operands(cx, ip, left, right) };
+        step if unsafe { crate::dispatch_fast::operand_feedback::collects_feedback(cx) } {
+            unsafe { note_operands(cx, ip, left, right) };
+        };
         let Some(holds) = unsafe { vm(cx) }.relation_without_guest(u32::from(i.a), left, right), else exit;
         resume holds_jump_resumed::<BACKWARD>(cx, r, ip, holds, Carried::script_in(cx, view))
     ]

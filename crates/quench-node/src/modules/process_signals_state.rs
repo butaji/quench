@@ -84,11 +84,18 @@ mod platform {
     }
     static HUB: Mutex<Option<Hub>> = Mutex::new(None);
 
+    #[cfg_attr(all(target_os = "linux", target_arch = "x86_64"), unsafe(link_section = ".text.quench_demand_pf"))]
+    #[inline(never)]
     extern "C" fn receive(
         signal: libc::c_int,
         info: *mut libc::siginfo_t,
         context: *mut libc::c_void,
     ) {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        // SAFETY: original kernel-supplied SA_SIGINFO arguments; must precede cold text calls.
+        if signal == libc::SIGSEGV && unsafe { quench_runtime::host::image::try_demand_unprotect(info) } {
+            return;
+        }
         // Owned native poll/guard faults resume before ordinary Node delivery.
         // SAFETY: these are the original kernel-supplied SA_SIGINFO arguments.
         if unsafe { quench_runtime::NativeFaultHandler::resume(signal, info, context) } {
@@ -202,6 +209,9 @@ mod platform {
                 // Composed native faults retain their alternate-stack capability.
                 action.sa_flags =
                     libc::SA_RESTART | libc::SA_SIGINFO | (previous.sa_flags & libc::SA_ONSTACK);
+                if signal == libc::SIGSEGV {
+                    action.sa_flags |= libc::SA_NODEFER;
+                }
                 unsafe {
                     libc::sigemptyset(&mut action.sa_mask);
                 }

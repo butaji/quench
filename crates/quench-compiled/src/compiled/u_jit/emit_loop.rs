@@ -15,13 +15,14 @@ use quench_runtime::staged::call_native::{math_of_operands, math_operands};
 use quench_runtime::staged::machine::{Binary, Relation};
 use quench_runtime::staged::poll::back_edge_poll;
 use quench_runtime::staged::{
-    ArithFrame, DecodeContext, Domain, Frame, Operation, Stage, Step, emit_stage_rules, step,
+    ArithFrame, DecodeContext, Domain, Frame, NumericStage, Operation, Stage, Step,
+    emit_stage_rules, step,
 };
 
 use crate::compiled::object_slots::Emit;
 use crate::compiled::{EmitProof, NativeCompileRejection};
 
-use self::entry::{EntryState, load_entry_state};
+use self::entry::{EntryState, POLL_CHUNK, load_entry_state};
 use super::UjitLowered;
 use super::exit::ExitEmitter;
 use super::frame::{LoopControl, UjitFrame};
@@ -97,7 +98,8 @@ fn build_function(
             plan,
             context: entry.context,
             registers: entry.registers,
-            budget_var: entry.budget_var,
+            chunk_var: entry.chunk_var,
+            remaining_var: entry.remaining_var,
             vars: &entry.vars,
             entry_miss,
             exits: Vec::new(),
@@ -133,6 +135,7 @@ fn emit_body_blocks<'a>(
         property_values: None,
         gate: entry.payload,
         payload: entry.payload,
+        counts_clear_proven: entry.hoisted.store_watch_clean,
     };
     let mut frame = new_frame(snapshot, plan, entry, exits);
     let mut terminated = true;
@@ -303,6 +306,13 @@ fn resolve_step_control(
             let (exits, snap) = (&mut *frame.exits, frame.snapshot);
             resolve_branch(stage, exits, entry, snap, loop_blocks, (pc, taken_pc, pc + 1), cond)
         }
+        LoopControl::Return(val) => {
+            match entry.payload {
+                Some(payload) => frame.exits.emit_return(stage, payload, pc, val),
+                None => emit_stage_rules::goto(stage.builder, frame.current_miss, &[]),
+            }
+            true
+        }
     }
 }
 
@@ -433,10 +443,42 @@ fn branch_target_block(
 }
 
 fn emit_backedge_poll(stage: &mut Emit<'_, '_>, entry: &EntryState, poll_miss: ir::Block) {
+    let chunk = stage.builder.use_var(entry.chunk_var);
+    let next_chunk = emit_stage_rules::binary_imm(stage.builder, Binary::Sub, chunk, 1);
+    stage.builder.def_var(entry.chunk_var, next_chunk);
+    let fast =
+        emit_stage_rules::compare_imm(stage.builder, Relation::SignedGreater, next_chunk, 0);
+    let refill_blk = stage.builder.create_block();
+    let continue_blk = stage.builder.create_block();
+    stage.builder.set_cold_block(refill_blk);
+    emit_stage_rules::branch_if(stage.builder, fast, (continue_blk, &[]), (refill_blk, &[]));
+    stage.builder.switch_to_block(refill_blk);
+    emit_backedge_refill(stage, entry, poll_miss, next_chunk, continue_blk);
+    stage.builder.switch_to_block(continue_blk);
+}
+
+fn emit_backedge_refill(
+    stage: &mut Emit<'_, '_>,
+    entry: &EntryState,
+    poll_miss: ir::Block,
+    next_chunk: ir::Value,
+    continue_blk: ir::Block,
+) {
     let _ = back_edge_poll(stage, entry.attention, poll_miss);
-    let budget = stage.builder.use_var(entry.budget_var);
-    let next = emit_stage_rules::binary_imm(stage.builder, Binary::Sub, budget, 1);
-    stage.builder.def_var(entry.budget_var, next);
-    let ok = emit_stage_rules::compare_imm(stage.builder, Relation::SignedGreaterEqual, next, 0);
+    let remaining = stage.builder.use_var(entry.remaining_var);
+    let total = emit_stage_rules::binary(stage.builder, Binary::Add, remaining, next_chunk);
+    let ok = emit_stage_rules::compare_imm(stage.builder, Relation::SignedGreaterEqual, total, 0);
     let _ = stage.guard(ok, poll_miss);
+    let chunk_limit = stage.i32_constant(POLL_CHUNK);
+    let over = emit_stage_rules::compare_imm(
+        stage.builder,
+        Relation::SignedGreater,
+        total,
+        i64::from(POLL_CHUNK),
+    );
+    let new_chunk = emit_stage_rules::select(stage.builder, over, chunk_limit, total);
+    let new_rem = emit_stage_rules::binary(stage.builder, Binary::Sub, total, new_chunk);
+    stage.builder.def_var(entry.chunk_var, new_chunk);
+    stage.builder.def_var(entry.remaining_var, new_rem);
+    emit_stage_rules::goto(stage.builder, continue_blk, &[]);
 }

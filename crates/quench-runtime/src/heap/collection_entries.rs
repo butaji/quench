@@ -80,7 +80,7 @@ const FX_MULTIPLIER: u64 = 0x51_7c_c1_b7_27_22_0a_95;
 /// multiply. The fold brings a value's tag bits into the bits the multiply spreads, so small
 /// integers' doubles, whose low bits are zero, still spread over the index's buckets.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-fn word_key_hash(word: u64) -> u64 {
+pub(crate) fn word_key_hash(word: u64) -> u64 {
     (word ^ (word >> u32::BITS)).wrapping_mul(FX_MULTIPLIER)
 }
 

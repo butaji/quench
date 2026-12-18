@@ -97,6 +97,7 @@ pub fn release_at_collection(returns_pages: bool) {
 fn release_when_due() -> bool {
     let pace_elapsed = !released_within_pace();
     if let Some(file) = NEW_HIGH.collection_due(pace_elapsed) {
+        image::split_cold_rodata();
         release_full::<false>();
         NEW_HIGH.record_collection_release(file);
         return true;

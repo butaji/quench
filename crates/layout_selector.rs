@@ -19,6 +19,10 @@ impl<'a> LibcMember<'a> {
     pub(super) fn relro_selector(self) -> String {
         format!("*libc.a:{}(.data.rel.ro .data.rel.ro.*)", self.0)
     }
+
+    pub(super) fn text_selector(self) -> String {
+        format!("*libc.a:{}(.text .text.*)", self.0)
+    }
 }
 
 /// The input archive member or object file owning a section row in an LLD map.

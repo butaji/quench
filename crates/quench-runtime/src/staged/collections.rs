@@ -9,7 +9,7 @@
 //! (`pure_collection_lookup`); their identity map is keyed by the value itself.
 
 use crate::Value;
-use crate::heap::{ArenaEntry, EntriesView, Heap, number_key_hash};
+use crate::heap::{ArenaEntry, EntriesView, Heap, number_key_hash, word_key_hash};
 
 /// The SameValueZero hash of `key`, under which SameValueZero-equal keys agree: numbers by value
 /// (`number_key_hash`), strings and BigInts by content, anything else by identity
@@ -18,6 +18,12 @@ use crate::heap::{ArenaEntry, EntriesView, Heap, number_key_hash};
 pub(crate) fn key_hash(heap: &Heap, key: Value) -> u64 {
     match key.as_number() {
         Some(number) => number_key_hash(number),
+        None if key.direct_object_index().is_some()
+            || key.direct_array_index().is_some()
+            || key.direct_symbol_index().is_some() =>
+        {
+            word_key_hash(key.to_bits())
+        }
         None => heap.non_number_key_hash(key),
     }
 }

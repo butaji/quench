@@ -40,6 +40,9 @@ native_families! {
             | Native::WeakMapHas
             | Native::WeakSetHas
             | Native::MapSet
+            | Native::SetAdd
+            | Native::MapDelete
+            | Native::SetDelete
             | Native::ArrayIsArray
             | Native::JsonStringify
             | Native::DateNow

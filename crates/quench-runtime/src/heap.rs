@@ -254,7 +254,7 @@ pub use buffer_bytes::{BufferBytes, BufferRead, buffer_relocations_address, view
 pub use cell::*;
 pub(crate) use collection_entries::{
     ArenaEntry, EntriesView, EntriesViewMut, WeakMapEntries,
-    WeakSetEntries, number_key_hash,
+    WeakSetEntries, number_key_hash, word_key_hash,
 };
 pub(crate) use element_arena::{ElementArena, HeaderView};
 use external::array_payload_bytes;

@@ -42,9 +42,11 @@ impl ViewFacts {
         loops: &[LoopSite],
     ) -> Self {
         let mut facts = Self::default();
+        let collect_feedback =
+            quench_runtime::jit_mode::tiers_allowed(quench_runtime::jit_mode::Tier::ANY);
         for (pc, &instruction) in decoded.iter().enumerate() {
             let op = instruction.op();
-            facts.feedback = facts.feedback || has_operand_feedback(op);
+            facts.feedback = facts.feedback || (collect_feedback && has_operand_feedback(op));
             facts.this_rows = facts.this_rows || reads_this(instruction, sites);
             if quench_runtime::staged::jumps(op) && instruction.jump_target() <= pc as u32 {
                 facts.backward_jumps += 1;

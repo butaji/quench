@@ -211,11 +211,15 @@ macro_rules! heap_rows {
     STAGED_LOOSE_NE: uses(Unread, Src, Src, Never) twin: kernel(eq_undef_null),
     STAGED_STRICT_EQ: uses(Unread, Src, Src, Never) twin: kernel(eq_int),
     STAGED_STRICT_NE: uses(Unread, Src, Src, Never) twin: kernel(eq_int),
+    STAGED_VALUE_EQ: uses(Unread, Src, Src, Never) twin: kernel(eq_int),
+    STAGED_VALUE_NE: uses(Unread, Src, Src, Never) twin: kernel(eq_int),
     /// An empty object (`EMPTY_OBJECT_ROW`) or zero-length array (`EMPTY_ARRAY_ROW`) bumped from its kind's record cursor
     /// and template (`heap_rows::empty_row`): the destination (hole 0) takes the new reference. A spent run, a missing
     /// template or a destination that cannot hold a reference leaves through EXIT0 with nothing written.
     EMPTY_OBJECT_ROW: uses(Dst, Unread, Unread, Never) twin: kernel(v_obj_add),
     EMPTY_ARRAY_ROW: uses(Dst, Unread, Unread, Never) twin: kernel(v_array_push_grow) = Heap::EmptyArray,
+    EMPTY_ONE_BASED_ARRAY_ROW: uses(Unread, Unread, Unread, Never) twin: kernel(v_array_push_grow) = Heap::EmptyOneBasedArray,
+    SEQUENCE_LENGTH_ROW: uses(Unread, Unread, Unread, Never) twin: kernel(arr_length) = Heap::SequenceLength,
     IC_GET_ARENA_ROW: uses(Dst, Unread, Unread, Kept) twin: kernel(field_read) = Heap::IcGet(Form::Arena),
     IC_GET_PACKED_ROW: uses(Dst, Unread, Unread, Kept) twin: kernel(field_read) = Heap::IcGet(Form::Packed),
     ]

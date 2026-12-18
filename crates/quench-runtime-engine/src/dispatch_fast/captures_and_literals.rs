@@ -415,3 +415,22 @@ fn fused_binary_parts_in_lane(
     }
     Some(())
 }
+
+/// Collects live closure capture values at `LoadCapture` sites (`base_pc + offset`).
+/// Caller must not hold an active `&mut Vm` borrow because `capture_read_value` accesses VM state.
+pub(crate) fn collect_capture_values(
+    cx: *mut LaneContext,
+    base_pc: usize,
+    instructions: impl Iterator<Item = WideInstruction>,
+) -> Vec<(usize, Value)> {
+    use quench_runtime::staged::{meaning, meaning_facts};
+    instructions
+        .enumerate()
+        .filter_map(|(offset, instruction)| {
+            let (depth, slot) =
+                meaning_facts::capture_read_location(meaning::decoded(instruction).as_ref())?;
+            let value = capture_read_value(cx, depth, slot)?;
+            Some((base_pc + offset, value))
+        })
+        .collect()
+}

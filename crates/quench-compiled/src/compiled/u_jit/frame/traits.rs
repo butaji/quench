@@ -7,7 +7,7 @@ use quench_edge::{Kind, ShapeId};
 use quench_emit::codegen::ir;
 use quench_runtime::Value;
 use quench_runtime::bytecode::{FieldLookup, Operand, Register};
-use quench_runtime::staged::barrier::{MarkList, counted_store_unlogged};
+use quench_runtime::staged::barrier::{MarkList, counted_store_unlogged, value_unlogged_array};
 use quench_runtime::staged::element_rows::ElementView;
 use quench_runtime::staged::elements::{DenseView, array_length, prove_view};
 use quench_runtime::staged::environment::dense_capture;
@@ -64,8 +64,9 @@ impl Frame<Emit<'_, '_>> for UjitFrame<'_, '_> {
     fn register_type(&self, register: Register) -> Option<Type> {
         match self.plan.rep(register) {
             RegRep::Int32 => Some(Type::INT32),
+            RegRep::Bool => Some(super::super::plan::BOOL_TYPE),
             RegRep::Float64 { .. } => Some(Type::NUMBER),
-            RegRep::Tagged => None,
+            RegRep::Tagged => Some(Type::ANY),
         }
     }
 
@@ -94,6 +95,8 @@ impl Frame<Emit<'_, '_>> for UjitFrame<'_, '_> {
         let value = constant.value;
         if let Some(int_val) = value.as_int() {
             (stage.i32_constant(int_val), RegRep::Int32)
+        } else if let Some(b) = value.as_bool() {
+            (emit_stage_rules::constant(stage.builder, Lane::I8, i64::from(b)), RegRep::Bool)
         } else if let Some(num_val) = value.as_number() {
             (
                 stage.f64_constant(num_val),
@@ -119,6 +122,7 @@ impl Frame<Emit<'_, '_>> for UjitFrame<'_, '_> {
             return self.truthiness(stage, register);
         }
         match self.plan.rep(register) {
+            RegRep::Bool => Some(self.read_var(stage, register)),
             RegRep::Int32 | RegRep::Float64 { .. } => {
                 Some(emit_stage_rules::constant(stage.builder, Lane::I8, 1))
             }
@@ -137,10 +141,8 @@ impl Frame<Emit<'_, '_>> for UjitFrame<'_, '_> {
         LoopControl::Jump
     }
 
-    fn boolean(&mut self, stage: &mut Emit<'_, '_>, condition: ir::Value) -> (ir::Value, RegRep) {
-        let truth = stage.constant(Value::TRUE.to_bits());
-        let falsity = stage.constant(Value::FALSE.to_bits());
-        (stage.select(condition, truth, falsity), RegRep::Tagged)
+    fn boolean(&mut self, _stage: &mut Emit<'_, '_>, condition: ir::Value) -> (ir::Value, RegRep) {
+        (condition, RegRep::Bool)
     }
 
     fn capture_slot(
@@ -158,6 +160,10 @@ impl Frame<Emit<'_, '_>> for UjitFrame<'_, '_> {
         let len = stage.shr_imm(cap_word, u64::from(CAPTURE_ADDRESS_BITS));
         let val = dense_capture(stage, values, len, slot, self.current_miss)?;
         Some((val, RegRep::Tagged))
+    }
+
+    fn ret(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> Option<LoopControl> {
+        Some(LoopControl::Return(self.tagged(stage, register)))
     }
 }
 
@@ -221,6 +227,7 @@ impl<'a> PropertyFrame<Emit<'_, '_>> for UjitFrame<'a, '_> {
     fn value_fact(&self, register: Register) -> Type {
         match self.plan.rep(register) {
             RegRep::Int32 => Type::INT32,
+            RegRep::Bool => super::super::plan::BOOL_TYPE,
             RegRep::Float64 { .. } => Type::NUMBER,
             RegRep::Tagged => Type::ANY,
         }
@@ -338,8 +345,10 @@ impl ElementFrame<Emit<'_, '_>> for UjitFrame<'_, '_> {
             && self.plan.rep(reg) == RegRep::Int32
         {
             let val = self.read_var(stage, reg);
-            let neg = stage.i32_is_negative(val);
-            stage.guard_false(neg, miss)?;
+            if !self.snapshot.non_negative_index.contains(self.current_off) {
+                let neg = stage.i32_is_negative(val);
+                stage.guard_false(neg, miss)?;
+            }
             return Some(stage.uextend32(val));
         }
         if let Some(int_val) = key_const_int(self, key) {
@@ -361,13 +370,16 @@ impl ElementFrame<Emit<'_, '_>> for UjitFrame<'_, '_> {
         writable: bool,
     ) -> Option<ElementView<ir::Value>> {
         if let Some(reg) = self.current_element_base
-            && let Some(&(_, view, is_w)) = self
+            && let Some(&(_, mut view, is_w)) = self
                 .hoisted
                 .hoisted_views
                 .iter()
                 .find(|&&(r, _, _)| r == reg)
             && (!writable || is_w)
         {
+            if !self.plan.exact_mode && self.snapshot.within_bounds.contains(self.current_off) {
+                view.within = true;
+            }
             return Some(ElementView::Dense(view));
         }
         self.block_views
@@ -398,11 +410,14 @@ impl ElementFrame<Emit<'_, '_>> for UjitFrame<'_, '_> {
         miss: ir::Block,
     ) -> Option<()> {
         let payload = stage.payload?;
-        let watch = offset_of!(JsStepDispatch, head.store_watch);
         let list = MarkList {
             blocks: offset_of!(JsStepDispatch, head.array_mark_blocks),
             count: offset_of!(JsStepDispatch, head.array_mark_block_count),
         };
+        if self.hoisted.store_watch_clean {
+            return value_unlogged_array(stage, payload, list, base, value, miss);
+        }
+        let watch = offset_of!(JsStepDispatch, head.store_watch);
         counted_store_unlogged(stage, payload, (watch, STORE_WATCH_COUNTS), list, base, value, miss)
     }
 

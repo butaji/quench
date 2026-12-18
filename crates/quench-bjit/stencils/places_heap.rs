@@ -108,7 +108,8 @@ impl<V: View> ElementFrame<Concrete> for Places<V> {
         prove_view(stage, object, true, ())
     }
 
-    /// Supply the entry view or let the row demand records from this dispatch.
+    /// Supply the entry view or, for unspecialized reads, let the row demand records from this dispatch.
+    /// Writable stores prove dense views via `proved_view` and typed stores use `TYPED_STORE_ROW`.
     #[inline(always)]
     fn kept_view(
         &mut self,
@@ -119,8 +120,11 @@ impl<V: View> ElementFrame<Concrete> for Places<V> {
         if let Some(view) = self.view.entry_view() {
             return Some(view);
         }
+        if writable {
+            return None;
+        }
         stage.bind_dispatch(payload(&self.s));
-        live_view(stage, base, writable, || self.typed_records())
+        live_view(stage, base, false, || self.typed_records())
     }
 }
 
