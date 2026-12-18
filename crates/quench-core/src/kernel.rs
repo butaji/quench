@@ -32,7 +32,7 @@ pub use frame::Frame;
 pub use print::{Base, Built, Cost, Depth, Ladder};
 pub use run::{Executor, Run};
 
-use crate::cost::price_slot;
+use crate::cost::{price_slot, row_shape, RowShape};
 use crate::fact::Facts;
 use crate::fact_rows;
 use crate::heap::Heap;
@@ -146,6 +146,8 @@ pub struct Prim {
     pub word: Option<WordFn>,
     /// The row's slot in the price table (`kernel::prim_costs`), resolved at compile time.
     pub slot: u16,
+    /// The row's structure, derived from its effect and result (`cost::row_shape`).
+    pub shape: RowShape,
 }
 
 /// A row both worlds run: `$m::$f` is generic over `Domain`, instantiated for terms and words.
@@ -159,6 +161,7 @@ macro_rules! shared {
             run: $m::$f::<Machine>,
             word: Some($m::$f::<Heap>),
             slot: price_slot($name),
+            shape: row_shape($effect, $result),
         }
     };
 }
@@ -174,6 +177,7 @@ macro_rules! term_only {
             run: $run,
             word: None,
             slot: price_slot($name),
+            shape: row_shape($effect, $result),
         }
     };
 }

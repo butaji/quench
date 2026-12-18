@@ -16,10 +16,13 @@ pub(super) trait Pricing: Copy + Default {
 impl Pricing for () {
     const ZERO: Self = ();
 
+    #[inline]
     fn of_cost(_: Cost) -> Self {}
 
+    #[inline]
     fn of_row(_: &PrimCost) -> Self {}
 
+    #[inline]
     fn then(self, _: Self) -> Self {}
 }
 
@@ -59,18 +62,21 @@ pub(super) struct Span<P: Pricing> {
 impl<P: Pricing> Span<P> {
     pub(super) const ZERO: Self = Self { worst: Cost::ZERO, best: Cost::ZERO, worst_priced: P::ZERO, best_priced: P::ZERO };
 
+    #[inline]
     pub(super) fn of(c: Cost) -> Self {
         let priced = P::of_cost(c);
         Self { worst: c, best: c, worst_priced: priced, best_priced: priced }
     }
 
     /// A kernel row's span: its structure, priced by the row's price.
+    #[inline]
     pub(super) fn of_row(row: PrimCost) -> Self {
         let priced = P::of_row(&row);
         Self { worst: row.counts, best: row.counts, worst_priced: priced, best_priced: priced }
     }
 
     /// `self` then `next`.
+    #[inline]
     pub(super) fn then(self, next: Self) -> Self {
         Self {
             worst: self.worst + next.worst,
@@ -81,6 +87,7 @@ impl<P: Pricing> Span<P> {
     }
 
     /// One of two branches: the dearer for `worst`, the cheaper for `best`.
+    #[inline]
     pub(super) fn either(a: Self, b: Self) -> Self {
         let (worst, worst_priced) = if b.worst.units() > a.worst.units() { (b.worst, b.worst_priced) } else { (a.worst, a.worst_priced) };
         let (best, best_priced) = if b.best.units() < a.best.units() { (b.best, b.best_priced) } else { (a.best, a.best_priced) };

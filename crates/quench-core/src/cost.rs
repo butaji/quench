@@ -198,32 +198,44 @@ const fn is(s: &str, want: &str) -> bool {
     true
 }
 
-/// The structure of a row of `effect` and result type `result`: its counts and whether its work
-/// depends on operand sizes. Pure and fact/emit rows are one operation; a read is a load; a write a
-/// store; an allocation an allocation. A row whose result is a tuple also allocates one.
+/// The structure of a row, derived once from its effect and result type: which counts it has and
+/// whether its work depends on operand sizes. Pure and fact/emit rows are one operation; a read is a
+/// load; a write a store; an allocation an allocation. A row whose result is a tuple also allocates
+/// one. Computed in the kernel table's initializer, so a run reads the flags and never compares
+/// strings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RowShape {
+    pub ops: bool,
+    pub loads: bool,
+    pub stores: bool,
+    pub allocs: bool,
+    /// The work depends on the operands' sizes.
+    pub variable: bool,
+}
+
+/// The shape of a row of `effect` and result type `result` (see `RowShape`).
 #[must_use]
-const fn shape(effect: Effect, result: &str) -> (Cost, bool) {
-    let alloc = matches!(effect, Effect::Alloc) || is(result, LIST);
-    let counts = Cost {
-        ops: if matches!(effect, Effect::Pure | Effect::Fact | Effect::Emit) { 1 } else { 0 },
-        loads: if matches!(effect, Effect::Read) { 1 } else { 0 },
-        stores: if matches!(effect, Effect::Write) { 1 } else { 0 },
-        branches: 0,
-        calls: 0,
-        allocs: if alloc { 1 } else { 0 },
-        alloc_bytes: if alloc { WORD_BYTES } else { 0 },
-    };
-    (counts, alloc || is(result, BYTES))
+pub const fn row_shape(effect: Effect, result: &str) -> RowShape {
+    let allocs = matches!(effect, Effect::Alloc) || is(result, LIST);
+    RowShape {
+        ops: matches!(effect, Effect::Pure | Effect::Fact | Effect::Emit),
+        loads: matches!(effect, Effect::Read),
+        stores: matches!(effect, Effect::Write),
+        allocs,
+        variable: allocs || is(result, BYTES),
+    }
 }
 
 /// The price of a row before measurement: its structure's units and bytes, nothing else.
 #[must_use]
 pub const fn declared_price(effect: Effect, result: &str) -> Price {
-    let (counts, _) = shape(effect, result);
+    let shape = row_shape(effect, result);
+    let alloc_bytes = if shape.allocs { WORD_BYTES } else { 0 };
+    let counts = Cost { ops: shape.ops as u64, loads: shape.loads as u64, stores: shape.stores as u64, allocs: shape.allocs as u64, alloc_bytes, ..Cost::ZERO };
     Price {
         ir: counts.units(),
         ir_per_item: 0,
-        alloc_bytes: counts.alloc_bytes,
+        alloc_bytes,
         alloc_bytes_per_item: 0,
         retained_bytes: 0,
         cold_pages: 0,
@@ -250,8 +262,16 @@ impl Prim {
     #[must_use]
     pub fn cost(&self) -> PrimCost {
         let price = prim_costs::PRICES[usize::from(self.slot)].2;
-        let (structure, variable) = shape(self.effect, self.result);
-        PrimCost { price, counts: Cost { alloc_bytes: price.alloc_bytes, ..structure }, variable }
+        let shape = self.shape;
+        let counts = Cost {
+            ops: u64::from(shape.ops),
+            loads: u64::from(shape.loads),
+            stores: u64::from(shape.stores),
+            allocs: u64::from(shape.allocs),
+            alloc_bytes: price.alloc_bytes,
+            ..Cost::ZERO
+        };
+        PrimCost { price, counts, variable: shape.variable }
     }
 }
 
@@ -321,16 +341,15 @@ mod tests {
 
     #[test]
     fn rows_follow_their_effect() {
-        let (pure, pure_var) = shape(Effect::Pure, "num");
-        assert_eq!(pure, Cost { ops: 1, ..Cost::ZERO });
-        assert!(!pure_var);
-        assert_eq!(shape(Effect::Read, "any").0.loads, 1);
-        assert_eq!(shape(Effect::Write, "any").0.stores, 1);
-        let (alloc, alloc_var) = shape(Effect::Alloc, "int");
-        assert_eq!((alloc.allocs, alloc.alloc_bytes, alloc_var), (1, WORD_BYTES, true));
-        let (tuple, tuple_var) = shape(Effect::Pure, LIST);
-        assert_eq!((tuple.ops, tuple.allocs, tuple_var), (1, 1, true));
-        assert!(shape(Effect::Pure, BYTES).1);
+        let pure = row_shape(Effect::Pure, "num");
+        assert_eq!((pure.ops, pure.allocs, pure.variable), (true, false, false));
+        assert!(row_shape(Effect::Read, "any").loads);
+        assert!(row_shape(Effect::Write, "any").stores);
+        let alloc = row_shape(Effect::Alloc, "int");
+        assert_eq!((alloc.allocs, alloc.variable), (true, true));
+        let tuple = row_shape(Effect::Pure, LIST);
+        assert_eq!((tuple.ops, tuple.allocs, tuple.variable), (true, true, true));
+        assert!(row_shape(Effect::Pure, BYTES).variable);
     }
 
     #[test]
