@@ -134,14 +134,29 @@ impl Heap {
         if !super::super::is_small_string(record_id) {
             // SAFETY: caller contract guarantees `record_id` names a live string record.
             let record = *unsafe { self.string_records.get_live(record_id) };
-            let text = record.text();
-            if record.is_flat()
-                && record.ascii()
-                && (text.len as usize) >= super::super::string_arena::ROPE_SHARED_LEAF_MIN_BYTES
-            {
-                let shared = self.string_arenas.ascii_leaf(text);
-                return crate::vm::wtf16::JsString::from_shared_text(&shared);
+            if record.text().len >= super::super::host_texts::HOST_TEXT_MIN_UNITS {
+                // SAFETY: as above.
+                return self.host_texts.of(record_id, || unsafe { self.made_string_text(record_id) });
             }
+        }
+        crate::vm::wtf16::JsString::from_unit_run(unsafe { self.record_units(record_id) })
+    }
+
+    /// The host text of the string record `record_id`, made now: a long flat ASCII run shared as
+    /// one leaf, any other text copied out of its arena.
+    ///
+    /// # Safety
+    /// As `string_record_by_id`.
+    unsafe fn made_string_text(&self, record_id: u32) -> crate::vm::wtf16::JsString {
+        // SAFETY: the caller's contract.
+        let record = *unsafe { self.string_records.get_live(record_id) };
+        let text = record.text();
+        if record.is_flat()
+            && record.ascii()
+            && (text.len as usize) >= super::super::string_arena::ROPE_SHARED_LEAF_MIN_BYTES
+        {
+            let shared = self.string_arenas.ascii_leaf(text);
+            return crate::vm::wtf16::JsString::from_shared_text(&shared);
         }
         crate::vm::wtf16::JsString::from_unit_run(unsafe { self.record_units(record_id) })
     }
