@@ -24,6 +24,9 @@ pub const KIND_PARTS: u8 = 4;
 /// The run a text names when it has none: an empty text, a rope, and parts.
 pub const NO_RUN: u32 = 0;
 
+/// The shortest slice, in units, that is a view of its owner's run rather than a copy.
+pub const STRING_VIEW_MIN_UNITS: u32 = 64;
+
 /// Explicit padding bytes trailing `StringText::kind` and `StringRecordHead::ascii`.
 pub const STRING_PAD_BYTES: usize = 3;
 const ZERO_PAD: [u8; STRING_PAD_BYTES] = [0; STRING_PAD_BYTES];
@@ -43,9 +46,15 @@ pub struct StringText {
 }
 
 impl StringText {
-    /// The text of a flat run of `len` units of `kind` at `run`.
+    /// The text of a flat run of `len` units of `kind` at `run`, which owns the run.
     pub const fn flat(kind: u8, len: u32, run: u32) -> Self {
         Self { kind, pad: ZERO_PAD, len, run, left: NO_RUN, right: NO_RUN }
+    }
+
+    /// The text of a view of `len` units of `kind` at `run`, a sub-range of the run owned by the
+    /// string record `owner`. A view names its owner in `left`, so `left != NO_RUN` marks it.
+    pub const fn view(kind: u8, len: u32, run: u32, owner: u32) -> Self {
+        Self { kind, pad: ZERO_PAD, len, run, left: owner, right: NO_RUN }
     }
 
     /// The text of a rope of `len` units whose halves are the string records `left` and `right`.
@@ -144,6 +153,16 @@ impl StringRecordHead {
         matches!(self.text.kind, KIND_ASCII | KIND_LATIN1 | KIND_WIDE)
     }
 
+    /// The owner of a view: the string record whose run this flat text is a sub-range of. `None`
+    /// for a record that owns its run, and for every record that is not flat text.
+    pub fn view_owner(&self) -> Option<u32> {
+        if self.is_flat() && self.text.left != NO_RUN {
+            Some(self.text.left)
+        } else {
+            None
+        }
+    }
+
     /// The string's length in units.
     pub fn len(&self) -> usize {
         self.text.len as usize
@@ -159,9 +178,12 @@ impl StringRecordHead {
         self.ascii != 0
     }
 
-    /// Bytes of flat units the record's text holds, which its payload is charged for. A rope or
-    /// a string of parts holds none of its own.
+    /// Bytes of flat units the record's text holds, which its payload is charged for. A rope, a
+    /// string of parts, and a view (whose owner holds its units) hold none of their own.
     pub fn payload_bytes(&self) -> usize {
+        if self.view_owner().is_some() {
+            return 0;
+        }
         match self.text.kind {
             KIND_ASCII | KIND_LATIN1 => self.len(),
             KIND_WIDE => self.len() * size_of::<u16>(),
@@ -186,5 +208,31 @@ mod tests {
         assert_eq!(record.rope_halves(), None);
         assert_eq!(record.text().run, NO_RUN);
         assert_eq!(record.payload_bytes(), 0);
+    }
+
+    #[test]
+    fn view_names_owner_and_owns_no_units() {
+        const VIEW_OWNER: u32 = 7;
+        const VIEW_RUN: u32 = 9;
+        const VIEW_LEN: u32 = 100;
+        let text = StringText::view(KIND_ASCII, VIEW_LEN, VIEW_RUN, VIEW_OWNER);
+        assert_eq!(text.kind, KIND_ASCII);
+        assert_eq!(text.len, VIEW_LEN);
+        assert_eq!(text.run, VIEW_RUN);
+        assert_eq!(text.left, VIEW_OWNER);
+        assert_eq!(text.right, NO_RUN);
+        let record = StringRecordHead::flat(text, true);
+        assert!(record.is_flat());
+        assert_eq!(record.view_owner(), Some(VIEW_OWNER));
+        assert_eq!(record.payload_bytes(), 0);
+    }
+
+    #[test]
+    fn owning_flat_record_has_no_view_owner() {
+        let record = StringRecordHead::flat(StringText::flat(KIND_ASCII, 5, 3), true);
+        assert_eq!(record.view_owner(), None);
+        assert_eq!(record.payload_bytes(), 5);
+        let rope = StringRecordHead::rope(5, 1, 2, true);
+        assert_eq!(rope.view_owner(), None);
     }
 }
