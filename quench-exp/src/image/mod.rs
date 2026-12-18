@@ -7,15 +7,17 @@
 //! `segments` and `elf` place it in an executable, `adopt` takes it up at the runtime's start.
 
 pub mod alloc;
+pub mod arena;
 pub mod elf;
 pub mod layout;
 pub mod snapshot;
 pub mod words;
 
 use elf::{PF_R, PF_W, PF_X, PT_LOAD, Phdr, Segment};
-use layout::{Header, MAGIC, PAGE, QCODE_BASE, QDATA_BASE};
+use layout::{Header, MAGIC, PAGE, QCODE_BASE, QDATA_BASE, QDATA_RESERVE};
 
 use crate::vm::Vm;
+use alloc::ImageAlloc;
 
 /// `getauxval` keys: the address and count of the running executable's program headers.
 const AT_PHDR: u64 = 3;
@@ -37,19 +39,21 @@ fn mapped(vaddr: usize) -> bool {
     })
 }
 
-/// The VM of the image this executable carries, with its thread state restored; None for the
-/// bootstrap, which carries none.
-pub fn adopt() -> Option<&'static mut Vm> {
+/// The VM of the image this executable carries, with its thread state restored and its arena
+/// served by `alloc`; None for the bootstrap, which carries none.
+pub fn adopt(alloc: &ImageAlloc) -> Option<&'static mut Vm> {
     if !mapped(QDATA_BASE) {
         return None;
     }
-    // SAFETY: a mapped `.qdata` starts with its header.
-    let h = unsafe { &*(QDATA_BASE as *const Header) };
+    let h = QDATA_BASE as *mut Header;
+    // SAFETY: a mapped `.qdata` starts with its header, and this process owns it from here on.
+    let h = unsafe { &mut *h };
     assert!(h.magic == MAGIC, "image: .qdata of another format");
+    alloc.serve(&mut h.arena);
     words::restore(&h.words);
     // The per-process part of the startup: Lua seeds its generator from the clock and the pid.
     crate::lib::random::seed_from_clock();
-    // SAFETY: the image's VM, built in place and owned by this process from here on.
+    // SAFETY: the image's VM, built in place.
     Some(unsafe { &mut *h.vm })
 }
 
@@ -58,7 +62,8 @@ pub fn adopt() -> Option<&'static mut Vm> {
 const ZERO_RUN_PAGES: usize = 16;
 
 /// The `.qdata` segments of an image's bytes: its runs of nonzero pages, each followed by the
-/// zero pages up to the next as its zero-filled tail.
+/// zero pages up to the next as its zero-filled tail; the last one's runs to the end of the
+/// reservation, where the arena continues.
 pub fn qdata_segments(qdata: &[u8]) -> Vec<Segment<'_>> {
     let pages: Vec<bool> = qdata.chunks(PAGE).map(|p| p.iter().any(|&b| b != 0)).collect();
     let mut starts = vec![0];
@@ -69,10 +74,10 @@ pub fn qdata_segments(qdata: &[u8]) -> Vec<Segment<'_>> {
         }
         zeros = if used { 0 } else { zeros + 1 };
     }
-    let ends = starts.iter().skip(1).copied().chain([pages.len()]);
+    let ends = starts.iter().skip(1).copied().chain([QDATA_RESERVE / PAGE]);
     let mut segs = Vec::new();
     for (&s, e) in starts.iter().zip(ends) {
-        let used = (s..e).rev().find(|&i| pages[i]).map_or(s, |i| i + 1);
+        let used = (s..e.min(pages.len())).rev().find(|&i| pages[i]).map_or(s, |i| i + 1);
         let bytes = &qdata[s * PAGE..(used * PAGE).min(qdata.len())];
         segs.push(Segment { vaddr: QDATA_BASE + s * PAGE, flags: PF_R | PF_W, bytes, memsz: (e - s) * PAGE });
     }

@@ -2,6 +2,7 @@
 //! range, and the range's used bytes, behind their header, are the image.
 
 use super::alloc::ImageAlloc;
+use super::arena::Arena;
 use super::layout::{HEAP_START, Header, MAGIC, QDATA_BASE, QDATA_RESERVE};
 use super::words;
 use crate::vm::Vm;
@@ -29,13 +30,20 @@ fn reserve() -> Result<(), String> {
 /// process. `alloc` must be the global allocator.
 pub fn build(alloc: &ImageAlloc, startup: impl FnOnce() -> Result<Vm, String>) -> Result<&'static [u8], String> {
     reserve()?;
-    alloc.start(HEAP_START);
+    let h = QDATA_BASE as *mut Header;
+    // SAFETY: the reservation is mapped and starts with the header's room.
+    let arena = unsafe { &raw mut (*h).arena };
+    // SAFETY: as above; the arena is written before it is served.
+    unsafe { arena.write(Arena::new(HEAP_START, QDATA_BASE + QDATA_RESERVE)) };
+    alloc.serve(arena);
     let vm = startup().map(|vm| Box::into_raw(Box::new(vm)));
-    let end = alloc.stop();
-    let header = Header { magic: MAGIC, len: end - QDATA_BASE, vm: vm?, words: words::save() };
-    // SAFETY: the range is mapped and its first bytes were kept for the header.
+    alloc.serve(std::ptr::null_mut());
+    let vm = vm?;
+    // SAFETY: the header's other fields, written once the arena is done.
     unsafe {
-        (QDATA_BASE as *mut Header).write(header);
-        Ok(std::slice::from_raw_parts(QDATA_BASE as *const u8, end - QDATA_BASE))
+        (&raw mut (*h).magic).write(MAGIC);
+        (&raw mut (*h).vm).write(vm);
+        (&raw mut (*h).words).write(words::save());
+        Ok(std::slice::from_raw_parts(QDATA_BASE as *const u8, (*arena).top - QDATA_BASE))
     }
 }

@@ -41,20 +41,22 @@ pub fn install_compiler(vm: &mut Vm, compile: Value) {
 }
 
 /// Runs the Lua script `args[0]` as `lua5.4 script args...` does, once `install`ed.
-pub fn run_script(vm: &mut Vm, args: &[String]) -> Result<(), String> {
-    let script = args.first().ok_or("usage: script.lua [args...]")?;
-    let src = std::fs::read(script).map_err(|e| format!("cannot open {script}: {e}"))?;
+pub fn run_script<A: AsRef<[u8]>>(vm: &mut Vm, args: &[A]) -> Result<(), String> {
+    let script = args.first().ok_or("usage: script.lua [args...]")?.as_ref();
+    let name = String::from_utf8_lossy(script);
+    let path = <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(script);
+    let src = std::fs::read(path).map_err(|e| format!("cannot open {name}: {e}"))?;
     set_arg(vm, args);
     let shown = |vm: &mut Vm, e| String::from_utf8_lossy(&vm.print_value(e)).into_owned();
-    let f = load(vm, &src, script).map_err(|e| shown(vm, e))?;
+    let f = load(vm, &src, &name).map_err(|e| shown(vm, e))?;
     vm.call(f, &[]).map(drop).map_err(|e| shown(vm, e))
 }
 
 /// The global `arg`: the script at 0 and its arguments after it.
-pub fn set_arg(vm: &mut Vm, args: &[String]) {
+pub fn set_arg<A: AsRef<[u8]>>(vm: &mut Vm, args: &[A]) {
     let arg = vm.table();
     for (i, a) in args.iter().enumerate() {
-        let s = vm.string(a.as_bytes());
+        let s = vm.string(a.as_ref());
         vm.set(arg, Value::int(i as i64), s).expect("an integer key");
     }
     vm.set_global("arg", arg);

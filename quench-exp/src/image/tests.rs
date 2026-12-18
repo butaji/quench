@@ -15,7 +15,7 @@ fn long_zero_runs_become_segment_tails() {
     let b = pages(gap + 6, &[0, gap + 1, gap + 4]);
     let segs = qdata_segments(&b);
     let shape: Vec<_> = segs.iter().map(|s| (s.vaddr - QDATA_BASE, s.bytes.len(), s.memsz)).collect();
-    assert_eq!(shape, [(0, PAGE, (gap + 1) * PAGE), ((gap + 1) * PAGE, 4 * PAGE, 5 * PAGE)]);
+    assert_eq!(shape, [(0, PAGE, (gap + 1) * PAGE), ((gap + 1) * PAGE, 4 * PAGE, QDATA_RESERVE - (gap + 1) * PAGE)]);
 }
 
 #[test]

@@ -11,8 +11,9 @@ pub const QPHDR_BASE: usize = 0x0_8000_0000;
 pub const QCODE_BASE: usize = 0x1_0000_0000;
 /// `.qdata`: the startup heap, read and write, private.
 pub const QDATA_BASE: usize = 0x2_0000_0000;
-/// The address space `.qdata` may grow to while it is built (reserved, not committed).
-pub const QDATA_RESERVE: usize = 1 << 32;
+/// The address space of `.qdata`: the image, then the zero pages the arena continues into at run
+/// time (reserved, committed as they are touched).
+pub const QDATA_RESERVE: usize = 1 << 30;
 
 /// The header's identification: an image of this format.
 pub const MAGIC: [u8; 8] = *b"QLIMG\0\0\x01";
@@ -21,8 +22,8 @@ pub const MAGIC: [u8; 8] = *b"QLIMG\0\0\x01";
 #[repr(C)]
 pub struct Header {
     pub magic: [u8; 8],
-    /// The bytes of `.qdata` in use, the header included.
-    pub len: usize,
+    /// The allocator's state: where it bumps next, and its free blocks.
+    pub arena: super::arena::Arena,
     /// The startup VM, ready to run a script.
     pub vm: *mut Vm,
     /// The thread state that goes with the VM (`words::WORDS`, in order).
