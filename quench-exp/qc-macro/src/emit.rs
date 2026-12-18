@@ -49,6 +49,8 @@ pub struct Emit<'f> {
     pub items: Vec<T>,
     /// The inline-cache sites of constant-key field accesses so far.
     pub sites: usize,
+    /// The most parameters of any function: what a call from the VM passes at most.
+    pub max_arity: usize,
     next_binding: usize,
     next_lambda: usize,
     scopes: Vec<Scope>,
@@ -90,6 +92,7 @@ impl<'f> Emit<'f> {
             data: Vec::new(),
             items: Vec::new(),
             sites: 0,
+            max_arity: 0,
             next_binding: 0,
             next_lambda: 0,
             scopes: Vec::new(),
@@ -243,6 +246,7 @@ impl<'f> Emit<'f> {
     pub fn function(&mut self, global: Option<&str>, params: &[Tree], body: &[Tree]) -> R<usize> {
         let l = self.next_lambda;
         self.next_lambda += 1;
+        self.max_arity = self.max_arity.max(params.len());
         let mark = self.scope_mark();
         self.ctx.push(Ctx { owner: Some(l), self_fn: None, looped: false, loops: Vec::new() });
         let mut prologue = t();

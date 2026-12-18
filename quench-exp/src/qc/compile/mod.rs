@@ -9,7 +9,9 @@
 mod branch;
 mod call;
 mod forms;
+mod goto;
 mod loops;
+mod values;
 mod operators;
 
 use crate::op::Op;
@@ -43,6 +45,9 @@ struct Func {
     free: u8,
     /// The loops being compiled, innermost last.
     loops: Vec<Loop>,
+    /// The visible labels, and the gotos waiting for theirs.
+    labels: Vec<goto::Label>,
+    gotos: Vec<goto::Goto>,
 }
 
 /// A loop being compiled: where `break` lands.
@@ -117,12 +122,14 @@ impl Compiler<'_> {
 
     fn function(&mut self, name: &str, params: &[Tree], vararg: bool, body: &[Tree]) -> R<Proto> {
         let arity = u8::try_from(params.len()).map_err(|_| format!("qc: {name} has too many parameters"))?;
-        self.funcs.push(Func { b: Builder::new(name, arity, vararg), locals: Vec::new(), upnames: Vec::new(), free: 0, loops: Vec::new() });
+        let b = Builder::new(name, arity, vararg);
+        self.funcs.push(Func { b, locals: Vec::new(), upnames: Vec::new(), free: 0, loops: Vec::new(), labels: Vec::new(), gotos: Vec::new() });
         for p in params {
             let r = self.temp()?;
             self.declare(sym(p)?, r);
         }
         self.body(body, Dst::Tail)?;
+        self.check_gotos()?;
         Ok(self.funcs.pop().expect("pushed above").b.finish())
     }
 
@@ -148,6 +155,8 @@ impl Compiler<'_> {
     /// Leaves a scope: drops the locals declared after the first `kept`, frees their registers and
     /// closes their upvalues when a nested function captured one, unless the function returned.
     fn end_scope(&mut self, kept: usize, mark: u8, dst: Dst) {
+        let nlabels = self.f().labels.len();
+        self.drop_labels(nlabels, kept);
         let captured = self.f().locals.drain(kept..).any(|l| l.captured);
         if captured && dst != Dst::Tail {
             self.emit(Op::Close, mark, 0, 0, 0);

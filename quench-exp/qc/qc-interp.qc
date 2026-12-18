@@ -5,7 +5,7 @@
 ; the subject form doing its work, so the residual has the guest's own shape.
 
 (define STRUCTURAL '("qi-ev" "qi-form" "qi-body" "qi-let" "qi-cond" "qi-logic" "qi-special" "qi-prim"
-                     "qi-list" "qi-concat" "qi-define-or-exit" "qi-while" "ic-ev" "ic-body"))
+                     "qi-list" "qi-concat" "qi-define-or-exit" "qi-while" "qi-for" "ic-ev" "ic-body"))
 
 (define (ic-ev e env) (qi-ev e env))
 ; A function's body, where (return e) leaves it with e: an escape only when the body returns, so
@@ -51,7 +51,7 @@
     t))
 
 (define QI-SPECIAL (qi-tags '("quote" "if" "cond" "and" "or" "do" "let" "set!" "while" "define" "fn"
-                              "return" "break")))
+                              "return" "break" "for" "send")))
 (define QI-PRIMS (qi-tags '("+" "-" "*" "/" "//" "%" "^" "&" "|" "~" "<<" ">>" "=" "<" "<=" ">" ">="
                             "not" "len" "get" "put!" ".." "list" "table")))
 
@@ -67,6 +67,14 @@
         ((= h "while") (qi-while e env))
         (else (qi-define-or-exit h e env))))
 
+; (for (x start limit [step]) body...): Lua's numeric for, x a fresh cell each round.
+(define (qi-for e env)
+  (let ((h (get e 2)))
+    (with-break
+      (fn (k)
+        (for (x (qi-ev (get h 2) env) (qi-ev (get h 3) env) (if (= (len h) 4) (qi-ev (get h 4) env) 1))
+          (let ((c (cell x))) (qi-body e 3 (list (get h 1) c (list "%break" k env)))))))))
+
 (define (qi-while e env)
   (if (qi-has? e 3 "break")
       (with-break (fn (k) (while (qi-ev (get e 2) env) (qi-body e 3 (list "%break" k env)))))
@@ -77,6 +85,8 @@
 (define (qi-define-or-exit h e env)
   (cond ((= h "return") (let ((k (ic-lookup env "%return"))) (throw k (qi-body e 2 env))))
         ((= h "break") (let ((k (ic-lookup env "%break"))) (throw k nil)))
+        ((= h "for") (qi-for e env))
+        ((= h "send") (ic-method (qi-ev (get e 2) env) (get (get e 3) 2) e 4 env))
         ((= h "fn") (ic-fn (get e 2) 1 e env))
         ((= (kind (get e 2)) "table") (global-set! (get (get e 2) 1) (ic-fn (get e 2) 2 e env)))
         (else (global-set! (get e 2) (qi-ev (get e 3) env)))))

@@ -26,9 +26,16 @@ pub fn arg(a: &[Value], i: usize) -> Value {
     a.get(i).copied().unwrap_or(Value::NIL)
 }
 
-/// The arguments of a `__call`: every value after the callee.
-pub fn call_args(vm: &mut Vm, a: Args) -> Result<Vec<Value>, Value> {
-    Ok((1..a.n).map(|i| vm.arg(a, i)).collect())
+/// The arguments of a `__call`, every value after the callee, up to the `N` a callee can take
+/// (extra arguments are dropped, as a Lua function drops them): the array and their count.
+#[inline(always)]
+pub fn call_args<const N: usize>(vm: &mut Vm, a: Args) -> ([Value; N], usize) {
+    let mut args = [Value::NIL; N];
+    let n = a.n.saturating_sub(1).min(N);
+    for (i, v) in args[..n].iter_mut().enumerate() {
+        *v = vm.arg(a, i + 1);
+    }
+    (args, n)
 }
 
 fn error(vm: &mut Vm, msg: &str) -> Value {

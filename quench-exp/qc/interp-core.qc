@@ -6,8 +6,8 @@
 ; Each language provides the two hooks the core calls: (ic-ev e env), its expression, and
 ; (ic-body body env), a function's body run in its environment (Lua's catches return there).
 ;
-; An environment is a static list (name cell rest), nil when empty. Functions take up to eight
-; parameters, calls up to eight arguments.
+; An environment is a static list (name cell rest), nil when empty. Functions take up to three
+; parameters, calls up to four arguments.
 
 (define STRUCTURAL '("ic-lookup"))
 
@@ -25,27 +25,48 @@
     (if c (cell-set! c v) (global-set! x v))))
 
 ; The closure of a function with parameters ps[i..] and body `body`: each parameter a cell, the
-; environment binding p1 innermost-last as a let does.
+; environment extended in order. One clause per arity: the arity is static, so each is a
+; residual fn of that many parameters.
 (define (ic-fn ps i body env)
   (let ((n (- (len ps) (- i 1))))
     (cond ((= n 0) (fn () (ic-body body env)))
-          ((= n 1) (fn (a) (let ((ca (cell a)))
-                       (ic-body body (list (get ps i) ca env)))))
-          ((= n 2) (fn (a b) (let ((ca (cell a)) (cb (cell b)))
-                       (ic-body body (list (get ps (+ i 1)) cb (list (get ps i) ca env))))))
-          ((= n 3) (fn (a b c) (let ((ca (cell a)) (cb (cell b)) (cc (cell c)))
-                       (ic-body body (list (get ps (+ i 2)) cc (list (get ps (+ i 1)) cb (list (get ps i) ca env)))))))
-          ((= n 4) (fn (a b c d) (let ((ca (cell a)) (cb (cell b)) (cc (cell c)) (cd (cell d)))
-                       (ic-body body (list (get ps (+ i 3)) cd (list (get ps (+ i 2)) cc (list (get ps (+ i 1)) cb (list (get ps i) ca env))))))))
-          ((= n 5) (fn (a b c d e) (let ((ca (cell a)) (cb (cell b)) (cc (cell c)) (cd (cell d)) (ce (cell e)))
-                       (ic-body body (list (get ps (+ i 4)) ce (list (get ps (+ i 3)) cd (list (get ps (+ i 2)) cc (list (get ps (+ i 1)) cb (list (get ps i) ca env)))))))))
-          ((= n 6) (fn (a b c d e f) (let ((ca (cell a)) (cb (cell b)) (cc (cell c)) (cd (cell d)) (ce (cell e)) (cf (cell f)))
-                       (ic-body body (list (get ps (+ i 5)) cf (list (get ps (+ i 4)) ce (list (get ps (+ i 3)) cd (list (get ps (+ i 2)) cc (list (get ps (+ i 1)) cb (list (get ps i) ca env))))))))))
-          ((= n 7) (fn (a b c d e f g) (let ((ca (cell a)) (cb (cell b)) (cc (cell c)) (cd (cell d)) (ce (cell e)) (cf (cell f)) (cg (cell g)))
-                       (ic-body body (list (get ps (+ i 6)) cg (list (get ps (+ i 5)) cf (list (get ps (+ i 4)) ce (list (get ps (+ i 3)) cd (list (get ps (+ i 2)) cc (list (get ps (+ i 1)) cb (list (get ps i) ca env)))))))))))
-          ((= n 8) (fn (a b c d e f g h) (let ((ca (cell a)) (cb (cell b)) (cc (cell c)) (cd (cell d)) (ce (cell e)) (cf (cell f)) (cg (cell g)) (ch (cell h)))
-                       (ic-body body (list (get ps (+ i 7)) ch (list (get ps (+ i 6)) cg (list (get ps (+ i 5)) cf (list (get ps (+ i 4)) ce (list (get ps (+ i 3)) cd (list (get ps (+ i 2)) cc (list (get ps (+ i 1)) cb (list (get ps i) ca env))))))))))))
-          (else (fail "interp: a function of more than 8 parameters")))))
+          ((= n 1)
+           (fn (p1)
+             (let ((c1 (cell p1)))
+               (ic-body body (list (get ps (+ i 0)) c1 env)))))
+          ((= n 2)
+           (fn (p1 p2)
+             (let ((c1 (cell p1)) (c2 (cell p2)))
+               (ic-body body (list (get ps (+ i 1)) c2 (list (get ps (+ i 0)) c1 env))))))
+          ((= n 3)
+           (fn (p1 p2 p3)
+             (let ((c1 (cell p1)) (c2 (cell p2)) (c3 (cell p3)))
+               (ic-body body (list (get ps (+ i 2)) c3 (list (get ps (+ i 1)) c2 (list (get ps (+ i 0)) c1 env)))))))
+          ((= n 4)
+           (fn (p1 p2 p3 p4)
+             (let ((c1 (cell p1)) (c2 (cell p2)) (c3 (cell p3)) (c4 (cell p4)))
+               (ic-body body (list (get ps (+ i 3)) c4 (list (get ps (+ i 2)) c3 (list (get ps (+ i 1)) c2 (list (get ps (+ i 0)) c1 env))))))))
+          ((= n 5)
+           (fn (p1 p2 p3 p4 p5)
+             (let ((c1 (cell p1)) (c2 (cell p2)) (c3 (cell p3)) (c4 (cell p4)) (c5 (cell p5)))
+               (ic-body body (list (get ps (+ i 4)) c5 (list (get ps (+ i 3)) c4 (list (get ps (+ i 2)) c3 (list (get ps (+ i 1)) c2 (list (get ps (+ i 0)) c1 env)))))))))
+          ((= n 6)
+           (fn (p1 p2 p3 p4 p5 p6)
+             (let ((c1 (cell p1)) (c2 (cell p2)) (c3 (cell p3)) (c4 (cell p4)) (c5 (cell p5)) (c6 (cell p6)))
+               (ic-body body (list (get ps (+ i 5)) c6 (list (get ps (+ i 4)) c5 (list (get ps (+ i 3)) c4 (list (get ps (+ i 2)) c3 (list (get ps (+ i 1)) c2 (list (get ps (+ i 0)) c1 env))))))))))
+          ((= n 7)
+           (fn (p1 p2 p3 p4 p5 p6 p7)
+             (let ((c1 (cell p1)) (c2 (cell p2)) (c3 (cell p3)) (c4 (cell p4)) (c5 (cell p5)) (c6 (cell p6)) (c7 (cell p7)))
+               (ic-body body (list (get ps (+ i 6)) c7 (list (get ps (+ i 5)) c6 (list (get ps (+ i 4)) c5 (list (get ps (+ i 3)) c4 (list (get ps (+ i 2)) c3 (list (get ps (+ i 1)) c2 (list (get ps (+ i 0)) c1 env)))))))))))
+          ((= n 8)
+           (fn (p1 p2 p3 p4 p5 p6 p7 p8)
+             (let ((c1 (cell p1)) (c2 (cell p2)) (c3 (cell p3)) (c4 (cell p4)) (c5 (cell p5)) (c6 (cell p6)) (c7 (cell p7)) (c8 (cell p8)))
+               (ic-body body (list (get ps (+ i 7)) c8 (list (get ps (+ i 6)) c7 (list (get ps (+ i 5)) c6 (list (get ps (+ i 4)) c5 (list (get ps (+ i 3)) c4 (list (get ps (+ i 2)) c3 (list (get ps (+ i 1)) c2 (list (get ps (+ i 0)) c1 env))))))))))))
+          ((= n 9)
+           (fn (p1 p2 p3 p4 p5 p6 p7 p8 p9)
+             (let ((c1 (cell p1)) (c2 (cell p2)) (c3 (cell p3)) (c4 (cell p4)) (c5 (cell p5)) (c6 (cell p6)) (c7 (cell p7)) (c8 (cell p8)) (c9 (cell p9)))
+               (ic-body body (list (get ps (+ i 8)) c9 (list (get ps (+ i 7)) c8 (list (get ps (+ i 6)) c7 (list (get ps (+ i 5)) c6 (list (get ps (+ i 4)) c5 (list (get ps (+ i 3)) c4 (list (get ps (+ i 2)) c3 (list (get ps (+ i 1)) c2 (list (get ps (+ i 0)) c1 env)))))))))))))
+          (else (fail "interp: a function of more than nine parameters")))))
 
 ; Argument i of a call whose arguments are es[first..].
 (define (ic-arg es first i env) (ic-ev (get es (+ first (- i 1))) env))
@@ -61,7 +82,8 @@
           ((= n 6) (f (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env) (ic-arg es first 6 env)))
           ((= n 7) (f (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env) (ic-arg es first 6 env) (ic-arg es first 7 env)))
           ((= n 8) (f (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env) (ic-arg es first 6 env) (ic-arg es first 7 env) (ic-arg es first 8 env)))
-          (else (fail "interp: a call of more than 8 arguments")))))
+          ((= n 9) (f (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env) (ic-arg es first 6 env) (ic-arg es first 7 env) (ic-arg es first 8 env) (ic-arg es first 9 env)))
+          (else (fail "interp: a call of more than nine arguments")))))
 
 (define (ic-prim1 op a)
   (cond ((= op "not") (not a))
@@ -76,3 +98,12 @@
         ((= op "=") (= a b)) ((= op "<") (< a b)) ((= op "<=") (<= a b)) ((= op ">") (> a b))
         ((= op ">=") (>= a b)) ((= op "get") (get a b))
         (else (.. a b))))
+
+; A method call o:name(args) with arguments es[first..]: o evaluated once, then the arguments.
+(define (ic-method o name es first env)
+  (let ((n (- (len es) (- first 1))))
+    (cond ((= n 0) (method o name))
+          ((= n 1) (method o name (ic-arg es first 1 env)))
+          ((= n 2) (method o name (ic-arg es first 1 env) (ic-arg es first 2 env)))
+          ((= n 3) (method o name (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env)))
+          (else (fail "interp: a method call of more than three arguments")))))

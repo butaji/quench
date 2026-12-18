@@ -39,10 +39,27 @@
 ; The residual primitive `op` over residual operands `args`.
 (define (fold op args st)
   (cond ((get STABLE op) (fold-stable op args st))
+        ((= op "method") (prepend "send" args))
         ((and (= op "kind") (get (get st "facts") (get args 1))) (lift (get (get st "facts") (get args 1))))
-        ((and (get FOLDABLE op) (all-constant? args)) (lift (fold-prim op args)))
+        ((and (get FOLDABLE op) (all-constant? args) (total? op args)) (lift (fold-prim op args)))
         ((and (= op "=") (refuted? (get args 1) (get args 2) st)) #f)
         (else (prepend op args))))
+
+; Whether op cannot fail on the constant operands: folding never moves a run-time error (a
+; string in arithmetic, a fractional bitwise operand, a mixed comparison) to specialization time.
+(define BITWISE (tag-set '("&" "|" "~" "<<" ">>")))
+(define ORDERS (tag-set '("<" "<=" ">" ">=")))
+
+(define (total? op args)
+  (let ((a (kind (const-value (get args 1)))) (b (kind (const-value (get args (len args))))))
+    (cond ((or (= op "=") (= op "not") (= op "kind")) #t)
+          ((get BITWISE op) (and (= a "int") (= b "int")))
+          ((= op "..") (and (or (= a "string") (get SCALARS a)) (or (= b "string") (get SCALARS b))
+                            (not (= a "boolean")) (not (= b "boolean"))))
+          ((get ORDERS op) (or (and (= a "string") (= b "string")) (and (number-kind? a) (number-kind? b))))
+          (else (and (number-kind? a) (number-kind? b))))))
+
+(define (number-kind? k) (or (= k "int") (= k "float")))
 
 (define (fold-prim op args)
   (if (= (len args) 1)

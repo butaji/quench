@@ -4,6 +4,16 @@ use super::{Compiler, Dst, R, Var, list, sym};
 use crate::op::Op;
 use crate::tree::Tree;
 
+/// The special forms' names: a list with one of these heads (unshadowed) is not a call.
+const SPECIALS: &[&str] = &[
+    "define", "fn", "let", "if", "cond", "and", "or", "do", "set!", "while", "for", "forin", "break", "return", "return*", "call*", "let-values",
+    "set-values!", "label", "goto", "quote",
+];
+
+pub(super) fn is_special(s: &str) -> bool {
+    SPECIALS.contains(&s)
+}
+
 pub(super) fn arity(form: &str, args: &[Tree], min: usize, max: usize) -> R<()> {
     if (min..=max).contains(&args.len()) { Ok(()) } else { Err(format!("qc: ({form} ...) takes {min} to {max} arguments, got {}", args.len())) }
 }
@@ -50,7 +60,17 @@ impl Compiler<'_> {
             "for" => self.for_(args, dst),
             "forin" => self.forin(args, dst),
             "break" => arity(s, args, 0, 0).and_then(|_| self.break_()),
-            "return" => arity(s, args, 0, 1).and_then(|_| self.return_(args)),
+            "return" => self.return_(args, false),
+            "return*" => self.return_(args, true),
+            "call*" => match args.split_first() {
+                Some((f, rest)) => self.call_to(f, rest, super::values::Out::Dst(dst), true).map(drop),
+                None => Err("qc: (call* f args...)".into()),
+            },
+            "..." => arity(s, args, 0, 0).and_then(|_| self.varargs(dst)),
+            "let-values" => self.let_values(args, dst),
+            "set-values!" => self.set_values(args, dst),
+            "label" => self.label(args).map(|_| self.nil(dst)),
+            "goto" => self.goto(args),
             "send" => match args {
                 [obj, name, rest @ ..] => self.send(obj, name, rest, dst),
                 _ => Err("qc: (send obj \"name\" args...)".into()),
@@ -96,7 +116,8 @@ impl Compiler<'_> {
 
     /// Compiles a nested function and makes its closure in `r`.
     fn closure(&mut self, name: &str, params: &[Tree], body: &[Tree], r: u8) -> R<()> {
-        let p = self.function(name, params, false, body)?;
+        let (params, vararg) = super::values::params_of(params);
+        let p = self.function(name, params, vararg, body)?;
         let i = self.b().child(p)?;
         self.emit(Op::Closure, r, i, 0, 0);
         Ok(())
