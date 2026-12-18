@@ -1,0 +1,12 @@
+11	11	hello	world	hel	true
+hello world	llo wor		true
+104	100	101	108	108
+nil	0	Hi!
+ababab	ab,ab,ab		true
+dlrow olleh	HELLO WORLD	mixed
+0	3	%d-%d
+23	4	3.5
+bad argument #1 to 'char' (value out of range)
+bad argument #1 to 'sub' (string expected, got no value)
+0	el
+HEL

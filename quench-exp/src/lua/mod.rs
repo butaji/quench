@@ -3,7 +3,6 @@
 mod expr;
 mod lex;
 pub mod load;
-mod num;
 mod parse;
 mod string;
 #[cfg(test)]
