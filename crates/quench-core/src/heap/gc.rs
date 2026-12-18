@@ -7,7 +7,7 @@
 //! that names an object (`Shape::Cell`, `Func`, `Tuple`, `Str`, `Sym`, `Big`): `alloc` and closure
 //! creation return such words, so an integer is never a reference and is not scanned.
 
-use super::arena::{CLOSURE_FIXED, Kind};
+use super::arena::{Arena, CLOSURE_FIXED, Kind};
 use super::{FALSE_SYM, Heap, TRUE_SYM};
 use crate::repr::word::{Boxed, Shape};
 
@@ -53,6 +53,11 @@ impl Slots {
 
     pub fn is_live(&self, i: usize) -> bool {
         i < self.len && self.live[bit(i).0] & bit(i).1 != 0
+    }
+
+    /// Whether slot `i` is marked in the current collection.
+    pub fn is_marked(&self, i: usize) -> bool {
+        i < self.len && self.marked[bit(i).0] & bit(i).1 != 0
     }
 
     /// Marks live slot `i`; true when it was not marked yet (the caller then scans it).
@@ -110,10 +115,37 @@ impl Heap {
         for sym in [TRUE_SYM, FALSE_SYM] {
             self.string_slots.mark(sym as usize);
         }
-        while let Some(v) = work.pop() {
-            self.visit(v, &mut work);
-        }
+        self.drain(&mut work);
+        self.mark_held_facts(&mut work);
         self.sweep();
+    }
+
+    fn drain(&mut self, work: &mut Vec<Boxed>) {
+        while let Some(v) = work.pop() {
+            self.visit(v, work);
+        }
+    }
+
+    /// A fact is live while its subject is: its value is marked once the subject is, and a fact
+    /// whose subject dies is dropped before the sweep frees the subject's block.
+    fn mark_held_facts(&mut self, work: &mut Vec<Boxed>) {
+        loop {
+            let mut marked_value = false;
+            for &(subject, value) in self.facts.held() {
+                if marked(&self.arena, &self.string_slots, &self.big_slots, subject)
+                    && !marked(&self.arena, &self.string_slots, &self.big_slots, value)
+                {
+                    work.push(value);
+                    marked_value = true;
+                }
+            }
+            if !marked_value {
+                break;
+            }
+            self.drain(work);
+        }
+        let (arena, strings, bigs) = (&self.arena, &self.string_slots, &self.big_slots);
+        self.facts.retain_held(|subject| marked(arena, strings, bigs, subject));
     }
 
     /// Marks what `v` names and queues what that object holds.
@@ -163,5 +195,16 @@ impl Heap {
         self.gc_due_at = GC_MIN_ALLOCS.max(live * GC_GROWTH);
         self.tuple_words = 0;
         self.tuple_words_due_at = GC_MIN_TUPLE_WORDS.max(self.live_words * GC_GROWTH);
+    }
+}
+
+/// Whether `v` is live in the current collection: a block or slot its mark bit says is marked,
+/// and an immediate always.
+fn marked(arena: &Arena, strings: &Slots, bigs: &Slots, v: Boxed) -> bool {
+    match v.shape() {
+        Shape::Cell(off) | Shape::Tuple(off) | Shape::Func(off) => arena.is_marked(off),
+        Shape::Str(i) | Shape::Sym(i) => strings.is_marked(i as usize),
+        Shape::Big(k) => bigs.is_marked(k as usize),
+        Shape::Int(_) | Shape::Nil | Shape::Bool(_) | Shape::Double(_) | Shape::Other => true,
     }
 }
