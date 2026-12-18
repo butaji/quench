@@ -260,6 +260,12 @@ impl Vm {
         &**context
     }
 
+    /// The pending construction target, if any (`set_construct_target`).
+    #[inline]
+    pub fn construct_target(&self) -> Option<ConstructionTarget> {
+        self.call.construct_target
+    }
+
     /// Sets the construction whose callee's frame is pending (`construct_target`), which
     /// refuses cached lane calls while it is (`refresh_call_refusal`).
     #[inline]
