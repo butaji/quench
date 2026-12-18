@@ -12,8 +12,13 @@ doctest = false
 name = "quench-lua-core"
 path = "src/main.rs"
 
+# Native printing of residual functions (Cranelift). Off: the JIT is not the default path, and it
+# costs the binary its code pages.
+[features]
+native = ["quench-core/native"]
+
 [dependencies]
-quench-core = { path = "../quench-core", features = ["native"] }
+quench-core = { path = "../quench-core" }
 quench-lua-syntax = { path = "../quench-lua-syntax" }
 quench-alloc = { path = "../quench-alloc" }
 libc = { workspace = true }
