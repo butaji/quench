@@ -33,6 +33,10 @@ impl Lowerer<'_> {
         let mut parts = Vec::with_capacity(stmts.len() + 1);
         for (i, stmt) in stmts.iter().enumerate() {
             let rest = &stmts[i + 1..];
+            if let Some(term) = self.result_stmt(stmt, rest, tail)? {
+                parts.push(term);
+                return Ok(self.sequence(parts));
+            }
             match stmt {
                 Stmt::Local { names, values, span } => {
                     parts.push(self.local_stmt(names, values, *span, rest, tail)?);
@@ -61,7 +65,7 @@ impl Lowerer<'_> {
 
     fn tail(&mut self, tail: Tail<'_>) -> Lowered<T> {
         match tail {
-            Tail::Nil => Ok(self.nil()),
+            Tail::Nil | Tail::Result => Ok(self.nil()),
             Tail::Yield(names) => Ok(self.state_list(names)),
             Tail::Recur(lp, names) => Ok(self.again(lp, names)),
             Tail::Until(cond, lp, names) => {
@@ -145,6 +149,7 @@ impl Lowerer<'_> {
             Stmt::Break(span) => self.break_stmt(*span),
             Stmt::Return { values, .. } => {
                 let results = self.explist(values)?;
+                self.mark_escape();
                 let k = self.escape_k();
                 Ok(self.app("shift", &[k, results]))
             }
@@ -156,11 +161,53 @@ impl Lowerer<'_> {
         }
     }
 
+    /// A statement at the end of a function body (`Tail::Result`): a `return` is the body's value,
+    /// and an `if` with at most one falling branch takes the statements after it.
+    fn result_stmt(&mut self, stmt: &Stmt, rest: &[Stmt], tail: Tail<'_>) -> Lowered<Option<T>> {
+        if !is_result(tail) {
+            return Ok(None);
+        }
+        match stmt {
+            Stmt::Return { values, .. } => self.explist(values).map(Some),
+            Stmt::If { branches, else_block } if single_fallthrough(branches, else_block.as_ref()) => {
+                self.if_result(branches, else_block.as_ref(), rest).map(Some)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// The statements after an `if` in a function body, when at most one of its branches falls
+    /// through to them. Such a `if` takes them into that branch: `if c then return e end; S`
+    /// becomes `(if c e S')`, so the rest is placed once and no code is duplicated.
+    fn if_result(&mut self, branches: &[(Expr, Block)], else_block: Option<&Block>, rest: &[Stmt]) -> Lowered<T> {
+        let mut acc = match else_block {
+            Some(block) => self.branch(&block.stmts, rest)?,
+            None => self.branch(&[], rest)?,
+        };
+        for (cond, body) in branches.iter().rev() {
+            let test = self.expr(cond)?;
+            let then = self.branch(&body.stmts, rest)?;
+            acc = self.app("if", &[test, then, acc]);
+        }
+        Ok(acc)
+    }
+
+    /// A branch of `if_result`: its statements, then `rest` when the branch falls through.
+    fn branch(&mut self, stmts: &[Stmt], rest: &[Stmt]) -> Lowered<T> {
+        if rest.is_empty() || !falls_through(stmts) {
+            return self.block(stmts, Tail::Result);
+        }
+        let joined: Vec<Stmt> = stmts.iter().chain(rest).cloned().collect();
+        self.block(&joined, Tail::Result)
+    }
+
     /// `break`: escapes to the innermost loop's reset with that loop's state at this point.
     fn break_stmt(&mut self, span: Span) -> Lowered<T> {
-        let Some(names) = self.loops.last().cloned() else {
+        let Some(lp) = self.loops.last_mut() else {
             return self.err(span, "break outside a loop");
         };
+        lp.breaks = true;
+        let names = lp.names.clone();
         let k = self.escape_k();
         let done = self.done_state(&names);
         Ok(self.app("shift", &[k, done]))
@@ -280,4 +327,27 @@ impl Lowerer<'_> {
         }
         Ok(places)
     }
+}
+
+fn is_result(tail: Tail<'_>) -> bool {
+    matches!(tail, Tail::Result)
+}
+
+/// Whether a block can fall through to the statement after it: its last statement is not a
+/// `return`, nor an `if` whose branches all return.
+fn falls_through(stmts: &[Stmt]) -> bool {
+    match stmts.last() {
+        Some(Stmt::Return { .. }) => false,
+        Some(Stmt::If { branches, else_block: Some(otherwise) }) => {
+            branches.iter().any(|(_, b)| falls_through(&b.stmts)) || falls_through(&otherwise.stmts)
+        }
+        _ => true,
+    }
+}
+
+/// Whether at most one branch of an `if` falls through (a missing `else` falls through).
+fn single_fallthrough(branches: &[(Expr, Block)], else_block: Option<&Block>) -> bool {
+    let then_falls = branches.iter().filter(|(_, b)| falls_through(&b.stmts)).count();
+    let else_falls = usize::from(else_block.is_none_or(|b| falls_through(&b.stmts)));
+    then_falls + else_falls <= 1
 }

@@ -6,12 +6,13 @@
 //!   `load`, written with `store!`): see `Lowerer::needs_cell`. A plain local that is assigned
 //!   is rebound to a new symbol for the rest of its block (see `rebind`), so the partial
 //!   evaluator sees each value under its own binding. Globals go through the globals table.
-//! * Functions: `(fn (p1 ... pn) (lua-unwind (reset body)))` with positional parameters, or
-//!   `(fn args ...)` for a vararg function (see `func`). `return` is `shift` to that reset, and an
-//!   error payload is re-escaped.
+//! * Functions: `(fn (p1 ... pn) body)` with positional parameters, or `(fn args ...)` for a
+//!   vararg function (see `func`). A `return` in tail position of the body is the body's value;
+//!   one inside a loop escapes with `shift` to the function's reset, which the function gets as
+//!   `(lua-unwind (reset body))` only when some return escapes. An error payload is re-escaped.
 //! * Loops are tail-recursive DSL functions whose parameters are the outer locals they assign
-//!   (see `loops`). `break` and `return` escape with `shift`; each loop's reset passes a value
-//!   other than its `(done . state)` result on to the enclosing reset.
+//!   (see `loops`). `break` escapes with `shift` to the loop's reset, which a loop gets only when
+//!   its body has a `break`; `return` inside a loop escapes with `shift` to the function's reset.
 
 mod analysis;
 mod call;
@@ -49,11 +50,21 @@ pub(crate) struct Local {
     cell: bool,
 }
 
-/// Per-function state: the symbol bound to `...`, when the function takes varargs, and the
-/// function's name frame (which of its locals closures capture or redeclare).
+/// A loop around the current statement: its state names, and whether a `break` exits it (which
+/// needs the loop's reset; see `loops`).
+#[derive(Clone, Debug)]
+pub(crate) struct LoopCtx {
+    names: Vec<String>,
+    breaks: bool,
+}
+
+/// Per-function state: the symbol bound to `...`, when the function takes varargs, the function's
+/// name frame (which of its locals closures capture or redeclare), and whether a `return` escapes
+/// to the function's own reset (one lowered as `shift`, rather than as the body's value).
 struct FuncCtx {
     vararg: Option<T>,
     frame: analysis::Frame,
+    escapes: bool,
 }
 
 /// The slot index of a one-slot cell, and the size of a cell.
@@ -71,6 +82,9 @@ const ESCAPE_K: &str = "%k";
 pub(crate) enum Tail<'a> {
     /// The block value is nil.
     Nil,
+    /// A function body: the block value is the function's results, so `return` is that value
+    /// and falling off the end is nil.
+    Result,
     /// The block value is the state list of the named locals, as they are at the end.
     Yield(&'a [String]),
     /// A loop body: the step recurs (`lp`) with the state of the named locals.
@@ -88,8 +102,8 @@ pub struct Lowerer<'s> {
     /// in the chunk's cache cell (see `call_site`).
     sites: i64,
     funcs: Vec<FuncCtx>,
-    /// The loops around the current statement, innermost last: each one's state names.
-    loops: Vec<Vec<String>>,
+    /// The loops around the current statement, innermost last.
+    loops: Vec<LoopCtx>,
     fresh_count: usize,
 }
 

@@ -53,6 +53,8 @@
 (define lw-new-state (fn ()
   (let ((st (alloc 3))) (do (store! st 0 0) (do (store! st 1 0) (do (store! st 2 ()) st))))))
 (define lw-bump! (fn (st slot) (do (store! st slot (+ (load st slot) 1)) (load st slot))))
+; A flag cell (0 until set at lowering time): a function's escaping return, or a loop's break.
+(define lw-flag (fn () (let ((f (alloc 1))) (do (store! f 0 0) f))))
 ; `fresh`: the DSL symbol `%base<n>`, n counting every fresh name and declared local of the chunk.
 (define lw-fresh (fn (st base)
   (bytes->sym (bytes-concat "%" (bytes-concat base (num->bytes (lw-bump! st 0)))))))
@@ -73,8 +75,9 @@
 (define cx-frame (fn (c) (item c 2)))
 (define cx-vararg (fn (c) (item c 3)))
 (define cx-loops (fn (c) (item c 4)))
-(define cx-set-loops (fn (c loops) (list (cx-st c) () (cx-frame c) (cx-vararg c) loops)))
-(define cx-new-fn (fn (c frame vararg) (list (cx-st c) () frame vararg ())))
+(define cx-set-loops (fn (c loops) (list (cx-st c) () (cx-frame c) (cx-vararg c) loops (cx-esc c))))
+(define cx-new-fn (fn (c frame vararg) (list (cx-st c) () frame vararg () (lw-flag))))
+(define cx-esc (fn (c) (item c 5)))
 
 ; A local is a cell when it is assigned, and a closure captures its name or its function declares
 ; the name more than once (see analysis.rs).
@@ -284,16 +287,20 @@
   (let ((step (lw-app 'fn (list (cons lp params) body))))
     (lw-driver lp (lw-enter lp inits) step))))
 ; Runs a loop under a reset: its (done . state) result passes; any other value escapes.
-(define lw-checked (fn (c looped)
-  (let ((r (lw-fresh (cx-st c) "r")))
-    (lw-let1 r (lw-app 'reset (list looped))
-      (lw-app 'if (list (lw-app 'lua-loop-done? (list r)) r
-                        (lw-app 'shift (list (lw-sym "%k") r))))))))
-(define lw-loop (fn (c names) (cx-set-loops c (cons names (cx-loops c)))))
+; A loop's result. Its reset is needed only for a `break`'s exit (brk is set by `break`); otherwise
+; the loop's (done . state) value passes as it is, and a return or an error escapes past it.
+(define lw-checked (fn (c brk looped)
+  (if (eq (load brk 0) 0) looped
+    (let ((r (lw-fresh (cx-st c) "r")))
+      (lw-let1 r (lw-app 'reset (list looped))
+        (lw-app 'if (list (lw-app 'lua-loop-done? (list r)) r
+                          (lw-app 'shift (list (lw-sym "%k") r)))))))))
+(define lw-loop (fn (c names brk) (cx-set-loops c (cons (list names brk) (cx-loops c)))))
+(define lw-result? (fn (tail) (eq (item tail 0) 'result)))
 
 (define lw-tail (fn (c env tail)
   (let ((kind (item tail 0)))
-    (if (eq kind 'nil) ()
+    (if (or (eq kind 'nil) (eq kind 'result)) ()
     (if (eq kind 'yield) (lw-state-list env (item tail 1))
     (if (eq kind 'recur) (lw-again env (item tail 1) (item tail 2))
       (let ((test (lw-expr c env (item tail 1))))
@@ -340,9 +347,11 @@
     (let ((formals (if positional (lw-formals (cx-st c) params) (list (lw-fresh (cx-st c) "args")))))
       (let ((vararg (if variadic (lw-fresh (cx-st c) "va") ())))
         (let ((frame (lw-frame params block)))
-          (let ((inner (lw-function-body (cx-new-fn c frame vararg) env params vararg formals positional block)))
-            (let ((unwind (lw-app 'lua-unwind (list (lw-app 'reset (list inner))))))
-              (lw-app 'fn (list (if positional formals (item formals 0)) unwind))))))))))
+          (let ((fc (cx-new-fn c frame vararg)))
+            (let ((inner (lw-function-body fc env params vararg formals positional block)))
+              (let ((code (if (eq (load (cx-esc fc) 0) 0) inner (lw-escaping inner))))
+                (lw-app 'fn (list (if positional formals (item formals 0)) code)))))))))))
+(define lw-escaping (fn (body) (lw-app 'lua-unwind (list (lw-app 'reset (list body))))))
 (define lw-func-expr (fn (c env f)
   (lw-function c env (item f 1) (item f 2) (item f 3))))
 (define lw-param-inits (fn (lst formals positional i n)
@@ -354,7 +363,7 @@
   (let ((lst (lw-fresh (cx-st c) "list")))
     (let ((entries (lw-declare-all c params)))
       (let ((inits (lw-param-inits lst formals positional 0 (len params))))
-        (let ((term (lw-seq c (lw-push-all env entries) block (list 'nil) ())))
+        (let ((term (lw-seq c (lw-push-all env entries) block (list 'result) ())))
           (let ((bound (lw-bind-all entries inits term)))
             (let ((with-va (if (nil? vararg) bound
                              (lw-let1 vararg (lw-app 'lua-drop (list lst (len params))) bound))))
@@ -515,13 +524,15 @@
   (if (nil? stmts)
     (lw-sequence (concat parts (list (lw-tail c env tail))))
     (let ((s (first stmts)) (more (rest stmts)))
+      (if (and (lw-result? tail) (lw-tag? s 'return)) (lw-sequence (concat parts (list (lw-explist c env (item s 1)))))
+      (if (and (lw-result? tail) (and (lw-tag? s 'if) (lw-single-fall? s))) (lw-sequence (concat parts (list (lw-if-result c env (item s 1) (item s 2) more))))
       (if (lw-tag? s 'local) (lw-sequence (concat parts (list (lw-local-stmt c env s more tail))))
       (if (lw-tag? s 'localfunc) (lw-sequence (concat parts (list (lw-local-func c env s more tail))))
       (let ((re (lw-rebinding c env s more tail)))
         (if (nil? re)
           (let ((term (lw-stmt c env s)))
             (lw-seq c env more tail (concat parts (list term))))
-          (lw-sequence (concat parts (list re)))))))))))
+          (lw-sequence (concat parts (list re)))))))))))))
 (define lw-sequence (fn (parts)
   (if (eq (len parts) 1) (item parts 0) (lw-app 'do parts))))
 (define lw-block (fn (c env block tail) (lw-seq c env block tail ())))
@@ -557,12 +568,12 @@
     (if (eq tag 'call) (lw-call c env (item s 1))
     (if (eq tag 'funcdecl) (lw-func-decl c env (item s 1) (item s 2) (item s 3))
     (if (eq tag 'break) (lw-break c env)
-    (if (eq tag 'return) (lw-app 'shift (list (lw-sym "%k") (lw-explist c env (item s 1))))
+    (if (eq tag 'return) (do (store! (cx-esc c) 0 1) (lw-app 'shift (list (lw-sym "%k") (lw-explist c env (item s 1)))))
       (lw-unsupported))))))))))
 (define lw-break (fn (c env)
   (let ((loops (cx-loops c)))
     (if (nil? loops) (lw-unsupported)
-      (lw-app 'shift (list (lw-sym "%k") (lw-done-state env (first loops))))))))
+      (do (store! (item (first loops) 1) 0 1) (lw-app 'shift (list (lw-sym "%k") (lw-done-state env (item (first loops) 0)))))))))
 
 ; A compound statement; its value is the state of names when it completes.
 (define lw-control (fn (c env s names)
@@ -586,22 +597,56 @@
         (let ((then (lw-block c env (item br 1) (list 'yield names))))
           (lw-if-go c env branches (- i 1) names (lw-app 'if (list test then acc)))))))))
 
+; A block's fall-through, and the `if`s whose statements after them go into one branch
+; (stmt.rs, if_result): a branch falls through unless its last statement is a return, or an `if`
+; whose branches all return.
+(define lw-falls? (fn (stmts)
+  (if (nil? stmts) true
+    (let ((s (lw-last stmts)))
+      (if (lw-tag? s 'return) false
+        (if (and (lw-tag? s 'if) (not (nil? (item s 2))))
+          (or (lw-any-falls? (item s 1)) (lw-falls? (item (item s 2) 0)))
+          true))))))
+(define lw-any-falls? (fn (brs)
+  (if (nil? brs) false (or (lw-falls? (item (first brs) 1)) (lw-any-falls? (rest brs))))))
+(define lw-count-falls (fn (brs)
+  (if (nil? brs) 0 (+ (if (lw-falls? (item (first brs) 1)) 1 0) (lw-count-falls (rest brs))))))
+(define lw-single-fall? (fn (s)
+  (let ((else-falls (if (nil? (item s 2)) 1 (if (lw-falls? (item (item s 2) 0)) 1 0))))
+    (< (+ (lw-count-falls (item s 1)) else-falls) 2))))
+(define lw-if-result (fn (c env branches else-block rest)
+  (let ((acc (if (nil? else-block) (lw-result-branch c env () rest)
+               (lw-result-branch c env (item else-block 0) rest))))
+    (lw-if-result-go c env branches (- (len branches) 1) rest acc))))
+(define lw-if-result-go (fn (c env branches i rest acc)
+  (if (< i 0) acc
+    (let ((br (item branches i)))
+      (let ((test (lw-expr c env (item br 0))))
+        (let ((then (lw-result-branch c env (item br 1) rest)))
+          (lw-if-result-go c env branches (- i 1) rest (lw-app 'if (list test then acc)))))))))
+(define lw-result-branch (fn (c env stmts rest)
+  (if (or (nil? rest) (not (lw-falls? stmts)))
+    (lw-block c env stmts (list 'result))
+    (lw-block c env (concat stmts rest) (list 'result)))))
+
 (define lw-while (fn (c env cond body names)
   (let ((inits (lw-currents env names)))
     (let ((lp (lw-fresh (cx-st c) "lp")))
       (let ((bp (lw-bind-params (cx-st c) env names)))
         (let ((env2 (item bp 1)))
           (let ((test (lw-expr c env2 cond)))
-            (let ((inner (lw-block (lw-loop c names) env2 body (list 'recur lp names))))
-              (let ((done (lw-done-state env2 names)))
-                (lw-checked c (lw-recur lp (item bp 0) inits
-                                (lw-app 'if (list test inner done)))))))))))))
+            (let ((brk (lw-flag)))
+              (let ((inner (lw-block (lw-loop c names brk) env2 body (list 'recur lp names))))
+                (let ((done (lw-done-state env2 names)))
+                  (lw-checked c brk (lw-recur lp (item bp 0) inits
+                    (lw-app 'if (list test inner done))))))))))))))
 (define lw-repeat (fn (c env body cond names)
   (let ((inits (lw-currents env names)))
     (let ((lp (lw-fresh (cx-st c) "lp")))
       (let ((bp (lw-bind-params (cx-st c) env names)))
-        (let ((iteration (lw-block (lw-loop c names) (item bp 1) body (list 'until cond lp names))))
-          (lw-checked c (lw-recur lp (item bp 0) inits iteration))))))))
+        (let ((brk (lw-flag)))
+          (let ((iteration (lw-block (lw-loop c names brk) (item bp 1) body (list 'until cond lp names))))
+            (lw-checked c brk (lw-recur lp (item bp 0) inits iteration)))))))))
 
 ; `for var = start, stop, step`: the control values and the iterations left, then the state.
 (define lw-control-syms (fn (st)
@@ -623,9 +668,10 @@
                   (let ((states (lw-currents env names)))
                     (let ((lp (lw-fresh (cx-st c) "lp")))
                       (let ((control (lw-control-syms (cx-st c))))
-                        (lw-checked c (lw-fornum-loop c env s names
-                          (list sv lv stv ts tl tst check states lp control)
-                          (and (lw-int-lit? start) (if (nil? step) true (lw-int-lit? (item step 0)))))))))))))))))))
+                        (let ((brk (lw-flag)))
+                          (lw-checked c brk (lw-fornum-loop c env s names
+                            (list sv lv stv ts tl tst check states lp control brk)
+                            (and (lw-int-lit? start) (if (nil? step) true (lw-int-lit? (item step 0))))))))))))))))))))
 ; The loop itself. `parts` = (start limit step ts tl tst check states lp control).
 (define lw-fornum-loop (fn (c env s names parts int-known)
   (let ((sv (item parts 0)) (lv (item parts 1)) (stv (item parts 2)))
@@ -634,7 +680,7 @@
         (let ((entry (lw-declare (cx-st c) (item s 1) (lw-needs-cell c (item s 1)))))
           (let ((bp (lw-bind-params (cx-st c) (cons entry env) names)))
             (let ((env2 (item bp 1)))
-              (let ((inner (lw-block (lw-loop c names) env2 (item s 5) (list 'yield names))))
+              (let ((inner (lw-block (lw-loop c names (item parts 10)) env2 (item s 5) (list 'yield names))))
                 (let ((done (lw-done-state env2 names)))
                   (let ((iteration (lw-for-iteration c lp control (len names) inner done)))
                     (let ((bound (lw-bind entry (item control 0) iteration)))
@@ -677,16 +723,17 @@
             (let ((state-param (lw-fresh (cx-st c) "st")))
               (let ((locals (lw-declare-all c vars)))
                 (let ((bp (lw-bind-params (cx-st c) (lw-push-all env locals) state)))
-                  (let ((inner (lw-block (lw-loop c state) (item bp 1) body (list 'yield state))))
-                    (let ((bound (lw-bind-all locals (lw-arg-items r (len vars) 0)
-                                   (lw-unpack-at (item bp 0) state-param 0 inner))))
-                      (let ((closure (lw-app 'fn (list (list r state-param) bound))))
-                        (let ((drive (lw-app 'lua-for-in (list (lw-app 'lua-arg (list tv 0))
-                                                               (lw-app 'lua-arg (list tv 1))
-                                                               (lw-app 'lua-arg (list tv 2))
-                                                               closure state0))))
-                          (lw-checked c (lw-let1 tv values
-                            (lw-app 'cons (list (list 'quote 'done) drive))))))))))))))))))
+                  (let ((brk (lw-flag)))
+                    (let ((inner (lw-block (lw-loop c state brk) (item bp 1) body (list 'yield state))))
+                      (let ((bound (lw-bind-all locals (lw-arg-items r (len vars) 0)
+                                     (lw-unpack-at (item bp 0) state-param 0 inner))))
+                        (let ((closure (lw-app 'fn (list (list r state-param) bound))))
+                          (let ((drive (lw-app 'lua-for-in (list (lw-app 'lua-arg (list tv 0))
+                                                                 (lw-app 'lua-arg (list tv 1))
+                                                                 (lw-app 'lua-arg (list tv 2))
+                                                                 closure state0))))
+                            (lw-checked c brk (lw-let1 tv values
+                              (lw-app 'cons (list (list 'quote 'done) drive)))))))))))))))))))
 
 ; ---- assignments and function declarations (stmt.rs, rebind.rs) --------------------------------
 
