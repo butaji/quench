@@ -3,6 +3,8 @@
 //! read once, so this runs first in `main`) and the words path, which carries them. Reports go to
 //! stderr; the program's output stays on stdout.
 
+use quench_core::trace::Phases;
+
 /// The flag that selects a mode.
 pub const WHY_FLAG: &str = "--why";
 const TRACE_ENV: &str = "QUENCH_TRACE";
@@ -13,6 +15,8 @@ const WORDS_ENV: &str = "QUENCH_CORE_WORDS";
 pub enum Mode {
     /// The residual functions that cost the most in this run, with drift against the model.
     Time,
+    /// The phases from reading the file to the run, and the costliest marks of the biggest one.
+    Startup,
 }
 
 impl Mode {
@@ -21,6 +25,7 @@ impl Mode {
     pub fn parse(name: &str) -> Option<Self> {
         match name {
             "time" => Some(Self::Time),
+            "startup" => Some(Self::Startup),
             _ => None,
         }
     }
@@ -29,6 +34,7 @@ impl Mode {
     fn traces(self) -> &'static [&'static str] {
         match self {
             Self::Time => &["why", "counters"],
+            Self::Startup => &[],
         }
     }
 }
@@ -40,6 +46,63 @@ pub fn parse(args: &[String]) -> Result<(Mode, &[String]), String> {
     };
     let mode = Mode::parse(name).ok_or_else(|| format!("unknown --why mode {name:?}: time"))?;
     Ok((mode, rest))
+}
+
+/// Prints the report of `mode` after the run. `startup` prints from the phase clock; `time` prints
+/// during the run, from quench-core's `why` report.
+pub fn report(mode: Mode, clock: &Phases) {
+    if mode == Mode::Startup {
+        startup(clock);
+    }
+}
+
+/// Each reported phase, and the phase marks it sums (`PE` also takes the `spec.*` steps).
+const PHASES: [(&str, &[&str]); 6] = [
+    ("load", &["read", "load"]),
+    ("parse", &["parse"]),
+    ("lower", &["lower"]),
+    ("PE", &["library", "specialize"]),
+    ("print", &["print"]),
+    (RUN_PHASE, &["run"]),
+];
+const PE_STEPS: &str = "spec.";
+/// The run itself: every operation until exit, which the marks cannot split into the first one.
+const RUN_PHASE: &str = "first op";
+/// Marks shown inside the biggest phase.
+const TOP_ITEMS: usize = 5;
+const MS: f64 = 1000.0;
+
+/// The phase a mark belongs to, if it is reported.
+fn phase_of(mark: &str) -> Option<&'static str> {
+    let pe_step = mark.starts_with(PE_STEPS);
+    PHASES.iter().find(|(_, marks)| marks.contains(&mark) || (pe_step && marks.contains(&"library"))).map(|(name, _)| *name)
+}
+
+/// `--why startup`: each phase's time in ms (instructions are not sampled in process, so the
+/// phases are timed, not counted), and the costliest marks inside the biggest phase.
+fn startup(clock: &Phases) {
+    let mut sums: Vec<(&str, f64, Vec<(String, f64)>)> = PHASES.iter().map(|(name, _)| (*name, 0.0, Vec::new())).collect();
+    for (mark, took) in clock.timings() {
+        let Some(name) = phase_of(&mark) else { continue };
+        let ms = took.as_secs_f64() * MS;
+        if let Some(sum) = sums.iter_mut().find(|s| s.0 == name) {
+            sum.1 += ms;
+            sum.2.push((mark, ms));
+        }
+    }
+    let total = clock.total().as_secs_f64() * MS;
+    eprintln!("why startup: {total:.3} ms to exit; instructions not sampled in process, times in ms");
+    for (name, ms, _) in &sums {
+        eprintln!("  {name:<9} {ms:>10.3} ms {:>5.1}%", ms / total * 100.0);
+    }
+    let startup = sums.iter().filter(|s| s.0 != RUN_PHASE);
+    let Some((name, _, items)) = startup.max_by(|a, b| a.1.total_cmp(&b.1)) else { return };
+    let mut items = items.clone();
+    items.sort_by(|a, b| b.1.total_cmp(&a.1));
+    eprintln!("top items in {name}:");
+    for (mark, ms) in items.iter().take(TOP_ITEMS) {
+        eprintln!("  {mark:<14} {ms:>10.3} ms");
+    }
 }
 
 /// Turns the mode's reports on, merged with any `QUENCH_TRACE` already set, and selects the words
@@ -68,6 +131,14 @@ mod tests {
         let (mode, rest) = parse(&args).expect("time is a mode");
         assert_eq!(mode, Mode::Time);
         assert_eq!(rest, &words(&["richards.lua", "1", "1", "1"])[..]);
+    }
+
+    #[test]
+    fn startup_is_a_mode_of_its_own() {
+        assert_eq!(Mode::parse("startup"), Some(Mode::Startup));
+        assert_eq!(phase_of("spec.pe"), Some("PE"));
+        assert_eq!(phase_of("read"), Some("load"));
+        assert_eq!(phase_of("cost"), None);
     }
 
     #[test]

@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 use quench_core::trace::Phases;
 use quench_lua_core::run::run_chunk;
-use quench_lua_core::why;
+use quench_lua_core::why::{self, Mode};
 use quench_lua_syntax::parse_chunk;
 use quench_lua_core::run::check_chunk;
 
@@ -21,7 +21,8 @@ const PROFILE_CHECK: &str = "--profile-check";
 /// What to do with the parsed program.
 #[derive(Clone, Copy)]
 enum Action {
-    Run,
+    /// Run the program, then print the `--why` report of this mode, if any.
+    Run(Option<Mode>),
     Check,
 }
 
@@ -32,14 +33,14 @@ fn main() -> ExitCode {
         Some((flag, rest)) if flag == why::WHY_FLAG => match why::parse(rest) {
             Ok((mode, rest)) => {
                 why::enable(mode);
-                (Action::Run, rest)
+                (Action::Run(Some(mode)), rest)
             }
             Err(message) => {
                 eprintln!("quench-lua-core: {message}");
                 return ExitCode::from(EXIT_USAGE);
             }
         },
-        _ => (Action::Run, &argv[..]),
+        _ => (Action::Run(None), &argv[..]),
     };
     let Some((path, args)) = rest.split_first() else {
         eprintln!("usage: quench-lua-core [--profile-check] <file.lua> [args...]");
@@ -87,23 +88,28 @@ fn load_and_run(path: &str, args: &[String], action: Action) -> Result<(), u8> {
         eprintln!("quench-lua-core: cannot read {path}: {e}");
         EXIT_FAILURE
     })?;
+    clock.mark("read", 0);
     let chunk = parse_chunk(&source).map_err(|e| {
         eprintln!("lua: {path}:{e}");
         EXIT_FAILURE
     })?;
+    clock.mark("parse", 0);
     let mut machine = quench_core::pipeline::boot().map_err(|(module, fault)| {
         eprintln!("quench-lua-core: boot {module}: {fault:?}");
         EXIT_USAGE
     })?;
-    clock.mark("boot+parse", machine.store.live());
+    clock.mark("load", machine.store.live());
     let outcome = match action {
-        Action::Run => run_chunk(&mut machine, &chunk, path, args, &clock),
+        Action::Run(_) => run_chunk(&mut machine, &chunk, path, args, &clock),
         Action::Check => check_chunk(&mut machine, &chunk, path, args, &clock),
     };
     write_stdout(&machine.out).map_err(|e| {
         eprintln!("quench-lua-core: cannot write stdout: {e}");
         EXIT_FAILURE
     })?;
+    if let Action::Run(Some(mode)) = action {
+        why::report(mode, &clock);
+    }
     outcome.map_err(|message| {
         eprintln!("lua: {message}");
         EXIT_FAILURE
