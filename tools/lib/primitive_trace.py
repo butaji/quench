@@ -63,11 +63,19 @@ def core_costs(runs):
     names = subprocess.check_output(["c++filt", "-s", "rust"], input=raw, text=True)
     costs = collections.Counter()
     for key, name in zip(keys, names.splitlines(), strict=True):
-        if name.lstrip("<").startswith(("quench_runtime[", "quench_runtime_engine[")):
+        if name.lstrip("<").startswith((
+            "quench_runtime[", "quench_runtime_engine[",
+            "quench_runtime::", "quench_runtime_engine::",
+        )):
             _, mark, context = key.partition("'")
             costs[name + mark + context] += callgrind.per_iter(full[key], base[key], hi - lo)
-    if not any("dispatch_fast" in key for key in costs):
-        raise ValueError("no lane symbols found; use an unstripped lane build and Rust-aware c++filt")
+    lane_entry = any("dispatch_fast" in key and value > 0 for key, value in costs.items())
+    closed_entry = any(
+        "scalar_realm::closed::ClosedProgram>::execute" in key and value > 0
+        for key, value in costs.items()
+    )
+    if not (lane_entry or closed_entry):
+        raise ValueError("no lane or closed-runner entry symbol found in runtime trace")
     return costs
 
 
