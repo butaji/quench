@@ -128,3 +128,38 @@ fn module_projection_preserves_external_declarations_and_their_attributes() {
     };
     assert_eq!(module_items(source).to_string(), declarations.to_string());
 }
+
+#[test]
+fn name_implementation_follows_heap_and_staged_rows() {
+    use super::super::library::{ADD, FIELD_ROW, STAGED_FIRST};
+    let selection = Selection::new(&mut Sources::new());
+    let staged = manifest_dir().join(SOURCE).with_file_name(STAGED);
+    let types = staged.join("names/types.rs");
+    let names = staged.join("names.rs");
+    let environment = staged.join("environment.rs");
+    let captures = staged.join("captures.rs");
+    let globals = staged.join("names/globals.rs");
+    let locals = staged.join("names/locals.rs");
+    let routes = staged.join("names/routes.rs");
+    let inputs = BTreeSet::from([
+        types.clone(),
+        names.clone(),
+        environment.clone(),
+        captures.clone(),
+        globals.clone(),
+        locals.clone(),
+        routes.clone(),
+    ]);
+    let (common, tail) = selection.split(inputs);
+    assert_eq!(common, BTreeSet::from([types]));
+    let implementation =
+        BTreeSet::from([&names, &environment, &captures, &globals, &locals, &routes]);
+    assert!(tail.selected(Family::number(ADD)).is_empty());
+    for family in [Family::heap(FIELD_ROW), Family::heap(STAGED_FIRST)] {
+        assert_eq!(tail.selected(family), implementation);
+    }
+    assert_eq!(
+        tail.selected(Family::number(ADD).join(Family::heap(FIELD_ROW))),
+        implementation,
+    );
+}
