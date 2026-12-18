@@ -1,13 +1,12 @@
 //! Table access: the cached string-key ops (fields, globals, methods), integer-key access through
 //! the array part, constructors and `#`.
 
-use super::{handler, konst, next, reg, set, step};
+use super::{handler, next, reg, set, step};
 use crate::heap::shape::NO_SLOT;
 use crate::heap::str::Str;
 use crate::heap::table::{Grow, Table};
 use crate::value::{TAG_STR, TAG_TABLE, Value};
 use crate::vm::Vm;
-use crate::vm::fun::site;
 use crate::vm::site::Site;
 
 /// The cached answer of `t.k` at site `s` (see `site.rs`), if the cache holds it.
@@ -71,8 +70,8 @@ fn cached_set(vm: &mut Vm, t: Value, s: *const Site, v: Value) -> bool {
 }
 
 #[inline(always)]
-fn key_str(k: *const Value, i: usize) -> *mut Str {
-    konst(k, i).as_ptr::<Str>()
+fn key_str(v: Value) -> *mut Str {
+    v.as_ptr::<Str>()
 }
 
 impl Vm {
@@ -80,13 +79,11 @@ impl Vm {
     fn globals_value(&self) -> Value {
         Value::ptr(TAG_TABLE, self.globals)
     }
-    #[cold]
-    fn get_into(&mut self, base: *mut Value, a: usize, t: Value, key: *mut Str, s: *mut Site) -> Result<(), ()> {
-        let v = self.index_str(t, key, s)?;
+    fn get_into(&mut self, base: *mut Value, a: usize, t: Value, key: Value, s: *mut Site) -> Result<(), ()> {
+        let v = self.index_str(t, key_str(key), s)?;
         super::set(base, a, v);
         Ok(())
     }
-    #[cold]
     fn index_into(&mut self, base: *mut Value, a: usize, t: Value, key: Value) -> Result<(), ()> {
         let v = self.index(t, key)?;
         super::set(base, a, v);
@@ -103,53 +100,55 @@ impl Vm {
         if !tp.meta.is_null() {
             return false;
         }
+        let at = (i.as_int() as usize).wrapping_sub(1);
+        if at < tp.arr.len() {
+            // SAFETY: in bounds.
+            unsafe { *tp.arr.as_mut_ptr().add(at) = v };
+            return true;
+        }
         self.heap.bytes += tp.set_int(i.as_int(), v);
         true
     }
 }
 
-handler!(op_getglobal, |vm, pc, base, k, i| {
-    let (t, s) = (vm.globals_value(), site(k, i.d()));
-    match cached_get(t, s) {
+handler!(op_getglobal, GetGlobal, |vm, pc, base, i| {
+    match cached_get(vm.globals_value(), i.site()) {
         Some(v) => set(base, i.a(), v),
-        None => step!(vm, pc, base, k, i => vm.get_into(base, i.a(), vm.globals_value(), key_str(k, i.b()), site(k, i.d()))),
+        None => step!(vm, pc, base, i => vm.get_into(base, i.a(), vm.globals_value(), i.konst(OP), i.site())),
     }
-    next!(vm, pc, base, k)
+    next!(vm, pc, base)
 });
 
-handler!(op_setglobal, |vm, pc, base, k, i| {
-    let (t, s, v) = (vm.globals_value(), site(k, i.d()), reg(base, i.a()));
-    if !cached_set(vm, t, s, v) {
-        step!(vm, pc, base, k, i => vm.set_field(vm.globals_value(), key_str(k, i.b()), reg(base, i.a()), site(k, i.d())))
+handler!(op_setglobal, SetGlobal, |vm, pc, base, i| {
+    if !cached_set(vm, vm.globals_value(), i.site(), reg(base, i.a())) {
+        step!(vm, pc, base, i => vm.set_field(vm.globals_value(), key_str(i.konst(OP)), reg(base, i.a()), i.site()))
     }
-    next!(vm, pc, base, k)
+    next!(vm, pc, base)
 });
 
-handler!(op_getfield, |vm, pc, base, k, i| {
-    let (t, s) = (reg(base, i.b()), site(k, i.d()));
-    match cached_get(t, s) {
+handler!(op_getfield, GetField, |vm, pc, base, i| {
+    match cached_get(reg(base, i.b()), i.site()) {
         Some(v) => set(base, i.a(), v),
-        None => step!(vm, pc, base, k, i => vm.get_into(base, i.a(), reg(base, i.b()), key_str(k, i.c()), site(k, i.d()))),
+        None => step!(vm, pc, base, i => vm.get_into(base, i.a(), reg(base, i.b()), i.konst(OP), i.site())),
     }
-    next!(vm, pc, base, k)
+    next!(vm, pc, base)
 });
 
-handler!(op_self, |vm, pc, base, k, i| {
-    let (t, s) = (reg(base, i.b()), site(k, i.d()));
+handler!(op_self, SelfOp, |vm, pc, base, i| {
+    let t = reg(base, i.b());
     set(base, i.a() + 1, t);
-    match cached_get(t, s) {
+    match cached_get(t, i.site()) {
         Some(v) => set(base, i.a(), v),
-        None => step!(vm, pc, base, k, i => vm.get_into(base, i.a(), reg(base, i.b()), key_str(k, i.c()), site(k, i.d()))),
+        None => step!(vm, pc, base, i => vm.get_into(base, i.a(), reg(base, i.a() + 1), i.konst(OP), i.site())),
     }
-    next!(vm, pc, base, k)
+    next!(vm, pc, base)
 });
 
-handler!(op_setfield, |vm, pc, base, k, i| {
-    let (t, s, v) = (reg(base, i.a()), site(k, i.d()), reg(base, i.c()));
-    if !cached_set(vm, t, s, v) {
-        step!(vm, pc, base, k, i => vm.set_field(reg(base, i.a()), key_str(k, i.b()), reg(base, i.c()), site(k, i.d())))
+handler!(op_setfield, SetField, |vm, pc, base, i| {
+    if !cached_set(vm, reg(base, i.a()), i.site(), reg(base, i.c())) {
+        step!(vm, pc, base, i => vm.set_field(reg(base, i.a()), key_str(i.konst(OP)), reg(base, i.c()), i.site()))
     }
-    next!(vm, pc, base, k)
+    next!(vm, pc, base)
 });
 
 /// The array element `t[i]`, when `t` is a table and the element a non-nil array item.
@@ -163,50 +162,46 @@ fn array_get(t: Value, i: Value) -> Option<Value> {
     arr.get((i.as_int() as usize).wrapping_sub(1)).copied().filter(|v| !v.is_nil())
 }
 
-handler!(op_getindex, |vm, pc, base, k, i| {
-    let (t, key) = (reg(base, i.b()), reg(base, i.c()));
-    match array_get(t, key) {
+handler!(op_getindex, GetIndex, |vm, pc, base, i| {
+    match array_get(reg(base, i.b()), reg(base, i.c())) {
         Some(v) => set(base, i.a(), v),
-        None => step!(vm, pc, base, k, i => vm.index_into(base, i.a(), reg(base, i.b()), reg(base, i.c()))),
+        None => step!(vm, pc, base, i => vm.index_into(base, i.a(), reg(base, i.b()), reg(base, i.c()))),
     }
-    next!(vm, pc, base, k)
+    next!(vm, pc, base)
 });
 
-handler!(op_getindexi, |vm, pc, base, k, i| {
-    let (t, key) = (reg(base, i.b()), Value::int(i.sc()));
-    match array_get(t, key) {
+handler!(op_getindexi, GetIndexI, |vm, pc, base, i| {
+    match array_get(reg(base, i.b()), Value::int(i.sc())) {
         Some(v) => set(base, i.a(), v),
-        None => step!(vm, pc, base, k, i => vm.index_into(base, i.a(), reg(base, i.b()), Value::int(i.sc()))),
+        None => step!(vm, pc, base, i => vm.index_into(base, i.a(), reg(base, i.b()), Value::int(i.sc()))),
     }
-    next!(vm, pc, base, k)
+    next!(vm, pc, base)
 });
 
-handler!(op_setindex, |vm, pc, base, k, i| {
-    let (t, key, v) = (reg(base, i.a()), reg(base, i.b()), reg(base, i.c()));
-    if !vm.set_int_fast(t, key, v) {
-        step!(vm, pc, base, k, i => vm.newindex(reg(base, i.a()), reg(base, i.b()), reg(base, i.c()), Grow::Follow))
+handler!(op_setindex, SetIndex, |vm, pc, base, i| {
+    if !vm.set_int_fast(reg(base, i.a()), reg(base, i.b()), reg(base, i.c())) {
+        step!(vm, pc, base, i => vm.newindex(reg(base, i.a()), reg(base, i.b()), reg(base, i.c()), Grow::Follow))
     }
-    next!(vm, pc, base, k)
+    next!(vm, pc, base)
 });
 
-handler!(op_setindexi, |vm, pc, base, k, i| {
-    let (t, key, v) = (reg(base, i.a()), Value::int(i.sb()), reg(base, i.c()));
-    if !vm.set_int_fast(t, key, v) {
-        step!(vm, pc, base, k, i => vm.newindex(reg(base, i.a()), Value::int(i.sb()), reg(base, i.c()), Grow::Follow))
+handler!(op_setindexi, SetIndexI, |vm, pc, base, i| {
+    if !vm.set_int_fast(reg(base, i.a()), Value::int(i.sb()), reg(base, i.c())) {
+        step!(vm, pc, base, i => vm.newindex(reg(base, i.a()), Value::int(i.sb()), reg(base, i.c()), Grow::Follow))
     }
-    next!(vm, pc, base, k)
+    next!(vm, pc, base)
 });
 
-handler!(op_newtable, |vm, pc, base, k, i| {
-    let t = vm.heap.table_value(i.b(), i.c());
-    set(base, i.a(), t);
-    vm.save(pc);
-    vm.gc_point();
-    next!(vm, pc, base, k)
+handler!(op_newtable, NewTable, |vm, pc, base, i| {
+    step!(vm, pc, base, i => {
+        let t = vm.heap.table_value(i.b(), i.c());
+        set(base, i.a(), t);
+        vm.gc_point();
+        Ok(())
+    })
 });
 
 impl Vm {
-    #[cold]
     fn set_list(&mut self, base: *mut Value, a: usize, n: usize, first: usize) -> Result<(), ()> {
         // SAFETY: `mtop` ends the values when n = 0.
         let n = if n == 0 { unsafe { self.mtop.offset_from(base.add(a + 1)) as usize } } else { n };
@@ -218,7 +213,6 @@ impl Vm {
         }
         Ok(())
     }
-    #[cold]
     fn len_into(&mut self, base: *mut Value, a: usize, v: Value) -> Result<(), ()> {
         let r = if v.is(TAG_STR) {
             // SAFETY: a string value references a live string.
@@ -240,19 +234,19 @@ impl Vm {
     }
 }
 
-handler!(op_setlist, |vm, pc, base, k, i| {
-    step!(vm, pc, base, k, i => vm.set_list(base, i.a(), i.b(), i.c()))
+handler!(op_setlist, SetList, |vm, pc, base, i| {
+    step!(vm, pc, base, i => vm.set_list(base, i.a(), i.b(), i.c()))
 });
 
-handler!(op_len, |vm, pc, base, k, i| {
+handler!(op_len, Len, |vm, pc, base, i| {
     let v = reg(base, i.b());
     if v.is(TAG_TABLE) {
         // SAFETY: a table value references a live table.
         let tp = unsafe { &*v.as_ptr::<Table>() };
         if tp.meta.is_null() {
             set(base, i.a(), Value::int(tp.len() as i64));
-            next!(vm, pc, base, k)
+            next!(vm, pc, base)
         }
     }
-    step!(vm, pc, base, k, i => vm.len_into(base, i.a(), reg(base, i.b())))
+    step!(vm, pc, base, i => vm.len_into(base, i.a(), reg(base, i.b())))
 });

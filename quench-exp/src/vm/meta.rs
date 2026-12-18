@@ -65,7 +65,7 @@ impl Vm {
 
     /// Calls metamethod `h` with `args` from Rust; its first result.
     pub(crate) fn call_mm(&mut self, h: Value, args: &[Value]) -> Result<Value, ()> {
-        let f = self.free;
+        let f = self.scratch();
         // SAFETY: the free area has room for a callee and its arguments (checked by the call).
         unsafe {
             *f = h;

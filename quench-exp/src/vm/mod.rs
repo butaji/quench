@@ -1,6 +1,7 @@
 //! The virtual machine: the heap, the threaded interpreter and the builtins, behind the API the
 //! QuenchCode and Lua front ends code against.
 
+pub mod code;
 pub mod fun;
 pub mod site;
 
@@ -84,6 +85,8 @@ pub struct Vm {
     pub(crate) string_meta: *mut Table,
     /// Open upvalues, by ascending stack slot.
     pub(crate) open: Vec<*mut UpVal>,
+    /// The slot of the last open upvalue (null: none): a return closes upvalues when at or above.
+    pub(crate) open_top: *mut Value,
     pub(crate) funs: Vec<*mut Fun>,
     /// Values Rust holds across calls that may collect: roots of the collector.
     pub registry: Vec<Value>,
@@ -127,6 +130,7 @@ impl Vm {
             globals,
             string_meta: std::ptr::null_mut(),
             open: Vec::new(),
+            open_top: std::ptr::null_mut(),
             funs: Vec::new(),
             registry: Vec::new(),
             err: Value::NIL,

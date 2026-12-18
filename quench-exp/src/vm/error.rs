@@ -27,12 +27,12 @@ impl Vm {
     pub(crate) fn position(&self, level: usize) -> String {
         // SAFETY: frames from the base level up to `ci` are live.
         unsafe {
-            let ci = self.ci.sub(level.min(self.ci.offset_from(self.cis) as usize));
-            let f = (*ci).func;
-            if f.is_null() || (*f).native.is_some() {
+            let up = self.ci.offset_from(self.cis) as usize;
+            if level >= up {
                 return String::new();
             }
-            let fun = &*(*f).fun;
+            let ci = self.ci.sub(level);
+            let fun = super::frame::fun((*ci).base);
             format!("{}:{}: ", fun.name, fun.line_before((*ci).pc))
         }
     }

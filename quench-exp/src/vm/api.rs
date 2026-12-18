@@ -32,7 +32,7 @@ impl Vm {
 
     /// Calls `f` with `args`: its results, or the error value.
     pub fn call(&mut self, f: Value, args: &[Value]) -> Result<Vec<Value>, Value> {
-        let func = self.free;
+        let func = self.scratch();
         // SAFETY: the free area is above every live frame; the write is checked against the end.
         unsafe {
             if func.add(args.len() + 1) >= self.stack_end {

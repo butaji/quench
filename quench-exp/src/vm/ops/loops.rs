@@ -4,9 +4,9 @@
 //! pattern, so the collector skips it) and the step an unboxed integer; otherwise the count and
 //! step are boxed integers, which sends each step to the slow path.
 
-use super::{handler, jump, next, reg, set};
+use super::{after, handler, next, reg, set};
 use crate::heap::func::BigInt;
-use crate::op::Ins;
+use crate::vm::code::I;
 use crate::value::Value;
 use crate::vm::Vm;
 use crate::vm::arith::{N, TWO_63, float_to_int, number};
@@ -103,55 +103,53 @@ impl Vm {
     }
 }
 
-handler!(op_forprep, |vm, pc, base, k, i| {
-    vm.save(pc);
+handler!(op_forprep, ForPrep, |vm, pc, base, i| {
+    vm.save(after!(pc));
     match vm.for_prep(base, i.a()) {
-        Ok(true) => next!(vm, pc, base, k),
-        Ok(false) => dispatch!(vm, jump(pc, i), base, k),
+        Ok(true) => next!(vm, pc, base),
+        Ok(false) => dispatch!(vm, i.target(), base),
         Err(()) => return Status::Error,
     }
 });
 
-handler!(op_forloop, |vm, pc, base, k, i| {
+handler!(op_forloop, ForLoop, |vm, pc, base, i| {
     let a = i.a();
     let step = reg(base, a + 2);
     if step.is_int() {
         let count = reg(base, a + 1).0;
         if count == 0 {
-            next!(vm, pc, base, k)
+            next!(vm, pc, base)
         }
         set(base, a + 1, Value(count - 1));
         let v = Value::int(reg(base, a).as_int() + step.as_int());
         set(base, a, v);
         set(base, a + 3, v);
-        dispatch!(vm, jump(pc, i), base, k)
+        dispatch!(vm, i.target(), base)
     }
-    become forloop_slow(vm, pc, base, k)
-});
-
-#[cold]
-extern "rust-preserve-none" fn forloop_slow(vm: &mut Vm, pc: *const Ins, base: *mut Value, k: *const Value) -> Status {
-    // SAFETY: the ForLoop that left its fast path.
-    let i = unsafe { *pc };
-    if vm.for_step(base, i.a()) {
-        dispatch!(vm, jump(pc, i), base, k)
+    #[cold]
+    extern "rust-preserve-none" fn slow(vm: &mut Vm, pc: *const u64, base: *mut Value) -> Status {
+        let i = I(pc);
+        if vm.for_step(base, i.a()) {
+            dispatch!(vm, i.target(), base)
+        }
+        next!(vm, pc, base)
     }
-    next!(vm, pc, base, k)
-}
-
-handler!(op_tforprep, |vm, pc, base, k, i| {
-    dispatch!(vm, jump(pc, i), base, k)
+    become slow(vm, pc, base)
 });
 
-handler!(op_tforcall, |vm, pc, base, k, i| {
-    resume!(vm, vm.tfor_call(pc, base, k, i.a(), i.c()))
+handler!(op_tforprep, TForPrep, |vm, pc, base, i| {
+    dispatch!(vm, i.target(), base)
 });
 
-handler!(op_tforloop, |vm, pc, base, k, i| {
+handler!(op_tforcall, TForCall, |vm, pc, base, i| {
+    resume!(vm, vm.tfor_call(after!(pc), base, i.a(), i.c()))
+});
+
+handler!(op_tforloop, TForLoop, |vm, pc, base, i| {
     let v = reg(base, i.a() + 4);
     if !v.is_nil() {
         set(base, i.a() + 2, v);
-        dispatch!(vm, jump(pc, i), base, k)
+        dispatch!(vm, i.target(), base)
     }
-    next!(vm, pc, base, k)
+    next!(vm, pc, base)
 });

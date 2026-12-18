@@ -1,6 +1,6 @@
-//! The handlers, one per opcode (`run::handler` maps each op to its handler). A handler's fast path
-//! stays in registers; anything else goes to a cold function of the VM (`Vm::save` first, so errors
-//! and calls see the frame's position).
+//! The handlers, one per opcode (`run::handler` maps each op to its handler). A handler reads its
+//! cell in place (`code::I`); its fast path stays in registers and makes no call; anything else
+//! tail-calls a cold handler (`step!`), which records the frame's position first.
 
 mod call;
 mod cmp;
@@ -17,7 +17,6 @@ pub(crate) use math::*;
 pub(crate) use table::*;
 
 use super::Vm;
-use crate::op::Ins;
 use crate::value::Value;
 
 /// Register `i` of the frame at `base`.
@@ -33,84 +32,70 @@ pub(crate) fn set(base: *mut Value, i: usize, v: Value) {
     unsafe { *base.add(i) = v }
 }
 
-#[inline(always)]
-pub(crate) fn konst(k: *const Value, i: usize) -> Value {
-    // SAFETY: the compiler names only constants of the function.
-    unsafe { *k.add(i) }
-}
-
-/// The instruction after `pc`.
-#[inline(always)]
-pub(crate) fn after(pc: *const Ins) -> *const Ins {
-    // SAFETY: an instruction that falls through is not the last of its code.
-    unsafe { pc.add(1) }
-}
-
-/// The target of jump `i` at `pc`: d instructions from the next.
-#[inline(always)]
-pub(crate) fn jump(pc: *const Ins, i: Ins) -> *const Ins {
-    // SAFETY: jump targets are instructions of the code.
-    unsafe { pc.offset(1 + i.sd()) }
-}
-
 impl Vm {
-    /// Records that the running frame is at `pc` (it resumes after it).
+    /// Records that the running frame resumes at `next` (for errors and calls).
     #[inline(always)]
-    pub(crate) fn save(&mut self, pc: *const Ins) {
+    pub(crate) fn save(&mut self, next: *const u64) {
         // SAFETY: the running frame is live.
-        unsafe { (*self.ci).pc = after(pc) }
+        unsafe { (*self.ci).pc = next }
     }
 }
 
-/// Defines a handler: `|vm, pc, base, k, i| body`, with `i` the instruction at `pc`.
+/// Defines the handler of `$op`: `|vm, pc, base, i| body`, with `i` its cell. Inside, `OP` is the
+/// op and `NEXT` its cell's size, so `next!` steps by a constant.
 macro_rules! handler {
-    ($name:ident, |$vm:ident, $pc:ident, $base:ident, $k:ident, $i:ident| $body:block) => {
+    ($name:ident, $op:ident, |$vm:ident, $pc:ident, $base:ident, $i:ident| $body:block) => {
         #[allow(unused_variables)]
         pub(crate) extern "rust-preserve-none" fn $name(
             $vm: &mut $crate::vm::Vm,
-            $pc: *const $crate::op::Ins,
+            $pc: *const u64,
             $base: *mut $crate::value::Value,
-            $k: *const $crate::value::Value,
         ) -> $crate::vm::run::Status {
-            // SAFETY: `pc` is the instruction this handler was chosen for.
-            let $i = unsafe { *$pc };
+            #[allow(dead_code)]
+            const OP: $crate::op::Op = $crate::op::Op::$op;
+            #[allow(dead_code)]
+            const NEXT: usize = $crate::vm::code::words(OP);
+            let $i = $crate::vm::code::I($pc);
             $body
         }
     };
 }
 pub(crate) use handler;
 
-/// Continues at the next instruction.
+/// The cell after this one.
+macro_rules! after {
+    ($pc:ident) => {
+        // SAFETY: a cell that falls through is not the last of its code.
+        unsafe { $pc.add(NEXT) }
+    };
+}
+pub(crate) use after;
+
+/// Continues at the next cell.
 macro_rules! next {
-    ($vm:ident, $pc:ident, $base:ident, $k:ident) => {
-        $crate::vm::run::dispatch!($vm, $crate::vm::ops::after($pc), $base, $k)
+    ($vm:ident, $pc:ident, $base:ident) => {
+        $crate::vm::run::dispatch!($vm, $crate::vm::ops::after!($pc), $base)
     };
 }
 pub(crate) use next;
 
 /// Leaves the fast path: tail-calls a cold handler that runs `$e` (Ok: done; Err: raise) and
-/// continues at the next instruction. `$e` may use only the handler's arguments and `$i`, so the
-/// fast path makes no call (and needs no stack frame).
+/// continues at the next cell. `$e` may use only the handler's arguments and `$i`, so the fast
+/// path makes no call (and needs no stack frame).
 macro_rules! step {
-    ($vm:ident, $pc:ident, $base:ident, $k:ident, $i:ident => $e:expr) => {{
+    ($vm:ident, $pc:ident, $base:ident, $i:ident => $e:expr) => {{
         #[cold]
         #[inline(never)]
         #[allow(unused_variables)]
-        extern "rust-preserve-none" fn slow(
-            $vm: &mut $crate::vm::Vm,
-            $pc: *const $crate::op::Ins,
-            $base: *mut $crate::value::Value,
-            $k: *const $crate::value::Value,
-        ) -> $crate::vm::run::Status {
-            // SAFETY: the instruction of the handler that left its fast path.
-            let $i = unsafe { *$pc };
-            $vm.save($pc);
+        extern "rust-preserve-none" fn slow($vm: &mut $crate::vm::Vm, $pc: *const u64, $base: *mut $crate::value::Value) -> $crate::vm::run::Status {
+            let $i = $crate::vm::code::I($pc);
+            $vm.save($crate::vm::ops::after!($pc));
             match $e {
-                Ok(()) => $crate::vm::ops::next!($vm, $pc, $base, $k),
+                Ok(()) => $crate::vm::ops::next!($vm, $pc, $base),
                 Err(()) => return $crate::vm::run::Status::Error,
             }
         }
-        become slow($vm, $pc, $base, $k)
+        become slow($vm, $pc, $base)
     }};
 }
 pub(crate) use step;
