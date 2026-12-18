@@ -6,7 +6,6 @@ use super::elf::Mapping;
 use libc::Elf64_Phdr;
 use std::{
     alloc::{alloc_zeroed, dealloc, handle_alloc_error, Layout},
-    cell::RefCell,
     ffi::c_void,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -43,43 +42,62 @@ impl TlsImage {
     }
 }
 
-/// One thread's instance of an object's TLS block.
-struct TlsBlock {
-    module: u64,
-    pointer: *mut u8,
-    layout: Layout,
+/// A zeroed block for `image`, holding a copy of the template's initialized bytes; it lives
+/// until its thread's blocks are released (`release_blocks`).
+fn instantiate(image: TlsImage) -> *mut u8 {
+    // SAFETY: the layout's size is nonzero (`TlsImage::new`); zeroed memory is the block's
+    // initial state for the bss part.
+    let pointer = unsafe { alloc_zeroed(image.layout) };
+    if pointer.is_null() {
+        handle_alloc_error(image.layout);
+    }
+    // SAFETY: the template holds `filesz` initialized bytes in the object's mapped segment,
+    // and the block is at least `memsz >= filesz` bytes long.
+    unsafe { std::ptr::copy_nonoverlapping(image.template as *const u8, pointer, image.filesz) };
+    pointer
 }
 
-impl TlsBlock {
-    /// A zeroed block for `image`, holding a copy of the template's initialized bytes.
-    fn instantiate(image: TlsImage) -> TlsBlock {
-        // SAFETY: the layout's size is nonzero (`TlsImage::new`); zeroed memory is the block's
-        // initial state for the bss part.
-        let pointer = unsafe { alloc_zeroed(image.layout) };
-        if pointer.is_null() {
-            handle_alloc_error(image.layout);
-        }
-        // SAFETY: the template holds `filesz` initialized bytes in the object's mapped segment,
-        // and the block is at least `memsz >= filesz` bytes long.
-        unsafe { std::ptr::copy_nonoverlapping(image.template as *const u8, pointer, image.filesz) };
-        TlsBlock {
-            module: image.module,
-            pointer,
-            layout: image.layout,
+/// A thread's blocks, indexed by module id less `FIRST_MODULE`; null where not yet touched.
+type Blocks = Vec<*mut u8>;
+
+/// The thread-specific key holding each thread's `Blocks`. A key's destructor runs after the C
+/// library has run the thread's C++ `thread_local` destructors (`__cxa_thread_atexit_impl`), which
+/// may still read addon thread-locals; a Rust `thread_local!` may already be destroyed by then.
+fn blocks_key() -> libc::pthread_key_t {
+    static KEY: std::sync::OnceLock<libc::pthread_key_t> = std::sync::OnceLock::new();
+    *KEY.get_or_init(|| {
+        let mut key = 0;
+        // SAFETY: creates a key with a destructor that takes the `Blocks` it was given.
+        let status = unsafe { libc::pthread_key_create(&mut key, Some(release_blocks)) };
+        assert_eq!(status, 0, "a thread-specific key for addon TLS");
+        key
+    })
+}
+
+/// Frees a finished thread's blocks.
+extern "C" fn release_blocks(blocks: *mut c_void) {
+    // SAFETY: the key only ever holds a `Box<Blocks>` leaked by `thread_blocks`, given back once.
+    let blocks = unsafe { Box::from_raw(blocks.cast::<Blocks>()) };
+    for (offset, &pointer) in blocks.iter().enumerate() {
+        if let Some(image) = (!pointer.is_null()).then(|| image_of(FIRST_MODULE + offset as u64)).flatten() {
+            // SAFETY: allocated by `instantiate` with this image's layout, freed only here.
+            unsafe { dealloc(pointer, image.layout) };
         }
     }
 }
 
-impl Drop for TlsBlock {
-    fn drop(&mut self) {
-        // SAFETY: the pointer came from `alloc_zeroed` with this layout and is freed only here.
-        unsafe { dealloc(self.pointer, self.layout) };
+/// The calling thread's `Blocks`, created on its first addon TLS access.
+fn thread_blocks() -> &'static mut Blocks {
+    let key = blocks_key();
+    // SAFETY: the key is live; the value is this thread's own `Blocks` or null.
+    let mut blocks = unsafe { libc::pthread_getspecific(key) }.cast::<Blocks>();
+    if blocks.is_null() {
+        blocks = Box::into_raw(Box::new(Blocks::new()));
+        // SAFETY: stores this thread's own value; `release_blocks` takes it back at exit.
+        unsafe { libc::pthread_setspecific(key, blocks.cast()) };
     }
-}
-
-thread_local! {
-    /// This thread's blocks, one per module it has touched; freed when the thread exits.
-    static BLOCKS: RefCell<Vec<TlsBlock>> = const { RefCell::new(Vec::new()) };
+    // SAFETY: only this thread reaches its value, and no reference outlives the access.
+    unsafe { &mut *blocks }
 }
 
 /// The `tls_index` a general-dynamic TLS relocation points at.
@@ -99,19 +117,18 @@ pub(super) unsafe extern "C" fn quench_addon_tls_get_addr(index: *const TlsIndex
     block_for(index.module).wrapping_add(index.offset as usize).cast()
 }
 
-/// The calling thread's block for `module`, instantiated on first use.
+/// The calling thread's block for `module`, instantiated on first use: one index into the
+/// thread's dense table per access.
 fn block_for(module: u64) -> *mut u8 {
-    BLOCKS.with(|blocks| {
-        let mut blocks = blocks.borrow_mut();
-        if let Some(block) = blocks.iter().find(|block| block.module == module) {
-            return block.pointer;
-        }
-        let image = image_of(module).expect("TLS module is loaded");
-        let block = TlsBlock::instantiate(image);
-        let pointer = block.pointer;
-        blocks.push(block);
-        pointer
-    })
+    let offset = (module - FIRST_MODULE) as usize;
+    let blocks = thread_blocks();
+    if blocks.len() <= offset {
+        blocks.resize(offset + 1, std::ptr::null_mut());
+    }
+    if blocks[offset].is_null() {
+        blocks[offset] = instantiate(image_of(module).expect("TLS module is loaded"));
+    }
+    blocks[offset]
 }
 
 /// The TLS image of the loaded object with module id `module`.
