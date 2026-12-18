@@ -1,10 +1,10 @@
 //! The Lua 5.4 parser, statements: recursive descent over the lexer's current token (one token
-//! of lookahead only in table constructors), building the `Tree` encoding of `tree.rs` through a
-//! `Build` (a `Tree`, or the heap data directly). Node lines are Lua's: the line of the current
-//! token when the construct is recognised.
+//! of lookahead only in table constructors), building Blocks (see `lua` for the shapes). A node
+//! is `(tag line kid...)`; its line is Lua's: the line of the current token when the construct is
+//! recognised.
 
 use super::lex::{EOF_TEXT, Lexer, Near, Tok, fixed_text};
-use crate::tree::Build;
+use crate::block::{Blocks, Head, Kind, Ref};
 
 pub type R<T> = Result<T, String>;
 
@@ -25,31 +25,52 @@ fn token_name(t: Tok) -> String {
     }
 }
 
-pub struct Parser<'a, B: Build> {
+pub struct Parser<'a> {
     pub lx: Lexer<'a>,
-    pub b: &'a mut B,
+    /// The store the tree is built in; its build stack holds the children of open nodes.
+    pub b: &'a mut Blocks,
     /// Whether the function being parsed takes `...`.
     pub vararg: bool,
     depth: u32,
-    /// Scratch for the lists being built, nested ones above outer ones: a finished list leaves
-    /// with one exact allocation instead of a chain of regrowths.
-    pub stack: Vec<B::T>,
-    /// The same for a table constructor's keyed fields, which interleave with its items.
-    pub fields: Vec<B::T>,
+    /// A table constructor's keyed fields, which interleave with its items on the build stack.
+    pub fields: Vec<Ref>,
 }
 
-impl<'a, B: Build> Parser<'a, B> {
-    pub fn new(src: &'a [u8], chunk: &'a str, b: &'a mut B) -> R<Self> {
+impl<'a> Parser<'a> {
+    pub fn new(b: &'a mut Blocks, src: &'a [u8], chunk: &'a str) -> R<Self> {
         let mut lx = Lexer::new(src, chunk);
         lx.next()?;
-        Ok(Parser {
-            lx,
-            b,
-            vararg: true,
-            depth: 0,
-            stack: Vec::new(),
-            fields: Vec::new(),
-        })
+        Ok(Parser { lx, b, vararg: true, depth: 0, fields: Vec::new() })
+    }
+
+    /// Opens a node at `line`: its children follow the line on the build stack.
+    pub fn open(&mut self, line: u32) -> usize {
+        let base = self.b.base();
+        let l = self.b.int(i64::from(line));
+        self.b.push(l);
+        base
+    }
+
+    /// Closes the node opened at `base` as a `head` node.
+    pub fn close(&mut self, head: Head, base: usize) -> Ref {
+        self.b.node(Ref::head(head), base)
+    }
+
+    /// The node `(head line kids...)`.
+    pub fn node(&mut self, head: Head, line: u32, kids: &[Ref]) -> Ref {
+        let base = self.open(line);
+        kids.iter().for_each(|&k| self.b.push(k));
+        self.close(head, base)
+    }
+
+    /// Whether `r` is a node with one of `heads`.
+    pub fn headed(&self, r: Ref, heads: &[Head]) -> bool {
+        r.kind() == Kind::Node && heads.iter().any(|&h| self.b.head(r.payload()) == Some(Ref::head(h)))
+    }
+
+    /// Pushes `r` as a child of the open node.
+    pub fn push(&mut self, r: Ref) {
+        self.b.push(r);
     }
 
     pub fn tok(&self) -> Tok {
@@ -74,11 +95,6 @@ impl<'a, B: Build> Parser<'a, B> {
             return Err("C stack overflow".to_string());
         }
         Ok(())
-    }
-
-    /// The list pushed on `stack` since `base`.
-    pub fn list_from(&mut self, base: usize) -> Vec<B::T> {
-        self.stack.split_off(base)
     }
 
     pub fn leave(&mut self) {
@@ -115,11 +131,12 @@ impl<'a, B: Build> Parser<'a, B> {
         ))
     }
 
-    pub fn name(&mut self) -> R<Vec<u8>> {
+    /// A name, as a string.
+    pub fn name(&mut self) -> R<Ref> {
         if self.tok() != Tok::Name {
-            return self.expect(Tok::Name).map(|_| Vec::new());
+            return self.expect(Tok::Name).map(|_| Ref::NIL);
         }
-        let n = self.lx.span().to_vec();
+        let n = self.b.string(self.lx.span());
         self.next()?;
         Ok(n)
     }
@@ -140,41 +157,29 @@ impl<'a, B: Build> Parser<'a, B> {
         )
     }
 
-    /// Node `tag` at `line` over `kids`.
-    pub fn node(&mut self, tag: &'static str, line: u32, kids: Vec<B::T>) -> B::T {
-        self.b.node(tag, line, kids)
-    }
-    /// The string leaf of a name read.
-    pub fn name_leaf(&mut self) -> R<B::T> {
-        let n = self.name()?;
-        Ok(self.b.str(&n))
-    }
-
-    pub fn chunk(&mut self) -> R<B::T> {
+    pub fn chunk(&mut self) -> R<Ref> {
         let line = self.line();
         let b = self.block()?;
         self.expect(Tok::Eof)?;
-        Ok(self.node("chunk", line, vec![b]))
+        Ok(self.node(Head::Chunk, line, &[b]))
     }
 
-    pub fn block(&mut self) -> R<B::T> {
-        let line = self.line();
-        let base = self.stack.len();
+    pub fn block(&mut self) -> R<Ref> {
+        let base = self.open(self.line());
         while !self.block_follows() {
             if self.tok() == Tok::Return {
                 let r = self.return_stat()?;
-                self.stack.push(r);
+                self.push(r);
                 break;
             }
             if let Some(s) = self.statement()? {
-                self.stack.push(s);
+                self.push(s);
             }
         }
-        let stats = self.list_from(base);
-        Ok(self.node("block", line, stats))
+        Ok(self.close(Head::Block, base))
     }
 
-    fn statement(&mut self) -> R<Option<B::T>> {
+    fn statement(&mut self) -> R<Option<Ref>> {
         self.enter()?;
         let line = self.line();
         let s = match self.tok() {
@@ -192,12 +197,12 @@ impl<'a, B: Build> Parser<'a, B> {
             Tok::DColon => Some(self.label_stat(line)?),
             Tok::Break => {
                 self.next()?;
-                Some(self.node("break", line, Vec::new()))
+                Some(self.node(Head::Break, line, &[]))
             }
             Tok::Goto => {
                 self.next()?;
-                let label = self.name_leaf()?;
-                Some(self.node("goto", line, vec![label]))
+                let label = self.name()?;
+                Some(self.node(Head::Goto, line, &[label]))
             }
             _ => Some(self.expr_stat(line)?),
         };
@@ -205,53 +210,52 @@ impl<'a, B: Build> Parser<'a, B> {
         Ok(s)
     }
 
-    fn if_stat(&mut self, line: u32) -> R<B::T> {
-        let base = self.stack.len();
+    fn if_stat(&mut self, line: u32) -> R<Ref> {
+        let base = self.open(line);
         loop {
             self.next()?;
             let cond = self.expr()?;
-            self.stack.push(cond);
+            self.push(cond);
             self.expect(Tok::Then)?;
             let body = self.block()?;
-            self.stack.push(body);
+            self.push(body);
             if self.tok() != Tok::Elseif {
                 break;
             }
         }
         if self.test(Tok::Else)? {
             let body = self.block()?;
-            self.stack.push(body);
+            self.push(body);
         }
         self.check_match(Tok::End, Tok::If, line)?;
-        let arms = self.list_from(base);
-        Ok(self.node("if", line, arms))
+        Ok(self.close(Head::If, base))
     }
 
-    fn while_stat(&mut self, line: u32) -> R<B::T> {
+    fn while_stat(&mut self, line: u32) -> R<Ref> {
         self.next()?;
         let cond = self.expr()?;
         self.expect(Tok::Do)?;
         let body = self.block()?;
         self.check_match(Tok::End, Tok::While, line)?;
-        Ok(self.node("while", line, vec![cond, body]))
+        Ok(self.node(Head::While, line, &[cond, body]))
     }
 
-    fn do_stat(&mut self, line: u32) -> R<B::T> {
+    fn do_stat(&mut self, line: u32) -> R<Ref> {
         self.next()?;
         let body = self.block()?;
         self.check_match(Tok::End, Tok::Do, line)?;
-        Ok(self.node("do", line, vec![body]))
+        Ok(self.node(Head::Do, line, &[body]))
     }
 
-    fn repeat_stat(&mut self, line: u32) -> R<B::T> {
+    fn repeat_stat(&mut self, line: u32) -> R<Ref> {
         self.next()?;
         let body = self.block()?;
         self.check_match(Tok::Until, Tok::Repeat, line)?;
         let cond = self.expr()?;
-        Ok(self.node("repeat", line, vec![body, cond]))
+        Ok(self.node(Head::Repeat, line, &[body, cond]))
     }
 
-    fn for_stat(&mut self, line: u32) -> R<B::T> {
+    fn for_stat(&mut self, line: u32) -> R<Ref> {
         self.next()?;
         let first = self.name()?;
         match self.tok() {
@@ -261,87 +265,78 @@ impl<'a, B: Build> Parser<'a, B> {
         }
     }
 
-    fn for_body(&mut self, line: u32) -> R<B::T> {
+    fn for_body(&mut self, line: u32) -> R<Ref> {
         self.expect(Tok::Do)?;
         let body = self.block()?;
         self.check_match(Tok::End, Tok::For, line)?;
         Ok(body)
     }
 
-    fn for_num(&mut self, line: u32, var: Vec<u8>) -> R<B::T> {
+    fn for_num(&mut self, line: u32, var: Ref) -> R<Ref> {
         self.next()?;
         let start = self.expr()?;
         self.expect(Tok::Comma)?;
         let limit = self.expr()?;
-        let step = if self.test(Tok::Comma)? {
-            self.expr()?
-        } else {
-            self.b.nil()
-        };
+        let step = if self.test(Tok::Comma)? { self.expr()? } else { Ref::NIL };
         let body = self.for_body(line)?;
-        let var = self.b.str(&var);
-        Ok(self.node("fornum", line, vec![var, start, limit, step, body]))
+        Ok(self.node(Head::ForNum, line, &[var, start, limit, step, body]))
     }
 
-    fn for_in(&mut self, line: u32, first: Vec<u8>) -> R<B::T> {
-        let base = self.stack.len();
-        let first = self.b.str(&first);
-        self.stack.push(first);
+    fn for_in(&mut self, line: u32, first: Ref) -> R<Ref> {
+        let base = self.open(line);
+        self.push(first);
         while self.test(Tok::Comma)? {
-            let name = self.name_leaf()?;
-            self.stack.push(name);
+            let name = self.name()?;
+            self.push(name);
         }
-        let names = self.list_from(base);
+        let names = self.close(Head::Names, base);
         self.expect(Tok::In)?;
         let exprs = self.expr_list()?;
         let body = self.for_body(line)?;
-        let names = self.node("names", line, names);
-        Ok(self.node("forin", line, vec![names, exprs, body]))
+        Ok(self.node(Head::ForIn, line, &[names, exprs, body]))
     }
 
     /// `function a.b.c:m (...) ... end`: the target is the name or index chain, a method adds
     /// `self`, and the function's name is the path as written.
-    fn function_stat(&mut self, line: u32) -> R<B::T> {
+    fn function_stat(&mut self, line: u32) -> R<Ref> {
         self.next()?;
-        let mut path = self.name()?;
-        let first = self.b.str(&path);
-        let mut target = self.node("name", line, vec![first]);
+        let first = self.name()?;
+        let mut path = self.b.syms.bytes(first.payload()).to_vec();
+        let mut target = self.node(Head::Name, line, &[first]);
         let mut method = false;
         while matches!(self.tok(), Tok::Dot | Tok::Colon) && !method {
             method = self.tok() == Tok::Colon;
             path.push(if method { b':' } else { b'.' });
             self.next()?;
             let key = self.name()?;
-            path.extend_from_slice(&key);
-            let key = self.b.str(&key);
-            let key = self.node("str", line, vec![key]);
-            target = self.node("index", line, vec![target, key]);
+            path.extend_from_slice(self.b.syms.bytes(key.payload()));
+            let key = self.node(Head::Str, line, &[key]);
+            target = self.node(Head::Index, line, &[target, key]);
         }
-        let func = self.body(method, line, path)?;
-        Ok(self.node("function", line, vec![target, func]))
+        let name = self.b.string(&path);
+        let func = self.body(method, line, name)?;
+        Ok(self.node(Head::Function, line, &[target, func]))
     }
 
-    fn local_stat(&mut self, line: u32) -> R<B::T> {
+    fn local_stat(&mut self, line: u32) -> R<Ref> {
         self.next()?;
         if self.test(Tok::Function)? {
             let name = self.name()?;
-            let func = self.body(false, line, name.clone())?;
-            let name = self.b.str(&name);
-            return Ok(self.node("localfunc", line, vec![name, func]));
+            let func = self.body(false, line, name)?;
+            return Ok(self.node(Head::LocalFunc, line, &[name, func]));
         }
-        let base = self.stack.len();
+        let base = self.open(line);
         let mut closes = 0;
         loop {
-            let name = self.name_leaf()?;
+            let name = self.name()?;
             let entry = match self.attrib()? {
                 None => name,
                 Some(a) => {
-                    closes += usize::from(a == ATTRIB_CLOSE);
-                    let a = self.b.str(&a);
-                    self.node("attrib", line, vec![name, a])
+                    closes += usize::from(self.b.syms.bytes(a.payload()) == ATTRIB_CLOSE);
+                    self.node(Head::Attrib, line, &[name, a])
                 }
             };
-            self.stack.push(entry);
+            self.push(entry);
             if closes > 1 {
                 return Err(self.lx.error(
                     "multiple to-be-closed variables in local list",
@@ -352,74 +347,65 @@ impl<'a, B: Build> Parser<'a, B> {
                 break;
             }
         }
-        let names = self.list_from(base);
-        let exprs = if self.test(Tok::Assign)? {
-            self.expr_list()?
-        } else {
-            self.node("list", line, Vec::new())
-        };
-        let names = self.node("names", line, names);
-        Ok(self.node("local", line, vec![names, exprs]))
+        let names = self.close(Head::Names, base);
+        let exprs = if self.test(Tok::Assign)? { self.expr_list()? } else { self.node(Head::List, line, &[]) };
+        Ok(self.node(Head::Local, line, &[names, exprs]))
     }
 
     /// `<const>` or `<close>` after a local's name.
-    fn attrib(&mut self) -> R<Option<Vec<u8>>> {
+    fn attrib(&mut self) -> R<Option<Ref>> {
         if !self.test(Tok::Lt)? {
             return Ok(None);
         }
         let a = self.name()?;
         self.expect(Tok::Gt)?;
-        if a != ATTRIB_CONST && a != ATTRIB_CLOSE {
-            let msg = format!("unknown attribute '{}'", String::from_utf8_lossy(&a));
+        let text = self.b.syms.bytes(a.payload());
+        if text != ATTRIB_CONST && text != ATTRIB_CLOSE {
+            let msg = format!("unknown attribute '{}'", String::from_utf8_lossy(text));
             return Err(self.lx.error(&msg, Near::Nothing));
         }
         Ok(Some(a))
     }
 
-    fn label_stat(&mut self, line: u32) -> R<B::T> {
+    fn label_stat(&mut self, line: u32) -> R<Ref> {
         self.next()?;
-        let name = self.name_leaf()?;
+        let name = self.name()?;
         self.expect(Tok::DColon)?;
-        Ok(self.node("label", line, vec![name]))
+        Ok(self.node(Head::Label, line, &[name]))
     }
 
-    fn return_stat(&mut self) -> R<B::T> {
+    fn return_stat(&mut self) -> R<Ref> {
         let line = self.line();
         self.next()?;
-        let exprs = if self.block_follows() || self.tok() == Tok::Semi {
-            self.node("list", line, Vec::new())
-        } else {
-            self.expr_list()?
-        };
+        let exprs = if self.block_follows() || self.tok() == Tok::Semi { self.node(Head::List, line, &[]) } else { self.expr_list()? };
         self.test(Tok::Semi)?;
-        Ok(self.node("return", line, vec![exprs]))
+        Ok(self.node(Head::Return, line, &[exprs]))
     }
 
     /// A call statement, or an assignment `targets = exprs`.
-    fn expr_stat(&mut self, line: u32) -> R<B::T> {
+    fn expr_stat(&mut self, line: u32) -> R<Ref> {
         let first = self.suffixed()?;
         if !matches!(self.tok(), Tok::Assign | Tok::Comma) {
-            if self.b.is_node(&first, &["call", "method"]) {
-                return Ok(self.node("callstat", line, vec![first]));
+            if !self.headed(first, &[Head::Call, Head::Method]) {
+                return self.error("syntax error");
             }
-            return self.error("syntax error");
+            return Ok(self.node(Head::CallStat, line, &[first]));
         }
-        let base = self.stack.len();
         let first = self.target(first)?;
-        self.stack.push(first);
+        let base = self.open(line);
+        self.push(first);
         while self.test(Tok::Comma)? {
             let t = self.suffixed()?;
             let t = self.target(t)?;
-            self.stack.push(t);
+            self.push(t);
         }
-        let targets = self.list_from(base);
+        let targets = self.close(Head::List, base);
         self.expect(Tok::Assign)?;
         let exprs = self.expr_list()?;
-        let targets = self.node("list", line, targets);
-        Ok(self.node("assign", line, vec![targets, exprs]))
+        Ok(self.node(Head::Assign, line, &[targets, exprs]))
     }
 
-    fn target(&self, t: B::T) -> R<B::T> {
-        if self.b.is_node(&t, &["name", "index"]) { Ok(t) } else { self.error("syntax error") }
+    fn target(&self, t: Ref) -> R<Ref> {
+        if self.headed(t, &[Head::Name, Head::Index]) { Ok(t) } else { self.error("syntax error") }
     }
 }

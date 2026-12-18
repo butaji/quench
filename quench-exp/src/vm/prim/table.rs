@@ -5,7 +5,7 @@ use crate::heap::shape::NO_SLOT;
 use crate::heap::str::Str;
 use crate::heap::table::Table;
 use crate::proto::slot;
-use crate::value::{TAG_STR, TAG_TABLE, Value};
+use crate::value::{TAG_BLOCK, TAG_STR, TAG_TABLE, Value};
 use crate::vm::site::{DICT_ENTRY, Site};
 use crate::vm::{Name, Vm};
 
@@ -205,6 +205,9 @@ impl Vm {
         if v.is(TAG_STR) {
             // SAFETY: a string value references a live string.
             return Ok(Value::int(i64::from(unsafe { (*v.as_ptr::<Str>()).len })));
+        }
+        if v.is(TAG_BLOCK) {
+            return Ok(Value::int(self.block_len(v) as i64));
         }
         let h = self.metamethod(v, Name::Len);
         if !h.is_nil() {
