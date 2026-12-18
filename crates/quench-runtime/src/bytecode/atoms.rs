@@ -35,14 +35,21 @@ enum AtomNames {
 
 impl Default for AtomNames {
     fn default() -> Self {
-        Self::Packed {
-            text: Rc::from(""),
-            ends: Rc::from([]),
-        }
+        Self::Static
     }
 }
 
 impl AtomTable {
+    /// An explicitly empty table, for decoders that install a caller-owned atom namespace later.
+    pub(crate) fn empty() -> Self {
+        Self {
+            names: AtomNames::Packed {
+                text: Rc::from(""),
+                ends: Rc::from([]),
+            },
+        }
+    }
+
     /// The static atom names: the prefix every atom table and sequence begins with.
     pub(crate) fn static_names() -> Self {
         Self {

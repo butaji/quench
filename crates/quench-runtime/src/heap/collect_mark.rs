@@ -58,6 +58,7 @@ impl Heap {
         }
         // The sweep may free a record whose id a later string takes.
         self.host_texts.clear();
+        self.release_pieces_flat();
         self.charge_materialized_text();
         // The sweep may free an array whose record a later array reuses.
         retire_array_storage_proofs();

@@ -1,23 +1,29 @@
-//! Strings of parts (`JsString::from_parts`) and ropes: traced while they hold records of their
-//! own, and written out or flattened to flat text on first read. The parts of a string of parts
-//! are kept in a `Slab<Parts>`, keyed by its slot in `StringRecordHead::parts_slot()`, so the
-//! record itself stays 24 bytes. The texts they make are copied into the string arenas
-//! (`string_arena`), and the record takes them in place.
+//! Strings of parts (`JsString::from_parts`), strings of pieces (`string_pieces`) and ropes: traced
+//! while they hold records of their own, and written out or flattened to flat text on first read,
+//! except a pieces string, which a read leaves as it is. The parts and pieces of a string are kept
+//! in the table `Heap::string_parts` as a `Held`, keyed by the slot in
+//! `StringRecordHead::held_slot()`, so the record itself stays 24 bytes. The texts they make are
+//! copied into the string arenas (`string_arena`), and the record takes them in place.
 use super::slab::Slab;
+use super::string_pieces::Pieces;
 use super::string_record::StringRecord;
 use super::*;
 use crate::vm::wtf16::{Part, Parts, Units};
 
-/// The record ids a record holds: its parts' text ids, or a rope's halves.
+/// What a string of parts or of pieces holds out of its record, in the table `Heap::string_parts`.
+pub(crate) enum Held {
+    Parts(Parts),
+    Pieces(Pieces),
+}
+
+/// The record ids a record holds: its parts' text ids, its pieces' records, or a rope's halves.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub(super) fn for_each_held(
-    parts: &Slab<Parts>,
-    record: &StringRecord,
-    each: impl FnMut(u32),
-) {
-    if let Some(slot) = record.parts_slot() {
-        if let Some(held) = parts.get(slot) {
-            held.for_each_text(each);
+pub(super) fn for_each_held(table: &Slab<Held>, record: &StringRecord, each: impl FnMut(u32)) {
+    if let Some(slot) = record.held_slot() {
+        match table.get(slot) {
+            Some(Held::Parts(parts)) => parts.for_each_text(each),
+            Some(Held::Pieces(pieces)) => pieces.records().for_each(each),
+            None => {}
         }
     } else if let Some(owner) = record.view_owner() {
         let mut each = each;
@@ -31,7 +37,8 @@ pub(super) fn for_each_held(
 
 impl Heap {
     /// The flat units of the string `record_id` names, written out or flattened first if it
-    /// holds parts or a rope. A small string answers its own text (`small_string_text`).
+    /// holds parts or a rope; a pieces string answers a copy its record does not keep
+    /// (`pieces_units`). A small string answers its own text (`small_string_text`).
     ///
     /// # Safety
     /// `record_id` names a live string, retained by a reachable Value.
@@ -43,6 +50,10 @@ impl Heap {
         }
         // SAFETY: the caller's contract.
         let record = *unsafe { self.string_records.get_live(record_id) };
+        if record.is_pieces() {
+            // SAFETY: as above.
+            return unsafe { self.pieces_units(record_id) };
+        }
         if record.is_parts() {
             // SAFETY: as above.
             unsafe { self.write_out_string(record_id) };
@@ -55,8 +66,8 @@ impl Heap {
         self.string_arenas.text(text)
     }
 
-    /// The units of record `record_id` where they are already flat; `None` for a rope or parts
-    /// record, which a reader that only measures (`Heap::memory_composition`) must not write out.
+    /// The units of record `record_id` where they are already flat; `None` for a rope, parts or
+    /// pieces record, which a reader that only measures (`Heap::memory_composition`) must not write out.
     ///
     /// # Safety
     /// As `record_units`.
@@ -67,7 +78,8 @@ impl Heap {
         }
         // SAFETY: the caller's contract.
         let record = unsafe { self.string_records.get_live(record_id) };
-        (!record.is_parts() && !record.is_rope()).then(|| self.string_arenas.text(record.text()))
+        (!record.is_parts() && !record.is_rope_or_pieces())
+            .then(|| self.string_arenas.text(record.text()))
     }
 
     /// `alloc_string` of the string of `parts` (`Vm::parts_string`): its record, which holds
@@ -78,7 +90,7 @@ impl Heap {
         let slot = self
             .string_parts
             .get_mut()
-            .insert(parts)
+            .insert(Held::Parts(parts))
             .expect("string parts slab exhausted");
         match self.string_records.try_insert(StringRecord::parts(slot)) {
             Ok(record_id) => Value::direct_string(record_id),
@@ -121,25 +133,28 @@ impl Heap {
         )
     }
 
-    /// Writes the text of the parts record `record_id` into the string arenas, and forgets its
-    /// parts.
+    /// Writes the text of the parts or pieces record `record_id` into the string arenas, and
+    /// forgets what it held out of the record.
     ///
     /// # Safety
     /// As `record_units`.
     #[cold]
     #[inline(never)]
     pub(super) unsafe fn write_out_string(&self, record_id: u32) {
-        // SAFETY: the caller holds a live string-of-parts record.
+        // SAFETY: the caller holds a live record that holds parts or pieces.
         let slot = unsafe { self.string_records.get_live(record_id) }
-            .parts_slot()
-            .expect("the caller found parts");
+            .held_slot()
+            .expect("the caller found parts or pieces");
         // The table borrow ends with this statement: `parts_text` may write out other strings.
-        let parts = *self
-            .string_parts
-            .borrow()
-            .get(slot)
-            .expect("the caller found parts");
-        let text = self.parts_text(&parts);
+        let parts = match self.string_parts.borrow().get(slot) {
+            Some(Held::Parts(parts)) => Some(*parts),
+            _ => None,
+        };
+        let text = match parts {
+            Some(parts) => self.parts_text(&parts),
+            // SAFETY: as above.
+            None => unsafe { self.pieces_string(record_id) },
+        };
         let stored = self.string_arenas.store(text.units());
         let ascii = matches!(text.units(), Units::Ascii(_));
         self.string_parts.borrow_mut().remove(slot);
@@ -194,17 +209,18 @@ impl Heap {
         unsafe { base.add(record_id as usize).write(record) };
     }
 
-    /// Writes out every string of parts, for a snapshot, which holds text and ropes only.
+    /// Writes out every string of parts and pieces, for a snapshot, which holds text and ropes only.
     pub(crate) fn write_out_all_strings(&self) {
-        let mut parts = Vec::new();
+        self.release_pieces_flat();
+        let mut held = Vec::new();
         self.string_records.for_each_live(|record_id, record| {
-            if record.is_parts() {
-                parts.push(record_id);
+            if record.held_slot().is_some() {
+                held.push(record_id);
             }
         });
-        for record_id in parts {
+        for record_id in held {
             // SAFETY: the id was live a moment ago and nothing was freed since.
-            unsafe { self.record_units(record_id) };
+            unsafe { self.write_out_string(record_id) };
         }
         let mut small = Vec::new();
         self.small_strings
@@ -271,6 +287,10 @@ impl Heap {
         if record.is_parts() {
             // SAFETY: `record_id` names a live parts record.
             return unsafe { self.record_units(record_id) }.get(index);
+        }
+        if record.is_pieces() {
+            // SAFETY: `record_id` names a live pieces record.
+            return unsafe { self.pieces_unit_at(record_id, index) };
         }
         self.string_arenas.text(record.text()).get(index)
     }

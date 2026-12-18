@@ -26,6 +26,7 @@ impl Vm {
     /// `i`, at `pc`, the stub body of frame `f`'s callee (`CallFirstChunk`): points the
     /// callee at its chunk's function, compiling the chunk if the callee still runs the stub,
     /// then calls or constructs it as the stub was, with the arguments array of register B.
+    #[cfg_attr(not(stencil_build), inline(never))]
     pub(super) fn call_first_chunk(
         &mut self,
         p: &ResidualProgram,

@@ -151,6 +151,10 @@ impl Heap {
         // SAFETY: the caller's contract.
         let record = *unsafe { self.string_records.get_live(record_id) };
         let text = record.text();
+        if record.is_pieces() {
+            // SAFETY: as above.
+            return unsafe { self.pieces_string(record_id) };
+        }
         if record.is_flat()
             && record.ascii()
             && (text.len as usize) >= super::super::string_arena::ROPE_SHARED_LEAF_MIN_BYTES

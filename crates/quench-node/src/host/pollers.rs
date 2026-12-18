@@ -53,8 +53,17 @@ pub fn transport(
     program: &ResidualProgram,
 ) -> Result<bool, String> {
     let state = shared(runtime);
-    let udp = crate::modules::udp_binding::poll(runtime, &state)?;
-    let tcp = crate::modules::net_shared_vm::transport_poll::poll(runtime, program, &state)?;
+    // A kind with no live handle is not polled: its poll would change nothing.
+    let udp = if state.borrow().modules.udp.has_live_handles() {
+        crate::modules::udp_binding::poll(runtime, &state)?
+    } else {
+        false
+    };
+    let tcp = if crate::modules::net_shared_vm::transport_poll::is_quiescent(runtime, &state) {
+        false
+    } else {
+        crate::modules::net_shared_vm::transport_poll::poll(runtime, program, &state)?
+    };
     Ok(tcp || udp)
 }
 

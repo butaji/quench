@@ -268,13 +268,13 @@ fn string_identity_and_mixed_types_leave_parts_deferred() {
     assert_eq!(heap.strings_equal(Value::integer(0), Value::integer(0)), None);
     let id = value.direct_string_index().unwrap();
     // SAFETY: `value` was just allocated as a live string of parts above.
-    let slot = unsafe { heap.string_records.get_live(id) }.parts_slot();
-    assert!(slot.and_then(|s| heap.string_parts.borrow().get(s).copied()).is_some());
+    let slot = unsafe { heap.string_records.get_live(id) }.held_slot();
+    assert!(slot.and_then(|s| heap.string_parts.borrow().get(s).map(|_| ())).is_some());
     let flat = heap.alloc_string(JsString::from_text("part42"));
     assert_eq!(heap.strings_equal(value, flat), Some(true));
     // SAFETY: `value` remains live and was flattened in place.
-    assert!(unsafe { heap.string_records.get_live(id) }.parts_slot().is_none());
-    assert!(slot.and_then(|s| heap.string_parts.borrow().get(s).copied()).is_none());
+    assert!(unsafe { heap.string_records.get_live(id) }.held_slot().is_none());
+    assert!(slot.and_then(|s| heap.string_parts.borrow().get(s).map(|_| ())).is_none());
 }
 
 #[test]

@@ -52,11 +52,27 @@ pub(super) unsafe fn activation_field_read(
         return None;
     };
     let r = unsafe { (*cx).registers };
-    let object = unsafe { field_read_receiver(cx, r, base) }?;
     let ip = unsafe { (*cx).base.add(call_pc as usize) };
-    let Some(value) = in_place_in_lane(cx, ip, |vm, code| {
-        vm.get_field_cached(code, object, atom, cache_site)
-    }) else {
+    let read = match unsafe { field_read_receiver(cx, r, base) } {
+        Some(object) => in_place_in_lane(cx, ip, |vm, code| {
+            vm.get_field_cached(code, object, atom, cache_site)
+        }),
+        // A primitive's read (a string's `length` or method, a number's method) is the VM's own named
+        // read of it (`Vm::named_field_value`, which a frame's read makes too): its prototype's getter
+        // re-enters as any guest call made in place does. `undefined` and `null` raise in the frame step.
+        None => {
+            let value = if base == quench_runtime::bytecode::FieldBase::THIS {
+                return None;
+            } else {
+                r.get(base.register_index()?)
+            };
+            if value.is_undefined() || value.is_null() {
+                return None;
+            }
+            in_place_in_lane(cx, ip, |vm, code| vm.named_field_value(code, value, atom, cache_site))
+        }
+    };
+    let Some(value) = read else {
         return Some(raised_step_status(cx, r, ip));
     };
     unsafe { (*cx).registers }.set(destination, value);

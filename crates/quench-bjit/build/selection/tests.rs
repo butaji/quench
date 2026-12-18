@@ -38,6 +38,77 @@ fn staged_helpers_follow_their_consuming_rows() {
 }
 
 #[test]
+fn fixed_gates_and_fixed_wasm_behavior() {
+    assert_eq!(Gate::parse(syn::parse_quote!(fixed_rows)), Some(Gate::fixed()));
+    assert_eq!(Gate::parse(syn::parse_quote!(all(fixed_rows))), Some(Gate::fixed()));
+    assert_eq!(
+        Gate::parse(syn::parse_quote!(any(fixed_rows, stencil_family = "wasm"))),
+        Some(Gate::fixed()),
+    );
+}
+
+#[test]
+fn fixed_and_call_gates_compose() {
+    assert_eq!(
+        Gate::parse(syn::parse_quote!(stencil_family = "call")),
+        Some(Gate::call()),
+    );
+    let fixed_or_call = Gate::parse(syn::parse_quote!(any(fixed_rows, stencil_family = "call")))
+        .unwrap();
+    assert!(fixed_or_call.enabled(Family::Fixed));
+    assert!(fixed_or_call.enabled(Family::Call));
+}
+
+#[test]
+fn gates_union_call_heap_and_fixed_heap_alternatives() {
+    use super::super::library::{ADD, FIELD_ROW};
+    let call_or_heap = Gate::parse(syn::parse_quote!(any(
+        stencil_family = "call",
+        stencil_family = "heap"
+    )))
+    .unwrap();
+    assert!(call_or_heap.enabled(Family::Call));
+    assert!(!call_or_heap.enabled(Family::Fixed));
+    let heap = Family::heap(FIELD_ROW);
+    assert!(call_or_heap.enabled(heap));
+    assert!(call_or_heap.enabled(heap.join(Family::number(ADD))));
+    assert_eq!(
+        call_or_heap,
+        Gate::parse(syn::parse_quote!(any(
+            stencil_family = "heap",
+            stencil_family = "call"
+        )))
+        .unwrap(),
+    );
+    let fixed_or_heap =
+        Gate::parse(syn::parse_quote!(any(fixed_rows, stencil_family = "heap"))).unwrap();
+    assert!(fixed_or_heap.enabled(Family::Fixed));
+    assert!(fixed_or_heap.enabled(heap));
+    assert!(fixed_or_heap.enabled(heap.join(Family::number(ADD))));
+    assert!(!fixed_or_heap.enabled(Family::Call));
+}
+
+#[test]
+fn element_gates_are_dynamic_and_unknown_alternatives_stay_unclassified() {
+    use super::super::library::TYPED_INDEX_ROW;
+    let element_or_call = Gate::parse(syn::parse_quote!(any(
+        stencil_family = "element",
+        stencil_family = "call"
+    )))
+    .unwrap();
+    assert!(element_or_call.enabled(Family::heap(TYPED_INDEX_ROW)));
+    assert!(element_or_call.enabled(Family::Call));
+    assert!(!element_or_call.enabled(Family::Fixed));
+    assert_eq!(
+        Gate::parse(syn::parse_quote!(any(
+            stencil_family = "call",
+            stencil_family = "future"
+        ))),
+        None,
+    );
+}
+
+#[test]
 fn number_proofs_follow_the_consuming_rows() {
     use super::super::library::{ADD, AND, FIELD_ROW, LT, MOVE, REM, STAGED_FIRST};
     let selection = Selection::new(&mut Sources::new());
@@ -127,4 +198,39 @@ fn module_projection_preserves_external_declarations_and_their_attributes() {
         use nested::{one, two};
     };
     assert_eq!(module_items(source).to_string(), declarations.to_string());
+}
+
+#[test]
+fn name_implementation_follows_heap_and_staged_rows() {
+    use super::super::library::{ADD, FIELD_ROW, STAGED_FIRST};
+    let selection = Selection::new(&mut Sources::new());
+    let staged = manifest_dir().join(SOURCE).with_file_name(STAGED);
+    let types = staged.join("names/types.rs");
+    let names = staged.join("names.rs");
+    let environment = staged.join("environment.rs");
+    let captures = staged.join("captures.rs");
+    let globals = staged.join("names/globals.rs");
+    let locals = staged.join("names/locals.rs");
+    let routes = staged.join("names/routes.rs");
+    let inputs = BTreeSet::from([
+        types.clone(),
+        names.clone(),
+        environment.clone(),
+        captures.clone(),
+        globals.clone(),
+        locals.clone(),
+        routes.clone(),
+    ]);
+    let (common, tail) = selection.split(inputs);
+    assert_eq!(common, BTreeSet::from([types]));
+    let implementation =
+        BTreeSet::from([&names, &environment, &captures, &globals, &locals, &routes]);
+    assert!(tail.selected(Family::number(ADD)).is_empty());
+    for family in [Family::heap(FIELD_ROW), Family::heap(STAGED_FIRST)] {
+        assert_eq!(tail.selected(family), implementation);
+    }
+    assert_eq!(
+        tail.selected(Family::number(ADD).join(Family::heap(FIELD_ROW))),
+        implementation,
+    );
 }

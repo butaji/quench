@@ -73,6 +73,7 @@ impl Heap {
         // The shared unit strings name cells of the discarded heap.
         self.ascii_unit_strings.release(());
         self.host_texts.clear();
+        self.release_pieces_flat();
         self.function_realms.clear();
         self.collection_state = CollectionState::Idle;
     }
