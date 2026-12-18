@@ -168,6 +168,14 @@ impl Regex {
                 .find(units, start, sticky, captures)
                 .map(|found| self.offset_match(found, captures));
         }
+        if let (false, Some(bytes)) = (self.unicode, subject.latin1_bytes()) {
+            // Latin-1 units are their values, so the bytes are the units and positions are offsets.
+            let begin = self.latin1_begin(bytes, start, sticky)?;
+            return complete
+                .backtracking
+                .find(&Latin1(bytes), begin, sticky, captures)
+                .map(|found| self.offset_match(found, captures));
+        }
         let units = subject.decoded(self.unicode);
         self.find_units(units, first_unit_at(units, start), sticky)
     }

@@ -95,20 +95,23 @@ impl<T: Relocatable> SideArena<T> {
     /// Coalesces freed runs, lowers `top` down to at most `floor_elems`, returns whole dead
     /// pages past the warm headroom to the OS via `MADV_DONTNEED`, and repopulates free lists.
     pub(in crate::heap) fn return_free_pages(&mut self, floor_elems: u32) {
+        self.trim_released_pages(floor_elems, false);
+    }
+
+    /// Minor-GC trim: skips coalescing/sorting while released bytes fit the arena's warm headroom.
+    pub(in crate::heap) fn return_minor_free_pages(&mut self, floor_elems: u32) {
+        self.trim_released_pages(floor_elems, true);
+    }
+
+    fn trim_released_pages(&mut self, floor_elems: u32, minor: bool) {
         let top = self.top.get();
         let old_hw = *self.high_water.get_mut();
         let elem_bytes = size_of::<T>();
         let page = crate::heap::budget::page_bytes();
-        let hw_excess = old_hw > top
-            && elem_bytes > 0
-            && (old_hw as usize).saturating_mul(elem_bytes).next_multiple_of(page)
-                > tail_decommit_start(top, elem_bytes, page);
+        let force_tail = !minor && has_hw_excess(old_hw, top, elem_bytes, page);
         let released_bytes =
             (*self.released_since_trim.get_mut() as usize).saturating_mul(elem_bytes);
-        let min_release = ((top as usize).saturating_mul(elem_bytes) / WARM_SHARE_DIVISOR)
-            .min(INTERIOR_DECOMMIT_MIN_BYTES)
-            .max(page);
-        if released_bytes < min_release && !hw_excess {
+        if !force_tail && released_bytes < trim_min_release(top, elem_bytes, page, minor) {
             return;
         }
         let mut intervals = self.take_coalesced_intervals();
@@ -175,7 +178,9 @@ impl<T: Relocatable> SideArena<T> {
         for &interval in intervals {
             let span = interval.end - interval.start;
             let bytes = (span as usize).saturating_mul(elem_bytes);
-            if !interval.decommitted && bytes < INTERIOR_DECOMMIT_MIN_BYTES {
+            if !interval.decommitted
+                && (interval.orig_bucket.is_some() || bytes < INTERIOR_DECOMMIT_MIN_BYTES)
+            {
                 if let Some(bucket) = interval.orig_bucket {
                     free[bucket].push(interval.start);
                 } else {
@@ -197,6 +202,22 @@ impl<T: Relocatable> SideArena<T> {
                 bucket.shrink_to_fit();
             }
         }
+    }
+}
+
+fn has_hw_excess(old_hw: u32, top: u32, elem_bytes: usize, page: usize) -> bool {
+    old_hw > top
+        && elem_bytes > 0
+        && (old_hw as usize).saturating_mul(elem_bytes).next_multiple_of(page)
+            > tail_decommit_start(top, elem_bytes, page)
+}
+
+fn trim_min_release(top: u32, elem_bytes: usize, page: usize, minor: bool) -> usize {
+    let warm_share = (top as usize).saturating_mul(elem_bytes) / WARM_SHARE_DIVISOR;
+    if minor {
+        warm_share.max(crate::value_vec::FREE_PAGES_MIN_BYTES)
+    } else {
+        warm_share.min(INTERIOR_DECOMMIT_MIN_BYTES).max(page)
     }
 }
 
@@ -238,6 +259,10 @@ impl<T: Relocatable> ArenaImage for SideArena<T> {
 
     fn return_free_pages(&mut self, floor: u32) {
         SideArena::return_free_pages(self, floor);
+    }
+
+    fn return_minor_free_pages(&mut self, floor: u32) {
+        SideArena::return_minor_free_pages(self, floor);
     }
 }
 

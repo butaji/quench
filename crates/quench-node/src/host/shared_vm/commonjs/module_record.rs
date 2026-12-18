@@ -4,13 +4,22 @@ use super::*;
 use crate::host::shared_vm::operation;
 use crate::modules::node_errors_shared_vm::codes::Code;
 
-/// Captured once by bootstrap's first module, before preloads or guest code.
-/// The weak keys preserve Node's private first-parent relation independently of
-/// the mutable public module.parent projection.
+/// The Node-private parent API, captured once on first use. It is built in the startup
+/// intrinsics, so a script that replaced a primordial before its first `require` does not
+/// reach the builtins the loader calls. The weak keys preserve Node's private first-parent
+/// relation independently of the mutable public module.parent projection.
 pub(super) fn module_parent_api(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     if let Some(api) = node_state(context).borrow().apis.module_parent_api {
         return Ok(api);
     }
+    let api = context.with_startup_intrinsics(build_module_parent_api)?;
+    let api = context.retain(api)?;
+    node_state(context).borrow_mut().apis.module_parent_api = Some(api);
+    Ok(api)
+}
+
+/// Builds the parent API's object: the first-parent map and the primordials the loader calls.
+fn build_module_parent_api(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     let global = context.global_root()?;
     let constructor = get(context, global, "WeakMap")?;
     let map = context.construct_rooted(constructor, constructor, &[])?;
@@ -36,8 +45,6 @@ pub(super) fn module_parent_api(context: &mut Context<'_>) -> Result<RootId, Roo
         let method = get(context, prototype, name)?;
         set(context, api, key, method)?;
     }
-    let api = context.retain(api)?;
-    node_state(context).borrow_mut().apis.module_parent_api = Some(api);
     Ok(api)
 }
 
@@ -150,12 +157,11 @@ pub(super) fn module_record(
     set(context, module, "exports", exports)?;
     install_hot_handle(context, module, filename)?;
     let directory = set_module_identity(context, module, filename, parent, is_main)?;
-    let parent = parent.unwrap_or_else(|| context.null());
-    let api = module_parent_api(context)?;
-    set_module_prototype(context, module, parent)?;
-    let map = get(context, api, "map")?;
-    let setter = get(context, api, "set")?;
-    context.call_rooted(setter, map, &[module, parent])?;
+    let parent_value = parent.unwrap_or_else(|| context.null());
+    set_module_prototype(context, module, parent_value)?;
+    if let Some(parent) = parent {
+        record_first_parent(context, module, parent)?;
+    }
     set_load_state(context, module, LoadState::Loading)?; // AUDIT(TOD-2543 #71e) open work order (do it, then delete this comment; never delete it unfixed): insert the record as CJS enum Absent/Loading/Loaded/Failed with one load transition; derive module.loaded from it.
     let children = context.array_rooted(&[])?;
     set(context, module, "children", children)?;
@@ -164,8 +170,23 @@ pub(super) fn module_record(
         .collect::<Vec<_>>();
     let paths = context.array_rooted(&paths)?;
     set(context, module, "paths", paths)?;
-    install_main_and_require(context, module, parent, is_main)?;
+    install_main_and_require(context, module, parent_value, is_main)?;
     Ok(module)
+}
+
+/// Records a child's first parent in the parent API's map. A root record has no first parent,
+/// so it is not entered: the map's absent key reads as the root's `undefined`, which every
+/// reader tests for truthiness only.
+fn record_first_parent(
+    context: &mut Context<'_>,
+    module: RootId,
+    parent: RootId,
+) -> Result<(), RootedError> {
+    let api = module_parent_api(context)?;
+    let map = get(context, api, "map")?;
+    let setter = get(context, api, "set")?;
+    context.call_rooted(setter, map, &[module, parent])?;
+    Ok(())
 }
 
 /// `require.resolve` and `require.resolve.paths` for `module` (`makeRequireFunction`).

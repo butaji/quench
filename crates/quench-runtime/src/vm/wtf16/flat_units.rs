@@ -141,7 +141,7 @@ impl FlatUnits {
     }
 
     /// The shared wide storage these units view and the units they cover.
-    pub(super) fn shared_wide(&self) -> Option<(&Rc<[u16]>, Range<usize>)> {
+    pub(crate) fn shared_wide(&self) -> Option<(&Rc<[u16]>, Range<usize>)> {
         match self {
             Self::Wide(units) => Some((units, 0..units.len())),
             Self::WideSlice(slice) => Some((&slice.units, slice.range.clone())),

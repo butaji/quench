@@ -89,15 +89,12 @@ pub(crate) fn execution_resource(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let (api, scoped) = {
+    let scoped = {
         let state = node_state(context);
         let state = state.borrow();
         let hooks = &state.async_hooks;
         let id = hooks.identity.current_async_id();
-        (
-            hooks.registry.api,
-            hooks.scoped_resource.filter(|(owner, _)| *owner == id),
-        )
+        hooks.scoped_resource.filter(|(owner, _)| *owner == id)
     };
     if let Some((_, resource)) = scoped {
         return Ok(resource);
@@ -114,7 +111,7 @@ pub(crate) fn execution_resource(
     if let Some(resource) = promise.and_then(|weak| context.resolve_host_weak_root(weak)) {
         return Ok(resource);
     }
-    let api = api.ok_or_else(|| RootedError::host("async resource API missing"))?;
+    let api = crate::modules::async_hook_registry_shared_vm::initialize(context)?;
     crate::modules::js::get(context, api, "defaultResource")
 }
 

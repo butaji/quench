@@ -4,7 +4,8 @@ use super::*;
 use crate::host::shared_vm::operation;
 
 /// Routes the global `queueMicrotask` to the host scheduler's raw queue, which Node's task queues
-/// wrap, and binds the global to the raw one.
+/// wrap, and binds the global to the raw one. The binding is lazy: the task queues load on the
+/// first read of the global, so a run that never reads it loads no builtin for it.
 pub(super) fn route_queue_microtask(
     context: &mut Context<'_>,
     global: RootId,
@@ -22,6 +23,20 @@ pub(super) fn route_queue_microtask(
         false,
         true,
     )?;
+    let initializer = context.host_function(operation!("taskQueueMicrotaskInitialize"))?;
+    context.define_lazy_data_properties_rooted(global, &["queueMicrotask"], true, initializer)?;
+    context.release_root(initializer);
+    Ok(())
+}
+
+/// The lazy initializer of the global `queueMicrotask`: binds it to Node's task-queue wrapper,
+/// built with the startup intrinsics in place.
+pub(crate) fn initialize_task_queue_microtask(
+    context: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
+    let global = context.global_root()?;
     let require = get(context, global, BOOTSTRAP_REQUIRE)?;
     // Required by name, so its builder is marked here (`link_with_reached_operations`).
     let _ = operation!("builtin:internal/process/task_queues");
@@ -29,9 +44,11 @@ pub(super) fn route_queue_microtask(
     let undefined = context.undefined();
     let task_queues = context.call_rooted(require, undefined, &[task_queues_name])?;
     let queue_microtask = get(context, task_queues, "queueMicrotask")?;
-    set(context, global, "queueMicrotask", queue_microtask)?;
-    Ok(())
+    let key = context.string_rooted("queueMicrotask");
+    context.define_data_property_rooted(global, key, queue_microtask, true, true, true)?;
+    Ok(undefined)
 }
+
 /// `queueMicrotask(callback)`: with no context to carry the callback is the microtask itself, else it
 /// runs in a `Microtask` AsyncResource's scope, destroyed after it; async_hooks loads on the first
 /// such callback. A non-function throws `ERR_INVALID_ARG_TYPE`, as Node's `validateFunction` does.

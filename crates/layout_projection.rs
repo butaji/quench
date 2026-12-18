@@ -69,10 +69,11 @@ fn project(map: &str, order: &str, elf_bytes: &[u8]) -> Result<String, String> {
     inputs.sort_by_key(|input| input.start);
     let elf = Elf::parse(elf_bytes)?;
     let symbols = elf.symbols()?;
-    let code = code_ranks(&inputs, &symbols, &hot_ranks(order));
+    let hot = hot_ranks(order);
+    let code = code_ranks(&inputs, &symbols, &hot);
     let edges = references(&inputs, &elf.relocations()?, &symbols, &elf.sections);
     let ranks = constant_ranks(&inputs, &code, &edges);
-    Ok(script(&inputs, &ranks, &unique_names(&inputs)))
+    Ok(script(&inputs, &ranks, &unique_names(&inputs), PhaseBounds::from_hot(&hot)))
 }
 
 /// The input sections of an LLD map. Linker-generated pools have no selector, and a TLS
@@ -130,9 +131,75 @@ const HEADER: &str = "OVERWRITE_SECTIONS {
 .plt : { *(.plt) }
 ";
 
-/// The script: each constant region lists its ranked unique input sections in rank order, then
-/// the catch-all that places everything else as before.
-fn script(inputs: &[Input], ranks: &[Option<Rank>], unique: &HashSet<&str>) -> String {
+/// Phase-end markers delimiting Start, Run, Compile, Boot, and Realm in the code order.
+const START_END: &str = "quench_pages_registered";
+const RUN_END: &str = "quench_run_text_end";
+const COMPILE_END: &str = "quench_compile_text_end";
+const BOOT_END: &str = "quench_boot_text_end";
+
+/// One Linux fault-around window (64 KiB): sections at or above this size trail smaller ranked
+/// data so multi-megabyte blobs (such as 7.25 MiB `quench-stencils`) never split small constants.
+const FAULT_AROUND_BYTES: u64 = 64 * 1024;
+/// Distinct rank count below which small sections emit one clause per rank across objects.
+const EXACT_RANK_LIMIT: usize = 24;
+/// Maximum large (`>= FAULT_AROUND_BYTES`) sections emitted in individual trailing clauses.
+const MAX_INDIVIDUAL_LARGE: usize = 8;
+/// Deduplicated float/SIMD constant pools placed between small ranked `.rodata` and large blobs.
+const MERGED_CONSTANTS: &str = "*(.rodata.cst4 .rodata.cst8 .rodata.cst16 .rodata.cst32)";
+/// Front-loaded byte budgets for `Band::Run` clauses (8 KiB -> 16 KiB -> 64 KiB -> 128 KiB).
+const RUN_BUCKET_BUDGETS: [u64; 23] = [
+    8 * 1024, 8 * 1024, 8 * 1024, 8 * 1024, 8 * 1024, 8 * 1024, 8 * 1024, 8 * 1024,
+    16 * 1024, 16 * 1024, 16 * 1024, 16 * 1024, 16 * 1024, 16 * 1024, 16 * 1024, 16 * 1024,
+    64 * 1024, 64 * 1024, 64 * 1024, 64 * 1024,
+    128 * 1024, 128 * 1024, 128 * 1024,
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Band { Start, Run, Compile, Boot, Realm }
+
+#[derive(Clone, Copy)]
+struct PhaseBounds {
+    start: Option<u64>,
+    run: u64,
+    compile: u64,
+    boot: u64,
+}
+
+impl PhaseBounds {
+    fn from_hot(hot: &HashMap<&str, u64>) -> Self {
+        let run = hot.get(RUN_END).copied().unwrap_or(u64::MAX);
+        Self {
+            start: hot.get(START_END).copied().filter(|&end| end < run),
+            run,
+            compile: hot.get(COMPILE_END).copied().unwrap_or(u64::MAX),
+            boot: hot.get(BOOT_END).copied().unwrap_or(u64::MAX),
+        }
+    }
+
+    fn band(self, hot: u64) -> Band {
+        if self.start.is_some_and(|end| hot <= end) {
+            Band::Start
+        } else if hot < self.run {
+            Band::Run
+        } else if hot < self.compile {
+            Band::Compile
+        } else if hot < self.boot {
+            Band::Boot
+        } else {
+            Band::Realm
+        }
+    }
+}
+
+/// The script: each constant region lists separate `*( ... )` clauses per rank/phase bucket (so
+/// LLD respects rank order across object files), placing large blobs after small data and merged
+/// `.rodata.cst*` pools, then the catch-all.
+fn script(
+    inputs: &[Input],
+    ranks: &[Option<Rank>],
+    unique: &HashSet<&str>,
+    bounds: PhaseBounds,
+) -> String {
     let mut ranked: Vec<usize> = (0..inputs.len())
         .filter(|&index| {
             let name = inputs[index].name;
@@ -145,72 +212,149 @@ fn script(inputs: &[Input], ranks: &[Option<Rank>], unique: &HashSet<&str>) -> S
     ranked.sort_by_key(|&index| (ranks[index], inputs[index].start));
     let mut out = String::from(HEADER);
     for region in Region::ALL {
-        let names: Vec<&str> = ranked
-            .iter()
-            .filter(|&&index| Region::of(inputs[index].name) == Some(region))
-            .map(|&index| inputs[index].name)
-            .collect();
-        push_region(&mut out, region.section(), &names);
+        let (small, large) = partition_region(inputs, &ranked, region);
+        let small_buckets = bucket_small(inputs, ranks, &small, bounds);
+        let large_buckets = bucket_large(inputs, &large);
+        push_region(&mut out, region, &small_buckets, &large_buckets);
     }
     out.push_str("}\n");
     out
 }
 
-fn push_region(out: &mut String, section: &str, names: &[&str]) {
-    write!(out, "{section} : {{ ").expect("write to string");
-    if !names.is_empty() {
+fn partition_region(inputs: &[Input], ranked: &[usize], region: Region) -> (Vec<usize>, Vec<usize>) {
+    let (mut small, mut large) = (Vec::new(), Vec::new());
+    for &index in ranked {
+        if Region::of(inputs[index].name) == Some(region) {
+            if inputs[index].size < FAULT_AROUND_BYTES { small.push(index); }
+            else { large.push(index); }
+        }
+    }
+    (small, large)
+}
+
+fn distinct_ranks(ranks: &[Option<Rank>], indices: &[usize]) -> usize {
+    let mut distinct = 0usize;
+    let mut previous = None;
+    for &index in indices {
+        if previous != ranks[index] {
+            distinct += 1;
+            previous = ranks[index];
+        }
+    }
+    distinct
+}
+
+fn bucket_small<'a>(
+    inputs: &[Input<'a>],
+    ranks: &[Option<Rank>],
+    indices: &[usize],
+    bounds: PhaseBounds,
+) -> Vec<Vec<&'a str>> {
+    if distinct_ranks(ranks, indices) <= EXACT_RANK_LIMIT {
+        bucket_by_rank(inputs, ranks, indices)
+    } else {
+        bucket_by_phase(inputs, ranks, indices, bounds)
+    }
+}
+
+fn bucket_by_rank<'a>(
+    inputs: &[Input<'a>],
+    ranks: &[Option<Rank>],
+    indices: &[usize],
+) -> Vec<Vec<&'a str>> {
+    let mut buckets = Vec::new();
+    let mut current = Vec::new();
+    let mut previous = None;
+    for &index in indices {
+        if previous.is_some() && previous != ranks[index] {
+            buckets.push(std::mem::take(&mut current));
+        }
+        previous = ranks[index];
+        current.push(inputs[index].name);
+    }
+    if !current.is_empty() {
+        buckets.push(current);
+    }
+    buckets
+}
+
+fn should_split_phase(prev: Option<Band>, band: Band, run_budget: usize, bytes: u64) -> (bool, bool) {
+    let Some(prev_band) = prev else {
+        return (false, false);
+    };
+    if prev_band != band {
+        return (true, false);
+    }
+    let advance = band == Band::Run && RUN_BUCKET_BUDGETS.get(run_budget).is_some_and(|&cap| bytes >= cap);
+    (advance, advance)
+}
+
+fn bucket_by_phase<'a>(
+    inputs: &[Input<'a>],
+    ranks: &[Option<Rank>],
+    indices: &[usize],
+    bounds: PhaseBounds,
+) -> Vec<Vec<&'a str>> {
+    let (mut buckets, mut current) = (Vec::new(), Vec::new());
+    let (mut previous, mut run_budget, mut bytes) = (None, 0usize, 0u64);
+    for &index in indices {
+        let band = bounds.band(ranks[index].expect("ranked section").hot);
+        let (split, advance) = should_split_phase(previous, band, run_budget, bytes);
+        if split {
+            buckets.push(std::mem::take(&mut current));
+            bytes = 0;
+            run_budget += usize::from(advance);
+        }
+        previous = Some(band);
+        current.push(inputs[index].name);
+        bytes += inputs[index].size;
+    }
+    if !current.is_empty() {
+        buckets.push(current);
+    }
+    buckets
+}
+
+fn bucket_large<'a>(inputs: &[Input<'a>], indices: &[usize]) -> Vec<Vec<&'a str>> {
+    if indices.is_empty() {
+        return Vec::new();
+    }
+    if indices.len() <= MAX_INDIVIDUAL_LARGE {
+        indices.iter().map(|&index| vec![inputs[index].name]).collect()
+    } else {
+        vec![indices.iter().map(|&index| inputs[index].name).collect()]
+    }
+}
+
+fn push_clauses(out: &mut String, buckets: &[Vec<&str>]) {
+    for names in buckets {
+        if names.is_empty() {
+            continue;
+        }
         out.push_str("*(\n");
         for name in names {
             writeln!(out, "{name}").expect("write to string");
         }
         out.push_str(") ");
     }
+}
+
+fn push_region(
+    out: &mut String,
+    region: Region,
+    small_buckets: &[Vec<&str>],
+    large_buckets: &[Vec<&str>],
+) {
+    let section = region.section();
+    write!(out, "{section} : {{ ").expect("write to string");
+    push_clauses(out, small_buckets);
+    if region == Region::Constant && !large_buckets.is_empty() {
+        write!(out, "{MERGED_CONSTANTS} ").expect("write to string");
+    }
+    push_clauses(out, large_buckets);
     writeln!(out, "*({section} {section}.*) }}").expect("write to string");
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const MAP: &str = "
-     100     100        20     4 a.o:(.text.hot)
-     200     200         8     1 a.o:(.rodata..Lanon.1.0)
-     210     210         8     1 b.o:(.data.rel.ro..Lanon.2.0)
-     220     220         8     1 b.o:(.rodata.str1.1)
-     230     230         8     1 c.o:(.rodata.str1.1)
-     240     240         8     1 <internal>:(.rodata.cst16)
-     250     250         0     1 d.o:(.rodata.empty)
-   ffff    ffff         4     1 e.o:(.tbss.tls)
-";
-
-    #[test]
-    fn map_rows_keep_sized_selected_inputs() {
-        let inputs = map_inputs(MAP);
-        let names: Vec<_> = inputs.iter().map(|input| input.name).collect();
-        assert_eq!(names, [".text.hot", ".rodata..Lanon.1.0", ".data.rel.ro..Lanon.2.0", ".rodata.str1.1", ".rodata.str1.1"]);
-        assert_eq!(inputs[0], Input { start: 0x100, size: 0x20, name: ".text.hot" });
-    }
-
-    #[test]
-    fn containment_finds_the_section_holding_an_address() {
-        let inputs = map_inputs(MAP);
-        assert_eq!(containing(&inputs, 0x104).map(|i| inputs[i].name), Some(".text.hot"));
-        assert_eq!(containing(&inputs, 0x120), None);
-        assert_eq!(containing(&inputs, 0x0), None);
-    }
-
-    #[test]
-    fn script_lists_unique_ranked_sections_and_keeps_the_catch_all() {
-        let inputs = map_inputs(MAP);
-        let index = |name: &str| inputs.iter().position(|input| input.name == name).unwrap();
-        let mut ranks = vec![None; inputs.len()];
-        ranks[index(".rodata..Lanon.1.0")] = Some(Rank { hot: 0, depth: 0 });
-        ranks[index(".data.rel.ro..Lanon.2.0")] = Some(Rank { hot: 1, depth: 0 });
-        ranks[index(".rodata.str1.1")] = Some(Rank { hot: 0, depth: 0 });
-        let out = script(&inputs, &ranks, &unique_names(&inputs));
-        assert!(out.starts_with("OVERWRITE_SECTIONS {\n.text : { *(.text .text.*) }"));
-        assert!(out.contains(".data.rel.ro : { *(\n.data.rel.ro..Lanon.2.0\n) *(.data.rel.ro .data.rel.ro.*) }"));
-        assert!(out.contains(".rodata : { *(\n.rodata..Lanon.1.0\n) *(.rodata .rodata.*) }"));
-        assert!(!out.contains("str1"));
-    }
-}
+#[path = "layout_projection_tests.rs"]
+mod tests;
