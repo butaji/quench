@@ -12,7 +12,12 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
         self.install_builtins(program, RealmScope::Core)?;
-        let number = self.named_native_in(Native::Number, Value::NULL, None, "Number")?;
+        let number = self.named_native_in(
+            Native::Number,
+            Value::NULL,
+            None,
+            crate::vm::static_atoms::static_atom!("Number"),
+        )?;
         self.global(
             program,
             crate::vm::native_rows::Holder::NumberConstructor.global_name(),
