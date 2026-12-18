@@ -19,19 +19,22 @@ fn successor(offset: u16, hole: u8) -> Reloc {
 }
 
 #[test]
-fn fields_share_storage_but_use_instruction_relative_offsets() {
+fn ordered_fields_borrow_row_offsets_until_relocation() {
     // nop; mov dword ptr [rip + disp32], imm32; jmp NEXT
     let code = [
         NOP, 0xc7, 0x05, 0, 0, 0, 0, 0, 0, 0, 0, JMP_REL32, 0, 0, 0, 0,
     ];
     let field = |offset| (offset, crate::class::ABS32, 0, 0);
-    let mut fields = [successor(12, 0), field(7), field(3)];
+    let fields = [field(3), field(7), successor(12, 0)];
     let mut buffer = Vec::new();
     let decoded = Decoded::read(&mut buffer, &code);
-    let ops = operations(decoded.code, decoded.buffer, &mut fields).unwrap();
+    let ops = operations(decoded.code, decoded.buffer, &fields).unwrap();
     assert!(ops[0].relocs().is_empty());
-    assert_eq!(ops[1].relocs(), [field(2), field(6)]);
-    assert_eq!(ops[2].relocs(), [successor(1, 0)]);
+    assert!(std::ptr::eq(ops[1].relocs(), &fields[..2]));
+    assert!(std::ptr::eq(ops[2].relocs(), &fields[2..]));
+    let mut layout = Layout { code: Vec::new(), hot_len: 0, relocs: Vec::new() };
+    layout.relocate(&ops, &[0, 4, 14], 1, 14).unwrap();
+    assert_eq!(layout.relocs, [field(6), field(10)]);
 }
 
 #[test]

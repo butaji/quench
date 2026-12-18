@@ -215,8 +215,11 @@ impl<'a> Decoded<'a> {
         if !relocs.iter().any(continues) || self.already_placed(relocs) {
             return None;
         }
-        let mut fields = relocs.to_vec();
-        let mut ops = operations(self.code, self.buffer, &mut fields)?;
+        let mut fields = std::borrow::Cow::Borrowed(relocs);
+        if !relocs.is_sorted_by_key(|r| r.0) {
+            fields.to_mut().sort_by_key(|r| r.0);
+        }
+        let mut ops = operations(self.code, self.buffer, &fields)?;
         let tail = entry_tail(&ops);
         fold_trampolines(&mut ops, tail);
         assemble(&ops, placement(&ops, tail)?, self.buffer, tail)
@@ -234,10 +237,8 @@ fn fixed(ip: u64, bytes: &[u8]) -> Instruction {
 fn operations<'a>(
     code: &[u8],
     decoded: &mut Vec<Instruction>,
-    mut fields: &'a mut [Reloc],
+    mut fields: &'a [Reloc],
 ) -> Option<Vec<Op<'a>>> {
-    // Object formats need not list relocations in instruction order.
-    fields.sort_by_key(|r| r.0);
     let mut ops = Vec::with_capacity(decoded.len());
     for instr in decoded.drain(..) {
         if instr.is_invalid() {
@@ -247,7 +248,6 @@ fn operations<'a>(
         let end = start + instr.len();
         let mut count = 0;
         while count < fields.len() && usize::from(fields[count].0) < end {
-            fields[count].0 -= start as u16;
             count += 1;
         }
         let op = if count == 0 {
@@ -261,7 +261,7 @@ fn operations<'a>(
             Op {
                 instr: fixed(instr.ip(), bytes),
                 flow: hole_flow(bytes),
-                fields: Fields::Original(fields.split_off_mut(..count)?),
+                fields: Fields::Original(fields.split_off(..count)?),
             }
         };
         ops.push(op);
@@ -394,8 +394,14 @@ impl Layout {
     /// boundary need a LOCAL relocation because the stitcher separates the parts.
     fn relocate(&mut self, ops: &[Op], address: &[usize], k: usize, end: usize) -> Option<()> {
         let start = address[k];
+        // Original fields use row offsets. Folded jumps own an instruction offset.
+        let origin = match ops[k].fields {
+            Fields::Original(_) => usize::try_from(ops[k].instr.ip() - ORIGINAL_BASE).ok()?,
+            Fields::Folded(_) => 0,
+        };
         for &(offset, class, index, addend) in ops[k].relocs() {
-            let field = u16::try_from(start + usize::from(offset)).ok()?;
+            let relative = usize::from(offset).checked_sub(origin)?;
+            let field = u16::try_from(start + relative).ok()?;
             self.relocs.push((field, class, index, addend));
         }
         let Some(target) = ops[k].target() else {
