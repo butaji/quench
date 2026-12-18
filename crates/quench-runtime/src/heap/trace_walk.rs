@@ -387,9 +387,14 @@ pub(super) fn mark_flat<S: TraceSpace>(space: &S, id: RecordId) -> bool {
         return false;
     }
     // An array or a string of parts holds live strings.
-    let flat = space.string(id).is_flat();
+    let record = space.string(id);
+    let flat = record.is_flat();
     if flat {
         space.mark_string(id);
+        // A view's units live in its owner's run, so a live view keeps its owner live.
+        if let Some(owner) = record.view_owner() {
+            space.mark_string(owner);
+        }
     }
     flat
 }
