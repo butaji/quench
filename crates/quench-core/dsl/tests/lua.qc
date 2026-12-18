@@ -260,3 +260,20 @@
 (check 'apply-wide-select (lua-apply lua-select (cons "#" wide)) (list 20))
 (check 'apply-wide-last (lua-apply lua-select (cons -1 wide)) (list 20))
 (check 'apply-wide-print-count (lua-apply lua-select (cons 17 wide)) (list 17 18 19 20))
+
+; Reference bodies agree with their rows (kernel::reference_of): int, integral-float, hash,
+; tombstone-free missing keys, and the hash probe itself.
+(define ref-t (lua-new-table))
+(define ref-h (do (lua-rawset ref-t 1 10) (lua-rawset ref-t 2 20) (lua-rawset ref-t 3 30)
+                  (lua-rawset ref-t "a" 7) (lua-rawset ref-t 1.5 9) ref-t))
+(check 'ref-int-row (table-get (item ref-h 1) 2) 20)
+(check 'ref-int-ref (table-get-ref (item ref-h 1) 2) 20)
+(check 'ref-float-key-ref (table-get-ref (item ref-h 1) 2.0) 20)
+(check 'ref-hash-row (table-get (item ref-h 1) "a") 7)
+(check 'ref-hash-ref (table-get-ref (item ref-h 1) "a") 7)
+(check 'ref-fraction-ref (table-get-ref (item ref-h 1) 1.5) 9)
+(check 'ref-missing-int (table-get-ref (item ref-h 1) 9) ())
+(check 'ref-missing-hash (table-get-ref (item ref-h 1) "zz") ())
+(check 'ref-nil-array-row (table-get (item ref-h 1) 4) ())
+(check 'ref-probe-row (hash-find (load (item ref-h 1) 2) "a") (hash-find-ref (load (item ref-h 1) 2) "a"))
+(check 'ref-probe-missing (hash-find (load (item ref-h 1) 2) "zz") (hash-find-ref (load (item ref-h 1) 2) "zz"))

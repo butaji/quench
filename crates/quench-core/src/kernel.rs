@@ -327,6 +327,8 @@ pub static PRIMS: &[Prim] = &[
     shared!("cell-len", Some(1), Read, "int", rows::cell_len),
     shared!("cell->list", Some(3), Read, "list", rows::cell_list),
     shared!("term-id", Some(1), Pure, "int", rows::term_id),
+    shared!("hash-find", Some(2), Read, "int", rows::hash_find),
+    shared!("table-get", Some(2), Read, "any", rows::table_get),
     shared!("global", Some(1), Read, "list", rows::global),
     shared!("try-prim", Some(2), Pure, "list", rows::try_prim),
     shared!("join", Some(3), Pure, "any", fact_rows::join),
@@ -367,6 +369,15 @@ pub static PRIMS: &[Prim] = &[
     shared!("f64-fixed", Some(2), Pure, "bytes", words::fixed),
     shared!("f64-exp", Some(2), Pure, "bytes", words::exp_form),
 ];
+
+/// The DSL reference body of the row `name`, when it has one: a global of the same meaning
+/// (`dsl/prelude.qc`), which the partial evaluator unfolds over a fresh cell so that its loads fold.
+#[must_use]
+pub fn reference_of(name: &str) -> Option<&'static str> {
+    REFERENCES.iter().find(|(row, _)| *row == name).map(|&(_, reference)| reference)
+}
+
+const REFERENCES: &[(&str, &str)] = &[("hash-find", "hash-find-ref"), ("table-get", "table-get-ref")];
 
 /// The primitive named `s`.
 #[must_use]

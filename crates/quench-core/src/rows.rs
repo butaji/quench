@@ -12,6 +12,11 @@ pub(crate) fn as_i64<D: Domain>(d: &D, v: D::Value) -> Result<i64, Fault<D::Valu
     d.as_int(v).ok_or(Fault::Type("int", v))
 }
 
+/// The integer a double holds exactly, if it holds one.
+pub(crate) fn exact_int(x: f64) -> Option<i64> {
+    (x.fract() == 0.0 && x >= i64::MIN as f64 && x < i64::MAX as f64).then_some(x as i64)
+}
+
 /// The number `v` is, as a double.
 pub(crate) fn num<D: Domain>(d: &D, v: D::Value) -> Result<f64, Fault<D::Value>> {
     d.num(v).ok_or(Fault::Type("num", v))
@@ -220,6 +225,73 @@ pub fn term_id<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
     Ok(d.int(h as i64))
 }
 
+/// The multiplier that spreads a hash over an open-addressing cell's slots.
+const HASH_SPREAD: i64 = 2_654_435;
+/// The words of one slot of a hash cell: its key, then its value.
+const SLOT_WORDS: usize = 2;
+/// The last word of a table header: the array cell, the array length, then the hash cell (nil
+/// before the first hash key), at words 0, 1 and this one.
+const HASH_WORD: usize = 2;
+
+/// The slot of `key` in a hash cell: a linear probe from the key's spread hash, stopping at the
+/// key or at a nil key (the empty slot where it would go). The cell's length is `2 * capacity`,
+/// the capacity a power of two.
+fn probe<D: Domain>(d: &D, cell: &[D::Value], key: D::Value) -> Result<usize, Fault<D::Value>> {
+    let slots = cell.len() / SLOT_WORDS;
+    let mask = slots.checked_sub(1).ok_or(Fault::Bounds(key))? as i64;
+    let nil = d.nil();
+    let mut slot = (d.hash(key) as i64).wrapping_mul(HASH_SPREAD) & mask;
+    for _ in 0..slots {
+        let k = cell[SLOT_WORDS * slot as usize];
+        if d.eq(k, nil) || d.eq(k, key) {
+            return Ok(slot as usize);
+        }
+        slot = (slot + 1) & mask;
+    }
+    Err(Fault::Bounds(key))
+}
+
+pub fn hash_find<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    let &[cell_t, key] = a else { return Err(Fault::Arity("hash-find")) };
+    let (_, cell) = cell_of(d, cell_t)?;
+    let slot = probe(d, cell, key)?;
+    Ok(d.int(slot as i64))
+}
+
+/// A float key with an integral value, as that integer; every other key is itself.
+fn normal_key<D: Domain>(d: &mut D, key: D::Value) -> D::Value {
+    match d.as_f64(key).and_then(exact_int) {
+        Some(i) => d.int(i),
+        None => key,
+    }
+}
+
+/// The value under `key` in the table whose header is `header`: the array part for integer keys
+/// in `1..=n`, else the hash part (a nil where the key is absent, and where it holds a tombstone).
+fn table_value<D: Domain>(d: &D, header: &[D::Value], key: D::Value) -> Outcome<D::Value> {
+    let &[array_t, n_t, hash_t] = header.get(..=HASH_WORD).ok_or(Fault::Bounds(key))? else {
+        return Err(Fault::Bounds(key));
+    };
+    if let Some(i) = d.as_int(key).filter(|&i| i >= 1 && d.as_int(n_t).is_some_and(|n| i <= n)) {
+        let (_, array) = cell_of(d, array_t)?;
+        return array.get(i as usize - 1).copied().ok_or(Fault::Bounds(key));
+    }
+    if d.eq(hash_t, d.nil()) {
+        return Ok(d.nil());
+    }
+    let (_, hash) = cell_of(d, hash_t)?;
+    Ok(hash[SLOT_WORDS * probe(d, hash, key)? + 1])
+}
+
+/// `(table-get header key)`: the value under `key`, or nil. The key is normalized first (an
+/// integral float is its integer), so `t[1.0]` is `t[1]`.
+pub fn table_get<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    let &[header_t, key_t] = a else { return Err(Fault::Arity("table-get")) };
+    let key = normal_key(d, key_t);
+    let (_, header) = cell_of(d, header_t)?;
+    table_value(d, header, key)
+}
+
 /// Raises the user fault carrying `a[0]`.
 pub fn fail<D: Domain>(_: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
     Err(Fault::User(a[0]))
@@ -256,8 +328,9 @@ pub fn call_units<D: Domain>(d: &mut D, _: &[D::Value]) -> Outcome<D::Value> {
     Ok(d.int(i64::try_from(CALL.units()).unwrap_or(i64::MAX)))
 }
 
-/// `(name arity effect result)` for the primitive named by symbol `a[0]`, or `()`; the PE
-/// reads effects from here (a `pure` row with known arguments folds).
+/// `(name arity effect result reference)` for the primitive named by symbol `a[0]`, or `()`; the
+/// PE reads effects from here (a `pure` row with known arguments folds), and the reference body
+/// of a row (`()` when it has none) from the last item.
 pub fn prim_info<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
     sym_of(d, a[0])?;
     let Some(p) = d.prim_named(a[0]) else { return Ok(d.nil()) };
@@ -267,7 +340,11 @@ pub fn prim_info<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
     };
     let effect = d.sym(effect_name(p.effect));
     let result = d.sym(p.result);
-    Ok(d.list(&[a[0], arity, effect, result]))
+    let reference = match crate::kernel::reference_of(p.name) {
+        Some(name) => d.sym(name),
+        None => d.nil(),
+    };
+    Ok(d.list(&[a[0], arity, effect, result, reference]))
 }
 
 /// `(ir ir_per_item alloc_bytes alloc_bytes_per_item retained_bytes cold_pages)`: the declared cost

@@ -63,3 +63,23 @@
 (define check (fn (label actual expected)
   (unless (eq actual expected)
     (fail! (list 'check-failed label 'got actual 'expected expected)))))
+
+; ---- reference bodies of kernel rows (kernel::reference_of) -----------------------------------
+; Each body means the same as its row; the partial evaluator unfolds it where the row's cell is
+; fresh and the key static, so the loads fold as they would in the source.
+(define hash-spread 2654435)
+(define hash-find-ref (fn (hc key)
+  (let ((mask (- (/ (cell-len hc) 2) 1)))
+    (hash-probe-ref hc key mask (band (* (term-id key) hash-spread) mask)))))
+(define hash-probe-ref (fn (hc key mask i)
+  (let ((k (load hc (* 2 i))))
+    (if (or (nil? k) (eq k key)) i (hash-probe-ref hc key mask (band (+ i 1) mask))))))
+(define normal-key (fn (k) (if (f64? k) (let ((i (int k))) (if (nil? i) k i)) k)))
+(define table-get-ref (fn (h key)
+  (let ((k (normal-key key)))
+    (if (and (int? k) (and (< 0 k) (< k (+ (load h 1) 1))))
+        (load (load h 0) (- k 1))
+        (table-hash-ref h k)))))
+(define table-hash-ref (fn (h k)
+  (let ((hc (load h 2)))
+    (if (nil? hc) () (load hc (+ (* 2 (hash-find hc k)) 1))))))
