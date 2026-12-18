@@ -1,10 +1,13 @@
-//! One stable reservation for a lane's native frame columns and their binding.
-//! All columns have the same lifetime and capacity. Untouched pages stay demand-zero.
+//! Storage shared by a lane's value, activation and header columns.
 
-use super::super::LANE_STACK_ACTIVATIONS;
+use super::super::{Activation, LANE_STACK_ACTIVATIONS, LANE_STACK_VALUES};
 use crate::vm::site_table::storage;
+use crate::Value;
 use std::cell::Cell;
+use std::mem::{align_of, size_of, MaybeUninit};
+use std::ops::Deref;
 use std::ptr::NonNull;
+use std::sync::Arc;
 
 /// Only word cells may be added here. Emitted code holds their addresses across
 /// Rust calls and updates the words through the same shared storage.
@@ -32,31 +35,89 @@ pub struct HeaderColumns {
     pub body_top: Cell<usize>,
 }
 
-pub struct HeaderStorage(NonNull<HeaderColumns>);
+#[repr(C)]
+struct LaneLayout {
+    values: [MaybeUninit<Value>; LANE_STACK_VALUES],
+    activations: [MaybeUninit<Activation>; LANE_STACK_ACTIVATIONS],
+    headers: HeaderColumns,
+}
+
+const _: () = assert!(crate::vm::site_table::MAPPING_GRANULE_BYTES.is_multiple_of(align_of::<LaneLayout>()));
+
+pub(in crate::vm) struct LaneMapping {
+    ptr: NonNull<u8>,
+    size: usize,
+}
+
+impl LaneMapping {
+    fn allocate(size: usize) -> Arc<Self> {
+        Arc::new(Self { ptr: storage::map_zeroed(size), size })
+    }
+}
+
+impl Drop for LaneMapping {
+    fn drop(&mut self) {
+        // SAFETY: the final Arc lease releases the whole mapping exactly once.
+        unsafe { storage::unmap(self.ptr, self.size) };
+    }
+}
+
+pub(in crate::vm) struct LanePart<T, const N: usize> {
+    base: *mut T,
+    owner: Arc<LaneMapping>,
+}
+
+impl<T, const N: usize> LanePart<T, N> {
+    fn new(base: *mut [MaybeUninit<T>; N], owner: Arc<LaneMapping>) -> Self {
+        Self { base: base.cast(), owner }
+    }
+
+    pub(in crate::vm) fn into_parts(self) -> (*mut T, Arc<LaneMapping>) {
+        (self.base, self.owner)
+    }
+}
+
+pub struct HeaderStorage {
+    ptr: NonNull<HeaderColumns>,
+    _owner: Arc<LaneMapping>,
+}
+
+impl HeaderStorage {
+    pub(in crate::vm) fn for_lane() -> (Self, LanePart<Value, LANE_STACK_VALUES>, LanePart<Activation, LANE_STACK_ACTIVATIONS>) {
+        let owner = LaneMapping::allocate(size_of::<LaneLayout>());
+        let ptr = owner.ptr;
+        let layout = ptr.cast::<LaneLayout>().as_ptr();
+        // SAFETY: field projections are within the mapped C layout; the mapping granule
+        // alignment covers every field, and no references to the full layout are formed.
+        unsafe {
+            let values = &raw mut (*layout).values;
+            let activations = &raw mut (*layout).activations;
+            let headers = &raw mut (*layout).headers;
+            (
+                Self { ptr: NonNull::new_unchecked(headers), _owner: Arc::clone(&owner) },
+                LanePart::new(values, Arc::clone(&owner)),
+                LanePart::new(activations, owner),
+            )
+        }
+    }
+}
 
 impl Default for HeaderStorage {
     fn default() -> Self {
-        Self(storage::map_zeroed(size_of::<HeaderColumns>()).cast())
+        let owner = LaneMapping::allocate(size_of::<HeaderColumns>());
+        Self { ptr: owner.ptr.cast(), _owner: owner }
     }
 }
 
-impl std::ops::Deref for HeaderStorage {
+impl Deref for HeaderStorage {
     type Target = HeaderColumns;
-
     #[inline]
     fn deref(&self) -> &HeaderColumns {
-        // SAFETY: the mapping is word-aligned, exactly sized and zero is valid
-        // for every Cell<usize>. Its lifetime covers this shared borrow.
-        unsafe { self.0.as_ref() }
+        // SAFETY: zeroed mapped storage is aligned and zero is valid for each Cell.
+        unsafe { self.ptr.as_ref() }
     }
 }
 
-impl Drop for HeaderStorage {
-    fn drop(&mut self) {
-        // SAFETY: this owner releases the entire reservation once, after the lane retires.
-        unsafe { storage::unmap(self.0.cast(), size_of::<HeaderColumns>()) };
-    }
-}
-
-// SAFETY: the reservation is exclusively owned and cannot be shared between threads.
+// SAFETY: HeaderStorage exposes only immutable header access; all mutable access is
+// through cells. The Arc lease may be shared, but data regions remain disjoint.
 unsafe impl Send for HeaderStorage {}

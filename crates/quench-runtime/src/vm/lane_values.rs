@@ -2,6 +2,7 @@
 //! window is, so a return truncates by storing the window's address.
 
 use super::lane_activations::raw_bump_stack::RawBumpStack;
+use crate::vm::engine_types::{LanePart, LANE_STACK_VALUES};
 use crate::Value;
 
 /// The context words below each window's register 0 (`register_file::FRAME_CONTEXT`): `top`
@@ -32,6 +33,15 @@ impl Default for LaneValues {
 }
 
 impl LaneValues {
+    fn initialize_context(base: *mut Value) {
+        // SAFETY: callers provide capacity for the first window's context.
+        unsafe {
+            for word in 0..CONTEXT {
+                base.add(word).write(Value::UNDEFINED);
+            }
+        }
+    }
+
     pub(super) fn with_capacity(capacity: usize) -> Self {
         let mut stack = RawBumpStack::with_capacity(
             capacity.max(MIN_LANE_CONTEXT_WINDOWS * CONTEXT),
@@ -39,13 +49,20 @@ impl LaneValues {
             Self::end_of,
         );
         let base = stack.as_mut_ptr();
-        // SAFETY: the allocation holds at least `CONTEXT` values; the first window's context
-        // words start initialized, as every later window's are written by its push.
-        unsafe {
-            for word in 0..CONTEXT {
-                base.add(word).write(Value::UNDEFINED);
-            }
-        }
+        Self::initialize_context(base);
+        Self { stack }
+    }
+
+    pub(in crate::vm) fn from_lane(part: LanePart<Value, LANE_STACK_VALUES>) -> Self {
+        // SAFETY: the lane part is aligned and large enough; initialize the context below.
+        let mut stack = unsafe {
+            RawBumpStack::from_lane(
+                part,
+                CONTEXT,
+                Self::end_of,
+            )
+        };
+        Self::initialize_context(stack.as_mut_ptr());
         Self { stack }
     }
 

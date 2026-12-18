@@ -1,18 +1,25 @@
 //! Contiguous raw-pointer bump stack shared by `LaneActivations` and `LaneValues`.
 //!
-//! Each stack pins a backing `Vec<T>` allocation (`owner`) and keeps cached `base`, `top`, and
-//! `end` pointers so pushes, pops, and length queries reduce to pointer arithmetic without
-//! element division on hot accesses.
+//! Each stack keeps its backing owner alive with cached `base`, `top`, and `end` pointers,
+//! so pushes, pops, and length queries use pointer arithmetic.
 
 use std::ops::{Deref, DerefMut};
+use std::sync::Arc;
 
-/// Fixed-backing bump stack whose `owner` outlives every cached raw pointer derived from it.
+use super::super::engine_types::{LaneMapping, LanePart};
+
+enum Backing<T> {
+    Private { _storage: Vec<T> },
+    Shared { _lease: Arc<LaneMapping> },
+}
+
+/// Bump stack whose backing owner outlives every cached raw pointer derived from it.
 #[repr(C)]
 pub(in crate::vm) struct RawBumpStack<T> {
     base: *mut T,
     top: *mut T,
     end: *mut T,
-    owner: Vec<T>,
+    owner: Backing<T>,
 }
 
 impl<T> RawBumpStack<T> {
@@ -29,7 +36,26 @@ impl<T> RawBumpStack<T> {
             base,
             top: base.wrapping_add(start_len),
             end: end_for(base, owner.capacity()),
-            owner,
+            owner: Backing::Private { _storage: owner },
+        }
+    }
+
+    /// Uses an aligned subrange of the lane's shared demand-zero mapping.
+    ///
+    /// # Safety
+    /// The part covers capacity slots aligned for T; the caller initializes start_len slots
+    /// before reading them.
+    pub(in crate::vm) unsafe fn from_lane<const N: usize>(
+        part: LanePart<T, N>,
+        start_len: usize,
+        end_for: fn(*mut T, usize) -> *mut T,
+    ) -> Self {
+        let (base, owner) = part.into_parts();
+        Self {
+            base,
+            top: base.wrapping_add(start_len),
+            end: end_for(base, N),
+            owner: Backing::Shared { _lease: owner },
         }
     }
 
@@ -157,10 +183,16 @@ impl<T> RawBumpStack<T> {
         unsafe {
             std::ptr::copy_nonoverlapping(self.base, grown.as_mut_ptr(), len);
         }
+        #[cfg(target_os = "linux")]
+        if matches!(&self.owner, Backing::Shared { .. }) {
+            let bytes = self.capacity() * std::mem::size_of::<T>();
+            // SAFETY: this stack exclusively owned its slots in the shared lane mapping.
+            unsafe { crate::vm::site_table::release_whole_pages(self.base.cast(), bytes) };
+        }
         self.base = grown.as_mut_ptr();
         self.top = self.base.wrapping_add(len);
         self.end = end_for(self.base, grown.capacity());
-        self.owner = grown;
+        self.owner = Backing::Private { _storage: grown };
         true
     }
 }
