@@ -129,16 +129,36 @@ fn text_artifact(m: &mut Machine, warm: &dyn Fn(&mut Machine) -> Result<T, Strin
     }
 }
 
-/// The digest the cache file is named by: the DSL sources as boot reads them, the format and the
-/// crate version.
+/// The digest the cache file is named by: the DSL sources as boot reads them, the format, the
+/// crate version and the running executable's identity, so a build never reads the image or the
+/// compiled form of another build.
 #[must_use]
 pub fn digest() -> u64 {
     let mut h = fnv(FNV_OFFSET, FORMAT.as_bytes());
     h = fnv(h, env!("CARGO_PKG_VERSION").as_bytes());
+    h = fnv(h, &exe_identity());
     for (name, src) in dsl::SOURCES {
         h = fnv(fnv(h, name.as_bytes()), dsl::source(name, src).as_bytes());
     }
     h
+}
+
+/// The size and modification time (nanoseconds) of the running executable, as bytes; zeros when
+/// the executable cannot be inspected.
+fn exe_identity() -> [u8; 24] {
+    let meta = std::env::current_exe().and_then(std::fs::metadata);
+    let (len, mtime) = match meta {
+        Ok(meta) => (meta.len(), meta.modified().ok().and_then(nanos_since_epoch).unwrap_or(0)),
+        Err(_) => (0, 0),
+    };
+    let mut id = [0; 24];
+    id[..8].copy_from_slice(&len.to_le_bytes());
+    id[8..].copy_from_slice(&mtime.to_le_bytes());
+    id
+}
+
+fn nanos_since_epoch(t: std::time::SystemTime) -> Option<u128> {
+    t.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_nanos())
 }
 
 fn fnv(h: u64, bytes: &[u8]) -> u64 {
@@ -272,5 +292,15 @@ fn int_of(m: &Machine, t: T) -> Option<i64> {
     match m.store.node(t) {
         NodeRef::Int(i) => Some(i),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::digest;
+
+    #[test]
+    fn digest_is_stable_within_a_process() {
+        assert_eq!(digest(), digest());
     }
 }
