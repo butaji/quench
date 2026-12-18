@@ -140,7 +140,7 @@ pub const UNARY: usize = 1;
 pub const TERNARY: usize = 3;
 
 /// The number of hot heap rows.
-const HEAP_ROWS: usize = 13;
+pub const HEAP_ROWS: usize = 13;
 
 /// A hot heap row the printers call directly: the closure printer's node and the register
 /// code's instruction both run it. Its meaning is the row's own generic body at `Heap`, which
@@ -227,6 +227,12 @@ fn int_op(x: Boxed, y: Boxed, op: fn(i64, i64) -> Option<i64>) -> Option<Boxed> 
 }
 
 impl HeapRow {
+    /// The row's name, as the printers write it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        SPECS[self as usize].name
+    }
+
     /// The row's result on `args` (of the row's arity): its hot path, else its generic body.
     #[inline(always)]
     pub fn call(self, heap: &mut Heap, args: &[Boxed]) -> Result<Boxed, Fault<Boxed>> {

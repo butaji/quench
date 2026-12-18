@@ -22,6 +22,17 @@ impl Heap {
         self.arena.block(cell.cell_index()?, Kind::Cell)?.get(k).copied()
     }
 
+    /// `list?` on a word: nil, or a tuple whose head is not a function symbol (`Heap::fn_data`).
+    /// Every word is decided here, so the row has no generic body to fall back to for it.
+    #[inline(always)]
+    pub fn is_list_hot(&self, v: Boxed) -> bool {
+        if v == Boxed::NIL {
+            return true;
+        }
+        let Some(i) = v.tuple_index() else { return false };
+        !self.span(i).first().and_then(|h| h.sym_index()).is_some_and(|s| self.fn_heads.contains(&s))
+    }
+
     /// `cell-len` on a cell word: the block's length, as an integer (see `item_hot`).
     #[inline(always)]
     pub fn cell_len_hot(&self, cell: Boxed) -> Option<Boxed> {

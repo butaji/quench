@@ -29,6 +29,8 @@ pub(crate) mod tests;
 /// The symbols `true` and `false`: the first two strings, interned by `Heap::new`.
 pub(crate) const TRUE_SYM: u32 = 0;
 pub(crate) const FALSE_SYM: u32 = 1;
+/// The symbols that head a function kept as data: `closure` and `prim` (`Heap::fn_heads`).
+const FN_HEAD_NAMES: [&[u8]; 2] = [b"closure", b"prim"];
 
 /// A closure: a residual function (by its index in the program) over the values it captured.
 /// A view of its block in the arena.
@@ -51,6 +53,9 @@ pub struct Heap {
     string_index: FxHashMap<Arc<[u8]>, u32>,
     string_slots: Slots,
     free_strings: Vec<u32>,
+    /// The symbols of `FN_HEAD_NAMES`, interned once and kept by every collection: a tuple headed by
+    /// one of them is a function kept as data, decided by id, as interning makes symbols canonical.
+    fn_heads: [u32; FN_HEAD_NAMES.len()],
     /// Tuples, cells and closures: one block each (`arena.rs`).
     arena: Arena,
     bigs: Vec<i64>,
@@ -106,6 +111,7 @@ impl Heap {
             string_index: FxHashMap::default(),
             string_slots: Slots::default(),
             free_strings: Vec::new(),
+            fn_heads: [0; FN_HEAD_NAMES.len()],
             arena: Arena::new(),
             bigs: Vec::new(),
             big_index: FxHashMap::default(),
@@ -125,6 +131,7 @@ impl Heap {
         };
         assert_eq!(heap.intern_str(b"true"), TRUE_SYM);
         assert_eq!(heap.intern_str(b"false"), FALSE_SYM);
+        heap.fn_heads = FN_HEAD_NAMES.map(|name| heap.intern_str(name));
         heap
     }
 
@@ -216,8 +223,7 @@ impl Heap {
         let Shape::Tuple(i) = v.shape() else { return None };
         let parts = self.span(i);
         let Shape::Sym(s) = parts.first()?.shape() else { return None };
-        let head: &[u8] = &self.strings[s as usize];
-        (head == b"closure" || head == b"prim").then_some(parts)
+        self.fn_heads.contains(&s).then_some(parts)
     }
 
     /// The arity of a function value kept as data (`closure` or `prim`), as the term world has it.
@@ -271,6 +277,10 @@ impl Domain for Heap {
 
     fn run_input(&self) -> Boxed {
         self.input
+    }
+
+    fn is_list(&self, v: Boxed) -> bool {
+        self.is_list_hot(v)
     }
 
     fn is_fn(&self, v: Boxed) -> bool {

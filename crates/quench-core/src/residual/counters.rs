@@ -12,6 +12,7 @@ use rustc_hash::FxHashMap;
 
 use super::regs::{Code, Ins};
 use crate::heap::Heap;
+use super::row::{HEAP_ROWS, HeapRow};
 use crate::kernel;
 use crate::term::Store;
 use crate::trace;
@@ -41,6 +42,8 @@ pub fn on() -> bool {
 pub struct Counters {
     kinds: [u64; KIND_NAMES.len()],
     rows: FxHashMap<u32, u64>,
+    /// The hot heap rows executed, by `HeapRow::ALL` index.
+    heap_rows: [u64; HEAP_ROWS],
     /// The instructions executed in each function, by function index.
     funcs: Vec<u64>,
     /// The static calls made, by (caller, callee) function index.
@@ -79,6 +82,9 @@ pub fn note(counts: &mut Counters, func: u32, code: &Code, ins: Ins) {
     }
     if let Ins::Row { row, .. } = ins {
         *counts.rows.entry(code.rows[usize::from(row)].0.0).or_default() += 1;
+    }
+    if let Ins::Heap1 { row, .. } | Ins::Heap2 { row, .. } | Ins::Heap3 { row, .. } = ins {
+        counts.heap_rows[row as usize] += 1;
     }
 }
 
@@ -121,6 +127,13 @@ pub fn report(counts: &Counters, store: &Store, heap: &Heap, retired: usize) {
     let (rss, hwm) = (trace::proc_kb("VmRSS:"), trace::proc_kb("VmHWM:"));
     eprintln!("counters measured rss {rss} KB peak {hwm} KB minflt {} (heap bytes are not counted in process)", trace::minor_faults());
     eprintln!("counters rows {}", top_rows(counts, store).join(" "));
+    report_heap_rows(counts);
+}
+
+/// Prints the hot heap rows executed, by name, in row order.
+fn report_heap_rows(counts: &Counters) {
+    let heap: Vec<String> = HeapRow::ALL.iter().zip(counts.heap_rows).filter(|(_, n)| *n > 0).map(|(r, n)| format!("{}={n}", r.name())).collect();
+    eprintln!("counters heap-rows {}", heap.join(" "));
 }
 
 /// Prints the `TOP_FUNCS` functions that executed the most instructions, most first, with their

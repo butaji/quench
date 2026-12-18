@@ -113,7 +113,7 @@ impl Heap {
             self.string_slots.mark(name as usize);
             work.push(v);
         }
-        for sym in [TRUE_SYM, FALSE_SYM] {
+        for sym in [TRUE_SYM, FALSE_SYM].into_iter().chain(self.fn_heads) {
             self.string_slots.mark(sym as usize);
         }
         self.drain(&mut work);
