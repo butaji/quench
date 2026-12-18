@@ -136,16 +136,16 @@ fn bytes(vm: &Vm, v: Value) -> Vec<u8> {
 }
 
 /// The string argument `i` as text ("" when it is not a string).
-fn text(vm: &Vm, a: &[Value], i: usize) -> String {
-    String::from_utf8_lossy(&bytes(vm, arg(a, i))).into_owned()
+fn text<'v>(vm: &'v Vm, a: &[Value], i: usize) -> std::borrow::Cow<'v, str> {
+    String::from_utf8_lossy(vm.str_bytes(arg(a, i)).unwrap_or_default())
 }
 
 /// `(proto-new name params vararg chunk)`: a new prototype of chunk `chunk`.
 pub fn proto_new(vm: &mut Vm, a: &[Value]) -> Result1 {
-    let name = text(vm, a, 0);
+    let name = text(vm, a, 0).into_owned();
     let params = int(vm, a, 1)? as u8;
     let vararg = arg(a, 2).truthy();
-    let source = text(vm, a, 3);
+    let source = text(vm, a, 3).into_owned();
     let (h, roots) = BUILDERS.with_borrow_mut(|b| {
         let mut builder = Builder::new(&name, params, vararg);
         builder.proto.source = source;
@@ -177,8 +177,7 @@ pub fn set_line(vm: &mut Vm, a: &[Value]) -> Result1 {
 pub fn note(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     let (pc, slot) = (int(vm, a, 1)? as usize, field(vm, a, 2)? as u8);
-    let kind = text(vm, a, 3);
-    let kind = VarKind::from_name(kind.as_bytes()).ok_or_else(|| error(vm, "note: unknown kind"))?;
+    let kind = VarKind::from_name(vm.str_bytes(arg(a, 3)).unwrap_or_default()).ok_or_else(|| error(vm, "note: unknown kind"))?;
     let name = text(vm, a, 4);
     with(h, |b| b.note(pc, slot, kind, &name));
     Ok(Value::NIL)
