@@ -341,7 +341,7 @@ fn environment_activation(
 }
 
 /// Pushes the environment activation over its window at `callee_registers`, keeping the caller's registers and
-/// base for its return, and enters the callee's program when it crosses into another. Returns the callee's base.
+/// base for its return, and enters the callee's program when it crosses into another. Returns the callee's entry (`start()`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 fn push_environment_activation(
     cx: *mut LaneContext,
@@ -370,5 +370,6 @@ fn push_environment_activation(
     }
     vm.programs
         .record_js_jit_lane_entry(target.program(), target.function);
-    base
+    // SAFETY: `target.view` outlives the lane run and its `start()` points into `records()`.
+    unsafe { (*target.view).start() }
 }

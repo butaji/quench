@@ -158,6 +158,8 @@ macro_rules! module {
         method "resolve" (2) => resolve,
         method "resolvePaths" (1) => resolve_paths,
         method "consoleGlobalInitialize" (0) => initialize_console_global,
+        method "bootstrapRequireInitialize" (0) => initialize_bootstrap_require,
+        method "taskQueueMicrotaskInitialize" (0) => initialize_task_queue_microtask,
         method "moduleRunMain" (1) => module_run_main,
         method "_resolveFilename" (4) => resolve_from_parent,
     }

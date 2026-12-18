@@ -111,15 +111,6 @@ fn install_host_functions(context: &mut NativeContext<'_>, api: RootId) -> Resul
         .ok_or_else(|| RootedError::host("async hook assignment API missing"))?;
     let assign = get(context, operations, "assign")?;
     define_value(context, api, "assign", assign, Attrs::HIDDEN)?;
-    let global = context.global_root()?;
-    let constructor = get(context, global, "Set")?;
-    let prototype = get(context, constructor, "prototype")?;
-    let hooks = context.construct_rooted(constructor, constructor, &[])?;
-    context.assign_named_property_rooted(api, "hooks", hooks)?;
-    for name in ["add", "delete", "has"] {
-        let method = get(context, prototype, name)?;
-        context.assign_named_property_rooted(api, name, method)?;
-    }
     Ok(())
 }
 
@@ -303,7 +294,10 @@ pub(crate) fn hooks_exist(context: &mut NativeContext<'_>) -> Result<bool, Roote
             .and_then(|v| v.as_number())
             .unwrap_or_default() as u32
     } else {
-        let api = api.ok_or_else(|| RootedError::host("async hook registry missing"))?;
+        // No registry is built until a hook is subscribed, so none means no subscriptions.
+        let Some(api) = api else {
+            return Ok(false);
+        };
         let hooks = get(context, api, "hooks")?;
         let Some(BuiltinData::Set(hooks)) = context.builtin_data_rooted(hooks)? else {
             return Err(RootedError::host("async hook subscriptions are not a Set"));

@@ -67,7 +67,10 @@ pub(crate) use globals::{
     BUILTIN_EXPORT_VALUES, RELEASE_MEMBERS, builtin_export_values, initialize_console_global,
     lazy_global_get, lazy_global_set, navigator_get,
 };
-pub(crate) use microtask::{queue_microtask, queue_microtask_job, queue_microtask_run};
+pub(crate) use microtask::{
+    initialize_task_queue_microtask, queue_microtask, queue_microtask_job, queue_microtask_run,
+};
+pub(crate) use startup::initialize_bootstrap_require;
 pub(crate) use module_record::{attach_module_cache, create_require};
 pub(crate) use reload::{hmr_loaded, hmr_replace};
 pub(crate) use require_call::require_for_module;

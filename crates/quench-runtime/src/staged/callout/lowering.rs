@@ -1,8 +1,9 @@
 //! The lowering of a staged row to the host step it leaves where its words leave it. One classification
-//! (`Operation::lowering`) names every row that leaves a step, and each host-step query is a projection of it,
+//! (`Operation::host_row`) names every row that leaves a step, and each host-step query is a projection of it,
 //! so a row's family is decided once.
 
-use super::*;
+use super::GeneralBinary;
+use crate::staged::{GlobalName, LocalStep, Operation, Register};
 use crate::vm::operations::equality_binary_operator;
 
 /// What the host completes in place of a row whose words leave part of it (`Vm::call_out_row`): the
@@ -23,7 +24,7 @@ enum HostRow {
     /// A step over the running activation's locals, with the register it defines.
     Local(LocalStep, Option<Register>),
     /// A call whose arguments the VM gathers, with the register it defines.
-    Gathered(GatheredCall, Option<Register>),
+    Gathered(Option<Register>),
     /// A protocol step: whether it names the activation, and the register it defines.
     Protocol(bool, Option<Register>),
     /// A binary operator the host answers, with the register it defines (none for a comparison jump).
@@ -48,7 +49,7 @@ impl<W, P> Operation<W, P> {
         let (destination, names_activation) = match self.host_row() {
             HostRow::Inert => return None,
             HostRow::Local(step, destination) => (destination, step.names_activation()),
-            HostRow::Gathered(_, destination) => (destination, false),
+            HostRow::Gathered(destination) => (destination, false),
             HostRow::Global(_, destination) => (destination, true),
             HostRow::Protocol(names_activation, destination) => (destination, names_activation),
             HostRow::Binary(_, destination) => (destination, false),
@@ -67,20 +68,11 @@ impl<W, P> Operation<W, P> {
         }
     }
 
-    /// The call a row leaves to the host whose arguments the VM gathers (`HostStepFrame::gathered_call`),
-    /// and the register it defines: a spread call, a `super(...)` construction.
-    pub fn gathered_call(&self) -> Option<(GatheredCall, Option<Register>)> {
-        match self.host_row() {
-            HostRow::Gathered(call, destination) => Some((call, destination)),
-            _ => None,
-        }
-    }
-
     /// The host-step family of the row: the single classification every host-step query projects.
     fn host_row(&self) -> HostRow {
         self.global_row()
             .or_else(|| self.local_row())
-            .or_else(|| self.call_row())
+            .or_else(|| self.gathered_call().map(|(_, destination)| HostRow::Gathered(destination)))
             .or_else(|| self.protocol_row())
             .or_else(|| self.binary_row())
             .or_else(|| self.keyed_row())
@@ -124,19 +116,6 @@ impl<W, P> Operation<W, P> {
             Self::ArgumentsLength { destination, slot } => HostRow::Local(LocalStep::ArgumentsLength { slot }, Some(destination)),
             Self::ArgumentGet { destination, slot, .. } => HostRow::Local(LocalStep::Argument { slot }, Some(destination)),
             Self::CloneEnv { plan } => HostRow::Local(LocalStep::Clone { plan }, None),
-            _ => return None,
-        })
-    }
-
-    /// The calls whose arguments the VM gathers: a spread call and a `super(...)` construction.
-    fn call_row(&self) -> Option<HostRow> {
-        Some(match *self {
-            Self::SpreadCall { destination, callee, receiver, arguments, passing } => {
-                HostRow::Gathered(GatheredCall { callee, receiver: Some(receiver), arguments, passing }, Some(destination))
-            }
-            Self::SuperCall { destination, callee, arguments, passing } => {
-                HostRow::Gathered(GatheredCall { callee, receiver: None, arguments, passing }, Some(destination))
-            }
             _ => return None,
         })
     }
