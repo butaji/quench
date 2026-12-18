@@ -129,6 +129,10 @@ impl<'a> LazyGroupRow<'a> {
         Some(Self { first, rest })
     }
 
+    fn members(&self) -> impl Iterator<Item = &LazyMember> {
+        std::iter::once(&self.first).chain(self.rest)
+    }
+
     fn slots<const INTRINSIC: bool>(&self, holder: Value, initializer: Value, completes_keys: bool) -> [Value; GroupSlot::COUNT] {
         let mut slots = [Value::UNDEFINED; GroupSlot::COUNT];
         slots[..MemberSlot::COUNT].copy_from_slice(&self.first.slots(Value::UNDEFINED));
@@ -137,7 +141,7 @@ impl<'a> LazyGroupRow<'a> {
         slots[GroupSlot::State as usize] = phase_value(Phase::Cold);
         slots[GroupSlot::CompletesKeys as usize] = Value::boolean(completes_keys);
         slots[GroupSlot::MaterializesOnWrite as usize] =
-            Value::boolean(INTRINSIC || self.first.redefined || self.rest.iter().any(|member| member.redefined));
+            Value::boolean(INTRINSIC || self.members().any(|member| member.redefined));
         slots[GroupSlot::Members as usize] = Value::number((1 + self.rest.len()) as f64);
         slots
     }
@@ -289,7 +293,7 @@ impl Vm {
             // Every member's accessor first, each rooted as it is made; then the members land
             // in definition order as runs of adds that publish the holder's shape once.
             let start = vm.active.call_roots.len();
-            for (index, &member) in std::iter::once(&row.first).chain(row.rest).enumerate() {
+            for (index, &member) in row.members().enumerate() {
                 let environment = if index == 0 {
                     group
                 } else {
@@ -312,34 +316,29 @@ impl Vm {
         row: LazyGroupRow<'_>,
         start: usize,
     ) -> Result<(), JsError> {
-        let members: smallvec::SmallVec<[LazyMember; 16]> =
-            std::iter::once(row.first).chain(row.rest.iter().copied()).collect();
-        let mut keys: smallvec::SmallVec<[PropertyKey; 16]> = smallvec::SmallVec::new();
-        for member in &members {
-            keys.push(match member.key {
+        // Validate the whole group before a proxy can observe any prefix.
+        // Keep each original definition key for observable definitions.
+        let mut members = smallvec::SmallVec::<[(PropertyKey, &LazyMember); 16]>::new();
+        for member in row.members() {
+            let key = match member.key {
                 DefinitionKey::Name(atom) => PropertyKey::string(atom),
                 DefinitionKey::Guest(value) => self.definition_key(value)?,
-            });
+            };
+            members.push((key, member));
         }
-        let mut done = 0;
-        while done < members.len() {
-            let accessors = &self.active.call_roots[start + done..start + members.len()];
-            let rows: smallvec::SmallVec<[(PropertyKey, Value, PropertyAttributes); 16]> = accessors
-                .iter()
-                .zip(&members[done..])
-                .zip(&keys[done..])
-                .map(|((&accessor, member), &key)| {
-                    (key, Value::UNDEFINED, lazy_member_record(member, accessor).fold_attributes(DEFAULT_PROPERTY_ATTRIBUTES, true))
-                })
-                .collect();
-            let taken = self.add_vacant_run(holder, rows.len(), |index| rows[index]);
-            if taken == 0 {
-                let accessor = self.active.call_roots[start + done];
-                self.define_lazy_member(p, holder, members[done], accessor)?;
-            }
-            done += taken.max(1);
-        }
-        Ok(())
+        self.define_property_rows(
+            holder,
+            &members,
+            Self::ordinary_define_shape,
+            |vm, index, &(key, member)| {
+                let accessor = vm.active.call_roots[start + index];
+                let record = lazy_member_record(member, accessor);
+                (key, Value::UNDEFINED, record.fold_attributes(DEFAULT_PROPERTY_ATTRIBUTES, true))
+            },
+            |vm, index, &(_, member)| {
+                vm.define_lazy_member(p, holder, *member, vm.active.call_roots[start + index])
+            },
+        )
     }
 
     /// Publish a prepared member. Definition order is observable through proxies.
