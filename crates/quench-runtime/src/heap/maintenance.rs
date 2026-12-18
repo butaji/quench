@@ -241,7 +241,7 @@ impl Heap {
     pub(super) fn return_minor_freed_memory(&mut self, payload_before: usize) {
         self.properties.return_free_pages();
         for (kind, arena) in self.side_arenas_mut() {
-            arena.return_free_pages(kind.floor_elems());
+            arena.return_minor_free_pages(kind.floor_elems());
         }
         let freed = payload_before.saturating_sub(self.payload_bytes);
         if exceeds_trim_threshold(freed, payload_before) {
