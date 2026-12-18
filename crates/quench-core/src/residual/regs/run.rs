@@ -172,17 +172,14 @@ fn heap_ins(st: &mut State, base: usize, ins: Ins) -> Result<(), Flow> {
     Ok(())
 }
 
-/// A row call: its operands are pushed above the frame (roots while the row runs) and the row
-/// reads them there, so no argument list is copied into a Rust buffer.
+/// A row call: its operands are read into an inline buffer (no allocation up to its capacity)
+/// and the row runs on them. A row never collects, so the operands need no stack roots.
 fn row_call(code: &Code, st: &mut State, base: usize, row: u16, at: u32, n: u16) -> Result<Boxed, Flow> {
-    let start = st.stack.len();
+    let mut values = Args::new();
     for &a in arguments(code, at, n) {
-        let v = read(&st.stack, base, a);
-        st.stack.push(v);
+        values.push(read(&st.stack, base, a));
     }
-    let result = word(code, &mut st.heap, row, &st.stack[start..]);
-    st.stack.truncate(start);
-    result
+    word(code, &mut st.heap, row, &values)
 }
 
 /// A closure of `func` over the values of its argument-table operands; a definition used as a
