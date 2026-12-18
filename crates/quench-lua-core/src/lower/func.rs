@@ -1,4 +1,5 @@
-//! Function values: `(fn (p1 ... pn) (lua-unwind (reset body)))` for a fixed parameter list,
+//! Function values: `(fn (p1 ... pn) body)` for a fixed parameter list, wrapped as
+//! `(lua-unwind (reset body))` only when a return escapes from a loop,
 //! `(fn args (let ((list (lua-args args)) ...) ...))` for a vararg or a long list.
 
 use quench_core::term::T;
@@ -11,8 +12,8 @@ use super::{analysis, FuncCtx, Lowered, Lowerer, Tail};
 pub(crate) const MAX_FIXED_PARAMS: usize = 4;
 
 impl Lowerer<'_> {
-    /// A function value. `return` escapes to the reset, and an error payload the body receives is
-    /// escaped further (`lua-unwind`).
+    /// A function value. A `return` in tail position is the body's value; one inside a loop
+    /// escapes to the reset of `escaping`.
     pub(crate) fn function(&mut self, params: &[String], variadic: bool, body: &Block) -> Lowered<T> {
         let positional = !variadic && params.len() <= MAX_FIXED_PARAMS;
         let formals: Vec<T> = if positional {
@@ -24,16 +25,29 @@ impl Lowerer<'_> {
         let mark = self.scope_mark();
         let vararg = variadic.then(|| self.fresh("va"));
         let frame = analysis::frame(params, body);
-        self.funcs.push(FuncCtx { vararg, frame });
+        self.funcs.push(FuncCtx { vararg, frame, escapes: false });
         let inner = self.function_body(params, vararg, &formals, positional, body);
-        self.funcs.pop();
+        let escapes = self.funcs.pop().is_some_and(|f| f.escapes);
         self.scope_truncate(mark);
         self.loops = saved_loops;
         let inner = inner?;
-        let reset = self.app("reset", &[inner]);
-        let unwind = self.app("lua-unwind", &[reset]);
+        let code = if escapes { self.escaping(inner) } else { inner };
         let head = if positional { self.list(&formals) } else { formals[0] };
-        Ok(self.app("fn", &[head, unwind]))
+        Ok(self.app("fn", &[head, code]))
+    }
+
+    /// The body of a function with a `return` inside a loop: the reset takes the `return`'s
+    /// results, and an error payload the body receives is escaped further.
+    fn escaping(&mut self, body: T) -> T {
+        let reset = self.app("reset", &[body]);
+        self.app("lua-unwind", &[reset])
+    }
+
+    /// Records that a `return` escapes to the current function's reset.
+    pub(crate) fn mark_escape(&mut self) {
+        if let Some(f) = self.funcs.last_mut() {
+            f.escapes = true;
+        }
     }
 
     /// The body with its parameters and varargs bound: a positional parameter is its formal; the
@@ -59,7 +73,7 @@ impl Lowerer<'_> {
             };
             binds.push((local, init));
         }
-        let mut term = self.block(&body.stmts, Tail::Nil)?;
+        let mut term = self.block(&body.stmts, Tail::Result)?;
         for (local, init) in binds.into_iter().rev() {
             term = self.bind(&local, init, term);
         }

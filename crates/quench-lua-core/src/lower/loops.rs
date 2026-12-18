@@ -1,8 +1,9 @@
-//! Loops. Each loop runs under its own reset. The loop's state is the outer plain locals its
-//! body assigns (`names`): they are parameters of the loop step, so each iteration sees their
-//! values under their own bindings, and the recursive call passes their new values. A loop's
-//! result is `(done . state)`: a normal exit or a `break` yields the final state, while a
-//! `return` or an error reaches the reset as another value and escapes on.
+//! Loops. The loop's state is the outer plain locals its body assigns (`names`): they are
+//! parameters of the loop step, so each iteration sees their values under their own bindings,
+//! and the recursive call passes their new values. A loop's result is `(done . state)`: a normal
+//! exit yields the final state. A loop whose body has a `break` runs under a reset, which takes
+//! that `break`'s `(done . state)`; without a `break` no reset is needed, and a `return` or an
+//! error escapes past the loop to the enclosing reset.
 //!
 //! The loop itself is `((fn (lp) (lp lp inits...)) (fn (lp state...) body))`, where body ends by
 //! calling `(lp lp next...)` to run the next iteration. That call is in tail position, so the
@@ -15,7 +16,7 @@
 use quench_core::term::T;
 use quench_lua_syntax::ast::{Block, Expr, UnOp};
 
-use super::{Lowered, Lowerer, Tail};
+use super::{LoopCtx, Lowered, Lowerer, Tail};
 
 /// An integer literal, possibly negated: a loop whose start and step are such literals is an int
 /// loop, so its entry needs no test.
@@ -33,12 +34,13 @@ const ITER_STATE: i64 = 1;
 const ITER_CTRL: i64 = 2;
 
 impl Lowerer<'_> {
-    /// Runs `f` as a loop body over `names`: `break` in it exits with that state.
-    fn in_loop<X>(&mut self, names: &[String], f: impl FnOnce(&mut Self) -> Lowered<X>) -> Lowered<X> {
-        self.loops.push(names.to_vec());
+    /// Runs `f` as a loop body over `names`: `break` in it exits with that state. Also returns
+    /// whether the body has a `break` for this loop.
+    fn in_loop<X>(&mut self, names: &[String], f: impl FnOnce(&mut Self) -> Lowered<X>) -> Lowered<(X, bool)> {
+        self.loops.push(LoopCtx { names: names.to_vec(), breaks: false });
         let out = f(self);
-        self.loops.pop();
-        out
+        let breaks = self.loops.pop().is_some_and(|l| l.breaks);
+        out.map(|x| (x, breaks))
     }
 
     /// `(list values...)` of the current values of the names, or nil when there are none.
@@ -116,9 +118,13 @@ impl Lowerer<'_> {
         out
     }
 
-    /// Runs a loop under a reset. The result is the loop's `(done . state)`; any other value
-    /// escapes to the enclosing reset.
-    fn checked(&mut self, looped: T) -> T {
+    /// A loop's result. A loop with a `break` runs under a reset, which takes the `(done . state)`
+    /// result, or a `break`'s state. Without a `break` the loop's value is that result already, and
+    /// a `return` or an error escapes to the enclosing reset.
+    fn checked(&mut self, looped: T, breaks: bool) -> T {
+        if !breaks {
+            return looped;
+        }
         let r = self.fresh("r");
         let reset = self.app("reset", &[looped]);
         let is_done = self.app("lua-loop-done?", &[r]);
@@ -134,12 +140,12 @@ impl Lowerer<'_> {
         let mark = self.scope_mark();
         let params = self.bind_params(names);
         let test = self.expr(cond)?;
-        let inner = self.in_loop(names, |me| me.block(&body.stmts, Tail::Recur(lp, names)))?;
+        let (inner, breaks) = self.in_loop(names, |me| me.block(&body.stmts, Tail::Recur(lp, names)))?;
         let done = self.done_state(names);
         self.scope_truncate(mark);
         let iteration = self.app("if", &[test, inner, done]);
         let looped = self.recur(lp, &params, &inits, iteration);
-        Ok(self.checked(looped))
+        Ok(self.checked(looped, breaks))
     }
 
     pub(crate) fn repeat_loop(&mut self, body: &Block, cond: &Expr, names: &[String]) -> Lowered<T> {
@@ -147,10 +153,10 @@ impl Lowerer<'_> {
         let lp = self.fresh("lp");
         let mark = self.scope_mark();
         let params = self.bind_params(names);
-        let iteration = self.in_loop(names, |me| me.block(&body.stmts, Tail::Until(cond, lp, names)));
+        let (iteration, breaks) = self.in_loop(names, |me| me.block(&body.stmts, Tail::Until(cond, lp, names)))?;
         self.scope_truncate(mark);
-        let looped = self.recur(lp, &params, &inits, iteration?);
-        Ok(self.checked(looped))
+        let looped = self.recur(lp, &params, &inits, iteration);
+        Ok(self.checked(looped, breaks))
     }
 
     /// `for var = start, stop, step do body end`. The loop is a step closure like a while loop's:
@@ -177,25 +183,36 @@ impl Lowerer<'_> {
         let states = self.currents(names);
         let lp = self.fresh("lp");
         let control = [self.fresh("i"), self.fresh("left"), self.fresh("lim"), self.fresh("step")];
+        let (closure, breaks) = self.for_step(var, lp, control, body, names)?;
+        let int_known = is_int_literal(start) && step.is_none_or(is_int_literal);
+        let looped = self.for_entry(lp, closure, [ts, tl, tst], &states, int_known);
+        let with_start = self.for_bounds([ts, tl, tst], [s, l, st], check, looped);
+        Ok(self.checked(with_start, breaks))
+    }
+
+    /// The step closure of a numeric for: the loop variable is bound to the control value, then
+    /// the body runs and the step recurs. Also returns whether the body has a `break`.
+    fn for_step(&mut self, var: &str, lp: T, control: [T; 4], body: &Block, names: &[String]) -> Lowered<(T, bool)> {
         let mark = self.scope_mark();
         let cell = self.needs_cell(var);
         let local = self.declare(var, cell);
         let params = self.bind_params(names);
-        let inner = self.in_loop(names, |me| me.block(&body.stmts, Tail::Yield(names)))?;
+        let (inner, breaks) = self.in_loop(names, |me| me.block(&body.stmts, Tail::Yield(names)))?;
         let done = self.done_state(names);
         self.scope_truncate(mark);
         let iteration = self.for_iteration(lp, control, names.len(), inner, done);
         let bound = self.bind(&local, control[0], iteration);
         let mut formals = control.to_vec();
         formals.extend(params);
-        let closure = self.step_closure(lp, &formals, bound);
-        let int_known = is_int_literal(start) && step.is_none_or(is_int_literal);
-        let looped = self.for_entry(lp, closure, [ts, tl, tst], &states, int_known);
+        Ok((self.step_closure(lp, &formals, bound), breaks))
+    }
+
+    /// The start, limit and step of a numeric for, bound around its loop, after its `check`.
+    fn for_bounds(&mut self, [ts, tl, tst]: [T; 3], [s, l, st]: [T; 3], check: T, looped: T) -> T {
         let with_check = self.app("do", &[check, looped]);
         let with_step = self.let1(tst, st, with_check);
         let with_limit = self.let1(tl, l, with_step);
-        let with_start = self.let1(ts, s, with_limit);
-        Ok(self.checked(with_start))
+        self.let1(ts, s, with_limit)
     }
 
     /// The entry of a numeric for, decided once at loop entry as Lua 5.4 does. A loop whose
@@ -277,9 +294,9 @@ impl Lowerer<'_> {
             locals.push(self.declare(name, cell));
         }
         let syms = self.bind_params(state);
-        let inner = self.in_loop(state, |me| me.block(&body.stmts, Tail::Yield(state)));
+        let (inner, breaks) = self.in_loop(state, |me| me.block(&body.stmts, Tail::Yield(state)))?;
         self.scope_truncate(mark);
-        let mut bound = self.unpack(&syms, state_param, inner?);
+        let mut bound = self.unpack(&syms, state_param, inner);
         for (i, local) in locals.iter().enumerate().rev() {
             let init = self.nth(r, i64::try_from(i).unwrap_or(i64::MAX));
             bound = self.bind(local, init, bound);
@@ -290,7 +307,7 @@ impl Lowerer<'_> {
         let done = self.loop_done();
         let run = self.app("cons", &[done, drive]);
         let with_values = self.let1(tv, values, run);
-        Ok(self.checked(with_values))
+        Ok(self.checked(with_values, breaks))
     }
 
     /// `(lua-arg list i)`: element i of a list value, nil past its end.
