@@ -104,7 +104,7 @@ fn run_reports(m: &mut Machine, program: &Program, state: &State, code: T) {
             cost_report::counted(counts, program);
         }
         if trace::on("why") {
-            why::time(m, program, counts, code);
+            why::time(m, Some(counts), code);
         }
     }
     if residual::counters::on() {
@@ -117,6 +117,9 @@ fn run_reports(m: &mut Machine, program: &Program, state: &State, code: T) {
 pub fn check(m: &mut Machine, term: T, clock: &Phases, warm: Warm) -> Result<(), String> {
     let printed = print_program(m, term, clock, warm, true)?;
     cost_report::report(m, &printed, clock);
+    if trace::on("why") {
+        why::time(m, None, printed.code);
+    }
     Ok(())
 }
 
@@ -177,6 +180,7 @@ pub fn fault_message(m: &Machine, fault: Fault) -> String {
     match fault {
         Fault::User(t) => format!("uncaught user fault: {}", read::print(&m.store, t)),
         Fault::NotCallable(t) => format!("internal error: not callable: {}", read::print(&m.store, t)),
+        Fault::Unbound(t) => format!("internal error: unbound: {}", read::print(&m.store, t)),
         other => format!("internal error: {other:?}"),
     }
 }

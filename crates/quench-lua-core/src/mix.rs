@@ -24,30 +24,32 @@ pub fn run_mix(m: &mut Machine, chunk: &Block, script: &str, args: &[String], cl
     load_modules(m)?;
     let ast = qc_ast::block(&mut m.store, chunk);
     m.pinned.push(ast);
-    let arg_ts: Vec<T> = args.iter().map(|a| m.store.bytes(a.as_bytes())).collect();
-    let arg_list = m.store.list(&arg_ts);
-    let quoted_ast = m.store.app("quote", &[ast]);
-    let quoted_args = m.store.app("quote", &[arg_list]);
-    let script_t = m.store.bytes(script.as_bytes());
-    let quoted_script = m.store.app("quote", &[script_t]);
     let interp = m.store.atom("lua-interp-prog");
-    let result = if dev("mix-interp") {
-        let call_args = m.store.app("list", &[quoted_ast, quoted_args, quoted_script]);
-        let call = m.store.app("mx-run-c", &[interp, call_args]);
-        clock.mark("interp", m.store.live());
-        run_term(m, call)
+    let quoted_ast = m.store.app("quote", &[ast]);
+    let (program, inputs) = if dev("mix-interp") {
+        (interp, vec![quoted_ast])
     } else {
         let mix_call = m.store.app("mx-mix", &[interp, quoted_ast]);
         let residual = eval_term(m, mix_call)?;
-        m.pinned.push(residual);
         clock.mark("mix", m.store.live());
-        let quoted_residual = m.store.app("quote", &[residual]);
-        let call_args = m.store.app("list", &[quoted_args, quoted_script]);
-        let call = m.store.app("mx-run-c", &[quoted_residual, call_args]);
-        run_term(m, call)
+        (m.store.app("quote", &[residual]), Vec::new())
     };
+    // Built after mix: a collection during mix frees what no root holds.
+    let call = run_call(m, program, inputs, script, args);
+    let result = run_term(m, call);
     clock.mark("run", m.store.live());
     result
+}
+
+/// `(mx-run-c program (list inputs... args script))`, the run of `program` on the script inputs.
+fn run_call(m: &mut Machine, program: T, mut inputs: Vec<T>, script: &str, args: &[String]) -> T {
+    let arg_ts: Vec<T> = args.iter().map(|a| m.store.bytes(a.as_bytes())).collect();
+    let arg_list = m.store.list(&arg_ts);
+    let script_t = m.store.bytes(script.as_bytes());
+    inputs.push(m.store.app("quote", &[arg_list]));
+    inputs.push(m.store.app("quote", &[script_t]));
+    let call_args = m.store.app("list", &inputs);
+    m.store.app("mx-run-c", &[program, call_args])
 }
 
 /// Loads the manifest's support modules (`mix`, `lua-interp`, ...) into `m`, live under

@@ -14,8 +14,10 @@ const WORDS_ENV: &str = "QUENCH_CORE_WORDS";
 /// The questions `--why` answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// The residual functions that cost the most in this run, with drift against the model.
+    /// The residual functions that cost the most, predicted from the program alone (no run).
     Time,
+    /// The same, with the entries one run counted and the drift against the prediction.
+    Counted,
     /// The phases from reading the file to the run, and the costliest marks of the biggest one.
     Startup,
     /// Resident memory at the peak and at exit, split into the image and the owners' counts.
@@ -28,16 +30,24 @@ impl Mode {
     pub fn parse(name: &str) -> Option<Self> {
         match name {
             "time" => Some(Self::Time),
+            "counted" => Some(Self::Counted),
             "startup" => Some(Self::Startup),
             "rss" => Some(Self::Rss),
             _ => None,
         }
     }
 
+    /// Whether the mode runs the program (`Time` only specializes it).
+    #[must_use]
+    pub fn runs(self) -> bool {
+        self != Self::Time
+    }
+
     /// The `QUENCH_TRACE` reports this mode prints.
     fn traces(self) -> &'static [&'static str] {
         match self {
-            Self::Time => &["why", "counters"],
+            Self::Time => &["why"],
+            Self::Counted => &["why", "counters"],
             Self::Startup => &[],
             Self::Rss => &["rss"],
         }
@@ -47,9 +57,9 @@ impl Mode {
 /// Parses the arguments after `--why`: the mode, then the program and its arguments.
 pub fn parse(args: &[String]) -> Result<(Mode, &[String]), String> {
     let Some((name, rest)) = args.split_first() else {
-        return Err("--why needs a mode: time".into());
+        return Err("--why needs a mode: time, counted, startup or rss".into());
     };
-    let mode = Mode::parse(name).ok_or_else(|| format!("unknown --why mode {name:?}: time"))?;
+    let mode = Mode::parse(name).ok_or_else(|| format!("unknown --why mode {name:?}: time, counted, startup or rss"))?;
     Ok((mode, rest))
 }
 
@@ -57,7 +67,7 @@ pub fn parse(args: &[String]) -> Result<(Mode, &[String]), String> {
 /// during the run, from quench-core's `why` report.
 pub fn report(mode: Mode, clock: &Phases) {
     match mode {
-        Mode::Time => {}
+        Mode::Time | Mode::Counted => {}
         Mode::Startup => startup(clock),
         Mode::Rss => rss(),
     }

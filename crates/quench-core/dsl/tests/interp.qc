@@ -91,3 +91,8 @@
 (p1-law 'proj1-arith '(+ 1 (* 2 3)))
 (p1-law 'proj1-loop '(do (define p1-sum-to (fn (n acc) (if (< n 1) acc (p1-sum-to (- n 1) (+ acc n))))) (p1-sum-to 10 0)))
 (p1-law 'proj1-closure '(let ((mk (fn (n) (fn (x) (+ x n))))) (let ((add5 (mk 5))) (add5 10))))
+
+; A host closure applied by the interpreter keeps its captured environment (eval/env.rs frames).
+(define host-add5 ((fn (n) (fn (x) (+ x n))) 5))
+(check 'host-closure-env (interp '(host-add5 10) ()) 15)
+(check 'env-pairs (env-pairs (item ((fn (a b) (fn (c) c)) 1 2) 3)) '((b 2) (a 1)))

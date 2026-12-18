@@ -43,7 +43,6 @@ fn mix_interp_matches_expected_output() {
 }
 
 #[test]
-#[ignore = "needs polyvariant BTA (TOD-2884)"]
 fn mix_residual_matches_expected_output() {
     assert_fixtures("mix");
 }

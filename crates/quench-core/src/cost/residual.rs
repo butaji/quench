@@ -4,12 +4,17 @@
 //! is not counted, so a loop's `worst` is its cost per iteration. A call to a function whose origin
 //! is a generic Lua operation (`lua-*`) is flagged generic.
 
+mod span;
+
+use std::marker::PhantomData;
+
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::cost::{CALL, Cost};
 use crate::kernel;
 use crate::residual::definitions;
 use crate::term::{NodeRef, Store, Sym, T};
+use span::{Priced, Pricing, Span};
 
 /// Origins with this prefix are generic Lua operations (`lua-index`, `lua-call`, ...).
 pub const GENERIC_PREFIX: &str = "lua-";
@@ -26,47 +31,6 @@ const CLOSURE: Cost = Cost {
     ..Cost::ZERO
 };
 
-/// One expression's cost along its most expensive and its cheapest path.
-#[derive(Clone, Copy, Debug, Default)]
-struct Span {
-    worst: Cost,
-    best: Cost,
-}
-
-impl Span {
-    const ZERO: Self = Self {
-        worst: Cost::ZERO,
-        best: Cost::ZERO,
-    };
-
-    fn of(c: Cost) -> Self {
-        Self { worst: c, best: c }
-    }
-
-    /// `self` then `next`.
-    fn then(self, next: Self) -> Self {
-        Self {
-            worst: self.worst + next.worst,
-            best: self.best + next.best,
-        }
-    }
-
-    /// One of two branches: the dearer for `worst`, the cheaper for `best`.
-    fn either(a: Self, b: Self) -> Self {
-        let worst = if b.worst.units() > a.worst.units() {
-            b.worst
-        } else {
-            a.worst
-        };
-        let best = if b.best.units() < a.best.units() {
-            b.best
-        } else {
-            a.best
-        };
-        Self { worst, best }
-    }
-}
-
 /// The cost of one residual function, with what it calls.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FnCost {
@@ -75,6 +39,11 @@ pub struct FnCost {
     pub worst: Cost,
     /// One execution along the cheapest branch.
     pub best: Cost,
+    /// The same paths priced: Ir and bytes from the kernel rows' prices.
+    pub worst_priced: Priced,
+    pub best_priced: Priced,
+    /// The kernel rows the body calls, one entry per site (the code its run touches).
+    pub rows: Vec<&'static str>,
     /// Calls to the function itself: nonzero makes it a loop, and `worst` its cost per iteration.
     pub self_calls: u64,
     /// The residual functions it calls directly, one entry per call site.
@@ -112,7 +81,7 @@ pub fn main_calls(st: &Store, code: T, origins: &FxHashMap<Sym, String>) -> Vec<
     let Some(&main) = st.items(code).and_then(|items| items.last()) else {
         return Vec::new();
     };
-    let mut walk = Walk {
+    let mut walk: Walk<()> = Walk {
         st,
         defined: &defined,
         origins,
@@ -121,6 +90,8 @@ pub fn main_calls(st: &Store, code: T, origins: &FxHashMap<Sym, String>) -> Vec<
         calls: Vec::new(),
         generic: Vec::new(),
         variable: 0,
+        rows: None,
+        pricing: PhantomData,
     };
     walk.expr(main);
     walk.calls
@@ -192,7 +163,7 @@ impl Entry {
 pub fn entry_cost(st: &Store, body: T) -> Entry {
     let defined = FxHashSet::default();
     let origins = FxHashMap::default();
-    let mut walk = Walk {
+    let mut walk: Walk<()> = Walk {
         st,
         defined: &defined,
         origins: &origins,
@@ -201,6 +172,8 @@ pub fn entry_cost(st: &Store, body: T) -> Entry {
         calls: Vec::new(),
         generic: Vec::new(),
         variable: 0,
+        rows: None,
+        pricing: PhantomData,
     };
     let span = walk.expr(body);
     Entry { worst: span.worst, best: span.best }
@@ -222,7 +195,7 @@ fn function(
     name: Sym,
     f: T,
 ) -> FnCost {
-    let mut walk = Walk {
+    let mut walk: Walk<Priced> = Walk {
         st,
         defined,
         origins,
@@ -231,6 +204,8 @@ fn function(
         calls: Vec::new(),
         generic: Vec::new(),
         variable: 0,
+        rows: Some(Vec::new()),
+        pricing: PhantomData,
     };
     let body = st.items(f).and_then(|i| i.get(2).copied()).unwrap_or(f);
     let span = walk.expr(body);
@@ -238,6 +213,9 @@ fn function(
         name,
         worst: span.worst,
         best: span.best,
+        worst_priced: span.worst_priced,
+        best_priced: span.best_priced,
+        rows: walk.rows.unwrap_or_default(),
         self_calls: walk.self_calls,
         calls: walk.calls,
         generic: walk.generic,
@@ -246,7 +224,7 @@ fn function(
 }
 
 /// The walk over one function's body.
-struct Walk<'a> {
+struct Walk<'a, P: Pricing> {
     st: &'a Store,
     /// Every residual function's name.
     defined: &'a FxHashSet<Sym>,
@@ -258,23 +236,26 @@ struct Walk<'a> {
     calls: Vec<Sym>,
     generic: Vec<Sym>,
     variable: u64,
+    /// The kernel rows called, when the report wants them (`None` when the walk only prices a body).
+    rows: Option<Vec<&'static str>>,
+    pricing: PhantomData<P>,
 }
 
-impl Walk<'_> {
-    fn expr(&mut self, e: T) -> Span {
+impl<P: Pricing> Walk<'_, P> {
+    fn expr(&mut self, e: T) -> Span<P> {
         match self.st.node(e) {
             NodeRef::List(items) if !items.is_empty() => self.form(items),
             _ => Span::ZERO,
         }
     }
 
-    fn seq(&mut self, forms: &[T]) -> Span {
+    fn seq(&mut self, forms: &[T]) -> Span<P> {
         forms
             .iter()
             .fold(Span::ZERO, |acc, &e| acc.then(self.expr(e)))
     }
 
-    fn form(&mut self, items: &[T]) -> Span {
+    fn form(&mut self, items: &[T]) -> Span<P> {
         let st = self.st;
         let Some((&head, args)) = items.split_first() else {
             return Span::ZERO;
@@ -294,7 +275,7 @@ impl Walk<'_> {
     }
 
     /// `(let ((name init) ...) body)`: the initializers, then the body.
-    fn let_form(&mut self, args: &[T]) -> Span {
+    fn let_form(&mut self, args: &[T]) -> Span<P> {
         let st = self.st;
         let &[bindings, body] = args else {
             return Span::ZERO;
@@ -309,7 +290,7 @@ impl Walk<'_> {
     }
 
     /// `(if test then else?)`: the test, a branch, and the dearer or cheaper arm.
-    fn if_form(&mut self, args: &[T]) -> Span {
+    fn if_form(&mut self, args: &[T]) -> Span<P> {
         let [test, then, rest @ ..] = args else {
             return Span::ZERO;
         };
@@ -320,7 +301,7 @@ impl Walk<'_> {
     }
 
     /// `(head args...)`: a residual call, a kernel row, or a call of a computed value.
-    fn call(&mut self, head: T, args: &[T]) -> Span {
+    fn call(&mut self, head: T, args: &[T]) -> Span<P> {
         let st = self.st;
         let arguments = self.seq(args);
         let Some(s) = st.as_sym(head) else {
@@ -333,13 +314,16 @@ impl Walk<'_> {
             Some(p) => {
                 let row = p.cost();
                 self.variable += u64::from(row.variable);
-                Span::of(row.cost).then(arguments)
+                if let Some(rows) = &mut self.rows {
+                    rows.push(p.name);
+                }
+                Span::of_row(row).then(arguments)
             }
             None => Span::of(CALL).then(arguments),
         }
     }
 
-    fn residual_call(&mut self, s: Sym) -> Span {
+    fn residual_call(&mut self, s: Sym) -> Span<P> {
         if Some(s) == self.me {
             self.self_calls += 1;
             return Span::ZERO;
