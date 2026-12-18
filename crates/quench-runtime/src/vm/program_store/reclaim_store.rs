@@ -136,6 +136,9 @@ impl ProgramStore {
             Self::forget_shared_id(&mut self.shared_ids, entry, index);
             crate::code_dependencies::retire(crate::code_dependencies::space::ROOT_CONSTANT, index as u32);
             *slot = None;
+            if let Some(owned) = self.owned_scripts.get_mut(index) {
+                *owned = None;
+            }
             self.context_epoch += 1;
             tally.reclaimed.extend(ProgramId::from_index(index));
         }

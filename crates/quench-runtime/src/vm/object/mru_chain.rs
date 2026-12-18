@@ -1,5 +1,8 @@
 //! The most-recently-recorded chains of a site's inherited and accessor field entries.
 
+use super::field_entries::{
+    ACCESSOR_FIELD_CACHE_WAYS, FieldFactTables, INHERITED_FIELD_CACHE_WAYS,
+};
 use super::*;
 
 /// The `next` of a chain's oldest entry, and the head of a site with none.
@@ -11,6 +14,7 @@ pub(super) trait MruEntry {
     fn key(&self) -> u64;
     fn next(&self) -> u32;
     fn set_next(&mut self, next: u32);
+    fn forget(&mut self);
 }
 
 /// Storage that holds the entries of every site's chain, addressed by index.
@@ -36,10 +40,11 @@ pub(super) fn mru_index_of<P: MruPool>(pool: &P, head: u32, key: u64) -> Option<
 
 /// Records `entry` in the chain that starts at `head`: an entry of its key is
 /// replaced in place, a chain of `ways` entries reuses its oldest one's storage, and any
-/// other entry is added. Returns the chain's new head, or `None` when the head is unchanged.
-/// `ways` is above one, so the oldest entry is never the head the new entry links to.
+/// other entry takes a freed index (`free`) or is added. Returns the chain's new head, or `None`
+/// when the head is unchanged. `ways` is above one, so the oldest entry is never the head the new entry links to.
 pub(super) fn record_mru_entry<P: MruPool>(
     pool: &mut P,
+    free: &mut Vec<u32>,
     head: u32,
     ways: usize,
     mut entry: P::Entry,
@@ -65,10 +70,67 @@ pub(super) fn record_mru_entry<P: MruPool>(
         pool.entry_mut(previous).set_next(MRU_CHAIN_END);
         *pool.entry_mut(index) = entry;
         index
+    } else if let Some(slot) = free.pop() {
+        *pool.entry_mut(slot) = entry;
+        slot
     } else {
         pool.push(entry)
     };
     Some(slot)
+}
+
+/// Forgets the entries of the chain that starts at `head` and frees their indices for `record_mru_entry`.
+fn release_mru_chain<P: MruPool>(pool: &mut P, free: &mut Vec<u32>, head: u32) {
+    let mut index = head;
+    while index != MRU_CHAIN_END {
+        let entry = pool.entry_mut(index);
+        let next = entry.next();
+        entry.forget();
+        free.push(index);
+        index = next;
+    }
+}
+
+impl FieldFactTables {
+    /// Records `entry` in the accessor chain at `head`.
+    pub(in crate::vm) fn record_accessor(
+        &mut self,
+        head: u32,
+        entry: AccessorFieldCache,
+    ) -> Option<u32> {
+        record_mru_entry(
+            &mut self.accessors,
+            &mut self.free_accessors,
+            head,
+            ACCESSOR_FIELD_CACHE_WAYS,
+            entry,
+        )
+    }
+
+    /// Records `entry` in the inherited chain at `head`.
+    pub(in crate::vm) fn record_inherited(
+        &mut self,
+        head: u32,
+        entry: InheritedFieldCache,
+    ) -> Option<u32> {
+        record_mru_entry(
+            &mut self.inherited,
+            &mut self.free_inherited,
+            head,
+            INHERITED_FIELD_CACHE_WAYS,
+            entry,
+        )
+    }
+
+    /// Frees the accessor chain at `head`, which no site names any more.
+    pub(in crate::vm) fn release_accessor_chain(&mut self, head: u32) {
+        release_mru_chain(&mut self.accessors, &mut self.free_accessors, head);
+    }
+
+    /// Frees the inherited chain at `head`, which no site names any more.
+    pub(in crate::vm) fn release_inherited_chain(&mut self, head: u32) {
+        release_mru_chain(&mut self.inherited, &mut self.free_inherited, head);
+    }
 }
 
 impl MruEntry for AccessorFieldCache {
@@ -82,6 +144,9 @@ impl MruEntry for AccessorFieldCache {
     }
     fn set_next(&mut self, next: u32) {
         self.next = next;
+    }
+    fn forget(&mut self) {
+        AccessorFieldCache::forget(self);
     }
 }
 
@@ -109,6 +174,9 @@ impl MruEntry for InheritedFieldCache {
     }
     fn set_next(&mut self, next: u32) {
         self.next = next;
+    }
+    fn forget(&mut self) {
+        InheritedFieldCache::forget(self);
     }
 }
 

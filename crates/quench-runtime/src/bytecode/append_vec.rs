@@ -230,9 +230,10 @@ impl<T> Default for AppendVec<T> {
 }
 
 impl<T: Clone> Clone for AppendVec<T> {
-    /// A copy with the capacity of the original, so the copy's functions append as well.
+    /// A copy of exactly the entries: the headroom a table reserves is for its chunks, which
+    /// append to the program's own tables (`ProgramStore::accepts_chunks`).
     fn clone(&self) -> Self {
-        Self::with_headroom(self.to_vec(), self.spare())
+        Self::from(self.to_vec())
     }
 }
 
@@ -269,14 +270,13 @@ mod tests {
         assert_eq!(table[0], 9);
     }
 
-    /// A clone keeps the room its original had.
+    /// A clone holds exactly the original's entries, not its headroom.
     #[test]
-    fn clone_keeps_headroom() {
+    fn clone_drops_headroom() {
         let table = AppendVec::with_headroom(vec![1u8], 2);
         let copy = table.clone();
-        copy.append([2, 3].into_iter());
-        assert_eq!(&*copy, [1, 2, 3]);
-        assert_eq!(&*table, [1]);
+        assert_eq!(copy.capacity(), 1);
+        assert_eq!(&*copy, [1]);
     }
 
     /// `spare` is what a caller checks before appending, so production never reaches the panic.

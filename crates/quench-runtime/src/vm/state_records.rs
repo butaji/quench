@@ -254,13 +254,13 @@ impl FieldSites {
 
     /// Empties the entry of `site` in every per-site table, to that table's empty entry.
     pub(super) fn reset_site(&mut self, site: usize) {
-        self.release_add_sets(site..site + 1);
+        self.release_sites(site..site + 1);
         each_field_site_table!(self, |table, empty| table.set(site, empty));
     }
 
     /// Empties every per-site table.
     pub(super) fn reset_all(&mut self) {
-        self.release_add_sets(0..self.add_indices.len());
+        self.release_sites(0..self.add_indices.len());
         each_field_site_table!(self, |table, _| table.reset());
     }
 
@@ -283,19 +283,21 @@ impl FieldSites {
     /// Empties the entries of `range` in every per-site table.
     pub(super) fn empty_range_all(&mut self, range: std::ops::Range<usize>) {
         let (start, end) = (range.start, range.end);
-        self.release_add_sets(start..end);
+        self.release_sites(start..end);
         each_field_site_table!(self, |table, _| table.empty_range(start..end));
     }
 
-    /// Releases the add sets the sites of `range` name (`FieldFactTables::release_add_set`), before
-    /// their indices empty.
-    fn release_add_sets(&mut self, range: std::ops::Range<usize>) {
+    /// Releases the add sets, accessor chains and inherited chains the sites of `range` name (`FieldFactTables`),
+    /// before their indices empty.
+    fn release_sites(&mut self, range: std::ops::Range<usize>) {
         let mut tables = self.tables.borrow_mut();
         for site in range.start..range.end.min(self.add_indices.len()) {
             let set = self.add_indices.get(site);
             if set != super::site_entries::NO_FIELD_ADD_SET {
                 tables.release_add_set(set);
             }
+            tables.release_accessor_chain(self.accessor_indices.get(site));
+            tables.release_inherited_chain(self.inherited_indices.get(site));
         }
     }
 }
@@ -367,12 +369,13 @@ pub struct ProgramState {
     pub(super) lowered_tier0: std::cell::RefCell<Vec<(usize, u32)>>,
     pub(super) cache_layouts: Vec<ProgramCacheLayout>,
     /// The cache-site ranges of reclaimed programs, by their site counts, which the next
-    /// program with the same counts takes over (`append_cache_layout`): a loop of `eval` or
+    /// program that fits in one takes its prefix of (`take_free_cache_layout`): a loop of `eval` or
     /// `new Function` makes programs alike, and each had appended ranges that never shrink.
     pub(super) free_cache_layouts:
         FxHashMap<crate::bytecode::CacheSiteCounts, Vec<ProgramCacheLayout>>,
-    /// Each program's context by its index (`program_context`), derived on its first use.
-    pub(super) contexts: Vec<crate::vm::pinned::Pinned<ProgramContext>>,
+    /// Each program's context by its index (`program_context`), derived on its first use and
+    /// freed when its program is reclaimed.
+    pub(super) contexts: Vec<Option<crate::vm::pinned::Pinned<ProgramContext>>>,
     /// The context active before any program is, which `active_context` names until then.
     pub(super) idle_context: Box<ProgramContext>,
     /// The compiled chunk of each first-call stub, by its program and function, while both live.

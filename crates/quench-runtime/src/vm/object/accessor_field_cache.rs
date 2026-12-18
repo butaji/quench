@@ -330,10 +330,7 @@ impl Vm {
     fn record_accessor_entry(&mut self, site: usize, entry: AccessorFieldCache) {
         let head = self.field.accessor_indices.get(site);
         let (fact, layout) = (entry.fact, entry.layout);
-        let recorded = {
-            let mut tables = self.field.tables.borrow_mut();
-            record_mru_entry(&mut tables.accessors, head, ACCESSOR_FIELD_CACHE_WAYS, entry)
-        };
+        let recorded = self.field.tables.borrow_mut().record_accessor(head, entry);
         if let Some(slot) = recorded {
             self.field.accessor_indices.set(site, slot);
             self.note_field_cache_write(site);

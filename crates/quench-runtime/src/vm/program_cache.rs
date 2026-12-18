@@ -67,12 +67,7 @@ impl Vm {
     ) {
         debug_assert_eq!(id.raw() as usize, self.program.cache_layouts.len());
         self.programs.bump_context_epoch();
-        if let Some(layout) = self
-            .program
-            .free_cache_layouts
-            .get_mut(&sites)
-            .and_then(Vec::pop)
-        {
+        if let Some(layout) = self.take_free_cache_layout(sites) {
             self.empty_cache_ranges(layout);
             self.program.cache_layouts.push(layout);
             return;
@@ -91,6 +86,46 @@ impl Vm {
         self.field_caches_moved();
         self.method.caches.borrow_mut().extend_empty(sites.methods);
         self.shape.object.extend_empty(sites.objects);
+    }
+
+    /// Takes the best-fitting freed range for a program with `sites`: the smallest whose counts
+    /// hold `sites` in every table. The program takes its prefix of each table; the tail stays free.
+    fn take_free_cache_layout(
+        &mut self,
+        sites: crate::bytecode::CacheSiteCounts,
+    ) -> Option<ProgramCacheLayout> {
+        let (&counts, _) = self
+            .program
+            .free_cache_layouts
+            .iter()
+            .filter(|(free, layouts)| !layouts.is_empty() && sites.fits_within(**free))
+            .min_by_key(|(free, _)| usize::from(free.fields) + free.methods + free.objects)?;
+        let free = self.program.free_cache_layouts.get_mut(&counts)?.pop()?;
+        let fields = usize::from(sites.fields);
+        let tail = crate::bytecode::CacheSiteCounts {
+            fields: counts.fields - sites.fields,
+            methods: counts.methods - sites.methods,
+            objects: counts.objects - sites.objects,
+        };
+        if tail != crate::bytecode::CacheSiteCounts::default() {
+            let tail_layout = ProgramCacheLayout::at(
+                free.field_base + fields,
+                free.method_base + sites.methods,
+                free.object_base + sites.objects,
+                tail,
+            );
+            self.program
+                .free_cache_layouts
+                .entry(tail)
+                .or_default()
+                .push(tail_layout);
+        }
+        Some(ProgramCacheLayout::at(
+            free.field_base,
+            free.method_base,
+            free.object_base,
+            sites,
+        ))
     }
 
     /// Empties every cache entry in `layout`'s ranges, which a reclaimed program left, for
@@ -117,13 +152,14 @@ impl Vm {
             .empty_range(layout.object_base..layout.object_base + layout.sites.objects);
     }
 
-    /// Files the cache-site ranges of reclaimed `programs` for programs with the same site
-    /// counts to take over (`free_cache_layouts`).
+    /// Files the cache-site ranges of reclaimed `programs` for programs that fit in them to take
+    /// over (`take_free_cache_layout`), and empties the reclaimed programs' layouts.
     pub(crate) fn free_cache_layouts_of(&mut self, programs: impl IntoIterator<Item = ProgramId>) {
         for program in programs {
-            let Some(&layout) = self.program.cache_layouts.get(program.raw() as usize) else {
+            let Some(layout) = self.program.cache_layouts.get_mut(program.raw() as usize) else {
                 continue;
             };
+            let layout = std::mem::take(layout);
             if layout.sites != crate::bytecode::CacheSiteCounts::default() {
                 self.empty_cache_ranges(layout);
                 self.program
@@ -150,7 +186,7 @@ impl Vm {
     pub(crate) fn program_context(&mut self, program: ProgramId) -> *const ProgramContext {
         let epoch = self.programs.context_epoch();
         match self.program.contexts.get(program.raw() as usize) {
-            Some(context) if context.epoch == epoch => &**context,
+            Some(Some(context)) if context.epoch == epoch => &**context,
             _ => self.derive_program_context(program, epoch),
         }
     }
@@ -161,9 +197,7 @@ impl Vm {
     fn derive_program_context(&mut self, program: ProgramId, epoch: u64) -> *const ProgramContext {
         let index = program.raw() as usize;
         while self.program.contexts.len() <= index {
-            self.program
-                .contexts
-                .push(crate::vm::pinned::Pinned::new(ProgramContext::idle()));
+            self.program.contexts.push(None);
         }
         let (code, views, constants) = match self.programs.residual(program) {
             Some(code) => (
@@ -183,7 +217,8 @@ impl Vm {
         let layout = self.program.cache_layouts.get(index);
         let layout = layout.copied().unwrap_or_default();
         let field_entries = self.field.caches.entries_from(layout.field_base);
-        let context = &mut self.program.contexts[index];
+        let context = self.program.contexts[index]
+            .get_or_insert_with(|| crate::vm::pinned::Pinned::new(ProgramContext::idle()));
         **context = ProgramContext {
             epoch,
             code,
@@ -218,7 +253,9 @@ impl Vm {
             unreachable!("a lane target names a program the store holds");
         };
         let views = std::ptr::from_ref(views);
-        let context = &mut self.program.contexts[program.raw() as usize];
+        let context = self.program.contexts[program.raw() as usize]
+            .as_mut()
+            .expect("a lane target's context is derived");
         context.views = views;
         &**context
     }
