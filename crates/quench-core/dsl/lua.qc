@@ -128,15 +128,15 @@
 (define lua-bump (fn (a) (store! a 5 (+ (load a 5) 1))))
 ; Store key at the probed slot p of its hash cell: a fresh slot takes the key (claim).
 (define lua-put-at (fn (a p key v)
-  (let ((hc (load a 2)) (i (probe-slot p)))
+  (let ((hc (load a lua-hash-slot)) (i (probe-slot p)))
     (do (lua-bump a)
         (if (probe-found? p) () (do (lua-claim a i key) (store! hc (* 2 i) key)))
         (store! hc (+ (* 2 i) 1) v)))))
 ; Store into a hash cell that has room (no growth check).
-(define lua-hput-raw (fn (a key v) (lua-put-at a (hash-find (load a 2) key) key v)))
+(define lua-hput-raw (fn (a key v) (lua-put-at a (hash-find (load a lua-hash-slot) key) key v)))
 ; A fresh slot i takes key: the used count and the shape grow. The row (table-set) counts its own
 ; claims, so it records only the shape (lua-shape-claim).
-(define lua-shape-claim (fn (a i key) (store! a 6 (lua-shape-child (load a 6) key i))))
+(define lua-shape-claim (fn (a i key) (store! a lua-shape-slot (lua-shape-child (load a lua-shape-slot) key i))))
 (define lua-claim (fn (a i key)
   (do (store! a 3 (+ (load a 3) 1))
       (lua-shape-claim a i key))))
@@ -147,31 +147,31 @@
           (lua-reinsert a old (+ i 1) cap))))))
 ; A fresh hash cell of `cap` slots, holding the live entries of the old one.
 (define lua-hrehash (fn (a cap)
-  (let ((old (load a 2)) (fresh (alloc (* 2 cap))))
+  (let ((old (load a lua-hash-slot)) (fresh (alloc (* 2 cap))))
     (do (store! a 2 fresh)
         (store! a 3 0)
-        (store! a 6 (lua-shape-child lua-shape-root cap 0))
+        (store! a lua-shape-slot (lua-shape-child lua-shape-root cap 0))
         (if (nil? old) () (lua-reinsert a old 0 (lua-hcap old)))
         ()))))
 ; Store under key of a hash part with a probe p (hash-find's packed word): an existing key is
 ; overwritten in its slot, a nil value under an absent key stores nothing, and any other absent key
 ; takes the probed slot (or a grown cell, which is probed again).
 (define lua-hset (fn (a key v)
-  (let ((hc (load a 2)))
+  (let ((hc (load a lua-hash-slot)))
     (if (nil? hc) (if (nil? v) () (lua-hinsert a key v))
       (let ((p (hash-find hc key)))
         (if (probe-found? p) (do (lua-bump a) (store! hc (+ (* 2 (probe-slot p)) 1) v))
           (if (nil? v) () (lua-hinsert-at a key v p))))))))
 ; Full when the used count (with the new key) passes 3/4 of the cell's capacity.
 (define lua-full? (fn (a)
-  (let ((hc (load a 2)))
+  (let ((hc (load a lua-hash-slot)))
     (< (* 3 (lua-hcap hc)) (* 4 (+ (load a 3) 1))))))
 ; A new key takes the probed slot p, or a grown cell's slot when the cell is full.
 (define lua-hinsert-at (fn (a key v p)
   (if (lua-full? a) (lua-hinsert a key v) (lua-put-at a p key v))))
 ; A new key takes a fresh slot (growing the cell first when it is full or absent).
 (define lua-hinsert (fn (a key v)
-  (let ((hc (load a 2)))
+  (let ((hc (load a lua-hash-slot)))
     (if (nil? hc)
         (do (lua-hrehash a 8) (lua-hput-raw a key v))
         (if (lua-full? a)
@@ -241,7 +241,7 @@
     (if (< p n)
         (if (nil? (load (load a 0) p)) (lua-next-pos t (+ p 1))
             (list (+ p 1) (+ p 1) (load (load a 0) p)))
-        (let ((hc (load a 2)))
+        (let ((hc (load a lua-hash-slot)))
           (if (nil? hc) () (lua-hash-scan hc p (- p n) (lua-hcap hc))))))))
 (define lua-hash-scan (fn (hc p q cap)
   (if (< q cap)
@@ -254,7 +254,7 @@
   (let ((a (item t 1)) (key (lua-key k)))
     (if (and (int? key) (and (< 0 key) (< key (+ (load a 1) 1))))
         key
-        (+ (load a 1) (+ (probe-slot (hash-find (load a 2) key)) 1))))))
+        (+ (load a 1) (+ (probe-slot (hash-find (load a lua-hash-slot) key)) 1))))))
 (define lua-next (fn (t k)
   (let ((r (lua-next-pos t (if (nil? k) 0 (lua-after t k)))))
     (if (nil? r) () (list (item r 1) (item r 2))))))
@@ -355,10 +355,23 @@
 ; metatable is often one per object), and every table of the entry to be unchanged since the fill.
 ; Every hash write and metatable change bumps the version, so a stale entry is never used; a miss
 ; refills the entry. Methods found deeper than two tables are not cached.
-; A site's block is 58 words: the eight method ways (words 0..55), then the field cache (words
-; 56 and 57: the shape and the hash index of obj.name, see lua-index-site).
-(define lua-site-alloc (fn (n) (alloc (* 58 n))))
-(define lua-way (fn (s c) (+ (* 58 s) (* 7 (band (term-id c) 7)))))
+; A site's block is lua-site-stride words: the method ways (words 0..55), then the field entry
+; (lua-site-field: the shape and the value offset of obj.name, see lua-index-site).
+; The layout facts of a table and of its site blocks, each named once here:
+(define lua-site-stride 58)
+(define lua-way-words 7)
+(define lua-way-mask 7)
+(define lua-hash-slot 2)
+(define lua-shape-slot 6)
+(define lua-version-slot 5)
+(define lua-site-field 56)
+; The field entry's words: the guard (the table's shape) at lua-site-field, the value offset at
+; lua-site-field + 1 (see rows::site_get). A hash cell holds a key at 2i and its value at 2i+1.
+(define lua-site-layout (bor lua-shape-slot (shl lua-hash-slot 8)))
+(define lua-site-field-of (fn (s) (+ (* lua-site-stride s) lua-site-field)))
+(define lua-value-offset (fn (i) (+ 1 (* 2 i))))
+(define lua-site-alloc (fn (n) (alloc (* lua-site-stride n))))
+(define lua-way (fn (s c) (+ (* lua-site-stride s) (* lua-way-words (band (term-id c) lua-way-mask)))))
 (define lua-ver (fn (t) (load (item t 1) 5)))
 (define lua-site-index (fn (sites s o name)
   (if (lua-table? o)
@@ -404,8 +417,8 @@
 (define lua-method3 (fn (sites s o name a b c) (lua-call4 (lua-site-index sites s o name) o a b c)))
 
 ; ---- field sites: obj.name for a constant name ------------------------------------------
-; Site s caches, in words 58*s+56 and 58*s+57, the shape and hash index of the last table that
-; had the name in its own hash part. A table of that shape holds the name at that index, so the
+; Site s caches, in its field entry (lua-site-field-of s), the shape and value offset of the last
+; table that had the name in its own hash part. A table of that shape holds the name at that index, so the
 ; value word is read directly (one eq on the shape). A nil value (absent or a tombstone) takes the
 ; full path, which also consults the metatable. A write to a present, non-nil field skips the
 ; __newindex check (Lua consults it only for absent keys), and so does a write to a tombstone of a
@@ -413,19 +426,19 @@
 ; The fast paths are single functions: each residual call costs more than the probe it saves.
 ; Caches the name's index if a's own hash part holds it (present or tombstone) under a's shape.
 (define lua-fill-field (fn (sites s a name)
-  (let ((hc (load a 2)))
+  (let ((hc (load a lua-hash-slot)))
     (if (nil? hc) ()
       (let ((p (hash-find hc name)))
         (if (probe-found? p)
-          (do (store! sites (+ (* 58 s) 56) (load a 6))
-              (store! sites (+ (* 58 s) 57) (probe-slot p)))
+          (do (store! sites (lua-site-field-of s) (load a lua-shape-slot))
+              (store! sites (+ (lua-site-field-of s) 1) (lua-value-offset (probe-slot p))))
           ()))))))
+; obj.name: the header's field entry answers a hit in one site-get; a nil is a miss, which takes
+; the full path (it also consults the metatable).
 (define lua-index-site (fn (sites s o name)
   (if (lua-table? o)
-      (let ((a (item o 1)))
-        (let ((j (if (eq (load a 6) (load sites (+ (* 58 s) 56))) (+ 1 (* 2 (load sites (+ (* 58 s) 57)))) ())))
-          (let ((v (if (nil? j) () (load (load a 2) j))))
-            (if (nil? v) (lua-index-site-slow sites s o name) v))))
+      (let ((v (site-get (item o 1) sites (lua-site-field-of s) lua-site-layout)))
+        (if (nil? v) (lua-index-site-slow sites s o name) v))
       (lua-index o name))))
 (define lua-index-site-slow (fn (sites s o name)
   (let ((v (lua-index o name)))
@@ -433,9 +446,9 @@
 (define lua-setindex-site (fn (sites s o name v)
   (if (lua-table? o)
       (let ((a (item o 1)))
-        (let ((j (if (eq (load a 6) (load sites (+ (* 58 s) 56))) (+ 1 (* 2 (load sites (+ (* 58 s) 57)))) ())))
-          (if (and (not (nil? j)) (or (not (nil? (load (load a 2) j))) (nil? (load a 4))))
-              (do (store! a 5 (+ (load a 5) 1)) (store! (load a 2) j v))
+        (let ((j (if (eq (load a lua-shape-slot) (load sites (lua-site-field-of s))) (load sites (+ (lua-site-field-of s) 1)) ())))
+          (if (and (not (nil? j)) (or (not (nil? (load (load a lua-hash-slot) j))) (nil? (load a 4))))
+              (do (store! a lua-version-slot (+ (load a lua-version-slot) 1)) (store! (load a lua-hash-slot) j v))
               (do (lua-setindex o name v) (lua-fill-field sites s a name)))))
       (lua-setindex o name v))))
 

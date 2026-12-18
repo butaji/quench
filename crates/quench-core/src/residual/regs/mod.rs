@@ -20,13 +20,13 @@ mod tests;
 
 pub use binary::{BinArgs, Operator, op};
 pub use codec::{decode, encode};
-pub use heap_ops::{Hot, heap1, heap2, heap3, heap_op};
+pub use heap_ops::{Hot, heap1, heap2, heap3, heap4, heap_op};
 pub use emit::{Links, Lifts, compile};
 pub use run::{Frame, Mark, frame_up, run};
 
 use crate::kernel::WordFn;
 use crate::repr::word::Boxed;
-use crate::residual::row::{BINARY, Binary, HeapRow, TERNARY, UNARY};
+use crate::residual::row::{BINARY, Binary, HeapRow, QUATERNARY, TERNARY, UNARY};
 use crate::term::{Sym, T};
 
 /// A frame slot.
@@ -58,6 +58,7 @@ pub enum Ins {
     FnP(Hot<UNARY>),
     Len(Hot<UNARY>),
     FnArity(Hot<UNARY>),
+    SiteGet(Hot<QUATERNARY>),
     /// The other heap rows, on one, two or three operands (the row's `call`).
     Heap1 { row: HeapRow, dst: Reg, args: [Opnd; 1] },
     Heap2 { row: HeapRow, dst: Reg, args: [Opnd; 2] },

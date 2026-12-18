@@ -119,7 +119,7 @@ fn exec<'p, const COUNT: bool>(prog: &'p Program, st: &mut State, cur: &mut Curs
             Ins::Lt(args) => bin::<op::Lt>(prog, cur.code, st, args, |o| m.get(o))?,
             Ins::Le(args) => bin::<op::Le>(prog, cur.code, st, args, |o| m.get(o))?,
             Ins::Eq(args) => bin::<op::Eq>(prog, cur.code, st, args, |o| m.get(o))?,
-            Ins::Load(_) | Ins::Item(_) | Ins::Store(_) | Ins::ListP(_) | Ins::IntP(_) | Ins::FnP(_) | Ins::Len(_) | Ins::FnArity(_)
+            Ins::Load(_) | Ins::Item(_) | Ins::Store(_) | Ins::ListP(_) | Ins::IntP(_) | Ins::FnP(_) | Ins::Len(_) | Ins::FnArity(_) | Ins::SiteGet(_)
             | Ins::Heap1 { .. } | Ins::Heap2 { .. } | Ins::Heap3 { .. } => heap_ins(&mut st.heap, ins, |o| m.get(o))?,
             Ins::Jump { to } => {
                 if (to as usize) < m.at() {

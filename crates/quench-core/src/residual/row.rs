@@ -125,9 +125,11 @@ fn binary_node(op: Binary, word: WordFn, a: Operand, b: Operand) -> Node {
 /// Operand counts of the heap rows that get a node of their own, and of the binary rows.
 pub const UNARY: usize = 1;
 pub const TERNARY: usize = 3;
+/// The operand count of a four-operand row (a field site: header, cache, entry, layout).
+pub const QUATERNARY: usize = 4;
 
 /// The number of hot heap rows.
-pub const HEAP_ROWS: usize = 13;
+pub const HEAP_ROWS: usize = 14;
 
 /// A hot heap row the printers call directly: the closure printer's node and the register
 /// code's instruction both run it. Its meaning is the row's own generic body at `Heap`, which
@@ -148,6 +150,7 @@ pub enum HeapRow {
     FnArity,
     TermId,
     CellLen,
+    SiteGet,
 }
 
 impl HeapRow {
@@ -166,6 +169,7 @@ impl HeapRow {
         Self::FnArity,
         Self::TermId,
         Self::CellLen,
+        Self::SiteGet,
     ];
 }
 
@@ -190,6 +194,7 @@ const SPECS: [Spec; HEAP_ROWS] = [
     Spec { name: "fn-arity", arity: UNARY, word: rows::fn_arity::<Heap> },
     Spec { name: "term-id", arity: UNARY, word: rows::term_id::<Heap> },
     Spec { name: "cell-len", arity: UNARY, word: rows::cell_len::<Heap> },
+    Spec { name: "site-get", arity: QUATERNARY, word: rows::site_get::<Heap> },
 ];
 
 /// The hot heap row `name` when it takes `arity` operands; the printers share this selection.
@@ -238,6 +243,7 @@ impl HeapRow {
             (Self::Band, &[x, y]) => int_op(x, y, |a, b| Some(a & b)),
             (Self::Div, &[x, y]) => int_op(x, y, i64::checked_div),
             (Self::CellLen, &[cell]) => heap.cell_len_hot(cell),
+            (Self::SiteGet, &[header, cache, entry, layout]) => heap.site_get_hot(header, cache, entry, layout),
             _ => None,
         }
     }

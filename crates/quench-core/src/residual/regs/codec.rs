@@ -5,11 +5,11 @@
 //! Layout: the frame's slots, the constant base, the instructions (each `INS_WORDS` words: a tag and
 //! its fields), the argument operands, the constant sources (a kind and an id), the row names.
 
-use super::{BinArgs, Code, Ins, Konst, Opnd, Reg, heap1, heap2, heap3};
+use super::{BinArgs, Code, Ins, Konst, Opnd, Reg, heap1, heap2, heap3, heap4};
 use crate::heap::Heap;
 use crate::kernel;
 use crate::repr::word::Boxed;
-use crate::residual::row::{BINARY, Binary, TERNARY, UNARY, heap_row_of_word};
+use crate::residual::row::{BINARY, Binary, HeapRow, TERNARY, UNARY, heap_row_of_word};
 use crate::term::{Store, Sym, T};
 
 const INS_WORDS: usize = 6;
@@ -34,6 +34,7 @@ const T_CLOSURE: u32 = 14;
 const T_ENTER: u32 = 15;
 const T_LEAVE: u32 = 16;
 const T_ABORT: u32 = 17;
+const T_SITE: u32 = 18;
 
 /// The code's words (see the module's layout).
 #[must_use]
@@ -138,16 +139,24 @@ fn binary_of_word(w: u32) -> Option<Binary> {
     })
 }
 
+/// A heap row's tag and fields: a four-operand row (`site-get`) carries its row in its tag.
+fn heap_words(row: HeapRow, dst: Reg, args: &[Opnd]) -> [u32; INS_WORDS] {
+    if let (HeapRow::SiteGet, &[a, b, c, d]) = (row, args) {
+        return [T_SITE, u32::from(dst), u32::from(a), u32::from(b), u32::from(c), u32::from(d)];
+    }
+    let tag = match args.len() {
+        UNARY => T_HEAP1,
+        BINARY => T_HEAP2,
+        _ => T_HEAP3,
+    };
+    let [a, b, c]: [u32; TERNARY] = std::array::from_fn(|i| args.get(i).map_or_else(Default::default, |&o| u32::from(o)));
+    [tag, row as u32, u32::from(dst), a, b, c]
+}
+
 /// An instruction as its tag and fields, padded to `INS_WORDS`.
 fn ins_words(ins: Ins) -> [u32; INS_WORDS] {
     if let Some((row, dst, args)) = ins.heap_call() {
-        let tag = match args.len() {
-            UNARY => T_HEAP1,
-            BINARY => T_HEAP2,
-            _ => T_HEAP3,
-        };
-        let [a, b, c]: [u32; TERNARY] = std::array::from_fn(|i| args.get(i).map_or_else(Default::default, |&o| u32::from(o)));
-        return [tag, row as u32, u32::from(dst), a, b, c];
+        return heap_words(row, dst, args);
     }
     if let Some((op, args)) = ins.as_bin() {
         let r = u32::from;
@@ -223,15 +232,25 @@ fn closure_of(w: &[u32]) -> Option<Ins> {
     Some(Ins::Closure { func, at, n: u16::try_from(n).ok()?, dst: reg(dst)? })
 }
 
+/// A heap instruction from its tag and fields (see `heap_words`).
+fn heap_of(tag: u32, w: &[u32]) -> Option<Ins> {
+    let [_, a, b, c, d, e] = *w else { return None };
+    Some(match tag {
+        T_HEAP1 => heap1(heap_row_of_word(a)?, reg(b)?, reg(c)?),
+        T_HEAP2 => heap2(heap_row_of_word(a)?, reg(b)?, reg(c)?, reg(d)?),
+        T_HEAP3 => heap3(heap_row_of_word(a)?, reg(b)?, reg(c)?, reg(d)?, reg(e)?),
+        T_SITE => heap4(HeapRow::SiteGet, reg(a)?, [reg(b)?, reg(c)?, reg(d)?, reg(e)?])?,
+        _ => return None,
+    })
+}
+
 fn value_of(w: &[u32]) -> Option<Ins> {
     let [tag, a, b, c, d, e] = *w else { return None };
     let small = |x: u32| u16::try_from(x).ok();
     Some(match tag {
         T_MOV => Ins::Mov { dst: reg(a)?, src: reg(b)? },
         T_BIN => Ins::bin(binary_of_word(a)?, BinArgs { row: small(b)?, dst: reg(c)?, a: reg(d)?, b: reg(e)? }),
-        T_HEAP1 => heap1(heap_row_of_word(a)?, reg(b)?, reg(c)?),
-        T_HEAP2 => heap2(heap_row_of_word(a)?, reg(b)?, reg(c)?, reg(d)?),
-        T_HEAP3 => heap3(heap_row_of_word(a)?, reg(b)?, reg(c)?, reg(d)?, reg(e)?),
+        T_HEAP1 | T_HEAP2 | T_HEAP3 | T_SITE => heap_of(tag, w)?,
         T_ROW => Ins::Row { row: small(a)?, at: b, n: small(c)?, dst: reg(d)? },
         T_CALL => Ins::Call { func: a, at: b, n: small(c)?, dst: reg(d)? },
         T_TAIL => Ins::Tail { func: a, at: b, n: small(c)? },
