@@ -1,5 +1,6 @@
 //! The core's build configuration (`quench-runtime/build_shared.rs`) for this layer: lane tail
 //! calls and the profiled cfg must agree with the core's, since both compile the same lane code.
+use std::io::Read;
 use std::path::Path;
 use std::{env, fs, io, process::Command};
 
@@ -16,9 +17,12 @@ use shared::{lane_cfgs, sibling_calls};
 // The core's FNV-1a (`quench-runtime/src/fnv.rs`), shared with the runtime's row kinds.
 include!("../quench-runtime/src/fnv.rs");
 
+const SOURCE_BUFFER_SIZE: usize = 16 * 1024;
+type SourceBuffer = [u8; SOURCE_BUFFER_SIZE];
+
 /// Fold each directory in name order. Watch exactly the inputs mixed into
 /// the ABI stamp. An unreadable input must never yield a partial identity.
-fn mix_sources(mut hash: u64, directory: &Path) -> io::Result<u64> {
+fn mix_sources(mut hash: u64, directory: &Path, buffer: &mut SourceBuffer) -> io::Result<u64> {
     let mut entries = fs::read_dir(directory)?
         .map(|entry| entry.map(|entry| entry.path()))
         .collect::<io::Result<Vec<_>>>()?;
@@ -28,11 +32,19 @@ fn mix_sources(mut hash: u64, directory: &Path) -> io::Result<u64> {
             continue;
         }
         if path.is_dir() {
-            hash = mix_sources(hash, &path)?;
+            hash = mix_sources(hash, &path, buffer)?;
         } else {
             println!("cargo::rerun-if-changed={}", path.display());
             hash = fnv_bytes(hash, path.as_os_str().as_encoded_bytes());
-            hash = fnv_bytes(hash, &fs::read(path)?);
+            let mut file = fs::File::open(path)?;
+            loop {
+                match file.read(buffer) {
+                    Ok(0) => break,
+                    Ok(n) => hash = fnv_bytes(hash, &buffer[..n]),
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error),
+                }
+            }
         }
     }
     Ok(hash)
@@ -53,8 +65,9 @@ fn rustc_version() -> Vec<u8> {
 /// edit to the core alone rebuilds the engine, whose ID must change with it.
 fn build_id() -> io::Result<u64> {
     let mut hash = FNV_OFFSET_BASIS;
+    let mut buffer = [0u8; SOURCE_BUFFER_SIZE];
     for root in ["src", "../quench-runtime/src", "../quench-layout/src"] {
-        hash = mix_sources(hash, Path::new(root))?;
+        hash = mix_sources(hash, Path::new(root), &mut buffer)?;
     }
     // An image's ABI: the source, the target and the lane call convention. Profiles only choose
     // code generation, so a host compiler and a static image's cold support built with different
@@ -75,7 +88,10 @@ fn main() -> io::Result<()> {
     // check rustc already tracks the source inputs of each crate.
     build_mode::configure();
     if !build_mode::CHECK {
-        println!("cargo::rustc-env=QUENCH_ENGINE_BUILD_ID={:016x}", build_id()?);
+        println!(
+            "cargo::rustc-env=QUENCH_ENGINE_BUILD_ID={:016x}",
+            build_id()?
+        );
     }
     lane_cfgs();
     Ok(())

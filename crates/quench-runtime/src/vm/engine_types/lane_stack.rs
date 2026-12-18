@@ -199,11 +199,6 @@ const NO_GENERATOR_MEMOS: [(Value, u64, *mut crate::vm::activation::GeneratorRec
     LAST_GENERATOR_SLOTS] =
     [(Value::UNDEFINED, u64::MAX, std::ptr::null_mut()); LAST_GENERATOR_SLOTS];
 
-/// The activation records of a fresh lane, reserved once with room for `LANE_STACK_ACTIVATIONS`.
-fn initial_activation_records() -> std::cell::UnsafeCell<LaneActivations> {
-    std::cell::UnsafeCell::new(LaneActivations::with_capacity(LANE_STACK_ACTIVATIONS))
-}
-
 /// The `linked` table of a fresh lane: no link holds a callee.
 fn unlinked_site_callees() -> Box<[std::cell::Cell<(usize, Value)>; NOTED_SITE_CALLEES]> {
     Box::new([const { std::cell::Cell::new((0, Value::UNDEFINED)) }; NOTED_SITE_CALLEES])
@@ -211,14 +206,15 @@ fn unlinked_site_callees() -> Box<[std::cell::Cell<(usize, Value)>; NOTED_SITE_C
 
 impl Default for LaneStack {
     fn default() -> Self {
+        let (headers, values, activations) = HeaderStorage::for_lane();
         Self {
-            values: LaneValues::with_capacity(LANE_STACK_VALUES),
-            activation_records: initial_activation_records(),
+            values: LaneValues::from_lane(values),
+            activation_records: std::cell::UnsafeCell::new(LaneActivations::from_lane(activations)),
             plain: PlainFrames::default(),
             sides: std::cell::UnsafeCell::new(Vec::new()),
             segments: std::cell::UnsafeCell::new(Vec::new()),
             sealed: std::cell::Cell::new(0),
-            headers: HeaderStorage::default(),
+            headers,
             callback_return: Box::new(CallbackTrampoline::new()),
             wasm_storage_bytes: 0,
             call_sites: std::cell::RefCell::default(),

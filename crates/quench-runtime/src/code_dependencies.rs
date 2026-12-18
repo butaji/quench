@@ -266,6 +266,11 @@ pub(crate) fn retire_field_table() {
     retire(space::FIELD_TABLE, SOLE_OWNER);
 }
 
+/// An object holding `CONSTANT_FORM` cleared its mark: retires `StartupIntrinsics`'s clean latch.
+pub(crate) fn retire_constant_write() {
+    retire(space::CONSTANT_WRITE, SOLE_OWNER);
+}
+
 /// A cache's validity flag: subscribed to one owner space when the cache fills, and retired by that space's next change
 /// (`DependentCode::retire`). The cache reads `is_valid` before each use, one read of a cell; the rare edge pays the
 /// write, and nothing compares a counter.
@@ -283,6 +288,8 @@ thread_local! {
     /// This thread's field table watch: the one `Validity` subscribed to `space::FIELD_TABLE`, kept until the table
     /// moves (`until_field_table_moves`).
     static FIELD_TABLE_WATCH: SpaceWatch = const { std::cell::RefCell::new(None) };
+    /// This thread's constant-write watch: valid until any constant-marked object clears its mark.
+    static CONSTANT_WRITE_WATCH: SpaceWatch = const { std::cell::RefCell::new(None) };
 }
 
 impl Validity {
@@ -301,6 +308,11 @@ impl Validity {
     /// and every nested entry between moves shares that subscription.
     pub fn until_field_table_moves() -> Rc<Self> {
         Self::watched(&FIELD_TABLE_WATCH, space::FIELD_TABLE)
+    }
+
+    /// Valid until any `CONSTANT_FORM` object clears its mark (`retire_constant_write`).
+    pub(crate) fn until_constant_write() -> Rc<Self> {
+        Self::watched(&CONSTANT_WRITE_WATCH, space::CONSTANT_WRITE)
     }
 
     /// The thread's `watch` of `space`: its valid `Validity` when one is kept, else a fresh subscription kept in

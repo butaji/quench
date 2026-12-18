@@ -259,6 +259,61 @@ pub(super) fn detect_source_kind(text: &str) -> quench_runtime::SourceKind {
     detect_text_kind(script_body(text))
 }
 
+#[cfg(feature = "source")]
+fn is_ascii_ident_start(byte: u8) -> bool {
+    byte.is_ascii_alphabetic() || matches!(byte, b'_' | b'$')
+}
+
+#[cfg(feature = "source")]
+fn is_ascii_ident_continue(byte: u8) -> bool {
+    is_ascii_ident_start(byte) || byte.is_ascii_digit()
+}
+
+#[cfg(feature = "source")]
+fn is_wrapper_or_esm_token(word: &[u8]) -> bool {
+    const TOKENS: &[&[u8]] = &[
+        b"import",
+        b"export",
+        b"await",
+        b"exports",
+        b"require",
+        b"module",
+        b"__filename",
+        b"__dirname",
+    ];
+    TOKENS.contains(&word)
+}
+
+/// Conservative O(n) byte scan that avoids pre-VM OXC parsing when `text` contains no ESM
+/// keywords (`import`, `export`, `await`), CommonJS wrapper parameter names (`exports`, `require`,
+/// `module`, `__filename`, `__dirname`), or `\u` escapes.
+#[cfg(feature = "source")]
+fn might_have_module_syntax_or_wrapper_conflict(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte == b'\\' && bytes.get(index + 1) == Some(&b'u') {
+            return true;
+        }
+        if !is_ascii_ident_start(byte) {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        index += 1;
+        while index < bytes.len() && is_ascii_ident_continue(bytes[index]) {
+            index += 1;
+        }
+        if (start == 0 || !is_ascii_ident_continue(bytes[start - 1]))
+            && is_wrapper_or_esm_token(&bytes[start..index])
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// Node's syntax detection of `text`: the CommonJS wrapper first, then ES module syntax.
 /// Parses the text up to twice (the wrapper, then `module_syntax_kind`); callers that
 /// already hold a failed wrapper compile use `goal_after_wrapper_syntax_error` instead.
@@ -270,6 +325,9 @@ pub(super) fn detect_text_kind(text: &str) -> quench_runtime::SourceKind {
     }
     #[cfg(feature = "source")]
     {
+        if !might_have_module_syntax_or_wrapper_conflict(text) {
+            return quench_runtime::SourceKind::Script;
+        }
         let wrapper = [WRAPPER_PREFIX, text, WRAPPER_SUFFIX].concat();
         if valid_source(&wrapper, oxc_span::SourceType::cjs()) {
             return quench_runtime::SourceKind::Script;
@@ -387,5 +445,48 @@ pub fn script_body(text: &str) -> &str {
             .map_or("", |end| &text[end..])
     } else {
         text
+    }
+}
+
+#[cfg(all(test, feature = "source"))]
+mod tests {
+    use super::*;
+    use quench_runtime::SourceKind;
+
+    #[test]
+    fn fast_path_skips_plain_scripts_and_matches_wrapper_edge_cases() {
+        for script in [
+            "console.log('hi')",
+            "const my_import_val = 1; const reexport = my_import_val + 2;",
+            "\"use strict\"; let x = 1;",
+            "return 42;",
+            "const = ;",
+            "// comment only",
+        ] {
+            assert!(!might_have_module_syntax_or_wrapper_conflict(script), "{script}");
+            assert_eq!(detect_text_kind(script), SourceKind::Script, "{script}");
+        }
+        for esm in [
+            "export const x = 1;",
+            "import 'x';",
+            "import.meta.url;",
+            "await 1;",
+            "let exports = 1;",
+            "const module = 1;",
+            "class require {}",
+            "let __filename = 1;",
+            "let __dirname = 1;",
+            "let \\u0065xports = 1;",
+        ] {
+            assert!(might_have_module_syntax_or_wrapper_conflict(esm), "{esm}");
+            assert_eq!(detect_text_kind(esm), SourceKind::Module, "{esm}");
+        }
+        for shadowed_script in ["export_name = 1;", "const a = require('fs'); a.readFile;"] {
+            assert_eq!(
+                detect_text_kind(shadowed_script),
+                SourceKind::Script,
+                "{shadowed_script}"
+            );
+        }
     }
 }

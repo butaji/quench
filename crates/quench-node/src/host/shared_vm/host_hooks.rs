@@ -109,9 +109,7 @@ impl quench_runtime::Host for NodeHost {
     }
 
     fn validate_wasm(&mut self, bytes: &[u8], mode: quench_runtime::ExecutionMode) -> bool {
-        WASM_ROUTES
-            .peek()
-            .is_some_and(|routes| (routes.validate)(bytes, mode))
+        super::wasm_routes().is_some_and(|routes| (routes.validate)(bytes, mode))
     }
 
     fn compile_wasm(
@@ -119,8 +117,7 @@ impl quench_runtime::Host for NodeHost {
         bytes: &[u8],
         mode: quench_runtime::ExecutionMode,
     ) -> Result<quench_runtime::WasmModule, String> {
-        let routes = WASM_ROUTES
-            .peek()
+        let routes = super::wasm_routes()
             .ok_or("WebAssembly compilation is not available in this host")?;
         (routes.compile)(bytes, mode)
     }

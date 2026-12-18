@@ -90,6 +90,8 @@ pub mod spaces {
     /// A residual memo's own registry (`tier_machine::Residuals`), not the thread's: one owner per function, so its
     /// owner numbers never name the thread's global facts (`GLOBAL`).
     pub const RESIDUAL: Space = Space::from_raw(22);
+    /// Any object marked `CONSTANT_FORM` lost its mark on write (`Object::clear_constant_mark`).
+    pub const CONSTANT_WRITE: Space = Space::from_raw(23);
 }
 
 /// A property slot: the index of a property in an object's property storage, as shape lookup returns it. Register,

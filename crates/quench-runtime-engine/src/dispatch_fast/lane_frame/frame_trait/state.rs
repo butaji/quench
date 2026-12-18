@@ -198,7 +198,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     ) -> Option<Value> {
         unsafe {
             if flag == FLAG_WINDOW {
-                crate::dispatch_fast::window_arguments_count(cx)
+                crate::dispatch_fast::window_arguments_count(cx, slot)
             } else if flag == FLAG_SET {
                 crate::dispatch_fast::arguments_count::<true>(cx, slot)
             } else {
@@ -215,11 +215,17 @@ impl<const ACC: u8> LaneFrame<ACC> {
         index: u64,
     ) -> Option<(u64, Boxing)> {
         let (cx, flag) = self.arguments?;
-        // SAFETY: the running lane's context, live for the row's step.
-        let count = unsafe { Self::read_arguments_count(cx, flag, slot) }?.as_int()?;
         let index = Value::from_bits(index)
             .as_int()
             .and_then(|index| u16::try_from(index).ok())?;
+        // A frame run's values are its frame's, never after its registers (`frame_argument_at`).
+        // SAFETY: the running lane's context, live for the row's step.
+        if unsafe { (*cx).registers }.env().is_deleted() {
+            let read = unsafe { crate::dispatch_fast::frame_argument_at(cx, slot, index) }?;
+            return Some((read.to_bits(), Boxing::Value));
+        }
+        // SAFETY: the running lane's context, live for the row's step.
+        let count = unsafe { Self::read_arguments_count(cx, flag, slot) }?.as_int()?;
         if i32::from(index) >= count {
             return None;
         }

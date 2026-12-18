@@ -58,6 +58,9 @@ pub(super) unsafe fn arguments_count<const KEPT: bool>(
     cx: *mut LaneContext,
     slot: u16,
 ) -> Option<Value> {
+    if unsafe { (*cx).registers }.env().is_deleted() {
+        return unsafe { frame_arguments_count(cx, slot) };
+    }
     if let Some((argc, function)) = unsafe { keeping_activation_in_lane(cx) }
         // SAFETY: the context's program outlives the lane run.
         && (KEPT || unsafe { &*(*cx).code }.function(function as usize).arguments_slot == Some(slot))
@@ -69,16 +72,65 @@ pub(super) unsafe fn arguments_count<const KEPT: bool>(
 
 /// The count of an environment window's `arguments` binding (`FLAG_WINDOW`), whose function reads only the
 /// values passed (`Function::reads_passed_arguments_only`): its activation keeps every one (`arguments_local`), so
-/// the count is the activation's. `None` in a frame run, whose binding the general step reads.
+/// the count is the activation's; a frame run's is its binding's (`frame_arguments_count`).
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-pub(super) unsafe fn window_arguments_count(cx: *mut LaneContext) -> Option<Value> {
+pub(super) unsafe fn window_arguments_count(cx: *mut LaneContext, slot: u16) -> Option<Value> {
     if unsafe { (*cx).registers }.env().is_deleted() {
-        return None;
+        return unsafe { frame_arguments_count(cx, slot) };
     }
     let script = unsafe { vm(cx) }.lane_stack.top_frame()?.script()?;
     Some(Value::integer(i32::from(script.argc)))
+}
+
+/// The count of a frame run's `arguments` binding in local `slot`, as the general path reads it
+/// (`Vm::owner_arguments_read`): the values the frame was passed while the binding is unmaterialized,
+/// else the own `length` of the arguments object it holds (`Vm::arguments_object_length`). `None`
+/// for a binding the frame does not hold, or an object whose `length` is no longer its own data.
+///
+/// # Safety
+/// `cx` is the running lane's context over a frame, and `slot` its function's validated local slot.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+unsafe fn frame_arguments_count(cx: *mut LaneContext, slot: u16) -> Option<Value> {
+    let vm = unsafe { vm(cx) };
+    let frame = unsafe { (*cx).frame() };
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    // Only the frame's own registers: a body entered beside it runs with none of its own (`kept_values`).
+    if !std::ptr::eq(vm.frames[frame].registers.as_ptr(), unsafe { (*cx).registers }.0.cast_const())
+        || code.function(vm.frames[frame].function as usize).arguments_slot != Some(slot)
+    {
+        return None;
+    }
+    // SAFETY: as the caller guarantees.
+    let binding = unsafe { vm.read_validated_local(frame, usize::from(slot)) };
+    if binding == Value::UNMATERIALIZED_ARGUMENTS {
+        let passed = vm.frames[frame].original_arguments.len();
+        return Some(Value::integer(i32::try_from(passed).ok()?));
+    }
+    vm.arguments_object_length(binding)
+}
+
+/// The value at `index` of a frame run's `arguments` binding in local `slot`, as the general path reads
+/// it while the binding is unmaterialized: the frame's passed value there, `undefined` past them. `None`
+/// for a binding the frame does not hold or has materialized, whose element reads are the object's.
+///
+/// # Safety
+/// `cx` is the running lane's context over a frame, and `slot` its function's validated local slot.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(super) unsafe fn frame_argument_at(cx: *mut LaneContext, slot: u16, index: u16) -> Option<Value> {
+    let vm = unsafe { vm(cx) };
+    let frame = unsafe { (*cx).frame() };
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    if !std::ptr::eq(vm.frames[frame].registers.as_ptr(), unsafe { (*cx).registers }.0.cast_const())
+        || code.function(vm.frames[frame].function as usize).arguments_slot != Some(slot)
+        || unsafe { vm.read_validated_local(frame, usize::from(slot)) } != Value::UNMATERIALIZED_ARGUMENTS
+    {
+        return None;
+    }
+    Some(vm.frames[frame].original_arguments.get(usize::from(index)).copied().unwrap_or(Value::UNDEFINED))
 }
 
 /// The keeping activation's `arguments` binding a local read of its slot takes (`EnvironmentFrame::arguments_binding`): a

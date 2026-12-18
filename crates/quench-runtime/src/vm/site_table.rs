@@ -93,8 +93,13 @@ pub(in crate::vm) mod storage {
 /// Releases the whole pages inside the `bytes` at `start` to the kernel, which reads them as
 /// empty entries again, and zeroes the partial pages at either end. Returns `false`, writing
 /// nothing, when the range holds no whole page or the kernel refuses the release.
+///
+/// # Safety
+/// `start..start + bytes` must be a writable, exclusively owned range inside a live private
+/// anonymous mapping. No code may read the range before it is reinitialized, unless zero is
+/// its empty value.
 #[cfg(target_os = "linux")]
-fn release_whole_pages(start: *mut u8, bytes: usize) -> bool {
+pub(super) unsafe fn release_whole_pages(start: *mut u8, bytes: usize) -> bool {
     let page = page_size();
     let address = start as usize;
     let head = address.next_multiple_of(page) - address;
@@ -270,7 +275,8 @@ impl<T: SiteEntry> CacheSiteTable<T> {
         let bytes = range.len() * Self::ENTRY_BYTES;
         #[cfg(target_os = "linux")]
         {
-            if release_whole_pages(start, bytes) {
+            // SAFETY: this subrange lies within the table's private anonymous mapping.
+            if unsafe { release_whole_pages(start, bytes) } {
                 return;
             }
         }

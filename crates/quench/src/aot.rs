@@ -181,13 +181,14 @@ fn enable_optional_layers(support: NativeImageSupport, runs_wasm: bool) {
 /// (`shared_run::run_node_worker`). The exit flushes std's buffered output as std's does.
 pub fn run_image_process(run: impl FnOnce() -> Result<u8, String> + Send + 'static) -> ! {
     open_closed_standard_descriptors();
-    // SAFETY: a plain system call, before any thread starts.
-    unsafe {
-        libc::signal(libc::SIGPIPE, libc::SIG_IGN);
-    }
-    let status = match crate::host::process_start::begin_main()
-        .and_then(|()| crate::shared_run::run_node_worker(run))
-    {
+    let init = || -> Result<u8, String> {
+        crate::host::process_start::begin_main()?;
+        #[cfg(target_os = "linux")]
+        crate::shared_run::initialize_cli_process_signals()
+            .map_err(|error| format!("initialize CLI process signals: {error}"))?;
+        crate::shared_run::run_node_worker(run)
+    };
+    let status = match init() {
         Ok(status) => status,
         Err(error) => {
             eprintln!("quench: {error}");

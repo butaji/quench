@@ -181,35 +181,35 @@ impl Machine for ConcreteWasm {
 
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn convert(&mut self, operator: ScalarConversionOperator, value: u64) -> u64 {
-        // A trapping truncation's operand is in range, where it truncates as it saturates.
-        if let Some((truncation, _)) = operator.float_to_integer() {
-            return saturated(
-                widen(truncation.float, value),
-                truncation.width.bits(),
-                truncation.signed,
-            );
+        use ScalarConversionOperator as Conversion;
+        match operator {
+            Conversion::ReinterpretF64I64 | Conversion::ReinterpretI64F64 => value,
+            Conversion::WrapI64
+            | Conversion::ExtendI32Unsigned
+            | Conversion::ReinterpretF32I32
+            | Conversion::ReinterpretI32F32 => u64::from(value as u32),
+            Conversion::ExtendI32Signed => i64::from(value as i32) as u64,
+            Conversion::PromoteF32 => f64::from(f32::from_bits(value as u32)).to_bits(),
+            Conversion::DemoteF64 => u64::from((f64::from_bits(value) as f32).to_bits()),
+            _ => convert_slow(operator, value),
         }
-        convert_word(operator, value)
     }
 }
 
-/// The conversions that are not a saturating truncation: a word's reinterpretation, extension,
-/// wrap, promotion or demotion, or an integer converted to a float.
-#[cold]
-#[cfg_attr(not(stencil_build), inline(never))]
-fn convert_word(operator: ScalarConversionOperator, value: u64) -> u64 {
-    use ScalarConversionOperator as Conversion;
-    // A 32-bit word is its payload zero-extended, as `WasmValue::from_bits` reads it.
-    let low = value as u32;
-    match operator {
-        Conversion::WrapI64 | Conversion::ExtendI32Unsigned => u64::from(low),
-        Conversion::ExtendI32Signed => i64::from(low as i32) as u64,
-        Conversion::PromoteF32 => f64::from(f32::from_bits(low)).to_bits(),
-        Conversion::DemoteF64 => u64::from((f64::from_bits(value) as f32).to_bits()),
-        Conversion::ReinterpretF32I32 | Conversion::ReinterpretI32F32 => u64::from(low),
-        Conversion::ReinterpretF64I64 | Conversion::ReinterpretI64F64 => value,
-        _ => int_to_float(operator, value, low),
+/// Conversions beyond trivial register reinterpret/extend/wrap/promote/demote:
+/// saturating float-to-integer truncations and integer-to-float conversions.
+#[cfg_attr(not(stencil_build), cold, inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
+fn convert_slow(operator: ScalarConversionOperator, value: u64) -> u64 {
+    // A trapping truncation's operand is in range, where it truncates as it saturates.
+    if let Some((truncation, _)) = operator.float_to_integer() {
+        return saturated(
+            widen(truncation.float, value),
+            truncation.width.bits(),
+            truncation.signed,
+        );
     }
+    int_to_float(operator, value, value as u32)
 }
 
 crate::projection!(ConcreteWasm => Concrete);
@@ -284,6 +284,7 @@ impl MachineStage for ConcreteWasm {
 }
 
 /// An integer converted to a float: its bits, from the 32-bit payload `low` or the word `value`.
+#[cfg_attr(stencil_build, inline(always))]
 fn int_to_float(operator: ScalarConversionOperator, value: u64, low: u32) -> u64 {
     use ScalarConversionOperator as Conversion;
     match operator {

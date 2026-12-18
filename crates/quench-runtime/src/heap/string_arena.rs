@@ -120,15 +120,16 @@ impl StringArenas {
     }
 
     /// Returns the run of a flat text to its arena for reuse. A rope names no run of its own,
-    /// so nothing is freed for it; its halves are released by their own records.
+    /// so nothing is freed for it; its halves are released by their own records. A view names
+    /// its owner's run, which the owner releases, so nothing is freed for a view either.
     pub(crate) fn release(&self, t: StringText) {
         match t.kind {
-            KIND_ASCII | KIND_LATIN1 => {
+            KIND_ASCII | KIND_LATIN1 if t.left == NO_RUN => {
                 if let Some(id) = ArenaId::from_raw(t.run) {
                     self.latin1.release(id, t.len);
                 }
             }
-            KIND_WIDE => {
+            KIND_WIDE if t.left == NO_RUN => {
                 if let Some(id) = ArenaId::from_raw(t.run) {
                     self.wide.release(id, t.len);
                 }

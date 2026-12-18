@@ -113,6 +113,9 @@ pub fn run_shared_cli_with_image_runner(
     run_image: Option<ImageRunner>,
 ) -> Result<ExitCode, String> {
     crate::host::resident_pages::map_touched_pages_only();
+    #[cfg(target_os = "linux")]
+    initialize_cli_process_signals()
+        .map_err(|error| format!("initialize CLI process signals: {error}"))?;
     let args = arguments.into_iter().collect::<Vec<_>>();
     let check = args
         .iter()

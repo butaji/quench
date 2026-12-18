@@ -19,6 +19,9 @@ pub(super) fn for_each_held(
         if let Some(held) = parts.get(slot) {
             held.for_each_text(each);
         }
+    } else if let Some(owner) = record.view_owner() {
+        let mut each = each;
+        each(owner);
     } else if let Some((left, right)) = record.rope_halves() {
         let mut each = each;
         each(left);

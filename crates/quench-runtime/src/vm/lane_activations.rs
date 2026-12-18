@@ -1,7 +1,7 @@
 //! The lane stack's activations: one allocation whose top is an address, as the values' top
 //! is (`LaneValues`), so a push or a pop moves one word and no length becomes a division.
 
-use super::engine_types::{Activation, KIND_OFFSET};
+use super::engine_types::{Activation, LanePart, KIND_OFFSET, LANE_STACK_ACTIVATIONS};
 #[path = "raw_bump_stack.rs"]
 pub(super) mod raw_bump_stack;
 use crate::staged::frame::KIND_NATIVE;
@@ -21,6 +21,18 @@ impl Default for LaneActivations {
 }
 
 impl LaneActivations {
+    pub(in crate::vm) fn from_lane(part: LanePart<Activation, LANE_STACK_ACTIVATIONS>) -> Self {
+        // SAFETY: the lane part is aligned and large enough; no slot is read before written.
+        let stack = unsafe {
+            RawBumpStack::from_lane(
+                part,
+                0,
+                Self::end_of,
+            )
+        };
+        Self { stack }
+    }
+
     fn end_of(base: *mut Activation, capacity: usize) -> *mut Activation {
         base.wrapping_add(capacity)
     }

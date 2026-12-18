@@ -8,7 +8,7 @@
 use crate::ext_traits::*;
 use quench_runtime::vm::layer_hooks::Linked;
 
-pub(crate) use crate::compiled::jit_route_table::{JIT, JitRoutes, jit};
+pub(crate) use crate::compiled::jit_route_table::{JitRoutes, jit};
 
 pub(crate) type LaneFusion = fn(
     &mut [crate::dispatch_fast::RecordDraft],
@@ -19,30 +19,57 @@ pub(crate) type LaneFusion = fn(
 ) -> Vec<(usize, usize)>;
 
 static LANE_FUSION: Linked<LaneFusion> = Linked::unlinked();
+static LANE_FUSION_INSTALLER: std::sync::atomic::AtomicPtr<()> =
+    std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+#[cold]
+#[inline(never)]
+fn run_installer(slot: &std::sync::atomic::AtomicPtr<()>) {
+    let installer = slot.load(std::sync::atomic::Ordering::Acquire);
+    if installer.is_null() {
+        return;
+    }
+    // SAFETY: only `fn()` installers are registered in these slots.
+    let install: fn() = unsafe { std::mem::transmute(installer) };
+    install();
+}
 
 /// The lane's fusion pass, or `None` when built or initialized without lane rows.
 #[inline]
 pub(crate) fn lane_fusion() -> Option<LaneFusion> {
+    if let Some(fuse) = LANE_FUSION.get().copied() {
+        return Some(fuse);
+    }
+    run_installer(&LANE_FUSION_INSTALLER);
     LANE_FUSION.get().copied()
+}
+
+#[cfg(feature = "jit")]
+fn jit_table() -> &'static JitRoutes {
+    static TABLE: JitRoutes = JitRoutes {
+        lane: crate::dispatch_fast::jit_lane_body,
+        region: crate::compiled::loop_pending,
+        wasm: <quench_runtime::vm::Vm as crate::compiled::WasmCompileVm>::compile_wasm_program,
+        regexp: crate::regexp_native::enable_compiler,
+    };
+    &TABLE
 }
 
 #[unsafe(no_mangle)]
 fn quench_layer_enable_jit() {
     #[cfg(feature = "lane")]
     {
-        install_all_lane_rows();
-        install_lane_fusion();
+        LANE_ROWS_INSTALLER.store(
+            install_all_lane_rows as *mut (),
+            std::sync::atomic::Ordering::Release,
+        );
+        LANE_FUSION_INSTALLER.store(
+            install_lane_fusion as *mut (),
+            std::sync::atomic::Ordering::Release,
+        );
     }
     #[cfg(feature = "jit")]
-    {
-        static TABLE: JitRoutes = JitRoutes {
-            lane: crate::dispatch_fast::jit_lane_body,
-            region: crate::compiled::loop_pending,
-            wasm: <quench_runtime::vm::Vm as crate::compiled::WasmCompileVm>::compile_wasm_program,
-            regexp: crate::regexp_native::enable_compiler,
-        };
-        JIT.install(&TABLE);
-    }
+    crate::compiled::jit_route_table::register_jit_installer(jit_table);
 }
 const _: quench_runtime::vm::layer_hooks::signatures::enable_jit = quench_layer_enable_jit;
 
@@ -65,6 +92,17 @@ macro_rules! lane_rows {
 quench_runtime::project_opcodes!(lane_rows);
 
 static LANE_ROWS: Linked<LaneRows> = Linked::unlinked();
+static LANE_ROWS_INSTALLER: std::sync::atomic::AtomicPtr<()> =
+    std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+#[inline]
+fn lane_rows() -> Option<&'static LaneRows> {
+    if let Some(rows) = LANE_ROWS.get() {
+        return Some(rows);
+    }
+    run_installer(&LANE_ROWS_INSTALLER);
+    LANE_ROWS.get()
+}
 
 /// Installs every opcode's lane handlers; the first installation holds.
 pub fn install_all_lane_rows() {
@@ -90,11 +128,11 @@ pub fn install_lane_fusion() {
 /// The loop-site rows of opcode `op`'s backward jump (`loop_rows`): `None` for an opcode no loop site can hold.
 #[inline]
 pub(crate) fn loop_rows_in_lane(op: usize) -> Option<LoopRows> {
-    LANE_ROWS.get()?.get(op)?.loop_rows()
+    lane_rows()?.get(op)?.loop_rows()
 }
 
 /// The installed handler of opcode `op` for one key rule (`typed`), jump direction and accumulator field.
 #[inline]
 pub(crate) fn handler_in_lane(typed: bool, backward: bool, acc: u8, op: usize) -> Option<LaneHandler> {
-    LANE_ROWS.get()?.get(op)?.select(typed, backward, acc)
+    lane_rows()?.get(op)?.select(typed, backward, acc)
 }

@@ -229,9 +229,25 @@ impl Heap {
         let freed = payload_before
             .saturating_sub(self.payload_bytes)
             .saturating_add(slab_freed);
-        let share_freed = freed >= FREED_TRIM_SHARE_MIN_BYTES
-            && freed.saturating_mul(FREED_TRIM_SHARE_FRACTION) > payload_before;
-        if freed > FREED_TRIM_BYTES || share_freed {
+        if exceeds_trim_threshold(freed, payload_before) {
+            release_freed_allocator_memory();
+        }
+    }
+
+    /// After a minor collection that swept `payload_before` payload bytes: returns released arena
+    /// pages (`ValueArena`, `SideArena`) and, when enough payload freed, empty `SlotArena` slabs,
+    /// idle slab capacity, and allocator pages (`malloc_trim`). Record spaces stay warm for young
+    /// allocation cursors.
+    pub(super) fn return_minor_freed_memory(&mut self, payload_before: usize) {
+        self.properties.return_free_pages();
+        for (kind, arena) in self.side_arenas_mut() {
+            arena.return_free_pages(kind.floor_elems());
+        }
+        let freed = payload_before.saturating_sub(self.payload_bytes);
+        if exceeds_trim_threshold(freed, payload_before) {
+            self.slots
+                .return_free_pages(&self.free_by_slab, &mut self.free_slabs);
+            let _ = self.trim_slabs_and_tables();
             release_freed_allocator_memory();
         }
     }
@@ -252,6 +268,12 @@ impl Heap {
         }
         reclaimed
     }
+}
+
+fn exceeds_trim_threshold(freed: usize, payload_before: usize) -> bool {
+    let share_freed = freed >= FREED_TRIM_SHARE_MIN_BYTES
+        && freed.saturating_mul(FREED_TRIM_SHARE_FRACTION) > payload_before;
+    freed > FREED_TRIM_BYTES || share_freed
 }
 
 /// Returns the allocator's free memory to the kernel. Quench's small-object allocator, where it

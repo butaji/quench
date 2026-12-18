@@ -70,7 +70,11 @@ fn construct_forms(
     let constructs = shape.constructs
         && !(environment && body.construct_reads_bindings_beside_new_target(code))
         && !facts.settles
-        && !(site.cross && (body.rest || plan.keeps_arguments));
+        && !(site.cross && (body.rest || plan.keeps_arguments))
+        // A class constructor's calls take a frame (`CallEntry::Frame`), so its target never names the keeping
+        // form: its plain construction would drop the values a kept `arguments` reads. It constructs by a frame,
+        // unless the environment form, which keeps them, activates it.
+        && !(body.kind.is_class_constructor() && plan.keeps_arguments && !environment);
     (u8::from(constructs) * TARGET_CONSTRUCTS)
         | (u8::from(constructs && environment) * TARGET_CONSTRUCTS_IN_ENVIRONMENT)
         | (u8::from(constructs && body.kind.derived()) * TARGET_DERIVED)
