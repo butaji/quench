@@ -45,7 +45,13 @@ pub struct Facts {
     pub literals: HashMap<String, Tree>,
     /// The program's own globals: name → slot, in first-definition order.
     pub globals: HashMap<String, usize>,
+    /// Whether the program passes multiple values (a form of `MULTI`): only then do its calls
+    /// keep the values protocol (`rt::Results`).
+    pub multi: bool,
 }
+
+/// The forms that make or take multiple values.
+const MULTI: &[&str] = &["...", "return", "return*", "call*", "list*", "let-values", "set-values!"];
 
 /// The parameters and body of `(fn params body...)`.
 pub fn as_fn(e: &Tree) -> Option<(&[Tree], &[Tree])> {
@@ -99,7 +105,7 @@ pub fn analyze(forms: &[Tree]) -> Facts {
     let mut functions = HashMap::new();
     let mut literals = HashMap::new();
     for (f, &lambda) in forms.iter().zip(&top) {
-        if let Some((name, params, _)) = defined_fn(f).filter(|(n, _, _)| fixed(n)) {
+        if let Some((name, params, _)) = defined_fn(f).filter(|(n, p, _)| fixed(n) && !crate::emit::params_of(p).1) {
             functions.insert(name.to_string(), (lambda, params.len()));
         } else if let Tree::List(items) = f
             && let [Tree::Sym(d), Tree::Sym(name), lit] = items.as_slice()
@@ -152,6 +158,12 @@ impl Walk<'_> {
         match e {
             Tree::Sym(s) => self.reference(s, false),
             Tree::List(items) => match items.split_first() {
+                Some((Tree::Sym(s), args)) if self.bound(s).is_none() && MULTI.contains(&s.as_str()) && !(s == "return" && args.len() == 1) => {
+                    self.facts.multi = true;
+                    if !self.special(s, args) {
+                        args.iter().for_each(|i| self.walk(i));
+                    }
+                }
                 Some((Tree::Sym(s), args)) if self.bound(s).is_none() && self.special(s, args) => {}
                 _ => items.iter().for_each(|i| self.walk(i)),
             },
@@ -176,6 +188,24 @@ impl Walk<'_> {
             ("set!", [Tree::Sym(name), value]) => {
                 self.walk(value);
                 self.reference(name, true);
+            }
+            ("label" | "goto", _) => {}
+            ("let-values", [Tree::List(binding), body @ ..]) if binding.len() == 2 => {
+                self.walk(&binding[1]);
+                self.scoped(|w| {
+                    if let Tree::List(names) = &binding[0] {
+                        names.iter().for_each(|n| _ = w.declare(n));
+                    }
+                    body.iter().for_each(|f| w.walk(f));
+                });
+            }
+            ("set-values!", [Tree::List(names), e]) => {
+                self.walk(e);
+                for n in names {
+                    if let Tree::Sym(n) = n {
+                        self.reference(n, true);
+                    }
+                }
             }
             ("forin", [Tree::List(names), Tree::List(triple), body @ ..]) => {
                 triple.iter().for_each(|h| self.walk(h));
@@ -216,7 +246,7 @@ impl Walk<'_> {
         self.depth += 1;
         self.lambdas.push((l, self.depth));
         self.scoped(|w| {
-            for p in params {
+            for p in crate::emit::params_of(params).0 {
                 w.declare(p);
             }
             body.iter().for_each(|f| w.walk(f));

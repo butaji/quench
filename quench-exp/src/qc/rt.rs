@@ -6,6 +6,8 @@
 //! collection runs only inside a VM call, so `call_out`, the one way such code calls into the VM,
 //! holds collection off for the call's duration.
 
+use std::cell::{Cell, UnsafeCell};
+
 use crate::heap::table::Table;
 use crate::value::{INT_MAX, INT_MIN, TAG_BLOCK, TAG_STR, TAG_TABLE, Value};
 use crate::vm::site::Site;
@@ -343,4 +345,131 @@ impl Iterator for ForLoop {
             }
         }
     }
+}
+
+/// The values of a multi-valued return of natively compiled code: `n` of them, or `ONE` when the
+/// last function to return returned one value (the Rust result itself). A multi-valued return
+/// (`return a b`, `return*`, a tail call to such a function) fills it; the caller of a call
+/// whose values it takes one of resets it; the consumers of all values read it at once.
+pub struct Results {
+    vals: UnsafeCell<Vec<Value>>,
+    n: Cell<usize>,
+}
+
+/// `Results::n` when the last return was a single value.
+const ONE: usize = usize::MAX;
+
+impl Results {
+    pub const fn new() -> Results {
+        Results { vals: UnsafeCell::new(Vec::new()), n: Cell::new(ONE) }
+    }
+
+    /// The buffer. SAFETY: callers hold no other reference into it (each function below takes
+    /// and drops its own, and no buffer reference outlives the call).
+    #[allow(clippy::mut_from_ref)]
+    fn buf(&self) -> &mut Vec<Value> {
+        // SAFETY: as documented; the program runs on one thread.
+        unsafe { &mut *self.vals.get() }
+    }
+
+    /// Fills the buffer with `fixed` followed by the current values (`first` when single).
+    fn fill_with(&self, fixed: &[Value], first: Value) -> &mut Vec<Value> {
+        let n = self.n.get();
+        let buf = self.buf();
+        if n == ONE {
+            buf.clear();
+            buf.push(first);
+        } else {
+            buf.truncate(n);
+        }
+        buf.splice(0..0, fixed.iter().copied());
+        buf
+    }
+}
+
+impl Default for Results {
+    fn default() -> Results {
+        Results::new()
+    }
+}
+
+/// After a call whose single value is taken: later readers see one value.
+#[inline(always)]
+pub fn one(r: &Results) {
+    r.n.set(ONE);
+}
+
+/// Returns `vals`: the first (nil when none), with all of them in `r`.
+pub fn set(r: &Results, vals: &[Value]) -> Value {
+    let buf = r.buf();
+    buf.clear();
+    buf.extend_from_slice(vals);
+    r.n.set(vals.len());
+    vals.first().copied().unwrap_or(Value::NIL)
+}
+
+/// Returns `fixed` followed by all the values of the call that returned `first`.
+pub fn set_with(r: &Results, fixed: &[Value], first: Value) -> Value {
+    let buf = r.fill_with(fixed, first);
+    r.n.set(buf.len());
+    buf.first().copied().unwrap_or(Value::NIL)
+}
+
+/// The first `N` of `fixed` followed by the values of the call that returned `first`, padded
+/// with nil.
+pub fn fill<const N: usize>(r: &Results, fixed: &[Value], first: Value) -> [Value; N] {
+    let mut out = [Value::NIL; N];
+    let buf = r.fill_with(fixed, first);
+    let n = buf.len().min(N);
+    out[..n].copy_from_slice(&buf[..n]);
+    r.n.set(ONE);
+    out
+}
+
+/// `fixed` followed by the values of the call that returned `first`: a call's arguments.
+pub fn gather(r: &Results, fixed: &[Value], first: Value) -> Vec<Value> {
+    let out = r.fill_with(fixed, first).clone();
+    r.n.set(ONE);
+    out
+}
+
+/// The list of `fixed` followed by the values of the call that returned `first`.
+pub fn list_all(vm: &mut Vm, r: &Results, fixed: &[Value], first: Value) -> Value {
+    let buf = r.fill_with(fixed, first);
+    let t = list(vm, buf);
+    r.n.set(ONE);
+    t
+}
+
+/// A program closure's results for the VM: all of them when its return was multi-valued.
+pub fn ret(vm: &mut Vm, a: Args, r: &Results, first: Value) -> usize {
+    let n = r.n.replace(ONE);
+    if n == ONE { vm.ret(a, &[first]) } else { vm.ret(a, &r.buf()[..n]) }
+}
+
+/// A call into the VM whose results all count (a tail call or a consumer of all values).
+pub fn call_out_all(vm: &mut Vm, r: &Results, f: Value, args: &[Value]) -> R {
+    let held = std::mem::replace(&mut vm.heap.threshold, usize::MAX);
+    let out = vm.call(f, args);
+    vm.heap.threshold = held;
+    let out = out?;
+    Ok(if out.len() == 1 {
+        one(r);
+        out[0]
+    } else {
+        set(r, &out)
+    })
+}
+
+/// A vararg function's varargs as the VM passes them: after its fixed parameters.
+#[inline(always)]
+pub fn varargs(a: &[Value], fixed: usize) -> &[Value] {
+    a.get(fixed..).unwrap_or(&[])
+}
+
+/// The arguments of a `__call` to a vararg program: all of them.
+pub fn call_args_all(vm: &mut Vm, a: Args) -> (Vec<Value>, usize) {
+    let v: Vec<Value> = (1..a.n).map(|i| vm.arg(a, i)).collect();
+    let n = v.len();
+    (v, n)
 }
