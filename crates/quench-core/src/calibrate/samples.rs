@@ -99,7 +99,8 @@ fn list_args(name: &str, size: usize, h: &mut Heap) -> Option<Vec<Boxed>> {
     })
 }
 
-/// Operands of the table rows: a hash cell for `hash-find`, a table header for `table-get`.
+/// Operands of the table rows: a hash cell for `hash-find`, a table header for `table-get`, and for
+/// `site-get` a header and a cache entry that hits (guard and storage both in slot 0).
 fn table_args(name: &str, h: &mut Heap) -> Option<Vec<Boxed>> {
     Some(match name {
         "hash-find" => vec![h.cell_new(2 * FIXED_SIZE), h.int(SLICE_START)],
@@ -110,6 +111,17 @@ fn table_args(name: &str, h: &mut Heap) -> Option<Vec<Boxed>> {
         "table-set" => {
             let header = table_header(h);
             vec![header, h.int(SLICE_START), h.int(ARRAY_LEN)]
+        }
+        "site-get" => {
+            let header = table_header(h);
+            let addr = h.cell_addr(header).expect("a cell");
+            let array = h.cell_items(addr).expect("a cell")[ARRAY_SLOT];
+            let cache = h.cell_new(2);
+            let cache_addr = h.cell_addr(cache).expect("a cell");
+            let zero = h.int(SLICE_START);
+            h.cell_store(cache_addr, 0, array);
+            h.cell_store(cache_addr, 1, zero);
+            vec![header, cache, zero, zero]
         }
         _ => return None,
     })

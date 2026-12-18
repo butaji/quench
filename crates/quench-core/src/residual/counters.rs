@@ -56,7 +56,7 @@ const fn kind(ins: Ins) -> usize {
     match ins {
         Ins::Mov { .. } => 0,
         Ins::Add(_) | Ins::Sub(_) | Ins::Mul(_) | Ins::Lt(_) | Ins::Le(_) | Ins::Eq(_) => 1,
-        Ins::Load(_) | Ins::Item(_) | Ins::Store(_) | Ins::ListP(_) | Ins::IntP(_) | Ins::FnP(_) | Ins::Len(_) | Ins::FnArity(_) => 2,
+        Ins::Load(_) | Ins::Item(_) | Ins::Store(_) | Ins::ListP(_) | Ins::IntP(_) | Ins::FnP(_) | Ins::Len(_) | Ins::FnArity(_) | Ins::SiteGet(_) => 2,
         Ins::Heap1 { .. } | Ins::Heap2 { .. } | Ins::Heap3 { .. } => 2,
         Ins::Row { .. } => 3,
         Ins::Call { .. } => 4,

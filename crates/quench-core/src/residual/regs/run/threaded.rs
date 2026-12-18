@@ -188,7 +188,7 @@ impl<const COUNT: bool> Table<COUNT> {
     const HANDLERS: [Handler; OPCODES] = [
         mov::<COUNT>, add::<COUNT>, sub::<COUNT>, mul::<COUNT>, lt::<COUNT>, le::<COUNT>, eq::<COUNT>,
         heap::<COUNT>, heap::<COUNT>, heap::<COUNT>, heap::<COUNT>, heap::<COUNT>, heap::<COUNT>, heap::<COUNT>, heap::<COUNT>,
-        heap::<COUNT>, heap::<COUNT>, heap::<COUNT>,
+        heap::<COUNT>, heap::<COUNT>, heap::<COUNT>, heap::<COUNT>,
         frame::<COUNT>, frame::<COUNT>, frame::<COUNT>, frame::<COUNT>, frame::<COUNT>, frame::<COUNT>,
         jump::<COUNT>, branch::<COUNT>, cmp_branch::<COUNT>,
         frame::<COUNT>, frame::<COUNT>, frame::<COUNT>, frame::<COUNT>,
@@ -229,8 +229,8 @@ mod tests {
     #[test]
     fn table_follows_ins() {
         assert_eq!(opcode(&Ins::Mov { dst: 0, src: 0 }), 0);
-        assert_eq!(opcode(&Ins::Jump { to: 0 }), 24);
+        assert_eq!(opcode(&Ins::Jump { to: 0 }), 25);
         assert_eq!(opcode(&Ins::Abort { src: 0 }), OPCODES - 1);
-        assert_eq!(OPCODES, 31);
+        assert_eq!(OPCODES, 32);
     }
 }

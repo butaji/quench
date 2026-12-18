@@ -203,6 +203,36 @@ pub fn load<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
     Ok(cell[i])
 }
 
+/// A field site's cache entry: the guard word, then the storage index (one word on).
+pub const SITE_INDEX: usize = 1;
+/// A site layout word packs two header slots: the guard's in its low bits, the storage cell's above.
+pub const SITE_SLOT_BITS: u32 = 8;
+
+/// The guard slot and the storage slot of a site layout word.
+#[must_use]
+pub fn site_slots(layout: usize) -> (usize, usize) {
+    (layout & ((1 << SITE_SLOT_BITS) - 1), layout >> SITE_SLOT_BITS)
+}
+
+/// `site-get`: the element a field site's cache names, when the header's guard word equals the
+/// entry's; nil otherwise. A miss is always safe: the caller's slow path answers it.
+pub fn site_get<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    let &[header, cache, entry, layout] = a else { return Err(Fault::Arity("site-get")) };
+    let (guard, storage) = site_slots(usize::try_from(as_i64(d, layout)?).map_err(|_| Fault::Type("int", layout))?);
+    let k = usize::try_from(as_i64(d, entry)?).map_err(|_| Fault::Type("int", entry))?;
+    let (_, head) = cell_of(d, header)?;
+    let (_, entries) = cell_of(d, cache)?;
+    let hit = head.get(guard).zip(entries.get(k)).is_some_and(|(g, e)| g == e);
+    if !hit {
+        return Ok(d.nil());
+    }
+    let Some(&cell) = head.get(storage) else { return Ok(d.nil()) };
+    let (_, cells) = cell_of(d, cell)?;
+    let Some(&offset) = entries.get(k + SITE_INDEX) else { return Ok(d.nil()) };
+    let i = usize::try_from(as_i64(d, offset)?).map_err(|_| Fault::Bounds(offset))?;
+    Ok(cells.get(i).copied().unwrap_or_else(|| d.nil()))
+}
+
 pub fn store_cell<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
     let &[cell_t, i_t, value] = a else { return Err(Fault::Arity("store!")) };
     let (addr, cell) = cell_of(d, cell_t)?;

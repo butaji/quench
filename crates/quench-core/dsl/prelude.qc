@@ -116,3 +116,10 @@
             (do (store! hc slot k) (store! hc (+ slot 1) v)
                 (store! h 3 (+ (load h 3) 1)) (store! h 5 (+ (load h 5) 1))
                 p)))))))
+; A field site's read (kernel row site-get): the layout word packs the guard's slot in its low
+; eight bits and the storage's above them (rows::site_slots); a miss is nil.
+(define site-get-ref (fn (header cache entry layout)
+  (let ((guard (band layout 255)) (storage (shr layout 8)))
+    (if (eq (load header guard) (load cache entry))
+        (load (load header storage) (load cache (+ entry 1)))
+        ()))))

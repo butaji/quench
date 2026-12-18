@@ -5,6 +5,7 @@
 use super::arena::Kind;
 use super::Heap;
 use crate::repr::word::Boxed;
+use crate::rows::{SITE_INDEX, site_slots};
 
 impl Heap {
     /// `item` on a tuple word and an in-range index: the hot path of the heap rows. `None` for any
@@ -38,6 +39,22 @@ impl Heap {
     pub fn cell_len_hot(&self, cell: Boxed) -> Option<Boxed> {
         let n = self.arena.block(cell.cell_index()?, Kind::Cell)?.len();
         Boxed::int_word(i64::try_from(n).ok()?)
+    }
+
+    /// `site-get` on a header cell, a cache cell, an entry index and a layout word (see
+    /// `rows::site_get`): the hot path. `None` when an operand is not of its kind (the row's body).
+    #[inline(always)]
+    pub fn site_get_hot(&self, header: Boxed, cache: Boxed, entry: Boxed, layout: Boxed) -> Option<Boxed> {
+        let (guard, storage) = site_slots(usize::try_from(layout.int_value()?).ok()?);
+        let k = usize::try_from(entry.int_value()?).ok()?;
+        let head = self.arena.block(header.cell_index()?, Kind::Cell)?;
+        let entries = self.arena.block(cache.cell_index()?, Kind::Cell)?;
+        if head.get(guard)? != entries.get(k)? {
+            return Some(Boxed::NIL);
+        }
+        let cells = self.arena.block(head.get(storage)?.cell_index()?, Kind::Cell)?;
+        let i = usize::try_from(entries.get(k + SITE_INDEX)?.int_value()?).ok()?;
+        cells.get(i).copied().or(Some(Boxed::NIL))
     }
 
     /// `store!` on a cell word and an in-range index (see `item_hot`).

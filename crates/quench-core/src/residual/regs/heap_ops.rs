@@ -8,7 +8,7 @@ use crate::domain::{Domain, Outcome};
 use crate::heap::Heap;
 use crate::repr::word::{Boxed, Shape};
 use crate::residual::exec::{Flow, fault};
-use crate::residual::row::{BINARY, HeapRow, TERNARY, UNARY};
+use crate::residual::row::{BINARY, HeapRow, QUATERNARY, TERNARY, UNARY};
 use crate::rows;
 
 /// The operands of a hot heap row's opcode: the destination and the `N` operands.
@@ -48,6 +48,7 @@ pub fn heap_ins(heap: &mut Heap, ins: Ins, get: impl Fn(Opnd) -> Boxed) -> Resul
         Ins::FnP(h) => typed::<UNARY, FnP>(heap, h, get),
         Ins::Len(h) => typed::<UNARY, Len>(heap, h, get),
         Ins::FnArity(h) => typed::<UNARY, FnArity>(heap, h, get),
+        Ins::SiteGet(h) => typed::<QUATERNARY, SiteGet>(heap, h, get),
         _ => generic_ins(heap, ins, get),
     }
 }
@@ -152,6 +153,19 @@ impl HeapOp<UNARY> for FnArity {
     }
 }
 
+/// `site-get`: a field site's cached element (`rows::site_get`). Its hot path misses only on a
+/// guard mismatch, which reads nil; the generic body answers the operands it cannot decode, also
+/// as nil, since a miss is always answered by the caller's slow path.
+pub struct SiteGet;
+impl HeapOp<QUATERNARY> for SiteGet {
+    fn hot(heap: &mut Heap, [header, cache, entry, layout]: [Boxed; QUATERNARY]) -> Option<Boxed> {
+        heap.site_get_hot(header, cache, entry, layout)
+    }
+    fn cold(heap: &mut Heap, args: [Boxed; QUATERNARY]) -> Outcome<Boxed> {
+        rows::site_get(heap, &args)
+    }
+}
+
 /// The instruction of a one-operand heap row: its own opcode when it is a hot row, else the generic.
 #[must_use]
 pub fn heap1(row: HeapRow, dst: Reg, a: Opnd) -> Ins {
@@ -187,6 +201,15 @@ pub fn heap3(row: HeapRow, dst: Reg, a: Opnd, b: Opnd, c: Opnd) -> Ins {
     }
 }
 
+/// The instruction of a four-operand heap row: `site-get`'s opcode, and no other row has four.
+#[must_use]
+pub fn heap4(row: HeapRow, dst: Reg, args: [Opnd; QUATERNARY]) -> Option<Ins> {
+    match row {
+        HeapRow::SiteGet => Some(Ins::SiteGet(Hot { dst, args })),
+        _ => None,
+    }
+}
+
 /// The heap instruction of row `row` on `ops`, of the row's arity; `None` for any other arity.
 #[must_use]
 pub fn heap_op(row: HeapRow, dst: Reg, ops: &[Opnd]) -> Option<Ins> {
@@ -194,6 +217,7 @@ pub fn heap_op(row: HeapRow, dst: Reg, ops: &[Opnd]) -> Option<Ins> {
         [a] => heap1(row, dst, a),
         [a, b] => heap2(row, dst, a, b),
         [a, b, c] => heap3(row, dst, a, b, c),
+        [a, b, c, d] => return heap4(row, dst, [a, b, c, d]),
         _ => return None,
     })
 }
@@ -222,6 +246,7 @@ impl Ins {
             Ins::FnP(h) => (HeapRow::IsFn, h.dst, &h.args[..]),
             Ins::Len(h) => (HeapRow::Len, h.dst, &h.args[..]),
             Ins::FnArity(h) => (HeapRow::FnArity, h.dst, &h.args[..]),
+            Ins::SiteGet(h) => (HeapRow::SiteGet, h.dst, &h.args[..]),
             _ => return None,
         })
     }
@@ -248,6 +273,7 @@ impl Ins {
             Ins::FnP(h) => &mut h.args[..],
             Ins::Len(h) => &mut h.args[..],
             Ins::FnArity(h) => &mut h.args[..],
+            Ins::SiteGet(h) => &mut h.args[..],
             _ => return None,
         })
     }
