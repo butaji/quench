@@ -13,12 +13,16 @@
 //! `(prim name)`, environments association lists `((name value) ...)`.
 
 mod env;
+mod frame_terms;
 
 use std::rc::Rc;
 
-use crate::kernel::{self, Fault, Machine, SymSlot};
+use smallvec::SmallVec;
+
+use crate::kernel::{self, Callee, Fault, Form, Machine, SymSlot};
+use crate::term::{Sym, T};
 use env::{bind, bind_all, local};
-use crate::term::{Store, Sym, T};
+use frame_terms::{frame_term, term_frame};
 
 enum Control {
     Eval(T, T),
@@ -35,9 +39,13 @@ enum Frame {
     Let { name: T, inner: T, env: T },
     Define { name: T },
     Reset,
-    /// Awaiting the value of `exprs[at]`; `done` holds the values of `exprs[..at]`.
-    Args { done: Vec<T>, exprs: Rc<[T]>, at: usize, env: T },
+    /// Awaiting the value of `exprs[at]` (`exprs` is the application's list term); `done` holds
+    /// the values of `exprs[..at]`.
+    Args { done: SmallVec<[T; INLINE_VALUES]>, exprs: T, at: usize, env: T },
 }
+
+/// Values of an application kept inline, before its frame spills to the heap.
+const INLINE_VALUES: usize = 4;
 
 /// Evaluates `expr` in the global environment.
 pub fn eval(m: &mut Machine, expr: T) -> Result<T, Fault> {
@@ -86,8 +94,7 @@ impl Frame {
             Frame::Reset => {}
             Frame::Args { done, exprs, env, .. } => {
                 out.extend_from_slice(done);
-                out.extend_from_slice(exprs);
-                out.push(*env);
+                out.extend([*exprs, *env]);
             }
         }
     }
@@ -119,62 +126,64 @@ fn run_forms(m: &mut Machine, forms: Vec<T>) -> Result<T, Fault> {
     Ok(last)
 }
 
-/// The names of the special forms.
-const FORMS: &[&str] = &["quote", "if", "fn", "let", "do", "define", "reset", "shift"];
-/// The names of the callable heads of a value.
-const CALLEES: &[&str] = &["prim", "closure", "cont"];
-
-/// The name among `names` that the head symbol of list `t` is, if any.
-fn head_among(store: &Store, t: T, names: &[&'static str]) -> Option<&'static str> {
-    let head = store.head(t).map(|s| store.name(s))?;
-    names.iter().copied().find(|&n| n == head)
-}
-
 fn eval_step(m: &mut Machine, stack: &mut Vec<Frame>, e: T, env: T) -> Step {
     if m.store.as_sym(e).is_some() {
         return lookup(m, e, env).map(Control::Return);
     }
-    let Some(exprs) = m.store.items_rc(e) else {
+    let Some(&head) = m.store.items(e).and_then(<[T]>::first) else {
         return Ok(Control::Return(e));
     };
-    let Some(&head) = exprs.first() else {
-        return Ok(Control::Return(e));
-    };
-    if let Some(step) = head_among(&m.store, e, FORMS).and_then(|form| special(m, stack, form, &exprs, env)) {
-        return step.map_err(|f| if f == Fault::Syntax(m.store.nil) { Fault::Syntax(e) } else { f });
+    if let Some(form) = form_of(m, head) {
+        let Some(exprs) = m.store.items_rc(e) else {
+            return Ok(Control::Return(e));
+        };
+        return special(m, stack, form, &exprs, env).map_err(|f| if f == Fault::Syntax(m.store.nil) { Fault::Syntax(e) } else { f });
     }
-    stack.push(Frame::Args { done: Vec::with_capacity(exprs.len()), exprs: Rc::clone(&exprs), at: 0, env });
+    stack.push(Frame::Args { done: SmallVec::new(), exprs: e, at: 0, env });
     Ok(Control::Eval(head, env))
 }
 
-/// The special forms; `None` for an application.
-fn special(m: &mut Machine, stack: &mut Vec<Frame>, form: &str, exprs: &Rc<[T]>, env: T) -> Option<Step> {
+/// The special form that `head` names, if it is one (`slot` decides it once per symbol).
+fn form_of(m: &mut Machine, head: T) -> Option<Form> {
+    let s = m.store.as_sym(head)?;
+    let SymSlot::Form(form) = slot(m, s) else { return None };
+    Some(form)
+}
+
+/// The callable head of the value `f`, if it has one.
+fn callee(m: &mut Machine, f: T) -> Option<Callee> {
+    let s = m.store.head(f)?;
+    let SymSlot::Callee(callee) = slot(m, s) else { return None };
+    Some(callee)
+}
+
+/// The special forms; anything of the wrong shape is a syntax error.
+fn special(m: &mut Machine, stack: &mut Vec<Frame>, form: Form, exprs: &Rc<[T]>, env: T) -> Step {
     let items = &exprs[..];
     let bad = Err(Fault::Syntax(m.store.nil));
-    Some(match (form, items) {
-        ("quote", &[_, x]) => Ok(Control::Return(x)),
-        ("if", &[_, c, then, ref els @ ..]) if els.len() <= 1 => {
+    match (form, items) {
+        (Form::Quote, &[_, x]) => Ok(Control::Return(x)),
+        (Form::If, &[_, c, then, ref els @ ..]) if els.len() <= 1 => {
             let els = els.first().copied().unwrap_or(m.store.nil);
             Ok(branch(stack, c, then, els, env))
         }
-        ("fn", &[_, params, ref forms @ ..]) => {
+        (Form::Fn, &[_, params, ref forms @ ..]) => {
             let body = body(m, forms);
             Ok(Control::Return(m.store.app("closure", &[params, body, env])))
         }
-        ("do", _) => Ok(seq_from(m, stack, exprs, 1, env)),
-        ("let", &[_, bindings, ref forms @ ..]) => let_form(m, stack, bindings, forms, env),
-        ("define", &[_, name, value]) => {
+        (Form::Do, _) => Ok(seq_from(m, stack, exprs, 1, env)),
+        (Form::Let, &[_, bindings, ref forms @ ..]) => let_form(m, stack, bindings, forms, env),
+        (Form::Define, &[_, name, value]) => {
             stack.push(Frame::Define { name });
             Ok(Control::Eval(value, env))
         }
-        ("reset", _) => {
+        (Form::Reset, _) => {
             stack.push(Frame::Reset);
             Ok(seq_from(m, stack, exprs, 1, env))
         }
-        ("shift", &[_, k, ref forms @ ..]) => shift(m, stack, k, forms, env),
-        ("quote" | "if" | "fn" | "let" | "define" | "shift", _) => bad,
-        _ => return None,
-    })
+        (Form::Shift, &[_, k, ref forms @ ..]) => shift(m, stack, k, forms, env),
+        _ => bad,
+    }
 }
 
 fn branch(stack: &mut Vec<Frame>, c: T, then: T, els: T, env: T) -> Control {
@@ -226,48 +235,6 @@ fn shift(m: &mut Machine, stack: &mut Vec<Frame>, k: T, forms: &[T], env: T) -> 
     Ok(Control::Eval(body, env))
 }
 
-/// The term of a frame, as DSL code sees it inside a captured continuation.
-fn frame_term(store: &mut Store, frame: Frame) -> T {
-    match frame {
-        Frame::If { then, els, env } => store.app("k-if", &[then, els, env]),
-        Frame::Seq { forms, at, env } => {
-            let rest = store.list(&forms[at + 1..]);
-            store.app("k-seq", &[rest, env])
-        }
-        Frame::Let { name, inner, env } => store.app("k-let", &[name, inner, env]),
-        Frame::Define { name } => store.app("k-define", &[name]),
-        Frame::Reset => store.app("k-reset", &[]),
-        Frame::Args { done, exprs, at, env } => {
-            let (done, rest) = (store.list(&done), store.list(&exprs[at + 1..]));
-            store.app("k-args", &[done, rest, env])
-        }
-    }
-}
-
-/// A frame from its term, as `frame_term` made it. The awaited value of an `Args` or `Seq`
-/// frame read back is the placeholder `()` at position 0.
-fn term_frame(m: &Machine, t: T) -> Result<Frame, Fault> {
-    let bad = Fault::Syntax(t);
-    let parts = m.store.items(t).ok_or(Fault::Syntax(t))?;
-    let tag = m.store.head(t).map(|s| m.store.name(s)).unwrap_or_default();
-    let items = |t: T| m.store.items(t).unwrap_or(&[]).to_vec();
-    Ok(match (tag, parts) {
-        ("k-if", &[_, then, els, env]) => Frame::If { then, els, env },
-        ("k-seq", &[_, rest, env]) => {
-            let forms: Vec<T> = std::iter::once(m.store.nil).chain(items(rest)).collect();
-            Frame::Seq { forms: forms.into(), at: 0, env }
-        }
-        ("k-let", &[_, name, inner, env]) => Frame::Let { name, inner, env },
-        ("k-define", &[_, name]) => Frame::Define { name },
-        ("k-reset", _) => Frame::Reset,
-        ("k-args", &[_, done, rest, env]) => {
-            let exprs: Vec<T> = std::iter::once(m.store.nil).chain(items(rest)).collect();
-            Frame::Args { done: items(done), exprs: exprs.into(), at: 0, env }
-        }
-        _ => return Err(bad),
-    })
-}
-
 /// What symbol `s` resolves to when read as a name, decided once per symbol.
 fn slot(m: &mut Machine, s: Sym) -> SymSlot {
     let i = s.0 as usize;
@@ -281,13 +248,22 @@ fn slot(m: &mut Machine, s: Sym) -> SymSlot {
 }
 
 fn resolve(m: &mut Machine, s: Sym) -> SymSlot {
-    match m.store.name(s) {
-        "true" | "false" => SymSlot::Literal,
-        "eval" => SymSlot::Eval(prim_term(m, s)),
-        _ => match kernel::lookup(&m.store, s) {
-            Some(row) => SymSlot::Prim { row, term: prim_term(m, s) },
-            None => SymSlot::Unbound,
-        },
+    let name = m.store.name(s);
+    if matches!(name, "true" | "false") {
+        return SymSlot::Literal;
+    }
+    if let Some(form) = Form::named(name) {
+        return SymSlot::Form(form);
+    }
+    if let Some(callee) = Callee::named(name) {
+        return SymSlot::Callee(callee);
+    }
+    if name == "eval" {
+        return SymSlot::Eval(prim_term(m, s));
+    }
+    match kernel::lookup(&m.store, s) {
+        Some(row) => SymSlot::Prim { row, term: prim_term(m, s) },
+        None => SymSlot::Unbound,
     }
 }
 
@@ -308,7 +284,7 @@ fn lookup(m: &mut Machine, name: T, env: T) -> Result<T, Fault> {
     match slot(m, s) {
         SymSlot::Literal => Ok(name),
         SymSlot::Eval(term) | SymSlot::Prim { term, .. } => Ok(term),
-        SymSlot::Unknown | SymSlot::Unbound => Err(Fault::Unbound(name)),
+        SymSlot::Unknown | SymSlot::Unbound | SymSlot::Form(_) | SymSlot::Callee(_) => Err(Fault::Unbound(name)),
     }
 }
 
@@ -335,10 +311,9 @@ fn resume(m: &mut Machine, stack: &mut Vec<Frame>, frame: Frame, v: T) -> Step {
         Frame::Args { mut done, exprs, at, env } => {
             done.push(v);
             let next = at + 1;
-            if next == exprs.len() {
+            let Some(&expr) = m.store.items(exprs).and_then(|items| items.get(next)) else {
                 return apply(m, stack, done[0], &done[1..]);
-            }
-            let expr = exprs[next];
+            };
             stack.push(Frame::Args { done, exprs, at: next, env });
             Ok(Control::Eval(expr, env))
         }
@@ -347,9 +322,9 @@ fn resume(m: &mut Machine, stack: &mut Vec<Frame>, frame: Frame, v: T) -> Step {
 
 fn apply(m: &mut Machine, stack: &mut Vec<Frame>, f: T, args: &[T]) -> Step {
     let parts = m.store.items_rc(f).ok_or(Fault::NotCallable(f))?;
-    match (head_among(&m.store, f, CALLEES), &parts[..]) {
-        (Some("prim"), &[_, name]) => call_prim(m, f, name, args),
-        (Some("closure"), &[_, params, body, env]) => {
+    match (callee(m, f), &parts[..]) {
+        (Some(Callee::Prim), &[_, name]) => call_prim(m, f, name, args),
+        (Some(Callee::Closure), &[_, params, body, env]) => {
             // A variadic `(fn args body)` binds its one symbol to the list of all the arguments.
             if m.store.as_sym(params).is_some() {
                 let all = m.store.list(args);
@@ -363,7 +338,7 @@ fn apply(m: &mut Machine, stack: &mut Vec<Frame>, f: T, args: &[T]) -> Step {
             let env = bind_all(m, env, &names, args);
             Ok(Control::Eval(body, env))
         }
-        (Some("cont"), &[_, ref frames @ ..]) => {
+        (Some(Callee::Cont), &[_, ref frames @ ..]) => {
             let frames = frames.iter().map(|&t| term_frame(m, t)).collect::<Result<Vec<_>, _>>()?;
             stack.push(Frame::Reset);
             stack.extend(frames);
@@ -381,6 +356,6 @@ fn call_prim(m: &mut Machine, f: T, name: T, args: &[T]) -> Step {
             Ok(Control::Eval(expr, m.store.nil))
         }
         SymSlot::Prim { row, .. } => kernel::call(m, row, args).map(Control::Return),
-        SymSlot::Unknown | SymSlot::Unbound | SymSlot::Literal => Err(Fault::NotCallable(f)),
+        SymSlot::Unknown | SymSlot::Unbound | SymSlot::Literal | SymSlot::Form(_) | SymSlot::Callee(_) => Err(Fault::NotCallable(f)),
     }
 }
