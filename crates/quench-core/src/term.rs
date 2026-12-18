@@ -184,6 +184,12 @@ impl Store {
         }
     }
 
+    /// The bytes of the mapped image this store was restored from (none for a store built fresh).
+    #[must_use]
+    pub fn image_bytes(&self) -> &[u8] {
+        self.base.as_ref().map_or(&[], Base::bytes)
+    }
+
     /// The number of terms in the mapped base (0 for a store built from source).
     #[must_use]
     pub fn base_len(&self) -> usize {

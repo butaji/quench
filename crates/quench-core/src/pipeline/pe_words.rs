@@ -28,7 +28,7 @@ const PARAMS: [&str; 3] = ["e", "installs", "library"];
 /// The residual of `e` with the installs it needs and the library seeded, computed on words.
 /// Equal to `pipeline::specialize` on the term path. `form` is the partial evaluator's compiled
 /// form when one is shipped (`compiled`); without it the program is printed here.
-pub fn specialize(m: &mut Machine, e: T, installs: T, library: T, clock: &Phases, keep: bool, form: Option<&ProgramCode>) -> Result<T, String> {
+pub fn specialize(m: &mut Machine, e: T, installs: T, library: T, clock: &Phases, keep: bool, form: Option<&ProgramCode>, library_words: Option<std::ops::Range<usize>>) -> Result<T, String> {
     let mut pe = Heap::new();
     residual::transfer(m, &mut pe);
     fill_globals(m, &mut pe);
@@ -43,7 +43,12 @@ pub fn specialize(m: &mut Machine, e: T, installs: T, library: T, clock: &Phases
     // across a call is not a root.
     let entry = finish(run_main(&program, &mut st))?;
     clock.mark("spec.init", m.store.live());
-    let args = [e, installs, library].map(|t| st.heap.from_term(&m.store, t));
+    let [e, installs] = [e, installs].map(|t| st.heap.from_term(&m.store, t));
+    let library = match library_words {
+        Some(range) => st.heap.graft(&m.store.image_bytes()[range]).ok_or("the library image does not graft")?,
+        None => st.heap.from_term(&m.store, library),
+    };
+    let args = [e, installs, library];
     clock.mark("spec.args", m.store.live());
     let start = st.stack.len();
     st.stack.extend_from_slice(&args);
@@ -168,7 +173,7 @@ mod tests {
     /// machine of its own: the gensym counter is state, and both start from the same boot.
     fn residuals(src: &str) -> (String, String) {
         let terms = residual_on(src, |m, main, nil| specialize_terms(m, main, nil, nil));
-        let words = residual_on(src, |m, main, nil| super::specialize(m, main, nil, nil, &Phases::start(), true, None));
+        let words = residual_on(src, |m, main, nil| super::specialize(m, main, nil, nil, &Phases::start(), true, None, None));
         (terms, words)
     }
 
@@ -190,9 +195,9 @@ mod tests {
         let src = "(define sum (fn (xs) (fold (fn (acc x) (+ acc x)) 0 xs))) (define twice (fn (f x) (f (f x)))) (twice (fn (y) (+ y 1)) (sum (list 1 2 3)))";
         let restored = residual_on(src, |m, main, nil| {
             let form = super::compiled(m).expect("the form builds");
-            super::specialize(m, main, nil, nil, &Phases::start(), true, Some(&form))
+            super::specialize(m, main, nil, nil, &Phases::start(), true, Some(&form), None)
         });
-        let printed = residual_on(src, |m, main, nil| super::specialize(m, main, nil, nil, &Phases::start(), true, None));
+        let printed = residual_on(src, |m, main, nil| super::specialize(m, main, nil, nil, &Phases::start(), true, None, None));
         assert_eq!(restored, printed);
     }
 
@@ -216,7 +221,7 @@ mod tests {
         let mut m = dsl::boot().expect("the DSL boots");
         let main = read::read(&mut m.store, "(fn (x) (+ x 1))").expect("the source reads");
         let nil = m.store.nil;
-        super::specialize(&mut m, main, nil, nil, &Phases::start(), true, None).expect("the program specializes");
+        super::specialize(&mut m, main, nil, nil, &Phases::start(), true, None, None).expect("the program specializes");
         let load = read::read(&mut m.store, "(load pe-state 0)").expect("the load reads");
         let counter = eval::eval(&mut m, load).expect("the counter loads");
         assert!(m.store.as_int(counter).is_some_and(|n| n > 0));

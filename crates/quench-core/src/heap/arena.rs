@@ -134,6 +134,47 @@ impl Arena {
         off
     }
 
+    /// The arena's words, from offset 0: the blocks as they tile it (what `graft` copies).
+    pub fn words(&self) -> &[Boxed] {
+        &self.words
+    }
+
+    /// Appends a tiling of tuple blocks, copied from `blocks` with each payload word mapped by `map`
+    /// (given the offset the first block lands at, `base`, which must be the arena's end). The
+    /// copy is checked as it goes, and a failure leaves the arena as it was.
+    pub fn graft(&mut self, blocks: &[Boxed], base: u32, map: impl Fn(Boxed) -> Option<Boxed>) -> Option<usize> {
+        if base as usize != self.words.len() {
+            return None;
+        }
+        let mut count = 0;
+        let mut at = 0;
+        while at < blocks.len() {
+            let h = blocks[at].to_bits();
+            let (size, len) = (size_of(h), len_of(h));
+            let fits = size > 0 && at + size <= blocks.len() && 1 + len <= size;
+            if !fits || !has_kind(h, Kind::Tuple) || !self.graft_block(&blocks[at..at + size], len, &map) {
+                self.words.truncate(base as usize);
+                return None;
+            }
+            count += 1;
+            at += size;
+        }
+        Some(count)
+    }
+
+    /// Appends one block (`block` is its header and its `size - 1` payload words).
+    fn graft_block(&mut self, block: &[Boxed], len: usize, map: &impl Fn(Boxed) -> Option<Boxed>) -> bool {
+        self.words.push(Boxed::from_bits(block[0].to_bits() & !MARK_BIT));
+        for &w in &block[1..=len] {
+            match map(w) {
+                Some(m) => self.words.push(m),
+                None => return false,
+            }
+        }
+        self.words.extend_from_slice(&block[1 + len..]);
+        true
+    }
+
     /// The payload of the block at `off`, which must be a block start (a word the heap made, see
     /// the module doc). One load of the header and no other check: the header's length is the
     /// payload's length, and the invariant puts the payload within `words`.

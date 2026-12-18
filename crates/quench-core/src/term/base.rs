@@ -98,6 +98,12 @@ impl Base {
         self.layout.count
     }
 
+    /// The bytes of the mapped image.
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        self.map.bytes()
+    }
+
     #[must_use]
     pub fn nil(&self) -> T {
         self.layout.nil

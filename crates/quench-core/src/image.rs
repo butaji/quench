@@ -32,7 +32,7 @@ use crate::rule::{Rule, Rules};
 use crate::term::{Base, Layout, Map, NodeRef, RECORD_WORDS, Store, Sym, T, TAG_BYTES, TAG_COUNT, TAG_F64, TAG_INT, TAG_LIST, TAG_SYM, WORD, index_for};
 
 const MAGIC: u32 = u32::from_le_bytes(*b"QIMG");
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 /// The library root of a machine with none.
 pub(super) const NONE: u32 = u32::MAX;
 const HEADER_WORDS: usize = 11;
@@ -122,6 +122,15 @@ impl<'a> In<'a> {
         ((w as usize) < self.names).then_some(Sym(w))
     }
 
+    /// A count and that many words, as the byte range they occupy (read in place).
+    pub fn span(&mut self) -> Option<std::ops::Range<usize>> {
+        let n = self.count()?;
+        let range = self.at..self.at + n * WORD;
+        self.bytes.get(range.clone())?;
+        self.at = range.end;
+        Some(range)
+    }
+
     /// A count of elements that each take a word: no more than the words left.
     pub fn count(&mut self) -> Option<usize> {
         let n = self.word()? as usize;
@@ -147,7 +156,7 @@ fn word_at(bytes: &[u8], at: usize) -> Option<u32> {
 /// The image of `m`, written for `digest`, with its library root and the compiled forms of the
 /// library and of the partial evaluator. `None` when `m` cannot be written faithfully.
 #[must_use]
-pub fn write(m: &Machine, digest: u64, lib: Option<(T, &Library, &ProgramCode)>) -> Option<Vec<u8>> {
+pub fn write(m: &Machine, digest: u64, lib: Option<(T, &Library, &ProgramCode, &[u32])>) -> Option<Vec<u8>> {
     encode(m, digest, lib).map(|out| out.bytes)
 }
 
@@ -173,6 +182,7 @@ pub fn load(path: &Path, digest: u64) -> Option<Machine> {
         pinned: Vec::new(),
         library: image.library,
         library_code: image.code,
+        library_words: image.words,
         pe_form: image.pe,
         teardown: crate::pipeline::Teardown::default(),
         slots: Vec::new(),
@@ -188,7 +198,7 @@ struct Sections {
     names: Vec<u32>,
 }
 
-fn encode(m: &Machine, digest: u64, lib: Option<(T, &Library, &ProgramCode)>) -> Option<Out> {
+fn encode(m: &Machine, digest: u64, lib: Option<(T, &Library, &ProgramCode, &[u32])>) -> Option<Out> {
     let st = &m.store;
     if st.live() != st.len() || !m.out.is_empty() || !m.pinned.is_empty() {
         return None;
@@ -203,7 +213,7 @@ fn encode(m: &Machine, digest: u64, lib: Option<(T, &Library, &ProgramCode)>) ->
     let views: Vec<NodeRef> = (0..st.len()).map(|i| st.node(T(word_of(i)))).collect();
     let index = index_for(&views, slots);
     let mut out = Out::new();
-    let library = lib.map_or(NONE, |(t, _, _)| t.0);
+    let library = lib.map_or(NONE, |(t, _, _, _)| t.0);
     let header = [MAGIC, VERSION, low(digest), high(digest), word_of(st.len()), st.nil.0, word_of(s.items.len()), word_of(s.blob.len()), word_of(st.names().len()), word_of(slots), library];
     out.words(&header);
     out.words(&s.records);
@@ -270,6 +280,7 @@ struct Image {
     library: Option<T>,
     code: Option<Library>,
     pe: Option<ProgramCode>,
+    words: Option<std::ops::Range<usize>>,
 }
 
 /// Checks and reads the image in `bytes`, written for `digest`.
@@ -283,8 +294,8 @@ fn read_image(bytes: &[u8], digest: u64) -> Option<Image> {
     let facts = Facts::decode(&mut input)?;
     let rules = input.terms()?;
     let (heap, globals, emitted) = read_cells(&mut input)?;
-    let (library, code, pe) = read_library(h[H_LIBRARY], &mut input)?;
-    Some(Image { layout, names, facts, rules, heap, globals, emitted, library, code, pe })
+    let (library, code, pe, words) = read_library(h[H_LIBRARY], &mut input)?;
+    Some(Image { layout, names, facts, rules, heap, globals, emitted, library, code, pe, words })
 }
 
 /// The header words of an image written for `digest`; `None` for another format or digest.

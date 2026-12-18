@@ -19,6 +19,7 @@ use gc::Slots;
 
 mod arena;
 mod convert;
+mod graft;
 mod facts;
 mod gc;
 mod hot;

@@ -9,7 +9,7 @@ use crate::kernel::Machine;
 use crate::residual::seed::{Library, ProgramCode};
 use crate::term::{Sym, T};
 
-pub(super) fn encode_tail(m: &Machine, lib: Option<(T, &Library, &ProgramCode)>, out: &mut Out) {
+pub(super) fn encode_tail(m: &Machine, lib: Option<(T, &Library, &ProgramCode, &[u32])>, out: &mut Out) {
     m.facts.encode(out);
     out.count(m.rules.terms().count());
     m.rules.terms().for_each(|t| out.t(t));
@@ -28,9 +28,11 @@ pub(super) fn encode_tail(m: &Machine, lib: Option<(T, &Library, &ProgramCode)>,
         out.t(a);
         out.t(b);
     }
-    if let Some((_, code, pe)) = lib {
+    if let Some((_, code, pe, words)) = lib {
         library::encode(code, out);
         library::encode_program(pe, out);
+        out.count(words.len());
+        out.words(words);
     }
 }
 
@@ -42,12 +44,16 @@ pub(super) fn read_cells(input: &mut In) -> Option<(Vec<Vec<T>>, FxHashMap<Sym, 
     Some((heap, globals, emitted))
 }
 
-/// The library root and its compiled forms: all present when the root is, none otherwise.
-pub(super) fn read_library(root: u32, input: &mut In) -> Option<(Option<T>, Option<Library>, Option<ProgramCode>)> {
+/// The library root, its compiled forms and its words: all present when the root is, none otherwise.
+pub(super) fn read_library(root: u32, input: &mut In) -> Option<LibraryTail> {
     if root == NONE {
-        return Some((None, None, None));
+        return Some((None, None, None, None));
     }
     let code = library::decode(input)?;
     let pe = library::decode_program(input)?;
-    Some((Some(T(root)), Some(code), Some(pe)))
+    let words = input.span()?;
+    Some((Some(T(root)), Some(code), Some(pe), Some(words)))
 }
+
+/// The library section of the image: root, compiled library, compiled partial evaluator, words.
+pub(super) type LibraryTail = (Option<T>, Option<Library>, Option<ProgramCode>, Option<std::ops::Range<usize>>);
