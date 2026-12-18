@@ -98,7 +98,7 @@ impl Vm {
         }
         if self.global_name_hintable(atom)
             && let Some(hint) = self.own_data_field_hint::<false>(globals, atom)
-            && let Some(value) = self.record_field_entry_hit(hint, globals)
+            && let Some(value) = self.global_field_hint_hit(hint)
         {
             return GlobalNameRead::Value(value, Some(hint));
         }
