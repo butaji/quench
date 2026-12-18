@@ -43,6 +43,8 @@ const KINDS: &[(&str, Kind)] = &[
     ("val", Kind::Val),
     ("act", Kind::Act),
     ("opt", Kind::Opt),
+    // An opt over an Option already held: the same reading in Rust.
+    ("refine", Kind::Opt),
     ("test", Kind::Test),
     ("try", Kind::Try),
     ("try-act", Kind::TryAct),
@@ -187,25 +189,26 @@ impl Program {
 /// The ops' definitions, read by both stages (the handlers and natively compiled QuenchCode).
 pub const SOURCES: &[&str] = &["qc/ops/prims.qc", "qc/ops/data.qc", "qc/ops/math.qc", "qc/ops/cmp.qc", "qc/ops/table.qc", "qc/ops/call.qc", "qc/ops/loops.qc"];
 
-/// The ops program, and the statements that make its sources inputs of the expansion.
-pub fn load() -> R<(Program, T)> {
+/// The ops program, and `const NAME: &str`, its sources' text (which makes them inputs of the
+/// expansion: it is rebuilt when one changes).
+pub fn load(name: &str) -> R<(Program, T)> {
     let root = std::env::var("CARGO_MANIFEST_DIR").map_err(|_| "qc_ops!: CARGO_MANIFEST_DIR is not set")?;
-    let (mut b, mut forms, mut track) = (Blocks::default(), Vec::new(), t());
+    let (mut b, mut forms, mut texts) = (Blocks::default(), Vec::new(), Vec::new());
     for path in SOURCES {
         let full = std::path::Path::new(&root).join(path);
         let src = std::fs::read(&full).map_err(|e| format!("qc_ops!: {}: {e}", full.display()))?;
         let file = read_all(&mut b, &src)?;
         forms.extend_from_slice(b.items(file.payload()));
-        // The sources are inputs of the expansion: rebuild when one changes.
-        let bytes = t().id("include_bytes").p("!").paren(t().lit(Literal::string(&full.display().to_string())));
-        track = track.id("const").id("_").p(":").p("&").bracket(t().id("u8")).p("=").add(bytes).p(";");
+        texts.push(t().id("include_str").p("!").paren(t().lit(Literal::string(&full.display().to_string()))));
     }
-    Ok((Program::read(b, &forms)?, track))
+    let text = t().id("concat").p("!").paren(t().commas(texts));
+    let source = t().id("const").id(name).p(":").p("&").id("str").p("=").add(text).p(";");
+    Ok((Program::read(b, &forms)?, source))
 }
 
 pub fn expand() -> R<TokenStream> {
-    let (program, track) = load()?;
-    let mut out = track;
+    let (program, source) = load("SOURCE")?;
+    let mut out = t().id("pub").paren(t().id("crate")).add(source);
     for (op, body) in &program.ops {
         out = out.add(block::Printer::new(&program, op).op(*body)?);
     }

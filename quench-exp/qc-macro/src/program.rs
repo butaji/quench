@@ -24,7 +24,7 @@ pub fn expand(paths: &[String], prims: Vec<(String, String)>) -> R<TokenStream> 
     let native_names = defnatives(&b, &forms);
     let forms = crate::expand::expand_all(&mut b, &forms)?;
     let facts = analyze(&b, &forms);
-    let (ops, ops_track) = crate::defop::load()?;
+    let (ops, ops_track) = crate::defop::load("_")?;
     let mut e = Emit::new(&facts, &b, &ops, prims.into_iter().collect::<HashMap<_, _>>());
     e.native_names = native_names;
     e.single = crate::single::single_valued(&b, &forms, &e.prims);
