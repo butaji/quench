@@ -57,7 +57,6 @@ fn write_rare_slot(writer: &mut Writer, rare: &RareExtras) -> SnapshotResult<()>
         brand,
         external_address,
         boxed_primitive,
-        function_realm,
         structured_serialization: serialization,
         structured_transfer_forbidden,
         module_bindings,
@@ -80,7 +79,6 @@ fn write_rare_slot(writer: &mut Writer, rare: &RareExtras) -> SnapshotResult<()>
     writer.u8(*brand as u8);
     writer.bool(*structured_transfer_forbidden);
     writer.option_value(*boxed_primitive);
-    write_function_realm(writer, *function_realm);
     structured_serialization::write(writer, *serialization);
     write_sparse(writer, sparse);
     write_module_and_stack(
@@ -99,14 +97,6 @@ fn reject_observed_address<T>(external_address: &Option<T>) -> SnapshotResult<()
         ));
     }
     Ok(())
-}
-
-/// A function's realm, written only for a function of another realm than the main one.
-fn write_function_realm(writer: &mut Writer, function_realm: Option<Value>) {
-    writer.bool(function_realm.is_some());
-    if let Some(realm) = function_realm {
-        writer.value(realm);
-    }
 }
 
 /// The sparse elements of an object's extras: a flag, then the length and the indexed values.
@@ -174,11 +164,6 @@ fn read_rare_slot(reader: &mut Reader<'_>) -> SnapshotResult<RareExtras> {
         .ok_or_else(|| SnapshotError("invalid snapshot object brand".into()))?;
     let structured_transfer_forbidden = reader.bool()?;
     let boxed_primitive = reader.option_value()?;
-    let function_realm = if reader.bool()? {
-        Some(reader.value()?)
-    } else {
-        None
-    };
     let structured_serialization = structured_serialization::read(reader)?;
     let sparse = read_sparse(reader)?;
     let (module_bindings, deferred_module, stack_data) = read_module_and_stack(reader)?;
@@ -189,7 +174,6 @@ fn read_rare_slot(reader: &mut Reader<'_>) -> SnapshotResult<RareExtras> {
         brand,
         external_address: None,
         boxed_primitive,
-        function_realm,
         structured_serialization,
         structured_transfer_forbidden,
         module_bindings,

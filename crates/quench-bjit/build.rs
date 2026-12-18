@@ -437,13 +437,7 @@ fn generated_files(out: &Path, shard: usize) -> GeneratedFiles {
 type Rows = Vec<(String, TableRow)>;
 type NamedRow<'a> = (&'a str, &'a TableRow);
 
-/// One checked row's table entry: its code laid out hot part first, the hot part's length, and its relocations as
-/// (offset, class, index, addend).
-struct TableRow {
-    code: Vec<u8>,
-    hot_len: usize,
-    relocs: Vec<layout::Reloc>,
-}
+use layout::TableRow;
 
 /// Environment variable that builds the V3 library in a profile other than `release` (any non-empty value).
 const V3_VAR: &str = "QUENCH_STENCILS_V3";

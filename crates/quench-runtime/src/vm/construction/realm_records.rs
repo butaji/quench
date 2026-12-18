@@ -13,23 +13,24 @@ enum Origin {
 }
 
 impl Vm {
-    /// The creation realm of a function record: its override, else the main realm.
+    /// The creation realm of a function record: the realm its index names, zero for the main realm.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn record_realm(&self, record: &FunctionRecord) -> Value {
-        record
-            .realm_override(&self.heap.extras_arena)
-            .unwrap_or(self.proto.main_realm)
+        match record.realm_index() {
+            0 => self.proto.main_realm,
+            index => self.heap.function_realms.realm(index),
+        }
     }
 
-    /// `record` as a function created in `realm`: only a realm other than the main one (and an
-    /// explicit `Value::NULL`) is stored, as an override.
+    /// `record` as a function created in `realm`: a realm other than the main one (an explicit
+    /// `Value::NULL` too) is stored as its index in the heap's function realms.
     pub(in crate::vm) fn in_realm_record(
         &mut self,
         mut record: FunctionRecord,
         realm: Value,
     ) -> FunctionRecord {
         if realm != self.proto.main_realm {
-            self.heap.set_function_realm_override(&mut record, realm);
+            record.kind.realm = self.heap.function_realms.index_of(realm);
         }
         record
     }
