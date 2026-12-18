@@ -48,6 +48,7 @@ impl Compiler<'_> {
             "set!" => arity(s, args, 2, 2).and_then(|_| self.set(sym(&args[0])?, &args[1], dst)),
             "while" => self.while_(args, dst),
             "for" => self.for_(args, dst),
+            "forin" => self.forin(args, dst),
             "break" => arity(s, args, 0, 0).and_then(|_| self.break_()),
             "return" => arity(s, args, 0, 1).and_then(|_| self.return_(args)),
             "send" => match args {

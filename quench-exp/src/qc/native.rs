@@ -42,3 +42,11 @@ pub mod lua {
     use qc_macro::qc_program;
     super::lua_sources!(for_primitives, qc_program);
 }
+
+/// forms.qc, the loop and call forms' test program, compiled natively.
+#[cfg(test)]
+pub mod forms {
+    use crate::qc::primitives::for_primitives;
+    use qc_macro::qc_program;
+    for_primitives!(qc_program, "src/qc/forms.qc");
+}

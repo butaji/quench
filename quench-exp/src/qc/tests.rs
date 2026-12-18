@@ -85,3 +85,22 @@ fn native_qc_compiles_qc_to_the_bootstrap_image() {
     let p = compile(&mut vm, qc, QC_SOURCE, "qc").unwrap();
     assert_eq!(image::write(&mut vm, &p), image::write(&mut vm, &boot));
 }
+
+/// forms.qc's results, as text.
+fn listed(vm: &mut Vm, list: Value) -> Vec<String> {
+    let items = vm.items(list);
+    items.into_iter().map(|v| String::from_utf8_lossy(&vm.print_value(v)).into_owned()).collect()
+}
+
+#[test]
+fn loop_and_call_forms_run_alike_natively_and_as_bytecode() {
+    const WANT: [&str; 8] = ["15", "6", "5", "7", "10070401", "7", "true", "8"];
+    let mut vm = vm();
+    let src = include_bytes!("forms.qc");
+    let boot = compile_chunk(&mut vm, &read_all(src).unwrap(), "forms").unwrap();
+    let bytecode = run(&mut vm, boot).unwrap()[0];
+    vm.registry.push(bytecode);
+    assert_eq!(listed(&mut vm, bytecode), WANT, "bytecode");
+    let native = crate::qc::native::forms::install(&mut vm).unwrap();
+    assert_eq!(listed(&mut vm, native), WANT, "native");
+}

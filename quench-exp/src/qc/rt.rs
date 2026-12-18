@@ -240,6 +240,36 @@ pub fn call_out(vm: &mut Vm, f: Value, args: &[Value]) -> R {
     Ok(r?.first().copied().unwrap_or(Value::NIL))
 }
 
+/// Lua 5.4's generic `for`: each step calls `f(s, ctl)`; a nil first result ends the loop, else
+/// it becomes the control and the results (padded with nil to `n`) bind the loop's names.
+pub struct ForIn {
+    f: Value,
+    s: Value,
+    ctl: Value,
+    n: usize,
+}
+
+impl ForIn {
+    pub fn new(f: Value, s: Value, ctl: Value, n: usize) -> ForIn {
+        ForIn { f, s, ctl, n }
+    }
+
+    pub fn step(&mut self, vm: &mut Vm) -> Result<Option<Vec<Value>>, Value> {
+        let held = std::mem::replace(&mut vm.heap.threshold, usize::MAX);
+        let r = vm.call(self.f, &[self.s, self.ctl]);
+        vm.heap.threshold = held;
+        let mut r = r?;
+        match r.first() {
+            Some(v) if !v.is_nil() => {
+                self.ctl = *v;
+                r.resize(self.n, Value::NIL);
+                Ok(Some(r))
+            }
+            _ => Ok(None),
+        }
+    }
+}
+
 /// Lua 5.4's numeric `for`: an integer loop when start and step are integers, else a float loop.
 pub enum ForLoop {
     Int { next: i64, left: u64, step: i64 },

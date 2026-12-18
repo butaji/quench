@@ -167,6 +167,7 @@
 (define (expr e dst)
   (cond ((pair? e) (if (= (len e) 0) (qc-error "() is not an expression") (form e dst)))
         ((= dst EFFECT) nil)
+        ((and (= e "nil") (= dst TAIL)) (nil-to dst))
         ((= e "nil") (value dst (fn (r) (emit qc-p "LoadNil" r 0 0 0))))
         ((sym? e) (variable e dst))
         (else (value dst (fn (r) (atom e r))))))
@@ -296,7 +297,7 @@
 
 (define (while-form e dst)
   (if (< (nargs e) 1) (qc-error "(while) needs a condition"))
-  (let ((start (proto-pc qc-p)) (exits (test (get e 2) #f)) (base (mark)))
+  (let ((start (proto-pc qc-p)) (exits (if (= (get e 2) #t) (table) (test (get e 2) #f))) (base (mark)))
     (let ((breaks (looped base (fn () (body e 3 EFFECT)))))
       (patch-to (emit qc-p "Jmp" 0 0 0 0) start)
       (land exits)
