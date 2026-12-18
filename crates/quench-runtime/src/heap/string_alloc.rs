@@ -1,6 +1,7 @@
 //! String records: a one-unit ASCII string's single record, any other string's own.
 use super::string_record::StringRecord;
 use super::*;
+use crate::staged::string_layout::{KIND_ASCII, STRING_VIEW_MIN_UNITS, StringText};
 use crate::vm::wtf16::Units;
 use std::ops::Range;
 
@@ -54,7 +55,23 @@ impl Heap {
         if range == (0..units.len()) {
             return Some(source);
         }
+        let start = range.start;
         let part = units.get_range(range)?;
+        if let Units::Ascii(bytes) = part
+            && bytes.len() >= STRING_VIEW_MIN_UNITS as usize
+            && let Some(id) = source.direct_string_index()
+            && super::small_strings::small_string_local(id).is_none()
+        {
+            // SAFETY: `source` is a live string Value, and `flat_text` made its record flat.
+            let record = *unsafe { self.string_records.get_live(id) };
+            if record.text().kind == KIND_ASCII {
+                // A view names its owner's run, so the slice names the owner and offsets its run.
+                let owner = record.view_owner().unwrap_or(id);
+                let run = record.text().run + start as u32;
+                let text = StringText::view(KIND_ASCII, bytes.len() as u32, run, owner);
+                return Some(self.insert_string_record(StringRecord::flat(text, true)));
+            }
+        }
         Some(match part {
             Units::Ascii(&[unit]) => self.alloc_ascii_run(&[unit]),
             Units::Ascii(_) => {

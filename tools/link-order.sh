@@ -60,8 +60,14 @@ mkdir -p "$work"
 cargo build "${LAYOUT_TOOLS[@]}" -p quench-symbols --bin symbol-order >/dev/null
 
 if [ "$training" != full ]; then
-    # The corpus part as trained: the order after the start's block.
-    sed '1,/^quench_start_text_end$/d' "$order" >"$work/hashed.order"
+    # A phase-ordered file no longer keeps the start block before quench_start_text_end;
+    # preserving phase markers lets phase-order retain prior Compile/Boot/Realm lifetimes
+    # for unprofiled corpus symbols while fresh start symbols win deduplication.
+    if grep -qx quench_run_text_end "$order"; then
+        cp "$order" "$work/hashed.order"
+    else
+        sed '1,/^quench_start_text_end$/d' "$order" >"$work/hashed.order"
+    fi
 else
 rm -rf "$corpus" "$profiles" "$work/homes"
 mkdir -p "$corpus" "$profiles"
@@ -264,6 +270,7 @@ phases="$work/phases"
 rm -rf "$phases"
 mkdir -p "$phases/profiles" "$phases/programs"
 printf 'console.log("hi")\n' >"$phases/programs/hello.js"
+printf '{}\n' >"$phases/programs/package.json"
 cp tools/layout-corpus/hello.lua tools/layout-corpus/rt-*.lua "$phases/programs/"
 cargo build "${LAYOUT_TOOLS[@]}" -p quench-symbols --bin phase-order >/dev/null
 export binary corpus phases
@@ -282,7 +289,7 @@ phase_profile() {
     done
 }
 export -f phase_profile
-{ ls "$phases/programs"/*; [ -d "$corpus" ] && ls "$corpus"/*.js "$corpus"/*.cjs; } | xargs -P "$(nproc)" -I{} bash -c 'phase_profile {}'
+{ ls "$phases/programs"/*.js "$phases/programs"/*.lua; if [ -d "$corpus" ]; then ls "$corpus"/*.js "$corpus"/*.cjs; fi; } | xargs -P "$(nproc)" -I{} bash -c 'phase_profile {}'
 "$LAYOUT_ROOT/$LAYOUT_PROFILE/phase-order" "$work/order" "$work/phased.order" "$phases/profiles"/*.out
 mv "$work/phased.order" "$order"
 tools/check-link-order.sh "$binary" "$order" 0

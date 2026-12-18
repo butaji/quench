@@ -69,6 +69,15 @@ impl LaneStack {
         self.linked
             .iter()
             .for_each(|linked| linked.set((0, Value::UNDEFINED)));
+        self.forget_call_args();
+    }
+
+    /// Forgets the lane's direct-mapped call-argument observations (`LaneStack::call_args_observed`).
+    #[inline]
+    pub fn forget_call_args(&self) {
+        self.call_args_observed
+            .iter()
+            .for_each(|slot| slot.set((0, quench_edge::ArgFactBits::NONE)));
     }
 
     /// Sets condition `bit` of the lane's admission. A condition that starts to hold retires every link, which

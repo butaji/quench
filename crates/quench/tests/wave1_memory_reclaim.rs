@@ -393,3 +393,45 @@ fn wasm_frame_target_js_import_preserves_results_across_modes() {
         assert_eq!(out, "41000\n", "mode={mode:?}");
     }
 }
+
+const JS_WAVE_F3_INTRINSICS_AND_SIGNALS: &str = r#"
+const origPush = Array.prototype.push;
+Array.prototype.push = function () { return 999; };
+Math.max = () => -1;
+delete Object.prototype.hasOwnProperty;
+const { Buffer } = require("node:buffer");
+console.log(`${Buffer.from("ok").toString()}|${[1].push(2)}|${Math.max(1, 2)}|${"hasOwnProperty" in Object.prototype}`);
+Array.prototype.push = origPush;
+let sigCount = 0;
+process.on("SIGUSR1", () => {
+    sigCount++;
+    console.log(`sig:${sigCount}`);
+    process.exit(0);
+});
+process.kill(process.pid, "SIGUSR1");
+setTimeout(() => process.exit(2), 500);
+"#;
+
+#[test]
+fn wave_f3_main_thread_signals_reactive_intrinsics_and_source_kind() {
+    let dir = std::env::temp_dir().join(format!("wave_f3_sk_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(dir.join("package.json"), "{}\n").expect("write pkg");
+    let cases = [
+        ("plain.js", "const my_import_val = 7; console.log(my_import_val);\n", "7\n"),
+        ("mod_exports.js", "let exports = 11; console.log(exports);\n", "11\n"),
+        ("mod_unicode.js", "let \\u0065xports = 13; console.log(exports);\n", "13\n"),
+        ("mod_esm.js", "export const x = 17; console.log(x);\n", "17\n"),
+    ];
+    for mode in [Some("--no-jit"), None] {
+        let out = run_quench(mode, &["-e", JS_WAVE_F3_INTRINSICS_AND_SIGNALS]);
+        assert_eq!(out, "ok|999|-1|false\nsig:1\n", "mode={mode:?}");
+        for (name, src, expected) in cases {
+            let p = dir.join(name);
+            std::fs::write(&p, src).expect("write case");
+            assert_eq!(run_quench(mode, &[p.to_str().unwrap()]), expected, "{name}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+

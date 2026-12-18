@@ -483,3 +483,16 @@ fn construction_names_keep_the_base_and_target_distinct_across_resets() {
         runtime.execute(&program).unwrap();
     }
 }
+
+#[test]
+fn pending_lazy_group_survives_snapshot_restore() {
+    let program = Engine::specialize(
+        "if (globalThis.inits !== undefined) throw Error('initialized early'); if (A+B+C+D !== 'abcd' || inits !== 1) throw Error('lazy restore');",
+        "pending-lazy-snapshot.js",
+    ).unwrap();
+    let mut runtime = Runtime::new(lazy_groups::lazy_host());
+    let snapshot = runtime.build_snapshot(&program, |_, _| Ok(())).unwrap();
+    let mut restored = Runtime::new(lazy_groups::lazy_host());
+    let entry = restored.restore_snapshot(std::rc::Rc::new(snapshot), &program, |_, _| Ok(())).unwrap();
+    restored.execute_restored(&entry).unwrap();
+}

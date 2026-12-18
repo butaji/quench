@@ -183,6 +183,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         // The fused records are script handlers; Wasm bodies run none.
         if !self.facts.wasm {
             specialize_constant_returns(&mut self.scanned.records);
+            specialize_void_returns(&mut self.scanned.records);
             specialize_script_calls(
                 &mut self.scanned.records,
                 &self.facts.decoded,

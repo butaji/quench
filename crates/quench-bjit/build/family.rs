@@ -6,7 +6,7 @@ mod numeric_modules;
 macro_rules! dependencies {
     ($($module:ident $label:literal $path:literal $dispatch:tt)+) => {
         dependencies! {
-            [Heap heap, Ic ic, Known known, Read element_read, Store element_store, Array array, Staged staged,]
+            [Heap heap, IcRead ic, IcStore ic_store, Known known, Read element_read, Store element_store, Array array, Staged staged,]
             $($module $label $path $dispatch)+
         }
     };
@@ -126,9 +126,8 @@ impl HeapRoot {
             IC_GET_ROW
                 | IC_GET_ARENA_ROW
                 | IC_GET_PACKED_ROW
-                | IC_GET_HOLDER_ROW
-                | IC_SET_ROW
-                | IC_SET_INT_ROW => Self::Ic,
+                | IC_GET_HOLDER_ROW => Self::IcRead,
+            IC_SET_ROW | IC_SET_INT_ROW => Self::IcStore,
             IC_PROOF_ROW
                 | IC_KNOWN_GET_ROW
                 | IC_KNOWN_SET_ROW
@@ -191,7 +190,7 @@ impl Family {
     fn linear(self) -> bool {
         let Self::Js(m) = self else { return false };
         use Module::*;
-        ![Heap, Ic, Known, Staged, Array, relation, guard, control, window, truth]
+        ![Heap, IcRead, IcStore, Known, Staged, Array, relation, guard, control, window, truth]
             .into_iter().any(|module| m.has(module))
     }
 

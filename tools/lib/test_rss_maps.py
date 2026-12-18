@@ -15,6 +15,21 @@ PAGE = RSS["PAGE"]
 
 
 class FirstTouchTests(unittest.TestCase):
+    def test_lifetime_charges_idle_pages_and_retires_last_use(self):
+        groups = {("r-xp", PAGE, "start+run"): 2, ("r-xp", PAGE, "boot"): 1,
+                  ("r-xp", 1, "run"): 7}
+        rows = RSS["phase_lifetimes"](["start", "boot", "run", "exit"], groups)
+        self.assertEqual(list(rows), [
+            ["start", "r-xp", 1, 0, 0, 0, 0],
+            ["boot", "r-xp", 1, 0, 0, 0, 0],
+            ["run", "r-xp", 1, 7, 7, 7, 7],
+            ["exit", "r-xp", 1, 0, 0, 0, 0],
+            ["start", "r-xp", PAGE, 2 * PAGE, 2 * PAGE, 2 * PAGE, 0],
+            ["boot", "r-xp", PAGE, PAGE, PAGE, 3 * PAGE, PAGE],
+            ["run", "r-xp", PAGE, 0, 2 * PAGE, 2 * PAGE, 2 * PAGE],
+            ["exit", "r-xp", PAGE, 0, 0, 0, 0],
+        ])
+
     def test_recurring_and_absent_entries(self):
         trace = StartupTrace()
         trace.symbol(PAGE - 1, "main")
@@ -131,3 +146,23 @@ class FirstTouchTests(unittest.TestCase):
         for label, mask in masks.items():
             self.assertEqual(sum(bits for cases, bits in groups.items()
                                  if label in cases.split("+")), mask)
+
+    def test_symbol_footprint_counts_distinct_bytes_by_symbol(self):
+        # Two traces share bytes within a symbol, retain disjoint bytes there,
+        # and touch bytes on either side of both a symbol and page boundary.
+        traces = {
+            "a": {("r-xp", 0): 0b11110, ("r-xp", 1): 0b111},
+            "b": {("r-xp", 0): 0b11100, ("r-xp", 1): 0b110},
+        }
+        names = {0: "alpha", 1: "alpha", 2: "alpha", 3: "alpha",
+                 4: "beta", PAGE: "?", PAGE + 1: "gamma", PAGE + 2: "gamma"}
+        lookup = lambda address: names.get(address, "?")
+        result = RSS["symbol_footprint"](traces, lookup)
+        self.assertEqual(result["r-xp", "a+b", "alpha"], 2)
+        self.assertEqual(result["r-xp", "a", "alpha"], 1)
+        self.assertEqual(result["r-xp", "a+b", "beta"], 1)
+        self.assertEqual(result["r-xp", "a", "?"], 1)
+        self.assertEqual(result["r-xp", "a+b", "gamma"], 2)
+        groups = RSS["footprint_groups"](traces)
+        self.assertEqual(sum(result.values()), sum(n for (mode, unit, _), n in groups.items()
+                                                    if mode == "r-xp" and unit == 1))

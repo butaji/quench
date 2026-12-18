@@ -1,7 +1,8 @@
 //! Protocol misses of iterator and generator steps (`protocol_family::ITERATION`): the iteration
 //! row (`staged::call_iteration::step_iteration_of`) over the lane, whose frame steps an array,
-//! String, Map or Set iterator in place (`Vm::step_in_place`); any other step, a generator's
-//! among them, takes the general step.
+//! String, Map or Set iterator in place (`Vm::step_in_place`); a for-of step of a generator resumes
+//! it as an activation whose yield writes the step's reads (`Completion::StepReads`); any other
+//! step takes the general step.
 
 use quench_runtime::staged::Arenas;
 use super::super::*;
@@ -49,13 +50,15 @@ fn step_reads_records(form: ForOfTest) -> (usize, usize, Option<usize>, usize, u
     )
 }
 
-/// The lane's frame of the iteration row: the step's registers and record.
+/// The lane's frame of the iteration row: the step's registers and record, and whether the step
+/// it was asked for is a generator's (`InPlaceStep::Generator`), which the row leaves to the lane.
 struct LaneIteration {
     cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
     exit: usize,
     past: usize,
+    generator: bool,
 }
 
 impl IterationFrame<Concrete<Arenas>> for LaneIteration {
@@ -90,7 +93,11 @@ impl IterationFrame<Concrete<Arenas>> for LaneIteration {
                 note_allocation(vm);
                 step
             }
-            InPlaceStep::Generator | InPlaceStep::Call => return None,
+            InPlaceStep::Generator => {
+                self.generator = true;
+                return None;
+            }
+            InPlaceStep::Call => return None,
         };
         Some(step.map_or(InPlace::Finished, |value| InPlace::Yielded(value.to_bits())))
     }
@@ -98,6 +105,16 @@ impl IterationFrame<Concrete<Arenas>> for LaneIteration {
     fn continues(&mut self, yielded: bool) -> Ip {
         // SAFETY: the view checked the step's records, which end before its last.
         unsafe { self.ip.add(if yielded { self.past } else { self.exit }) }
+    }
+}
+
+/// The test a for-of step of form `form` reads its `done` with, or `None` for a destructuring step.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn for_of_test(form: u8) -> Option<ForOfTest> {
+    match form {
+        READS_EMITTED => Some(ForOfTest::Emitted),
+        READS_THREADED => Some(ForOfTest::Threaded),
+        _ => None,
     }
 }
 
@@ -118,9 +135,26 @@ fn iteration_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstructio
         value_atom: Atom::from_raw(value_read.imm()),
         reads,
     };
-    let frame = &mut LaneIteration { cx, r, ip, exit, past };
-    let next = step_iteration_of(&mut read_stage(cx), frame, site, ())?;
-    Some(Resumed::At(r, next, Carried::script_in(cx, view)))
+    let frame = &mut LaneIteration { cx, r, ip, exit, past, generator: false };
+    if let Some(next) = step_iteration_of(&mut read_stage(cx), frame, site, ()) {
+        return Some(Resumed::At(r, next, Carried::script_in(cx, view)));
+    }
+    // A for-of step of a generator that is not running (the row's reads proven, `steps_as_generator`
+    // decided by `step_in_place`): the generator resumes as an activation of this lane, and its
+    // yield or return writes the step's `done` and `value` reads and goes on past them.
+    let test = for_of_test(form).filter(|_| frame.generator)?;
+    if !unsafe { hosts_script_calls_in_lane(cx) } {
+        return None;
+    }
+    generator_windows::resume_generator_in_lane(
+        cx,
+        r,
+        ip,
+        r.get(site.iterator),
+        r.get(site.method),
+        Value::UNDEFINED,
+        (Completion::StepReads(test), lane_frames::SidePayload::None, body_calls::Entering::Resumes),
+    )
 }
 
 miss_projection! { @raw

@@ -68,7 +68,11 @@ pub struct Dependencies {
     slots: Vec<Slot>,
     free: Vec<FrameId>,
     frames: FrameMint,
+    active_spaces: u64,
 }
+
+/// Bit position reserved for any dependency space whose raw index exceeds a `u64` bitmask.
+const OVERFLOW_SPACE_BIT: u32 = u64::BITS - 1;
 
 /// A resting list still more than `capacity / RETAIN_DIVISOR` full after pruning is grown to fit.
 const RETAIN_DIVISOR: usize = 2;
@@ -78,6 +82,30 @@ impl Dependencies {
 
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Bitmask bit representing `space` in [`Self::active_spaces`].
+    #[inline]
+    pub const fn space_bit(space: Space) -> u64 {
+        let raw = space.raw();
+        if raw < OVERFLOW_SPACE_BIT {
+            1u64 << raw
+        } else {
+            1u64 << OVERFLOW_SPACE_BIT
+        }
+    }
+
+    /// Bitmask of dependency spaces that currently hold at least one enrolled frame.
+    #[inline]
+    pub fn active_spaces(&self) -> u64 {
+        self.active_spaces
+    }
+
+    /// Clears `space`'s active bit after every owner of `space` has been retired.
+    pub fn clear_space_active(&mut self, space: Space) {
+        if space.raw() < OVERFLOW_SPACE_BIT {
+            self.active_spaces &= !Self::space_bit(space);
+        }
     }
 
     /// Whether `frame` is still live (no dependency it rests on changed, and it was not released).
@@ -158,6 +186,7 @@ impl Dependencies {
     /// Compact only full buffers. Leave room for at least half a buffer of insertions before the next
     /// scan, even when just one reader churns among many stable readers.
     fn mention(&mut self, dependency: Dep, mention: Mention) {
+        self.active_spaces |= Self::space_bit(dependency.space());
         let list = self.resting.ensure(dependency, Vec::new);
         let capacity = list.capacity();
         if capacity >= Self::MIN_CAPACITY && list.len() == capacity {

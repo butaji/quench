@@ -71,6 +71,12 @@ impl Vm {
         ) {
             return None;
         }
+        self.array_constructor_construction(callee, args)
+    }
+
+    /// `intrinsic_array_construction` of a `callee` whose function record is the native `Array`,
+    /// which its caller read already.
+    pub fn array_constructor_construction(&mut self, callee: Value, args: &[Value]) -> Option<Value> {
         // This realm's `Array` has a non-writable, non-configurable `prototype` that is the realm's
         // Array.prototype, so the realm's intrinsic prototype is read with no lookup on the callee.
         if self.realm_array_constructor(callee) && self.object_data(self.proto.array).is_some() {

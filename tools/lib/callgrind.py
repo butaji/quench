@@ -5,8 +5,8 @@ and the self-cost function table of a profile. Also a small CLI for the shell to
     callgrind.py total FILE                   Ir total of a valgrind stderr file (`Collected : N`)
     callgrind.py per-iter [--miss] HI LO N    per-iteration Ir (or mispredicted branches, Bcm + Bim)
                                               from two stderr files of runs at HI and LO iterations
-    callgrind.py self [-n N] FILE...          self Ir per function over raw dump files (uncompressed names:
-                                              run valgrind with --compress-strings=no), top N (default 30)
+    callgrind.py self [-n N] FILE...          self Ir per function over raw dump files, top N (default 30)
+    callgrind.py calls [-n N] FILE...         incoming call counts by callee from raw dump files
 """
 import argparse
 import collections
@@ -102,10 +102,13 @@ def raw_self_costs(paths):
     cost = collections.Counter()
     for path in paths:
         fn, skip = None, False
+        names = {}
         with open(path, errors="replace") as dump:
             for line in dump:
                 if line.startswith("fn="):
-                    fn = line[3:].strip()
+                    fn = _decode_name(line[3:].strip(), names, path)
+                elif line.startswith("cfn="):
+                    _decode_name(line[4:].strip(), names, path)
                 elif line.startswith("calls="):
                     skip = True
                 elif line[:1].isdigit() or line[:1] in "+-*":
@@ -114,8 +117,49 @@ def raw_self_costs(paths):
                         if skip:
                             skip = False
                         else:
+                            if fn is None:
+                                raise CallgrindError(f"{path}: cost line without function")
                             cost[fn] += int(parts[1])
     return cost
+
+
+def _decode_name(value, names, path):
+    """Decode a Callgrind name, remembering optional numeric IDs local to one file."""
+    match = re.match(r"^\((\d+)\)(?:\s+(.*))?$", value)
+    if not match:
+        return value
+    ident, name = match.groups()
+    if name:
+        names[ident] = name
+        return name
+    if ident not in names:
+        raise CallgrindError(f"{path}: unresolved compressed function ID ({ident})")
+    return names[ident]
+
+
+def raw_call_counts(paths):
+    """Incoming call counts by callee, summed from raw Callgrind cfn=/calls= records."""
+    counts = collections.Counter()
+    for path in paths:
+        names, callee = {}, None
+        with open(path, errors="replace") as dump:
+            for line in dump:
+                if line.startswith("fn="):
+                    _decode_name(line[3:].strip(), names, path)
+                    callee = None
+                elif line.startswith("cfn="):
+                    callee = _decode_name(line[4:].strip(), names, path)
+                elif line.startswith("calls="):
+                    if callee is None:
+                        raise CallgrindError(f"{path}: calls= without callee")
+                    try:
+                        value = int(line.split("=", 1)[1].split()[0])
+                    except (IndexError, ValueError):
+                        raise CallgrindError(f"{path}: malformed calls= count") from None
+                    if value < 0:
+                        raise CallgrindError(f"{path}: negative calls count")
+                    counts[callee] += value
+    return counts
 
 
 def function_table(text):
@@ -150,9 +194,11 @@ def main(argv):
     rate.add_argument("hi")
     rate.add_argument("lo")
     rate.add_argument("iterations", type=int)
-    top = commands.add_parser("self", help="self Ir per function of raw dump files")
-    top.add_argument("-n", type=int, default=30, dest="count", help="how many functions to print")
-    top.add_argument("files", nargs="+")
+    for name, help_text in (("self", "self Ir per function of raw dump files"),
+                            ("calls", "incoming calls by callee from raw dump files")):
+        command = commands.add_parser(name, help=help_text)
+        command.add_argument("-n", type=int, default=30, dest="count", help="how many functions to print")
+        command.add_argument("files", nargs="+")
     a = ap.parse_args(argv)
     try:
         if a.command == "total":
@@ -162,6 +208,12 @@ def main(argv):
             total = sum(cost.values())
             for fn, c in cost.most_common(a.count):
                 print(f"{c:>14,} {100 * c / total:5.1f}%  {fn[:150]}")
+            print(f"{total:>14,} total")
+        elif a.command == "calls":
+            counts = raw_call_counts(a.files)
+            total = sum(counts.values())
+            for fn, c in counts.most_common(a.count):
+                print(f"{c:>14,}  {fn[:150]}")
             print(f"{total:>14,} total")
         else:
             measure = parse_misses if a.miss else parse_total

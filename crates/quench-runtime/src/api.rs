@@ -153,7 +153,7 @@ impl<H: Host> Runtime<H> {
     /// runtime, so a front-end chooses none of them.
     pub fn new_bare(host: H) -> Self {
         Self {
-            vm: Vm::new_with_builtins(host, Default::default(), &crate::BuiltinTable::NONE),
+            vm: Vm::new_bare(host),
             host: std::marker::PhantomData,
         }
     }

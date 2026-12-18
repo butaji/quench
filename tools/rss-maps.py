@@ -22,6 +22,11 @@ First pages count only the image, grouped by native exit permissions.
 Groups name the exact set of intervals sharing a byte, line or page.
 An interval is named by its opening marker. A page shared across phases
 may contain completely disjoint code or data within it.
+--startup-lifetimes uses the same trace to model retirement at phase ends.
+For each granularity, touched counts the interval's own references. Live
+also includes units held across gaps until their last use. First and last
+count newly needed and retiring units. These model a policy that never
+refaults a traced image unit. They exclude external libraries and the heap.
 --shared-pages PROGRAM LABEL ARGS... ::: LABEL ARGS... runs each case
 natively and under Lackey, on one fixed-address image. Each CSV group
 counts pages touched by exactly that set of cases. Union and common bytes
@@ -30,6 +35,8 @@ are distinct offsets touched by any and every member within those pages.
 64-byte lines and pages by the exact set of cases that access each unit.
 At each scale, sum the rows containing a case for its total footprint.
 These are traced accesses, not resident bytes or proof of shared behavior.
+--shared-symbols takes the same cases and charges each traced image byte
+to the containing image symbol. Symbols are attributed per exact case set.
 """
 import bisect
 import collections
@@ -310,7 +317,7 @@ def write_footprint(writer, original, traces, column):
         writer.writerow([original, mode, size, labels, count, size * count])
 
 
-def shared_pages(launcher, peak, binary, args, footprint=False):
+def shared_pages(launcher, peak, binary, args, footprint=False, symbols=False):
     require_fixed_image(binary)
     original = digest(binary)
     traces = {}
@@ -324,6 +331,12 @@ def shared_pages(launcher, peak, binary, args, footprint=False):
             sys.exit("Missing image accesses or changed executable")
         traces[label] = mapped_accesses(image, coverage)
     writer = csv.writer(sys.stdout, lineterminator="\n")
+    if symbols:
+        writer.writerow(["sha256", "mapping", "cases", "symbol", "footprint_bytes"])
+        lookup = image_symbols(binary)
+        for (mode, labels, symbol), count in sorted(symbol_footprint(traces, lookup).items()):
+            writer.writerow([original, mode, labels, symbol, count])
+        return
     if footprint:
         return write_footprint(writer, original, traces, "cases")
     writer.writerow(["sha256", "mapping", "cases", "pages", "page_KiB", "union_bytes", "common_bytes"])
@@ -332,9 +345,43 @@ def shared_pages(launcher, peak, binary, args, footprint=False):
                          counts["union"], counts["common"]])
 
 
-def startup_trace(launcher, peak, binary, argv, footprint):
+def symbol_footprint(traces, lookup):
+    """Count distinct accessed bytes by mapping, exact cases, and symbol."""
+    counts = collections.Counter()
+    for (mode, page), masks in page_masks(traces):
+        for labels, bits in partition_masks(masks).items():
+            while bits:
+                lowbit = bits & -bits
+                offset = lowbit.bit_length() - 1
+                counts[mode, labels, lookup(page * PAGE + offset)] += 1
+                bits ^= lowbit
+    return counts
+
+
+def phase_lifetimes(labels, groups):
+    """Charge an image unit once from first to last use, including idle intervals."""
+    positions = {label: index for index, label in enumerate(labels)}
+    rows = collections.defaultdict(lambda: [collections.Counter() for _ in labels])
+    for (mode, size, phases), count in groups.items():
+        indices = [positions[label] for label in phases.split("+")]
+        timeline = rows[mode, size]
+        amount = size * count
+        timeline[min(indices)]["first"] += amount
+        timeline[max(indices)]["last"] += amount
+        for index in indices:
+            timeline[index]["touched"] += amount
+    for (mode, size), timeline in sorted(rows.items()):
+        live = 0
+        for label, row in zip(labels, timeline):
+            live += row["first"]
+            yield [label, mode, size, row["first"], row["touched"], live, row["last"]]
+            live -= row["last"]
+
+
+def startup_trace(launcher, peak, binary, argv, report):
     from lib.startup_trace import StartupTrace
 
+    footprint = report != "--startup"
     require_fixed_image(binary)
     original = digest(binary) if footprint else None
     image = collections.defaultdict(set)
@@ -350,17 +397,25 @@ def startup_trace(launcher, peak, binary, argv, footprint):
     if digest(binary) != original or not trace.accesses:
         sys.exit("Missing image accesses or changed executable")
     traces = {label: mapped_accesses(image, masks) for label, masks in trace.accesses.items()}
-    write_footprint(csv.writer(sys.stdout, lineterminator="\n"), original, traces, "phases")
+    writer = csv.writer(sys.stdout, lineterminator="\n")
+    if report == "--startup-footprint":
+        return write_footprint(writer, original, traces, "phases")
+    labels = [label for label, _, _ in trace.boundaries]
+    writer.writerow(["sha256", "phase", "mapping", "unit_bytes", "first_bytes",
+                     "touched_bytes", "live_bytes", "last_bytes"])
+    for row in phase_lifetimes(labels, footprint_groups(traces)):
+        writer.writerow([original, *row])
 
 
 def main(argv):
     footprint = argv[:1] == ["--shared-footprint"]
-    shared = footprint or argv[:1] == ["--shared-pages"]
+    symbols = argv[:1] == ["--shared-symbols"]
+    shared = footprint or symbols or argv[:1] == ["--shared-pages"]
     sweep = argv[:1] == ["--copy-sweep"]
     detail = argv[:1] == ["--first-touch"]
     accesses = detail or argv[:1] == ["--accesses"]
-    phases = argv[:1] == ["--startup-footprint"]
-    startup = phases or argv[:1] == ["--startup"]
+    report = argv[0] if argv else None
+    startup = report in {"--startup", "--startup-footprint", "--startup-lifetimes"}
     if shared or sweep or accesses or startup:
         argv = argv[1:]
     if not argv or not (binary := shutil.which(argv[0])):
@@ -371,9 +426,9 @@ def main(argv):
         subprocess.run(["cc", "-O2", "-DRSS_MAPS", "-x", "c", "-", "-o", launcher],
                        text=True, input=LAUNCHER_C, check=True)
         if startup:
-            return startup_trace(launcher, peak, pathlib.Path(binary).resolve(), argv, phases)
+            return startup_trace(launcher, peak, pathlib.Path(binary).resolve(), argv, report)
         if shared:
-            return shared_pages(launcher, peak, pathlib.Path(binary).resolve(), argv[1:], footprint)
+            return shared_pages(launcher, peak, pathlib.Path(binary).resolve(), argv[1:], footprint, symbols)
         if accesses:
             return compare_accesses(launcher, peak, binary, argv, detail)
         if sweep:

@@ -3,6 +3,7 @@
 //! (`shard_command`).
 
 use super::*;
+use std::sync::OnceLock;
 
 /// The rustc that builds the stencil objects: cargo's, else the one on the path.
 pub(super) fn rustc() -> PathBuf {
@@ -19,6 +20,7 @@ pub(super) struct Shard<'a> {
     fingerprint: String,
     invocation: cache::Invocation,
     history: cache::History,
+    discovered: OnceLock<String>,
     pub(super) envs: GeneratedFiles,
     /// Its rows' compile weight together (`shards::SHARD_WEIGHT`): the heaviest shards start first.
     pub(super) weight: usize,
@@ -43,29 +45,19 @@ impl Resolved<'_> {
 
 impl Shard<'_> {
     pub(super) fn known(&self) -> bool {
-        self.history.lookup(&self.fingerprint).is_some()
+        self.selected_key().is_some()
     }
 
     pub(super) fn selected_object(&self) -> Option<PathBuf> {
-        let key = self.history.lookup(&self.fingerprint)?;
+        let key = self.selected_key()?;
         Some(object(self.stem.parent()?, key))
-    }
-
-    /// After discovery only the newly selected mappings need reloading.
-    pub(super) fn refresh(&mut self) {
-        if !self.known() {
-            self.history = history(&self.stem);
-        }
     }
 
     /// On a cache miss, emits unoptimized LLVM IR (its own arguments less the optimization, no LLVM pass, so every function
     /// a row runs is a definition of its own) and returns the key of the object those rows make (`quench_stencil_key`, `cache`).
     /// This is the shard's type check too: a source error fails here, in seconds, before any optimized compile.
     pub(super) fn resolve(&self, shard: usize) -> Resolved<'_> {
-        let key = self
-            .history
-            .lookup(&self.fingerprint)
-            .map_or_else(|| self.discover(shard), str::to_owned);
+        let key = self.prepare(shard).to_owned();
         let previous = self.history.record(&self.fingerprint, &key, |text| {
             let _ = fs::write(self.stem.with_extension("key"), text);
         });
@@ -75,6 +67,18 @@ impl Shard<'_> {
             key,
             previous,
         }
+    }
+
+    pub(super) fn prepare(&self, shard: usize) -> &str {
+        self.selected_key().unwrap_or_else(|| {
+            self.discovered.get_or_init(|| self.discover(shard))
+        })
+    }
+
+    fn selected_key(&self) -> Option<&str> {
+        self.history
+            .lookup(&self.fingerprint)
+            .or_else(|| self.discovered.get().map(String::as_str))
     }
 
     fn discover(&self, shard: usize) -> String {
@@ -278,6 +282,7 @@ pub(super) fn shard_job<'a>(
     let history = history(&stem);
     Shard {
         history,
+        discovered: OnceLock::new(),
         fingerprint,
         invocation,
         layout: plan.body.layout,

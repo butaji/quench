@@ -15,7 +15,6 @@ use super::*;
 use crate::api::DescriptorFields;
 use quench_edge::ShapeId;
 
-#[path = "startup_intrinsics_snapshot.rs"]
 mod snapshot;
 
 /// A slot's snapshot value: a deleted slot reads as `undefined`.
@@ -49,10 +48,9 @@ struct SealedHolder {
     shape: ShapeId,
     values: Box<[Value]>,
     /// The sealed shape's symbol keys and accessor functions (`Vm::shape_roots`): fixed once
-    /// sealed, so derived at the first collection that traces them rather than at every one (or
-    /// at sealing, which a run without a collection never needs), and per holder, so resealing
-    /// one holder derives only its own.
-    roots: std::cell::OnceCell<Box<[Value]>>,
+    /// sealed, so derived then rather than walked at every collection, and per holder, so
+    /// resealing one holder derives only its own.
+    roots: Box<[Value]>,
 }
 
 /// A property holding its original during the outermost `enter_startup_intrinsics`, with the
@@ -72,6 +70,8 @@ pub(super) struct StartupIntrinsics {
     depth: usize,
     swapped: Vec<SwappedProperty>,
     regexp: Option<super::regexp::LegacyRegExpSnapshot>,
+    /// Valid until any constant-marked holder clears its `CONSTANT_FORM` mark on write.
+    intact: Option<Rc<crate::code_dependencies::Validity>>,
     /// Whether every root above was old (marked) when the last collection ended. A minor
     /// collection then leaves them out: an old value's mark stays until the next full
     /// collection, which traces every root, and a write into an old holder logs it for the
@@ -133,10 +133,9 @@ impl Vm {
             .holders
             .iter()
             .flat_map(|sealed| {
-                let roots = sealed.roots.get_or_init(|| self.shape_roots(sealed.shape));
                 std::iter::once(sealed.holder)
                     .chain(sealed.values.iter().copied())
-                    .chain(roots.iter().copied())
+                    .chain(sealed.roots.iter().copied())
             })
             .chain(
                 intrinsics
@@ -160,6 +159,31 @@ impl Vm {
         let prototype_atom = self.intern_atom("prototype");
         self.startup_intrinsics.holders = self.capture_intrinsics(globals, prototype_atom);
         self.startup_intrinsics.roots_old = false;
+        self.mark_holders_intact();
+    }
+
+    fn mark_holders_intact(&mut self) {
+        for index in 0..self.startup_intrinsics.holders.len() {
+            if !self.holder_marked_intact(index) {
+                let holder = self.startup_intrinsics.holders[index].holder;
+                self.heap.mark_own_constant(holder);
+            }
+        }
+        self.startup_intrinsics.intact =
+            Some(crate::code_dependencies::Validity::until_constant_write());
+    }
+
+    fn all_holders_intact(&self) -> bool {
+        self.startup_intrinsics
+            .intact
+            .as_ref()
+            .is_some_and(|intact| intact.is_valid())
+    }
+
+    fn holder_marked_intact(&self, index: usize) -> bool {
+        let holder = self.startup_intrinsics.holders[index].holder;
+        self.object_data(holder)
+            .is_some_and(Object::holds_constant_mark)
     }
 
     fn capture_intrinsics(&self, globals: Value, prototype_atom: Atom) -> Vec<SealedHolder> {
@@ -200,6 +224,7 @@ impl Vm {
             .expect("initialized intrinsic has shape slots");
         self.startup_intrinsics.holders.push(sealed);
         self.startup_intrinsics.roots_old = false;
+        self.heap.mark_own_constant(holder);
     }
 
     /// The same projection seals and compares a holder. Missing or deleted
@@ -238,7 +263,7 @@ impl Vm {
             holder,
             shape,
             values: self.intrinsic_values(object, count).into_boxed_slice(),
-            roots: std::cell::OnceCell::new(),
+            roots: self.shape_roots(shape),
         })
     }
 
@@ -250,32 +275,12 @@ impl Vm {
         })
     }
 
-    /// The slots of sealed holder `index` that may differ from their sealed state: those whose
-    /// value changed while the holder kept its sealed shape (a shape fixes every key, slot and
-    /// attribute), or every slot once the shape changed.
-    fn differing_slots(&self, index: usize) -> Vec<bool> {
-        let sealed = &self.startup_intrinsics.holders[index];
-        let Some(object) = self
-            .object_data(sealed.holder)
-            .filter(|object| object.shape() == sealed.shape)
-        else {
-            return vec![true; sealed.values.len()];
-        };
-        (0..sealed.values.len())
-            .map(self.heap.property_reader(object))
-            .zip(sealed.values.iter())
-            .map(|(slot, &value)| slot.unwrap_or(Value::UNDEFINED) != value)
-            .collect()
-    }
-
-    /// Sealed holder `index`'s recorded properties at the slots `differing` names: key and
-    /// original state.
-    fn sealed_properties(&self, index: usize, differing: &[bool]) -> Vec<(PropertyKey, SlotProperty)> {
+    /// Sealed holder `index`'s recorded properties: key and original state.
+    fn sealed_properties(&self, index: usize) -> Vec<(PropertyKey, SlotProperty)> {
         let sealed = &self.startup_intrinsics.holders[index];
         super::shape_lookup::active_shape_attributes(&self.shapes, sealed.shape)
             .into_iter()
             .enumerate()
-            .filter(|(slot, _)| differing.get(*slot).copied().unwrap_or(true))
             .filter_map(|(slot, entry)| {
                 let (key, attributes) = entry?;
                 let raw = sealed.values.get(slot).copied();
@@ -302,28 +307,35 @@ impl Vm {
             return Ok(());
         }
         self.startup_intrinsics.regexp = Some(self.snapshot_regexp_legacy());
+        if self.all_holders_intact() {
+            return Ok(());
+        }
         for index in 0..self.startup_intrinsics.holders.len() {
-            if self.holder_unchanged(index) {
+            if self.holder_marked_intact(index) || self.holder_unchanged(index) {
                 continue;
             }
-            let holder = self.startup_intrinsics.holders[index].holder;
-            let differing = self.differing_slots(index);
-            for (key, original) in self.sealed_properties(index, &differing) {
-                let current = self.slot_property(holder, key);
-                if current == Some(original) {
-                    continue;
-                }
-                // Recorded first: once overwritten, the script's values are rooted only here.
-                self.startup_intrinsics.swapped.push(SwappedProperty {
-                    holder,
-                    key,
-                    previous: current,
-                });
-                // A collection inside this loop may have found the roots old: this one is new.
-                self.startup_intrinsics.roots_old = false;
-                if !self.redefine_slot_property(p, holder, key, original)? {
-                    self.startup_intrinsics.swapped.pop();
-                }
+            self.swap_changed_holder(p, index)?;
+        }
+        Ok(())
+    }
+
+    fn swap_changed_holder(&mut self, p: &ResidualProgram, index: usize) -> Result<(), JsError> {
+        let holder = self.startup_intrinsics.holders[index].holder;
+        for (key, original) in self.sealed_properties(index) {
+            let current = self.slot_property(holder, key);
+            if current == Some(original) {
+                continue;
+            }
+            // Recorded first: once overwritten, the script's values are rooted only here.
+            self.startup_intrinsics.swapped.push(SwappedProperty {
+                holder,
+                key,
+                previous: current,
+            });
+            // A collection inside this loop may have found the roots old: this one is new.
+            self.startup_intrinsics.roots_old = false;
+            if !self.redefine_slot_property(p, holder, key, original)? {
+                self.startup_intrinsics.swapped.pop();
             }
         }
         Ok(())
@@ -339,12 +351,24 @@ impl Vm {
         if self.startup_intrinsics.depth > 0 {
             return Ok(());
         }
+        if self.startup_intrinsics.swapped.is_empty() && self.all_holders_intact() {
+            if let Some(snapshot) = self.startup_intrinsics.regexp.take() {
+                self.restore_regexp_legacy(snapshot);
+            }
+            return Ok(());
+        }
         self.seal_changed_holders();
+        let had_swaps = !self.startup_intrinsics.swapped.is_empty();
         // The swap list stays traced until every script value is back in place.
         let outcome = self.restore_swapped(p);
         self.startup_intrinsics.swapped.clear();
         if let Some(snapshot) = self.startup_intrinsics.regexp.take() {
             self.restore_regexp_legacy(snapshot);
+        }
+        if had_swaps {
+            self.startup_intrinsics.intact = None;
+        } else if outcome.is_ok() {
+            self.mark_holders_intact();
         }
         outcome
     }
@@ -353,7 +377,7 @@ impl Vm {
     /// its sealed shape keeps that shape's roots, which a shape never changes.
     fn seal_changed_holders(&mut self) {
         for index in 0..self.startup_intrinsics.holders.len() {
-            if self.holder_unchanged(index) {
+            if self.holder_marked_intact(index) || self.holder_unchanged(index) {
                 continue;
             }
             let previous = &self.startup_intrinsics.holders[index];
@@ -366,7 +390,7 @@ impl Vm {
             let roots = if shape == previous.shape {
                 previous.roots.clone()
             } else {
-                std::cell::OnceCell::new()
+                self.shape_roots(shape)
             };
             let sealed = SealedHolder {
                 holder,
@@ -457,3 +481,4 @@ impl Vm {
         }
     }
 }
+

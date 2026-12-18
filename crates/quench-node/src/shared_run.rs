@@ -129,13 +129,43 @@ pub fn execute_shared_with_execution_mode(
 pub use quench_runtime::Teardown;
 pub type EntryRuntime = quench_runtime::EntryRuntime<NodeHost>;
 
+#[cfg(target_os = "linux")]
+fn try_raise_main_thread_stack(bytes: usize) -> bool {
+    // Only the OS main thread grows dynamically up to RLIMIT_STACK; secondary threads
+    // (such as test harness threads) keep their fixed pthread stack size.
+    // SAFETY: plain POSIX/Linux queries and setrlimit on the current process.
+    unsafe {
+        if libc::getpid() != libc::syscall(libc::SYS_gettid) as libc::pid_t {
+            return false;
+        }
+        let mut limit: libc::rlimit = std::mem::zeroed();
+        if libc::getrlimit(libc::RLIMIT_STACK, &mut limit) != 0 {
+            return false;
+        }
+        let needed = bytes as libc::rlim_t;
+        if limit.rlim_cur == libc::RLIM_INFINITY || limit.rlim_cur >= needed {
+            return true;
+        }
+        if limit.rlim_max != libc::RLIM_INFINITY && limit.rlim_max < needed {
+            return false;
+        }
+        limit.rlim_cur = needed;
+        libc::setrlimit(libc::RLIMIT_STACK, &limit) == 0
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn try_raise_main_thread_stack(_bytes: usize) -> bool {
+    false
+}
+
 fn execute_shared_with_teardown(
     input: SharedInput,
     argv: Vec<String>,
     mode: quench_runtime::ExecutionMode,
     teardown: Teardown,
 ) -> Result<ImageExit, String> {
-    run_node_worker(move || {
+    let run = move || {
         execute_shared_on_worker(
             input,
             argv,
@@ -144,7 +174,13 @@ fn execute_shared_with_teardown(
             teardown,
             crate::host::HostCapabilities::all(),
         )
-    })
+    };
+    if matches!(teardown, Teardown::ProcessExit)
+        && try_raise_main_thread_stack(quench_runtime::WORKER_STACK_SIZE)
+    {
+        return run();
+    }
+    run_node_worker(run)
 }
 
 /// Node entry worker lifecycle, including the platform signal-mask transition.

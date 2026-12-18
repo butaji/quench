@@ -66,12 +66,7 @@ impl<'a> Generation<'a> {
         true
     }
 
-    pub(super) fn record(&self, libraries: &mut [Library]) {
-        for library in &mut *libraries {
-            for job in &mut library.jobs {
-                job.refresh();
-            }
-        }
+    pub(super) fn record(&self, libraries: &[Library]) {
         if let Some(digest) = self.digest(libraries) {
             let _ = build_write::write_if_changed(&self.stamp, digest);
         }

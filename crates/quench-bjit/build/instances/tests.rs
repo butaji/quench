@@ -10,10 +10,15 @@ fn fusion_and_packing_require_the_same_sources() {
     let arrays = Family::heap(INDEX_ROW);
     let heap = Node::Heap((FIELD_ROW, false, MEM, MEM, MEM));
     let staged = Node::Heap((STAGED_FIRST, false, MEM, MEM, MEM));
+    let read = Node::Heap((library::IC_GET_PACKED_ROW, true, MEM, MEM, MEM));
+    let store = Node::Heap((library::IC_SET_INT_ROW, false, MEM, MEM, MEM));
+    let cache = Family::heap(library::IC_GET_ROW).join(Family::heap(library::IC_SET_ROW));
     let fields = Family::heap(FIELD_ROW);
     let values = Family::heap(STAGED_FIRST);
     for (pair, required) in [
         ([number, number], numeric),
+        ([read, store], cache),
+        ([store, read], cache),
         ([number, heap], numeric.join(fields)),
         ([heap, number], numeric.join(fields)),
         ([heap, heap], fields),
@@ -87,6 +92,55 @@ fn heap_residuals_are_closed_and_idempotent() {
         (store(K::Int16), store(K::Uint16)),
         (store(K::Int32), store(K::Uint32)),
     ]));
+}
+
+#[test]
+fn guaranteed_exit_rows_alias_only_single_steps() {
+    use library::*;
+    let catalog = heap_library();
+    let mut aliases = Aliases::default();
+    let mut emitted = String::new();
+    let mut qualifying = std::collections::BTreeSet::new();
+    for &(kind, entry, dst, a, b) in &catalog {
+        let code = (kind, entry, dst, a, b);
+        let expected_exit = match code {
+            (STORE_ROW, true, ..) => true,
+            (STAGED_REMAINDER, false, _, a, b) => a >= PINF || b >= PINF,
+            _ => false,
+        };
+        assert_eq!(guaranteed_exit(code), expected_exit);
+        if expected_exit {
+            qualifying.insert(supernode_rules::name(&[Node::Heap(code)]));
+        }
+        aliases.stencil(&mut emitted, &[Node::Heap(code)]);
+    }
+    assert!(!qualifying.is_empty());
+    assert_eq!(
+        aliases.names["exit_here"]
+            .iter()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>(),
+        qualifying
+    );
+
+    let fused = [
+        Node::Heap((STORE_ROW, true, MEM, 1, 2)),
+        Node::Heap((STAGED_REMAINDER, false, MEM, PINF, MEM)),
+    ];
+    let mut source = String::new();
+    let mut fused_aliases = Aliases::default();
+    fused_aliases.stencil(&mut source, &fused);
+    assert!(source.contains("store_row::<true, 1, 2>"));
+    assert!(source.contains(&format!("staged_rows::run::<{STAGED_REMAINDER}, 0, {PINF}, {MEM}>")));
+    assert!(fused_aliases.names.is_empty());
+
+    for code in [
+        (STORE_ROW, false, MEM, 1, 2),
+        (TYPED_STORE_ROW, true, MEM, 1, 2),
+        (STAGED_REMAINDER, false, MEM, PIN, MEM),
+    ] {
+        assert!(!guaranteed_exit(code));
+    }
 }
 
 #[test]
