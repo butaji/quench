@@ -8,14 +8,9 @@ use std::ops::Deref;
 
 pub struct AppendVec<T>(UnsafeCell<Storage<T>>);
 
-/// Headroom of at least this many bytes is reserved as fresh zero pages of its own mapping,
-/// which stay out of the resident set until an append writes them: a heap block of that
-/// size may be one a past phase left resident (an indirect eval of a 2 MB bundle reserved
-/// 7 MB of room for chunks its one stub would append, and kept it resident every eval).
-const MAPPED_HEADROOM_BYTES: usize = 64 << 10;
-
-/// The largest alignment a page-aligned mapping satisfies.
-const MAX_MAPPED_ALIGN: usize = 4096;
+/// The system page size. A table of at least this many bytes of capacity gets a mapping of its
+/// own; a mapping is page-aligned, so a table aligned to more than a page stays on the heap.
+const PAGE_BYTES: usize = 4096;
 
 enum Storage<T> {
     Heap(Vec<T>),
@@ -62,7 +57,7 @@ impl<T> Storage<T> {
         let Some(bytes) = cap.checked_mul(size_of::<T>()).filter(|bytes| *bytes != 0) else {
             return Err(entries);
         };
-        if align_of::<T>() > MAX_MAPPED_ALIGN {
+        if align_of::<T>() > PAGE_BYTES {
             return Err(entries);
         }
         // SAFETY: a fresh private anonymous mapping, owned by the storage until `Drop`.
@@ -134,18 +129,21 @@ fn release_spare_pages<T>(base: *const T, len: usize, cap: usize) {
 fn release_spare_pages<T>(_base: *const T, _len: usize, _cap: usize) {}
 
 impl<T> AppendVec<T> {
-    /// `entries`, with room for `headroom` more that `append` may add.
+    /// `entries`, with room for `headroom` more that `append` may add. A table of at least a
+    /// page of capacity gets a mapping of its own, whose untouched room stays out of the
+    /// resident set until an append writes it; a smaller table moves into a fresh heap block,
+    /// so it never holds a block of the scratch arena.
     pub(crate) fn with_headroom(mut entries: Vec<T>, headroom: usize) -> Self {
-        if headroom.saturating_mul(size_of::<T>()) >= MAPPED_HEADROOM_BYTES {
-            let cap = entries.len().saturating_add(headroom);
+        let cap = entries.len().saturating_add(headroom);
+        if cap.saturating_mul(size_of::<T>()) >= PAGE_BYTES {
             match Storage::mapped(entries, cap) {
                 Ok(storage) => return Self::released(storage),
                 Err(back) => entries = back,
             }
         }
-        entries.shrink_to_fit();
-        entries.reserve_exact(headroom);
-        Self::released(Storage::Heap(entries))
+        let mut heap = Vec::with_capacity(cap);
+        heap.append(&mut entries);
+        Self::released(Storage::Heap(heap))
     }
 
     /// The table over `storage`, with its spare capacity released.

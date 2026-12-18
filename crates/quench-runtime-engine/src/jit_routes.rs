@@ -50,7 +50,7 @@ fn jit_table() -> &'static JitRoutes {
         lane: crate::dispatch_fast::jit_lane_body,
         region: crate::compiled::loop_pending,
         wasm: <quench_runtime::vm::Vm as crate::compiled::WasmCompileVm>::compile_wasm_program,
-        regexp: crate::regexp_native::enable_compiler,
+        regexp: crate::regexp_native::compiler,
     };
     &TABLE
 }

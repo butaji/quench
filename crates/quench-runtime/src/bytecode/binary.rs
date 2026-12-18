@@ -45,6 +45,7 @@ mod registers;
 mod record;
 mod writer;
 
+use crate::compile::Kept;
 use quench_layout::leb128;
 use super::rest_alias::{REST_ALIAS_BIT, UNALIASED_ARGUMENTS_BIT};
 use super::{
@@ -251,6 +252,7 @@ const KEPT_SOURCE_TRAILER: usize = size_of::<u64>() + size_of::<u64>() + size_of
 /// mapping the program keeps for its records, instead of holding a copy on the heap for its
 /// whole run (V8-v7 RegExp: 118 KiB at its heap's peak).
 pub(crate) fn append_kept_source(entry: &mut Vec<u8>, source: &str) {
+    let _kept = Kept::begin();
     // Sized once: the entry lives as long as the program that reads its text, and `extend`
     // would grow it by doubling, leaving up to half of the source's size in spare capacity.
     entry.reserve_exact(source.len() + KEPT_SOURCE_TRAILER);

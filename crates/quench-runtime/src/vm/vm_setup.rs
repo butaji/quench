@@ -239,7 +239,7 @@ impl Vm {
         self.proto.temporal_plain_time = Value::NULL;
         self.proto.temporal_plain_month_day = Value::NULL;
         self.proto.temporal_plain_year_month = Value::NULL;
-        self.native.random_state = crate::clock::random_seed();
+        self.native.reset_random_state();
         self.proof.realm_native.forget();
         let globals = self.allocate_globals(scope);
         if self.proto.main_realm.is_null() {

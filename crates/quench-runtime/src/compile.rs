@@ -134,7 +134,7 @@ mod rest_alias;
 mod rewrite;
 mod scratch;
 pub use scratch::estimated_instructions;
-pub(crate) use scratch::{CompileScratch, ScratchPhase, code_capacity_hint, trim_slack};
+pub(crate) use scratch::{CompileScratch, Kept, ScratchPhase, code_capacity_hint, trim_slack};
 mod checks;
 mod diagnostics;
 mod sequence;

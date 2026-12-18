@@ -7,13 +7,7 @@ impl Vm {
     pub fn set_execution_mode(&mut self, mode: ExecutionMode) {
         self.execution.set_mode(mode);
         #[cfg(feature = "jit")]
-        crate::regexp_native::enable(
-            self.execution.runs_native(),
-            (
-                self.programs.tiers().regexp_stitch_runs(),
-                self.programs.tiers().regexp_native_runs,
-            ),
-        );
+        crate::regexp_native::enable(self.execution.runs_native().then(|| self.programs.tiers()));
     }
 
     /// Lets hot functions reach lane bodies by the tier gate (`Runtime` runs for speed).

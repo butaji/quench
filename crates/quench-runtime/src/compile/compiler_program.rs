@@ -54,6 +54,7 @@ impl<'a> Compiler<'a> {
         mut self,
         module: ModuleParts,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
+        let _kept = Kept::begin();
         let lowered = self.lower_program(module);
         Ok(self.assemble_program(lowered))
     }

@@ -3,6 +3,7 @@
 use super::*;
 use crate::bytecode::AtomSequence;
 use crate::vm::static_atoms;
+use crate::compile::Kept;
 use crate::vm::wtf16::TextHash;
 
 impl Vm {
@@ -70,6 +71,7 @@ impl Vm {
 
 impl AtomState {
     pub(in crate::vm) fn append_name(&mut self, name: JsString) -> Atom {
+        let _kept = Kept::begin();
         let atom = Atom::from_raw(self.sequence.len() as u32);
         self.register_atom_index(name.array_index(), atom);
         self.sequence.append(name);
