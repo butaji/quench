@@ -550,11 +550,16 @@
         (let ((more (pe-generalize-each (rest args) (if (nil? before) () (rest before)) pf blk (item ra 1))))
           (list (cons (item ra 0) (item more 0)) (item more 1))))))))
 
+; The name a key was specialized to: a library's entries are facts (asserted when the library loads),
+; this run's are in the state's memo, which only grows during the run.
+(define pe-memo-of (fn (key run)
+  (let ((f (fact key 'memo)))
+    (if (nil? f) (let ((hit (assoc key run))) (if (nil? hit) () (item hit 1))) f))))
 (define pe-residual-call (fn (budget pf args blk st)
   (let ((whole (cons pf args))
         (key (term-id (map pe-skel whole)))
-        (memo (assoc key (st-memo st)))
-        (sp (if (nil? memo) (pe-specialize budget key whole st) (list (item memo 1) st)))
+        (memo (pe-memo-of key (st-memo st)))
+        (sp (if (nil? memo) (pe-specialize budget key whole st) (list memo st)))
         (vars (fold (fn (acc pv) (concat acc (pe-dyns pv))) () whole)))
     (do (map (fn (v) (pe-escape-var! blk v)) vars)
         (list (pe-emit blk (cons (item sp 0) vars) 'any) (item sp 1))))))

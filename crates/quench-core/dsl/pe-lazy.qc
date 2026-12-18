@@ -32,14 +32,13 @@
 
 ; The library artifact is (library counter defs memo installs facts reads), as the Rust side builds
 ; it from `pe-library` and the facts. Seeding restores the gensym counter (names stay unique), the
-; residual defs, the memo and the reads. The defs of a library with register code are left out of
+; residual defs and the reads; the memo is asserted as facts when the artifact loads. The defs of a library with register code are left out of
 ; the artifact the program is seeded with: the memo still names them, and the program's residual
 ; calls them by name.
 (define pe-seed! (fn (lib)
   (if (nil? lib) ()
     (do (store! pe-state 0 (item lib 1))
         (store! pe-state 1 (item lib 2))
-        (store! pe-state 2 (item lib 3))
         (store! pe-state 6 (item lib 6))))))
 
 ; The state a library is made of after a run: counter, defs, memo, installs, reads.
@@ -49,11 +48,18 @@
 ; is stored as its residual text `(fn ...)`; any other closure is specialized here. Each store is
 ; recorded in slot 5 for the library artifact.
 (define pe-install (fn (ins blk st)
-  (let ((r (if (pe-residual-fn? (item ins 2)) (list (item ins 2) st) (pe-lift-static (item ins 2) blk st))))
+  (let ((r (pe-install-value (item ins 2) blk st)))
     (let ((text (item r 0)))
       (do (store! pe-state 5 (cons (list (item ins 0) (item ins 1) text) (load pe-state 5)))
           (list (pe-emit blk (list 'store! (item ins 0) (item ins 1) text) 'any) (item r 1)))))))
 (define pe-residual-fn? (fn (v) (and (list? v) (eq (first v) 'fn))))
+; An install's closure is a named definition: a residual `fn` becomes one (its index is stable
+; in the library), a name is stored as it is, and any other closure is specialized.
+(define pe-install-value (fn (v blk st)
+  (if (pe-residual-fn? v)
+    (let ((name (pe-gensym "install")))
+      (do (store! pe-state 1 (cons (list 'define name v) (load pe-state 1))) (list name st)))
+    (if (sym? v) (list v st) (pe-lift-static v blk st)))))
 
 ; Installs the pending closures the residual code reads, then those that the closures just
 ; specialized read, until none is left.

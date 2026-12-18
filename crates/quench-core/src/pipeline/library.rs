@@ -50,6 +50,8 @@ const INSTALLS_AT: usize = 4;
 const FACTS_AT: usize = 5;
 const READS_AT: usize = 6;
 const FACT_LEN: usize = 3;
+/// The fact kind of a library memo entry: its subject is the key, its value the name it specializes to.
+const MEMO_KIND: &str = "memo";
 
 /// What a run is specialized with: the library to seed (`nil` for none) and the installs the
 /// library does not hold, which the run stores lazily.
@@ -298,6 +300,19 @@ fn assert_facts(m: &mut Machine, artifact: T) {
             crate::fact::learn(m, subject, kind, value);
         }
     }
+    let memo = items_at(m, artifact, MEMO_AT);
+    let kind = m.store.atom(MEMO_KIND);
+    for entry in memo {
+        if let [key, name] = m.store.items(entry).unwrap_or_default() {
+            crate::fact::learn(m, *key, kind, *name);
+        }
+    }
+}
+
+/// The items of the artifact's list at `at` (empty when absent).
+fn items_at(m: &Machine, artifact: T, at: usize) -> Vec<T> {
+    let list = m.store.items(artifact).and_then(|items| items.get(at).copied());
+    list.and_then(|list| m.store.items(list).map(<[T]>::to_vec)).unwrap_or_default()
 }
 
 /// The installs of `installs` that the artifact does not hold.
