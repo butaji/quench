@@ -87,22 +87,3 @@ fn effect(e: &Tree, edge: &HashSet<String>, locals: &[&str]) -> Option<String> {
     }
     items.iter().find_map(|x| effect(x, edge, locals))
 }
-
-/// The program's functions that are edge by their bodies (a fixpoint over calls) and its function
-/// count: how much of an undeclared program is edge.
-pub fn census(forms: &[Tree]) -> (usize, usize) {
-    let fns: Vec<_> = forms.iter().filter_map(defined_fn).collect();
-    let mut edge = HashSet::new();
-    loop {
-        let before = edge.len();
-        for &(name, params, body) in &fns {
-            let locals: Vec<&str> = params.iter().filter_map(|p| if let Tree::Sym(s) = p { Some(s.as_str()) } else { None }).collect();
-            if body.iter().any(|b| effect(b, &edge, &locals).is_some()) {
-                edge.insert(name.to_string());
-            }
-        }
-        if edge.len() == before {
-            return (edge.len(), fns.len());
-        }
-    }
-}
