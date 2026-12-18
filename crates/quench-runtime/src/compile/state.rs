@@ -59,7 +59,7 @@ pub(super) struct Compiler<'a> {
     pub(super) atoms: CompilerAtoms<'a>,
     pub(super) private_name_ids: FxHashMap<(u32, u32), u32>,
     pub(super) sites: CompileSites<'a>,
-    pub(super) lazy: LazyBodyState<'a>,
+    pub(super) lazy: LazyBodyState,
     pub(super) replays: ReplayState<'a>,
     pub(super) names: NameState,
     /// Private names resolved so far (`private_name_atom`): private member access resolves
@@ -114,7 +114,7 @@ pub(super) struct CompileSites<'a> {
 
 /// The lazily parsed and streamed function bodies of the load, by their source start.
 #[derive(Default)]
-pub(super) struct LazyBodyState<'a> {
+pub(super) struct LazyBodyState {
     /// In a replay, the starts of the function bodies the load released
     /// (`ProgramReplay::lazy_bodies`), which the replay releases too (`Nesting::Recorded`).
     pub(super) lazy_bodies: StartSet,
@@ -133,8 +133,6 @@ pub(super) struct LazyBodyState<'a> {
     pub(super) streamed: StartSet,
     pub(super) stream_candidates: StartSet,
     pub(super) body_stream: Option<statement_stream::StreamedBody>,
-    /// The run of a streamed function's body this chunk compiles (`StreamRun`).
-    pub(super) stream_run: Option<&'a statement_stream::StreamRun>,
 }
 
 /// What a replay of the program's functions carries over from the load.
@@ -154,9 +152,6 @@ pub(super) struct ReplayState<'a> {
     pub(super) function_exits: replay::FunctionRecords<replay::TableCursors>,
     /// What the program-wide layout analyses read of each compiled function.
     pub(super) function_facts: replay::FunctionRecords<capture_layout::FunctionFacts>,
-    /// The compile-cache records of the functions released during the load, when its
-    /// program will be encoded (`ReleasedRecords::Encoded`).
-    pub(super) load_encoding: Option<crate::bytecode::LoadEncoding>,
 }
 
 impl ReplayState<'_> {
@@ -216,41 +211,6 @@ pub(super) enum DataLiterals {
     Parsed,
 }
 
-/// What a compilation keeps of each record it releases during its load
-/// (`Compiler::finish_early`) beside the function's header and replay.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ReleasedRecords {
-    /// Nothing: the function compiles again from its source on its first read.
-    Dropped,
-    /// Its compile-cache encoding, for a program its host encodes once compiled: the
-    /// encoding copies it instead of compiling every released function again (npm scenario,
-    /// cold, empty cache, x86_64 callgrind: prettier 4.32 -> 2.98 G instructions, cold
-    /// `import typescript` 19.7 -> 11.3 G).
-    Encoded,
-}
-
-/// The compiler's tables as the derived facts of a function it finished read them
-/// (`FactTables`): every function nested in it is finished too, so each it makes has its
-/// record or its released header.
-pub(super) struct LoadTables<'c, 'a> {
-    pub(super) atoms: &'c CompilerAtoms<'a>,
-    pub(super) functions: &'c replay::FunctionTable<'a>,
-    pub(super) superinstructions: &'c [crate::bytecode::Superinstruction],
-}
-
-impl crate::bytecode::FactTables for LoadTables<'_, '_> {
-    fn atom_name(&self, atom: usize) -> Option<&str> {
-        self.atoms.get(atom)
-    }
-
-    fn function_is_arrow(&self, function: usize) -> Option<bool> {
-        self.functions.is_arrow(u32::try_from(function).ok()?)
-    }
-
-    fn superinstructions(&self) -> &[crate::bytecode::Superinstruction] {
-        self.superinstructions
-    }
-}
 
 pub(crate) type MethodSiteSpec = (Atom, u16, Vec<Register>, Option<(Atom, u16)>);
 

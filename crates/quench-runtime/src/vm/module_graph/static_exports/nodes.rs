@@ -128,7 +128,6 @@ impl Vm {
             &module.name,
             module.typescript,
             &*self,
-            crate::compile::ReleasedRecords::Dropped,
         )
         .map_err(|diagnostics| {
             if diagnostics

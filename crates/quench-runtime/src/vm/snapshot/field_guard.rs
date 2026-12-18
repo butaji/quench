@@ -127,7 +127,6 @@ macro_rules! vm_field_guard {
                 free_cache_layouts: _,
                 contexts: _,
                 idle_context: _,
-                streamed_stubs: _,
             },
             proof: RuntimeProofs {
                 realm_native: _,

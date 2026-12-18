@@ -11,7 +11,6 @@ fn completion_capturing_host_scripts_keep_script_declarations() {
         source,
         "host.js",
         &StaticAtomPrefix,
-        super::ReleasedRecords::Dropped,
     )
     .unwrap();
     assert_eq!(script.kind, crate::bytecode::ProgramKind::Script);
@@ -167,7 +166,6 @@ fn global_declarations_include_bindings_whose_initializers_never_execute() {
         source,
         "declarations.js",
         &StaticAtomPrefix,
-        super::ReleasedRecords::Dropped,
     )
     .unwrap();
     let root = &program.functions[0];
@@ -236,7 +234,6 @@ fn a_script_root_keeps_only_global_declarations_in_its_environment() {
         "\"use strict\"; let s = 0; const f = n => { s += n }; for (let i = 0; i < 9; i++) { f(i) }",
         "host.js",
         &StaticAtomPrefix,
-        super::ReleasedRecords::Dropped,
     )
     .unwrap();
     let listing = script.disassemble();
@@ -251,7 +248,6 @@ fn a_script_root_keeps_only_global_declarations_in_its_environment() {
         "const fs = []; for (let i = 0; i < 3; i++) { fs.push(() => i) }",
         "host.js",
         &StaticAtomPrefix,
-        super::ReleasedRecords::Dropped,
     )
     .unwrap();
     assert!(

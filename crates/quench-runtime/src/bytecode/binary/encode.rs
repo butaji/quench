@@ -12,7 +12,6 @@ const ROOT_FUNCTION: usize = 0;
 /// record's place in it, and whether names resolve statically in each function encoded so far.
 pub(super) struct RecordSink {
     region: Vec<u8>,
-    load_records: RecordRanges,
     static_names: StaticNames,
 }
 
@@ -30,7 +29,6 @@ pub(super) fn encode_program(
     let region = write_function_records(&mut out, program);
     write_site_tables(&mut out, program);
     write_closure_tables(&mut out, program);
-    write_chunk_room(&mut out, program);
     write_rewrite_room(&mut out, program);
     let order = write_atom_table(&mut header, program, out.atoms);
     header.wire.raw(&out.wire.bytes);
@@ -121,10 +119,8 @@ fn write_function_records(
     out: &mut BinaryWriter,
     program: &crate::bytecode::ResidualProgram,
 ) -> Vec<u8> {
-    let (region, load_records) = adopt_load_records(out, program);
     let mut sink = RecordSink {
-        region,
-        load_records,
+        region: Vec::new(),
         static_names: StaticNames::default(),
     };
     out.u32(program.functions.len() as u32);
@@ -133,28 +129,6 @@ fn write_function_records(
         sink.static_names.push(names_static);
     }
     sink.region
-}
-
-/// Takes the records a load encoded as it finished its functions: the compact atom table they
-/// are under becomes the body's, and their region starts the program's region.
-fn adopt_load_records(
-    out: &mut BinaryWriter,
-    program: &crate::bytecode::ResidualProgram,
-) -> (Vec<u8>, RecordRanges) {
-    let mut region = Vec::new();
-    let mut load_records = RecordRanges::default();
-    if let AtomEncoding::Compact(compact) = &mut out.atoms
-        && let Some(load) = program.load_encoding.take()
-    {
-        let LoadEncoding { out: load, records } = *load;
-        let AtomEncoding::Compact(atoms) = load.atoms else {
-            unreachable!("a load encodes records under compact atom ids")
-        };
-        *compact = atoms;
-        region = load.wire.finish();
-        load_records = records;
-    }
-    (region, load_records)
 }
 
 /// One function's entry in the body: its flag, its header, and its record, which is written in
@@ -168,27 +142,20 @@ fn write_function_entry(
     sink: &mut RecordSink,
 ) -> bool {
     let deferred = index != ROOT_FUNCTION;
-    let unlowered = unlowered_record(program, index, function, &sink.load_records);
-    let lowered_later = unlowered.is_some() || sink.load_records.contains(index as u32);
+    let unlowered = unlowered_record(program, index, function);
     out.u8(entry_tag(
         deferred,
-        lowered_later,
+        unlowered.is_some(),
         program.rewrite_ranges.defers(index),
     ));
     write_function_header(out, &function.header());
     if let Some(record) = unlowered {
         return write_unlowered_entry(out, program, &record, sink);
     }
-    match sink.load_records.get(index as u32).cloned() {
-        Some(range) => write_loaded_entry(
-            out,
-            program,
-            (index, function),
-            range.start as usize..range.end as usize,
-            sink,
-        ),
-        None if deferred => write_deferred_entry_record(out, program, index, sink),
-        None => write_root_record(out, program, index, &sink.static_names),
+    if deferred {
+        write_deferred_entry_record(out, program, index, sink)
+    } else {
+        write_root_record(out, program, index, &sink.static_names)
     }
 }
 
@@ -202,19 +169,17 @@ fn entry_tag(deferred: bool, lowered_later: bool, rewrites_pending: bool) -> u8 
     }
 }
 
-/// The unlowered record of function `index`, when it is encoded so: a function that no load
-/// encoded, of a dynamic execution, whose record is not yet lowered. Its unlowered form is the
-/// slot's own, or the encoding the program was read from, which keeps it unlowered until a read
-/// lowers it: encoding again writes the record as it was read.
+/// The unlowered record of function `index`, when it is encoded so: a deferred function of a
+/// dynamic execution, whose record is not yet lowered. Its unlowered form is the slot's own, or
+/// the encoding the program was read from, which keeps it unlowered until a read lowers it:
+/// encoding again writes the record as it was read.
 fn unlowered_record(
     program: &crate::bytecode::ResidualProgram,
     index: usize,
     function: &crate::bytecode::FunctionSlot,
-    load_records: &RecordRanges,
 ) -> Option<crate::bytecode::Function> {
     (index != ROOT_FUNCTION
         && crate::DYNAMIC_EXECUTION_ENABLED
-        && !load_records.contains(index as u32)
         && function.record.get().is_none())
     .then(|| {
         function
@@ -252,23 +217,6 @@ fn write_unlowered_entry(
     });
     out.unlowered = false;
     write_deferred_entry(out, &sink.region, span);
-    names_static
-}
-
-/// A function a load encoded as it finished it: its record is already in the region, and only its
-/// static-name fact is settled against its enclosing functions.
-fn write_loaded_entry(
-    out: &mut BinaryWriter,
-    program: &crate::bytecode::ResidualProgram,
-    (index, function): (usize, &crate::bytecode::FunctionSlot),
-    record: std::ops::Range<usize>,
-    sink: &mut RecordSink,
-) -> bool {
-    debug_assert!(index != ROOT_FUNCTION, "a load never releases its root");
-    let enclosing = enclosing_names_static(program, &sink.static_names, function.header().parent);
-    // An unlowered record derives its facts once its first read lowers it.
-    let names_static = sink.load_records.own_names_static(index as u32) && enclosing;
-    write_deferred_entry(out, &sink.region, record);
     names_static
 }
 
@@ -366,28 +314,6 @@ fn write_superinstructions(out: &mut BinaryWriter, program: &crate::bytecode::Re
             );
         }
     });
-}
-
-/// The room a first-call chunk's sites append into, or none when the program keeps none.
-fn write_chunk_room(out: &mut BinaryWriter, program: &crate::bytecode::ResidualProgram) {
-    match program.kept_chunk_room() {
-        Some(room) => {
-            out.bool(true);
-            for value in room.spares.into_iter().chain(room.lengths) {
-                out.u32(value);
-            }
-            out.u16(room.site_capacity);
-            out.bool(room.direct_stubs);
-            out.u16(room.next_site);
-            out.u32(room.name_shared.len() as u32);
-            for (store, atom, site) in room.name_shared {
-                out.bool(store);
-                out.atom(atom);
-                out.u16(site);
-            }
-        }
-        None => out.bool(false),
-    }
 }
 
 /// The room that deferred rewrites append their sites into: the program's table headroom at

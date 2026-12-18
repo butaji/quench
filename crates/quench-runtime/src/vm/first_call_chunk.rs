@@ -4,14 +4,6 @@
 //! keeps that function as its compiled code (`FunctionSlot::compiled_code`), which every
 //! closure of the stub enters.
 use super::*;
-use crate::compile::statement_stream::{StreamRun, StreamedRun};
-
-/// The least function text, in bytes, whose first call may run its body a run at a time.
-const STREAMED_RUNS_MIN: u32 = 256 << 10;
-
-/// The stubs whose first call ran their body a run at a time, which a later call compiles
-/// whole: a body that runs again keeps its code.
-pub(super) type StreamedStubs = FxHashSet<(ProgramId, u32)>;
 
 /// The code a stub's first call compiled: the program and function a call enters.
 pub(super) type CompiledCode = (ProgramId, u32);
@@ -36,12 +28,6 @@ impl Vm {
             .ok_or_else(|| JsError::validation("a first-call stub runs without a callee".into()))?;
         let args = self.array_values(self.stub_arguments(f, i))?;
         if p.entered_code(stub.1).is_none() {
-            if !context.is_constructor()
-                && let Some(value) = self.call_streamed_runs(p, stub, callee, this, &args)?
-            {
-                self.write(f, i.result_register(), value);
-                return Ok(());
-            }
             self.compile_first_chunk(p, stub)?;
         }
         let value = self.invoke_first_chunk_callee(p, (f, i), context, callee, this, &args)?;
@@ -97,101 +83,9 @@ impl Vm {
         if let Some(code) = p.entered_code(function) {
             return Ok(code);
         }
-        let code = self.compile_first_chunk_anew(p, (program, function), None)?;
+        let code = self.compile_first_chunk_anew(p, (program, function))?;
         p.functions[function as usize].set_compiled_code(code);
         Ok(code)
-    }
-
-    /// The first call of stub `stub` of program `p` (`stub.0`) when its function's body streams
-    /// (`StreamRun`): each run of its statements compiles as a chunk of its own, which a function
-    /// of the callee's environment runs once, and is dropped. The function's code is never
-    /// resident whole, as a body that runs once needs it not; a later call compiles the function
-    /// whole (`compile_first_chunk`). `None` where the body does not stream.
-    fn call_streamed_runs(
-        &mut self,
-        p: &ResidualProgram,
-        stub: (ProgramId, u32),
-        callee: Value,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Option<Value>, JsError> {
-        let Some(span) = p.functions[stub.1 as usize].header().source_span else {
-            return Ok(None);
-        };
-        if span.end - span.start < STREAMED_RUNS_MIN || self.program.streamed_stubs.contains(&stub)
-        {
-            return Ok(None);
-        }
-        let run = StreamRun::first(span.start);
-        let mut code = self.compile_first_chunk_anew(p, stub, Some(&run))?;
-        let Some((body, mut next)) = run.found.get().filter(|(_, next)| next.is_some()) else {
-            self.adopt_whole_stub(p, stub, code);
-            return Ok(None);
-        };
-        let home = self.begin_streamed_stub(stub, callee)?;
-        loop {
-            let function = self.alloc_stub_run(home, code);
-            self.call_value(p, function, this, args)?;
-            let Some(from) = next else {
-                return Ok(Some(Value::UNDEFINED));
-            };
-            (code, next) = self.compile_next_streamed_run(p, stub, span.start, from, body)?;
-        }
-    }
-
-    /// A stub whose body does not stream keeps its whole chunk `code`, which its entry names.
-    fn adopt_whole_stub(&self, p: &ResidualProgram, stub: (ProgramId, u32), code: CompiledCode) {
-        p.functions[stub.1 as usize].set_compiled_code(code);
-    }
-
-    /// Marks stub `stub` as streaming, and gives the realm, environment and prototype that its
-    /// runs' functions are made with, as the callee `callee` has them.
-    fn begin_streamed_stub(
-        &mut self,
-        stub: (ProgramId, u32),
-        callee: Value,
-    ) -> Result<(Value, Value, Value), JsError> {
-        self.program.streamed_stubs.insert(stub);
-        match self.heap.function(callee) {
-            Some(record) => Ok((self.record_realm(record), record.env, record.object.proto())),
-            None => Err(JsError::validation(
-                "a first-call stub runs without its function".into(),
-            )),
-        }
-    }
-
-    /// A function, in the realm, environment and prototype `home` of a streaming stub, that
-    /// runs the streamed run compiled as `code`.
-    fn alloc_stub_run(&mut self, (realm, env, proto): (Value, Value, Value), code: CompiledCode) -> Value {
-        let (program, function) = code;
-        self.alloc_function_in(
-            crate::heap::FunctionRecord::new(
-                Self::empty_object(proto),
-                FunctionKind::User(program, function),
-                env,
-            ),
-            realm,
-        )
-    }
-
-    /// Compiles the run of stub `stub` that starts at `from`, after the run `body`, with the
-    /// function at `span_start`: its code, and where the run after it starts.
-    fn compile_next_streamed_run(
-        &mut self,
-        p: &ResidualProgram,
-        stub: (ProgramId, u32),
-        span_start: u32,
-        from: u32,
-        body: StreamedRun,
-    ) -> Result<(CompiledCode, Option<u32>), JsError> {
-        let run = StreamRun::after(span_start, from, body);
-        let code = self.compile_first_chunk_anew(p, stub, Some(&run))?;
-        let next = run
-            .found
-            .get()
-            .ok_or_else(|| JsError::validation("a streamed run does not compile".into()))?
-            .1;
-        Ok((code, next))
     }
 
     #[cfg(not(feature = "lane"))]
@@ -199,7 +93,6 @@ impl Vm {
         &mut self,
         _p: &ResidualProgram,
         _target: (ProgramId, u32),
-        _run: Option<&crate::compile::statement_stream::StreamRun>,
     ) -> Result<CompiledCode, JsError> {
         Err(JsError::validation(
             "dynamic source compilation requires the interpreter".into(),
@@ -211,34 +104,29 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         (program, function): (ProgramId, u32),
-        run: Option<&StreamRun>,
     ) -> Result<CompiledCode, JsError> {
-        if run.is_none()
-            && let Some(appended) = self.append_first_chunk(p, (program, function))
-        {
+        if let Some(appended) = self.append_first_chunk(p, (program, function)) {
             return Ok(appended);
         }
         let span = p.functions[function as usize]
             .header()
             .source_span
             .ok_or_else(|| JsError::validation("a first-call stub keeps no source".into()))?;
-        let residual = self.compiled_chunk_residual(p, function, span, run)?;
+        let residual = self.compiled_chunk_residual(p, function, span)?;
         let target = first_chunk_function(&residual, span)?;
         self.store_first_chunk(p, residual, (program, target))
     }
 
-    /// The residual program of the chunk of stub `function`, whose source is `span`, compiled
-    /// in the run `run` when it is one.
+    /// The residual program of the chunk of stub `function`, whose source is `span`.
     #[cfg(feature = "lane")]
     fn compiled_chunk_residual(
         &mut self,
         p: &ResidualProgram,
         function: u32,
         span: crate::bytecode::SourceSpan,
-        run: Option<&StreamRun>,
     ) -> Result<ResidualProgram, JsError> {
         // A body too deep for the stack reports it here, where it compiles, as V8 does.
-        match crate::Engine::specialize_first_call_chunk(p, function, span, &*self, run) {
+        match crate::Engine::specialize_first_call_chunk(p, function, span, &*self) {
             Ok(residual) => Ok(residual),
             Err(errors)
                 if errors

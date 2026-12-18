@@ -94,7 +94,6 @@ impl ResidualProgram {
             undefined_constant: Default::default(),
             closure_reads: None,
             wasm_lazy: None,
-            load_encoding: Default::default(),
         })
     }
 

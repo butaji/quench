@@ -54,11 +54,10 @@ impl Engine {
         function: u32,
         span: crate::bytecode::SourceSpan,
         atom_prefix: &dyn AtomPrefix,
-        run: Option<&super::statement_stream::StreamRun>,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
         // Without the source routes (`source_routes`) a first-call stub cannot compile.
         super::source_routes::routes().map_or(Err(Vec::new()), |routes| {
-            (routes.first_call_chunk)(program, function, span, atom_prefix, run)
+            (routes.first_call_chunk)(program, function, span, atom_prefix)
         })
     }
 
@@ -67,7 +66,6 @@ impl Engine {
         function: u32,
         span: crate::bytecode::SourceSpan,
         atom_prefix: &dyn AtomPrefix,
-        run: Option<&super::statement_stream::StreamRun>,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
         let name = program.source_name.as_str();
         let source = program.source.as_ref().filter(|source| source.base == 0);
@@ -76,20 +74,19 @@ impl Engine {
             .get(function as usize)
             .is_some_and(|stub| stub_is_method(&stub.header()));
         let Some((source, chunk)) =
-            source.and_then(|source| Some((source, chunk_text(source, span, run, method)?)))
+            source.and_then(|source| Some((source, chunk_text(source, span, method)?)))
         else {
             return Err(vec![Diagnostic::unsupported(
                 name,
                 "a first-call stub keeps no source",
             )]);
         };
-        let window = first_call_window(program, function, span, source, chunk.start, run);
+        let window = first_call_window(program, function, span, source, chunk.start);
         Self::specialize_script_shaped(
             &chunk.text,
             name,
             atom_prefix,
             ParsedProgramShape::FirstCallChunk(window),
-            ReleasedRecords::Dropped,
             SourceType::script().with_typescript(source.typescript),
             None,
         )
@@ -106,12 +103,11 @@ pub(super) fn stub_is_method(header: &crate::bytecode::FunctionHeader) -> bool {
 pub(in crate::compile) const STUB_ARGUMENTS: &str = "\0quench:first-call-args";
 
 impl ParsedProgramShape<'_> {
-    /// The starts of the function declarations of `program`, of this shape, that may compile
-    /// as first-call stubs: an eval's whose functions compile again from their text alone
-    /// (`replayable`), or a classic script's (`stubbing`), when its root is sloppy and
-    /// declares no lexical binding. A Function-constructor body's declarations are not roots:
-    /// their free names are the body's own bindings, which a root's chunk, compiled as a script,
-    /// would resolve in the global environment. They stub as nested stubs (`nested_stub_captures`).
+    /// The starts of the named function declarations of `program`, of this shape, that may
+    /// compile as first-call stubs: a script's or an eval's, when its root is sloppy and declares
+    /// no lexical binding. A Function-constructor body's declarations are not roots: their free
+    /// names are the body's own bindings, which a root's chunk, compiled as a script, would
+    /// resolve in the global environment. They stub as nested stubs (`nested_stub_captures`).
     pub(super) fn first_call_roots(
         self,
         replayable: bool,
@@ -124,38 +120,6 @@ impl ParsedProgramShape<'_> {
             return StartSet::default();
         }
         TopLevelFunctions::of(program)
-    }
-}
-
-impl ParsedProgramShape<'_> {
-    /// The starts of the named function declarations of `program`, of this shape, that may
-    /// compile as stubs where their bodies stream (`Stubs::streamed_roots`): a sloppy
-    /// script's, whose lexical bindings are global too, or an eval's that declares none.
-    fn streamed_roots(
-        self,
-        replayable: bool,
-        program: &Program<'_>,
-        inherited_strict: bool,
-    ) -> StartSet {
-        let (strict, lexical) = top_level_mode(program, inherited_strict);
-        let shaped = match self {
-            Self::Any | Self::FirstCallScript => !program.source_type.is_module(),
-            Self::Eval(..) => !lexical,
-            _ => false,
-        };
-        if !replayable || strict || !shaped {
-            return StartSet::default();
-        }
-        program
-            .body
-            .iter()
-            .filter_map(|statement| match statement {
-                Statement::FunctionDeclaration(function) if function.id.is_some() => {
-                    Some(function.span.start)
-                }
-                _ => None,
-            })
-            .collect()
     }
 }
 
@@ -236,10 +200,6 @@ pub(super) struct Stubs<'a> {
     pub(super) direct: bool,
     /// The functions whose deferred call-only facts are found, by source range.
     pub(super) call_only_found: Vec<(u32, u32)>,
-    /// The starts of the root's named function declarations that compile as stubs where
-    /// their bodies stream, their first call then running the body a run at a time
-    /// (`Vm::call_streamed_runs`).
-    pub(super) streamed_roots: StartSet,
     /// The free names of the lazily parsed functions (`BodyFacts::check`).
     pub(super) free_names: FreeNames,
     /// The nested stubs by id, in order, with the scopes their chunks compile against.
@@ -267,7 +227,6 @@ impl Stubs<'_> {
     ) {
         self.roots = shape.first_call_roots(replayable, program, inherited_strict);
         let stubbing = shape.stubbing();
-        self.streamed_roots = shape.streamed_roots(replayable, program, inherited_strict);
         self.nested_allowed = stubbing.functions;
         self.direct = stubbing.arrows;
         self.free_names = free_names;
@@ -275,14 +234,6 @@ impl Stubs<'_> {
         super::call_only::deferred::normalize_spans(&mut self.call_only_found);
     }
 
-    /// Whether a program keeps a replay: it has functions a replay compiles (unless
-    /// `no_replays`), or any first-call stub, whose chunks compile with its layout tables.
-    pub(super) fn keep_replay(&self, no_replays: bool) -> bool {
-        !no_replays
-            || !self.roots.is_empty()
-            || !self.nested.is_empty()
-            || !self.streamed_roots.is_empty()
-    }
 }
 
 impl Compiler<'_> {
@@ -302,27 +253,9 @@ impl Compiler<'_> {
             self.note_nested_stub(id, captures);
             return id;
         }
-        if self.streams_at_first_call(function, &context) {
-            return self.compile_first_call_stub(function, context);
-        }
         self.lazy.lazy_compiled.push(body);
         self.find_deferred_call_only_facts(function, &context);
         self.compile_lazy_function(function, context)
-    }
-
-    /// Whether `function`, whose body was parsed lazily, compiles as a first-call stub whose
-    /// call runs its body a run at a time: a root's whose body streams.
-    fn streams_at_first_call(
-        &self,
-        function: &oxc_ast::ast::Function<'_>,
-        context: &replay::PlainFunctionContext,
-    ) -> bool {
-        self.first_call.streamed_roots.contains(function.span.start)
-            && self.replays.replay_target.is_none()
-            && self.lazy.stream_run.is_none()
-            && (self.lazy.streamed.contains(function.span.start)
-                || self.lazy.stream_candidates.contains(function.span.start)
-                    && self.body_streams(function, context))
     }
 
     /// Whether `function`, whose body was parsed lazily, compiles as a first-call stub.

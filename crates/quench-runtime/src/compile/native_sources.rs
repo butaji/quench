@@ -2,7 +2,7 @@
 
 use super::{
     AtomPrefix, DYNAMIC_FUNCTION_GOAL, DYNAMIC_FUNCTION_SOURCE_NAME, Diagnostic,
-    DynamicFunctionKind, DynamicFunctionSource, HostScriptOptions, ReleasedRecords,
+    DynamicFunctionKind, DynamicFunctionSource, HostScriptOptions,
     STATIC_MODULE_GOAL, STATIC_TYPESCRIPT_MODULE_GOAL,
 };
 use crate::bytecode::{Atom, AtomSequence, AtomTable, SourceText};
@@ -316,7 +316,6 @@ impl NativeJsCompiler {
             name,
             self,
             options,
-            ReleasedRecords::Dropped,
             false,
         )?;
         if let (Some(source), Some((line, column))) = (&mut program.source, options.origin) {
@@ -347,7 +346,6 @@ impl NativeJsCompiler {
             name,
             typescript,
             self,
-            ReleasedRecords::Dropped,
         )?;
         self.adopt(&mut program);
         Ok(program)

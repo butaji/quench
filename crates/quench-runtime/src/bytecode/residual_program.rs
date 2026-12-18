@@ -74,9 +74,6 @@ pub struct ResidualProgram {
     /// The kept code of a Wasm module whose functions lower on their first calls: a
     /// released slot's record is lowered from it (`WasmLazy::lower`).
     pub(crate) wasm_lazy: Option<std::rc::Rc<crate::wasm::WasmLazy>>,
-    /// The compile-cache records of the functions its load released, encoded as each was
-    /// finished, until its compact encoding takes them (`binary::LoadEncoding`).
-    pub(crate) load_encoding: LoadRecords,
 }
 
 /// The encoded records of a decoded program's deferred functions (`binary::decode_program`):

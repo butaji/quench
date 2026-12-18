@@ -358,8 +358,6 @@ macro_rules! representative {
     )+};
 }
 
-pub(crate) use binary::append_kept_source;
-
 mod binary;
 mod detached;
 mod tier0;
@@ -372,7 +370,6 @@ pub use native_metadata::NativeProgramNamespace;
 mod chunk_append;
 pub(crate) use chunk_append::{ChunkDelta, SiteCount, TableLengths};
 mod closure_reads;
-pub(crate) use binary::{LoadEncoding, LoadRecords};
 pub(crate) use closure_reads::{ClosureReads, EnvironmentDemand, FunctionReadFacts, MakerReads};
 mod disassemble;
 mod flow_view;

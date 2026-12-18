@@ -29,7 +29,6 @@ struct SiteTables {
     superinstructions: Vec<Superinstruction>,
     closure_reads: Option<std::rc::Rc<crate::bytecode::ClosureReads>>,
     first_call_scopes: crate::compile::first_call::FirstCallStubs,
-    chunk_room: Option<crate::bytecode::chunk_append::KeptChunkRoom>,
     rewrite_room: Option<[usize; 2]>,
 }
 
@@ -57,16 +56,16 @@ pub(super) fn decode_program(
     let (functions, ranges, deferred_rewrites) =
         read_function_records(&mut input, region, region_length)?;
     let encoded_records = encoded_records(encoded, input.atoms.clone(), ranges);
-    let mut tables = read_site_tables(&mut input, functions.len())?;
+    let tables = read_site_tables(&mut input, functions.len())?;
     input.finish()?;
     let records = ProgramRecords {
         functions,
         encoded_records,
         rewrite_ranges: RewriteRanges::new(tables.rewrite_room.is_some(), deferred_rewrites),
     };
-    let (rewrite_room, chunk_room) = (tables.rewrite_room, tables.chunk_room.take());
+    let rewrite_room = tables.rewrite_room;
     let mut program = assemble_program(head, tables, records);
-    restore_rooms(&mut program, rewrite_room, chunk_room.as_ref());
+    restore_rooms(&mut program, rewrite_room);
     Ok(program)
 }
 
@@ -189,7 +188,6 @@ fn read_site_tables(input: &mut BinaryReader<'_>, functions: usize) -> Result<Si
     let literal_templates = input.list(read_literal_template)?;
     let superinstructions = input.list(read_superinstruction)?;
     let (closure_reads, first_call_scopes) = read_closure_tables(input, functions)?;
-    let chunk_room = read_chunk_room(input)?;
     let rewrite_room = if input.bool()? {
         Some([input.u32()? as usize, input.u32()? as usize])
     } else {
@@ -206,7 +204,6 @@ fn read_site_tables(input: &mut BinaryReader<'_>, functions: usize) -> Result<Si
         superinstructions,
         closure_reads,
         first_call_scopes,
-        chunk_room,
         rewrite_room,
     })
 }
@@ -265,29 +262,6 @@ fn read_superinstruction(input: &mut BinaryReader<'_>) -> Result<Superinstructio
     Ok(Superinstruction::new(code))
 }
 
-/// The chunk room a first-call chunk appends into, when the program keeps one.
-fn read_chunk_room(
-    input: &mut BinaryReader<'_>,
-) -> Result<Option<crate::bytecode::chunk_append::KeptChunkRoom>, String> {
-    if !input.bool()? {
-        return Ok(None);
-    }
-    let (mut spares, mut lengths) = ([0; CHUNK_TABLE_COUNT], [0; CHUNK_TABLE_COUNT]);
-    for value in spares.iter_mut().chain(lengths.iter_mut()) {
-        *value = input.u32()?;
-    }
-    let (site_capacity, direct_stubs, next_site) = (input.u16()?, input.bool()?, input.u16()?);
-    let name_shared = input.list(|input| Ok((input.bool()?, input.atom()?, input.u16()?)))?;
-    Ok(Some(crate::bytecode::chunk_append::KeptChunkRoom {
-        spares,
-        lengths,
-        site_capacity,
-        direct_stubs,
-        next_site,
-        name_shared,
-    }))
-}
-
 /// Assembles a decoded program from its header, its tables and its function records.
 fn assemble_program(
     head: Header,
@@ -323,18 +297,11 @@ fn assemble_program(
     }
 }
 
-/// Reserves the rooms a load kept for its deferred rewrites and chunks, which the program appends
-/// into as it would have into the load's.
-fn restore_rooms(
-    program: &mut crate::bytecode::ResidualProgram,
-    rewrite_room: Option<[usize; 2]>,
-    chunk_room: Option<&crate::bytecode::chunk_append::KeptChunkRoom>,
-) {
+/// Reserves the room a load kept for its deferred rewrites, which the program appends into as it
+/// would have into the load's.
+fn restore_rooms(program: &mut crate::bytecode::ResidualProgram, rewrite_room: Option<[usize; 2]>) {
     if let Some([fields, supers]) = rewrite_room {
         program.field_sites.reserve_unshared(fields);
         program.superinstructions.reserve_unshared(supers);
-    }
-    if let Some(room) = chunk_room {
-        program.restore_chunk_room(room);
     }
 }

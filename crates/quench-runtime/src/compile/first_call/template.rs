@@ -81,7 +81,7 @@ impl Compiler<'_> {
     ) -> u32 {
         let strict = self.root_strict || own.strict;
         let slot =
-            slot(own.body, strict).filter(|_| self.stub_copies_apply(own.parent, own.source_span));
+            slot(own.body, strict).filter(|_| self.stub_copies_apply(own.parent));
         let Some(slot) = slot else {
             return compile(self);
         };
@@ -109,12 +109,9 @@ impl Compiler<'_> {
     }
 
     /// Whether a stub's record depends on nothing a template does not share: it nests in a
-    /// function, the compilation replays nothing, which places its functions by the load's
-    /// cursors, and the stub is no streamed body's run (`later_run`).
-    fn stub_copies_apply(&self, parent: Option<u32>, span: Option<SourceSpan>) -> bool {
-        parent.is_some()
-            && self.replays.replay_target.is_none()
-            && self.lazy.body_stream.is_none()
-            && self.later_run(parent, span).is_none()
+    /// function, and the compilation replays nothing, which places its functions by the load's
+    /// cursors.
+    fn stub_copies_apply(&self, parent: Option<u32>) -> bool {
+        parent.is_some() && self.replays.replay_target.is_none() && self.lazy.body_stream.is_none()
     }
 }

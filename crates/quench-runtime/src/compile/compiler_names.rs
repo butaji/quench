@@ -313,18 +313,6 @@ impl<'a> Compiler<'a> {
     /// so a program's records never all exist beside its tree. Only a function that, with
     /// every function nested in it, resolves names statically, inside no function that may
     /// give it binding sites: its layout then depends on nothing compiled after it.
-    /// Adds a function that finished early to the load encoding, when one is kept.
-    pub(super) fn add_load_encoding(&mut self, id: u32, function: &BcFunction) {
-        if let Some(encoding) = &mut self.replays.load_encoding {
-            let tables = LoadTables {
-                atoms: &self.atoms,
-                functions: &self.functions,
-                superinstructions: self.sites.superinstructions.as_slice(),
-            };
-            encoding.add(id, function, &tables);
-        }
-    }
-
     /// Whether the function `id` may not finish early: the bindings around it are dynamic, or
     /// its code has a dynamic access, a `with`, or binding sites.
     pub(super) fn early_finish_blocked(&self, id: u32) -> bool {
@@ -375,9 +363,8 @@ impl<'a> Compiler<'a> {
         let layout = self.early_capture_layout(id, &function, exit);
         let arguments_slot = function.arguments_slot;
         capture_layout::apply_function(&mut function, id as usize, &layout, &self.atoms);
-        let rewrite = self.start_early_rewrite(id, &mut function);
+        let rewrite = self.start_rewrite(&mut function);
         self.settle_early(&rewrite, &mut function);
-        self.add_load_encoding(id, &function);
         self.replays.early_replays.insert(
             id,
             replay::FunctionReplay {

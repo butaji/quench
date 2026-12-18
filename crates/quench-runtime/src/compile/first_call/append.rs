@@ -47,7 +47,7 @@ impl Engine {
         let header = program.functions.get(function as usize)?.header();
         let span = header.source_span?;
         let chunk = ChunkText::of(source, span, super::stub_is_method(&header))?;
-        let window = first_call_window(program, function, span, source, chunk.start, None);
+        let window = first_call_window(program, function, span, source, chunk.start);
         let allocator = lazy_bodies::sized_arena(&chunk.text);
         let appended = parse_appended(
             &allocator,
