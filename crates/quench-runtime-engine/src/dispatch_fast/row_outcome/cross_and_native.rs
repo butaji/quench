@@ -22,9 +22,7 @@ pub(crate) fn resolve_script_call_cross_miss(
         return RowOutcome::Sibling(lane_row!(native_call_miss));
     }
     let Some(target) = vm.linked_cross_call_entry(callee, &i.call_link) else {
-        let row = script_call_handler(i.imm());
-        let after = lane_row!(script_call_prove_miss::<ANY_ARGC, false>);
-        return RowOutcome::Requicken(row, Why::WIDEN, Then::Sibling(after));
+        return widen_cross_call(i);
     };
     // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
     let target = unsafe { &*target };
@@ -44,6 +42,15 @@ pub(crate) fn resolve_script_call_cross_miss(
         return cross_plain_activation(cx, r, ip, i, target, this, argc);
     }
     cross_general_activation(cx, r, ip, i, view, target, this)
+}
+
+/// Widens a cross-program call site whose linked entry no longer matches back to the
+/// unlinked script call form, clearing the stale `cross_targets` link first.
+fn widen_cross_call(i: &LaneInstruction) -> RowOutcome {
+    i.call_link.set(NO_CALL_LINK);
+    let row = script_call_handler(i.imm());
+    let after = lane_row!(script_call_prove_miss::<ANY_ARGC, false>);
+    RowOutcome::Requicken(row, Why::WIDEN, Then::Sibling(after))
 }
 
 /// The cross call of a target that takes a frame (by the frame call row), or of a leaf, which runs on

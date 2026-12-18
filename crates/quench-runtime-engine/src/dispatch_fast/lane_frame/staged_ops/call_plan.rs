@@ -80,8 +80,9 @@ pub(super) fn getter_entry(
 }
 
 /// The entry of `callee` in the running lane's script call cache, for a site meeting another callee than its link names
-/// (a polymorphic `this.task.run(p)`): the callee's own entry in its set's two ways (`Vm::script_call_index`), which the
-/// call record's link names from then on. `None` where no way holds the callee.
+/// (a polymorphic `this.task.run(p)`): the callee's own entry in its set's two ways (`Vm::script_call_index`), admitted and
+/// proved for the running lane (`entry.admission == stack.admission`), which the call record's link names from then on.
+/// `None` where no way holds such an entry.
 #[cold]
 #[inline(never)]
 pub(super) fn relink_callee(
@@ -94,7 +95,7 @@ pub(super) fn relink_callee(
     let (way, entry) = [set, set | 1].into_iter().find_map(|way| {
         entries
             .get(way)
-            .filter(|entry| entry.callee == callee)
+            .filter(|entry| entry.callee == callee && entry.admission == stack.admission)
             .map(|entry| (way, entry))
     })?;
     // SAFETY: the call record the row runs; the entry count stays below `PLAIN_LINK` (`SCRIPT_CALL_TARGETS`).

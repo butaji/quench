@@ -18,6 +18,10 @@ at the first execution of each recognized Quench symbol. Counts include
 the opening instruction and exclude the next marker. Missing or inlined
 markers produce no boundary. Instructions include external libraries.
 First pages count only the image, grouped by native exit permissions.
+--startup-footprint uses the same boundaries but tracks every access.
+Groups name the exact set of intervals sharing a byte, line or page.
+An interval is named by its opening marker. A page shared across phases
+may contain completely disjoint code or data within it.
 --shared-pages PROGRAM LABEL ARGS... ::: LABEL ARGS... runs each case
 natively and under Lackey, on one fixed-address image. Each CSV group
 counts pages touched by exactly that set of cases. Union and common bytes
@@ -125,7 +129,11 @@ def first_references(trace, coverage=None, startup=None):
             if coverage is not None and page in coverage:
                 start = max(0, address - page * PAGE)
                 stop = min(PAGE, address + int(size) - page * PAGE)
-                coverage[page] |= ((1 << (stop - start)) - 1) << start
+                mask = ((1 << (stop - start)) - 1) << start
+                if startup is not None:
+                    startup.reference(page, mask)
+                else:
+                    coverage[page] |= mask
             if page not in pages:
                 pages[page] = (pc, op.strip().decode(), max(address, page * PAGE))
     return pages
@@ -287,6 +295,21 @@ def footprint_groups(traces):
     return counts
 
 
+def image_coverage(image):
+    return {page: 0 for pages in image.values() for page in pages}
+
+
+def mapped_accesses(image, coverage):
+    return {(mode, page): coverage[page] for mode, pages in image.items()
+            for page in pages if coverage.get(page)}
+
+
+def write_footprint(writer, original, traces, column):
+    writer.writerow(["sha256", "mapping", "unit_bytes", column, "units", "footprint_bytes"])
+    for (mode, size, labels), count in sorted(footprint_groups(traces).items()):
+        writer.writerow([original, mode, size, labels, count, size * count])
+
+
 def shared_pages(launcher, peak, binary, args, footprint=False):
     require_fixed_image(binary)
     original = digest(binary)
@@ -295,35 +318,39 @@ def shared_pages(launcher, peak, binary, args, footprint=False):
         argv = [binary, *arguments]
         image = collections.defaultdict(set)
         measure(launcher, peak, binary, argv, image)
-        coverage = {page: 0 for pages in image.values() for page in pages}
+        coverage = image_coverage(image)
         accessed_pages(argv, coverage)
         if not any(coverage.values()) or digest(binary) != original:
             sys.exit("Missing image accesses or changed executable")
-        traces[label] = {(mode, page): coverage[page] for mode, pages in image.items()
-                         for page in pages if coverage[page]}
+        traces[label] = mapped_accesses(image, coverage)
     writer = csv.writer(sys.stdout, lineterminator="\n")
     if footprint:
-        writer.writerow(["sha256", "mapping", "unit_bytes", "cases", "units", "footprint_bytes"])
-        for (mode, size, labels), count in sorted(footprint_groups(traces).items()):
-            writer.writerow([original, mode, size, labels, count, size * count])
-        return
+        return write_footprint(writer, original, traces, "cases")
     writer.writerow(["sha256", "mapping", "cases", "pages", "page_KiB", "union_bytes", "common_bytes"])
     for (mode, labels), counts in sorted(page_groups(traces).items()):
         writer.writerow([original, mode, labels, counts["pages"], counts["pages"] * PAGE // 1024,
                          counts["union"], counts["common"]])
 
 
-def startup_trace(launcher, peak, binary, argv):
+def startup_trace(launcher, peak, binary, argv, footprint):
     from lib.startup_trace import StartupTrace
 
     require_fixed_image(binary)
+    original = digest(binary) if footprint else None
     image = collections.defaultdict(set)
     measure(launcher, peak, binary, argv, image)
     trace = StartupTrace()
     for address, _, kind, name in symbol_ranges(binary):
         if kind in {"T", "t", "W", "w"}:
             trace.symbol(address, name)
-    trace.write(accessed_pages(argv, startup=trace), image)
+    if not footprint:
+        return trace.write(accessed_pages(argv, startup=trace), image)
+    accessed_pages(argv, coverage=image_coverage(image), startup=trace)
+    trace.require_markers()
+    if digest(binary) != original or not trace.accesses:
+        sys.exit("Missing image accesses or changed executable")
+    traces = {label: mapped_accesses(image, masks) for label, masks in trace.accesses.items()}
+    write_footprint(csv.writer(sys.stdout, lineterminator="\n"), original, traces, "phases")
 
 
 def main(argv):
@@ -332,7 +359,8 @@ def main(argv):
     sweep = argv[:1] == ["--copy-sweep"]
     detail = argv[:1] == ["--first-touch"]
     accesses = detail or argv[:1] == ["--accesses"]
-    startup = argv[:1] == ["--startup"]
+    phases = argv[:1] == ["--startup-footprint"]
+    startup = phases or argv[:1] == ["--startup"]
     if shared or sweep or accesses or startup:
         argv = argv[1:]
     if not argv or not (binary := shutil.which(argv[0])):
@@ -343,7 +371,7 @@ def main(argv):
         subprocess.run(["cc", "-O2", "-DRSS_MAPS", "-x", "c", "-", "-o", launcher],
                        text=True, input=LAUNCHER_C, check=True)
         if startup:
-            return startup_trace(launcher, peak, binary, argv)
+            return startup_trace(launcher, peak, pathlib.Path(binary).resolve(), argv, phases)
         if shared:
             return shared_pages(launcher, peak, pathlib.Path(binary).resolve(), argv[1:], footprint)
         if accesses:

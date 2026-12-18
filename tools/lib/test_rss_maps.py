@@ -31,6 +31,25 @@ class FirstTouchTests(unittest.TestCase):
             ["generated_row", "exit", 3, 0, 0],
         ])
 
+    def test_phase_footprints_separate_reuse_from_neighbors(self):
+        trace = StartupTrace()
+        trace.symbol(64, "main")
+        trace.symbol(128, "quench_entry_compiled")
+        image = {"r-xp": {0}, "r--p": {1}}
+        lines = [b"I  1,1", f" L {PAGE - 1:x},2".encode(), b"I  40,1",
+                 f" L {PAGE:x},2".encode(), b"I  80,1", b"I  40,1",
+                 f" L {PAGE * 2:x},1".encode()]
+        RSS["first_references"](lines, RSS["image_coverage"](image), trace)
+        traces = {key: RSS["mapped_accesses"](image, masks)
+                  for key, masks in trace.accesses.items()}
+        groups = RSS["footprint_groups"](traces)
+        self.assertEqual(groups["r-xp", PAGE, "start+main+entry_compiled"], 1)
+        self.assertEqual(groups["r-xp", 1, "main+entry_compiled"], 1)
+        self.assertEqual(groups["r--p", 1, "start+main"], 1)
+        self.assertEqual(groups["r--p", 1, "main"], 1)
+        self.assertEqual(sum(n for (_, unit, _), n in groups.items() if unit == 1), 6)
+        self.assertNotIn(2, trace.accesses["entry_compiled"])
+
     def test_references_retain_first_pc_and_cross_page_boundaries(self):
         trace = [
             b"==123== Lackey\n",

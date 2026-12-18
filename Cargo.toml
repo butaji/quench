@@ -153,6 +153,21 @@ panic = "abort"
 opt-level = 2
 codegen-units = 1
 
+[profile.release.package.turso_core]
+opt-level = "z"
+
+[profile.release.package.turso_parser]
+opt-level = "z"
+
+[profile.release.package.brotli]
+opt-level = "z"
+
+[profile.release.package.wast]
+opt-level = "z"
+
+[profile.release.package.quench-aot]
+opt-level = "z"
+
 # Fast optimized execution for iterative conformance work, without whole-
 # program LTO invalidating the incremental build graph after each runtime edit.
 # The release profile remains the performance authority. This is the edit/measure
@@ -210,6 +225,21 @@ incremental = false
 
 [profile.experiment.package.quench-rows]
 incremental = false
+
+[profile.experiment.package.turso_core]
+opt-level = "z"
+
+[profile.experiment.package.turso_parser]
+opt-level = "z"
+
+[profile.experiment.package.brotli]
+opt-level = "z"
+
+[profile.experiment.package.wast]
+opt-level = "z"
+
+[profile.experiment.package.quench-aot]
+opt-level = "z"
 
 # The one measurement profile: every official number (board, Ir A/B, Jones count) is built here, with stencils,
 # from a clean target. `experiment` code generation, but nothing incremental: an incremental build re-partitions
