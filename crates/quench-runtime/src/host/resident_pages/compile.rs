@@ -17,7 +17,10 @@ pub fn at_phase_end(end: PhaseEnd) {
                 image::release_compiler_image(_boundary, phase::quench_compile_text_end);
             }
             PhaseEnd::RealmBuilt | PhaseEnd::Boot => image::release_bootstrap_text(_boundary),
-            PhaseEnd::EntryCompiled => image::release_after(_boundary),
+            PhaseEnd::EntryCompiled => {
+                image::release_after(_boundary);
+                image::arm_at_entry_compiled(phase::quench_run_text_end as *const () as usize);
+            }
         }
     }
     if end == PhaseEnd::EntryCompiled {
@@ -26,6 +29,11 @@ pub fn at_phase_end(end: PhaseEnd) {
         release_free_heap_pages();
     }
 }
+
+/// The native compilations started before splitting cold `.rodata` or releasing unpaced before
+/// compilation: skips the first tiny JIT compilation (e.g. `hi.wasm default`).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const RODATA_SPLIT_MIN_COMPILATIONS: u32 = 2;
 
 /// The native compilations whose boundaries release unpaced under a policy that keeps pages
 /// resident across collections (throughput). Later ones release at most once per
@@ -45,12 +53,21 @@ pub fn at_native_compilation(boundary: NativeCompilation) {
     /// The native compilations started.
     static STARTED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let started = match boundary {
-        NativeCompilation::Before => STARTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1,
+        NativeCompilation::Before => {
+            let count = STARTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            if count >= RODATA_SPLIT_MIN_COMPILATIONS {
+                image::split_cold_rodata();
+            }
+            count
+        }
         NativeCompilation::After => STARTED.load(std::sync::atomic::Ordering::Relaxed),
     };
+    let skip_first_before =
+        matches!(boundary, NativeCompilation::Before) && started < RODATA_SPLIT_MIN_COMPILATIONS;
     let returns_pages = startup::process_memory_policy()
         .is_some_and(crate::MemoryPolicy::returns_pages_at_collections);
-    let release = returns_pages || started <= UNPACED_NATIVE_COMPILATIONS || release_due();
+    let release = !skip_first_before
+        && (returns_pages || started <= UNPACED_NATIVE_COMPILATIONS || release_due());
     if release {
         release_full::<false>();
     }

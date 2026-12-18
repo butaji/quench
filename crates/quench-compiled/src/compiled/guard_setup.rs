@@ -349,11 +349,17 @@ pub(super) fn native_stack_limit() -> usize {
 /// the trampoline's landing with the trampoline's saved stack; anything else
 /// belongs to the previous handler.
 #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+#[unsafe(link_section = ".text.quench_demand_pf")]
+#[inline(never)]
 pub(super) extern "C" fn guard_fault(
     signal: i32,
     info: *mut libc::siginfo_t,
     context: *mut libc::c_void,
 ) {
+    // SAFETY: supplied by the signal ABI; must run first while cold `.text` is `PROT_NONE`.
+    if unsafe { quench_runtime::host::image::try_demand_unprotect(info) } {
+        return;
+    }
     // SAFETY: supplied by the signal ABI.
     if unsafe { resume_guard_fault(info, context) } {
         return;

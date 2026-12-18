@@ -27,6 +27,9 @@ mod unwinder_wraps;
 fn main() {
     cli_layout::project_if_requested();
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo::rerun-if-changed=../layout_projection.rs");
+    println!("cargo::rerun-if-changed=../layout_early.rs");
+    println!("cargo::rerun-if-changed=../layout_selector.rs");
     link_binaries_for_target();
 }
 
@@ -46,6 +49,12 @@ fn link_binaries_for_target() {
     }
     if static_process {
         write_c_library_table();
+        if os == "linux"
+            && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
+            && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
+        {
+            wrap_libc_cold_entries();
+        }
     }
 }
 
@@ -110,4 +119,11 @@ fn align_code_to_huge_pages() {
 /// probe goes to the CLI's wrapper, which runs it once crypto first initializes.
 fn defer_crypto_capabilities() {
     println!("cargo:rustc-link-arg-bin=quench=-Wl,--wrap=OPENSSL_cpuid_setup");
+}
+
+/// Exempts `.quench.libc_cold` before glibc starts a thread or child with `SIGSEGV` masked.
+fn wrap_libc_cold_entries() {
+    for sym in ["pthread_create", "posix_spawn", "fork"] {
+        println!("cargo:rustc-link-arg-bin=quench=-Wl,--wrap={sym}");
+    }
 }

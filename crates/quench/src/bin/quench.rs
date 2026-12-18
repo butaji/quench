@@ -211,3 +211,91 @@ mod math_library {
 
 // Link-only dependencies belong to this binary's dep-info (`build.rs`).
 include!(concat!(env!("OUT_DIR"), "/cli_link_inputs.rs"));
+
+/// Exempts `.quench.libc_cold` from `PROT_NONE` before glibc enters `pthread_create`,
+/// `posix_spawn`, or `fork` (which execute child paths with `SIGSEGV` masked).
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    target_env = "gnu",
+    quench_static_process
+))]
+mod libc_cold_guard {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    std::arch::global_asm!(
+        ".weak __quench_libc_cold_start",
+        ".weak __quench_libc_cold_end",
+    );
+
+    unsafe extern "C" {
+        static __quench_libc_cold_start: u8;
+        static __quench_libc_cold_end: u8;
+        fn __real_pthread_create(
+            thread: *mut libc::pthread_t,
+            attr: *const libc::pthread_attr_t,
+            start_routine: extern "C" fn(*mut libc::c_void) -> *mut libc::c_void,
+            arg: *mut libc::c_void,
+        ) -> libc::c_int;
+        fn __real_posix_spawn(
+            pid: *mut libc::pid_t,
+            path: *const libc::c_char,
+            file_actions: *const libc::posix_spawn_file_actions_t,
+            attrp: *const libc::posix_spawnattr_t,
+            argv: *const *mut libc::c_char,
+            envp: *const *mut libc::c_char,
+        ) -> libc::c_int;
+        fn __real_fork() -> libc::pid_t;
+    }
+
+    static UNPROTECTED: AtomicBool = AtomicBool::new(false);
+
+    #[unsafe(link_section = ".text.quench_demand_pf")]
+    #[inline(never)]
+    fn unprotect_libc_cold() {
+        if UNPROTECTED.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let start = (&raw const __quench_libc_cold_start) as usize;
+        let end = (&raw const __quench_libc_cold_end) as usize;
+        if start != 0 && end > start {
+            quench_runtime::host::image::exempt_text_tail(start, end);
+        }
+    }
+
+    #[unsafe(link_section = ".text.quench_demand_pf")]
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __wrap_pthread_create(
+        thread: *mut libc::pthread_t,
+        attr: *const libc::pthread_attr_t,
+        start_routine: extern "C" fn(*mut libc::c_void) -> *mut libc::c_void,
+        arg: *mut libc::c_void,
+    ) -> libc::c_int {
+        unprotect_libc_cold();
+        // SAFETY: forwards exact libc ABI arguments to wrapped `pthread_create`.
+        unsafe { __real_pthread_create(thread, attr, start_routine, arg) }
+    }
+
+    #[unsafe(link_section = ".text.quench_demand_pf")]
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __wrap_posix_spawn(
+        pid: *mut libc::pid_t,
+        path: *const libc::c_char,
+        file_actions: *const libc::posix_spawn_file_actions_t,
+        attrp: *const libc::posix_spawnattr_t,
+        argv: *const *mut libc::c_char,
+        envp: *const *mut libc::c_char,
+    ) -> libc::c_int {
+        unprotect_libc_cold();
+        // SAFETY: forwards exact libc ABI arguments to wrapped `posix_spawn`.
+        unsafe { __real_posix_spawn(pid, path, file_actions, attrp, argv, envp) }
+    }
+
+    #[unsafe(link_section = ".text.quench_demand_pf")]
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __wrap_fork() -> libc::pid_t {
+        unprotect_libc_cold();
+        // SAFETY: forwards directly to wrapped `fork`.
+        unsafe { __real_fork() }
+    }
+}

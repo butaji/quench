@@ -23,11 +23,11 @@ pub(super) fn unwritten_relro_pages() -> &'static [(usize, usize)] {
 const PAGEMAP_PATH: &str = "/proc/self/pagemap";
 
 /// The bytes of a `PAGEMAP_PATH` entry.
-const PAGEMAP_ENTRY_BYTES: usize = std::mem::size_of::<u64>();
+pub(super) const PAGEMAP_ENTRY_BYTES: usize = std::mem::size_of::<u64>();
 
 /// A `PAGEMAP_PATH` entry's bits (Documentation/admin-guide/mm/pagemap.rst): the page is
 /// resident, swapped out, or a file page (or shared anonymous).
-const PAGEMAP_PRESENT: u64 = 1 << 63;
+pub(super) const PAGEMAP_PRESENT: u64 = 1 << 63;
 const PAGEMAP_SWAPPED: u64 = 1 << 62;
 const PAGEMAP_FILE: u64 = 1 << 61;
 

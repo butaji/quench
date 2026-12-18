@@ -2,9 +2,13 @@
 //! list survives a walk, so an unloaded library cannot leave a stale range.
 //! Only the two private syscall actions run under the loader lock.
 
+mod demand_text;
 mod relro;
+mod rodata_split;
 mod touched;
 
+pub use demand_text::{arm_at_entry_compiled, exempt_text_tail, try_demand_unprotect};
+pub use rodata_split::split_cold_rodata;
 pub use touched::map_touched_pages_only;
 
 /// Whether the process has an open registration descriptor.
@@ -84,10 +88,66 @@ fn discard(start: usize, end: usize) {
     }
 }
 
+fn discard_range(start: usize, end: usize, executable: bool) {
+    if executable {
+        demand_text::discard_and_rearm_text(start, end);
+    } else {
+        discard(start, end);
+    }
+}
+
+pub(super) fn main_load_segment(
+    page: usize,
+    flag_mask: u32,
+    flag_val: u32,
+    round_end_up: bool,
+) -> Option<(usize, usize)> {
+    struct Query {
+        page: usize,
+        flag_mask: u32,
+        flag_val: u32,
+        round_end_up: bool,
+        found: Option<(usize, usize)>,
+    }
+    unsafe extern "C" fn visit(
+        info: *mut libc::dl_phdr_info,
+        _size: libc::size_t,
+        data: *mut libc::c_void,
+    ) -> libc::c_int {
+        // SAFETY: `dl_iterate_phdr` supplies valid headers for this synchronous walk.
+        let (info, q) = unsafe { (&*info, &mut *data.cast::<Query>()) };
+        let is_main = !info.dlpi_name.is_null() && unsafe { *info.dlpi_name } == 0;
+        if !is_main || info.dlpi_phdr.is_null() {
+            return 0;
+        }
+        let headers = unsafe { std::slice::from_raw_parts(info.dlpi_phdr, info.dlpi_phnum.into()) };
+        q.found = headers
+            .iter()
+            .find(|h| h.p_type == libc::PT_LOAD && h.p_flags & q.flag_mask == q.flag_val)
+            .map(|h| {
+                let raw_start = info.dlpi_addr as usize + h.p_vaddr as usize;
+                let raw_end = raw_start + h.p_memsz as usize;
+                let start = raw_start & !(q.page - 1);
+                let end = if q.round_end_up { raw_end.next_multiple_of(q.page) } else { raw_end & !(q.page - 1) };
+                (start, end)
+            });
+        1
+    }
+    let mut query = Query { page, flag_mask, flag_val, round_end_up, found: None };
+    // SAFETY: `query` lives for this synchronous call.
+    unsafe {
+        libc::dl_iterate_phdr(Some(visit), (&raw mut query).cast());
+    }
+    query.found
+}
+
 trait Action {
     const REGISTER: bool;
     type Scope: Mappings;
     fn apply(&self, start: usize, end: usize, page: usize);
+    fn apply_segment(&self, start: usize, end: usize, page: usize, _executable: bool) {
+        self.apply(start, end, page);
+    }
     fn constants(&self, _image: Image, _header: &libc::Elf64_Phdr, _base: usize, _page: usize) {}
 }
 
@@ -139,7 +199,7 @@ impl Action for CompilerImage {
 
     fn apply(&self, start: usize, end: usize, page: usize) {
         if let Some((first, limit)) = self.text_pages(start, end, page) {
-            discard(first, limit);
+            demand_text::discard_and_rearm_text(first, limit);
         }
     }
 
@@ -164,7 +224,7 @@ impl Action for ReleaseAfter {
             start
         };
         if first < end {
-            discard(first, end);
+            demand_text::discard_and_rearm_text(first, end);
         }
     }
 
@@ -224,6 +284,13 @@ impl<L: Mappings> Action for Release<L> {
             discard(first, end);
         }
     }
+
+    fn apply_segment(&self, start: usize, end: usize, page: usize, executable: bool) {
+        let first = self.first_page(start, end, page);
+        if first < end {
+            discard_range(first, end, executable);
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -263,17 +330,18 @@ unsafe extern "C" fn visit<A: Action>(
     let mut table = None;
     for header in headers {
         if let Some((start, end)) = state.range(info.dlpi_addr as usize, image, header) {
+            let executable = header.p_flags & libc::PF_X != 0;
             // Finish reading the table before dropping its own mapping.
             if (start..end).contains(&(headers.as_ptr() as usize)) {
-                table = Some((start, end));
+                table = Some((start, end, executable));
             } else {
-                state.action.apply(start, end, state.page);
+                state.action.apply_segment(start, end, state.page, executable);
             }
         }
         state.action.constants(image, header, info.dlpi_addr as usize, state.page);
     }
-    if let Some((start, end)) = table {
-        state.action.apply(start, end, state.page);
+    if let Some((start, end, executable)) = table {
+        state.action.apply_segment(start, end, state.page, executable);
     }
     0
 }

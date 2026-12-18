@@ -161,7 +161,11 @@ const INIT_PREFIX: &str =
     "SECTIONS { .init : { KEEP(*(.init)) } .fini : { KEEP(*(.fini)) } } INSERT BEFORE .text;\n";
 
 const HEADER: &str = "OVERWRITE_SECTIONS {
-.text : { *(.text .text.*) }
+.quench.demand_pf : { KEEP(*(.text.quench_demand_pf)) *libc.a:libc_sigaction.o(.text .text.*) }
+";
+
+const TEXT_TAIL: &str = "*(EXCLUDE_FILE(*libc.a:*) .text .text.*) }
+.quench.libc_cold ALIGN(4096) : { __quench_libc_cold_start = .; *libc.a:*(.text .text.*) __quench_libc_cold_end = .; }
 .plt : { *(.plt) }
 ";
 
@@ -261,22 +265,28 @@ fn early_inline<'a>(region: Region, early: &'a EarlySelectors, anchor: EarlyAnch
     }
 }
 
-fn init_script(early_rodata: &str, anchor: EarlyAnchor) -> (bool, String, String) {
-    if early_rodata.is_empty() || anchor == EarlyAnchor::Inline {
-        return (false, String::new(), String::from(HEADER));
+fn init_script(early: &EarlySelectors, anchor: EarlyAnchor) -> (bool, String, String) {
+    let mut overwrite = String::from(HEADER);
+    overwrite.push_str(".text : { ");
+    if !early.text.is_empty() {
+        writeln!(overwrite, "{}", early.text).unwrap();
+    }
+    overwrite.push_str(TEXT_TAIL);
+    if early.rodata.is_empty() || anchor == EarlyAnchor::Inline {
+        return (false, String::new(), overwrite);
     }
     let mut out = String::new();
     match anchor {
         EarlyAnchor::ExceptTable => {
-            writeln!(out, "SECTIONS {{ .quench.early : {{ {early_rodata} }} }} INSERT BEFORE .gcc_except_table;").unwrap();
+            writeln!(out, "SECTIONS {{ .quench.early : {{ {} }} }} INSERT BEFORE .gcc_except_table;", early.rodata).unwrap();
             out.push_str("SECTIONS {\n");
         }
         EarlyAnchor::RelaDyn => {
-            writeln!(out, "SECTIONS {{\n.quench.early : {{ {early_rodata} }}").unwrap();
+            writeln!(out, "SECTIONS {{\n.quench.early : {{ {} }}", early.rodata).unwrap();
         }
         EarlyAnchor::Inline => {}
     }
-    (true, out, String::from(HEADER))
+    (true, out, overwrite)
 }
 
 fn finish_script(anchor: EarlyAnchor, separate: bool, out: String, overwrite: String) -> String {
@@ -300,7 +310,7 @@ fn script(
     anchor: EarlyAnchor,
 ) -> String {
     let (ranked, totals) = (ranked_indices(inputs, ranks, unique), clause_bytes(inputs, unique));
-    let (separate, mut out, mut overwrite) = init_script(&early.rodata, anchor);
+    let (separate, mut out, mut overwrite) = init_script(early, anchor);
     for region in Region::ALL {
         let (small, large) = partition_region(inputs, &ranked, &totals, region);
         let (small_prefix, small_tail) = bucket_small_split(inputs, ranks, &small, bounds, region);
