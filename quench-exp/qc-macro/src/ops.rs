@@ -3,7 +3,10 @@
 //! direct Rust calls (a self call in tail position as a jump), primitives as direct calls into the
 //! core, and every other call through the program's closure dispatch or the VM.
 
+use std::collections::HashMap;
+
 use crate::block::{Atom, Ref};
+use crate::defop::native::{Inline, Out};
 use crate::emit::{Emit, R, fn_name};
 use crate::op::NAMES;
 use crate::tokens::{T, block, call, ident, rt, t, tried, value};
@@ -22,18 +25,14 @@ const BINARY: &[(&str, &str)] = &[
     ("<<", "Shl"),
     (">>", "Shr"),
 ];
-const UNARY_ARITH: &[(&str, &str)] = &[("-", "Unm"), ("~", "BNot")];
-/// Comparisons: the runtime test and whether it reads its operands swapped.
-const COMPARE: &[(&str, &str, bool)] = &[("<", "lt", false), ("<=", "le", false), (">", "lt", true), (">=", "le", true), ("=", "eq", false)];
+const UNARY: &[(&str, &str)] = &[("-", "Unm"), ("~", "BNot"), ("not", "Not"), ("len", "Len")];
+/// Comparisons: the jump op deciding them and whether it reads its operands swapped.
+const COMPARE: &[(&str, &str, bool)] = &[("<", "Jlt", false), ("<=", "Jle", false), (">", "Jlt", true), (">=", "Jle", true), ("=", "Jeq", false)];
 /// The primitive whose op-name argument is resolved to its opcode at compile time.
 const EMIT: &str = "emit";
 
 fn lookup<'a>(table: &[(&'a str, &'a str)], s: &str) -> Option<&'a str> {
     table.iter().find(|(n, _)| *n == s).map(|&(_, v)| v)
-}
-
-fn arith(op: &str, a: T, b: T) -> T {
-    tried(rt("arith", [t().path(&["Arith", op]), a, b]))
 }
 
 /// `&[items...]`.
@@ -59,45 +58,42 @@ impl<'f> Emit<'f> {
     }
 
     /// A constant field key and a fresh inline-cache site for its access.
-    fn field(&mut self, key: &[u8]) -> (T, T) {
+    pub fn field(&mut self, key: &[u8]) -> (T, T) {
         let site = call(&["rt", "site"], [t().id("k").p(".").id("sites"), t().usize(self.sites)]);
         self.sites += 1;
         (self.string(key), site)
     }
 
-    /// `(get o "key")` or `(put! o "key" v)`: a field access with an inline-cache site.
-    fn field_access(&mut self, h: &str, args: &[Ref]) -> R<Option<T>> {
-        let (o, k, v) = match (h, args) {
-            ("get", &[o, k]) => (o, k, None),
-            ("put!", &[o, k, v]) => (o, k, Some(v)),
-            _ => return Ok(None),
-        };
-        let Some(key) = self.string_literal(k) else { return Ok(None) };
-        let (key, site) = self.field(key);
-        Ok(Some(match v {
-            None => self.with_operands(&[o], |n| tried(rt("get_field", [n[0].clone(), key, site])))?,
-            Some(v) => self.with_operands(&[o, v], |n| block(tried(rt("put_field", [n[0].clone(), key, n[1].clone(), site])).p(";"), value("NIL")))?,
-        }))
+    /// Op `op`'s Block inline (`defop::native`), its operand fields bound to `fields`.
+    pub fn inline(&mut self, op: &str, fields: Vec<(&'static str, T)>) -> R<T> {
+        let env: HashMap<&str, T> = fields.into_iter().collect();
+        let (code, out) = Inline::new(self.ops, op, &env).print()?;
+        Ok(if out == Out::Unit { block(code, value("NIL")) } else { code })
+    }
+
+    /// The operands bound to locals, then op `op`'s Block over them as `fields` (one name each).
+    fn op_over(&mut self, op: &str, operands: &[Ref], fields: &[&'static str], extra: Vec<(&'static str, T)>) -> R<T> {
+        let exprs = operands.iter().map(|&o| self.expr(o, false)).collect::<R<Vec<_>>>()?;
+        let (stmts, names) = self.anf(exprs);
+        let bound = fields.iter().copied().zip(names).chain(extra).collect();
+        Ok(block(stmts, self.inline(op, bound)?))
     }
 
     pub fn operator(&mut self, h: &str, args: &[Ref]) -> R<Option<T>> {
-        if let Some(code) = self.field_access(h, args)? {
-            return Ok(Some(code));
-        }
         let code = match (h, args) {
-            (_, [_]) if lookup(UNARY_ARITH, h).is_some() => {
-                let op = lookup(UNARY_ARITH, h).unwrap_or_default();
-                self.with_operands(args, |n| arith(op, n[0].clone(), n[0].clone()))?
-            }
-            ("not", [_]) => self.with_operands(args, |n| call(&["Value", "bool"], [t().p("!").add(n[0].clone()).p(".").id("truthy").paren(t())]))?,
-            ("len", [_]) => self.with_operands(args, |n| tried(rt("len", n)))?,
-            (_, [_, _]) if lookup(BINARY, h).is_some() => {
-                let op = lookup(BINARY, h).unwrap_or_default();
-                self.with_operands(args, |n| arith(op, n[0].clone(), n[1].clone()))?
-            }
+            (_, [_]) if lookup(UNARY, h).is_some() => self.op_over(lookup(UNARY, h).unwrap_or_default(), args, &["b"], Vec::new())?,
+            (_, [_, _]) if lookup(BINARY, h).is_some() => self.op_over(lookup(BINARY, h).unwrap_or_default(), args, &["b", "c"], Vec::new())?,
             (_, &[l, r]) if COMPARE.iter().any(|c| c.0 == h) => call(&["Value", "bool"], [self.compare(h, l, r)?]),
-            ("get", [_, _]) => self.with_operands(args, |n| tried(rt("get", n)))?,
-            ("put!", [_, _, _]) => self.with_operands(args, |n| block(tried(rt("put", n)).p(";"), value("NIL")))?,
+            ("get", &[o, k]) if self.string_literal(k).is_some() => {
+                let (key, site) = self.field(self.string_literal(k).unwrap_or_default());
+                self.op_over("GetField", &[o], &["b"], vec![("c", key), ("d", site)])?
+            }
+            ("put!", &[o, k, v]) if self.string_literal(k).is_some() => {
+                let (key, site) = self.field(self.string_literal(k).unwrap_or_default());
+                self.op_over("SetField", &[o, v], &["a", "c"], vec![("b", key), ("d", site)])?
+            }
+            ("get", [_, _]) => self.op_over("GetIndex", args, &["b", "c"], Vec::new())?,
+            ("put!", [_, _, _]) => self.op_over("SetIndex", args, &["a", "b", "c"], Vec::new())?,
             ("..", [_, _, ..]) => self.with_operands(args, |n| tried(rt("concat", [slice(n)])))?,
             ("table", []) => rt("table", []),
             ("list", _) => self.with_operands(args, |n| rt("list", [slice(n)]))?,
@@ -106,12 +102,11 @@ impl<'f> Emit<'f> {
         Ok(Some(code))
     }
 
+    /// `l op r` as a Rust `bool`: the jump op's Block, its condition the value.
     fn compare(&mut self, h: &str, l: Ref, r: Ref) -> R<T> {
-        let &(_, test, swap) = COMPARE.iter().find(|c| c.0 == h).ok_or("qc native: not a comparison")?;
-        self.with_operands(&[l, r], |n| {
-            let (a, b) = if swap { (n[1].clone(), n[0].clone()) } else { (n[0].clone(), n[1].clone()) };
-            tried(rt(test, [a, b]))
-        })
+        let &(_, op, swap) = COMPARE.iter().find(|c| c.0 == h).ok_or("qc native: not a comparison")?;
+        let fields: &[&str] = if swap { &["b", "a"] } else { &["a", "b"] };
+        self.op_over(op, &[l, r], fields, Vec::new())
     }
 
     /// `e` as a Rust boolean: comparisons and `not`/`and`/`or` directly, anything else by truthiness.
@@ -199,12 +194,19 @@ impl<'f> Emit<'f> {
     /// `(send obj "name" args...)`: `obj.name(obj, args...)`.
     pub fn send(&mut self, obj: Ref, name: Ref, args: &[Ref], all: bool) -> R<T> {
         let o = self.expr(obj, false)?;
-        let key = match self.string_literal(name) {
-            Some(s) => self.string(s),
-            None => self.expr(name, false)?,
+        let (s1, n1) = self.anf(vec![o]);
+        // The method lookup: `SelfOp`'s, the cached field read of a constant name.
+        let method = match self.string_literal(name) {
+            Some(s) => {
+                let (key, site) = self.field(s);
+                self.inline("GetField", vec![("b", n1[0].clone()), ("c", key), ("d", site)])?
+            }
+            None => {
+                let k = self.expr(name, false)?;
+                let (sk, nk) = self.anf(vec![k]);
+                block(sk, self.inline("GetIndex", vec![("b", n1[0].clone()), ("c", nk[0].clone())])?)
+            }
         };
-        let (s1, n1) = self.anf(vec![o, key]);
-        let method = tried(rt("get", [n1[0].clone(), n1[1].clone()]));
         let mut exprs = vec![method, n1[0].clone()];
         for &a in args {
             exprs.push(self.expr(a, false)?);

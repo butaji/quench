@@ -33,6 +33,8 @@ impl<'f> Emit<'f> {
     pub fn values_form(&mut self, h: &str, args: &'f [Ref], tail: bool, all: bool) -> R<Option<T>> {
         Ok(Some(match (h, args) {
             ("...", []) => self.varargs(all)?,
+            ("nargs", []) => self.vararg_view(None)?,
+            ("get-va", &[i]) => self.vararg_view(Some(i))?,
             ("return", _) => self.return_(args)?,
             ("return*", _) => self.return_star(args)?,
             ("call*", &[head, ref rest @ ..]) => self.call_star(head, rest, all)?,
@@ -51,6 +53,18 @@ impl<'f> Emit<'f> {
             true => call(&["rt", "set"], [res(), ident("va")]),
             false => call(&["rt", "arg"], [ident("va"), t().usize(0)]),
         })
+    }
+
+    /// `(nargs)`, the count of the varargs, or `(get-va i)`, vararg `i` (0-based, nil past the
+    /// end): read in place, allocation-free. Native code only.
+    fn vararg_view(&mut self, i: Option<Ref>) -> R<T> {
+        if !self.cur().vararg {
+            return Err("qc native: (nargs) and (get-va i) need a vararg function".into());
+        }
+        let Some(i) = i else { return Ok(call(&["Value", "int"], [ident("va").p(".").id("len").paren(t()).id("as").id("i64")])) };
+        let e = self.expr(i, false)?;
+        let (stmts, n) = self.anf(vec![e]);
+        Ok(block(stmts, call(&["rt", "arg"], [ident("va"), n[0].clone().p(".").id("as_int").paren(t()).id("as").id("usize")])))
     }
 
     /// The operands: all but the last for one value each, the last for all its values.
@@ -147,7 +161,7 @@ impl<'f> Emit<'f> {
             let name = self.sym(name)?;
             stmts = stmts.add(match self.lookup(name)? {
                 Some((b, _)) => self.write(b, item(&xs, i))?,
-                None => self.store_global(name, item(&xs, i)),
+                None => self.store_global(name, item(&xs, i))?,
             });
         }
         Ok(block(stmts, value("NIL")))
