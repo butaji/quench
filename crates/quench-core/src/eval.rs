@@ -56,7 +56,7 @@ pub fn eval(m: &mut Machine, expr: T) -> Result<T, Fault> {
     loop {
         if m.store.collect_due() {
             let roots = gc_roots(m, &control, &stack);
-            m.store.collect(&roots);
+            m.store.collect(&roots, &mut m.heap, &mut m.cells);
         }
         control = match control {
             Control::Eval(e, env) => eval_step(m, &mut stack, e, env)?,

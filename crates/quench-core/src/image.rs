@@ -184,12 +184,14 @@ pub fn load(path: &Path, digest: u64) -> Option<Machine> {
     for t in image.rules {
         rules.add(Rule::parse(&store, t).ok()?);
     }
+    let cells = crate::term::CellLiveness::pinned(image.heap.len());
     Some(Machine {
         input: None,
         store,
         facts: image.facts,
         rules,
         heap: image.heap,
+        cells,
         globals: image.globals,
         emitted: image.emitted,
         out: Vec::new(),

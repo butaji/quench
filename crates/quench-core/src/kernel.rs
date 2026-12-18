@@ -93,6 +93,8 @@ pub struct Machine {
     /// Allocated cells: an address is an index; a cell holds words (terms here, words in the
     /// residual: representation is a fact of the residual, decision 6).
     pub heap: Vec<Vec<T>>,
+    /// Which cells of `heap` are allocated, and the free slots (`term::CellLiveness`).
+    pub cells: crate::term::CellLiveness,
     pub globals: rustc_hash::FxHashMap<Sym, T>,
     /// The run's input: a list of byte strings the host gives the program. Set per run (never
     /// stored in an image), read by the `run-input` row.
@@ -221,9 +223,6 @@ pub enum SymSlot {
 impl Machine {
     /// Every term the machine keeps outside the store (see `eval::gc_roots`).
     pub fn roots(&self, out: &mut Vec<T>) {
-        for cell in &self.heap {
-            out.extend_from_slice(cell);
-        }
         out.extend(self.globals.values().copied());
         for &(printer, term) in &self.emitted {
             out.extend([printer, term]);

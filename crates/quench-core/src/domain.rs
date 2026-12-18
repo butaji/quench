@@ -196,8 +196,8 @@ impl Domain for Machine {
 
     fn cell_new(&mut self, n: usize) -> T {
         let nil = self.store.nil;
-        self.heap.push(vec![nil; n]);
-        self.store.int((self.heap.len() - 1) as i64)
+        let addr = self.cells.alloc(&mut self.store, &mut self.heap, vec![nil; n]);
+        self.store.int(addr as i64)
     }
 
     fn cell_addr(&self, v: T) -> Option<usize> {
