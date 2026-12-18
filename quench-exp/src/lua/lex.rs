@@ -15,6 +15,8 @@ pub enum Tok {
     DColon, Semi, Colon, Comma, Dot, Concat, Dots,
     /// A byte that starts no Lua token; the parser rejects it as an unexpected symbol.
     Char,
+    /// Where the lexer failed (`Tokens::error`).
+    Error,
 }
 
 /// How a fixed token reads in a message; `None` for the tokens whose text is their source span.
@@ -22,7 +24,7 @@ pub enum Tok {
 pub fn fixed_text(t: Tok) -> Option<&'static str> {
     use Tok::*;
     Some(match t {
-        Eof | Name | Str | Int | Float | Char => return None,
+        Eof | Name | Str | Int | Float | Char | Error => return None,
         And => "and", Break => "break", Do => "do", Else => "else", Elseif => "elseif",
         End => "end", False => "false", For => "for", Function => "function", Goto => "goto",
         If => "if", In => "in", Local => "local", Nil => "nil", Not => "not", Or => "or",
@@ -132,26 +134,14 @@ fn symbol1(c: u8) -> Tok {
     }
 }
 
-/// The scanning position: what a one-token lookahead saves and restores.
-#[derive(Clone, Copy)]
-pub struct Cursor {
-    pos: usize,
-    line: u32,
-    tok: Tok,
-    start: usize,
-    end: usize,
-}
-
 pub struct Lexer<'a> {
     pub src: &'a [u8],
     pub chunk: &'a str,
     pub pos: usize,
     /// The current line: where the current token ends, as Lua's `linenumber`.
     pub line: u32,
-    pub tok: Tok,
-    /// The current token's source span.
+    /// Where the token being scanned starts.
     pub start: usize,
-    pub end: usize,
     pub int: i64,
     pub float: f64,
     /// A string token's decoded bytes.
@@ -160,9 +150,16 @@ pub struct Lexer<'a> {
 
 /// What an error message quotes after "near".
 pub enum Near<'b> {
-    Token,
     Text(&'b [u8]),
     Nothing,
+}
+
+/// `chunk:line: msg near 'what'`, Lua's `luaX_syntaxerror` format.
+pub fn message(chunk: &str, line: u32, msg: &str, near: Near) -> String {
+    match near {
+        Near::Nothing => format!("{chunk}:{line}: {msg}"),
+        Near::Text(t) => format!("{chunk}:{line}: {msg} near '{}'", String::from_utf8_lossy(t)),
+    }
 }
 
 impl<'a> Lexer<'a> {
@@ -172,9 +169,7 @@ impl<'a> Lexer<'a> {
             chunk,
             pos: 0,
             line: 1,
-            tok: Tok::Eof,
             start: 0,
-            end: 0,
             int: 0,
             float: 0.0,
             buf: Vec::new(),
@@ -201,54 +196,8 @@ impl<'a> Lexer<'a> {
         &self.src[from..self.pos]
     }
 
-    pub fn cursor(&self) -> Cursor {
-        Cursor {
-            pos: self.pos,
-            line: self.line,
-            tok: self.tok,
-            start: self.start,
-            end: self.end,
-        }
-    }
-
-    pub fn restore(&mut self, c: Cursor) {
-        (self.pos, self.line, self.tok, self.start, self.end) =
-            (c.pos, c.line, c.tok, c.start, c.end);
-    }
-
-    pub fn span(&self) -> &'a [u8] {
-        &self.src[self.start..self.end]
-    }
-
-    /// `chunk:line: msg near 'what'`, Lua's `luaX_syntaxerror` format.
     pub fn error(&self, msg: &str, near: Near) -> String {
-        let text = match near {
-            Near::Nothing => return format!("{}:{}: {}", self.chunk, self.line, msg),
-            Near::Text(t) => t,
-            Near::Token => match (self.tok, fixed_text(self.tok)) {
-                (Tok::Eof, _) => {
-                    return format!("{}:{}: {} near {}", self.chunk, self.line, msg, EOF_TEXT);
-                }
-                (_, Some(f)) => f.as_bytes(),
-                (Tok::Char, None) if self.span()[0] < b' ' => {
-                    return format!(
-                        "{}:{}: {} near '<\\{}>'",
-                        self.chunk,
-                        self.line,
-                        msg,
-                        self.span()[0]
-                    );
-                }
-                _ => self.span(),
-            },
-        };
-        format!(
-            "{}:{}: {} near '{}'",
-            self.chunk,
-            self.line,
-            msg,
-            String::from_utf8_lossy(text)
-        )
+        message(self.chunk, self.line, msg, near)
     }
 
     /// An error at the token being scanned, quoting its source so far.
@@ -274,14 +223,8 @@ impl<'a> Lexer<'a> {
         self.line += 1;
     }
 
-    pub fn next(&mut self) -> Result<(), String> {
-        let tok = self.scan()?;
-        self.tok = tok;
-        self.end = self.pos;
-        Ok(())
-    }
-
-    fn scan(&mut self) -> Result<Tok, String> {
+    /// Scans the next token: its span is `start..pos`.
+    pub fn scan(&mut self) -> Result<Tok, String> {
         loop {
             self.start = self.pos;
             let Some(&c) = self.src.get(self.pos) else {
