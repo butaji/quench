@@ -5,6 +5,9 @@
 
 use super::*;
 use crate::qc::mix::{call, data, list, shown, text, vm_with_mix};
+use crate::dev::laws::laws;
+
+laws! {
 
 /// The core definitions that reach an edge operation today: this list may only shrink.
 const CORE_EDGES: &str = include_str!("core-edges.txt");
@@ -13,7 +16,6 @@ const QC_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/qc");
 fn axiom_vm() -> Vm {
     let (mut vm, _) = vm_with_mix().unwrap();
     load(&mut vm).unwrap();
-    load_ops(&mut vm).unwrap();
     vm
 }
 
@@ -39,7 +41,7 @@ fn src_guards(vm: &mut Vm, src: &str) -> (i64, i64) {
 }
 
 /// The guard algebra sees what it must: a re-test in a guard's region, a guard of a stable fact.
-#[test]
+#[law]
 fn l7_guards_count_retests() {
     let mut vm = axiom_vm();
     assert_eq!(src_guards(&mut vm, "(if (= (kind x) \"int\") (if (= (kind x) \"int\") 1 2) 3)"), (1, 0));
@@ -50,7 +52,7 @@ fn l7_guards_count_retests() {
 
 /// L7 over mix's residuals (the first projection of qc-interp on its programs, and T8's) and over
 /// every op Block.
-#[test]
+#[law]
 fn l7_check_once_everywhere() {
     let mut vm = axiom_vm();
     let interp = concat!(include_str!("../../../qc/interp-core.qc"), include_str!("../../../qc/qc-interp.qc"));
@@ -111,7 +113,7 @@ fn core_edges(vm: &mut Vm) -> Vec<String> {
 
 /// L8: a core definition reaching an edge operation is new only if it is not in core-edges.txt,
 /// and an entry there that no longer reaches one must be removed (the list only shrinks).
-#[test]
+#[law]
 fn l8_functional_core() {
     let mut vm = axiom_vm();
     let found = core_edges(&mut vm);
@@ -125,4 +127,6 @@ fn l8_functional_core() {
     eprintln!("L8: {} core definitions reach an edge operation", found.len());
     assert!(new.is_empty(), "core definitions newly reaching an edge operation:\n{new:#?}");
     assert!(gone.is_empty(), "no longer reaching an edge operation (remove them, QC_CORE_EDGES_UPDATE=1):\n{gone:#?}");
+}
+
 }

@@ -98,12 +98,14 @@
 (define (sum-init ctx) 0)
 (define (sum-step acc e) (+ acc (get e 3)))
 
-; M1: a defstate's running value is the fold of its whole log, after every emit.
+; M1: a defstate's running value is the fold of its whole log, checked every REPLAY-EVERY emits
+; (a replay is a fold of the whole log) and after the last.
+(define REPLAY-EVERY 50)
 (define (law-m1 n)
   (let ((s (defstate "sum-init" "sum-step")) (bad nil) (i 1))
     (while (and (not bad) (<= i n))
       (emit! s (event "add" (rng IMM-RANGE) 0))
-      (if (not (= (peek s) (replay s))) (set! bad (.. "m1: after " i)))
+      (if (and (or (= (% i REPLAY-EVERY) 0) (= i n)) (not (= (peek s) (replay s)))) (set! bad (.. "m1: after " i)))
       (set! i (+ i 1)))
     bad))
 

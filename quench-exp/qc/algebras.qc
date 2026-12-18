@@ -41,9 +41,12 @@
 
 ; ---- COST ----
 
-; A leaf's cost: its prim's and its nested prims'.
+; A leaf's cost: its prim's and its nested prims' (only prims cost: a view's other leaves, a
+; defblock's name, are free). A ctx may name prims whose cost is counted
+; elsewhere ("free": an op's ends, paid once as its dispatch).
 (define (cost-prim leaf ctx)
-  (let ((c (get PRIM-COST (get leaf 2))) (i 3))
+  (let ((c (if (or (not (= (get leaf 1) "prim")) (and ctx (get (get ctx "free") (get leaf 2)))) 0 (get PRIM-COST (get leaf 2))))
+        (i 3))
     (while (<= i (len leaf))
       (if (nested-prim? (get leaf i)) (set! c (+ c (cost-prim (get leaf i) ctx))))
       (set! i (+ i 1)))

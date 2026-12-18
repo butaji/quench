@@ -2,10 +2,14 @@
 //! the hylomorphism's fusion, and fold specialized by mix.
 
 use super::*;
+use crate::vm::ops::PRIMS;
 use crate::qc::mix::{call, shown, vm_with_mix};
+use crate::dev::laws::laws;
+
+laws! {
 
 const GEN: &str = include_str!("gen.qc");
-const LAWS: &str = include_str!("laws.qc");
+const LAW_SRC: &str = include_str!("laws.qc");
 /// Cases per law, and the seed that names them.
 const CASES: i64 = 2000;
 const SEED: i64 = 20_261_218;
@@ -14,7 +18,7 @@ fn law_vm() -> (Vm, Value) {
     let (mut vm, qc) = vm_with_mix().unwrap();
     load(&mut vm).unwrap();
     load_source(&mut vm, GEN, "gen").unwrap();
-    load_source(&mut vm, LAWS, "laws").unwrap();
+    load_source(&mut vm, LAW_SRC, "laws").unwrap();
     call(&mut vm, "rng-seed!", &[Value::int(SEED)]).unwrap();
     (vm, qc)
 }
@@ -29,28 +33,28 @@ fn law(vm: &mut Vm, name: &str) -> Value {
     call(vm, name, &[Value::int(CASES)]).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
-#[test]
+#[law]
 fn l1_cost_is_a_monoid_homomorphism() {
     let (mut vm, _) = law_vm();
     let r = law(&mut vm, "law-l1");
     assert!(r.is_nil(), "{}", shown(&mut vm, r));
 }
 
-#[test]
+#[law]
 fn l2_the_printer_is_a_functor() {
     let (mut vm, _) = law_vm();
     let r = law(&mut vm, "law-l2");
     assert!(r.is_nil(), "{}", shown(&mut vm, r));
 }
 
-#[test]
+#[law]
 fn l3_facts_are_sound() {
     let (mut vm, _) = law_vm();
     let r = law(&mut vm, "law-l3");
     assert!(r.is_nil(), "{}", shown(&mut vm, r));
 }
 
-#[test]
+#[law]
 fn l4_facts_only_move_down() {
     let (mut vm, _) = law_vm();
     let r = law(&mut vm, "law-l4");
@@ -58,7 +62,7 @@ fn l4_facts_only_move_down() {
 }
 
 /// L5, Jones optimality, is `mix::tests::first_projection_of_qc_interp_is_the_program` (T1).
-#[test]
+#[law]
 fn l6_disjoint_blocks_commute() {
     let (mut vm, _) = law_vm();
     let r = law(&mut vm, "law-l6");
@@ -69,7 +73,7 @@ fn l6_disjoint_blocks_commute() {
 
 /// The hylomorphism folds the Block its coalgebra describes without building it: no table is
 /// allocated, where cata after ana builds every node.
-#[test]
+#[law]
 fn hylo_builds_no_intermediate_block() {
     let (mut vm, _) = law_vm();
     let fused = vm.get_global("hylo");
@@ -84,7 +88,7 @@ fn hylo_builds_no_intermediate_block() {
     assert_eq!(eval(&mut vm, "(sexp (ana FIB 2))"), "(seq (prim move (r 1) (i 1)) (prim move (r 1) (i 0)))");
 }
 
-#[test]
+#[law]
 fn cost_reads_the_vm_prim_table() {
     let (mut vm, _) = law_vm();
     let cost = |name: &str| PRIMS.iter().find(|p| p.0 == name).unwrap().1;
@@ -94,10 +98,10 @@ fn cost_reads_the_vm_prim_table() {
 /// P1 on the fold: mix specializes fold to a static algebra, the Block dynamic. The Trick on
 /// the constructor names makes each algebra operation a direct call, so the residual is the
 /// traversal for that domain with no algebra lookup left, and it computes what fold does.
-#[test]
+#[law]
 fn fold_specializes_to_its_algebra() {
     let (mut vm, qc) = law_vm();
-    let src = [FOLD, ALGEBRAS].concat();
+    let src: String = std::iter::once(FOLD).chain(ALGEBRAS).map(|p| source(p).unwrap()).collect();
     let prog = crate::qc::mix::data(&mut vm, &src).unwrap();
     for (alg, ops) in [("COST", ["cost-prim", "cost-add"]), ("PP", ["pp-leaf", "pp-cat"]), ("FOOTPRINT", ["fp-leaf", "fp-union"])] {
         let entry = vm.string(b"cata");
@@ -127,10 +131,9 @@ fn fold_specializes_to_its_algebra() {
 
 /// The op Blocks of qc/ops/*.qc folded: every op has a fast-path cost, built from its prims', and
 /// the build-time budget rejects a Block over it.
-#[test]
+#[law]
 fn cost_of_every_op() {
     let (mut vm, _) = law_vm();
-    load_ops(&mut vm).unwrap();
     let cost = |name: &str| PRIMS.iter().find(|p| p.0 == name).unwrap().1;
     let names = vm.get_global("OP-NAMES");
     let mut table = Vec::new();
@@ -141,11 +144,32 @@ fn cost_of_every_op() {
         table.push(format!("{name}={c}"));
     }
     eprintln!("op costs: {}", table.join(" "));
+
     assert!(table.len() > 60, "{} ops", table.len());
-    assert_eq!(eval(&mut vm, "(cost-of \"AddI\")"), cost("arith").to_string());
+    assert_eq!(eval(&mut vm, "(cost-of \"AddI\")"), (cost("arith") + cost("goto")).to_string());
     assert_eq!(eval(&mut vm, "(cost-of \"Jmp\")"), cost("goto").to_string());
     let jeq = cost("eq") + cost("goto") + cost("pick") + cost("differs");
     assert_eq!(eval(&mut vm, "(cost-of \"Jeq\")"), jeq.to_string());
     assert_eq!(eval(&mut vm, "(sexp (budget 20 (get OP-BLOCKS \"AddI\")))"), eval(&mut vm, "(sexp (get OP-BLOCKS \"AddI\"))"));
     assert!(load_source(&mut vm, "(budget 5 (get OP-BLOCKS \"AddI\"))", "over").unwrap_err().contains("budget"));
+}
+
+/// The builder's entry: the cost of any Block and of every op as Rust calls, well under the
+/// feedback loop's 100 ms, and the prims and defblocks a Block's results depend on.
+#[law]
+fn the_builder_queries_are_fast() {
+    let t = std::time::Instant::now();
+    let mut a = Algebras::load().unwrap();
+    let loaded = t.elapsed();
+    let (costs, took) = a.op_costs().unwrap();
+    eprintln!("algebras loaded in {loaded:?}; {} op costs in {took:?}", costs.len());
+    assert!(took < std::time::Duration::from_millis(100), "{took:?}");
+    let jeq = crate::qc::reader::read_all(b"(seq (or (prim eq (t 0) (r a) (r b)) (prim raw-eq (t 0) (r a) (r b))) (call branch (t 0)))").unwrap();
+    let t = std::time::Instant::now();
+    let c = a.block_cost(&jeq[0]).unwrap();
+    eprintln!("one Block's cost in {:?}", t.elapsed());
+    assert_eq!(c, a.op_cost("JeqK").unwrap(), "its one goto is the op's dispatch");
+    assert_eq!(a.block_deps(&jeq[0]).unwrap(), ["branch", "differs", "eq", "goto", "pick", "raw-eq"]);
+}
+
 }

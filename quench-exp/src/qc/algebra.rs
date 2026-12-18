@@ -1,65 +1,115 @@
 //! The category-theory foundations of QuenchCode's Blocks (qc/fold.qc): one recursion scheme
 //! (`hylo`, with `fold` and `unfold` its two halves) and the domains it folds into, each an
-//! algebra given as data (qc/algebras.qc). The VM contributes the Prim costs the cost algebra
-//! sums (`PRIM-COST`, from `vm::ops::PRIMS`, printed from qc/ops/prims.qc), so the static model has one home.
+//! algebra given as data (qc/algebras.qc), read from disk with the op Blocks and the prims' costs
+//! (qc/ops/*.qc, the static model's one home) so an edit needs no rebuild.
 
-use crate::qc::mix::load_source;
+use std::time::Instant;
+
+use crate::dev::session::root;
+use crate::qc::mix::{call, data, load_source};
+use crate::qc::vm_heap::source_data;
+use crate::qc::{mixrt, primitives};
+use crate::tree::Tree;
 use crate::value::Value;
 use crate::vm::Vm;
-use crate::vm::ops::PRIMS;
 
-/// The recursion scheme (also part of mix's specializer, `mix::MIX`, so `vm_with_mix` loads it).
-pub const FOLD: &str = include_str!("../../qc/fold.qc");
-/// The algebras of cell-level Blocks, and the op Blocks of qc/ops/*.qc as their coalgebra.
-pub const ALGEBRAS: &str = concat!(
-    include_str!("../../qc/algebras.qc"),
-    include_str!("../../qc/ops-view.qc"),
-    include_str!("../../qc/src-view.qc")
-);
+/// The recursion scheme (also part of mix's specializer, `mix::MIX`, which compiles it in).
+pub const FOLD: &str = "qc/fold.qc";
+/// The algebras, the op Blocks' coalgebra (and cost-of, budget) and the source's (L7, L8).
+pub const ALGEBRAS: [&str; 3] = ["qc/algebras.qc", "qc/ops-view.qc", "qc/src-view.qc"];
 /// state = memo { f(events) }: inputs, memos and defstate over the VM's dependency registry.
-pub const STATE: &str = include_str!("../../qc/state.qc");
+pub const STATE: &str = "qc/state.qc";
 /// The budgets of the cost model and its backpressure (`defbudget` rows).
-pub const BUDGETS: &str = include_str!("../../qc/budgets.qc");
-/// Where the op Blocks are defined (the `qc_ops!` of vm/ops.rs reads them at build time).
-pub const OPS_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/qc/ops");
+pub const BUDGETS: &str = "qc/budgets.qc";
+/// Where the op Blocks are defined (the `qc_ops!` of vm/ops.rs prints the handlers from them).
+pub const OPS_DIR: &str = "qc/ops";
 
-/// `PRIM-COST`: each Prim's name to its fast-path cost in Ir.
-pub fn register(vm: &mut Vm) {
-    let t = vm.table();
-    for &(name, cost) in PRIMS {
-        let k = vm.string(name.as_bytes());
-        vm.set(t, k, Value::int(i64::from(cost))).expect("a string key");
-    }
-    vm.set_global("PRIM-COST", t);
+/// A QuenchCode source of the crate as it is on disk now: an edit needs no rebuild.
+pub fn source(path: &str) -> Result<String, String> {
+    std::fs::read_to_string(root().join(path)).map_err(|e| format!("{path}: {e}"))
 }
 
-/// Registers `PRIM-COST` and loads the algebras into a VM with mix (`mix::vm_with_mix`).
+/// Loads the algebras, the budgets and the op Blocks (with the prims' kinds and costs) into a VM
+/// that has the scheme (mix's, or `FOLD`).
 pub fn load(vm: &mut Vm) -> Result<(), String> {
-    register(vm);
-    load_source(vm, ALGEBRAS, "algebras").map(drop)
+    ALGEBRAS.iter().try_for_each(|p| load_source(vm, &source(p)?, p).map(drop))?;
+    load_defs(vm, BUDGETS)?;
+    load_ops(vm)
 }
 
-/// Loads the budgets table (`BUDGETS`, `budget-limit`).
-pub fn load_budgets(vm: &mut Vm) -> Result<(), String> {
-    let forms = crate::qc::mix::data(vm, BUDGETS)?;
-    crate::qc::mix::call(vm, "load-ops!", &[forms]).map(drop)
+/// Loads `defop`/`defblock`/`defprim`/`defbudget` forms (`load-ops!`) from one file.
+fn load_defs(vm: &mut Vm, path: &str) -> Result<(), String> {
+    let forms = data(vm, &source(path)?)?;
+    call(vm, "load-ops!", &[forms]).map(drop)
 }
 
-/// Loads every op Block of `OPS_DIR` (`load-ops!`), so `cost-of` and the other queries read them.
-pub fn load_ops(vm: &mut Vm) -> Result<(), String> {
-    let mut files: Vec<_> = std::fs::read_dir(OPS_DIR).map_err(|e| e.to_string())?.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+/// Loads every op Block of `OPS_DIR`, so `cost-of` and the other queries read them.
+fn load_ops(vm: &mut Vm) -> Result<(), String> {
+    let mut files: Vec<String> = std::fs::read_dir(root().join(OPS_DIR))
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| Some(format!("{OPS_DIR}/{}", e.ok()?.file_name().to_str()?)))
+        .filter(|f| f.ends_with(".qc"))
+        .collect();
     files.sort();
-    for f in files {
-        let src = std::fs::read_to_string(&f).map_err(|e| e.to_string())?;
-        let forms = crate::qc::mix::data(vm, &src)?;
-        crate::qc::mix::call(vm, "load-ops!", &[forms])?;
-    }
-    Ok(())
+    files.iter().try_for_each(|f| load_defs(vm, f))
 }
 
-#[cfg(test)]
-mod tests;
-#[cfg(test)]
-mod state_tests;
-#[cfg(test)]
-mod axiom_tests;
+/// The algebras for a builder, as Rust calls: a VM with the compiler primitives, the scheme, the
+/// algebras, the budgets and the op Blocks, all read from disk.
+pub struct Algebras {
+    pub vm: Vm,
+}
+
+impl Algebras {
+    pub fn load() -> Result<Algebras, String> {
+        let mut vm = Vm::new();
+        primitives::register(&mut vm);
+        mixrt::register(&mut vm);
+        load_source(&mut vm, &source(FOLD)?, FOLD)?;
+        load(&mut vm)?;
+        Ok(Algebras { vm })
+    }
+
+    /// `(f args...)` of the loaded program, its value as an integer.
+    fn int(&mut self, f: &str, args: &[Value]) -> Result<i64, String> {
+        let r = call(&mut self.vm, f, args)?;
+        if r.is_int() { Ok(r.as_int()) } else { Err(format!("{f}: {}", crate::qc::mix::shown(&mut self.vm, r))) }
+    }
+
+    /// Op `name`'s fast-path cost in Ir (its dispatch and its Block's, `cost-of`).
+    pub fn op_cost(&mut self, name: &str) -> Result<u32, String> {
+        let n = self.vm.string(name.as_bytes());
+        self.int("cost-of", &[n]).map(|c| c as u32)
+    }
+
+    /// The fast-path cost of a cell-level Block (source form, as qc/ops/*.qc writes it).
+    pub fn block_cost(&mut self, block: &Tree) -> Result<u32, String> {
+        let b = self.vm.from_tree(&source_data(block));
+        self.int("block-cost", &[b]).map(|c| c as u32)
+    }
+
+    /// What a Block's algebras read beyond the Block itself: the prims it applies and the
+    /// defblocks it calls, transitively (its cache key's inputs, with the algebra sources).
+    pub fn block_deps(&mut self, block: &Tree) -> Result<Vec<String>, String> {
+        let b = self.vm.from_tree(&source_data(block));
+        let r = call(&mut self.vm, "block-deps", &[b])?;
+        Ok(self.vm.items(r).into_iter().map(|v| crate::qc::mix::shown(&mut self.vm, v)).collect())
+    }
+
+    /// Every op with its cost, and the time it took.
+    pub fn op_costs(&mut self) -> Result<(Vec<(String, u32)>, std::time::Duration), String> {
+        let t = Instant::now();
+        let names = self.vm.get_global("OP-NAMES");
+        let mut out = Vec::new();
+        for n in self.vm.items(names) {
+            let name = crate::qc::mix::shown(&mut self.vm, n);
+            let c = self.op_cost(&name)?;
+            out.push((name, c));
+        }
+        Ok((out, t.elapsed()))
+    }
+}
+
+pub mod axiom_tests;
+pub mod state_tests;
+pub mod tests;

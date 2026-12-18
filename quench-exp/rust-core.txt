@@ -67,6 +67,10 @@ src/num/spec.rs cannot 213 the VM core: values, heap, handlers and numerics ever
 src/num/tests.rs cannot 251 the cargo test harness (the laws themselves are QuenchCode/Lua programs)
 src/op.rs cannot 240 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
 src/proto.rs cannot 85 the VM core: values, heap, handlers and numerics every QuenchCode program runs on
+src/qc/algebra.rs cannot 115 the host boundary reading the algebra QuenchCode sources from disk and exposing their queries to qx
+src/qc/algebra/axiom_tests.rs cannot 132 the cargo test harness (the laws themselves are QuenchCode/Lua programs)
+src/qc/algebra/state_tests.rs cannot 81 the cargo test harness (the laws themselves are QuenchCode/Lua programs)
+src/qc/algebra/tests.rs cannot 175 the cargo test harness (the laws themselves are QuenchCode/Lua programs)
 src/qc/boot.rs glue 36 Rust driver of mix/qc.qc and the proto image; moves to the generated toolchain
 src/qc/builder.rs cannot 157 the boundary QuenchCode compilers call: prototype builder, reader and heap access before any QuenchCode runs
 src/qc/compile/branch.rs glue 188 bootstrap QuenchCode compiler; qc.qc compiled by the seed replaces it
@@ -81,7 +85,7 @@ src/qc/compile/values.rs glue 156 bootstrap QuenchCode compiler; qc.qc compiled 
 src/qc/disasm.rs cannot 51 the boundary QuenchCode compilers call: prototype builder, reader and heap access before any QuenchCode runs
 src/qc/heap.rs cannot 81 the boundary QuenchCode compilers call: prototype builder, reader and heap access before any QuenchCode runs
 src/qc/image.rs glue 202 Rust driver of mix/qc.qc and the proto image; moves to the generated toolchain
-src/qc/mix.rs glue 140 Rust driver of mix/qc.qc and the proto image; moves to the generated toolchain
+src/qc/mix.rs glue 136 Rust driver of mix/qc.qc and the proto image; moves to the generated toolchain
 src/qc/mix/lua_tests.rs cannot 155 the cargo test harness (the laws themselves are QuenchCode/Lua programs)
 src/qc/mix/tests.rs cannot 246 the cargo test harness (the laws themselves are QuenchCode/Lua programs)
 src/qc/mixrt.rs glue 81 Rust driver of mix/qc.qc and the proto image; moves to the generated toolchain
