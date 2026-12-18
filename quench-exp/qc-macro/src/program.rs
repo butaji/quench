@@ -42,8 +42,9 @@ fn assemble(e: &mut Emit, init_body: T, paths: &[String]) -> T {
     // The sources are inputs of the expansion: rebuild when one changes.
     let track = paths.iter().fold(t(), |acc, path| acc.id("const").id("_").p(":").p("&").bracket(t().id("u8")).p("=").id("include_bytes").p("!").paren(t().lit(Literal::string(path))).p(";"));
     let lambdas = e.functions();
+    let max_arity = e.max_arity;
     let mut out = uses.add(track).add(konst_struct(e.strings.len(), e.data.len())).add(program_cell());
-    out = out.add(init(init_body)).add(dispatch(lambdas)).add(call_native()).add(install(e));
+    out = out.add(init(init_body)).add(dispatch(lambdas)).add(call_native(max_arity)).add(install(e));
     e.items.iter().fold(out, |acc, item| acc.add(item.clone()))
 }
 
@@ -85,16 +86,17 @@ fn dispatch(lambdas: usize) -> T {
     allow().id("fn").id("dispatch").paren(params).p("->").add(result()).brace(t().id("match").id("id").brace(arms))
 }
 
-/// The `__call` metamethod of the program's closures: `f(args...)` from bytecode or Lua.
-fn call_native() -> T {
+/// The `__call` metamethod of the program's closures: `f(args...)` from bytecode or Lua. The
+/// arguments are copied from the VM stack into a stack array of the program's largest arity.
+fn call_native(max_arity: usize) -> T {
     let params = vm_param().p(",").id("a").p(":").id("Args");
     let ret = t().id("Result").p("<").id("usize").p(",").id("Value").p(">");
     let body = t()
         .add(crate::tokens::let_("k", tried(program_with(t().id("p").p(".").id("get").paren(t())).p(".").id("ok_or").paren(t().path(&["Value", "NIL"])))))
         .add(crate::tokens::let_("f", t().id("vm").p(".").id("arg").paren(t().commas([ident("a"), t().usize(0)]))))
-        .add(crate::tokens::let_("args", tried(rt("call_args", [ident("a")]))))
+        .add(t().id("let").paren(t().commas([ident("args"), ident("n")])).p("=").path(&["rt", "call_args"]).p("::").p("<").usize(max_arity).p(">").paren(t().commas([ident("vm"), ident("a")])).p(";"))
         .add(crate::tokens::let_("id", rt("closure_id", [t().id("k").p(".").id("meta"), ident("f")]).p(".").id("unwrap_or").paren(t().path(&["usize", "MAX"]))))
-        .add(crate::tokens::let_("r", tried(call(&["dispatch"], [ident("vm"), ident("k"), ident("id"), ident("f"), t().p("&").id("args")]))))
+        .add(crate::tokens::let_("r", tried(call(&["dispatch"], [ident("vm"), ident("k"), ident("id"), ident("f"), t().p("&").id("args").bracket(t().p("..").id("n"))]))))
         .add(call(&["Ok"], [t().id("vm").p(".").id("ret").paren(t().commas([ident("a"), t().p("&").bracket(ident("r"))]))]));
     allow().id("fn").id("call_native").paren(params).p("->").add(ret).brace(body)
 }

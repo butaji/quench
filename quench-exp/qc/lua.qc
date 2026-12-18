@@ -16,7 +16,7 @@
         (if (= (get s 1) "label")
             (lc-label (get s 3) (get s 2) (lc-only-labels-after b i n))
             ((get LC-STAT (get s 1)) s)))
-      (lc-restore (lc-level (get lc-f "nvars")))
+      (lc-restore (lc-level (get lc-f LC-F-NVARS)))
       (set! i (+ i 1)))))
 
 ; Whether only labels follow statement i of block b: a label there is past every local's scope.
@@ -32,7 +32,7 @@
 ; A func node {func, line, names, vararg, block, name} compiled: a finished prototype handle.
 (define (lc-function e)
   (let ((params (get e 3)) (i 1))
-    (lc-open-func (get e 6) (lc-count params) (get e 4) (get lc-f "chunk"))
+    (lc-open-func (get e 6) (lc-count params) (get e 4) (get lc-f LC-F-CHUNK))
     (lc-enter-block #f)
     (while (<= i (lc-count params))
       (lc-declare (get params (+ i 2)) (lc-temp) nil)
@@ -62,7 +62,7 @@
 
 (define (lc-check-const name line v)
   (let ((var (lc-var-named name v)))
-    (if (and var (get var "attr"))
+    (if (and var (get var LC-V-ATTR))
         (lc-error line (.. "attempt to assign to const variable '" name "'")))))
 
 ; Stores e into a name or index target, evaluating the target's parts first.
@@ -165,11 +165,11 @@
     (lc-enter-block #t)
     (lc-enter-block #f)
     (lc-statements (get s 3))
-    (let ((no (lc-test (get s 4) #f)) (b (get lc-f "bl")))
+    (let ((no (lc-test (get s 4) #f)) (b (get lc-f LC-F-BL)))
       (if (lc-block-captured b)
           (let ((exit (lc-jump)))
             (lc-land no)
-            (emit lc-p "Close" (lc-level (get b "nvars")) 0 0 0)
+            (emit lc-p "Close" (lc-level (get b LC-B-NVARS)) 0 0 0)
             (set! no (list (lc-jump)))
             (lc-land (list exit))))
       (lc-patch-all no start))
@@ -252,7 +252,7 @@
 
 ; Compiles a chunk node {chunk, line, block}: a prototype handle for `proto-load`.
 (define (lua-compile chunk chunkname)
-  (set! lc-f nil)
+  (set! lc-f #f)
   (set! lc-p nil)
   (lc-open-func "main chunk" 0 #t chunkname)
   (lc-enter-block #f)

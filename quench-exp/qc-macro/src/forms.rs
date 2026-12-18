@@ -102,6 +102,7 @@ impl Emit<'_> {
             ("set!", [name, v]) => self.set(sym(name)?, v)?,
             ("while", [c, body @ ..]) => self.while_(c, body)?,
             ("for", [Tree::List(header), body @ ..]) => self.for_(header, body)?,
+            ("forin", [Tree::List(names), Tree::List(triple), body @ ..]) if !names.is_empty() && (1..=3).contains(&triple.len()) => self.forin(names, triple, body)?,
             ("return", rest) if rest.len() <= 1 => self.return_(rest.first())?,
             ("break", []) => self.break_()?,
             ("send", [obj, name, rest @ ..]) => self.send(obj, name, rest)?,
@@ -224,8 +225,34 @@ impl Emit<'_> {
     }
 
     fn while_(&mut self, c: &Tree, body: &[Tree]) -> R<T> {
-        let test = self.test(c)?;
-        self.looped(t().id("while").paren(test), t(), |s| s.effects(body))
+        let head = match c {
+            Tree::Bool(true) => t().id("loop"),
+            _ => t().id("while").paren(self.test(c)?),
+        };
+        self.looped(head, t(), |s| s.effects(body))
+    }
+
+    /// `(forin (names...) (f [s [ctl]]) body...)`: Lua's generic for.
+    fn forin(&mut self, names: &[Tree], triple: &[Tree], body: &[Tree]) -> R<T> {
+        let mut exprs = triple.iter().map(|e| self.expr(e, false)).collect::<R<Vec<_>>>()?;
+        exprs.resize(3, value("NIL"));
+        let (stmts, n) = self.anf(exprs);
+        let it = self.fresh("it");
+        let new = crate::tokens::call(&["rt", "ForIn", "new"], n.into_iter().chain([t().usize(names.len())]));
+        let before = stmts.add(crate::tokens::let_mut(&it, new));
+        let xs = self.fresh("xs");
+        let step = tried(t().id(&it).p(".").id("step").paren(ident("vm")));
+        let head = t().id("while").id("let").id("Some").paren(ident(&xs)).p("=").add(step);
+        let mark = self.scope_mark();
+        let out = self.looped(head, before, |s| {
+            let mut decls = t();
+            for (i, name) in names.iter().enumerate() {
+                decls = decls.add(s.declare(name, ident(&xs).bracket(t().usize(i))));
+            }
+            Ok(decls.add(s.effects(body)?))
+        });
+        self.scope_reset(mark);
+        out
     }
 
     /// `(for (i start limit [step]) body...)`: Lua's numeric for.

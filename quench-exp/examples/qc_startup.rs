@@ -18,4 +18,6 @@ fn main() {
         }
         _ => {}
     }
+    // As the CLI: the process exit frees the heap.
+    std::mem::forget(vm);
 }

@@ -201,6 +201,10 @@ impl Compiler<'_> {
                 None => Err("qc: () is not an expression".into()),
             },
             _ if dst == Dst::Effect => Ok(()),
+            Tree::Nil if dst == Dst::Tail => {
+                self.nil(dst);
+                Ok(())
+            }
             Tree::Sym(name) => self.variable(name, dst),
             _ => self.value(dst, |c, r| c.atom(e, r)),
         }

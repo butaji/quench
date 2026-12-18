@@ -177,6 +177,13 @@ impl Walk<'_> {
                 self.walk(value);
                 self.reference(name, true);
             }
+            ("forin", [Tree::List(names), Tree::List(triple), body @ ..]) => {
+                triple.iter().for_each(|h| self.walk(h));
+                self.scoped(|w| {
+                    names.iter().for_each(|n| _ = w.declare(n));
+                    body.iter().for_each(|f| w.walk(f));
+                });
+            }
             ("for", [Tree::List(header), body @ ..]) if !header.is_empty() => {
                 header[1..].iter().for_each(|h| self.walk(h));
                 self.scoped(|w| {
