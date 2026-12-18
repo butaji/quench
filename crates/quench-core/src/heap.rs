@@ -76,6 +76,8 @@ pub struct Heap {
     facts: Registry,
     /// The program's standard output.
     pub out: Vec<u8>,
+    /// The run's input (`Domain::run_input`): set per run from the host's inputs, a root of collections.
+    pub input: Boxed,
 }
 
 impl Default for Heap {
@@ -119,6 +121,7 @@ impl Heap {
             live_words: 0,
             facts: Registry::default(),
             out: Vec::new(),
+            input: Boxed::NIL,
         };
         assert_eq!(heap.intern_str(b"true"), TRUE_SYM);
         assert_eq!(heap.intern_str(b"false"), FALSE_SYM);
@@ -265,6 +268,10 @@ impl Heap {
 
 impl Domain for Heap {
     type Value = Boxed;
+
+    fn run_input(&self) -> Boxed {
+        self.input
+    }
 
     fn is_fn(&self, v: Boxed) -> bool {
         matches!(v.shape(), Shape::Func(_)) || self.fn_data(v).is_some()

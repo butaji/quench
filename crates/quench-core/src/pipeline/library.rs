@@ -85,15 +85,19 @@ pub fn plan(m: &mut Machine, warm: Warm) -> Result<Plan, String> {
     let nil = m.store.nil;
     let plain = Plan { library: nil, words: None, code: None, pe: None };
     let (Some(warm), Some(path)) = (warm, cache_file(digest(), LIBRARY_EXT)) else { return Ok(plain) };
-    let (artifact, words, code, pe) = match m.library {
-        Some(artifact) => (artifact, m.library_words.take(), m.library_code.take(), m.pe_form.take()),
+    let (artifact, forms, pe) = match m.library {
+        Some(artifact) => (artifact, m.library_forms.take().and_then(|at| image::library_forms(&m.store, at)), None),
         None => {
             let Some(artifact) = text_artifact(m, warm, &path) else { return Ok(plain) };
             m.library = Some(artifact);
             let pe = pe_words::compiled(m);
             write_image(m, artifact, pe.as_ref());
-            (artifact, None, None, pe)
+            (artifact, None, pe)
         }
+    };
+    let (words, code, pe) = match forms {
+        Some(forms) => (Some(forms.words), Some(forms.code), Some(forms.pe)),
+        None => (None, None, pe),
     };
     assert_facts(m, artifact);
     Ok(Plan { library: artifact, words, code, pe })

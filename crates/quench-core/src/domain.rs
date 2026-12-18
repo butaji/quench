@@ -80,6 +80,8 @@ pub trait Domain {
     fn call_prim(&mut self, p: &Prim, args: &[Self::Value]) -> Option<Outcome<Self::Value>>;
     /// The value of the DSL global a symbol names, if one is defined.
     fn global_value(&self, name: Self::Value) -> Option<Self::Value>;
+    /// The run's input: a list of byte strings the host gives the program (`rows::run_input`).
+    fn run_input(&self) -> Self::Value;
 
     // Equality, hashing, output.
     fn eq(&self, a: Self::Value, b: Self::Value) -> bool {
@@ -186,6 +188,10 @@ impl Domain for Machine {
 
     fn global_value(&self, name: T) -> Option<T> {
         self.globals.get(&self.store.as_sym(name)?).copied()
+    }
+
+    fn run_input(&self) -> T {
+        self.input.unwrap_or(self.store.nil)
     }
 
     fn cell_new(&mut self, n: usize) -> T {

@@ -75,6 +75,13 @@
 
 ; ---- tables -----------------------------------------------------------------------------
 
+; The chunk as a run: the run's input is the script, then its arguments (`run-input`). The global
+; `arg` and the chunk's varargs are built from it when the program runs, not when it is lowered.
+(define lua-run-chunk (fn (main)
+  (let ((argv (run-input)) (t (lua-new-table)))
+    (do (fold (fn (i x) (do (lua-rawset t i x) (+ i 1))) 0 argv)
+        (lua-setindex lua-globals "arg" t)
+        (reset (lua-apply main (rest argv)))))))
 (define lua-new-table (fn ()
   (let ((h (alloc 7)))
     (do (store! h 0 (alloc 0))

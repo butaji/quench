@@ -32,10 +32,9 @@ fn qc_lowering_matches_rust_lowering() {
                 continue;
             }
         };
-        let name = path.to_string_lossy().into_owned();
-        let rust = lower_program(&mut m.store, &chunk, &name, &[]).expect("rust lowering");
+        let rust = lower_program(&mut m.store, &chunk).expect("rust lowering");
         m.pinned.push(rust);
-        let qc = lower_qc(&mut m, &chunk, &name, &[]).expect("qc lowering");
+        let qc = lower_qc(&mut m, &chunk).expect("qc lowering");
         m.pinned.pop();
         match qc {
             None => report.push(format!("{}: fallback", path.display())),

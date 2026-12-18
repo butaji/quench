@@ -103,6 +103,12 @@ impl<'a> In<'a> {
         Self { bytes, at, terms, names }
     }
 
+    /// The offset the next read starts at.
+    #[must_use]
+    pub fn position(&self) -> usize {
+        self.at
+    }
+
     pub fn word(&mut self) -> Option<u32> {
         let w = word_at(self.bytes, self.at)?;
         self.at += WORD;
@@ -161,6 +167,12 @@ pub fn write(m: &Machine, digest: u64, lib: Option<(T, &Library, &ProgramCode, &
     encode(m, digest, lib).map(|out| out.bytes)
 }
 
+/// The library's compiled forms of `store`'s boot image, from the offset the machine recorded.
+#[must_use]
+pub(crate) fn library_forms(store: &crate::term::Store, at: usize) -> Option<LibraryForms> {
+    read_forms(store.image_bytes(), at, store.base_len(), store.name_count())
+}
+
 /// The machine of the image at `path`, if it is there, is well formed and was written for `digest`.
 #[must_use]
 pub fn load(path: &Path, digest: u64) -> Option<Machine> {
@@ -173,6 +185,7 @@ pub fn load(path: &Path, digest: u64) -> Option<Machine> {
         rules.add(Rule::parse(&store, t).ok()?);
     }
     Some(Machine {
+        input: None,
         store,
         facts: image.facts,
         rules,
@@ -182,9 +195,7 @@ pub fn load(path: &Path, digest: u64) -> Option<Machine> {
         out: Vec::new(),
         pinned: Vec::new(),
         library: image.library,
-        library_code: image.code,
-        library_words: image.words,
-        pe_form: image.pe,
+        library_forms: image.forms,
         teardown: crate::pipeline::Teardown::default(),
         slots: Vec::new(),
         heads: None,
@@ -282,9 +293,7 @@ struct Image {
     globals: FxHashMap<Sym, T>,
     emitted: Vec<(T, T)>,
     library: Option<T>,
-    code: Option<Library>,
-    pe: Option<ProgramCode>,
-    words: Option<std::ops::Range<usize>>,
+    forms: Option<usize>,
 }
 
 /// Checks and reads the image in `bytes`, written for `digest`.
@@ -299,8 +308,8 @@ fn read_image(bytes: &[u8], digest: u64) -> Option<Image> {
     let facts = Facts::decode(&mut input)?;
     let rules = input.terms()?;
     let (heap, globals, emitted) = read_cells(&mut input)?;
-    let (library, code, pe, words) = read_library(h[H_LIBRARY], &mut input)?;
-    Some(Image { layout, name_slots, facts, rules, heap, globals, emitted, library, code, pe, words })
+    let (library, forms) = read_library(h[H_LIBRARY], &input);
+    Some(Image { layout, name_slots, facts, rules, heap, globals, emitted, library, forms })
 }
 
 /// The header words of an image written for `digest`; `None` for another format or digest.
@@ -357,6 +366,8 @@ fn check_records(bytes: &[u8], layout: &Layout, items_n: usize, blob_n: usize, n
 mod library;
 mod tail;
 use tail::{encode_tail, read_cells, read_library};
+pub(crate) use tail::LibraryForms;
+use tail::read_forms;
 
 #[cfg(test)]
 mod tests {

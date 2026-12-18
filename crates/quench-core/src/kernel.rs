@@ -94,6 +94,9 @@ pub struct Machine {
     /// residual: representation is a fact of the residual, decision 6).
     pub heap: Vec<Vec<T>>,
     pub globals: rustc_hash::FxHashMap<Sym, T>,
+    /// The run's input: a list of byte strings the host gives the program. Set per run (never
+    /// stored in an image), read by the `run-input` row.
+    pub input: Option<T>,
     /// What printer rules emitted, in order: `(printer term)`.
     pub emitted: Vec<(T, T)>,
     /// The program's standard output.
@@ -102,12 +105,10 @@ pub struct Machine {
     pub pinned: Vec<T>,
     /// The library artifact (`pipeline::library`) this machine was booted with, if any.
     pub library: Option<T>,
-    /// The library's compiled form, when the machine was booted from an image that holds it.
-    pub library_code: Option<crate::residual::seed::Library>,
-    /// The partial evaluator's compiled program, when the machine was booted from an image that holds it.
-    pub pe_form: Option<crate::residual::seed::ProgramCode>,
-    /// The byte range of the library's words in the image (`heap::image_of`), when the image holds it.
-    pub library_words: Option<std::ops::Range<usize>>,
+    /// Where the library's compiled forms (register code, partial evaluator, words) start in the
+    /// image the machine was booted from, when it holds them. They are decoded by a run that uses
+    /// them (`pipeline::library::plan`), not at boot.
+    pub library_forms: Option<usize>,
     /// What the runs of this machine leave to the process (`pipeline::Teardown`).
     pub teardown: crate::pipeline::Teardown,
     /// What each symbol resolves to when read as a name, indexed by `Sym` (see `eval::slot`).
@@ -328,6 +329,7 @@ pub static PRIMS: &[Prim] = &[
     shared!("cell->list", Some(3), Read, "list", rows::cell_list),
     shared!("term-id", Some(1), Pure, "int", rows::term_id),
     shared!("global", Some(1), Read, "list", rows::global),
+    shared!("run-input", Some(0), Read, "list", rows::run_input),
     shared!("try-prim", Some(2), Pure, "list", rows::try_prim),
     shared!("join", Some(3), Pure, "any", fact_rows::join),
     shared!("leq", Some(3), Pure, "bool", fact_rows::leq),

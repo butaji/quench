@@ -44,16 +44,28 @@ pub(super) fn read_cells(input: &mut In) -> Option<(Vec<Vec<T>>, FxHashMap<Sym, 
     Some((heap, globals, emitted))
 }
 
-/// The library root, its compiled forms and its words: all present when the root is, none otherwise.
-pub(super) fn read_library(root: u32, input: &mut In) -> Option<LibraryTail> {
+/// The library root, and where its compiled forms start (`read_forms`): both present when the root
+/// is, neither otherwise. The forms are decoded only by the runs that use them.
+pub(super) fn read_library(root: u32, input: &In) -> (Option<T>, Option<usize>) {
     if root == NONE {
-        return Some((None, None, None, None));
+        return (None, None);
     }
-    let code = library::decode(input)?;
-    let pe = library::decode_program(input)?;
-    let words = input.span()?;
-    Some((Some(T(root)), Some(code), Some(pe), Some(words)))
+    (Some(T(root)), Some(input.position()))
 }
 
-/// The library section of the image: root, compiled library, compiled partial evaluator, words.
-pub(super) type LibraryTail = (Option<T>, Option<Library>, Option<ProgramCode>, Option<std::ops::Range<usize>>);
+/// The library's compiled forms as the image holds them: the register code, the partial
+/// evaluator's compiled program, and the words of the library.
+pub(crate) struct LibraryForms {
+    pub code: Library,
+    pub pe: ProgramCode,
+    pub words: std::ops::Range<usize>,
+}
+
+/// The compiled forms at `at` in the image `bytes`, whose tail holds `terms` terms and `names` names.
+pub(super) fn read_forms(bytes: &[u8], at: usize, terms: usize, names: usize) -> Option<LibraryForms> {
+    let mut input = In::new(bytes, at, terms, names);
+    let code = library::decode(&mut input)?;
+    let pe = library::decode_program(&mut input)?;
+    let words = input.span()?;
+    Some(LibraryForms { code, pe, words })
+}
