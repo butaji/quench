@@ -11,6 +11,7 @@ mod call;
 mod forms;
 mod goto;
 mod loops;
+mod notes;
 mod values;
 mod operators;
 
@@ -68,12 +69,19 @@ enum Var {
 pub struct Compiler<'h> {
     heap: &'h mut dyn Heap,
     funcs: Vec<Func>,
+    /// The chunk's display name, every function's `Proto::source`.
+    source: String,
+    /// Whether the chunk describes a source (`notes.rs`).
+    debug: bool,
 }
 
 /// Compiles a chunk: a vararg function of no parameters whose body is `forms`, returning the last.
+/// `name` is also its display name, the prefix of messages from its code.
 pub fn compile_chunk(heap: &mut dyn Heap, forms: &[Tree], name: &str) -> R<Proto> {
     let forms = crate::qc::expand::expand_all(forms)?;
-    Compiler { heap, funcs: Vec::new() }.function(name, &[], true, &forms)
+    let debug = notes::has_lines(&forms);
+    let source = if debug { name.into() } else { String::new() };
+    Compiler { heap, funcs: Vec::new(), source, debug }.function(name, &[], true, &forms)
 }
 
 fn sym(t: &Tree) -> R<&str> {
@@ -131,7 +139,9 @@ impl Compiler<'_> {
         }
         self.body(body, Dst::Tail)?;
         self.check_gotos()?;
-        Ok(self.funcs.pop().expect("pushed above").b.finish())
+        let mut b = self.funcs.pop().expect("pushed above").b;
+        b.proto.source.clone_from(&self.source);
+        Ok(b.finish())
     }
 
     fn temp(&mut self) -> R<u8> {

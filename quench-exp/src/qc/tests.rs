@@ -117,3 +117,18 @@ fn derived_forms_run_alike_natively_and_as_bytecode() {
 fn varargs_multiple_values_and_goto_run_alike_natively_and_as_bytecode() {
     alike(include_bytes!("values.qc"), crate::qc::native::values::install, &["4", "3", "7", "78", "true", "true", "12", "3", "9", "2"]);
 }
+
+#[test]
+fn errors_name_the_line_and_the_operand_as_lua_does() {
+    let cases = [
+        ("(define (f t%3) (at 7 (get t%3 \"k\"))) (f nil)", "chunk:7: attempt to index a nil value (local 't')"),
+        ("(at 2 (+ 1 (get undefined-g \"x\")))", "chunk:2: attempt to index a nil value (global 'undefined-g')"),
+        ("(let ((t (table))) (at 4 ((get t \"insert\") 1)))", "chunk:4: attempt to call a nil value (field 'insert')"),
+        ("(let ((t (table))) (at 5 (send t \"m\")))", "chunk:5: attempt to call a nil value (method 'm')"),
+    ];
+    for (src, want) in cases {
+        let mut vm = vm();
+        let p = compile_chunk(&mut vm, &read_all(src.as_bytes()).unwrap(), "chunk").unwrap();
+        assert_eq!(run(&mut vm, p).unwrap_err(), want, "{src}");
+    }
+}

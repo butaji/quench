@@ -120,6 +120,8 @@ impl Emit<'_> {
             ("and", operands) => self.logic(true, operands)?,
             ("or", operands) => self.logic(false, operands)?,
             ("do", forms) => self.body(forms, tail)?,
+            // Native code reports no source lines: `(at line e)` is `e`.
+            ("at", [Tree::Int(_), e]) => self.expr_in(e, tail, all)?,
             ("set!", [name, v]) => self.set(sym(name)?, v)?,
             ("while", [c, body @ ..]) => self.while_(c, body)?,
             ("for", [Tree::List(header), body @ ..]) => self.for_(header, body)?,

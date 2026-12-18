@@ -40,6 +40,12 @@ impl Compiler<'_> {
     /// Whether `e` is multi-valued: `(...)`, a call or a `send`, not a special form or operator.
     pub(super) fn multi(&self, e: &Tree) -> bool {
         let Tree::List(items) = e else { return false };
+        if let [Tree::Sym(s), Tree::Int(_), inner] = items.as_slice()
+            && s == "at"
+            && !self.is_bound(s)
+        {
+            return self.multi(inner);
+        }
         match items.first() {
             Some(Tree::Sym(s)) if s == VARARGS || s == "send" || s == "call*" => true,
             Some(Tree::Sym(s)) if !self.is_bound(s) => !super::forms::is_special(s) && !super::operators::is_operator(s),
@@ -52,6 +58,13 @@ impl Compiler<'_> {
     pub(super) fn results(&mut self, e: &Tree, c: u16) -> R<u8> {
         let items = list(e)?;
         match items.split_first() {
+            Some((Tree::Sym(s), [Tree::Int(line), inner])) if s == "at" && !self.is_bound(s) => {
+                let before = self.b().line();
+                self.b().set_line(u32::try_from(*line).map_err(|_| "qc: a line is a natural number")?);
+                let r = self.results(inner, c);
+                self.b().set_line(before);
+                r
+            }
             Some((Tree::Sym(s), [])) if s == VARARGS => {
                 let r = self.temp()?;
                 self.emit(Op::VarArg, r, 0, c, 0);

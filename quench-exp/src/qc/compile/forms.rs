@@ -70,6 +70,11 @@ impl Compiler<'_> {
             "let-values" => self.let_values(args, dst),
             "set-values!" => self.set_values(args, dst),
             "label" => self.label(args).map(|_| self.nil(dst)),
+            // `(at LINE e)`; an `at` whose first operand is no constant line is a call.
+            "at" => match args {
+                [line @ Tree::Int(_), e] => self.at(line, e, dst),
+                _ => return None,
+            },
             "goto" => self.goto(args),
             "send" => match args {
                 [obj, name, rest @ ..] => self.send(obj, name, rest, dst),
