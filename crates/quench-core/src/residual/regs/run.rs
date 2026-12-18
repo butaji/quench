@@ -10,11 +10,12 @@
 //! value is in a frame slot, and the stack holds every frame, so the stack is the root set.
 
 use super::{Code, Ins, Opnd, Reg};
+use super::binary::{bin, op};
 use crate::heap::Heap;
 use crate::repr::word::{Boxed, Shape};
 use crate::residual::counters;
 use crate::residual::exec::{Args, Callee, Exit, Flow, Program, State, Step, fault, invoke, maybe_collect};
-use crate::residual::row::{Binary, binary, binary_inline, test_inline};
+use crate::residual::row::{Binary, binary, test_inline};
 
 /// A caller the loop is inside of: its function, where it resumes, its frame's base, and the
 /// slot its callee's value goes to.
@@ -28,16 +29,16 @@ pub struct Frame {
 
 /// Where the loop is: the running function and its code, its frame's base, and the next
 /// instruction.
-struct Cursor<'p> {
-    func: u32,
-    code: &'p Code,
-    base: usize,
-    pc: usize,
+pub struct Cursor<'p> {
+    pub func: u32,
+    pub code: &'p Code,
+    pub base: usize,
+    pub pc: usize,
 }
 
 /// The value of operand `op` in the frame at `base`.
 #[inline]
-fn read(stack: &[Boxed], base: usize, op: Opnd) -> Boxed {
+pub fn read(stack: &[Boxed], base: usize, op: Opnd) -> Boxed {
     let i = base + usize::from(op);
     debug_assert!(i < stack.len());
     // SAFETY: the frame of the running code is in the stack (`frame_in`), and the code names only
@@ -57,7 +58,7 @@ fn fetch(code: &Code, pc: usize) -> &Ins {
 
 /// Stores `v` in slot `dst` of the frame at `base`, under the same invariant as `read`.
 #[inline]
-fn write(stack: &mut [Boxed], base: usize, dst: Reg, v: Boxed) {
+pub fn write(stack: &mut [Boxed], base: usize, dst: Reg, v: Boxed) {
     let i = base + usize::from(dst);
     debug_assert!(i < stack.len());
     // SAFETY: as `read`: `dst` is a slot of the running frame, which is in the stack.
@@ -105,14 +106,12 @@ fn exec<'p, const COUNT: bool>(prog: &'p Program, st: &mut State, cur: &mut Curs
         let base = cur.base;
         match *ins {
             Ins::Mov { dst, src } => { let v = read(&st.stack, base, src); write(&mut st.stack, base, dst, v) }
-            Ins::Bin { op, row, dst, a, b } => {
-                let (x, y) = (read(&st.stack, base, a), read(&st.stack, base, b));
-                let v = match binary_inline(op, x, y) {
-                    Some(v) => v,
-                    None => binop_cold(prog, cur.code, st, op, row, x, y)?,
-                };
-                write(&mut st.stack, base, dst, v);
-            }
+            Ins::Add(args) => bin::<op::Add>(prog, st, cur, args)?,
+            Ins::Sub(args) => bin::<op::Sub>(prog, st, cur, args)?,
+            Ins::Mul(args) => bin::<op::Mul>(prog, st, cur, args)?,
+            Ins::Lt(args) => bin::<op::Lt>(prog, st, cur, args)?,
+            Ins::Le(args) => bin::<op::Le>(prog, st, cur, args)?,
+            Ins::Eq(args) => bin::<op::Eq>(prog, st, cur, args)?,
             Ins::Heap1 { .. } | Ins::Heap2 { .. } | Ins::Heap3 { .. } => heap_ins(st, base, *ins)?,
             Ins::Row { .. } | Ins::Closure { .. } => alloc_op(prog, st, cur, *ins)?,
             Ins::Call { func, at, n, dst } => descend(prog, st, cur, Callee::Func(func), at, n, dst)?,
@@ -166,7 +165,7 @@ fn jump(prog: &Program, st: &mut State, cur: &mut Cursor, to: u32) {
 /// A binary operation the inline path does not cover: the generic word rule, then the row itself.
 #[cold]
 #[inline(never)]
-fn binop_cold(prog: &Program, code: &Code, st: &mut State, op: Binary, row: u16, x: Boxed, y: Boxed) -> Result<Boxed, Flow> {
+pub fn binop_cold(prog: &Program, code: &Code, st: &mut State, op: Binary, row: u16, x: Boxed, y: Boxed) -> Result<Boxed, Flow> {
     match binary(op, x, y) {
         Some(v) => Ok(v),
         None => binop_row(prog, code, st, row, x, y),

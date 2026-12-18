@@ -5,7 +5,7 @@
 
 use rustc_hash::FxHashMap;
 
-use super::{CONST_BIT, Code, Ins, Konst, Opnd, Reg};
+use super::{BinArgs, CONST_BIT, Code, Ins, Konst, Opnd, Reg};
 use crate::heap::Heap;
 use crate::kernel::{self, WordFn};
 use crate::repr::word::Boxed;
@@ -85,10 +85,15 @@ fn in_frame(op: &mut Opnd, konst: Reg) {
 /// `in_frame` for each operand of an instruction.
 fn in_frame_ins(ins: &mut Ins, konst: Reg) {
     let f = |o: &mut Opnd| in_frame(o, konst);
+    if let Some(args) = ins.bin_args_mut() {
+        f(&mut args.a);
+        f(&mut args.b);
+        return;
+    }
     match ins {
         Ins::Mov { src, .. } | Ins::Ret { src } => f(src),
         Ins::Branch { c, .. } => f(c),
-        Ins::Bin { a, b, .. } | Ins::CmpBranch { a, b, .. } => {
+        Ins::CmpBranch { a, b, .. } => {
             f(a);
             f(b);
         }
@@ -104,6 +109,7 @@ fn in_frame_ins(ins: &mut Ins, konst: Reg) {
         }
         Ins::CallValue { callee, .. } | Ins::TailValue { callee, .. } => f(callee),
         Ins::Row { .. } | Ins::Call { .. } | Ins::Tail { .. } | Ins::Closure { .. } | Ins::Jump { .. } => {}
+        Ins::Add(_) | Ins::Sub(_) | Ins::Mul(_) | Ins::Lt(_) | Ins::Le(_) | Ins::Eq(_) => unreachable!("binary operands are handled above"),
     }
 }
 
@@ -475,7 +481,7 @@ impl Emitter<'_> {
         let row = self.row(s)?;
         match (binary_of(self.store.name(s)), ops) {
             (Some(op), &[a, b]) => {
-                self.push(Ins::Bin { op, row, dst, a, b });
+                self.push(Ins::bin(op, BinArgs { row, dst, a, b }));
             }
             _ => {
                 let (at, n) = self.arg_range(ops)?;
