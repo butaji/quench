@@ -169,6 +169,7 @@ impl Selection {
                 .iter()
                 .map(|&(leaf, path)| (Gate::Module(leaf), root.with_file_name(path))),
         );
+        selected.0.sort_unstable_by(|a, b| a.1.cmp(&b.1));
         selected
     }
 
@@ -177,9 +178,11 @@ impl Selection {
     pub(super) fn split(
         &self,
         mut all: BTreeSet<PathBuf>,
-    ) -> (BTreeSet<PathBuf>, BTreeSet<PathBuf>) {
-        let tail = self.0.iter().filter_map(|(_, path)| all.take(path)).collect();
-        (all, tail)
+    ) -> (BTreeSet<PathBuf>, Tail<'_>) {
+        let tail = self.0.chunk_by(|a, b| a.1 == b.1)
+            .filter_map(|group| Some((all.take(&group[0].1)?, group)))
+            .collect();
+        (all, Tail(tail))
     }
 
     fn register(&mut self, path: &Path, item: Item) {
@@ -210,30 +213,40 @@ impl Selection {
             _ => {}
         }
     }
+}
 
-    pub(super) fn project<'a>(
-        &self,
-        family: Family,
-        all: &'a BTreeSet<PathBuf>,
-    ) -> BTreeSet<&'a PathBuf> {
-        let mut sources: BTreeSet<_> = all.iter().collect();
-        if Discovery::of(family) == Discovery::Machine {
-            for (gate, file) in &self.0 {
-                if !gate.enabled(family) {
-                    sources.remove(file);
-                }
-            }
-        }
-        sources
+/// Bind each discovered path to its declarations once. Preserve path order for
+/// the cache fold and keep every watched path even if no shard selects it.
+pub(super) struct Tail<'a>(Vec<(PathBuf, &'a [(Gate, PathBuf)])>);
+
+impl Tail<'_> {
+    pub(super) fn into_paths(self) -> impl Iterator<Item = PathBuf> {
+        self.0.into_iter().map(|(path, _)| path)
+    }
+
+    pub(super) fn project(&self, family: Family) -> impl Iterator<Item = &PathBuf> + Clone {
+        let machine = Discovery::of(family) == Discovery::Machine;
+        self.0.iter().filter_map(move |(path, gates)| {
+            (!machine || gates.iter().all(|(gate, _)| gate.enabled(family))).then_some(path)
+        })
     }
 }
 
-#[test]
-fn every_projection_keeps_unknown_dependencies() {
-    use super::library::{ADD, COUNTED_STEP, JUMP_FALSE_NF, LT, MOVE, NOT, POLL_COUNT};
-    let selection = Selection::new(&mut Sources::new());
+#[cfg(test)]
+impl Tail<'_> {
+    fn paths(&self) -> BTreeSet<&PathBuf> {
+        self.0.iter().map(|(path, _)| path).collect()
+    }
+
+    fn selected(&self, family: Family) -> BTreeSet<&PathBuf> {
+        self.project(family).collect()
+    }
+}
+
+#[cfg(test)]
+fn projection_paths() -> [PathBuf; 14] {
     let path = |file: &str| manifest_dir().join(SOURCE).with_file_name(file);
-    let paths = [
+    [
         "entry.rs",
         "direct_frame/lane.rs",
         "heap_rows/guard_rows.rs",
@@ -249,16 +262,38 @@ fn every_projection_keeps_unknown_dependencies() {
         "numeric/window.rs",
         "numeric/truth.rs",
     ]
-    .map(path);
+    .map(path)
+}
+
+#[test]
+fn repeated_paths_preserve_all_constraints_and_hash_order() {
+    let a = PathBuf::from("a.rs");
+    let b = PathBuf::from("b.rs");
+    let selection = Selection(vec![
+        (Gate::Calls, a.clone()),
+        (Gate::Fixed, a.clone()),
+        (Gate::Calls, b.clone()),
+    ]);
+    let (common, tail) = selection.split(BTreeSet::from([b.clone(), a.clone()]));
+    assert!(common.is_empty());
+    assert!(tail.project(Family::Fixed).eq([&a, &b]));
+    assert!(tail.project(Family::Call).eq([&b]));
+    assert!(tail.project(Family::Regexp).eq([&a, &b]));
+    assert!(tail.into_paths().eq([a, b]));
+}
+
+#[test]
+fn every_projection_keeps_unknown_dependencies() {
+    use super::library::{ADD, COUNTED_STEP, JUMP_FALSE_NF, LT, MOVE, NOT, POLL_COUNT};
+    let selection = Selection::new(&mut Sources::new());
+    let paths = projection_paths();
     let all = BTreeSet::from(paths.clone());
     let (common, tail) = selection.split(all.clone());
     assert!(common.contains(&paths[7]));
     let check = |family, indices: &[usize]| {
         let expected: BTreeSet<_> = indices.iter().map(|&i| &paths[i]).chain([&paths[7]]).collect();
-        let selected = selection.project(family, &tail);
-        let projected: BTreeSet<_> = common.iter().chain(selected).collect();
+        let projected: BTreeSet<_> = common.iter().chain(tail.project(family)).collect();
         assert_eq!(projected, expected);
-        assert_eq!(selection.project(family, &all), expected);
     };
     check(Family::Fixed, &[0, 1, 5, 6, 9]);
     check(Family::Call, &[1, 5, 6, 9]);
@@ -273,7 +308,8 @@ fn every_projection_keeps_unknown_dependencies() {
     check(Family::number(ADD).join(Family::number(LT)), &[3, 5, 6, 8]);
     check(Family::number(ADD).join(fields), &[2, 3, 5, 6]);
     for family in [Family::Wasm, Family::Regexp] {
-        assert_eq!(selection.project(family, &all), all.iter().collect());
+        let projected: BTreeSet<_> = common.iter().chain(tail.project(family)).collect();
+        assert_eq!(projected, all.iter().collect());
     }
 }
 
@@ -284,11 +320,11 @@ fn check_bindings(families: &[(Family, &[PathBuf])]) {
     let (common, tail) = selection.split(all);
     assert!(common.is_empty());
     for &(family, files) in families {
-        assert_eq!(selection.project(family, &tail), files.iter().collect());
+        assert_eq!(tail.selected(family), files.iter().collect());
     }
     let mixed = families.iter().map(|&(family, _)| family).reduce(Family::join).unwrap();
-    assert_eq!(selection.project(mixed, &tail), tail.iter().collect());
-    assert!(selection.project(Family::Call, &tail).is_empty());
+    assert_eq!(tail.selected(mixed), tail.paths());
+    assert!(tail.selected(Family::Call).is_empty());
 }
 
 #[test]
@@ -342,13 +378,13 @@ fn dispatch_tracks_heap_and_staged_but_row_composition_is_shared() {
     let (common, tail) = selection.split(files.into_iter().chain([row.clone()]).collect());
     assert_eq!(common, BTreeSet::from([row]));
     let pure = Family::number(ADD).join(Family::heap(TYPED_INDEX_ROW));
-    assert!(selection.project(pure, &tail).is_empty());
+    assert!(tail.selected(pure).is_empty());
     let arrays = Family::heap(APPEND_ROW);
     let heap = [staged.join("heap.rs"), staged.join("heap/arrays.rs")];
-    assert_eq!(selection.project(arrays, &tail), heap.iter().collect());
+    assert_eq!(tail.selected(arrays), heap.iter().collect());
     for family in [Family::heap(FIELD_ROW), Family::heap(STAGED_FIRST)] {
         for shard in [family, family.join(pure)] {
-            assert_eq!(selection.project(shard, &tail), tail.iter().collect());
+            assert_eq!(tail.selected(shard), tail.paths());
         }
     }
 }
@@ -371,10 +407,10 @@ fn staged_helpers_follow_their_consuming_rows() {
     assert!(common.is_empty());
     let control = Family::number(POLL_COUNT);
     let field = Family::heap(FIELD_ROW);
-    assert!(selection.project(Family::number(ADD), &tail).is_empty());
-    assert_eq!(selection.project(control, &tail), BTreeSet::from([&poll]));
-    assert_eq!(selection.project(field, &tail), heap.iter().collect());
-    assert_eq!(selection.project(field.join(control), &tail), tail.iter().collect());
+    assert!(tail.selected(Family::number(ADD)).is_empty());
+    assert_eq!(tail.selected(control), BTreeSet::from([&poll]));
+    assert_eq!(tail.selected(field), heap.iter().collect());
+    assert_eq!(tail.selected(field.join(control)), tail.paths());
 }
 
 #[test]
@@ -384,7 +420,7 @@ fn number_proofs_follow_the_consuming_rows() {
     let proof = manifest_dir().join(SOURCE).with_file_name("places_number.rs");
     let (common, tail) = selection.split(BTreeSet::from([proof.clone()]));
     assert!(common.is_empty());
-    let reads = |family| selection.project(family, &tail).contains(&proof);
+    let reads = |family| tail.selected(family).contains(&proof);
     let fields = Family::heap(FIELD_ROW);
     assert!(!reads(fields));
     assert!(!reads(Family::number(MOVE)));
@@ -413,10 +449,10 @@ fn cache_rows_share_the_chain_and_project_receiver_proofs() {
     let cache = Family::heap(IC_GET_ROW);
     let direct = Family::heap(IC_KNOWN_SET_ROW);
     let field = Family::heap(FIELD_ROW);
-    let project = |family| selection.project(other.join(family), &tail);
+    let project = |family| tail.selected(other.join(family));
     assert!(project(other).is_empty());
     assert_eq!(project(cache), BTreeSet::from([&ic, &frame, &chain]));
     assert_eq!(project(field), BTreeSet::from([&site, &frame]));
     assert_eq!(project(direct), BTreeSet::from([&known, &frame, &chain, &flat, &proof]));
-    assert_eq!(project(cache.join(field).join(direct)), tail.iter().collect());
+    assert_eq!(project(cache.join(field).join(direct)), tail.paths());
 }
