@@ -299,7 +299,62 @@ fn enter_if_admitted(
     if let Some(missed) = declined_callee_miss(cx, target) {
         return missed;
     }
+    if how.plain
+        && !call.site.returns
+        && let Some(status) = enter_compiled_callee(cx, call, target, this)
+    {
+        return status;
+    }
     body_activate_in_lane(cx, call, target, this, false, how)
+}
+
+/// A plain call of `target` from a lane body, where its entry cell holds a published compiled body
+/// (`entered_cell_body`): the callee's body runs from the caller body's native code and returns to it
+/// (one call ABI, TOD-2838 F3 step B), so a return completes the call with `LANE_CALL_COMPLETED`; a
+/// leave continues in the callee's activation, as the trampoline (`body_activate_in_lane`) did. `None`,
+/// which leaves the call to `body_activate_in_lane`, where the callee has no compiled body or the body
+/// did not run (`enter_cell_body_in_lane`).
+fn enter_compiled_callee(
+    cx: *mut LaneContext,
+    call: &BodyCall,
+    target: &ScriptCallTarget,
+    this: Value,
+) -> Option<u64> {
+    // SAFETY: the target's view outlives the lane run.
+    let method = unsafe { (*target.view).entered_cell_body() }?;
+    // A late callee misses before any effect, as `body_activate_in_lane` makes it.
+    if record_late_call(cx, call.ip, target, call.argc()) {
+        return Some(miss(unsafe { vm(cx) }, Miss::Callee));
+    }
+    // SAFETY: the call's values are registers of the running function, which do not move while the body runs.
+    let args = unsafe { call.values() };
+    let resumed = enter_cell_body_in_lane(
+        cx,
+        call.registers,
+        call.ip,
+        target,
+        method,
+        args.as_ptr(),
+        call.argc(),
+        this,
+    );
+    let Some(resumed) = resumed else {
+        // A declined body may have made the plain activations records (`body_run_in_lane` refreshes
+        // the push's bound the same way).
+        let vm = unsafe { vm(cx) };
+        if vm.lane_stack.plain.depth.get() == 0 {
+            vm.lane_stack
+                .refresh_plain_bound(vm.lane_stack.values.top().addr());
+        }
+        return None;
+    };
+    Some(match resumed {
+        // The callee returned into the caller's registers: its value is in the call's result register.
+        Resumed::At(registers, _, _) if registers.0 == call.registers.0 => LANE_CALL_COMPLETED,
+        // The callee left its body: its activation is the lane's, entered at the record it left at.
+        Resumed::At(_, record, _) => left_at(cx, record, Value::UNDEFINED),
+        Resumed::Exit(marker) => left_at(cx, marker, Value::UNDEFINED),
+    })
 }
 
 /// A body's call of a target whose entry is answered by its read (`answered_by_read`): the read's value
