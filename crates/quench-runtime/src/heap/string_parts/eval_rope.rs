@@ -1,5 +1,6 @@
 //! Unflattened ASCII `JsString` construction over heap ropes, `Parts` records, and shared views.
 
+use super::Held;
 use super::super::string_record::StringRecord;
 use super::super::*;
 use crate::vm::wtf16::{MAX_PARTS, Part, Units};
@@ -89,7 +90,7 @@ impl Heap {
             steps.push(RopeBuildStep::Visit(left));
             return true;
         }
-        if let Some(slot) = record.parts_slot() {
+        if let Some(slot) = record.held_slot() {
             return self.push_parts_steps(slot, steps);
         }
         let Some(leaf) = self.flat_ascii_leaf_js_string(record) else {
@@ -104,11 +105,12 @@ impl Heap {
         slot: u32,
         steps: &mut smallvec::SmallVec<[RopeBuildStep; ROPE_BUILD_INLINE_STACK]>,
     ) -> bool {
-        let parts = *self
-            .string_parts
-            .borrow()
-            .get(slot)
-            .expect("live parts record");
+        let table = self.string_parts.borrow();
+        let Some(Held::Parts(parts)) = table.get(slot) else {
+            return false;
+        };
+        let parts = *parts;
+        drop(table);
         let mut items = smallvec::SmallVec::<[Part; MAX_PARTS]>::new();
         items.extend(parts.each());
         if items.is_empty() {

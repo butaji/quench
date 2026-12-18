@@ -289,18 +289,19 @@ impl Heap {
         }
         // SAFETY: caller holds live record id.
         let record = *unsafe { self.string_records.get_live(record_id) };
-        let Some(slot) = record.parts_slot() else {
+        let Some(slot) = record.held_slot() else {
             return record.len();
         };
         if depth >= ROPE_UNIT_WALK_MAX_DEPTH {
             // SAFETY: caller holds record live.
             return unsafe { self.record_units(record_id) }.len();
         }
-        let parts = *self
-            .string_parts
-            .borrow()
-            .get(slot)
-            .expect("live parts record");
+        let table = self.string_parts.borrow();
+        let Some(Held::Parts(parts)) = table.get(slot) else {
+            return record.len();
+        };
+        let parts = *parts;
+        drop(table);
         parts
             .each()
             .map(|part| unsafe { self.part_len_without_flatten(part, depth + 1) })
@@ -371,13 +372,19 @@ impl Heap {
                 PartStep::Child(right_id, index - left_len)
             });
         }
-        if let Some(slot) = record.parts_slot() {
-            let parts = *self
-                .string_parts
-                .borrow()
-                .get(slot)
-                .expect("live parts record");
-            return unsafe { self.part_unit_step(parts, index, depth) };
+        if let Some(slot) = record.held_slot() {
+            let table = self.string_parts.borrow();
+            return match table.get(slot).expect("live held string record") {
+                Held::Parts(parts) => {
+                    let parts = *parts;
+                    drop(table);
+                    unsafe { self.part_unit_step(parts, index, depth) }
+                }
+                Held::Pieces(_) => {
+                    drop(table);
+                    unsafe { self.pieces_unit_at(record_id, index) }.map(PartStep::Unit)
+                }
+            };
         }
         self.string_arenas.text(record.text()).get(index).map(PartStep::Unit)
     }

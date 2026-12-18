@@ -77,10 +77,10 @@ pub fn release_empty_pages() {
     }
 }
 
-/// Returns every empty pool page and cached large block to the kernel immediately, without
+/// Returns every empty pool page and general-arena free page to the kernel immediately, without
 /// retaining prior burst pages or waiting for `PURGE_DELAY`.
 pub fn release_all_empty_pages() {
-    large::release_all();
+    large::GENERAL.release();
     let heap = thread_heap();
     if !heap.is_null() {
         // SAFETY: the calling thread owns its heap.
