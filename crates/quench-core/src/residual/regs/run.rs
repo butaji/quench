@@ -42,16 +42,11 @@ fn read(stack: &[Boxed], base: usize, op: Opnd) -> Boxed {
 }
 
 /// Completes the frame whose arguments and captures are on top of the stack, from `start`: nil for
-/// its locals, then the function's constants (the pool starts at `konst`). Two copies, and the
-/// frame's slots are all written before any collection can see them.
+/// its locals, then the function's constants (the pool starts at `konst`). One fill and one copy,
+/// and the frame's slots are all written before any collection can see them.
 pub fn frame_up(st: &mut State, code: &Code, start: usize) {
-    let have = st.stack.len() - start;
-    let konst = usize::from(code.konst);
-    if st.nils.len() < konst {
-        let nil = st.nil();
-        st.nils.resize(konst, nil);
-    }
-    st.stack.extend_from_slice(&st.nils[have..konst]);
+    let nil = st.nil();
+    st.stack.resize(start + usize::from(code.konst), nil);
     st.stack.extend_from_slice(&code.consts);
 }
 
