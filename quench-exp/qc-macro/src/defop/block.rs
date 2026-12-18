@@ -7,7 +7,7 @@
 //! A nested prim (`val` or `test`) is an operand.
 //! Leaves: `(r X [OFF])` register, `(p X [OFF])` register address, `(k X)` the cell's constant,
 //! `(i X)` signed immediate, `(n X)` unsigned field, `(s d)` site, `(j d)` jump target, `(t N)`
-//! temporary, `vm`, `base`, `next` (the next cell), integers and Rust paths (`Arith::Add`).
+//! temporary, `vm`, `base`, `next` (the next cell), `cell` (this cell, which a fill may specialize), integers and Rust paths (`Arith::Add`).
 //!
 //! The resume point is derived, not written: it is saved on a path just before the first prim
 //! whose kind needs it (`try`, `try-act`, `sync`), and a `frame` prim records it itself. A guard
@@ -31,6 +31,9 @@ struct Flow {
 
 pub struct Printer<'p> {
     program: &'p Program,
+    /// The handler's name: the op, or `OP:FACT` for a variant specialized to a fact.
+    name: &'p str,
+    /// The op it runs.
     op: &'p str,
     colds: Vec<T>,
     /// Hoisted operands so far (ANF: no expression borrows `vm` while another holds it).
@@ -60,6 +63,11 @@ pub fn temps(b: &Tree, out: &mut std::collections::BTreeSet<i64>) {
         [Tree::Sym(h), ..] if h == "rt" => {}
         _ => items.iter().for_each(|i| temps(i, out)),
     }
+}
+
+/// `h_<Op>`, or `h_<Op>_<Fact>` for a variant.
+pub fn handler_name(name: &str) -> String {
+    format!("h_{}", name.replace(':', "_"))
 }
 
 pub fn temp(n: i64) -> String {
@@ -95,13 +103,14 @@ fn field(items: &[Tree], signed: bool) -> R<T> {
 }
 
 impl<'p> Printer<'p> {
-    pub fn new(program: &'p Program, op: &'p str) -> Printer<'p> {
-        Printer { program, op, colds: Vec::new(), fresh: 0, proved: Vec::new() }
+    pub fn new(program: &'p Program, name: &'p str) -> Printer<'p> {
+        let op = name.split(':').next().unwrap_or(name);
+        Printer { program, name, op, colds: Vec::new(), fresh: 0, proved: Vec::new() }
     }
 
     /// The op's handler and its cold handlers.
     pub fn op(mut self, body: &Tree) -> R<T> {
-        let hot = self.handler(&format!("h_{}", self.op), body, false)?;
+        let hot = self.handler(&handler_name(self.name), body, false)?;
         Ok(self.colds.into_iter().fold(hot, T::add))
     }
 
@@ -199,7 +208,7 @@ impl<'p> Printer<'p> {
 
     /// `(rt B...)`: a cold handler of its own, tail-called.
     fn cold(&mut self, bs: &[Tree], _saved: bool) -> R<(T, Flow)> {
-        let name = format!("h_{}_slow{}", self.op, self.colds.len());
+        let name = format!("{}_slow{}", handler_name(self.name), self.colds.len());
         let body = Tree::List(std::iter::once(Tree::Sym("seq".into())).chain(bs.iter().cloned()).collect());
         let proved = std::mem::take(&mut self.proved);
         let cold = self.handler(&name, &body, true)?;
@@ -316,6 +325,7 @@ fn int(t: &Tree) -> R<i64> {
 fn atom(a: &Tree) -> R<T> {
     match a {
         Tree::Sym(s) if s == "next" => Ok(next_cell()),
+        Tree::Sym(s) if s == "cell" => Ok(t().id("pc").p(".").id("cast_mut").paren(t())),
         Tree::Sym(s) => Ok(path(s)),
         Tree::Int(n) => Ok(t().lit(Literal::i64_unsuffixed(*n))),
         other => Err(format!("qc_ops!: unknown operand {other:?}")),

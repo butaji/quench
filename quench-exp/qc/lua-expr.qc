@@ -159,8 +159,8 @@
     (set! pc
           (cond ((lc-imm? rr) (emit lc-p (get cmp 2) (lc-operand l) (get rr 3) flag 0))
                 ((lc-imm? l) (emit lc-p (get cmp 3) (lc-operand rr) (get l 3) flag 0))
-                ((and eq (lc-constant? rr)) (emit lc-p "JeqK" (lc-operand l) (lc-value-const rr) flag 0))
-                ((and eq (lc-constant? l)) (emit lc-p "JeqK" (lc-operand rr) (lc-value-const l) flag 0))
+                ((and eq (lc-eq-constant? rr)) (emit lc-p "JeqK" (lc-operand l) (lc-eq-const rr) flag 0))
+                ((and eq (lc-eq-constant? l)) (emit lc-p "JeqK" (lc-operand rr) (lc-eq-const l) flag 0))
                 (else (let ((a (lc-operand l)) (b (lc-operand rr)))
                         (if (get cmp 4)
                             (emit lc-p (get cmp 1) b a flag 0)
@@ -169,6 +169,13 @@
     pc))
 
 (define (lc-constant? n) (or (lc-number? n) (= (get n 1) "str")))
+
+; An operand == compares with as a constant: a number, a string, nil or a boolean.
+(define (lc-eq-constant? n) (or (lc-constant? n) (= (get n 1) "nil") (= (get n 1) "true") (= (get n 1) "false")))
+(define (lc-eq-const n)
+  (cond ((lc-constant? n) (lc-value-const n))
+        ((= (get n 1) "nil") (lc-const nil))
+        (else (lc-const (= (get n 1) "true")))))
 
 ; A condition's value as a boolean in r.
 (define (lc-boolean e r)

@@ -151,6 +151,8 @@ impl<'p> Inline<'p> {
     fn operand(&mut self, a: &Tree) -> R<(T, T)> {
         let items = match a {
             Tree::Sym(s) if s == "vm" => return Ok((t(), t().id("vm"))),
+            // Native code has no cell for a fill to specialize.
+            Tree::Sym(s) if s == "cell" => return Ok((t(), super::block::path("std::ptr::null_mut").paren(t()))),
             Tree::Sym(s) => return Ok((t(), super::block::path(s))),
             Tree::Int(n) => return Ok((t(), t().lit(proc_macro::Literal::i64_unsuffixed(*n)))),
             Tree::List(items) => items,
