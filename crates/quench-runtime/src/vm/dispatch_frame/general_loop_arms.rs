@@ -47,7 +47,7 @@ impl Vm {
         // (including counted loops). Calls, errors and returns transfer control
         // outside this activation and cannot supply a loop edge.
         if s.pc <= instruction_pc && matches!(step, None | Some(Ok(StepResult::Continue))) {
-            self.note_back_edge(&mut s.cursor, s.pc, instruction_pc + 1 - s.pc);
+            self.note_back_edge(s, instruction_pc);
         }
         step
     }

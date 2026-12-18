@@ -8,7 +8,10 @@ use crate::bytecode::{Op, Operand, Register, WideInstruction};
 use crate::vm::operations::NumberRelation;
 use std::num::NonZeroU32;
 
-/// Each taken edge consumes one credit and leaves a representable counter.
+/// Maximum number of backward jumps between interrupt checks in either
+/// the packed interpreter or an installed lane.
+pub const BACK_EDGE_BATCH: u32 = 4096;
+
 /// A decoded forward step on the same counter, shared by reductions and copies.
 pub(super) fn unit_increment(step: WideInstruction, counter: Register) -> Option<()> {
     let Operation::Number(NumberOperation::IncDec(inc)) =
@@ -131,10 +134,23 @@ impl RelationalAdd {
         if step.op() == Op::WasmI32AddImmediate {
             return Self::immediate_pair(test, update, step);
         }
+        let plan = Self::script(test, update, step)?;
+        encode([plan.counter, plan.bound, plan.sum], plan.delta, plan.strict, false)
+    }
+
+    /// Prove the three rows preceding a jump back to the comparison.
+    /// Packed execution consumes the proof directly. Lane installation
+    /// encodes the same proof in the record's mode word.
+    pub(crate) fn script(
+        test: WideInstruction,
+        update: WideInstruction,
+        step: WideInstruction,
+    ) -> Option<Self> {
         let (counter, bound, strict) = bounds(test)?;
         let (sum, delta) = Operation::<u64, ()>::decode_generic(update)?.additive_recurrence()?;
         unit_increment(step, counter)?;
-        encode(independent(counter, bound, sum)?, delta, strict, false)
+        independent(counter, bound, sum)?;
+        Some(Self { counter, bound, sum, delta, strict })
     }
 
     /// Two in-place i32 additions. The update record owns its full signed
