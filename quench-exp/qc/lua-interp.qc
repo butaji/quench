@@ -24,6 +24,8 @@
 
 ; The kids of a node start after its tag and line.
 (define KIDS 3)
+; A numeric for's body; one without a step has a nil kid before it, past the end a length sees.
+(define FORNUM-BODY 7)
 
 ; ---- blocks and statements ----
 
@@ -50,7 +52,7 @@
     (cond ((> j (len names)) (li-effects exprs j env) (li-block b (+ i 1) inner ret brk until))
           ((and (= j (len exprs)) (< j (len names)) (li-multi? exprs))
            (li-local-values s j b i env inner ret brk until))
-          (else (let ((c (cell (at (get s 2) (li-ev-at exprs j env)) (li-name (get names j)))))
+          (else (let ((c (cell (at (get s 2) (li-ev-at exprs j env)) (li-name (get names j)) (ic-mut? (li-name (get names j)) env))))
           (li-local s (+ j 1) b i env (list (li-name (get names j)) c inner) ret brk until))))))
 
 ; Whether the last of a list of expressions passes all its values.
@@ -62,18 +64,18 @@
   (let ((ns (get s 3)) (e (get (get s 4) j)) (m (- (len (get s 3)) (- j 1))))
     (cond ((= m 2)
            (let-values ((x1 x2) (li-ev e env))
-             (let ((c1 (cell x1 (li-name (get ns j)))) (c2 (cell x2 (li-name (get ns (+ j 1))))))
+             (let ((c1 (cell x1 (li-name (get ns j)) (ic-mut? (li-name (get ns j)) env))) (c2 (cell x2 (li-name (get ns (+ j 1))) (ic-mut? (li-name (get ns (+ j 1))) env))))
                (li-block b (+ i 1) (list (li-name (get ns (+ j 1))) c2 (list (li-name (get ns j)) c1 inner))
                          ret brk until))))
           ((= m 3)
            (let-values ((x1 x2 x3) (li-ev e env))
-             (let ((c1 (cell x1 (li-name (get ns j)))) (c2 (cell x2 (li-name (get ns (+ j 1))))) (c3 (cell x3 (li-name (get ns (+ j 2))))))
+             (let ((c1 (cell x1 (li-name (get ns j)) (ic-mut? (li-name (get ns j)) env))) (c2 (cell x2 (li-name (get ns (+ j 1))) (ic-mut? (li-name (get ns (+ j 1))) env))) (c3 (cell x3 (li-name (get ns (+ j 2))) (ic-mut? (li-name (get ns (+ j 2))) env))))
                (li-block b (+ i 1) (list (li-name (get ns (+ j 2))) c3 (list (li-name (get ns (+ j 1))) c2
                                          (list (li-name (get ns j)) c1 inner)))
                          ret brk until))))
           ((= m 4)
            (let-values ((x1 x2 x3 x4) (li-ev e env))
-             (let ((c1 (cell x1 (li-name (get ns j)))) (c2 (cell x2 (li-name (get ns (+ j 1))))) (c3 (cell x3 (li-name (get ns (+ j 2))))) (c4 (cell x4 (li-name (get ns (+ j 3))))))
+             (let ((c1 (cell x1 (li-name (get ns j)) (ic-mut? (li-name (get ns j)) env))) (c2 (cell x2 (li-name (get ns (+ j 1))) (ic-mut? (li-name (get ns (+ j 1))) env))) (c3 (cell x3 (li-name (get ns (+ j 2))) (ic-mut? (li-name (get ns (+ j 2))) env))) (c4 (cell x4 (li-name (get ns (+ j 3))) (ic-mut? (li-name (get ns (+ j 3))) env))))
                (li-block b (+ i 1) (list (li-name (get ns (+ j 3))) c4 (list (li-name (get ns (+ j 2))) c3
                                          (list (li-name (get ns (+ j 1))) c2 (list (li-name (get ns j)) c1 inner))))
                          ret brk until))))
@@ -111,7 +113,7 @@
            (with-break (fn (k) (while #t (li-block (get s 3) KIDS env ret k (get s 4))))))
           ((= tag "fornum")
            (with-break (fn (k) (for (x (li-ev (get s 4) env) (li-ev (get s 5) env) (li-step s env))
-                                 (let ((c (cell x (get s 3)))) (li-block (get s 7) KIDS (list (get s 3) c env) ret k nil))))))
+                                 (let ((c (cell x (get s 3) (ic-mut? (get s 3) env)))) (li-block (get s FORNUM-BODY) KIDS (list (get s 3) c env) ret k nil))))))
           ((= tag "function") (li-store (get s 3) (li-ev (get s 4) env) env))
           ((= tag "forin") (with-break (fn (k) (li-forin s env ret k))))
           ((= tag "break") (throw brk nil))
@@ -133,7 +135,7 @@
   (cond ((> j (len ts)) (li-effects es j env))
         ((and (= j (len es)) (< j (len ts)) (li-multi? es)) (li-assign-values ts (get es j) j env))
         ((= (len ts) KIDS) (li-store (get ts j) (li-ev-at es j env) env) (li-effects es (+ j 1) env))
-        (else (let ((c (cell (li-ev-at es j env))))
+        (else (let ((c (cell (li-ev-at es j env) nil #f)))
                 (li-assign ts es (+ j 1) env)
                 (li-store (get ts j) (cell-get c) env)))))
 
@@ -159,12 +161,12 @@
 (define (li-forin-body s f st ctl env ret k)
   (let ((ns (get s 3)) (b (get s 5)) (n (- (len (get s 3)) (- KIDS 1))))
     (cond ((= n 1) (forin (x1) (f st ctl)
-                     (let ((c1 (cell x1 (get ns 3)))) (li-block b KIDS (list (get ns 3) c1 env) ret k nil))))
+                     (let ((c1 (cell x1 (get ns 3) (ic-mut? (get ns 3) env)))) (li-block b KIDS (list (get ns 3) c1 env) ret k nil))))
           ((= n 2) (forin (x1 x2) (f st ctl)
-                     (let ((c1 (cell x1 (get ns 3))) (c2 (cell x2 (get ns 4))))
+                     (let ((c1 (cell x1 (get ns 3) (ic-mut? (get ns 3) env))) (c2 (cell x2 (get ns 4) (ic-mut? (get ns 4) env))))
                        (li-block b KIDS (list (get ns 4) c2 (list (get ns 3) c1 env)) ret k nil))))
           ((= n 3) (forin (x1 x2 x3) (f st ctl)
-                     (let ((c1 (cell x1 (get ns 3))) (c2 (cell x2 (get ns 4))) (c3 (cell x3 (get ns 5))))
+                     (let ((c1 (cell x1 (get ns 3) (ic-mut? (get ns 3) env))) (c2 (cell x2 (get ns 4) (ic-mut? (get ns 4) env))) (c3 (cell x3 (get ns 5) (ic-mut? (get ns 5) env))))
                        (li-block b KIDS (list (get ns 5) c3 (list (get ns 4) c2 (list (get ns 3) c1 env))) ret k nil))))
           (else (fail "lua-interp: a generic for of more than three names")))))
 
@@ -251,5 +253,40 @@
         (put! t (li-ev (get f 3) env) (li-ev (get f 4) env))
         (li-fields t fields (+ j 1) env))))
 
+; ---- assigned names: a local no assignment names is immutable, so its facts outlive every use ----
+
+; The environment entry holding the chunk's assigned names, a static list (name rest). Lua
+; names never contain "%", so no local shadows it.
+(define MUTS "%muts")
+
+(define (ic-mut? name env) (li-member? name (ic-lookup env MUTS)))
+
+(define (li-member? name names)
+  (cond ((not names) #f)
+        ((= (get names 1) name) #t)
+        (else (li-member? name (get names 2)))))
+
+; The names the assignments and function statements in tree t target, added to acc.
+(define (li-assigned t acc)
+  (if (= (kind t) "table")
+      (let ((a (li-assigned-at t acc)) (i 1))
+        (while (<= i (len t))
+          (set! a (li-assigned (get t i) a))
+          (set! i (+ i 1)))
+        a)
+      acc))
+
+(define (li-assigned-at t acc)
+  (cond ((= (get t 1) "assign") (li-targets (get t 3) KIDS acc))
+        ((= (get t 1) "function") (li-target (get t 3) acc))
+        ((= (get t 1) "fornum") (li-assigned (get t FORNUM-BODY) acc))
+        (else acc)))
+
+(define (li-targets ts j acc)
+  (if (> j (len ts)) acc (li-targets ts (+ j 1) (li-target (get ts j) acc))))
+
+(define (li-target t acc) (if (= (get t 1) "name") (list (get t 3) acc) acc))
+
 ; A chunk {chunk, line, block}: its block, run as the main function's body.
-(define (li-run chunk) (with-return (fn (ret) (li-block (get chunk 3) KIDS nil ret nil nil))))
+(define (li-run chunk)
+  (with-return (fn (ret) (li-block (get chunk 3) KIDS (list MUTS (li-assigned chunk nil) nil) ret nil nil))))

@@ -295,7 +295,7 @@
   (cond ((= t "CELL") (sd-cell e env st))
         ((= t "STEAL") (sd-steal e env st))
         ((= t "CGET") (get (get env (get e 2)) 2))
-        ((= t "CSET") (list "set!" (get (get env (get e 2)) 2) (sx (get e 3) env st)))
+        ((= t "CSET") (sd-cset (get (get env (get e 2)) 2) (sx (get e 3) env st) st))
         ((= t "ESC") (sd-escape e env st))
         ((= t "FOR") (sd-for e env st))
         ((= t "THROW") (sd-throw e env st))
@@ -411,7 +411,7 @@
     (push (get st "seen") (list fname key name))
     name))
 
-; ---- functions, cells and escapes ----
+; ---- functions and escapes (cells: mix-cells.qc) ----
 
 ; ("FN" slots assigned body vararg)
 (define (sd-fn e env st)
@@ -428,21 +428,6 @@
       (put! st "fnd" fnd)
       (put! st "wd" wd)
       (list "fn" params body))))
-
-; ("CELL" slot init body): a cell is a residual variable.
-(define (sd-cell e env st)
-  (let ((c (sx (get e 3) env st)) (v (fresh st #t)))
-    (name-var v (sv (get e 5) env st) st)
-    (put! env (get e 2) (list "cell" v))
-    (list "let" (list (list v c)) (sx (get e 4) env st))))
-
-; ("STEAL" slot param body): the cell is the variable of a parameter nothing else reads.
-(define (sd-steal e env st)
-  (let ((v (get env (get e 3))))
-    (put! (get st "mut") v #t)
-    (name-var v (sv (get e 5) env st) st)
-    (put! env (get e 2) (list "cell" v))
-    (sx (get e 4) env st)))
 
 ; ("ESC" kind slot body): kind "ret" (the body of a function) or "brk" (around a while).
 (define (sd-escape e env st)

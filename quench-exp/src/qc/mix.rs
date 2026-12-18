@@ -18,7 +18,8 @@ pub const MIX: [&str; 3] = [
     concat!(
         include_str!("../../qc/mix-spec.qc"),
         include_str!("../../qc/mix-fold.qc"),
-        include_str!("../../qc/mix-values.qc")
+        include_str!("../../qc/mix-values.qc"),
+        include_str!("../../qc/mix-cells.qc")
     ),
     include_str!("../../qc/mix-resolve.qc"),
     include_str!("../../qc/mix-bta.qc"),
@@ -104,7 +105,7 @@ pub fn text(vm: &mut Vm, program: Value) -> String {
 
 fn tree(vm: &mut Vm, v: Value) -> Tree {
     if let Some(s) = vm.str_bytes(v) {
-        return Tree::Sym(String::from_utf8_lossy(s).into_owned());
+        return crate::qc::reader::atom(&String::from_utf8_lossy(s));
     }
     if crate::qc::vm_heap::kind(v) != "table" {
         return crate::qc::heap::Heap::tree(vm, v).unwrap_or_else(|| atom(v));

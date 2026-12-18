@@ -7,7 +7,7 @@
 ;   ("const" v) ("var" slot) ("glob" name) ("ext" name) ("if" c t e) ("do" e...)
 ;   ("let" slot init body) ("set" slot e) ("while" c body) ("call" fname args...)
 ;   ("prim" op args...) ("fn" slots body vararg) ("dcall" f args...) ("and" a b) ("or" a b)
-;   ("cell" slot init body name) ("steal" slot param-slot body name) ("cget" slot) ("cset" slot e)
+;   ("cell" slot init body name mut) ("steal" slot param-slot body name mut) ("cget" slot) ("cset" slot e)
 ;   ("esc" "ret"|"brk" slot body) ("throw" slot e) ("gget" name) ("gset" name e)
 ;   ("at" line e) ("loop" c body) ("for" slot start limit step body) ("forin" slots f s ctl body) ("letv" slots e body)
 ;   ("va" slot body) ("varef" slot) ("throw*" slot args...)
@@ -112,8 +112,9 @@
         ((= i (len e)) (rs (get e i) sc fi fp))
         (else (list op (rs (get e i) sc fi fp) (rs-logic op e (+ i 1) sc fi fp)))))
 
-; (cell e) or (cell e name): name, a static string, names the residual variable for messages.
-(define (cell-form? x) (and (pair? x) (= (get x 1) "cell") (or (= (len x) 2) (= (len x) 3))))
+; (cell e), (cell e name) or (cell e name mut): name, a static string, names the residual variable
+; for messages; mut, static, says whether anything assigns the cell (#t when left out).
+(define (cell-form? x) (and (pair? x) (= (get x 1) "cell") (>= (len x) 2) (<= (len x) 4)))
 (define (fn-form? x) (and (pair? x) (= (get x 1) "fn")))
 (define (va-form? x) (and (pair? x) (= (get x 1) "call*") (= (get x 2) "va-pack")))
 
@@ -132,11 +133,12 @@
 ; A cell over a parameter of the nearest fn that nothing after reads takes the parameter's
 ; variable over; any other cell is a new variable.
 (define (rs-cell e j slot init sc inner fi fp)
-  (let ((x (get init 2)) (name (rs (get init 3) sc fi fp)))
+  (let ((x (get init 2)) (name (rs (get init 3) sc fi fp))
+        (mut (if (= (len init) 4) (rs (get init 4) sc fi fp) (list "const" #t))))
     (let ((from (and (sym? x) (lookup sc x))))
       (if (and from (get fp from) (not (occurs-from? x (get e 2) (+ j 1))) (not (occurs-from? x e 3)))
-          (list "steal" slot from (rs-let e (+ j 1) inner fi fp) name)
-          (list "cell" slot (rs x sc fi fp) (rs-let e (+ j 1) inner fi fp) name)))))
+          (list "steal" slot from (rs-let e (+ j 1) inner fi fp) name mut)
+          (list "cell" slot (rs x sc fi fp) (rs-let e (+ j 1) inner fi fp) name mut)))))
 
 (define (local-slot x sc)
   (or (and (sym? x) (lookup sc x)) (bta-error (.. "not a local: " x))))
