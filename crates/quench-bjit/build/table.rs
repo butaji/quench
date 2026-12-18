@@ -12,11 +12,12 @@ pub(super) fn stencil_rows<'data>(
 ) -> (Rows, Counts) {
     let mut counts = Counts::default();
     let mut buffer = Vec::new();
+    let mut address = Vec::new();
     let rows = rows
         .filter_map(|row| {
             // A row that fails a check is recorded (`FAILED_ROWS`) and the shard goes on with the next.
             let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                checked_row(arch, &row, &mut counts, &mut buffer)
+                checked_row(arch, &row, &mut counts, &mut buffer, &mut address)
             }));
             checked
                 .map_err(|failure| {
@@ -47,12 +48,13 @@ fn checked_row(
     row: &ObjectRow,
     counts: &mut Counts,
     buffer: &mut Vec<iced_x86::Instruction>,
+    address: &mut Vec<usize>,
 ) -> TableRow {
     let decoded = transfer::Instructions::read(arch, row.code, buffer);
     let (relocs, eligible) = relocations(&decoded, row);
     let is_row = arch == Arch::X86_64 && checks::is_row(&row.name);
     let laid = match decoded {
-        transfer::Instructions::X86(row) if is_row && eligible => row.reorder(&relocs),
+        transfer::Instructions::X86(row) if is_row && eligible => row.reorder(&relocs, address),
         _ => None,
     };
     let (code, relocs, hot_len) = laid.map_or_else(

@@ -211,7 +211,7 @@ impl<'a> Decoded<'a> {
 
     /// Reuse the drained decoder storage for the encoder. Rows without a
     /// continuation keep their built bytes.
-    pub(crate) fn reorder(self, relocs: &[Reloc]) -> Option<Layout> {
+    pub(crate) fn reorder(self, relocs: &[Reloc], address: &mut Vec<usize>) -> Option<Layout> {
         if !relocs.iter().any(continues) || self.already_placed(relocs) {
             return None;
         }
@@ -222,7 +222,7 @@ impl<'a> Decoded<'a> {
         let mut ops = operations(self.code, self.buffer, &fields)?;
         let tail = entry_tail(&ops);
         fold_trampolines(&mut ops, tail);
-        assemble(&ops, placement(&ops, tail)?, self.buffer, tail)
+        assemble(&ops, placement(&ops, tail)?, self.buffer, address, tail)
     }
 }
 
@@ -431,11 +431,13 @@ fn assemble(
     ops: &[Op],
     parts: [Part; 2],
     buffer: &mut Vec<Instruction>,
+    address: &mut Vec<usize>,
     tail: Tail,
 ) -> Option<Layout> {
     let blocks = encode(ops, &parts, buffer)?;
     let hot_len = blocks.first()?.code_buffer.len();
-    let mut address = vec![0; ops.len()];
+    // Placement covers every op. Reuse the shard buffer across rows.
+    address.resize(ops.len(), 0);
     let mut code = Vec::new();
     for (indexes, block) in parts.iter().zip(blocks) {
         for (k, offset) in indexes.clone().zip(block.new_instruction_offsets) {
@@ -455,7 +457,7 @@ fn assemble(
     };
     let mut end = layout.code.len();
     for k in parts.into_iter().flatten().rev() {
-        layout.relocate(ops, &address, k, end)?;
+        layout.relocate(ops, address, k, end)?;
         end = address[k];
     }
     layout.relocs.sort_unstable();

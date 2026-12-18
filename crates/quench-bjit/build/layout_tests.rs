@@ -1,7 +1,7 @@
 use super::*;
 
 fn reorder(code: &[u8], relocs: &[Reloc]) -> Option<Layout> {
-    Decoded::read(&mut Vec::new(), code).reorder(relocs)
+    Decoded::read(&mut Vec::new(), code).reorder(relocs, &mut Vec::new())
 }
 
 const EXIT0: u8 = 2;
@@ -150,18 +150,22 @@ fn a_cold_block_between_the_continuation_and_the_trampoline_moves() {
 #[test]
 fn a_shard_reuses_storage_across_rejected_and_encoded_rows() {
     let mut buffer = Vec::new();
+    let mut address = vec![usize::MAX; 4];
+    let storage = address.as_ptr();
     let next = [successor(1, 0)];
     for _ in 0..2 {
         let rejected = Decoded::read(&mut buffer, &[NOP, NOP, 0xc3]);
-        assert!(rejected.reorder(&[]).is_none());
+        assert!(rejected.reorder(&[], &mut address).is_none());
         let row = Decoded::read(&mut buffer, &HOLE_JMP);
         assert_eq!(row.instructions().len(), 1);
-        assert!(row.reorder(&next).is_none());
+        assert!(row.reorder(&next, &mut address).is_none());
         let code = [&[JE_REL8, 5][..], &HOLE_JMP, &HOLE_JMP].concat();
         let layout = Decoded::read(&mut buffer, &code)
-            .reorder(&[successor(3, 0), successor(8, EXIT0)])
+            .reorder(&[successor(3, 0), successor(8, EXIT0)], &mut address)
             .unwrap();
         assert_eq!(layout.hot_len, layout.code.len());
+        assert_eq!(address.as_ptr(), storage);
+        assert_eq!(address, [0, JCC_LEN]);
     }
 }
 
@@ -182,7 +186,7 @@ fn near_guards_need_sorted_external_fields_to_stay_in_place() {
     assert!(!row.already_placed(&fields[1..]));
     assert!(!row.already_placed(&[fields[1], fields[0]]));
     assert!(!row.already_placed(&[fields[0], fields[0], fields[1]]));
-    assert!(row.reorder(&fields).is_none());
+    assert!(row.reorder(&fields, &mut Vec::new()).is_none());
     assert!(reorder(&code, &fields[1..]).is_some());
 }
 
