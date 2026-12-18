@@ -22,17 +22,24 @@ pub fn page_size() -> usize {
 /// With ordinary fault-around, dropping its headers and startup instructions
 /// just faults the same windows back in. Release only library text used during relocation.
 pub fn release_loader_code() {
-    walk(Release::<false>(0));
+    walk(Release(LoaderText, 0));
 }
 
 /// Release clean code and constants without inspecting the page map.
 pub fn release_clean() {
-    walk(Release::<true>(0));
+    walk(Release(AllImages, 0));
+}
+
+/// Only the executable has phase-ordered text. Constants and shared libraries
+/// serve both realm creation and host initialization, so keep them resident
+/// across these boundaries until the entry is ready.
+pub fn release_bootstrap_text(marker: extern "C" fn() -> u32) {
+    walk(Release(BootstrapText, marker as *const () as usize));
 }
 
 /// Retain text through the last page preceding the phase boundary.
 pub fn release_after(marker: extern "C" fn() -> u32) {
-    walk(Release::<true>(marker as *const () as usize));
+    walk(Release(AllImages, marker as *const () as usize));
 }
 
 /// Include clean runs from the executable's relocated data. Discovery may
@@ -59,22 +66,46 @@ fn discard(start: usize, end: usize) {
 
 trait Action {
     const REGISTER: bool;
-    const INCLUDE_MAIN: bool = true;
+    type Scope: Mappings;
     fn apply(&self, start: usize, end: usize, page: usize);
 }
 
-struct Release<const INCLUDE_MAIN: bool>(usize);
+/// Select the owner before walking headers. Only process-wide actions
+/// include main-image constants. Libraries contribute text to releases.
+trait Mappings {
+    const MAIN: bool = true;
+    const LIBRARIES: bool = true;
+    const MAIN_DATA: bool = false;
+}
 
-impl<const MAIN: bool> Release<MAIN> {
+struct LoaderText;
+struct BootstrapText;
+struct AllImages;
+
+impl Mappings for LoaderText {
+    const MAIN: bool = false;
+}
+
+impl Mappings for BootstrapText {
+    const LIBRARIES: bool = false;
+}
+
+impl Mappings for AllImages {
+    const MAIN_DATA: bool = true;
+}
+
+struct Release<L>(L, usize);
+
+impl<L: Mappings> Release<L> {
     fn first_page(&self, start: usize, end: usize, page: usize) -> usize {
         // Test membership before rounding. A boundary in the final page
         // leaves an empty suffix, never the entire text segment.
-        if (start..end).contains(&self.0) { self.0.next_multiple_of(page) } else { start }
+        if (start..end).contains(&self.1) { self.1.next_multiple_of(page) } else { start }
     }
 }
 
-impl<const MAIN: bool> Action for Release<MAIN> {
-    const INCLUDE_MAIN: bool = MAIN;
+impl<L: Mappings> Action for Release<L> {
+    type Scope = L;
     const REGISTER: bool = false;
 
     fn apply(&self, start: usize, end: usize, page: usize) {
@@ -140,8 +171,8 @@ impl<A: Action> Walk<A> {
     /// Classify once per object before borrowing any of its program headers.
     fn select_image(name: Option<libc::c_char>) -> Option<Image> {
         match name {
-            Some(0) if A::INCLUDE_MAIN => Some(Image::Main),
-            Some(first) if first == b'/' as libc::c_char => Some(Image::Library),
+            Some(0) if A::Scope::MAIN => Some(Image::Main),
+            Some(first) if A::Scope::LIBRARIES && first == b'/' as libc::c_char => Some(Image::Library),
             _ => None,
         }
     }
@@ -150,7 +181,11 @@ impl<A: Action> Walk<A> {
         let relro = h.p_type == libc::PT_GNU_RELRO;
         let read_only = h.p_type == libc::PT_LOAD && h.p_flags & libc::PF_W == 0;
         let code = h.p_flags & libc::PF_X != 0;
-        let selected = if A::REGISTER { read_only || relro } else { read_only && (image == Image::Main || code) };
+        let selected = if A::REGISTER {
+            read_only || relro
+        } else {
+            read_only && (code || (A::Scope::MAIN_DATA && image == Image::Main))
+        };
         if !selected || h.p_memsz == 0 {
             return None;
         }
@@ -169,25 +204,43 @@ mod tests {
 
     #[test]
     fn boundary_in_final_page_retains_the_entire_prefix() {
-        assert_eq!(Release::<true>(0x3fff).first_page(0x1000, 0x4000, 4096), 0x4000);
-        assert_eq!(Release::<true>(0x2000).first_page(0x1000, 0x4000, 4096), 0x2000);
-        assert_eq!(Release::<true>(0x4000).first_page(0x1000, 0x4000, 4096), 0x1000);
+        assert_eq!(Release(AllImages, 0x3fff).first_page(0x1000, 0x4000, 4096), 0x4000);
+        assert_eq!(Release(AllImages, 0x2000).first_page(0x1000, 0x4000, 4096), 0x2000);
+        assert_eq!(Release(AllImages, 0x4000).first_page(0x1000, 0x4000, 4096), 0x1000);
     }
 
     #[test]
     fn preinit_skips_the_executable_until_the_full_release() {
-        type Loader = Walk<Release<false>>;
+        type Loader = Walk<Release<LoaderText>>;
         assert_eq!(Loader::select_image(Some(0)), None);
         assert_eq!(Loader::select_image(Some(b'/' as libc::c_char)), Some(Image::Library));
         assert_eq!(Loader::select_image(None), None);
         assert_eq!(Loader::select_image(Some(b'l' as libc::c_char)), None);
-        assert_eq!(Walk::<Release<true>>::select_image(Some(0)), Some(Image::Main));
+        assert_eq!(Walk::<Release<AllImages>>::select_image(Some(0)), Some(Image::Main));
+    }
+
+    #[test]
+    fn bootstrap_retires_only_main_text() {
+        type Bootstrap = Walk<Release<BootstrapText>>;
+        assert_eq!(Bootstrap::select_image(Some(0)), Some(Image::Main));
+        assert_eq!(Bootstrap::select_image(Some(b'/' as libc::c_char)), None);
+        let walk = Walk { action: Release(BootstrapText, 0), page: 4096 };
+        // SAFETY: ELF program headers contain only integers.
+        let mut h: libc::Elf64_Phdr = unsafe { std::mem::zeroed() };
+        h.p_type = libc::PT_LOAD;
+        h.p_memsz = 4096;
+        h.p_flags = libc::PF_R;
+        assert_eq!(walk.range(4096, Image::Main, &h), None);
+        h.p_flags |= libc::PF_X;
+        assert_eq!(walk.range(4096, Image::Main, &h), Some((4096, 8192)));
+        h.p_flags |= libc::PF_W;
+        assert_eq!(walk.range(4096, Image::Main, &h), None);
     }
 
     #[test]
     fn release_excludes_writable_loads_library_data_and_relro() {
-        let walk = Walk { action: Release::<true>(0), page: 4096 };
-        let loader = Walk { action: Release::<false>(0), page: 4096 };
+        let walk = Walk { action: Release(AllImages, 0), page: 4096 };
+        let loader = Walk { action: Release(LoaderText, 0), page: 4096 };
         // SAFETY: ELF program headers contain only integers.
         let mut h: libc::Elf64_Phdr = unsafe { std::mem::zeroed() };
         h.p_type = libc::PT_LOAD;
