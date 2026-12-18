@@ -10,12 +10,14 @@
 //! function that contains a form not covered here (`reset`, `shift`) or takes variadic parameters
 //! is printed as closures only (`emit::compile` refuses it), so every program still runs.
 
+mod binary;
 mod codec;
 mod emit;
 mod run;
 #[cfg(test)]
 mod tests;
 
+pub use binary::{BinArgs, Operator, op};
 pub use codec::{decode, encode};
 pub use emit::{Links, Lifts, compile};
 pub use run::{Frame, frame_up, run};
@@ -37,8 +39,14 @@ const CONST_BIT: Opnd = 0x8000;
 #[derive(Clone, Copy)]
 pub enum Ins {
     Mov { dst: Reg, src: Opnd },
-    /// An integer or double operation with the row as its fallback.
-    Bin { op: Binary, row: u16, dst: Reg, a: Opnd, b: Opnd },
+    /// An integer or double operation with the row as its fallback, one opcode per operator (see
+    /// `bin_ops`).
+    Add(BinArgs),
+    Sub(BinArgs),
+    Mul(BinArgs),
+    Lt(BinArgs),
+    Le(BinArgs),
+    Eq(BinArgs),
     /// A hot heap row on one, two or three operands, called directly (no row fallback).
     Heap1 { row: HeapRow, dst: Reg, a: Opnd },
     Heap2 { row: HeapRow, dst: Reg, a: Opnd, b: Opnd },
@@ -116,9 +124,11 @@ impl Code {
 /// The slot an instruction writes, if it writes one.
 #[must_use]
 fn written(ins: &Ins) -> Option<Reg> {
+    if let Some((_, args)) = ins.as_bin() {
+        return Some(args.dst);
+    }
     match *ins {
         Ins::Mov { dst, .. }
-        | Ins::Bin { dst, .. }
         | Ins::Heap1 { dst, .. }
         | Ins::Heap2 { dst, .. }
         | Ins::Heap3 { dst, .. }
@@ -133,9 +143,12 @@ fn written(ins: &Ins) -> Option<Reg> {
 /// The slots an instruction reads (its operands, not its argument table).
 #[must_use]
 fn reads(ins: &Ins) -> [Option<Opnd>; 3] {
+    if let Some((_, args)) = ins.as_bin() {
+        return [Some(args.a), Some(args.b), None];
+    }
     match *ins {
         Ins::Mov { src: a, .. } | Ins::Ret { src: a } | Ins::Branch { c: a, .. } => [Some(a), None, None],
-        Ins::Bin { a, b, .. } | Ins::CmpBranch { a, b, .. } => [Some(a), Some(b), None],
+        Ins::CmpBranch { a, b, .. } => [Some(a), Some(b), None],
         Ins::Heap1 { a, .. } => [Some(a), None, None],
         Ins::Heap2 { a, b, .. } => [Some(a), Some(b), None],
         Ins::Heap3 { a, b, c, .. } => [Some(a), Some(b), Some(c)],

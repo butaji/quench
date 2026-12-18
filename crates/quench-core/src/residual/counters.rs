@@ -51,7 +51,7 @@ pub struct Counters {
 const fn kind(ins: Ins) -> usize {
     match ins {
         Ins::Mov { .. } => 0,
-        Ins::Bin { .. } => 1,
+        Ins::Add(_) | Ins::Sub(_) | Ins::Mul(_) | Ins::Lt(_) | Ins::Le(_) | Ins::Eq(_) => 1,
         Ins::Heap1 { .. } | Ins::Heap2 { .. } | Ins::Heap3 { .. } => 2,
         Ins::Row { .. } => 3,
         Ins::Call { .. } => 4,
