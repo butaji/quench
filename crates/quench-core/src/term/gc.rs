@@ -9,6 +9,37 @@ use super::{GROWTH, LOAD_DEN, LOAD_NUM, Node, Store, T};
 /// The live count before the first collection is due, and the least it is set to after one.
 const GC_MIN_LIVE: usize = 1 << 16;
 
+/// The free cells of the machine's heap. A cell's address is an integer term, so a collection frees
+/// every cell no reachable integer names; `free` lists the slots `alloc` takes first. Image cells are
+/// pinned: they are roots of every collection and never freed.
+#[derive(Default)]
+pub struct CellLiveness {
+    free: Vec<usize>,
+    pinned: usize,
+}
+
+impl CellLiveness {
+    /// The liveness of the `count` cells an image holds: all pinned.
+    #[must_use]
+    pub fn pinned(count: usize) -> Self {
+        Self { free: Vec::new(), pinned: count }
+    }
+
+    /// Stores `cell` in a free slot of `heap`, or in a new one, and returns its address.
+    pub fn alloc(&mut self, heap: &mut Vec<Vec<T>>, cell: Vec<T>) -> usize {
+        match self.free.pop() {
+            Some(a) => {
+                heap[a] = cell;
+                a
+            }
+            None => {
+                heap.push(cell);
+                heap.len() - 1
+            }
+        }
+    }
+}
+
 impl Store {
     /// Whether the live count has reached the level at which a collection is due.
     #[must_use]
@@ -16,22 +47,36 @@ impl Store {
         self.live >= self.gc_due_at.max(GC_MIN_LIVE)
     }
 
-    /// Frees every overlay node not reachable from `roots` or `nil`.
-    pub fn collect(&mut self, roots: &[T]) {
+    /// Frees every overlay node not reachable from `roots` or `nil`, and every cell of `heap` that no
+    /// reachable integer addresses. A reachable cell's contents are marked too.
+    pub fn collect(&mut self, roots: &[T], heap: &mut Vec<Vec<T>>, cells: &mut CellLiveness) {
         let base = self.base_len();
         let mut marked = vec![false; self.nodes.len()];
+        let mut cell_marked = vec![false; heap.len()];
         let mut work = roots.to_vec();
         work.push(self.nil);
+        for a in 0..cells.pinned {
+            cell_marked[a] = true;
+            work.extend_from_slice(&heap[a]);
+        }
         while let Some(T(t)) = work.pop() {
             let Some(i) = (t as usize).checked_sub(base) else { continue };
             if marked[i] {
                 continue;
             }
             marked[i] = true;
-            if let Node::List(items) = &self.nodes[i] {
-                work.extend_from_slice(items);
+            match &self.nodes[i] {
+                Node::List(items) => work.extend_from_slice(items),
+                Node::Int(addr) => {
+                    if let Some(a) = usize::try_from(*addr).ok().filter(|&a| a < cell_marked.len() && !cell_marked[a]) {
+                        cell_marked[a] = true;
+                        work.extend_from_slice(&heap[a]);
+                    }
+                }
+                _ => {}
             }
         }
+        sweep_cells(heap, cells, &cell_marked);
         self.free.clear();
         for i in (0..self.nodes.len()).rev() {
             self.freed[i] = !marked[i];
@@ -44,10 +89,24 @@ impl Store {
         self.rebuild_index((self.live * LOAD_DEN / LOAD_NUM).next_power_of_two());
         self.gc_due_at = self.live * GROWTH;
     }
+
+}
+
+/// Clears the cells no mark reached, and lists them as the free slots (a freed slot is listed
+/// again only if no mark reached it, so the list never names a cell twice).
+fn sweep_cells(heap: &mut [Vec<T>], cells: &mut CellLiveness, cell_marked: &[bool]) {
+    cells.free.clear();
+    for a in cells.pinned..heap.len() {
+        if !cell_marked[a] {
+            heap[a] = Vec::new();
+            cells.free.push(a);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::CellLiveness;
     use crate::term::{Store, T};
 
     const KEPT: i64 = 7;
@@ -62,7 +121,7 @@ mod tests {
         let list = store.list(&[kept, nil]);
         let garbage: Vec<T> = (0..COUNT).map(|i| store.int(GARBAGE + i)).collect();
         let before = store.nodes.len();
-        store.collect(&[list]);
+        store.collect(&[list], &mut Vec::new(), &mut CellLiveness::default());
         assert_eq!(store.live, before - garbage.len());
         assert_eq!(store.int(KEPT), kept, "a root keeps its index");
         assert_eq!(store.list(&[kept, nil]), list, "the index still finds live terms");

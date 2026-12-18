@@ -17,6 +17,7 @@ use rustc_hash::FxHasher;
 
 mod base;
 mod gc;
+pub use gc::CellLiveness;
 mod names;
 
 pub use base::{Base, Layout, Map, NAME_BYTES, RECORD_WORDS, TAG_BYTES, TAG_COUNT, TAG_F64, TAG_INT, TAG_LIST, TAG_SYM, WORD, index_for};
