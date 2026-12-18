@@ -62,6 +62,13 @@ impl Emit<'_> {
         Ok(block(stmts, f(names)))
     }
 
+    /// A constant field key and a fresh inline-cache site for its access.
+    fn field(&mut self, key: &[u8]) -> (T, T) {
+        let site = call(&["rt", "site"], [t().id("k").p(".").id("sites"), t().usize(self.sites)]);
+        self.sites += 1;
+        (self.string(key), site)
+    }
+
     pub fn operator(&mut self, h: &str, args: &[Tree]) -> R<Option<T>> {
         let code = match (h, args) {
             (_, [_]) if lookup(UNARY_ARITH, h).is_some() => {
@@ -75,6 +82,14 @@ impl Emit<'_> {
                 self.with_operands(args, |n| arith(op, n[0].clone(), n[1].clone()))?
             }
             (_, [l, r]) if COMPARE.iter().any(|c| c.0 == h) => call(&["Value", "bool"], [self.compare(h, l, r)?]),
+            ("get", [o, Tree::Str(key)]) => {
+                let (key, site) = self.field(key);
+                self.with_operands(std::slice::from_ref(o), |n| tried(rt("get_field", [n[0].clone(), key, site])))?
+            }
+            ("put!", [o, Tree::Str(key), v]) => {
+                let (key, site) = self.field(key);
+                self.with_operands(&[o.clone(), v.clone()], |n| block(tried(rt("put_field", [n[0].clone(), key, n[1].clone(), site])).p(";"), value("NIL")))?
+            }
             ("get", [_, _]) => self.with_operands(args, |n| tried(rt("get", n)))?,
             ("put!", [_, _, _]) => self.with_operands(args, |n| block(tried(rt("put", n)).p(";"), value("NIL")))?,
             ("..", [_, _, ..]) => self.with_operands(args, |n| tried(rt("concat", [slice(n)])))?,

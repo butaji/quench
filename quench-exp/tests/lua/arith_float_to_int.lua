@@ -1,0 +1,6 @@
+print(3.0 == 3, math.type(3.0), math.type(3))
+print(math.tointeger(3.0), math.tointeger(3.5), math.tointeger("8"), math.tointeger(2^63))
+print(2^53 == 2^53 + 1, math.tointeger(2^53))
+print(3 | 0, pcall(function() return 3.5 | 0 end))
+print(1e15, 1e16, 123456789012, 2^53)
+print(string.format("%d", 3.0), pcall(string.format, "%d", 3.5))

@@ -1,0 +1,7 @@
+print(select(2, pcall(error, {code = 7})).code)
+print(pcall(error, 42))
+print(pcall(error))
+print(pcall(error, nil))
+print(select("#", pcall(error)))
+local ok, v = pcall(function() error(setmetatable({}, {__tostring = function() return "E!" end})) end)
+print(ok, tostring(v))

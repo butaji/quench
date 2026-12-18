@@ -1,0 +1,4 @@
+3	nil	3
+c	b	c
+false	bad argument #1 to 'select' (index out of range)
+0	2

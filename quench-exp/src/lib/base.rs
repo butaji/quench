@@ -1,7 +1,7 @@
 //! The base library (`lbaselib.c`): printing and conversion, metatables, raw access, iteration,
 //! and the protected call and error functions.
 
-use super::args::{check_any, check_integer, check_table, opt_integer, type_error};
+use super::args::{check_any, int_arg, check_table, int_opt, type_error};
 use super::{arg_error, geti, lib_error, CALLER};
 use crate::num;
 use crate::value::{Value, TAG_STR, TAG_TABLE};
@@ -75,7 +75,7 @@ fn tonumber(vm: &mut Vm, a: Args) -> Result<usize, Value> {
         let r = Vm::to_number(v).map_or(Value::NIL, |n| number_value(vm, n));
         return Ok(vm.ret(a, &[r]));
     }
-    let base = check_integer(vm, a, 1, "tonumber")?;
+    let base = int_arg(vm, a, 1, "tonumber")?;
     let text = match vm.str_bytes(v) {
         Some(s) => s.to_vec(),
         None => return Err(type_error(vm, a, 0, "tonumber", "string")),
@@ -105,7 +105,7 @@ fn ipairs(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 fn ipairs_step(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let t = vm.arg(a, 0);
-    let i = check_integer(vm, a, 1, "ipairs")?.wrapping_add(1);
+    let i = int_arg(vm, a, 1, "ipairs")?.wrapping_add(1);
     let v = geti(vm, t, i)?;
     if v.is_nil() {
         return Ok(vm.ret(a, &[Value::NIL]));
@@ -143,7 +143,7 @@ fn select(vm: &mut Vm, a: Args) -> Result<usize, Value> {
         let count = vm.int(a.n as i64 - 1);
         return Ok(vm.ret(a, &[count]));
     }
-    let sel = check_integer(vm, a, 0, "select")?;
+    let sel = int_arg(vm, a, 0, "select")?;
     let n = a.n as i64;
     let from = if sel < 0 { n + sel } else { sel.min(n) };
     if from < 1 {
@@ -223,7 +223,7 @@ fn assert(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 /// `error(msg, level)`: raises `msg`, prefixed with the position of `level` when it is a string.
 fn error(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let msg = vm.arg(a, 0);
-    let level = opt_integer(vm, a, 1, "error", CALLER as i64)?;
+    let level = int_opt(vm, a, 1, "error", CALLER as i64)?;
     let level = usize::try_from(level).unwrap_or(0);
     Err(with_position(vm, msg, level))
 }

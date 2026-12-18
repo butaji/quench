@@ -60,8 +60,29 @@ impl Emit<'_> {
         if let Some(lit) = self.facts.literals.get(name).cloned() {
             return Ok(self.atom(&lit));
         }
+        if let Some(slot) = self.global_slot(name) {
+            return Ok(slot);
+        }
         let key = self.string(name.as_bytes());
         Ok(rt("global", [key]))
+    }
+
+    /// The program's global `name`: its slot in the registry, `vm.registry[k.g + i]`.
+    fn global_slot(&self, name: &str) -> Option<T> {
+        let i = *self.facts.globals.get(name)?;
+        let index = t().id("k").p(".").id("g").p("+").usize(i);
+        Some(t().id("vm").p(".").id("registry").bracket(index))
+    }
+
+    /// Stores `v` into global `name`: the program's slot, or the VM's global table.
+    fn store_global(&mut self, name: &str, v: T) -> T {
+        match self.global_slot(name) {
+            Some(slot) => slot.p("=").add(v).p(";"),
+            None => {
+                let key = self.string(name.as_bytes());
+                tried(rt("set_global", [key, v])).p(";")
+            }
+        }
     }
 
     fn special(&mut self, h: &str, args: &[Tree], tail: bool) -> R<Option<T>> {
@@ -81,6 +102,7 @@ impl Emit<'_> {
             ("set!", [name, v]) => self.set(sym(name)?, v)?,
             ("while", [c, body @ ..]) => self.while_(c, body)?,
             ("for", [Tree::List(header), body @ ..]) => self.for_(header, body)?,
+            ("forin", [Tree::List(names), Tree::List(triple), body @ ..]) if !names.is_empty() && (1..=3).contains(&triple.len()) => self.forin(names, triple, body)?,
             ("return", rest) if rest.len() <= 1 => self.return_(rest.first())?,
             ("break", []) => self.break_()?,
             ("send", [obj, name, rest @ ..]) => self.send(obj, name, rest)?,
@@ -114,9 +136,9 @@ impl Emit<'_> {
             }
             None => self.expr(&rest[0], false)?,
         };
-        let key = self.string(name.as_bytes());
         let (stmts, names) = self.anf(vec![v]);
-        Ok(block(stmts.add(tried(rt("set_global", [key, names[0].clone()]))).p(";"), value("NIL")))
+        let store = self.store_global(name, names[0].clone());
+        Ok(block(stmts.add(store), value("NIL")))
     }
 
     fn let_(&mut self, bindings: &[Tree], body: &[Tree], tail: bool) -> R<T> {
@@ -188,10 +210,7 @@ impl Emit<'_> {
         let (stmts, n) = self.anf(vec![e]);
         let store = match self.lookup(name)? {
             Some((b, _)) => self.write(b, n[0].clone())?,
-            None => {
-                let key = self.string(name.as_bytes());
-                tried(rt("set_global", [key, n[0].clone()])).p(";")
-            }
+            None => self.store_global(name, n[0].clone()),
         };
         Ok(block(stmts.add(store), value("NIL")))
     }
@@ -206,8 +225,34 @@ impl Emit<'_> {
     }
 
     fn while_(&mut self, c: &Tree, body: &[Tree]) -> R<T> {
-        let test = self.test(c)?;
-        self.looped(t().id("while").paren(test), t(), |s| s.effects(body))
+        let head = match c {
+            Tree::Bool(true) => t().id("loop"),
+            _ => t().id("while").paren(self.test(c)?),
+        };
+        self.looped(head, t(), |s| s.effects(body))
+    }
+
+    /// `(forin (names...) (f [s [ctl]]) body...)`: Lua's generic for.
+    fn forin(&mut self, names: &[Tree], triple: &[Tree], body: &[Tree]) -> R<T> {
+        let mut exprs = triple.iter().map(|e| self.expr(e, false)).collect::<R<Vec<_>>>()?;
+        exprs.resize(3, value("NIL"));
+        let (stmts, n) = self.anf(exprs);
+        let it = self.fresh("it");
+        let new = crate::tokens::call(&["rt", "ForIn", "new"], n.into_iter().chain([t().usize(names.len())]));
+        let before = stmts.add(crate::tokens::let_mut(&it, new));
+        let xs = self.fresh("xs");
+        let step = tried(t().id(&it).p(".").id("step").paren(ident("vm")));
+        let head = t().id("while").id("let").id("Some").paren(ident(&xs)).p("=").add(step);
+        let mark = self.scope_mark();
+        let out = self.looped(head, before, |s| {
+            let mut decls = t();
+            for (i, name) in names.iter().enumerate() {
+                decls = decls.add(s.declare(name, ident(&xs).bracket(t().usize(i))));
+            }
+            Ok(decls.add(s.effects(body)?))
+        });
+        self.scope_reset(mark);
+        out
     }
 
     /// `(for (i start limit [step]) body...)`: Lua's numeric for.

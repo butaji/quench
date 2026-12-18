@@ -6,8 +6,10 @@
 //! collection runs only inside a VM call, so `call_out`, the one way such code calls into the VM,
 //! holds collection off for the call's duration.
 
+use crate::heap::table::Table;
 use crate::value::{INT_MAX, INT_MIN, TAG_STR, TAG_TABLE, Value};
-use crate::vm::{Arith, Args, N, NativeFn, Vm};
+use crate::vm::site::Site;
+use crate::vm::{Arith, Args, N, NativeFn, Vm, cached_get, cached_set};
 
 pub type R = Result<Value, Value>;
 
@@ -79,6 +81,9 @@ pub fn eq(vm: &mut Vm, a: Value, b: Value) -> Result<bool, Value> {
 /// `t[k]`: a raw read when the table has the key or no metatable, else Lua's `__index`.
 #[inline(always)]
 pub fn get(vm: &mut Vm, t: Value, k: Value) -> R {
+    if let Some(v) = array_item(t, k) {
+        return Ok(v);
+    }
     if t.is(TAG_TABLE) {
         let v = vm.get(t, k);
         if !v.is_nil() || vm.get_metatable(t).is_nil() {
@@ -88,8 +93,62 @@ pub fn get(vm: &mut Vm, t: Value, k: Value) -> R {
     vm.index_value(t, k)
 }
 
+/// The array item `t[k]` when `t` is a table and `k` an integer naming a present item: the answer
+/// with or without a metatable, as `__index` only answers absent keys.
+#[inline(always)]
+fn array_item(t: Value, k: Value) -> Option<Value> {
+    array_slot(t, k).map(|s| *s)
+}
+
+/// The slot of the present array item `t[k]`, which a store overwrites without `__newindex`.
+#[inline(always)]
+fn array_slot<'t>(t: Value, k: Value) -> Option<&'t mut Value> {
+    if !(t.is(TAG_TABLE) && k.is_int()) {
+        return None;
+    }
+    // SAFETY: a table value references a live table; natively compiled code holds no other
+    // reference into it across this access.
+    let arr = unsafe { &mut (*t.as_ptr::<Table>()).arr };
+    arr.get_mut((k.as_int() as usize).wrapping_sub(1)).filter(|v| !v.is_nil())
+}
+
+/// A program's inline-cache sites, one per constant-key field access: permanent, like the
+/// program's functions (tables watching a site hold its address).
+pub fn sites(n: usize) -> *mut Site {
+    Box::leak((0..n).map(|_| Site::EMPTY).collect::<Box<[Site]>>()).as_mut_ptr()
+}
+
+#[inline(always)]
+pub fn site(sites: *mut Site, i: usize) -> *mut Site {
+    sites.wrapping_add(i)
+}
+
+/// `t.key` for a constant string `key`, cached at site `s` as the `GetField` instruction is.
+#[inline(always)]
+pub fn get_field(vm: &mut Vm, t: Value, key: Value, s: *mut Site) -> R {
+    match cached_get(t, s) {
+        Some(v) => Ok(v),
+        None => vm.index_str(t, key.as_ptr(), s).map_err(|()| vm.err),
+    }
+}
+
+/// `t.key = v` for a constant string `key`, cached at site `s` as the `SetField` instruction is.
+#[inline(always)]
+pub fn put_field(vm: &mut Vm, t: Value, key: Value, v: Value, s: *mut Site) -> Result<(), Value> {
+    if cached_set(vm, t, s, v) {
+        return Ok(());
+    }
+    vm.set_field(t, key.as_ptr(), v, s).map_err(|()| vm.err)
+}
+
 #[inline(always)]
 pub fn put(vm: &mut Vm, t: Value, k: Value, v: Value) -> Result<(), Value> {
+    if let Some(slot) = array_slot(t, k)
+        && !v.is_nil()
+    {
+        *slot = v;
+        return Ok(());
+    }
     if t.is(TAG_TABLE) && vm.get_metatable(t).is_nil() { vm.set(t, k, v) } else { vm.newindex_value(t, k, v) }
 }
 
@@ -179,6 +238,36 @@ pub fn call_out(vm: &mut Vm, f: Value, args: &[Value]) -> R {
     let r = vm.call(f, args);
     vm.heap.threshold = held;
     Ok(r?.first().copied().unwrap_or(Value::NIL))
+}
+
+/// Lua 5.4's generic `for`: each step calls `f(s, ctl)`; a nil first result ends the loop, else
+/// it becomes the control and the results (padded with nil to `n`) bind the loop's names.
+pub struct ForIn {
+    f: Value,
+    s: Value,
+    ctl: Value,
+    n: usize,
+}
+
+impl ForIn {
+    pub fn new(f: Value, s: Value, ctl: Value, n: usize) -> ForIn {
+        ForIn { f, s, ctl, n }
+    }
+
+    pub fn step(&mut self, vm: &mut Vm) -> Result<Option<Vec<Value>>, Value> {
+        let held = std::mem::replace(&mut vm.heap.threshold, usize::MAX);
+        let r = vm.call(self.f, &[self.s, self.ctl]);
+        vm.heap.threshold = held;
+        let mut r = r?;
+        match r.first() {
+            Some(v) if !v.is_nil() => {
+                self.ctl = *v;
+                r.resize(self.n, Value::NIL);
+                Ok(Some(r))
+            }
+            _ => Ok(None),
+        }
+    }
 }
 
 /// Lua 5.4's numeric `for`: an integer loop when start and step are integers, else a float loop.

@@ -37,6 +37,7 @@ impl Vm {
             m.value(Value::ptr(TAG_TABLE, self.string_meta));
         }
         m.values(&self.registry);
+        self.natives.values().for_each(|&v| m.value(v));
         m.value(self.err);
         // SAFETY: loaded prototypes are permanent.
         self.funs.iter().for_each(|&f| m.values(unsafe { (*f).consts() }));

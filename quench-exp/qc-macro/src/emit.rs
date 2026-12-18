@@ -47,6 +47,8 @@ pub struct Emit<'f> {
     string_index: HashMap<Vec<u8>, usize>,
     pub data: Vec<Tree>,
     pub items: Vec<T>,
+    /// The inline-cache sites of constant-key field accesses so far.
+    pub sites: usize,
     next_binding: usize,
     next_lambda: usize,
     scopes: Vec<Scope>,
@@ -87,6 +89,7 @@ impl<'f> Emit<'f> {
             string_index: HashMap::new(),
             data: Vec::new(),
             items: Vec::new(),
+            sites: 0,
             next_binding: 0,
             next_lambda: 0,
             scopes: Vec::new(),
