@@ -119,8 +119,6 @@ pub struct State {
     pub stack: Vec<Boxed>,
     /// The callers the register loop is inside of (`regs::run`): their frames are on `stack`.
     pub frames: Vec<Frame>,
-    /// Nil words, copied into a new frame's locals (`regs::frame_up`).
-    pub nils: Vec<Boxed>,
     /// Calls per function, when profiling.
     pub profile: Option<Vec<u64>>,
     /// What the run executed, when counting (`counters`).
@@ -133,7 +131,7 @@ impl State {
     #[must_use]
     pub fn new(mut heap: Heap) -> Self {
         let (nil, false_) = (heap.nil(), heap.truth(false));
-        Self { heap, stack: Vec::new(), frames: Vec::new(), nils: Vec::new(), profile: None, counts: Default::default(), nil, false_ }
+        Self { heap, stack: Vec::new(), frames: Vec::new(), profile: None, counts: Default::default(), nil, false_ }
     }
 
     #[must_use]
