@@ -1,4 +1,4 @@
-//! Loading Lua source: the Rust parser makes the tree, the compiler in QuenchCode (qc/lua-*.qc,
+//! Loading Lua source: the Rust parser makes the tree in the VM's Block store, the compiler in QuenchCode (qc/lua-*.qc,
 //! qc/lua.qc, compiled ahead of time by `qc::native`) makes the prototype, the VM makes the closure.
 
 use crate::qc::primitives::{self, take_proto};
@@ -21,14 +21,22 @@ pub fn install(vm: &mut Vm) -> Result<(), String> {
 /// Lua source to a closure: the closure or the error value (Lua's message). `chunkname` is the
 /// name messages show.
 pub fn load(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Value, Value> {
-    let tree = super::parse(src, chunkname).map_err(|e| vm.string(e.as_bytes()))?;
-    let tree = vm.from_tree(&tree);
-    let name = vm.string(chunkname.as_bytes());
-    let compile = vm.get_global(COMPILE);
-    let handle = vm.call(compile, &[tree, name])?;
-    let proto = take_proto(vm, handle.first().copied().unwrap_or(Value::NIL))
+    let mark = vm.blocks.mark();
+    let handle = compile(vm, src, chunkname);
+    vm.blocks.truncate(mark);
+    let proto = take_proto(vm, handle?.first().copied().unwrap_or(Value::NIL))
         .ok_or_else(|| vm.string(b"lua compiler: no prototype"))?;
     Ok(vm.load(Box::new(proto)))
+}
+
+/// Parses `src` into the VM's Block store and runs the compiler on the tree: the compiler's
+/// results. The tree lives only until the caller truncates the store.
+fn compile(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Vec<Value>, Value> {
+    let tree = super::parse(&mut vm.blocks, src, chunkname).map_err(|e| vm.string(e.as_bytes()))?;
+    vm.adopt_syms();
+    let name = vm.string(chunkname.as_bytes());
+    let (compile, tree) = (vm.get_global(COMPILE), vm.block_value(tree));
+    vm.call(compile, &[tree, name])
 }
 
 /// `luaO_chunkid`'s budget for a chunk's display name (LUA_IDSIZE, its terminator included).

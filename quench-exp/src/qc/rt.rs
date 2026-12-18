@@ -7,7 +7,7 @@
 //! holds collection off for the call's duration.
 
 use crate::heap::table::Table;
-use crate::value::{INT_MAX, INT_MIN, TAG_STR, TAG_TABLE, Value};
+use crate::value::{INT_MAX, INT_MIN, TAG_BLOCK, TAG_STR, TAG_TABLE, Value};
 use crate::vm::site::Site;
 use crate::vm::{Arith, Args, N, NativeFn, Vm, cached_get, cached_set};
 
@@ -91,6 +91,9 @@ pub fn get(vm: &mut Vm, t: Value, k: Value) -> R {
     if let Some(v) = array_item(t, k) {
         return Ok(v);
     }
+    if t.is(TAG_BLOCK) {
+        return Ok(vm.block_get(t, k));
+    }
     if t.is(TAG_TABLE) {
         let v = vm.get(t, k);
         if !v.is_nil() || vm.get_metatable(t).is_nil() {
@@ -160,6 +163,9 @@ pub fn put(vm: &mut Vm, t: Value, k: Value, v: Value) -> Result<(), Value> {
 }
 
 pub fn len(vm: &mut Vm, v: Value) -> R {
+    if v.is(TAG_BLOCK) {
+        return Ok(Value::int(vm.block_len(v) as i64));
+    }
     if let Some(n) = vm.raw_len(v)
         && (v.is(TAG_STR) || vm.get_metatable(v).is_nil())
     {

@@ -2,7 +2,8 @@
 //! normalized (`Table::norm_key`), so key equality is word equality. An empty entry has a nil key;
 //! a removed one keeps its key with a nil value (so `next` can continue past it) until a rehash.
 
-use super::str::{GOLDEN, Str};
+use super::str::Str;
+use crate::hash::{GOLDEN, HALF_BITS};
 use crate::value::{TAG_STR, Value};
 
 #[derive(Default)]
@@ -14,7 +15,6 @@ pub struct Hash {
 
 /// Smallest capacity once the part holds anything (a power of two).
 const HASH_MIN: usize = 4;
-const HALF_BITS: u32 = 32;
 
 #[inline]
 fn key_hash(k: Value) -> usize {

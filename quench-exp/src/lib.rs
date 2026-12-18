@@ -7,6 +7,8 @@
 #![allow(incomplete_features)]
 
 pub mod asm;
+pub mod block;
+pub mod hash;
 pub mod heap;
 /// The standard libraries (`src/lib/`); the path attribute is needed because the crate root is `lib.rs`.
 #[path = "lib/mod.rs"]

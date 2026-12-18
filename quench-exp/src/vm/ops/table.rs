@@ -6,7 +6,7 @@ use crate::vm::prim;
 use super::{handler, next, reg, set, step};
 use crate::heap::str::Str;
 use crate::heap::table::{Grow, Table};
-use crate::value::{TAG_STR, TAG_TABLE, Value};
+use crate::value::{TAG_BLOCK, TAG_STR, TAG_TABLE, Value};
 use crate::vm::Vm;
 use crate::vm::site::Site;
 
@@ -130,6 +130,8 @@ impl Vm {
         let r = if v.is(TAG_STR) {
             // SAFETY: a string value references a live string.
             Value::int(i64::from(unsafe { (*v.as_ptr::<Str>()).len }))
+        } else if v.is(TAG_BLOCK) {
+            Value::int(self.block_len(v) as i64)
         } else {
             let h = self.metamethod(v, crate::vm::Name::Len);
             if !h.is_nil() {

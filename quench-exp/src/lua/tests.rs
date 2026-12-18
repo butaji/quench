@@ -1,8 +1,15 @@
-use super::{parse, sexp};
-use crate::tree::Tree;
+use super::sexp;
+use crate::block::{Blocks, Head, Ref};
+
+fn parse(src: &[u8], chunk: &str) -> Result<(Blocks, Ref), String> {
+    let mut b = Blocks::default();
+    let r = super::parse(&mut b, src, chunk)?;
+    Ok((b, r))
+}
 
 fn chunk(src: &str) -> String {
-    sexp(&parse(src.as_bytes(), "c").unwrap_or_else(|e| panic!("{e}")))
+    let (b, r) = parse(src.as_bytes(), "c").unwrap_or_else(|e| panic!("{e}"));
+    sexp(&b, r)
 }
 
 /// The tree of the single expression in `return <src>`.
@@ -15,7 +22,7 @@ fn expr(src: &str) -> String {
 }
 
 fn error(src: &str) -> String {
-    parse(src.as_bytes(), "c").unwrap_err()
+    parse(src.as_bytes(), "c").err().unwrap()
 }
 
 #[test]
@@ -181,13 +188,11 @@ fn tables_and_suffixes() {
 
 #[test]
 fn lines() {
-    let Tree::Node("chunk", _, kids) = parse(b"\n\nx = 1\n", "c").unwrap() else {
-        panic!()
-    };
-    let Tree::Node("block", _, stats) = &kids[0] else {
-        panic!()
-    };
-    assert!(matches!(stats[0], Tree::Node("assign", 3, _)));
+    let (b, chunk) = parse(b"\n\nx = 1\n", "c").unwrap();
+    let block = b.kids(chunk.payload())[1];
+    let assign = b.kids(block.payload())[1].payload();
+    assert!(b.head(assign).is(Head::Assign));
+    assert_eq!(b.kids(assign)[0].int(), 3);
 }
 
 /// Each message as lua5.4 prints it for the same source.

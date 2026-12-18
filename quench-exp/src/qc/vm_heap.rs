@@ -3,7 +3,7 @@
 
 use crate::qc::heap::{Heap, inline_atom};
 use crate::tree::Tree;
-use crate::value::{TAG_BIGINT, TAG_FUNC, TAG_STR, TAG_TABLE, Value};
+use crate::value::{TAG_BIGINT, TAG_BLOCK, TAG_FUNC, TAG_STR, TAG_TABLE, Value};
 use crate::vm::Vm;
 
 /// The first index of an array table: Lua's lists are 1-based.
@@ -63,7 +63,7 @@ pub fn kind(v: Value) -> &'static str {
         _ if v.is_int() => "int",
         TAG_BIGINT => "int",
         TAG_STR => "string",
-        TAG_TABLE => "table",
+        TAG_TABLE | TAG_BLOCK => "table",
         TAG_FUNC => "function",
         _ if v.is_nil() => "nil",
         _ if v == Value::TRUE || v == Value::FALSE => "boolean",
