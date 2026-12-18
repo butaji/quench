@@ -135,6 +135,7 @@ pub fn instructions(p: &Proto) -> usize {
     p.code.len() + p.protos.iter().map(|c| instructions(c)).sum::<usize>()
 }
 
+pub mod project;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

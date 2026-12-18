@@ -4,8 +4,7 @@
 use super::*;
 
 /// lua-interp with the core it shares with qc-interp.
-const LUA_INTERP: &str =
-    concat!(include_str!("../../../qc/interp-core.qc"), include_str!("../../../qc/lua-interp.qc"));
+const LUA_INTERP: &str = super::project::LUA_INTERP.source;
 
 /// A VM with mix, lua-interp and Lua's library, `arg` = {"1", inner, "1"} as AWFY reads it.
 fn lua_vm(inner: &[u8]) -> Vm {
@@ -152,4 +151,13 @@ fn first_projection_on_awfy() {
         }
     }
     eprintln!("P1 on AWFY:\n{}", report.join("\n"));
+}
+
+/// The second projection on lua-interp, by cogen: the Lua compiler's size, or why it is not yet.
+#[test]
+fn second_projection_of_lua_interp() {
+    match super::project::compiler(&super::project::LUA_INTERP) {
+        Ok(g) => eprintln!("lua compiler: {} definitions, {} bytes", g.blocks.lines().count(), g.blocks.len()),
+        Err(e) => eprintln!("lua compiler: {}", e.lines().next().unwrap_or("")),
+    }
 }

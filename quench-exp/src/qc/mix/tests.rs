@@ -1,5 +1,6 @@
 //! mix on small subject programs: residual code shape and agreement with the unspecialized run.
 
+use super::project::{self, bools, QC_INTERP as QC};
 use super::*;
 
 /// Specializes `src`'s `entry` with `division` (#t dynamic) to `svals`: the residual program text
@@ -35,8 +36,7 @@ fn power_unfolds_to_straight_line_code() {
     assert_eq!(run(&mut vm, f, &[Value::int(5)]), "125");
 }
 
-const QC_INTERP: &str =
-    concat!(include_str!("../../../qc/interp-core.qc"), include_str!("../../../qc/qc-interp.qc"));
+const QC_INTERP: &str = QC.source;
 
 /// Guest programs for qc-interp, with their values.
 const QC_PROGRAMS: &[(&str, &str)] = &[
@@ -70,19 +70,18 @@ fn first_projection_of_qc_interp_is_the_program() {
     }
 }
 
-fn bools(vm: &mut Vm, flags: &[bool]) -> Value {
-    let v: Vec<Value> = flags.iter().map(|&d| if d { Value::TRUE } else { Value::FALSE }).collect();
-    list(vm, &v)
+
+
+fn annotate(vm: &mut Vm, src: &str, entry: &str, division: &[bool]) -> Value {
+    project::annotate(vm, src, entry, division).unwrap()
 }
 
-/// The two-level program of `src` for `entry` and `division`, rooted.
-fn annotate(vm: &mut Vm, src: &str, entry: &str, division: &[bool]) -> Value {
-    let prog = data(vm, src).unwrap();
-    let entry = vm.string(entry.as_bytes());
-    let division = bools(vm, division);
-    let ann = call(vm, "bta", &[prog, entry, division]).unwrap();
-    vm.registry.push(ann);
-    ann
+fn generating_extension(vm: &mut Vm, ann: Value, prefix: &str) -> Value {
+    project::generating_extension(vm, ann, prefix).unwrap()
+}
+
+fn generate(vm: &mut Vm, f: Value, sval: Value, prefix: &str) -> Value {
+    project::generate(vm, f, sval, prefix).unwrap()
 }
 
 /// Residual program data compiled and run: the entry function it returns.
@@ -125,27 +124,7 @@ fn second_projection_of_qc_interp_is_a_compiler() {
     }
 }
 
-/// mix specialized to the two-level program `ann` (the specializer's own division: the program
-/// static, its static values and the prefix dynamic): a generating extension of `ann`.
-fn generating_extension(vm: &mut Vm, ann: Value, prefix: &str) -> Value {
-    let spec = data(vm, SPEC).unwrap();
-    let entry = vm.string(b"specialize");
-    let division = bools(vm, &[false, true, true]);
-    let svals = list(vm, &[ann]);
-    let prefix = vm.string(prefix.as_bytes());
-    let g = call(vm, "mix", &[spec, entry, division, svals, prefix]).unwrap();
-    vm.registry.push(g);
-    g
-}
 
-/// Runs a generating extension (or cogen) on one static value.
-fn generate(vm: &mut Vm, f: Value, sval: Value, prefix: &str) -> Value {
-    let svals = list(vm, &[sval]);
-    let prefix = vm.string(prefix.as_bytes());
-    let r = vm.call(f, &[svals, prefix]).unwrap_or_else(|e| panic!("{}", shown(vm, e)))[0];
-    vm.registry.push(r);
-    r
-}
 
 /// The third projection: mix specialized to itself is cogen; cogen of qc-interp is the second
 /// projection's compiler, and cogen of the specializer is cogen again.
@@ -239,4 +218,19 @@ fn a_guard_is_proved_once_per_region() {
     assert_eq!(run(&mut vm, f, &[Value::int(5)]), "10");
     let s = vm.string(b"s");
     assert_eq!(run(&mut vm, f, &[s]), "2");
+}
+
+/// The projections' entry point: cogen(qc-interp) is the second projection's compiler, memoized
+/// under its provenance.
+#[test]
+fn entry_point_prints_the_compiler_cogen_makes() {
+    let (mut vm, _) = vm_with_mix().unwrap();
+    load_source(&mut vm, QC_INTERP, "qc-interp").unwrap();
+    let ann = annotate(&mut vm, QC_INTERP, "qi-run", &[false]);
+    let p2 = generating_extension(&mut vm, ann, "qcc");
+    let g = project::compiler(&QC).unwrap();
+    assert_eq!(g.blocks, text(&mut vm, p2));
+    assert_eq!(g.provenance.interpreter, "qc");
+    let again = project::compiler(&QC).unwrap();
+    assert_eq!(again.blocks, g.blocks);
 }
