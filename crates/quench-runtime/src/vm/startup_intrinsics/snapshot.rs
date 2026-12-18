@@ -28,13 +28,11 @@ impl StartupIntrinsics {
             holder,
             shape,
             values,
-            roots,
         } in holders
         {
             writer.value(*holder);
             writer.u32(shape.raw());
             writer.values(values);
-            writer.values(roots);
         }
         Ok(())
     }
@@ -47,7 +45,6 @@ impl StartupIntrinsics {
                 holder: reader.value()?,
                 shape: ShapeId::from_raw(reader.u32()?),
                 values: reader.values()?.into(),
-                roots: reader.values()?.into(),
             })
         })?;
         Ok(Self {
