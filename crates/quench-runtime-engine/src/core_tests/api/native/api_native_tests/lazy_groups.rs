@@ -418,14 +418,16 @@ fn lazy_group_validation_precedes_traps_and_rejection_stops_publication() {
     ]);
     let program = Engine::specialize(
         r#"
-        const seen = [];
-        install(new Proxy({}, {
-            defineProperty(target, key, descriptor) {
-                seen.push(key);
-                return key !== "stop";
-            }
-        }), "invalid-prefix");
-        if (seen.join(",") !== "first,second,stop") throw Error("lazy definition order");
+        for (const receiver of [{}, function callable() {}]) {
+            const seen = [];
+            install(new Proxy(receiver, {
+                defineProperty(target, key) {
+                    seen.push(key);
+                    return key !== "stop";
+                }
+            }), "invalid-prefix");
+            if (seen.join(",") !== "first,second,stop") throw Error("lazy definition order");
+        }
         "#,
         "lazy-rejection.js",
     )
@@ -457,10 +459,16 @@ fn lazy_publication_resumes_after_existing_keys_and_stops_at_a_fixed_key() {
     ]);
     let program = Engine::specialize(
         r#"
-        const target = {existing: 1};
-        Object.defineProperty(target, "fixed", {value: 2});
-        install(target);
-        if (target.fixed !== 2 || "last" in target) throw Error("partial publication");
+        for (const target of [{}, function named(x) { return x; }, x => x]) {
+            const name = target.name;
+            target.existing = 1;
+            Object.defineProperty(target, "fixed", {value: 2});
+            install(target);
+            if (target.fixed !== 2 || "last" in target) throw Error("partial publication");
+            if (typeof target === "function" &&
+                (target.name !== name || target.length !== 1 || target(7) !== 7))
+                throw Error("function metadata");
+        }
         "#,
         "lazy-fixed-key.js",
     )

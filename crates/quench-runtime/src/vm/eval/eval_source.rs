@@ -10,6 +10,9 @@ pub(super) struct SharedText {
     rope: Option<crate::bytecode::RopeText>,
     /// The string's shared ASCII storage and the bytes of it the string covers.
     ascii: Option<(std::rc::Rc<str>, std::ops::Range<usize>)>,
+    /// The host text a Latin-1 or wide string made for the compiler: the text itself, which the
+    /// program keeps instead of a copy.
+    host: Option<std::rc::Rc<str>>,
 }
 
 impl SharedText {
@@ -19,6 +22,9 @@ impl SharedText {
     pub(super) fn provided_source_text(&self) -> Option<crate::bytecode::SourceText> {
         if let Some(rope) = self.rope.as_ref() {
             return Some(crate::bytecode::SourceText::Rope(rope.clone()));
+        }
+        if let Some(host) = self.host.as_ref() {
+            return Some(crate::bytecode::SourceText::Local(host.clone()));
         }
         let (storage, range) = self.ascii.as_ref()?;
         (*range == (0..storage.len()))
@@ -34,6 +40,18 @@ pub(super) fn shared_text(value: Value, source: &JsString, text: &str) -> Option
             value,
             rope: Some(rope),
             ascii: None,
+            host: None,
+        });
+    }
+    if let Some(host) = source
+        .existing_host()
+        .filter(|host| std::ptr::eq(host.as_ptr(), text.as_ptr()) && host.len() == text.len())
+    {
+        return Some(SharedText {
+            value,
+            rope: None,
+            ascii: None,
+            host: Some(host.clone()),
         });
     }
     let ascii = source
@@ -43,6 +61,7 @@ pub(super) fn shared_text(value: Value, source: &JsString, text: &str) -> Option
         value,
         rope: None,
         ascii: Some((ascii.0.clone(), ascii.1)),
+        host: None,
     })
 }
 

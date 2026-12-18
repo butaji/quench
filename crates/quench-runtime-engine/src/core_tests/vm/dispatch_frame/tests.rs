@@ -39,7 +39,7 @@ fn native_cursors_leave_interpreter_decoding_cold() {
 }
 
 #[test]
-fn loop_metadata_follows_interpreted_entries() {
+fn cold_loop_keeps_packed_code_when_the_lane_counts_edges() {
     use quench_runtime::{Engine, EntryRuntime, ExecutionMode, MemoryPolicy, SystemHost, Teardown};
     use std::{borrow::Cow, rc::Rc};
     let source = r#"
@@ -65,7 +65,8 @@ fn loop_metadata_follows_interpreted_entries() {
     )
     .unwrap();
     let root = program.function(0);
-    assert!(matches!(root.lane_instructions(), Cow::Borrowed(_)));
+    let packed = matches!(root.lane_instructions(), Cow::Owned(_));
+    assert_eq!(packed, quench_runtime::host::HostProfile::standard().runs_lane);
     let single = root.instruction_at(0);
     let unit = root.with_unit_code(&[single], root.registers).unwrap();
     assert_eq!(unit.lane_instructions().as_ref(), &[single]);

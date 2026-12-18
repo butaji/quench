@@ -28,6 +28,7 @@ mod frame_types;
 mod host_steps;
 mod load_rows;
 mod numeric_rows;
+mod packed_edge;
 mod row_run;
 mod setup;
 use allocation::make_allocation;

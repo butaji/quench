@@ -24,6 +24,11 @@ mod keys;
 #[cfg(any(stencil_family = "heap", stencil_family = "ic", stencil_family = "known"))]
 #[path = "stencil_rows/property.rs"]
 mod property;
+#[cfg(stencil_family = "ic")]
+#[path = "stencil_rows/property_ic.rs"]
+mod property_ic;
+#[cfg(stencil_family = "ic")]
+pub(crate) use property_ic::step_field_set_of;
 #[cfg(stencil_family = "known")]
 #[path = "stencil_rows/known.rs"]
 mod known;

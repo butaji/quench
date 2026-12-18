@@ -329,7 +329,7 @@ impl Vm {
         self.define_property_rows(
             holder,
             &members,
-            Self::ordinary_define_shape,
+            Self::uncached_define_shape,
             |vm, index, &(key, member)| {
                 let accessor = vm.active.call_roots[start + index];
                 let record = lazy_member_record(member, accessor);

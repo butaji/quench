@@ -92,8 +92,8 @@ fn load_parts(op: &IcOp<'_>) -> Option<(u16, Form, usize, Rep)> {
     }
 }
 
-/// `ops` under a layout guard ahead of its slot (`GuardLayout`, `GuardImageLayout`), which the
-/// frame reads through the layout it holds; any other ops run as they are.
+/// `ops` under a layout guard ahead of its slot (`GuardLayout`, `GuardFormed`, `GuardImageLayout`),
+/// which the frame reads through the layout it holds; any other ops run as they are.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 fn layout_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
@@ -103,32 +103,22 @@ fn layout_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
     ops: &[IcOp<'_>],
     miss: S::Miss,
 ) -> Option<S::Word> {
-    match ops {
-        [guard, load] => match (guard, load_parts(load)) {
-            (IcOp::GuardLayout(word), Some((slot, _, storage_len, rep))) => word_formed_slot(
-                stage,
-                frame,
-                (owner, direct),
-                &at,
-                (*word, None),
-                (slot, rep, storage_len),
-                miss,
-            ),
-            (IcOp::GuardImageLayout(key), Some((slot, _, storage_len, rep))) => {
-                slots::image_layout_slot(
-                    stage,
-                    frame,
-                    (owner, true),
-                    &at,
-                    *key,
-                    (slot, rep, storage_len),
-                    miss,
-                )
-            }
-            _ => ic::run(stage, ops, at, miss),
-        },
-        _ => ic::run(stage, ops, at, miss),
-    }
+    let [guard, load] = ops else {
+        return ic::run(stage, ops, at, miss);
+    };
+    let Some((slot, _, storage_len, rep)) = load_parts(load) else {
+        return ic::run(stage, ops, at, miss);
+    };
+    // A form the site fixed (`GuardFormed`) is the same read as the layout's own, with the form a constant.
+    let word = match *guard {
+        IcOp::GuardLayout(word) => (word, None),
+        IcOp::GuardFormed { id, form } => (id, Some(form)),
+        IcOp::GuardImageLayout(key) => {
+            return slots::image_layout_slot(stage, frame, (owner, true), &at, key, (slot, rep, storage_len), miss);
+        }
+        _ => return ic::run(stage, ops, at, miss),
+    };
+    word_formed_slot(stage, frame, (owner, direct), &at, word, (slot, rep, storage_len), miss)
 }
 
 /// Combine the two guards of a direct own read when neither proof is held.
