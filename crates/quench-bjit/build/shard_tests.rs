@@ -1,4 +1,5 @@
 use super::*;
+use super::super::shard_compile::Library;
 
 const ELF: StencilTarget = StencilTarget::Elf(Arch::X86_64);
 
@@ -265,4 +266,85 @@ fn checked_generation_requires_current_objects_and_exact_installed_bytes() {
     assert_eq!(keep, [key, displaced].into_iter().collect::<Retained>());
     assert!(fs::read_to_string(stamp).unwrap().starts_with(&current));
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(test)]
+mod preparation_pair_tests {
+    use super::*;
+
+    fn jobs<'a>(out: &Path, base: &'a deps::Inputs, families: &[Family]) -> Vec<Shard<'a>> {
+        families
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(index, family)| {
+                let layout = if family == Family::Fixed {
+                    UnitLayout::Original
+                } else {
+                    UnitLayout::Numeric
+                };
+                let needs = if family == Family::Fixed {
+                    Needs::FIXED
+                } else {
+                    Needs { family, weight: 1, units: 1 }
+                };
+                let plan = ShardPlan {
+                    body: Source { inputs: cache::Inputs::new(), layout },
+                    needs,
+                };
+                shard_job(
+                    out,
+                    index,
+                    &plan,
+                    StencilTarget::Elf(Arch::X86_64),
+                    Some("x86-64-v2"),
+                    base,
+                )
+            })
+            .collect()
+    }
+
+    fn directory(name: &str) -> PathBuf {
+        let out = env::temp_dir().join(format!("quench-pair-{name}-{}", std::process::id()));
+        fs::create_dir_all(&out).unwrap();
+        out
+    }
+
+    #[test]
+    fn library_pairs_in_index_order_before_restoring_known_history() {
+        let out = directory("known");
+        let base = deps::Inputs::standalone(Vec::new());
+        let number = Family::number(library::ADD);
+        let families = [Family::Fixed, number, number, number, number, number];
+        let initial = jobs(&out, &base, &families);
+        let input = initial[2].fingerprint.clone();
+        let key = cache::digest(fnv::Fnv128::new());
+        fs::write(initial[2].stem.with_extension("key"), format!("{input} {key}"))
+            .unwrap();
+        drop(initial);
+
+        let library = Library::new("BASELINE", jobs(&out, &base, &families));
+        assert!(library.jobs[2].known());
+        assert_eq!(library.jobs[1].pair, Some(PairMember::First(2)));
+        assert_eq!(library.jobs[2].pair, Some(PairMember::Second(1)));
+        assert_eq!(library.jobs[3].pair, Some(PairMember::First(4)));
+        assert_eq!(library.jobs[4].pair, Some(PairMember::Second(3)));
+        assert_eq!(library.jobs[5].pair, None);
+        fs::remove_dir_all(out).unwrap();
+    }
+
+    #[test]
+    fn library_leaves_different_argument_groups_and_odd_jobs_single() {
+        let out = directory("groups");
+        let base = deps::Inputs::standalone(Vec::new());
+        let number = Family::number(library::ADD);
+        let families = [Family::Fixed, number, Family::Call, number, Family::Call, number];
+        let library = Library::new("BASELINE", jobs(&out, &base, &families));
+        assert_eq!(library.jobs[1].pair, Some(PairMember::First(3)));
+        assert_eq!(library.jobs[3].pair, Some(PairMember::Second(1)));
+        assert_eq!(library.jobs[2].pair, Some(PairMember::First(4)));
+        assert_eq!(library.jobs[4].pair, Some(PairMember::Second(2)));
+        assert_eq!(library.jobs[5].pair, None);
+        fs::remove_dir_all(out).unwrap();
+    }
 }

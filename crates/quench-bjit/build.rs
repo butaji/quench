@@ -45,6 +45,8 @@ mod catalog;
 pub(crate) mod class;
 #[path = "build/deps.rs"]
 mod deps;
+#[path = "build/discovery_batch.rs"]
+mod discovery_batch;
 #[path = "build/elf.rs"]
 mod elf;
 #[path = "build/layout.rs"]
