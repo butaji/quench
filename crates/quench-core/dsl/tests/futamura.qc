@@ -20,6 +20,45 @@
 (fut-p1 (item fut-subjects 1))
 (fut-p1 (item fut-subjects 2))
 
+; Effects: a primitive with static arguments is static only when it is pure. Stores, loads and
+; output happen at run time, once, in order, in the residual of the interpreter's target. The
+; cell is an argument, so the subjects are data (a cell literal in a subject is not data).
+(define fut-cell (alloc 1))
+(define fut-mentions (fn (x op) (if (list? x) (any? (fn (y) (fut-mentions y op)) x) (eq x op))))
+(define fut-effect (fn (sub)
+  (let ((target (mx-mix interp-prog (item sub 1))))
+    (check (list 'eff (item sub 0)) (mx-run target (item sub 2)) (item sub 3)))))
+
+(define fut-eff-order '((main (c x)
+  (let ((u (store! c 0 7)))
+  (let ((w (load c 0)))
+  (let ((v (store! c 0 (+ x 1))))
+    (+ (* w 10) (load c 0))))))))
+(define fut-eff-drop '((main (c x) (let ((u (store! c 0 9))) 4))))
+(define fut-eff-dup '((main (c x) (twice (store! c 0 (+ (load c 0) 1))))
+  (twice (y) (+ y y))))
+(define fut-eff-print '((main (c x) (let ((u (out! (num->bytes 65)))) x))))
+
+(store! fut-cell 0 0)
+(fut-effect (list 'order fut-eff-order (list (list fut-cell 5)) 76))
+(check 'eff-order-cell (load fut-cell 0) 6)
+(fut-effect (list 'drop fut-eff-drop (list (list fut-cell 3)) 4))
+(check 'eff-drop-cell (load fut-cell 0) 9)
+(store! fut-cell 0 0)
+(fut-effect (list 'dup fut-eff-dup (list (list fut-cell 0)) 2))
+(check 'eff-dup-cell (load fut-cell 0) 1)
+(check 'eff-print-emitted (fut-mentions (mx-mix interp-prog fut-eff-print) 'out!) true)
+(fut-effect (list 'print fut-eff-print (list (list fut-cell 3)) 3))
+; Direct mix (static x, dynamic y): the effects of the residual are kept, not folded.
+(define fut-direct (fn (prog x y want)
+  (let ((res (mx-mix prog x)))
+    (check (list 'eff-direct (item (item prog 0) 0)) (mx-run res (list y)) want))))
+(check 'eff-direct-print (fut-mentions (mx-mix '((main (x y) (let ((u (out! (num->bytes 65)))) (+ x y)))) 3) 'out!) true)
+(fut-direct '((main (x y) (let ((u (out! (num->bytes 65)))) (+ x y)))) 3 4 7)
+(check 'eff-direct-dlet (fut-mentions (mx-mix '((main (x y) (let ((u (store! y 0 9))) 4))) 3) 'store!) true)
+(check 'eff-direct-store (fut-mentions (mx-mix '((main (x y) (let ((c (alloc 1))) (let ((u (store! c 0 x))) (+ (load c 0) y))))) 3) 'store!) true)
+(fut-direct '((main (x y) (let ((c (alloc 1))) (let ((u (store! c 0 x))) (+ (load c 0) y))))) 3 4 7)
+
 (define fut-compiler (mx-mix mix-prog interp-prog))
 (define fut-p2 (fn (sub)
   (check (list 'p2 (item sub 0)) (mx-run-c fut-compiler (list (item sub 1))) (mx-mix interp-prog (item sub 1)))))
