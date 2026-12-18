@@ -12,9 +12,9 @@
 //! index arithmetic, no handler-table load. Jump targets are cell addresses; a cell's size is a
 //! function of its op (`words`), so a handler steps to the next cell by a constant.
 
-use super::ops::operands;
+use super::ops::{operands, specialized};
 use super::run::{HANDLERS, Handler};
-use super::site::Site;
+use super::site::{Fact, Site};
 use crate::op::{COUNT, Ins, Op};
 use crate::proto::Proto;
 use crate::value::Value;
@@ -139,6 +139,22 @@ impl I {
     }
     pub fn ins(self) -> Ins {
         Ins(self.word(HEAD - 1))
+    }
+}
+
+/// Points cell `c` at its op's generic handler.
+pub fn generic(c: *mut u64) {
+    let op = Op::from_u8(I(c).ins().code()).expect("a translated cell's op");
+    // SAFETY: a cell starts with its handler word.
+    unsafe { *c = HANDLERS[op as usize] as Handler as usize as u64 };
+}
+
+/// Points cell `c` at its op's variant specialized to `fact`, if the op has one.
+pub fn specialize(c: *mut u64, fact: Fact) {
+    let op = Op::from_u8(I(c).ins().code()).expect("a translated cell's op");
+    if let Some(h) = specialized(op, fact) {
+        // SAFETY: as `generic`.
+        unsafe { *c = h as usize as u64 };
     }
 }
 

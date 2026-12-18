@@ -38,6 +38,8 @@
 (defprim globals val Vm::globals_value 1)
 (defprim str-of val prim::str_of 0)
 (defprim field-get opt prim::field_get 18)
+(defprim proto-get opt prim::proto_get 8)
+(defprim slot-or-proto-get opt prim::slot_or_proto_get 11)
 (defprim field-set test prim::field_set 26)
 (defprim index-get opt prim::index_get 24)
 (defprim index-set test prim::index_set 23)
