@@ -146,23 +146,28 @@ pub fn predicted_entries(costs: &[FnCost], main: &[Sym]) -> Vec<u64> {
             from_main[j] += 1;
         }
     }
-    let mut memo: Vec<Option<u64>> = vec![None; costs.len()];
-    (0..costs.len()).map(|i| predict(i, &callers, &from_main, &mut memo, &mut vec![false; costs.len()])).collect()
+    let mut visits = vec![Visit::New; costs.len()];
+    (0..costs.len()).map(|i| predict(i, &callers, &from_main, &mut visits)).collect()
+}
+
+/// A function's state in the entry count's depth-first walk: a caller cycle counts once.
+#[derive(Clone, Copy)]
+enum Visit {
+    New,
+    Open,
+    Done(u64),
 }
 
 /// The predicted entries of function `i`: its direct entries from `main`, plus its callers' entries.
-fn predict(i: usize, callers: &[Vec<usize>], from_main: &[u64], memo: &mut [Option<u64>], open: &mut [bool]) -> u64 {
-    if let Some(known) = memo[i] {
-        return known;
+fn predict(i: usize, callers: &[Vec<usize>], from_main: &[u64], visits: &mut [Visit]) -> u64 {
+    match visits[i] {
+        Visit::Done(known) => return known,
+        Visit::Open => return 0,
+        Visit::New => visits[i] = Visit::Open,
     }
-    if open[i] {
-        return 0;
-    }
-    open[i] = true;
-    let from_callers: u64 = callers[i].iter().map(|&c| predict(c, callers, from_main, memo, open)).fold(0, u64::saturating_add);
-    open[i] = false;
+    let from_callers: u64 = callers[i].iter().map(|&c| predict(c, callers, from_main, visits)).fold(0, u64::saturating_add);
     let total = from_main[i].saturating_add(from_callers);
-    memo[i] = Some(total);
+    visits[i] = Visit::Done(total);
     total
 }
 

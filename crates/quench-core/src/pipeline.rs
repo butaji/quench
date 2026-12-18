@@ -51,6 +51,21 @@ fn execute(m: &mut Machine, heap: Heap, program: &Program, code: T, clock: &Phas
     }
     let outcome = residual::run_main(program, &mut state);
     clock.mark("run", m.store.live());
+    run_reports(m, program, &state, code);
+    m.out.extend_from_slice(&state.heap.out);
+    let value = match outcome {
+        Ok(v) => v,
+        Err(flow) => match *flow {
+            Exit::Abort(v) => v,
+            Exit::Fault(f) => return Err(format!("internal error: {:?}", f.map(|v| v.shape()))),
+            Exit::Tail(..) => return Err("internal error: tail call escaped".into()),
+        },
+    };
+    Ok(state.heap.to_term(value, &mut m.store))
+}
+
+/// The reports of a finished run: owners, then what `QUENCH_TRACE` asks for.
+fn run_reports(m: &mut Machine, program: &Program, state: &State, code: T) {
     report::owners(m, &state.heap, program, "run");
     if let Some(counts) = &state.profile {
         if trace::on("profile") {
@@ -66,16 +81,6 @@ fn execute(m: &mut Machine, heap: Heap, program: &Program, code: T, clock: &Phas
     if residual::counters::on() {
         residual::counters::report(&state.counts, &m.store, &state.heap, m.facts.retire_log.len());
     }
-    m.out.extend_from_slice(&state.heap.out);
-    let value = match outcome {
-        Ok(v) => v,
-        Err(flow) => match *flow {
-            Exit::Abort(v) => v,
-            Exit::Fault(f) => return Err(format!("internal error: {:?}", f.map(|v| v.shape()))),
-            Exit::Tail(..) => return Err("internal error: tail call escaped".into()),
-        },
-    };
-    Ok(state.heap.to_term(value, &mut m.store))
 }
 
 /// `--profile-check`: specializes and prints `term` exactly as `run_words` does, then reports the

@@ -3,6 +3,7 @@
 //! read once, so this runs first in `main`) and the words path, which carries them. Reports go to
 //! stderr; the program's output stays on stdout.
 
+use quench_core::trace::MS;
 use quench_core::trace::Phases;
 
 /// The flag that selects a mode.
@@ -96,7 +97,6 @@ const PE_STEPS: &str = "spec.";
 const RUN_PHASE: &str = "first op";
 /// Marks shown inside the biggest phase.
 const TOP_ITEMS: usize = 5;
-const MS: f64 = 1000.0;
 
 /// The phase a mark belongs to, if it is reported.
 fn phase_of(mark: &str) -> Option<&'static str> {

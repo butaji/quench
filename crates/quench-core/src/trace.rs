@@ -99,7 +99,8 @@ impl Phases {
     }
 }
 
-const MS: f64 = 1000.0;
+/// Milliseconds per second: every report prints times in ms.
+pub const MS: f64 = 1000.0;
 
 /// A duration in milliseconds.
 #[must_use]
