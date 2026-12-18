@@ -19,6 +19,7 @@ mod arena;
 mod convert;
 mod facts;
 mod gc;
+mod hot;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -149,9 +150,7 @@ impl Heap {
     fn push_tuple(&mut self, items: &[Boxed]) -> u32 {
         self.allocs += 1;
         self.tuple_words += items.len();
-        let off = self.arena.alloc(Kind::Tuple, items.len());
-        self.arena.payload_mut(off).copy_from_slice(items);
-        off
+        self.arena.alloc_from(Kind::Tuple, items)
     }
 
     fn big(&mut self, value: i64) -> Boxed {
@@ -177,11 +176,11 @@ impl Heap {
     /// A closure of residual function `func`, of `arity` parameters, over `captured`.
     pub fn new_closure(&mut self, func: u32, arity: i64, captured: Box<[Boxed]>) -> Boxed {
         self.allocs += 1;
-        let off = self.arena.alloc(Kind::Closure, CLOSURE_FIXED + captured.len());
-        let block = self.arena.payload_mut(off);
-        block[0] = Boxed::from_bits(u64::from(func));
-        block[1] = Boxed::from_bits(arity as u64);
-        block[CLOSURE_FIXED..].copy_from_slice(&captured);
+        let off = self.arena.alloc_with(Kind::Closure, CLOSURE_FIXED + captured.len(), |block| {
+            block[0] = Boxed::from_bits(u64::from(func));
+            block[1] = Boxed::from_bits(arity as u64);
+            block[CLOSURE_FIXED..].copy_from_slice(&captured);
+        });
         Boxed::func(off)
     }
 
@@ -240,29 +239,6 @@ impl Heap {
 
     fn span(&self, i: u32) -> &[Boxed] {
         self.arena.payload(i)
-    }
-
-    /// `item` on a tuple word and an in-range index: the hot path of the heap rows. `None` for any
-    /// other operands, which the row's own body answers (with its fault).
-    #[inline(always)]
-    pub fn item_hot(&self, list: Boxed, i: Boxed) -> Option<Boxed> {
-        let k = usize::try_from(i.int_value()?).ok()?;
-        self.span(list.tuple_index()?).get(k).copied()
-    }
-
-    /// `load` on a cell word and an in-range index (see `item_hot`).
-    #[inline(always)]
-    pub fn load_hot(&self, cell: Boxed, i: Boxed) -> Option<Boxed> {
-        let k = usize::try_from(i.int_value()?).ok()?;
-        self.arena.block(cell.cell_index()?, Kind::Cell)?.get(k).copied()
-    }
-
-    /// `store!` on a cell word and an in-range index (see `item_hot`).
-    #[inline(always)]
-    pub fn store_hot(&mut self, cell: Boxed, i: Boxed, v: Boxed) -> Option<()> {
-        let k = usize::try_from(i.int_value()?).ok()?;
-        *self.arena.block_mut(cell.cell_index()?, Kind::Cell)?.get_mut(k)? = v;
-        Some(())
     }
 }
 

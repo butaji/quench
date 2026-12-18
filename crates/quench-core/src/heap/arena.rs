@@ -107,6 +107,18 @@ impl Arena {
     /// A new block of `kind` with `len` payload words, all nil. Returns its offset.
     #[inline]
     pub fn alloc(&mut self, kind: Kind, len: usize) -> u32 {
+        self.alloc_with(kind, len, |payload| payload.fill(Boxed::NIL))
+    }
+
+    /// A new block of `kind` whose payload is `items`. Returns its offset.
+    #[inline]
+    pub fn alloc_from(&mut self, kind: Kind, items: &[Boxed]) -> u32 {
+        self.alloc_with(kind, items.len(), |payload| payload.copy_from_slice(items))
+    }
+
+    /// A new block of `kind` with `len` payload words, written once by `init`. Returns its offset.
+    #[inline]
+    pub fn alloc_with(&mut self, kind: Kind, len: usize, init: impl FnOnce(&mut [Boxed])) -> u32 {
         let size = block_size(len);
         let off = match self.bins[bin_of(size)].pop() {
             Some(off) => off,
@@ -116,8 +128,9 @@ impl Arena {
                 off
             }
         };
-        self.words[off as usize] = Boxed::from_bits(header(kind, size, len));
-        self.payload_mut(off).fill(Boxed::NIL);
+        let start = off as usize;
+        self.words[start] = Boxed::from_bits(header(kind, size, len));
+        init(&mut self.words[start + 1..start + 1 + len]);
         off
     }
 
@@ -134,11 +147,6 @@ impl Arena {
             let len = len_of(self.words.get_unchecked(start).to_bits());
             std::slice::from_raw_parts(self.words.as_ptr().add(start + 1), len)
         }
-    }
-
-    pub fn payload_mut(&mut self, off: u32) -> &mut [Boxed] {
-        let len = len_of(self.words[off as usize].to_bits());
-        &mut self.words[off as usize + 1..off as usize + 1 + len]
     }
 
     /// The payload of the block at `off` when it is of `kind` (`None` for any other word).

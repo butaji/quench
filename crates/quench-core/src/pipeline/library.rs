@@ -29,7 +29,7 @@ use crate::term::{NodeRef, T};
 use crate::trace::Phases;
 
 const LIBRARY: &str = "library";
-const FORMAT: &str = "library-4";
+const FORMAT: &str = "library-5";
 /// The boot image of the artifact, next to the artifact text.
 const IMAGE_EXT: &str = "img";
 const LIBRARY_EXT: &str = "qc";
