@@ -10,7 +10,7 @@ use cranelift_codegen::ir::{self, AbiParam, InstBuilder, StackSlotData, StackSlo
 use cranelift_codegen::isa::CallConv;
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
-use cranelift_jit::{JITBuilder, JITModule};
+use cranelift_jit::{JITBuilder, JITMemoryProvider, JITModule};
 use cranelift_module::{FuncId, Linkage, Module};
 
 use crate::R;
@@ -62,13 +62,18 @@ pub struct Jit {
 pub type Declared = Vec<(String, FuncId)>;
 
 impl Jit {
-    pub fn new() -> R<Jit> {
+    /// A module in memory of the system's choosing, or of `provider`'s.
+    pub fn new(provider: Option<Box<dyn JITMemoryProvider + Send>>) -> R<Jit> {
         let mut flags = settings::builder();
         for (k, v) in [("opt_level", "speed"), ("preserve_frame_pointers", "true"), ("enable_verifier", "false")] {
             flags.set(k, v).map_err(|e| format!("cranelift flag {k}: {e}"))?;
         }
         let isa = cranelift_native::builder().map_err(|e| e.to_string())?.finish(settings::Flags::new(flags)).map_err(|e| e.to_string())?;
-        Ok(Jit { module: JITModule::new(JITBuilder::with_isa(isa, cranelift_module::default_libcall_names())) })
+        let mut builder = JITBuilder::with_isa(isa, cranelift_module::default_libcall_names());
+        if let Some(p) = provider {
+            builder.memory_provider(p);
+        }
+        Ok(Jit { module: JITModule::new(builder) })
     }
 
     /// Prints and compiles every op the printer handles. The module is returned with the code so it

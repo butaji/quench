@@ -215,3 +215,17 @@ impl Program {
         Ok(())
     }
 }
+
+/// The symbol a prim's shim is exported as: `ql_shim_` and the prim's name with each character
+/// that is not valid in an identifier spelled out.
+pub fn shim_symbol(prim: &str) -> String {
+    let spelled: String = prim
+        .chars()
+        .map(|c| match c {
+            '-' => "_".to_string(),
+            '?' => "_p".to_string(),
+            c => c.to_string(),
+        })
+        .collect();
+    format!("ql_shim_{spelled}")
+}

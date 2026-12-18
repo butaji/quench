@@ -31,7 +31,13 @@ fn dev_run(mut args: Vec<String>) -> Vec<String> {
         return args;
     }
     args.remove(0);
-    if args.first().map(String::as_str) == Some("--clif") {
+    if args.first().map(String::as_str) == Some("--clif-image") {
+        args.remove(0);
+        if let Err(e) = clif_image() {
+            eprintln!("quench-exp: --clif-image: {e}");
+            std::process::exit(FAILURE);
+        }
+    } else if args.first().map(String::as_str) == Some("--clif") {
         args.remove(0);
         if let Err(e) = clif_install() {
             eprintln!("quench-exp: --clif: {e}");
@@ -54,6 +60,29 @@ fn clif_install() -> Result<(), String> {
     if std::env::var_os("QX_TIMING").is_some() {
         eprintln!("clif: {} ops compiled in {:.1} ms, {} left to the release handlers", report.compiled.len(), start.elapsed().as_secs_f64() * 1e3, report.skipped.len());
         report.skipped.iter().for_each(|(op, why)| eprintln!("  {op}: {why}"));
+    }
+    Ok(())
+}
+
+/// Where the test image is mapped: the address a code segment is built for (dev check of the image path).
+#[cfg(feature = "clif")]
+const IMAGE_BASE: usize = 0x1_0000_0000;
+
+/// The Blocks emitted as an image for `IMAGE_BASE`, mapped there as a loader would and adopted: the
+/// path the shipped binary takes, within one process.
+#[cfg(feature = "clif")]
+fn clif_image() -> Result<(), String> {
+    let dir = std::env::var("QX_OPS").unwrap_or_else(|_| "qc/ops".into());
+    let start = std::time::Instant::now();
+    let mut paths: Vec<_> = std::fs::read_dir(&dir).map_err(|e| format!("{dir}: {e}"))?.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "qc")).collect();
+    paths.sort();
+    let sources = paths.iter().map(|p| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))).collect::<Result<Vec<_>, _>>()?;
+    let image = ql::vm::clif::emit(&sources, IMAGE_BASE, None)?;
+    dev_clif::map_image(IMAGE_BASE, &image)?;
+    // SAFETY: the image was emitted for `IMAGE_BASE` and is mapped there.
+    let n = unsafe { ql::vm::clif::adopt(IMAGE_BASE)? };
+    if std::env::var_os("QX_TIMING").is_some() {
+        eprintln!("clif image: {n} ops, {} bytes, emitted and adopted in {:.1} ms", image.len(), start.elapsed().as_secs_f64() * 1e3);
     }
     Ok(())
 }

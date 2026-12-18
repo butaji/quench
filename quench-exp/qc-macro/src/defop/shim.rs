@@ -29,14 +29,16 @@ fn rust_call(path: &str, n: usize) -> T {
 
 /// The shim, its typed call and its table row, for the prim numbered `i`.
 fn one(i: usize, name: &str, path: &str, n: usize) -> (T, T) {
-    let (call_fn, shim) = (format!("c_{i}"), format!("s_{i}"));
+    let call_fn = format!("c_{i}");
     let typed = t().id("fn").id(&call_fn).paren(word_params(n)).p("->").id("impl").id("Wire").brace(rust_call(path, n));
     let params = t().id("out").p(":").p("*").id("mut").id("Out").p(",").add(word_params(n));
     let forward = t().id("Wire").p("::").id("put").paren(t().id(&call_fn).paren(t().commas((0..n).map(|k| t().id(&format!("a{k}"))))).p(",").id("out"));
-    let extern_fn = t().id("extern").lit(Literal::string("C")).id("fn").id(&shim).paren(params).p("->").id("u64").brace(forward);
+    let export = t().p("#").bracket(t().id("unsafe").paren(t().id("no_mangle")));
+    let extern_fn = export.id("pub").id("extern").lit(Literal::string("C")).id("fn").id(&model::shim_symbol(name)).paren(params).p("->").id("u64").brace(forward);
     let row = t().id("Shim").brace(
         t().id("name").p(":").lit(Literal::string(name)).p(",")
-            .id("addr").p(":").id(&shim).id("as").p("*").id("const").paren(t()).id("as").id("usize").p(",")
+            .id("addr").p(":").id(&model::shim_symbol(name)).id("as").p("*").id("const").paren(t()).id("as").id("usize").p(",")
+            .id("symbol").p(":").lit(Literal::string(&model::shim_symbol(name))).p(",")
             .id("nargs").p(":").usize(n).p(",")
             .id("shape").p(":").id(&format!("shape{n}")).paren(t().id(&call_fn)),
     );

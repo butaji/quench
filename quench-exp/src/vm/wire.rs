@@ -196,6 +196,8 @@ impl Wire for () {
 /// One shim of the table `qc_ops!` prints.
 pub struct Shim {
     pub name: &'static str,
+    /// The symbol the shim is exported under.
+    pub symbol: &'static str,
     pub addr: usize,
     pub nargs: usize,
     pub shape: Shape,
