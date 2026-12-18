@@ -58,14 +58,16 @@ impl Vm {
     /// Sets the length of `target` to `next_len`, its `length` attribute `writable`.
     fn apply_array_length(&mut self, target: Value, next_len: usize, writable: bool) {
         self.heap.sparse_set_length(target, next_len);
-        self.insert_descriptor(
-            target,
-            PropertyKey::string(self.atom.length),
-            PropertyAttributes {
-                writable,
-                ..ARRAY_LENGTH_ATTRIBUTES
-            },
-        );
+        if !writable {
+            self.insert_descriptor(
+                target,
+                PropertyKey::string(self.atom.length),
+                PropertyAttributes {
+                    writable: false,
+                    ..ARRAY_LENGTH_ATTRIBUTES
+                },
+            );
+        }
     }
 
     /// The length a `length` descriptor of the rooted `descriptor` requests, `None` where it sets

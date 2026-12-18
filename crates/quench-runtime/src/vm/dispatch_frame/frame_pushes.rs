@@ -374,7 +374,31 @@ impl Vm {
             .activate_user_frame(p, id, env, this, passed, context)
             .expect("a frameless activation's frame activates without error");
         self.frames[callee.index()].registers.copy_from_slice(registers);
+        self.restore_derived_frame_this(p, id, callee.index(), this);
         callee
+    }
+
+    /// Restores the initialized `this` receiver and its observable `lexical_this` binding on a
+    /// materialized derived constructor frame whose `super()` already bound `this` in the lane.
+    fn restore_derived_frame_this(
+        &mut self,
+        p: &ResidualProgram,
+        id: u32,
+        frame_index: usize,
+        this: Value,
+    ) {
+        if !p.function(id as usize).kind.derived() || this.is_deleted() {
+            return;
+        }
+        let atom = self.atom.runtime.lexical_this;
+        let frame = &mut self.frames[frame_index];
+        frame.this = this;
+        frame.fixed_this = true;
+        if let Some((candidate, bound)) = frame.dynamic_bindings.last_mut()
+            && *candidate == atom
+        {
+            *bound = this;
+        }
     }
 
     /// The frame `push_script_frame_with_registers` would push for a plain activation of `id`

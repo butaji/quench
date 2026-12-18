@@ -173,16 +173,16 @@ fn innermost_new_target(cx: *mut LaneContext) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     let activation = vm.lane_stack.top_frame()?;
     // SAFETY: the context's program outlives the lane run.
-    activation_new_target(unsafe { &*(*cx).code }, &activation)
+    activation_new_target(vm, unsafe { &*(*cx).code }, &activation)
 }
 
 /// The value `new.target` has in the activation `activation` runs, as the frame it would be
 /// answers it (`initialize_activation_bindings`): for a `new F` (`Completion::Constructs`,
-/// `CrossConstructs`) it is the callee `F`; for a plain call (`Plain`, `Cross`) it is `undefined`.
-/// `None` where the completion does not carry it (a forwarded construction runs the method, not
-/// the constructor; the windowed kinds keep it in their record), and for an arrow or the program's
+/// `CrossConstructs`) it is the callee `F`; for a `super(...)` chain (`Completion::SuperConstructs`)
+/// it walks to the enclosing `new F` (`lane_new_target`); for a plain call (`Plain`, `Cross`) it is
+/// `undefined`. `None` where the completion does not carry it, and for an arrow or the program's
 /// root, whose `new.target` is the enclosing one's.
-fn activation_new_target(code: &ResidualProgram, activation: &ActivationView) -> Option<Value> {
+fn activation_new_target(vm: &Vm, code: &ResidualProgram, activation: &ActivationView) -> Option<Value> {
     let script = activation.script()?;
     let function = activation.function();
     if function == quench_runtime::vm::ROOT_FUNCTION_ID
@@ -192,6 +192,7 @@ fn activation_new_target(code: &ResidualProgram, activation: &ActivationView) ->
     }
     match script.completion {
         Completion::Constructs | Completion::CrossConstructs => Some(script.callee),
+        Completion::SuperConstructs => super::derived_frames::lane_new_target(vm),
         Completion::Plain | Completion::Cross => Some(Value::UNDEFINED),
         _ => None,
     }
