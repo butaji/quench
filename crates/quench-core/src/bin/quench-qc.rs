@@ -4,7 +4,8 @@
 //!   `--eval` runs it on the term evaluator instead. The value is printed unless it is `()`.
 //! * `quench-qc --profile-check FILE.qc` specializes and prints FILE's main form without running
 //!   it, and reports startup times, residual size and the cost of its loops.
-//! * `quench-qc --test` runs the DSL test modules (`dsl/tests/*.qc`).
+//! * `quench-qc --test [NAME]` runs the DSL test modules (`dsl/tests/*.qc`, listed in
+//!   `dsl/modules.txt`), or only NAME, and reports each module's time.
 //!
 //! With `QUENCH_DEV=qc-live` the DSL (`dsl/*.qc`) is read from disk at start, so edits to the
 //! interpreter, PE, rules and Lua semantics run without a Rust rebuild. Reports:
@@ -23,12 +24,13 @@ const EXIT_USAGE: u8 = 2;
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let outcome = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        ["--test"] => dsl::run_tests().map(|n| println!("{n} QuenchCode test modules pass")),
+        ["--test"] => run_tests(None),
+        ["--test", name] => run_tests(Some(name)),
         ["--eval", file] => run_file(file, Mode::Eval),
         ["--profile-check", file] => run_file(file, Mode::Check),
         [file] => run_file(file, Mode::Words),
         _ => {
-            eprintln!("usage: quench-qc [--eval | --profile-check] FILE.qc | quench-qc --test");
+            eprintln!("usage: quench-qc [--eval | --profile-check] FILE.qc | quench-qc --test [NAME]");
             return ExitCode::from(EXIT_USAGE);
         }
     };
@@ -39,6 +41,15 @@ fn main() -> ExitCode {
         },
         |()| ExitCode::SUCCESS,
     )
+}
+
+fn run_tests(only: Option<&str>) -> Result<(), String> {
+    let timings = dsl::run_tests(only)?;
+    for (name, time) in &timings {
+        println!("{name:<24} {:>8} ms", time.as_millis());
+    }
+    println!("{} QuenchCode test modules pass", timings.len());
+    Ok(())
 }
 
 fn run_file(path: &str, mode: Mode) -> Result<(), String> {
