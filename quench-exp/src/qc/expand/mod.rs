@@ -14,8 +14,8 @@
 //!
 //! - `(defnative (name params...) body...)`: a `define` whose function the native printer also
 //!   exposes as a VM native (`NATIVES`);
-//! - `(edge (define ...)...)`: the program's edge functions; every other function is checked
-//!   to be core (`effects.rs`).
+//! - `(pure)`: the program does not write (`effects.rs`); `(assoc t k v)` and `(conj l v)` update
+//!   by value, in place where the value is unique (`unique.rs`).
 //!
 //! Definitions (`defmacro`, `record`) are expansion-time facts: they leave no code behind.
 
@@ -57,11 +57,7 @@ pub fn form(head: &str, args: impl IntoIterator<Item = Tree>) -> Tree {
 /// Expands a program's top-level forms. A program that declares edge functions (`(edge ...)`)
 /// is checked: its other functions must be core (`effects.rs`).
 pub fn expand_all(forms: &[Tree]) -> R<Vec<Tree>> {
-    let forms = unique::lower(Expander::default().seq(forms)?);
-    if !forms.iter().any(|f| matches!(head(f), Some((effects::EDGE, _)))) {
-        return Ok(forms);
-    }
-    Ok(effects::check(forms)?.0)
+    Ok(unique::lower(effects::check(Expander::default().seq(forms)?)?))
 }
 
 impl Expander {

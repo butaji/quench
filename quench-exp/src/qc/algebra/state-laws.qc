@@ -1,6 +1,11 @@
 ; state-laws.qc: the laws of state = memo { f(events) } over generated inputs and memos (gen.qc's
 ; generator). Each (law-m* n) gives nil or a counterexample's text.
 
+; The reactive runtime is the edge (state.qc): its laws drive it with a seed held in a cell.
+(define RNG-STATE (list 1))
+(define (rng-seed! s) (put! RNG-STATE 1 s))
+(define (rnd n) (let ((g (rng (get RNG-STATE 1) n))) (put! RNG-STATE 1 (seed g)) (val g)))
+
 (define INPUTS 6)
 (define MEMOS 8)
 
@@ -9,7 +14,7 @@
 (define (subset)
   (let ((s (list)) (i 1))
     (while (<= i INPUTS)
-      (if (= (rng 2) 0) (put! s (+ (len s) 1) i))
+      (if (= (rnd 2) 0) (put! s (+ (len s) 1) i))
       (set! i (+ i 1)))
     s))
 
@@ -22,7 +27,7 @@
 
 (define (network)
   (let ((xs (list)) (ms (list)) (direct (list)) (deps (list)) (i 1))
-    (while (<= i INPUTS) (put! xs i (input (rng IMM-RANGE))) (set! i (+ i 1)))
+    (while (<= i INPUTS) (put! xs i (input (rnd IMM-RANGE))) (set! i (+ i 1)))
     (set! i 1)
     (while (<= i MEMOS)
       (let ((ix (subset)))
@@ -53,8 +58,8 @@
 (define (law-m2 n)
   (let ((net (network)) (bad nil) (i 1))
     (while (and (not bad) (<= i n))
-      (write! (get (get net "xs") (+ (rng INPUTS) 1)) (rng IMM-RANGE))
-      (let ((k (+ (rng (+ MEMOS 1)) 1)))
+      (write! (get (get net "xs") (+ (rnd INPUTS) 1)) (rnd IMM-RANGE))
+      (let ((k (+ (rnd (+ MEMOS 1)) 1)))
         (if (not (= (peek (get (get net "ms") k)) ((get (get net "direct") k))))
             (set! bad (.. "m2: memo " k))))
       (set! i (+ i 1)))
@@ -77,8 +82,8 @@
   (let ((net (network)) (bad nil) (i 1))
     (read-all net)
     (while (and (not bad) (<= i n))
-      (let ((j (+ (rng INPUTS) 1)) (before (counts net)) (w 1))
-        (while (<= w writes) (write! (get (get net "xs") j) (rng IMM-RANGE)) (set! w (+ w 1)))
+      (let ((j (+ (rnd INPUTS) 1)) (before (counts net)) (w 1))
+        (while (<= w writes) (write! (get (get net "xs") j) (rnd IMM-RANGE)) (set! w (+ w 1)))
         (read-all net)
         (set! bad (minimal? net j before (counts net))))
       (set! i (+ i 1)))
@@ -104,7 +109,7 @@
 (define (law-m1 n)
   (let ((s (defstate "sum-init" "sum-step")) (bad nil) (i 1))
     (while (and (not bad) (<= i n))
-      (emit! s (event "add" (rng IMM-RANGE) 0))
+      (emit! s (event "add" (rnd IMM-RANGE) 0))
       (if (and (or (= (% i REPLAY-EVERY) 0) (= i n)) (not (= (peek s) (replay s)))) (set! bad (.. "m1: after " i)))
       (set! i (+ i 1)))
     bad))

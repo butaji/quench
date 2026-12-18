@@ -250,6 +250,8 @@
 (put! SPECIAL "break" break-form)
 (put! SPECIAL "return" return-form)
 (put! SPECIAL "send" send-form)
+; (pure): the bootstrap's expander holds what follows to purity; here it is a declaration.
+(put! SPECIAL "pure" (fn (e dst) (nil-to dst)))
 (put! SPECIAL "quote"
       (fn (e dst)
         (check-arity "quote" e 1 1)

@@ -1,108 +1,64 @@
-//! The effect discipline (imperative edge, functional core): an operation whose name ends in `!`
-//! writes (`put!`, `set!`, `depend!`, I/O) and the forms that allocate (`list`, `list*`, `table`, a
-//! `fn` value) allocate; both are edge effects. A function that has one, or calls an edge
-//! function, is an edge function and must be declared so: `(edge (define ...)...)`. A core
-//! function's calls can then be folded freely. `set!` of the function's own uncaptured local is not
-//! an effect: no one else can observe it. Top-level forms are the program's edge.
-
-use std::collections::HashSet;
+//! QuenchCode is pure: a program never writes. A value is updated by making the updated value
+//! (`assoc`, `conj`; `unique.rs` makes that an in-place write where no one else can see it), a
+//! loop is a tail call or a fold, and state is a value threaded through them. Effects belong to
+//! the object language the programs generate, not to QuenchCode.
+//!
+//! `(pure)` holds the forms after it to that (a file that starts with it, wherever it is
+//! concatenated): an operation whose name ends in `!` (`set!`, `put!`, `cell-set!`, `depend!`)
+//! or a `while` there is a compile error. (The marker is the
+//! transition: once every program is pure, purity is the default and the marker goes.)
 
 use super::{R, head};
 use crate::tree::Tree;
 
-/// The marker of an edge operation's name.
-const EDGE_SUFFIX: char = '!';
-/// The forms that allocate.
-const ALLOCATING: &[&str] = &["list", "list*", "table", "fn"];
-/// The declaration of edge functions.
-pub const EDGE: &str = "edge";
+/// The marker of a pure program.
+const PURE: &str = "pure";
+/// The marker of a writing operation's name.
+const WRITE_SUFFIX: char = '!';
+/// The loop that only writes can drive.
+const WHILE: &str = "while";
 
-/// A top-level function definition: its name, parameters and body.
-fn defined_fn(f: &Tree) -> Option<(&str, &[Tree], &[Tree])> {
-    match head(f)? {
-        ("define", [Tree::List(sig), body @ ..]) => match sig.split_first() {
-            Some((Tree::Sym(n), params)) => Some((n, params, body)),
-            _ => None,
-        },
-        ("define", [Tree::Sym(n), v]) => match head(v)? {
-            ("fn", [Tree::List(params), body @ ..]) => Some((n, params, body)),
-            _ => None,
-        },
+/// How to say `op` purely.
+fn rewrite(op: &str) -> &'static str {
+    match op {
+        "set!" => "bind a new name with let, or pass the new value to a tail call",
+        "put!" => "make the updated table with (assoc t k v) or (conj l v)",
+        WHILE => "recur with a tail call, or fold",
+        _ => "return the new state as a value",
+    }
+}
+
+/// The first write in `e`.
+fn first_write(e: &Tree) -> Option<&str> {
+    match e {
+        Tree::Sym(s) if s.ends_with(WRITE_SUFFIX) || s == WHILE => Some(s),
+        Tree::List(items) if !matches!(head(e), Some(("quote", _))) => items.iter().find_map(first_write),
         _ => None,
     }
 }
 
-/// Checks that every core function of the program (`forms`, `edge` declarations as `(edge f...)`)
-/// is free of edge effects. Returns the program with the declarations unwrapped and the number of
-/// edge functions.
-pub fn check(forms: Vec<Tree>) -> R<(Vec<Tree>, usize)> {
-    let mut edge = HashSet::new();
-    let mut out = Vec::new();
-    let mut core = Vec::new();
-    for f in forms {
-        match head(&f) {
-            Some((EDGE, defs)) => {
-                for d in defs {
-                    edge.extend(defined_fn(d).map(|(n, _, _)| n.to_string()));
-                    out.push(d.clone());
-                }
-            }
-            _ => {
-                core.push(out.len());
-                out.push(f);
-            }
-        }
+/// The name of the top-level definition `f`, if it is one.
+fn defined(f: &Tree) -> &str {
+    match head(f) {
+        Some(("define", [Tree::List(sig), ..])) => match sig.first() {
+            Some(Tree::Sym(n)) => n,
+            _ => "a definition",
+        },
+        Some(("define", [Tree::Sym(n), ..])) => n,
+        _ => "a top-level form",
     }
-    for &i in &core {
-        if let Some((name, params, body)) = defined_fn(&out[i]) {
-            let locals: Vec<&str> = params.iter().filter_map(|p| if let Tree::Sym(s) = p { Some(s.as_str()) } else { None }).collect();
-            if let Some(why) = body.iter().find_map(|b| effect(b, &edge, &locals)) {
-                return Err(format!("qc: core function {name} {why}: declare it (edge ...)"));
-            }
-        }
-    }
-    Ok((out, edge.len()))
 }
 
-/// The first edge effect in `e`, described.
-fn effect(e: &Tree, edge: &HashSet<String>, locals: &[&str]) -> Option<String> {
-    let Tree::List(items) = e else { return None };
-    match head(e) {
-        Some(("quote", _)) => return None,
-        Some(("set!", [Tree::Sym(n), v])) if locals.contains(&n.as_str()) => return effect(v, edge, locals),
-        Some(("let", [Tree::List(bs), body @ ..])) => {
-            let mut inner = locals.to_vec();
-            let names = bs.iter().filter_map(|b| match b {
-                Tree::List(p) => p.first(),
-                _ => None,
-            });
-            inner.extend(names.filter_map(|n| if let Tree::Sym(s) = n { Some(s.as_str()) } else { None }));
-            let inits = bs.iter().filter_map(|b| if let Tree::List(p) = b { p.get(1) } else { None });
-            return inits.chain(body).find_map(|x| effect(x, edge, &inner));
-        }
-        Some((h, _)) if h.ends_with(EDGE_SUFFIX) => return Some(format!("writes with {h}")),
-        Some((h, _)) if ALLOCATING.contains(&h) => return Some(format!("allocates with {h}")),
-        Some((h, _)) if edge.contains(h) => return Some(format!("calls edge function {h}")),
-        _ => {}
+/// Checks the forms after `(pure)`; returns the program without the marker.
+pub fn check(forms: Vec<Tree>) -> R<Vec<Tree>> {
+    let marker = |f: &Tree| matches!(head(f), Some((PURE, [])));
+    let Some(from) = forms.iter().position(marker) else { return Ok(forms) };
+    let bad: Vec<String> = forms[from..]
+        .iter()
+        .filter_map(|f| first_write(f).map(|op| format!("{} writes with {op}: {}", defined(f), rewrite(op))))
+        .collect();
+    if !bad.is_empty() {
+        return Err(format!("qc: a pure program does not write:\n  {}", bad.join("\n  ")));
     }
-    items.iter().find_map(|x| effect(x, edge, locals))
-}
-
-/// The program's functions that are edge by their bodies (a fixpoint over calls) and its function
-/// count: how much of an undeclared program is edge.
-pub fn census(forms: &[Tree]) -> (usize, usize) {
-    let fns: Vec<_> = forms.iter().filter_map(defined_fn).collect();
-    let mut edge = HashSet::new();
-    loop {
-        let before = edge.len();
-        for &(name, params, body) in &fns {
-            let locals: Vec<&str> = params.iter().filter_map(|p| if let Tree::Sym(s) = p { Some(s.as_str()) } else { None }).collect();
-            if body.iter().any(|b| effect(b, &edge, &locals).is_some()) {
-                edge.insert(name.to_string());
-            }
-        }
-        if edge.len() == before {
-            return (edge.len(), fns.len());
-        }
-    }
+    Ok(forms.into_iter().filter(|f| !marker(f)).collect())
 }

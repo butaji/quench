@@ -1,32 +1,24 @@
 //! The expander's checks.
 
-use super::effects::census;
 use super::expand_all;
 use crate::qc::reader::read_all;
-
-crate::qc::native::qc_sources!(crate::qc::native::source_text, QC_TEXT);
-crate::qc::native::lua_sources!(crate::qc::native::source_text, LUA_TEXT);
 
 fn expanded(src: &str) -> Result<Vec<crate::tree::Tree>, String> {
     expand_all(&read_all(src.as_bytes())?)
 }
 
 #[test]
-fn core_functions_may_not_write_or_allocate() {
-    let ok = "(edge (define (push! t v) (put! t 1 v))) (define (sq x) (let ((y x)) (set! y (* y y)) y))";
-    assert!(expanded(ok).is_ok());
-    for bad in ["(edge) (define (f t) (put! t 1 2))", "(edge) (define (f) (list 1))", "(edge (define (g! t) (put! t 1 1))) (define (f t) (g! t))"] {
-        assert!(expanded(bad).unwrap_err().contains("core function f"), "{bad}");
+fn a_pure_program_does_not_write() {
+    assert!(expanded("(pure) (define (sq x) (let ((y (* x x))) y)) (define (f t) (assoc t 1 (sq 2)))").is_ok());
+    for (bad, why) in [
+        ("(pure) (define (f t) (put! t 1 2))", "f writes with put!: make the updated table"),
+        ("(pure) (define (f x) (set! x 1))", "f writes with set!"),
+        ("(pure) (define (f) (while #t 1))", "f writes with while: recur"),
+        ("(pure) (cell-set! c 1)", "a top-level form writes with cell-set!"),
+    ] {
+        assert!(expanded(bad).unwrap_err().contains(why), "{bad}: {:?}", expanded(bad));
     }
-}
-
-#[test]
-fn census_of_the_existing_programs() {
-    for (name, src) in [("qc", QC_TEXT), ("lua", LUA_TEXT)] {
-        let (edge, all) = census(&expand_all(&read_all(src.as_bytes()).unwrap()).unwrap());
-        println!("{name}: {edge} of {all} functions are edge");
-        assert!(edge <= all);
-    }
+    assert!(expanded("(define (f t) (put! t 1 2)) (pure) (define (g x) x)").is_ok(), "the marker holds what follows it");
 }
 
 /// A unique value is updated in place, a shared one copied; a function consuming its argument

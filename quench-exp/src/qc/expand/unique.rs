@@ -15,7 +15,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{form, head};
+use super::head;
 use crate::tree::Tree;
 
 const ASSOC: &str = "assoc";
@@ -313,6 +313,11 @@ impl Rewrite<'_, '_> {
         };
         form(&entry, args.iter().map(|a| self.expr(a, env)))
     }
+}
+
+/// `(head args...)`.
+fn form(head: &str, args: impl IntoIterator<Item = Tree>) -> Tree {
+    Tree::List(std::iter::once(sym(head)).chain(args).collect())
 }
 
 fn sym(s: &str) -> Tree {
