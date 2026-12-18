@@ -38,6 +38,7 @@ pub const PRICES: &[(&str, bool, Price)] = &[
     ("term-id", true, Price::new(103, 0, 0, 0, 0, 0)),
     ("hash-find", true, Price::new(177, 0, 0, 0, 0, 0)),
     ("table-get", true, Price::new(130, 0, 0, 0, 0, 0)),
+    ("table-set", true, Price::new(167, 0, 0, 0, 0, 0)),
     ("global", false, Price::new(772, 0, 8, 0, 0, 0)),
     ("try-prim", false, Price::new(598, 0, 8, 0, 0, 0)),
     ("join", false, Price::new(59, 0, 0, 0, 0, 0)),

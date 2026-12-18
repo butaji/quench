@@ -107,6 +107,10 @@ fn table_args(name: &str, h: &mut Heap) -> Option<Vec<Boxed>> {
             let header = table_header(h);
             vec![header, h.int(SLICE_START)]
         }
+        "table-set" => {
+            let header = table_header(h);
+            vec![header, h.int(SLICE_START), h.int(ARRAY_LEN)]
+        }
         _ => return None,
     })
 }
