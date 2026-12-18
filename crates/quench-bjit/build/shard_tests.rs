@@ -69,6 +69,35 @@ fn shard_identity_binds_effective_flags_and_cpu() {
 }
 
 #[test]
+fn prepared_key_is_selected_and_recorded() {
+    let dir = env::temp_dir().join(format!("quench-prepared-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let plan = ShardPlan { body: fixed_source(), needs: Needs::FIXED };
+    let base = deps::Inputs::standalone(Vec::new());
+    let mut job = shard_job(&dir, FIXED_ROWS_SHARD, &plan, ELF, None, &base);
+    let input = job.fingerprint.clone();
+    let key = cache::digest(fnv::Fnv128::new());
+    let displaced = "b".repeat(32);
+    let prior = "c".repeat(32);
+    job.history = cache::History::read(&format!("{prior} {displaced}"));
+    job.discovered.set(key.clone()).unwrap();
+    assert_eq!(job.selected_object(), Some(object(&dir, &key)));
+
+    let resolved = job.resolve(FIXED_ROWS_SHARD);
+    assert_eq!(resolved.key, key);
+    assert_eq!(history(&job.stem).lookup(&input), Some(key.as_str()));
+    let mut retained = Retained::new();
+    resolved.retain(&mut retained);
+    assert!(retained.contains(&displaced));
+    assert_eq!(
+        fs::read_to_string(job.stem.with_extension("key")).unwrap(),
+        format!("{input} {key}\n{prior} {displaced}")
+    );
+    fs::remove_file(job.stem.with_extension("key")).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
 fn shared_plan_requires_intact_matching_stamps() {
     let plan = ShardPlan {
         body: fixed_source(),
@@ -199,18 +228,19 @@ fn checked_generation_requires_current_objects_and_exact_installed_bytes() {
     columns::write_empty_table(&dir, &table);
     let plan = ShardPlan { body: fixed_source(), needs: Needs::FIXED };
     let base = deps::Inputs::standalone(Vec::new());
-    let job = shard_job(&dir, FIXED_ROWS_SHARD, &plan, ELF, None, &base);
+    let initial = shard_job(&dir, FIXED_ROWS_SHARD, &plan, ELF, None, &base);
     let key = "a".repeat(32);
-    let current = format!("{} {key}", job.fingerprint);
-    let stamp = job.stem.with_extension("key");
+    let current = format!("{} {key}", initial.fingerprint);
+    let stamp = initial.stem.with_extension("key");
     fs::write(&stamp, &current).unwrap();
     let object = object(&dir, &key);
     fs::write(&object, b"body").unwrap();
+    let job = shard_job(&dir, FIXED_ROWS_SHARD, &plan, ELF, None, &base);
     let aliases = Aliases::default();
     let generation = generation::Generation::new(&dir, &table, &aliases);
     let mut libraries = [Library::new("BASELINE", vec![job])];
     assert!(!generation.unchanged(&libraries));
-    generation.record(&mut libraries);
+    generation.record(&libraries);
     assert!(generation.unchanged(&libraries));
     let (parts, sizes) = columns::paths(&dir, "BASELINE");
     for path in parts.map(|(_, path)| path).into_iter().chain([sizes, table.clone(), object]) {
