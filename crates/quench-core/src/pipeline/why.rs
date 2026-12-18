@@ -95,22 +95,24 @@ pub(super) fn time(m: &mut Machine, counts: Option<&[u64]>, code: T) {
     let predicted = predicted_entries(&costs, &main_calls(&m.store, code, &from));
     let mut lines = lines(&costs, &predicted, counts);
     lines.sort_by_key(|l| Reverse(l.counted_ir().unwrap_or(l.hi())));
-    print_totals(&costs, &lines, counts.is_some());
+    print_totals(&costs, &predicted, &lines, counts.is_some());
     print_header(counts.is_some());
     for (rank, l) in lines.iter().take(TOP).enumerate() {
         print_line(rank + 1, l, &from, &costs[l.index].name);
     }
 }
 
-fn print_totals(costs: &[FnCost], lines: &[Line], counted: bool) {
+fn print_totals(costs: &[FnCost], predicted: &[u64], lines: &[Line], counted: bool) {
     let totals: Vec<(u64, u64)> = lines.iter().filter_map(Line::total).collect();
     let lo: u64 = totals.iter().map(|t| t.0).sum();
     let hi: u64 = totals.iter().map(|t| t.1).sum();
     let loops = lines.iter().filter(|l| l.is_loop).count();
+    let dynamic = predicted.iter().filter(|&&n| n == 0).count();
     let pages = startup_pages(costs, lines);
     let variable: u64 = lines.iter().map(|l| costs[l.index].variable).sum();
     eprintln!("why time ({}): {} residual functions reached", if counted { "counted run" } else { "static, no run" }, lines.len());
     eprintln!("  predicted Ir {lo}..{hi} (straight-line functions); {loops} loops per iteration; startup pages {pages}; rows with variable size {variable}");
+    eprintln!("  {dynamic} residual functions have no static entry count (entered through values): their cost is dynamic");
     if counted {
         let counted_ir: u64 = lines.iter().filter_map(Line::counted_ir).sum();
         eprintln!("  counted Ir {counted_ir} (entries x midpoint of the priced paths)");
