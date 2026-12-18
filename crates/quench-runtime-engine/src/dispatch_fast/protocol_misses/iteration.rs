@@ -142,7 +142,9 @@ fn iteration_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstructio
     // A for-of step of a generator that is not running (the row's reads proven, `steps_as_generator`
     // decided by `step_in_place`): the generator resumes as an activation of this lane, and its
     // yield or return writes the step's `done` and `value` reads and goes on past them.
-    let test = for_of_test(form).filter(|_| frame.generator)?;
+    // Only from a frame's own run: resumed beside a frameless caller activation, a later materialization of
+    // the pair loses the caller's iterator (prettier-wtb's AstPath.findAncestor early return; open, TOD-2838).
+    let test = for_of_test(form).filter(|_| frame.generator && unsafe { (*cx).registers }.env().is_deleted())?;
     if !unsafe { hosts_script_calls_in_lane(cx) } {
         return None;
     }

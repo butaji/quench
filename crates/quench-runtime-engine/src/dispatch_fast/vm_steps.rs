@@ -243,6 +243,18 @@ pub(crate) unsafe extern "C" fn body_step_packed_in_lane(
         .unwrap_or_else(|| unsafe { body_general_step(vm, residual, context, call_pc) })
 }
 
+/// The general step of the record at `call_pc` of the innermost frameless activation, the one a
+/// compiled body's call makes (`activation_step_in`): the interpreter lane's general step beside
+/// activations (`miss_handlers::general_step`) is this same step, so one dispatch decides which
+/// steps a frameless activation makes in place (owner, value, field, element and literal steps)
+/// and which make the activations frames (`frames_step_in`).
+///
+/// # Safety
+/// As `body_general_step`.
+pub(crate) unsafe fn activation_general_step(cx: *mut LaneContext, call_pc: u64) -> u64 {
+    unsafe { activation_step_in(cx, call_pc) }
+}
+
 /// Publishes the receiver of frame `frame` after a step that bound it, as `super()` does.
 fn publish_bound_this(vm: &mut Vm, frame: usize) {
     // The step bound the frame's `this` (`super()`): the rows that read the receiver take the payload's.
