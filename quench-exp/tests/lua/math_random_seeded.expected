@@ -1,0 +1,5 @@
+50	76	true
+275394	7
+true	5
+false	bad argument #1 to 'math.random' (interval is empty)
+false	wrong number of arguments

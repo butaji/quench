@@ -1,0 +1,5 @@
+print(string.gsub("hello world", "o", "0"))
+print(string.gsub("abc", "%w", "%0%0"))
+print(string.gsub("$name is $age", "%$(%w+)", {name = "Ann", age = 7}))
+print(string.gsub("1 2 3", "%d", function(d) return d * 2 end))
+print(string.gsub("aaa", "a", "b", 2))
