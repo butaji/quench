@@ -54,6 +54,9 @@ pub fn specialize(m: &mut Machine, e: T, installs: T, library: T, clock: &Phases
     let start = st.stack.len();
     st.stack.extend_from_slice(&args);
     let result = finish(invoke(&program, &mut st, Callee::Value(entry), start))?;
+    if crate::residual::counters::on() {
+        crate::residual::counters::report_funcs(&st.counts, &program);
+    }
     clock.mark("spec.pe", m.store.live());
     let code = st.heap.to_term(result, &mut m.store);
     clock.mark("spec.to_term", m.store.live());
