@@ -13,6 +13,7 @@
 //! token trees from the shared reader's Blocks; no Rust text is printed or parsed.
 
 mod block;
+mod leaf;
 pub mod native;
 
 use std::collections::{BTreeSet, HashMap};
@@ -224,7 +225,7 @@ fn generic(p: &Program) -> impl Iterator<Item = &(String, Ref)> {
 }
 
 fn handler_fn(p: &Program) -> T {
-    op_match("handler", "Handler", generic(p).map(|(op, _)| (op.clone(), t().id(&block::handler_name(op)))))
+    op_match("handler", "Handler", generic(p).map(|(op, _)| (op.clone(), t().id(&leaf::handler_name(op)))))
 }
 
 /// `specialized(op, fact)`: the handler of `op` specialized to `fact`, if the op has that variant.
@@ -233,7 +234,7 @@ fn specialized_fn(p: &Program) -> T {
     for (name, _) in p.ops.iter().filter(|(name, _)| name.contains(':')) {
         let (op, fact) = name.split_once(':').unwrap_or_default();
         let pat = t().paren(t().path(&["Op", op]).p(",").path(&["Fact", fact]));
-        arms = arms.add(pat).p("=>").id("Some").paren(t().id(&block::handler_name(name))).p(",");
+        arms = arms.add(pat).p("=>").id("Some").paren(t().id(&leaf::handler_name(name))).p(",");
     }
     arms = arms.id("_").p("=>").id("None").p(",");
     let params = t().id("op").p(":").id("Op").p(",").id("fact").p(":").id("Fact");
@@ -247,7 +248,7 @@ fn operands_fn(p: &Program) -> R<T> {
     let mut arms = Vec::new();
     for (op, body) in generic(p) {
         let mut leaves = Vec::new();
-        block::leaves(p, *body, &mut leaves);
+        leaf::leaves(p, *body, &mut leaves);
         variant_leaves(p, op, *body)?;
         let konst: BTreeSet<&String> = leaves.iter().filter(|(kind, _)| kind == "k").map(|(_, f)| f).collect();
         let has = |k: &str| t().id(if leaves.iter().any(|(kind, _)| kind == k) { "true" } else { "false" });
@@ -266,7 +267,7 @@ fn operands_fn(p: &Program) -> R<T> {
 fn variant_leaves(p: &Program, op: &str, body: Ref) -> R<()> {
     let kinds = |b: Ref| {
         let mut l = Vec::new();
-        block::leaves(p, b, &mut l);
+        leaf::leaves(p, b, &mut l);
         l.into_iter().filter(|(k, _)| matches!(k.as_str(), "k" | "j" | "s")).collect::<BTreeSet<_>>()
     };
     let own = kinds(body);

@@ -57,7 +57,7 @@ fn proto(w: &mut Writer, p: &Proto, out: &mut Vec<u8>) {
         out.extend(n.pc.to_le_bytes());
         out.push(n.slot);
         bytes(n.kind.as_str().as_bytes(), out);
-        bytes(n.name.as_bytes(), out);
+        bytes(n.name(&p.names).as_bytes(), out);
     }
     count(p.protos.len(), out);
     p.protos.iter().for_each(|c| proto(w, c, out));
@@ -134,17 +134,20 @@ impl Cursor<'_> {
         let lines = (0..self.count()?).map(|_| self.u32()).collect::<Result<_, _>>()?;
         let consts = (0..self.count()?).map(|_| self.constant()).collect::<Result<_, _>>()?;
         let upvals = (0..self.count()?).map(|_| Ok(UpvalDesc { in_stack: self.u8()? != 0, index: self.u8()? })).collect::<Result<_, String>>()?;
-        let notes = (0..self.count()?).map(|_| self.note()).collect::<Result<_, _>>()?;
+        let mut names = String::new();
+        let notes = (0..self.count()?).map(|_| self.note(&mut names)).collect::<Result<_, _>>()?;
         let protos = (0..self.count()?).map(|_| self.proto().map(Box::new)).collect::<Result<_, _>>()?;
-        Ok(Proto { code, consts, protos, upvals, params, vararg: vararg != 0, regs, sites, lines, notes, name, source })
+        Ok(Proto { code, consts, protos, upvals, params, vararg: vararg != 0, regs, sites, lines, notes, names, name, source })
     }
 
-    fn note(&mut self) -> Result<VarNote, String> {
+    fn note(&mut self, names: &mut String) -> Result<VarNote, String> {
         let pc = self.u32()?;
         let slot = self.u8()?;
         let kind = VarKind::from_name(&self.bytes()?).ok_or("qc image: unknown variable kind")?;
         let name = String::from_utf8(self.bytes()?).map_err(|_| "qc image: note name is not UTF-8")?;
-        Ok(VarNote { pc, slot, kind, name })
+        let start = names.len() as u32;
+        names.push_str(&name);
+        Ok(VarNote { pc, slot, kind, name: (start, names.len() as u32) })
     }
 
     fn constant(&mut self) -> Result<Value, String> {

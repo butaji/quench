@@ -41,8 +41,8 @@ impl<'p> Inline<'p> {
     pub fn print(mut self) -> R<(T, Out)> {
         let body = self.program.op(self.op).ok_or(format!("qc native: no op {}", self.op))?;
         let mut temps = std::collections::BTreeSet::new();
-        super::block::temps(self.program, body, &mut temps);
-        let decls = temps.into_iter().fold(t(), |acc, n| acc.id("let").id(&super::block::temp(n)).p(";"));
+        super::leaf::temps(self.program, body, &mut temps);
+        let decls = temps.into_iter().fold(t(), |acc, n| acc.id("let").id(&super::leaf::temp(n)).p(";"));
         let code = self.block(body)?;
         let (head, tail) = match self.out {
             Out::Unit => (t(), t()),
@@ -135,7 +135,7 @@ impl<'p> Inline<'p> {
     fn store(&mut self, dst: Ref, v: T) -> R<T> {
         let p = self.program;
         match p.b.form(dst) {
-            Some(("t", &[n])) => Ok(t().id(&super::block::temp(p.int(n)?)).p("=").add(v).p(";")),
+            Some(("t", &[n])) => Ok(t().id(&super::leaf::temp(p.int(n)?)).p("=").add(v).p(";")),
             Some(("r", &[a])) if p.b.sym(a) == Some("a") => {
                 self.out = Out::Value;
                 Ok(t().id(OUT).p("=").add(v).p(";"))
@@ -151,7 +151,7 @@ impl<'p> Inline<'p> {
             pre = pre.add(p);
             exprs.push(e);
         }
-        Ok((pre, super::block::path(f).paren(t().commas(exprs))))
+        Ok((pre, super::leaf::path(f).paren(t().commas(exprs))))
     }
 
     fn operand(&mut self, a: Ref) -> R<(T, T)> {
@@ -159,15 +159,15 @@ impl<'p> Inline<'p> {
         match p.b.atom(a) {
             Atom::Sym(b"vm") => return Ok((t(), t().id("vm"))),
             // Native code has no cell for a fill to specialize.
-            Atom::Sym(b"cell") => return Ok((t(), super::block::path("std::ptr::null_mut").paren(t()))),
-            Atom::Sym(_) => return Ok((t(), super::block::path(p.sym(a)?))),
+            Atom::Sym(b"cell") => return Ok((t(), super::leaf::path("std::ptr::null_mut").paren(t()))),
+            Atom::Sym(_) => return Ok((t(), super::leaf::path(p.sym(a)?))),
             Atom::Int(n) => return Ok((t(), t().lit(proc_macro::Literal::i64_unsuffixed(n)))),
             Atom::Node(_) => {}
             _ => return Err(format!("qc native: {}: unknown operand {}", self.op, p.text(a))),
         }
         match p.b.form(a) {
             Some(("prim", items)) => self.nested(items),
-            Some(("t", &[n])) => Ok((t(), t().id(&super::block::temp(p.int(n)?)))),
+            Some(("t", &[n])) => Ok((t(), t().id(&super::leaf::temp(p.int(n)?)))),
             // A jump's flag: a native jump is taken when its condition holds.
             Some(("n", _)) => Ok((t(), t().lit(proc_macro::Literal::usize_unsuffixed(0)))),
             Some(("r" | "k" | "s", &[f])) => {

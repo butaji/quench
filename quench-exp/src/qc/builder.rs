@@ -85,7 +85,10 @@ impl Builder {
     /// Records the description of operand `slot` of the instruction at `pc`.
     pub fn note(&mut self, pc: usize, slot: u8, kind: VarKind, name: &str) {
         let pc = u32::try_from(pc).expect("a pc fits a note");
-        self.proto.notes.push(VarNote { pc, slot, kind, name: name.into() });
+        let names = &mut self.proto.names;
+        let start = names.len() as u32;
+        names.push_str(name);
+        self.proto.notes.push(VarNote { pc, slot, kind, name: (start, names.len() as u32) });
     }
 
     pub fn pc(&self) -> usize {
@@ -159,11 +162,19 @@ impl Builder {
             upvals: exact(&mut p.upvals),
             lines: exact(&mut p.lines),
             notes: exact(&mut p.notes),
+            names: exact_str(&mut p.names),
             name: std::mem::take(&mut p.name),
             source: std::mem::take(&mut p.source),
             ..*p
         }
     }
+}
+
+/// `s` copied into a string of exactly its length, `s` left empty with its capacity.
+fn exact_str(s: &mut String) -> String {
+    let out = s.as_str().into();
+    s.clear();
+    out
 }
 
 /// `v`'s items moved into a vector of exactly their count, `v` left empty with its capacity.
