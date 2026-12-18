@@ -2,6 +2,7 @@
 //! edit to a `.qc` or `.lua` file needs no rustc. Everything here calls the library's own entry
 //! points (`qc::boot`, `lua::load`, `qc::disasm`); it adds no second compiler or loader.
 
+pub mod build;
 pub mod cost;
 pub mod diff;
 pub mod laws;
@@ -9,3 +10,4 @@ pub mod opcost;
 pub mod repl;
 pub mod run;
 pub mod session;
+pub mod watch;

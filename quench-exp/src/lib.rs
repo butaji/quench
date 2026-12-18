@@ -9,6 +9,7 @@
 pub mod asm;
 pub mod dev;
 pub mod heap;
+pub mod image;
 /// The standard libraries (`src/lib/`); the path attribute is needed because the crate root is `lib.rs`.
 #[path = "lib/mod.rs"]
 pub mod lib;

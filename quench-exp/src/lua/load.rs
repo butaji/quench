@@ -18,6 +18,22 @@ pub fn install(vm: &mut Vm) -> Result<(), String> {
     Ok(())
 }
 
+/// The VM a Lua runtime starts with: the libraries open and the Lua compiler of `sources` (the
+/// `qc/lua-*.qc` text) installed. When `sources` are the ones this binary was compiled from, that
+/// compiler is the native one; otherwise it is compiled from them and runs as bytecode.
+pub fn startup(sources: &str) -> Result<Vm, String> {
+    let mut vm = Vm::new();
+    if sources == crate::qc::native::LUA_TEXT {
+        install(&mut vm)?;
+        return Ok(vm);
+    }
+    primitives::register(&mut vm);
+    let qc = crate::qc::boot::compiler(&mut vm)?;
+    let compile = crate::qc::boot::lua_compiler(&mut vm, qc, sources)?;
+    install_compiler(&mut vm, compile);
+    Ok(vm)
+}
+
 /// Makes `compile`, a `lua-compile` function however it was built, the VM's Lua compiler.
 pub fn install_compiler(vm: &mut Vm, compile: Value) {
     vm.set_global(COMPILE, compile);

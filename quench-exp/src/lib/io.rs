@@ -18,6 +18,15 @@ thread_local! {
     static STDOUT: Cell<Value> = const { Cell::new(Value::NIL) };
 }
 
+/// The stdout file's word, for an image (`image::words`).
+pub fn stdout_word() -> u64 {
+    STDOUT.with(Cell::get).0
+}
+
+pub fn set_stdout_word(w: u64) {
+    STDOUT.with(|s| s.set(Value(w)));
+}
+
 pub fn open(vm: &mut Vm) {
     let file = table_of(vm, FILE_FUNCS);
     vm.registry.push(file);

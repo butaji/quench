@@ -78,6 +78,15 @@ thread_local! {
     static BUILDERS: RefCell<Builders> = const { RefCell::new(Builders { slots: Vec::new(), roots: 0 }) };
 }
 
+/// The registry index of the builders' root table, for an image (`image::words`).
+pub fn roots_word() -> u64 {
+    BUILDERS.with_borrow(|b| b.roots as u64)
+}
+
+pub fn set_roots_word(w: u64) {
+    BUILDERS.with_borrow_mut(|b| *b = Builders { slots: Vec::new(), roots: w as usize });
+}
+
 /// Starts the primitives' state on `vm` and registers their natives as globals.
 pub fn register(vm: &mut Vm) {
     let roots = vm.table();

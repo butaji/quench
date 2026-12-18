@@ -5,7 +5,7 @@ use super::expand_all;
 use crate::qc::reader::read_all;
 
 crate::qc::native::qc_sources!(crate::qc::native::source_text, QC_TEXT);
-crate::qc::native::lua_sources!(crate::qc::native::source_text, LUA_TEXT);
+use crate::qc::native::LUA_TEXT;
 
 fn expanded(src: &str) -> Result<Vec<crate::tree::Tree>, String> {
     expand_all(&read_all(src.as_bytes())?)
