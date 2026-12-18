@@ -95,35 +95,52 @@ fn heap_residuals_are_closed_and_idempotent() {
 }
 
 #[test]
-fn dense_entry_store_aliases_only_single_steps() {
+fn guaranteed_exit_rows_alias_only_single_steps() {
     use library::*;
     let catalog = heap_library();
-    let canonical = (STORE_ROW, true, MEM, MEM, MEM);
-    let rows: Vec<_> = catalog
-        .into_iter()
-        .filter(|(kind, entry, ..)| *kind == STORE_ROW && *entry)
-        .collect();
-    assert!(rows.contains(&canonical));
     let mut aliases = Aliases::default();
     let mut emitted = String::new();
-    for code in &rows {
-        aliases.stencil(&mut emitted, &[Node::Heap(*code)]);
+    let mut qualifying = std::collections::BTreeSet::new();
+    for &(kind, entry, dst, a, b) in &catalog {
+        let code = (kind, entry, dst, a, b);
+        let expected_exit = match code {
+            (STORE_ROW, true, ..) => true,
+            (STAGED_REMAINDER, false, _, a, b) => a >= PINF || b >= PINF,
+            _ => false,
+        };
+        assert_eq!(guaranteed_exit(code), expected_exit);
+        if expected_exit {
+            qualifying.insert(supernode_rules::name(&[Node::Heap(code)]));
+        }
+        aliases.stencil(&mut emitted, &[Node::Heap(code)]);
     }
-    let target = supernode_rules::name(&[Node::Heap(canonical)]);
-    assert_eq!(emitted.lines().count(), 1);
-    assert_eq!(aliases.names.len(), 1);
-    assert_eq!(aliases.names[&target].len(), rows.len() - 1);
+    assert!(!qualifying.is_empty());
+    assert_eq!(
+        aliases.names["exit_here"]
+            .iter()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>(),
+        qualifying
+    );
 
-    let pair = [
+    let fused = [
         Node::Heap((STORE_ROW, true, MEM, 1, 2)),
-        Node::Heap((STORE_ROW, true, MEM, 3, 4)),
+        Node::Heap((STAGED_REMAINDER, false, MEM, PINF, MEM)),
     ];
-    let mut fused = String::new();
+    let mut source = String::new();
     let mut fused_aliases = Aliases::default();
-    fused_aliases.stencil(&mut fused, &pair);
-    assert!(fused.contains("store_row::<true, 1, 2>"));
-    assert!(fused.contains("store_row::<true, 3, 4>"));
+    fused_aliases.stencil(&mut source, &fused);
+    assert!(source.contains("store_row::<true, 1, 2>"));
+    assert!(source.contains(&format!("staged_rows::run::<{STAGED_REMAINDER}, 0, {PINF}, {MEM}>")));
     assert!(fused_aliases.names.is_empty());
+
+    for code in [
+        (STORE_ROW, false, MEM, 1, 2),
+        (TYPED_STORE_ROW, true, MEM, 1, 2),
+        (STAGED_REMAINDER, false, MEM, PIN, MEM),
+    ] {
+        assert!(!guaranteed_exit(code));
+    }
 }
 
 #[test]
