@@ -23,6 +23,15 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("(let ((fs (list))) (let ((i 0)) (while (< i 3) (let ((j i)) (put! fs (+ j 1) (fn () j))) (set! i (+ i 1)))) (+ ((get fs 1)) ((get fs 3))))", "2"),
     ("(or nil #f 7)", "7"),
     ("(define (loop n acc) (if (= n 0) acc (loop (- n 1) (+ acc 2)))) (loop 100000 0)", "200000"),
+    ("(let ((s 0)) (for (i 1 100) (set! s (+ s i))) s)", "5050"),
+    ("(let ((s 0)) (for (i 10 1 -3) (set! s (+ (* s 100) i))) s)", "10070401"),
+    ("(let ((i 0)) (while #t (if (= i 7) (break)) (set! i (+ i 1))) i)", "7"),
+    ("(let ((f nil)) (for (i 1 10) (let ((j i)) (set! f (fn () j)) (if (= j 4) (break)))) (f))", "4"),
+    ("(let ((fs (list))) (for (i 1 3) (put! fs i (fn () i))) (+ ((get fs 1)) ((get fs 3))))", "4"),
+    ("(let ((c 0)) (for (i 1 3) (for (j 1 10) (if (> j i) (break)) (set! c (+ c 1)))) c)", "6"),
+    ("(define (root n) (for (i 1 100) (if (= (* i i) n) (return i))) -1) (root 49)", "7"),
+    ("(define (f) (return) 5) (f)", "nil"),
+    ("(let ((o (table))) (put! o \"k\" 5) (put! o \"m\" (fn (self x) (+ (get self \"k\") x))) (send o \"m\" 3))", "8"),
 ];
 
 fn vm() -> Vm {
@@ -43,8 +52,9 @@ fn programs_run_the_same_from_the_bootstrap_and_native_qc() {
     let qc = compiler(&mut vm).unwrap();
     for &(src, want) in PROGRAMS {
         let boot = compile_chunk(&mut vm, &read_all(src.as_bytes()).unwrap(), "main").unwrap();
-        assert_eq!(result(&mut vm, boot), want, "bootstrap: {src}");
         let hosted = compile(&mut vm, qc, src.as_bytes(), "main").unwrap();
+        assert_eq!(image::write(&mut vm, &boot), image::write(&mut vm, &hosted), "same code: {src}");
+        assert_eq!(result(&mut vm, boot), want, "bootstrap: {src}");
         assert_eq!(result(&mut vm, hosted), want, "native qc.qc: {src}");
     }
 }
