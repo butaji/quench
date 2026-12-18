@@ -9,6 +9,7 @@
 //! chunk      block
 //! block      stat*                               (a Node with tag "block")
 //! local      names exprs                         (names: a "names" node of Str)
+//! attrib     Str(name) Str("const"|"close")      (a local's name in "names" when it has an attrib)
 //! assign     targets exprs                       (targets/exprs: "list" nodes)
 //! callstat   call                                (a "call" or "method" node)
 //! if         cond block (cond block)* [block]    (pairs of test and body; an odd last is the else)
@@ -32,10 +33,10 @@
 //! index      obj key
 //! call       f exprs
 //! method     obj Str exprs
-//! binop      Str(op) l r                         (op: + - * / // % ^ .. == ~= < <= > >= & | ~ << >>)
-//! unop       Str(op) e                           (op: - not # ~)
+//! + - * / // % ^ .. == ~= < <= > >= & | ~ << >>   l r   (a binary operator is its node's tag)
 //! and        l r
 //! or         l r
+//! neg | not | len | bnot   e                     (unary - not # ~)
 //! table      list(items) list(field)             (field: a "field" node: key value)
 //! paren      e
 //! ```

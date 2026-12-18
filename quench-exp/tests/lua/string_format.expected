@@ -1,0 +1,21 @@
+42|   42|42   |-0042|+7| 7
+ff|FF|0xff|10|010|3
+007||-9
+3.141590|2.50|     3.142|1.2       |-000001.50
+1.234568e+04|1.20E-04|100000|1E-05|1e+06|0.1
+0x1p+0|0X1.8P+1|0x1.80p+0
+Lua|  A|B  |
+abc|       abc|abc       |ab|    a|
+nil true 12 1.5
+"a\
+b\"c\\d\0e\13\0091"
+42|0x1p-1|0x8000000000000000
+1e9999|-1e9999
+100%| 99.4%
+0.1|1.23e+06|0|2
+bad argument #2 to 'format' (number has no integer representation)
+invalid conversion '%y' to 'format'
+bad argument #2 to 'format' (no value)
+invalid conversion specification: '%#d'
+specifier '%q' cannot have modifiers
+10	2.2
