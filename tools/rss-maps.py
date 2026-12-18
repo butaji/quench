@@ -131,21 +131,25 @@ def first_references(trace, coverage=None, startup=None):
     return pages
 
 
-def image_symbols(binary, startup=None):
-    """Index address ranges, including aliases at the same address."""
-    symbols = {}
+def symbol_ranges(binary):
+    """Stream aliases too. A marker may share its address with another function."""
     with subprocess.Popen(["nm", "-nSC", binary], stdout=subprocess.PIPE,
                           text=True, errors="replace") as proc:
         for line in proc.stdout:
             parts = line.rstrip().split(None, 3)
             if len(parts) == 4 and parts[2] in {"T", "t", "W", "w", "R", "r", "D", "d", "B", "b"}:
                 start, size = (int(v, 16) for v in parts[:2])
-                if startup is not None and parts[2] in {"T", "t", "W", "w"}:
-                    startup.symbol(start, parts[3])
-                if size > symbols.get(start, (0,))[0]:
-                    symbols[start] = (size, parts[3])
+                yield start, size, parts[2], parts[3]
     if proc.returncode:
         sys.exit("Could not read image symbols")
+
+
+def image_symbols(binary):
+    """Index the longest range at each address."""
+    symbols = {}
+    for start, size, _, name in symbol_ranges(binary):
+        if size > symbols.get(start, (0,))[0]:
+            symbols[start] = (size, name)
     starts = sorted(symbols)
 
     def lookup(addr):
@@ -316,7 +320,9 @@ def startup_trace(launcher, peak, binary, argv):
     image = collections.defaultdict(set)
     measure(launcher, peak, binary, argv, image)
     trace = StartupTrace()
-    image_symbols(binary, trace)
+    for address, _, kind, name in symbol_ranges(binary):
+        if kind in {"T", "t", "W", "w"}:
+            trace.symbol(address, name)
     trace.write(accessed_pages(argv, startup=trace), image)
 
 
