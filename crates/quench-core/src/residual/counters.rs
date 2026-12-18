@@ -21,6 +21,8 @@ const FACT_ROWS: [&str; 4] = ["fact", "leq", "join", "assert!"];
 
 /// Rows of the top-row report, by count.
 const TOP_ROWS: usize = 15;
+/// Functions of the top-function report, by instructions executed.
+const TOP_FUNCS: usize = 10;
 
 /// The instruction kinds, in report order.
 const KIND_NAMES: [&str; 13] = [
@@ -39,6 +41,8 @@ pub fn on() -> bool {
 pub struct Counters {
     kinds: [u64; KIND_NAMES.len()],
     rows: FxHashMap<u32, u64>,
+    /// The instructions executed in each function, by function index.
+    funcs: Vec<u64>,
 }
 
 /// The kind index of an instruction.
@@ -61,8 +65,13 @@ const fn kind(ins: Ins) -> usize {
 }
 
 /// Counts one instruction about to run in `code`.
-pub fn note(counts: &mut Counters, code: &Code, ins: Ins) {
+pub fn note(counts: &mut Counters, func: u32, code: &Code, ins: Ins) {
     counts.kinds[kind(ins)] += 1;
+    let f = func as usize;
+    if counts.funcs.len() <= f {
+        counts.funcs.resize(f + 1, 0);
+    }
+    counts.funcs[f] += 1;
     if let Ins::Row { row, .. } = ins {
         *counts.rows.entry(code.rows[usize::from(row)].0.0).or_default() += 1;
     }
@@ -107,6 +116,19 @@ pub fn report(counts: &Counters, store: &Store, heap: &Heap, retired: usize) {
     let (rss, hwm) = (trace::proc_kb("VmRSS:"), trace::proc_kb("VmHWM:"));
     eprintln!("counters measured rss {rss} KB peak {hwm} KB minflt {} (heap bytes are not counted in process)", trace::minor_faults());
     eprintln!("counters rows {}", top_rows(counts, store).join(" "));
+}
+
+/// Prints the `TOP_FUNCS` functions that executed the most instructions, most first, with their
+/// labels (`QUENCH_CORE_PROFILE` keeps them) or indices.
+pub fn report_funcs(counts: &Counters, program: &super::exec::Program) {
+    let mut funcs: Vec<(u64, usize)> = counts.funcs.iter().enumerate().map(|(i, &n)| (n, i)).collect();
+    funcs.sort_unstable_by(|a, b| b.cmp(a));
+    let total: u64 = counts.funcs.iter().sum();
+    eprintln!("counters functions total {total}");
+    for (n, i) in funcs.into_iter().take(TOP_FUNCS) {
+        let label = program.funcs.get(i).map_or("", |f| f.label.as_str());
+        eprintln!("counters function #{i} {n} {label}");
+    }
 }
 
 /// The `TOP_ROWS` most-called rows, most first, as `name=count`.

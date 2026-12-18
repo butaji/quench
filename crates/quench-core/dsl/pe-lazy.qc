@@ -13,22 +13,24 @@
 ; The residual of e, with the installs it needs stored before it runs. `library` is () or a
 ; library artifact (see `pe-library`): its residual functions and memo entries are seeded first,
 ; so the program's calls into the library hit the memo instead of specializing again.
-(define pe-program-with (fn (e installs library)
+(define pe-program-with (fn (e installs library skip)
   (do (pe-reset!)
       (pe-seed! library)
       (let ((blk (pe-block)) (ib (pe-block)))
         (let ((r (pe e () blk (st-start pe-budget (load pe-state 2)))))
           (let ((rr (pe-residual (item r 0) blk (item r 1))))
             (let ((main (pe-close blk (item rr 0))))
-              (let ((st1 (pe-install-cached library ib (item rr 1))))
+              (let ((st1 (pe-install-cached library skip ib (item rr 1))))
                 (let ((st2 (pe-install-lazy installs ib main st1)))
                   (do (store! pe-state 2 (st-memo st2))
                       (cons 'do (append1 (pe-reverse (load pe-state 1)) (pe-close ib main)))))))))))))
 
 ; The library's installs are stored as they are: the library needs them all in practice, and their
 ; residual is already specialized. Only the installs a library does not hold are looked for lazily.
-(define pe-install-cached (fn (lib ib st)
-  (if (nil? lib) st (item (pe-map-st (fn (ins s) (pe-install ins ib s)) (item lib 4) st) 1))))
+(define pe-install-cached (fn (lib skip ib st)
+  (if (nil? lib) st (item (pe-map-st (fn (ins s) (pe-install ins ib s)) (if (nil? skip) (item lib 4) (pe-unnamed (item lib 4))) st) 1))))
+; The installs whose closure is a named definition are in the image: the run stores none of them.
+(define pe-unnamed (fn (installs) (pe-reverse (fold (fn (acc ins) (if (sym? (item ins 2)) acc (cons ins acc))) () installs))))
 
 ; The library artifact is (library counter defs memo installs facts reads), as the Rust side builds
 ; it from `pe-library` and the facts. Seeding restores the gensym counter (names stay unique), the
@@ -50,16 +52,21 @@
 (define pe-install (fn (ins blk st)
   (let ((r (pe-install-value (item ins 2) blk st)))
     (let ((text (item r 0)))
-      (do (store! pe-state 5 (cons (list (item ins 0) (item ins 1) text) (load pe-state 5)))
+      (do (store! pe-state 5 (cons (list (item ins 0) (item ins 1) text (item r 2)) (load pe-state 5)))
           (list (pe-emit blk (list 'store! (item ins 0) (item ins 1) text) 'any) (item r 1)))))))
 (define pe-residual-fn? (fn (v) (and (list? v) (eq (first v) 'fn))))
 ; An install's closure is a named definition: a residual `fn` becomes one (its index is stable
 ; in the library), a name is stored as it is, and any other closure is specialized.
+; The runtime's arity of a variadic closure (`VARIADIC` in the kernel).
+(define pe-variadic -1)
+(define pe-arity (fn (params) (if (sym? params) pe-variadic (len params))))
 (define pe-install-value (fn (v blk st)
-  (if (pe-residual-fn? v)
-    (let ((name (pe-gensym "install")))
-      (do (store! pe-state 1 (cons (list 'define name v) (load pe-state 1))) (list name st)))
-    (if (sym? v) (list v st) (pe-lift-static v blk st)))))
+  (let ((r (if (or (sym? v) (pe-residual-fn? v)) (list v st) (pe-lift-static v blk st))))
+    (let ((text (item r 0)))
+      (if (pe-residual-fn? text)
+        (let ((name (pe-gensym "install")))
+          (do (store! pe-state 1 (cons (list 'define name text) (load pe-state 1))) (list name (item r 1) (pe-arity (item text 1)))))
+        (list text (item r 1) ()))))))
 
 ; Installs the pending closures the residual code reads, then those that the closures just
 ; specialized read, until none is left.

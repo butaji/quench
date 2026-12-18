@@ -14,6 +14,7 @@
 //! * the blob: byte strings, then the symbol names;
 //! * the symbol table: `(offset, length)` of each name in the blob;
 //! * the index: the store's open-addressing index over every node (`T + 1`, 0 empty);
+//! * the name slots: the symbol index over the names (`Sym + 1`, 0 empty), built at write time;
 //! * the tail: facts, rule terms, boot cells, globals, emitted printers, library root.
 //!
 //! The file name carries the DSL digest and `load` checks it again, so a stale image is never read.
@@ -29,13 +30,13 @@ use crate::fact::Facts;
 use crate::kernel::Machine;
 use crate::residual::seed::{Library, ProgramCode};
 use crate::rule::{Rule, Rules};
-use crate::term::{Base, Layout, Map, NodeRef, RECORD_WORDS, Store, Sym, T, TAG_BYTES, TAG_COUNT, TAG_F64, TAG_INT, TAG_LIST, TAG_SYM, WORD, index_for};
+use crate::term::{Base, Layout, Map, NAME_BYTES, NodeRef, RECORD_WORDS, Store, Sym, T, TAG_BYTES, TAG_COUNT, TAG_F64, TAG_INT, TAG_LIST, TAG_SYM, WORD, index_for};
 
 const MAGIC: u32 = u32::from_le_bytes(*b"QIMG");
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 /// The library root of a machine with none.
 pub(super) const NONE: u32 = u32::MAX;
-const HEADER_WORDS: usize = 11;
+const HEADER_WORDS: usize = 12;
 const H_MAGIC: usize = 0;
 const H_VERSION: usize = 1;
 const H_DIGEST_LO: usize = 2;
@@ -47,11 +48,11 @@ const H_BLOB: usize = 7;
 const H_NAMES: usize = 8;
 const H_SLOTS: usize = 9;
 const H_LIBRARY: usize = 10;
+const H_NAME_SLOTS: usize = 11;
 /// The index holds this many slots per term at least: a lookup always finds an empty slot.
 const SLOTS_PER_TERM: usize = 2;
 const MIN_SLOTS: usize = 1 << 10;
 /// Each name is an offset and a length.
-const NAME_WORDS: usize = 2;
 const HALF_BITS: u32 = 32;
 
 /// A writer of image words.
@@ -166,7 +167,7 @@ pub fn load(path: &Path, digest: u64) -> Option<Machine> {
     let map = Map::open(&File::open(path).ok()?).ok()?;
     let image = read_image(map.bytes(), digest)?;
     let base = Base::new(map, image.layout);
-    let store = Store::from_base(base, image.names);
+    let store = Store::from_base(base, image.name_slots);
     let mut rules = Rules::default();
     for t in image.rules {
         rules.add(Rule::parse(&store, t).ok()?);
@@ -213,15 +214,17 @@ fn encode(m: &Machine, digest: u64, lib: Option<(T, &Library, &ProgramCode, &[u3
     let slots = (st.len() * SLOTS_PER_TERM).next_power_of_two().max(MIN_SLOTS);
     let views: Vec<NodeRef> = (0..st.len()).map(|i| st.node(T(word_of(i)))).collect();
     let index = index_for(&views, slots);
+    let name_slots = st.name_slots();
     let mut out = Out::new();
     let library = lib.map_or(NONE, |(t, _, _, _)| t.0);
-    let header = [MAGIC, VERSION, low(digest), high(digest), word_of(st.len()), st.nil.0, word_of(s.items.len()), word_of(s.blob.len()), word_of(st.names().len()), word_of(slots), library];
+    let header = [MAGIC, VERSION, low(digest), high(digest), word_of(st.len()), st.nil.0, word_of(s.items.len()), word_of(s.blob.len()), word_of(st.name_count()), word_of(slots), library, word_of(name_slots.len())];
     out.words(&header);
     out.words(&s.records);
     out.words(&s.items);
     out.bytes.extend_from_slice(&s.blob);
     out.words(&s.names);
     out.words(&index);
+    out.words(name_slots);
     encode_tail(m, lib, &mut out);
     Some(out)
 }
@@ -269,10 +272,10 @@ fn pad(blob: &mut Vec<u8>) {
     }
 }
 
-/// What `read_image` makes of an image: the store's layout and names, and the rest decoded.
+/// What `read_image` makes of an image: the store's layout, and the rest decoded.
 struct Image {
     layout: Layout,
-    names: Vec<Box<str>>,
+    name_slots: Vec<u32>,
     facts: Facts,
     rules: Vec<T>,
     heap: Vec<Vec<T>>,
@@ -290,13 +293,14 @@ fn read_image(bytes: &[u8], digest: u64) -> Option<Image> {
     let layout = layout_of(&h, bytes.len())?;
     let names_n = h[H_NAMES] as usize;
     check_records(bytes, &layout, h[H_ITEMS] as usize, h[H_BLOB] as usize, names_n)?;
-    let names = read_names(bytes, &layout, names_n)?;
-    let mut input = In::new(bytes, layout.index + layout.slots * WORD, layout.count, names_n);
+    let name_slots = read_name_slots(bytes, &layout, h[H_NAME_SLOTS] as usize)?;
+    let tail = layout.index + (layout.slots + h[H_NAME_SLOTS] as usize) * WORD;
+    let mut input = In::new(bytes, tail, layout.count, names_n);
     let facts = Facts::decode(&mut input)?;
     let rules = input.terms()?;
     let (heap, globals, emitted) = read_cells(&mut input)?;
     let (library, code, pe, words) = read_library(h[H_LIBRARY], &mut input)?;
-    Some(Image { layout, names, facts, rules, heap, globals, emitted, library, code, pe, words })
+    Some(Image { layout, name_slots, facts, rules, heap, globals, emitted, library, code, pe, words })
 }
 
 /// The header words of an image written for `digest`; `None` for another format or digest.
@@ -317,12 +321,20 @@ fn layout_of(h: &[u32], len: usize) -> Option<Layout> {
     let items = records + count * RECORD_WORDS * WORD;
     let blob = items + h[H_ITEMS] as usize * WORD;
     let names = blob + (h[H_BLOB] as usize).next_multiple_of(WORD);
-    let index = names + h[H_NAMES] as usize * NAME_WORDS * WORD;
-    if index + slots * WORD > len || (h[H_LIBRARY] != NONE && h[H_LIBRARY] as usize >= count) {
+    let index = names + h[H_NAMES] as usize * NAME_BYTES;
+    let name_slots = index + slots * WORD + h[H_NAME_SLOTS] as usize * WORD;
+    if name_slots > len || (h[H_LIBRARY] != NONE && h[H_LIBRARY] as usize >= count) {
         return None;
     }
     let nil = T(h[H_NIL]);
-    ((nil.0 as usize) < count).then_some(Layout { count, nil, records, items, blob, index, slots })
+    ((nil.0 as usize) < count).then_some(Layout { count, nil, records, items, blob, index, slots, names: h[H_NAMES] as usize, table: names })
+}
+
+/// The symbol index of the image, as its `count` slots.
+fn read_name_slots(bytes: &[u8], layout: &Layout, count: usize) -> Option<Vec<u32>> {
+    let at = layout.index + layout.slots * WORD;
+    let words = bytes.get(at..at + count * WORD)?;
+    Some(words.chunks_exact(WORD).map(|w| u32::from_le_bytes(w.try_into().expect("a word"))).collect())
 }
 
 /// Checks every record and item of the store against its sections.
@@ -340,19 +352,6 @@ fn check_records(bytes: &[u8], layout: &Layout, items_n: usize, blob_n: usize, n
         ok.then_some(())?;
     }
     (0..items_n).all(|k| word_at(bytes, layout.items + k * WORD).is_some_and(|t| (t as usize) < layout.count)).then_some(())
-}
-
-/// The names of the symbol table, each checked to be UTF-8 within the blob.
-fn read_names(bytes: &[u8], layout: &Layout, n: usize) -> Option<Vec<Box<str>>> {
-    let table = layout.index - n * NAME_WORDS * WORD;
-    (0..n)
-        .map(|k| {
-            let (off, len) = (word_at(bytes, table + k * NAME_WORDS * WORD)? as usize, word_at(bytes, table + k * NAME_WORDS * WORD + WORD)? as usize);
-            let from = layout.blob + off;
-            let text = std::str::from_utf8(bytes.get(from..from + len)?).ok()?;
-            Some(text.into())
-        })
-        .collect()
 }
 
 mod library;
@@ -377,7 +376,7 @@ mod tests {
         let back = back.expect("the image is read back");
         assert_eq!(back.store.len(), m.store.len());
         assert_eq!(back.store.nil, m.store.nil);
-        assert_eq!(back.store.names(), m.store.names());
+        assert!(back.store.names().eq(m.store.names()));
         for i in 0..m.store.len() {
             let t = T(u32::try_from(i).expect("term"));
             assert_eq!(back.store.node(t), m.store.node(t), "term {i}");

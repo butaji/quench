@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use super::{Warm, pe_words};
 use crate::dsl;
 use crate::dsl_manifest::Kind;
+use crate::domain::Domain;
 use crate::heap::Heap;
 use crate::image;
 use crate::kernel::{Fault, Machine};
@@ -32,7 +33,7 @@ use crate::term::{NodeRef, T};
 use crate::trace::Phases;
 
 const LIBRARY: &str = "library";
-const FORMAT: &str = "library-5";
+const FORMAT: &str = "library-6";
 /// The boot image of the artifact, next to the artifact text.
 const IMAGE_EXT: &str = "img";
 const LIBRARY_EXT: &str = "qc";
@@ -60,7 +61,6 @@ pub struct Plan {
     /// The library as words in the image (`heap::image_of`), when the image holds them; the words
     /// path grafts these instead of converting `library`.
     pub words: Option<std::ops::Range<usize>>,
-    pub installs: T,
     /// The library's compiled form, restored into the program's functions (`None` without it).
     pub code: Option<Library>,
     /// The partial evaluator's compiled form, which the run restores instead of printing (`None`
@@ -81,9 +81,9 @@ pub fn boot() -> Result<Machine, (String, Fault)> {
 /// from the image holds the artifact without the definitions that have register code, and their
 /// compiled form (`code`), which the program restores instead of printing them; likewise the
 /// partial evaluator's compiled form (`pe`).
-pub fn plan(m: &mut Machine, warm: Warm, installs: T) -> Result<Plan, String> {
+pub fn plan(m: &mut Machine, warm: Warm) -> Result<Plan, String> {
     let nil = m.store.nil;
-    let plain = Plan { library: nil, words: None, installs, code: None, pe: None };
+    let plain = Plan { library: nil, words: None, code: None, pe: None };
     let (Some(warm), Some(path)) = (warm, cache_file(digest(), LIBRARY_EXT)) else { return Ok(plain) };
     let (artifact, words, code, pe) = match m.library {
         Some(artifact) => (artifact, m.library_words.take(), m.library_code.take(), m.pe_form.take()),
@@ -96,7 +96,7 @@ pub fn plan(m: &mut Machine, warm: Warm, installs: T) -> Result<Plan, String> {
         }
     };
     assert_facts(m, artifact);
-    Ok(Plan { library: artifact, words, installs: fresh(m, artifact, plain.installs), code, pe })
+    Ok(Plan { library: artifact, words, code, pe })
 }
 
 /// Writes the boot image of `m`, whose library is the full `artifact`: the image holds the
@@ -315,16 +315,25 @@ fn items_at(m: &Machine, artifact: T, at: usize) -> Vec<T> {
     list.and_then(|list| m.store.items(list).map(<[T]>::to_vec)).unwrap_or_default()
 }
 
-/// The installs of `installs` that the artifact does not hold.
-fn fresh(m: &mut Machine, artifact: T, installs: T) -> T {
-    let held: HashSet<(i64, i64)> = m
-        .store
-        .items(artifact)
-        .and_then(|items| items.get(INSTALLS_AT).copied())
-        .and_then(|list| m.store.items(list).map(<[T]>::to_vec))
-        .unwrap_or_default()
+/// The run's installs once the plan is known. Each closure the artifact holds as a named
+/// definition is written into its boot cell here, as the runtime closure of the library's function
+/// (no store is emitted for it); the installs it does not hold are returned.
+pub fn settle(m: &mut Machine, plan: &Plan, heap: &mut Heap, installs: T) -> T {
+    let held = held_closures(m, plan);
+    // Without the image's compiled form the program prints its own functions in its own order, so
+    // the named closures are stored by the program (`pe-install-cached`) instead.
+    let written = if plan.words.is_some() { held.as_slice() } else { &[] };
+    for &(addr, index, func, arity) in written {
+        let closure = heap.new_closure(func, arity, Box::new([]));
+        let cell = m.store.int(addr);
+        let word = heap.from_term(&m.store, cell);
+        if let (Some(block), Ok(k)) = (heap.cell_addr(word), usize::try_from(index)) {
+            heap.cell_store(block, k, closure);
+        }
+    }
+    let held: HashSet<(i64, i64)> = items_at(m, plan.library, INSTALLS_AT)
         .into_iter()
-        .filter_map(|t| install_key(m, t))
+        .filter_map(|entry| Some((int_of(m, *m.store.items(entry)?.first()?)?, int_of(m, *m.store.items(entry)?.get(1)?)?)))
         .collect();
     let rest: Vec<T> = m
         .store
@@ -336,6 +345,26 @@ fn fresh(m: &mut Machine, artifact: T, installs: T) -> T {
         .collect();
     m.store.list(&rest)
 }
+
+/// The artifact's installs whose closure is a named definition: `(addr, index, function, arity)`.
+/// The function is the definition's index in the library, which the program restores at that index.
+fn held_closures(m: &Machine, plan: &Plan) -> Vec<(i64, i64, u32, i64)> {
+    let names: Vec<crate::term::Sym> = match &plan.code {
+        Some(code) => code.names.clone(),
+        None => definitions_of(m, plan.library).unwrap_or_default().iter().filter_map(|&d| m.store.items(d)).filter_map(|d| m.store.as_sym(*d.get(1)?)).collect(),
+    };
+    let entries = items_at(m, plan.library, INSTALLS_AT);
+    entries
+        .into_iter()
+        .filter_map(|entry| {
+            let &[addr, index, text, arity] = m.store.items(entry)? else { return None };
+            let name = m.store.as_sym(text)?;
+            let func = u32::try_from(names.iter().position(|&s| s == name)?).ok()?;
+            Some((int_of(m, addr)?, int_of(m, index)?, func, int_of(m, arity)?))
+        })
+        .collect()
+}
+
 
 /// The `(addr index)` of an install term `(addr index value)`.
 fn install_key(m: &Machine, t: T) -> Option<(i64, i64)> {

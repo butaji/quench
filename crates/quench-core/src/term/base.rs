@@ -22,6 +22,8 @@ pub const TAG_COUNT: u32 = 5;
 pub const WORD: usize = 4;
 pub const RECORD_WORDS: usize = 3;
 const RECORD_BYTES: usize = RECORD_WORDS * WORD;
+/// A symbol name's table entry: its offset and length in the blob.
+pub const NAME_BYTES: usize = 2 * WORD;
 /// The byte offset of a record's second payload word.
 const SECOND: usize = WORD + WORD;
 /// The payload of a 64-bit number is its low word, then its high word.
@@ -77,6 +79,9 @@ pub struct Layout {
     pub blob: usize,
     pub index: usize,
     pub slots: usize,
+    /// The number of symbol names, whose table starts at `table`.
+    pub names: usize,
+    pub table: usize,
 }
 
 /// The terms of a mapped image.
@@ -102,6 +107,26 @@ impl Base {
     #[must_use]
     pub fn bytes(&self) -> &[u8] {
         self.map.bytes()
+    }
+
+    /// The number of symbol names in the base.
+    #[must_use]
+    pub fn names(&self) -> usize {
+        self.layout.names
+    }
+
+    /// The name of symbol `k` of the base, read in place from the mapping.
+    #[must_use]
+    pub fn name(&self, k: usize) -> &str {
+        let bytes = self.map.bytes();
+        let at = self.layout.table + k * NAME_BYTES;
+        let entry = &bytes[at..at + NAME_BYTES];
+        let off = u32::from_le_bytes([entry[0], entry[1], entry[2], entry[3]]) as usize;
+        let len = u32::from_le_bytes([entry[4], entry[5], entry[6], entry[7]]) as usize;
+        let from = self.layout.blob + off;
+        // SAFETY: the blob's names are written from `&str`s by `image::encode`, and the image is
+        // read only when its header matches the digest, so each name is UTF-8 within the blob.
+        unsafe { std::str::from_utf8_unchecked(&bytes[from..from + len]) }
     }
 
     #[must_use]
