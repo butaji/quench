@@ -10,8 +10,10 @@ use crate::vm::ops::PRIMS;
 
 /// The recursion scheme (also part of mix's specializer, `mix::MIX`, so `vm_with_mix` loads it).
 pub const FOLD: &str = include_str!("../../qc/fold.qc");
-/// The algebras of cell-level Blocks.
-pub const ALGEBRAS: &str = include_str!("../../qc/algebras.qc");
+/// The algebras of cell-level Blocks, and the op Blocks of qc/ops/*.qc as their coalgebra.
+pub const ALGEBRAS: &str = concat!(include_str!("../../qc/algebras.qc"), include_str!("../../qc/ops-view.qc"));
+/// Where the op Blocks are defined (the `qc_ops!` of vm/ops.rs reads them at build time).
+pub const OPS_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/qc/ops");
 
 /// `PRIM-COST`: each Prim's name to its fast-path cost in Ir.
 pub fn register(vm: &mut Vm) {
@@ -27,6 +29,18 @@ pub fn register(vm: &mut Vm) {
 pub fn load(vm: &mut Vm) -> Result<(), String> {
     register(vm);
     load_source(vm, ALGEBRAS, "algebras").map(drop)
+}
+
+/// Loads every op Block of `OPS_DIR` (`load-ops!`), so `cost-of` and the other queries read them.
+pub fn load_ops(vm: &mut Vm) -> Result<(), String> {
+    let mut files: Vec<_> = std::fs::read_dir(OPS_DIR).map_err(|e| e.to_string())?.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+    files.sort();
+    for f in files {
+        let src = std::fs::read_to_string(&f).map_err(|e| e.to_string())?;
+        let forms = crate::qc::mix::data(vm, &src)?;
+        crate::qc::mix::call(vm, "load-ops!", &[forms])?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

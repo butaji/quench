@@ -124,3 +124,28 @@ fn fold_specializes_to_its_algebra() {
         assert_eq!(shown(&mut vm, got), want);
     }
 }
+
+/// The op Blocks of qc/ops/*.qc folded: every op has a fast-path cost, built from its prims', and
+/// the build-time budget rejects a Block over it.
+#[test]
+fn cost_of_every_op() {
+    let (mut vm, _) = law_vm();
+    load_ops(&mut vm).unwrap();
+    let cost = |name: &str| PRIMS.iter().find(|p| p.0 == name).unwrap().1;
+    let names = vm.get_global("OP-NAMES");
+    let mut table = Vec::new();
+    for n in vm.items(names) {
+        let name = shown(&mut vm, n);
+        let c = eval(&mut vm, &format!("(cost-of \"{name}\")"));
+        assert!(c.parse::<u32>().is_ok(), "{name}: {c}");
+        table.push(format!("{name}={c}"));
+    }
+    eprintln!("op costs: {}", table.join(" "));
+    assert!(table.len() > 60, "{} ops", table.len());
+    assert_eq!(eval(&mut vm, "(cost-of \"AddI\")"), cost("arith").to_string());
+    assert_eq!(eval(&mut vm, "(cost-of \"Jmp\")"), cost("goto").to_string());
+    let jeq = cost("eq") + cost("goto") + cost("pick") + cost("differs");
+    assert_eq!(eval(&mut vm, "(cost-of \"Jeq\")"), jeq.to_string());
+    assert_eq!(eval(&mut vm, "(sexp (budget 20 (get OP-BLOCKS \"AddI\")))"), eval(&mut vm, "(sexp (get OP-BLOCKS \"AddI\"))"));
+    assert!(load_source(&mut vm, "(budget 5 (get OP-BLOCKS \"AddI\"))", "over").unwrap_err().contains("budget"));
+}

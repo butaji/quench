@@ -1,8 +1,9 @@
 ; algebras.qc: the domains of cell-level Blocks, each an algebra for fold.qc given as data. Adding
 ; a domain is adding an algebra, never a traversal.
 ;
-; - COST: the static cost in Ir, summed from the prim costs of qc/ops/prims.qc (PRIM-COST, which
+; - COST: the fast path's static cost in Ir, summed from the prim costs of qc/ops/prims.qc (PRIM-COST, which
 ;   the VM exposes from vm::ops::PRIMS); a monoid homomorphism on Seq (law L1);
+; - CODE: every arm's cost, fallbacks included (a code-size measure);
 ; - PP: s-expression text, a functor from Blocks to text (L2);
 ; - FOOTPRINT: the registers a Block reads and writes, one word (L6);
 ; - FACTS: the binding-time and kind lattice (L3, L4);
@@ -49,13 +50,21 @@
     c))
 (define (cost-unit ctx) 0)
 (define (cost-add a b) (+ a b))
-; The worst path: the test (a guard prim, which branches) and the dearer arm.
-(define (cost-if c t e ctx) (+ c (if (> t e) t e)))
+; The fast path: a guard holds, so an If costs its test and its then-arm (an (or g e)'s is
+; empty); the exact runtime fallback is CODE's, not COST's.
+(define (cost-if c t e ctx) (+ c t))
 ; One trip: the test, the body and the back edge.
 (define (cost-loop c b ctx) (+ (+ c b) (get PRIM-COST "goto")))
 ; A call of a defblock is its body, inlined: no frame.
 (define COST (record-of '("prim" "cost-prim" "seq-unit" "cost-unit" "seq-cat" "cost-add" "call-unit" "cost-unit"
                           "call-cat" "cost-add" "if" "cost-if" "loop" "cost-loop")))
+
+; CODE: every arm's prims, the fallbacks included: what printing the Block emits, in prim cost
+; units (a code-size budget's measure).
+(define (code-if c t e ctx) (+ c (+ t e)))
+(define (code-loop c b ctx) (+ c b))
+(define CODE (record-of '("prim" "cost-prim" "seq-unit" "cost-unit" "seq-cat" "cost-add" "call-unit" "cost-unit"
+                          "call-cat" "cost-add" "if" "code-if" "loop" "code-loop")))
 
 ; ---- PP ----
 
