@@ -1,0 +1,25 @@
+[package]
+name = "quench-lua-native"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "MIT"
+description = "Closed-world native ELF compiler for Lua 5.4 chunks"
+
+[lib]
+doctest = false
+
+[dependencies]
+quench-lua = { path = "../quench-lua" }
+cranelift-codegen = { workspace = true }
+cranelift-frontend = { workspace = true }
+cranelift-module = { workspace = true }
+cranelift-native = { workspace = true }
+cranelift-object = { workspace = true }
+log = { version = "0.4", features = ["std"] }
+object = { workspace = true }
+rustc-hash = { workspace = true }
+libc = { workspace = true }
+
+[lints]
+workspace = true

@@ -56,10 +56,28 @@ fn run() -> std::process::ExitCode {
 #[cfg(feature = "wasm")]
 mod wasm_command;
 
+#[cfg(all(feature = "jit", target_os = "linux", target_arch = "x86_64"))]
+#[cold]
+#[inline(never)]
+fn try_run_lua_native(arguments: &[String]) -> Option<Result<std::process::ExitCode, String>> {
+    if std::env::var_os("QUENCH_NODE_TEST_CASE_RESULT").is_some() {
+        return None;
+    }
+    let path = arguments.first()?;
+    if path.starts_with('-') || !path.ends_with(".lua") {
+        return None;
+    }
+    quench_lua_native::try_exec_file(path, &arguments[1..])
+}
+
 /// Select an entry language before the Node command parses its own options.
 fn dispatch(arguments: Vec<String>) -> Result<std::process::ExitCode, String> {
     #[cfg(feature = "wasm")]
     if let Some(result) = wasm_command::dispatch(&arguments) {
+        return result;
+    }
+    #[cfg(all(feature = "jit", target_os = "linux", target_arch = "x86_64"))]
+    if let Some(result) = try_run_lua_native(&arguments) {
         return result;
     }
     if let Some(result) = quench_lua::run_if_script_with(&arguments, |policy| {
