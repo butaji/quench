@@ -18,6 +18,35 @@ struct HostSeed {
     entry_file: Option<PathBuf>,
 }
 
+impl HostSeed {
+    fn scalar_realm_facts(
+        &self,
+        no_worker: bool,
+    ) -> crate::host::node_host::scalar::ScalarRealmFacts {
+        let scalar_console = crate::host::shared_vm::operation!("scalarConsoleLog").0 as usize;
+        let no_hmr = !crate::host::hmr::requested(&self.exec_argv);
+        crate::host::node_host::scalar::ScalarRealmFacts {
+            plain_file: matches!(self.input, crate::host::node_host::InputKind::File),
+            no_commonjs_entry: self.commonjs_entry.is_none(),
+            no_eval_print: self.eval_print.is_none(),
+            not_building_snapshot: true,
+            not_bootstrapped: true,
+            scalar_console_available: self
+                .capabilities
+                .operations
+                .get(scalar_console)
+                .is_some_and(Option::is_some),
+            exec_argv_empty: self.exec_argv.is_empty(),
+            node_options_absent: crate::host::node_host::node_options().is_none(),
+            no_pending_deprecation: std::env::var("NODE_PENDING_DEPRECATION").as_deref()
+                != Ok("1"),
+            no_hmr,
+            no_worker,
+            no_polls: no_worker && no_hmr,
+        }
+    }
+}
+
 /// An entry ready to run: its source, the name and kind it compiles under, and its host seed.
 struct PreparedEntry {
     seed: HostSeed,
@@ -167,6 +196,13 @@ impl Boot<'_> {
         worker: Option<crate::modules::worker_shared_vm::WorkerContext>,
         teardown: Teardown,
     ) -> Result<ImageExit, String> {
+        if matches!(teardown, Teardown::ProcessExit) && worker.is_none() {
+            if let Some(permit) =
+                NodeHost::scalar_cli_permit(self.seed.scalar_realm_facts(true))
+            {
+                return self.run_scalar_candidate(teardown, permit);
+            }
+        }
         let host = entry_host(self.seed, worker)?;
         EntryRuntime::with_projected_entry(
             host,
@@ -185,6 +221,37 @@ impl Boot<'_> {
             finish_shared_execution,
             |host| host.permits_scalar_realm().then_some(NodeHost::initialize_scalar),
         )
+    }
+
+    fn run_scalar_candidate(
+        &self,
+        teardown: Teardown,
+        permit: crate::host::node_host::scalar::ScalarRealmPermit,
+    ) -> Result<ImageExit, String> {
+        let program = std::rc::Rc::new(
+            quench_runtime::Engine::compile_entry(self.request)
+                .map_err(|error| format!("{error:?}"))?,
+        );
+        let prepared = EntryRuntime::prepare_entry(program);
+        let mut scalar_host =
+            crate::host::node_host::NodeScalarHost::from_cli_args(&self.seed.argv, permit);
+        match EntryRuntime::try_run_closed_scalar(prepared, &mut scalar_host) {
+            quench_runtime::ClosedScalarAttempt::Completed(result) => result
+                .map(|_| ImageExit::Completed)
+                .map_err(|error| match error {}),
+            quench_runtime::ClosedScalarAttempt::Declined(prepared) => {
+                let host = entry_host(self.seed, None)?;
+                EntryRuntime::run_prepared_projected_entry(
+                    host,
+                    prepared,
+                    self.mode,
+                    self.memory_policy,
+                    teardown,
+                    finish_shared_execution,
+                    |host| host.permits_scalar_realm().then_some(NodeHost::initialize_scalar),
+                )
+            }
+        }
     }
 }
 

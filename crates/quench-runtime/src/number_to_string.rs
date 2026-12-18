@@ -9,7 +9,7 @@ const MIN_FIXED_POINT_POSITION: i32 = -6;
 pub(crate) const EXACT_INTEGER_MAGNITUDE: f64 = (1u64 << f64::MANTISSA_DIGITS) as f64;
 
 /// `value` as Number::toString(10) writes it.
-pub(crate) fn format(value: f64) -> String {
+pub fn format(value: f64) -> String {
     let mut text = Vec::new();
     write(value, &mut text);
     // SAFETY: `write` appends ASCII only.

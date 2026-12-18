@@ -31,7 +31,7 @@ pub(super) fn string_to_number_units(units: Units<'_>) -> f64 {
 
 /// StringToNumber of ASCII `bytes`: the text with its whitespace trimmed, as a
 /// StringNumericLiteral. Empty text is 0; `0x`, `0o` and `0b` take no sign; Infinity takes one.
-pub(super) fn string_to_number_bytes(bytes: &[u8]) -> f64 {
+pub(crate) fn string_to_number_bytes(bytes: &[u8]) -> f64 {
     let text = trim_ascii_space(bytes);
     if text.is_empty() {
         return 0.0;
@@ -48,6 +48,15 @@ pub(super) fn string_to_number_bytes(bytes: &[u8]) -> f64 {
         Some(decimal) if decimal.len == text.len() => decimal_value(&decimal),
         _ => f64::NAN,
     }
+}
+
+/// StringToNumber for host-owned UTF-8 text, through the same UTF-16 path as VM strings.
+pub(crate) fn string_to_number_text(text: &str) -> f64 {
+    if text.is_ascii() {
+        return string_to_number_bytes(text.as_bytes());
+    }
+    let units: Vec<u16> = text.encode_utf16().collect();
+    string_to_number_units(Units::Wide(&units))
 }
 
 /// The radix a `0b`, `0o` or `0x` prefix (either case) selects, `None` for other text.

@@ -1,14 +1,32 @@
 //! Conservative whole-entry scalar-demand proof. Normal execution still runs every row.
 
 mod bare;
+pub mod closed;
 mod facts;
 mod transfer;
 
 use crate::bytecode::ResidualProgram;
 use crate::staged::{DecodeContext, Operation};
 use facts::State;
-use std::collections::VecDeque;
-use std::iter;
+use std::collections::{BTreeMap, VecDeque};
+use std::rc::Rc;
+
+/// An unforgeable admission proof tied to the validated program it covers.
+pub(crate) struct ScalarProof(Rc<ResidualProgram>);
+
+impl ScalarProof {
+    pub(crate) fn program(&self) -> &ResidualProgram {
+        &self.0
+    }
+
+    pub(crate) fn covers(&self, program: &ResidualProgram) -> bool {
+        std::ptr::eq(Rc::as_ptr(&self.0), program as *const ResidualProgram)
+    }
+}
+
+pub(crate) fn prove_entry(program: Rc<ResidualProgram>) -> Option<ScalarProof> {
+    prove(&program).then_some(ScalarProof(program))
+}
 
 /// Proves one synchronous, import-free entry uses only scalar values, `process.argv` reads,
 /// and `console.log` calls. Unsupported rows and imprecise joins decline conservatively.
@@ -104,7 +122,6 @@ fn analyze(
     function: &crate::bytecode::Function,
     entry: bare::Entry<'_>,
 ) -> bool {
-    let code_len = function.code.len();
     let initial = State::new(function.registers as usize, function.locals as usize);
     let constant_at = |index| transfer::typed_constant(program, index);
     let context = DecodeContext {
@@ -112,35 +129,17 @@ fn analyze(
         constant_at: Some(&constant_at),
         method_sites: &program.method_sites,
     };
-    let successors = crate::bytecode::Successors::of_code(function);
-    let leaders = successors.leaders(code_len);
-    run_blocks(
-        program,
-        function,
-        context,
-        &successors,
-        &leaders,
-        initial,
-        entry,
-    )
-}
-
-fn run_blocks(
-    program: &ResidualProgram,
-    function: &crate::bytecode::Function,
-    context: DecodeContext<'_>,
-    successors: &crate::bytecode::Successors,
-    leaders: &crate::bitset::BitSet,
-    initial: State,
-    entry: bare::Entry<'_>,
-) -> bool {
     BlockRunner {
         program,
         function,
         context,
-        successors,
-        leaders,
         entry,
+        max_work: function
+            .code
+            .len()
+            .saturating_mul(usize::from(function.registers) + usize::from(function.locals))
+            .saturating_mul(4)
+            .max(function.code.len()),
     }
     .run(initial)
 }
@@ -149,21 +148,39 @@ struct BlockRunner<'a> {
     program: &'a ResidualProgram,
     function: &'a crate::bytecode::Function,
     context: DecodeContext<'a>,
-    successors: &'a crate::bytecode::Successors,
-    leaders: &'a crate::bitset::BitSet,
     entry: bare::Entry<'a>,
+    max_work: usize,
+}
+
+struct Incoming {
+    state: State,
+    queued: bool,
+}
+
+enum Advance {
+    Next(usize),
+    Stop,
+    Fail,
 }
 
 impl BlockRunner<'_> {
     fn run(&self, initial: State) -> bool {
-        let mut entries = vec![None::<State>; self.function.code.len()];
-        entries[0] = Some(initial);
-        let mut pending = VecDeque::from([0usize]);
+        let mut entries = BTreeMap::from([(
+            0,
+            Incoming {
+                state: initial,
+                queued: true,
+            },
+        )]);
+        let mut pending = VecDeque::from([0]);
+        let mut remaining = self.max_work;
         while let Some(pc) = pending.pop_front() {
-            let Some(state) = entries.get(pc).and_then(Option::as_ref).cloned() else {
+            let Some(incoming) = entries.get_mut(&pc) else {
                 return false;
             };
-            if !self.run_block(pc, state, &mut entries, &mut pending) {
+            incoming.queued = false;
+            let state = incoming.state.clone();
+            if !self.run_block(pc, state, &mut entries, &mut pending, &mut remaining) {
                 return false;
             }
         }
@@ -174,40 +191,129 @@ impl BlockRunner<'_> {
         &self,
         start: usize,
         mut state: State,
-        entries: &mut [Option<State>],
+        entries: &mut BTreeMap<usize, Incoming>,
         pending: &mut VecDeque<usize>,
+        remaining: &mut usize,
     ) -> bool {
         let mut pc = start;
         loop {
-            let Some((instruction, row)) = self.transfer_at(pc, &mut state) else {
-                return false;
-            };
-            let mut edges = self.successors.at(pc).peekable();
-            let Some(first) = edges.next() else {
-                return true;
-            };
-            if first.0 == pc + 1 && !self.leaders.contains(pc + 1) && edges.peek().is_none() {
-                pc += 1;
-                continue;
+            match self.advance(start, pc, &mut state, entries, pending, remaining) {
+                Advance::Next(next) => pc = next,
+                Advance::Stop => return true,
+                Advance::Fail => return false,
             }
-            return propagate(
-                iter::once(first).chain(edges),
-                state,
-                row,
-                pc,
-                instruction.jump_target() as usize,
-                self.entry,
+        }
+    }
+
+    fn advance(
+        &self,
+        start: usize,
+        pc: usize,
+        state: &mut State,
+        entries: &mut BTreeMap<usize, Incoming>,
+        pending: &mut VecDeque<usize>,
+        remaining: &mut usize,
+    ) -> Advance {
+        if pc != start && entries.contains_key(&pc) {
+            return if merge_entry(
                 entries,
                 pending,
-            );
+                pc,
+                state.clone(),
+                self.function.code.len(),
+            ) {
+                Advance::Stop
+            } else {
+                Advance::Fail
+            };
         }
+        let Some((instruction, row)) = self.transfer_at(pc, state, remaining) else {
+            return Advance::Fail;
+        };
+        let Some((targets, count)) = successor_targets(pc, instruction) else {
+            return Advance::Fail;
+        };
+        self.advance_successors(
+            pc,
+            state,
+            row,
+            instruction,
+            &targets[..count],
+            entries,
+            pending,
+        )
+    }
+
+    fn advance_successors(
+        &self,
+        pc: usize,
+        state: &mut State,
+        row: Operation<u64, ()>,
+        instruction: crate::bytecode::WideInstruction,
+        successors: &[usize],
+        entries: &mut BTreeMap<usize, Incoming>,
+        pending: &mut VecDeque<usize>,
+    ) -> Advance {
+        if successors.is_empty() {
+            return Advance::Stop;
+        }
+        if successors.len() == 1 && successors[0] == pc + 1 {
+            return self.fallthrough(pc, state, entries, pending);
+        }
+        if propagate_edges(
+            successors,
+            state,
+            row,
+            pc,
+            instruction.jump_target() as usize,
+            self.entry,
+            entries,
+            pending,
+            self.function.code.len(),
+        ) {
+            Advance::Stop
+        } else {
+            Advance::Fail
+        }
+    }
+
+    fn fallthrough(
+        &self,
+        pc: usize,
+        state: &State,
+        entries: &mut BTreeMap<usize, Incoming>,
+        pending: &mut VecDeque<usize>,
+    ) -> Advance {
+        let next = pc + 1;
+        if next >= self.function.code.len() {
+            return Advance::Fail;
+        }
+        if entries.contains_key(&next) {
+            return if merge_entry(
+                entries,
+                pending,
+                next,
+                state.clone(),
+                self.function.code.len(),
+            ) {
+                Advance::Stop
+            } else {
+                Advance::Fail
+            };
+        }
+        Advance::Next(next)
     }
 
     fn transfer_at(
         &self,
         pc: usize,
         state: &mut State,
+        remaining: &mut usize,
     ) -> Option<(crate::bytecode::WideInstruction, Operation<u64, ()>)> {
+        if *remaining == 0 {
+            return None;
+        }
+        *remaining -= 1;
         let instruction = self.function.instruction_at(pc);
         if matches!(self.entry, bare::Entry::Bare { .. })
             && instruction.op() == crate::bytecode::Op::Return
@@ -222,61 +328,103 @@ impl BlockRunner<'_> {
     }
 }
 
-fn propagate(
-    edges: impl Iterator<Item = (usize, crate::bytecode::ControlEdge)>,
-    state: State,
+fn successor_targets(
+    pc: usize,
+    instruction: crate::bytecode::WideInstruction,
+) -> Option<([usize; 2], usize)> {
+    let mut targets = [0; 2];
+    let mut count = 0;
+    let mut overflow = false;
+    crate::bytecode::for_each_instruction_successor(pc, instruction, |target| {
+        if count < targets.len() {
+            targets[count] = target;
+            count += 1;
+        } else {
+            overflow = true;
+        }
+    });
+    (!overflow).then_some((targets, count))
+}
+
+fn propagate_edges(
+    successors: &[usize],
+    state: &State,
     row: Operation<u64, ()>,
     source_pc: usize,
     jump_target: usize,
     entry: bare::Entry<'_>,
-    entries: &mut [Option<State>],
+    entries: &mut BTreeMap<usize, Incoming>,
     pending: &mut VecDeque<usize>,
+    code_len: usize,
 ) -> bool {
-    for (pc, _) in edges {
-        let mut incoming = state.clone();
-        if let (
-            Operation::JumpIf {
-                register,
-                taken,
-                truth,
-                ..
-            },
-            bare::Entry::Bare { .. },
-        ) = (row, entry)
-        {
-            if jump_target != source_pc + 1 {
-                let target_edge = pc == jump_target;
-                if !transfer::refine_branch(&mut incoming, register, truth, target_edge == taken) {
-                    continue;
-                }
-            }
+    if successors.len() == 1 {
+        return merge_entry(entries, pending, successors[0], state.clone(), code_len);
+    }
+    for &pc in successors {
+        if pc >= code_len {
+            return false;
         }
-        if !merge_entry(entries, pc, incoming, pending) {
+        let mut incoming = state.clone();
+        if !refine_edge(&mut incoming, row, source_pc, jump_target, entry, pc) {
+            continue;
+        }
+        if !merge_entry(entries, pending, pc, incoming, code_len) {
             return false;
         }
     }
     true
 }
 
-fn merge_entry(
-    entries: &mut [Option<State>],
-    pc: usize,
-    incoming: State,
-    pending: &mut VecDeque<usize>,
+fn refine_edge(
+    state: &mut State,
+    row: Operation<u64, ()>,
+    source_pc: usize,
+    jump_target: usize,
+    entry: bare::Entry<'_>,
+    target: usize,
 ) -> bool {
-    let Some(slot) = entries.get_mut(pc) else {
-        return false;
+    let (
+        Operation::JumpIf {
+            register,
+            taken,
+            truth,
+            ..
+        },
+        bare::Entry::Bare { .. },
+    ) = (row, entry)
+    else {
+        return true;
     };
-    match slot {
-        Some(existing) => {
-            if existing.join_from(&incoming) {
-                pending.push_back(pc);
-            }
-        }
-        None => {
-            *slot = Some(incoming);
+    if jump_target == source_pc + 1 {
+        return true;
+    }
+    transfer::refine_branch(state, register, truth, (target == jump_target) == taken)
+}
+
+fn merge_entry(
+    entries: &mut BTreeMap<usize, Incoming>,
+    pending: &mut VecDeque<usize>,
+    pc: usize,
+    state: State,
+    code_len: usize,
+) -> bool {
+    if pc >= code_len {
+        return false;
+    }
+    if let Some(slot) = entries.get_mut(&pc) {
+        if slot.state.join_from(&state) && !slot.queued {
+            slot.queued = true;
             pending.push_back(pc);
         }
+        return true;
     }
+    entries.insert(
+        pc,
+        Incoming {
+            state,
+            queued: true,
+        },
+    );
+    pending.push_back(pc);
     true
 }

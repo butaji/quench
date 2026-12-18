@@ -1,6 +1,7 @@
 //! Setup of a VM for a program: global declarations, runtime atoms and program constants.
 
 use super::*;
+use crate::entry_runtime::{ScalarRealmProof, ValidatedProjection};
 use crate::vm::static_atoms::atom;
 
 mod global_declarations;
@@ -266,11 +267,11 @@ impl Vm {
         crate::host::phase_end(crate::host::PhaseEnd::RealmBuilt);
         match projection {
             Some(projection) if scope == builtins::RealmScope::Bare => {
-                self.initialize_host(globals, Some(projection.initialize))?;
+                self.initialize_host(globals, Some(projection.initialize()))?;
             }
             Some(projection) => {
                 let mut context = crate::NativeContext::new(self);
-                (projection.initialize)(&mut context)
+                (projection.initialize())(&mut context)
                     .map_err(|error| context.finish_error(error))?;
             }
             None => self.initialize_host(globals, None)?,
@@ -391,39 +392,28 @@ impl<'a> crate::api::FirstRealm<'a> {
         self,
         program: &Rc<ResidualProgram>,
         scope: builtins::RealmScope,
-        candidate: Option<crate::entry_runtime::ScalarEntryInitializer>,
+        projection: Option<crate::entry_runtime::ScalarRealmProof>,
     ) -> Result<&'a mut Vm, JsError> {
-        let projection = candidate
-            .filter(|_| crate::staged::scalar_realm::prove(program))
-            .map(|initialize| ScalarRealmProof { initialize });
         self.install_checked(program, scope, projection)
     }
 
-    pub(crate) fn install_bare_with_projection(
+    pub(crate) fn install_prepared_projection(
         self,
-        program: &Rc<ResidualProgram>,
-        alias: &'static str,
-        initialize: crate::entry_runtime::ScalarEntryInitializer,
+        prepared: ValidatedProjection,
+        scope: builtins::RealmScope,
     ) -> Result<&'a mut Vm, JsError> {
-        let projection = crate::staged::scalar_realm::prove_bare(program, &*self.vm().host, alias)
-            .then_some(ScalarRealmProof { initialize });
-        self.install_checked(program, builtins::RealmScope::Bare, projection)
+        let (program, projection) = prepared.into_parts();
+        self.install_checked(&program, scope, projection)
     }
 
     fn install_checked(
         self,
         program: &Rc<ResidualProgram>,
         scope: builtins::RealmScope,
-        projection: Option<ScalarRealmProof>,
+        projection: Option<crate::entry_runtime::ScalarRealmProof>,
     ) -> Result<&'a mut Vm, JsError> {
         let vm = self.into_vm();
         vm.install_program_with_projection(program, scope, projection)?;
         Ok(vm)
     }
-}
-
-/// A scalar projection proven for this exact residual entry and host callback.
-/// Kept private so it cannot be used as a general realm scope.
-struct ScalarRealmProof {
-    initialize: for<'a> fn(&mut crate::NativeContext<'a>) -> Result<(), crate::RootedError>,
 }

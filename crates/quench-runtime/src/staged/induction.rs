@@ -114,6 +114,7 @@ fn independent(counter: Register, bound: Register, sum: Register) -> Option<[Reg
 }
 
 /// A relational induction edge with one independent affine update.
+#[derive(Clone, Copy)]
 pub struct RelationalAdd {
     counter: Register,
     bound: Register,
