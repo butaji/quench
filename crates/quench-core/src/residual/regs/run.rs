@@ -11,6 +11,7 @@
 
 use super::{Code, Ins, Opnd, Reg};
 use super::binary::{bin, op};
+use super::heap_ops::heap_ins;
 use crate::heap::Heap;
 use crate::repr::word::{Boxed, Shape};
 use crate::residual::counters;
@@ -112,6 +113,7 @@ fn exec<'p, const COUNT: bool>(prog: &'p Program, st: &mut State, cur: &mut Curs
             Ins::Lt(args) => bin::<op::Lt>(prog, st, cur, args)?,
             Ins::Le(args) => bin::<op::Le>(prog, st, cur, args)?,
             Ins::Eq(args) => bin::<op::Eq>(prog, st, cur, args)?,
+            Ins::Load(_) | Ins::Item(_) | Ins::Store(_) | Ins::ListP(_) | Ins::IntP(_) | Ins::FnP(_) | Ins::Len(_) | Ins::FnArity(_) => heap_ins(st, base, *ins)?,
             Ins::Heap1 { .. } | Ins::Heap2 { .. } | Ins::Heap3 { .. } => heap_ins(st, base, *ins)?,
             Ins::Row { .. } | Ins::Closure { .. } => alloc_op(prog, st, cur, *ins)?,
             Ins::Call { func, at, n, dst } => descend(prog, st, cur, Callee::Func(func), at, n, dst)?,
@@ -180,23 +182,6 @@ fn binop_row(prog: &Program, code: &Code, st: &mut State, row: u16, x: Boxed, y:
 
 fn word(code: &Code, heap: &mut Heap, row: u16, values: &[Boxed]) -> Result<Boxed, Flow> {
     (code.rows[usize::from(row)].1)(heap, values).map_err(fault)
-}
-
-/// A hot heap row's instruction: the row runs on its operands, read in place, and its result is
-/// stored in the destination slot.
-#[inline]
-fn heap_ins(st: &mut State, base: usize, ins: Ins) -> Result<(), Flow> {
-    let (v, dst) = match ins {
-        Ins::Heap1 { row, dst, a } => (row.call(&mut st.heap, &[read(&st.stack, base, a)]), dst),
-        Ins::Heap2 { row, dst, a, b } => (row.call(&mut st.heap, &[read(&st.stack, base, a), read(&st.stack, base, b)]), dst),
-        Ins::Heap3 { row, dst, a, b, c } => {
-            let args = [read(&st.stack, base, a), read(&st.stack, base, b), read(&st.stack, base, c)];
-            (row.call(&mut st.heap, &args), dst)
-        }
-        _ => unreachable!("heap_ins takes a heap row"),
-    };
-    write(&mut st.stack, base, dst, v.map_err(fault)?);
-    Ok(())
 }
 
 /// A row call: its operands are read into an inline buffer (no allocation up to its capacity)

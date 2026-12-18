@@ -13,18 +13,20 @@
 mod binary;
 mod codec;
 mod emit;
+mod heap_ops;
 mod run;
 #[cfg(test)]
 mod tests;
 
 pub use binary::{BinArgs, Operator, op};
 pub use codec::{decode, encode};
+pub use heap_ops::{Hot, heap_op};
 pub use emit::{Links, Lifts, compile};
 pub use run::{Frame, frame_up, run};
 
 use crate::kernel::WordFn;
 use crate::repr::word::Boxed;
-use crate::residual::row::{Binary, HeapRow};
+use crate::residual::row::{BINARY, Binary, HeapRow, TERNARY, UNARY};
 use crate::term::{Sym, T};
 
 /// A frame slot.
@@ -47,10 +49,19 @@ pub enum Ins {
     Lt(BinArgs),
     Le(BinArgs),
     Eq(BinArgs),
-    /// A hot heap row on one, two or three operands, called directly (no row fallback).
-    Heap1 { row: HeapRow, dst: Reg, a: Opnd },
-    Heap2 { row: HeapRow, dst: Reg, a: Opnd, b: Opnd },
-    Heap3 { row: HeapRow, dst: Reg, a: Opnd, b: Opnd, c: Opnd },
+    /// A hot heap row, one opcode each (`heap_ops`), on its operands.
+    Load(Hot<BINARY>),
+    Item(Hot<BINARY>),
+    Store(Hot<TERNARY>),
+    ListP(Hot<UNARY>),
+    IntP(Hot<UNARY>),
+    FnP(Hot<UNARY>),
+    Len(Hot<UNARY>),
+    FnArity(Hot<UNARY>),
+    /// The other heap rows, on one, two or three operands (the row's `call`).
+    Heap1 { row: HeapRow, dst: Reg, args: [Opnd; 1] },
+    Heap2 { row: HeapRow, dst: Reg, args: [Opnd; 2] },
+    Heap3 { row: HeapRow, dst: Reg, args: [Opnd; 3] },
     Row { row: u16, at: u32, n: u16, dst: Reg },
     Call { func: u32, at: u32, n: u16, dst: Reg },
     /// A call in tail position: the trampoline makes it after this function returns.
@@ -127,11 +138,11 @@ fn written(ins: &Ins) -> Option<Reg> {
     if let Some((_, args)) = ins.as_bin() {
         return Some(args.dst);
     }
+    if let Some((_, dst, _)) = ins.heap_call() {
+        return Some(dst);
+    }
     match *ins {
         Ins::Mov { dst, .. }
-        | Ins::Heap1 { dst, .. }
-        | Ins::Heap2 { dst, .. }
-        | Ins::Heap3 { dst, .. }
         | Ins::Row { dst, .. }
         | Ins::Call { dst, .. }
         | Ins::Closure { dst, .. }
@@ -146,12 +157,12 @@ fn reads(ins: &Ins) -> [Option<Opnd>; 3] {
     if let Some((_, args)) = ins.as_bin() {
         return [Some(args.a), Some(args.b), None];
     }
+    if let Some((_, _, args)) = ins.heap_call() {
+        return std::array::from_fn(|i| args.get(i).copied());
+    }
     match *ins {
         Ins::Mov { src: a, .. } | Ins::Ret { src: a } | Ins::Branch { c: a, .. } => [Some(a), None, None],
         Ins::CmpBranch { a, b, .. } => [Some(a), Some(b), None],
-        Ins::Heap1 { a, .. } => [Some(a), None, None],
-        Ins::Heap2 { a, b, .. } => [Some(a), Some(b), None],
-        Ins::Heap3 { a, b, c, .. } => [Some(a), Some(b), Some(c)],
         Ins::CallValue { callee: a, .. } | Ins::TailValue { callee: a, .. } => [Some(a), None, None],
         _ => [None, None, None],
     }

@@ -5,11 +5,11 @@
 //! Layout: the frame's slots, the constant base, the instructions (each `INS_WORDS` words: a tag and
 //! its fields), the argument operands, the constant sources (a kind and an id), the row names.
 
-use super::{BinArgs, Code, Ins, Konst, Opnd, Reg};
+use super::{BinArgs, Code, Ins, Konst, Opnd, Reg, heap_op};
 use crate::heap::Heap;
 use crate::kernel;
 use crate::repr::word::Boxed;
-use crate::residual::row::{Binary, heap_row_of_word};
+use crate::residual::row::{BINARY, Binary, TERNARY, UNARY, heap_row_of_word};
 use crate::term::{Store, Sym, T};
 
 const INS_WORDS: usize = 6;
@@ -137,6 +137,15 @@ fn binary_of_word(w: u32) -> Option<Binary> {
 
 /// An instruction as its tag and fields, padded to `INS_WORDS`.
 fn ins_words(ins: Ins) -> [u32; INS_WORDS] {
+    if let Some((row, dst, args)) = ins.heap_call() {
+        let tag = match args.len() {
+            UNARY => T_HEAP1,
+            BINARY => T_HEAP2,
+            _ => T_HEAP3,
+        };
+        let [a, b, c]: [u32; TERNARY] = std::array::from_fn(|i| args.get(i).map_or_else(Default::default, |&o| u32::from(o)));
+        return [tag, row as u32, u32::from(dst), a, b, c];
+    }
     if let Some((op, args)) = ins.as_bin() {
         let r = u32::from;
         return [T_BIN, binary_word(op), r(args.row), r(args.dst), r(args.a), r(args.b)];
@@ -155,9 +164,6 @@ fn value_words(ins: Ins) -> [u32; INS_WORDS] {
     let r = u32::from;
     match ins {
         Ins::Mov { dst, src } => [T_MOV, r(dst), r(src), 0, 0, 0],
-        Ins::Heap1 { row, dst, a } => [T_HEAP1, row as u32, r(dst), r(a), 0, 0],
-        Ins::Heap2 { row, dst, a, b } => [T_HEAP2, row as u32, r(dst), r(a), r(b), 0],
-        Ins::Heap3 { row, dst, a, b, c } => [T_HEAP3, row as u32, r(dst), r(a), r(b), r(c)],
         Ins::Row { row, at, n, dst } => [T_ROW, r(row), at, r(n), r(dst), 0],
         Ins::Call { func, at, n, dst } => [T_CALL, func, at, r(n), r(dst), 0],
         Ins::Tail { func, at, n } => [T_TAIL, func, at, r(n), 0, 0],
@@ -199,9 +205,9 @@ fn value_of(w: &[u32]) -> Option<Ins> {
     Some(match tag {
         T_MOV => Ins::Mov { dst: reg(a)?, src: reg(b)? },
         T_BIN => Ins::bin(binary_of_word(a)?, BinArgs { row: small(b)?, dst: reg(c)?, a: reg(d)?, b: reg(e)? }),
-        T_HEAP1 => Ins::Heap1 { row: heap_row_of_word(a)?, dst: reg(b)?, a: reg(c)? },
-        T_HEAP2 => Ins::Heap2 { row: heap_row_of_word(a)?, dst: reg(b)?, a: reg(c)?, b: reg(d)? },
-        T_HEAP3 => Ins::Heap3 { row: heap_row_of_word(a)?, dst: reg(b)?, a: reg(c)?, b: reg(d)?, c: reg(e)? },
+        T_HEAP1 => heap_op(heap_row_of_word(a)?, reg(b)?, &[reg(c)?])?,
+        T_HEAP2 => heap_op(heap_row_of_word(a)?, reg(b)?, &[reg(c)?, reg(d)?])?,
+        T_HEAP3 => heap_op(heap_row_of_word(a)?, reg(b)?, &[reg(c)?, reg(d)?, reg(e)?])?,
         T_ROW => Ins::Row { row: small(a)?, at: b, n: small(c)?, dst: reg(d)? },
         T_CALL => Ins::Call { func: a, at: b, n: small(c)?, dst: reg(d)? },
         T_TAIL => Ins::Tail { func: a, at: b, n: small(c)? },
