@@ -325,10 +325,7 @@ impl quench_runtime::Host for NodeHost {
         context.scoped(crate::modules::text_decoder_shared_vm::install_global)?;
         node_state(context).borrow_mut().reset_cached_vm_roots();
         context.scoped(crate::modules::process_shared_vm::initialize)?;
-        context.scoped(|context| {
-            crate::modules::events_shared_vm::initialize_targets(context)?;
-            crate::modules::async_hook_registry_shared_vm::initialize(context).map(|_| ())
-        })?;
+        context.scoped(crate::modules::events_shared_vm::initialize_targets)?;
         context.scoped(install_event_emitter)?;
         context.scoped(install_gc_global)?;
         context.scoped(crate::modules::timers_shared_vm::install_promisify_globals)?;
