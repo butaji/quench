@@ -23,6 +23,7 @@
 (defprim arith opt prim::arith 13)
 (defprim eq opt prim::eq 12)
 (defprim raw-eq val raw_eq 12)
+(defprim same? test prim::same 1)
 (defprim order opt prim::order 11)
 (defprim non-nil opt prim::non_nil 2)
 (defprim some opt prim::some 1)

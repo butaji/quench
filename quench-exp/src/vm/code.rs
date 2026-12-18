@@ -185,7 +185,11 @@ pub fn translate(p: &Proto) -> (Box<[u64]>, Box<[u32]>) {
                 Field::B => ins.b(),
                 Field::C => ins.c(),
             };
-            cell[konst_at(op)] = p.consts.get(k).unwrap_or_else(|| panic!("{}: no constant {k}", p.name)).0;
+            let kv = *p.consts.get(k).unwrap_or_else(|| panic!("{}: no constant {k}", p.name));
+            cell[konst_at(op)] = kv.0;
+            if let Some(fact) = Fact::of_constant(kv) {
+                specialize(cell.as_mut_ptr(), fact);
+            }
         }
     }
     for (n, &op) in ops.iter().enumerate() {

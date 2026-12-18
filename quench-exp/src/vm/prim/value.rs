@@ -15,6 +15,12 @@ pub(crate) fn some<T>(o: Option<T>) -> Option<T> {
     o
 }
 
+/// Whether two values are one: equality for values equal only to themselves.
+#[inline(always)]
+pub(crate) fn same(x: Value, y: Value) -> bool {
+    x.0 == y.0
+}
+
 /// The boolean of a flag field (nonzero: true).
 #[inline(always)]
 pub(crate) fn boolean(flag: usize) -> Value {

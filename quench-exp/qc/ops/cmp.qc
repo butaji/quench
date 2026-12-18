@@ -25,6 +25,10 @@
        (call branch (t 0)))
   (JeqK (k b)) (JeqI (i b)))
 
+; A constant that equals only itself (nil, a boolean, an interned string; a load-time fact of the
+; cell) is compared by identity.
+(defop (JeqK:Identity) (call branch (prim same? (r a) (k b))))
+
 (defop (Test) (call branch (prim truthy (r a))))
 
 ; if truthy(R[b]) differs from c, jump; else R[a] = R[b].
