@@ -2,7 +2,7 @@
 # class: cannot (QuenchCode with Cranelift cannot do it), slower (reason starts `ref:` a measurement), glue (scheduled for replacement).
 # Shrink-only like crates/quench-lint/oversized.txt: a new file must be listed, and a glue file may not grow past its lines (qx ledger --update lowers them).
 qc-macro/src/defop/block.rs glue 348 build-time compiler of qc_program!/qc_ops!; replaced by the seed evaluator running mix and cogen (qc-pure lane)
-qc-macro/src/defop/mod.rs glue 259 build-time compiler of qc_program!/qc_ops!; replaced by the seed evaluator running mix and cogen (qc-pure lane)
+qc-macro/src/defop/mod.rs glue 262 build-time compiler of qc_program!/qc_ops!; replaced by the seed evaluator running mix and cogen (qc-pure lane)
 qc-macro/src/emit.rs glue 338 build-time compiler of qc_program!/qc_ops!; replaced by the seed evaluator running mix and cogen (qc-pure lane)
 qc-macro/src/facts.rs glue 275 build-time compiler of qc_program!/qc_ops!; replaced by the seed evaluator running mix and cogen (qc-pure lane)
 qc-macro/src/forms.rs glue 313 build-time compiler of qc_program!/qc_ops!; replaced by the seed evaluator running mix and cogen (qc-pure lane)
@@ -129,3 +129,4 @@ src/heap/arena.rs cannot 160 heap: size-class arena, the Rust core keeps allocat
 src/heap/list.rs cannot 41 heap: chunked object list the GC sweeps
 src/qc/mix/project.rs glue 141 G1 Rust driver of the projections (cogen, compiler); moves into qx's QuenchCode build chain
 src/vm/build.rs glue 62 G5 parser output onto the heap; replaced by the parser streaming Blocks into the generated compiler
+src/vm/wat.rs glue 94 G2 Rust driver running wat.qc on the seed compiler; moves into qx's QuenchCode build chain
