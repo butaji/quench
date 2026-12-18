@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use quench_alloc::{DUMP_BASE, begin_dump, end_dump};
 use quench_core::kernel::Machine;
-use quench_core::pipeline::{Printed, library_digest, snapshot_file, write_atomically};
+use quench_core::pipeline::{Printed, image_cached, library_digest, snapshot_file, write_atomically};
 
 const MAGIC: &[u8; 8] = b"QSNAP001";
 /// A header word: a `u64`, little-endian.
@@ -50,7 +50,8 @@ pub struct Recording {
 /// Decides how the run of the script at `path` starts. Called before the process enables its
 /// allocator: a recording starts the dump arena, and a restore maps it.
 pub fn plan(path: &Path) -> Plan {
-    if !words_run() {
+    // A run that builds the library records nothing: the build's transients would fill the image.
+    if !words_run() || !image_cached() {
         return Plan::Off;
     }
     let Ok(source) = std::fs::read(path) else { return Plan::Off };

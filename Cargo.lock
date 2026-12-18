@@ -2196,6 +2196,7 @@ dependencies = [
  "cranelift-module",
  "cranelift-native",
  "libc",
+ "quench-alloc",
  "rustc-hash",
  "smallvec",
 ]

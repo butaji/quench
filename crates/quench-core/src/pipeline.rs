@@ -19,7 +19,7 @@ mod cost_report;
 mod direct;
 mod library;
 
-pub use library::{boot, write_atomically};
+pub use library::{boot, image_cached, write_atomically};
 pub use report::{OwnerRow, owner_rows};
 mod pe_words;
 mod report;

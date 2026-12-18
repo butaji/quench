@@ -55,11 +55,13 @@ fn a_residual_hit_runs_the_same_program_as_the_partial_evaluator() {
     assert_eq!(uncached, "28");
 
     let library_built = run(&program, cache_dir);
-    let files = snapshot_files(&cache);
-    assert_eq!(files.len(), 1, "the first words run after the library stores the snapshot");
-    let stored_at = modified(&files[0]);
+    assert!(snapshot_files(&cache).is_empty(), "the run that builds the library records nothing");
 
     let stored = run(&program, cache_dir);
+    let files = snapshot_files(&cache);
+    assert_eq!(files.len(), 1, "the first run with the library cached stores the snapshot");
+    let stored_at = modified(&files[0]);
+
     let hit = run(&program, cache_dir);
     assert_eq!(snapshot_files(&cache), files, "a hit stores nothing new");
     assert_eq!(modified(&files[0]), stored_at, "a hit does not rewrite the snapshot");

@@ -31,7 +31,7 @@ mod dump;
 mod fixed_space;
 mod fixed_thread;
 mod span;
-pub use dump::{DUMP_BASE, align_dump_phase, begin_dump, end_dump, owns_dump};
+pub use dump::{DUMP_BASE, align_dump_phase, begin_dump, dump_block, end_dump, owns_dump};
 pub use fixed_thread::run_fixed as run_on_fixed_stack;
 mod large;
 mod release;

@@ -13,6 +13,7 @@ doctest = false
 native = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-module", "dep:cranelift-jit", "dep:cranelift-native"]
 
 [dependencies]
+quench-alloc = { path = "../quench-alloc" }
 rustc-hash = { workspace = true }
 libc = { workspace = true }
 smallvec = { workspace = true }
