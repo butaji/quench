@@ -45,7 +45,7 @@ pub(crate) use proof::{
     Float64, Int32, IntOf, Linked, NumberOf, Pinned, Shaped, Tested, Viewed,
 };
 pub(crate) use crate::layout::string_layout;
-#[path = "../../quench-runtime/src/staged/strings.rs"]
+#[path = "../../quench-runtime/src/staged/strings/flat.rs"]
 pub(crate) mod strings;
 pub(crate) use numeric::{
     ArithFrame, ArithmeticMode, Domain, NegativeZero, NumberOperation, NumberProof, NumericFrame,
@@ -96,6 +96,7 @@ pub(crate) mod spans;
 pub(crate) mod string_length;
 #[path = "../../quench-runtime/src/staged/typed_elements.rs"]
 pub(crate) mod typed_elements;
+#[cfg(stencil_family = "element")]
 #[path = "../../quench-runtime/src/staged/typed_view.rs"]
 pub(crate) mod typed_view;
 #[path = "../../quench-runtime/src/staged/value.rs"]

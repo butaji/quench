@@ -48,9 +48,9 @@ to the containing image symbol. Symbols are attributed per exact case set.
 --startup-symbols attributes each traced image byte to its containing image
 symbol and exact set of startup phases. Sum rows containing a phase for its
 distinct byte footprint. Instruction bytes outside symbols are reported as ?.
---release-trace samples Linux x86-64 VmRSS/HWM and anonymous/file/shmem RSS
-for brk, madvise, mremap and munmap syscall entry/exit. It uses ptrace on
-the owned child (leader thread only); guest stdout is sent to stderr.
+--release-trace samples VmRSS/HWM and anonymous/file/shmem RSS at release syscalls.
+--release-maps samples each /proc/PID/smaps mapping at every child brk entry;
+per-mapping RSS and Anonymous repeat process VmRSS/RssFile for reconciliation.
 --window-owners attributes traced pages and modeled windows to the executing
 instruction symbol, not the accessed target. Exclusive pages have one resolved
 name; unknowns share ?. Modeled coverage does not predict reclaimed RSS.
@@ -460,9 +460,9 @@ def startup_trace(launcher, peak, binary, argv, report):
 
 
 def main(argv):
-    if argv[:1] == ["--release-trace"]:
+    if argv[:1] in (["--release-trace"], ["--release-maps"]):
         from lib.release_trace import release_trace
-        raise SystemExit(release_trace(argv[1:]))
+        raise SystemExit(release_trace(argv[1:], argv[0] == "--release-maps"))
     footprint = argv[:1] == ["--shared-footprint"]
     symbols = argv[:1] == ["--shared-symbols"]
     shared = footprint or symbols or argv[:1] == ["--shared-pages"]
