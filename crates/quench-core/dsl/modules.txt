@@ -1,7 +1,7 @@
 # The QuenchCode modules, in load order: `KIND NAME` per line, NAME the file under dsl/ without .qc.
 # KIND is `module` (production: every machine loads it), `support` (test machines only, after boot)
-# or `test` (one fresh test machine each). Built-in lists are generated from this file (build.rs);
-# QUENCH_DEV=qc-live reads it from disk, so a new module or test needs no rebuild.
+# or `test` (one fresh test machine each); `slow` is a `test` run by `--test --all` (or when named).
+# Built-in lists are generated from this file (build.rs); QUENCH_DEV=qc-live reads it from disk, so a new module or test needs no rebuild.
 module prelude
 module interp
 module pe
@@ -17,4 +17,4 @@ test tests/pe
 test tests/lua
 test tests/futamura
 test tests/futamura-qc
-test tests/futamura-lua
+slow tests/futamura-lua

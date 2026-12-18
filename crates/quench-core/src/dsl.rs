@@ -75,11 +75,16 @@ pub fn boot() -> Result<Machine, (String, Fault)> {
     Ok(m)
 }
 
-/// Runs the DSL test modules: all of them, or only `only` (named as in the manifest, or without
-/// its `tests/` prefix). Each runs on a fresh booted machine with the support modules loaded, and
-/// reports its time. `Err` names the first failing module and its fault.
-pub fn run_tests(only: Option<&str>) -> Result<Vec<(String, Duration)>, String> {
-    let tests: Vec<Module> = modules(Kind::Test).into_iter().filter(|t| selected(&t.name, only)).collect();
+/// Runs the DSL test modules: the `test` ones, plus the `slow` ones when `all` or when `only`
+/// names them; `only` restricts to one (named as in the manifest, or without its `tests/`
+/// prefix). Each runs on a fresh booted machine with the support modules loaded, and reports its
+/// time. `Err` names the first failing module and its fault.
+pub fn run_tests(only: Option<&str>, all: bool) -> Result<Vec<(String, Duration)>, String> {
+    let mut candidates = modules(Kind::Test);
+    if all || only.is_some() {
+        candidates.extend(modules(Kind::Slow));
+    }
+    let tests: Vec<Module> = candidates.into_iter().filter(|t| selected(&t.name, only)).collect();
     if tests.is_empty() {
         return Err(format!("no test module named {}", only.unwrap_or("(any)")));
     }
@@ -111,7 +116,7 @@ fn selected(name: &str, only: Option<&str>) -> bool {
 mod tests {
     #[test]
     fn dsl_test_modules_pass() {
-        if let Err(e) = super::run_tests(None) {
+        if let Err(e) = super::run_tests(None, true) {
             panic!("{e}");
         }
     }

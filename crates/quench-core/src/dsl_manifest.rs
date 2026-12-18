@@ -10,6 +10,8 @@ pub enum Kind {
     Support,
     /// A test module, run on a fresh test machine.
     Test,
+    /// A long test module: run by `--test --all` and the cargo test, or when named.
+    Slow,
 }
 
 /// One manifest line: the module's kind and its name (its file under `dsl/`, without `.qc`).
@@ -39,6 +41,7 @@ fn entry(line: &str) -> Option<Entry<'_>> {
         "module" => Kind::Source,
         "support" => Kind::Support,
         "test" => Kind::Test,
+        "slow" => Kind::Slow,
         _ => return None,
     };
     let name = name.trim();
@@ -51,11 +54,11 @@ mod tests {
 
     #[test]
     fn parses_kinds_in_order_and_skips_comments() {
-        let text = "# head\nmodule a # trailing\n\nsupport b\ntest tests/c\n";
+        let text = "# head\nmodule a # trailing\n\nsupport b\ntest tests/c\nslow tests/d\n";
         let entries = parse(text).expect("well formed");
         assert_eq!(
             entries,
-            [Entry { kind: Kind::Source, name: "a" }, Entry { kind: Kind::Support, name: "b" }, Entry { kind: Kind::Test, name: "tests/c" }]
+            [Entry { kind: Kind::Source, name: "a" }, Entry { kind: Kind::Support, name: "b" }, Entry { kind: Kind::Test, name: "tests/c" }, Entry { kind: Kind::Slow, name: "tests/d" }]
         );
     }
 
