@@ -460,7 +460,8 @@ fn cache_rows_share_the_chain_and_project_receiver_proofs() {
     ].map(|file| root.with_file_name(file));
     let flat = root.with_file_name(STAGED).join("ic_flat.rs");
     let proof = bindings(&root).join("known.rs");
-    let paths = [&ic, &known, &chain, &frame, &site, &flat, &proof];
+    let store = bindings(&root).join("property_ic.rs");
+    let paths = [&ic, &known, &chain, &frame, &site, &flat, &proof, &store];
     let (common, tail) = selection.split(paths.into_iter().cloned().collect());
     assert!(common.is_empty());
     let other = Family::number(ADD);
@@ -469,7 +470,7 @@ fn cache_rows_share_the_chain_and_project_receiver_proofs() {
     let field = Family::heap(FIELD_ROW);
     let project = |family| tail.selected(other.join(family));
     assert!(project(other).is_empty());
-    assert_eq!(project(cache), BTreeSet::from([&ic, &frame, &chain]));
+    assert_eq!(project(cache), BTreeSet::from([&ic, &frame, &chain, &store]));
     assert_eq!(project(field), BTreeSet::from([&site, &frame]));
     assert_eq!(project(direct), BTreeSet::from([&known, &frame, &chain, &flat, &proof]));
     assert_eq!(project(cache.join(field).join(direct)), tail.paths());
