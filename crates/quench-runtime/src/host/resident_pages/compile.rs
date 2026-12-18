@@ -5,14 +5,17 @@ use super::*;
 use crate::host::PhaseEnd;
 
 /// The process's action at one of the entry's phase ends (`crate::host::phase_end`):
-/// retire the completed text suffix. Shared code, data and compiler
-/// scratch remain available until the entry is ready.
+/// retire the text of the completed work. The first compilation can
+/// precede boot, so its lifetime ends inside the image, not at its end.
 pub fn at_phase_end(end: PhaseEnd) {
     let _boundary = phase::finish(end);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
         record_release();
         match end {
+            PhaseEnd::ProgramPrepared => {
+                image::release_compiler_text(_boundary, phase::quench_compile_text_end);
+            }
             PhaseEnd::RealmBuilt | PhaseEnd::Boot => image::release_bootstrap_text(_boundary),
             PhaseEnd::EntryCompiled => {
                 image::release_after(_boundary);

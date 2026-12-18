@@ -4,7 +4,8 @@
 macro_rules! process {
     ($next:ident $(, $rest:ident)*; $($done:tt)*) => { $next! { $($rest),*; $($done)*
     family crate::modules::process_shared_vm {
-        method "processStandardStreamsInitialize" (0) => initialize_standard_streams,
+        method "processStdoutGet" (0) => stdout_get,
+        method "processStderrGet" (0) => stderr_get,
         method "processRawUmask" (0) => raw_umask,
         method "gc" (0) => collect_garbage,
         method "uptime" (0) => uptime,

@@ -120,6 +120,31 @@ pub(crate) const fn notes_number_operands(op: Op) -> bool {
     quench_runtime::staged::meaning::records_number_operands(op)
 }
 
+/// Cold slow path that writes a newly observed element kind byte and notifies dependent code.
+///
+/// # Safety
+/// As `note_element_kinds`.
+#[cold]
+#[inline(never)]
+unsafe fn note_element_kinds_cold(cx: *mut LaneContext, ip: Ip, kinds: OperandKinds) {
+    // SAFETY: as `note_element_kinds`.
+    let cell = unsafe { feedback_cell(cx, ip) };
+    let site = unsafe { feedback_site(cx, ip) };
+    observe(cell, site, || kinds);
+}
+
+/// Cold slow path classifying non-word values (strings, BigInts, other heap cells) for `note_element`.
+///
+/// # Safety
+/// As `note_element`.
+#[cold]
+#[inline(never)]
+unsafe fn note_element_cold(cx: *mut LaneContext, ip: Ip, element: OperandKinds, value: Value) {
+    // SAFETY: the lane owns the VM and the feedback byte is in the region.
+    let kinds = OperandKinds::of(unsafe { vm(cx) }.heap_reads(), value).join(element);
+    unsafe { note_element_kinds_cold(cx, ip, kinds) };
+}
+
 /// Notes the kind of `value`, an element an element record read or stored, with `element` (`DENSE`, or `TYPED` for a
 /// typed array's record; `NONE` for the value a field store wrote): written only where the byte lacks those kinds, so
 /// a steady site writes nothing.
@@ -128,9 +153,12 @@ pub(crate) const fn notes_number_operands(op: Op) -> bool {
 /// `ip` is a record of the running view that has a feedback byte (`has_operand_feedback`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn note_element(cx: *mut LaneContext, ip: Ip, element: OperandKinds, value: Value) {
-    // SAFETY: the lane owns the VM and the feedback byte is in the region.
-    let kinds = OperandKinds::of(unsafe { vm(cx) }.heap_reads(), value).join(element);
-    unsafe { note_element_kinds(cx, ip, kinds) };
+    if let Some(word_kind) = OperandKinds::of_word(value) {
+        let kinds = word_kind.join(element);
+        unsafe { note_element_kinds(cx, ip, kinds) };
+        return;
+    }
+    unsafe { note_element_cold(cx, ip, element, value) };
 }
 
 /// Join an already classified element at the same site as a dynamic store.
@@ -144,9 +172,7 @@ pub(crate) unsafe fn note_element_kinds(cx: *mut LaneContext, ip: Ip, kinds: Ope
     if cell.get().contains(kinds) {
         return;
     }
-    // SAFETY: as the function's own.
-    let site = unsafe { feedback_site(cx, ip) };
-    observe(cell, site, || kinds);
+    unsafe { note_element_kinds_cold(cx, ip, kinds) };
 }
 
 /// What a completed step's note found: an int32 pair (nothing noted), a pair the site's byte already held (the site

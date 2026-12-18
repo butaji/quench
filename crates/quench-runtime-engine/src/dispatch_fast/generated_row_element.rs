@@ -68,11 +68,12 @@ macro_rules! define_element_rows {
                         OperandKinds::DENSE
                     };
                     let moved = if const {
-                        quench_runtime::staged::element_read_family(LaneFields::<OP, FLAG>::OPCODE)
+                        crate::dispatch_fast::typed_site_kind(FLAG).is_some()
+                            && !quench_runtime::staged::element_read_family(LaneFields::<OP, FLAG>::OPCODE)
                     } {
-                        Value::from_bits(value)
-                    } else {
                         r.get(Register::from_raw(i.a))
+                    } else {
+                        Value::from_bits(value)
                     };
                     // SAFETY: the record is this element record of the running view.
                     unsafe { crate::dispatch_fast::operand_feedback::note_element(cx, ip, element, moved) };

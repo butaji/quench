@@ -1,9 +1,12 @@
 //! Standard streams: the terminal facts, `process.stdout`/`stderr` streams, their writes and ends, and `process._rawDebug`.
 
 use super::*;
-use crate::host::shared_vm::operation;
+use crate::host::shared_vm::{marked_operation, operation};
 use crate::modules::js::THIRD_ARGUMENT;
 use crate::modules::node_errors_shared_vm::ensure_built;
+use crate::modules::event_target_shared_vm::{Accessor, AccessorName, Attr, Attrs, Key, Member, MethodData, install_members};
+use crate::modules::js::memo;
+use crate::modules::keys::{STDERR, STDOUT};
 use crate::{modules::js::node_state, modules::node_errors_shared_vm::throw_with_code};
 
 /// Whether the stream's descriptor is a terminal, as `isTTY`.
@@ -14,6 +17,63 @@ pub(super) fn install_terminal(
 ) -> Result<(), RootedError> {
     let tty = context.boolean(crate::modules::tty_state::is_terminal_fd(fd));
     install(context, stream, "isTTY", tty)
+}
+
+/// `process.stdout` and `process.stderr`: getter-only accessors, as Node defines them, so a
+/// script cannot replace a stream (only its `write`). Each stream is built on its first read.
+pub(super) fn install_standard_streams(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+) -> Result<(), RootedError> {
+    let getters = [
+        ("stdout", marked_operation!("processStdoutGet")),
+        ("stderr", marked_operation!("processStderrGet")),
+    ];
+    let mut table = Vec::with_capacity(getters.len());
+    for (name, getter) in getters {
+        let key = Key::Rooted(context.string_rooted(name));
+        table.push(Member::Accessor(Accessor {
+            key,
+            getter,
+            setter: None,
+            getter_data: MethodData::Plain,
+            setter_data: MethodData::Plain,
+            naming: AccessorName::Keyed,
+        }));
+    }
+    let attrs = Attrs::of(&[Attr::Enumerable, Attr::Configurable]);
+    install_members(context, process, &table, attrs, &[])
+}
+
+pub(crate) fn stdout_get(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
+    standard_stream(context, STDOUT_FD)
+}
+
+pub(crate) fn stderr_get(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
+    standard_stream(context, STDERR_FD)
+}
+
+/// The cached stream of descriptor `fd`, built as an EventEmitter of the SDK's prototype.
+fn standard_stream(context: &mut NativeContext<'_>, fd: i32) -> Result<RootId, RootedError> {
+    let key = if fd == STDOUT_FD { STDOUT } else { STDERR };
+    memo(context, key, |context| {
+        let global = context.global_root()?;
+        let name = context.string_rooted("__nodeEventEmitter");
+        let emitter = context.get_property_rooted(global, name)?;
+        let name = context.string_rooted("prototype");
+        let prototype = context.get_property_rooted(emitter, name)?;
+        let stream = create_stream(context, fd)?;
+        context.set_prototype_rooted(stream, prototype)?;
+        Ok(stream)
+    })
 }
 
 pub(super) fn create_stream(
@@ -145,7 +205,7 @@ pub(crate) fn stream_write(
     };
     let (encoding, callback) = write_options(context, args)?;
     let bytes = chunk_bytes(context, chunk, encoding)?;
-    deliver_stream_bytes(context, fd, bytes)?;
+    deliver_stream_bytes(context, fd, &bytes)?;
     // Stdio writes complete synchronously; Writable reports that on the next tick.
     if let Some(callback) = callback {
         let undefined = context.undefined();
@@ -213,10 +273,10 @@ fn chunk_bytes(
 }
 
 /// Routes stdio bytes to the active sink: a worker's parent, or the process's own descriptor.
-fn deliver_stream_bytes(
+pub(crate) fn deliver_stream_bytes(
     context: &mut NativeContext<'_>,
     fd: i32,
-    bytes: Vec<u8>,
+    bytes: &[u8],
 ) -> Result<(), RootedError> {
     let worker = node_state(context)
         .borrow()
@@ -227,14 +287,14 @@ fn deliver_stream_bytes(
         .map(|worker| worker.control.clone());
     if let Some(control) = worker {
         // A worker's stdio reaches its parent's `worker.stdout`/`worker.stderr`.
-        control.write_output(fd == STDERR_FD, bytes);
+        control.write_output(fd == STDERR_FD, bytes.to_vec());
     } else if fd == STDERR_FD {
         std::io::stderr()
             .lock()
-            .write_all(&bytes)
+            .write_all(bytes)
             .map_err(|error| RootedError::host(error.to_string()))?;
     } else {
-        write_stdout(context, &bytes)?;
+        write_stdout(context, bytes)?;
     }
     Ok(())
 }

@@ -62,26 +62,35 @@ fn attach_state(
     Ok(state)
 }
 
+/// `console`'s attached state, if it has one.
+fn own_state(c: &mut Context<'_>, console: RootId) -> Result<Option<RootId>, RootedError> {
+    let key = slot_key(c)?;
+    if !c.is_object_rooted(console)? {
+        return Ok(None);
+    }
+    Ok(c.own_property_fields_rooted(console, key)?
+        .and_then(|fields| fields.value))
+}
+
 /// `console`'s state; the global console's is made on first use.
 fn state(c: &mut Context<'_>, console: RootId) -> Result<RootId, RootedError> {
-    let key = slot_key(c)?;
-    if c.is_object_rooted(console)? {
-        if let Some(state) = c
-            .own_property_fields_rooted(console, key)?
-            .and_then(|fields| fields.value)
-        {
-            return Ok(state);
-        }
+    if let Some(state) = own_state(c, console)? {
+        return Ok(state);
     }
     let global = super::console_shared_vm::facade(c)?;
     if c.strict_equal_rooted(console, global)? {
         return attach_state(c, console, true, DEFAULT_GROUP_INDENTATION);
     }
-        Err(illegal_invocation(c))
+    Err(illegal_invocation(c))
 }
 
-/// The group indentation `console` writes lines with.
+/// The group indentation `console` writes lines with. The global console without a state
+/// has no group, so it is empty and no state is made for it.
 pub(super) fn indentation(c: &mut Context<'_>, console: RootId) -> Result<String, RootedError> {
+    let global = super::console_shared_vm::facade(c)?;
+    if own_state(c, console)?.is_none() && c.strict_equal_rooted(console, global)? {
+        return Ok(String::new());
+    }
     let state = state(c, console)?;
     let indent = get(c, state, INDENT)?;
     c.to_string(indent)
