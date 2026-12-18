@@ -31,8 +31,7 @@ const EXIT_USAGE: u8 = 2;
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let outcome = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        ["--test"] => run_tests(None),
-        ["--test", name] => run_tests(Some(name)),
+        ["--test", names @ ..] => run_tests(names),
         ["--calibrate", out] => calibrate_to(out, false),
         ["--calibrate", "--declared", out] => calibrate_to(out, true),
         ["--calibrate-probe", name, size, calls] => probe(name, size, calls),
@@ -53,7 +52,7 @@ fn main() -> ExitCode {
     )
 }
 
-fn run_tests(only: Option<&str>) -> Result<(), String> {
+fn run_tests(only: &[&str]) -> Result<(), String> {
     let timings = dsl::run_tests(only)?;
     for (name, time) in &timings {
         println!("{name:<24} {:>8} ms", time.as_millis());

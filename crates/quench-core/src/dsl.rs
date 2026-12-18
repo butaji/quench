@@ -8,6 +8,7 @@ use crate::dsl_manifest;
 pub use crate::dsl_manifest::Kind;
 use crate::eval::run;
 use crate::kernel::{Fault, Machine};
+use crate::term::T;
 
 include!(concat!(env!("OUT_DIR"), "/dsl_built_in.rs"));
 
@@ -75,43 +76,117 @@ pub fn boot() -> Result<Machine, (String, Fault)> {
     Ok(m)
 }
 
-/// Runs the DSL test modules: all of them, or only `only` (named as in the manifest, or without
-/// its `tests/` prefix). Each runs on a fresh booted machine with the support modules loaded, and
-/// reports its time. `Err` names the first failing module and its fault.
-pub fn run_tests(only: Option<&str>) -> Result<Vec<(String, Duration)>, String> {
+/// Stack for a test module's thread: the evaluator recurses in the partial evaluator and printer.
+const TEST_STACK: usize = 64 << 20;
+
+/// Runs the DSL test modules named in `only` (a name as in the manifest, or without its `tests/`
+/// prefix; all of them when `only` is empty). Each module boots its own machine in its own
+/// thread, so the modules run in parallel. Results come in manifest order, and `Err` names the
+/// first failing module in that order.
+pub fn run_tests(only: &[&str]) -> Result<Vec<(String, Duration)>, String> {
     let tests: Vec<Module> = modules(Kind::Test).into_iter().filter(|t| selected(&t.name, only)).collect();
+    for wanted in only {
+        if !tests.iter().any(|t| selected(&t.name, &[wanted])) {
+            return Err(format!("no test module named {wanted}"));
+        }
+    }
     if tests.is_empty() {
-        return Err(format!("no test module named {}", only.unwrap_or("(any)")));
+        return Err("no test modules".into());
     }
     let support = modules(Kind::Support);
-    let mut timings = Vec::with_capacity(tests.len());
-    for test in tests {
-        let started = Instant::now();
-        let mut m = boot().map_err(|(module, f)| format!("boot {module}: {f:?}"))?;
-        for module in &support {
-            run(&mut m, &module.text).map_err(|f| format!("support {}: {f:?}", module.name))?;
-        }
-        if let Err(f) = run(&mut m, &test.text) {
-            let shown = match f {
-                Fault::User(t) => crate::read::print(&m.store, t),
-                other => format!("{other:?}"),
-            };
-            return Err(format!("dsl test {}: {shown}", test.name));
-        }
-        timings.push((test.name.into_owned(), started.elapsed()));
-    }
-    Ok(timings)
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = tests
+            .iter()
+            .map(|test| {
+                std::thread::Builder::new()
+                    .stack_size(TEST_STACK)
+                    .spawn_scoped(scope, || run_test(test, &support))
+                    .map_err(|e| format!("cannot start test {}: {e}", test.name))
+            })
+            .collect::<Result<_, _>>()?;
+        handles
+            .into_iter()
+            .zip(&tests)
+            .map(|(handle, test)| {
+                let timing = handle.join().unwrap_or_else(|_| Err(format!("dsl test {}: panicked", test.name)))?;
+                Ok((test.name.to_string(), timing))
+            })
+            .collect()
+    })
 }
 
-fn selected(name: &str, only: Option<&str>) -> bool {
-    only.is_none_or(|wanted| name == wanted || name.strip_prefix("tests/") == Some(wanted))
+/// One test module on a freshly booted machine with the support modules loaded: its time.
+fn run_test(test: &Module, support: &[Module]) -> Result<Duration, String> {
+    let started = Instant::now();
+    let mut m = boot().map_err(|(module, f)| format!("boot {module}: {f:?}"))?;
+    for module in support {
+        run(&mut m, &module.text).map_err(|f| format!("support {}: {f:?}", module.name))?;
+    }
+    let mut forms = Vec::new();
+    let outcome = if crate::trace::on("checks") {
+        run_timed(&mut m, &test.text, &mut forms).map(drop)
+    } else {
+        run(&mut m, &test.text).map(drop)
+    };
+    if let Err(f) = outcome {
+        let shown = match f {
+            Fault::User(t) => crate::read::print(&m.store, t),
+            other => format!("{other:?}"),
+        };
+        return Err(format!("dsl test {}: {shown}", test.name));
+    }
+    report_slowest(&test.name, &mut forms);
+    Ok(started.elapsed())
+}
+
+/// `run`, timing each top-level form: `times` gets its printed head (cut to a line) and its time.
+pub fn run_timed(m: &mut Machine, src: &str, times: &mut Vec<(String, std::time::Duration)>) -> Result<T, Fault> {
+    let forms = crate::read::read_all(&mut m.store, src).map_err(|_| Fault::Syntax(m.store.nil))?;
+    let pins = m.pinned.len();
+    m.pinned.extend_from_slice(&forms);
+    let mut last = m.store.nil;
+    for form in forms {
+        let label: String = crate::read::print(&m.store, form).chars().take(LABEL_CHARS).collect();
+        let started = std::time::Instant::now();
+        let mut budget = crate::eval::EXPAND_BUDGET;
+        let form = crate::rule::rewrite(m, form, &mut budget);
+        last = match crate::eval::eval(m, form) {
+            Ok(v) => v,
+            Err(f) => {
+                m.pinned.truncate(pins);
+                return Err(f);
+            }
+        };
+        times.push((label, started.elapsed()));
+        m.pinned.push(last);
+    }
+    m.pinned.truncate(pins);
+    Ok(last)
+}
+
+/// How much of a top-level form's printed text names it in timing reports.
+const LABEL_CHARS: usize = 100;
+
+/// The five slowest top-level forms of module `name`, on stderr (`QUENCH_TRACE=checks`).
+fn report_slowest(name: &str, forms: &mut [(String, Duration)]) {
+    forms.sort_by(|a, b| b.1.cmp(&a.1));
+    for (label, time) in forms.iter().take(TOP_FORMS) {
+        eprintln!("check {name} {:>8} ms  {label}", time.as_millis());
+    }
+}
+
+/// How many forms `QUENCH_TRACE=checks` reports per module.
+const TOP_FORMS: usize = 5;
+
+fn selected(name: &str, only: &[&str]) -> bool {
+    only.is_empty() || only.iter().any(|&wanted| name == wanted || name.strip_prefix("tests/") == Some(wanted))
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn dsl_test_modules_pass() {
-        if let Err(e) = super::run_tests(None) {
+        if let Err(e) = super::run_tests(&[]) {
             panic!("{e}");
         }
     }
