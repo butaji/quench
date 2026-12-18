@@ -174,9 +174,18 @@ impl HeapRow {
             Self::IsList => rows::is_list::<Heap>(heap, args),
             Self::IsInt => rows::is_int::<Heap>(heap, args),
             Self::Len => rows::len::<Heap>(heap, args),
-            Self::Item => rows::item::<Heap>(heap, args),
-            Self::Load => rows::load::<Heap>(heap, args),
-            Self::StoreCell => rows::store_cell::<Heap>(heap, args),
+            Self::Item => match heap.item_hot(args[0], args[1]) {
+                Some(v) => Ok(v),
+                None => rows::item::<Heap>(heap, args),
+            },
+            Self::Load => match heap.load_hot(args[0], args[1]) {
+                Some(v) => Ok(v),
+                None => rows::load::<Heap>(heap, args),
+            },
+            Self::StoreCell => match heap.store_hot(args[0], args[1], args[2]) {
+                Some(()) => Ok(args[2]),
+                None => rows::store_cell::<Heap>(heap, args),
+            },
         }
     }
 }

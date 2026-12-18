@@ -1,8 +1,22 @@
 //! The object arena: tuples, cells and closures as blocks of one `Vec<Boxed>`. A block is a header
-//! word then its payload; a word names a block by its offset, so a field read is one
-//! bounds-checked index from the word. Blocks never move: the collector frees a block in place
-//! and `alloc` reuses it for a block of the same size (`bins`), so an offset stays valid for the
-//! life of its object.
+//! word then its payload; a word names a block by its offset, so a field read is one load of the
+//! header (its length in the top bits, a plain shift) and one checked index into the payload.
+//!
+//! Memory-safety invariant (what `payload` relies on): the blocks tile `words` exactly, in one chain
+//! from offset 0. A block's header sits at its offset, its size covers the header and its `len`
+//! payload words (`1 + len <= size`), and `off + size <= words.len()`. Blocks never move, and a
+//! block's size never changes: the collector frees a block in place (its header keeps the size,
+//! with length 0) and `alloc` reuses it only for a block of the same size (`bins`). So an offset
+//! that was ever a block start still is one, and its payload lies within `words`, whatever a word
+//! names. Only an offset that is not a block start is unsafe to read, and the heap never makes one:
+//! a tuple, cell or closure word is made by `alloc` for a block, and an integer used as a cell
+//! address goes through `block`, which checks the header's kind and length.
+//!
+//! Liveness (the collector's part): every word the program still reads must be a root given to
+//! `collect` or reachable from one, so its block is not freed while it is live. A word that is
+//! not (its block freed, not yet reused) reads an empty payload, so its index faults as out of
+//! bounds rather than reading anything; a block freed and reused for another object of the same
+//! size would be read as that object, which only a missed root could cause.
 
 use crate::repr::word::Boxed;
 
@@ -54,12 +68,12 @@ fn kind_of(h: u64) -> Kind {
     }
 }
 
-#[inline]
+#[inline(always)]
 fn has_kind(h: u64, kind: Kind) -> bool {
     (h >> KIND_SHIFT) & KIND_MASK == kind as u64
 }
 
-#[inline]
+#[inline(always)]
 fn len_of(h: u64) -> usize {
     ((h >> LEN_SHIFT) & LEN_MASK) as usize
 }
@@ -107,12 +121,19 @@ impl Arena {
         off
     }
 
-    /// The payload of the block at `off`, which must be a block (see `block`).
-    #[inline]
+    /// The payload of the block at `off`, which must be a block start (a word the heap made, see
+    /// the module doc). One load of the header and no other check: the header's length is the
+    /// payload's length, and the invariant puts the payload within `words`.
+    #[inline(always)]
     pub fn payload(&self, off: u32) -> &[Boxed] {
         let start = off as usize;
-        let len = len_of(self.words[start].to_bits());
-        &self.words[start + 1..start + 1 + len]
+        debug_assert!(start < self.words.len(), "a block start is an offset of the arena");
+        // SAFETY: `off` is a block start (module doc), so `start < words.len()` and `words[start]`
+        // is its header; `start + 1 + len <= start + size <= words.len()`, so the payload is in bounds.
+        unsafe {
+            let len = len_of(self.words.get_unchecked(start).to_bits());
+            std::slice::from_raw_parts(self.words.as_ptr().add(start + 1), len)
+        }
     }
 
     pub fn payload_mut(&mut self, off: u32) -> &mut [Boxed] {
@@ -121,7 +142,7 @@ impl Arena {
     }
 
     /// The payload of the block at `off` when it is of `kind` (`None` for any other word).
-    #[inline]
+    #[inline(always)]
     pub fn block(&self, off: u32, kind: Kind) -> Option<&[Boxed]> {
         let start = off as usize;
         let h = self.words.get(start)?.to_bits();
@@ -131,7 +152,7 @@ impl Arena {
         self.words.get(start + 1..start + 1 + len_of(h))
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn block_mut(&mut self, off: u32, kind: Kind) -> Option<&mut [Boxed]> {
         let start = off as usize;
         let h = self.words.get(start)?.to_bits();
@@ -150,7 +171,7 @@ impl Arena {
     }
 
     /// The kind of the block at `off`, after `mark` (the caller reads its payload).
-    #[inline]
+    #[inline(always)]
     pub fn kind(&self, off: u32) -> Kind {
         kind_of(self.words[off as usize].to_bits())
     }

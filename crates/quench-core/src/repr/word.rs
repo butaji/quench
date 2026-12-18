@@ -60,6 +60,10 @@ const KIND_BIG: u64 = 1;
 /// A cell's address: a reference, so a collection can follow it (an integer is not one).
 const KIND_CELL: u64 = 2;
 const INDEX_MASK: u64 = u32::MAX as u64;
+/// The tag bits of a `TAG_REF` word, and of a cell word (tag, then the kind in the payload's high bits).
+const REF_TAG_FIELD: u64 = TAG_PREFIX | (TAG_REF << TAG_SHIFT);
+const CELL_FIELD: u64 = TAG_PREFIX | (TAG_OBJECT << TAG_SHIFT) | (KIND_CELL << OBJECT_KIND_SHIFT);
+const CELL_FIELD_MASK: u64 = TAG_FIELD_MASK | (PAYLOAD_MASK & !INDEX_MASK);
 
 impl Word {
     /// The nil word.
@@ -200,6 +204,20 @@ impl Boxed {
     pub fn int_value(self) -> Option<i64> {
         let is_int = self.0 & TAG_FIELD_MASK == INT_TAG_FIELD;
         is_int.then(|| sign_extend(self.0 & PAYLOAD_MASK))
+    }
+
+    /// The tuple index of a `TAG_REF` word: one compare of its tag bits, no full decode.
+    #[inline(always)]
+    #[must_use]
+    pub fn tuple_index(self) -> Option<u32> {
+        (self.0 & TAG_FIELD_MASK == REF_TAG_FIELD).then_some((self.0 & INDEX_MASK) as u32)
+    }
+
+    /// The address of a cell word (`KIND_CELL` object): one compare of its tag and kind bits.
+    #[inline(always)]
+    #[must_use]
+    pub fn cell_index(self) -> Option<u32> {
+        (self.0 & CELL_FIELD_MASK == CELL_FIELD).then_some((self.0 & INDEX_MASK) as u32)
     }
 
     /// The integers of two words when both are `TAG_INT` words: one test on the two tag fields
