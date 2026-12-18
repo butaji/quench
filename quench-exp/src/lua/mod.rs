@@ -12,12 +12,17 @@ mod run_tests;
 #[cfg(test)]
 mod awfy_tests;
 
-use crate::tree::Tree;
+use crate::tree::{Build, Tree, Trees};
 use std::fmt::Write;
 
 /// Parses a chunk. Errors read as lua5.4's: `chunkname:line: message near 'token'`.
 pub fn parse(src: &[u8], chunkname: &str) -> Result<Tree, String> {
-    parse::Parser::new(src, chunkname)?.chunk()
+    parse_into(&mut Trees, src, chunkname)
+}
+
+/// Parses a chunk straight into what `b` builds.
+pub fn parse_into<B: Build>(b: &mut B, src: &[u8], chunkname: &str) -> Result<B::T, String> {
+    parse::Parser::new(src, chunkname, b)?.chunk()
 }
 
 /// A tree as an s-expression, without lines: `(tag kid ...)` for a node, `(item ...)` for a list,

@@ -10,6 +10,7 @@ pub mod prof;
 pub mod site;
 
 mod api;
+mod build;
 mod arith;
 mod error;
 mod frame;

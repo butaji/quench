@@ -2,13 +2,15 @@
 //! (fields, indexing, calls, method calls), table constructors and function bodies.
 
 use super::lex::Tok;
-use super::parse::{Parser, R, node};
-use crate::tree::Tree;
+use super::parse::{Parser, R};
+use crate::tree::Build;
 
 /// Lua's `UNARY_PRIORITY`: binds tighter than every binary operator but `^`.
 const UNARY_PRIORITY: u8 = 12;
 /// The priority below every operator: a whole expression.
 const ANY_PRIORITY: u8 = 0;
+/// A method's implicit first parameter.
+const SELF: &[u8] = b"self";
 
 /// A binary operator: its left and right priorities (right below left is right-associative) and
 /// its name in the tree.
@@ -42,31 +44,33 @@ fn unary(t: Tok) -> Option<&'static str> {
     })
 }
 
-impl Parser<'_> {
-    pub fn expr(&mut self) -> R<Tree> {
+impl<B: Build> Parser<'_, B> {
+    pub fn expr(&mut self) -> R<B::T> {
         self.subexpr(ANY_PRIORITY)
     }
 
-    pub fn expr_list(&mut self) -> R<Tree> {
+    pub fn expr_list(&mut self) -> R<B::T> {
         let line = self.line();
         let base = self.stack.len();
         loop {
             let e = self.expr()?;
             self.stack.push(e);
             if !self.test(Tok::Comma)? {
-                return Ok(node("list", line, self.list_from(base)));
+                let items = self.list_from(base);
+                return Ok(self.node("list", line, items));
             }
         }
     }
 
     /// Operators binding tighter than `limit`, folded left to right.
-    fn subexpr(&mut self, limit: u8) -> R<Tree> {
+    fn subexpr(&mut self, limit: u8) -> R<B::T> {
         self.enter()?;
         let mut e = match unary(self.tok()) {
             Some(name) => {
                 let line = self.line();
                 self.next()?;
-                node(name, line, vec![self.subexpr(UNARY_PRIORITY)?])
+                let e = self.subexpr(UNARY_PRIORITY)?;
+                self.node(name, line, vec![e])
             }
             None => self.simple()?,
         };
@@ -77,18 +81,18 @@ impl Parser<'_> {
             let line = self.line();
             self.next()?;
             let r = self.subexpr(right)?;
-            e = node(name, line, vec![e, r]);
+            e = self.node(name, line, vec![e, r]);
         }
         self.leave();
         Ok(e)
     }
 
-    fn simple(&mut self) -> R<Tree> {
+    fn simple(&mut self) -> R<B::T> {
         let line = self.line();
         let (tag, kids) = match self.tok() {
-            Tok::Int => ("int", vec![Tree::Int(self.lx.int)]),
-            Tok::Float => ("float", vec![Tree::Float(self.lx.float)]),
-            Tok::Str => ("str", vec![Tree::Str(self.lx.buf.clone())]),
+            Tok::Int => ("int", vec![self.b.int(self.lx.int)]),
+            Tok::Float => ("float", vec![self.b.float(self.lx.float)]),
+            Tok::Str => ("str", vec![self.b.str(&self.lx.buf)]),
             Tok::Nil => ("nil", Vec::new()),
             Tok::True => ("true", Vec::new()),
             Tok::False => ("false", Vec::new()),
@@ -104,25 +108,28 @@ impl Parser<'_> {
             _ => return self.suffixed(),
         };
         self.next()?;
-        Ok(node(tag, line, kids))
+        Ok(self.node(tag, line, kids))
     }
 
-    fn primary(&mut self) -> R<Tree> {
+    fn primary(&mut self) -> R<B::T> {
         let line = self.line();
         match self.tok() {
-            Tok::Name => Ok(node("name", line, vec![Tree::Str(self.name()?)])),
+            Tok::Name => {
+                let name = self.name_leaf()?;
+                Ok(self.node("name", line, vec![name]))
+            }
             Tok::LParen => {
                 self.next()?;
                 let e = self.expr()?;
                 self.check_match(Tok::RParen, Tok::LParen, line)?;
-                Ok(node("paren", line, vec![e]))
+                Ok(self.node("paren", line, vec![e]))
             }
             _ => self.error("unexpected symbol"),
         }
     }
 
     /// A primary expression and its suffixes; every call in the chain takes the chain's line.
-    pub fn suffixed(&mut self) -> R<Tree> {
+    pub fn suffixed(&mut self) -> R<B::T> {
         let line = self.line();
         let mut e = self.primary()?;
         loop {
@@ -130,23 +137,23 @@ impl Parser<'_> {
                 Tok::Dot => {
                     self.next()?;
                     let key = self.name_str()?;
-                    node("index", line, vec![e, key])
+                    self.node("index", line, vec![e, key])
                 }
                 Tok::LBracket => {
                     self.next()?;
                     let key = self.expr()?;
                     self.expect(Tok::RBracket)?;
-                    node("index", line, vec![e, key])
+                    self.node("index", line, vec![e, key])
                 }
                 Tok::Colon => {
                     self.next()?;
-                    let name = self.name()?;
+                    let name = self.name_leaf()?;
                     let args = self.call_args(line)?;
-                    node("method", line, vec![e, Tree::Str(name), args])
+                    self.node("method", line, vec![e, name, args])
                 }
                 Tok::LParen | Tok::Str | Tok::LBrace => {
                     let args = self.call_args(line)?;
-                    node("call", line, vec![e, args])
+                    self.node("call", line, vec![e, args])
                 }
                 _ => return Ok(e),
             };
@@ -154,22 +161,26 @@ impl Parser<'_> {
     }
 
     /// A name read as a string constant: a field key.
-    fn name_str(&mut self) -> R<Tree> {
+    fn name_str(&mut self) -> R<B::T> {
         let line = self.line();
-        Ok(node("str", line, vec![Tree::Str(self.name()?)]))
+        let name = self.name_leaf()?;
+        Ok(self.node("str", line, vec![name]))
     }
 
-    fn call_args(&mut self, line: u32) -> R<Tree> {
+    fn call_args(&mut self, line: u32) -> R<B::T> {
         let args = match self.tok() {
             Tok::LParen => {
                 self.next()?;
                 if self.tok() == Tok::RParen {
-                    node("list", line, Vec::new())
+                    self.node("list", line, Vec::new())
                 } else {
                     self.expr_list()?
                 }
             }
-            Tok::LBrace | Tok::Str => return Ok(node("list", line, vec![self.simple()?])),
+            Tok::LBrace | Tok::Str => {
+                let arg = self.simple()?;
+                return Ok(self.node("list", line, vec![arg]));
+            }
             _ => return self.error("function arguments expected"),
         };
         self.check_match(Tok::RParen, Tok::LParen, line)?;
@@ -177,7 +188,7 @@ impl Parser<'_> {
     }
 
     /// `{ items and fields }`: positional items and keyed fields go to separate lists.
-    fn table(&mut self) -> R<Tree> {
+    fn table(&mut self) -> R<B::T> {
         let line = self.line();
         self.next()?;
         let (base, fields_base) = (self.stack.len(), self.fields.len());
@@ -192,15 +203,12 @@ impl Parser<'_> {
         }
         self.check_match(Tok::RBrace, Tok::LBrace, line)?;
         let (items, fields) = (self.list_from(base), self.fields.split_off(fields_base));
-        Ok(node(
-            "table",
-            line,
-            vec![node("list", line, items), node("list", line, fields)],
-        ))
+        let (items, fields) = (self.node("list", line, items), self.node("list", line, fields));
+        Ok(self.node("table", line, vec![items, fields]))
     }
 
     /// One constructor entry: `Ok` a keyed field, `Err` a positional item.
-    fn field(&mut self) -> R<Result<Tree, Tree>> {
+    fn field(&mut self) -> R<Result<B::T, B::T>> {
         let line = self.line();
         let key = match self.tok() {
             Tok::Name if self.peek_is(Tok::Assign)? => self.name_str()?,
@@ -213,15 +221,17 @@ impl Parser<'_> {
             _ => return Ok(Err(self.expr()?)),
         };
         self.expect(Tok::Assign)?;
-        Ok(Ok(node("field", line, vec![key, self.expr()?])))
+        let value = self.expr()?;
+        Ok(Ok(self.node("field", line, vec![key, value])))
     }
 
     /// `(params) block end` after `function`; a method takes `self` first.
-    pub fn body(&mut self, method: bool, line: u32, name: Vec<u8>) -> R<Tree> {
+    pub fn body(&mut self, method: bool, line: u32, name: Vec<u8>) -> R<B::T> {
         self.expect(Tok::LParen)?;
         let base = self.stack.len();
         if method {
-            self.stack.push(Tree::Str(b"self".to_vec()));
+            let this = self.b.str(SELF);
+            self.stack.push(this);
         }
         let vararg = self.tok() != Tok::RParen && self.params()?;
         let params = self.list_from(base);
@@ -230,16 +240,8 @@ impl Parser<'_> {
         let block = self.block()?;
         self.vararg = outer;
         self.check_match(Tok::End, Tok::Function, line)?;
-        Ok(node(
-            "func",
-            line,
-            vec![
-                node("names", line, params),
-                Tree::Bool(vararg),
-                block,
-                Tree::Str(name),
-            ],
-        ))
+        let (params, vararg, name) = (self.node("names", line, params), self.b.bool(vararg), self.b.str(&name));
+        Ok(self.node("func", line, vec![params, vararg, block, name]))
     }
 
     /// A non-empty parameter list onto `stack`; whether it ends with `...`.
@@ -251,8 +253,8 @@ impl Parser<'_> {
             if self.tok() != Tok::Name {
                 return self.error("<name> or '...' expected");
             }
-            let name = self.name()?;
-            self.stack.push(Tree::Str(name));
+            let name = self.name_leaf()?;
+            self.stack.push(name);
             if !self.test(Tok::Comma)? {
                 return Ok(false);
             }

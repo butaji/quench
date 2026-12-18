@@ -1,66 +1,69 @@
-//! The heap: non-moving objects, each kind in its own list, collected by mark and sweep
-//! (`gc`). Values refer to objects by address (`value.rs`).
+//! The heap: non-moving objects carved from one arena (`arena`), each kind in its own list,
+//! collected by mark and sweep (`gc`). Values refer to objects by address (`value.rs`).
 
+pub mod arena;
 pub mod func;
 pub mod gc;
 pub mod hash;
+pub mod list;
 pub mod shape;
 pub mod str;
 pub mod table;
 
 use std::collections::HashMap;
 
+use arena::Arena;
 use func::{BigInt, Func, UpVal};
+use list::ObjList;
 use shape::Shapes;
 use str::{Interner, Str};
 use table::Table;
 
 use crate::value::{TAG_BIGINT, TAG_FUNC, TAG_STR, TAG_TABLE, Value};
+use crate::vm::NativeFn;
+use crate::vm::fun::Fun;
 
 pub struct Heap {
+    /// Every object's memory; its byte count is the heap's size.
+    pub arena: Arena,
     pub strs: Interner,
     pub shapes: Shapes,
-    pub tables: Vec<*mut Table>,
-    /// Dead tables kept for reuse, recycled by the sweep (no more than were live before it).
-    pub spare_tables: Vec<*mut Table>,
-    pub funcs: Vec<*mut Func>,
-    pub upvals: Vec<*mut UpVal>,
+    pub tables: ObjList<Table>,
+    pub funcs: ObjList<Func>,
+    pub upvals: ObjList<UpVal>,
     pub bigints: HashMap<i64, *mut BigInt>,
-    /// Bytes allocated (an estimate kept by the allocators and recounted by each sweep).
-    pub bytes: usize,
-    /// A collection is due when `bytes` passes this.
+    /// A collection is due when the arena's bytes pass this.
     pub threshold: usize,
 }
 
 /// The heap size below which no collection runs.
-pub const GC_MIN: usize = 1 << 20;
+pub const GC_MIN: usize = 1 << 19;
 /// After a collection the next is due when the heap has grown by this factor of the live bytes.
 pub const GC_GROWTH: usize = 2;
 
 impl Heap {
     pub fn new() -> Heap {
         Heap {
+            arena: Arena::new(),
             strs: Interner::new(),
             shapes: Shapes::new(),
-            tables: Vec::new(),
-            spare_tables: Vec::new(),
-            funcs: Vec::new(),
-            upvals: Vec::new(),
+            tables: ObjList::new(),
+            funcs: ObjList::new(),
+            upvals: ObjList::new(),
             bigints: HashMap::new(),
-            bytes: 0,
             threshold: GC_MIN,
         }
     }
+    /// Makes a collection due at the next safe point (a phase's working data just died).
+    pub fn collect_soon(&mut self) {
+        self.threshold = 0;
+    }
     #[inline]
     pub fn gc_due(&self) -> bool {
-        self.bytes > self.threshold
+        self.arena.bytes > self.threshold
     }
     pub fn str(&mut self, b: &[u8]) -> *mut Str {
-        let (s, new) = self.strs.intern(b);
-        if new {
-            self.bytes += Str::size(b.len());
-        }
-        s
+        self.strs.intern(&mut self.arena, b).0
     }
     pub fn str_value(&mut self, b: &[u8]) -> Value {
         Value::ptr(TAG_STR, self.str(b))
@@ -73,34 +76,30 @@ impl Heap {
         s
     }
     pub fn table(&mut self, narr: usize, nrec: usize) -> *mut Table {
-        let t = match self.spare_tables.pop() {
-            Some(t) => {
-                // SAFETY: a recycled table is owned by the spare list alone.
-                unsafe {
-                    (*t).slots.reserve(nrec);
-                    (*t).arr.reserve(narr);
-                }
-                t
-            }
-            None => Box::into_raw(Box::new(Table::new(&self.shapes, narr, nrec))),
-        };
-        // SAFETY: just made.
-        self.bytes += unsafe { (*t).bytes() };
+        let t = Table::make(self, narr, nrec);
         self.tables.push(t);
         t
     }
     pub fn table_value(&mut self, narr: usize, nrec: usize) -> Value {
         Value::ptr(TAG_TABLE, self.table(narr, nrec))
     }
-    pub fn func(&mut self, f: Func) -> Value {
-        self.bytes += f.bytes();
-        let p = Box::into_raw(Box::new(f));
+    /// A function with room for `nup` upvalues, all null until the caller places them (before
+    /// anything can collect).
+    pub fn func(&mut self, fun: *const Fun, native: Option<NativeFn>, nup: usize) -> *mut Func {
+        let p = self.arena.alloc(Func::size(nup)).cast::<Func>();
+        // SAFETY: a fresh block sized for the header and `nup` upvalues.
+        unsafe {
+            p.write(Func::header(fun, native, nup));
+            (*p).upvals_mut().fill(std::ptr::null_mut());
+        }
         self.funcs.push(p);
-        Value::ptr(TAG_FUNC, p)
+        p
+    }
+    pub fn func_value(&mut self, fun: *const Fun, native: Option<NativeFn>, nup: usize) -> Value {
+        Value::ptr(TAG_FUNC, self.func(fun, native, nup))
     }
     pub fn upval(&mut self, slot: *mut Value) -> *mut UpVal {
-        let p = Box::into_raw(Box::new(UpVal { marked: false, v: slot, closed: Value::NIL }));
-        self.bytes += size_of::<UpVal>();
+        let p = self.arena.boxed(UpVal { marked: false, v: slot, closed: Value::NIL });
         self.upvals.push(p);
         p
     }
@@ -111,23 +110,22 @@ impl Heap {
     }
     #[cold]
     pub fn bigint(&mut self, i: i64) -> Value {
-        let bytes = &mut self.bytes;
-        let p = *self.bigints.entry(i).or_insert_with(|| {
-            *bytes += size_of::<BigInt>();
-            Box::into_raw(Box::new(BigInt { marked: false, v: i }))
-        });
+        let arena = &mut self.arena;
+        let p = *self.bigints.entry(i).or_insert_with(|| arena.boxed(BigInt { marked: false, v: i }));
         Value::ptr(TAG_BIGINT, p)
     }
 }
 
 impl Drop for Heap {
     fn drop(&mut self) {
-        // SAFETY: each object was made by `Box::into_raw` and is freed once, here.
+        let a = &mut self.arena;
+        // SAFETY: each object is freed once, here.
         unsafe {
-            self.tables.iter().chain(&self.spare_tables).for_each(|&p| drop(Box::from_raw(p)));
-            self.funcs.iter().for_each(|&p| drop(Box::from_raw(p)));
-            self.upvals.iter().for_each(|&p| drop(Box::from_raw(p)));
-            self.bigints.values().for_each(|&p| drop(Box::from_raw(p)));
+            self.tables.iter().for_each(|p| Table::free(p, a));
+            self.funcs.iter().for_each(|p| a.free(p.cast(), Func::size((*p).nup())));
+            self.upvals.iter().for_each(|p| a.unbox(p));
+            self.bigints.values().for_each(|&p| a.unbox(p));
         }
+        self.strs.free_all(a);
     }
 }
