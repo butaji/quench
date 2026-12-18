@@ -17,6 +17,8 @@ pub enum Mode {
     Time,
     /// The phases from reading the file to the run, and the costliest marks of the biggest one.
     Startup,
+    /// Resident memory at the peak and at exit, split into the image and the owners' counts.
+    Rss,
 }
 
 impl Mode {
@@ -26,6 +28,7 @@ impl Mode {
         match name {
             "time" => Some(Self::Time),
             "startup" => Some(Self::Startup),
+            "rss" => Some(Self::Rss),
             _ => None,
         }
     }
@@ -35,6 +38,7 @@ impl Mode {
         match self {
             Self::Time => &["why", "counters"],
             Self::Startup => &[],
+            Self::Rss => &["rss"],
         }
     }
 }
@@ -51,8 +55,30 @@ pub fn parse(args: &[String]) -> Result<(Mode, &[String]), String> {
 /// Prints the report of `mode` after the run. `startup` prints from the phase clock; `time` prints
 /// during the run, from quench-core's `why` report.
 pub fn report(mode: Mode, clock: &Phases) {
-    if mode == Mode::Startup {
-        startup(clock);
+    match mode {
+        Mode::Time => {}
+        Mode::Startup => startup(clock),
+        Mode::Rss => rss(),
+    }
+}
+
+/// `--why rss`: the owner snapshots taken after each phase (`rss` trace), the peak and the exit.
+/// The process cannot split its anonymous memory by byte, so the owners are shown as counts; the
+/// image is the file-backed part of the resident set.
+fn rss() {
+    let rows = quench_core::pipeline::owner_rows();
+    let [peak, exit, anon, image] = ["VmHWM:", "VmRSS:", "RssAnon:", "RssFile:"].map(quench_core::trace::proc_kb);
+    eprintln!("why rss: peak {peak} KB (VmHWM), exit {exit} KB = anon {anon} + image {image} KB (RssFile)");
+    eprintln!("{:<8} {:>9} {:>10} {:>10} {:>9}  at", "phase", "rss_kb", "terms", "heap_obj", "residual");
+    let peak_row = rows.iter().enumerate().max_by_key(|(_, r)| r.rss_kb).map(|(i, _)| i);
+    for (i, row) in rows.iter().enumerate() {
+        let at = match (Some(i) == peak_row, i + 1 == rows.len()) {
+            (true, true) => "peak, exit",
+            (true, false) => "peak",
+            (false, true) => "exit",
+            (false, false) => "",
+        };
+        eprintln!("{:<8} {:>9} {:>10} {:>10} {:>9}  {at}", row.phase, row.rss_kb, row.terms, row.heap_objects, row.residual_fns);
     }
 }
 
@@ -139,6 +165,12 @@ mod tests {
         assert_eq!(phase_of("spec.pe"), Some("PE"));
         assert_eq!(phase_of("read"), Some("load"));
         assert_eq!(phase_of("cost"), None);
+    }
+
+    #[test]
+    fn rss_is_a_mode_that_turns_the_owner_report_on() {
+        assert_eq!(Mode::parse("rss"), Some(Mode::Rss));
+        assert_eq!(Mode::Rss.traces(), &["rss"][..]);
     }
 
     #[test]

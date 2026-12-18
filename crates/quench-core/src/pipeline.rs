@@ -17,6 +17,7 @@ mod direct;
 mod library;
 
 pub use library::boot;
+pub use report::{OwnerRow, owner_rows};
 mod pe_words;
 mod report;
 mod why;

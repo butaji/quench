@@ -42,15 +42,17 @@ pub fn dev(name: &str) -> bool {
     names("QUENCH_DEV", &DEV).iter().any(|n| n == name)
 }
 
+/// The field `key` (e.g. `VmRSS:`) of `/proc/self/status`, in KB (Linux; 0 elsewhere).
+#[must_use]
+pub fn proc_kb(key: &str) -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    status.lines().find_map(|l| l.strip_prefix(key)?.split_whitespace().next()?.parse().ok()).unwrap_or(0)
+}
+
 /// The resident set size of this process in KB (Linux; 0 elsewhere).
 #[must_use]
 pub fn rss_kb() -> u64 {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    status
-        .lines()
-        .find_map(|l| l.strip_prefix("VmRSS:"))
-        .and_then(|v| v.trim().trim_end_matches("kB").trim().parse().ok())
-        .unwrap_or(0)
+    proc_kb("VmRSS:")
 }
 
 /// Phase clock: each mark records the phase's time (always, for `--profile-check`) and, under

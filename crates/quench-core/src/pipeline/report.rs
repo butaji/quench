@@ -1,6 +1,8 @@
 //! The `QUENCH_TRACE` reports on a specialized program: what each residual function
 //! specializes, the loops and what is left generic in them, RSS by owner, and the call profile.
 
+use std::sync::Mutex;
+
 use rustc_hash::FxHashMap;
 
 use crate::heap::Heap;
@@ -104,20 +106,51 @@ fn count_heads(st: &Store, t: T, heads: &mut FxHashMap<Sym, usize>) {
     }
 }
 
-/// `rss` report after a phase: RSS, live terms, word heap objects, residual functions.
+/// What the process holds after one phase, by owner: counts of terms, heap objects and residual
+/// functions, with the RSS at that point.
+#[derive(Clone, Debug)]
+pub struct OwnerRow {
+    pub phase: String,
+    pub rss_kb: u64,
+    pub terms: usize,
+    pub heap_objects: usize,
+    pub residual_fns: usize,
+}
+
+/// The snapshots taken so far (`rss` trace), in phase order.
+static OWNER_ROWS: Mutex<Vec<OwnerRow>> = Mutex::new(Vec::new());
+
+/// The owner snapshots taken so far.
+pub fn owner_rows() -> Vec<OwnerRow> {
+    OWNER_ROWS.lock().map(|rows| rows.clone()).unwrap_or_default()
+}
+
+/// `rss` report after a phase: RSS, live terms, word heap objects, residual functions. Also kept
+/// for the `--why rss` report.
 pub fn owners(m: &Machine, heap: &Heap, program: &Program, phase: &str) {
     if !trace::on("rss") {
         return;
     }
-    let census: Vec<String> = heap.census().iter().map(|(k, n)| format!("{k} {n}")).collect();
+    let census = heap.census();
+    let row = OwnerRow {
+        phase: phase.to_owned(),
+        rss_kb: trace::rss_kb(),
+        terms: m.store.live(),
+        heap_objects: census.iter().map(|(_, n)| n).sum(),
+        residual_fns: program.funcs.len(),
+    };
+    let kinds: Vec<String> = census.iter().map(|(k, n)| format!("{k} {n}")).collect();
     eprintln!(
         "rss after {phase}: {} KB  terms live {} (slots {})  heap: {}  residual fns {}",
-        trace::rss_kb(),
-        m.store.live(),
+        row.rss_kb,
+        row.terms,
         m.store.len(),
-        census.join(", "),
-        program.funcs.len()
+        kinds.join(", "),
+        row.residual_fns
     );
+    if let Ok(mut rows) = OWNER_ROWS.lock() {
+        rows.push(row);
+    }
 }
 
 /// `profile` report: the most called residual functions with what they specialize.
