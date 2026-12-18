@@ -143,3 +143,9 @@
 (check 'fn-arity-dyn-folds (pe-mentions? (pe-program (list 'let (list (list 'c pe-in)) '(let ((w (fn args (load c 0)))) (list (fn-arity w) (load c 0))))) 'fn-arity) false)
 (pe-law 'fn-arity-dyn-law (list 'let (list (list 'c pe-in)) '(let ((w (fn args (load c 0)))) (list (fn-arity w) (load c 0)))))
 (pe-law 'fn-arity-escape-law (list 'let (list (list 'c pe-in)) '(let ((cell (alloc 1)) (w (fn (a b) (load c 0)))) (do (store! cell 0 w) (fn-arity (load cell 0))))))
+
+; A closure that captured a parameter, held by a global, is applied the same way on every path:
+; its environment is a frame, and the partial evaluator reads it as the frame it is.
+(pe-law 'captured-global '(do (define g ((fn (k) (fn (x) (+ x k))) 1)) (g 5)))
+(check 'captured-global-value (eval (pe-program '(do (define g ((fn (k) (fn (x) (+ x k))) 1)) (g 5)))) 6)
+(check 'closure-list-value (eval '(do (define a (map (fn (k) (fn (x) (+ x k))) '(1 2 3))) (map (fn (f) (f 1)) a))) '(2 3 4))

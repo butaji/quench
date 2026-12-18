@@ -212,8 +212,15 @@
 ; A kernel closure that escapes into residual code is lifted like any closure.
 (define pe-lift-static (fn (v blk st) (pe-lift (list 'c (item v 1) (item v 2) (pe-env-of (item v 3))) blk st)))
 ; The residual expression of pv and the state: (expr state).
+; A static value holding a closure term is residualized item by item: quoted, a closure would be
+; data at run time, not a function.
+(define pe-has-closure? (fn (v)
+  (if (pe-closure-term? v) true
+  (if (list? v) (any? pe-has-closure? v) false))))
 (define pe-residual (fn (pv blk st)
-  (if (pe-static? pv) (if (pe-closure-term? (pe-value pv)) (pe-lift-static (pe-value pv) blk st) (list (pe-quote (pe-value pv)) st))
+  (if (pe-static? pv) (if (pe-closure-term? (pe-value pv)) (pe-lift-static (pe-value pv) blk st)
+    (if (pe-has-closure? (pe-value pv)) (pe-residual-list (map pe-s (pe-value pv)) blk st)
+    (list (pe-quote (pe-value pv)) st)))
   (if (pe-dynamic? pv) (do (pe-escape! blk pv) (list (item pv 1) st))
   (if (pe-plist? pv) (pe-residual-list (pe-items pv) blk st)
   (pe-lift pv blk st))))))
@@ -375,8 +382,15 @@
   (let ((rs (pe-map-st (fn (a s) (pe-residual a blk s)) args st)))
     (list (pe-emit blk (cons fx (item rs 0)) ty) (item rs 1)))))
 
-; A kernel closure's environment holds values: all static.
-(define pe-env-of (fn (env) (map (fn (pair) (list (item pair 0) (pe-s (item pair 1)))) env)))
+; A term closure's environment is a chain of frames, (parent name value name value ...), whose
+; bindings are static values. The partial evaluator's environment is a list of (name pv) pairs,
+; innermost first: each frame's bindings last-first, then the parent's.
+(define pe-env-of (fn (env)
+  (if (nil? env) ()
+    (concat (pe-reverse (pe-frame-pairs (rest env))) (pe-env-of (first env))))))
+(define pe-frame-pairs (fn (binds)
+  (if (nil? binds) ()
+    (cons (list (item binds 0) (pe-s (item binds 1))) (pe-frame-pairs (slice binds 2 (len binds)))))))
 
 ; ---- primitives: pure with static arguments fold; type tests fold on known types --------
 ; fn-arity of a closure made during specialization is known: its parameter count.
