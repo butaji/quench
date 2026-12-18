@@ -3,6 +3,7 @@
 //! printer made for it (`Lifts`), and a call of a value is a `CallValue`; the escapes are in
 //! `escape`, and a `shift` that resumes its continuation makes the whole function refuse.
 mod escape;
+mod fuse;
 mod slots;
 use rustc_hash::FxHashMap;
 
@@ -52,6 +53,8 @@ struct Emitter<'a> {
     rows: Vec<(Sym, WordFn)>,
     /// Variables in scope, innermost last: each one's slot.
     vars: Vec<(Sym, Reg)>,
+    /// Comparisons not stored, by the name of their only use as a test (`fuse`).
+    tests: Vec<(Sym, T)>,
     /// The next free slot, and the frame's size (one more than the highest slot used).
     top: usize,
     slots: usize,
@@ -63,7 +66,7 @@ struct Emitter<'a> {
 pub fn compile(heap: &mut Heap, constants: &mut Vec<Boxed>, links: Links, me: Option<(u32, usize)>, bound: &[Sym], body: T) -> Res<Code> {
     let vars: Vec<(Sym, Reg)> = bound.iter().enumerate().map(|(i, &s)| Ok((s, Reg::try_from(i).map_err(|_| "frame")?))).collect::<Res<_>>()?;
     let Links { store, defs, lifts } = links;
-    let mut e = Emitter { store, heap, constants, defs, lifts, me, ins: Vec::new(), args: Vec::new(), consts: Vec::new(), sources: Vec::new(), rows: Vec::new(), vars, top: bound.len(), slots: bound.len() };
+    let mut e = Emitter { store, heap, constants, defs, lifts, me, ins: Vec::new(), args: Vec::new(), consts: Vec::new(), sources: Vec::new(), rows: Vec::new(), vars, tests: Vec::new(), top: bound.len(), slots: bound.len() };
     e.expr(body, Sink::Tail)?;
     let konst = Reg::try_from(e.slots).ok().filter(|&k| usize::from(k) + e.consts.len() < usize::from(CONST_BIT)).ok_or("frame")?;
     for ins in &mut e.ins {
@@ -221,16 +224,22 @@ impl Emitter<'_> {
         // `(let (... (v e)) v)` returns e, as the closure printer does.
         let last = pairs.last().and_then(|&p| store.items(p)).and_then(|p| p.first().copied());
         let returned = if last == Some(body) { pairs.pop().and_then(|p| store.items(p)?.get(1).copied()) } else { None };
-        let (mark, vmark) = (self.top, self.vars.len());
-        for pair in pairs {
+        let (mark, vmark, tmark) = (self.top, self.vars.len(), self.tests.len());
+        let rest = returned.unwrap_or(body);
+        for (i, &pair) in pairs.iter().enumerate() {
             let &[name, init] = store.items(pair).ok_or("let binding")? else { return Err("let binding".into()) };
+            let s = store.as_sym(name).ok_or("let name")?;
+            if self.binary_app(init)?.is_some() && fuse::tested_once(store, &pairs, i, s, rest) {
+                self.tests.push((s, init));
+                continue;
+            }
             let r = self.alloc()?;
             self.expr(init, Sink::Dst(r))?;
-            let s = store.as_sym(name).ok_or("let name")?;
             self.vars.push((s, r));
         }
-        self.expr(returned.unwrap_or(body), sink)?;
+        self.expr(rest, sink)?;
         self.vars.truncate(vmark);
+        self.tests.truncate(tmark);
         self.top = mark;
         Ok(())
     }
@@ -262,7 +271,8 @@ impl Emitter<'_> {
     /// test is fused into the jump.
     fn branch_unless(&mut self, c: T) -> Res<usize> {
         let mark = self.top;
-        let at = match self.binary_app(c)? {
+        let fused = self.store.as_sym(c).and_then(|s| self.tests.iter().rev().find(|t| t.0 == s)).map(|t| t.1);
+        let at = match self.binary_app(fused.unwrap_or(c))? {
             Some((op, row, a, b)) => {
                 let (a, b) = (self.operand(a)?, self.operand(b)?);
                 self.push(Ins::CmpBranch { op, row, a, b, to: 0 })

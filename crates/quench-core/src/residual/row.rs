@@ -104,24 +104,11 @@ pub fn binary_inline(op: Binary, x: Boxed, y: Boxed) -> Option<Boxed> {
     on_f64(op, a, b)
 }
 
-/// The truth of a comparison fused into a branch, on two integers or two doubles. `None` is any
-/// other pair or operation, and an unordered double comparison, which the general path decides.
+/// The truth of a comparison fused into a branch: the inline path of the operation
+/// (`binary_inline`), read as a test. `None` is what the general path decides.
 #[inline(always)]
 pub fn test_inline(op: Binary, x: Boxed, y: Boxed) -> Option<bool> {
-    if let Some((a, b)) = Boxed::int_pair(x, y) {
-        return match op {
-            Binary::Lt => Some(a < b),
-            Binary::Le => Some(a <= b),
-            Binary::Eq => Some(a == b),
-            _ => None,
-        };
-    }
-    let (Some(a), Some(b)) = (x.double_value(), y.double_value()) else { return None };
-    match op {
-        Binary::Lt => a.partial_cmp(&b).map(|o| o.is_lt()),
-        Binary::Le => a.partial_cmp(&b).map(|o| o.is_le()),
-        _ => None,
-    }
+    binary_inline(op, x, y).map(|v| v == truth(true))
 }
 
 fn binary_node(op: Binary, word: WordFn, a: Operand, b: Operand) -> Node {
