@@ -21,6 +21,7 @@
 (defprim truthy val Value::truthy 3)
 (defprim not val prim::not 8)
 (defprim arith opt prim::arith 13)
+(defprim arith-float opt prim::arith_float 8)
 (defprim eq opt prim::eq 12)
 (defprim raw-eq val raw_eq 12)
 (defprim same? test prim::same 1)

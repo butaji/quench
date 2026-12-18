@@ -79,6 +79,19 @@ pub(crate) fn arith(op: Arith, x: Value, y: Value) -> Option<Value> {
     None
 }
 
+/// `x op k` for a float constant `k` and a number `x` (an unboxed integer converts exactly).
+#[inline(always)]
+pub(crate) fn arith_float(op: Arith, x: Value, k: Value) -> Option<Value> {
+    let a = if x.is_float() {
+        x.as_float()
+    } else if x.is_int() {
+        x.as_int() as f64
+    } else {
+        return None;
+    };
+    Some(Value::float(float_arith(op, a, k.as_float())))
+}
+
 /// Equality decided without metamethods or number conversion, when it can be.
 #[inline(always)]
 pub(crate) fn eq(x: Value, y: Value) -> Option<bool> {
