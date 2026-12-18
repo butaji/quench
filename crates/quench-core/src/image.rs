@@ -186,6 +186,7 @@ pub fn load(path: &Path, digest: u64) -> Option<Machine> {
         pe_form: image.pe,
         teardown: crate::pipeline::Teardown::default(),
         slots: Vec::new(),
+        heads: None,
     })
 }
 

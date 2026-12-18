@@ -19,9 +19,9 @@ use std::rc::Rc;
 
 use smallvec::SmallVec;
 
-use crate::kernel::{self, Callee, Fault, Form, Machine, SymSlot};
+use crate::kernel::{self, Callee, Fault, Form, Heads, Machine, SymSlot};
 use crate::term::{Sym, T};
-use env::{bind, bind_all, local};
+use env::{bind, bind_list, local};
 use frame_terms::{frame_term, term_frame};
 
 enum Control {
@@ -49,6 +49,8 @@ const INLINE_VALUES: usize = 4;
 
 /// Evaluates `expr` in the global environment.
 pub fn eval(m: &mut Machine, expr: T) -> Result<T, Fault> {
+    let store = &mut m.store;
+    m.heads.get_or_insert_with(|| Heads::intern(store));
     let mut stack = Vec::new();
     let mut control = Control::Eval(expr, m.store.nil);
     loop {
@@ -169,7 +171,7 @@ fn special(m: &mut Machine, stack: &mut Vec<Frame>, form: Form, exprs: &Rc<[T]>,
         }
         (Form::Fn, &[_, params, ref forms @ ..]) => {
             let body = body(m, forms);
-            Ok(Control::Return(m.store.app("closure", &[params, body, env])))
+            Ok(Control::Return(m.store.app_sym(heads(m).closure, &[params, body, env])))
         }
         (Form::Do, _) => Ok(seq_from(m, stack, exprs, 1, env)),
         (Form::Let, &[_, bindings, ref forms @ ..]) => let_form(m, stack, bindings, forms, env),
@@ -193,7 +195,12 @@ fn branch(stack: &mut Vec<Frame>, c: T, then: T, els: T, env: T) -> Control {
 
 /// A body of several forms is one `do`.
 fn body(m: &mut Machine, forms: &[T]) -> T {
-    if let [one] = forms { *one } else { m.store.app("do", forms) }
+    if let [one] = forms { *one } else { m.store.app_sym(heads(m).do_form, forms) }
+}
+
+/// The head symbols of the terms built here; `eval` interns them at its first entry.
+fn heads(m: &Machine) -> Heads {
+    m.heads.unwrap_or_default()
 }
 
 /// Evaluates `forms[at..]` in order; the value of the last one is the value of the sequence.
@@ -218,7 +225,7 @@ fn let_form(m: &mut Machine, stack: &mut Vec<Frame>, bindings: T, forms: &[T], e
     let rest = rest.to_vec();
     let Some(&[name, init]) = m.store.items(first) else { return Err(syntax) };
     let rest = m.store.list(&rest);
-    let inner = m.store.app("let", &[rest, body]);
+    let inner = m.store.app_sym(heads(m).let_form, &[rest, body]);
     stack.push(Frame::Let { name, inner, env });
     Ok(Control::Eval(init, env))
 }
@@ -227,8 +234,9 @@ fn let_form(m: &mut Machine, stack: &mut Vec<Frame>, bindings: T, forms: &[T], e
 fn shift(m: &mut Machine, stack: &mut Vec<Frame>, k: T, forms: &[T], env: T) -> Step {
     let reset = stack.iter().rposition(|f| matches!(f, Frame::Reset));
     let reset = reset.ok_or(Fault::NoReset)?;
-    let mut captured = vec![m.store.atom("cont")];
-    captured.extend(stack.drain(reset + 1..).map(|f| frame_term(&mut m.store, f)));
+    let heads = heads(m);
+    let mut captured = vec![m.store.sym_term(heads.cont)];
+    captured.extend(stack.drain(reset + 1..).map(|f| frame_term(&mut m.store, heads, f)));
     let cont = m.store.list(&captured);
     let env = bind(m, env, k, cont);
     let body = body(m, forms);
@@ -236,14 +244,20 @@ fn shift(m: &mut Machine, stack: &mut Vec<Frame>, k: T, forms: &[T], env: T) -> 
 }
 
 /// What symbol `s` resolves to when read as a name, decided once per symbol.
+#[inline]
 fn slot(m: &mut Machine, s: Sym) -> SymSlot {
+    match m.slots.get(s.0 as usize) {
+        Some(&known) if !matches!(known, SymSlot::Unknown) => known,
+        _ => resolve_slot(m, s),
+    }
+}
+
+fn resolve_slot(m: &mut Machine, s: Sym) -> SymSlot {
     let i = s.0 as usize;
     if i >= m.slots.len() {
         m.slots.resize(m.store.names().len().max(i + 1), SymSlot::Unknown);
     }
-    if matches!(m.slots[i], SymSlot::Unknown) {
-        m.slots[i] = resolve(m, s);
-    }
+    m.slots[i] = resolve(m, s);
     m.slots[i]
 }
 
@@ -259,18 +273,27 @@ fn resolve(m: &mut Machine, s: Sym) -> SymSlot {
         return SymSlot::Callee(callee);
     }
     if name == "eval" {
-        return SymSlot::Eval(prim_term(m, s));
+        return SymSlot::Eval(None);
     }
     match kernel::lookup(&m.store, s) {
-        Some(row) => SymSlot::Prim { row, term: prim_term(m, s) },
+        Some(row) => SymSlot::Prim { row, term: None },
         None => SymSlot::Unbound,
     }
 }
 
-/// The term `(prim name)` for symbol `s`.
-fn prim_term(m: &mut Machine, s: Sym) -> T {
+/// The term `(prim name)` for symbol `s`, built at its first read.
+fn prim_value(m: &mut Machine, s: Sym) -> T {
+    let i = s.0 as usize;
+    if let SymSlot::Eval(Some(term)) | SymSlot::Prim { term: Some(term), .. } = m.slots[i] {
+        return term;
+    }
     let name = m.store.sym_term(s);
-    m.store.app("prim", &[name])
+    let term = m.store.app_sym(heads(m).prim, &[name]);
+    m.slots[i] = match m.slots[i] {
+        SymSlot::Prim { row, .. } => SymSlot::Prim { row, term: Some(term) },
+        _ => SymSlot::Eval(Some(term)),
+    };
+    term
 }
 
 fn lookup(m: &mut Machine, name: T, env: T) -> Result<T, Fault> {
@@ -283,7 +306,7 @@ fn lookup(m: &mut Machine, name: T, env: T) -> Result<T, Fault> {
     }
     match slot(m, s) {
         SymSlot::Literal => Ok(name),
-        SymSlot::Eval(term) | SymSlot::Prim { term, .. } => Ok(term),
+        SymSlot::Eval(_) | SymSlot::Prim { .. } => Ok(prim_value(m, s)),
         SymSlot::Unknown | SymSlot::Unbound | SymSlot::Form(_) | SymSlot::Callee(_) => Err(Fault::Unbound(name)),
     }
 }
@@ -321,8 +344,9 @@ fn resume(m: &mut Machine, stack: &mut Vec<Frame>, frame: Frame, v: T) -> Step {
 }
 
 fn apply(m: &mut Machine, stack: &mut Vec<Frame>, f: T, args: &[T]) -> Step {
-    let parts = m.store.items_rc(f).ok_or(Fault::NotCallable(f))?;
-    match (callee(m, f), &parts[..]) {
+    let callee = callee(m, f);
+    let parts = m.store.items(f).ok_or(Fault::NotCallable(f))?;
+    match (callee, parts) {
         (Some(Callee::Prim), &[_, name]) => call_prim(m, f, name, args),
         (Some(Callee::Closure), &[_, params, body, env]) => {
             // A variadic `(fn args body)` binds its one symbol to the list of all the arguments.
@@ -331,15 +355,15 @@ fn apply(m: &mut Machine, stack: &mut Vec<Frame>, f: T, args: &[T]) -> Step {
                 let env = bind(m, env, params, all);
                 return Ok(Control::Eval(body, env));
             }
-            let names = m.store.items_rc(params).ok_or(Fault::NotCallable(f))?;
-            if names.len() != args.len() {
+            let arity = m.store.items(params).ok_or(Fault::NotCallable(f))?.len();
+            if arity != args.len() {
                 return Err(Fault::Arity("closure"));
             }
-            let env = bind_all(m, env, &names, args);
+            let env = bind_list(&mut m.store, env, params, args);
             Ok(Control::Eval(body, env))
         }
         (Some(Callee::Cont), &[_, ref frames @ ..]) => {
-            let frames = frames.iter().map(|&t| term_frame(m, t)).collect::<Result<Vec<_>, _>>()?;
+            let frames = frames.to_vec().into_iter().map(|t| term_frame(m, t)).collect::<Result<Vec<_>, _>>()?;
             stack.push(Frame::Reset);
             stack.extend(frames);
             Ok(Control::Return(args.first().copied().unwrap_or(m.store.nil)))
