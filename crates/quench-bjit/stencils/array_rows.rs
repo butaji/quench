@@ -123,6 +123,7 @@ impl<V: View> Places<V> {
         let length = elements::array_length(stage, base, ())?;
         self.array_store_gate(stage, base, value, ())?;
         let chain = self.index_free_chain(stage)?;
-        elements::store_added(stage, chain, (base, length, value), ())
+        let clear_shape = self.lookup_clear_shape(stage);
+        elements::store_added(stage, (chain, clear_shape), (base, length, value), ())
     }
 }

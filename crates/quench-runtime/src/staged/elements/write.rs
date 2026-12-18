@@ -115,22 +115,42 @@ pub(crate) fn append_at_end<S: Stage>(
     Some(stage.add_imm(length, 1u32))
 }
 
-/// The backing `store_added` writes into: wide or double, the array's own, extensible and plain
-/// (`writable_backing`), with no possible inherited index or metadata hook. Returns the backing with its count, the double flag and the origin (`wide_or_double`).
+/// The backing `store_added` writes into: wide or double, owned by its record alone, extensible
+/// and plain, with no possible inherited index or hook (`clear_lookup`): a direct array's
+/// (`writable_backing`) or a direct object's (`object_fillable_header`), one path for both
+/// families, as `writable_indexed_header` is for replacement. Returns the backing with its double
+/// flag, its origin and its flagged length word (`wide_or_double`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn fillable_backing<S: super::super::NumericStage + super::super::ArenaStage>(
     stage: &mut S,
-    chain: S::Word,
+    (chain, clear_shape): (S::Word, Option<S::Word>),
     base: S::Word,
     miss: S::Miss,
 ) -> Option<(Backing<S::Word, Resizable>, [S::Word; 3])> {
-    // A wide or a double backing (`new Array(n)`'s holes start double); a narrow one leaves.
-    let flagged = flagged_backing(stage, base, miss)?;
-    let (length, double, origin) = wide_or_double(stage, flagged.length, miss)?;
-    let mut backing = resizable_backing(stage, flagged, miss)?;
-    backing.length = length;
-    clear_lookup(stage, backing.record, |_| Some(chain), miss)?;
-    Some((backing, [double, origin, flagged.length]))
+    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
+    let is_array = super::super::value::is_kind(stage, base, super::super::value::Kind::DirectArray);
+    let header = stage.choose_leaving(
+        is_array,
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
+        |stage| {
+            // A wide or a double backing (`new Array(n)`'s holes start double); a narrow one leaves.
+            let flagged = flagged_backing(stage, base, miss)?;
+            let backing = resizable_backing(stage, flagged, miss)?;
+            let object = stage.add_imm(backing.record, ARRAY.object_offset as u64);
+            clear_lookup(stage, object, (|_| Some(chain), clear_shape), miss)?;
+            Some(backing.header)
+        },
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
+        |stage| {
+            let (_, record) = super::super::object::direct_object_record(stage, base, miss)?;
+            let header = super::backing::object_fillable_header(stage, record, miss)?;
+            clear_lookup(stage, record, (|_| Some(chain), clear_shape), miss)?;
+            Some(header)
+        },
+    )?;
+    let (values, flagged) = super::backing::header_backing(stage, header);
+    let (length, double, origin) = wide_or_double(stage, flagged, miss)?;
+    Some((Backing::fillable(header, values, length), [double, origin, flagged]))
 }
 
 /// The writable span already proves a unique, wide backing. A hole still
@@ -146,33 +166,44 @@ pub(crate) fn admit_span_hole<S: super::super::NumericStage + super::super::Aren
     let record = backing::guarded_array_record(stage, base, miss)?;
     backing::plain_run(stage, record, miss)?;
     backing::unbarred_record(stage, record, crate::heap::NATIVE_ARRAY_LAYOUT.integrity_mask, miss)?;
-    clear_lookup(stage, record, chain, miss)
+    let object = stage.add_imm(record, crate::heap::NATIVE_ARRAY_LAYOUT.object_offset as u64);
+    clear_lookup(stage, object, (chain, None), miss)
 }
 
+/// Whether no hook and no inherited index can claim an element added to the object at `object`
+/// (its object part): its exact shape keeps no metatable, and its prototype link is null or the one
+/// the held index-free chain proof covers (`chain`, zero while none is held). The shape keeps no
+/// metatable where it is empty, or where it is the shape the store's site proved hook-free
+/// (`clear_shape`, `Vm::lookup_clear_shape`): a shape gains no metatable in place. The chain proof
+/// speaks of inherited keys only, so it never stands for the shape: a Lua table's null link is
+/// index-free while its metatable's `__newindex` still claims the store.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 fn clear_lookup<S: super::super::NumericStage + super::super::ArenaStage>(
     stage: &mut S,
-    record: S::Word,
-    chain: impl FnOnce(&mut S) -> Option<S::Word>,
+    object: S::Word,
+    (chain, clear_shape): (impl FnOnce(&mut S) -> Option<S::Word>, Option<S::Word>),
     miss: S::Miss,
 ) -> Option<()> {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    let object = stage.add_imm(record, ARRAY.object_offset as u64);
-    let link = super::super::object::proto_link(stage, object);
-    // A null prototype ends lookup immediately. The empty shape rules out a
-    // metatable, and writable_backing already excluded extras (including sparse keys).
-    let null = stage.eq_imm(link, u64::from(crate::heap::NATIVE_OBJECT_LAYOUT.proto_mask));
     let shape = super::super::object::exact_shape(stage, object);
     let unnamed = stage.eq_imm(shape, 0u32);
-    let own_only = stage.both(null, unnamed);
-    if stage.known(own_only) == Some(true) {
+    let unhooked = match clear_shape {
+        Some(clear) => {
+            let proved = stage.eq(shape, clear);
+            stage.either(unnamed, proved)
+        }
+        None => unnamed,
+    };
+    stage.guard(unhooked, miss)?;
+    let link = super::super::object::proto_link(stage, object);
+    let null = stage.eq_imm(link, u64::from(crate::heap::NATIVE_OBJECT_LAYOUT.proto_mask));
+    if stage.known(null) == Some(true) {
         return Some(());
     }
     let chain = chain(stage)?;
     let held = stage.ne_imm(chain, 0u32);
     let linked = stage.eq(link, chain);
     let inherited_clear = stage.both(held, linked);
-    let clear = stage.either(inherited_clear, own_only);
+    let clear = stage.either(inherited_clear, null);
     stage.guard(clear, miss)
 }
 
@@ -188,12 +219,12 @@ fn clear_lookup<S: super::super::NumericStage + super::super::ArenaStage>(
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn store_added<S: super::super::NumericStage + super::super::ArenaStage>(
     stage: &mut S,
-    chain: S::Word,
+    lookup: (S::Word, Option<S::Word>),
     (base, key, value): (S::Word, S::Word, S::Word),
     miss: S::Miss,
 ) -> Option<()> {
     let index = int32_index(stage, key, miss)?;
-    let (backing, [double, origin, flagged]) = fillable_backing(stage, chain, base, miss)?;
+    let (backing, [double, origin, flagged]) = fillable_backing(stage, lookup, base, miss)?;
     let zero_origin = stage.eq_imm(origin, 0u32);
     let defined = stage.ne_imm(value, crate::Value::UNDEFINED.to_bits());
     let present = stage.either(zero_origin, defined);

@@ -111,7 +111,8 @@ fn store_added<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     frame.addition_records(stage)?;
     stage.heap_read();
     let chain = frame.index_free_chain(stage)?;
-    super::super::elements::store_added(stage, chain, (object, key, word), miss)
+    let clear_shape = frame.lookup_clear_shape(stage);
+    super::super::elements::store_added(stage, (chain, clear_shape), (object, key, word), miss)
 }
 
 /// The store the frame's plan writes whole, growing the array where the plan grows it (`ElementFrame::growth_within`):
