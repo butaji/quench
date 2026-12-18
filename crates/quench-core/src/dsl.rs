@@ -8,6 +8,7 @@ use crate::dsl_manifest;
 pub use crate::dsl_manifest::Kind;
 use crate::eval::run;
 use crate::kernel::{Fault, Machine};
+use crate::term::T;
 
 include!(concat!(env!("OUT_DIR"), "/dsl_built_in.rs"));
 
@@ -121,15 +122,61 @@ fn run_test(test: &Module, support: &[Module]) -> Result<Duration, String> {
     for module in support {
         run(&mut m, &module.text).map_err(|f| format!("support {}: {f:?}", module.name))?;
     }
-    if let Err(f) = run(&mut m, &test.text) {
+    let mut forms = Vec::new();
+    let outcome = if crate::trace::on("checks") {
+        run_timed(&mut m, &test.text, &mut forms).map(drop)
+    } else {
+        run(&mut m, &test.text).map(drop)
+    };
+    if let Err(f) = outcome {
         let shown = match f {
             Fault::User(t) => crate::read::print(&m.store, t),
             other => format!("{other:?}"),
         };
         return Err(format!("dsl test {}: {shown}", test.name));
     }
+    report_slowest(&test.name, &mut forms);
     Ok(started.elapsed())
 }
+
+/// `run`, timing each top-level form: `times` gets its printed head (cut to a line) and its time.
+pub fn run_timed(m: &mut Machine, src: &str, times: &mut Vec<(String, std::time::Duration)>) -> Result<T, Fault> {
+    let forms = crate::read::read_all(&mut m.store, src).map_err(|_| Fault::Syntax(m.store.nil))?;
+    let pins = m.pinned.len();
+    m.pinned.extend_from_slice(&forms);
+    let mut last = m.store.nil;
+    for form in forms {
+        let label: String = crate::read::print(&m.store, form).chars().take(LABEL_CHARS).collect();
+        let started = std::time::Instant::now();
+        let mut budget = crate::eval::EXPAND_BUDGET;
+        let form = crate::rule::rewrite(m, form, &mut budget);
+        last = match crate::eval::eval(m, form) {
+            Ok(v) => v,
+            Err(f) => {
+                m.pinned.truncate(pins);
+                return Err(f);
+            }
+        };
+        times.push((label, started.elapsed()));
+        m.pinned.push(last);
+    }
+    m.pinned.truncate(pins);
+    Ok(last)
+}
+
+/// How much of a top-level form's printed text names it in timing reports.
+const LABEL_CHARS: usize = 100;
+
+/// The five slowest top-level forms of module `name`, on stderr (`QUENCH_TRACE=checks`).
+fn report_slowest(name: &str, forms: &mut [(String, Duration)]) {
+    forms.sort_by(|a, b| b.1.cmp(&a.1));
+    for (label, time) in forms.iter().take(TOP_FORMS) {
+        eprintln!("check {name} {:>8} ms  {label}", time.as_millis());
+    }
+}
+
+/// How many forms `QUENCH_TRACE=checks` reports per module.
+const TOP_FORMS: usize = 5;
 
 fn selected(name: &str, only: &[&str]) -> bool {
     only.is_empty() || only.iter().any(|&wanted| name == wanted || name.strip_prefix("tests/") == Some(wanted))
