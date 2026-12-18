@@ -80,10 +80,12 @@ fn exec_paths() -> Result<(std::path::PathBuf, std::path::PathBuf), RootedError>
         .and_then(|path| std::fs::canonicalize(path).ok())
         .is_some_and(|selected| selected != executable);
     let argv0_is_runtime = !selected_executable_is_distinct
-        && host_argv0
-            .as_deref()
-            .and_then(|argv0| std::fs::canonicalize(argv0).ok())
-            .is_some_and(|argv0| argv0 == executable);
+        && host_argv0.as_deref().is_some_and(|argv0| {
+            argv0 == executable
+                || std::fs::canonicalize(argv0)
+                    .ok()
+                    .is_some_and(|resolved| resolved == executable)
+        });
     // A copied or renamed quench binary launched by child_process.fork
     // is the actual Node executable for that child. The test-harness override
     // remains useful when Quench is embedded in run-parallel, where argv0 is

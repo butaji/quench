@@ -37,11 +37,16 @@ class BenchmarkImage:
         requested = quench_path(path)
         self.path = quench_path(os.path.realpath(requested))
         with open(self.path, "rb") as binary:
-            self.identity = self._identity(os.fstat(binary.fileno()))
+            fd = binary.fileno()
+            self.identity = self._identity(os.fstat(fd))
+            if hasattr(os, "posix_fadvise"):
+                os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_RANDOM)
             digest = hashlib.sha256()
             for chunk in iter(lambda: binary.read(1024 * 1024), b""):
                 digest.update(chunk)
             self.sha256 = digest.hexdigest()
+            if hasattr(os, "posix_fadvise"):
+                os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
         self.check()
 
     def require_combined_cli(self, no_jit=False):

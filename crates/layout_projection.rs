@@ -7,149 +7,93 @@
 mod layout_elf;
 #[path = "layout_early.rs"]
 mod early;
+#[path = "layout_publish.rs"]
+mod publish;
 #[path = "layout_rank.rs"]
 mod rank;
+#[path = "layout_selector.rs"]
+mod selector;
 #[path = "quench-symbols/src/hex.rs"]
 mod hex;
 
+use early::EarlySelectors;
 use hex::hex;
 use layout_elf::Elf;
+#[cfg(test)]
+pub use publish::publish_image;
 use rank::{code_ranks, constant_ranks, hot_ranks, references, Rank};
+#[cfg(test)]
+use selector::MERGED_CONSTANTS;
+use selector::{push_region, ClauseKey, Region, SectionOwner};
 use std::{
     collections::{HashMap, HashSet},
     env,
     fmt::Write as FmtWrite,
-    fs::{self, OpenOptions},
-    io::{self, Read, Write as IoWrite},
-    path::{Path, PathBuf},
+    fs,
+    io::{self, Read},
 };
 
 /// The build script is already an executable for the host running the linker.
 pub fn project_if_requested() {
     let mut args = env::args_os().skip(1);
     match args.next().as_deref() {
-        Some(mode) if mode == "--publish-image" => {
-            let source = args.next().map(PathBuf::from).expect("publish-image source");
-            let destination = args.next().map(PathBuf::from).expect("publish-image destination");
-            let staging = args.next().map(PathBuf::from).expect("publish-image staging path");
-            if args.next().is_some() {
-                eprintln!("publish-image: unexpected extra argument");
-                std::process::exit(2);
-            }
-            match publish_image(&source, &destination, &staging) {
-                Ok(()) => std::process::exit(0),
-                Err(error) => {
-                    eprintln!("publish-image: {error}");
-                    std::process::exit(1);
-                }
-            }
-        }
-        Some(mode) if mode == "--project-data" => {}
+        Some(mode) if mode == "--publish-image" => publish::run_publish_cli(&mut args),
+        Some(mode) if mode == "--project-data" => project_from_cli(&mut args),
         _ => return,
     }
+}
+
+fn project_from_cli(args: &mut impl Iterator<Item = std::ffi::OsString>) -> ! {
     let order = fs::read_to_string(args.next().expect("hot function order")).expect("read order");
     let elf = fs::read(args.next().expect("pre-linked executable")).expect("read executable");
+    let discard_unwind =
+        env::var_os("QUENCH_DISCARD_UNWIND").as_deref() == Some(std::ffi::OsStr::new("1"));
     let mut map = String::new();
     io::stdin().read_to_string(&mut map).expect("read LLD map");
-    print!("{}", project(&map, &order, &elf).expect("project constant layout"));
+    print!(
+        "{}",
+        project_with_discard(&map, &order, &elf, discard_unwind).expect("project constant layout")
+    );
     std::process::exit(0);
 }
 
-/// Publishes one linked executable with bounded writes, preserving its exact bytes and mode.
-/// Large sequential writes can create large page-cache folios and raise startup RSS on this host.
-/// `staging` must be unique and share a directory with `destination`, so rename is atomic.
-pub fn publish_image(source: &Path, destination: &Path, staging: &Path) -> io::Result<()> {
-    if source == destination || source == staging || destination == staging
-        || destination.parent() != staging.parent()
-    {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid publication paths"));
-    }
-    let mut input = fs::File::open(source)?;
-    let metadata = input.metadata()?;
-    if !metadata.is_file() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "source is not a regular file"));
-    }
-    let permissions = metadata.permissions();
-    let mut output = OpenOptions::new().write(true).create_new(true).open(staging)?;
-    let mut buffer = [0u8; FAULT_AROUND_BYTES as usize];
-    let mut copied = 0u64;
-    loop {
-        let count = input.read(&mut buffer)?;
-        if count == 0 {
-            break;
-        }
-        output.write_all(&buffer[..count])?;
-        copied += count as u64;
-    }
-    if copied != metadata.len() {
-        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "source changed during publication"));
-    }
-    output.flush()?;
-    output.set_permissions(permissions)?;
-    drop(output);
-    fs::rename(staging, destination)
-}
-
-/// An input section of the output: its address range and its exact name.
+/// An input section of the output: its address range, name, and parsed map owner.
 #[derive(Debug, PartialEq, Eq)]
 struct Input<'a> {
     start: u64,
     size: u64,
     name: &'a str,
-    early_owner: Option<LibcMember<'a>>,
+    owner: Option<SectionOwner<'a>>,
 }
 
-/// A validated literal member of libc.a for an early read-only selector.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-struct LibcMember<'a>(&'a str);
-
-impl<'a> LibcMember<'a> {
-    fn from_columns(columns: &'a str) -> Option<Self> {
-        let owner = columns.split_ascii_whitespace().last()?;
-        let (archive, member) = owner.split_once('(')?;
-        let member = member.strip_suffix(')')?;
-        (archive.rsplit('/').next() == Some("libc.a") && literal_member(member))
-            .then_some(Self(member))
-    }
-
-    fn selector(self) -> String {
-        format!("*libc.a:{}(.rodata .rodata.*)", self.0)
-    }
-}
-
-fn literal_bytes(name: &str, allow_hyphen: bool) -> bool {
-    !name.is_empty()
-        && name.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric()
-                || matches!(byte, b'.' | b'_' | b'$')
-                || (allow_hyphen && byte == b'-')
-        })
-}
-
-/// The constant output sections whose input sections the projection orders.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Region {
-    Relocated,
-    Constant,
-}
-
-impl Region {
-    /// Claim RELRO first, as the trained script did.
-    const ALL: [Self; 2] = [Self::Relocated, Self::Constant];
-
-    fn section(self) -> &'static str {
-        match self {
-            Self::Constant => ".rodata",
-            Self::Relocated => ".data.rel.ro",
-        }
-    }
-
-    fn of(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|region| name.starts_with(region.section()))
-    }
-}
-
+#[allow(dead_code)]
 fn project(map: &str, order: &str, elf_bytes: &[u8]) -> Result<String, String> {
+    project_with_discard(map, order, elf_bytes, false)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EarlyAnchor {
+    ExceptTable,
+    RelaDyn,
+    Inline,
+}
+
+fn early_anchor(elf: &Elf, discard_unwind: bool) -> EarlyAnchor {
+    if !discard_unwind && elf.sections.iter().any(|section| section.name == ".gcc_except_table") {
+        EarlyAnchor::ExceptTable
+    } else if elf.sections.iter().any(|section| section.name == ".rela.dyn") {
+        EarlyAnchor::RelaDyn
+    } else {
+        EarlyAnchor::Inline
+    }
+}
+
+fn project_with_discard(
+    map: &str,
+    order: &str,
+    elf_bytes: &[u8],
+    discard_unwind: bool,
+) -> Result<String, String> {
     let mut inputs = map_inputs(map);
     inputs.sort_by_key(|input| input.start);
     let elf = Elf::parse(elf_bytes)?;
@@ -159,18 +103,15 @@ fn project(map: &str, order: &str, elf_bytes: &[u8]) -> Result<String, String> {
     let edges = references(&inputs, &elf.relocations()?, &symbols, &elf.sections);
     let ranks = constant_ranks(&inputs, &code, &edges);
     let bounds = PhaseBounds::from_hot(&hot);
-    let has_early_anchor = elf.sections.iter().any(|section| section.name == ".gcc_except_table");
-    let early = if has_early_anchor {
-        early::early_owners(&inputs, &code, bounds)
-    } else {
-        String::new()
-    };
+    let anchor = early_anchor(&elf, discard_unwind);
+    let early = early::early_owners(&inputs, &code, bounds);
     Ok(script(
         &inputs,
         &ranks,
         &unique_names(&inputs),
         bounds,
         &early,
+        anchor,
     ))
 }
 
@@ -193,7 +134,7 @@ fn map_row(line: &str) -> Option<Input<'_>> {
     let start = hex(fields.next()?)?;
     let _load_address = fields.next()?;
     let size = hex(fields.next()?)?;
-    Some(Input { start, size, name, early_owner: LibcMember::from_columns(columns) })
+    Some(Input { start, size, name, owner: SectionOwner::from_columns(columns) })
 }
 
 /// The input whose range contains `address`, from inputs sorted by start.
@@ -216,19 +157,11 @@ fn unique_names<'a>(inputs: &[Input<'a>]) -> HashSet<&'a str> {
         .collect()
 }
 
-/// A name a script can spell as a literal pattern: no glob or quoting characters.
-fn literal(name: &str) -> bool {
-    literal_bytes(name, false)
-}
-
-fn literal_member(name: &str) -> bool {
-    literal_bytes(name, true)
-}
+const INIT_PREFIX: &str =
+    "SECTIONS { .init : { KEEP(*(.init)) } .fini : { KEEP(*(.fini)) } } INSERT BEFORE .text;\n";
 
 const HEADER: &str = "OVERWRITE_SECTIONS {
 .text : { *(.text .text.*) }
-.init : { *(.init) }
-.fini : { *(.fini) }
 .plt : { *(.plt) }
 ";
 
@@ -238,15 +171,14 @@ const RUN_END: &str = "quench_run_text_end";
 const COMPILE_END: &str = "quench_compile_text_end";
 const BOOT_END: &str = "quench_boot_text_end";
 
-/// One Linux fault-around window (64 KiB): sections at or above this size trail smaller ranked
-/// data so multi-megabyte blobs (such as 7.25 MiB `quench-stencils`) never split small constants.
-const FAULT_AROUND_BYTES: u64 = 64 * 1024;
+/// One OS page (4 KiB): sections larger than this trail smaller ranked data and sit after
+/// `BOOTSTRAP_CONSTANTS_END` so large jump tables and lookup tables never dilute startup constants.
+const PAGE_BYTES: u64 = 4 * 1024;
 /// Distinct rank count below which small sections emit one clause per rank across objects.
 const EXACT_RANK_LIMIT: usize = 24;
-/// Maximum large (`>= FAULT_AROUND_BYTES`) sections emitted in individual trailing clauses.
-const MAX_INDIVIDUAL_LARGE: usize = 8;
-/// Deduplicated float/SIMD constant pools placed between small ranked `.rodata` and large blobs.
-const MERGED_CONSTANTS: &str = "*(.rodata.cst4 .rodata.cst8 .rodata.cst16 .rodata.cst32)";
+/// Early Run bucket caps ahead of `BOOTSTRAP_CONSTANTS_END` and `Compile`/`Boot`/`Realm`.
+const EARLY_RUN_BUCKETS_RODATA: usize = 12;
+const EARLY_RUN_BUCKETS_RELRO: usize = 8;
 /// Front-loaded byte budgets for `Band::Run` clauses (8 KiB -> 16 KiB -> 64 KiB -> 128 KiB).
 const RUN_BUCKET_BUDGETS: [u64; 23] = [
     8 * 1024, 8 * 1024, 8 * 1024, 8 * 1024, 8 * 1024, 8 * 1024, 8 * 1024, 8 * 1024,
@@ -293,68 +225,129 @@ impl PhaseBounds {
 }
 
 /// The script: each constant region lists separate `*( ... )` clauses per rank/phase bucket (so
-/// LLD respects rank order across object files), placing large blobs after small data and merged
-/// `.rodata.cst*` pools, then the catch-all.
+/// LLD respects rank order across object files), placing large blobs after small data.
+fn ranked_indices<'a>(
+    inputs: &[Input<'a>],
+    ranks: &[Option<Rank>],
+    unique: &HashSet<&str>,
+) -> Vec<(usize, ClauseKey<'a>)> {
+    let mut ranked: Vec<(usize, ClauseKey<'a>)> = (0..inputs.len())
+        .filter_map(|i| {
+            let key = ClauseKey::for_section(inputs[i].name, inputs[i].owner, unique)?;
+            ranks[i].map(|_| (i, key))
+        })
+        .collect();
+    ranked.sort_by_key(|&(i, _)| (ranks[i], inputs[i].start));
+    let mut seen = HashSet::new();
+    ranked.retain(|&(_, key)| seen.insert(key));
+    ranked
+}
+
+fn clause_bytes<'a>(inputs: &[Input<'a>], unique: &HashSet<&str>) -> HashMap<ClauseKey<'a>, u64> {
+    let mut totals = HashMap::new();
+    for input in inputs {
+        if let Some(key) = ClauseKey::for_section(input.name, input.owner, unique) {
+            *totals.entry(key).or_default() += input.size;
+        }
+    }
+    totals
+}
+
+fn early_inline<'a>(region: Region, early: &'a EarlySelectors, anchor: EarlyAnchor) -> &'a str {
+    match region {
+        Region::Relocated => &early.relro,
+        Region::Constant if anchor == EarlyAnchor::Inline => &early.rodata,
+        Region::Constant => "",
+    }
+}
+
+fn init_script(early_rodata: &str, anchor: EarlyAnchor) -> (bool, String, String) {
+    if early_rodata.is_empty() || anchor == EarlyAnchor::Inline {
+        return (false, String::new(), String::from(HEADER));
+    }
+    let mut out = String::new();
+    match anchor {
+        EarlyAnchor::ExceptTable => {
+            writeln!(out, "SECTIONS {{ .quench.early : {{ {early_rodata} }} }} INSERT BEFORE .gcc_except_table;").unwrap();
+            out.push_str("SECTIONS {\n");
+        }
+        EarlyAnchor::RelaDyn => {
+            writeln!(out, "SECTIONS {{\n.quench.early : {{ {early_rodata} }}").unwrap();
+        }
+        EarlyAnchor::Inline => {}
+    }
+    (true, out, String::from(HEADER))
+}
+
+fn finish_script(anchor: EarlyAnchor, separate: bool, out: String, overwrite: String) -> String {
+    if !separate {
+        return format!("{INIT_PREFIX}{overwrite}}}\n");
+    }
+    let after = match anchor {
+        EarlyAnchor::ExceptTable => "} INSERT AFTER .eh_frame;\n",
+        EarlyAnchor::RelaDyn => "} INSERT AFTER .rela.dyn;\n",
+        EarlyAnchor::Inline => "",
+    };
+    format!("{INIT_PREFIX}{out}{after}{overwrite}}}\n")
+}
+
 fn script(
     inputs: &[Input],
     ranks: &[Option<Rank>],
     unique: &HashSet<&str>,
     bounds: PhaseBounds,
-    early: &str,
+    early: &EarlySelectors,
+    anchor: EarlyAnchor,
 ) -> String {
-    let mut ranked: Vec<usize> = (0..inputs.len())
-        .filter(|&index| {
-            let name = inputs[index].name;
-            ranks[index].is_some()
-                && Region::of(name).is_some()
-                && unique.contains(name)
-                && literal(name)
-        })
-        .collect();
-    ranked.sort_by_key(|&index| (ranks[index], inputs[index].start));
-    let mut out = String::new();
-    let mut overwrite = String::from(HEADER);
-    if !early.is_empty() {
-        writeln!(out, "SECTIONS {{ .quench.early : {{ {early} }} }} INSERT BEFORE .gcc_except_table;").expect("write to string");
-        out.push_str("SECTIONS {\n");
-    }
+    let (ranked, totals) = (ranked_indices(inputs, ranks, unique), clause_bytes(inputs, unique));
+    let (separate, mut out, mut overwrite) = init_script(&early.rodata, anchor);
     for region in Region::ALL {
-        let (small, large) = partition_region(inputs, &ranked, region);
-        let small_buckets = bucket_small(inputs, ranks, &small, bounds);
-        let large_buckets = bucket_large(inputs, &large);
-        let target = if !early.is_empty() && region == Region::Constant {
-            &mut out
-        } else {
-            &mut overwrite
-        };
-        push_region(target, region, &small_buckets, &large_buckets);
+        let (small, large) = partition_region(inputs, &ranked, &totals, region);
+        let (small_prefix, small_tail) = bucket_small_split(inputs, ranks, &small, bounds, region);
+        let (mut large_buckets, large_tail) =
+            bucket_small_split(inputs, ranks, &large, bounds, region);
+        large_buckets.extend(large_tail);
+        let dst = if separate && region == Region::Constant { &mut out } else { &mut overwrite };
+        push_region(
+            dst,
+            region,
+            early_inline(region, early, anchor),
+            &small_prefix,
+            &small_tail,
+            &large_buckets,
+        );
     }
-    if early.is_empty() {
-        overwrite.push_str("}\n");
-        overwrite
-    } else {
-        out.push_str("} INSERT AFTER .eh_frame;\n");
-        out.push_str(&overwrite);
-        out.push_str("}\n");
-        out
-    }
+    finish_script(anchor, separate, out, overwrite)
 }
 
-fn partition_region(inputs: &[Input], ranked: &[usize], region: Region) -> (Vec<usize>, Vec<usize>) {
+fn partition_region<'a>(
+    inputs: &[Input<'a>],
+    ranked: &[(usize, ClauseKey<'a>)],
+    totals: &HashMap<ClauseKey<'a>, u64>,
+    region: Region,
+) -> (Vec<(usize, ClauseKey<'a>)>, Vec<(usize, ClauseKey<'a>)>) {
     let (mut small, mut large) = (Vec::new(), Vec::new());
-    for &index in ranked {
-        if Region::of(inputs[index].name) == Some(region) {
-            if inputs[index].size < FAULT_AROUND_BYTES { small.push(index); }
-            else { large.push(index); }
+    for &(index, key) in ranked {
+        if Region::of(inputs[index].name) != Some(region) {
+            continue;
+        }
+        if key.owner.is_some() {
+            if totals.get(&key).copied().unwrap_or(inputs[index].size) <= PAGE_BYTES {
+                small.push((index, key));
+            }
+        } else if inputs[index].size <= PAGE_BYTES {
+            small.push((index, key));
+        } else {
+            large.push((index, key));
         }
     }
     (small, large)
 }
 
-fn distinct_ranks(ranks: &[Option<Rank>], indices: &[usize]) -> usize {
+fn distinct_ranks(ranks: &[Option<Rank>], indices: &[(usize, ClauseKey<'_>)]) -> usize {
     let mut distinct = 0usize;
     let mut previous = None;
-    for &index in indices {
+    for &(index, _) in indices {
         if previous != ranks[index] {
             distinct += 1;
             previous = ranks[index];
@@ -363,33 +356,33 @@ fn distinct_ranks(ranks: &[Option<Rank>], indices: &[usize]) -> usize {
     distinct
 }
 
-fn bucket_small<'a>(
+fn bucket_small_split<'a>(
     inputs: &[Input<'a>],
     ranks: &[Option<Rank>],
-    indices: &[usize],
+    indices: &[(usize, ClauseKey<'a>)],
     bounds: PhaseBounds,
-) -> Vec<Vec<&'a str>> {
+    region: Region,
+) -> (Vec<Vec<ClauseKey<'a>>>, Vec<Vec<ClauseKey<'a>>>) {
     if distinct_ranks(ranks, indices) <= EXACT_RANK_LIMIT {
-        bucket_by_rank(inputs, ranks, indices)
+        (bucket_by_rank(ranks, indices), Vec::new())
     } else {
-        bucket_by_phase(inputs, ranks, indices, bounds)
+        bucket_by_phase_split(inputs, ranks, indices, bounds, region)
     }
 }
 
 fn bucket_by_rank<'a>(
-    inputs: &[Input<'a>],
     ranks: &[Option<Rank>],
-    indices: &[usize],
-) -> Vec<Vec<&'a str>> {
+    indices: &[(usize, ClauseKey<'a>)],
+) -> Vec<Vec<ClauseKey<'a>>> {
     let mut buckets = Vec::new();
     let mut current = Vec::new();
     let mut previous = None;
-    for &index in indices {
+    for &(index, key) in indices {
         if previous.is_some() && previous != ranks[index] {
             buckets.push(std::mem::take(&mut current));
         }
         previous = ranks[index];
-        current.push(inputs[index].name);
+        current.push(key);
     }
     if !current.is_empty() {
         buckets.push(current);
@@ -397,35 +390,19 @@ fn bucket_by_rank<'a>(
     buckets
 }
 
-fn should_split_phase(prev: Option<Band>, band: Band, run_budget: usize, bytes: u64) -> (bool, bool) {
-    let Some(prev_band) = prev else {
-        return (false, false);
-    };
-    if prev_band != band {
-        return (true, false);
-    }
-    let advance = band == Band::Run && RUN_BUCKET_BUDGETS.get(run_budget).is_some_and(|&cap| bytes >= cap);
-    (advance, advance)
-}
-
-fn bucket_by_phase<'a>(
+fn run_budget_buckets<'a>(
     inputs: &[Input<'a>],
-    ranks: &[Option<Rank>],
-    indices: &[usize],
-    bounds: PhaseBounds,
-) -> Vec<Vec<&'a str>> {
+    run_items: &[(usize, ClauseKey<'a>)],
+) -> Vec<Vec<ClauseKey<'a>>> {
     let (mut buckets, mut current) = (Vec::new(), Vec::new());
-    let (mut previous, mut run_budget, mut bytes) = (None, 0usize, 0u64);
-    for &index in indices {
-        let band = bounds.band(ranks[index].expect("ranked section").hot);
-        let (split, advance) = should_split_phase(previous, band, run_budget, bytes);
-        if split {
+    let (mut run_budget, mut bytes) = (0usize, 0u64);
+    for &(index, key) in run_items {
+        if RUN_BUCKET_BUDGETS.get(run_budget).is_some_and(|&cap| bytes >= cap) {
             buckets.push(std::mem::take(&mut current));
             bytes = 0;
-            run_budget += usize::from(advance);
+            run_budget += 1;
         }
-        previous = Some(band);
-        current.push(inputs[index].name);
+        current.push(key);
         bytes += inputs[index].size;
     }
     if !current.is_empty() {
@@ -434,47 +411,56 @@ fn bucket_by_phase<'a>(
     buckets
 }
 
-fn bucket_large<'a>(inputs: &[Input<'a>], indices: &[usize]) -> Vec<Vec<&'a str>> {
-    if indices.is_empty() {
-        return Vec::new();
-    }
-    if indices.len() <= MAX_INDIVIDUAL_LARGE {
-        indices.iter().map(|&index| vec![inputs[index].name]).collect()
-    } else {
-        vec![indices.iter().map(|&index| inputs[index].name).collect()]
-    }
+fn band_keys<'a>(
+    ranks: &[Option<Rank>],
+    indices: &[(usize, ClauseKey<'a>)],
+    bounds: PhaseBounds,
+    target: Band,
+) -> Vec<ClauseKey<'a>> {
+    indices
+        .iter()
+        .filter(|&&(index, _)| bounds.band(ranks[index].expect("ranked section").hot) == target)
+        .map(|&(_, key)| key)
+        .collect()
 }
 
-fn push_clauses(out: &mut String, buckets: &[Vec<&str>]) {
-    for names in buckets {
-        if names.is_empty() {
-            continue;
-        }
-        out.push_str("*(\n");
-        for name in names {
-            writeln!(out, "{name}").expect("write to string");
-        }
-        out.push_str(") ");
-    }
-}
-
-fn push_region(
-    out: &mut String,
+fn bucket_by_phase_split<'a>(
+    inputs: &[Input<'a>],
+    ranks: &[Option<Rank>],
+    indices: &[(usize, ClauseKey<'a>)],
+    bounds: PhaseBounds,
     region: Region,
-    small_buckets: &[Vec<&str>],
-    large_buckets: &[Vec<&str>],
-) {
-    let section = region.section();
-    write!(out, "{section} : {{ ").expect("write to string");
-    push_clauses(out, small_buckets);
-    if region == Region::Constant && !large_buckets.is_empty() {
-        write!(out, "{MERGED_CONSTANTS} ").expect("write to string");
+) -> (Vec<Vec<ClauseKey<'a>>>, Vec<Vec<ClauseKey<'a>>>) {
+    let run_items: Vec<_> = indices
+        .iter()
+        .copied()
+        .filter(|&(index, _)| bounds.band(ranks[index].expect("ranked section").hot) == Band::Run)
+        .collect();
+    let mut run_buckets = run_budget_buckets(inputs, &run_items);
+    let early_limit = match region {
+        Region::Constant => EARLY_RUN_BUCKETS_RODATA,
+        Region::Relocated => EARLY_RUN_BUCKETS_RELRO,
+    };
+    let late_run = if run_buckets.len() > early_limit {
+        run_buckets.split_off(early_limit)
+    } else {
+        Vec::new()
+    };
+    let mut prefix = Vec::new();
+    let start = band_keys(ranks, indices, bounds, Band::Start);
+    if !start.is_empty() {
+        prefix.push(start);
     }
-    if region == Region::Constant {
-        out.push_str("*(.quench.bootstrap_constants_end) ");
+    prefix.extend(run_buckets);
+    let mut tail = Vec::new();
+    for band in [Band::Compile, Band::Boot, Band::Realm] {
+        let items = band_keys(ranks, indices, bounds, band);
+        if !items.is_empty() {
+            tail.push(items);
+        }
     }
-    push_clauses(out, large_buckets);
-    writeln!(out, "*({section} {section}.*) }}").expect("write to string");
+    tail.extend(late_run);
+    (prefix, tail)
 }
 
 #[cfg(test)]

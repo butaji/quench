@@ -105,15 +105,18 @@ const PHASE_MARKERS: [&str; 8] = [
     PROGRAM_PREPARED,
 ];
 
-/// Process entry/exit CRT hooks and Rust startup wrappers collapsed under `(below main)` by callgrind.
-const PROCESS_ENTRY_SYMBOLS: [&str; 7] = [
+/// Process entry/exit CRT hooks and `.init_array` startup initializers collapsed under `(below main)`.
+const PROCESS_ENTRY_SYMBOLS: [&str; 10] = [
     "_start",
     "deregister_tm_clones",
     "register_tm_clones",
     "__do_global_dtors_aux",
     "frame_dummy",
+    "__cpu_indicator_init",
     "_RNvNtCs_3std2rt19lang_start_internal",
     "_RNvNtNtNtNtNtCs_3std3sys3pal4unix14stack_overflow11thread_info16set_current_info",
+    "_RNvNvNtNtNtNtCs_3std3sys4args4unix3imp15ARGV_INIT_ARRAY12init_wrapper",
+    "_RNvNtNtCs_14quench_runtime4heap7layouts15map_fixed_table",
 ];
 
 const CRATE_HASH_PREFIX: &str = "Cs";
@@ -221,6 +224,25 @@ fn program_runs(
     Ok((latest, runs))
 }
 
+fn assign_part_ranks(
+    map: &mut HashMap<String, Placement>,
+    programs: &[(usize, Vec<Vec<String>>)],
+    rank_offset: u32,
+) -> u32 {
+    let mut rank = rank_offset;
+    for run in programs.iter().flat_map(|(_, runs)| runs) {
+        for name in run {
+            if let Some(p) = map.get_mut(name)
+                && p.parts.last() != Some(&rank)
+            {
+                p.parts.push(rank);
+            }
+        }
+        rank += 1;
+    }
+    rank
+}
+
 fn collect_group(
     bases: &[String],
     rank_offset: u32,
@@ -234,23 +256,13 @@ fn collect_group(
             *entry = entry.merge(phase);
         }
     }
-    // Preparation is an earlier observed lifetime than Realm, but there is no separate region
-    // in the final layout. Fold preparation-only symbols into the existing Compile release
-    // interval after each program's maximum last use and the cross-program minimum are known.
+    // Fold prepare-only symbols into Compile after cross-program lifetimes finish merging.
     programs.sort_by_key(|(size, _)| *size);
     let mut map: HashMap<String, Placement> = lifetimes
         .into_iter()
         .map(|(n, lt)| (n.clone(), Placement { lifetime: lt.for_layout(), starts: starts.contains(&n), parts: Vec::new() }))
         .collect();
-    let mut rank = rank_offset;
-    for run in programs.iter().flat_map(|(_, runs)| runs) {
-        for name in run {
-            if let Some(p) = map.get_mut(name) && p.parts.last() != Some(&rank) {
-                p.parts.push(rank);
-            }
-        }
-        rank += 1;
-    }
+    let rank = assign_part_ranks(&mut map, &programs, rank_offset);
     Ok((map, rank))
 }
 
@@ -359,18 +371,15 @@ fn partition<'a>(order: &[&'a str], placements: &'a HashMap<String, Placement>) 
             .filter(|name| !PHASE_MARKERS.contains(name) && is_start(name, placements)),
     );
     out.extend(unlisted_starts(order, placements));
+    out.extend([PROGRAM_PREPARED, REALM_BUILT, BOOT_DONE, ENTRY_COMPILED]);
     out.push(PAGES_REGISTERED);
-    for (phase, boundary, trigger) in [
-        (Phase::Run, RUN_TEXT_END, ENTRY_COMPILED),
-        (Phase::Compile, COMPILE_TEXT_END, BOOT_DONE),
-        (Phase::Boot, BOOT_TEXT_END, REALM_BUILT),
+    for (phase, boundary) in [
+        (Phase::Run, RUN_TEXT_END),
+        (Phase::Compile, COMPILE_TEXT_END),
+        (Phase::Boot, BOOT_TEXT_END),
     ] {
         out.extend(region_bucket(order, placements, &prior, phase));
         out.push(boundary);
-        out.push(trigger);
-        if phase == Phase::Run {
-            out.push(PROGRAM_PREPARED);
-        }
     }
     out.extend(region_bucket(order, placements, &prior, Phase::Realm));
     out

@@ -72,7 +72,9 @@ fn link_linux_binaries(static_runtime: bool) {
         // basic blocks: the qualification build's block layout (`bolt-profile`).
         println!("cargo:rustc-link-arg-bins=-Wl,--emit-relocs");
     }
-    if env::var("CARGO_CFG_PANIC").as_deref() == Ok("abort") {
+    println!("cargo::rerun-if-changed=../discard_unwind.rs");
+    println!("cargo::rerun-if-env-changed=CARGO_ENCODED_RUSTFLAGS");
+    if discard_unwind::profile_aborts() {
         discard_unwind_tables();
     }
 }

@@ -168,6 +168,24 @@ opt-level = "z"
 [profile.release.package.quench-aot]
 opt-level = "z"
 
+[profile.release.package.quench-node]
+opt-level = "z"
+
+[profile.release.package.quench]
+opt-level = "z"
+
+[profile.release.package.quench-runtime-intl]
+opt-level = "z"
+
+[profile.release.package.quench-intl]
+opt-level = "z"
+
+[profile.release.package.quench-temporal]
+opt-level = "z"
+
+[profile.release.package.quench-layers]
+opt-level = "z"
+
 # Fast optimized execution for iterative conformance work, without whole-
 # program LTO invalidating the incremental build graph after each runtime edit.
 # The release profile remains the performance authority. This is the edit/measure
@@ -239,6 +257,24 @@ opt-level = "z"
 opt-level = "z"
 
 [profile.experiment.package.quench-aot]
+opt-level = "z"
+
+[profile.experiment.package.quench-node]
+opt-level = "z"
+
+[profile.experiment.package.quench]
+opt-level = "z"
+
+[profile.experiment.package.quench-runtime-intl]
+opt-level = "z"
+
+[profile.experiment.package.quench-intl]
+opt-level = "z"
+
+[profile.experiment.package.quench-temporal]
+opt-level = "z"
+
+[profile.experiment.package.quench-layers]
 opt-level = "z"
 
 # The one measurement profile: every official number (board, Ir A/B, Jones count) is built here, with stencils,

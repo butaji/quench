@@ -60,6 +60,8 @@ pub fn link<const EXAMPLES: bool>(binary: &str, mut inputs: BinaryInputs) -> Lin
         inputs.track(driver);
         inputs.track("../../tools/lib/layout-symbols.sh");
         inputs.track("../layout_projection.rs");
+        inputs.track("../layout_publish.rs");
+        inputs.track("../layout_selector.rs");
         inputs.track("../layout_early.rs");
         inputs.track("../layout_rank.rs");
         inputs.track("../layout_elf.rs");

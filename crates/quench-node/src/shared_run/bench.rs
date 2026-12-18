@@ -32,6 +32,15 @@ const BENCH_CONFLICTS: [(&str, &str); 9] = [
 /// resolution. This keeps invalid options from being reported as missing
 /// benchmark files, while leaving benchmark execution to its own coordinator.
 pub(super) fn validate_bench_cli_args(args: &[String]) -> Option<ExitCode> {
+    if !args.iter().any(|arg| arg.starts_with("--bench") || arg == "--experimental-bench") {
+        return None;
+    }
+    validate_bench_cli_args_slow(args)
+}
+
+#[cold]
+#[inline(never)]
+fn validate_bench_cli_args_slow(args: &[String]) -> Option<ExitCode> {
     let has_bench = args.iter().any(|arg| arg == "--bench");
     let has_bench_option = args.iter().any(|arg| {
         BENCH_VALUE_OPTIONS

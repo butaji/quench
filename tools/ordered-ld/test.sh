@@ -150,4 +150,22 @@ printf 'startup_fn\nquench_pages_registered\nquench_run_text_end\ncold_fn\n' >ea
         $NF == "cold_constant" && $(NF-2) == ".rodata" { cold = 1 }
         END { exit !(startup && cold) }
     '
+
+    # Discarding unwind sections must work alongside --quench-data-order (no LLD SIGSEGV).
+    printf 'OVERWRITE_SECTIONS { /DISCARD/ : { *(.eh_frame) *(.eh_frame.*) *(.gcc_except_table) *(.gcc_except_table.*) } }\n' > discard-unwind.ld
+    QUENCH_LAYOUT_PROJECTOR="$work/projector" "$driver" "${flags[@]}" main.o libc.a \
+        -Wl,--no-eh-frame-hdr -Wl,-T,discard-unwind.ld \
+        -Wl,--symbol-ordering-file=order -Wl,--quench-data-order -Wl,-Map=nounwind.map
+    ./app
+    if readelf -SW app | grep -Eq 'eh_frame|gcc_except_table'; then
+        echo "unwind sections remained after discard-unwind.ld" >&2
+        exit 1
+    fi
+    objdump -h app | awk '
+        $2 == ".init" { init = strtonum("0x" $4) }
+        $2 == ".fini" { fini = strtonum("0x" $4) }
+        $2 == ".text" { text = strtonum("0x" $4) }
+        END { exit !(!init || !fini || !text || (init < text && fini < text)) }
+    '
 )
+
