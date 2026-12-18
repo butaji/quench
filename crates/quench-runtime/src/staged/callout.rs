@@ -3,12 +3,14 @@
 //! `field_load`, `HostStepFrame::protocol`, ...): the interpreter's frame by the VM's method, the lane's by its
 //! fast arms, and a frame with no host declines.
 
-use super::{Frame, GatheredCall, GlobalName, LocalStep, NumericStage, Operation, Register, Step};
+use super::{Frame, NumericStage, Register, Step};
 
+#[cfg(not(stencil_build))]
 #[path = "callout/lowering.rs"]
 mod lowering;
 #[path = "callout/vocabulary.rs"]
 mod vocabulary;
+#[cfg(not(stencil_build))]
 pub use lowering::HostStep;
 pub use vocabulary::{GeneralBinary, KeyedStore, NamedStore, NumericUpdate};
 
