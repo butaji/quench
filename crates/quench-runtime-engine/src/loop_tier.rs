@@ -31,9 +31,12 @@ pub(crate) use quench_runtime::vm::engine_types::LoopTier;
 impl LoopTier {
     /// Weighs a run that took `backedges` backward edges: its iterations join the loop's measured trips, which
     /// the entry economics weigh (`LoopSite::settle`).
-    pub(crate) fn weigh_run(&mut self, backedges: u64) {
+    pub(crate) fn weigh_run(&mut self, backedges: u64, early: bool) {
         self.runs = self.runs.saturating_add(1);
         self.iterations = self.iterations.saturating_add(backedges);
+        if early {
+            self.early_exits = self.early_exits.saturating_add(1);
+        }
     }
 
     /// A failed binding widens the next projection to live reads. The

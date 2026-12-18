@@ -141,6 +141,7 @@ impl Vm {
     /// while the rest register holds `undefined` (`held`), the values its activation kept
     /// (`kept_rest_values`) answer the length and an index they hold; any other key makes the
     /// rest array, stored into the rest register, which then answers as any array does.
+    #[inline(never)]
     pub(super) fn rest_view_step(
         &mut self,
         p: &ResidualProgram,

@@ -98,6 +98,65 @@ unsafe fn owner_step_in(cx: *mut LaneContext, call_pc: u64, record: WideInstruct
     }
 }
 
+/// Makes a no-environment closure for a plain lane activation without materializing frames (`closure_step_in`).
+///
+/// # Safety
+/// `cx` is the running lane's context with at least one lane activation on `lane_stack`.
+unsafe fn plain_closure_value(cx: *mut LaneContext, function: u32) -> Option<Value> {
+    let vm = unsafe { vm(cx) };
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let owner = vm.lane_stack.top_frame()?.function();
+    let module = owner == quench_runtime::vm::ROOT_FUNCTION_ID
+        && vm.is_module_function(unsafe { (*cx).program }, function);
+    if module || !code.closure_takes_no_environment(function) {
+        return None;
+    }
+    let value = vm.closure_value(code, function, Value::NULL).ok()?;
+    note_allocation(vm);
+    Some(value)
+}
+
+/// Makes the closure `MakeClosure` names without materializing a frame (`activation_step_in`):
+/// over its window for an environment activation, else with no environment when `closure_takes_no_environment`.
+///
+/// # Safety
+/// As `activation_step_in`.
+unsafe fn closure_step_in(
+    cx: *mut LaneContext,
+    body: &Function,
+    record: WideInstruction,
+) -> Option<u64> {
+    let function =
+        quench_runtime::staged::meaning_facts::made_closure_function(record.without_return())?;
+    if record.result_flags() != 0 || record.returns_from_frame() || body.has_dynamic_scope_access()
+    {
+        return None;
+    }
+    let r = unsafe { (*cx).registers };
+    let value = if r.env().is_deleted() {
+        unsafe { plain_closure_value(cx, function) }?
+    } else {
+        let vm = unsafe { vm(cx) };
+        if !vm
+            .lane_stack
+            .top_frame()
+            .and_then(|activation| activation.script())
+            .is_some_and(|script| script.environment)
+        {
+            return None;
+        }
+        crate::dispatch_fast::operands_and_in_place::window_closure_value_in_lane(
+            cx,
+            r,
+            function,
+            Register::from_raw(body.registers),
+        )?
+    };
+    r.set(record.result_register(), value);
+    Some(crate::compiled::LANE_CALL_COMPLETED)
+}
+
 /// The step of the record at `call_pc` of the innermost lane activation: over its window where it is
 /// a local, capture or name step (`owner_step_in`), over its operand values where it is a value step
 /// (`value_steps`), else in the frames the activations become (`frames_step_in`).
@@ -110,7 +169,8 @@ pub(super) unsafe fn activation_step_in(cx: *mut LaneContext, call_pc: u64) -> u
     if record.without_return().op().steps_on_owner() {
         unsafe { owner_step_in(cx, call_pc, record) }
     } else {
-        unsafe { super::super::value_steps::activation_value_step(cx, call_pc, record) }
+        unsafe { closure_step_in(cx, body, record) }
+            .or_else(|| unsafe { super::super::value_steps::activation_value_step(cx, call_pc, record) })
             .unwrap_or_else(|| unsafe { frames_step_in(cx, call_pc, record) })
     }
 }

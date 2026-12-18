@@ -408,7 +408,6 @@ impl<'a, 'live> Lane<'a, 'live> {
             entries: self.spec.entries,
             environment_window: self.spec.environment_window,
             returns_from_entry: self.spec.returns_from_entry,
-            has_calls: facts.has_calls,
             loops: self.spec.loops,
             vector_regions: self.spec.vector_regions,
         }

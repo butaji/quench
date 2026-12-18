@@ -25,6 +25,7 @@ impl Vm {
     }
 
     /// Routes the codec, `Number` and `Math` natives to their helpers.
+    #[inline(never)]
     pub(super) fn call_codec_or_number_native(
         &mut self,
         p: &ResidualProgram,

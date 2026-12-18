@@ -199,6 +199,7 @@ impl Flow<'_> {
         None
     }
 
+    #[cfg_attr(not(stencil_build), cold, inline(never))]
     fn checked_read(
         &self, prefix: std::ops::Range<usize>, test: usize, field: FieldKey, dst: Register,
         out: &AbstractFrame, edge: &AbstractFrame,

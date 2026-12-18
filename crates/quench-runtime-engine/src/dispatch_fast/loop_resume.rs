@@ -15,7 +15,8 @@ fn resumable_site<'a>(
     let mut innermost: Option<(u32, &'a LoopSite, std::rc::Rc<quench_runtime::vm::engine_types::LoopRegion>)> = None;
     for site in &own.loops {
         let span = site.backedge - site.header;
-        if !(site.header..=site.backedge).contains(&pc)
+        if !site.enters()
+            || !(site.header..=site.backedge).contains(&pc)
             || innermost.as_ref().is_some_and(|(held, ..)| *held <= span)
         {
             continue;
@@ -66,7 +67,7 @@ pub(crate) fn target<'a>(
     let Some((site, region)) = resumable_site(own, &memo.borrow(), pc) else {
         return Target::Unspecialized;
     };
-    if accumulator_at(own, pc as usize).is_some() {
+    if site.skips_entry() || accumulator_at(own, pc as usize).is_some() {
         return Target::Unspecialized;
     }
     let mut entry = crate::compiled::LoopEntry::new();

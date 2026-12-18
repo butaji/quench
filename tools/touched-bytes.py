@@ -33,6 +33,7 @@ import sys
 import tempfile
 
 PAGE = 4096
+EXIT_GROUP = 231  # x86_64 syscall number
 HOME = "/tmp/mh"
 CACHE_DIR = "/tmp/touched-bytes-cache"
 
@@ -56,6 +57,9 @@ if pid == 0 and res["error"] is None:
     res["error"] = "no live process at the stop"
 if pid:
     res["stop"] = gdb.execute("frame", to_string=True).strip().splitlines()[0]
+    # The syscall number at the catchpoint: exit_group is 231 on x86_64. A static binary
+    # exits through _Exit, so the frame's name alone does not say which exit it is.
+    res["syscall"] = int(gdb.parse_and_eval("(long) $orig_rax"))
     maps = []
     cur = None
     for line in open("/proc/%d/smaps" % pid):
@@ -111,8 +115,9 @@ def snapshot(binary, prog_args):
         snap = json.load(f)
     if snap["error"]:
         sys.exit(f"gdb: {snap['error']}; log at {log}")
-    if "exit" not in (snap["stop"] or ""):
-        sys.exit(f"process stopped at '{snap['stop']}', not at exit_group; log at {log}")
+    if snap.get("syscall") != EXIT_GROUP:
+        sys.exit(f"process stopped at '{snap['stop']}' (syscall {snap.get('syscall')}), "
+                 f"not at exit_group; log at {log}")
     shutil.rmtree(work)
     return snap
 

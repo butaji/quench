@@ -1,0 +1,153 @@
+use super::*;
+use crate::test_host::TestHost;
+
+#[test]
+fn high_array_index_stays_out_of_dense_storage() {
+    let mut vm = Vm::new(TestHost::default());
+    let array = vm.heap.alloc_array_of(Value::NULL, &[]);
+    assert!(vm.set_array_element(array, 1_000_000, Value::TRUE));
+    let elements = vm.heap.array_values(array).expect("array cell");
+    assert!(elements.is_empty());
+    assert_eq!(vm.heap.sparse_length(array), Some(1_000_001));
+}
+
+#[test]
+fn bounded_holey_array_length_uses_dense_storage() {
+    let program = crate::Engine::specialize("", "dense-array-holes.js").unwrap();
+    let mut vm = Vm::new(TestHost::default());
+    let array = vm.array_create(&program, 16_900).unwrap();
+
+    let elements = vm.heap.array_values(array).expect("array cell");
+    assert_eq!(elements.len(), 16_900);
+    assert!(elements.iter().all(|value| value.is_deleted()));
+    assert_eq!(vm.heap.sparse_length(array), None);
+
+    assert!(vm.set_array_element(array, 16_899, Value::TRUE));
+    let elements = vm.heap.array_values(array).expect("array cell");
+    assert_eq!(elements[16_899], Value::TRUE);
+    assert!(elements[16_898].is_deleted());
+    assert_eq!(vm.heap.sparse_length(array), None);
+}
+
+#[test]
+fn bounded_sparse_write_promotes_to_dense_storage() {
+    let mut vm = Vm::new(TestHost::default());
+    let array = vm.heap.alloc_array_of(Value::NULL, &[]);
+
+    assert!(vm.set_array_element(array, 2_048, Value::TRUE));
+
+    let elements = vm.heap.array_values(array).expect("array cell");
+    assert_eq!(elements.len(), 2_049);
+    assert!(elements[..2_048].iter().all(|value| value.is_deleted()));
+    assert_eq!(elements[2_048], Value::TRUE);
+    assert_eq!(vm.heap.sparse_length(array), None);
+}
+
+#[test]
+fn shrinking_large_sparse_array_promotes_and_preserves_values() {
+    let mut vm = Vm::new(TestHost::default());
+    let array = vm.heap.alloc_array_of(Value::NULL, &[]);
+    vm.heap.sparse_set_length(array, 1_000_000);
+    vm.heap.sparse_set(array, 3, Value::TRUE);
+    vm.heap.sparse_set(array, 999_999, Value::FALSE);
+
+    vm.heap.sparse_set_length(array, 16_900);
+
+    let elements = vm.heap.array_values(array).expect("array cell");
+    assert_eq!(elements.len(), 16_900);
+    assert_eq!(elements[3], Value::TRUE);
+    assert!(elements[4].is_deleted());
+    assert_eq!(vm.heap.sparse_length(array), None);
+}
+
+#[test]
+fn ordinary_indexed_writes_do_not_intern_property_names() {
+    let program = crate::Engine::specialize("", "array-index-atoms.js").unwrap();
+    let mut vm = Vm::new(TestHost::default());
+    let array = vm.heap.alloc_array_of(Value::NULL, &[]);
+    let atom_count = vm.atom.sequence.len();
+    vm.heap.retain_allocations_for_test();
+    let cell_count = vm.heap.occupied_cell_count_for_test();
+
+    for index in 0..1024 {
+        vm.set_index(
+            &program,
+            array,
+            Value::integer(index),
+            Value::integer(index),
+        )
+        .unwrap();
+    }
+
+    assert_eq!(vm.atom.sequence.len(), atom_count);
+    assert!(vm.lookup_array_index_atom(1023).is_none());
+    assert_eq!(vm.heap.occupied_cell_count_for_test(), cell_count);
+}
+
+#[test]
+fn deleting_an_uninterned_present_index_does_not_create_an_atom() {
+    let mut vm = Vm::new(TestHost::default());
+    let array = vm.heap.alloc_array_of(Value::NULL, &vec![Value::FALSE; 1024]);
+    let atom_count = vm.atom.sequence.len();
+
+    assert_eq!(vm.delete_array_index(array, 1023), Value::TRUE);
+
+    let elements = vm.heap.array_values(array).expect("array cell");
+    assert!(elements[1023].is_deleted());
+    assert_eq!(vm.atom.sequence.len(), atom_count);
+    assert!(vm.lookup_array_index_atom(1023).is_none());
+}
+
+#[test]
+fn index_facts_survive_classification_and_atom_reassignment() {
+    let mut vm = Vm::new(TestHost::default());
+    let names = ["0", "00", "-0", "1.0", "4294967294", "4294967295", "x"];
+    let base = crate::bytecode::AtomTable::from_rcs(&names.map(std::rc::Rc::from));
+    vm.reset_atom_index(&base, 0);
+    for reverse in [false, true] {
+        let mut order = names;
+        if reverse { order.reverse(); }
+        for name in order {
+            let atom = vm.intern_atom(name);
+            let index = matches!(name, "0" | "4294967294");
+            assert_eq!(vm.is_array_index_atom(atom), index);
+            assert_eq!(vm.atom.classes[atom.index()].get().is_some(), index);
+            let class = vm.atom_class(atom);
+            assert_eq!(class.contains(AtomClass::ARRAY_INDEX), index);
+            let numeric = index || matches!(name, "-0" | "4294967295");
+            assert_eq!(class.contains(AtomClass::TYPED_ARRAY_INDEX), numeric);
+            assert_eq!(vm.is_array_index_atom(atom), index);
+        }
+        vm.reset_atom_index(&Default::default(), 0);
+    }
+}
+
+#[test]
+fn array_index_atom_lookup_uses_canonical_decimal_text() {
+    let mut vm = Vm::new(TestHost::default());
+    for index in [0, 9, 10, 99, 100, 1023, u32::MAX as usize, usize::MAX] {
+        let expected = vm.index_key_atom(index);
+        assert_eq!(vm.lookup_array_index_atom(index), Some(expected));
+    }
+}
+
+#[test]
+fn unique_array_mutation_keeps_the_allocation() {
+    let mut arena = crate::heap::ElementArena::default();
+    let mut elements = crate::heap::ArrayElements::from_slice(&mut arena, &[Value::FALSE]);
+    let allocation = elements.run();
+    elements.make_mut(&mut arena).set(&mut arena, 0, Value::TRUE);
+    assert_eq!(elements.run(), allocation);
+    assert_eq!(elements.get(&arena, 0).unwrap(), Value::TRUE);
+}
+
+#[test]
+fn shared_array_mutation_detaches_the_template() {
+    let mut arena = crate::heap::ElementArena::default();
+    let template = crate::heap::ArrayElements::from_slice(&mut arena, &[Value::FALSE]);
+    let mut elements = template.retain(&mut arena);
+    elements.make_mut(&mut arena).set(&mut arena, 0, Value::TRUE);
+    assert_eq!(template.get(&arena, 0).unwrap(), Value::FALSE);
+    assert_eq!(elements.get(&arena, 0).unwrap(), Value::TRUE);
+    assert_ne!(template.run(), elements.run());
+}
