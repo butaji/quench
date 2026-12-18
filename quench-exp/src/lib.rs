@@ -3,9 +3,14 @@
 //! the compilers (Lua's and QuenchCode's own) are QuenchCode programs that run on the same
 //! interpreter.
 
+#![feature(explicit_tail_calls, rust_preserve_none_cc)]
+#![allow(incomplete_features)]
+
+pub mod asm;
 #[path = "lib/mod.rs"]
 pub mod lib;
-pub mod lua;
+pub mod heap;
+pub mod num;
 pub mod op;
 pub mod proto;
 pub mod tree;

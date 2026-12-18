@@ -1,10 +1,10 @@
 //! The `os` library: process CPU time and wall-clock time. `os.time(t)` reads a date table and
 //! converts it through the C library's `mktime`, in local time, as Lua does.
 
-use super::args::{integer_of, type_error};
+use super::args::type_error;
 use super::module;
-use crate::value::{Value, TAG_TABLE};
-use crate::vm::{Args, NativeFn, Vm};
+use crate::value::{TAG_TABLE, Value};
+use crate::vm::{Args, NativeFn, Vm, to_int};
 use std::ffi::{c_char, c_int, c_long};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -76,12 +76,12 @@ fn date_field(vm: &mut Vm, t: Value, key: &str, default: Option<i64>) -> Result<
     if v.is_nil() {
         return match default {
             Some(d) => Ok(d),
-            None => Err(vm.string(format!("field '{key}' missing in date table").as_bytes())),
+            None => Err(vm.error_at(&format!("field '{key}' missing in date table"))),
         };
     }
-    match integer_of(vm, v) {
+    match to_int(v) {
         Some(n) => Ok(n),
-        None => Err(vm.string(format!("field '{key}' is not an integer").as_bytes())),
+        None => Err(vm.error_at(&format!("field '{key}' is not an integer"))),
     }
 }
 
@@ -109,7 +109,7 @@ fn date_table_secs(vm: &mut Vm, t: Value) -> Result<i64, Value> {
     // SAFETY: `tm` is a live, fully initialized `struct tm` for the duration of the call.
     let secs = unsafe { mktime(&mut tm) };
     if secs == -1 {
-        return Err(vm.string(b"time result cannot be represented in this installation"));
+        return Err(vm.error_at("time result cannot be represented in this installation"));
     }
     Ok(secs as i64)
 }

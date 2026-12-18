@@ -1,13 +1,9 @@
 //! The `math` library (Lua 5.4's lmathlib.c): numbers, keeping integers where Lua keeps them.
 
-use super::args::{
-    arg_error, float_arg, float_opt, float_to_int, int_arg, integer_of, number_arg, num_lt,
-    to_f64,
-};
+use super::args::{arg_error, float_arg, float_opt, int_arg, number_arg};
 use super::{module, random, set_field};
-use crate::lua::num::Num;
 use crate::value::Value;
-use crate::vm::{Args, NativeFn, Vm};
+use crate::vm::{Args, N, NativeFn, Vm, float_to_int, to_int};
 
 type Res = Result<usize, Value>;
 
@@ -60,34 +56,26 @@ fn int_or_float(vm: &mut Vm, f: f64) -> Value {
     }
 }
 
-fn number_value(vm: &mut Vm, n: Num) -> Value {
-    match n {
-        Num::Int(i) => vm.int(i),
-        Num::Float(f) => Value::float(f),
-    }
-}
-
 fn floor(vm: &mut Vm, a: Args) -> Res {
     let v = match number_arg(vm, a, 0, "math.floor")? {
-        Num::Int(i) => vm.int(i),
-        Num::Float(x) => int_or_float(vm, x.floor()),
+        N::I(i) => vm.int(i),
+        N::F(x) => int_or_float(vm, x.floor()),
     };
     Ok(vm.ret(a, &[v]))
 }
 
 fn ceil(vm: &mut Vm, a: Args) -> Res {
     let v = match number_arg(vm, a, 0, "math.ceil")? {
-        Num::Int(i) => vm.int(i),
-        Num::Float(x) => int_or_float(vm, x.ceil()),
+        N::I(i) => vm.int(i),
+        N::F(x) => int_or_float(vm, x.ceil()),
     };
     Ok(vm.ret(a, &[v]))
 }
 
 fn abs(vm: &mut Vm, a: Args) -> Res {
-    let raw = vm.arg(a, 0);
-    let v = match vm.int_of(raw) {
-        Some(i) => vm.int(i.wrapping_abs()),
-        None => Value::float(float_arg(vm, a, 0, "math.abs")?.abs()),
+    let v = match Vm::number(vm.arg(a, 0)) {
+        Some(N::I(i)) => vm.int(i.wrapping_abs()),
+        _ => Value::float(float_arg(vm, a, 0, "math.abs")?.abs()),
     };
     Ok(vm.ret(a, &[v]))
 }
@@ -135,35 +123,37 @@ fn log(vm: &mut Vm, a: Args) -> Res {
 }
 
 fn max(vm: &mut Vm, a: Args) -> Res {
-    extremum(vm, a, "math.max", num_lt)
+    extremum(vm, a, "math.max", |vm, best, x| vm.less_than(best, x))
 }
 
 fn min(vm: &mut Vm, a: Args) -> Res {
-    extremum(vm, a, "math.min", |best, x| num_lt(x, best))
+    extremum(vm, a, "math.min", |vm, best, x| vm.less_than(x, best))
 }
 
-/// The first argument that `replace` prefers over the best so far, compared as Lua does.
-fn extremum(vm: &mut Vm, a: Args, name: &str, replace: fn(Num, Num) -> bool) -> Res {
+/// The argument `prefer` takes over the best so far, compared with Lua's `<` on the values
+/// themselves (each argument must be a number, as `luaL_checknumber` requires).
+fn extremum(vm: &mut Vm, a: Args, name: &str, prefer: fn(&mut Vm, Value, Value) -> Result<bool, Value>) -> Res {
     if a.n == 0 {
         return Err(arg_error(vm, 0, name, "value expected"));
     }
-    let mut best = number_arg(vm, a, 0, name)?;
+    let mut best = vm.arg(a, 0);
+    number_arg(vm, a, 0, name)?;
     for i in 1..a.n {
-        let x = number_arg(vm, a, i, name)?;
-        if replace(best, x) {
+        number_arg(vm, a, i, name)?;
+        let x = vm.arg(a, i);
+        if prefer(vm, best, x)? {
             best = x;
         }
     }
-    let v = number_value(vm, best);
-    Ok(vm.ret(a, &[v]))
+    Ok(vm.ret(a, &[best]))
 }
 
 fn fmod(vm: &mut Vm, a: Args) -> Res {
     let x = number_arg(vm, a, 0, "math.fmod")?;
     let d = number_arg(vm, a, 1, "math.fmod")?;
     let v = match (x, d) {
-        (Num::Int(m), Num::Int(d)) => int_fmod(vm, m, d)?,
-        _ => Value::float(to_f64(x) % to_f64(d)),
+        (N::I(m), N::I(d)) => int_fmod(vm, m, d)?,
+        _ => Value::float(x.float() % d.float()),
     };
     Ok(vm.ret(a, &[v]))
 }
@@ -178,10 +168,9 @@ fn int_fmod(vm: &mut Vm, m: i64, d: i64) -> Result<Value, Value> {
 }
 
 fn modf(vm: &mut Vm, a: Args) -> Res {
-    let raw = vm.arg(a, 0);
-    let (ip, frac) = match vm.int_of(raw) {
-        Some(i) => (vm.int(i), Value::float(0.0)),
-        None => {
+    let (ip, frac) = match Vm::number(vm.arg(a, 0)) {
+        Some(N::I(i)) => (vm.int(i), Value::float(0.0)),
+        _ => {
             let x = float_arg(vm, a, 0, "math.modf")?;
             let ip = if x < 0.0 { x.ceil() } else { x.floor() };
             let frac = if x == ip { 0.0 } else { x - ip };
@@ -192,8 +181,7 @@ fn modf(vm: &mut Vm, a: Args) -> Res {
 }
 
 fn tointeger(vm: &mut Vm, a: Args) -> Res {
-    let raw = vm.arg(a, 0);
-    let v = match integer_of(vm, raw) {
+    let v = match to_int(vm.arg(a, 0)) {
         Some(i) => vm.int(i),
         None if a.n == 0 => return Err(arg_error(vm, 0, "math.tointeger", "value expected")),
         None => Value::NIL,
@@ -205,13 +193,10 @@ fn kind(vm: &mut Vm, a: Args) -> Res {
     if a.n == 0 {
         return Err(arg_error(vm, 0, "math.type", "value expected"));
     }
-    let raw = vm.arg(a, 0);
-    let v = if raw.is_float() {
-        vm.string(b"float")
-    } else if vm.int_of(raw).is_some() {
-        vm.string(b"integer")
-    } else {
-        Value::NIL
+    let v = match Vm::number(vm.arg(a, 0)) {
+        Some(N::I(_)) => vm.string(b"integer"),
+        Some(N::F(_)) => vm.string(b"float"),
+        None => Value::NIL,
     };
     Ok(vm.ret(a, &[v]))
 }

@@ -108,7 +108,7 @@ pub fn random(vm: &mut Vm, a: Args) -> Res {
             (1, up)
         }
         2 => (int_arg(vm, a, 0, "math.random")?, int_arg(vm, a, 1, "math.random")?),
-        _ => return Err(vm.string(b"wrong number of arguments")),
+        _ => return Err(vm.error_at("wrong number of arguments")),
     };
     if low > up {
         return Err(arg_error(vm, 0, "math.random", "interval is empty"));
