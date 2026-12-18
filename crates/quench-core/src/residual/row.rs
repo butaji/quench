@@ -139,9 +139,14 @@ fn binary_node(op: Binary, word: WordFn, a: Operand, b: Operand) -> Node {
 pub const UNARY: usize = 1;
 pub const TERNARY: usize = 3;
 
+/// The number of hot heap rows.
+const HEAP_ROWS: usize = 13;
+
 /// A hot heap row the printers call directly: the closure printer's node and the register
-/// code's instruction both run it. Its meaning is the row's own generic body at `Heap`.
+/// code's instruction both run it. Its meaning is the row's own generic body at `Heap`, which
+/// the hot path falls back to. None of them allocates, so none needs a collection check.
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub enum HeapRow {
     IsList,
     IsInt,
@@ -149,43 +154,98 @@ pub enum HeapRow {
     Item,
     Load,
     StoreCell,
+    Band,
+    Div,
+    IsF64,
+    IsFn,
+    FnArity,
+    TermId,
+    CellLen,
 }
+
+impl HeapRow {
+    /// Every hot heap row, in the order of their discriminants (the codec's words).
+    pub const ALL: [HeapRow; HEAP_ROWS] = [
+        Self::IsList,
+        Self::IsInt,
+        Self::Len,
+        Self::Item,
+        Self::Load,
+        Self::StoreCell,
+        Self::Band,
+        Self::Div,
+        Self::IsF64,
+        Self::IsFn,
+        Self::FnArity,
+        Self::TermId,
+        Self::CellLen,
+    ];
+}
+
+/// A hot heap row's name, operand count and generic body, in the order of `HeapRow::ALL`.
+struct Spec {
+    name: &'static str,
+    arity: usize,
+    word: WordFn,
+}
+
+const SPECS: [Spec; HEAP_ROWS] = [
+    Spec { name: "list?", arity: UNARY, word: rows::is_list::<Heap> },
+    Spec { name: "int?", arity: UNARY, word: rows::is_int::<Heap> },
+    Spec { name: "len", arity: UNARY, word: rows::len::<Heap> },
+    Spec { name: "item", arity: BINARY, word: rows::item::<Heap> },
+    Spec { name: "load", arity: BINARY, word: rows::load::<Heap> },
+    Spec { name: "store!", arity: TERNARY, word: rows::store_cell::<Heap> },
+    Spec { name: "band", arity: BINARY, word: rows::band::<Heap> },
+    Spec { name: "/", arity: BINARY, word: rows::div::<Heap> },
+    Spec { name: "f64?", arity: UNARY, word: rows::is_f64::<Heap> },
+    Spec { name: "fn?", arity: UNARY, word: rows::is_fn::<Heap> },
+    Spec { name: "fn-arity", arity: UNARY, word: rows::fn_arity::<Heap> },
+    Spec { name: "term-id", arity: UNARY, word: rows::term_id::<Heap> },
+    Spec { name: "cell-len", arity: UNARY, word: rows::cell_len::<Heap> },
+];
 
 /// The hot heap row `name` when it takes `arity` operands; the printers share this selection.
 #[must_use]
 pub fn heap_row_of(name: &str, arity: usize) -> Option<HeapRow> {
-    let (row, n) = match name {
-        "list?" => (HeapRow::IsList, UNARY),
-        "int?" => (HeapRow::IsInt, UNARY),
-        "len" => (HeapRow::Len, UNARY),
-        "item" => (HeapRow::Item, BINARY),
-        "load" => (HeapRow::Load, BINARY),
-        "store!" => (HeapRow::StoreCell, TERNARY),
-        _ => return None,
-    };
-    (n == arity).then_some(row)
+    let i = SPECS.iter().position(|s| s.name == name && s.arity == arity)?;
+    Some(HeapRow::ALL[i])
+}
+
+/// The hot heap row of a codec word (its discriminant).
+#[must_use]
+pub fn heap_row_of_word(w: u32) -> Option<HeapRow> {
+    HeapRow::ALL.get(usize::try_from(w).ok()?).copied()
+}
+
+/// An integer operation on two small integers: its result, or `None` when the operands are not
+/// both integers or the result is not a small integer (the row decides those).
+#[inline(always)]
+fn int_op(x: Boxed, y: Boxed, op: fn(i64, i64) -> Option<i64>) -> Option<Boxed> {
+    let (a, b) = Boxed::int_pair(x, y)?;
+    Boxed::int_word(op(a, b)?)
 }
 
 impl HeapRow {
-    /// The row's result on `args` (of the row's arity).
-    #[inline]
+    /// The row's result on `args` (of the row's arity): its hot path, else its generic body.
+    #[inline(always)]
     pub fn call(self, heap: &mut Heap, args: &[Boxed]) -> Result<Boxed, Fault<Boxed>> {
-        match self {
-            Self::IsList => rows::is_list::<Heap>(heap, args),
-            Self::IsInt => rows::is_int::<Heap>(heap, args),
-            Self::Len => rows::len::<Heap>(heap, args),
-            Self::Item => match heap.item_hot(args[0], args[1]) {
-                Some(v) => Ok(v),
-                None => rows::item::<Heap>(heap, args),
-            },
-            Self::Load => match heap.load_hot(args[0], args[1]) {
-                Some(v) => Ok(v),
-                None => rows::load::<Heap>(heap, args),
-            },
-            Self::StoreCell => match heap.store_hot(args[0], args[1], args[2]) {
-                Some(()) => Ok(args[2]),
-                None => rows::store_cell::<Heap>(heap, args),
-            },
+        match self.hot(heap, args) {
+            Some(v) => Ok(v),
+            None => (SPECS[self as usize].word)(heap, args),
+        }
+    }
+
+    #[inline(always)]
+    fn hot(self, heap: &mut Heap, args: &[Boxed]) -> Option<Boxed> {
+        match (self, args) {
+            (Self::Item, &[list, i]) => heap.item_hot(list, i),
+            (Self::Load, &[cell, i]) => heap.load_hot(cell, i),
+            (Self::StoreCell, &[cell, i, v]) => heap.store_hot(cell, i, v).map(|()| v),
+            (Self::Band, &[x, y]) => int_op(x, y, |a, b| Some(a & b)),
+            (Self::Div, &[x, y]) => int_op(x, y, i64::checked_div),
+            (Self::CellLen, &[cell]) => heap.cell_len_hot(cell),
+            _ => None,
         }
     }
 }

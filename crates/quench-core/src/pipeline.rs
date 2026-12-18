@@ -8,6 +8,7 @@ use crate::heap::Heap;
 use crate::kernel::{Fault, Machine};
 use crate::read;
 use crate::residual::exec::Exit;
+use crate::residual::seed::ProgramCode;
 use crate::residual::{self, Program, State};
 use crate::term::T;
 use crate::trace::{self, Phases};
@@ -107,7 +108,9 @@ fn print_program(m: &mut Machine, term: T, clock: &Phases, warm: Warm, keep: boo
     let installs = residual::transfer(m, &mut heap);
     let plan = library::plan(m, warm, installs)?;
     clock.mark("library", m.store.live());
-    let code = specialize_kept(m, term, plan.installs, plan.library, clock, keep)?;
+    // The shipped form is the DSL's as built; `qc-live` reads the DSL from disk, so it is not used.
+    let form = plan.pe.as_ref().filter(|_| !trace::dev("qc-live"));
+    let code = specialize_kept(m, term, plan.installs, plan.library, clock, keep, form)?;
     clock.mark("specialize", m.store.live());
     report::residual_reports(m, code);
     let native = std::env::var_os("QUENCH_CORE_NATIVE").is_some_and(|v| v == "1");
@@ -124,12 +127,13 @@ fn print_program(m: &mut Machine, term: T, clock: &Phases, warm: Warm, keep: boo
 /// with the library artifact `library` seeded (`nil` for none). The partial evaluator runs on
 /// words; `QUENCH_DEV=pe-eval` selects the term path, the reference.
 pub fn specialize(m: &mut Machine, term: T, installs: T, library: T, clock: &Phases) -> Result<T, String> {
-    specialize_kept(m, term, installs, library, clock, true)
+    specialize_kept(m, term, installs, library, clock, true, None)
 }
 
-/// `specialize`, exporting the partial evaluator's state only when `keep` (words path).
-fn specialize_kept(m: &mut Machine, term: T, installs: T, library: T, clock: &Phases, keep: bool) -> Result<T, String> {
-    if trace::dev("pe-eval") { specialize_terms(m, term, installs, library) } else { pe_words::specialize(m, term, installs, library, clock, keep) }
+/// `specialize`, exporting the partial evaluator's state only when `keep` (words path), and
+/// running the partial evaluator from its compiled `form` when there is one.
+fn specialize_kept(m: &mut Machine, term: T, installs: T, library: T, clock: &Phases, keep: bool, form: Option<&ProgramCode>) -> Result<T, String> {
+    if trace::dev("pe-eval") { specialize_terms(m, term, installs, library) } else { pe_words::specialize(m, term, installs, library, clock, keep, form) }
 }
 
 /// `specialize` on the term path (`QUENCH_DEV=pe-eval`): the reference, which evaluates

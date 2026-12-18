@@ -12,6 +12,7 @@ use crate::heap::Heap;
 use crate::repr::word::Boxed;
 use crate::kernel::Machine;
 use crate::residual::exec::{Callee, Exit, Step, invoke, run_main};
+use crate::residual::seed::ProgramCode;
 use crate::residual::{self, Program, State};
 use crate::term::{NodeRef, Sym, T};
 use crate::trace::Phases;
@@ -24,13 +25,17 @@ const STATE: &str = "pe-state";
 const PARAMS: [&str; 3] = ["e", "installs", "library"];
 
 /// The residual of `e` with the installs it needs and the library seeded, computed on words.
-/// Equal to `pipeline::specialize` on the term path.
-pub fn specialize(m: &mut Machine, e: T, installs: T, library: T, clock: &Phases, keep: bool) -> Result<T, String> {
+/// Equal to `pipeline::specialize` on the term path. `form` is the partial evaluator's compiled
+/// form when one is shipped (`compiled`); without it the program is printed here.
+pub fn specialize(m: &mut Machine, e: T, installs: T, library: T, clock: &Phases, keep: bool, form: Option<&ProgramCode>) -> Result<T, String> {
     let mut pe = Heap::new();
     residual::transfer(m, &mut pe);
     fill_globals(m, &mut pe);
     clock.mark("spec.setup", m.store.live());
-    let program = print(m, &mut pe)?;
+    let program = match form {
+        Some(form) => residual::seed::restore_program(&m.store, &mut pe, form)?,
+        None => print(m, &mut pe)?,
+    };
     clock.mark("spec.compile", m.store.live());
     let mut st = State::new(pe);
     // The arguments are made after `run_main`, which may collect: a word held in a Rust local
@@ -74,8 +79,8 @@ pub(super) fn fill_globals(m: &Machine, pe: &mut Heap) {
 }
 
 /// The DSL program the entry needs, printed: every global closure it reaches as a definition, and
-/// the entry itself as `main`, a closure that takes the three arguments.
-fn print(m: &mut Machine, pe: &mut Heap) -> Result<Program, String> {
+/// the entry itself as `main` (last), a closure that takes the three arguments.
+fn program_forms(m: &mut Machine) -> Vec<T> {
     let mut forms = Vec::new();
     for (name, params, body) in reachable(m, ENTRY) {
         let name = m.store.name(name).to_owned();
@@ -87,8 +92,24 @@ fn print(m: &mut Machine, pe: &mut Heap) -> Result<Program, String> {
     let call = m.store.app(ENTRY, &[e, installs, library]);
     let params = m.store.list(&[e, installs, library]);
     forms.push(m.store.app("fn", &[params, call]));
+    forms
+}
+
+fn print(m: &mut Machine, pe: &mut Heap) -> Result<Program, String> {
+    let forms = program_forms(m);
     let program = m.store.app("do", &forms);
     residual::compile_program(&m.store, pe, program, false, residual::Leaves::Call)
+}
+
+/// The partial evaluator's compiled program (`ProgramCode`): the DSL program printed with every
+/// function as register code. `None` when a function has none; the program is then printed per run.
+#[must_use]
+pub fn compiled(m: &mut Machine) -> Option<ProgramCode> {
+    let mut pe = Heap::new();
+    residual::transfer(m, &mut pe);
+    fill_globals(m, &mut pe);
+    let printed = print(m, &mut pe).ok()?;
+    residual::seed::program_code(&printed)
 }
 
 /// The closures `root` reaches through global names: `(name params body)`, each once.
@@ -153,7 +174,7 @@ mod tests {
     /// machine of its own: the gensym counter is state, and both start from the same boot.
     fn residuals(src: &str) -> (String, String) {
         let terms = residual_on(src, |m, main, nil| specialize_terms(m, main, nil, nil));
-        let words = residual_on(src, |m, main, nil| super::specialize(m, main, nil, nil, &Phases::start(), true));
+        let words = residual_on(src, |m, main, nil| super::specialize(m, main, nil, nil, &Phases::start(), true, None));
         (terms, words)
     }
 
@@ -167,6 +188,18 @@ mod tests {
         let nil = m.store.nil;
         let code = specialize(&mut m, main, nil).expect("the program specializes");
         read::print(&m.store, code)
+    }
+
+    /// The residual with the compiled form restored equals the residual of the printed program.
+    #[test]
+    fn restored_form_residual_matches_the_printed_program() {
+        let src = "(define sum (fn (xs) (fold (fn (acc x) (+ acc x)) 0 xs))) (define twice (fn (f x) (f (f x)))) (twice (fn (y) (+ y 1)) (sum (list 1 2 3)))";
+        let restored = residual_on(src, |m, main, nil| {
+            let form = super::compiled(m).expect("the form builds");
+            super::specialize(m, main, nil, nil, &Phases::start(), true, Some(&form))
+        });
+        let printed = residual_on(src, |m, main, nil| super::specialize(m, main, nil, nil, &Phases::start(), true, None));
+        assert_eq!(restored, printed);
     }
 
     #[test]
@@ -189,7 +222,7 @@ mod tests {
         let mut m = dsl::boot().expect("the DSL boots");
         let main = read::read(&mut m.store, "(fn (x) (+ x 1))").expect("the source reads");
         let nil = m.store.nil;
-        super::specialize(&mut m, main, nil, nil, &Phases::start(), true).expect("the program specializes");
+        super::specialize(&mut m, main, nil, nil, &Phases::start(), true, None).expect("the program specializes");
         let load = read::read(&mut m.store, "(load pe-state 0)").expect("the load reads");
         let counter = eval::eval(&mut m, load).expect("the counter loads");
         assert!(m.store.as_int(counter).is_some_and(|n| n > 0));

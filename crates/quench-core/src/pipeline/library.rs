@@ -18,23 +18,26 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use super::Warm;
+use super::{Warm, pe_words};
 use crate::dsl;
 use crate::heap::Heap;
 use crate::image;
 use crate::kernel::{Fault, Machine};
 use crate::read;
-use crate::residual::{self, seed::Library};
+use crate::residual::seed::{Library, ProgramCode};
+use crate::residual;
 use crate::term::{NodeRef, T};
 use crate::trace::Phases;
 
 const LIBRARY: &str = "library";
-const FORMAT: &str = "library-4";
+const FORMAT: &str = "library-5";
 /// The boot image of the artifact, next to the artifact text.
 const IMAGE_EXT: &str = "img";
 const LIBRARY_EXT: &str = "qc";
 const ENV_CACHE: &str = "QUENCH_LIBRARY_CACHE";
 const OFF: &str = "off";
+const EXE_LEN_BYTES: usize = std::mem::size_of::<u64>();
+const EXE_TIME_BYTES: usize = std::mem::size_of::<u128>();
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 /// The artifact's items, the head `library` included: counter, defs, memo, installs, facts, reads.
@@ -53,6 +56,9 @@ pub struct Plan {
     pub installs: T,
     /// The library's compiled form, restored into the program's functions (`None` without it).
     pub code: Option<Library>,
+    /// The partial evaluator's compiled form, which the run restores instead of printing (`None`
+    /// without the cache).
+    pub pe: Option<ProgramCode>,
 }
 
 /// The machine a run starts from: restored from the boot image when it is valid, else booted from
@@ -66,31 +72,34 @@ pub fn boot() -> Result<Machine, (&'static str, Fault)> {
 /// loads or builds the artifact text and writes the boot image; the facts are asserted after the
 /// image is written, as on every run, so the image holds the boot state alone. A machine booted
 /// from the image holds the artifact without the definitions that have register code, and their
-/// compiled form (`code`), which the program restores instead of printing them.
+/// compiled form (`code`), which the program restores instead of printing them; likewise the
+/// partial evaluator's compiled form (`pe`).
 pub fn plan(m: &mut Machine, warm: Warm, installs: T) -> Result<Plan, String> {
     let nil = m.store.nil;
-    let plain = Plan { library: nil, installs, code: None };
+    let plain = Plan { library: nil, installs, code: None, pe: None };
     let (Some(warm), Some(path)) = (warm, cache_file(digest(), LIBRARY_EXT)) else { return Ok(plain) };
-    let (artifact, code) = match m.library {
-        Some(artifact) => (artifact, m.library_code.take()),
+    let (artifact, code, pe) = match m.library {
+        Some(artifact) => (artifact, m.library_code.take(), m.pe_form.take()),
         None => {
             let Some(artifact) = text_artifact(m, warm, &path) else { return Ok(plain) };
             m.library = Some(artifact);
-            write_image(m, artifact);
-            (artifact, None)
+            let pe = pe_words::compiled(m);
+            write_image(m, artifact, pe.as_ref());
+            (artifact, None, pe)
         }
     };
     assert_facts(m, artifact);
-    Ok(Plan { library: artifact, installs: fresh(m, artifact, plain.installs), code })
+    Ok(Plan { library: artifact, installs: fresh(m, artifact, plain.installs), code, pe })
 }
 
 /// Writes the boot image of `m`, whose library is the full `artifact`: the image holds the
-/// compiled form of the library and the artifact without the definitions that have one.
-fn write_image(m: &mut Machine, artifact: T) {
+/// compiled forms of the library and of the partial evaluator, and the artifact without the
+/// definitions that have register code.
+fn write_image(m: &mut Machine, artifact: T, pe: Option<&ProgramCode>) {
     let Some(file) = cache_file(digest(), IMAGE_EXT) else { return };
-    let Some(code) = library_form(m, artifact) else { return };
+    let (Some(code), Some(pe)) = (library_form(m, artifact), pe) else { return };
     let filtered = filtered_artifact(m, artifact, &code);
-    if let Some(bytes) = image::write(m, digest(), Some((filtered, &code))) {
+    if let Some(bytes) = image::write(m, digest(), Some((filtered, &code, pe))) {
         let _ = write_atomically(&file, &bytes);
     }
 }
@@ -129,16 +138,36 @@ fn text_artifact(m: &mut Machine, warm: &dyn Fn(&mut Machine) -> Result<T, Strin
     }
 }
 
-/// The digest the cache file is named by: the DSL sources as boot reads them, the format and the
-/// crate version.
+/// The digest the cache file is named by: the DSL sources as boot reads them, the format, the
+/// crate version and the running executable's identity, so a build never reads the image or the
+/// compiled form of another build.
 #[must_use]
 pub fn digest() -> u64 {
     let mut h = fnv(FNV_OFFSET, FORMAT.as_bytes());
     h = fnv(h, env!("CARGO_PKG_VERSION").as_bytes());
+    h = fnv(h, &exe_identity());
     for (name, src) in dsl::SOURCES {
         h = fnv(fnv(h, name.as_bytes()), dsl::source(name, src).as_bytes());
     }
     h
+}
+
+/// The size (bytes) and modification time (nanoseconds) of the running executable, as bytes; zeros
+/// when the executable cannot be inspected.
+fn exe_identity() -> [u8; EXE_LEN_BYTES + EXE_TIME_BYTES] {
+    let meta = std::env::current_exe().and_then(std::fs::metadata);
+    let (len, mtime) = match meta {
+        Ok(meta) => (meta.len(), meta.modified().ok().and_then(nanos_since_epoch).unwrap_or(0)),
+        Err(_) => (0, 0),
+    };
+    let mut id = [0; EXE_LEN_BYTES + EXE_TIME_BYTES];
+    id[..EXE_LEN_BYTES].copy_from_slice(&len.to_le_bytes());
+    id[EXE_LEN_BYTES..].copy_from_slice(&mtime.to_le_bytes());
+    id
+}
+
+fn nanos_since_epoch(t: std::time::SystemTime) -> Option<u128> {
+    t.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_nanos())
 }
 
 fn fnv(h: u64, bytes: &[u8]) -> u64 {
@@ -272,5 +301,15 @@ fn int_of(m: &Machine, t: T) -> Option<i64> {
     match m.store.node(t) {
         NodeRef::Int(i) => Some(i),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::digest;
+
+    #[test]
+    fn digest_is_stable_within_a_process() {
+        assert_eq!(digest(), digest());
     }
 }

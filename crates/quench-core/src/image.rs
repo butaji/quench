@@ -27,14 +27,14 @@ use rustc_hash::FxHashMap;
 
 use crate::fact::Facts;
 use crate::kernel::Machine;
-use crate::residual::seed::Library;
+use crate::residual::seed::{Library, ProgramCode};
 use crate::rule::{Rule, Rules};
 use crate::term::{Base, Layout, Map, NodeRef, RECORD_WORDS, Store, Sym, T, TAG_BYTES, TAG_COUNT, TAG_F64, TAG_INT, TAG_LIST, TAG_SYM, WORD, index_for};
 
 const MAGIC: u32 = u32::from_le_bytes(*b"QIMG");
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 /// The library root of a machine with none.
-const NONE: u32 = u32::MAX;
+pub(super) const NONE: u32 = u32::MAX;
 const HEADER_WORDS: usize = 11;
 const H_MAGIC: usize = 0;
 const H_VERSION: usize = 1;
@@ -144,9 +144,10 @@ fn word_at(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(w))
 }
 
-/// The image of `m`, written for `digest`. `None` when `m` cannot be written faithfully.
+/// The image of `m`, written for `digest`, with its library root and the compiled forms of the
+/// library and of the partial evaluator. `None` when `m` cannot be written faithfully.
 #[must_use]
-pub fn write(m: &Machine, digest: u64, lib: Option<(T, &Library)>) -> Option<Vec<u8>> {
+pub fn write(m: &Machine, digest: u64, lib: Option<(T, &Library, &ProgramCode)>) -> Option<Vec<u8>> {
     encode(m, digest, lib).map(|out| out.bytes)
 }
 
@@ -172,6 +173,7 @@ pub fn load(path: &Path, digest: u64) -> Option<Machine> {
         pinned: Vec::new(),
         library: image.library,
         library_code: image.code,
+        pe_form: image.pe,
     })
 }
 
@@ -184,7 +186,7 @@ struct Sections {
     names: Vec<u32>,
 }
 
-fn encode(m: &Machine, digest: u64, lib: Option<(T, &Library)>) -> Option<Out> {
+fn encode(m: &Machine, digest: u64, lib: Option<(T, &Library, &ProgramCode)>) -> Option<Out> {
     let st = &m.store;
     if st.live() != st.len() || !m.out.is_empty() || !m.pinned.is_empty() {
         return None;
@@ -199,7 +201,7 @@ fn encode(m: &Machine, digest: u64, lib: Option<(T, &Library)>) -> Option<Out> {
     let views: Vec<NodeRef> = (0..st.len()).map(|i| st.node(T(word_of(i)))).collect();
     let index = index_for(&views, slots);
     let mut out = Out::new();
-    let library = lib.map_or(NONE, |(t, _)| t.0);
+    let library = lib.map_or(NONE, |(t, _, _)| t.0);
     let header = [MAGIC, VERSION, low(digest), high(digest), word_of(st.len()), st.nil.0, word_of(s.items.len()), word_of(s.blob.len()), word_of(st.names().len()), word_of(slots), library];
     out.words(&header);
     out.words(&s.records);
@@ -207,7 +209,7 @@ fn encode(m: &Machine, digest: u64, lib: Option<(T, &Library)>) -> Option<Out> {
     out.bytes.extend_from_slice(&s.blob);
     out.words(&s.names);
     out.words(&index);
-    encode_tail(m, lib.map(|(_, code)| code), &mut out);
+    encode_tail(m, lib, &mut out);
     Some(out)
 }
 
@@ -254,30 +256,6 @@ fn pad(blob: &mut Vec<u8>) {
     }
 }
 
-fn encode_tail(m: &Machine, lib: Option<&Library>, out: &mut Out) {
-    m.facts.encode(out);
-    out.count(m.rules.terms().count());
-    m.rules.terms().for_each(|t| out.t(t));
-    out.count(m.heap.len());
-    for cell in &m.heap {
-        out.count(cell.len());
-        cell.iter().for_each(|&t| out.t(t));
-    }
-    out.count(m.globals.len());
-    for (&s, &t) in &m.globals {
-        out.sym(s);
-        out.t(t);
-    }
-    out.count(m.emitted.len());
-    for &(a, b) in &m.emitted {
-        out.t(a);
-        out.t(b);
-    }
-    if let Some(code) = lib {
-        library::encode(code, out);
-    }
-}
-
 /// What `read_image` makes of an image: the store's layout and names, and the rest decoded.
 struct Image {
     layout: Layout,
@@ -289,36 +267,29 @@ struct Image {
     emitted: Vec<(T, T)>,
     library: Option<T>,
     code: Option<Library>,
+    pe: Option<ProgramCode>,
 }
 
 /// Checks and reads the image in `bytes`, written for `digest`.
 fn read_image(bytes: &[u8], digest: u64) -> Option<Image> {
-    let h: Vec<u32> = (0..HEADER_WORDS).map(|i| word_at(bytes, i * WORD)).collect::<Option<_>>()?;
-    let digest_ok = h[H_DIGEST_LO] == low(digest) && h[H_DIGEST_HI] == high(digest);
-    if h[H_MAGIC] != MAGIC || h[H_VERSION] != VERSION || !digest_ok {
-        return None;
-    }
+    let h = checked_header(bytes, digest)?;
     let layout = layout_of(&h, bytes.len())?;
     let names_n = h[H_NAMES] as usize;
     check_records(bytes, &layout, h[H_ITEMS] as usize, h[H_BLOB] as usize, names_n)?;
     let names = read_names(bytes, &layout, names_n)?;
-    let tail = layout.index + layout.slots * WORD;
-    let mut input = In::new(bytes, tail, layout.count, names_n);
+    let mut input = In::new(bytes, layout.index + layout.slots * WORD, layout.count, names_n);
     let facts = Facts::decode(&mut input)?;
     let rules = input.terms()?;
-    let heap = (0..input.count()?).map(|_| input.terms()).collect::<Option<Vec<_>>>()?;
-    let globals = (0..input.count()?).map(|_| Some((input.sym()?, input.t()?))).collect::<Option<FxHashMap<_, _>>>()?;
-    let emitted = (0..input.count()?).map(|_| Some((input.t()?, input.t()?))).collect::<Option<Vec<_>>>()?;
-    let (library, code) = read_library(h[H_LIBRARY], &mut input)?;
-    Some(Image { layout, names, facts, rules, heap, globals, emitted, library, code })
+    let (heap, globals, emitted) = read_cells(&mut input)?;
+    let (library, code, pe) = read_library(h[H_LIBRARY], &mut input)?;
+    Some(Image { layout, names, facts, rules, heap, globals, emitted, library, code, pe })
 }
 
-/// The library root and its compiled form: both present when the root is, neither otherwise.
-fn read_library(root: u32, input: &mut In) -> Option<(Option<T>, Option<Library>)> {
-    if root == NONE {
-        return Some((None, None));
-    }
-    Some((Some(T(root)), Some(library::decode(input)?)))
+/// The header words of an image written for `digest`; `None` for another format or digest.
+fn checked_header(bytes: &[u8], digest: u64) -> Option<Vec<u32>> {
+    let h: Vec<u32> = (0..HEADER_WORDS).map(|i| word_at(bytes, i * WORD)).collect::<Option<_>>()?;
+    let digest_ok = h[H_DIGEST_LO] == low(digest) && h[H_DIGEST_HI] == high(digest);
+    (h[H_MAGIC] == MAGIC && h[H_VERSION] == VERSION && digest_ok).then_some(h)
 }
 
 /// The section offsets of an image of `h`'s counts, which must fit in `len` bytes.
@@ -371,6 +342,8 @@ fn read_names(bytes: &[u8], layout: &Layout, n: usize) -> Option<Vec<Box<str>>> 
 }
 
 mod library;
+mod tail;
+use tail::{encode_tail, read_cells, read_library};
 
 #[cfg(test)]
 mod tests {
