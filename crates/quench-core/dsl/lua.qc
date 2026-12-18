@@ -108,10 +108,12 @@
         (store! hc (+ (* 2 i) 1) v)))))
 ; Store into a hash cell that has room (no growth check).
 (define lua-hput-raw (fn (a key v) (lua-put-at a (hash-find (load a 2) key) key v)))
-; A fresh slot i takes key: the used count and the shape grow.
+; A fresh slot i takes key: the used count and the shape grow. The row (table-set) counts its own
+; claims, so it records only the shape (lua-shape-claim).
+(define lua-shape-claim (fn (a i key) (store! a 6 (list 'claim (load a 6) i key))))
 (define lua-claim (fn (a i key)
   (do (store! a 3 (+ (load a 3) 1))
-      (store! a 6 (list 'claim (load a 6) i key)))))
+      (lua-shape-claim a i key))))
 (define lua-reinsert (fn (a old i cap)
   (if (eq i cap) ()
     (let ((k (load old (* 2 i))) (v (load old (+ (* 2 i) 1))))
@@ -192,7 +194,7 @@
 ; of an absent hash key, which takes the slot there without probing again.
 (define lua-rawset (fn (t k v)
   (let ((r (table-set (item t 1) k v)))
-    (if (int? r) (lua-hinsert-at (item t 1) (lua-key k) v r)
+    (if (int? r) (lua-shape-claim (item t 1) (probe-slot r) (lua-key k))
       (if (nil? r) (lua-rawset-slow t k v) ())))))
 (define lua-rawset-slow (fn (t k v)
   (let ((a (item t 1)) (key (lua-key k)))

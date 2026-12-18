@@ -90,44 +90,27 @@ pub fn table_get<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
     table_value(d, header, key)
 }
 
-/// Where `table-set` stores: a slot of the array part, a hash slot that holds the key, or the
-/// empty hash slot (packed probe) where an absent key would go.
-enum Target {
-    Array { cell: usize, index: usize },
-    Hash { cell: usize, word: usize },
-    Absent { packed: i64 },
+/// The load limit of a hash part: at most LOAD_LIMIT_NUM / LOAD_DEN of its slots claimed.
+const LOAD_LIMIT_NUM: i64 = 3;
+const LOAD_DEN: i64 = 4;
+/// The used-slot count of a hash part (keys claimed, tombstones included), kept in the header.
+const USED_WORD: usize = 3;
+
+/// The store `table-set` makes, with the header words it needs (`cell` the header's cell).
+/// `Store` completes in the row; `Claim` is an insertion the caller records (the packed probe names
+/// the slot); a decline (`None`) leaves the table to the caller's slow path.
+enum Step {
+    Done,
+    Claim(i64),
 }
 
-/// The store target of `key` in the table with header words `header`, or `None` when the row
-/// leaves the key to the caller: a nil hash part, or the array's next index (an append).
-fn target<D: Domain>(d: &D, header: &[D::Value], key: D::Value, value: D::Value) -> Option<Target> {
-    let (array_t, n_t, hash_t) = (header[ARRAY_WORD], header[LEN_WORD], header[HASH_WORD]);
-    let n = d.as_int(n_t)?;
-    if let Some(i) = d.as_int(key).filter(|&i| i >= 1 && i <= n) {
-        if i < n || !d.eq(value, d.nil()) {
-            let cell = d.cell_addr(array_t)?;
-            return Some(Target::Array { cell, index: i as usize - 1 });
-        }
-        return None;
-    }
-    if d.as_int(key) == Some(n + 1) || d.eq(hash_t, d.nil()) {
-        return None;
-    }
-    let cell = d.cell_addr(hash_t)?;
-    let slots = d.cell_items(cell)?;
-    let p = probe(d, slots, key).ok()?;
-    Some(if p & FOUND != 0 {
-        Target::Hash { cell, word: SLOT_WORDS * probe_slot(p) + 1 }
-    } else {
-        Target::Absent { packed: p }
-    })
-}
-
-/// `(table-set header key value)`, for a key the table already has a slot for: stores `value`
-/// there and answers `true`. For an absent hash key it answers the packed probe of the empty
-/// slot (`hash-find`'s word), so the caller inserts there without probing again; a nil value
-/// is then nothing to store, and answers `true`. Otherwise it answers nil and changes nothing.
-/// A hash store bumps the version. A nil key is never stored.
+/// `(table-set header key value)`: the store of `value` under `key`, in the array or the hash part,
+/// made here when the part has room: an index in 1..n, the append at n+1 within the array cell's
+/// capacity (the hash part must hold no keys to migrate), a present hash key, an absent hash key
+/// into a free slot of a part that is not full. Nil values store nothing beyond clearing a present
+/// slot. Answers `true` for a store that is complete, the packed probe for a new hash key the
+/// caller must record in its shape, and nil where a part must grow (the caller's slow path).
+/// A nil key is never stored.
 pub fn table_set<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
     let &[header_t, key_t, value] = a else { return Err(Fault::Arity("table-set")) };
     let key = normal_key(d, key_t);
@@ -138,16 +121,108 @@ pub fn table_set<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
     if header.len() <= VERSION_WORD {
         return Err(Fault::Bounds(header_t));
     }
-    let Some(found) = target(d, header, key, value) else { return Ok(d.nil()) };
-    let stored = match found {
-        Target::Array { cell, index } => d.cell_store(cell, index, value),
-        Target::Hash { cell, word } => {
-            d.cell_store(cell, word, value).and_then(|()| bump_version(d, header_cell))
-        }
-        Target::Absent { packed } => return Ok(if d.eq(value, d.nil()) { d.truth(true) } else { d.int(packed) }),
+    let Some(step) = set_step(d, header_cell, key, value) else { return Ok(d.nil()) };
+    Ok(match step {
+        Step::Done => d.truth(true),
+        Step::Claim(p) => d.int(p),
+    })
+}
+
+/// The header words a store reads: the array cell, the length, the hash cell, the used count.
+#[derive(Clone, Copy)]
+struct Header<V> {
+    cell: usize,
+    array: V,
+    n: i64,
+    hash: V,
+    used: i64,
+}
+
+fn header_of<D: Domain>(d: &D, cell: usize) -> Option<Header<D::Value>> {
+    let words = d.cell_items(cell)?;
+    let (array, hash) = (*words.get(ARRAY_WORD)?, *words.get(HASH_WORD)?);
+    let n = d.as_int(*words.get(LEN_WORD)?)?;
+    let used = d.as_int(*words.get(USED_WORD)?)?;
+    Some(Header { cell, array, n, hash, used })
+}
+
+/// The store of `key` in the table at `header_cell`, or `None` where a part must grow.
+fn set_step<D: Domain>(d: &mut D, header_cell: usize, key: D::Value, value: D::Value) -> Option<Step> {
+    let h = header_of(d, header_cell)?;
+    let cleared = d.eq(value, d.nil());
+    match d.as_int(key) {
+        Some(i) if i >= 1 && i <= h.n => index_step(d, &h, i, value, cleared),
+        Some(i) if i == h.n + 1 => append_step(d, &h, value, cleared),
+        _ => hash_step(d, &h, key, value, cleared),
+    }
+}
+
+/// A store at index i in 1..n: a nil at the last index shrinks the array, so it declines.
+fn index_step<D: Domain>(d: &mut D, h: &Header<D::Value>, i: i64, value: D::Value, cleared: bool) -> Option<Step> {
+    if i == h.n && cleared {
+        return None;
+    }
+    array_store(d, h.array, i as usize - 1, value)?;
+    Some(Step::Done)
+}
+
+/// The append at n+1: within the array cell's capacity, and only while the hash part has no keys
+/// (a key n+1 is never in the hash, and the append does not migrate keys from it).
+fn append_step<D: Domain>(d: &mut D, h: &Header<D::Value>, value: D::Value, cleared: bool) -> Option<Step> {
+    if h.used != 0 {
+        return None;
+    }
+    if cleared {
+        return Some(Step::Done);
+    }
+    array_store(d, h.array, h.n as usize, value)?;
+    let len = d.int(h.n + 1);
+    d.cell_store(h.cell, LEN_WORD, len)?;
+    Some(Step::Done)
+}
+
+/// A key in the hash part: overwritten in its slot when present, else (non-nil) claimed in the probed
+/// slot of a part that is not full.
+fn hash_step<D: Domain>(d: &mut D, h: &Header<D::Value>, key: D::Value, value: D::Value, cleared: bool) -> Option<Step> {
+    if d.eq(h.hash, d.nil()) {
+        return None;
+    }
+    let hash_cell = d.cell_addr(h.hash)?;
+    let (p, capacity) = {
+        let slots = d.cell_items(hash_cell)?;
+        (probe(d, slots, key).ok()?, slots.len() / SLOT_WORDS)
     };
-    stored.ok_or(Fault::Bounds(key_t))?;
-    Ok(d.truth(true))
+    if p & FOUND != 0 {
+        d.cell_store(hash_cell, SLOT_WORDS * probe_slot(p) + 1, value)?;
+        bump_version(d, h.cell)?;
+        return Some(Step::Done);
+    }
+    if cleared {
+        return Some(Step::Done);
+    }
+    if is_full(capacity, h.used) {
+        return None;
+    }
+    let slot = SLOT_WORDS * probe_slot(p);
+    d.cell_store(hash_cell, slot, key)?;
+    d.cell_store(hash_cell, slot + 1, value)?;
+    let used = d.int(h.used + 1);
+    d.cell_store(h.cell, USED_WORD, used)?;
+    bump_version(d, h.cell)?;
+    Some(Step::Claim(p))
+}
+
+/// Whether a hash part of `capacity` slots with `used` claimed would pass the load limit with one more.
+fn is_full(capacity: usize, used: i64) -> bool {
+    LOAD_DEN * (used + 1) > LOAD_LIMIT_NUM * capacity as i64
+}
+
+fn array_store<D: Domain>(d: &mut D, array_t: D::Value, index: usize, value: D::Value) -> Option<()> {
+    let cell = d.cell_addr(array_t)?;
+    if index >= d.cell_items(cell)?.len() {
+        return None;
+    }
+    d.cell_store(cell, index, value)
 }
 
 /// The version word of a header, incremented.
