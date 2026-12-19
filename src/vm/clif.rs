@@ -146,7 +146,7 @@ fn submit(job: Job) {
             .name("ql-regions".into())
             .stack_size(64 << 20)
             .spawn(move || {
-                crate::image::alloc::side_thread();
+                crate::image::alloc::system_thread();
                 COMPILING.set(true);
                 let mut own: Option<Result<(Source, Unfold), String>> = None;
                 for job in rx {

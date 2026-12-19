@@ -348,7 +348,8 @@ pub fn copy(vm: &mut Vm, a: &[Value]) -> Result1 {
     if t.tag() != TAG_TABLE {
         return Ok(t);
     }
-    Ok(Value::ptr(TAG_TABLE, vm.heap.table_copy(t.as_ptr())))
+    // SAFETY: `t` is a live table of the heap it came from.
+    Ok(Value::ptr(TAG_TABLE, unsafe { vm.heap.table_copy(t.as_ptr()) }))
 }
 
 /// `(assoc t k v)`: `t` with `k` set to `v`, a new table.
