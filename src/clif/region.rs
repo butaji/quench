@@ -267,9 +267,34 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
         work.extend(colds.into_iter().map(|k| Work { name: k.name, body: k.body, op: c.op.clone(), cell: cl }));
     }
     b.seal_all_blocks();
+    // An int's box is residue where live code reads it; one only `as-int` took apart is dead.
+    let read = live_values(b.func);
+    let boxes = versions.borrow().boxes.iter().filter(|w| read.contains(w)).count();
+    census.set(Census { rep: census.get().rep + boxes, ..census.get() });
     let target = jit.module.target_config();
     b.finalize(target);
     Ok((work, census.get(), entries))
+}
+
+/// The values the function's effects need: what its stores, calls, branches and traps read,
+/// and, back through the computations, what those read.
+fn live_values(func: &cranelift_codegen::ir::Function) -> FastSet<cranelift_codegen::ir::Value> {
+    let dfg = &func.dfg;
+    let effect = |i| {
+        let op = dfg.insts[i].opcode();
+        op.is_branch() || op.is_terminator() || op.is_call() || op.is_return() || op.can_store() || op.can_trap() || op.other_side_effects() || dfg.inst_results(i).is_empty()
+    };
+    let mut live = FastSet::default();
+    let mut work: Vec<_> = func.layout.blocks().flat_map(|bl| func.layout.block_insts(bl)).filter(|&i| effect(i)).collect();
+    while let Some(i) = work.pop() {
+        for v in dfg.inst_values(i) {
+            let v = dfg.resolve_aliases(v);
+            if live.insert(v) && let cranelift_codegen::ir::ValueDef::Result(d, _) = dfg.value_def(v) {
+                work.push(d);
+            }
+        }
+    }
+    live
 }
 
 /// The frame a cell's own Block holds (`cx::held`): none for a revertible cell, entered from its

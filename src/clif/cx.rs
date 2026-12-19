@@ -58,9 +58,9 @@ pub type Env = BTreeMap<usize, Reg>;
 pub struct Frame {
     pub cached: BTreeSet<usize>,
     pub dirty: BTreeSet<usize>,
-    /// Cached registers whose word is a float held in its f64 Variable (the representation its
-    /// kind gives), not in its word Variable.
-    pub floats: BTreeSet<usize>,
+    /// Cached registers held in their kind's machine representation (a float's f64, an int's
+    /// i64 payload) in that Variable, not in their word Variable.
+    pub raw: BTreeMap<usize, Kind>,
 }
 
 /// An arm's way into a join (`Cx::join_edge`): its block, its frame, and its value's parameter.
@@ -75,7 +75,7 @@ pub type Entry = (Env, Frame);
 pub fn held(live: &Liveness, addr: u64) -> Frame {
     let alive = live.frame.get(&addr);
     let regs: BTreeSet<usize> = live.written.iter().copied().filter(|&k| alive.is_none_or(|l| l.contains(k))).collect();
-    Frame { cached: regs.clone(), dirty: regs, floats: BTreeSet::new() }
+    Frame { cached: regs.clone(), dirty: regs, raw: BTreeMap::new() }
 }
 
 /// The facts a compare's taken branch proves (region mode): the fact of some words, and that a
@@ -204,8 +204,15 @@ pub struct Known {
     /// The words whose fact a guard on this path tested: moving one into its kind's representation
     /// is that test's edge, not residue of a proven type.
     pub tested: crate::hash::FastSet<Value>,
-    /// A float word and the f64 it is the bits of (`bits`): its consumers take the f64.
+    /// A word and its value in its kind's machine representation (`Frame::raw`): a float's f64,
+    /// an int's i64 payload (sign-extended, as `as-int` gives it). Its consumers take that.
     pub unboxed: FastMap<Value, Value>,
+    /// An int payload masked for boxing (`band i PAYLOAD_MASK`): the i64 it masks.
+    pub masked: FastMap<Value, Value>,
+    /// An unboxed int's payload shifted to the word's top (`ishl w 16` of `as-int`): the i64.
+    pub lifted: FastMap<Value, Value>,
+    /// The i64s that are payloads already (sign-extended from the payload's bits).
+    pub payloads: crate::hash::FastSet<Value>,
     /// The words that point into the frame: `base` plus a constant byte offset, or `None` where the
     /// offset is not known.
     pub ptr: FastMap<Value, Option<i64>>,
@@ -335,8 +342,10 @@ pub struct Versions {
     pub pending: Vec<(u64, Entry, Block)>,
     /// Each register's Variable, shared by every version of the region.
     pub regs: FastMap<usize, Variable>,
-    /// Each register's f64 Variable (`Frame::floats`).
-    pub floats: FastMap<usize, Variable>,
+    /// Each register's Variable in its kind's representation (`Frame::raw`).
+    pub raw: FastMap<(usize, Kind), Variable>,
+    /// The int words boxed from their payloads (`Cx::boxed`): residue where something reads them.
+    pub boxes: Vec<Value>,
 }
 
 /// Whether a cell of op `op` is specialized to a fact a write can revert (`Fact::Proto`,
@@ -739,41 +748,77 @@ impl<'a, 'b> Cx<'a, 'b> {
 impl Cx<'_, '_> {
     /// The Variable of register `r`, declared on first use.
     fn reg_var(&mut self, r: usize) -> Variable {
-        self.var_of(r, false)
+        self.var_of(r, None)
     }
 
-    /// Register `r`'s word Variable, or its f64 one (`float`), declared on first use.
-    fn var_of(&mut self, r: usize, float: bool) -> Variable {
+    /// Register `r`'s word Variable, or the one of its kind's representation, declared on first use.
+    fn var_of(&mut self, r: usize, raw: Option<Kind>) -> Variable {
         let versions = self.region.map(|g| g.versions);
         let Some(versions) = versions else { unreachable!("a register Variable outside a region") };
         let found = {
             let v = versions.borrow();
-            if float { v.floats.get(&r).copied() } else { v.regs.get(&r).copied() }
+            match raw {
+                Some(k) => v.raw.get(&(r, k)).copied(),
+                None => v.regs.get(&r).copied(),
+            }
         };
         if let Some(v) = found {
             return v;
         }
-        let v = self.b.declare_var(if float { types::F64 } else { types::I64 });
+        let v = self.b.declare_var(if raw == Some(Kind::Float) { types::F64 } else { types::I64 });
         let mut vs = versions.borrow_mut();
-        if float { vs.floats.insert(r, v) } else { vs.regs.insert(r, v) };
+        match raw {
+            Some(k) => vs.raw.insert((r, k), v),
+            None => vs.regs.insert(r, v),
+        };
         v
     }
 
-    /// The word `bits(f)` of the f64 `f`, its consumers taking `f` (`Known::unboxed`).
-    pub fn boxed(&mut self, f: Value) -> Value {
-        let w = self.b.ins().bitcast(types::I64, MemFlagsData::trusted(), f);
-        self.known.unboxed.insert(w, f);
-        self.known.facts.insert(w, Kind::Float.fact());
+    /// The word of `v` in its kind's representation (`Known::unboxed`): a float's bits (the same
+    /// bits), an int payload's box (residue where something reads it: `Versions::boxes`).
+    pub fn boxed(&mut self, v: Value) -> Value {
+        let (w, kind) = if self.b.func.dfg.value_type(v) == types::F64 {
+            (self.b.ins().bitcast(types::I64, MemFlagsData::trusted(), v), Kind::Float)
+        } else {
+            let w = self.box_int(v);
+            if let Some(g) = self.region {
+                g.versions.borrow_mut().boxes.push(w);
+            }
+            self.known.payloads.insert(v);
+            (w, Kind::Int)
+        };
+        self.known.unboxed.insert(w, v);
+        self.known.facts.insert(w, kind.fact());
         w
     }
 
-    /// The word Variable's value of register `r`, its float moved there first when it is held as one.
+    /// The int word of payload `i`.
+    fn box_int(&mut self, i: Value) -> Value {
+        let p = self.b.ins().band_imm_s(i, PAYLOAD_MASK as i64);
+        self.b.ins().bor_imm_s(p, (TAG_INT << PAYLOAD_BITS) as i64)
+    }
+
+    /// The payload `as-int` gives the word whose payload is `i` (sign-extended from the payload's bits).
+    pub fn payload(&mut self, i: Value) -> Value {
+        let s = 64 - PAYLOAD_BITS as i64;
+        let t = self.b.ins().ishl_imm_s(i, s);
+        let p = self.b.ins().sshr_imm_s(t, s);
+        self.known.payloads.insert(p);
+        p
+    }
+
+    /// The word Variable's value of register `r`, moved there first when it is held raw.
     fn word_of(&mut self, r: usize) -> Value {
-        if self.known.frame.floats.remove(&r) {
-            let fv = self.var_of(r, true);
-            let f = self.b.use_var(fv);
-            let w = self.b.ins().bitcast(types::I64, MemFlagsData::trusted(), f);
-            self.count(|c| &mut c.rep);
+        if let Some(k) = self.known.frame.raw.remove(&r) {
+            let rv = self.var_of(r, Some(k));
+            let v = self.b.use_var(rv);
+            let w = match k {
+                Kind::Float => {
+                    self.count(|c| &mut c.rep);
+                    self.b.ins().bitcast(types::I64, MemFlagsData::trusted(), v)
+                }
+                Kind::Int => self.boxed(v),
+            };
             let var = self.reg_var(r);
             self.b.def_var(var, w);
         }
@@ -781,17 +826,21 @@ impl Cx<'_, '_> {
         self.b.use_var(var)
     }
 
-    /// Register `r` held as an f64 (it is a proven float, cached).
-    fn hold_float(&mut self, r: usize) {
-        if self.known.frame.floats.contains(&r) {
+    /// Register `r` held raw as kind `k` (it is a proven one, cached).
+    fn hold_raw(&mut self, r: usize, k: Kind) {
+        if self.known.frame.raw.get(&r) == Some(&k) {
             return;
         }
-        let w = self.reg_read(r);
-        let f = self.b.ins().bitcast(types::F64, MemFlagsData::trusted(), w);
+        // Held raw as another kind (never on a proven path): back to its word first.
+        let w = if self.known.frame.raw.contains_key(&r) { self.word_of(r) } else { self.reg_read(r) };
+        let v = match k {
+            Kind::Float => self.b.ins().bitcast(types::F64, MemFlagsData::trusted(), w),
+            Kind::Int => self.payload(w),
+        };
         self.count(|c| &mut c.rep);
-        let fv = self.var_of(r, true);
-        self.b.def_var(fv, f);
-        self.known.frame.floats.insert(r);
+        let rv = self.var_of(r, Some(k));
+        self.b.def_var(rv, v);
+        self.known.frame.raw.insert(r, k);
     }
 
     /// The word of register `r`: its Variable's while the path holds it, else loaded once.
@@ -800,10 +849,10 @@ impl Cx<'_, '_> {
             let a = self.b.ins().iadd_imm_s(self.base, r as i64 * WORD);
             return self.load(a, 0);
         }
-        if self.known.frame.floats.contains(&r) {
-            let fv = self.var_of(r, true);
-            let f = self.b.use_var(fv);
-            return self.boxed(f);
+        if let Some(&k) = self.known.frame.raw.get(&r) {
+            let rv = self.var_of(r, Some(k));
+            let v = self.b.use_var(rv);
+            return self.boxed(v);
         }
         let var = self.reg_var(r);
         if self.known.frame.cached.contains(&r) {
@@ -822,15 +871,16 @@ impl Cx<'_, '_> {
             return;
         }
         match self.known.unboxed.get(&w).copied() {
-            Some(f) => {
-                let fv = self.var_of(r, true);
-                self.b.def_var(fv, f);
-                self.known.frame.floats.insert(r);
+            Some(v) => {
+                let k = if self.b.func.dfg.value_type(v) == types::F64 { Kind::Float } else { Kind::Int };
+                let rv = self.var_of(r, Some(k));
+                self.b.def_var(rv, v);
+                self.known.frame.raw.insert(r, k);
             }
             None => {
                 let var = self.reg_var(r);
                 self.b.def_var(var, w);
-                self.known.frame.floats.remove(&r);
+                self.known.frame.raw.remove(&r);
             }
         }
         self.known.frame.cached.insert(r);
@@ -875,13 +925,23 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// Stores register `r`'s Variable to its frame word: a float as its own f64 (its bits are the word).
+    /// Stores register `r`'s Variable to its frame word: a float as its own f64 (its bits are the
+    /// word), an int as its payload's box.
     fn store_reg(&mut self, r: usize) {
         let at = (r as i64 * WORD) as i32;
-        if self.known.frame.floats.contains(&r) {
-            let fv = self.var_of(r, true);
-            let f = self.b.use_var(fv);
-            self.b.ins().store(mem_flags(), f, self.base, at);
+        if let Some(&k) = self.known.frame.raw.get(&r) {
+            let rv = self.var_of(r, Some(k));
+            let v = self.b.use_var(rv);
+            match k {
+                Kind::Float => {
+                    self.b.ins().store(mem_flags(), v, self.base, at);
+                }
+                // The box is the store's: the frame word it materializes, counted with it.
+                Kind::Int => {
+                    let w = self.box_int(v);
+                    self.store(w, self.base, at);
+                }
+            }
         } else {
             let var = self.reg_var(r);
             let w = self.b.use_var(var);
@@ -893,7 +953,7 @@ impl Cx<'_, '_> {
     pub fn invalidate(&mut self) {
         debug_assert!(self.known.frame.dirty.is_empty(), "invalidating unflushed registers");
         self.known.frame.cached.clear();
-        self.known.frame.floats.clear();
+        self.known.frame.raw.clear();
     }
 
     /// Where the word `v` points into the frame: `Some(Some(off))` at `base + off`, `Some(None)`
@@ -937,15 +997,12 @@ impl Cx<'_, '_> {
             cached = cached.intersection(&a.1.cached).copied().collect();
         }
         cached.extend(dirty.iter().copied());
-        let mut floats: BTreeSet<usize> = arms[0].1.floats.clone();
-        for a in &arms[1..] {
-            floats = floats.intersection(&a.1.floats).copied().collect();
-        }
+        let raw: BTreeMap<usize, Kind> = arms[0].1.raw.iter().filter(|(r, k)| arms[1..].iter().all(|a| a.1.raw.get(r) == Some(k))).map(|(&r, &k)| (r, k)).collect();
         for (fix, frame, param) in arms {
             self.b.switch_to_block(*fix);
             self.known.frame = frame.clone();
-            // A float the join does not hold as one goes back to its word.
-            for r in frame.floats.difference(&floats).copied().collect::<Vec<_>>() {
+            // A raw register the join does not hold raw goes back to its word.
+            for r in frame.raw.keys().copied().filter(|r| !raw.contains_key(r)).collect::<Vec<_>>() {
                 if cached.contains(&r) {
                     self.word_of(r);
                 }
@@ -958,23 +1015,24 @@ impl Cx<'_, '_> {
             let args: Vec<ir::BlockArg> = param.iter().map(|&p| p.into()).collect();
             self.b.ins().jump(join, &args);
         }
-        Frame { cached, dirty, floats }
+        Frame { cached, dirty, raw }
     }
 
-    /// Brings the path's float registers to `floats` (a version's): to f64 the ones it holds as
-    /// words, back to words the others (`Fix`).
-    pub fn fit_floats(&mut self, floats: &BTreeSet<usize>, held: &BTreeSet<usize>) {
-        for r in self.known.frame.floats.difference(floats).copied().collect::<Vec<_>>() {
+    /// Brings the path's raw registers to `raw` (a version's): to their kind's representation the
+    /// ones it holds as words, back to words the others (`Fix`).
+    pub fn fit_raw(&mut self, raw: &BTreeMap<usize, Kind>, held: &BTreeSet<usize>) {
+        let off: Vec<usize> = self.known.frame.raw.iter().filter(|(r, k)| raw.get(r) != Some(k)).map(|(&r, _)| r).collect();
+        for r in off {
             if held.contains(&r) {
                 self.word_of(r);
             } else {
                 // Not held past the jump: nothing reads it there (its write-back is done).
-                self.known.frame.floats.remove(&r);
+                self.known.frame.raw.remove(&r);
                 self.known.frame.cached.remove(&r);
             }
         }
-        for &r in floats {
-            self.hold_float(r);
+        for (&r, &k) in raw {
+            self.hold_raw(r, k);
         }
     }
 }
