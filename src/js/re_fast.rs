@@ -10,11 +10,6 @@ use oxc_regular_expression::ast::{
     CharacterClassEscapeKind as E, Disjunction, LookAroundAssertionKind as L, Quantifier, Term,
 };
 
-use crate::value::Value;
-use crate::vm::{Args, Vm};
-
-use super::rt::{farg, ret1, str_arg};
-
 #[derive(Clone)]
 struct CClass {
     neg: bool,
@@ -119,7 +114,7 @@ enum Insn {
 }
 
 #[derive(Clone)]
-struct Prog {
+pub(super) struct Prog {
     code: Vec<Insn>,
     classes: Vec<CClass>,
     caps: usize,
@@ -404,7 +399,7 @@ fn run_at(p: &Prog, s: &[u8], start: usize, saves: &mut [isize]) -> bool {
     }
 }
 
-fn find_exec(p: &Prog, s: &[u8], from: usize) -> Option<Vec<isize>> {
+pub(super) fn find_exec(p: &Prog, s: &[u8], from: usize) -> Option<Vec<isize>> {
     let mut saves = vec![-1isize; (p.caps + 1) * 2];
     if p.anchored {
         return (from == 0 && run_at(p, s, 0, &mut saves)).then_some(saves);
@@ -432,53 +427,24 @@ thread_local! {
     static CACHE: RefCell<HashMap<(String, String), Option<Prog>>> = RefCell::new(HashMap::new());
 }
 
-/// `(js-re-exec-fast pat flags subj start)`:
-/// returns `nil` if pattern needs `qc/es-re.qc` fallback, `false` on no match,
-/// or a 0-based JS array `[match0, cap1, ...]` with `.index = start` and `.length = ncaps+1`.
-pub(super) fn js_re_exec_fast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let (pat, flags, subj_bytes) = (str_arg(vm, a, 0).into_owned(), str_arg(vm, a, 1).into_owned(), str_arg(vm, a, 2).into_owned());
-    let start_u16 = farg(vm, a, 3).max(0.0) as usize;
-    let subj = subj_bytes.as_bytes();
-    let is_ascii = subj.is_ascii();
-    let byte_start = if is_ascii {
-        start_u16
-    } else {
-        let mut u16_pos = 0usize;
-        let mut found = None;
-        for (bi, ch) in subj_bytes.char_indices() {
-            if u16_pos >= start_u16 { found = Some(bi); break; }
-            u16_pos += ch.len_utf16();
-        }
-        if let Some(bi) = found { bi } else if u16_pos >= start_u16 { subj.len() } else { return ret1(vm, a, Value::FALSE); }
-    };
-    let res = CACHE.with(|c| {
+pub(super) fn with_prog<R>(pat: String, flags: String, f: impl FnOnce(&Prog) -> R) -> Option<R> {
+    CACHE.with(|c| {
         let mut map = c.borrow_mut();
-        let entry = map.entry((pat, flags)).or_insert_with_key(|(p, f)| compile_prog(p, f));
-        let prog = entry.as_ref()?;
-        Some(find_exec(prog, subj, byte_start))
-    });
-    let Some(matched) = res else {
-        return ret1(vm, a, Value::NIL);
-    };
-    let Some(saves) = matched else {
-        return ret1(vm, a, Value::FALSE);
-    };
-    let n = saves.len() / 2;
-    let tbl = vm.heap.table(0, n + 2);
-    for i in 0..n {
-        let (cs, ce) = (saves[i * 2], saves[i * 2 + 1]);
-        let v = if cs >= 0 && ce >= cs {
-            vm.heap.str_value(&subj[cs as usize..ce as usize])
-        } else {
-            Value::NIL
-        };
-        let _ = vm.raw_set(Value::ptr(crate::value::TAG_TABLE, tbl), Value::int(i as i64), v, crate::heap::table::Grow::Follow);
+        let entry = map.entry((pat, flags)).or_insert_with_key(|(p, fl)| compile_prog(p, fl));
+        Some(f(entry.as_ref()?))
+    })
+}
+
+pub(super) fn utf16_to_byte(s: &str, u16_off: usize) -> Option<usize> {
+    if s.is_ascii() { return Some(u16_off); }
+    let mut u16_pos = 0usize;
+    for (bi, ch) in s.char_indices() {
+        if u16_pos >= u16_off { return Some(bi); }
+        u16_pos += ch.len_utf16();
     }
-    let tv = Value::ptr(crate::value::TAG_TABLE, tbl);
-    let idx_u16 = if is_ascii { saves[0] as usize } else { subj_bytes[..saves[0] as usize].encode_utf16().count() };
-    let k_idx = vm.heap.str_value(b"index");
-    let k_len = vm.heap.str_value(b"length");
-    let _ = vm.raw_set(tv, k_idx, Value::int(idx_u16 as i64), crate::heap::table::Grow::Create);
-    let _ = vm.raw_set(tv, k_len, Value::int(n as i64), crate::heap::table::Grow::Create);
-    ret1(vm, a, tv)
+    (u16_pos >= u16_off).then_some(s.len())
+}
+
+pub(super) fn byte_to_utf16(s: &str, byte_off: usize) -> usize {
+    if s.is_ascii() { byte_off } else { s[..byte_off].encode_utf16().count() }
 }

@@ -91,8 +91,11 @@
             (let ((flags (or (rawget rx ES-RE-FLAGS-STR) "")))
               (let ((g (re-has-flag? flags "g")) (u (re-has-u? flags)))
                 (if g (rawset rx "lastIndex" 0))
-                (let ((results (jf-re-collect rx s g u (jf-arr0))))
-                  (re-replace-apply-loop results 0 (jf-arr-len results) s slen fn-rep (if fn-rep rep (jf-to-str rep)) 0 ""))))
+                (let ((fast (if fn-rep nil (js-re-replace-fast (rawget rx ES-RE-SRC) flags s (jf-to-str rep)))))
+                  (if (not (= fast nil))
+                      fast
+                      (let ((results (jf-re-collect rx s g u (jf-arr0))))
+                        (re-replace-apply-loop results 0 (jf-arr-len results) s slen fn-rep (if fn-rep rep (jf-to-str rep)) 0 ""))))))
             (let ((needle (jf-to-str rx)) (pos (js-str-index-of s needle 0)))
               (if (< pos 0) s
                   (.. (js-str-slice s 0 pos) (if fn-rep (jf-to-str (rep nil needle pos s)) (jf-to-str rep))
