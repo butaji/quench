@@ -19,8 +19,23 @@ macro_rules! source_text {
 #[cfg(test)]
 pub(crate) use source_text;
 
+/// The natively compiled programs: each has its slot in the VM's `host.programs`, which its natives
+/// read their constants from.
+#[repr(usize)]
+pub enum Program {
+    Qc,
+    Lua,
+    Stdlib,
+    Forms,
+    Values,
+}
+
+/// The number of `Program`s.
+pub const PROGRAMS: usize = Program::Values as usize + 1;
+
 /// The QuenchCode compiler: `install` yields `qc-compile`.
 pub mod qc {
+    const SLOT: usize = super::Program::Qc as usize;
     use crate::qc::primitives::for_primitives;
     use qc_macro::qc_program;
     super::qc_sources!(for_primitives, qc_program);
@@ -41,6 +56,7 @@ lua_sources!(source_text, LUA_TEXT);
 
 /// The Lua compiler: `install` yields `lua-compile`.
 pub mod lua {
+    const SLOT: usize = super::Program::Lua as usize;
     use crate::qc::primitives::for_primitives;
     use qc_macro::qc_program;
     super::lua_sources!(for_primitives, qc_program);
@@ -49,6 +65,7 @@ pub mod lua {
 /// The Lua standard library: QuenchCode over the primitives of `lib::prim`, whose natives
 /// `install` registers into the globals.
 pub mod stdlib {
+    const SLOT: usize = super::Program::Stdlib as usize;
     use crate::lib::prim::for_prims;
     use qc_macro::qc_program;
     for_prims!(qc_program, "qc/lib/args.qc", "qc/lib/math.qc", "qc/lib/base.qc", "qc/lib/table.qc", "qc/lib/string.qc", "qc/lib/sort.qc");
@@ -63,6 +80,7 @@ pub mod stdlib {
 /// forms.qc, the loop and call forms' test program, compiled natively.
 #[cfg(test)]
 pub mod forms {
+    const SLOT: usize = super::Program::Forms as usize;
     use crate::qc::primitives::for_primitives;
     use qc_macro::qc_program;
     for_primitives!(qc_program, "src/qc/forms.qc");
@@ -71,6 +89,7 @@ pub mod forms {
 /// values.qc, the multiple-value and goto forms' test program, compiled natively.
 #[cfg(test)]
 pub mod values {
+    const SLOT: usize = super::Program::Values as usize;
     use crate::qc::primitives::for_primitives;
     use qc_macro::qc_program;
     for_primitives!(qc_program, "src/qc/values.qc");

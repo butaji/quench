@@ -11,7 +11,7 @@ use crate::qc::{mixrt, primitives};
 use crate::value::Value;
 use crate::vm::Vm;
 
-/// The recursion scheme (also part of mix's specializer, `mix::MIX`, which compiles it in).
+/// The recursion scheme (also part of mix's specializer, `mix::MIX`).
 pub const FOLD: &str = "qc/fold.qc";
 /// The algebras, the op Blocks' coalgebra (and cost-of, budget) and the source's (L7, L8).
 pub const ALGEBRAS: [&str; 3] = ["qc/algebras.qc", "qc/ops-view.qc", "qc/src-view.qc"];
@@ -19,12 +19,19 @@ pub const ALGEBRAS: [&str; 3] = ["qc/algebras.qc", "qc/ops-view.qc", "qc/src-vie
 pub const STATE: &str = "qc/state.qc";
 /// The budgets of the cost model and its backpressure (`defbudget` rows).
 pub const BUDGETS: &str = "qc/budgets.qc";
+/// The Block generator the algebra and state laws draw their cases from.
+pub const GEN: &str = "src/qc/algebra/gen.qc";
 /// Where the op Blocks are defined (the `qc_ops!` of vm/ops.rs prints the handlers from them).
 pub const OPS_DIR: &str = "qc/ops";
 
 /// A QuenchCode source of the crate as it is on disk now: an edit needs no rebuild.
 pub fn source(path: &str) -> Result<String, String> {
     std::fs::read_to_string(root().join(path)).map_err(|e| format!("{path}: {e}"))
+}
+
+/// QuenchCode sources of the crate, concatenated in order, as they are on disk now.
+pub fn sources(paths: &[&str]) -> Result<String, String> {
+    paths.iter().map(|p| source(p)).collect()
 }
 
 /// The fields of the op model (`ops-model`), each bound as the global of its name.
