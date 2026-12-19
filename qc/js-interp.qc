@@ -7,6 +7,8 @@
 
 (define STRUCTURAL
   '("ji-run" "ji-hoist" "ji-hoist-bind" "ji-hoist-init" "ji-hoist-decls" "ji-stmts" "ji-stmt" "ji-stmt-2" "ji-decls" "ji-decls-set"
+    "ji-hoist-pat" "ji-hoist-arr-pat" "ji-hoist-obj-pat" "ji-hoist-decls-direct" "ji-hoist-stmts" "ji-hoist-cases" "ji-hoist-stmt"
+    "ji-hoist-lex" "ji-is-global-scope" "ji-b33-add-lex" "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
     "ji-for" "ji-for-decls" "ji-for-loop" "ji-forin" "ji-forof" "ji-switch" "ji-switch-run"
     "ji-expr" "ji-expr-2" "ji-expr-3" "ji-logical" "ji-assign" "ji-update" "ji-call" "ji-new" "ji-args"
     "ji-fn" "ji-arrow" "ji-class" "ji-class-members"
@@ -224,35 +226,26 @@
 
 ; ---- hoisting ----
 
-(define (ji-global-cells)
-  (let ((g (es-global)))
-    (if (= (rawget ES-R "gc-realm") g)
-        (rawget ES-R "gc-map")
-        (let ((m (table)))
-          (rawset ES-R "gc-realm" g)
-          (rawset ES-R "gc-map" m)
-          m))))
+; Script-scope var/function names are not env entries: they live only on the
+; global object. A name the static env does not bind resolves through it.
+(define JI-B33-GLOBAL (table))
+
+(define (ji-is-global-scope env is-fn)
+  (and (not is-fn) (not (ic-has? env "arguments")) (not (ic-has? env JI-PARAMS))))
 
 (define (ji-set-global name val)
-  (let ((gc (rawget (ji-global-cells) name)))
-    (if gc (cell-set! gc val))
-    (es-obj-set (es-global) name val)))
+  (es-obj-set (es-global) name val))
 
 (define (ji-hoist-pat pat env is-fn init-val)
   (cond ((not pat) env)
         ((= (kind pat) "string")
-         (let ((is-g (and (not is-fn) (not (ic-has? env "arguments")) (not (ic-has? env JI-PARAMS)))))
-           (let ((has-g (and is-g (es-global-has pat))))
-             (if (and is-g (not has-g))
-                 (es-global-set pat ES-UNDEF))
+         (if (ji-is-global-scope env is-fn)
+             (do (if (not (es-global-has pat)) (es-global-set pat ES-UNDEF))
+                 env)
              (if (ic-has? env pat)
                  env
-                 (let ((gc (if is-g (rawget (ji-global-cells) pat) nil)))
-                   (if gc
-                       (list pat gc env)
-                       (let ((c (cell (if has-g (es-global-get pat) init-val) pat #t)))
-                         (if is-g (rawset (ji-global-cells) pat c))
-                         (list pat c env))))))))
+                 (let ((c (cell init-val pat #t)))
+                   (list pat c env)))))
         ((= (get pat 1) "DefaultPat")
          (ji-hoist-pat (get pat 2) env is-fn init-val))
         ((= (get pat 1) "ArrPat")
@@ -323,6 +316,10 @@
                    (ji-hoist-stmts (get s 2) 1 env is-fn) is-fn) is-fn))
               (else env)))))
 
+(define (ji-b33-target env name)
+  (let ((c (ic-lookup env name)))
+    (if c c JI-B33-GLOBAL)))
+
 (define (ji-b33-add-lex stmts i lex incl-fn)
   (if (or (not stmts) (> i (len stmts)))
       lex
@@ -348,7 +345,7 @@
                             (let ((name (get s 2)))
                               (if (and name (not (ic-has? b-lex name)))
                                   (let ((e2 (ji-hoist-pat name env is-fn ES-UNDEF)))
-                                    (rawset b33 s (ic-lookup e2 name))
+                                    (rawset b33 s (ji-b33-target e2 name))
                                     e2)
                                   env))
                             (ji-b33-stmt s env sub-lex b33 is-fn in-blk))))
@@ -373,7 +370,7 @@
                (let ((name (get s 2)))
                  (if (and name (not (ic-has? lex name)))
                      (let ((env2 (ji-hoist-pat name env is-fn ES-UNDEF)))
-                       (rawset b33 s (ic-lookup env2 name))
+                       (rawset b33 s (ji-b33-target env2 name))
                        env2)
                      env)))
               ((= tag "Block")
@@ -419,7 +416,9 @@
                   (ji-hoist-init all-stmts 1 all-stmts benv ret is-fn)))))
           (ji-hoist-init all-stmts 1 all-stmts env ret is-fn))
       (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
-        (cond ((= tag "FuncDecl")
+        (cond ((and (= tag "FuncDecl") (ji-is-global-scope env is-fn))
+               (ji-hoist-bind stmts (+ i 1) all-stmts env ret is-fn))
+              ((= tag "FuncDecl")
                (let ((name (get s 2))
                      (c (cell ES-UNDEF (get s 2) #t)))
                  (ji-hoist-bind stmts (+ i 1) all-stmts (list name c env) ret is-fn)))
@@ -442,10 +441,11 @@
       (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
         (cond ((= tag "FuncDecl")
                (let ((name (get s 2))
-                     (c (ic-lookup env (get s 2)))
+                     (g (ji-is-global-scope env is-fn))
+                     (c (if (ji-is-global-scope env is-fn) nil (ic-lookup env (get s 2))))
                      (f (ji-make-func s env)))
-                 (cell-set! c f)
-                 (if (and (not is-fn) (not (ic-has? env "arguments")) (not (ic-has? env JI-PARAMS))) (es-global-set name f))
+                 (if c (cell-set! c f))
+                 (if g (es-global-set name f))
                  (ji-hoist-init stmts (+ i 1) all-stmts env ret is-fn)))
               (else (ji-hoist-init stmts (+ i 1) all-stmts env ret is-fn))))))
 
@@ -533,7 +533,7 @@
             (let ((env2 (list name fc env)))
               (let ((f (ji-make-func s env2)))
                 (cell-set! fc f)
-                (cell-set! tc f)
+                (if (= tc JI-B33-GLOBAL) nil (cell-set! tc f))
                 (if (not (ic-has? env "arguments")) (ji-set-global name f))
                 env2)))
           env))))
@@ -556,10 +556,8 @@
                      (let ((ec (if (and is-top name) (ic-lookup env name) nil)))
                        (if ec
                            (do (cell-set! ec cls)
-                               (es-global-set name cls)
                                (ji-stmts-inner stmts (+ i 1) env ret brk cont last is-top))
                            (let ((c (cell cls name #t)))
-                             (if (and is-top name) (es-global-set name cls))
                              (ji-stmts-inner stmts (+ i 1) (list name c env) ret brk cont last is-top))))))))
               ((= tag "Empty")
                (ji-stmts-inner stmts (+ i 1) env ret brk cont last is-top))
@@ -582,11 +580,9 @@
                   (if init (ji-set-fn-name val init pat))
                   (if ec
                       (do (cell-set! ec val)
-                          (es-global-set pat val)
                           (let ((env2 (if is-const (list (.. "%js-const:" pat) ec env) env)))
                             (ji-decls decls (+ j 1) stmts i env2 ret brk cont last is-top vkind)))
                       (let ((c (cell val pat #t)))
-                        (if is-top (es-global-set pat val))
                         (let ((env2 (if is-const (list (.. "%js-const:" pat) c (list pat c env)) (list pat c env))))
                           (ji-decls decls (+ j 1) stmts i env2 ret brk cont last is-top vkind)))))
                 (ji-bind-pat pat val env
@@ -712,7 +708,7 @@
                      (let ((env2 (if name (list name fc env) env)))
                        (let ((f (ji-make-func s env2)))
                          (cell-set! fc f)
-                         (if tc (cell-set! tc f))
+                         (if (and tc (not (= tc JI-B33-GLOBAL))) (cell-set! tc f))
                          (if (and tc (not (ic-has? env "arguments"))) (ji-set-global name f))
                          (if (and (not bc) name) (ji-assign-name name f env))
                          f)))
@@ -1352,7 +1348,9 @@
                 (let ((name (get arg 2))
                       (wc (ic-lookup env JI-WITH)))
                   (let ((wo (if wc (ji-with-find (cell-get wc) name) nil)))
-                    (if wo (es-obj-delete wo name) #t))))
+                    (cond (wo (es-obj-delete wo name))
+                          ((ic-lookup env name) #t)
+                          (else (es-obj-delete (es-global) name))))))
                (else #t)))
         ((= op "void") (do (ji-expr arg env) ES-UNDEF))
         ((= op "-")
