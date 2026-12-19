@@ -20,7 +20,6 @@ const CACHE_DIR: &str = "target/qx-cache";
 const QDATA_PREFIX: &str = "qdata-";
 /// The bootstrap's name beside `qx`, and the argument that makes it build an image.
 const BOOTSTRAP: &str = "quench-exp";
-const IMAGE_FLAG: &str = "--image";
 /// An executable's permissions.
 const EXECUTABLE: u32 = 0o755;
 
@@ -61,7 +60,7 @@ fn qdata(boot: &Path, sources: &[PathBuf], cached: &Path) -> Result<Vec<u8>, Str
         return Ok(bytes);
     }
     let tmp = cached.with_extension(format!("tmp-{}", std::process::id()));
-    let out = Command::new(boot).arg(IMAGE_FLAG).arg(&tmp).args(sources).output().map_err(|e| format!("{}: {e}", boot.display()))?;
+    let out = Command::new(boot).arg(image::IMAGE_FLAG).arg(&tmp).args(sources).output().map_err(|e| format!("{}: {e}", boot.display()))?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim_end().to_string());
     }
