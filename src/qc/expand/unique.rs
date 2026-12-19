@@ -73,7 +73,6 @@ fn uses(b: &Blocks, e: Ref, x: Ref, u: Use) -> Use {
             let u = uses(b, *c, x, u);
             arms.iter().map(|&a| uses(b, a, x, u)).chain((arms.len() < 2).then_some(u)).fold(u, Use::join)
         }
-        Some((Head::Cond, clauses)) => cond_uses(b, clauses, x, u),
         Some((Head::Let, [bs, body @ ..])) => let_uses(b, &bindings(b, *bs), body, x, u),
         Some((Head::Letrec, [bs, body @ ..])) => letrec_uses(b, &bindings(b, *bs), body, x, u),
         Some((h, rest)) if h == Head::Fn || LOOPS.contains(&h) => {
@@ -86,19 +85,6 @@ fn uses(b: &Blocks, e: Ref, x: Ref, u: Use) -> Use {
             items.iter().filter(|&&a| a == x).fold(after, |u, _| u.consume())
         }
     }
-}
-
-fn cond_uses(b: &Blocks, clauses: &[Ref], x: Ref, u: Use) -> Use {
-    let (mut tested, mut out, mut exhaustive) = (u, u, false);
-    for &c in clauses {
-        let Some((&test, body)) = b.list(c).and_then(|cl| cl.split_first()) else { continue };
-        exhaustive = test == Ref::head(Head::Else);
-        if !exhaustive {
-            tested = uses(b, test, x, tested);
-        }
-        out = out.join(seq(b, body, x, tested));
-    }
-    if exhaustive { out } else { out.join(tested) }
 }
 
 fn let_uses(b: &Blocks, bs: &[(Ref, Ref)], body: &[Ref], x: Ref, mut u: Use) -> Use {
@@ -231,7 +217,6 @@ impl Program {
             Some((Head::If, [_, a, c])) => self.unique(b, *a, env) && self.unique(b, *c, env),
             Some((Head::Do, [.., last])) => self.unique(b, *last, env),
             Some((Head::Let, [bs, body @ ..])) if !body.is_empty() => self.unique(b, body[body.len() - 1], &self.let_env(b, *bs, body, env)),
-            Some((Head::Cond, clauses)) => clauses.iter().all(|&c| matches!(b.list(c), Some([_, .., last]) if self.unique(b, *last, env))),
             Some((Head::LetValues, [binding, .., last])) => self.unique(b, *last, &self.without(b, *binding, env)),
             _ => b.list(e).and_then(|i| self.sig(*i.first()?)).is_some_and(|s| s.unique_result),
         }

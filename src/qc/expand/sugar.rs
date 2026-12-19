@@ -8,6 +8,7 @@
 //! - `(record k1 v1 ...)` — table-literal builder lowered to in-place `put!` by `unique::lower`
 //! - `(-> x step...)` / `(->> x step...)` — thread-first / thread-last pipes
 //! - `(when c body...)` / `(unless c body...)` — one-armed conditionals
+//! - `(cond (c body...) ... (else body...))` — nested `if`s
 
 use crate::block::{Blocks, Head, Ref};
 
@@ -60,6 +61,7 @@ fn desugar(b: &mut Blocks, items: &[Ref], next: &mut usize) -> Option<Ref> {
         "->>" => desugar_thread(b, items, false),
         "when" => desugar_when(b, items, false),
         "unless" => desugar_when(b, items, true),
+        "cond" => desugar_cond(b, items),
         _ => None,
     }
 }
@@ -75,6 +77,26 @@ fn wrap_body(b: &mut Blocks, body: &[Ref]) -> Ref {
             b.node_of(&v)
         }
     }
+}
+
+/// `(cond clauses...)` as nested `if`s: the first clause whose test holds gives its body (nil when
+/// it has none), and no clause holding gives nil.
+fn desugar_cond(b: &mut Blocks, items: &[Ref]) -> Option<Ref> {
+    let mut acc: Option<Ref> = None;
+    for &clause in items[1..].iter().rev() {
+        let parts = b.list(clause)?.to_vec();
+        let (&test, body) = parts.split_first()?;
+        let then = wrap_body(b, body);
+        acc = if b.sym(test) == Some("else") {
+            Some(then)
+        } else {
+            let s_if = b.symbol(b"if");
+            let mut v = vec![s_if, test, then];
+            v.extend(acc);
+            Some(b.node_of(&v))
+        };
+    }
+    Some(acc.unwrap_or_else(|| b.symbol(b"nil")))
 }
 
 fn desugar_when(b: &mut Blocks, items: &[Ref], negate: bool) -> Option<Ref> {

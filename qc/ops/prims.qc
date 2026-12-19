@@ -218,6 +218,10 @@
     (if (both-int x y) (int-arith op x y)
         (if (and (is-float x) (is-float y)) (float-arith op (f64 x) (f64 y)) (none)))))
 (defprim arith-float opt (prim::arith_float arith value value opt-value) 8 (fn (op x k) (if (is-number x) (float-arith op (number x) (f64 k)) (none))))
+; The typed forms: the residual's operands are known numbers of one kind, so no float branch (arith-int)
+; or no kind test (arith-num). Their misses take the exact runtime, as arith's do.
+(defprim arith-int opt (prim::arith_int arith value value opt-value) 9 (fn (op x y) (if (both-int x y) (int-arith op x y) (none))))
+(defprim arith-num opt (prim::arith_num arith value value opt-value) 9 (fn (op x y) (if (and (is-number x) (is-number y)) (float-arith op (number x) (number y)) (none))))
 (defprim eq opt (prim::eq value value opt-bool) 12
   (fn (x y)
     (if (eq x y) (some (word (ne (bor x crate::value::SIGN_BIT) crate::value::NAN_WORD)))

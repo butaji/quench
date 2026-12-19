@@ -13,7 +13,7 @@
 ;   O(dependents), and its users pay nothing per use.
 
 (define FOLDABLE (tag-set '("+" "-" "*" "/" "^" "&" "|" "~" "<<" ">>" "=" "<" "<=" ">" ">=" "not" ".."
-                            "kind")))
+                            "kind" "int+" "int-" "int*" "float/")))
 (define STABLE (tag-set '("stable" "stable-field")))
 ; The kinds of value residual code spells as themselves.
 (define SCALARS (tag-set '("int" "float" "boolean")))
@@ -45,7 +45,7 @@
         ((and (= op "kind") (get (get st "facts") (get args 1))) (lift (get (get st "facts") (get args 1))))
         ((and (get FOLDABLE op) (<= (len args) 2) (all-constant? args) (total? op args)) (lift (fold-prim op args)))
         ((and (= op "=") (refuted? (get args 1) (get args 2) st)) #f)
-        (else (prepend op args))))
+        (else (typed-prim op args st))))
 
 ; ---- argument chains ----
 
@@ -102,7 +102,7 @@
   (let ((a (kind (const-value (get args 1)))) (b (kind (const-value (get args (len args))))))
     (cond ((or (= op "=") (= op "not") (= op "kind")) #t)
           ((get BITWISE op) (and (= a "int") (= b "int")))
-          ((= op "/") (and (number-kind? a) (number-kind? b) (not (= (const-value (get args (len args))) 0))))
+          ((or (= op "/") (= op "float/")) (and (number-kind? a) (number-kind? b) (not (= (const-value (get args (len args))) 0))))
           ((= op "..") (and (or (= a "string") (get SCALARS a)) (or (= b "string") (get SCALARS b))
                             (not (= a "boolean")) (not (= b "boolean"))))
           ((get ORDERS op) (or (and (= a "string") (= b "string")) (and (number-kind? a) (number-kind? b))))

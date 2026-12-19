@@ -95,6 +95,14 @@ ops! {
     Mod,
     /// R[a] = R[b] ^ R[c]
     Pow,
+    /// R[a] = R[b] + R[c], both integers (else the exact runtime)
+    IAdd,
+    /// R[a] = R[b] - R[c], both integers (else the exact runtime)
+    ISub,
+    /// R[a] = R[b] * R[c], both integers (else the exact runtime)
+    IMul,
+    /// R[a] = R[b] / R[c] as floats, both numbers (else the exact runtime)
+    FDiv,
     /// R[a] = R[b] + c (c a signed integer)
     AddI,
     /// R[a] = R[b] + K[c]

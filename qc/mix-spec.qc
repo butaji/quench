@@ -56,6 +56,7 @@
     (put! st "reached" (table))
     (put! st "defs" (table))
     (put! st "mut" (table))
+    (put! st "ints" (table))
     (put! st "fnd" 0)
     (put! st "wd" 0)
     (put! st "facts" (table))
@@ -173,12 +174,16 @@
         ((= op ">=") (>= a b))
         ((= op "+") (+ a b))
         ((= op "-") (- a b))
+        ((= op "int+") (+ a b))
+        ((= op "int-") (- a b))
         ((= op "..") (.. a b))
         (else (prim2-arith op a b))))
 
 (define (prim2-arith op a b)
   (cond ((= op "*") (* a b))
+        ((= op "int*") (* a b))
         ((= op "/") (/ a b))
+        ((= op "float/") (/ a b))
         ((= op "//") (// a b))
         ((= op "%") (% a b))
         ((= op "^") (^ a b))
@@ -314,6 +319,30 @@
       (prepend "es-num-to-str" args)
       (prepend f args)))
 
+; A primitive over residual operands of known kinds is its typed operation: integer arithmetic on
+; integers (int+ int- int*), and a division of numbers the float one (float/). Each gives the
+; generic operation's value on those operands.
+(define INT-HEADS (tag-set '("int+" "int-" "int*")))
+(define (int-op-of f) (cond ((= f "+") "int+") ((= f "-") "int-") ((= f "*") "int*") (else #f)))
+
+; Whether residual code c is an integer: an integer literal, a variable known to hold one (a for
+; variable or a let of integer code, never assigned), or typed integer code.
+(define (int-code? c st)
+  (let ((k (kind c)))
+    (cond ((= k "int") #t)
+          ((= k "string") (and (get (get st "ints") c) (not (get (get st "mut") c))))
+          ((= k "table") (get INT-HEADS (get c 1)))
+          (else #f))))
+
+(define (num-code? c st) (or (= (kind c) "float") (int-code? c st)))
+
+(define (typed-prim op args st)
+  (cond ((and (= (len args) 2) (int-op-of op) (int-code? (get args 1) st) (int-code? (get args 2) st))
+         (prepend (int-op-of op) args))
+        ((and (= op "/") (= (len args) 2) (num-code? (get args 1) st) (num-code? (get args 2) st))
+         (prepend "float/" args))
+        (else (prepend op args))))
+
 (define (sd-logic e t env st)
   (cond ((= t "ANDS") (let ((a (sv (get e 2) env st))) (if a (sx (get e 3) env st) (lift a))))
         ((= t "ORS") (let ((a (sv (get e 2) env st))) (if a (lift a) (sx (get e 3) env st))))
@@ -342,6 +371,7 @@
     (if (and (get e 6) (atom? c #f st))
         (sx (get e 4) (assoc env (get e 2) c) st)
         (let ((v (fresh st (get e 5))))
+          (if (and (not (get e 5)) (int-code? c st)) (put! (get st "ints") v #t))
           (code2 "let" (tuple1 (tuple2 v c)) (sx (get e 4) (assoc env (get e 2) v) st))))))
 
 ; A static part runs for its effect; a dynamic part is residual, a nested do's parts and a static
@@ -393,6 +423,7 @@
 (define (sd-for e env st)
   (let ((h (tuple4 (fresh st #f) (sx (get e 3) env st) (sx (get e 4) env st) (sx (get e 5) env st)))
         (wd (get st "wd")))
+    (if (and (not (get e 7)) (int-code? (get h 2) st) (int-code? (get h 4) st)) (put! (get st "ints") (get h 1) #t))
     (put! st "wd" (+ wd 1))
     (let ((body (sx (get e 6) (assoc env (get e 2) (get h 1)) st)))
       (put! st "wd" wd)

@@ -783,24 +783,24 @@
   (let ((stmts (get script 2)))
     (if (ji-has-module? stmts 1)
         (es-throw-syntax-error "Cannot use import or export outside a module")
-        (let ((this-cell (cell (es-global) JI-THIS #t))
-              (base-env (list JI-MUTS nil nil)))
+        ;; A script's `this` is no binding: a reference that finds none reads the global object.
+        ;; No return escape: a script has no return statement (the parser rejects one).
+        (let ((base-env (list JI-MUTS nil nil)))
           (let ((env0 (if (ji-has-use-strict? stmts 1)
                           (let ((sc (cell #t JI-STRICT #t)))
-                            (list JI-STRICT sc (list JI-THIS this-cell base-env)))
-                          (list JI-THIS this-cell base-env))))
-            (with-return (fn (ret)
-              (ji-hoist stmts 1 (ji-hoist-lex stmts 1 env0) ret #f))))))))
+                            (list JI-STRICT sc base-env))
+                          base-env)))
+            (ji-hoist stmts 1 (ji-hoist-lex stmts 1 env0) nil #f))))))
 
 (define (ji-run-in script cur-path)
   (let ((stmts (get script 2)))
     (let ((is-mod (or (not (es-nil? cur-path)) (ji-has-module? stmts 1))))
-      (let ((this-cell (cell (if is-mod ES-UNDEF (es-global)) JI-THIS #t))
+      (let ((this-cell (if is-mod (cell ES-UNDEF JI-THIS #t) nil))
             (base-env (list JI-MUTS nil nil)))
         (let ((env0 (if (or is-mod (ji-has-use-strict? stmts 1))
                         (let ((sc (cell #t JI-STRICT #t)))
-                          (list JI-STRICT sc (list JI-THIS this-cell base-env)))
-                        (list JI-THIS this-cell base-env))))
+                          (list JI-STRICT sc (if this-cell (list JI-THIS this-cell base-env) base-env)))
+                        base-env)))
           (let ((mod-box (table)) (cache (if is-mod (table) nil)))
             (let ((env (if is-mod
                            (let ((ns (ji-mod-make-ns stmts mod-box))
@@ -827,8 +827,7 @@
                                  (ji-mod-populate-star ns mod-box cur-path cache)
                                  e2)))
                            (ji-hoist-lex stmts 1 env0))))
-              (with-return (fn (ret)
-                (ji-hoist stmts 1 env ret #f))))))))))
+              (ji-hoist stmts 1 env nil #f))))))))
 
 ; ---- hoisting ----
 
@@ -942,8 +941,9 @@
               (else (ji-b33-add-lex stmts (+ i 1) lex incl-fn))))))
 
 ; Annex B.3.3: block-level function declarations also bind a var in the function scope. The
-; hoisting state st is (env b33): the env so far, and b33, a map from each such declaration to the
-; binding it also sets (JI-B33-GLOBAL: the global object). Built purely, so it stays static.
+; hoisting state st is (env b33 facts): the env so far, b33, a map from each such declaration to the
+; binding it also sets (JI-B33-GLOBAL: the global object), and facts, the global names to hoist
+; as (name eval-flag more), nil at the end. The analysis is pure: ji-b33-apply runs the effects once.
 (define (ji-b33-stmts stmts i st b-lex sub-lex is-fn in-blk)
   (if (or (not stmts) (> i (len stmts)))
       st
@@ -963,6 +963,18 @@
       st
       (ji-b33-cases cases (+ i 1) (ji-b33-enter (get (get cases i) 3) st lex is-fn #t) lex is-fn)))
 
+; The runtime effects of the global facts, applied once: each name is marked a script var (not in
+; eval), and a name the global object lacks gets its var (a data property in a script, a set in eval).
+(define (ji-b33-apply facts)
+  (if facts
+      (let ((name (get facts 1)) (ev (get facts 2)))
+        (if (not ev) (ji-mark-script-var name))
+        (if (not (es-global-has name))
+            (if ev
+                (es-global-set name ES-UNDEF)
+                (es-def-data-desc (es-global) name ES-UNDEF #t #t #f)))
+        (ji-b33-apply (get facts 3)))))
+
 (define (ji-b33-stmt s st lex is-fn in-blk)
   (if (not s)
       st
@@ -971,14 +983,11 @@
                (let ((name (get s 2)))
                  (if (and name (not (ic-has? lex name)))
                      (let ((cur-env (get st 1)))
-                       (if (and (ji-is-global-scope cur-env is-fn)
-                                (not (ic-has? cur-env JI-IN-EVAL))
-                                (not (es-global-has name)))
-                           (do (ji-mark-script-var name)
-                               (es-def-data-desc (es-global) name ES-UNDEF #t #t #f)
-                               (list cur-env (assoc (get st 2) s JI-B33-GLOBAL)))
+                       (if (ji-is-global-scope cur-env is-fn)
+                           (list cur-env (assoc (get st 2) s JI-B33-GLOBAL)
+                                 (list name (ic-has? cur-env JI-IN-EVAL) (get st 3)))
                            (let ((env2 (ji-hoist-pat name cur-env is-fn ES-UNDEF)))
-                             (list env2 (assoc (get st 2) s (ji-b33-target env2 name))))))
+                             (list env2 (assoc (get st 2) s (ji-b33-target env2 name)) (get st 3)))))
                      st)))
               ((= tag "Block")
                (ji-b33-enter (get s 2) st lex is-fn #t))
@@ -1010,7 +1019,8 @@
                 (if mbc (rawset (cell-get mbc) "env" env))))
           (if (not (ic-has? env JI-STRICT))
               (let ((plx (if is-fn (ic-lookup env JI-PARAMS) nil)))
-                (let ((st (ji-b33-enter all-stmts (list env (list)) (if plx (cell-get plx) nil) is-fn #f)))
+                (let ((st (ji-b33-enter all-stmts (list env (list) nil) (if plx (cell-get plx) nil) is-fn #f)))
+                  (ji-b33-apply (get st 3))
                   (ji-hoist-init all-stmts 1 all-stmts (list JI-B33 (get st 2) (get st 1)) ret is-fn)))
               (ji-hoist-init all-stmts 1 all-stmts env ret is-fn)))
       (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
@@ -1061,7 +1071,7 @@
       (if is-fn
           (do (ji-stmts all-stmts 1 env ret nil nil ES-UNDEF #t)
               (throw ret ES-UNDEF))
-          (throw ret (ji-stmts all-stmts 1 env ret nil nil ES-UNDEF #t)))
+          (ji-stmts all-stmts 1 env ret nil nil ES-UNDEF #t))
       (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
         (cond ((= tag "FuncDecl")
                (ji-hoist-init-fn s env is-fn)
