@@ -151,6 +151,8 @@ ops! {
     Test,
     /// if js_truthy(R[a], K[b]) != c then pc += d
     JsTest,
+    /// R[a] = if R[b] is table or function { R[b] } else { R[a] }
+    JsNewRet,
     /// if truthy(R[b]) != c then pc += d else R[a] = R[b]
     TestSet,
     /// pc += d

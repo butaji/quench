@@ -25,6 +25,7 @@ static SIDE_BASE: AtomicUsize = AtomicUsize::new(0);
 static SIDE_END: AtomicUsize = AtomicUsize::new(0);
 
 /// The address space a side thread's arena reserves (pages are committed as touched).
+#[cfg(feature = "clif")]
 const SIDE_RESERVE: usize = 1 << 32;
 
 /// Whether `p` is in the side thread's range.

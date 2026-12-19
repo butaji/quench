@@ -179,6 +179,8 @@
                 (if (is-tag x crate::value::TAG_STR)
                     (word (ne (load32 (iadd (band x crate::value::PAYLOAD_MASK) (offset-of crate::heap::str::Str len))) 0))
                     1))))))
+(defprim js-new-ret val prim::js_new_ret 4
+  (fn (o r) (select (or (is-table r) (is-tag r crate::value::TAG_FUNC)) r o)))
 (defprim not val prim::not 8 (fn (x) (boolean (not (truth x)))))
 (defprim arith opt prim::arith 13
   (fn (op x y)

@@ -67,6 +67,11 @@ pub(crate) fn js_truthy(v: Value, js_null: Value) -> bool {
     true
 }
 
+#[inline(always)]
+pub(crate) fn js_new_ret(obj: Value, rv: Value) -> Value {
+    if rv.is(TAG_TABLE) || rv.is(crate::value::TAG_FUNC) { rv } else { obj }
+}
+
 /// `x op y` when both are unboxed integers giving an unboxed integer, or both floats.
 #[inline(always)]
 pub(crate) fn arith(op: Arith, x: Value, y: Value) -> Option<Value> {

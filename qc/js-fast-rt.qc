@@ -169,12 +169,9 @@
     (setmetatable obj (jf-fn-mt ctor))
     obj))
 
-(define (jf-new-ret obj rv)
-  (if (or (jf-tbl? rv) (jf-fn? rv)) rv obj))
-
 (define (jf-new ctor ...)
-  (let ((obj (jf-alloc ctor)))
-    (jf-new-ret obj (call* ctor obj (...)))))
+  (let ((obj (jf-alloc ctor)) (rv (call* ctor obj (...))))
+    (if (or (jf-tbl? rv) (jf-fn? rv)) rv obj)))
 
 (define (jf-arr0)
   (let ((a (table-new 4 0))) (setmetatable a JS-ARR-MT) (rawset a "length" 0) a))
