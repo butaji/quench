@@ -8,6 +8,7 @@
 
 use std::cell::{Cell, UnsafeCell};
 
+use crate::heap::table::Table;
 use crate::value::{FIRST, INT_MAX, INT_MIN, TAG_TABLE, Value};
 use crate::vm::site::Site;
 use crate::vm::{Args, N, NativeFn, Vm};
@@ -61,11 +62,16 @@ pub fn table(vm: &mut Vm) -> Value {
     vm.table()
 }
 
-/// A table of `items` from 1 (raw sets on a fresh table cannot fail).
+/// A table of `items` from 1 (raw sets on a fresh table cannot fail). An item that extends the
+/// array part the table was made with is appended; a nil, or any other, is a set.
 pub fn list(vm: &mut Vm, items: &[Value]) -> Value {
     let t = vm.table_with(items.len(), 0);
     for (i, &v) in items.iter().enumerate() {
-        let _ = vm.set(t, Value::int(FIRST + i as i64), v);
+        // SAFETY: `t` is the table made above, and nothing collects until the list is returned.
+        let table = unsafe { &mut *t.as_ptr::<Table>() };
+        if v.is_nil() || table.arr().len() != i || !table.try_push_item(v) {
+            let _ = vm.set(t, Value::int(FIRST + i as i64), v);
+        }
     }
     t
 }
