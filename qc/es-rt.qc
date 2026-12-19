@@ -1479,11 +1479,13 @@
               (else (es-str-to-well-formed s (+ i 1) n (.. acc (js-str-char-at s i))))))))
 
 (define (es-str-to-arr s i n out)
+  (js-tick)
   (if (>= i n)
       out
-      (do (js-tick)
-          (es-arr-push out (js-str-char-at s i))
-          (es-str-to-arr s (+ i 1) n out))))
+      (let ((cp (js-str-code-point-at s i)))
+        (let ((step (if (and (es-num? cp) (> cp 65535)) 2 1)))
+          (es-arr-push out (js-str-slice s i (+ i step)))
+          (es-str-to-arr s (+ i step) n out)))))
 
 (define (es-drain-iter it out guard)
   (js-tick)

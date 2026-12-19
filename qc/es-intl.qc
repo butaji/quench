@@ -1019,8 +1019,8 @@
                 (o (if (intl-is-ctor-call? this intl global) this (es-obj-new-proto dtf-proto))))
             (intl-check-locale-matcher opts)
             (let ((uext (intl-tag-uext loc)))
-              (let ((cal (intl-get-str-opt opts "calendar" nil "gregory"))
-                    (ns (intl-get-str-opt opts "numberingSystem" nil "latn"))
+              (let ((cal (intl-get-str-opt opts "calendar" nil (intl-get-or uext "ca" "gregory")))
+                    (ns (intl-get-str-opt opts "numberingSystem" nil (intl-get-or uext "nu" "latn")))
                     (hc (intl-get-str-opt opts "hourCycle" INTL-HC-VALS (intl-get-or uext "hc" ES-UNDEF)))
                     (tz (intl-get-str-opt opts "timeZone" nil "UTC"))
                     (ds (intl-get-str-opt opts "dateStyle" INTL-STYLE4 ES-UNDEF))
@@ -1152,7 +1152,7 @@
           (es-require-new this "Intl.RelativeTimeFormat")
           (let ((loc (intl-pick-locale (es-arg args 0))) (opts (intl-coerce-options (es-arg args 1))))
             (intl-check-locale-matcher opts)
-            (let ((ns (intl-get-str-opt opts "numberingSystem" nil "latn")))
+            (let ((ns (intl-get-str-opt opts "numberingSystem" nil (intl-get-or (intl-tag-uext loc) "nu" "latn"))))
               (if (not (intl-valid-type-subtag? ns)) (es-throw-range-error (.. "Invalid numberingSystem: " ns)))
               (rawset this ES-PROTO-KEY rtf-proto) (rawset this "[[Brand]]" "Intl.RelativeTimeFormat") (rawset this "[[Locale]]" loc)
               (rawset this "[[NumberingSystem]]" ns) (rawset this "[[Style]]" (intl-get-str-opt opts "style" INTL-STYLE3 "long"))
@@ -1168,9 +1168,11 @@
             (rawset segs "[[SegmenterString]]" s)
             (es-def-method segs "containing"
               (fn (t a)
-                (let ((str (rawget t "[[SegmenterString]]")) (idx (es-to-int-or-inf (es-arg a 0))))
-                  (if (or (< idx 0) (>= idx (js-str-len str))) ES-UNDEF
-                      (let ((r (es-obj-new))) (rawset r "segment" (js-str-slice str idx (+ idx 1))) (rawset r "index" idx) (rawset r "input" str) r)))) 1)
+                (let ((str (rawget t "[[SegmenterString]]")) (raw-i (es-arg a 0)))
+                  (if (es-undef? raw-i) ES-UNDEF
+                      (let ((idx (es-to-int-or-inf raw-i)))
+                        (if (or (< idx 0) (>= idx (js-str-len str))) ES-UNDEF
+                            (let ((r (es-obj-new))) (rawset r "segment" (js-str-slice str idx (+ idx 1))) (rawset r "index" idx) (rawset r "input" str) r)))))) 1)
             (es-def-method segs (es-well-known-sym "iterator") (fn (t a) (intl-seg-iter-new (rawget t "[[SegmenterString]]") 0)) 0)
             segs)) 1)
       (es-def-method seg-proto "resolvedOptions"

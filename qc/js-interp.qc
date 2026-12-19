@@ -85,12 +85,12 @@
             #f))))
 
 (define (ji-has-prop obj key)
-  (if (not (es-tbl? obj))
+  (if (not (es-object-or-fn? obj))
       #f
       (if (es-has-own obj key)
           #t
           (let ((p (es-get-proto obj)))
-            (if (and (es-tbl? p) (not (= p obj)))
+            (if (and (es-object-or-fn? p) (not (= p obj)))
                 (do (js-tick) (ji-has-prop p key))
                 #f)))))
 
@@ -449,7 +449,7 @@
 
 (define (ji-register-dispose env val is-async)
   (if (not (es-nullish? val))
-      (if (not (es-tbl? val))
+      (if (not (es-object-or-fn? val))
           (es-throw-type-error "Object expected for using declaration")
           (let ((method (if is-async
                             (let ((am (es-obj-get val (ji-sym-prop "asyncDispose"))))
@@ -750,11 +750,11 @@
           (ji-forin-add-keys obj out seen ks (+ i 1) n))))
 
 (define (ji-forin-keys obj out seen)
-  (if (es-tbl? obj)
+  (if (es-object-or-fn? obj)
       (let ((ks (es-own-keys obj #t #f)))
         (ji-forin-add-keys obj out seen ks 0 (es-arr-len ks))
         (let ((p (es-get-proto obj)))
-          (if (and (es-tbl? p) (not (= p obj)))
+          (if (and (es-object-or-fn? p) (not (= p obj)))
               (do (js-tick) (ji-forin-keys p out seen)))))
       (if (= (kind obj) "string")
           (let ((ks (es-own-keys obj #t #f)))
@@ -781,7 +781,7 @@
 
 (define (ji-async-iter-step rec)
   (let ((res (ji-await-val (es-fn-call (rawget rec "next") (rawget rec "it") (es-arr-new)))))
-    (if (not (es-tbl? res))
+    (if (not (es-object-or-fn? res))
         (do (rawset rec "done" #t) (es-throw-type-error "Iterator result is not an object"))
         (if (es-to-bool (es-obj-get res "done"))
             (do (rawset rec "done" #t) ES-UNDEF)
@@ -792,15 +792,22 @@
       (let ((rec (ji-iter-open (ji-expr right env) #t))
             (cbox (table)))
         (let ((benv (ji-loop-env env cbox)))
-          (with-break (fn (k)
-            (while (not (rawget rec "done"))
-              (js-tick)
-              (let ((val (ji-async-iter-step rec)))
-                (if (not (rawget rec "done"))
-                    (with-break (fn (c)
-                      (rawset cbox "c" c)
-                      (ji-assign-loop-var left val benv
-                        (fn (env2) (ji-stmt body env2 ret k c))))))))))))
+          (let-values ((ok res)
+                       (pcall (fn ()
+                         (with-break (fn (k)
+                           (while (not (rawget rec "done"))
+                             (js-tick)
+                             (let ((val (ji-async-iter-step rec)))
+                               (if (not (rawget rec "done"))
+                                   (with-break (fn (c)
+                                     (rawset cbox "c" c)
+                                     (ji-assign-loop-var left val benv
+                                       (fn (env2) (ji-stmt body env2 ret k c)))))))))))))
+            (if (not (rawget rec "done"))
+                (if ok
+                    (ji-iter-close rec #t)
+                    (do (pcall (fn () (ji-iter-close rec #t))) (fail res))))
+            (if (not ok) (fail res)))))
       (let ((items (es-to-iterable-arr (ji-expr right env))))
         (let ((i (cell 0 "%fo" #t)) (n (es-arr-len items)) (cbox (table)))
           (let ((benv (ji-loop-env env cbox)))
@@ -912,7 +919,7 @@
              (and (= tag "Class") (not (get e 2)))))))
 
 (define (ji-set-fn-name v init-expr name)
-  (if (and init-expr name (= (kind name) "string") (ji-is-anon-fn-expr init-expr) (es-tbl? v))
+  (if (and init-expr name (= (kind name) "string") (ji-is-anon-fn-expr init-expr) (es-object-or-fn? v))
       (let ((cur (rawget v "name")))
         (if (or (es-nil? cur) (= cur ""))
             (let ((descs (es-ensure-descs v))
@@ -956,7 +963,7 @@
           (if (not (es-fn? it-fn))
               (es-throw-type-error (if is-async "Value is not async iterable" "Value is not iterable"))
               (let ((raw-it (es-fn-call it-fn val (es-arr-new))))
-                (if (not (es-tbl? raw-it))
+                (if (not (es-object-or-fn? raw-it))
                     (es-throw-type-error "Iterator result is not an object")
                     (let ((maker (rawget ES-R "make-async-from-sync-iter")))
                       (let ((it (if (and from-sync (es-fn? maker)) (maker raw-it) raw-it))
@@ -970,14 +977,14 @@
   (if (rawget rec "done")
       ES-UNDEF
       (let ((res (es-fn-call (rawget rec "next") (rawget rec "it") (es-arr-new))))
-        (if (not (es-tbl? res))
+        (if (not (es-object-or-fn? res))
             (do (rawset rec "done" #t)
                 (es-throw-type-error "Iterator result is not an object"))
             (if (es-to-bool (es-obj-get res "done"))
                 (do (rawset rec "done" #t) ES-UNDEF)
                 (es-obj-get res "value"))))))
 
-(define (ji-iter-close rec)
+(define (ji-iter-close rec is-async)
   (if (not (rawget rec "done"))
       (let ((it (rawget rec "it")))
         (rawset rec "done" #t)
@@ -985,13 +992,14 @@
           (if (not (es-nullish? ret-fn))
               (if (not (es-fn? ret-fn))
                   (es-throw-type-error "Iterator return is not callable")
-                  (let ((rr (es-fn-call ret-fn it (es-arr-new))))
-                    (if (not (es-tbl? rr))
-                        (es-throw-type-error "Iterator result is not an object")))))))))
+                  (let ((raw-rr (es-fn-call ret-fn it (es-arr-new))))
+                    (let ((rr (if is-async (ji-await-val raw-rr) raw-rr)))
+                      (if (not (es-object-or-fn? rr))
+                          (es-throw-type-error "Iterator result is not an object"))))))))))
 
 (define (ji-iter-close-quiet rec)
   (if (not (rawget rec "done"))
-      (pcall (fn () (ji-iter-close rec)))))
+      (pcall (fn () (ji-iter-close rec #f)))))
 
 (define (ji-iter-rest rec)
   (let ((out (es-arr-new)))
@@ -1028,7 +1036,7 @@
             (if ok
                 (if is-target (ji-assign-target rest tail env) (ji-assign-pat rest tail env))
                 (do (ji-iter-close-quiet rec) (fail tail))))
-          (ji-iter-close rec))
+          (ji-iter-close rec #f))
       (let ((el (get elems i))
             (v (ji-iter-step rec)))
         (if el

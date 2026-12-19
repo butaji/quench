@@ -43,6 +43,10 @@
     (rawset proto sym f)
     f))
 
+(define (es-def-species ctor)
+  (es-def-desc ctor (es-well-known-sym "species")
+    (es-fn-wrap-native (fn (this args) this) "get [Symbol.species]" 0) nil #f #t))
+
 (define (es-def-to-string-tag proto tag)
   (let ((desc (table)))
     (rawset desc "value" tag) (rawset desc "writable" #f)
@@ -563,14 +567,34 @@
     (rawset rec "it" it) (rawset rec "nf" nf)
     (es-arr-push recs rec) (es-arr-push open #t)))
 
-(define (es-zip-open-iters src i n out open)
+(define (es-zip-stream-iters input-it input-nf out open)
   (js-tick)
-  (if (>= i n) out
-      (let ((len (es-arr-len out)))
-        (let ((it (es-zip-try out open len (fn () (es-get-iterator-flattenable (es-arg src i))))))
-          (let ((nf (es-zip-try out open len (fn () (es-iter-get-next it)))))
-            (es-zip-push-rec it nf out open)
-            (es-zip-open-iters src (+ i 1) n out open))))))
+  (let-values ((sok step) (pcall (fn () (es-iter-step input-it input-nf))))
+    (if (not sok)
+        (do (es-zip-close-all-silent out open (- (es-arr-len out) 1))
+            (fail step))
+        (let-values ((dok done) (pcall (fn () (es-to-bool (es-obj-get step "done")))))
+          (if (not dok)
+              (do (es-zip-close-all-silent out open (- (es-arr-len out) 1))
+                  (fail done))
+              (if done out
+                  (let-values ((vok val) (pcall (fn () (es-obj-get step "value"))))
+                    (if (not vok)
+                        (do (es-zip-close-all-silent out open (- (es-arr-len out) 1))
+                            (fail val))
+                        (let ((len (es-arr-len out)))
+                          (let-values ((ok it) (pcall (fn () (es-get-iterator-flattenable val))))
+                            (if (not ok)
+                                (do (es-zip-close-all-silent out open (- len 1))
+                                    (pcall (fn () (es-iter-close input-it)))
+                                    (fail it))
+                                (let-values ((nok nf) (pcall (fn () (es-iter-get-next it))))
+                                  (if (not nok)
+                                      (do (es-zip-close-all-silent out open (- len 1))
+                                          (pcall (fn () (es-iter-close input-it)))
+                                          (fail nf))
+                                      (do (es-zip-push-rec it nf out open)
+                                          (es-zip-stream-iters input-it input-nf out open)))))))))))))))
 
 (define (es-zip-step-all recs open padding results i n any-open any-done mode)
   (js-tick)
@@ -975,8 +999,8 @@
           (fn (this args)
             (es-zip-with-opts args
               (fn (iterables mode pad-opt)
-                (let ((src (es-to-iterable-arr iterables)) (recs (es-arr-new)) (open (es-arr-new)))
-                  (es-zip-open-iters src 0 (es-arr-len src) recs open)
+                (let ((input-it (es-open-iterable iterables)) (recs (es-arr-new)) (open (es-arr-new)))
+                  (es-zip-stream-iters input-it (es-iter-get-next input-it) recs open)
                   (let ((padding (es-zip-try recs open (es-arr-len recs)
                                    (fn () (if (= mode "longest") (es-zip-build-padding-arr pad-opt (es-arr-len recs)) ES-NIL)))))
                     (es-zip-make-iter recs open mode padding
@@ -1030,7 +1054,7 @@
       (es-def-method-nc set-proto "isSupersetOf" (fn (this args) (es-set-is-superset this (es-arg args 0))) 1)
       (es-def-method-nc set-proto "isDisjointFrom" (fn (this args) (es-set-is-disjoint this (es-arg args 0))) 1)
       (es-def-getter-ne set-proto "size" (fn (this args) (es-arr-len (es-require-set this))))
-      (es-def-coll-ctor global "Set" set-proto ES-SET-KEY "add" es-set-init-iter-loop))
+      (es-def-species (es-def-coll-ctor global "Set" set-proto ES-SET-KEY "add" es-set-init-iter-loop)))
 
     ; ---- Map ----
     (let ((map-proto (es-obj-new-proto obj-proto))
@@ -1067,6 +1091,7 @@
               (es-map-get-or-insert items nk (fn () (es-fn-call cb ES-UNDEF (es-args-1 nk))))))) 2)
       (es-def-getter-ne map-proto "size" (fn (this args) (es-arr-len (es-require-map this))))
       (let ((MapCtor (es-def-coll-ctor global "Map" map-proto ES-MAP-KEY "set" es-map-init-iter-loop)))
+        (es-def-species MapCtor)
         (es-def-method-nc MapCtor "groupBy"
           (fn (this args)
             (let ((items (es-to-iterable-arr (es-arg args 0)))
