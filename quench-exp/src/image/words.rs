@@ -16,6 +16,7 @@ words! {
     crate::qc::primitives::roots_word => crate::qc::primitives::set_roots_word,
     crate::qc::native::lua::program_word => crate::qc::native::lua::set_program_word,
     crate::qc::native::qc::program_word => crate::qc::native::qc::set_program_word,
+    crate::qc::native::stdlib::program_word => crate::qc::native::stdlib::set_program_word,
 }
 
 /// The cells' words now.
