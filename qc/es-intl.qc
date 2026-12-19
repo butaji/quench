@@ -75,7 +75,7 @@
   (intl-tbl-from-pairs "en:en-Latn-US en-Latn:en-Latn-US en-Shaw:en-Shaw-GB en-Arab:en-Arab-US en-US:en-Latn-US en-GB:en-Latn-GB en-FR:en-Latn-FR und:en-Latn-US und-Thai:th-Thai-TH und-419:es-Latn-419 und-150:en-Latn-150 und-AT:de-Latn-AT und-Cyrl-RO:bg-Cyrl-RO und-AQ:en-Latn-AQ ro:ro-Latn-RO jbo:jbo-Latn-001 zh:zh-Hans-CN hak:hak-Hans-CN hsn:hsn-Hans-CN nan:nan-Hans-CN yue:yue-Hant-HK es-ES:es-Latn-ES uz-UZ:uz-Latn-UZ hi:hi-Deva-IN aa:aa-Latn-ET he:he-Hebr-IL de:de-Latn-DE cs:cs-Latn-CZ hy:hy-Armn-AM hyw:hyw-Armn-AM"))
 
 (define INTL-MIN-TBL
-  (intl-tbl-from-pairs "en-Latn:en ar-Arab:ar en-US:en en-Latn-US:en en-Shaw-GB:en-Shaw en-Arab-US:en-Arab en-Latn-GB:en-GB en-Latn-FR:en-FR th-Thai-TH:th es-Latn-419:es-419 ru-Cyrl-RU:ru de-Latn-AT:de-AT bg-Cyrl-RO:bg-RO und-Latn-AQ:en-AQ und:en und-AT:de-AT und-Thai:th und-419:es-419 und-150:en-150 jbo-Latn-001:jbo ro-Latn-RO:ro zh-Hans-CN:zh hak-Hans-CN:hak hsn-Hans-CN:hsn nan-Hans-CN:nan yue-Hant-HK:yue es-ES:es uz-UZ:uz"))
+  (intl-tbl-from-pairs "en-Latn:en ar-Arab:ar en-US:en en-Latn-US:en en-Shaw-GB:en-Shaw en-Arab-US:en-Arab en-Latn-GB:en-GB en-Latn-FR:en-FR th-Thai-TH:th es-Latn-419:es-419 ru-Cyrl-RU:ru de-Latn-AT:de-AT bg-Cyrl-RO:bg-RO und-Latn-AQ:en-AQ und:en und-AT:de-AT und-Thai:th und-419:es-419 und-150:en-150 jbo-Latn-001:jbo ro-Latn-RO:ro zh-Hans-CN:zh hak-Hans-CN:hak hsn-Hans-CN:hsn nan-Hans-CN:nan yue-Hant-HK:yue aae-Latn-IT:aae es-ES:es uz-UZ:uz"))
 
 (define INTL-UNIT-SYMS
   (intl-tbl-from-pairs "kilometer-per-hour:km/h mile-per-hour:mph meter-per-second:m/s kilometer:km meter:m centimeter:cm millimeter:mm mile:mi foot:ft inch:in kilogram:kg gram:g pound:lb liter:L celsius:°C fahrenheit:°F degree:° percent:% byte:byte bit:bit"))
@@ -213,6 +213,24 @@
         (if (or (< pl 1) (> pl 8) (not (intl-all-pred? p intl-is-alnum 0 pl)))
             #f (intl-valid-subtags? parts (+ i 1) n)))))
 
+(define (intl-valid-exts? parts i n seen cur-ext t-seen)
+  (js-tick)
+  (if (>= i n) #t
+      (let ((p (js-str-to-lower (es-arg parts i))))
+        (let ((pl (js-str-len p)))
+          (cond ((and (= pl 1) (= p "x")) #t)
+                ((= pl 1)
+                 (if (or (not (es-nil? (rawget seen p))) (and (not (= cur-ext "")) (> i 0) (= (js-str-len (es-arg parts (- i 1))) 1)))
+                     #f
+                     (do (rawset seen p #t)
+                         (intl-valid-exts? parts (+ i 1) n seen p (table)))))
+                ((= cur-ext "t")
+                 (if (and (>= pl 4) (not (es-nil? (rawget t-seen p))))
+                     #f
+                     (do (if (>= pl 4) (rawset t-seen p #t))
+                         (intl-valid-exts? parts (+ i 1) n seen cur-ext t-seen))))
+                (else (intl-valid-exts? parts (+ i 1) n seen cur-ext t-seen)))))))
+
 (define (intl-valid-tag? tag)
   (if (or (not (es-str? tag)) (= (js-str-len tag) 0) (= (js-str-to-lower tag) "en-gb-oed")) #f
       (let ((parts (es-arr-from-raw-tbl (js-str-split tag "-"))))
@@ -221,7 +239,9 @@
               (let ((lang (es-arg parts 0)) (last (es-arg parts (- np 1))) (ll (js-str-len (es-arg parts 0))))
                 (if (or (< ll 2) (> ll 8) (not (intl-all-pred? lang intl-is-alpha 0 ll))
                         (and (> np 1) (= (js-str-len last) 1)))
-                    #f (intl-valid-subtags? parts 1 np))))))))
+                    #f
+                    (and (intl-valid-subtags? parts 1 np)
+                         (intl-valid-exts? parts 1 np (table) "" (table))))))))))
 
 (define (intl-canon-subtags-ext parts i n acc in-ext?)
   (js-tick)
