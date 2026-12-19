@@ -5,7 +5,7 @@
 use cranelift_codegen::ir::{Block, InstBuilder, Value};
 
 use crate::clif::call::SOME;
-use crate::clif::cx::{Cx, Fact, Known, Path, meet, meet_temps};
+use crate::clif::cx::{Cx, Learn, Path, Reg, kinds_of, meet_known};
 use crate::clif::model::Kind;
 use crate::clif::R;
 use crate::block::Ref;
@@ -158,13 +158,21 @@ impl Cx<'_, '_> {
 
     /// Both arms of a branched guard (its condition emitted, `learn` the facts its taken branch
     /// proves): each arm starts from what the guard's path knew, and the join knows what both do.
-    fn branch(&mut self, guard: Ref, learn: Option<(Vec<Value>, Fact)>, then: Option<Ref>, other: Option<Ref>, blocks: (Block, Block, Block), saved: bool) -> R<Flow> {
+    fn branch(&mut self, guard: Ref, learn: Option<Learn>, then: Option<Ref>, other: Option<Ref>, blocks: (Block, Block, Block), saved: bool) -> R<Flow> {
         let (then_b, else_b, join) = blocks;
         let snap = self.known.clone();
-        if let Some((words, fact)) = learn {
-            for w in words {
-                if self.constant(w).is_none() {
+        if let Some(l) = learn {
+            for w in l.words {
+                if let (Some(fact), None) = (l.fact, self.constant(w)) {
                     self.known.facts.insert(w, fact);
+                }
+            }
+            if let Some((t, shape)) = l.table {
+                // The table word is the shape: so is every register that holds it.
+                self.known.shapes.insert(t, shape);
+                let regs: Vec<usize> = self.known.holds.iter().filter(|&(_, &v)| v == t).map(|(&r, _)| r).collect();
+                for r in regs {
+                    self.known.env.insert(r, Reg::Table(shape));
                 }
             }
         }
@@ -190,7 +198,7 @@ impl Cx<'_, '_> {
         self.known = match (tf.ends, ef.ends) {
             (true, false) => else_known,
             (false, true) => then_known,
-            _ => Known { env: meet(&then_known.env, &else_known.env), temps: meet_temps(&then_known.temps, &else_known.temps), ..snap },
+            _ => meet_known(&then_known, &else_known, snap),
         };
         if !ends {
             self.b.switch_to_block(join);
@@ -207,12 +215,12 @@ impl Cx<'_, '_> {
         match kind {
             Kind::Test => {
                 let r = self.call(&name, &g[2..])?;
-                self.known.env = env;
+                self.known.env = kinds_of(env);
                 self.branch_nz(r.word, then, other);
             }
             Kind::Opt => {
                 let r = self.call(&name, &g[3..])?;
-                self.known.env = env;
+                self.known.env = kinds_of(env);
                 let (w0, w1) = r.coded.ok_or_else(|| format!("{}: guard {name} returns no option", self.op))?;
                 self.bind_on_success(g[2], r.word, w0, w1, then, other)?;
             }
