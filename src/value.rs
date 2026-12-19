@@ -65,11 +65,6 @@ impl Value {
         self.0 & PAYLOAD_MASK
     }
 
-    /// Nil and false are the falsy values: NIL | 1 == FALSE, so one OR and one compare.
-    #[inline(always)]
-    pub const fn truthy(self) -> bool {
-        (self.0 | 1) != Self::FALSE.0
-    }
     #[inline(always)]
     pub const fn bool(b: bool) -> Value {
         if b { Self::TRUE } else { Self::FALSE }
@@ -102,10 +97,6 @@ impl Value {
     #[inline(always)]
     pub const fn int_fits(i: i64) -> bool {
         i >= INT_MIN && i <= INT_MAX
-    }
-    #[inline(always)]
-    pub const fn is_int(self) -> bool {
-        self.tag() == TAG_INT
     }
     /// An unboxed integer; the caller has checked `int_fits`.
     #[inline(always)]
