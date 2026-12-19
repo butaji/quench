@@ -33,9 +33,9 @@
 ; The components of tuple c, or #f.
 (define (ar-tuple-items c)
   (cond ((not (= (kind c) "table")) #f)
-        ((= (get c 1) "list") (ar-items-from c 2 (list)))
-        ((and (= (get c 1) "table") (= (len c) 1)) (list))
-        ((ar-filled? c) (ar-filled-items (get c 3) 2 (list)))
+        ((= (get c 1) "list") (ar-items-from c 2 (tuple0)))
+        ((and (= (get c 1) "table") (= (len c) 1)) (tuple0))
+        ((ar-filled? c) (ar-filled-items (get c 3) 2 (tuple0)))
         (else #f)))
 
 ; (let ((t (table))) (do (put! t 1 a1) ... (put! t n an) t)), no component reading t.
@@ -205,7 +205,7 @@
         (ar-raise-defs defs (+ i 1) sigs s
                     (conj out (if (ar-def? d)
                                   (let ((f (get (get d 2) 1)) (cand (ar-params d sigs)))
-                                    (list "define" (ar-raise-sig (get d 2) 2 f cand s (list f)) (ar-raise (get d 3) f sigs cand s)))
+                                    (code2 "define" (ar-raise-sig (get d 2) 2 f cand s (tuple1 f)) (ar-raise (get d 3) f sigs cand s)))
                                   d))))))
 
 (define (ar-raise-sig sig j f cand s out)
@@ -214,7 +214,7 @@
       (ar-raise-sig sig (+ j 1) f cand s (ar-spread out (get sig j) (ar-local f cand s (get sig j))))))
 
 ; `out` with variable v, or its w components when it is raised.
-(define (ar-spread out v w) (if w (ar-concat-into out (ar-parts v w 1 (list)) 1) (conj out v)))
+(define (ar-spread out v w) (if w (ar-concat-into out (ar-parts v w 1 (tuple0)) 1) (conj out v)))
 
 (define (ar-concat-into out xs i) (if (> i (len xs)) out (ar-concat-into (conj out (get xs i)) xs (+ i 1))))
 
@@ -228,14 +228,14 @@
          (if (<= (get c 3) (ar-local f cand s (get c 2))) (.. (get c 2) "_" (get c 3)) "nil"))
         ((and (= (get c 1) "let") (ar-tuple-let c))
          (let ((b (ar-tuple-let c))) (ar-raise-let c (get b 1) (get b 2) f sigs (assoc cand (get b 1) #t) s)))
-        ((and (get sigs (get c 1)) (ar-call-sig c sigs)) (ar-raise-args c 2 (ar-call-sig c sigs) f sigs cand s (list (get c 1))))
+        ((and (get sigs (get c 1)) (ar-call-sig c sigs)) (ar-raise-args c 2 (ar-call-sig c sigs) f sigs cand s (code-open (get c 1))))
         (else (ar-raise-from c 1 f sigs cand s))))
 
 ; Tuple let c of v to initializer t, v's components bound in turn when it is raised.
 (define (ar-raise-let c v t f sigs cand s)
   (let ((w (ar-local f cand s v)))
     (if w
-        (ar-let-parts (ar-parts v w 1 (list)) (ar-init-parts t w f sigs cand s) (ar-raise (get c 3) f sigs cand s) 1)
+        (ar-let-parts (ar-parts v w 1 (tuple0)) (ar-init-parts t w f sigs cand s) (ar-raise (get c 3) f sigs cand s) 1)
         (ar-raise-from c 1 f sigs cand s))))
 
 ; Initializer t's w components, raised: a tuple's, padded, or the replaced candidate's own with
@@ -243,8 +243,8 @@
 (define (ar-init-parts t w f sigs cand s)
   (let ((a (ar-assoc-var t)))
     (if a
-        (ar-replaced (ar-parts (get a 1) w 1 (list)) (get a 2) (ar-raise (get a 3) f sigs cand s) 1 (list))
-        (ar-padded (ar-tuple-items t) w f sigs cand s (list) 1))))
+        (ar-replaced (ar-parts (get a 1) w 1 (tuple0)) (get a 2) (ar-raise (get a 3) f sigs cand s) 1 (tuple0))
+        (ar-padded (ar-tuple-items t) w f sigs cand s (tuple0) 1))))
 
 (define (ar-replaced vs k x i out) (if (> i (len vs)) out (ar-replaced vs k x (+ i 1) (conj out (if (= i k) x (get vs i))))))
 
@@ -255,14 +255,14 @@
       (let ((r (ar-raise (get c i) f sigs cand s)))
         (if (= r (get c i))
             (ar-raise-from c (+ i 1) f sigs cand s)
-            (ar-raise-rest c (+ i 1) f sigs cand s (conj (items-before c 1 i (list)) r))))))
+            (ar-raise-rest c (+ i 1) f sigs cand s (conj (items-before c 1 i (tuple0)) r))))))
 
 (define (ar-raise-rest c i f sigs cand s out)
   (if (> i (len c)) out (ar-raise-rest c (+ i 1) f sigs cand s (conj out (ar-raise (get c i) f sigs cand s)))))
 
 ; (let ((v_i c_i)) ...) nested in order around body.
 (define (ar-let-parts vs cs body i)
-  (if (> i (len vs)) body (list "let" (list (list (get vs i) (get cs i))) (ar-let-parts vs cs body (+ i 1)))))
+  (if (> i (len vs)) body (code2 "let" (tuple1 (tuple2 (get vs i) (get cs i))) (ar-let-parts vs cs body (+ i 1)))))
 
 (define (ar-raise-args c i sig f sigs cand s out)
   (if (> i (len c))
@@ -274,4 +274,4 @@
   (let ((t (and w (ar-init? a))))
     (cond ((not w) (conj out (ar-raise a f sigs cand s)))
           (t (ar-concat-into out (ar-init-parts a w f sigs cand s) 1))
-          (else (ar-concat-into out (ar-parts a w 1 (list)) 1)))))
+          (else (ar-concat-into out (ar-parts a w 1 (tuple0)) 1)))))

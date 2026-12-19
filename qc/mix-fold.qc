@@ -63,12 +63,12 @@
 
 ; args but the last, then chain c's items from index i.
 (define (spliced args c i)
-  (let ((out (list)) (j 1))
+  (let ((out (tuple0)) (j 1))
     (while (< j (len args))
-      (push out (get args j))
+      (code-add! out (get args j))
       (set! j (+ j 1)))
     (while (<= i (len c))
-      (push out (get c i))
+      (code-add! out (get c i))
       (set! i (+ i 1)))
     out))
 
@@ -87,9 +87,9 @@
         (else (prepend "call*" call))))
 
 (define (rest-of t)
-  (let ((out (list)) (i 2))
+  (let ((out (tuple0)) (i 2))
     (while (<= i (len t))
-      (push out (get t i))
+      (code-add! out (get t i))
       (set! i (+ i 1)))
     out))
 
@@ -136,7 +136,7 @@
     (if (constant? c)
         (if (const-value c) (sx (get e 3) env st) (sx (get e 4) env st))
         (let ((t (under-guard c #t e 3 env st)) (f (under-guard c #f e 4 env st)))
-          (if (= f "nil") (list "if" c t) (list "if" c t f))))))
+          (if (= f "nil") (code2 "if" c t) (code3 "if" c t f))))))
 
 ; Branch e[i], where test `c` came out `holds`: x's kind is k, or is not k. It unfolds where sd-if
 ; calls it (JGS 1993 section 5.5), so mix's own BTA keeps the branch static.
@@ -171,7 +171,7 @@
 (define (generic op args)
   (cond ((not (constant? (get args 1))) (prepend op args))
         ((= op "stable") (const-value (get args 1)))
-        (else (list "get" (const-value (get args 1)) (get args 2)))))
+        (else (code2 "get" (const-value (get args 1)) (get args 2)))))
 
 ; The fact's keys: the global's name, and a field's "global.field".
 (define (depend op args st)
@@ -189,7 +189,7 @@
 ; ("GGET" name): a constant name is the global itself.
 (define (sd-gget e env st)
   (let ((n (sx (get e 2) env st)))
-    (if (constant? n) (const-value n) (list "global-get" n))))
+    (if (constant? n) (const-value n) (code1 "global-get" n))))
 
 ; Function f specialized to `key` as `name`, under stable facts: when it relied on any, its
 ; generic version `name%g` too, and each dependency registered.
@@ -202,5 +202,5 @@
         (put! st "stable" #f)
         (push (get st "defs") (spec-def f key gname st))
         (while (<= i (len deps))
-          (push (get st "defs") (list "depend!" (lift (get deps i)) (lift name) gname))
+          (push (get st "defs") (code3 "depend!" (lift (get deps i)) (lift name) gname))
           (set! i (+ i 1))))))

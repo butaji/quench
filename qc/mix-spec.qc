@@ -66,9 +66,9 @@
 (define (push t v) (put! t (+ (len t) 1) v))
 
 (define (prepend x t)
-  (let ((out (list x)) (i 1))
+  (let ((out (code-open x)) (i 1))
     (while (<= i (len t))
-      (push out (get t i))
+      (code-add! out (get t i))
       (set! i (+ i 1)))
     out))
 
@@ -95,7 +95,7 @@
           ((= k "table") (= (get c 1) "quote"))
           (else #t))))
 
-(define (head c) (if (and (= (kind c) "string") (get RESERVED c)) (list "do" c) c))
+(define (head c) (if (and (= (kind c) "string") (get RESERVED c)) (code1 "do" c) c))
 
 (define SPECIAL-FORMS
   (tag-set '("define" "fn" "let" "if" "cond" "and" "or" "do" "set!" "while" "quote" "return" "break"
@@ -137,14 +137,14 @@
   (if (= (len binds) 0)
       body
       (if (applies-binds? binds body st)
-          (let ((out (list)) (k 1) (i 1))
+          (let ((out (tuple0)) (k 1) (i 1))
             (while (<= i (len body))
               (if (and (<= k (len binds)) (= (get body i) (get (get binds k) 1)))
-                  (do (push out (get (get binds k) 2)) (set! k (+ k 1)))
-                  (push out (get body i)))
+                  (do (code-add! out (get (get binds k) 2)) (set! k (+ k 1)))
+                  (code-add! out (get body i)))
               (set! i (+ i 1)))
             out)
-          (list "let" binds body))))
+          (code2 "let" binds body))))
 
 (define (bound-by? binds v)
   (let ((hit #f) (i 1))
@@ -276,9 +276,9 @@
         (else (lift (sv e env st)))))
 
 (define (sx-list e i env st)
-  (let ((out (table)))
+  (let ((out (code-table)))
     (while (<= i (len e))
-      (push out (sx (get e i) env st))
+      (code-add! out (sx (get e i) env st))
       (set! i (+ i 1)))
     out))
 
@@ -290,7 +290,7 @@
           ((= t "LETS") (sx (get e 4) (assoc env (get e 2) (sv (get e 3) env st)) st))
           ((= t "LETD") (sd-let e env st))
           ((= t "DOD") (sd-do e env st))
-          ((= t "SETD") (list "set!" (get env (get e 2)) (sx (get e 3) env st)))
+          ((= t "SETD") (code2 "set!" (get env (get e 2)) (sx (get e 3) env st)))
           ((= t "WHILES") (sd-unroll e env st))
           ((= t "WHILED") (sd-while e env st))
           (else (sd-call e t env st)))))
@@ -303,14 +303,14 @@
         ((= t "FN") (sd-fn e env st))
         ((= t "FNC") (sd-fnc e env st))
         ((= t "GGET") (sd-gget e env st))
-        ((= t "GSET") (list "set!" (sv (get e 2) env st) (sx (get e 3) env st)))
+        ((= t "GSET") (code2 "set!" (sv (get e 2) env st) (sx (get e 3) env st)))
         (else (sd-logic e t env st))))
 
 (define (sd-logic e t env st)
   (cond ((= t "ANDS") (let ((a (sv (get e 2) env st))) (if a (sx (get e 3) env st) (lift a))))
         ((= t "ORS") (let ((a (sv (get e 2) env st))) (if a (lift a) (sx (get e 3) env st))))
-        ((= t "ANDD") (list "and" (sx (get e 2) env st) (sx (get e 3) env st)))
-        ((= t "ORD") (list "or" (sx (get e 2) env st) (sx (get e 3) env st)))
+        ((= t "ANDD") (code2 "and" (sx (get e 2) env st) (sx (get e 3) env st)))
+        ((= t "ORD") (code2 "or" (sx (get e 2) env st) (sx (get e 3) env st)))
         (else (sd-frame e t env st))))
 
 (define (sd-frame e t env st)
@@ -329,7 +329,7 @@
     (if (and (get e 6) (atom? c #f st))
         (sx (get e 4) (assoc env (get e 2) c) st)
         (let ((v (fresh st (get e 5))))
-          (list "let" (list (list v c)) (sx (get e 4) (assoc env (get e 2) v) st))))))
+          (code2 "let" (tuple1 (tuple2 v c)) (sx (get e 4) (assoc env (get e 2) v) st))))))
 
 ; A static part runs for its effect; a dynamic part is residual, a nested do's parts and a static
 ; test's branch its own, and a constant left out where its value is unused. The environment after
@@ -355,16 +355,16 @@
            (while (<= i (len c))
              (push-residual out (get c i))
              (set! i (+ i 1)))))
-        (else (push out c))))
+        (else (code-add! out c))))
 
 (define (sd-do e env st)
-  (let ((out (list "do")))
-    (push out (sx (get e (len e)) (push-parts out e 1 env st) st))
+  (let ((out (code-open "do")))
+    (code-add! out (sx (get e (len e)) (push-parts out e 1 env st) st))
     (if (= (len out) 2) (get out 2) out)))
 
 ; ("WHILES" test body): a static test, so the loop unrolls.
 (define (sd-unroll e env st)
-  (let ((out (list "do")))
+  (let ((out (code-open "do")))
     (while (sv (get e 2) env st)
       (set! env (push-part out (get e 3) env st)))
     out))
@@ -374,16 +374,16 @@
     (put! st "wd" (+ wd 1))
     (let ((body (sx (get e 3) env st)))
       (put! st "wd" wd)
-      (list "while" c body))))
+      (code2 "while" c body))))
 
 ; ("FOR" slot start limit step body): the loop variable a fresh residual variable.
 (define (sd-for e env st)
-  (let ((h (list (fresh st #f) (sx (get e 3) env st) (sx (get e 4) env st) (sx (get e 5) env st)))
+  (let ((h (tuple4 (fresh st #f) (sx (get e 3) env st) (sx (get e 4) env st) (sx (get e 5) env st)))
         (wd (get st "wd")))
     (put! st "wd" (+ wd 1))
     (let ((body (sx (get e 6) (assoc env (get e 2) (get h 1)) st)))
       (put! st "wd" wd)
-      (list "for" h body))))
+      (code2 "for" h body))))
 
 ; ---- calls ----
 
@@ -404,7 +404,7 @@
     d))
 
 (define (unfold-binding f e env st)
-  (let ((env2 (table)) (binds (table)) (i 1))
+  (let ((env2 (table)) (binds (code-table)) (i 1))
     (while (<= i (len (get f F-SLOTS)))
       (bind-arg f i (get e (+ i 2)) env env2 binds st)
       (set! i (+ i 1)))
@@ -418,17 +418,17 @@
           (if (and (get (get f F-SUBST) i) (atom? c (get f F-PURE) st))
               (put! env2 slot c)
               (let ((v (fresh st (get (get f F-ASSIGNED) i))))
-                (push binds (list v c))
+                (code-add! binds (tuple2 v c))
                 (put! env2 slot v))))
         (put! env2 slot (sv a env st)))))
 
 ; ("MEMO" f args...): a call of f specialized to its static arguments, the program point
 ; (f, static values) memoized in the seen list.
 (define (sd-memo e env st)
-  (let ((f (get e 2)) (key (table)) (args (table)) (i 1))
+  (let ((f (get e 2)) (key (table)) (args (code-table)) (i 1))
     (while (<= i (len (get f F-SLOTS)))
       (if (get (get f F-DYN) i)
-          (push args (sx (get e (+ i 2)) env st))
+          (code-add! args (sx (get e (+ i 2)) env st))
           (push key (sv (get e (+ i 2)) env st)))
       (set! i (+ i 1)))
     (prepend (memo-name (get f F-NAME) key st) args)))
@@ -444,26 +444,26 @@
 (define (sd-escape e env st)
   (let ((k (list (get e 2) (get st "fnd") (+ (get st "wd") 1))))
     (let ((body (sx (get e 4) (assoc env (get e 3) k) st)))
-      (if (get k ESC-LABEL) (list "do" body (list "label" (get k ESC-LABEL))) body))))
+      (if (get k ESC-LABEL) (code2 "do" body (code1 "label" (get k ESC-LABEL))) body))))
 
 (define (sd-throw e env st)
   (let ((k (get env (get e 2))))
     (if (not (= (get k 2) (get st "fnd"))) (fail "mix: an escape crosses a function"))
-    (cond ((= (get k 1) "ret") (list "return" (sx (get e 3) env st)))
-          ((and (= (get k 1) "brk") (= (get k 3) (get st "wd"))) (list "break"))
+    (cond ((= (get k 1) "ret") (code1 "return" (sx (get e 3) env st)))
+          ((and (= (get k 1) "brk") (= (get k 3) (get st "wd"))) (code0 "break"))
           (else (if (not (get k ESC-LABEL)) (put! k ESC-LABEL (fresh st #f)))
-                (list "goto" (get k ESC-LABEL))))))
+                (code1 "goto" (get k ESC-LABEL))))))
 
 ; ---- the specializer ----
 
 ; Function f specialized to the static values `key`: the residual definition `name`, a region of
 ; its own (no guard's fact reaches it).
 (define (spec-def f key name st)
-  (let ((env (table)) (params (table)) (i 1) (k 0))
+  (let ((env (table)) (params (code-table)) (i 1) (k 0))
     (while (<= i (len (get f F-SLOTS)))
       (if (get (get f F-DYN) i)
           (let ((v (fresh st (get (get f F-ASSIGNED) i))))
-            (push params v)
+            (code-add! params v)
             (put! env (get (get f F-SLOTS) i) v))
           (do (set! k (+ k 1))
               (put! env (get (get f F-SLOTS) i) (get key k))))
@@ -473,7 +473,7 @@
     (put! st "facts" (table))
     (put! st "names" (table))
     (put! st "renamed" #f)
-    (let ((d (list "define" (prepend name params) (sx (get f F-BODY) env st))))
+    (let ((d (code2 "define" (prepend name params) (sx (get f F-BODY) env st))))
       (if (get st "renamed") (named d (get st "names")) d))))
 
 ; Residual variable v, made before its name was known, named for messages: "x%7" for a variable
