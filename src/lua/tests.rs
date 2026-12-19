@@ -267,7 +267,7 @@ fn deep_nesting_is_an_error() {
 #[test]
 fn chunk_facts() {
     let (b, r) = parse(b"x, t.k = 1, 2 local y = 3 y = 4 function f() z = 5 end function t.m() end", "c").unwrap();
-    assert!(sexp(&b, r).ends_with(" \"c\" (list \"x\" \"y\" \"z\" \"f\") #f)"), "{}", sexp(&b, r));
+    assert!(sexp(&b, r).ends_with(" \"c\" (list \"x\" \"y\" \"z\" \"f\") #f (list \"y\"))"), "{}", sexp(&b, r));
     let (b, r) = parse(b"goto l ::l::", "c").unwrap();
-    assert!(sexp(&b, r).ends_with(" \"c\" (list) #t)"), "{}", sexp(&b, r));
+    assert!(sexp(&b, r).ends_with(" \"c\" (list) #t (list))"), "{}", sexp(&b, r));
 }
