@@ -476,7 +476,10 @@ impl Lower<'_> {
                 let op = self.tag("in");
                 Ok(self.node("Binary", &[op, key_node, right]))
             }
-            Expression::AwaitExpression(aw) => self.expr(&aw.argument),
+            Expression::AwaitExpression(aw) => {
+                let arg = self.expr(&aw.argument)?;
+                Ok(self.node("Await", &[arg]))
+            }
             Expression::YieldExpression(yi) => {
                 let arg = match &yi.argument {
                     Some(e) => self.expr(e)?,
