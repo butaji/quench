@@ -1,9 +1,9 @@
-; sort.qc: table.sort (ltablib.c's auxsort and partition). Transitional: the loops are set! and
-; while until self tail calls compile to loops, then they become tail calls with the state as
-; arguments. The same comparisons and element reads and writes in the same order as Lua, with the
-; values Lua keeps on its stack passed on rather than read again, so an inconsistent comparator or a
-; proxy table sees what it sees under lua5.4. Lua randomizes the pivot after badly unbalanced partitions (seeded from the clock); this uses the
-; middle element throughout. Elements go through metamethods, as lua_geti and lua_seti do.
+; sort.qc: table.sort (ltablib.c's auxsort and partition). The loops are self tail calls with their
+; state as arguments: the same comparisons and element reads and writes in the same order as Lua,
+; with the values Lua keeps on its stack passed on rather than read again, so an inconsistent
+; comparator or a proxy table sees what it sees under lua5.4. Lua randomizes the pivot after badly
+; unbalanced partitions (seeded from the clock); this uses the middle element throughout. Elements
+; go through metamethods, as lua_geti and lua_seti do: the writes are heap-set (prims.qc).
 
 ; Arrays of this many elements or more are "too big" (Lua's INT_MAX bound).
 (define SORT-ARRAY-LIMIT 2147483647)
@@ -14,8 +14,8 @@
 
 ; t[i] = vi, then t[j] = vj (Lua's set2).
 (define (sort-put2 t i vi j vj)
-  (put! t i vi)
-  (put! t j vj))
+  (heap-set t i vi)
+  (heap-set t j vj))
 
 ; The middle element p of lo..up, ordered against lo and up (the span has at least three elements).
 (define (sort-middle t cmp lo p up)
@@ -35,51 +35,47 @@
         (sort-middle t cmp lo p up)
         (if (= (- up lo) 2) nil p))))
 
-; The first index after i, up to top, whose element does not sort before pivot, and its element.
-(define (sort-scan-up t cmp i top pivot)
-  (let ((k (+ i 1)) (ak (get t (+ i 1))))
-    (while (sort-less cmp ak pivot)
-      (if (= k top) (lib-error "invalid order function for sorting"))
-      (set! k (+ k 1))
-      (set! ak (get t k)))
-    (return k ak)))
+; The first index k, from k up to top, whose element ak does not sort before pivot; returns k and ak.
+(define (sort-scan-up t cmp top pivot k ak)
+  (if (sort-less cmp ak pivot)
+      (do (if (= k top) (lib-error "invalid order function for sorting"))
+          (sort-scan-up t cmp top pivot (+ k 1) (get t (+ k 1))))
+      (return k ak)))
 
-; The last index before j, down to i, whose element is not sorted after pivot, and its element.
-(define (sort-scan-down t cmp j i pivot)
-  (let ((k (- j 1)) (ak (get t (- j 1))))
-    (while (sort-less cmp pivot ak)
-      (if (< k i) (lib-error "invalid order function for sorting"))
-      (set! k (- k 1))
-      (set! ak (get t k)))
-    (return k ak)))
+; The last index k, from k down to i, whose element ak is not sorted after pivot; returns k and ak.
+(define (sort-scan-down t cmp i pivot k ak)
+  (if (sort-less cmp pivot ak)
+      (do (if (< k i) (lib-error "invalid order function for sorting"))
+          (sort-scan-down t cmp i pivot (- k 1) (get t (- k 1))))
+      (return k ak)))
+
+; The partition step at i (the scan up's start) and j (the scan down's): swaps the pair and goes on
+; until the scans cross, then puts the pivot at the crossing (the final index) and returns it.
+(define (sort-partition-step t cmp top pivot i j)
+  (let-values ((i2 ai) (sort-scan-up t cmp top pivot (+ i 1) (get t (+ i 1))))
+    (let-values ((j2 aj) (sort-scan-down t cmp i pivot (- j 1) (get t (- j 1))))
+      (if (< j2 i2)
+          (do (sort-put2 t top ai i2 pivot) i2)
+          (do (sort-put2 t i2 aj j2 ai) (sort-partition-step t cmp top pivot i2 j2))))))
 
 ; Partitions lo..up around pivot, which sits at up - 1; returns its final index.
 (define (sort-partition t cmp lo up pivot)
-  (let ((i lo) (j (- up 1)) (top (- up 1)) (p nil))
-    (while (nil? p)
-      (let-values ((i2 ai) (sort-scan-up t cmp i top pivot))
-        (let-values ((j2 aj) (sort-scan-down t cmp j i pivot))
-          (set! i i2)
-          (set! j j2)
-          (if (< j i)
-              (do (sort-put2 t top ai i pivot) (set! p i))
-              (sort-put2 t i aj j ai)))))
-    p))
+  (sort-partition-step t cmp (- up 1) pivot lo (- up 1)))
 
 ; Sorts lo..up: the three ends are ordered, the middle becomes the pivot, the span is partitioned
-; and the smaller side recursed into (the larger one is the loop's next span).
-(define (sort-auxsort t cmp lo up)
-  (let ((l lo) (u up))
-    (while (< l u)
+; and the smaller side recursed into (the larger one is the tail call, a loop).
+(define (sort-auxsort t cmp l u)
+  (if (< l u)
       (let ((p (sort-three t cmp l u)))
         (if (nil? p)
-            (set! l u)
+            nil
             (let ((pivot (get t p)) (aup1 (get t (- u 1))))
               (sort-put2 t p aup1 (- u 1) pivot)
               (let ((q (sort-partition t cmp l u pivot)))
                 (if (< (- q l) (- u q))
-                    (do (sort-auxsort t cmp l (- q 1)) (set! l (+ q 1)))
-                    (do (sort-auxsort t cmp (+ q 1) u) (set! u (- q 1)))))))))))
+                    (do (sort-auxsort t cmp l (- q 1)) (sort-auxsort t cmp (+ q 1) u))
+                    (do (sort-auxsort t cmp (+ q 1) u) (sort-auxsort t cmp l (- q 1))))))))
+      nil))
 
 (defnative (table.sort ...)
   (let ((n (nargs)) (t (check-table (get-va 0) 0 "table.sort" (nargs))))
