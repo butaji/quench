@@ -115,7 +115,6 @@ fn second_projection_of_qc_interp_is_a_compiler() {
     vm.registry.push(compiler);
     let ctext = text(&mut vm, compiler);
     eprintln!("compiler: {} lines, {} bytes", ctext.lines().count(), ctext.len());
-    std::fs::write("/tmp/claude-0/qcc.qc", &ctext).ok();
     let compile = load_residual(&mut vm, qc, compiler);
     for &(src, want) in QC_PROGRAMS {
         let prog = data(&mut vm, src).unwrap();
@@ -144,7 +143,6 @@ fn third_projection_is_cogen() {
     let cogen = generating_extension(&mut vm, ann_spec, "cogen");
     let ctext = text(&mut vm, cogen);
     eprintln!("cogen: {} definitions, {} bytes", ctext.lines().count(), ctext.len());
-    std::fs::write("/tmp/claude-0/cogen.qc", &ctext).ok();
     let cogen_f = load_residual(&mut vm, qc, cogen);
     let p3 = generate(&mut vm, cogen_f, ann_int, "qcc");
     assert_eq!(text(&mut vm, p3), text(&mut vm, p2), "cogen(qc-interp) is the second projection's compiler");
