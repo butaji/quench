@@ -41,7 +41,7 @@
     (rawset t "calendar" "buddhist chinese coptic dangi ethioaa ethiopic gregory hebrew indian islamic islamic-civil islamic-rgsa islamic-tbla islamic-umalqura iso8601 japanese persian roc")
     (rawset t "collation" "big5han compat dict direct ducet emoji eor phonebk pinyin stroke trad")
     (rawset t "currency" "AUD CAD CHF CNY EUR GBP JPY USD")
-    (rawset t "numberingSystem" "adlm ahom arab arabext armn armnlow bali beng bhks brah cakm cham cyrl deva diak ethi finance fullwide gara geor gong gonm grek greklow gujr gukh guru hanidays hanidec hans hansfin hant hantfin hebr hmng hmnp java jpan jpanfin jpanyear kali kawi khmr knda krai lana lanatham laoo latn lepc limb mathbold mathdbl mathmono mathsanb mathsans mlym modi mong mroo mtei mymr mymrepka mymrpao mymrshan nkoo olck orya osma rohg saur shrd sind sinh sora sund takr tamldec telu thai tibt tirh vaii wara wcho")
+    (rawset t "numberingSystem" "adlm ahom arab arabext armn armnlow bali beng bhks brah cakm cham cyrl deva diak ethi finance fullwide gara geor gong gonm grek greklow gujr gukh guru hanidays hanidec hans hansfin hant hantfin hebr hmng hmnp java jpan jpanfin jpanyear kali kawi khmr knda krai lana lanatham laoo latn lepc limb mathbold mathdbl mathmono mathsanb mathsans mlym modi mong mroo mtei mymr mymrepka mymrpao mymrshan mymrtlng nkoo olck orya osma rohg saur shrd sind sinh sora sund takr tamldec telu thai tibt tirh vaii wara wcho")
     (rawset t "timeZone" "America/Los_Angeles America/New_York Asia/Tokyo Europe/London Europe/Paris UTC")
     (rawset t "unit" "acre bit byte celsius centimeter day degree fahrenheit fluid-ounce foot gallon gram hour inch kilogram kilometer liter meter mile millisecond minute month percent pound second week year")
     t))
@@ -49,6 +49,10 @@
 (define INTL-GRANDFATHERED
   (intl-tbl-from-pairs "art-lojban:jbo zh-guoyu:zh zh-hakka:hak zh-min-nan:nan zh-xiang:hsn zh-yue:yue"))
 
+(define INTL-UNIT-SYMS
+  (intl-tbl-from-pairs "kilometer-per-hour:km/h mile-per-hour:mph meter-per-second:m/s kilometer:km meter:m centimeter:cm millimeter:mm mile:mi foot:ft inch:in kilogram:kg gram:g pound:lb liter:L celsius:°C fahrenheit:°F degree:° percent:% byte:byte bit:bit"))
+(define INTL-UNIT-SHORT (intl-tbl-from-pairs "second:sec minute:min hour:hr day:day week:wk month:mo year:yr"))
+(define INTL-UNIT-NARROW (intl-tbl-from-pairs "second:s minute:m hour:h day:d week:w month:m year:y"))
 (define INTL-CUR-SYMS (intl-tbl-from-pairs "EUR:€ GBP:£ JPY:¥ CNY:CN¥"))
 (define INTL-MONTHS (intl-words "January February March April May June July August September October November December"))
 (define INTL-DUR-NARROW (intl-tbl-from-pairs "year:y month:m week:w day:d hour:h minute:m second:s millisecond:ms microsecond:μs nanosecond:ns"))
@@ -441,6 +445,10 @@
         (else e)))
 
 (define (intl-log10-floor mag) (intl-log10-loop mag 0))
+
+(define (intl-unit-symbol unit disp)
+  (let ((u (rawget (if (= disp "narrow") INTL-UNIT-NARROW INTL-UNIT-SHORT) unit)))
+    (if (not (es-nil? u)) u (intl-get-or INTL-UNIT-SYMS unit unit))))
 
 (define (intl-currency-symbol cur disp loc)
   (cond ((or (= disp "code") (= disp "name")) cur)

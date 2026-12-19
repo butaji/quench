@@ -237,7 +237,8 @@
     (if (= r 0)
         (if (= mode "any")
             (es-fn-call (rawget cap "reject") ES-UNDEF (es-args-1 (es-make-agg-err result "All promises were rejected")))
-            (es-fn-call (rawget cap "resolve") ES-UNDEF (es-args-1 result))))))
+            (let-values ((rok rerr) (pcall (fn () (es-fn-call (rawget cap "resolve") ES-UNDEF (es-args-1 result)))))
+              (if (not rok) (es-fn-call (rawget cap "reject") ES-UNDEF (es-args-1 (es-normalize-err rerr)))))))))
 
 (define (es-prom-once-cb called action)
   (es-prom-native (fn (t a)

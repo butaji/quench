@@ -418,7 +418,15 @@
               ((and (>= n 10) (tm-digit? (ES-STR-BYTE tz 1)) (= (ES-STR-BYTE tz 5) 45))
                (if (not (tm-has-tz-designator? tz 11 n))
                    (es-throw-range-error "bare date-time string is not a time zone")
-                   (do (tm-parse-datetime-str tz) tz)))
+                   (let ((dt (tm-parse-datetime-str tz)) (lb (tm-find-byte tz 11 n 91)))
+                     (let ((lim (if (es-nil? lb) n (- lb 1))))
+                       (let ((tp (tm-find-byte tz 11 lim 43)) (tm (tm-find-byte tz 11 lim 45)))
+                         (let ((op (cond ((and (not (es-nil? tp)) (not (es-nil? tm))) (if (< tp tm) tp tm))
+                                         ((not (es-nil? tp)) tp)
+                                         (else tm))))
+                           (if (and (not (es-nil? op)) (> (- (es-arg (tm-parse-offset tz op n) 1) op) 6))
+                               (es-throw-range-error (.. "ISO string " tz " with a sub-minute offset is not a valid time zone"))
+                               tz)))))))
               (else (do (tm-check-no-variant-minus tz 1 n) tz))))))
 
 ; ---- ISO 8601 annotation & date/time/instant/duration parsers ----
@@ -1220,20 +1228,28 @@
 (define (es-install-temporal global obj-proto)
   (tm-init-tables)
   (let ((tm-def-getter (fn (proto name f)
-          (es-def-getter proto name (es-fn-wrap-native f (.. "get " name) 0))))
+          (let ((g (es-fn-wrap-native f (.. "get " name) 0)) (desc (table)))
+            (rawset desc "get" g)
+            (rawset desc "enumerable" #f)
+            (rawset desc "configurable" #t)
+            (es-define-prop proto name desc))))
         (tm-def-slot-getters-loop
           (fn (self proto tag tname pairs i n)
             (js-tick)
             (if (>= i n) #t
                 (let ((p (es-arg pairs i)))
                   (let ((name (es-arg p 0)) (slot (es-arg p 1)))
-                    (es-def-getter proto name
-                      (es-fn-wrap-native
-                        (fn (t a)
-                          (if (and (es-obj? t) (= (rawget t "[[TM]]") tag))
-                              (rawget t slot)
-                              (es-throw-type-error (.. "Method called on incompatible receiver for Temporal." tname))))
-                        (.. "get " name) 0)))
+                    (let ((g (es-fn-wrap-native
+                               (fn (t a)
+                                 (if (and (es-obj? t) (= (rawget t "[[TM]]") tag))
+                                     (rawget t slot)
+                                     (es-throw-type-error (.. "Method called on incompatible receiver for Temporal." tname))))
+                               (.. "get " name) 0))
+                          (desc (table)))
+                      (rawset desc "get" g)
+                      (rawset desc "enumerable" #f)
+                      (rawset desc "configurable" #t)
+                      (es-define-prop proto name desc)))
                   (self self proto tag tname pairs (+ i 1) n))))))
   (let ((tm-def-bgetter (fn (proto tag tname name f)
           (tm-def-getter proto name

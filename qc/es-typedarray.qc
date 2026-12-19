@@ -802,7 +802,6 @@
 
 (define (es-ta-new-instance proto ctor-name bpe buf byte-off byte-len len)
   (let ((o (es-obj-new-proto proto)))
-    (rawset o ES-TAG-KEY ES-KIND-ARR)
     (rawset o "[[TypedArrayName]]" ctor-name)
     (rawset o "[[ViewedArrayBuffer]]" buf)
     (rawset o "[[ByteOffset]]" byte-off)
@@ -854,7 +853,6 @@
                     (es-ta-require-new this global name)
                     (let ((o this) (a0 (es-arg args 0)))
                       (rawset o ES-PROTO-KEY proto)
-                      (rawset o ES-TAG-KEY ES-KIND-ARR)
                       (rawset o "[[TypedArrayName]]" name)
                       (rawset o "[[BytesPerElement]]" bpe)
                       (cond ((or (es-undef? a0) (es-null? a0))
