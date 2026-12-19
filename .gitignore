@@ -21,7 +21,6 @@ Thumbs.db
 /work/
 /evidence/
 /tasks/
-/tests/npm-perf/reports/
 
 # Historical profiler and diagnostic dumps
 *.heapprofile
@@ -31,36 +30,6 @@ Thumbs.db
 
 # Agent session artifacts
 .pi/
-
-# Local JavaScript lint dependencies
-/node_modules
-/tests/node_modules
-/tests/npm-perf/node_modules
-/tests/npm-top300/node_modules
-
-# Test262 checkpoint (auto-created by staged runner)
-.test262_checkpoint
-
-# test262 report
-/target/test262_report.json
-/target/test262_report.md
-
-# quench test byproducts - cp/pull/stream tests create scratch dirs at the repo root
-/cp-error-*/
-/pull-concurrent-*/
-/pull-lifecycle-*/
-/pull-many-*/
-/pull-zlib-*/
-/stage-*.txt
-/stage-????-*/
-# tests/node-compat/stage-N runs may write runtime fixtures next to the .js test
-/tests/node-compat/stage-*/access.txt
-/tests/node-compat/stage-*/read-only
-/tests/node-compat/stage-*/root/
-
-# Compile-cache artifacts a run writes beside its working directory.
-/tests/npm-perf/0/
-/tests/npm-perf/snapshot/
 
 # Python bytecode
 __pycache__/

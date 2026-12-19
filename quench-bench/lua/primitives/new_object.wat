@@ -1,8 +1,0 @@
-(module (type $P (struct (field $a (mut i32)) (field $link (mut (ref null $P)))))
- (func (export "run") (param $n i32) (result i32) (local $o (ref null $P)) (local $i i32)
-  (local.set $i (i32.const 1))
-  (block $done (loop $l (br_if $done (i32.gt_s (local.get $i) (local.get $n)))
-    (local.set $o (struct.new $P (local.get $i) (local.get $o)))
-    (struct.set $P $link (local.get $o) (ref.null $P))
-    (local.set $i (i32.add (local.get $i) (i32.const 1))) (br $l)))
-  (if (result i32) (ref.is_null (local.get $o)) (then (i32.const 0)) (else (struct.get $P $a (local.get $o))))))

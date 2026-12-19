@@ -1,281 +1,80 @@
-## Layers
-#
-# A crate may depend only on crates of its own layer or an inner one: an inner crate cannot name an outer one
-# because Cargo dependencies point inward. Inner to outer:
-#   stack/macros/alloc/layout: quench-stack, quench-macros, quench-alloc, quench-layout
-#   edge:               quench-edge
-#   facts:              quench-facts
-#   rows:               quench-rows
-#   projections:        quench-bjit, quench-emit, quench-compiled, quench-stencil-key, quench-stencils, quench-regexp
-#   runtime:            quench-runtime, quench-runtime-engine, quench-layers, quench
-# Crates outside this vocabulary (quench-intl, quench-temporal, ...) are not yet assigned a layer.
-# Still outer: quench-emit and quench-compiled (projections) depend on quench-runtime (runtime).
+[package]
+name = "qx"
+version = "0.1.0"
+edition = "2024"
+description = "Quench experimental, the only Rust program: the runtime (lib ql, QuenchCode + Lua, interpreter only), its bootstrap binary quench-exp, and the developer tools qx and peak-rss."
+license = "MIT"
+# Explicit targets: the bins are listed below.
+autobins = false
 
+# The one workspace: this package and its build-time macro crate.
 [workspace]
-resolver = "2"
-# The vendored oxc crates are patches ([patch.crates-io]), not members: as members their
-# dev-dependencies (oxc_ast "serialize") would join `--workspace` feature resolution and
-# rebuild the oxc, regexp and runtime graph under a second feature set.
-exclude = ["quench-exp", "vendor/oxc-parser", "vendor/oxc-regular-expression", "vendor/iana-time-zone"]
-members = [
-    "crates/quench-replay",
-    "crates/quench-core",
-    "crates/quench-lua-syntax",
-    "crates/quench-lua-core",
-    "crates/quench-emit",
-    "quench-bench",
-    "crates/quench-gate",
-    "crates/quench-harness",
-    "crates/quench-lint",
-    "crates/quench-lua",
-    "crates/quench-macros",
-    "crates/quench",
-    "crates/quench-node",
-    "crates/quench-node-test",
-    "crates/quench-runtime",
-    "crates/quench-runtime-intl",
-    "crates/quench-runtime-engine",
-    "crates/quench-compiled",
-    "crates/quench-layers",
-    "crates/quench-stack",
-    "crates/quench-kernel-cranelift",
-    "crates/quench-rows",
-    "crates/quench-edge",
-    "crates/quench-layout",
-    "crates/quench-facts",
-    "crates/quench-tier-corpus",
-    "crates/quench-bjit",
-    "crates/quench-stencil-key",
-    "crates/quench-stencils",
-    "crates/quench-alloc",
-    "crates/quench-regexp",
-    "crates/quench-intl",
-    "crates/quench-temporal",
-    "crates/quench-test262",
-    "crates/quench-wasm",
-    "crates/quench-wasm-test",
-    "crates/quench-symbols",
-    "crates/quench-analysis-test",
-]
 
+[lib]
+name = "ql"
+path = "src/lib.rs"
 
-# Function arity and type size are not review caps here; every other clippy lint stays at
-# its default level, plus the redundancy rules below (AGENTS.md "Check once", "One fact, one
-# authoritative representation"): no second lookup, copy or eagerly built value where one
-# suffices. `quench-lint` enforces the same law for duplicated functions and constants.
-[workspace.lints.rust]
-# `stencil_build` is set on the stencil crate's compile (`quench-bjit/build.rs`); the build script mounts the same files without it.
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(quench_metadata)", "cfg(stencil_build)", "cfg(quench_unoptimized)"] }
+[dependencies]
+qc-macro = { path = "qc-macro" }
+# Dev only, feature `clif`: the Cranelift printer of the op Blocks (`qx run --clif`).
+cranelift-codegen = { version = "0.137", optional = true }
+cranelift-frontend = { version = "0.137", optional = true }
+cranelift-jit = { version = "0.137", optional = true }
+cranelift-module = { version = "0.137", optional = true }
+cranelift-native = { version = "0.137", optional = true }
+libc = { version = "0.2", optional = true }
 
-[workspace.lints.clippy]
-too_many_arguments = "allow"
-type_complexity = "allow"
-assigning_clones = "warn"
-implicit_clone = "warn"
-inefficient_to_string = "warn"
-or_fun_call = "warn"
-redundant_clone = "warn"
-set_contains_or_insert = "warn"
+# The bootstrap: the runtime binary `qx build` appends the image to. Its entry is the C `main`
+# (no Rust runtime start), so there is no test harness to build.
+[[bin]]
+name = "quench-exp"
+path = "src/bin/quench-exp.rs"
+test = false
 
-[workspace.dependencies]
-quench-stencil-key = { path = "crates/quench-stencil-key" }
-chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
-chrono-tz = "0.10"
-cranelift-jit = { version = "=0.137.1" }
-cranelift-codegen = { version = "=0.137.1", default-features = false, features = ["std", "host-arch", "x86", "arm64"] }
-cranelift-frontend = { version = "=0.137.1", default-features = false, features = ["std"] }
-cranelift-module = { version = "=0.137.1", default-features = false, features = ["std"] }
-cranelift-native = { version = "=0.137.1", default-features = false }
-cranelift-object = { version = "=0.137.1", default-features = false }
-libc = "0.2"
-memchr = "2"
-rustc-hash = "2.1"
-# The runtime's operation_kinds expander runs once for all JS shards.
-proc-macro2 = "1"
-quote = "1"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-smallvec = { version = "1.15.2", features = ["const_generics"] }
-syn = { version = "2", features = ["full"] }
-iced-x86 = { version = "1.22", default-features = false, features = ["std", "decoder", "block_encoder", "instr_info"] }
-# Mach-O, object writing and the other object formats are added by the members that link them.
-object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "std"] }
-url = "2"
-wasmparser = "0.247"
-wast = "247"
+[[bin]]
+name = "qx"
+path = "src/bin/qx/main.rs"
 
-oxc_allocator = "=0.153.0"
-oxc_ast = "=0.153.0"
-oxc_ast_visit = "=0.153.0"
-oxc_diagnostics = "=0.153.0"
-oxc_parser = "=0.153.0"
-oxc_regular_expression = "=0.153.0"
-oxc_semantic = "=0.153.0"
-oxc_span = "=0.153.0"
-oxc_syntax = "=0.153.0"
-turso_core = { version = "=0.9.0-pre.5", default-features = false }
-turso_parser = "=0.9.0-pre.5"
+[[bin]]
+name = "peak-rss"
+path = "src/bin/peak-rss.rs"
 
-[profile.dev]
-# Minimize compiler work for the default edit/compile cycle. Use `iteration`
-# when executing binaries matters more than compile latency.
-opt-level = 0
-debug = 0
-split-debuginfo = "unpacked"
-incremental = true
-codegen-units = 256
-
-# Optimize the repeated LLVM scans without optimizing the whole build script.
-[profile.dev.package.quench-stencil-key]
-opt-level = 2
-codegen-units = 1
-
-[profile.dev.package.quench-runtime-engine]
-codegen-units = 1024
-
-[profile.dev.package.quench-compiled]
-codegen-units = 1024
-
-[profile.dev.package.quench-runtime]
-codegen-units = 1024
-
-# The one shipping profile. Fat LTO beat thin LTO on the x86_64 scoreboard host
-# (JetStream 3, 2 interleaved rounds, 2026-11-07: thin -3.7% no-JIT, -1.0% JIT, RSS +1-2%),
-# and target-cpu=x86-64-v3 measured within noise (-0.4% no-JIT, +1.8% JIT), so the binary
-# stays baseline x86-64 (Linear TOD-1467). The symbol table stays: a trained link order
-# names symbols (crates/quench/build.rs), and tools/check-lane-tail-calls.sh reads
-# them. It is not loaded at run time.
 [profile.release]
 opt-level = 3
 lto = "fat"
 codegen-units = 1
-strip = "debuginfo"
 panic = "abort"
+debug = 1
 
-[profile.release.package.quench-stencil-key]
-opt-level = 2
-codegen-units = 1
+# Counting dispatch for `qx prof`.
+[features]
+prof = []
+clif = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-jit", "dep:cranelift-module", "dep:cranelift-native", "dep:libc"]
 
-# Fast optimized execution for iterative conformance work, without whole-
-# program LTO invalidating the incremental build graph after each runtime edit.
-# The release profile remains the performance authority. This is the edit/measure
-# loop: on the M4 host a quench edit rebuilds in ~2 s, while `release` stays
-# non-incremental because it is the qualified artifact.
-[profile.iteration]
-inherits = "release"
-# Share dependency artifacts between iterative binaries and Rust API tests,
-# which require unwinding. Release retains abort-on-panic.
-panic = "unwind"
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+# The feedback loop for the rare Rust edit: no LTO, incremental, light optimization.
+[profile.dev-fast]
+inherits = "dev"
 opt-level = 1
 lto = false
-codegen-units = 256
 incremental = true
-
-# THE dev-loop profile: always build and measure here (`cargo build --profile experiment -p
-# quench`, persistent target dir, never `cargo clean`). Release code generation without
-# LTO and with 256 incremental codegen units, so a one-line edit in any crate rebuilds
-# quench in ~13 s (cgu 16 took ~137 s: each edit recompiled 1/16 of the crate in one
-# LLVM unit). Judge deltas under ~10% by callgrind fixed-work instruction counts, since
-# layout alone swings scores; `release` stays the final shipping artifact.
-[profile.experiment]
-inherits = "release"
-opt-level = 3
-lto = false
-codegen-units = 256
-incremental = true
+debug-assertions = true
+# Symbols only, as release-thin: `qx prof` reads callgrind's function names, not line tables.
 debug = 0
-strip = "none"
+# The VM's integer arithmetic wraps as in release (`lt_num`'s `i.abs()` of i64::MIN would panic).
+overflow-checks = false
 
-# A static image's cold support: code size over instruction throughput. `quench compile
-# --profile aot-compact` builds the support libs here; the guest's JavaScript objects stay
-# Cranelift's own optimized code (`aot_image::object`). The host CLI remains `experiment`.
-# The engine instantiates the staged handler language (`#[inline(always)]`, generic over stage and frame) in most of
-# its 411 modules: merged into 256 units, a staged edit redid 252 of them (887 s at -j2). One unit per module keeps an
-# edit to the units whose modules inline the edited code.
-[profile.experiment.package.quench-runtime-engine]
-codegen-units = 1024
-
-[profile.experiment.package.quench-compiled]
-codegen-units = 1024
-
-# rustc infers cross-crate inlining of small leaf functions only for a crate built without incremental
-# compilation: incremental, every call from the engine's rows into the fact, row and layout crates' one-line
-# accessors (`Specialization::fact`, `Lattice::join`, `StringRecordHead::is_rope`) stayed a call and made its
-# row spill. These crates are small and edited rarely, so a full rebuild of one costs seconds.
-[profile.experiment.package.quench-edge]
-incremental = false
-
-[profile.experiment.package.quench-facts]
-incremental = false
-
-[profile.experiment.package.quench-layout]
-incremental = false
-
-[profile.experiment.package.quench-rows]
-incremental = false
-
-# The one measurement profile: every official number (board, Ir A/B, Jones count) is built here, with stencils,
-# from a clean target. `experiment` code generation, but nothing incremental: an incremental build re-partitions
-# its codegen units after a cache clear and moves inlining, which swung no-jit AWFY Ir by ~5% on one tree
-# (12-16). A non-incremental build of one tree partitions the same way every time.
-[profile.measure]
-inherits = "experiment"
-incremental = false
-
-[profile.aot-compact]
-inherits = "experiment"
-opt-level = "z"
-lto = "thin"
-codegen-units = 16
-panic = "abort"
-strip = "symbols"
-
-# Targeted library tests in a short change-test cycle: `experiment` compiled with crate-local
-# ThinLTO and full optimization, where an edit to one test re-ran ThinLTO and LLVM passes over
-# most of quench-runtime's 256 units (time-passes: 330 s ThinLTO + 294 s passes of 725 s).
-[profile.test-cycle]
-inherits = "experiment"
-opt-level = 1
-lto = "off"
-
-# Correctness smoke and fold checks: `experiment` without crate-local ThinLTO. With ThinLTO an edit
-# anywhere in quench-runtime regenerated all 256 units of the `quench` crate, where Vm<NodeHost> is
-# monomorphized (17 min at -j1, 800 s of it `quench` codegen); without it incremental reuses the
-# units the edit does not reach. Measurements stay on `experiment` and the stencil build.
-[profile.smoke]
-inherits = "experiment"
-lto = "off"
-
-# quench-runtime holds every row since the host is erased (TOD-2034): an incremental session of
-# it peaks at 13.5 GB at -j1 or -j2 (fresh, or after a one-line edit), and the 13.8 GB box kills
-# it. Non-incremental it peaks at about 6 GB at -j1 (820 s, 717 s of it LLVM on one thread) and
-# 12 GB at -j2 (8 min). Until the crate's compile memory is cut, it builds non-incremental here.
-[profile.smoke.package.quench-runtime]
-incremental = false
-
-# Native SDK consumers link optimized machine-code archive members directly.
-# This keeps whole-image LLVM optimization out of repeated SDK consumer links.
-[profile.native-support]
+# A rebuild in seconds for a quick look: no LTO, incremental. Its Ir is not the release's
+# (call-heavy primitives read up to 50% higher); `qx prim` on the release build decides.
+# 256 codegen units: an edit recompiles a smaller unit (a code edit to the lib, 3.3 s to 2.5 s;
+# a clean build, 53 s to 17 s, on 4 cores).
+[profile.release-thin]
 inherits = "release"
-lto = false
-
-# Optimized measurements with full address-to-source attribution. DWARF makes
-# samples explainable; operation counts still come from explicit counters.
-[profile.profiling]
-inherits = "release"
-debug = true
-strip = "none"
-
-# Dependencies only need line tables (callgrind/perf map addresses to lines); full DWARF stays on
-# the workspace crates being profiled. The dev-loop profiles (dev, experiment, test-cycle, smoke)
-# are debug = 0 already, so `package."*" debug = "line-tables-only"` there would add debug info.
-[profile.profiling.package."*"]
-debug = "line-tables-only"
-
-[patch.crates-io]
-iana-time-zone = { path = "vendor/iana-time-zone" }
-oxc_parser = { path = "vendor/oxc-parser" }
-oxc_regular_expression = { path = "vendor/oxc-regular-expression" }
-cranelift-codegen = { path = "vendor/cranelift-codegen" }
-cranelift-frontend = { path = "vendor/cranelift-frontend" }
-
+lto = "off"
+codegen-units = 256
+incremental = true
+# No debuginfo (inherited `debug = 1` from release): callgrind and `qx prof` attribute costs by
+# symbol, the ELF symbol table stays, and nothing reads line tables. Halves the target after a test run.
+debug = 0
