@@ -57,7 +57,7 @@
 
 (define (li-statement b i env ret brk until)
       (let ((s (get b i)) (tag (get (get b i) 1)))
-        (cond ((= tag "local") (li-local s KIDS b i env env ret brk until))
+        (cond ((= tag "local") (li-closes (get s 3) KIDS env (get s 2)) (li-local s KIDS b i env env ret brk until))
               ((= tag "localfunc")
                (let ((c (cell nil (get s 3))))
                  (let ((inner (ic-extend env (get s 3) c)))
@@ -330,6 +330,12 @@
 (define (li-const-key name) (.. "<const>" name))
 
 (define (li-attrib n env) (if (= (kind n) "string") env (ic-extend env (li-const-key (li-name n)) #t)))
+
+; The names of a local statement at line: a <close> one is refused at compile time (as lua.qc did).
+(define (li-closes names j env line)
+  (cond ((> j (len names)) nil)
+        ((and (= (kind (get names j)) "table") (= (get (get names j) 4) "close")) (li-error env line "<close> variables are not supported"))
+        (else (li-closes names (+ j 1) env line))))
 
 (define (li-const? name env)
   (cond ((not env) #f)

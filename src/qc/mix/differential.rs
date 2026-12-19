@@ -22,9 +22,6 @@ const PROGRAMS: &[(&str, &[&str])] = &[
     ("lua-interp", project::LUA_INTERP.source),
     ("mix-resolve", &["qc/mix-resolve.qc"]),
     ("mix-bta", &["qc/mix-bta.qc"]),
-    ("lua-scope", &["qc/lua-scope.qc"]),
-    ("lua-expr", &["qc/lua-expr.qc"]),
-    ("lua", &["qc/lua.qc"]),
     ("forms", &["src/qc/forms.qc"]),
     ("values", &["src/qc/values.qc"]),
 ];

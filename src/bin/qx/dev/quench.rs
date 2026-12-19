@@ -1,5 +1,5 @@
 //! `qx build [-o OUT]`: the runtime binary, quench. The bootstrap (the `quench-exp` beside `qx`, built by
-//! cargo with it) builds the startup heap with the Lua compiler of `qc/lua-*.qc` and the standard
+//! cargo with it) builds the startup heap with the generated Lua compiler of `qc/gen/lua-compiler.qc` and the standard
 //! library of `qc/lib/*.qc` as they are on disk (`ql::qc::disk`); that heap becomes OUT's `.qdata`, the Cranelift handlers it prints from `qc/ops` its `.qcode`. Every build writes the
 //! whole binary, atomically. Each step is skipped when the content it depends on is unchanged.
 
@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-use super::session::{LUA_SOURCES, root};
+use super::session::{GEN_PATH, root};
 use ql::image;
 
 /// The binary written when no `-o` is given, under the crate root.
@@ -49,9 +49,9 @@ pub fn bootstrap() -> Result<PathBuf, String> {
     Ok(exe.with_file_name(BOOTSTRAP))
 }
 
-/// The Lua compiler's sources on disk.
+/// The generated Lua compiler's source on disk.
 fn sources() -> Vec<PathBuf> {
-    LUA_SOURCES.iter().map(|p| root().join(p)).collect()
+    vec![root().join(GEN_PATH)]
 }
 
 /// Where the bootstrap writes the handlers' code (`.qcode`) beside the image `qdata`.
