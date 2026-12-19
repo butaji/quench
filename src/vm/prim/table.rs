@@ -125,15 +125,33 @@ pub(crate) fn field_set(vm: &mut Vm, t: Value, s: *const Site, v: Value) -> bool
     }
 }
 
-/// The array element `t[i]`, when `t` is a table and the element a non-nil array item.
+/// The raw value of the string key `k` in table `t` (nil when absent): `Table::get_str`.
+#[inline(always)]
+pub(crate) fn str_get(t: Value, k: Value) -> Value {
+    // SAFETY: a table value references a live table; a string value references a live string.
+    unsafe { (*t.as_ptr::<Table>()).get_str(k.as_ptr()) }
+}
+
+/// `t[i]` for a table `t` and a string or integer key `i` in its array part, without a runtime
+/// lookup: a nil answer is nil when `t` has no metatable (no `__index` applies), else a miss.
 #[inline(always)]
 pub(crate) fn index_get(t: Value, i: Value) -> Option<Value> {
-    if !(t.is(TAG_TABLE) && i.is_int()) {
+    if !t.is(TAG_TABLE) {
         return None;
     }
+    let v = if i.is(TAG_STR) {
+        str_get(t, i)
+    } else if i.is_int() {
+        // SAFETY: a table value references a live table.
+        *unsafe { (*t.as_ptr::<Table>()).arr() }.get((i.as_int() as usize).wrapping_sub(1))?
+    } else {
+        return None;
+    };
+    if !v.is_nil() {
+        return Some(v);
+    }
     // SAFETY: a table value references a live table.
-    let arr = unsafe { (*t.as_ptr::<Table>()).arr() };
-    arr.get((i.as_int() as usize).wrapping_sub(1)).copied().filter(|v| !v.is_nil())
+    unsafe { (*t.as_ptr::<Table>()).meta().is_null() }.then_some(Value::NIL)
 }
 
 /// `t[i] = v` for an integer `i` straight into a table without a metatable.

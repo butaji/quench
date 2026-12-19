@@ -251,6 +251,12 @@
                   (if (dictionary? s) (bind (at (dict-entry tp s)) (if (eq v crate::value::NIL_BITS) (none) (seq (store-entry at v) (some)))) (none)))
               (none)))
         (none))))
+; The raw value of string key K in table T (nil when absent): the shape's slot or the dictionary's
+; entry (table.rs str_get).
+(defprim str-get val prim::str_get 24)
+; T[I] for a string key (its raw value; nil is the answer when T has no metatable) or an integer
+; key in the array part (likewise for a nil item); integer keys past the array part and other
+; keys go to the runtime.
 (defprim index-get opt prim::index_get 24
   (fn (t i)
     (if (is-table t)
@@ -259,9 +265,12 @@
               (let (k (isub (as-int i) 1))
                 (if (ult k (table-arr-len tp))
                     (let (v (load (item (table-arr tp) k)))
-                      (if (ne v crate::value::NIL_BITS) (some v) (none)))
+                      (if (ne v crate::value::NIL_BITS) (some v) (absent tp)))
                     (none))))
-            (none))
+            (if (is-tag i crate::value::TAG_STR)
+                (let (v (prim str-get t i))
+                  (if (ne v crate::value::NIL_BITS) (some v) (absent (address t))))
+                (none)))
         (none))))
 ; An integer-key store into the array part, or an append with room (the hash part and growth are
 ; the slow path's).
