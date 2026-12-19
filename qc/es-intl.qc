@@ -39,11 +39,11 @@
 (define INTL-SUPPORTED-TBL
   (let ((t (table)))
     (rawset t "calendar" "buddhist chinese coptic dangi ethioaa ethiopic gregory hebrew indian islamic islamic-civil islamic-rgsa islamic-tbla islamic-umalqura iso8601 japanese persian roc")
-    (rawset t "collation" "big5han compat dict direct ducet emoji eor gb2312 phonebk phonetic pinyin stroke trad traditio")
+    (rawset t "collation" "big5han compat dict direct ducet emoji eor gb2312 phonebk phonetic pinyin reformed stroke trad traditio")
     (rawset t "currency" "AUD CAD CHF CNY EUR GBP JPY USD")
     (rawset t "numberingSystem" "adlm ahom arab arabext armn armnlow bali beng bhks brah cakm cham cyrl deva diak ethi finance fullwide gara geor gong gonm grek greklow gujr gukh guru hanidays hanidec hans hansfin hant hantfin hebr hmng hmnp java jpan jpanfin jpanyear kali kawi khmr knda krai lana lanatham laoo latn lepc limb mathbold mathdbl mathmono mathsanb mathsans mlym modi mong mroo mtei mymr mymrepka mymrpao mymrshan mymrtlng nagm native newa nkoo olck onao orya osma outlined rohg roman romanlow saur segment shrd sind sinh sora sund sunu takr talu taml tamldec telu thai tibt tirh tnsa tols vaii wara wcho")
     (rawset t "timeZone" "America/Los_Angeles America/New_York Asia/Tokyo Europe/London Europe/Paris UTC")
-    (rawset t "unit" "acre bit byte celsius centimeter day degree fahrenheit fluid-ounce foot gallon gigabit gigabyte gram hour inch kilogram kilometer liter meter mile millisecond minute month percent pound second week year")
+    (rawset t "unit" "acre bit byte celsius centimeter day degree fahrenheit fluid-ounce foot gallon gigabit gigabyte gram hectare hour inch kilogram kilometer liter meter mile millisecond minute month percent pound second week year")
     t))
 
 (define INTL-GRANDFATHERED
@@ -749,7 +749,14 @@
   (js-tick)
   (if (>= i 10)
       (if (and has-pos has-neg) (es-throw-range-error "Duration fields must have the same sign")
-          (do (rawset r "neg" has-neg) r))
+          (let ((y (intl-abs (rawget r "years"))) (mo (intl-abs (rawget r "months"))) (w (intl-abs (rawget r "weeks")))
+                (sec (+ (+ (+ (* (intl-abs (rawget r "days")) 86400) (* (intl-abs (rawget r "hours")) 3600))
+                           (+ (* (intl-abs (rawget r "minutes")) 60) (intl-abs (rawget r "seconds"))))
+                        (+ (/ (intl-abs (rawget r "milliseconds")) 1000)
+                           (+ (/ (intl-abs (rawget r "microseconds")) 1000000) (/ (intl-abs (rawget r "nanoseconds")) 1000000000))))))
+            (if (or (>= y 4294967296) (>= mo 4294967296) (>= w 4294967296) (>= sec 9007199254740992))
+                (es-throw-range-error "Duration value out of range"))
+            (rawset r "neg" has-neg) r))
       (let ((k (es-arg INTL-DUR-FIELDS i)))
         (let ((v (intl-dur-read-field raw k)))
           (rawset r k v)
@@ -760,11 +767,11 @@
         ((= style "long") (if (= abs-v 1) unit (.. unit "s")))
         (else (rawget INTL-DUR-SHORT unit))))
 
-(define (intl-dur-push-unit out val unit style display)
+(define (intl-dur-push-unit out val unit style display neg)
   (if (or (= display "always") (not (= val 0)))
       (let ((av (intl-abs val)) (first? (= (es-arr-len out) 0)))
         (if (not first?) (es-arr-push out (intl-make-part "literal" (if (= style "narrow") " " ", "))))
-        (if (and first? (< val 0)) (es-arr-push out (intl-make-part-u "minusSign" "-" unit)))
+        (if (and first? neg) (es-arr-push out (intl-make-part-u "minusSign" "-" unit)))
         (es-arr-push out (intl-make-part-u "integer" (intl-group-int (es-num-to-str av) ",") unit))
         (if (not (= style "narrow")) (es-arr-push out (intl-make-part-u "literal" " " unit)))
         (es-arr-push out (intl-make-part-u "unit" (intl-dur-unit-label unit style av) unit)))))
@@ -773,7 +780,7 @@
   (js-tick)
   (if (>= i end) out
       (let ((fk (es-arg INTL-DUR-FIELDS i)) (uk (es-arg INTL-DUR-SING i)))
-        (intl-dur-push-unit out (rawget d fk) uk (rawget df (.. "[[" fk "]]")) (rawget df (.. "[[" fk "Display]]")))
+        (intl-dur-push-unit out (rawget d fk) uk (rawget df (.. "[[" fk "]]")) (rawget df (.. "[[" fk "Display]]")) (rawget d "neg"))
         (intl-dur-push-range df d out (+ i 1) end))))
 
 (define (intl-dur-format-parts df raw)
@@ -799,16 +806,18 @@
                       (if (and show-m show-s) (es-arr-push out (intl-make-part "literal" ":")))
                       (if show-s (es-arr-push out (intl-make-part-u "integer" (es-pad-zero (intl-abs s) 2) "second")))
                       (if has-sub
-                          (let ((frac (intl-trim-right-zeros (.. (es-pad-zero (intl-abs ms) 3) (es-pad-zero (intl-abs us) 3) (es-pad-zero (intl-abs ns) 3)))))
-                            (if (> (js-str-len frac) 0)
-                                (do (es-arr-push out (intl-make-part-u "decimal" "." "second"))
-                                    (es-arr-push out (intl-make-part-u "fraction" frac "second"))))))))
+                          (let ((raw-frac (.. (es-pad-zero (intl-abs ms) 3) (es-pad-zero (intl-abs us) 3) (es-pad-zero (intl-abs ns) 3)))
+                                (fd (rawget df "[[fractionalDigits]]")))
+                            (let ((frac (if (es-undef? fd) (intl-trim-right-zeros raw-frac) (js-str-slice raw-frac 0 fd))))
+                              (if (> (js-str-len frac) 0)
+                                  (do (es-arr-push out (intl-make-part-u "decimal" "." "second"))
+                                      (es-arr-push out (intl-make-part-u "fraction" frac "second")))))))))
                 (if (not sub-num?) (intl-dur-push-range df d out 7 10))))))
         (do
           (intl-dur-push-range df d out 4 7)
           (intl-dur-push-range df d out 7 10)))
     (if (and (= (es-arr-len out) 0) (= style "digital"))
-        (intl-dur-push-unit out 0 "second" (rawget df "[[seconds]]") "always"))
+        (intl-dur-push-unit out 0 "second" (rawget df "[[seconds]]") "always" #f))
     out))
 
 (define INTL-DUR-RESOLVED-PAIRS
@@ -1269,7 +1278,11 @@
       (es-def-method df-proto "formatToParts"
         (fn (this args) (intl-require-slot this "[[Locale]]" "Intl.DurationFormat") (intl-dur-format-parts this (es-arg args 0))) 1)
       (es-def-method df-proto "resolvedOptions"
-        (fn (this args) (intl-require-slot this "[[Locale]]" "Intl.DurationFormat") (intl-copy-slots (es-obj-new) this INTL-DUR-RESOLVED-PAIRS 0 23)) 0)
+        (fn (this args)
+          (intl-require-slot this "[[Locale]]" "Intl.DurationFormat")
+          (let ((o (intl-copy-slots (es-obj-new) this INTL-DUR-RESOLVED-PAIRS 0 23))
+                (fd (rawget this "[[fractionalDigits]]")))
+            (if (not (es-undef? fd)) (rawset o "fractionalDigits" fd)) o)) 0)
       (intl-def-svc intl "DurationFormat" df-proto
         (fn (this args)
           (es-require-new this "Intl.DurationFormat")
@@ -1301,6 +1314,8 @@
                               (es-throw-range-error "Invalid seconds style after numeric minutes"))
                           (let ((s-num (or (= ss "numeric") (= ss "2-digit"))))
                             (let ((mss (if (es-undef? raw-mss) (if s-num "numeric" def-date) raw-mss)))
+                              (if (and s-num (not (= mss "numeric")))
+                                  (es-throw-range-error "Invalid milliseconds style after numeric seconds"))
                               (let ((ms-num (= mss "numeric")))
                                 (let ((uss (if (es-undef? raw-uss) (if ms-num "numeric" def-date) raw-uss)))
                                   (if (and ms-num (not (= uss "numeric")))

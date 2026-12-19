@@ -1538,17 +1538,19 @@
           (let ((su (rawget opts "smallestUnit"))
                 (ri (rawget opts "roundingIncrement"))
                 (rm (rawget opts "roundingMode")))
-            (if (es-undef? su) diff-ns
-                (if (or (= su "year") (= su "years") (= su "month") (= su "months") (= su "week") (= su "weeks"))
-                    diff-ns
-                    (tm-round-ns diff-ns
-                      (* (tm-unit-ns su allow-day) (if (es-undef? ri) 1 ri))
-                      (if (es-undef? rm) "trunc" rm)))))))
+            (if (and (es-undef? su) (es-undef? ri)) diff-ns
+                (let ((sus (if (es-undef? su) "nanosecond" su)))
+                  (if (or (= sus "year") (= sus "years") (= sus "month") (= sus "months") (= sus "week") (= sus "weeks"))
+                      diff-ns
+                      (tm-round-ns diff-ns
+                        (* (tm-unit-ns sus allow-day) (if (es-undef? ri) 1 ri))
+                        (if (es-undef? rm) "trunc" rm))))))))
         (tm-round-int-opt (fn (val opts u1 u2)
           (let ((su (rawget opts "smallestUnit"))
                 (ri (rawget opts "roundingIncrement"))
                 (rm (rawget opts "roundingMode")))
-            (if (and (not (es-undef? su)) (or (= su u1) (= su u2)))
+            (if (or (and (not (es-undef? su)) (or (= su u1) (= su u2)))
+                    (and (es-undef? su) (not (es-undef? ri))))
                 (tm-round-ns val (if (es-undef? ri) 1 ri) (if (es-undef? rm) "trunc" rm))
                 val))))
         (T (es-obj-new))
