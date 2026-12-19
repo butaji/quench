@@ -49,10 +49,12 @@ debug-assertions = true
 # The VM's integer arithmetic wraps as in release (`lt_num`'s `i.abs()` of i64::MIN would panic).
 overflow-checks = false
 
-# A rebuild in seconds for a quick look: no LTO, 16 codegen units, incremental. Its Ir is not the
-# release's (call-heavy primitives read up to 50% higher); `qx prim` on the release build decides.
+# A rebuild in seconds for a quick look: no LTO, incremental. Its Ir is not the release's
+# (call-heavy primitives read up to 50% higher); `qx prim` on the release build decides.
+# 256 codegen units: an edit recompiles a smaller unit (a code edit to the lib, 3.3 s to 2.5 s;
+# a clean build, 53 s to 17 s, on 4 cores).
 [profile.release-thin]
 inherits = "release"
 lto = "off"
-codegen-units = 16
+codegen-units = 256
 incremental = true
