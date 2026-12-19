@@ -13,7 +13,7 @@
 
 (defop (Closure)
   (rt (prim closure (r a) vm base (n b))
-      (prim gc vm)))
+      (call gc-point)))
 
 (defop (VarArg) (rt (prim vararg vm base (n a) (n c))))
 
