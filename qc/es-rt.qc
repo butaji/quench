@@ -2806,8 +2806,9 @@
                   (js-str-slice s st)
                   (let ((cnt (es-to-int-or-inf (es-arg args 1))))
                     (if (<= cnt 0) "" (js-str-slice s st (+ st cnt))))))))) 2)
-    (es-def-method str-proto (es-well-known-sym "iterator")
-      (fn (this args) (es-make-str-iter (es-str-this this))) 0)
+    (let ((it-fn (es-def-method str-proto (es-well-known-sym "iterator")
+                   (fn (this args) (es-make-str-iter (es-str-this this))) 0)))
+      (es-def-data-desc it-fn "name" "[Symbol.iterator]" #f #f #t))
     (es-def-method str-proto "split"
       (fn (this args)
         (es-require-coercible this)
@@ -2840,8 +2841,8 @@
                   (if is-new
                       (es-init-str-obj this v)
                       v)))) 1)))
-      (es-def-method StringCtor "fromCharCode" (fn (this args) (es-call-raw-fn js-str-from-char-code args)) 1)
-      (es-def-method StringCtor "fromCodePoint" (fn (this args) (es-call-raw-fn js-str-from-code-point args)) 1)
+      (es-def-method StringCtor "fromCharCode" (fn (this args) (es-call-raw-fn js-str-from-char-code (es-map-to-num args 0 (es-arg-len args) (es-arr-new)))) 1)
+      (es-def-method StringCtor "fromCodePoint" (fn (this args) (es-call-raw-fn js-str-from-code-point (es-map-to-num args 0 (es-arg-len args) (es-arr-new)))) 1)
       (es-def-method StringCtor "raw"
         (fn (this args)
           (let ((tmpl (es-require-coercible (es-arg args 0))))
@@ -4961,6 +4962,13 @@
     (es-require-coercible flags)
     (if (< (js-str-index-of (es-to-str flags) "g" 0) 0)
         (es-throw-type-error (.. fn-name " called with a non-global RegExp argument")))))
+
+(define (es-map-to-num args i n out)
+  (js-tick)
+  (if (>= i n)
+      out
+      (do (es-arr-push out (es-to-num (es-arg args i)))
+          (es-map-to-num args (+ i 1) n out))))
 
 (define (es-str-concat-args acc args i n)
   (js-tick)
