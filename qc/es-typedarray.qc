@@ -736,8 +736,6 @@
                             ((es-ta-is-ta? a0)
                              (es-apply-nt-proto o proto) (es-ta-check-not-detached a0)
                              (es-ta-init-from-src o ab-proto name bpe a0 (es-ta-get-len a0)))
-                            ((and (es-arr? a0) (rawequal (es-obj-get a0 (es-well-known-sym "iterator")) (rawget (rawget ES-R "Array.prototype") "values")))
-                             (es-apply-nt-proto o proto) (es-ta-init-from-src o ab-proto name bpe a0 (es-arr-len a0)))
                             ((es-object-or-fn? a0)
                              (es-apply-nt-proto o proto)
                              (let ((it-m (es-obj-get a0 (es-well-known-sym "iterator"))))
