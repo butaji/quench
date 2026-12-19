@@ -4,8 +4,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 source "$here/lib.sh"
-bench_build --example prims || exit 2
-px=$(bench_example prims)
+px=$(bench_example prims) || exit 2
 N1=${N1:-1000}
 N2=${N2:-21000}
 ir() { valgrind --tool=callgrind --callgrind-out-file=/dev/null "$px" "$@" 2>&1 >/dev/null | grep -oP 'Collected : \K[0-9]+'; }

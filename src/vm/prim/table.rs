@@ -9,7 +9,7 @@ use crate::vm::{Name, Vm};
 
 /// The raw value of the string key `k` in table `t` (nil when absent): `Table::get_str`.
 #[inline(always)]
-pub(crate) fn str_get(t: Value, k: Value) -> Value {
+pub(crate) extern "rust-preserve-none" fn str_get(t: Value, k: Value) -> Value {
     // SAFETY: a table value references a live table; a string value references a live string.
     unsafe { (*t.as_ptr::<Table>()).get_str(k.as_ptr()) }
 }
@@ -19,7 +19,7 @@ pub(crate) fn str_get(t: Value, k: Value) -> Value {
 impl Vm {
 
     /// A new table with room for `narr` array items and `nrec` fields.
-    pub(crate) fn new_table(&mut self, narr: usize, nrec: usize) -> Value {
+    pub(crate) extern "rust-preserve-none" fn new_table(&mut self, narr: usize, nrec: usize) -> Value {
         self.heap.table_value(narr, nrec)
     }
 
@@ -43,7 +43,7 @@ impl Vm {
     }
 
     /// R[a][first+j] = R[a+j] for j in 1 ..= n (n = 0: up to `mtop`).
-    pub(crate) fn set_list(&mut self, base: *mut Value, a: usize, n: usize, first: usize) {
+    pub(crate) extern "rust-preserve-none" fn set_list(&mut self, base: *mut Value, a: usize, n: usize, first: usize) {
         // SAFETY: `mtop` ends the values when n = 0; R[a] holds the table its constructor made.
         unsafe {
             let n = if n == 0 { self.mtop.offset_from(base.add(a + 1)) as usize } else { n };

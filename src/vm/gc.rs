@@ -17,7 +17,7 @@ impl Vm {
     }
 
     #[cold]
-    pub fn collect(&mut self) {
+    pub extern "rust-preserve-none" fn collect(&mut self) {
         // SAFETY: the running frame is live; the stack below its extent is initialized.
         let extent = self.frame_top().max(self.mtop).max(self.free);
         let mut m = self.heap.take_marker();

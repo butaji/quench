@@ -119,7 +119,7 @@ fn desugar_record(b: &mut Blocks, items: &[Ref]) -> Option<Ref> {
     }
     let s_table = b.symbol(b"table");
     let mut acc = b.node_of(&[s_table]);
-    for pair in kvs.chunks_exact(2) {
+    for pair in kvs.as_chunks::<2>().0 {
         let s_assoc = b.symbol(b"assoc");
         acc = b.node_of(&[s_assoc, acc, pair[0], pair[1]]);
     }

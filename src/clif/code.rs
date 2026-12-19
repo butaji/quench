@@ -9,6 +9,11 @@
 //! Two arenas: the global one (`global`), whose blocks are page-aligned, written read-write and
 //! sealed read-execute (W^X); and a fixed-address one (`Arena::fixed`), read-write-execute at an
 //! address the image will be mapped at (`clif::emit`), unmapped when dropped.
+//!
+//! On Apple Silicon (which refuses RWX pages without `MAP_JIT`) both arenas map their pages RWX
+//! with `MAP_JIT` and never change their protection: writes are bracketed by `writing`, which
+//! toggles the calling thread's write protection with `pthread_jit_write_protect_np`. Elsewhere
+//! the pages are plain and sealed read-execute as above.
 
 use std::io;
 use std::sync::{Mutex, MutexGuard};
@@ -68,8 +73,43 @@ fn os_error(what: &str) -> io::Error {
     io::Error::other(format!("{what}: {}", io::Error::last_os_error()))
 }
 
-/// Sets the protection of `[addr, addr + len)`.
+/// Whether code pages are JIT pages with per-thread write protection (Apple Silicon, see the module docs).
+const APPLE_JIT: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+
+/// The protection of the pages the global arena maps (RWX for JIT pages).
+const PAGES: i32 = if APPLE_JIT {
+    libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC
+} else {
+    libc::PROT_READ | libc::PROT_WRITE
+};
+/// The flags of a mapping of code pages: `MAP_JIT` on macOS, where RWX pages need it.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const JIT: libc::c_int = libc::MAP_JIT;
+#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+const JIT: libc::c_int = 0;
+
+/// Runs `f` with the calling thread allowed to write code: on Apple Silicon the JIT pages are
+/// write-protected per thread (and executable by default), elsewhere writes are always allowed.
+pub fn writing<T>(f: impl FnOnce() -> T) -> T {
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    // SAFETY: a per-thread protection switch; every call pairs with the one below.
+    unsafe {
+        libc::pthread_jit_write_protect_np(0)
+    };
+    let r = f();
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    // SAFETY: as above.
+    unsafe {
+        libc::pthread_jit_write_protect_np(1)
+    };
+    r
+}
+
+/// Sets the protection of `[addr, addr + len)`. A no-op for JIT pages, which stay RWX.
 fn protect(addr: usize, len: usize, prot: i32) -> io::Result<()> {
+    if APPLE_JIT {
+        return Ok(());
+    }
     // SAFETY: the range is a block's pages, mapped by this arena.
     if unsafe { libc::mprotect(addr as *mut _, len, prot) } != 0 {
         return Err(os_error("mprotect"));
@@ -81,13 +121,22 @@ impl Arena {
     /// A fixed-address arena: `capacity` bytes at `base` (failing if the range is taken), with the
     /// first `reserved` bytes left for the caller's header.
     pub fn fixed(base: usize, capacity: usize, reserved: usize) -> io::Result<Arena> {
+        // Linux refuses a taken range; macOS has no MAP_FIXED_NOREPLACE, so it takes the hint and the
+        // mapping is checked to be at `base`. Elsewhere MAP_FIXED, as before.
         #[cfg(target_os = "linux")]
-        let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED_NOREPLACE;
-        #[cfg(not(target_os = "linux"))]
-        let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED;
+        let fixed = libc::MAP_FIXED_NOREPLACE;
+        #[cfg(target_os = "macos")]
+        let fixed = 0;
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        let fixed = libc::MAP_FIXED;
+        let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | fixed | JIT;
         let prot = libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC;
         // SAFETY: an anonymous mapping at an address the kernel refuses to take over.
         let p = unsafe { libc::mmap(base as *mut _, capacity, prot, flags, -1, 0) };
+        if p != libc::MAP_FAILED && p as usize != base {
+            // SAFETY: the mapping just made, not used.
+            unsafe { libc::munmap(p, capacity) };
+        }
         if p == libc::MAP_FAILED || p as usize != base {
             return Err(io::Error::other(format!("cannot map {capacity} bytes at {base:#x}: {}", io::Error::last_os_error())));
         }
@@ -118,13 +167,13 @@ impl Arena {
             } else {
                 self.free[i] = (addr + len, l - len);
             }
-            protect(addr, len, libc::PROT_READ | libc::PROT_WRITE)?;
+            protect(addr, len, PAGES)?;
             return Ok(Block { addr, len });
         }
         if self.cur + len > self.end {
             let chunk = len.max(CHUNK);
             // SAFETY: an anonymous private mapping of fresh pages.
-            let p = unsafe { libc::mmap(std::ptr::null_mut(), chunk, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0) };
+            let p = unsafe { libc::mmap(std::ptr::null_mut(), chunk, PAGES, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | JIT, -1, 0) };
             if p == libc::MAP_FAILED {
                 return Err(os_error("mmap"));
             }
@@ -190,7 +239,16 @@ impl Drop for Arena {
 
 /// Makes the instruction cache of `[addr, addr + len)` coherent with its data (aarch64 needs it
 /// after writing code; x86-64 keeps the two coherent).
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn flush_icache(addr: usize, len: usize) {
+    unsafe extern "C" {
+        fn sys_icache_invalidate(start: *mut libc::c_void, len: usize);
+    }
+    // SAFETY: the range is a block of this arena.
+    unsafe { sys_icache_invalidate(addr as *mut _, len) };
+}
+
+#[cfg(all(not(target_os = "macos"), target_arch = "aarch64"))]
 fn flush_icache(addr: usize, len: usize) {
     // The cache-line stride of 64 bytes is no larger than any line this CPU has, so every line of
     // the range is visited.
@@ -344,7 +402,7 @@ impl Unit {
                 (None, None) => 0,
             })
             .collect();
-        let placed = self.place(block, &offs, &addrs);
+        let placed = writing(|| self.place(block, &offs, &addrs));
         match placed.and_then(|()| mem.seal(block).map_err(|e| format!("code: {e}"))) {
             Ok(()) => Ok(Linked { block, addrs }),
             Err(e) => {
