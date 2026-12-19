@@ -158,6 +158,8 @@ struct Walk<'a> {
     targets: &'a BTreeSet<u64>,
     /// A register or memory word was written, or a call made, on the walk so far.
     wrote: Flag<bool>,
+    /// The cell enters a continuation (`enter`): a call's callee returns to the next cell by its word.
+    enters: Flag<bool>,
     /// What the frame's memory must hold (`Liveness::frame`): a cold handler's Blocks are walked as
     /// the code they are, and a restart reads these (the op's own reads); else both leave.
     restart: Option<&'a Regs>,
@@ -393,7 +395,10 @@ impl Walk<'_> {
                 Some(a) if self.targets.contains(&a) => Exit::Cell(a),
                 _ => Exit::Dynamic,
             },
-            "enter" => Exit::Dynamic,
+            "enter" => {
+                self.enters.set(true);
+                Exit::Dynamic
+            }
             "done" => return Sum { outs: BTreeMap::new(), ..Sum::default() },
             _ => Exit::Dynamic,
         };
@@ -412,19 +417,24 @@ pub struct Liveness {
     pub frame: FastMap<u64, Regs>,
     /// The registers some destination of the region names: the ones its code may hold dirty.
     pub written: BTreeSet<usize>,
+    /// The cells entered from outside the region's code, besides the function's first: a loop
+    /// head (the running frame enters its loop there) and the cell after one that enters a
+    /// continuation (a callee returns there).
+    pub entries: BTreeSet<u64>,
 }
 
 /// Both liveness maps of a region's cells (`Liveness`).
 pub fn analyze(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<Liveness> {
-    let written = std::cell::RefCell::new(BTreeSet::new());
-    let kinds = fixpoint(host, prog, cells, false, &written)?;
-    Ok(Liveness { kinds, frame: fixpoint(host, prog, cells, true, &written)?, written: written.into_inner() })
+    let (written, entries) = (std::cell::RefCell::new(BTreeSet::new()), std::cell::RefCell::new(BTreeSet::new()));
+    let kinds = fixpoint(host, prog, cells, false, &written, &entries)?;
+    let frame = fixpoint(host, prog, cells, true, &written, &entries)?;
+    Ok(Liveness { kinds, frame, written: written.into_inner(), entries: entries.into_inner() })
 }
 
 /// The registers each cell of a region may read before writing, live at its entry: a fixed point
 /// over the region's dispatches (a cell's exits are the cells its Block dispatches to, and the
 /// dynamic continuations, which read every register when `memory`, else none).
-fn fixpoint(host: &Host, prog: &Program, cells: &[RegionCell], memory: bool, written: &std::cell::RefCell<BTreeSet<usize>>) -> R<FastMap<u64, Regs>> {
+fn fixpoint(host: &Host, prog: &Program, cells: &[RegionCell], memory: bool, written: &std::cell::RefCell<BTreeSet<usize>>, entries: &std::cell::RefCell<BTreeSet<u64>>) -> R<FastMap<u64, Regs>> {
     let targets: BTreeSet<u64> = cells.iter().filter(|c| !revertible(&c.op)).map(|c| c.addr as u64).collect();
     let captures = cells.iter().any(|c| c.op.starts_with("Closure"));
     let mut sums: Vec<(u64, Sum)> = Vec::with_capacity(cells.len());
@@ -432,9 +442,12 @@ fn fixpoint(host: &Host, prog: &Program, cells: &[RegionCell], memory: bool, wri
         let body = prog.op(&c.op).ok_or_else(|| format!("no Block for {}", c.op))?;
         let cl = cell(host, prog, body);
         let walk = |restart: Option<&Regs>| {
-            let w = Walk { host, prog, addr: c.addr as u64, words: c.words, konst_at: cl.konst_at, targets: &targets, wrote: Flag::new(false), restart, captures, written: std::cell::RefCell::new(BTreeSet::new()) };
+            let w = Walk { host, prog, addr: c.addr as u64, words: c.words, konst_at: cl.konst_at, targets: &targets, wrote: Flag::new(false), enters: Flag::new(false), restart, captures, written: std::cell::RefCell::new(BTreeSet::new()) };
             let s = w.block(body, false);
             written.borrow_mut().extend(w.written.into_inner());
+            if w.enters.get() {
+                entries.borrow_mut().insert(c.addr as u64 + (c.words * size_of::<u64>()) as u64);
+            }
             s
         };
         // A restart runs the op again from its start: it reads what the op reads.
@@ -451,7 +464,12 @@ fn fixpoint(host: &Host, prog: &Program, cells: &[RegionCell], memory: bool, wri
             let e = if targets.contains(&next) { Exit::Cell(next) } else { Exit::Dynamic };
             put(&mut s.outs, e, fall);
         }
-        sums.push((c.addr as u64, s));
+        let at = c.addr as u64;
+        entries.borrow_mut().extend(s.outs.keys().filter_map(|e| match e {
+            Exit::Cell(a) if *a <= at => Some(*a),
+            _ => None,
+        }));
+        sums.push((at, s));
     }
     let mut live: FastMap<u64, Regs> = sums.iter().map(|(a, _)| (*a, Regs::default())).collect();
     loop {

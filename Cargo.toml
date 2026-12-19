@@ -25,8 +25,6 @@ oxc_regular_expression = "0.153.0"
 # Dev only, feature `clif`: the Cranelift printer of the op Blocks (`qx run --clif`).
 cranelift-codegen = { version = "0.137", optional = true }
 cranelift-frontend = { version = "0.137", optional = true }
-cranelift-jit = { version = "0.137", optional = true }
-cranelift-module = { version = "0.137", optional = true }
 cranelift-native = { version = "0.137", optional = true }
 libc = { version = "0.2", optional = true }
 # The source checks of `qx lint`: Rust syntax and token text (optional feature `lint`).
@@ -60,7 +58,7 @@ default = ["clif", "lint"]
 # Counting dispatch for `qx prof`.
 prof = []
 lint = ["dep:syn", "dep:proc-macro2", "dep:quote"]
-clif = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-jit", "dep:cranelift-module", "dep:cranelift-native", "dep:libc"]
+clif = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-native", "dep:libc"]
 
 [lints]
 workspace = true
