@@ -25,12 +25,23 @@ pub enum Dep {
 }
 
 impl Dep {
+    /// Whether the dependent points into one of `ranges` (sorted, disjoint address ranges: code).
+    pub fn in_code(self, ranges: &[(usize, usize)]) -> bool {
+        let at = match self {
+            Dep::Site(s) => s as usize,
+            Dep::Cell(c) => c as usize,
+            Dep::Rebind { .. } => return false,
+        };
+        let i = ranges.partition_point(|&(start, _)| start <= at);
+        i > 0 && at < ranges[i - 1].1
+    }
     /// Re-points the dependent at its generic form.
     pub fn invalidate(self) {
         match self {
-            // SAFETY: sites live as long as their (permanent) functions.
+            // SAFETY: a site lives as long as its prototype, which lives as long as the table
+            // holding this dependent (`Heap::sweep` drops the dependents of freed code).
             Dep::Site(s) => unsafe { (*s).valid = false },
-            // SAFETY: cells live as long as their (permanent) functions; a cached op's has a site.
+            // SAFETY: a cell lives as long as its prototype (as `Site`); a cached op's has a site.
             Dep::Cell(c) => unsafe {
                 (*I(c).site()).valid = false;
                 generic(c);
