@@ -195,15 +195,6 @@ impl Table {
         // SAFETY: as the contract.
         unsafe { *self.slots.add(i) }
     }
-    /// Stores field slot `i`.
-    ///
-    /// # Safety
-    /// `i` is a slot of the table's shape.
-    #[inline(always)]
-    pub unsafe fn set_slot(&mut self, i: usize, v: Value) {
-        // SAFETY: as the contract.
-        unsafe { *self.slots.add(i) = v }
-    }
     /// Stores hash entry `e`'s value (an index of the hash part's entries).
     #[inline(always)]
     pub fn set_entry(&mut self, e: usize, v: Value) {
@@ -324,7 +315,9 @@ impl Table {
             // SAFETY: a table's shape is permanent and live.
             let s = unsafe { Shape::find(self.shape, k) };
             if s != NO_SLOT {
+                // A rebinding replaces a function by a function: the slot's kind holds it.
                 // SAFETY: a slot of the shape.
+                debug_assert!(unsafe { Shape::fits(self.shape, s as usize, v) });
                 unsafe { *self.slots.add(s as usize) = v };
             }
         }
@@ -419,17 +412,22 @@ impl Table {
         // SAFETY: a table's shape is permanent and live.
         let slot = unsafe { Shape::find(self.shape, k) };
         if slot != NO_SLOT {
-            // SAFETY: a slot of the shape.
-            unsafe { *self.slots.add(slot as usize) = v };
+            // SAFETY: a slot of the shape; the shape that holds `v` there keeps its keys.
+            unsafe {
+                self.shape = heap.shapes.fit(self.shape, slot as usize, v);
+                *self.slots.add(slot as usize) = v;
+            }
             return;
         }
         if v.is_nil() {
             return;
         }
         // SAFETY: a table's shape and the key `k` are live, permanent pointers.
+        let len = unsafe { Shape::len(self.shape) };
         let next = match grow {
-            Grow::Create if unsafe { Shape::len(self.shape) } < MAX_FIELDS => Some(unsafe { heap.shapes.child(self.shape, k) }),
-            _ => unsafe { super::shape::Shapes::existing(self.shape, k) },
+            Grow::Create if len < MAX_FIELDS => Some(unsafe { heap.shapes.child(self.shape, k, v) }),
+            // SAFETY: the child's new slot is the parent's length.
+            _ => unsafe { super::shape::Shapes::existing(self.shape, k) }.map(|c| unsafe { heap.shapes.fit(c, len, v) }),
         };
         match next {
             Some(s) => {
