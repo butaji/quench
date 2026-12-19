@@ -1155,7 +1155,7 @@
              (cond ((= st2 "fulfilled") (rawget v "[[PromiseResult]]"))
                    ((= st2 "rejected") (fail (es-err-wrap (rawget v "[[PromiseResult]]"))))
                    (else v)))))
-        ((es-tbl? v)
+        ((and (es-tbl? v) (not (es-nullish? v)))
          (let ((then-fn (es-obj-get v "then")))
            (if (es-fn? then-fn)
                (let ((box (table)))
