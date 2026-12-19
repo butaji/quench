@@ -4,25 +4,15 @@
 
 pub mod effects;
 
-use crate::tree::Tree;
+use crate::block::{Blocks, Head, Ref};
 
 pub type R<T> = Result<T, String>;
 
 /// A program's top-level forms, checked and unwrapped when it declares edge functions.
-pub fn expand_all(forms: &[Tree]) -> R<Vec<Tree>> {
-    if !forms.iter().any(|f| matches!(head(f), Some((effects::EDGE, _)))) {
+pub fn expand_all(b: &mut Blocks, forms: &[Ref]) -> R<Vec<Ref>> {
+    let declares = |&f: &Ref| b.list(f).and_then(<[Ref]>::first) == Some(&Ref::head(Head::Edge));
+    if !forms.iter().any(declares) {
         return Ok(forms.to_vec());
     }
-    Ok(effects::check(forms.to_vec())?.0)
-}
-
-/// `f`'s head symbol and arguments, when it is a list headed by a symbol.
-pub fn head(f: &Tree) -> Option<(&str, &[Tree])> {
-    match f {
-        Tree::List(items) => match items.split_first() {
-            Some((Tree::Sym(h), args)) => Some((h, args)),
-            _ => None,
-        },
-        _ => None,
-    }
+    Ok(effects::check(b, forms.to_vec())?.0)
 }

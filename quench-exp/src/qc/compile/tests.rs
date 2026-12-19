@@ -1,13 +1,14 @@
 use super::compile_chunk;
+use crate::block::Blocks;
 use crate::qc::disasm::disasm;
 use crate::qc::heap::ImageHeap;
 use crate::qc::reader::read_all;
 
 fn listing(src: &str) -> String {
-    let mut heap = ImageHeap::default();
-    let forms = read_all(src.as_bytes()).unwrap();
-    let p = compile_chunk(&mut heap, &forms, "main").unwrap();
-    disasm(&mut heap, &p)
+    let (mut heap, mut b) = (ImageHeap::default(), Blocks::default());
+    let forms = read_all(&mut b, src.as_bytes()).unwrap();
+    let p = compile_chunk(&mut heap, &mut b, forms, "main").unwrap();
+    disasm(&mut heap, &b, &p)
 }
 
 fn assert_listing(src: &str, expected: &str) {

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use crate::facts::Facts;
 use crate::tokens::{T, block, call, ident, let_, let_mut, rt, t, value};
-use crate::tree::Tree;
+use crate::block::{Atom, Blocks, Ref};
 
 pub type R<T> = Result<T, String>;
 
@@ -53,22 +53,25 @@ impl Ctx {
 pub const VARARGS: &str = "...";
 
 /// A function's parameters without the vararg marker, and whether it was there.
-pub fn params_of(params: &[Tree]) -> (&[Tree], bool) {
+pub fn params_of<'b>(b: &Blocks, params: &'b [Ref]) -> (&'b [Ref], bool) {
     match params.split_last() {
-        Some((Tree::Sym(s), rest)) if s == VARARGS => (rest, true),
+        Some((&s, rest)) if b.sym(s) == Some(VARARGS) => (rest, true),
         _ => (params, false),
     }
 }
 
 pub struct Emit<'f> {
     pub facts: &'f Facts,
+    /// The program's source.
+    pub src: &'f Blocks,
     /// The ops' Blocks, which operators inline (`defop::native`).
     pub ops: &'f crate::defop::Program,
     /// Primitive QuenchCode name → its Rust function in `crate::qc::primitives`.
     pub prims: HashMap<String, String>,
     pub strings: Vec<Vec<u8>>,
     string_index: HashMap<Vec<u8>, usize>,
-    pub data: Vec<Tree>,
+    /// Quoted data and wide integers: made once, at install, from their text.
+    pub data: Vec<Ref>,
     pub items: Vec<T>,
     /// The inline-cache sites of constant-key field accesses so far.
     pub sites: usize,
@@ -106,9 +109,10 @@ fn konst(field: &str, i: usize) -> T {
 }
 
 impl<'f> Emit<'f> {
-    pub fn new(facts: &'f Facts, ops: &'f crate::defop::Program, prims: HashMap<String, String>) -> Emit<'f> {
+    pub fn new(facts: &'f Facts, src: &'f Blocks, ops: &'f crate::defop::Program, prims: HashMap<String, String>) -> Emit<'f> {
         Emit {
             facts,
+            src,
             ops,
             prims,
             strings: Vec::new(),
@@ -156,16 +160,15 @@ impl<'f> Emit<'f> {
     }
 
     /// A constant or quoted datum.
-    pub fn atom(&mut self, d: &Tree) -> T {
-        match d {
-            Tree::Int(i) if i.unsigned_abs() < 1 << INT_BITS => call(&["Value", "int"], [t().int(*i)]),
-            Tree::Float(f) => call(&["Value", "float"], [call(&["f64", "from_bits"], [t().lit(proc_macro::Literal::u64_suffixed(f.to_bits()))])]),
-            Tree::Bool(b) => value(if *b { "TRUE" } else { "FALSE" }),
-            Tree::Nil => value("NIL"),
-            Tree::Str(s) => self.string(s),
-            Tree::Sym(s) => self.string(s.as_bytes()),
-            _ => {
-                self.data.push(d.clone());
+    pub fn atom(&mut self, d: Ref) -> T {
+        match self.src.atom(d) {
+            Atom::Int(i) if i.unsigned_abs() < 1 << INT_BITS => call(&["Value", "int"], [t().int(i)]),
+            Atom::Float(f) => call(&["Value", "float"], [call(&["f64", "from_bits"], [t().lit(proc_macro::Literal::u64_suffixed(f.to_bits()))])]),
+            Atom::Bool(b) => value(if b { "TRUE" } else { "FALSE" }),
+            Atom::Nil => value("NIL"),
+            Atom::Str(s) | Atom::Sym(s) => self.string(s),
+            Atom::Node(_) | Atom::Int(_) => {
+                self.data.push(d);
                 konst("d", self.data.len() - 1)
             }
         }
@@ -223,12 +226,12 @@ impl<'f> Emit<'f> {
     }
 
     /// Declares the next binding as `name`, initialized from the local `init`: its statement.
-    pub fn declare(&mut self, name: &Tree, init: T) -> T {
+    pub fn declare(&mut self, name: Ref, init: T) -> T {
         let b = self.next_binding;
         self.next_binding += 1;
         let owner = self.ctx.last().expect("a function").owner;
-        if let Tree::Sym(n) = name {
-            self.scopes.push(Scope { name: n.clone(), binding: b, owner });
+        if let Some(n) = self.src.sym(name) {
+            self.scopes.push(Scope { name: n.to_string(), binding: b, owner });
         }
         if self.facts.bindings[b].cell() { let_mut(&cell(b), rt("cell", [init])) } else { let_mut(&var(b), init) }
     }
@@ -267,15 +270,15 @@ impl<'f> Emit<'f> {
 
     /// Emits a QuenchCode function as Rust: `f_N(vm, k, env, params...)` and its entry
     /// `l_N(vm, k, env, args)`. Returns its index.
-    pub fn function(&mut self, global: Option<&str>, params: &[Tree], body: &[Tree]) -> R<usize> {
-        let (params, vararg) = params_of(params);
+    pub fn function(&mut self, global: Option<&str>, params: &[Ref], body: &[Ref]) -> R<usize> {
+        let (params, vararg) = params_of(self.src, params);
         let l = self.next_lambda;
         self.next_lambda += 1;
         let mark = self.scope_mark();
         self.ctx.push(Ctx::new(Some(l), vararg));
         let mut prologue = t();
         let mut bindings = Vec::new();
-        for p in params {
+        for &p in params {
             let b = self.next_binding;
             bindings.push(b);
             prologue = prologue.add(self.declare(p, ident(&format!("p{b}"))));

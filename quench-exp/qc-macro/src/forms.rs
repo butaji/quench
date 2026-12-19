@@ -1,74 +1,83 @@
 //! Expressions and special forms as Rust: a `let` is Rust locals, an `if` a Rust `if`, a `while`
 //! a labelled Rust loop, a `fn` a Rust function plus a flat closure when it is used as a value.
 
+use crate::block::{Atom, Head, Ref};
 use crate::emit::{Emit, R};
 use crate::facts::as_fn;
 use crate::tokens::{T, block, ident, rt, t, tried, value};
-use crate::tree::Tree;
 
-pub fn sym(t: &Tree) -> R<&str> {
-    match t {
-        Tree::Sym(s) => Ok(s),
-        _ => Err(format!("qc native: expected a name, found {t:?}")),
-    }
-}
+/// The generic for's iterator operands: function, state and control.
+const ITERATOR: usize = 3;
 
 /// `let _ = e;`: an expression run for its effect.
 fn effect(e: T) -> T {
     t().id("let").id("_").p("=").add(e).p(";")
 }
 
-impl Emit<'_> {
+impl<'f> Emit<'f> {
+    pub fn sym(&self, r: Ref) -> R<&'f str> {
+        self.src.sym(r).ok_or_else(|| format!("qc native: expected a name, found {r:?}"))
+    }
+
+    pub fn list(&self, r: Ref) -> R<&'f [Ref]> {
+        self.src.list(r).ok_or_else(|| format!("qc native: expected a list, found {r:?}"))
+    }
+
     /// A sequence: every form for its effect, the last for its value.
-    pub fn body(&mut self, forms: &[Tree], tail: bool) -> R<T> {
-        if crate::goto::has_labels(forms) {
+    pub fn body(&mut self, forms: &[Ref], tail: bool) -> R<T> {
+        if self.has_labels(forms) {
             return self.labelled(forms, tail);
         }
         self.straight(forms, tail)
     }
 
     /// A sequence without labels.
-    pub fn straight(&mut self, forms: &[Tree], tail: bool) -> R<T> {
-        let Some((last, init)) = forms.split_last() else { return Ok(value("NIL")) };
+    pub fn straight(&mut self, forms: &[Ref], tail: bool) -> R<T> {
+        let Some((&last, init)) = forms.split_last() else { return Ok(value("NIL")) };
         let mut stmts = t();
-        for f in init {
+        for &f in init {
             stmts = stmts.add(effect(self.expr(f, false)?));
         }
         Ok(block(stmts, self.expr(last, tail)?))
     }
 
     /// Forms run for their effect: statements.
-    pub fn effects(&mut self, forms: &[Tree]) -> R<T> {
-        if crate::goto::has_labels(forms) {
+    pub fn effects(&mut self, forms: &[Ref]) -> R<T> {
+        if self.has_labels(forms) {
             return Ok(effect(self.labelled(forms, false)?));
         }
         let mut stmts = t();
-        for f in forms {
+        for &f in forms {
             stmts = stmts.add(effect(self.expr(f, false)?));
         }
         Ok(stmts)
     }
 
-    pub fn expr(&mut self, e: &Tree, tail: bool) -> R<T> {
+    pub fn expr(&mut self, e: Ref, tail: bool) -> R<T> {
         self.expr_in(e, tail, tail)
     }
 
     /// `e` for a consumer of all its values: its first, the rest in `k.res`.
-    pub fn expr_all(&mut self, e: &Tree) -> R<T> {
+    pub fn expr_all(&mut self, e: Ref) -> R<T> {
         self.expr_in(e, false, true)
     }
 
     /// `e`, in tail position (`tail`) or for all its values (`all`).
-    pub fn expr_in(&mut self, e: &Tree, tail: bool, all: bool) -> R<T> {
-        match e {
-            Tree::Sym(s) => self.variable(s),
-            Tree::List(items) => match items.split_first() {
+    pub fn expr_in(&mut self, e: Ref, tail: bool, all: bool) -> R<T> {
+        let src = self.src;
+        match src.atom(e) {
+            // The symbol `nil`: the source form of nil.
+            _ if e == Ref::head(Head::Nil) => Ok(value("NIL")),
+            Atom::Sym(_) => self.variable(self.sym(e)?),
+            Atom::Node(n) => match src.items(n).split_first() {
                 None => Err("qc native: () is not an expression".into()),
-                Some((Tree::Sym(h), args)) if !self.bound(h) => match self.special(h, args, tail, all)? {
-                    Some(code) => Ok(code),
-                    None => self.call(&items[0], args, tail, all),
+                Some((&head, args)) => match src.sym(head).filter(|h| !self.bound(h)) {
+                    Some(h) => match self.special(h, args, tail, all)? {
+                        Some(code) => Ok(code),
+                        None => self.call(head, args, tail, all),
+                    },
+                    None => self.call(head, args, tail, all),
                 },
-                Some((head, args)) => self.call(head, args, tail, all),
             },
             _ => Ok(self.atom(e)),
         }
@@ -78,8 +87,8 @@ impl Emit<'_> {
         if let Some((b, _)) = self.lookup(name)? {
             return self.read(b);
         }
-        if let Some(lit) = self.facts.literals.get(name).cloned() {
-            return Ok(self.atom(&lit));
+        if let Some(&lit) = self.facts.literals.get(name) {
+            return self.expr(lit, false);
         }
         if let Some(slot) = self.global_slot(name) {
             return Ok(slot);
@@ -106,29 +115,29 @@ impl Emit<'_> {
         })
     }
 
-    fn special(&mut self, h: &str, args: &[Tree], tail: bool, all: bool) -> R<Option<T>> {
+    fn special(&mut self, h: &str, args: &'f [Ref], tail: bool, all: bool) -> R<Option<T>> {
         Ok(Some(match (h, args) {
-            ("quote", [d]) => self.atom(d),
-            ("define", [target, rest @ ..]) => self.define(target, rest)?,
-            ("fn", [Tree::List(params), body @ ..]) => {
-                let l = self.function(None, params, body)?;
+            ("quote", &[d]) => self.atom(d),
+            ("define", &[target, ref rest @ ..]) => self.define(target, rest)?,
+            ("fn", &[params, ref body @ ..]) => {
+                let l = self.function(None, self.list(params)?, body)?;
                 self.closure(l)?
             }
-            ("let", [Tree::List(bindings), body @ ..]) => self.let_(bindings, body, tail)?,
-            ("if", [c, a, rest @ ..]) if rest.len() <= 1 => self.if_(c, a, rest.first(), tail)?,
+            ("let", &[bindings, ref body @ ..]) => self.let_(self.list(bindings)?, body, tail)?,
+            ("if", &[c, a, ref rest @ ..]) if rest.len() <= 1 => self.if_(c, a, rest.first().copied(), tail)?,
             ("cond", clauses) => self.cond(clauses, tail)?,
             ("and", operands) => self.logic(true, operands)?,
             ("or", operands) => self.logic(false, operands)?,
             ("do", forms) => self.body(forms, tail)?,
             // Native code reports no source lines: `(at line e)` is `e`.
-            ("at", [Tree::Int(_), e]) => self.expr_in(e, tail, all)?,
-            ("set!", [name, v]) => self.set(sym(name)?, v)?,
-            ("while", [c, body @ ..]) => self.while_(c, body)?,
-            ("for", [Tree::List(header), body @ ..]) => self.for_(header, body)?,
-            ("forin", [Tree::List(names), Tree::List(triple), body @ ..]) if !names.is_empty() && (1..=3).contains(&triple.len()) => self.forin(names, triple, body)?,
+            ("at", &[line, e]) if matches!(self.src.atom(line), Atom::Int(_)) => self.expr_in(e, tail, all)?,
+            ("set!", &[name, v]) => self.set(self.sym(name)?, v)?,
+            ("while", &[c, ref body @ ..]) => self.while_(c, body)?,
+            ("for", &[header, ref body @ ..]) => self.for_(self.list(header)?, body)?,
+            ("forin", &[names, triple, ref body @ ..]) => self.forin(self.list(names)?, self.list(triple)?, body)?,
             ("break", []) => self.break_()?,
-            ("send", [obj, name, rest @ ..]) => self.send(obj, name, rest, all)?,
-            ("goto", [Tree::Sym(name)]) => self.goto(name)?,
+            ("send", &[obj, name, ref rest @ ..]) => self.send(obj, name, rest, all)?,
+            ("goto", &[name]) => self.goto(self.sym(name)?)?,
             _ => match self.values_form(h, args, tail, all)? {
                 Some(code) => code,
                 None => return self.operator(h, args),
@@ -145,13 +154,13 @@ impl Emit<'_> {
         Ok(block(stmts, rt("closure", [meta, t().usize(l), t().p("&").bracket(t().commas(names))])))
     }
 
-    fn define(&mut self, target: &Tree, rest: &[Tree]) -> R<T> {
-        let (name, made) = match (target, rest) {
-            (Tree::List(sig), body) => {
-                let (name, params) = sig.split_first().ok_or("qc native: (define ()) needs a name")?;
-                (sym(name)?, Some((params, body)))
+    fn define(&mut self, target: Ref, rest: &'f [Ref]) -> R<T> {
+        let (name, made) = match (self.src.list(target), rest) {
+            (Some(sig), body) => {
+                let (&name, params) = sig.split_first().ok_or("qc native: (define ()) needs a name")?;
+                (self.sym(name)?, Some((params, body)))
             }
-            (name, [v]) => (sym(name)?, as_fn(v)),
+            (None, &[v]) => (self.sym(target)?, as_fn(self.src, v)),
             _ => return Err("qc native: (define name value)".into()),
         };
         let v = match made {
@@ -160,20 +169,19 @@ impl Emit<'_> {
                 let l = self.function(fixed.then_some(name), params, body)?;
                 self.closure(l)?
             }
-            None => self.expr(&rest[0], false)?,
+            None => self.expr(rest[0], false)?,
         };
         let (stmts, names) = self.anf(vec![v]);
         let store = self.store_global(name, names[0].clone())?;
         Ok(block(stmts.add(store), value("NIL")))
     }
 
-    fn let_(&mut self, bindings: &[Tree], body: &[Tree], tail: bool) -> R<T> {
+    fn let_(&mut self, bindings: &'f [Ref], body: &'f [Ref], tail: bool) -> R<T> {
         let mark = self.scope_mark();
         let mut stmts = t();
-        for binding in bindings {
-            let Tree::List(pair) = binding else { return Err("qc native: a let binding is (name expr)".into()) };
-            let [name, init] = pair.as_slice() else { return Err("qc native: a let binding is (name expr)".into()) };
-            match as_fn(init) {
+        for &binding in bindings {
+            let Some(&[name, init]) = self.src.list(binding) else { return Err("qc native: a let binding is (name expr)".into()) };
+            match as_fn(self.src, init) {
                 Some((params, fbody)) => {
                     let b = self.next_binding();
                     stmts = stmts.add(self.declare(name, value("NIL")));
@@ -194,7 +202,7 @@ impl Emit<'_> {
         Ok(block(stmts, body))
     }
 
-    fn if_(&mut self, c: &Tree, a: &Tree, b: Option<&Tree>, tail: bool) -> R<T> {
+    fn if_(&mut self, c: Ref, a: Ref, b: Option<Ref>, tail: bool) -> R<T> {
         let test = self.test(c)?;
         let a = self.expr(a, tail)?;
         let b = match b {
@@ -204,11 +212,10 @@ impl Emit<'_> {
         Ok(t().brace(t().id("if").paren(test).brace(a).id("else").brace(b)))
     }
 
-    fn cond(&mut self, clauses: &[Tree], tail: bool) -> R<T> {
-        let Some((clause, rest)) = clauses.split_first() else { return Ok(value("NIL")) };
-        let Tree::List(clause) = clause else { return Err("qc native: a cond clause is a list".into()) };
-        let (test, body) = clause.split_first().ok_or("qc native: an empty cond clause")?;
-        if matches!(test, Tree::Sym(s) if s == "else") {
+    fn cond(&mut self, clauses: &'f [Ref], tail: bool) -> R<T> {
+        let Some((&clause, rest)) = clauses.split_first() else { return Ok(value("NIL")) };
+        let (&test, body) = self.list(clause)?.split_first().ok_or("qc native: an empty cond clause")?;
+        if self.src.sym(test) == Some("else") {
             return self.body(body, tail);
         }
         let test = self.test(test)?;
@@ -218,8 +225,8 @@ impl Emit<'_> {
     }
 
     /// `and` (`all`) or `or` for a value: the first operand that decides, else the last.
-    fn logic(&mut self, all: bool, operands: &[Tree]) -> R<T> {
-        let Some((first, rest)) = operands.split_first() else { return Ok(value(if all { "TRUE" } else { "FALSE" })) };
+    fn logic(&mut self, all: bool, operands: &[Ref]) -> R<T> {
+        let Some((&first, rest)) = operands.split_first() else { return Ok(value(if all { "TRUE" } else { "FALSE" })) };
         let x = self.expr(first, false)?;
         if rest.is_empty() {
             return Ok(x);
@@ -231,7 +238,7 @@ impl Emit<'_> {
         Ok(block(stmts, t().id("if").add(truthy).brace(yes).id("else").brace(no)))
     }
 
-    fn set(&mut self, name: &str, v: &Tree) -> R<T> {
+    fn set(&mut self, name: &str, v: Ref) -> R<T> {
         let e = self.expr(v, false)?;
         let (stmts, n) = self.anf(vec![e]);
         let store = match self.lookup(name)? {
@@ -250,18 +257,21 @@ impl Emit<'_> {
         Ok(block(before.label(&label).p(":").add(head).brace(body), value("NIL")))
     }
 
-    fn while_(&mut self, c: &Tree, body: &[Tree]) -> R<T> {
+    fn while_(&mut self, c: Ref, body: &'f [Ref]) -> R<T> {
         let head = match c {
-            Tree::Bool(true) => t().id("loop"),
+            Ref::TRUE => t().id("loop"),
             _ => t().id("while").paren(self.test(c)?),
         };
         self.looped(head, t(), |s| s.effects(body))
     }
 
     /// `(forin (names...) (f [s [ctl]]) body...)`: Lua's generic for.
-    fn forin(&mut self, names: &[Tree], triple: &[Tree], body: &[Tree]) -> R<T> {
-        let mut exprs = triple.iter().map(|e| self.expr(e, false)).collect::<R<Vec<_>>>()?;
-        exprs.resize(3, value("NIL"));
+    fn forin(&mut self, names: &'f [Ref], triple: &'f [Ref], body: &'f [Ref]) -> R<T> {
+        if names.is_empty() || !(1..=ITERATOR).contains(&triple.len()) {
+            return Err("qc native: (forin (names...) (f [s [ctl]]) body...)".into());
+        }
+        let mut exprs = triple.iter().map(|&e| self.expr(e, false)).collect::<R<Vec<_>>>()?;
+        exprs.resize(ITERATOR, value("NIL"));
         let (stmts, n) = self.anf(exprs);
         let it = self.fresh("it");
         let new = t().path(&["rt", "ForIn"]).p("::").p("<").usize(names.len()).p(">").p("::").id("new").paren(t().commas(n));
@@ -272,7 +282,7 @@ impl Emit<'_> {
         let mark = self.scope_mark();
         let out = self.looped(head, before, |s| {
             let mut decls = t();
-            for (i, name) in names.iter().enumerate() {
+            for (i, &name) in names.iter().enumerate() {
                 decls = decls.add(s.declare(name, ident(&xs).bracket(t().usize(i))));
             }
             Ok(decls.add(s.effects(body)?))
@@ -282,9 +292,9 @@ impl Emit<'_> {
     }
 
     /// `(for (i start limit [step]) body...)`: Lua's numeric for.
-    fn for_(&mut self, header: &[Tree], body: &[Tree]) -> R<T> {
-        let (var, bounds) = header.split_first().ok_or("qc native: (for (i start limit) ...)")?;
-        let mut exprs = bounds.iter().map(|b| self.expr(b, false)).collect::<R<Vec<_>>>()?;
+    fn for_(&mut self, header: &'f [Ref], body: &'f [Ref]) -> R<T> {
+        let (&var, bounds) = header.split_first().ok_or("qc native: (for (i start limit) ...)")?;
+        let mut exprs = bounds.iter().map(|&b| self.expr(b, false)).collect::<R<Vec<_>>>()?;
         if exprs.len() == 2 {
             exprs.push(crate::tokens::call(&["Value", "int"], [t().int(1)]));
         }

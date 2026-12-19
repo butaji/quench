@@ -29,8 +29,7 @@ fn first_projection(vm: &mut Vm, src: &[u8], name: &str) -> Result<(String, Stri
 
 /// As first_projection, with the residual's instruction count (its chunk and nested functions).
 fn first_projection_counted(vm: &mut Vm, src: &[u8], name: &str) -> Result<(String, String, usize), String> {
-    let tree = crate::lua::parse(src, name)?;
-    let chunk = vm.from_tree(&tree);
+    let chunk = crate::lua::load::source(vm, src, name)?;
     vm.registry.push(chunk);
     let prog = data(vm, LUA_INTERP)?;
     let entry = vm.string(b"li-run");
@@ -118,8 +117,7 @@ fn probe_qc() {
 fn lua_qc_instructions(src: &[u8], name: &str) -> usize {
     let mut vm = Vm::new();
     crate::lua::load::install(&mut vm).unwrap();
-    let tree = crate::lua::parse(src, name).unwrap();
-    let tree = vm.from_tree(&tree);
+    let tree = crate::lua::load::source(&mut vm, src, name).unwrap();
     let name = vm.string(name.as_bytes());
     let compile = vm.get_global("lua-compile");
     let h = vm.call(compile, &[tree, name]).unwrap_or_else(|e| panic!("{}", shown(&mut vm, e)));

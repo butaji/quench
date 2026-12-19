@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 
-use crate::tree::Tree;
+use crate::block::{Atom, Blocks, Ref};
 
 #[derive(Default)]
 pub struct Binding {
@@ -41,8 +41,8 @@ pub struct Facts {
     pub lambdas: Vec<Lambda>,
     /// Fixed top-level functions: name → (function index, arity).
     pub functions: HashMap<String, (usize, usize)>,
-    /// Fixed top-level literals: name → the literal.
-    pub literals: HashMap<String, Tree>,
+    /// Fixed top-level literals: name → the literal (a number, a boolean, a string literal).
+    pub literals: HashMap<String, Ref>,
     /// The program's own globals: name → slot, in first-definition order.
     pub globals: HashMap<String, usize>,
     /// Whether the program passes multiple values (a form of `MULTI`): only then do its calls
@@ -54,34 +54,33 @@ pub struct Facts {
 const MULTI: &[&str] = &["...", "return", "return*", "call*", "list*", "let-values", "set-values!"];
 
 /// The parameters and body of `(fn params body...)`.
-pub fn as_fn(e: &Tree) -> Option<(&[Tree], &[Tree])> {
-    match e {
-        Tree::List(items) if matches!(items.first(), Some(Tree::Sym(s)) if s == "fn") => match items.get(1) {
-            Some(Tree::List(params)) => Some((params, &items[2..])),
-            _ => None,
-        },
+pub fn as_fn(b: &Blocks, e: Ref) -> Option<(&[Ref], &[Ref])> {
+    match b.form(e)? {
+        ("fn", [params, body @ ..]) => Some((b.list(*params)?, body)),
         _ => None,
     }
 }
 
 /// A top-level function definition: its name, parameters and body.
-pub fn defined_fn(e: &Tree) -> Option<(&str, &[Tree], &[Tree])> {
-    let Tree::List(items) = e else { return None };
-    match items.as_slice() {
-        [Tree::Sym(d), Tree::List(sig), body @ ..] if d == "define" => match sig.split_first() {
-            Some((Tree::Sym(name), params)) => Some((name, params, body)),
-            _ => None,
-        },
-        [Tree::Sym(d), Tree::Sym(name), f] if d == "define" => as_fn(f).map(|(p, b)| (name.as_str(), p, b)),
+pub fn defined_fn(b: &Blocks, e: Ref) -> Option<(&str, &[Ref], &[Ref])> {
+    match b.form(e)? {
+        ("define", [sig, body @ ..]) if b.list(*sig).is_some() => {
+            let (&name, params) = b.list(*sig)?.split_first()?;
+            Some((b.sym(name)?, params, body))
+        }
+        ("define", &[name, f]) => as_fn(b, f).and_then(|(p, body)| Some((b.sym(name)?, p, body))),
         _ => None,
     }
 }
 
-fn is_literal(t: &Tree) -> bool {
-    matches!(t, Tree::Int(_) | Tree::Float(_) | Tree::Bool(_) | Tree::Str(_))
+/// A literal a fixed global folds to: a number, a boolean or a string literal.
+fn is_literal(b: &Blocks, t: Ref) -> bool {
+    let quoted = b.quoted(t).map(|q| b.atom(q));
+    matches!(b.atom(t), Atom::Int(_) | Atom::Float(_) | Atom::Bool(_)) || matches!(quoted, Some(Atom::Str(_) | Atom::Sym(_)))
 }
 
 struct Walk<'f> {
+    b: &'f Blocks,
     facts: &'f mut Facts,
     /// (name, binding, function depth) of every binding in scope.
     scopes: Vec<(String, usize, usize)>,
@@ -93,27 +92,26 @@ struct Walk<'f> {
     assigned: Vec<String>,
 }
 
-pub fn analyze(forms: &[Tree]) -> Facts {
+pub fn analyze(b: &Blocks, forms: &[Ref]) -> Facts {
     let mut facts = Facts::default();
-    let mut w = Walk { facts: &mut facts, scopes: Vec::new(), lambdas: Vec::new(), depth: 0, defines: HashMap::new(), assigned: Vec::new() };
+    let mut w = Walk { b, facts: &mut facts, scopes: Vec::new(), lambdas: Vec::new(), depth: 0, defines: HashMap::new(), assigned: Vec::new() };
     let mut top = Vec::new();
-    for f in forms {
+    for &f in forms {
         top.push(w.facts.lambdas.len());
         w.walk(f);
     }
     let fixed = |name: &str| w.defines.get(name) == Some(&1) && !w.assigned.iter().any(|a| a == name);
     let mut functions = HashMap::new();
     let mut literals = HashMap::new();
-    for (f, &lambda) in forms.iter().zip(&top) {
-        if let Some((name, params, _)) = defined_fn(f).filter(|(n, p, _)| fixed(n) && !crate::emit::params_of(p).1) {
+    for (&f, &lambda) in forms.iter().zip(&top) {
+        if let Some((name, params, _)) = defined_fn(b, f).filter(|(n, p, _)| fixed(n) && !crate::emit::params_of(b, p).1) {
             functions.insert(name.to_string(), (lambda, params.len()));
-        } else if let Tree::List(items) = f
-            && let [Tree::Sym(d), Tree::Sym(name), lit] = items.as_slice()
-            && d == "define"
-            && is_literal(lit)
+        } else if let Some(("define", &[name, lit])) = b.form(f)
+            && let Some(name) = b.sym(name)
+            && is_literal(b, lit)
             && fixed(name)
         {
-            literals.insert(name.clone(), lit.clone());
+            literals.insert(name.to_string(), lit);
         }
     }
     facts.functions = functions;
@@ -121,16 +119,16 @@ pub fn analyze(forms: &[Tree]) -> Facts {
     facts
 }
 
-impl Walk<'_> {
+impl<'f> Walk<'f> {
     fn bound(&self, name: &str) -> Option<(usize, usize)> {
         self.scopes.iter().rev().find(|(n, _, _)| n == name).map(|&(_, b, d)| (b, d))
     }
 
-    fn declare(&mut self, name: &Tree) -> usize {
+    fn declare(&mut self, name: Ref) -> usize {
         let b = self.facts.bindings.len();
         self.facts.bindings.push(Binding::default());
-        if let Tree::Sym(name) = name {
-            self.scopes.push((name.clone(), b, self.depth));
+        if let Some(name) = self.b.sym(name) {
+            self.scopes.push((name.to_string(), b, self.depth));
         }
         b
     }
@@ -154,83 +152,70 @@ impl Walk<'_> {
         }
     }
 
-    fn walk(&mut self, e: &Tree) {
-        match e {
-            Tree::Sym(s) => self.reference(s, false),
-            Tree::List(items) => match items.split_first() {
-                Some((Tree::Sym(s), args)) if self.bound(s).is_none() && MULTI.contains(&s.as_str()) && !(s == "return" && args.len() == 1) => {
-                    self.facts.multi = true;
-                    if !self.special(s, args) {
-                        args.iter().for_each(|i| self.walk(i));
-                    }
+    fn walk(&mut self, e: Ref) {
+        let b = self.b;
+        if let Some(s) = b.sym(e) {
+            return self.reference(s, false);
+        }
+        let Some(items) = b.list(e) else { return };
+        match b.form(e) {
+            Some((s, args)) if self.bound(s).is_none() && MULTI.contains(&s) && !(s == "return" && args.len() == 1) => {
+                self.facts.multi = true;
+                if !self.special(s, args) {
+                    args.iter().for_each(|&i| self.walk(i));
                 }
-                Some((Tree::Sym(s), args)) if self.bound(s).is_none() && self.special(s, args) => {}
-                _ => items.iter().for_each(|i| self.walk(i)),
-            },
-            _ => {}
+            }
+            Some((s, args)) if self.bound(s).is_none() && self.special(s, args) => {}
+            _ => items.iter().for_each(|&i| self.walk(i)),
         }
     }
 
     /// The forms that bind, assign or quote; false for any other head.
-    fn special(&mut self, s: &str, args: &[Tree]) -> bool {
-        match (s, args) {
-            ("quote", _) => {}
-            ("define", [Tree::List(sig), body @ ..]) => {
-                self.count(sig.first());
-                self.lambda(&sig[1..], body);
+    fn special(&mut self, s: &str, args: &'f [Ref]) -> bool {
+        let b = self.b;
+        let first = args.first().and_then(|&r| b.list(r));
+        match (s, first, args) {
+            ("quote" | "label" | "goto", _, _) => {}
+            ("define", Some(sig), [_, body @ ..]) => {
+                self.count(sig.first().copied());
+                self.lambda(sig.get(1..).unwrap_or_default(), body);
             }
-            ("define", [name, value]) => {
+            ("define", None, &[name, value]) => {
                 self.count(Some(name));
                 self.walk(value);
             }
-            ("fn", [Tree::List(params), body @ ..]) => self.lambda(params, body),
-            ("let", [Tree::List(bindings), body @ ..]) => self.let_(bindings, body),
-            ("set!", [Tree::Sym(name), value]) => {
-                self.walk(value);
-                self.reference(name, true);
-            }
-            ("label" | "goto", _) => {}
-            ("let-values", [Tree::List(binding), body @ ..]) if binding.len() == 2 => {
-                self.walk(&binding[1]);
-                self.scoped(|w| {
-                    if let Tree::List(names) = &binding[0] {
-                        names.iter().for_each(|n| _ = w.declare(n));
-                    }
-                    body.iter().for_each(|f| w.walk(f));
-                });
-            }
-            ("set-values!", [Tree::List(names), e]) => {
-                self.walk(e);
-                for n in names {
-                    if let Tree::Sym(n) = n {
-                        self.reference(n, true);
-                    }
-                }
-            }
-            ("forin", [Tree::List(names), Tree::List(triple), body @ ..]) => {
-                triple.iter().for_each(|h| self.walk(h));
-                self.scoped(|w| {
-                    names.iter().for_each(|n| _ = w.declare(n));
-                    body.iter().for_each(|f| w.walk(f));
-                });
-            }
-            ("for", [Tree::List(header), body @ ..]) if !header.is_empty() => {
-                header[1..].iter().for_each(|h| self.walk(h));
-                self.scoped(|w| {
-                    w.declare(&header[0]);
-                    body.iter().for_each(|f| w.walk(f));
-                });
-            }
+            ("fn", Some(params), [_, body @ ..]) => self.lambda(params, body),
+            ("let", Some(bindings), [_, body @ ..]) => self.let_(bindings, body),
+            ("set!", None, &[name, value]) if b.sym(name).is_some() => self.assign(&[name], value),
+            ("set-values!", Some(names), &[_, e]) => self.assign(names, e),
+            ("let-values", Some([names, e]), [_, body @ ..]) => self.bind(std::slice::from_ref(e), b.list(*names).unwrap_or_default(), body),
+            ("forin", Some(names), [_, triple, body @ ..]) => self.bind(b.list(*triple).unwrap_or(std::slice::from_ref(triple)), names, body),
+            ("for", Some([var, bounds @ ..]), [_, body @ ..]) => self.bind(bounds, std::slice::from_ref(var), body),
             _ => return false,
         }
         true
     }
 
-    fn count(&mut self, name: Option<&Tree>) {
-        if let Some(Tree::Sym(n)) = name {
-            *self.defines.entry(n.clone()).or_default() += 1;
+    /// The names (symbols) of `names` assigned `e`.
+    fn assign(&mut self, names: &[Ref], e: Ref) {
+        self.walk(e);
+        names.iter().filter_map(|&n| self.b.sym(n)).for_each(|n| self.reference(n, true));
+    }
+
+    /// `inits` walked outside, then `body` in a scope binding `names`.
+    fn bind(&mut self, inits: &[Ref], names: &[Ref], body: &[Ref]) {
+        inits.iter().for_each(|&e| self.walk(e));
+        self.scoped(|w| {
+            names.iter().for_each(|&n| _ = w.declare(n));
+            body.iter().for_each(|&f| w.walk(f));
+        });
+    }
+
+    fn count(&mut self, name: Option<Ref>) {
+        if let Some(n) = name.and_then(|n| self.b.sym(n)) {
+            *self.defines.entry(n.to_string()).or_default() += 1;
             let slot = self.facts.globals.len();
-            self.facts.globals.entry(n.clone()).or_insert(slot);
+            self.facts.globals.entry(n.to_string()).or_insert(slot);
         }
     }
 
@@ -240,27 +225,28 @@ impl Walk<'_> {
         self.scopes.truncate(kept);
     }
 
-    fn lambda(&mut self, params: &[Tree], body: &[Tree]) {
+    fn lambda(&mut self, params: &'f [Ref], body: &'f [Ref]) {
         let l = self.facts.lambdas.len();
         self.facts.lambdas.push(Lambda::default());
         self.depth += 1;
         self.lambdas.push((l, self.depth));
+        let b = self.b;
         self.scoped(|w| {
-            for p in crate::emit::params_of(params).0 {
+            for &p in crate::emit::params_of(b, params).0 {
                 w.declare(p);
             }
-            body.iter().for_each(|f| w.walk(f));
+            body.iter().for_each(|&f| w.walk(f));
         });
         self.lambdas.pop();
         self.depth -= 1;
     }
 
-    fn let_(&mut self, bindings: &[Tree], body: &[Tree]) {
+    fn let_(&mut self, bindings: &'f [Ref], body: &'f [Ref]) {
+        let src = self.b;
         self.scoped(|w| {
-            for binding in bindings {
-                let Tree::List(pair) = binding else { continue };
-                let [name, init] = pair.as_slice() else { continue };
-                if as_fn(init).is_some() {
+            for &binding in bindings {
+                let Some(&[name, init]) = src.list(binding) else { continue };
+                if as_fn(src, init).is_some() {
                     let b = w.declare(name);
                     w.facts.bindings[b].assigned = true;
                     w.walk(init);
@@ -269,7 +255,7 @@ impl Walk<'_> {
                     w.declare(name);
                 }
             }
-            body.iter().for_each(|f| w.walk(f));
+            body.iter().for_each(|&f| w.walk(f));
         });
     }
 }
