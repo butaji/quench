@@ -61,7 +61,6 @@ fn run_fast(path: &str, src: &str, clif: bool) -> Result<(), String> {
         let m = vm.get_global(g);
         f(&mut vm, m);
     }
-    load_qc(&mut vm, "qc/es-prim.qc", "es-prim")?;
     load_qc(&mut vm, "qc/js-re.qc", "js-re")?;
     load_qc(&mut vm, "qc/es-re.qc", "es-re")?;
     let re_init = vm.get_global("jf-re-init-fast");
