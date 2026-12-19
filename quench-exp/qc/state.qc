@@ -2,97 +2,101 @@
 ; input cell holds a fact; a memo is a function of cells, its result cached with the cells it read;
 ; a defstate is the fold of its step over its event log, kept as the fold's running value.
 ;
-; - An input is a table whose "val" holds the value. (read! x) reads an input or a memo and, inside
-;   a memo's computation (its dynamic extent), records x as read.
-; - A memo's "val" is its cached result. Computing it registers, for each cell read, a dependency
-;   in the VM's one registry (vm/depend.rs, the depend! primitive): a write to that cell rebinds
-;   the memo's "val" to nil, and the rebinding is itself a write to the memo, so the memos that
-;   read it are dirtied in turn. Dirtying is pushed and exact (only readers of the written cell);
-;   recomputing is pulled and lazy: a read of a dirty memo misses (__index) and recomputes, so any
-;   number of writes before a read cost one recomputation.
+; - An input is a table whose "val" holds the value and whose slot HIST holds its history (below).
+;   (read! frame x) reads an input or a memo; a memo's function is given its read frame, and each
+;   read! records x in that frame, as a value passed explicitly. A nil frame records nothing.
+; - A memo's "val" is its cached result. Computing it registers, for each cell its frame read, a
+;   dependency in the VM's one registry (vm/depend.rs, the depend! primitive): a write to that cell
+;   rebinds the memo's "val" to nil, and the rebinding is itself a write to the memo, so the memos
+;   that read it are dirtied in turn. Dirtying is pushed and exact (only readers of the written
+;   cell); recomputing is pulled and lazy: a read of a dirty memo misses (__index) and recomputes,
+;   so any number of writes before a read cost one recomputation.
 ; - A hit is (peek m), one field load: no flag, no epoch, no check.
+; - Writes go to the guest's tables with heap-set (prims.qc). write! and emit! read no frame, so
+;   they take none: a cell's state is its own record, not the dynamic extent of a computation.
 ;
 ; VM-DEPEND is the VM's depend! primitive, captured before mix's prelude rebinds the name.
 
 (define VM-DEPEND (global-get "depend!"))
-(define READS (list))
-(define RECOMPUTES (table))
 
-(define (input v) (record-of (list "val" v)))
+; A cell's or memo's history lives in its integer slot HIST: a write to a holder's string keys
+; invalidates the dependents watching it (depend.rs), and a history update must not.
+(define HIST 1)
+(define (history x) (get x HIST))
+
+(define (input v)
+  (let ((c (record-of (list "val" v))))
+    (heap-set c HIST (fresh-history))
+    c))
 (define (peek x) (get x "val"))
+(define (registrations x) (get (history x) "registrations"))
 
-; A read inside a memo's computation records x, unless x is demoted or a volatile memo: then the
-; computation is volatile (its result is not cached, so it depends on nothing).
-(define (read! x)
-  (let ((frame (get READS (len READS))))
-    (if frame
-        (if (or (demoted? x) (and (getmetatable x) (get (getmetatable x) "volatile")))
-            (put! frame "volatile" #t)
-            (put! frame (+ (len frame) 1) x)))
-    (get x "val")))
+; A read records x in the frame, unless x is demoted or a volatile memo: then the computation is
+; volatile (its result is not cached, so it depends on nothing).
+(define (read! frame x)
+  (if frame
+      (if (or (demoted? x) (and (getmetatable x) (get (getmetatable x) "volatile")))
+          (heap-set frame "volatile" #t)
+          (heap-set frame (+ (len frame) 1) x)))
+  (get x "val"))
 
 ; An input's new value: its readers are dirtied (the VM pushes it), whether or not it changed.
 (define (write! x v)
-  (strike! x)
-  (put! x "val" v))
+  (heap-set x HIST (strike (history x)))
+  (heap-set x "val" v))
 
 ; A memo's function lives in its metatable, whose __index is the miss.
 (define (memo f)
   (let ((m (table)))
-    (setmetatable m (record-of (list "__index" recompute! "f" f)))
+    (heap-set m HIST (fresh-history))
+    (setmetatable m (record-of (list "__index" recompute! "f" f "recomputes" 0 "volatile" #f)))
     m))
+
+(define (recomputes m) (get (getmetatable m) "recomputes"))
 
 ; A miss: f run with a fresh read frame, its result cached with a dependency on each cell it read,
 ; or, when the computation was volatile, returned uncached.
 (define (recompute! m k)
-  (let ((frame (list)))
-    (put! READS (+ (len READS) 1) frame)
-    (let ((v ((get (getmetatable m) "f"))) (volatile (get frame "volatile")))
-      (put! READS (len READS) nil)
-      (put! RECOMPUTES m (+ (or (get RECOMPUTES m) 0) 1))
-      (if (not (= volatile (get (getmetatable m) "volatile"))) (put! (getmetatable m) "volatile" volatile))
-      (if (not volatile) (do (rawset m "val" v) (depend-all! frame m)))
+  (let ((frame (list)) (mt (getmetatable m)))
+    (let ((v ((get mt "f") frame)) (volatile (if (get frame "volatile") #t #f)))
+      (heap-set mt "recomputes" (+ (get mt "recomputes") 1))
+      (heap-set mt "volatile" volatile)
+      (if (not volatile) (do (heap-set m "val" v) (depend-all! frame m)))
       v)))
 
-(define (depend-all! frame m)
-  (let ((i 1))
-    (while (<= i (len frame))
-      (VM-DEPEND (get frame i) "val" m "val" nil)
-      (registered! (get frame i))
-      (set! i (+ i 1)))))
+(define (depend-all! frame m) (depend-from! frame m 1))
+
+(define (depend-from! frame m i)
+  (if (<= i (len frame))
+      (let ((x (get frame i)))
+        (VM-DEPEND x "val" m "val" nil)
+        (heap-set x HIST (registered (history x)))
+        (depend-from! frame m (+ i 1)))
+      nil))
 
 ; ---- demotion: backpressure on a fact that will not stay stable ----
 ;
-; Each cell's history (beside it, so keeping it writes nothing the cell's readers watch): its
-; writes, whether a memo registered on it since the last one, its strikes (writes that undid a
-; registration, in a row), the write count its demotion lasts until, and its next backoff. After
-; demote-strikes strikes the cell is demoted for a backoff that doubles each time: memos reading it
-; are volatile meanwhile, so its writes re-specialize nothing; then it is stable again.
+; Each cell's history (in its slot HIST, so keeping it writes nothing the cell's readers watch): its
+; writes, whether a memo registered on it since the last one, its registrations, its strikes
+; (writes that undid a registration, in a row), the write count its demotion lasts until, and its
+; next backoff. After demote-strikes strikes the cell is demoted for a backoff that doubles each
+; time: memos reading it are volatile meanwhile, so its writes re-specialize nothing; then it is
+; stable again. A history is a value: each event returns the next one.
 
-(define HISTORY (table))
-(define REGISTRATIONS (table))
+(define (fresh-history)
+  (record-of (list "writes" 0 "registrations" 0 "registered" #f "strikes" 0 "until" 0 "backoff" (budget-limit "demote-backoff"))))
 
-(define (history! x)
-  (or (get HISTORY x)
-      (let ((h (record-of (list "writes" 0 "registered" #f "strikes" 0 "until" 0 "backoff" (budget-limit "demote-backoff")))))
-        (put! HISTORY x h)
-        h)))
+(define (demoted? x) (let ((h (history x))) (< (get h "writes") (get h "until"))))
 
-(define (demoted? x) (let ((h (get HISTORY x))) (and h (< (get h "writes") (get h "until")))))
+(define (registered h)
+  (assoc (assoc h "registered" #t) "registrations" (+ (get h "registrations") 1)))
 
-(define (registered! x)
-  (put! (history! x) "registered" #t)
-  (put! REGISTRATIONS x (+ (or (get REGISTRATIONS x) 0) 1)))
-
-(define (strike! x)
-  (let ((h (history! x)))
-    (put! h "writes" (+ (get h "writes") 1))
-    (put! h "strikes" (if (get h "registered") (+ (get h "strikes") 1) 0))
-    (put! h "registered" #f)
-    (if (>= (get h "strikes") (budget-limit "demote-strikes"))
-        (do (put! h "until" (+ (get h "writes") (get h "backoff")))
-            (put! h "backoff" (* 2 (get h "backoff")))
-            (put! h "strikes" 0)))))
+(define (strike h)
+  (let ((writes (+ (get h "writes") 1)) (strikes (if (get h "registered") (+ (get h "strikes") 1) 0)))
+    (let ((h1 (assoc (assoc (assoc h "writes" writes) "registered" #f) "strikes" strikes)))
+      (if (>= strikes (budget-limit "demote-strikes"))
+          (assoc (assoc (assoc h1 "until" (+ writes (get h "backoff"))) "backoff" (* 2 (get h "backoff"))) "strikes" 0)
+          h1))))
 
 ; ---- defstate ----
 ;
@@ -109,12 +113,12 @@
 
 (define (defstate init step)
   (let ((s (input ((global-get init)))))
-    (put! s "events" (list))
-    (put! s "alg" (record-of (list "prim" "event-id" "seq-unit" init "seq-cat" step)))
+    (heap-set s "events" (list))
+    (heap-set s "alg" (record-of (list "prim" "event-id" "seq-unit" init "seq-cat" step)))
     s))
 
 (define (emit! s e)
-  (put! (get s "events") (+ (len (get s "events")) 1) e)
+  (heap-set (get s "events") (+ (len (get s "events")) 1) e)
   (write! s ((global-get (get (get s "alg") "seq-cat")) (peek s) e)))
 
 (define (replay s) (hylo (get s "alg") LOG s nil))
