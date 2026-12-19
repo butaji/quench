@@ -61,6 +61,13 @@ pub fn raw_set(vm: &mut Vm, a: &[Value]) -> Res {
     Ok(arg(a, 0))
 }
 
+/// `(heap-set t k v)`: `t[k] = v` through `__newindex` (lua_seti), the guest heap's one write. Its
+/// kind `write` (qc/lib/prims.qc) makes it the only effect a library function performs; it returns nil.
+pub fn heap_set(vm: &mut Vm, a: &[Value]) -> Res {
+    vm.newindex_value(arg(a, 0), arg(a, 1), arg(a, 2))?;
+    Ok(Value::NIL)
+}
+
 pub fn get_metatable(vm: &mut Vm, a: &[Value]) -> Res {
     Ok(vm.get_metatable(arg(a, 0)))
 }
