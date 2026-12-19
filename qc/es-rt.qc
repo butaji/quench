@@ -1690,6 +1690,7 @@
         (let ((og (rawget fr "global"))
               (nm (cond ((and (es-tbl? ctor) (es-str? (rawget ctor "[[TypedArrayName]]"))) (rawget ctor "[[TypedArrayName]]"))
                         ((es-js-fn? ctor) (rawget ctor "name"))
+                        ((and (es-tbl? fallback) (es-js-fn? (rawget fallback "constructor"))) (rawget (rawget fallback "constructor") "name"))
                         (else nil))))
           (let ((oc (if (and (es-obj? og) (es-str? nm)) (rawget og nm) nil)))
             (let ((op (if (es-js-fn? oc) (rawget oc "prototype") nil)))
