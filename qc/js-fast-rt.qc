@@ -111,13 +111,6 @@
         0
         (% (if (< n 0) (JS-MATH-CEIL n) (JS-MATH-FLOOR n)) 4294967296))))
 
-(define (jf-add a b)
-  (if (and (jf-num? a) (jf-num? b))
-      (+ a b)
-      (if (or (jf-str? a) (jf-str? b))
-          (.. (jf-to-str a) (jf-to-str b))
-          (+ (jf-to-num a) (jf-to-num b)))))
-
 (define (jf-strict-eq a b)
   (cond ((and (jf-num? a) (jf-num? b)) (= a b))
         (else (rawequal a b))))
@@ -248,7 +241,7 @@
         (else val)))
 
 (define JS-FN-META (let ((mt (table))) (rawset mt "__index" jf-get-prop) (rawset mt "__newindex" jf-set-prop) mt))
-(define JS-STR-META (let ((mt (table))) (rawset mt "__index" jf-get-prop) mt))
+(define JS-STR-META (let ((mt (table))) (rawset mt "__index" jf-get-prop) (rawset mt "__add" (fn (a b) (.. (jf-to-str a) (jf-to-str b)))) mt))
 (define JS-NUM-PROTO (table))
 (setmetatable JS-NUM-PROTO JS-OBJ-MT)
 (rawset JS-NUM-PROTO "toFixed" (fn (this n) (js-num-to-fixed (jf-to-num this) (if (= n nil) 0 (jf-to-i32 n)))))
