@@ -23,7 +23,7 @@ const TM_YEAR_BASE: i64 = 1900;
 /// The hour a date table without one means (`os.time` uses noon).
 const DEFAULT_HOUR: i64 = 12;
 
-const FUNCS: &[(&str, NativeFn)] = &[("clock", clock), ("time", time)];
+pub(crate) const FUNCS: &[(&str, NativeFn)] = &[("clock", clock), ("time", time)];
 
 /// `struct tm` as glibc and musl lay it out on Linux.
 #[repr(C)]

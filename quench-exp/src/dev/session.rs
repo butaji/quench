@@ -53,8 +53,7 @@ impl Session {
     /// A session with the Lua compiler built from `sources` (see `LUA_SOURCES`).
     pub fn with_lua(sources: &[String]) -> Result<Session, String> {
         let mut s = Session::new()?;
-        let proto = s.compile_qc(sources.concat().as_bytes(), "lua-compiler")?;
-        let compile = boot::run(&mut s.vm, proto)?.first().copied().ok_or("lua compiler: no value")?;
+        let compile = boot::lua_compiler(&mut s.vm, s.qc, &sources.concat())?;
         load::install_compiler(&mut s.vm, compile);
         Ok(s)
     }

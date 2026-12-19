@@ -18,6 +18,8 @@ qc-macro = { path = "qc-macro" }
 [[bin]]
 name = "quench-exp"
 path = "src/main.rs"
+# The entry is the C `main` (no Rust runtime start), so there is no test harness to build.
+test = false
 
 [profile.release]
 opt-level = 3

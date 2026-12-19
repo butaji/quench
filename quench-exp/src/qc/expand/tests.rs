@@ -6,7 +6,7 @@ use crate::block::{Blocks, Ref};
 use crate::qc::reader::read_all;
 
 crate::qc::native::qc_sources!(crate::qc::native::source_text, QC_TEXT);
-crate::qc::native::lua_sources!(crate::qc::native::source_text, LUA_TEXT);
+use crate::qc::native::LUA_TEXT;
 
 /// `src` read and expanded into `b`.
 fn expanded_in(b: &mut Blocks, src: &str) -> Result<Vec<Ref>, String> {

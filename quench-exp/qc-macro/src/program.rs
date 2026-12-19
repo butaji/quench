@@ -76,7 +76,15 @@ fn konst_struct(strings: usize, data: usize) -> T {
 fn program_cell() -> T {
     let ty = t().path(&["std", "cell", "Cell"]).p("<").p("*").id("const").id("K").p(">");
     let init = call(&["std", "cell", "Cell", "new"], [call(&["std", "ptr", "null"], [])]);
-    t().p("#").bracket(t().id("thread_local")).id("static").id("PROGRAM").p(":").add(ty).p("=").add(init).p(";")
+    t().p("#").bracket(t().id("thread_local")).id("static").id("PROGRAM").p(":").add(ty).p("=").add(init).p(";").add(program_word())
+}
+
+/// `program_word` and `set_program_word`: the cell as one word, which an image saves beside its VM.
+fn program_word() -> T {
+    let get = t().id("PROGRAM").p(".").id("get").paren(t()).id("as").id("u64");
+    let set = t().id("PROGRAM").p(".").id("set").paren(t().id("w").id("as").p("*").id("const").id("K")).p(";");
+    let getter = t().id("pub").id("fn").id("program_word").paren(t()).p("->").id("u64").brace(get);
+    getter.id("pub").id("fn").id("set_program_word").paren(t().id("w").p(":").id("u64")).brace(set)
 }
 
 fn init(body: T) -> T {
