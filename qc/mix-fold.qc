@@ -12,7 +12,7 @@
 ;   (mix-prelude.qc) revert each dependent to its generic version, which reads the fact, in
 ;   O(dependents), and its users pay nothing per use.
 
-(define FOLDABLE (tag-set '("+" "-" "*" "^" "&" "|" "~" "<<" ">>" "=" "<" "<=" ">" ">=" "not" ".."
+(define FOLDABLE (tag-set '("+" "-" "*" "/" "^" "&" "|" "~" "<<" ">>" "=" "<" "<=" ">" ">=" "not" ".."
                             "kind")))
 (define STABLE (tag-set '("stable" "stable-field")))
 ; The kinds of value residual code spells as themselves.
@@ -102,6 +102,7 @@
   (let ((a (kind (const-value (get args 1)))) (b (kind (const-value (get args (len args))))))
     (cond ((or (= op "=") (= op "not") (= op "kind")) #t)
           ((get BITWISE op) (and (= a "int") (= b "int")))
+          ((= op "/") (and (number-kind? a) (number-kind? b) (not (= (const-value (get args (len args))) 0))))
           ((= op "..") (and (or (= a "string") (get SCALARS a)) (or (= b "string") (get SCALARS b))
                             (not (= a "boolean")) (not (= b "boolean"))))
           ((get ORDERS op) (or (and (= a "string") (= b "string")) (and (number-kind? a) (number-kind? b))))
