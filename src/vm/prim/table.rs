@@ -15,9 +15,12 @@ pub(crate) fn str_get(t: Value, k: Value) -> Value {
 }
 
 
-/// `#t` for a table without a metatable (its border).
+/// `#t` for a table without a metatable (its border), or the items of a Block.
 #[inline(always)]
-pub(crate) fn len_raw(v: Value) -> Option<Value> {
+pub(crate) fn len_raw(vm: &mut Vm, v: Value) -> Option<Value> {
+    if v.is(TAG_BLOCK) {
+        return Some(Value::int(vm.block_len(v) as i64));
+    }
     if !v.is(TAG_TABLE) {
         return None;
     }

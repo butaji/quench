@@ -299,11 +299,13 @@
 ; The raw value of string key K in table T (nil when absent): the shape's slot or the dictionary's
 ; entry (table.rs str_get).
 (defprim str-get val (prim::str_get value value value) 24)
+; The item I of Block T (nil past its items): the Block's own read, through the VM.
+(defprim block-get val (crate::vm::Vm::block_get vm value value value) 12)
 ; T[I] for a string key (its raw value; nil is the answer when T has no metatable) or an integer
 ; key in the array part (likewise for a nil item); integer keys past the array part and other
 ; keys go to the runtime.
-(defprim index-get opt (prim::index_get value value opt-value) 24
-  (fn (t i)
+(defprim index-get opt (prim::index_get vm value value opt-value) 24
+  (fn (vm t i)
     (if (is-table t)
         (if (is-int i)
             (let (tp (address t))
@@ -316,7 +318,8 @@
                 (let (v (prim str-get t i))
                   (if (ne v crate::value::NIL_BITS) (some v) (absent (address t))))
                 (none)))
-        (none))))
+        ; A Block's item (nil past its items), read in place rather than by the runtime.
+        (if (is-tag t crate::value::TAG_BLOCK) (some (prim block-get vm t i)) (none)))))
 ; An integer-key store into the array part, or an append with room (the hash part and growth are
 ; the slow path's).
 (defprim index-set test (prim::index_set value value value bool) 23
@@ -338,7 +341,7 @@
                       (none))))
             (none))
         (none))))
-(defprim len-raw opt prim::len_raw 6)
+(defprim len-raw opt (prim::len_raw vm value opt-value) 6)
 (defprim new-table val Vm::new_table 40)
 (defprim js-alloc try Vm::js_alloc 40)
 (defprim set-list act Vm::set_list 12)
