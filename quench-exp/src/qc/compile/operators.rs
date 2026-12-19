@@ -23,6 +23,8 @@ const BINARY: &[(&str, Op)] = &[
 const UNARY: &[(&str, Op)] = &[("-", Op::Unm), ("~", Op::BNot), ("not", Op::Not), ("len", Op::Len)];
 /// Arithmetic with a constant right operand.
 const WITH_CONSTANT: &[(Op, Op)] = &[(Op::Add, Op::AddK), (Op::Sub, Op::SubK), (Op::Mul, Op::MulK), (Op::Mod, Op::ModK)];
+/// Arithmetic whose operands may change places (as Lua's compiler takes a left constant).
+const COMMUTATIVE: &[Op] = &[Op::Add, Op::Mul];
 /// Operators that read every operand before writing their destination.
 const READ_THEN_WRITE: &[&str] = &["get", "..", "table", "quote"];
 
@@ -72,6 +74,8 @@ impl<'h> Compiler<'h> {
 
     fn binary(&mut self, op: Op, l: Ref, rr: Ref, r: u8) -> R<()> {
         let m = self.mark();
+        // A commutative operator with a number on the left takes it as its constant operand.
+        let (l, rr) = if COMMUTATIVE.contains(&op) && self.number(l) && !self.number(rr) { (rr, l) } else { (l, rr) };
         let (op, b, c) = self.binary_operands(op, l, rr)?;
         self.restore(m);
         self.emit(op, r, b, c, 0);
@@ -82,8 +86,7 @@ impl<'h> Compiler<'h> {
     fn binary_operands(&mut self, op: Op, l: Ref, rr: Ref) -> R<(Op, u16, u16)> {
         let negated = self.immediate(rr).and_then(|i| (i as i16).checked_neg()).map(|i| i as u16);
         let (imm, x) = match op {
-            Op::Add if self.immediate(rr).is_some() => (self.immediate(rr), l),
-            Op::Add if self.immediate(l).is_some() => (self.immediate(l), rr),
+            Op::Add => (self.immediate(rr), l),
             Op::Sub => (negated, l),
             _ => (None, l),
         };

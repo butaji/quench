@@ -46,7 +46,7 @@ impl<'h> Compiler<'h> {
 
     /// Whether `t` is a constant that `JeqK` can compare against.
     fn eq_constant(&self, t: Ref) -> bool {
-        self.string_literal(t).is_some() || self.number(t)
+        self.string_literal(t).is_some() || self.number(t) || t == NIL
     }
 
     /// Points every jump of `jumps` here.

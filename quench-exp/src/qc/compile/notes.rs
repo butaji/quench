@@ -50,7 +50,7 @@ impl Compiler<'_> {
 
     /// How messages name the value of `e`, when they do.
     fn info(&mut self, e: Ref) -> R<Option<(VarKind, String)>> {
-        if let Some(s) = self.src.sym(e) {
+        if let Some(s) = self.var_name(e) {
             let kind = match self.resolve(s)? {
                 Var::Local(_) => VarKind::Local,
                 Var::Upval(_) => VarKind::Upvalue,
