@@ -17,7 +17,7 @@ const RUNS: usize = 3;
 /// The law is cost(generated) <= cost(lua.qc) on every program. Until it holds, it holds with this
 /// factor (the worst ratio measured when it was last lowered, with timing noise), so no change
 /// makes the generated compiler dearer; lower it as the compiler gets cheaper, to 1.
-const EXPECTED_RATIO: f64 = 8.0;
+const EXPECTED_RATIO: f64 = 7.0;
 
 /// lua-interp with the core it shares with qc-interp.
 pub static LUA_INTERP: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| sources(super::project::LUA_INTERP.source).unwrap());

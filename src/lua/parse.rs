@@ -12,6 +12,8 @@ pub type R<T> = Result<T, String>;
 /// Lua's `LUAI_MAXCCALLS`: how deep statements and expressions may nest.
 const MAX_SYNTAX_DEPTH: u32 = 200;
 const ATTRIB_CONST: &[u8] = b"const";
+/// A name node's kids are its line, then its name.
+const NAME_KID: usize = 1;
 const ATTRIB_CLOSE: &[u8] = b"close";
 
 /// How a token reads in "X expected": quoted when fixed, `<name>` style otherwise.
@@ -37,12 +39,17 @@ pub struct Parser<'a> {
     depth: u32,
     /// A table constructor's keyed fields, which interleave with its items on the build stack.
     pub fields: Vec<Ref>,
+    /// The names an assignment or a function statement targets, anywhere in the chunk, and
+    /// whether it has a goto: facts of the whole chunk, gathered as it is parsed (the chunk node's
+    /// last two kids).
+    assigned: Vec<Ref>,
+    gotos: bool,
 }
 
 impl<'a> Parser<'a> {
     pub fn new(b: &'a mut Blocks, src: &'a [u8], chunk: &'a str) -> R<Self> {
         let t = lex(b, src, chunk);
-        let p = Parser { t, at: 0, b, vararg: true, depth: 0, fields: Vec::new() };
+        let p = Parser { t, at: 0, b, vararg: true, depth: 0, fields: Vec::new(), assigned: Vec::new(), gotos: false };
         p.scanned()?;
         Ok(p)
     }
@@ -179,7 +186,9 @@ impl<'a> Parser<'a> {
         self.expect(Tok::Eof)?;
         // The chunk's name, the prefix of its compile-time errors.
         let name = self.b.string(self.t.chunk.as_bytes());
-        Ok(self.node(Head::Chunk, line, &[b, name]))
+        let assigned = std::mem::take(&mut self.assigned);
+        let assigned = self.node(Head::List, line, &assigned);
+        Ok(self.node(Head::Chunk, line, &[b, name, assigned, Ref::bool(self.gotos)]))
     }
 
     pub fn block(&mut self) -> R<Ref> {
@@ -220,6 +229,7 @@ impl<'a> Parser<'a> {
             Tok::Goto => {
                 self.next()?;
                 let label = self.name()?;
+                self.gotos = true;
                 Some(self.node(Head::Goto, line, &[label]))
             }
             _ => Some(self.expr_stat(line)?),
@@ -333,6 +343,7 @@ impl<'a> Parser<'a> {
         }
         let name = self.b.string(&path);
         let func = self.body(method, line, name)?;
+        self.assign(target);
         Ok(self.node(Head::Function, line, &[target, func]))
     }
 
@@ -407,17 +418,26 @@ impl<'a> Parser<'a> {
             return Ok(self.node(Head::CallStat, line, &[first]));
         }
         let first = self.target(first)?;
-        let base = self.open(line);
-        self.push(first);
+        let mut targets = vec![first];
         while self.test(Tok::Comma)? {
             let t = self.suffixed()?;
-            let t = self.target(t)?;
-            self.push(t);
+            targets.push(self.target(t)?);
         }
+        targets.iter().for_each(|&t| self.assign(t));
+        let base = self.open(line);
+        targets.into_iter().for_each(|t| self.push(t));
         let targets = self.close(Head::List, base);
         self.expect(Tok::Assign)?;
         let exprs = self.expr_list()?;
         Ok(self.node(Head::Assign, line, &[targets, exprs]))
+    }
+
+    /// Records target `t`'s name when it is a name.
+    fn assign(&mut self, t: Ref) {
+        if self.headed(t, &[Head::Name]) {
+            let name = self.b.kids(t.payload())[NAME_KID];
+            self.assigned.push(name);
+        }
     }
 
     fn target(&self, t: Ref) -> R<Ref> {

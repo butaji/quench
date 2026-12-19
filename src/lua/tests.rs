@@ -7,11 +7,11 @@ fn parse(src: &[u8], chunk: &str) -> Result<(Blocks, Ref), String> {
     Ok((b, r))
 }
 
-/// The tree of a chunk, without its name (the chunk's last kid, `"c"`).
+/// The tree of a chunk, without its name (`"c"`) and the facts the parser found after it.
 fn chunk(src: &str) -> String {
     let (b, r) = parse(src.as_bytes(), "c").unwrap_or_else(|e| panic!("{e}"));
     let s = sexp(&b, r);
-    s.strip_suffix(" \"c\")").map_or(s.clone(), |t| format!("{t})"))
+    s.rfind(" \"c\" ").map_or(s.clone(), |i| format!("{})", &s[..i]))
 }
 
 /// The tree of the single expression in `return <src>`.
@@ -260,4 +260,14 @@ fn errors_match_lua() {
 fn deep_nesting_is_an_error() {
     let src = format!("x = {}1{}", "(".repeat(1000), ")".repeat(1000));
     assert_eq!(error(&src), "C stack overflow");
+}
+
+/// The chunk's facts after its name: the names assignments and function statements target, and
+/// whether it has a goto.
+#[test]
+fn chunk_facts() {
+    let (b, r) = parse(b"x, t.k = 1, 2 local y = 3 y = 4 function f() z = 5 end function t.m() end", "c").unwrap();
+    assert!(sexp(&b, r).ends_with(" \"c\" (list \"x\" \"y\" \"z\" \"f\") #f)"), "{}", sexp(&b, r));
+    let (b, r) = parse(b"goto l ::l::", "c").unwrap();
+    assert!(sexp(&b, r).ends_with(" \"c\" (list) #t)"), "{}", sexp(&b, r));
 }
