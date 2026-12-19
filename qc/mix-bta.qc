@@ -1,7 +1,8 @@
 ;; legacy: mutates
 ; mix-bta.qc: the binding-time analysis (JGS 1993, chapter 5) and the annotation of core terms
-; (mix-resolve.qc) as the two-level program mix-spec.qc specializes. Monovariant: one division
-; per function, the least fixpoint of the program's binding-time constraints.
+; (mix-resolve.qc) as the two-level program mix-spec.qc specializes. Polyvariant: one division
+; per function and argument binding times (`variant`), the least fixpoint of the program's
+; binding-time constraints.
 ;
 ; A binding time is a boolean: #t dynamic. A term is static when its value and every effect it
 ; has are computable at specialization time. A set! makes its variable dynamic when a dynamic
@@ -59,7 +60,7 @@
 (define (an-set e fi dl)
   (if (written? fi (get e 2)) (force (get e 3) fi))
   (let ((x (an (get e 3) fi dl)) (slot (get e 2)))
-    (put! (get fi "assigned") slot #t)
+    (if (not (get (get fi "assigned") slot)) (do (put! (get fi "assigned") slot #t) (set! CHANGED #t)))
     (raise fi slot (or x (> dl (or (get (get fi "dlv") slot) 0))))
     (dyn? fi slot)))
 
@@ -151,34 +152,106 @@
     d))
 
 (define (same-scc? f g)
-  (and (get (get REACH (get f "name")) (get g "name")) (get (get REACH (get g "name")) (get f "name"))))
+  (and (get (get REACH (get f "base")) (get g "base")) (get (get REACH (get g "base")) (get f "base"))))
 
+; Polyvariant: a call goes to the variant of its callee for the binding times of its arguments
+; (named "f@SD..."), so a function called with a static argument at one site and a dynamic one at
+; another is specialized at the first, not made dynamic everywhere.
 (define (an-call e fi dl)
-  (let ((g (get FNS (get e 2))) (i 3))
-    (if (not (= (- (len e) 2) (get g "nparams"))) (bta-error (.. "wrong argument count to " (get e 2))))
+  (let ((g0 (get FNS (get e 2))) (bts (list)) (i 3))
+    (if (not (= (- (len e) 2) (get g0 "nparams"))) (bta-error (.. "wrong argument count to " (get e 2))))
     (while (<= i (len e))
-      (if (written? g (- i 2)) (force (get e i) fi))
-      (raise g (- i 2) (an (get e i) fi dl))
+      (push bts (an (get e i) fi dl))
       (set! i (+ i 1)))
-    (let ((memo (and (not (get STRUCT (get g "name")))
-                     (or (and (> dl 0) (same-scc? fi g)) (shared-helper? g) (get MEMOIZE (get g "name"))))))
-      (put! MEMO e memo)
-      (if memo (generalize e fi g))
-      (or memo (get g "res") (any-dyn-param g)))))
+    ; A parameter a memoized call generalizes is dynamic in every variant of the function: a
+    ; static argument there would only peel one copy of the callee for the first call.
+    (let ((recur (and (not (and (get STRUCT (get g0 "base")) (static-step? e fi g0 bts)))
+                      (or (and (> dl 0) (same-scc? fi g0)) (get MEMOIZE (get g0 "base")))))
+          (gen (get GEN (get g0 "base")))
+          (key (.. (get e 2) "@")))
+      (set! i 1)
+      (while (<= i (len bts))
+        (if (and recur (not (bounded-arg? (get e (+ i 2)) fi)) (not (get gen i)))
+            (do (put! gen i #t) (set! CHANGED #t)))
+        (if (get gen i) (put! bts i #t))
+        (if (and (get bts i) (not (get (get SOME-DYN (get g0 "base")) i)))
+            (do (put! (get SOME-DYN (get g0 "base")) i #t) (set! CHANGED #t)))
+        (set! key (.. key (if (get bts i) "D" "S")))
+        (set! i (+ i 1)))
+      (let ((g (variant g0 key bts)))
+        (put! SITE e g)
+        (set! i 3)
+        (while (<= i (len e))
+          (if (written? g (- i 2)) (force (get e i) fi))
+          (set! i (+ i 1)))
+        (let ((memo (or recur (shared-helper? g))))
+          (put! MEMO e memo)
+          (if memo (generalize e fi g))
+          (or memo (get g "res") (any-dyn-param g)))))))
+
+; Whether call e of g moves on by a static argument: one static that is not fi's own parameter
+; passed on. A STRUCTURAL function unfolds only by such a step (it walks static structure); a call
+; that steps only through dynamic data is memoized like any other recursion under dynamic control.
+(define (static-step? e fi g bts)
+  (let ((i 1) (step #f))
+    (while (<= i (len bts))
+      (let ((a (get e (+ i 2))))
+        (if (and (not (get bts i)) (not (= (get a 1) "const"))
+                 (not (and (= (get a 1) "var") (= (get fi "base") (get g "base")) (= (get a 2) i))))
+            (set! step #t)))
+      (set! i (+ i 1)))
+    step))
+
+; A variant's name by its final division: variants whose arguments rose to the same binding
+; times are one function.
+(define (division-key g)
+  (let ((k (.. (get g "base") "@")) (i 1))
+    (while (<= i (get g "nparams"))
+      (set! k (.. k (if (dyn? g i) "D" "S")))
+      (set! i (+ i 1)))
+    k))
+
+; The variants annotated: the entry, then each as an annotated call first reaches it.
+(define ANNOTATED nil)
+; By function: the parameters its memoized calls generalize, and those some call passes dynamic.
+(define GEN nil)
+(define SOME-DYN nil)
+
+; Function records by variant key, and the call each call term goes to.
+(define VARIANTS nil)
+(define SITE nil)
+; The functions analyzed: the entry, then each variant as a call first reaches it.
+(define LIVE nil)
+
+; The variant of g0 for argument binding times bts: its own resolved body, so every term of it
+; carries its own binding time.
+(define (variant g0 key bts)
+  (or (get VARIANTS key)
+      (let ((g (fn-info key (get g0 "params") (get g0 "form") (get g0 "bi"))) (i 1))
+        (resolve-fn g)
+        (put! g "base" (get g0 "base"))
+        (put! g "pure" (get g0 "pure"))
+        (put! g "helper" (get g0 "helper"))
+        (while (<= i (len bts))
+          (if (get bts i) (put! (get g "bt") i #t))
+          (set! i (+ i 1)))
+        (put! VARIANTS key g)
+        (put! FNS key g)
+        (push LIVE key)
+        (set! CHANGED #t)
+        g)))
 
 ; A shared helper: a function with a loop, every parameter dynamic, and no effect outside its own
 ; frame a residual function could not have (globals, escapes). Its call is memoized: one residual
 ; function serves every site, instead of its loop unfolded at each (it has no static argument to
 ; specialize, so unfolding only copies it).
 (define (shared-helper? g)
-  (and (get g "helper") (> (get g "nparams") 0) (all-dyn-params g)))
-
-(define (all-dyn-params g)
-  (let ((d #t) (i 1))
-    (while (<= i (get g "nparams"))
-      (if (not (dyn? g i)) (set! d #f))
-      (set! i (+ i 1)))
-    d))
+  (and (get g "helper") (> (get g "nparams") 0)
+       (let ((d #t) (i 1) (some (get SOME-DYN (get g "base"))))
+         (while (<= i (get g "nparams"))
+           (if (not (or (dyn? g i) (get some i))) (set! d #f))
+           (set! i (+ i 1)))
+         d)))
 
 (define LOOPS (tag-set '("while" "for" "loop" "forin" "forinc")))
 (define NONLOCAL (tag-set '("gget" "gset" "throw" "throw*" "esc" "fn" "fnc")))
@@ -200,16 +273,18 @@
     (scan-helper (get g "core") seen)
     (and (get seen "loop") (not (get seen "nonlocal")))))
 
-(define (bounded-arg? a fi g i)
+; Whether argument a never grows a static value along a recursion: a constant, a part of a value,
+; or a parameter of the caller passed on unchanged (Glenstrup and Jones: in-situ non-increasing).
+(define (bounded-arg? a fi)
   (let ((t (get a 1)))
     (or (= t "const")
         (and (= t "prim") (= (get a 2) "get"))
-        (and (= t "var") (= fi g) (= (get a 2) i)))))
+        (and (= t "var") (<= (get a 2) (get fi "nparams")) (not (get (get fi "assigned") (get a 2)))))))
 
 (define (generalize e fi g)
   (let ((i 1))
     (while (<= i (get g "nparams"))
-      (if (not (bounded-arg? (get e (+ i 2)) fi g i)) (raise g i #t))
+      (if (not (bounded-arg? (get e (+ i 2)) fi)) (raise g i #t))
       (set! i (+ i 1)))))
 
 ; The loop variable is dynamic, set at the body's level.
@@ -266,7 +341,8 @@
 (put! AN "and" an-logic)
 (put! AN "or" an-logic)
 (put! AN "cell" an-cell)
-(put! AN "steal" (fn (e fi dl) (an (get e 5) fi dl) (an (get e 6) fi dl) (an (get e 4) fi dl) #t))
+; A stolen parameter's variable is the cell: the parameter is dynamic.
+(put! AN "steal" (fn (e fi dl) (raise fi (get e 3) #t) (an (get e 5) fi dl) (an (get e 6) fi dl) (an (get e 4) fi dl) #t))
 (put! AN "cget" (fn (e fi dl) #t))
 (put! AN "cset" (fn (e fi dl) (an (get e 3) fi dl) #t))
 (put! AN "esc" (fn (e fi dl) (an (get e 4) fi dl) #t))
@@ -348,7 +424,8 @@
 (define MEMO-TARGETS nil)
 
 (define (at-call e fi)
-  (let ((g (get FNS (get e 2))))
+  (let ((g (get (get SITE e) "canon")))
+    (if (not (get g "annotated")) (do (put! g "annotated" #t) (push ANNOTATED g)))
     (if (get MEMO e) (put! MEMO-TARGETS (get g "name") #t))
     (at-from (list (cond ((get MEMO e) "MEMO") ((st? e) "CALL") (else "UNF")) (get g "rec")) e 3 fi)))
 
@@ -453,22 +530,41 @@
   (set! MEMO (table))
   (set! NFORCED (table))
   (set! MEMO-TARGETS (table))
+  (set! VARIANTS (table))
+  (set! SITE (table))
   (let ((names (reachable entry)) (fi (get FNS entry)) (i 1))
     (purity names)
-    (each-fn names (fn (g) (put! g "helper" (helper? g))))
-    (while (<= i (len division))
-      (raise fi i (get division i))
-      (set! i (+ i 1)))
+    (set! GEN (table))
+    (set! SOME-DYN (table))
+    (each-fn names (fn (g) (put! g "helper" (helper? g)) (put! g "base" (get g "name")) (put! GEN (get g "name") (table)) (put! SOME-DYN (get g "name") (table))))
+    (set! LIVE (list entry))
+    (let ((key (.. entry "@")))
+      (while (<= i (len division))
+        (raise fi i (get division i))
+        (set! key (.. key (if (get division i) "D" "S")))
+        (set! i (+ i 1)))
+      (put! VARIANTS key fi))
     (set! CHANGED #t)
     (while CHANGED
       (set! CHANGED #f)
-      (each-fn names an-fn-body))
+      (each-fn LIVE an-fn-body))
     (set! NODES 0)
     (set! NODE-PREFIX (.. entry "#"))
-    (each-fn names (fn (g) (put! g "rec" (stamp (fn-record g)))))
-    (each-fn names (fn (g) (put! (get g "rec") F-BODY (annot (get g "core") g))))
+    (let ((final (table)))
+      (each-fn LIVE (fn (g) (let ((k (division-key g)))
+                              (if (not (get final k)) (do (put! final k g) (put! g "rec" (stamp (fn-record g)))))
+                              (put! g "canon" (get final k))))))
+    (set! ANNOTATED (list fi))
+    (put! fi "annotated" #t)
+    (set! i 1)
+    (while (<= i (len ANNOTATED))
+      (let ((g (get ANNOTATED i))) (put! (get g "rec") F-BODY (annot (get g "core") g)))
+      (set! i (+ i 1)))
     (let ((memo (table)))
-      (each-fn names (fn (g) (if (get MEMO-TARGETS (get g "name")) (push memo (get g "rec")))))
+      (set! i 1)
+      (while (<= i (len ANNOTATED))
+        (let ((g (get ANNOTATED i))) (if (get MEMO-TARGETS (get g "name")) (push memo (get g "rec"))))
+        (set! i (+ i 1)))
       (if (not (get MEMO-TARGETS entry)) (push memo (get fi "rec")))
       (list (get fi "rec") memo))))
 
