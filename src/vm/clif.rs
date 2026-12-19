@@ -110,6 +110,46 @@ struct Func {
 struct Tiers {
     stubs: HashMap<usize, Stub>,
     funcs: HashMap<usize, Func>,
+    /// The functions whose regions compile: the job's number and each cell's handler word then.
+    jobs: HashMap<usize, (u64, Vec<usize>)>,
+    next_job: u64,
+}
+
+/// A region to compile off the running thread: its function, the job's number, its cells.
+struct Job {
+    func: usize,
+    id: u64,
+    cells: Vec<RegionCell>,
+}
+
+/// The compiled regions not placed yet: function, job number, entry (None: it did not print).
+static DONE: Mutex<Vec<(usize, u64, Option<usize>)>> = Mutex::new(Vec::new());
+
+/// The compiling thread's queue, started with the first job.
+static QUEUE: OnceLock<Mutex<std::sync::mpsc::Sender<Job>>> = OnceLock::new();
+
+/// Sends `job` to the compiling thread.
+fn submit(job: Job) {
+    let queue = QUEUE.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<Job>();
+        std::thread::Builder::new()
+            .name("ql-regions".into())
+            .stack_size(64 << 20)
+            .spawn(move || {
+                crate::image::alloc::side_thread();
+                for job in rx {
+                    let entry = SOURCE
+                        .get()
+                        .and_then(|s| s.as_ref().ok())
+                        .and_then(|src| crate::clif::region::compile_region(&src.host, &src.prog, &job.cells).ok());
+                    DONE.lock().unwrap_or_else(|e| e.into_inner()).push((job.func, job.id, entry));
+                }
+            })
+            .expect("the region compiling thread");
+        Mutex::new(tx)
+    });
+    // A closed queue (its thread gone) leaves the function as it is.
+    let _ = queue.lock().unwrap_or_else(|e| e.into_inner()).send(job);
 }
 
 static TIERS: Mutex<Option<Tiers>> = Mutex::new(None);
@@ -122,25 +162,73 @@ extern "C" fn ql_stub_translate(vm: &mut Vm, pc: *const u64) -> *const u64 {
     unsafe { super::fun::translated(vm, pc) }
 }
 
-/// The C side of `ql_tier_c`: counts the entry at the stub cell `pc`. Below `HOT` it returns the
-/// handler the cell replaced, so the cell runs as it did; at `HOT` its function is compiled into a
-/// region, and the region's handler (which continues at `pc` in it) is returned.
+/// The C side of `ql_tier_c`: counts the entry at the stub cell `pc` and returns the handler to
+/// run: the one the cell replaced while its function is cold or its region compiles, the region's
+/// once placed. At `HOT` the function's cells go to the compiling thread; a later entry places the
+/// region it finished.
 extern "C" fn ql_tier_up(_vm: &mut Vm, pc: *const u64) -> usize {
     let at = pc as usize;
     let (saved, func) = {
         let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
         let t = guard.get_or_insert_with(Tiers::default);
         let stub = t.stubs.get_mut(&at).expect("a tier-up stub's cell");
-        stub.count += 1;
+        stub.count = stub.count.saturating_add(1);
         if stub.count < HOT {
             return stub.saved;
         }
-        (stub.saved, stub.func)
+        let (saved, func) = (stub.saved, stub.func);
+        if t.jobs.contains_key(&func) {
+            return finished(t, func).unwrap_or(saved);
+        }
+        (saved, func)
     };
     // Built outside the tables' lock: building it drops Funs, which retire their records.
     let src = source();
     let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
-    tier(guard.get_or_insert_with(Tiers::default), func, src).unwrap_or(saved)
+    let t = guard.get_or_insert_with(Tiers::default);
+    match src.and_then(|src| snapshot(t, func, src)) {
+        Some((cells, words)) => {
+            let id = t.next_job;
+            t.next_job += 1;
+            t.jobs.insert(func, (id, words));
+            submit(Job { func, id, cells });
+            saved
+        }
+        None => place(t, func, None, &[]).unwrap_or(saved),
+    }
+}
+
+/// The cells of the function at `func` as a region prints them, and each one's handler word.
+fn snapshot(t: &Tiers, func: usize, src: &Source) -> Option<(Vec<RegionCell>, Vec<usize>)> {
+    let f = t.funcs.get(&func)?;
+    let mut words = Vec::new();
+    let cells = f
+        .starts
+        .windows(2)
+        .map(|w| {
+            let addr = func + w[0] as usize * size_of::<u64>();
+            let n = (w[1] - w[0]) as usize;
+            // SAFETY: a cell of the function's code, which lives as long as its `Fun`.
+            let image: Box<[u64]> = unsafe { std::slice::from_raw_parts(addr as *const u64, n) }.into();
+            let word = t.stubs.get(&addr).map_or(image[0] as usize, |s| s.saved);
+            words.push(word);
+            Some(RegionCell { addr, op: src.names.get(&word)?.clone(), words: n, image })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some((cells, words))
+}
+
+/// The region of `func` its job finished, placed (`place`) with the handler words its cells were
+/// printed with.
+fn finished(t: &mut Tiers, func: usize) -> Option<usize> {
+    let id = t.jobs.get(&func)?.0;
+    let entry = {
+        let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
+        let i = done.iter().position(|&(f, j, _)| f == func && j == id)?;
+        done.swap_remove(i).2
+    };
+    let (_, words) = t.jobs.remove(&func)?;
+    place(t, func, entry, &words)
 }
 
 /// The source regions are printed from, built on the first tier-up unless `install` set it.
@@ -173,35 +261,26 @@ fn names() -> HashMap<usize, String> {
     handler_list().into_iter().map(|(i, name, _)| (bodies[i], name)).collect()
 }
 
-/// Compiles the region of the function at `func` and points every cell at it, or, if it does not
-/// print, puts the cells' handlers back. Either way its stubs and record go, so it is not tried
-/// again. Returns the region's entry.
-fn tier(t: &mut Tiers, func: usize, src: Option<&Source>) -> Option<usize> {
+/// Points the cells of the function at `func` at its region `entry`, or, when it did not print,
+/// puts the cells' handlers back; its stubs and record go. A cell whose handler word changed since
+/// the region printed it (`printed`: each cell's word then) keeps the new word: the region enters
+/// a revertible cell only through its word, and a cell it jumps to was printed generic or with a
+/// fact the change only adds to (an inline cache's variant). Returns the entry.
+fn place(t: &mut Tiers, func: usize, entry: Option<usize>, printed: &[usize]) -> Option<usize> {
     let f = t.funcs.remove(&func)?;
-    let entry = (|| {
-        let src = src?;
-        let cells = f
-            .starts
-            .windows(2)
-            .map(|w| {
-                let addr = func + w[0] as usize * size_of::<u64>();
-                // SAFETY: a cell of the function's code, which lives as long as its `Fun`.
-                let word = t.stubs.get(&addr).map_or_else(|| unsafe { *(addr as *const u64) } as usize, |s| s.saved);
-                Some(RegionCell { addr, op: src.names.get(&word)?.clone(), words: (w[1] - w[0]) as usize })
-            })
-            .collect::<Option<Vec<_>>>()?;
-        crate::clif::region::compile_region(&src.host, &src.prog, &cells).ok()
-    })();
-    for addr in &f.stubs {
-        let stub = t.stubs.remove(addr).expect("a stub of the function");
-        // SAFETY: as above; the stub's cell is a word of the function's code.
-        unsafe { *(*addr as *mut u64) = entry.unwrap_or(stub.saved) as u64 };
-    }
-    if let Some(e) = entry {
-        for w in f.starts.iter().take(f.starts.len() - 1) {
-            // SAFETY: as above; a cell's first word.
-            unsafe { *((func + *w as usize * size_of::<u64>()) as *mut u64) = e as u64 };
-        }
+    let cells = f.starts.iter().take(f.starts.len() - 1).map(|w| func + *w as usize * size_of::<u64>());
+    for (i, addr) in cells.enumerate() {
+        let word = t.stubs.remove(&addr).map_or_else(
+            // SAFETY: a cell of the function's code, alive with its `Fun`.
+            || unsafe { *(addr as *const u64) } as usize,
+            |s| s.saved,
+        );
+        let to = match entry {
+            Some(e) if printed.get(i) == Some(&word) => e,
+            _ => word,
+        };
+        // SAFETY: as above; a cell's first word.
+        unsafe { *(addr as *mut u64) = to as u64 };
     }
     entry
 }
@@ -343,6 +422,7 @@ pub fn forget(code: &[u64]) {
         for a in &f.stubs {
             t.stubs.remove(a);
         }
+        t.jobs.remove(&base);
     }
 }
 
