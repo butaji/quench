@@ -179,7 +179,11 @@
 (defprim order opt prim::order 11
   (fn (ord x y)
     (if (both-int x y) (some (word (int-order ord (as-int x) (as-int y))))
-        (if (and (is-number x) (is-number y)) (some (word (float-order ord (number x) (number y)))) (none)))))
+        (if (is-float x)
+            (if (is-float y) (some (word (float-order ord (f64 x) (f64 y))))
+                (if (is-int y) (some (word (float-order ord (f64 x) (sitof (as-int y))))) (none)))
+            (if (and (is-int x) (is-float y)) (some (word (float-order ord (sitof (as-int x)) (f64 y))))
+                (none))))))
 (defprim non-nil opt prim::non_nil 2 (fn (x) (if (eq x crate::value::NIL_BITS) (none) (some x))))
 (defprim some refine prim::some 1)
 
