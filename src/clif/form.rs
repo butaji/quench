@@ -103,7 +103,7 @@ impl Cx<'_, '_> {
             self.test(g, then_b, else_b)?;
         } else {
             let c = self.expr(guard)?;
-            self.b.ins().brif(c, then_b, &[], else_b, &[]);
+            self.branch_nz(c, then_b, else_b);
         }
         self.proved.push(guard);
         let before = self.path.clone();
