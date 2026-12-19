@@ -133,6 +133,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             v.pending.push((addr, Env::new(), own[&addr]));
         }
     }
+    let entry = declared[0].1;
     let by_addr: HashMap<u64, &RegionCell> = cells.iter().map(|c| (c.addr as u64, c)).collect();
     let mut work = Vec::new();
     let mut shim_refs = HashMap::new();
@@ -169,7 +170,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             tail: true,
             frozen_ways: false,
             fields: Vec::new(),
-            region: Some(Region { versions: &versions, addr, live: &live }),
+            region: Some(Region { versions: &versions, addr, entry, live: &live }),
             known: Known { env: known, ..Known::default() },
         };
         let flow = cx.seq(&body, false)?;
