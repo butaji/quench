@@ -15,28 +15,36 @@ source "$here/lib.sh"
 if [[ -z ${QX:-} ]]; then bench_build --bin quench-exp || exit 2; fi
 qx=${QX:-$(bench_bin quench-exp)}
 empty=$(mktemp --suffix=.lua)
-raw=$(mktemp); names=$(mktemp)
-trap 'rm -f "$empty" "$raw" "$names"' EXIT
+raw=$(mktemp); names=$(mktemp); syms=$(mktemp)
+trap 'rm -f "$empty" "$raw" "$names" "$syms"' EXIT
 runs=(
   "$empty"
   "$here/awfy/towers.lua 1 1 1"
   "$here/awfy/richards.lua 1 1 1"
   "$here/awfy/bounce.lua 1 70 1"
 )
+nm -n --defined-only "$qx" > "$syms"
 # self-cost lines of each function in callgrind's output (a "calls=" line's cost is the callee's
 # inclusive cost, so the line after it is skipped); names with a recursion suffix ('N) are merged.
 for run in "${runs[@]}"; do
   # shellcheck disable=SC2086
   valgrind --tool=callgrind --demangle=no --compress-strings=no --callgrind-out-file=/dev/stdout \
     "$qx" $run 2>/dev/null |
-    awk '
-      /^fn=/ { name = substr($0, 4); sub(/\x27[0-9]+$/, "", name); skip = 0; cur = name; next }
+    awk -v syms="$syms" '
+      # Functions without a size (musl'"'"'s memcpy, memset) are named by callgrind only by address:
+      # the defined name at that address stands in (a global name over a local alias).
+      BEGIN { while ((getline l < syms) > 0) { split(l, f, " "); if (f[2] ~ /[TW]/ || !(f[1] in addr)) addr[f[1]] = f[3] } }
+      /^fn=/ {
+        name = substr($0, 4); sub(/\x27[0-9]+$/, "", name)
+        if (name ~ /^0x/) { name = addr[substr(name, 3) ""] }
+        skip = 0; cur = name; next
+      }
       /^calls=/ { skip = 1; next }
       /^[0-9+*-]/ {
         if (skip) { skip = 0; next }
         if ($2 + 0 > 0 && cur != "" && cur !~ /^0x|^\(below/) print cur
       }' >> "$raw"
 done
-nm --defined-only "$qx" | awk 'NF == 3 { print $3 }' | sort -u > "$names"
+awk 'NF == 3 { print $3 }' "$syms" | sort -u > "$names"
 awk '!seen[$0]++' "$raw" | grep -Fxf "$names" > "$root/link/hot.order"
 echo "wrote $(wc -l < "$root/link/hot.order") functions to link/hot.order"
