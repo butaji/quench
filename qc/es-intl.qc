@@ -190,8 +190,18 @@
       (let ((low (js-str-to-lower tag)))
         (if (= low "art-lojban")
             "jbo"
-            (let ((parts (es-arr-from-raw-tbl (js-str-split tag "-"))))
-              (intl-canon-subtags parts 0 (es-arr-len parts) ""))))))
+            (if (= low "zh-guoyu")
+                "zh"
+                (if (= low "zh-hakka")
+                    "hak"
+                    (if (= low "zh-min-nan")
+                        "nan"
+                        (if (= low "zh-xiang")
+                            "hsn"
+                            (if (= low "zh-yue")
+                                "yue"
+                                (let ((parts (es-arr-from-raw-tbl (js-str-split tag "-"))))
+                                  (intl-canon-subtags parts 0 (es-arr-len parts) "")))))))))))
 
 (define (intl-canon-locale-list locales)
   (cond ((es-undef? locales) (es-arr-new))
@@ -255,7 +265,7 @@
            (es-arr-push a "cyrl") (es-arr-push a "deva") (es-arr-push a "diak")
            (es-arr-push a "ethi") (es-arr-push a "finance") (es-arr-push a "fullwide") (es-arr-push a "gara") (es-arr-push a "geor") (es-arr-push a "gong")
            (es-arr-push a "gonm") (es-arr-push a "grek") (es-arr-push a "greklow")
-           (es-arr-push a "gujr") (es-arr-push a "gukh") (es-arr-push a "guru") (es-arr-push a "hanidec")
+           (es-arr-push a "gujr") (es-arr-push a "gukh") (es-arr-push a "guru") (es-arr-push a "hanidays") (es-arr-push a "hanidec")
            (es-arr-push a "hans") (es-arr-push a "hansfin") (es-arr-push a "hant")
            (es-arr-push a "hantfin") (es-arr-push a "hebr") (es-arr-push a "hmng")
            (es-arr-push a "hmnp") (es-arr-push a "jpan") (es-arr-push a "jpanfin")
@@ -1049,9 +1059,9 @@
         ((= style "long")
          (if (= abs-v 1) unit (.. unit "s")))
         (else
-         (cond ((= unit "year") (if (= abs-v 1) "yr" "yrs"))
+         (cond ((= unit "year") "yr")
                ((= unit "month") "mo")
-               ((= unit "week") (if (= abs-v 1) "wk" "wks"))
+               ((= unit "week") "wk")
                ((= unit "day") (if (= abs-v 1) "day" "days"))
                ((= unit "hour") "hr")
                ((= unit "minute") "min")

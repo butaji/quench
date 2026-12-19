@@ -373,7 +373,8 @@ impl Lower<'_> {
             VariableDeclarationKind::Var => "var",
             VariableDeclarationKind::Let => "let",
             VariableDeclarationKind::Const => "const",
-            other => return Err(format!("js: unsupported variable kind {other:?}")),
+            VariableDeclarationKind::Using => "using",
+            VariableDeclarationKind::AwaitUsing => "await using",
         };
         let kind_ref = self.tag(kind);
         let mut decls = Vec::with_capacity(decl.declarations.len());

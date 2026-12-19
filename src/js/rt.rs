@@ -74,6 +74,7 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("js-math-expm1", js_math_expm1),
     ("js-math-log1p", js_math_log1p),
     ("js-math-cbrt", js_math_cbrt),
+    ("js-json-escape-str", js_json_escape_str),
 ];
 
 /// Registers JS runtime natives on `vm` (alongside `crate::lib::open_all`).
@@ -503,29 +504,23 @@ fn js_str_last_index_of(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 fn js_str_slice(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let s = sarg(vm, a, 0);
     let units = utf16_units(&s);
-    let len = units.len() as isize;
+    let len = units.len() as f64;
     let st = farg(vm, a, 1);
-    let start = if st.is_nan() {
-        0
-    } else {
-        let t = st.trunc() as isize;
-        if t < 0 { (len + t).max(0) } else { t.min(len) }
+    let start = {
+        let t = if st.is_nan() { 0.0 } else { st.trunc() };
+        if t < 0.0 { (len + t).max(0.0) as usize } else { t.min(len) as usize }
     };
     let end = if a.n < 3 {
-        len
+        units.len()
     } else {
         let en = farg(vm, a, 2);
-        if en.is_nan() {
-            0
-        } else {
-            let t = en.trunc() as isize;
-            if t < 0 { (len + t).max(0) } else { t.min(len) }
-        }
+        let t = if en.is_nan() { 0.0 } else { en.trunc() };
+        if t < 0.0 { (len + t).max(0.0) as usize } else { t.min(len) as usize }
     };
     let out = if start >= end {
         String::new()
     } else {
-        String::from_utf16_lossy(&units[start as usize..end as usize])
+        String::from_utf16_lossy(&units[start..end])
     };
     let sv = vm.string(out.as_bytes());
     ret1(vm, a, sv)
@@ -622,13 +617,17 @@ fn js_str_split(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 fn js_str_repeat(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let s = sarg(vm, a, 0);
     let n = farg(vm, a, 1);
-    if n < 0.0 || n.is_infinite() {
+    if n.is_infinite() {
         return Err(js_err(vm, "RangeError", "Invalid count value"));
     }
-    let count = if n.is_nan() { 0 } else { n.trunc() as usize };
-    if count > 10_000_000 {
+    let t = if n.is_nan() { 0.0 } else { n.trunc() };
+    if t < 0.0 {
         return Err(js_err(vm, "RangeError", "Invalid count value"));
     }
+    if t > 10_000_000.0 {
+        return Err(js_err(vm, "RangeError", "Invalid count value"));
+    }
+    let count = t as usize;
     let out = s.repeat(count);
     let sv = vm.string(out.as_bytes());
     ret1(vm, a, sv)
@@ -1441,4 +1440,29 @@ fn js_math_log1p(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 fn js_math_cbrt(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     ret1(vm, a, Value::float(farg(vm, a, 0).cbrt()))
+}
+
+fn js_json_escape_str(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{0008}' => out.push_str("\\b"),
+            '\u{0009}' => out.push_str("\\t"),
+            '\u{000A}' => out.push_str("\\n"),
+            '\u{000C}' => out.push_str("\\f"),
+            '\u{000D}' => out.push_str("\\r"),
+            c if (c as u32) < 0x20 => {
+                use std::fmt::Write;
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    let sv = vm.string(out.as_bytes());
+    ret1(vm, a, sv)
 }
