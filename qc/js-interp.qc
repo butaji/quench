@@ -346,10 +346,9 @@
           (let ((s (get stmts i)))
             (let ((env2 (if (and in-blk (= (get s 1) "FuncDecl"))
                             (let ((name (get s 2)))
-                              (if (and name (not (ic-lookup b-lex name)))
+                              (if (and name (not (ic-has? b-lex name)))
                                   (let ((e2 (ji-hoist-pat name env is-fn ES-UNDEF)))
-                                    (let ((c (ic-lookup e2 name)))
-                                      (if c (rawset b33 s c)))
+                                    (rawset b33 s (ic-lookup e2 name))
                                     e2)
                                   env))
                             (ji-b33-stmt s env sub-lex b33 is-fn in-blk))))
@@ -372,10 +371,9 @@
       (let ((tag (get s 1)))
         (cond ((and (= tag "FuncDecl") in-blk)
                (let ((name (get s 2)))
-                 (if (and name (not (ic-lookup lex name)))
+                 (if (and name (not (ic-has? lex name)))
                      (let ((env2 (ji-hoist-pat name env is-fn ES-UNDEF)))
-                       (let ((c (ic-lookup env2 name)))
-                         (if c (rawset b33 s c)))
+                       (rawset b33 s (ic-lookup env2 name))
                        env2)
                      env)))
               ((= tag "Block")
@@ -1033,7 +1031,7 @@
             (if ok
                 (ji-bind-pat rest tail env k)
                 (do (ji-iter-close-quiet rec) (fail tail))))
-          (do (ji-iter-close rec) (k env)))
+          (do (ji-iter-close rec #f) (k env)))
       (let ((el (get elems i)))
         (let ((v (ji-iter-step rec)))
           (if el
@@ -1573,18 +1571,24 @@
         (rawset JI-NT-STACK "v" prev-nt)
         (if ok res (fail res))))))
 
-(define (ji-wrap-fn name params body env is-native maker)
-  (let ((is-strict (or (ji-has-use-strict? body 1) (not (not (ic-lookup env JI-STRICT))))))
-    (let ((fenv (if (and is-strict (not (ic-lookup env JI-STRICT)))
-                    (let ((sc (cell #t JI-STRICT #t)))
-                      (list JI-STRICT sc env))
-                    env)))
-      (let ((code (fn (this-val args)
-                    (let ((eff-this (if (and (not is-strict) (es-nullish? this-val)) (es-global) this-val)))
-                      (maker eff-this args fenv)))))
-        (let ((f ((if is-native es-fn-wrap-native es-fn-wrap) code (if name name "") (ji-fn-length params 1))))
-          (if is-strict (rawset f "[[Strict]]" #t))
-          f)))))
+(define (ji-fn-strict? body env)
+  (or (ji-has-use-strict? body 1) (ic-has? env JI-STRICT)))
+
+; The static env a function's body closes over: a "use strict" function that does not inherit
+; strictness gets a JI-STRICT cell; every other function closes over env unchanged.
+(define (ji-fn-env body env)
+  (if (and (ji-has-use-strict? body 1) (not (ic-has? env JI-STRICT)))
+      (let ((sc (cell #t JI-STRICT #t)))
+        (list JI-STRICT sc env))
+      env))
+
+(define (ji-eff-this is-strict this-val)
+  (if (and (not is-strict) (es-nullish? this-val)) (es-global) this-val))
+
+(define (ji-fn-finish code name params is-strict is-native)
+  (let ((f ((if is-native es-fn-wrap-native es-fn-wrap) code (if name name "") (ji-fn-length params 1))))
+    (if is-strict (rawset f "[[Strict]]" #t))
+    f))
 
 (define (ji-set-fn-proto f key)
   (let ((p (rawget ES-R key)))
@@ -1622,19 +1626,26 @@
           (ji-param-lex params (+ i 1) lex2)))))
 
 (define (ji-fn name params body env)
-  (ji-wrap-fn name params body env #f
-    (fn (this-val args fenv)
+  (let ((is-strict (ji-fn-strict? body env)))
+    (let ((fenv (ji-fn-env body env)))
+      (ji-fn-finish
+        (fn (raw-this args)
+          (let ((this-val (ji-eff-this is-strict raw-this)))
       (let ((tc (cell this-val JI-THIS #t))
             (ac (cell args "arguments" #t))
             (nc (cell (rawget JI-NT-STACK "v") JI-NEW-TARGET #t))
             (plc (cell (ji-param-lex params 1 nil) JI-PARAMS #t)))
         (ji-bind-params params 1 args (list JI-PARAMS plc (list JI-NEW-TARGET nc (list "arguments" ac (list JI-THIS tc fenv))))
-          (fn (env2) (ic-body body env2)))))))
+          (fn (env2) (ic-body body env2))))))
+        name params is-strict #f))))
 
 (define (ji-async-fn name params body env)
   (ji-set-fn-proto
-    (ji-wrap-fn name params body env #t
-      (fn (this-val args fenv)
+    (let ((is-strict (ji-fn-strict? body env)))
+    (let ((fenv (ji-fn-env body env)))
+      (ji-fn-finish
+        (fn (raw-this args)
+          (let ((this-val (ji-eff-this is-strict raw-this)))
         (let-values ((ok res)
                      (pcall (fn ()
                        (let ((tc (cell this-val JI-THIS #t))
@@ -1643,6 +1654,7 @@
                          (ji-bind-params params 1 args (list JI-PARAMS plc (list "arguments" ac (list JI-THIS tc fenv)))
                            (fn (env2) (ic-body body env2)))))))
           (if ok (es-promise-resolve res) (es-promise-reject (es-normalize-err res))))))
+        name params is-strict #t)))
     "AsyncFunction.prototype"))
 
 (define (ji-gen-wrap-res is-async v done)
@@ -1823,8 +1835,11 @@
 (define (ji-make-gen-fn name params body env is-async)
   (let ((base-proto (ji-gen-base-proto is-async)))
     (let ((f (ji-set-fn-proto
-               (ji-wrap-fn name params body env #f
-                 (fn (this-val args fenv)
+               (let ((is-strict (ji-fn-strict? body env)))
+    (let ((fenv (ji-fn-env body env)))
+      (ji-fn-finish
+        (fn (raw-this args)
+          (let ((this-val (ji-eff-this is-strict raw-this)))
                    (let ((buf (es-arr-new))
                          (started (table))
                          (idx (table))
@@ -1891,6 +1906,7 @@
                                  (if is-async
                                      (es-def-method gen (es-well-known-sym "asyncIterator") (fn (gt ga) gen) 0))
                                  gen))))))))
+        name params is-strict #f)))
                (if is-async "AsyncGeneratorFunction.prototype" "GeneratorFunction.prototype"))))
       (let ((fp (es-obj-new-proto base-proto)))
         (rawset f "prototype" fp))

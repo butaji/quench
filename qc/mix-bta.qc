@@ -141,8 +141,7 @@
   (an (get e 6) fi dl)
   (an (get e 3) fi dl)
   (put! (get fi "dlv") (get e 2) dl)
-  (an (get e 4) fi dl)
-  #t)
+  (an (get e 4) fi dl))
 
 (define (any-dyn-param g)
   (let ((d #f) (i 1))
