@@ -34,9 +34,11 @@
 
 ; A return: continues in the caller, or ends the chain when a boundary frame returned.
 (defop (ret src count)
-  (if (prim ret-frame (t 0) vm base src count)
+  (if (prim ret-fast (t 0) vm base src count)
       (prim enter (t 0))
-      (prim done))
+      (rt (if (prim ret-frame (t 0) vm base src count)
+              (prim enter (t 0))
+              (prim done))))
   (Return (p a) (prim count (n b))) (Return:Open (p a) (prim open-count vm (p a) 0))
   (Return0 base 0) (Return1 (p a) 1))
 

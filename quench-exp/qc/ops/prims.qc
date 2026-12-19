@@ -23,7 +23,7 @@
 ;   and or not (bools)  select (bool, word, word)  word (a bool as 0 or 1)
 ;   f64 (a word's bits as a float)  bits  sitof (a signed word as a float)
 ;   fadd fsub fmul fdiv fneg ffloor  flt fle fne             floats
-;   load load32 (an address's word, u32)  store (address, word)  seq
+;   load load32 (an address's word, u32)  store store32 (address, word; its low 32 bits)  seq
 ;   let if case some none; constants: Rust paths, (offset-of TYPE FIELD), (size-of TYPE)
 ; It mirrors the Rust function exactly, a None being the op's slow path.
 
@@ -212,18 +212,65 @@
 (defprim close act Vm::close_upvals 12)
 
 ; Calls and returns.
-(defprim lua-callee opt prim::lua_callee 4)
-(defprim count val prim::count 1)
+; ---- frames: the VM's frame records (vm/frame.rs) and a Lua function's prototype (vm/fun.rs) ----
+(defword (vm-ci vm) (iadd vm (offset-of crate::vm::Vm ci)))
+(defword (ci-base ci) (iadd ci (offset-of crate::vm::frame::Ci base)))
+(defword (ci-pc ci) (iadd ci (offset-of crate::vm::frame::Ci pc)))
+(defword (ci-ret ci) (iadd ci (offset-of crate::vm::frame::Ci ret)))
+(defword (ci-want ci) (iadd ci (offset-of crate::vm::frame::Ci want)))
+(defword (ci-nvar ci) (iadd ci (offset-of crate::vm::frame::Ci nvar)))
+(defword (fun-params fun) (load (iadd fun (offset-of crate::vm::fun::Fun params))))
+(defword (fun-fixed fun) (load (iadd fun (offset-of crate::vm::fun::Fun fixed))))
+(defword (fun-regs fun) (load (iadd fun (offset-of crate::vm::fun::Fun regs))))
+(defword (fun-entry fun) (load (iadd fun (offset-of crate::vm::fun::Fun entry))))
+(defprim lua-callee opt prim::lua_callee 4
+  (fn (f)
+    (if (is-tag f crate::value::TAG_FUNC)
+        (let (fp (address f))
+          (if (eq (load (iadd fp (offset-of crate::heap::func::Func native))) 0) (some fp) (none)))
+        (none))))
+(defprim count val prim::count 1 (fn (b) (isub b 1)))
 (defprim open-count val Vm::open_count 4)
-(defprim want val prim::want 1)
-(defprim push-fixed opt Vm::call_fixed 45)
+(defprim want val prim::want 1 (fn (c) (isub c 1)))
+; The caller's resume point saved, the callee's record pushed: where it starts.
+(defprim push-fixed opt Vm::call_fixed 45
+  (fn (vm next fp func nargs want)
+    (let (fun (load (iadd fp (offset-of crate::heap::func::Func fun))))
+      (let (base (item func 1))
+        (if (or (or (ult nargs (fun-params fun)) (ugt nargs (fun-fixed fun)))
+                (ugt (item base (fun-regs fun)) (load (iadd vm (offset-of crate::vm::Vm hwm)))))
+            (none)
+            (let (ci (load (vm-ci vm)))
+              (let (up (iadd ci (size-of crate::vm::frame::Ci)))
+                (let (entry (fun-entry fun))
+                  (seq (store (ci-pc ci) next)
+                       (store (ci-base up) base)
+                       (store (ci-pc up) entry)
+                       (store (ci-ret up) func)
+                       (store32 (ci-want up) want)
+                       (store32 (ci-nvar up) 0)
+                       (store (vm-ci vm) up)
+                       (some entry base))))))))))
 (defprim push-lua frame Vm::call_lua 60)
-(defprim func-of val prim::func_of 1)
+(defprim func-of val prim::func_of 1 (fn (f) (address f)))
 (defprim invoke frame Vm::invoke 30)
 (defprim tail-lua opt Vm::tail_lua 50)
 (defprim tail frame Vm::tail 40)
 (defprim tfor-call frame Vm::tfor_call 30)
 (defprim ret-frame opt Vm::ret_frame 12)
+; A return of at most one value to a Lua caller wanting exactly that many, no upvalue open in the
+; frame: the record popped, where the caller resumes.
+(defprim ret-fast opt Vm::ret_fast 10
+  (fn (vm base src n)
+    (let (ci (load (vm-ci vm)))
+      (if (or (or (ugt n 1) (not (ult (load (iadd vm (offset-of crate::vm::Vm open_top))) base)))
+              (ne (load32 (ci-want ci)) n))
+          (none)
+          (let (dst (load (ci-ret ci)))
+            (let (caller (isub ci (size-of crate::vm::frame::Ci)))
+              (seq (if (eq n 0) 0 (store dst (load src)))
+                   (store (vm-ci vm) caller)
+                   (some (load (ci-pc caller)) (load (ci-base caller))))))))))
 
 ; Loops.
 (defprim int? test Value::is_int 2 (fn (x) (is-int x)))

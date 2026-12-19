@@ -40,8 +40,13 @@ impl Cx<'_, '_> {
             }
             "let" => self.let_in(items[1], |c| c.block(items[2], saved)),
             "set" => {
-                let (v, some, zero) = (self.expr(items[2])?, self.iconst(SOME), self.iconst(0));
-                self.store_dst(items[1], some, v, zero)?;
+                let v = self.expr(items[2])?;
+                let w1 = match items.get(3) {
+                    Some(&e) => self.expr(e)?,
+                    None => self.iconst(0),
+                };
+                let some = self.iconst(SOME);
+                self.store_dst(items[1], some, v, w1)?;
                 Ok(Flow { ends: false, saved })
             }
             "do" => {

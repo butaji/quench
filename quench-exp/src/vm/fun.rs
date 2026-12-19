@@ -11,7 +11,7 @@ use crate::value::Value;
 
 pub struct Fun {
     /// Where a call starts: `stub` until the first call translates the code, then `code`.
-    entry: *const u64,
+    pub(crate) entry: *const u64,
     /// The cell a call runs before the first: the translating handler, then this `Fun`. It stays,
     /// so a frame laid before the translation (a coroutine's) still finds the code.
     stub: [u64; code::HEAD],

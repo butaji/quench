@@ -2,8 +2,9 @@
 ; body (`(defprim NAME KIND PATH COST (fn (PARAM...) EXPR))`, qc/ops/prims.qc) is replaced at each
 ; use by its body: a parameter that a `case` dispatches on is static and is substituted (its case
 ; resolved here), every other one is let-bound once to its argument. `defword`s unfold the same
-; way inside bodies. An `opt` body's `(some E)` and `(none)` in tail position become the guard's
-; continuations: `(seq (set DST E) THEN)` and ELSE. A `test` body is the guard's condition; a nested
+; way inside bodies. An `opt` body's `(some E [E1])` and `(none)` in tail position become the guard's
+; continuations: `(seq (set DST E [E1]) THEN)` and ELSE (E1 a second payload word), after the
+; effects of an enclosing `seq`. A `test` body is the guard's condition; a nested
 ; value or test is an expression (a test's bool as a word). Prims without a body stay as written.
 ;
 ; The residual Block forms: seq, if (on a prim guard or a machine condition), or, rt, prim, let,
@@ -107,7 +108,9 @@
 ; An opt body in tail position: some and none become the continuations, a prim the guard.
 (define (tail e dst then else)
   (let ((h (head e)))
-    (cond ((= h "some") (list "seq" (list "set" dst (get e 2)) then))
+    (cond ((= h "some") (list "seq" (prepend2 "set" dst (tail-from e 2)) then))
+          ; Effects, then the answer.
+          ((= h "seq") (conj (effects-from e 2 (list "seq")) (tail (get e (len e)) dst then else)))
           ((= h "none") else)
           ((= h "let") (list "let" (get e 2) (tail (get e 3) dst then else)))
           ((= h "if") (list "if" (get e 2) (tail (get e 3) dst then else) (tail (get e 4) dst then else)))
@@ -129,4 +132,7 @@
         (cond ((not body) (prepend2 "prim" (get a 2) args))
               ((= (kind-of d (get a 2)) "test") (list "word" (apply-fn d body args)))
               (else (apply-fn d body args))))))
+; The items of a seq E from I on but its last, each as a `do`, after the items of PREFIX.
+(define (effects-from e i prefix)
+  (if (>= i (len e)) prefix (effects-from e (+ i 1) (conj prefix (list "do" (get e i))))))
 (define (prepend2 x y rest) (map-from (fn (v) v) rest 1 (list x y)))
