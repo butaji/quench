@@ -83,9 +83,8 @@ Quench is early and has no packaged releases yet. Build it from source with the 
 ```sh
 git clone https://github.com/butaji/quench
 cd quench
-cargo build --profile release-thin --bin qx --bin quench-exp   # the development build (seconds, see below)
-cargo build --release --bin qx --bin quench-exp                 # distribution build (fat LTO, minutes)
-cargo run --profile release-thin --bin qx -- build              # writes the runtime to target/quench
+cargo build --release --bin qx --bin quench-exp   # the one optimized build (about 75 s cold on 4 cores, see below)
+cargo run --release --bin qx -- build             # writes the runtime to target/quench
 ```
 
 The repository is one Cargo package, `qx`: the library `ql` (`src/lib.rs`), the bootstrap `quench-exp`, and the developer tools `qx`, `peak-rss`, `test262` and `quench-js` (`src/bin/`). The engine is pure Rust.
@@ -98,16 +97,16 @@ Then run something you already have:
 
 ## Development loop
 
-Every loop build uses the `release-thin` profile: no LTO, incremental, so a one-line Rust edit rebuilds in about 2 s. The loop tools build it themselves and measure it:
+There is one optimized profile, `release`: no LTO, four codegen units, incremental. A one-line Rust edit rebuilds in 15 to 20 s on 4 cores, and its Ir on the AWFY runs is 0.3% to 1.8% above the former fat-LTO build (`lto = "fat"`, 170 s per edit), short of the 0.5% goal. Every loop tool builds it and measures it:
 
-- `qx prim [NAME...]` builds `quench-exp` under `release-thin` and measures it (`qx prim` reads the engine it builds, not a fat-LTO one).
-- `qx watch` rebuilds `qx` and the bootstrap under `release-thin` and re-executes the new `qx`.
+- `qx prim [NAME...]` builds `quench-exp` under `release` and measures it.
+- `qx watch` rebuilds `qx` and the bootstrap under `release` and re-executes the new `qx`.
 - `bench/check.sh`, `bench/measure.sh`, `bench/prims.sh`, `bench/prims-asm.sh` and `bench/clif-ir.sh` build what they run through `bench/lib.sh`.
-- `qx prof` keeps its own `dev-fast` counting build.
+- `qx prof` builds its counting build (`prof` feature) under `release` in `target/prof`.
 
-The `release` profile (`lto = "fat"`, `codegen-units = 1`) takes 80 to 100 s per one-line edit, and 185 s for `cargo test --release --no-run`. Use it only for distribution and official numbers: `QX_PROFILE=release bench/measure.sh` (and `QX_PROFILE=release bench/prims.sh`). Its Ir is not the `release-thin` one (call-heavy primitives read up to 50% higher), so do not compare the two.
+Official numbers are taken on the same profile. Numbers taken before this profile change (fat LTO, or the former `release-thin`) are not comparable to the current ones.
 
-`cargo test` runs the `test` profile: our crate at opt-level 1, the dependencies at opt-level 3 (Cranelift and the parser run in-process in the tests), no debuginfo. The whole suite runs in about 45 s warm: the lib's tests about 16 s (118 s single-threaded in the debug profile), then `tests/jones.rs` 28 s, which compiles its regions on the one JIT thread (`src/vm/clif.rs`, `submit`). A one-file edit rebuilds the test binaries in about 5 s. The first build of the test profile compiles the dependencies once more (a few minutes). Never `cargo test --release`: it is the fat profile. Regenerate the seed with `QC_GEN=write cargo test seed`.
+`cargo test` runs the `test` profile: our crate at opt-level 1, the dependencies at opt-level 3 (Cranelift and the parser run in-process in the tests), no debuginfo. The whole suite runs in about 45 s warm: the lib's tests about 16 s (118 s single-threaded in the debug profile), then `tests/jones.rs` 28 s, which compiles its regions on the one JIT thread (`src/vm/clif.rs`, `submit`). A one-file edit rebuilds the test binaries in about 5 s. The first build of the test profile compiles the dependencies once more (a few minutes). Never `cargo test --release`: it runs the optimized profile's tests, which are slow to build. Regenerate the seed with `QC_GEN=write cargo test seed`.
 
 Bench scripts find binaries under `CARGO_TARGET_DIR` when it is set, else under cargo's target directory (`cargo metadata`), as `<target>/<triple>/<profile>/<name>`. `QX=PATH` overrides the engine a script runs.
 

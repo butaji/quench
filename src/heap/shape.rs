@@ -171,6 +171,7 @@ impl Shapes {
     ///
     /// # Safety
     /// `s` must point to a live, non-dictionary shape made by `Shapes`, and `i` be below its length.
+    #[inline]
     pub unsafe fn fit(&mut self, s: *const Shape, i: usize, v: Value) -> *const Shape {
         // SAFETY: as this function's contract.
         if unsafe { Shape::fits(s, i, v) } { s } else { unsafe { self.variant(s, i as u32, KIND_ANY) } }
@@ -180,6 +181,7 @@ impl Shapes {
     ///
     /// # Safety
     /// `s` must point to a live shape made by `Shapes`.
+    #[inline]
     pub unsafe fn fit_item(&mut self, s: *const Shape, empty: bool, v: Value) -> *const Shape {
         // SAFETY: as this function's contract.
         unsafe {

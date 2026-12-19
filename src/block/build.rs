@@ -41,6 +41,7 @@ impl Blocks {
         self.finish()
     }
     /// The node `head` over the children pushed since `base`.
+    #[inline]
     pub fn node(&mut self, head: Ref, base: usize) -> Ref {
         self.items.push(head);
         self.close(base)

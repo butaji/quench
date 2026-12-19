@@ -24,6 +24,7 @@ impl<T> ObjList<T> {
     pub fn new() -> ObjList<T> {
         ObjList { chunks: Vec::new(), len: 0 }
     }
+    #[inline]
     pub fn push(&mut self, p: *mut T) {
         let (c, i) = (self.len / CHUNK_LEN, self.len % CHUNK_LEN);
         if c == self.chunks.len() {
@@ -36,6 +37,7 @@ impl<T> ObjList<T> {
         self.chunks.iter().flat_map(|c| c.iter().copied()).take(self.len)
     }
     /// Keeps the objects `keep` says to, in order; frees the chunks left empty.
+    #[inline]
     pub fn retain(&mut self, mut keep: impl FnMut(*mut T) -> bool) {
         let mut kept = 0;
         for i in 0..self.len {

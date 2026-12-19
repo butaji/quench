@@ -94,6 +94,7 @@ impl Marker {
         }
     }
     /// Traces until nothing gray is left, then resolves ephemeron (`weak_keys`) tables to fixpoint.
+    #[inline]
     pub fn drain(&mut self) {
         loop {
             while !self.funs.is_empty() || !self.gray.is_empty() {

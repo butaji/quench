@@ -61,6 +61,7 @@ impl Interner {
     pub fn new() -> Interner {
         Interner { slots: vec![null_mut(); INTERN_MIN], count: 0 }
     }
+    #[inline]
     pub fn len(&self) -> usize {
         self.count
     }
@@ -116,6 +117,7 @@ impl Interner {
         }
     }
     /// Frees the unmarked strings that are not fixed and clears the marks.
+    #[inline]
     pub fn sweep(&mut self, arena: &mut Arena) {
         let mut live = Vec::with_capacity(self.count);
         for s in std::mem::take(&mut self.slots).into_iter().filter(|s| !s.is_null()) {
