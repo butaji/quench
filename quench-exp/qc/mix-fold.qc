@@ -40,10 +40,54 @@
 (define (fold op args st)
   (cond ((get STABLE op) (fold-stable op args st))
         ((= op "method") (prepend "send" args))
+        ((= op "call*") (spread args))
         ((and (= op "kind") (get (get st "facts") (get args 1))) (lift (get (get st "facts") (get args 1))))
         ((and (get FOLDABLE op) (all-constant? args) (total? op args)) (lift (fold-prim op args)))
         ((and (= op "=") (refuted? (get args 1) (get args 2) st)) #f)
         (else (prepend op args))))
+
+; ---- argument chains ----
+
+; An interpreter passes a call's arguments as a chain (mix-prelude.qc): (call* f a... c), c a
+; vals%cons of one value each ending in a vals%none, or in one operand passing all its values.
+; Each link folds as it is made: a chain of single values is the direct call of its values, and
+; one ending in an operand the call* of them and it, so the call is (f a b) as the subject wrote it.
+(define (spread args)
+  (let ((c (get args (len args))))
+    (cond ((or (headed? c "vals%none") (headed? c "vals%cons")) (direct (spliced args c 2)))
+          ((and (headed? c "call*") (= (get c 2) "vals%cons")) (spread-call (spliced args c 3)))
+          (else (spread-call args)))))
+
+(define (headed? c h) (and (= (kind c) "table") (= (get c 1) h)))
+
+; args but the last, then chain c's items from index i.
+(define (spliced args c i)
+  (let ((out (list)) (j 1))
+    (while (< j (len args))
+      (push out (get args j))
+      (set! j (+ j 1)))
+    (while (<= i (len c))
+      (push out (get c i))
+      (set! i (+ i 1)))
+    out))
+
+; The direct call (f args...) of call (f args...): a list's builder its primitive, a method a send.
+(define (direct call)
+  (let ((f (get call 1)) (args (rest-of call)))
+    (cond ((= f "list%of") (prepend "list" args))
+          ((= f "send%of") (prepend "send" args))
+          (else (prepend (head f) args)))))
+
+; The call* (f args...) of call: a list's builder list*.
+(define (spread-call call)
+  (if (= (get call 1) "list%of") (prepend "list*" (rest-of call)) (prepend "call*" call)))
+
+(define (rest-of t)
+  (let ((out (list)) (i 2))
+    (while (<= i (len t))
+      (push out (get t i))
+      (set! i (+ i 1)))
+    out))
 
 ; Whether op cannot fail on the constant operands: folding never moves a run-time error (a
 ; string in arithmetic, a fractional bitwise operand, a mixed comparison) to specialization time.

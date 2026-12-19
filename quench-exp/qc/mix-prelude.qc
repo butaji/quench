@@ -37,3 +37,11 @@
 
 ; (at line e): e, whose code carries its source line once specialized.
 (define (at line e) e)
+
+; A call's arguments as a chain of values, one each: (call* f a (call* vals%cons b
+; (vals%none))) is (f a b), as mix folds it (mix-fold.qc); a list's builder and a method call
+; as functions. Their names hold a "%", so no subject program defines them.
+(define (vals%cons x ...) (return* x (...)))
+(define (vals%none ...) (return* (...)))
+(define (list%of ...) (list* (...)))
+(define (send%of o name ...) (call* (get o name) o (...)))

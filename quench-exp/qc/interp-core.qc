@@ -10,7 +10,7 @@
 ; An environment is a static list (name cell rest), nil when empty. Functions take up to nine
 ; parameters, calls up to nine arguments.
 
-(define STRUCTURAL '("ic-lookup"))
+(define STRUCTURAL '("ic-lookup" "ic-vals" "ic-vals*"))
 
 (define (ic-lookup env name)
   (cond ((not env) nil)
@@ -72,19 +72,14 @@
 ; Argument i of a call whose arguments are es[first..].
 (define (ic-arg es first i env) (ic-ev (get es (+ first (- i 1))) env))
 
-(define (ic-call f es first env)
-  (let ((n (- (len es) (- first 1))))
-    (cond ((= n 0) (f))
-          ((= n 1) (f (ic-arg es first 1 env)))
-          ((= n 2) (f (ic-arg es first 1 env) (ic-arg es first 2 env)))
-          ((= n 3) (f (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env)))
-          ((= n 4) (f (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env)))
-          ((= n 5) (f (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env)))
-          ((= n 6) (f (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env) (ic-arg es first 6 env)))
-          ((= n 7) (f (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env) (ic-arg es first 6 env) (ic-arg es first 7 env)))
-          ((= n 8) (f (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env) (ic-arg es first 6 env) (ic-arg es first 7 env) (ic-arg es first 8 env)))
-          ((= n 9) (f (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env) (ic-arg es first 6 env) (ic-arg es first 7 env) (ic-arg es first 8 env) (ic-arg es first 9 env)))
-          (else (fail "interp: a call of more than nine arguments")))))
+; The values of the arguments es[i..], one each, in order: a chain mix folds into the direct call
+; of them (mix-prelude.qc).
+(define (ic-vals es i env)
+  (if (> i (len es))
+      ((global-get "vals%none"))
+      (call* vals%cons (ic-ev (get es i) env) (ic-vals es (+ i 1) env))))
+
+(define (ic-call f es first env) (call* f (ic-vals es first env)))
 
 (define (ic-prim1 op a)
   (cond ((= op "not") (not a))
@@ -101,19 +96,7 @@
         (else (.. a b))))
 
 ; A method call o:name(args) with arguments es[first..]: o evaluated once, then the arguments.
-(define (ic-method o name es first env)
-  (let ((n (- (len es) (- first 1))))
-    (cond ((= n 0) (method o name))
-          ((= n 1) (method o name (ic-arg es first 1 env)))
-          ((= n 2) (method o name (ic-arg es first 1 env) (ic-arg es first 2 env)))
-          ((= n 3) (method o name (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env)))
-          ((= n 4) (method o name (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env)))
-          ((= n 5) (method o name (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env)))
-          ((= n 6) (method o name (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env) (ic-arg es first 6 env)))
-          ((= n 7) (method o name (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env) (ic-arg es first 6 env) (ic-arg es first 7 env)))
-          ((= n 8) (method o name (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env) (ic-arg es first 6 env) (ic-arg es first 7 env) (ic-arg es first 8 env)))
-          ((= n 9) (method o name (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env) (ic-arg es first 6 env) (ic-arg es first 7 env) (ic-arg es first 8 env) (ic-arg es first 9 env)))
-          (else (fail "interp: a method call of more than nine arguments")))))
+(define (ic-method o name es first env) (call* send%of o name (ic-vals es first env)))
 
 ; The fixed parameters of ps[i..]: a trailing "..." (QuenchCode's vararg mark) is none.
 (define (ic-arity ps i)
@@ -163,16 +146,11 @@
                (ic-body body (list "..." va (list (get ps (+ i 8)) c9 (list (get ps (+ i 7)) c8 (list (get ps (+ i 6)) c7 (list (get ps (+ i 5)) c6 (list (get ps (+ i 4)) c5 (list (get ps (+ i 3)) c4 (list (get ps (+ i 2)) c3 (list (get ps (+ i 1)) c2 (list (get ps i) c1 env))))))))))))))
           (else (fail "interp: a function of more than nine parameters")))))
 
+; The values of es[i..], the last passing all its values: a chain as ic-vals makes.
+(define (ic-vals* es i env)
+  (if (= i (len es))
+      (ic-ev (get es i) env)
+      (call* vals%cons (ic-ev (get es i) env) (ic-vals* es (+ i 1) env))))
+
 ; A call whose last argument passes all its values.
-(define (ic-call* f es first env)
-  (let ((n (- (len es) (- first 1))))
-    (cond ((= n 1) (call* f (ic-arg es first 1 env)))
-          ((= n 2) (call* f (ic-arg es first 1 env) (ic-arg es first 2 env)))
-          ((= n 3) (call* f (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env)))
-          ((= n 4) (call* f (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env)))
-          ((= n 5) (call* f (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env)))
-          ((= n 6) (call* f (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env) (ic-arg es first 6 env)))
-          ((= n 7) (call* f (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env) (ic-arg es first 6 env) (ic-arg es first 7 env)))
-          ((= n 8) (call* f (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env) (ic-arg es first 6 env) (ic-arg es first 7 env) (ic-arg es first 8 env)))
-          ((= n 9) (call* f (ic-arg es first 1 env) (ic-arg es first 2 env) (ic-arg es first 3 env) (ic-arg es first 4 env) (ic-arg es first 5 env) (ic-arg es first 6 env) (ic-arg es first 7 env) (ic-arg es first 8 env) (ic-arg es first 9 env)))
-          (else (fail "interp: a call of more than nine arguments")))))
+(define (ic-call* f es first env) (call* f (ic-vals* es first env)))
