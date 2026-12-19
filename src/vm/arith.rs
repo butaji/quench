@@ -9,8 +9,10 @@ use crate::heap::str::Str;
 use crate::num::{self, Num, TWO_63};
 use crate::value::{TAG_BIGINT, TAG_STR, TAG_TABLE, Value};
 
+// A word, not a byte: LLVM passes a narrow integer argument of a preserve-none function in its own
+// registers (dil, ...), not in the word sequence the clif calls (src/clif/call.rs) assume.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(u8)]
+#[repr(u64)]
 pub enum Arith {
     Add,
     Sub,
@@ -297,7 +299,7 @@ pub fn raw_eq(a: Value, b: Value) -> bool {
 
 /// Comparison kinds of the ordered metamethods.
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
+#[repr(u64)]
 pub enum Order {
     Lt,
     Le,
