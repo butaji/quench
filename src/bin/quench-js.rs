@@ -41,7 +41,7 @@ fn install_clif() -> Result<(), String> {
 fn run_fast(path: &str, src: &str, clif: bool) -> Result<(), String> {
     let t0 = Instant::now();
     #[cfg(feature = "clif")]
-    if clif {
+    if clif && !ql::vm::clif::tier_native() {
         install_clif()?;
     }
     #[cfg(not(feature = "clif"))]
