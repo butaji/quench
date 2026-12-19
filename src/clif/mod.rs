@@ -18,6 +18,7 @@ mod fixed;
 mod form;
 mod host;
 mod jit;
+pub mod live;
 pub mod region;
 mod word;
 

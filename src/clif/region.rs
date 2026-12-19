@@ -21,6 +21,7 @@ use crate::block::Ref;
 use crate::clif::R;
 use crate::clif::cx::{Cx, Env, Known, Path, Region, Versions, revertible};
 use crate::clif::host::Host;
+use crate::clif::live::analyze;
 use crate::clif::jit::{Cell, Declared, HANDLER_PARAMS, Jit, Piece, cell, handler_sig};
 use crate::clif::model::Program;
 
@@ -84,6 +85,7 @@ pub fn compile_region(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<us
 /// the one the switch enters; a dispatch with kinds makes the version of those kinds, printed
 /// after the ones before it, until none is pending. Returns the cold handlers the cells named.
 fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], declared: &mut Declared) -> R<Vec<Work>> {
+    let live = analyze(host, prog, cells)?;
     jit.ctx.func.signature = handler_sig(&jit.module, HANDLER_PARAMS);
     let mut b = FunctionBuilder::new(&mut jit.ctx.func, &mut jit.fctx);
     let sig_ref = b.import_signature(handler_sig(&jit.module, HANDLER_PARAMS));
@@ -164,7 +166,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             path: Path { restart: Some(body.clone()), ..Path::default() },
             tail: true,
             fields: Vec::new(),
-            region: Some(Region { versions: &versions, addr }),
+            region: Some(Region { versions: &versions, addr, live: &live }),
             known: Known { env: known, ..Known::default() },
         };
         let flow = cx.seq(&body, false)?;
