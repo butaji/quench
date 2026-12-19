@@ -3,7 +3,8 @@
 //! is `(tag line kid...)`; its line is Lua's: the line of the current token when the construct is
 //! recognised.
 
-use super::lex::{EOF_TEXT, Lexer, Near, Tok, fixed_text};
+use super::lex::{EOF_TEXT, Tok, fixed_text};
+use super::tokens::{Tokens, lex};
 use crate::block::{Blocks, Head, Kind, Ref};
 
 pub type R<T> = Result<T, String>;
@@ -26,7 +27,9 @@ fn token_name(t: Tok) -> String {
 }
 
 pub struct Parser<'a> {
-    pub lx: Lexer<'a>,
+    pub t: Tokens<'a>,
+    /// The current token's index.
+    pub at: usize,
     /// The store the tree is built in; its build stack holds the children of open nodes.
     pub b: &'a mut Blocks,
     /// Whether the function being parsed takes `...`.
@@ -38,9 +41,10 @@ pub struct Parser<'a> {
 
 impl<'a> Parser<'a> {
     pub fn new(b: &'a mut Blocks, src: &'a [u8], chunk: &'a str) -> R<Self> {
-        let mut lx = Lexer::new(src, chunk);
-        lx.next()?;
-        Ok(Parser { lx, b, vararg: true, depth: 0, fields: Vec::new() })
+        let t = lex(b, src, chunk);
+        let p = Parser { t, at: 0, b, vararg: true, depth: 0, fields: Vec::new() };
+        p.scanned()?;
+        Ok(p)
     }
 
     /// Opens a node at `line`: its children follow the line on the build stack.
@@ -74,19 +78,31 @@ impl<'a> Parser<'a> {
     }
 
     pub fn tok(&self) -> Tok {
-        self.lx.tok
+        self.t.kind[self.at]
     }
 
     pub fn line(&self) -> u32 {
-        self.lx.line
+        self.t.line[self.at]
     }
 
+    /// The current token's payload (`Tokens`).
+    pub fn payload(&self) -> Ref {
+        self.t.payload[self.at]
+    }
+
+    /// Steps to the next token; the end of input stays current.
     pub fn next(&mut self) -> R<()> {
-        self.lx.next()
+        self.at += usize::from(self.tok() != Tok::Eof);
+        self.scanned()
+    }
+
+    /// The lexer's error, once the parser reaches where it failed.
+    fn scanned(&self) -> R<()> {
+        if self.tok() == Tok::Error { Err(self.t.error.clone()) } else { Ok(()) }
     }
 
     pub fn error<T>(&self, msg: &str) -> R<T> {
-        Err(self.lx.error(msg, Near::Token))
+        Err(self.t.error(self.at, msg))
     }
 
     pub fn enter(&mut self) -> R<()> {
@@ -136,17 +152,17 @@ impl<'a> Parser<'a> {
         if self.tok() != Tok::Name {
             return self.expect(Tok::Name).map(|_| Ref::NIL);
         }
-        let n = self.b.string(self.lx.span());
+        let n = self.payload();
         self.next()?;
         Ok(n)
     }
 
     /// Whether the token after the current one is `t`; the current token must be a name.
     pub fn peek_is(&mut self, t: Tok) -> R<bool> {
-        let at = self.lx.cursor();
+        let at = self.at;
         self.next()?;
         let is = self.tok() == t;
-        self.lx.restore(at);
+        self.at = at;
         Ok(is)
     }
 
@@ -338,10 +354,7 @@ impl<'a> Parser<'a> {
             };
             self.push(entry);
             if closes > 1 {
-                return Err(self.lx.error(
-                    "multiple to-be-closed variables in local list",
-                    Near::Nothing,
-                ));
+                return Err(self.t.error_at_line(self.at, "multiple to-be-closed variables in local list"));
             }
             if !self.test(Tok::Comma)? {
                 break;
@@ -362,7 +375,7 @@ impl<'a> Parser<'a> {
         let text = self.b.syms.bytes(a.payload());
         if text != ATTRIB_CONST && text != ATTRIB_CLOSE {
             let msg = format!("unknown attribute '{}'", String::from_utf8_lossy(text));
-            return Err(self.lx.error(&msg, Near::Nothing));
+            return Err(self.t.error_at_line(self.at, &msg));
         }
         Ok(Some(a))
     }
