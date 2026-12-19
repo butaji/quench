@@ -108,12 +108,15 @@ struct Func {
 /// The tier-up side table: each stub's cell by its address, and each function by its code's.
 #[derive(Default)]
 struct Tiers {
-    stubs: HashMap<usize, Stub>,
-    funcs: HashMap<usize, Func>,
+    stubs: Words<Stub>,
+    funcs: Words<Func>,
     /// The functions whose regions compile: the job's number and each cell's handler word then.
-    jobs: HashMap<usize, (u64, Vec<usize>)>,
+    jobs: Words<(u64, Vec<usize>)>,
     next_job: u64,
 }
+
+/// A map keyed by addresses.
+type Words<V> = HashMap<usize, V, std::hash::BuildHasherDefault<crate::hash::WordHasher>>;
 
 /// A region to compile off the running thread: its function, the job's number, its cells.
 struct Job {
@@ -124,6 +127,9 @@ struct Job {
 
 /// The compiled regions not placed yet: function, job number, entry (None: it did not print).
 static DONE: Mutex<Vec<(usize, u64, Option<usize>)>> = Mutex::new(Vec::new());
+
+/// Whether `DONE` may hold a region: a stub of a compiling function looks no further until then.
+static ANY_DONE: AtomicBool = AtomicBool::new(false);
 
 /// The compiling thread's queue, started with the first job.
 static QUEUE: OnceLock<Mutex<std::sync::mpsc::Sender<Job>>> = OnceLock::new();
@@ -143,6 +149,7 @@ fn submit(job: Job) {
                         .and_then(|s| s.as_ref().ok())
                         .and_then(|src| crate::clif::region::compile_region(&src.host, &src.prog, &job.cells).ok());
                     DONE.lock().unwrap_or_else(|e| e.into_inner()).push((job.func, job.id, entry));
+                    ANY_DONE.store(true, Ordering::Release);
                 }
             })
             .expect("the region compiling thread");
@@ -178,6 +185,9 @@ extern "C" fn ql_tier_up(_vm: &mut Vm, pc: *const u64) -> usize {
         }
         let (saved, func) = (stub.saved, stub.func);
         if t.jobs.contains_key(&func) {
+            if !ANY_DONE.load(Ordering::Acquire) {
+                return saved;
+            }
             return finished(t, func).unwrap_or(saved);
         }
         (saved, func)
@@ -225,7 +235,11 @@ fn finished(t: &mut Tiers, func: usize) -> Option<usize> {
     let entry = {
         let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
         let i = done.iter().position(|&(f, j, _)| f == func && j == id)?;
-        done.swap_remove(i).2
+        let entry = done.swap_remove(i).2;
+        if done.is_empty() {
+            ANY_DONE.store(false, Ordering::Relaxed);
+        }
+        entry
     };
     let (_, words) = t.jobs.remove(&func)?;
     place(t, func, entry, &words)
