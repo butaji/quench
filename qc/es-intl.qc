@@ -262,6 +262,7 @@
                 ((= cur-ext "t")
                  (if (or (= p "root")
                          (and (>= pl 4) (not (es-nil? (rawget t-seen p))))
+                         (and (= pl 4) (not (intl-is-digit (js-str-char-code-at p 0))))
                          (and (= pl 3) (intl-all-pred? p intl-is-alpha 0 3) (> i 1)
                               (let ((prev (es-arg parts (- i 1))))
                                 (let ((prl (js-str-len prev)))
@@ -272,7 +273,8 @@
                 (else (intl-valid-exts? parts (+ i 1) n seen cur-ext t-seen)))))))
 
 (define (intl-valid-tag? tag)
-  (if (or (not (es-str? tag)) (= (js-str-len tag) 0) (= (js-str-to-lower tag) "en-gb-oed")) #f
+  (if (or (not (es-str? tag)) (= (js-str-len tag) 0)
+          (let ((lt (js-str-to-lower tag))) (or (= lt "en-gb-oed") (= lt "no-nyn")))) #f
       (let ((parts (es-arr-from-raw-tbl (js-str-split tag "-"))))
         (let ((np (es-arr-len parts)))
           (if (= np 0) #f
@@ -290,12 +292,13 @@
         (let ((cp (cond ((and (not in-ext?) (= i 1) (= pl 4) (intl-all-pred? p intl-is-alpha 0 pl))
                          (.. (js-str-to-upper (js-str-slice p 0 1)) (js-str-to-lower (js-str-slice p 1 pl))))
                         ((and (not in-ext?) (>= i 1) (<= i 2) (= pl 2) (intl-all-pred? p intl-is-alpha 0 pl))
-                         (js-str-to-upper p))
+                         (let ((up (js-str-to-upper p))) (if (= up "SU") "RU" up)))
+                        ((and (not in-ext?) (>= i 1) (<= i 2) (= p "810")) "RU")
                         (else (js-str-to-lower p)))))
           (intl-canon-subtags-ext parts (+ i 1) n (if (= acc "") cp (.. acc "-" cp)) (or in-ext? (= pl 1)))))))
 
 (define INTL-U-VAL-ALIAS
-  (intl-tbl-from-pairs "ca-islamicc:ca-islamic-civil ms-imperial:ms-uksystem ks-primary:ks-level1 ks-secondary:ks-level2 ks-tertiary:ks-level3 ks-quaternary:ks-level4 ks-identical:ks-identic tz-cnckg:tz-cnsha tz-eire:tz-iedub tz-est:tz-papty tz-gmt0:tz-gmt tz-uct:tz-utc rg-cn11:rg-cnbj rg-cz10a:rg-cz110 rg-fra:rg-frges rg-frg:rg-frges rg-lud:rg-lucl rg-no23:rg-no50 sd-cn11:sd-cnbj sd-cz10a:sd-cz110 sd-fra:sd-frges sd-frg:sd-frges sd-lud:sd-lucl sd-no23:sd-no50 kb-yes:kb kb-true:kb kc-yes:kc kc-true:kc kh-yes:kh kh-true:kh kk-yes:kk kk-true:kk kn-yes:kn kn-true:kn"))
+  (intl-tbl-from-pairs "ca-islamicc:ca-islamic-civil ms-imperial:ms-uksystem ks-primary:ks-level1 ks-secondary:ks-level2 ks-tertiary:ks-level3 ks-quaternary:ks-level4 ks-identical:ks-identic tz-cnckg:tz-cnsha tz-eire:tz-iedub tz-est:tz-papty tz-gmt0:tz-gmt tz-uct:tz-utc tz-zulu:tz-utc rg-cn11:rg-cnbj rg-cz10a:rg-cz110 rg-fra:rg-frges rg-frg:rg-frges rg-lud:rg-lucl rg-no23:rg-no50 sd-cn11:sd-cnbj sd-cz10a:sd-cz110 sd-fra:sd-frges sd-frg:sd-frges sd-lud:sd-lucl sd-no23:sd-no50 kb-yes:kb kb-true:kb kc-yes:kc kc-true:kc kh-yes:kh kh-true:kh kk-yes:kk kk-true:kk kn-yes:kn kn-true:kn"))
 
 (define (intl-canon-u-parts parts i n in-u? acc)
   (js-tick)
