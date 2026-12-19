@@ -123,7 +123,7 @@ mod tests {
         }
         vm.collect();
         let grew = vm.heap.shapes.len() - before;
-        assert!(grew < 200, "shape flood grew Shapes by {grew} (expected < 200)");
+        assert!(grew <= crate::heap::shape::MAX_ROOT_TRANSITIONS + 1, "shape flood grew Shapes by {grew}");
     }
 
     #[test]
