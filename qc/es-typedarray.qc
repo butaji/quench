@@ -159,6 +159,9 @@
         ((es-ta-is-bigint-name? name) (if (es-bigint? v) v (es-bigint-new v)))
         (else (es-to-num v))))
 
+(define (es-ta-to-elem name v)
+  (if (es-ta-is-bigint-name? name) (es-ta-to-bigint v) (es-ta-coerce-num name v)))
+
 (define (es-ta-zero-val name) (if (es-ta-is-bigint-name? name) (es-bigint-new 0) 0))
 
 ; ---- Buffer storage & view bounds ----
@@ -1112,7 +1115,7 @@
             (es-ta-require-ta this "TypedArray.prototype.fill")
             (es-ta-check-not-detached this)
             (let ((len (es-ta-get-len this))
-                  (val (es-ta-coerce-num (rawget this "[[TypedArrayName]]") (es-arg args 0))))
+                  (val (es-ta-to-elem (rawget this "[[TypedArrayName]]") (es-arg args 0))))
               (let ((st (es-norm-idx (es-arg args 1) len 0))
                     (en (if (es-undef? (es-arg args 2)) len (es-norm-idx (es-arg args 2) len len))))
                 (es-ta-check-not-detached this)
@@ -1244,7 +1247,7 @@
             (es-ta-require-ta this "with") (es-ta-check-not-detached this)
             (let ((len (es-ta-get-len this)) (rel (es-to-int-or-inf (es-arg args 0)))
                   (name (rawget this "[[TypedArrayName]]")))
-              (let ((val (es-ta-coerce-num name (es-arg args 1)))
+              (let ((val (es-ta-to-elem name (es-arg args 1)))
                     (actual (if (>= rel 0) rel (+ len rel))))
                 (if (or (< actual 0) (>= actual len)) (es-throw-range-error "Invalid index in TypedArray.prototype.with"))
                 (es-ta-check-not-detached this)

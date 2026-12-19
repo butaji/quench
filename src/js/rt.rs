@@ -499,9 +499,12 @@ fn js_str_ends_with(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 fn encode_uri_with(vm: &mut Vm, a: Args, extra: &[u8]) -> Result<usize, Value> {
     const HEX: &[u8] = b"0123456789ABCDEF";
-    let s = sarg(vm, a, 0);
-    let mut out = String::with_capacity(s.len());
-    for &b in s.as_bytes() {
+    let raw = vm.str_bytes(vm.arg(a, 0)).unwrap_or(b"").to_vec();
+    if raw.windows(2).any(|w| w[0] == 0xED && (0xA0..=0xBF).contains(&w[1])) {
+        return Err(js_err(vm, "URIError", "URI malformed"));
+    }
+    let mut out = String::with_capacity(raw.len());
+    for &b in &raw {
         if b.is_ascii_alphanumeric() || extra.contains(&b) { out.push(b as char); }
         else { out.extend(['%', HEX[(b >> 4) as usize] as char, HEX[(b & 0xf) as usize] as char]); }
     }

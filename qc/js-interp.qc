@@ -1350,9 +1350,7 @@
                           (es-global-has "eval")
                           (= f (es-global-get "eval")))
                      (ji-direct-eval a env)
-                     (let ((tv (if wo
-                                   wo
-                                   (if (and (es-tbl? f) (rawget f "[[Strict]]")) ES-UNDEF (es-global))))
+                     (let ((tv (if wo wo ES-UNDEF))
                            (prev-nt (rawget JI-NT-STACK "v")))
                        (rawset JI-NT-STACK "v" ES-UNDEF)
                        (let-values ((ok res) (pcall (fn () (es-fn-call f tv a))))

@@ -35,6 +35,14 @@
     (rawset f ES-IS-CTOR #f)
     f))
 
+(define (es-def-sym-method proto sym disp-name fn-code length)
+  (let ((f (es-fn-wrap-native fn-code disp-name length)) (desc (table)))
+    (rawset f ES-IS-CTOR #f)
+    (rawset desc "value" f) (rawset desc "writable" #t)
+    (es-def-desc-attr proto sym desc)
+    (rawset proto sym f)
+    f))
+
 (define (es-def-desc-attr proto key desc)
   (rawset desc "enumerable" #f)
   (rawset desc "configurable" #t)
@@ -657,8 +665,8 @@
                 (if (es-nullish? ret) (es-iter-result ES-UNDEF #t)
                     (do (es-require-fn ret "return is not a function")
                         (es-require-obj (es-fn-call ret it (es-args-0)) "iterator return result is not an object")))))) 0))
-      (es-def-coll-method iter-proto sym-iter (fn (this args) this) 0)
-      (es-def-coll-method iter-proto (es-well-known-sym "dispose")
+      (es-def-sym-method iter-proto sym-iter "[Symbol.iterator]" (fn (this args) this) 0)
+      (es-def-sym-method iter-proto (es-well-known-sym "dispose") "[Symbol.dispose]"
         (fn (this args)
           (let ((ret (es-obj-get this "return")))
             (if (not (es-nullish? ret)) (do (es-require-fn ret "return is not a function") (es-fn-call ret this (es-args-0)))))
