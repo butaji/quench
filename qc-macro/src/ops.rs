@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use crate::block::{Atom, Ref};
+use crate::block::{Atom, Head, Ref};
 use crate::defop::native::{Inline, Out};
 use crate::emit::{Emit, R, fn_name};
 use crate::op::{BINARY, NAMES, Op, UNARY, comparison, lookup};
@@ -65,12 +65,13 @@ impl<'f> Emit<'f> {
     }
 
     pub fn operator(&mut self, h: &str, args: &[Ref]) -> R<Option<T>> {
+        let head = Head::named(h);
         let unary = match args {
-            [_] => lookup(UNARY, h),
+            [_] => head.and_then(|h| lookup(UNARY, h)),
             _ => None,
         };
         let binary = match args {
-            [_, _] => lookup(BINARY, h),
+            [_, _] => head.and_then(|h| lookup(BINARY, h)),
             _ => None,
         };
         if let Some(op) = unary.or(binary) {
@@ -78,7 +79,7 @@ impl<'f> Emit<'f> {
             return Ok(Some(self.op_over(op, args, fields, Vec::new())?));
         }
         let code = match (h, args) {
-            (_, &[l, r]) if comparison(h).is_some() => call(&["Value", "bool"], [self.compare(h, l, r)?]),
+            (_, &[l, r]) if head.and_then(comparison).is_some() => call(&["Value", "bool"], [self.compare(h, l, r)?]),
             ("get", &[o, k]) if self.string_literal(k).is_some() => {
                 let (key, site) = self.field(self.string_literal(k).unwrap_or_default());
                 self.op_over(Op::GetField, &[o], &["b"], vec![("c", key), ("d", site)])?
@@ -99,7 +100,7 @@ impl<'f> Emit<'f> {
 
     /// `l op r` as a Rust `bool`: the jump op's Block, its condition the value.
     fn compare(&mut self, h: &str, l: Ref, r: Ref) -> R<T> {
-        let (op, _, _, swap) = comparison(h).ok_or("qc native: not a comparison")?;
+        let (op, _, _, swap) = Head::named(h).and_then(comparison).ok_or("qc native: not a comparison")?;
         let fields: &[&str] = if swap { &["b", "a"] } else { &["a", "b"] };
         self.op_over(op, &[l, r], fields, Vec::new())
     }
@@ -112,7 +113,7 @@ impl<'f> Emit<'f> {
             match (h, args) {
                 ("not", &[x]) => return Ok(t().p("!").paren(self.test(x)?)),
                 ("and" | "or", _) => return self.test_logic(h == "and", args),
-                (_, &[l, r]) if comparison(h).is_some() => return self.compare(h, l, r),
+                (_, &[l, r]) if Head::named(h).and_then(comparison).is_some() => return self.compare(h, l, r),
                 _ => {}
             }
         }

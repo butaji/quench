@@ -58,7 +58,7 @@ impl<'h> Compiler<'h> {
         let prep = self.emit_pc(Op::ForPrep, a, 0, 0, 0);
         let i = self.temp()?;
         debug_assert_eq!(i, a + FOR_STATE);
-        self.declare(self.sym(name)?, i);
+        self.declare(self.name(name)?, i);
         let start = self.b().pc();
         let breaks = self.looped(i, |c| c.body(body, Dst::Effect))?;
         self.end_scope(kept, i, Dst::Effect);
@@ -92,7 +92,7 @@ impl<'h> Compiler<'h> {
         let first = a + FORIN_STATE;
         for &n in names {
             let r = self.temp()?;
-            self.declare(self.sym(n)?, r);
+            self.declare(self.name(n)?, r);
         }
         let start = self.b().pc();
         let breaks = self.looped(first, |c| c.body(body, Dst::Effect))?;

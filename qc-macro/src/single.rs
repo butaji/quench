@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::block::{Blocks, Ref};
+use crate::block::{Blocks, Head, Ref};
 use crate::op::{BINARY, UNARY, comparison, lookup};
 use crate::facts::defined_fn;
 
@@ -17,7 +17,8 @@ const QUIET: &[&str] = &[
 
 /// The forms that call nothing themselves: `QUIET`, and the operators.
 fn quiet(s: &str) -> bool {
-    QUIET.contains(&s) || lookup(BINARY, s).or_else(|| lookup(UNARY, s)).is_some() || comparison(s).is_some()
+    let h = Head::named(s);
+    QUIET.contains(&s) || h.and_then(|h| lookup(BINARY, h).or_else(|| lookup(UNARY, h))).is_some() || h.and_then(comparison).is_some()
 }
 
 pub fn single_valued(b: &Blocks, forms: &[Ref], prims: &HashMap<String, String>) -> HashSet<String> {
