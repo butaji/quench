@@ -26,7 +26,7 @@ pub struct Builder {
 /// Hashes a value word by one multiplication (Fibonacci hashing): the keys are the compiler's own
 /// constants, so no flooding defense is needed, and SipHash cost more than the rest of `constant`.
 #[derive(Default)]
-struct WordHasher(u64);
+pub struct WordHasher(u64);
 
 /// 2^64 / φ, odd: spreads consecutive words over the high bits the table reads.
 const FIBONACCI: u64 = 0x9E37_79B9_7F4A_7C15;

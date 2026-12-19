@@ -280,9 +280,19 @@ impl Program {
 
 /// The program with its table updates lowered: in place where the value is unique.
 pub fn lower(b: &mut Blocks, forms: &[Ref]) -> Vec<Ref> {
+    // Only an update makes a value consumed: a program with none is its own lowering.
+    if !forms.iter().any(|&f| updates(b, f)) {
+        return forms.to_vec();
+    }
     let p = Program::new(b, forms);
     let mut rw = Rewrite { p: &p, b, fresh: 0 };
     forms.iter().flat_map(|&f| rw.top(f)).collect()
+}
+
+/// Whether `e` holds an `assoc` or `conj` form anywhere.
+fn updates(b: &Blocks, e: Ref) -> bool {
+    let Some(items) = b.list(e) else { return false };
+    matches!(items.first().and_then(|&h| b.sym(h)), Some(ASSOC | CONJ)) || items.iter().any(|&i| updates(b, i))
 }
 
 struct Rewrite<'p, 'b> {
