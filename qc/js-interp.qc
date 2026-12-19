@@ -94,12 +94,21 @@
 (define (ji-has-prop obj key)
   (if (not (es-object-or-fn? obj))
       #f
-      (if (es-has-own obj key)
-          #t
-          (let ((p (es-get-proto obj)))
-            (if (and (es-object-or-fn? p) (not (= p obj)))
-                (do (js-tick) (ji-has-prop p key))
-                #f)))))
+      (es-in key obj)))
+
+(define (ji-env-before-with? env name)
+  (if (not env)
+      #f
+      (let ((k (get env 1)))
+        (cond ((= k JI-WITH) #f)
+              ((= k name) #t)
+              (else (do (js-tick) (ji-env-before-with? (get env 3) name)))))))
+
+(define (ji-with-obj env name)
+  (let ((wc (ic-lookup env JI-WITH)))
+    (if (and wc (not (ji-env-before-with? env name)))
+        (ji-with-find (cell-get wc) name)
+        nil)))
 
 (define (ji-with-find wstack name)
   (if (not wstack)
@@ -607,7 +616,7 @@
                 (if (= (kind pat) "string")
                     (let ((wc (ic-lookup env JI-WITH)))
                       (ji-set-fn-name val init pat)
-                      (if (and wc (ji-with-find (cell-get wc) pat))
+                      (if (and wc (not (ji-env-before-with? env pat)) (ji-with-find (cell-get wc) pat))
                           (ji-assign-name pat val env)
                           (let ((c (ic-lookup env pat)))
                             (if c (cell-set! c val))
@@ -1192,7 +1201,7 @@
              (if (= name "undefined")
                  ES-UNDEF
                  (let ((wc (ic-lookup env JI-WITH)))
-                   (let ((wo (if wc (ji-with-find (cell-get wc) name) nil)))
+                   (let ((wo (ji-with-obj env name)))
                      (if wo
                          (es-obj-get wo name)
                          (let ((c (ic-lookup env name)))
@@ -1356,7 +1365,7 @@
                (if (= name "undefined")
                    "undefined"
                    (let ((wc (ic-lookup env JI-WITH)))
-                     (let ((wo (if wc (ji-with-find (cell-get wc) name) nil)))
+                     (let ((wo (ji-with-obj env name)))
                        (if wo
                            (es-typeof (es-obj-get wo name))
                            (let ((c (ic-lookup env name)))
@@ -1396,7 +1405,7 @@
                ((= (get arg 1) "Ident")
                 (let ((name (get arg 2))
                       (wc (ic-lookup env JI-WITH)))
-                  (let ((wo (if wc (ji-with-find (cell-get wc) name) nil)))
+                  (let ((wo (ji-with-obj env name)))
                     (cond (wo (es-obj-delete wo name))
                           ((ic-lookup env name) #f)
                           (else (es-obj-delete (es-global) name))))))
@@ -1418,7 +1427,7 @@
 
 (define (ji-assign-name name nv env)
   (let ((wc (ic-lookup env JI-WITH)))
-    (let ((wo (if wc (ji-with-find (cell-get wc) name) nil)))
+    (let ((wo (ji-with-obj env name)))
       (if wo
           (do (es-obj-set wo name nv) nv)
           (let ((c (ic-lookup env name)))
@@ -1636,7 +1645,7 @@
                      (es-fn-call f (if is-super this-val obj) a))))))))
         (else
          (let ((wc (if (= (get callee 1) "Ident") (ic-lookup env JI-WITH) nil)))
-           (let ((wo (if wc (ji-with-find (cell-get wc) (get callee 2)) nil)))
+           (let ((wo (ji-with-obj env (get callee 2))))
              (let ((f (if wo (es-obj-get wo (get callee 2)) (ji-expr callee env))))
                (if (and (= is-opt 1) (es-nullish? f))
                    (ji-chain-short env))

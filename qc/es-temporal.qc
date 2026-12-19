@@ -744,8 +744,8 @@
                        (tm-arr6 (es-arg dt 3) (es-arg dt 4) (es-arg dt 5)
                                 (es-arg dt 6) (es-arg dt 7) (es-arg dt 8))))))))))
 
-(define (tm-parse-instant-str s)
-  (let ((n (ES-STR-LEN s)))
+(define (tm-parse-instant-str s is-zdt?)
+  (let ((n (ES-STR-LEN s)) (zdt? (= is-zdt? #t)))
     (if (= n 0) (es-throw-range-error "empty string does not convert to a valid ISO string")
         (let ((dp (tm-parse-date-prefix s)))
           (let ((y (es-arg dp 0)) (m (es-arg dp 1)) (d (es-arg dp 2)) (i (es-arg dp 3)))
@@ -757,11 +757,18 @@
                         (let ((ch (ES-STR-BYTE s next)))
                           (let ((offset-ns
                                  (cond ((or (= ch 90) (= ch 122))
-                                        (do (tm-parse-annotations-loop s (+ next 1) n 0 #f #t) 0))
+                                        (if (and zdt? (or (> (+ next 1) n) (not (= (ES-STR-BYTE s (+ next 1)) 91))))
+                                            (es-throw-range-error "date-time + Z is not a ZonedDateTime")
+                                            (do (tm-parse-annotations-loop s (+ next 1) n 0 #f (not zdt?)) 0)))
                                        ((tm-sign? ch)
                                         (let ((op (tm-parse-offset s next n)))
-                                          (tm-parse-annotations-loop s (es-arg op 1) n 0 #f #t)
+                                          (tm-parse-annotations-loop s (es-arg op 1) n 0 #f (not zdt?))
                                           (es-arg op 0)))
+                                       ((and zdt? (= ch 91))
+                                        (do (tm-parse-annotations-loop s next n 0 #f #f)
+                                            (let ((tz (tm-extract-ann-loop s next n #f)))
+                                              (if (and (es-str? tz) (> (ES-STR-LEN tz) 0) (tm-sign? (ES-STR-BYTE tz 1)))
+                                                  (es-arg (tm-parse-offset tz 1 (ES-STR-LEN tz)) 0) 0))))
                                        (else (es-throw-range-error (.. "Instant string requires Z or UTC offset: " s))))))
                             (- (tm-datetime-to-epoch-ns y m d
                                  (es-arg tp 0) (es-arg tp 1) (es-arg tp 2)
@@ -1150,8 +1157,9 @@
 (define (tm-to-zdt proto v)
   (cond ((and (es-obj? v) (= (rawget v "[[TM]]") "ZDT")) v)
         ((es-str? v)
-         (tm-with-cal (tm-make-zdt proto (tm-parse-instant-str v) (tm-extract-ann-loop v 1 (ES-STR-LEN v) #f))
-                      (tm-extract-ann-loop v 1 (ES-STR-LEN v) #t)))
+         (let ((ns (tm-parse-instant-str v #t)))
+           (tm-with-cal (tm-make-zdt proto ns (tm-extract-ann-loop v 1 (ES-STR-LEN v) #f))
+                        (tm-extract-ann-loop v 1 (ES-STR-LEN v) #t))))
         ((es-object-or-fn? v)
          (let ((tz (es-obj-get v "timeZone")))
            (if (es-undef? tz) (es-throw-type-error "Missing required timeZone field")
@@ -1672,7 +1680,7 @@
               (tm (if (and (es-object-or-fn? arg0) (not (es-undef? (es-obj-get arg0 "plainTime")))) (tm-to-pt pt-proto (es-obj-get arg0 "plainTime")) (tm-make-pt pt-proto 0 0 0 0 0 0))))
           (tm-make-zdt zdt-proto (- (tm-datetime-to-epoch-ns (rawget t "[[Y]]") (rawget t "[[M]]") (rawget t "[[D]]") (rawget tm "[[H]]") (rawget tm "[[MI]]") (rawget tm "[[S]]") (rawget tm "[[MS]]") (rawget tm "[[US]]") (rawget tm "[[NS]]")) (tm-tz-off tz)) tz)))) 1)
     (let ((PD (tm-finish-type T "PlainDate" pd-proto (fn (this args) (tm-make-pd pd-proto (tm-req-int (es-arg args 0) "year") (tm-req-int (es-arg args 1) "month") (tm-req-int (es-arg args 2) "day"))) 3)))
-      (es-def-method PD "from" (fn (t a) (let ((r (tm-to-pd pd-proto (es-arg a 0)))) (tm-validate-overflow-opts (es-arg a 1)) r)) 1)
+      (es-def-method PD "from" (fn (t a) (let ((r (tm-to-pd pd-proto (es-arg a 0)))) (tm-validate-overflow-opts (es-arg a 1)) (if (= r (es-arg a 0)) (tm-with-cal (tm-make-pd pd-proto (rawget r "[[Y]]") (rawget r "[[M]]") (rawget r "[[D]]")) (rawget r "[[CAL]]")) r))) 1)
       (es-def-method PD "compare" (fn (t a) (let ((x (tm-to-pd pd-proto (es-arg a 0))) (y (tm-to-pd pd-proto (es-arg a 1)))) (tm-cmp-date (rawget x "[[Y]]") (rawget x "[[M]]") (rawget x "[[D]]") (rawget y "[[Y]]") (rawget y "[[M]]") (rawget y "[[D]]")))) 2))
 
     ; PlainTime
@@ -1702,7 +1710,7 @@
                     (tm-opt-int (es-obj-get l "microsecond") (rawget t "[[US]]")) (tm-opt-int (es-obj-get l "nanosecond") (rawget t "[[NS]]")))))))) 1)
     (tm-def-bmethod pt-proto "PT" "PlainTime" "equals" (fn (t a) (= (tm-cmp (tm-pt-ns t) (tm-pt-ns (tm-to-pt pt-proto (es-arg a 0)))) 0)) 1)
     (let ((PT (tm-finish-type T "PlainTime" pt-proto (fn (this args) (tm-make-pt pt-proto (tm-opt-int (es-arg args 0) 0) (tm-opt-int (es-arg args 1) 0) (tm-opt-int (es-arg args 2) 0) (tm-opt-int (es-arg args 3) 0) (tm-opt-int (es-arg args 4) 0) (tm-opt-int (es-arg args 5) 0))) 0)))
-      (es-def-method PT "from" (fn (t a) (let ((r (tm-to-pt pt-proto (es-arg a 0)))) (tm-validate-overflow-opts (es-arg a 1)) r)) 1)
+      (es-def-method PT "from" (fn (t a) (let ((r (tm-to-pt pt-proto (es-arg a 0)))) (tm-validate-overflow-opts (es-arg a 1)) (if (= r (es-arg a 0)) (tm-make-pt pt-proto (rawget r "[[H]]") (rawget r "[[MI]]") (rawget r "[[S]]") (rawget r "[[MS]]") (rawget r "[[US]]") (rawget r "[[NS]]")) r))) 1)
       (es-def-method PT "compare" (fn (t a) (tm-cmp (tm-pt-ns (tm-to-pt pt-proto (es-arg a 0))) (tm-pt-ns (tm-to-pt pt-proto (es-arg a 1))))) 2))
 
     ; PlainDateTime
@@ -1773,7 +1781,7 @@
                         (tm-with-cal (tm-make-pdt pdt-proto (es-arg cd 0) (es-arg cd 1) (es-arg cd 2) (es-arg tm 0) (es-arg tm 1) (es-arg tm 2) (es-arg tm 3) (es-arg tm 4) (es-arg tm 5)) (rawget t "[[CAL]]")))))))))) 1)
     (tm-def-bmethod pdt-proto "PDT" "PlainDateTime" "equals" (fn (t a) (let ((o (tm-to-pdt pdt-proto (es-arg a 0)))) (and (= (tm-pdt-cmp t o) 0) (= (tm-cal-of t) (tm-cal-of o))))) 1)
     (let ((PDT (tm-finish-type T "PlainDateTime" pdt-proto (fn (this args) (tm-make-pdt pdt-proto (tm-req-int (es-arg args 0) "year") (tm-req-int (es-arg args 1) "month") (tm-req-int (es-arg args 2) "day") (tm-opt-int (es-arg args 3) 0) (tm-opt-int (es-arg args 4) 0) (tm-opt-int (es-arg args 5) 0) (tm-opt-int (es-arg args 6) 0) (tm-opt-int (es-arg args 7) 0) (tm-opt-int (es-arg args 8) 0))) 3)))
-      (es-def-method PDT "from" (fn (t a) (let ((r (tm-to-pdt pdt-proto (es-arg a 0)))) (tm-validate-overflow-opts (es-arg a 1)) r)) 1)
+      (es-def-method PDT "from" (fn (t a) (let ((r (tm-to-pdt pdt-proto (es-arg a 0)))) (tm-validate-overflow-opts (es-arg a 1)) (if (= r (es-arg a 0)) (tm-with-cal (tm-make-pdt pdt-proto (rawget r "[[Y]]") (rawget r "[[M]]") (rawget r "[[D]]") (rawget r "[[H]]") (rawget r "[[MI]]") (rawget r "[[S]]") (rawget r "[[MS]]") (rawget r "[[US]]") (rawget r "[[NS]]")) (rawget r "[[CAL]]")) r))) 1)
       (es-def-method PDT "compare" (fn (t a) (tm-pdt-cmp (tm-to-pdt pdt-proto (es-arg a 0)) (tm-to-pdt pdt-proto (es-arg a 1)))) 2))
 
     ; Duration
@@ -1892,7 +1900,7 @@
     (tm-def-round inst-proto "INST" "Instant" #f (fn (t) (rawget t "[[NS]]")) (fn (t ns) (tm-make-inst inst-proto ns)))
     (tm-def-bmethod inst-proto "INST" "Instant" "toZonedDateTimeISO" (fn (t a) (tm-make-zdt zdt-proto (rawget t "[[NS]]") (tm-check-tz (es-arg a 0)))) 1)
     (let ((INST (tm-finish-type T "Instant" inst-proto (fn (this args) (tm-make-inst inst-proto (tm-req-bigint-ns (es-arg args 0)))) 1)))
-      (es-def-method INST "from" (fn (t a) (tm-to-inst inst-proto (es-arg a 0))) 1)
+      (es-def-method INST "from" (fn (t a) (let ((r (tm-to-inst inst-proto (es-arg a 0)))) (if (= r (es-arg a 0)) (tm-make-inst inst-proto (rawget r "[[NS]]")) r))) 1)
       (es-def-method INST "fromEpochMilliseconds" (fn (t a) (tm-make-inst inst-proto (* (tm-req-exact-int (es-arg a 0) "epochMilliseconds") 1000000))) 1)
       (es-def-method INST "fromEpochNanoseconds" (fn (t a) (tm-make-inst inst-proto (tm-req-bigint-ns (es-arg a 0)))) 1)
       (es-def-method INST "compare" (fn (t a) (tm-cmp (rawget (tm-to-inst inst-proto (es-arg a 0)) "[[NS]]") (rawget (tm-to-inst inst-proto (es-arg a 1)) "[[NS]]"))) 2))
@@ -1935,7 +1943,7 @@
     (tm-def-bmethod pym-proto "PYM" "PlainYearMonth" "equals" (fn (t a)
       (let ((o (tm-to-pym pym-proto (es-arg a 0)))) (and (= (rawget t "[[Y]]") (rawget o "[[Y]]")) (= (rawget t "[[M]]") (rawget o "[[M]]")) (= (tm-cal-of t) (tm-cal-of o))))) 1)
     (let ((PYM (tm-finish-type T "PlainYearMonth" pym-proto (fn (this args) (tm-make-pym pym-proto (tm-req-int (es-arg args 0) "year") (tm-req-int (es-arg args 1) "month"))) 2)))
-      (es-def-method PYM "from" (fn (t a) (let ((r (tm-to-pym pym-proto (es-arg a 0)))) (tm-validate-overflow-opts (es-arg a 1)) r)) 1)
+      (es-def-method PYM "from" (fn (t a) (let ((r (tm-to-pym pym-proto (es-arg a 0)))) (tm-validate-overflow-opts (es-arg a 1)) (if (= r (es-arg a 0)) (tm-with-cal (tm-make-pym pym-proto (rawget r "[[Y]]") (rawget r "[[M]]")) (rawget r "[[CAL]]")) r))) 1)
       (es-def-method PYM "compare" (fn (t a) (let ((x (tm-to-pym pym-proto (es-arg a 0))) (y (tm-to-pym pym-proto (es-arg a 1)))) (let ((cy (tm-cmp (rawget x "[[Y]]") (rawget y "[[Y]]")))) (if (not (= cy 0)) cy (tm-cmp (rawget x "[[M]]") (rawget y "[[M]]")))))) 2))
 
     ; PlainMonthDay
@@ -1960,7 +1968,7 @@
     (tm-def-bmethod pmd-proto "PMD" "PlainMonthDay" "equals" (fn (t a)
       (let ((o (tm-to-pmd pmd-proto (es-arg a 0)))) (and (= (rawget t "[[M]]") (rawget o "[[M]]")) (= (rawget t "[[D]]") (rawget o "[[D]]")) (= (tm-cal-of t) (tm-cal-of o))))) 1)
     (let ((PMD (tm-finish-type T "PlainMonthDay" pmd-proto (fn (this args) (tm-make-pmd pmd-proto (tm-req-int (es-arg args 0) "month") (tm-req-int (es-arg args 1) "day"))) 2)))
-      (es-def-method PMD "from" (fn (t a) (let ((r (tm-to-pmd pmd-proto (es-arg a 0)))) (tm-validate-overflow-opts (es-arg a 1)) r)) 1))
+      (es-def-method PMD "from" (fn (t a) (let ((r (tm-to-pmd pmd-proto (es-arg a 0)))) (tm-validate-overflow-opts (es-arg a 1)) (if (= r (es-arg a 0)) (tm-with-cal (tm-make-pmd pmd-proto (rawget r "[[M]]") (rawget r "[[D]]")) (rawget r "[[CAL]]")) r))) 1))
 
     ; ZonedDateTime
     (tm-def-bgetter zdt-proto "ZDT" "ZonedDateTime" "timeZoneId" (fn (t) (rawget t "[[TZ]]")))
@@ -2033,7 +2041,7 @@
                 (tm-format-cal-suffix (rawget t "[[CAL]]") (if (es-undef? cn) "auto" (es-to-str cn)))))))) 0)
     (tm-def-bmethod zdt-proto "ZDT" "ZonedDateTime" "equals" (fn (t a) (let ((o (tm-to-zdt zdt-proto (es-arg a 0)))) (and (= (rawget t "[[NS]]") (rawget o "[[NS]]")) (= (rawget t "[[TZ]]") (rawget o "[[TZ]]")) (= (tm-cal-of t) (tm-cal-of o))))) 1)
     (let ((ZDT (tm-finish-type T "ZonedDateTime" zdt-proto (fn (this args) (tm-make-zdt zdt-proto (tm-req-bigint-ns (es-arg args 0)) (tm-check-tz (es-arg args 1)))) 2)))
-      (es-def-method ZDT "from" (fn (t a) (let ((r (tm-to-zdt zdt-proto (es-arg a 0)))) (tm-validate-zdt-opts (es-arg a 1) #t #t #t) r)) 1)
+      (es-def-method ZDT "from" (fn (t a) (let ((r (tm-to-zdt zdt-proto (es-arg a 0)))) (tm-validate-zdt-opts (es-arg a 1) #t #t #t) (if (= r (es-arg a 0)) (tm-with-cal (tm-make-zdt zdt-proto (rawget r "[[NS]]") (rawget r "[[TZ]]")) (rawget r "[[CAL]]")) r))) 1)
       (es-def-method ZDT "compare" (fn (t a) (tm-cmp (rawget (tm-to-zdt zdt-proto (es-arg a 0)) "[[NS]]") (rawget (tm-to-zdt zdt-proto (es-arg a 1)) "[[NS]]"))) 2))
 
     ; Date.prototype.toTemporalInstant

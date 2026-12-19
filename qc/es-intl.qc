@@ -458,7 +458,12 @@
 
 (define (intl-unit-symbol unit disp abs-v)
   (let ((u (rawget (if (= disp "narrow") INTL-UNIT-NARROW INTL-UNIT-SHORT) unit)))
-    (cond ((= disp "long") (if (= abs-v 1) unit (.. unit "s")))
+    (cond ((= disp "long")
+           (let ((parts (es-arr-from-raw-tbl (js-str-split unit "-"))))
+             (if (and (= (es-arr-len parts) 3) (= (es-arg parts 1) "per"))
+                 (let ((p0 (es-arg parts 0)) (p2 (es-arg parts 2)))
+                   (.. (if (= abs-v 1) p0 (.. p0 "s")) " per " p2))
+                 (if (= abs-v 1) unit (.. unit "s")))))
           ((not (es-nil? u)) u)
           (else (intl-get-or INTL-UNIT-SYMS unit unit)))))
 
@@ -985,7 +990,10 @@
                 (rawset o "[[IgnorePunctuation]]" (intl-get-bool-opt opts "ignorePunctuation" is-th))
                 (rawset o "[[Numeric]]" (intl-get-bool-opt opts "numeric" (or (= u-kn "") (= u-kn "true"))))
                 (rawset o "[[CaseFirst]]" (intl-get-str-opt opts "caseFirst" INTL-CF-VALS (if (or (= u-kf "upper") (= u-kf "lower") (= u-kf "false")) u-kf "false")))
-                (rawset o "[[Collation]]" (intl-get-str-opt opts "collation" nil (if (or (es-nil? u-co) (= u-co "standard") (= u-co "search")) "default" u-co)))
+                (rawset o "[[Collation]]"
+                  (let ((raw-col (intl-get-str-opt opts "collation" nil (if (or (es-nil? u-co) (= u-co "standard") (= u-co "search")) "default" u-co))))
+                    (let ((sup (intl-words (rawget INTL-SUPPORTED-TBL "collation"))))
+                      (if (or (= raw-col "default") (intl-in-arr? sup raw-col 0 (es-arr-len sup))) raw-col "default"))))
                 o)))) 0))
 
     ; ---- Intl.NumberFormat ----
@@ -1072,7 +1080,7 @@
                   (es-throw-range-error (.. "Invalid unit argument: " unit)))
               (let ((min-frac (if (es-undef? raw-min-frac) (if (= style "currency") 2 0) raw-min-frac))
                     (max-frac (if (es-undef? raw-max-frac) (if (= style "currency") 2 (if (= style "percent") 0 3)) raw-max-frac))
-                    (use-grp (cond ((es-undef? raw-grp) "auto") ((= raw-grp #f) #f) ((= raw-grp #t) "always")
+                    (use-grp (cond ((es-undef? raw-grp) "auto") ((or (= raw-grp #f) (es-null? raw-grp)) #f) ((= raw-grp #t) "always")
                                    (else (let ((gs (es-to-str raw-grp)))
                                            (if (intl-in-arr? (intl-words "min2 auto always true false") gs 0 5)
                                                (cond ((= gs "false") #f) ((= gs "true") "always") (else gs))
