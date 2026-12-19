@@ -10,12 +10,9 @@ impl Engine {
         name: &str,
         prefix: &dyn AtomPrefix,
         options: HostScriptOptions,
-        released: ReleasedRecords,
         first_call: bool,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
-        Self::specialize_host_script_provided(
-            source, name, prefix, options, released, first_call, None,
-        )
+        Self::specialize_host_script_provided(source, name, prefix, options, first_call, None)
     }
 
     /// `specialize_host_script` for a host text the caller holds in shared storage: `provided`
@@ -25,35 +22,26 @@ impl Engine {
         name: &str,
         prefix: &dyn AtomPrefix,
         options: HostScriptOptions,
-        released: ReleasedRecords,
         first_call: bool,
         provided: Option<crate::bytecode::SourceText>,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
         // The routes of the Script, typescript and first-call forms; each one's shape and
         // released records are those its own helper gave.
-        let (shape, released, source_type) = if options.typescript {
+        let (shape, source_type) = if options.typescript {
             let shape = if options.keep_records {
                 ParsedProgramShape::KeptRecords
             } else {
                 ParsedProgramShape::Any
             };
-            (shape, released, SourceType::script().with_typescript(true))
+            (shape, SourceType::script().with_typescript(true))
         } else if options.keep_records {
-            (
-                ParsedProgramShape::KeptRecords,
-                ReleasedRecords::Dropped,
-                SourceType::script(),
-            )
+            (ParsedProgramShape::KeptRecords, SourceType::script())
         } else if first_call {
-            (
-                ParsedProgramShape::FirstCallScript,
-                released,
-                SourceType::script(),
-            )
+            (ParsedProgramShape::FirstCallScript, SourceType::script())
         } else {
-            (ParsedProgramShape::Any, released, SourceType::script())
+            (ParsedProgramShape::Any, SourceType::script())
         };
-        Self::specialize_script_shaped(source, name, prefix, shape, released, source_type, provided)
+        Self::specialize_script_shaped(source, name, prefix, shape, source_type, provided)
     }
 
     pub fn specialize(source: &str, name: &str) -> Result<ResidualProgram, Vec<Diagnostic>> {
@@ -94,14 +82,12 @@ impl Engine {
         source: &str,
         name: &str,
         atom_prefix: &dyn AtomPrefix,
-        released: ReleasedRecords,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
         Self::specialize_script_shaped(
             source,
             name,
             atom_prefix,
             ParsedProgramShape::Any,
-            released,
             SourceType::script(),
             None,
         )
@@ -112,7 +98,6 @@ impl Engine {
         name: &str,
         atom_prefix: &dyn AtomPrefix,
         shape: ParsedProgramShape<'_>,
-        released: ReleasedRecords,
         source_type: SourceType,
         provided_text: Option<crate::bytecode::SourceText>,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
@@ -128,7 +113,6 @@ impl Engine {
             private_name_overrides: &[],
             annex_b_forbidden_names: &[],
             expected_shape: shape,
-            released,
             provided_text,
         })
     }
@@ -173,7 +157,6 @@ impl Engine {
             private_name_overrides: private_names,
             annex_b_forbidden_names,
             expected_shape: ParsedProgramShape::Eval(context, body_span),
-            released: ReleasedRecords::Dropped,
             provided_text: provided_text
                 .filter(|_| matches!(normalized, std::borrow::Cow::Borrowed(_))),
         })
@@ -193,7 +176,6 @@ impl Engine {
         name: &str,
         typescript: bool,
         atom_prefix: &dyn AtomPrefix,
-        released: ReleasedRecords,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
         Self::specialize_request(&SourceRequest {
             source,
@@ -207,7 +189,6 @@ impl Engine {
             private_name_overrides: &[],
             annex_b_forbidden_names: &[],
             expected_shape: ParsedProgramShape::Any,
-            released,
             provided_text: None,
         })
     }
@@ -222,7 +203,6 @@ impl Engine {
             name,
             true,
             &StaticAtomPrefix,
-            ReleasedRecords::Dropped,
         )
     }
     pub fn specialize_module(source: &str, name: &str) -> Result<ResidualProgram, Vec<Diagnostic>> {
@@ -314,7 +294,6 @@ impl Engine {
             private_name_overrides: &[],
             annex_b_forbidden_names: &[],
             expected_shape,
-            released: ReleasedRecords::Dropped,
             provided_text: None,
         })
     }

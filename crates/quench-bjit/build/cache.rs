@@ -28,7 +28,7 @@ pub(super) fn digest(hash: Fnv128) -> String {
 
 /// The compiler and semantic flags shared by both stages. Generated link
 /// paths belong only to the command that materializes the projection.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Invocation(Fnv128);
 
 impl Invocation {
@@ -63,6 +63,28 @@ impl Invocation {
 
     pub(super) fn object(self, ir: &str) -> String {
         self.bind(&quench_stencil_key::closure(ir))
+    }
+
+    pub(super) fn normalized_object(self, ir: &str) -> Option<String> {
+        Some(self.pair_domain(quench_stencil_key::closure_in_pair_domain(ir)?))
+    }
+
+    pub(super) fn paired_objects(
+        self,
+        other: Self,
+        ir: &str,
+        left: &[&str],
+        right: &[&str],
+    ) -> Option<(String, String)> {
+        let (left, right) = quench_stencil_key::paired_closures(ir, left, right)?;
+        Some((self.pair_domain(left), other.pair_domain(right)))
+    }
+
+    fn pair_domain(self, closure: [u8; 16]) -> String {
+        let mut hash = self.0;
+        hash.field(b"private-guid-closure-v1");
+        hash.field(&closure);
+        digest(hash)
     }
 
     fn bind(mut self, bytes: &[u8]) -> String {

@@ -42,7 +42,6 @@ impl Vm {
             &module.name,
             module.typescript,
             &*self,
-            crate::compile::ReleasedRecords::Dropped,
         ) {
             Ok(residual) => residual,
             Err(diagnostics) => return self.reject_static_module_compile(p, module, diagnostics),

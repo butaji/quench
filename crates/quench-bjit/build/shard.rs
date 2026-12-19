@@ -5,6 +5,9 @@
 use super::*;
 use std::sync::OnceLock;
 
+#[path = "shard/batch.rs"]
+mod batch;
+
 /// The rustc that builds the stencil objects: cargo's, else the one on the path.
 pub(super) fn rustc() -> PathBuf {
     env::var_os("RUSTC").map_or_else(|| "rustc".into(), PathBuf::from)
@@ -21,6 +24,7 @@ pub(super) struct Shard<'a> {
     invocation: cache::Invocation,
     history: cache::History,
     discovered: OnceLock<String>,
+    pub(super) pair: Option<PairMember>,
     pub(super) envs: GeneratedFiles,
     /// Its rows' compile weight together (`shards::SHARD_WEIGHT`): the heaviest shards start first.
     pub(super) weight: usize,
@@ -29,6 +33,21 @@ pub(super) struct Shard<'a> {
 }
 
 /// The exact object selected by one worker and the local rollback it displaced.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PairMember {
+    First(usize),
+    Second(usize),
+}
+
+impl PairMember {
+    pub(super) fn indices(self, shard: usize) -> (usize, usize) {
+        match self {
+            Self::First(mate) => (shard, mate),
+            Self::Second(mate) => (mate, shard),
+        }
+    }
+}
+
 pub(super) struct Resolved<'a> {
     pub(super) index: usize,
     inputs: &'a str,
@@ -75,6 +94,14 @@ impl Shard<'_> {
         })
     }
 
+    pub(super) fn can_pair(&self, other: &Self) -> bool {
+        batch::can_pair(self, other)
+    }
+
+    pub(super) fn prepare_pair(&self, shard: usize, other: &Self) -> &str {
+        batch::prepare_pair(self, shard, other)
+    }
+
     fn selected_key(&self) -> Option<&str> {
         self.history
             .lookup(&self.fingerprint)
@@ -83,7 +110,7 @@ impl Shard<'_> {
 
     fn discover(&self, shard: usize) -> String {
         let ll = self.stem.with_extension("ll");
-        let status = self.emit_ir(shard, &ll);
+        let status = batch::emit_ir(self, shard, &self.stem, &ll, &self.envs);
         assert!(
             status.success(),
             "rustc failed on {SOURCE} (shard {shard}, {:?}): {status}",
@@ -91,30 +118,16 @@ impl Shard<'_> {
         );
         let text = fs::read_to_string(&ll).unwrap_or_else(|e| panic!("read {}: {e}", ll.display()));
         let _ = fs::remove_file(&ll);
+        if self.pair.is_some() && self.pair_domain() {
+            if let Some(key) = self.invocation.normalized_object(&text) {
+                return key;
+            }
+        }
         self.invocation.object(&text)
     }
 
-    /// Runs rustc on the shard's source, its own arguments less the optimization (`unoptimized_args`), to write its
-    /// unoptimized LLVM IR to `ll`, and returns its status. It runs as every shard rustc does (`run_with_retries`,
-    /// `run_yielding`): on its last emit's peak memory (`ir.peak`), and again if the kernel killed it.
-    fn emit_ir(&self, shard: usize, ll: &Path) -> std::process::ExitStatus {
-        Pass::IR.run(&self.stem, shard, |permit, peak| {
-            let mut command = shard_command();
-            command
-                .args(unoptimized_args(self.base))
-                .args(&self.suffix)
-                .args([
-                    "--emit=llvm-ir",
-                    "-C",
-                    "opt-level=0",
-                    "-C",
-                    "no-prepopulate-passes",
-                    "-o",
-                ])
-                .arg(ll)
-                .arg(SOURCE);
-            run_yielding(self, command, peak, permit)
-        }).status
+    fn pair_domain(&self) -> bool {
+        matches!(self.layout, UnitLayout::Numeric | UnitLayout::Indexed(Arch::X86_64))
     }
 
     /// Whether the store holds the object of the key this shard had on its last run: likely cached now too.
@@ -283,6 +296,7 @@ pub(super) fn shard_job<'a>(
     Shard {
         history,
         discovered: OnceLock::new(),
+        pair: None,
         fingerprint,
         invocation,
         layout: plan.body.layout,

@@ -25,9 +25,7 @@ impl PreparedProjection {
                 program,
                 scalar_proof,
             } => {
-                let initializer = (!program.functions.is_empty())
-                    .then(candidate)
-                    .flatten();
+                let initializer = (!program.functions.is_empty()).then(candidate).flatten();
                 let proof = initializer.and_then(|initialize| {
                     let admitted = match scalar_proof {
                         ScalarProofState::Unchecked => {
@@ -51,20 +49,29 @@ impl PreparedProjection {
         host: &dyn Host,
         alias: &'static str,
         initialize: crate::entry_runtime::ScalarEntryInitializer,
-    ) -> Self {
+    ) -> (Self, Option<crate::staged::scalar_realm::ScalarProof>) {
         match prepared.state {
-            PreparedProgramState::Invalid { program, error } => Self {
-                program,
-                result: Err(error),
-            },
-            PreparedProgramState::Valid { program, .. } => {
-                let proof = (!program.functions.is_empty()
-                    && crate::staged::scalar_realm::prove_bare(&program, host, alias))
-                .then(|| ScalarRealmProof::new(initialize));
+            PreparedProgramState::Invalid { program, error } => (
                 Self {
                     program,
-                    result: Ok(proof),
-                }
+                    result: Err(error),
+                },
+                None,
+            ),
+            PreparedProgramState::Valid { program, .. } => {
+                let proof = (!program.functions.is_empty())
+                    .then(|| {
+                        crate::staged::scalar_realm::prove_bare_entry(program.clone(), host, alias)
+                    })
+                    .flatten();
+                let initializer = proof.as_ref().map(|_| ScalarRealmProof::new(initialize));
+                (
+                    Self {
+                        program,
+                        result: Ok(initializer),
+                    },
+                    proof,
+                )
             }
         }
     }
@@ -76,6 +83,38 @@ impl PreparedProjection {
 
 /// A single-use borrow issued only while constructing an entry, before the VM has escaped.
 pub(crate) struct FirstRealm<'a>(&'a mut Vm);
+
+#[cfg(not(stencil_build))]
+enum BareCliAttempt {
+    Completed(Result<(), JsError>),
+    Declined(PreparedProjection),
+}
+
+#[cfg(not(stencil_build))]
+fn try_closed_bare_cli<S>(
+    prepared: PreparedProjection,
+    proof: Option<crate::staged::scalar_realm::ScalarProof>,
+    teardown: Teardown,
+    host: &mut S,
+) -> BareCliAttempt
+where
+    S: crate::staged::scalar_realm::closed::io::BareScalarHost<Error = std::convert::Infallible>,
+{
+    if !matches!(teardown, Teardown::ProcessExit) {
+        return BareCliAttempt::Declined(prepared);
+    }
+    let Some(proof) = proof.filter(|proof| proof.covers(&prepared.program)) else {
+        return BareCliAttempt::Declined(prepared);
+    };
+    let Some(closed) = crate::staged::scalar_realm::closed::prepare_with_proof(&proof) else {
+        return BareCliAttempt::Declined(prepared);
+    };
+    crate::host::phase_end(crate::host::PhaseEnd::EntryCompiled);
+    BareCliAttempt::Completed(match closed.execute_lua(host) {
+        Ok(_) => Ok(()),
+        Err(never) => match never {},
+    })
+}
 
 impl<'a> FirstRealm<'a> {
     pub(crate) fn vm(&self) -> &Vm {
@@ -123,7 +162,42 @@ impl<H: Host> EntryRuntime<H> {
     ) -> Result<(), JsError> {
         let program = program.into();
         let prepared = EntryRuntime::<H>::prepare_entry(program);
-        let prepared = PreparedProjection::bare_prepared(prepared, &host, alias, initialize);
+        let (prepared, _) = PreparedProjection::bare_prepared(prepared, &host, alias, initialize);
+        Self::with(
+            || Runtime::new_bare(host),
+            mode,
+            memory,
+            teardown,
+            |runtime| FirstRealm(&mut runtime.vm).run_bare_projected(prepared),
+        )
+    }
+
+    /// Run a CLI bare entry in the closed Lua scalar executor when its proof and host mode admit it.
+    /// A decline continues the same prepared entry through the ordinary bare VM path.
+    #[cfg(not(stencil_build))]
+    pub fn run_bare_scalar_cli(
+        host: H,
+        program: impl Into<Rc<ResidualProgram>>,
+        mode: ExecutionMode,
+        memory: MemoryPolicy,
+        teardown: Teardown,
+        alias: &'static str,
+        initialize: for<'a> fn(&mut crate::NativeContext<'a>) -> Result<(), crate::RootedError>,
+    ) -> Result<(), JsError>
+    where
+        H: crate::staged::scalar_realm::closed::io::BareScalarHost<
+                Error = std::convert::Infallible,
+            >,
+    {
+        let program = program.into();
+        let validated = EntryRuntime::<H>::prepare_entry(program);
+        let (prepared, proof) =
+            PreparedProjection::bare_prepared(validated, &host, alias, initialize);
+        let mut host = host;
+        let prepared = match try_closed_bare_cli(prepared, proof, teardown, &mut host) {
+            BareCliAttempt::Completed(result) => return result,
+            BareCliAttempt::Declined(prepared) => prepared,
+        };
         Self::with(
             || Runtime::new_bare(host),
             mode,

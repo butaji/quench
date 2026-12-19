@@ -230,11 +230,7 @@ impl<'a> Compiler<'a> {
             FunctionBody::Statements(body) => (body, None),
             FunctionBody::Expression(expression) => (&[][..], Some(expression)),
         };
-        let streamed = self
-            .lazy
-            .body_stream
-            .take()
-            .or_else(|| self.later_run(parent, options.source_span));
+        let streamed = self.lazy.body_stream.take();
         if let Some(id) = self.skip_replayed_child() {
             return id;
         }
@@ -288,9 +284,6 @@ impl<'a> Compiler<'a> {
         );
         if nameable {
             self.functions.name_released(id, name);
-            if let Some(encoding) = &mut self.replays.load_encoding {
-                encoding.name(id, name.raw());
-            }
         }
         nameable
     }

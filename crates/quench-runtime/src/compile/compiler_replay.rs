@@ -85,6 +85,8 @@ impl<'a> Compiler<'a> {
         }
         let entry = self.cursors();
         let private_names = (self.private_name_references, self.private_name_ids.len());
+        let released = lazy_bodies::is_released_method(method);
+        let parsed_again = self.lazy.lazy_compiled.len();
         let id = self.compile_class_method(
             method,
             Some(context.element_span),
@@ -97,9 +99,14 @@ impl<'a> Compiler<'a> {
             context.with_depth,
         );
         context.scopes = context.scopes.into_memo();
+        // A first-call stub of a released body is not recorded (as `compile_plain_function`
+        // records none): a record of the whole method would recompile the body on its first
+        // read, with the constants and captures the load never laid out for it. A method
+        // parsed again at the load (`lazy_compiled`) keeps its record.
+        let stub = released && self.lazy.lazy_compiled.len() == parsed_again;
         // A decorator's expression is part of the class element's text and belongs to the
         // code around the class, so the method alone does not parse from it.
-        if method.decorators.is_empty() {
+        if method.decorators.is_empty() && !stub {
             self.record_replay_call(
                 id,
                 entry,
@@ -124,13 +131,18 @@ impl<'a> Compiler<'a> {
         }
         let entry = self.cursors();
         let private_names = (self.private_name_references, self.private_name_ids.len());
-        let id = if lazy_bodies::is_released_arrow(arrow) {
+        // A released body is not recorded, as `compile_plain_function` does not: its replay
+        // would compile the arrow whole, with the captures and constants the load never laid out.
+        let released = lazy_bodies::is_released_arrow(arrow);
+        let id = if released {
             self.compile_released_arrow(arrow, &context)
         } else {
             self.compile_arrow_function(arrow, &context)
         };
         context.scopes = context.scopes.into_memo();
-        self.record_replay_call(id, entry, private_names, replay::ReplayCall::Arrow(context));
+        if !released {
+            self.record_replay_call(id, entry, private_names, replay::ReplayCall::Arrow(context));
+        }
         id
     }
 

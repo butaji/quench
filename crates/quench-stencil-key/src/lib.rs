@@ -8,6 +8,7 @@ use rustc_hash::FxHashMap;
 use siphasher::sip128::{Hasher128, SipHasher13};
 use std::hash::Hasher;
 
+mod paired;
 mod rows;
 mod source;
 pub use rows::RowSource;
@@ -104,9 +105,12 @@ fn markers(text: &str) -> impl Iterator<Item = usize> + '_ {
 
 /// An LLVM IR module's parts by name: each function's text from `define` to its closing brace, each global's line,
 /// and the attribute groups (`attributes #N = ...`) and metadata nodes (`!N = ...`) by number.
+#[derive(Clone)]
 struct Module<'a> {
     items: FxHashMap<&'a str, &'a str>,
     nodes: FxHashMap<&'a str, Body<'a>>,
+    duplicate_item: bool,
+    duplicate_node: bool,
 }
 
 /// Literal nodes can be spliced at every use. Nested nodes must expand
@@ -166,11 +170,13 @@ impl<'a> Module<'a> {
     fn read(mut ll: &'a str) -> Self {
         let mut items = FxHashMap::default();
         let mut nodes = FxHashMap::default();
+        let mut duplicate_item = false;
+        let mut duplicate_node = false;
         while let Some(line) = ll.lines().next() {
             let item = if line.starts_with("define ") {
                 let body = definition(ll);
                 if let Some((_, name)) = line.split_once('@') {
-                    items.insert(read_name(name), body);
+                    duplicate_item |= items.insert(read_name(name), body).is_some();
                 }
                 body
             } else {
@@ -178,12 +184,17 @@ impl<'a> Module<'a> {
             };
             ll = ll[item.len()..].trim_start_matches(['\r', '\n']);
             if let Some(rest) = line.strip_prefix('@') {
-                items.insert(read_name(rest), line);
+                duplicate_item |= items.insert(read_name(rest), line).is_some();
             } else if let Some((key, body)) = numbered_node(line) {
-                nodes.insert(key, body);
+                duplicate_node |= nodes.insert(key, body).is_some();
             }
         }
-        Self { items, nodes }
+        Self {
+            items,
+            nodes,
+            duplicate_item,
+            duplicate_node,
+        }
     }
 
     /// `text` with every `#N` attribute group and `!N` metadata node it names written out (a node inside itself as
@@ -262,117 +273,12 @@ pub fn closure(ll: &str) -> [u8; 16] {
     hash.finish128().as_bytes()
 }
 
-fn project<'a>(ll: &'a str, mut emit: impl FnMut(&'a str)) {
-    let mut module = Module::read(ll);
-    // The map contains only unreached definitions. Taking an entry claims
-    // it once even when several paths reach it or the graph contains cycles.
-    let mut reached: Vec<_> = module
-        .items
-        .extract_if(|name, body| is_row_name(name) && body.starts_with("define "))
-        .collect();
-    let mut next = 0;
-    while let Some(&(_, body)) = reached.get(next) {
-        for used in uses(body) {
-            if let Some(item) = module.items.remove_entry(used) {
-                reached.push(item);
-            }
-        }
-        next += 1;
-    }
-    reached.sort_unstable_by_key(|&(name, _)| name);
-    let mut open = Vec::new();
-    for (name, body) in reached {
-        emit(name);
-        emit("\n");
-        module.expand(body, &mut open, &mut emit);
-        emit("\n");
-    }
+pub use paired::{closure_in_pair_domain, paired_closures};
+
+fn project<'a>(ll: &'a str, emit: impl FnMut(&str)) {
+    let module = Module::read(ll);
+    let _ = paired::project_module(module, is_row_name, |_| false, None, emit);
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn expanded(ll: &str) -> String {
-        let mut text = String::new();
-        project(ll, |fragment| text.push_str(fragment));
-        assert_eq!(
-            closure(ll),
-            SipHasher13::new().hash(text.as_bytes()).as_bytes()
-        );
-        text
-    }
-
-    #[test]
-    fn only_a_standalone_brace_ends_a_definition() {
-        for newline in ["\n", "\r\n"] {
-            let body = "define { i8 } @row() {\n  ; }\n}extra\n  ret { i8 } { i8 1 }\n}"
-                .replace('\n', newline);
-            let ll = format!("{body}{newline}@unused = constant i8 0");
-            assert_eq!(definition(&body), body);
-            assert_eq!(expanded(&ll), format!("row\n{body}\n"));
-        }
-    }
-
-    #[test]
-    fn attribute_and_metadata_numbers_have_distinct_meanings() {
-        let ll = "define void @row() #12 {\n  ret void, !x !12\n}\n\
-                  attributes #12 = { nounwind }\n!12 = !{!13}\n!13 = !{!12}\n";
-        let text = expanded(ll);
-        assert!(text.contains("@row() #{{ nounwind }}"));
-        assert!(text.contains("!x !{!{!{!{!^}}}}"));
-    }
-
-    #[test]
-    fn mixed_references_preserve_unresolved_and_literal_markers() {
-        let ll = "define void @row() #1 {\n  ret void, !x !2 ; a#1 b!2 #9 # ! λ\n}\n\
-                  attributes #1 = { nounwind }\n!2 = !{i32 3}\n";
-        let text = expanded(ll);
-        assert!(text.contains("@row() #{{ nounwind }}"));
-        assert!(text.contains("!x !{!{i32 3}} ; a#1 b!2 #9 # ! λ"));
-    }
-
-    #[test]
-    fn closure_follows_uses_and_leaves_out_the_unreached() {
-        let ll = "define void @n_1() #0 {\n  call void @_RNvCs1a_5crate4step()\n  ret void\n}\n\
-                  define void @_RNvCs1a_5crate4step() {\n  ret void\n}\n\
-                  define void @_RNvCs1a_5crate8identity() {\n  ret void\n}\n\
-                  attributes #0 = { nounwind }\n";
-        let text = expanded(ll);
-        assert!(
-            text.contains("@n_1") && text.contains("4step") && text.contains("#{{ nounwind }}")
-        );
-        assert!(!text.contains("identity"));
-    }
-
-    #[test]
-    fn cyclic_and_shared_definitions_appear_once_in_name_order() {
-        let ll = "define void @z() {\n  call void @_Rhelper()\n}\n\
-                  define void @_Rhelper() {\n  call void @z()\n}\n\
-                  define void @a() {\n  call void @_Rhelper()\n}\n";
-        let text = expanded(ll);
-        assert_eq!(text.matches("define void").count(), 3);
-        assert!(text.starts_with("_Rhelper\n"));
-        assert!(text.find("\na\n").unwrap() < text.find("\nz\n").unwrap());
-    }
-
-    #[test]
-    fn only_the_diagnostic_use_of_an_asm_location_is_ignored() {
-        let ll = "define void @row() {\n  call void asm \"nop\", \"\"(), !srcloc !2\n  ret void\n}\n!2 = !{i64 123}\n";
-        let key = closure;
-        let moved = ll.replace("123", "456");
-        assert_eq!(key(ll), key(&moved));
-        assert_ne!(key(ll), key(&ll.replace("nop", "pause")));
-        let shared = |s: &str| s.replace("ret void", "ret void, !other !2");
-        assert_ne!(key(&shared(ll)), key(&shared(&moved)));
-    }
-
-    #[test]
-    fn closure_does_not_depend_on_the_module_numbering() {
-        let a = "define void @n_1() #0 {\n  ret void, !x !3\n}\nattributes #0 = { nounwind }\n!3 = !{!3, !4}\n!4 = !{i32 1}\n";
-        let b = "define void @n_1() #7 {\n  ret void, !x !9\n}\nattributes #7 = { nounwind }\n!9 = !{!9, !1}\n!1 = !{i32 1}\n";
-        assert_eq!(closure(a), closure(b));
-        let c = "define void @n_1() #7 {\n  ret void, !x !9\n}\nattributes #7 = { nounwind }\n!9 = !{!9, !1}\n!1 = !{i32 2}\n";
-        assert_ne!(closure(a), closure(c));
-    }
-}
+mod tests;

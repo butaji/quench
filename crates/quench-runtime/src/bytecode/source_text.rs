@@ -6,9 +6,7 @@ use std::convert::Infallible;
 use super::*;
 
 /// The source text a program retains for diagnostics and `Function.prototype.toString`: its
-/// own copy, static host text (an embedded library) the compiled source wrapped, or the text
-/// its compile-cache entry keeps after its encoding (`binary::append_kept_source`), read in
-/// place from the host's mapping.
+/// own copy, or static host text (an embedded library) the compiled source wrapped.
 #[quench_macros::test_visible]
 #[derive(Clone, Debug)]
 pub(crate) enum SourceText {
@@ -22,6 +20,7 @@ pub(crate) enum SourceText {
     /// already owns its source hands the string over instead of a copy of it.
     Owned(std::rc::Rc<String>),
     Static(&'static str),
+    /// Text a native encoding holds, read in place from its kept bytes (`binary::kept_residual_text`).
     Kept(KeptText),
     /// The text of an eval's guest string that was a rope of ASCII text: the program keeps the
     /// rope, whose pieces other strings share, and makes the text flat only when read, never
@@ -102,12 +101,6 @@ pub(crate) struct KeptText {
 }
 
 impl KeptText {
-    /// The text `range` of `bytes` holds, if it is UTF-8.
-    #[inline]
-    pub(crate) fn new(bytes: KeptBytes, range: std::ops::Range<usize>) -> Option<Self> {
-        std::str::from_utf8((*bytes).as_ref().get(range.clone())?).ok()?;
-        Some(Self { bytes, range })
-    }
 }
 
 impl std::ops::Deref for KeptText {
@@ -128,8 +121,7 @@ impl std::fmt::Debug for KeptText {
     }
 }
 
-/// The first `len` bytes of kept bytes: a compile-cache entry's encoding, without the source
-/// text after it.
+/// The first `len` bytes of kept bytes: an encoding's own bytes, within the entry it is read from.
 pub(super) struct KeptPrefix {
     pub(super) bytes: KeptBytes,
     pub(super) len: usize,
@@ -146,27 +138,6 @@ impl AsRef<[u8]> for KeptPrefix {
 /// code-page policy follows (a work clock that runs without collections).
 pub(super) static RECORD_BUILT: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
 
-/// A compile-cache entry split into its encoding and the source text
-/// `binary::append_kept_source` kept after it, when it keeps `source_len` bytes of text whose
-/// checksum holds; the entry itself otherwise.
-pub(crate) fn split_kept_source(
-    entry: KeptBytes,
-    source_len: usize,
-) -> Result<(KeptBytes, SourceText), KeptBytes> {
-    let Some(range) =
-        binary::kept_source_range((*entry).as_ref()).filter(|range| range.len() == source_len)
-    else {
-        return Err(entry);
-    };
-    let Some(text) = KeptText::new(entry.clone(), range.clone()) else {
-        return Err(entry);
-    };
-    let encoding: KeptBytes = std::rc::Rc::new(KeptPrefix {
-        bytes: entry,
-        len: range.start,
-    });
-    Ok((encoding, SourceText::Kept(text)))
-}
 impl SourceText {
     /// The text's length in bytes, read without making a rope flat.
     #[allow(clippy::len_without_is_empty)]

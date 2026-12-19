@@ -12,20 +12,42 @@ use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
 /// An unforgeable admission proof tied to the validated program it covers.
-pub(crate) struct ScalarProof(Rc<ResidualProgram>);
+pub(crate) struct ScalarProof {
+    program: Rc<ResidualProgram>,
+    entry: ScalarEntryKind,
+    lua_parser: Option<&'static crate::staged::host_rows::NumberParser>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ScalarEntryKind {
+    Module,
+    Bare { alias: &'static str },
+}
 
 impl ScalarProof {
     pub(crate) fn program(&self) -> &ResidualProgram {
-        &self.0
+        &self.program
     }
 
     pub(crate) fn covers(&self, program: &ResidualProgram) -> bool {
-        std::ptr::eq(Rc::as_ptr(&self.0), program as *const ResidualProgram)
+        std::ptr::eq(Rc::as_ptr(&self.program), program as *const ResidualProgram)
+    }
+
+    pub(crate) fn entry_kind(&self) -> ScalarEntryKind {
+        self.entry
+    }
+
+    pub(crate) fn lua_parser(&self) -> Option<&'static crate::staged::host_rows::NumberParser> {
+        self.lua_parser
     }
 }
 
 pub(crate) fn prove_entry(program: Rc<ResidualProgram>) -> Option<ScalarProof> {
-    prove(&program).then_some(ScalarProof(program))
+    prove(&program).then_some(ScalarProof {
+        program,
+        entry: ScalarEntryKind::Module,
+        lua_parser: None,
+    })
 }
 
 /// Proves one synchronous, import-free entry uses only scalar values, `process.argv` reads,
@@ -46,6 +68,22 @@ pub(crate) fn prove_bare(
         return false;
     };
     analyze(program, function, bare::Entry::Bare { host, alias })
+}
+
+pub(crate) fn prove_bare_entry(
+    program: Rc<ResidualProgram>,
+    host: &dyn crate::Host,
+    alias: &'static str,
+) -> Option<ScalarProof> {
+    if !prove_bare(&program, host, alias) {
+        return None;
+    }
+    let parser = bare::number_parser(host, alias)?;
+    Some(ScalarProof {
+        program,
+        entry: ScalarEntryKind::Bare { alias },
+        lua_parser: Some(parser),
+    })
 }
 
 fn eligible_bare_entry(program: &ResidualProgram) -> Option<&crate::bytecode::Function> {

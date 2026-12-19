@@ -32,6 +32,27 @@ pub trait ScalarHost {
     fn write_line(&mut self, value: Value) -> Result<(), Self::Error>;
 }
 
+/// Bare Lua CLI input and output, preserving the language's exact integer subtype.
+pub trait BareScalarHost {
+    type Error;
+
+    /// The guest-visible argument string. Index zero is the script name; absent keys are nil.
+    fn argument(&self, index: i64) -> Option<&str>;
+
+    /// Parse the indexed argument with the host row's exact number grammar.
+    fn parse_number(
+        &mut self,
+        index: i64,
+        parser: &'static crate::staged::host_rows::NumberParser,
+    ) -> Result<Option<crate::staged::host_rows::ParsedNumber>, Self::Error>;
+
+    /// Print the exact Lua integer or float using the host's ordinary number formatting.
+    fn write_lua_number(
+        &mut self,
+        value: crate::staged::host_rows::ParsedNumber,
+    ) -> Result<(), Self::Error>;
+}
+
 /// ECMAScript StringToNumber shared with the VM's Number constructor.
 pub fn string_to_number(text: &str) -> f64 {
     crate::vm::number::string_to_number_text(text)

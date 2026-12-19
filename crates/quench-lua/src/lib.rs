@@ -51,7 +51,7 @@ fn execute_chunk(
 ) -> Result<(), String> {
     let program = compiler::compile_chunk(input, source_name).map_err(|err| err.to_string())?;
     let host = stdlib::LuaHost::new(source_name, script_args);
-    EntryRuntime::run_projected_bare(
+    EntryRuntime::run_bare_scalar_cli(
         host,
         program,
         mode,

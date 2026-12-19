@@ -22,13 +22,7 @@ type Specialized = Result<ResidualProgram, Vec<Diagnostic>>;
 /// The routes `enable` installs.
 pub(crate) struct SourceRoutes {
     pub(crate) specialize: fn(&SourceRequest<'_>) -> Specialized,
-    pub(crate) first_call_chunk: fn(
-        &ResidualProgram,
-        u32,
-        SourceSpan,
-        &dyn AtomPrefix,
-        Option<&super::statement_stream::StreamRun>,
-    ) -> Specialized,
+    pub(crate) first_call_chunk: fn(&ResidualProgram, u32, SourceSpan, &dyn AtomPrefix) -> Specialized,
     pub(crate) append_first_call_chunk:
         fn(&ResidualProgram, u32, &dyn AtomPrefix) -> Option<ChunkDelta>,
     pub(crate) recompile: fn(&ResidualProgram, u32) -> Result<super::replay::Recompiled, String>,

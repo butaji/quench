@@ -45,12 +45,11 @@ mod registers;
 mod record;
 mod writer;
 
-use crate::compile::Kept;
 use quench_layout::leb128;
 use super::rest_alias::{REST_ALIAS_BIT, UNALIASED_ARGUMENTS_BIT};
 use super::{
     Atom, AtomTable, BindingSite, Constant, DeferredRecord, DispatchClass, EvalBinding,
-    EvalBindingDeclaration, EvalBindingLocation, FactTables, FieldBase, FieldSite, Function,
+    EvalBindingDeclaration, EvalBindingLocation, FieldBase, FieldSite, Function,
     FunctionSlot, Handler, InitialRegister, Instr, LexicalBindingKind, LiteralStep, LocalRegister,
     MethodSite, ModuleImportBinding, ModuleImportName, ModuleImportNameKind, ModuleLinkPlan,
     ModuleReexport, ModuleReexportKind, ModuleRequest, ModuleRequestPhase, ObjectSite, Op,
@@ -70,16 +69,12 @@ use module::{
 };
 pub(super) use reader::BinaryReader;
 use reader::field_source_word;
-use record::{
-    RecordRanges, StaticNames, append_to, enclosing_names_static, write_deferred_entry,
-    write_record,
-};
+use record::{StaticNames, append_to, enclosing_names_static, write_deferred_entry, write_record};
 pub(super) use writer::BinaryWriter;
-use writer::{AtomEncoding, CompactAtoms};
+use writer::AtomEncoding;
 
 pub(crate) use record::{
-    LoadEncoding, LoadRecords, PackedUnlowered, decode_deferred_function, pack_unlowered,
-    packs_alike, unpack_unlowered,
+    PackedUnlowered, decode_deferred_function, pack_unlowered, packs_alike, unpack_unlowered,
 };
 
 /// The encoded kinds of `Handler::slot`: none, a frame local, or a register.
@@ -146,8 +141,6 @@ const CONSTANT_FLOAT64: u8 = 11;
 /// The static atoms: every encoding names them by id, and writes no text for them.
 const STATIC_COUNT: usize = crate::vm::static_atoms::COUNT;
 
-/// The tables a first-call chunk appends to, each with its room and its length (`KeptChunkRoom`).
-const CHUNK_TABLE_COUNT: usize = 9;
 /// The instructions a superinstruction fuses.
 const SUPERINSTRUCTION_INSTRUCTIONS: usize = 4;
 
@@ -238,43 +231,6 @@ fn sealed_encoding_length(bytes: &[u8]) -> Result<usize, String> {
         return Err("residual checksum mismatch".into());
     }
     Ok(checksum_start)
-}
-
-/// Ends a compile-cache entry that keeps its source text after its encoding
-/// (`append_kept_source`).
-const KEPT_SOURCE_MAGIC: u32 = u32::from_le_bytes(*b"QSRC");
-
-/// The bytes after a kept source: its checksum, its length and `KEPT_SOURCE_MAGIC`.
-const KEPT_SOURCE_TRAILER: usize = size_of::<u64>() + size_of::<u64>() + size_of::<u32>();
-
-/// Appends `source` to a compile-cache entry after its encoding, so a program decoded from
-/// the entry reads its source text in place (`super::split_kept_source`), as the host's
-/// mapping the program keeps for its records, instead of holding a copy on the heap for its
-/// whole run (V8-v7 RegExp: 118 KiB at its heap's peak).
-pub(crate) fn append_kept_source(entry: &mut Vec<u8>, source: &str) {
-    let _kept = Kept::begin();
-    // Sized once: the entry lives as long as the program that reads its text, and `extend`
-    // would grow it by doubling, leaving up to half of the source's size in spare capacity.
-    entry.reserve_exact(source.len() + KEPT_SOURCE_TRAILER);
-    entry.extend_from_slice(source.as_bytes());
-    entry.extend_from_slice(&compact_checksum(source.as_bytes()).to_le_bytes());
-    entry.extend_from_slice(&(source.len() as u64).to_le_bytes());
-    entry.extend_from_slice(&KEPT_SOURCE_MAGIC.to_le_bytes());
-}
-
-/// Where an entry's kept source lies (`append_kept_source`), when it ends with one whose
-/// checksum holds.
-pub(super) fn kept_source_range(entry: &[u8]) -> Option<std::ops::Range<usize>> {
-    let trailer = entry.len().checked_sub(KEPT_SOURCE_TRAILER)?;
-    let (checksum, rest) = entry[trailer..].split_at(size_of::<u64>());
-    let (length, magic) = rest.split_at(size_of::<u64>());
-    if u32::from_le_bytes(magic.try_into().ok()?) != KEPT_SOURCE_MAGIC {
-        return None;
-    }
-    let length = usize::try_from(u64::from_le_bytes(length.try_into().ok()?)).ok()?;
-    let start = trailer.checked_sub(length)?;
-    (u64::from_le_bytes(checksum.try_into().ok()?) == compact_checksum(&entry[start..trailer]))
-        .then_some(start..trailer)
 }
 
 /// A cached encoding ends with this checksum of the bytes before it, which a decoder checks

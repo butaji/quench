@@ -16,8 +16,6 @@ pub(in crate::compile) struct ChunkWindow<'a> {
     pub(super) function: u32,
     /// A nested stub's function start and the scopes it compiles against.
     pub(super) outer: Option<(u32, &'a std::rc::Rc<FirstCallScopes>)>,
-    /// The run of a streamed body the chunk compiles.
-    pub(super) run: Option<&'a crate::compile::statement_stream::StreamRun>,
     /// The load checked the function's body alone (`ProgramReplay::checked_at_load`), so its early
     /// errors are settled and the chunk's analysis skips their check.
     pub(super) checked: bool,
@@ -28,11 +26,6 @@ pub(in crate::compile) struct ChunkWindow<'a> {
 }
 
 impl<'a> ChunkWindow<'a> {
-    /// Whether the chunk compiles the first run of a streamed body.
-    pub(in crate::compile) fn first_run(&self) -> bool {
-        self.run.is_some_and(|run| run.from.is_none())
-    }
-
     /// Whether the load checked the function's body (`checked`).
     pub(in crate::compile) fn checked(&self) -> bool {
         self.checked
@@ -59,19 +52,10 @@ impl<'a> ChunkWindow<'a> {
             })
     }
 
-    /// Whether the chunk compiles a run of a streamed body.
-    pub(in crate::compile) fn streamed(&self) -> bool {
-        self.run.is_some()
-    }
-
     /// Where in the chunk's text lazily parsed bodies begin: past the function's own start,
-    /// whose body the chunk compiles now, or from the start in a streamed body's chunk.
+    /// whose body the chunk compiles now.
     pub(in crate::compile) fn lazy_from(&self) -> u32 {
-        if self.streamed() {
-            0
-        } else {
-            self.function - self.start + 1
-        }
+        self.function - self.start + 1
     }
 
     /// Moves the positions of `program`, the function's text parsed alone, and of the facts
@@ -127,7 +111,6 @@ impl<'a> ChunkWindow<'a> {
         compiler.first_call.kept_source = Some(self.source);
         compiler.first_call.outer = self.outer.map(|(start, scopes)| (start, scopes.clone()));
         compiler.first_call.chunk_function = Some(self.function);
-        compiler.lazy.stream_run = self.run;
         compiler
     }
 }
@@ -176,25 +159,13 @@ impl<'a> ChunkText<'a> {
     }
 }
 
-/// The text the chunk of a stub at `span` compiles: its function's text (`ChunkText::of`), or for
-/// a streamed run's chunk the function's header alone, its body from the run on.
+/// The text the chunk of a stub at `span` compiles: its function's text (`ChunkText::of`).
 pub(super) fn chunk_text<'s>(
     source: &'s crate::bytecode::ProgramSource,
     span: crate::bytecode::SourceSpan,
-    run: Option<&crate::compile::statement_stream::StreamRun>,
     method: bool,
 ) -> Option<ChunkText<'s>> {
-    match run.and_then(|run| run.from) {
-        // A later run's chunk holds the function's header alone, its body from the run on.
-        Some((_, body)) => source
-            .text
-            .get(span.start as usize..body.open as usize)
-            .map(|header| ChunkText {
-                text: std::borrow::Cow::Owned(format!("{header}{{}}")),
-                start: span.start,
-            }),
-        None => ChunkText::of(source, span, method),
-    }
+    ChunkText::of(source, span, method)
 }
 
 /// The window of stub `function`'s chunk, whose function lies at `span` and whose text starts at
@@ -205,7 +176,6 @@ pub(super) fn first_call_window<'a>(
     span: crate::bytecode::SourceSpan,
     source: &'a crate::bytecode::ProgramSource,
     start: u32,
-    run: Option<&'a crate::compile::statement_stream::StreamRun>,
 ) -> ChunkWindow<'a> {
     let stubs = &program.first_call_scopes;
     let outer = stubs
@@ -221,7 +191,6 @@ pub(super) fn first_call_window<'a>(
         start,
         function: span.start,
         outer,
-        run,
         checked,
         program_declared: program.declared_types.as_deref(),
         end: span.end,

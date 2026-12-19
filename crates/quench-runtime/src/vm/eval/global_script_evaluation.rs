@@ -27,7 +27,6 @@ impl Vm {
             source,
             source_name,
             &*self,
-            crate::compile::ReleasedRecords::Dropped,
         )
         .map_err(|diagnostics| self.compile_error(p, diagnostics, "invalid script source"))?;
         let Some(program_id) = self.store_dynamic_program(residual) else {

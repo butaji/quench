@@ -19,21 +19,6 @@ impl<'a> Compiler<'a> {
         self.rewrite_now(function)
     }
 
-    /// Starts the rewrites of function `id`, which the load finished early. A load that
-    /// encodes it writes it unlowered, so its rewrites wait for its first read as a kept
-    /// record's do (`defers_kept_rewrites`); only one that runs pays them.
-    pub(super) fn start_early_rewrite(
-        &mut self,
-        id: u32,
-        function: &mut BcFunction,
-    ) -> replay::Rewrite {
-        if self.replays.load_encoding.is_some() && self.defers_kept_rewrites(id as usize, function)
-        {
-            return replay::Rewrite::Deferred;
-        }
-        self.start_rewrite(function)
-    }
-
     /// Runs the rewrites of `function` at the load, and says where the sites they add start.
     fn rewrite_now(&mut self, function: &mut BcFunction) -> replay::Rewrite {
         let start = replay::RewriteStart {
@@ -45,18 +30,16 @@ impl<'a> Compiler<'a> {
     }
 
     /// Whether the load leaves rewrites to the first compile of the functions it releases:
-    /// when their records are dropped for good, not encoded (`load_encoding`) or compared
-    /// with their replays (`lowers_at_load`), and a program records them nowhere else.
+    /// when their records are dropped for good, not compared with their replays
+    /// (`lowers_at_load`), and a program records them nowhere else.
     fn defers_rewrites(&self) -> bool {
         self.replays.replayable_source && self.may_defer_rewrites()
     }
 
-    /// Whether any record's rewrites may wait for its first read: nothing encodes or compares
-    /// the load's records, and the rewrites run at all. A released record's rewrites stay in
-    /// the load while the load encodes it (`load_encoding`), because that encoding is made
-    /// from the lowered record as the load finishes it (`LoadEncoding::add`).
+    /// Whether any record's rewrites may wait for its first read: the rewrites run at all, and
+    /// the load's mode lets them wait.
     pub(super) fn may_defer_rewrites(&self) -> bool {
-        self.replays.load_encoding.is_none() && self.may_defer_kept_rewrites()
+        self.may_defer_kept_rewrites()
     }
 
     /// Whether the rewrites of a kept function may wait for its first read, as far as the
@@ -77,11 +60,10 @@ impl<'a> Compiler<'a> {
 
     /// Whether function `id`, which the program keeps, leaves its rewrites to its first read.
     /// A program that keeps most of its functions without running them pays for the rewrites
-    /// of only the ones that run: an eval of a bundle, and a host script's kept form, which
-    /// the load encodes whole (`load_encoding`) and whose records a first read decodes. The
-    /// root runs at once, so its rewrites stay in the load.
+    /// of only the ones that run: an eval of a bundle. The root runs at once, so its rewrites
+    /// stay in the load.
     fn defers_kept_rewrites(&mut self, id: usize, function: &BcFunction) -> bool {
-        let kept_form = self.eval_context.is_some() || self.replays.load_encoding.is_some();
+        let kept_form = self.eval_context.is_some();
         let defers = kept_form
             && id != crate::vm::ROOT_FUNCTION_ID as usize
             && self.may_defer_kept_rewrites();
@@ -107,17 +89,6 @@ impl<'a> Compiler<'a> {
             }
             return None;
         };
-        if self.replays.load_encoding.is_some() {
-            // The load encodes what it releases, so only a function it keeps reaches here: its
-            // rewrites wait as those of a function with no replay do, and it is never released,
-            // as `start_rewrite` would never defer it under the encoding.
-            replay.rewrite = if self.defers_kept_rewrites(id, function) {
-                Rewrite::Deferred
-            } else {
-                self.rewrite_now(function)
-            };
-            return None;
-        }
         replay.rewrite = self.start_rewrite(function);
         matches!(replay.rewrite, Rewrite::Deferred)
             .then(|| slot.take().map(replay::ReleasedFunction::of))?
@@ -125,10 +96,10 @@ impl<'a> Compiler<'a> {
 
     /// Settles `function`, whose rewrites started as `rewrite`. The record is released after
     /// and only its header stays, so a load that drops it settles just the dispatch class the
-    /// header keeps, and one that encodes it writes it unlowered for its first read to lower.
+    /// header keeps.
     pub(super) fn settle_early(&mut self, rewrite: &Rewrite, function: &mut BcFunction) {
         // A deferred rewrite's replay settles the function after its rewrites.
-        if !matches!(rewrite, Rewrite::Deferred) || self.replays.load_encoding.is_some() {
+        if !matches!(rewrite, Rewrite::Deferred) {
             self.settle_dispatch_only(function);
         }
     }

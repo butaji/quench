@@ -138,39 +138,7 @@ impl<'a> Compiler<'a> {
         id
     }
 
-    /// `compile_lazy_function` of a function whose body streams (`statement_stream`): its
-    /// text with an empty body parsed again, and its body compiled from its text a run of
-    /// statements at a time; None where the text with an empty body does not parse alone.
     /// Whether the body of `function`, a stream candidate checked without its tree, streams.
-    /// The run a chunk compiles of a streamed function after its first: the function at
-    /// `span`, compiled with its header alone, takes its body from where the run starts.
-    pub(super) fn later_run(
-        &self,
-        parent: Option<u32>,
-        span: Option<crate::bytecode::SourceSpan>,
-    ) -> Option<statement_stream::StreamedBody> {
-        let run = self.lazy.stream_run?;
-        let (from, body) = run.from?;
-        (parent.is_some() && span?.start == run.start).then(|| {
-            run.found.set(Some((body, None)));
-            statement_stream::StreamedBody {
-                start: from,
-                end: body.close,
-                strict: body.strict,
-                one_run: true,
-            }
-        })
-    }
-
-    /// Where the run after the one a chunk compiled starts, if any.
-    pub(super) fn found_next_run(&self, next: Option<u32>) {
-        if let Some(run) = self.lazy.stream_run
-            && let Some((body, _)) = run.found.get()
-        {
-            run.found.set(Some((body, next)));
-        }
-    }
-
     pub(super) fn body_streams(
         &self,
         function: &oxc_ast::ast::Function<'_>,
@@ -186,7 +154,6 @@ impl<'a> Compiler<'a> {
                 start: body.start + 1,
                 end: body.end - 1,
                 strict: context.inherited_strict,
-                one_run: false,
             },
         )
     }
@@ -224,33 +191,17 @@ impl<'a> Compiler<'a> {
             .filter(|again| again.span.start == function.span.start)?;
         again.span.end = function.span.end;
         again.body.as_mut()?.span = body;
-        self.stream_body(function.span.start, body, strict);
+        self.stream_body(body, strict);
         let again = reparsed.function().expect("checked above");
         Some(self.compile_plain_function(again, context.clone()))
     }
 
-    /// Streams the body `body` of the function starting at `start`. Its run is the stream's one
-    /// run when the stream's own run is that function's whole body (`stream_run`).
-    pub(super) fn stream_body(&mut self, start: u32, body: Span, strict: bool) {
-        let one_run = self
-            .lazy
-            .stream_run
-            .is_some_and(|run| run.start == start && run.from.is_none());
-        if one_run && let Some(run) = self.lazy.stream_run {
-            run.found.set(Some((
-                statement_stream::StreamedRun {
-                    open: body.start,
-                    close: body.end - 1,
-                    strict,
-                },
-                None,
-            )));
-        }
+    /// Streams the body `body` of the function compiled next, the statements between its braces.
+    pub(super) fn stream_body(&mut self, body: Span, strict: bool) {
         self.lazy.body_stream = Some(statement_stream::StreamedBody {
             start: body.start + 1,
             end: body.end - 1,
             strict,
-            one_run,
         });
     }
 
