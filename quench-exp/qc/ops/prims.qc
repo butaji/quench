@@ -8,6 +8,7 @@
 ;   val      DST = f(...)                      a value; nested, an expression
 ;   act      f(...)                            an effect that needs no resume point
 ;   opt      guard: Some(v) => DST = v, then   None => else
+;   refine   an opt guard over an Option a temporary already holds (no call in WAT)
 ;   test     guard: true => then               false => else
 ;   try      DST = f(...)?                     may raise or reenter: the resume point is saved first
 ;   try-act  f(...)?                           as try, without a value
@@ -21,11 +22,13 @@
 (defprim truthy val Value::truthy 3)
 (defprim not val prim::not 8)
 (defprim arith opt prim::arith 13)
+(defprim arith-float opt prim::arith_float 8)
 (defprim eq opt prim::eq 12)
 (defprim raw-eq val raw_eq 12)
+(defprim same? test prim::same 1)
 (defprim order opt prim::order 11)
 (defprim non-nil opt prim::non_nil 2)
-(defprim some opt prim::some 1)
+(defprim some refine prim::some 1)
 
 ; Control.
 (defprim differs test prim::differs 2)
@@ -38,6 +41,8 @@
 (defprim globals val Vm::globals_value 1)
 (defprim str-of val prim::str_of 0)
 (defprim field-get opt prim::field_get 18)
+(defprim proto-get opt prim::proto_get 8)
+(defprim slot-or-proto-get opt prim::slot_or_proto_get 11)
 (defprim field-set test prim::field_set 26)
 (defprim index-get opt prim::index_get 24)
 (defprim index-set test prim::index_set 23)
@@ -57,13 +62,15 @@
 (defprim lua-callee opt prim::lua_callee 4)
 (defprim arg-count val Vm::arg_count 5)
 (defprim want val prim::want 1)
-(defprim push-lua frame Vm::call_lua 45)
+(defprim push-fixed opt Vm::call_fixed 45)
+(defprim push-lua frame Vm::call_lua 60)
+(defprim func-of val prim::func_of 1)
 (defprim invoke frame Vm::invoke 30)
 (defprim tail-lua opt Vm::tail_lua 50)
 (defprim tail frame Vm::tail 40)
 (defprim tfor-call frame Vm::tfor_call 30)
 (defprim ret-count val Vm::ret_count 2)
-(defprim ret-frame val Vm::ret_frame 12)
+(defprim ret-frame opt Vm::ret_frame 12)
 
 ; Loops.
 (defprim int? test Value::is_int 2)

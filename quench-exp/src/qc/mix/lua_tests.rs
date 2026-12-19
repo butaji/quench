@@ -4,8 +4,7 @@
 use super::*;
 
 /// lua-interp with the core it shares with qc-interp.
-const LUA_INTERP: &str =
-    concat!(include_str!("../../../qc/interp-core.qc"), include_str!("../../../qc/lua-interp.qc"));
+const LUA_INTERP: &str = super::project::LUA_INTERP.source;
 
 /// A VM with mix, lua-interp and Lua's library, `arg` = {"1", inner, "1"} as AWFY reads it.
 fn lua_vm(inner: &[u8]) -> Vm {
@@ -30,8 +29,7 @@ fn first_projection(vm: &mut Vm, src: &[u8], name: &str) -> Result<(String, Stri
 
 /// As first_projection, with the residual's instruction count (its chunk and nested functions).
 fn first_projection_counted(vm: &mut Vm, src: &[u8], name: &str) -> Result<(String, String, usize), String> {
-    let tree = crate::lua::parse(src, name)?;
-    let chunk = vm.from_tree(&tree);
+    let chunk = crate::lua::load::source(vm, src, name)?;
     vm.registry.push(chunk);
     let prog = data(vm, LUA_INTERP)?;
     let entry = vm.string(b"li-run");
@@ -64,7 +62,7 @@ fn tests_lua() -> (Vec<String>, Vec<String>) {
         let want = std::fs::read_to_string(format!("{dir}/{name}.expected")).unwrap_or_default();
         let src = std::fs::read(format!("{dir}/{name}.lua")).unwrap();
         let mut vm = lua_vm(b"1");
-        match first_projection(&mut vm, &src, &name) {
+        match first_projection(&mut vm, &src, &format!("{name}.lua")) {
             Ok((_, got)) if got == want => pass.push(name),
             Ok((_, got)) => fail.push(format!("{name}: got {got:?}")),
             Err(e) => fail.push(format!("{name}: {}", e.lines().next().unwrap_or(""))),
@@ -119,8 +117,7 @@ fn probe_qc() {
 fn lua_qc_instructions(src: &[u8], name: &str) -> usize {
     let mut vm = Vm::new();
     crate::lua::load::install(&mut vm).unwrap();
-    let tree = crate::lua::parse(src, name).unwrap();
-    let tree = vm.from_tree(&tree);
+    let tree = crate::lua::load::source(&mut vm, src, name).unwrap();
     let name = vm.string(name.as_bytes());
     let compile = vm.get_global("lua-compile");
     let h = vm.call(compile, &[tree, name]).unwrap_or_else(|e| panic!("{}", shown(&mut vm, e)));
@@ -152,4 +149,13 @@ fn first_projection_on_awfy() {
         }
     }
     eprintln!("P1 on AWFY:\n{}", report.join("\n"));
+}
+
+/// The second projection on lua-interp, by cogen: the Lua compiler's size, or why it is not yet.
+#[test]
+fn second_projection_of_lua_interp() {
+    match super::project::compiler(&super::project::LUA_INTERP) {
+        Ok(g) => eprintln!("lua compiler: {} definitions, {} bytes", g.blocks.lines().count(), g.blocks.len()),
+        Err(e) => eprintln!("lua compiler: {}", e.lines().next().unwrap_or("")),
+    }
 }

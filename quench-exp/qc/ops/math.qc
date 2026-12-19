@@ -3,16 +3,20 @@
 ; errors). A unary op is the binary Block with y = x, as Lua's metamethod protocol calls it.
 ;   (defop (FAMILY PARAM...) BLOCK (OP ARG...)...)   one op per row, PARAMs bound to its ARGs
 
-(defop (binary op y)
-  (or (prim arith (r a) op (r b) y)
+(defop (binary hit op y)
+  (or (prim hit (r a) op (r b) y)
       (rt (prim rt-arith (r a) vm op (r b) y)))
-  (Add Arith::Add (r c)) (Sub Arith::Sub (r c)) (Mul Arith::Mul (r c)) (Div Arith::Div (r c))
-  (IDiv Arith::IDiv (r c)) (Mod Arith::Mod (r c)) (Pow Arith::Pow (r c))
-  (BAnd Arith::BAnd (r c)) (BOr Arith::BOr (r c)) (BXor Arith::BXor (r c))
-  (Shl Arith::Shl (r c)) (Shr Arith::Shr (r c))
-  (AddI Arith::Add (i c)) (AddK Arith::Add (k c)) (SubK Arith::Sub (k c)) (MulK Arith::Mul (k c))
-  (ModK Arith::Mod (k c))
-  (Unm Arith::Unm (r b)) (BNot Arith::BNot (r b)))
+  (Add arith Arith::Add (r c)) (Sub arith Arith::Sub (r c)) (Mul arith Arith::Mul (r c))
+  (Div arith Arith::Div (r c)) (IDiv arith Arith::IDiv (r c)) (Mod arith Arith::Mod (r c))
+  (Pow arith Arith::Pow (r c))
+  (BAnd arith Arith::BAnd (r c)) (BOr arith Arith::BOr (r c)) (BXor arith Arith::BXor (r c))
+  (Shl arith Arith::Shl (r c)) (Shr arith Arith::Shr (r c))
+  (AddI arith Arith::Add (i c)) (AddK arith Arith::Add (k c)) (SubK arith Arith::Sub (k c))
+  (MulK arith Arith::Mul (k c)) (ModK arith Arith::Mod (k c))
+  (Unm arith Arith::Unm (r b)) (BNot arith Arith::BNot (r b))
+  ; A float constant (a load-time fact of the cell) leaves only R[b]'s kind to check.
+  (AddK:Float arith-float Arith::Add (k c)) (SubK:Float arith-float Arith::Sub (k c))
+  (MulK:Float arith-float Arith::Mul (k c)))
 
 ; R[a] = R[b] .. ... .. R[c]: always the runtime (strings are built on the heap).
 (defop (Concat)

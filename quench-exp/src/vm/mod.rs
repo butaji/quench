@@ -5,15 +5,18 @@ pub mod code;
 pub mod depend;
 pub mod prim;
 pub mod fun;
+#[cfg(feature = "prof")]
+pub mod prof;
 pub mod site;
 
 mod api;
+mod blocks;
 mod arith;
 mod error;
 mod frame;
 mod gc;
 mod meta;
-mod ops;
+pub(crate) mod ops;
 
 mod run;
 
@@ -103,6 +106,10 @@ pub struct Vm {
     /// One function value per native (`Vm::native`): a native's identity is its Rust function.
     pub(crate) natives: std::collections::HashMap<usize, Value>,
     pub(crate) out: Vec<u8>,
+    /// The Block store the front ends parse into; QuenchCode reads it as `TAG_BLOCK` values.
+    pub blocks: crate::block::Blocks,
+    /// `block_strs[s]`: symbol `s` of `blocks` as a heap string, interned once (`adopt_syms`).
+    pub(crate) block_strs: Vec<Value>,
 }
 
 fn reserve<T>(n: usize) -> *mut T {
@@ -143,9 +150,12 @@ impl Vm {
             names,
             natives: std::collections::HashMap::new(),
             out: Vec::with_capacity(OUT_BUFFER),
+            blocks: crate::block::Blocks::default(),
+            block_strs: Vec::new(),
         };
         Ci::base_level(cis, stack);
         let mut vm = vm;
+        vm.adopt_syms();
         crate::lib::open_all(&mut vm);
         vm
     }

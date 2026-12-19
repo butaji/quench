@@ -28,9 +28,12 @@ mod tests;
 
 use std::collections::HashMap;
 
-use crate::tree::Tree;
+use crate::block::{Blocks, Head, Kind, Ref};
 
 pub type R<T> = Result<T, String>;
+
+/// The source form of nil.
+const NIL: Ref = Ref::head(Head::Nil);
 
 /// A record's slot accessor: its slot index (1-based, the list layout) and whether it writes.
 #[derive(Clone, Copy)]
@@ -39,152 +42,185 @@ struct Slot {
     write: bool,
 }
 
-#[derive(Default)]
-pub struct Expander {
-    macros: HashMap<String, Vec<macros::Rule>>,
+/// The expander over the store the program was read into: it reads the forms there and builds
+/// the expanded ones there. Macros, records and accessors are keyed by their symbol.
+pub struct Expander<'b> {
+    b: &'b mut Blocks,
+    macros: HashMap<Ref, Vec<macros::Rule>>,
     /// Record constructors: name → slot count.
-    records: HashMap<String, usize>,
-    slots: HashMap<String, Slot>,
+    records: HashMap<Ref, usize>,
+    slots: HashMap<Ref, Slot>,
     fresh: usize,
-}
-
-/// `(sym args...)`.
-pub fn form(head: &str, args: impl IntoIterator<Item = Tree>) -> Tree {
-    Tree::List(std::iter::once(Tree::Sym(head.into())).chain(args).collect())
 }
 
 /// Expands a program's top-level forms. A program that declares edge functions (`(edge ...)`)
 /// is checked: its other functions must be core (`effects.rs`).
-pub fn expand_all(forms: &[Tree]) -> R<Vec<Tree>> {
-    let forms = Expander::default().seq(forms)?;
-    if !forms.iter().any(|f| matches!(head(f), Some((effects::EDGE, _)))) {
+pub fn expand_all(b: &mut Blocks, forms: &[Ref]) -> R<Vec<Ref>> {
+    let mut e = Expander { b, macros: HashMap::new(), records: HashMap::new(), slots: HashMap::new(), fresh: 0 };
+    let forms = e.seq(forms)?;
+    if !forms.iter().any(|&f| e.headed(f, Head::Edge)) {
         return Ok(forms);
     }
-    Ok(effects::check(forms)?.0)
+    Ok(effects::check(e.b, forms)?.0)
 }
 
-impl Expander {
+impl Expander<'_> {
     /// A name no program spells: `base%n`.
-    pub fn fresh(&mut self, base: &str) -> String {
+    fn fresh(&mut self, base: &str) -> Ref {
         self.fresh += 1;
-        format!("{base}%{}", self.fresh)
+        self.b.symbol(format!("{base}%{}", self.fresh).as_bytes())
+    }
+
+    /// The node of `items`.
+    fn list(&mut self, items: impl IntoIterator<Item = Ref>) -> Ref {
+        let base = self.b.base();
+        items.into_iter().for_each(|r| self.b.push(r));
+        self.b.close(base)
+    }
+
+    /// `(head args...)`.
+    fn form(&mut self, head: Head, args: impl IntoIterator<Item = Ref>) -> Ref {
+        self.list(std::iter::once(Ref::head(head)).chain(args))
+    }
+
+    fn int(&mut self, i: i64) -> Ref {
+        self.b.int(i)
+    }
+
+    /// A copy of `r`'s items, when it is a list: the store grows while they are used.
+    fn items(&self, r: Ref) -> Option<Vec<Ref>> {
+        self.b.list(r).map(<[Ref]>::to_vec)
+    }
+
+    fn headed(&self, f: Ref, h: Head) -> bool {
+        self.b.list(f).and_then(|items| items.first()) == Some(&Ref::head(h))
+    }
+
+    fn text(&self, r: Ref) -> String {
+        let mut out = String::new();
+        self.b.write(r, 0, &mut out);
+        out
     }
 
     /// A sequence: definitions are recorded and dropped (nil when last), modules spliced in.
-    pub fn seq(&mut self, forms: &[Tree]) -> R<Vec<Tree>> {
+    pub fn seq(&mut self, forms: &[Ref]) -> R<Vec<Ref>> {
         let mut out = Vec::new();
-        for f in forms {
-            match head(f) {
-                Some(("defmacro", [Tree::Sym(name), rules @ ..])) => self.defmacro(name, rules)?,
-                Some(("record", [Tree::Sym(name), slots @ ..])) => self.record(name, slots)?,
-                Some(("module", [Tree::Sym(name), body @ ..])) => out.extend(self.seq(&module(name, body))?),
+        for &f in forms {
+            match self.definition(f) {
+                Some((Head::Defmacro, name, rest)) => self.defmacro(name, &rest)?,
+                Some((Head::Record, name, rest)) => self.record(name, &rest),
+                Some((Head::Module, name, rest)) => {
+                    let body = self.module(name, &rest);
+                    out.extend(self.seq(&body)?);
+                }
                 _ => out.push(self.expr(f)?),
             }
         }
         if out.is_empty() && !forms.is_empty() {
-            out.push(Tree::Nil);
+            out.push(NIL);
         }
         Ok(out)
     }
 
-    pub fn expr(&mut self, e: &Tree) -> R<Tree> {
-        let Tree::List(items) = e else { return Ok(e.clone()) };
-        let Some((Tree::Sym(h), args)) = items.split_first() else { return self.list(items) };
-        match (h.as_str(), args) {
-            ("quote", _) => Ok(e.clone()),
+    /// `(defmacro|record|module NAME rest...)`: its head, name and rest.
+    fn definition(&self, f: Ref) -> Option<(Head, Ref, Vec<Ref>)> {
+        let items = self.b.list(f)?;
+        let (&h, &name) = (items.first()?, items.get(1)?);
+        let h = Head::of(h).filter(|h| matches!(h, Head::Defmacro | Head::Record | Head::Module))?;
+        (name.kind() == Kind::Sym).then(|| (h, name, items[2..].to_vec()))
+    }
+
+    pub fn expr(&mut self, e: Ref) -> R<Ref> {
+        let Some(items) = self.items(e) else { return Ok(e) };
+        let Some((&h, args)) = items.split_first() else { return self.list_of(&items) };
+        match (Head::of(h), args) {
+            (Some(Head::Quote), _) => Ok(e),
             // A function also callable as a VM native (the native printer prints its entry).
-            ("defnative", rest) => self.expr(&form("define", rest.iter().cloned())),
-            ("quasiquote", [x]) => self.quasi(x),
-            ("match", [subject, clauses @ ..]) => self.match_(subject, clauses),
-            _ if self.macros.contains_key(h) => {
-                let out = self.use_macro(h, items)?;
-                self.expr(&out)
+            (Some(Head::Defnative), rest) => {
+                let define = self.form(Head::Define, rest.iter().copied());
+                self.expr(define)
+            }
+            (Some(Head::Quasiquote), &[x]) => self.quasi(x),
+            (Some(Head::Match), &[subject, ref clauses @ ..]) => self.match_(subject, clauses),
+            _ if self.macros.contains_key(&h) => {
+                let out = self.use_macro(h, &items)?;
+                self.expr(out)
             }
             _ => match self.record_use(h, args) {
-                Some(lowered) => self.expr(&lowered),
-                None => self.list(items),
+                Some(lowered) => self.expr(lowered),
+                None => self.list_of(&items),
             },
         }
     }
 
-    fn list(&mut self, items: &[Tree]) -> R<Tree> {
+    fn list_of(&mut self, items: &[Ref]) -> R<Ref> {
         let mut out = Vec::with_capacity(items.len());
-        for (i, x) in items.iter().enumerate() {
+        for (i, &x) in items.iter().enumerate() {
             // Bodies may define (a nested `record` or `defmacro` is scoped like a top-level one).
-            out.push(if i > 0 && is_definition(x) { Tree::Nil } else { self.expr(x)? });
-            if i > 0 && is_definition(x) {
-                self.seq(std::slice::from_ref(x))?;
+            if i > 0 && matches!(self.definition(x), Some((Head::Defmacro | Head::Record, ..))) {
+                out.push(NIL);
+                self.seq(&[x])?;
+            } else {
+                out.push(self.expr(x)?);
             }
         }
-        Ok(Tree::List(out))
+        Ok(self.list(out))
     }
 
-    fn record(&mut self, name: &str, slots: &[Tree]) -> R<()> {
-        self.records.insert(name.into(), slots.len());
-        for (i, s) in slots.iter().enumerate() {
-            let Tree::Sym(s) = s else { return Err(format!("qc: record {name}: a slot is a name")) };
-            let index = i as i64 + 1;
-            self.slots.insert(format!("{name}-{s}"), Slot { index, write: false });
-            self.slots.insert(format!("set-{name}-{s}!"), Slot { index, write: true });
+    fn record(&mut self, name: Ref, slots: &[Ref]) {
+        self.records.insert(name, slots.len());
+        let record = self.text(name);
+        for (i, &s) in slots.iter().enumerate() {
+            let (s, index) = (self.text(s), i as i64 + 1);
+            let read = self.b.symbol(format!("{record}-{s}").as_bytes());
+            let write = self.b.symbol(format!("set-{record}-{s}!").as_bytes());
+            self.slots.insert(read, Slot { index, write: false });
+            self.slots.insert(write, Slot { index, write: true });
         }
-        Ok(())
     }
 
     /// A record constructor or slot accessor applied: the list or the fixed-index access.
-    fn record_use(&self, h: &str, args: &[Tree]) -> Option<Tree> {
-        if let Some(&n) = self.records.get(h) {
+    fn record_use(&mut self, h: Ref, args: &[Ref]) -> Option<Ref> {
+        if let Some(&n) = self.records.get(&h) {
             let mut items = args.to_vec();
-            items.resize(n, Tree::Nil);
-            return Some(form("list", items));
+            items.resize(n, NIL);
+            return Some(self.form(Head::List, items));
         }
-        let slot = *self.slots.get(h)?;
+        let slot = *self.slots.get(&h)?;
+        let index = self.int(slot.index);
         Some(match (slot.write, args) {
-            (false, [r]) => form("get", [r.clone(), Tree::Int(slot.index)]),
-            (true, [r, v]) => form("put!", [r.clone(), Tree::Int(slot.index), v.clone()]),
+            (false, &[r]) => self.form(Head::Get, [r, index]),
+            (true, &[r, v]) => self.form(Head::Put, [r, index, v]),
             _ => return None,
         })
     }
-}
 
-/// `f`'s head symbol and arguments, when it is a list headed by a symbol.
-pub fn head(f: &Tree) -> Option<(&str, &[Tree])> {
-    match f {
-        Tree::List(items) => match items.split_first() {
-            Some((Tree::Sym(h), args)) => Some((h, args)),
-            _ => None,
-        },
-        _ => None,
+    /// A module's forms with its top-level definitions (and their uses) renamed `name/x`.
+    fn module(&mut self, name: Ref, body: &[Ref]) -> Vec<Ref> {
+        let module = self.text(name);
+        let defined: Vec<Ref> = body.iter().filter_map(|&f| self.defined_name(f)).collect();
+        let renames: HashMap<Ref, Ref> = defined.into_iter().map(|d| (d, self.b.symbol(format!("{module}/{}", self.text(d)).as_bytes()))).collect();
+        body.iter().map(|&f| self.rename_free(f, &|s| renames.get(&s).copied())).collect()
     }
-}
 
-fn is_definition(f: &Tree) -> bool {
-    matches!(head(f), Some(("defmacro" | "record", [Tree::Sym(_), ..])))
-}
-
-/// A module's forms with its top-level definitions (and their uses) renamed `name/x`.
-fn module(name: &str, body: &[Tree]) -> Vec<Tree> {
-    let defined: Vec<&str> = body.iter().filter_map(defined_name).collect();
-    let rename = |s: &str| defined.contains(&s).then(|| format!("{name}/{s}"));
-    body.iter().map(|f| rename_free(f, &rename)).collect()
-}
-
-fn defined_name(f: &Tree) -> Option<&str> {
-    match head(f)? {
-        ("define", [Tree::Sym(n), ..]) => Some(n),
-        ("define", [Tree::List(sig), ..]) => match sig.first() {
-            Some(Tree::Sym(n)) => Some(n),
-            _ => None,
-        },
-        _ => None,
+    fn defined_name(&self, f: Ref) -> Option<Ref> {
+        let items = self.b.list(f).filter(|_| self.headed(f, Head::Define))?;
+        let target = *items.get(1)?;
+        let name = self.b.list(target).map_or(Some(target), |sig| sig.first().copied())?;
+        (name.kind() == Kind::Sym).then_some(name)
     }
-}
 
-/// `f` with each symbol `rename` maps replaced, except inside `quote`.
-pub fn rename_free(f: &Tree, rename: &dyn Fn(&str) -> Option<String>) -> Tree {
-    match f {
-        Tree::Sym(s) => rename(s).map_or_else(|| f.clone(), Tree::Sym),
-        Tree::List(items) if matches!(items.first(), Some(Tree::Sym(q)) if q == "quote") => f.clone(),
-        Tree::List(items) => Tree::List(items.iter().map(|x| rename_free(x, rename)).collect()),
-        _ => f.clone(),
+    /// `f` with each symbol `rename` maps replaced, except inside `quote`.
+    fn rename_free(&mut self, f: Ref, rename: &dyn Fn(Ref) -> Option<Ref>) -> Ref {
+        if f.kind() == Kind::Sym {
+            return rename(f).unwrap_or(f);
+        }
+        match self.items(f) {
+            Some(items) if !self.headed(f, Head::Quote) => {
+                let out: Vec<Ref> = items.into_iter().map(|x| self.rename_free(x, rename)).collect();
+                self.list(out)
+            }
+            _ => f,
+        }
     }
 }

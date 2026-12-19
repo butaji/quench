@@ -3,66 +3,106 @@
 //! with `=`; `(H p...)`, a list of exactly that length whose head is the name `H`, its items
 //! matching the `p`s.
 
-use super::{Expander, R, form, head};
-use crate::tree::Tree;
+use super::{Expander, R};
+use crate::block::{Head, Kind, Ref};
+
+/// The kind name of a list, as `kind` answers.
+const LIST_KIND: &[u8] = b"table";
 
 /// What a pattern requires of the value at a path, and the names it binds there.
 #[derive(Default)]
 struct Shape {
-    tests: Vec<Tree>,
-    binds: Vec<Tree>,
+    tests: Vec<Ref>,
+    binds: Vec<Ref>,
 }
 
-impl Expander {
-    pub(super) fn match_(&mut self, subject: &Tree, clauses: &[Tree]) -> R<Tree> {
-        let s = Tree::Sym(self.fresh("s"));
-        let h = Tree::Sym(self.fresh("h"));
-        let is_list = form("=", [form("kind", [s.clone()]), Tree::Str(b"table".to_vec())]);
-        let head_of = form("if", [is_list, form("get", [s.clone(), Tree::Int(1)]), Tree::Nil]);
+impl Expander<'_> {
+    /// `(quote "s")`: the string literal of `bytes`.
+    fn string(&mut self, bytes: &[u8]) -> Ref {
+        let s = self.b.string(bytes);
+        self.form(Head::Quote, [s])
+    }
+
+    /// `(= (kind at) "table")`.
+    fn is_list(&mut self, at: Ref) -> Ref {
+        let kind = self.form(Head::Kind, [at]);
+        let table = self.string(LIST_KIND);
+        self.form(Head::Same, [kind, table])
+    }
+
+    /// `(get at i)`.
+    fn item(&mut self, at: Ref, i: i64) -> Ref {
+        let i = self.int(i);
+        self.form(Head::Get, [at, i])
+    }
+
+    /// `(let ((name init)) body...)`.
+    fn let1(&mut self, name: Ref, init: Ref, body: impl IntoIterator<Item = Ref>) -> Ref {
+        let binding = self.list([name, init]);
+        let bindings = self.list([binding]);
+        self.form(Head::Let, std::iter::once(bindings).chain(body))
+    }
+
+    pub(super) fn match_(&mut self, subject: Ref, clauses: &[Ref]) -> R<Ref> {
+        let (s, h) = (self.fresh("s"), self.fresh("h"));
+        let (is_list, first) = (self.is_list(s), self.item(s, 1));
+        let head_of = self.form(Head::If, [is_list, first, super::NIL]);
         let mut arms = Vec::new();
-        for clause in clauses {
-            let Tree::List(c) = clause else { return Err("qc: a match clause is (pattern body...)".into()) };
-            let (pat, body) = c.split_first().ok_or("qc: an empty match clause")?;
-            let body = body.iter().map(|b| self.expr(b)).collect::<R<Vec<_>>>()?;
-            if matches!(pat, Tree::Sym(e) if e == "else") {
-                arms.push(Tree::List(std::iter::once(pat.clone()).chain(body).collect()));
+        for &clause in clauses {
+            let c = self.items(clause).ok_or("qc: a match clause is (pattern body...)")?;
+            let (&pat, body) = c.split_first().ok_or("qc: an empty match clause")?;
+            let body = body.iter().map(|&b| self.expr(b)).collect::<R<Vec<_>>>()?;
+            if pat == Ref::head(Head::Else) {
+                arms.push(self.list(std::iter::once(pat).chain(body)));
                 continue;
             }
             let mut shape = Shape::default();
-            pattern(pat, &s, Some(&h), &mut shape)?;
-            let test = form("and", shape.tests);
-            let body = form("let", std::iter::once(Tree::List(shape.binds)).chain(body));
-            arms.push(Tree::List(vec![test, body]));
+            self.pattern(pat, s, Some(h), &mut shape)?;
+            let test = self.form(Head::And, shape.tests);
+            let binds = self.list(shape.binds);
+            let body = self.form(Head::Let, std::iter::once(binds).chain(body));
+            arms.push(self.list([test, body]));
         }
         let subject = self.expr(subject)?;
-        let binds = Tree::List(vec![Tree::List(vec![s, subject])]);
-        let inner = form("let", [Tree::List(vec![Tree::List(vec![h, head_of])]), form("cond", arms)]);
-        Ok(form("let", [binds, inner]))
+        let cond = self.form(Head::Cond, arms);
+        let inner = self.let1(h, head_of, [cond]);
+        Ok(self.let1(s, subject, [inner]))
     }
-}
 
-/// The tests and bindings of `pat` against the value at `at`; `known_head` names its head when
-/// already read.
-fn pattern(pat: &Tree, at: &Tree, known_head: Option<&Tree>, shape: &mut Shape) -> R<()> {
-    match pat {
-        Tree::Sym(s) if s == "_" => {}
-        Tree::Sym(_) => shape.binds.push(Tree::List(vec![pat.clone(), at.clone()])),
-        Tree::List(items) if !matches!(head(pat), Some(("quote", _))) => {
-            let Some((Tree::Sym(h), parts)) = items.split_first() else { return Err(format!("qc: a list pattern is (Head p...): {pat:?}")) };
-            let head_value = match known_head {
-                Some(k) => k.clone(),
-                None => {
-                    shape.tests.push(form("=", [form("kind", [at.clone()]), Tree::Str(b"table".to_vec())]));
-                    form("get", [at.clone(), Tree::Int(1)])
-                }
-            };
-            shape.tests.push(form("=", [head_value, Tree::Str(h.as_bytes().to_vec())]));
-            shape.tests.push(form("=", [form("len", [at.clone()]), Tree::Int(items.len() as i64)]));
-            for (i, p) in parts.iter().enumerate() {
-                pattern(p, &form("get", [at.clone(), Tree::Int(i as i64 + 2)]), None, shape)?;
-            }
+    /// The tests and bindings of `pat` against the value at `at`; `known_head` names its head when
+    /// already read.
+    fn pattern(&mut self, pat: Ref, at: Ref, known_head: Option<Ref>, shape: &mut Shape) -> R<()> {
+        if pat == Ref::head(Head::Wildcard) {
+            return Ok(());
         }
-        _ => shape.tests.push(form("=", [at.clone(), pat.clone()])),
+        if pat.kind() == Kind::Sym {
+            shape.binds.push(self.list([pat, at]));
+            return Ok(());
+        }
+        let Some(items) = self.items(pat).filter(|_| !self.headed(pat, Head::Quote)) else {
+            shape.tests.push(self.form(Head::Same, [at, pat]));
+            return Ok(());
+        };
+        let Some((&h, parts)) = items.split_first().filter(|(h, _)| h.kind() == Kind::Sym) else {
+            return Err(format!("qc: a list pattern is (Head p...): {}", self.text(pat)));
+        };
+        let head_value = match known_head {
+            Some(k) => k,
+            None => {
+                shape.tests.push(self.is_list(at));
+                self.item(at, 1)
+            }
+        };
+        // The head's name as a string: the symbol's bytes, interned once for both.
+        let name = Ref::of(Kind::Str, h.payload());
+        let name = self.form(Head::Quote, [name]);
+        shape.tests.push(self.form(Head::Same, [head_value, name]));
+        let (len, n) = (self.form(Head::Len, [at]), self.int(items.len() as i64));
+        shape.tests.push(self.form(Head::Same, [len, n]));
+        for (i, &p) in parts.iter().enumerate() {
+            let item = self.item(at, i as i64 + 2);
+            self.pattern(p, item, None, shape)?;
+        }
+        Ok(())
     }
-    Ok(())
 }

@@ -5,11 +5,9 @@
 use super::arith::{self, N, Order};
 use super::fun::Fun;
 use super::{Args, Name, NativeFn, Vm};
-use crate::heap::func::Func;
 use crate::heap::str::Str;
 use crate::heap::table::{Grow, Table};
 use crate::proto::Proto;
-use crate::tree::Tree;
 use crate::value::{TAG_FUNC, TAG_STR, TAG_TABLE, Value};
 
 impl Vm {
@@ -19,15 +17,16 @@ impl Vm {
         let f = Fun::load(proto, &mut |f| funs.push(f));
         // SAFETY: just loaded.
         let n = unsafe { (&(*f).upvals).len() };
-        let upvals = (0..n)
-            .map(|_| {
-                let u = self.heap.upval(std::ptr::null_mut());
-                // SAFETY: just made; a closed upvalue holds its own value.
-                unsafe { (*u).v = &raw mut (*u).closed };
-                u
-            })
-            .collect();
-        self.heap.func(Func { marked: false, fun: f, native: None, upvals })
+        let func = self.heap.func(f, None, n);
+        for i in 0..n {
+            let u = self.heap.upval(std::ptr::null_mut());
+            // SAFETY: just made; a closed upvalue holds its own value. `func` has `n` upvalues.
+            unsafe {
+                (*u).v = &raw mut (*u).closed;
+                (*func).upvals_mut()[i] = u;
+            }
+        }
+        Value::ptr(TAG_FUNC, func)
     }
 
     /// Calls `f` with `args`: its results, or the error value.
@@ -47,10 +46,18 @@ impl Vm {
             std::ptr::copy_nonoverlapping(args.as_ptr(), func.add(1), args.len());
             self.note_written(func.add(args.len() + 1));
             let n = self.call_at(self.index_of(func), args.len())?;
-            Ok(take(std::slice::from_raw_parts(func, n)))
+            let r = take(std::slice::from_raw_parts(func, n));
+            // The slots are dead now: a frame laid here later must not keep their values alive
+            // through registers it has not written yet.
+            std::slice::from_raw_parts_mut(func, n.max(args.len() + 1)).fill(Value::NIL);
+            Ok(r)
         }
     }
 
+    /// Collects at the next safe point: the data of a finished phase (a load) is dead.
+    pub fn collect_soon(&mut self) {
+        self.heap.collect_soon();
+    }
     pub fn string(&mut self, s: &[u8]) -> Value {
         self.heap.str_value(s)
     }
@@ -70,7 +77,7 @@ impl Vm {
         if let Some(&v) = self.natives.get(&(f as usize)) {
             return v;
         }
-        let v = self.heap.func(Func { marked: false, fun: std::ptr::null(), native: Some(f), upvals: Box::new([]) });
+        let v = self.heap.func_value(std::ptr::null(), Some(f), 0);
         self.natives.insert(f as usize, v);
         v
     }
@@ -136,49 +143,13 @@ impl Vm {
         unsafe { (*m).get_str(k) }
     }
 
-    /// From a source tree: a Node becomes `{tag, line, children...}`, a List an array table, Sym
-    /// and Str strings, and the atoms their values.
-    pub fn from_tree(&mut self, t: &Tree) -> Value {
-        match t {
-            Tree::Node(tag, line, kids) => {
-                let head = [self.string(tag.as_bytes()), Value::int(i64::from(*line))];
-                self.array(&head, kids)
-            }
-            Tree::List(kids) => self.array(&[], kids),
-            Tree::Sym(s) => self.string(s.as_bytes()),
-            Tree::Str(s) => self.string(s),
-            Tree::Int(i) => self.int(*i),
-            Tree::Float(f) => Value::float(*f),
-            Tree::Bool(b) => Value::bool(*b),
-            Tree::Nil => Value::NIL,
-        }
-    }
-    /// The array table `head ++ kids`, sized once: no collection runs while it is filled (the
-    /// kids are made before the table, which is reachable from nothing until returned).
-    fn array(&mut self, head: &[Value], kids: &[Tree]) -> Value {
-        let t = self.heap.table(head.len() + kids.len(), 0);
-        for (i, &v) in head.iter().enumerate() {
-            self.set_item(t, i, v);
-        }
-        for (i, k) in kids.iter().enumerate() {
-            let v = self.from_tree(k);
-            self.set_item(t, head.len() + i, v);
-        }
-        Value::ptr(TAG_TABLE, t)
-    }
-    /// `t[i + 1] = v` into a table `array` is filling.
-    fn set_item(&mut self, t: *mut Table, i: usize, v: Value) {
-        // SAFETY: `t` was just made by `array` and is live; no collection runs in `from_tree`.
-        self.heap.bytes += unsafe { (*t).set_int(i as i64 + 1, v) };
-    }
-
     pub fn globals(&self) -> Value {
         Value::ptr(TAG_TABLE, self.globals)
     }
     pub fn set_global(&mut self, name: &str, v: Value) {
         let k = self.heap.str(name.as_bytes());
         // SAFETY: the globals table is live.
-        self.heap.bytes += unsafe { (*self.globals).set_str(&mut self.heap.shapes, k, v, Grow::Create) };
+        unsafe { (*self.globals).set_str(&mut self.heap, k, v, Grow::Create) };
     }
     pub fn get_global(&mut self, name: &str) -> Value {
         let k = self.heap.str(name.as_bytes());

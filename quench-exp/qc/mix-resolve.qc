@@ -7,13 +7,13 @@
 ;   ("const" v) ("var" slot) ("glob" name) ("ext" name) ("if" c t e) ("do" e...)
 ;   ("let" slot init body) ("set" slot e) ("while" c body) ("call" fname args...)
 ;   ("prim" op args...) ("fn" slots body vararg) ("dcall" f args...) ("and" a b) ("or" a b)
-;   ("cell" slot init body) ("steal" slot param-slot body) ("cget" slot) ("cset" slot e)
-;   ("esc" "ret"|"brk" slot body) ("throw" slot e) ("gget" name) ("gset" name e)
-;   ("loop" c body) ("for" slot start limit step body) ("forin" slots f s ctl body) ("letv" slots e body)
+;   ("cell" slot init body name mut) ("steal" slot param-slot body name mut) ("cget" slot) ("cset" slot e)
+;   ("esc" "ret"|"brk"|"jmp" slot body) ("throw" slot e) ("gget" name) ("gset" name e)
+;   ("at" line e) ("loop" c body) ("for" slot start limit step body) ("forin" slots f s ctl body) ("letv" slots e body)
 ;   ("va" slot body) ("varef" slot) ("throw*" slot args...)
 ; Beyond QuenchCode the subject language has cells ((let ((c (cell e))) ...), cell-get,
 ; cell-set!: a cell is a residual variable), escapes ((with-return (fn (k) ...)),
-; (with-break (fn (k) (while ...))), (throw k v)), globals by name (global-get, global-set!),
+; (with-break (fn (k) (while ...))), (with-goto (fn (k) body...)), (throw k v)), globals by name (global-get, global-set!),
 ; the numeric loop (for (x start limit step) body...), method calls (method o name args...), and
 ; QuenchCode's multiple values: call*, list*, let-values, forin, and a function's varargs as
 ; (let ((va (call* va-pack (...)))) ...) read by (va-all va), all residual as themselves.
@@ -112,7 +112,9 @@
         ((= i (len e)) (rs (get e i) sc fi fp))
         (else (list op (rs (get e i) sc fi fp) (rs-logic op e (+ i 1) sc fi fp)))))
 
-(define (cell-form? x) (and (pair? x) (= (get x 1) "cell") (= (len x) 2)))
+; (cell e), (cell e name) or (cell e name mut): name, a static string, names the residual variable
+; for messages; mut, static, says whether anything assigns the cell (#t when left out).
+(define (cell-form? x) (and (pair? x) (= (get x 1) "cell") (>= (len x) 2) (<= (len x) 4)))
 (define (fn-form? x) (and (pair? x) (= (get x 1) "fn")))
 (define (va-form? x) (and (pair? x) (= (get x 1) "call*") (= (get x 2) "va-pack")))
 
@@ -123,18 +125,20 @@
         (rs-body e 3 sc fi fp)
         (let ((name (get (get bs j) 1)) (init (get (get bs j) 2)) (slot (new-slot fi)))
           (let ((inner (list name slot sc)))
-            (cond ((cell-form? init) (rs-cell e j slot (get init 2) sc inner fi fp))
+            (cond ((cell-form? init) (rs-cell e j slot init sc inner fi fp))
                   ((va-form? init) (list "va" slot (rs-let e (+ j 1) inner fi fp)))
                   ((fn-form? init) (list "let" slot (rs init inner fi fp) (rs-let e (+ j 1) inner fi fp)))
                   (else (list "let" slot (rs init sc fi fp) (rs-let e (+ j 1) inner fi fp)))))))))
 
 ; A cell over a parameter of the nearest fn that nothing after reads takes the parameter's
 ; variable over; any other cell is a new variable.
-(define (rs-cell e j slot x sc inner fi fp)
-  (let ((from (and (sym? x) (lookup sc x))))
-    (if (and from (get fp from) (not (occurs-from? x (get e 2) (+ j 1))) (not (occurs-from? x e 3)))
-        (list "steal" slot from (rs-let e (+ j 1) inner fi fp))
-        (list "cell" slot (rs x sc fi fp) (rs-let e (+ j 1) inner fi fp)))))
+(define (rs-cell e j slot init sc inner fi fp)
+  (let ((x (get init 2)) (name (rs (get init 3) sc fi fp))
+        (mut (if (= (len init) 4) (rs (get init 4) sc fi fp) (list "const" #t))))
+    (let ((from (and (sym? x) (lookup sc x))))
+      (if (and from (get fp from) (not (occurs-from? x (get e 2) (+ j 1))) (not (occurs-from? x e 3)))
+          (list "steal" slot from (rs-let e (+ j 1) inner fi fp) name mut)
+          (list "cell" slot (rs x sc fi fp) (rs-let e (+ j 1) inner fi fp) name mut)))))
 
 (define (local-slot x sc)
   (or (and (sym? x) (lookup sc x)) (bta-error (.. "not a local: " x))))
@@ -212,6 +216,7 @@
 (put! RS-SPECIAL "while" (fn (e sc fi fp) (list "while" (rs (get e 2) sc fi fp) (rs-body e 3 sc fi fp))))
 (put! RS-SPECIAL "fn" rs-fn)
 (put! RS-SPECIAL "for" rs-for)
+(put! RS-SPECIAL "at" (fn (e sc fi fp) (list "at" (rs (get e 2) sc fi fp) (rs (get e 3) sc fi fp))))
 (put! RS-SPECIAL "forin" rs-forin)
 (put! RS-SPECIAL "let-values" rs-letv)
 (put! RS-SPECIAL "call*" rs-call*)
@@ -221,6 +226,7 @@
 (put! RS-SPECIAL "cell-set!" (fn (e sc fi fp) (list "cset" (local-slot (get e 2) sc) (rs (get e 3) sc fi fp))))
 (put! RS-SPECIAL "with-return" (fn (e sc fi fp) (rs-escape "ret" e sc fi fp)))
 (put! RS-SPECIAL "with-break" (fn (e sc fi fp) (rs-escape "brk" e sc fi fp)))
+(put! RS-SPECIAL "with-goto" (fn (e sc fi fp) (rs-escape "jmp" e sc fi fp)))
 (put! RS-SPECIAL "throw" (fn (e sc fi fp) (list "throw" (local-slot (get e 2) sc) (rs (get e 3) sc fi fp))))
 (put! RS-SPECIAL "global-get" (fn (e sc fi fp) (list "gget" (rs (get e 2) sc fi fp))))
 (put! RS-SPECIAL "global-set!" (fn (e sc fi fp) (list "gset" (rs (get e 2) sc fi fp) (rs (get e 3) sc fi fp))))

@@ -1,20 +1,28 @@
-//! A table's hash part: open addressing with linear probing over (key, value) pairs. Keys are
-//! normalized (`Table::norm_key`), so key equality is word equality. An empty entry has a nil key;
-//! a removed one keeps its key with a nil value (so `next` can continue past it) until a rehash.
+//! A table's hash part: open addressing with linear probing over (key, value) pairs, in one arena
+//! block after a small header; no block until the first key. Keys are normalized
+//! (`Table::norm_key`), so key equality is word equality. An empty entry has a nil key; a removed
+//! one keeps its key with a nil value (so `next` can continue past it) until a rehash.
 
-use super::str::{GOLDEN, Str};
+use super::arena::Arena;
+use super::str::Str;
+use crate::hash::{GOLDEN, HALF_BITS};
 use crate::value::{TAG_STR, Value};
 
-#[derive(Default)]
-pub struct Hash {
-    pub ents: Vec<(Value, Value)>,
+pub type Entry = (Value, Value);
+
+#[repr(C)]
+struct Block {
     /// Entries with a key (live or removed).
-    used: usize,
+    used: u32,
+    /// Entries: a power of two.
+    cap: u32,
 }
+
+/// The part: null until it holds a key.
+pub struct Hash(*mut Block);
 
 /// Smallest capacity once the part holds anything (a power of two).
 const HASH_MIN: usize = 4;
-const HALF_BITS: u32 = 32;
 
 #[inline]
 fn key_hash(k: Value) -> usize {
@@ -27,28 +35,50 @@ fn key_hash(k: Value) -> usize {
     (h.wrapping_mul(GOLDEN) >> HALF_BITS) as usize
 }
 
+fn block_size(cap: usize) -> usize {
+    size_of::<Block>() + cap * size_of::<Entry>()
+}
+
 impl Hash {
-    pub fn with_capacity(n: usize) -> Hash {
-        let mut h = Hash::default();
-        if n > 0 {
-            h.ents = vec![(Value::NIL, Value::NIL); (n * 2).next_power_of_two().max(HASH_MIN)];
-        }
-        h
+    pub const EMPTY: Hash = Hash(std::ptr::null_mut());
+
+    /// Entries with a key (live or removed).
+    #[inline]
+    fn used(&self) -> usize {
+        // SAFETY: a non-null block is live.
+        if self.0.is_null() { 0 } else { unsafe { (*self.0).used as usize } }
     }
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.used == 0
+        self.used() == 0
+    }
+    #[inline]
+    pub fn ents(&self) -> &[Entry] {
+        if self.0.is_null() {
+            return &[];
+        }
+        // SAFETY: a live block holds `cap` initialized entries after its header.
+        unsafe { std::slice::from_raw_parts(self.0.add(1).cast::<Entry>(), (*self.0).cap as usize) }
+    }
+    #[inline]
+    pub fn ents_mut(&mut self) -> &mut [Entry] {
+        if self.0.is_null() {
+            return &mut [];
+        }
+        // SAFETY: as `ents`, uniquely borrowed.
+        unsafe { std::slice::from_raw_parts_mut(self.0.add(1).cast::<Entry>(), (*self.0).cap as usize) }
     }
     /// The entry index of `k`, if present.
     #[inline]
     pub fn find(&self, k: Value) -> Option<usize> {
-        if self.used == 0 {
+        if self.is_empty() {
             return None;
         }
-        let mask = self.ents.len() - 1;
+        let ents = self.ents();
+        let mask = ents.len() - 1;
         let mut i = key_hash(k) & mask;
         loop {
-            let e = self.ents[i].0;
+            let e = ents[i].0;
             if e == k {
                 return Some(i);
             }
@@ -60,50 +90,59 @@ impl Hash {
     }
     #[inline]
     pub fn get(&self, k: Value) -> Value {
-        self.find(k).map_or(Value::NIL, |i| self.ents[i].1)
+        self.find(k).map_or(Value::NIL, |i| self.ents()[i].1)
     }
-    /// `self[k] = v`; returns the bytes the part grew by.
-    pub fn set(&mut self, k: Value, v: Value) -> usize {
+    /// `self[k] = v`.
+    pub fn set(&mut self, arena: &mut Arena, k: Value, v: Value) {
         if let Some(i) = self.find(k) {
-            self.ents[i].1 = v;
-            return 0;
+            self.ents_mut()[i].1 = v;
+            return;
         }
         if v.is_nil() {
-            return 0;
+            return;
         }
-        let grown = if (self.used + 1) * 4 > self.ents.len() * 3 { self.rehash() } else { 0 };
-        let mask = self.ents.len() - 1;
+        if crate::hash::overloaded(self.used() + 1, self.ents().len()) {
+            self.rehash(arena);
+        }
+        self.insert(k, v);
+    }
+    /// Places a new key; there is room.
+    fn insert(&mut self, k: Value, v: Value) {
+        let ents = self.ents_mut();
+        let mask = ents.len() - 1;
         let mut i = key_hash(k) & mask;
-        while !self.ents[i].0.is_nil() {
+        while !ents[i].0.is_nil() {
             i = (i + 1) & mask;
         }
-        self.ents[i] = (k, v);
-        self.used += 1;
-        grown
+        ents[i] = (k, v);
+        // SAFETY: the block is live (it has room).
+        unsafe { (*self.0).used += 1 };
     }
-    fn rehash(&mut self) -> usize {
-        let live: Vec<_> = self.ents.iter().copied().filter(|e| !e.1.is_nil()).collect();
-        let cap = ((live.len() + 1) * 2).next_power_of_two().max(HASH_MIN);
-        let before = self.bytes();
-        self.ents = vec![(Value::NIL, Value::NIL); cap];
-        self.used = 0;
-        for (k, v) in live {
-            self.set(k, v);
+    fn rehash(&mut self, arena: &mut Arena) {
+        let live = self.ents().iter().filter(|e| !e.1.is_nil()).count();
+        let cap = ((live + 1) * 2).next_power_of_two().max(HASH_MIN);
+        let old = std::mem::replace(self, Hash::alloc(arena, cap));
+        old.ents().iter().filter(|e| !e.1.is_nil()).for_each(|&(k, v)| self.insert(k, v));
+        old.free(arena);
+    }
+    fn alloc(arena: &mut Arena, cap: usize) -> Hash {
+        let b = arena.alloc(block_size(cap)).cast::<Block>();
+        // SAFETY: a fresh block sized for the header and `cap` entries.
+        unsafe {
+            b.write(Block { used: 0, cap: cap as u32 });
+            std::slice::from_raw_parts_mut(b.add(1).cast::<Entry>(), cap).fill((Value::NIL, Value::NIL));
         }
-        self.bytes().saturating_sub(before)
+        Hash(b)
     }
-    pub fn bytes(&self) -> usize {
-        self.ents.capacity() * size_of::<(Value, Value)>()
+    /// Frees the block.
+    pub fn free(self, arena: &mut Arena) {
+        if !self.0.is_null() {
+            // SAFETY: a live block of this size, which leaves the table with `self`.
+            unsafe { arena.free(self.0.cast(), block_size((*self.0).cap as usize)) }
+        }
     }
     /// The first live entry at or after index `i`.
-    pub fn next_from(&self, mut i: usize) -> Option<(Value, Value)> {
-        while i < self.ents.len() {
-            let e = self.ents[i];
-            if !e.1.is_nil() {
-                return Some(e);
-            }
-            i += 1;
-        }
-        None
+    pub fn next_from(&self, i: usize) -> Option<Entry> {
+        self.ents().get(i..)?.iter().copied().find(|e| !e.1.is_nil())
     }
 }

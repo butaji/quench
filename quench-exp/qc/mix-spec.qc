@@ -295,7 +295,7 @@
   (cond ((= t "CELL") (sd-cell e env st))
         ((= t "STEAL") (sd-steal e env st))
         ((= t "CGET") (get (get env (get e 2)) 2))
-        ((= t "CSET") (list "set!" (get (get env (get e 2)) 2) (sx (get e 3) env st)))
+        ((= t "CSET") (sd-cset (get (get env (get e 2)) 2) (sx (get e 3) env st) st))
         ((= t "ESC") (sd-escape e env st))
         ((= t "FOR") (sd-for e env st))
         ((= t "THROW") (sd-throw e env st))
@@ -411,7 +411,7 @@
     (push (get st "seen") (list fname key name))
     name))
 
-; ---- functions, cells and escapes ----
+; ---- functions and escapes (cells: mix-cells.qc) ----
 
 ; ("FN" slots assigned body vararg)
 (define (sd-fn e env st)
@@ -429,30 +429,24 @@
       (put! st "wd" wd)
       (list "fn" params body))))
 
-; ("CELL" slot init body): a cell is a residual variable.
-(define (sd-cell e env st)
-  (let ((c (sx (get e 3) env st)) (v (fresh st #t)))
-    (put! env (get e 2) (list "cell" v))
-    (list "let" (list (list v c)) (sx (get e 4) env st))))
+; ("ESC" kind slot body): kind "ret" (the body of a function), "brk" (around a while) or "jmp" (a
+; region a throw leaves). An escape is (kind fnd wd label): a throw to it is a return, a break
+; when it wraps the innermost loop, else a goto to the label after its region, made at first use.
+(define ESC-LABEL 4)
 
-; ("STEAL" slot param body): the cell is the variable of a parameter nothing else reads.
-(define (sd-steal e env st)
-  (let ((v (get env (get e 3))))
-    (put! (get st "mut") v #t)
-    (put! env (get e 2) (list "cell" v))
-    (sx (get e 4) env st)))
-
-; ("ESC" kind slot body): kind "ret" (the body of a function) or "brk" (around a while).
 (define (sd-escape e env st)
-  (put! env (get e 3) (list (get e 2) (get st "fnd") (+ (get st "wd") 1)))
-  (sx (get e 4) env st))
+  (let ((k (list (get e 2) (get st "fnd") (+ (get st "wd") 1))))
+    (put! env (get e 3) k)
+    (let ((body (sx (get e 4) env st)))
+      (if (get k ESC-LABEL) (list "do" body (list "label" (get k ESC-LABEL))) body))))
 
 (define (sd-throw e env st)
   (let ((k (get env (get e 2))))
     (if (not (= (get k 2) (get st "fnd"))) (fail "mix: an escape crosses a function"))
     (cond ((= (get k 1) "ret") (list "return" (sx (get e 3) env st)))
-          ((= (get k 3) (get st "wd")) (list "break"))
-          (else (fail "mix: a break crosses a loop")))))
+          ((and (= (get k 1) "brk") (= (get k 3) (get st "wd"))) (list "break"))
+          (else (if (not (get k ESC-LABEL)) (put! k ESC-LABEL (fresh st #f)))
+                (list "goto" (get k ESC-LABEL))))))
 
 ; ---- the specializer ----
 
@@ -471,7 +465,21 @@
     (put! st "fnd" 0)
     (put! st "wd" 0)
     (put! st "facts" (table))
-    (list "define" (prepend name params) (sx (get f F-BODY) env st))))
+    (put! st "names" (table))
+    (named (list "define" (prepend name params) (sx (get f F-BODY) env st)) (get st "names"))))
+
+; Residual variable v named for messages: "x%7" for a variable the source calls x.
+(define (name-var v name st) (if name (put! (get st "names") v (.. name v))))
+
+; Code c with each named variable renamed, in place.
+(define (named c names)
+  (let ((i 1))
+    (while (<= i (len c))
+      (let ((x (get c i)))
+        (cond ((and (= (kind x) "table") (not (= (get x 1) "quote"))) (named x names))
+              ((and (= (kind x) "string") (get names x)) (put! c i (get names x)))))
+      (set! i (+ i 1)))
+    c))
 
 ; A pending program point: its function found among the memoized ones by name, so the function
 ; is static where the name is not (the trick, JGS 1993 section 4.8.3).

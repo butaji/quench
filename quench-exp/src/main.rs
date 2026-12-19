@@ -49,6 +49,8 @@ fn run(image: Option<&'static mut Vm>, args: &[&[u8]]) -> Result<(), String> {
     let vm = started(image)?;
     let r = run_script(vm, args);
     vm.flush();
+    #[cfg(feature = "prof")]
+    ql::vm::prof::report();
     r
 }
 

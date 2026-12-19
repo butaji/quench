@@ -12,7 +12,11 @@
         ((= t "LETV") (list "let-values" (list (fresh-all (get e 2) env st) (sx (get e 3) env st))
                             (sx (get e 4) env st)))
         ((= t "FORIN") (sd-forin e env st))
+        ((= t "ATL") (at-line (sx (get e 2) env st) (sx (get e 3) env st)))
         (else (fail (.. "mix: not a dynamic node: " t)))))
+
+; (at line c): c's code carries its source line; a constant has none to carry.
+(define (at-line line c) (if (constant? c) c (list "at" line c)))
 
 (define (va-ref va st)
   (if (not (= (get va 2) (get st "fnd"))) (fail "mix: varargs read across a function"))

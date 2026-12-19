@@ -19,6 +19,7 @@ pub struct Fun {
     pub lines: Vec<u32>,
     /// The operand descriptions, in pc order (`describe`).
     pub notes: Box<[VarNote]>,
+    pub names: Box<str>,
     pub name: String,
     /// The chunk's display name: the prefix of messages from this code.
     pub source: String,
@@ -41,6 +42,7 @@ impl Fun {
             regs: usize::from(p.regs),
             lines: p.lines,
             notes: p.notes.into_boxed_slice(),
+            names: p.names.into_boxed_str(),
             name: p.name,
             source: p.source,
         }));
@@ -55,7 +57,7 @@ impl Fun {
     pub fn describe(&self, pc: *const u64, slot: u8) -> Option<(VarKind, &str)> {
         let at = self.at_before(pc)? as u32;
         let i = self.notes.partition_point(|n| n.pc < at);
-        self.notes[i..].iter().take_while(|n| n.pc == at).find(|n| n.slot == slot).map(|n| (n.kind, n.name.as_str()))
+        self.notes[i..].iter().take_while(|n| n.pc == at).find(|n| n.slot == slot).map(|n| (n.kind, n.name(&self.names)))
     }
     /// The index of the instruction before `pc` (a saved resume point).
     fn at_before(&self, pc: *const u64) -> Option<usize> {

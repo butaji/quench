@@ -1,11 +1,14 @@
 ; table.qc: table access. String keys go through the cell's inline-cache site (s d); integer keys
 ; through the array part; anything else, and every miss, through the runtime.
 
-; R[a] = T.K, cached at the site.
-(defop (get-str t key)
-  (or (prim field-get (r a) t (s d))
-      (rt (prim rt-get-str (r a) vm t (prim str-of key) (s d))))
-  (GetGlobal (prim globals vm) (k b)) (GetField (r b) (k c)))
+; R[a] = T.K, cached at the site: own fields through the generic handler (HIT field-get); an
+; inherited answer through the cell's Proto variant (HIT proto-get), which the fill specializes the
+; cell to and the answer's dependencies revert (vm/depend.rs).
+(defop (get-str hit t key)
+  (or (prim hit (r a) t (s d))
+      (rt (prim rt-get-str (r a) vm t (prim str-of key) (s d) cell)))
+  (GetGlobal field-get (prim globals vm) (k b)) (GetField field-get (r b) (k c))
+  (GetField:Proto proto-get (r b) (k c)) (GetField:ProtoUnset slot-or-proto-get (r b) (k c)))
 
 ; T.K = V, cached at the site.
 (defop (set-str t key v)
@@ -13,12 +16,13 @@
       (rt (prim rt-set-str vm t (prim str-of key) v (s d))))
   (SetGlobal (prim globals vm) (k b) (r a)) (SetField (r a) (k b) (r c)))
 
-; R[a+1] = R[b]; R[a] = R[b][K[c]]: the method lookup of a self call.
-(defop (SelfOp)
+; R[a+1] = R[b]; R[a] = R[b][K[c]]: the method lookup of a self call, cached as get-str.
+(defop (self-op hit)
   (seq (prim move (t 0) (r b))
        (prim move (r a 1) (t 0))
-       (or (prim field-get (r a) (t 0) (s d))
-           (rt (prim rt-get-str (r a) vm (r a 1) (prim str-of (k c)) (s d))))))
+       (or (prim hit (r a) (t 0) (s d))
+           (rt (prim rt-get-str (r a) vm (r a 1) (prim str-of (k c)) (s d) cell))))
+  (SelfOp field-get) (SelfOp:Proto proto-get) (SelfOp:ProtoUnset slot-or-proto-get))
 
 (defop (get-index key)
   (or (prim index-get (r a) (r b) key)

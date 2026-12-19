@@ -15,6 +15,12 @@ pub(crate) fn some<T>(o: Option<T>) -> Option<T> {
     o
 }
 
+/// Whether two values are one: equality for values equal only to themselves.
+#[inline(always)]
+pub(crate) fn same(x: Value, y: Value) -> bool {
+    x.0 == y.0
+}
+
 /// The boolean of a flag field (nonzero: true).
 #[inline(always)]
 pub(crate) fn boolean(flag: usize) -> Value {
@@ -71,6 +77,19 @@ pub(crate) fn arith(op: Arith, x: Value, y: Value) -> Option<Value> {
         return Some(Value::float(float_arith(op, x.as_float(), y.as_float())));
     }
     None
+}
+
+/// `x op k` for a float constant `k` and a number `x` (an unboxed integer converts exactly).
+#[inline(always)]
+pub(crate) fn arith_float(op: Arith, x: Value, k: Value) -> Option<Value> {
+    let a = if x.is_float() {
+        x.as_float()
+    } else if x.is_int() {
+        x.as_int() as f64
+    } else {
+        return None;
+    };
+    Some(Value::float(float_arith(op, a, k.as_float())))
 }
 
 /// Equality decided without metamethods or number conversion, when it can be.

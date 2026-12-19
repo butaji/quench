@@ -5,8 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use super::build::{build, out_path};
-use super::laws::report;
+use super::quench::{build, out_path};
+use super::laws::report_matching;
 use super::session::root;
 
 /// The tree watched, under the crate root, and the extension of its sources.
@@ -62,7 +62,7 @@ fn round(out: &Path, changes: &[PathBuf]) {
     let prefixes: Vec<&str> = changes.iter().map(|p| affected(p)).collect();
     let select = |n: &str| prefixes.iter().any(|p| n.starts_with(p));
     // A failing law is reported in the output; the watch goes on.
-    let _ = report(&select, Some(out));
+    let _ = report_matching(&select, out);
 }
 
 pub fn command(args: &[String]) -> Result<(), String> {

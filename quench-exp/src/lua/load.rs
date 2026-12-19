@@ -1,4 +1,4 @@
-//! Loading Lua source: the Rust parser makes the tree, the compiler in QuenchCode (qc/lua-*.qc,
+//! Loading Lua source: the Rust parser makes the tree in the VM's Block store, the compiler in QuenchCode (qc/lua-*.qc,
 //! qc/lua.qc, compiled ahead of time by `qc::native`) makes the prototype, the VM makes the closure.
 
 use crate::proto::Proto;
@@ -66,17 +66,33 @@ pub fn set_arg<A: AsRef<[u8]>>(vm: &mut Vm, args: &[A]) {
 /// name messages show.
 pub fn load(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Value, Value> {
     let proto = compile(vm, src, chunkname)?;
+    // The tree and the compiler's working data are dead now: free them before the code runs.
+    vm.collect_soon();
     Ok(vm.load(Box::new(proto)))
 }
 
 /// Lua source to its prototype, before the VM makes a closure of it.
 pub fn compile(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Proto, Value> {
-    let tree = super::parse(src, chunkname).map_err(|e| vm.string(e.as_bytes()))?;
-    let tree = vm.from_tree(&tree);
+    let mark = vm.blocks.mark();
+    let handle = run_compiler(vm, src, chunkname);
+    vm.blocks.truncate(mark);
+    take_proto(vm, handle?.first().copied().unwrap_or(Value::NIL)).ok_or_else(|| vm.string(b"lua compiler: no prototype"))
+}
+
+/// Parses `src` into the VM's Block store and runs the compiler on the tree: the compiler's
+/// results. The tree lives only until the caller truncates the store.
+fn run_compiler(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Vec<Value>, Value> {
+    let tree = source(vm, src, chunkname).map_err(|e| vm.string(e.as_bytes()))?;
     let name = vm.string(chunkname.as_bytes());
     let compile = vm.get_global(COMPILE);
-    let handle = vm.call(compile, &[tree, name])?;
-    take_proto(vm, handle.first().copied().unwrap_or(Value::NIL)).ok_or_else(|| vm.string(b"lua compiler: no prototype"))
+    vm.call(compile, &[tree, name])
+}
+
+/// Lua source parsed into the VM's Block store: the chunk's tree as a value.
+pub fn source(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Value, String> {
+    let tree = super::parse(&mut vm.blocks, src, chunkname)?;
+    vm.adopt_syms();
+    Ok(vm.block_value(tree))
 }
 
 /// `luaO_chunkid`'s budget for a chunk's display name (LUA_IDSIZE, its terminator included).

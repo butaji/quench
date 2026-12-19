@@ -9,6 +9,7 @@
 
 (define (ic-ev e env) (qi-ev e env))
 (define (ic-body body env) (qi-body body 3 env))
+(define (ic-mut? name env) #t)
 
 (define (qi-ev e env)
   (cond ((= (kind e) "table") (qi-form e env))

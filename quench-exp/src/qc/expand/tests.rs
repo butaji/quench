@@ -2,13 +2,21 @@
 
 use super::effects::census;
 use super::expand_all;
+use crate::block::{Blocks, Ref};
 use crate::qc::reader::read_all;
 
 crate::qc::native::qc_sources!(crate::qc::native::source_text, QC_TEXT);
 use crate::qc::native::LUA_TEXT;
 
-fn expanded(src: &str) -> Result<Vec<crate::tree::Tree>, String> {
-    expand_all(&read_all(src.as_bytes())?)
+/// `src` read and expanded into `b`.
+fn expanded_in(b: &mut Blocks, src: &str) -> Result<Vec<Ref>, String> {
+    let forms = read_all(b, src.as_bytes())?;
+    let forms = b.items(forms.payload()).to_vec();
+    expand_all(b, &forms)
+}
+
+fn expanded(src: &str) -> Result<Vec<Ref>, String> {
+    expanded_in(&mut Blocks::default(), src)
 }
 
 #[test]
@@ -23,7 +31,9 @@ fn core_functions_may_not_write_or_allocate() {
 #[test]
 fn census_of_the_existing_programs() {
     for (name, src) in [("qc", QC_TEXT), ("lua", LUA_TEXT)] {
-        let (edge, all) = census(&expand_all(&read_all(src.as_bytes()).unwrap()).unwrap());
+        let mut b = Blocks::default();
+        let forms = expanded_in(&mut b, src).unwrap();
+        let (edge, all) = census(&b, &forms);
         println!("{name}: {edge} of {all} functions are edge");
         assert!(edge <= all);
     }

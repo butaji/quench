@@ -1,34 +1,73 @@
-//! The QuenchCode reader: source bytes to s-expression `Tree`s. Startup-critical, so Rust.
+//! The QuenchCode reader: source bytes to s-expression Blocks. Startup-critical, so Rust.
 //!
 //! Atoms: integers (`-12`, `0x1F`), floats (`1.5`, `2e3`), strings with escapes, symbols, `#t`,
 //! `#f` and `nil`. `'x` reads as `(quote x)`, `` `x `` as `(quasiquote x)`, `,x` as `(unquote x)`
 //! and `,@x` as `(unquote-splicing x)`; `;` starts a comment to the end of the line.
+//!
+//! Source reads as compiler input: a string literal reads as `(quote "s")` and `nil` as the symbol
+//! `nil`, so symbols are the only bare strings a compiler sees and no list has a hole. Quoted data
+//! (`(quote x)`, `'x`) reads as written: strings are strings and `nil` is nil. A quasiquote's
+//! template reads as data too, its `unquote`s and `unquote-splicing`s as code again.
 
-use crate::tree::Tree;
+use crate::block::{Blocks, Head, Ref};
 
 /// Bytes that end an atom.
 const DELIMITERS: &[u8] = b"()';\"`,";
 /// The prefixes that wrap the next form, longest first: their text and the form's head.
-const PREFIXES: &[(&[u8], &str)] = &[(b"'", "quote"), (b"`", "quasiquote"), (b",@", "unquote-splicing"), (b",", "unquote")];
+const PREFIXES: &[(&[u8], Head)] = &[(b"'", Head::Quote), (b"`", Head::Quasiquote), (b",@", Head::UnquoteSplicing), (b",", Head::Unquote)];
+
+/// How the form being read reads: as code, as quoted data, or as a quasiquote's template (data
+/// whose unquotes are code).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Code,
+    Data,
+    Template,
+}
+
+impl Mode {
+    /// The mode of the operand of a form headed by `head`.
+    fn under(self, head: Ref) -> Mode {
+        match self {
+            Mode::Code if head == Ref::head(Head::Quote) => Mode::Data,
+            Mode::Code if head == Ref::head(Head::Quasiquote) => Mode::Template,
+            Mode::Template if head == Ref::head(Head::Unquote) || head == Ref::head(Head::UnquoteSplicing) => Mode::Code,
+            m => m,
+        }
+    }
+}
 const HEX_PREFIX: &[u8] = b"0x";
 
-pub struct Reader<'s> {
+pub struct Reader<'s, 'b> {
     src: &'s [u8],
     pos: usize,
     line: u32,
+    b: &'b mut Blocks,
+    mode: Mode,
 }
 
-/// Reads every top-level form of `src`.
-pub fn read_all(src: &[u8]) -> Result<Vec<Tree>, String> {
-    let mut r = Reader { src, pos: 0, line: 1 };
-    let mut forms = Vec::new();
+/// Reads every top-level form of `src` into `b`: the list of the forms.
+pub fn read_all(b: &mut Blocks, src: &[u8]) -> Result<Ref, String> {
+    read(b, src, Mode::Code)
+}
+
+/// Reads `src`, the text of quoted data (as `Blocks::write` writes it), into `b`: the list of its
+/// forms.
+pub fn read_data(b: &mut Blocks, src: &[u8]) -> Result<Ref, String> {
+    read(b, src, Mode::Data)
+}
+
+fn read(b: &mut Blocks, src: &[u8], mode: Mode) -> Result<Ref, String> {
+    let base = b.base();
+    let mut r = Reader { src, pos: 0, line: 1, b, mode };
     while r.skip_blank() {
-        forms.push(r.form()?);
+        let f = r.form()?;
+        r.b.push(f);
     }
-    Ok(forms)
+    Ok(r.b.close(base))
 }
 
-impl Reader<'_> {
+impl Reader<'_, '_> {
     fn peek(&self) -> Option<u8> {
         self.src.get(self.pos).copied()
     }
@@ -56,7 +95,7 @@ impl Reader<'_> {
         false
     }
 
-    fn form(&mut self) -> Result<Tree, String> {
+    fn form(&mut self) -> Result<Ref, String> {
         match self.peek() {
             Some(b'(') => {
                 self.pos += 1;
@@ -70,37 +109,50 @@ impl Reader<'_> {
                 if !self.skip_blank() {
                     return Err(self.error("nothing after a quote prefix"));
                 }
-                Ok(Tree::List(vec![Tree::Sym(head.into()), self.form()?]))
+                let head = Ref::head(head);
+                let outer = self.mode;
+                self.mode = outer.under(head);
+                let operand = self.form();
+                self.mode = outer;
+                Ok(self.b.node_of(&[head, operand?]))
             }
             Some(b'"') => {
                 self.pos += 1;
-                self.string()
+                let s = self.string()?;
+                Ok(if self.mode == Mode::Code { self.b.node_of(&[Ref::head(Head::Quote), s]) } else { s })
             }
             _ => self.atom(),
         }
     }
 
-    fn list(&mut self) -> Result<Tree, String> {
-        let mut items = Vec::new();
+    fn list(&mut self) -> Result<Ref, String> {
+        let base = self.b.base();
+        let outer = self.mode;
         loop {
             if !self.skip_blank() {
+                self.mode = outer;
                 return Err(self.error("unclosed '('"));
             }
             if self.peek() == Some(b')') {
                 self.pos += 1;
-                return Ok(Tree::List(items));
+                self.mode = outer;
+                return Ok(self.b.close(base));
             }
-            items.push(self.form()?);
+            let item = self.form()?;
+            if self.b.base() == base {
+                self.mode = outer.under(item);
+            }
+            self.b.push(item);
         }
     }
 
-    fn string(&mut self) -> Result<Tree, String> {
+    fn string(&mut self) -> Result<Ref, String> {
         let mut out = Vec::new();
         loop {
             let b = self.peek().ok_or_else(|| self.error("unclosed string"))?;
             self.pos += 1;
             match b {
-                b'"' => return Ok(Tree::Str(out)),
+                b'"' => break,
                 b'\\' => out.push(self.escape()?),
                 b'\n' => {
                     self.line += 1;
@@ -109,6 +161,7 @@ impl Reader<'_> {
                 _ => out.push(b),
             }
         }
+        Ok(self.b.string(&out))
     }
 
     fn escape(&mut self) -> Result<u8, String> {
@@ -129,116 +182,80 @@ impl Reader<'_> {
         })
     }
 
-    fn atom(&mut self) -> Result<Tree, String> {
+    fn atom(&mut self) -> Result<Ref, String> {
         let start = self.pos;
         while self.peek().is_some_and(|b| !b.is_ascii_whitespace() && !DELIMITERS.contains(&b)) {
             self.pos += 1;
         }
         let text = std::str::from_utf8(&self.src[start..self.pos]).map_err(|_| self.error("atom is not UTF-8"))?;
-        Ok(atom(text))
+        Ok(match text {
+            "#t" => Ref::TRUE,
+            "#f" => Ref::FALSE,
+            _ if self.mode != Mode::Code && text == Head::Nil.text() => Ref::NIL,
+            _ => number(self.b, text).unwrap_or_else(|| self.b.symbol(text.as_bytes())),
+        })
     }
 }
 
-/// The atom `text` spells: a constant, a number, or else a symbol.
-fn atom(text: &str) -> Tree {
-    match text {
-        "#t" => return Tree::Bool(true),
-        "#f" => return Tree::Bool(false),
-        "nil" => return Tree::Nil,
-        _ => {}
-    }
+/// The number `text` spells, if it spells one.
+fn number(b: &mut Blocks, text: &str) -> Option<Ref> {
     let (negative, digits) = text.strip_prefix('-').map_or((false, text), |d| (true, d));
     if !digits.starts_with(|c: char| c.is_ascii_digit()) {
-        return Tree::Sym(text.into());
+        return None;
     }
     let int = match digits.strip_prefix(std::str::from_utf8(HEX_PREFIX).unwrap_or_default()) {
         Some(hex) => u64::from_str_radix(hex, 16).ok().map(|u| u as i64),
         None => digits.parse::<i64>().ok(),
     };
     match (int, text.parse::<f64>()) {
-        (Some(i), _) => Tree::Int(if negative { i.wrapping_neg() } else { i }),
-        (None, Ok(f)) => Tree::Float(f),
-        (None, Err(_)) => Tree::Sym(text.into()),
+        (Some(i), _) => Some(b.int(if negative { i.wrapping_neg() } else { i })),
+        (None, Ok(f)) => Some(b.float(f)),
+        (None, Err(_)) => None,
     }
-}
-
-/// Writes `t` so that `read_all` reads it back as `t`.
-pub fn write(t: &Tree, out: &mut String) {
-    match t {
-        Tree::List(items) => {
-            out.push('(');
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push(' ');
-                }
-                write(item, out);
-            }
-            out.push(')');
-        }
-        Tree::Sym(s) => out.push_str(s),
-        Tree::Str(bytes) => write_string(bytes, out),
-        Tree::Int(i) => out.push_str(&i.to_string()),
-        Tree::Float(f) => out.push_str(&format!("{f:?}")),
-        Tree::Bool(b) => out.push_str(if *b { "#t" } else { "#f" }),
-        Tree::Nil => out.push_str("nil"),
-        Tree::Node(tag, _, kids) => write(&Tree::List(std::iter::once(Tree::Sym((*tag).into())).chain(kids.iter().cloned()).collect()), out),
-    }
-}
-
-fn write_string(bytes: &[u8], out: &mut String) {
-    out.push('"');
-    for &b in bytes {
-        match b {
-            b'"' | b'\\' => {
-                out.push('\\');
-                out.push(b as char);
-            }
-            b'\n' => out.push_str("\\n"),
-            b' '..=b'~' => out.push(b as char),
-            _ => out.push_str(&format!("\\x{b:02x}")),
-        }
-    }
-    out.push('"');
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn sym(s: &str) -> Tree {
-        Tree::Sym(s.into())
+    fn text(src: &str) -> String {
+        let mut b = Blocks::default();
+        let forms = read_all(&mut b, src.as_bytes()).unwrap();
+        let mut out = String::new();
+        b.write(forms, 0, &mut out);
+        out
     }
 
     #[test]
     fn atoms_and_lists() {
-        let forms = read_all(b"(define x -12) 1.5 0x1F 2e3 \"a\\n\\\"b\\x41\" #t #f nil 'y ; note\n-").unwrap();
-        assert_eq!(forms, vec![
-            Tree::List(vec![sym("define"), sym("x"), Tree::Int(-12)]),
-            Tree::Float(1.5),
-            Tree::Int(31),
-            Tree::Float(2000.0),
-            Tree::Str(b"a\n\"bA".to_vec()),
-            Tree::Bool(true),
-            Tree::Bool(false),
-            Tree::Nil,
-            Tree::List(vec![sym("quote"), sym("y")]),
-            sym("-"),
-        ]);
+        assert_eq!(
+            text("(define x -12) 1.5 0x1F 2e3 \"a\\n\\\"b\\x41\" #t #f nil 'y ; note\n-"),
+            "((define x -12) 1.5 31 2000.0 (quote \"a\\n\\\"bA\") #t #f nil (quote y) -)"
+        );
+    }
+
+    #[test]
+    fn quoted_data_reads_as_written() {
+        assert_eq!(text("'(1 \"s\" nil) (quote (nil \"t\")) (f nil \"u\")"), "((quote (1 \"s\" nil)) (quote (nil \"t\")) (f nil (quote \"u\")))");
+        let mut b = Blocks::default();
+        let forms = read_all(&mut b, b"'(nil) nil").unwrap();
+        let quoted = b.kids(b.items(forms.payload())[0].payload())[0];
+        assert_eq!(b.items(quoted.payload()), &[Ref::NIL]);
+        assert_eq!(b.atom(b.items(forms.payload())[1]), crate::block::Atom::Sym(b"nil"));
     }
 
     #[test]
     fn round_trips() {
         let src = "(fn (a b) (if (<= a 1) \"x\\\\y\\x01\" (+ a -2.5)) '(1 (2 nil) #t) (.. a b) (put! t \"k\" 9223372036854775807))";
-        let forms = read_all(src.as_bytes()).unwrap();
-        let mut out = String::new();
-        write(&forms[0], &mut out);
-        assert_eq!(read_all(out.as_bytes()).unwrap(), forms);
+        let once = text(src);
+        assert_eq!(text(&once[1..once.len() - 1]), once);
     }
 
     #[test]
     fn errors_name_the_line() {
-        assert_eq!(read_all(b"(a\n(b").unwrap_err(), "qc read: line 2: unclosed '('");
-        assert!(read_all(b")").is_err());
-        assert!(read_all(b"\"\\q\"").is_err());
+        let mut b = Blocks::default();
+        assert_eq!(read_all(&mut b, b"(a\n(b").unwrap_err(), "qc read: line 2: unclosed '('");
+        assert!(read_all(&mut b, b")").is_err());
+        assert!(read_all(&mut b, b"\"\\q\"").is_err());
     }
 }

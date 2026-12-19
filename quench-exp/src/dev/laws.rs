@@ -3,13 +3,19 @@
 //! either a Rust function written once with `laws!` (also a `cargo test`) or a Lua program of
 //! `tests/lua` whose output must be its `.expected` file's.
 
+use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use super::session::root;
+use crate::op::NAMES;
+use crate::proto::Proto;
+use crate::qc::mix::{BLOCK, MIX, PRELUDE};
+
+use super::opcost::OpCosts;
+use super::session::{Session, root};
 
 /// Wraps the law functions of a module (each marked `#[law]`; other items pass through): they
 /// stay ordinary public functions, `LAWS` lists them for `qx laws`, and under `cargo test` each is
@@ -39,10 +45,19 @@ pub(crate) use laws;
 pub type RustLaw = (&'static str, fn());
 
 /// The law modules, by the prefix their laws are named with.
-const MODULES: &[(&str, &[RustLaw])] = &[("mix", crate::qc::mix::tests::LAWS)];
+const MODULES: &[(&str, &[RustLaw])] = &[
+    ("mix", crate::qc::mix::tests::LAWS),
+    ("algebra", crate::qc::algebra::tests::LAWS),
+    ("state", crate::qc::algebra::state_tests::LAWS),
+    ("axioms", crate::qc::algebra::axiom_tests::LAWS),
+];
 
 /// Where the Lua conformance programs and their expected output are, under the crate root.
 const LUA_DIR: &str = "tests/lua";
+/// qc-interp, the subject program the mix laws run, beside the mix sources.
+const INTERP: &str = "qc/qc-interp.qc";
+/// `qx laws --affected BLOCK...`: only the laws that depend on these Blocks.
+const AFFECTED: &str = "--affected";
 const LUA_PREFIX: &str = "lua";
 /// The subcommand that runs one Rust law in this process.
 pub const ONE: &str = "law";
@@ -145,14 +160,59 @@ fn run_all(selected: &[(String, Law)], binary: Option<&Path>) -> Vec<(Duration, 
 }
 
 pub fn command(args: &[String]) -> Result<(), String> {
+    if let [flag, blocks @ ..] = args && flag == AFFECTED {
+        return run_affected(blocks);
+    }
     let filter = args.first().map_or("", String::as_str);
-    report(&|n| n.contains(filter), None)
+    report(all().into_iter().filter(|(n, _)| n.contains(filter)).collect(), None)
 }
 
-/// Runs the laws whose names `select` accepts (Lua programs under `binary` when given) and prints
-/// each outcome and a summary.
-pub fn report(select: &dyn Fn(&str) -> bool, binary: Option<&Path>) -> Result<(), String> {
-    let selected: Vec<_> = all().into_iter().filter(|(n, _)| select(n)).collect();
+/// Runs the laws whose names `select` accepts, Lua programs under `binary` (a built runtime).
+pub fn report_matching(select: &dyn Fn(&str) -> bool, binary: &Path) -> Result<(), String> {
+    report(all().into_iter().filter(|(n, _)| select(n)).collect(), Some(binary))
+}
+
+/// A Block of the op definitions (`qc/ops/*.qc`): an op, a `defblock` or a `defprim`, by name.
+pub type BlockId = String;
+
+/// The ops a prototype and its nested ones execute, by name.
+fn ops_of(p: &Proto, out: &mut BTreeSet<String>) {
+    out.extend(p.code.iter().map(|i| NAMES[usize::from(i.code())].to_string()));
+    p.protos.iter().for_each(|c| ops_of(c, out));
+}
+
+/// The ops the program of a law runs: a Lua law's compiled program, a Rust law's mix and
+/// qc-interp sources (what the mix laws run on the VM).
+fn ops_run(s: &mut Session, law: &Law) -> Result<BTreeSet<String>, String> {
+    let mut ops = BTreeSet::new();
+    let proto = match law {
+        Law::Lua(path) => s.compile_lua(&std::fs::read(path).map_err(|e| e.to_string())?, "law")?,
+        Law::Rust(_) => {
+            let src = std::fs::read_to_string(root().join(INTERP)).map_err(|e| e.to_string())?;
+            s.compile_qc([MIX.concat(), PRELUDE.into(), BLOCK.into(), src].concat().as_bytes(), "mix")?
+        }
+    };
+    ops_of(&proto, &mut ops);
+    Ok(ops)
+}
+
+/// Runs the laws that depend on any of `blocks` through the op dependency graph: a law is
+/// affected when its program executes an op that is, or is built on, one of them.
+pub fn run_affected(blocks: &[BlockId]) -> Result<(), String> {
+    let affected = OpCosts::load()?.affected_ops(blocks);
+    let mut s = Session::with_disk_lua()?;
+    let mut selected = Vec::new();
+    for (name, law) in all() {
+        if ops_run(&mut s, &law)?.iter().any(|o| affected.contains(o)) {
+            selected.push((name, law));
+        }
+    }
+    println!("{} ops affected, {} laws selected", affected.len(), selected.len());
+    report(selected, None)
+}
+
+/// Runs `selected` (Lua programs under `binary` when given) and prints each outcome and a summary.
+fn report(selected: Vec<(String, Law)>, binary: Option<&Path>) -> Result<(), String> {
     let start = Instant::now();
     let outcomes = run_all(&selected, binary);
     let mut failed = 0;

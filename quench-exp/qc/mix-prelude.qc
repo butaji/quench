@@ -34,3 +34,6 @@
 ; A function's varargs as one value, and all of them again (Lua's table.pack and table.unpack).
 (define (va-pack ...) (call* (get table "pack") (...)))
 (define (va-all va) (call* (get table "unpack") va 1 (get va "n")))
+
+; (at line e): e, whose code carries its source line once specialized.
+(define (at line e) e)

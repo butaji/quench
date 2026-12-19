@@ -3,36 +3,38 @@
 //! and continues that loop. Labels are visible in their sequence and the sequences nested in it,
 //! within one function (the bytecode compiler's rules, `compile/goto.rs`).
 
+use crate::block::Ref;
 use crate::emit::{Emit, R};
 use crate::tokens::{T, block, ident, t};
-use crate::tree::Tree;
 
 const LABEL: &str = "label";
 
-/// The name of the label `f` declares.
-fn label_of(f: &Tree) -> Option<&str> {
-    match f {
-        Tree::List(items) => match items.as_slice() {
-            [Tree::Sym(h), Tree::Sym(name)] if h == LABEL => Some(name),
+impl<'f> Emit<'f> {
+    /// The name of the label `f` declares.
+    fn label_of(&self, f: Ref) -> Option<&'f str> {
+        match self.src.form(f)? {
+            (LABEL, &[name]) => self.src.sym(name),
             _ => None,
-        },
-        _ => None,
+        }
     }
-}
 
-pub fn has_labels(forms: &[Tree]) -> bool {
-    forms.iter().any(|f| label_of(f).is_some())
-}
+    pub fn has_labels(&self, forms: &[Ref]) -> bool {
+        forms.iter().any(|&f| self.label_of(f).is_some())
+    }
 
-impl Emit<'_> {
+    /// Makes the labels of `forms` visible: each names the state of the segment it starts.
+    fn declare_labels(&mut self, forms: &[Ref], lp: &str, st: &str) {
+        let names: Vec<&str> = forms.iter().filter_map(|&f| self.label_of(f)).collect();
+        let labels = names.into_iter().enumerate().map(|(i, name)| (name.to_string(), lp.to_string(), st.to_string(), i + 1));
+        self.cur().labels.extend(labels);
+    }
+
     /// `forms` (holding labels) as a state machine: its last segment's last value.
-    pub fn labelled(&mut self, forms: &[Tree], tail: bool) -> R<T> {
-        let segments: Vec<&[Tree]> = forms.split(|f| label_of(f).is_some()).collect();
+    pub fn labelled(&mut self, forms: &[Ref], tail: bool) -> R<T> {
+        let segments: Vec<&[Ref]> = forms.split(|&f| self.label_of(f).is_some()).collect();
         let (lp, st) = (self.fresh("g"), self.fresh("st"));
         let visible = self.cur().labels.len();
-        for (i, name) in forms.iter().filter_map(label_of).enumerate() {
-            self.cur().labels.push((name.to_string(), lp.clone(), st.clone(), i + 1));
-        }
+        self.declare_labels(forms, &lp, &st);
         let last = segments.len() - 1;
         let mut arms = t();
         for (i, seg) in segments.iter().enumerate() {
