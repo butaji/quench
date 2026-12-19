@@ -1219,6 +1219,14 @@
               (rawset c "dow" (es-mod (+ (es-mod (+ days 4) 7) 7) 7)))
             (rawset c "tm" "DATE") c))))))
 
+(define (intl-shared-comma-idx p1 p2 i n)
+  (js-tick)
+  (if (>= i n) -1
+      (let ((a (es-arg p1 i)) (b (es-arg p2 i)))
+        (if (and (= (rawget a "type") (rawget b "type")) (= (rawget a "value") (rawget b "value")))
+            (if (= (rawget a "value") ", ") (+ i 1) (intl-shared-comma-idx p1 p2 (+ i 1) n))
+            -1))))
+
 (define (intl-append-tagged src i n tag out)
   (js-tick)
   (if (>= i n) out
@@ -1824,10 +1832,12 @@
             (let ((p1 (rawget r "p1")) (p2 (rawget r "p2")))
               (if (= (rawget r "s1") (rawget r "s2"))
                   (intl-tag-source p1 0 (es-arr-len p1) "shared")
-                  (let ((out (es-arr-new)) (sep (intl-make-part "literal" " – ")))
-                    (intl-append-tagged p1 0 (es-arr-len p1) "startRange" out)
+                  (let ((out (es-arr-new)) (sep (intl-make-part "literal" " – "))
+                        (sc (intl-shared-comma-idx p1 p2 0 (if (< (es-arr-len p1) (es-arr-len p2)) (es-arr-len p1) (es-arr-len p2)))))
+                    (if (> sc 0) (intl-append-tagged p1 0 sc "shared" out))
+                    (intl-append-tagged p1 (if (> sc 0) sc 0) (es-arr-len p1) "startRange" out)
                     (rawset sep "source" "shared") (es-arr-push out sep)
-                    (intl-append-tagged p2 0 (es-arr-len p2) "endRange" out)
+                    (intl-append-tagged p2 (if (> sc 0) sc 0) (es-arr-len p2) "endRange" out)
                     out))))) 2)
       (es-def-method dtf-proto "resolvedOptions"
         (fn (this args)
