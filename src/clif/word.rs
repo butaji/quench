@@ -252,9 +252,9 @@ impl Cx<'_, '_> {
                 // SAFETY: a frozen form names a live object's word that never changes (prims.qc).
                 Some(self.iconst(unsafe { *(at as usize as *const i64) }))
             }
-            ("ushr", &[x, s]) if self.constant(s) == Some(TAG_SHIFT) && self.fact(x) == Some(Fact::Int) => Some(self.iconst(TAG_INT as i64)),
-            // An integer's tag is not another constant's.
-            ("eq" | "ne", &[x, c]) if self.fact(x) == Some(Fact::Int) && self.constant(c).is_some_and(|k| (k as u64) >> PAYLOAD_BITS != TAG_INT) => {
+            ("ushr", &[x, s]) if self.constant(s) == Some(TAG_SHIFT) && let Some(Fact::Tag(t)) = self.fact(x) => Some(self.iconst(t as i64)),
+            // A word of known tag is no constant of another.
+            ("eq" | "ne", &[x, c]) if let Some(Fact::Tag(t)) = self.fact(x) && self.constant(c).is_some_and(|k| (k as u64) >> PAYLOAD_BITS != t) => {
                 Some(self.b.ins().iconst(types::I8, i64::from(head == "ne")))
             }
             ("ushr", &[x, s]) if self.constant(s) == Some(TAG_SHIFT) && self.known.shapes.contains_key(&x) => Some(self.iconst(TAG_TABLE as i64)),
@@ -318,13 +318,13 @@ impl Cx<'_, '_> {
             ("band", 2) => {
                 ands = Some(vec![vals[0], vals[1]]);
                 fact = match (f[0], f[1]) {
-                    (Some(Fact::Int), Some(Fact::Int)) => Some(Fact::Int),
+                    (Some(Fact::INT), Some(Fact::INT)) => Some(Fact::INT),
                     (Some(Fact::Below(a)), Some(Fact::Below(b))) => Some(Fact::Below(a.min(b))),
                     (Some(Fact::Below(a)), _) | (_, Some(Fact::Below(a))) => Some(Fact::Below(a)),
                     _ => None,
                 };
             }
-            ("bor", 2) if consts.contains(&Some((TAG_INT << PAYLOAD_BITS) as i64)) => fact = Some(Fact::Int),
+            ("bor", 2) if consts.contains(&Some((TAG_INT << PAYLOAD_BITS) as i64)) => fact = Some(Fact::INT),
             ("bits" | "f64", 1) => fact = f[0],
             ("fneg" | "ffloor" | "fsqrt", 1) if float(f[0]) => fact = Some(Fact::Below(FLOAT_BELOW)),
             ("fadd" | "fsub" | "fmul" | "fdiv", 2) if float(f[0]) && float(f[1]) => fact = Some(Fact::Below(FLOAT_BELOW)),
@@ -332,7 +332,9 @@ impl Cx<'_, '_> {
             ("eq" | "ult", 2) => {
                 if let (Some(bits), Some(words)) = (consts[1], self.known.tags.get(&vals[0]).cloned()) {
                     if head == "eq" && bits == TAG_INT as i64 {
-                        learn = Some(Learn { words, fact: Some(Fact::Int), table: None });
+                        learn = Some(Learn { words, fact: Some(Fact::INT), table: None });
+                    } else if head == "eq" && (TAG_MIN as i64..TAG_INT as i64).contains(&bits) && words.len() == 1 {
+                        learn = Some(Learn { words, fact: Some(Fact::Tag(bits as u64)), table: None });
                     } else if head == "ult" && bits == TAG_MIN as i64 && words.len() == 1 {
                         learn = Some(Learn { words, fact: Some(Fact::Below(FLOAT_BELOW)), table: None });
                     }
@@ -386,15 +388,24 @@ impl Cx<'_, '_> {
                 }
                 // A slot of a table of known shape holds its kind (`Shape::kinds`): the shape is
                 // the table's type, fixed for life.
-                if let Some(&(t, true, Some(off))) = k.slot_addr.get(&addr)
+                // An array item of a table of known shape holds the shape's items' kind (the loads
+                // the Blocks make of the array part are of its items).
+                if let Some(&(t, fields, off)) = k.slot_addr.get(&addr)
                     && let Some(&shape) = k.shapes.get(&t)
                 {
-                    let i = off as usize / size_of::<u64>();
+                    let shape = shape as *const crate::heap::shape::Shape;
                     // SAFETY: shapes are permanent; a table's shape has the slot the site found.
-                    let kind = unsafe { (*(shape as *const crate::heap::shape::Shape)).kinds.get(i).copied() };
+                    let kind = unsafe {
+                        match (fields, off) {
+                            (true, Some(off)) => (*shape).kinds.get(off as usize / size_of::<u64>()).copied(),
+                            (true, None) => None,
+                            (false, _) => Some((*shape).items),
+                        }
+                    };
                     let fact = match kind {
-                        Some(crate::heap::shape::KIND_INT) => Some(Fact::Int),
+                        Some(crate::heap::shape::KIND_INT) => Some(Fact::INT),
                         Some(crate::heap::shape::KIND_FLOAT) => Some(Fact::Below(FLOAT_BELOW)),
+                        Some(crate::heap::shape::KIND_TABLE) => Some(Fact::Tag(crate::value::TAG_TABLE)),
                         _ => None,
                     };
                     if let Some(f) = fact {
