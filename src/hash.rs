@@ -20,6 +20,7 @@ pub fn mix(h: u64, x: u64) -> u64 {
     (h ^ x).wrapping_mul(GOLDEN).rotate_left(HALF_BITS - 1)
 }
 
+#[inline]
 pub fn hash_bytes(b: &[u8]) -> u32 {
     let mut h = (b.len() as u64).wrapping_mul(GOLDEN);
     let (chunks, rest) = b.as_chunks::<WORD>();

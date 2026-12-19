@@ -54,9 +54,11 @@ impl Vm {
     pub fn collect_soon(&mut self) {
         self.heap.collect_soon();
     }
+    #[inline]
     pub fn string(&mut self, s: &[u8]) -> Value {
         self.heap.str_value(s)
     }
+    #[inline]
     pub fn table(&mut self) -> Value {
         self.heap.table_value(0, 0)
     }
@@ -80,6 +82,7 @@ impl Vm {
     }
 
     /// Raw `t[k] = v`; Err: a nil or NaN key, or `t` is not a table.
+    #[inline]
     pub fn set(&mut self, t: Value, k: Value, v: Value) -> Result<(), Value> {
         if !t.is(TAG_TABLE) {
             return Err(self.error_msg("table expected"));
@@ -145,6 +148,7 @@ impl Vm {
         self.num_meta = if m.is_nil() { std::ptr::null_mut() } else { m.as_ptr() };
     }
     /// Metafield `name` of `v`'s metatable (nil if none).
+    #[inline]
     pub fn metafield(&mut self, v: Value, name: &str) -> Value {
         let m = self.metatable(v);
         if m.is_null() {
@@ -180,6 +184,7 @@ impl Vm {
         if i < a.n { unsafe { *self.stack.add(a.base + i) } } else { Value::NIL }
     }
     /// Writes a native call's results; returns their count. They may overwrite the arguments.
+    #[inline]
     pub fn ret(&mut self, a: Args, vals: &[Value]) -> usize {
         let dst = self.slot(a.base - 1);
         // SAFETY: inside the reservation (checked).
@@ -192,6 +197,7 @@ impl Vm {
     }
     /// A native's arguments in place. They stay put for the native's whole run: a call it makes
     /// lays its frames above them.
+    #[inline]
     pub fn args(&self, a: Args) -> &[Value] {
         // SAFETY: `a` names live stack slots inside the reservation.
         unsafe { std::slice::from_raw_parts(self.slot(a.base), a.n) }
@@ -225,11 +231,13 @@ impl Vm {
         unsafe { *self.slot(i) }
     }
     /// The bytes of a string value.
+    #[inline]
     pub fn str_bytes(&self, v: Value) -> Option<&[u8]> {
         str_bytes_of(v)
     }
 
     /// The number of `v` (no string coercion).
+    #[inline]
     pub fn number(v: Value) -> Option<N> {
         arith::number(v)
     }
@@ -324,6 +332,7 @@ impl Vm {
 
 /// The bytes of `v` when it is a string: `Vm::str_bytes` without the VM, so a store the VM lends
 /// out can be read alongside it.
+#[inline]
 pub fn str_bytes_of<'a>(v: Value) -> Option<&'a [u8]> {
     // SAFETY: a string value references a live string.
     v.is(TAG_STR).then(|| unsafe { Str::bytes(v.as_ptr()) })

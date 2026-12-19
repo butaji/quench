@@ -87,6 +87,7 @@ fn values(arena: &mut Arena, n: usize) -> *mut Value {
 
 impl Table {
     /// A new table with room for `narr` array items and `nrec` fields: inline when they fit.
+    #[inline]
     pub fn make(heap: &mut Heap, narr: usize, nrec: usize) -> *mut Table {
         let n = narr + nrec;
         let inline = if n <= INLINE_MAX { n } else { 0 };
@@ -266,6 +267,7 @@ impl Table {
         !self.watchers.is_null()
     }
     /// The dependents, taken off the table (none when unwatched).
+    #[inline]
     fn take_watchers(&mut self) -> Vec<Dep> {
         if !self.watched() {
             return Vec::new();
@@ -274,6 +276,7 @@ impl Table {
         *unsafe { Box::from_raw(std::mem::replace(&mut self.watchers, std::ptr::null_mut())) }
     }
     /// The dependents (empty when unwatched).
+    #[inline]
     pub fn watchers(&self) -> &[Dep] {
         // SAFETY: a watcher list is a live box of this table's.
         if self.watched() { unsafe { &*self.watchers } } else { &[] }
@@ -287,6 +290,7 @@ impl Table {
     }
     /// Tells a dead table's cache sites; its rebinds stay (their targets may be dead too, and a
     /// dead holder is never written again).
+    #[inline]
     pub fn die(&mut self) {
         self.take_watchers().into_iter().filter(|d| matches!(d, Dep::Site(_))).for_each(Dep::invalidate);
     }
@@ -469,6 +473,7 @@ impl Table {
         self.shape = unsafe { heap.shapes.with_items(heap.shapes.dict, (*self.shape).items) };
     }
     /// Raw set of a normalized, non-nil, non-NaN key.
+    #[inline]
     pub fn set(&mut self, heap: &mut Heap, k: Value, v: Value, grow: Grow) {
         match k.tag() {
             TAG_INT => self.set_int(heap, k.as_int(), v),
@@ -477,6 +482,7 @@ impl Table {
             _ => self.hash.set(&mut heap.arena, k, v),
         }
     }
+    #[inline]
     pub fn set_meta(&mut self, m: *mut Table) {
         self.touch();
         self.meta = m;

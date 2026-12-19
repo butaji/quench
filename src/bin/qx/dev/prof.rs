@@ -1,7 +1,7 @@
 //! `qx prof FILE.lua [args]`: which primitives a program is made of, and which functions run them.
 //! The counting build (cargo feature `prof`, `vm/prof.rs`) gives the dynamic count of each op, of
 //! each pair of ops executed one after the other and of the ops each function ran; callgrind on the engine beside `qx` gives the Ir each op's handler
-//! spends, so Ir per execution reads off it. The counts come from the dev-fast counting build
+//! spends, so Ir per execution reads off it. The counts come from the counting build (the `prof` feature, under the release profile)
 //! (no rebuild when nothing changed), the Ir from the optimized engine as it is.
 
 use ql::hash::FastMap;
@@ -11,7 +11,7 @@ use super::build::{self, ENGINE, cargo, engine_in, target_dir};
 use super::valgrind::by_function;
 
 /// The profile and target directory of the counting build, beside the main target directory.
-const COUNTING_PROFILE: &str = "dev-fast";
+const COUNTING_PROFILE: &str = "release";
 const COUNTING_DIR: &str = "prof";
 /// Pairs shown, and functions.
 const TOP_PAIRS: usize = 20;
