@@ -238,14 +238,6 @@
 (define (es-let-prop-key p)
   (if (es-sym? p) p (es-to-str p)))
 
-(define (es-arr-to-str arr i n acc)
-  (js-tick)
-  (if (>= i n)
-      acc
-      (let ((el (es-obj-get arr (es-num-to-str i))))
-        (let ((part (if (es-nullish? el) "" (es-to-str el))))
-          (es-arr-to-str arr (+ i 1) n (if (= i 0) part (.. acc "," part)))))))
-
 ; ---- equality (ECMA-262 §7.2.14 / §7.2.15 / SameValue) ----
 
 (define (es-strict-eq a b)
@@ -520,11 +512,7 @@
 
 ; ---- error wrapping & throwing ----
 
-(define (es-err-wrap v)
-  (let ((box (table)))
-    (rawset box ES-ERR-KEY #t)
-    (rawset box "value" v)
-    box))
+(define (es-err-wrap v) (record ES-ERR-KEY #t "value" v))
 
 (define (es-err? v)
   (and (es-tbl? v) (rawequal (rawget v ES-ERR-KEY) #t)))
@@ -533,11 +521,9 @@
 
 (define (es-make-error kind msg)
   (let ((proto (rawget ES-R (.. kind ".prototype"))))
-    (let ((o (table)))
-      (rawset o ES-TAG-KEY ES-KIND-OBJ)
-      (rawset o ES-PROTO-KEY (if (es-nil? proto) (rawget ES-R "Object.prototype") proto))
-      (if (not (es-nullish? msg))
-          (rawset o "message" (es-to-str msg)))
+    (let ((o (record ES-TAG-KEY ES-KIND-OBJ
+                     ES-PROTO-KEY (if (es-nil? proto) (rawget ES-R "Object.prototype") proto))))
+      (unless (es-nullish? msg) (rawset o "message" (es-to-str msg)))
       o)))
 
 (define (es-throw-error kind msg)
@@ -576,25 +562,17 @@
     (if (es-num? n) n 0)))
 
 (define (es-arr-from-raw-tbl t)
-  (let ((a (es-arr-new)))
-    (es-arr-from-raw-tbl-loop t a 1 (rawlen t))))
-
-(define (es-arr-from-raw-tbl-loop t a i n)
-  (if (> i n)
-      a
-      (do (es-arr-push a (rawget t i))
-          (es-arr-from-raw-tbl-loop t a (+ i 1) n))))
+  (let ((a (es-arr-new)) (n (rawlen t)))
+    (let loop ((i 1))
+      (if (> i n) a (do (es-arr-push a (rawget t i)) (loop (+ i 1)))))))
 
 ; ---- symbols ----
 
 (define (es-sym-new desc)
   (let ((id (+ (rawget ES-R "sym-seq") 1)))
     (rawset ES-R "sym-seq" id)
-    (let ((s (table)))
-      (rawset s ES-TAG-KEY ES-KIND-SYM)
-      (rawset s ES-SYM-ID id)
-      (rawset s ES-SYM-DESC (if (es-undef? desc) ES-UNDEF (es-to-str desc)))
-      s)))
+    (record ES-TAG-KEY ES-KIND-SYM ES-SYM-ID id
+            ES-SYM-DESC (if (es-undef? desc) ES-UNDEF (es-to-str desc)))))
 
 (define ES-WK-SYMS (table))
 
@@ -621,14 +599,11 @@
            (or (es-sym? pk) (and (es-str? pk) (not (es-internal-key? pk)) (es-nil? (es-arr-idx-key pk)))))
       (let ((ord (rawget o ES-KEYS-KEY)))
         (if (es-nil? ord)
-            (let ((no (table)))
-              (rawset no ES-KEYS-SEQ 1)
-              (rawset no pk 1)
-              (rawset o ES-KEYS-KEY no))
-            (if (es-nil? (rawget ord pk))
-                (let ((n (+ (rawget ord ES-KEYS-SEQ) 1)))
-                  (rawset ord ES-KEYS-SEQ n)
-                  (rawset ord pk n)))))))
+            (rawset o ES-KEYS-KEY (record ES-KEYS-SEQ 1 pk 1))
+            (when (es-nil? (rawget ord pk))
+              (let ((n (+ (rawget ord ES-KEYS-SEQ) 1)))
+                (rawset ord ES-KEYS-SEQ n)
+                (rawset ord pk n)))))))
 
 (define (es-untrack-key o pk)
   (let ((ord (rawget o ES-KEYS-KEY)))
@@ -774,12 +749,7 @@
             (let ((ni (es-canon-num-idx pk)))
               (if (not (es-nil? ni))
                   (if (es-ta-valid-idx? o ni)
-                      (let ((nd (table)))
-                        (rawset nd "value" (es-ta-get-elem-rt o pk))
-                        (rawset nd "writable" #t)
-                        (rawset nd "enumerable" #t)
-                        (rawset nd "configurable" #t)
-                        nd)
+                      (record "value" (es-ta-get-elem-rt o pk) "writable" #t "enumerable" #t "configurable" #t)
                       nil)
                   (let ((descs (es-get-descs o)))
                     (let ((d (if (es-nil? descs) nil (rawget descs pk))))
@@ -788,12 +758,7 @@
                           (let ((v (rawget o pk)))
                             (if (es-nil? v)
                                 nil
-                                (let ((nd (table)))
-                                  (rawset nd "value" v)
-                                  (rawset nd "writable" #t)
-                                  (rawset nd "enumerable" #t)
-                                  (rawset nd "configurable" #t)
-                                  nd)))))))))
+                                (record "value" v "writable" #t "enumerable" #t "configurable" #t))))))))
         (let ((descs (es-get-descs o)))
           (let ((d (if (es-nil? descs) nil (rawget descs pk))))
             (if (not (es-nil? d))
@@ -801,12 +766,8 @@
                 (let ((v (rawget o pk)))
                   (if (es-nil? v)
                       nil
-                      (let ((nd (table)))
-                        (rawset nd "value" v)
-                        (rawset nd "writable" #t)
-                        (rawset nd "enumerable" (not (and (es-arr? o) (= pk "length"))))
-                        (rawset nd "configurable" (not (and (es-arr? o) (= pk "length"))))
-                        nd)))))))))
+                      (let ((ec (not (and (es-arr? o) (= pk "length")))))
+                        (record "value" v "writable" #t "enumerable" ec "configurable" ec)))))))))))
 
 (define (es-has-own o k)
   (let ((pk (es-prop-key k)))
@@ -1203,9 +1164,6 @@
 (define (es-def-getter-ne proto name getter-code)
   (es-def-desc proto name (es-fn-wrap-native getter-code (.. "get " (if (es-str? name) name "")) 0) nil #f #t))
 
-(define (es-def-slot-getter proto name slot err-msg)
-  (es-def-getter-ne proto name (fn (this args) (rawget (es-require-slot this slot err-msg) slot))))
-
 (define (es-species-ctor o default-ctor)
   (let ((c (es-obj-get o "constructor")))
     (cond ((es-undef? c) default-ctor)
@@ -1532,15 +1490,10 @@
 
 (define (es-def-legacy-acc this p fn-val kind)
   (let ((o (es-to-object this)))
-    (if (not (es-fn? fn-val))
-        (es-throw-type-error (.. "Object.prototype.__define" (if (= kind "get") "Getter__" "Setter__") ": expecting a function")))
-    (let ((pk (es-prop-key p))
-          (desc (table)))
-      (rawset desc kind fn-val)
-      (rawset desc "enumerable" #t)
-      (rawset desc "configurable" #t)
-      (es-define-prop o pk desc)
-      ES-UNDEF)))
+    (unless (es-fn? fn-val)
+      (es-throw-type-error (.. "Object.prototype.__define" (if (= kind "get") "Getter__" "Setter__") ": expecting a function")))
+    (es-define-prop o (es-prop-key p) (record kind fn-val "enumerable" #t "configurable" #t))
+    ES-UNDEF))
 
 (define (es-lookup-legacy-acc o pk kind)
   (js-tick)
@@ -1554,29 +1507,17 @@
             (es-lookup-legacy-acc (es-get-proto o) pk kind)))))
 
 (define (es-def-getter o k getter)
-  (if (es-js-fn? getter) (rawset getter ES-IS-CTOR #f))
-  (let ((desc (table)))
-    (rawset desc "get" getter)
-    (rawset desc "enumerable" #t)
-    (rawset desc "configurable" #t)
-    (es-define-prop o k desc)))
+  (when (es-js-fn? getter) (rawset getter ES-IS-CTOR #f))
+  (es-define-prop o k (record "get" getter "enumerable" #t "configurable" #t)))
 
 (define (es-def-setter o k setter)
-  (if (es-js-fn? setter) (rawset setter ES-IS-CTOR #f))
-  (let ((desc (table)))
-    (rawset desc "set" setter)
-    (rawset desc "enumerable" #t)
-    (rawset desc "configurable" #t)
-    (es-define-prop o k desc)))
+  (when (es-js-fn? setter) (rawset setter ES-IS-CTOR #f))
+  (es-define-prop o k (record "set" setter "enumerable" #t "configurable" #t)))
 
 ; ---- arrays ----
 
 (define (es-arr-new)
-  (let ((a (table)))
-    (rawset a ES-TAG-KEY ES-KIND-ARR)
-    (rawset a ES-PROTO-KEY (rawget ES-R "Array.prototype"))
-    (rawset a "length" 0)
-    a))
+  (record ES-TAG-KEY ES-KIND-ARR ES-PROTO-KEY (rawget ES-R "Array.prototype") "length" 0))
 
 (define (es-arr-len a)
   (let ((n (rawget a "length")))
@@ -1598,36 +1539,24 @@
   (es-def-data-desc f "name" (if (es-str? name) name "") #f #f #t)
   f)
 
-(define (es-fn-wrap code name length)
-  (let ((f (table)))
-    (rawset f ES-TAG-KEY ES-KIND-FN)
-    (rawset f ES-PROTO-KEY (rawget ES-R "Function.prototype"))
-    (rawset f ES-FN-CODE code)
-    (rawset f ES-IS-CTOR #t)
+(define (es-fn-wrap-native code name length)
+  (let ((f (record ES-TAG-KEY ES-KIND-FN
+                   ES-PROTO-KEY (rawget ES-R "Function.prototype")
+                   ES-FN-CODE code
+                   ES-IS-CTOR #f)))
     (let ((cr (rawget ES-R "cur-realm")))
-      (if (not (es-nil? cr)) (rawset f ES-FN-REALM cr)))
+      (unless (es-nil? cr) (rawset f ES-FN-REALM cr)))
     (es-def-fn-meta f name length)
-    (let ((p (es-obj-new)))
-      (let ((pdescs (es-ensure-descs p))
-            (cd (table)))
-        (rawset cd "value" f)
-        (rawset cd "writable" #t)
-        (rawset cd "enumerable" #f)
-        (rawset cd "configurable" #t)
-        (rawset pdescs "constructor" cd)
-        (rawset p "constructor" f))
-      (es-def-data-desc f "prototype" p #t #f #f))
     f))
 
-(define (es-fn-wrap-native code name length)
-  (let ((f (table)))
-    (rawset f ES-TAG-KEY ES-KIND-FN)
-    (rawset f ES-PROTO-KEY (rawget ES-R "Function.prototype"))
-    (rawset f ES-FN-CODE code)
-    (rawset f ES-IS-CTOR #f)
-    (let ((cr (rawget ES-R "cur-realm")))
-      (if (not (es-nil? cr)) (rawset f ES-FN-REALM cr)))
-    (es-def-fn-meta f name length)
+(define (es-fn-wrap code name length)
+  (let ((f (es-fn-wrap-native code name length)))
+    (rawset f ES-IS-CTOR #t)
+    (let ((p (es-obj-new)))
+      (rawset (es-ensure-descs p) "constructor"
+              (record "value" f "writable" #t "enumerable" #f "configurable" #t))
+      (rawset p "constructor" f)
+      (es-def-data-desc f "prototype" p #t #f #f))
     f))
 
 (define (es-fn-call f this-val args)
@@ -3716,104 +3645,97 @@
         (es-filter-syms all (+ i 1) n out))))
 
 (define (es-enum-own-props o kind)
-  (let ((ks (es-own-keys o #f #t)))
-    (es-enum-own-loop o ks 0 (es-arr-len ks) kind (es-arr-new))))
-
-(define (es-enum-own-loop o ks i n kind out)
-  (js-tick)
-  (if (>= i n) out
-      (let ((k (es-arg ks i)))
-        (let ((d (es-get-own-desc o k)))
-          (if (and (not (es-nil? d)) (not (= (rawget d "enumerable") #f)))
-              (cond ((= kind "key") (es-arr-push out k))
-                    ((= kind "value") (es-arr-push out (es-obj-get o k)))
-                    (else (es-arr-push out (es-args-2 k (es-obj-get o k))))))
-          (es-enum-own-loop o ks (+ i 1) n kind out)))))
+  (let ((ks (es-own-keys o #f #t)) (out (es-arr-new)))
+    (let ((n (es-arr-len ks)))
+      (let loop ((i 0))
+        (js-tick)
+        (if (>= i n) out
+            (let ((k (es-arg ks i)))
+              (let ((d (es-get-own-desc o k)))
+                (when (and (not (es-nil? d)) (not (= (rawget d "enumerable") #f)))
+                  (match kind
+                    ("key" (es-arr-push out k))
+                    ("value" (es-arr-push out (es-obj-get o k)))
+                    (_ (es-arr-push out (es-args-2 k (es-obj-get o k)))))))
+              (loop (+ i 1))))))))
 
 (define (es-test-integrity o is-freeze)
-  (if (not (es-object-or-fn? o))
-      #t
-      (if (es-proxy-is-ext o)
-          #f
-          (let ((ks (es-own-keys o #t #t)))
-            (es-check-integrity-loop o ks 0 (es-arr-len ks) is-freeze)))))
+  (cond ((not (es-object-or-fn? o)) #t)
+        ((es-proxy-is-ext o) #f)
+        (else
+         (let ((ks (es-own-keys o #t #t)))
+           (let ((n (es-arr-len ks)))
+             (let loop ((i 0))
+               (js-tick)
+               (if (>= i n) #t
+                   (let ((d (es-get-own-desc o (es-arg ks i))))
+                     (if (and (not (es-nil? d))
+                              (or (not (= (rawget d "configurable") #f))
+                                  (and is-freeze
+                                       (not (es-desc-is-accessor? d))
+                                       (not (= (rawget d "writable") #f)))))
+                         #f
+                         (loop (+ i 1)))))))))))
 
 (define (es-set-integrity o is-freeze)
-  (if (es-object-or-fn? o)
-      (do (es-proxy-prevent-ext o #t)
-          (let ((ks (es-own-keys o #t #t)))
-            (es-set-integrity-loop o ks 0 (es-arr-len ks) is-freeze))))
+  (when (es-object-or-fn? o)
+    (es-proxy-prevent-ext o #t)
+    (let ((ks (es-own-keys o #t #t)))
+      (let ((n (es-arr-len ks)))
+        (let loop ((i 0))
+          (when (< i n)
+            (js-tick)
+            (let ((k (es-arg ks i)))
+              (if (es-proxy? o)
+                  (let ((d (if is-freeze (es-get-own-desc o k) nil))
+                        (nd (record "configurable" #f)))
+                    (when (and is-freeze (not (es-nil? d)) (not (es-desc-is-accessor? d)))
+                      (rawset nd "writable" #f))
+                    (es-define-prop o k nd))
+                  (let ((descs (es-ensure-descs o))
+                        (d (es-get-own-desc o k)))
+                    (unless (es-nil? d)
+                      (rawset d "configurable" #f)
+                      (when (and is-freeze (not (es-desc-is-accessor? d)))
+                        (rawset d "writable" #f))
+                      (rawset descs (es-prop-key k) d)))))
+            (loop (+ i 1)))))))
   o)
 
-(define (es-set-integrity-loop o ks i n is-freeze)
-  (if (< i n)
-      (let ((k (es-arg ks i)))
-        (js-tick)
-        (if (es-proxy? o)
-            (let ((d (if is-freeze (es-get-own-desc o k) nil))
-                  (nd (table)))
-              (rawset nd "configurable" #f)
-              (if (and is-freeze (not (es-nil? d)) (not (es-desc-is-accessor? d)))
-                  (rawset nd "writable" #f))
-              (es-define-prop o k nd))
-            (let ((descs (es-ensure-descs o))
-                  (d (es-get-own-desc o k)))
-              (if (not (es-nil? d))
-                  (do (rawset d "configurable" #f)
-                      (if (and is-freeze (not (es-desc-is-accessor? d)))
-                          (rawset d "writable" #f))
-                      (rawset descs (es-prop-key k) d)))))
-        (es-set-integrity-loop o ks (+ i 1) n is-freeze))))
-
-(define (es-check-integrity-loop o ks i n is-freeze)
-  (js-tick)
-  (if (>= i n)
-      #t
-      (let ((d (es-get-own-desc o (es-arg ks i))))
-        (if (and (not (es-nil? d))
-                 (or (not (= (rawget d "configurable") #f))
-                     (and is-freeze
-                          (not (es-desc-is-accessor? d))
-                          (not (= (rawget d "writable") #f)))))
-            #f
-            (es-check-integrity-loop o ks (+ i 1) n is-freeze)))))
-
 (define (es-define-props o props)
-  (if (not (es-object-or-fn? o))
-      (es-throw-type-error "Object.defineProperties called on non-object"))
+  (unless (es-object-or-fn? o)
+    (es-throw-type-error "Object.defineProperties called on non-object"))
   (let ((po (es-to-object props)))
     (let ((ks (es-own-keys po #t #t)))
-      (es-define-props-loop o po ks 0 (es-arr-len ks))
+      (let ((n (es-arr-len ks)))
+        (let loop ((i 0))
+          (when (< i n)
+            (js-tick)
+            (let ((k (es-arg ks i)))
+              (let ((d (es-get-own-desc po k)))
+                (when (and (not (es-nil? d)) (not (= (rawget d "enumerable") #f)))
+                  (es-define-prop o k (es-obj-get po k)))))
+            (loop (+ i 1)))))
       o)))
-
-(define (es-define-props-loop o props ks i n)
-  (if (< i n)
-      (let ((k (es-arg ks i)))
-        (js-tick)
-        (let ((d (es-get-own-desc props k)))
-          (if (and (not (es-nil? d)) (not (= (rawget d "enumerable") #f)))
-              (es-define-prop o k (es-obj-get props k))))
-        (es-define-props-loop o props ks (+ i 1) n))))
 
 (define (es-assign-loop target args i n)
   (js-tick)
   (if (>= i n)
       target
       (let ((src (es-arg args i)))
-        (if (not (es-nullish? src))
-            (let ((from (es-to-object src)))
-              (let ((ks (es-own-keys from #t #t)))
-                (es-assign-copy target from ks 0 (es-arr-len ks)))))
+        (unless (es-nullish? src)
+          (let ((from (es-to-object src)))
+            (let ((ks (es-own-keys from #t #t)))
+              (let ((kn (es-arr-len ks)))
+                (let loop ((j 0))
+                  (when (< j kn)
+                    (js-tick)
+                    (let ((k (es-arg ks j)))
+                      (let ((d (es-get-own-desc from k)))
+                        (when (and (not (es-nil? d)) (not (= (rawget d "enumerable") #f)))
+                          (es-obj-set-with target k (es-obj-get from k) #t))))
+                    (loop (+ j 1))))))))
         (es-assign-loop target args (+ i 1) n))))
-
-(define (es-assign-copy target src ks i n)
-  (js-tick)
-  (if (< i n)
-      (let ((k (es-arg ks i)))
-        (let ((d (es-get-own-desc src k)))
-          (if (and (not (es-nil? d)) (not (= (rawget d "enumerable") #f)))
-              (es-obj-set-with target k (es-obj-get src k) #t)))
-        (es-assign-copy target src ks (+ i 1) n))))
 
 (define (es-ident-name? s i n)
   (js-tick)
@@ -3842,13 +3764,9 @@
 
 (define (es-arr-slice-from arr i n)
   (let ((out (es-arr-new)))
-    (es-arr-slice-loop arr i n out)))
-
-(define (es-arr-slice-loop arr i n out)
-  (if (>= i n) out
-      (do (js-tick)
-          (es-arr-push out (es-arg arr i))
-          (es-arr-slice-loop arr (+ i 1) n out))))
+    (let loop ((j i))
+      (if (>= j n) out
+          (do (js-tick) (es-arr-push out (es-arg arr j)) (loop (+ j 1)))))))
 
 (define (es-arr-species-create orig len)
   (let ((make-plain (fn ()
@@ -3867,18 +3785,14 @@
                          ((es-is-ctor? sc) (es-new sc (es-args-1 len)))
                          (else (es-throw-type-error "Array species is not a constructor"))))))))))
 
-(define (es-create-list-loop obj i n out)
-  (js-tick)
-  (if (>= i n)
-      out
-      (do (es-arr-push out (es-obj-get obj (es-num-to-str i)))
-          (es-create-list-loop obj (+ i 1) n out))))
-
 (define (es-create-list-from-array-like obj)
-  (if (not (es-object-or-fn? obj))
-      (es-throw-type-error "CreateListFromArrayLike called on non-object"))
-  (let ((n (es-to-len (es-obj-get obj "length"))))
-    (es-create-list-loop obj 0 n (es-arr-new))))
+  (unless (es-object-or-fn? obj)
+    (es-throw-type-error "CreateListFromArrayLike called on non-object"))
+  (let ((n (es-to-len (es-obj-get obj "length"))) (out (es-arr-new)))
+    (let loop ((i 0))
+      (js-tick)
+      (if (>= i n) out
+          (do (es-arr-push out (es-obj-get obj (es-num-to-str i))) (loop (+ i 1)))))))
 
 (define (es-arr-slice-from-obj o i n out)
   (es-arr-slice-from-obj-k o i n out 0))
@@ -3899,12 +3813,6 @@
         (if (< n 0)
             (let ((c (+ len n))) (if (< c 0) 0 c))
             (if (> n len) len n)))))
-
-(define (es-arr-push-many a args i n)
-  (if (< i n)
-      (do (js-tick)
-          (es-arr-push a (es-arg args i))
-          (es-arr-push-many a args (+ i 1) n))))
 
 (define (es-arr-join a sep i n acc)
   (if (>= i n) acc
@@ -3981,30 +3889,27 @@
   out)
 
 (define (es-arr-filter a cb ta i len out to)
-  (let ((b (table)))
-    (rawset b "t" to)
+  (let ((b (record "t" to)))
     (es-arr-walk a len #f
       (fn (idx v)
-        (if (es-to-bool (es-fn-call cb ta (es-args-3 v idx a)))
-            (let ((cur (rawget b "t")))
-              (es-from-async-set-el out cur v)
-              (rawset b "t" (+ cur 1))))
+        (when (es-to-bool (es-fn-call cb ta (es-args-3 v idx a)))
+          (let ((cur (rawget b "t")))
+            (es-from-async-set-el out cur v)
+            (rawset b "t" (+ cur 1))))
         #f))
-    (if (es-arr? out) (rawset out "length" (rawget b "t")))
+    (when (es-arr? out) (rawset out "length" (rawget b "t")))
     out))
 
 (define (es-arr-reduce-step a cb len rev has-init init)
-  (let ((b (table)))
-    (rawset b "h" has-init)
-    (rawset b "v" init)
+  (let ((b (record "h" has-init "v" init)))
     (es-arr-walk a len rev
       (fn (idx v)
         (if (rawget b "h")
             (rawset b "v" (es-fn-call cb ES-UNDEF (es-args-4 (rawget b "v") v idx a)))
             (do (rawset b "h" #t) (rawset b "v" v)))
         #f))
-    (if (not (rawget b "h"))
-        (es-throw-type-error "Reduce of empty array with no initial value"))
+    (unless (rawget b "h")
+      (es-throw-type-error "Reduce of empty array with no initial value"))
     (rawget b "v")))
 
 (define (es-arr-reduce-find-init a cb i len) (es-arr-reduce-step a cb len #f #f ES-UNDEF))
@@ -4118,13 +4023,11 @@
             (es-math-hypot args (+ i 1) n (+ sum (* x x)))))))
 
 (define (es-math-clz32 n)
-  (if (= n 0) 32 (es-math-clz32-loop n 0)))
-
-(define (es-math-clz32-loop n c)
-  (js-tick)
-  (if (or (>= c 32) (not (= (& n 2147483648) 0)))
-      c
-      (es-math-clz32-loop (<< n 1) (+ c 1))))
+  (if (= n 0) 32
+      (let loop ((x n) (c 0))
+        (js-tick)
+        (if (or (>= c 32) (not (= (& x 2147483648) 0))) c
+            (loop (<< x 1) (+ c 1))))))
 
 (define (es-math-min args i n acc)
   (if (>= i n) acc
@@ -4198,32 +4101,6 @@
         ((and (>= b 97) (<= b 102)) (+ (- b 97) 10))
         ((and (>= b 65) (<= b 70)) (+ (- b 65) 10))
         (else 0)))
-
-(define (es-radix-str-mod-loop s i n base m acc)
-  (js-tick)
-  (if (> i n)
-      acc
-      (let ((d (es-digit-val (ES-STR-BYTE s i))))
-        (es-radix-str-mod-loop s (+ i 1) n base m (ES-MATH-FMOD (+ (* acc base) d) m)))))
-
-(define (es-bigint-mod-pow2 bi bits)
-  (let ((s (rawget bi ES-PRIM-VAL))
-        (m (^ 2.0 bits)))
-    (let ((slen (ES-STR-LEN s)))
-      (if (= slen 0)
-          0.0
-          (let ((neg (= (ES-STR-BYTE s 1) 45)))
-            (let ((body (if neg (ES-STR-SUB s 2 slen) s))
-                  (blen (if neg (- slen 1) slen)))
-              (let ((has-pfx (and (> blen 2) (= (ES-STR-BYTE body 1) 48))))
-                (let ((b2 (if has-pfx (ES-STR-BYTE body 2) 0)))
-                  (let ((base (cond ((or (= b2 120) (= b2 88)) 16.0)
-                                    ((or (= b2 111) (= b2 79)) 8.0)
-                                    ((or (= b2 98) (= b2 66)) 2.0)
-                                    (else 10.0)))
-                        (start (if (or (= b2 120) (= b2 88) (= b2 111) (= b2 79) (= b2 98) (= b2 66)) 3 1)))
-                    (let ((r (es-radix-str-mod-loop body start blen base m 0.0)))
-                      (if (and neg (> r 0.0)) (- m r) r)))))))))))
 
 (define (es-bigint-norm-str v)
   (let ((n (ES-STR-LEN v)))
@@ -4620,13 +4497,6 @@
               (let ((n (es-to-len (es-obj-get src "length"))))
                 (es-arr-from-like-loop src mapfn this-arg 0 n (es-from-async-make-out this-ctor arr-ctor n))))))))
 
-(define (es-arr-map-with-idx arr mapfn this-arg i n out)
-  (js-tick)
-  (if (>= i n)
-      out
-      (do (es-arr-push out (es-fn-call mapfn this-arg (es-args-2 (es-arg arr i) i)))
-          (es-arr-map-with-idx arr mapfn this-arg (+ i 1) n out))))
-
 (define (es-arr-sort-cmp a b cmp)
   (cond ((and (es-undef? a) (es-undef? b)) 0)
         ((es-undef? a) 1)
@@ -4675,15 +4545,6 @@
             (do (rawset arr (es-num-to-str (+ j 1)) prev)
                 (es-arr-sort-shift arr cur cmp (- j 1)))
             (rawset arr (es-num-to-str (+ j 1)) cur)))))
-
-(define (es-map-find items k i n)
-  (js-tick)
-  (if (>= i n)
-      ES-NO-PROP
-      (let ((pair (es-arg items i)))
-        (if (es-same-value-zero (es-arg pair 0) k)
-            (es-arg pair 1)
-            (es-map-find items k (+ i 1) n)))))
 
 (define (es-map-set m k v)
   (let ((items (rawget m ES-MAP-KEY)))
@@ -5029,17 +4890,15 @@
                 (do (es-close-iter-quiet it) (fail err))
                 (es-from-entries-iter it next-fn out)))))))
 
-(define (es-init-str-obj-loop o v i n)
-  (js-tick)
-  (if (< i n)
-      (do (es-def-data-desc o (es-num-to-str i) (js-str-char-at v i) #f #t #f)
-          (es-init-str-obj-loop o v (+ i 1) n))))
-
 (define (es-init-str-obj o v)
   (let ((len (js-str-len v)))
     (rawset o ES-PRIM-VAL v)
     (es-def-data-desc o "length" len #f #f #f)
-    (es-init-str-obj-loop o v 0 len)
+    (let loop ((i 0))
+      (js-tick)
+      (when (< i len)
+        (es-def-data-desc o (es-num-to-str i) (js-str-char-at v i) #f #t #f)
+        (loop (+ i 1))))
     o))
 
 (define (es-from-entries-loop items i n out)
@@ -5240,13 +5099,12 @@
 (define (es-proxy-new target handler)
   (if (or (not (es-object-or-fn? target)) (not (es-object-or-fn? handler)))
       (es-throw-type-error "Cannot create proxy with a non-object as target or handler")
-      (let ((p (table)))
-        (rawset p ES-TAG-KEY (if (es-fn? target) ES-KIND-FN ES-KIND-OBJ))
-        (rawset p ES-IS-CTOR (and (es-fn? target) (not (and (es-tbl? target) (rawequal (rawget target ES-IS-CTOR) #f)))))
-        (rawset p ES-PROXY-TARGET target)
-        (rawset p ES-PROXY-HANDLER handler)
-        (rawset p ES-PROXY-REVOKED #f)
-        p)))
+      (record
+        ES-TAG-KEY (if (es-fn? target) ES-KIND-FN ES-KIND-OBJ)
+        ES-IS-CTOR (and (es-fn? target) (not (and (es-tbl? target) (rawequal (rawget target ES-IS-CTOR) #f))))
+        ES-PROXY-TARGET target
+        ES-PROXY-HANDLER handler
+        ES-PROXY-REVOKED #f)))
 
 (define (es-make-agg-err errs msg)
   (let ((g (rawget ES-R "global")))
@@ -5258,13 +5116,6 @@
             (rawset o "message" msg)
             (rawset o "errors" errs)
             o)))))
-
-(define (es-map-init-loop m src i n)
-  (js-tick)
-  (if (< i n)
-      (let ((pair (es-arg src i)))
-        (es-map-set m (es-obj-get pair 0) (es-obj-get pair 1))
-        (es-map-init-loop m src (+ i 1) n))))
 
 (define (es-str-raw-join raw args i n acc)
   (js-tick)
@@ -5292,35 +5143,24 @@
 
 (define (es-realm-snap-into snap)
   (let ((ks (es-realm-collect-keys nil (es-arr-new))))
-    (es-realm-snap-loop ks 0 (es-arr-len ks) snap)))
+    (let ((n (es-arr-len ks)))
+      (let loop ((i 0))
+        (js-tick)
+        (if (>= i n) snap
+            (let ((k (es-arg ks i))) (rawset snap k (rawget ES-R k)) (loop (+ i 1))))))))
 
-(define (es-realm-snap)
-  (es-realm-snap-into (table)))
-
-(define (es-realm-snap-loop ks i n snap)
-  (js-tick)
-  (if (>= i n) snap
-      (let ((k (es-arg ks i)))
-        (rawset snap k (rawget ES-R k))
-        (es-realm-snap-loop ks (+ i 1) n snap))))
+(define (es-realm-snap) (es-realm-snap-into (table)))
 
 (define (es-realm-load snap)
   (let ((ks (es-realm-collect-keys nil (es-arr-new))))
-    (es-realm-clear-loop ks 0 (es-arr-len ks)))
-  (es-realm-copy-in snap nil))
-
-(define (es-realm-clear-loop ks i n)
-  (js-tick)
-  (if (< i n)
-      (do (rawset ES-R (es-arg ks i) nil)
-          (es-realm-clear-loop ks (+ i 1) n))))
-
-(define (es-realm-copy-in snap k)
-  (js-tick)
-  (let-values ((nk nv) (ES-NEXT snap k))
-    (if (not (es-nil? nk))
-        (do (rawset ES-R nk nv)
-            (es-realm-copy-in snap nk)))))
+    (let ((n (es-arr-len ks)))
+      (let loop ((i 0))
+        (js-tick)
+        (when (< i n) (rawset ES-R (es-arg ks i) nil) (loop (+ i 1))))))
+  (let loop ((k nil))
+    (js-tick)
+    (let-values ((nk nv) (ES-NEXT snap k))
+      (unless (es-nil? nk) (rawset ES-R nk nv) (loop nk)))))
 
 (define (es-realm-with snap thunk)
   (let ((prev (es-realm-snap))
