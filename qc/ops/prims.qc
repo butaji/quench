@@ -210,6 +210,8 @@
                     1))))))
 (defprim js-new-ret val (prim::js_new_ret value value value) 4
   (fn (o r) (select (or (is-table r) (is-tag r crate::value::TAG_FUNC)) r o)))
+(defprim js-i32-int val (prim::js_i32_int value value) 3
+  (fn (x) (box-int (sshr (ishl (as-int x) 32) 32))))
 (defprim not val (prim::not value value) 8 (fn (x) (boolean (not (truth x)))))
 (defprim arith opt (prim::arith arith value value opt-value) 13
   (fn (op x y)
@@ -492,6 +494,7 @@
 
 ; The runtime: every fallback, exact (coercions, metamethods, errors).
 (defprim rt-arith try Vm::arith 60)
+(defprim rt-js-to-i32 try Vm::js_to_i32 10)
 (defprim rt-equal try Vm::equal 30)
 (defprim rt-order try Vm::order 40)
 (defprim rt-get-str try Vm::index_str 40)
