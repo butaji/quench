@@ -51,6 +51,15 @@
 (defword (boolean c) (select c crate::value::TRUE_BITS crate::value::FALSE_BITS))
 (defword (flag x) (ne x 0))
 
+; ---- an immediate (i X) is the integer its signed field (z X) holds, boxed: what is known of it
+; is read, not tested (qc/unfold-prims.qc applies these laws) ----
+(deflaw (tag (i f)) crate::value::TAG_INT)
+(deflaw (is-float (i f)) 0)
+(deflaw (as-int (i f)) (z f))
+(deflaw (top (i f)) (ishl (z f) (box-shift)))
+(deflaw (number (i f)) (sitof (z f)))
+(deflaw (both-int x (i f)) (is-int x))
+(deflaw (both-int (i f) y) (is-int y))
 ; ---- integer arithmetic: unboxed in and out, else the slow path ----
 ; The payloads added in the top 48 bits, where signed overflow is the 48-bit overflow.
 (defword (top x) (ishl x (box-shift)))
