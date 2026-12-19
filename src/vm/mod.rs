@@ -36,7 +36,6 @@ use crate::heap::func::UpVal;
 use crate::heap::str::Str;
 use crate::heap::table::Table;
 use crate::value::Value;
-use fun::Fun;
 use frame::Ci;
 
 pub use arith::{Arith, N};
@@ -109,8 +108,7 @@ pub struct Vm {
     /// Open upvalues, by ascending stack slot.
     pub(crate) open: Vec<*mut UpVal>,
     /// The slot of the last open upvalue (null: none): a return closes upvalues when at or above.
-    pub(crate) open_top: *mut Value,
-    pub(crate) funs: Vec<*mut Fun>,
+    pub(crate) open_top: *const Value,
     /// Values pinned for the VM's lifetime (`root_forever`): roots of the collector.
     pinned: Vec<Value>,
     /// Scoped roots (`with_roots`, `rooted`): `scoped[..depth]` are the open scopes, innermost last.
@@ -170,8 +168,7 @@ impl Vm {
             func_meta: std::ptr::null_mut(),
             num_meta: std::ptr::null_mut(),
             open: Vec::new(),
-            open_top: std::ptr::null_mut(),
-            funs: Vec::new(),
+            open_top: std::ptr::null(),
             pinned: Vec::new(),
             scoped: Vec::new(),
             depth: 0,
@@ -243,11 +240,10 @@ impl Default for Vm {
 impl Drop for Vm {
     fn drop(&mut self) {
         self.flush();
-        // SAFETY: the reservations were made by `reserve` with these sizes; each `Fun` once.
+        // SAFETY: the reservations were made by `reserve` with these sizes.
         unsafe {
             std::alloc::dealloc(self.stack.cast(), Layout::array::<Value>(STACK_SLOTS).unwrap());
             std::alloc::dealloc(self.cis.cast(), Layout::array::<Ci>(FRAMES).unwrap());
-            self.funs.iter().for_each(|&f| drop(Box::from_raw(f)));
         }
     }
 }

@@ -249,6 +249,17 @@ pub fn mark_function(code: &mut [u64], starts: &[u32]) {
     t.funcs.insert(base, Func { starts: starts.to_vec().into_boxed_slice(), stubs: heads });
 }
 
+/// Retires the tier-up record of freed code `code` (its Fun is dropped): its stubs and its function.
+pub fn forget(code: &[u64]) {
+    let base = code.as_ptr() as usize;
+    let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(t) = guard.as_mut() {
+        if let Some(f) = t.funcs.remove(&base) {
+            f.stubs.iter().for_each(|a| drop(t.stubs.remove(a)));
+        }
+    }
+}
+
 /// The code image of the Blocks in `sources` for the address `base` (`crate::clif::emit`), calling the
 /// shims at the addresses `resolve` finds in the binary the image will run in.
 pub fn emit(sources: &[Vec<u8>], base: usize, resolve: Resolver<'_>) -> Result<Vec<u8>, String> {

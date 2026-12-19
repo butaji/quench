@@ -1,5 +1,6 @@
 //! Frame data prims: nil runs, upvalues, closures and variable arguments.
 
+use crate::heap::func::UpVal;
 use crate::value::{TAG_FUNC, Value};
 use crate::vm::Vm;
 use crate::vm::frame::closure;
@@ -15,21 +16,19 @@ pub(crate) fn nil_fill(base: *mut Value, a: usize, n: usize) {
 
 /// Upvalue `n` of the closure running at `base`.
 #[inline(always)]
-fn upval(base: *mut Value, n: usize) -> *mut Value {
-    // SAFETY: the running closure has the upvalues its code names.
-    unsafe { (*(*closure(base)).upval(n)).v }
+fn upval<'a>(base: *mut Value, n: usize) -> &'a mut UpVal {
+    // SAFETY: the running closure has the upvalues its code names, and they are live.
+    unsafe { &mut *(*closure(base)).upval(n) }
 }
 
 #[inline(always)]
 pub(crate) fn upval_get(base: *mut Value, n: usize) -> Value {
-    // SAFETY: an upvalue's variable is live.
-    unsafe { *upval(base, n) }
+    upval(base, n).get()
 }
 
 #[inline(always)]
 pub(crate) fn upval_set(base: *mut Value, n: usize, v: Value) {
-    // SAFETY: as `upval_get`.
-    unsafe { *upval(base, n) = v }
+    upval(base, n).set(v);
 }
 
 impl Vm {
@@ -43,7 +42,7 @@ impl Vm {
             let f = self.heap.func(fun, None, descs.len());
             for (i, d) in descs.iter().enumerate() {
                 let u = if d.in_stack { self.find_upval(base.add(usize::from(d.index))) } else { (*parent).upval(usize::from(d.index)) };
-                *(*f).upvals_mut().get_unchecked_mut(i) = u;
+                (*f).set_upval(i, u);
             }
             Value::ptr(TAG_FUNC, f)
         }

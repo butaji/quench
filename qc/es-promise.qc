@@ -68,16 +68,8 @@
 (define (es-prom? v)
   (and (es-tbl? v) (not (es-nil? (rawget v "[[PromiseState]]")))))
 
-(define (es-prom-ctor? v)
-  (and (es-fn? v) (not (and (es-js-fn? v) (rawequal (rawget v ES-IS-CTOR) #f)))))
-
 (define (es-prom-native fn-code name len)
   (let ((f (es-fn-wrap-native fn-code name len)))
-    (rawset f ES-IS-CTOR #f)
-    f))
-
-(define (es-prom-def-method proto name fn-code len)
-  (let ((f (es-def-method proto name fn-code len)))
     (rawset f ES-IS-CTOR #f)
     f))
 
@@ -106,13 +98,6 @@
         (do (rawset p "[[Reactions]]" (es-arr-new))
             (es-prom-flush-loop rxns 0 (es-arr-len rxns) is-ful val)))))
 
-(define (es-make-type-error msg)
-  (let ((te (rawget (rawget ES-R "global") "TypeError")))
-    (if (es-fn? te)
-        (es-new te (es-args-1 msg))
-        (let ((o (es-obj-new)))
-          (rawset o "name" "TypeError") (rawset o "message" msg) o))))
-
 (define (es-prom-make-resolvers p)
   (let ((already (table)) (pair (table)))
     (rawset already "v" #f)
@@ -126,7 +111,7 @@
                          (do (rawset already "v" #t)
                              (let ((val (es-arg a 0)))
                                (cond ((es-same-value val p)
-                                      (es-prom-settle p "rejected" (es-make-type-error "Chaining cycle detected for promise") #f))
+                                      (es-prom-settle p "rejected" (es-make-error "TypeError" "Chaining cycle detected for promise") #f))
                                      ((not (es-object-or-fn? val))
                                       (es-prom-settle p "fulfilled" val #t))
                                      (else
@@ -153,7 +138,7 @@
               p)))))
 
 (define (es-prom-new-cap ctor)
-  (if (not (es-prom-ctor? ctor))
+  (if (not (es-is-ctor? ctor))
       (es-throw-type-error "Promise constructor is not a constructor")
       (let ((cap (table)))
         (rawset cap "resolve" ES-UNDEF) (rawset cap "reject" ES-UNDEF)
@@ -167,16 +152,6 @@
                 (es-throw-type-error "Promise resolve or reject function is not callable"))
             (rawset cap "promise" p)
             cap)))))
-
-(define (es-prom-species-ctor o default-ctor)
-  (let ((c (es-obj-get o "constructor")))
-    (cond ((es-undef? c) default-ctor)
-          ((not (es-object-or-fn? c)) (es-throw-type-error "Promise constructor is not an object"))
-          (else
-           (let ((s (es-obj-get c (es-well-known-sym "species"))))
-             (cond ((es-nullish? s) default-ctor)
-                   ((es-prom-ctor? s) s)
-                   (else (es-throw-type-error "Promise species is not a constructor"))))))))
 
 (define (es-prom-resolve-cap ctor x)
   (if (and (es-prom? x) (es-same-value (es-obj-get x "constructor") ctor))
@@ -357,7 +332,7 @@
       (if (not rok)
           (es-prom-reject-cap cap (es-normalize-err pres))
           (if (not (es-object-or-fn? obj))
-              (es-prom-reject-cap cap (es-make-type-error "Promise keyed combinator requires an object"))
+              (es-prom-reject-cap cap (es-make-error "TypeError" "Promise keyed combinator requires an object"))
               (let ((okeys (es-arr-new)) (ovals (es-arr-new)))
                 (let-values ((cok cerr) (pcall (fn ()
                   (let ((all-k (es-own-keys obj #t #t)))
@@ -399,7 +374,7 @@
   (let ((cap (es-prom-new-cap PromCtor))
         (rec (if (es-obj? this) (rawget this "[[SyncIteratorRecord]]") nil)))
     (if (es-nil? rec)
-        (es-prom-reject-cap cap (es-make-type-error "AsyncFromSyncIterator method called on incompatible receiver"))
+        (es-prom-reject-cap cap (es-make-error "TypeError" "AsyncFromSyncIterator method called on incompatible receiver"))
         (let ((iter (rawget rec "iter")))
           (let-values ((mok mfn) (pcall (fn ()
             (if (= method "next") (rawget rec "next") (es-obj-get iter method)))))
@@ -410,13 +385,13 @@
                            (rawget cap "promise"))
                        (es-prom-reject-cap cap (es-arg args 0))))
                   ((not (es-fn? mfn))
-                   (es-prom-reject-cap cap (es-make-type-error (.. "Sync iterator " method " is not a function"))))
+                   (es-prom-reject-cap cap (es-make-error "TypeError" (.. "Sync iterator " method " is not a function"))))
                   (else
                    (let ((cargs (if (= (es-arg-len args) 0) (es-args-0) (es-args-1 (es-arg args 0)))))
                      (let-values ((rok res) (pcall (fn () (es-fn-call mfn iter cargs))))
                        (cond ((not rok) (es-prom-reject-cap cap (es-normalize-err res)))
                              ((not (es-object-or-fn? res))
-                              (es-prom-reject-cap cap (es-make-type-error "Iterator result is not an object")))
+                              (es-prom-reject-cap cap (es-make-error "TypeError" "Iterator result is not an object")))
                              (else (es-afsi-wrap-cont PromCtor cap res rec close-on-rej))))))))))))
 
 (define (es-make-async-from-sync-iter sync-rec)
@@ -432,19 +407,19 @@
 (define (es-install-async-iters obj-proto PromCtor)
   (let ((ai-proto (es-obj-new-proto obj-proto)))
     (rawset ES-R "AsyncIterator.prototype" ai-proto)
-    (let ((f-ai (es-prom-def-method ai-proto (es-well-known-sym "asyncIterator") (fn (t a) t) 0)))
+    (let ((f-ai (es-def-method-nc ai-proto (es-well-known-sym "asyncIterator") (fn (t a) t) 0)))
       (es-prom-def-desc f-ai "name" (let ((d (table))) (rawset d "value" "[Symbol.asyncIterator]") (rawset d "writable" #f) d))
       (es-prom-def-desc ai-proto (es-well-known-sym "asyncIterator") (let ((d (table))) (rawset d "value" f-ai) (rawset d "writable" #t) d)))
-    (let ((f-ad (es-prom-def-method ai-proto (es-well-known-sym "asyncDispose")
+    (let ((f-ad (es-def-method-nc ai-proto (es-well-known-sym "asyncDispose")
                   (fn (this args)
                     (let ((cap (es-prom-new-cap PromCtor)))
                       (let-values ((rok ret-fn) (pcall (fn () (es-obj-get this "return"))))
                         (cond ((not rok) (es-prom-reject-cap cap (es-normalize-err ret-fn)))
                               ((es-undef? ret-fn)
-                               (es-fn-call (rawget cap "resolve") ES-UNDEF (es-args-1 ES-UNDEF))
-                               (rawget cap "promise"))
+                               (do (es-fn-call (rawget cap "resolve") ES-UNDEF (es-args-1 ES-UNDEF))
+                                   (rawget cap "promise")))
                               ((not (es-fn? ret-fn))
-                               (es-prom-reject-cap cap (es-make-type-error "return is not a function")))
+                               (es-prom-reject-cap cap (es-make-error "TypeError" "return is not a function")))
                               (else
                                (let-values ((cok cres) (pcall (fn () (es-fn-call ret-fn this (es-args-0)))))
                                  (if (not cok)
@@ -458,9 +433,9 @@
       (es-prom-def-desc ai-proto (es-well-known-sym "asyncDispose") (let ((d (table))) (rawset d "value" f-ad) (rawset d "writable" #t) d)))
     (let ((afsi-proto (es-obj-new-proto ai-proto)))
       (rawset ES-R "AsyncFromSyncIterator.prototype" afsi-proto)
-      (es-prom-def-method afsi-proto "next" (fn (t a) (es-afsi-step PromCtor t "next" a #t)) 0)
-      (es-prom-def-method afsi-proto "return" (fn (t a) (es-afsi-step PromCtor t "return" a #f)) 0)
-      (es-prom-def-method afsi-proto "throw" (fn (t a) (es-afsi-step PromCtor t "throw" a #t)) 0)
+      (es-def-method-nc afsi-proto "next" (fn (t a) (es-afsi-step PromCtor t "next" a #t)) 0)
+      (es-def-method-nc afsi-proto "return" (fn (t a) (es-afsi-step PromCtor t "return" a #f)) 0)
+      (es-def-method-nc afsi-proto "throw" (fn (t a) (es-afsi-step PromCtor t "throw" a #t)) 0)
       (rawset ES-R "make-async-from-sync-iter" es-make-async-from-sync-iter))))
 
 ; ---- Installer ----
@@ -475,22 +450,21 @@
               (if (and (es-object-or-fn? this) (not (rawequal this global)) (es-nil? (rawget this "[[PromiseState]]")))
                   (es-prom-init this (es-arg args 0))
                   (es-prom-init (es-obj-new-proto prom-proto) (es-arg args 0)))) 1)))
-      (let ((tag-desc (table)) (sp-desc (table)))
+      (let ((tag-desc (table)))
         (rawset tag-desc "value" "Promise") (rawset tag-desc "writable" #f)
-        (es-prom-def-desc prom-proto (es-well-known-sym "toStringTag") tag-desc)
-        (rawset sp-desc "get" (es-prom-native (fn (t a) t) "get [Symbol.species]" 0))
-        (es-prom-def-desc PromCtor (es-well-known-sym "species") sp-desc))
-      (es-prom-def-method prom-proto "then"
+        (es-prom-def-desc prom-proto (es-well-known-sym "toStringTag") tag-desc))
+      (es-def-desc PromCtor (es-well-known-sym "species") (es-prom-native (fn (t a) t) "get [Symbol.species]" 0) nil #f #t)
+      (es-def-method-nc prom-proto "then"
         (fn (this args)
           (if (not (es-prom? this)) (es-throw-type-error "Promise.prototype.then called on non-promise"))
           (es-prom-then-cap this (es-arg args 0) (es-arg args 1)
-            (es-prom-new-cap (es-prom-species-ctor this PromCtor)))) 2)
-      (es-prom-def-method prom-proto "catch"
+            (es-prom-new-cap (es-species-ctor this PromCtor)))) 2)
+      (es-def-method-nc prom-proto "catch"
         (fn (this args) (es-fn-call (es-obj-get this "then") this (es-args-2 ES-UNDEF (es-arg args 0)))) 1)
-      (es-prom-def-method prom-proto "finally"
+      (es-def-method-nc prom-proto "finally"
         (fn (this args)
           (if (not (es-object-or-fn? this)) (es-throw-type-error "Promise.prototype.finally called on non-object"))
-          (let ((on-fin (es-arg args 0)) (c (es-prom-species-ctor this PromCtor)))
+          (let ((on-fin (es-arg args 0)) (c (es-species-ctor this PromCtor)))
             (if (not (es-fn? on-fin))
                 (es-fn-call (es-obj-get this "then") this (es-args-2 on-fin on-fin))
                 (let ((wrap-fin (fn (mk)
@@ -500,26 +474,26 @@
                   (es-fn-call (es-obj-get this "then") this
                     (es-args-2 (wrap-fin (fn (v) (fn (t2 a2) v)))
                                (wrap-fin (fn (err) (fn (t2 a2) (fail (es-err-wrap err))))))))))) 1)
-      (es-prom-def-method PromCtor "resolve"
+      (es-def-method-nc PromCtor "resolve"
         (fn (this args)
           (if (not (es-object-or-fn? this)) (es-throw-type-error "Promise.resolve called on non-object"))
           (es-prom-resolve-cap this (es-arg args 0))) 1)
-      (es-prom-def-method PromCtor "reject"
+      (es-def-method-nc PromCtor "reject"
         (fn (this args) (es-prom-reject-cap (es-prom-new-cap this) (es-arg args 0))) 1)
-      (es-prom-def-method PromCtor "all" (fn (this args) (es-prom-iter-combinator this (es-arg args 0) "all")) 1)
-      (es-prom-def-method PromCtor "race" (fn (this args) (es-prom-iter-combinator this (es-arg args 0) "race")) 1)
-      (es-prom-def-method PromCtor "allSettled" (fn (this args) (es-prom-iter-combinator this (es-arg args 0) "settled")) 1)
-      (es-prom-def-method PromCtor "any" (fn (this args) (es-prom-iter-combinator this (es-arg args 0) "any")) 1)
-      (es-prom-def-method PromCtor "allKeyed" (fn (this args) (es-prom-keyed-combinator this (es-arg args 0) "all")) 1)
-      (es-prom-def-method PromCtor "allSettledKeyed" (fn (this args) (es-prom-keyed-combinator this (es-arg args 0) "settled")) 1)
-      (es-prom-def-method PromCtor "withResolvers"
+      (es-def-method-nc PromCtor "all" (fn (this args) (es-prom-iter-combinator this (es-arg args 0) "all")) 1)
+      (es-def-method-nc PromCtor "race" (fn (this args) (es-prom-iter-combinator this (es-arg args 0) "race")) 1)
+      (es-def-method-nc PromCtor "allSettled" (fn (this args) (es-prom-iter-combinator this (es-arg args 0) "settled")) 1)
+      (es-def-method-nc PromCtor "any" (fn (this args) (es-prom-iter-combinator this (es-arg args 0) "any")) 1)
+      (es-def-method-nc PromCtor "allKeyed" (fn (this args) (es-prom-keyed-combinator this (es-arg args 0) "all")) 1)
+      (es-def-method-nc PromCtor "allSettledKeyed" (fn (this args) (es-prom-keyed-combinator this (es-arg args 0) "settled")) 1)
+      (es-def-method-nc PromCtor "withResolvers"
         (fn (this args)
           (let ((cap (es-prom-new-cap this)) (out (es-obj-new)))
             (rawset out "promise" (rawget cap "promise"))
             (rawset out "resolve" (rawget cap "resolve"))
             (rawset out "reject" (rawget cap "reject"))
             out)) 0)
-      (es-prom-def-method PromCtor "try"
+      (es-def-method-nc PromCtor "try"
         (fn (this args)
           (let ((cap (es-prom-new-cap this)) (f (es-arg args 0))
                 (rest (es-arr-slice-from args 1 (es-arg-len args))))

@@ -23,7 +23,7 @@ fn tab<'a>(t: Value) -> &'a mut Table {
 impl Vm {
     pub(crate) fn metatable(&self, v: Value) -> *mut Table {
         match v.tag() {
-            TAG_TABLE => tab(v).meta,
+            TAG_TABLE => tab(v).meta(),
             TAG_STR => self.string_meta,
             TAG_FUNC => self.func_meta,
             _ if v.is_int() || v.is_float() => self.num_meta,
@@ -168,18 +168,18 @@ impl Vm {
             TAG_TABLE => {
                 let tp = tab(t);
                 // SAFETY: shapes are permanent.
-                if unsafe { (*tp.shape).dict } {
+                if unsafe { (*tp.shape()).dict } {
                     Self::fill_dict(tp, kv, s);
                     return self.index(t, kv);
                 }
                 // SAFETY: a table's shape is permanent and live.
-                let slot = unsafe { Shape::find(tp.shape, key) };
+                let slot = unsafe { Shape::find(tp.shape(), key) };
                 if slot != NO_SLOT && !tp.slots()[slot as usize].is_nil() {
                     // SAFETY: `s` is a site of the running function.
-                    unsafe { *s = Site { shape: tp.shape, slot, ..Site::EMPTY } };
+                    unsafe { *s = Site { shape: tp.shape(), slot, ..Site::EMPTY } };
                     return Ok(tp.slots()[slot as usize]);
                 }
-                (tp.shape, slot, tp.meta)
+                (tp.shape(), slot, tp.meta())
             }
             TAG_STR => (self.heap.shapes.string, NO_SLOT, self.string_meta),
             _ => return self.index(t, kv),
@@ -202,7 +202,7 @@ impl Vm {
 
     /// Caches dictionary table `t`'s entry of `key` at site `s`, when it holds a non-nil value.
     fn fill_dict(t: &Table, key: Value, s: *mut Site) {
-        if let Some(e) = t.hash.find(key).filter(|&e| !t.hash.ents()[e].1.is_nil()) {
+        if let Some(e) = t.hash().find(key).filter(|&e| !t.hash().ents()[e].1.is_nil()) {
             // SAFETY: `s` is a site of the running function.
             unsafe { *s = Site { shape: DICT_ENTRY, slot: e as u32, holder: key, ..Site::EMPTY } };
         }
@@ -213,7 +213,7 @@ impl Vm {
     fn string_hit(t: Value, m: *mut Table, s: *const Site) -> Option<Value> {
         // SAFETY: `m` is a live metatable, `s` a site; `mslot` is a slot of `mshape`.
         unsafe {
-            let hit = t.is(TAG_STR) && (*m).shape == (*s).mshape && (*s).valid && (*m).slots()[(*s).mslot as usize] == (*s).holder;
+            let hit = t.is(TAG_STR) && (*m).shape() == (*s).mshape && (*s).valid && (*m).slots()[(*s).mslot as usize] == (*s).holder;
             hit.then(|| (*s).value)
         }
     }
@@ -226,8 +226,8 @@ impl Vm {
         unsafe {
             let index = self.name(Name::Index);
             let m = &*meta;
-            let mslot = Shape::find(m.shape, index);
-            if (*m.shape).dict || mslot == NO_SLOT {
+            let mslot = Shape::find(m.shape(), index);
+            if (*m.shape()).dict || mslot == NO_SLOT {
                 return None;
             }
             // Each table is watched as the walk reaches it: one the walk then rejects only
@@ -244,16 +244,16 @@ impl Vm {
                 let ht = h.as_ptr::<Table>();
                 (*ht).watch(dep);
                 let v = (*ht).get_str(key);
-                if !v.is_nil() || (*ht).meta.is_null() {
+                if !v.is_nil() || (*ht).meta().is_null() {
                     break v;
                 }
-                (*(*ht).meta).watch(dep);
-                h = (*(*ht).meta).get_str(index);
+                (*(*ht).meta()).watch(dep);
+                h = (*(*ht).meta()).get_str(index);
                 if h.is_nil() {
                     break Value::NIL;
                 }
             };
-            *s = Site { shape, slot, mslot, mshape: m.shape, holder, value, next: std::ptr::null(), valid: true };
+            *s = Site { shape, slot, mslot, mshape: m.shape(), holder, value, next: std::ptr::null(), valid: true };
             Some(value)
         }
     }
@@ -266,13 +266,13 @@ impl Vm {
             return self.newindex(t, kv, v, Grow::Create);
         }
         let tp = tab(t);
-        let (before, meta) = (tp.shape, tp.meta);
+        let (before, meta) = (tp.shape(), tp.meta());
         // SAFETY: metatables are live; shapes permanent.
         let mshape = unsafe {
             if meta.is_null() {
                 std::ptr::null()
-            } else if !(*(*meta).shape).dict && Shape::find((*meta).shape, self.name(Name::NewIndex)) == NO_SLOT {
-                (*meta).shape
+            } else if !(*(*meta).shape()).dict && Shape::find((*meta).shape(), self.name(Name::NewIndex)) == NO_SLOT {
+                (*meta).shape()
             } else {
                 return self.newindex(t, kv, v, Grow::Create);
             }
@@ -289,8 +289,8 @@ impl Vm {
             }
             let next = if slot != NO_SLOT {
                 std::ptr::null()
-            } else if !(*tp.shape).dict && Shape::len(tp.shape) == Shape::len(before) + 1 {
-                tp.shape
+            } else if !(*tp.shape()).dict && Shape::len(tp.shape()) == Shape::len(before) + 1 {
+                tp.shape()
             } else {
                 return Ok(());
             };

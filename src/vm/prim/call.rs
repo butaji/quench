@@ -101,7 +101,7 @@ impl Vm {
     pub(crate) fn ret_frame(&mut self, base: *mut Value, src: *const Value, n: usize) -> Option<Next> {
         // SAFETY: the running frame and its caller are live; results fit below the frame's top.
         unsafe {
-            if self.open_top >= base {
+            if self.open_top >= base.cast_const() {
                 self.close_upvals(base);
             }
             let ci = self.ci;
@@ -125,7 +125,7 @@ impl Vm {
         // SAFETY: the running frame and its caller are live; the result slot is the callee's.
         unsafe {
             let ci = self.ci;
-            if n > 1 || self.open_top >= base || (*ci).want != n as i32 {
+            if n > 1 || self.open_top >= base.cast_const() || (*ci).want != n as i32 {
                 return None;
             }
             if n == 1 {
@@ -153,7 +153,7 @@ impl Vm {
                 let n = self.mtop.offset_from(func) as usize;
                 return Ok(self.ret_frame(base, func, n));
             }
-            if self.open_top >= base {
+            if self.open_top >= base.cast_const() {
                 self.close_upvals(base);
             }
             let ci = self.ci;
@@ -175,7 +175,7 @@ impl Vm {
         // SAFETY: the callee and its arguments are registers of the running frame, which is live.
         unsafe {
             let fp = lua_callee(*func)?;
-            if self.open_top >= base || (*self.ci).nvar != 0 {
+            if self.open_top >= base.cast_const() || (*self.ci).nvar != 0 {
                 return None;
             }
             let fun = &*(*fp).fun;

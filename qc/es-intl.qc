@@ -41,7 +41,7 @@
     (rawset t "calendar" "buddhist chinese coptic dangi ethioaa ethiopic gregory hebrew indian islamic islamic-civil islamic-rgsa islamic-tbla islamic-umalqura iso8601 japanese persian roc")
     (rawset t "collation" "big5han compat dict direct ducet emoji eor phonebk pinyin stroke trad")
     (rawset t "currency" "AUD CAD CHF CNY EUR GBP JPY USD")
-    (rawset t "numberingSystem" "adlm ahom arab arabext armn armnlow bali beng bhks brah cakm cham cyrl deva diak ethi finance fullwide gara geor gong gonm grek greklow gujr gukh guru hanidays hanidec hans hansfin hant hantfin hebr hmng hmnp java jpan jpanfin jpanyear kali kawi khmr knda krai lana lanatham laoo latn lepc limb mathbold mathdbl mathmono mathsanb mathsans mlym modi mong mroo mtei mymr mymrepka mymrpao mymrshan mymrtlng nagm nkoo olck orya osma rohg saur shrd sind sinh sora sund takr tamldec telu thai tibt tirh vaii wara wcho")
+    (rawset t "numberingSystem" "adlm ahom arab arabext armn armnlow bali beng bhks brah cakm cham cyrl deva diak ethi finance fullwide gara geor gong gonm grek greklow gujr gukh guru hanidays hanidec hans hansfin hant hantfin hebr hmng hmnp java jpan jpanfin jpanyear kali kawi khmr knda krai lana lanatham laoo latn lepc limb mathbold mathdbl mathmono mathsanb mathsans mlym modi mong mroo mtei mymr mymrepka mymrpao mymrshan mymrtlng nagm native newa nkoo olck orya osma rohg saur shrd sind sinh sora sund takr tamldec telu thai tibt tirh vaii wara wcho")
     (rawset t "timeZone" "America/Los_Angeles America/New_York Asia/Tokyo Europe/London Europe/Paris UTC")
     (rawset t "unit" "acre bit byte celsius centimeter day degree fahrenheit fluid-ounce foot gallon gram hour inch kilogram kilometer liter meter mile millisecond minute month percent pound second week year")
     t))
@@ -80,12 +80,6 @@
     (rawset d "enumerable" enum) (rawset d "configurable" config)
     (rawset descs key d) (rawset obj key val) val))
 
-(define (intl-def-getter proto key getter-fn)
-  (let ((f (es-fn-wrap-native getter-fn (.. "get " key) 0))
-        (descs (es-ensure-descs proto)) (d (table)))
-    (rawset d "get" f) (rawset d "enumerable" #f) (rawset d "configurable" #t)
-    (rawset descs key d) f))
-
 (define (intl-def-ctor intl name proto ctor-code length)
   (let ((c (es-def-ctor intl name proto ctor-code length)))
     (intl-def-data-desc c "prototype" proto #f #f #f)
@@ -105,7 +99,7 @@
   (if (>= i n) proto
       (let ((p (js-str-split (es-arg pairs i) ":")))
         (let ((prop (rawget p 1)) (slot (rawget p 2)))
-          (intl-def-getter proto prop (fn (this args) (intl-require-slot this "[[LocaleTag]]" "Intl.Locale") (rawget this slot)))
+          (es-def-getter-ne proto prop (fn (this args) (intl-require-slot this "[[LocaleTag]]" "Intl.Locale") (rawget this slot)))
           (intl-def-loc-getters proto pairs (+ i 1) n)))))
 
 (define (intl-to-options opts)
@@ -152,10 +146,6 @@
 
 (define (intl-is-ctor-call? this intl global)
   (and (es-obj? this) (not (rawequal this intl)) (not (rawequal this global))))
-
-(define (intl-require-new this intl global name)
-  (if (not (intl-is-ctor-call? this intl global))
-      (es-throw-type-error (.. "Constructor Intl." name " requires 'new'"))))
 
 ; ---- BCP-47 & Unicode extension helpers ----
 
@@ -346,15 +336,8 @@
 
 ; ---- String, math & number formatting helpers ----
 
-(define (intl-repeat-str s count acc)
-  (js-tick)
-  (if (<= count 0) acc (intl-repeat-str s (- count 1) (.. acc s))))
-
-(define (intl-pad-left s width ch)
-  (let ((n (js-str-len s))) (if (>= n width) s (.. (intl-repeat-str ch (- width n) "") s))))
-
 (define (intl-pad-right s width ch)
-  (let ((n (js-str-len s))) (if (>= n width) s (.. s (intl-repeat-str ch (- width n) "")))))
+  (let ((n (js-str-len s))) (if (>= n width) s (.. s (js-str-repeat ch (- width n))))))
 
 (define (intl-abs x) (if (< x 0) (- 0 x) x))
 (define (intl-is-neg-zero? x) (and (= x 0) (js-float-bits-neg-zero x)))
@@ -466,7 +449,7 @@
             (let ((val (if (>= shift 0) (/ (intl-round-mag scaled mode neg?) (intl-pow10 shift))
                            (* (intl-round-mag scaled mode neg?) (intl-pow10 (- 0 shift))))))
               (let ((sp (intl-split-num-str (es-num-to-str val))))
-                (let ((int-s (intl-pad-left (rawget sp "int") min-int "0"))
+                (let ((int-s (es-pad-zero (rawget sp "int") min-int))
                       (frac-s (intl-trim-right-zeros (rawget sp "frac"))))
                   (let ((sig-now (+ (js-str-len (intl-trim-left-zeros (rawget sp "int"))) (js-str-len frac-s))))
                     (let ((pad-f (if (and (= (rawget sp "int") "0") (= frac-s "")) (- ms 1) (if (< sig-now ms) (- ms sig-now) 0)))
@@ -481,7 +464,7 @@
                           (intl-split-num-str (es-num-to-str (/ rounded p))))))))
           (let ((raw-f (rawget sp "frac")) (r (table)))
             (let ((f1 (if (> (js-str-len raw-f) max-frac) (js-str-slice raw-f 0 max-frac) raw-f)))
-              (rawset r "int" (intl-pad-left (rawget sp "int") min-int "0"))
+              (rawset r "int" (es-pad-zero (rawget sp "int") min-int))
               (rawset r "frac" (if (< (js-str-len f1) min-frac) (intl-pad-right f1 min-frac "0") f1))
               r))))))
 
@@ -536,7 +519,7 @@
                         (let ((int-s (rawget pd "int")) (fs (rawget pd "frac")))
                           (let ((rzero? (and (intl-all-zeros? int-s 0 (js-str-len int-s)) (intl-all-zeros? fs 0 (js-str-len fs)))))
                             (let ((show-sign (intl-nf-should-show-sign sign-disp neg? rzero?))
-                                  (acct? (and (= style "currency") (= cur-sign "accounting") neg?)))
+                                  (acct? (and (= style "currency") (= cur-sign "accounting") neg? (not (and (>= (js-str-len loc) 2) (= (js-str-slice loc 0 2) "de"))))))
                               (if (and show-sign acct?) (es-arr-push out (intl-make-part "literal" "("))
                                   (if show-sign (es-arr-push out (intl-make-part (if neg? "minusSign" "plusSign") (if neg? "-" "+")))))
                               (if (and (= style "currency") (not (es-undef? cur)))
@@ -715,13 +698,13 @@
                   (es-arr-push out (intl-make-part "hour" (es-num-to-str (let ((m (es-mod h 12))) (if (= m 0) 12 m)))))
                   (if (or (not (es-undef? ts)) (not (es-undef? opt-mi)) (not (es-undef? opt-s)) (not (es-undef? opt-fsd)))
                       (do (es-arr-push out (intl-make-part "literal" ":"))
-                          (es-arr-push out (intl-make-part "minute" (intl-pad-left (es-num-to-str mi) 2 "0")))))
+                          (es-arr-push out (intl-make-part "minute" (es-pad-zero mi 2)))))
                   (if (or (not (es-undef? opt-s)) (not (es-undef? opt-fsd)) (= ts "medium") (= ts "long") (= ts "full"))
                       (do (es-arr-push out (intl-make-part "literal" ":"))
-                          (es-arr-push out (intl-make-part "second" (intl-pad-left (es-num-to-str s) 2 "0")))))
+                          (es-arr-push out (intl-make-part "second" (es-pad-zero s 2)))))
                   (if (not (es-undef? opt-fsd))
                       (do (es-arr-push out (intl-make-part "literal" "."))
-                          (es-arr-push out (intl-make-part "fractionalSecond" (intl-repeat-str "0" opt-fsd "")))))
+                          (es-arr-push out (intl-make-part "fractionalSecond" (js-str-repeat "0" opt-fsd)))))
                   (es-arr-push out (intl-make-part "literal" " "))
                   (es-arr-push out (intl-make-part "dayPeriod" (if (not (es-undef? opt-dp)) (intl-dtf-day-period h mi opt-dp) (if (< h 12) "AM" "PM"))))))
             (if (and (not (es-undef? tzn)) (not (or (= tm "PD") (= tm "PT") (= tm "PYM") (= tm "PMD") (= tm "PDT"))))
@@ -784,9 +767,9 @@
           (if (or (= hd "always") (not (= h 0)))
               (do (es-arr-push out (intl-make-part-u "integer" (intl-group-int (es-num-to-str (intl-abs h)) ",") "hour"))
                   (es-arr-push out (intl-make-part "literal" ":"))))
-          (es-arr-push out (intl-make-part-u "integer" (intl-pad-left (es-num-to-str (intl-abs mi)) 2 "0") "minute"))
+          (es-arr-push out (intl-make-part-u "integer" (es-pad-zero (intl-abs mi) 2) "minute"))
           (es-arr-push out (intl-make-part "literal" ":"))
-          (es-arr-push out (intl-make-part-u "integer" (intl-pad-left (es-num-to-str (intl-abs s)) 2 "0") "second")))
+          (es-arr-push out (intl-make-part-u "integer" (es-pad-zero (intl-abs s) 2) "second")))
         (intl-dur-push-range df d out 4 7))
     (intl-dur-push-range df d out 7 10)
     (if (= (es-arr-len out) 0) (intl-dur-push-unit out 0 "second" (rawget df "[[seconds]]") "always"))
@@ -827,7 +810,7 @@
             (rawset o "weekend" we) (rawset o "minimalDays" 1) o)) 0)
       (intl-def-ctor intl "Locale" loc-proto
         (fn (this args)
-          (intl-require-new this intl global "Locale")
+          (es-require-new this "Intl.Locale")
           (let ((raw-tag (es-arg args 0)) (opts (es-arg args 1)))
             (let ((tag (cond ((and (es-obj? raw-tag) (not (es-nil? (rawget raw-tag "[[LocaleTag]]")))) (rawget raw-tag "[[LocaleTag]]"))
                              ((es-str? raw-tag) raw-tag)
@@ -861,7 +844,7 @@
     ; ---- Intl.Collator ----
     (let ((col-proto (es-obj-new-proto obj-proto))
           (col-pairs (intl-words "locale:[[Locale]] usage:[[Usage]] sensitivity:[[Sensitivity]] ignorePunctuation:[[IgnorePunctuation]] collation:[[Collation]] numeric:[[Numeric]] caseFirst:[[CaseFirst]]")))
-      (intl-def-getter col-proto "compare"
+      (es-def-getter-ne col-proto "compare"
         (fn (this args)
           (intl-require-slot this "[[Locale]]" "Intl.Collator")
           (es-fn-wrap-native (fn (t a) (let ((x (es-to-str (es-arg a 0))) (y (es-to-str (es-arg a 1)))) (cond ((< x y) -1) ((> x y) 1) (else 0)))) "" 2)))
@@ -885,7 +868,7 @@
 
     ; ---- Intl.NumberFormat ----
     (let ((nf-proto (es-obj-new-proto obj-proto)))
-      (intl-def-getter nf-proto "format"
+      (es-def-getter-ne nf-proto "format"
         (fn (this args)
           (intl-require-slot this "[[Locale]]" "Intl.NumberFormat")
           (let ((nf this))
@@ -965,7 +948,8 @@
                     (max-frac (if (es-undef? raw-max-frac) (if (= style "currency") 2 (if (= style "percent") 0 3)) raw-max-frac))
                     (use-grp (cond ((es-undef? raw-grp) "auto") ((= raw-grp #f) #f) ((= raw-grp #t) "always")
                                    (else (let ((gs (es-to-str raw-grp)))
-                                           (if (intl-in-arr? (intl-words "min2 auto always false") gs 0 4) (if (= gs "false") #f gs)
+                                           (if (intl-in-arr? (intl-words "min2 auto always true false") gs 0 5)
+                                               (cond ((= gs "false") #f) ((= gs "true") "always") (else gs))
                                                (es-throw-range-error (.. "Invalid useGrouping: " gs))))))))
                 (rawset o ES-PROTO-KEY nf-proto) (rawset o "[[Brand]]" "Intl.NumberFormat")
                 (rawset o "[[Locale]]" loc) (rawset o "[[NumberingSystem]]" ns) (rawset o "[[Style]]" style)
@@ -975,14 +959,15 @@
                 (rawset o "[[Notation]]" notation) (rawset o "[[SignDisplay]]" sign-disp)
                 (rawset o "[[UseGrouping]]" use-grp) (rawset o "[[MinInt]]" min-int)
                 (rawset o "[[MinFrac]]" min-frac) (rawset o "[[MaxFrac]]" (if (< max-frac min-frac) min-frac max-frac))
-                (rawset o "[[MinSig]]" min-sig) (rawset o "[[MaxSig]]" (if (and (not (es-undef? min-sig)) (es-undef? max-sig)) 21 max-sig))
+                (rawset o "[[MinSig]]" (if (and (es-undef? min-sig) (not (es-undef? max-sig))) 1 min-sig))
+                (rawset o "[[MaxSig]]" (if (and (not (es-undef? min-sig)) (es-undef? max-sig)) 21 max-sig))
                 (rawset o "[[RoundingIncrement]]" rinc) (rawset o "[[RoundingMode]]" rmode)
                 (rawset o "[[RoundingPriority]]" rprio) (rawset o "[[TrailingZeroDisplay]]" tzd)
                 (rawset o "[[CompactDisplay]]" cdisp) o)))) 0))
 
     ; ---- Intl.DateTimeFormat ----
     (let ((dtf-proto (es-obj-new-proto obj-proto)))
-      (intl-def-getter dtf-proto "format"
+      (es-def-getter-ne dtf-proto "format"
         (fn (this args)
           (intl-require-slot this "[[Locale]]" "Intl.DateTimeFormat")
           (let ((dtf this))
@@ -1079,7 +1064,7 @@
             o)) 0)
       (intl-def-svc intl "PluralRules" pr-proto
         (fn (this args)
-          (intl-require-new this intl global "PluralRules")
+          (es-require-new this "Intl.PluralRules")
           (let ((loc (intl-pick-locale (es-arg args 0))) (opts (intl-coerce-options (es-arg args 1))))
             (intl-check-locale-matcher opts)
             (rawset this ES-PROTO-KEY pr-proto) (rawset this "[[Brand]]" "Intl.PluralRules") (rawset this "[[Locale]]" loc)
@@ -1118,7 +1103,7 @@
         (fn (this args) (intl-require-slot this "[[Locale]]" "Intl.ListFormat") (intl-copy-slots (es-obj-new) this lf-pairs 0 3)) 0)
       (intl-def-svc intl "ListFormat" lf-proto
         (fn (this args)
-          (intl-require-new this intl global "ListFormat")
+          (es-require-new this "Intl.ListFormat")
           (let ((loc (intl-pick-locale (es-arg args 0))) (opts (intl-to-options (es-arg args 1))))
             (intl-check-locale-matcher opts)
             (rawset this ES-PROTO-KEY lf-proto) (rawset this "[[Brand]]" "Intl.ListFormat") (rawset this "[[Locale]]" loc)
@@ -1162,7 +1147,7 @@
         (fn (this args) (intl-require-slot this "[[Locale]]" "Intl.RelativeTimeFormat") (intl-copy-slots (es-obj-new) this rtf-pairs 0 4)) 0)
       (intl-def-svc intl "RelativeTimeFormat" rtf-proto
         (fn (this args)
-          (intl-require-new this intl global "RelativeTimeFormat")
+          (es-require-new this "Intl.RelativeTimeFormat")
           (let ((loc (intl-pick-locale (es-arg args 0))) (opts (intl-coerce-options (es-arg args 1))))
             (intl-check-locale-matcher opts)
             (let ((ns (intl-get-str-opt opts "numberingSystem" nil "latn")))
@@ -1190,7 +1175,7 @@
         (fn (this args) (intl-require-slot this "[[Locale]]" "Intl.Segmenter") (intl-copy-slots (es-obj-new) this seg-pairs 0 2)) 0)
       (intl-def-svc intl "Segmenter" seg-proto
         (fn (this args)
-          (intl-require-new this intl global "Segmenter")
+          (es-require-new this "Intl.Segmenter")
           (let ((loc (intl-pick-locale (es-arg args 0))) (opts (intl-to-options (es-arg args 1))))
             (intl-check-locale-matcher opts)
             (rawset this ES-PROTO-KEY seg-proto) (rawset this "[[Brand]]" "Intl.Segmenter") (rawset this "[[Locale]]" loc)
@@ -1208,7 +1193,7 @@
         (fn (this args) (intl-require-slot this "[[Locale]]" "Intl.DisplayNames") (intl-copy-slots (es-obj-new) this dn-pairs 0 4)) 0)
       (intl-def-svc intl "DisplayNames" dn-proto
         (fn (this args)
-          (intl-require-new this intl global "DisplayNames")
+          (es-require-new this "Intl.DisplayNames")
           (let ((loc (intl-pick-locale (es-arg args 0))) (opts (es-arg args 1)))
             (if (not (es-object-or-fn? opts)) (es-throw-type-error "Options must be an object"))
             (intl-check-locale-matcher opts)
@@ -1230,7 +1215,7 @@
         (fn (this args) (intl-require-slot this "[[Locale]]" "Intl.DurationFormat") (intl-copy-slots (es-obj-new) this INTL-DUR-RESOLVED-PAIRS 0 23)) 0)
       (intl-def-svc intl "DurationFormat" df-proto
         (fn (this args)
-          (intl-require-new this intl global "DurationFormat")
+          (es-require-new this "Intl.DurationFormat")
           (let ((loc (intl-pick-locale (es-arg args 0))) (opts (intl-to-options (es-arg args 1))))
             (intl-check-locale-matcher opts)
             (let ((ns (intl-get-str-opt opts "numberingSystem" nil "latn"))
@@ -1245,9 +1230,9 @@
                       (hs (intl-get-str-opt opts "hours" INTL-TIME-STYLES def-time)) (hd (intl-get-str-opt opts "hoursDisplay" INTL-DISPS dig-disp))
                       (raw-mis (intl-get-str-opt opts "minutes" INTL-TIME-STYLES ES-UNDEF)) (mid (intl-get-str-opt opts "minutesDisplay" INTL-DISPS dig-disp))
                       (raw-ss (intl-get-str-opt opts "seconds" INTL-TIME-STYLES ES-UNDEF)) (sd (intl-get-str-opt opts "secondsDisplay" INTL-DISPS dig-disp))
-                      (mss (intl-get-str-opt opts "milliseconds" INTL-TIME-STYLES def-date)) (msd (intl-get-str-opt opts "millisecondsDisplay" INTL-DISPS "auto"))
-                      (uss (intl-get-str-opt opts "microseconds" INTL-TIME-STYLES def-date)) (usd (intl-get-str-opt opts "microsecondsDisplay" INTL-DISPS "auto"))
-                      (nss (intl-get-str-opt opts "nanoseconds" INTL-TIME-STYLES def-date)) (nsd (intl-get-str-opt opts "nanosecondsDisplay" INTL-DISPS "auto"))
+                      (raw-mss (intl-get-str-opt opts "milliseconds" INTL-TIME-STYLES ES-UNDEF)) (msd (intl-get-str-opt opts "millisecondsDisplay" INTL-DISPS "auto"))
+                      (raw-uss (intl-get-str-opt opts "microseconds" INTL-TIME-STYLES ES-UNDEF)) (usd (intl-get-str-opt opts "microsecondsDisplay" INTL-DISPS "auto"))
+                      (raw-nss (intl-get-str-opt opts "nanoseconds" INTL-TIME-STYLES ES-UNDEF)) (nsd (intl-get-str-opt opts "nanosecondsDisplay" INTL-DISPS "auto"))
                       (fd (intl-get-int-opt opts "fractionalDigits" 0 9 ES-UNDEF)))
                   (let ((h-num (or (= hs "numeric") (= hs "2-digit"))))
                     (let ((mis (if (es-undef? raw-mis) (if h-num "2-digit" def-sec) raw-mis)))
@@ -1257,14 +1242,20 @@
                         (let ((ss (if (es-undef? raw-ss) (if m-num "2-digit" def-sec) raw-ss)))
                           (if (and m-num (not (or (= ss "numeric") (= ss "2-digit"))))
                               (es-throw-range-error "Invalid seconds style after numeric minutes"))
-                          (rawset this ES-PROTO-KEY df-proto) (rawset this "[[Brand]]" "Intl.DurationFormat")
-                          (rawset this "[[Locale]]" loc) (rawset this "[[Style]]" s) (rawset this "[[NumberingSystem]]" ns)
-                          (rawset this "[[years]]" ys) (rawset this "[[yearsDisplay]]" yd) (rawset this "[[months]]" ms) (rawset this "[[monthsDisplay]]" md)
-                          (rawset this "[[weeks]]" ws) (rawset this "[[weeksDisplay]]" wd) (rawset this "[[days]]" ds) (rawset this "[[daysDisplay]]" dd)
-                          (rawset this "[[hours]]" hs) (rawset this "[[hoursDisplay]]" hd) (rawset this "[[minutes]]" mis) (rawset this "[[minutesDisplay]]" mid)
-                          (rawset this "[[seconds]]" ss) (rawset this "[[secondsDisplay]]" sd) (rawset this "[[milliseconds]]" mss) (rawset this "[[millisecondsDisplay]]" msd)
-                          (rawset this "[[microseconds]]" uss) (rawset this "[[microsecondsDisplay]]" usd) (rawset this "[[nanoseconds]]" nss) (rawset this "[[nanosecondsDisplay]]" nsd)
-                          (rawset this "[[fractionalDigits]]" fd) this))))))))) 0))
+                          (let ((s-num (or (= ss "numeric") (= ss "2-digit"))))
+                            (let ((mss (if (es-undef? raw-mss) (if s-num "numeric" def-date) raw-mss)))
+                              (let ((ms-num (= mss "numeric")))
+                                (let ((uss (if (es-undef? raw-uss) (if ms-num "numeric" def-date) raw-uss)))
+                                  (let ((us-num (= uss "numeric")))
+                                    (let ((nss (if (es-undef? raw-nss) (if us-num "numeric" def-date) raw-nss)))
+                                      (rawset this ES-PROTO-KEY df-proto) (rawset this "[[Brand]]" "Intl.DurationFormat")
+                                      (rawset this "[[Locale]]" loc) (rawset this "[[Style]]" s) (rawset this "[[NumberingSystem]]" ns)
+                                      (rawset this "[[years]]" ys) (rawset this "[[yearsDisplay]]" yd) (rawset this "[[months]]" ms) (rawset this "[[monthsDisplay]]" md)
+                                      (rawset this "[[weeks]]" ws) (rawset this "[[weeksDisplay]]" wd) (rawset this "[[days]]" ds) (rawset this "[[daysDisplay]]" dd)
+                                      (rawset this "[[hours]]" hs) (rawset this "[[hoursDisplay]]" hd) (rawset this "[[minutes]]" mis) (rawset this "[[minutesDisplay]]" mid)
+                                      (rawset this "[[seconds]]" ss) (rawset this "[[secondsDisplay]]" sd) (rawset this "[[milliseconds]]" mss) (rawset this "[[millisecondsDisplay]]" msd)
+                                      (rawset this "[[microseconds]]" uss) (rawset this "[[microsecondsDisplay]]" usd) (rawset this "[[nanoseconds]]" nss) (rawset this "[[nanosecondsDisplay]]" nsd)
+                                      (rawset this "[[fractionalDigits]]" fd) this))))))))))))))) 0))
 
     (rawset global "Intl" intl)))
 
