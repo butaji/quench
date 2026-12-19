@@ -234,7 +234,8 @@
   (and (not is-fn) (not (ic-has? env "arguments")) (not (ic-has? env JI-PARAMS))))
 
 (define (ji-set-global name val)
-  (es-obj-set (es-global) name val))
+  (if (not (es-global-lex-assign name val))
+      (es-obj-set (es-global) name val)))
 
 (define (ji-hoist-pat pat env is-fn init-val)
   (cond ((not pat) env)
@@ -554,6 +555,8 @@
                  (let ((name (get cls-node 2)))
                    (let ((cls (ji-class cls-node env)))
                      (let ((ec (if (and is-top name) (ic-lookup env name) nil)))
+                       (if (and is-top name (not (ic-has? env "arguments")) (not (ic-has? env JI-PARAMS)))
+                           (es-global-lex-set name cls #f))
                        (if ec
                            (do (cell-set! ec cls)
                                (ji-stmts-inner stmts (+ i 1) env ret brk cont last is-top))
@@ -578,6 +581,8 @@
             (if (= (kind pat) "string")
                 (let ((ec (if is-top (ic-lookup env pat) nil)))
                   (if init (ji-set-fn-name val init pat))
+                  (if (and is-top (not (ic-has? env "arguments")) (not (ic-has? env JI-PARAMS)))
+                      (es-global-lex-set pat val is-const))
                   (if ec
                       (do (cell-set! ec val)
                           (let ((env2 (if is-const (list (.. "%js-const:" pat) ec env) env)))
@@ -765,19 +770,22 @@
       (do (js-tick)
           (let ((k (es-arg ks i)))
             (if (and (= (kind k) "string") (es-nil? (rawget seen k)))
-                (do (rawset seen k #t)
-                    (es-arr-push out k))))
+                (let ((d (es-get-own-desc obj k)))
+                  (rawset seen k #t)
+                  (if (and (or (es-nil? d) (not (= (rawget d "enumerable") #f)))
+                           (not (and (= k "__proto__") (= obj (rawget ES-R "Object.prototype")))))
+                      (es-arr-push out k)))))
           (ji-forin-add-keys obj out seen ks (+ i 1) n))))
 
 (define (ji-forin-keys obj out seen)
   (if (es-object-or-fn? obj)
-      (let ((ks (es-own-keys obj #t #f)))
+      (let ((ks (es-own-keys obj #f #t)))
         (ji-forin-add-keys obj out seen ks 0 (es-arr-len ks))
         (let ((p (es-get-proto obj)))
           (if (and (es-object-or-fn? p) (not (= p obj)))
               (do (js-tick) (ji-forin-keys p out seen)))))
       (if (= (kind obj) "string")
-          (let ((ks (es-own-keys obj #t #f)))
+          (let ((ks (es-own-keys obj #f #f)))
             (ji-forin-add-keys obj out seen ks 0 (es-arr-len ks))))))
 
 (define (ji-tdz-arr elems i rest env)
@@ -804,7 +812,8 @@
       env))
 
 (define (ji-forin left right body env ret brk)
-  (let ((obj (ji-expr right (ji-for-head-env left env))))
+  (let ((obj (ji-expr right (ji-for-head-env left env)))
+        (last (cell ES-UNDEF "%fil" #t)))
     (if (not (es-nullish? obj))
         (let ((keys (es-arr-new))
               (seen (table)))
@@ -819,8 +828,8 @@
                     (with-break (fn (c)
                       (rawset cbox "c" c)
                       (ji-assign-loop-var left key benv
-                        (fn (env2) (ji-stmt body env2 ret k c)))))))))))))
-    ES-UNDEF))
+                        (fn (env2) (cell-set! last (ji-stmt body env2 ret k c))))))))))))))
+    (cell-get last)))
 
 (define (ji-async-iter-step rec)
   (let-values ((ok res) (pcall (fn () (ji-await-val (es-fn-call (rawget rec "next") (rawget rec "it") (es-arr-new))))))

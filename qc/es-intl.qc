@@ -603,9 +603,13 @@
 
 (define (intl-list-sep-loc loc type style n is-last)
   (let ((is-es (and (>= (js-str-len loc) 2) (= (js-str-slice loc 0 2) "es"))))
-    (cond ((= type "unit") (if (= style "narrow") " " ", "))
+    (cond ((= type "unit") (cond ((= style "narrow") " ") ((and is-es is-last) " y ") (else ", ")))
           ((= type "disjunction") (if is-last (if is-es " o " (if (= n 2) " or " ", or ")) ", "))
-          (else (if is-last (if is-es " y " (if (= n 2) " and " ", and ")) ", ")))))
+          (else (if is-last
+                    (cond (is-es " y ")
+                          ((= style "short") (if (= n 2) " & " ", & "))
+                          (else (if (= n 2) " and " ", and ")))
+                    ", ")))))
 
 (define (intl-rtf-singular u)
   (let ((n (js-str-len u)))
@@ -1259,14 +1263,22 @@
           (intl-require-slot this "[[Locale]]" "Intl.Segmenter")
           (let ((s (es-to-str (es-arg args 0))) (segs (es-obj-new)))
             (rawset segs "[[SegmenterString]]" s)
+            (rawset segs "[[Granularity]]" (rawget this "[[Granularity]]"))
             (es-def-method segs "containing"
               (fn (t a)
                 (let ((str (rawget t "[[SegmenterString]]")) (raw-i (es-arg a 0)))
                   (if (es-undef? raw-i) ES-UNDEF
                       (let ((idx (es-to-int-or-inf raw-i)))
                         (if (or (< idx 0) (>= idx (js-str-len str))) ES-UNDEF
-                            (let ((r (es-obj-new))) (rawset r "segment" (js-str-slice str idx (+ idx 1))) (rawset r "index" idx) (rawset r "input" str) r)))))) 1)
-            (es-def-method segs (es-well-known-sym "iterator") (fn (t a) (intl-seg-iter-new (rawget t "[[SegmenterString]]") 0)) 0)
+                            (let ((r (es-obj-new)))
+                              (rawset r "segment" (js-str-slice str idx (+ idx 1)))
+                              (rawset r "index" idx) (rawset r "input" str)
+                              (if (= (rawget t "[[Granularity]]") "word")
+                                  (rawset r "isWordLike" (intl-is-alnum (js-str-char-code-at str idx))))
+                              r)))))) 1)
+            (intl-def-data-desc segs (es-well-known-sym "iterator")
+              (es-fn-wrap-native (fn (t a) (intl-seg-iter-new (rawget t "[[SegmenterString]]") 0)) "" 0)
+              #t #f #t)
             segs)) 1)
       (es-def-method seg-proto "resolvedOptions"
         (fn (this args) (intl-require-slot this "[[Locale]]" "Intl.Segmenter") (intl-copy-slots (es-obj-new) this seg-pairs 0 2)) 0)
