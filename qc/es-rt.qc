@@ -1673,6 +1673,9 @@
     (rawset ES-R "Boolean.prototype" bool-proto)
     (rawset ES-R "Symbol.prototype" sym-proto)
     (rawset ES-R "Error.prototype" err-proto)
+    (rawset ES-R "ArrayIterator.prototype" nil)
+    (rawset ES-R "StringIterator.prototype" nil)
+    (rawset ES-R "sym-reg" nil)
     (rawset ES-R "global" global)
 
     (rawset obj-proto ES-TAG-KEY ES-KIND-OBJ)
@@ -2976,7 +2979,7 @@
       (es-def-method J "isRawJSON"
         (fn (this args)
           (let ((o (es-arg args 0)))
-            (and (es-obj? o) (not (es-nil? (rawget o "[[IsRawJSON]]")))))) 1)
+            (and (es-obj? o) (not (es-nil? (rawget o "#isRawJSON")))))) 1)
       (es-def-method J "rawJSON"
         (fn (this args)
           (let ((s (es-to-str (es-arg args 0))))
@@ -2984,8 +2987,8 @@
               (if (or (not ok) (es-object-or-fn? res))
                   (es-throw-syntax-error "Invalid JSON text for JSON.rawJSON")
                   (let ((o (es-obj-new-proto ES-NULL)))
-                    (rawset o "[[IsRawJSON]]" #t)
-                    (rawset o "rawJSON" s)
+                    (rawset o "#isRawJSON" #t)
+                    (es-def-data-desc o "rawJSON" s #f #t #f)
                     (rawset o ES-EXT-KEY #f)
                     o))))) 1)
       (es-def-method J "stringify"
@@ -4095,7 +4098,7 @@
                 ((es-str? v) (js-json-escape-str v))
                 ((es-num? v) (if (js-float-is-finite v) (es-num-to-str v) "null"))
                 ((es-bigint? v) (es-throw-type-error "Do not know how to serialize a BigInt"))
-                ((and (es-obj? v) (not (es-nil? (rawget v "[[IsRawJSON]]"))))
+                ((and (es-obj? v) (not (es-nil? (rawget v "#isRawJSON"))))
                  (rawget v "rawJSON"))
                 ((and (es-object-or-fn? v) (not (es-fn? v)))
                  (if (es-json-has-ref stack v 0 (es-arr-len stack))

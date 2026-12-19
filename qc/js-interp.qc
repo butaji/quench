@@ -972,17 +972,31 @@
         (ji-switch-stmts (get c 3) 1 env ret brk cont last)
         (ji-switch-run cases (+ i 1) env ret brk cont last))))
 
+(define (ji-try-fin finally-body env ret brk cont is-unwind)
+  (if finally-body
+      (let-values ((fok fres) (pcall (fn ()
+                                (rawset JI-LAST-BOX "has" #f)
+                                (ji-stmts finally-body 1 env ret brk cont ES-UNDEF #f))))
+        (if (and (or is-unwind (and (not fok) (ji-is-control-unwind? fres)))
+                 (not (rawget JI-LAST-BOX "has")))
+            (do (rawset JI-LAST-BOX "has" #t)
+                (rawset JI-LAST-BOX "v" ES-UNDEF)))
+        (if (not fok) (fail fres)))
+      (if (and is-unwind (not (rawget JI-LAST-BOX "has")))
+          (do (rawset JI-LAST-BOX "has" #t)
+              (rawset JI-LAST-BOX "v" ES-UNDEF)))))
+
 (define (ji-try s env ret brk cont)
   (let ((body (get s 2))
         (param (get s 3))
         (catch-body (get s 4))
         (finally-body (get s 5)))
     (let-values ((ok res) (pcall (fn () (ji-stmts body 1 env ret brk cont ES-UNDEF #f))))
-      (if (and (not ok) (es-tbl? res) (not (es-err? res)) (es-nil? (rawget res ES-TAG-KEY)) (not (es-nil? (rawget res "n"))))
-          (do (if finally-body (ji-stmts finally-body 1 env ret brk cont ES-UNDEF #f))
+      (if (and (not ok) (ji-is-control-unwind? res))
+          (do (ji-try-fin finally-body env ret brk cont #t)
               (fail res)))
       (if ok
-          (do (if finally-body (ji-stmts finally-body 1 env ret brk cont ES-UNDEF #f))
+          (do (ji-try-fin finally-body env ret brk cont #f)
               res)
           (if catch-body
               (let-values ((cok cres)
@@ -992,9 +1006,9 @@
                                    (ji-bind-pat param err-val env
                                      (fn (cenv) (ji-stmts catch-body 1 cenv ret brk cont ES-UNDEF #f)))
                                    (ji-stmts catch-body 1 env ret brk cont ES-UNDEF #f))))))
-                (if finally-body (ji-stmts finally-body 1 env ret brk cont ES-UNDEF #f))
+                (ji-try-fin finally-body env ret brk cont (and (not cok) (ji-is-control-unwind? cres)))
                 (if cok cres (fail cres)))
-              (do (if finally-body (ji-stmts finally-body 1 env ret brk cont ES-UNDEF #f))
+              (do (ji-try-fin finally-body env ret brk cont #f)
                   (fail res)))))))
 
 ; ---- destructuring patterns ----
