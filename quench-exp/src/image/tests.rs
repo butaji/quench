@@ -41,7 +41,11 @@ fn segments_are_appended_with_a_mapped_table() {
     let qdata = image(1, &[0], imports::ABI);
     let exe = executable(&boot, b"code", &qdata).unwrap();
     let all = phdrs(&exe).unwrap();
-    assert!(phdrs(&boot).unwrap().iter().all(|p| all.contains(p)));
+    assert!(phdrs(&boot).unwrap().iter().filter(|p| p.kind != elf::PT_PHDR).all(|p| all.contains(p)));
+    // One PT_PHDR, naming the table: musl takes the load base from the last one it reads.
+    let phdr_entries: Vec<_> = all.iter().filter(|p| p.kind == elf::PT_PHDR).collect();
+    assert_eq!(phdr_entries.len(), 1);
+    assert_eq!(phdr_entries[0].vaddr as usize, QPHDR_BASE);
     let load = |vaddr: usize| *all.iter().find(|p| p.kind == PT_LOAD && p.vaddr as usize == vaddr).unwrap();
     let table = load(QPHDR_BASE);
     assert_eq!(phdrs(&exe).unwrap().len() * elf::PHDR_SIZE, table.filesz as usize);
