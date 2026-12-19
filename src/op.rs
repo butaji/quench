@@ -117,6 +117,8 @@ ops! {
     Shr,
     /// R[a] = (i32)R[b] >> ((u32)R[c] & 31)
     AShr,
+    /// R[a] = (u32)R[b] >> ((u32)R[c] & 31)
+    UShr,
     /// R[a] = -R[b]
     Unm,
     /// R[a] = ~R[b]
@@ -149,6 +151,8 @@ ops! {
     Test,
     /// if js_truthy(R[a], K[b]) != c then pc += d
     JsTest,
+    /// R[a] = if R[b] is table or function { R[b] } else { R[a] }
+    JsNewRet,
     /// if truthy(R[b]) != c then pc += d else R[a] = R[b]
     TestSet,
     /// pc += d
