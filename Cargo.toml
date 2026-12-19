@@ -29,10 +29,10 @@ cranelift-jit = { version = "0.137", optional = true }
 cranelift-module = { version = "0.137", optional = true }
 cranelift-native = { version = "0.137", optional = true }
 libc = { version = "0.2", optional = true }
-# The source checks of `qx lint`: Rust syntax and token text.
-syn = { version = "2", features = ["full", "visit"] }
-proc-macro2 = { version = "1", features = ["span-locations"] }
-quote = "1"
+# The source checks of `qx lint`: Rust syntax and token text (optional feature `lint`).
+syn = { version = "2", features = ["full", "visit"], optional = true }
+proc-macro2 = { version = "1", features = ["span-locations"], optional = true }
+quote = { version = "1", optional = true }
 
 # The bootstrap: the runtime binary `qx build` appends the image to. Its entry is the C `main`
 # (no Rust runtime start), so there is no test harness to build.
@@ -45,18 +45,6 @@ test = false
 name = "qx"
 path = "src/bin/qx/main.rs"
 
-[[bin]]
-name = "peak-rss"
-path = "src/bin/peak-rss.rs"
-
-[[bin]]
-name = "test262"
-path = "src/bin/test262.rs"
-
-[[bin]]
-name = "quench-js"
-path = "src/bin/quench-js.rs"
-
 # Distribution and official numbers only (fat LTO: 80-100 s per one-line edit). Every loop builds
 # `release-thin` (src/bin/qx/dev/build.rs LOOP_PROFILE; bench/lib.sh): see README "Development loop".
 [profile.release]
@@ -67,10 +55,11 @@ panic = "abort"
 debug = 1
 
 [features]
-# The runtime runs on the Cranelift handlers its image carries.
-default = ["clif"]
+# The runtime runs on the Cranelift handlers its image carries; `qx` includes `lint`.
+default = ["clif", "lint"]
 # Counting dispatch for `qx prof`.
 prof = []
+lint = ["dep:syn", "dep:proc-macro2", "dep:quote"]
 clif = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-jit", "dep:cranelift-module", "dep:cranelift-native", "dep:libc"]
 
 [lints]

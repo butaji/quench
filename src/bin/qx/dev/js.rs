@@ -98,16 +98,11 @@ fn run_ast(path: &str, src: &str) -> Result<(), String> {
     res.map(drop)
 }
 
-fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let res = match args.as_slice() {
+pub fn command(args: &[String]) -> Result<(), String> {
+    match args {
         [flag, p] if flag == "--ast" => std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}")).and_then(|s| run_ast(p, &s)),
         [flag, p] if flag == "--clif" => std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}")).and_then(|s| run_fast(p, &s, true)),
         [p] => std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}")).and_then(|s| run_fast(p, &s, false)),
-        _ => Err("usage: quench-js [--clif|--ast] FILE.js".into()),
-    };
-    if let Err(e) = res {
-        eprintln!("quench-js: {e}");
-        std::process::exit(1);
+        _ => Err("usage: qx js [--clif|--ast] FILE.js".into()),
     }
 }

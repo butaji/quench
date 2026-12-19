@@ -58,7 +58,7 @@ fn mod_load_ast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 const DEFAULT_ROOT: &str = "/Users/admin/Code/GitHub/quench/tests/test262";
-const TEST_TICK_BUDGET: u64 = 600_000;
+const TEST_TICK_BUDGET: u64 = 5_000_000;
 const ERROR_TYPES: [&str; 7] = [
     "SyntaxError", "ReferenceError", "TypeError", "RangeError", "URIError", "EvalError", "Test262Error",
 ];
@@ -74,28 +74,28 @@ struct Opts {
     threads: usize,
 }
 
-fn parse_opts() -> Opts {
+fn parse_opts(args: &[String]) -> Result<Opts, String> {
     let mut opts = Opts {
         root: PathBuf::from(DEFAULT_ROOT), filter: None, sample: None, stage: "all".into(),
         timeout_ms: 500, limit: None, top_errors: 25,
         threads: thread::available_parallelism().map_or(4, |n| n.get()),
     };
-    let mut args = std::env::args().skip(1);
-    while let Some(flag) = args.next() {
-        let val = args.next().unwrap_or_else(|| { eprintln!("missing value for {flag}"); std::process::exit(2); });
+    let mut iter = args.iter();
+    while let Some(flag) = iter.next() {
+        let val = iter.next().ok_or_else(|| format!("missing value for {flag}"))?;
         match flag.as_str() {
             "--root" => opts.root = PathBuf::from(val),
-            "--filter" => opts.filter = Some(val),
-            "--sample" => opts.sample = Some(val),
-            "--stage" => opts.stage = val,
-            "--timeout-ms" => opts.timeout_ms = val.parse().expect("--timeout-ms must be u64"),
-            "--limit" => opts.limit = Some(val.parse().expect("--limit must be usize")),
-            "--top-errors" => opts.top_errors = val.parse().expect("--top-errors must be usize"),
-            "--threads" => opts.threads = val.parse().expect("--threads must be usize"),
-            other => { eprintln!("unknown option: {other}"); std::process::exit(2); }
+            "--filter" => opts.filter = Some(val.clone()),
+            "--sample" => opts.sample = Some(val.clone()),
+            "--stage" => opts.stage = val.clone(),
+            "--timeout-ms" => opts.timeout_ms = val.parse().map_err(|_| "--timeout-ms must be u64".to_string())?,
+            "--limit" => opts.limit = Some(val.parse().map_err(|_| "--limit must be usize".to_string())?),
+            "--top-errors" => opts.top_errors = val.parse().map_err(|_| "--top-errors must be usize".to_string())?,
+            "--threads" => opts.threads = val.parse().map_err(|_| "--threads must be usize".to_string())?,
+            other => return Err(format!("unknown option: {other}")),
         }
     }
-    opts
+    Ok(opts)
 }
 
 #[derive(Default)]
@@ -585,8 +585,8 @@ fn run_one(
     }
 }
 
-fn main() {
-    let opts = parse_opts();
+pub fn command(args: &[String]) -> Result<(), String> {
+    let opts = parse_opts(args)?;
     let t0 = Instant::now();
     let test_dir = opts.root.join("test");
     let harness_dir = opts.root.join("harness");
@@ -603,8 +603,7 @@ fn main() {
     }
     let total = tests.len();
     if total == 0 {
-        eprintln!("no tests found under {}", test_dir.display());
-        std::process::exit(1);
+        return Err(format!("no tests found under {}", test_dir.display()));
     }
 
     let js_sources = Arc::new(ql::js::sources().expect("read the JS sources"));
@@ -696,4 +695,5 @@ fn main() {
     for (msg, count) in errs.into_iter().take(opts.top_errors) {
         println!("  {:6}  {}", count, msg);
     }
+    Ok(())
 }

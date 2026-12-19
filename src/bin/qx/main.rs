@@ -12,12 +12,17 @@
 //! qx repl [--lua]                  a line REPL
 //! qx prof FILE.lua [args]          dynamic op counts, op pairs, Ir per handler
 //! qx prim [--rebase] [NAME...]     Ir per iteration of bench/prims/NAME against lua5.4, luajit
+//! qx test262 [opts]                run Test262 in parallel
+//! qx js [--clif|--ast] FILE.js     run JavaScript
+//! qx rss CMD ARGS...               print peak resident set size in KB
 //! qx lint                         the single-source gate: repeated facts across Rust and QuenchCode
 //! ```
 
 mod dev;
 
-use dev::{cost, diff, laws, lint, prim, prof, quench, repl, run, watch};
+use dev::{cost, diff, js, laws, prim, prof, quench, repl, rss, run, test262, watch};
+#[cfg(feature = "lint")]
+use dev::lint;
 
 /// `qx` runs laws and par-map workers on many threads (`pool_alloc`).
 #[global_allocator]
@@ -47,7 +52,13 @@ fn main() {
         "repl" => repl::command(rest),
         "prof" => prof::command(rest),
         "prim" => prim::command(rest),
+        "test262" => test262::command(rest),
+        "js" => js::command(rest),
+        "rss" => rss::command(rest),
+        #[cfg(feature = "lint")]
         "lint" => lint::command(rest),
+        #[cfg(not(feature = "lint"))]
+        "lint" => Err("qx lint requires feature `lint`".into()),
         _ => Err(format!("unknown subcommand {cmd}")),
     };
     if let Err(e) = result {
