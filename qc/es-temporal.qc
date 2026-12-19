@@ -387,7 +387,7 @@
   (+ (* (tm-days-from-civil y m d) 86400000000000) (tm-time-to-ns h mi s ms us ns)))
 
 (define (tm-epoch-ns-to-datetime epoch-ns)
-  (let ((days (es-idiv (if (>= epoch-ns 0) epoch-ns (- epoch-ns (- 86400000000000 1))) 86400000000000)))
+  (let ((days (ES-MATH-FLOOR (/ epoch-ns 86400000000000))))
     (let ((c (tm-civil-from-days days)) (tm (tm-ns-to-time (- epoch-ns (* days 86400000000000)))))
       (tm-arr9 (es-arg c 0) (es-arg c 1) (es-arg c 2)
                (es-arg tm 0) (es-arg tm 1) (es-arg tm 2)

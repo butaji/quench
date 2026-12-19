@@ -108,6 +108,7 @@
         ((es-bool? v) v)
         ((es-num? v) (and (not (= v 0)) (not (es-nan? v))))
         ((es-str? v) (> (ES-STR-LEN v) 0))
+        ((es-bigint? v) (not (= (rawget v ES-PRIM-VAL) "0")))
         (else #t)))
 
 (define (es-ws? b)
