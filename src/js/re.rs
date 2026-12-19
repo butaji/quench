@@ -273,3 +273,10 @@ pub(super) fn js_re_prop_match(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let (name, val, cp) = (str_arg(vm, a, 0), str_arg(vm, a, 1), farg(vm, a, 2));
     ret1(vm, a, Value::bool(cp.is_finite() && (0.0..=0x10FFFF as f64).contains(&cp) && re_prop_match(&name, &val, cp as u32)))
 }
+
+pub(super) fn js_re_match_prop_all(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let (name, val, neg, subj) = (str_arg(vm, a, 0), str_arg(vm, a, 1), vm.arg(a, 2).truthy(), str_arg(vm, a, 3));
+    let Some(ranges) = lookup_prop(&name, &val) else { return ret1(vm, a, Value::NIL); };
+    let ok = !subj.is_empty() && subj.chars().all(|c| in_cp_ranges(c as u32, ranges) != neg);
+    ret1(vm, a, Value::bool(ok))
+}

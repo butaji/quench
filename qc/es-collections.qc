@@ -178,7 +178,7 @@
 (define (es-get-iterator-from-val obj)
   (cond ((es-str? obj)
          (let ((sp (rawget ES-R "String.prototype")))
-           (let ((it-fn (if (es-nil? sp) ES-UNDEF (es-obj-get sp (es-well-known-sym "iterator")))))
+           (let ((it-fn (if (es-nil? sp) ES-UNDEF (es-obj-get-recv sp (es-well-known-sym "iterator") obj))))
              (if (es-fn? it-fn)
                  (es-wrap-if-needed (es-require-obj (es-fn-call it-fn obj (es-args-0)) "iterator is not an object"))
                  (es-make-arr-iter (es-str-to-arr obj 0 (js-str-len obj) (es-arr-new)))))))
