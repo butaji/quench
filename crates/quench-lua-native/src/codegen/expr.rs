@@ -195,11 +195,14 @@ fn emit_index_get(
         let base_i = convert_repr(b, kl_val, Repr::I64);
         let idx_i = if off != 0 { emit(b).iadd_imm_s(base_i, off) } else { base_i };
         let data_ptr = b.use_var(data_var);
-        let res = load_packed_elem(b, data_ptr, idx_i, kind);
+        let res = load_packed_elem_maybe_raw(b, data_ptr, idx_i, kind, kind == ARR_INT64);
         let elem_id = match ctx.facts.local_types[fidx][al.0 as usize] {
             ValType::Arr(_, _, _, eid) | ValType::SizedArr(_, _, eid) => eid,
             _ => 0,
         };
+        if kind == ARR_INT64 {
+            return ExprVal { val: res, repr: Repr::IntOrNil, ty: ValType::IntOrNil };
+        }
         return ExprVal { val: res, repr: Repr::Val, ty: packed_arr_elem_ty(ctx, kind, elem_id) };
     }
     if let IrExpr::Local(al) = table
@@ -246,6 +249,7 @@ fn emit_hoisted_ptr_get(
         }
         return emit_generic_tbl_get(ctx, b, tbl_cur, key_ev);
     }
+    let unbox_i64 = kind == ARR_INT64;
     let cap = b.use_var(cap_var);
     let data_ptr = b.use_var(data_var);
     let idx_sub_1 = emit(b).iadd_imm_s(key_ev.val, -1);
@@ -255,16 +259,25 @@ fn emit_hoisted_ptr_get(
     emit(b).brif(in_bounds, fast_blk, &[], slow_blk, &[]);
     b.switch_to_block(fast_blk);
     b.seal_block(fast_blk);
-    let fv = load_packed_elem(b, data_ptr, key_ev.val, kind);
+    let fv = load_packed_elem_maybe_raw(b, data_ptr, key_ev.val, kind, unbox_i64);
     emit(b).jump(merge, &[fv.into()]);
     b.switch_to_block(slow_blk);
     b.seal_block(slow_blk);
     let tbl_cur = load_local_val(fs, b, al).val;
-    let sv = emit_generic_tbl_get(ctx, b, tbl_cur, key_ev).val;
+    let sv_raw = emit_generic_tbl_get(ctx, b, tbl_cur, key_ev).val;
+    let sv = if unbox_i64 {
+        convert_repr(b, ExprVal { val: sv_raw, repr: Repr::Val, ty: ValType::IntOrNil }, Repr::IntOrNil)
+    } else {
+        sv_raw
+    };
     emit(b).jump(merge, &[sv.into()]);
     b.switch_to_block(merge);
     b.seal_block(merge);
-    ExprVal { val: b.block_params(merge)[0], repr: Repr::Val, ty: packed_arr_elem_ty(ctx, kind, elem_id) }
+    if unbox_i64 {
+        ExprVal { val: b.block_params(merge)[0], repr: Repr::IntOrNil, ty: ValType::IntOrNil }
+    } else {
+        ExprVal { val: b.block_params(merge)[0], repr: Repr::Val, ty: packed_arr_elem_ty(ctx, kind, elem_id) }
+    }
 }
 
 fn emit_generic_tbl_get(
@@ -297,6 +310,7 @@ fn emit_packed_arr_get(
     (kind, elem_id): (u16, u16),
     key_ev: ExprVal,
 ) -> ExprVal {
+    let unbox_i64 = kind == ARR_INT64 && key_ev.repr == Repr::I64;
     let fast_idx = b.create_block();
     let slow_blk = b.create_block();
     let merge = b.create_block();
@@ -317,14 +331,23 @@ fn emit_packed_arr_get(
         }
     }
     branch_on_int_key(b, key_ev, fast_idx, slow_blk);
-    emit_packed_get_fast(b, tbl, kind, key_ev, fast_idx, slow_blk, merge);
+    emit_packed_get_fast(b, tbl, kind, key_ev, fast_idx, slow_blk, merge, unbox_i64);
     b.switch_to_block(slow_blk);
     b.seal_block(slow_blk);
-    let sv = emit_generic_tbl_get(ctx, b, tbl, key_ev).val;
+    let sv_raw = emit_generic_tbl_get(ctx, b, tbl, key_ev).val;
+    let sv = if unbox_i64 {
+        convert_repr(b, ExprVal { val: sv_raw, repr: Repr::Val, ty: ValType::IntOrNil }, Repr::IntOrNil)
+    } else {
+        sv_raw
+    };
     emit(b).jump(merge, &[sv.into()]);
     b.switch_to_block(merge);
     b.seal_block(merge);
-    ExprVal { val: b.block_params(merge)[0], repr: Repr::Val, ty: packed_arr_elem_ty(ctx, kind, elem_id) }
+    if unbox_i64 {
+        ExprVal { val: b.block_params(merge)[0], repr: Repr::IntOrNil, ty: ValType::IntOrNil }
+    } else {
+        ExprVal { val: b.block_params(merge)[0], repr: Repr::Val, ty: packed_arr_elem_ty(ctx, kind, elem_id) }
+    }
 }
 
 fn branch_on_int_key(b: &mut FunctionBuilder<'_>, ev: ExprVal, ok: ir::Block, slow: ir::Block) {
@@ -345,6 +368,7 @@ fn emit_packed_get_fast(
     fast_idx: ir::Block,
     slow_blk: ir::Block,
     merge: ir::Block,
+    unbox_i64: bool,
 ) {
     b.switch_to_block(fast_idx);
     b.seal_block(fast_idx);
@@ -358,8 +382,23 @@ fn emit_packed_get_fast(
     b.switch_to_block(load_blk);
     b.seal_block(load_blk);
     let data = emit(b).load(I64, MemFlagsData::trusted(), arr_ptr, ARR_DATA_OFF as i32);
-    let res = load_packed_elem(b, data, idx_i, kind);
+    let res = load_packed_elem_maybe_raw(b, data, idx_i, kind, unbox_i64);
     emit(b).jump(merge, &[res.into()]);
+}
+
+pub(super) fn load_packed_elem_maybe_raw(
+    b: &mut FunctionBuilder<'_>,
+    data: ir::Value,
+    idx: ir::Value,
+    kind: u16,
+    raw_i64: bool,
+) -> ir::Value {
+    if kind == ARR_INT64 && raw_i64 {
+        let off = emit(b).imul_imm_s(idx, PTR_ALIGN as i64);
+        let elem_ptr = emit(b).iadd(data, off);
+        return emit(b).load(I64, MemFlagsData::trusted(), elem_ptr, 0);
+    }
+    load_packed_elem(b, data, idx, kind)
 }
 
 pub(super) fn load_packed_elem(b: &mut FunctionBuilder<'_>, data: ir::Value, idx: ir::Value, kind: u16) -> ir::Value {

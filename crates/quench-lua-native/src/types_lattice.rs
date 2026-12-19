@@ -465,7 +465,7 @@ pub fn arr_kind_for_elem(ty: ValType) -> Option<u16> {
     match ty {
         ValType::Unknown => None,
         ValType::Bool => Some(crate::abi::ARR_BYTE_BOOL),
-        ValType::Int => Some(crate::abi::ARR_INT64),
+        ValType::Int | ValType::IntOrNil => Some(crate::abi::ARR_INT64),
         ValType::Float => Some(crate::abi::ARR_FLOAT64),
         _ => Some(crate::abi::ARR_VAL),
     }

@@ -100,6 +100,20 @@ pub(super) fn emit_while(
     cond_expr: &IrExpr,
     body: &IrBlock,
 ) {
+    if try_emit_hoisted_while(ctx, fs, b, fidx, cond_expr, body) {
+        return;
+    }
+    emit_while_inner(ctx, fs, b, fidx, cond_expr, body);
+}
+
+fn emit_while_inner(
+    ctx: &mut CodegenCtx<'_>,
+    fs: &mut FuncState,
+    b: &mut FunctionBuilder<'_>,
+    fidx: usize,
+    cond_expr: &IrExpr,
+    body: &IrBlock,
+) {
     let hdr = b.create_block();
     let body_blk = b.create_block();
     let exit_blk = b.create_block();
@@ -124,6 +138,132 @@ pub(super) fn emit_while(
     b.seal_block(hdr);
     b.switch_to_block(exit_blk);
     b.seal_block(exit_blk);
+}
+
+fn match_while_step(
+    ctx: &CodegenCtx<'_>,
+    fidx: usize,
+    cond_expr: &IrExpr,
+    body: &IrBlock,
+) -> Option<(LocalId, LocalId, bool, LocalId, HoistPlan)> {
+    if fs_disabled_body(ctx, fidx, body) {
+        return None;
+    }
+    let (k_lid, stop_lid, is_le) = match cond_expr {
+        IrExpr::Binary { op: op @ (BinOp::Le | BinOp::Lt), left, right } => match (&**left, &**right) {
+            (IrExpr::Local(kl), IrExpr::Local(sl)) if kl != sl => (*kl, *sl, *op == BinOp::Le),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let caps = &ctx.prog.funcs[fidx].local_captures;
+    let tys = &ctx.facts.local_types[fidx];
+    if tys[k_lid.0 as usize] != ValType::Int
+        || tys[stop_lid.0 as usize] != ValType::Int
+        || caps[k_lid.0 as usize] == CaptureKind::MutableBox
+        || caps[stop_lid.0 as usize] == CaptureKind::MutableBox
+    {
+        return None;
+    }
+    let IrStmt::Assign { targets, values } = body.stmts.last()? else {
+        return None;
+    };
+    let ([IrLValue::Local(tl)], [IrExpr::Binary { op: BinOp::Add, left, right }]) =
+        (targets.as_slice(), values.as_slice())
+    else {
+        return None;
+    };
+    if *tl != k_lid {
+        return None;
+    }
+    let step_lid = match (&**left, &**right) {
+        (IrExpr::Local(a), IrExpr::Local(b)) if *a == k_lid && *b != k_lid => *b,
+        (IrExpr::Local(a), IrExpr::Local(b)) if *b == k_lid && *a != k_lid => *a,
+        _ => return None,
+    };
+    if tys[step_lid.0 as usize] != ValType::Int || caps[step_lid.0 as usize] == CaptureKind::MutableBox {
+        return None;
+    }
+    let mut plan = HoistPlan::default();
+    let mut reassigned = vec![false; ctx.prog.funcs[fidx].num_locals];
+    let prefix = IrBlock { stmts: body.stmts[..body.stmts.len() - 1].to_vec() };
+    scan_hoist_block(ctx, fidx, k_lid, &prefix, &mut plan, &mut reassigned);
+    if reassigned[k_lid.0 as usize]
+        || reassigned[stop_lid.0 as usize]
+        || reassigned[step_lid.0 as usize]
+        || plan.exact.is_empty()
+    {
+        return None;
+    }
+    plan.exact.retain(|(al, _, _)| !reassigned[al.0 as usize] && caps[al.0 as usize] != CaptureKind::MutableBox);
+    if plan.exact.is_empty() {
+        return None;
+    }
+    Some((k_lid, stop_lid, is_le, step_lid, plan))
+}
+
+fn fs_disabled_body(ctx: &CodegenCtx<'_>, fidx: usize, body: &IrBlock) -> bool {
+    body.stmts.len() > MAX_HOIST_BODY_STMTS
+        || body.stmts.is_empty()
+        || super::budget::block_has_calls(body)
+        || block_has_heap_alloc(ctx, fidx, body)
+}
+
+fn try_emit_hoisted_while(
+    ctx: &mut CodegenCtx<'_>,
+    fs: &mut FuncState,
+    b: &mut FunctionBuilder<'_>,
+    fidx: usize,
+    cond_expr: &IrExpr,
+    body: &IrBlock,
+) -> bool {
+    let Some((k_lid, stop_lid, is_le, step_lid, plan)) = match_while_step(ctx, fidx, cond_expr, body) else {
+        return false;
+    };
+    if !plan.exact.iter().all(|(al, _, _)| fs.hoisted_arr_ptrs.iter().any(|&(a, ..)| a == *al)) {
+        return false;
+    }
+    let k_v = load_local_val(fs, b, k_lid).val;
+    let stop_v = load_local_val(fs, b, stop_lid).val;
+    let step_v = load_local_val(fs, b, step_lid).val;
+    let hi_v = if is_le { stop_v } else { emit(b).iadd_imm_s(stop_v, -1) };
+    let pos_step = emit(b).icmp_imm_s(IntCC::SignedGreaterThan, step_v, 0);
+    let max_i64 = emit(b).iconst(I64, i64::MAX);
+    let max_stop = emit(b).isub(max_i64, step_v);
+    let no_ovf = emit(b).icmp(IntCC::SignedLessThanOrEqual, stop_v, max_stop);
+    let mut all_ok = emit(b).band(pos_step, no_ovf);
+    for &(al, _, off) in &plan.exact {
+        let Some(&(_, _, _, cap_var)) = fs.hoisted_arr_ptrs.iter().find(|&&(a, ..)| a == al) else {
+            return false;
+        };
+        let cap = b.use_var(cap_var);
+        let k_adj = if off != 0 { emit(b).iadd_imm_s(k_v, off) } else { k_v };
+        let hi_adj = if off != 0 { emit(b).iadd_imm_s(hi_v, off) } else { hi_v };
+        let ge_1 = emit(b).icmp_imm_s(IntCC::SignedGreaterThanOrEqual, k_adj, 1);
+        let in_cap = emit(b).icmp(IntCC::SignedLessThanOrEqual, hi_adj, cap);
+        let ok = emit(b).band(ge_1, in_cap);
+        all_ok = emit(b).band(all_ok, ok);
+    }
+    let (fast_blk, slow_blk, after_blk) = (b.create_block(), b.create_block(), b.create_block());
+    emit(b).brif(all_ok, fast_blk, &[], slow_blk, &[]);
+    b.switch_to_block(fast_blk);
+    b.seal_block(fast_blk);
+    let saved_arrs = fs.hoisted_arrs.len();
+    for &(al, kind, off) in &plan.exact {
+        if let Some(&(_, _, data_var, _)) = fs.hoisted_arr_ptrs.iter().find(|&&(a, ..)| a == al) {
+            fs.hoisted_arrs.push((al, kind, data_var, k_lid, off));
+        }
+    }
+    emit_while_inner(ctx, fs, b, fidx, cond_expr, body);
+    fs.hoisted_arrs.truncate(saved_arrs);
+    emit(b).jump(after_blk, &[]);
+    b.switch_to_block(slow_blk);
+    b.seal_block(slow_blk);
+    emit_while_inner(ctx, fs, b, fidx, cond_expr, body);
+    emit(b).jump(after_blk, &[]);
+    b.switch_to_block(after_blk);
+    b.seal_block(after_blk);
+    true
 }
 
 pub(super) fn emit_repeat(
