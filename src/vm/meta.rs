@@ -1,7 +1,7 @@
 //! Metatables and indexing: raw access with key normalization, `__index`/`__newindex` chains,
 //! metamethod calls, and the inline-cache fills of the cached ops (`site.rs`).
 
-use crate::vm::wire::{Out, call_coded, encode, ok};
+use crate::vm::wire::coded_prim;
 use crate::proto::slot;
 use super::depend::Dep;
 use super::code::{generic, specialize};
@@ -87,9 +87,10 @@ impl Vm {
         }
     }
 
-    /// `t[k]` with `__index`.
-    pub(crate) extern "rust-preserve-none" fn index(&mut self, mut t: Value, k: Value, out: *mut Out<Value>) -> u64 {
-        encode(out, || -> Result<Value, ()> {
+    coded_prim! {
+        /// `t[k]` with `__index`.
+        fn index => index_typed(&mut self, t: Value, k: Value) -> Result<Value, ()> {
+            let mut t = t;
             for _ in 0..MAX_CHAIN {
                 let h = if t.is(TAG_TABLE) {
                     let v = self.raw_get(t, k);
@@ -118,7 +119,7 @@ impl Vm {
             }
             self.err = self.error_at("'__index' chain too long; possible loop");
             Err(())
-        })
+        }
     }
 
     #[cold]
@@ -126,9 +127,10 @@ impl Vm {
         self.err = self.error_at(&format!("attempt to index a {} value{}", self.type_of(t), self.varinfo(slot::OBJECT)));
     }
 
-    /// `t[k] = v` with `__newindex`; a new string key grows shapes as `grow` says.
-    pub(crate) extern "rust-preserve-none" fn newindex(&mut self, mut t: Value, k: Value, v: Value, grow: Grow, out: *mut Out<()>) -> u64 {
-        encode(out, || -> Result<(), ()> {
+    coded_prim! {
+        /// `t[k] = v` with `__newindex`; a new string key grows shapes as `grow` says.
+        fn newindex => newindex_typed(&mut self, t: Value, k: Value, v: Value, grow: Grow) -> Result<(), ()> {
+            let mut t = t;
             for _ in 0..MAX_CHAIN {
                 let h = if t.is(TAG_TABLE) {
                     let h = self.metamethod(t, Name::NewIndex);
@@ -153,18 +155,18 @@ impl Vm {
             }
             self.err = self.error_at("'__newindex' chain too long; possible loop");
             Err(())
-        })
+        }
     }
 }
 
 /// Inline-cache fills.
 impl Vm {
-    /// `t.key` for a cached op whose fast path missed; fills site `s`. A cell's site (`cell` not
-    /// null) runs the cell's generic handler until the fill proves an inherited answer for a table
-    /// receiver, which specializes the cell (`Fact::Proto`).
-    #[cold]
-    pub(crate) extern "rust-preserve-none" fn index_str(&mut self, t: Value, key: *mut Str, s: *mut Site, cell: *mut u64, out: *mut Out<Value>) -> u64 {
-        encode(out, || -> Result<Value, ()> {
+    coded_prim! {
+        /// `t.key` for a cached op whose fast path missed; fills site `s`. A cell's site (`cell` not
+        /// null) runs the cell's generic handler until the fill proves an inherited answer for a table
+        /// receiver, which specializes the cell (`Fact::Proto`).
+        #[cold]
+        fn index_str => index_str_typed(&mut self, t: Value, key: *mut Str, s: *mut Site, cell: *mut u64) -> Result<Value, ()> {
             if !cell.is_null() {
                 // SAFETY: a non-null cell is a live translated cell.
                 unsafe { generic(cell) };
@@ -176,7 +178,7 @@ impl Vm {
                     // SAFETY: shapes are permanent.
                     if unsafe { (*tp.shape()).dict } {
                         Self::fill_dict(tp, kv, s);
-                        return call_coded(|o| self.index(t, kv, o), ok);
+                        return self.index_typed(t, kv);
                     }
                     // SAFETY: a table's shape is permanent and live.
                     let slot = unsafe { Shape::find(tp.shape(), key) };
@@ -188,7 +190,7 @@ impl Vm {
                     (tp.shape(), slot, tp.meta())
                 }
                 TAG_STR => (self.heap.shapes.string, NO_SLOT, self.string_meta),
-                _ => return call_coded(|o| self.index(t, kv, o), ok),
+                _ => return self.index_typed(t, kv),
             };
             if meta.is_null() {
                 // SAFETY: as above.
@@ -198,7 +200,7 @@ impl Vm {
             if let Some(v) = Self::string_hit(t, meta, self.heap.shapes.string, s) {
                 return Ok(v);
             }
-            let Some(v) = self.fill_inherited(shape, slot, meta, key, s, cell) else { return call_coded(|o| self.index(t, kv, o), ok) };
+            let Some(v) = self.fill_inherited(shape, slot, meta, key, s, cell) else { return self.index_typed(t, kv) };
             if !cell.is_null() && t.is(TAG_TABLE) {
                 let fact = if slot == NO_SLOT { Fact::Proto } else { Fact::ProtoUnset };
                 // SAFETY: a non-null cell is a live translated cell; `s` is its site.
@@ -208,7 +210,7 @@ impl Vm {
                 }
             }
             Ok(v)
-        })
+        }
     }
 
     /// Caches dictionary table `t`'s entry of `key` at site `s` (way 0), when it holds a non-nil value.
@@ -272,13 +274,13 @@ impl Vm {
         }
     }
 
-    /// `t.key = v` for a cached op whose fast path missed; fills site `s`.
-    #[cold]
-    pub(crate) extern "rust-preserve-none" fn set_field(&mut self, t: Value, key: *mut Str, v: Value, s: *mut Site, out: *mut Out<()>) -> u64 {
-        encode(out, || -> Result<(), ()> {
+    coded_prim! {
+        /// `t.key = v` for a cached op whose fast path missed; fills site `s`.
+        #[cold]
+        fn set_field => set_field_typed(&mut self, t: Value, key: *mut Str, v: Value, s: *mut Site) -> Result<(), ()> {
             let kv = Value::ptr(TAG_STR, key);
             if !t.is(TAG_TABLE) {
-                return call_coded(|o| self.newindex(t, kv, v, Grow::Create, o), ok);
+                return self.newindex_typed(t, kv, v, Grow::Create);
             }
             let tp = tab(t);
             let (before, meta) = (tp.shape(), tp.meta());
@@ -289,7 +291,7 @@ impl Vm {
                 } else if !(*(*meta).shape()).dict && Shape::find((*meta).shape(), self.name(Name::NewIndex)) == NO_SLOT {
                     (*meta).shape()
                 } else {
-                    return call_coded(|o| self.newindex(t, kv, v, Grow::Create, o), ok);
+                    return self.newindex_typed(t, kv, v, Grow::Create);
                 }
             };
             // SAFETY: `before` is a live, permanent shape.
@@ -316,6 +318,6 @@ impl Vm {
                 *s = store;
             }
             Ok(())
-        })
+        }
     }
 }
