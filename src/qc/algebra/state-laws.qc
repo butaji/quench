@@ -1,106 +1,126 @@
-;; legacy: mutates
 ; state-laws.qc: the laws of state = memo { f(events) } over generated inputs and memos (gen.qc's
-; generator). Each (law-m* n) gives nil or a counterexample's text.
-
-; The reactive runtime is the edge (state.qc): its laws drive it with a seed held in a cell.
-(define RNG-STATE (list 1))
-(define (rng-seed! s) (put! RNG-STATE 1 s))
-(define (rnd n) (let ((g (rng (get RNG-STATE 1) n))) (put! RNG-STATE 1 (seed g)) (val g)))
+; generator). Each (law-m* n seed) gives nil or a counterexample's text. The seed is an argument and
+; each law threads it as a value: a made (payload seed) pair, as gen.qc's generator does.
 
 (define INPUTS 6)
 (define MEMOS 8)
+(define REPLAY-EVERY 50)
 
-; A network: INPUTS inputs, MEMOS first-level memos (each the sum of a random subset of inputs),
-; and one memo over pairs of them, with each memo's direct function beside it.
-(define (subset)
-  (let ((s (list)) (i 1))
-    (while (<= i INPUTS)
-      (if (= (rnd 2) 0) (put! s (+ (len s) 1) i))
-      (set! i (+ i 1)))
-    s))
+; fold-range: step (i st) for i from lo to hi, threading the state st.
+(define (fold-range lo hi step st) (if (> lo hi) st (fold-range (+ lo 1) hi step (step lo st))))
+
+; draw: a state (payload seed) advanced by one draw of n, its payload becoming f(payload, draw).
+(define (draw st n f)
+  (let ((g (rng (seed st) n)))
+    (made (f (val st) (val g)) (seed g))))
 
 ; A memo's reader over its read frame: each cell it reads is recorded there.
 (define (read-in frame) (fn (x) (read! frame x)))
 
 (define (sum-of cells ix reader)
-  (let ((s 0) (i 1))
-    (while (<= i (len ix))
-      (set! s (+ s (reader (get cells (get ix i)))))
-      (set! i (+ i 1)))
-    s))
+  (fold-range 1 (len ix) (fn (i s) (+ s (reader (get cells (get ix i))))) 0))
 
-(define (network)
-  (let ((xs (list)) (ms (list)) (direct (list)) (deps (list)) (i 1))
-    (while (<= i INPUTS) (put! xs i (input (rnd IMM-RANGE))) (set! i (+ i 1)))
-    (set! i 1)
-    (while (<= i MEMOS)
-      (let ((ix (subset)))
-        (put! ms i (memo (fn (r) (sum-of xs ix (read-in r)))))
-        (put! direct i (fn () (sum-of xs ix peek)))
-        (put! deps i ix))
-      (set! i (+ i 1)))
-    (let ((top (list 1 2 3)))
-      (put! ms (+ MEMOS 1) (memo (fn (r) (sum-of ms top (read-in r)))))
-      (put! direct (+ MEMOS 1) (fn () (sum-of direct top (fn (f) (f)))))
-      (put! deps (+ MEMOS 1) (union-of deps top)))
-    (record-of (list "xs" xs "ms" ms "direct" direct "deps" deps))))
+; A subset of the inputs: each drawn in with even odds.
+(define (subset seed0)
+  (fold-range 1 INPUTS
+              (fn (i st) (draw st 2 (fn (s v) (if (= v 0) (conj s i) s))))
+              (made (list) seed0)))
+
+; A network: INPUTS inputs, MEMOS first-level memos (each the sum of a random subset of inputs),
+; and one memo over pairs of them, with each memo's direct function beside it. Its value is a
+; made (net seed): the network record and the seed after it.
+(define (network seed0)
+  (let ((xs (fold-range 1 INPUTS (fn (i st) (draw st IMM-RANGE (fn (t v) (assoc t i (input v)))))
+                        (made (table) seed0))))
+    (let ((built (fold-range 1 MEMOS (fn (i st) (network-memo (val st) i st))
+                             (made (record-of (list "xs" (val xs) "ms" (table) "direct" (table) "deps" (table)))
+                                   (seed xs)))))
+      (made (top-net (val built) (list 1 2 3)) (seed built)))))
+
+; Memo i of the network: over a fresh subset of the inputs.
+(define (network-memo net i st)
+  (let ((drawn (subset (seed st))) (xs (get net "xs")))
+    (let ((ix (val drawn)))
+      (made (record-of (list "xs" xs
+                             "ms" (assoc (get net "ms") i (memo (fn (r) (sum-of xs ix (read-in r)))))
+                             "direct" (assoc (get net "direct") i (fn () (sum-of xs ix peek)))
+                             "deps" (assoc (get net "deps") i ix)))
+            (seed drawn)))))
+
+; The top memo: over the first three memos.
+(define (top-net net top)
+  (let ((ms (get net "ms")) (direct (get net "direct")) (deps (get net "deps")) (k (+ MEMOS 1)))
+    (record-of (list "xs" (get net "xs")
+                     "ms" (assoc ms k (memo (fn (r) (sum-of ms top (read-in r)))))
+                     "direct" (assoc direct k (fn () (sum-of direct top (fn (f) (f)))))
+                     "deps" (assoc deps k (union-of deps top))))))
 
 (define (union-of deps top)
-  (let ((u (list)) (i 1))
-    (while (<= i (len top))
-      (let ((d (get deps (get top i))) (j 1))
-        (while (<= j (len d)) (put! u (+ (len u) 1) (get d j)) (set! j (+ j 1))))
-      (set! i (+ i 1)))
-    u))
+  (fold-range 1 (len top)
+              (fn (i u) (let ((d (get deps (get top i))))
+                          (fold-range 1 (len d) (fn (j v) (conj v (get d j))) u)))
+              (list)))
 
-(define (has? t v)
-  (let ((hit #f) (i 1))
-    (while (<= i (len t)) (if (= (get t i) v) (set! hit #t)) (set! i (+ i 1)))
-    hit))
+(define (has? t v) (fold-range 1 (len t) (fn (i hit) (or hit (= (get t i) v))) #f))
 
-; M2, transparency: after random writes, every memo reads what its function computes.
-(define (law-m2 n)
-  (let ((net (network)) (bad nil) (i 1))
-    (while (and (not bad) (<= i n))
-      (write! (get (get net "xs") (+ (rnd INPUTS) 1)) (rnd IMM-RANGE))
-      (let ((k (+ (rnd (+ MEMOS 1)) 1)))
-        (if (not (= (peek (get (get net "ms") k)) ((get (get net "direct") k))))
-            (set! bad (.. "m2: memo " k))))
-      (set! i (+ i 1)))
-    bad))
-
-(define (read-all net)
-  (let ((i 1))
-    (while (<= i (len (get net "ms"))) (peek (get (get net "ms") i)) (set! i (+ i 1)))))
+; Reads every memo of net, bringing each up to date.
+(define (read-all net) (fold-range 1 (len (get net "ms")) (fn (i u) (peek (get (get net "ms") i))) nil))
 
 (define (counts net)
-  (let ((c (list)) (i 1))
-    (while (<= i (len (get net "ms"))) (put! c i (recomputes (get (get net "ms") i))) (set! i (+ i 1)))
-    c))
+  (fold-range 1 (len (get net "ms")) (fn (i c) (conj c (recomputes (get (get net "ms") i)))) (list)))
+
+; M2, transparency: after one random write, a random memo reads what its function computes. The
+; state is (bad seed): bad keeps the first counterexample.
+(define (m2-step net st)
+  (let ((a (rng (seed st) INPUTS)))
+    (let ((b (rng (seed a) IMM-RANGE)))
+      (write! (get (get net "xs") (+ (val a) 1)) (val b))
+      (let ((c (rng (seed b) (+ MEMOS 1))))
+        (made (or (val st) (m2-check net (+ (val c) 1))) (seed c))))))
+
+(define (m2-check net k)
+  (if (= (peek (get (get net "ms") k)) ((get (get net "direct") k))) nil (.. "m2: memo " k)))
+
+(define (law-m2 n seed0)
+  (let ((built (network seed0)))
+    (let ((net (val built)))
+      (val (fold-range 1 n (fn (i st) (m2-step net st)) (made nil (seed built)))))))
 
 ; M3, minimality and coalescing: `writes` writes to one input, then a read of every memo
 ; recomputes exactly the memos that read it, each once. Minimality is stable facts' law: here
 ; the budget never demotes (a demoted fact trades it for no re-specialization).
-(define (law-m3 n writes)
-  (put! (get BUDGETS "demote-strikes") "limit" (+ (* n writes) 1))
-  (let ((net (network)) (bad nil) (i 1))
-    (read-all net)
-    (while (and (not bad) (<= i n))
-      (let ((j (+ (rnd INPUTS) 1)) (before (counts net)) (w 1))
-        (while (<= w writes) (write! (get (get net "xs") j) (rnd IMM-RANGE)) (set! w (+ w 1)))
-        (read-all net)
-        (set! bad (minimal? net j before (counts net))))
-      (set! i (+ i 1)))
-    bad))
-
 (define (minimal? net j before after)
-  (let ((bad nil) (k 1))
-    (while (and (not bad) (<= k (len before)))
-      (let ((want (if (has? (get (get net "deps") k) j) 1 0)))
-        (if (not (= (- (get after k) (get before k)) want))
-            (set! bad (.. "m3: memo " (.. k (.. " recomputed " (.. (- (get after k) (get before k)) (.. " times for input " j))))))))
-      (set! k (+ k 1)))
-    bad))
+  (fold-range 1 (len before)
+              (fn (k bad)
+                (let ((got (- (get after k) (get before k)))
+                      (want (if (has? (get (get net "deps") k) j) 1 0)))
+                  (or bad (if (= got want) nil
+                              (.. "m3: memo " (.. k (.. " recomputed " (.. got (.. " times for input " j)))))))))
+              nil))
+
+(define (write-draws net j writes st)
+  (fold-range 1 writes
+              (fn (w s) (let ((g (rng (seed s) IMM-RANGE)))
+                          (write! (get (get net "xs") j) (val g))
+                          (made nil (seed g))))
+              st))
+
+; One round: a random input is written `writes` times, then every memo is read. The state is
+; (bad seed): bad keeps the first counterexample.
+(define (m3-round net writes st)
+  (let ((g (rng (seed st) INPUTS)))
+    (let ((j (+ (val g) 1)) (before (counts net)))
+      (let ((drawn (write-draws net j writes (made nil (seed g)))))
+        (read-all net)
+        (made (or (val st) (minimal? net j before (counts net))) (seed drawn))))))
+
+(define (law-m3 n writes seed0)
+  (let ((built (network seed0)))
+    (let ((net (val built)))
+      ; The budget row is a heap cell (as state.qc's cells are): heap-set lifts its limit past the run.
+      (do (heap-set (get BUDGETS "demote-strikes") "limit" (+ (* n writes) 1))
+          (read-all net)
+          (val (fold-range 1 n (fn (i st) (m3-round net writes st)) (made nil (seed built))))))))
 
 ; ---- M1: replay ----
 
@@ -109,14 +129,18 @@
 
 ; M1: a defstate's running value is the fold of its whole log, checked every REPLAY-EVERY emits
 ; (a replay is a fold of the whole log) and after the last.
-(define REPLAY-EVERY 50)
-(define (law-m1 n)
-  (let ((s (defstate "sum-init" "sum-step")) (bad nil) (i 1))
-    (while (and (not bad) (<= i n))
-      (emit! s (event "add" (rnd IMM-RANGE) 0))
-      (if (and (or (= (% i REPLAY-EVERY) 0) (= i n)) (not (= (peek s) (replay s)))) (set! bad (.. "m1: after " i)))
-      (set! i (+ i 1)))
-    bad))
+(define (m1-step s n i st)
+  (let ((g (rng (seed st) IMM-RANGE)))
+    (do (emit! s (event "add" (val g) 0))
+        (made (or (val st)
+                  (if (and (or (= (% i REPLAY-EVERY) 0) (= i n)) (not (= (peek s) (replay s))))
+                      (.. "m1: after " i)
+                      nil))
+              (seed g)))))
+
+(define (law-m1 n seed0)
+  (let ((s (defstate "sum-init" "sum-step")))
+    (val (fold-range 1 n (fn (i st) (m1-step s n i st)) (made nil seed0)))))
 
 ; ---- a shape is a memo of the fold over field-add events ----
 ;
@@ -125,19 +149,18 @@
 ; with one history have one shape. A field's slot is a memo over the object's shape: it is
 ; recomputed only when that object gains a field.
 
-(define (shape keys) (record-of (list "keys" keys "next" (table) "slots" (table))))
-(define ROOT (shape (list)))
+(define (shape keys slots) (record-of (list "keys" keys "next" (table) "slots" slots)))
+(define ROOT (shape (list) (table)))
 (define (root-shape ctx) ROOT)
 
+; The shape after field k: the transition is memoized in the shape's "next" table (a hash-cons
+; of shapes), so two objects that reach k from one shape share the child.
 (define (shape-add sh e)
   (let ((k (get e 3)))
     (or (get (get sh "next") k)
-        (let ((keys (list)) (i 1))
-          (while (<= i (len (get sh "keys"))) (put! keys i (get (get sh "keys") i)) (set! i (+ i 1)))
-          (put! keys i k)
-          (let ((child (shape keys)) (j 1))
-            (while (<= j i) (put! (get child "slots") (get keys j) j) (set! j (+ j 1)))
-            (put! (get sh "next") k child)
+        (let ((keys (conj (get sh "keys") k)))
+          (let ((child (shape keys (fold-range 1 (len keys) (fn (j t) (assoc t (get keys j) j)) (table)))))
+            (heap-set (get sh "next") k child)
             child)))))
 
 (define (new-object) (defstate "root-shape" "shape-add"))
@@ -163,10 +186,10 @@
 
 ; A memo over an input written before every read: exact throughout; the registrations it made.
 (define (law-demote n)
-  (let ((c (input 0)) (bad nil) (i 1))
+  (let ((c (input 0)))
     (let ((m (memo (fn (r) (* 2 (read! r c))))))
-      (while (and (not bad) (<= i n))
-        (write! c i)
-        (if (not (= (peek m) (* 2 i))) (set! bad (.. "demote: wrong at " i)))
-        (set! i (+ i 1))))
-    (or bad (registrations c))))
+      (or (fold-range 1 n
+                      (fn (i bad) (do (write! c i)
+                                      (or bad (if (= (peek m) (* 2 i)) nil (.. "demote: wrong at " i)))))
+                      nil)
+          (registrations c)))))
