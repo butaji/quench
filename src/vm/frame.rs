@@ -132,6 +132,7 @@ impl Vm {
             ci.write(Ci { base, pc, ret: func, want, nvar: nvar as u32 });
             self.ci = ci;
         }
+        self.calls += 1;
         (pc, base)
     }
 
@@ -233,6 +234,7 @@ impl Vm {
             ci.write(Ci { base, pc: std::ptr::null(), ret: base, want: MULTI, nvar: 0 });
             self.ci = ci;
         }
+        self.calls += 1;
     }
 
     fn call_slot_in(&mut self, func: *mut Value, nargs: &mut usize) -> Result<usize, ()> {

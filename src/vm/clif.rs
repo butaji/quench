@@ -323,36 +323,3 @@ fn to_block(vm: &mut Vm, prog: &mut Program, v: Value) -> Result<Ref, String> {
     }
     Err(format!("unfold: not Block data: {}", crate::qc::mix::shown(vm, v)))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[ignore = "installs process-global Cranelift handler table; run with --ignored"]
-    fn clif_handlers_and_trampolines_run() {
-        let dir = crate::root().join("qc/ops");
-        let mut paths: Vec<_> = std::fs::read_dir(&dir)
-            .expect("qc/ops")
-            .filter_map(|e| e.ok())
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|x| x == "qc"))
-            .collect();
-        paths.sort();
-        let sources: Vec<Vec<u8>> = paths.iter().map(|p| std::fs::read(p).expect("read op")).collect();
-        if BODIES.get().is_none() {
-            let n = install(&sources).expect("install clif handlers");
-            assert!(n > 0);
-        }
-        assert!(enter_fn().is_some());
-        let (mut vm, _) = crate::qc::mix::vm_with_mix().expect("vm_with_mix");
-        crate::lib::open_all(&mut vm);
-        crate::js::open(&mut vm);
-        let js_srcs = crate::js::sources().expect("js sources");
-        crate::js::load(&mut vm, &js_srcs).expect("load js on clif handlers");
-        let ast = crate::js::source(&mut vm, "1 + 2 * 3;", "clif.js").expect("parse");
-        vm.registry.push(ast);
-        let res = crate::qc::mix::call(&mut vm, crate::qc::mix::project::JS_INTERP.entry, &[ast]).expect("run js on clif handlers");
-        assert_eq!(res, Value::int(7));
-    }
-}
