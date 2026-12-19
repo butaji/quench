@@ -30,7 +30,7 @@
   (SelfOp:ProtoUnset slot-or-proto-get slot-or-proto-get-alt))
 
 (defop (get-index key)
-  (or (prim index-get (r a) (r b) key)
+  (or (prim index-get (r a) vm (r b) key)
       (rt (prim rt-get (r a) vm (r b) key)))
   (GetIndex (r c)) (GetIndexI (i c)))
 
@@ -51,5 +51,5 @@
 
 ; #R[b]: a table without a metatable directly, else the runtime (strings, __len, errors).
 (defop (Len)
-  (or (prim len-raw (r a) (r b))
+  (or (prim len-raw (r a) vm (r b))
       (rt (prim rt-len (r a) vm (r b)))))
