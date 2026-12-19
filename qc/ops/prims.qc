@@ -24,6 +24,7 @@
 ;   f64 (a word's bits as a float)  bits  sitof (a signed word as a float)
 ;   fadd fsub fmul fdiv fneg ffloor  flt fle fne             floats
 ;   load load32 (an address's word, u32)  store store32 (address, word; its low 32 bits)  seq
+;   fill (address, count >= 1, word: the word stored to count words from the address)
 ;   let if case some none; constants: Rust paths, (offset-of TYPE FIELD), (size-of TYPE)
 ; It mirrors the Rust function exactly, a None being the op's slow path.
 
@@ -122,6 +123,8 @@
         (if (eq (table-shape m) (site-mshape s))
             (word (eq (load (item (table-slots m) (site-mslot s))) (site-holder s)))
             0))))
+(defword (table-watchers tp) (load (iadd tp (offset-of crate::heap::table::Table watchers))))
+(defword (site-next s) (load (iadd s (offset-of crate::vm::site::Site next))))
 (defword (inherited tp s) (if (flag (meta-matches tp s)) (some (site-value s)) (none)))
 (defword (absent tp) (if (eq (table-meta tp) 0) (some crate::value::NIL_BITS) (none)))
 
@@ -185,7 +188,26 @@
                 (if (eq v crate::value::NIL_BITS) (inherited tp s) (some v))))
             (none))
         (none))))
-(defprim field-set test prim::field_set 26)
+; The rest of a field store off its own-slot fast path: dictionary entries and new keys.
+(defprim field-set-rest test prim::field_set 26)
+(defprim field-set test prim::field_set 26
+  (fn (vm t s v)
+    (if (is-table t)
+        (let (tp (address t))
+          (if (eq (table-watchers tp) 0)
+              (if (of-shape t s)
+                  (if (eq (site-next s) 0)
+                      (let (slot (item (table-slots tp) (site-slot s)))
+                        ; Its metatable has no `__newindex`: none, one of the site's shape, or a
+                        ; set slot (the store overwrites, Lua consults no metamethod).
+                        (let (m (table-meta tp))
+                          (if (eq m 0) (seq (store slot v) (some))
+                              (if (eq (table-shape m) (site-mshape s)) (seq (store slot v) (some))
+                                  (if (eq (load slot) crate::value::NIL_BITS) (none) (seq (store slot v) (some)))))))
+                      (prim field-set-rest vm t s v))
+                  (prim field-set-rest vm t s v))
+              (none)))
+        (none))))
 (defprim index-get opt prim::index_get 24
   (fn (t i)
     (if (is-table t)
@@ -198,13 +220,28 @@
                     (none))))
             (none))
         (none))))
-(defprim index-set test prim::index_set 23)
+; The rest of an integer-key store off the array part: the hash part and appends.
+(defprim index-set-rest test prim::index_set 23)
+(defprim index-set test prim::index_set 23
+  (fn (vm t i v)
+    (if (is-table t)
+        (if (is-int i)
+            (if (eq v crate::value::NIL_BITS) (none)
+                (let (tp (address t))
+                  (if (eq (table-meta tp) 0)
+                      (let (k (isub (as-int i) 1))
+                        (if (ult k (table-arr-len tp))
+                            (seq (store (item (table-arr tp) k) v) (some))
+                            (prim index-set-rest vm t i v)))
+                      (none))))
+            (none))
+        (none))))
 (defprim len-raw opt prim::len_raw 6)
 (defprim new-table val Vm::new_table 40)
 (defprim set-list act Vm::set_list 12)
 
 ; Frame data: upvalues, closures, varargs.
-(defprim nil-fill act prim::nil_fill 9)
+(defprim nil-fill act prim::nil_fill 9 (fn (base a n) (fill (reg base a 0) (iadd n 1) crate::value::NIL_BITS)))
 (defprim upval-get val prim::upval_get 5)
 (defprim upval-set act prim::upval_set 5)
 (defprim closure val Vm::make_closure 60)

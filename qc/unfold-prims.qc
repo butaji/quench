@@ -4,7 +4,8 @@
 ; resolved here), every other one is let-bound once to its argument. `defword`s unfold the same
 ; way inside bodies. An `opt` body's `(some E [E1])` and `(none)` in tail position become the guard's
 ; continuations: `(seq (set DST E [E1]) THEN)` and ELSE (E1 a second payload word), after the
-; effects of an enclosing `seq`. A `test` body is the guard's condition; a nested
+; effects of an enclosing `seq`. A `test` body unfolds the same, without a destination: `(some)`
+; and `(none)` are THEN and ELSE, and a condition in tail position branches to them; a nested
 ; value or test is an expression (a test's bool as a word). Prims without a body stay as written.
 ;
 ; The residual Block forms: seq, if (on a prim guard or a machine condition), or, rt, prim, let,
@@ -102,21 +103,23 @@
 (define (guarded d g then else)
   (let ((name (get g 2)) (body (body-of d (get g 2))))
     (cond ((not body) (list "if" (map-list (fn (a) (operand d a)) g) then else))
-          ((= (kind-of d name) "test") (list "if" (apply-fn d body (args-of d g 3)) then else))
+          ((= (kind-of d name) "test") (tail (apply-fn d body (args-of d g 3)) nil then else))
           (else (tail (apply-fn d body (args-of d g 4)) (get g 3) then else)))))
 
-; An opt body in tail position: some and none become the continuations, a prim the guard.
+; A guard body in tail position, an opt's binding DST (a test's: nil): some and none become the
+; continuations, a prim the guard, and a test's condition its branch.
 (define (tail e dst then else)
   (let ((h (head e)))
-    (cond ((= h "some") (list "seq" (prepend2 "set" dst (tail-from e 2)) then))
+    (cond ((= h "some") (if dst (list "seq" (prepend2 "set" dst (tail-from e 2)) then) then))
           ; Effects, then the answer.
           ((= h "seq") (conj (effects-from e 2 (list "seq")) (tail (get e (len e)) dst then else)))
           ((= h "none") else)
           ((= h "let") (list "let" (get e 2) (tail (get e 3) dst then else)))
           ((= h "if") (list "if" (get e 2) (tail (get e 3) dst then else) (tail (get e 4) dst then else)))
           ; A prim without a body (the rest of the work, out of line) is the guard itself.
-          ((= h "prim") (list "if" (prepend2 "prim" (get e 2) (prepend2 dst (get e 3) (tail-from e 4))) then else))
-          (else (fail (.. "unfold: an opt body ends in " h))))))
+          ((= h "prim") (list "if" (if dst (prepend2 "prim" (get e 2) (prepend2 dst (get e 3) (tail-from e 4))) e) then else))
+          (dst (fail (.. "unfold: an opt body ends in " h)))
+          (else (list "if" e then else)))))
 
 ; A prim statement: a value bound to its destination, an effect, or the prim as written.
 (define (statement d b)

@@ -25,7 +25,7 @@ const SLOT_ALIGN_SHIFT: u8 = 3;
 /// Where the second payload word sits in the slot.
 pub const SLOT_W1: i32 = 8;
 /// Shift from a register index to its byte offset.
-const WORD_SHIFT: i64 = 3;
+pub const WORD_SHIFT: i64 = 3;
 
 /// Cell words, registers and the stack slot are aligned and always mapped.
 fn mem_flags() -> MemFlagsData {

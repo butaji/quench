@@ -5,7 +5,7 @@
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{InstBuilder, MemFlagsData, Value, types};
 
-use crate::clif::cx::Cx;
+use crate::clif::cx::{Cx, WORD, WORD_SHIFT};
 use crate::clif::model::{OFFSET_OF, SIZE_OF};
 use crate::clif::R;
 use crate::block::{Atom, Ref};
@@ -91,6 +91,12 @@ impl Cx<'_, '_> {
                 self.path.wrote = true;
                 Ok(v)
             }
+            "fill" => {
+                let (at, n, w) = (self.expr(items[1])?, self.expr(items[2])?, self.expr(items[3])?);
+                self.fill(at, n, w);
+                self.path.wrote = true;
+                Ok(w)
+            }
             OFFSET_OF | SIZE_OF => self.konst_of(e),
             h if h.len() == 1 => self.leaf(items),
             _ => self.machine(head, &items[1..]),
@@ -112,6 +118,21 @@ impl Cx<'_, '_> {
             return Ok(self.b.ins().fcmp(*cc, vals[0], vals[1]));
         }
         Err(format!("{}: unknown machine form {head}", self.op))
+    }
+
+    /// `(fill AT N W)`: W stored to the N (at least one) words from AT, a loop over the address.
+    fn fill(&mut self, at: Value, n: Value, w: Value) {
+        let bytes = self.b.ins().ishl_imm_s(n, WORD_SHIFT);
+        let end = self.b.ins().iadd(at, bytes);
+        let (step, done) = (self.b.create_block(), self.b.create_block());
+        let p = self.b.append_block_param(step, types::I64);
+        self.b.ins().jump(step, &[at.into()]);
+        self.b.switch_to_block(step);
+        self.b.ins().store(flags(), w, p, 0);
+        let q = self.b.ins().iadd_imm_s(p, WORD);
+        let more = self.b.ins().icmp(IntCC::UnsignedLessThan, q, end);
+        self.b.ins().brif(more, step, &[q.into()], done, &[]);
+        self.b.switch_to_block(done);
     }
 
     /// `(offset-of TYPE FIELD)` or `(size-of TYPE)`: the host's value for it.
