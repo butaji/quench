@@ -2957,8 +2957,9 @@
         (es-install-html-with-attr str-proto specs (+ i 1) n))))
 
 (define (es-init-err this proto msg opts)
-  (let ((o (if (and (es-object-or-fn? this) (not (rawequal this (rawget ES-R "global")))) this (es-obj-new-proto proto))))
-    (rawset o ES-PROTO-KEY proto)
+  (let ((o (if (and (es-object-or-fn? this) (not (rawequal this (rawget ES-R "global"))))
+               (do (if (es-nil? (rawget this ES-PROTO-KEY)) (rawset this ES-PROTO-KEY proto)) this)
+               (es-obj-new-proto proto))))
     (rawset o ES-ERR-KEY #t)
     (if (not (es-undef? msg))
         (es-def-non-enum o "message" (es-to-str msg)))

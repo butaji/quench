@@ -167,6 +167,12 @@
 
 (define (es-ta-write-byte bytes idx val) (rawset bytes idx (& val 255)))
 
+(define (es-ta-zero-bytes bytes i n)
+  (if (< i n)
+      (do (js-tick)
+          (rawset bytes i 0)
+          (es-ta-zero-bytes bytes (+ i 1) n))))
+
 (define (es-ta-copy-bytes dst src d-off s-off i n)
   (if (< i n)
       (do (js-tick)
@@ -924,6 +930,12 @@
           (let ((n (es-ta-to-index (es-arg args 0))))
             (es-ta-require (not (es-ta-is-detached? this)) "Cannot resize a detached ArrayBuffer")
             (if (> n (es-ta-ab-max-len this)) (es-throw-range-error "New byteLength exceeds maxByteLength"))
+            (let ((old-len (es-ta-ab-len this)))
+              (if (< n old-len)
+                  (do (es-ta-flush-to-buf this)
+                      (if (<= (- old-len n) 4096)
+                          (es-ta-zero-bytes (es-ta-get-bytes this) n old-len))
+                      (rawset this "[[LastTA]]" nil))))
             (rawset this "[[ByteLength]]" n) ES-UNDEF)) 1)
       (let ((ab-ctor (es-ta-def-ctor global "ArrayBuffer" ab-proto
                        (fn (this args) (es-ta-init-buf-ctor this global ab-proto "[[ArrayBufferData]]" "ArrayBuffer" args)) 1)))
