@@ -249,7 +249,7 @@
                       (and (intl-all-pred? (js-str-slice tz 1 5) intl-is-digit 0 4)
                            (< (es-to-num (js-str-slice tz 1 3)) 24)
                            (< (es-to-num (js-str-slice tz 3 5)) 60)))
-                     ((or (= n 6) (= n 9))
+                     ((= n 6)
                       (and (= (js-str-char-code-at tz 3) 58)
                            (intl-all-pred? (js-str-slice tz 1 3) intl-is-digit 0 2)
                            (intl-all-pred? (js-str-slice tz 4 6) intl-is-digit 0 2)
@@ -257,6 +257,8 @@
                            (< (es-to-num (js-str-slice tz 4 6)) 60)))
                      (else #f)))
               ((= c0 8722) #f)
+              ((>= (intl-str-find-char tz 32 0 n) 0) #f)
+              ((intl-in-arr? (intl-words "MEZ ACT AET AGT ART AST BET BST CAT CNT CST CTT EAT ECT IET IST JST MIT NET NST PLT PNT PRT PST SST VST") (js-str-to-upper tz) 0 26) #f)
               (else #t)))))
 
 (define (intl-valid-currency? cur)
