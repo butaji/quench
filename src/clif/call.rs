@@ -2,7 +2,6 @@
 
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, Value, types};
-use cranelift_module::{Linkage, Module};
 
 use crate::clif::cx::{Arm, Choice, Cx, Entry, Env, Frame, MAX_VERSIONS, Reg, SLOT_W1, WORD, held};
 use crate::clif::jit::{HANDLER_PARAMS, handler_sig};
@@ -343,7 +342,7 @@ impl Cx<'_, '_> {
         let fref = match self.shim_refs.get("#region") {
             Some(&f) => f,
             None => {
-                let f = self.module.declare_func_in_func(r.entry, self.b.func);
+                let f = self.module.func_ref(r.entry, self.b.func);
                 self.shim_refs.insert("#region".to_string(), f);
                 f
             }
@@ -454,8 +453,8 @@ impl Cx<'_, '_> {
         sig.call_conv = cranelift_codegen::isa::CallConv::PreserveNone;
         sig.params = vec![AbiParam::new(types::I64); n];
         sig.returns = vec![AbiParam::new(types::I64)];
-        let id = self.module.declare_function(&format!("ql_shim_{name}"), Linkage::Import, &sig).map_err(|e| e.to_string())?;
-        let f = self.module.declare_func_in_func(id, self.b.func);
+        let id = self.module.declare_shim(&format!("ql_shim_{name}"), &sig)?;
+        let f = self.module.func_ref(id, self.b.func);
         self.shim_refs.insert(name.to_string(), f);
         Ok(f)
     }
@@ -490,9 +489,9 @@ impl Cx<'_, '_> {
         }
         self.flush_exit();
         let sig = handler_sig(self.module, HANDLER_PARAMS);
-        let id = self.module.declare_function(&format!("h_{name}"), Linkage::Local, &sig).map_err(|e| e.to_string())?;
+        let id = self.module.declare(&format!("h_{name}"), &sig);
         self.declared.push((name.to_string(), id));
-        let f = self.module.declare_func_in_func(id, self.b.func);
+        let f = self.module.func_ref(id, self.b.func);
         self.b.ins().return_call(f, &[self.vm, self.pc, self.base]);
         Ok(())
     }

@@ -398,13 +398,13 @@ fn host(resolve: Resolver<'_>) -> Result<Host, String> {
 /// the number of handlers.
 pub fn install(sources: &[Vec<u8>]) -> Result<usize, String> {
     let (host, prog) = (host(None)?, unfolded(sources, &crate::qc::algebra::source(UNFOLD)?)?);
-    let image = crate::clif::compile(&host, &prog)?;
-    let n = image.bodies.len();
-    set_compiled(image.bodies.iter().copied())?;
+    // The handlers' code lives in the code arena for the process's life.
+    let bodies = crate::clif::compile(&host, &prog)?;
+    let n = bodies.len();
+    set_compiled(bodies.into_iter())?;
     SOURCE.set(Source { host, prog }).map_err(|_| "handlers already installed")?;
     TIERED.store(true, Ordering::Relaxed);
     TIER_STUB.store(ql_tier_n as super::run::Handler as usize, Ordering::Relaxed);
-    std::mem::forget(image);
     Ok(n)
 }
 
