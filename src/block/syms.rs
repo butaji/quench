@@ -74,7 +74,7 @@ impl Syms {
         self.bytes.extend_from_slice(b);
         self.ends.push(self.bytes.len() as u32);
         self.hashes.push(h);
-        if s as usize % WORD == 0 {
+        if (s as usize).is_multiple_of(WORD) {
             self.text.push(0);
         }
         self.text[s as usize / WORD] |= u64::from(std::str::from_utf8(b).is_ok()) << (s as usize % WORD);

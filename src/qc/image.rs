@@ -131,7 +131,7 @@ impl<'b> Cursor<'b> {
     /// A counted run of little-endian `N`-byte words, decoded by `word`.
     fn words<const N: usize, T>(&mut self, word: impl Fn([u8; N]) -> T) -> Result<Vec<T>, String> {
         let n = self.count()?;
-        Ok(self.slice(n * N)?.chunks_exact(N).map(|c| word(c.try_into().expect("N bytes"))).collect())
+        Ok(self.slice(n * N)?.as_chunks::<N>().0.iter().map(|&c| word(c)).collect())
     }
 
     fn proto(&mut self) -> Result<Proto, String> {

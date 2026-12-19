@@ -111,13 +111,6 @@
         0
         (% (if (< n 0) (JS-MATH-CEIL n) (JS-MATH-FLOOR n)) 4294967296))))
 
-(define (jf-add a b)
-  (if (and (jf-num? a) (jf-num? b))
-      (+ a b)
-      (if (or (jf-str? a) (jf-str? b))
-          (.. (jf-to-str a) (jf-to-str b))
-          (+ (jf-to-num a) (jf-to-num b)))))
-
 (define (jf-strict-eq a b)
   (cond ((and (jf-num? a) (jf-num? b)) (= a b))
         (else (rawequal a b))))
@@ -248,7 +241,7 @@
         (else val)))
 
 (define JS-FN-META (let ((mt (table))) (rawset mt "__index" jf-get-prop) (rawset mt "__newindex" jf-set-prop) mt))
-(define JS-STR-META (let ((mt (table))) (rawset mt "__index" jf-get-prop) mt))
+(define JS-STR-META (let ((mt (table))) (rawset mt "__index" jf-get-prop) (rawset mt "__add" (fn (a b) (.. (jf-to-str a) (jf-to-str b)))) mt))
 (define JS-NUM-PROTO (table))
 (setmetatable JS-NUM-PROTO JS-OBJ-MT)
 (rawset JS-NUM-PROTO "toFixed" (fn (this n) (js-num-to-fixed (jf-to-num this) (if (= n nil) 0 (jf-to-i32 n)))))
@@ -466,16 +459,13 @@
               (rawset a "length" n)
               a))))) JS-ARR-PROTO JS-ARR-MT))
 
-  ; Function.prototype
+  ; Function & Function.prototype
   (rawset JS-FN-PROTO "call" (fn (f this-arg ...) (call* f this-arg (...))))
   (rawset JS-FN-PROTO "apply" (fn (f this-arg arr)
-    (let ((l (if (jf-tbl? arr) (or (rawget arr "length") 0) 0)))
-      (cond ((= l 0) (f this-arg))
-            ((= l 1) (f this-arg (rawget arr 0)))
-            ((= l 2) (f this-arg (rawget arr 0) (rawget arr 1)))
-            ((= l 3) (f this-arg (rawget arr 0) (rawget arr 1) (rawget arr 2)))
-            ((= l 4) (f this-arg (rawget arr 0) (rawget arr 1) (rawget arr 2) (rawget arr 3)))
-            (else (f this-arg (rawget arr 0) (rawget arr 1) (rawget arr 2) (rawget arr 3) (rawget arr 4)))))))
+    (let ((l (if (jf-tbl? arr) (or (rawget arr "length") 0) 0)) (tmp (table)) (i 0))
+      (while (< i l) (rawset tmp (+ i 1) (rawget arr i)) (set! i (+ i 1)))
+      (call* f this-arg (call* (get table "unpack") tmp 1 l)))))
+  (rawset g "Function" (jf-ctor (fn (this) (fn (t) nil)) JS-FN-PROTO JS-FN-META))
 
   ; String.prototype
   (rawset JS-STR-PROTO "charAt" (fn (this idx)

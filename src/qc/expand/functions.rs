@@ -73,7 +73,7 @@ fn walk(b: &Blocks, e: Ref, out: &mut Vec<(Ref, Function)>, locals: &mut HashSet
         Some(("fn" | "forin", [ps, ..])) => locals.extend(names(*ps)),
         Some(("define", [sig, ..])) => locals.extend(names(*sig).into_iter().skip(1)),
         Some(("let", [bs, ..])) => locals.extend(firsts(*bs)),
-        Some(("let-values" | "for", [binding, ..])) => locals.extend(b.list(*binding).and_then(|x| x.first().copied()).map_or_else(Vec::new, |n| b.list(n).map_or(vec![n], <[Ref]>::to_vec))),
+        Some(("let-values" | "for", [binding, ..])) => locals.extend(b.list(*binding).and_then(|x| x.first().copied()).map_or_else(Vec::new, |n| b.list(n).map_or_else(|| vec![n], <[Ref]>::to_vec))),
         _ => {}
     }
     out.extend(defined(b, e));

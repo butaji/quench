@@ -10,6 +10,12 @@ pub struct ObjList<T> {
     len: usize,
 }
 
+impl<T> Default for ObjList<T> {
+    fn default() -> ObjList<T> {
+        ObjList::new()
+    }
+}
+
 impl<T> ObjList<T> {
     pub fn new() -> ObjList<T> {
         ObjList { chunks: Vec::new(), len: 0 }

@@ -179,7 +179,9 @@ fn exact_str(s: &mut String) -> String {
 
 /// `v`'s items moved into a vector of exactly their count, `v` left empty with its capacity.
 fn exact<T>(v: &mut Vec<T>) -> Vec<T> {
-    v.drain(..).collect()
+    let mut out = Vec::with_capacity(v.len());
+    out.append(v);
+    out
 }
 
 #[cfg(test)]

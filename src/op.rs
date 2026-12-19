@@ -14,13 +14,23 @@
 //! meaning; the interpreter's handler table, the disassembler and the op names QuenchCode emits by
 //! are all derived from this table.
 
+/// An op's name as the sources spell it: its variant's name, unless the table gives another.
+macro_rules! op_name {
+    ($name:ident) => {
+        stringify!($name)
+    };
+    ($name:ident $text:literal) => {
+        $text
+    };
+}
+
 macro_rules! ops {
-    ($($(#[doc = $doc:literal])* $name:ident),* $(,)?) => {
+    ($($(#[doc = $doc:literal])* $name:ident $(= $text:literal)?),* $(,)?) => {
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         #[repr(u8)]
         pub enum Op { $($(#[doc = $doc])* $name),* }
         /// Each op's name, by opcode: what QuenchCode emits by and the disassembler prints.
-        pub const NAMES: &[&str] = &[$(stringify!($name)),*];
+        pub const NAMES: &[&str] = &[$(op_name!($name $($text)?)),*];
         pub const COUNT: usize = NAMES.len();
         impl Op {
             /// The op of `code`; `None` when it names none.
@@ -64,7 +74,7 @@ ops! {
     /// R[a][b] = R[c] (b a signed integer key)
     SetIndexI,
     /// R[a+1] = R[b]; R[a] = R[b][K[c]] (method lookup through __index, cached at S[d])
-    SelfOp,
+    SelfMethod = "SelfOp",
     /// R[a] = {} with room for b array items and c fields
     NewTable,
     /// R[a][c+i] = R[a+i] for i in 1 ..= b (b = 0: up to the top)

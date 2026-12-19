@@ -100,7 +100,7 @@ fn value(vm: &mut Vm, b: &Blocks, r: Ref) -> Value {
 fn record(vm: &mut Vm, b: &Blocks, pairs: &[Ref]) -> Value {
     let t = vm.table_with(0, pairs.len() / 2);
     vm.registry.push(t);
-    for kv in pairs.chunks_exact(2) {
+    for kv in pairs.as_chunks::<2>().0 {
         let (k, v) = (value(vm, b, kv[0]), value(vm, b, kv[1]));
         vm.registry.push(k);
         vm.set(t, k, v).expect("a key of a table");

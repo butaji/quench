@@ -29,6 +29,8 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("js-num-to-str", js_num_to_str),
     ("js-num-to-radix", js_num_to_radix),
     ("js-num-to-fixed", js_num_to_fixed),
+    ("js-num-to-exp", js_num_to_exp),
+    ("js-num-to-prec", js_num_to_prec),
     ("js-parse-int", js_parse_int),
     ("js-parse-float", js_parse_float),
     ("js-str-len", js_str_len),
@@ -180,13 +182,11 @@ fn format_js_num(f: f64) -> String {
     let abs = f.abs();
     if abs >= 1e21 || abs < 1e-6 {
         let e = format!("{f:e}");
-        if let Some((mant, exp_s)) = e.split_once('e') {
-            if let Ok(exp) = exp_s.parse::<i32>() {
-                if exp >= 0 {
-                    return format!("{mant}e+{exp}");
-                }
-                return format!("{mant}e{exp}");
-            }
+        if let Some((mant, exp_s)) = e.split_once('e')
+            && let Ok(exp) = exp_s.parse::<i32>()
+        {
+            let sign = if exp >= 0 { "+" } else { "" };
+            return format!("{mant}e{sign}{exp}");
         }
         return e;
     }
@@ -243,15 +243,143 @@ fn js_num_to_radix(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 fn js_num_to_fixed(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let n = farg(vm, a, 0);
-    let d = farg(vm, a, 1);
-    let d = if d.is_nan() { 0 } else { d.trunc() as i64 };
-    if !(0..=100).contains(&d) {
+    let d_raw = farg(vm, a, 1);
+    let d = if d_raw.is_nan() { 0.0 } else { d_raw.trunc() };
+    if !(0.0..=100.0).contains(&d) {
         return Err(js_err(vm, "RangeError", "toFixed() digits argument must be between 0 and 100"));
     }
-    let s = if n.is_nan() || n.is_infinite() {
-        format_js_num(n)
+    let x = if n == 0.0 { 0.0 } else { n };
+    let s = if x.is_nan() || x.is_infinite() || x.abs() >= 1e21 {
+        format_js_num(x)
     } else {
-        format!("{:.*}", d as usize, n)
+        format!("{:.*}", d as usize, x)
+    };
+    let sv = vm.string(s.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn format_exp_str(x: f64, frac: Option<usize>) -> String {
+    let x = if x == 0.0 { 0.0 } else { x };
+    let Some(d) = frac else {
+        let raw = format!("{x:e}");
+        if let Some((mant, exp_s)) = raw.split_once('e')
+            && let Ok(exp) = exp_s.parse::<i32>()
+        {
+            return if exp >= 0 {
+                format!("{mant}e+{exp}")
+            } else {
+                format!("{mant}e{exp}")
+            };
+        }
+        return raw;
+    };
+    let sign = if x.is_sign_negative() { "-" } else { "" };
+    if x == 0.0 {
+        return if d == 0 {
+            format!("{sign}0e+0")
+        } else {
+            format!("{sign}0.{}e+0", "0".repeat(d))
+        };
+    }
+    // Extract exact shortest decimal digits & exponent, then round half-away-from-zero.
+    let base = format!("{:e}", x.abs());
+    let (mant_s, exp_s) = base.split_once('e').unwrap_or((&base, "0"));
+    let mut exp: i32 = exp_s.parse().unwrap_or(0);
+    let mut digits: Vec<u8> = mant_s.bytes().filter(|b| b.is_ascii_digit()).collect();
+    let keep = d + 1;
+    if digits.len() > keep {
+        let round_up = digits[keep] >= b'5';
+        digits.truncate(keep);
+        if round_up {
+            let mut carry = true;
+            for b in digits.iter_mut().rev() {
+                if !carry {
+                    break;
+                }
+                if *b == b'9' {
+                    *b = b'0';
+                } else {
+                    *b += 1;
+                    carry = false;
+                }
+            }
+            if carry {
+                digits.fill(b'0');
+                digits[0] = b'1';
+                exp += 1;
+            }
+        }
+    } else if digits.len() < keep {
+        digits.resize(keep, b'0');
+    }
+    let lead = digits[0] as char;
+    let exp_fmt = if exp >= 0 { format!("e+{exp}") } else { format!("e{exp}") };
+    if d == 0 {
+        format!("{sign}{lead}{exp_fmt}")
+    } else {
+        let tail = std::str::from_utf8(&digits[1..]).unwrap_or("");
+        format!("{sign}{lead}.{tail}{exp_fmt}")
+    }
+}
+
+fn js_num_to_exp(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let n = farg(vm, a, 0);
+    if n.is_nan() || n.is_infinite() {
+        let s = format_js_num(n);
+        let sv = vm.string(s.as_bytes());
+        return ret1(vm, a, sv);
+    }
+    let has_frac = a.n >= 2 && vm.arg(a, 1) != Value::NIL;
+    let frac = if has_frac {
+        let d_raw = farg(vm, a, 1);
+        let d = if d_raw.is_nan() { 0.0 } else { d_raw.trunc() };
+        if !(0.0..=100.0).contains(&d) {
+            return Err(js_err(vm, "RangeError", "toExponential() argument must be between 0 and 100"));
+        }
+        Some(d as usize)
+    } else {
+        None
+    };
+    let s = format_exp_str(n, frac);
+    let sv = vm.string(s.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn js_num_to_prec(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let n = farg(vm, a, 0);
+    if a.n < 2 || vm.arg(a, 1) == Value::NIL {
+        let s = format_js_num(n);
+        let sv = vm.string(s.as_bytes());
+        return ret1(vm, a, sv);
+    }
+    let p_raw = farg(vm, a, 1);
+    let p = if p_raw.is_nan() { 0.0 } else { p_raw.trunc() };
+    if n.is_nan() || n.is_infinite() {
+        let s = format_js_num(n);
+        let sv = vm.string(s.as_bytes());
+        return ret1(vm, a, sv);
+    }
+    if !(1.0..=100.0).contains(&p) {
+        return Err(js_err(vm, "RangeError", "toPrecision() argument must be between 1 and 100"));
+    }
+    let prec = p as i32;
+    let x = if n == 0.0 { 0.0 } else { n };
+    let s = if x == 0.0 {
+        if prec == 1 {
+            "0".into()
+        } else {
+            format!("0.{}", "0".repeat((prec - 1) as usize))
+        }
+    } else {
+        let e = x.abs().log10().floor() as i32;
+        if e < -6 || e >= prec {
+            format_exp_str(x, Some((prec - 1) as usize))
+        } else if e == prec - 1 {
+            format!("{x:.0}")
+        } else {
+            let dec = (prec - 1 - e).max(0) as usize;
+            format!("{x:.*}", dec)
+        }
     };
     let sv = vm.string(s.as_bytes());
     ret1(vm, a, sv)
@@ -687,23 +815,74 @@ fn encode_uri_with(s: &str, unescaped: impl Fn(u8) -> bool) -> String {
     out
 }
 
-fn decode_uri_bytes(s: &str) -> Result<String, &'static str> {
+fn decode_hex_byte(bytes: &[u8], i: usize) -> Result<u8, &'static str> {
+    if i + 2 >= bytes.len() || bytes[i] != b'%' {
+        return Err("URIError: URI malformed");
+    }
+    let h1 = (bytes[i + 1] as char).to_digit(16);
+    let h2 = (bytes[i + 2] as char).to_digit(16);
+    match (h1, h2) {
+        (Some(a), Some(b)) => Ok(((a << 4) | b) as u8),
+        _ => Err("URIError: URI malformed"),
+    }
+}
+
+fn decode_uri_bytes(s: &str, preserve_reserved: bool) -> Result<String, &'static str> {
+    const RESERVED: &[u8] = b";/?:@&=+$,#";
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' {
-            if i + 2 >= bytes.len() {
-                return Err("URIError: URI malformed");
-            }
-            let h1 = (bytes[i + 1] as char).to_digit(16);
-            let h2 = (bytes[i + 2] as char).to_digit(16);
-            match (h1, h2) {
-                (Some(a), Some(b)) => {
-                    out.push(((a << 4) | b) as u8);
-                    i += 3;
+            let b0 = decode_hex_byte(bytes, i)?;
+            if b0 < 0x80 {
+                if preserve_reserved && RESERVED.contains(&b0) {
+                    out.extend_from_slice(&bytes[i..i + 3]);
+                } else {
+                    out.push(b0);
                 }
-                _ => return Err("URIError: URI malformed"),
+                i += 3;
+            } else if (0xC2..=0xDF).contains(&b0) {
+                let b1 = decode_hex_byte(bytes, i + 3)?;
+                if (b1 & 0xC0) != 0x80 {
+                    return Err("URIError: URI malformed");
+                }
+                out.push(b0);
+                out.push(b1);
+                i += 6;
+            } else if (0xE0..=0xEF).contains(&b0) {
+                let b1 = decode_hex_byte(bytes, i + 3)?;
+                let b2 = decode_hex_byte(bytes, i + 6)?;
+                if (b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 {
+                    return Err("URIError: URI malformed");
+                }
+                let cp = ((u32::from(b0 & 0x0F)) << 12)
+                    | ((u32::from(b1 & 0x3F)) << 6)
+                    | u32::from(b2 & 0x3F);
+                if cp < 0x800 || (0xD800..=0xDFFF).contains(&cp) {
+                    return Err("URIError: URI malformed");
+                }
+                out.extend_from_slice(&[b0, b1, b2]);
+                i += 9;
+            } else if (0xF0..=0xF4).contains(&b0) {
+                let b1 = decode_hex_byte(bytes, i + 3)?;
+                let b2 = decode_hex_byte(bytes, i + 6)?;
+                let b3 = decode_hex_byte(bytes, i + 9)?;
+                if (b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 || (b3 & 0xC0) != 0x80 {
+                    return Err("URIError: URI malformed");
+                }
+                let cp = ((u32::from(b0 & 0x07)) << 18)
+                    | ((u32::from(b1 & 0x3F)) << 12)
+                    | ((u32::from(b2 & 0x3F)) << 6)
+                    | u32::from(b3 & 0x3F);
+                if !(0x10000..=0x10FFFF).contains(&cp) {
+                    return Err("URIError: URI malformed");
+                }
+                out.extend_from_slice(&[b0, b1, b2, b3]);
+                i += 12;
+            } else {
+                // Rejects 0x80..=0xC1 (continuation / overlong) and 0xF5..=0xFF.
+                return Err("URIError: URI malformed");
             }
         } else {
             out.push(bytes[i]);
@@ -729,7 +908,7 @@ fn js_encode_uri_component(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 fn js_decode_uri(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let s = sarg(vm, a, 0);
-    match decode_uri_bytes(&s) {
+    match decode_uri_bytes(&s, true) {
         Ok(out) => {
             let sv = vm.string(out.as_bytes());
             ret1(vm, a, sv)
@@ -739,7 +918,14 @@ fn js_decode_uri(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 fn js_decode_uri_component(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    js_decode_uri(vm, a)
+    let s = sarg(vm, a, 0);
+    match decode_uri_bytes(&s, false) {
+        Ok(out) => {
+            let sv = vm.string(out.as_bytes());
+            ret1(vm, a, sv)
+        }
+        Err(msg) => Err(js_err(vm, "URIError", msg)),
+    }
 }
 
 fn js_float_is_finite(vm: &mut Vm, a: Args) -> Result<usize, Value> {

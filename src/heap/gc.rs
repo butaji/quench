@@ -38,7 +38,11 @@ impl Marker {
     pub fn values(&mut self, vs: &[Value]) {
         vs.iter().for_each(|&v| self.value(v));
     }
-    pub fn upval(&mut self, u: *mut UpVal) {
+    /// Marks upvalue `u` and the value it refers to.
+    ///
+    /// # Safety
+    /// `u` must point to a live upvalue whose variable is live.
+    pub unsafe fn upval(&mut self, u: *mut UpVal) {
         // SAFETY: a live upvalue; its variable is live.
         unsafe {
             (*u).marked = true;

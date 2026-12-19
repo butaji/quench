@@ -170,7 +170,7 @@ impl Cx<'_, '_> {
     fn konst_of(&mut self, e: Ref) -> R<Value> {
         let p = self.prog;
         let key = p.list(e)?.iter().map(|&i| p.sym(i)).collect::<R<Vec<_>>>()?.join(" ");
-        let v = self.host.konst(&key).ok_or(format!("{}: the host has no {key}", self.op))?;
+        let v = self.host.konst(&key).ok_or_else(|| format!("{}: the host has no {key}", self.op))?;
         Ok(self.iconst(v as i64))
     }
 

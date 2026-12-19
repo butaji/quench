@@ -41,6 +41,12 @@ fn large(size: usize) -> Layout {
     Layout::from_size_align(size, GRAIN).expect("block size")
 }
 
+impl Default for Arena {
+    fn default() -> Arena {
+        Arena::new()
+    }
+}
+
 impl Arena {
     pub fn new() -> Arena {
         Arena { free: [null_mut(); CLASSES + 1], bump: null_mut(), end: null_mut(), chunks: Vec::new(), bytes: 0 }
