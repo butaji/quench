@@ -57,7 +57,7 @@ struct Work {
 pub fn compile_region(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<usize> {
     let mut guard = SHARED.lock().map_err(|_| "the region module is poisoned".to_string())?;
     if guard.is_none() {
-        *guard = Some(Shared { jit: Jit::new(None, &host.shims)?, defined: HashSet::new(), regions: 0 });
+        *guard = Some(Shared { jit: Jit::new(None, host)?, defined: HashSet::new(), regions: 0 });
     }
     let shared = guard.as_mut().ok_or("no region module")?;
     let name = format!("region{}", shared.regions);

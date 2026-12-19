@@ -5,11 +5,12 @@
 //! (`vm`, `pc`, `base` in r12, r13, r14 for `rust-preserve-none`) into that convention.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use crate::block::{Atom, Ref};
 use crate::clif::region::RegionCell;
-use crate::clif::{Field, Host, HostShim, Layout, Program};
+use crate::clif::{Field, Host, HostShim, Layout, Program, TRAMPOLINES};
 
 use super::Vm;
 use super::code::{A_BYTE, B_HALF, C_HALF, HEAD, I, SITE, SITE_WORDS, jumps, words};
@@ -28,25 +29,64 @@ type Resolver<'a> = Option<&'a dyn Fn(&str) -> Option<usize>>;
 /// 0 where the op has none).
 static BODIES: OnceLock<Vec<usize>> = OnceLock::new();
 
+/// The entry trampoline and the stub and tier-up trampolines' addresses, installed with `BODIES`:
+/// compiled into the image (`adopt`), or by `install`.
+static TRAMPS: OnceLock<(EnterFn, usize, usize)> = OnceLock::new();
+
+/// Whether functions get tier-up stubs: the handlers are compiled and regions may be made. Set by
+/// `install` (dev) and by `adopt` of a run that allows machine code (the default; `--no-jit` is off).
+static TIERED: AtomicBool = AtomicBool::new(false);
+
 /// What regions are printed from: the host and the program the handlers were compiled from, and
-/// each compiled handler's address by the handler's name (`Op`, or `Op:Fact` for a variant).
-static SOURCE: OnceLock<(Host, Program, HashMap<usize, String>)> = OnceLock::new();
+/// each compiled handler's name by its address. Built by `install`, or on the first tier-up
+/// (`source`) from the op Blocks this binary carries.
+struct Source {
+    host: Host,
+    prog: Program,
+    names: HashMap<usize, String>,
+}
+
+/// The source regions are printed from, built once: by `install`, or on the first tier-up. Its
+/// unfolding runs a VM of its own, so the build runs with tiering off (that VM's functions are not
+/// regions to make).
+static SOURCE: OnceLock<Result<Source, String>> = OnceLock::new();
+
+/// The op Blocks this binary carries (`qc_ops!`'s source), and the unfolding of their prims, which
+/// regions are printed from when no dev session installed them.
+const UNFOLD_TEXT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/unfold-prims.qc"));
 
 fn slot(op: Op, fact: Fact) -> usize {
     op as usize * Fact::ALL.len() + fact as usize
 }
 
-/// The handler table from the compiled handlers in `handlers()`'s order.
+/// Each handler in the host's order: its table slot, its name (`Op`, or `Op:Fact` for a variant)
+/// and its cell's words.
+fn handler_list() -> Vec<(usize, String, usize)> {
+    let ops = (0..COUNT).map(|i| (i, NAMES[i].to_string(), words(Op::from_u8(i as u8).expect("an op"))));
+    let vars = variants().into_iter().map(|(op, f)| (COUNT + slot(op, f), format!("{}:{f:?}", NAMES[op as usize]), words(op)));
+    ops.chain(vars).collect()
+}
+
+/// The handler table from the compiled handlers in `handler_list()`'s order.
 fn table(compiled: impl Iterator<Item = usize>) -> Vec<usize> {
     let mut t = vec![0; COUNT * (1 + Fact::ALL.len())];
-    let slots = (0..COUNT).chain(variants().into_iter().map(|(op, f)| COUNT + slot(op, f)));
-    slots.zip(compiled).for_each(|(i, w)| t[i] = w);
+    handler_list().into_iter().zip(compiled).for_each(|((i, _, _), w)| t[i] = w);
     t
 }
 
-/// The cross-platform `(enter_fn, stub_addr, tier_addr)` trampolines compiled by Cranelift (zero
-/// inline asm).
-static TRAMPOLINES: OnceLock<(EnterFn, usize, usize)> = OnceLock::new();
+/// Installs the compiled handlers (`bodies` in `handler_list()`'s order) and the trampolines
+/// `[enter, stub, tier]`. Call before the first `Vm::new`.
+fn set_compiled(bodies: impl Iterator<Item = usize>, [enter, stub, tier]: [usize; TRAMPOLINES]) -> Result<(), String> {
+    BODIES.set(table(bodies)).map_err(|_| "handlers already installed")?;
+    // SAFETY: `enter` is `ql_enter_c`, compiled with the C ABI `(I64, I64, I64) -> I8`.
+    let enter: EnterFn = unsafe { std::mem::transmute::<usize, EnterFn>(enter) };
+    TRAMPS.set((enter, stub, tier)).map_err(|_| "handlers already installed".to_string())
+}
+
+/// The installed trampolines (`set_compiled`'s).
+fn tramps() -> &'static (EnterFn, usize, usize) {
+    TRAMPS.get().expect("the trampolines of the installed handlers")
+}
 
 /// The entries a tier-up stub counts before its function is compiled into a region.
 const HOT: u32 = 1000;
@@ -76,15 +116,6 @@ static TIERS: Mutex<Option<Tiers>> = Mutex::new(None);
 
 pub type EnterFn = extern "C" fn(&mut Vm, *const u64, *mut Value) -> Status;
 
-fn trampolines() -> &'static (EnterFn, usize, usize) {
-    TRAMPOLINES.get_or_init(|| {
-        let (enter, stub, tier) = crate::clif::trampolines(ql_stub_translate as *const () as usize, ql_tier_up as *const () as usize).expect("clif trampolines");
-        // SAFETY: `enter` is `ql_enter_c`, compiled with the C ABI `(I64, I64, I64) -> I8`.
-        let enter_fn: EnterFn = unsafe { std::mem::transmute::<usize, EnterFn>(enter) };
-        (enter_fn, stub, tier)
-    })
-}
-
 /// The C side of `ql_stub_c`.
 extern "C" fn ql_stub_translate(vm: &mut Vm, pc: *const u64) -> *const u64 {
     // SAFETY: `ql_stub_c` runs only as a stub cell's handler, for the call being made.
@@ -96,24 +127,59 @@ extern "C" fn ql_stub_translate(vm: &mut Vm, pc: *const u64) -> *const u64 {
 /// region, and the region's handler (which continues at `pc` in it) is returned.
 extern "C" fn ql_tier_up(_vm: &mut Vm, pc: *const u64) -> usize {
     let at = pc as usize;
+    let (saved, func) = {
+        let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
+        let t = guard.get_or_insert_with(Tiers::default);
+        let stub = t.stubs.get_mut(&at).expect("a tier-up stub's cell");
+        stub.count += 1;
+        if stub.count < HOT {
+            return stub.saved;
+        }
+        (stub.saved, stub.func)
+    };
+    // Built outside the tables' lock: building it drops Funs, which retire their records.
+    let src = source();
     let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
-    let t = guard.get_or_insert_with(Tiers::default);
-    let stub = t.stubs.get_mut(&at).expect("a tier-up stub's cell");
-    stub.count += 1;
-    if stub.count < HOT {
-        return stub.saved;
+    tier(guard.get_or_insert_with(Tiers::default), func, src).unwrap_or(saved)
+}
+
+/// The source regions are printed from, built on the first tier-up unless `install` set it.
+fn source() -> Option<&'static Source> {
+    SOURCE
+        .get_or_init(|| {
+            let tiered = TIERED.swap(false, Ordering::Relaxed);
+            let built = build_source();
+            TIERED.store(tiered, Ordering::Relaxed);
+            built
+        })
+        .as_ref()
+        .ok()
+}
+
+fn build_source() -> Result<Source, String> {
+    let prog = unfolded(&[super::ops::SOURCE.as_bytes().to_vec()], UNFOLD_TEXT)?;
+    Ok(Source::new(host(None)?, prog))
+}
+
+impl Source {
+    fn new(host: Host, prog: Program) -> Source {
+        Source { host, prog, names: names() }
     }
-    let (saved, func) = (stub.saved, stub.func);
-    tier(t, func).unwrap_or(saved)
+}
+
+/// Each installed handler's name by its address.
+fn names() -> HashMap<usize, String> {
+    let Some(bodies) = BODIES.get() else { return HashMap::new() };
+    handler_list().into_iter().map(|(i, name, _)| (bodies[i], name)).collect()
 }
 
 /// Compiles the region of the function at `func` and points every cell at it, or, if it does not
 /// print, puts the cells' handlers back. Either way its stubs and record go, so it is not tried
 /// again. Returns the region's entry.
-fn tier(t: &mut Tiers, func: usize) -> Option<usize> {
+fn tier(t: &mut Tiers, func: usize, src: Option<&Source>) -> Option<usize> {
     let f = t.funcs.remove(&func)?;
     let entry = (|| {
-        let (host, prog, names) = SOURCE.get()?;
+        let src = src?;
         let cells = f
             .starts
             .windows(2)
@@ -121,10 +187,10 @@ fn tier(t: &mut Tiers, func: usize) -> Option<usize> {
                 let addr = func + w[0] as usize * size_of::<u64>();
                 // SAFETY: a cell of the function's code, which lives as long as its `Fun`.
                 let word = t.stubs.get(&addr).map_or_else(|| unsafe { *(addr as *const u64) } as usize, |s| s.saved);
-                Some(RegionCell { addr, op: names.get(&word)?.clone(), words: (w[1] - w[0]) as usize })
+                Some(RegionCell { addr, op: src.names.get(&word)?.clone(), words: (w[1] - w[0]) as usize })
             })
             .collect::<Option<Vec<_>>>()?;
-        crate::clif::region::compile_region(host, prog, &cells).ok()
+        crate::clif::region::compile_region(&src.host, &src.prog, &cells).ok()
     })();
     for addr in &f.stubs {
         let stub = t.stubs.remove(addr).expect("a stub of the function");
@@ -142,12 +208,12 @@ fn tier(t: &mut Tiers, func: usize) -> Option<usize> {
 
 /// The handler word of a function's stub cell: `ql_stub_c` once compiled handlers run, else `release`.
 pub fn stub_word(release: usize) -> usize {
-    if BODIES.get().is_some() { trampolines().1 } else { release }
+    if BODIES.get().is_some() { tramps().1 } else { release }
 }
 
 /// The compiled entry trampoline once compiled handlers are installed.
 pub fn enter_fn() -> Option<EnterFn> {
-    BODIES.get().map(|_| trampolines().0)
+    BODIES.get().map(|_| tramps().0)
 }
 
 /// Every (op, fact) with a variant handler, in a fixed order.
@@ -172,8 +238,7 @@ fn field(offset: usize, bytes: u8) -> Field {
 
 /// Each handler's name (`Op` or `Op:Fact`) and its cell's words: the ops, then the variants.
 fn handlers() -> Vec<(String, usize)> {
-    let ops = (0..COUNT).map(|i| (NAMES[i].to_string(), words(Op::from_u8(i as u8).expect("an op"))));
-    ops.chain(variants().into_iter().map(|(op, f)| (format!("{}:{f:?}", NAMES[op as usize]), words(op)))).collect()
+    handler_list().into_iter().map(|(_, name, w)| (name, w)).collect()
 }
 
 /// The host's description for the printer. With a `resolve` over a binary's symbols (the
@@ -184,10 +249,12 @@ fn host(resolve: Resolver<'_>) -> Result<Host, String> {
         Some(r) => r(symbol).ok_or_else(|| format!("the binary has no symbol {symbol}")),
     };
     let shims = shims::table().into_iter().map(|s: Shim| Ok(HostShim { name: s.name, addr: at(s.symbol, s.addr)?, nargs: s.nargs, coded: s.shape == Shape::Coded })).collect::<Result<Vec<_>, String>>()?;
+    let callback = |name: &'static str, addr: usize| at(name, addr).map(|a| (name, a));
     let half = size_of::<u16>();
     Ok(Host {
         handlers: handlers(),
         shims,
+        callbacks: [callback("ql_stub_translate", ql_stub_translate as *const () as usize)?, callback("ql_tier_up", ql_tier_up as *const () as usize)?],
         consts: shims::consts(),
         layout: Layout {
             head: HEAD,
@@ -208,13 +275,13 @@ fn host(resolve: Resolver<'_>) -> Result<Host, String> {
 /// Call before the first `Vm::new`: cells translated earlier keep the handlers they got. Returns
 /// the number of handlers.
 pub fn install(sources: &[Vec<u8>]) -> Result<usize, String> {
-    let (host, prog) = (host(None)?, unfolded(sources)?);
+    let (host, prog) = (host(None)?, unfolded(sources, &crate::qc::algebra::source(UNFOLD)?)?);
     let image = crate::clif::compile(&host, &prog)?;
     let n = image.bodies.len();
-    let names = image.bodies.iter().copied().zip(host.handlers.iter().map(|(name, _)| name.clone())).collect();
-    BODIES.set(table(image.bodies.iter().copied())).map_err(|_| "handlers already installed")?;
+    set_compiled(image.bodies.iter().copied(), image.trampolines)?;
+    SOURCE.set(Ok(Source::new(host, prog))).map_err(|_| "handlers already installed")?;
+    TIERED.store(true, Ordering::Relaxed);
     std::mem::forget(image);
-    SOURCE.set((host, prog, names)).map_err(|_| "handlers already installed")?;
     Ok(n)
 }
 
@@ -223,7 +290,7 @@ pub fn install(sources: &[Vec<u8>]) -> Result<usize, String> {
 /// goes in its place. Runs once the handlers are installed; nothing is compiled until the function
 /// is hot (`ql_tier_up`).
 pub fn mark_function(code: &mut [u64], starts: &[u32]) {
-    if SOURCE.get().is_none() {
+    if !TIERED.load(Ordering::Relaxed) {
         return;
     }
     let base = code.as_ptr() as usize;
@@ -238,7 +305,7 @@ pub fn mark_function(code: &mut [u64], starts: &[u32]) {
     }
     heads.sort_unstable();
     heads.dedup();
-    let stub = trampolines().2;
+    let stub = tramps().2;
     let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
     let t = guard.get_or_insert_with(Tiers::default);
     for &h in &heads {
@@ -263,29 +330,33 @@ pub fn forget(code: &[u64]) {
 /// The code image of the Blocks in `sources` for the address `base` (`crate::clif::emit`), calling the
 /// shims at the addresses `resolve` finds in the binary the image will run in.
 pub fn emit(sources: &[Vec<u8>], base: usize, resolve: Resolver<'_>) -> Result<Vec<u8>, String> {
-    crate::clif::emit(&host(resolve)?, &unfolded(sources)?, base)
+    crate::clif::emit(&host(resolve)?, &unfolded(sources, &crate::qc::algebra::source(UNFOLD)?)?, base)
 }
 
-/// Installs the handlers of the image mapped at `base`. Call before the first `Vm::new`.
+/// Installs the handlers and trampolines of the image mapped at `base`. Call before the first
+/// `Vm::new`. `tiers`: functions get tier-up stubs, so hot ones are compiled into regions at run
+/// time (`--no-jit` runs without them, and nothing generates machine code).
 ///
 /// # Safety
 /// `base` holds an image `emit` made for it, mapped executable.
-pub unsafe fn adopt(base: usize) -> Result<usize, String> {
+pub unsafe fn adopt(base: usize, tiers: bool) -> Result<usize, String> {
     let n = handlers().len();
     // SAFETY: the caller maps an image at `base`.
-    let offsets = unsafe { crate::clif::image_offsets(base, n)? };
-    BODIES.set(table(offsets.into_iter().map(|at| base + at))).map_err(|_| "handlers already installed")?;
+    let (offsets, tramps) = unsafe { crate::clif::image_offsets(base, n)? };
+    set_compiled(offsets.into_iter().map(|at| base + at), tramps.map(|at| base + at))?;
+    TIERED.store(tiers, Ordering::Relaxed);
     Ok(n)
 }
 
 pub use crate::qc::algebra::UNFOLD;
 
-/// The program of `sources` with each op's prim uses unfolded into their bodies.
-fn unfolded(sources: &[Vec<u8>]) -> Result<Program, String> {
+/// The program of `sources` with each op's prim uses unfolded into their bodies, by the unfolding
+/// `unfold` (QuenchCode, the text of `UNFOLD`).
+fn unfolded(sources: &[Vec<u8>], unfold: &str) -> Result<Program, String> {
     let mut prog = crate::clif::read(sources)?;
     let mut vm = Vm::new();
     crate::qc::primitives::register(&mut vm);
-    crate::qc::mix::load_source(&mut vm, &crate::qc::algebra::source(UNFOLD)?, UNFOLD)?;
+    crate::qc::mix::load_source(&mut vm, unfold, UNFOLD)?;
     let mut forms = Vec::new();
     for src in sources {
         let text = std::str::from_utf8(src).map_err(|e| e.to_string())?;
