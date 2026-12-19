@@ -893,7 +893,7 @@
           (if (and (> (js-str-len body) 0) (intl-is-dec-str? body 0 (js-str-len body) #f))
               (let ((sp (intl-split-num-str body)) (is-de (js-str-starts-with loc "de")))
                 (let ((int-s (es-pad-zero (rawget sp "int") min-int)) (raw-f (rawget sp "frac")))
-                  (let ((f1 (if (> (js-str-len raw-f) max-frac) (js-str-slice raw-f 0 max-frac) raw-f)))
+                  (let ((f1 (intl-trim-right-zeros (if (> (js-str-len raw-f) max-frac) (js-str-slice raw-f 0 max-frac) raw-f))))
                     (let ((fs (if (< (js-str-len f1) min-frac) (intl-pad-right f1 min-frac "0") f1))
                           (show-sign (intl-nf-should-show-sign sign-disp neg? #f)))
                       (if show-sign (es-arr-push out (intl-make-part (if neg? "minusSign" "plusSign") (if neg? "-" "+"))))
@@ -914,7 +914,7 @@
         (rinc (rawget nf "[[RoundingIncrement]]")) (loc (rawget nf "[[Locale]]")) (cur (rawget nf "[[Currency]]"))
         (cur-disp (rawget nf "[[CurrencyDisplay]]")) (cur-sign (rawget nf "[[CurrencySign]]")) (out (es-arr-new)))
     (let ((ds (intl-nf-dec-str-parts raw-x style notation sign-disp use-grp min-int min-frac max-frac min-sig max-sig loc out)))
-      (if (not (es-nil? ds)) ds
+      (if (not (es-nil? ds)) (intl-map-parts-ns ds (rawget nf "[[NumberingSystem]]") 0 (es-arr-len ds))
     (if (es-nan? x)
         (do (if (= sign-disp "always") (es-arr-push out (intl-make-part "plusSign" "+")))
             (es-arr-push out (intl-make-part "nan" (if (= loc "zh-TW") "非數值" "NaN"))) out)
