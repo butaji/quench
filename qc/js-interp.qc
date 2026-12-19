@@ -511,11 +511,13 @@
         (bc (ic-lookup env JI-B33)))
     (let ((tc (if bc (rawget (cell-get bc) s) nil)))
       (if tc
-          (let ((f (ji-make-func s env)))
-            (cell-set! tc f)
-            (if (not (ic-lookup env "arguments")) (es-obj-set (es-global) name f))
-            (let ((fc (cell f name #t)))
-              (list name fc env)))
+          (let ((fc (cell ES-UNDEF name #t)))
+            (let ((env2 (list name fc env)))
+              (let ((f (ji-make-func s env2)))
+                (cell-set! fc f)
+                (cell-set! tc f)
+                (if (not (ic-has? env "arguments")) (es-obj-set (es-global) name f))
+                env2)))
           env))))
 
 (define (ji-stmts-inner stmts i env ret brk cont last is-top)
@@ -780,7 +782,8 @@
     ES-UNDEF))
 
 (define (ji-async-iter-step rec)
-  (let ((res (ji-await-val (es-fn-call (rawget rec "next") (rawget rec "it") (es-arr-new)))))
+  (let-values ((ok res) (pcall (fn () (ji-await-val (es-fn-call (rawget rec "next") (rawget rec "it") (es-arr-new))))))
+    (if (not ok) (do (rawset rec "done" #t) (fail res)))
     (if (not (es-object-or-fn? res))
         (do (rawset rec "done" #t) (es-throw-type-error "Iterator result is not an object"))
         (if (es-to-bool (es-obj-get res "done"))
@@ -1457,7 +1460,7 @@
                     (let ((eval-strict (or is-strict (ji-has-use-strict? stmts 1))))
                       (let ((eenv (if (and eval-strict (not is-strict))
                                       (let ((sc (cell #t JI-STRICT #t)))
-                      (list JI-STRICT sc env))
+                                        (list JI-STRICT sc env))
                                       env)))
                         (with-return (fn (ret)
                           (if eval-strict

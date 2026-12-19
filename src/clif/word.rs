@@ -5,7 +5,7 @@
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{InstBuilder, InstructionData, MemFlagsData, Opcode, Type, Value, types};
 
-use crate::clif::cx::{Arm, Cx, Fact, FLOAT_BELOW, Known, Kind, WORD, WORD_SHIFT, meet};
+use crate::clif::cx::{Arm, Cx, Fact, FLOAT_BELOW, Known, Kind, WORD, WORD_SHIFT, meet, meet_temps};
 use crate::clif::model::{OFFSET_OF, SIZE_OF};
 use crate::clif::R;
 use crate::block::{Atom, Ref};
@@ -198,6 +198,14 @@ impl Cx<'_, '_> {
                 return Some(self.b.ins().iconst(ty, k));
             }
         }
+        // A compare's outcome is 0 or 1: its truth is itself, and its inequality to 1 its negation.
+        if let [x, c] = *vals && head == "ne" && let Some(k) = self.constant(c) && let Some(b) = self.outcome_of(x) {
+            match k {
+                0 => return Some(b),
+                1 => return Some(self.b.ins().icmp_imm_s(IntCC::Equal, b, 0)),
+                _ => {}
+            }
+        }
         match (head, vals) {
             ("ushr", &[x, s]) if self.constant(s) == Some(TAG_SHIFT) && self.fact(x) == Some(Fact::Int) => Some(self.iconst(TAG_INT as i64)),
             ("eq" | "ne" | "ult", &[x, c]) => {
@@ -210,6 +218,18 @@ impl Cx<'_, '_> {
                     _ => None,
                 }
             }
+            _ => None,
+        }
+    }
+
+    /// The compare outcome (an `i8` 0 or 1) that the word `x` is: itself, or the `uextend` of one.
+    fn outcome_of(&self, x: Value) -> Option<Value> {
+        let dfg = &self.b.func.dfg;
+        if dfg.value_type(x) == types::I8 {
+            return Some(x);
+        }
+        match dfg.insts[dfg.value_def(x).inst()?] {
+            InstructionData::Unary { opcode: Opcode::Uextend, arg } if dfg.value_type(arg) == types::I8 => Some(arg),
             _ => None,
         }
     }
@@ -330,12 +350,14 @@ impl Cx<'_, '_> {
         self.b.ins().brif(c, then, &[], other, &[]);
         let snap = self.known.clone();
         let mut envs = Vec::new();
+        let mut temps = Vec::new();
         let mut vals = Vec::new();
         for (block, arm) in [(then, items[1]), (other, items[2])] {
             self.b.switch_to_block(block);
             self.known = snap.clone();
             let v = self.expr(arm)?;
             envs.push(std::mem::take(&mut self.known.env));
+            temps.push(std::mem::take(&mut self.known.temps));
             vals.push(v);
             if self.b.block_params(join).is_empty() {
                 let ty = self.b.func.dfg.value_type(v);
@@ -346,6 +368,7 @@ impl Cx<'_, '_> {
         }
         self.known = snap;
         self.known.env = meet(&envs[0], &envs[1]);
+        self.known.temps = meet_temps(&temps[0], &temps[1]);
         self.b.switch_to_block(join);
         let v = self.b.block_params(join)[0];
         // Only constant arms are recorded: a nested choice's arms are not in scope at the join.
