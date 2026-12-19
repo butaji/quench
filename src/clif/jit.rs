@@ -83,7 +83,7 @@ fn make_isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
 impl Jit {
     /// A unit for the host: its shims are the host's functions, at their addresses.
     pub fn new(host: &Host) -> R<Jit> {
-        let shims = host.shims.iter().map(|s| (format!("ql_shim_{}", s.name), s.addr));
+        let shims = host.callees.iter().map(|s| (format!("ql_prim_{}", s.name), s.addr));
         Ok(Jit {
             module: Unit::new(make_isa()?, shims),
             ctx: Context::new(),
