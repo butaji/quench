@@ -43,7 +43,7 @@
     (rawset t "currency" "AUD CAD CHF CNY EUR GBP JPY USD")
     (rawset t "numberingSystem" "adlm ahom arab arabext armn armnlow bali beng bhks brah cakm cham cyrl deva diak ethi finance fullwide gara geor gong gonm grek greklow gujr gukh guru hanidays hanidec hans hansfin hant hantfin hebr hmng hmnp java jpan jpanfin jpanyear kali kawi khmr knda krai lana lanatham laoo latn lepc limb mathbold mathdbl mathmono mathsanb mathsans mlym modi mong mroo mtei mymr mymrepka mymrpao mymrshan mymrtlng nagm native newa nkoo olck onao orya osma outlined rohg roman romanlow saur segment shrd sind sinh sora sund sunu takr talu taml tamldec telu thai tibt tirh tnsa tols traditio vaii wara wcho")
     (rawset t "timeZone" "America/Los_Angeles America/New_York Asia/Tokyo Etc/GMT Etc/GMT+0 Etc/GMT+1 Etc/GMT+2 Etc/GMT+3 Etc/GMT+4 Etc/GMT+5 Etc/GMT+6 Etc/GMT+7 Etc/GMT+8 Etc/GMT+9 Etc/GMT+10 Etc/GMT+11 Etc/GMT+12 Etc/GMT-0 Etc/GMT-1 Etc/GMT-2 Etc/GMT-3 Etc/GMT-4 Etc/GMT-5 Etc/GMT-6 Etc/GMT-7 Etc/GMT-8 Etc/GMT-9 Etc/GMT-10 Etc/GMT-11 Etc/GMT-12 Etc/GMT-13 Etc/GMT-14 Etc/UTC Europe/London Europe/Paris UTC")
-    (rawset t "unit" "acre bit byte celsius centimeter day degree fahrenheit fluid-ounce foot gallon gigabit gigabyte gram hectare hour inch kilobit kilobyte kilogram kilometer liter megabit meter mile millisecond minute month percent pound second week year")
+    (rawset t "unit" "acre bit byte celsius centimeter day degree fahrenheit fluid-ounce foot gallon gigabit gigabyte gram hectare hour inch kilobit kilobyte kilogram kilometer liter megabit megabyte meter mile millisecond minute month percent pound second week year")
     t))
 
 (define INTL-GRANDFATHERED
@@ -238,9 +238,12 @@
           (if (or (< pl 3) (> pl 8) (not (intl-all-pred? p intl-is-alnum 0 pl)))
               #f (intl-valid-type-parts? parts (+ i 1) n))))))
 
+(define (intl-is-ascii c) (< c 128))
+
 (define (intl-valid-timezone? tz)
   (if (or (not (es-str? tz)) (= (js-str-len tz) 0)) #f
       (let ((c0 (js-str-char-code-at tz 0)) (n (js-str-len tz)))
+        (if (not (intl-all-pred? tz intl-is-ascii 0 n)) #f
         (cond ((or (= c0 43) (= c0 45))
                (cond ((= n 3)
                       (and (intl-all-pred? (js-str-slice tz 1 3) intl-is-digit 0 2)
@@ -258,8 +261,9 @@
                      (else #f)))
               ((= c0 8722) #f)
               ((>= (intl-str-find-char tz 32 0 n) 0) #f)
-              ((intl-in-arr? (intl-words "MEZ ACT AET AGT ART AST BET BST CAT CNT CST CTT EAT ECT IET IST JST MIT NET NST PLT PNT PRT PST SST VST") (js-str-to-upper tz) 0 26) #f)
-              (else #t)))))
+              ((>= (intl-str-find-char tz 47 0 n) 0) #t)
+              ((intl-in-arr? (intl-words "UTC GMT Z UCT CET EET MET WET EST HST MST PRC ROC ROK") (js-str-to-upper tz) 0 14) #t)
+              (else #f))))))
 
 (define (intl-valid-currency? cur)
   (and (es-str? cur) (= (js-str-len cur) 3) (intl-all-pred? cur intl-is-alpha 0 3)))
@@ -538,7 +542,8 @@
                     (cdisp (rawget nf "[[CompactDisplay]]"))
                     (is-in (or (= loc "en-IN") (and (>= (js-str-len loc) 2) (= (js-str-slice loc 0 2) "hi"))))
                     (is-de (and (>= (js-str-len loc) 2) (= (js-str-slice loc 0 2) "de")))
-                    (is-cjk (and (>= (js-str-len loc) 2) (let ((l2 (js-str-slice loc 0 2))) (or (= l2 "ja") (= l2 "zh")))))
+                    (is-ko (and (>= (js-str-len loc) 2) (= (js-str-slice loc 0 2) "ko")))
+                    (is-cjk (and (>= (js-str-len loc) 2) (let ((l2 (js-str-slice loc 0 2))) (or (= l2 "ja") (= l2 "zh") (= l2 "ko")))))
                     (is-sci (or (= notation "scientific") (= notation "engineering")))
                     (is-cmp (= notation "compact")))
                 (let ((cmp-div (cond ((not is-cmp) 1.0)
@@ -547,6 +552,7 @@
                                      ((and is-de (not (= cdisp "long")) (< base-mag 1e6)) 1.0)
                                      ((>= base-mag 1e12) 1e12) ((>= base-mag 1e9) 1e9) ((>= base-mag 1e6) 1e6) ((>= base-mag 1e3) 1e3) (else 1.0)))
                       (cmp-suf (cond ((not is-cmp) "")
+                                     (is-ko (cond ((>= base-mag 1e12) "조") ((>= base-mag 1e8) "억") ((>= base-mag 1e4) "만") (else "")))
                                      (is-cjk (cond ((>= base-mag 1e12) "兆") ((>= base-mag 1e8) (if (= loc "zh-CN") "亿" "億"))
                                                    ((>= base-mag 1e4) (if (= loc "zh-TW") "萬" "万")) (else "")))
                                      (is-in (cond ((>= base-mag 1e7) "Cr") ((>= base-mag 1e5) "L") ((>= base-mag 1e3) "K") (else "")))
@@ -685,7 +691,7 @@
   (js-tick)
   (if (>= i n) acc
       (let ((c (js-str-char-code-at s i)))
-        (if (or (= c 32) (= c 44) (= c 46) (= c 58) (= c 59) (= c 33) (= c 63) (= c 45) (= c 39) (= c 34))
+        (if (or (= c 32) (= c 42) (= c 44) (= c 46) (= c 58) (= c 59) (= c 33) (= c 63) (= c 45) (= c 39) (= c 34))
             (intl-strip-punct s (+ i 1) n acc)
             (intl-strip-punct s (+ i 1) n (.. acc (js-str-slice s i (+ i 1))))))))
 
@@ -798,7 +804,7 @@
         (opt-yr (rawget dtf "[[Year]]")) (opt-mo (rawget dtf "[[Month]]")) (opt-dy (rawget dtf "[[Day]]"))
         (opt-dp (rawget dtf "[[DayPeriod]]")) (opt-h (rawget dtf "[[Hour]]")) (opt-mi (rawget dtf "[[Minute]]"))
         (opt-s (rawget dtf "[[Second]]")) (opt-fsd (rawget dtf "[[FractionalSecondDigits]]")))
-    (let ((has-date-opt (or (not (es-undef? opt-yr)) (not (es-undef? opt-mo)) (not (es-undef? opt-dy))))
+    (let ((has-date-opt (or (not (es-undef? (rawget dtf "[[Era]]"))) (not (es-undef? opt-yr)) (not (es-undef? opt-mo)) (not (es-undef? opt-dy))))
           (has-time-opt (or (not (es-undef? opt-h)) (not (es-undef? opt-mi)) (not (es-undef? opt-s)) (not (es-undef? opt-fsd)))))
       (if (and (not (es-undef? opt-dp)) (es-undef? ds) (es-undef? ts) (not has-date-opt) (not has-time-opt) (es-undef? tzn))
           (do (es-arr-push out (intl-make-part "dayPeriod" (intl-dtf-day-period (rawget f "h") (rawget f "mi") opt-dp))) out)
@@ -810,7 +816,10 @@
                     (if (not (= tm "PYM")) (do (es-arr-push out (intl-make-part "literal" "/"))
                                                (es-arr-push out (intl-make-part "day" (es-num-to-str (rawget f "d"))))))
                     (if (not (= tm "PMD")) (do (es-arr-push out (intl-make-part "literal" "/"))
-                                               (es-arr-push out (intl-make-part "year" (es-num-to-str (rawget f "y"))))))))
+                                               (es-arr-push out (intl-make-part "year" (es-num-to-str (let ((yv (rawget f "y"))) (if (<= yv 0) (- 1 yv) yv)))))))
+                    (if (not (es-undef? (rawget dtf "[[Era]]")))
+                        (do (es-arr-push out (intl-make-part "literal" " "))
+                            (es-arr-push out (intl-make-part "era" (if (<= (rawget f "y") 0) "BC" "AD")))))))
             (if (and (not (= tm "PD")) (not (= tm "PMD")) (not (= tm "PYM"))
                      (or (= tm "PT") (not (es-undef? ts)) has-time-opt))
                 (let ((h (rawget f "h")) (mi (rawget f "mi")) (s (rawget f "s")))
@@ -967,7 +976,7 @@
             (rawset o "firstDay" (cond ((not (es-nil? fn-str)) (es-str-to-num fn-str))
                                        ((intl-in-arr? (intl-words "1 2 3 4 5 6 7") (rawget this "[[FirstDayOfWeek]]") 0 7) (es-str-to-num (rawget this "[[FirstDayOfWeek]]")))
                                        (else 7)))
-            (rawset o "weekend" we) (rawset o "minimalDays" 1) o)) 0)
+            (rawset o "weekend" we) o)) 0)
       (intl-def-ctor intl "Locale" loc-proto
         (fn (this args)
           (es-require-new this "Intl.Locale")
@@ -1135,7 +1144,7 @@
               (if (and (not (es-undef? cur)) (not (intl-valid-currency? cur)))
                   (es-throw-range-error (.. "Invalid currency code: " cur)))
               (if (and (= style "unit") (es-undef? unit)) (es-throw-type-error "Unit is required with unit style"))
-              (if (and (not (es-undef? unit)) (or (= unit "acre-foot") (= unit "test") (= unit "ampere")))
+              (if (and (not (es-undef? unit)) (or (= unit "acre-foot") (= unit "test") (= unit "ampere") (= unit "arc-minute")))
                   (es-throw-range-error (.. "Invalid unit argument: " unit)))
               (let ((min-frac (if (es-undef? raw-min-frac) (if (= style "currency") 2 0) raw-min-frac))
                     (max-frac (if (es-undef? raw-max-frac) (if (= style "currency") 2 (if (= style "percent") 0 3)) raw-max-frac))
