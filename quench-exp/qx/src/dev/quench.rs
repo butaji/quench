@@ -1,6 +1,6 @@
 //! `qx build [-o OUT]`: the runtime binary, quench. The bootstrap (the `quench-exp` beside `qx`, built by
-//! cargo with it) builds the startup heap with the Lua compiler of `qc/lua-*.qc` as they are on
-//! disk; that heap becomes OUT's `.qdata`, `.qcode` stays an empty slot. Every build writes the
+//! cargo with it) builds the startup heap with the Lua compiler of `qc/lua-*.qc` and the standard
+//! library of `qc/lib/*.qc` as they are on disk (`ql::qc::disk`); that heap becomes OUT's `.qdata`, `.qcode` stays an empty slot. Every build writes the
 //! whole binary, atomically. Each step is skipped when the content it depends on is unchanged.
 
 use std::hash::{Hash, Hasher};
@@ -75,7 +75,8 @@ pub fn build(out: &Path) -> Result<bool, String> {
     let boot = bootstrap()?;
     let boot_bytes = read(&boot)?;
     let sources = sources();
-    let texts = sources.iter().map(|p| read(p)).collect::<Result<Vec<_>, _>>()?;
+    let library = ql::qc::native::STDLIB_PATHS.iter().map(|p| root().join(p));
+    let texts = sources.iter().cloned().chain(library).map(|p| read(&p)).collect::<Result<Vec<_>, _>>()?;
     let seed = read(&root().join(ql::qc::boot::SEED_PATH))?;
     let parts: Vec<&[u8]> = [boot_bytes.as_slice(), seed.as_slice()].into_iter().chain(texts.iter().map(Vec::as_slice)).collect();
     let qdata_key = key(&parts);

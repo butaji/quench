@@ -26,18 +26,36 @@ impl Vm {
         type_name(v)
     }
     /// The Lua function `level` levels up and the pc it saved; None where Rust is running (a frame
-    /// without code: the base, or one Rust pushed to call in, `enter_rust_frame`).
+    /// without code: the base, or one Rust pushed to call in, `enter_rust_frame`). A function
+    /// without a source has no position to give: like a native, it is no level, and neither is
+    /// the Rust frame that entered it (the standard library run as bytecode, `qc::library`).
     fn lua_frame(&self, level: usize) -> Option<(&Fun, *const u64)> {
-        // SAFETY: frames from the base level up to `ci` are live.
+        let (mut left, mut inside) = (level, false);
+        for i in 0..self.depth() {
+            let frame = self.frame(i);
+            let library = frame.map_or(inside, |(f, _)| f.source.is_empty());
+            inside = frame.is_some() && library;
+            if library {
+                continue;
+            }
+            if left == 0 {
+                return frame;
+            }
+            left -= 1;
+        }
+        None
+    }
+    /// The number of frames above the base level.
+    fn depth(&self) -> usize {
+        // SAFETY: `ci` is at or above the base of the frames.
+        unsafe { self.ci.offset_from(self.cis) as usize }
+    }
+    /// Frame `i` below the running one: its function and saved pc, None for a Rust frame.
+    fn frame(&self, i: usize) -> Option<(&Fun, *const u64)> {
+        // SAFETY: frames from the base level up to `ci` are live; `i` is below the depth.
         unsafe {
-            if level >= self.ci.offset_from(self.cis) as usize {
-                return None;
-            }
-            let ci = self.ci.sub(level);
-            if (*ci).pc.is_null() {
-                return None;
-            }
-            Some((super::frame::fun((*ci).base), (*ci).pc))
+            let ci = self.ci.sub(i);
+            (!(*ci).pc.is_null()).then(|| (super::frame::fun((*ci).base), (*ci).pc))
         }
     }
     /// "chunk:line: " of the Lua function `level` levels up, or nothing when Rust is running there.
@@ -49,7 +67,8 @@ impl Vm {
     }
     /// Operand `slot` of the running instruction as messages name it: " (local 'x')", or nothing.
     pub(crate) fn varinfo(&self, slot: u8) -> String {
-        match self.lua_frame(0).and_then(|(fun, pc)| fun.describe(pc, slot)) {
+        let running = (self.depth() > 0).then(|| self.frame(0)).flatten();
+        match running.and_then(|(fun, pc)| fun.describe(pc, slot)) {
             Some((kind, name)) => format!(" ({} '{name}')", kind.as_str()),
             None => String::new(),
         }

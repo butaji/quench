@@ -156,8 +156,7 @@ impl<'h> Compiler<'h> {
 
     pub(super) fn cond(&mut self, clauses: &'h [Ref], dst: Dst) -> R<()> {
         let Some((&clause, rest)) = clauses.split_first() else {
-            self.nil(dst);
-            return Ok(());
+            return self.nil(dst);
         };
         let (&test, body) = self.list(clause)?.split_first().ok_or("qc: an empty cond clause")?;
         if self.src.sym(test) == Some("else") {

@@ -53,7 +53,7 @@ impl<'h> Compiler<'h> {
             }
             (_, &[l, rr]) if is_comparison(s) => self.value(dst, |c, r| c.boolean(s, l, rr, r)),
             ("get", &[t, k]) => self.value(dst, |c, r| c.get(t, k, r)),
-            ("put!", &[t, k, v]) => self.put(t, k, v).map(|_| self.nil(dst)),
+            ("put!", &[t, k, v]) => self.put(t, k, v).and_then(|_| self.nil(dst)),
             ("..", [_, _, ..]) => self.value(dst, |c, r| c.concat(args, r)),
             ("table", []) => self.value(dst, |c, r| { c.emit(Op::NewTable, r, 0, 0, 0); Ok(()) }),
             ("list", _) => self.list_of(args, false, dst),

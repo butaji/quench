@@ -204,11 +204,12 @@ fn number(b: &mut Blocks, text: &str) -> Option<Ref> {
         return None;
     }
     let int = match digits.strip_prefix(std::str::from_utf8(HEX_PREFIX).unwrap_or_default()) {
-        Some(hex) => u64::from_str_radix(hex, 16).ok().map(|u| u as i64),
-        None => digits.parse::<i64>().ok(),
+        Some(hex) => u64::from_str_radix(hex, 16).ok().map(|u| if negative { (u as i64).wrapping_neg() } else { u as i64 }),
+        // Signed, so the least integer reads as one.
+        None => text.parse::<i64>().ok(),
     };
     match (int, text.parse::<f64>()) {
-        (Some(i), _) => Some(b.int(if negative { i.wrapping_neg() } else { i })),
+        (Some(i), _) => Some(b.int(i)),
         (None, Ok(f)) => Some(b.float(f)),
         (None, Err(_)) => None,
     }

@@ -21,14 +21,53 @@ pub fn expand(paths: &[String], prims: Vec<(String, String)>) -> R<TokenStream> 
         forms.extend_from_slice(b.items(file.payload()));
         fulls.push(full.display().to_string());
     }
+    let (declared, forms) = defprims(&b, forms)?;
     let forms = crate::expand::expand_all(&mut b, &forms)?;
     let facts = analyze(&b, &forms);
     let (ops, ops_track) = crate::defop::load("_")?;
-    let mut e = Emit::new(&facts, &b, &ops, prims.into_iter().collect::<HashMap<_, _>>());
+    let rows = declared.iter().map(|p| (p.name.clone(), p.function.clone()));
+    let mut e = Emit::new(&facts, &b, &ops, prims.into_iter().chain(rows).collect::<HashMap<_, _>>());
+    e.multi_prims = declared.iter().filter(|p| p.all).map(|p| p.name.clone()).collect();
     e.native_names = defnatives(&b, &forms);
     e.single = crate::single::single_valued(&b, &forms, &e.prims);
     let body = e.body(&forms, false)?;
-    Ok(ops_track.add(assemble(&mut e, body, &fulls)).into())
+    Ok(ops_track.add(assemble(&mut e, body, &fulls)).add(prim_natives(&declared)).into())
+}
+
+/// A `(defprim NAME KIND (PARAM...) RUST-FUNCTION COST)` row (`qc/lib/prims.qc`).
+struct Defprim {
+    name: String,
+    function: String,
+    /// KIND `try-all`: the function returns all its values.
+    all: bool,
+}
+
+/// The program's `defprim` rows, and its other forms.
+fn defprims(b: &Blocks, forms: Vec<crate::block::Ref>) -> R<(Vec<Defprim>, Vec<crate::block::Ref>)> {
+    let (mut rows, mut rest) = (Vec::new(), Vec::new());
+    for f in forms {
+        match b.form(f) {
+            Some(("defprim", &[name, kind, _, function, _])) => {
+                let sym = |r| b.sym(r).map(str::to_string).ok_or_else(|| "qc_program!: (defprim NAME KIND (PARAM...) RUST-FUNCTION COST)".to_string());
+                rows.push(Defprim { name: sym(name)?, function: sym(function)?, all: b.sym(kind) == Some(ALL_KIND) });
+            }
+            _ => rest.push(f),
+        }
+    }
+    Ok((rows, rest))
+}
+
+/// The KIND of a primitive that returns all its values.
+const ALL_KIND: &str = "try-all";
+
+/// `PRIMS`: each declared primitive's VM native by QuenchCode name, which bytecode calls
+/// (`primitives::prim_natives!`).
+fn prim_natives(declared: &[Defprim]) -> T {
+    let rows = declared.iter().fold(t().id("PRIMS").p(";"), |acc, p| {
+        let path = crate::ops::prim_path(&p.function);
+        acc.id(if p.all { "all" } else { "one" }).lit(Literal::string(&p.name)).path(&path).p(",")
+    });
+    t().path(&["crate", "qc", "primitives", "prim_natives"]).p("!").brace(rows)
 }
 
 fn assemble(e: &mut Emit, init_body: T, paths: &[String]) -> T {
