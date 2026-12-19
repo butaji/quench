@@ -4,11 +4,14 @@
 
 #[cfg(test)]
 mod tests;
+mod prim_ops;
 mod unique;
 
 use crate::block::{Blocks, Ref};
 
-/// A program's top-level forms with their table updates lowered.
-pub fn expand_all(b: &mut Blocks, forms: &[Ref]) -> Vec<Ref> {
-    unique::lower(b, forms)
+/// A program's top-level forms with their table updates lowered, then its primitive calls whose
+/// primitive is an operation (`prim_ops`: each name and its op, from the `defprim` rows).
+pub fn expand_all(b: &mut Blocks, forms: &[Ref], prim_ops: &[(&str, &str)]) -> Vec<Ref> {
+    let forms = unique::lower(b, forms);
+    forms.iter().map(|&f| prim_ops::lower(b, f, prim_ops)).collect()
 }

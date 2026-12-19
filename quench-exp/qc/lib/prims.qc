@@ -6,8 +6,8 @@
 ; RUST-FUNCTION takes the VM and its argument values; KIND says what it returns:
 ;   try      one value, or raises
 ;   try-all  all its values, or raises (the native code passes the program's results to fill)
-; KIND `write` is a guest-heap write (lua_seti): it returns nil, and is the only effect a library
-;   function performs.
+; A KIND that names an operation (here `put!`, the guest-heap write) is that op at each call: the
+;   call compiles to the inline op, and the row's function serves the primitive as a value.
 ; COST is its fast path's Ir on x86-64, the number a library function's cost is summed from.
 
 ; lib::prim::num
@@ -52,7 +52,7 @@
 (defprim raw-len try (x) lib::prim::base::raw_len 10)
 (defprim raw-get try (x y) lib::prim::base::raw_get 20)
 (defprim raw-set try (x y z) lib::prim::base::raw_set 30)
-(defprim heap-set write (x y z) lib::prim::base::heap_set 30)
+(defprim heap-set put! (x y z) lib::prim::base::heap_set 30)
 (defprim get-metatable try (x) lib::prim::base::get_metatable 8)
 (defprim set-metatable try (x y) lib::prim::base::set_metatable 12)
 (defprim metafield try (x y) lib::prim::base::metafield 60)
