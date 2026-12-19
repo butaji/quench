@@ -48,7 +48,7 @@ pub mod lua {
 pub mod stdlib {
     use crate::lib::prim::for_prims;
     use qc_macro::qc_program;
-    for_prims!(qc_program, "qc/lib/args.qc", "qc/lib/math.qc", "qc/lib/base.qc", "qc/lib/table.qc", "qc/lib/string.qc");
+    for_prims!(qc_program, "qc/lib/args.qc", "qc/lib/math.qc", "qc/lib/base.qc", "qc/lib/table.qc", "qc/lib/string.qc", "qc/lib/sort.qc");
 
     /// Registers the library's natives and runs its top-level forms.
     pub fn open(vm: &mut crate::vm::Vm) {

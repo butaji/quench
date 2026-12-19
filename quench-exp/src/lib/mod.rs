@@ -11,10 +11,8 @@ pub mod pattern;
 pub mod prim;
 pub mod printf;
 pub mod random;
-pub mod sort;
 pub mod string;
 pub mod strmatch;
-pub mod table;
 
 use crate::value::Value;
 use crate::vm::{N, NativeFn, Vm, type_name};
@@ -23,7 +21,6 @@ use crate::vm::{N, NativeFn, Vm, type_name};
 pub fn open_all(vm: &mut Vm) {
     base::open(vm);
     string::open(vm);
-    table::open(vm);
     math::open(vm);
     os::open(vm);
     io::open(vm);
