@@ -2514,16 +2514,27 @@
                (if (and (= is-opt 1) (es-nullish? f)) (ji-chain-short env))
                (es-fn-call f (if is-super this-val obj) (ji-args args 1 (es-arr-new) env))))))
         (else
-         (let ((wo (if (= (get callee 1) "Ident") (ji-with-obj env (get callee 2)) nil)))
-           (let ((f (if wo (ji-with-get wo (get callee 2) env) (ji-expr callee env))))
-             (if (and (= is-opt 1) (es-nullish? f)) (ji-chain-short env))
-             (let ((a (ji-args args 1 (es-arr-new) env)))
-               (if (and (= (get callee 1) "Ident") (= (get callee 2) "eval") (es-global-has "eval") (= f (es-global-get "eval")))
-                   (ji-direct-eval a env)
-                   (let ((tv (if wo wo ES-UNDEF)) (prev-nt (rawget JI-NT-STACK "v")))
-                     (rawset JI-NT-STACK "v" ES-UNDEF)
-                     (let-values ((ok res) (pcall (fn () (es-fn-call f tv a))))
-                       (rawset JI-NT-STACK "v" prev-nt) (if ok res (fail res)))))))))))
+         (let ((is-id (= (get callee 1) "Ident")))
+           (let ((wo (if is-id (ji-with-obj env (get callee 2)) nil)))
+             (let ((f (if wo
+                          (ji-with-get wo (get callee 2) env)
+                          (if is-id
+                              (let ((nm (get callee 2)))
+                                (if (= nm "undefined") ES-UNDEF
+                                    (let ((c (ic-lookup env nm)))
+                                      (if c
+                                          (let ((cv (cell-get c)))
+                                            (if (= cv JI-TDZ) (es-throw-ref-error (.. "Cannot access '" nm "' before initialization")) cv))
+                                          (es-global-get nm)))))
+                              (ji-expr callee env)))))
+               (if (and (= is-opt 1) (es-nullish? f)) (ji-chain-short env))
+               (let ((a (ji-args args 1 (es-arr-new) env)))
+                 (if (and is-id (= (get callee 2) "eval") (es-global-has "eval") (= f (es-global-get "eval")))
+                     (ji-direct-eval a env)
+                     (let ((tv (if wo wo ES-UNDEF)) (prev-nt (rawget JI-NT-STACK "v")))
+                       (rawset JI-NT-STACK "v" ES-UNDEF)
+                       (let-values ((ok res) (pcall (fn () (es-fn-call f tv a))))
+                         (rawset JI-NT-STACK "v" prev-nt) (if ok res (fail res))))))))))))
 
 (define (ji-new callee args env)
   (let ((ctor (ji-expr callee env)))
