@@ -893,8 +893,18 @@
                              (if (not (rawget rec "done"))
                                  (with-break (fn (c)
                                    (rawset cbox "c" c)
-                                   (ji-assign-loop-var left val benv
-                                     (fn (env2) (cell-set! last (ji-stmt body env2 ret k c))))))))))))))
+                                   (if (and (= (get left 1) "VarDecl")
+                                            (or (= (get left 2) "using") (= (get left 2) "await using")))
+                                       (let ((items (es-arr-new)))
+                                         (let ((dc (cell items JI-DISPOSE #t)))
+                                           (let ((denv (list JI-DISPOSE dc benv)))
+                                             (let-values ((iok ires)
+                                                          (pcall (fn ()
+                                                            (ji-assign-loop-var left val denv
+                                                              (fn (env2) (cell-set! last (ji-stmt body env2 ret k c)))))))
+                                               (ji-dispose-all items (- (es-arr-len items) 1) (not iok) ires)))))
+                                       (ji-assign-loop-var left val benv
+                                         (fn (env2) (cell-set! last (ji-stmt body env2 ret k c)))))))))))))))
           (if (not (rawget rec "done"))
               (if ok
                   (ji-iter-close rec is-a)
@@ -909,7 +919,10 @@
         (let ((pat (get d 2)))
           (cond ((= vkind "var")
                  (do (ji-assign-pat pat val env) (k env)))
-                ((and (= vkind "const") (= (kind pat) "string"))
+                ((and (or (= vkind "const") (= vkind "using") (= vkind "await using"))
+                      (= (kind pat) "string"))
+                 (if (or (= vkind "using") (= vkind "await using"))
+                     (ji-register-dispose env val (= vkind "await using")))
                  (let ((c (cell val pat #t)))
                    (k (list (.. "%js-const:" pat) c (list pat c env)))))
                 (else (ji-bind-pat pat val env k)))))

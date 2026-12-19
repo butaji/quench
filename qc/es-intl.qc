@@ -672,6 +672,14 @@
         (es-arr-push out (intl-make-part-u (rawget p "type") (rawget p "value") unit))
         (intl-copy-parts-with-unit src (+ i 1) n unit out))))
 
+(define (intl-strip-punct s i n acc)
+  (js-tick)
+  (if (>= i n) acc
+      (let ((c (js-str-char-code-at s i)))
+        (if (or (= c 32) (= c 44) (= c 46) (= c 58) (= c 59) (= c 33) (= c 63) (= c 45) (= c 39) (= c 34))
+            (intl-strip-punct s (+ i 1) n acc)
+            (intl-strip-punct s (+ i 1) n (.. acc (js-str-slice s i (+ i 1))))))))
+
 (define (intl-valid-dn-code? type code)
   (if (or (not (es-str? code)) (= (js-str-len code) 0)) #f
       (cond ((= type "region") (or (and (= (js-str-len code) 2) (intl-all-pred? code intl-is-alpha 0 2))
@@ -987,7 +995,13 @@
       (es-def-getter-ne col-proto "compare"
         (fn (this args)
           (intl-require-slot this "[[Locale]]" "Intl.Collator")
-          (es-fn-wrap-native (fn (t a) (let ((x (es-to-str (es-arg a 0))) (y (es-to-str (es-arg a 1)))) (cond ((< x y) -1) ((> x y) 1) (else 0)))) "" 2)))
+          (let ((igp (rawget this "[[IgnorePunctuation]]")))
+            (es-fn-wrap-native
+              (fn (t a)
+                (let ((rx (es-to-str (es-arg a 0))) (ry (es-to-str (es-arg a 1))))
+                  (let ((x (if igp (intl-strip-punct rx 0 (js-str-len rx) "") rx))
+                        (y (if igp (intl-strip-punct ry 0 (js-str-len ry) "") ry)))
+                    (cond ((< x y) -1) ((> x y) 1) (else 0))))) "" 2))))
       (es-def-method col-proto "resolvedOptions"
         (fn (this args) (intl-require-slot this "[[Locale]]" "Intl.Collator") (intl-copy-slots (es-obj-new) this col-pairs 0 7)) 0)
       (intl-def-svc intl "Collator" col-proto
@@ -1102,7 +1116,7 @@
               (if (and (not (es-undef? cur)) (not (intl-valid-currency? cur)))
                   (es-throw-range-error (.. "Invalid currency code: " cur)))
               (if (and (= style "unit") (es-undef? unit)) (es-throw-type-error "Unit is required with unit style"))
-              (if (and (not (es-undef? unit)) (or (= unit "acre-foot") (= unit "test")))
+              (if (and (not (es-undef? unit)) (or (= unit "acre-foot") (= unit "test") (= unit "ampere")))
                   (es-throw-range-error (.. "Invalid unit argument: " unit)))
               (let ((min-frac (if (es-undef? raw-min-frac) (if (= style "currency") 2 0) raw-min-frac))
                     (max-frac (if (es-undef? raw-max-frac) (if (= style "currency") 2 (if (= style "percent") 0 3)) raw-max-frac))
