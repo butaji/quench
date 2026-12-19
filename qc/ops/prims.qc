@@ -22,6 +22,7 @@
 ; one. A parameter a `case` dispatches on is static. Machine forms, on words unless named:
 ;   iadd isub imul udiv sdiv band bor bxor ishl sshr ushr clz srem  word arithmetic
 ;   eq ne slt sle ult ugt                                    compares, to a bool
+;   iadd-ovf isub-ovf  signed overflow of a sum or a difference, to a bool (true: it overflows i64)
 ;   and or not (bools)  select (bool, word, word)  word (a bool as 0 or 1)
 ;   f64 (a word's bits as a float)  bits  sitof (a signed word as a float)
 ;   fadd fsub fmul fdiv fneg ffloor fsqrt ftoi  flt fle fne  floats
@@ -68,8 +69,8 @@
 ; The payloads added in the top 48 bits, where signed overflow is the 48-bit overflow.
 (defword (top x) (ishl x (box-shift)))
 (defword (boxed-sum s) (bor (sshr s (box-shift)) (int-bits)))
-(defword (sum-of xs ys s) (if (slt (band (bxor xs s) (bxor ys s)) 0) (none) (some (boxed-sum s))))
-(defword (difference-of xs ys s) (if (slt (band (bxor xs ys) (bxor xs s)) 0) (none) (some (boxed-sum s))))
+(defword (sum-of xs ys s) (if (iadd-ovf xs ys) (none) (some (boxed-sum s))))
+(defword (difference-of xs ys s) (if (isub-ovf xs ys) (none) (some (boxed-sum s))))
 (defword (fitting r) (if (fits? r) (some (box-int r)) (none)))
 (defword (magnitude-bits a) (isub u64::BITS (clz (select (slt a 0) (isub 0 a) a))))
 ; A product cannot overflow i64 while its factors' magnitudes take fewer bits than its sign bit;

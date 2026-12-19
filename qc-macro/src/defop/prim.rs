@@ -340,6 +340,13 @@ impl<'p> Printer<'p> {
                 let a = self.want(args[0], env, Ty::Word)?;
                 Ok((par(par(a).p(".").id("leading_zeros").paren(t())).id("as").add(word_ty()), Ty::Word))
             }
+            "iadd-ovf" | "isub-ovf" => {
+                arity(2)?;
+                let method = if head == "iadd-ovf" { "overflowing_add" } else { "overflowing_sub" };
+                let (a, b) = (self.want(args[0], env, Ty::Word)?, self.want(args[1], env, Ty::Word)?);
+                let (a, b) = (par(a).id("as").id("i64"), par(b).id("as").id("i64"));
+                Ok((par(par(a).p(".").id(method).paren(b).p(".").lit(Literal::usize_unsuffixed(1))), Ty::Bool))
+            }
             "eq" | "ne" | "ult" | "ugt" | "slt" | "sle" => {
                 arity(2)?;
                 let op = match head {
