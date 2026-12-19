@@ -25,6 +25,9 @@
 (define QE-ALL 0)
 (define QE-NO-RESULTS 1)
 (define QE-ONE-RESULT 2)
+; An output of c results (not a destination) is QE-RESULTS + c; a destination is a register or a
+; QE-EFFECT / QE-TAIL.
+(define QE-RESULTS 4096)
 ; The registers of a numeric for below its variable (index, count, step), and of a generic for
 ; (iterator, state, control, closing value) below its variables.
 (define QE-FOR-STATE 3)
@@ -106,12 +109,6 @@
       (qe-patch-to (get js i) target)
       (set! i (+ i 1)))))
 (define (qe-push js pc) (put! js (+ (len js) 1) pc) js)
-(define (qe-append out js)
-  (let ((i 1))
-    (while (<= i (len js))
-      (qe-push out (get js i))
-      (set! i (+ i 1)))
-    out))
 
 ; ---- forms: the node of a form, its head and arguments ----
 
@@ -157,8 +154,8 @@
   (list p outer (table) 0 (table) 0 0 0 0 (table) 0 (table) 0 (table) 0 me arity vararg 0))
 
 ; Compiles a nested function `name` of `params` (names; vararg when the last is `...` was
-; stripped) with `body` (a table of forms), and returns its prototype handle.
-(define (qe-function name params vararg body)
+; stripped) with `body` (a table of forms from index from), and returns its prototype handle.
+(define (qe-function name params vararg body from)
   (let ((p (proto-new name (len params) vararg QE-SOURCE)) (me QE-PENDING-ME) (i 1) (f nil))
     (set! QE-PENDING-ME #f)
     (set! f (qe-new-func p QE-F me (len params) vararg))
@@ -166,7 +163,7 @@
     (while (<= i (len params))
       (qe-declare (get params i) (qe-temp))
       (set! i (+ i 1)))
-    (qe-body body QE-TAIL)
+    (qe-body-from body from QE-TAIL)
     (qe-check-gotos)
     (qe-leave-func f)
     (finish p (get f QE-F-REGS) (get f QE-F-SITES))
@@ -207,31 +204,21 @@
     (put! (get QE-F QE-F-VARS) n (list name reg #f alias))
     (put! QE-F QE-F-NVARS n)))
 
-; The locals of the current function, from the first past `kept`, removed (returned, in order).
-(define (qe-drain kept)
-  (let ((gone (table)) (i (+ kept 1)) (n (get QE-F QE-F-NVARS)) (k 1))
-    (while (<= i n)
-      (put! gone k (get (get QE-F QE-F-VARS) i))
-      (set! k (+ k 1))
-      (set! i (+ i 1)))
-    (put! QE-F QE-F-NVARS kept)
-    gone))
-
 ; The register level of the first n locals: the next register after them.
 ; Leaves a scope: drops the locals past `kept`, frees their registers and closes the upvalues a
 ; nested function captured, unless the destination is the function's return.
 (define (qe-end-scope kept m dst)
-  (let ((gone nil) (low #f) (i 1))
+  (let ((n (get QE-F QE-F-NVARS)) (low #f) (i (+ kept 1)))
     (qe-drop-labels (get QE-F QE-F-NLABELS) kept)
-    (set! gone (qe-drain kept))
-    (while (<= i (len gone))
-      (let ((l (get gone i)))
+    (put! QE-F QE-F-NVARS kept)
+    (while (<= i n)
+      (let ((l (get (get QE-F QE-F-VARS) i)))
         (qe-leave (get l QE-V-NAME))
         (if (and (get l QE-V-ALIAS) (get l QE-V-CAPTURED)) (qe-mark-owner (get l QE-V-REG))))
       (set! i (+ i 1)))
-    (set! i 1)
-    (while (<= i (len gone))
-      (let ((l (get gone i)))
+    (set! i (+ kept 1))
+    (while (<= i n)
+      (let ((l (get (get QE-F QE-F-VARS) i)))
         (if (and (not (get l QE-V-ALIAS)) (get l QE-V-CAPTURED) (or (not low) (< (get l QE-V-REG) low)))
             (set! low (get l QE-V-REG))))
       (set! i (+ i 1)))
@@ -360,10 +347,11 @@
   (if (not (= dst QE-EFFECT))
       (qe-op-into dst (op-code "LoadNil") 0 0 0)))
 
-; A sequence: every form for its effect but the last, which goes to dst.
-(define (qe-body forms dst)
-  (let ((n (len forms)) (i 1))
-    (if (= n 0)
+; A sequence: every form from index from for its effect but the last, which goes to dst.
+(define (qe-body forms dst) (qe-body-from forms 1 dst))
+(define (qe-body-from forms from dst)
+  (let ((n (len forms)) (i from))
+    (if (> from n)
         (qe-nil dst)
         (do (while (< i n)
               (qe-expr (get forms i) QE-EFFECT)
@@ -387,7 +375,7 @@
   (let ((head (get x 1)))
     (if (and (qe-sym? head) (not (qe-bound? head)))
         (let ((f (get QE-SPECIAL head)))
-          (cond (f (do (f x (qe-from x 2) dst) nil))
+          (cond (f (do (f x dst) nil))
                 ((qe-operator head x 2 dst) nil)
                 (else (qe-call head x 2 dst))))
         (qe-call head x 2 dst))))
@@ -395,6 +383,9 @@
 ; The argument count of x from index from, and its i-th (1-based) argument.
 (define (qe-nargs x from) (+ (- (len x) from) 1))
 (define (qe-nth x from i) (get x (- (+ from i) 1)))
+; A special form's arguments are its items from index 2: their count, and the i-th (1-based).
+(define (qe-argc x) (- (len x) 1))
+(define (qe-arg x i) (get x (+ i 1)))
 
 ; A constant (or the nil symbol) into r: an immediate, a boolean, nil, or a constant.
 (define (qe-atom t r)
@@ -436,15 +427,14 @@
 ; ---- calls and the forms that need operands in consecutive registers above a base ----
 
 ; An output: (0 dst) for a destination, (1 c) for c results from the base.
-(define (qe-out-dst dst) (list 0 dst))
-(define (qe-out-results c) (list 1 c))
+(define (qe-out-results c) (+ QE-RESULTS c))
 (define (qe-out-base out)
-  (if (= (get out 1) 0) (qe-base (get out 2)) (qe-temp)))
+  (if (>= out QE-RESULTS) (qe-temp) (qe-base out)))
 
 (define (qe-call head x from dst)
   (if (and (= dst QE-TAIL) (qe-self-jump? head x from))
       nil
-      (qe-call-to head x from (qe-out-dst dst) #f)))
+      (qe-call-to head x from dst #f)))
 
 ; A tail call of the lambda being compiled, by the name it is the one value of, is a jump to its
 ; start with the arguments in the parameters' registers. It needs fixed arity and no captured local.
@@ -484,11 +474,11 @@
 ; The call of base with the n values above it (all of them when open), for out; its pc.
 (define (qe-finish-call base n open out)
   (let ((pc (qe-pc)) (b (if open QE-ALL n)))
-    (cond ((= (get out 1) 1) (qe-emit (op-code "Call") base b (get out 2) 0))
-          ((= (get out 2) QE-TAIL) (qe-emit (op-code "TailCall") base b 0 0))
-          ((= (get out 2) QE-EFFECT) (qe-emit (op-code "Call") base b QE-NO-RESULTS 0))
+    (cond ((>= out QE-RESULTS) (qe-emit (op-code "Call") base b (- out QE-RESULTS) 0))
+          ((= out QE-TAIL) (qe-emit (op-code "TailCall") base b 0 0))
+          ((= out QE-EFFECT) (qe-emit (op-code "Call") base b QE-NO-RESULTS 0))
           (else (qe-emit (op-code "Call") base b QE-ONE-RESULT 0)
-                (qe-deliver base (get out 2))))
+                (qe-deliver base out)))
     pc))
 
 ; Each of items into a fresh register, the last one with all its values when open and it is
@@ -522,13 +512,13 @@
           base)))))
 
 (define (qe-send obj name x from dst)
-  (qe-send-to obj name x from (qe-out-dst dst) #f))
+  (qe-send-to obj name x from dst #f))
 
 ; A call of the vararg view `native` with the fixed arguments, then all the varargs; its base.
-(define (qe-va-call native fixed out)
+(define (qe-va-call native fixed from n out)
   (let ((m (qe-mark)) (base (qe-out-base out)))
     (qe-global (op-code "GetGlobal") base native)
-    (qe-operands fixed 1 (len fixed) #f #f)
+    (qe-operands fixed from n #f #f)
     (qe-all-varargs QE-ALL)
     (qe-finish-call base 0 #t out)
     (qe-restore m)
@@ -551,7 +541,7 @@
         (qe-emit (op-code "VarArg") base 0 (+ i 2) 0)
         (qe-deliver (+ base i) dst)
         (qe-restore m))
-      (qe-va-call "va%get" (list i) (qe-out-dst dst))))
+      (qe-va-call "va%get" (list i) 1 1 dst)))
 
 (define (qe-varargs dst)
   (if (= dst QE-TAIL)
@@ -593,7 +583,7 @@
       (qe-at-line (get e 2) (fn () (qe-results (get e 3) c)))
       (let ((n (len e)) (h (qe-head-name e)))
         (cond ((and (= h "...") (= n 1)) (qe-all-varargs c))
-              ((and (= h "va-from") (= n 2)) (qe-va-call "va%from" (qe-range e 2 2) (qe-out-results c)))
+              ((and (= h "va-from") (= n 2)) (qe-va-call "va%from" e 2 1 (qe-out-results c)))
               ((and (= h "send") (>= n 3)) (qe-send-to (get e 2) (get e 3) e 4 (qe-out-results c) #f))
               ((and (= h "call*") (>= n 2)) (qe-call-to (get e 2) e 3 (qe-out-results c) #t))
               ((>= n 1) (qe-call-to (get e 1) e 2 (qe-out-results c) #f))
@@ -779,31 +769,30 @@
     j))
 
 ; A condition's jumps: taken when e's truth is jump-if.
-(define (qe-test e jump-if)
+(define (qe-test e jump-if out)
   (let ((h (and (qe-node? e) (qe-sym? (get e 1)) (not (qe-bound? (get e 1))) (get e 1))))
-    (cond ((and h (= h "not") (= (len e) 2)) (qe-test (get e 2) (not jump-if)))
-          ((and h (= h "and")) (qe-test-logic #t (qe-from e 2) jump-if))
-          ((and h (= h "or")) (qe-test-logic #f (qe-from e 2) jump-if))
+    (cond ((and h (= h "not") (= (len e) 2)) (qe-test (get e 2) (not jump-if) out))
+          ((and h (= h "and")) (qe-test-logic #t e 2 (- (len e) 1) jump-if out))
+          ((and h (= h "or")) (qe-test-logic #f e 2 (- (len e) 1) jump-if out))
           ((and h (qe-comparison h) (= (len e) 3))
-           (list (qe-compare-jump h (get e 2) (get e 3) jump-if)))
+           (qe-push out (qe-compare-jump h (get e 2) (get e 3) jump-if)))
           (else (let ((m (qe-mark)) (r (qe-operand e)))
                   (qe-restore m)
-                  (list (qe-emit-pc (op-code "Test") r 0 (if jump-if 0 1) 0)))))))
+                  (qe-push out (qe-emit-pc (op-code "Test") r 0 (if jump-if 0 1) 0)))))
+    out))
 
-; `and` (all) or `or` as a test: an operand that decides the whole test jumps out; the others
-; fall through to the next operand.
-(define (qe-test-logic all args jump-if)
-  (let ((n (len args)))
-    (if (= n 0)
-        (qe-test (if all #t #f) jump-if)
-        (let ((out (table)) (next (table)) (i 1) (decides (not (= jump-if all))))
-          (while (< i n)
-            (let ((js (qe-test (get args i) (not all))))
-              (if decides (qe-append out js) (qe-append next js)))
-            (set! i (+ i 1)))
-          (qe-append out (qe-test (get args n) jump-if))
-          (qe-land next)
-          out))))
+; `and` (all) or `or` as a test: the n operands from index from of args. An operand that decides
+; the whole test jumps out; the others fall through to the next operand.
+(define (qe-test-logic all args from n jump-if out)
+  (if (= n 0)
+      (qe-test (if all #t #f) jump-if out)
+      (let ((next (table)) (i from) (lst (+ from n -1)) (decides (not (= jump-if all))))
+        (while (< i lst)
+          (qe-test (get args i) (not all) (if decides out next))
+          (set! i (+ i 1)))
+        (qe-test (get args lst) jump-if out)
+        (qe-land next)
+        out)))
 
 ; A comparison's value as a boolean in r.
 (define (qe-boolean h l rr r)
@@ -816,7 +805,7 @@
 
 ; Tests c, compiles then when it holds and other (or nothing) when not.
 (define (qe-branch c dst then other)
-  (let ((no (qe-test c #f)))
+  (let ((no (qe-test c #f (table))))
     (then)
     (if (not other)
         (qe-land no)
@@ -825,90 +814,89 @@
           (other)
           (qe-land done)))))
 
-(define (qe-if args dst)
-  (qe-arity "if" args 2 3)
-  (let ((other (if (or (= (len args) 3) (not (= dst QE-EFFECT)))
-                   (fn () (qe-expr (if (= (len args) 3) (get args 3) QE-NIL) dst))
+(define (qe-if x dst)
+  (qe-arity "if" (qe-argc x) 2 3)
+  (let ((other (if (or (= (qe-argc x) 3) (not (= dst QE-EFFECT)))
+                   (fn () (qe-expr (if (= (qe-argc x) 3) (qe-arg x 3) QE-NIL) dst))
                    #f)))
-    (qe-branch (get args 1) dst (fn () (qe-expr (get args 2) dst)) other)))
+    (qe-branch (qe-arg x 1) dst (fn () (qe-expr (qe-arg x 2) dst)) other)))
 
 ; `and` (all) or `or` for a value: each operand into the destination until one decides.
-(define (qe-logic all args dst)
-  (let ((n (len args)))
+(define (qe-logic all x dst)
+  (let ((n (qe-argc x)))
     (if (= n 0)
         (let ((r (qe-into dst)))
           (qe-atom-value (if all #t #f) r)
           (qe-done dst r))
-        (let ((last (get args n)) (init (qe-range args 1 (- n 1))))
+        (let ((last (qe-arg x n)))
           (cond ((= dst QE-EFFECT)
-                 (let ((decided (qe-test-logic all init (not all))))
+                 (let ((decided (qe-test-logic all x 2 (- n 1) (not all) (table))))
                    (qe-expr last QE-EFFECT)
                    (qe-land decided)))
                 ((= dst QE-TAIL)
                  (let ((r (qe-temp)))
-                   (let ((done (qe-deciders all init r)))
+                   (let ((done (qe-deciders all x 2 (- n 1) r)))
                      (qe-expr last QE-TAIL)
                      (qe-land done)
                      (qe-emit (op-code "Return1") r 0 0 0)
                      (qe-restore r))))
                 (else (let ((r (qe-into dst)))
-                        (let ((done (qe-deciders all init r)))
+                        (let ((done (qe-deciders all x 2 (- n 1) r)))
                           (qe-expr last r)
                           (qe-land done))
                         (qe-done dst r))))))))
 
 ; Each operand into r, with a jump taken when it decides an `and` (all) or `or`.
-(define (qe-deciders all operands r)
-  (let ((done (table)) (i 1))
-    (while (<= i (len operands))
-      (qe-expr (get operands i) r)
+(define (qe-deciders all args from n r)
+  (let ((done (table)) (i from) (hi (+ from n -1)))
+    (while (<= i hi)
+      (qe-expr (get args i) r)
       (qe-push done (qe-emit-pc (op-code "Test") r 0 (if all 1 0) 0))
       (set! i (+ i 1)))
     done))
 
 ; ---- specials: binding, functions, assignment, loops, and quotation ----
 
-(define (qe-arity form args lo hi)
-  (let ((n (len args)))
-    (if (or (< n lo) (> n hi))
-        (fail (.. "qc: (" form " ...) takes " lo " to " hi " arguments, got " n)))))
+(define (qe-arity form n lo hi)
+  (if (or (< n lo) (> n hi))
+      (fail (.. "qc: (" form " ...) takes " lo " to " hi " arguments, got " n))))
 
 ; `(define name e)` or `(define (name params...) body...)`: a global.
-(define (qe-define args dst)
-  (if (= (len args) 0) (fail "qc: (define) needs a name"))
-  (let ((target (get args 1)) (rest (qe-from args 2)) (m (qe-mark)) (r (qe-temp)) (name nil))
+(define (qe-define x dst)
+  (if (= (qe-argc x) 0) (fail "qc: (define) needs a name"))
+  (let ((target (qe-arg x 1)) (m (qe-mark)) (r (qe-temp)) (name nil))
     (if (qe-node? target)
         (let ((nm (get target 1)))
           (if (not nm) (fail "qc: (define ()) needs a name"))
           (set! name nm)
-          (qe-closure nm (qe-from target 2) rest r))
-        (do (qe-arity "define" args 2 2)
+          (qe-closure nm (qe-from target 2) x 3 r))
+        (do (qe-arity "define" (qe-argc x) 2 2)
             (set! name target)
-            (let ((f (qe-as-fn (get rest 1))))
-              (if f (qe-lambda-into name f r) (qe-expr (get rest 1) r)))))
+            (let ((f (qe-as-fn (qe-arg x 2))))
+              (if f (qe-lambda-into name f r) (qe-expr (qe-arg x 2) r)))))
     (qe-global (op-code "SetGlobal") r name)
     (qe-restore m)
     (qe-nil dst)))
 
-; The args of a (fn params body...) form, or #f.
-(define (qe-as-fn e) (and (qe-head? e "fn") (qe-from e 2)))
+; The (fn params body...) form itself, or #f.
+(define (qe-as-fn e) (and (qe-head? e "fn") e))
 
 ; The closure of (fn params body...) into r, for name.
-(define (qe-lambda-into name args r)
-  (qe-closure name (qe-from (get args 1) 1) (qe-from args 2) r))
+(define (qe-lambda-into name e r)
+  (qe-closure name (get e 2) e 3 r))
 
 ; Compiles a nested function and makes its closure in r.
-(define (qe-closure name params body r)
+(define (qe-closure name params body from r)
   (let ((vararg (and (> (len params) 0) (= (get params (len params)) "...")))
          (ps (if vararg (qe-range params 1 (- (len params) 1)) params))
-         (p (qe-function name ps vararg body)))
+         (p (qe-function name ps vararg body from)))
     (qe-emit (op-code "Closure") r (child (qe-p) p) 0 0)))
 
 ; (let ((x e) ...) body...): sequential binding; a fn sees its own name, for recursion. The binding
 ; the body ends by naming lives in the destination when that is the top temporary.
-(define (qe-let args dst)
-  (let ((bindings (get args 1)) (body (qe-from args 2)) (kept (get QE-F QE-F-NVARS)) (m (qe-mark))
-         (last-name (qe-var-name (qe-edge-form body #t)))
+(define (qe-let x dst)
+  (let ((bindings (qe-arg x 1)) (kept (get QE-F QE-F-NVARS)) (m (qe-mark))
+         (last-name (qe-var-name (qe-edge-form x 3 #t)))
          (result (and last-name (>= dst 0) (= (+ dst 1) m) last-name))
          (i 1))
     (while (<= i (len bindings))
@@ -918,9 +906,9 @@
           (if alias
               (qe-push-local name alias #t)
               (let ((r (if (and (>= dst 0) result (= result name)) dst (qe-temp))))
-                (qe-bind name e r body)))))
+                (qe-bind name e r x 3)))))
       (set! i (+ i 1)))
-    (qe-body body dst)
+    (qe-body-from x 3 dst)
     (qe-end-scope kept m dst)))
 
 ; The register a name may share with e: e's, when e is a local of this function and nothing
@@ -932,35 +920,35 @@
         (if (qe-local? v) v #f))))
 
 ; Binds name to e in register r for body.
-(define (qe-bind name e r body)
+(define (qe-bind name e r forms from)
   (let ((f (qe-as-fn e)))
     (if f
         (do (qe-declare name r)
             (qe-lambda-into name f r))
-        (do (if (not (and (qe-nil-sym? e) (qe-first-sets-fn body name)))
+        (do (if (not (and (qe-nil-sym? e) (qe-first-sets-fn forms from name)))
                 (qe-expr e r))
             (qe-declare name r)))))
 
 ; Whether body starts by setting name to a function.
-(define (qe-first-sets-fn body name)
-  (let ((e (qe-edge-form body #f)))
+(define (qe-first-sets-fn forms from name)
+  (let ((e (qe-edge-form forms from #f)))
     (and e (qe-head? e "set!") (= (len e) 3) (not (qe-bound? "set!"))
          (= (get e 2) name) (qe-as-fn (get e 3)) #t)))
 
 ; The first (or with last, the last) form of a body, inside any do it starts (ends) with.
-(define (qe-edge-form body last)
-  (let ((n (len body)))
-    (if (= n 0)
+(define (qe-edge-form forms from last)
+  (let ((n (len forms)))
+    (if (> from n)
         #f
-        (let ((e (if last (get body n) (get body 1))))
+        (let ((e (if last (get forms n) (get forms from))))
           (if (and (qe-head? e "do") (not (qe-bound? "do")))
-              (qe-edge-form (qe-from e 2) last)
+              (qe-edge-form e 2 last)
               e)))))
 
 ; (letrec* ((name e)...) body...): every name is a register, nil until its init runs; the inits run
 ; in order and each sees every name.
-(define (qe-letrec args dst)
-  (let ((bindings (get args 1)) (body (qe-from args 2)) (kept (get QE-F QE-F-NVARS)) (m (qe-mark))
+(define (qe-letrec x dst)
+  (let ((bindings (qe-arg x 1)) (kept (get QE-F QE-F-NVARS)) (m (qe-mark))
          (names (table)) (exprs (table)) (regs (table)) (i 1))
     (while (<= i (len bindings))
       (let ((binding (get bindings i)) (name (get binding 1)))
@@ -986,7 +974,7 @@
             (qe-lambda-into (get names i) f (get regs i))
             (qe-expr (get exprs i) (get regs i))))
       (set! i (+ i 1)))
-    (qe-body body dst)
+    (qe-body-from x 3 dst)
     (qe-end-scope kept m dst)))
 
 ; `(set! name e)`: assigns a local, an upvalue or a global; nil.
@@ -1014,22 +1002,22 @@
       (let ((h (get e 1))) (and (qe-sym? h) (qe-single-op? h) #t))
       #t))
 
-(define (qe-while args dst)
-  (let ((c (get args 1)) (body (qe-from args 2)) (start (qe-pc))
-         (exits (if (= c #t) (table) (qe-test c #f)))
+(define (qe-while x dst)
+  (let ((c (qe-arg x 1)) (start (qe-pc))
+         (exits (if (= c #t) (table) (qe-test c #f (table))))
          (base (qe-mark))
-         (breaks (qe-looped base (fn () (qe-body body QE-EFFECT)))))
+         (breaks (qe-looped base (fn () (qe-body-from x 3 QE-EFFECT)))))
     (qe-patch-to (qe-jump) start)
     (qe-land exits)
     (qe-land breaks)
     (qe-nil dst)))
 
 ; (for (i start limit [step]) body...): ForPrep and ForLoop keep the state at R[a..a+2], i at a+3.
-(define (qe-for args dst)
-  (let ((hl (qe-from (get args 1) 1)) (body (qe-from args 2)))
+(define (qe-for x dst)
+  (let ((hl (qe-arg x 1)))
     (if (= (len hl) 0) (fail "qc: (for) needs (i start limit [step])"))
     (let ((name (get hl 1)) (bounds (qe-from hl 2)))
-      (qe-arity "for" bounds 2 3)
+      (qe-arity "for" (len bounds) 2 3)
       (let ((kept (get QE-F QE-F-NVARS)) (m (qe-mark)) (a (qe-temp)) (i 2))
         (qe-expr (get bounds 1) a)
         (while (<= i (len bounds))
@@ -1041,7 +1029,7 @@
         (let ((prep (qe-emit-pc (op-code "ForPrep") a 0 0 0)) (iv (qe-temp)))
           (qe-declare name iv)
           (let ((start (qe-pc))
-                 (breaks (qe-looped iv (fn () (qe-body body QE-EFFECT)))))
+                 (breaks (qe-looped iv (fn () (qe-body-from x 3 QE-EFFECT)))))
             (qe-end-scope kept iv QE-EFFECT)
             (qe-patch-to (qe-emit-pc (op-code "ForLoop") a 0 0 0) start)
             (qe-land (list prep))
@@ -1051,9 +1039,9 @@
 
 ; (forin (names...) (f [s [ctl]]) body...): Lua 5.4's generic for; each step is a TForCall and a
 ; TForLoop, the names from R[a+4].
-(define (qe-forin args dst)
-  (let ((names (qe-from (get args 1) 1)) (triple (qe-from (get args 2) 1)) (body (qe-from args 3)))
-    (qe-arity "forin" triple 1 3)
+(define (qe-forin x dst)
+  (let ((names (qe-arg x 1)) (triple (qe-arg x 2)))
+    (qe-arity "forin" (len triple) 1 3)
     (if (= (len names) 0) (fail "qc: (forin) needs names"))
     (let ((kept (get QE-F QE-F-NVARS)) (m (qe-mark)) (a (qe-temp)) (i 0))
       (while (< i QE-FORIN-STATE)
@@ -1068,7 +1056,7 @@
             (qe-declare (get names j) r))
           (set! j (+ j 1)))
         (let ((start (qe-pc))
-               (breaks (qe-looped first (fn () (qe-body body QE-EFFECT)))))
+               (breaks (qe-looped first (fn () (qe-body-from x 4 QE-EFFECT)))))
           (qe-end-scope kept first QE-EFFECT)
           (qe-land (list prep))
           (qe-emit (op-code "TForCall") a 0 (len names) 0)
@@ -1096,33 +1084,33 @@
 
 ; (return e...): no value, a tail call or expression, or several values. open: (return* ...)
 ; returns all of the last one's.
-(define (qe-return args open)
-  (let ((n (len args)))
+(define (qe-return x open)
+  (let ((n (qe-argc x)))
     (cond ((= n 0) (qe-emit (op-code "Return0") 0 0 0 0))
-          ((and (= n 1) (not (and open (qe-varargs-form? (get args 1)))))
-           (qe-expr (get args 1) QE-TAIL))
-          (else (let ((m (qe-mark)) (o (qe-operands args 1 n open #f)))
+          ((and (= n 1) (not (and open (qe-varargs-form? (qe-arg x 1)))))
+           (qe-expr (qe-arg x 1) QE-TAIL))
+          (else (let ((m (qe-mark)) (o (qe-operands x 2 n open #f)))
                   (qe-emit (op-code "Return") m (if o QE-ALL (+ n 1)) 0 0)
                   (qe-restore m))))))
 
 ; (get-va i)/(va-from i)/(nargs) are calls of the vararg view, for the forms this file names.
 
 ; (let-values ((names...) e) body...): the names bound to e's first values.
-(define (qe-let-values args dst)
-  (let ((binding (get args 1)) (body (qe-from args 2)))
+(define (qe-let-values x dst)
+  (let ((binding (qe-arg x 1)))
     (if (not (= (len binding) 2)) (fail "qc: (let-values ((names...) e) body...)"))
-    (let ((nlist (qe-from (get binding 1) 1)) (kept (get QE-F QE-F-NVARS)) (m (qe-mark))
+    (let ((nlist (get binding 1)) (kept (get QE-F QE-F-NVARS)) (m (qe-mark))
            (base (qe-values (get binding 2) (len nlist))) (i 1))
       (while (<= i (len nlist))
         (qe-declare (get nlist i) (+ base (- i 1)))
         (set! i (+ i 1)))
-      (qe-body body dst)
+      (qe-body-from x 3 dst)
       (qe-end-scope kept m dst))))
 
 ; (set-values! (names...) e): assigns e's first values to the names; nil.
-(define (qe-set-values args dst)
-  (qe-arity "set-values!" args 2 2)
-  (let ((names (qe-from (get args 1) 1)) (m (qe-mark)) (base (qe-values (get args 2) (len names))) (i 1))
+(define (qe-set-values x dst)
+  (qe-arity "set-values!" (qe-argc x) 2 2)
+  (let ((names (qe-arg x 1)) (m (qe-mark)) (base (qe-values (qe-arg x 2) (len names))) (i 1))
     (while (<= i (len names))
       (qe-store (get names i) (+ base (- i 1)))
       (set! i (+ i 1)))
@@ -1144,9 +1132,9 @@
       (set! i (- i 1)))
     hit))
 
-(define (qe-label args)
-  (if (not (= (len args) 1)) (fail "qc: (label name)"))
-  (let ((name (get args 1)))
+(define (qe-label x)
+  (if (not (= (qe-argc x) 1)) (fail "qc: (label name)"))
+  (let ((name (qe-arg x 1)))
     (if (qe-find-label name) (fail (.. "qc: label '" name "' already defined")))
     (let ((pc (qe-pc)) (level (qe-mark)) (nlocals (get QE-F QE-F-NVARS))
            (hits (table)) (rest (table)) (i 1) (ng (get QE-F QE-F-NGOTOS)) (j 1))
@@ -1171,9 +1159,9 @@
     (put! (get QE-F QE-F-LABELS) n l)
     (put! QE-F QE-F-NLABELS n)))
 
-(define (qe-goto args)
-  (if (not (= (len args) 1)) (fail "qc: (goto name)"))
-  (let ((name (get args 1)) (level (qe-mark)) (lb (qe-find-label name)))
+(define (qe-goto x)
+  (if (not (= (qe-argc x) 1)) (fail "qc: (goto name)"))
+  (let ((name (qe-arg x 1)) (level (qe-mark)) (lb (qe-find-label name)))
     (if lb
         (let ((to (get lb QE-LB-LEVEL)) (j 0))
           (if (qe-captured-from to) (qe-emit (op-code "Close") to 0 0 0))
@@ -1187,52 +1175,54 @@
 
 ; Drops the labels defined since `nlabels`, or among locals past `kept`: their scope ended.
 (define (qe-drop-labels nlabels kept)
-  (let ((labels (get QE-F QE-F-LABELS)) (n (get QE-F QE-F-NLABELS)) (out (table)) (k 0) (i 1))
-    (while (<= i n)
-      (let ((l (get labels i)))
-        (if (and (<= i nlabels) (<= (get l QE-LB-NVARS) kept))
-            (do (set! k (+ k 1))
-                (put! out k l))))
-      (set! i (+ i 1)))
-    (put! QE-F QE-F-LABELS out)
-    (put! QE-F QE-F-NLABELS k)))
+  (let ((n (get QE-F QE-F-NLABELS)))
+    (if (> n 0)
+        (let ((labels (get QE-F QE-F-LABELS)) (out (table)) (k 0) (i 1))
+          (while (<= i n)
+            (let ((l (get labels i)))
+              (if (and (<= i nlabels) (<= (get l QE-LB-NVARS) kept))
+                  (do (set! k (+ k 1))
+                      (put! out k l))))
+            (set! i (+ i 1)))
+          (put! QE-F QE-F-LABELS out)
+          (put! QE-F QE-F-NLABELS k)))))
 
 ; ---- the special forms table ----
 
-; Each special is (x args dst): x the whole form (quotation reads its node), args its arguments.
-(put! QE-SPECIAL "define" (fn (x args dst) (qe-define args dst)))
-(put! QE-SPECIAL "fn" (fn (x args dst) (let ((r (qe-into dst)))
-                                         (qe-lambda-into "fn" args r)
+; Each special is (x dst): x the whole form; its arguments are read from x (qe-arg).
+(put! QE-SPECIAL "define" (fn (x dst) (qe-define x dst)))
+(put! QE-SPECIAL "fn" (fn (x dst) (let ((r (qe-into dst)))
+                                         (qe-lambda-into "fn" x r)
                                          (qe-done dst r))))
-(put! QE-SPECIAL "let" (fn (x args dst) (qe-let args dst)))
-(put! QE-SPECIAL "letrec*" (fn (x args dst) (qe-letrec args dst)))
-(put! QE-SPECIAL "if" (fn (x args dst) (qe-if args dst)))
-(put! QE-SPECIAL "and" (fn (x args dst) (qe-logic #t args dst)))
-(put! QE-SPECIAL "or" (fn (x args dst) (qe-logic #f args dst)))
-(put! QE-SPECIAL "do" (fn (x args dst) (qe-body args dst)))
-(put! QE-SPECIAL "set!" (fn (x args dst) (qe-arity "set!" args 2 2) (qe-set (get args 1) (get args 2) dst)))
-(put! QE-SPECIAL "while" (fn (x args dst) (qe-while args dst)))
-(put! QE-SPECIAL "for" (fn (x args dst) (qe-for args dst)))
-(put! QE-SPECIAL "forin" (fn (x args dst) (qe-forin args dst)))
-(put! QE-SPECIAL "break" (fn (x args dst) (qe-arity "break" args 0 0) (qe-break)))
-(put! QE-SPECIAL "return" (fn (x args dst) (qe-return args #f)))
-(put! QE-SPECIAL "return*" (fn (x args dst) (qe-return args #t)))
-(put! QE-SPECIAL "call*" (fn (x args dst)
-  (if (= (len args) 0) (fail "qc: (call* f args...)"))
-  (qe-call-to (get args 1) args 2 (qe-out-dst dst) #t)))
-(put! QE-SPECIAL "..." (fn (x args dst) (qe-arity "..." args 0 0) (qe-varargs dst)))
-(put! QE-SPECIAL "nargs" (fn (x args dst) (qe-arity "nargs" args 0 0) (qe-va-call "va%count" (list) (qe-out-dst dst))))
-(put! QE-SPECIAL "get-va" (fn (x args dst) (qe-arity "get-va" args 1 1) (qe-get-va (get args 1) dst)))
-(put! QE-SPECIAL "va-from" (fn (x args dst) (qe-arity "va-from" args 1 1) (qe-va-call "va%from" args (qe-out-dst dst))))
-(put! QE-SPECIAL "let-values" (fn (x args dst) (qe-let-values args dst)))
-(put! QE-SPECIAL "set-values!" (fn (x args dst) (qe-set-values args dst)))
-(put! QE-SPECIAL "label" (fn (x args dst) (qe-label args) (qe-nil dst)))
-(put! QE-SPECIAL "goto" (fn (x args dst) (qe-goto args)))
-(put! QE-SPECIAL "send" (fn (x args dst)
-  (if (< (len args) 2) (fail "qc: (send obj \"name\" args...)"))
-  (qe-send (get args 1) (get args 2) args 3 dst)))
-(put! QE-SPECIAL "quote" (fn (x args dst)
-  (qe-arity "quote" args 1 1)
+(put! QE-SPECIAL "let" (fn (x dst) (qe-let x dst)))
+(put! QE-SPECIAL "letrec*" (fn (x dst) (qe-letrec x dst)))
+(put! QE-SPECIAL "if" (fn (x dst) (qe-if x dst)))
+(put! QE-SPECIAL "and" (fn (x dst) (qe-logic #t x dst)))
+(put! QE-SPECIAL "or" (fn (x dst) (qe-logic #f x dst)))
+(put! QE-SPECIAL "do" (fn (x dst) (qe-body-from x 2 dst)))
+(put! QE-SPECIAL "set!" (fn (x dst) (qe-arity "set!" (qe-argc x) 2 2) (qe-set (qe-arg x 1) (qe-arg x 2) dst)))
+(put! QE-SPECIAL "while" (fn (x dst) (qe-while x dst)))
+(put! QE-SPECIAL "for" (fn (x dst) (qe-for x dst)))
+(put! QE-SPECIAL "forin" (fn (x dst) (qe-forin x dst)))
+(put! QE-SPECIAL "break" (fn (x dst) (qe-arity "break" (qe-argc x) 0 0) (qe-break)))
+(put! QE-SPECIAL "return" (fn (x dst) (qe-return x #f)))
+(put! QE-SPECIAL "return*" (fn (x dst) (qe-return x #t)))
+(put! QE-SPECIAL "call*" (fn (x dst)
+  (if (= (qe-argc x) 0) (fail "qc: (call* f args...)"))
+  (qe-call-to (qe-arg x 1) x 3 dst #t)))
+(put! QE-SPECIAL "..." (fn (x dst) (qe-arity "..." (qe-argc x) 0 0) (qe-varargs dst)))
+(put! QE-SPECIAL "nargs" (fn (x dst) (qe-arity "nargs" (qe-argc x) 0 0) (qe-va-call "va%count" (list) 1 0 dst)))
+(put! QE-SPECIAL "get-va" (fn (x dst) (qe-arity "get-va" (qe-argc x) 1 1) (qe-get-va (qe-arg x 1) dst)))
+(put! QE-SPECIAL "va-from" (fn (x dst) (qe-arity "va-from" (qe-argc x) 1 1) (qe-va-call "va%from" x 2 1 dst)))
+(put! QE-SPECIAL "let-values" (fn (x dst) (qe-let-values x dst)))
+(put! QE-SPECIAL "set-values!" (fn (x dst) (qe-set-values x dst)))
+(put! QE-SPECIAL "label" (fn (x dst) (qe-label x) (qe-nil dst)))
+(put! QE-SPECIAL "goto" (fn (x dst) (qe-goto x)))
+(put! QE-SPECIAL "send" (fn (x dst)
+  (if (< (qe-argc x) 2) (fail "qc: (send obj \"name\" args...)"))
+  (qe-send (qe-arg x 1) (qe-arg x 2) x 4 dst)))
+(put! QE-SPECIAL "quote" (fn (x dst)
+  (qe-arity "quote" (qe-argc x) 1 1)
   (if (not (= dst QE-EFFECT)) (let ((r (qe-into dst)))
                                 (qe-atom-quote x r)
                                 (qe-done dst r)))))
@@ -1322,7 +1312,7 @@
     (set! QE-SHADOW (table))
     (set! QE-PENDING-ME #f)
     (set! QE-F #f)
-    (qe-function name (table) #t items)))
+    (qe-function name (table) #t items 1)))
 
 ; Whether a form, or a form inside one, is an `(at LINE e)`.
 (define (qe-lines-items xs)

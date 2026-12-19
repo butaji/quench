@@ -22,7 +22,7 @@ pub mod live;
 pub mod region;
 mod word;
 
-pub use host::{Field, Host, HostShim, Layout};
+pub use host::{Field, Host, HostCallee, Layout};
 pub use model::Program;
 
 pub type R<T> = Result<T, String>;
