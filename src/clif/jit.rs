@@ -56,6 +56,15 @@ pub struct Jit {
 
 pub type Declared = Vec<(String, FuncId)>;
 
+/// One function to print: the handler or cold handler `name` (with `body`) of cell `cell`, which
+/// belongs to the op `op`.
+pub(crate) struct Piece<'a> {
+    pub op: &'a str,
+    pub name: &'a str,
+    pub body: &'a [Ref],
+    pub cell: &'a Cell,
+}
+
 fn make_jit_module(provider: Option<Box<dyn JITMemoryProvider + Send>>, syms: &[(&str, usize)]) -> R<JITModule> {
     let mut flags = settings::builder();
     for (k, v) in [
@@ -113,7 +122,7 @@ impl Jit {
         let mut declared: Declared = vec![(op.to_string(), entry)];
         let mut work = vec![(op.to_string(), vec![body])];
         while let Some((name, body)) = work.pop() {
-            work.extend(self.function(host, prog, op, &name, &body, &c, &mut declared)?);
+            work.extend(self.function(host, prog, Piece { op, name: &name, body: &body, cell: &c }, &mut declared)?);
         }
         Ok(entry)
     }
@@ -124,8 +133,8 @@ impl Jit {
     }
 
     /// Prints one function; returns the `rt` Blocks it named.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn function(&mut self, host: &Host, prog: &Program, op: &str, name: &str, body: &[Ref], c: &Cell, declared: &mut Declared) -> R<Vec<(String, Vec<Ref>)>> {
+    pub(crate) fn function(&mut self, host: &Host, prog: &Program, piece: Piece<'_>, declared: &mut Declared) -> R<Vec<(String, Vec<Ref>)>> {
+        let Piece { op, name, body, cell: c } = piece;
         let id = declared.iter().find(|(n, _)| n == name).map(|(_, id)| *id).ok_or("undeclared function")?;
         self.ctx.func.signature = handler_sig(&self.module, HANDLER_PARAMS);
         let mut b = FunctionBuilder::new(&mut self.ctx.func, &mut self.fctx);

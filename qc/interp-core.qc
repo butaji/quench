@@ -11,7 +11,7 @@
 ; An environment is a static list (name cell rest), nil when empty. Functions take up to nine
 ; parameters, calls up to nine arguments.
 
-(define STRUCTURAL '("ic-lookup" "ic-extend" "ic-facts" "ic-vals" "ic-vals*" "ic-params" "ic-bind"))
+(define STRUCTURAL '("ic-lookup" "ic-has?" "ic-extend" "ic-facts" "ic-vals" "ic-vals*" "ic-params" "ic-bind"))
 
 ; env extended by `name` bound to `val`. Each entry carries the facts of the chunk it is in
 ; (its fourth item, nil for a language that states none), so they are found with no walk.
@@ -22,6 +22,13 @@
   (cond ((not env) nil)
         ((= (get env 1) name) (get env 2))
         (else (ic-lookup (get env 3) name))))
+
+; Whether `name` is bound in env: a walk over the names alone, so a test on it is static where the
+; entry's value (a cell) is not. A binder decides its env's shape with this, never with ic-lookup.
+(define (ic-has? env name)
+  (cond ((not env) #f)
+        ((= (get env 1) name) #t)
+        (else (ic-has? (get env 3) name))))
 
 (define (ic-var x env)
   (let ((c (ic-lookup env x)))

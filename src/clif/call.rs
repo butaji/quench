@@ -192,11 +192,11 @@ impl Cx<'_, '_> {
     /// Continues at the next cell: its handler is read off this cell's pc before the pc moves, so
     /// the new pc takes the old one's register.
     pub fn dispatch_next(&mut self) {
-        if self.region.is_some() {
-            if let Some(to) = self.version(self.region_addr(self.words)) {
-                self.b.ins().jump(to, &[]);
-                return;
-            }
+        if self.region.is_some()
+            && let Some(to) = self.version(self.region_addr(self.words))
+        {
+            self.b.ins().jump(to, &[]);
+            return;
         }
         let handler = self.word_at(self.words);
         let next = self.cell_addr(self.words);

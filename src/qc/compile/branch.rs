@@ -3,28 +3,7 @@
 
 use super::{Compiler, Dst, NIL, R};
 use crate::block::{Atom, Ref};
-use crate::op::Op;
-
-/// A comparison's ops: on two registers, against an immediate right operand, against an
-/// immediate left operand; and whether the register form swaps its operands.
-struct Compare {
-    reg: Op,
-    imm: Op,
-    imm_left: Op,
-    swap: bool,
-}
-
-fn comparison(s: &str) -> Option<Compare> {
-    let (reg, imm, imm_left, swap) = match s {
-        "<" => (Op::Jlt, Op::JltI, Op::JgtI, false),
-        "<=" => (Op::Jle, Op::JleI, Op::JgeI, false),
-        ">" => (Op::Jlt, Op::JgtI, Op::JltI, true),
-        ">=" => (Op::Jle, Op::JgeI, Op::JleI, true),
-        "=" => (Op::Jeq, Op::JeqI, Op::JeqI, false),
-        _ => return None,
-    };
-    Some(Compare { reg, imm, imm_left, swap })
-}
+use crate::op::{Op, comparison};
 
 pub(super) fn is_comparison(s: &str) -> bool {
     comparison(s).is_some()
@@ -96,25 +75,25 @@ impl<'h> Compiler<'h> {
 
     /// A fused compare-and-jump, taken when `(s l r)` is `jump_if`.
     fn compare(&mut self, s: &str, l: Ref, r: Ref, jump_if: bool) -> R<usize> {
-        let cmp = comparison(s).expect("a comparison");
+        let (reg, imm, imm_left, swap) = comparison(s).expect("a comparison");
         let flag = !jump_if as u16;
         let m = self.mark();
         let j = if let Some(i) = self.immediate(r) {
             let a = self.operand(l)?;
-            self.emit_pc(cmp.imm, a, i, flag, 0)
+            self.emit_pc(imm, a, i, flag, 0)
         } else if let Some(i) = self.immediate(l) {
             let a = self.operand(r)?;
-            self.emit_pc(cmp.imm_left, a, i, flag, 0)
-        } else if cmp.reg == Op::Jeq && (self.eq_constant(r) || self.eq_constant(l)) {
+            self.emit_pc(imm_left, a, i, flag, 0)
+        } else if reg == Op::Jeq && (self.eq_constant(r) || self.eq_constant(l)) {
             let (x, k) = if self.eq_constant(r) { (l, r) } else { (r, l) };
             let a = self.operand(x)?;
             let k = self.literal(k)?;
             self.emit_pc(Op::JeqK, a, k, flag, 0)
         } else {
-            let (x, y) = if cmp.swap { (r, l) } else { (l, r) };
+            let (x, y) = if swap { (r, l) } else { (l, r) };
             let a = self.operand(x)?;
             let b = self.operand(y)?;
-            self.emit_pc(cmp.reg, a, b as u16, flag, 0)
+            self.emit_pc(reg, a, b as u16, flag, 0)
         };
         self.restore(m);
         Ok(j)

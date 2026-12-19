@@ -48,6 +48,14 @@ pub fn defined(b: &Blocks, f: Ref) -> Option<(Ref, Function)> {
     }
 }
 
+/// The `(name init)` pairs of a `let` or `letrec*` binding list; a malformed binding is skipped.
+pub fn bindings(b: &Blocks, bs: Ref) -> Vec<(Ref, Ref)> {
+    b.list(bs).unwrap_or_default().iter().filter_map(|&x| match b.list(x)? {
+        &[n, v] => Some((n, v)),
+        _ => None,
+    }).collect()
+}
+
 /// The program's functions, by name.
 pub fn functions(b: &Blocks, forms: &[Ref]) -> HashMap<Ref, Function> {
     let once = assigned_once(b, forms);
@@ -66,10 +74,7 @@ fn walk(b: &Blocks, e: Ref, out: &mut Vec<(Ref, Function)>, locals: &mut HashSet
     let names = |r: Ref| b.list(r).unwrap_or_default().to_vec();
     let firsts = |r: Ref| names(r).into_iter().filter_map(|x| b.list(x)?.first().copied()).collect::<Vec<_>>();
     match b.form(e) {
-        Some(("letrec*", [bs, ..])) => out.extend(names(*bs).into_iter().filter_map(|x| match b.list(x)? {
-            &[n, v] => bound(b, Binder::Letrec, n, v),
-            _ => None,
-        })),
+        Some(("letrec*", [bs, ..])) => out.extend(bindings(b, *bs).into_iter().filter_map(|(n, v)| bound(b, Binder::Letrec, n, v))),
         Some(("fn" | "forin", [ps, ..])) => locals.extend(names(*ps)),
         Some(("define", [sig, ..])) => locals.extend(names(*sig).into_iter().skip(1)),
         Some(("let", [bs, ..])) => locals.extend(firsts(*bs)),

@@ -21,7 +21,7 @@ use crate::block::Ref;
 use crate::clif::R;
 use crate::clif::cx::{Cx, Env, Known, Path, Region, Versions};
 use crate::clif::host::Host;
-use crate::clif::jit::{Cell, Declared, HANDLER_PARAMS, Jit, cell, handler_sig};
+use crate::clif::jit::{Cell, Declared, HANDLER_PARAMS, Jit, Piece, cell, handler_sig};
 use crate::clif::model::Program;
 
 /// One cell of a function: its op's Block (the handler's name), its address and its words.
@@ -70,7 +70,8 @@ pub fn compile_region(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<us
         if shared.defined.contains(&w.name) {
             continue;
         }
-        let more = shared.jit.function(host, prog, &w.op, &w.name, &w.body, &w.cell, &mut declared)?;
+        let piece = Piece { op: &w.op, name: &w.name, body: &w.body, cell: &w.cell };
+        let more = shared.jit.function(host, prog, piece, &mut declared)?;
         shared.defined.insert(w.name);
         work.extend(more.into_iter().map(|(name, body)| Work { name, body, op: w.op.clone(), cell: w.cell }));
     }
@@ -131,7 +132,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     loop {
         let Some((addr, known, block)) = versions.borrow_mut().pending.pop() else { break };
         let c = by_addr[&addr];
-        let body = vec![prog.op(&c.op).ok_or(format!("no Block for {}", c.op))?];
+        let body = vec![prog.op(&c.op).ok_or_else(|| format!("no Block for {}", c.op))?];
         let cl = cell(host, prog, body[0]);
         if cl.words != c.words {
             return Err(format!("{}: a cell of {} words, the Blocks lay out {}", c.op, c.words, cl.words));
