@@ -1,37 +1,31 @@
 ;; legacy: mutates
 ; mix-memo.qc: the program points of mix's residual program (part of mix-spec.qc's program).
 ; A program point is a memoized function and the static values of its call (its key). Its
-; residual function is named by its contents: the function's name and the key's text, hashed, so
+; residual function is named by its contents: the function's name and the key, hashed, so
 ; one point has one name whatever order the points are reached in, and specializing one point is
 ; a function of the point alone (its definitions and the points it reaches, from a state of its
 ; own). The points are specialized in rounds (breadth first): each round every pending point, and
 ; the points no round reached before are the next round's.
 
-; A static key as text: a value by its contents, a two-level node or function record by its name
-; (mix-bta.qc's stamp). A string is its length and bytes, so no two values share a text.
-(define (key-text v)
-  (let ((k (kind v)))
-    (cond ((= k "string") (.. "'" (len v) ":" v))
-          ((= k "table") (or (get v "id") (.. "(" (items-text v 1 (+ (len v) 1)) ")")))
-          ((= k "boolean") (if v "#t" "#f"))
-          ((= k "nil") "nil")
-          (else (.. "" v)))))
-
-; Items t[i..j) as text, halved, so a key's text is made in time linear in its size and depth.
-(define (items-text t i j)
-  (cond ((>= i j) "")
-        ((= j (+ i 1)) (key-text (get t i)))
-        (else (let ((m (// (+ i j) 2))) (.. (items-text t i m) " " (items-text t m j))))))
-
-; The residual name of program point (fname, key); pending (fname key name text) when this
-; specialization reaches it first.
+; Program point (fname, key) as a value: the function's name and the static values of the call.
+; Its name is its structure hashed (`hash36`), never its text; pending (fname key name point)
+; when this specialization reaches it first.
 (define (memo-name fname key st)
-  (let ((kt (.. fname " " (key-text key))))
-    (let ((name (.. (get st "prefix") "%" (hash36 kt))))
+  (let ((point (list fname key)))
+    (let ((name (.. (get st "prefix") "%" (hash36 point))))
       (if (not (get (get st "reached") name))
           (do (put! (get st "reached") name #t)
-              (push (get st "pending") (list fname key name kt))))
+              (push (get st "pending") (list fname key name point))))
       name)))
+
+; Whether two points are one: values equal, or lists (no two-level node) equal item by item.
+(define (same-point? a b)
+  (or (= a b)
+      (and (= (kind a) "table") (= (kind b) "table") (not (get a "id")) (not (get b "id"))
+           (= (len a) (len b)) (same-items? a b 1))))
+
+(define (same-items? a b i)
+  (or (> i (len a)) (and (same-point? (get a i) (get b i)) (same-items? a b (+ i 1)))))
 
 ; A pending program point: its function found among the memoized ones by name, so the function
 ; is static where the name is not (the trick, JGS 1993 section 4.8.3).
@@ -80,7 +74,7 @@
       (list next seen)
       (let ((p (get ps j)))
         (cond ((not (get seen (get p 3))) (reached-from ps (+ j 1) (assoc seen (get p 3) (get p 4)) (conj next p)))
-              ((= (get seen (get p 3)) (get p 4)) (reached-from ps (+ j 1) seen next))
+              ((same-point? (get seen (get p 3)) (get p 4)) (reached-from ps (+ j 1) seen next))
               (else (fail (.. "mix: two program points are named " (get p 3))))))))
 
 (define (defs-of done i defs)

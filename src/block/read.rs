@@ -76,6 +76,17 @@ impl Blocks {
         }
     }
 
+    /// The hash of `r`'s datum: equal for any two `same` datums, whatever their nodes.
+    pub fn content_hash(&self, r: Ref) -> u64 {
+        let word = |x: u64| crate::hash::mix(r.kind() as u64, x);
+        match r.kind() {
+            Kind::Node => self.items(r.payload()).iter().fold(word(self.items(r.payload()).len() as u64), |h, &x| crate::hash::mix(h, self.content_hash(x))),
+            Kind::Sym | Kind::Str => word(u64::from(crate::hash::hash_bytes(self.syms.bytes(r.payload())))),
+            Kind::Float | Kind::Wide => word(self.wide(r)),
+            Kind::Int | Kind::Const => word(u64::from(r.0)),
+        }
+    }
+
     pub fn atom(&self, r: Ref) -> Atom<'_> {
         match r.kind() {
             Kind::Node => Atom::Node(r.payload()),
