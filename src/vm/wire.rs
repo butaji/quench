@@ -45,7 +45,21 @@ macro_rules! words {
 }
 words!(usize, u64, i32);
 
-/// `bool` and the fieldless `repr(u8)` enums cross as their discriminant.
+/// `bool` crosses as `0` or `1`.
+impl FromWord for bool {
+    #[inline(always)]
+    fn from_word(w: u64) -> bool {
+        w as u8 != 0
+    }
+}
+impl Word for bool {
+    #[inline(always)]
+    fn word(self) -> u64 {
+        self as u64
+    }
+}
+
+/// The fieldless `repr(u8)` enums cross as their discriminant.
 macro_rules! discriminants {
     ($($t:ty),*) => {$(
         // SAFETY: the word is a discriminant the printer took from a `Path as u64`.
@@ -53,7 +67,7 @@ macro_rules! discriminants {
         impl Word for $t { #[inline(always)] fn word(self) -> u64 { self as u64 } }
     )*};
 }
-discriminants!(bool, Arith, Order, Grow);
+discriminants!(Arith, Order, Grow);
 
 impl FromWord for Value {
     #[inline(always)]

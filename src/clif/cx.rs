@@ -157,7 +157,7 @@ impl<'a, 'b> Cx<'a, 'b> {
     fn field(&mut self, items: &[Ref], signed: bool) -> R<Value> {
         let p = self.prog;
         let name = p.sym(items[1])?;
-        let f = self.host.field(name).ok_or(format!("{}: no cell field {name}", self.op))?;
+        let f = self.host.field(name).ok_or_else(|| format!("{}: no cell field {name}", self.op))?;
         let (offset, bytes) = (f.offset, f.bytes);
         // Read once in the entry block, which dominates every use (`uload` is not merged).
         let entry = self.b.func.layout.entry_block().is_none_or(|e| self.b.current_block() == Some(e));

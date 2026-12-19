@@ -31,6 +31,9 @@ unsafe extern "C" {
     fn signal(sig: c_int, handler: usize) -> usize;
 }
 
+/// An install mode: compiles the given sources into the binary's image.
+type Mode = fn(&[Vec<u8>]) -> Result<String, String>;
+
 /// The VM to run on: the image's, or one started here.
 fn started(image: Option<&'static mut Vm>) -> Result<&'static mut Vm, String> {
     if let Some(vm) = image {
@@ -80,7 +83,7 @@ fn dev_run(mut args: Vec<&[u8]>) -> Vec<&[u8]> {
         return args;
     }
     args.remove(0);
-    let mode: Option<fn(&[Vec<u8>]) -> Result<String, String>> = match args.first().copied() {
+    let mode: Option<Mode> = match args.first().copied() {
         Some(b"--clif") => Some(clif_install),
         Some(b"--clif-image") => Some(|s| clif_image(s, DEV_BASE).map(|(n, code)| format!("clif image: {n} ops, {} bytes, emitted and adopted", code.len()))),
         _ => None,

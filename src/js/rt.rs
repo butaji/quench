@@ -182,13 +182,11 @@ fn format_js_num(f: f64) -> String {
     let abs = f.abs();
     if abs >= 1e21 || abs < 1e-6 {
         let e = format!("{f:e}");
-        if let Some((mant, exp_s)) = e.split_once('e') {
-            if let Ok(exp) = exp_s.parse::<i32>() {
-                if exp >= 0 {
-                    return format!("{mant}e+{exp}");
-                }
-                return format!("{mant}e{exp}");
-            }
+        if let Some((mant, exp_s)) = e.split_once('e')
+            && let Ok(exp) = exp_s.parse::<i32>()
+        {
+            let sign = if exp >= 0 { "+" } else { "" };
+            return format!("{mant}e{sign}{exp}");
         }
         return e;
     }
@@ -771,7 +769,8 @@ fn encode_uri_with(s: &str, unescaped: impl Fn(u8) -> bool) -> String {
     out
 }
 
-fn decode_uri_bytes(s: &str) -> Result<String, &'static str> {
+fn decode_uri_bytes(s: &str, preserve_reserved: bool) -> Result<String, &'static str> {
+    const RESERVED: &[u8] = b";/?:@&=+$,#";
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -784,7 +783,12 @@ fn decode_uri_bytes(s: &str) -> Result<String, &'static str> {
             let h2 = (bytes[i + 2] as char).to_digit(16);
             match (h1, h2) {
                 (Some(a), Some(b)) => {
-                    out.push(((a << 4) | b) as u8);
+                    let dec = ((a << 4) | b) as u8;
+                    if preserve_reserved && RESERVED.contains(&dec) {
+                        out.extend_from_slice(&bytes[i..i + 3]);
+                    } else {
+                        out.push(dec);
+                    }
                     i += 3;
                 }
                 _ => return Err("URIError: URI malformed"),
@@ -813,7 +817,7 @@ fn js_encode_uri_component(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 fn js_decode_uri(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let s = sarg(vm, a, 0);
-    match decode_uri_bytes(&s) {
+    match decode_uri_bytes(&s, true) {
         Ok(out) => {
             let sv = vm.string(out.as_bytes());
             ret1(vm, a, sv)
@@ -823,7 +827,14 @@ fn js_decode_uri(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 fn js_decode_uri_component(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    js_decode_uri(vm, a)
+    let s = sarg(vm, a, 0);
+    match decode_uri_bytes(&s, false) {
+        Ok(out) => {
+            let sv = vm.string(out.as_bytes());
+            ret1(vm, a, sv)
+        }
+        Err(msg) => Err(js_err(vm, "URIError", msg)),
+    }
 }
 
 fn js_float_is_finite(vm: &mut Vm, a: Args) -> Result<usize, Value> {

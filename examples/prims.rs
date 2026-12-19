@@ -125,7 +125,7 @@ fn build(vm: &mut Vm, name: &str) -> Box<Proto> {
             a.op(SetField, 1, k, 2, s);
             let s2 = a.site();
             for_n(&mut a, 2, |a| {
-                a.op(SelfOp, 6, 1, k, s2);
+                a.op(SelfMethod, 6, 1, k, s2);
                 a.op(Move, 8, 5, 0, 0);
                 a.op(LoadI, 9, 2, 0, 0);
                 a.op(Call, 6, 4, 1, 0);

@@ -151,7 +151,7 @@ impl Cx<'_, '_> {
             }
             Kind::Opt => {
                 let r = self.call(&name, &g[3..])?;
-                let (w0, w1) = r.coded.ok_or(format!("{}: guard {name} returns no option", self.op))?;
+                let (w0, w1) = r.coded.ok_or_else(|| format!("{}: guard {name} returns no option", self.op))?;
                 self.bind_on_success(g[2], r.word, w0, w1, then, other)?;
             }
             Kind::Refine => {

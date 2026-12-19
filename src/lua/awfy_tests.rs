@@ -16,7 +16,7 @@ fn run_awfy(name: &str) -> Result<String, String> {
 }
 
 fn run_file(path: &str, name: &str, inner: &[u8]) -> Result<String, String> {
-    let src = std::fs::read(&path).map_err(|e| e.to_string())?;
+    let src = std::fs::read(path).map_err(|e| e.to_string())?;
     let mut vm = Vm::new();
     let arg = vm.table();
     for (i, a) in [b"1".as_slice(), inner, b"1"].into_iter().enumerate() {

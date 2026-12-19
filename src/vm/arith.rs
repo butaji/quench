@@ -98,7 +98,8 @@ pub fn to_number(v: Value) -> Option<N> {
         if !v.is(TAG_STR) {
             return None;
         }
-        match num::parse(Str::bytes(v.as_ptr()))? {
+        // SAFETY: `v` is a string value, so its pointer is a live string.
+        match num::parse(unsafe { Str::bytes(v.as_ptr()) })? {
             Num::Int(i) => Some(N::I(i)),
             Num::Float(f) => Some(N::F(f)),
         }
@@ -210,7 +211,8 @@ impl Vm {
     fn arith_error(&mut self, op: Arith, a: Value, b: Value) -> Value {
         if !op.bitwise() && (a.is(TAG_STR) || b.is(TAG_STR)) {
             // The string library's arithmetic metamethods raise this for a string that is not a number.
-            let event = Str::bytes(self.name(op.event()));
+            // SAFETY: names are live strings.
+            let event = unsafe { Str::bytes(self.name(op.event())) };
             let verb = String::from_utf8_lossy(event.strip_prefix(b"__").unwrap_or(event));
             return self.error_at(&format!("attempt to {verb} a '{}' with a '{}'", self.type_of(a), self.type_of(b)));
         }
@@ -296,7 +298,8 @@ impl Vm {
             return Ok(if ord == Order::Lt { lt_num(x, y) } else { le_num(x, y) });
         }
         if a.is(TAG_STR) && b.is(TAG_STR) {
-            let (x, y) = (Str::bytes(a.as_ptr()), Str::bytes(b.as_ptr()));
+            // SAFETY: `a` and `b` are string values, so their pointers are live strings.
+            let (x, y) = unsafe { (Str::bytes(a.as_ptr()), Str::bytes(b.as_ptr())) };
             return Ok(if ord == Order::Lt { x < y } else { x <= y });
         }
         let ev = if ord == Order::Lt { Name::Lt } else { Name::Le };
@@ -312,7 +315,8 @@ impl Vm {
     /// Appends the text of string or number `v` (concatenation's coercion); false for others.
     pub(crate) fn append_text(v: Value, out: &mut Vec<u8>) -> bool {
         if v.is(TAG_STR) {
-            out.extend_from_slice(Str::bytes(v.as_ptr()));
+            // SAFETY: `v` is a string value, so its pointer is a live string.
+            out.extend_from_slice(unsafe { Str::bytes(v.as_ptr()) });
             return true;
         }
         match number(v) {

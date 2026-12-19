@@ -104,7 +104,8 @@ impl Vm {
             } else {
                 let h = self.metamethod(t, Name::Index);
                 if h.is_nil() {
-                    return Err(self.index_error(t));
+                    self.index_error(t);
+                    return Err(());
                 }
                 h
             };
@@ -136,7 +137,8 @@ impl Vm {
             } else {
                 let h = self.metamethod(t, Name::NewIndex);
                 if h.is_nil() {
-                    return Err(self.index_error(t));
+                    self.index_error(t);
+                    return Err(());
                 }
                 h
             };
@@ -158,7 +160,8 @@ impl Vm {
     #[cold]
     pub(crate) fn index_str(&mut self, t: Value, key: *mut Str, s: *mut Site, cell: *mut u64) -> Result<Value, ()> {
         if !cell.is_null() {
-            generic(cell);
+            // SAFETY: a non-null cell is a live translated cell.
+            unsafe { generic(cell) };
         }
         let kv = Value::ptr(TAG_STR, key);
         let (shape, slot, meta) = match t.tag() {
@@ -169,7 +172,8 @@ impl Vm {
                     Self::fill_dict(tp, kv, s);
                     return self.index(t, kv);
                 }
-                let slot = Shape::find(tp.shape, key);
+                // SAFETY: a table's shape is permanent and live.
+                let slot = unsafe { Shape::find(tp.shape, key) };
                 if slot != NO_SLOT && !tp.slots()[slot as usize].is_nil() {
                     // SAFETY: `s` is a site of the running function.
                     unsafe { *s = Site { shape: tp.shape, slot, ..Site::EMPTY } };
@@ -190,7 +194,8 @@ impl Vm {
         }
         let Some(v) = self.fill_inherited(shape, slot, meta, key, s, cell) else { return self.index(t, kv) };
         if !cell.is_null() && t.is(TAG_TABLE) {
-            specialize(cell, if slot == NO_SLOT { Fact::Proto } else { Fact::ProtoUnset });
+            // SAFETY: a non-null cell is a live translated cell.
+            unsafe { specialize(cell, if slot == NO_SLOT { Fact::Proto } else { Fact::ProtoUnset }) };
         }
         Ok(v)
     }
@@ -272,8 +277,10 @@ impl Vm {
                 return self.newindex(t, kv, v, Grow::Create);
             }
         };
-        let slot = Shape::find(before, key);
-        tp.set_str(&mut self.heap, key, v, Grow::Create);
+        // SAFETY: `before` is a live, permanent shape.
+        let slot = unsafe { Shape::find(before, key) };
+        // SAFETY: `tp` is a live table and `key` a live string.
+        unsafe { tp.set_str(&mut self.heap, key, v, Grow::Create) };
         // SAFETY: shapes are permanent; `s` is a site of the running function.
         unsafe {
             if (*before).dict {
