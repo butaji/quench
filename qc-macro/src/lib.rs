@@ -96,3 +96,13 @@ pub fn qc_ops(_input: TokenStream) -> TokenStream {
         Err(e) => compile_error(&e),
     }
 }
+
+/// `qc_prims!()`: the primitives' Rust functions, printed from the bodies of their `defprim` rows
+/// in `qc/ops/prims.qc` (`defop/prim.rs`), in the module the invocation is in.
+#[proc_macro]
+pub fn qc_prims(_input: TokenStream) -> TokenStream {
+    match defop::expand_prims() {
+        Ok(ts) => ts,
+        Err(e) => compile_error(&e),
+    }
+}

@@ -33,21 +33,13 @@ struct Opts {
 
 fn parse_opts() -> Opts {
     let mut opts = Opts {
-        root: PathBuf::from(DEFAULT_ROOT),
-        filter: None,
-        sample: None,
-        stage: "all".into(),
-        timeout_ms: 500,
-        limit: None,
-        top_errors: 25,
+        root: PathBuf::from(DEFAULT_ROOT), filter: None, sample: None, stage: "all".into(),
+        timeout_ms: 500, limit: None, top_errors: 25,
         threads: thread::available_parallelism().map_or(4, |n| n.get()),
     };
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
-        let val = args.next().unwrap_or_else(|| {
-            eprintln!("missing value for {flag}");
-            std::process::exit(2);
-        });
+        let val = args.next().unwrap_or_else(|| { eprintln!("missing value for {flag}"); std::process::exit(2); });
         match flag.as_str() {
             "--root" => opts.root = PathBuf::from(val),
             "--filter" => opts.filter = Some(val),
@@ -57,10 +49,7 @@ fn parse_opts() -> Opts {
             "--limit" => opts.limit = Some(val.parse().expect("--limit must be usize")),
             "--top-errors" => opts.top_errors = val.parse().expect("--top-errors must be usize"),
             "--threads" => opts.threads = val.parse().expect("--threads must be usize"),
-            other => {
-                eprintln!("unknown option: {other}");
-                std::process::exit(2);
-            }
+            other => { eprintln!("unknown option: {other}"); std::process::exit(2); }
         }
     }
     opts
@@ -96,54 +85,26 @@ fn set_flag(m: &mut Meta, f: &str) {
 
 fn parse_meta(src: &str) -> Meta {
     let mut m = Meta::default();
-    let Some(yaml) = src.find("/*---").and_then(|i| src[i + 5..].split_once("---*/").map(|(y, _)| y)) else {
-        return m;
-    };
+    let Some(yaml) = src.find("/*---").and_then(|i| src[i + 5..].split_once("---*/").map(|(y, _)| y)) else { return m; };
     let mut section = "";
     for raw_line in yaml.lines() {
         let trimmed = raw_line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
+        if trimmed.is_empty() || trimmed.starts_with('#') { continue; }
         if !raw_line.starts_with(char::is_whitespace) {
-            section = if trimmed.starts_with("negative:") {
-                "negative"
-            } else if let Some(after) = trimmed.strip_prefix("flags:") {
-                if let Some(items) = split_yaml_list(after) {
-                    items.for_each(|f| set_flag(&mut m, f));
-                    ""
-                } else {
-                    "flags"
-                }
+            section = if trimmed.starts_with("negative:") { "negative" }
+            else if let Some(after) = trimmed.strip_prefix("flags:") {
+                if let Some(items) = split_yaml_list(after) { items.for_each(|f| set_flag(&mut m, f)); "" } else { "flags" }
             } else if let Some(after) = trimmed.strip_prefix("includes:") {
-                if let Some(items) = split_yaml_list(after) {
-                    m.includes.extend(items.map(str::to_string));
-                    ""
-                } else {
-                    "includes"
-                }
-            } else {
-                ""
-            };
+                if let Some(items) = split_yaml_list(after) { m.includes.extend(items.map(str::to_string)); "" } else { "includes" }
+            } else { "" };
         } else {
             match section {
                 "negative" => {
-                    if let Some(v) = trimmed.strip_prefix("phase:") {
-                        m.neg_phase = Some(v.trim().to_string());
-                    } else if let Some(v) = trimmed.strip_prefix("type:") {
-                        m.neg_type = Some(v.trim().to_string());
-                    }
+                    if let Some(v) = trimmed.strip_prefix("phase:") { m.neg_phase = Some(v.trim().to_string()); }
+                    else if let Some(v) = trimmed.strip_prefix("type:") { m.neg_type = Some(v.trim().to_string()); }
                 }
-                "flags" => {
-                    if let Some(v) = trimmed.strip_prefix('-') {
-                        set_flag(&mut m, v.trim());
-                    }
-                }
-                "includes" => {
-                    if let Some(v) = trimmed.strip_prefix('-').map(|s| s.trim()).filter(|s| !s.is_empty()) {
-                        m.includes.push(v.to_string());
-                    }
-                }
+                "flags" => if let Some(v) = trimmed.strip_prefix('-') { set_flag(&mut m, v.trim()); },
+                "includes" => if let Some(v) = trimmed.strip_prefix('-').map(str::trim).filter(|s| !s.is_empty()) { m.includes.push(v.to_string()); },
                 _ => {}
             }
         }
@@ -300,14 +261,8 @@ impl Stats {
     fn merge(&mut self, other: Stats) {
         self.passed += other.passed;
         self.failed += other.failed;
-        for (k, (p, f)) in other.by_dir {
-            let e = self.by_dir.entry(k).or_default();
-            e.0 += p;
-            e.1 += f;
-        }
-        for (k, v) in other.errors {
-            *self.errors.entry(k).or_default() += v;
-        }
+        for (k, (p, f)) in other.by_dir { let e = self.by_dir.entry(k).or_default(); e.0 += p; e.1 += f; }
+        for (k, v) in other.errors { *self.errors.entry(k).or_default() += v; }
     }
 }
 
@@ -394,16 +349,14 @@ fn run_one(
     vm.collect_soon();
 
     match (neg_phase, exec_res) {
-        (Some("runtime"), Err((err_type, err_msg))) => match &meta.neg_type {
-            Some(exp) if err_type.as_deref() != Some(exp.as_str()) => {
-                (false, Some(format!("expected runtime {exp}, got {err_msg}")))
-            }
+        (Some("runtime"), Err((t, msg))) => match &meta.neg_type {
+            Some(exp) if t.as_deref() != Some(exp.as_str()) => (false, Some(format!("expected runtime {exp}, got {msg}"))),
             _ => (true, None),
         },
         (Some("runtime"), Ok(())) => (false, Some(format!("expected runtime {:?}, but succeeded", meta.neg_type))),
         (_, Ok(())) if meta.is_async && !async_done_ok => (false, Some("async $DONE not called or errored".into())),
         (_, Ok(())) => (true, None),
-        (_, Err((_, err_msg))) => (false, Some(err_msg)),
+        (_, Err((_, msg))) => (false, Some(msg)),
     }
 }
 

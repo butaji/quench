@@ -17,12 +17,6 @@ impl Vm {
         }
     }
 
-    /// The collector is due: the heap grew past its threshold.
-    #[inline(always)]
-    pub(crate) fn gc_due(&self) -> bool {
-        self.heap.gc_due()
-    }
-
     #[cold]
     pub fn collect(&mut self) {
         // SAFETY: the running frame is live; the stack below its extent is initialized.

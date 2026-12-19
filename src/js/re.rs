@@ -4,7 +4,7 @@ use crate::block::{Blocks, Ref};
 use crate::value::Value;
 use crate::vm::{Args, Vm};
 
-use super::rt::{farg, js_syntax_err, ret1, sarg};
+use super::rt::{farg, js_syntax_err, ret1, str_arg};
 
 fn validate_re_flags(flags: &str) -> Result<(), &'static str> {
     let mut seen = 0u16;
@@ -118,7 +118,7 @@ impl ReLower<'_> {
 }
 
 pub(super) fn js_re_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let (pat, flags) = (sarg(vm, a, 0), sarg(vm, a, 1));
+    let (pat, flags) = (str_arg(vm, a, 0).into_owned(), str_arg(vm, a, 1).into_owned());
     if let Err(msg) = validate_re_flags(&flags) { return Err(js_syntax_err(vm, msg)); }
     let allocator = oxc_allocator::Allocator::default();
     let parsed = oxc_regular_expression::LiteralParser::new(&allocator, &pat, Some(&flags), oxc_regular_expression::Options::default())
@@ -263,6 +263,6 @@ fn re_prop_match(name: &str, val: &str, cp: u32) -> bool {
 }
 
 pub(super) fn js_re_prop_match(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let (name, val, cp) = (sarg(vm, a, 0), sarg(vm, a, 1), farg(vm, a, 2));
+    let (name, val, cp) = (str_arg(vm, a, 0), str_arg(vm, a, 1), farg(vm, a, 2));
     ret1(vm, a, Value::bool(cp.is_finite() && (0.0..=0x10FFFF as f64).contains(&cp) && re_prop_match(&name, &val, cp as u32)))
 }

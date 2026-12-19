@@ -18,6 +18,7 @@ mod block;
 mod leaf;
 pub mod model;
 pub mod native;
+pub mod prim;
 mod shim;
 
 use std::collections::BTreeSet;
@@ -49,6 +50,11 @@ pub fn load(name: &str) -> R<(Program, T)> {
     let text = t().id("concat").p("!").paren(t().commas(texts));
     let source = t().id("const").id(name).p(":").p("&").id("str").p("=").add(text).p(";");
     Ok((Program::read(b, &forms)?, source))
+}
+
+/// The prims' Rust functions (`qc_prims!`): the bodies `qc/ops/prims.qc` gives, printed by `prim`.
+pub fn expand_prims() -> R<TokenStream> {
+    Ok(prim::expand()?.into())
 }
 
 pub fn expand() -> R<TokenStream> {

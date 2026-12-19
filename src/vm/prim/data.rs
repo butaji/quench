@@ -1,35 +1,8 @@
 //! Frame data prims: nil runs, upvalues, closures and variable arguments.
 
-use crate::heap::func::UpVal;
 use crate::value::{TAG_FUNC, Value};
 use crate::vm::Vm;
 use crate::vm::frame::closure;
-
-/// R[a ..= a+n] = nil.
-#[inline(always)]
-pub(crate) fn nil_fill(base: *mut Value, a: usize, n: usize) {
-    for r in a..=a + n {
-        // SAFETY: the compiler names only registers of the frame.
-        unsafe { *base.add(r) = Value::NIL };
-    }
-}
-
-/// Upvalue `n` of the closure running at `base`.
-#[inline(always)]
-fn upval<'a>(base: *mut Value, n: usize) -> &'a mut UpVal {
-    // SAFETY: the running closure has the upvalues its code names, and they are live.
-    unsafe { &mut *(*closure(base)).upval(n) }
-}
-
-#[inline(always)]
-pub(crate) fn upval_get(base: *mut Value, n: usize) -> Value {
-    upval(base, n).get()
-}
-
-#[inline(always)]
-pub(crate) fn upval_set(base: *mut Value, n: usize, v: Value) {
-    upval(base, n).set(v);
-}
 
 impl Vm {
     /// A closure of the running function's nested prototype `n`, capturing its upvalues.
