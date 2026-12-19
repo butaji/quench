@@ -31,7 +31,6 @@ macro_rules! seed_path {
         "qc/gen/qc-compiler.qc"
     };
 }
-#[cfg(test)]
 pub(crate) use seed_path;
 pub const SEED_PATH: &str = seed_path!();
 

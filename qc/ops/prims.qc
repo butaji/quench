@@ -44,7 +44,8 @@
 (defword (as-int x) (sshr (ishl x (box-shift)) (box-shift)))
 (defword (box-int i) (bor (band i crate::value::PAYLOAD_MASK) (int-bits)))
 (defword (fits? i) (eq (as-int i) i))
-(defword (box-float f) (select (fne f f) crate::value::CANON_NAN (bits f)))
+; A float result is its own bits: a NaN the hardware made is a NaN word of either sign (value.rs).
+(defword (box-float f) (bits f))
 ; An unboxed integer converts to a float exactly (48 bits).
 (defword (number x) (if (is-int x) (sitof (as-int x)) (f64 x)))
 ; Nil and false differ in one bit: OR it in and compare with false.
@@ -168,7 +169,7 @@
 (defprim arith-float opt prim::arith_float 8 (fn (op x k) (if (is-number x) (float-arith op (number x) (f64 k)) (none))))
 (defprim eq opt prim::eq 12
   (fn (x y)
-    (if (eq x y) (some (word (ne x crate::value::CANON_NAN)))
+    (if (eq x y) (some (word (ne (bor x crate::value::SIGN_BIT) crate::value::NAN_WORD)))
         ; Unequal words are unequal values but for two numbers (an integer and a float, -0 and 0)
         ; or two tables (__eq): decided when both are integers, either is a string, or one only
         ; is a table.

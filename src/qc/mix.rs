@@ -140,7 +140,5 @@ pub mod lua_cost;
 pub mod project;
 /// mix's laws: the projections on QuenchCode's own interpreter (`qx laws`, `cargo test mix`).
 pub mod tests;
-#[cfg(test)]
-mod differential;
-#[cfg(test)]
-mod lua_tests;
+pub mod differential;
+pub mod lua_tests;
