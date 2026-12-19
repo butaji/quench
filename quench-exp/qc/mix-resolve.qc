@@ -290,12 +290,11 @@
   (set! MEMOIZE (table))
   (collect-from prog 1))
 
-; The definitions of prog[i..], those of a (pure form...) among them.
+; The definitions of prog[i..].
 (define (collect-from prog i)
   (while (<= i (len prog))
     (let ((d (get prog i)))
-      (cond ((and (pair? d) (= (get d 1) "define")) (collect-define d))
-            ((and (pair? d) (= (get d 1) "pure")) (collect-from d 2))))
+      (if (and (pair? d) (= (get d 1) "define")) (collect-define d)))
     (set! i (+ i 1))))
 
 (define (collect-define d)

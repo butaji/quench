@@ -6,7 +6,6 @@
 ; fallback, a Seq; (call name arg...) the defblock's body with its parameters bound, which the
 ; handler inlines. An op's Block is its family's with the row's arguments for the parameters.
 
-(pure
 
 (define EMPTY (list "seq"))
 ; The budget of qc/budgets.qc named `name`: its limit.
@@ -131,4 +130,4 @@
 (define DEPS (record-of '("prim" "deps-leaf" "seq-unit" "no-set" "seq-cat" "set-union" "call-unit" "no-set"
                           "call-cat" "set-union" "if" "deps-if" "loop" "deps-loop")))
 (define (block-deps b) (joined-list (set-names (hylo DEPS OPS b nil))))
-(define (joined-list names) ((get table "sort") names) names))
+(define (joined-list names) ((get table "sort") names) names)
