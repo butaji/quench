@@ -51,7 +51,7 @@
 (define JI-IN-FIELD "%js-in-field")
 (define JI-IN-EVAL "%js-in-eval")
 (define JI-ARGS-MAP "%js-amap")
-(rawset ES-R "args-sync" (fn (c v) (cell-set! c v)))
+(if ES-R (rawset ES-R "args-sync" (fn (c v) (cell-set! c v))))
 (define JI-LEX "%js-lex")
 (define JI-CHAIN-BRK "%js-chain-brk")
 (define JI-YREP "%js-yrep")
@@ -322,6 +322,8 @@
       (if ok res (fail res)))))
 
 (define (ji-install-caller)
+  (if (and ES-R (not (rawget ES-R "args-sync")))
+      (rawset ES-R "args-sync" (fn (c v) (cell-set! c v))))
   (let ((fp (rawget ES-R "Function.prototype")))
     (if (and (es-object-or-fn? fp) (not (rawget fp "[[JiCaller]]")))
         (let ((d (table)))
