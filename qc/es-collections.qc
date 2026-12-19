@@ -348,7 +348,8 @@
   (js-tick)
   (let ((step (es-iter-step it nf)))
     (cond ((es-to-bool (es-obj-get step "done")) #t)
-          ((not (es-arr-includes ai (es-obj-get step "value") 0 (es-arr-len ai))) #f)
+          ((not (es-arr-includes ai (es-obj-get step "value") 0 (es-arr-len ai)))
+           (do (es-iter-close it) #f))
           (else (es-set-sup-loop ai it nf)))))
 
 (define (es-set-is-superset a b)
@@ -370,7 +371,8 @@
   (js-tick)
   (let ((step (es-iter-step it nf)))
     (cond ((es-to-bool (es-obj-get step "done")) #t)
-          ((es-arr-includes ai (es-obj-get step "value") 0 (es-arr-len ai)) #f)
+          ((es-arr-includes ai (es-obj-get step "value") 0 (es-arr-len ai))
+           (do (es-iter-close it) #f))
           (else (es-set-disj-from-other ai it nf)))))
 
 (define (es-set-is-disjoint a b)

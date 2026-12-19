@@ -33,6 +33,37 @@
 (define JI-GEN "%js-gen")
 (define JI-ASYNC-GEN "%js-async-gen")
 (define JI-INIT-FIELDS "%js-init-fields")
+(define JI-WITH "%js-with")
+(define JI-STRICT "%js-strict")
+
+(define (ji-has-use-strict? stmts i)
+  (if (> i (len stmts))
+      #f
+      (let ((s (get stmts i)))
+        (if (and (= (get s 1) "ExprStmt")
+                 (= (get (get s 2) 1) "Str"))
+            (if (= (get (get s 2) 2) "use strict")
+                #t
+                (do (js-tick) (ji-has-use-strict? stmts (+ i 1))))
+            #f))))
+
+(define (ji-has-prop obj key)
+  (if (not (es-tbl? obj))
+      #f
+      (if (es-has-own obj key)
+          #t
+          (let ((p (es-get-proto obj)))
+            (if (and (es-tbl? p) (not (= p obj)))
+                (do (js-tick) (ji-has-prop p key))
+                #f)))))
+
+(define (ji-with-find wstack name)
+  (if (not wstack)
+      nil
+      (let ((obj (get wstack 1)))
+        (if (ji-has-prop obj name)
+            obj
+            (do (js-tick) (ji-with-find (get wstack 2) name))))))
 
 (define (ji-prop-key k)
   (if (= (kind k) "number") (es-to-str k) k))
@@ -103,9 +134,13 @@
 
 (define (ji-run script)
   (let ((stmts (get script 2)))
-    (let ((this-cell (cell (es-global) JI-THIS #t)))
-      (with-return (fn (ret)
-        (ji-hoist stmts 1 (list JI-THIS this-cell (list JI-MUTS nil nil)) ret #f))))))
+    (let ((this-cell (cell (es-global) JI-THIS #t))
+          (base-env (list JI-MUTS nil nil)))
+      (let ((env (if (ji-has-use-strict? stmts 1)
+                     (list JI-STRICT (cell #t JI-STRICT #t) (list JI-THIS this-cell base-env))
+                     (list JI-THIS this-cell base-env))))
+        (with-return (fn (ret)
+          (ji-hoist stmts 1 env ret #f)))))))
 
 ; ---- hoisting: FuncDecl and var bindings (CPS so `env` stays static in mix) ----
 
@@ -253,7 +288,11 @@
            (ji-try s env ret brk cont))
           ((= tag "With")
            (let ((obj (ji-expr (get s 2) env)))
-             (ji-stmt (get s 3) env ret brk cont)))
+             (if (es-nullish? obj)
+                 (es-throw-type-error "Cannot convert undefined or null to object"))
+             (let ((prev (ic-lookup env JI-WITH)))
+               (let ((wstack (list obj (if prev (cell-get prev) nil))))
+                 (ji-stmt (get s 3) (list JI-WITH (cell wstack JI-WITH #t) env) ret brk cont)))))
           ((= tag "ClassDecl")
            (let ((cls-node (get s 2)))
              (ji-class cls-node env)))
@@ -521,8 +560,12 @@
            (let ((name (get e 2)))
              (if (= name "undefined")
                  ES-UNDEF
-                 (let ((c (ic-lookup env name)))
-                   (if c (cell-get c) (es-global-get name))))))
+                 (let ((wc (ic-lookup env JI-WITH)))
+                   (let ((wo (if wc (ji-with-find (cell-get wc) name) nil)))
+                     (if wo
+                         (es-obj-get wo name)
+                         (let ((c (ic-lookup env name)))
+                           (if c (cell-get c) (es-global-get name)))))))))
           ((= tag "Unary") (ji-unary (get e 2) (get e 3) env))
           ((= tag "Binary")
            (es-binop (get e 2) (ji-expr (get e 3) env) (ji-expr (get e 4) env)))
@@ -610,8 +653,12 @@
              (let ((name (get arg 2)))
                (if (= name "undefined")
                    "undefined"
-                   (let ((c (ic-lookup env name)))
-                     (if c (es-typeof (cell-get c)) (es-typeof-global name)))))
+                   (let ((wc (ic-lookup env JI-WITH)))
+                     (let ((wo (if wc (ji-with-find (cell-get wc) name) nil)))
+                       (if wo
+                           (es-typeof (es-obj-get wo name))
+                           (let ((c (ic-lookup env name)))
+                             (if c (es-typeof (cell-get c)) (es-typeof-global name))))))))
              (es-typeof (ji-expr arg env))))
         ((= op "delete")
          (if (= (get arg 1) "Member")
@@ -630,16 +677,20 @@
           (else (es-throw-syntax-error (.. "unknown logical op " op))))))
 
 (define (ji-assign-name name nv env)
-  (let ((c (ic-lookup env name)))
-    (if c
-        (let ((cc (ic-lookup env (.. "%js-const:" name))))
-          (if (and cc (= c cc))
-              (es-throw-type-error "Assignment to constant variable.")
-              (let ((ro (ic-lookup env (.. "%js-ro:" name))))
-                (if (or (not ro) (not (= c ro)))
-                    (cell-set! c nv)))))
-        (es-global-set name nv))
-    nv))
+  (let ((wc (ic-lookup env JI-WITH)))
+    (let ((wo (if wc (ji-with-find (cell-get wc) name) nil)))
+      (if wo
+          (do (es-obj-set wo name nv) nv)
+          (let ((c (ic-lookup env name)))
+            (if c
+                (let ((cc (ic-lookup env (.. "%js-const:" name))))
+                  (if (and cc (= c cc))
+                      (es-throw-type-error "Assignment to constant variable.")
+                      (let ((ro (ic-lookup env (.. "%js-ro:" name))))
+                        (if (or (not ro) (not (= c ro)))
+                            (cell-set! c nv)))))
+                (es-global-set name nv))
+            nv)))))
 
 (define (ji-assign-target target nv env)
   (let ((ttag (get target 1)))
@@ -779,9 +830,14 @@
                    (let ((a (ji-args args 1 (es-arr-new) env)))
                      (es-fn-call f (if is-super this-val obj) a))))))))
         (else
-         (let ((f (ji-expr callee env)))
-           (let ((a (ji-args args 1 (es-arr-new) env)))
-             (es-fn-call f (es-global) a))))))
+         (let ((wc (if (= (get callee 1) "Ident") (ic-lookup env JI-WITH) nil)))
+           (let ((wo (if wc (ji-with-find (cell-get wc) (get callee 2)) nil)))
+             (let ((f (if wo (es-obj-get wo (get callee 2)) (ji-expr callee env))))
+               (let ((a (ji-args args 1 (es-arr-new) env)))
+                 (let ((tv (if wo
+                               wo
+                               (if (and (es-tbl? f) (rawget f "[[Strict]]")) ES-UNDEF (es-global)))))
+                   (es-fn-call f tv a)))))))))
 
 (define (ji-new callee args env)
   (let ((ctor (ji-expr callee env)))
@@ -789,14 +845,20 @@
       (es-new ctor a))))
 
 (define (ji-fn name params body env)
-  (es-fn-wrap
-    (fn (this-val args)
-      (let ((tc (cell this-val JI-THIS #t))
-            (ac (cell args "arguments" #t)))
-        (ji-bind-params params 1 args (list "arguments" ac (list JI-THIS tc env))
-          (fn (env2) (ic-body body env2)))))
-    (if name name "")
-    (len params)))
+  (let ((is-strict (or (ji-has-use-strict? body 1) (not (not (ic-lookup env JI-STRICT))))))
+    (let ((fenv (if (and is-strict (not (ic-lookup env JI-STRICT)))
+                    (list JI-STRICT (cell #t JI-STRICT #t) env)
+                    env)))
+      (let ((f (es-fn-wrap
+                 (fn (this-val args)
+                   (let ((tc (cell this-val JI-THIS #t))
+                         (ac (cell args "arguments" #t)))
+                     (ji-bind-params params 1 args (list "arguments" ac (list JI-THIS tc fenv))
+                       (fn (env2) (ic-body body env2)))))
+                 (if name name "")
+                 (len params))))
+        (if is-strict (rawset f "[[Strict]]" #t))
+        f))))
 
 (define (ji-gen-fn name params body env)
   (es-fn-wrap
@@ -1039,7 +1101,10 @@
               (es-set-proto (es-obj-get ctor "prototype") sp)
               (es-set-proto ctor super-cls)))
         (ji-class-members ctor (es-obj-get ctor "prototype") members 1
-          (if name (list name (cell ctor name #t) env) env)
+          (let ((cenv (if (not (ic-lookup env JI-STRICT))
+                          (list JI-STRICT (cell #t JI-STRICT #t) env)
+                          env)))
+            (if name (list name (cell ctor name #t) cenv) cenv))
           inst-fields)
         ctor))))
 

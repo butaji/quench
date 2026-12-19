@@ -398,6 +398,14 @@ fn run_one(
         run_file(vm, &full_src, rel, meta.module)
     })();
 
+    let async_done_ok = if exec_res.is_ok() && meta.is_async {
+        let done_fn = vm.get_global("es-done-status");
+        done_fn.is(TAG_FUNC)
+            && matches!(vm.call(done_fn, &[]), Ok(r) if r.first().copied() == Some(Value::TRUE))
+    } else {
+        false
+    };
+
     vm.registry.truncate(reg_len);
     vm.blocks.truncate(mark);
     vm.collect_soon();
@@ -419,11 +427,7 @@ fn run_one(
         }
         (_, Ok(())) => {
             if meta.is_async {
-                let done_fn = vm.get_global("es-done-status");
-                if done_fn.is(TAG_FUNC)
-                    && let Ok(r) = vm.call(done_fn, &[])
-                    && r.first().copied() == Some(Value::TRUE)
-                {
+                if async_done_ok {
                     (true, None)
                 } else {
                     (false, Some("async $DONE not called or errored".into()))
