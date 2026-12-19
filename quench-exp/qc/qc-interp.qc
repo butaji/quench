@@ -12,19 +12,17 @@
 ; A function's body, where (return e) leaves it with e: an escape only when the body returns, so
 ; a guest tail call stays one.
 (define (ic-body body env)
-  (if (or (qi-has? body 3 "return") (qi-has? body 3 "return*"))
+  (if (qi-has? body 3 QI-RETURNS)
       (with-return (fn (k) (qi-body body 3 (list "%return" k env))))
       (qi-body body 3 env)))
 
-; Whether a form headed by `name` occurs in e[i..] (quoted data aside).
-(define (qi-has? e i name)
-  (let ((hit #f))
-    (while (and (not hit) (<= i (len e)))
-      (let ((x (get e i)))
-        (set! hit (and (= (kind x) "table") (not (= (get x 1) "quote"))
-                       (or (= (get x 1) name) (qi-has? x 1 name)))))
-      (set! i (+ i 1)))
-    hit))
+; Whether a form headed by one of `heads` (a tag table) occurs in e[i..] (quoted data aside): one
+; walk, each item once.
+(define (qi-has? e i heads)
+  (and (<= i (len e))
+       (or (let ((x (get e i)))
+             (and (= (kind x) "table") (not (= (get x 1) "quote")) (or (get heads (get x 1)) (qi-has? x 1 heads))))
+           (qi-has? e (+ i 1) heads))))
 (define (ic-mut? name env) #t)
 
 (define (qi-ev e env)
@@ -42,9 +40,9 @@
 (define (qi-form e env)
   (let ((h (get e 1)))
     (cond ((= h "...") (let ((va (ic-lookup env "..."))) (va-all va)))
-          ((and (= (kind h) "string") (not (ic-lookup env h)) (get QI-VA h)) (qi-va-view h e env))
-          ((and (= (kind h) "string") (not (ic-lookup env h)) (get QI-SPECIAL h)) (qi-special h e env))
-          ((and (= (kind h) "string") (not (ic-lookup env h)) (get QI-PRIMS h)) (qi-prim h e env))
+          ((and (= (kind h) "string") (get QI-VA h) (not (ic-lookup env h))) (qi-va-view h e env))
+          ((and (= (kind h) "string") (get QI-SPECIAL h) (not (ic-lookup env h))) (qi-special h e env))
+          ((and (= (kind h) "string") (get QI-PRIMS h) (not (ic-lookup env h))) (qi-prim h e env))
           (else (ic-call (qi-ev h env) e 2 env)))))
 
 (define (qi-tags names)
@@ -59,6 +57,9 @@
                               "set-values!" "forin")))
 (define QI-PRIMS (qi-tags '("+" "-" "*" "/" "//" "%" "^" "&" "|" "~" "<<" ">>" "=" "<" "<=" ">" ">="
                             "not" "len" "get" "put!" ".." "list" "table")))
+
+(define QI-RETURNS (qi-tags '("return" "return*")))
+(define QI-BREAK (qi-tags '("break")))
 
 ; The views of the varargs: (nargs), (get-va i) and (va-from i), i 0-based.
 (define QI-VA (qi-tags '("nargs" "get-va" "va-from")))
@@ -90,7 +91,7 @@
           (let ((c (cell x (get h 1)))) (qi-body e 3 (list (get h 1) c (list "%break" k env)))))))))
 
 (define (qi-while e env)
-  (if (qi-has? e 3 "break")
+  (if (qi-has? e 3 QI-BREAK)
       (with-break (fn (k) (while (qi-ev (get e 2) env) (qi-body e 3 (list "%break" k env)))))
       (while (qi-ev (get e 2) env) (qi-body e 3 env))))
 
