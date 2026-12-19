@@ -13,6 +13,8 @@ use crate::tokens::{T, block, call, ident, rt, t, tried, value};
 
 /// The primitive whose op-name argument is resolved to its opcode at compile time.
 const EMIT: &str = "emit";
+/// The primitive that spells an opcode by name (`primitives.rs`).
+const OP_CODE: &str = "op-code";
 
 /// The kind names `kind` returns, with the `Name` each is (vm/mod.rs).
 const KIND_NAMES: &[(&str, &str)] = &[
@@ -217,10 +219,19 @@ impl<'f> Emit<'f> {
         Ok(block(stmts, tried(call(&[&fn_name(l)], fixed))))
     }
 
+    /// The opcode a literal op name spells (`NAMES`), or None for any other string.
+    fn op_literal(&self, r: Ref) -> Option<usize> {
+        self.string_literal(r).and_then(|n| NAMES.iter().position(|x| x.as_bytes() == n))
+    }
+
     pub fn primitive(&mut self, h: &str, f: &str, args: &[Ref]) -> R<T> {
+        // `(op-code "Move")` is the opcode itself: a constant, not a lookup.
+        if h == OP_CODE && let [a] = args && let Some(code) = self.op_literal(*a) {
+            return Ok(call(&["Value", "int"], [t().int(code as i64)]));
+        }
         let mut exprs = Vec::new();
         for (i, &a) in args.iter().enumerate() {
-            let op = self.string_literal(a).filter(|_| h == EMIT && i == 1).and_then(|n| NAMES.iter().position(|x| x.as_bytes() == n));
+            let op = if h == EMIT && i == 1 { self.op_literal(a) } else { None };
             exprs.push(match op {
                 Some(code) => call(&["Value", "int"], [t().int(code as i64)]),
                 None => self.expr(a, false)?,

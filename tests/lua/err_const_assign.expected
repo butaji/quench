@@ -1,0 +1,8 @@
+nil	c1:1: attempt to assign to const variable 'y'
+nil	c2:1: attempt to assign to const variable 'y'
+true
+nil	c4:1: attempt to assign to const variable 'x'
+nil	c5:1: attempt to assign to const variable 'b'
+nil	c6:4: attempt to assign to const variable 'x'
+true
+nil	c8:1: attempt to assign to const variable 'x'

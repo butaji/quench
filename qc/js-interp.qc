@@ -3,10 +3,11 @@
 ; All AST-walking SDO functions are listed in STRUCTURAL so `mix` unfolds the AST completely
 ; while leaving `es-*` runtime globals residual.
 ;
-; Entry: (ji-run script-ast) -> completion value (defaults to ES-UNDEF).
+; Entry: (ji-run script-ast) -> completion value (defaults to ES-UNDEF). Mix's entry is
+; ji-run-program, the realm being installed by the host (ji-install-caller).
 
 (define STRUCTURAL
-  '("ji-run" "ji-hoist" "ji-hoist-bind" "ji-hoist-init" "ji-hoist-decls" "ji-stmts" "ji-stmt" "ji-stmt-2" "ji-decls" "ji-decls-set"
+  '("ji-run" "ji-run-program" "ji-run-in" "ji-hoist" "ji-hoist-bind" "ji-hoist-init" "ji-hoist-decls" "ji-stmts" "ji-stmt" "ji-stmt-2" "ji-decls" "ji-decls-set"
     "ji-hoist-pat" "ji-hoist-arr-pat" "ji-hoist-obj-pat" "ji-hoist-decls-direct" "ji-hoist-stmts" "ji-hoist-cases" "ji-hoist-stmt"
     "ji-hoist-lex" "ji-is-global-scope" "ji-b33-add-lex" "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
     "ji-for" "ji-for-decls" "ji-for-loop" "ji-forin" "ji-forof" "ji-switch" "ji-switch-run"
@@ -126,7 +127,7 @@
       nil
       (let ((obj (get wstack 1)))
         (if (rawget obj "%js-evars")
-            (if (not (es-nil? (rawget obj name)))
+            (if (not (= (rawget obj name) nil))
                 obj
                 (do (js-tick) (ji-with-find (get wstack 2) name)))
             (if (ji-has-prop obj name)
@@ -138,7 +139,7 @@
                 (do (js-tick) (ji-with-find (get wstack 2) name)))))))
 
 (define (ji-prop-key k)
-  (cond ((es-nil? k) nil)
+  (cond ((= k nil) nil)
         ((es-sym? k) k)
         ((= (kind k) "string") k)
         (else (es-to-str k))))
@@ -153,7 +154,7 @@
   (if (not (es-tbl? obj))
       nil
       (let ((b (rawget obj "[[PrivateFields]]")))
-        (if (and (es-nil? b) create)
+        (if (and (= b nil) create)
             (let ((nb (table)))
               (rawset obj "[[PrivateFields]]" nb)
               nb)
@@ -163,7 +164,7 @@
   (if (not (es-tbl? pmap))
       nil
       (let ((tok (rawget pmap key)))
-        (if (not (es-nil? tok))
+        (if (not (= tok nil))
             tok
             (let ((par (rawget pmap "%parent")))
               (if (es-tbl? par)
@@ -179,12 +180,12 @@
 
 (define (ji-priv-tok-def pmap key)
   (let ((tok (rawget pmap key)))
-    (if (not (es-nil? tok))
+    (if (not (= tok nil))
         tok
         (let ((nt (table)))
           (rawset pmap key nt)
           (let ((ks (rawget pmap "%keys")))
-            (if (es-nil? ks)
+            (if (= ks nil)
                 (let ((a (es-arr-new))) (es-arr-push a key) (rawset pmap "%keys" a))
                 (es-arr-push ks key)))
           nt))))
@@ -194,10 +195,10 @@
       (es-throw-type-error "Cannot add private member to non-extensible object"))
   (let ((bag (ji-priv-bag obj #t)))
     (let ((entry (rawget bag tok)))
-      (let ((has (not (es-nil? entry))))
+      (let ((has (not (= entry nil))))
         (if (or (and has (or (= kind-tag "field") (= kind-tag "method")))
-                (and has (= kind-tag "get") (not (es-nil? (rawget entry "get"))))
-                (and has (= kind-tag "set") (not (es-nil? (rawget entry "set")))))
+                (and has (= kind-tag "get") (not (= (rawget entry "get") nil)))
+                (and has (= kind-tag "set") (not (= (rawget entry "set") nil))))
             (es-throw-type-error "Cannot initialize private member twice on the same object"))
         (let ((e (if has entry (table))))
           (cond ((= kind-tag "get") (rawset e "get" val))
@@ -210,13 +211,13 @@
   (if (not (es-object-or-fn? obj))
       nil
       (let ((bag (rawget obj "[[PrivateFields]]")))
-        (if (es-nil? bag) nil (rawget bag tok)))))
+        (if (= bag nil) nil (rawget bag tok)))))
 
 (define (ji-priv-get obj key env)
   (let ((e (ji-priv-lookup obj (ji-priv-tok env key))))
     (cond ((not e) (es-throw-type-error (.. "Cannot read private member " key " from an object whose class did not declare it")))
           ((rawget e "has-v") (rawget e "v"))
-          ((not (es-nil? (rawget e "get"))) (es-fn-call (rawget e "get") obj (es-arr-new)))
+          ((not (= (rawget e "get") nil)) (es-fn-call (rawget e "get") obj (es-arr-new)))
           (else (es-throw-type-error (.. "Private member " key " was defined without a getter"))))))
 
 (define (ji-priv-set obj key val env)
@@ -224,7 +225,7 @@
     (cond ((not e) (es-throw-type-error (.. "Cannot write private member " key " to an object whose class did not declare it")))
           ((rawget e "pm") (es-throw-type-error (.. "Private method " key " is not writable")))
           ((rawget e "has-v") (rawset e "v" val) val)
-          ((not (es-nil? (rawget e "set")))
+          ((not (= (rawget e "set") nil))
            (let ((a (es-arr-new))) (es-arr-push a val) (es-fn-call (rawget e "set") obj a) val))
           (else (es-throw-type-error (.. "Private member " key " is not writable"))))))
 
@@ -239,10 +240,10 @@
       (do (es-obj-set-with obj key val (ic-has? env JI-STRICT))
           (if (es-object-or-fn? obj)
               (let ((rev (rawget obj JI-ARGS-MAP)))
-                (if (and (not (es-nil? rev)) (not (es-sym? key)))
+                (if (and (not (= rev nil)) (not (es-sym? key)))
                     (let ((sk (es-to-str key)))
                       (let ((mc (rawget rev sk)))
-                        (if (and (not (es-nil? mc)) (not (es-nil? (rawget obj sk))))
+                        (if (and (not (= mc nil)) (not (= (rawget obj sk) nil)))
                             (cell-set! mc val)))))))
           val)))
 
@@ -329,7 +330,7 @@
         (let ((d (table)))
           (rawset fp "[[JiCaller]]" #t)
           (rawset d "get" (es-fn-wrap-native (fn (this-fn a)
-            (if (or (not (es-fn? this-fn)) (rawget this-fn "[[Strict]]") (not (es-nil? (rawget this-fn ES-BOUND-TARGET))) (rawequal (rawget this-fn ES-IS-CTOR) #f))
+            (if (or (not (es-fn? this-fn)) (rawget this-fn "[[Strict]]") (not (= (rawget this-fn ES-BOUND-TARGET) nil)) (rawequal (rawget this-fn ES-IS-CTOR) #f))
                 (es-throw-type-error "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions")
                 (let ((stk (rawget ES-R "call-stack")) (dep (rawget ES-R "call-depth")))
                   (if (and (es-tbl? stk) (es-num? dep)) (ji-caller-find stk dep this-fn) ES-NULL)))) "" 0))
@@ -439,9 +440,9 @@
       (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
         (js-tick)
         (let ((add (fn (k)
-                (if (and (= (kind k) "string") (es-nil? (rawget seen k)))
+                (if (and (= (kind k) "string") (= (rawget seen k) nil))
                     (let ((loc (rawget exp-map k)))
-                      (if (not (es-nil? loc))
+                      (if (not (= loc nil))
                           (do (rawset seen k #t) (ji-mod-def-getter ns k loc mod-box))))))))
           (cond ((= tag "ExportNamed")
                  (let ((d (get s 2)) (src (get s 3)) (specs (get s 4)))
@@ -551,7 +552,7 @@
           (es-throw-syntax-error msg))
         (let ((abs (get res 1)) (ast (get res 2)))
           (let ((existing (rawget cache abs)))
-            (if (not (es-nil? existing))
+            (if (not (= existing nil))
                 existing
                 (let ((stmts (get ast 2))
                       (rec (table))
@@ -612,44 +613,53 @@
                     (ji-mod-bind-imports stmts (+ i 1) ns (loop loop 1 env) base-path cache)))))
             (ji-mod-bind-imports stmts (+ i 1) ns env base-path cache)))))
 
+; The realm (Function.prototype.caller, the global eval) is installed per realm by ji-run, before
+; any program runs. ji-run-program is the entry mix specializes: a script (no module path, which
+; is host state, so static) against the realm the host has already installed. The residual then
+; carries the program, not the realm's construction, and it does not depend on host state.
 (define (ji-run script)
   (ji-install-caller)
+  (ji-run-in script (if js-mod-cur-path (js-mod-cur-path) nil)))
+
+(define (ji-run-program script)
+  (ji-run-in script nil))
+
+(define (ji-run-in script cur-path)
   (let ((stmts (get script 2)))
-    (let ((cur-path (if js-mod-cur-path (js-mod-cur-path) nil)))
-      (let ((is-mod (or (not (es-nil? cur-path)) (ji-has-module? stmts 1))))
-        (let ((this-cell (cell (if is-mod ES-UNDEF (es-global)) JI-THIS #t))
-              (base-env (list JI-MUTS nil nil)))
-          (let ((env0 (if (or is-mod (ji-has-use-strict? stmts 1))
-                          (let ((sc (cell #t JI-STRICT #t)))
-                            (list JI-STRICT sc (list JI-THIS this-cell base-env)))
-                          (list JI-THIS this-cell base-env))))
-            (let ((mod-box (table)) (cache (if is-mod (table) nil)))
-              (let ((env (if is-mod
-                             (let ((ns (ji-mod-make-ns stmts mod-box))
-                                   (dc (cell JI-TDZ "%mod-default" #t))
-                                   (mbc (cell mod-box JI-MOD-BOX #t)))
+    (let ((is-mod (or (not (es-nil? cur-path)) (ji-has-module? stmts 1))))
+      (let ((this-cell (cell (if is-mod ES-UNDEF (es-global)) JI-THIS #t))
+            (base-env (list JI-MUTS nil nil)))
+        (let ((env0 (if (or is-mod (ji-has-use-strict? stmts 1))
+                        (let ((sc (cell #t JI-STRICT #t)))
+                          (list JI-STRICT sc (list JI-THIS this-cell base-env)))
+                        (list JI-THIS this-cell base-env))))
+          (let ((mod-box (table)) (cache (if is-mod (table) nil)))
+            (let ((env (if is-mod
+                           (let ((ns (ji-mod-make-ns stmts mod-box))
+                                 (dc (cell JI-TDZ "%mod-default" #t))
+                                 (mbc (cell mod-box JI-MOD-BOX #t)))
+                             (if (not (es-nil? cur-path))
+                                 (let ((rec (table)))
+                                   (rawset rec "path" cur-path)
+                                   (rawset rec "stmts" stmts)
+                                   (rawset rec "box" mod-box)
+                                   (rawset rec "ns" ns)
+                                   (rawset rec "eval" #t)
+                                   (rawset cache cur-path rec)))
+                             (let ((e0 (ji-hoist-lex stmts 1 (list JI-MOD-BOX mbc (list "%mod-default" dc env0)))))
+                               (rawset mod-box "env" e0)
+                               (rawset mod-box "cache" cache)
                                (if (not (es-nil? cur-path))
-                                   (let ((rec (table)))
-                                     (rawset rec "path" cur-path)
-                                     (rawset rec "stmts" stmts)
-                                     (rawset rec "box" mod-box)
-                                     (rawset rec "ns" ns)
-                                     (rawset rec "eval" #t)
-                                     (rawset cache cur-path rec)))
-                               (let ((e0 (ji-hoist-lex stmts 1 (list JI-MOD-BOX mbc (list "%mod-default" dc env0)))))
-                                 (rawset mod-box "env" e0)
-                                 (rawset mod-box "cache" cache)
+                                   (let ((cr (rawget cache cur-path)))
+                                     (if (es-tbl? cr) (do (rawset cr "env" e0) (rawset mod-box "rec" cr)))))
+                               (let ((e2 (ji-mod-bind-imports stmts 1 ns e0 cur-path cache)))
+                                 (rawset mod-box "env" e2)
                                  (if (not (es-nil? cur-path))
-                                     (let ((cr (rawget cache cur-path)))
-                                       (if (es-tbl? cr) (do (rawset cr "env" e0) (rawset mod-box "rec" cr)))))
-                                 (let ((e2 (ji-mod-bind-imports stmts 1 ns e0 cur-path cache)))
-                                   (rawset mod-box "env" e2)
-                                   (if (not (es-nil? cur-path))
-                                       (let ((cr (rawget cache cur-path))) (if (es-tbl? cr) (rawset cr "env" e2))))
-                                   e2)))
-                             (ji-hoist-lex stmts 1 env0))))
-                (with-return (fn (ret)
-                  (ji-hoist stmts 1 env ret #f)))))))))))
+                                     (let ((cr (rawget cache cur-path))) (if (es-tbl? cr) (rawset cr "env" e2))))
+                                 e2)))
+                           (ji-hoist-lex stmts 1 env0))))
+              (with-return (fn (ret)
+                (ji-hoist stmts 1 env ret #f))))))))))
 
 ; ---- hoisting ----
 
@@ -934,7 +944,7 @@
                         (es-arr-push (cell-get dc) rec)))))))))
 
 (define (ji-is-control-unwind? res)
-  (and (es-tbl? res) (not (es-err? res)) (es-nil? (rawget res ES-TAG-KEY)) (not (es-nil? (rawget res "n")))))
+  (and (es-tbl? res) (not (es-err? res)) (= (rawget res ES-TAG-KEY) nil) (not (= (rawget res "n") nil))))
 
 (define (ji-dispose-all items i has-err err)
   (if (< i 0)
@@ -1253,10 +1263,10 @@
   (if (< i n)
       (do (js-tick)
           (let ((k (es-arg ks i)))
-            (if (and (= (kind k) "string") (es-nil? (rawget seen k)))
+            (if (and (= (kind k) "string") (= (rawget seen k) nil))
                 (let ((d (es-get-own-desc obj k)))
                   (rawset seen k #t)
-                  (if (and (or (es-nil? d) (not (= (rawget d "enumerable") #f)))
+                  (if (and (or (= d nil) (not (= (rawget d "enumerable") #f)))
                            (not (and (= k "__proto__") (= obj (rawget ES-R "Object.prototype")))))
                       (es-arr-push out k)))))
           (ji-forin-add-keys obj out seen ks (+ i 1) n))))
@@ -1495,14 +1505,14 @@
   (let ((base (cond ((= (kind key) "string") key)
                     ((es-sym? key)
                      (let ((d (rawget key ES-SYM-DESC)))
-                       (if (or (es-undef? d) (es-nil? d)) "" (.. "[" d "]"))))
+                       (if (or (es-undef? d) (= d nil)) "" (.. "[" d "]"))))
                     (else #f))))
     (if base (if prefix (.. prefix base) base) #f)))
 
 (define (ji-set-fn-name v init-expr name)
   (if (and init-expr name (= (kind name) "string") (ji-is-anon-fn-expr init-expr) (es-object-or-fn? v))
       (let ((cur (rawget v "name")))
-        (if (or (es-nil? cur) (= cur ""))
+        (if (or (= cur nil) (= cur ""))
             (let ((descs (es-ensure-descs v)) (nd (table)))
               (rawset nd "value" name) (rawset nd "writable" #f)
               (rawset nd "enumerable" #f) (rawset nd "configurable" #t)
@@ -1642,7 +1652,7 @@
           (let ((k (es-arg ks i)))
             (if (not (ji-member? k excluded))
                 (let ((d (es-get-own-desc src k)))
-                  (if (and (not (es-nil? d)) (not (= (rawget d "enumerable") #f)))
+                  (if (and (not (= d nil)) (not (= (rawget d "enumerable") #f)))
                       (es-obj-set out k (es-obj-get src k))))))
           (ji-copy-data-props-loop out src excluded ks (+ i 1) n))))
 
@@ -1755,7 +1765,7 @@
             (ji-fn-length params (+ i 1))))))
 
 (define (ji-await-val v)
-  (cond ((and (es-tbl? v) (not (es-nil? (rawget v "[[PromiseState]]"))))
+  (cond ((and (es-tbl? v) (not (= (rawget v "[[PromiseState]]") nil)))
          (if (= (rawget v "[[PromiseState]]") "pending")
              (let ((drain (rawget ES-R "drain-jobs")) (was-draining (rawget ES-R "draining-jobs")))
                (if (es-fn? drain)
@@ -1866,7 +1876,7 @@
         (ok (if (and (= obj (es-global))
                      (let ((sv (rawget obj "[[JiVars]]")) (ds (es-get-descs obj)))
                        (and (es-tbl? sv) (rawget sv pk)
-                            (or (es-nil? ds) (es-nil? (rawget ds pk))))))
+                            (or (= ds nil) (= (rawget ds pk) nil)))))
                 #f
                 (es-obj-delete obj key))))
     (if (and (not ok) (ic-has? env JI-STRICT))
@@ -1933,14 +1943,14 @@
   (let ((amc (ic-lookup env JI-ARGS-MAP)))
     (if amc
         (let ((m (rawget (cell-get amc) name)))
-          (if (and (not (es-nil? m)) (= (rawget m "c") c))
+          (if (and (not (= m nil)) (= (rawget m "c") c))
               (let ((o (rawget m "o"))
                     (k (rawget m "k")))
-                (if (not (es-nil? (rawget o k)))
+                (if (not (= (rawget o k) nil))
                     (let ((d (rawget (es-ensure-descs o) k)))
-                      (if (and (not (es-nil? d))
-                               (es-nil? (rawget d "get"))
-                               (es-nil? (rawget d "set"))
+                      (if (and (not (= d nil))
+                               (= (rawget d "get") nil)
+                               (= (rawget d "set") nil)
                                (not (= (rawget d "writable") #f)))
                           (do (rawset o k nv)
                               (rawset d "value" nv)))))))))))
@@ -2117,7 +2127,7 @@
 (define (ji-evars-set-all vars evb)
   (if vars
       (let ((k (get vars 1)))
-        (if (es-nil? (rawget evb k)) (rawset evb k ES-UNDEF))
+        (if (= (rawget evb k) nil) (rawset evb k ES-UNDEF))
         (do (js-tick) (ji-evars-set-all (get vars 3) evb)))))
 
 (define (ji-ast-any-list node i want-yield)
@@ -2162,7 +2172,7 @@
                     (if vs
                         (let ((vn (get vs 1)))
                           (js-tick)
-                          (if (and (es-tbl? gl) (not (es-nil? (rawget gl vn))))
+                          (if (and (es-tbl? gl) (not (= (rawget gl vn) nil)))
                               (es-throw-syntax-error (.. "Identifier '" vn "' has already been declared")))
                           (if (and non-ext (not (es-global-has vn)))
                               (es-throw-type-error (.. "Cannot define variable '" vn "', global object is not extensible")))
@@ -2174,12 +2184,12 @@
                           (js-tick)
                           (if (and (= (get s 1) "FuncDecl") (get s 2))
                               (let ((fnm (get s 2)))
-                                (if (and (es-tbl? gl) (not (es-nil? (rawget gl fnm))))
+                                (if (and (es-tbl? gl) (not (= (rawget gl fnm) nil)))
                                     (es-throw-syntax-error (.. "Identifier '" fnm "' has already been declared")))
                                 (if (and non-ext (not (es-global-has fnm)))
                                     (es-throw-type-error (.. "Cannot define function '" fnm "', global object is not extensible")))
                                 (let ((d (es-get-own-desc (es-global) fnm)))
-                                  (if (and (not (es-nil? d)) (= (rawget d "configurable") #f)
+                                  (if (and (not (= d nil)) (= (rawget d "configurable") #f)
                                            (or (es-desc-is-accessor? d) (= (rawget d "writable") #f) (= (rawget d "enumerable") #f)))
                                       (es-throw-type-error (.. "Cannot redeclare non-configurable global property '" fnm "'"))))))
                           (self self (+ j 1)))))))
@@ -2213,7 +2223,7 @@
   (if (>= i n) acc
       (do (js-tick)
           (let ((k (es-arg ks i)))
-            (if (and (= (kind k) "string") (es-nil? (rawget seen k)))
+            (if (and (= (kind k) "string") (= (rawget seen k) nil))
                 (do (rawset seen k #t)
                     (ji-priv-decls-arr ks (+ i 1) n seen (.. acc k ";")))
                 (ji-priv-decls-arr ks (+ i 1) n seen acc))))))
@@ -2374,12 +2384,12 @@
 
 (define (ji-set-fn-proto f key)
   (let ((p (rawget ES-R key)))
-    (if (not (es-nil? p)) (es-set-proto f p)))
+    (if (not (= p nil)) (es-set-proto f p)))
   f)
 
 (define (ji-async-iter-proto)
   (let ((ap (rawget ES-R "AsyncIterator.prototype")))
-    (if (not (es-nil? ap))
+    (if (not (= ap nil))
         ap
         (let ((np (es-obj-new-proto (rawget ES-R "Object.prototype"))))
           (es-def-method np (es-well-known-sym "asyncIterator") (fn (t a) t) 0)
@@ -2389,15 +2399,15 @@
 (define (ji-gen-base-proto is-async)
   (let ((k (if is-async "AsyncGenerator.prototype" "Generator.prototype")))
     (let ((p (rawget ES-R k)))
-      (if (not (es-nil? p))
+      (if (not (= p nil))
           p
           (let ((np (es-obj-new-proto (if is-async
                                           (ji-async-iter-proto)
                                           (let ((ip (rawget ES-R "Iterator.prototype")))
-                                            (if (es-nil? ip) (rawget ES-R "Object.prototype") ip))))))
+                                            (if (= ip nil) (rawget ES-R "Object.prototype") ip))))))
             (rawset ES-R k np)
             (let ((gfp (rawget ES-R (if is-async "AsyncGeneratorFunction.prototype" "GeneratorFunction.prototype"))))
-              (if (and (not (es-nil? gfp)) (es-nil? (rawget gfp "prototype")))
+              (if (and (not (= gfp nil)) (= (rawget gfp "prototype") nil))
                   (es-def-data-desc gfp "prototype" np #f #f #t)))
             np)))))
 

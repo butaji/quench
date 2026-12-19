@@ -1,7 +1,7 @@
 //! The QuenchCode compiler: the generating extension cogen makes of qc-interp (the seed,
 //! qc/gen/qc-compiler.qc, loaded as bytecode) takes source to a residual Block program, and the
-//! bootstrap Block compiler (`compile_chunk`) takes that to prototypes. Running a chunk, and taking
-//! its prototype.
+//! QuenchCode emitter (qc-emit.qc, natively compiled) takes that to prototypes. Running a chunk,
+//! and taking its prototype.
 
 use std::path::{Path, PathBuf};
 
@@ -9,8 +9,9 @@ use crate::block::Ref;
 use crate::hash::hash_bytes;
 use crate::proto::Proto;
 use crate::qc::image;
-use crate::qc::compile::compile_chunk;
+use crate::qc::primitives::take_proto;
 use crate::qc::expand::expand_all;
+use crate::qc::primitives;
 use crate::qc::reader::{read_all, read_data};
 use crate::value::Value;
 use crate::vm::{Roots, Vm};
@@ -81,7 +82,7 @@ pub fn datum(vm: &mut Vm, text: &[u8]) -> Value {
     vm.block_value(first)
 }
 
-/// QuenchCode `src` compiled by the bootstrap compiler (`compile_chunk`), its quoted data in the
+/// QuenchCode `src` compiled by the QuenchCode emitter (`emit_expanded`), its quoted data in the
 /// VM's store.
 pub fn bootstrap(vm: &mut Vm, src: &[u8], name: &str) -> Result<Proto, String> {
     let forms = read_all(&mut vm.blocks, src)?;
@@ -89,8 +90,8 @@ pub fn bootstrap(vm: &mut Vm, src: &[u8], name: &str) -> Result<Proto, String> {
     compile_forms(vm, Compiler::Bootstrap, forms, name)
 }
 
-/// Which compiler takes a chunk's forms: the bootstrap Block compiler, or the QuenchCode compiler
-/// (its generating function, `compiler`).
+/// Which compiler takes a chunk's forms: the QuenchCode emitter on expanded forms, or the QuenchCode
+/// compiler (its generating function, `compiler`).
 #[derive(Clone, Copy)]
 pub enum Compiler {
     Bootstrap,
@@ -102,7 +103,10 @@ pub enum Compiler {
 pub fn compile_forms(vm: &mut Vm, by: Compiler, forms: Ref, name: &str) -> Result<Proto, String> {
     vm.host.defs.record(&vm.blocks, forms, matches!(by, Compiler::Seed(_)));
     match by {
-        Compiler::Bootstrap => vm.with_blocks(|vm, b| compile_chunk(vm, b, forms, name)),
+        Compiler::Bootstrap => {
+            let expanded = vm.with_blocks(|_, b| expand_chunk(b, forms))?;
+            emit_expanded(vm, expanded, name)
+        }
         Compiler::Seed(qc) => {
             let forms = vm.with_blocks(|_, b| {
                 let list = b.list(forms).unwrap_or_default().to_vec();
@@ -115,7 +119,15 @@ pub fn compile_forms(vm: &mut Vm, by: Compiler, forms: Ref, name: &str) -> Resul
     }
 }
 
-/// The seed's prototype, compiled by the Block compiler (`cached`).
+/// The chunk `forms` (a list of source forms in `src`) expanded: a node of the expanded forms, in
+/// `src`, the input of the QuenchCode compiler (`emit_expanded`).
+pub fn expand_chunk(src: &mut crate::block::Blocks, forms: Ref) -> Result<Ref, String> {
+    let forms = src.list(forms).ok_or("qc: a chunk is a list of forms")?.to_vec();
+    let forms = crate::qc::expand::expand_all(src, &forms, crate::qc::native::stdlib::PRIM_OPS);
+    Ok(src.node_of(&forms))
+}
+
+/// The seed's prototype, compiled by the QuenchCode compiler (`cached`).
 fn seed_proto(vm: &mut Vm, seed: &str) -> Result<Proto, String> {
     cached(vm, "seed", seed, |vm| bootstrap(vm, seed.as_bytes(), "qc-compiler"))
 }
@@ -207,12 +219,39 @@ pub fn compile_data(vm: &mut Vm, qc: Value, program: Value, name: &str) -> Resul
     proto
 }
 
-/// The residual program `r` a generated compiler returned, compiled by the bootstrap compiler.
+/// The residual program `r` a generated compiler returned, compiled by the QuenchCode emitter.
 pub fn residual(vm: &mut Vm, r: Value, name: &str) -> Result<Proto, String> {
-    vm.with_blocks(|vm, b| {
-        let forms = crate::qc::residual::chunk(vm, b, r);
-        compile_chunk(vm, b, forms, name)
-    })
+    let forms = vm.with_blocks(|vm, b| crate::qc::residual::chunk(vm, b, r));
+    let expanded = vm.with_blocks(|_, b| expand_chunk(b, forms))?;
+    emit_expanded(vm, expanded, name)
+}
+
+/// The global holding a VM's QuenchCode compiler: hyphenated, so no QuenchCode name reaches it.
+const EMITTER: &str = "qc-emit";
+
+/// The QuenchCode compiler (qc-emit.qc, natively compiled into the binary) on `vm`: installed once
+/// per VM, kept as the global `qc-emit`.
+pub fn emitter(vm: &mut Vm) -> Result<Value, String> {
+    let f = vm.get_global(EMITTER);
+    if !f.is_nil() {
+        return Ok(f);
+    }
+    if vm.host.prim_roots.is_nil() {
+        primitives::register(vm);
+    }
+    let f = crate::qc::native::emit::install(vm).map_err(|e| error(vm, e))?;
+    vm.set_global(EMITTER, f);
+    Ok(f)
+}
+
+/// The prototype of the chunk `forms` (a node of expanded forms in the VM's store) named `name`,
+/// compiled by the QuenchCode compiler (`emitter`).
+pub fn emit_expanded(vm: &mut Vm, forms: Ref, name: &str) -> Result<Proto, String> {
+    let entry = emitter(vm)?;
+    let forms = vm.block_value(forms);
+    let name = vm.string(name.as_bytes());
+    let handle = vm.call(entry, &[forms, name]).map_err(|e| error(vm, e))?.first().copied().unwrap_or(Value::NIL);
+    take_proto(vm, handle).ok_or_else(|| "qc: the QuenchCode compiler made no prototype".to_string())
 }
 
 /// QuenchCode `src` compiled by the QuenchCode compiler `qc` (see `compiler`), its derived forms

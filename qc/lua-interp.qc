@@ -18,7 +18,10 @@
 (define STRUCTURAL '("li-ev" "li-block" "li-statement" "li-region" "li-label" "li-stat" "li-local" "li-effects" "li-if" "li-assign"
                      "li-store" "li-table" "li-fields" "li-items" "li-op" "li-end" "li-return"
                      "ic-ev" "ic-body" "li-const" "li-ev-at" "li-step" "li-func" "li-call"
-                     "li-local-values" "li-assign-values" "li-forin" "li-forin-body" "li-list" "li-paren" "li-params"))
+                     "li-local-values" "li-assign-values" "li-forin" "li-forin-body" "li-list" "li-paren" "li-params"
+                     "li-chk-chunk" "li-chk-stats" "li-chk-stat" "li-chk-if" "li-chk-exp" "li-chk-kids" "li-chk-val" "li-chk-func" "li-chk-targets" "li-chk-target"
+                     "li-chk-close" "li-chk-label" "li-chk-goto" "li-chk-err" "li-label-at" "li-earlier-label" "li-earlier-in" "li-back-label?" "li-fwd-label"
+                     "li-jump-scope" "li-local-between" "li-only-labels?" "li-sc-names" "li-sc-stat" "li-sc-block" "li-const-name?"))
 
 (define (ic-ev e env) (li-ev e env))
 (define (ic-body f env) (with-return (fn (ret) (li-block (get f 5) KIDS env ret nil FN-END))))
@@ -57,7 +60,7 @@
 
 (define (li-statement b i env ret brk until)
       (let ((s (get b i)) (tag (get (get b i) 1)))
-        (cond ((= tag "local") (li-closes (get s 3) KIDS env (get s 2)) (li-local s KIDS b i env env ret brk until))
+        (cond ((= tag "local") (li-local s KIDS b i env env ret brk until))
               ((= tag "localfunc")
                (let ((c (cell nil (get s 3))))
                  (let ((inner (ic-extend env (get s 3) c)))
@@ -80,7 +83,7 @@
           ((and (= j (len exprs)) (< j (len names)) (li-multi? exprs))
            (li-local-values s j b i env inner ret brk until))
           (else (let ((c (cell (at (get s 2) (li-ev-at exprs j env)) (li-name (get names j)) (ic-mut? (li-name (get names j)) env))))
-          (li-local s (+ j 1) b i env (li-attrib (get names j) (ic-extend inner (li-name (get names j)) c)) ret brk until))))))
+          (li-local s (+ j 1) b i env (ic-extend inner (li-name (get names j)) c) ret brk until))))))
 
 ; Whether the last of a list of expressions passes all its values.
 (define MULTI (tag-set '("call" "method" "vararg")))
@@ -115,7 +118,7 @@
 (define (li-stat s env ret brk)
   (let ((tag (get s 1)))
     (cond ((= tag "callstat") (li-ev (get s 3) env) nil)
-          ((= tag "assign") (li-assignable (get s 3) KIDS env (get s 2)) (li-assign (get s 3) (get s 4) KIDS env))
+          ((= tag "assign") (li-assign (get s 3) (get s 4) KIDS env))
           ((= tag "if") (li-if s KIDS env ret brk))
           ((= tag "while")
            (with-break (fn (k) (while (li-ev (get s 3) env) (li-block (get s 4) KIDS env ret k nil)))))
@@ -126,7 +129,7 @@
                                  (let ((c (cell x (get s 3) (ic-mut? (get s 3) env)))) (li-block (get s FORNUM-BODY) KIDS (ic-extend env (get s 3) c) ret k nil))))))
           ((= tag "function") (li-store (get s 3) (li-ev (get s 4) env) env))
           ((= tag "forin") (with-break (fn (k) (li-forin s env ret k))))
-          ((= tag "break") (if brk (throw brk nil) (li-error env (get s 2) (.. "break outside loop at line " (get s 2)))))
+          ((= tag "break") (if brk (throw brk nil) (fail "lua-interp: a break outside a loop, which the static check refuses")))
           ((= tag "goto") (li-goto s env))
           ((= tag "do") (li-block (get s 3) KIDS env ret brk nil))
           (else (fail (.. "lua-interp: no statement " tag))))))
@@ -268,13 +271,11 @@
 
 ; b[i..p) as a region a goto to the label b[p] leaves, then the block from the label on.
 (define (li-region b i p env ret brk until)
-  (li-scope-check b i p env)
   (with-goto (fn (k) (li-block b i (ic-extend env (li-label-key (get (get b p) 3)) (list k b)) ret brk nil)))
   (li-block b p env ret brk until))
 
 ; At a label: the end of its region when one is open, a loop when a later statement jumps back.
 (define (li-label b i env ret brk until)
-  (li-label-check b KIDS i env)
   (let ((name (get (get b i) 3)))
     (cond ((let ((open (ic-lookup env (li-label-key name)))) (and open (= (get open 2) b))) nil)
           ((li-jumps-back? b (+ i 1) name)
@@ -310,60 +311,147 @@
 (define (li-names-set names i acc) (if (> i (len names)) acc (li-names-set names (+ i 1) (assoc acc (get names i) #t))))
 
 ; A chunk {chunk, line, block, name, assigned names, has a goto, declared names}: its block, run as the main
-; function's body.
+; function's body. Lua's compile-time errors come first: the static pass checks the whole chunk, and a
+; refused chunk is the refusal alone, `(fail "name:line: message")` (the loader reports it at load).
 (define (li-run chunk)
-  (with-return (fn (ret)
-    (li-block (get chunk 3) KIDS (list FACTS #f #f (list (li-names-set (get chunk 5) KIDS (list)) (get chunk 6) (get chunk 4) (li-names-set (get chunk 7) KIDS (list)))) ret nil FN-END))))
+  (let ((bad (li-chk-chunk chunk)))
+    (if bad
+        (fail (.. (get chunk 4) ":" (get bad 1) ": " (get bad 2)))
+        (with-return (fn (ret)
+          (li-block (get chunk 3) KIDS (list FACTS #f #f (list (li-names-set (get chunk 5) KIDS (list)) (get chunk 6) (get chunk 4) (li-names-set (get chunk 7) KIDS (list)))) ret nil FN-END))))))
 
-; ---- compile-time errors: Lua's, raised while the chunk is specialized, prefixed chunk:line ----
+; ---- compile-time errors: Lua's, found by one static pass over the whole chunk before it runs
+; (li-chk-stats), so an error is raised at load, whether or not the code runs. A check returns the
+; first error in source order as {line, message}, or nil; `or` passes the first one up.
+;
+; The scope sc is the names in scope, innermost first: {name, const, outer}. The chain is the
+; blocks around the code checked, innermost first: each {block, j, repeat body, outer}, j the
+; statement of that block that holds the code. A label of such a block before j is visible to a
+; goto backward, one after j forward. inloop says a loop of the function encloses the code.
 
-(define (li-error env line msg) (fail (.. (li-fact env FACT-CHUNK) ":" line ": " msg)))
+(define (li-chk-err line msg) (list line msg))
 
-(define (li-goto s env)
-  (let ((open (ic-lookup env (li-label-key (get s 3)))))
-    (if open
-        (let ((k (get open 1))) (throw k nil))
-        (li-error env (get s 2) (.. "no visible label '" (get s 3) "' for <goto> at line " (get s 2))))))
+; The first error of the chunk's block, or nil.
+(define (li-chk-chunk chunk) (li-chk-stats (get chunk 3) KIDS nil nil #f #f))
 
-; A local declared with an attribute (<const> or <close>) is read-only: an entry under its const
-; key, found before the local itself, says so until another local of its name shadows it.
-(define (li-const-key name) (.. "<const>" name))
+; The statements of block b from b[i] on, checked in the scope sc.
+(define (li-chk-stats b i sc chain inloop rep)
+  (if (> i (len b)) nil
+      (let ((s (get b i)))
+        (or (li-chk-stat s b i sc chain inloop rep)
+            (li-chk-stats b (+ i 1) (li-sc-stat s sc) chain inloop rep)))))
 
-(define (li-attrib n env) (if (= (kind n) "string") env (ic-extend env (li-const-key (li-name n)) #t)))
+(define (li-chk-stat s b i sc chain inloop rep)
+  (let ((tag (get s 1)))
+    (cond ((= tag "callstat") (li-chk-exp (get s 3) sc))
+          ((= tag "assign") (or (li-chk-targets (get s 3) KIDS sc) (li-chk-kids s KIDS sc)))
+          ((= tag "local") (or (li-chk-kids s KIDS sc) (li-chk-close (get s 3) KIDS (get s 2))))
+          ((= tag "if") (li-chk-if s KIDS sc (li-here b i rep chain) inloop))
+          ((= tag "return") (li-chk-kids s KIDS sc))
+          ((= tag "localfunc") (li-chk-func (get s 4) (li-sc-stat s sc)))
+          ((= tag "function") (or (li-chk-target (get s 3) sc) (li-chk-exp (get s 4) sc)))
+          ((= tag "while") (or (li-chk-exp (get s 3) sc) (li-chk-stats (get s 4) KIDS sc (li-here b i rep chain) #t #f)))
+          ((= tag "repeat")
+           (or (li-chk-stats (get s 3) KIDS sc (li-here b i rep chain) #t #t) (li-chk-exp (get s 4) (li-sc-block (get s 3) KIDS sc))))
+          ((= tag "fornum")
+           (or (li-chk-val (get s 4) sc) (li-chk-val (get s 5) sc) (li-chk-val (get s 6) sc)
+               (li-chk-stats (get s FORNUM-BODY) KIDS (list (get s 3) #f sc) (li-here b i rep chain) #t #f)))
+          ((= tag "forin")
+           (or (li-chk-exp (get s 4) sc) (li-chk-stats (get s 5) KIDS (li-sc-names (get s 3) KIDS sc) (li-here b i rep chain) #t #f)))
+          ((= tag "do") (li-chk-stats (get s 3) KIDS sc (li-here b i rep chain) inloop #f))
+          ((= tag "break") (if inloop nil (li-chk-err (get s 2) (.. "break outside loop at line " (get s 2)))))
+          ((= tag "goto") (li-chk-goto s (li-here b i rep chain)))
+          ((= tag "label") (li-chk-label s b i chain))
+          (else nil))))
 
-; The names of a local statement at line: a <close> one is refused at compile time (as lua.qc did).
-(define (li-closes names j env line)
-  (cond ((> j (len names)) nil)
-        ((and (= (kind (get names j)) "table") (= (get (get names j) 4) "close")) (li-error env line "<close> variables are not supported"))
-        (else (li-closes names (+ j 1) env line))))
+; The frame of the statement b[i] (with its block's repeat-body flag) on the chain of its blocks.
+(define (li-here b i rep chain) (list (list b i rep) chain))
 
-(define (li-const? name env)
-  (cond ((not env) #f)
-        ((= (get env 1) name) #f)
-        ((= (get env 1) (li-const-key name)) #t)
-        (else (li-const? name (get env 3)))))
+; An if's tests and blocks from s[j]; an odd last block is the else.
+(define (li-chk-if s j sc here inloop)
+  (cond ((> j (len s)) nil)
+        ((= j (len s)) (li-chk-stats (get s j) KIDS sc here inloop #f))
+        (else (or (li-chk-exp (get s j) sc)
+                  (li-chk-stats (get s (+ j 1)) KIDS sc here inloop #f)
+                  (li-chk-if s (+ j 2) sc here inloop)))))
 
-; The targets ts[j..] of an assignment at `line` are no read-only locals.
-(define (li-assignable ts j env line)
-  (cond ((> j (len ts)) nil)
-        ((and (= (get (get ts j) 1) "name") (li-const? (get (get ts j) 3) env))
-         (li-error env line (.. "attempt to assign to const variable '" (get (get ts j) 3) "'")))
-        (else (li-assignable ts (+ j 1) env line))))
+; Expressions: a function body is checked in its own chain (no labels or loops of the enclosing
+; code are visible), every other node's parts in turn.
+(define (li-chk-exp e sc) (if (= (get e 1) "func") (li-chk-func e sc) (li-chk-kids e KIDS sc)))
+(define (li-chk-kids e j sc)
+  (if (> j (len e)) nil (or (li-chk-val (get e j) sc) (li-chk-kids e (+ j 1) sc))))
+(define (li-chk-val v sc) (if (= (kind v) "table") (li-chk-exp v sc) nil))
+(define (li-chk-func e sc) (li-chk-stats (get e 5) KIDS (li-sc-names (get e 3) KIDS sc) nil #f #f))
 
-; The label b[i] is the first of its name in block b (from b[j]).
-(define (li-label-check b j i env)
-  (cond ((>= j i) nil)
-        ((and (= (get (get b j) 1) "label") (= (get (get b j) 3) (get (get b i) 3)))
-         (li-error env (get (get b i) 2) (.. "label '" (get (get b i) 3) "' already defined on line " (get (get b j) 2))))
-        (else (li-label-check b (+ j 1) i env))))
+; Assignment to a <const> or <close> local: the target's name is the innermost one in scope.
+(define (li-chk-targets ts j sc)
+  (if (> j (len ts)) nil (or (li-chk-target (get ts j) sc) (li-chk-targets ts (+ j 1) sc))))
+(define (li-chk-target t sc)
+  (if (and (= (get t 1) "name") (li-const-name? (get t 3) sc))
+      (li-chk-err (get t 2) (.. "attempt to assign to const variable '" (get t 3) "'"))
+      nil))
 
-; A goto in b[i] to the label b[p] enters no local's scope: no local is declared between them,
-; or only labels follow the label (the end of the block is past every scope).
-(define (li-scope-check b i p env)
-  (let ((l (li-local-between b (+ i 1) p)) (name (get (get b p) 3)))
-    (if (and l (not (li-only-labels? b (+ p 1))))
-        (li-error env (get (get b p) 2)
-                  (.. "<goto " name "> at line " (li-goto-line (get b i) name) " jumps into the scope of local '" l "'")))))
+(define (li-chk-close ns j line)
+  (cond ((> j (len ns)) nil)
+        ((and (= (kind (get ns j)) "table") (= (get (get ns j) 4) "close"))
+         (li-chk-err line "<close> variables are not supported"))
+        (else (li-chk-close ns (+ j 1) line))))
+
+; ---- labels and gotos, as lparser.c: a goto jumps back to a label before it in an enclosing
+; block of its function, or forward to the first label after it in such a block; a forward jump
+; may not enter the scope of a local, unless the label ends its block.
+
+; The label named `name` at b[p], p from `from` to `to`, or nil.
+(define (li-label-at b name p to)
+  (cond ((> p to) nil)
+        ((and (= (get (get b p) 1) "label") (= (get (get b p) 3) name)) p)
+        (else (li-label-at b name (+ p 1) to))))
+
+; A label named `name` before b[i] in b or in the enclosing blocks of this function: its statement.
+(define (li-earlier-label b i chain name)
+  (let ((p (li-label-at b name KIDS (- i 1))))
+    (if p (get b p) (li-earlier-in chain name))))
+
+(define (li-earlier-in chain name)
+  (if (not chain) nil
+      (let ((f (get chain 1)))
+        (let ((p (li-label-at (get f 1) name KIDS (- (get f 2) 1))))
+          (if p (get (get f 1) p) (li-earlier-in (get chain 2) name))))))
+
+(define (li-chk-label s b i chain)
+  (let ((e (li-earlier-label b i chain (get s 3))))
+    (if e (li-chk-err (get s 2) (.. "label '" (get s 3) "' already defined on line " (get e 2))) nil)))
+
+; Whether a label `name` is before the goto in one of the blocks of the chain.
+(define (li-back-label? chain name)
+  (and chain
+       (or (li-label-at (get (get chain 1) 1) name KIDS (- (get (get chain 1) 2) 1))
+           (li-back-label? (get chain 2) name))))
+
+; The innermost block of the chain with a label `name` after its statement: {frame, p}, or nil.
+(define (li-fwd-label chain name)
+  (if (not chain) nil
+      (let ((f (get chain 1)))
+        (let ((p (li-label-at (get f 1) name (+ (get f 2) 1) (len (get f 1)))))
+          (if p (list f p) (li-fwd-label (get chain 2) name))))))
+
+(define (li-chk-goto s here)
+  (let ((name (get s 3)) (line (get s 2)))
+    (if (li-back-label? here name) nil
+        (let ((hit (li-fwd-label here name)))
+          (if hit
+              (li-jump-scope (get hit 1) (get hit 2) name line)
+              (li-chk-err line (.. "no visible label '" name "' for <goto> at line " line)))))))
+
+; A forward jump to the label b[p] of frame f: an error when a local is declared between the goto's
+; statement and the label, unless the label ends its block (no local is then in scope) and the
+; block is not a repeat body (its until sees the locals).
+(define (li-jump-scope f p name gline)
+  (let ((b (get f 1)))
+    (let ((l (li-local-between b (+ (get f 2) 1) p)))
+      (if (and l (or (get f 3) (not (li-only-labels? b (+ p 1)))))
+          (li-chk-err (get (get b p) 2) (.. "<goto " name "> at line " gline " jumps into the scope of local '" l "'"))
+          nil))))
 
 ; The first local declared in b[j..p), or #f.
 (define (li-local-between b j p)
@@ -374,11 +462,30 @@
 
 (define (li-only-labels? b j) (or (> j (len b)) (and (= (get (get b j) 1) "label") (li-only-labels? b (+ j 1)))))
 
-; The line of the first goto to `name` in tree t, or #f.
-(define (li-goto-line t name)
-  (cond ((not (= (kind t) "table")) #f)
-        ((and (= (get t 1) "goto") (= (get t 3) name)) (get t 2))
-        (else (li-goto-line-from t 1 name))))
+; ---- the scope of the static pass ----
 
-(define (li-goto-line-from t i name)
-  (if (> i (len t)) #f (or (li-goto-line (get t i) name) (li-goto-line-from t (+ i 1) name))))
+(define (li-sc-names ns j sc)
+  (if (> j (len ns)) sc
+      (li-sc-names ns (+ j 1) (list (li-name (get ns j)) (= (kind (get ns j)) "table") sc))))
+
+(define (li-sc-stat s sc)
+  (let ((tag (get s 1)))
+    (cond ((= tag "local") (li-sc-names (get s 3) KIDS sc))
+          ((= tag "localfunc") (list (get s 3) #f sc))
+          (else sc))))
+
+; The scope after the statements of block b from b[i]: every local they declare.
+(define (li-sc-block b i sc) (if (> i (len b)) sc (li-sc-block b (+ i 1) (li-sc-stat (get b i) sc))))
+
+(define (li-const-name? name sc)
+  (cond ((not sc) #f)
+        ((= (get sc 1) name) (get sc 2))
+        (else (li-const-name? name (get sc 3)))))
+
+; ---- the runtime's goto and label lookups (the static pass has checked them) ----
+
+(define (li-goto s env)
+  (let ((open (ic-lookup env (li-label-key (get s 3)))))
+    (if open
+        (let ((k (get open 1))) (throw k nil))
+        (fail (.. "lua-interp: no visible label '" (get s 3) "', which the static check refuses")))))

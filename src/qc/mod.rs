@@ -1,11 +1,11 @@
-//! QuenchCode: the reader, the bootstrap compiler, and the compiler primitives that let compilers
+//! QuenchCode: the reader, the QuenchCode emitter, and the compiler primitives that let compilers
 //! written in QuenchCode build prototypes.
 
 pub mod algebra;
 pub mod boot;
 pub mod disk;
 pub mod builder;
-pub mod compile;
+pub mod emit_tests;
 pub mod disasm;
 pub mod expand;
 pub mod heap;

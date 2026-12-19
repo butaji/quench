@@ -1,5 +1,5 @@
 //! Building one prototype: the one home of emitting, patching, constant deduplication, nested
-//! prototypes, upvalue descriptors and sites. The Rust bootstrap compiler and the compiler
+//! prototypes, upvalue descriptors and sites. The QuenchCode emitter (qc-emit.qc) and the compiler
 //! primitives QuenchCode compilers call (`emit`, `const`, `child`, ...) both build through it.
 
 use crate::hash::FastMap;
@@ -25,11 +25,6 @@ pub struct Builder {
 /// The op called `name` in op.rs.
 pub fn op_named(name: &[u8]) -> Option<Op> {
     NAMES.iter().position(|n| n.as_bytes() == name).and_then(|i| Op::from_u8(i as u8))
-}
-
-/// The jump offset `d` that reaches `target` from the instruction at `pc`.
-pub fn offset(pc: usize, target: usize) -> u16 {
-    (target as isize - (pc as isize + 1)) as i16 as u16
 }
 
 fn index(n: usize, what: &str) -> Result<u16, String> {
@@ -86,9 +81,12 @@ impl Builder {
         self.proto.code[pc] = Ins::new(op, i.a() as u8, i.b() as u16, i.c() as u16, d);
     }
 
-    /// Points the jump at `pc` to `target`.
-    pub fn patch_to(&mut self, pc: usize, target: usize) {
-        self.patch_d(pc, offset(pc, target));
+    /// Sets operand `a` of the instruction at `pc` (the one a block's exit closes, once its label
+    /// is known).
+    pub fn patch_a(&mut self, pc: usize, a: u8) {
+        let i = self.proto.code[pc];
+        let op = Op::from_u8(i.code()).expect("an emitted op");
+        self.proto.code[pc] = Ins::new(op, a, i.b() as u16, i.c() as u16, i.d() as u16);
     }
 
     pub fn constant(&mut self, v: Value) -> Result<u16, String> {
@@ -175,7 +173,7 @@ mod tests {
         assert_eq!(b.constant(Value::int(7)).unwrap(), 0);
         let j = b.emit(Op::Jmp, 0, 0, 0, 0);
         b.emit(Op::Return0, 0, 0, 0, 0);
-        b.patch_to(j, 0);
+        b.patch_d(j, (-1i16) as u16);
         assert_eq!(b.proto.code[j].sd(), -1);
         assert_eq!(op_named(b"TailCall"), Some(Op::TailCall));
         assert_eq!(op_named(b"Nope"), None);

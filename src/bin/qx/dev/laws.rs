@@ -31,6 +31,7 @@ const MODULES: &[(&str, &[RustLaw])] = &[
     ("par", ql::qc::par::tests::LAWS),
     ("lua-mix", ql::qc::mix::lua_tests::LAWS),
     ("differential", ql::qc::mix::differential::LAWS),
+    ("emit", ql::qc::emit_tests::LAWS),
     ("jones", ql::qc::mix::jones::LAWS),
 ];
 
