@@ -214,12 +214,23 @@
           (if (es-nil? pa) #f
               (and (rawequal (es-arg pa 0) (es-arg pb 0)) (= (es-arg pa 1) (es-arg pb 1))))))))
 
+(define (es-bi-cmp-num bi n)
+  (cond ((es-nan? n) nil)
+        ((not (js-float-is-finite n)) (if (> n 0) -1 1))
+        (else
+         (let ((t (es-trunc n)))
+           (let ((ns (if (= t 0) "0" (ES-STR-FMT "%.0f" t))))
+             (let ((c (es-bi-cmp-signed (rawget bi ES-PRIM-VAL) ns)))
+               (if (or (es-nil? c) (not (= c 0)) (= t n))
+                   c
+                   (if (> n 0) -1 1))))))))
+
 (define (es-abstract-eq a b)
   (cond ((and (es-nullish? a) (es-nullish? b)) #t)
         ((or (es-nullish? a) (es-nullish? b)) #f)
         ((and (es-bigint? a) (es-bigint? b)) (es-strict-eq a b))
-        ((and (es-bigint? a) (es-num? b)) (and (js-float-is-finite b) (= (es-bigint-to-num a) b)))
-        ((and (es-num? a) (es-bigint? b)) (and (js-float-is-finite a) (= a (es-bigint-to-num b))))
+        ((and (es-bigint? a) (es-num? b)) (let ((c (es-bi-cmp-num a b))) (and (not (es-nil? c)) (= c 0))))
+        ((and (es-num? a) (es-bigint? b)) (let ((c (es-bi-cmp-num b a))) (and (not (es-nil? c)) (= c 0))))
         ((and (es-bigint? a) (es-str? b)) (es-bi-eq-str a b))
         ((and (es-str? a) (es-bigint? b)) (es-bi-eq-str b a))
         ((and (es-num? a) (es-str? b)) (es-strict-eq a (es-str-to-num b)))
@@ -576,6 +587,12 @@
                (let ((ns (es-str-to-bi-dec l)))
                  (let ((c (if (es-nil? ns) nil (es-bi-cmp-signed ns (rawget r ES-PRIM-VAL)))))
                    (if (es-nil? c) #f (if le? (<= c 0) (< c 0))))))
+              ((and (es-bigint? l) (es-num? r))
+               (let ((c (es-bi-cmp-num l r)))
+                 (if (es-nil? c) #f (if le? (<= c 0) (< c 0)))))
+              ((and (es-num? l) (es-bigint? r))
+               (let ((c (es-bi-cmp-num r l)))
+                 (if (es-nil? c) #f (if le? (>= c 0) (> c 0)))))
               (else
                (let ((x (es-cmp-val l)))
                  (let ((y (es-cmp-val r)))

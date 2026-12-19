@@ -291,9 +291,11 @@
                                (intl-valid-exts? parts (+ i 1) n seen cur-ext t-seen)))))))
                 (else (intl-valid-exts? parts (+ i 1) n seen cur-ext t-seen)))))))
 
+(define INTL-BAD-TAGS (intl-words "en-gb-oed no-bok no-nyn sgn-ils zh-min zh-min-nan"))
+
 (define (intl-valid-tag? tag)
   (if (or (not (es-str? tag)) (= (js-str-len tag) 0)
-          (let ((lt (js-str-to-lower tag))) (or (= lt "en-gb-oed") (= lt "no-nyn") (= lt "sgn-ils")))) #f
+          (intl-in-arr? INTL-BAD-TAGS (js-str-to-lower tag) 0 6)) #f
       (let ((parts (es-arr-from-raw-tbl (js-str-split tag "-"))))
         (let ((np (es-arr-len parts)))
           (if (= np 0) #f
@@ -544,6 +546,20 @@
     (or (and (= n 2) (intl-all-pred? s intl-is-alpha 0 2))
         (and (= n 3) (intl-all-pred? s intl-is-digit 0 3)))))
 
+(define (intl-gf-var-find lang vp i n)
+  (js-tick)
+  (if (>= i n) ES-NIL
+      (let ((v (es-arg vp i)))
+        (let ((a (rawget INTL-GRANDFATHERED (.. lang "-" v))))
+          (if (not (es-nil? a)) (record "lang" a "drop" v)
+              (intl-gf-var-find lang vp (+ i 1) n))))))
+
+(define (intl-gf-drop-var vp drop i n acc)
+  (js-tick)
+  (if (>= i n) acc
+      (let ((v (es-arg vp i)))
+        (intl-gf-drop-var vp drop (+ i 1) n (if (= v drop) acc (if (= acc "") v (.. acc "-" v)))))))
+
 (define (intl-parse-locale tag opts)
   (let ((canon (intl-canon-tag tag)) (o (intl-to-options opts)))
     (let ((parts (es-arr-from-raw-tbl (js-str-split canon "-"))))
@@ -587,19 +603,28 @@
                                 (let ((vp (es-arr-from-raw-tbl (js-str-split (js-str-to-lower vars) "-"))))
                                   (when (not (intl-valid-variants-parts? vp 0 (es-arr-len vp))) (es-throw-range-error (.. "Invalid variants: " vars)))
                                   (intl-collect-variants vp 0 (es-arr-len vp) "")))))
-                (let ((raw-base (.. c-lang (if (es-undef? c-script) "" (.. "-" c-script)) (if (es-undef? c-region) "" (.. "-" c-region))
-                                    (if (es-undef? c-vars) "" (.. "-" c-vars)))))
-                  (let ((g-alias (rawget INTL-GRANDFATHERED (js-str-to-lower raw-base))))
-                    (let ((is-g (not (es-nil? g-alias))))
-                      (record
-                        "baseName" (if is-g g-alias raw-base)
-                        "language" (if is-g g-alias c-lang)
-                        "script" (if is-g ES-UNDEF c-script)
-                        "region" (if is-g ES-UNDEF c-region)
-                        "variants" (if is-g ES-UNDEF c-vars)
-                        "calendar" cal "collation" col "hourCycle" hc "caseFirst" cf
-                        "numeric" num-val "rawNum" raw-num
-                        "numberingSystem" num-sys "firstDayOfWeek" fdw-def))))))))))))
+                (let ((gfv (if (and (es-undef? c-script) (es-undef? c-region) (not (es-undef? c-vars)))
+                               (let ((vp (es-arr-from-raw-tbl (js-str-split c-vars "-"))))
+                                 (let ((hit (intl-gf-var-find c-lang vp 0 (es-arr-len vp))))
+                                   (if (es-nil? hit) ES-NIL
+                                       (let ((nv (intl-gf-drop-var vp (rawget hit "drop") 0 (es-arr-len vp) "")))
+                                         (record "lang" (rawget hit "lang") "vars" (if (= nv "") ES-UNDEF nv))))))
+                               ES-NIL)))
+                  (let ((el (if (es-nil? gfv) c-lang (rawget gfv "lang")))
+                        (ev (if (es-nil? gfv) c-vars (rawget gfv "vars"))))
+                    (let ((raw-base (.. el (if (es-undef? c-script) "" (.. "-" c-script)) (if (es-undef? c-region) "" (.. "-" c-region))
+                                        (if (es-undef? ev) "" (.. "-" ev)))))
+                      (let ((g-alias (rawget INTL-GRANDFATHERED (js-str-to-lower raw-base))))
+                        (let ((is-g (not (es-nil? g-alias))))
+                          (record
+                            "baseName" (if is-g g-alias raw-base)
+                            "language" (if is-g g-alias el)
+                            "script" (if is-g ES-UNDEF c-script)
+                            "region" (if is-g ES-UNDEF c-region)
+                            "variants" (if is-g ES-UNDEF ev)
+                            "calendar" cal "collation" col "hourCycle" hc "caseFirst" cf
+                            "numeric" num-val "rawNum" raw-num
+                            "numberingSystem" num-sys "firstDayOfWeek" fdw-def))))))))))))))
 
 ; ---- String, math & number formatting helpers ----
 
