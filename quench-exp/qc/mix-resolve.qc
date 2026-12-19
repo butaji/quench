@@ -11,14 +11,15 @@
 ;   ("cell" slot init body name mut) ("steal" slot param-slot body name mut) ("cget" slot) ("cset" slot e)
 ;   ("esc" "ret"|"brk"|"jmp" slot body) ("throw" slot e) ("gget" name) ("gset" name e)
 ;   ("at" line e) ("loop" c body) ("for" slot start limit step body) ("forin" slots f s ctl body) ("letv" slots e body)
-;   ("va" slot body) ("varef" slot) ("throw*" slot args...) ("fnc" slot params vararg body)
+;   ("va" slot body) ("vaview" h slot args...) ("throw*" slot args...) ("fnc" slot params vararg body)
 ;   ("letvc" slot params e body) ("forinc" slot params f s ctl body)
 ; Beyond QuenchCode the subject language has cells ((let ((c (cell e))) ...), cell-get,
 ; cell-set!: a cell is a residual variable), escapes ((with-return (fn (k) ...)),
 ; (with-break (fn (k) (while ...))), (with-goto (fn (k) body...)), (throw k v)), globals by name (global-get, global-set!),
 ; the numeric loop (for (x start limit step) body...), method calls (method o name args...), and
 ; QuenchCode's multiple values: call*, list*, let-values, forin, and a function's varargs as
-; (let ((va (call* va-pack (...)))) ...) read by (va-all va), all residual as themselves.
+; (let ((va (call* va-pack (...)))) ...) read by (va-all va), (va-count va), (va-get va i) and
+; (va-rest va i), all residual as themselves.
 
 (define (bta-error msg) (fail (.. "mix bta: " msg)))
 (define (sym? t) (= (kind t) "string"))
@@ -246,7 +247,12 @@
 (put! RS-SPECIAL "forin" rs-forin)
 (put! RS-SPECIAL "let-values" rs-letv)
 (put! RS-SPECIAL "call*" rs-call*)
-(put! RS-SPECIAL "va-all" (fn (e sc fi fp) (list "varef" (local-slot (get e 2) sc))))
+; A view of a function's varargs: its subject form, over the vararg local, is the residual form h.
+(define (rs-va-view h) (fn (e sc fi fp) (rs-from (list "vaview" h (local-slot (get e 2) sc)) e 3 sc fi fp)))
+(put! RS-SPECIAL "va-all" (rs-va-view "..."))
+(put! RS-SPECIAL "va-count" (rs-va-view "nargs"))
+(put! RS-SPECIAL "va-get" (rs-va-view "get-va"))
+(put! RS-SPECIAL "va-rest" (rs-va-view "va-from"))
 (put! RS-SPECIAL "cell" (fn (e sc fi fp) (bta-error "a cell is made only as a let binding")))
 (put! RS-SPECIAL "cell-get" (fn (e sc fi fp) (list "cget" (local-slot (get e 2) sc))))
 (put! RS-SPECIAL "cell-set!" (fn (e sc fi fp) (list "cset" (local-slot (get e 2) sc) (rs (get e 3) sc fi fp))))

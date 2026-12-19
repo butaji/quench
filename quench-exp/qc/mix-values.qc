@@ -27,11 +27,11 @@
 
 
 ; ("VA" slot body): the varargs of the function being specialized, read where (va-all va) is.
-; ("VAREF" slot): (...).
+; ("VAVIEW" h slot args...): a view of them, (...), (nargs), (get-va i) or (va-from i), as itself.
 ; ("THROWS" slot args...): a return of all the values; the escape is the function's own.
 (define (sd-values e t env st)
   (cond ((= t "VA") (sx (get e 3) (assoc env (get e 2) (list "va" (get st "fnd"))) st))
-        ((= t "VAREF") (va-ref (get env (get e 2)) st))
+        ((= t "VAVIEW") (va-ref (get env (get e 3)) st) (prepend (get e 2) (sx-list e 4 env st)))
         ((= t "THROWS") (return-all e env st))
         ((= t "LETV") (let ((b (fresh-all (get e 2) env st)))
                         (list "let-values" (list (get b 1) (sx (get e 3) env st)) (sx (get e 4) (get b 2) st))))
@@ -46,8 +46,7 @@
 (define (at-line line c) (if (constant? c) c (list "at" line c)))
 
 (define (va-ref va st)
-  (if (not (= (get va 2) (get st "fnd"))) (fail "mix: varargs read across a function"))
-  (list "..."))
+  (if (not (= (get va 2) (get st "fnd"))) (fail "mix: varargs read across a function")))
 
 (define (return-all e env st)
   (let ((k (get env (get e 2))))

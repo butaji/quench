@@ -34,7 +34,7 @@ impl<'h> Compiler<'h> {
         self.b().patch_to(back, start);
         self.land(&exits);
         self.land(&breaks);
-        self.nil(dst);
+        self.nil(dst)?;
         Ok(())
     }
 
@@ -67,7 +67,7 @@ impl<'h> Compiler<'h> {
         self.land(&[prep]);
         self.land(&breaks);
         self.restore(m);
-        self.nil(dst);
+        self.nil(dst)?;
         Ok(())
     }
 
@@ -103,7 +103,7 @@ impl<'h> Compiler<'h> {
         self.b().patch_to(back, start);
         self.land(&breaks);
         self.restore(m);
-        self.nil(dst);
+        self.nil(dst)?;
         Ok(())
     }
 

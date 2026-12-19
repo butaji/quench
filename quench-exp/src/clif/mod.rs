@@ -1,26 +1,16 @@
-//! dev-clif: the QuenchCode op Blocks (qc/ops/*.qc) printed as Cranelift IR and compiled in memory.
+//! The QuenchCode op Blocks (qc/ops/*.qc) printed as Cranelift IR and compiled in memory.
 //!
 //! The same Blocks `qc_ops!` prints as Rust, read by the same reader into the same model
 //! (`qc-macro/src/defop/model.rs`, included by path), printed by a second algebra: one rule per
 //! Block form (`form.rs`), per primitive kind (`call.rs`) and per leaf (`cx.rs`), none per op.
 //! Editing a Block and recompiling takes milliseconds, with no rustc. A dev tool: the release
-//! binary never links it.
+//! binary never links it (feature `clif`).
 
 #[path = "../../qc-macro/src/defop/model.rs"]
 #[allow(dead_code)]
 mod model;
-#[path = "../../src/qc/reader.rs"]
-#[allow(dead_code)]
-mod reader;
-#[path = "../../src/block/mod.rs"]
-#[allow(dead_code)]
-pub mod block;
-#[path = "../../src/hash.rs"]
-#[allow(dead_code)]
-mod hash;
-#[path = "../../src/value.rs"]
-#[allow(dead_code)]
-mod value;
+use crate::qc::reader;
+use crate::block;
 
 mod call;
 mod cx;

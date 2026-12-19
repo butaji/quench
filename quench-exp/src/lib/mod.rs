@@ -31,21 +31,29 @@ pub fn open_all(vm: &mut Vm) {
 /// `ipairs` returns).
 const INTERNAL: char = '%';
 
-/// Registers natives by qualified name: `"lib.f"` is field `f` of the global table `lib` (made when
-/// absent), a name without a dot a global.
+/// Registers natives by qualified name (`register_value`).
 pub fn register(vm: &mut Vm, natives: &[(&str, NativeFn)]) {
-    for &(name, f) in natives.iter().filter(|(name, _)| !name.starts_with(INTERNAL)) {
-        let Some((lib, field)) = name.split_once('.') else {
-            vm.register_native(name, f);
-            continue;
-        };
-        let mut t = vm.get_global(lib);
-        if t.is_nil() {
-            t = vm.table();
-            vm.set_global(lib, t);
-        }
-        set_field_fn(vm, t, field, f);
+    for &(name, f) in natives {
+        let v = vm.native(f);
+        register_value(vm, name, v);
     }
+}
+
+/// Sets the library function `name` to `v`: `"lib.f"` is field `f` of the global table `lib`
+/// (made when absent), a name without a dot a global, an `INTERNAL` name none.
+pub fn register_value(vm: &mut Vm, name: &str, v: Value) {
+    if name.starts_with(INTERNAL) {
+        return;
+    }
+    let Some((lib, field)) = name.split_once('.') else {
+        return vm.set_global(name, v);
+    };
+    let mut t = vm.get_global(lib);
+    if t.is_nil() {
+        t = vm.table();
+        vm.set_global(lib, t);
+    }
+    set_field(vm, t, field, v);
 }
 
 /// `luaL_where` level of the Lua code that called the running native.

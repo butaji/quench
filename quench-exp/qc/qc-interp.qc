@@ -6,7 +6,7 @@
 
 (define STRUCTURAL '("qi-ev" "qi-form" "qi-body" "qi-let" "qi-cond" "qi-logic" "qi-special" "qi-prim"
                      "qi-list" "qi-concat" "qi-define-or-exit" "qi-while" "qi-for" "qi-fn" "qi-return" "qi-return-values" "qi-list*"
-                     "qi-let-values" "qi-set-values" "qi-forin" "qi-forin-body" "ic-ev" "ic-body"))
+                     "qi-let-values" "qi-set-values" "qi-forin" "qi-forin-body" "qi-va-view" "ic-ev" "ic-body"))
 
 (define (ic-ev e env) (qi-ev e env))
 ; A function's body, where (return e) leaves it with e: an escape only when the body returns, so
@@ -42,6 +42,7 @@
 (define (qi-form e env)
   (let ((h (get e 1)))
     (cond ((= h "...") (let ((va (ic-lookup env "..."))) (va-all va)))
+          ((and (= (kind h) "string") (not (ic-lookup env h)) (get QI-VA h)) (qi-va-view h e env))
           ((and (= (kind h) "string") (not (ic-lookup env h)) (get QI-SPECIAL h)) (qi-special h e env))
           ((and (= (kind h) "string") (not (ic-lookup env h)) (get QI-PRIMS h)) (qi-prim h e env))
           (else (ic-call (qi-ev h env) e 2 env)))))
@@ -58,6 +59,15 @@
                               "set-values!" "forin" "pure")))
 (define QI-PRIMS (qi-tags '("+" "-" "*" "/" "//" "%" "^" "&" "|" "~" "<<" ">>" "=" "<" "<=" ">" ">="
                             "not" "len" "get" "put!" ".." "list" "table")))
+
+; The views of the varargs: (nargs), (get-va i) and (va-from i), i 0-based.
+(define QI-VA (qi-tags '("nargs" "get-va" "va-from")))
+
+(define (qi-va-view h e env)
+  (let ((va (ic-lookup env "...")))
+    (cond ((= h "nargs") (va-count va))
+          ((= h "get-va") (va-get va (qi-ev (get e 2) env)))
+          (else (va-rest va (qi-ev (get e 2) env))))))
 
 (define (qi-special h e env)
   (cond ((= h "quote") (get e 2))

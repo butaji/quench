@@ -37,7 +37,7 @@ fn lookup<'a>(table: &[(&'a str, &'a str)], s: &str) -> Option<&'a str> {
 
 /// A primitive's function path: a bare name lives in `crate::qc::primitives`, any other is
 /// relative to the crate.
-fn prim_path(f: &str) -> Vec<&str> {
+pub fn prim_path(f: &str) -> Vec<&str> {
     if f.contains("::") { std::iter::once("crate").chain(f.split("::")).collect() } else { vec!["crate", "qc", "primitives", f] }
 }
 
@@ -194,8 +194,8 @@ impl<'f> Emit<'f> {
             });
         }
         let (stmts, names) = self.anf(exprs);
-        // A multi-valued primitive (its name ends in `*`) also takes the program's results to fill.
-        let results = h.ends_with('*').then(res);
+        // A multi-valued primitive also takes the program's results to fill.
+        let results = self.multi_prims.contains(h).then(res);
         Ok(block(stmts, tried(call(&prim_path(f), [ident("vm"), slice(names)].into_iter().chain(results)))))
     }
 

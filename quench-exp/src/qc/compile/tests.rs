@@ -24,7 +24,8 @@ fn fib_uses_fused_jumps_immediates_and_globals() {
         "|fn main params=0 vararg=true regs=1 sites=1 upvals=[]
          |  0 Closure 0 0 0 0
          |  1 SetGlobal 0 0 0 0
-         |  2 Return0 0 0 0 0
+         |  2 LoadNil 0 0 0 0
+         |  3 Return1 0 0 0 0
          |  K0 = \"fib\"
          |  fn fib params=1 vararg=false regs=5 sites=2 upvals=[]
          |    0 JltI 0 2 1 1

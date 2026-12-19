@@ -12,10 +12,12 @@ pub mod heap;
 pub mod mix;
 pub mod mixrt;
 pub mod image;
+pub mod library;
 pub mod native;
 pub mod primitives;
 pub mod reader;
 pub mod rt;
+pub mod varargs;
 pub mod vm_heap;
 
 #[cfg(test)]

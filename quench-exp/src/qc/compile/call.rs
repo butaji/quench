@@ -18,7 +18,7 @@ const ONE_RESULT: u16 = 2;
 impl<'h> Compiler<'h> {
     /// The base register for a value built above it: the destination itself when it is the top
     /// temporary, else a fresh one.
-    fn base(&mut self, dst: Dst) -> R<u8> {
+    pub(super) fn base(&mut self, dst: Dst) -> R<u8> {
         match dst {
             Dst::Reg(r) if r + 1 == self.mark() => Ok(r),
             _ => self.temp(),
@@ -26,7 +26,7 @@ impl<'h> Compiler<'h> {
     }
 
     /// Moves the value built at `base` to `dst`.
-    fn deliver(&mut self, base: u8, dst: Dst) {
+    pub(super) fn deliver(&mut self, base: u8, dst: Dst) {
         match dst {
             Dst::Reg(r) if r != base => self.emit(Op::Move, r, base as u16, 0, 0),
             Dst::Tail => self.emit(Op::Return1, base, 0, 0, 0),
@@ -59,7 +59,7 @@ impl<'h> Compiler<'h> {
     }
 
     /// The base of a value built above it for `out`: an open result list starts at the top.
-    fn out_base(&mut self, out: Out) -> R<u8> {
+    pub(super) fn out_base(&mut self, out: Out) -> R<u8> {
         match out {
             Out::Dst(dst) => self.base(dst),
             Out::Results(_) => self.temp(),
@@ -85,7 +85,7 @@ impl<'h> Compiler<'h> {
     /// The call of `base` with the `n` values above it (the callee's arguments; up to the top
     /// when `open`), for `out`.
     /// Returns the call's pc.
-    fn finish_call(&mut self, base: u8, n: usize, open: bool, out: Out) -> R<usize> {
+    pub(super) fn finish_call(&mut self, base: u8, n: usize, open: bool, out: Out) -> R<usize> {
         let pc = self.b().pc();
         let b = if open { ALL_RESULTS } else { u16::try_from(n).map_err(|_| "qc: too many arguments".to_string())? };
         match out {

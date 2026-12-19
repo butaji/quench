@@ -76,6 +76,8 @@ pub struct Emit<'f> {
     pub ops: &'f crate::defop::Program,
     /// Primitive QuenchCode name → its Rust function in `crate::qc::primitives`.
     pub prims: HashMap<String, String>,
+    /// The primitives that return all their values (`try-all`), filling the program's results.
+    pub multi_prims: std::collections::HashSet<String>,
     pub strings: Vec<Vec<u8>>,
     string_index: HashMap<Vec<u8>, usize>,
     /// Quoted data and wide integers: made once, at install, from their text.
@@ -126,6 +128,7 @@ impl<'f> Emit<'f> {
             src,
             ops,
             prims,
+            multi_prims: std::collections::HashSet::new(),
             strings: Vec::new(),
             string_index: HashMap::new(),
             data: Vec::new(),

@@ -152,7 +152,7 @@
 (define (luac%1sssm3s %1 %2) (if (and (= (get %1 3) (len (get %1 2))) (luac%kqo93v %1 %2)) (luac%1ehaa51 %1 %2) (luac%aez4f9 %1 %2)))
 (define (luac%1c7lwk7 %1 %2) (let ((%4 (let ((%3 (table))) (do (put! %3 1 (get %1 1)) (put! %3 2 KIDS) (put! %3 3 (get %1 2)) (put! %3 4 (get %1 3)) (put! %3 5 (get %1 4)) %3)))) (if (> (get %4 2) (len (get %4 1))) (luac%goen6a %4 %2) (luac%cnn0su %4 %2))))
 (define (luac%bg668m %1 %2) (if (= (get %1 5) "while") (luac%t8cqhx %1 %2) (luac%vlx778 %1 %2)))
-(define (luac%1yj2584 %1 %2) (let ((%6 (assoc %1 4 (let ((%4 (let ((%3 (table))) (do (put! %3 1 (get %1 2)) (put! %3 2 "...") %3)))) (if (not (get %4 1)) (luac%47l2xx %4 %2) (luac%1rwlbg2 %4 %2)))))) (let ((%7 (get %6 4))) (do (if (not (= (get %7 2) (get %2 "fnd"))) (fail "mix: varargs read across a function")) (list "...")))))
+(define (luac%1yj2584 %1 %2) (let ((%6 (assoc %1 4 (let ((%4 (let ((%3 (table))) (do (put! %3 1 (get %1 2)) (put! %3 2 "...") %3)))) (if (not (get %4 1)) (luac%47l2xx %4 %2) (luac%1rwlbg2 %4 %2)))))) (do (let ((%7 (get %6 4))) (if (not (= (get %7 2) (get %2 "fnd"))) (fail "mix: varargs read across a function"))) (luac%1srwavt "..." (let ((%8 (table))) %8)))))
 (define (luac%dt0yag %1 %2) (if (= (get %1 3) "table") (luac%ircogv %1 %2) (luac%z1mtg8 %1 %2)))
 (define (luac%kqo93v %1 %2) (and (< (get %1 3) (len (get %1 1))) (luac%1x2tfuy %1 %2)))
 (define (luac%1ehaa51 %1 %2) (let ((%6 (let ((%3 (table))) (do (put! %3 1 (get %1 1)) (put! %3 2 (get (get %1 2) (get %1 3))) (put! %3 3 (get %1 3)) (put! %3 4 (get %1 4)) %3)))) (let ((%11 (assoc %6 5 (- (len (get %6 1)) (- (get %6 3) 1))))) (if (= (get %11 5) 2) (luac%12xnbmu %11 %2) (luac%ensi90 %11 %2)))))
