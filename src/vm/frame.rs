@@ -276,7 +276,7 @@ impl Vm {
 
     /// Closes the open upvalues of slots at or above `level`.
     #[inline]
-    pub(crate) fn close_upvals(&mut self, level: *mut Value) {
+    pub(crate) extern "rust-preserve-none" fn close_upvals(&mut self, level: *mut Value) {
         // SAFETY: open upvalues are live; their slots are live until closed here.
         unsafe {
             while let Some(&u) = self.open.last() {

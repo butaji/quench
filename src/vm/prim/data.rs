@@ -6,7 +6,7 @@ use crate::vm::frame::closure;
 
 impl Vm {
     /// A closure of the running function's nested prototype `n`, capturing its upvalues.
-    pub(crate) fn make_closure(&mut self, base: *mut Value, n: usize) -> Value {
+    pub(crate) extern "rust-preserve-none" fn make_closure(&mut self, base: *mut Value, n: usize) -> Value {
         // SAFETY: the running closure is live; its prototype has nested prototype `n`.
         unsafe {
             let parent = closure(base);

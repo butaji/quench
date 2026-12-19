@@ -19,7 +19,7 @@
                (prim goto (j d))))
       (if (prim for-step (t 0) base (n a))
           (prim goto (prim pick (t 0) (j d) next))
-          (rt (prim goto (prim pick (prim for-step-rt vm base (n a)) (j d) next))))))
+          (rt (prim goto (prim pick-word (prim for-step-rt vm base (n a)) (j d) next))))))
 
 (defop (TForPrep) (prim goto (j d)))
 

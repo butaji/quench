@@ -1,11 +1,13 @@
 //! What the host binary tells the printer about itself: data only, so this crate needs nothing of
 //! the interpreter. The interpreter builds it from its own layout constants and prim shims.
 
-/// One shim of a primitive (in the handlers' convention).
+/// One primitive's function, in the handlers' convention.
 pub struct HostShim {
     pub name: &'static str,
     pub addr: usize,
     pub nargs: usize,
+    /// It takes the result slot as its first argument.
+    pub out: bool,
     /// It returns a code with its payload in the result slot, not the word itself.
     pub coded: bool,
 }

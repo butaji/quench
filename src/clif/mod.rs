@@ -84,7 +84,7 @@ pub fn map_image(base: usize, image: &[u8]) -> R<()> {
     let mut arena = code::Arena::fixed(base, image.len().next_multiple_of(1 << 12), 0).map_err(|e| e.to_string())?;
     let at = arena.alloc(image.len()).map_err(|e| e.to_string())?;
     // SAFETY: the arena was just mapped at `base` for at least `image.len()` bytes.
-    unsafe { std::ptr::copy_nonoverlapping(image.as_ptr(), at.addr as *mut u8, image.len()) };
+    code::writing(|| unsafe { std::ptr::copy_nonoverlapping(image.as_ptr(), at.addr as *mut u8, image.len()) });
     std::mem::forget(arena);
     Ok(())
 }

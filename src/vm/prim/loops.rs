@@ -83,21 +83,21 @@ impl Vm {
 
     /// A step of a loop off the fast path (float or boxed integer); whether it continues.
     #[cold]
-    pub(crate) fn for_step(&mut self, base: *mut Value, a: usize) -> bool {
+    pub(crate) extern "rust-preserve-none" fn for_step(&mut self, base: *mut Value, a: usize) -> u64 {
         let step = reg(base, a + 2);
         if step.is_float() {
             let (i, l, s) = (reg(base, a).as_float() + step.as_float(), reg(base, a + 1).as_float(), step.as_float());
             if !(if s > 0.0 { i <= l } else { i >= l }) {
-                return false;
+                return 0;
             }
             set(base, a, Value::float(i));
             set(base, a + 3, Value::float(i));
-            return true;
+            return 1;
         }
         // SAFETY: a boxed loop's count and step are big integers (`int_prep`).
         let (count, s) = unsafe { ((*reg(base, a + 1).as_ptr::<BigInt>()).v as u64, (*step.as_ptr::<BigInt>()).v) };
         if count == 0 {
-            return false;
+            return 0;
         }
         let Some(N::I(i)) = number(reg(base, a)) else { unreachable!("an integer loop's index") };
         let c = self.heap.bigint((count - 1) as i64);
@@ -105,6 +105,6 @@ impl Vm {
         set(base, a + 1, c);
         set(base, a, v);
         set(base, a + 3, v);
-        true
+        1
     }
 }
