@@ -83,9 +83,8 @@ fn while_loops_jump_back_and_tail_calls() {
 }
 
 #[test]
-fn the_bootstrap_compiles_qc_qc() {
-    crate::qc::native::qc_sources!(crate::qc::native::source_text, QC_TEXT);
-    let listing = listing(QC_TEXT);
-    assert!(listing.contains("fn qc-compile params=2"), "{listing}");
+fn the_bootstrap_compiles_the_seed() {
+    let listing = listing(include_str!("../../../qc/gen/qc-compiler.qc"));
+    assert!(listing.contains("fn qcc%1 params=2"), "{listing}");
 }
 

@@ -2,9 +2,10 @@
 //! Futamura projections it makes: driving it from Rust, QuenchCode source as its data, and its
 //! residual programs compiled by qc.qc.
 
+pub use crate::qc::boot::compile_data;
 use crate::proto::Proto;
 use crate::qc::compile::compile_chunk;
-use crate::qc::primitives::{self, take_proto};
+use crate::qc::primitives;
 use crate::qc::reader::{self, read_all};
 use crate::qc::vm_heap::source_data;
 use crate::qc::{boot, mixrt};
@@ -79,17 +80,9 @@ pub fn list(vm: &mut Vm, items: &[Value]) -> Value {
     t
 }
 
-/// Program data (as mix makes it) compiled by qc.qc: the chunk's prototype.
-pub fn compile_data(vm: &mut Vm, qc: Value, program: Value, name: &str) -> Result<Proto, String> {
-    let name = vm.string(name.as_bytes());
-    let h = vm.call(qc, &[program, name]).map_err(|e| shown(vm, e))?;
-    h.first().and_then(|&h| take_proto(vm, h)).ok_or_else(|| "mix: qc.qc returned no prototype".into())
-}
-
-/// Program data compiled by the bootstrap compiler, which has every QuenchCode form (qc.qc is
-/// frozen before multiple values): the chunk's prototype.
+/// Program data compiled by the Block compiler (Rust): the chunk's prototype.
 pub fn compile_residual(vm: &mut Vm, program: Value, name: &str) -> Result<Proto, String> {
-    let forms: Vec<Tree> = vm.items(program).into_iter().map(|f| tree(vm, f)).collect();
+    let forms: Vec<Tree> = vm.items(program).into_iter().map(|f| boot::tree(vm, f)).collect();
     compile_chunk(vm, &forms, name)
 }
 
@@ -97,37 +90,10 @@ pub fn compile_residual(vm: &mut Vm, program: Value, name: &str) -> Result<Proto
 pub fn text(vm: &mut Vm, program: Value) -> String {
     let mut out = String::new();
     for form in vm.items(program) {
-        reader::write(&tree(vm, form), &mut out);
+        reader::write(&boot::tree(vm, form), &mut out);
         out.push('\n');
     }
     out
-}
-
-fn tree(vm: &mut Vm, v: Value) -> Tree {
-    if let Some(s) = vm.str_bytes(v) {
-        return crate::qc::reader::atom(&String::from_utf8_lossy(s));
-    }
-    if crate::qc::vm_heap::kind(v) != "table" {
-        return crate::qc::heap::Heap::tree(vm, v).unwrap_or_else(|| atom(v));
-    }
-    let items = vm.items(v);
-    let quoted = items.len() == 2 && vm.str_bytes(items[0]) == Some(b"quote");
-    match vm.str_bytes(items.get(1).copied().unwrap_or(Value::NIL)) {
-        Some(s) if quoted => Tree::Str(s.to_vec()),
-        _ => Tree::List(items.into_iter().map(|x| tree(vm, x)).collect()),
-    }
-}
-
-fn atom(v: Value) -> Tree {
-    if v.is_int() {
-        Tree::Int(v.as_int())
-    } else if v.is_float() {
-        Tree::Float(v.as_float())
-    } else if v == Value::TRUE || v == Value::FALSE {
-        Tree::Bool(v == Value::TRUE)
-    } else {
-        Tree::Nil
-    }
 }
 
 /// Instructions of a prototype and its nested ones.
@@ -138,5 +104,7 @@ pub fn instructions(p: &Proto) -> usize {
 pub mod project;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod differential;
 #[cfg(test)]
 mod lua_tests;

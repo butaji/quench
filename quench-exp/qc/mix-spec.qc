@@ -78,13 +78,7 @@
 
 ; ---- residual values ----
 
-(define (lift v)
-  (let ((k (kind v)))
-    (cond ((= k "string") (list "quote" v))
-          ((= k "nil") "nil")
-          ((= k "table") (fail (.. "mix: a static table cannot be residual: " (describe v))))
-          ((= k "function") (fail "mix: a static function cannot be residual"))
-          (else v))))
+; (lift v): a static value as residual code, in mix-values.qc.
 
 ; Whether residual code `c` may be copied for a variable: a constant or a variable, which no
 ; set! may write unless `pure`.
@@ -93,10 +87,6 @@
     (cond ((= k "string") (or pure (not (get (get st "mut") c))))
           ((= k "table") (= (get c 1) "quote"))
           (else #t))))
-
-(define (describe t)
-  (let ((x (get t 1)))
-    (if (or (= (kind x) "string") (= (kind x) "int")) (.. "(" x " ...)") (kind x))))
 
 (define (head c) (if (and (= (kind c) "string") (get RESERVED c)) (list "do" c) c))
 
@@ -252,6 +242,7 @@
 (define (sx e env st)
   (cond ((not (static? e)) (sd e env st))
         ((= (get e 1) "G") (get e 2))
+        ((= (get e 1) "K") (lift-literal (get e 2)))
         (else (lift (sv e env st)))))
 
 (define (sx-list e i env st)

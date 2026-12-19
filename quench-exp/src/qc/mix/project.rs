@@ -45,7 +45,8 @@ pub struct Provenance {
     pub source_hash: u32,
 }
 
-/// Residual Blocks (QuenchCode text, one definition per line, the entry last) and their provenance.
+/// Residual Blocks (QuenchCode text, one definition per line, the entry last), with their static
+/// environment first, so they load alone, and their provenance.
 #[derive(Clone, Debug)]
 pub struct Generated {
     pub blocks: String,
@@ -76,7 +77,8 @@ pub fn cogen() -> Result<Generated, String> {
         let (mut vm, _) = vm_with_mix()?;
         let ann = annotate(&mut vm, SPEC, SPEC_ENTRY, &SPEC_DIVISION)?;
         let g = generating_extension(&mut vm, ann, COGEN)?;
-        Ok(text(&mut vm, g))
+        let residual = text(&mut vm, g);
+        Ok(format!("{}{residual}", statics(&residual, &[SPEC])))
     })
 }
 
@@ -90,7 +92,8 @@ pub fn compiler(interp: &Interpreter) -> Result<Generated, String> {
         let f = load_blocks(&mut vm, &cogen.blocks, COGEN)?;
         let ann = annotate(&mut vm, interp.source, interp.entry, &INTERP_DIVISION)?;
         let c = generate(&mut vm, f, ann, &format!("{}c", interp.name))?;
-        Ok(text(&mut vm, c))
+        let residual = text(&mut vm, c);
+        Ok(format!("{}{residual}", statics(&residual, &[SPEC, interp.source])))
     })
 }
 
@@ -138,4 +141,54 @@ pub fn load_blocks(vm: &mut Vm, blocks: &str, name: &str) -> Result<Value, Strin
     let f = boot::run(vm, proto)?[0];
     vm.registry.push(f);
     Ok(f)
+}
+
+/// The name a top-level definition defines.
+fn defined(form: &Tree) -> Option<&str> {
+    let Tree::List(items) = form else { return None };
+    match (items.first(), items.get(1)) {
+        (Some(Tree::Sym(d)), Some(Tree::Sym(name))) if d == "define" => Some(name),
+        (Some(Tree::Sym(d)), Some(Tree::List(target))) if d == "define" => match target.first() {
+            Some(Tree::Sym(name)) => Some(name),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn symbols<'a>(t: &'a Tree, out: &mut Vec<&'a str>) {
+    match t {
+        Tree::Sym(s) => out.push(s),
+        Tree::List(items) if !matches!(items.first(), Some(Tree::Sym(q)) if q == "quote") => {
+            items.iter().for_each(|x| symbols(x, out))
+        }
+        _ => {}
+    }
+}
+
+/// The static environment of a residual program: the subject's definitions of the globals it
+/// reads but does not define, with what they read in turn, as text in source order.
+pub fn statics(residual: &str, sources: &[&str]) -> String {
+    let forms: Vec<Tree> = sources.iter().flat_map(|s| reader::read_all(s.as_bytes()).unwrap()).collect();
+    let own: Vec<Tree> = reader::read_all(residual.as_bytes()).unwrap();
+    let mut wanted = Vec::new();
+    own.iter().for_each(|f| symbols(f, &mut wanted));
+    let mut taken = vec![false; forms.len()];
+    while let Some(name) = wanted.pop() {
+        if own.iter().any(|f| defined(f) == Some(name)) {
+            continue;
+        }
+        for (i, f) in forms.iter().enumerate() {
+            if !taken[i] && defined(f) == Some(name) {
+                taken[i] = true;
+                symbols(f, &mut wanted);
+            }
+        }
+    }
+    let mut out = String::new();
+    for (f, _) in forms.iter().zip(&taken).filter(|(_, t)| **t) {
+        reader::write(f, &mut out);
+        out.push('\n');
+    }
+    out
 }

@@ -146,7 +146,7 @@ fn third_projection_is_cogen() {
     assert_eq!(text(&mut vm, again), ctext, "cogen(spec) is cogen");
     for (name, r) in [("compiler", p2), ("cogen", cogen)] {
         assert!(is_block_program(&mut vm, r), "{name} is a Block program");
-        assert!(!text(&mut vm, r).contains("(quote"), "{name} quotes no Block: code is data, unencoded");
+        assert!(!text(&mut vm, r).contains("(quote (("), "{name} quotes no nested Block: code is data, unencoded");
     }
 }
 
@@ -229,8 +229,43 @@ fn entry_point_prints_the_compiler_cogen_makes() {
     let ann = annotate(&mut vm, QC_INTERP, "qi-run", &[false]);
     let p2 = generating_extension(&mut vm, ann, "qcc");
     let g = project::compiler(&QC).unwrap();
-    assert_eq!(g.blocks, text(&mut vm, p2));
+    assert!(g.blocks.ends_with(&text(&mut vm, p2)), "the compiler after its static environment");
     assert_eq!(g.provenance.interpreter, "qc");
     let again = project::compiler(&QC).unwrap();
     assert_eq!(again.blocks, g.blocks);
+}
+
+/// QC2_PROBE: the second projection's compiler on one program, loaded by the seed and by the
+/// Block compiler, against the first projection.
+#[test]
+fn probe_second_projection() {
+    let Ok(src) = std::env::var("QC2_PROBE") else { return };
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    load_source(&mut vm, QC_INTERP, "qc-interp").unwrap();
+    let ann = annotate(&mut vm, QC_INTERP, "qi-run", &[false]);
+    let compiler = generating_extension(&mut vm, ann, "qcc");
+    let by_seed = load_residual(&mut vm, qc, compiler);
+    let ctext = text(&mut vm, compiler);
+    let by_block = project::load_blocks(&mut vm, &ctext, "qcc").unwrap();
+    for src in src.split("|||") {
+        let prog = data(&mut vm, src).unwrap();
+        let mut rs = Vec::new();
+        for (name, f) in [("seed", by_seed), ("block", by_block)] {
+            let r = generate(&mut vm, f, prog, "t");
+            eprintln!("{name}: {}", text(&mut vm, r));
+            rs.push(r);
+        }
+        let rs_first = rs[0];
+        eprintln!("prog: {}", text(&mut vm, prog));
+        let (p1, _) = specialize(&mut vm, qc, QC_INTERP, "qi-run", &[false], &[prog]);
+        eprintln!("p1: {p1}");
+        eprintln!("prog after: {}", text(&mut vm, prog));
+        for r in rs {
+            eprintln!("after p1: {}", text(&mut vm, r));
+        }
+        if std::env::var("QC2_RUN").is_ok() {
+            let f = load_residual(&mut vm, qc, rs_first);
+            eprintln!("ran: {}", run(&mut vm, f, &[]));
+        }
+    }
 }

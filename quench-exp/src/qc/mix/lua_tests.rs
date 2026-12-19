@@ -2,6 +2,7 @@
 //! compiled by the bootstrap compiler.
 
 use super::*;
+use crate::qc::primitives::take_proto;
 
 /// lua-interp with the core it shares with qc-interp.
 const LUA_INTERP: &str = super::project::LUA_INTERP.source;

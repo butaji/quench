@@ -5,10 +5,25 @@
 ; the subject form doing its work, so the residual has the guest's own shape.
 
 (define STRUCTURAL '("qi-ev" "qi-form" "qi-body" "qi-let" "qi-cond" "qi-logic" "qi-special" "qi-prim"
-                     "qi-list" "ic-ev" "ic-body"))
+                     "qi-list" "qi-concat" "qi-define-or-exit" "qi-while" "qi-for" "ic-ev" "ic-body"))
 
 (define (ic-ev e env) (qi-ev e env))
-(define (ic-body body env) (qi-body body 3 env))
+; A function's body, where (return e) leaves it with e: an escape only when the body returns, so
+; a guest tail call stays one.
+(define (ic-body body env)
+  (if (qi-has? body 3 "return")
+      (with-return (fn (k) (qi-body body 3 (list "%return" k env))))
+      (qi-body body 3 env)))
+
+; Whether a form headed by `name` occurs in e[i..] (quoted data aside).
+(define (qi-has? e i name)
+  (let ((hit #f))
+    (while (and (not hit) (<= i (len e)))
+      (let ((x (get e i)))
+        (set! hit (and (= (kind x) "table") (not (= (get x 1) "quote"))
+                       (or (= (get x 1) name) (qi-has? x 1 name)))))
+      (set! i (+ i 1)))
+    hit))
 (define (ic-mut? name env) #t)
 
 (define (qi-ev e env)
@@ -36,7 +51,8 @@
       (set! i (+ i 1)))
     t))
 
-(define QI-SPECIAL (qi-tags '("quote" "if" "cond" "and" "or" "do" "let" "set!" "while" "define" "fn")))
+(define QI-SPECIAL (qi-tags '("quote" "if" "cond" "and" "or" "do" "let" "set!" "while" "define" "fn"
+                              "return" "break" "for" "send")))
 (define QI-PRIMS (qi-tags '("+" "-" "*" "/" "//" "%" "^" "&" "|" "~" "<<" ">>" "=" "<" "<=" ">" ">="
                             "not" "len" "get" "put!" ".." "list" "table")))
 
@@ -49,7 +65,29 @@
         ((= h "do") (qi-body e 2 env))
         ((= h "let") (qi-let (get e 2) 1 e env))
         ((= h "set!") (ic-set (get e 2) (qi-ev (get e 3) env) env))
-        ((= h "while") (while (qi-ev (get e 2) env) (qi-body e 3 env)))
+        ((= h "while") (qi-while e env))
+        (else (qi-define-or-exit h e env))))
+
+; (for (x start limit [step]) body...): Lua's numeric for, x a fresh cell each round.
+(define (qi-for e env)
+  (let ((h (get e 2)))
+    (with-break
+      (fn (k)
+        (for (x (qi-ev (get h 2) env) (qi-ev (get h 3) env) (if (= (len h) 4) (qi-ev (get h 4) env) 1))
+          (let ((c (cell x))) (qi-body e 3 (list (get h 1) c (list "%break" k env)))))))))
+
+(define (qi-while e env)
+  (if (qi-has? e 3 "break")
+      (with-break (fn (k) (while (qi-ev (get e 2) env) (qi-body e 3 (list "%break" k env)))))
+      (while (qi-ev (get e 2) env) (qi-body e 3 env))))
+
+; The escapes: an environment entry "%return" (a function's) or "%break" (a loop's), which no
+; guest name can shadow.
+(define (qi-define-or-exit h e env)
+  (cond ((= h "return") (let ((k (ic-lookup env "%return"))) (throw k (qi-body e 2 env))))
+        ((= h "break") (let ((k (ic-lookup env "%break"))) (throw k nil)))
+        ((= h "for") (qi-for e env))
+        ((= h "send") (ic-method (qi-ev (get e 2) env) (get (get e 3) 2) e 4 env))
         ((= h "fn") (ic-fn (get e 2) 1 e env))
         ((= (kind (get e 2)) "table") (global-set! (get (get e 2) 1) (ic-fn (get e 2) 2 e env)))
         (else (global-set! (get e 2) (qi-ev (get e 3) env)))))
@@ -77,9 +115,9 @@
     (cond ((= op "list") (qi-list e env))
           ((= op "table") (table))
           ((= op "put!") (put! (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env)))
+          ((= op "..") (qi-concat e env))
           ((= n 1) (ic-prim1 op (ic-arg e 2 1 env)))
-          ((= n 2) (ic-prim2 op (ic-arg e 2 1 env) (ic-arg e 2 2 env)))
-          (else (.. (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env))))))
+          (else (ic-prim2 op (ic-arg e 2 1 env) (ic-arg e 2 2 env))))))
 
 (define (qi-list e env)
   (let ((n (- (len e) 1)))
@@ -87,7 +125,31 @@
           ((= n 1) (list (ic-arg e 2 1 env)))
           ((= n 2) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env)))
           ((= n 3) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env)))
-          (else (fail "qi: a list of more than three items")))))
+          ((= n 4) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env)))
+          ((= n 5) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env)))
+          ((= n 6) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env)))
+          ((= n 7) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env)))
+          ((= n 8) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env) (ic-arg e 2 8 env)))
+          ((= n 9) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env) (ic-arg e 2 8 env) (ic-arg e 2 9 env)))
+          ((= n 10) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env) (ic-arg e 2 8 env) (ic-arg e 2 9 env) (ic-arg e 2 10 env)))
+          ((= n 11) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env) (ic-arg e 2 8 env) (ic-arg e 2 9 env) (ic-arg e 2 10 env) (ic-arg e 2 11 env)))
+          ((= n 12) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env) (ic-arg e 2 8 env) (ic-arg e 2 9 env) (ic-arg e 2 10 env) (ic-arg e 2 11 env) (ic-arg e 2 12 env)))
+          ((= n 13) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env) (ic-arg e 2 8 env) (ic-arg e 2 9 env) (ic-arg e 2 10 env) (ic-arg e 2 11 env) (ic-arg e 2 12 env) (ic-arg e 2 13 env)))
+          ((= n 14) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env) (ic-arg e 2 8 env) (ic-arg e 2 9 env) (ic-arg e 2 10 env) (ic-arg e 2 11 env) (ic-arg e 2 12 env) (ic-arg e 2 13 env) (ic-arg e 2 14 env)))
+          ((= n 15) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env) (ic-arg e 2 8 env) (ic-arg e 2 9 env) (ic-arg e 2 10 env) (ic-arg e 2 11 env) (ic-arg e 2 12 env) (ic-arg e 2 13 env) (ic-arg e 2 14 env) (ic-arg e 2 15 env)))
+          ((= n 16) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env) (ic-arg e 2 8 env) (ic-arg e 2 9 env) (ic-arg e 2 10 env) (ic-arg e 2 11 env) (ic-arg e 2 12 env) (ic-arg e 2 13 env) (ic-arg e 2 14 env) (ic-arg e 2 15 env) (ic-arg e 2 16 env)))
+          (else (fail "qi: a list of more than 16 items")))))
+
+; (.. a b ...): one concatenation of all its operands.
+(define (qi-concat e env)
+  (let ((n (- (len e) 1)))
+    (cond ((= n 2) (.. (ic-arg e 2 1 env) (ic-arg e 2 2 env)))
+          ((= n 3) (.. (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env)))
+          ((= n 4) (.. (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env)))
+          ((= n 5) (.. (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env)))
+          ((= n 6) (.. (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env)))
+          ((= n 7) (.. (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env)))
+          (else (fail "qi: a concatenation of more than 7 operands")))))
 
 ; The program's forms in order: the last one's value.
 (define (qi-run prog) (qi-body prog 1 nil))

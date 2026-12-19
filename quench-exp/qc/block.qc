@@ -1,7 +1,7 @@
 ; block.qc: the source-level Block grammar, as a predicate. Code is data: a Block is an atom (a
 ; constant or a name) or a list whose head names its form, and everything else is a call
 ; (a primitive's or a function's). The forms are seq (do), if, loop (while; and, or),
-; binding (let, set!, fn), exits (return, break) and quote of an atom; a program is
+; binding (let, set!, fn), exits (return, break) and quote of a datum; a program is
 ; (define (f x...) B...) forms and Blocks. mix's residuals (all three projections) are Blocks,
 ; so mix, qc-interp and the compilers take them again.
 
@@ -29,7 +29,7 @@
     ok))
 
 (define (block-form? b h n)
-  (cond ((= h "quote") (and (= n 2) (not (= (kind (get b 2)) "table"))))
+  (cond ((= h "quote") (= n 2))
         ((= h "if") (and (>= n 3) (<= n 4) (block-all? b 2)))
         ((= h "let") (and (>= n 2) (block-bindings? (get b 2)) (block-all? b 3)))
         ((= h "set!") (and (= n 3) (= (kind (get b 2)) "string") (block? (get b 3))))
