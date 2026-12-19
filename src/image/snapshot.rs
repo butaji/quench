@@ -9,9 +9,16 @@ use crate::vm::Vm;
 const PROT_READ: i32 = 1;
 const PROT_WRITE: i32 = 2;
 const MAP_PRIVATE: i32 = 0x02;
+#[cfg(target_os = "linux")]
 const MAP_ANONYMOUS: i32 = 0x20;
+#[cfg(target_os = "macos")]
+const MAP_ANONYMOUS: i32 = 0x1000;
+#[cfg(target_os = "linux")]
 const MAP_NORESERVE: i32 = 0x4000;
+#[cfg(target_os = "linux")]
 const MAP_FIXED_NOREPLACE: i32 = 0x10_0000;
+#[cfg(target_os = "macos")]
+const MAP_FIXED: i32 = 0x0010;
 
 unsafe extern "C" {
     fn mmap(addr: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut u8;
@@ -19,8 +26,11 @@ unsafe extern "C" {
 
 /// Reserves the `.qdata` range in this process (zero pages, committed as they are touched).
 fn reserve() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
     let flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE;
-    // SAFETY: a fixed anonymous mapping that replaces nothing.
+    #[cfg(target_os = "macos")]
+    let flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED;
+    // SAFETY: a fixed anonymous mapping for the `.qdata` snapshot range.
     let p = unsafe { mmap(QDATA_BASE as *mut u8, QDATA_RESERVE, PROT_READ | PROT_WRITE, flags, -1, 0) };
     if p as usize == QDATA_BASE { Ok(()) } else { Err(format!("image: cannot reserve .qdata at {QDATA_BASE:#x}")) }
 }

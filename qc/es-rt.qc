@@ -130,16 +130,38 @@
         ((es-ws? (ES-STR-BYTE s i)) (es-trim-right s (- i 1)))
         (else i)))
 
+(define (es-digits-valid? s i n max-byte)
+  (js-tick)
+  (if (> i n)
+      #t
+      (let ((b (ES-STR-BYTE s i)))
+        (if (and (>= b 48) (<= b max-byte))
+            (es-digits-valid? s (+ i 1) n max-byte)
+            #f))))
+
 (define (es-str-to-num s)
   (let ((n (ES-STR-LEN s)))
     (let ((l (es-trim-left s 1 n))
           (r (es-trim-right s n)))
       (if (> l r)
           0
-          (let ((t (ES-STR-SUB s l r)))
+          (let ((t (ES-STR-SUB s l r))
+                (tlen (+ (- r l) 1)))
             (cond ((= t "Infinity") ES-INF)
                   ((= t "+Infinity") ES-INF)
                   ((= t "-Infinity") ES-NEG-INF)
+                  ((and (>= tlen 3) (= (ES-STR-BYTE t 1) 48)
+                        (let ((b2 (ES-STR-BYTE t 2))) (or (= b2 98) (= b2 66))))
+                   (let ((body (ES-STR-SUB t 3 tlen)))
+                     (if (es-digits-valid? body 1 (ES-STR-LEN body) 49)
+                         (tonumber body 2)
+                         ES-NAN)))
+                  ((and (>= tlen 3) (= (ES-STR-BYTE t 1) 48)
+                        (let ((b2 (ES-STR-BYTE t 2))) (or (= b2 111) (= b2 79))))
+                   (let ((body (ES-STR-SUB t 3 tlen)))
+                     (if (es-digits-valid? body 1 (ES-STR-LEN body) 55)
+                         (tonumber body 8)
+                         ES-NAN)))
                   (else
                     (let ((parsed (tonumber t)))
                       (if (es-nil? parsed) ES-NAN parsed)))))))))
@@ -296,7 +318,13 @@
 
 ; ---- unary & binary operators ----
 
-(define (es-neg a) (- (es-to-num a)))
+(define (es-neg a)
+  (if (es-bigint? a)
+      (let ((pv (rawget a ES-PRIM-VAL)))
+        (cond ((or (= pv "0") (= pv "-0")) (es-bigint-new "0"))
+              ((= (ES-STR-BYTE pv 1) 45) (es-bigint-new (ES-STR-SUB pv 2 (ES-STR-LEN pv))))
+              (else (es-bigint-new (.. "-" pv)))))
+      (- (es-to-num a))))
 (define (es-pos a) (es-to-num a))
 (define (es-not a) (not (es-to-bool a)))
 (define (es-bitnot a) (~ (es-to-int32 a)))
@@ -1828,6 +1856,7 @@
                   (es-arr-map-with-idx raw mapfn this-arg 0 (es-arr-len raw) (es-arr-new))
                   raw)))) 1))
 
+    (rawset str-proto ES-PRIM-VAL "")
     ; ---- String.prototype & String ----
     (es-def-method str-proto "toString" (fn (this args) (es-str-obj-val this "toString")) 0)
     (es-def-method str-proto "valueOf" (fn (this args) (es-str-obj-val this "valueOf")) 0)
@@ -2006,6 +2035,7 @@
             (let ((raw (es-require-coercible (es-obj-get tmpl "raw"))))
               (es-str-raw-join raw args 0 (es-to-len (es-obj-get raw "length")) "")))) 1))
 
+    (rawset num-proto ES-PRIM-VAL 0)
     ; ---- Number.prototype & Number ----
     (es-def-method num-proto "toString"
       (fn (this args)
@@ -2068,6 +2098,7 @@
       (es-def-method NumberCtor "parseInt" (fn (this args) (js-parse-int (es-to-str (es-arg args 0)) (es-to-num (es-arg args 1)))) 2)
       (es-def-method NumberCtor "parseFloat" (fn (this args) (js-parse-float (es-to-str (es-arg args 0)))) 1))
 
+    (rawset bool-proto ES-PRIM-VAL #f)
     ; ---- Boolean ----
     (es-def-method bool-proto "valueOf"
       (fn (this args)
