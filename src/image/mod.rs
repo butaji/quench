@@ -13,23 +13,29 @@ pub mod imports;
 pub mod layout;
 pub mod snapshot;
 
-use elf::{PF_R, PF_W, PF_X, PT_LOAD, Phdr, Segment};
+#[cfg(target_os = "linux")]
+use elf::{PT_LOAD, Phdr};
+use elf::{PF_R, PF_W, PF_X, Segment};
 use layout::{Header, MAGIC, PAGE, QCODE_BASE, QDATA_BASE, QDATA_RESERVE};
 
 use crate::vm::Vm;
 use alloc::ImageAlloc;
 
-/// `getauxval` keys: the address and count of the running executable's program headers.
 /// The first argument that asks the bootstrap for an image instead of a run.
 pub const IMAGE_FLAG: &str = "--image";
+
+#[cfg(target_os = "linux")]
 const AT_PHDR: u64 = 3;
+#[cfg(target_os = "linux")]
 const AT_PHNUM: u64 = 5;
 
+#[cfg(target_os = "linux")]
 unsafe extern "C" {
     fn getauxval(kind: u64) -> u64;
 }
 
 /// Whether the running executable maps a segment at `vaddr`.
+#[cfg(target_os = "linux")]
 fn mapped(vaddr: usize) -> bool {
     // SAFETY: the kernel's auxiliary vector names the mapped program header table.
     let (at, n) = unsafe { (getauxval(AT_PHDR) as usize, getauxval(AT_PHNUM) as usize) };
@@ -39,6 +45,12 @@ fn mapped(vaddr: usize) -> bool {
         let p = Phdr::read(b);
         p.kind == PT_LOAD && p.vaddr as usize == vaddr
     })
+}
+
+/// Non-Linux builds do not adopt embedded ELF `.qdata`/`.qcode` segments.
+#[cfg(not(target_os = "linux"))]
+fn mapped(_vaddr: usize) -> bool {
+    false
 }
 
 /// The VM of the image this executable carries, with its arena served by `alloc`; None for the bootstrap, which carries none.

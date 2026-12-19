@@ -2,7 +2,7 @@
 //! Registered into a VM via `ql::js::open(&mut vm)`.
 
 use std::cell::Cell;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::value::Value;
 use crate::vm::{Args, N, NativeFn, Vm};
@@ -60,6 +60,20 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("js-float-bits-neg-zero", js_float_is_neg_zero),
     ("js-json-parse", js_json_parse),
     ("js-re-parse", js_re_parse),
+    ("js-date-now", js_date_now),
+    ("js-str-to-num", js_str_to_num),
+    ("js-f64-byte", js_f64_byte),
+    ("js-bytes-f64", js_bytes_f64),
+    ("js-f32-byte", js_f32_byte),
+    ("js-bytes-f32", js_bytes_f32),
+    ("js-f16-byte", js_f16_byte),
+    ("js-bytes-f16", js_bytes_f16),
+    ("js-f16-bits", js_f16_bits),
+    ("js-bits-f16", js_bits_f16),
+    ("js-f16-round", js_f16_round),
+    ("js-math-expm1", js_math_expm1),
+    ("js-math-log1p", js_math_log1p),
+    ("js-math-cbrt", js_math_cbrt),
 ];
 
 /// Registers JS runtime natives on `vm` (alongside `crate::lib::open_all`).
@@ -87,12 +101,42 @@ fn ret1(vm: &mut Vm, a: Args, v: Value) -> Result<usize, Value> {
     Ok(vm.ret(a, &[v]))
 }
 
+fn js_date_now(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_millis() as f64);
+    ret1(vm, a, Value::float(ms))
+}
+
+fn js_err(vm: &mut Vm, kind: &str, msg: &str) -> Value {
+    let prefix = format!("{kind}: ");
+    let clean = msg.strip_prefix(&prefix).unwrap_or(msg);
+    let make = vm.get_global("es-make-error");
+    let wrap = vm.get_global("es-err-wrap");
+    if make.is(crate::value::TAG_FUNC) && wrap.is(crate::value::TAG_FUNC) {
+        let kv = vm.string(kind.as_bytes());
+        let mv = vm.string(clean.as_bytes());
+        if let Ok(r1) = vm.call(make, &[kv, mv])
+            && let Some(&obj) = r1.first()
+            && let Ok(r2) = vm.call(wrap, &[obj])
+            && let Some(&boxed) = r2.first()
+        {
+            return boxed;
+        }
+    }
+    vm.string(format!("{kind}: {clean}").as_bytes())
+}
+
+fn js_syntax_err(vm: &mut Vm, msg: &str) -> Value {
+    js_err(vm, "SyntaxError", msg)
+}
+
 fn js_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let src = sarg(vm, a, 0);
     let is_module = vm.arg(a, 1) == Value::TRUE;
     match super::source_with_mode(vm, &src, "<eval>", is_module) {
         Ok(ast) => ret1(vm, a, ast),
-        Err(msg) => Err(vm.string(format!("SyntaxError: {msg}").as_bytes())),
+        Err(msg) => Err(js_syntax_err(vm, &msg)),
     }
 }
 
@@ -158,7 +202,7 @@ fn js_num_to_radix(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let n = farg(vm, a, 0);
     let radix = farg(vm, a, 1) as i64;
     if !(2..=36).contains(&radix) {
-        return Err(vm.string(b"RangeError: toString() radix argument must be between 2 and 36"));
+        return Err(js_err(vm, "RangeError", "toString() radix argument must be between 2 and 36"));
     }
     if n.is_nan() || n.is_infinite() || n == 0.0 || radix == 10 {
         let s = format_js_num(n);
@@ -190,7 +234,7 @@ fn js_num_to_fixed(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let d = farg(vm, a, 1);
     let d = if d.is_nan() { 0 } else { d.trunc() as i64 };
     if !(0..=100).contains(&d) {
-        return Err(vm.string(b"RangeError: toFixed() digits argument must be between 0 and 100"));
+        return Err(js_err(vm, "RangeError", "toFixed() digits argument must be between 0 and 100"));
     }
     let s = if n.is_nan() || n.is_infinite() {
         format_js_num(n)
@@ -388,7 +432,7 @@ fn js_str_from_code_point(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     for i in 0..a.n {
         let n = farg(vm, a, i);
         if !n.is_finite() || n.fract() != 0.0 || n < 0.0 || n > 0x10FFFF as f64 {
-            return Err(vm.string(b"RangeError: Invalid code point"));
+            return Err(js_err(vm, "RangeError", "Invalid code point"));
         }
         let cp = n as u32;
         match char::from_u32(cp) {
@@ -562,11 +606,11 @@ fn js_str_repeat(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let s = sarg(vm, a, 0);
     let n = farg(vm, a, 1);
     if n < 0.0 || n.is_infinite() {
-        return Err(vm.string(b"RangeError: Invalid count value"));
+        return Err(js_err(vm, "RangeError", "Invalid count value"));
     }
     let count = if n.is_nan() { 0 } else { n.trunc() as usize };
     if count > 10_000_000 {
-        return Err(vm.string(b"RangeError: Invalid count value"));
+        return Err(js_err(vm, "RangeError", "Invalid count value"));
     }
     let out = s.repeat(count);
     let sv = vm.string(out.as_bytes());
@@ -647,7 +691,7 @@ fn js_decode_uri(vm: &mut Vm, a: Args) -> Result<usize, Value> {
             let sv = vm.string(out.as_bytes());
             ret1(vm, a, sv)
         }
-        Err(msg) => Err(vm.string(msg.as_bytes())),
+        Err(msg) => Err(js_err(vm, "URIError", msg)),
     }
 }
 
@@ -670,10 +714,11 @@ fn js_float_is_neg_zero(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     ret1(vm, a, Value::bool(f == 0.0 && f.is_sign_negative()))
 }
 
-// Minimal recursive-descent JSON parser returning tagged tables for es-rt.qc.
+// Strict RFC 8259 / ECMA-262 recursive-descent JSON parser returning tagged tables for es-rt.qc.
 struct JsonParser<'a> {
     bytes: &'a [u8],
     pos: usize,
+    depth: usize,
 }
 
 impl<'a> JsonParser<'a> {
@@ -681,6 +726,14 @@ impl<'a> JsonParser<'a> {
         while self.pos < self.bytes.len() && matches!(self.bytes[self.pos], b' ' | b'\t' | b'\r' | b'\n') {
             self.pos += 1;
         }
+    }
+
+    fn parse_u16_hex(&mut self) -> Result<u32, &'static str> {
+        let hex = self.bytes.get(self.pos..self.pos + 4).ok_or("SyntaxError: bad unicode escape")?;
+        let hs = std::str::from_utf8(hex).map_err(|_| "SyntaxError: bad unicode escape")?;
+        let cp = u32::from_str_radix(hs, 16).map_err(|_| "SyntaxError: bad unicode escape")?;
+        self.pos += 4;
+        Ok(cp)
     }
 
     fn parse_str(&mut self) -> Result<String, &'static str> {
@@ -707,11 +760,23 @@ impl<'a> JsonParser<'a> {
                         b'r' => out.push('\r'),
                         b't' => out.push('\t'),
                         b'u' => {
-                            let hex = self.bytes.get(self.pos..self.pos + 4).ok_or("SyntaxError: bad unicode escape")?;
-                            let hs = std::str::from_utf8(hex).map_err(|_| "SyntaxError: bad unicode escape")?;
-                            let cp = u32::from_str_radix(hs, 16).map_err(|_| "SyntaxError: bad unicode escape")?;
-                            self.pos += 4;
-                            out.push(char::from_u32(cp).unwrap_or('\u{fffd}'));
+                            let cp = self.parse_u16_hex()?;
+                            if (0xD800..=0xDBFF).contains(&cp)
+                                && self.bytes.get(self.pos..self.pos + 2) == Some(b"\\u")
+                            {
+                                let save = self.pos;
+                                self.pos += 2;
+                                let lo = self.parse_u16_hex()?;
+                                if (0xDC00..=0xDFFF).contains(&lo) {
+                                    let full = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                                    out.push(char::from_u32(full).unwrap_or('\u{fffd}'));
+                                } else {
+                                    self.pos = save;
+                                    out.push('\u{fffd}');
+                                }
+                            } else {
+                                out.push(char::from_u32(cp).unwrap_or('\u{fffd}'));
+                            }
                         }
                         _ => return Err("SyntaxError: invalid escape"),
                     }
@@ -731,6 +796,9 @@ impl<'a> JsonParser<'a> {
     }
 
     fn parse_val(&mut self, vm: &mut Vm, obj_new: Value, arr_new: Value, null_v: Value) -> Result<Value, &'static str> {
+        if self.depth > 512 {
+            return Err("SyntaxError: JSON nesting too deep");
+        }
         self.skip_ws();
         let &b = self.bytes.get(self.pos).ok_or("SyntaxError: unexpected end of JSON input")?;
         match b {
@@ -752,6 +820,7 @@ impl<'a> JsonParser<'a> {
             }
             b'[' => {
                 self.pos += 1;
+                self.depth += 1;
                 let arr = vm.call(arr_new, &[]).map_err(|_| "SyntaxError: arr alloc")?[0];
                 vm.registry.push(arr);
                 let res = (|| -> Result<Value, &'static str> {
@@ -780,10 +849,12 @@ impl<'a> JsonParser<'a> {
                     }
                 })();
                 vm.registry.pop();
+                self.depth -= 1;
                 res
             }
             b'{' => {
                 self.pos += 1;
+                self.depth += 1;
                 let obj = vm.call(obj_new, &[]).map_err(|_| "SyntaxError: obj alloc")?[0];
                 vm.registry.push(obj);
                 let res = (|| -> Result<Value, &'static str> {
@@ -815,6 +886,7 @@ impl<'a> JsonParser<'a> {
                     }
                 })();
                 vm.registry.pop();
+                self.depth -= 1;
                 res
             }
             b'-' | b'0'..=b'9' => {
@@ -822,13 +894,29 @@ impl<'a> JsonParser<'a> {
                 if self.bytes[self.pos] == b'-' {
                     self.pos += 1;
                 }
-                while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_digit() {
-                    self.pos += 1;
+                match self.bytes.get(self.pos) {
+                    Some(b'0') => {
+                        self.pos += 1;
+                        if matches!(self.bytes.get(self.pos), Some(b'0'..=b'9')) {
+                            return Err("SyntaxError: unexpected leading zero in JSON number");
+                        }
+                    }
+                    Some(b'1'..=b'9') => {
+                        self.pos += 1;
+                        while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_digit() {
+                            self.pos += 1;
+                        }
+                    }
+                    _ => return Err("SyntaxError: bad number"),
                 }
                 if self.bytes.get(self.pos) == Some(&b'.') {
                     self.pos += 1;
+                    let fstart = self.pos;
                     while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_digit() {
                         self.pos += 1;
+                    }
+                    if self.pos == fstart {
+                        return Err("SyntaxError: bad number");
                     }
                 }
                 if matches!(self.bytes.get(self.pos), Some(b'e' | b'E')) {
@@ -836,13 +924,17 @@ impl<'a> JsonParser<'a> {
                     if matches!(self.bytes.get(self.pos), Some(b'+' | b'-')) {
                         self.pos += 1;
                     }
+                    let estart = self.pos;
                     while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_digit() {
                         self.pos += 1;
+                    }
+                    if self.pos == estart {
+                        return Err("SyntaxError: bad number");
                     }
                 }
                 let s = std::str::from_utf8(&self.bytes[start..self.pos]).map_err(|_| "SyntaxError: bad number")?;
                 let n = s.parse::<f64>().map_err(|_| "SyntaxError: bad number")?;
-                if n.fract() == 0.0 && n.abs() < (i64::MAX as f64) && !(n == 0.0 && s.starts_with('-')) {
+                if n.is_finite() && n.fract() == 0.0 && n.abs() < (i64::MAX as f64) && !(n == 0.0 && s.starts_with('-')) {
                     Ok(vm.int(n as i64))
                 } else {
                     Ok(Value::float(n))
@@ -858,16 +950,16 @@ fn js_json_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let obj_new = vm.get_global("es-obj-new");
     let arr_new = vm.get_global("es-arr-new");
     let null_v = vm.get_global("ES-NULL");
-    let mut p = JsonParser { bytes: s.as_bytes(), pos: 0 };
+    let mut p = JsonParser { bytes: s.as_bytes(), pos: 0, depth: 0 };
     match p.parse_val(vm, obj_new, arr_new, null_v) {
         Ok(v) => {
             p.skip_ws();
             if p.pos != p.bytes.len() {
-                return Err(vm.string(b"SyntaxError: unexpected trailing characters in JSON"));
+                return Err(js_syntax_err(vm, "unexpected trailing characters in JSON"));
             }
             ret1(vm, a, v)
         }
-        Err(msg) => Err(vm.string(msg.as_bytes())),
+        Err(msg) => Err(js_syntax_err(vm, msg)),
     }
 }
 
@@ -984,8 +1076,23 @@ impl ReLower<'_> {
             }
             Term::IgnoreGroup(g) => {
                 let body = self.disj(&g.body);
-                let ir = self.b.int(0);
-                self.node("Group", &[ir, body])
+                if let Some(ref m) = g.modifiers {
+                    use oxc_regular_expression::ast::Modifier;
+                    let mut add = String::new();
+                    if m.enabling.contains(Modifier::I) { add.push('i'); }
+                    if m.enabling.contains(Modifier::M) { add.push('m'); }
+                    if m.enabling.contains(Modifier::S) { add.push('s'); }
+                    let mut rem = String::new();
+                    if m.disabling.contains(Modifier::I) { rem.push('i'); }
+                    if m.disabling.contains(Modifier::M) { rem.push('m'); }
+                    if m.disabling.contains(Modifier::S) { rem.push('s'); }
+                    let add_r = self.tag(&add);
+                    let rem_r = self.tag(&rem);
+                    self.node("ModGroup", &[add_r, rem_r, body])
+                } else {
+                    let ir = self.b.int(0);
+                    self.node("Group", &[ir, body])
+                }
             }
             Term::Quantifier(q) => {
                 let body = self.term(&q.body);
@@ -1066,7 +1173,7 @@ fn js_re_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let pat = sarg(vm, a, 0);
     let flags = sarg(vm, a, 1);
     if let Err(msg) = validate_re_flags(&flags) {
-        return Err(vm.string(msg.as_bytes()));
+        return Err(js_syntax_err(vm, msg));
     }
     let allocator = oxc_allocator::Allocator::default();
     let parsed = oxc_regular_expression::LiteralParser::new(
@@ -1076,7 +1183,7 @@ fn js_re_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
         oxc_regular_expression::Options::default(),
     )
     .parse()
-    .map_err(|e| vm.string(format!("SyntaxError: {e}").as_bytes()))?;
+    .map_err(|e| js_syntax_err(vm, &e.to_string()))?;
     let mut lower = ReLower { b: &mut vm.blocks, caps: 0 };
     let body = lower.disj(&parsed.body);
     let caps_r = lower.b.int(lower.caps);
@@ -1084,4 +1191,221 @@ fn js_re_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     vm.adopt_syms();
     let val = vm.block_value(root);
     ret1(vm, a, val)
+}
+
+fn js_str_to_num(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let raw = sarg(vm, a, 0);
+    let s = raw.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    if s.is_empty() {
+        let z = vm.int(0);
+        return ret1(vm, a, z);
+    }
+    match s {
+        "Infinity" | "+Infinity" => return ret1(vm, a, Value::float(f64::INFINITY)),
+        "-Infinity" => return ret1(vm, a, Value::float(f64::NEG_INFINITY)),
+        _ => {}
+    }
+    if let Some(bin) = s.strip_prefix("0b").or_else(|| s.strip_prefix("0B")) {
+        if bin.is_empty() || !bin.bytes().all(|b| b == b'0' || b == b'1') {
+            return ret1(vm, a, Value::float(f64::NAN));
+        }
+        let mut val: f64 = 0.0;
+        for b in bin.bytes() {
+            val = val * 2.0 + f64::from(b - b'0');
+        }
+        return if val <= (i64::MAX as f64) && val.fract() == 0.0 {
+            let v = vm.int(val as i64);
+            ret1(vm, a, v)
+        } else {
+            ret1(vm, a, Value::float(val))
+        };
+    }
+    if let Some(oct) = s.strip_prefix("0o").or_else(|| s.strip_prefix("0O")) {
+        if oct.is_empty() || !oct.bytes().all(|b| (b'0'..=b'7').contains(&b)) {
+            return ret1(vm, a, Value::float(f64::NAN));
+        }
+        let mut val: f64 = 0.0;
+        for b in oct.bytes() {
+            val = val * 8.0 + f64::from(b - b'0');
+        }
+        return if val <= (i64::MAX as f64) && val.fract() == 0.0 {
+            let v = vm.int(val as i64);
+            ret1(vm, a, v)
+        } else {
+            ret1(vm, a, Value::float(val))
+        };
+    }
+    if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return ret1(vm, a, Value::float(f64::NAN));
+        }
+        let mut val: f64 = 0.0;
+        for b in hex.bytes() {
+            let d = match b {
+                b'0'..=b'9' => b - b'0',
+                b'a'..=b'f' => b - b'a' + 10,
+                b'A'..=b'F' => b - b'A' + 10,
+                _ => return ret1(vm, a, Value::float(f64::NAN)),
+            };
+            val = val * 16.0 + f64::from(d);
+        }
+        return if val <= (i64::MAX as f64) && val.fract() == 0.0 {
+            let v = vm.int(val as i64);
+            ret1(vm, a, v)
+        } else {
+            ret1(vm, a, Value::float(val))
+        };
+    }
+    let b = s.as_bytes();
+    let lower = s.to_ascii_lowercase();
+    if lower.contains("inf") || lower.contains("nan") || b.contains(&b'_') {
+        return ret1(vm, a, Value::float(f64::NAN));
+    }
+    match s.parse::<f64>() {
+        Ok(f) => {
+            if f.is_finite() && f.fract() == 0.0 && f.abs() <= (i64::MAX as f64) && !(f == 0.0 && f.is_sign_negative()) {
+                let v = vm.int(f as i64);
+                ret1(vm, a, v)
+            } else {
+                ret1(vm, a, Value::float(f))
+            }
+        }
+        Err(_) => ret1(vm, a, Value::float(f64::NAN)),
+    }
+}
+
+fn js_f64_byte(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let f = farg(vm, a, 0);
+    let idx = (farg(vm, a, 1) as usize).min(7);
+    let le = vm.arg(a, 2) == Value::TRUE;
+    let bytes = if le { f.to_le_bytes() } else { f.to_be_bytes() };
+    let v = vm.int(bytes[idx] as i64);
+    ret1(vm, a, v)
+}
+
+fn js_bytes_f64(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let le = vm.arg(a, 8) == Value::TRUE;
+    let mut bytes = [0u8; 8];
+    for (i, slot) in bytes.iter_mut().enumerate() {
+        *slot = (farg(vm, a, i) as i64 & 0xFF) as u8;
+    }
+    let f = if le { f64::from_le_bytes(bytes) } else { f64::from_be_bytes(bytes) };
+    ret1(vm, a, Value::float(f))
+}
+
+fn js_f32_byte(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let f = farg(vm, a, 0) as f32;
+    let idx = (farg(vm, a, 1) as usize).min(3);
+    let le = vm.arg(a, 2) == Value::TRUE;
+    let bytes = if le { f.to_le_bytes() } else { f.to_be_bytes() };
+    let v = vm.int(bytes[idx] as i64);
+    ret1(vm, a, v)
+}
+
+fn js_bytes_f32(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let le = vm.arg(a, 4) == Value::TRUE;
+    let mut bytes = [0u8; 4];
+    for (i, slot) in bytes.iter_mut().enumerate() {
+        *slot = (farg(vm, a, i) as i64 & 0xFF) as u8;
+    }
+    let f = if le { f32::from_le_bytes(bytes) } else { f32::from_be_bytes(bytes) };
+    ret1(vm, a, Value::float(f as f64))
+}
+
+fn f64_to_f16_bits(f: f64) -> u16 {
+    let bits = f.to_bits();
+    let sign = ((bits >> 48) & 0x8000) as u16;
+    let exp = ((bits >> 52) & 0x7ff) as i32;
+    let mant = bits & 0x000f_ffff_ffff_ffff;
+
+    if exp == 0x7ff {
+        return if mant != 0 { sign | 0x7e00 } else { sign | 0x7c00 };
+    }
+    let unb = exp - 1023;
+    if unb > 15 {
+        return sign | 0x7c00;
+    }
+    if unb < -25 {
+        return sign;
+    }
+    if unb >= -14 {
+        let h_exp = ((unb + 15) as u16) << 10;
+        let q = (mant >> 42) as u16;
+        let rem = mant & ((1u64 << 42) - 1);
+        let half = 1u64 << 41;
+        let round_up = rem > half || (rem == half && (q & 1) != 0);
+        return sign | (h_exp + q + u16::from(round_up));
+    }
+    // Subnormal: -25 <= unb <= -15
+    let full = mant | (1u64 << 52);
+    let shift = (28 - unb) as u32;
+    let q = (full >> shift) as u16;
+    let mask = (1u64 << shift) - 1;
+    let rem = full & mask;
+    let half = 1u64 << (shift - 1);
+    let round_up = rem > half || (rem == half && (q & 1) != 0);
+    sign | (q + u16::from(round_up))
+}
+
+fn f16_bits_to_f64(bits: u16) -> f64 {
+    let sign = if (bits & 0x8000) != 0 { -1.0 } else { 1.0 };
+    let exp = (bits >> 10) & 0x1f;
+    let mant = bits & 0x03ff;
+    if exp == 0x1f {
+        return if mant != 0 { f64::NAN } else { sign * f64::INFINITY };
+    }
+    if exp == 0 {
+        if mant == 0 {
+            return if (bits & 0x8000) != 0 { -0.0 } else { 0.0 };
+        }
+        return sign * (f64::from(mant)) * f64::from_bits(0x3e70_0000_0000_0000); // 2^-24
+    }
+    let f_exp = ((u64::from(exp) + 1023 - 15) << 52) | (u64::from(mant) << 42);
+    let s_bit = if (bits & 0x8000) != 0 { 1u64 << 63 } else { 0 };
+    f64::from_bits(s_bit | f_exp)
+}
+
+fn js_f16_byte(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let bits = f64_to_f16_bits(farg(vm, a, 0));
+    let idx = (farg(vm, a, 1) as usize).min(1);
+    let le = vm.arg(a, 2) == Value::TRUE;
+    let bytes = if le { bits.to_le_bytes() } else { bits.to_be_bytes() };
+    let v = vm.int(bytes[idx] as i64);
+    ret1(vm, a, v)
+}
+
+fn js_bytes_f16(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let b0 = (farg(vm, a, 0) as i64 & 0xFF) as u8;
+    let b1 = (farg(vm, a, 1) as i64 & 0xFF) as u8;
+    let le = vm.arg(a, 2) == Value::TRUE;
+    let bits = if le { u16::from_le_bytes([b0, b1]) } else { u16::from_be_bytes([b0, b1]) };
+    ret1(vm, a, Value::float(f16_bits_to_f64(bits)))
+}
+
+fn js_f16_bits(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let bits = f64_to_f16_bits(farg(vm, a, 0));
+    let v = vm.int(bits as i64);
+    ret1(vm, a, v)
+}
+
+fn js_bits_f16(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let bits = (farg(vm, a, 0) as i64 & 0xFFFF) as u16;
+    ret1(vm, a, Value::float(f16_bits_to_f64(bits)))
+}
+
+fn js_f16_round(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let bits = f64_to_f16_bits(farg(vm, a, 0));
+    ret1(vm, a, Value::float(f16_bits_to_f64(bits)))
+}
+
+fn js_math_expm1(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    ret1(vm, a, Value::float(farg(vm, a, 0).exp_m1()))
+}
+
+fn js_math_log1p(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    ret1(vm, a, Value::float(farg(vm, a, 0).ln_1p()))
+}
+
+fn js_math_cbrt(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    ret1(vm, a, Value::float(farg(vm, a, 0).cbrt()))
 }
