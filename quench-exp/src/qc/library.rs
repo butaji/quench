@@ -102,8 +102,12 @@ fn text(b: &Blocks, r: Ref) -> String {
 /// primitives, and registers the natives it made.
 pub fn open(vm: &mut Vm, src: &str) -> Result<(), String> {
     primitives::register(vm);
-    let qc = boot::compiler(vm)?;
-    let proto = boot::compile(vm, qc, module(src)?.as_bytes(), "stdlib")?;
+    // The module's compiler is the seed: its text is part of the image's key.
+    let key = format!("{}{src}", crate::qc::disk::seed());
+    let proto = boot::cached(vm, "stdlib", &key, |vm| {
+        let qc = boot::compiler(vm)?;
+        boot::compile(vm, qc, module(src)?.as_bytes(), "stdlib")
+    })?;
     let f = boot::run(vm, proto)?.first().copied().ok_or("the library module has no value")?;
     let mark = vm.registry.len();
     vm.registry.push(f);

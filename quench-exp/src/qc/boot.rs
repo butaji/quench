@@ -103,35 +103,40 @@ fn chunk(vm: &mut Vm, r: Value) -> String {
     out
 }
 
-/// The seed's prototype: its image when one was written for this seed text by this executable
-/// (the Block compiler and the image format are the executable's), else the Block compiler's
-/// compilation, whose image is then written for the next run.
+/// The seed's prototype, compiled by the Block compiler (`cached`).
 fn seed_proto(vm: &mut Vm, seed: &str) -> Result<Proto, String> {
-    let path = seed_image_path(seed);
+    cached(vm, "seed", seed, |vm| bootstrap(vm, seed.as_bytes(), "qc-compiler"))
+}
+
+/// The prototype `make` compiles from `text` (its whole input): its image when one was written for
+/// this text by this executable (the compilers and the image format are the executable's), else
+/// `make`'s, whose image is then written for the next run.
+pub fn cached(vm: &mut Vm, kind: &str, text: &str, make: impl FnOnce(&mut Vm) -> Result<Proto, String>) -> Result<Proto, String> {
+    let path = image_path(kind, text);
     if let Some(bytes) = path.as_ref().and_then(|p| std::fs::read(p).ok())
         && let Ok(p) = vm.with_blocks(|vm, b| image::read(vm, b, &bytes))
     {
         return Ok(p);
     }
-    let proto = bootstrap(vm, seed.as_bytes(), "qc-compiler")?;
+    let proto = make(vm)?;
     if let Some(path) = path {
         write_atomically(&path, &vm.with_blocks(|vm, b| image::write(vm, b, &proto)));
     }
     Ok(proto)
 }
 
-/// Where the image of `seed` made by the running executable lives: beside the executable, named
-/// by the seed text's hash and length and the executable's size and modification time.
-fn seed_image_path(seed: &str) -> Option<PathBuf> {
+/// Where the image of `text` made by the running executable lives: beside the executable, named
+/// by its kind, the text's hash and length and the executable's size and modification time.
+fn image_path(kind: &str, text: &str) -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let meta = exe.metadata().ok()?;
     let stamp = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
-    let name = format!("seed-{:08x}-{}-{}-{stamp}.img", hash_bytes(seed.as_bytes()), seed.len(), meta.len());
-    Some(exe.parent()?.join(SEED_IMAGES).join(name))
+    let name = format!("{kind}-{:08x}-{}-{}-{stamp}.img", hash_bytes(text.as_bytes()), text.len(), meta.len());
+    Some(exe.parent()?.join(IMAGES).join(name))
 }
 
-/// The directory of seed images beside the executable.
-const SEED_IMAGES: &str = "qc-images";
+/// The directory of compiled images beside the executable.
+const IMAGES: &str = "qc-images";
 
 /// Writes `bytes` to `path` through a temporary file renamed over it, so a concurrent reader sees
 /// a whole image or none; a failure leaves the next run to compile again.
