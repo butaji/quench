@@ -18,6 +18,8 @@ enum Route {
     Tail(u64),
     /// A choice's value no longer recorded: its continuation is read off at run time.
     Dyn(Value),
+    /// A region cell version expecting block-parameter values for `passed` registers.
+    Version(Block, Vec<usize>),
 }
 
 /// A call's result: the returned word (the value of a word shim, else the code) and the payload.
@@ -65,6 +67,7 @@ impl Cx<'_, '_> {
         // A call writes registers and tables only through a pointer it is given (the frame, a
         // register, VM): nothing else it leaves is known. A shim with none reads its words only.
         if args.iter().any(|&a| may_point(self.host, self.prog, a)) {
+            self.flush_dirty();
             self.known.wrote();
         }
         let mut vals = Vec::with_capacity(args.len() + 1);
@@ -176,6 +179,7 @@ impl Cx<'_, '_> {
                 self.dispatch(pc, base);
             }
             "done" => {
+                self.flush_dirty();
                 let status = self.b.ins().iconst(types::I8, self.host.done);
                 self.b.ins().return_(&[status]);
             }
@@ -192,11 +196,35 @@ impl Cx<'_, '_> {
 
     /// Continues at the cell `pc`: its handler is the cell's first word. In region mode a constant
     /// pc of the region, with the region's base, is a jump to its block.
+    /// Jumps to region cell version `to`, passing live known-kind/shape registers in `passed` as
+    /// Cranelift block arguments and flushing only other live dirty registers to `base[r]`.
+    fn jump_version(&mut self, to: Block, passed: &[usize], vlive: Option<&crate::clif::live::Regs>) {
+        let mut args = Vec::with_capacity(passed.len());
+        for &r in passed {
+            let v = match self.known.holds.get(&r).copied() {
+                Some(v) => v,
+                None => self.load(self.base, r as i32 * WORD as i32),
+            };
+            args.push(cranelift_codegen::ir::BlockArg::Value(v));
+        }
+        for r in std::mem::take(&mut self.known.dirty) {
+            if vlive.is_none_or(|l| l.contains(r))
+                && let Some(&v) = self.known.holds.get(&r)
+            {
+                self.store(v, self.base, r as i32 * WORD as i32);
+                self.count(|c| &mut c.store);
+            }
+        }
+        self.b.ins().jump(to, &args);
+    }
+
     pub fn dispatch(&mut self, pc: Value, base: Value) {
-        if let Some(to) = self.region_block(pc, base) {
-            self.b.ins().jump(to, &[]);
+        if let Some((to, passed)) = self.region_block(pc, base) {
+            let live = self.constant(pc).and_then(|a| self.region.and_then(|r| r.live.values.get(&(a as u64)).cloned()));
+            self.jump_version(to, &passed, live.as_ref());
             return;
         }
+        self.flush_dirty();
         if base == self.base && let Some(addr) = self.constant(pc) && self.enter_held(addr as u64, base) {
             return;
         }
@@ -261,6 +289,7 @@ impl Cx<'_, '_> {
                     }
                 }
                 Route::Dyn(pc) => self.tail_call(pc, base),
+                Route::Version(to, passed) => self.jump_version(to, &passed, None),
             }
         }
     }
@@ -269,7 +298,12 @@ impl Cx<'_, '_> {
     fn route_arm(&mut self, arm: Arm, jobs: &mut Vec<(Block, Route)>) -> Block {
         match arm {
             Arm::Addr(addr) => match self.version(addr) {
-                Some(to) => to,
+                Some((to, passed)) if passed.is_empty() => to,
+                Some((to, passed)) => {
+                    let block = self.b.create_block();
+                    jobs.push((block, Route::Version(to, passed)));
+                    block
+                }
                 None => {
                     let block = self.b.create_block();
                     jobs.push((block, Route::Tail(addr)));
@@ -294,14 +328,17 @@ impl Cx<'_, '_> {
     /// Continues at the next cell: its handler is read off this cell's pc before the pc moves, so
     /// the new pc takes the old one's register.
     pub fn dispatch_next(&mut self) {
-        if self.region.is_some()
-            && let Some(to) = self.version(self.region_addr(self.words))
-        {
-            self.b.ins().jump(to, &[]);
-            return;
-        }
-        if self.region.is_some() && self.enter_held(self.region_addr(self.words), self.base) {
-            return;
+        if self.region.is_some() {
+            let addr = self.region_addr(self.words);
+            if let Some((to, passed)) = self.version(addr) {
+                let live = self.region.and_then(|r| r.live.values.get(&addr).cloned());
+                self.jump_version(to, &passed, live.as_ref());
+                return;
+            }
+            self.flush_dirty();
+            if self.enter_held(addr, self.base) {
+                return;
+            }
         }
         let next = self.cell_addr(self.words);
         if self.bridged(next, self.base) {
@@ -354,7 +391,7 @@ impl Cx<'_, '_> {
 
     /// The Block of the region's cell at `pc`, entered with this path's kinds, when `pc` is one of
     /// the region's cells and the dispatch keeps this cell's `base`.
-    fn region_block(&mut self, pc: Value, base: Value) -> Option<cranelift_codegen::ir::Block> {
+    fn region_block(&mut self, pc: Value, base: Value) -> Option<(cranelift_codegen::ir::Block, Vec<usize>)> {
         self.region?;
         if base != self.base {
             return None;
@@ -363,28 +400,31 @@ impl Cx<'_, '_> {
         self.version(addr)
     }
 
-    /// The Block of the region's cell at `addr` for the kinds the path holds now: a version made on
-    /// first use, or the cell's own Block past `MAX_VERSIONS` (which assumes no kinds).
-    pub fn version(&mut self, addr: u64) -> Option<cranelift_codegen::ir::Block> {
+    /// The Block of the region's cell at `addr` for the kinds the path holds now, and the sorted
+    /// register indices carried as its block parameters (empty for the unspecialized entry block).
+    pub fn version(&mut self, addr: u64) -> Option<(cranelift_codegen::ir::Block, Vec<usize>)> {
         let r = self.region?;
         let mut v = r.versions.borrow_mut();
         let made = *v.made.get(&addr)?;
-        // The kinds of the registers live at the cell's entry: the others never matter here.
-        let env: Env = match r.live.get(&addr) {
+        let env: Env = match r.live.kinds.get(&addr) {
             Some(live) => self.known.env.iter().filter(|&(&k, _)| live.contains(k)).map(|(&k, &kind)| (k, kind)).collect(),
             None => self.known.env.clone(),
         };
+        let passed: Vec<usize> = env.keys().copied().collect();
         if let Some(&b) = v.blocks.get(&(addr, env.clone())) {
-            return Some(b);
+            return Some((b, passed));
         }
         if made >= MAX_VERSIONS {
-            return v.blocks.get(&(addr, Env::new())).copied();
+            return v.blocks.get(&(addr, Env::new())).map(|&b| (b, Vec::new()));
         }
         let b = self.b.create_block();
+        for _ in &passed {
+            self.b.append_block_param(b, types::I64);
+        }
         v.blocks.insert((addr, env.clone()), b);
         *v.made.entry(addr).or_insert(0) += 1;
         v.pending.push((addr, env, b));
-        Some(b)
+        Some((b, passed))
     }
 
     /// Direct `FuncRef` for shim `name` taking `n` words and returning one.
@@ -426,6 +466,7 @@ impl Cx<'_, '_> {
     /// Tail-calls the cold handler `name` of this op, declaring it on first use. The block that
     /// does is cold too: laid out after the hot path, which falls through.
     pub fn jump_to(&mut self, name: &str) -> R<()> {
+        self.flush_dirty();
         if let Some(block) = self.b.current_block() {
             self.b.set_cold_block(block);
         }
