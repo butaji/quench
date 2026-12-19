@@ -97,13 +97,19 @@ impl Vm {
     pub fn newindex_value(&mut self, t: Value, k: Value, v: Value) -> Result<(), Value> {
         self.newindex(t, k, v, Grow::Follow).map_err(|()| self.err)
     }
-    /// Raw `#v` of a table (its border) or a string.
+    /// Allocates a new empty ephemeron table (`weak_keys = true`).
+    pub fn weak_table(&mut self) -> Value {
+        let t = self.table();
+        // SAFETY: `self.table()` returns a newly allocated live table.
+        unsafe { (*t.as_ptr::<Table>()).weak_keys = true };
+        t
+    }
+    /// Raw `#v` of a table (its border) or a string (safe via branded `NoGc` token).
     pub fn raw_len(&self, v: Value) -> Option<usize> {
-        match v.tag() {
-            // SAFETY: a table value references a live table.
-            TAG_TABLE => Some(unsafe { (*v.as_ptr::<Table>()).len() }),
-            // SAFETY: a string value references a live string.
-            TAG_STR => Some(unsafe { Str::bytes(v.as_ptr()) }.len()),
+        let gc = self.no_gc();
+        match v.typed(gc) {
+            crate::heap::handle::TypedValue::Table(t) => Some(t.as_ref(gc).len()),
+            crate::heap::handle::TypedValue::Str(s) => Some(s.bytes(gc).len()),
             _ => None,
         }
     }

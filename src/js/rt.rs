@@ -129,9 +129,7 @@ fn js_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 fn js_weak_table(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let t = vm.table();
-    // SAFETY: `vm.table()` returns a newly allocated live table.
-    unsafe { (*t.as_ptr::<crate::heap::table::Table>()).weak_keys = true };
+    let t = vm.weak_table();
     Ok(vm.ret(a, &[t]))
 }
 

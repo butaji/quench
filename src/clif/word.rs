@@ -343,6 +343,19 @@ impl Cx<'_, '_> {
         if self.shapes_on() {
             self.note_shapes(head, vals, v);
         }
+        // A word of a proven kind carried in its boxed form: the move into the representation its
+        // kind gives (an f64, an i64 payload) or back out of it.
+        let int_bits = (TAG_INT << PAYLOAD_BITS) as i64;
+        let rep = match (head, vals) {
+            ("f64", &[x]) => self.fact(x).and_then(Fact::kind) == Some(Kind::Float),
+            ("bits", _) => true,
+            ("ishl", &[x, s]) => self.constant(s) == Some(64 - PAYLOAD_BITS as i64) && self.fact(x) == Some(Fact::INT),
+            ("bor", &[_, y]) => self.constant(y) == Some(int_bits),
+            _ => false,
+        };
+        if rep {
+            self.count(|c| &mut c.rep);
+        }
         if let ("eq" | "ne" | "ult", &[x, y]) = (head, vals) {
             let nil = crate::value::NIL_BITS as i64;
             if self.known.tags.contains_key(&x) {

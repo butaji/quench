@@ -64,7 +64,7 @@ pub enum CallConv {
     /// rsi, rdx, rcx, r8, r9, r11, rax; results in rax, rdx, rcx, rsi, rdi, r8, r9, r10. No general
     /// register is callee-saved (a callee may clobber any of them; the caller saves what it needs),
     /// so a call clobbers every register, and a function saves none. Tail calls are supported, as
-    /// for `Tail`; the stack holds no arguments. Only x86-64 implements it.
+    /// for `Tail`. Implemented for x86-64 and aarch64 (`isa/x64/abi.rs`, `isa/aarch64/abi.rs`).
     PreserveNone,
 }
 

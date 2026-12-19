@@ -196,9 +196,10 @@ extern "rust-preserve-none" fn ql_tier_n(vm: &mut Vm, pc: *const u64, base: *mut
 
 /// Runs the handlers with tier-up stubs: hot functions become regions, entered by the cells' words
 /// like any handler. Call before the first `Vm::new`, when no compiled handlers are installed.
-/// False where there are no region entries (not x86-64).
+/// The same on every architecture: the handlers and regions use the `preserve_none` convention
+/// (vendor/VENDOR.md), implemented for x86-64 and aarch64.
 pub fn tier_native() -> bool {
-    if !cfg!(target_arch = "x86_64") || BODIES.get().is_some() {
+    if BODIES.get().is_some() {
         return false;
     }
     TIER_STUB.store(ql_tier_n as super::run::Handler as usize, Ordering::Relaxed);
@@ -539,15 +540,16 @@ fn to_value(vm: &mut Vm, prog: &Program, r: Ref) -> Value {
             crate::qc::mix::list(vm, &vs)
         }
         (Atom::Sym(s), _) => vm.string(s),
-        (Atom::Int(n), _) => Value::int(n),
+        (Atom::Int(n), _) => vm.int(n),
         _ => Value::NIL,
     }
 }
 
 /// QuenchCode data (tables, or Blocks of the VM's store) back as a Block of the program's store.
 fn to_block(vm: &mut Vm, prog: &mut Program, v: Value) -> Result<Ref, String> {
-    if v.is_int() {
-        return Ok(prog.b.int(v.as_int()));
+    // An integer outside the unboxed range is a BigInt on the heap: a Block integer too.
+    if let Some(crate::vm::arith::N::I(i)) = crate::vm::arith::number(v) {
+        return Ok(prog.b.int(i));
     }
     if let Some(b) = vm.str_bytes(v) {
         let b = b.to_vec();
