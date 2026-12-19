@@ -384,7 +384,7 @@
           (intl-filter-supported list (+ i 1) n out)))))
 
 (define (intl-supported-locales locales opts)
-  (let ((list (intl-canon-locale-list locales)) (o (intl-to-options opts)))
+  (let ((list (intl-canon-locale-list locales)) (o (intl-coerce-options opts)))
     (intl-check-locale-matcher o)
     (intl-filter-supported list 0 (es-arr-len list) (es-arr-new))))
 

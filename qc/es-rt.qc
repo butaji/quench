@@ -1692,7 +1692,12 @@
                         ((es-js-fn? ctor) (rawget ctor "name"))
                         ((and (es-tbl? fallback) (es-js-fn? (rawget fallback "constructor"))) (rawget (rawget fallback "constructor") "name"))
                         (else nil))))
-          (let ((oc (if (and (es-obj? og) (es-str? nm)) (rawget og nm) nil)))
+          (let ((oc (if (and (es-obj? og) (es-str? nm))
+                        (let ((c0 (rawget og nm)))
+                          (if (and (or (es-nil? c0) (es-undef? c0)) (es-obj? (rawget og "Intl")))
+                              (rawget (rawget og "Intl") nm)
+                              c0))
+                        nil)))
             (let ((op (if (es-js-fn? oc) (rawget oc "prototype") nil)))
               (if (es-object-or-fn? op)
                   op
