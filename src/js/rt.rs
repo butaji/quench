@@ -1,0 +1,1082 @@
+//! Minimal Rust native helpers for JS runtime (`qc/es-rt.qc`).
+//! Registered into a VM via `ql::js::open(&mut vm)`.
+
+use std::cell::Cell;
+use std::time::{Duration, Instant};
+
+use crate::value::Value;
+use crate::vm::{Args, N, NativeFn, Vm};
+
+thread_local! {
+    static TICK_REMAINING: Cell<u64> = const { Cell::new(u64::MAX) };
+    static TICK_COUNT: Cell<u64> = const { Cell::new(0) };
+    static DEADLINE: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// Resets the per-test loop tick budget on the current thread.
+pub fn set_tick_budget(budget: u64) {
+    TICK_REMAINING.with(|c| c.set(budget));
+    TICK_COUNT.with(|c| c.set(0));
+}
+
+/// Sets a per-test wall-clock deadline in milliseconds from now (`0` disables).
+pub fn set_deadline_ms(ms: u64) {
+    let dl = if ms == 0 { None } else { Some(Instant::now() + Duration::from_millis(ms)) };
+    DEADLINE.with(|c| c.set(dl));
+}
+
+const NATIVES: &[(&str, NativeFn)] = &[
+    ("js-parse", js_parse),
+    ("js-tick", js_tick),
+    ("js-num-to-str", js_num_to_str),
+    ("js-num-to-radix", js_num_to_radix),
+    ("js-num-to-fixed", js_num_to_fixed),
+    ("js-parse-int", js_parse_int),
+    ("js-parse-float", js_parse_float),
+    ("js-str-len", js_str_len),
+    ("js-str-char-at", js_str_char_at),
+    ("js-str-char-code-at", js_str_char_code_at),
+    ("js-str-code-point-at", js_str_code_point_at),
+    ("js-str-from-char-code", js_str_from_char_code),
+    ("js-str-from-code-point", js_str_from_code_point),
+    ("js-str-index-of", js_str_index_of),
+    ("js-str-last-index-of", js_str_last_index_of),
+    ("js-str-slice", js_str_slice),
+    ("js-str-to-lower", js_str_to_lower),
+    ("js-str-to-upper", js_str_to_upper),
+    ("js-str-trim", js_str_trim),
+    ("js-str-trim-start", js_str_trim_start),
+    ("js-str-trim-end", js_str_trim_end),
+    ("js-str-replace-once", js_str_replace_once),
+    ("js-str-replace-all", js_str_replace_all),
+    ("js-str-split", js_str_split),
+    ("js-str-repeat", js_str_repeat),
+    ("js-str-starts-with", js_str_starts_with),
+    ("js-str-ends-with", js_str_ends_with),
+    ("js-encode-uri", js_encode_uri),
+    ("js-encode-uri-component", js_encode_uri_component),
+    ("js-decode-uri", js_decode_uri),
+    ("js-decode-uri-component", js_decode_uri_component),
+    ("js-float-is-finite", js_float_is_finite),
+    ("js-float-is-nan", js_float_is_nan),
+    ("js-float-bits-neg-zero", js_float_is_neg_zero),
+    ("js-json-parse", js_json_parse),
+    ("js-re-parse", js_re_parse),
+];
+
+/// Registers JS runtime natives on `vm` (alongside `crate::lib::open_all`).
+pub fn open(vm: &mut Vm) {
+    for &(name, f) in NATIVES {
+        vm.register_native(name, f);
+    }
+}
+
+fn sarg(vm: &Vm, a: Args, i: usize) -> String {
+    let v = vm.arg(a, i);
+    vm.str_bytes(v).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default()
+}
+
+fn farg(a: &Vm, args: Args, i: usize) -> f64 {
+    let _ = a;
+    match Vm::number(a.arg(args, i)) {
+        Some(N::I(n)) => n as f64,
+        Some(N::F(f)) => f,
+        None => f64::NAN,
+    }
+}
+
+fn ret1(vm: &mut Vm, a: Args, v: Value) -> Result<usize, Value> {
+    Ok(vm.ret(a, &[v]))
+}
+
+fn js_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let src = sarg(vm, a, 0);
+    let is_module = vm.arg(a, 1) == Value::TRUE;
+    match super::source_with_mode(vm, &src, "<eval>", is_module) {
+        Ok(ast) => ret1(vm, a, ast),
+        Err(msg) => Err(vm.string(format!("SyntaxError: {msg}").as_bytes())),
+    }
+}
+
+fn js_tick(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let ok = TICK_REMAINING.with(|c| {
+        let r = c.get();
+        if r == u64::MAX {
+            true
+        } else if r == 0 {
+            false
+        } else {
+            c.set(r - 1);
+            true
+        }
+    });
+    if !ok {
+        return Err(vm.string(b"RangeError: execution tick budget exceeded"));
+    }
+    let check_time = TICK_COUNT.with(|tc| {
+        let n = tc.get().wrapping_add(1);
+        tc.set(n);
+        (n & 0xFF) == 0
+    });
+    if check_time {
+        let expired = DEADLINE.with(|d| d.get().is_some_and(|dl| Instant::now() >= dl));
+        if expired {
+            return Err(vm.string(b"RangeError: execution timeout"));
+        }
+    }
+    ret1(vm, a, Value::NIL)
+}
+
+fn format_js_num(f: f64) -> String {
+    if f.is_nan() {
+        return "NaN".into();
+    }
+    if f.is_infinite() {
+        return if f.is_sign_positive() { "Infinity".into() } else { "-Infinity".into() };
+    }
+    if f == 0.0 {
+        return "0".into();
+    }
+    let abs = f.abs();
+    if abs.fract() == 0.0 && abs < 1e21 {
+        if abs < (i64::MAX as f64) {
+            return format!("{}", f as i64);
+        }
+        return format!("{f:.0}");
+    }
+    // Use Rust's shortest round-trip Display, which matches ECMA-262 for most values.
+    let s = format!("{f}");
+    s
+}
+
+fn js_num_to_str(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let v = vm.arg(a, 0);
+    let s = match Vm::number(v) {
+        Some(N::I(n)) => n.to_string(),
+        Some(N::F(f)) => format_js_num(f),
+        None => "NaN".into(),
+    };
+    let sv = vm.string(s.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn js_num_to_radix(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let n = farg(vm, a, 0);
+    let radix = farg(vm, a, 1) as i64;
+    if !(2..=36).contains(&radix) {
+        return Err(vm.string(b"RangeError: toString() radix argument must be between 2 and 36"));
+    }
+    if n.is_nan() || n.is_infinite() || n == 0.0 || radix == 10 {
+        let s = format_js_num(n);
+        let sv = vm.string(s.as_bytes());
+        return ret1(vm, a, sv);
+    }
+    const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let neg = n.is_sign_negative();
+    let mut int_part = n.abs().trunc() as u128;
+    let mut buf = Vec::new();
+    if int_part == 0 {
+        buf.push(b'0');
+    } else {
+        while int_part > 0 {
+            buf.push(DIGITS[(int_part % (radix as u128)) as usize]);
+            int_part /= radix as u128;
+        }
+        if neg {
+            buf.push(b'-');
+        }
+        buf.reverse();
+    }
+    let sv = vm.string(&buf);
+    ret1(vm, a, sv)
+}
+
+fn js_num_to_fixed(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let n = farg(vm, a, 0);
+    let d = farg(vm, a, 1);
+    let d = if d.is_nan() { 0 } else { d.trunc() as i64 };
+    if !(0..=100).contains(&d) {
+        return Err(vm.string(b"RangeError: toFixed() digits argument must be between 0 and 100"));
+    }
+    let s = if n.is_nan() || n.is_infinite() {
+        format_js_num(n)
+    } else {
+        format!("{:.*}", d as usize, n)
+    };
+    let sv = vm.string(s.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn js_parse_int(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let raw = sarg(vm, a, 0);
+    let s = raw.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let (neg, s) = if let Some(r) = s.strip_prefix('-') {
+        (true, r)
+    } else if let Some(r) = s.strip_prefix('+') {
+        (false, r)
+    } else {
+        (false, s)
+    };
+    let r_arg = farg(vm, a, 1);
+    let mut radix = if r_arg.is_nan() || r_arg.is_infinite() { 0 } else { r_arg.trunc() as i32 };
+    let mut strip_prefix = true;
+    if radix != 0 {
+        if !(2..=36).contains(&radix) {
+            return ret1(vm, a, Value::float(f64::NAN));
+        }
+        if radix != 16 {
+            strip_prefix = false;
+        }
+    } else {
+        radix = 10;
+    }
+    let s = if strip_prefix && (s.starts_with("0x") || s.starts_with("0X")) {
+        radix = 16;
+        &s[2..]
+    } else {
+        s
+    };
+    let mut val: f64 = 0.0;
+    let mut any = false;
+    for b in s.bytes() {
+        let d = match b {
+            b'0'..=b'9' => (b - b'0') as i32,
+            b'a'..=b'z' => (b - b'a' + 10) as i32,
+            b'A'..=b'Z' => (b - b'A' + 10) as i32,
+            _ => break,
+        };
+        if d >= radix {
+            break;
+        }
+        any = true;
+        val = val * (radix as f64) + (d as f64);
+    }
+    if !any {
+        return ret1(vm, a, Value::float(f64::NAN));
+    }
+    let out = if neg { -val } else { val };
+    if out.abs() <= (i64::MAX as f64) && out.fract() == 0.0 && !(out == 0.0 && neg) {
+        let v = vm.int(out as i64);
+        ret1(vm, a, v)
+    } else {
+        ret1(vm, a, Value::float(out))
+    }
+}
+
+fn js_parse_float(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let raw = sarg(vm, a, 0);
+    let s = raw.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    if s.starts_with("Infinity") || s.starts_with("+Infinity") {
+        return ret1(vm, a, Value::float(f64::INFINITY));
+    }
+    if s.starts_with("-Infinity") {
+        return ret1(vm, a, Value::float(f64::NEG_INFINITY));
+    }
+    // Find longest valid decimal prefix
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    if i < bytes.len() && (bytes[i] == b'+' || bytes[i] == b'-') {
+        i += 1;
+    }
+    let mut digits = 0;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        i += 1;
+        digits += 1;
+    }
+    if i < bytes.len() && bytes[i] == b'.' {
+        i += 1;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+            digits += 1;
+        }
+    }
+    if digits == 0 {
+        return ret1(vm, a, Value::float(f64::NAN));
+    }
+    let mut end = i;
+    if i < bytes.len() && (bytes[i] == b'e' || bytes[i] == b'E') {
+        let mut j = i + 1;
+        if j < bytes.len() && (bytes[j] == b'+' || bytes[j] == b'-') {
+            j += 1;
+        }
+        let mut edigits = 0;
+        while j < bytes.len() && bytes[j].is_ascii_digit() {
+            j += 1;
+            edigits += 1;
+        }
+        if edigits > 0 {
+            end = j;
+        }
+    }
+    let out = s[..end].parse::<f64>().unwrap_or(f64::NAN);
+    ret1(vm, a, Value::float(out))
+}
+
+fn utf16_units(s: &str) -> Vec<u16> {
+    s.encode_utf16().collect()
+}
+
+fn js_str_len(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let len = s.encode_utf16().count() as i64;
+    let v = vm.int(len);
+    ret1(vm, a, v)
+}
+
+fn js_str_char_at(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let idx = farg(vm, a, 1);
+    let idx = if idx.is_nan() { 0 } else { idx.trunc() as isize };
+    let units = utf16_units(&s);
+    if idx < 0 || idx as usize >= units.len() {
+        let sv = vm.string(b"");
+        return ret1(vm, a, sv);
+    }
+    let u = units[idx as usize];
+    let out = char::from_u32(u as u32).map(|c| c.to_string()).unwrap_or_else(|| "\u{fffd}".into());
+    let sv = vm.string(out.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn js_str_char_code_at(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let idx = farg(vm, a, 1);
+    let idx = if idx.is_nan() { 0 } else { idx.trunc() as isize };
+    let units = utf16_units(&s);
+    if idx < 0 || idx as usize >= units.len() {
+        return ret1(vm, a, Value::float(f64::NAN));
+    }
+    let v = vm.int(units[idx as usize] as i64);
+    ret1(vm, a, v)
+}
+
+fn js_str_code_point_at(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let idx = farg(vm, a, 1);
+    let idx = if idx.is_nan() { 0 } else { idx.trunc() as isize };
+    let units = utf16_units(&s);
+    if idx < 0 || idx as usize >= units.len() {
+        return ret1(vm, a, Value::NIL);
+    }
+    let i = idx as usize;
+    let first = units[i] as u32;
+    let cp = if (0xD800..=0xDBFF).contains(&first) && i + 1 < units.len() {
+        let second = units[i + 1] as u32;
+        if (0xDC00..=0xDFFF).contains(&second) {
+            ((first - 0xD800) << 10) + (second - 0xDC00) + 0x10000
+        } else {
+            first
+        }
+    } else {
+        first
+    };
+    let v = vm.int(cp as i64);
+    ret1(vm, a, v)
+}
+
+fn js_str_from_char_code(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let mut out = String::new();
+    for i in 0..a.n {
+        let n = farg(vm, a, i);
+        let u = if n.is_finite() { (n.trunc() as i64) as u16 } else { 0 };
+        if let Some(c) = char::from_u32(u as u32) {
+            out.push(c);
+        } else {
+            out.push('\u{fffd}');
+        }
+    }
+    let sv = vm.string(out.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn js_str_from_code_point(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let mut out = String::new();
+    for i in 0..a.n {
+        let n = farg(vm, a, i);
+        if !n.is_finite() || n.fract() != 0.0 || n < 0.0 || n > 0x10FFFF as f64 {
+            return Err(vm.string(b"RangeError: Invalid code point"));
+        }
+        let cp = n as u32;
+        match char::from_u32(cp) {
+            Some(c) => out.push(c),
+            None => out.push('\u{fffd}'),
+        }
+    }
+    let sv = vm.string(out.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn js_str_index_of(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let needle = sarg(vm, a, 1);
+    let pos_val = farg(vm, a, 2);
+    let pos = if pos_val.is_nan() { 0 } else { pos_val.trunc().max(0.0) as usize };
+    let units = utf16_units(&s);
+    let nunits = utf16_units(&needle);
+    let pos = pos.min(units.len());
+    if nunits.is_empty() {
+        let v = vm.int(pos as i64);
+        return ret1(vm, a, v);
+    }
+    if nunits.len() > units.len() {
+        let v = vm.int(-1);
+        return ret1(vm, a, v);
+    }
+    for i in pos..=units.len() - nunits.len() {
+        if units[i..i + nunits.len()] == nunits[..] {
+            let v = vm.int(i as i64);
+            return ret1(vm, a, v);
+        }
+    }
+    let v = vm.int(-1);
+    ret1(vm, a, v)
+}
+
+fn js_str_last_index_of(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let needle = sarg(vm, a, 1);
+    let units = utf16_units(&s);
+    let nunits = utf16_units(&needle);
+    let pos = if a.n < 3 {
+        units.len()
+    } else {
+        let p = farg(vm, a, 2);
+        if p.is_nan() {
+            units.len()
+        } else {
+            p.trunc().max(0.0).min(units.len() as f64) as usize
+        }
+    };
+    if nunits.len() > units.len() {
+        let v = vm.int(-1);
+        return ret1(vm, a, v);
+    }
+    let max_i = pos.min(units.len() - nunits.len());
+    for i in (0..=max_i).rev() {
+        if units[i..i + nunits.len()] == nunits[..] {
+            let v = vm.int(i as i64);
+            return ret1(vm, a, v);
+        }
+    }
+    let v = vm.int(-1);
+    ret1(vm, a, v)
+}
+
+fn js_str_slice(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let units = utf16_units(&s);
+    let len = units.len() as isize;
+    let st = farg(vm, a, 1);
+    let start = if st.is_nan() {
+        0
+    } else {
+        let t = st.trunc() as isize;
+        if t < 0 { (len + t).max(0) } else { t.min(len) }
+    };
+    let end = if a.n < 3 {
+        len
+    } else {
+        let en = farg(vm, a, 2);
+        if en.is_nan() {
+            0
+        } else {
+            let t = en.trunc() as isize;
+            if t < 0 { (len + t).max(0) } else { t.min(len) }
+        }
+    };
+    let out = if start >= end {
+        String::new()
+    } else {
+        String::from_utf16_lossy(&units[start as usize..end as usize])
+    };
+    let sv = vm.string(out.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn js_str_to_lower(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0).to_lowercase();
+    let sv = vm.string(s.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn js_str_to_upper(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0).to_uppercase();
+    let sv = vm.string(s.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn is_es_ws(c: char) -> bool {
+    c.is_whitespace() || c == '\u{feff}'
+}
+
+fn js_str_trim(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let t = s.trim_matches(is_es_ws);
+    let sv = vm.string(t.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn js_str_trim_start(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let t = s.trim_start_matches(is_es_ws);
+    let sv = vm.string(t.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn js_str_trim_end(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let t = s.trim_end_matches(is_es_ws);
+    let sv = vm.string(t.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn js_str_replace_once(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let search = sarg(vm, a, 1);
+    let repl = sarg(vm, a, 2);
+    let out = s.replacen(&search, &repl, 1);
+    let sv = vm.string(out.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn js_str_replace_all(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let search = sarg(vm, a, 1);
+    let repl = sarg(vm, a, 2);
+    let out = s.replace(&search, &repl);
+    let sv = vm.string(out.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn js_str_split(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let sep = sarg(vm, a, 1);
+    let t = vm.table();
+    let parts: Vec<String> = if sep.is_empty() {
+        s.chars().map(|c| c.to_string()).collect()
+    } else {
+        s.split(&sep).map(str::to_string).collect()
+    };
+    for (i, p) in parts.into_iter().enumerate() {
+        let sv = vm.string(p.as_bytes());
+        vm.set(t, Value::int(i as i64 + 1), sv).ok();
+    }
+    ret1(vm, a, t)
+}
+
+fn js_str_repeat(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let n = farg(vm, a, 1);
+    if n < 0.0 || n.is_infinite() {
+        return Err(vm.string(b"RangeError: Invalid count value"));
+    }
+    let count = if n.is_nan() { 0 } else { n.trunc() as usize };
+    if count > 10_000_000 {
+        return Err(vm.string(b"RangeError: Invalid count value"));
+    }
+    let out = s.repeat(count);
+    let sv = vm.string(out.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn js_str_starts_with(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let p = sarg(vm, a, 1);
+    ret1(vm, a, Value::bool(s.starts_with(&p)))
+}
+
+fn js_str_ends_with(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let p = sarg(vm, a, 1);
+    ret1(vm, a, Value::bool(s.ends_with(&p)))
+}
+
+fn encode_uri_with(s: &str, unescaped: impl Fn(u8) -> bool) -> String {
+    const HEX: &[u8] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(s.len());
+    for &b in s.as_bytes() {
+        if b.is_ascii_alphanumeric() || unescaped(b) {
+            out.push(b as char);
+        } else {
+            out.push('%');
+            out.push(HEX[(b >> 4) as usize] as char);
+            out.push(HEX[(b & 0xf) as usize] as char);
+        }
+    }
+    out
+}
+
+fn decode_uri_bytes(s: &str) -> Result<String, &'static str> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return Err("URIError: URI malformed");
+            }
+            let h1 = (bytes[i + 1] as char).to_digit(16);
+            let h2 = (bytes[i + 2] as char).to_digit(16);
+            match (h1, h2) {
+                (Some(a), Some(b)) => {
+                    out.push(((a << 4) | b) as u8);
+                    i += 3;
+                }
+                _ => return Err("URIError: URI malformed"),
+            }
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).map_err(|_| "URIError: URI malformed")
+}
+
+fn js_encode_uri(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let out = encode_uri_with(&s, |b| b";,/?:@&=+$-_.!~*'()#".contains(&b));
+    let sv = vm.string(out.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn js_encode_uri_component(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let out = encode_uri_with(&s, |b| b"-_.!~*'()".contains(&b));
+    let sv = vm.string(out.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn js_decode_uri(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    match decode_uri_bytes(&s) {
+        Ok(out) => {
+            let sv = vm.string(out.as_bytes());
+            ret1(vm, a, sv)
+        }
+        Err(msg) => Err(vm.string(msg.as_bytes())),
+    }
+}
+
+fn js_decode_uri_component(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    js_decode_uri(vm, a)
+}
+
+fn js_float_is_finite(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let f = farg(vm, a, 0);
+    ret1(vm, a, Value::bool(f.is_finite()))
+}
+
+fn js_float_is_nan(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let f = farg(vm, a, 0);
+    ret1(vm, a, Value::bool(f.is_nan()))
+}
+
+fn js_float_is_neg_zero(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let f = farg(vm, a, 0);
+    ret1(vm, a, Value::bool(f == 0.0 && f.is_sign_negative()))
+}
+
+// Minimal recursive-descent JSON parser returning tagged tables for es-rt.qc.
+struct JsonParser<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> JsonParser<'a> {
+    fn skip_ws(&mut self) {
+        while self.pos < self.bytes.len() && matches!(self.bytes[self.pos], b' ' | b'\t' | b'\r' | b'\n') {
+            self.pos += 1;
+        }
+    }
+
+    fn parse_str(&mut self) -> Result<String, &'static str> {
+        if self.bytes.get(self.pos) != Some(&b'"') {
+            return Err("SyntaxError: expected '\"'");
+        }
+        self.pos += 1;
+        let mut out = String::new();
+        while self.pos < self.bytes.len() {
+            let b = self.bytes[self.pos];
+            self.pos += 1;
+            match b {
+                b'"' => return Ok(out),
+                b'\\' => {
+                    let esc = *self.bytes.get(self.pos).ok_or("SyntaxError: unexpected end")?;
+                    self.pos += 1;
+                    match esc {
+                        b'"' => out.push('"'),
+                        b'\\' => out.push('\\'),
+                        b'/' => out.push('/'),
+                        b'b' => out.push('\u{0008}'),
+                        b'f' => out.push('\u{000c}'),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        b'u' => {
+                            let hex = self.bytes.get(self.pos..self.pos + 4).ok_or("SyntaxError: bad unicode escape")?;
+                            let hs = std::str::from_utf8(hex).map_err(|_| "SyntaxError: bad unicode escape")?;
+                            let cp = u32::from_str_radix(hs, 16).map_err(|_| "SyntaxError: bad unicode escape")?;
+                            self.pos += 4;
+                            out.push(char::from_u32(cp).unwrap_or('\u{fffd}'));
+                        }
+                        _ => return Err("SyntaxError: invalid escape"),
+                    }
+                }
+                c if c < 0x20 => return Err("SyntaxError: control char in JSON string"),
+                _ => {
+                    // Decode UTF-8 char starting at self.pos - 1
+                    let start = self.pos - 1;
+                    let s = std::str::from_utf8(&self.bytes[start..]).map_err(|_| "SyntaxError: invalid utf8")?;
+                    let ch = s.chars().next().ok_or("SyntaxError: unexpected end")?;
+                    out.push(ch);
+                    self.pos = start + ch.len_utf8();
+                }
+            }
+        }
+        Err("SyntaxError: unterminated string")
+    }
+
+    fn parse_val(&mut self, vm: &mut Vm, obj_new: Value, arr_new: Value, null_v: Value) -> Result<Value, &'static str> {
+        self.skip_ws();
+        let &b = self.bytes.get(self.pos).ok_or("SyntaxError: unexpected end of JSON input")?;
+        match b {
+            b'"' => {
+                let s = self.parse_str()?;
+                Ok(vm.string(s.as_bytes()))
+            }
+            b't' if self.bytes[self.pos..].starts_with(b"true") => {
+                self.pos += 4;
+                Ok(Value::TRUE)
+            }
+            b'f' if self.bytes[self.pos..].starts_with(b"false") => {
+                self.pos += 5;
+                Ok(Value::FALSE)
+            }
+            b'n' if self.bytes[self.pos..].starts_with(b"null") => {
+                self.pos += 4;
+                Ok(null_v)
+            }
+            b'[' => {
+                self.pos += 1;
+                let arr = vm.call(arr_new, &[]).map_err(|_| "SyntaxError: arr alloc")?[0];
+                vm.registry.push(arr);
+                let res = (|| -> Result<Value, &'static str> {
+                    self.skip_ws();
+                    if self.bytes.get(self.pos) == Some(&b']') {
+                        self.pos += 1;
+                        return Ok(arr);
+                    }
+                    let mut idx = 0i64;
+                    loop {
+                        let v = self.parse_val(vm, obj_new, arr_new, null_v)?;
+                        let k = vm.string(idx.to_string().as_bytes());
+                        let _ = vm.set(arr, k, v);
+                        idx += 1;
+                        let lk = vm.string(b"length");
+                        let _ = vm.set(arr, lk, Value::int(idx));
+                        self.skip_ws();
+                        match self.bytes.get(self.pos) {
+                            Some(b',') => self.pos += 1,
+                            Some(b']') => {
+                                self.pos += 1;
+                                return Ok(arr);
+                            }
+                            _ => return Err("SyntaxError: expected ',' or ']' in array"),
+                        }
+                    }
+                })();
+                vm.registry.pop();
+                res
+            }
+            b'{' => {
+                self.pos += 1;
+                let obj = vm.call(obj_new, &[]).map_err(|_| "SyntaxError: obj alloc")?[0];
+                vm.registry.push(obj);
+                let res = (|| -> Result<Value, &'static str> {
+                    self.skip_ws();
+                    if self.bytes.get(self.pos) == Some(&b'}') {
+                        self.pos += 1;
+                        return Ok(obj);
+                    }
+                    loop {
+                        self.skip_ws();
+                        let key = self.parse_str()?;
+                        self.skip_ws();
+                        if self.bytes.get(self.pos) != Some(&b':') {
+                            return Err("SyntaxError: expected ':' in object");
+                        }
+                        self.pos += 1;
+                        let v = self.parse_val(vm, obj_new, arr_new, null_v)?;
+                        let k = vm.string(key.as_bytes());
+                        let _ = vm.set(obj, k, v);
+                        self.skip_ws();
+                        match self.bytes.get(self.pos) {
+                            Some(b',') => self.pos += 1,
+                            Some(b'}') => {
+                                self.pos += 1;
+                                return Ok(obj);
+                            }
+                            _ => return Err("SyntaxError: expected ',' or '}' in object"),
+                        }
+                    }
+                })();
+                vm.registry.pop();
+                res
+            }
+            b'-' | b'0'..=b'9' => {
+                let start = self.pos;
+                if self.bytes[self.pos] == b'-' {
+                    self.pos += 1;
+                }
+                while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_digit() {
+                    self.pos += 1;
+                }
+                if self.bytes.get(self.pos) == Some(&b'.') {
+                    self.pos += 1;
+                    while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_digit() {
+                        self.pos += 1;
+                    }
+                }
+                if matches!(self.bytes.get(self.pos), Some(b'e' | b'E')) {
+                    self.pos += 1;
+                    if matches!(self.bytes.get(self.pos), Some(b'+' | b'-')) {
+                        self.pos += 1;
+                    }
+                    while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_digit() {
+                        self.pos += 1;
+                    }
+                }
+                let s = std::str::from_utf8(&self.bytes[start..self.pos]).map_err(|_| "SyntaxError: bad number")?;
+                let n = s.parse::<f64>().map_err(|_| "SyntaxError: bad number")?;
+                if n.fract() == 0.0 && n.abs() < (i64::MAX as f64) && !(n == 0.0 && s.starts_with('-')) {
+                    Ok(vm.int(n as i64))
+                } else {
+                    Ok(Value::float(n))
+                }
+            }
+            _ => Err("SyntaxError: unexpected token in JSON"),
+        }
+    }
+}
+
+fn js_json_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let obj_new = vm.get_global("es-obj-new");
+    let arr_new = vm.get_global("es-arr-new");
+    let null_v = vm.get_global("ES-NULL");
+    let mut p = JsonParser { bytes: s.as_bytes(), pos: 0 };
+    match p.parse_val(vm, obj_new, arr_new, null_v) {
+        Ok(v) => {
+            p.skip_ws();
+            if p.pos != p.bytes.len() {
+                return Err(vm.string(b"SyntaxError: unexpected trailing characters in JSON"));
+            }
+            ret1(vm, a, v)
+        }
+        Err(msg) => Err(vm.string(msg.as_bytes())),
+    }
+}
+
+fn validate_re_flags(flags: &str) -> Result<(), &'static str> {
+    let mut seen = 0u16;
+    for b in flags.bytes() {
+        let bit = match b {
+            b'd' => 1 << 0,
+            b'g' => 1 << 1,
+            b'i' => 1 << 2,
+            b'm' => 1 << 3,
+            b's' => 1 << 4,
+            b'u' => 1 << 5,
+            b'v' => 1 << 6,
+            b'y' => 1 << 7,
+            _ => return Err("SyntaxError: Invalid regular expression flags"),
+        };
+        if (seen & bit) != 0 {
+            return Err("SyntaxError: Invalid regular expression flags");
+        }
+        seen |= bit;
+    }
+    if (seen & (1 << 5)) != 0 && (seen & (1 << 6)) != 0 {
+        return Err("SyntaxError: Invalid regular expression flags");
+    }
+    Ok(())
+}
+
+struct ReLower<'a> {
+    b: &'a mut crate::block::Blocks,
+    caps: i64,
+}
+
+impl ReLower<'_> {
+    fn tag(&mut self, s: &str) -> crate::block::Ref {
+        self.b.string(s.as_bytes())
+    }
+    fn node(&mut self, tag: &str, kids: &[crate::block::Ref]) -> crate::block::Ref {
+        let t = self.tag(tag);
+        let mut items = Vec::with_capacity(kids.len() + 1);
+        items.push(t);
+        items.extend_from_slice(kids);
+        self.b.node_of(&items)
+    }
+    fn list(&mut self, items: Vec<crate::block::Ref>) -> crate::block::Ref {
+        self.b.node_of(&items)
+    }
+
+    fn disj(&mut self, d: &oxc_regular_expression::ast::Disjunction<'_>) -> crate::block::Ref {
+        let mut alts = Vec::with_capacity(d.body.len());
+        for a in &d.body {
+            alts.push(self.seq(a));
+        }
+        let alts_r = self.list(alts);
+        self.node("Disj", &[alts_r])
+    }
+
+    fn seq(&mut self, a: &oxc_regular_expression::ast::Alternative<'_>) -> crate::block::Ref {
+        let mut terms = Vec::with_capacity(a.body.len());
+        for t in &a.body {
+            terms.push(self.term(t));
+        }
+        let terms_r = self.list(terms);
+        self.node("Seq", &[terms_r])
+    }
+
+    fn term(&mut self, t: &oxc_regular_expression::ast::Term<'_>) -> crate::block::Ref {
+        use oxc_regular_expression::ast::{BoundaryAssertionKind, LookAroundAssertionKind, Term};
+        match t {
+            Term::Character(c) => {
+                let cp = self.b.int(c.value as i64);
+                self.node("Char", &[cp])
+            }
+            Term::Dot(_) => self.node("Dot", &[]),
+            Term::BoundaryAssertion(ba) => {
+                let k = match ba.kind {
+                    BoundaryAssertionKind::Start => "^",
+                    BoundaryAssertionKind::End => "$",
+                    BoundaryAssertionKind::Boundary => "b",
+                    BoundaryAssertionKind::NegativeBoundary => "B",
+                    BoundaryAssertionKind::StartBuffer => "^",
+                    BoundaryAssertionKind::EndBuffer | BoundaryAssertionKind::EndBufferOptionalNewline => "$",
+                };
+                let kr = self.tag(k);
+                self.node("Anchor", &[kr])
+            }
+            Term::CharacterClass(cc) => {
+                let mut ranges = Vec::with_capacity(cc.body.len());
+                for el in &cc.body {
+                    ranges.push(self.class_el(el));
+                }
+                let neg = self.b.int(i64::from(cc.negative));
+                let rr = self.list(ranges);
+                self.node("Class", &[neg, rr])
+            }
+            Term::CharacterClassEscape(ce) => {
+                use oxc_regular_expression::ast::CharacterClassEscapeKind;
+                let k = match ce.kind {
+                    CharacterClassEscapeKind::D => "d",
+                    CharacterClassEscapeKind::NegativeD => "D",
+                    CharacterClassEscapeKind::W => "w",
+                    CharacterClassEscapeKind::NegativeW => "W",
+                    CharacterClassEscapeKind::S => "s",
+                    CharacterClassEscapeKind::NegativeS => "S",
+                };
+                let neg = self.b.int(0);
+                let kr = self.tag(k);
+                let s = self.node("Short", &[kr]);
+                let rr = self.list(vec![s]);
+                self.node("Class", &[neg, rr])
+            }
+            Term::CapturingGroup(g) => {
+                self.caps += 1;
+                let idx = self.caps;
+                let body = self.disj(&g.body);
+                let ir = self.b.int(idx);
+                self.node("Group", &[ir, body])
+            }
+            Term::IgnoreGroup(g) => {
+                let body = self.disj(&g.body);
+                let ir = self.b.int(0);
+                self.node("Group", &[ir, body])
+            }
+            Term::Quantifier(q) => {
+                let body = self.term(&q.body);
+                let min_r = self.b.int(q.min as i64);
+                let max_r = self.b.int(q.max.map_or(-1, |m| m as i64));
+                let greedy_r = self.b.int(i64::from(q.greedy));
+                self.node("Quant", &[min_r, max_r, greedy_r, body])
+            }
+            Term::IndexedReference(r) => {
+                let ir = self.b.int(r.index as i64);
+                self.node("Backref", &[ir])
+            }
+            Term::LookAroundAssertion(la) => {
+                let k = match la.kind {
+                    LookAroundAssertionKind::Lookahead => "la",
+                    LookAroundAssertionKind::NegativeLookahead => "nla",
+                    LookAroundAssertionKind::Lookbehind => "lb",
+                    LookAroundAssertionKind::NegativeLookbehind => "nlb",
+                };
+                let kr = self.tag(k);
+                let body = self.disj(&la.body);
+                self.node("Look", &[kr, body])
+            }
+            _ => self.node("Dot", &[]),
+        }
+    }
+
+    fn class_el(&mut self, el: &oxc_regular_expression::ast::CharacterClassContents<'_>) -> crate::block::Ref {
+        use oxc_regular_expression::ast::{CharacterClassContents, CharacterClassEscapeKind};
+        match el {
+            CharacterClassContents::Character(c) => {
+                let lo = self.b.int(c.value as i64);
+                let hi = self.b.int(c.value as i64);
+                self.node("Range", &[lo, hi])
+            }
+            CharacterClassContents::CharacterClassRange(r) => {
+                let lo = self.b.int(r.min.value as i64);
+                let hi = self.b.int(r.max.value as i64);
+                self.node("Range", &[lo, hi])
+            }
+            CharacterClassContents::CharacterClassEscape(ce) => {
+                let k = match ce.kind {
+                    CharacterClassEscapeKind::D => "d",
+                    CharacterClassEscapeKind::NegativeD => "D",
+                    CharacterClassEscapeKind::W => "w",
+                    CharacterClassEscapeKind::NegativeW => "W",
+                    CharacterClassEscapeKind::S => "s",
+                    CharacterClassEscapeKind::NegativeS => "S",
+                };
+                let kr = self.tag(k);
+                self.node("Short", &[kr])
+            }
+            _ => {
+                let z = self.b.int(-1);
+                let z2 = self.b.int(-1);
+                self.node("Range", &[z, z2])
+            }
+        }
+    }
+}
+
+fn js_re_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let pat = sarg(vm, a, 0);
+    let flags = sarg(vm, a, 1);
+    if let Err(msg) = validate_re_flags(&flags) {
+        return Err(vm.string(msg.as_bytes()));
+    }
+    let allocator = oxc_allocator::Allocator::default();
+    let parsed = oxc_regular_expression::LiteralParser::new(
+        &allocator,
+        &pat,
+        Some(&flags),
+        oxc_regular_expression::Options::default(),
+    )
+    .parse()
+    .map_err(|e| vm.string(format!("SyntaxError: {e}").as_bytes()))?;
+    let mut lower = ReLower { b: &mut vm.blocks, caps: 0 };
+    let body = lower.disj(&parsed.body);
+    let caps_r = lower.b.int(lower.caps);
+    let root = lower.node("Re", &[caps_r, body]);
+    vm.adopt_syms();
+    let val = vm.block_value(root);
+    ret1(vm, a, val)
+}
