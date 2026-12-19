@@ -8,17 +8,17 @@
 ;
 ; The residual Block forms: seq, if (on a prim guard or a machine condition), or, rt, prim, let,
 ; set (a destination from a machine value) and do (an effect). Mix subsumes this pass once it
-; carries fact signatures: it is mix-shaped (no state; static substitution, dynamic let-binding).
+; carries fact signatures: it is mix-shaped (no state; static substitution, dynamic let-binding),
+; and pure: loops are tail calls, the definitions a value built by assoc.
+
+(pure
 
 (define (pair? x) (= (kind x) "table"))
 (define (head x) (if (pair? x) (get x 1) nil))
 
 ; XS from index I on, each mapped by F, after the items of PREFIX.
 (define (map-from f xs i prefix)
-  (let ((out (table)) (j 1) (k i))
-    (while (<= j (len prefix)) (put! out j (get prefix j)) (set! j (+ j 1)))
-    (while (<= k (len xs)) (put! out (+ (len out) 1) (f (get xs k))) (set! k (+ k 1)))
-    out))
+  (if (> i (len xs)) prefix (map-from f xs (+ i 1) (conj prefix (f (get xs i))))))
 (define (map-list f xs) (map-from f xs 1 (list)))
 (define (tail-from xs i) (map-from (fn (x) x) xs i (list)))
 
@@ -26,19 +26,16 @@
 
 ; (defprim NAME KIND PATH COST BODY) and (defword (NAME PARAM...) EXPR), the latter as
 ; (fn (PARAM...) EXPR): a record of "prims" (bodies), "kinds" and "words" by name.
-(define (defs-of forms)
-  (let ((prims (table)) (kinds (table)) (words (table)) (d (table)) (i 1))
-    (while (<= i (len forms))
-      (let ((f (get forms i)))
+(define (defs-of forms) (defs-from forms 1 (table) (table) (table)))
+(define (defs-from forms i prims kinds words)
+  (if (> i (len forms))
+      (assoc (assoc (assoc (table) "prims" prims) "kinds" kinds) "words" words)
+      (let ((f (get forms i)) (next (+ i 1)))
         (cond ((and (= (head f) "defprim") (= (len f) 6))
-               (do (put! prims (get f 2) (get f 6)) (put! kinds (get f 2) (get f 3))))
+               (defs-from forms next (assoc prims (get f 2) (get f 6)) (assoc kinds (get f 2) (get f 3)) words))
               ((= (head f) "defword")
-               (put! words (get (get f 2) 1) (list "fn" (tail-from (get f 2) 2) (get f 3))))))
-      (set! i (+ i 1)))
-    (put! d "prims" prims)
-    (put! d "kinds" kinds)
-    (put! d "words" words)
-    d))
+               (defs-from forms next prims kinds (assoc words (get (get f 2) 1) (list "fn" (tail-from (get f 2) 2) (get f 3)))))
+              (else (defs-from forms next prims kinds words))))))
 
 (define (body-of d name) (get (get d "prims") name))
 (define (kind-of d name) (get (get d "kinds") name))
@@ -133,4 +130,4 @@
         (cond ((not body) (prepend2 "prim" (get a 2) args))
               ((= (kind-of d (get a 2)) "test") (list "word" (apply-fn d body args)))
               (else (apply-fn d body args))))))
-(define (prepend2 x y rest) (map-from (fn (v) v) rest 1 (list x y)))
+(define (prepend2 x y rest) (map-from (fn (v) v) rest 1 (list x y))))

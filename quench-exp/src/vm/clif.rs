@@ -1,4 +1,4 @@
-//! Dev-time handler override (feature `clif`): the op handlers `dev-clif` compiled from the Blocks
+//! Dev-time handler override (feature `clif`): the op handlers `crate::clif` compiled from the Blocks
 //! on disk replace the release ones, every op and every variant, so a chain that enters compiled
 //! code stays in it: cells hold the compiled handlers themselves, which dispatch to each other in
 //! Cranelift's tail convention. One entry gate of a few instructions moves `execute`'s arguments
@@ -6,8 +6,8 @@
 
 use std::sync::OnceLock;
 
-use dev_clif::block::{Atom, Ref};
-use dev_clif::{Field, Host, HostShim, Layout, Program};
+use crate::block::{Atom, Ref};
+use crate::clif::{Field, Host, HostShim, Layout, Program};
 
 use super::Vm;
 use super::code::{A_BYTE, B_HALF, C_HALF, HEAD, SITE, SITE_WORDS, words};
@@ -148,17 +148,17 @@ fn host(resolve: Option<&dyn Fn(&str) -> Option<usize>>) -> Result<Host, String>
 /// Call before the first `Vm::new`: cells translated earlier keep the handlers they got. Returns
 /// the number of handlers.
 pub fn install(sources: &[Vec<u8>]) -> Result<usize, String> {
-    let image = dev_clif::compile(&host(None)?, &unfolded(sources)?)?;
+    let image = crate::clif::compile(&host(None)?, &unfolded(sources)?)?;
     let n = image.bodies.len();
     BODIES.set(table(image.bodies.iter().copied())).map_err(|_| "handlers already installed")?;
     std::mem::forget(image);
     Ok(n)
 }
 
-/// The code image of the Blocks in `sources` for the address `base` (`dev_clif::emit`), calling the
+/// The code image of the Blocks in `sources` for the address `base` (`crate::clif::emit`), calling the
 /// shims at the addresses `resolve` finds in the binary the image will run in.
 pub fn emit(sources: &[Vec<u8>], base: usize, resolve: Option<&dyn Fn(&str) -> Option<usize>>) -> Result<Vec<u8>, String> {
-    dev_clif::emit(&host(resolve)?, &unfolded(sources)?, base)
+    crate::clif::emit(&host(resolve)?, &unfolded(sources)?, base)
 }
 
 /// Installs the handlers of the image mapped at `base`. Call before the first `Vm::new`.
@@ -168,7 +168,7 @@ pub fn emit(sources: &[Vec<u8>], base: usize, resolve: Option<&dyn Fn(&str) -> O
 pub unsafe fn adopt(base: usize) -> Result<usize, String> {
     let n = handlers().len();
     // SAFETY: the caller maps an image at `base`.
-    let offsets = unsafe { dev_clif::image_offsets(base, n)? };
+    let offsets = unsafe { crate::clif::image_offsets(base, n)? };
     BODIES.set(table(offsets.into_iter().map(|at| base + at))).map_err(|_| "handlers already installed")?;
     Ok(n)
 }
@@ -179,7 +179,7 @@ pub const UNFOLD: &str = "qc/unfold-prims.qc";
 
 /// The program of `sources` with each op's prim uses unfolded into their bodies.
 fn unfolded(sources: &[Vec<u8>]) -> Result<Program, String> {
-    let mut prog = dev_clif::read(sources)?;
+    let mut prog = crate::clif::read(sources)?;
     let mut vm = Vm::new();
     crate::qc::primitives::register(&mut vm);
     crate::qc::mix::load_source(&mut vm, &crate::qc::algebra::source(UNFOLD)?, UNFOLD)?;

@@ -122,7 +122,7 @@ const DEV_BASE: usize = image::layout::QCODE_BASE;
 #[cfg(feature = "clif")]
 fn clif_image(sources: &[Vec<u8>], base: usize) -> Result<(usize, Vec<u8>), String> {
     let code = ql::vm::clif::emit(sources, base, None)?;
-    dev_clif::map_image(base, &code)?;
+    ql::clif::map_image(base, &code)?;
     // SAFETY: the image was emitted for `base` and is mapped there.
     let n = unsafe { ql::vm::clif::adopt(base)? };
     Ok((n, code))

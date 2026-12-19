@@ -8,11 +8,11 @@ use cranelift_frontend::{FunctionBuilder, Variable};
 use cranelift_jit::JITModule;
 use cranelift_module::FuncId;
 
-use crate::form::Cold;
+use crate::clif::form::Cold;
 
-use crate::host::Host;
-use crate::model::Program;
-use crate::R;
+use crate::clif::host::Host;
+use crate::clif::model::Program;
+use crate::clif::R;
 use crate::block::{Atom, Ref};
 use crate::value::{PAYLOAD_BITS, PAYLOAD_MASK, TAG_INT};
 
