@@ -59,7 +59,7 @@ fn make_jit_module(provider: Option<Box<dyn JITMemoryProvider + Send>>, syms: &[
     let mut flags = settings::builder();
     for (k, v) in [
         ("opt_level", "speed"),
-        ("preserve_frame_pointers", "false"),
+        ("preserve_frame_pointers", "true"),
         ("enable_alias_analysis", "true"),
         ("enable_verifier", "false"),
     ] {
