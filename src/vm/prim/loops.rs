@@ -4,7 +4,7 @@
 //! collector skips it) and the step an unboxed integer; otherwise the count and step are boxed
 //! integers, which sends each step to the slow path.
 
-use crate::vm::wire::{Out, encode};
+use crate::vm::wire::coded_prim;
 use crate::heap::func::BigInt;
 use crate::value::Value;
 use crate::vm::Vm;
@@ -41,10 +41,10 @@ impl Vm {
         Err(())
     }
 
-    /// Prepares the loop at R[a]; Ok(whether it runs).
-    #[cold]
-    pub(crate) extern "rust-preserve-none" fn for_prep(&mut self, base: *mut Value, a: usize, out: *mut Out<bool>) -> u64 {
-        encode(out, || -> Result<bool, ()> {
+    coded_prim! {
+        /// Prepares the loop at R[a]; Ok(whether it runs).
+        #[cold]
+        fn for_prep => for_prep_typed(&mut self, base: *mut Value, a: usize) -> Result<bool, ()> {
             let (init, limit, step) = (number(reg(base, a)), number(reg(base, a + 1)), number(reg(base, a + 2)));
             let Some(limit) = limit else { return self.for_type_error("limit", reg(base, a + 1)) };
             match (init, step) {
@@ -62,7 +62,7 @@ impl Vm {
                 (None, _) => self.for_type_error("initial value", reg(base, a)),
                 (_, None) => self.for_type_error("step", reg(base, a + 2)),
             }
-        })
+        }
     }
 
     fn int_prep(&mut self, base: *mut Value, a: usize, i: i64, limit: N, s: i64) -> Result<bool, ()> {

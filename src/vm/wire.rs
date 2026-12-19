@@ -7,7 +7,9 @@
 
 use std::marker::PhantomData;
 
+use crate::heap::table::Grow;
 use crate::value::Value;
+use crate::vm::arith::{Arith, Order};
 use crate::vm::frame::Next;
 
 /// A result's payload words, typed by the payload `T` they carry.
@@ -37,27 +39,29 @@ pub const NONE: u64 = 0;
 pub const SOME: u64 = 1;
 pub const ERR: u64 = 2;
 
-/// A word-sized value, as the word it crosses as.
+/// A machine word, as the word it crosses as. Only a word may be a primitive's parameter or result
+/// type: the generated callee table requires it of each one (`qc-macro/src/defop/callee.rs`), so a
+/// narrow type (a bool, an i32, a u8 enum) fails to compile.
 pub trait Word {
     fn word(self) -> u64;
 }
 
-impl Word for usize {
-    #[inline(always)]
-    fn word(self) -> u64 {
-        self as u64
-    }
+macro_rules! word_as {
+    ($($t:ty),*) => {$(
+        impl Word for $t {
+            #[inline(always)]
+            fn word(self) -> u64 {
+                self as u64
+            }
+        }
+    )*};
 }
-impl Word for u64 {
+word_as!(usize, u64, i64, Arith, Order, Grow);
+
+impl<T> Word for &mut T {
     #[inline(always)]
     fn word(self) -> u64 {
-        self
-    }
-}
-impl Word for bool {
-    #[inline(always)]
-    fn word(self) -> u64 {
-        self as u64
+        self as *mut T as u64
     }
 }
 impl Word for Value {
@@ -82,6 +86,12 @@ impl<T> Word for *const T {
 /// A payload's words.
 pub trait Body {
     fn words(self) -> (u64, u64);
+}
+impl Body for bool {
+    #[inline(always)]
+    fn words(self) -> (u64, u64) {
+        (self as u64, 0)
+    }
 }
 impl<T: Word> Body for T {
     #[inline(always)]
@@ -112,6 +122,34 @@ pub trait Wire<T> {
 pub(crate) fn encode<T, W: Wire<T>>(out: *mut Out<T>, body: impl FnOnce() -> W) -> u64 {
     body().put(out)
 }
+
+/// The payload a body's `Option` or `Result` carries: the `T` its slot is typed by.
+pub trait Coded {
+    type Pay;
+}
+impl<B> Coded for Option<B> {
+    type Pay = B;
+}
+impl<B> Coded for Result<B, ()> {
+    type Pay = B;
+}
+
+/// A coded prim from one definition, in two forms. The typed body `$typed` is a Rust method returning
+/// its `Option` or `Result`, which a Rust caller (a printed handler, once inlined) receives in
+/// registers. The entry `$name` is the `rust-preserve-none` function the Cranelift printer and the
+/// callee table call with the `Out` slot the row names; it inlines the body and encodes its result.
+macro_rules! coded_prim {
+    ($(#[$m:meta])* fn $name:ident => $typed:ident(&mut $s:ident $(, $p:ident : $t:ty)*) -> $ret:ty $body:block) => {
+        $(#[$m])*
+        pub(crate) fn $typed(&mut $s $(, $p: $t)*) -> $ret $body
+
+        #[inline]
+        pub(crate) extern "rust-preserve-none" fn $name(&mut $s $(, $p: $t)*, out: *mut $crate::vm::wire::Out<<$ret as $crate::vm::wire::Coded>::Pay>) -> u64 {
+            $crate::vm::wire::encode(out, || $s.$typed($($p),*))
+        }
+    };
+}
+pub(crate) use coded_prim;
 
 /// Writes the payload and returns the code.
 #[inline(always)]
@@ -196,32 +234,6 @@ impl<T: Decode> Decode for Option<T> {
     fn decode(code: u64, out: &Out<Self>) -> Self {
         (code != NONE).then(|| T::decode(code, &Out::new(out.w0, out.w1)))
     }
-}
-
-/// A call from Rust: the prim `call` runs, its code and slot read back by `read`.
-#[inline(always)]
-pub(crate) fn call_coded<T, R>(call: impl FnOnce(*mut Out<T>) -> u64, read: impl FnOnce(u64, &Out<T>) -> R) -> R {
-    let mut out = Out::default();
-    let code = call(&mut out);
-    read(code, &out)
-}
-
-/// A `Result` payload of a call: `ERR` is the error.
-#[inline(always)]
-pub(crate) fn ok<T: Decode>(code: u64, out: &Out<T>) -> Result<T, ()> {
-    if code == ERR { Err(()) } else { Ok(T::decode(code, out)) }
-}
-
-/// An `Option` payload of a call: `NONE` is absent.
-#[inline(always)]
-pub(crate) fn some<T: Decode>(code: u64, out: &Out<T>) -> Option<T> {
-    (code != NONE).then(|| T::decode(code, out))
-}
-
-/// A `Result` of an `Option` payload of a call.
-#[inline(always)]
-pub(crate) fn ok_some<T: Decode>(code: u64, out: &Out<Option<T>>) -> Result<Option<T>, ()> {
-    if code == ERR { Err(()) } else { Ok(Option::decode(code, out)) }
 }
 
 /// A primitive the Cranelift printer calls: its address, its argument count, and whether it

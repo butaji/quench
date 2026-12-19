@@ -3,6 +3,8 @@
 //! (`vm/wire.rs`), and the Rust paths the Blocks name as operands (`Arith::Add`). A prim with a body
 //! is unfolded into its uses (`qc/unfold-prims.qc`), so no printed Block calls its function.
 
+use std::collections::BTreeSet;
+
 use proc_macro::Literal;
 
 use super::model::{self, Kind, Program};
@@ -50,6 +52,21 @@ fn row(name: &str, pr: &model::Prim, n: usize) -> R<T> {
     ))
 }
 
+/// `const fn word<T: Word>() {}` and a `const` that calls it on each parameter type a typed address
+/// names (the receiver included): a parameter that is not one machine word does not compile.
+fn words(p: &Program) -> R<T> {
+    let mut tys = BTreeSet::from(["vm".to_string()]);
+    for (_, pr, _) in callable(p).into_iter().filter(|(_, pr, _)| coded(pr.kind)) {
+        let sig = pr.sig.as_ref().ok_or_else(|| format!("{}: a coded prim has no signature", pr.path))?;
+        tys.extend(sig.params.iter().cloned());
+    }
+    let calls = tys.iter().map(|s| Ok(t().id("word").p("::").p("<").add(rust_ty(s)?).p(">").paren(t()).p(";"))).collect::<R<Vec<T>>>()?;
+    let calls = calls.into_iter().fold(t(), T::add);
+    let def = t().id("const").id("fn").id("word").p("<").id("T").p(":").path(&["crate", "vm", "wire", "Word"]).p(">").paren(t()).brace(t());
+    let check = t().id("const").id("_").p(":").paren(t()).p("=").brace(calls).p(";");
+    Ok(def.add(check))
+}
+
 /// `pub mod callees { ... }`.
 pub fn expand(p: &Program) -> R<T> {
     let rows = callable(p).into_iter().map(|(name, pr, n)| row(name, pr, n)).collect::<R<Vec<T>>>()?;
@@ -60,7 +77,7 @@ pub fn expand(p: &Program) -> R<T> {
     names.dedup();
     let consts = names.iter().map(|c| t().paren(t().lit(Literal::string(&c.key())).p(",").add(const_value(c)).id("as").id("u64")));
     let consts = fn_returning("consts", vec_of(t().paren(static_str().p(",").id("u64"))), t().id("vec").p("!").bracket(t().commas(consts)));
-    let body = t().id("use").id("super").p("::").p("*").p(";").id("use").path(&["crate", "vm", "wire"]).p("::").id("Callee").p(";").add(table).add(consts);
+    let body = t().id("use").id("super").p("::").p("*").p(";").id("use").path(&["crate", "vm", "wire"]).p("::").id("Callee").p(";").add(words(p)?).add(table).add(consts);
     Ok(t().p("#").bracket(t().id("cfg").paren(t().id("feature").p("=").lit(Literal::string("clif"))))
         .id("pub").id("mod").id("callees").brace(body))
 }
