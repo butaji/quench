@@ -1,6 +1,6 @@
 //! Value prims: arithmetic, comparison, truth, and the control choices a Block ends in.
 
-use crate::value::{CANON_NAN, TAG_STR, TAG_TABLE, Value};
+use crate::value::{NAN_WORD, SIGN_BIT, TAG_STR, TAG_TABLE, Value};
 use crate::vm::arith::{Arith, Order, float_arith};
 
 /// A value as it is (a register or constant moved).
@@ -64,7 +64,7 @@ pub(crate) fn arith(op: Arith, x: Value, y: Value) -> Option<Value> {
             BAnd => a & b,
             BOr => a | b,
             BXor => a ^ b,
-            Div => return Some(Value::float(a as f64 / b as f64)),
+            Div => return Some(Value::computed(a as f64 / b as f64)),
             // Unboxed integers are 48-bit: negation cannot overflow i64; int_fits rejects -INT_MIN.
             Unm => -a,
             BNot => !a,
@@ -74,7 +74,7 @@ pub(crate) fn arith(op: Arith, x: Value, y: Value) -> Option<Value> {
     }
     // Float `%` and `^` call libm: they stay off the frameless fast path.
     if x.is_float() && y.is_float() && matches!(op, Add | Sub | Mul | Div | IDiv | Unm) {
-        return Some(Value::float(float_arith(op, x.as_float(), y.as_float())));
+        return Some(Value::computed(float_arith(op, x.as_float(), y.as_float())));
     }
     None
 }
@@ -89,7 +89,7 @@ pub(crate) fn arith_float(op: Arith, x: Value, k: Value) -> Option<Value> {
     } else {
         return None;
     };
-    Some(Value::float(float_arith(op, a, k.as_float())))
+    Some(Value::computed(float_arith(op, a, k.as_float())))
 }
 
 /// Equality decided without metamethods or number conversion, when it can be: unequal words are
@@ -97,7 +97,7 @@ pub(crate) fn arith_float(op: Arith, x: Value, k: Value) -> Option<Value> {
 #[inline(always)]
 pub(crate) fn eq(x: Value, y: Value) -> Option<bool> {
     if x.0 == y.0 {
-        Some(x.0 != CANON_NAN)
+        Some(x.0 | SIGN_BIT != NAN_WORD)
     } else if Value::both_int(x, y) || x.is(TAG_STR) || y.is(TAG_STR) || x.is(TAG_TABLE) != y.is(TAG_TABLE) {
         Some(false)
     } else {

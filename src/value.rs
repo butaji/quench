@@ -6,10 +6,17 @@
 //!
 //! Every fact about the layout is named here once; nothing else shifts or masks a value.
 
-/// The canonical float NaN: positive, so it never collides with a tag.
 /// The first index of a list (an array table or a Block): lists are 1-based.
 pub const FIRST: i64 = 1;
+/// The canonical float NaN: positive, so it never collides with a tag. Floats made from outside
+/// (`Value::float`) are canonical; arithmetic stores its result as the hardware made it, so a NaN
+/// word is this one with either sign (the x86 default NaN is the negative one): the top 16 bits
+/// 0x7FF8 or 0xFFF8, both below `TAG_MIN`, and Lua prints `-nan` for `0/0` as lua5.4 does.
 pub const CANON_NAN: u64 = 0x7FF8_0000_0000_0000;
+/// The sign bit of a word: set on a NaN word, it is `NAN_WORD`.
+pub const SIGN_BIT: u64 = 1 << 63;
+/// A NaN word with its sign bit set: `w | SIGN_BIT == NAN_WORD` exactly when w is a NaN word.
+pub const NAN_WORD: u64 = CANON_NAN | SIGN_BIT;
 /// Bits of the payload.
 pub const PAYLOAD_BITS: u32 = 48;
 pub const PAYLOAD_MASK: u64 = (1 << PAYLOAD_BITS) - 1;
@@ -74,6 +81,12 @@ impl Value {
     #[inline(always)]
     pub const fn is_float(self) -> bool {
         self.tag() < TAG_MIN
+    }
+    /// An arithmetic result over float words: its own bits. Every float word is canonical or a
+    /// NaN word, so a NaN the hardware makes from them is a NaN word too (`CANON_NAN`).
+    #[inline(always)]
+    pub const fn computed(f: f64) -> Value {
+        Value(f.to_bits())
     }
     #[inline(always)]
     pub fn float(f: f64) -> Value {
