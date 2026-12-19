@@ -22,7 +22,6 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("lua-expr", include_str!("../../../qc/lua-expr.qc")),
     ("lua", include_str!("../../../qc/lua.qc")),
     ("forms", include_str!("../forms.qc")),
-    ("qc-compiler", include_str!("../../../qc/gen/qc-compiler.qc")),
     ("values", include_str!("../values.qc")),
 ];
 

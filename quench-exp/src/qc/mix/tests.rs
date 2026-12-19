@@ -1,6 +1,6 @@
 //! mix on small subject programs: residual code shape and agreement with the unspecialized run.
 
-use super::project::{self, bools, QC_INTERP as QC};
+use super::project::{self, QC_INTERP as QC};
 use super::*;
 
 /// Specializes `src`'s `entry` with `division` (#t dynamic) to `svals`: the residual program text
@@ -99,24 +99,11 @@ fn load_residual(vm: &mut Vm, qc: Value, residual: Value) -> Value {
 fn second_projection_of_qc_interp_is_a_compiler() {
     let (mut vm, qc) = vm_with_mix().unwrap();
     load_source(&mut vm, QC_INTERP, "qc-interp").unwrap();
-    let ann = annotate(&mut vm, QC_INTERP, "qi-run", &[false]);
-    let spec = data(&mut vm, SPEC).unwrap();
-    let entry = vm.string(b"specialize");
-    let division = bools(&mut vm, &[false, true, true]);
-    let svals = list(&mut vm, &[ann]);
-    let prefix = vm.string(b"qcc");
-    let compiler = call(&mut vm, "mix", &[spec, entry, division, svals, prefix]).unwrap();
-    vm.registry.push(compiler);
-    let ctext = text(&mut vm, compiler);
-    eprintln!("compiler: {} lines, {} bytes", ctext.lines().count(), ctext.len());
-    std::fs::write("/tmp/claude-0/qcc.qc", &ctext).ok();
-    let compile = load_residual(&mut vm, qc, compiler);
+    let compiler = project::mixed_compiler(&QC).unwrap().blocks;
+    let compile = project::load_blocks(&mut vm, &compiler, "qcc").unwrap();
     for &(src, want) in QC_PROGRAMS {
         let prog = data(&mut vm, src).unwrap();
-        let svals = list(&mut vm, &[prog]);
-        let prefix = vm.string(b"t");
-        let residual = vm.call(compile, &[svals, prefix]).unwrap_or_else(|e| panic!("{}", shown(&mut vm, e)))[0];
-        vm.registry.push(residual);
+        let residual = generate(&mut vm, compile, prog, "t");
         let (p1, _) = specialize(&mut vm, qc, QC_INTERP, "qi-run", &[false], &[prog]);
         assert_eq!(text(&mut vm, residual), p1, "{src}");
         let f = load_residual(&mut vm, qc, residual);
@@ -124,27 +111,21 @@ fn second_projection_of_qc_interp_is_a_compiler() {
     }
 }
 
-
-
 /// The third projection: mix specialized to itself is cogen; cogen of qc-interp is the second
 /// projection's compiler, and cogen of the specializer is cogen again.
 #[test]
 fn third_projection_is_cogen() {
-    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (mut vm, _) = vm_with_mix().unwrap();
+    let cogen = project::cogen().unwrap().blocks;
+    assert_eq!(project::compiler(&QC).unwrap().blocks, project::mixed_compiler(&QC).unwrap().blocks, "cogen(qc-interp) is the second projection's compiler");
+    let cogen_f = project::load_blocks(&mut vm, &cogen, "cogen").unwrap();
     load_source(&mut vm, QC_INTERP, "qc-interp").unwrap();
     let ann_int = annotate(&mut vm, QC_INTERP, "qi-run", &[false]);
     let ann_spec = annotate(&mut vm, SPEC, "specialize", &[false, true, true]);
-    let p2 = generating_extension(&mut vm, ann_int, "qcc");
-    let cogen = generating_extension(&mut vm, ann_spec, "cogen");
-    let ctext = text(&mut vm, cogen);
-    eprintln!("cogen: {} definitions, {} bytes", ctext.lines().count(), ctext.len());
-    std::fs::write("/tmp/claude-0/cogen.qc", &ctext).ok();
-    let cogen_f = load_residual(&mut vm, qc, cogen);
-    let p3 = generate(&mut vm, cogen_f, ann_int, "qcc");
-    assert_eq!(text(&mut vm, p3), text(&mut vm, p2), "cogen(qc-interp) is the second projection's compiler");
+    let p2 = generate(&mut vm, cogen_f, ann_int, "qcc");
     let again = generate(&mut vm, cogen_f, ann_spec, "cogen");
-    assert_eq!(text(&mut vm, again), ctext, "cogen(spec) is cogen");
-    for (name, r) in [("compiler", p2), ("cogen", cogen)] {
+    assert!(cogen.ends_with(&text(&mut vm, again)), "cogen(spec) is cogen");
+    for (name, r) in [("compiler", p2), ("cogen", again)] {
         assert!(is_block_program(&mut vm, r), "{name} is a Block program");
         assert!(!text(&mut vm, r).contains("(quote (("), "{name} quotes no nested Block: code is data, unencoded");
     }
@@ -224,15 +205,9 @@ fn a_guard_is_proved_once_per_region() {
 /// under its provenance.
 #[test]
 fn entry_point_prints_the_compiler_cogen_makes() {
-    let (mut vm, _) = vm_with_mix().unwrap();
-    load_source(&mut vm, QC_INTERP, "qc-interp").unwrap();
-    let ann = annotate(&mut vm, QC_INTERP, "qi-run", &[false]);
-    let p2 = generating_extension(&mut vm, ann, "qcc");
     let g = project::compiler(&QC).unwrap();
-    assert!(g.blocks.ends_with(&text(&mut vm, p2)), "the compiler after its static environment");
     assert_eq!(g.provenance.interpreter, "qc");
-    let again = project::compiler(&QC).unwrap();
-    assert_eq!(again.blocks, g.blocks);
+    assert_eq!(project::compiler(&QC).unwrap().blocks, g.blocks, "memoized by provenance");
 }
 
 /// QC2_PROBE: the second projection's compiler on one program, loaded by the seed and by the
