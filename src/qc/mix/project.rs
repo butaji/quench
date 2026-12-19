@@ -11,31 +11,36 @@ use crate::hash::hash_bytes;
 use crate::qc::reader::read_all;
 use crate::vm::Roots;
 
-/// A language's definition: its interpreter over the shared core, and the entry that runs a
-/// program (the program static).
+/// A language's definition: its interpreter over the shared core, the entry that runs a program
+/// (the host's run: it may set up the realm), and the function mix specializes (the program alone,
+/// with any realm already installed by the host: `program`).
 pub struct Interpreter {
     pub name: &'static str,
     /// Its sources, read from disk when used.
     pub source: &'static [&'static str],
     pub entry: &'static str,
+    pub program: &'static str,
 }
 
 pub const QC_INTERP: Interpreter = Interpreter {
     name: "qc",
     source: &["qc/interp-core.qc", "qc/qc-interp.qc"],
     entry: "qi-run",
+    program: "qi-run",
 };
 
 pub const LUA_INTERP: Interpreter = Interpreter {
     name: "lua",
     source: &["qc/interp-core.qc", "qc/lua-interp.qc"],
     entry: "li-run",
+    program: "li-run",
 };
 
 pub const JS_INTERP: Interpreter = Interpreter {
     name: "js",
     source: &["qc/interp-core.qc", "qc/js-interp.qc"],
     entry: "ji-run",
+    program: "ji-run-program",
 };
 
 /// An interpreter's division: its one argument, the program, static.
@@ -111,7 +116,7 @@ pub fn compiler(interp: &Interpreter) -> Result<Generated, String> {
         vm.rooted(|vm, r| {
             load_source(vm, &src, interp.name)?;
             let f = load_blocks(vm, r, &cogen.blocks, COGEN)?;
-            let ann = annotate(vm, r, &src, interp.entry, &INTERP_DIVISION)?;
+            let ann = annotate(vm, r, &src, interp.program, &INTERP_DIVISION)?;
             let c = generate(vm, r, f, ann, &format!("{}c", interp.name))?;
             let c = raised(vm, r, c)?;
             let residual = text(vm, c);
@@ -128,7 +133,7 @@ pub fn mixed_compiler(interp: &Interpreter) -> Result<Generated, String> {
         let (mut vm, _) = vm_with_mix()?;
         vm.rooted(|vm, r| {
             load_source(vm, &src, interp.name)?;
-            let ann = annotate(vm, r, &src, interp.entry, &INTERP_DIVISION)?;
+            let ann = annotate(vm, r, &src, interp.program, &INTERP_DIVISION)?;
             let c = generating_extension(vm, r, ann, &format!("{}c", interp.name))?;
             let c = raised(vm, r, c)?;
             let residual = text(vm, c);
