@@ -3528,7 +3528,7 @@
                               (es-fn-wrap (fn (this-val args)
                                 (if (es-undef? (rawget JI-NT-STACK "v"))
                                     (es-throw-type-error "Class constructor cannot be invoked without 'new'"))
-                                (let ((sr (if (and super-cls (es-fn? super-cls)) (es-new super-cls args) ES-UNDEF)))
+                                (let ((sr (if (and super-cls (es-fn? super-cls)) (es-new-with-target super-cls args (rawget JI-NT-STACK "v")) ES-UNDEF)))
                                   (let ((eff-this (ji-super-this sr this-val super-cls)))
                                     (ji-init-inst-fields eff-this inst-fields 0 (es-arr-len inst-fields) pmap) eff-this))) cname 0))))
                 (cell-set! cc ctor)
