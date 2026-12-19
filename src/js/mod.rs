@@ -239,8 +239,20 @@ impl Lower<'_> {
                 };
                 Ok(self.node("Return", &[arg]))
             }
-            Statement::BreakStatement(_) => Ok(self.node("Break", &[])),
-            Statement::ContinueStatement(_) => Ok(self.node("Continue", &[])),
+            Statement::BreakStatement(br) => {
+                let label = match &br.label {
+                    Some(id) => self.tag(id.name.as_str()),
+                    None => Ref::NIL,
+                };
+                Ok(self.node("Break", &[label]))
+            }
+            Statement::ContinueStatement(co) => {
+                let label = match &co.label {
+                    Some(id) => self.tag(id.name.as_str()),
+                    None => Ref::NIL,
+                };
+                Ok(self.node("Continue", &[label]))
+            }
             Statement::ThrowStatement(t) => {
                 let arg = self.expr(&t.argument)?;
                 Ok(self.node("Throw", &[arg]))
