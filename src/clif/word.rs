@@ -65,6 +65,8 @@ fn unary(name: &str) -> Option<fn(&mut Cx, Value) -> Value> {
         "ffloor" => |c, x| c.b.ins().floor(x),
         "load" => |c, x| c.b.ins().load(types::I64, flags(), x, 0),
         "load32" => |c, x| c.b.ins().uload32(flags(), x, 0),
+        // A word its object keeps for life: the load is pure, merged and placed at its use.
+        "frozen" => |c, x| c.b.ins().load(types::I64, flags().with_readonly().with_can_move(), x, 0),
         _ => return None,
     })
 }
