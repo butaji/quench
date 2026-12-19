@@ -3,6 +3,7 @@
 
 (define JC-GLOBAL -1)
 (define JC-SPILLED -2)
+(define JC-SPILLED-UP -3)
 (define JC-UPVAL 256)
 (define JC-MAX-LOCALS 180)
 (define JC-MAX-REGS 255)
@@ -58,9 +59,11 @@
 (define (jc-ensure-env)
   (let ((e (get jc-f JC-F-ENV)))
     (if e e
-        (let ((r (jc-temp)))
+        (let ((r (jc-temp)) (n (+ (get jc-f JC-F-NVARS) 1)))
           (emit jc-p "GetGlobal" r (jc-const "jf-obj0") 0 (jc-site))
           (emit jc-p "Call" r 1 2 0)
+          (put! (get jc-f JC-F-VARS) n (list "<jc-env>" r))
+          (put! jc-f JC-F-NVARS n)
           (put! jc-f JC-F-ENV r)
           r))))
 
@@ -103,16 +106,22 @@
                   (let ((outer (get f JC-F-OUTER)))
                     (if (not outer) JC-GLOBAL
                         (let ((olv (jc-local-of outer name)))
-                          (if olv (+ JC-UPVAL (jc-add-up f name #t (get olv 2)))
+                          (if olv (if (= (get olv 2) JC-SPILLED) JC-SPILLED-UP
+                                      (+ JC-UPVAL (jc-add-up f name #t (get olv 2))))
                               (let ((orv (jc-resolve-in outer name)))
-                                (if (= orv JC-GLOBAL) JC-GLOBAL
-                                    (+ JC-UPVAL (jc-add-up f name #f (- orv JC-UPVAL)))))))))))))))
+                                (cond ((= orv JC-GLOBAL) JC-GLOBAL)
+                                      ((= orv JC-SPILLED-UP) JC-SPILLED-UP)
+                                      (else (+ JC-UPVAL (jc-add-up f name #f (- orv JC-UPVAL))))))))))))))))
 
 (define (jc-load-name name dst)
   (if (= name "undefined") (emit jc-p "LoadNil" dst 0 0 0)
       (let ((v (jc-resolve-in jc-f name)))
         (cond ((= v JC-GLOBAL) (emit jc-p "GetGlobal" dst (jc-const name) 0 (jc-site)))
               ((= v JC-SPILLED) (emit jc-p "GetField" dst (get jc-f JC-F-ENV) (jc-const name) (jc-site)))
+              ((= v JC-SPILLED-UP)
+               (let ((ev (jc-resolve-in jc-f "<jc-env>")) (er (jc-temp)))
+                 (emit jc-p "GetUpval" er (- ev JC-UPVAL) 0 0)
+                 (emit jc-p "GetField" dst er (jc-const name) (jc-site))))
               ((>= v JC-UPVAL) (emit jc-p "GetUpval" dst (- v JC-UPVAL) 0 0))
               ((not (= v dst)) (emit jc-p "Move" dst v 0 0))))))
 
@@ -120,6 +129,10 @@
   (let ((v (jc-resolve-in jc-f name)))
     (cond ((= v JC-GLOBAL) (emit jc-p "SetGlobal" src (jc-const name) 0 (jc-site)))
           ((= v JC-SPILLED) (emit jc-p "SetField" (get jc-f JC-F-ENV) (jc-const name) src (jc-site)))
+          ((= v JC-SPILLED-UP)
+           (let ((ev (jc-resolve-in jc-f "<jc-env>")) (er (jc-temp)))
+             (emit jc-p "GetUpval" er (- ev JC-UPVAL) 0 0)
+             (emit jc-p "SetField" er (jc-const name) src (jc-site))))
           ((>= v JC-UPVAL) (emit jc-p "SetUpval" src (- v JC-UPVAL) 0 0))
           ((not (= v src)) (emit jc-p "Move" v src 0 0)))))
 
