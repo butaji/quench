@@ -246,9 +246,7 @@
 ; A label L is bound in the environment under "::L" to (escape block): a forward goto leaves the
 ; region from the first statement that names L up to L, which the block runs as a with-goto; a
 ; backward one restarts the loop the block's rest after L runs in. Labels exist only in chunks
-; with a goto (GOTOS, found by the same walk as the assigned names).
-
-(define GOTOS "%gotos")
+; with a goto (FACT-GOTOS, which the parser finds).
 
 (define (li-label-key name) (.. "::" name))
 
@@ -304,32 +302,14 @@
         ((= (get names 1) name) #t)
         (else (li-member? name (get names 2)))))
 
-; The names the assignments and function statements in tree t target, added to the set acc.
-; Its walk reads each node's kids alone (never its tag and line) and tests the tag once.
-(define (li-assigned t acc)
-  (if (= (kind t) "table") (li-assigned-from t KIDS (if (get ASSIGNING (get t 1)) (li-assigned-at t acc) acc)) acc))
+; The chunk's assigned names (the parser lists them) as a set.
+(define (li-names-set names i acc) (if (> i (len names)) acc (li-names-set names (+ i 1) (assoc acc (get names i) #t))))
 
-(define ASSIGNING (tag-set '("assign" "function" "fornum" "goto")))
-
-(define (li-assigned-from t i acc) (if (> i (len t)) acc (li-assigned-from t (+ i 1) (li-assigned (get t i) acc))))
-
-(define (li-assigned-at t acc)
-  (cond ((= (get t 1) "assign") (li-targets (get t 3) KIDS acc))
-        ((= (get t 1) "function") (li-target (get t 3) acc))
-        ((= (get t 1) "fornum") (li-assigned (get t FORNUM-BODY) acc))
-        ((= (get t 1) "goto") (assoc acc GOTOS #t))
-        (else acc)))
-
-(define (li-targets ts j acc)
-  (if (> j (len ts)) acc (li-targets ts (+ j 1) (li-target (get ts j) acc))))
-
-(define (li-target t acc) (if (= (get t 1) "name") (assoc acc (get t 3) #t) acc))
-
-; A chunk {chunk, line, block, name}: its block, run as the main function's body.
+; A chunk {chunk, line, block, name, assigned names, has a goto}: its block, run as the main
+; function's body.
 (define (li-run chunk)
-  (let ((names (li-assigned chunk (list))))
-    (with-return (fn (ret)
-      (li-block (get chunk 3) KIDS (list FACTS (list names (= (get names GOTOS) #t) (get chunk 4)) nil) ret nil FN-END)))))
+  (with-return (fn (ret)
+    (li-block (get chunk 3) KIDS (list FACTS (list (li-names-set (get chunk 5) KIDS (list)) (get chunk 6) (get chunk 4)) nil) ret nil FN-END))))
 
 ; ---- compile-time errors: Lua's, raised while the chunk is specialized, prefixed chunk:line ----
 

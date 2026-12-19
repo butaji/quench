@@ -168,7 +168,7 @@ const IMAGES: &str = "qc-images";
 /// Writes `bytes` to `path` through a temporary file renamed over it, so a concurrent reader sees
 /// a whole image or none; a failure leaves the next run to compile again.
 fn write_atomically(path: &Path, bytes: &[u8]) {
-    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let tmp = path.with_extension(format!("{}-{:?}.tmp", std::process::id(), std::thread::current().id()));
     let written = path.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && std::fs::write(&tmp, bytes).is_ok();
     if !(written && std::fs::rename(&tmp, path).is_ok()) {
         _ = std::fs::remove_file(&tmp);
