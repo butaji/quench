@@ -334,47 +334,50 @@ const JS_CORPUS: &[(&str, &str)] = &[
     ("let x = 5; x > 3 ? 'big' : 'small';", "big"),
 ];
 
+/// Each JS program's first projection, made once per process: its value as a string, the residual's
+/// instruction count and text. The laws read the same residuals, in a VM of their own.
+static JS_P1: super::lua_tests::Memo<Result<(String, usize, String), String>> = super::lua_tests::Memo::new();
+
+fn js_p1(src: &str) -> Result<(String, usize, String), String> {
+    JS_P1.get(src.to_string(), || {
+        let mut vm = js_vm();
+        eval_p1_counted(&mut vm, src).map(|(v, n, text)| (val_str(&mut vm, v), n, text))
+    })
+}
+
 /// The first projection of js-interp against the JS direct compiler, per program: the value
 /// equals direct interpretation's, and the residual's instruction count is at most js-compile's.
 #[law]
 fn js_first_projection() {
-    let mut bad = Vec::new();
-    let mut rows = Vec::new();
-    for &(src, want) in JS_CORPUS {
+    let outcomes = crate::parallel::map(JS_CORPUS, |&(src, want)| {
         let mut vm = js_vm();
         let direct = match eval_direct(&mut vm, src) {
             Ok(v) => val_str(&mut vm, v),
-            Err(e) => {
-                bad.push(format!("direct failed on `{src}`: {e}"));
-                continue;
-            }
+            Err(e) => return (None, vec![format!("direct failed on `{src}`: {e}")]),
         };
         if direct != want {
-            bad.push(format!("direct gives {direct} on `{src}`, want {want}"));
-            continue;
+            return (None, vec![format!("direct gives {direct} on `{src}`, want {want}")]);
         }
-        let p1 = match eval_p1_counted(&mut vm, src) {
-            Ok((v, n, _)) => (val_str(&mut vm, v), n),
-            Err(e) => {
-                bad.push(format!("P1 failed on `{src}`: {}", e.lines().next().unwrap_or("")));
-                continue;
-            }
+        let p1 = match js_p1(src) {
+            Ok((v, n, _)) => (v, n),
+            Err(e) => return (None, vec![format!("P1 failed on `{src}`: {}", e.lines().next().unwrap_or(""))]),
         };
+        let mut bad = Vec::new();
         if p1.0 != direct {
             bad.push(format!("P1 gives {} on `{src}`, direct {direct}", p1.0));
         }
         let jc = match js_compile_instructions(src) {
             Ok(n) => n,
-            Err(e) => {
-                bad.push(format!("js-compile failed on `{src}`: {e}"));
-                continue;
-            }
+            Err(e) => return (None, vec![format!("js-compile failed on `{src}`: {e}")]),
         };
         if p1.1 > jc {
             bad.push(format!("P1 {} > js-compile {jc} on `{src}`", p1.1));
         }
-        rows.push(format!("P1 {:>6}  js-compile {:>6}  ratio {:>6.2}  {src}", p1.1, jc, p1.1 as f64 / jc.max(1) as f64));
-    }
+        let row = format!("P1 {:>6}  js-compile {:>6}  ratio {:>6.2}  {src}", p1.1, jc, p1.1 as f64 / jc.max(1) as f64);
+        (Some(row), bad)
+    });
+    let rows: Vec<String> = outcomes.iter().filter_map(|(row, _)| row.clone()).collect();
+    let bad: Vec<String> = outcomes.into_iter().flat_map(|(_, bad)| bad).collect();
     eprintln!("js first projection, instructions (residual vs js-compile):\n{}", rows.join("\n"));
     assert!(bad.is_empty(), "{} JS programs not Jones-optimal:\n{}", bad.len(), bad.join("\n"));
 }
@@ -517,11 +520,11 @@ fn typed_residues() {
         let (text, _) = specialize(&mut vm, qc, &QC_INTERP, "qi-run", &[false], &[prog]);
         rows.push((format!("QC P1  {src}"), residues(&text)));
     }
-    for &(src, _) in JS_CORPUS {
-        let mut vm = js_vm();
-        let (_, _, text) = eval_p1_counted(&mut vm, src).unwrap_or_else(|e| panic!("JS P1 on `{src}`: {}", e.lines().next().unwrap_or("")));
-        rows.push((format!("JS P1  {src}"), residues(&text)));
-    }
+    let js = crate::parallel::map(JS_CORPUS, |&(src, _)| {
+        let (_, _, text) = js_p1(src).unwrap_or_else(|e| panic!("JS P1 on `{src}`: {}", e.lines().next().unwrap_or("")));
+        (format!("JS P1  {src}"), residues(&text))
+    });
+    rows.extend(js);
     for (by, label) in [(Projection::First, "Lua P1"), (Projection::Second, "Lua P2")] {
         let texts = crate::parallel::map(&awfy_names(), |name| (name.clone(), awfy_residual_text(by, name)));
         for (name, text) in texts {

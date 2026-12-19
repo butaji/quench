@@ -6,7 +6,7 @@
 //! `RESIDUE` is the most it may be, lowered with each change that removes some, down to 0.
 
 use ql::Vm;
-use ql::clif::region::{Census, census};
+use ql::clif::region::census;
 
 /// The most residue the AWFY regions may keep, in total.
 const RESIDUE: usize = 25_824;
@@ -19,20 +19,18 @@ const BENCHES: &[&str] = &[
 fn awfy_regions_keep_no_interpretive_residue() {
     assert!(ql::vm::clif::tier_native(), "regions need the interpreter's handlers (x86-64)");
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/bench/awfy");
-    let mut before = Census::default();
-    let mut rows = Vec::new();
-    for b in BENCHES {
+    // The benchmarks run side by side, one VM each: the census is the sum over all of them, and
+    // every region is made from the function's own entries, so the total is the same as in turn.
+    let rows = ql::parallel::map(BENCHES, |b| {
+        let t = std::time::Instant::now();
         let mut vm = Vm::new();
         ql::lua::load::install(&mut vm).expect("the Lua compiler");
         let script = format!("{dir}/{b}.lua");
         ql::lua::load::run_script(&mut vm, &[script.as_str(), "1"]).expect("the benchmark runs");
-        ql::vm::clif::settle();
-        let now = census();
-        let d = now - before;
-        rows.push(format!("{b:<11} tag {:>6} nil {:>6} shape {:>6} store {:>6} rep {:>6} total {:>7} | edge {:>6}", d.tag, d.nil, d.shape, d.store, d.rep, d.total(), d.edge));
-        before = now;
         std::mem::forget(vm);
-    }
+        format!("{b:<11} {:>9.3?}", t.elapsed())
+    });
+    ql::vm::clif::settle();
     let all = census();
     eprintln!("{}\nall: {all:?} total {}", rows.join("\n"), all.total());
     assert!(all.total() <= RESIDUE, "the regions keep {} checks and stores, more than {RESIDUE}", all.total());
