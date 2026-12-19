@@ -15,7 +15,8 @@ use std::sync::Mutex;
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{Block, InstBuilder, JumpTableData, TrapCode, types};
 use cranelift_frontend::FunctionBuilder;
-use cranelift_module::Module;
+use cranelift_codegen::binemit::Reloc;
+use cranelift_module::{FuncId, Module, ModuleReloc, ModuleRelocTarget};
 
 use crate::block::Ref;
 use crate::clif::R;
@@ -66,10 +67,20 @@ pub fn compile_region(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<us
     let name = format!("region{}", shared.regions);
     shared.regions += 1;
     let entry = shared.jit.declare(&name)?;
+    // Cells running the interpreter's handlers enter the region through a stub that moves the
+    // arguments from their registers into the tail convention's; the region tests a cell's word
+    // against the stub, the word it places.
+    let gate = match host.bridge {
+        Some(_) => Some(shared.jit.declare(&format!("{name}_in"))?),
+        None => None,
+    };
     let mut declared: Declared = vec![(name.clone(), entry)];
-    let mut work = build(&mut shared.jit, host, prog, cells, &mut declared)?;
+    let mut work = build(&mut shared.jit, host, prog, cells, &mut declared, gate.unwrap_or(entry))?;
     shared.jit.module.define_function(entry, &mut shared.jit.ctx).map_err(|e| format!("region: {e}"))?;
     shared.jit.module.clear_context(&mut shared.jit.ctx);
+    if let Some(g) = gate {
+        define_gate(&mut shared.jit.module, g, entry)?;
+    }
     while let Some(w) = work.pop() {
         if shared.defined.contains(&w.name) {
             continue;
@@ -80,14 +91,28 @@ pub fn compile_region(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<us
         work.extend(more.into_iter().map(|(name, body)| Work { name, body, op: w.op.clone(), cell: w.cell }));
     }
     shared.jit.module.finalize_definitions().map_err(|e| e.to_string())?;
-    Ok(shared.jit.module.get_finalized_function(entry) as usize)
+    Ok(shared.jit.module.get_finalized_function(gate.unwrap_or(entry)) as usize)
+}
+
+/// Defines `gate` as the region `entry`'s entry from a cell of the interpreter's handlers:
+/// `mov rdi, r12; mov rsi, r13; mov rdx, r14; movabs rax, entry; jmp rax` (x86-64).
+fn define_gate(module: &mut cranelift_jit::JITModule, gate: FuncId, entry: FuncId) -> R<()> {
+    const MOVES: [u8; 9] = [0x4c, 0x89, 0xe7, 0x4c, 0x89, 0xee, 0x4c, 0x89, 0xf2];
+    let mut bytes = MOVES.to_vec();
+    bytes.extend([0x48, 0xb8]);
+    let at = bytes.len() as u32;
+    bytes.extend([0; 8]);
+    bytes.extend([0xff, 0xe0]);
+    let reloc = ModuleReloc { offset: at, kind: Reloc::Abs8, name: ModuleRelocTarget::from(entry), addend: 0 };
+    module.define_function_bytes(gate, 16, &bytes, &[reloc]).map_err(|e| format!("region gate: {e}"))?;
+    Ok(())
 }
 
 /// Prints the region's function into the module's context (the caller defines it): the switch,
 /// then every version of every cell. A cell's first version is its own Block (no kinds assumed),
 /// the one the switch enters; a dispatch with kinds makes the version of those kinds, printed
 /// after the ones before it, until none is pending. Returns the cold handlers the cells named.
-fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], declared: &mut Declared) -> R<Vec<Work>> {
+fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], declared: &mut Declared, entry: FuncId) -> R<Vec<Work>> {
     let live = analyze(host, prog, cells)?;
     jit.ctx.func.signature = handler_sig(&jit.module, HANDLER_PARAMS);
     let mut b = FunctionBuilder::new(&mut jit.ctx.func, &mut jit.fctx);
@@ -136,7 +161,6 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             v.pending.push((addr, Env::new(), own[&addr]));
         }
     }
-    let entry = declared[0].1;
     let by_addr: HashMap<u64, &RegionCell> = cells.iter().map(|c| (c.addr as u64, c)).collect();
     let mut work = Vec::new();
     let mut shim_refs = HashMap::new();
