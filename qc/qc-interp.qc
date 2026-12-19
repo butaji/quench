@@ -1,3 +1,4 @@
+;; legacy: mutates
 ; qc-interp.qc: QuenchCode's definition, an interpreter in mix's subject language over
 ; interp-core.qc (loaded first), which holds what QuenchCode shares with Lua. Its entry, (qi-run
 ; prog), runs program data (the forms as qc-read makes them) and gives the last form's value.

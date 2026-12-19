@@ -1,3 +1,4 @@
+;; legacy: mutates
 ; forms.qc: a test program for the loop and call forms, run natively (qc_program!) and as bytecode
 ; (the bootstrap): its value is the list of each form's result.
 

@@ -1,3 +1,4 @@
+;; legacy: mutates
 ; mix-cells.qc: functions and cells in the specializer (part of mix-spec.qc's program). A cell is a residual
 ; variable. Whether anything assigns it is a static fact its interpreter states ((cell e name mut));
 ; an immutable one keeps every fact proved about its value (a guard, a copy of an atom) for its

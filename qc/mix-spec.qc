@@ -1,3 +1,4 @@
+;; legacy: mutates
 ; mix-spec.qc: the specializer of mix, the offline partial evaluator for QuenchCode (Jones, Gomard
 ; and Sestoft 1993, chapters 4-5). It runs over two-level programs, which mix-bta.qc makes, and is
 ; written in mix's own subject language, so mix specializes it: (mix spec interp) is a compiler

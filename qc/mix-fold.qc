@@ -1,3 +1,4 @@
+;; legacy: mutates
 ; mix-fold.qc: the facts mix folds into residual code, part of the specializer (mix-spec.qc).
 ; A residual operation folds when what it reads is a fact of one of three binding times:
 ;

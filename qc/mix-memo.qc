@@ -1,3 +1,4 @@
+;; legacy: mutates
 ; mix-memo.qc: the program points of mix's residual program (part of mix-spec.qc's program).
 ; A program point is a memoized function and the static values of its call (its key). Its
 ; residual function is named by its contents: the function's name and the key's text, hashed, so
