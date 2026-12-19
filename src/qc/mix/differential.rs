@@ -11,6 +11,7 @@ const PROGRAMS: &[(&str, &[&str])] = &[
     ("mix-prelude", &[PRELUDE]),
     ("mix-spec", &["qc/mix-spec.qc"]),
     ("mix-memo", &["qc/mix-memo.qc"]),
+    ("mix-arity", &["qc/mix-arity.qc"]),
     ("mix-fold", &["qc/mix-fold.qc"]),
     ("mix-values", &["qc/mix-values.qc"]),
     ("mix-cells", &["qc/mix-cells.qc"]),
@@ -34,7 +35,7 @@ fn extension(vm: &mut Vm, run: impl Fn(&mut Vm, &[Value]) -> Value, ann: Value, 
     let prefix = vm.string(prefix.as_bytes());
     let g = run(vm, &[svals, prefix]);
     vm.registry.push(g);
-    g
+    project::raised(vm, g).unwrap()
 }
 
 /// The Lua compiler cogen makes of lua-interp, committed as generated beside the seed.
