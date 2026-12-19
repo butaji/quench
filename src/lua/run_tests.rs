@@ -86,3 +86,11 @@ fn folding_goto_and_errors() {
 }
 
 
+
+#[test]
+fn installing_the_lua_compiler_again_returns_its_entry() {
+    let mut vm = Vm::new();
+    let first = crate::qc::native::luagen::install(&mut vm).unwrap_or_else(|_| panic!("first install"));
+    let again = crate::qc::native::luagen::install(&mut vm).unwrap_or_else(|_| panic!("second install"));
+    assert_eq!(first, again);
+}
