@@ -6,7 +6,7 @@ use crate::hash::mix;
 use crate::parallel::Queue;
 use crate::qc::boot::{self, Compiler};
 use crate::qc::{mixrt, primitives};
-use crate::value::Value;
+use crate::value::{TAG_FUNC, Value};
 use crate::vm::Vm;
 
 use super::data;
@@ -16,6 +16,9 @@ use super::data;
 pub struct Code {
     blocks: Blocks,
     chunks: Vec<(bool, Ref)>,
+    /// The globals the definitions read that the host set, not a definition (a model's fields):
+    /// each name with its value as data of `blocks`, set before the chunks load.
+    data: Vec<(String, Ref)>,
     global: String,
     /// The global's name and the definitions' content hash: the code's name.
     name: String,
@@ -32,7 +35,8 @@ impl Code {
         let (src, defs) = (&vm.blocks, &vm.host.defs);
         let mut blocks = Blocks::default();
         let (mut hash, mut runs) = (0, Vec::<(bool, Vec<Ref>)>::new());
-        for d in defs.closure(src, s) {
+        let (closure, free) = defs.closure(src, s);
+        for d in closure {
             hash = mix(hash, src.content_hash(defs.form(d)));
             let form = blocks.copy(src, defs.form(d));
             match runs.last_mut() {
@@ -40,8 +44,21 @@ impl Code {
                 _ => runs.push((d.seeded, vec![form])),
             }
         }
+        let free: Vec<String> = free.into_iter().map(|s| String::from_utf8_lossy(src.syms.bytes(s)).into_owned()).collect();
+        let mut data = Vec::new();
+        for name in free {
+            let v = vm.get_global(&name);
+            // A function (a primitive) every worker has; a local reads nil.
+            if v.is_nil() || v.tag() == TAG_FUNC {
+                continue;
+            }
+            if let Ok(r) = super::data::encode(vm, &mut blocks, v) {
+                hash = mix(hash, blocks.content_hash(r));
+                data.push((name, r));
+            }
+        }
         let chunks = runs.into_iter().map(|(seeded, forms)| (seeded, blocks.node_of(&forms))).collect();
-        Ok(Code { blocks, chunks, name: format!("{global}#{hash:016x}"), global })
+        Ok(Code { blocks, chunks, data, name: format!("{global}#{hash:016x}"), global })
     }
 }
 
@@ -89,6 +106,10 @@ impl Session {
             && *name == code.name
         {
             return Ok(*f);
+        }
+        for (name, r) in &code.data {
+            let v = data::decode(&mut self.vm, &code.blocks, *r);
+            self.vm.set_global(name, v);
         }
         for &(seeded, forms) in &code.chunks {
             let by = if seeded { Compiler::Seed(self.qc()?) } else { Compiler::Bootstrap };

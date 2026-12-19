@@ -1,6 +1,7 @@
 //! QuenchCode values as Blocks data, what VMs exchange (a heap pointer names a value of its own
-//! VM only): a list is a node of its items, a string a string atom, and a Block, quoted source
-//! data, `(quote node)` as in residual programs. Decoding makes fresh values, as `map`'s results
+//! VM only): a list is a node of its items, a string a string atom, a record (a table with keys
+//! beyond a list) `(table key value ...)`, and a Block, quoted source data, `(quote node)` as in
+//! residual programs. No list starts with a symbol, so neither form is a list. Decoding makes fresh values, as `map`'s results
 //! are.
 
 use crate::block::{Atom, Blocks, Head, Ref};
@@ -8,7 +9,7 @@ use crate::value::{TAG_BLOCK, TAG_TABLE, Value};
 use crate::vm::{N, Vm};
 
 /// `v` as a datum of `b`; Err (the error value) when `v` is not data: a function, or a table
-/// with entries beyond its list.
+/// holding one.
 pub fn encode(vm: &mut Vm, b: &mut Blocks, v: Value) -> Result<Ref, Value> {
     if let Some(s) = vm.str_bytes(v) {
         let s = s.to_vec();
@@ -30,15 +31,17 @@ pub fn encode(vm: &mut Vm, b: &mut Blocks, v: Value) -> Result<Ref, Value> {
 
 fn list(vm: &mut Vm, b: &mut Blocks, t: Value) -> Result<Ref, Value> {
     let items = vm.items(t);
-    let (mut entries, mut k) = (0, Value::NIL);
-    while let Some((key, _)) = vm.next(t, k)? {
-        (entries, k) = (entries + 1, key);
-    }
-    if entries != items.len() {
-        return Err(not_data(vm, t));
+    let mut entries = Vec::new();
+    let mut k = Value::NIL;
+    while let Some((key, v)) = vm.next(t, k)? {
+        entries.extend([key, v]);
+        k = key;
     }
     let base = b.base();
-    for x in items {
+    if entries.len() != 2 * items.len() {
+        b.push(Ref::head(Head::Table));
+    }
+    for x in if entries.len() == 2 * items.len() { items } else { entries } {
         let r = encode(vm, b, x)?;
         b.push(r);
     }
@@ -74,6 +77,7 @@ fn value(vm: &mut Vm, b: &Blocks, r: Ref) -> Value {
         return vm.block_value(node);
     }
     match b.atom(r) {
+        Atom::Node(n) if b.items(n).first() == Some(&Ref::head(Head::Table)) => record(vm, b, &b.items(n)[1..]),
         Atom::Node(n) => {
             let items = b.items(n);
             let t = vm.table_with(items.len(), 0);
@@ -90,4 +94,16 @@ fn value(vm: &mut Vm, b: &Blocks, r: Ref) -> Value {
         Atom::Bool(x) => Value::bool(x),
         Atom::Nil => Value::NIL,
     }
+}
+
+/// The record of `pairs`, its keys and values alternating.
+fn record(vm: &mut Vm, b: &Blocks, pairs: &[Ref]) -> Value {
+    let t = vm.table_with(0, pairs.len() / 2);
+    vm.registry.push(t);
+    for kv in pairs.chunks_exact(2) {
+        let (k, v) = (value(vm, b, kv[0]), value(vm, b, kv[1]));
+        vm.registry.push(k);
+        vm.set(t, k, v).expect("a key of a table");
+    }
+    t
 }

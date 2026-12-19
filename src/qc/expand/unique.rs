@@ -52,9 +52,14 @@ impl Use {
     const SHARED: Use = Use { consumed: true, shared: true };
 }
 
-/// `(name args...)` of `e`, its items owned (the store grows while they are used).
-fn form(b: &Blocks, e: Ref) -> Option<(String, Vec<Ref>)> {
-    b.form(e).map(|(h, args)| (h.to_string(), args.to_vec()))
+/// The forms the rewrite treats apart, by their head.
+const REWRITTEN: &[&str] = &["quote", "define", "set!", "let", "letrec*", "fn", ASSOC, CONJ];
+
+/// `(head args...)` of `e`: its head when `REWRITTEN` has it (else empty), and its items owned
+/// (the store grows while they are used).
+fn form(b: &Blocks, e: Ref) -> Option<(&'static str, Vec<Ref>)> {
+    let (h, args) = b.form(e)?;
+    Some((REWRITTEN.iter().find(|&&f| f == h).copied().unwrap_or_default(), args.to_vec()))
 }
 
 fn occurs(b: &Blocks, e: Ref, x: Ref) -> bool {
@@ -354,7 +359,7 @@ impl Rewrite<'_, '_> {
             let out: Vec<Ref> = items.iter().map(|&i| self.expr(i, env)).collect();
             return self.node(out);
         };
-        match (h.as_str(), args.as_slice()) {
+        match (h, args.as_slice()) {
             ("quote", _) => e,
             ("define" | "set!", _) if let Some((name, func)) = self.program_function(e) => {
                 let defs = self.definitions(name, &func);
