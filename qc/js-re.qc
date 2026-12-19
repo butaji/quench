@@ -79,9 +79,9 @@
     (list "exec" (fn (this s) (es-re-exec this (jf-to-str s))))
     (list "test" (fn (this s)
       (let ((str (jf-to-str s)) (pat (rawget this ES-RE-SRC)) (fl (rawget this ES-RE-FLAGS-STR)))
-        (if (and js-re-exec-fast pat fl (not (re-has-flag? fl "g")) (not (re-has-flag? fl "y")) (not (re-has-u? fl)))
-            (let ((r (js-re-exec-fast pat fl str 0)))
-              (if (= r nil) (not (jf-null? (es-re-exec this str))) (not (= r #f))))
+        (if (and js-re-test-fast pat fl (not (re-has-flag? fl "g")) (not (re-has-flag? fl "y")) (not (re-has-u? fl)))
+            (let ((r (js-re-test-fast pat fl str 0)))
+              (if (= r nil) (not (jf-null? (es-re-exec this str))) r))
             (not (jf-null? (es-re-exec this str)))))))))
   (jf-install JS-STR-PROTO (list
     (list "match" (fn (this rx)

@@ -3,7 +3,6 @@
 //! Returns `nil` to fall back to `qc/es-re.qc` for exotic features (lookbehind, `\p{}`, etc.).
 
 use std::cell::RefCell;
-use crate::hash::FastMap;
 
 use oxc_regular_expression::ast::{
     BoundaryAssertionKind as B, CharacterClassContents, CharacterClassContentsKind as K,
@@ -321,12 +320,21 @@ fn compile_prog(pat: &str, flags: &str) -> Option<Prog> {
 struct Bt {
     pc: usize,
     pos: usize,
+    undo_len: usize,
+}
+
+#[derive(Default)]
+struct Scratch {
+    stack: Vec<Bt>,
+    undo: Vec<(usize, isize)>,
     saves: Vec<isize>,
 }
 
-fn run_at(p: &Prog, s: &[u8], start: usize, saves: &mut [isize]) -> bool {
+fn run_at(p: &Prog, s: &[u8], start: usize, sc: &mut Scratch) -> bool {
     let n = s.len();
-    let mut stack: Vec<Bt> = Vec::with_capacity(16);
+    let Scratch { stack, undo, saves } = sc;
+    stack.clear();
+    undo.clear();
     let (mut pc, mut pos) = (0usize, start);
     let mut steps = 0usize;
     loop {
@@ -372,12 +380,19 @@ fn run_at(p: &Prog, s: &[u8], start: usize, saves: &mut [isize]) -> bool {
                 if pass { pc += 1; true } else { false }
             }
             Insn::Split(a, b) => {
-                stack.push(Bt { pc: *b, pos, saves: saves.to_vec() });
+                stack.push(Bt { pc: *b, pos, undo_len: undo.len() });
                 pc = *a;
                 true
             }
             Insn::Jmp(t) => { pc = *t; true }
-            Insn::Save(i) => { saves[*i] = pos as isize; pc += 1; true }
+            Insn::Save(i) => {
+                if !stack.is_empty() {
+                    undo.push((*i, saves[*i]));
+                }
+                saves[*i] = pos as isize;
+                pc += 1;
+                true
+            }
             Insn::Backref(idx) => {
                 let (cs, ce) = (saves[idx * 2], saves[idx * 2 + 1]);
                 if cs >= 0 && ce >= cs {
@@ -392,42 +407,69 @@ fn run_at(p: &Prog, s: &[u8], start: usize, saves: &mut [isize]) -> bool {
         };
         if !ok {
             let Some(bt) = stack.pop() else { return false };
+            while undo.len() > bt.undo_len {
+                let (slot, prev) = undo.pop().unwrap();
+                saves[slot] = prev;
+            }
             pc = bt.pc;
             pos = bt.pos;
-            saves.copy_from_slice(&bt.saves);
         }
     }
 }
 
-pub(super) fn find_exec(p: &Prog, s: &[u8], from: usize) -> Option<Vec<isize>> {
-    let mut saves = vec![-1isize; (p.caps + 1) * 2];
+fn find_into(p: &Prog, s: &[u8], from: usize, sc: &mut Scratch) -> bool {
+    let nslots = (p.caps + 1) * 2;
+    sc.saves.resize(nslots, -1);
     if p.anchored {
-        return (from == 0 && run_at(p, s, 0, &mut saves)).then_some(saves);
+        sc.saves.fill(-1);
+        return from == 0 && run_at(p, s, 0, sc);
     }
+    let plen = p.prefix.len();
     let mut pos = from;
     while pos <= s.len() {
-        if !p.prefix.is_empty() {
+        if plen > 0 {
             let first = p.prefix[0];
-            pos += s[pos..].iter().position(|&b| b == first)?;
+            let Some(off) = s[pos..].iter().position(|&b| b == first) else { return false };
+            pos += off;
+            if plen > 1 && (pos + plen > s.len() || &s[pos..pos + plen] != p.prefix.as_slice()) {
+                pos += 1;
+                continue;
+            }
         }
-        saves.fill(-1);
-        if run_at(p, s, pos, &mut saves) {
-            return Some(saves);
+        sc.saves.fill(-1);
+        if run_at(p, s, pos, sc) {
+            return true;
         }
         pos += 1;
     }
-    None
+    false
+}
+
+pub(super) fn find_exec(p: &Prog, s: &[u8], from: usize) -> Option<Vec<isize>> {
+    SCRATCH.with(|cell| {
+        let mut sc = cell.borrow_mut();
+        find_into(p, s, from, &mut sc).then(|| sc.saves.clone())
+    })
+}
+
+pub(super) fn find_test(p: &Prog, s: &[u8], from: usize) -> bool {
+    SCRATCH.with(|cell| find_into(p, s, from, &mut cell.borrow_mut()))
 }
 
 thread_local! {
-    static CACHE: RefCell<FastMap<(String, String), Option<Prog>>> = RefCell::new(FastMap::default());
+    static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch::default());
+    static CACHE: RefCell<Vec<(String, String, Option<Prog>)>> = const { RefCell::new(Vec::new()) };
 }
 
-pub(super) fn with_prog<R>(pat: String, flags: String, f: impl FnOnce(&Prog) -> R) -> Option<R> {
+pub(super) fn with_prog<R>(pat: &str, flags: &str, f: impl FnOnce(&Prog) -> R) -> Option<R> {
     CACHE.with(|c| {
-        let mut map = c.borrow_mut();
-        let entry = map.entry((pat, flags)).or_insert_with_key(|(p, fl)| compile_prog(p, fl));
-        Some(f(entry.as_ref()?))
+        let mut list = c.borrow_mut();
+        if let Some((_, _, prog)) = list.iter().find(|(p, fl, _)| p == pat && fl == flags) {
+            return Some(f(prog.as_ref()?));
+        }
+        let compiled = compile_prog(pat, flags);
+        list.push((pat.to_owned(), flags.to_owned(), compiled));
+        Some(f(list.last()?.2.as_ref()?))
     })
 }
 
