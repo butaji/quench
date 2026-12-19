@@ -50,6 +50,7 @@
 (define JI-SUPER-DONE "%js-super-done")
 (define JI-IN-FIELD "%js-in-field")
 (define JI-ARGS-MAP "%js-amap")
+(rawset ES-R "args-sync" (fn (c v) (cell-set! c v)))
 (define JI-LEX "%js-lex")
 (define JI-CHAIN-BRK "%js-chain-brk")
 (define JI-YREP "%js-yrep")
