@@ -125,26 +125,23 @@ laws! {
 /// EXPECTED_RATIO until it does).
 #[law]
 fn generated_lua_compiler_is_cheapest() {
-    // The compile recurses deeply in a debug build, past a test thread's default stack.
-    std::thread::Builder::new().stack_size(256 << 20).spawn(|| {
-        // QL_AWFY names one program, to measure it alone (callgrind).
-        let only = std::env::var("QL_AWFY").ok();
-        // The first compile in a process writes the images beside the executable and memoizes the
-        // generating extension, so it would count work the rest do not: warm up on one program
-        // (not measured), and every measured compile sees the same caches whatever the disk holds.
-        if let Some(first) = stems(AWFY_DIR).first() {
-            _ = costs(first);
-        }
-        let ratios: Vec<(String, f64)> = stems(AWFY_DIR).into_iter().filter(|n| only.as_ref().is_none_or(|o| o == n)).map(|n| {
-            let (g, h) = costs(&n);
-            let r = g as f64 / h as f64;
-            (n, r)
-        }).collect();
-        let worst = ratios.iter().map(|(_, r)| *r).fold(0.0, f64::max);
-        let shown: Vec<String> = ratios.iter().map(|(n, r)| format!("{n} {r:.4}")).collect();
-        eprintln!("generated / lua.qc compile work: worst {worst:.4} (law: 1, expected until then: {EXPECTED_RATIO})\n{}", shown.join("\n"));
-        assert!(worst <= EXPECTED_RATIO, "the generated Lua compiler got dearer: {worst:.4} > {EXPECTED_RATIO}");
-    }).unwrap().join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+    // QL_AWFY names one program, to measure it alone (callgrind).
+    let only = std::env::var("QL_AWFY").ok();
+    // The first compile in a process writes the images beside the executable and memoizes the
+    // generating extension, so it would count work the rest do not: warm up on one program
+    // (not measured), and every measured compile sees the same caches whatever the disk holds.
+    if let Some(first) = stems(AWFY_DIR).first() {
+        _ = costs(first);
+    }
+    let ratios: Vec<(String, f64)> = stems(AWFY_DIR).into_iter().filter(|n| only.as_ref().is_none_or(|o| o == n)).map(|n| {
+        let (g, h) = costs(&n);
+        let r = g as f64 / h as f64;
+        (n, r)
+    }).collect();
+    let worst = ratios.iter().map(|(_, r)| *r).fold(0.0, f64::max);
+    let shown: Vec<String> = ratios.iter().map(|(n, r)| format!("{n} {r:.4}")).collect();
+    eprintln!("generated / lua.qc compile work: worst {worst:.4} (law: 1, expected until then: {EXPECTED_RATIO})\n{}", shown.join("\n"));
+    assert!(worst <= EXPECTED_RATIO, "the generated Lua compiler got dearer: {worst:.4} > {EXPECTED_RATIO}");
 }
 
 }

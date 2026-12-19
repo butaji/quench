@@ -26,8 +26,10 @@ const QUOTE: &[u8] = b"quote";
 
 /// The symbol of heap string `s` in `b`, the store of its VM: interned at the first conversion,
 /// read from the string after (`Str::sym`). Equal bytes are one string, so one symbol.
-pub fn sym(b: &mut Blocks, s: *mut Str) -> u32 {
-    // SAFETY: a string value references a live string.
+///
+/// # Safety
+/// `s` must reference a live string.
+pub unsafe fn sym(b: &mut Blocks, s: *mut Str) -> u32 {
     unsafe {
         if (*s).sym == NO_SYM {
             (*s).sym = b.syms.intern(Str::bytes(s));
@@ -40,7 +42,8 @@ pub fn sym(b: &mut Blocks, s: *mut Str) -> u32 {
 /// its items.
 pub fn form(code_from: u32, b: &mut Blocks, v: Value, mode: Mode) -> Ref {
     if v.is(TAG_STR) {
-        return Ref::of(Kind::Sym, sym(b, v.as_ptr()));
+        // SAFETY: a string value references a live string.
+        return Ref::of(Kind::Sym, unsafe { sym(b, v.as_ptr()) });
     }
     match (v.tag(), Vm::number(v)) {
         (TAG_BLOCK, _) => block(code_from, b, Ref::node(v.payload() as u32), mode),
@@ -66,7 +69,8 @@ pub fn node(code_from: u32, b: &mut Blocks, all: &[Value], mode: Mode) -> Ref {
     match all[..n] {
         [q, x] if str_bytes_of(q) == Some(QUOTE) => {
             let quoted = match x.is(TAG_STR) {
-                true if mode == Mode::Code => Ref::of(Kind::Str, sym(b, x.as_ptr())),
+                // SAFETY: a string value references a live string.
+                true if mode == Mode::Code => Ref::of(Kind::Str, unsafe { sym(b, x.as_ptr()) }),
                 _ => form(code_from, b, x, Mode::Data),
             };
             b.node_of(&[Ref::head(Head::Quote), quoted])
@@ -109,7 +113,7 @@ fn names_node(b: &Blocks, d: Ref) -> Option<Ref> {
 
 /// The renames of a names node: each variable's symbol to its display symbol.
 fn renames(b: &Blocks, names: Ref) -> Vec<(u32, Ref)> {
-    b.kids(names.payload()).chunks_exact(2).map(|p| (p[0].payload(), p[1])).collect()
+    b.kids(names.payload()).as_chunks::<2>().0.iter().map(|p| (p[0].payload(), p[1])).collect()
 }
 
 /// `r` with the symbols `names` renames replaced: a node is copied only where an item changed.
