@@ -52,3 +52,9 @@ pub fn kind(v: Value) -> Name {
         _ => Name::KindOther,
     }
 }
+
+/// `(= (kind v) K)` for the kind K names: the tag test `kind` would make, with no name built.
+#[inline]
+pub fn kind_is(v: Value, k: Name) -> bool {
+    kind(v) == k
+}

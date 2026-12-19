@@ -14,6 +14,18 @@ use crate::tokens::{T, block, call, ident, rt, t, tried, value};
 /// The primitive whose op-name argument is resolved to its opcode at compile time.
 const EMIT: &str = "emit";
 
+/// The kind names `kind` returns, with the `Name` each is (vm/mod.rs).
+const KIND_NAMES: &[(&str, &str)] = &[
+    ("int", "KindInt"),
+    ("float", "KindFloat"),
+    ("string", "KindString"),
+    ("table", "KindTable"),
+    ("function", "KindFunction"),
+    ("nil", "KindNil"),
+    ("boolean", "KindBoolean"),
+    ("other", "KindOther"),
+];
+
 /// A primitive's function path: a bare name lives in `crate::qc::primitives`, any other is
 /// relative to the crate.
 pub fn prim_path(f: &str) -> Vec<&str> {
@@ -100,9 +112,27 @@ impl<'f> Emit<'f> {
 
     /// `l op r` as a Rust `bool`: the jump op's Block, its condition the value.
     fn compare(&mut self, h: &str, l: Ref, r: Ref) -> R<T> {
+        if let Some(test) = self.kind_test(h, l, r)? {
+            return Ok(test);
+        }
         let (op, _, _, swap) = Head::named(h).and_then(comparison).ok_or("qc native: not a comparison")?;
         let fields: &[&str] = if swap { &["b", "a"] } else { &["a", "b"] };
         self.op_over(op, &[l, r], fields, Vec::new())
+    }
+
+    /// `(= (kind e) "name")` or `(= "name" (kind e))` for a kind name: `kind_is` of `e`, the tag
+    /// test that `kind` makes, so no kind name is built or compared.
+    fn kind_test(&mut self, h: &str, l: Ref, r: Ref) -> R<Option<T>> {
+        if Head::named(h) != Some(Head::Same) || self.bound("kind") {
+            return Ok(None);
+        }
+        for (k, s) in [(l, r), (r, l)] {
+            let Some(("kind", &[e])) = self.src.form(k) else { continue };
+            let Some(name) = self.string_literal(s).and_then(|s| KIND_NAMES.iter().find(|(lit, _)| lit.as_bytes() == s)) else { continue };
+            let v = self.expr(e, false)?;
+            return Ok(Some(call(&["crate", "qc", "vm_heap", "kind_is"], [v, t().path(&["crate", "vm", "Name", name.1])])));
+        }
+        Ok(None)
     }
 
     /// `e` as a Rust boolean: comparisons and `not`/`and`/`or` directly, anything else by truthiness.
