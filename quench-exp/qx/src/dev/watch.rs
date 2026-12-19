@@ -39,6 +39,7 @@ const AFFECTS: &[(&str, &[&str])] = &[
     ("qc/fold", RUST_LAWS),
     ("src/qc/mix", &["mix/"]),
     ("src/qc/algebra", &["algebra/", "state/", "axioms/"]),
+    ("qc/lib/", &[PROGRAM_LAWS]),
     ("src/lib/", &[PROGRAM_LAWS]),
     ("src/lua/", &[PROGRAM_LAWS]),
     ("qx/", &[]),
