@@ -22,7 +22,7 @@
 ;   eq ne slt sle ult ugt                                    compares, to a bool
 ;   and or not (bools)  select (bool, word, word)  word (a bool as 0 or 1)
 ;   f64 (a word's bits as a float)  bits  sitof (a signed word as a float)
-;   fadd fsub fmul fdiv fneg ffloor ftoi  flt fle fne        floats
+;   fadd fsub fmul fdiv fneg ffloor fsqrt ftoi  flt fle fne  floats
 ;   load load32 (an address's word, u32)  store store32 (address, word; its low 32 bits)  seq
 ;   frozen (an address's word its object keeps for life: a pure load)
 ;   fill (address, count, word: the word stored to count words from the address)
@@ -408,6 +408,16 @@
                        (some entry base))))))))))
 (defprim push-lua frame Vm::call_lua 60)
 (defprim func-of val prim::func_of 1 (fn (f) (address f)))
+; math.sqrt (the standard library's native) of one number, one result wanted: the root.
+(defprim native-sqrt opt prim::native_sqrt 6
+  (fn (f x nargs want)
+    (if (is-tag f crate::value::TAG_FUNC)
+        (if (eq (frozen (iadd (address f) (offset-of crate::heap::func::Func native))) crate::vm::prim::MATH_SQRT)
+            (if (and (and (eq nargs 1) (eq want 1)) (is-number x))
+                (some (box-float (fsqrt (number x))))
+                (none))
+            (none))
+        (none))))
 (defprim invoke frame Vm::invoke 30)
 ; A tail call of a Lua closure taking no variable arguments, from a frame without open upvalues
 ; or variable arguments, that fits: the callee and its arguments move down over the frame (a

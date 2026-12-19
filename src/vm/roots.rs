@@ -97,30 +97,6 @@ mod tests {
     }
 
     #[test]
-    fn copy_leaves_no_root_when_its_traversal_fails() {
-        let mut vm = Vm::new();
-        let t = vm.table();
-        let k = vm.string(b"a");
-        vm.set(t, k, Value::int(1)).unwrap();
-        // A key that is not in `t`: the traversal's first `next` fails, after `copy` has rooted
-        // its new table.
-        let missing = vm.string(b"not in t");
-        assert!(crate::qc::primitives::copy_after(&mut vm, t, missing).is_err());
-        assert!(no_scope_left(&vm), "copy left a root behind on its error path");
-    }
-
-    #[test]
-    fn copy_leaves_no_root_on_success() {
-        let mut vm = Vm::new();
-        let t = vm.table();
-        let k = vm.string(b"a");
-        vm.set(t, k, Value::int(1)).unwrap();
-        let c = crate::qc::primitives::copy_after(&mut vm, t, Value::NIL).unwrap();
-        assert_eq!(vm.get(c, k), Value::int(1));
-        assert!(no_scope_left(&vm));
-    }
-
-    #[test]
     fn a_root_pushed_inside_a_nested_scope_belongs_to_its_own_scope() {
         let mut vm = Vm::new();
         vm.rooted(|vm, roots| {

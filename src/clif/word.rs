@@ -92,6 +92,7 @@ fn unary(name: &str) -> Option<fn(&mut Cx, Value) -> Value> {
         "sitof" => |c, x| c.b.ins().fcvt_from_sint(types::F64, x),
         "fneg" => |c, x| c.b.ins().fneg(x),
         "ffloor" => |c, x| c.b.ins().floor(x),
+        "fsqrt" => |c, x| c.b.ins().sqrt(x),
         // Truncation toward zero; in range by the caller (a guard before it), so it never traps.
         "ftoi" => |c, x| c.b.ins().fcvt_to_sint(types::I64, x),
         "load" => |c, x| c.b.ins().load(types::I64, flags(), x, 0),
@@ -293,7 +294,7 @@ impl Cx<'_, '_> {
             }
             ("bor", 2) if consts.contains(&Some((TAG_INT << PAYLOAD_BITS) as i64)) => fact = Some(Fact::Int),
             ("bits" | "f64", 1) => fact = f[0],
-            ("fneg" | "ffloor", 1) if float(f[0]) => fact = Some(Fact::Below(FLOAT_BELOW)),
+            ("fneg" | "ffloor" | "fsqrt", 1) if float(f[0]) => fact = Some(Fact::Below(FLOAT_BELOW)),
             ("fadd" | "fsub" | "fmul" | "fdiv", 2) if float(f[0]) && float(f[1]) => fact = Some(Fact::Below(FLOAT_BELOW)),
             ("sitof", 1) => fact = Some(Fact::Below(FLOAT_BELOW)),
             ("eq" | "ult", 2) => {

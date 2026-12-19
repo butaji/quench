@@ -2057,7 +2057,7 @@
     (ji-copy-args-elems o args 0 n)
     (es-def-data-desc o "length" n #t #f #t)
     (es-def-data-desc o (es-well-known-sym "iterator")
-      (es-obj-get (rawget ES-R "Array.prototype") "values") #t #f #t)
+      (es-obj-get (rawget ES-R "Array.prototype") (es-well-known-sym "iterator")) #t #f #t)
     (es-def-ro-tag o "Arguments")
     (if (and (not is-strict) self-fn)
         (es-def-non-enum o "callee" self-fn)
