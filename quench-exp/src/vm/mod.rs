@@ -5,6 +5,7 @@ pub mod code;
 pub mod depend;
 pub mod prim;
 pub mod fun;
+pub mod host;
 #[cfg(feature = "prof")]
 pub mod prof;
 pub mod site;
@@ -111,6 +112,7 @@ pub struct Vm {
     pub blocks: crate::block::Blocks,
     /// `block_strs[s]`: symbol `s` of `blocks` as a heap string, interned once (`adopt_syms`).
     pub(crate) block_strs: Vec<Value>,
+    pub host: host::Host,
 }
 
 fn reserve<T>(n: usize) -> *mut T {
@@ -152,6 +154,7 @@ impl Vm {
             out: Vec::with_capacity(OUT_BUFFER),
             blocks: crate::block::Blocks::default(),
             block_strs: Vec::new(),
+            host: host::Host::new(),
         };
         Ci::base_level(cis, stack);
         let mut vm = vm;

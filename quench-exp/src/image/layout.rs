@@ -28,8 +28,6 @@ pub struct Header {
     pub arena: super::arena::Arena,
     /// The startup VM, ready to run a script.
     pub vm: *mut Vm,
-    /// The thread state that goes with the VM (`words::WORDS`, in order).
-    pub words: [u64; super::words::COUNT],
 }
 
 /// Where the heap starts: after the header, on a cache line.
