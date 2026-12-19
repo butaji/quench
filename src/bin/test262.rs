@@ -332,7 +332,7 @@ fn run_one(
     let is_parse_neg = matches!(neg_phase, Some("parse" | "early"));
     let is_resolution_neg = matches!(neg_phase, Some("resolution"));
 
-    let full_src = if meta.only_strict && !meta.raw && !meta.module {
+    let full_src = if meta.only_strict && !meta.raw && !meta.module && !src.starts_with("#!") {
         format!("\"use strict\";\n{src}")
     } else {
         src
@@ -358,9 +358,19 @@ fn run_one(
     let mark = vm.blocks.mark();
     let reg_len = vm.registry.len();
 
+    // Disable previous test's tick budget/deadline while resetting the realm so a
+    // prior timeout can never abort `es-realm-reset` mid-way and leave globals missing
+    // (e.g. Float64Array, Temporal, Date).
+    ql::js::rt::set_tick_budget(u64::MAX);
+    ql::js::rt::set_deadline_ms(0);
     let reset = vm.get_global("es-realm-reset");
-    if reset.is(TAG_FUNC) {
-        let _ = vm.call(reset, &[]);
+    if reset.is(TAG_FUNC)
+        && let Err(e) = vm.call(reset, &[])
+    {
+        vm.registry.truncate(reg_len);
+        vm.blocks.truncate(mark);
+        vm.collect_soon();
+        return (false, Some(format!("es-realm-reset failed: {}", shown(vm, e))));
     }
     ql::js::rt::set_tick_budget(600_000);
     ql::js::rt::set_deadline_ms(timeout_ms);
@@ -406,6 +416,8 @@ fn run_one(
         false
     };
 
+    ql::js::rt::set_tick_budget(u64::MAX);
+    ql::js::rt::set_deadline_ms(0);
     vm.registry.truncate(reg_len);
     vm.blocks.truncate(mark);
     vm.collect_soon();
@@ -513,6 +525,8 @@ fn main() {
                 let (ok, err) = match res {
                     Ok(pair) => pair,
                     Err(_) => {
+                        ql::js::rt::set_tick_budget(u64::MAX);
+                        ql::js::rt::set_deadline_ms(0);
                         vm = make_vm(&js_sources);
                         core_harness = parse_core(&mut vm);
                         (false, Some("panic".into()))

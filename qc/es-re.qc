@@ -21,6 +21,7 @@
 (define ES-RE-GNAMES (table))
 (define ES-RE-GNAMES-PAT (table))
 (define ES-RE-ITER (table))
+(define ES-RE-SRC (table))
 
 ; ---- character helpers ----
 
@@ -676,17 +677,13 @@
           (rawset r ES-RE-AST ast)
           (rawset r ES-RE-FLAGS ft)
           (rawset r ES-RE-FLAGS-STR (re-canonical-flags ft))
-          (rawset r "source" p)
-          (rawset r "flags" (re-canonical-flags ft))
-          (rawset r "global" (rawget ft "g"))
-          (rawset r "ignoreCase" (rawget ft "i"))
-          (rawset r "multiline" (rawget ft "m"))
-          (rawset r "dotAll" (rawget ft "s"))
-          (rawset r "unicode" (rawget ft "u"))
-          (rawset r "unicodeSets" (rawget ft "v"))
-          (rawset r "hasIndices" (rawget ft "d"))
-          (rawset r "sticky" (rawget ft "y"))
-          (rawset r "lastIndex" 0)
+          (rawset r ES-RE-SRC p)
+          (let ((li-desc (table)))
+            (rawset li-desc "value" 0)
+            (rawset li-desc "writable" #t)
+            (rawset li-desc "enumerable" #f)
+            (rawset li-desc "configurable" #f)
+            (es-define-prop r "lastIndex" li-desc))
           r)))))
 
 ; ---- named capture groups & match indices helpers ----
@@ -1234,8 +1231,11 @@
                     ((es-nil? (rawget this ES-RE-AST))
                      (es-throw-type-error "RegExp.prototype.source getter called on non-RegExp"))
                     (else
-                     (let ((src (rawget this "source")))
-                       (if (es-nil? src) "(?:)" src))))))
+                     (let ((src (rawget this ES-RE-SRC)))
+                       (if (not (es-nil? src))
+                           src
+                           (let ((old (rawget this "source")))
+                             (if (es-nil? old) "(?:)" old))))))))
           (re-def-getter-nc re-proto "flags"
             (fn (this args)
               (if (not (es-obj? this))

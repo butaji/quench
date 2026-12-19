@@ -1215,7 +1215,17 @@
                         (if (not pok)
                             (do (es-zip-close-all-silent recs open (- (es-arr-len recs) 1))
                                 (fail padding))
-                            (let ((finish (es-fn-wrap-native (fn (ft fa) (es-arg fa 0)) "finish" 1)))
+                            (let ((finish (es-fn-wrap-native
+                                            (fn (ft fa)
+                                              (let ((arr (es-arg fa 0))
+                                                    (desc (table)))
+                                                (rawset desc "value" (es-arr-len arr))
+                                                (rawset desc "writable" #t)
+                                                (rawset desc "enumerable" #f)
+                                                (rawset desc "configurable" #f)
+                                                (es-define-prop arr "length" desc)
+                                                arr))
+                                            "finish" 1)))
                               (es-zip-make-iter recs open mode padding finish))))))))) 1)
           (es-def-coll-method IterCtor "zipKeyed"
             (fn (this args)
