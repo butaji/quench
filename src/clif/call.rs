@@ -6,6 +6,7 @@ use cranelift_module::{Linkage, Module};
 
 use crate::clif::cx::{Arm, Choice, Cx, Env, MAX_VERSIONS, SLOT_W1, WORD};
 use crate::clif::jit::{HANDLER_PARAMS, handler_sig};
+use crate::clif::live::may_point;
 use crate::clif::model::Kind;
 use crate::clif::R;
 use crate::block::Ref;
@@ -61,8 +62,11 @@ impl Cx<'_, '_> {
             return Ok(Ret { word: zero, coded: coded.then_some((zero, zero)) });
         }
         self.path.wrote = true;
-        // A call may write any register: nothing it leaves is known.
-        self.known.env.clear();
+        // A call writes registers only through a pointer it is given (the frame, a register, VM):
+        // nothing else it leaves is known.
+        if args.iter().any(|&a| may_point(self.host, self.prog, a)) {
+            self.known.env.clear();
+        }
         let mut vals = Vec::with_capacity(args.len() + 1);
         vals.push(self.slot_addr());
         for &a in args {
@@ -295,7 +299,11 @@ impl Cx<'_, '_> {
         let r = self.region?;
         let mut v = r.versions.borrow_mut();
         let made = *v.made.get(&addr)?;
-        let env = self.known.env.clone();
+        // The kinds of the registers live at the cell's entry: the others never matter here.
+        let env: Env = match r.live.get(&addr) {
+            Some(live) => self.known.env.iter().filter(|&(&k, _)| live.contains(k)).map(|(&k, &kind)| (k, kind)).collect(),
+            None => self.known.env.clone(),
+        };
         if let Some(&b) = v.blocks.get(&(addr, env.clone())) {
             return Some(b);
         }

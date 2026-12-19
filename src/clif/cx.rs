@@ -10,6 +10,7 @@ use cranelift_jit::JITModule;
 use cranelift_module::FuncId;
 
 use crate::clif::form::Cold;
+use crate::clif::live::Regs;
 
 use crate::clif::host::Host;
 use crate::clif::model::Program;
@@ -141,6 +142,8 @@ pub struct Temp {
 pub struct Region<'a> {
     pub versions: &'a RefCell<Versions>,
     pub addr: u64,
+    /// The registers live at each region cell's entry (`live.rs`).
+    pub live: &'a HashMap<u64, Regs>,
 }
 
 /// The kinds a cell's registers hold on entry: one version of the cell per distinct set.
