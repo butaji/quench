@@ -511,11 +511,13 @@
         (bc (ic-lookup env JI-B33)))
     (let ((tc (if bc (rawget (cell-get bc) s) nil)))
       (if tc
-          (let ((f (ji-make-func s env)))
-            (cell-set! tc f)
-            (if (not (ic-lookup env "arguments")) (es-obj-set (es-global) name f))
-            (let ((fc (cell f name #t)))
-              (list name fc env)))
+          (let ((fc (cell ES-UNDEF name #t)))
+            (let ((env2 (list name fc env)))
+              (let ((f (ji-make-func s env2)))
+                (cell-set! fc f)
+                (cell-set! tc f)
+                (if (not (ic-has? env "arguments")) (es-obj-set (es-global) name f))
+                env2)))
           env))))
 
 (define (ji-stmts-inner stmts i env ret brk cont last is-top)
@@ -1458,7 +1460,7 @@
                     (let ((eval-strict (or is-strict (ji-has-use-strict? stmts 1))))
                       (let ((eenv (if (and eval-strict (not is-strict))
                                       (let ((sc (cell #t JI-STRICT #t)))
-                      (list JI-STRICT sc env))
+                                        (list JI-STRICT sc env))
                                       env)))
                         (with-return (fn (ret)
                           (if eval-strict

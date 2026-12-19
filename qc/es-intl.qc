@@ -39,9 +39,9 @@
 (define INTL-SUPPORTED-TBL
   (let ((t (table)))
     (rawset t "calendar" "buddhist chinese coptic dangi ethioaa ethiopic gregory hebrew indian islamic islamic-civil islamic-rgsa islamic-tbla islamic-umalqura iso8601 japanese persian roc")
-    (rawset t "collation" "big5han compat dict direct ducet emoji eor gb2312 phonebk pinyin stroke trad")
+    (rawset t "collation" "big5han compat dict direct ducet emoji eor gb2312 phonebk phonetic pinyin stroke trad")
     (rawset t "currency" "AUD CAD CHF CNY EUR GBP JPY USD")
-    (rawset t "numberingSystem" "adlm ahom arab arabext armn armnlow bali beng bhks brah cakm cham cyrl deva diak ethi finance fullwide gara geor gong gonm grek greklow gujr gukh guru hanidays hanidec hans hansfin hant hantfin hebr hmng hmnp java jpan jpanfin jpanyear kali kawi khmr knda krai lana lanatham laoo latn lepc limb mathbold mathdbl mathmono mathsanb mathsans mlym modi mong mroo mtei mymr mymrepka mymrpao mymrshan mymrtlng nagm native newa nkoo olck onao orya osma outlined rohg roman romanlow saur segment shrd sind sinh sora sund sunu takr tamldec telu thai tibt tirh tnsa vaii wara wcho")
+    (rawset t "numberingSystem" "adlm ahom arab arabext armn armnlow bali beng bhks brah cakm cham cyrl deva diak ethi finance fullwide gara geor gong gonm grek greklow gujr gukh guru hanidays hanidec hans hansfin hant hantfin hebr hmng hmnp java jpan jpanfin jpanyear kali kawi khmr knda krai lana lanatham laoo latn lepc limb mathbold mathdbl mathmono mathsanb mathsans mlym modi mong mroo mtei mymr mymrepka mymrpao mymrshan mymrtlng nagm native newa nkoo olck onao orya osma outlined rohg roman romanlow saur segment shrd sind sinh sora sund sunu takr talu tamldec telu thai tibt tirh tnsa vaii wara wcho")
     (rawset t "timeZone" "America/Los_Angeles America/New_York Asia/Tokyo Europe/London Europe/Paris UTC")
     (rawset t "unit" "acre bit byte celsius centimeter day degree fahrenheit fluid-ounce foot gallon gigabit gram hour inch kilogram kilometer liter meter mile millisecond minute month percent pound second week year")
     t))
@@ -316,7 +316,7 @@
                 (u-kn (rawget uext "kn"))
                 (num-sys (intl-get-str-opt o "numberingSystem" nil (intl-get-or uext "nu" ES-UNDEF)))
                 (fdw-def (intl-get-or uext "fw" ES-UNDEF)))
-            (if (or (< (js-str-len l) 2) (> (js-str-len l) 8) (not (intl-all-pred? l intl-is-alpha 0 (js-str-len l))))
+            (if (or (= l "root") (< (js-str-len l) 2) (> (js-str-len l) 8) (not (intl-all-pred? l intl-is-alpha 0 (js-str-len l))))
                 (es-throw-range-error (.. "Invalid language option: " l)))
             (if (and (not (es-undef? script)) (or (not (= (js-str-len script) 4)) (not (intl-all-pred? script intl-is-alpha 0 4))))
                 (es-throw-range-error (.. "Invalid script option: " script)))
@@ -784,7 +784,8 @@
                 (es-arr-push out (intl-make-part-u "integer" (es-pad-zero (intl-abs s) 2) "second")))))
         (intl-dur-push-range df d out 4 7))
     (intl-dur-push-range df d out 7 10)
-    (if (= (es-arr-len out) 0) (intl-dur-push-unit out 0 "second" (rawget df "[[seconds]]") "always"))
+    (if (and (= (es-arr-len out) 0) (= style "digital"))
+        (intl-dur-push-unit out 0 "second" (rawget df "[[seconds]]") "always"))
     out))
 
 (define INTL-DUR-RESOLVED-PAIRS
