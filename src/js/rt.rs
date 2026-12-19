@@ -2,7 +2,7 @@
 //! Registered into a VM via `ql::js::open(&mut vm)`.
 
 use std::cell::Cell;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::value::Value;
 use crate::vm::{Args, N, NativeFn, Vm};
@@ -60,6 +60,7 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("js-float-bits-neg-zero", js_float_is_neg_zero),
     ("js-json-parse", js_json_parse),
     ("js-re-parse", js_re_parse),
+    ("js-date-now", js_date_now),
     ("js-str-to-num", js_str_to_num),
     ("js-f64-byte", js_f64_byte),
     ("js-bytes-f64", js_bytes_f64),
@@ -95,6 +96,13 @@ fn farg(a: &Vm, args: Args, i: usize) -> f64 {
 
 fn ret1(vm: &mut Vm, a: Args, v: Value) -> Result<usize, Value> {
     Ok(vm.ret(a, &[v]))
+}
+
+fn js_date_now(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_millis() as f64);
+    ret1(vm, a, Value::float(ms))
 }
 
 fn js_err(vm: &mut Vm, kind: &str, msg: &str) -> Value {

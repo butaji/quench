@@ -6,7 +6,7 @@
 ; Entry: (ji-run script-ast) -> completion value (defaults to ES-UNDEF).
 
 (define STRUCTURAL
-  '("ji-run" "ji-hoist" "ji-hoist-decls" "ji-stmts" "ji-stmt" "ji-stmt-2" "ji-decls" "ji-decls-set"
+  '("ji-run" "ji-hoist" "ji-hoist-bind" "ji-hoist-init" "ji-hoist-decls" "ji-stmts" "ji-stmt" "ji-stmt-2" "ji-decls" "ji-decls-set"
     "ji-for" "ji-for-decls" "ji-for-loop" "ji-forin" "ji-forof" "ji-switch" "ji-switch-run"
     "ji-expr" "ji-expr-2" "ji-expr-3" "ji-logical" "ji-assign" "ji-update" "ji-call" "ji-new" "ji-args"
     "ji-fn" "ji-arrow" "ji-class" "ji-class-members"
@@ -210,7 +210,8 @@
     (let ((this-cell (cell (es-global) JI-THIS #t))
           (base-env (list JI-MUTS nil nil)))
       (let ((env (if (ji-has-use-strict? stmts 1)
-                     (list JI-STRICT (cell #t JI-STRICT #t) (list JI-THIS this-cell base-env))
+                     (let ((sc (cell #t JI-STRICT #t)))
+                       (list JI-STRICT sc (list JI-THIS this-cell base-env)))
                      (list JI-THIS this-cell base-env))))
         (with-return (fn (ret)
           (ji-hoist stmts 1 (ji-hoist-lex stmts 1 env) ret #f)))))))
@@ -296,38 +297,50 @@
               (else env)))))
 
 (define (ji-hoist stmts i env ret is-fn)
+  (ji-hoist-bind stmts i stmts env ret is-fn))
+
+(define (ji-hoist-bind stmts i all-stmts env ret is-fn)
   (if (> i (len stmts))
-      (if is-fn
-          (do (ji-stmts stmts 1 env ret nil nil ES-UNDEF #f)
-              (throw ret ES-UNDEF))
-          (throw ret (ji-stmts stmts 1 env ret nil nil ES-UNDEF #t)))
+      (ji-hoist-init all-stmts 1 all-stmts env ret is-fn)
       (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
         (cond ((= tag "FuncDecl")
                (let ((name (get s 2))
                      (c (cell ES-UNDEF (get s 2) #t)))
-                 (let ((inner (list name c env)))
-                   (let ((f (cond ((and (= (get s 6) 1) (= (get s 5) 1)) (ji-async-gen-fn name (get s 3) (get s 4) inner))
-                                  ((= (get s 6) 1) (ji-async-fn name (get s 3) (get s 4) inner))
-                                  ((= (get s 5) 1) (ji-gen-fn name (get s 3) (get s 4) inner))
-                                  (else (ji-fn name (get s 3) (get s 4) inner)))))
-                     (cell-set! c f)
-                     (if (not is-fn) (es-global-set name f))
-                     (ji-hoist stmts (+ i 1) inner ret is-fn)))))
+                 (ji-hoist-bind stmts (+ i 1) all-stmts (list name c env) ret is-fn)))
               (else
-               (ji-hoist stmts (+ i 1) (ji-hoist-stmt s env is-fn) ret is-fn))))))
+               (ji-hoist-bind stmts (+ i 1) all-stmts (ji-hoist-stmt s env is-fn) ret is-fn))))))
 
-(define (ji-hoist-decls decls j stmts i env ret is-fn)
+(define (ji-hoist-init stmts i all-stmts env ret is-fn)
+  (if (> i (len stmts))
+      (if is-fn
+          (do (ji-stmts all-stmts 1 env ret nil nil ES-UNDEF #f)
+              (throw ret ES-UNDEF))
+          (throw ret (ji-stmts all-stmts 1 env ret nil nil ES-UNDEF #t)))
+      (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
+        (cond ((= tag "FuncDecl")
+               (let ((name (get s 2))
+                     (c (ic-lookup env (get s 2))))
+                 (let ((f (cond ((and (= (get s 6) 1) (= (get s 5) 1)) (ji-async-gen-fn name (get s 3) (get s 4) env))
+                                ((= (get s 6) 1) (ji-async-fn name (get s 3) (get s 4) env))
+                                ((= (get s 5) 1) (ji-gen-fn name (get s 3) (get s 4) env))
+                                (else (ji-fn name (get s 3) (get s 4) env)))))
+                   (cell-set! c f)
+                   (if (not is-fn) (es-global-set name f))
+                   (ji-hoist-init stmts (+ i 1) all-stmts env ret is-fn))))
+              (else (ji-hoist-init stmts (+ i 1) all-stmts env ret is-fn))))))
+
+(define (ji-hoist-decls decls j stmts i all-stmts env ret is-fn)
   (if (> j (len decls))
-      (ji-hoist stmts (+ i 1) env ret is-fn)
+      (ji-hoist-bind stmts (+ i 1) all-stmts env ret is-fn)
       (let ((pat (get (get decls j) 2)))
         (if (= (kind pat) "string")
             (do (if (and (not is-fn) (not (es-global-has pat)))
                     (es-global-set pat ES-UNDEF))
                 (if (ic-lookup env pat)
-                    (ji-hoist-decls decls (+ j 1) stmts i env ret is-fn)
+                    (ji-hoist-decls decls (+ j 1) stmts i all-stmts env ret is-fn)
                     (let ((c (cell ES-UNDEF pat #t)))
-                      (ji-hoist-decls decls (+ j 1) stmts i (list pat c env) ret is-fn))))
-            (ji-hoist-decls decls (+ j 1) stmts i env ret is-fn)))))
+                      (ji-hoist-decls decls (+ j 1) stmts i all-stmts (list pat c env) ret is-fn))))
+            (ji-hoist-decls decls (+ j 1) stmts i all-stmts env ret is-fn)))))
 
 ; ---- statements ----
 
@@ -453,7 +466,8 @@
                  (es-throw-type-error "Cannot convert undefined or null to object"))
              (let ((prev (ic-lookup env JI-WITH)))
                (let ((wstack (list obj (if prev (cell-get prev) nil))))
-                 (ji-stmt (get s 3) (list JI-WITH (cell wstack JI-WITH #t) env) ret brk cont)))))
+                 (let ((wc (cell wstack JI-WITH #t)))
+                   (ji-stmt (get s 3) (list JI-WITH wc env) ret brk cont))))))
           ((= tag "ClassDecl")
            (let ((cls-node (get s 2)))
              (ji-class cls-node env)))
@@ -1105,7 +1119,8 @@
 (define (ji-fn name params body env)
   (let ((is-strict (or (ji-has-use-strict? body 1) (not (not (ic-lookup env JI-STRICT))))))
     (let ((fenv (if (and is-strict (not (ic-lookup env JI-STRICT)))
-                    (list JI-STRICT (cell #t JI-STRICT #t) env)
+                    (let ((sc (cell #t JI-STRICT #t)))
+                      (list JI-STRICT sc env))
                     env)))
       (let ((f (es-fn-wrap
                  (fn (this-val args)
@@ -1335,9 +1350,11 @@
     (let ((outer-pc (ic-lookup env JI-PRIV-MAP)))
       (if outer-pc (rawset pmap "%parent" (cell-get outer-pc))))
     (let ((cenv (let ((se (if (not (ic-lookup env JI-STRICT))
-                              (list JI-STRICT (cell #t JI-STRICT #t) env)
+                              (let ((sc (cell #t JI-STRICT #t)))
+                                (list JI-STRICT sc env))
                               env)))
-                  (list JI-PRIV-MAP (cell pmap JI-PRIV-MAP #t) se))))
+                  (let ((pc (cell pmap JI-PRIV-MAP #t)))
+                    (list JI-PRIV-MAP pc se)))))
       (let ((super-cls (if super-expr (ji-expr super-expr cenv) nil)))
         (let ((ctor (if ctor-node
                         (let ((cparams (get ctor-node 3))
