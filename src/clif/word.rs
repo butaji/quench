@@ -39,6 +39,8 @@ fn fold_const(head: &str, a: i64, b: i64) -> Option<(i64, Type)> {
         "ugt" => (i64::from(ua > ub), types::I8),
         "slt" => (i64::from(a < b), types::I8),
         "sle" => (i64::from(a <= b), types::I8),
+        "iadd-ovf" => (i64::from(a.checked_add(b).is_none()), types::I8),
+        "isub-ovf" => (i64::from(a.checked_sub(b).is_none()), types::I8),
         _ => return None,
     })
 }
@@ -215,6 +217,12 @@ impl Cx<'_, '_> {
         }
         if let Some((_, cc)) = INT_COMPARES.iter().find(|(n, _)| *n == head) {
             return Ok(self.b.ins().icmp(*cc, vals[0], vals[1]));
+        }
+        // The overflow flag of the signed operation: its result word is unused.
+        match head {
+            "iadd-ovf" => return Ok(self.b.ins().sadd_overflow(vals[0], vals[1]).1),
+            "isub-ovf" => return Ok(self.b.ins().ssub_overflow(vals[0], vals[1]).1),
+            _ => {}
         }
         if let Some((_, cc)) = FLOAT_COMPARES.iter().find(|(n, _)| *n == head) {
             return Ok(self.b.ins().fcmp(*cc, vals[0], vals[1]));

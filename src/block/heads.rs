@@ -22,6 +22,7 @@ macro_rules! heads {
                 HEAD_TEXT.iter().position(|&t| t == s).map(|i| HEADS[i])
             }
             /// The head symbol `r` is, if it is one.
+            #[inline]
             pub fn of(r: Ref) -> Option<Head> {
                 if r.kind() != Kind::Sym {
                     return None;

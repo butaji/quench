@@ -45,24 +45,29 @@ impl Blocks {
     }
 
     /// The text of symbol `r`.
+    #[inline]
     pub fn sym(&self, r: Ref) -> Option<&str> {
         (r.kind() == Kind::Sym).then(|| self.syms.str(r.payload())).flatten()
     }
     /// The items of node `r`.
+    #[inline]
     pub fn list(&self, r: Ref) -> Option<&[Ref]> {
         (r.kind() == Kind::Node).then(|| self.items(r.payload()))
     }
     /// A form `(name args...)` headed by a symbol: its name and arguments.
+    #[inline]
     pub fn form(&self, r: Ref) -> Option<(&str, &[Ref])> {
         let (&head, args) = self.list(r)?.split_first()?;
         Some((self.sym(head)?, args))
     }
     /// A form `(head args...)` headed by a predeclared head: the head and its arguments.
+    #[inline]
     pub fn head_form(&self, r: Ref) -> Option<(Head, &[Ref])> {
         let (&head, args) = self.list(r)?.split_first()?;
         Some((Head::of(head)?, args))
     }
     /// The quoted datum of `(quote x)`.
+    #[inline]
     pub fn quoted(&self, r: Ref) -> Option<Ref> {
         match self.list(r)? {
             &[q, x] if q == Ref::head(super::Head::Quote) => Some(x),

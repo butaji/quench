@@ -112,8 +112,11 @@ fn names_node(b: &Blocks, d: Ref) -> Option<Ref> {
 }
 
 /// The renames of a names node: each variable's symbol to its display symbol.
+/// Sorted by symbol, for `rename`'s binary search.
 fn renames(b: &Blocks, names: Ref) -> Vec<(u32, Ref)> {
-    b.kids(names.payload()).as_chunks::<2>().0.iter().map(|p| (p[0].payload(), p[1])).collect()
+    let mut v: Vec<(u32, Ref)> = b.kids(names.payload()).as_chunks::<2>().0.iter().map(|p| (p[0].payload(), p[1])).collect();
+    v.sort_unstable_by_key(|p| p.0);
+    v
 }
 
 /// `r` with the symbols `names` renames replaced: a node is copied only where an item changed.
@@ -137,7 +140,7 @@ fn rename(b: &mut Blocks, r: Ref, names: &[(u32, Ref)]) -> Ref {
                 None => r,
             }
         }
-        Kind::Sym => names.iter().find(|(v, _)| *v == r.payload()).map_or(r, |&(_, n)| n),
+        Kind::Sym => names.binary_search_by_key(&r.payload(), |p| p.0).map_or(r, |i| names[i].1),
         _ => r,
     }
 }
