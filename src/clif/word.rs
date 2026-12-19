@@ -31,6 +31,7 @@ fn binary(name: &str) -> Option<fn(&mut Cx, Value, Value) -> Value> {
         "ishl" => |c, x, y| c.b.ins().ishl(x, y),
         "sshr" => |c, x, y| c.b.ins().sshr(x, y),
         "ushr" => |c, x, y| c.b.ins().ushr(x, y),
+        "udiv" => |c, x, y| c.b.ins().udiv(x, y),
         "srem" => |c, x, y| c.b.ins().srem(x, y),
         "fadd" => |c, x, y| c.b.ins().fadd(x, y),
         "fsub" => |c, x, y| c.b.ins().fsub(x, y),
