@@ -1188,7 +1188,7 @@
         (rawset cd "configurable" #t)
         (rawset pdescs "constructor" cd)
         (rawset p "constructor" f))
-      (rawset f "prototype" p))
+      (es-def-data-desc f "prototype" p #t #f #f))
     f))
 
 (define (es-fn-wrap-native code name length)
@@ -1597,9 +1597,10 @@
     (rawset fn-proto ES-TAG-KEY ES-KIND-FN)
     (rawset fn-proto ES-PROTO-KEY obj-proto)
     (rawset fn-proto ES-FN-CODE (fn (this args) ES-UNDEF))
+    (es-def-fn-meta fn-proto "" 0)
     (rawset arr-proto ES-TAG-KEY ES-KIND-ARR)
     (rawset arr-proto ES-PROTO-KEY obj-proto)
-    (rawset arr-proto "length" 0)
+    (es-def-data-desc arr-proto "length" 0 #t #f #f)
     (rawset str-proto ES-TAG-KEY ES-KIND-OBJ)
     (rawset str-proto ES-PROTO-KEY obj-proto)
     (rawset num-proto ES-TAG-KEY ES-KIND-OBJ)
@@ -1624,7 +1625,12 @@
     (es-def-method obj-proto "hasOwnProperty"
       (fn (this args) (es-has-own this (es-arg args 0))) 1)
     (es-def-method obj-proto "isPrototypeOf"
-      (fn (this args) (es-proto-has (es-get-proto (es-arg args 0)) this)) 1)
+      (fn (this args)
+        (let ((v (es-arg args 0)))
+          (if (not (es-object-or-fn? v))
+              #f
+              (do (if (es-nullish? this) (es-throw-type-error "Cannot convert undefined or null to object"))
+                  (es-proto-has (es-get-proto v) this))))) 1)
     (es-def-method obj-proto "propertyIsEnumerable"
       (fn (this args)
         (let ((d (es-get-own-desc this (es-arg args 0))))
