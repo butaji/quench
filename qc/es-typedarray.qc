@@ -591,7 +591,9 @@
   (if (< i len)
       (do (js-tick)
           (let ((mv (es-fn-call cb this-arg (es-args-3 (es-ta-get-elem ta i) i ta))))
-            (rawset dst (es-num-to-str i) (es-ta-coerce-num name mv)))
+            (let ((cv (es-ta-coerce-num name mv)))
+              (if (and (not (es-ta-is-oob? dst)) (< i (es-ta-get-len dst)))
+                  (rawset dst (es-num-to-str i) cv))))
           (es-ta-map-into dst name ta cb this-arg (+ i 1) len))))
 
 (define (es-ta-join ta sep i len acc)
@@ -840,6 +842,7 @@
             (let ((inst (es-new ctor (es-args-1 len))))
               (es-ta-require-ta inst "Species constructor did not return a TypedArray")
               (es-ta-check-not-detached inst)
+              (es-ta-require (not (es-ta-is-immutable? (rawget inst "[[ViewedArrayBuffer]]"))) "Species constructor returned immutable buffer view")
               (es-ta-require (>= (es-ta-get-len inst) len) "Species constructor returned too small TypedArray")
               inst))))))
 

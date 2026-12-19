@@ -741,7 +741,8 @@
     (es-def-coll-method proto "use"
       (fn (this args)
         (let ((st (es-require-live-disp this key name)) (val (es-arg args 0)))
-          (if (es-nullish? val) val
+          (if (es-nullish? val)
+              (do (if async? (es-arr-push (rawget st "stack") (fn () ES-UNDEF))) val)
               (do (es-require-obj val "Disposable resource must be an object")
                   (let ((m (es-disp-get-method val async?)))
                     (es-arr-push (rawget st "stack") (fn () (es-fn-call m val (es-args-0)))))
@@ -769,17 +770,20 @@
     (let ((disp-fn
             (es-def-coll-method proto disp-name
               (fn (this args)
-                (let ((st (es-require-slot this key (.. "Method " name ".prototype." disp-name " called on incompatible receiver"))))
-                  (if async?
-                      (let ((prom-ctor (rawget global "Promise")))
-                        (if (rawget st "disposed")
-                            (es-fn-call (es-obj-get prom-ctor "resolve") prom-ctor (es-args-1 ES-UNDEF))
-                            (let ((entries (rawget st "stack")))
-                              (rawset st "stack" (es-arr-new)) (rawset st "disposed" #t)
-                              (es-new prom-ctor (es-args-1 (es-fn-wrap-native
-                                (fn (t a)
-                                  (es-disp-run-async entries (- (es-arr-len entries) 1) #f ES-NIL global prom-ctor (es-arg a 0) (es-arg a 1))
-                                  ES-UNDEF) "" 2))))))
+                (if async?
+                    (let ((prom-ctor (rawget global "Promise")))
+                      (let-values ((sok st) (pcall (fn () (es-require-slot this key (.. "Method " name ".prototype." disp-name " called on incompatible receiver")))))
+                        (if (not sok)
+                            (es-fn-call (es-obj-get prom-ctor "reject") prom-ctor (es-args-1 (es-normalize-err st)))
+                            (if (rawget st "disposed")
+                                (es-fn-call (es-obj-get prom-ctor "resolve") prom-ctor (es-args-1 ES-UNDEF))
+                                (let ((entries (rawget st "stack")))
+                                  (rawset st "stack" (es-arr-new)) (rawset st "disposed" #t)
+                                  (es-new prom-ctor (es-args-1 (es-fn-wrap-native
+                                    (fn (t a)
+                                      (es-disp-run-async entries (- (es-arr-len entries) 1) #f ES-NIL global prom-ctor (es-arg a 0) (es-arg a 1))
+                                      ES-UNDEF) "" 2))))))))
+                    (let ((st (es-require-slot this key (.. "Method " name ".prototype." disp-name " called on incompatible receiver"))))
                       (if (rawget st "disposed") ES-UNDEF
                           (let ((entries (rawget st "stack")))
                             (rawset st "stack" (es-arr-new)) (rawset st "disposed" #t)
