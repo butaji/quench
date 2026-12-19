@@ -262,7 +262,8 @@
 
 ; Control.
 (defprim differs test (prim::differs bool usize bool) 2 (fn (c f) (ne (flag c) (flag f))))
-(defprim pick val (prim::pick bool code code code) 3 (fn (c a b) (select (flag c) a b)))
+(defprim pick val (prim::pick bool code code code) 3 (fn (c a b) (select c a b)))
+(defprim pick-word val (prim::pick_word word code code code) 3 (fn (c a b) (select (flag c) a b)))
 (defprim goto end dispatch 3)
 (defprim enter end dispatch 3)
 (defprim done end Status::Done 1)

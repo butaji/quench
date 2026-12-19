@@ -42,7 +42,7 @@ impl Vm {
 
     /// `b[k]` of the Block `b`: nil past its items.
     #[inline]
-    pub fn block_get(&mut self, b: Value, k: Value) -> Value {
+    pub extern "rust-preserve-none" fn block_get(&mut self, b: Value, k: Value) -> Value {
         let i = k.as_int().wrapping_sub(FIRST) as usize;
         match self.blocks.items(b.payload() as u32).get(i).filter(|_| k.is_int()).copied() {
             Some(r) => self.block_value(r),

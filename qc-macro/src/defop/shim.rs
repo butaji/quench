@@ -10,9 +10,10 @@ use proc_macro::Literal;
 use super::model::{self, Kind, Program};
 use crate::tokens::{T, t};
 
-/// The prims that have a Rust function to call, by name.
+/// The prims the Cranelift printer calls through a shim: those without a body. A prim with a body is
+/// unfolded into its uses (`qc/unfold-prims.qc`), so no printed Block calls it.
 fn callable(p: &Program) -> Vec<(&String, &model::Prim, usize)> {
-    let mut v: Vec<_> = p.prims.iter().filter(|(_, pr)| !matches!(pr.kind, Kind::End | Kind::Refine)).filter_map(|(n, pr)| Some((n, pr, pr.arity?))).collect();
+    let mut v: Vec<_> = p.prims.iter().filter(|(_, pr)| !matches!(pr.kind, Kind::End | Kind::Refine) && pr.body.is_none()).filter_map(|(n, pr)| Some((n, pr, pr.arity?))).collect();
     v.sort_by_key(|(n, _, _)| n.as_str());
     v
 }
@@ -27,18 +28,32 @@ fn rust_call(path: &str, n: usize) -> T {
     t().path(&path.split("::").collect::<Vec<_>>()).paren(t().commas(args))
 }
 
+/// A prim whose Rust function takes and returns machine words (a value, a unit): the Cranelift
+/// printer calls it directly, at its address.
+fn direct(kind: Kind) -> bool {
+    matches!(kind, Kind::Val | Kind::Act | Kind::Sync)
+}
+
+/// The table row of a direct prim: its address and its argument count, no result slot.
+fn direct_row(name: &str, path: &str, n: usize) -> T {
+    t().id("Shim").brace(
+        t().id("name").p(":").lit(Literal::string(name)).p(",")
+            .id("addr").p(":").path(&path.split("::").collect::<Vec<_>>()).id("as").p("*").id("const").paren(t()).id("as").id("usize").p(",")
+            .id("nargs").p(":").usize(n).p(",")
+            .id("shape").p(":").id("Shape").p("::").id("Direct"),
+    )
+}
+
 /// The shim, its typed call and its table row, for the prim numbered `i`.
 fn one(i: usize, name: &str, path: &str, n: usize) -> (T, T) {
     let call_fn = format!("c_{i}");
     let typed = t().id("fn").id(&call_fn).paren(word_params(n)).p("->").id("impl").id("Wire").brace(rust_call(path, n));
     let params = t().id("out").p(":").p("*").id("mut").id("Out").p(",").add(word_params(n));
     let forward = t().id("Wire").p("::").id("put").paren(t().id(&call_fn).paren(t().commas((0..n).map(|k| t().id(&format!("a{k}"))))).p(",").id("out"));
-    let export = t().p("#").bracket(t().id("unsafe").paren(t().id("no_mangle")));
-    let extern_fn = export.id("pub").id("extern").lit(Literal::string("rust-preserve-none")).id("fn").id(&model::shim_symbol(name)).paren(params).p("->").id("u64").brace(forward);
+    let extern_fn = t().id("pub").id("extern").lit(Literal::string("rust-preserve-none")).id("fn").id(&model::shim_symbol(name)).paren(params).p("->").id("u64").brace(forward);
     let row = t().id("Shim").brace(
         t().id("name").p(":").lit(Literal::string(name)).p(",")
             .id("addr").p(":").id(&model::shim_symbol(name)).id("as").p("*").id("const").paren(t()).id("as").id("usize").p(",")
-            .id("symbol").p(":").lit(Literal::string(&model::shim_symbol(name))).p(",")
             .id("nargs").p(":").usize(n).p(",")
             .id("shape").p(":").id(&format!("shape{n}")).paren(t().id(&call_fn)),
     );
@@ -50,6 +65,10 @@ pub fn expand(p: &Program) -> T {
     let prims = callable(p);
     let (mut defs, mut rows) = (t(), Vec::new());
     for (i, (name, pr, n)) in prims.iter().enumerate() {
+        if direct(pr.kind) {
+            rows.push(direct_row(name, &pr.path, *n));
+            continue;
+        }
         let (d, r) = one(i, name, &pr.path, *n);
         defs = defs.add(d);
         rows.push(r);

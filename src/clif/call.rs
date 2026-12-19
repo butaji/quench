@@ -67,7 +67,7 @@ impl Cx<'_, '_> {
     /// `name(args...)` through its direct shim symbol; a coded result's payload is read from the slot.
     pub fn call(&mut self, name: &str, args: &[Ref]) -> R<Ret> {
         let shim = self.host.shim(name).ok_or_else(|| format!("{}: prim {name} has no shim", self.op))?;
-        let coded = shim.coded;
+        let (coded, out) = (shim.coded, shim.out);
         self.restart()?;
         if self.path.dead {
             let zero = self.iconst(0);
@@ -81,7 +81,9 @@ impl Cx<'_, '_> {
             self.known.wrote();
         }
         let mut vals = Vec::with_capacity(args.len() + 1);
-        vals.push(self.slot_addr());
+        if out {
+            vals.push(self.slot_addr());
+        }
         for &a in args {
             let v = self.operand(a)?;
             // A float word passed as a word: its bits move out of the float register.

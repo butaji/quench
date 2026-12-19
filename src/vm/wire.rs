@@ -15,9 +15,12 @@ pub struct Out {
     pub w1: u64,
 }
 
-/// How a shim returns: the word itself, or a code with the payload in `Out`.
+/// How a prim is called: directly, taking and returning machine words; through a shim that takes
+/// the result slot first and returns the word itself; or through a shim returning a code, with the
+/// payload in the slot.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Shape {
+    Direct,
     Word,
     Coded,
 }
@@ -210,8 +213,6 @@ impl Wire for () {
 /// One shim of the table `qc_ops!` prints.
 pub struct Shim {
     pub name: &'static str,
-    /// The symbol the shim is exported under.
-    pub symbol: &'static str,
     pub addr: usize,
     pub nargs: usize,
     pub shape: Shape,

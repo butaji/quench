@@ -22,9 +22,6 @@ use super::wire::{Shape, Shim};
 use crate::op::{COUNT, NAMES, Op};
 use crate::value::Value;
 
-/// A symbol resolver: a symbol's address in the loaded binary, if it has one.
-type Resolver<'a> = Option<&'a dyn Fn(&str) -> Option<usize>>;
-
 /// The compiled handler of each op (by opcode), then of each variant (at `COUNT + slot(op, fact)`;
 /// 0 where the op has none).
 static BODIES: OnceLock<Vec<usize>> = OnceLock::new();
@@ -274,7 +271,7 @@ fn unstub(t: &mut Tiers, func: usize) {
 /// The compiling thread's own source, for its first job when `install` set none: no op unfolded yet.
 fn build_source() -> Result<(Source, Unfold), String> {
     let (prog, unfold) = Unfold::new(&[super::ops::SOURCE.as_bytes().to_vec()], UNFOLD_TEXT)?;
-    Ok((Source { host: host(None)?, prog }, unfold))
+    Ok((Source { host: host(), prog }, unfold))
 }
 
 /// Each installed handler's name by its address.
@@ -365,16 +362,12 @@ fn handlers() -> Vec<(String, usize)> {
     handler_list().into_iter().map(|(_, name, w)| (name, w)).collect()
 }
 
-/// The host's description for the printer. With a `resolve` over a binary's symbols (the
-/// bootstrap's), the shims are the addresses it has them at; without, this process's.
-fn host(resolve: Resolver<'_>) -> Result<Host, String> {
-    let at = |symbol: &str, here: usize| match resolve {
-        None => Ok(here),
-        Some(r) => r(symbol).ok_or_else(|| format!("the binary has no symbol {symbol}")),
-    };
-    let shims = shims::table().into_iter().map(|s: Shim| Ok(HostShim { name: s.name, addr: at(s.symbol, s.addr)?, nargs: s.nargs, coded: s.shape == Shape::Coded })).collect::<Result<Vec<_>, String>>()?;
+/// The host's description for the printer: the primitives' functions at their addresses in this
+/// process, which the image's code calls.
+fn host() -> Host {
+    let shims = shims::table().into_iter().map(|s: Shim| HostShim { name: s.name, addr: s.addr, nargs: s.nargs, out: s.shape != Shape::Direct, coded: s.shape == Shape::Coded }).collect();
     let half = size_of::<u16>();
-    Ok(Host {
+    Host {
         handlers: handlers(),
         shims,
         consts: shims::consts(),
@@ -390,14 +383,14 @@ fn host(resolve: Resolver<'_>) -> Result<Host, String> {
         },
         done: Status::Done as i64,
         error: Status::Error as i64,
-    })
+    }
 }
 
 /// Compiles the Blocks in `sources` and installs their handlers: every op and variant, or none.
 /// Call before the first `Vm::new`: cells translated earlier keep the handlers they got. Returns
 /// the number of handlers.
 pub fn install(sources: &[Vec<u8>]) -> Result<usize, String> {
-    let (host, prog) = (host(None)?, unfolded(sources, &crate::qc::algebra::source(UNFOLD)?)?);
+    let (host, prog) = (host(), unfolded(sources, &crate::qc::algebra::source(UNFOLD)?)?);
     // The handlers' code lives in the code arena for the process's life.
     let bodies = crate::clif::compile(&host, &prog)?;
     let n = bodies.len();
@@ -457,9 +450,9 @@ pub fn forget(code: &[u64]) {
 }
 
 /// The code image of the Blocks in `sources` for the address `base` (`crate::clif::emit`), calling the
-/// shims at the addresses `resolve` finds in the binary the image will run in.
-pub fn emit(sources: &[Vec<u8>], base: usize, resolve: Resolver<'_>) -> Result<Vec<u8>, String> {
-    crate::clif::emit(&host(resolve)?, &unfolded(sources, &crate::qc::algebra::source(UNFOLD)?)?, base)
+/// primitives at their addresses in this process.
+pub fn emit(sources: &[Vec<u8>], base: usize) -> Result<Vec<u8>, String> {
+    crate::clif::emit(&host(), &unfolded(sources, &crate::qc::algebra::source(UNFOLD)?)?, base)
 }
 
 /// Installs the handlers and trampolines of the image mapped at `base`. Call before the first
