@@ -23,6 +23,10 @@ cranelift-jit = { version = "0.137", optional = true }
 cranelift-module = { version = "0.137", optional = true }
 cranelift-native = { version = "0.137", optional = true }
 libc = { version = "0.2", optional = true }
+# The source checks of `qx lint`: Rust syntax and token text.
+syn = { version = "2", features = ["full", "visit"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+quote = "1"
 
 # The bootstrap: the runtime binary `qx build` appends the image to. Its entry is the C `main`
 # (no Rust runtime start), so there is no test harness to build.
