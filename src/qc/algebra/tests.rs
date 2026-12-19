@@ -58,7 +58,7 @@ fn l4_facts_only_move_down() {
     assert!(r.is_nil(), "{}", shown(&mut vm, r));
 }
 
-/// L5, Jones optimality, is `mix::tests::first_projection_of_qc_interp_is_the_program` (T1).
+/// L5, Jones optimality, is `jones/qc_first_projection` (T1).
 #[law]
 fn l6_disjoint_blocks_commute() {
     let (mut vm, _) = law_vm();
