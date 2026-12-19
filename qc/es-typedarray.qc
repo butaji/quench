@@ -132,7 +132,7 @@
   (and (es-obj? ab) (rawequal (rawget ab "[[Immutable]]") #t)))
 
 (define (es-ta-to-bool v)
-  (if (es-bigint? v)
+  (if (and (es-bigint? v) (not (es-obj? v)))
       (not (= (rawget v ES-PRIM-VAL) "0"))
       (es-to-bool v)))
 
@@ -403,6 +403,7 @@
         ((= name "Uint16Array") (es-ta-to-uint16 v))
         ((= name "Int32Array") (es-to-int32 v))
         ((= name "Uint32Array") (es-to-uint32 v))
+        ((= name "Float16Array") (js-f16-round (es-to-num v)))
         ((or (= name "BigInt64Array") (= name "BigUint64Array"))
          (if (es-bigint? v) v (es-bigint-new v)))
         (else (es-to-num v))))
@@ -630,21 +631,14 @@
           ES-UNDEF)))))
 
 (define (es-dv-read-f16 bytes pos le)
-  (let ((u (es-dv-read-u16 bytes pos le)))
-    (let ((sign (if (>= u 32768) -1 1))
-          (au (if (>= u 32768) (- u 32768) u)))
-      (let ((exp (es-idiv au 1024))
-            (frac (es-mod au 1024)))
-        (cond ((= exp 0)
-               (if (= frac 0)
-                   (if (< sign 0) -0.0 0.0)
-                   (* (* sign frac) (^ 2 -24))))
-              ((= exp 31)
-               (if (= frac 0)
-                   (if (< sign 0) ES-NEG-INF ES-INF)
-                   ES-NAN))
-              (else
-               (* (* sign (+ 1.0 (/ frac 1024.0))) (^ 2 (- exp 15)))))))))
+  (js-bytes-f16
+    (es-ta-read-byte bytes pos)
+    (es-ta-read-byte bytes (+ pos 1))
+    le))
+
+(define (es-dv-write-f16 bytes pos val le)
+  (es-ta-write-byte bytes pos (js-f16-byte val 0 le))
+  (es-ta-write-byte bytes (+ pos 1) (js-f16-byte val 1 le)))
 
 (define (es-dv-read-f32 bytes pos le)
   (js-bytes-f32
@@ -1228,11 +1222,10 @@
         (fn (this args)
           (es-ta-require-dv this "DataView.prototype.getFloat16 called on incompatible receiver")
           (let ((get-idx (es-ta-to-index (es-arg args 0)))
-                (le (es-to-bool (es-arg args 1))))
+                (le (es-ta-to-bool (es-arg args 1))))
             (let ((pos (es-dv-bounds-check this get-idx 2))
                   (buf (rawget this "[[ViewedArrayBuffer]]")))
-              (let ((fv (rawget (es-dv-get-fslot buf) (.. "f16:" (es-num-to-str pos)))))
-                (if (not (es-nil? fv)) fv (es-dv-read-f16 (es-ta-get-bytes buf) pos le)))))) 1)
+              (es-dv-read-f16 (es-ta-get-bytes buf) pos le)))) 1)
       (es-ta-def-method dv-proto "setFloat16"
         (fn (this args)
           (es-ta-require-dv this "DataView.prototype.setFloat16 called on incompatible receiver")
@@ -1240,10 +1233,10 @@
               (es-throw-type-error "Cannot write to an immutable ArrayBuffer"))
           (let ((get-idx (es-ta-to-index (es-arg args 0)))
                 (val (es-to-num (es-arg args 1)))
-                (le (es-to-bool (es-arg args 2))))
+                (le (es-ta-to-bool (es-arg args 2))))
             (let ((pos (es-dv-bounds-check this get-idx 2))
                   (buf (rawget this "[[ViewedArrayBuffer]]")))
-              (es-dv-write-float buf "f16:" pos val le)
+              (es-dv-write-f16 (es-ta-get-bytes buf) pos val le)
               ES-UNDEF))) 2)
       (es-ta-def-method dv-proto "getFloat32"
         (fn (this args)

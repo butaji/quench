@@ -345,7 +345,7 @@
 ; ---- statements ----
 
 (define (ji-stmts stmts i env ret brk cont last is-top)
-  (if (> i (len stmts))
+  (if (or (not stmts) (> i (len stmts)))
       last
       (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
         (cond ((= tag "VarDecl")
@@ -468,6 +468,10 @@
                (let ((wstack (list obj (if prev (cell-get prev) nil))))
                  (let ((wc (cell wstack JI-WITH #t)))
                    (ji-stmt (get s 3) (list JI-WITH wc env) ret brk cont))))))
+          ((= tag "VarDecl")
+           (if (= (get s 2) "var")
+               (do (ji-decls-set (get s 3) 1 env #f) ES-UNDEF)
+               (ji-decls (get s 3) 1 nil 1 env ret brk cont ES-UNDEF #f (= (get s 2) "const"))))
           ((= tag "ClassDecl")
            (let ((cls-node (get s 2)))
              (ji-class cls-node env)))
@@ -593,11 +597,31 @@
                 ((es-strict-eq val (ji-expr t env)) i)
                 (else (ji-switch-find val cases (+ i 1) def-idx env)))))))
 
+(define (ji-switch-stmts stmts i env ret brk cont last)
+  (if (and stmts (<= i (len stmts)))
+      (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
+        (cond ((= tag "VarDecl")
+               (if (= (get s 2) "var")
+                   (do (ji-decls-set (get s 3) 1 env #f)
+                       (ji-switch-stmts stmts (+ i 1) env ret brk cont last))
+                   (rawset last "v" (ji-decls (get s 3) 1 stmts i env ret brk cont (rawget last "v") #f (= (get s 2) "const")))))
+              ((or (= tag "FuncDecl") (= tag "Empty"))
+               (ji-switch-stmts stmts (+ i 1) env ret brk cont last))
+              ((= tag "ClassDecl")
+               (let ((cls-node (get s 2)))
+                 (let ((name (get cls-node 2)))
+                   (let ((cls (ji-class cls-node env)))
+                     (let ((c (cell cls name #t)))
+                       (ji-switch-stmts stmts (+ i 1) (list name c env) ret brk cont last))))))
+              (else
+               (let ((v (ji-stmt s env ret brk cont)))
+                 (rawset last "v" v)
+                 (ji-switch-stmts stmts (+ i 1) env ret brk cont last)))))))
+
 (define (ji-switch-run cases i env ret brk cont last)
   (if (<= i (len cases))
       (let ((c (get cases i)))
-        (let ((v (ji-stmts (get c 3) 1 env ret brk cont (rawget last "v") #f)))
-          (rawset last "v" v))
+        (ji-switch-stmts (get c 3) 1 env ret brk cont last)
         (ji-switch-run cases (+ i 1) env ret brk cont last))))
 
 (define (ji-try s env ret brk cont)

@@ -71,6 +71,9 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("js-f16-bits", js_f16_bits),
     ("js-bits-f16", js_bits_f16),
     ("js-f16-round", js_f16_round),
+    ("js-math-expm1", js_math_expm1),
+    ("js-math-log1p", js_math_log1p),
+    ("js-math-cbrt", js_math_cbrt),
 ];
 
 /// Registers JS runtime natives on `vm` (alongside `crate::lib::open_all`).
@@ -711,10 +714,11 @@ fn js_float_is_neg_zero(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     ret1(vm, a, Value::bool(f == 0.0 && f.is_sign_negative()))
 }
 
-// Minimal recursive-descent JSON parser returning tagged tables for es-rt.qc.
+// Strict RFC 8259 / ECMA-262 recursive-descent JSON parser returning tagged tables for es-rt.qc.
 struct JsonParser<'a> {
     bytes: &'a [u8],
     pos: usize,
+    depth: usize,
 }
 
 impl<'a> JsonParser<'a> {
@@ -722,6 +726,14 @@ impl<'a> JsonParser<'a> {
         while self.pos < self.bytes.len() && matches!(self.bytes[self.pos], b' ' | b'\t' | b'\r' | b'\n') {
             self.pos += 1;
         }
+    }
+
+    fn parse_u16_hex(&mut self) -> Result<u32, &'static str> {
+        let hex = self.bytes.get(self.pos..self.pos + 4).ok_or("SyntaxError: bad unicode escape")?;
+        let hs = std::str::from_utf8(hex).map_err(|_| "SyntaxError: bad unicode escape")?;
+        let cp = u32::from_str_radix(hs, 16).map_err(|_| "SyntaxError: bad unicode escape")?;
+        self.pos += 4;
+        Ok(cp)
     }
 
     fn parse_str(&mut self) -> Result<String, &'static str> {
@@ -748,11 +760,23 @@ impl<'a> JsonParser<'a> {
                         b'r' => out.push('\r'),
                         b't' => out.push('\t'),
                         b'u' => {
-                            let hex = self.bytes.get(self.pos..self.pos + 4).ok_or("SyntaxError: bad unicode escape")?;
-                            let hs = std::str::from_utf8(hex).map_err(|_| "SyntaxError: bad unicode escape")?;
-                            let cp = u32::from_str_radix(hs, 16).map_err(|_| "SyntaxError: bad unicode escape")?;
-                            self.pos += 4;
-                            out.push(char::from_u32(cp).unwrap_or('\u{fffd}'));
+                            let cp = self.parse_u16_hex()?;
+                            if (0xD800..=0xDBFF).contains(&cp)
+                                && self.bytes.get(self.pos..self.pos + 2) == Some(b"\\u")
+                            {
+                                let save = self.pos;
+                                self.pos += 2;
+                                let lo = self.parse_u16_hex()?;
+                                if (0xDC00..=0xDFFF).contains(&lo) {
+                                    let full = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                                    out.push(char::from_u32(full).unwrap_or('\u{fffd}'));
+                                } else {
+                                    self.pos = save;
+                                    out.push('\u{fffd}');
+                                }
+                            } else {
+                                out.push(char::from_u32(cp).unwrap_or('\u{fffd}'));
+                            }
                         }
                         _ => return Err("SyntaxError: invalid escape"),
                     }
@@ -772,6 +796,9 @@ impl<'a> JsonParser<'a> {
     }
 
     fn parse_val(&mut self, vm: &mut Vm, obj_new: Value, arr_new: Value, null_v: Value) -> Result<Value, &'static str> {
+        if self.depth > 512 {
+            return Err("SyntaxError: JSON nesting too deep");
+        }
         self.skip_ws();
         let &b = self.bytes.get(self.pos).ok_or("SyntaxError: unexpected end of JSON input")?;
         match b {
@@ -793,6 +820,7 @@ impl<'a> JsonParser<'a> {
             }
             b'[' => {
                 self.pos += 1;
+                self.depth += 1;
                 let arr = vm.call(arr_new, &[]).map_err(|_| "SyntaxError: arr alloc")?[0];
                 vm.registry.push(arr);
                 let res = (|| -> Result<Value, &'static str> {
@@ -821,10 +849,12 @@ impl<'a> JsonParser<'a> {
                     }
                 })();
                 vm.registry.pop();
+                self.depth -= 1;
                 res
             }
             b'{' => {
                 self.pos += 1;
+                self.depth += 1;
                 let obj = vm.call(obj_new, &[]).map_err(|_| "SyntaxError: obj alloc")?[0];
                 vm.registry.push(obj);
                 let res = (|| -> Result<Value, &'static str> {
@@ -856,6 +886,7 @@ impl<'a> JsonParser<'a> {
                     }
                 })();
                 vm.registry.pop();
+                self.depth -= 1;
                 res
             }
             b'-' | b'0'..=b'9' => {
@@ -863,13 +894,29 @@ impl<'a> JsonParser<'a> {
                 if self.bytes[self.pos] == b'-' {
                     self.pos += 1;
                 }
-                while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_digit() {
-                    self.pos += 1;
+                match self.bytes.get(self.pos) {
+                    Some(b'0') => {
+                        self.pos += 1;
+                        if matches!(self.bytes.get(self.pos), Some(b'0'..=b'9')) {
+                            return Err("SyntaxError: unexpected leading zero in JSON number");
+                        }
+                    }
+                    Some(b'1'..=b'9') => {
+                        self.pos += 1;
+                        while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_digit() {
+                            self.pos += 1;
+                        }
+                    }
+                    _ => return Err("SyntaxError: bad number"),
                 }
                 if self.bytes.get(self.pos) == Some(&b'.') {
                     self.pos += 1;
+                    let fstart = self.pos;
                     while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_digit() {
                         self.pos += 1;
+                    }
+                    if self.pos == fstart {
+                        return Err("SyntaxError: bad number");
                     }
                 }
                 if matches!(self.bytes.get(self.pos), Some(b'e' | b'E')) {
@@ -877,13 +924,17 @@ impl<'a> JsonParser<'a> {
                     if matches!(self.bytes.get(self.pos), Some(b'+' | b'-')) {
                         self.pos += 1;
                     }
+                    let estart = self.pos;
                     while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_digit() {
                         self.pos += 1;
+                    }
+                    if self.pos == estart {
+                        return Err("SyntaxError: bad number");
                     }
                 }
                 let s = std::str::from_utf8(&self.bytes[start..self.pos]).map_err(|_| "SyntaxError: bad number")?;
                 let n = s.parse::<f64>().map_err(|_| "SyntaxError: bad number")?;
-                if n.fract() == 0.0 && n.abs() < (i64::MAX as f64) && !(n == 0.0 && s.starts_with('-')) {
+                if n.is_finite() && n.fract() == 0.0 && n.abs() < (i64::MAX as f64) && !(n == 0.0 && s.starts_with('-')) {
                     Ok(vm.int(n as i64))
                 } else {
                     Ok(Value::float(n))
@@ -899,7 +950,7 @@ fn js_json_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let obj_new = vm.get_global("es-obj-new");
     let arr_new = vm.get_global("es-arr-new");
     let null_v = vm.get_global("ES-NULL");
-    let mut p = JsonParser { bytes: s.as_bytes(), pos: 0 };
+    let mut p = JsonParser { bytes: s.as_bytes(), pos: 0, depth: 0 };
     match p.parse_val(vm, obj_new, arr_new, null_v) {
         Ok(v) => {
             p.skip_ws();
@@ -1345,4 +1396,16 @@ fn js_bits_f16(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 fn js_f16_round(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let bits = f64_to_f16_bits(farg(vm, a, 0));
     ret1(vm, a, Value::float(f16_bits_to_f64(bits)))
+}
+
+fn js_math_expm1(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    ret1(vm, a, Value::float(farg(vm, a, 0).exp_m1()))
+}
+
+fn js_math_log1p(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    ret1(vm, a, Value::float(farg(vm, a, 0).ln_1p()))
+}
+
+fn js_math_cbrt(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    ret1(vm, a, Value::float(farg(vm, a, 0).cbrt()))
 }
