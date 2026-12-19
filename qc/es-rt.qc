@@ -1661,6 +1661,7 @@
     ; ---- BigInt ----
     (let ((bi-proto (es-obj-new-proto obj-proto)))
       (es-def-method bi-proto "toString" (fn (this args) (if (es-bigint? this) (rawget this ES-PRIM-VAL) (es-to-str this))) 1)
+      (es-def-method bi-proto "toLocaleString" (fn (this args) (if (es-bigint? this) (rawget this ES-PRIM-VAL) (es-to-str this))) 0)
       (es-def-method bi-proto "valueOf" (fn (this args) this) 0)
       (rawset ES-R "BigInt.prototype" bi-proto)
       (let ((BigIntCtor (es-fn-wrap-native

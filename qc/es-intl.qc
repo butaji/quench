@@ -268,6 +268,16 @@
           (let ((out (es-arr-new)))
             (es-arr-push out (intl-make-part "integer" (es-num-to-str (es-to-num (es-arg args 0)))))
             out)) 1)
+      (es-def-method nf-proto "formatRange"
+        (fn (this args)
+          (.. (es-num-to-str (es-to-num (es-arg args 0))) "–" (es-num-to-str (es-to-num (es-arg args 1))))) 2)
+      (es-def-method nf-proto "formatRangeToParts"
+        (fn (this args)
+          (let ((out (es-arr-new)))
+            (es-arr-push out (intl-make-part "integer" (es-num-to-str (es-to-num (es-arg args 0)))))
+            (es-arr-push out (intl-make-part "literal" "–"))
+            (es-arr-push out (intl-make-part "integer" (es-num-to-str (es-to-num (es-arg args 1)))))
+            out)) 2)
       (es-def-method nf-proto "resolvedOptions"
         (fn (this args)
           (let ((o (es-obj-new)))
@@ -304,6 +314,16 @@
             (es-arr-push out (intl-make-part "literal" "/"))
             (es-arr-push out (intl-make-part "year" "1970"))
             out)) 1)
+      (es-def-method dtf-proto "formatRange" (fn (this args) "1/1/1970 – 1/1/1970") 2)
+      (es-def-method dtf-proto "formatRangeToParts"
+        (fn (this args)
+          (let ((out (es-arr-new)))
+            (es-arr-push out (intl-make-part "month" "1"))
+            (es-arr-push out (intl-make-part "literal" "/"))
+            (es-arr-push out (intl-make-part "day" "1"))
+            (es-arr-push out (intl-make-part "literal" "/"))
+            (es-arr-push out (intl-make-part "year" "1970"))
+            out)) 2)
       (es-def-method dtf-proto "resolvedOptions"
         (fn (this args)
           (let ((o (es-obj-new)))
@@ -476,7 +496,13 @@
     ; ---- Intl.DurationFormat ----
     (let ((df-proto (es-obj-new-proto obj-proto)))
       (es-def-method df-proto "format" (fn (this args) "0 sec") 1)
-      (es-def-method df-proto "formatToParts" (fn (this args) (es-arr-new)) 1)
+      (es-def-method df-proto "formatToParts"
+        (fn (this args)
+          (let ((out (es-arr-new)))
+            (es-arr-push out (intl-make-part "integer" "0"))
+            (es-arr-push out (intl-make-part "literal" " "))
+            (es-arr-push out (intl-make-part "unit" "sec"))
+            out)) 1)
       (es-def-method df-proto "resolvedOptions"
         (fn (this args)
           (let ((o (es-obj-new)))
