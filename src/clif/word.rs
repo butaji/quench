@@ -135,7 +135,7 @@ impl Cx<'_, '_> {
                 let v = if head == "store32" { self.b.ins().ireduce(types::I32, v) } else { v };
                 self.b.ins().store(flags(), v, a, 0);
                 self.path.wrote = true;
-                if self.known.slot_addr.contains(&a) {
+                if self.known.slot_addr.contains_key(&a) {
                     self.known.wrote_slot();
                 } else {
                     self.known.wrote();
@@ -246,7 +246,17 @@ impl Cx<'_, '_> {
             }
         }
         match (head, vals) {
+            // A word its object keeps for life, at an address the compile knows: read it now.
+            ("frozen", &[a]) if self.region.is_some() => {
+                let at = self.constant(a)?;
+                // SAFETY: a frozen form names a live object's word that never changes (prims.qc).
+                Some(self.iconst(unsafe { *(at as usize as *const i64) }))
+            }
             ("ushr", &[x, s]) if self.constant(s) == Some(TAG_SHIFT) && self.fact(x) == Some(Fact::Int) => Some(self.iconst(TAG_INT as i64)),
+            // An integer's tag is not another constant's.
+            ("eq" | "ne", &[x, c]) if self.fact(x) == Some(Fact::Int) && self.constant(c).is_some_and(|k| (k as u64) >> PAYLOAD_BITS != TAG_INT) => {
+                Some(self.b.ins().iconst(types::I8, i64::from(head == "ne")))
+            }
             ("ushr", &[x, s]) if self.constant(s) == Some(TAG_SHIFT) && self.known.shapes.contains_key(&x) => Some(self.iconst(TAG_TABLE as i64)),
             // A table always has a shape: its shape word is never an empty way's 0.
             ("eq" | "ne", &[x, c]) if self.shapes_on() && self.constant(c) == Some(0) && self.known.shape_word.contains_key(&x) => {
@@ -350,19 +360,36 @@ impl Cx<'_, '_> {
                     if Some(off as u64) == shape_at {
                         k.shape_addr.insert(v, t);
                     } else if Some(off as u64) == slots_at || Some(off as u64) == arr_at {
-                        k.slots_addr.insert(v);
+                        k.slots_addr.insert(v, (t, Some(off as u64) == slots_at));
                     }
                 }
-                if k.slots_base.contains(&x) {
-                    k.slot_addr.insert(v);
+                if let Some(&(t, fields)) = k.slots_base.get(&x) {
+                    k.slot_addr.insert(v, (t, fields, consts[1]));
                 }
             }
             ("load", &[addr]) => {
                 if let Some(&t) = k.shape_addr.get(&addr) {
                     k.shape_word.insert(v, t);
                 }
-                if k.slots_addr.contains(&addr) {
-                    k.slots_base.insert(v);
+                if let Some(&base) = k.slots_addr.get(&addr) {
+                    k.slots_base.insert(v, base);
+                }
+                // A slot of a table of known shape holds its kind (`Shape::kinds`): the shape is
+                // the table's type, fixed for life.
+                if let Some(&(t, true, Some(off))) = k.slot_addr.get(&addr)
+                    && let Some(&shape) = k.shapes.get(&t)
+                {
+                    let i = off as usize / size_of::<u64>();
+                    // SAFETY: shapes are permanent; a table's shape has the slot the site found.
+                    let kind = unsafe { (*(shape as *const crate::heap::shape::Shape)).kinds.get(i).copied() };
+                    let fact = match kind {
+                        Some(crate::heap::shape::KIND_INT) => Some(Fact::Int),
+                        Some(crate::heap::shape::KIND_FLOAT) => Some(Fact::Below(FLOAT_BELOW)),
+                        _ => None,
+                    };
+                    if let Some(f) = fact {
+                        k.facts.insert(v, f);
+                    }
                 }
             }
             ("eq", &[x, y]) => {

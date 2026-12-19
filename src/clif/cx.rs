@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use crate::hash::{FastMap, FastSet};
+use crate::hash::FastMap;
 
 use cranelift_codegen::ir::{self, Block, InstBuilder, MemFlagsData, StackSlot, StackSlotData, StackSlotKind, Value, types};
 use cranelift_frontend::{FunctionBuilder, Variable};
@@ -156,9 +156,12 @@ pub struct Known {
     /// array, and the slot addresses built on it (a store to one changes no shape).
     pub shape_addr: FastMap<Value, Value>,
     pub shape_word: FastMap<Value, Value>,
-    pub slots_addr: FastSet<Value>,
-    pub slots_base: FastSet<Value>,
-    pub slot_addr: FastSet<Value>,
+    /// The address of a table's fields or array, its loaded base, and an item's address built on
+    /// it: the table word, whether they are the fields (not the array), and the item's constant
+    /// byte offset.
+    pub slots_addr: FastMap<Value, (Value, bool)>,
+    pub slots_base: FastMap<Value, (Value, bool)>,
+    pub slot_addr: FastMap<Value, (Value, bool, Option<i64>)>,
     /// A select or `if` whose arms are continuations (region mode): a jump target chosen by a condition.
     pub choices: FastMap<Value, Choice>,
     /// What the path knows of each temporary's words: a temporary is a Variable, so its facts travel

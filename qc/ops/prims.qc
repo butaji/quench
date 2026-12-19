@@ -284,12 +284,12 @@
                         (let (n (way-slot (way0 s)))
                           ; A set slot is overwritten whatever the metatable (no metamethod applies).
                           (if (or (or (eq m 0) (eq (table-shape m) (way-mshape (way0 s)))) (ne (load (item (table-slots tp) n)) crate::value::NIL_BITS))
-                              (seq (store-slot tp n v) (some))
+                              (if (fits (way-shape (way0 s)) n v) (seq (store-slot tp n v) (some)) (none))
                               (none)))
                         ; A new key: its slot is the next one, the shape the transition's.
                         (if (or (eq m 0) (eq (table-shape m) (way-mshape (way0 s))))
                             (let (n (way-slot (way0 s)))
-                              (if (ult n (table-slot-cap tp))
+                              (if (and (ult n (table-slot-cap tp)) (fits (site-next s) n v))
                                   (seq (store-slot tp n v)
                                        (store-shape tp (site-next s))
                                        (some))
@@ -359,6 +359,12 @@
 ; The stores a handler makes into a heap object: the words mirror heap/table.rs and heap/func.rs,
 ; the only raw stores into a table, a dictionary entry or an upvalue.
 (defword (store-slot tp i v) (store (item (table-slots tp) i) v))
+; Slot I of shape SH may hold V: its kind (`Shape::kinds`, fixed for the shape's life) is any word
+; or V's kind. A store that does not fit is the runtime's, which moves the table to a wider shape.
+(defword (slot-kind sh i) (frozen (item (iadd sh (offset-of crate::heap::shape::Shape kinds)) i)))
+(defword (word-kind v)
+  (if (is-int v) crate::heap::shape::KIND_INT (if (is-float v) crate::heap::shape::KIND_FLOAT crate::heap::shape::KIND_ANY)))
+(defword (fits sh i v) (let (k (slot-kind sh i)) (or (eq k crate::heap::shape::KIND_ANY) (eq k (word-kind v)))))
 (defword (store-shape tp s) (store (iadd tp crate::heap::table::layout::SHAPE) s))
 (defword (store-arr tp k v) (store (item (table-arr tp) k) v))
 (defword (store-arr-len tp n) (store32 (iadd tp crate::heap::table::layout::ARR_LEN) n))

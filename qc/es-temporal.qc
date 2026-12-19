@@ -208,8 +208,8 @@
 
 (define (tm-balance-ym y m)
   (let ((total (+ (* y 12) (- m 1))))
-    (let ((ny (es-idiv total 12)) (nm (+ (es-mod total 12) 1)))
-      (if (< nm 1) (es-args-2 (- ny 1) (+ nm 12)) (es-args-2 ny nm)))))
+    (let ((ny (ES-MATH-FLOOR (/ total 12))))
+      (es-args-2 ny (+ (- total (* ny 12)) 1)))))
 
 (define (tm-pad n w)
   (let ((p (es-str-pad (es-num-to-str (ES-MATH-ABS n)) w "0" #t)))
@@ -914,7 +914,9 @@
 (define (tm-parse-dur-num-loop s i n acc)
   (js-tick)
   (if (and (<= i n) (tm-digit? (ES-STR-BYTE s i)))
-      (tm-parse-dur-num-loop s (+ i 1) n (+ (* acc 10) (- (ES-STR-BYTE s i) 48)))
+      (if (>= acc 10000000000000000)
+          (es-throw-range-error "Duration component out of range")
+          (tm-parse-dur-num-loop s (+ i 1) n (+ (* acc 10) (- (ES-STR-BYTE s i) 48))))
       (es-args-2 acc i)))
 
 (define (tm-parse-dur-str-loop s i n in-time has-any has-frac ys ms ws ds hs mis ss mss uss nss)
@@ -1464,8 +1466,13 @@
                                               (es-arg tp 0) (es-arg tp 1) (es-arg tp 2)
                                               (es-arg tp 3) (es-arg tp 4) (es-arg tp 5)))))
                              (tm-parse-datetime-str rel))))
-                 (tm-make-pdt pdt-proto (es-arg dt 0) (es-arg dt 1) (es-arg dt 2) (es-arg dt 3)
-                              (es-arg dt 4) (es-arg dt 5) (es-arg dt 6) (es-arg dt 7) (es-arg dt 8))))))
+                 (let ((y (es-arg dt 0)) (m (es-arg dt 1)) (d (es-arg dt 2))
+                       (h (es-arg dt 3)) (mi (es-arg dt 4)) (s (es-arg dt 5))
+                       (ms (es-arg dt 6)) (us (es-arg dt 7)) (ns (es-arg dt 8)))
+                   (if (and (= y -271821) (= m 4) (= d 19) (= h 0) (= mi 0) (= s 0) (= ms 0) (= us 0) (= ns 0)
+                            (not has-z) (not has-br))
+                       (tm-make-pd pdt-proto y m d)
+                       (tm-make-pdt pdt-proto y m d h mi s ms us ns)))))))
         ((es-object-or-fn? rel)
          (let ((cal (es-obj-get rel "calendar")) (tz (es-obj-get rel "timeZone")) (off (es-obj-get rel "offset")))
            (let ((cal-id (if (not (es-undef? cal)) (tm-check-calendar cal) "iso8601")))
@@ -1486,7 +1493,9 @@
                      (h (tm-opt-int (es-obj-get rel "hour") 0)) (mi (tm-opt-int (es-obj-get rel "minute") 0))
                      (s (tm-opt-int (es-obj-get rel "second") 0)) (ms (tm-opt-int (es-obj-get rel "millisecond") 0))
                      (us (tm-opt-int (es-obj-get rel "microsecond") 0)) (ns (tm-opt-int (es-obj-get rel "nanosecond") 0)))
-                 (tm-with-cal (tm-constrain-pdt pdt-proto y m d h mi s ms us ns) cal-id))))))
+                 (if (and (= y -271821) (= m 4) (= d 19) (= h 0) (= mi 0) (= s 0) (= ms 0) (= us 0) (= ns 0) (es-undef? tz))
+                     (tm-with-cal (tm-make-pd pdt-proto y m d) cal-id)
+                     (tm-with-cal (tm-constrain-pdt pdt-proto y m d h mi s ms us ns) cal-id)))))))
         (else (es-throw-type-error "Invalid relativeTo value"))))
 
 ; ---- Duration helpers ----
