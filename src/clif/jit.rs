@@ -12,7 +12,7 @@ use cranelift_codegen::settings::{self, Configurable};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 
 use crate::clif::R;
-use crate::clif::code::{Arena, FuncId, Unit};
+use crate::clif::code::{Arena, FuncId, Sites, Unit};
 use crate::clif::cx::{Cx, Known, Path};
 use crate::clif::host::Host;
 use crate::block::Ref;
@@ -92,15 +92,15 @@ impl Jit {
     }
 
     /// Prints and compiles the handler of every op and variant the host lists, in its order, and
-    /// links them into one block of `mem`: the handlers' addresses.
-    pub fn compile(mut self, host: &Host, prog: &Program, mem: &mut Arena) -> R<Vec<usize>> {
+    /// links them into one block of `mem`: the handlers' addresses, and the shim calls' sites.
+    pub fn compile(mut self, host: &Host, prog: &Program, mem: &mut Arena) -> R<(Vec<usize>, Sites)> {
         let mut ids = Vec::new();
         for (name, words) in &host.handlers {
             let body = prog.op(name).ok_or_else(|| format!("no Block for handler {name}"))?;
             ids.push(self.op(host, prog, name, body, *words).map_err(|e| format!("{name}: {e}"))?);
         }
         let linked = self.module.link(mem)?;
-        Ok(ids.into_iter().map(|id| linked.addr(id)).collect())
+        Ok((ids.into_iter().map(|id| linked.addr(id)).collect(), linked.shims))
     }
 
     /// One handler, then the cold handlers it names (and theirs).

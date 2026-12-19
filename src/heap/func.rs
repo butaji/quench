@@ -2,6 +2,7 @@
 //! a native is a Rust function. Upvalues are Lua's: open while the variable's register is live
 //! (pointing into the VM stack), closed (holding the value) after.
 
+use crate::image::imports;
 use crate::value::Value;
 use crate::vm::NativeFn;
 use crate::vm::fun::Fun;
@@ -13,13 +14,19 @@ pub struct Func {
     nup: u32,
     /// The prototype; null for a native.
     pub fun: *const Fun,
-    pub native: Option<NativeFn>,
+    /// The native's import index plus one; 0 for none (an image holds no bootstrap address).
+    pub native: usize,
 }
 
 impl Func {
     /// The header with room for `nup` upvalues (the caller places them).
     pub fn header(fun: *const Fun, native: Option<NativeFn>, nup: usize) -> Func {
-        Func { marked: false, nup: nup as u32, fun, native }
+        Func { marked: false, nup: nup as u32, fun, native: native.map_or(0, |f| imports::index_of(f) + 1) }
+    }
+    /// The native function this function runs, if it is one.
+    #[inline(always)]
+    pub fn native(&self) -> Option<NativeFn> {
+        (self.native != 0).then(|| imports::native(self.native - 1))
     }
     /// Bytes of a function with `nup` upvalues.
     pub fn size(nup: usize) -> usize {

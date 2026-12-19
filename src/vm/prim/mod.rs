@@ -10,7 +10,6 @@ mod loops;
 mod table;
 mod value;
 
-pub(crate) use call::*;
 pub(crate) use table::*;
 pub(crate) use value::*;
 

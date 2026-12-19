@@ -486,7 +486,7 @@
 (defprim native-sqrt opt (prim::native_sqrt value value usize i32 opt-value) 6
   (fn (f x nargs want)
     (if (is-tag f crate::value::TAG_FUNC)
-        (if (eq (frozen (iadd (address f) (offset-of crate::heap::func::Func native))) crate::vm::prim::MATH_SQRT)
+        (if (eq (frozen (iadd (address f) (offset-of crate::heap::func::Func native))) crate::image::imports::MATH_SQRT)
             (if (and (and (eq nargs 1) (eq want 1)) (is-number x))
                 (some (box-float (fsqrt (number x))))
                 (none))

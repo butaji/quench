@@ -1,22 +1,27 @@
-//! Images: the startup heap built once, at `qx build` time, and mapped by the runtime from its own
-//! ELF segments. The image is the process heap as the startup left it (`alloc` bumps every
-//! allocation into `.qdata` while it is built), so the runtime begins with the libraries open and
-//! the compilers installed, with no relocation and no file I/O.
+//! Images: the startup heap built once, at `qx build` time, and mapped by the runtime from the
+//! executable that carries it. The image is the process heap as the startup left it (`alloc` bumps
+//! every allocation into `.qdata` while it is built), so the runtime begins with the libraries open
+//! and the compilers installed, with no relocation and no file I/O beyond mapping.
 //!
-//! `snapshot` builds it (in the bootstrap binary, so code and static addresses match the runtime),
-//! `segments` and `elf` place it in an executable, `adopt` takes it up at the runtime's start.
+//! The image is position-independent in the bootstrap's terms: the heap holds no address of the
+//! bootstrap (a native is an import index, `imports`), and the handlers' code calls the host's
+//! functions through addresses written at load (`clif::link_shims`). `snapshot` builds the heap (in
+//! the bootstrap binary), `trailer` places it in an executable, and `adopt` takes it up at the
+//! runtime's start.
 
 pub mod alloc;
 pub mod arena;
-pub mod elf;
 pub mod imports;
 pub mod layout;
 pub mod snapshot;
+pub mod trailer;
 
-#[cfg(target_os = "linux")]
-use elf::{PT_LOAD, Phdr};
-use elf::{PF_R, PF_W, PF_X, Segment};
+use std::fs::File;
+use std::os::fd::AsRawFd;
+
 use layout::{Header, MAGIC, PAGE, QCODE_BASE, QDATA_BASE, QDATA_RESERVE};
+use snapshot::{MAP_ANONYMOUS, MAP_PRIVATE, mmap};
+use trailer::{EXEC, Placed, READ, Segment, WRITE};
 
 use crate::vm::Vm;
 use alloc::ImageAlloc;
@@ -24,41 +29,45 @@ use alloc::ImageAlloc;
 /// The first argument that asks the bootstrap for an image instead of a run.
 pub const IMAGE_FLAG: &str = "--image";
 
-#[cfg(target_os = "linux")]
-const AT_PHDR: u64 = 3;
-#[cfg(target_os = "linux")]
-const AT_PHNUM: u64 = 5;
-
-#[cfg(target_os = "linux")]
-unsafe extern "C" {
-    fn getauxval(kind: u64) -> u64;
+/// Maps `len` bytes at `addr`, from `fd` at `off` (or anonymous when `fd` is -1): the kernel may
+/// place a mapping elsewhere when `addr` is taken, which is refused.
+fn map_at(addr: usize, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> Result<(), String> {
+    // SAFETY: a hint for a range the image takes; the result is checked to be that range.
+    let p = unsafe { mmap(addr as *mut u8, len, prot, flags, fd, off) };
+    if p as usize == addr { Ok(()) } else { Err(format!("cannot map {len:#x} bytes at {addr:#x}")) }
 }
 
-/// Whether the running executable maps a segment at `vaddr`.
-#[cfg(target_os = "linux")]
-fn mapped(vaddr: usize) -> bool {
-    // SAFETY: the kernel's auxiliary vector names the mapped program header table.
-    let (at, n) = unsafe { (getauxval(AT_PHDR) as usize, getauxval(AT_PHNUM) as usize) };
-    (0..n).any(|i| {
-        // SAFETY: `n` headers of `PHDR_SIZE` bytes at `at`, mapped by the kernel.
-        let b = unsafe { &*((at + i * elf::PHDR_SIZE) as *const [u8; elf::PHDR_SIZE]) };
-        let p = Phdr::read(b);
-        p.kind == PT_LOAD && p.vaddr as usize == vaddr
-    })
-}
-
-/// Non-Linux builds do not adopt embedded ELF `.qdata`/`.qcode` segments.
-#[cfg(not(target_os = "linux"))]
-fn mapped(_vaddr: usize) -> bool {
-    false
+/// Maps a segment of the image `file`: its file bytes, then zero pages up to its memory size.
+fn map(file: &File, s: &Placed) -> Result<(), String> {
+    let prot = s.prot as i32;
+    let (file_len, mem_len) = (s.filesz.next_multiple_of(PAGE), s.memsz.next_multiple_of(PAGE));
+    if file_len > 0 {
+        map_at(s.vaddr, file_len, prot, MAP_PRIVATE, file.as_raw_fd(), s.offset as i64)?;
+    }
+    if mem_len > file_len {
+        map_at(s.vaddr + file_len, mem_len - file_len, prot, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)?;
+    }
+    Ok(())
 }
 
 /// The VM of the image this executable carries, with its arena served by `alloc`; None for the
 /// bootstrap, which carries none. `tiers`: the run may generate machine code (hot functions become
 /// regions at run time); false, nothing is generated.
 pub fn adopt(alloc: &ImageAlloc, #[cfg_attr(not(feature = "clif"), allow(unused_variables))] tiers: bool) -> Option<&'static mut Vm> {
-    if !mapped(QDATA_BASE) {
-        return None;
+    let file = File::open(std::env::current_exe().ok()?).ok()?;
+    let segs = trailer::read(&file).unwrap_or_else(|e| panic!("image: {e}"))?;
+    #[cfg(feature = "clif")]
+    let mut code = None;
+    for s in &segs {
+        // The handlers' code is mapped writable, for the loader to write its shim calls, then sealed.
+        #[cfg(feature = "clif")]
+        if s.vaddr == QCODE_BASE {
+            let len = s.filesz.next_multiple_of(PAGE);
+            map_at(s.vaddr, len, (READ | WRITE) as i32, MAP_PRIVATE, file.as_raw_fd(), s.offset as i64).unwrap_or_else(|e| panic!("image: .qcode: {e}"));
+            code = Some(len);
+            continue;
+        }
+        map(&file, s).unwrap_or_else(|e| panic!("image: {e}"));
     }
     let h = QDATA_BASE as *mut Header;
     // SAFETY: a mapped `.qdata` starts with its header, and this process owns it from here on.
@@ -67,9 +76,13 @@ pub fn adopt(alloc: &ImageAlloc, #[cfg_attr(not(feature = "clif"), allow(unused_
     alloc.serve(&mut h.arena);
     // The handlers the image's cells name, compiled into `.qcode` by `qx build`.
     #[cfg(feature = "clif")]
-    if mapped(layout::QCODE_BASE) {
-        // SAFETY: a mapped `.qcode` is the code image the heap was built over.
-        unsafe { crate::vm::clif::adopt(layout::QCODE_BASE, tiers) }.unwrap_or_else(|e| panic!("image: .qcode: {e}"));
+    if let Some(len) = code {
+        // SAFETY: the `.qcode` just mapped is the code image the heap was built over.
+        unsafe { crate::vm::clif::adopt(QCODE_BASE, tiers) }.unwrap_or_else(|e| panic!("image: .qcode: {e}"));
+        // SAFETY: the pages of the image's code, written above and not again.
+        if unsafe { libc::mprotect(QCODE_BASE as *mut _, len, (READ | EXEC) as i32) } != 0 {
+            panic!("image: .qcode: cannot be sealed executable");
+        }
     }
     // The per-process part of the startup: Lua seeds its generator from the clock and the pid.
     crate::lib::random::seed_from_clock();
@@ -99,29 +112,31 @@ pub fn qdata_segments(qdata: &[u8]) -> Vec<Segment<'_>> {
     for (&s, e) in starts.iter().zip(ends) {
         let used = (s..e.min(pages.len())).rev().find(|&i| pages[i]).map_or(s, |i| i + 1);
         let bytes = &qdata[s * PAGE..(used * PAGE).min(qdata.len())];
-        segs.push(Segment { vaddr: QDATA_BASE + s * PAGE, flags: PF_R | PF_W, bytes, memsz: (e - s) * PAGE });
+        segs.push(Segment { vaddr: QDATA_BASE + s * PAGE, prot: READ | WRITE, bytes, memsz: (e - s) * PAGE });
     }
     segs
 }
 
 /// The `.qcode` segment of `code` (none when empty: the slot stays unmapped).
 pub fn qcode_segment(code: &[u8]) -> Option<Segment<'_>> {
-    (!code.is_empty()).then_some(Segment { vaddr: QCODE_BASE, flags: PF_R | PF_X, bytes: code, memsz: code.len() })
+    (!code.is_empty()).then_some(Segment { vaddr: QCODE_BASE, prot: READ | EXEC, bytes: code, memsz: code.len() })
 }
 
 /// The executable: `bootstrap` carrying `code` and the `.qdata` bytes `qdata`, refused when the
-/// image was built against other imports than the bootstrap's.
+/// image was built against other imports than this build's.
 pub fn executable(bootstrap: &[u8], code: &[u8], qdata: &[u8]) -> Result<Vec<u8>, String> {
-    let theirs = elf::section(bootstrap, imports::SECTION).and_then(imports::abi_of).ok_or("bootstrap: no import table")?;
+    if trailer::carried(bootstrap) {
+        return Err("bootstrap: already carries an image".into());
+    }
     let at = std::mem::offset_of!(Header, magic);
     let header = qdata.get(..size_of::<Header>()).filter(|h| h[at..at + MAGIC.len()] == MAGIC).ok_or("image: not an image")?;
     let at = std::mem::offset_of!(Header, abi);
     let ours = u64::from_le_bytes(header[at..at + size_of::<u64>()].try_into().expect("8 bytes"));
-    if ours != theirs {
-        return Err(format!("image ABI {ours:016x} is not the bootstrap's {theirs:016x}"));
+    if ours != imports::ABI {
+        return Err(format!("image ABI {ours:016x} is not the bootstrap's {:016x}", imports::ABI));
     }
     let segs: Vec<Segment> = qcode_segment(code).into_iter().chain(qdata_segments(qdata)).collect();
-    elf::with_segments(bootstrap, &segs)
+    Ok(trailer::with_segments(bootstrap, &segs))
 }
 
 #[cfg(test)]
