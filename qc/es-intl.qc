@@ -564,7 +564,8 @@
                   (hc (intl-get-str-opt o "hourCycle" INTL-HC-VALS (intl-get-or uext "hc" ES-UNDEF)))
                   (cf (intl-get-str-opt o "caseFirst" INTL-CF-VALS (intl-get-or uext "kf" ES-UNDEF)))
                   (u-kn (rawget uext "kn"))
-                  (num-val (intl-get-bool-opt o "numeric" (or (= u-kn "") (= u-kn "true"))))
+                  (raw-num (es-obj-get o "numeric"))
+                  (num-val (if (es-undef? raw-num) (or (= u-kn "") (= u-kn "true")) (es-to-bool raw-num)))
                   (num-sys (intl-get-str-opt o "numberingSystem" nil (intl-get-or uext "nu" ES-UNDEF)))
                   (fdw-def (intl-get-or uext "fw" ES-UNDEF)))
               (when (or (= l "root") (< (js-str-len l) 2) (> (js-str-len l) 8) (= (js-str-len l) 4) (not (intl-all-pred? l intl-is-alpha 0 (js-str-len l))))
@@ -597,7 +598,7 @@
                         "region" (if is-g ES-UNDEF c-region)
                         "variants" (if is-g ES-UNDEF c-vars)
                         "calendar" cal "collation" col "hourCycle" hc "caseFirst" cf
-                        "numeric" num-val
+                        "numeric" num-val "rawNum" raw-num
                         "numberingSystem" num-sys "firstDayOfWeek" fdw-def))))))))))))
 
 ; ---- String, math & number formatting helpers ----
@@ -1512,7 +1513,7 @@
                       (hc (rawget info "hourCycle")) (cf (rawget info "caseFirst")) (ns (rawget info "numberingSystem"))
                       (fdw (intl-get-str-opt o "firstDayOfWeek" nil (rawget info "firstDayOfWeek")))
                       (vr (rawget info "variants"))
-                      (raw-num (es-obj-get o "numeric")))
+                      (raw-num (rawget info "rawNum")))
                   (let ((cal (cond ((= raw-cal "islamicc") "islamic-civil") ((= raw-cal "ethiopic-amete-alem") "ethioaa") (else raw-cal))))
                   (if (and (not (es-undef? fdw)) (es-nil? (rawget INTL-FDW-NUM fdw)) (es-nil? (rawget INTL-NUM-FDW fdw)) (not (intl-valid-type-subtag? fdw)))
                       (es-throw-range-error (.. "Invalid firstDayOfWeek: " fdw)))
