@@ -386,7 +386,17 @@
                    (if (= method "return")
                        (do (es-fn-call (rawget cap "resolve") ES-UNDEF (es-args-1 (es-afsi-iter-res (es-arg args 0) #t)))
                            (rawget cap "promise"))
-                       (es-prom-reject-cap cap (es-arg args 0))))
+                       (let-values ((cok cres) (pcall (fn ()
+                         (let ((ret-fn (es-obj-get iter "return")))
+                           (cond ((or (es-null? ret-fn) (es-undef? ret-fn)) ES-UNDEF)
+                                 ((not (es-fn? ret-fn)) (es-throw-type-error "return is not a function"))
+                                 (else (let ((r (es-fn-call ret-fn iter (es-args-0))))
+                                         (if (not (es-object-or-fn? r))
+                                             (es-throw-type-error "Iterator result is not an object")))))))))
+                         (es-prom-reject-cap cap
+                           (if (not cok)
+                               (es-normalize-err cres)
+                               (es-make-error "TypeError" "Iterator does not provide a 'throw' method"))))))
                   ((not (es-fn? mfn))
                    (es-prom-reject-cap cap (es-make-error "TypeError" (.. "Sync iterator " method " is not a function"))))
                   (else

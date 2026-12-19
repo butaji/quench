@@ -25,7 +25,8 @@ fn clif_handlers_and_trampolines_run() {
     let js_srcs = ql::js::sources().expect("js sources");
     ql::js::load(&mut vm, &js_srcs).expect("load js on clif handlers");
     let ast = ql::js::source(&mut vm, "1 + 2 * 3;", "clif.js").expect("parse");
-    vm.registry.push(ast);
-    let res = ql::qc::mix::call(&mut vm, ql::qc::mix::project::JS_INTERP.entry, &[ast]).expect("run js on clif handlers");
+    let res = vm.with_roots(&[ast], |vm| {
+        ql::qc::mix::call(vm, ql::qc::mix::project::JS_INTERP.entry, &[ast]).expect("run js on clif handlers")
+    });
     assert_eq!(res, Value::int(7));
 }

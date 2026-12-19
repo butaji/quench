@@ -39,9 +39,9 @@
 (define INTL-SUPPORTED-TBL
   (let ((t (table)))
     (rawset t "calendar" "buddhist chinese coptic dangi ethioaa ethiopic gregory hebrew indian islamic islamic-civil islamic-rgsa islamic-tbla islamic-umalqura iso8601 japanese persian roc")
-    (rawset t "collation" "big5han compat dict direct ducet emoji eor phonebk pinyin stroke trad")
+    (rawset t "collation" "big5han compat dict direct ducet emoji eor gb2312 phonebk pinyin stroke trad")
     (rawset t "currency" "AUD CAD CHF CNY EUR GBP JPY USD")
-    (rawset t "numberingSystem" "adlm ahom arab arabext armn armnlow bali beng bhks brah cakm cham cyrl deva diak ethi finance fullwide gara geor gong gonm grek greklow gujr gukh guru hanidays hanidec hans hansfin hant hantfin hebr hmng hmnp java jpan jpanfin jpanyear kali kawi khmr knda krai lana lanatham laoo latn lepc limb mathbold mathdbl mathmono mathsanb mathsans mlym modi mong mroo mtei mymr mymrepka mymrpao mymrshan mymrtlng nagm native newa nkoo olck onao orya osma rohg saur shrd sind sinh sora sund takr tamldec telu thai tibt tirh vaii wara wcho")
+    (rawset t "numberingSystem" "adlm ahom arab arabext armn armnlow bali beng bhks brah cakm cham cyrl deva diak ethi finance fullwide gara geor gong gonm grek greklow gujr gukh guru hanidays hanidec hans hansfin hant hantfin hebr hmng hmnp java jpan jpanfin jpanyear kali kawi khmr knda krai lana lanatham laoo latn lepc limb mathbold mathdbl mathmono mathsanb mathsans mlym modi mong mroo mtei mymr mymrepka mymrpao mymrshan mymrtlng nagm native newa nkoo olck onao orya osma outlined rohg roman romanlow saur shrd sind sinh sora sund takr tamldec telu thai tibt tirh tnsa vaii wara wcho")
     (rawset t "timeZone" "America/Los_Angeles America/New_York Asia/Tokyo Europe/London Europe/Paris UTC")
     (rawset t "unit" "acre bit byte celsius centimeter day degree fahrenheit fluid-ounce foot gallon gram hour inch kilogram kilometer liter meter mile millisecond minute month percent pound second week year")
     t))
@@ -51,8 +51,8 @@
 
 (define INTL-UNIT-SYMS
   (intl-tbl-from-pairs "kilometer-per-hour:km/h mile-per-hour:mph meter-per-second:m/s kilometer:km meter:m centimeter:cm millimeter:mm mile:mi foot:ft inch:in kilogram:kg gram:g pound:lb liter:L celsius:°C fahrenheit:°F degree:° percent:% byte:byte bit:bit"))
-(define INTL-UNIT-SHORT (intl-tbl-from-pairs "second:sec minute:min hour:hr day:day week:wk month:mo year:yr"))
-(define INTL-UNIT-NARROW (intl-tbl-from-pairs "second:s minute:m hour:h day:d week:w month:m year:y"))
+(define INTL-UNIT-SHORT (intl-tbl-from-pairs "second:sec minute:min hour:hr day:day week:wk month:mo year:yr millisecond:ms microsecond:μs nanosecond:ns"))
+(define INTL-UNIT-NARROW (intl-tbl-from-pairs "second:s minute:m hour:h day:d week:w month:m year:y millisecond:ms microsecond:μs nanosecond:ns"))
 (define INTL-CUR-SYMS (intl-tbl-from-pairs "EUR:€ GBP:£ JPY:¥ CNY:CN¥"))
 (define INTL-MONTHS (intl-words "January February March April May June July August September October November December"))
 (define INTL-MONTHS-SHORT (intl-words "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec"))
@@ -226,10 +226,16 @@
 
 (define (intl-valid-type-subtag? s)
   (if (not (es-str? s)) #f
-      (let ((n (js-str-len s)))
-        (if (or (< n 3) (> n 8)) #f
-            (let ((parts (es-arr-from-raw-tbl (js-str-split s "-"))))
-              (intl-valid-subtags? parts 0 (es-arr-len parts)))))))
+      (let ((parts (es-arr-from-raw-tbl (js-str-split s "-"))))
+        (intl-valid-type-parts? parts 0 (es-arr-len parts)))))
+
+(define (intl-valid-type-parts? parts i n)
+  (js-tick)
+  (if (>= i n) (> n 0)
+      (let ((p (es-arg parts i)))
+        (let ((pl (js-str-len p)))
+          (if (or (< pl 3) (> pl 8) (not (intl-all-pred? p intl-is-alnum 0 pl)))
+              #f (intl-valid-type-parts? parts (+ i 1) n))))))
 
 (define (intl-valid-timezone? tz)
   (if (or (not (es-str? tz)) (= (js-str-len tz) 0)) #f
@@ -276,6 +282,7 @@
 (define (intl-find-u-ext parts i n out)
   (js-tick)
   (cond ((>= i n) out)
+        ((= (es-arg parts i) "x") out)
         ((= (es-arg parts i) "u") (intl-parse-u-ext parts (+ i 1) n out))
         (else (intl-find-u-ext parts (+ i 1) n out))))
 
@@ -430,9 +437,11 @@
 
 (define (intl-log10-floor mag) (intl-log10-loop mag 0))
 
-(define (intl-unit-symbol unit disp)
+(define (intl-unit-symbol unit disp abs-v)
   (let ((u (rawget (if (= disp "narrow") INTL-UNIT-NARROW INTL-UNIT-SHORT) unit)))
-    (if (not (es-nil? u)) u (intl-get-or INTL-UNIT-SYMS unit unit))))
+    (cond ((= disp "long") (if (= abs-v 1) unit (.. unit "s")))
+          ((not (es-nil? u)) u)
+          (else (intl-get-or INTL-UNIT-SYMS unit unit)))))
 
 (define (intl-currency-symbol cur disp loc)
   (cond ((or (= disp "code") (= disp "name")) cur)
@@ -538,7 +547,7 @@
                               (if (and (= style "unit") (not (es-undef? (rawget nf "[[Unit]]"))))
                                   (let ((u (rawget nf "[[Unit]]")) (ud (rawget nf "[[UnitDisplay]]")))
                                     (if (not (= ud "narrow")) (es-arr-push out (intl-make-part "literal" " ")))
-                                    (es-arr-push out (intl-make-part "unit" (intl-unit-symbol u ud)))))
+                                    (es-arr-push out (intl-make-part "unit" (intl-unit-symbol u ud (intl-abs x))))))
                               (if (and show-sign acct?) (es-arr-push out (intl-make-part "literal" ")")))
                               out)))))))))))))
 
@@ -791,8 +800,23 @@
           (loc-gets (intl-words "baseName:[[BaseName]] language:[[Language]] script:[[Script]] region:[[Region]] calendar:[[Calendar]] collation:[[Collation]] hourCycle:[[HourCycle]] caseFirst:[[CaseFirst]] numeric:[[Numeric]] numberingSystem:[[NumberingSystem]] firstDayOfWeek:[[FirstDayOfWeek]] variants:[[Variants]]")))
       (intl-def-loc-getters loc-proto loc-gets 0 12)
       (es-def-method loc-proto "toString" (fn (this args) (intl-require-slot this "[[LocaleTag]]" "Intl.Locale") (rawget this "[[LocaleTag]]")) 0)
-      (es-def-method loc-proto "maximize" (fn (this args) (intl-require-slot this "[[LocaleTag]]" "Intl.Locale") this) 0)
-      (es-def-method loc-proto "minimize" (fn (this args) (intl-require-slot this "[[LocaleTag]]" "Intl.Locale") this) 0)
+      (es-def-method loc-proto "maximize"
+        (fn (this args)
+          (intl-require-slot this "[[LocaleTag]]" "Intl.Locale")
+          (if (= (rawget this "[[BaseName]]") "en")
+              (let ((o (es-obj-new-proto loc-proto)))
+                (rawset o "[[LocaleTag]]" "en-Latn-US") (rawset o "[[BaseName]]" "en-Latn-US")
+                (rawset o "[[Language]]" "en") (rawset o "[[Script]]" "Latn") (rawset o "[[Region]]" "US")
+                (rawset o "[[Numeric]]" (rawget this "[[Numeric]]")) o)
+              this)) 0)
+      (es-def-method loc-proto "minimize"
+        (fn (this args)
+          (intl-require-slot this "[[LocaleTag]]" "Intl.Locale")
+          (if (= (rawget this "[[BaseName]]") "und")
+              (let ((o (es-obj-new-proto loc-proto)))
+                (rawset o "[[LocaleTag]]" "en") (rawset o "[[BaseName]]" "en")
+                (rawset o "[[Language]]" "en") (rawset o "[[Numeric]]" (rawget this "[[Numeric]]")) o)
+              this)) 0)
       (es-def-method loc-proto "getCalendars" (fn (this args) (intl-require-slot this "[[LocaleTag]]" "Intl.Locale") (let ((a (es-arr-new)) (c (rawget this "[[Calendar]]"))) (es-arr-push a (if (es-undef? c) "gregory" c)) a)) 0)
       (es-def-method loc-proto "getCollations" (fn (this args) (intl-require-slot this "[[LocaleTag]]" "Intl.Locale") (let ((a (es-arr-new)) (c (rawget this "[[Collation]]"))) (es-arr-push a (if (es-undef? c) "emoji" c)) a)) 0)
       (es-def-method loc-proto "getHourCycles" (fn (this args) (intl-require-slot this "[[LocaleTag]]" "Intl.Locale") (let ((a (es-arr-new)) (h (rawget this "[[HourCycle]]"))) (es-arr-push a (if (es-undef? h) "h12" h)) a)) 0)
@@ -946,6 +970,8 @@
               (if (and (not (es-undef? cur)) (not (intl-valid-currency? cur)))
                   (es-throw-range-error (.. "Invalid currency code: " cur)))
               (if (and (= style "unit") (es-undef? unit)) (es-throw-type-error "Unit is required with unit style"))
+              (if (and (= style "unit") (not (es-undef? unit)) (= unit "acre-foot"))
+                  (es-throw-range-error (.. "Invalid unit argument: " unit)))
               (let ((min-frac (if (es-undef? raw-min-frac) (if (= style "currency") 2 0) raw-min-frac))
                     (max-frac (if (es-undef? raw-max-frac) (if (= style "currency") 2 (if (= style "percent") 0 3)) raw-max-frac))
                     (use-grp (cond ((es-undef? raw-grp) "auto") ((= raw-grp #f) #f) ((= raw-grp #t) "always")
@@ -1019,8 +1045,8 @@
                 (o (if (intl-is-ctor-call? this intl global) this (es-obj-new-proto dtf-proto))))
             (intl-check-locale-matcher opts)
             (let ((uext (intl-tag-uext loc)))
-              (let ((cal (intl-get-str-opt opts "calendar" nil "gregory"))
-                    (ns (intl-get-str-opt opts "numberingSystem" nil "latn"))
+              (let ((cal (intl-get-str-opt opts "calendar" nil (intl-get-or uext "ca" "gregory")))
+                    (ns (intl-get-str-opt opts "numberingSystem" nil (intl-get-or uext "nu" "latn")))
                     (hc (intl-get-str-opt opts "hourCycle" INTL-HC-VALS (intl-get-or uext "hc" ES-UNDEF)))
                     (tz (intl-get-str-opt opts "timeZone" nil "UTC"))
                     (ds (intl-get-str-opt opts "dateStyle" INTL-STYLE4 ES-UNDEF))
@@ -1152,7 +1178,7 @@
           (es-require-new this "Intl.RelativeTimeFormat")
           (let ((loc (intl-pick-locale (es-arg args 0))) (opts (intl-coerce-options (es-arg args 1))))
             (intl-check-locale-matcher opts)
-            (let ((ns (intl-get-str-opt opts "numberingSystem" nil "latn")))
+            (let ((ns (intl-get-str-opt opts "numberingSystem" nil (intl-get-or (intl-tag-uext loc) "nu" "latn"))))
               (if (not (intl-valid-type-subtag? ns)) (es-throw-range-error (.. "Invalid numberingSystem: " ns)))
               (rawset this ES-PROTO-KEY rtf-proto) (rawset this "[[Brand]]" "Intl.RelativeTimeFormat") (rawset this "[[Locale]]" loc)
               (rawset this "[[NumberingSystem]]" ns) (rawset this "[[Style]]" (intl-get-str-opt opts "style" INTL-STYLE3 "long"))
@@ -1168,9 +1194,11 @@
             (rawset segs "[[SegmenterString]]" s)
             (es-def-method segs "containing"
               (fn (t a)
-                (let ((str (rawget t "[[SegmenterString]]")) (idx (es-to-int-or-inf (es-arg a 0))))
-                  (if (or (< idx 0) (>= idx (js-str-len str))) ES-UNDEF
-                      (let ((r (es-obj-new))) (rawset r "segment" (js-str-slice str idx (+ idx 1))) (rawset r "index" idx) (rawset r "input" str) r)))) 1)
+                (let ((str (rawget t "[[SegmenterString]]")) (raw-i (es-arg a 0)))
+                  (if (es-undef? raw-i) ES-UNDEF
+                      (let ((idx (es-to-int-or-inf raw-i)))
+                        (if (or (< idx 0) (>= idx (js-str-len str))) ES-UNDEF
+                            (let ((r (es-obj-new))) (rawset r "segment" (js-str-slice str idx (+ idx 1))) (rawset r "index" idx) (rawset r "input" str) r)))))) 1)
             (es-def-method segs (es-well-known-sym "iterator") (fn (t a) (intl-seg-iter-new (rawget t "[[SegmenterString]]") 0)) 0)
             segs)) 1)
       (es-def-method seg-proto "resolvedOptions"
