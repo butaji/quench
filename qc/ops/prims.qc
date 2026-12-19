@@ -250,9 +250,8 @@
 (defprim str-of val (prim::str_of value str) 0
   (fn (k) (address k)))
 ; The hot prims check the site's first entry (way 0; a dictionary entry is way 0 too), as the
-; monomorphic hit always did. The `-alt` prims check way 1, and run only in the op's cold handler
-; (table.qc), before the runtime: a second shape's hit costs a jump, not the runtime. They are Rust
-; (vm/prim/table.rs), and `promote` makes way 1's entry way 0 when it hits.
+; monomorphic hit always did. The `-alt` prims check way 1 right after (table.qc), so a site of two
+; shapes is answered in place, in every tier; only a miss of both goes to the runtime.
 (defprim field-get opt (prim::field_get value site opt-value) 18
   (fn (t s)
     (if (is-table t)
@@ -270,7 +269,6 @@
   (fn (t s) (if (is-table t) (if (of-shape t (way0 s)) (slot-or-proto (address t) (way0 s)) (none)) (none))))
 (defprim slot-or-proto-get-alt opt (prim::slot_or_proto_get_alt value site opt-value) 11
   (fn (t s) (if (is-table t) (if (of-shape t (way1 s)) (slot-or-proto (address t) (way1 s)) (none)) (none))))
-(defprim promote act prim::promote 6)
 (defprim field-set test (prim::field_set vm value site value bool) 26
   (fn (vm t s v)
     (if (is-table t)

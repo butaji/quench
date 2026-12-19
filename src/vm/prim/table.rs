@@ -5,17 +5,7 @@ use crate::heap::str::Str;
 use crate::heap::table::Table;
 use crate::proto::slot;
 use crate::value::{TAG_BLOCK, TAG_STR, TAG_TABLE, Value};
-use crate::vm::site::Site;
 use crate::vm::{Name, Vm};
-
-// The site's two ways (vm/site.rs): the hot prims check way 0 (and the dictionary entry it may
-// hold); the `*_alt` prims check way 1, which the op's cold handler tries before the runtime.
-
-/// Way 1 hit at site `s`: it becomes way 0 (the monomorphic entry the hot prims check first).
-pub(crate) fn promote(s: *mut Site) {
-    // SAFETY: `s` is a live site of the running function.
-    unsafe { (*s).promote() };
-}
 
 /// The raw value of the string key `k` in table `t` (nil when absent): `Table::get_str`.
 #[inline(always)]
