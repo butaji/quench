@@ -322,14 +322,25 @@ impl std::ops::Sub for Census {
 
 impl Cx<'_, '_> {
     /// Counts one more of the residue `f` picks (region mode).
-    pub fn count(&self, f: fn(&mut Census) -> &mut usize) {
+    pub fn count(&self, f: Class) {
         if let Some(r) = self.region {
             let mut c = r.census.get();
             *f(&mut c) += 1;
             r.census.set(c);
         }
     }
+
+    /// Counts the check or move whose value is `v` where the region's live code reads it
+    /// (`Versions::counted`): one only folded code took apart is not in the residual.
+    pub fn count_at(&self, v: Value, f: Class) {
+        if let Some(r) = self.region {
+            r.versions.borrow_mut().counted.push((v, f));
+        }
+    }
 }
+
+/// A class of the census: the count a check or move adds to.
+pub type Class = fn(&mut Census) -> &mut usize;
 
 /// The versions of a region's cells: each cell's Block per facts it is entered with. The version
 /// with no kinds is the cell's own Block, the one the region's switch enters.
@@ -344,8 +355,8 @@ pub struct Versions {
     pub regs: FastMap<usize, Variable>,
     /// Each register's Variable in its kind's representation (`Frame::raw`).
     pub raw: FastMap<(usize, Kind), Variable>,
-    /// The int words boxed from their payloads (`Cx::boxed`): residue where something reads them.
-    pub boxes: Vec<Value>,
+    /// The checks and moves the census counts where live code reads their value (`Cx::count_at`).
+    pub counted: Vec<(Value, Class)>,
 }
 
 /// Whether a cell of op `op` is specialized to a fact a write can revert (`Fact::Proto`,
@@ -775,15 +786,13 @@ impl Cx<'_, '_> {
     }
 
     /// The word of `v` in its kind's representation (`Known::unboxed`): a float's bits (the same
-    /// bits), an int payload's box (residue where something reads it: `Versions::boxes`).
+    /// bits), an int payload's box (residue where live code reads it: `Cx::count_at`).
     pub fn boxed(&mut self, v: Value) -> Value {
         let (w, kind) = if self.b.func.dfg.value_type(v) == types::F64 {
             (self.b.ins().bitcast(types::I64, MemFlagsData::trusted(), v), Kind::Float)
         } else {
             let w = self.box_int(v);
-            if let Some(g) = self.region {
-                g.versions.borrow_mut().boxes.push(w);
-            }
+            self.count_at(w, |c| &mut c.rep);
             self.known.payloads.insert(v);
             (w, Kind::Int)
         };
@@ -915,7 +924,7 @@ impl Cx<'_, '_> {
         }
     }
 
-    fn write_back(&mut self, kind: fn(&mut Census) -> &mut usize) {
+    fn write_back(&mut self, kind: Class) {
         if self.region.is_none() {
             return;
         }

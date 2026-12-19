@@ -405,16 +405,16 @@ impl Cx<'_, '_> {
             _ => false,
         };
         if rep && !vals.iter().any(|v| self.known.tested.contains(v)) {
-            self.count(|c| &mut c.rep);
+            self.count_at(v, |c| &mut c.rep);
         }
         if let ("eq" | "ne" | "ult", &[x, y]) = (head, vals) {
             let nil = crate::value::NIL_BITS as i64;
             if self.known.tags.contains_key(&x) {
-                self.count(|c| &mut c.tag);
+                self.count_at(v, |c| &mut c.tag);
             } else if self.constant(y) == Some(nil) || self.constant(x) == Some(nil) {
-                self.count(|c| &mut c.nil);
+                self.count_at(v, |c| &mut c.nil);
             } else if self.known.shape_word.contains_key(&x) || self.known.shape_word.contains_key(&y) {
-                self.count(|c| &mut c.shape);
+                self.count_at(v, |c| &mut c.shape);
             }
         }
         let f: Vec<Option<Fact>> = vals.iter().map(|&x| self.fact(x)).collect();

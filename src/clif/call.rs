@@ -84,7 +84,7 @@ impl Cx<'_, '_> {
         for &a in args {
             let v = self.operand(a)?;
             // A float word passed as a word: its bits move out of the float register. (An int's
-            // box is counted where it is read: `Versions::boxes`.)
+            // box is counted where live code reads it: `Cx::count_at`.)
             if self.known.unboxed.get(&v).is_some_and(|&f| self.b.func.dfg.value_type(f) == types::F64) {
                 self.count(|c| &mut c.rep);
             }

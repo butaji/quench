@@ -267,10 +267,15 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
         work.extend(colds.into_iter().map(|k| Work { name: k.name, body: k.body, op: c.op.clone(), cell: cl }));
     }
     b.seal_all_blocks();
-    // An int's box is residue where live code reads it; one only `as-int` took apart is dead.
+    // A check or move is residue where live code reads its value (`Cx::count_at`).
     let read = live_values(b.func);
-    let boxes = versions.borrow().boxes.iter().filter(|w| read.contains(w)).count();
-    census.set(Census { rep: census.get().rep + boxes, ..census.get() });
+    let mut c = census.get();
+    for (v, f) in &versions.borrow().counted {
+        if read.contains(v) {
+            *f(&mut c) += 1;
+        }
+    }
+    census.set(c);
     let target = jit.module.target_config();
     b.finalize(target);
     Ok((work, census.get(), entries))
