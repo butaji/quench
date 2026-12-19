@@ -22,6 +22,31 @@ pub(crate) fn func_of(f: Value) -> *mut Func {
     f.as_ptr::<Func>()
 }
 
+/// The standard library's math.sqrt, which a call cell computes in place (`native_sqrt`).
+pub const MATH_SQRT: crate::vm::NativeFn = crate::qc::native::stdlib::math_sqrt_native;
+
+/// math.sqrt (the standard library's native) of the number `x`, when that is the call: one
+/// argument, one result wanted. None: the general call.
+#[inline(always)]
+pub(crate) fn native_sqrt(f: Value, x: Value, nargs: usize, want: i32) -> Option<Value> {
+    if !f.is(TAG_FUNC) {
+        return None;
+    }
+    // SAFETY: a function value references a live function.
+    let nf = unsafe { (*f.as_ptr::<Func>()).native }?;
+    if nf as usize != MATH_SQRT as usize || nargs != 1 || want != 1 {
+        return None;
+    }
+    let n = if x.is_int() {
+        x.as_int() as f64
+    } else if x.is_float() {
+        x.as_float()
+    } else {
+        return None;
+    };
+    Some(Value::computed(n.sqrt()))
+}
+
 /// Results wanted by a call cell's c: c - 1, or `MULTI` (c = 0).
 #[inline(always)]
 pub(crate) fn want(c: usize) -> i32 {

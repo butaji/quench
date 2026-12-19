@@ -104,8 +104,9 @@ impl Cx<'_, '_> {
     /// whose condition is a constant prints the arm it takes alone.
     fn guarded(&mut self, guard: Ref, then: Option<Ref>, other: Option<Ref>, saved: bool) -> R<Flow> {
         let p = self.prog;
+        // A guard proved on this path holds: its arm is taken, unchecked.
         if self.proved.iter().any(|&g| p.b.same(g, guard)) {
-            return Err(format!("{}: guard {} checked twice on one path", self.op, p.text(guard)));
+            return self.taken(guard, then, saved, 0);
         }
         let g = p.list(guard)?;
         if p.sym(g[0])? == "prim" {
