@@ -288,18 +288,18 @@
 
 ; ---- assigned names: a local no assignment names is immutable, so its facts outlive every use ----
 
-; The environment entry holding the chunk's assigned names, a static list (name rest). Lua
-; names never contain "%", so no local shadows it.
+; The environment entry holding the chunk's assigned names, a static set (name -> #t). Lua names
+; never contain "%", so no local shadows it.
 (define MUTS "%muts")
 
-(define (ic-mut? name env) (li-member? name (ic-lookup env MUTS)))
+(define (ic-mut? name env) (= (get (ic-lookup env MUTS) name) #t))
 
 (define (li-member? name names)
   (cond ((not names) #f)
         ((= (get names 1) name) #t)
         (else (li-member? name (get names 2)))))
 
-; The names the assignments and function statements in tree t target, added to acc.
+; The names the assignments and function statements in tree t target, added to the set acc.
 (define (li-assigned t acc)
   (if (= (kind t) "table") (li-assigned-from t 1 (li-assigned-at t acc)) acc))
 
@@ -309,20 +309,19 @@
   (cond ((= (get t 1) "assign") (li-targets (get t 3) KIDS acc))
         ((= (get t 1) "function") (li-target (get t 3) acc))
         ((= (get t 1) "fornum") (li-assigned (get t FORNUM-BODY) acc))
-        ((= (get t 1) "goto") (list GOTOS acc))
+        ((= (get t 1) "goto") (assoc acc GOTOS #t))
         (else acc)))
 
 (define (li-targets ts j acc)
   (if (> j (len ts)) acc (li-targets ts (+ j 1) (li-target (get ts j) acc))))
 
-(define (li-target t acc) (if (= (get t 1) "name") (list (get t 3) acc) acc))
+(define (li-target t acc) (if (= (get t 1) "name") (assoc acc (get t 3) #t) acc))
 
 ; A chunk {chunk, line, block, name}: its block, run as the main function's body.
 (define (li-run chunk)
-  ; #f, not nil, for no names: a static list keeps its items after a nil one only by position.
-  (let ((names (or (li-assigned chunk nil) #f)))
+  (let ((names (li-assigned chunk (list))))
     (with-return (fn (ret)
-      (li-block (get chunk 3) KIDS (list MUTS names (list GOTOS (li-member? GOTOS names) (list CHUNK (get chunk 4) nil))) ret nil FN-END)))))
+      (li-block (get chunk 3) KIDS (list MUTS names (list GOTOS (= (get names GOTOS) #t) (list CHUNK (get chunk 4) nil))) ret nil FN-END)))))
 
 ; ---- compile-time errors: Lua's, raised while the chunk is specialized, prefixed chunk:line ----
 
