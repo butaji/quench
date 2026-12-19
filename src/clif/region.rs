@@ -229,6 +229,17 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
         }
         b.switch_to_block(block);
         let static_pc = b.ins().iconst(types::I64, addr as i64);
+        let mut init_holds = std::collections::BTreeMap::new();
+        let mut init_facts = FastMap::default();
+        let mut init_shapes = FastMap::default();
+        let params: Vec<cranelift_codegen::ir::Value> = b.block_params(block).to_vec();
+        for ((&r, &reg), val) in known.iter().zip(params) {
+            init_holds.insert(r, val);
+            match reg {
+                crate::clif::cx::Reg::Kind(k) => { init_facts.insert(val, k.fact()); }
+                crate::clif::cx::Reg::Table(s) => { init_shapes.insert(val, s); }
+            }
+        }
         let mut cx = Cx {
             b,
             host,
@@ -252,7 +263,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             tail: true,
             fields: Vec::new(),
             region: Some(Region { versions: &versions, addr, image: &c.image, entry, live: &live, census: &census }),
-            known: Known { env: known, ..Known::default() },
+            known: Known { env: known, holds: init_holds, facts: init_facts, shapes: init_shapes, ..Known::default() },
         };
         let flow = cx.seq(&body, false)?;
         if !flow.ends {

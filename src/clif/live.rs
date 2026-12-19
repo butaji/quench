@@ -375,38 +375,23 @@ impl Walk<'_> {
     }
 }
 
-/// The registers each cell of a region may read before writing, live at its entry: a fixed point
-/// over the region's dispatches (a cell's exits are the cells its Block dispatches to, and the
-/// dynamic continuations, which read every register). Keys only: any register dropped from a
-/// version's key is checked as before, so an approximation costs versions, not correctness.
-pub fn analyze(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<FastMap<u64, Regs>> {
-    let targets: BTreeSet<u64> = cells.iter().filter(|c| !revertible(&c.op)).map(|c| c.addr as u64).collect();
-    let mut sums: Vec<(u64, Sum)> = Vec::with_capacity(cells.len());
-    for c in cells {
-        let body = prog.op(&c.op).ok_or_else(|| format!("no Block for {}", c.op))?;
-        let cl = cell(host, prog, body);
-        let w = Walk { host, prog, addr: c.addr as u64, words: c.words, konst_at: cl.konst_at, targets: &targets, wrote: Flag::new(false) };
-        let mut s = w.block(body, false);
-        // Falling off a cell dispatches the next one, which is a region cell or a tail call.
-        if let Some(fall) = s.outs.remove(&Exit::Fall) {
-            let next = c.addr as u64 + (c.words * size_of::<u64>()) as u64;
-            let e = if targets.contains(&next) { Exit::Cell(next) } else { Exit::Dynamic };
-            put(&mut s.outs, e, fall);
-        }
-        sums.push((c.addr as u64, s));
-    }
+/// Register liveness at each cell entry: `kinds` for version specialization (empty at dynamic
+/// exits) and `values` for sound dead-store elimination (all registers live at dynamic exits).
+pub struct Liveness {
+    pub kinds: FastMap<u64, Regs>,
+    pub values: FastMap<u64, Regs>,
+}
+
+fn solve(sums: &[(u64, Sum)], on_dynamic: &Regs) -> FastMap<u64, Regs> {
     let mut live: FastMap<u64, Regs> = sums.iter().map(|(a, _)| (*a, Regs::default())).collect();
     loop {
         let mut changed = false;
-        for (addr, s) in &sums {
+        for (addr, s) in sums {
             let mut next = s.up.clone();
             for (e, killed) in &s.outs {
                 let at = match e {
-                    // Kinds matter only to the region's own code: what runs after a dynamic exit
-                    // (or at a cell outside the region) re-enters through the switch with no
-                    // kinds assumed, so it reads none of them.
                     Exit::Cell(a) => live.get(a).cloned().unwrap_or_default(),
-                    Exit::Dynamic | Exit::Fall => Regs::default(),
+                    Exit::Dynamic | Exit::Fall => on_dynamic.clone(),
                 };
                 next.union_with(&at.minus(killed));
             }
@@ -416,8 +401,27 @@ pub fn analyze(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<FastMap<u
             }
         }
         if !changed {
-            break;
+            return live;
         }
     }
-    Ok(live)
+}
+
+/// The registers each cell of a region may read before writing, live at its entry: a fixed point
+/// over the region's dispatches.
+pub fn analyze(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<Liveness> {
+    let targets: BTreeSet<u64> = cells.iter().filter(|c| !revertible(&c.op)).map(|c| c.addr as u64).collect();
+    let mut sums: Vec<(u64, Sum)> = Vec::with_capacity(cells.len());
+    for c in cells {
+        let body = prog.op(&c.op).ok_or_else(|| format!("no Block for {}", c.op))?;
+        let cl = cell(host, prog, body);
+        let w = Walk { host, prog, addr: c.addr as u64, words: c.words, konst_at: cl.konst_at, targets: &targets, wrote: Flag::new(false) };
+        let mut s = w.block(body, false);
+        if let Some(fall) = s.outs.remove(&Exit::Fall) {
+            let next = c.addr as u64 + (c.words * size_of::<u64>()) as u64;
+            let e = if targets.contains(&next) { Exit::Cell(next) } else { Exit::Dynamic };
+            put(&mut s.outs, e, fall);
+        }
+        sums.push((c.addr as u64, s));
+    }
+    Ok(Liveness { kinds: solve(&sums, &Regs::default()), values: solve(&sums, &Regs::all()) })
 }

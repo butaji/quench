@@ -95,6 +95,7 @@ impl Cx<'_, '_> {
             self.dispatch_next();
             return Ok(Flow { ends: true, ..flow });
         }
+        self.flush_dirty();
         self.b.ins().jump(join, &[]);
         Ok(flow)
     }
@@ -127,6 +128,7 @@ impl Cx<'_, '_> {
 
     /// The branch Blocks of a guard: the else block is cold when it is a `rt`.
     fn guard_blocks(&mut self, other: Option<Ref>) -> (Block, Block, Block) {
+        self.flush_dirty();
         let (then_b, else_b, join) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
         if other.is_some_and(|b| self.prog.head(b) == Some("rt")) {
             self.b.set_cold_block(else_b);
@@ -242,6 +244,7 @@ impl Cx<'_, '_> {
         self.b.switch_to_block(bind);
         let some = self.iconst(SOME);
         self.store_dst(dst, some, w0, w1)?;
+        self.flush_dirty();
         self.b.ins().jump(then, &[]);
         Ok(())
     }

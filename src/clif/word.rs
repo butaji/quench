@@ -133,9 +133,13 @@ impl Cx<'_, '_> {
             "store" | "store32" => {
                 let (a, v) = (self.expr(items[1])?, self.expr(items[2])?);
                 let v = if head == "store32" { self.b.ins().ireduce(types::I32, v) } else { v };
+                let is_slot = self.known.slot_addr.contains_key(&a);
+                if !is_slot {
+                    self.flush_dirty();
+                }
                 self.b.ins().store(flags(), v, a, 0);
                 self.path.wrote = true;
-                if self.known.slot_addr.contains_key(&a) {
+                if is_slot {
                     self.known.wrote_slot();
                 } else {
                     self.known.wrote();
@@ -144,6 +148,7 @@ impl Cx<'_, '_> {
             }
             "fill" => {
                 let (at, n, w) = (self.expr(items[1])?, self.expr(items[2])?, self.expr(items[3])?);
+                self.flush_dirty();
                 self.words(n, |c, off| {
                     let to = c.b.ins().iadd(at, off);
                     c.b.ins().store(flags(), w, to, 0);
@@ -154,6 +159,7 @@ impl Cx<'_, '_> {
             }
             "copy" => {
                 let (to, from, n) = (self.expr(items[1])?, self.expr(items[2])?, self.expr(items[3])?);
+                self.flush_dirty();
                 self.words(n, |c, off| {
                     let (src, dst) = (c.b.ins().iadd(from, off), c.b.ins().iadd(to, off));
                     let v = c.b.ins().load(types::I64, flags(), src, 0);
@@ -481,6 +487,7 @@ impl Cx<'_, '_> {
             return self.expr(if k != 0 { items[1] } else { items[2] });
         }
         let (then, other, join) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        self.flush_dirty();
         self.b.ins().brif(c, then, &[], other, &[]);
         let snap = self.known.clone();
         let mut arms = Vec::new();

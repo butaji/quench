@@ -11,7 +11,7 @@ use cranelift_jit::JITModule;
 use cranelift_module::FuncId;
 
 use crate::clif::form::Cold;
-use crate::clif::live::Regs;
+use crate::clif::live::Liveness;
 
 use crate::clif::host::Host;
 use crate::clif::model::Program;
@@ -94,7 +94,7 @@ impl Known {
 pub fn meet_known(a: &Known, b: &Known, base: Known) -> Known {
     let shapes = a.shapes.iter().filter(|(v, s)| b.shapes.get(v) == Some(s)).map(|(&v, &s)| (v, s)).collect();
     let holds = a.holds.iter().filter(|(r, v)| b.holds.get(r) == Some(v)).map(|(&r, &v)| (r, v)).collect();
-    Known { env: meet(&a.env, &b.env), temps: meet_temps(&a.temps, &b.temps), shapes, holds, ..base }
+    Known { env: meet(&a.env, &b.env), temps: meet_temps(&a.temps, &b.temps), shapes, holds, dirty: std::collections::BTreeSet::new(), ..base }
 }
 
 impl Fact {
@@ -155,6 +155,8 @@ pub struct Known {
     pub shapes: FastMap<Value, usize>,
     /// The word each register holds on this path, while nothing wrote it (region mode).
     pub holds: BTreeMap<usize, Value>,
+    /// Registers written in this region whose value has not yet been stored to `base[r]`.
+    pub dirty: std::collections::BTreeSet<usize>,
     /// A table word's shape address `tp + SHAPE` (`tp` a `band` of the table word), by the table
     /// word; the shape load, by the table word; and a table's slots: its field's address, its
     /// array, and the slot addresses built on it (a store to one changes no shape).
@@ -232,7 +234,7 @@ pub struct Region<'a> {
     /// or its gate when the cells run the interpreter's handlers.
     pub entry: cranelift_module::FuncId,
     /// The registers live at each region cell's entry (`live.rs`).
-    pub live: &'a FastMap<u64, Regs>,
+    pub live: &'a Liveness,
     /// What the region's code still checks and stores (`Census`).
     pub census: &'a std::cell::Cell<Census>,
 }
@@ -585,6 +587,16 @@ impl<'a, 'b> Cx<'a, 'b> {
         Ok(self.b.ins().bor_imm_s(payload, (TAG_INT << PAYLOAD_BITS) as i64))
     }
 
+    /// Writes every deferred register store to `base[r]` (region mode).
+    pub fn flush_dirty(&mut self) {
+        for r in std::mem::take(&mut self.known.dirty) {
+            if let Some(&v) = self.known.holds.get(&r) {
+                self.store(v, self.base, r as i32 * WORD as i32);
+                self.count(|c| &mut c.store);
+            }
+        }
+    }
+
     /// A leaf `(KIND X ...)` as a value.
     pub fn leaf(&mut self, items: &[Ref]) -> R<Value> {
         let p = self.prog;
@@ -614,7 +626,10 @@ impl<'a, 'b> Cx<'a, 'b> {
                 }
                 v
             }
-            "p" => self.reg_addr(items)?,
+            "p" => {
+                self.flush_dirty();
+                self.reg_addr(items)?
+            }
             "k" => self.fixed_word(self.konst_at),
             "i" => self.immediate(items)?,
             "n" => self.field(items, false)?,
@@ -631,7 +646,10 @@ impl<'a, 'b> Cx<'a, 'b> {
         let p = self.prog;
         match (p.b.atom(a), p.b.sym(a)) {
             (_, Some("vm")) => Ok(self.vm),
-            (_, Some("base")) => Ok(self.base),
+            (_, Some("base")) => {
+                self.flush_dirty();
+                Ok(self.base)
+            }
             (_, Some("cell")) => Ok(self.pc),
             (_, Some("next")) => Ok(self.cell_addr(self.words)),
             (_, Some(s)) => match self.host.konst(s) {
@@ -661,25 +679,29 @@ impl<'a, 'b> Cx<'a, 'b> {
             }
             "r" => {
                 let index = self.reg_index(items);
+                if self.region.is_some()
+                    && let Some(r) = index
+                {
+                    let reg = self.fact(w0).and_then(Fact::kind).map(Reg::Kind).or_else(|| self.known.shapes.get(&w0).map(|&s| Reg::Table(s)));
+                    self.known.env.remove(&r);
+                    if let Some(reg) = reg {
+                        self.known.env.insert(r, reg);
+                    }
+                    self.known.holds.insert(r, w0);
+                    self.known.dirty.insert(r);
+                    self.path.wrote |= !self.path.replays(self.prog, w0);
+                    return Ok(());
+                }
+                if self.region.is_some() {
+                    self.flush_dirty();
+                }
                 let a = self.reg_addr(items)?;
                 self.store(w0, a, 0);
                 self.count(|c| &mut c.store);
                 self.path.wrote |= !self.path.replays(self.prog, w0);
                 if self.region.is_some() {
-                    match index {
-                        Some(r) => {
-                            let reg = self.fact(w0).and_then(Fact::kind).map(Reg::Kind).or_else(|| self.known.shapes.get(&w0).map(|&s| Reg::Table(s)));
-                            self.known.env.remove(&r);
-                            if let Some(reg) = reg {
-                                self.known.env.insert(r, reg);
-                            }
-                            self.known.holds.insert(r, w0);
-                        }
-                        None => {
-                            self.known.env.clear();
-                            self.known.holds.clear();
-                        }
-                    }
+                    self.known.env.clear();
+                    self.known.holds.clear();
                 }
             }
             other => return Err(format!("{}: {other} is not a destination", self.op)),
