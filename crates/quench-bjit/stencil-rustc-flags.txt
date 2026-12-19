@@ -4,7 +4,8 @@
 # Optimized, no panic or overflow machinery, no frame pointer or unwind tables (a row has no frame), and
 # absolute relocations for the holes.
 --edition 2024
---crate-type=lib
+# Stencil commands consume only LLVM IR or object output, never Rust crate metadata.
+--crate-type=staticlib
 --crate-name=quench_stencil_rows
 --emit=obj
 -C opt-level=3
