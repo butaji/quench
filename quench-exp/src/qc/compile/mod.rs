@@ -231,10 +231,6 @@ impl<'h> Compiler<'h> {
                 None => Err("qc: () is not an expression".into()),
             },
             _ if dst == Dst::Effect => Ok(()),
-            _ if e == NIL && dst == Dst::Tail => {
-                self.nil(dst);
-                Ok(())
-            }
             Atom::Sym(_) if e != NIL => self.variable(self.sym(e)?, dst),
             _ => self.value(dst, |c, r| c.atom(e, r)),
         }
@@ -318,20 +314,21 @@ impl<'h> Compiler<'h> {
         Ok(r)
     }
 
-    /// Nil for `dst`: the value of forms run for their effect.
-    fn nil(&mut self, dst: Dst) {
-        match dst {
-            Dst::Reg(r) => self.emit(Op::LoadNil, r, 0, 0, 0),
-            Dst::Effect => {}
-            Dst::Tail => self.emit(Op::Return0, 0, 0, 0, 0),
+    /// Nil for `dst`: the value of forms run for their effect, one value as the native code's.
+    fn nil(&mut self, dst: Dst) -> R<()> {
+        if dst == Dst::Effect {
+            return Ok(());
         }
+        self.value(dst, |c, r| {
+            c.emit(Op::LoadNil, r, 0, 0, 0);
+            Ok(())
+        })
     }
 
     /// A sequence: every form for its effect but the last, which goes to `dst`.
     fn body(&mut self, forms: &[Ref], dst: Dst) -> R<()> {
         let Some((&last, init)) = forms.split_last() else {
-            self.nil(dst);
-            return Ok(());
+            return self.nil(dst);
         };
         for &f in init {
             self.expr(f, Dst::Effect)?;

@@ -130,7 +130,7 @@ impl<'h> Compiler<'h> {
     pub(super) fn return_(&mut self, args: &[Ref], open: bool) -> R<()> {
         match args {
             [] => {
-                self.nil(Dst::Tail);
+                self.emit(Op::Return0, 0, 0, 0, 0);
                 Ok(())
             }
             // A tail call returns all its results already: only `(...)` needs `Return` b = 0.
@@ -190,7 +190,7 @@ impl<'h> Compiler<'h> {
             self.store(self.sym(name)?, base + i as u8)?;
         }
         self.restore(m);
-        self.nil(dst);
+        self.nil(dst)?;
         Ok(())
     }
 

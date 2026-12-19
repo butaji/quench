@@ -71,7 +71,7 @@ impl<'h> Compiler<'h> {
             "va-from" => arity(s, args, 1, 1).and_then(|_| self.va_call(varargs::FROM, args, Out::Dst(dst)).map(drop)),
             "let-values" => self.let_values(args, dst),
             "set-values!" => self.set_values(args, dst),
-            "label" => self.label(args).map(|_| self.nil(dst)),
+            "label" => self.label(args).and_then(|_| self.nil(dst)),
             // `(at LINE e)`; an `at` whose first operand is no constant line is a call.
             "at" => match args {
                 &[line, e] if super::notes::is_line(self.src, line) => self.at_line(line, |c| c.expr(e, dst)),
@@ -112,7 +112,7 @@ impl<'h> Compiler<'h> {
         };
         self.global(Op::SetGlobal, r, name)?;
         self.restore(m);
-        self.nil(dst);
+        self.nil(dst)?;
         Ok(())
     }
 
@@ -174,7 +174,7 @@ impl<'h> Compiler<'h> {
             }
         }
         self.restore(m);
-        self.nil(dst);
+        self.nil(dst)?;
         Ok(())
     }
 }
