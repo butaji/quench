@@ -198,8 +198,10 @@
           (else (tail (apply-fn d body (args-of d g 4)) (get g 3) then else)))))
 
 ; A guard body in tail position, an opt's binding DST (a test's: nil): some and none become the
-; continuations, a prim the guard, and a test's condition its branch.
+; continuations, a prim the guard, and a test's condition its branch. A test whose body folded to
+; a constant word (0 is false) chooses its branch outright.
 (define (tail e dst then else)
+  (if (and (int? e) (not dst)) (if (= e 0) else then)
   (let ((h (head e)))
     (cond ((= h "some") (if dst (list "seq" (prepend2 "set" dst (tail-from e 2)) then) then))
           ; Effects, then the answer.
@@ -210,7 +212,7 @@
           ; A prim without a body (the rest of the work, out of line) is the guard itself.
           ((= h "prim") (list "if" (if dst (prepend2 "prim" (get e 2) (prepend2 dst (get e 3) (tail-from e 4))) e) then else))
           (dst (fail (.. "unfold: an opt body ends in " h)))
-          (else (list "if" e then else)))))
+          (else (list "if" e then else))))))
 
 ; `(if C A B)` in tail position: a constant C chooses, and a C of `or`, `and` and `not` branches
 ; on its operands in turn (they are pure), so each check is one branch.

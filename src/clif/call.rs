@@ -4,7 +4,7 @@ use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{AbiParam, InstBuilder, Value, types};
 use cranelift_module::{Linkage, Module};
 
-use crate::clif::cx::{Cx, SLOT_W1, WORD};
+use crate::clif::cx::{Cx, Env, MAX_VERSIONS, SLOT_W1, WORD};
 use crate::clif::jit::{HANDLER_PARAMS, handler_sig};
 use crate::clif::model::Kind;
 use crate::clif::R;
@@ -52,6 +52,8 @@ impl Cx<'_, '_> {
             return Ok(Ret { word: zero, coded: coded.then_some((zero, zero)) });
         }
         self.path.wrote = true;
+        // A call may write any register: nothing it leaves is known.
+        self.known.env.clear();
         let mut vals = Vec::with_capacity(args.len() + 1);
         vals.push(self.slot_addr());
         for &a in args {
@@ -190,8 +192,8 @@ impl Cx<'_, '_> {
     /// Continues at the next cell: its handler is read off this cell's pc before the pc moves, so
     /// the new pc takes the old one's register.
     pub fn dispatch_next(&mut self) {
-        if let Some(r) = self.region {
-            if let Some(&to) = r.blocks.get(&(r.addr + self.words as u64 * WORD as u64)) {
+        if self.region.is_some() {
+            if let Some(to) = self.version(self.region_addr(self.words)) {
                 self.b.ins().jump(to, &[]);
                 return;
             }
@@ -200,17 +202,41 @@ impl Cx<'_, '_> {
         let next = self.cell_addr(self.words);
         self.b.ins().return_call_indirect(self.handler_sig, handler, &[self.vm, next, self.base]);
     }
-}
 
-impl Cx<'_, '_> {
-    /// The block of the region cell a dispatch to `pc` with `base` continues at, if it is one.
-    fn region_block(&self, pc: Value, base: Value) -> Option<cranelift_codegen::ir::Block> {
-        let r = self.region?;
+    /// The address of the cell `words` on from this one (region mode).
+    fn region_addr(&self, words: usize) -> u64 {
+        self.region.map_or(0, |r| r.addr + words as u64 * WORD as u64)
+    }
+
+    /// The Block of the region's cell at `pc`, entered with this path's kinds, when `pc` is one of
+    /// the region's cells and the dispatch keeps this cell's `base`.
+    fn region_block(&mut self, pc: Value, base: Value) -> Option<cranelift_codegen::ir::Block> {
+        self.region?;
         if base != self.base {
             return None;
         }
         let addr = self.constant(pc)? as u64;
-        r.blocks.get(&addr).copied()
+        self.version(addr)
+    }
+
+    /// The Block of the region's cell at `addr` for the kinds the path holds now: a version made on
+    /// first use, or the cell's own Block past `MAX_VERSIONS` (which assumes no kinds).
+    pub fn version(&mut self, addr: u64) -> Option<cranelift_codegen::ir::Block> {
+        let r = self.region?;
+        let mut v = r.versions.borrow_mut();
+        let made = *v.made.get(&addr)?;
+        let env = self.known.env.clone();
+        if let Some(&b) = v.blocks.get(&(addr, env.clone())) {
+            return Some(b);
+        }
+        if made >= MAX_VERSIONS {
+            return v.blocks.get(&(addr, Env::new())).copied();
+        }
+        let b = self.b.create_block();
+        v.blocks.insert((addr, env.clone()), b);
+        *v.made.entry(addr).or_insert(0) += 1;
+        v.pending.push((addr, env, b));
+        Some(b)
     }
 
     /// Direct `FuncRef` for shim `name` taking `n` words and returning one.
