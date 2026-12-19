@@ -961,7 +961,7 @@
                                                          (es-arr-push out (intl-make-part "day" (es-num-to-str (rawget f "d"))))))
                               (if (not (= tm "PMD")) (do (es-arr-push out (intl-make-part "literal" "/"))
                                                          (es-arr-push out (intl-make-part "year" (es-num-to-str (if (<= yv 0) (- 1 yv) yv)))))))))
-                    (if (not (es-undef? (rawget dtf "[[Era]]")))
+                    (if (and (not (= tm "PMD")) (not (es-undef? (rawget dtf "[[Era]]"))))
                         (do (es-arr-push out (intl-make-part "literal" " "))
                             (es-arr-push out (intl-make-part "era" (if (<= (rawget f "y") 0) "BC" "AD")))))))
             (if (and (not (= tm "PD")) (not (= tm "PMD")) (not (= tm "PYM"))
