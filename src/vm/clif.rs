@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use crate::block::{Atom, Ref};
-use crate::clif::region::RegionCell;
+use crate::clif::region::{Code, RegionCell};
 use crate::clif::{Field, Host, HostShim, Layout, Program, TRAMPOLINES};
 
 use super::Vm;
@@ -122,6 +122,9 @@ struct Tiers {
     funcs: Words<Func>,
     /// The functions whose regions compile: the job's number and each cell's handler word then.
     jobs: Words<(u64, Vec<usize>)>,
+    /// The machine code of each function's placed region, by the function's code: owned by the
+    /// function, freed when it is (`forget`).
+    code: Words<Code>,
     next_job: u64,
 }
 
@@ -162,7 +165,7 @@ fn submit(job: Job) {
                 COMPILING.set(true);
                 let mut own: Option<Result<(Source, Unfold), String>> = None;
                 for job in rx {
-                    let entry = match SOURCE.get() {
+                    let code = match SOURCE.get() {
                         Some(src) => crate::clif::region::compile_region(&src.host, &src.prog, &job.cells).ok(),
                         None => match own.get_or_insert_with(build_source) {
                             Ok((src, unfold)) => unfold
@@ -173,12 +176,12 @@ fn submit(job: Job) {
                         },
                     };
                     let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
-                    // A job whose function was freed or asked again since is dropped.
+                    // A job whose function was freed or asked again since is dropped, and its code with it.
                     if let Some(t) = guard.as_mut()
                         && t.jobs.get(&job.func).is_some_and(|j| j.0 == job.id)
                         && let Some((_, words)) = t.jobs.remove(&job.func)
                     {
-                        place(t, job.func, entry, &words);
+                        place(t, job.func, code, &words);
                     }
                     drop(guard);
                     PENDING.fetch_sub(1, Ordering::AcqRel);
@@ -290,7 +293,10 @@ extern "C" fn ql_tier_up(_vm: &mut Vm, pc: *const u64) -> usize {
             submit(Job { func, id, cells });
             saved
         }
-        None => place(t, func, None, &[]).unwrap_or(saved),
+        None => {
+            place(t, func, None, &[]);
+            saved
+        }
     }
 }
 
@@ -344,16 +350,18 @@ fn release_table() -> Vec<usize> {
     table(ops.chain(vars))
 }
 
-/// Points the cells of the function at `func` at its region `entry`, or, when it did not print,
+/// Points the cells of the function at `func` at its region's `code`, or, when there is none,
 /// leaves them their handlers (a stub cell gets its handler back); its record goes. The compiling
 /// thread places while the program runs: a cell's word becomes the entry only if it is still the
 /// word the region printed (`printed`), in one compare-and-swap. A word the running thread changed
 /// meanwhile stays: a revert, since the region enters a revertible cell only through its word, and
-/// a variant, which runs faster than the region's Block printed without its fact. Returns the
-/// entry.
-fn place(t: &mut Tiers, func: usize, entry: Option<usize>, printed: &[usize]) -> Option<usize> {
-    let f = t.funcs.remove(&func)?;
+/// a variant, which runs faster than the region's Block printed without its fact. The code is kept
+/// by the function if any cell took its entry, and dropped (freed) otherwise.
+fn place(t: &mut Tiers, func: usize, code: Option<Code>, printed: &[usize]) {
+    let Some(f) = t.funcs.remove(&func) else { return };
+    let entry = code.as_ref().map(Code::entry);
     let cells = f.starts.iter().take(f.starts.len() - 1).map(|w| func + *w as usize * size_of::<u64>());
+    let mut placed = false;
     for (i, addr) in cells.enumerate() {
         if let Some(s) = t.stubs.remove(&addr) {
             // SAFETY: a cell of the function's code, alive with its `Fun`; its first word.
@@ -363,9 +371,11 @@ fn place(t: &mut Tiers, func: usize, entry: Option<usize>, printed: &[usize]) ->
         let (Some(e), Some(&w)) = (entry, printed.get(i)) else { continue };
         // SAFETY: as above; an aligned word the running thread writes only whole.
         let word = unsafe { AtomicU64::from_ptr(addr as *mut u64) };
-        let _ = word.compare_exchange(w as u64, e as u64, Ordering::Release, Ordering::Relaxed);
+        placed |= word.compare_exchange(w as u64, e as u64, Ordering::Release, Ordering::Relaxed).is_ok();
     }
-    entry
+    if let Some(code) = code.filter(|_| placed) {
+        t.code.insert(func, code);
+    }
 }
 
 /// If cell `c` holds a tier-up stub, makes `h` the handler its stub runs and returns true.
@@ -499,16 +509,21 @@ pub fn mark_function(code: &mut [u64], starts: &[u32]) {
     t.funcs.insert(base, Func { starts: starts.to_vec().into_boxed_slice(), stubs: heads });
 }
 
-/// Retires the tier-up record of freed code `code` (its Fun is dropped): its stubs and its function.
+/// Retires the tier-up record of freed code `code` (its Fun is dropped): its stubs, its function
+/// and the machine code of its region, which is freed with it.
 pub fn forget(code: &[u64]) {
     let base = code.as_ptr() as usize;
     let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(t) = guard.as_mut() && let Some(f) = t.funcs.remove(&base) {
+    let Some(t) = guard.as_mut() else { return };
+    if let Some(f) = t.funcs.remove(&base) {
         for a in &f.stubs {
             t.stubs.remove(a);
         }
-        t.jobs.remove(&base);
     }
+    t.jobs.remove(&base);
+    let region = t.code.remove(&base);
+    drop(guard);
+    drop(region);
 }
 
 /// The code image of the Blocks in `sources` for the address `base` (`crate::clif::emit`), calling the

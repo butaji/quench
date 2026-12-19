@@ -129,3 +129,15 @@ manual_retain = "warn"
 manual_let_else = "warn"
 manual_clamp = "warn"
 manual_is_variant_and = "warn"
+
+# The test profile: `cargo test` runs the whole pipeline in process (the Cranelift JIT, the mix
+# projections, the AWFY programs), so its time is the optimized code's, not the test build's. Our
+# crate at opt-level 1 (an incremental edit recompiles it in seconds); the dependencies at 3, which
+# Cranelift and the OXC parser need (`tests/jones.rs` 47 s to 12 s; the lib's 118 s single-threaded
+# to 12 s). Dependencies are built once per target directory. No debuginfo: the tests read symbols.
+[profile.test]
+opt-level = 1
+debug = 0
+
+[profile.test.package."*"]
+opt-level = 3

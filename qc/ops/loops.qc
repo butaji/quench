@@ -5,8 +5,10 @@
 (defop (ForPrep)
   (if (prim for-fast? base (n a))
       (prim for-int-prep base (n a))
-      (rt (prim for-prep (t 0) vm base (n a))
-          (prim goto (prim pick (t 0) next (j d))))))
+      (if (prim for-prep (t 0) base (n a))
+          (prim goto (prim pick (t 0) next (j d)))
+          (rt (prim for-prep-rt (t 0) vm base (n a))
+              (prim goto (prim pick (t 0) next (j d)))))))
 
 ; Steps the loop: back to the target while it continues. An unboxed integer step (the kind
 ; ForPrep chose) counts down in registers; a float or boxed one steps in the runtime.
@@ -15,7 +17,9 @@
       (if (prim nonzero? (r a 1))
           (seq (prim for-int base (n a))
                (prim goto (j d))))
-      (rt (prim goto (prim pick (prim for-step vm base (n a)) (j d) next)))))
+      (if (prim for-step (t 0) base (n a))
+          (prim goto (prim pick (t 0) (j d) next))
+          (rt (prim goto (prim pick (prim for-step-rt vm base (n a)) (j d) next))))))
 
 (defop (TForPrep) (prim goto (j d)))
 
