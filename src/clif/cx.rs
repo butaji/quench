@@ -2,7 +2,7 @@
 //! (registers, constants, immediates, cell fields, temporaries) as values of it.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 use cranelift_codegen::ir::{self, Block, InstBuilder, MemFlagsData, StackSlot, StackSlotData, StackSlotKind, Value, types};
 use cranelift_frontend::{FunctionBuilder, Variable};
@@ -157,9 +157,10 @@ pub struct Known {
     /// array, and the slot addresses built on it (a store to one changes no shape).
     pub shape_addr: HashMap<Value, Value>,
     pub shape_word: HashMap<Value, Value>,
-    pub slots_addr: HashSet<Value>,
-    pub slots_base: HashSet<Value>,
-    pub slot_addr: HashSet<Value>,
+    pub slots_addr: HashMap<Value, Value>,
+    pub slots_base: HashMap<Value, Value>,
+    /// A slot's address: its table word, and its byte offset when constant.
+    pub slot_addr: HashMap<Value, (Value, Option<i64>)>,
     /// A select or `if` whose arms are continuations (region mode): a jump target chosen by a condition.
     pub choices: HashMap<Value, Choice>,
     /// What the path knows of each temporary's words: a temporary is a Variable, so its facts travel

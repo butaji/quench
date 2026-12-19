@@ -408,11 +408,7 @@ pub(super) fn find_exec(p: &Prog, s: &[u8], from: usize) -> Option<Vec<isize>> {
     while pos <= s.len() {
         if !p.prefix.is_empty() {
             let first = p.prefix[0];
-            if let Some(off) = s[pos..].iter().position(|&b| b == first) {
-                pos += off;
-            } else {
-                return None;
-            }
+            pos += s[pos..].iter().position(|&b| b == first)?;
         }
         saves.fill(-1);
         if run_at(p, s, pos, &mut saves) {
