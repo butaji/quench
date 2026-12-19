@@ -25,10 +25,43 @@
 
 (define (dyn? fi slot) (if (get (get fi "bt") slot) #t #f))
 
-(define (raise fi slot d)
+; The cause graph: REASON["variant/slot"] = (kind, the key of the slot it comes from or nil, the root
+; term's text, the function the root is in). Recorded at the transition only (first reason).
+(define REASON nil)
+(define BT-NODES nil)
+(define BT-ROOTS "")
+
+; A raise makes slot dynamic for reason `kind` at term t, which lives in src (fi, or the caller for
+; a generalization).
+(define (raise fi slot d kind t src)
   (if (and d (not (dyn? fi slot)))
       (do (put! (get fi "bt") slot #t)
+          (put! REASON (.. (get fi "name") "/" slot) (cause kind t src))
           (set! CHANGED #t))))
+
+; A reason: a dynamic variable or call argument is an edge to its slot; any other dynamic term is
+; followed to its dynamic child, and a term with none (an intrinsic one, a static generalized arg)
+; is a root.
+(define (cause kind t src)
+  (if (or (= kind "bound") (= kind "gen"))
+      (let ((leaf (leaf-of t src)))
+        (if (get leaf 1)
+            (list kind (get leaf 1) (bt-show (get leaf 2) 2) (get src "base"))
+            (list (if (= kind "bound") "intrinsic" kind) nil (bt-show (get leaf 2) 2) (get src "base"))))
+      (list kind nil (bt-show t 2) (get src "base"))))
+
+; (pred, term): pred is the slot key of a dynamic variable leaf of t in src, nil at a root.
+(define (leaf-of t src)
+  (let ((i 2) (c nil))
+    (cond ((= (get t 1) "var")
+           (if (dyn? src (get t 2)) (list (.. (get src "name") "/" (get t 2)) t) (list nil t)))
+          (else
+           (while (and (not c) (<= i (len t)))
+             (if (and (pair? (get t i)) (get NBT (get t i))) (set! c (get t i)))
+             (set! i (+ i 1)))
+           (if (and c (not (and (= (get t 1) "prim") (get ALWAYS-DYNAMIC (get t 2)))))
+               (leaf-of c src)
+               (list nil t))))))
 
 (define (level dl d) (if d (+ dl 1) dl))
 
@@ -52,7 +85,7 @@
 (define (an-let e fi dl)
   (if (written? fi (get e 2)) (force (get e 3) fi))
   (let ((i (an (get e 3) fi dl)))
-    (raise fi (get e 2) i)
+    (raise fi (get e 2) i "bound" (get e 3) fi)
     (put! (get fi "dlv") (get e 2) dl)
     (let ((b (an (get e 4) fi dl)))
       (or i b (dyn? fi (get e 2))))))
@@ -61,7 +94,7 @@
   (if (written? fi (get e 2)) (force (get e 3) fi))
   (let ((x (an (get e 3) fi dl)) (slot (get e 2)))
     (if (not (get (get fi "assigned") slot)) (do (put! (get fi "assigned") slot #t) (set! CHANGED #t)))
-    (raise fi slot (or x (> dl (or (get (get fi "dlv") slot) 0))))
+    (raise fi slot (or x (> dl (or (get (get fi "dlv") slot) 0))) (if x "bound" "control") (if x (get e 3) (list "var" slot)) fi)
     (dyn? fi slot)))
 
 ; A constant test is a loop only an escape ends: dynamic, never unrolled.
@@ -85,7 +118,7 @@
 
 (define (force e fi)
   (let ((t (get e 1)))
-    (cond ((= t "var") (raise fi (get e 2) #t) (mark (get fi "written") (get e 2)))
+    (cond ((= t "var") (raise fi (get e 2) #t "forced" e fi) (mark (get fi "written") (get e 2)))
           ((and (= t "prim") (= (get e 2) "get")) (force (get e 3) fi))
           ((and (= t "prim") (= (get e 2) "list")) (mark NFORCED e))
           ((= t "if") (force (get e 3) fi) (force (get e 4) fi))
@@ -106,7 +139,7 @@
 (define (an-fn e fi dl)
   (let ((slots (get e 2)) (i 1))
     (while (<= i (len slots))
-      (raise fi (get slots i) #t)
+      (raise fi (get slots i) #t "fnparam" e fi)
       (put! (get fi "dlv") (get slots i) (+ dl 1))
       (set! i (+ i 1)))
     (an (get e 3) fi (+ dl 1))
@@ -193,7 +226,7 @@
             (do (put! (get SOME-DYN (get g0 "base")) i #t) (set! CHANGED #t)))
         (set! i (+ i 1)))
       (set! key (.. (get e 2) "@" (pattern bts)))
-      (let ((g (variant g0 key bts)))
+      (let ((g (variant g0 key bts e fi)))
         (put! SITE e g)
         (set! i 3)
         (while (<= i (len e))
@@ -292,7 +325,7 @@
 
 ; The variant of g0 for argument binding times bts: its own resolved body, so every term of it
 ; carries its own binding time.
-(define (variant g0 key bts)
+(define (variant g0 key bts e fi)
   (or (get VARIANTS key)
       (let ((g (fn-info key (get g0 "params") (get g0 "form") (get g0 "bi"))) (i 1))
         (resolve-fn g)
@@ -300,13 +333,21 @@
         (put! g "pure" (get g0 "pure"))
         (put! g "helper" (get g0 "helper"))
         (while (<= i (len bts))
-          (if (get bts i) (put! (get g "bt") i #t))
+          (if (get bts i) (do (put! (get g "bt") i #t) (put! REASON (.. key "/" i) (arg-cause e i fi))))
           (set! i (+ i 1)))
         (put! VARIANTS key g)
         (put! FNS key g)
         (push LIVE key)
         (set! CHANGED #t)
         g)))
+
+; The reason call e makes its callee's parameter i dynamic: its argument (dynamic, or generalized
+; when unbounded), or else the generalized pattern the call adopted.
+(define (arg-cause e i fi)
+  (let ((a (get e (+ i 2))))
+    (cond ((get NBT a) (cause "bound" a fi))
+          ((bounded-arg? a fi) (list "adopt" nil (.. "pattern of " (get e 2)) (get fi "base")))
+          (else (cause "gen" a fi)))))
 
 ; A shared helper: a function with a loop, every parameter dynamic, and no effect outside its own
 ; frame a residual function could not have (globals, escapes). Its call is memoized: one residual
@@ -351,7 +392,7 @@
 (define (generalize e fi g)
   (let ((i 1))
     (while (<= i (get g "nparams"))
-      (if (not (bounded-arg? (get e (+ i 2)) fi)) (raise g i #t))
+      (if (not (bounded-arg? (get e (+ i 2)) fi)) (raise g i #t "gen" (get e (+ i 2)) fi))
       (set! i (+ i 1)))))
 
 ; The loop variable is dynamic, set at the body's level.
@@ -359,16 +400,16 @@
   (an (get e 3) fi dl)
   (an (get e 4) fi dl)
   (an (get e 5) fi dl)
-  (raise fi (get e 2) #t)
+  (raise fi (get e 2) #t "loop" e fi)
   (put! (get fi "dlv") (get e 2) (+ dl 1))
   (an (get e 6) fi (+ dl 1))
   #t)
 
 ; Variables a let-values or a forin binds: dynamic, set at level `dl`.
-(define (an-slots slots fi dl)
-  (let ((i 1))
+(define (an-slots e fi dl)
+  (let ((i 1) (slots (get e 2)))
     (while (<= i (len slots))
-      (raise fi (get slots i) #t)
+      (raise fi (get slots i) #t "slots" e fi)
       (put! (get fi "dlv") (get slots i) dl)
       (set! i (+ i 1)))))
 
@@ -376,7 +417,7 @@
   (an (get e 3) fi dl)
   (an (get e 4) fi dl)
   (an (get e 5) fi dl)
-  (an-slots (get e 2) fi (+ dl 1))
+  (an-slots e fi (+ dl 1))
   (an (get e 6) fi (+ dl 1))
   #t)
 
@@ -394,7 +435,7 @@
 (put! AN "at" (fn (e fi dl) (an (get e 2) fi dl) (an (get e 3) fi dl)))
 (put! AN "loop" (fn (e fi dl) (an (get e 2) fi dl) (an (get e 3) fi (+ dl 1)) #t))
 (put! AN "forin" an-forin)
-(put! AN "letv" (fn (e fi dl) (an (get e 3) fi dl) (an-slots (get e 2) fi dl) (an (get e 4) fi dl) #t))
+(put! AN "letv" (fn (e fi dl) (an (get e 3) fi dl) (an-slots e fi dl) (an (get e 4) fi dl) #t))
 (put! AN "va" (fn (e fi dl) (an (get e 3) fi dl) #t))
 (put! AN "vaview" (fn (e fi dl) (an-from e 4 fi dl) #t))
 (put! AN "throw*" (fn (e fi dl) (an-from e 3 fi dl) #t))
@@ -409,7 +450,7 @@
 (put! AN "or" an-logic)
 (put! AN "cell" an-cell)
 ; A stolen parameter's variable is the cell: the parameter is dynamic.
-(put! AN "steal" (fn (e fi dl) (raise fi (get e 3) #t) (an (get e 5) fi dl) (an (get e 6) fi dl) (an (get e 4) fi dl) #t))
+(put! AN "steal" (fn (e fi dl) (raise fi (get e 3) #t "cell" e fi) (an (get e 5) fi dl) (an (get e 6) fi dl) (an (get e 4) fi dl) #t))
 (put! AN "cget" (fn (e fi dl) #t))
 (put! AN "cset" (fn (e fi dl) (an (get e 3) fi dl) #t))
 (put! AN "esc" (fn (e fi dl) (an (get e 4) fi dl) #t))
@@ -472,7 +513,7 @@
 ; holding one, dynamic; a structure carrying one built at run time; a call's result in the callee.
 (define (box e fi k)
   (let ((t (get e 1)))
-    (cond ((= t "var") (raise fi (get e 2) #t))
+    (cond ((= t "var") (raise fi (get e 2) #t "boxed" e fi))
           ((= t "prim") (mark NFORCED e))
           ((or (= t "if") (= t "and") (= t "or")) (box-from e 3 fi k))
           ((= t "do") (lifted-kind (get e (len e)) fi k))
@@ -540,7 +581,7 @@
 (define (escapes-thrown e inner fi)
   (if (pair? e)
       (let ((t (get e 1)) (i 2))
-        (if (and (or (= t "throw") (= t "throw*")) (not (get inner (get e 2)))) (raise fi (get e 2) #t))
+        (if (and (or (= t "throw") (= t "throw*")) (not (get inner (get e 2)))) (raise fi (get e 2) #t "escape" e fi))
         (if (not (= t "const"))
             (while (<= i (len e))
               (escapes-thrown (get e i) inner fi)
@@ -744,10 +785,11 @@
 (define BT-HIT nil)
 
 ; Records a violation: `key` names it across variants, `line` shows its first variant.
-(define (bt-note key line)
+(define (bt-note key line node)
   (if (not (get BT-SEEN key))
       (do (put! BT-SEEN key #t)
-          (push BT-VIOLATIONS line))))
+          (push BT-VIOLATIONS line)
+          (push BT-NODES node))))
 
 (define (bt-declared-s? g k)
   (let ((sig (get SIGS (get g "base"))))
@@ -780,7 +822,8 @@
             (if (or (get NBT a) (and (get MEMO e) (not (bounded-arg? a fi))))
                 (do (put! BT-HIT (.. (get h "name") "#" k) #t)
                     (bt-note (.. (get h "base") "." (get (get h "params") (+ k 1)) " <- " (get fi "base") ": " (bt-show a 2))
-                             (.. (get h "name") "." (get (get h "params") (+ k 1)) " <- " (get fi "name") ": " (bt-show a 2)))))))
+                             (.. (get h "name") "." (get (get h "params") (+ k 1)) " <- " (get fi "name") ": " (bt-show a 2))
+                             (.. (get h "name") "/" k))))))
       (set! k (+ k 1)))))
 
 (define (bt-calls e fi)
@@ -798,31 +841,55 @@
       (if (and (bt-declared-s? g k) (dyn? g k) (not (get BT-HIT (.. (get g "name") "#" k))))
           (let ((cause (if (= g entry) "(the division)" "(its body)")))
             (bt-note (.. (get g "base") "." (get (get g "params") (+ k 1)) " <- " cause)
-                     (.. (get g "name") "." (get (get g "params") (+ k 1)) " <- " cause))))
+                     (.. (get g "name") "." (get (get g "params") (+ k 1)) " <- " cause)
+                     (.. (get g "name") "/" k))))
       (set! k (+ k 1)))))
 
 ; A declaration names a function of the program, with one S or D per parameter.
 (define (bt-sig-shape sig)
   (let ((f (get FNS (get sig 1))) (k 2))
-    (cond ((not f) (let ((m (.. "BT-SIGS: no function " (get sig 1)))) (bt-note m m)))
+    (cond ((not f) (let ((m (.. "BT-SIGS: no function " (get sig 1)))) (bt-note m m "")))
           ((not (= (- (len sig) 1) (- (len (get f "params")) 1)))
            (let ((m (.. "BT-SIGS: " (get sig 1) " declares " (- (len sig) 1) " parameters, has " (- (len (get f "params")) 1))))
-             (bt-note m m))))
+             (bt-note m m ""))))
     (while (<= k (len sig))
       (if (not (or (= (get sig k) "S") (= (get sig k) "D")))
-          (let ((m (.. "BT-SIGS: " (get sig 1) " entry " (- k 1) " is not S or D"))) (bt-note m m)))
+          (let ((m (.. "BT-SIGS: " (get sig 1) " entry " (- k 1) " is not S or D"))) (bt-note m m "")))
       (set! k (+ k 1)))))
 
 (define (bt-check entry)
   (set! BT-VIOLATIONS (list))
   (set! BT-SEEN (table))
   (set! BT-HIT (table))
+  (set! BT-NODES (list))
   (each-fn LIVE (fn (g) (bt-calls (get g "core") g)))
   (each-fn LIVE (fn (g) (bt-body g entry)))
   (let ((i 1))
     (while (<= i (len SIG-LIST))
       (bt-sig-shape (get SIG-LIST i))
-      (set! i (+ i 1)))))
+      (set! i (+ i 1))))
+  (set! BT-ROOTS (bt-roots-text)))
+
+; The root of a violation at node (variant/slot): follows the edges of its reason to a slot with
+; no dynamic source, or a cycle. A declaration violation has no node.
+(define (bt-root node)
+  (let ((seen (table)) (r (if (= node "") nil (get REASON node))))
+    (while (and r (get r 2) (not (get seen (get r 2))))
+      (put! seen (get r 2) #t)
+      (set! r (get REASON (get r 2))))
+    (cond ((= node "") (list "signature" nil "" "BT-SIGS"))
+          ((not r) (list "unknown" nil "" node))
+          ((get r 2) (list "cycle" nil (get r 3) (get r 4)))
+          (else r))))
+
+; One line per violation: its root's function, reason and term (the law counts them).
+(define (bt-roots-text)
+  (let ((s "") (i 1))
+    (while (<= i (len BT-NODES))
+      (let ((r (bt-root (get BT-NODES i))))
+        (set! s (.. s (get r 4) "\t" (get r 1) "\t" (get r 3) "\n")))
+      (set! i (+ i 1)))
+    s))
 
 ; The violations as text, one a line (what the laws print).
 (define (bt-violations-text)
@@ -841,6 +908,7 @@
   (set! MEMO (table))
   (set! NFORCED (table))
   (set! MEMO-TARGETS (table))
+  (set! REASON (table))
   (set! VARIANTS (table))
   (set! SITE (table))
   (let ((names (reachable entry)) (fi (get FNS entry)) (i 1))
@@ -852,7 +920,7 @@
     (set! LIVE (list entry))
     (let ((key (.. entry "@")))
       (while (<= i (len division))
-        (raise fi i (get division i))
+        (raise fi i (get division i) "division" (list "var" i) fi)
         (set! key (.. key (if (get division i) "D" "S")))
         (set! i (+ i 1)))
       (put! VARIANTS key fi))
