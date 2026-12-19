@@ -77,29 +77,41 @@ impl<'p> Inline<'p> {
         }
         let g = p.list(guard)?;
         let (kind, f) = self.callee(g[1])?;
-        let (dst, ins) = if kind == Kind::Opt { (Some(g[2]), &g[3..]) } else { (None, &g[2..]) };
-        let (pre, call) = self.call(&f, ins)?;
+        let (dst, ins) = if matches!(kind, Kind::Opt | Kind::Refine) { (Some(g[2]), &g[3..]) } else { (None, &g[2..]) };
+        let (pre, call, o) = if kind == Kind::Opt {
+            self.coded(&f, ins)?
+        } else {
+            let (pre, call) = self.call(&f, ins)?;
+            (pre, call, t())
+        };
         self.proved.push(guard);
         let then_code = self.arm(then)?;
         self.proved.pop();
         let else_code = self.arm(other)?;
         Ok(pre.add(match (kind, dst) {
-            (Kind::Opt, Some(dst)) => self.unwrapped(call, dst, then_code, else_code)?,
+            (Kind::Opt, Some(dst)) => {
+                let ty = payload_of(self.program, self.op, g[1], Kind::Opt)?;
+                self.unwrapped(call, &o, ty, dst, then_code, else_code)?
+            }
+            (Kind::Refine, Some(dst)) => {
+                let some = t().id("Some").paren(t().id("v")).p("=>").brace(self.store(dst, t().id("v"))?.add(then_code));
+                t().id("match").add(call).brace(some.id("None").p("=>").brace(else_code))
+            }
             (Kind::Test, _) => t().id("if").add(call).brace(then_code).id("else").brace(else_code),
             _ => return Err(format!("qc native: {}: {} is not a guard", self.op, p.text(guard))),
         }))
     }
 
-    /// `match call { Some(v) => { dst = v; then } None => other }`: an `opt` guard.
-    fn unwrapped(&mut self, call: T, dst: Ref, then_code: T, else_code: T) -> R<T> {
-        let some = t().id("Some").paren(t().id("v")).p("=>").brace(self.store(dst, t().id("v"))?.add(then_code));
-        Ok(t().id("match").add(call).brace(some.id("None").p("=>").brace(else_code)))
+    /// `match CALL { NONE => other, c => { dst = payload; then } }`: an `opt` guard.
+    fn unwrapped(&mut self, call: T, o: &T, ty: T, dst: Ref, then_code: T, else_code: T) -> R<T> {
+        let some = t().id("c").p("=>").brace(self.store(dst, decode(o, ty))?.add(then_code));
+        Ok(t().id("match").add(call).brace(t().path(&["crate", "vm", "wire", "NONE"]).p("=>").brace(else_code).add(some)))
     }
 
     fn callee(&self, name: Ref) -> R<(Kind, String)> {
         let name = self.program.sym(name)?;
         let p = self.program.prims.get(name).ok_or_else(|| format!("qc native: {}: no prim {name}", self.op))?;
-        Ok((p.kind.rust(), p.path.clone()))
+        Ok((p.kind, p.path.clone()))
     }
 
     fn prim(&mut self, items: &[Ref]) -> R<T> {
@@ -107,13 +119,20 @@ impl<'p> Inline<'p> {
         let (kind, f) = self.callee(items[0])?;
         let args = &items[1..];
         match kind {
-            Kind::Val | Kind::Try => {
+            Kind::Val => {
                 let (pre, call) = self.call(&f, &args[1..])?;
-                let v = if kind == Kind::Try { tried(call) } else { call };
-                Ok(pre.add(self.store(args[0], v)?))
+                Ok(pre.add(self.store(args[0], call)?))
+            }
+            Kind::Try => {
+                let (pre, call, o) = self.coded(&f, &args[1..])?;
+                let ty = payload_of(self.program, self.op, items[0], kind)?;
+                Ok(pre.add(self.store(args[0], tried(call, &o, ty))?))
             }
             Kind::Act | Kind::Sync => self.call(&f, args).map(|(pre, call)| pre.add(call).p(";")),
-            Kind::TryAct => self.call(&f, args).map(|(pre, call)| pre.add(tried(call)).p(";")),
+            Kind::TryAct => {
+                let (pre, call, _) = self.coded(&f, args)?;
+                Ok(pre.add(failed(call)).p(";"))
+            }
             Kind::End if name == "goto" => self.jump(args[0]),
             _ => Err(format!("qc native: {}: prim {name} has no native reading", self.op)),
         }
@@ -154,6 +173,22 @@ impl<'p> Inline<'p> {
         Ok((pre, super::leaf::path(f).paren(t().commas(exprs))))
     }
 
+    /// A call of a prim that returns a code (`vm/wire.rs`): the code, and the slot `o` its payload
+    /// is read from, declared with the operands' statements.
+    fn coded(&mut self, f: &str, args: &[Ref]) -> R<(T, T, T)> {
+        let (mut pre, mut exprs) = (t(), Vec::new());
+        for &a in args {
+            let (p, e) = self.operand(a)?;
+            pre = pre.add(p);
+            exprs.push(e);
+        }
+        let o = format!("o_{}", self.fresh);
+        self.fresh += 1;
+        let slot = t().id("let").id("mut").id(&o).p("=").path(&["crate", "vm", "wire", "Out", "default"]).paren(t()).p(";");
+        exprs.push(t().p("&").id("mut").id(&o));
+        Ok((pre.add(slot), super::leaf::path(f).paren(t().commas(exprs)), t().id(&o)))
+    }
+
     fn operand(&mut self, a: Ref) -> R<(T, T)> {
         let p = self.program;
         match p.b.atom(a) {
@@ -192,9 +227,24 @@ impl<'p> Inline<'p> {
     }
 }
 
-/// `match call { Ok(v) => v, Err(()) => return Err(vm.err) }`: an error leaves its value in `vm.err`.
-fn tried(call: T) -> T {
-    let ok = t().id("Ok").paren(t().id("v")).p("=>").id("v").p(",");
-    let err = t().id("Err").paren(t().paren(t())).p("=>").id("return").id("Err").paren(t().id("vm").p(".").id("err")).p(",");
-    t().id("match").add(call).brace(ok.add(err))
+/// The payload of a coded call's code `c` and slot `o`, decoded as `ty`.
+fn decode(o: &T, ty: T) -> T {
+    t().p("<").add(ty).id("as").path(&["crate", "vm", "wire", "Decode"]).p(">").p("::").id("decode").paren(t().id("c").p(",").p("&").add(o.clone()))
+}
+
+/// The payload type of the prim `name` at a use of `kind` (`defop/block.rs`).
+fn payload_of(program: &Program, op: &str, name: Ref, kind: Kind) -> R<T> {
+    super::block::payload_of(program, op, name, kind)
+}
+
+/// `match CALL { ERR => return Err(vm.err), _ => {} }`: a coded `Result` with no payload.
+fn failed(call: T) -> T {
+    let err = t().path(&["crate", "vm", "wire", "ERR"]).p("=>").id("return").id("Err").paren(t().id("vm").p(".").id("err")).p(",");
+    t().id("match").add(call).brace(err.id("_").p("=>").brace(t()))
+}
+
+/// `match CALL { ERR => return Err(vm.err), c => payload }`: an error leaves its value in `vm.err`.
+fn tried(call: T, o: &T, ty: T) -> T {
+    let err = t().path(&["crate", "vm", "wire", "ERR"]).p("=>").id("return").id("Err").paren(t().id("vm").p(".").id("err")).p(",");
+    t().id("match").add(call).brace(err.id("c").p("=>").add(decode(o, ty)))
 }

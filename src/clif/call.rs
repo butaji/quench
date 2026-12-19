@@ -64,10 +64,10 @@ impl Cx<'_, '_> {
         Ok(self.call(&name, &items[2..])?.word)
     }
 
-    /// `name(args...)` through its direct shim symbol; a coded result's payload is read from the slot.
+    /// `name(args...)` at its address; a coded result's payload is read from the slot the call
+    /// passes last.
     pub fn call(&mut self, name: &str, args: &[Ref]) -> R<Ret> {
-        let shim = self.host.shim(name).ok_or_else(|| format!("{}: prim {name} has no shim", self.op))?;
-        let (coded, out) = (shim.coded, shim.out);
+        let coded = self.host.callee(name).ok_or_else(|| format!("{}: prim {name} is not callable", self.op))?.coded;
         self.restart()?;
         if self.path.dead {
             let zero = self.iconst(0);
@@ -81,9 +81,6 @@ impl Cx<'_, '_> {
             self.known.wrote();
         }
         let mut vals = Vec::with_capacity(args.len() + 1);
-        if out {
-            vals.push(self.slot_addr());
-        }
         for &a in args {
             let v = self.operand(a)?;
             // A float word passed as a word: its bits move out of the float register.
@@ -92,12 +89,15 @@ impl Cx<'_, '_> {
             }
             vals.push(v);
         }
+        if coded {
+            vals.push(self.slot_addr());
+        }
         // It reads the frame from memory, and may write it.
         if points {
             self.flush();
             self.invalidate();
         }
-        let fref = self.shim_ref(name, vals.len())?;
+        let fref = self.callee_ref(name, vals.len())?;
         let call = self.b.ins().call(fref, &vals);
         let word = self.b.inst_results(call)[0];
         let coded = coded.then(|| {
@@ -446,8 +446,8 @@ impl Cx<'_, '_> {
         self.fit_floats(&fix.floats, &fix.held);
     }
 
-    /// Direct `FuncRef` for shim `name` taking `n` words and returning one.
-    pub fn shim_ref(&mut self, name: &str, n: usize) -> R<cranelift_codegen::ir::FuncRef> {
+    /// Direct `FuncRef` for the primitive `name` taking `n` words and returning one.
+    pub fn callee_ref(&mut self, name: &str, n: usize) -> R<cranelift_codegen::ir::FuncRef> {
         if let Some(&f) = self.shim_refs.get(name) {
             return Ok(f);
         }
@@ -455,7 +455,7 @@ impl Cx<'_, '_> {
         sig.call_conv = cranelift_codegen::isa::CallConv::PreserveNone;
         sig.params = vec![AbiParam::new(types::I64); n];
         sig.returns = vec![AbiParam::new(types::I64)];
-        let id = self.module.declare_shim(&format!("ql_shim_{name}"), &sig)?;
+        let id = self.module.declare_shim(&format!("ql_prim_{name}"), &sig)?;
         let f = self.module.func_ref(id, self.b.func);
         self.shim_refs.insert(name.to_string(), f);
         Ok(f)

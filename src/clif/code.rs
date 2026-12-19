@@ -37,6 +37,9 @@ const FUNC_ALIGN: usize = 16;
 /// A function of a unit: its index is the namespace-0 index its references carry.
 pub type FuncId = u32;
 
+/// The shim calls of a linked unit: the absolute address each holds, and the shim's name.
+pub type Sites = Vec<(usize, String)>;
+
 /// Bytes of a block the arena hands out: its address and its length (page-rounded in the global
 /// arena). Freed with `free`, or dropped with its fixed arena.
 #[derive(Clone, Copy, Debug)]
@@ -273,8 +276,9 @@ struct Body {
     relocs: Vec<(u32, Reloc, FuncId, i64)>,
 }
 
-/// A declared function: its signature, and the host's address when it is a shim.
+/// A declared function: its name and signature, and the host's address when it is a shim.
 struct Decl {
+    name: String,
     sig: Signature,
     shim: Option<usize>,
 }
@@ -288,10 +292,13 @@ pub struct Unit {
     bodies: Vec<Option<Body>>,
 }
 
-/// The linked unit: its block, and each function's address (0 for the shims, which are the host's).
+/// The linked unit: its block, each function's address (0 for the shims, which are the host's), and
+/// the address of each relocation to a shim (its absolute address is written at link; the image
+/// keeps the site and the shim's name, and writes the address at load).
 pub struct Linked {
     pub block: Block,
     addrs: Vec<usize>,
+    pub shims: Sites,
 }
 
 impl Linked {
@@ -322,7 +329,7 @@ impl Unit {
         if let Some(&id) = self.names.get(name) {
             return id;
         }
-        self.insert(name, Decl { sig: sig.clone(), shim: None })
+        self.insert(name, Decl { name: name.to_string(), sig: sig.clone(), shim: None })
     }
 
     /// Declares the shim `name` (the host's function, at its address) with `sig`.
@@ -331,7 +338,7 @@ impl Unit {
             return Ok(id);
         }
         let addr = *self.shims.get(name).ok_or_else(|| format!("no host shim {name}"))?;
-        Ok(self.insert(name, Decl { sig: sig.clone(), shim: Some(addr) }))
+        Ok(self.insert(name, Decl { name: name.to_string(), sig: sig.clone(), shim: Some(addr) }))
     }
 
     fn insert(&mut self, name: &str, decl: Decl) -> FuncId {
@@ -402,9 +409,21 @@ impl Unit {
                 (None, None) => 0,
             })
             .collect();
+        let mut shims = Sites::new();
+        for (i, b) in self.bodies.iter().enumerate() {
+            for &(offset, kind, target, _) in b.iter().flat_map(|b| &b.relocs) {
+                let d = &self.decls[target as usize];
+                if d.shim.is_some() {
+                    if kind != Reloc::Abs8 {
+                        return Err(format!("{}: a shim call by {kind:?}, not an absolute address", d.name));
+                    }
+                    shims.push((block.addr + offs[i] + offset as usize, d.name.clone()));
+                }
+            }
+        }
         let placed = writing(|| self.place(block, &offs, &addrs));
         match placed.and_then(|()| mem.seal(block).map_err(|e| format!("code: {e}"))) {
-            Ok(()) => Ok(Linked { block, addrs }),
+            Ok(()) => Ok(Linked { block, addrs, shims }),
             Err(e) => {
                 mem.free(block);
                 Err(e)

@@ -10,15 +10,15 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::block::{Atom, Ref};
 use crate::clif::region::{Code, RegionCell};
-use crate::clif::{Field, Host, HostShim, Layout, Program};
+use crate::clif::{Field, Host, HostCallee, Layout, Program};
 
 use super::Vm;
 use super::code::{A_BYTE, B_HALF, C_HALF, HEAD, I, SITE, SITE_WORDS, jumps, words};
 use super::frame::Ci;
-use super::ops::{shims, specialized};
+use super::ops::{callees, specialized};
 use super::run::Status;
 use super::site::Fact;
-use super::wire::{Shape, Shim};
+use super::wire::Callee;
 use crate::op::{COUNT, NAMES, Op};
 use crate::value::Value;
 
@@ -365,12 +365,12 @@ fn handlers() -> Vec<(String, usize)> {
 /// The host's description for the printer: the primitives' functions at their addresses in this
 /// process, which the image's code calls.
 fn host() -> Host {
-    let shims = shims::table().into_iter().map(|s: Shim| HostShim { name: s.name, addr: s.addr, nargs: s.nargs, out: s.shape != Shape::Direct, coded: s.shape == Shape::Coded }).collect();
+    let callees = callees::table().into_iter().map(|c: Callee| HostCallee { name: c.name, addr: c.addr, nargs: c.nargs, coded: c.coded }).collect();
     let half = size_of::<u16>();
     Host {
         handlers: handlers(),
-        shims,
-        consts: shims::consts(),
+        callees,
+        consts: callees::consts(),
         layout: Layout {
             head: HEAD,
             site: SITE,
@@ -460,11 +460,18 @@ pub fn emit(sources: &[Vec<u8>], base: usize) -> Result<Vec<u8>, String> {
 /// time (`--no-jit` runs without them, and nothing generates machine code).
 ///
 /// # Safety
-/// `base` holds an image `emit` made for it, mapped executable.
+/// `base` holds an image `emit` made for it, mapped writable (its shim calls are written here).
 pub unsafe fn adopt(base: usize, tiers: bool) -> Result<usize, String> {
     let n = handlers().len();
-    // SAFETY: the caller maps an image at `base`.
-    let offsets = unsafe { crate::clif::image_offsets(base, n)? };
+    // The primitives this process has, sorted by name: the image's shim calls are written with them.
+    let prims = callees::table();
+    // SAFETY: the caller maps an image at `base`, writable and executable.
+    let offsets = unsafe {
+        crate::clif::link_shims(base, n, |shim| {
+            let name = shim.strip_prefix("ql_prim_")?;
+            prims.binary_search_by_key(&name, |c| c.name).ok().map(|i| prims[i].addr)
+        })?
+    };
     set_compiled(offsets.into_iter().map(|at| base + at))?;
     TIERED.store(tiers, Ordering::Relaxed);
     if tiers {

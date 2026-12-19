@@ -76,6 +76,7 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("js-re-parse", js_re_parse), ("js-re-prop-match", js_re_prop_match),
     ("js-re-match-prop-all", super::re::js_re_match_prop_all),
     ("js-re-exec-fast", super::re_fast_api::js_re_exec_fast),
+    ("js-re-test-fast", super::re_fast_api::js_re_test_fast),
     ("js-re-replace-fast", super::re_fast_api::js_re_replace_fast),
     ("js-weak-table", js_weak_table),
 ];

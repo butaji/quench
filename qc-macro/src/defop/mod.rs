@@ -15,11 +15,11 @@
 //! token trees from the shared reader's Blocks; no Rust text is printed or parsed.
 
 mod block;
+mod callee;
 mod leaf;
 pub mod model;
 pub mod native;
 pub mod prim;
-mod shim;
 
 use std::collections::BTreeSet;
 
@@ -63,7 +63,7 @@ pub fn expand() -> R<TokenStream> {
     for (op, body) in &program.ops {
         out = out.add(block::Printer::new(&program, op).op(*body)?);
     }
-    Ok(out.add(shim::expand(&program)).add(handler_fn(&program)).add(specialized_fn(&program)).add(operands_fn(&program)?).add(costs(&program)).into())
+    Ok(out.add(callee::expand(&program)?).add(handler_fn(&program)).add(specialized_fn(&program)).add(operands_fn(&program)?).add(costs(&program)).into())
 }
 
 /// The `Op` variant of the op named `name` in the sources: the name itself, unless `src/op.rs`

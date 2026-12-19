@@ -25,13 +25,6 @@ pub enum Kind {
     End,
 }
 
-impl Kind {
-    /// The kind as Rust reads it: a refine is an opt over the Option it names.
-    pub fn rust(self) -> Kind {
-        if self == Kind::Refine { Kind::Opt } else { self }
-    }
-}
-
 const KINDS: &[(&str, Kind)] = &[
     ("val", Kind::Val),
     ("act", Kind::Act),
@@ -346,16 +339,3 @@ impl Program {
     }
 }
 
-/// The symbol a prim's shim is exported as: `ql_shim_` and the prim's name with each character
-/// that is not valid in an identifier spelled out.
-pub fn shim_symbol(prim: &str) -> String {
-    let spelled: String = prim
-        .chars()
-        .map(|c| match c {
-            '-' => "_".to_string(),
-            '?' => "_p".to_string(),
-            c => c.to_string(),
-        })
-        .collect();
-    format!("ql_shim_{spelled}")
-}

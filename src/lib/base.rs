@@ -5,7 +5,7 @@ use super::args::{check_any, check_function};
 use crate::value::Value;
 use crate::vm::{Args, NativeFn, Vm};
 
-const FUNCTIONS: &[(&str, NativeFn)] = &[("pcall", pcall), ("xpcall", xpcall)];
+pub const FUNCTIONS: &[(&str, NativeFn)] = &[("pcall", pcall), ("xpcall", xpcall)];
 
 pub fn open(vm: &mut Vm) {
     for &(name, f) in FUNCTIONS {

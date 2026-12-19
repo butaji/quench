@@ -1,9 +1,10 @@
-//! Where an image lives in the address space of the static non-PIE runtime, and the header at the
-//! start of its `.qdata`. The runtime takes every address as it is: nothing is relocated at load.
+//! Where an image lives in the address space of the runtime, and the header at the
+//! start of its `.qdata`. The image's addresses are fixed; the only words the loader writes are the
+//! shim calls of `.qcode` (`clif::link_shims`).
 
 use crate::vm::Vm;
 
-/// The page the ELF segments are aligned to.
+/// The page the image's segments are aligned to.
 pub const PAGE: usize = 1 << 12;
 /// `.qcode`: native code, read and execute.
 pub const QCODE_BASE: usize = 0x1_0000_0000;

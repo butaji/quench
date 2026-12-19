@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use proc_macro::Literal;
 
 use super::load;
-use super::model::{Program, Prim};
+use super::model::{Kind, Program, Prim};
 use crate::block::{Atom, Ref};
 use crate::emit::R;
 use crate::tokens::{T, t};
@@ -76,7 +76,7 @@ fn lit_u64(n: u64) -> T {
 }
 
 /// The Rust type a signature names.
-fn rust_ty(sym: &str) -> R<T> {
+pub(super) fn rust_ty(sym: &str) -> R<T> {
     Ok(match sym {
         "value" => path_of("crate::value::Value"),
         "word" => word_ty(),
@@ -85,7 +85,9 @@ fn rust_ty(sym: &str) -> R<T> {
         "pslot" => ptr_ty(false, path_of("crate::value::Value")),
         "func" => ptr_ty(true, path_of("crate::heap::func::Func")),
         "str" => ptr_ty(true, path_of("crate::heap::str::Str")),
-        "site" => ptr_ty(false, path_of("crate::vm::site::Site")),
+        "site" => ptr_ty(true, path_of("crate::vm::site::Site")),
+        "cell" => ptr_ty(true, word_ty()),
+        "grow" => path_of("crate::heap::table::Grow"),
         "usize" => t().id("usize"),
         "i32" => t().id("i32"),
         "bool" => t().id("bool"),
@@ -140,9 +142,27 @@ fn to_word(sym: &str, x: T) -> R<T> {
     })
 }
 
+/// The Rust type of a coded result's payload, as its signature names it (`value`, `bool`, `unit`,
+/// `next` a frame's resume point, or `opt-` one of them): what a printed call decodes the slot to.
+pub fn payload_ty(sym: &str) -> R<T> {
+    Ok(match sym {
+        "value" => path_of("crate::value::Value"),
+        "bool" => t().id("bool"),
+        "unit" => t().paren(t()),
+        "next" => path_of("crate::vm::frame::Next"),
+        opt if opt.starts_with("opt-") => t().id("Option").p("<").add(payload_ty(&opt[4..])?).p(">"),
+        other => rust_ty(other)?,
+    })
+}
+
+/// The payload type of a coded prim's slot at a use of `kind`: an `opt` row's `opt-` is not part of it.
+pub fn slot_payload(kind: Kind, ret: &str) -> R<T> {
+    payload_ty(if kind == Kind::Opt { ret.strip_prefix("opt-").unwrap_or(ret) } else { ret })
+}
+
 /// Whether a signature's type is a static enum (a `case` scrutinee, passed as it is).
 fn is_static(sym: &str) -> bool {
-    matches!(sym, "arith" | "order")
+    matches!(sym, "arith" | "order" | "grow")
 }
 
 pub struct Printer<'p> {
@@ -575,6 +595,14 @@ impl<'p> Printer<'p> {
                 env.insert(pname.clone(), Bind { local, ty: Ty::Word });
             }
         }
+        // An Option result is a code, its payload written to the last argument (`vm/wire.rs`).
+        let coded = sig.ret.starts_with("opt-");
+        let put = |opt: T| t().path(&["crate", "vm", "wire", "Wire", "put"]).paren(opt.p(",").id("out"));
+        if coded {
+            let slot = slot_payload(prim.kind, &sig.ret)?;
+            let out_param = t().id("out").p(":").p("*").id("mut").path(&["crate", "vm", "wire", "Out"]).p("<").add(slot).p(">");
+            decl = if decl.0.is_empty() { out_param } else { decl.p(",").add(out_param) };
+        }
         if let Some(r) = receiver {
             decl = r.p(",").add(decl);
         }
@@ -584,17 +612,18 @@ impl<'p> Printer<'p> {
             "opt-next" => {
                 let closure = t().p("|").paren(t().id("a").p(",").id("b")).p("|");
                 let pair = par(from_word("code", t().id("a"))?.p(",").add(from_word("slot", t().id("b"))?));
-                par(code).p(".").id("map").paren(closure.add(pair))
+                put(par(code).p(".").id("map").paren(closure.add(pair)))
             }
             opt if opt.starts_with("opt-") => {
                 let closure = t().p("|").id("w").p("|").add(from_word(&opt[4..], t().id("w"))?);
-                par(code).p(".").id("map").paren(closure)
+                put(par(code).p(".").id("map").paren(closure))
             }
             "bool" | "unit" => code,
             sym => from_word(sym, code)?,
         };
+        let ret_ty = if coded { word_ty() } else { rust_ty(&sig.ret)? };
         let func = t().p("#").bracket(t().id("inline").paren(t().id("always")))
-            .id("pub").paren(t().id("crate")).id("fn").id(fname).paren(decl).p("->").add(rust_ty(&sig.ret)?)
+            .id("pub").paren(t().id("crate")).id("fn").id(fname).paren(decl).p("->").add(ret_ty)
             .brace(lets.add(out));
         Ok(match ty {
             None => func,
