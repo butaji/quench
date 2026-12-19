@@ -48,6 +48,7 @@
 (define JI-PEND-LAB "%js-pend-lab")
 (define JI-DISPOSE "%js-dispose")
 (define JI-SUPER-DONE "%js-super-done")
+(define JI-IN-FIELD "%js-in-field")
 (define JI-LEX "%js-lex")
 (define JI-CHAIN-BRK "%js-chain-brk")
 (define JI-TDZ (table))
@@ -1742,6 +1743,24 @@
                     (ji-evars-hoist-stmts (get s 2) 1 evb))))
           (ji-evars-hoist-stmts stmts (+ i 1) evb))))
 
+(define (ji-contains-args-list node i)
+  (if (> i (len node))
+      #f
+      (if (ji-contains-args? (get node i))
+          #t
+          (do (js-tick) (ji-contains-args-list node (+ i 1))))))
+
+(define (ji-contains-args? node)
+  (if (not (= (kind node) "table"))
+      #f
+      (let ((tag (get node 1)))
+        (cond ((and (= (kind tag) "string") (= tag "Ident"))
+               (= (get node 2) "arguments"))
+              ((and (= (kind tag) "string")
+                    (or (= tag "FuncExpr") (= tag "FuncDecl")))
+               #f)
+              (else (ji-contains-args-list node 1))))))
+
 (define (ji-direct-eval a env)
   (if (= (es-arg-len a) 0)
       ES-UNDEF
@@ -1753,6 +1772,9 @@
                 (let ((ast (js-parse src #f)))
                   (let ((stmts (get ast 2)))
                     (let ((eval-strict (or is-strict (ji-has-use-strict? stmts 1))))
+                      (let ((inf (ic-lookup env JI-IN-FIELD)))
+                        (if (and inf (cell-get inf) (ji-contains-args? stmts))
+                            (es-throw-syntax-error "'arguments' is not allowed in class field initializer")))
                       (let ((plc (ic-lookup env JI-PARAMS))
                             (ipc (ic-lookup env JI-IN-PARAM)))
                         (if (and (not eval-strict)
@@ -2249,8 +2271,9 @@
                   (val-node (rawget f "v"))
                   (fenv (rawget f "e"))
                   (ic (rawget f "c")))
-              (let ((tc (cell this-val JI-THIS #t)))
-                (let ((val (if val-node (ji-expr val-node (list JI-THIS tc fenv)) ES-UNDEF)))
+              (let ((tc (cell this-val JI-THIS #t))
+                    (ifc (cell #t JI-IN-FIELD #t)))
+                (let ((val (if val-node (ji-expr val-node (list JI-IN-FIELD ifc (list JI-THIS tc fenv))) ES-UNDEF)))
                   (if (and val-node (= (kind key) "string"))
                       (ji-set-fn-name val val-node key))
                   (if (ji-priv-key? key ic)
@@ -2367,8 +2390,9 @@
                                  ((= mkind "set") (es-def-setter target key mv))
                                  (else (es-def-non-enum target key mv))))))
                     ((and (= mkind "field") is-static)
-                     (let ((tc (cell ctor JI-THIS #t)))
-                       (let ((senv (list JI-THIS tc menv)))
+                     (let ((tc (cell ctor JI-THIS #t))
+                           (ifc (cell #t JI-IN-FIELD #t)))
+                       (let ((senv (list JI-IN-FIELD ifc (list JI-THIS tc menv))))
                          (let ((sv (if val-node (ji-expr val-node senv) ES-UNDEF)))
                            (if val-node (ji-set-fn-name sv val-node (ji-fn-name-from-key key #f)))
                            (if is-priv
