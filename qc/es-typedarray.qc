@@ -1399,10 +1399,9 @@
         (es-ta-def-slot-getter ta-proto "byteLength" es-ta-require-ta es-ta-get-byte-len)
         (es-ta-def-slot-getter ta-proto "byteOffset" es-ta-require-ta es-ta-get-byte-off)
         (es-ta-def-slot-getter ta-proto "length" es-ta-require-ta es-ta-get-len)
-        (es-def-method-nc ta-proto (es-well-known-sym "iterator")
-          (fn (this args) (es-ta-require-ta this "TypedArray iterator") (es-ta-check-not-detached this) (es-ta-wrap-iter this (es-make-arr-iter this))) 0)
         (es-def-method-nc ta-proto "values"
           (fn (this args) (es-ta-require-ta this "TypedArray.prototype.values") (es-ta-check-not-detached this) (es-ta-wrap-iter this (es-make-arr-iter this))) 0)
+        (es-ta-def-prop ta-proto (es-well-known-sym "iterator") (rawget ta-proto "values") #t #t)
         (es-def-method-nc ta-proto "keys"
           (fn (this args) (es-ta-require-ta this "TypedArray.prototype.keys") (es-ta-check-not-detached this) (es-ta-wrap-iter this (es-make-arr-keys-iter this))) 0)
         (es-def-method-nc ta-proto "entries"
@@ -1456,8 +1455,10 @@
                             (es-ta-sync-from-buf this)
                             (let ((o (es-ta-new-instance (rawget default-ctor "prototype") name bpe buf new-off (* new-len bpe) new-len)))
                               (if auto (rawset o "[[AutoLength]]" #t))
-                              (es-arr-write-at o (es-arr-slice-from-obj this st en (es-arr-new)) 0 0 new-len)
-                              (es-ta-flush-ta this buf)
+                              (if (es-ta-is-oob? this)
+                                  (if (<= new-len 512) (es-ta-load-from-buf o buf name bpe new-off 0 new-len))
+                                  (do (es-arr-write-at o (es-arr-slice-from-obj this st en (es-arr-new)) 0 0 new-len)
+                                      (es-ta-flush-ta this buf)))
                               (if (> new-len 0) (rawset buf "[[LastTA]]" o)) o))
                         (let ((inst (es-new ctor (if auto (es-args-2 buf new-off) (es-args-3 buf new-off new-len)))))
                           (es-ta-require-ta inst "Species constructor did not return a TypedArray") inst))))))) 2)
