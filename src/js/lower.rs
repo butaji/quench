@@ -3,7 +3,8 @@
 use oxc_ast::ast::{
     Argument, BindingPattern, CatchParameter, ClassElement, Declaration,
     ExportDefaultDeclarationKind, Expression, ForStatementInit, ForStatementLeft, Function,
-    FunctionBody, MethodDefinitionKind, Statement, VariableDeclaration, VariableDeclarationKind,
+    FunctionBody, ImportDeclarationSpecifier, MethodDefinitionKind, Statement,
+    VariableDeclaration, VariableDeclarationKind,
 };
 
 use crate::block::{Blocks, Ref};
@@ -120,11 +121,57 @@ impl Lower<'_> {
                 Ok(self.node("Block", &[body]))
             }
             Statement::EmptyStatement(_)
-            | Statement::DebuggerStatement(_)
-            | Statement::ImportDeclaration(_)
-            | Statement::ExportAllDeclaration(_)
-            | Statement::ExportNamedDeclaration(_)
-            | Statement::ExportFromDeclaration(_) => Ok(self.node("Empty", &[])),
+            | Statement::DebuggerStatement(_) => Ok(self.node("Empty", &[])),
+            Statement::ImportDeclaration(imp) => {
+                let src = self.tag(imp.source.value.as_str());
+                let mut specs = Vec::new();
+                if let Some(list) = &imp.specifiers {
+                    for sp in list {
+                        let (loc, im) = match sp {
+                            ImportDeclarationSpecifier::ImportSpecifier(s) => {
+                                (s.local.name.as_str(), s.imported.name().as_str())
+                            }
+                            ImportDeclarationSpecifier::ImportDefaultSpecifier(s) => {
+                                (s.local.name.as_str(), "default")
+                            }
+                            ImportDeclarationSpecifier::ImportNamespaceSpecifier(s) => {
+                                (s.local.name.as_str(), "*")
+                            }
+                        };
+                        let lr = self.tag(loc);
+                        let ir = self.tag(im);
+                        specs.push(self.node("ImpSpec", &[lr, ir]));
+                    }
+                }
+                let sp = self.list(specs);
+                Ok(self.node("Import", &[src, sp]))
+            }
+            Statement::ExportAllDeclaration(e) => {
+                let src = self.tag(e.source.value.as_str());
+                let exp = self.opt_tag(e.exported.as_ref().map(|n| n.name().as_str()));
+                Ok(self.node("ExportAll", &[src, exp]))
+            }
+            Statement::ExportNamedDeclaration(e) => {
+                let mut specs = Vec::with_capacity(e.specifiers.len());
+                for s in &e.specifiers {
+                    let lr = self.tag(s.local.name().as_str());
+                    let er = self.tag(s.exported.name().as_str());
+                    specs.push(self.node("ExpSpec", &[lr, er]));
+                }
+                let sp = self.list(specs);
+                Ok(self.node("ExportNamed", &[Ref::NIL, Ref::NIL, sp]))
+            }
+            Statement::ExportFromDeclaration(e) => {
+                let src = self.tag(e.source.value.as_str());
+                let mut specs = Vec::with_capacity(e.specifiers.len());
+                for s in &e.specifiers {
+                    let lr = self.tag(s.local.name().as_str());
+                    let er = self.tag(s.exported.name().as_str());
+                    specs.push(self.node("ExpSpec", &[lr, er]));
+                }
+                let sp = self.list(specs);
+                Ok(self.node("ExportFrom", &[src, sp]))
+            }
             Statement::ExpressionStatement(es) => {
                 let e = self.expr(&es.expression)?;
                 Ok(self.node("ExprStmt", &[e]))
@@ -230,29 +277,35 @@ impl Lower<'_> {
                 let body = self.stmt(&w.body)?;
                 Ok(self.node("With", &[obj, body]))
             }
-            Statement::ExportDeclaration(e) => match &e.declaration {
-                Declaration::VariableDeclaration(d) => self.var_decl(d),
-                Declaration::FunctionDeclaration(f) => self.fn_node("FuncDecl", f, true),
-                Declaration::ClassDeclaration(c) => {
-                    let cls = self.class_node(c.id.as_ref().map(|i| i.name.as_str()), c.heritage.as_ref().map(|h| &h.expression), &c.body.body)?;
-                    Ok(self.node("ClassDecl", &[cls]))
-                }
-                _ => Ok(self.node("Empty", &[])),
-            },
-            Statement::ExportDefaultDeclaration(e) => match &e.declaration {
-                ExportDefaultDeclarationKind::FunctionDeclaration(f) => self.fn_node("FuncDecl", f, true),
-                ExportDefaultDeclarationKind::ClassDeclaration(c) => {
-                    let cls = self.class_node(c.id.as_ref().map(|i| i.name.as_str()), c.heritage.as_ref().map(|h| &h.expression), &c.body.body)?;
-                    Ok(self.node("ClassDecl", &[cls]))
-                }
-                other => match other.as_expression() {
-                    Some(ex) => {
-                        let e = self.expr(ex)?;
-                        Ok(self.node("ExprStmt", &[e]))
+            Statement::ExportDeclaration(e) => {
+                let decl = match &e.declaration {
+                    Declaration::VariableDeclaration(d) => self.var_decl(d)?,
+                    Declaration::FunctionDeclaration(f) => self.fn_node("FuncDecl", f, true)?,
+                    Declaration::ClassDeclaration(c) => {
+                        let cls = self.class_node(c.id.as_ref().map(|i| i.name.as_str()), c.heritage.as_ref().map(|h| &h.expression), &c.body.body)?;
+                        self.node("ClassDecl", &[cls])
                     }
-                    None => Ok(self.node("Empty", &[])),
-                },
-            },
+                    _ => Ref::NIL,
+                };
+                Ok(self.node("ExportNamed", &[decl, Ref::NIL, Ref::NIL]))
+            }
+            Statement::ExportDefaultDeclaration(e) => {
+                let inner = match &e.declaration {
+                    ExportDefaultDeclarationKind::FunctionDeclaration(f) => self.fn_node("FuncDecl", f, true)?,
+                    ExportDefaultDeclarationKind::ClassDeclaration(c) => {
+                        let cls = self.class_node(c.id.as_ref().map(|i| i.name.as_str()), c.heritage.as_ref().map(|h| &h.expression), &c.body.body)?;
+                        self.node("ClassDecl", &[cls])
+                    }
+                    other => match other.as_expression() {
+                        Some(ex) => {
+                            let e = self.expr(ex)?;
+                            self.node("ExprStmt", &[e])
+                        }
+                        None => self.node("Empty", &[]),
+                    },
+                };
+                Ok(self.node("ExportDefault", &[inner]))
+            }
             other => Err(format!("js: unsupported statement {:?}", std::mem::discriminant(other))),
         }
     }

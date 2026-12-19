@@ -77,7 +77,16 @@ impl Heap {
     }
     #[inline]
     pub fn gc_due(&self) -> bool {
-        self.arena.bytes > self.threshold
+        self.accounted() > self.threshold
+    }
+    /// The bytes the heap accounts for: its objects, and the machine code of the regions alive (which
+    /// their owning prototypes free, `vm::clif`).
+    #[inline]
+    pub fn accounted(&self) -> usize {
+        #[cfg(feature = "clif")]
+        return self.arena.bytes + crate::clif::region::code_bytes();
+        #[cfg(not(feature = "clif"))]
+        return self.arena.bytes;
     }
     pub fn str(&mut self, b: &[u8]) -> *mut Str {
         let (s, new) = self.strs.intern(&mut self.arena, b);
