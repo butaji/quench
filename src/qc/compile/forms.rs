@@ -6,16 +6,6 @@ use crate::qc::varargs;
 use crate::block::Ref;
 use crate::op::Op;
 
-/// The special forms' names: a list with one of these heads (unshadowed) is not a call.
-const SPECIALS: &[&str] = &[
-    "define", "fn", "let", "letrec*", "if", "cond", "and", "or", "do", "set!", "while", "for", "forin", "break", "return", "return*", "call*", "let-values",
-    "set-values!", "label", "goto", "quote", "nargs", "get-va", "va-from",
-];
-
-pub(super) fn is_special(s: &str) -> bool {
-    SPECIALS.contains(&s)
-}
-
 pub(super) fn arity(form: &str, args: &[Ref], min: usize, max: usize) -> R<()> {
     if (min..=max).contains(&args.len()) { Ok(()) } else { Err(format!("qc: ({form} ...) takes {min} to {max} arguments, got {}", args.len())) }
 }

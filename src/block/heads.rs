@@ -48,3 +48,9 @@ heads! {
     Else = "else", Get = "get", Put = "put!", Set = "set!", Kind = "kind", Same = "=",
     Wildcard = "_", Ellipsis = "...",
 }
+
+/// The special forms' names: a list with one of these heads (unshadowed) is not a call.
+pub const SPECIALS: &[&str] = &[
+    "define", "fn", "let", "letrec*", "if", "cond", "and", "or", "do", "set!", "while", "for", "forin", "break", "return", "return*", "call*", "let-values",
+    "set-values!", "label", "goto", "quote", "nargs", "get-va", "va-from",
+];

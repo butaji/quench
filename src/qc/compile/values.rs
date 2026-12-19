@@ -48,7 +48,7 @@ impl<'h> Compiler<'h> {
         }
         match items.first().map(|&h| self.src.sym(h)) {
             Some(Some(s)) if s == VARARGS || s == "send" || s == "call*" || s == VA_FROM => true,
-            Some(Some(s)) if !self.is_bound(s) => !super::forms::is_special(s) && !super::operators::is_operator(s),
+            Some(Some(s)) if !self.is_bound(s) => !crate::block::heads::SPECIALS.contains(&s) && !super::operators::is_operator(s),
             Some(_) => true,
             None => false,
         }
