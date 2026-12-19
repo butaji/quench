@@ -242,7 +242,7 @@ fn run_closed_attempt<S: crate::staged::scalar_realm::closed::io::ScalarHost>(
     let Some(proof) = proof else {
         return decline(program, ScalarProofState::Rejected);
     };
-    let Some(closed) = crate::staged::scalar_realm::closed::prepare_with_proof(&proof) else {
+    let Some(closed) = crate::staged::scalar_realm::closed::prepare_module(&proof) else {
         return decline(program, ScalarProofState::Accepted(proof));
     };
     crate::host::phase_end(crate::host::PhaseEnd::EntryCompiled);

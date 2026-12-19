@@ -4,14 +4,15 @@ extern crate quench_runtime_engine;
 
 use quench_lua::{compiler, stdlib::LuaHost};
 use quench_runtime::{
-    EntryRuntime, ExecutionMode, MemoryPolicy, NativeContext, RootedError, Teardown,
     host::{self, PhaseEnd},
+    EntryRuntime, ExecutionMode, MemoryPolicy, NativeContext, RootedError, Teardown,
 };
 use std::cell::RefCell;
 use std::sync::Once;
 
 thread_local! {
     static PHASES: RefCell<Vec<PhaseEnd>> = const { RefCell::new(Vec::new()) };
+    static PROJECTED_INIT_RAN: RefCell<bool> = const { RefCell::new(false) };
 }
 static PHASE_HOOK: Once = Once::new();
 
@@ -20,6 +21,7 @@ fn record_phase(phase: PhaseEnd) {
 }
 
 fn initialize_fallback(cx: &mut NativeContext<'_>) -> Result<(), RootedError> {
+    PROJECTED_INIT_RAN.with(|ran| *ran.borrow_mut() = true);
     cx.register_meta_hooks(quench_lua::stdlib::METAMETHOD_NAMES);
     let global = cx.global_object();
     let key = cx.string_rooted("_G");
@@ -38,6 +40,7 @@ fn run_program(
 ) -> (Result<(), quench_runtime::JsError>, Vec<PhaseEnd>) {
     PHASE_HOOK.call_once(|| host::set_default_phase_end(record_phase));
     PHASES.with(|phases| phases.borrow_mut().clear());
+    PROJECTED_INIT_RAN.with(|ran| *ran.borrow_mut() = false);
     let host = LuaHost::new(
         "scalar_cli.lua",
         args.iter().map(|arg| (*arg).to_owned()).collect(),
@@ -119,5 +122,21 @@ fn unsupported_calls_and_metamethods_fall_back_before_closed_effects() {
     assert!(
         phases.contains(&PhaseEnd::RealmBuilt),
         "VM path did not run: {phases:?}"
+    );
+}
+
+#[test]
+fn unreachable_unsupported_call_keeps_the_chunk_on_the_vm_path() {
+    // The proof admits this source, but the closed plan declines its local binding.
+    // The projected initializer runs before the VM executes the chunk.
+    let (result, phases) = run("if not arg then local unused={} end; print(1)", &[]);
+    assert!(result.is_ok(), "{result:?}");
+    assert!(
+        phases.contains(&PhaseEnd::RealmBuilt),
+        "VM fallback did not run: {phases:?}"
+    );
+    assert!(
+        PROJECTED_INIT_RAN.with(|ran| *ran.borrow()),
+        "projected initializer did not run after proof admission"
     );
 }

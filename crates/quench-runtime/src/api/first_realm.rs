@@ -106,7 +106,7 @@ where
     let Some(proof) = proof.filter(|proof| proof.covers(&prepared.program)) else {
         return BareCliAttempt::Declined(prepared);
     };
-    let Some(closed) = crate::staged::scalar_realm::closed::prepare_with_proof(&proof) else {
+    let Some(closed) = crate::staged::scalar_realm::closed::prepare_bare(&proof) else {
         return BareCliAttempt::Declined(prepared);
     };
     crate::host::phase_end(crate::host::PhaseEnd::EntryCompiled);

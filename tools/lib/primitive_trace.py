@@ -18,6 +18,7 @@ import collections
 import functools
 import operator
 import os
+import re
 import subprocess
 import tempfile
 
@@ -70,13 +71,15 @@ def core_costs(runs):
             _, mark, context = key.partition("'")
             costs[name + mark + context] += callgrind.per_iter(full[key], base[key], hi - lo)
     lane_entry = any("dispatch_fast" in key and value > 0 for key, value in costs.items())
+    closed_entry_pattern = (
+        r"::scalar_realm::closed::ClosedProgram"
+        r"(?:<[^<>]+::scalar_realm::closed::(?:Bare|Module)>)?"
+        r">::(?:run|execute|execute_lua)(?:::|$)"
+    )
     closed_entry = any(
-        marker in key and value > 0
+        re.search(closed_entry_pattern, name) and value > 0
         for key, value in costs.items()
-        for marker in (
-            "scalar_realm::closed::ClosedProgram>::execute",
-            "scalar_realm::closed::ClosedProgram>::run",
-        )
+        for name in (key.partition("'")[0],)
     )
     if not (lane_entry or closed_entry):
         raise ValueError("no lane or closed-runner entry symbol found in runtime trace")

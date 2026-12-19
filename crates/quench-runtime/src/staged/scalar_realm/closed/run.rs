@@ -5,7 +5,7 @@ use super::slot::{Frame, Slot};
 use crate::Value;
 use crate::staged::Operation;
 
-impl ClosedProgram<'_> {
+impl ClosedProgram<'_, super::Module> {
     pub(crate) fn execute<H: ScalarHost>(&self, host: &mut H) -> Result<Value, H::Error> {
         let function = self.program.function(0);
         let mut frame = Frame::new(
@@ -33,7 +33,7 @@ impl ClosedProgram<'_> {
     }
 
     fn reduce_loop(&self, pc: usize, row: Operation<u64, ()>, frame: &mut Frame) -> bool {
-        let Some(Some(plan)) = self.loops.get(pc) else {
+        let Some(Some(plan)) = self.projection.loops.get(pc) else {
             return false;
         };
         if !matches!(row, Operation::Jump) {
@@ -42,7 +42,7 @@ impl ClosedProgram<'_> {
         let Some(_) = number::repeat_relational(
             *plan,
             &mut frame.words,
-            &self.constants,
+            &self.projection.constants,
             crate::staged::induction::BACK_EDGE_BATCH,
         ) else {
             return false;
@@ -68,7 +68,7 @@ impl ClosedProgram<'_> {
             return Ok(control);
         }
         let truth = host_truth(host, frame, row);
-        let control = number::execute(row, &mut frame.words, &self.constants, truth);
+        let control = number::execute(row, &mut frame.words, &self.projection.constants, truth);
         if !matches!(control, Control::Return(_)) {
             frame.sync(instruction);
         }
@@ -121,7 +121,7 @@ fn branch_target(pc: usize, instruction: crate::bytecode::WideInstruction, take:
     }
 }
 
-impl ClosedProgram<'_> {
+impl ClosedProgram<'_, super::Bare> {
     pub(crate) fn execute_lua<H: super::io::BareScalarHost>(
         &self,
         host: &mut H,
@@ -150,7 +150,7 @@ impl ClosedProgram<'_> {
     }
 }
 
-impl ClosedProgram<'_> {
+impl ClosedProgram<'_, super::Bare> {
     fn reduce_counted_add(
         &self,
         pc: usize,
@@ -166,7 +166,7 @@ impl ClosedProgram<'_> {
         ) {
             return None;
         }
-        let plan = self.counted_adds.get(pc)?.as_ref()?;
+        let plan = self.projection.counted_adds.get(pc)?.as_ref()?;
         let key = plan.window.counter().index();
         let state = frame.loop_states.get(key)?.as_ref().copied()?;
         let Slot::Number(sum) = frame.registers[plan.sum.index()] else {
@@ -186,7 +186,7 @@ impl ClosedProgram<'_> {
     }
 }
 
-impl ClosedProgram<'_> {
+impl ClosedProgram<'_, super::Bare> {
     fn step_lua<H: super::io::BareScalarHost>(
         &self,
         instruction: crate::bytecode::WideInstruction,
@@ -196,10 +196,10 @@ impl ClosedProgram<'_> {
     ) -> Result<Control, H::Error> {
         if let Some(control) = super::host::dispatch_lua(
             self.program,
-            self.lua_parser.expect("bare proof carries parser"),
+            self.projection.lua_parser,
             frame,
             row,
-            &self.lua_constants,
+            &self.projection.lua_constants,
             host,
         )? {
             return Ok(control);
@@ -213,10 +213,12 @@ impl ClosedProgram<'_> {
         row: Operation<u64, ()>,
         frame: &mut Frame,
     ) -> Control {
-        if let Some(control) = local_lua_row(instruction, row, frame, &self.lua_constants) {
+        if let Some(control) =
+            local_lua_row(instruction, row, frame, &self.projection.lua_constants)
+        {
             return control;
         }
-        let control = exact_lua_row(row, frame, &self.lua_constants);
+        let control = exact_lua_row(row, frame, &self.projection.lua_constants);
         frame.sync_lua(instruction);
         control
     }

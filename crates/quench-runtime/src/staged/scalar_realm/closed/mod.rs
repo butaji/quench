@@ -8,20 +8,30 @@ mod plan;
 mod run;
 mod slot;
 
-pub(crate) fn prepare_with_proof(proof: &super::ScalarProof) -> Option<ClosedProgram<'_>> {
-    plan::prepare_with_proof(proof)
+pub(crate) struct Bare {
+    lua_constants: Vec<Option<exact::ExactNumber>>,
+    lua_parser: &'static crate::staged::host_rows::NumberParser,
+    counted_adds: Vec<Option<exact::CountedAddPlan>>,
+}
+pub(crate) struct Module {
+    constants: Vec<Value>,
+    loops: Vec<Option<number::RelationalPlan>>,
+}
+
+pub(crate) fn prepare_bare(proof: &super::ScalarProof) -> Option<ClosedProgram<'_, Bare>> {
+    plan::prepare_bare(proof)
+}
+
+pub(crate) fn prepare_module(proof: &super::ScalarProof) -> Option<ClosedProgram<'_, Module>> {
+    plan::prepare_module(proof)
 }
 
 use crate::Value;
 use crate::bytecode::{ResidualProgram, WideInstruction};
 use crate::staged::Operation;
 
-pub(crate) struct ClosedProgram<'a> {
+pub(crate) struct ClosedProgram<'a, P> {
     program: &'a ResidualProgram,
-    rows: Vec<(WideInstruction, Operation<u64, ()>)>,
-    constants: Vec<Value>,
-    lua_constants: Vec<Option<exact::ExactNumber>>,
-    lua_parser: Option<&'static crate::staged::host_rows::NumberParser>,
-    loops: Vec<Option<number::RelationalPlan>>,
-    counted_adds: Vec<Option<exact::CountedAddPlan>>,
+    rows: &'a [(WideInstruction, Operation<u64, ()>)],
+    projection: P,
 }

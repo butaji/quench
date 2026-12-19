@@ -2,109 +2,68 @@ use super::{ClosedProgram, number};
 use crate::Value;
 use crate::bytecode::for_each_instruction_successor;
 use crate::bytecode::{ResidualProgram, WideInstruction};
-use crate::staged::{DecodeContext, LoopPhase, Operation};
+use crate::staged::{LoopPhase, Operation};
 
-pub(crate) fn prepare_with_proof(proof: &super::super::ScalarProof) -> Option<ClosedProgram<'_>> {
-    let entry = proof.entry_kind();
-    let program = proof.program();
-    prepare_admitted(program, entry, proof.lua_parser())
-}
-
-fn prepare_admitted<'a>(
-    program: &'a ResidualProgram,
-    entry: crate::staged::scalar_realm::ScalarEntryKind,
-    lua_parser: Option<&'static crate::staged::host_rows::NumberParser>,
-) -> Option<ClosedProgram<'a>> {
-    let rows = rows(program, entry)?;
-    if !entry_rows_are_closed(entry, &rows) {
+pub(crate) fn prepare_module(
+    proof: &super::super::ScalarProof,
+) -> Option<ClosedProgram<'_, super::Module>> {
+    if !matches!(
+        proof.entry_kind(),
+        crate::staged::scalar_realm::ScalarEntryKind::Module
+    ) {
         return None;
     }
-    let (lua_constants, lua_parser) = entry_constants(program, entry, lua_parser)?;
-    let constants = constants(program);
-    let loops = loops(&rows);
-    let counted_adds = counted_add_plans(entry, &rows, &lua_constants);
+    let rows = proof.rows()?;
+    if !rows.iter().all(|(_, row)| {
+        admitted(
+            proof.program(),
+            crate::staged::scalar_realm::ScalarEntryKind::Module,
+            *row,
+        )
+    }) || !returns_undefined(rows)
+    {
+        return None;
+    }
+    let program = proof.program();
     Some(ClosedProgram {
         program,
         rows,
-        constants,
-        lua_constants,
-        lua_parser,
-        loops,
-        counted_adds,
+        projection: super::Module {
+            constants: constants(program),
+            loops: loops(rows),
+        },
     })
 }
 
-fn entry_rows_are_closed(
-    entry: crate::staged::scalar_realm::ScalarEntryKind,
-    rows: &[(WideInstruction, Operation<u64, ()>)],
-) -> bool {
-    if matches!(
-        entry,
-        crate::staged::scalar_realm::ScalarEntryKind::Bare { .. }
-    ) && !safe_lua_loops(rows)
-    {
-        return false;
-    }
-    if matches!(entry, crate::staged::scalar_realm::ScalarEntryKind::Module)
-        && !returns_undefined(&rows)
-    {
-        return false;
-    }
-
-    true
-}
-
-fn entry_constants(
-    program: &ResidualProgram,
-    entry: crate::staged::scalar_realm::ScalarEntryKind,
-    parser: Option<&'static crate::staged::host_rows::NumberParser>,
-) -> Option<(
-    Vec<Option<super::exact::ExactNumber>>,
-    Option<&'static crate::staged::host_rows::NumberParser>,
-)> {
-    if matches!(
-        entry,
+pub(crate) fn prepare_bare(
+    proof: &super::super::ScalarProof,
+) -> Option<ClosedProgram<'_, super::Bare>> {
+    if !matches!(
+        proof.entry_kind(),
         crate::staged::scalar_realm::ScalarEntryKind::Bare { .. }
     ) {
-        Some((exact_constants(program)?, Some(parser?)))
-    } else {
-        Some((Vec::new(), parser))
+        return None;
     }
-}
-
-fn counted_add_plans(
-    entry: crate::staged::scalar_realm::ScalarEntryKind,
-    rows: &[(WideInstruction, Operation<u64, ()>)],
-    constants: &[Option<super::exact::ExactNumber>],
-) -> Vec<Option<super::exact::CountedAddPlan>> {
-    if matches!(
-        entry,
-        crate::staged::scalar_realm::ScalarEntryKind::Bare { .. }
-    ) {
-        counted_adds(rows, constants)
-    } else {
-        vec![None; rows.len()]
+    let rows = proof.rows()?;
+    if !rows
+        .iter()
+        .all(|(_, row)| admitted(proof.program(), proof.entry_kind(), *row))
+        || !safe_lua_loops(rows)
+    {
+        return None;
     }
-}
-
-fn rows(
-    program: &ResidualProgram,
-    entry: crate::staged::scalar_realm::ScalarEntryKind,
-) -> Option<Vec<(WideInstruction, Operation<u64, ()>)>> {
-    let function = program.function(0);
-    let constant_at = |index| super::super::transfer::typed_constant(program, index);
-    let context = DecodeContext {
-        constants: &[],
-        constant_at: Some(&constant_at),
-        method_sites: &program.method_sites,
-    };
-    function
-        .instructions()
-        .map(|instruction| {
-            let row = Operation::decode_projected(instruction, context, (|| (), ()), true)?;
-            admitted(program, entry, row).then_some((instruction, row))
-        })
-        .collect()
+    let program = proof.program();
+    let lua_constants = exact_constants(program)?;
+    let counted_adds = counted_adds(rows, &lua_constants);
+    Some(ClosedProgram {
+        program,
+        rows,
+        projection: super::Bare {
+            lua_constants,
+            lua_parser: proof.lua_parser()?,
+            counted_adds,
+        },
+    })
 }
 
 fn constants(program: &ResidualProgram) -> Vec<Value> {

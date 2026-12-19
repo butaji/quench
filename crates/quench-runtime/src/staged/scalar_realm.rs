@@ -3,6 +3,7 @@
 mod bare;
 pub mod closed;
 mod facts;
+mod tape;
 mod transfer;
 
 use crate::bytecode::ResidualProgram;
@@ -16,6 +17,7 @@ pub(crate) struct ScalarProof {
     program: Rc<ResidualProgram>,
     entry: ScalarEntryKind,
     lua_parser: Option<&'static crate::staged::host_rows::NumberParser>,
+    tape: tape::Tape,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,34 +42,20 @@ impl ScalarProof {
     pub(crate) fn lua_parser(&self) -> Option<&'static crate::staged::host_rows::NumberParser> {
         self.lua_parser
     }
+
+    pub(crate) fn rows(&self) -> Option<&[(crate::bytecode::WideInstruction, Operation<u64, ()>)]> {
+        self.tape.rows()
+    }
 }
 
 pub(crate) fn prove_entry(program: Rc<ResidualProgram>) -> Option<ScalarProof> {
-    prove(&program).then_some(ScalarProof {
+    let tape = analyze_entry(&program, eligible_entry(&program)?, bare::Entry::Module)?;
+    Some(ScalarProof {
         program,
         entry: ScalarEntryKind::Module,
         lua_parser: None,
+        tape,
     })
-}
-
-/// Proves one synchronous, import-free entry uses only scalar values, `process.argv` reads,
-/// and `console.log` calls. Unsupported rows and imprecise joins decline conservatively.
-pub(crate) fn prove(program: &ResidualProgram) -> bool {
-    let Some(function) = eligible_entry(program) else {
-        return false;
-    };
-    analyze(program, function, bare::Entry::Module)
-}
-
-pub(crate) fn prove_bare(
-    program: &ResidualProgram,
-    host: &dyn crate::Host,
-    alias: &'static str,
-) -> bool {
-    let Some(function) = eligible_bare_entry(program) else {
-        return false;
-    };
-    analyze(program, function, bare::Entry::Bare { host, alias })
 }
 
 pub(crate) fn prove_bare_entry(
@@ -75,14 +63,14 @@ pub(crate) fn prove_bare_entry(
     host: &dyn crate::Host,
     alias: &'static str,
 ) -> Option<ScalarProof> {
-    if !prove_bare(&program, host, alias) {
-        return None;
-    }
+    let function = eligible_bare_entry(&program)?;
+    let tape = analyze_entry(&program, function, bare::Entry::Bare { host, alias })?;
     let parser = bare::number_parser(host, alias)?;
     Some(ScalarProof {
         program,
         entry: ScalarEntryKind::Bare { alias },
         lua_parser: Some(parser),
+        tape,
     })
 }
 
@@ -155,11 +143,11 @@ fn bounded_entry(function: &crate::bytecode::Function) -> bool {
         && code_len.saturating_mul(slots) <= 1_000_000
 }
 
-fn analyze(
+fn analyze_entry(
     program: &ResidualProgram,
     function: &crate::bytecode::Function,
     entry: bare::Entry<'_>,
-) -> bool {
+) -> Option<tape::Tape> {
     let initial = State::new(function.registers as usize, function.locals as usize);
     let constant_at = |index| transfer::typed_constant(program, index);
     let context = DecodeContext {
@@ -170,7 +158,6 @@ fn analyze(
     BlockRunner {
         program,
         function,
-        context,
         entry,
         max_work: function
             .code
@@ -179,13 +166,12 @@ fn analyze(
             .saturating_mul(4)
             .max(function.code.len()),
     }
-    .run(initial)
+    .run(initial, context)
 }
 
 struct BlockRunner<'a> {
     program: &'a ResidualProgram,
     function: &'a crate::bytecode::Function,
-    context: DecodeContext<'a>,
     entry: bare::Entry<'a>,
     max_work: usize,
 }
@@ -202,7 +188,8 @@ enum Advance {
 }
 
 impl BlockRunner<'_> {
-    fn run(&self, initial: State) -> bool {
+    fn run(&self, initial: State, context: DecodeContext<'_>) -> Option<tape::Tape> {
+        let mut decoder = tape::Decoder::new(self.function, context);
         let mut entries = BTreeMap::from([(
             0,
             Incoming {
@@ -214,15 +201,22 @@ impl BlockRunner<'_> {
         let mut remaining = self.max_work;
         while let Some(pc) = pending.pop_front() {
             let Some(incoming) = entries.get_mut(&pc) else {
-                return false;
+                return None;
             };
             incoming.queued = false;
             let state = incoming.state.clone();
-            if !self.run_block(pc, state, &mut entries, &mut pending, &mut remaining) {
-                return false;
+            if !self.run_block(
+                pc,
+                state,
+                &mut entries,
+                &mut pending,
+                &mut remaining,
+                &mut decoder,
+            ) {
+                return None;
             }
         }
-        true
+        Some(decoder.finish())
     }
 
     fn run_block(
@@ -232,10 +226,11 @@ impl BlockRunner<'_> {
         entries: &mut BTreeMap<usize, Incoming>,
         pending: &mut VecDeque<usize>,
         remaining: &mut usize,
+        decoder: &mut tape::Decoder<'_>,
     ) -> bool {
         let mut pc = start;
         loop {
-            match self.advance(start, pc, &mut state, entries, pending, remaining) {
+            match self.advance(start, pc, &mut state, entries, pending, remaining, decoder) {
                 Advance::Next(next) => pc = next,
                 Advance::Stop => return true,
                 Advance::Fail => return false,
@@ -251,6 +246,7 @@ impl BlockRunner<'_> {
         entries: &mut BTreeMap<usize, Incoming>,
         pending: &mut VecDeque<usize>,
         remaining: &mut usize,
+        decoder: &mut tape::Decoder<'_>,
     ) -> Advance {
         if pc != start && entries.contains_key(&pc) {
             return if merge_entry(
@@ -265,7 +261,7 @@ impl BlockRunner<'_> {
                 Advance::Fail
             };
         }
-        let Some((instruction, row)) = self.transfer_at(pc, state, remaining) else {
+        let Some((instruction, row)) = self.transfer_at(pc, state, remaining, decoder) else {
             return Advance::Fail;
         };
         let Some((targets, count)) = successor_targets(pc, instruction) else {
@@ -347,20 +343,19 @@ impl BlockRunner<'_> {
         pc: usize,
         state: &mut State,
         remaining: &mut usize,
+        decoder: &mut tape::Decoder<'_>,
     ) -> Option<(crate::bytecode::WideInstruction, Operation<u64, ()>)> {
         if *remaining == 0 {
             return None;
         }
         *remaining -= 1;
-        let instruction = self.function.instruction_at(pc);
+        let (instruction, row) = decoder.get(pc)?;
         if matches!(self.entry, bare::Entry::Bare { .. })
             && instruction.op() == crate::bytecode::Op::Return
             && !instruction.returns_no_values()
         {
             return None;
         }
-        let row =
-            Operation::<u64, ()>::decode_projected(instruction, self.context, (|| (), ()), true)?;
         transfer::validate(self.program, row, state, self.entry)?;
         Some((instruction, row))
     }

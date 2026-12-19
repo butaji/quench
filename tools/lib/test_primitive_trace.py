@@ -44,6 +44,30 @@ class CoreCostTests(unittest.TestCase):
         })
         self.assertTrue(any("ClosedProgram>::run" in name for name in costs))
 
+    def test_typed_closed_bare_receiver_accepts_lua_entry(self):
+        costs = self.costs({
+            "<quench_runtime::staged::scalar_realm::closed::ClosedProgram<quench_runtime::staged::scalar_realm::closed::Bare>>::execute_lua::<LuaHost>": 12,
+        })
+        self.assertTrue(any("ClosedProgram<" in name and "execute_lua" in name for name in costs))
+
+    def test_typed_closed_module_receiver_accepts_execute_entry(self):
+        costs = self.costs({
+            "<quench_runtime::staged::scalar_realm::closed::ClosedProgram<quench_runtime::staged::scalar_realm::closed::Module>>::execute::<Host>": 12,
+        })
+        self.assertTrue(any("ClosedProgram<" in name and "execute" in name for name in costs))
+
+    def test_typed_closed_unrelated_receiver_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "no lane or closed-runner entry"):
+            self.costs({
+                "<quench_runtime::staged::scalar_realm::closed::ClosedProgram<Other>>::execute::<Host>": 12,
+            })
+
+    def test_closed_program_outside_scalar_realm_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "no lane or closed-runner entry"):
+            self.costs({
+                "<quench_runtime::other::closed::ClosedProgram<quench_runtime::other::closed::Bare>>::run::<Host>": 12,
+            })
+
     def test_zero_cost_closed_lua_execute_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "no lane or closed-runner entry"):
             self.costs({
