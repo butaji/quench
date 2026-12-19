@@ -49,6 +49,12 @@ pub fn adopt(alloc: &ImageAlloc) -> Option<&'static mut Vm> {
     let h = unsafe { &mut *h };
     assert!(h.abi == imports::ABI, "image: built against another bootstrap's imports");
     alloc.serve(&mut h.arena);
+    // The handlers the image's cells name, compiled into `.qcode` by `qx build`.
+    #[cfg(feature = "clif")]
+    if mapped(layout::QCODE_BASE) {
+        // SAFETY: a mapped `.qcode` is the code image the heap was built over.
+        unsafe { crate::vm::clif::adopt(layout::QCODE_BASE) }.unwrap_or_else(|e| panic!("image: .qcode: {e}"));
+    }
     // The per-process part of the startup: Lua seeds its generator from the clock and the pid.
     crate::lib::random::seed_from_clock();
     // SAFETY: the image's VM, built in place.

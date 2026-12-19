@@ -1,25 +1,24 @@
-;; legacy: mutates
 ; unfold-prims.qc: the static unfolding of prim Blocks into op Blocks, Block -> Block. A prim with a
 ; body (`(defprim NAME KIND PATH COST (fn (PARAM...) EXPR))`, qc/ops/prims.qc) is replaced at each
 ; use by its body: a parameter that a `case` dispatches on is static and is substituted (its case
 ; resolved here), every other one is let-bound once to its argument. `defword`s unfold the same
-; way inside bodies. An `opt` body's `(some E)` and `(none)` in tail position become the guard's
-; continuations: `(seq (set DST E) THEN)` and ELSE. A `test` body is the guard's condition; a nested
+; way inside bodies. An `opt` body's `(some E [E1])` and `(none)` in tail position become the guard's
+; continuations: `(seq (set DST E [E1]) THEN)` and ELSE (E1 a second payload word), after the
+; effects of an enclosing `seq`. A `test` body is the guard's condition; a nested
 ; value or test is an expression (a test's bool as a word). Prims without a body stay as written.
 ;
 ; The residual Block forms: seq, if (on a prim guard or a machine condition), or, rt, prim, let,
 ; set (a destination from a machine value) and do (an effect). Mix subsumes this pass once it
-; carries fact signatures: it is mix-shaped (no state; static substitution, dynamic let-binding).
+; carries fact signatures: it is mix-shaped (no state; static substitution, dynamic let-binding),
+; and writes nothing: loops are tail calls, the definitions a value built by assoc and conj.
+
 
 (define (pair? x) (= (kind x) "table"))
 (define (head x) (if (pair? x) (get x 1) nil))
 
 ; XS from index I on, each mapped by F, after the items of PREFIX.
 (define (map-from f xs i prefix)
-  (let ((out (table)) (j 1) (k i))
-    (while (<= j (len prefix)) (put! out j (get prefix j)) (set! j (+ j 1)))
-    (while (<= k (len xs)) (put! out (+ (len out) 1) (f (get xs k))) (set! k (+ k 1)))
-    out))
+  (if (> i (len xs)) prefix (map-from f xs (+ i 1) (conj prefix (f (get xs i))))))
 (define (map-list f xs) (map-from f xs 1 (list)))
 (define (tail-from xs i) (map-from (fn (x) x) xs i (list)))
 
@@ -27,19 +26,16 @@
 
 ; (defprim NAME KIND PATH COST BODY) and (defword (NAME PARAM...) EXPR), the latter as
 ; (fn (PARAM...) EXPR): a record of "prims" (bodies), "kinds" and "words" by name.
-(define (defs-of forms)
-  (let ((prims (table)) (kinds (table)) (words (table)) (d (table)) (i 1))
-    (while (<= i (len forms))
-      (let ((f (get forms i)))
+(define (defs-of forms) (defs-from forms 1 (table) (table) (table)))
+(define (defs-from forms i prims kinds words)
+  (if (> i (len forms))
+      (assoc (assoc (assoc (table) "prims" prims) "kinds" kinds) "words" words)
+      (let ((f (get forms i)) (next (+ i 1)))
         (cond ((and (= (head f) "defprim") (= (len f) 6))
-               (do (put! prims (get f 2) (get f 6)) (put! kinds (get f 2) (get f 3))))
+               (defs-from forms next (assoc prims (get f 2) (get f 6)) (assoc kinds (get f 2) (get f 3)) words))
               ((= (head f) "defword")
-               (put! words (get (get f 2) 1) (list "fn" (tail-from (get f 2) 2) (get f 3))))))
-      (set! i (+ i 1)))
-    (put! d "prims" prims)
-    (put! d "kinds" kinds)
-    (put! d "words" words)
-    d))
+               (defs-from forms next prims kinds (assoc words (get (get f 2) 1) (list "fn" (tail-from (get f 2) 2) (get f 3)))))
+              (else (defs-from forms next prims kinds words))))))
 
 (define (body-of d name) (get (get d "prims") name))
 (define (kind-of d name) (get (get d "kinds") name))
@@ -112,7 +108,9 @@
 ; An opt body in tail position: some and none become the continuations, a prim the guard.
 (define (tail e dst then else)
   (let ((h (head e)))
-    (cond ((= h "some") (list "seq" (list "set" dst (get e 2)) then))
+    (cond ((= h "some") (list "seq" (prepend2 "set" dst (tail-from e 2)) then))
+          ; Effects, then the answer.
+          ((= h "seq") (conj (effects-from e 2 (list "seq")) (tail (get e (len e)) dst then else)))
           ((= h "none") else)
           ((= h "let") (list "let" (get e 2) (tail (get e 3) dst then else)))
           ((= h "if") (list "if" (get e 2) (tail (get e 3) dst then else) (tail (get e 4) dst then else)))
@@ -134,4 +132,7 @@
         (cond ((not body) (prepend2 "prim" (get a 2) args))
               ((= (kind-of d (get a 2)) "test") (list "word" (apply-fn d body args)))
               (else (apply-fn d body args))))))
+; The items of a seq E from I on but its last, each as a `do`, after the items of PREFIX.
+(define (effects-from e i prefix)
+  (if (>= i (len e)) prefix (effects-from e (+ i 1) (conj prefix (list "do" (get e i))))))
 (define (prepend2 x y rest) (map-from (fn (v) v) rest 1 (list x y)))

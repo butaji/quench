@@ -46,8 +46,10 @@ codegen-units = 1
 panic = "abort"
 debug = 1
 
-# Counting dispatch for `qx prof`.
 [features]
+# The runtime runs on the Cranelift handlers its image carries.
+default = ["clif"]
+# Counting dispatch for `qx prof`.
 prof = []
 clif = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-jit", "dep:cranelift-module", "dep:cranelift-native", "dep:libc"]
 

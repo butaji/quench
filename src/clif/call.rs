@@ -46,6 +46,12 @@ impl Cx<'_, '_> {
     pub fn call(&mut self, name: &str, args: &[Ref]) -> R<Ret> {
         let shim = self.host.shim(name).ok_or(format!("{}: prim {name} has no shim", self.op))?;
         let (addr, coded) = (shim.addr, shim.coded);
+        self.restart()?;
+        if self.path.dead {
+            let zero = self.iconst(0);
+            return Ok(Ret { word: zero, coded: coded.then_some((zero, zero)) });
+        }
+        self.path.wrote = true;
         let mut vals = Vec::with_capacity(args.len() + 1);
         vals.push(self.slot_addr());
         for &a in args {
@@ -187,6 +193,25 @@ impl Cx<'_, '_> {
         let s = self.b.import_signature(sig);
         self.sigs.insert(n, s);
         s
+    }
+
+    /// Off the hot path and before any write, restarts the op in its `_full` copy: the code after
+    /// it is dead.
+    fn restart(&mut self) -> R<()> {
+        let path = &self.path;
+        if path.dead || path.wrote || path.failed == 0 {
+            return Ok(());
+        }
+        let Some(body) = path.restart.clone() else { return Ok(()) };
+        let name = format!("{}_full", self.op);
+        self.jump_to(&name)?;
+        if !std::mem::replace(&mut self.path.named, true) {
+            self.colds.push(crate::clif::form::Cold { name, body });
+        }
+        let dead = self.b.create_block();
+        self.b.switch_to_block(dead);
+        self.path.dead = true;
+        Ok(())
     }
 
     /// Tail-calls the cold handler `name` of this op, declaring it on first use.

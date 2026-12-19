@@ -138,14 +138,16 @@ fn image_path(kind: &str, text: &str) -> Option<(PathBuf, String)> {
     Some((path, source))
 }
 
-/// Removes the entries of a cache directory whose names start with `prefix` other than `kept`,
+/// Removes the entries of a cache directory whose names start with `prefix` other than `kept` and
+/// the files named after it (its `.qcode`),
 /// so writing `kept` replaces the stale entries of its source: one entry per source, never more.
 pub fn drop_stale(kept: &Path, prefix: &str) {
     let Some(dir) = kept.parent() else { return };
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let name = entry.file_name();
-        if name.to_string_lossy().starts_with(prefix) && Some(name.as_os_str()) != kept.file_name() {
+        let name = name.to_string_lossy();
+        if name.starts_with(prefix) && !kept.file_name().is_some_and(|k| name.starts_with(&*k.to_string_lossy())) {
             _ = std::fs::remove_file(entry.path());
         }
     }

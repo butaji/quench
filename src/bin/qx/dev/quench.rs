@@ -1,6 +1,6 @@
 //! `qx build [-o OUT]`: the runtime binary, quench. The bootstrap (the `quench-exp` beside `qx`, built by
 //! cargo with it) builds the startup heap with the Lua compiler of `qc/lua-*.qc` and the standard
-//! library of `qc/lib/*.qc` as they are on disk (`ql::qc::disk`); that heap becomes OUT's `.qdata`, `.qcode` stays an empty slot. Every build writes the
+//! library of `qc/lib/*.qc` as they are on disk (`ql::qc::disk`); that heap becomes OUT's `.qdata`, the Cranelift handlers it prints from `qc/ops` its `.qcode`. Every build writes the
 //! whole binary, atomically. Each step is skipped when the content it depends on is unchanged.
 
 use std::hash::{Hash, Hasher};
@@ -55,6 +55,11 @@ fn sources() -> Vec<PathBuf> {
     LUA_SOURCES.iter().map(|p| root().join(p)).collect()
 }
 
+/// Where the bootstrap writes the handlers' code (`.qcode`) beside the image `qdata`.
+fn code_path(qdata: &Path) -> PathBuf {
+    PathBuf::from(format!("{}{}", qdata.display(), image::layout::CODE_SUFFIX))
+}
+
 /// The `.qdata` the bootstrap `boot` builds from `sources`, cached as `cached`.
 fn qdata(boot: &Path, sources: &[PathBuf], cached: &Path) -> Result<Vec<u8>, String> {
     if let Ok(bytes) = std::fs::read(cached) {
@@ -65,9 +70,19 @@ fn qdata(boot: &Path, sources: &[PathBuf], cached: &Path) -> Result<Vec<u8>, Str
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim_end().to_string());
     }
+    std::fs::rename(code_path(&tmp), code_path(cached)).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, cached).map_err(|e| e.to_string())?;
     ql::qc::boot::drop_stale(cached, QDATA_PREFIX);
     read(cached)
+}
+
+/// What the handlers in `.qcode` are printed from: the op Blocks and their unfolding.
+fn handler_sources() -> Result<Vec<PathBuf>, String> {
+    let dir = root().join(ql::qc::algebra::OPS_DIR);
+    let mut ops: Vec<PathBuf> = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.filter_map(|e| Some(e.ok()?.path())).collect();
+    ops.sort();
+    ops.push(root().join(ql::vm::clif::UNFOLD));
+    Ok(ops)
 }
 
 /// Builds OUT; false when it was already up to date. The image's key is the bootstrap's content
@@ -79,20 +94,21 @@ pub fn build(out: &Path) -> Result<bool, String> {
     let boot_bytes = read(&boot)?;
     let sources = sources();
     let library = ql::qc::native::STDLIB_PATHS.iter().map(|p| root().join(p));
-    let texts = sources.iter().cloned().chain(library).map(|p| read(&p)).collect::<Result<Vec<_>, _>>()?;
+    let texts = sources.iter().cloned().chain(library).chain(handler_sources()?).map(|p| read(&p)).collect::<Result<Vec<_>, _>>()?;
     let seed = read(&root().join(ql::qc::boot::SEED_PATH))?;
     let parts: Vec<&[u8]> = [boot_bytes.as_slice(), seed.as_slice()].into_iter().chain(texts.iter().map(Vec::as_slice)).collect();
     let qdata_key = key(&parts);
-    let code: &[u8] = &[];
     // OUT also depends on the writer: this `qx`.
     let qx = read(&std::env::current_exe().map_err(|e| e.to_string())?)?;
-    let built = key(&[qdata_key.as_bytes(), code, &qx]);
+    let built = key(&[qdata_key.as_bytes(), &qx]);
     let stamp = cache.join(format!("out-{}", key(&[out.as_os_str().as_encoded_bytes()])));
     if out.exists() && std::fs::read_to_string(&stamp).is_ok_and(|k| k == built) {
         return Ok(false);
     }
-    let qdata = qdata(&boot, &sources, &cache.join(format!("{QDATA_PREFIX}{qdata_key}")))?;
-    let exe = image::executable(&boot_bytes, code, &qdata)?;
+    let cached = cache.join(format!("{QDATA_PREFIX}{qdata_key}"));
+    let qdata = qdata(&boot, &sources, &cached)?;
+    let code = read(&code_path(&cached))?;
+    let exe = image::executable(&boot_bytes, &code, &qdata)?;
     write_atomic(out, &exe, EXECUTABLE)?;
     std::fs::write(&stamp, &built).map_err(|e| e.to_string())?;
     Ok(true)

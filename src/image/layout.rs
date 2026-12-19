@@ -15,6 +15,9 @@ pub const QDATA_BASE: usize = 0x2_0000_0000;
 /// time (reserved, committed as they are touched).
 pub const QDATA_RESERVE: usize = 1 << 30;
 
+/// The suffix of the file, beside a bootstrap's `--image` output, that holds its `.qcode`.
+pub const CODE_SUFFIX: &str = ".qcode";
+
 /// The header's identification: an image of this format.
 pub const MAGIC: [u8; 8] = *b"QLIMG\0\0\x01";
 

@@ -42,9 +42,9 @@ impl Vm {
         unsafe { self.mtop.offset_from(from) as usize - skip }
     }
 
-    /// Calls Lua closure `fp` at `func` when its frame needs no moving (no variable arguments
-    /// beyond its parameters) and fits the stack and the frame reservation; the caller resumes at
-    /// `next`. Where the callee starts; None: the general call (`call_lua`).
+    /// Calls Lua closure `fp` at `func` when it receives at least its parameters, its frame needs
+    /// no moving (no variable arguments beyond them) and fits the stack and the frame reservation;
+    /// the caller resumes at `next`. Where the callee starts; None: the general call (`call_lua`).
     #[inline(always)]
     pub(crate) fn call_fixed(&mut self, next: *const u64, fp: *mut Func, func: *mut Value, nargs: usize, want: i32) -> Option<Next> {
         // SAFETY: `fp` is a live Lua closure; its frame is checked against the stack and the
@@ -52,13 +52,10 @@ impl Vm {
         unsafe {
             let fun = &*(*fp).fun;
             let base = func.add(1);
-            if nargs > fun.fixed || base.add(fun.regs) > self.hwm {
+            if nargs < fun.params || nargs > fun.fixed || base.add(fun.regs) > self.hwm {
                 return None;
             }
             self.save(next);
-            for i in nargs..fun.params {
-                *base.add(i) = Value::NIL;
-            }
             Some(self.enter_frame(fun.entry(), base, func, want, 0))
         }
     }
@@ -118,6 +115,24 @@ impl Vm {
             }
             let c = self.ci;
             Some(((*c).pc, (*c).base))
+        }
+    }
+
+    /// Returns `n` (at most one) results at `src` to a Lua caller wanting exactly `n`, when no
+    /// upvalue of the frame at `base` is open: where the caller continues; None: `ret_frame`.
+    #[inline(always)]
+    pub(crate) fn ret_fast(&mut self, base: *mut Value, src: *const Value, n: usize) -> Option<Next> {
+        // SAFETY: the running frame and its caller are live; the result slot is the callee's.
+        unsafe {
+            let ci = self.ci;
+            if n > 1 || self.open_top >= base || (*ci).want != n as i32 {
+                return None;
+            }
+            if n == 1 {
+                *(*ci).ret = *src;
+            }
+            self.ci = ci.sub(1);
+            Some(((*self.ci).pc, (*self.ci).base))
         }
     }
 

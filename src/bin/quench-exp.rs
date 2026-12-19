@@ -61,9 +61,17 @@ fn build_image(args: &[&[u8]]) -> Result<(), String> {
     let read = |p: &&[u8]| std::fs::read_to_string(path(p)).map_err(|e| format!("{}: {e}", path(p).display()));
     let text = sources.iter().map(read).collect::<Result<String, String>>()?;
     ql::qc::disk::adopt()?;
+    #[cfg(feature = "clif")]
+    {
+        // The handlers first, at the address OUT maps them: the heap's cells hold them.
+        let code = ops_sources().and_then(|s| clif_image(&s, image::layout::QCODE_BASE))?.1;
+        let at = format!("{}{}", path(out).display(), image::layout::CODE_SUFFIX);
+        std::fs::write(&at, code).map_err(|e| format!("{at}: {e}"))?;
+    }
     let qdata = image::snapshot::build(&ALLOC, || startup(&text))?;
     std::fs::write(path(out), qdata).map_err(|e| format!("{}: {e}", path(out).display()))
 }
+
 
 /// `run [--clif | --clif-image] script.lua args...`: `--clif` first compiles the op Blocks in
 /// `qc/ops/*.qc` with Cranelift, in memory, and runs on those handlers; `--clif-image` emits them as
@@ -76,7 +84,7 @@ fn dev_run(mut args: Vec<&[u8]>) -> Vec<&[u8]> {
     args.remove(0);
     let mode: Option<fn(&[Vec<u8>]) -> Result<String, String>> = match args.first().copied() {
         Some(b"--clif") => Some(clif_install),
-        Some(b"--clif-image") => Some(clif_image),
+        Some(b"--clif-image") => Some(|s| clif_image(s, DEV_BASE).map(|(n, code)| format!("clif image: {n} ops, {} bytes, emitted and adopted", code.len()))),
         _ => None,
     };
     if let Some(mode) = mode {
@@ -94,7 +102,7 @@ fn dev_run(mut args: Vec<&[u8]>) -> Vec<&[u8]> {
 /// The op Blocks' sources on disk (`QX_OPS` names the directory), in name order.
 #[cfg(feature = "clif")]
 fn ops_sources() -> Result<Vec<Vec<u8>>, String> {
-    let dir = std::env::var("QX_OPS").unwrap_or_else(|_| "qc/ops".into());
+    let dir = std::env::var("QX_OPS").unwrap_or_else(|_| ql::root().join("qc/ops").display().to_string());
     let mut paths: Vec<_> = std::fs::read_dir(&dir).map_err(|e| format!("{dir}: {e}"))?.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "qc")).collect();
     paths.sort();
     paths.iter().map(|p| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))).collect()
@@ -105,19 +113,19 @@ fn clif_install(sources: &[Vec<u8>]) -> Result<String, String> {
     Ok(format!("clif: {} handlers compiled", ql::vm::clif::install(sources)?))
 }
 
-/// Where the test image is mapped: the address a code segment is built for (dev check of the image path).
+/// Where `run --clif-image` maps its code image: the address an executable's `.qcode` is at.
 #[cfg(feature = "clif")]
-const IMAGE_BASE: usize = 0x1_0000_0000;
+const DEV_BASE: usize = image::layout::QCODE_BASE;
 
-/// The Blocks emitted as an image for `IMAGE_BASE`, mapped there as a loader would and adopted: the
-/// path the shipped binary takes, within one process.
+/// The Blocks emitted as a code image for `base`, mapped there as a loader would and adopted: the
+/// handlers count and the image's bytes.
 #[cfg(feature = "clif")]
-fn clif_image(sources: &[Vec<u8>]) -> Result<String, String> {
-    let image = ql::vm::clif::emit(sources, IMAGE_BASE, None)?;
-    ql::clif::map_image(IMAGE_BASE, &image)?;
-    // SAFETY: the image was emitted for `IMAGE_BASE` and is mapped there.
-    let n = unsafe { ql::vm::clif::adopt(IMAGE_BASE)? };
-    Ok(format!("clif image: {n} ops, {} bytes, emitted and adopted", image.len()))
+fn clif_image(sources: &[Vec<u8>], base: usize) -> Result<(usize, Vec<u8>), String> {
+    let code = ql::vm::clif::emit(sources, base, None)?;
+    ql::clif::map_image(base, &code)?;
+    // SAFETY: the image was emitted for `base` and is mapped there.
+    let n = unsafe { ql::vm::clif::adopt(base)? };
+    Ok((n, code))
 }
 
 #[cold]
