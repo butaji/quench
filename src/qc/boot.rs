@@ -79,30 +79,6 @@ pub fn bootstrap(vm: &mut Vm, src: &[u8], name: &str) -> Result<Proto, String> {
     })
 }
 
-/// The residual program `r` (definitions, then the entry's name) as the text of its entry's
-/// chunk: the other definitions, then the entry's body.
-fn chunk(vm: &mut Vm, r: Value) -> String {
-    let mut items = vm.items(r);
-    let entry = items.pop().and_then(|e| vm.str_bytes(e).map(<[u8]>::to_vec));
-    let mut out = String::new();
-    let mut body = Vec::new();
-    for d in items {
-        let def = vm.items(d);
-        let target = def.get(1).map(|&t| vm.items(t)).unwrap_or_default();
-        if target.first().and_then(|&n| vm.str_bytes(n)) == entry.as_deref() {
-            body = def[2..].to_vec();
-            continue;
-        }
-        crate::qc::mix::write(vm, d, &mut out);
-        out.push('\n');
-    }
-    for f in body {
-        crate::qc::mix::write(vm, f, &mut out);
-        out.push('\n');
-    }
-    out
-}
-
 /// The seed's prototype, compiled by the Block compiler (`cached`).
 fn seed_proto(vm: &mut Vm, seed: &str) -> Result<Proto, String> {
     cached(vm, "seed", seed, |vm| bootstrap(vm, seed.as_bytes(), "qc-compiler"))
@@ -171,8 +147,15 @@ pub fn compile_data(vm: &mut Vm, qc: Value, program: Value, name: &str) -> Resul
     let prefix = vm.string(b"qc%");
     let r = vm.call(qc, &[svals, prefix]).map_err(|e| error(vm, e))?;
     let r = r.first().copied().ok_or("qc: no residual program")?;
-    let text = chunk(vm, r);
-    bootstrap(vm, text.as_bytes(), name)
+    residual(vm, r, name)
+}
+
+/// The residual program `r` a generated compiler returned, compiled by the bootstrap compiler.
+pub fn residual(vm: &mut Vm, r: Value, name: &str) -> Result<Proto, String> {
+    vm.with_blocks(|vm, b| {
+        let forms = crate::qc::residual::chunk(vm, b, r);
+        compile_chunk(vm, b, forms, name)
+    })
 }
 
 /// QuenchCode `src` compiled by the QuenchCode compiler `qc` (see `compiler`), its derived forms
