@@ -158,26 +158,41 @@
 ; (named "f@SD..."), so a function called with a static argument at one site and a dynamic one at
 ; another is specialized at the first, not made dynamic everywhere.
 (define (an-call e fi dl)
-  (let ((g0 (get FNS (get e 2))) (bts (list)) (i 3))
+  (let ((g0 (get FNS (get e 2))) (bts (list)) (i 3) (key nil))
     (if (not (= (- (len e) 2) (get g0 "nparams"))) (bta-error (.. "wrong argument count to " (get e 2))))
     (while (<= i (len e))
       (push bts (an (get e i) fi dl))
       (set! i (+ i 1)))
-    ; A parameter a memoized call generalizes is dynamic in every variant of the function: a
+    ; A memoized call generalizes its unbounded arguments. A call whose arguments become that
+    ; pattern when the same parameters are generalized goes to the generalized variant too: a
     ; static argument there would only peel one copy of the callee for the first call.
-    (let ((recur (and (not (and (get STRUCT (get g0 "base")) (static-step? e fi g0 bts)))
+    (let ((recur (and (not (and (get STRUCT (get g0 "base")) (static-structure? g0 bts)))
                       (or (and (> dl 0) (same-scc? fi g0)) (get MEMOIZE (get g0 "base")))))
-          (gen (get GEN (get g0 "base")))
-          (key (.. (get e 2) "@")))
+          (gens (get GEN (get g0 "base"))))
+      (if recur
+          (let ((p (list)))
+            (set! i 1)
+            (while (<= i (len bts))
+              (let ((u (not (bounded-arg? (get e (+ i 2)) fi))))
+                (push p u)
+                (if u (put! bts i #t)))
+              (set! i (+ i 1)))
+            (let ((id (.. (pattern bts) "/" (pattern p))))
+              (if (not (get gens id)) (do (put! gens id #t) (push gens (list p (pattern bts))) (set! CHANGED #t))))))
+      (set! i 1)
+      (while (<= i (len gens))
+        (let ((p (get (get gens i) 1)) (j 1) (raised (copy bts)))
+          (while (<= j (len bts))
+            (if (get p j) (put! raised j #t))
+            (set! j (+ j 1)))
+          (if (= (pattern raised) (get (get gens i) 2)) (set! bts raised)))
+        (set! i (+ i 1)))
       (set! i 1)
       (while (<= i (len bts))
-        (if (and recur (not (bounded-arg? (get e (+ i 2)) fi)) (not (get gen i)))
-            (do (put! gen i #t) (set! CHANGED #t)))
-        (if (get gen i) (put! bts i #t))
         (if (and (get bts i) (not (get (get SOME-DYN (get g0 "base")) i)))
             (do (put! (get SOME-DYN (get g0 "base")) i #t) (set! CHANGED #t)))
-        (set! key (.. key (if (get bts i) "D" "S")))
         (set! i (+ i 1)))
+      (set! key (.. (get e 2) "@" (pattern bts)))
       (let ((g (variant g0 key bts)))
         (put! SITE e g)
         (set! i 3)
@@ -186,21 +201,62 @@
           (set! i (+ i 1)))
         (let ((memo (or recur (shared-helper? g))))
           (put! MEMO e memo)
+          (if (and memo (not (get g "memoized"))) (do (put! g "memoized" #t) (set! CHANGED #t)))
           (if memo (generalize e fi g))
           (or memo (get g "res") (any-dyn-param g)))))))
 
-; Whether call e of g moves on by a static argument: one static that is not fi's own parameter
-; passed on. A STRUCTURAL function unfolds only by such a step (it walks static structure); a call
-; that steps only through dynamic data is memoized like any other recursion under dynamic control.
-(define (static-step? e fi g bts)
-  (let ((i 1) (step #f))
+; Whether a call to STRUCTURAL g0 walks static structure: an argument it descends (passes parts
+; of on, itself or through its callees) is static. Only such a call unfolds whatever the control; one
+; whose structure is dynamic (a program text known only at run time) is memoized like any other
+; recursion under dynamic control.
+(define (static-structure? g0 bts)
+  (let ((walked (get g0 "walked")) (i 1) (s #f))
     (while (<= i (len bts))
-      (let ((a (get e (+ i 2))))
-        (if (and (not (get bts i)) (not (= (get a 1) "const"))
-                 (not (and (= (get a 1) "var") (= (get fi "base") (get g "base")) (= (get a 2) i))))
-            (set! step #t)))
+      (if (and (get walked i) (not (get bts i))) (set! s #t))
       (set! i (+ i 1)))
-    step))
+    s))
+
+; The parameters whose parts core term e passes on (a call's argument (get p ...)), or that it
+; passes on unchanged to a parameter its callee passes parts of, into `out`. #t when it found a
+; new one.
+(define (scan-walked e out np)
+  (let ((new #f))
+    (if (pair? e)
+        (let ((t (get e 1)) (i 2))
+          (if (= t "call")
+              (let ((w (get (get FNS (get e 2)) "walked")) (j 3))
+                (while (<= j (len e))
+                  (let ((a (get e j)))
+                    (if (or (and (pair? a) (= (get a 1) "prim") (= (get a 2) "get") (walk-param (get a 3) out np))
+                            (and w (get w (- j 2)) (walk-param a out np)))
+                        (set! new #t)))
+                  (set! j (+ j 1)))))
+          (if (not (= t "const"))
+              (while (<= i (len e))
+                (if (scan-walked (get e i) out np) (set! new #t))
+                (set! i (+ i 1))))))
+    new))
+
+(define (walk-param a out np)
+  (if (and (pair? a) (= (get a 1) "var") (<= (get a 2) np) (not (get out (get a 2))))
+      (do (put! out (get a 2) #t) #t)
+      #f))
+
+; Each function's walked parameters, to the fixpoint through calls.
+(define (walked-params names)
+  (each-fn names (fn (g) (put! g "walked" (table))))
+  (let ((more #t))
+    (while more
+      (set! more #f)
+      (each-fn names (fn (g) (if (scan-walked (get g "core") (get g "walked") (get g "nparams")) (set! more #t)))))))
+
+; Binding times (or a set of positions) as a pattern "SD..".
+(define (pattern bts)
+  (let ((k "") (i 1))
+    (while (<= i (len bts))
+      (set! k (.. k (if (get bts i) "D" "S")))
+      (set! i (+ i 1)))
+    k))
 
 ; A variant's name by its final division: variants whose arguments rose to the same binding
 ; times are one function.
@@ -213,7 +269,8 @@
 
 ; The variants annotated: the entry, then each as an annotated call first reaches it.
 (define ANNOTATED nil)
-; By function: the parameters its memoized calls generalize, and those some call passes dynamic.
+; By function: the generalizations its memoized calls make (positions, the pattern they give), and
+; the parameters some call passes dynamic.
 (define GEN nil)
 (define SOME-DYN nil)
 
@@ -350,6 +407,142 @@
 (put! AN "gget" (fn (e fi dl) (an (get e 2) fi dl) #t))
 (put! AN "gset" (fn (e fi dl) (an-from e 2 fi dl) #t))
 
+;; ---- cells and escapes as values ----
+; A cell is a residual variable and an escape a residual return, break or goto while they stay
+; static. A static value holding one that a residual context needs (it would be lifted, or passed
+; into another residual function) cannot be: the cell is made a run-time box and the escape a
+; run-time one (mixrt.rs) from the start (the slot dynamic), and so is every static structure
+; that carries it there. A residual function (a closure, or the body of a run-time escape) that
+; throws to an escape made outside it makes that escape a run-time one too.
+
+; The flow is tracked for each kind: "cell" slots and "esc" slots, and what holds them.
+(define (holders fi k)
+  (or (get fi k)
+      (let ((t (table))) (put! fi k t) t)))
+
+(define (mark-holder fi slot k)
+  (if (not (get (holders fi k) slot))
+      (do (put! (holders fi k) slot #t) (set! CHANGED #t))))
+
+; Operations whose result holds their operands: a cell put in one is carried with it. (What a
+; get takes out of a structure is its own value: a cell read from an environment is static
+; exactly when the environment is.)
+(define CARRIERS (tag-set '("list" "assoc" "conj" "copy" "list*")))
+
+; Whether e's value may hold a cell (k "cell") or an escape (k "esc").
+(define (holds? e fi k)
+  (let ((t (get e 1)))
+    (cond ((= t "var") (get (holders fi k) (get e 2)))
+          ((= t "prim") (and (get CARRIERS (get e 2)) (holds-from? e 3 fi k)))
+          ((or (= t "if") (= t "and") (= t "or")) (holds-from? e 3 fi k))
+          ((= t "do") (holds? (get e (len e)) fi k))
+          ((or (= t "let") (= t "cell") (= t "steal")) (holds? (get e 4) fi k))
+          ((= t "at") (holds? (get e 3) fi k))
+          ((= t "call") (and (get SITE e) (get (holders (get SITE e) k) "res")))
+          (else #f))))
+
+(define (holds-from? e i fi k)
+  (let ((c #f))
+    (while (<= i (len e))
+      (if (and (pair? (get e i)) (holds? (get e i) fi k)) (set! c #t))
+      (set! i (+ i 1)))
+    c))
+
+; Child e of a residual context: a static one holding a cell or an escape is made dynamic. Passed
+; into another residual function (a memoized call), only an escape must be: a cell there is read
+; only through the environment it was made in.
+(define (lifted e fi)
+  (lifted-kind e fi "cell")
+  (lifted-kind e fi "esc"))
+
+(define (lifted-kind e fi k)
+  (if (and (st? e) (holds? e fi k)) (box e fi k)))
+
+; Makes what e holds of kind k run-time objects: the slot of a cell or escape, or of a variable
+; holding one, dynamic; a structure carrying one built at run time; a call's result in the callee.
+(define (box e fi k)
+  (let ((t (get e 1)))
+    (cond ((= t "var") (raise fi (get e 2) #t))
+          ((= t "prim") (mark NFORCED e))
+          ((or (= t "if") (= t "and") (= t "or")) (box-from e 3 fi k))
+          ((= t "do") (lifted-kind (get e (len e)) fi k))
+          ((or (= t "let") (= t "cell") (= t "steal")) (lifted-kind (get e 4) fi k))
+          ((= t "at") (lifted-kind (get e 3) fi k))
+          ((and (= t "call") (get SITE e)) (mark (get SITE e) "res-boxed")))))
+
+(define (box-from e i fi k)
+  (while (<= i (len e))
+    (lifted-kind (get e i) fi k)
+    (set! i (+ i 1))))
+
+(define (lifted-from e i fi)
+  (while (<= i (len e))
+    (lifted (get e i) fi)
+    (set! i (+ i 1))))
+
+(define (mark-holds fi slot e)
+  (if (holds? e fi "cell") (mark-holder fi slot "cell"))
+  (if (holds? e fi "esc") (mark-holder fi slot "esc")))
+
+; The flow through term e of fi: which slots hold cells or escapes, and which static ones are lifted.
+(define (cell-flow e fi)
+  (let ((t (get e 1)) (d (not (st? e))))
+    (cond ((or (= t "cell") (= t "steal")) (mark-holder fi (get e 2) "cell") (if (= t "cell") (lifted (get e 3) fi)))
+          ((= t "esc") (mark-holder fi (get e 3) "esc")
+                       (if (dyn? fi (get e 3)) (box-outer-escapes (get e 4) fi)))
+          ((or (= t "fn") (= t "fnc")) (box-outer-escapes e fi))
+          ((or (= t "let") (= t "set")) (mark-holds fi (get e 2) (get e 3))
+                                        (if (dyn? fi (get e 2)) (lifted (get e 3) fi)))
+          ((and (= t "call") (get SITE e))
+           (let ((g (get SITE e)) (i 3))
+             (while (<= i (len e))
+               (mark-holds g (- i 2) (get e i))
+               (cond ((dyn? g (- i 2)) (lifted (get e i) fi))
+                     ((get MEMO e) (lifted-kind (get e i) fi "esc")))
+               (set! i (+ i 1)))))
+          ((or (= t "prim") (= t "dcall")) (if d (lifted-from e (if (= t "prim") 3 2) fi)))
+          ((or (= t "if") (= t "and") (= t "or")) (if d (lifted-from e 3 fi)))
+          ((= t "do") (if d (lifted (get e (len e)) fi)))
+          ((or (= t "cset") (= t "throw") (= t "gset")) (lifted (get e (len e)) fi))
+          ((= t "fn") (lifted (get e 3) fi)))
+    (if (= t "fnc") (lifted (get e 5) fi))
+    (if (not (= t "const"))
+        (let ((i 2))
+          (while (<= i (len e))
+            (if (pair? (get e i)) (cell-flow (get e i) fi))
+            (set! i (+ i 1)))))))
+
+; The escapes term e throws to that are made outside it: run-time escapes.
+(define (box-outer-escapes e fi)
+  (let ((inner (table)))
+    (escapes-made e inner)
+    (escapes-thrown e inner fi)))
+
+(define (escapes-made e out)
+  (if (pair? e)
+      (let ((t (get e 1)) (i 2))
+        (if (= t "esc") (put! out (get e 3) #t))
+        (if (not (= t "const"))
+            (while (<= i (len e))
+              (escapes-made (get e i) out)
+              (set! i (+ i 1)))))))
+
+(define (escapes-thrown e inner fi)
+  (if (pair? e)
+      (let ((t (get e 1)) (i 2))
+        (if (and (or (= t "throw") (= t "throw*")) (not (get inner (get e 2)))) (raise fi (get e 2) #t))
+        (if (not (= t "const"))
+            (while (<= i (len e))
+              (escapes-thrown (get e i) inner fi)
+              (set! i (+ i 1)))))))
+
+; A function's result: a cell in it marks the function; a residual result is lifted.
+(define (fn-cell-flow fi)
+  (let ((body (get fi "core")))
+    (cell-flow body fi)
+    (mark-holds fi "res" body)
+    (if (or (get fi "memoized") (get fi "res") (get fi "res-boxed")) (lifted body fi))))
+
 (define (an-fn-body fi)
   (if (and (an (get fi "core") fi 0) (not (get fi "res")))
       (do (put! fi "res" #t)
@@ -453,10 +646,17 @@
 (put! AT "dcall" (fn (e fi) (at-from (list "DCALL") e 2 fi)))
 (put! AT "and" (fn (e fi) (at-mixed e fi "AND" "ANDS" "ANDD")))
 (put! AT "or" (fn (e fi) (at-mixed e fi "OR" "ORS" "ORD")))
-(put! AT "cell" (fn (e fi) (list "CELL" (get e 2) (annot (get e 3) fi) (annot (get e 4) fi) (annot (get e 5) fi) (annot (get e 6) fi))))
-(put! AT "steal" (fn (e fi) (list "STEAL" (get e 2) (get e 3) (annot (get e 4) fi) (annot (get e 5) fi) (annot (get e 6) fi))))
-(put! AT "cget" (fn (e fi) (list "CGET" (get e 2))))
-(put! AT "cset" (fn (e fi) (list "CSET" (get e 2) (annot (get e 3) fi))))
+; A dynamic cell slot is a run-time box (mix-prelude.qc's one-slot table): made by (list init),
+; read by (get c 1), written by (put! c 1 v).
+(define (box-op op slot args fi)
+  (let ((n (prepend "prim" (prepend op (prepend (list "var" slot) (prepend (list "const" 1) args))))))
+    (put! NBT n #t)
+    (at-prim n fi)))
+
+(put! AT "cell" (fn (e fi) (list (if (dyn? fi (get e 2)) "CELLD" "CELL") (get e 2) (annot (get e 3) fi) (annot (get e 4) fi) (annot (get e 5) fi) (annot (get e 6) fi))))
+(put! AT "steal" (fn (e fi) (list (if (dyn? fi (get e 2)) "STEALD" "STEAL") (get e 2) (get e 3) (annot (get e 4) fi) (annot (get e 5) fi) (annot (get e 6) fi))))
+(put! AT "cget" (fn (e fi) (if (dyn? fi (get e 2)) (box-op "get" (get e 2) (list) fi) (list "CGET" (get e 2)))))
+(put! AT "cset" (fn (e fi) (if (dyn? fi (get e 2)) (box-op "put!" (get e 2) (list (get e 3)) fi) (list "CSET" (get e 2) (annot (get e 3) fi)))))
 (put! AT "for" (fn (e fi) (at-from (list "FOR" (get e 2)) e 3 fi)))
 (put! AT "at" (fn (e fi) (if (st? e) (annot (get e 3) fi) (list "ATL" (annot (get e 2) fi) (annot (get e 3) fi)))))
 (put! AT "loop" (fn (e fi) (list "WHILED" (annot (get e 2) fi) (annot (get e 3) fi))))
@@ -464,9 +664,9 @@
 (put! AT "letv" (fn (e fi) (list "LETV" (get e 2) (annot (get e 3) fi) (annot (get e 4) fi))))
 (put! AT "va" (fn (e fi) (list "VA" (get e 2) (annot (get e 3) fi))))
 (put! AT "vaview" (fn (e fi) (at-from (list "VAVIEW" (get e 2) (get e 3)) e 4 fi)))
-(put! AT "throw*" (fn (e fi) (at-from (list "THROWS" (get e 2)) e 3 fi)))
-(put! AT "esc" (fn (e fi) (list "ESC" (get e 2) (get e 3) (annot (get e 4) fi))))
-(put! AT "throw" (fn (e fi) (list "THROW" (get e 2) (annot (get e 3) fi))))
+(put! AT "throw*" (fn (e fi) (at-from (list (if (dyn? fi (get e 2)) "THROWSD" "THROWS") (get e 2)) e 3 fi)))
+(put! AT "esc" (fn (e fi) (list (if (dyn? fi (get e 3)) "ESCD" "ESC") (get e 2) (get e 3) (annot (get e 4) fi))))
+(put! AT "throw" (fn (e fi) (list (if (dyn? fi (get e 2)) "THROWD" "THROW") (get e 2) (annot (get e 3) fi))))
 (put! AT "gget" (fn (e fi) (list "GGET" (annot (get e 2) fi))))
 (put! AT "gset" (fn (e fi) (list "GSET" (annot (get e 2) fi) (annot (get e 3) fi))))
 
@@ -537,6 +737,7 @@
     (set! GEN (table))
     (set! SOME-DYN (table))
     (each-fn names (fn (g) (put! g "helper" (helper? g)) (put! g "base" (get g "name")) (put! GEN (get g "name") (table)) (put! SOME-DYN (get g "name") (table))))
+    (walked-params names)
     (set! LIVE (list entry))
     (let ((key (.. entry "@")))
       (while (<= i (len division))
@@ -547,7 +748,8 @@
     (set! CHANGED #t)
     (while CHANGED
       (set! CHANGED #f)
-      (each-fn LIVE an-fn-body))
+      (each-fn LIVE an-fn-body)
+      (each-fn LIVE fn-cell-flow))
     (set! NODES 0)
     (set! NODE-PREFIX (.. entry "#"))
     (let ((final (table)))

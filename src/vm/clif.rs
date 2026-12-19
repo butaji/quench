@@ -206,6 +206,25 @@ fn tier(t: &mut Tiers, func: usize, src: Option<&Source>) -> Option<usize> {
     entry
 }
 
+/// If cell `c` holds a tier-up stub, makes `h` the handler its stub runs and returns true.
+///
+/// # Safety
+/// `c` is a live translated cell.
+pub unsafe fn restub(c: *mut u64, h: u64) -> bool {
+    // SAFETY: as this function's contract.
+    if TRAMPS.get().is_none_or(|t| unsafe { *c } as usize != t.2) {
+        return false;
+    }
+    let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
+    match guard.as_mut().and_then(|t| t.stubs.get_mut(&(c as usize))) {
+        Some(stub) => {
+            stub.saved = h as usize;
+            true
+        }
+        None => false,
+    }
+}
+
 /// The handler word of a function's stub cell: `ql_stub_c` once compiled handlers run, else `release`.
 pub fn stub_word(release: usize) -> usize {
     if BODIES.get().is_some() { tramps().1 } else { release }

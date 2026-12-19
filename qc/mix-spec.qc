@@ -315,10 +315,15 @@
 
 (define (sd-frame e t env st)
   (cond ((= t "CELL") (sd-cell e env st))
+        ((= t "CELLD") (sd-box (sx (get e 3) env st) (get e 2) (get e 4) env st))
+        ((= t "STEALD") (sd-box (get env (get e 3)) (get e 2) (get e 4) env st))
         ((= t "STEAL") (sd-steal e env st))
         ((= t "CGET") (get (get env (get e 2)) 2))
         ((= t "CSET") (sd-cset (get (get env (get e 2)) 2) (sx (get e 3) env st) st))
         ((= t "ESC") (sd-escape e env st))
+        ((= t "ESCD") (sd-run-escape e env st))
+        ((= t "THROWD") (code2 "throw" (get env (get e 2)) (sx (get e 3) env st)))
+        ((= t "THROWSD") (prepend "call*" (prepend "throw" (prepend (get env (get e 2)) (sx-list e 3 env st)))))
         ((= t "FOR") (sd-for e env st))
         ((= t "THROW") (sd-throw e env st))
         (else (sd-values e t env st))))
@@ -424,12 +429,18 @@
 
 ; ("MEMO" f args...): a call of f specialized to its static arguments, the program point
 ; (f, static values) memoized in the seen list.
+; A static nil in a memo key: a list holds no nil (its length would end there), so nil is this
+; record, named by its own id like a two-level node (point.rs).
+(define NIL-KEY (let ((t (table))) (put! t "id" "nil%") t))
+(define (static-key v) (if (= v nil) NIL-KEY v))
+(define (static-of-key v) (if (= v NIL-KEY) nil v))
+
 (define (sd-memo e env st)
   (let ((f (get e 2)) (key (table)) (args (code-table)) (i 1))
     (while (<= i (len (get f F-SLOTS)))
       (if (get (get f F-DYN) i)
           (code-add! args (sx (get e (+ i 2)) env st))
-          (push key (sv (get e (+ i 2)) env st)))
+          (push key (static-key (sv (get e (+ i 2)) env st))))
       (set! i (+ i 1)))
     (prepend (memo-name (get f F-NAME) key st) args)))
 
@@ -445,6 +456,15 @@
   (let ((k (list (get e 2) (get st "fnd") (+ (get st "wd") 1))))
     (let ((body (sx (get e 4) (assoc env (get e 3) k) st)))
       (if (get k ESC-LABEL) (code2 "do" body (code1 "label" (get k ESC-LABEL))) body))))
+
+; ("ESCD" kind slot body): a run-time escape (mixrt.rs): (with-return (fn (k) body)), its body a
+; residual function of its own.
+(define ESCAPE-MAKERS (let ((t (table))) (put! t "ret" "with-return") (put! t "brk" "with-break") (put! t "jmp" "with-goto") t))
+
+(define (sd-run-escape e env st)
+  (let ((k (fresh st #f)) (params (code-table)))
+    (code-add! params k)
+    (code1 (get ESCAPE-MAKERS (get e 2)) (fn-residual params (get e 4) (assoc env (get e 3) k) st))))
 
 (define (sd-throw e env st)
   (let ((k (get env (get e 2))))
@@ -466,7 +486,7 @@
             (code-add! params v)
             (put! env (get (get f F-SLOTS) i) v))
           (do (set! k (+ k 1))
-              (put! env (get (get f F-SLOTS) i) (get key k))))
+              (put! env (get (get f F-SLOTS) i) (static-of-key (get key k)))))
       (set! i (+ i 1)))
     (put! st "fnd" 0)
     (put! st "wd" 0)
