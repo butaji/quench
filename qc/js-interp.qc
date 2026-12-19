@@ -471,7 +471,7 @@
 (define (ji-hoist-init stmts i all-stmts env ret is-fn)
   (if (> i (len stmts))
       (if is-fn
-          (do (ji-stmts all-stmts 1 env ret nil nil ES-UNDEF #f)
+          (do (ji-stmts all-stmts 1 env ret nil nil ES-UNDEF #t)
               (throw ret ES-UNDEF))
           (throw ret (ji-stmts all-stmts 1 env ret nil nil ES-UNDEF #t)))
       (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
@@ -574,6 +574,14 @@
                 env2)))
           env))))
 
+(define (ji-lookup-local env name)
+  (if (not env)
+      nil
+      (let ((k (get env 1)))
+        (cond ((or (= k JI-THIS) (= k JI-PARAMS) (= k "arguments")) nil)
+              ((= k name) (get env 2))
+              (else (do (js-tick) (ji-lookup-local (get env 3) name)))))))
+
 (define (ji-stmts-inner stmts i env ret brk cont last is-top)
   (if (or (not stmts) (> i (len stmts)))
       last
@@ -589,7 +597,7 @@
                (let ((cls-node (get s 2)))
                  (let ((name (get cls-node 2)))
                    (let ((cls (ji-class cls-node env)))
-                     (let ((ec (if (and is-top name) (ic-lookup env name) nil)))
+                     (let ((ec (if (and is-top name) (ji-lookup-local env name) nil)))
                        (if (and is-top name (not (ic-has? env "arguments")) (not (ic-has? env JI-PARAMS)))
                            (es-global-lex-set name cls #f))
                        (if ec
@@ -614,10 +622,10 @@
             (is-using (or (= vkind "using") (= vkind "await using")))
             (is-async-u (= vkind "await using")))
         (let ((pat (get d 2)) (init (get d 3)))
-          (let ((val (if init (ji-expr init env) ES-UNDEF)))
+          (let ((val (if init (ji-expr-named init env (if (= (kind pat) "string") pat nil)) ES-UNDEF)))
             (if is-using (ji-register-dispose env val is-async-u))
             (if (= (kind pat) "string")
-                (let ((ec (if is-top (ic-lookup env pat) nil)))
+                (let ((ec (if is-top (ji-lookup-local env pat) nil)))
                   (if init (ji-set-fn-name val init pat))
                   (if (and is-top (not (ic-has? env "arguments")) (not (ic-has? env JI-PARAMS)))
                       (es-global-lex-set pat val is-const))
@@ -638,7 +646,7 @@
       (let ((d (get decls j)))
         (let ((pat (get d 2)) (init (get d 3)))
           (if init
-              (let ((val (ji-expr init env)))
+              (let ((val (ji-expr-named init env (if (= (kind pat) "string") pat nil))))
                 (if (= (kind pat) "string")
                     (let ((wc (ic-lookup env JI-WITH)))
                       (ji-set-fn-name val init pat)
@@ -802,7 +810,7 @@
             (is-using (or (= vkind "using") (= vkind "await using")))
             (is-async-u (= vkind "await using")))
         (let ((pat (get d 2)) (init (get d 3)))
-          (let ((val (if init (ji-expr init env) ES-UNDEF)))
+          (let ((val (if init (ji-expr-named init env (if (= (kind pat) "string") pat nil)) ES-UNDEF)))
             (if is-using (ji-register-dispose env val is-async-u))
             (if (= (kind pat) "string")
                 (let ((c (cell val pat #t)))
@@ -1969,7 +1977,7 @@
       env
       (let ((d (get decls j)) (is-const (= vkind "const")))
         (let ((pat (get d 2)) (init (get d 3)))
-          (let ((val (if init (ji-expr init env) ES-UNDEF)))
+          (let ((val (if init (ji-expr-named init env (if (= (kind pat) "string") pat nil)) ES-UNDEF)))
             (if (= (kind pat) "string")
                 (let ((ec (ic-lookup env pat)))
                   (if init (ji-set-fn-name val init pat))
@@ -2260,7 +2268,15 @@
                           (rawset descs sk d))))))))
           (ji-init-inst-fields this-val fields (+ i 1) n pmap))))
 
+(define (ji-expr-named e env def-name)
+  (if (and def-name (= (kind e) "table") (= (get e 1) "Class") (not (get e 2)))
+      (ji-class-named e env def-name)
+      (ji-expr e env)))
+
 (define (ji-class cls-node env)
+  (ji-class-named cls-node env nil))
+
+(define (ji-class-named cls-node env def-name)
   (let ((name (get cls-node 2))
         (super-expr (get cls-node 3))
         (ctor-node (get cls-node 4))
@@ -2305,7 +2321,7 @@
                                                       base-cenv)))
                                     (ji-bind-params cparams 1 args ctor-env
                                       (fn (env2) (ic-body cbody env2)))))))
-                            (if name name "")
+                            (if name name (if def-name def-name ""))
                             (ji-fn-length cparams 1)))
                         (es-fn-wrap
                           (fn (this-val args)
@@ -2313,7 +2329,7 @@
                                 (es-fn-call super-cls this-val args))
                             (ji-init-inst-fields this-val inst-fields 0 (es-arr-len inst-fields) pmap)
                             this-val)
-                          (if name name "")
+                          (if name name (if def-name def-name ""))
                           0))))
           (if super-proto
               (es-set-proto (es-obj-get ctor "prototype") super-proto))
@@ -2359,8 +2375,9 @@
                                (ji-priv-def ctor (ji-priv-tok-def pmap key) "field" sv)
                                (es-obj-set ctor key sv))))))
                     ((= mkind "static-block")
-                     (let ((tc (cell ctor JI-THIS #t)))
-                       (let ((senv (list JI-THIS tc menv)))
+                     (let ((tc (cell ctor JI-THIS #t))
+                           (plc (cell nil JI-PARAMS #t)))
+                       (let ((senv (list JI-PARAMS plc (list JI-THIS tc menv))))
                          (ic-body val-node senv))))
                     ((= mkind "field")
                      (let ((rec (table)))

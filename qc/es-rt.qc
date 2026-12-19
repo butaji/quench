@@ -3237,8 +3237,9 @@
       (es-def-method R "set"
         (fn (this args)
           (let ((o (es-require-obj (es-arg args 0) "Reflect.set"))
+                (pk (es-prop-key (es-arg args 1)))
                 (recv (if (>= (es-arg-len args) 4) (es-arg args 3) (es-arg args 0))))
-            (let-values ((ok res) (pcall (fn () (es-obj-set-recv o (es-arg args 1) (es-arg args 2) recv #t))))
+            (let-values ((ok res) (pcall (fn () (es-obj-set-recv o pk (es-arg args 2) recv #t))))
               ok))) 3)
       (es-def-method R "has"
         (fn (this args) (es-in (es-arg args 1) (es-require-obj (es-arg args 0) "Reflect.has"))) 2)
@@ -3287,19 +3288,19 @@
       (es-def-method R "defineProperty"
         (fn (this args)
           (let ((o (es-require-obj (es-arg args 0) "Reflect.defineProperty"))
+                (pk (es-prop-key (es-arg args 1)))
                 (desc (es-require-obj (es-arg args 2) "Reflect.defineProperty")))
             (if (es-proxy? o)
                 (let ((trap (es-proxy-trap o "defineProperty"))
                       (target (rawget o ES-PROXY-TARGET))
-                      (handler (rawget o ES-PROXY-HANDLER))
-                      (pk (es-prop-key (es-arg args 1))))
+                      (handler (rawget o ES-PROXY-HANDLER)))
                   (if (es-nil? trap)
                       (let-values ((ok res) (pcall (fn () (es-define-prop target pk desc)))) ok)
                       (let ((ok (es-to-bool (es-fn-call trap handler (es-args-3 target pk desc)))))
                         (if (not ok)
                             #f
                             (do (es-check-proxy-def-invariants target pk desc) #t)))))
-                (let-values ((ok res) (pcall (fn () (es-define-prop o (es-arg args 1) desc)))) ok)))) 3)
+                (let-values ((ok res) (pcall (fn () (es-define-prop o pk desc)))) ok)))) 3)
       (es-def-method R "getOwnPropertyDescriptor"
         (fn (this args) (es-desc-obj (es-get-own-desc (es-require-obj (es-arg args 0) "Reflect.getOwnPropertyDescriptor") (es-arg args 1)))) 2)
       (es-def-method R "isExtensible"
