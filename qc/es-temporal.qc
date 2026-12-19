@@ -1716,10 +1716,12 @@
         (tm-round-diff-ns (fn (diff-ns opts allow-day)
           (let ((su (rawget opts "smallestUnit")) (ri (rawget opts "roundingIncrement")) (rm (rawget opts "roundingMode")))
             (if (and (es-undef? su) (es-undef? ri)) diff-ns
-                (let ((sus (if (es-undef? su) "nanosecond" su)))
+                (let ((sus (if (es-undef? su) "nanosecond" su)) (inc (if (es-undef? ri) 1 ri)))
                   (if (or (= sus "year") (= sus "years") (= sus "month") (= sus "months")) diff-ns
                       (let ((unit-ns (if (or (= sus "week") (= sus "weeks")) 604800000000000 (tm-unit-ns sus allow-day))))
-                        (tm-round-ns diff-ns (* unit-ns (if (es-undef? ri) 1 ri)) (if (es-undef? rm) "trunc" rm)))))))))
+                        (if (and (not (es-undef? ri)) (not (= sus "week")) (not (= sus "weeks")) (not (= sus "day")) (not (= sus "days")))
+                            (tm-check-round-inc sus inc) #t)
+                        (tm-round-ns diff-ns (* unit-ns inc) (if (es-undef? rm) "trunc" rm)))))))))
         (tm-round-int-opt (fn (val opts u1 u2)
           (let ((su (rawget opts "smallestUnit")) (ri (rawget opts "roundingIncrement")) (rm (rawget opts "roundingMode")))
             (if (or (and (not (es-undef? su)) (or (= su u1) (= su u2)))

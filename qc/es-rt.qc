@@ -2095,7 +2095,13 @@
                 (if (not (es-undef? props)) (es-define-props o props)))
               o))) 2)
       (es-def-method ObjectCtor "getPrototypeOf" (fn (this args) (let ((o (es-arg args 0))) (if (es-nullish? o) (es-throw-type-error "Cannot convert undefined or null to object")) (es-get-proto o))) 1)
-      (es-def-method ObjectCtor "setPrototypeOf" (fn (this args) (let ((o (es-arg args 0))) (if (es-nullish? o) (es-throw-type-error "Object.setPrototypeOf called on null or undefined")) (es-set-proto o (es-arg args 1)))) 2)
+      (es-def-method ObjectCtor "setPrototypeOf"
+        (fn (this args)
+          (let ((o (es-arg args 0)) (p (es-arg args 1)))
+            (if (es-nullish? o) (es-throw-type-error "Object.setPrototypeOf called on null or undefined"))
+            (if (and (not (es-null? p)) (not (es-object-or-fn? p)))
+                (es-throw-type-error "Object prototype may only be an Object or null"))
+            (es-set-proto o p))) 2)
       (es-def-method ObjectCtor "defineProperty"
         (fn (this args) (es-define-prop (es-arg args 0) (es-arg args 1) (es-arg args 2))) 3)
       (es-def-method ObjectCtor "defineProperties"
