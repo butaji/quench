@@ -2,7 +2,7 @@
 //! compiled by the bootstrap compiler.
 
 use super::*;
-use super::lua_cost::{AWFY_DIR, LUA_INTERP, compiler_fn, lua_vm, stems};
+use super::lua_cost::{AWFY_DIR, LUA_INTERP, lua_vm, stems};
 use crate::vm::Roots;
 use crate::qc::primitives::take_proto;
 use crate::laws;
@@ -10,11 +10,12 @@ use crate::laws;
 laws! {
 
 /// How a Lua chunk becomes residual QuenchCode: the first projection (mix on lua-interp), or the
-/// second (the Lua compiler cogen made of lua-interp, its residual Blocks).
+/// second: the Lua compiler cogen makes of lua-interp, natively compiled (qc/gen/lua-compiler.qc,
+/// which `seed_lua_compiler_is_cogen_of_lua_interp` proves cogen's).
 #[derive(Clone, Copy)]
-enum Projection<'a> {
+enum Projection {
     First,
-    Second(&'a str),
+    Second,
 }
 
 /// The residual program of `chunk` by the projection, rooted in `r`.
@@ -28,8 +29,8 @@ fn residual_of(vm: &mut Vm, r: &mut Roots, by: Projection, chunk: Value) -> Resu
             let prefix = vm.string(b"lua");
             call(vm, "mix", &[prog, entry, division, svals, prefix])?
         }
-        Projection::Second(compiler) => {
-            let f = compiler_fn(vm, r, compiler)?;
+        Projection::Second => {
+            let f = super::lua_cost::native_compiler(vm, r);
             super::project::generate(vm, r, f, chunk, "lua")?
         }
     };
@@ -137,9 +138,8 @@ fn first_projection_of_lua_interp_runs_lua() {
 /// corpus needs running through one of them only (the second, `second_projection_of_lua_interp`).
 #[law]
 fn second_projection_of_lua_interp_is_the_first() {
-    let g = super::project::compiler(&super::project::LUA_INTERP).unwrap();
     let by = |p: Projection| projection_counted(&mut lua_vm(b"1"), p, SAMPLE, "t").unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(by(Projection::Second(&g.blocks)), by(Projection::First));
+    assert_eq!(by(Projection::Second), by(Projection::First));
 }
 
 /// The corpus by the first projection, a report on request (QL_P1): the second projection makes
@@ -227,7 +227,7 @@ fn report_awfy(by: Projection, name: &str) -> (String, bool) {
 fn label(by: Projection) -> &'static str {
     match by {
         Projection::First => "P1",
-        Projection::Second(_) => "P2",
+        Projection::Second => "P2",
     }
 }
 
@@ -250,12 +250,7 @@ fn first_projection_on_awfy() {
 /// AWFY programs go first (the longest), and both kinds run as one parallel batch.
 #[law]
 fn second_projection_of_lua_interp() {
-    let g = match super::project::compiler(&super::project::LUA_INTERP) {
-        Ok(g) => g,
-        Err(e) => return eprintln!("lua compiler: {}", e.lines().next().unwrap_or("")),
-    };
-    eprintln!("lua compiler: {} definitions, {} bytes", g.blocks.lines().count(), g.blocks.len());
-    let by = Projection::Second(&g.blocks);
+    let by = Projection::Second;
     let jobs: Vec<Program> = awfy_names().into_iter().map(Program::Awfy).chain(corpus_names().into_iter().map(Program::Corpus)).collect();
     let (mut pass, mut fail, mut lines, mut unlawful) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for o in crate::parallel::map(&jobs, |p| run_program(by, p)) {
@@ -287,7 +282,8 @@ fn generated_compiler_probe() {
     vm.rooted(|vm, r| {
         let chunk = crate::lua::load::source(vm, &src, &name).unwrap();
         let chunk = r.push(vm, chunk);
-        residual_of(vm, r, Projection::Second(&blocks), chunk).unwrap();
+        let f = super::lua_cost::compiler_fn(vm, r, &blocks).unwrap();
+        super::project::generate(vm, r, f, chunk, "lua").unwrap();
     });
     #[cfg(feature = "prof")]
     crate::vm::prof::report();
