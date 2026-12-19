@@ -20,6 +20,12 @@ pub struct Marker {
 }
 
 impl Marker {
+    pub fn new(gray: Vec<Value>, funs: Vec<*const Fun>) -> Self {
+        Marker { gray, funs }
+    }
+    pub fn into_parts(self) -> (Vec<Value>, Vec<*const Fun>) {
+        (self.gray, self.funs)
+    }
     #[inline]
     pub fn value(&mut self, v: Value) {
         // SAFETY: a value's heap reference is a live object of its tag's kind.

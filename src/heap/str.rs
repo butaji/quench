@@ -61,6 +61,12 @@ impl Interner {
     pub fn new() -> Interner {
         Interner { slots: vec![null_mut(); INTERN_MIN], count: 0 }
     }
+    pub fn len(&self) -> usize {
+        self.count
+    }
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
     /// The interned string of `b`, and whether it was made now.
     pub fn intern(&mut self, arena: &mut Arena, b: &[u8]) -> (*mut Str, bool) {
         let h = hash_bytes(b);
