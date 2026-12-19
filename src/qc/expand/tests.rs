@@ -114,3 +114,18 @@ fn fractal_pure_sugar_lowers_and_optimizes() {
     let out = lowered(combo);
     assert!(crate::qc::purity::check(path, &out).is_ok());
 }
+
+/// `each`, `let*`, multi-body `match`, `else`, `(or ...)`, and nested structural patterns lower
+/// cleanly into core QuenchCode (`for`, `let`, `if`, `or`, `and`, `get`).
+#[test]
+fn fractal_each_let_star_and_nested_match() {
+    let e2 = lowered("(each (x xs) (f x))");
+    assert!(e2.contains("(for (__i") && e2.contains("(len __e") && e2.contains("(get __e"), "{e2}");
+    let e3 = lowered("(each (i x xs) (f i x))");
+    assert!(e3.contains("(for (i 1 (len __e") && e3.contains("(x (get __e"), "{e3}");
+    let ls = lowered("(let* (((a b) p) (c (+ a b))) c)");
+    assert!(ls.contains("(let ((__d") && ls.contains("(c (+ a b))"), "{ls}");
+    let nm = lowered("(match s ((For (VarDecl _ ds) _ _ body) (f ds) (g body)) ((or \"a\" \"b\") 1) (else 0))");
+    assert!(nm.contains("(= (get __m0 1) \"For\")") && nm.contains("(= (get __m1 1) \"VarDecl\")") && nm.contains("(do (f ds) (g body))") && nm.contains("(or (= __m0 \"a\") (= __m0 \"b\"))"), "{nm}");
+    assert_eq!(lowered("'(each (x xs) x)"), "(quote (each (x xs) x)) ");
+}

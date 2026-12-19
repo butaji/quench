@@ -1,13 +1,20 @@
 //! Fractal pure syntactic sugar lowered before `unique::lower`, keeping the core language tiny
 //! and every enrichment 100% pure functional:
-//! - `(match expr (pat body) ...)` — structural pattern match (leaves ordinary calls untouched)
+//! - `(match expr (pat body...) ...)` — fractal nested structural pattern match (leaves ordinary calls untouched)
 //! - `(let ((pat expr) ...) body...)` — positional vector destructuring with `_` wildcards
+//! - `(let* ((pat expr) ...) body...)` — sequential bindings (composes fractally with destructuring `let`)
 //! - `(let name ((x init) ...) body...)` — named `let` tail-recursive loops
+//! - `(each (x list) body...)` / `(each (i x list) body...)` — native `for` loop over list items
 //! - `(record k1 v1 ...)` — table-literal builder lowered to in-place `put!` by `unique::lower`
 //! - `(-> x step...)` / `(->> x step...)` — thread-first / thread-last pipes
 //! - `(when c body...)` / `(unless c body...)` — one-armed conditionals
 
-use crate::block::{Blocks, Ref};
+use crate::block::{Blocks, Head, Ref};
+
+fn str_lit(b: &mut Blocks, bytes: &[u8]) -> Ref {
+    let s = b.string(bytes);
+    b.node_of(&[Ref::head(Head::Quote), s])
+}
 
 /// Lowers all pure syntactic sugar forms bottom-up throughout `e`, re-lowering expanded forms so
 /// every form composes fractally inside every other form.
@@ -46,6 +53,8 @@ fn desugar(b: &mut Blocks, items: &[Ref], next: &mut usize) -> Option<Ref> {
     match head {
         "match" => desugar_match(b, items, next),
         "let" => desugar_let(b, items, next),
+        "let*" => desugar_let_star(b, items),
+        "each" => desugar_each(b, items, next),
         "record" => desugar_record(b, items),
         "->" => desugar_thread(b, items, true),
         "->>" => desugar_thread(b, items, false),
@@ -193,8 +202,59 @@ fn desugar_named_let(b: &mut Blocks, name: Ref, binds_ref: Ref, body: &[Ref]) ->
     b.node_of(&[s_letrec, rec_binds, call_ref])
 }
 
+fn fresh(b: &mut Blocks, prefix: &str, next: &mut usize) -> Ref {
+    let s = b.symbol(format!("{prefix}{next}").as_bytes());
+    *next += 1;
+    s
+}
+
+fn desugar_let_star(b: &mut Blocks, items: &[Ref]) -> Option<Ref> {
+    let [_, binds_ref, body @ ..] = items else { return None };
+    if !is_binding_list(b, *binds_ref) || body.is_empty() {
+        return None;
+    }
+    let binds = b.list(*binds_ref)?.to_vec();
+    let mut acc = wrap_body(b, body);
+    for pair in binds.into_iter().rev() {
+        let s_let = b.symbol(b"let");
+        let one = b.node_of(&[pair]);
+        acc = b.node_of(&[s_let, one, acc]);
+    }
+    Some(acc)
+}
+
+fn desugar_each(b: &mut Blocks, items: &[Ref], next: &mut usize) -> Option<Ref> {
+    let [_, head_ref, body @ ..] = items else { return None };
+    let head = b.list(*head_ref)?.to_vec();
+    if body.is_empty() {
+        return None;
+    }
+    let (idx, item, list_expr) = match head[..] {
+        [x, xs] => (fresh(b, "__i", next), x, xs),
+        [i, x, xs] => (i, x, xs),
+        _ => return None,
+    };
+    let tmp = fresh(b, "__e", next);
+    let one = b.int(1);
+    let s_len = b.symbol(b"len");
+    let s_get = b.symbol(b"get");
+    let s_for = b.symbol(b"for");
+    let s_let = b.symbol(b"let");
+    let bound = b.node_of(&[s_len, tmp]);
+    let elem = b.node_of(&[s_get, tmp, idx]);
+    let inner_bind = b.node_of(&[item, elem]);
+    let inner_binds = b.node_of(&[inner_bind]);
+    let inner_body = wrap_body(b, body);
+    let inner = b.node_of(&[s_let, inner_binds, inner_body]);
+    let range = b.node_of(&[idx, one, bound]);
+    let loop_form = b.node_of(&[s_for, range, inner]);
+    let outer_bind = b.node_of(&[tmp, list_expr]);
+    let outer_binds = b.node_of(&[outer_bind]);
+    Some(b.node_of(&[s_let, outer_binds, loop_form]))
+}
+
 fn is_clause(b: &Blocks, r: Ref) -> bool {
-    b.list(r).is_some_and(|xs| xs.len() == 2)
+    b.list(r).is_some_and(|xs| xs.len() >= 2)
 }
 
 fn desugar_match(b: &mut Blocks, items: &[Ref], next: &mut usize) -> Option<Ref> {
@@ -202,56 +262,82 @@ fn desugar_match(b: &mut Blocks, items: &[Ref], next: &mut usize) -> Option<Ref>
     if clauses.is_empty() || !clauses.iter().all(|&c| is_clause(b, c)) {
         return None;
     }
-    let tmp = b.symbol(format!("__m{next}").as_bytes());
-    *next += 1;
-    let body = build_clauses(b, tmp, clauses);
+    let tmp = fresh(b, "__m", next);
+    let body = build_clauses(b, tmp, clauses, next);
     let binding = b.node_of(&[tmp, *scrut]);
     let bindings = b.node_of(&[binding]);
     let s_let = b.symbol(b"let");
     Some(b.node_of(&[s_let, bindings, body]))
 }
 
-fn build_clauses(b: &mut Blocks, tmp: Ref, clauses: &[Ref]) -> Ref {
+fn build_clauses(b: &mut Blocks, tmp: Ref, clauses: &[Ref], next: &mut usize) -> Ref {
     let Some((&clause, rest)) = clauses.split_first() else {
         return b.symbol(b"nil");
     };
-    let [pat, body] = b.list(clause).expect("2-element clause") else { unreachable!() };
-    let (pat, body) = (*pat, *body);
-    if b.sym(pat) == Some("_") {
+    let parts = b.list(clause).expect("clause").to_vec();
+    let (pat, body) = (parts[0], wrap_body(b, &parts[1..]));
+    if matches!(b.sym(pat), Some("_" | "else")) {
         return body;
     }
-    let fallback = build_clauses(b, tmp, rest);
-    let (cond, binds) = compile_pat(b, tmp, pat);
+    let fallback = build_clauses(b, tmp, rest, next);
+    let (cond, binds) = compile_pat(b, tmp, pat, next);
     let then_branch = wrap_binds(b, &binds, body);
     let s_if = b.symbol(b"if");
     b.node_of(&[s_if, cond, then_branch, fallback])
 }
 
-fn compile_pat(b: &mut Blocks, tmp: Ref, pat: Ref) -> (Ref, Vec<(Ref, Ref)>) {
+fn compile_or_pat(b: &mut Blocks, tmp: Ref, alts: &[Ref]) -> (Ref, Vec<(Ref, Ref)>) {
+    let s_eq = b.symbol(b"=");
+    let s_or = b.symbol(b"or");
+    let mut tests = Vec::with_capacity(alts.len() + 1);
+    tests.push(s_or);
+    for &alt in alts {
+        tests.push(b.node_of(&[s_eq, tmp, alt]));
+    }
+    (b.node_of(&tests), Vec::new())
+}
+
+fn compile_pat(b: &mut Blocks, tmp: Ref, pat: Ref, next: &mut usize) -> (Ref, Vec<(Ref, Ref)>) {
     if let Some(items) = b.list(pat).map(<[Ref]>::to_vec)
         && b.quoted(pat).is_none()
         && let Some((&tag, fields)) = items.split_first()
     {
-        let s_and = b.symbol(b"and");
-        let s_eq = b.symbol(b"=");
-        let s_kind = b.symbol(b"kind");
-        let s_get = b.symbol(b"get");
-        let s_table = b.string(b"table");
+        if b.sym(tag) == Some("or") && !fields.is_empty() {
+            return compile_or_pat(b, tmp, fields);
+        }
+        let (s_and, s_eq, s_kind, s_get) = (b.symbol(b"and"), b.symbol(b"="), b.symbol(b"kind"), b.symbol(b"get"));
+        let s_table = str_lit(b, b"table");
         let kind_of = b.node_of(&[s_kind, tmp]);
         let is_tbl = b.node_of(&[s_eq, kind_of, s_table]);
         let one = b.int(1);
         let tag_lit = match b.sym(tag).map(|s| s.as_bytes().to_vec()) {
-            Some(bytes) => b.string(&bytes),
+            Some(bytes) => str_lit(b, &bytes),
             None => tag,
         };
         let head = b.node_of(&[s_get, tmp, one]);
         let tag_eq = b.node_of(&[s_eq, head, tag_lit]);
-        let cond = b.node_of(&[s_and, is_tbl, tag_eq]);
+        let mut cond = b.node_of(&[s_and, is_tbl, tag_eq]);
         let mut binds = Vec::new();
         for (idx, &f) in fields.iter().enumerate() {
-            if b.sym(f).is_some_and(|name| name != "_") {
-                let pos = b.int(idx as i64 + 2);
-                binds.push((f, b.node_of(&[s_get, tmp, pos])));
+            if b.sym(f) == Some("_") {
+                continue;
+            }
+            let pos = b.int(idx as i64 + 2);
+            let slot = b.node_of(&[s_get, tmp, pos]);
+            if b.sym(f).is_some() {
+                binds.push((f, slot));
+            } else {
+                let sub = fresh(b, "__m", next);
+                let (sub_cond, sub_binds) = compile_pat(b, sub, f, next);
+                let s_let = b.symbol(b"let");
+                let sb = b.node_of(&[sub, slot]);
+                let sbs = b.node_of(&[sb]);
+                let guarded = b.node_of(&[s_let, sbs, sub_cond]);
+                cond = b.node_of(&[s_and, cond, guarded]);
+                if !sub_binds.is_empty() {
+                    binds.push((sub, slot));
+                    binds.extend(sub_binds);
+                }
             }
         }
         (cond, binds)
