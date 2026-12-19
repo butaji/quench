@@ -2348,6 +2348,10 @@
                        (if is-priv
                            (ji-priv-def ctor (ji-priv-tok-def pmap key) "field" sv)
                            (es-obj-set ctor key sv))))
+                    ((= mkind "static-block")
+                     (let ((tc (cell ctor JI-THIS #t)))
+                       (let ((senv (list JI-THIS tc env)))
+                         (ic-body val-node senv))))
                     ((= mkind "field")
                      (let ((rec (table)))
                        (rawset rec "k" key)

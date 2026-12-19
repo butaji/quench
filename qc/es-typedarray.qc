@@ -51,6 +51,16 @@
        (or (rawequal (rawget ab "[[Detached]]") #t)
            (and (es-ta-is-ab? ab) (not (es-nil? (rawget ab "byteLength")))))))
 
+(define (es-ta-wrap-iter ta iter)
+  (if (es-ta-is-resizable? (rawget ta "[[ViewedArrayBuffer]]"))
+      (let ((orig (es-obj-get iter "next")))
+        (es-def-method-nc iter "next"
+          (fn (this args)
+            (if (not (es-nil? (rawget this "[[IterArr]]")))
+                (es-ta-check-not-detached ta))
+            (es-fn-call orig this args)) 0)))
+  iter)
+
 (define (es-ta-require ok msg) (if ok #t (es-throw-type-error msg)))
 (define (es-ta-require-ab this msg) (es-require-slot this "[[ArrayBufferData]]" msg))
 (define (es-ta-require-sab this msg) (es-require-slot this "[[SharedArrayBufferData]]" msg))
@@ -1390,13 +1400,13 @@
         (es-ta-def-slot-getter ta-proto "byteOffset" es-ta-require-ta es-ta-get-byte-off)
         (es-ta-def-slot-getter ta-proto "length" es-ta-require-ta es-ta-get-len)
         (es-def-method-nc ta-proto (es-well-known-sym "iterator")
-          (fn (this args) (es-ta-require-ta this "TypedArray iterator") (es-ta-check-not-detached this) (es-make-arr-iter this)) 0)
+          (fn (this args) (es-ta-require-ta this "TypedArray iterator") (es-ta-check-not-detached this) (es-ta-wrap-iter this (es-make-arr-iter this))) 0)
         (es-def-method-nc ta-proto "values"
-          (fn (this args) (es-ta-require-ta this "TypedArray.prototype.values") (es-ta-check-not-detached this) (es-make-arr-iter this)) 0)
+          (fn (this args) (es-ta-require-ta this "TypedArray.prototype.values") (es-ta-check-not-detached this) (es-ta-wrap-iter this (es-make-arr-iter this))) 0)
         (es-def-method-nc ta-proto "keys"
-          (fn (this args) (es-ta-require-ta this "TypedArray.prototype.keys") (es-ta-check-not-detached this) (es-make-arr-keys-iter this)) 0)
+          (fn (this args) (es-ta-require-ta this "TypedArray.prototype.keys") (es-ta-check-not-detached this) (es-ta-wrap-iter this (es-make-arr-keys-iter this))) 0)
         (es-def-method-nc ta-proto "entries"
-          (fn (this args) (es-ta-require-ta this "TypedArray.prototype.entries") (es-ta-check-not-detached this) (es-make-arr-entries-iter this)) 0)
+          (fn (this args) (es-ta-require-ta this "TypedArray.prototype.entries") (es-ta-check-not-detached this) (es-ta-wrap-iter this (es-make-arr-entries-iter this))) 0)
         (es-def-method-nc ta-proto "at"
           (fn (this args)
             (es-ta-require-ta this "TypedArray.prototype.at")
