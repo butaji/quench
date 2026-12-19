@@ -1,15 +1,15 @@
 //! `qx diff [-u] REV1 REV2 [FILE]`: what a source edit does to the bytecode and its cost, function
 //! by function. Each revision's sources come from `git show` (REV `.` is the working tree) and run
-//! through the run-time loading path: a `.lua` FILE is compiled by that revision's Lua compiler,
-//! a `.qc` FILE by the QuenchCode compiler, and with no FILE the Lua compiler's own sources
-//! (as one unit) are compiled.
+//! through the run-time loading path: a `.lua` FILE is compiled by that revision's generated Lua
+//! compiler, a `.qc` FILE by the QuenchCode compiler, and with no FILE the generated Lua compiler's
+//! source (as one unit) is compiled.
 
 use ql::hash::FastMap;
 use std::process::Command;
 
 use super::opcost::OpCosts;
 use super::cost::{Report, reports};
-use super::session::{LUA_SOURCES, Session, is_lua, root};
+use super::session::{GEN_PATH, Session, is_lua, root};
 
 /// The revision that means the working tree.
 const WORKTREE: &str = ".";
@@ -30,16 +30,16 @@ fn source(rev: &str, path: &str) -> Result<String, String> {
 
 /// Every function of the program `file` (the Lua compiler when `None`) as revision `rev` has it.
 fn functions(rev: &str, file: Option<&str>) -> Result<Vec<Report>, String> {
-    let lua_sources: Vec<String> = LUA_SOURCES.iter().map(|p| source(rev, p)).collect::<Result<_, _>>()?;
+    let lua_text = source(rev, GEN_PATH)?;
     let costs = OpCosts::load()?;
     match file {
         None => {
             let mut s = Session::new()?;
-            let p = s.compile_qc(lua_sources.concat().as_bytes(), COMPILER_NAME)?;
+            let p = s.compile_qc(lua_text.as_bytes(), COMPILER_NAME)?;
             Ok(reports(&mut s.vm, &p, &costs))
         }
         Some(f) if is_lua(f) => {
-            let mut s = Session::with_lua(&lua_sources)?;
+            let mut s = Session::with_lua(&lua_text)?;
             let p = s.compile_lua(source(rev, f)?.as_bytes(), f)?;
             Ok(reports(&mut s.vm, &p, &costs))
         }

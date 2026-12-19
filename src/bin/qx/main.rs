@@ -1,6 +1,6 @@
 //! `qx`: the instant feedback loop. QuenchCode and Lua run from disk on the bytecode VM, and the
-//! Lua compiler is built from `qc/lua-*.qc` at start, so no edit to a `.qc` or `.lua` file waits
-//! for rustc.
+//! Lua compiler is the generated one (`qc/gen/lua-compiler.qc`) as it is on disk at start, so no
+//! edit to a `.qc` or `.lua` file waits for rustc.
 //!
 //! ```text
 //! qx build [-o OUT]               the runtime binary: the bootstrap and its image
