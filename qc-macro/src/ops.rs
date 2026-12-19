@@ -117,6 +117,13 @@ impl<'f> Emit<'f> {
         if let Some(test) = self.kind_test(h, l, r)? {
             return Ok(test);
         }
+        // A string literal is an interned string: no other value is equal to it, and an equal one
+        // has its word (`prim::eq` decides the same), so the comparison is the words'.
+        if Head::named(h) == Some(Head::Same) && (self.string_literal(l).is_some() || self.string_literal(r).is_some()) {
+            let exprs = [l, r].into_iter().map(|e| self.expr(e, false)).collect::<R<Vec<_>>>()?;
+            let (stmts, n) = self.anf(exprs);
+            return Ok(block(stmts, t().paren(n[0].clone().p("==").add(n[1].clone()))));
+        }
         let (op, _, _, swap) = Head::named(h).and_then(comparison).ok_or("qc native: not a comparison")?;
         let fields: &[&str] = if swap { &["b", "a"] } else { &["a", "b"] };
         self.op_over(op, &[l, r], fields, Vec::new())
