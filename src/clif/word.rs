@@ -141,7 +141,7 @@ impl Cx<'_, '_> {
     }
 
     /// The integer `v` is, when an `iconst` defines it.
-    fn constant(&self, v: Value) -> Option<i64> {
+    pub fn constant(&self, v: Value) -> Option<i64> {
         let inst = self.b.func.dfg.value_def(v).inst()?;
         match self.b.func.dfg.insts[inst] {
             InstructionData::UnaryImm { opcode: Opcode::Iconst, imm } => Some(imm.bits()),

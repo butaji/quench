@@ -4,7 +4,7 @@ use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{AbiParam, InstBuilder, Value, types};
 use cranelift_module::{Linkage, Module};
 
-use crate::clif::cx::{Cx, SLOT_W1};
+use crate::clif::cx::{Cx, SLOT_W1, WORD};
 use crate::clif::jit::{HANDLER_PARAMS, handler_sig};
 use crate::clif::model::Kind;
 use crate::clif::R;
@@ -176,8 +176,13 @@ impl Cx<'_, '_> {
         Ok(self.b.use_var(t.w1))
     }
 
-    /// Continues at the cell `pc`: its handler is the cell's first word.
+    /// Continues at the cell `pc`: its handler is the cell's first word. In region mode a constant
+    /// pc of the region, with the region's base, is a jump to its block.
     pub fn dispatch(&mut self, pc: Value, base: Value) {
+        if let Some(to) = self.region_block(pc, base) {
+            self.b.ins().jump(to, &[]);
+            return;
+        }
         let handler = self.load(pc, 0);
         self.b.ins().return_call_indirect(self.handler_sig, handler, &[self.vm, pc, base]);
     }
@@ -185,6 +190,12 @@ impl Cx<'_, '_> {
     /// Continues at the next cell: its handler is read off this cell's pc before the pc moves, so
     /// the new pc takes the old one's register.
     pub fn dispatch_next(&mut self) {
+        if let Some(r) = self.region {
+            if let Some(&to) = r.blocks.get(&(r.addr + self.words as u64 * WORD as u64)) {
+                self.b.ins().jump(to, &[]);
+                return;
+            }
+        }
         let handler = self.word_at(self.words);
         let next = self.cell_addr(self.words);
         self.b.ins().return_call_indirect(self.handler_sig, handler, &[self.vm, next, self.base]);
@@ -192,6 +203,16 @@ impl Cx<'_, '_> {
 }
 
 impl Cx<'_, '_> {
+    /// The block of the region cell a dispatch to `pc` with `base` continues at, if it is one.
+    fn region_block(&self, pc: Value, base: Value) -> Option<cranelift_codegen::ir::Block> {
+        let r = self.region?;
+        if base != self.base {
+            return None;
+        }
+        let addr = self.constant(pc)? as u64;
+        r.blocks.get(&addr).copied()
+    }
+
     /// Direct `FuncRef` for shim `name` taking `n` words and returning one.
     pub fn shim_ref(&mut self, name: &str, n: usize) -> R<cranelift_codegen::ir::FuncRef> {
         if let Some(&f) = self.shim_refs.get(name) {
@@ -214,7 +235,10 @@ impl Cx<'_, '_> {
             return Ok(());
         }
         let Some(body) = path.restart.clone() else { return Ok(()) };
-        let name = format!("{}_full", self.op);
+        let name = match self.region {
+            Some(_) => format!("{}#full", self.op),
+            None => format!("{}_full", self.op),
+        };
         self.jump_to(&name)?;
         if !std::mem::replace(&mut self.path.named, true) {
             self.colds.push(crate::clif::form::Cold { name, body });

@@ -182,7 +182,11 @@ impl Cx<'_, '_> {
             self.b.ins().trap(cranelift_codegen::ir::TrapCode::unwrap_user(1));
             return Ok(Flow { ends: true, saved: true });
         }
-        let name = format!("{}_slow{}", self.op, self.declared.len());
+        // A region's cold handler is named by its Blocks, so every cell of the op shares it.
+        let name = match self.region {
+            Some(_) => format!("{}#{}", self.op, bs.iter().map(|b| b.0.to_string()).collect::<Vec<_>>().join(".")),
+            None => format!("{}_slow{}", self.op, self.declared.len()),
+        };
         self.jump_to(&name)?;
         self.colds.push(Cold { name, body: bs.to_vec() });
         Ok(Flow { ends: true, saved: true })
