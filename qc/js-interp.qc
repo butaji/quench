@@ -17,7 +17,8 @@
     "ji-try" "ji-bind-params"
     "ji-assign-target" "ji-unary" "ji-with"
     "ic-ev" "ic-body" "ic-mut?" "ji-member?"
-    "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn"))
+    "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn"
+    "ji-has-module?" "ji-has-use-strict?" "ji-hoist-lex" "ji-hoist-lex-inner" "ji-lex-names" "ji-has-using?" "ji-stmts-has-ret?" "ji-hoist-decls-direct" "ji-hoist-init-fn" "ji-decls-set"))
 
 ; ---- hooks required by qc/interp-core.qc ----
 
@@ -100,7 +101,7 @@
                  (= (get (get s 2) 1) "Str"))
             (if (= (get (get s 2) 2) "use strict")
                 #t
-                (do (js-tick) (ji-has-use-strict? stmts (+ i 1))))
+                (ji-has-use-strict? stmts (+ i 1)))
             #f))))
 
 (define (ji-has-prop obj key)
@@ -253,9 +254,8 @@
   (if (or (not cur) (= cur stop))
       acc
       (let ((k (get cur 1)))
-        (do (js-tick)
-            (ji-lex-names (get cur 3) stop
-              (if (= (kind k) "string") (list k #t acc) acc))))))
+        (ji-lex-names (get cur 3) stop
+          (if (= (kind k) "string") (list k #t acc) acc)))))
 
 (define (ji-hoist-lex-inner stmts i env)
   (if (> i (len stmts))
@@ -350,7 +350,7 @@
         (if (or (= tag "Import") (= tag "ExportNamed") (= tag "ExportDefault")
                 (= tag "ExportAll") (= tag "ExportFrom"))
             #t
-            (do (js-tick) (ji-has-module? stmts (+ i 1)))))))
+            (ji-has-module? stmts (+ i 1))))))
 
 (define (ji-mod-add-pat pat out)
   (cond ((not pat) out)
@@ -774,8 +774,21 @@
   (ji-install-caller)
   (ji-run-in script (if js-mod-cur-path (js-mod-cur-path) nil)))
 
+; The specialization entry: a script, never a module, so the module machinery (ji-mod-*) is not in
+; the binding-time analysis of its residual, where its writes into tables would make the script's own
+; AST and environment dynamic. A script with module syntax is a syntax error here.
 (define (ji-run-program script)
-  (ji-run-in script nil))
+  (let ((stmts (get script 2)))
+    (if (ji-has-module? stmts 1)
+        (es-throw-syntax-error "Cannot use import or export outside a module")
+        (let ((this-cell (cell (es-global) JI-THIS #t))
+              (base-env (list JI-MUTS nil nil)))
+          (let ((env0 (if (ji-has-use-strict? stmts 1)
+                          (let ((sc (cell #t JI-STRICT #t)))
+                            (list JI-STRICT sc (list JI-THIS this-cell base-env)))
+                          (list JI-THIS this-cell base-env))))
+            (with-return (fn (ret)
+              (ji-hoist stmts 1 (ji-hoist-lex stmts 1 env0) ret #f))))))))
 
 (define (ji-run-in script cur-path)
   (let ((stmts (get script 2)))
@@ -1712,9 +1725,11 @@
         (if (not (es-object-or-fn? res))
             (do (rawset rec "done" #t)
                 (es-throw-type-error "Iterator result is not an object"))
-            (if (es-to-bool (es-obj-get res "done"))
-                (do (rawset rec "done" #t) ES-UNDEF)
-                (es-obj-get res "value"))))))
+            (let-values ((ok2 v) (pcall (fn ()
+                                   (if (es-to-bool (es-obj-get res "done"))
+                                       (do (rawset rec "done" #t) ES-UNDEF)
+                                       (es-obj-get res "value")))))
+              (if ok2 v (do (rawset rec "done" #t) (fail v))))))))
 
 (define (ji-iter-close rec is-async)
   (if (not (rawget rec "done"))
@@ -1812,8 +1827,9 @@
 
 (define (ji-copy-data-props out src excluded)
   (if (not (es-nullish? src))
-      (let ((ks (es-own-keys src #t #t)))
-        (ji-copy-data-props-loop out src excluded ks 0 (es-arr-len ks)))))
+      (let ((o (if (es-object-or-fn? src) src (es-to-object src))))
+        (let ((ks (es-own-keys o #t #t)))
+          (ji-copy-data-props-loop out o excluded ks 0 (es-arr-len ks))))))
 
 (define (ji-obj-rest obj excluded)
   (let ((out (es-obj-new)))
@@ -2207,7 +2223,10 @@
                    ((= op "&&=") (let ((old (ji-expr target env))) (if (es-to-bool old) (ji-assign-name name (ji-expr val-expr env) env) old)))
                    ((= op "||=") (let ((old (ji-expr target env))) (if (es-to-bool old) old (ji-assign-name name (ji-expr val-expr env) env))))
                    ((= op "??=") (let ((old (ji-expr target env))) (if (es-nullish? old) (ji-assign-name name (ji-expr val-expr env) env) old)))
-                   (else (ji-assign-name name (es-assign-op op (ji-expr target env) (ji-expr val-expr env)) env)))))
+                   (else
+                    (let ((wo (ji-with-obj env name)))
+                      (let ((nv (es-assign-op op (if wo (ji-with-get wo name env) (ji-expr target env)) (ji-expr val-expr env))))
+                        (if wo (do (ji-with-set wo name nv env) nv) (ji-assign-name name nv env))))))))
           ((= ttag "Member")
            (let ((tn (get target 2)))
              (if (= (get tn 1) "Super")
@@ -2230,8 +2249,11 @@
 (define (ji-update op prefix target env)
   (let ((ttag (get target 1)))
     (cond ((= ttag "Ident")
-           (let ((old (ji-to-numeric (ji-expr target env))))
-             (let ((nv (ji-update-val op old))) (ji-assign-name (get target 2) nv env) (if (= prefix 1) nv old))))
+           (let ((name (get target 2)) (wo (ji-with-obj env (get target 2))))
+             (let ((old (ji-to-numeric (if wo (ji-with-get wo name env) (ji-expr target env)))))
+               (let ((nv (ji-update-val op old)))
+                 (if wo (ji-with-set wo name nv env) (ji-assign-name name nv env))
+                 (if (= prefix 1) nv old)))))
           ((= ttag "Member")
            (let ((tn (get target 2)))
              (if (= (get tn 1) "Super")
@@ -2411,9 +2433,8 @@
 
 (define (ji-stmts-has-ret? stmts i)
   (if (> i (len stmts)) #f
-      (do (js-tick)
-          (or (ji-stmt-has-ret? (get stmts i))
-              (ji-stmts-has-ret? stmts (+ i 1))))))
+      (or (ji-stmt-has-ret? (get stmts i))
+          (ji-stmts-has-ret? stmts (+ i 1)))))
 
 (define (ji-eval-parse v is-strict env)
   (let ((inf (ic-lookup env JI-IN-FIELD))
@@ -2505,16 +2526,27 @@
                (if (and (= is-opt 1) (es-nullish? f)) (ji-chain-short env))
                (es-fn-call f (if is-super this-val obj) (ji-args args 1 (es-arr-new) env))))))
         (else
-         (let ((wo (if (= (get callee 1) "Ident") (ji-with-obj env (get callee 2)) nil)))
-           (let ((f (if wo (ji-with-get wo (get callee 2) env) (ji-expr callee env))))
-             (if (and (= is-opt 1) (es-nullish? f)) (ji-chain-short env))
-             (let ((a (ji-args args 1 (es-arr-new) env)))
-               (if (and (= (get callee 1) "Ident") (= (get callee 2) "eval") (es-global-has "eval") (= f (es-global-get "eval")))
-                   (ji-direct-eval a env)
-                   (let ((tv (if wo wo ES-UNDEF)) (prev-nt (rawget JI-NT-STACK "v")))
-                     (rawset JI-NT-STACK "v" ES-UNDEF)
-                     (let-values ((ok res) (pcall (fn () (es-fn-call f tv a))))
-                       (rawset JI-NT-STACK "v" prev-nt) (if ok res (fail res)))))))))))
+         (let ((is-id (= (get callee 1) "Ident")))
+           (let ((wo (if is-id (ji-with-obj env (get callee 2)) nil)))
+             (let ((f (if wo
+                          (ji-with-get wo (get callee 2) env)
+                          (if is-id
+                              (let ((nm (get callee 2)))
+                                (if (= nm "undefined") ES-UNDEF
+                                    (let ((c (ic-lookup env nm)))
+                                      (if c
+                                          (let ((cv (cell-get c)))
+                                            (if (= cv JI-TDZ) (es-throw-ref-error (.. "Cannot access '" nm "' before initialization")) cv))
+                                          (es-global-get nm)))))
+                              (ji-expr callee env)))))
+               (if (and (= is-opt 1) (es-nullish? f)) (ji-chain-short env))
+               (let ((a (ji-args args 1 (es-arr-new) env)))
+                 (if (and is-id (= (get callee 2) "eval") (es-global-has "eval") (= f (es-global-get "eval")))
+                     (ji-direct-eval a env)
+                     (let ((tv (if wo wo ES-UNDEF)) (prev-nt (rawget JI-NT-STACK "v")))
+                       (rawset JI-NT-STACK "v" ES-UNDEF)
+                       (let-values ((ok res) (pcall (fn () (es-fn-call f tv a))))
+                         (rawset JI-NT-STACK "v" prev-nt) (if ok res (fail res))))))))))))
 
 (define (ji-new callee args env)
   (let ((ctor (ji-expr callee env)))
@@ -2734,7 +2766,8 @@
               ((and (= tag "Try") (ji-gen-can-step-try? s))
                (ji-gen-can-step? stmts (+ i 1) #t))
               ((and (= tag "ForOf") (not (= (get s 5) 1)) (= (get (get s 4) 1) "Block")
-                    (ji-gen-can-step? (get (get s 4) 2) 1 #f))
+                    (or (ji-gen-can-step? (get (get s 4) 2) 1 #f)
+                        (and (ji-ast-any? (get s 2) #t) (ji-gen-can-step? (get (get s 4) 2) 1 #t))))
                (ji-gen-can-step? stmts (+ i 1) #t))
               (else #f)))))
 
@@ -2855,14 +2888,35 @@
     (js-tick)
     (let ((rec (rawget fo "rec")) (bstmts (rawget fo "bstmts")) (bpc (rawget fo "bpc")))
       (if (= bpc 0)
-          (let ((val (ji-iter-step rec)))
-            (if (rawget rec "done")
-                (do (rawset st "forof" nil) (ji-gen-step-loop st body is-async))
-                (ji-assign-loop-var (rawget fo "left") val (rawget st "env")
-                  (fn (e2)
-                    (rawset fo "benv" e2)
-                    (rawset fo "bpc" 1)
-                    (ji-gen-step-forof st body is-async)))))
+          (let ((has-lval (rawget fo "has-lval")))
+            (let ((val (if has-lval (rawget fo "lval") (ji-iter-step rec))))
+              (if (and (not has-lval) (rawget rec "done"))
+                  (do (rawset st "forof" nil) (ji-gen-step-loop st body is-async))
+                  (let ((left (rawget fo "left")))
+                    (if (ji-ast-any? left #t)
+                        (let ((vals (let ((old (rawget st "yvals"))) (if old old (es-arr-new))))
+                              (rep (table)))
+                          (rawset rep "vals" vals) (rawset rep "i" 0)
+                          (rawset rep "y" #f) (rawset rep "v" ES-UNDEF)
+                          (rawset fo "has-lval" #t) (rawset fo "lval" val)
+                          (with-break (fn (yk)
+                            (rawset rep "k" yk)
+                            (let ((yrc (cell rep JI-YREP #t)))
+                              (ji-assign-loop-var left val (list JI-YREP yrc (rawget st "env"))
+                                (fn (e2) (rawset rep "env" e2))))))
+                          (if (rawget rep "y")
+                              (do (rawset st "yvals" vals)
+                                  (rawset st "yclose" (rawget rep "yclose"))
+                                  (ji-gen-wrap-res is-async (rawget rep "v") #f))
+                              (do (rawset st "yvals" nil) (rawset st "yclose" nil)
+                                  (rawset fo "has-lval" #f) (rawset fo "lval" nil)
+                                  (rawset fo "benv" (rawget rep "env")) (rawset fo "bpc" 1)
+                                  (ji-gen-step-forof st body is-async))))
+                        (ji-assign-loop-var left val (rawget st "env")
+                          (fn (e2)
+                            (rawset fo "benv" e2)
+                            (rawset fo "bpc" 1)
+                            (ji-gen-step-forof st body is-async))))))))
           (if (> bpc (len bstmts))
               (let ((tf (rawget fo "tstack")))
                 (if tf
