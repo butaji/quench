@@ -503,7 +503,7 @@
           (let ((f (ji-make-func s env)))
             (cell-set! tc f)
             (if (not (ic-lookup env "arguments")) (es-obj-set (es-global) name f))
-            (list name (cell f name #t) env))
+            (let ((jcell (cell f name #t))) (list name jcell env)))
           env))))
 
 (define (ji-stmts-inner stmts i env ret brk cont last is-top)
