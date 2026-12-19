@@ -58,8 +58,12 @@ impl Cx<'_, '_> {
     }
 
     pub fn seq(&mut self, bs: &[Ref], mut saved: bool) -> R<Flow> {
+        let tail = self.tail;
         for (n, &b) in bs.iter().enumerate() {
-            let flow = self.block(b, saved)?;
+            self.tail = tail && n + 1 == bs.len();
+            let flow = self.block(b, saved);
+            self.tail = tail;
+            let flow = flow?;
             saved = flow.saved;
             if flow.ends {
                 if n + 1 < bs.len() {
@@ -84,9 +88,14 @@ impl Cx<'_, '_> {
         };
         self.path.failed = outer;
         self.proved.truncate(depth);
-        if !flow.ends {
-            self.b.ins().jump(join, &[]);
+        if flow.ends {
+            return Ok(flow);
         }
+        if self.tail {
+            self.dispatch_next();
+            return Ok(Flow { ends: true, ..flow });
+        }
+        self.b.ins().jump(join, &[]);
         Ok(flow)
     }
 
