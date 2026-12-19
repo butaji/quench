@@ -18,6 +18,22 @@ pub fn install(vm: &mut Vm) -> Result<(), String> {
     Ok(())
 }
 
+/// The VM a Lua runtime starts with: the libraries open and the Lua compiler of `sources` (the
+/// `qc/lua-*.qc` text) installed. When `sources` are the ones this binary was compiled from, that
+/// compiler is the native one; otherwise it is compiled from them and runs as bytecode.
+pub fn startup(sources: &str) -> Result<Vm, String> {
+    let mut vm = Vm::new();
+    if sources == crate::qc::native::LUA_TEXT {
+        install(&mut vm)?;
+        return Ok(vm);
+    }
+    primitives::register(&mut vm);
+    let qc = crate::qc::boot::compiler(&mut vm)?;
+    let compile = crate::qc::boot::lua_compiler(&mut vm, qc, sources)?;
+    install_compiler(&mut vm, compile);
+    Ok(vm)
+}
+
 /// Makes `compile`, a `lua-compile` function however it was built, the VM's Lua compiler.
 pub fn install_compiler(vm: &mut Vm, compile: Value) {
     vm.set_global(COMPILE, compile);
@@ -25,20 +41,22 @@ pub fn install_compiler(vm: &mut Vm, compile: Value) {
 }
 
 /// Runs the Lua script `args[0]` as `lua5.4 script args...` does, once `install`ed.
-pub fn run_script(vm: &mut Vm, args: &[String]) -> Result<(), String> {
-    let script = args.first().ok_or("usage: script.lua [args...]")?;
-    let src = std::fs::read(script).map_err(|e| format!("cannot open {script}: {e}"))?;
+pub fn run_script<A: AsRef<[u8]>>(vm: &mut Vm, args: &[A]) -> Result<(), String> {
+    let script = args.first().ok_or("usage: script.lua [args...]")?.as_ref();
+    let name = String::from_utf8_lossy(script);
+    let path = <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(script);
+    let src = std::fs::read(path).map_err(|e| format!("cannot open {name}: {e}"))?;
     set_arg(vm, args);
     let shown = |vm: &mut Vm, e| String::from_utf8_lossy(&vm.print_value(e)).into_owned();
-    let f = load(vm, &src, script).map_err(|e| shown(vm, e))?;
+    let f = load(vm, &src, &name).map_err(|e| shown(vm, e))?;
     vm.call(f, &[]).map(drop).map_err(|e| shown(vm, e))
 }
 
 /// The global `arg`: the script at 0 and its arguments after it.
-pub fn set_arg(vm: &mut Vm, args: &[String]) {
+pub fn set_arg<A: AsRef<[u8]>>(vm: &mut Vm, args: &[A]) {
     let arg = vm.table();
     for (i, a) in args.iter().enumerate() {
-        let s = vm.string(a.as_bytes());
+        let s = vm.string(a.as_ref());
         vm.set(arg, Value::int(i as i64), s).expect("an integer key");
     }
     vm.set_global("arg", arg);
@@ -98,7 +116,7 @@ pub fn chunk_id(name: &[u8]) -> String {
 }
 
 /// Lua's `load(chunk [, chunkname])` for a string chunk: the function, or nil and the message.
-fn load_native(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+pub(crate) fn load_native(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let chunk = vm.arg(a, 0);
     let Some(src) = vm.str_bytes(chunk).map(<[u8]>::to_vec) else {
         let msg = vm.string(b"load: only string chunks are supported");

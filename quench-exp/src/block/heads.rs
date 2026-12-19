@@ -47,7 +47,6 @@ heads! {
     Define = "define", Fn = "fn", Let = "let", LetValues = "let-values", For = "for", Cond = "cond",
     Else = "else", Get = "get", Put = "put!", Set = "set!", Kind = "kind", Same = "=",
     Wildcard = "_", Ellipsis = "...",
-    // QuenchCode's derived forms (see `qc::expand`).
-    Defmacro = "defmacro", Defnative = "defnative", Record = "record", Module = "module",
-    Match = "match", Edge = "edge",
+    // The declaration of edge functions (see `qc::expand`).
+    Edge = "edge",
 }

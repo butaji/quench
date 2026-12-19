@@ -60,14 +60,6 @@ pub fn params_of<'b>(b: &Blocks, params: &'b [Ref]) -> (&'b [Ref], bool) {
     }
 }
 
-/// A `defnative`: its QuenchCode name, function, fixed parameter count and whether it takes varargs.
-pub struct Native {
-    pub name: String,
-    pub lambda: usize,
-    pub params: usize,
-    pub vararg: bool,
-}
-
 pub struct Emit<'f> {
     pub facts: &'f Facts,
     /// The program's source.
@@ -83,9 +75,6 @@ pub struct Emit<'f> {
     pub items: Vec<T>,
     /// The inline-cache sites of constant-key field accesses so far.
     pub sites: usize,
-    /// The names of the program's `defnative`s, and each one's function once emitted.
-    pub native_names: Vec<String>,
-    pub natives: Vec<Native>,
     /// The top-level functions that return one value (`single.rs`).
     pub single: std::collections::HashSet<String>,
     next_binding: usize,
@@ -131,8 +120,6 @@ impl<'f> Emit<'f> {
             data: Vec::new(),
             items: Vec::new(),
             sites: 0,
-            native_names: Vec::new(),
-            natives: Vec::new(),
             single: std::collections::HashSet::new(),
             next_binding: 0,
             next_lambda: 0,

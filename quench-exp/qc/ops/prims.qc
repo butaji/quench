@@ -60,7 +60,8 @@
 
 ; Calls and returns.
 (defprim lua-callee opt prim::lua_callee 4)
-(defprim arg-count val Vm::arg_count 5)
+(defprim count val prim::count 1)
+(defprim open-count val Vm::open_count 4)
 (defprim want val prim::want 1)
 (defprim push-fixed opt Vm::call_fixed 45)
 (defprim push-lua frame Vm::call_lua 60)
@@ -69,7 +70,6 @@
 (defprim tail-lua opt Vm::tail_lua 50)
 (defprim tail frame Vm::tail 40)
 (defprim tfor-call frame Vm::tfor_call 30)
-(defprim ret-count val Vm::ret_count 2)
 (defprim ret-frame opt Vm::ret_frame 12)
 
 ; Loops.
