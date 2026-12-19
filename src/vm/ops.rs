@@ -4,7 +4,7 @@
 //! The paths the Blocks name resolve here.
 
 use super::Vm;
-use super::arith::{Arith, Order, raw_eq};
+use super::arith::{Arith, Order};
 use super::code::{Field, I, Operands, words};
 use super::prim::{self, at, reg, set};
 use super::run::{Handler, Status, dispatch};

@@ -43,6 +43,9 @@ pub struct Heap {
     pub allocs: u64,
     /// A collection is due when the arena's bytes pass this.
     pub threshold: usize,
+    /// Reusable GC marking worklists: cleared and kept across collections for 0-alloc marking.
+    pub mark_gray: Vec<Value>,
+    pub mark_funs: Vec<*const Fun>,
 }
 
 /// The heap size below which no collection runs.
@@ -69,7 +72,17 @@ impl Heap {
             funs: Vec::new(),
             allocs: 0,
             threshold: GC_MIN,
+            mark_gray: Vec::new(),
+            mark_funs: Vec::new(),
         }
+    }
+    pub fn take_marker(&mut self) -> gc::Marker {
+        gc::Marker::new(std::mem::take(&mut self.mark_gray), std::mem::take(&mut self.mark_funs))
+    }
+    pub fn put_marker(&mut self, m: gc::Marker) {
+        let (gray, funs) = m.into_parts();
+        self.mark_gray = gray;
+        self.mark_funs = funs;
     }
     /// Makes a collection due at the next safe point (a phase's working data just died).
     pub fn collect_soon(&mut self) {

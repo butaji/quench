@@ -5,7 +5,6 @@
 //! every live value is in one of them.
 
 use super::Vm;
-use crate::heap::gc::Marker;
 use crate::value::{TAG_TABLE, Value};
 
 impl Vm {
@@ -21,7 +20,7 @@ impl Vm {
     pub fn collect(&mut self) {
         // SAFETY: the running frame is live; the stack below its extent is initialized.
         let extent = self.frame_top().max(self.mtop).max(self.free);
-        let mut m = Marker::default();
+        let mut m = self.heap.take_marker();
         // SAFETY: `extent` is within the slots written since the last collection or below.
         unsafe {
             m.values(std::slice::from_raw_parts(self.stack, extent.offset_from(self.stack) as usize));
@@ -50,6 +49,7 @@ impl Vm {
         self.natives.values().for_each(|&v| m.value(v));
         m.value(self.err);
         m.drain();
+        self.heap.put_marker(m);
         self.heap.sweep();
     }
 }
@@ -110,5 +110,46 @@ mod tests {
         // SAFETY: `base` is a live table, rooted for the VM's life.
         let deps = unsafe { (*base.as_ptr::<Table>()).watchers() };
         assert!(deps.iter().all(|d| d.in_code(&live)), "a dependent of a long-lived table points at freed code");
+    }
+
+    #[test]
+    fn shape_flood_stays_bounded() {
+        let mut vm = Vm::new();
+        let before = vm.heap.shapes.len();
+        for i in 0..5_000 {
+            let t = vm.table();
+            let k = vm.string(format!("k{i}").as_bytes());
+            vm.set(t, k, crate::value::Value::int(i)).expect("set");
+        }
+        vm.collect();
+        let grew = vm.heap.shapes.len() - before;
+        assert!(grew < 200, "shape flood grew Shapes by {grew} (expected < 200)");
+    }
+
+    #[test]
+    fn ephemeral_strings_are_collected() {
+        let mut vm = lua_vm();
+        let chunk = load(&mut vm, b"for i = 1, 10000 do local _ = 'tmp_' .. i end", "chunk").unwrap_or_else(|e| panic!("load: {e:?}"));
+        vm.call(chunk, &[]).unwrap_or_else(|e| panic!("call: {e:?}"));
+        vm.collect();
+        assert!(vm.heap.strs.len() < 2_000, "{} strings still alive", vm.heap.strs.len());
+    }
+
+    #[test]
+    fn gc_reuses_mark_worklists() {
+        let mut vm = lua_vm();
+        let chunk = load(&mut vm, b"return function(x) return x + 1 end", "chunk").unwrap_or_else(|e| panic!("load: {e:?}"));
+        let closure = vm.call(chunk, &[]).unwrap_or_else(|e| panic!("call: {e:?}"))[0];
+        vm.root_forever(closure);
+        vm.collect();
+        let (gray_cap, funs_cap) = (vm.heap.mark_gray.capacity(), vm.heap.mark_funs.capacity());
+        let (gray_ptr, funs_ptr) = (vm.heap.mark_gray.as_ptr(), vm.heap.mark_funs.as_ptr());
+        assert!(gray_cap > 0 && funs_cap > 0, "expected capacities > 0, got gray={gray_cap} funs={funs_cap}");
+        assert!(vm.heap.mark_gray.is_empty() && vm.heap.mark_funs.is_empty(), "worklists must be drained");
+        vm.collect();
+        assert_eq!(vm.heap.mark_gray.capacity(), gray_cap);
+        assert_eq!(vm.heap.mark_funs.capacity(), funs_cap);
+        assert_eq!(vm.heap.mark_gray.as_ptr(), gray_ptr);
+        assert_eq!(vm.heap.mark_funs.as_ptr(), funs_ptr);
     }
 }

@@ -423,7 +423,11 @@ impl Table {
         // SAFETY: a table's shape and the key `k` are live, permanent pointers.
         let len = unsafe { Shape::len(self.shape) };
         let next = match grow {
-            Grow::Create if len < MAX_FIELDS => Some(unsafe { heap.shapes.child(self.shape, k, v) }),
+            Grow::Create if len < MAX_FIELDS => match unsafe { super::shape::Shapes::existing(self.shape, k) } {
+                Some(c) => Some(unsafe { heap.shapes.fit(c, len, v) }),
+                None if unsafe { (*self.shape).can_transition() } => Some(unsafe { heap.shapes.child(self.shape, k, v) }),
+                None => None,
+            },
             // SAFETY: the child's new slot is the parent's length.
             _ => unsafe { super::shape::Shapes::existing(self.shape, k) }.map(|c| unsafe { heap.shapes.fit(c, len, v) }),
         };

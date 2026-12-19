@@ -5,7 +5,7 @@
 use cranelift_codegen::ir::{Block, InstBuilder, Value};
 
 use crate::clif::call::SOME;
-use crate::clif::cx::{Cx, Learn, Path, Reg, kinds_of, meet_known};
+use crate::clif::cx::{Cx, Edge, Learn, Path, Reg, kinds_of, meet_known};
 use crate::clif::model::Kind;
 use crate::clif::R;
 use crate::block::Ref;
@@ -77,7 +77,7 @@ impl Cx<'_, '_> {
 
     /// A branch Block in `block`, under the guards proved so far (its own end with it); it
     /// joins `join` unless it ended.
-    fn arm(&mut self, b: Option<Ref>, block: Block, join: Block, saved: bool, failed: u32) -> R<Flow> {
+    fn arm(&mut self, b: Option<Ref>, block: Block, join: Block, saved: bool, failed: u32) -> R<(Flow, Option<Edge>)> {
         self.b.switch_to_block(block);
         let depth = self.proved.len();
         let outer = self.path.failed;
@@ -89,14 +89,14 @@ impl Cx<'_, '_> {
         self.path.failed = outer;
         self.proved.truncate(depth);
         if flow.ends {
-            return Ok(flow);
+            return Ok((flow, None));
         }
         if self.tail {
             self.dispatch_next();
-            return Ok(Flow { ends: true, ..flow });
+            return Ok((Flow { ends: true, ..flow }, None));
         }
-        self.b.ins().jump(join, &[]);
-        Ok(flow)
+        let edge = self.join_edge(join, None);
+        Ok((flow, Some(edge)))
     }
 
     /// `(if GUARD THEN ELSE)`: an `opt` guard binds its destination on success, a `test` guard
@@ -179,12 +179,12 @@ impl Cx<'_, '_> {
         }
         self.proved.push(guard);
         let before = self.path.clone();
-        let tf = self.arm(then, then_b, join, saved, 0)?;
+        let (tf, then_edge) = self.arm(then, then_b, join, saved, 0)?;
         let named = self.path.named;
         let after_then = std::mem::replace(&mut self.path, Path { named, ..before.clone() });
         let then_known = std::mem::replace(&mut self.known, snap.clone());
         self.proved.pop();
-        let ef = self.arm(other, else_b, join, saved, 1)?;
+        let (ef, else_edge) = self.arm(other, else_b, join, saved, 1)?;
         let else_known = std::mem::replace(&mut self.known, snap.clone());
         // After the join: written if either arm wrote, dead only if both arms are.
         self.path.wrote |= after_then.wrote;
@@ -201,6 +201,8 @@ impl Cx<'_, '_> {
             (false, true) => then_known,
             _ => meet_known(&then_known, &else_known, snap),
         };
+        let edges: Vec<_> = then_edge.into_iter().chain(else_edge).collect();
+        self.known.frame = self.join_frames(join, &edges);
         if !ends {
             self.b.switch_to_block(join);
         }

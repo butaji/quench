@@ -227,7 +227,23 @@
         (if (or (or (both-int x y) (or (is-tag x crate::value::TAG_STR) (is-tag y crate::value::TAG_STR)))
                 (ne (is-table x) (is-table y)))
             (some 0) (none)))))
-(defprim raw-eq val raw_eq 12)
+; Primitive equality (arith.rs raw_eq): equal words are equal unless a NaN; unequal words are
+; equal only as numbers (number, eq_num): an int or a BigInt (its i64 on the heap), a float exact
+; to an integer when it is integral within the i64 range (float_to_int).
+(defword (numeric? x) (or (is-number x) (is-tag x crate::value::TAG_BIGINT)))
+(defword (big-value x) (load (iadd (address x) (offset-of crate::heap::func::BigInt v))))
+(defword (int-of x) (if (is-int x) (as-int x) (big-value x)))
+(defword (float-int-eq f i)
+  (and (and (not (fne (ffloor f) f)) (fle (fneg (f64 4890909195324358656)) f))
+       (and (flt f (f64 4890909195324358656)) (eq (ftoi f) i))))
+(defword (num-eq x y)
+  (if (is-float x)
+      (if (is-float y) (not (fne (f64 x) (f64 y))) (float-int-eq (f64 x) (int-of y)))
+      (if (is-float y) (float-int-eq (f64 y) (int-of x)) (eq (int-of x) (int-of y)))))
+(defprim raw-eq val (prim::raw_eq value value bool) 12
+  (fn (x y)
+    (if (eq x y) (word (not (and (is-float x) (fne (f64 x) (f64 x)))))
+        (if (numeric? x) (if (numeric? y) (word (num-eq x y)) 0) 0))))
 (defprim same? test (prim::same value value bool) 1 (fn (x y) (eq x y)))
 (defprim order opt (prim::order order value value opt-bool) 11
   (fn (ord x y)
@@ -344,7 +360,13 @@
                       (none))))
             (none))
         (none))))
-(defprim len-raw opt (prim::len_raw vm value opt-value) 6)
+; #T of a table without a metatable: its array part's length. A Block (its item count lives in the
+; runtime's block store) and every other value are None: the Len op's runtime fallback answers them.
+(defprim len-raw opt (prim::len_raw vm value opt-value) 6
+  (fn (vm v)
+    (if (is-table v)
+        (if (eq (table-meta (address v)) 0) (some (box-int (table-arr-len (address v)))) (none))
+        (none))))
 (defprim new-table val Vm::new_table 40)
 (defprim js-alloc try Vm::js_alloc 40)
 (defprim set-list act Vm::set_list 12)
@@ -381,8 +403,31 @@
 (defprim upval-get val (prim::upval_get slot usize value) 5 (fn (base n) (load (upval-var base n))))
 (defprim upval-set act (prim::upval_set slot usize value unit) 5 (fn (base n v) (store-upval base n v)))
 (defprim closure val Vm::make_closure 60)
-(defprim vararg try-act Vm::vararg 20)
-(defprim close act Vm::close_upvals 12)
+; The variable arguments into R[a]...: c - 1 of them, or all (c = 0, setting `mtop`), from the frame
+; below the closure: the copy's source lies under the base, its destination at or above it, so a
+; forward copy is exact. A destination past the stack's end is the runtime's stack overflow: the guard is false there.
+(defprim vararg test (prim::vararg vm slot usize usize bool) 20
+  (fn (vm base a c)
+    (let (ci (load (vm-ci vm)))
+      (let (nvar (load32 (ci-nvar ci)))
+        (let (dst (reg base a 0))
+          (let (n (select (eq c 0) nvar (isub c 1)))
+            (let (end (item dst n))
+              (if (ult end (load (iadd vm (offset-of crate::vm::Vm stack_end))))
+                  (seq (copy dst (item base (isub 0 (iadd nvar 1))) (select (ult n nvar) n nvar))
+                       (fill (item dst nvar) (select (ult nvar n) (isub n nvar) 0) crate::value::NIL_BITS)
+                       (if (eq c 0)
+                           (seq (store (iadd vm (offset-of crate::vm::Vm mtop)) end)
+                                (store (iadd vm (offset-of crate::vm::Vm hwm)) (select (ugt end (vm-hwm vm)) end (vm-hwm vm))))
+                           0)
+                       (some))
+                  (none)))))))))
+(defprim vararg-rt try-act crate::vm::Vm::vararg 20)
+; Closing the open upvalues at or above LEVEL: the open list is sorted by slot, and its top (open_top,
+; the highest open slot, null when none) below LEVEL means nothing closes, a no-op. Else the runtime closes them.
+(defprim close act (prim::close vm slot unit) 12
+  (fn (vm level) (if (ult (vm-open-top vm) level) 0 (prim close-rt vm level))))
+(defprim close-rt act (crate::vm::Vm::close_upvals vm slot unit) 12)
 
 ; Calls and returns.
 ; ---- frames: the VM's frame records (vm/frame.rs) and a Lua function's prototype (vm/fun.rs) ----
@@ -461,7 +506,22 @@
                        (some (fun-entry fun) base)))))))))
 (defprim tail frame Vm::tail 40)
 (defprim tfor-call frame Vm::tfor_call 30)
-(defprim ret-frame opt Vm::ret_frame 12)
+; A return to a Lua caller with no upvalue open in the frame and a fixed count wanted: the results
+; copied down, the rest nil-filled, the record popped, where the caller resumes. Otherwise the
+; runtime (ret-frame-rt: closing upvalues, multiple results, a boundary frame).
+(defprim ret-frame opt (prim::ret_frame_fast vm slot pslot usize opt-next) 12
+  (fn (vm base src n)
+    (let (ci (load (vm-ci vm)))
+      (let (want (load32 (ci-want ci)))
+        (if (or (not (ult (vm-open-top vm) base)) (not (ult want 2147483648)))
+            (none)
+            (let (dst (load (ci-ret ci)))
+              (let (caller (isub ci (size-of crate::vm::frame::Ci)))
+                (seq (copy dst src n)
+                     (fill (item dst n) (select (ugt want n) (isub want n) 0) crate::value::NIL_BITS)
+                     (store (vm-ci vm) caller)
+                     (some (load (ci-pc caller)) (load (ci-base caller)))))))))))
+(defprim ret-frame-rt opt Vm::ret_frame 12)
 ; A return of at most one value to a Lua caller wanting exactly that many, no upvalue open in the
 ; frame: the record popped, where the caller resumes.
 (defprim ret-fast opt (Vm::ret_fast vm slot pslot usize opt-next) 10
@@ -503,8 +563,41 @@
         (let (si (as-int (load (reg base a (loop-step)))))
           (seq (store (reg base a (loop-count)) (udiv (select (slt si 0) (isub ii li) (isub li ii)) (select (slt si 0) (isub 0 si) si)))
                (store (reg base a (loop-control)) (load (reg base a (loop-index))))))))))
-(defprim for-step val Vm::for_step 20)
-(defprim for-prep try Vm::for_prep 40)
+; A float loop's step, in place (the fast path of for_step): the index advanced, the control
+; variable set, when the loop continues; else the loop ends with nothing written. The unboxed
+; integer and boxed steps stay in the runtime (for-step-rt).
+(defword (loop-continues? i l s) (select (flt (f64 0) s) (word (fle i l)) (word (fle l i))))
+(defprim for-step opt (prim::for_step_float slot usize opt-bool) 20
+  (fn (base a)
+    (if (is-float (load (reg base a (loop-step))))
+        (let (s (f64 (load (reg base a (loop-step)))))
+          (let (i (fadd (f64 (load (reg base a (loop-index)))) s))
+            (let (l (f64 (load (reg base a (loop-count)))))
+              (let (go (loop-continues? i l s))
+                (seq (store (reg base a (loop-index)) (select (flag go) (box-float i) (load (reg base a (loop-index)))))
+                     (store (reg base a (loop-control)) (select (flag go) (box-float i) (load (reg base a (loop-control)))))
+                     (some go))))))
+        (none))))
+(defprim for-step-rt val Vm::for_step 20)
+; The float prep fast path (prim/loops.rs for_prep): a number init, step and limit, not both
+; integers, a step that is not zero. The loop's registers are the floats; whether it runs.
+(defprim for-prep opt (prim::for_prep_float slot usize opt-bool) 40
+  (fn (base a)
+    (let (init (load (reg base a (loop-index))))
+      (let (limit (load (reg base a (loop-count))))
+        (let (step (load (reg base a (loop-step))))
+          (let (i (number init))
+            (let (l (number limit))
+              (let (s (number step))
+                (if (and (and (is-number init) (is-number step))
+                         (and (not (both-int init step)) (and (is-number limit) (fne s (f64 0)))))
+                    (seq (store (reg base a (loop-index)) (box-float i))
+                         (store (reg base a (loop-count)) (box-float l))
+                         (store (reg base a (loop-step)) (box-float s))
+                         (store (reg base a (loop-control)) (box-float i))
+                         (some (loop-continues? i l s)))
+                    (none))))))))))
+(defprim for-prep-rt try Vm::for_prep 40)
 
 ; The runtime: every fallback, exact (coercions, metamethods, errors).
 (defprim rt-arith try Vm::arith 60)

@@ -15,6 +15,8 @@
   (rt (prim closure (r a) vm base (n b))
       (call gc-point)))
 
-(defop (VarArg) (rt (prim vararg vm base (n a) (n c))))
+(defop (VarArg)
+  (or (prim vararg vm base (n a) (n c))
+      (rt (prim vararg-rt vm base (n a) (n c)))))
 
 (defop (Close) (prim close vm (p a)))

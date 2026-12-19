@@ -1,9 +1,6 @@
-# quench-exp links statically against musl: the empty program's peak RSS is its own touched pages
-# (about 1.7 MB) rather than glibc's shared images (3.9 MB with the dynamic glibc build; 2.4 MB
-# with static glibc, whose libm variants and stdio fill the text). Per-iteration Ir on AWFY is
-# within 1% of the glibc build (the interpreter does not allocate on its hot paths).
-[build]
-target = "x86_64-unknown-linux-musl"
+# quench-exp links statically against musl on Linux: the empty program's peak RSS is its own touched
+# pages (about 1.7 MB) rather than glibc's shared images. Host target is used by default so macOS
+# and Linux both build natively without passing `--target`.
 
 # Static non-PIE musl executable with lld: `src/image/elf.rs` expects `ET_EXEC`, and lld
 # (`/usr/bin/ld.lld`) links the musl binaries about half again faster than the default linker.
@@ -16,6 +13,12 @@ rustflags = [
     "-C", "relocation-model=static",
     "-C", "target-feature=+crt-static",
     "-C", "link-arg=-fuse-ld=lld",
+]
+
+[target.aarch64-apple-darwin]
+rustflags = [
+    "-D", "warnings",
+    "-Z", "threads=8",
 ]
 
 [env]

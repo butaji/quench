@@ -242,11 +242,12 @@
 
 (define (intl-valid-exts? parts i n seen cur-ext t-seen)
   (js-tick)
-  (if (>= i n) #t
+  (if (>= i n)
+      (not (and (> i 1) (= (js-str-len (es-arg parts (- i 1))) 1)))
       (let ((p (js-str-to-lower (es-arg parts i))))
         (let ((pl (js-str-len p)))
           (cond ((and (= pl 1) (= p "x"))
-                 (not (and (not (= cur-ext "")) (> i 0) (= (js-str-len (es-arg parts (- i 1))) 1))))
+                 (and (< (+ i 1) n) (not (and (not (= cur-ext "")) (> i 0) (= (js-str-len (es-arg parts (- i 1))) 1)))))
                 ((= pl 1)
                  (if (or (not (es-nil? (rawget seen p))) (and (not (= cur-ext "")) (> i 0) (= (js-str-len (es-arg parts (- i 1))) 1)))
                      #f
@@ -264,6 +265,8 @@
                  (let ((prev (if (> i 0) (js-str-to-lower (es-arg parts (- i 1))) "")))
                    (let ((prl (js-str-len prev)))
                      (let ((prev-lang? (and (or (= prl 2) (= prl 3)) (intl-all-pred? prev intl-is-alpha 0 prl)))
+                           (prev-alpha2? (and (= prl 2) (intl-all-pred? prev intl-is-alpha 0 2)))
+                           (prev-script? (and (= prl 4) (intl-all-pred? prev intl-is-alpha 0 4)))
                            (prev-tkey? (and (= prl 2) (intl-is-alpha (js-str-char-code-at prev 0)) (intl-is-digit (js-str-char-code-at prev 1))))
                            (cur-tkey? (and (= pl 2) (intl-is-alpha (js-str-char-code-at p 0)) (intl-is-digit (js-str-char-code-at p 1))))
                            (next-len (if (< (+ i 1) n) (js-str-len (es-arg parts (+ i 1))) 0)))
@@ -274,7 +277,8 @@
                                (and (= pl 4) (not prev-tkey?)
                                     (not (and prev-lang? (intl-all-pred? p intl-is-alpha 0 4)))
                                     (not (intl-is-digit (js-str-char-code-at p 0))))
-                               (and (= pl 3) (intl-all-pred? p intl-is-alpha 0 3) prev-lang?))
+                               (and (= pl 2) prev-alpha2? (intl-all-pred? p intl-is-alpha 0 2) (> i 1) (not (= (js-str-to-lower (es-arg parts (- i 2))) "t")))
+                               (and (= pl 3) (intl-all-pred? p intl-is-alpha 0 3) (or prev-lang? prev-script?)))
                            #f
                            (do (if (and (>= pl 4) (not prev-tkey?)) (rawset t-seen p #t))
                                (intl-valid-exts? parts (+ i 1) n seen cur-ext t-seen)))))))
@@ -286,9 +290,8 @@
       (let ((parts (es-arr-from-raw-tbl (js-str-split tag "-"))))
         (let ((np (es-arr-len parts)))
           (if (= np 0) #f
-              (let ((lang (es-arg parts 0)) (last (es-arg parts (- np 1))) (ll (js-str-len (es-arg parts 0))))
-                (if (or (< ll 2) (> ll 8) (= ll 4) (not (intl-all-pred? lang intl-is-alpha 0 ll))
-                        (and (> np 1) (= (js-str-len last) 1)))
+              (let ((lang (es-arg parts 0)) (ll (js-str-len (es-arg parts 0))))
+                (if (or (< ll 2) (> ll 8) (= ll 4) (not (intl-all-pred? lang intl-is-alpha 0 ll)))
                     #f
                     (and (intl-valid-subtags? parts 1 np)
                          (intl-valid-exts? parts 1 np (table) "" (table))))))))))
@@ -299,12 +302,14 @@
       (let ((p (es-arg parts i)) (pl (js-str-len (es-arg parts i))))
         (let ((cp (cond ((and (not in-ext?) (= i 1) (= pl 4) (intl-all-pred? p intl-is-alpha 0 pl))
                          (.. (js-str-to-upper (js-str-slice p 0 1)) (js-str-to-lower (js-str-slice p 1 pl))))
-                        ((and (not in-ext?) (>= i 1) (<= i 2) (= pl 2) (intl-all-pred? p intl-is-alpha 0 pl))
+                        ((and (not in-ext?) (>= i 1) (<= i 2) (or (and (= pl 2) (intl-all-pred? p intl-is-alpha 0 pl)) (= p "810")))
                          (let ((up (js-str-to-upper p))
                                (l0 (js-str-to-lower (es-arg parts 0)))
                                (s1 (if (> i 1) (js-str-to-lower (es-arg parts 1)) "")))
-                           (if (= up "SU") (if (or (= l0 "hy") (= s1 "armn")) "AM" "RU") up)))
-                        ((and (not in-ext?) (>= i 1) (<= i 2) (= p "810")) "RU")
+                           (cond ((or (= up "SU") (= up "810")) (if (or (= l0 "hy") (= s1 "armn")) "AM" "RU"))
+                                 ((= up "CS") "RS")
+                                 ((= up "NT") "SA")
+                                 (else up))))
                         (else (js-str-to-lower p)))))
           (intl-canon-subtags-ext parts (+ i 1) n (if (= acc "") cp (.. acc "-" cp)) (or in-ext? (= pl 1)))))))
 

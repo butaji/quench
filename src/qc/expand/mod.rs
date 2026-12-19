@@ -6,6 +6,7 @@
 #[cfg(test)]
 mod tests;
 mod functions;
+mod match_form;
 pub mod once;
 mod nary;
 mod prim_ops;
@@ -17,7 +18,9 @@ use crate::block::{Blocks, Ref};
 /// primitive calls whose primitive is an operation (`prim_ops`: each name and its op, from the
 /// `defprim` rows).
 pub fn expand_all(b: &mut Blocks, forms: &[Ref], prim_ops: &[(&str, &str)]) -> Vec<Ref> {
-    let forms = unique::lower(b, forms);
+    let mut next = 0;
+    let forms: Vec<Ref> = forms.iter().map(|&f| match_form::lower(b, f, &mut next)).collect();
+    let forms = unique::lower(b, &forms);
     let ops = prim_ops::symbols(b, prim_ops);
     forms.iter().map(|&f| lower(b, f, &ops)).collect()
 }

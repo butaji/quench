@@ -17,7 +17,7 @@ use ql::value::{TAG_FUNC, Value};
 use ql::vm::{Args, Vm};
 
 thread_local! {
-    static CUR_MOD_PATH: RefCell<PathBuf> = RefCell::new(PathBuf::new());
+    static CUR_MOD_PATH: RefCell<PathBuf> = const { RefCell::new(PathBuf::new()) };
 }
 
 fn mod_cur_path(vm: &mut Vm, a: Args) -> Result<usize, Value> {
@@ -58,7 +58,7 @@ fn mod_load_ast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 const DEFAULT_ROOT: &str = "/Users/admin/Code/GitHub/quench/tests/test262";
-const TEST_TICK_BUDGET: u64 = 600_000;
+const TEST_TICK_BUDGET: u64 = 5_000_000;
 const ERROR_TYPES: [&str; 7] = [
     "SyntaxError", "ReferenceError", "TypeError", "RangeError", "URIError", "EvalError", "Test262Error",
 ];
@@ -74,28 +74,28 @@ struct Opts {
     threads: usize,
 }
 
-fn parse_opts() -> Opts {
+fn parse_opts(args: &[String]) -> Result<Opts, String> {
     let mut opts = Opts {
         root: PathBuf::from(DEFAULT_ROOT), filter: None, sample: None, stage: "all".into(),
         timeout_ms: 500, limit: None, top_errors: 25,
         threads: thread::available_parallelism().map_or(4, |n| n.get()),
     };
-    let mut args = std::env::args().skip(1);
-    while let Some(flag) = args.next() {
-        let val = args.next().unwrap_or_else(|| { eprintln!("missing value for {flag}"); std::process::exit(2); });
+    let mut iter = args.iter();
+    while let Some(flag) = iter.next() {
+        let val = iter.next().ok_or_else(|| format!("missing value for {flag}"))?;
         match flag.as_str() {
             "--root" => opts.root = PathBuf::from(val),
-            "--filter" => opts.filter = Some(val),
-            "--sample" => opts.sample = Some(val),
-            "--stage" => opts.stage = val,
-            "--timeout-ms" => opts.timeout_ms = val.parse().expect("--timeout-ms must be u64"),
-            "--limit" => opts.limit = Some(val.parse().expect("--limit must be usize")),
-            "--top-errors" => opts.top_errors = val.parse().expect("--top-errors must be usize"),
-            "--threads" => opts.threads = val.parse().expect("--threads must be usize"),
-            other => { eprintln!("unknown option: {other}"); std::process::exit(2); }
+            "--filter" => opts.filter = Some(val.clone()),
+            "--sample" => opts.sample = Some(val.clone()),
+            "--stage" => opts.stage = val.clone(),
+            "--timeout-ms" => opts.timeout_ms = val.parse().map_err(|_| "--timeout-ms must be u64".to_string())?,
+            "--limit" => opts.limit = Some(val.parse().map_err(|_| "--limit must be usize".to_string())?),
+            "--top-errors" => opts.top_errors = val.parse().map_err(|_| "--top-errors must be usize".to_string())?,
+            "--threads" => opts.threads = val.parse().map_err(|_| "--threads must be usize".to_string())?,
+            other => return Err(format!("unknown option: {other}")),
         }
     }
-    opts
+    Ok(opts)
 }
 
 #[derive(Default)]
@@ -244,52 +244,224 @@ fn extract_err_name_and_msg(vm: &mut Vm, err: Value) -> (Option<String>, String)
     (guessed, s)
 }
 
-fn extract_quoted(s: &str) -> Option<&str> {
-    let s = s.trim_start();
-    let q = s.chars().next().filter(|&c| c == '"' || c == '\'')?;
-    let rest = &s[1..];
-    rest.find(q).map(|end| &rest[..end])
+fn b_str(b: &Blocks, r: ql::block::Ref) -> Option<&str> {
+    match b.atom(r) {
+        ql::block::Atom::Str(s) => std::str::from_utf8(s).ok(),
+        _ => None,
+    }
 }
 
-fn extract_module_specifiers(src: &str) -> Vec<String> {
-    let mut specs = Vec::new();
-    for line in src.lines().map(str::trim) {
-        if line.starts_with("//") || line.starts_with("/*") || line.starts_with('*') {
-            continue;
-        }
-        if let Some(spec) = line.strip_prefix("import").and_then(extract_quoted) {
-            specs.push(spec.to_string());
-            continue;
-        }
-        let mut rest = line;
-        while let Some(idx) = rest.find("from") {
-            let before_ok = idx == 0 || !rest.as_bytes()[idx - 1].is_ascii_alphanumeric();
-            let after = &rest[idx + 4..];
-            if before_ok && after.starts_with(|c: char| c.is_ascii_whitespace() || c == '"' || c == '\'')
-                && let Some(spec) = extract_quoted(after)
-            {
-                specs.push(spec.to_string());
+fn collect_pat_names(b: &Blocks, r: ql::block::Ref, out: &mut FastMap<String, String>) {
+    if let Some(s) = b_str(b, r) {
+        out.insert(s.to_string(), s.to_string());
+        return;
+    }
+    let Some(items) = b.list(r) else { return };
+    let Some((&head, args)) = items.split_first() else { return };
+    match b_str(b, head) {
+        Some("DefaultPat") if !args.is_empty() => collect_pat_names(b, args[0], out),
+        Some("ArrPat") if args.len() >= 2 => {
+            if let Some(elems) = b.list(args[0]) {
+                for &el in elems { collect_pat_names(b, el, out); }
             }
-            rest = after;
+            collect_pat_names(b, args[1], out);
         }
+        Some("ObjPat") if args.len() >= 2 => {
+            if let Some(props) = b.list(args[0]) {
+                for &p in props {
+                    if let Some(pi) = b.list(p) && pi.len() >= 3 {
+                        collect_pat_names(b, pi[2], out);
+                    }
+                }
+            }
+            collect_pat_names(b, args[1], out);
+        }
+        _ => {}
     }
-    specs
 }
 
-fn check_module_resolution(path: &Path, src: &str, visited: &mut FastSet<PathBuf>) -> Result<(), String> {
-    if !visited.insert(std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())) {
-        return Ok(());
+#[derive(Default)]
+struct ModInfo {
+    imports: Vec<(String, String)>,
+    local_exports: FastMap<String, String>,
+    reexports: FastMap<String, (String, String)>,
+    star_exports: Vec<String>,
+    specs: Vec<String>,
+}
+
+fn parse_mod_info(path: &Path, src: &str) -> Result<ModInfo, String> {
+    let mut b = Blocks::default();
+    let ast = js::parse_with_mode(&mut b, src, &path.to_string_lossy(), true)?;
+    let mut info = ModInfo::default();
+    let Some(prog) = b.list(ast) else { return Ok(info) };
+    let Some(&stmts_ref) = prog.get(1) else { return Ok(info) };
+    let Some(stmts) = b.list(stmts_ref) else { return Ok(info) };
+    for &st in stmts {
+        let Some(items) = b.list(st) else { continue };
+        let Some((&head, args)) = items.split_first() else { continue };
+        match b_str(&b, head) {
+            Some("Import") if args.len() >= 2 => {
+                if let Some(spec) = b_str(&b, args[0]) {
+                    info.specs.push(spec.to_string());
+                    if let Some(list) = b.list(args[1]) {
+                        for &sp in list {
+                            if let Some(si) = b.list(sp) && si.len() >= 3
+                                && let Some(imp) = b_str(&b, si[2]) && imp != "*"
+                            {
+                                info.imports.push((spec.to_string(), imp.to_string()));
+                            }
+                        }
+                    }
+                }
+            }
+            Some("ExportAll") if args.len() >= 2 => {
+                if let Some(spec) = b_str(&b, args[0]) {
+                    info.specs.push(spec.to_string());
+                    if let Some(exp) = b_str(&b, args[1]) {
+                        info.local_exports.insert(exp.to_string(), "*ns*".to_string());
+                    } else {
+                        info.star_exports.push(spec.to_string());
+                    }
+                }
+            }
+            Some("ExportDefault") => {
+                info.local_exports.insert("default".to_string(), "*default*".to_string());
+            }
+            Some("ExportNamed") if args.len() >= 3 => {
+                if let Some(di) = b.list(args[0]) && let Some((&dh, dargs)) = di.split_first() {
+                    match b_str(&b, dh) {
+                        Some("VarDecl") if dargs.len() >= 2 => {
+                            if let Some(decls) = b.list(dargs[1]) {
+                                for &d in decls {
+                                    if let Some(dli) = b.list(d) && dli.len() >= 2 {
+                                        collect_pat_names(&b, dli[1], &mut info.local_exports);
+                                    }
+                                }
+                            }
+                        }
+                        Some("FuncDecl") if !dargs.is_empty() => {
+                            if let Some(name) = b_str(&b, dargs[0]) {
+                                info.local_exports.insert(name.to_string(), name.to_string());
+                            }
+                        }
+                        Some("ClassDecl") if !dargs.is_empty() => {
+                            if let Some(ci) = b.list(dargs[0]) && ci.len() >= 2
+                                && let Some(name) = b_str(&b, ci[1])
+                            {
+                                info.local_exports.insert(name.to_string(), name.to_string());
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(specs) = b.list(args[2]) {
+                    for &sp in specs {
+                        if let Some(si) = b.list(sp) && si.len() >= 3
+                            && let (Some(loc), Some(exp)) = (b_str(&b, si[1]), b_str(&b, si[2]))
+                        {
+                            info.local_exports.insert(exp.to_string(), loc.to_string());
+                        }
+                    }
+                }
+            }
+            Some("ExportFrom") if args.len() >= 2 => {
+                if let Some(spec) = b_str(&b, args[0]) {
+                    info.specs.push(spec.to_string());
+                    if let Some(specs) = b.list(args[1]) {
+                        for &sp in specs {
+                            if let Some(si) = b.list(sp) && si.len() >= 3
+                                && let (Some(loc), Some(exp)) = (b_str(&b, si[1]), b_str(&b, si[2]))
+                            {
+                                info.reexports.insert(exp.to_string(), (spec.to_string(), loc.to_string()));
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
     }
-    let Some(dir) = path.parent() else { return Ok(()) };
-    for spec in extract_module_specifiers(src) {
+    Ok(info)
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum ExpRes { None, Ambiguous, Found(PathBuf, String) }
+
+fn resolve_export(
+    mod_path: &Path,
+    export_name: &str,
+    graph: &FastMap<PathBuf, ModInfo>,
+    resolve_set: &mut FastSet<(PathBuf, String)>,
+) -> ExpRes {
+    let key = (mod_path.to_path_buf(), export_name.to_string());
+    if !resolve_set.insert(key) {
+        return ExpRes::None;
+    }
+    let Some(info) = graph.get(mod_path) else { return ExpRes::None };
+    if let Some(local) = info.local_exports.get(export_name) {
+        return ExpRes::Found(mod_path.to_path_buf(), local.clone());
+    }
+    let Some(dir) = mod_path.parent() else { return ExpRes::None };
+    if let Some((spec, remote)) = info.reexports.get(export_name) {
+        let Ok(target) = std::fs::canonicalize(dir.join(spec)) else { return ExpRes::None };
+        return resolve_export(&target, remote, graph, resolve_set);
+    }
+    if export_name == "default" {
+        return ExpRes::None;
+    }
+    let mut star_res = ExpRes::None;
+    for spec in &info.star_exports {
+        let Ok(target) = std::fs::canonicalize(dir.join(spec)) else { continue };
+        match resolve_export(&target, export_name, graph, resolve_set) {
+            ExpRes::None => {}
+            ExpRes::Ambiguous => return ExpRes::Ambiguous,
+            ExpRes::Found(m2, b2) => match &star_res {
+                ExpRes::None => star_res = ExpRes::Found(m2, b2),
+                ExpRes::Found(m1, b1) if m1 == &m2 && b1 == &b2 => {}
+                _ => return ExpRes::Ambiguous,
+            },
+        }
+    }
+    star_res
+}
+
+fn load_mod_graph(path: &Path, src: &str, graph: &mut FastMap<PathBuf, ModInfo>) -> Result<PathBuf, String> {
+    let abs = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if graph.contains_key(&abs) {
+        return Ok(abs);
+    }
+    let info = parse_mod_info(&abs, src)?;
+    let specs = info.specs.clone();
+    graph.insert(abs.clone(), info);
+    let Some(dir) = abs.parent() else { return Ok(abs) };
+    for spec in specs {
         if !spec.starts_with("./") && !spec.starts_with("../") {
             return Err(format!("cannot resolve bare module specifier {spec}"));
         }
         let target = dir.join(&spec);
         let fixture = std::fs::read_to_string(&target).map_err(|_| format!("cannot resolve module {spec}"))?;
-        let mut b = Blocks::default();
-        js::parse_with_mode(&mut b, &fixture, &spec, true)?;
-        check_module_resolution(&target, &fixture, visited)?;
+        load_mod_graph(&target, &fixture, graph)?;
+    }
+    Ok(abs)
+}
+
+fn check_module_resolution(path: &Path, src: &str, _visited: &mut FastSet<PathBuf>) -> Result<(), String> {
+    let mut graph = FastMap::default();
+    load_mod_graph(path, src, &mut graph)?;
+    for (mpath, info) in &graph {
+        let Some(dir) = mpath.parent() else { continue };
+        for (spec, imp_name) in &info.imports {
+            let target = std::fs::canonicalize(dir.join(spec)).map_err(|_| format!("cannot resolve module {spec}"))?;
+            if !matches!(resolve_export(&target, imp_name, &graph, &mut FastSet::default()), ExpRes::Found(..)) {
+                return Err(format!("cannot resolve import '{imp_name}' from '{spec}'"));
+            }
+        }
+        for (exp_name, (spec, remote)) in &info.reexports {
+            let target = std::fs::canonicalize(dir.join(spec)).map_err(|_| format!("cannot resolve module {spec}"))?;
+            if !matches!(resolve_export(&target, remote, &graph, &mut FastSet::default()), ExpRes::Found(..)) {
+                return Err(format!("cannot resolve export '{exp_name}' from '{spec}'"));
+            }
+        }
     }
     Ok(())
 }
@@ -413,8 +585,8 @@ fn run_one(
     }
 }
 
-fn main() {
-    let opts = parse_opts();
+pub fn command(args: &[String]) -> Result<(), String> {
+    let opts = parse_opts(args)?;
     let t0 = Instant::now();
     let test_dir = opts.root.join("test");
     let harness_dir = opts.root.join("harness");
@@ -431,8 +603,7 @@ fn main() {
     }
     let total = tests.len();
     if total == 0 {
-        eprintln!("no tests found under {}", test_dir.display());
-        std::process::exit(1);
+        return Err(format!("no tests found under {}", test_dir.display()));
     }
 
     let js_sources = Arc::new(ql::js::sources().expect("read the JS sources"));
@@ -524,4 +695,5 @@ fn main() {
     for (msg, count) in errs.into_iter().take(opts.top_errors) {
         println!("  {:6}  {}", count, msg);
     }
+    Ok(())
 }

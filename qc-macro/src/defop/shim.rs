@@ -1,9 +1,9 @@
-//! The primitives as a dev-time table: each prim a C-ABI shim over its Rust function, so a printer
-//! that does not run in rustc (`dev-clif`) calls them by address. Printed under `cfg(feature =
-//! "clif")` and derived from `prims.qc` and the uses in the Blocks: the function and its argument
-//! count come from the program, the argument and result types from the Rust function itself (the
-//! `FromWord` and `Wire` conversions are inferred, `vm/wire.rs`). Also printed: the Rust paths the
-//! Blocks name as operands (`Arith::Add`).
+//! The primitives as a dev-time table: each prim a shim over its Rust function, in the handlers'
+//! convention (`rust-preserve-none`), so a printer that does not run in rustc (`dev-clif`) calls
+//! them by address. Printed under `cfg(feature = "clif")` and derived from `prims.qc` and the uses in
+//! the Blocks: the function and its argument count come from the program, the argument and result
+//! types from the Rust function itself (the `FromWord` and `Wire` conversions are inferred,
+//! `vm/wire.rs`). Also printed: the Rust paths the Blocks name as operands (`Arith::Add`).
 
 use proc_macro::Literal;
 
@@ -34,7 +34,7 @@ fn one(i: usize, name: &str, path: &str, n: usize) -> (T, T) {
     let params = t().id("out").p(":").p("*").id("mut").id("Out").p(",").add(word_params(n));
     let forward = t().id("Wire").p("::").id("put").paren(t().id(&call_fn).paren(t().commas((0..n).map(|k| t().id(&format!("a{k}"))))).p(",").id("out"));
     let export = t().p("#").bracket(t().id("unsafe").paren(t().id("no_mangle")));
-    let extern_fn = export.id("pub").id("extern").lit(Literal::string("C")).id("fn").id(&model::shim_symbol(name)).paren(params).p("->").id("u64").brace(forward);
+    let extern_fn = export.id("pub").id("extern").lit(Literal::string("rust-preserve-none")).id("fn").id(&model::shim_symbol(name)).paren(params).p("->").id("u64").brace(forward);
     let row = t().id("Shim").brace(
         t().id("name").p(":").lit(Literal::string(name)).p(",")
             .id("addr").p(":").id(&model::shim_symbol(name)).id("as").p("*").id("const").paren(t()).id("as").id("usize").p(",")
