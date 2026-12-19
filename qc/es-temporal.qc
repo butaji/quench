@@ -195,14 +195,27 @@
     (rawset o "[[NS]]" ns) (rawset o "[[TZ]]" tz) (rawset o "[[CAL]]" "iso8601")
     o))
 
+(define (tm-parse-month-code mc)
+  (if (and (es-str? mc) (= (ES-STR-LEN mc) 3) (= (ES-STR-SUB mc 1 1) "M"))
+      (let ((m (tonumber (ES-STR-SUB mc 2 3))))
+        (if (or (es-nil? m) (< m 1) (> m 12))
+            (es-throw-range-error (.. "Invalid monthCode: " mc))
+            m))
+      (es-throw-range-error (.. "Invalid monthCode: " (es-to-str mc)))))
+
 (define (tm-to-pd proto v)
   (cond ((and (es-obj? v) (= (rawget v "[[TM]]") "PD")) v)
         ((and (es-obj? v) (= (rawget v "[[TM]]") "PDT")) (tm-make-pd proto (rawget v "[[Y]]") (rawget v "[[M]]") (rawget v "[[D]]")))
         ((es-str? v) (let ((p (tm-parse-date-str v))) (tm-make-pd proto (es-arg p 0) (es-arg p 1) (es-arg p 2))))
         ((es-object-or-fn? v)
-         (tm-make-pd proto (tm-req-int (es-obj-get v "year") "year")
-                           (tm-req-int (es-obj-get v "month") "month")
-                           (tm-req-int (es-obj-get v "day") "day")))
+         (let ((mv (es-obj-get v "month"))
+               (mc (es-obj-get v "monthCode")))
+           (let ((m (if (and (es-undef? mv) (not (es-undef? mc)))
+                        (tm-parse-month-code mc)
+                        (tm-req-int mv "month"))))
+             (tm-make-pd proto (tm-req-int (es-obj-get v "year") "year")
+                               m
+                               (tm-req-int (es-obj-get v "day") "day")))))
         (else (es-throw-type-error "Cannot convert to Temporal.PlainDate"))))
 
 (define (tm-to-pt proto v)
@@ -425,7 +438,7 @@
       (rawset INST "prototype" inst-proto) (rawset inst-proto "constructor" INST)
       (es-def-method INST "fromEpochMilliseconds" (fn (t a) (tm-make-inst inst-proto (* (es-to-num (es-arg a 0)) 1000000))) 1)
       (es-def-method INST "fromEpochNanoseconds" (fn (t a) (tm-make-inst inst-proto (es-to-num (es-arg a 0)))) 1)
-      (es-def-method INST "compare" (fn (t a) (tm-cmp (rawget (es-arg a 0) "[[NS]]") (rawget (es-arg a 1) "[[NS]]"))) 2)
+      (es-def-method INST "compare" (fn (t a) (let ((x (es-arg a 0)) (y (es-arg a 1))) (if (and (es-obj? x) (es-obj? y)) (tm-cmp (rawget x "[[NS]]") (rawget y "[[NS]]")) (es-throw-type-error "Invalid Instant")))) 2)
       (rawset T "Instant" INST))
 
     ; PlainYearMonth, PlainMonthDay, ZonedDateTime
