@@ -9,9 +9,8 @@
 ; The residual Block forms: seq, if (on a prim guard or a machine condition), or, rt, prim, let,
 ; set (a destination from a machine value) and do (an effect). Mix subsumes this pass once it
 ; carries fact signatures: it is mix-shaped (no state; static substitution, dynamic let-binding),
-; and pure: loops are tail calls, the definitions a value built by assoc.
+; and writes nothing: loops are tail calls, the definitions a value built by assoc and conj.
 
-(pure
 
 (define (pair? x) (= (kind x) "table"))
 (define (head x) (if (pair? x) (get x 1) nil))
@@ -130,4 +129,4 @@
         (cond ((not body) (prepend2 "prim" (get a 2) args))
               ((= (kind-of d (get a 2)) "test") (list "word" (apply-fn d body args)))
               (else (apply-fn d body args))))))
-(define (prepend2 x y rest) (map-from (fn (v) v) rest 1 (list x y))))
+(define (prepend2 x y rest) (map-from (fn (v) v) rest 1 (list x y)))
