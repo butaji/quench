@@ -2,11 +2,10 @@
 //! errors, direct execution via `ji-run`, and the first Futamura projection law
 //! (`run(mix(js-interp, ast)) == ji-run(ast)`).
 
-use crate::qc::algebra::{source as qc_source, sources};
+use crate::qc::algebra::sources;
 use crate::qc::boot;
-use crate::qc::mix::{call, compile_residual, data, list, load_source, shown, text, vm_with_mix};
+use crate::qc::mix::{call, compile_residual, data, list, shown, text, vm_with_mix};
 use crate::qc::mix::project::JS_INTERP;
-use crate::qc::purity;
 use crate::value::Value;
 use crate::vm::Vm;
 
@@ -14,16 +13,7 @@ fn js_vm() -> Vm {
     let (mut vm, _) = vm_with_mix().expect("vm_with_mix");
     crate::lib::open_all(&mut vm);
     super::open(&mut vm);
-    let rt = qc_source("qc/es-rt.qc").expect("read es-rt.qc");
-    load_source(&mut vm, &rt, "es-rt").expect("load es-rt.qc");
-    let re = qc_source("qc/es-re.qc").expect("read es-re.qc");
-    load_source(&mut vm, &re, "es-re").expect("load es-re.qc");
-    let tm = qc_source("qc/es-temporal.qc").expect("read es-temporal.qc");
-    load_source(&mut vm, &tm, "es-temporal").expect("load es-temporal.qc");
-    let intl = qc_source("qc/es-intl.qc").expect("read es-intl.qc");
-    load_source(&mut vm, &intl, "es-intl").expect("load es-intl.qc");
-    let interp = sources(JS_INTERP.source).expect("read js-interp sources");
-    load_source(&mut vm, &interp, "js-interp").expect("load js-interp");
+    super::load(&mut vm, &super::sources().expect("read the JS sources")).expect("load the JS sources");
     vm
 }
 
@@ -58,10 +48,8 @@ fn val_str(vm: &mut Vm, v: Value) -> String {
 
 #[test]
 fn es_rt_is_pure() {
-    purity::check("qc/es-rt.qc", include_str!("../../qc/es-rt.qc")).expect("qc/es-rt.qc must be pure QuenchCode");
-    purity::check("qc/es-re.qc", include_str!("../../qc/es-re.qc")).expect("qc/es-re.qc must be pure QuenchCode");
-    purity::check("qc/es-temporal.qc", include_str!("../../qc/es-temporal.qc")).expect("qc/es-temporal.qc must be pure QuenchCode");
-    purity::check("qc/es-intl.qc", include_str!("../../qc/es-intl.qc")).expect("qc/es-intl.qc must be pure QuenchCode");
+    // Reading a source checks it pure (`purity::check`).
+    super::sources().expect("the JS runtime is pure QuenchCode");
 }
 
 #[test]

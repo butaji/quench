@@ -24,11 +24,7 @@ fn par_vm() -> Vm {
     let mut vm = Vm::new();
     primitives::register(&mut vm);
     mixrt::register(&mut vm);
-    #[cfg(feature = "clif")]
-    let unfold = crate::vm::clif::UNFOLD;
-    #[cfg(not(feature = "clif"))]
-    let unfold = "qc/unfold-prims.qc";
-    for path in [FOLD, ALGEBRAS[0], GEN, unfold, LAW_SRC] {
+    for path in [FOLD, ALGEBRAS[0], GEN, crate::qc::algebra::UNFOLD, LAW_SRC] {
         load_source(&mut vm, &source(path).unwrap(), path).unwrap_or_else(|e| panic!("{path}: {e}"));
     }
     vm

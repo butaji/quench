@@ -173,9 +173,7 @@ pub unsafe fn adopt(base: usize) -> Result<usize, String> {
     Ok(n)
 }
 
-/// The static unfolding of the prim Blocks, run by QuenchCode on a VM of its own: read from disk,
-/// so an edit needs no rebuild.
-pub const UNFOLD: &str = "qc/unfold-prims.qc";
+pub use crate::qc::algebra::UNFOLD;
 
 /// The program of `sources` with each op's prim uses unfolded into their bodies.
 fn unfolded(sources: &[Vec<u8>]) -> Result<Program, String> {

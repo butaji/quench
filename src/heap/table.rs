@@ -31,7 +31,7 @@ pub struct Table {
     pub(crate) slots: *mut Value,
     pub(crate) arr: *mut Value,
     pub(crate) arr_len: u32,
-    arr_cap: u32,
+    pub(crate) arr_cap: u32,
     pub hash: Hash,
     /// What relies on this table's string keys or metatable (`vm/depend.rs`); null when nothing.
     pub(crate) watchers: *mut Vec<Dep>,
