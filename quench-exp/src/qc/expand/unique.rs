@@ -227,9 +227,17 @@ impl Program {
             Some(("if", [_, a, c])) => self.unique(b, *a, env) && self.unique(b, *c, env),
             Some(("do", [.., last])) => self.unique(b, *last, env),
             Some(("let", [bs, body @ ..])) if !body.is_empty() => self.unique(b, body[body.len() - 1], &self.let_env(b, *bs, body, env)),
+            Some(("cond", clauses)) => clauses.iter().all(|&c| matches!(b.list(c), Some([_, .., last]) if self.unique(b, *last, env))),
+            Some(("let-values", [binding, .., last])) => self.unique(b, *last, &self.without(b, *binding, env)),
             Some(_) => b.list(e).and_then(|i| self.sig(i[0])).is_some_and(|s| s.unique_result),
             None => false,
         }
+    }
+
+    /// `env` without the names a `let-values` binding `((names...) init)` binds: none is unique.
+    fn without(&self, b: &Blocks, binding: Ref, env: &HashSet<Ref>) -> HashSet<Ref> {
+        let names = b.list(binding).and_then(|bd| bd.first().copied()).and_then(|n| b.list(n)).unwrap_or_default();
+        env.iter().copied().filter(|v| !names.contains(v)).collect()
     }
 
     /// The unique variables in a `let`'s body: `env` without the names it binds, with those bound
