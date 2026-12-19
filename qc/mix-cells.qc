@@ -4,10 +4,17 @@
 ; an immutable one keeps every fact proved about its value (a guard, a copy of an atom) for its
 ; whole scope, and an assignment to it is a specialization error.
 
-; ("CELL" slot init body): a cell is a residual variable.
+(define NUMBER-KINDS (tag-set '("int" "float")))
+
+; ("CELL" slot init body name mut): a cell is a residual variable, unless it is immutable and its
+; init a number: then the number itself stands for it, so its uses fold (mix-fold.qc). A string,
+; nil or boolean stays a variable: the runtime's error messages name it ("local 's'").
 (define (sd-cell e env st)
-  (let ((c (sx (get e 3) env st)) (v (fresh-named st (sv (get e 6) env st) (sv (get e 5) env st))))
-    (code2 "let" (tuple1 (tuple2 v c)) (sx (get e 4) (assoc env (get e 2) (list "cell" v)) st))))
+  (let ((c (sx (get e 3) env st)) (mut (sv (get e 6) env st)))
+    (if (and (not mut) (get NUMBER-KINDS (kind c)))
+        (sx (get e 4) (assoc env (get e 2) (list "cell" c)) st)
+        (let ((v (fresh-named st mut (sv (get e 5) env st))))
+          (code2 "let" (tuple1 (tuple2 v c)) (sx (get e 4) (assoc env (get e 2) (list "cell" v)) st))))))
 
 ; ("CELLD" slot init body) and ("STEALD" slot param body): a cell some residual value holds is a
 ; run-time box, (list c).

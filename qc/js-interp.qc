@@ -17,7 +17,8 @@
     "ji-try" "ji-bind-params"
     "ji-assign-target" "ji-unary" "ji-with"
     "ic-ev" "ic-body" "ic-mut?" "ji-member?"
-    "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn"))
+    "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn"
+    "ji-has-module?" "ji-has-use-strict?" "ji-hoist-lex" "ji-hoist-lex-inner" "ji-lex-names" "ji-has-using?" "ji-stmts-has-ret?" "ji-hoist-decls-direct" "ji-hoist-init-fn" "ji-decls-set"))
 
 ; ---- hooks required by qc/interp-core.qc ----
 
@@ -100,7 +101,7 @@
                  (= (get (get s 2) 1) "Str"))
             (if (= (get (get s 2) 2) "use strict")
                 #t
-                (do (js-tick) (ji-has-use-strict? stmts (+ i 1))))
+                (ji-has-use-strict? stmts (+ i 1)))
             #f))))
 
 (define (ji-has-prop obj key)
@@ -253,9 +254,8 @@
   (if (or (not cur) (= cur stop))
       acc
       (let ((k (get cur 1)))
-        (do (js-tick)
-            (ji-lex-names (get cur 3) stop
-              (if (= (kind k) "string") (list k #t acc) acc))))))
+        (ji-lex-names (get cur 3) stop
+          (if (= (kind k) "string") (list k #t acc) acc)))))
 
 (define (ji-hoist-lex-inner stmts i env)
   (if (> i (len stmts))
@@ -350,7 +350,7 @@
         (if (or (= tag "Import") (= tag "ExportNamed") (= tag "ExportDefault")
                 (= tag "ExportAll") (= tag "ExportFrom"))
             #t
-            (do (js-tick) (ji-has-module? stmts (+ i 1)))))))
+            (ji-has-module? stmts (+ i 1))))))
 
 (define (ji-mod-add-pat pat out)
   (cond ((not pat) out)
@@ -774,8 +774,21 @@
   (ji-install-caller)
   (ji-run-in script (if js-mod-cur-path (js-mod-cur-path) nil)))
 
+; The specialization entry: a script, never a module, so the module machinery (ji-mod-*) is not in
+; the binding-time analysis of its residual, where its writes into tables would make the script's own
+; AST and environment dynamic. A script with module syntax is a syntax error here.
 (define (ji-run-program script)
-  (ji-run-in script nil))
+  (let ((stmts (get script 2)))
+    (if (ji-has-module? stmts 1)
+        (es-throw-syntax-error "Cannot use import or export outside a module")
+        (let ((this-cell (cell (es-global) JI-THIS #t))
+              (base-env (list JI-MUTS nil nil)))
+          (let ((env0 (if (ji-has-use-strict? stmts 1)
+                          (let ((sc (cell #t JI-STRICT #t)))
+                            (list JI-STRICT sc (list JI-THIS this-cell base-env)))
+                          (list JI-THIS this-cell base-env))))
+            (with-return (fn (ret)
+              (ji-hoist stmts 1 (ji-hoist-lex stmts 1 env0) ret #f))))))))
 
 (define (ji-run-in script cur-path)
   (let ((stmts (get script 2)))
@@ -2420,9 +2433,8 @@
 
 (define (ji-stmts-has-ret? stmts i)
   (if (> i (len stmts)) #f
-      (do (js-tick)
-          (or (ji-stmt-has-ret? (get stmts i))
-              (ji-stmts-has-ret? stmts (+ i 1))))))
+      (or (ji-stmt-has-ret? (get stmts i))
+          (ji-stmts-has-ret? stmts (+ i 1)))))
 
 (define (ji-eval-parse v is-strict env)
   (let ((inf (ic-lookup env JI-IN-FIELD))
