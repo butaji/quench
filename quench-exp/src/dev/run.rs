@@ -22,8 +22,10 @@ fn run_lua(args: &[String]) -> Result<Session, String> {
 fn run_qc(file: &str, args: &[String]) -> Result<Session, String> {
     let src = std::fs::read(file).map_err(|e| format!("cannot open {file}: {e}"))?;
     let mut s = Session::new()?;
+    // Compiled before `arg` is set: a compiler built from disk runs in the program's globals.
+    let proto = s.compile_qc(&src, file)?;
     set_arg(&mut s.vm, args);
-    let values = s.run_qc(&src, file)?;
+    let values = crate::qc::boot::run(&mut s.vm, proto)?;
     if let Some(&v) = values.first().filter(|&&v| v != Value::NIL) {
         let text = s.show(v);
         s.vm.write(text.as_bytes());

@@ -6,29 +6,25 @@ use crate::block::Ref;
 use crate::block::write::write_str;
 use crate::proto::Proto;
 use crate::qc::primitives::{self, take_proto};
+use crate::qc::disk::Source;
 use crate::qc::{boot, mixrt};
 use crate::value::{TAG_BLOCK, TAG_TABLE, Value};
 use crate::vm::{N, Vm};
 
 /// mix's sources in load order: the specializer with its folding of facts and the recursion scheme (a subject
 /// program), the resolution of subject programs to core terms, and the binding-time analysis with the `mix` entry.
-pub const MIX: [&str; 3] = [
-    concat!(
-        include_str!("../../qc/mix-spec.qc"),
-        include_str!("../../qc/mix-fold.qc"),
-        include_str!("../../qc/mix-values.qc"),
-        include_str!("../../qc/mix-cells.qc"),
-        include_str!("../../qc/fold.qc")
-    ),
-    include_str!("../../qc/mix-resolve.qc"),
-    include_str!("../../qc/mix-bta.qc"),
-];
+pub const MIX: [Source; 3] = [SPEC, Source(&["qc/mix-resolve.qc"]), Source(&["qc/mix-bta.qc"])];
 /// The specializer alone: the subject program of the second and third projections.
-pub const SPEC: &str = MIX[0];
+pub const SPEC: Source = Source(&["qc/mix-spec.qc", "qc/mix-fold.qc", "qc/mix-values.qc", "qc/mix-cells.qc", "qc/fold.qc"]);
 /// What a subject program running unspecialized needs beyond QuenchCode (cells).
-pub const PRELUDE: &str = include_str!("../../qc/mix-prelude.qc");
+pub const PRELUDE: Source = Source(&["qc/mix-prelude.qc"]);
 /// The source-level Block grammar (`block-program?`).
-pub const BLOCK: &str = include_str!("../../qc/block.qc");
+pub const BLOCK: Source = Source(&["qc/block.qc"]);
+
+/// mix's text as it is on disk now.
+pub fn mix_text() -> Result<String, String> {
+    MIX.iter().map(|s| s.text()).collect()
+}
 
 pub fn shown(vm: &mut Vm, e: Value) -> String {
     String::from_utf8_lossy(&vm.print_value(e)).into_owned()
@@ -40,9 +36,9 @@ pub fn vm_with_mix() -> Result<(Vm, Value), String> {
     primitives::register(&mut vm);
     mixrt::register(&mut vm);
     let qc = boot::compiler(&mut vm)?;
-    load_source(&mut vm, &MIX.concat(), "mix")?;
-    load_source(&mut vm, PRELUDE, "mix-prelude")?;
-    load_source(&mut vm, BLOCK, "block")?;
+    load_source(&mut vm, &mix_text()?, "mix")?;
+    load_source(&mut vm, &PRELUDE.text()?, "mix-prelude")?;
+    load_source(&mut vm, &BLOCK.text()?, "block")?;
     Ok((vm, qc))
 }
 

@@ -6,6 +6,7 @@ pub mod boot;
 pub mod builder;
 pub mod compile;
 pub mod disasm;
+pub mod disk;
 pub mod expand;
 pub mod heap;
 pub mod mix;

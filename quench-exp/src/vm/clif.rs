@@ -148,7 +148,7 @@ fn unfolded(sources: &[Vec<u8>]) -> Result<Program, String> {
     let mut prog = dev_clif::read(sources)?;
     let mut vm = Vm::new();
     crate::qc::primitives::register(&mut vm);
-    crate::qc::mix::load_source(&mut vm, &crate::qc::algebra::source(UNFOLD)?, UNFOLD)?;
+    crate::qc::mix::load_source(&mut vm, &crate::qc::disk::read(UNFOLD)?, UNFOLD)?;
     let mut forms = Vec::new();
     for src in sources {
         let text = std::str::from_utf8(src).map_err(|e| e.to_string())?;

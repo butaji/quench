@@ -10,8 +10,7 @@ use crate::qc::reader::read_all;
 use crate::value::Value;
 use crate::vm::Vm;
 
-crate::qc::native::qc_sources!(crate::qc::native::source_text, QC_TEXT);
-const QC_SOURCE: &[u8] = QC_TEXT.as_bytes();
+const QC_SOURCE: &[u8] = crate::qc::native::QC_TEXT.as_bytes();
 
 const PROGRAMS: &[(&str, &str)] = &[
     ("(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))) (fib 20)", "6765"),

@@ -16,8 +16,9 @@ macro_rules! source_text {
         pub(crate) const $name: &str = concat!($(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", $path))),*);
     };
 }
-#[cfg(test)]
-pub(crate) use source_text;
+
+// The QuenchCode compiler's text `qc` was compiled from.
+qc_sources!(source_text, QC_TEXT);
 
 /// The QuenchCode compiler: `install` yields `qc-compile`.
 pub mod qc {

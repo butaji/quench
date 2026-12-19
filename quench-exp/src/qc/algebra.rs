@@ -6,6 +6,7 @@
 use std::time::Instant;
 
 use crate::dev::session::root;
+pub use crate::qc::disk::read as source;
 use crate::qc::mix::{call, data, load_source};
 use crate::qc::{mixrt, primitives};
 use crate::value::Value;
@@ -21,11 +22,6 @@ pub const STATE: &str = "qc/state.qc";
 pub const BUDGETS: &str = "qc/budgets.qc";
 /// Where the op Blocks are defined (the `qc_ops!` of vm/ops.rs prints the handlers from them).
 pub const OPS_DIR: &str = "qc/ops";
-
-/// A QuenchCode source of the crate as it is on disk now: an edit needs no rebuild.
-pub fn source(path: &str) -> Result<String, String> {
-    std::fs::read_to_string(root().join(path)).map_err(|e| format!("{path}: {e}"))
-}
 
 /// Loads the algebras, the budgets and the op Blocks (with the prims' kinds and costs) into a VM
 /// that has the scheme (mix's, or `FOLD`).

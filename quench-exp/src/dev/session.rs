@@ -13,13 +13,14 @@ use crate::value::Value;
 use crate::vm::Vm;
 
 macro_rules! sources {
-    ($($p:literal),*) => {
-        /// The Lua compiler's sources relative to the crate root, in load order: the one list
-        /// `native::lua` compiles ahead of time.
-        pub const LUA_SOURCES: &[&str] = &[$($p),*];
+    ($name:ident, $($p:literal),*) => {
+        /// A compiler's sources relative to the crate root, in load order: the one list `native`
+        /// compiles ahead of time.
+        pub const $name: &[&str] = &[$($p),*];
     };
 }
-crate::qc::native::lua_sources!(sources);
+crate::qc::native::lua_sources!(sources, LUA_SOURCES);
+crate::qc::native::qc_sources!(sources, QC_SOURCES);
 
 /// The crate root the sources are read from.
 pub fn root() -> &'static Path {
@@ -28,7 +29,20 @@ pub fn root() -> &'static Path {
 
 /// The Lua compiler's sources as they are on disk now.
 pub fn lua_sources_on_disk() -> Result<Vec<String>, String> {
-    LUA_SOURCES.iter().map(|p| std::fs::read_to_string(root().join(p)).map_err(|e| format!("{p}: {e}"))).collect()
+    LUA_SOURCES.iter().map(|p| crate::qc::disk::read(p)).collect()
+}
+
+/// The QuenchCode compiler as qc.qc is on disk now: the native one when that is the text it was
+/// compiled from, else compiled from disk by the bootstrap compiler and run as bytecode, rooted.
+fn qc_compiler(vm: &mut Vm) -> Result<Value, String> {
+    let text: String = QC_SOURCES.iter().map(|p| crate::qc::disk::read(p)).collect::<Result<_, _>>()?;
+    if text == crate::qc::native::QC_TEXT {
+        return boot::compiler(vm);
+    }
+    let proto = boot::bootstrap(vm, text.as_bytes(), "qc")?;
+    let f = boot::run(vm, proto)?.first().copied().ok_or("qc.qc: the chunk returned no compiler")?;
+    vm.registry.push(f);
+    Ok(f)
 }
 
 /// Whether `file` is Lua source (anything else is QuenchCode).
@@ -46,7 +60,7 @@ impl Session {
         let mut vm = Vm::new();
         primitives::register(&mut vm);
         mixrt::register(&mut vm);
-        let qc = boot::compiler(&mut vm)?;
+        let qc = qc_compiler(&mut vm)?;
         Ok(Session { vm, qc })
     }
 

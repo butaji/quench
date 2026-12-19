@@ -85,8 +85,7 @@ fn while_loops_jump_back_and_tail_calls() {
 
 #[test]
 fn the_bootstrap_compiles_qc_qc() {
-    crate::qc::native::qc_sources!(crate::qc::native::source_text, QC_TEXT);
-    let listing = listing(QC_TEXT);
+    let listing = listing(crate::qc::native::QC_TEXT);
     assert!(listing.contains("fn qc-compile params=2"), "{listing}");
 }
 

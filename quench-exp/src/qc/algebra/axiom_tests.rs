@@ -52,8 +52,8 @@ fn l7_guards_count_retests() {
 #[law]
 fn l7_check_once_everywhere() {
     let mut vm = axiom_vm();
-    let interp = concat!(include_str!("../../../qc/interp-core.qc"), include_str!("../../../qc/qc-interp.qc"));
-    load_source(&mut vm, interp, "qc-interp").unwrap();
+    let interp = crate::qc::mix::project::QC_INTERP.source.text().unwrap();
+    load_source(&mut vm, &interp, "qc-interp").unwrap();
     let programs = [
         "(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))) (fib 20)",
         "(define (pick x) (cond ((< x 0) 'neg) ((= x 0) 'zero) (else 'pos))) (.. (pick -1) (pick 0) (pick 3))",
@@ -62,7 +62,7 @@ fn l7_check_once_everywhere() {
     let mut residuals = Vec::new();
     for p in programs {
         let prog = data(&mut vm, p).unwrap();
-        residuals.push(specialize(&mut vm, interp, "qi-run", &[false], &[prog]));
+        residuals.push(specialize(&mut vm, &interp, "qi-run", &[false], &[prog]));
     }
     let t8 = "(define (as-int x) (if (= (kind x) \"int\") x 0))
               (define (f x) (if (= (kind x) \"int\") (+ (as-int x) (as-int x)) (if (= (kind x) \"int\") 1 2)))";

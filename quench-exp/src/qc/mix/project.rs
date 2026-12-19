@@ -12,19 +12,19 @@ use crate::hash::hash_bytes;
 /// program (the program static).
 pub struct Interpreter {
     pub name: &'static str,
-    pub source: &'static str,
+    pub source: Source,
     pub entry: &'static str,
 }
 
 pub const QC_INTERP: Interpreter = Interpreter {
     name: "qc",
-    source: concat!(include_str!("../../../qc/interp-core.qc"), include_str!("../../../qc/qc-interp.qc")),
+    source: Source(&["qc/interp-core.qc", "qc/qc-interp.qc"]),
     entry: "qi-run",
 };
 
 pub const LUA_INTERP: Interpreter = Interpreter {
     name: "lua",
-    source: concat!(include_str!("../../../qc/interp-core.qc"), include_str!("../../../qc/lua-interp.qc")),
+    source: Source(&["qc/interp-core.qc", "qc/lua-interp.qc"]),
     entry: "li-run",
 };
 
@@ -56,8 +56,8 @@ thread_local! {
     static MEMO: RefCell<HashMap<Provenance, Generated>> = RefCell::new(HashMap::new());
 }
 
-fn mix_hash() -> u32 {
-    hash_bytes(MIX.concat().as_bytes())
+fn mix_hash() -> Result<u32, String> {
+    mix_text().map(|t| hash_bytes(t.as_bytes()))
 }
 
 fn memoized(p: Provenance, make: impl FnOnce() -> Result<String, String>) -> Result<Generated, String> {
@@ -71,10 +71,11 @@ fn memoized(p: Provenance, make: impl FnOnce() -> Result<String, String>) -> Res
 
 /// The third projection: mix specialized to its own two-level program.
 pub fn cogen() -> Result<Generated, String> {
-    let p = Provenance { interpreter: "mix", mix_hash: mix_hash(), source_hash: mix_hash() };
+    let h = mix_hash()?;
+    let p = Provenance { interpreter: "mix", mix_hash: h, source_hash: h };
     memoized(p, || {
         let (mut vm, _) = vm_with_mix()?;
-        let ann = annotate(&mut vm, SPEC, SPEC_ENTRY, &SPEC_DIVISION)?;
+        let ann = annotate(&mut vm, &SPEC.text()?, SPEC_ENTRY, &SPEC_DIVISION)?;
         let g = generating_extension(&mut vm, ann, COGEN)?;
         Ok(text(&mut vm, g))
     })
@@ -82,13 +83,14 @@ pub fn cogen() -> Result<Generated, String> {
 
 /// The second projection, by the third: cogen applied to the interpreter's two-level program.
 pub fn compiler(interp: &Interpreter) -> Result<Generated, String> {
-    let p = Provenance { interpreter: interp.name, mix_hash: mix_hash(), source_hash: hash_bytes(interp.source.as_bytes()) };
+    let source = interp.source.text()?;
+    let p = Provenance { interpreter: interp.name, mix_hash: mix_hash()?, source_hash: hash_bytes(source.as_bytes()) };
     memoized(p, || {
         let cogen = cogen()?;
         let (mut vm, _) = vm_with_mix()?;
-        load_source(&mut vm, interp.source, interp.name)?;
+        load_source(&mut vm, &source, interp.name)?;
         let f = load_blocks(&mut vm, &cogen.blocks, COGEN)?;
-        let ann = annotate(&mut vm, interp.source, interp.entry, &INTERP_DIVISION)?;
+        let ann = annotate(&mut vm, &source, interp.entry, &INTERP_DIVISION)?;
         let c = generate(&mut vm, f, ann, &format!("{}c", interp.name))?;
         Ok(text(&mut vm, c))
     })
@@ -112,7 +114,7 @@ pub fn annotate(vm: &mut Vm, src: &str, entry: &str, division: &[bool]) -> Resul
 /// mix specialized to the two-level program `ann` with the specializer's own division: a
 /// generating extension of `ann`, rooted.
 pub fn generating_extension(vm: &mut Vm, ann: Value, prefix: &str) -> Result<Value, String> {
-    let spec = data(vm, SPEC)?;
+    let spec = data(vm, &SPEC.text()?)?;
     let entry = vm.string(SPEC_ENTRY.as_bytes());
     let division = bools(vm, &SPEC_DIVISION);
     let svals = list(vm, &[ann]);
