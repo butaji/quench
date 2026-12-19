@@ -134,6 +134,21 @@ impl Hash {
         }
         Hash(b)
     }
+    /// A copy of the part in a block of its own: the same entries at the same places, so
+    /// iteration visits them in the same order.
+    pub fn duplicate(&self, arena: &mut Arena) -> Hash {
+        if self.0.is_null() {
+            return Hash::EMPTY;
+        }
+        let ents = self.ents();
+        let h = Hash::alloc(arena, ents.len());
+        // SAFETY: a fresh block of the same capacity; the headers are distinct blocks.
+        unsafe {
+            std::ptr::copy_nonoverlapping(ents.as_ptr(), h.0.add(1).cast::<Entry>(), ents.len());
+            (*h.0).used = (*self.0).used;
+        }
+        h
+    }
     /// Frees the block.
     pub fn free(self, arena: &mut Arena) {
         if !self.0.is_null() {

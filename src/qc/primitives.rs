@@ -341,23 +341,7 @@ pub fn copy(vm: &mut Vm, a: &[Value]) -> Result1 {
     if t.tag() != TAG_TABLE {
         return Ok(t);
     }
-    copy_after(vm, t, Value::NIL)
-}
-
-/// A new table with the entries of `t` after key `k` (`copy` starts the traversal at nil). The
-/// new table is rooted for the whole traversal, and the scope ends on every path, so an error
-/// returned from the traversal leaves no root behind.
-pub(crate) fn copy_after(vm: &mut Vm, t: Value, k: Value) -> Result1 {
-    let n = vm.raw_len(t).unwrap_or(0);
-    let c = vm.table_with(n, 0);
-    vm.with_roots(&[c], |vm| {
-        let mut k = k;
-        while let Some((key, v)) = vm.next(t, k)? {
-            vm.set(c, key, v)?;
-            k = key;
-        }
-        Ok(c)
-    })
+    Ok(Value::ptr(TAG_TABLE, vm.heap.table_copy(t.as_ptr())))
 }
 
 /// `(assoc t k v)`: `t` with `k` set to `v`, a new table.

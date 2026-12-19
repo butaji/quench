@@ -111,6 +111,26 @@ impl Table {
         }
         t
     }
+    /// A new table with the keys and values of `src` (its shape shared, no metatable): one
+    /// block sized for its fields and items, the hash part copied entry for entry.
+    ///
+    /// # Safety
+    /// `src` must be a live table of `heap`.
+    pub unsafe fn duplicate(heap: &mut Heap, src: *const Table) -> *mut Table {
+        // SAFETY: as the contract; the new table is a distinct block.
+        unsafe {
+            let s = &*src;
+            let (slots, arr) = (s.slots(), s.arr());
+            let t = Table::make(heap, arr.len(), slots.len());
+            let tp = &mut *t;
+            std::ptr::copy_nonoverlapping(slots.as_ptr(), tp.slots, slots.len());
+            std::ptr::copy_nonoverlapping(arr.as_ptr(), tp.arr, arr.len());
+            tp.shape = s.shape;
+            tp.arr_len = s.arr_len;
+            tp.hash = s.hash.duplicate(&mut heap.arena);
+            t
+        }
+    }
     /// Frees `t` and its buffers (its dependents are not told: the sweep tells them first).
     ///
     /// # Safety
