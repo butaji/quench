@@ -9,7 +9,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::block::{Blocks, Head, Kind, Ref};
-use super::once::assigned_once;
+use super::once;
 
 /// How a function's name is bound to it.
 #[derive(Clone, Copy)]
@@ -58,10 +58,10 @@ pub fn bindings(b: &Blocks, bs: Ref) -> Vec<(Ref, Ref)> {
 
 /// The program's functions, by name.
 pub fn functions(b: &Blocks, forms: &[Ref]) -> HashMap<Ref, Function> {
-    let once = assigned_once(b, forms);
+    let once = once::bindings(b, forms);
     let (mut found, mut locals) = (Vec::new(), HashSet::new());
     forms.iter().for_each(|&f| walk(b, f, &mut found, &mut locals));
-    let named_once = |n: &Ref| b.sym(*n).is_some_and(|s| once.contains(s)) && !locals.contains(n);
+    let named_once = |n: &Ref| once.get(n) == Some(&1) && !locals.contains(n);
     found.into_iter().filter(|(n, _)| named_once(n)).collect()
 }
 

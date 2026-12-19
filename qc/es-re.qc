@@ -570,7 +570,8 @@
     r))
 
 (define (es-re-new pat flags)
-  (let ((is-re (and (es-tbl? pat) (not (es-nil? (rawget pat ES-RE-AST))))))
+  (let ((_ (if (es-object-or-fn? pat) (es-obj-get pat (es-well-known-sym "match"))))
+        (is-re (and (es-tbl? pat) (not (es-nil? (rawget pat ES-RE-AST))))))
     (let ((raw-p (if is-re (es-obj-get pat "source") pat))
           (raw-f (if (and is-re (es-undef? flags)) (es-obj-get pat "flags") flags)))
       (let ((p (if (or (= raw-p "") (es-undef? raw-p)) "(?:)" (es-to-str raw-p)))

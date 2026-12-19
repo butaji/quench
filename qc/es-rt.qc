@@ -1479,11 +1479,13 @@
               (else (es-str-to-well-formed s (+ i 1) n (.. acc (js-str-char-at s i))))))))
 
 (define (es-str-to-arr s i n out)
+  (js-tick)
   (if (>= i n)
       out
-      (do (js-tick)
-          (es-arr-push out (js-str-char-at s i))
-          (es-str-to-arr s (+ i 1) n out))))
+      (let ((cp (js-str-code-point-at s i)))
+        (let ((step (if (and (es-num? cp) (> cp 65535)) 2 1)))
+          (es-arr-push out (js-str-slice s i (+ i step)))
+          (es-str-to-arr s (+ i step) n out)))))
 
 (define (es-drain-iter it out guard)
   (js-tick)
@@ -2445,13 +2447,18 @@
               v))) 1)
 
     ; ---- Symbol ----
-    (es-def-getter sym-proto "description"
-      (es-fn-wrap-native (fn (this args)
-        (rawget (es-unbox-prim this es-sym? "Symbol.prototype.description requires that 'this' be a Symbol") ES-SYM-DESC)) "get description" 0))
+    (es-def-ro-tag sym-proto "Symbol")
+    (es-def-data-desc sym-proto (es-well-known-sym "toPrimitive")
+      (es-fn-wrap-native (fn (this args) (es-unbox-prim this es-sym? "Symbol.prototype[Symbol.toPrimitive] requires that 'this' be a Symbol")) "[Symbol.toPrimitive]" 1)
+      #f #f #t)
+    (es-def-getter-ne sym-proto "description"
+      (fn (this args)
+        (rawget (es-unbox-prim this es-sym? "Symbol.prototype.description requires that 'this' be a Symbol") ES-SYM-DESC)))
     (es-def-method sym-proto "toString"
       (fn (this args)
         (es-sym-desc-str (es-unbox-prim this es-sym? "Symbol.prototype.toString requires that 'this' be a Symbol"))) 0)
-    (es-def-method sym-proto "valueOf" (fn (this args) this) 0)
+    (es-def-method sym-proto "valueOf"
+      (fn (this args) (es-unbox-prim this es-sym? "Symbol.prototype.valueOf requires that 'this' be a Symbol")) 0)
     (let ((SymbolCtor (es-def-ctor global "Symbol" sym-proto
             (fn (this args) (es-sym-new (es-arg args 0))) 0)))
       (es-def-const SymbolCtor "iterator" (es-well-known-sym "iterator"))

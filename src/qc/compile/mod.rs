@@ -15,7 +15,6 @@ mod notes;
 mod values;
 mod operators;
 
-use std::collections::HashSet;
 
 use crate::op::Op;
 use crate::proto::{Proto, UpvalDesc};
@@ -37,6 +36,9 @@ struct Local {
     name: String,
     reg: u8,
     captured: bool,
+    /// Another name for an enclosing local's register (`let` of a variable nothing assigns): its
+    /// scope owns no register, and a capture of it is its owner's.
+    alias: bool,
 }
 
 /// The function being compiled at one nesting level.
@@ -81,8 +83,9 @@ pub struct Compiler<'h> {
     source: String,
     /// Whether the chunk describes a source (`notes.rs`).
     debug: bool,
-    /// The names the chunk assigns exactly once (`once.rs`).
-    once: HashSet<String>,
+    /// How often the chunk assigns each name (`once.rs`): once makes a lambda its name's value;
+    /// never lets a `let` of a variable name the variable's register.
+    bound: crate::qc::expand::once::Bound,
     /// The name the next lambda is the value of, set by a `set!` of a once-assigned name.
     pending_me: Option<String>,
 }
@@ -98,8 +101,8 @@ pub fn compile_chunk(heap: &mut dyn Heap, src: &mut Blocks, forms: Ref, name: &s
     let forms = src.list(forms).unwrap_or_default();
     let debug = notes::has_lines(src, forms);
     let source = if debug { name.into() } else { String::new() };
-    let once = crate::qc::expand::once::assigned_once(src, forms);
-    Compiler { heap, src, funcs: Vec::new(), source, debug, once, pending_me: None }.function(name, &[], true, forms)
+    let bound = crate::qc::expand::once::bindings(src, forms);
+    Compiler { heap, src, funcs: Vec::new(), source, debug, bound, pending_me: None }.function(name, &[], true, forms)
 }
 
 /// The symbol `nil`: the source form of nil.
@@ -182,7 +185,7 @@ impl<'h> Compiler<'h> {
     }
 
     fn declare(&mut self, name: &str, reg: u8) {
-        self.f().locals.push(Local { name: name.into(), reg, captured: false });
+        self.f().locals.push(Local { name: name.into(), reg, captured: false, alias: false });
     }
 
     /// Leaves a scope: drops the locals declared after the first `kept`, frees their registers and
@@ -190,7 +193,13 @@ impl<'h> Compiler<'h> {
     fn end_scope(&mut self, kept: usize, mark: u8, dst: Dst) {
         let nlabels = self.f().labels.len();
         self.drop_labels(nlabels, kept);
-        let captured = self.f().locals.drain(kept..).filter(|l| l.captured).map(|l| l.reg).min();
+        let gone: Vec<Local> = self.f().locals.drain(kept..).collect();
+        for l in gone.iter().filter(|l| l.alias && l.captured) {
+            if let Some(owner) = self.f().locals.iter_mut().rev().find(|o| o.reg == l.reg && !o.alias) {
+                owner.captured = true;
+            }
+        }
+        let captured = gone.iter().filter(|l| l.captured && !l.alias).map(|l| l.reg).min();
         if let Some(low) = captured
             && dst != Dst::Tail
         {

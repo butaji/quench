@@ -248,8 +248,22 @@
       0
       (let ((l (rawget o "[[ByteOffset]]"))) (if (es-nil? l) 0 l))))
 
+(define (es-ta-sync-from-buf ta)
+  (let ((buf (rawget ta "[[ViewedArrayBuffer]]")))
+    (if (and (es-obj? buf)
+             (es-obj? (rawget buf "[[LastTA]]"))
+             (not (rawequal (rawget buf "[[LastTA]]") ta))
+             (not (es-ta-is-oob? ta)))
+        (let ((n (es-ta-get-len ta)))
+          (if (<= n 512)
+              (do (es-ta-load-from-buf ta buf (rawget ta "[[TypedArrayName]]")
+                                       (rawget ta "[[BytesPerElement]]") (rawget ta "[[ByteOffset]]") 0 n)
+                  (rawset buf "[[LastTA]]" ta)))))))
+
 (define (es-ta-check-not-detached o)
-  (es-ta-require (not (es-ta-is-oob? o)) "Cannot perform operation on a detached or out-of-bounds TypedArray"))
+  (es-ta-require (not (es-ta-is-oob? o)) "Cannot perform operation on a detached or out-of-bounds TypedArray")
+  (es-ta-sync-from-buf o)
+  #t)
 
 (define (es-ta-get-elem ta i)
   (if (or (es-ta-is-oob? ta) (>= i (es-ta-get-len ta)))
@@ -361,7 +375,7 @@
         (let ((name (rawget ta "[[TypedArrayName]]"))
               (bpe (rawget ta "[[BytesPerElement]]"))
               (off (rawget ta "[[ByteOffset]]"))
-              (len (rawget ta "[[ArrayLength]]"))
+              (len (es-ta-get-len ta))
               (bytes (es-ta-get-bytes ab)))
           (if (<= (* len bpe) 4096)
               (if (= bpe 1)
@@ -539,7 +553,8 @@
   (if (= i end)
       (if idx-mode -1 #f)
       (do (js-tick)
-          (if (eq-fn (es-ta-get-elem ta i) target)
+          (if (and (or (not idx-mode) (and (not (es-ta-is-oob? ta)) (< i (es-ta-get-len ta))))
+                   (eq-fn (es-ta-get-elem ta i) target))
               (if idx-mode i #t)
               (es-ta-search ta target (+ i step) end step eq-fn idx-mode)))))
 
