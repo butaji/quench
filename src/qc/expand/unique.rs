@@ -15,7 +15,7 @@
 //! is any name bound once to a `fn` (`functions.rs`): a `define`, the generated compilers' `set!`
 //! or a `letrec*` binding, under the one rule.
 
-use std::collections::{HashMap, HashSet};
+use crate::hash::{FastMap, FastSet};
 
 use super::functions::{Binder, Function, bindings, defined, functions};
 use crate::block::{Blocks, Head, Kind, Ref};
@@ -135,20 +135,20 @@ struct Sig {
 type Param = (Ref, usize);
 
 struct Program {
-    fns: HashMap<Ref, Function>,
-    sigs: HashMap<Ref, Sig>,
+    fns: FastMap<Ref, Function>,
+    sigs: FastMap<Ref, Sig>,
     /// Each function's unique entry, `f%u`, by the function's name and by its own.
-    entries: HashMap<Ref, Ref>,
+    entries: FastMap<Ref, Ref>,
     /// The function a callee names, by its name or by its unique entry.
-    owners: HashMap<Ref, Ref>,
+    owners: FastMap<Ref, Ref>,
 }
 
 impl Program {
     fn new(b: &mut Blocks, forms: &[Ref]) -> Program {
         let fns = functions(b, forms);
         let sigs = fns.iter().map(|(n, f)| (*n, Sig { consumed: vec![false; f.params.len()], unique_result: true })).collect();
-        let entries: HashMap<Ref, Ref> = fns.keys().map(|&n| (n, b.symbol(format!("{}{UNIQUE_ENTRY}", b.sym(n).unwrap_or_default()).as_bytes()))).collect();
-        let owners: HashMap<Ref, Ref> = entries.iter().flat_map(|(&n, &e)| [(n, n), (e, n)]).collect();
+        let entries: FastMap<Ref, Ref> = fns.keys().map(|&n| (n, b.symbol(format!("{}{UNIQUE_ENTRY}", b.sym(n).unwrap_or_default()).as_bytes()))).collect();
+        let owners: FastMap<Ref, Ref> = entries.iter().flat_map(|(&n, &e)| [(n, n), (e, n)]).collect();
         let mut p = Program { fns, sigs, entries, owners };
         p.infer_consumed(b);
         p.infer_results(b);
@@ -163,7 +163,7 @@ impl Program {
     /// consumed), by propagation. Each linear parameter's body is read once, for whether an update
     /// takes it and which parameters it is passed to; consumption then flows back along those.
     fn infer_consumed(&mut self, b: &Blocks) {
-        let mut passed_to: HashMap<Param, Vec<Param>> = HashMap::new();
+        let mut passed_to: FastMap<Param, Vec<Param>> = FastMap::default();
         let mut work = Vec::new();
         for (&n, f) in &self.fns {
             for (i, &p) in f.params.iter().enumerate().filter(|&(_, &p)| linear(b, &f.body, p)) {
@@ -218,11 +218,11 @@ impl Program {
     }
 
     /// The unique variables at a function's entry: its consumed parameters.
-    fn entry_env(&self, name: Ref, f: &Function) -> HashSet<Ref> {
+    fn entry_env(&self, name: Ref, f: &Function) -> FastSet<Ref> {
         f.params.iter().zip(&self.sigs[&name].consumed).filter(|(_, c)| **c).map(|(p, _)| *p).collect()
     }
 
-    fn unique(&self, b: &Blocks, e: Ref, env: &HashSet<Ref>) -> bool {
+    fn unique(&self, b: &Blocks, e: Ref, env: &FastSet<Ref>) -> bool {
         if e.kind() == Kind::Sym {
             return env.contains(&e);
         }
@@ -238,14 +238,14 @@ impl Program {
     }
 
     /// `env` without the names a `let-values` binding `((names...) init)` binds: none is unique.
-    fn without(&self, b: &Blocks, binding: Ref, env: &HashSet<Ref>) -> HashSet<Ref> {
+    fn without(&self, b: &Blocks, binding: Ref, env: &FastSet<Ref>) -> FastSet<Ref> {
         let names = b.list(binding).and_then(|bd| bd.first().copied()).and_then(|n| b.list(n)).unwrap_or_default();
         env.iter().copied().filter(|v| !names.contains(v)).collect()
     }
 
     /// The unique variables in a `let`'s body: `env` without the names it binds, with those bound
     /// to a unique value and used linearly in the rest of the `let`.
-    fn let_env(&self, b: &Blocks, bs: Ref, body: &[Ref], env: &HashSet<Ref>) -> HashSet<Ref> {
+    fn let_env(&self, b: &Blocks, bs: Ref, body: &[Ref], env: &FastSet<Ref>) -> FastSet<Ref> {
         let mut inner = env.clone();
         let pairs = bindings(b, bs);
         for (i, &(name, init)) in pairs.iter().enumerate() {
@@ -297,7 +297,7 @@ impl Rewrite<'_, '_> {
     fn top(&mut self, f: Ref) -> Vec<Ref> {
         match self.program_function(f) {
             Some((name, func)) => self.definitions(name, &func),
-            None => vec![self.expr(f, &HashSet::new())],
+            None => vec![self.expr(f, &FastSet::default())],
         }
     }
 
@@ -311,7 +311,7 @@ impl Rewrite<'_, '_> {
     fn split(&mut self, name: Ref, func: &Function) -> Vec<(Ref, Vec<Ref>)> {
         let consumed = self.p.sigs[&name].consumed.clone();
         if !consumed.contains(&true) {
-            return vec![(name, func.body.iter().map(|&e| self.expr(e, &HashSet::new())).collect())];
+            return vec![(name, func.body.iter().map(|&e| self.expr(e, &FastSet::default())).collect())];
         }
         let entry = self.p.entries[&name];
         let env = self.p.entry_env(name, func);
@@ -342,7 +342,7 @@ impl Rewrite<'_, '_> {
         }
     }
 
-    fn expr(&mut self, e: Ref, env: &HashSet<Ref>) -> Ref {
+    fn expr(&mut self, e: Ref, env: &FastSet<Ref>) -> Ref {
         let Some(items) = self.b.list(e).map(<[Ref]>::to_vec) else { return e };
         // A form is a list headed by a symbol; a call of a program function is one too, its head
         // not a predeclared head.
@@ -360,7 +360,7 @@ impl Rewrite<'_, '_> {
             (Some(Head::Let), [bs, body @ ..]) if !body.is_empty() => self.let_(*bs, body, env),
             (Some(Head::Letrec), [bs, body @ ..]) => self.letrec(*bs, body, env),
             (Some(Head::Fn), [ps, body @ ..]) => {
-                let inner: HashSet<Ref> = env.iter().copied().filter(|&v| !occurs(self.b, *ps, v)).collect();
+                let inner: FastSet<Ref> = env.iter().copied().filter(|&v| !occurs(self.b, *ps, v)).collect();
                 let body: Vec<Ref> = body.iter().map(|&x| self.expr(x, &inner)).collect();
                 self.node([Ref::head(Head::Fn), *ps].into_iter().chain(body))
             }
@@ -370,7 +370,7 @@ impl Rewrite<'_, '_> {
         }
     }
 
-    fn let_(&mut self, bs: Ref, body: &[Ref], env: &HashSet<Ref>) -> Ref {
+    fn let_(&mut self, bs: Ref, body: &[Ref], env: &FastSet<Ref>) -> Ref {
         let inner = self.p.let_env(self.b, bs, body, env);
         let bindings = self.b.list(bs).unwrap_or_default().to_vec();
         let bindings: Vec<Ref> = bindings.iter().map(|&x| self.expr(x, env)).collect();
@@ -381,10 +381,10 @@ impl Rewrite<'_, '_> {
 
     /// `letrec*`: its names are no unique values in its inits or body; a function it binds has
     /// its own bindings (`definitions`).
-    fn letrec(&mut self, bs: Ref, body: &[Ref], env: &HashSet<Ref>) -> Ref {
+    fn letrec(&mut self, bs: Ref, body: &[Ref], env: &FastSet<Ref>) -> Ref {
         let bindings = self.b.list(bs).unwrap_or_default().to_vec();
         let names: Vec<Ref> = bindings.iter().filter_map(|&binding| self.b.list(binding)?.first().copied()).collect();
-        let inner: HashSet<Ref> = env.iter().copied().filter(|v| !names.contains(v)).collect();
+        let inner: FastSet<Ref> = env.iter().copied().filter(|v| !names.contains(v)).collect();
         let mut out = Vec::with_capacity(bindings.len());
         let p = self.p;
         for &binding in &bindings {
@@ -402,7 +402,7 @@ impl Rewrite<'_, '_> {
     }
 
     /// An update of `t`: in place if `t` is unique, else the copying primitive itself.
-    fn update(&mut self, op: Head, t: Ref, rest: &[Ref], env: &HashSet<Ref>) -> Ref {
+    fn update(&mut self, op: Head, t: Ref, rest: &[Ref], env: &FastSet<Ref>) -> Ref {
         let target = self.expr(t, env);
         let rest: Vec<Ref> = rest.iter().map(|&x| self.expr(x, env)).collect();
         if !self.p.unique(self.b, t, env) {
@@ -434,7 +434,7 @@ impl Rewrite<'_, '_> {
 
     /// A call (or any other form) with its parts rewritten; a call of a function consuming
     /// parameters goes to its unique entry when the arguments it consumes are unique.
-    fn call(&mut self, e: Ref, args: &[Ref], env: &HashSet<Ref>) -> Ref {
+    fn call(&mut self, e: Ref, args: &[Ref], env: &FastSet<Ref>) -> Ref {
         let head = self.b.list(e).map_or(e, |i| i[0]);
         let entry = match self.p.sigs.get(&head) {
             Some(s) if s.consumed.contains(&true) && args.iter().zip(&s.consumed).all(|(&a, c)| !c || self.p.unique(self.b, a, env)) => self.p.entries[&head],

@@ -3,7 +3,7 @@
 //! Returns `nil` to fall back to `qc/es-re.qc` for exotic features (lookbehind, `\p{}`, etc.).
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use crate::hash::FastMap;
 
 use oxc_regular_expression::ast::{
     BoundaryAssertionKind as B, CharacterClassContents, CharacterClassContentsKind as K,
@@ -408,11 +408,7 @@ pub(super) fn find_exec(p: &Prog, s: &[u8], from: usize) -> Option<Vec<isize>> {
     while pos <= s.len() {
         if !p.prefix.is_empty() {
             let first = p.prefix[0];
-            if let Some(off) = s[pos..].iter().position(|&b| b == first) {
-                pos += off;
-            } else {
-                return None;
-            }
+            pos += s[pos..].iter().position(|&b| b == first)?;
         }
         saves.fill(-1);
         if run_at(p, s, pos, &mut saves) {
@@ -424,7 +420,7 @@ pub(super) fn find_exec(p: &Prog, s: &[u8], from: usize) -> Option<Vec<isize>> {
 }
 
 thread_local! {
-    static CACHE: RefCell<HashMap<(String, String), Option<Prog>>> = RefCell::new(HashMap::new());
+    static CACHE: RefCell<FastMap<(String, String), Option<Prog>>> = RefCell::new(FastMap::default());
 }
 
 pub(super) fn with_prog<R>(pat: String, flags: String, f: impl FnOnce(&Prog) -> R) -> Option<R> {

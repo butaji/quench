@@ -43,8 +43,12 @@ fn started(image: Option<&'static mut Vm>) -> Result<&'static mut Vm, String> {
     }
     // Never dropped: the process exit frees the heap at once; dropping it object by object costs
     // as much as compiling the program (json.lua: 3.8M Ir).
-    let vm = Box::leak(Box::new(Vm::new()));
-    install(vm)?;
+    // The startup heap is built in the image's arena, as an image's is; the run allocates from the
+    // system.
+    let vm = ql::image::snapshot::in_fresh_arena(&ALLOC, || {
+        let vm = Box::leak(Box::new(Vm::new()));
+        install(vm).map(|()| vm)
+    })?;
     Ok(vm)
 }
 

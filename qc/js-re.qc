@@ -62,7 +62,14 @@
 (rawset ES-R "RegExp.prototype" JS-RE-PROTO)
 
 (define (jf-re-new pat flags)
-  (let ((r (es-re-new (if (= pat nil) "" (jf-to-str pat)) (if (= flags nil) "" (jf-to-str flags)))))
+  (let ((p (if (= pat nil) "" (jf-to-str pat)))
+        (f (if (= flags nil) "" (jf-to-str flags)))
+        (r (table-new 0 5)))
+    (rawset r ES-RE-SRC p)
+    (rawset r ES-RE-FLAGS-STR f)
+    (rawset r "source" p)
+    (rawset r "flags" f)
+    (rawset r "lastIndex" 0)
     (setmetatable r JS-RE-MT)
     r))
 
@@ -73,11 +80,11 @@
     (list "test" (fn (this s) (not (jf-null? (es-re-exec this (jf-to-str s))))))))
   (jf-install JS-STR-PROTO (list
     (list "match" (fn (this rx)
-      (let ((s (jf-to-str this)) (r (if (and (jf-tbl? rx) (not (= (rawget rx ES-RE-AST) nil))) rx (jf-re-new rx ""))))
+      (let ((s (jf-to-str this)) (r (if (and (jf-tbl? rx) (not (= (rawget rx ES-RE-SRC) nil))) rx (jf-re-new rx ""))))
         (re-proto-match r s nil))))
     (list "replace" (fn (this rx rep)
       (let ((s (jf-to-str this)) (slen (js-str-len s)) (fn-rep (jf-fn? rep)))
-        (if (and (jf-tbl? rx) (not (= (rawget rx ES-RE-AST) nil)))
+        (if (and (jf-tbl? rx) (not (= (rawget rx ES-RE-SRC) nil)))
             (re-proto-replace rx s (es-arr-push (es-arr-push (jf-arr0) s) rep))
             (let ((needle (jf-to-str rx)) (pos (js-str-index-of s needle 0)))
               (if (< pos 0) s
