@@ -40,10 +40,10 @@ impl Dep {
         match self {
             // SAFETY: a site lives as long as its prototype, which lives as long as the table
             // holding this dependent (`Heap::sweep` drops the dependents of freed code).
-            Dep::Site(s) => unsafe { (*s).valid = false },
+            Dep::Site(s) => unsafe { (*s).forget() },
             // SAFETY: a cell lives as long as its prototype (as `Site`); a cached op's has a site.
             Dep::Cell(c) => unsafe {
-                (*I(c).site()).valid = false;
+                (*I(c).site()).forget();
                 generic(c);
             },
             // SAFETY: a rebind's target is kept alive by its holder (`gc`); the key exists there.
