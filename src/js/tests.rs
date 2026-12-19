@@ -96,6 +96,33 @@ fn direct_core_semantics() {
 }
 
 #[test]
+fn global_object_semantics() {
+    // Script-scope var/function names live on the global object only; lexical bindings do not.
+    let mut vm = js_vm();
+    let cases = [
+        ("var gv = 3; globalThis.gv + 1;", "4"),
+        ("function gfn(a) { return a * 2; } globalThis.gfn(4);", "8"),
+        ("var cnt = 1; cnt += 2; cnt++; globalThis.cnt;", "4"),
+        ("gg = 1; gg++; gg += 4; gg;", "6"),
+        ("undeclaredSloppy = 9; globalThis.undeclaredSloppy;", "9"),
+        ("typeof notDefinedAnywhere;", "undefined"),
+        ("var [da, db] = [2, 3]; da * db;", "6"),
+        ("for (var fi = 0; fi < 3; fi++) {} globalThis.fi;", "3"),
+        ("var zz = 1; (function() { var zz = 2; })(); zz;", "1"),
+        ("var w = 1; { function bf() { return 11; } } bf();", "11"),
+        ("let lx = 8; globalThis.lx === undefined ? lx : 0;", "8"),
+        ("gd = 1; delete gd; typeof gd;", "undefined"),
+        ("'use strict'; try { strictUndecl = 1; 'no'; } catch (e) { e instanceof ReferenceError; }", "true"),
+        ("'use strict'; var sv = 5; globalThis.sv;", "5"),
+    ];
+    for (src, expected) in cases {
+        let v = eval_direct(&mut vm, src).unwrap_or_else(|e| panic!("failed on `{src}`: {e}"));
+        let got = val_str(&mut vm, v);
+        assert_eq!(got, expected, "direct eval of `{src}`");
+    }
+}
+
+#[test]
 fn futamura_p1_matches_direct() {
     let cases = [
         ("1 + 2 * 3;", "7"),
