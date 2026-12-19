@@ -167,6 +167,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             handler_sig: sig_ref,
             path: Path { restart: Some(body.clone()), ..Path::default() },
             tail: true,
+            frozen_ways: false,
             fields: Vec::new(),
             region: Some(Region { versions: &versions, addr, live: &live }),
             known: Known { env: known, ..Known::default() },

@@ -277,6 +277,10 @@ pub struct Cx<'a, 'b> {
     /// The Block being printed is the handler's last: falling off its end dispatches the next
     /// cell, so each arm that does dispatches itself rather than jumping to a shared join.
     pub tail: bool,
+    /// A region's cold handler: the region printed its cells' way-0 tests with the site's shape of
+    /// then, so the site's ways keep their order (`promote` would swap a hit into a way-0 slot the
+    /// region no longer reads, and every later run would miss).
+    pub frozen_ways: bool,
     /// The cell fields read in the entry block: (offset, signed, value).
     pub fields: Vec<(i32, bool, Value)>,
     /// Region mode: the cell is one of a region's (`None` for a handler of its own).

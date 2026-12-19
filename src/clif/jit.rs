@@ -147,7 +147,7 @@ impl Jit {
         b.switch_to_block(entry);
         let [vm, pc, base] = b.block_params(entry)[..] else { return Err("handler parameters".into()) };
         let handler_sig = b.import_signature(handler_sig(&self.module, HANDLER_PARAMS));
-        let mut cx = Cx { b, host, prog, op, words: c.words, konst_at: c.konst_at, vm, pc, base, slot: None, temps: HashMap::new(), vars: Vec::new(), proved: Vec::new(), module: &mut self.module, colds: Vec::new(), declared, shim_refs: HashMap::new(), handler_sig, path: Path { restart: (name == op).then(|| body.to_vec()), ..Path::default() }, tail: true, fields: Vec::new(), region: None, known: Known::default() };
+        let mut cx = Cx { b, host, prog, op, words: c.words, konst_at: c.konst_at, vm, pc, base, slot: None, temps: HashMap::new(), vars: Vec::new(), proved: Vec::new(), module: &mut self.module, colds: Vec::new(), declared, shim_refs: HashMap::new(), handler_sig, path: Path { restart: (name == op).then(|| body.to_vec()), ..Path::default() }, tail: true, frozen_ways: name.contains('#'), fields: Vec::new(), region: None, known: Known::default() };
         let flow = cx.seq(body, false)?;
         if !flow.ends {
             cx.dispatch_next();
