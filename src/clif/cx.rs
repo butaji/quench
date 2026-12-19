@@ -278,27 +278,31 @@ pub struct Census {
     pub nil: usize,
     pub shape: usize,
     pub store: usize,
+    /// Representation moves on words of a proven kind (typed Jones optimality: a proven Float is
+    /// an f64 and a proven Int an i64 in the residual): a float word moved to or from a float
+    /// register, an integer word's payload taken out or its tag put back.
+    pub rep: usize,
     /// Stores at exits (`Cx::flush_exit`): the edge, not residue.
     pub edge: usize,
 }
 
 impl Census {
     pub fn total(&self) -> usize {
-        self.tag + self.nil + self.shape + self.store
+        self.tag + self.nil + self.shape + self.store + self.rep
     }
 }
 
 impl std::ops::Add for Census {
     type Output = Census;
     fn add(self, o: Census) -> Census {
-        Census { tag: self.tag + o.tag, nil: self.nil + o.nil, shape: self.shape + o.shape, store: self.store + o.store, edge: self.edge + o.edge }
+        Census { tag: self.tag + o.tag, nil: self.nil + o.nil, shape: self.shape + o.shape, store: self.store + o.store, rep: self.rep + o.rep, edge: self.edge + o.edge }
     }
 }
 
 impl std::ops::Sub for Census {
     type Output = Census;
     fn sub(self, o: Census) -> Census {
-        Census { tag: self.tag - o.tag, nil: self.nil - o.nil, shape: self.shape - o.shape, store: self.store - o.store, edge: self.edge - o.edge }
+        Census { tag: self.tag - o.tag, nil: self.nil - o.nil, shape: self.shape - o.shape, store: self.store - o.store, rep: self.rep - o.rep, edge: self.edge - o.edge }
     }
 }
 

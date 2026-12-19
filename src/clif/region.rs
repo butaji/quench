@@ -77,7 +77,7 @@ pub fn code_bytes_made() -> usize {
 }
 
 /// What every region made so far still checks and stores (`Census`).
-static CENSUS: std::sync::Mutex<Census> = std::sync::Mutex::new(Census { tag: 0, nil: 0, shape: 0, store: 0, edge: 0 });
+static CENSUS: std::sync::Mutex<Census> = std::sync::Mutex::new(Census { tag: 0, nil: 0, shape: 0, store: 0, rep: 0, edge: 0 });
 
 /// The census of the regions made so far, as `vm::clif::settle` leaves them.
 pub fn census() -> Census {
