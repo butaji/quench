@@ -10,12 +10,21 @@ use std::cell::Cell;
 
 type Res = Result<usize, Value>;
 
-const FUNCS: &[(&str, NativeFn)] = &[("write", write)];
-const FILE_FUNCS: &[(&str, NativeFn)] = &[("write", file_write)];
+pub(crate) const FUNCS: &[(&str, NativeFn)] = &[("write", write)];
+pub(crate) const FILE_FUNCS: &[(&str, NativeFn)] = &[("write", file_write)];
 
 thread_local! {
     /// The stdout file object, rooted in the registry for the life of the VM; `io.write` returns it.
     static STDOUT: Cell<Value> = const { Cell::new(Value::NIL) };
+}
+
+/// The stdout file's word, for an image (`image::words`).
+pub fn stdout_word() -> u64 {
+    STDOUT.with(Cell::get).0
+}
+
+pub fn set_stdout_word(w: u64) {
+    STDOUT.with(|s| s.set(Value(w)));
 }
 
 pub fn open(vm: &mut Vm) {

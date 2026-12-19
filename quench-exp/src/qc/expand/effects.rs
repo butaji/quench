@@ -94,22 +94,3 @@ fn let_effect(b: &Blocks, bindings: &[Ref], body: &[Ref], edge: &HashSet<String>
     let inits = pairs.iter().filter_map(|p| p.get(1).copied());
     inits.chain(body.iter().copied()).find_map(|x| effect(b, x, edge, &inner))
 }
-
-/// The program's functions that are edge by their bodies (a fixpoint over calls) and its function
-/// count: how much of an undeclared program is edge.
-pub fn census(b: &Blocks, forms: &[Ref]) -> (usize, usize) {
-    let fns: Vec<_> = forms.iter().filter_map(|&f| defined_fn(b, f)).collect();
-    let mut edge = HashSet::new();
-    loop {
-        let before = edge.len();
-        for &(name, params, body) in &fns {
-            let locals = names(b, params);
-            if body.iter().any(|&e| effect(b, e, &edge, &locals).is_some()) {
-                edge.insert(name.to_string());
-            }
-        }
-        if edge.len() == before {
-            return (edge.len(), fns.len());
-        }
-    }
-}

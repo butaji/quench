@@ -81,11 +81,11 @@ pub struct Emit<'f> {
     /// Quoted data and wide integers: made once, at install, from their text.
     pub data: Vec<Ref>,
     pub items: Vec<T>,
-    /// The inline-cache sites of constant-key field accesses so far.
-    pub sites: usize,
     /// The names of the program's `defnative`s, and each one's function once emitted.
     pub native_names: Vec<String>,
     pub natives: Vec<Native>,
+    /// The inline-cache sites of constant-key field accesses so far.
+    pub sites: usize,
     /// The top-level functions that return one value (`single.rs`).
     pub single: std::collections::HashSet<String>,
     next_binding: usize,
@@ -130,9 +130,9 @@ impl<'f> Emit<'f> {
             string_index: HashMap::new(),
             data: Vec::new(),
             items: Vec::new(),
-            sites: 0,
             native_names: Vec::new(),
             natives: Vec::new(),
+            sites: 0,
             single: std::collections::HashSet::new(),
             next_binding: 0,
             next_lambda: 0,

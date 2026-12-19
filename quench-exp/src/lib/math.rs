@@ -4,7 +4,7 @@
 use super::{module, random};
 use crate::vm::{NativeFn, Vm};
 
-const FUNCS: &[(&str, NativeFn)] = &[("random", random::random), ("randomseed", random::randomseed)];
+pub(crate) const FUNCS: &[(&str, NativeFn)] = &[("random", random::random), ("randomseed", random::randomseed)];
 
 /// Installs `math.random` and `math.randomseed` and seeds the generator from the clock, as Lua
 /// does at startup.

@@ -3,6 +3,8 @@
 //! for rustc.
 //!
 //! ```text
+//! qx build [-o OUT]               the runtime binary: the bootstrap and its image
+//! qx watch [-o OUT]               rebuild OUT on each qc/**/*.qc change, then run its laws
 //! qx run FILE.qc|FILE.lua [args]   run a program
 //! qx cost FILE [NAME]              static cost of each function; listing of NAME
 //! qx laws [FILTER]                 run the laws, in parallel
@@ -12,7 +14,7 @@
 //! qx prim [--rebase] [NAME...]     Ir per iteration of bench/prims/NAME against lua5.4, luajit
 //! ```
 
-use ql::dev::{cost, diff, laws, prim, prof, repl, run};
+use ql::dev::{cost, diff, laws, prim, prof, quench, repl, run, watch};
 
 /// The exit status of a failed subcommand.
 const FAILURE: i32 = 1;
@@ -20,10 +22,12 @@ const FAILURE: i32 = 1;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some((cmd, rest)) = args.split_first() else {
-        eprintln!("usage: qx run|cost|laws|diff|repl|prof|prim ...");
+        eprintln!("usage: qx build|watch|run|cost|laws|diff|repl|prof|prim ...");
         std::process::exit(FAILURE);
     };
     let result = match cmd.as_str() {
+        "build" => quench::command(rest),
+        "watch" => watch::command(rest),
         "run" => run::command(rest),
         "cost" => cost::command(rest),
         "laws" => laws::command(rest),

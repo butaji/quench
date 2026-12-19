@@ -88,9 +88,9 @@ impl Parser<'_> {
     /// A literal's head and value, if it has one.
     fn literal(&mut self) -> Option<(Head, Option<Ref>)> {
         Some(match self.tok() {
-            Tok::Int => (Head::Int, Some(self.b.int(self.lx.int))),
-            Tok::Float => (Head::Float, Some(self.b.float(self.lx.float))),
-            Tok::Str => (Head::Str, Some(self.b.string(&self.lx.buf))),
+            Tok::Int => (Head::Int, Some(self.payload())),
+            Tok::Float => (Head::Float, Some(self.payload())),
+            Tok::Str => (Head::Str, Some(self.payload())),
             Tok::Nil => (Head::Nil, None),
             Tok::True => (Head::True, None),
             Tok::False => (Head::False, None),

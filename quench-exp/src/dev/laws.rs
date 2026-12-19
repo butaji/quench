@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -105,17 +105,26 @@ fn capture(mut cmd: Command) -> Result<(bool, String), String> {
     Ok((status.success(), String::from_utf8_lossy(&out).into_owned()))
 }
 
-/// Whether the law passed, and what to show when it did not.
-fn check(law: &Law) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let mut cmd = Command::new(exe);
-    match law {
-        Law::Rust(name) => cmd.args([ONE, name]),
-        Law::Lua(path) => {
-            let file = path.file_name().unwrap_or_default();
-            cmd.arg("run").arg(file).current_dir(path.parent().unwrap_or(&root().join(LUA_DIR)))
+/// The command a law runs as: a Rust law by `qx law`; a Lua program by `qx run`, or by `binary`
+/// (a built runtime) when given.
+fn command_for(law: &Law, binary: Option<&Path>) -> Result<Command, String> {
+    let qx = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut cmd = Command::new(binary.filter(|_| matches!(law, Law::Lua(_))).unwrap_or(&qx));
+    match (law, binary) {
+        (Law::Rust(name), _) => cmd.args([ONE, name]),
+        (Law::Lua(path), via) => {
+            if via.is_none() {
+                cmd.arg("run");
+            }
+            cmd.arg(path.file_name().unwrap_or_default()).current_dir(path.parent().unwrap_or(&root().join(LUA_DIR)))
         }
     };
+    Ok(cmd)
+}
+
+/// Whether the law passed, and what to show when it did not.
+fn check(law: &Law, binary: Option<&Path>) -> Result<(), String> {
+    let cmd = command_for(law, binary)?;
     let (ok, out) = capture(cmd)?;
     match law {
         Law::Rust(_) if ok => Ok(()),
@@ -128,7 +137,7 @@ fn check(law: &Law) -> Result<(), String> {
 }
 
 /// Every selected law's outcome, run on all cores, in law order.
-fn run_all(selected: &[(String, Law)]) -> Vec<(Duration, Result<(), String>)> {
+fn run_all(selected: &[(String, Law)], binary: Option<&Path>) -> Vec<(Duration, Result<(), String>)> {
     let next = AtomicUsize::new(0);
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
     let results = std::sync::Mutex::new(Vec::new());
@@ -139,7 +148,7 @@ fn run_all(selected: &[(String, Law)]) -> Vec<(Duration, Result<(), String>)> {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some((_, law)) = selected.get(i) else { break };
                     let t = Instant::now();
-                    let r = check(law);
+                    let r = check(law, binary);
                     results.lock().expect("a worker panicked").push((i, t.elapsed(), r));
                 }
             });
@@ -155,7 +164,12 @@ pub fn command(args: &[String]) -> Result<(), String> {
         return run_affected(blocks);
     }
     let filter = args.first().map_or("", String::as_str);
-    report(all().into_iter().filter(|(n, _)| n.contains(filter)).collect())
+    report(all().into_iter().filter(|(n, _)| n.contains(filter)).collect(), None)
+}
+
+/// Runs the laws whose names `select` accepts, Lua programs under `binary` (a built runtime).
+pub fn report_matching(select: &dyn Fn(&str) -> bool, binary: &Path) -> Result<(), String> {
+    report(all().into_iter().filter(|(n, _)| select(n)).collect(), Some(binary))
 }
 
 /// A Block of the op definitions (`qc/ops/*.qc`): an op, a `defblock` or a `defprim`, by name.
@@ -194,12 +208,13 @@ pub fn run_affected(blocks: &[BlockId]) -> Result<(), String> {
         }
     }
     println!("{} ops affected, {} laws selected", affected.len(), selected.len());
-    report(selected)
+    report(selected, None)
 }
 
-fn report(selected: Vec<(String, Law)>) -> Result<(), String> {
+/// Runs `selected` (Lua programs under `binary` when given) and prints each outcome and a summary.
+fn report(selected: Vec<(String, Law)>, binary: Option<&Path>) -> Result<(), String> {
     let start = Instant::now();
-    let outcomes = run_all(&selected);
+    let outcomes = run_all(&selected, binary);
     let mut failed = 0;
     for ((name, _), (took, r)) in selected.iter().zip(&outcomes) {
         match r {
