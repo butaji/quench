@@ -27,6 +27,15 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("(let ((c 0)) (for (i 1 3) (for (j 1 10) (if (> j i) (break)) (set! c (+ c 1)))) c)", "6"),
     ("(define (root n) (for (i 1 100) (if (= (* i i) n) (return i))) -1) (root 49)", "7"),
     ("(define (f) (return) 5) (f)", "nil"),
+    // The vararg views: the count, an argument by a constant or computed index, the rest from one on.
+    ("(define (f ...) (+ (* (nargs) 100) (get-va 2))) (f 1 nil 3)", "303"),
+    ("(define (f ...) (nargs)) (f nil nil)", "2"),
+    ("(define (f i ...) (get-va i)) (f 1 10 20)", "20"),
+    ("(define (f ...) (= (get-va 3) nil)) (f 1 2)", "true"),
+    ("(define (g ...) (+ (* (nargs) 10) (get-va 0))) (define (f ...) (call* g (va-from 1))) (f 1 2 3)", "22"),
+    ("(define (g ...) (+ (* (nargs) 10) (get-va 0))) (define (f ...) (g (va-from 1))) (f 1 2 3)", "12"),
+    ("(define (h ...) (va-from 2)) (define (k ...) (nargs)) (call* k (h 1 2 3 4))", "2"),
+    ("(define (h ...) (return* 7 (va-from 9))) (define (k ...) (nargs)) (call* k (h 1 2))", "1"),
     ("(let ((o (table))) (put! o \"k\" 5) (put! o \"m\" (fn (self x) (+ (get self \"k\") x))) (send o \"m\" 3))", "8"),
 ];
 
@@ -36,18 +45,6 @@ const PURE_PROGRAMS: &[(&str, &str)] = &[
     ("(define (fill t i n) (if (> i n) t (fill (conj t (* i i)) (+ i 1) n))) (get (fill (list) 1 5) 5)", "25"),
     ("(let ((a (list 1 2)) (b (assoc a 1 9))) (.. (get a 1) (get b 1)))", "19"),
     ("(let ((a (assoc (table) \"k\" 3))) (get (assoc a \"k\" 4) \"k\"))", "4"),
-];
-
-/// The vararg views: the count, an argument by a constant or computed index, the rest from one on.
-const VARARG_VIEWS: &[(&str, &str)] = &[
-    ("(define (f ...) (+ (* (nargs) 100) (get-va 2))) (f 1 nil 3)", "303"),
-    ("(define (f ...) (nargs)) (f nil nil)", "2"),
-    ("(define (f i ...) (get-va i)) (f 1 10 20)", "20"),
-    ("(define (f ...) (= (get-va 3) nil)) (f 1 2)", "true"),
-    ("(define (g ...) (+ (* (nargs) 10) (get-va 0))) (define (f ...) (call* g (va-from 1))) (f 1 2 3)", "22"),
-    ("(define (g ...) (+ (* (nargs) 10) (get-va 0))) (define (f ...) (g (va-from 1))) (f 1 2 3)", "12"),
-    ("(define (h ...) (va-from 2)) (define (k ...) (nargs)) (call* k (h 1 2 3 4))", "2"),
-    ("(define (h ...) (return* 7 (va-from 9))) (define (k ...) (nargs)) (call* k (h 1 2))", "1"),
 ];
 
 fn vm() -> Vm {
@@ -77,15 +74,6 @@ fn programs_run_the_same_from_the_bootstrap_and_the_generated_compiler() {
 
 fn same_tree(a: &Proto, b: &Proto) -> bool {
     a.protos.len() == b.protos.len() && a.protos.iter().zip(&b.protos).all(|(x, y)| same_tree(x, y))
-}
-
-#[test]
-fn vararg_views_run_from_the_bootstrap() {
-    let mut vm = vm();
-    for &(src, want) in VARARG_VIEWS {
-        let boot = bootstrap(&mut vm, src.as_bytes(), "main").unwrap();
-        assert_eq!(result(&mut vm, boot), want, "bootstrap: {src}");
-    }
 }
 
 #[test]
@@ -127,7 +115,7 @@ fn loop_and_call_forms_run_alike_natively_and_as_bytecode() {
 
 #[test]
 fn varargs_multiple_values_and_goto_run_alike_natively_and_as_bytecode() {
-    alike(include_bytes!("values.qc"), crate::qc::native::values::install, &["4", "3", "7", "78", "true", "true", "12", "3", "9", "2"]);
+    alike(include_bytes!("values.qc"), crate::qc::native::values::install, &["4", "3", "7", "78", "true", "true", "12", "3", "9", "2", "351", "2"]);
 }
 
 #[test]
