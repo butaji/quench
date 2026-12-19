@@ -2,7 +2,11 @@
 //! qc/gen/qc-compiler.qc, loaded as bytecode) takes source to a residual Block program, and the
 //! Block compiler (`compile`) takes that to prototypes. Running a chunk, and taking its prototype.
 
+use std::path::{Path, PathBuf};
+
+use crate::heap::str::hash_bytes;
 use crate::proto::Proto;
+use crate::qc::image;
 use crate::qc::compile::compile_chunk;
 use crate::qc::reader::read_all;
 use crate::qc::vm_heap::source_data;
@@ -32,10 +36,48 @@ pub fn compiler(vm: &mut Vm) -> Result<Value, String> {
 /// The QuenchCode compiler from the seed text `seed` (a session reads it from disk, so a
 /// regenerated seed takes effect without a rebuild).
 pub fn compiler_of(vm: &mut Vm, seed: &str) -> Result<Value, String> {
-    let proto = compile_chunk(vm, &read_all(seed.as_bytes())?, "qc-compiler")?;
+    let proto = seed_proto(vm, seed)?;
     let f = run(vm, proto)?.first().copied().ok_or("qc: the seed has no entry")?;
     vm.registry.push(f);
     Ok(f)
+}
+
+/// The seed's prototype: its image when one was written for this seed text by this executable
+/// (the Block compiler and the image format are the executable's), else the Block compiler's
+/// compilation, whose image is then written for the next run.
+fn seed_proto(vm: &mut Vm, seed: &str) -> Result<Proto, String> {
+    let path = seed_image_path(seed);
+    if let Some(p) = path.as_ref().and_then(|p| std::fs::read(p).ok()).and_then(|b| image::read(vm, &b).ok()) {
+        return Ok(p);
+    }
+    let proto = compile_chunk(vm, &read_all(seed.as_bytes())?, "qc-compiler")?;
+    if let Some(path) = path {
+        write_atomically(&path, &image::write(vm, &proto));
+    }
+    Ok(proto)
+}
+
+/// Where the image of `seed` made by the running executable lives: beside the executable, named
+/// by the seed text's hash and length and the executable's size and modification time.
+fn seed_image_path(seed: &str) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let meta = exe.metadata().ok()?;
+    let stamp = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+    let name = format!("seed-{:08x}-{}-{}-{stamp}.img", hash_bytes(seed.as_bytes()), seed.len(), meta.len());
+    Some(exe.parent()?.join(SEED_IMAGES).join(name))
+}
+
+/// The directory of seed images beside the executable.
+const SEED_IMAGES: &str = "qc-images";
+
+/// Writes `bytes` to `path` through a temporary file renamed over it, so a concurrent reader sees
+/// a whole image or none; a failure leaves the next run to compile again.
+fn write_atomically(path: &Path, bytes: &[u8]) {
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let written = path.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && std::fs::write(&tmp, bytes).is_ok();
+    if !(written && std::fs::rename(&tmp, path).is_ok()) {
+        _ = std::fs::remove_file(&tmp);
+    }
 }
 
 /// The residual of program data `program` by the compiler `qc` (see `compiler`), as the chunk of

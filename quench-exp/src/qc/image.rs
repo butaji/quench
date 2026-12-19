@@ -112,7 +112,7 @@ struct Cursor<'b> {
     pos: usize,
 }
 
-impl Cursor<'_> {
+impl<'b> Cursor<'b> {
     fn take<const N: usize>(&mut self) -> Result<[u8; N], String> {
         let s = self.bytes.get(self.pos..self.pos + N).ok_or("qc image: truncated")?;
         self.pos += N;
@@ -130,11 +130,20 @@ impl Cursor<'_> {
     fn count(&mut self) -> Result<usize, String> {
         Ok(u32::from_le_bytes(self.take()?) as usize)
     }
-    fn bytes(&mut self) -> Result<Vec<u8>, String> {
-        let n = self.count()?;
+    /// The next `n` bytes.
+    fn slice(&mut self, n: usize) -> Result<&'b [u8], String> {
         let s = self.bytes.get(self.pos..self.pos + n).ok_or("qc image: truncated")?;
         self.pos += n;
-        Ok(s.to_vec())
+        Ok(s)
+    }
+    fn bytes(&mut self) -> Result<Vec<u8>, String> {
+        let n = self.count()?;
+        Ok(self.slice(n)?.to_vec())
+    }
+    /// A counted run of little-endian `N`-byte words, decoded by `word`.
+    fn words<const N: usize, T>(&mut self, word: impl Fn([u8; N]) -> T) -> Result<Vec<T>, String> {
+        let n = self.count()?;
+        Ok(self.slice(n * N)?.chunks_exact(N).map(|c| word(c.try_into().expect("N bytes"))).collect())
     }
 
     fn proto(&mut self, heap: &mut dyn Heap) -> Result<Proto, String> {
@@ -142,8 +151,8 @@ impl Cursor<'_> {
         let source = String::from_utf8(self.bytes()?).map_err(|_| "qc image: source is not UTF-8")?;
         let [params, vararg, regs] = self.take()?;
         let sites = u16::from_le_bytes(self.take()?);
-        let code = (0..self.count()?).map(|_| self.u64().map(Ins)).collect::<Result<_, _>>()?;
-        let lines = (0..self.count()?).map(|_| self.u32()).collect::<Result<_, _>>()?;
+        let code = self.words(|w| Ins(u64::from_le_bytes(w)))?;
+        let lines = self.words(u32::from_le_bytes)?;
         let consts = (0..self.count()?).map(|_| self.constant(heap)).collect::<Result<_, _>>()?;
         let upvals = (0..self.count()?).map(|_| Ok(UpvalDesc { in_stack: self.u8()? != 0, index: self.u8()? })).collect::<Result<_, String>>()?;
         let notes = (0..self.count()?).map(|_| self.note()).collect::<Result<_, _>>()?;

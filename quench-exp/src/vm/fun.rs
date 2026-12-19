@@ -3,10 +3,20 @@
 //! collector.
 
 use super::code;
+use super::run::{Handler, Status, dispatch};
+use super::Vm;
+use crate::op::Ins;
 use crate::proto::{Proto, UpvalDesc, VarKind, VarNote};
 use crate::value::Value;
 
 pub struct Fun {
+    /// Where a call starts: `stub` until the first call translates the code, then `code`.
+    entry: *const u64,
+    /// The cell a call runs before the first: the translating handler, then this `Fun`. It stays,
+    /// so a frame laid before the translation (a coroutine's) still finds the code.
+    stub: [u64; code::HEAD],
+    /// The instructions not yet translated (empty once `code` is).
+    ins: Box<[Ins]>,
     pub code: Box<[u64]>,
     /// The word offset of each instruction's cell (and the code's end).
     starts: Box<[u32]>,
@@ -28,11 +38,13 @@ impl Fun {
     /// Loads `p` and its nested prototypes; each made `Fun` is also passed to `keep`.
     pub fn load(p: Box<Proto>, keep: &mut dyn FnMut(*mut Fun)) -> *mut Fun {
         let p = *p;
-        let (code, starts) = code::translate(&p);
         let protos = p.protos.into_iter().map(|c| Fun::load(c, keep) as *const Fun).collect();
         let f = Box::into_raw(Box::new(Fun {
-            code,
-            starts,
+            entry: std::ptr::null(),
+            stub: [h_translate as Handler as usize as u64, 0],
+            ins: p.code.into_boxed_slice(),
+            code: Box::default(),
+            starts: Box::default(),
             consts: p.consts.into_boxed_slice(),
             protos,
             upvals: p.upvals.into_boxed_slice(),
@@ -44,8 +56,21 @@ impl Fun {
             name: p.name,
             source: p.source,
         }));
+        // SAFETY: just made; the stub names its Fun, whose box does not move.
+        unsafe {
+            (*f).stub[code::HEAD - 1] = f as u64;
+            (*f).entry = (*f).stub.as_ptr();
+        }
         keep(f);
         f
+    }
+    /// Translates the instructions into threaded code (`code::translate`), once.
+    fn translate(&mut self) {
+        if self.code.is_empty() {
+            (self.code, self.starts) = code::translate(&self.ins, &self.consts, &self.name);
+            self.ins = Box::default();
+            self.entry = self.code.as_ptr();
+        }
     }
     /// The source line of the instruction before `pc` (a saved resume point), 0 when unknown.
     pub fn line_before(&self, pc: *const u64) -> u32 {
@@ -62,7 +87,21 @@ impl Fun {
         let at = (pc as usize).wrapping_sub(self.code.as_ptr() as usize) / size_of::<u64>();
         self.starts.partition_point(|&s| (s as usize) < at).checked_sub(1)
     }
+    #[inline(always)]
     pub fn entry(&self) -> *const u64 {
-        self.code.as_ptr()
+        self.entry
     }
+}
+
+/// The handler of a function's stub: translates the function at its first call and runs it, so a
+/// function that never runs is never translated.
+extern "rust-preserve-none" fn h_translate(vm: &mut Vm, pc: *const u64, base: *mut Value) -> Status {
+    // SAFETY: the stub's last word is its live Fun; the running frame is the call being made.
+    let entry = unsafe {
+        let fun = &mut *(*pc.add(code::HEAD - 1) as *mut Fun);
+        fun.translate();
+        (*vm.ci).pc = fun.entry;
+        fun.entry
+    };
+    dispatch!(vm, entry, base)
 }

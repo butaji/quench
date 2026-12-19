@@ -16,7 +16,6 @@ use super::ops::operands;
 use super::run::{HANDLERS, Handler};
 use super::site::Site;
 use crate::op::{COUNT, Ins, Op};
-use crate::proto::Proto;
 use crate::value::Value;
 
 /// The words every cell starts with: the handler and the instruction.
@@ -142,9 +141,10 @@ impl I {
     }
 }
 
-/// The threaded code of `p`, and the word offset where each instruction's cell starts.
-pub fn translate(p: &Proto) -> (Box<[u64]>, Box<[u32]>) {
-    let ops: Vec<Op> = p.code.iter().map(|i| Op::from_u8(i.code()).unwrap_or_else(|| panic!("{}: unknown opcode", p.name))).collect();
+/// The threaded code of instructions `ins` (of the function `name`, with constants `consts`), and
+/// the word offset where each instruction's cell starts.
+pub fn translate(ins: &[Ins], consts: &[Value], name: &str) -> (Box<[u64]>, Box<[u32]>) {
+    let ops: Vec<Op> = ins.iter().map(|i| Op::from_u8(i.code()).unwrap_or_else(|| panic!("{name}: unknown opcode"))).collect();
     let mut starts = Vec::with_capacity(ops.len() + 1);
     let mut at = 0;
     for &op in &ops {
@@ -154,13 +154,13 @@ pub fn translate(p: &Proto) -> (Box<[u64]>, Box<[u32]>) {
     starts.push(at as u32);
     let mut code = vec![0u64; at].into_boxed_slice();
     let base = code.as_mut_ptr();
-    for (n, (&op, &ins)) in ops.iter().zip(&p.code).enumerate() {
+    for (n, (&op, &ins)) in ops.iter().zip(ins).enumerate() {
         let cell = &mut code[starts[n] as usize..starts[n + 1] as usize];
         cell[0] = HANDLERS[op as usize] as Handler as usize as u64;
         cell[HEAD - 1] = ins.0;
         if jumps(op) {
             let to = n as isize + 1 + ins.sd();
-            assert!((0..ops.len() as isize).contains(&to), "{}: jump out of the code", p.name);
+            assert!((0..ops.len() as isize).contains(&to), "{name}: jump out of the code");
             // SAFETY: a cell start inside the code.
             cell[TARGET] = unsafe { base.add(starts[to as usize] as usize) } as u64;
         }
@@ -169,7 +169,7 @@ pub fn translate(p: &Proto) -> (Box<[u64]>, Box<[u32]>) {
                 Field::B => ins.b(),
                 Field::C => ins.c(),
             };
-            cell[konst_at(op)] = p.consts.get(k).unwrap_or_else(|| panic!("{}: no constant {k}", p.name)).0;
+            cell[konst_at(op)] = consts.get(k).unwrap_or_else(|| panic!("{name}: no constant {k}")).0;
         }
     }
     for (n, &op) in ops.iter().enumerate() {
