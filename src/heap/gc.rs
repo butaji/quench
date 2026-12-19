@@ -36,6 +36,7 @@ impl Marker {
     fn object(&mut self, marked: &mut bool, v: Value) {
         if !*marked {
             *marked = true;
+            prefetch(v.as_ptr::<u8>());
             self.gray.push(v);
         }
     }
@@ -110,6 +111,18 @@ impl Marker {
     }
 }
 
+/// Asks the cache to fetch the line at `p` (a hint: no effect on the program).
+#[inline(always)]
+pub fn prefetch(p: *const u8) {
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: a prefetch never faults, whatever the address.
+    unsafe {
+        std::arch::x86_64::_mm_prefetch::<{ std::arch::x86_64::_MM_HINT_T0 }>(p.cast());
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    let _ = p;
+}
+
 impl Heap {
     /// Frees every unmarked object, clears the marks and sets the next threshold.
     pub fn sweep(&mut self) {
@@ -124,7 +137,9 @@ impl Heap {
         unsafe {
             self.tables.retain(|t| {
                 if std::mem::take(&mut (*t).marked) {
-                    (*t).forget_code(&dead);
+                    if !dead.is_empty() {
+                        (*t).forget_code(&dead);
+                    }
                     return true;
                 }
                 (*t).die();
@@ -142,9 +157,9 @@ impl Heap {
             self.upvals.retain(|u| keep(a, u, &mut (*u).marked));
             self.bigints.retain(|_, &mut b| keep(a, b, &mut (*b).marked));
         }
+        // Pause of 200%: the next collection is due once the heap has doubled since this one.
         let live = self.arena.bytes;
-        let slack = (live.isqrt() * 1024).max(super::GC_MIN).min(live);
-        self.threshold = live.saturating_add(slack);
+        self.threshold = live.saturating_add(live.max(super::GC_MIN));
     }
 }
 

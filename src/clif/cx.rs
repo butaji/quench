@@ -229,6 +229,51 @@ pub struct Region<'a> {
     pub entry: cranelift_module::FuncId,
     /// The registers live at each region cell's entry (`live.rs`).
     pub live: &'a FastMap<u64, Regs>,
+    /// What the region's code still checks and stores (`Census`).
+    pub census: &'a std::cell::Cell<Census>,
+}
+
+/// The interpretive residue a region's code keeps (typed Jones optimality: a residual of the
+/// interpreter over a program should do only what the program's own code does): compares of a
+/// word's tag, of a word against nil, of a table's shape, and stores of registers to the frame.
+/// Counted as the printer emits them; what Cranelift then removes as dead is not subtracted.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Census {
+    pub tag: usize,
+    pub nil: usize,
+    pub shape: usize,
+    pub store: usize,
+}
+
+impl Census {
+    pub fn total(&self) -> usize {
+        self.tag + self.nil + self.shape + self.store
+    }
+}
+
+impl std::ops::Add for Census {
+    type Output = Census;
+    fn add(self, o: Census) -> Census {
+        Census { tag: self.tag + o.tag, nil: self.nil + o.nil, shape: self.shape + o.shape, store: self.store + o.store }
+    }
+}
+
+impl std::ops::Sub for Census {
+    type Output = Census;
+    fn sub(self, o: Census) -> Census {
+        Census { tag: self.tag - o.tag, nil: self.nil - o.nil, shape: self.shape - o.shape, store: self.store - o.store }
+    }
+}
+
+impl Cx<'_, '_> {
+    /// Counts one more of the residue `f` picks (region mode).
+    pub fn count(&self, f: fn(&mut Census) -> &mut usize) {
+        if let Some(r) = self.region {
+            let mut c = r.census.get();
+            *f(&mut c) += 1;
+            r.census.set(c);
+        }
+    }
 }
 
 /// The versions of a region's cells: each cell's Block per facts it is entered with. The version
@@ -607,6 +652,7 @@ impl<'a, 'b> Cx<'a, 'b> {
                 let index = self.reg_index(items);
                 let a = self.reg_addr(items)?;
                 self.store(w0, a, 0);
+                self.count(|c| &mut c.store);
                 self.path.wrote |= !self.path.replays(self.prog, w0);
                 if self.region.is_some() {
                     match index {

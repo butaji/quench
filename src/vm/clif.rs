@@ -138,8 +138,20 @@ struct Job {
 /// The compiling thread's queue, started with the first job.
 static QUEUE: OnceLock<Mutex<std::sync::mpsc::Sender<Job>>> = OnceLock::new();
 
+/// The jobs sent to the compiling thread and not yet placed or dropped.
+static PENDING: AtomicUsize = AtomicUsize::new(0);
+
+/// Waits until the compiling thread has placed or dropped every region asked for so far: what runs
+/// next runs on them, as a run's later iterations would.
+pub fn settle() {
+    while PENDING.load(Ordering::Acquire) > 0 {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
 /// Sends `job` to the compiling thread.
 fn submit(job: Job) {
+    PENDING.fetch_add(1, Ordering::AcqRel);
     let queue = QUEUE.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::channel::<Job>();
         std::thread::Builder::new()
@@ -168,13 +180,17 @@ fn submit(job: Job) {
                     {
                         place(t, job.func, entry, &words);
                     }
+                    drop(guard);
+                    PENDING.fetch_sub(1, Ordering::AcqRel);
                 }
             })
             .expect("the region compiling thread");
         Mutex::new(tx)
     });
     // A closed queue (its thread gone) leaves the function as it is.
-    let _ = queue.lock().unwrap_or_else(|e| e.into_inner()).send(job);
+    if queue.lock().unwrap_or_else(|e| e.into_inner()).send(job).is_err() {
+        PENDING.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 static TIERS: Mutex<Option<Tiers>> = Mutex::new(None);
