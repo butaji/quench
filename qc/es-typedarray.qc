@@ -70,13 +70,7 @@
       (not (= (rawget v ES-PRIM-VAL) "0"))
       (es-to-bool v)))
 
-(define (es-ta-to-bigint v)
-  (if (es-bigint? v)
-      v
-      (let ((p (if (es-object-or-fn? v) (es-to-prim v "number") v)))
-        (cond ((es-bigint? p) p)
-              ((or (es-bool? p) (es-str? p)) (es-bigint-new p))
-              (else (es-throw-type-error "Cannot convert value to a BigInt"))))))
+(define (es-ta-to-bigint v) (es-to-bigint v))
 
 (define (es-ta-bigint-num b)
   (let ((n (es-to-num (rawget b ES-PRIM-VAL))))
@@ -1128,8 +1122,14 @@
                   (let ((o (es-ta-species-create this cnt)))
                     (if (> cnt 0)
                         (do (es-ta-check-not-detached this)
-                            (es-ta-copy-mapped-at o (rawget o "[[TypedArrayName]]")
-                                                  (es-arr-slice-from-obj this st en (es-arr-new)) 0 0 cnt)))
+                            (let ((cur-en (let ((l (es-ta-get-len this))) (if (< en l) en l)))
+                                  (oname (rawget o "[[TypedArrayName]]")))
+                              (let ((copy-cnt (if (> cur-en st) (- cur-en st) 0)))
+                                (if (> copy-cnt 0)
+                                    (es-ta-copy-mapped-at o oname
+                                                          (es-arr-slice-from-obj this st cur-en (es-arr-new)) 0 0 copy-cnt))
+                                (if (and (< copy-cnt cnt) (not (es-ta-is-oob? o)))
+                                    (es-ta-zero-fill o oname copy-cnt cnt))))))
                     o))))) 2)
         (es-def-method-nc ta-proto "subarray"
           (fn (this args)

@@ -3350,9 +3350,18 @@
                               (es-num-to-str num)
                               t))))))))))))
 
+(define ES-STR-FMT (get string "format"))
+
+(define (es-bigint-from-num n)
+  (let ((t (es-trunc n)))
+    (if (= t 0)
+        "0"
+        (let ((s (ES-STR-FMT "%.0f" t)))
+          (if (or (= s "-0") (= s "0")) "0" s)))))
+
 (define (es-bigint-new v)
   (let ((s (cond ((es-bigint? v) (rawget v ES-PRIM-VAL))
-                 ((es-num? v) (es-num-to-str (es-trunc v)))
+                 ((es-num? v) (es-bigint-from-num v))
                  ((es-bool? v) (if v "1" "0"))
                  ((es-str? v) (es-bigint-norm-str v))
                  (else (es-to-str v)))))

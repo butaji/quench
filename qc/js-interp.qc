@@ -780,7 +780,8 @@
     ES-UNDEF))
 
 (define (ji-async-iter-step rec)
-  (let ((res (ji-await-val (es-fn-call (rawget rec "next") (rawget rec "it") (es-arr-new)))))
+  (let-values ((ok res) (pcall (fn () (ji-await-val (es-fn-call (rawget rec "next") (rawget rec "it") (es-arr-new))))))
+    (if (not ok) (do (rawset rec "done" #t) (fail res)))
     (if (not (es-object-or-fn? res))
         (do (rawset rec "done" #t) (es-throw-type-error "Iterator result is not an object"))
         (if (es-to-bool (es-obj-get res "done"))
