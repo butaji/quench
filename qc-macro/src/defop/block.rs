@@ -170,7 +170,7 @@ impl<'p> Printer<'p> {
     /// A prim's kind and what its use calls: its Rust function, or for an `end` its name.
     fn callee(&self, name: Ref) -> R<(Kind, String)> {
         let name = self.program.sym(name)?;
-        let p = self.program.prims.get(name).ok_or(format!("qc_ops!: {}: no prim {name}", self.op))?;
+        let p = self.program.prims.get(name).ok_or_else(|| format!("qc_ops!: {}: no prim {name}", self.op))?;
         Ok((p.kind.rust(), if p.kind == Kind::End { name } else { &p.path }.to_string()))
     }
 

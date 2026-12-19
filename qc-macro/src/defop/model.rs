@@ -146,7 +146,7 @@ impl Program {
         let &[_, name, kind, path, cost, ref body @ ..] = items else { return Err(format!("blocks: bad defprim {}", self.text(items[0]))) };
         self.bodies.extend_from_slice(body);
         let (cost, kind) = (self.int(cost)?, self.sym(kind)?);
-        let kind = KINDS.iter().find(|(k, _)| *k == kind).ok_or(format!("blocks: unknown kind {kind}"))?.1;
+        let kind = KINDS.iter().find(|(k, _)| *k == kind).ok_or_else(|| format!("blocks: unknown kind {kind}"))?.1;
         let name = self.sym(name)?.to_string();
         self.costs.push((name.clone(), cost));
         self.prims.insert(name, Prim { path: self.sym(path)?.to_string(), kind, arity: None });
@@ -186,7 +186,7 @@ impl Program {
             return Ok(node);
         }
         let name = self.sym(items[1])?;
-        let (params, body) = self.blocks.get(name).cloned().ok_or(format!("blocks: no block {name}"))?;
+        let (params, body) = self.blocks.get(name).cloned().ok_or_else(|| format!("blocks: no block {name}"))?;
         let bound = self.bind(body, &params, &items[2..]);
         self.inline(bound)
     }
@@ -253,7 +253,7 @@ impl Program {
             self.body_uses(body, &mut seen)?;
         }
         for (name, n) in seen {
-            let prim = self.prims.get_mut(&name).ok_or(format!("blocks: no prim {name}"))?;
+            let prim = self.prims.get_mut(&name).ok_or_else(|| format!("blocks: no prim {name}"))?;
             match prim.arity {
                 Some(m) if m != n => return Err(format!("blocks: prim {name} used with {m} and {n} arguments")),
                 _ => prim.arity = Some(n),
@@ -290,7 +290,7 @@ impl Program {
     /// name their destination first there; a nested one is an expression).
     fn use_prim(&self, items: &[Ref], stmt: bool, out: &mut Vec<(String, usize)>) -> R<()> {
         let name = self.sym(items[1])?;
-        let prim = self.prims.get(name).ok_or(format!("blocks: no prim {name}"))?;
+        let prim = self.prims.get(name).ok_or_else(|| format!("blocks: no prim {name}"))?;
         let args = &items[2..];
         let dst = stmt && matches!(prim.kind, Kind::Val | Kind::Opt | Kind::Refine | Kind::Try | Kind::Frame);
         if prim.kind != Kind::End {
