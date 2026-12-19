@@ -466,16 +466,13 @@
               (rawset a "length" n)
               a))))) JS-ARR-PROTO JS-ARR-MT))
 
-  ; Function.prototype
+  ; Function & Function.prototype
   (rawset JS-FN-PROTO "call" (fn (f this-arg ...) (call* f this-arg (...))))
   (rawset JS-FN-PROTO "apply" (fn (f this-arg arr)
-    (let ((l (if (jf-tbl? arr) (or (rawget arr "length") 0) 0)))
-      (cond ((= l 0) (f this-arg))
-            ((= l 1) (f this-arg (rawget arr 0)))
-            ((= l 2) (f this-arg (rawget arr 0) (rawget arr 1)))
-            ((= l 3) (f this-arg (rawget arr 0) (rawget arr 1) (rawget arr 2)))
-            ((= l 4) (f this-arg (rawget arr 0) (rawget arr 1) (rawget arr 2) (rawget arr 3)))
-            (else (f this-arg (rawget arr 0) (rawget arr 1) (rawget arr 2) (rawget arr 3) (rawget arr 4)))))))
+    (let ((l (if (jf-tbl? arr) (or (rawget arr "length") 0) 0)) (tmp (table)) (i 0))
+      (while (< i l) (rawset tmp (+ i 1) (rawget arr i)) (set! i (+ i 1)))
+      (call* f this-arg (call* (get table "unpack") tmp 1 l)))))
+  (rawset g "Function" (jf-ctor (fn (this) (fn (t) nil)) JS-FN-PROTO JS-FN-META))
 
   ; String.prototype
   (rawset JS-STR-PROTO "charAt" (fn (this idx)
