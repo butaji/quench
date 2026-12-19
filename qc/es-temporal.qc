@@ -505,7 +505,7 @@
                                      ((= key "u-ca")
                                       (let ((lc (tm-ascii-lower-str val 1 (ES-STR-LEN val) ""))
                                             (nc (+ cal-count 1)) (ncrit (or cal-crit crit)))
-                                        (cond ((and (or crit (not allow-unk-cal?)) (not (= (rawget (rawget TM-T "cals") lc) #t)))
+                                        (cond ((and (not allow-unk-cal?) (not (= (rawget (rawget TM-T "cals") lc) #t)))
                                                (es-throw-range-error (.. "Unknown calendar is not a valid calendar ID: " val)))
                                               ((and (> nc 1) ncrit)
                                                (es-throw-range-error (.. "reject more than one calendar annotation if any critical: " s)))

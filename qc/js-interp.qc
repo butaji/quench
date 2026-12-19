@@ -784,8 +784,31 @@
           (let ((ks (es-own-keys obj #t #f)))
             (ji-forin-add-keys obj out seen ks 0 (es-arr-len ks))))))
 
+(define (ji-tdz-arr elems i rest env)
+  (if (> i (len elems))
+      (if rest (ji-tdz-pat rest env) env)
+      (ji-tdz-arr elems (+ i 1) rest (ji-tdz-pat (get elems i) env))))
+
+(define (ji-tdz-obj props i rest env)
+  (if (> i (len props))
+      (if rest (ji-tdz-pat rest env) env)
+      (ji-tdz-obj props (+ i 1) rest (ji-tdz-pat (get (get props i) 3) env))))
+
+(define (ji-tdz-pat pat env)
+  (cond ((not pat) env)
+        ((= (kind pat) "string") (let ((c (cell JI-TDZ pat #t))) (list pat c env)))
+        ((= (get pat 1) "DefaultPat") (ji-tdz-pat (get pat 2) env))
+        ((= (get pat 1) "ArrPat") (ji-tdz-arr (get pat 2) 1 (get pat 3) env))
+        ((= (get pat 1) "ObjPat") (ji-tdz-obj (get pat 2) 1 (get pat 3) env))
+        (else env)))
+
+(define (ji-for-head-env left env)
+  (if (and (= (get left 1) "VarDecl") (not (= (get left 2) "var")))
+      (ji-tdz-pat (get (get (get left 3) 1) 2) env)
+      env))
+
 (define (ji-forin left right body env ret brk)
-  (let ((obj (ji-expr right env)))
+  (let ((obj (ji-expr right (ji-for-head-env left env))))
     (if (not (es-nullish? obj))
         (let ((keys (es-arr-new))
               (seen (table)))
@@ -814,7 +837,7 @@
 
 (define (ji-forof left right body is-await env ret brk)
   (let ((is-a (= is-await 1)))
-    (let ((rec (ji-iter-open (ji-expr right env) is-a))
+    (let ((rec (ji-iter-open (ji-expr right (ji-for-head-env left env)) is-a))
           (cbox (table)))
       (let ((benv (ji-loop-env env cbox)))
         (let-values ((ok res)
