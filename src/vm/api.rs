@@ -219,8 +219,7 @@ impl Vm {
     }
     /// The bytes of a string value.
     pub fn str_bytes(&self, v: Value) -> Option<&[u8]> {
-        // SAFETY: a string value references a live string.
-        v.is(TAG_STR).then(|| unsafe { Str::bytes(v.as_ptr()) })
+        str_bytes_of(v)
     }
 
     /// The number of `v` (no string coercion).
@@ -314,4 +313,11 @@ impl Vm {
             None => String::new(),
         }
     }
+}
+
+/// The bytes of `v` when it is a string: `Vm::str_bytes` without the VM, so a store the VM lends
+/// out can be read alongside it.
+pub fn str_bytes_of<'a>(v: Value) -> Option<&'a [u8]> {
+    // SAFETY: a string value references a live string.
+    v.is(TAG_STR).then(|| unsafe { Str::bytes(v.as_ptr()) })
 }

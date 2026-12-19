@@ -174,7 +174,7 @@ pub fn generating_extension(vm: &mut Vm, r: &mut Roots, ann: Value, prefix: &str
 pub fn generate(vm: &mut Vm, r: &mut Roots, f: Value, sval: Value, prefix: &str) -> Result<Value, String> {
     let svals = list(vm, &[sval]);
     let prefix = vm.string(prefix.as_bytes());
-    let residual = vm.call(f, &[svals, prefix]).map_err(|e| shown(vm, e))?[0];
+    let residual = boot::generate(vm, f, &[svals, prefix])?;
     Ok(r.push(vm, residual))
 }
 

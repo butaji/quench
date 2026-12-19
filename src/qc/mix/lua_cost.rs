@@ -99,8 +99,10 @@ fn costs(name: &str) -> (u64, u64) {
             let chunk = roots.push(vm, chunk);
             let f = native_compiler(vm, roots);
             work(vm, |vm| {
+                let mark = vm.blocks.mark();
                 let residual = project::generate(vm, roots, f, chunk, "lua").unwrap_or_else(|e| panic!("{e}"));
                 _ = boot::residual(vm, residual, name).unwrap_or_else(|e| panic!("{e}"));
+                vm.blocks.truncate(mark);
             })
         })
     };

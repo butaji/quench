@@ -111,6 +111,14 @@ impl Default for Blocks {
     }
 }
 
+impl Blocks {
+    /// The store a `Vm` keeps while its own is lent out (`Vm::with_blocks`): empty, where `default`
+    /// would intern the heads.
+    pub fn lent() -> Blocks {
+        Blocks { spans: vec![0], items: Vec::new(), wide: Vec::new(), syms: Syms::lent(), stack: Vec::new() }
+    }
+}
+
 mod build;
 mod copy;
 pub mod read;

@@ -83,7 +83,7 @@ impl Blocks {
         let word = |x: u64| crate::hash::mix(r.kind() as u64, x);
         match r.kind() {
             Kind::Node => self.items(r.payload()).iter().fold(word(self.items(r.payload()).len() as u64), |h, &x| crate::hash::mix(h, self.content_hash(x))),
-            Kind::Sym | Kind::Str => word(u64::from(crate::hash::hash_bytes(self.syms.bytes(r.payload())))),
+            Kind::Sym | Kind::Str => word(u64::from(self.syms.hash(r.payload()))),
             Kind::Float | Kind::Wide => word(self.wide(r)),
             Kind::Int | Kind::Const => word(u64::from(r.0)),
         }
