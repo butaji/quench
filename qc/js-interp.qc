@@ -14,7 +14,7 @@
     "ji-try" "ji-bind-params"
     "ji-assign-target" "ji-unary" "ji-with"
     "ic-ev" "ic-body" "ic-mut?" "ji-member?"
-    "ic-lookup" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn"))
+    "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn"))
 
 ; ---- hooks required by qc/interp-core.qc ----
 
@@ -202,7 +202,7 @@
                (ji-hoist-lex stmts (+ i 1) (ji-hoist-decls-direct (get s 3) 1 env #t JI-TDZ)))
               ((= tag "ClassDecl")
                (let ((name (get (get s 2) 2)))
-                 (if (and name (not (ic-lookup env name)))
+                 (if (and name (not (ic-has? env name)))
                      (let ((c (cell JI-TDZ name #t)))
                        (ji-hoist-lex stmts (+ i 1) (list name c env)))
                      (ji-hoist-lex stmts (+ i 1) env))))
@@ -227,7 +227,7 @@
          (let ((has-g (and (not is-fn) (es-global-has pat))))
            (if (and (not is-fn) (not has-g))
                (es-global-set pat ES-UNDEF))
-           (if (ic-lookup env pat)
+           (if (ic-has? env pat)
                env
                (let ((c (cell (if has-g (es-global-get pat) init-val) pat #t)))
                  (list pat c env)))))
@@ -390,7 +390,7 @@
 
 (define (ji-hoist-bind stmts i all-stmts env ret is-fn)
   (if (> i (len stmts))
-      (if (not (ic-lookup env JI-STRICT))
+      (if (not (ic-has? env JI-STRICT))
           (let ((b33 (table)))
             (let ((env2 (ji-b33-enter all-stmts env nil b33 is-fn #f)))
               (let ((bc (cell b33 JI-B33 #t)))
@@ -658,7 +658,7 @@
              (if lbl
                  (let ((cc (ic-lookup env JI-LAB-CONT)))
                    (let ((cbox (if cc (ji-find-label (cell-get cc) lbl) nil)))
-                     (if (and cbox (rawget cbox "c")) (throw (rawget cbox "c") nil) ES-UNDEF)))
+                     (let ((cv (if cbox (rawget cbox "c") nil))) (if cv (throw cv nil) ES-UNDEF))))
                  (if cont (throw cont nil) ES-UNDEF))))
           ((= tag "Throw")
            (fail (es-err-wrap (ji-expr (get s 2) env))))
@@ -1183,7 +1183,7 @@
 
 (define (ji-chain-short env)
   (let ((cc (ic-lookup env JI-CHAIN-BRK)))
-    (if cc (throw (cell-get cc) nil) ES-UNDEF)))
+    (if cc (let ((cv (cell-get cc))) (throw cv nil)) ES-UNDEF)))
 
 (define (ji-expr-3 tag e env)
   (cond ((= tag "Chain")
