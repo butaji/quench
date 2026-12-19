@@ -164,6 +164,28 @@
         ((= c "phonebk") (js-str-starts-with loc "de"))
         (else (intl-sup-has? "collation" c))))
 
+(define INTL-COL-BASE (intl-tbl-from-pairs "á:a Á:A ã:a Ã:A ä:a Ä:A ö:o Ö:O ü:u Ü:U"))
+(define INTL-COL-PHBK (intl-tbl-from-pairs "ä:ae Ä:AE ö:oe Ö:OE ü:ue Ü:UE"))
+
+(define (intl-col-fold s tbl i n acc)
+  (js-tick)
+  (if (>= i n) acc
+      (let ((c (js-str-char-code-at s i)) (ch (js-str-slice s i (+ i 1))))
+        (if (and (= c 111) (< (+ i 1) n) (= (js-str-char-code-at s (+ i 1)) 776))
+            (let ((m (if (es-nil? tbl) "ö" (intl-get-or tbl "ö" "ö"))))
+              (intl-col-fold s tbl (+ i 2) n (.. acc m)))
+            (intl-col-fold s tbl (+ i 1) n (.. acc (if (es-nil? tbl) ch (intl-get-or tbl ch ch))))))))
+
+(define (intl-col-key s sens usage col loc igp)
+  (let ((s1 (if igp (intl-strip-punct s 0 (js-str-len s) "") s))
+        (is-de (and (>= (js-str-len loc) 2) (= (js-str-slice loc 0 2) "de"))))
+    (let ((tbl (cond ((or (= sens "base") (= sens "case")) INTL-COL-BASE)
+                     ((= col "phonebk") INTL-COL-PHBK)
+                     ((and is-de (= usage "sort")) INTL-COL-BASE)
+                     (else ES-NIL))))
+      (let ((s2 (intl-col-fold s1 tbl 0 (js-str-len s1) "")))
+        (if (or (= sens "base") (= sens "accent") (= col "phonebk")) (js-str-to-lower s2) s2)))))
+
 (define (intl-def-resolved proto brand pairs n)
   (es-def-method proto "resolvedOptions"
     (fn (this args) (intl-require-slot this "[[Locale]]" brand) (intl-copy-slots (es-obj-new) this pairs 0 n)) 0))
@@ -1537,13 +1559,13 @@
       (es-def-getter-ne col-proto "compare"
         (fn (this args)
           (intl-require-slot this "[[Locale]]" "Intl.Collator")
-          (let ((igp (rawget this "[[IgnorePunctuation]]")))
+          (let ((igp (rawget this "[[IgnorePunctuation]]")) (sens (rawget this "[[Sensitivity]]"))
+                (usage (rawget this "[[Usage]]")) (col (rawget this "[[Collation]]")) (loc (rawget this "[[Locale]]")))
             (es-fn-wrap-native
               (fn (t a)
-                (let ((rx (es-to-str (es-arg a 0))) (ry (es-to-str (es-arg a 1))))
-                  (let ((x (if igp (intl-strip-punct rx 0 (js-str-len rx) "") rx))
-                        (y (if igp (intl-strip-punct ry 0 (js-str-len ry) "") ry)))
-                    (cond ((< x y) -1) ((> x y) 1) (else 0))))) "" 2))))
+                (let ((x (intl-col-key (es-to-str (es-arg a 0)) sens usage col loc igp))
+                      (y (intl-col-key (es-to-str (es-arg a 1)) sens usage col loc igp)))
+                  (cond ((< x y) -1) ((> x y) 1) (else 0)))) "" 2))))
       (intl-def-resolved col-proto "Intl.Collator" col-pairs 7)
       (intl-def-svc intl "Collator" col-proto
         (fn (this args)
@@ -1568,6 +1590,7 @@
                         (rawset o "[[Locale]]" (cond ((or (not (es-nil? u-kn)) (not (es-nil? u-kf)))
                                                       (if (= ext "") base (.. base "-u" ext)))
                                                      ((and (not (es-nil? u-co)) (not (= u-co eff-col))) base)
+                                                     ((and (not (es-nil? (rawget uext "__attrs"))) (not (es-nil? u-co))) (.. base "-u-co-" eff-col))
                                                      (else loc)))
                         (rawset o "[[Usage]]" (intl-get-str-opt opts "usage" (intl-words "sort search") "sort"))
                         (rawset o "[[Sensitivity]]" (intl-get-str-opt opts "sensitivity" (intl-words "base accent case variant") "variant"))
