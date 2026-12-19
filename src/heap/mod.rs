@@ -101,8 +101,11 @@ impl Heap {
         t
     }
     /// A copy of live table `src` (`Table::duplicate`).
-    pub fn table_copy(&mut self, src: *const Table) -> *mut Table {
-        // SAFETY: callers pass live tables of this heap.
+    ///
+    /// # Safety
+    /// `src` is a live table of this heap.
+    pub unsafe fn table_copy(&mut self, src: *const Table) -> *mut Table {
+        // SAFETY: as the contract.
         let t = unsafe { Table::duplicate(self, src) };
         self.allocs += 1;
         self.tables.push(t);
