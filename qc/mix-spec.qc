@@ -73,8 +73,12 @@
     out))
 
 ; A fresh residual variable; `assigned` when a set! may write it.
-(define (fresh st assigned)
-  (let ((v (.. "%" (+ (get st "n") 1))))
+(define (fresh st assigned) (fresh-named st assigned ""))
+
+; A fresh residual variable named for messages: "x%7" for a variable the source calls x (no name:
+; "%7").
+(define (fresh-named st assigned name)
+  (let ((v (.. (or name "") "%" (+ (get st "n") 1))))
     (put! st "n" (+ (get st "n") 1))
     (if assigned (put! (get st "mut") v #t))
     v))
@@ -463,10 +467,14 @@
     (put! st "wd" 0)
     (put! st "facts" (table))
     (put! st "names" (table))
-    (named (list "define" (prepend name params) (sx (get f F-BODY) env st)) (get st "names"))))
+    (put! st "renamed" #f)
+    (let ((d (list "define" (prepend name params) (sx (get f F-BODY) env st))))
+      (if (get st "renamed") (named d (get st "names")) d))))
 
-; Residual variable v named for messages: "x%7" for a variable the source calls x.
-(define (name-var v name st) (if name (put! (get st "names") v (.. name v))))
+; Residual variable v, made before its name was known, named for messages: "x%7" for a variable
+; the source calls x.
+(define (name-var v name st)
+  (if name (do (put! (get st "names") v (.. name v)) (put! st "renamed" #t))))
 
 ; Code c with each named variable renamed, in place.
 (define (named c names)
