@@ -73,26 +73,15 @@ struct Builders {
     slots: Vec<Option<Builder>>,
     /// Builders whose prototypes were taken: their buffers start the next prototypes.
     spare: Vec<Builder>,
-    /// Index in `vm.registry` of the root table: handle → table of the values it keeps alive.
-    roots: usize,
 }
 
 /// A `#[thread_local]` static: no lazy initialization and no destructor to register at first use.
 #[thread_local]
-static BUILDERS: RefCell<Builders> = const { RefCell::new(Builders { slots: Vec::new(), spare: Vec::new(), roots: 0 }) };
+static BUILDERS: RefCell<Builders> = const { RefCell::new(Builders { slots: Vec::new(), spare: Vec::new() }) };
 
 /// `f` over the builders of this thread's VM.
 fn builders<R>(f: impl FnOnce(&mut Builders) -> R) -> R {
     f(&mut BUILDERS.borrow_mut())
-}
-
-/// The registry index of the builders' root table, for an image (`image::words`).
-pub fn roots_word() -> u64 {
-    builders(|b| b.roots as u64)
-}
-
-pub fn set_roots_word(w: u64) {
-    builders(|b| *b = Builders { slots: Vec::new(), spare: Vec::new(), roots: w as usize });
 }
 
 /// Starts the primitives' state on `vm` and registers their natives as globals.
@@ -100,7 +89,8 @@ pub fn register(vm: &mut Vm) {
     let roots = vm.table();
     vm.registry.push(roots);
     let roots = vm.registry.len() - 1;
-    builders(|b| *b = Builders { slots: Vec::new(), spare: Vec::new(), roots });
+    vm.host.prim_roots = roots;
+    builders(|b| *b = Builders { slots: Vec::new(), spare: Vec::new() });
     for &(name, f) in PRIMITIVES {
         vm.register_native(name, f);
     }
@@ -142,7 +132,7 @@ fn with<T>(h: usize, f: impl FnOnce(&mut Builder) -> T) -> T {
 
 /// The root table's row for handle `h`.
 fn roots_of(vm: &mut Vm, h: usize) -> Value {
-    let roots = vm.registry[builders(|b| b.roots)];
+    let roots = vm.registry[vm.host.prim_roots];
     vm.get(roots, Value::int(h as i64))
 }
 
@@ -165,15 +155,15 @@ pub fn proto_new(vm: &mut Vm, a: &[Value]) -> Result1 {
     let params = int(vm, a, 1)? as u8;
     let vararg = arg(a, 2).truthy();
     let source = text(vm, a, 3).into_owned();
-    let (h, roots) = builders(|b| {
+    let h = builders(|b| {
         let mut builder = b.spare.pop().unwrap_or_default();
         builder.start(&name, params, vararg);
         builder.proto.source = source;
         b.slots.push(Some(builder));
-        (b.slots.len() - 1, b.roots)
+        b.slots.len() - 1
     });
     let row = vm.table();
-    let roots = vm.registry[roots];
+    let roots = vm.registry[vm.host.prim_roots];
     vm.set(roots, Value::int(h as i64), row)?;
     int_value(h)
 }
@@ -268,7 +258,7 @@ pub fn finish(vm: &mut Vm, a: &[Value]) -> Result1 {
 /// Takes handle `h`'s prototype and its root row out of the tables.
 fn take(vm: &mut Vm, h: usize) -> Result<(Proto, Value), Value> {
     let row = roots_of(vm, h);
-    let roots = vm.registry[builders(|b| b.roots)];
+    let roots = vm.registry[vm.host.prim_roots];
     vm.set(roots, Value::int(h as i64), Value::NIL)?;
     let p = builders(|b| {
         let mut builder = b.slots[h].take().expect("a live handle");

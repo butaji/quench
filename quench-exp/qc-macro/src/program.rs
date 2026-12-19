@@ -51,7 +51,7 @@ fn assemble(e: &mut Emit, init_body: T, paths: &[String]) -> T {
     let track = paths.iter().fold(t(), |acc, path| acc.id("const").id("_").p(":").p("&").bracket(t().id("u8")).p("=").id("include_bytes").p("!").paren(t().lit(Literal::string(path))).p(";"));
     let lambdas = e.functions();
     let multi = e.facts.multi;
-    let mut out = uses.add(track).add(konst_struct(e.strings.len(), e.data.len())).add(program_cell());
+    let mut out = uses.add(track).add(konst_struct(e.strings.len(), e.data.len()));
     out = out.add(init(init_body)).add(dispatch(lambdas)).add(call_native(multi)).add(natives(e, multi)).add(install(e));
     e.items.iter().fold(out, |acc, item| acc.add(item.clone()))
 }
@@ -103,22 +103,6 @@ fn konst_struct(strings: usize, data: usize) -> T {
     t().p("#").bracket(t().id("allow").paren(t().id("dead_code"))).id("pub").id("struct").id("K").brace(fields)
 }
 
-/// The installed program's constants, for the `__call` native.
-/// A `#[thread_local]` static: one load, no lazy initialization (each thread's VM installs its own).
-fn program_cell() -> T {
-    let ty = t().path(&["std", "cell", "Cell"]).p("<").p("*").id("const").id("K").p(">");
-    let init = call(&["std", "cell", "Cell", "new"], [call(&["std", "ptr", "null"], [])]);
-    t().p("#").bracket(t().id("thread_local")).id("static").id("PROGRAM").p(":").add(ty).p("=").add(init).p(";").add(program_word())
-}
-
-/// `program_word` and `set_program_word`: the cell as one word, which an image saves beside its VM.
-fn program_word() -> T {
-    let get = t().id("PROGRAM").p(".").id("get").paren(t()).id("as").id("u64");
-    let set = t().id("PROGRAM").p(".").id("set").paren(t().id("w").id("as").p("*").id("const").id("K")).p(";");
-    let getter = t().id("pub").id("fn").id("program_word").paren(t()).p("->").id("u64").brace(get);
-    getter.id("pub").id("fn").id("set_program_word").paren(t().id("w").p(":").id("u64")).brace(set)
-}
-
 fn init(body: T) -> T {
     let params = vm_param().p(",").id("k").p(":").p("&").id("K");
     allow().id("fn").id("init").paren(params).p("->").add(result()).brace(call(&["Ok"], [body]))
@@ -137,7 +121,8 @@ fn dispatch(lambdas: usize) -> T {
 
 /// The installed program's constants, or nil when it is not installed.
 fn program_k() -> T {
-    let p = crate::tokens::let_("p", t().id("PROGRAM").p(".").id("get").paren(t()));
+    // The invoking module's `SLOT`: the program's place in `vm.host.programs`.
+    let p = crate::tokens::let_("p", t().id("vm").p(".").id("host").p(".").id("programs").bracket(t().id("SLOT")).id("as").p("*").id("const").id("K"));
     let installed = t().id("if").id("p").p(".").id("is_null").paren(t()).brace(t().id("return").id("Err").paren(t().path(&["Value", "NIL"])).p(";"));
     // SAFETY: an installed program's constants are leaked, so live for the process.
     let k = crate::tokens::let_("k", t().id("unsafe").brace(t().p("&").p("*").id("p")));
@@ -153,12 +138,13 @@ fn native_ret(multi: bool) -> T {
     call(&["Ok"], [ret])
 }
 
-/// A native over the arguments in place on the VM stack (`av`): `body` computes `r`.
+/// A native over the arguments in place on the VM stack (`av`): `body` computes `r`. Public: the
+/// import table (`image::imports`) lists it.
 fn native(name: &str, body: T, multi: bool) -> T {
     let params = vm_param().p(",").id("a").p(":").id("Args");
     let result = t().id("Result").p("<").id("usize").p(",").id("Value").p(">");
     let av = crate::tokens::let_("av", call(&["rt", "stack_args"], [ident("vm"), ident("a")]));
-    allow().id("fn").id(name).paren(params).p("->").add(result).brace(program_k().add(av).add(body).add(native_ret(multi)))
+    allow().id("pub").id("fn").id(name).paren(params).p("->").add(result).brace(program_k().add(av).add(body).add(native_ret(multi)))
 }
 
 /// The `__call` metamethod of the program's closures: `f(args...)` from bytecode or Lua, the
@@ -207,7 +193,7 @@ fn install(e: &Emit) -> T {
         .add(t().id("let").id("k").p(":").p("&").label("static").id("K").p("=").add(leak).p(";"))
         .add(t().id("vm").p(".").id("registry").p(".").id("extend_from_slice").paren(t().p("&").id("k").p(".").id("s")).p(";"))
         .add(t().id("vm").p(".").id("registry").p(".").id("extend_from_slice").paren(t().p("&").id("k").p(".").id("d")).p(";"))
-        .add(t().id("PROGRAM").p(".").id("set").paren(ident("k")).p(";"))
+        .add(t().id("vm").p(".").id("host").p(".").id("programs").bracket(t().id("SLOT")).p("=").id("k").id("as").p("*").id("const").id("K").id("as").p("*").id("const").paren(t()).p(";"))
         .add(call(&["init"], [ident("vm"), ident("k")]));
     t().id("pub").id("fn").id("install").paren(vm_param()).p("->").add(result()).brace(body)
 }

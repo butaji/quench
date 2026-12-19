@@ -39,10 +39,7 @@ fn power_unfolds_to_straight_line_code() {
     assert_eq!(run(&mut vm, f, &[Value::int(5)]), "125");
 }
 
-/// qc-interp as it is on disk now.
-fn qc_interp() -> String {
-    QC.source.text().unwrap()
-}
+static QC_INTERP: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| sources(QC.source).unwrap());
 
 /// Guest programs for qc-interp, with their values.
 const QC_PROGRAMS: &[(&str, &str)] = &[
@@ -61,12 +58,12 @@ const QC_PROGRAMS: &[(&str, &str)] = &[
 #[law]
 fn first_projection_of_qc_interp_is_the_program() {
     let (mut vm, qc) = vm_with_mix().unwrap();
-    load_source(&mut vm, &qc_interp(), "qc-interp").unwrap();
+    load_source(&mut vm, &QC_INTERP, "qc-interp").unwrap();
     for &(src, want) in QC_PROGRAMS {
         let prog = data(&mut vm, src).unwrap();
         let interpreted = call(&mut vm, "qi-run", &[prog]).unwrap();
         assert_eq!(shown(&mut vm, interpreted), want, "interpreted: {src}");
-        let (text, f) = specialize(&mut vm, qc, &qc_interp(), "qi-run", &[false], &[prog]);
+        let (text, f) = specialize(&mut vm, qc, &QC_INTERP, "qi-run", &[false], &[prog]);
         assert_eq!(run(&mut vm, f, &[]), want, "specialized: {src}\n{text}");
         let direct = crate::qc::boot::compile(&mut vm, qc, src.as_bytes(), "direct").unwrap();
         let rdata = data(&mut vm, &text).unwrap();
@@ -104,9 +101,9 @@ fn load_residual(vm: &mut Vm, qc: Value, residual: Value) -> Value {
 #[law]
 fn second_projection_of_qc_interp_is_a_compiler() {
     let (mut vm, qc) = vm_with_mix().unwrap();
-    load_source(&mut vm, &qc_interp(), "qc-interp").unwrap();
-    let ann = annotate(&mut vm, &qc_interp(), "qi-run", &[false]);
-    let spec = data(&mut vm, &SPEC.text().unwrap()).unwrap();
+    load_source(&mut vm, &QC_INTERP, "qc-interp").unwrap();
+    let ann = annotate(&mut vm, &QC_INTERP, "qi-run", &[false]);
+    let spec = data(&mut vm, &sources(SPEC).unwrap()).unwrap();
     let entry = vm.string(b"specialize");
     let division = bools(&mut vm, &[false, true, true]);
     let svals = list(&mut vm, &[ann]);
@@ -122,7 +119,7 @@ fn second_projection_of_qc_interp_is_a_compiler() {
         let prefix = vm.string(b"t");
         let residual = vm.call(compile, &[svals, prefix]).unwrap_or_else(|e| panic!("{}", shown(&mut vm, e)))[0];
         vm.registry.push(residual);
-        let (p1, _) = specialize(&mut vm, qc, &qc_interp(), "qi-run", &[false], &[prog]);
+        let (p1, _) = specialize(&mut vm, qc, &QC_INTERP, "qi-run", &[false], &[prog]);
         assert_eq!(text(&mut vm, residual), p1, "{src}");
         let f = load_residual(&mut vm, qc, residual);
         assert_eq!(run(&mut vm, f, &[]), want, "{src}");
@@ -136,9 +133,9 @@ fn second_projection_of_qc_interp_is_a_compiler() {
 #[law]
 fn third_projection_is_cogen() {
     let (mut vm, qc) = vm_with_mix().unwrap();
-    load_source(&mut vm, &qc_interp(), "qc-interp").unwrap();
-    let ann_int = annotate(&mut vm, &qc_interp(), "qi-run", &[false]);
-    let ann_spec = annotate(&mut vm, &SPEC.text().unwrap(), "specialize", &[false, true, true]);
+    load_source(&mut vm, &QC_INTERP, "qc-interp").unwrap();
+    let ann_int = annotate(&mut vm, &QC_INTERP, "qi-run", &[false]);
+    let ann_spec = annotate(&mut vm, &sources(SPEC).unwrap(), "specialize", &[false, true, true]);
     let p2 = generating_extension(&mut vm, ann_int, "qcc");
     let cogen = generating_extension(&mut vm, ann_spec, "cogen");
     let ctext = text(&mut vm, cogen);
@@ -163,10 +160,10 @@ fn is_block_program(vm: &mut Vm, prog: Value) -> bool {
 #[law]
 fn residuals_are_blocks_mix_takes_again() {
     let (mut vm, qc) = vm_with_mix().unwrap();
-    load_source(&mut vm, &qc_interp(), "qc-interp").unwrap();
+    load_source(&mut vm, &QC_INTERP, "qc-interp").unwrap();
     for &(src, want) in QC_PROGRAMS {
         let prog = data(&mut vm, src).unwrap();
-        let (text1, _) = specialize(&mut vm, qc, &qc_interp(), "qi-run", &[false], &[prog]);
+        let (text1, _) = specialize(&mut vm, qc, &QC_INTERP, "qi-run", &[false], &[prog]);
         let r = data(&mut vm, &text1).unwrap();
         assert!(is_block_program(&mut vm, r), "{text1}");
         let (text2, f) = specialize(&mut vm, qc, &text1, "t%1", &[], &[]);
@@ -229,8 +226,8 @@ fn a_guard_is_proved_once_per_region() {
 #[law]
 fn entry_point_prints_the_compiler_cogen_makes() {
     let (mut vm, _) = vm_with_mix().unwrap();
-    load_source(&mut vm, &qc_interp(), "qc-interp").unwrap();
-    let ann = annotate(&mut vm, &qc_interp(), "qi-run", &[false]);
+    load_source(&mut vm, &QC_INTERP, "qc-interp").unwrap();
+    let ann = annotate(&mut vm, &QC_INTERP, "qi-run", &[false]);
     let p2 = generating_extension(&mut vm, ann, "qcc");
     let g = project::compiler(&QC).unwrap();
     assert_eq!(g.blocks, text(&mut vm, p2));

@@ -24,13 +24,13 @@ pub use ql::root;
 
 /// The Lua compiler's sources as they are on disk now.
 pub fn lua_sources_on_disk() -> Result<Vec<String>, String> {
-    LUA_SOURCES.iter().map(|p| ql::qc::disk::read(p)).collect()
+    LUA_SOURCES.iter().map(|p| ql::qc::algebra::source(p)).collect()
 }
 
 /// The QuenchCode compiler as qc.qc is on disk now: the native one when that is the text it was
 /// compiled from, else compiled from disk by the bootstrap compiler and run as bytecode, rooted.
 fn qc_compiler(vm: &mut Vm) -> Result<Value, String> {
-    let text: String = QC_SOURCES.iter().map(|p| ql::qc::disk::read(p)).collect::<Result<_, _>>()?;
+    let text = ql::qc::algebra::sources(QC_SOURCES)?;
     if text == ql::qc::native::QC_TEXT {
         return boot::compiler(vm);
     }

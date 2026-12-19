@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 
 use ql::op::NAMES;
 use ql::proto::Proto;
-use ql::qc::mix::{BLOCK, PRELUDE, mix_text};
+use ql::qc::algebra::sources;
+use ql::qc::mix::{BLOCK, MIX, PRELUDE};
 
 use super::opcost::OpCosts;
 use super::session::{Session, root};
@@ -112,27 +113,32 @@ fn check(law: &Law, binary: Option<&Path>) -> Result<(), String> {
     }
 }
 
-/// Every selected law's outcome, run on all cores, in law order.
-fn run_all(selected: &[(String, Law)], binary: Option<&Path>) -> Vec<(Duration, Result<(), String>)> {
+/// A law's outcome: which of the selected it is, how long it took, and why it failed.
+type Outcome = (usize, Duration, Result<(), String>);
+
+/// Runs every selected law on all cores, handing each outcome to `done` as it finishes.
+fn run_all(selected: &[(String, Law)], binary: Option<&Path>, mut done: impl FnMut(Outcome)) {
     let next = AtomicUsize::new(0);
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
-    let results = std::sync::Mutex::new(Vec::new());
+    let (send, outcomes) = std::sync::mpsc::channel();
     std::thread::scope(|s| {
         for _ in 0..workers {
-            s.spawn(|| {
+            let send = send.clone();
+            let next = &next;
+            s.spawn(move || {
                 loop {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some((_, law)) = selected.get(i) else { break };
                     let t = Instant::now();
                     let r = check(law, binary);
-                    results.lock().expect("a worker panicked").push((i, t.elapsed(), r));
+                    // The receiver lives until every worker has finished.
+                    let _ = send.send((i, t.elapsed(), r));
                 }
             });
         }
+        drop(send);
+        outcomes.iter().for_each(&mut done);
     });
-    let mut rs = results.into_inner().expect("a worker panicked");
-    rs.sort_by_key(|(i, ..)| *i);
-    rs.into_iter().map(|(_, t, r)| (t, r)).collect()
 }
 
 pub fn command(args: &[String]) -> Result<(), String> {
@@ -140,12 +146,13 @@ pub fn command(args: &[String]) -> Result<(), String> {
         return run_affected(blocks);
     }
     let filter = args.first().map_or("", String::as_str);
-    report(all().into_iter().filter(|(n, _)| n.contains(filter)).collect(), None)
+    report(all().into_iter().filter(|(n, _)| n.contains(filter)).collect(), None, FAIL_LINES)
 }
 
-/// Runs the laws whose names `select` accepts, Lua programs under `binary` (a built runtime).
+/// Runs the laws whose names `select` accepts, Lua programs under `binary` (a built runtime),
+/// one line per outcome.
 pub fn report_matching(select: &dyn Fn(&str) -> bool, binary: &Path) -> Result<(), String> {
-    report(all().into_iter().filter(|(n, _)| select(n)).collect(), Some(binary))
+    report(all().into_iter().filter(|(n, _)| select(n)).collect(), Some(binary), 0)
 }
 
 /// A Block of the op definitions (`qc/ops/*.qc`): an op, a `defblock` or a `defprim`, by name.
@@ -164,8 +171,8 @@ fn ops_run(s: &mut Session, law: &Law) -> Result<BTreeSet<String>, String> {
     let proto = match law {
         Law::Lua(path) => s.compile_lua(&std::fs::read(path).map_err(|e| e.to_string())?, "law")?,
         Law::Rust(_) => {
-            let src = std::fs::read_to_string(root().join(INTERP)).map_err(|e| e.to_string())?;
-            s.compile_qc([mix_text()?, PRELUDE.text()?, BLOCK.text()?, src].concat().as_bytes(), "mix")?
+            let src = sources(&[MIX.concat().as_slice(), &[PRELUDE, BLOCK, INTERP]].concat())?;
+            s.compile_qc(src.as_bytes(), "mix")?
         }
     };
     ops_of(&proto, &mut ops);
@@ -184,26 +191,29 @@ pub fn run_affected(blocks: &[BlockId]) -> Result<(), String> {
         }
     }
     println!("{} ops affected, {} laws selected", affected.len(), selected.len());
-    report(selected, None)
+    report(selected, None, FAIL_LINES)
 }
 
-/// Runs `selected` (Lua programs under `binary` when given) and prints each outcome and a summary.
-fn report(selected: Vec<(String, Law)>, binary: Option<&Path>) -> Result<(), String> {
+/// Runs `selected` (Lua programs under `binary` when given) and prints each outcome as it
+/// finishes, one line each with up to `detail` more lines of a failure's output, then a summary.
+fn report(selected: Vec<(String, Law)>, binary: Option<&Path>, detail: usize) -> Result<(), String> {
     let start = Instant::now();
-    let outcomes = run_all(&selected, binary);
     let mut failed = 0;
-    for ((name, _), (took, r)) in selected.iter().zip(&outcomes) {
+    run_all(&selected, binary, |(i, took, r)| {
+        let (name, ms) = (&selected[i].0, took.as_millis());
         match r {
-            Ok(()) => println!("PASS {name} ({} ms)", took.as_millis()),
+            Ok(()) => println!("PASS {name} ({ms} ms)"),
             Err(why) => {
                 failed += 1;
-                println!("FAIL {name} ({} ms)\n{}", took.as_millis(), why.lines().take(FAIL_LINES).collect::<Vec<_>>().join("\n"));
+                let mut lines = why.lines().filter(|l| !l.trim().is_empty());
+                println!("FAIL {name} ({ms} ms) {}", lines.next().unwrap_or_default());
+                lines.take(detail).for_each(|l| println!("    {l}"));
             }
         }
-    }
+    });
     println!("passed {}, failed {failed} ({} ms)", selected.len() - failed, start.elapsed().as_millis());
     if failed == 0 { Ok(()) } else { Err(format!("{failed} laws failed")) }
 }
 
-/// Lines of a failing law's output shown.
+/// Lines of a failing law's output `qx laws` shows beyond its first.
 const FAIL_LINES: usize = 12;

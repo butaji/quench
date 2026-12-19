@@ -8,8 +8,6 @@ use crate::laws;
 
 laws! {
 
-/// The generators of law inputs and the laws, read from disk when a law runs.
-const GEN: &str = "src/qc/algebra/gen.qc";
 const LAW_SRC: &str = "src/qc/algebra/laws.qc";
 /// Cases per law, and the seed that names them.
 const CASES: i64 = 2000;
@@ -18,8 +16,7 @@ const SEED: i64 = 20_261_218;
 fn law_vm() -> (Vm, Value) {
     let (mut vm, qc) = vm_with_mix().unwrap();
     load(&mut vm).unwrap();
-    load_source(&mut vm, &source(GEN).unwrap(), "gen").unwrap();
-    load_source(&mut vm, &source(LAW_SRC).unwrap(), "laws").unwrap();
+    load_source(&mut vm, &sources(&[GEN, LAW_SRC]).unwrap(), "laws").unwrap();
     (vm, qc)
 }
 

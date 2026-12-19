@@ -4,10 +4,7 @@
 use super::*;
 
 /// lua-interp with the core it shares with qc-interp.
-/// lua-interp as it is on disk now.
-fn lua_interp() -> String {
-    super::project::LUA_INTERP.source.text().unwrap()
-}
+static LUA_INTERP: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| sources(super::project::LUA_INTERP.source).unwrap());
 
 /// A VM with mix, lua-interp and Lua's library, `arg` = {"1", inner, "1"} as AWFY reads it.
 fn lua_vm(inner: &[u8]) -> Vm {
@@ -15,7 +12,7 @@ fn lua_vm(inner: &[u8]) -> Vm {
     crate::lib::open_all(&mut vm);
     // Lua's `load` until the generated compiler (the second projection) takes it over.
     crate::lua::load::install(&mut vm).unwrap();
-    load_source(&mut vm, &lua_interp(), "lua-interp").unwrap();
+    load_source(&mut vm, &LUA_INTERP, "lua-interp").unwrap();
     let arg = vm.table();
     for (i, a) in [b"1".as_slice(), inner, b"1"].into_iter().enumerate() {
         let a = vm.string(a);
@@ -34,7 +31,7 @@ fn first_projection(vm: &mut Vm, src: &[u8], name: &str) -> Result<(String, Stri
 fn first_projection_counted(vm: &mut Vm, src: &[u8], name: &str) -> Result<(String, String, usize), String> {
     let chunk = crate::lua::load::source(vm, src, name)?;
     vm.registry.push(chunk);
-    let prog = data(vm, &lua_interp())?;
+    let prog = data(vm, &LUA_INTERP)?;
     let entry = vm.string(b"li-run");
     let division = list(vm, &[Value::FALSE]);
     let svals = list(vm, &[chunk]);
