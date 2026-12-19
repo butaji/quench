@@ -79,7 +79,8 @@ impl Vm {
             },
             TAG_BLOCK => Ref::of(Kind::Node, v.payload() as u32),
             TAG_STR => {
-                let r = Ref::of(Kind::Str, crate::qc::residual::sym(&mut self.blocks, v.as_ptr()));
+                // SAFETY: a string value references a live string.
+                let r = Ref::of(Kind::Str, unsafe { crate::qc::residual::sym(&mut self.blocks, v.as_ptr()) });
                 self.adopt_syms();
                 r
             }

@@ -15,7 +15,8 @@ use std::sync::Mutex;
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{Block, InstBuilder, JumpTableData, TrapCode, types};
 use cranelift_frontend::FunctionBuilder;
-use cranelift_module::Module;
+use cranelift_codegen::binemit::Reloc;
+use cranelift_module::{FuncId, Module, ModuleReloc, ModuleRelocTarget};
 
 use crate::block::Ref;
 use crate::clif::R;
@@ -30,6 +31,9 @@ pub struct RegionCell {
     pub addr: usize,
     pub op: String,
     pub words: usize,
+    /// The cell's words when the region was asked for: its site is read from here, since the
+    /// running program refills sites while the region compiles.
+    pub image: Box<[u64]>,
 }
 
 /// What every region shares: the module their code lives in (for the process's lifetime, since
@@ -41,6 +45,9 @@ struct Shared {
 }
 
 static SHARED: Mutex<Option<Shared>> = Mutex::new(None);
+
+/// The address range reserved for region code (pages are committed as it fills).
+const REGION_CODE: usize = 1 << 30;
 
 /// A function still to print: a cold handler of a cell, with the cell's op and layout.
 struct Work {
@@ -57,16 +64,29 @@ struct Work {
 pub fn compile_region(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<usize> {
     let mut guard = SHARED.lock().map_err(|_| "the region module is poisoned".to_string())?;
     if guard.is_none() {
-        *guard = Some(Shared { jit: Jit::new(None, host)?, defined: HashSet::new(), regions: 0 });
+        // One reserved range for all region code: the regions and cold handlers refer to each other
+        // pc-relative (32-bit), so they must stay within 2 GB of each other.
+        let arena = cranelift_jit::ArenaMemoryProvider::new_with_size(REGION_CODE).map_err(|e| format!("region code: {e}"))?;
+        *guard = Some(Shared { jit: Jit::new(Some(Box::new(arena)), host)?, defined: HashSet::new(), regions: 0 });
     }
     let shared = guard.as_mut().ok_or("no region module")?;
     let name = format!("region{}", shared.regions);
     shared.regions += 1;
     let entry = shared.jit.declare(&name)?;
+    // Cells running the interpreter's handlers enter the region through a stub that moves the
+    // arguments from their registers into the tail convention's; the region tests a cell's word
+    // against the stub, the word it places.
+    let gate = match host.bridge {
+        Some(_) => Some(shared.jit.declare(&format!("{name}_in"))?),
+        None => None,
+    };
     let mut declared: Declared = vec![(name.clone(), entry)];
-    let mut work = build(&mut shared.jit, host, prog, cells, &mut declared)?;
+    let mut work = build(&mut shared.jit, host, prog, cells, &mut declared, gate.unwrap_or(entry))?;
     shared.jit.module.define_function(entry, &mut shared.jit.ctx).map_err(|e| format!("region: {e}"))?;
     shared.jit.module.clear_context(&mut shared.jit.ctx);
+    if let Some(g) = gate {
+        define_gate(&mut shared.jit.module, g, entry)?;
+    }
     while let Some(w) = work.pop() {
         if shared.defined.contains(&w.name) {
             continue;
@@ -77,14 +97,28 @@ pub fn compile_region(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<us
         work.extend(more.into_iter().map(|(name, body)| Work { name, body, op: w.op.clone(), cell: w.cell }));
     }
     shared.jit.module.finalize_definitions().map_err(|e| e.to_string())?;
-    Ok(shared.jit.module.get_finalized_function(entry) as usize)
+    Ok(shared.jit.module.get_finalized_function(gate.unwrap_or(entry)) as usize)
+}
+
+/// Defines `gate` as the region `entry`'s entry from a cell of the interpreter's handlers:
+/// `mov rdi, r12; mov rsi, r13; mov rdx, r14; movabs rax, entry; jmp rax` (x86-64).
+fn define_gate(module: &mut cranelift_jit::JITModule, gate: FuncId, entry: FuncId) -> R<()> {
+    const MOVES: [u8; 9] = [0x4c, 0x89, 0xe7, 0x4c, 0x89, 0xee, 0x4c, 0x89, 0xf2];
+    let mut bytes = MOVES.to_vec();
+    bytes.extend([0x48, 0xb8]);
+    let at = bytes.len() as u32;
+    bytes.extend([0; 8]);
+    bytes.extend([0xff, 0xe0]);
+    let reloc = ModuleReloc { offset: at, kind: Reloc::Abs8, name: ModuleRelocTarget::from(entry), addend: 0 };
+    module.define_function_bytes(gate, 16, &bytes, &[reloc]).map_err(|e| format!("region gate: {e}"))?;
+    Ok(())
 }
 
 /// Prints the region's function into the module's context (the caller defines it): the switch,
 /// then every version of every cell. A cell's first version is its own Block (no kinds assumed),
 /// the one the switch enters; a dispatch with kinds makes the version of those kinds, printed
 /// after the ones before it, until none is pending. Returns the cold handlers the cells named.
-fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], declared: &mut Declared) -> R<Vec<Work>> {
+fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], declared: &mut Declared, entry: FuncId) -> R<Vec<Work>> {
     let live = analyze(host, prog, cells)?;
     jit.ctx.func.signature = handler_sig(&jit.module, HANDLER_PARAMS);
     let mut b = FunctionBuilder::new(&mut jit.ctx.func, &mut jit.fctx);
@@ -105,14 +139,16 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     for c in cells {
         table[(c.addr - first) / size_of::<u64>()] = own[&(c.addr as u64)];
     }
+    // The function's first cell (a call's entry) is tested before the table, which bounds its
+    // index itself.
     let (dispatch, calls): (Block, Vec<_>) = (b.create_block(), table.iter().map(|&t| b.func.dfg.block_call(t, &[])).collect());
     let default = b.func.dfg.block_call(trap, &[]);
     let jt = b.create_jump_table(JumpTableData::new(default, &calls));
+    let at_first = b.ins().icmp_imm_s(IntCC::Equal, pc, first as i64);
+    b.ins().brif(at_first, own[&(first as u64)], &[], dispatch, &[]);
+    b.switch_to_block(dispatch);
     let off = b.ins().iadd_imm_s(pc, -(first as i64));
     let index = b.ins().ushr_imm_s(off, 3);
-    let out = b.ins().icmp_imm_s(IntCC::UnsignedGreaterThanOrEqual, index, slots as i64);
-    b.ins().brif(out, trap, &[], dispatch, &[]);
-    b.switch_to_block(dispatch);
     let index = b.ins().ireduce(types::I32, index);
     b.ins().br_table(index, jt);
     b.switch_to_block(trap);
@@ -165,8 +201,9 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             handler_sig: sig_ref,
             path: Path { restart: Some(body.clone()), ..Path::default() },
             tail: true,
+            frozen_ways: false,
             fields: Vec::new(),
-            region: Some(Region { versions: &versions, addr, live: &live }),
+            region: Some(Region { versions: &versions, addr, image: &c.image, entry, live: &live }),
             known: Known { env: known, ..Known::default() },
         };
         let flow = cx.seq(&body, false)?;

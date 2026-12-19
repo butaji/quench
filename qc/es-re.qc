@@ -592,10 +592,12 @@
     (rawset r ES-RE-GNAMES nil) (rawset r ES-RE-GNAMES-PAT nil)
     r))
 
-(define (es-re-new pat flags)
-  (let ((m (if (es-object-or-fn? pat) (es-obj-get pat (es-well-known-sym "match")) ES-UNDEF))
-        (has-slot (and (es-tbl? pat) (not (es-nil? (rawget pat ES-RE-AST))))))
-    (let ((is-re (if (not (es-undef? m)) (es-to-bool m) has-slot)))
+(define (es-re-new pat flags pat-is-re)
+  (let ((has-slot (and (es-tbl? pat) (not (es-nil? (rawget pat ES-RE-AST))))))
+    (let ((is-re (if (not (es-nil? pat-is-re))
+                     (es-to-bool pat-is-re)
+                     (let ((m (if (es-object-or-fn? pat) (es-obj-get pat (es-well-known-sym "match")) ES-UNDEF)))
+                       (if (not (es-undef? m)) (es-to-bool m) has-slot)))))
       (let ((raw-p (if (and has-slot (not is-re)) pat (if is-re (es-obj-get pat "source") pat)))
             (raw-f (if (and is-re (es-undef? flags)) (es-obj-get pat "flags") flags)))
         (let ((p (if (or (= raw-p "") (es-undef? raw-p)) "(?:)" (es-to-str raw-p)))
@@ -804,6 +806,24 @@
                       (.. acc (js-str-slice s next-pos pos) rep))
                     (re-replace-apply-loop results (+ i 1) rcount s slen fn-rep rep-val next-pos acc)))))))))
 
+(define (re-escape-src-loop s i n esc in-cls acc)
+  (js-tick)
+  (if (>= i n) acc
+      (let ((c (js-str-char-code-at s i)))
+        (cond (esc (re-escape-src-loop s (+ i 1) n #f in-cls
+                     (.. acc (cond ((= c 10) "\\n") ((= c 13) "\\r") ((= c 8232) "\\u2028") ((= c 8233) "\\u2029") (else (js-str-char-at s i))))))
+              ((= c 92) (re-escape-src-loop s (+ i 1) n #t in-cls (.. acc "\\")))
+              ((and (not in-cls) (= c 47)) (re-escape-src-loop s (+ i 1) n #f #f (.. acc "\\/")))
+              ((= c 10) (re-escape-src-loop s (+ i 1) n #f in-cls (.. acc "\\n")))
+              ((= c 13) (re-escape-src-loop s (+ i 1) n #f in-cls (.. acc "\\r")))
+              ((= c 8232) (re-escape-src-loop s (+ i 1) n #f in-cls (.. acc "\\u2028")))
+              ((= c 8233) (re-escape-src-loop s (+ i 1) n #f in-cls (.. acc "\\u2029")))
+              (else (re-escape-src-loop s (+ i 1) n #f (cond ((= c 91) #t) ((= c 93) #f) (else in-cls)) (.. acc (js-str-char-at s i))))))))
+
+(define (re-escape-source s)
+  (if (and (< (js-str-index-of s "/" 0) 0) (< (js-str-index-of s "\n" 0) 0) (< (js-str-index-of s "\r" 0) 0))
+      s (re-escape-src-loop s 0 (js-str-len s) #f #f "")))
+
 (define (es-install-regexp global obj-proto)
   (let ((re-proto (rawget ES-R "RegExp.prototype")))
     (if (not (es-nil? re-proto))
@@ -816,7 +836,7 @@
                     ((rawequal this re-proto) "(?:)")
                     ((es-nil? (rawget this ES-RE-AST)) (es-throw-type-error "RegExp.prototype.source getter called on non-RegExp"))
                     (else (let ((src (rawget this ES-RE-SRC)))
-                            (if (not (es-nil? src)) src (let ((old (rawget this "source"))) (if (es-nil? old) "(?:)" old))))))))
+                            (re-escape-source (if (not (es-nil? src)) src (let ((old (rawget this "source"))) (if (es-nil? old) "(?:)" old)))))))))
           (es-def-getter-ne re-proto "flags"
             (fn (this args)
               (if (not (es-obj? this)) (es-throw-type-error "RegExp.prototype.flags getter called on non-object")
@@ -899,7 +919,8 @@
                   (not (es-null? (re-exec-dispatch this (es-to-str (es-arg args 0))))))) 1)
           (es-def-method-nc re-proto "compile"
             (fn (this args)
-              (if (or (not (es-obj? this)) (es-nil? (rawget this ES-RE-AST)))
+              (if (or (not (es-obj? this)) (es-nil? (rawget this ES-RE-AST))
+                      (not (rawequal (rawget this ES-PROTO-KEY) re-proto)))
                   (es-throw-type-error "RegExp.prototype.compile called on incompatible receiver")
                   (let ((pat (es-arg args 0)) (flags (es-arg args 1)))
                     (if (and (es-tbl? pat) (not (es-nil? (rawget pat ES-RE-AST))))

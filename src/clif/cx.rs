@@ -220,6 +220,11 @@ pub struct Temp {
 pub struct Region<'a> {
     pub versions: &'a RefCell<Versions>,
     pub addr: u64,
+    /// The cell's words when the region was asked for (`RegionCell::image`).
+    pub image: &'a [u64],
+    /// The function whose address is the handler word of each cell still in the region: the region,
+    /// or its gate when the cells run the interpreter's handlers.
+    pub entry: cranelift_module::FuncId,
     /// The registers live at each region cell's entry (`live.rs`).
     pub live: &'a HashMap<u64, Regs>,
 }
@@ -277,6 +282,10 @@ pub struct Cx<'a, 'b> {
     /// The Block being printed is the handler's last: falling off its end dispatches the next
     /// cell, so each arm that does dispatches itself rather than jumping to a shared join.
     pub tail: bool,
+    /// A region's cold handler: the region printed its cells' way-0 tests with the site's shape of
+    /// then, so the site's ways keep their order (`promote` would swap a hit into a way-0 slot the
+    /// region no longer reads, and every later run would miss).
+    pub frozen_ways: bool,
     /// The cell fields read in the entry block: (offset, signed, value).
     pub fields: Vec<(i32, bool, Value)>,
     /// Region mode: the cell is one of a region's (`None` for a handler of its own).
@@ -381,7 +390,7 @@ impl<'a, 'b> Cx<'a, 'b> {
     }
 
     /// The word of the cell's inline-cache site at the constant address `addr` (`width` bytes),
-    /// read now, when the site's first way caches a shape (not empty, not a dictionary entry).
+    /// as the cell's image holds it (`RegionCell::image`), when the site's first way caches a shape (not empty, not a dictionary entry).
     /// The site's words of a shape are fixed by it (a way's slot, the shape a key's addition
     /// makes), so a test or read on one stays right when the site changes: the run-time test
     /// then misses and takes the op's miss path. An empty site is left to the run time.
@@ -394,19 +403,20 @@ impl<'a, 'b> Cx<'a, 'b> {
             return None;
         }
         let first = site + self.host.konst("offset-of crate::vm::site::Site ways")? + self.host.konst("offset-of crate::vm::site::Way shape")?;
-        // SAFETY: the site lies inside the cell, which lives as long as its `Fun`; the words read are
-        // the site's, unaligned reads being the safe form for its `u32`s.
-        let (shape, dict) = unsafe { ((first as usize as *const u64).read_unaligned(), self.host.konst("crate::vm::site::DICT_ENTRY")?) };
+        let read = |at: u64, width: u64| -> Option<i64> {
+            let bytes: Vec<u8> = r.image.iter().flat_map(|w| w.to_le_bytes()).collect();
+            let from = usize::try_from(at.checked_sub(r.addr)?).ok()?;
+            let b = bytes.get(from..from + width as usize)?;
+            Some(match width {
+                8 => u64::from_le_bytes(b.try_into().ok()?) as i64,
+                _ => i64::from(u32::from_le_bytes(b.try_into().ok()?)),
+            })
+        };
+        let (shape, dict) = (read(first, 8)? as u64, self.host.konst("crate::vm::site::DICT_ENTRY")?);
         if shape == 0 || shape == dict {
             return None;
         }
-        // SAFETY: as above; `at..at + width` lies inside the site.
-        let v = unsafe {
-            match width {
-                8 => (at as usize as *const u64).read_unaligned() as i64,
-                _ => (at as usize as *const u32).read_unaligned() as i64,
-            }
-        };
+        let v = read(at, width)?;
         Some(v)
     }
 

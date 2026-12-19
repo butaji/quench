@@ -10,7 +10,7 @@
   (Div arith Arith::Div (r c)) (IDiv arith Arith::IDiv (r c)) (Mod arith Arith::Mod (r c))
   (Pow arith Arith::Pow (r c))
   (BAnd arith Arith::BAnd (r c)) (BOr arith Arith::BOr (r c)) (BXor arith Arith::BXor (r c))
-  (Shl arith Arith::Shl (r c)) (Shr arith Arith::Shr (r c))
+  (Shl arith Arith::Shl (r c)) (Shr arith Arith::Shr (r c)) (AShr arith Arith::AShr (r c))
   (AddI arith Arith::Add (i c)) (AddK arith Arith::Add (k c)) (SubK arith Arith::Sub (k c))
   (MulK arith Arith::Mul (k c)) (ModK arith Arith::Mod (k c))
   (Unm arith Arith::Unm (r b)) (BNot arith Arith::BNot (r b))

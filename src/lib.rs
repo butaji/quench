@@ -41,6 +41,21 @@ pub fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
 }
 
+/// The stack of a thread that runs deep code: the specializers and compilers recurse deeply in a
+/// debug build, past a thread's default stack. A stack overflow aborts the whole process, so
+/// every such thread is spawned with this (`big_stack`, `on_big_stack`, `parallel::map`).
+pub const BIG_STACK: usize = 256 << 20;
+
+/// A thread builder with the `BIG_STACK` stack.
+pub fn big_stack() -> std::thread::Builder {
+    std::thread::Builder::new().stack_size(BIG_STACK)
+}
+
+/// Runs `f` on a `BIG_STACK` thread and returns its result, re-raising its panic.
+pub fn on_big_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    big_stack().spawn(f).expect("spawn big-stack thread").join().unwrap_or_else(|e| std::panic::resume_unwind(e))
+}
+
 /// Wraps the law functions of a module (each marked `#[law]`; other items pass through): they
 /// stay ordinary public functions, `LAWS` lists them for `qx laws` (qx/src/dev/laws.rs), and under
 /// `cargo test` each is also a test, so a law has one body.
@@ -54,7 +69,7 @@ macro_rules! laws {
         }
     };
     (@collect [$($done:ident)*] $(#[doc = $d:literal])* #[law] fn $name:ident() $body:block $($rest:tt)*) => {
-        $(#[doc = $d])* pub fn $name() $body
+        $(#[doc = $d])* pub fn $name() { $crate::on_big_stack(|| $body) }
         $crate::laws!(@collect [$($done)* $name] $($rest)*);
     };
     (@collect [$($done:ident)*] $item:item $($rest:tt)*) => {

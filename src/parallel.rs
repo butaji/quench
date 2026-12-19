@@ -39,13 +39,15 @@ pub fn map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> 
     let mut done: Vec<(usize, R)> = std::thread::scope(|s| {
         let handles: Vec<_> = (0..n)
             .map(|_| {
-                s.spawn(|| {
-                    let mut out = Vec::new();
-                    while let Some(i) = queue.take() {
-                        out.push((i, f(&items[i])));
-                    }
-                    out
-                })
+                crate::big_stack()
+                    .spawn_scoped(s, || {
+                        let mut out = Vec::new();
+                        while let Some(i) = queue.take() {
+                            out.push((i, f(&items[i])));
+                        }
+                        out
+                    })
+                    .expect("spawn worker")
             })
             .collect();
         handles.into_iter().flat_map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect()

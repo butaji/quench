@@ -378,7 +378,8 @@
     (let ((DateCtor (es-def-ctor global "Date" date-proto
             (fn (this args)
               (if (not (and (es-obj? this) (not (rawequal this global))
-                            (es-proto-has (rawget this ES-PROTO-KEY) date-proto)))
+                            (or (not (es-nil? (rawget this ES-NEW-TGT-KEY)))
+                                (es-proto-has (rawget this ES-PROTO-KEY) date-proto))))
                   (es-date-fmt-str (js-date-now))
                   (let ((argc (es-arg-len args)))
                     (rawset this ES-DATE-BRAND #t)
