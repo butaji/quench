@@ -6,7 +6,11 @@ const ORDER: &str = "link/hot.order";
 
 fn main() {
     println!("cargo::rerun-if-changed={ORDER}");
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+    // The ordering is an lld option (bfd rejects it). x86-64 Linux links with lld: rustc's default
+    // there, and `-fuse-ld=lld` in .cargo/config.toml for musl. Other Linux targets keep their linker.
+    let lld = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
+        && std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64");
+    if lld {
         let dir = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
         println!("cargo::rustc-link-arg-bins=-Wl,--symbol-ordering-file,{dir}/{ORDER}");
         // A name the binary does not define (a profile of another build) is not an error.
