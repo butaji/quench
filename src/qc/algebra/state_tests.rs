@@ -17,7 +17,6 @@ fn state_vm() -> Vm {
     for path in [STATE, GEN, LAW_SRC] {
         load_source(&mut vm, &source(path).unwrap(), path).unwrap_or_else(|e| panic!("{path}: {e}"));
     }
-    call(&mut vm, "rng-seed!", &[Value::int(SEED)]).unwrap();
     vm
 }
 
@@ -28,12 +27,12 @@ fn holds(vm: &mut Vm, law: &str, args: &[Value]) {
 
 #[law]
 fn m1_state_is_the_fold_of_its_log() {
-    holds(&mut state_vm(), "law-m1", &[Value::int(CASES)]);
+    holds(&mut state_vm(), "law-m1", &[Value::int(CASES), Value::int(SEED)]);
 }
 
 #[law]
 fn m2_a_memo_is_its_function() {
-    holds(&mut state_vm(), "law-m2", &[Value::int(CASES)]);
+    holds(&mut state_vm(), "law-m2", &[Value::int(CASES), Value::int(SEED)]);
 }
 
 /// One write recomputes exactly the memos that read! the input; three writes before a read! still
@@ -41,8 +40,8 @@ fn m2_a_memo_is_its_function() {
 #[law]
 fn m3_recomputation_is_minimal_and_coalesced() {
     let mut vm = state_vm();
-    holds(&mut vm, "law-m3", &[Value::int(CASES), Value::int(1)]);
-    holds(&mut vm, "law-m3", &[Value::int(CASES), Value::int(3)]);
+    holds(&mut vm, "law-m3", &[Value::int(CASES), Value::int(1), Value::int(SEED)]);
+    holds(&mut vm, "law-m3", &[Value::int(CASES), Value::int(3), Value::int(SEED)]);
 }
 
 /// A memo hit specialized by mix is one field load.

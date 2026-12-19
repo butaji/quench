@@ -42,6 +42,9 @@
 ; qc::primitives
 (defprim fail try (x) qc::primitives::fail 1)
 
+; qc::par: the map of a pure function on worker VMs, its cost the inline map's dispatch
+(defprim par-map try (f xs) qc::par::par_map 40)
+
 ; lib::prim::base
 (defprim to-string try (x) lib::prim::base::to_string 40)
 (defprim to-number try (x) lib::prim::base::to_number 15)

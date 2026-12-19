@@ -80,6 +80,7 @@ fn uses(b: &Blocks, e: Ref, x: Ref, u: Use) -> Use {
         }
         Some(("cond", clauses)) => cond_uses(b, clauses, x, u),
         Some(("let", [bs, body @ ..])) => let_uses(b, *bs, body, x, u),
+        Some(("letrec*", [bs, body @ ..])) => letrec_uses(b, *bs, body, x, u),
         Some((h, rest)) if h == "fn" || LOOPS.contains(&h) => {
             if rest.iter().any(|&r| occurs(b, r, x)) { Use::SHARED } else { u }
         }
@@ -113,6 +114,16 @@ fn let_uses(b: &Blocks, bs: Ref, body: &[Ref], x: Ref, mut u: Use) -> Use {
             return u;
         }
     }
+    seq(b, body, x, u)
+}
+
+/// `letrec*` binds its names over all its inits and body: a binding of `x` shadows it there.
+fn letrec_uses(b: &Blocks, bs: Ref, body: &[Ref], x: Ref, u: Use) -> Use {
+    let bindings = b.list(bs).unwrap_or_default();
+    if bindings.iter().any(|&binding| b.list(binding).and_then(|p| p.first().copied()) == Some(x)) {
+        return u;
+    }
+    let u = bindings.iter().filter_map(|&binding| b.list(binding)?.get(1).copied()).fold(u, |u, init| uses(b, init, x, u));
     seq(b, body, x, u)
 }
 
@@ -313,6 +324,7 @@ impl Rewrite<'_, '_> {
         match (h.as_str(), args.as_slice()) {
             ("quote", _) => e,
             ("let", [bs, body @ ..]) if !body.is_empty() => self.let_(*bs, body, env),
+            ("letrec*", [bs, body @ ..]) => self.letrec(*bs, body, env),
             ("fn", [ps, body @ ..]) => {
                 let inner: HashSet<Ref> = env.iter().copied().filter(|&v| !occurs(self.b, *ps, v)).collect();
                 let body: Vec<Ref> = body.iter().map(|&x| self.expr(x, &inner)).collect();
@@ -331,6 +343,18 @@ impl Rewrite<'_, '_> {
         let bs = self.node(bindings);
         let body: Vec<Ref> = body.iter().map(|&x| self.expr(x, &inner)).collect();
         self.node([Ref::head(Head::Let), bs].into_iter().chain(body))
+    }
+
+    /// `letrec*`: its names are no unique values in its inits or body.
+    fn letrec(&mut self, bs: Ref, body: &[Ref], env: &HashSet<Ref>) -> Ref {
+        let bindings = self.b.list(bs).unwrap_or_default().to_vec();
+        let names: Vec<Ref> = bindings.iter().filter_map(|&binding| self.b.list(binding)?.first().copied()).collect();
+        let inner: HashSet<Ref> = env.iter().copied().filter(|v| !names.contains(v)).collect();
+        let bindings: Vec<Ref> = bindings.iter().map(|&x| self.expr(x, &inner)).collect();
+        let bs = self.node(bindings);
+        let body: Vec<Ref> = body.iter().map(|&x| self.expr(x, &inner)).collect();
+        let head = self.sym("letrec*");
+        self.node([head, bs].into_iter().chain(body))
     }
 
     /// An update of `t`: in place if `t` is unique, else the copying primitive itself.

@@ -27,6 +27,7 @@ const MODULES: &[(&str, &[RustLaw])] = &[
     ("algebra", ql::qc::algebra::tests::LAWS),
     ("state", ql::qc::algebra::state_tests::LAWS),
     ("axioms", ql::qc::algebra::axiom_tests::LAWS),
+    ("par", ql::qc::par::tests::LAWS),
 ];
 
 /// Where the Lua conformance programs and their expected output are, under the crate root.

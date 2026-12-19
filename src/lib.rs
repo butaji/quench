@@ -21,8 +21,7 @@ pub mod lib;
 pub mod lua;
 pub mod num;
 pub mod op;
-#[cfg(test)]
-mod parallel;
+pub mod parallel;
 pub mod proto;
 pub mod qc;
 pub mod value;
