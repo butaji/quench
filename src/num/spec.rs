@@ -11,7 +11,7 @@ const MIN_GENERAL_DIGITS: usize = 1;
 const F64_FRACTION_BITS: u32 = 52;
 const F64_FRACTION_MASK: u64 = (1 << F64_FRACTION_BITS) - 1;
 const F64_EXPONENT_MASK: u64 = 0x7FF;
-const F64_EXPONENT_BIAS: i32 = 1023;
+use super::F64_EXPONENT_BIAS;
 /// The exponent of a subnormal double, which has no hidden leading one.
 const SUBNORMAL_EXPONENT: i32 = -1022;
 const HEX_DIGIT_BITS: u32 = 4;

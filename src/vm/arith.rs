@@ -5,7 +5,7 @@ use crate::proto::slot;
 use super::{Name, Vm};
 use crate::heap::func::BigInt;
 use crate::heap::str::Str;
-use crate::num::{self, Num};
+use crate::num::{self, Num, TWO_63};
 use crate::value::{TAG_BIGINT, TAG_STR, TAG_TABLE, Value};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -63,8 +63,6 @@ pub enum N {
     F(f64),
 }
 
-/// 2^63 as a float: the integers are [-2^63, 2^63).
-pub const TWO_63: f64 = 9_223_372_036_854_775_808.0;
 /// Integers of magnitude below 2^53 convert to floats exactly.
 const FLOAT_EXACT: i64 = 1 << f64::MANTISSA_DIGITS;
 /// Bits of an integer, the bound of shift distances.

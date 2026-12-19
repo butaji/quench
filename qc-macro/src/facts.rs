@@ -189,7 +189,7 @@ impl<'f> Walk<'f> {
             ("set!", None, &[name, value]) if b.sym(name).is_some() => self.assign(&[name], value),
             ("set-values!", Some(names), &[_, e]) => self.assign(names, e),
             ("let-values", Some([names, e]), [_, body @ ..]) => self.bind(std::slice::from_ref(e), b.list(*names).unwrap_or_default(), body),
-            ("forin", Some(names), [_, triple, body @ ..]) => self.bind(b.list(*triple).unwrap_or(std::slice::from_ref(triple)), names, body),
+            ("forin", Some(names), [_, triple, body @ ..]) => self.bind(b.list(*triple).unwrap_or_else(|| std::slice::from_ref(triple)), names, body),
             ("for", Some([var, bounds @ ..]), [_, body @ ..]) => self.bind(bounds, std::slice::from_ref(var), body),
             _ => return false,
         }

@@ -2,6 +2,7 @@
 
 use super::{Res, arg, int};
 use crate::value::{TAG_BIGINT, Value};
+use crate::num::TWO_63;
 use crate::vm::{N, Vm};
 
 /// `(integer? v)`: `v` is an integer, unboxed or not.
@@ -61,8 +62,6 @@ fn integer_float(v: Value) -> f64 {
     Vm::number(v).map_or(f64::NAN, N::float)
 }
 
-/// The first float that is not an `i64`.
-const TWO_63: f64 = 9_223_372_036_854_775_808.0;
 
 /// `(float-floor x)`: the floor of the float `x` as an integer when it fits, else the float.
 #[inline(always)]

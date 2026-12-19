@@ -39,7 +39,7 @@ impl<'p> Inline<'p> {
 
     /// The op's Block as one Rust block expression, and what it yields.
     pub fn print(mut self) -> R<(T, Out)> {
-        let body = self.program.op(self.op).ok_or(format!("qc native: no op {}", self.op))?;
+        let body = self.program.op(self.op).ok_or_else(|| format!("qc native: no op {}", self.op))?;
         let mut temps = std::collections::BTreeSet::new();
         super::leaf::temps(self.program, body, &mut temps);
         let decls = temps.into_iter().fold(t(), |acc, n| acc.id("let").id(&super::leaf::temp(n)).p(";"));
@@ -98,7 +98,7 @@ impl<'p> Inline<'p> {
 
     fn callee(&self, name: Ref) -> R<(Kind, String)> {
         let name = self.program.sym(name)?;
-        let p = self.program.prims.get(name).ok_or(format!("qc native: {}: no prim {name}", self.op))?;
+        let p = self.program.prims.get(name).ok_or_else(|| format!("qc native: {}: no prim {name}", self.op))?;
         Ok((p.kind.rust(), p.path.clone()))
     }
 
@@ -172,7 +172,7 @@ impl<'p> Inline<'p> {
             Some(("n", _)) => Ok((t(), t().lit(proc_macro::Literal::usize_unsuffixed(0)))),
             Some(("r" | "k" | "s", &[f])) => {
                 let f = p.sym(f)?;
-                let e = self.env.get(f).ok_or(format!("qc native: {}: field {f} is not bound", self.op))?;
+                let e = self.env.get(f).ok_or_else(|| format!("qc native: {}: field {f} is not bound", self.op))?;
                 Ok((t(), e.clone()))
             }
             _ => Err(format!("qc native: {}: leaf {} has no native reading", self.op, p.text(a))),

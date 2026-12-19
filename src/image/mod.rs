@@ -20,6 +20,8 @@ use crate::vm::Vm;
 use alloc::ImageAlloc;
 
 /// `getauxval` keys: the address and count of the running executable's program headers.
+/// The first argument that asks the bootstrap for an image instead of a run.
+pub const IMAGE_FLAG: &str = "--image";
 const AT_PHDR: u64 = 3;
 const AT_PHNUM: u64 = 5;
 

@@ -9,6 +9,8 @@ mod tests;
 pub use spec::{Spec, float, integer};
 
 /// `tostring` prints a float with `%.14g` (`LUAI_NUMFFORMAT`).
+/// 2^63 as a float: the integers are [-2^63, 2^63).
+pub const TWO_63: f64 = 9_223_372_036_854_775_808.0;
 pub const FLOAT_DIGITS: usize = 14;
 const DECIMAL_RADIX: u64 = 10;
 const HEX_RADIX: u64 = 16;

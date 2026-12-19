@@ -34,7 +34,7 @@ fn lookup<T: Copy>(table: &[(&str, T)], s: &str) -> Option<T> {
 
 /// Whether `(s ...)` is an operator that writes its destination only after reading its operands.
 pub(super) fn is_single_op(s: &str) -> bool {
-    lookup(BINARY, s).or(lookup(UNARY, s)).is_some() || is_comparison(s) || READ_THEN_WRITE.contains(&s)
+    lookup(BINARY, s).or_else(|| lookup(UNARY, s)).is_some() || is_comparison(s) || READ_THEN_WRITE.contains(&s)
 }
 
 /// Whether `(s ...)` is an operator form rather than a call.

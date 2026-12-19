@@ -70,22 +70,25 @@ fn is_head(src: &[u8], at: usize, name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// The source name the checks report under.
+    const SOURCE: &str = "qc/x.qc";
+
     use super::check;
 
     #[test]
     fn a_mutating_form_fails_naming_its_line() {
-        let e = check("qc/x.qc", "(define (f x)\n  (set! x 1))").unwrap_err();
-        assert!(e.starts_with("qc/x.qc:2: `set!` mutates"), "{e}");
+        let e = check(SOURCE, "(define (f x)\n  (set! x 1))").unwrap_err();
+        assert!(e.starts_with(&format!("{SOURCE}:2: `set!` mutates")), "{e}");
     }
 
     #[test]
     fn comments_strings_and_longer_names_are_not_forms() {
-        assert!(check("qc/x.qc", "; (set! x 1)\n(f \"(while)\" (set!-like 1) 'set!)").is_ok());
+        assert!(check(SOURCE, "; (set! x 1)\n(f \"(while)\" (set!-like 1) 'set!)").is_ok());
     }
 
     #[test]
     fn legacy_and_generated_files_still_load() {
-        assert!(check("qc/x.qc", ";; legacy: mutates\n(set! x 1)").is_ok());
+        assert!(check(SOURCE, ";; legacy: mutates\n(set! x 1)").is_ok());
         assert!(check("qc/gen/x.qc", "(while #t)").is_ok());
     }
 }

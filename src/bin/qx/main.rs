@@ -12,11 +12,12 @@
 //! qx repl [--lua]                  a line REPL
 //! qx prof FILE.lua [args]          dynamic op counts, op pairs, Ir per handler
 //! qx prim [--rebase] [NAME...]     Ir per iteration of bench/prims/NAME against lua5.4, luajit
+//! qx lint                         the single-source gate: repeated facts across Rust and QuenchCode
 //! ```
 
 mod dev;
 
-use dev::{cost, diff, laws, prim, prof, quench, repl, run, watch};
+use dev::{cost, diff, laws, lint, prim, prof, quench, repl, run, watch};
 
 /// The exit status of a failed subcommand.
 const FAILURE: i32 = 1;
@@ -42,6 +43,7 @@ fn main() {
         "repl" => repl::command(rest),
         "prof" => prof::command(rest),
         "prim" => prim::command(rest),
+        "lint" => lint::command(rest),
         _ => Err(format!("unknown subcommand {cmd}")),
     };
     if let Err(e) = result {

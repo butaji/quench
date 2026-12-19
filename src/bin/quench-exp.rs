@@ -24,8 +24,6 @@ static ALLOC: ImageAlloc = ImageAlloc::new();
 /// lua.c's exit status for a script that raised an error or could not be loaded.
 const FAILURE: c_int = 1;
 const SUCCESS: c_int = 0;
-/// The first argument that asks for an image instead of a run.
-const IMAGE_FLAG: &str = "--image";
 const SIGPIPE: c_int = 13;
 const SIG_IGN: usize = 1;
 
@@ -147,7 +145,7 @@ extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
     // SAFETY: setting a signal's disposition.
     unsafe { signal(SIGPIPE, SIG_IGN) };
     let r = match args.split_first() {
-        Some((flag, rest)) if *flag == IMAGE_FLAG.as_bytes() => build_image(rest),
+        Some((flag, rest)) if *flag == image::IMAGE_FLAG.as_bytes() => build_image(rest),
         _ => run(image, &args),
     };
     r.map_or_else(|e| fail(&e), |()| SUCCESS)

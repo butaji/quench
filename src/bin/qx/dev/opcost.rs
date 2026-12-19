@@ -8,11 +8,11 @@ use std::collections::{BTreeSet, HashMap};
 
 use ql::block::read::Atom;
 use ql::block::{Blocks, Ref};
+use ql::qc::algebra::OPS_DIR;
 use ql::qc::reader::read_all;
 
 use super::session::root;
 
-const OPS_DIR: &str = "qc/ops";
 /// The prim that dispatches to the next cell: every op pays it once, whichever ending it has.
 const DISPATCH: &str = "goto";
 /// Prims that end a chain: counted as the op's one dispatch.

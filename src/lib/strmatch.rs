@@ -13,9 +13,9 @@ use crate::value::{TAG_FUNC, TAG_STR, TAG_TABLE, Value};
 use crate::vm::{Args, N, Vm, type_name};
 
 /// The characters that make a pattern more than plain text for `find`.
+use super::pattern::ESCAPE;
+
 const SPECIALS: &[u8] = b"^$*+?.([%-";
-/// The escape that starts a `gsub` template item.
-const ESCAPE: u8 = b'%';
 /// The keys of a `gmatch` iterator's state.
 const STATE_SUBJECT: i64 = 1;
 const STATE_PATTERN: i64 = 2;
