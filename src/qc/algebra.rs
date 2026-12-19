@@ -21,6 +21,9 @@ pub const STATE: &str = "qc/state.qc";
 pub const BUDGETS: &str = "qc/budgets.qc";
 /// The Block generator the algebra and state laws draw their cases from.
 pub const GEN: &str = "src/qc/algebra/gen.qc";
+/// The static unfolding of the prim Blocks, run by QuenchCode on a VM of its own: read from disk,
+/// so an edit needs no rebuild.
+pub const UNFOLD: &str = "qc/unfold-prims.qc";
 /// Where the op Blocks are defined (the `qc_ops!` of vm/ops.rs prints the handlers from them).
 pub const OPS_DIR: &str = "qc/ops";
 

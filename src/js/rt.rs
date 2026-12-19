@@ -912,11 +912,7 @@ impl ReLower<'_> {
         self.b.string(s.as_bytes())
     }
     fn node(&mut self, tag: &str, kids: &[crate::block::Ref]) -> crate::block::Ref {
-        let t = self.tag(tag);
-        let mut items = Vec::with_capacity(kids.len() + 1);
-        items.push(t);
-        items.extend_from_slice(kids);
-        self.b.node_of(&items)
+        super::node(self.b, tag, kids)
     }
     fn list(&mut self, items: Vec<crate::block::Ref>) -> crate::block::Ref {
         self.b.node_of(&items)

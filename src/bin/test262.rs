@@ -9,8 +9,7 @@ use std::time::Instant;
 
 use ql::block::Blocks;
 use ql::js;
-use ql::qc::algebra::{source as qc_source, sources};
-use ql::qc::mix::{call, load_source, shown, vm_with_mix};
+use ql::qc::mix::{call, shown, vm_with_mix};
 use ql::qc::mix::project::JS_INTERP;
 use ql::value::{TAG_FUNC, Value};
 use ql::vm::Vm;
@@ -243,15 +242,11 @@ fn error_bucket(msg: &str) -> String {
     after.chars().take(80).collect()
 }
 
-fn make_vm(rt_src: &str, re_src: &str, tm_src: &str, intl_src: &str, interp_src: &str) -> Vm {
+fn make_vm(sources: &[(String, &str)]) -> Vm {
     let (mut vm, _) = vm_with_mix().expect("vm_with_mix");
     ql::lib::open_all(&mut vm);
     ql::js::open(&mut vm);
-    load_source(&mut vm, rt_src, "es-rt").expect("load es-rt.qc");
-    load_source(&mut vm, re_src, "es-re").expect("load es-re.qc");
-    load_source(&mut vm, tm_src, "es-temporal").expect("load es-temporal.qc");
-    load_source(&mut vm, intl_src, "es-intl").expect("load es-intl.qc");
-    load_source(&mut vm, interp_src, "js-interp").expect("load js-interp.qc");
+    ql::js::load(&mut vm, sources).expect("load the JS sources");
     vm
 }
 
@@ -464,11 +459,7 @@ fn main() {
         std::process::exit(1);
     }
 
-    let rt_src = Arc::new(qc_source("qc/es-rt.qc").expect("read qc/es-rt.qc"));
-    let re_src = Arc::new(qc_source("qc/es-re.qc").expect("read qc/es-re.qc"));
-    let tm_src = Arc::new(qc_source("qc/es-temporal.qc").expect("read qc/es-temporal.qc"));
-    let intl_src = Arc::new(qc_source("qc/es-intl.qc").expect("read qc/es-intl.qc"));
-    let interp_src = Arc::new(sources(JS_INTERP.source).expect("read js-interp sources"));
+    let js_sources = Arc::new(ql::js::sources().expect("read the JS sources"));
     let tests = Arc::new(tests);
     let next_idx = Arc::new(AtomicUsize::new(0));
     let done_count = Arc::new(AtomicUsize::new(0));
@@ -486,11 +477,7 @@ fn main() {
         let global_stats = Arc::clone(&global_stats);
         let sample = Arc::clone(&sample);
         let sample_count = Arc::clone(&sample_count);
-        let rt_src = Arc::clone(&rt_src);
-        let re_src = Arc::clone(&re_src);
-        let tm_src = Arc::clone(&tm_src);
-        let intl_src = Arc::clone(&intl_src);
-        let interp_src = Arc::clone(&interp_src);
+        let js_sources = Arc::clone(&js_sources);
         let harness_dir = harness_dir.clone();
         handles.push(thread::spawn(move || {
             let parse_core = |vm: &mut Vm| -> Vec<Value> {
@@ -505,7 +492,7 @@ fn main() {
                 }
                 out
             };
-            let mut vm = make_vm(&rt_src, &re_src, &tm_src, &intl_src, &interp_src);
+            let mut vm = make_vm(&js_sources);
             let mut core_harness = parse_core(&mut vm);
             let mut harness_cache: HashMap<String, Result<String, String>> = HashMap::new();
             let mut local = Stats::default();
@@ -522,7 +509,7 @@ fn main() {
                 let (ok, err) = match res {
                     Ok(pair) => pair,
                     Err(_) => {
-                        vm = make_vm(&rt_src, &re_src, &tm_src, &intl_src, &interp_src);
+                        vm = make_vm(&js_sources);
                         core_harness = parse_core(&mut vm);
                         (false, Some("panic".into()))
                     }
