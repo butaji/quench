@@ -23,12 +23,18 @@ pub mod lua;
 pub mod num;
 pub mod op;
 pub mod parallel;
+pub mod pool_alloc;
 pub mod proto;
 pub mod qc;
 pub mod value;
 pub mod vm;
 
 pub use vm::{Args, NativeFn, Vm};
+
+/// The unit tests run on many threads at once (`pool_alloc`).
+#[cfg(test)]
+#[global_allocator]
+static ALLOC: pool_alloc::PoolAlloc = pool_alloc::PoolAlloc;
 
 /// The crate root: the QuenchCode sources and the Lua conformance programs live under it.
 pub fn root() -> &'static Path {
