@@ -179,6 +179,14 @@ impl Cx<'_, '_> {
         let handler = self.load(pc, 0);
         self.b.ins().return_call_indirect(self.handler_sig, handler, &[self.vm, pc, base]);
     }
+
+    /// Continues at the next cell: its handler is read off this cell's pc before the pc moves, so
+    /// the new pc takes the old one's register.
+    pub fn dispatch_next(&mut self) {
+        let handler = self.word_at(self.words);
+        let next = self.cell_addr(self.words);
+        self.b.ins().return_call_indirect(self.handler_sig, handler, &[self.vm, next, self.base]);
+    }
 }
 
 impl Cx<'_, '_> {
