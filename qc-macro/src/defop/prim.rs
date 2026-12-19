@@ -89,7 +89,7 @@ pub(super) fn rust_ty(sym: &str) -> R<T> {
         "cell" => ptr_ty(true, word_ty()),
         "grow" => path_of("crate::heap::table::Grow"),
         "usize" => t().id("usize"),
-        "i32" => t().id("i32"),
+        "i64" => t().id("i64"),
         "bool" => t().id("bool"),
         "unit" => t().paren(t()),
         "arith" => path_of("crate::vm::arith::Arith"),
@@ -108,7 +108,7 @@ fn body_ty(sym: &str) -> R<Ty> {
         "unit" => Ty::Unit,
         "opt-next" => Ty::Opt2,
         opt if opt.starts_with("opt-") => Ty::Opt,
-        "value" | "word" | "usize" | "i32" | "code" | "slot" | "pslot" | "func" | "str" | "site" => Ty::Word,
+        "value" | "word" | "usize" | "i64" | "code" | "slot" | "pslot" | "func" | "str" | "site" => Ty::Word,
         other => return Err(format!("prim signature: {other} is not a result")),
     })
 }
@@ -119,7 +119,7 @@ fn from_word(sym: &str, w: T) -> R<T> {
         "value" => path_of("crate::value::Value").paren(w),
         "word" => w,
         "usize" => par(w).id("as").id("usize"),
-        "i32" => par(w).id("as").id("i32"),
+        "i64" => par(w).id("as").id("i64"),
         "bool" => par(w).p("!=").add(lit_u64(0)),
         "code" | "slot" | "pslot" | "func" | "str" | "site" => {
             let ty = rust_ty(sym)?;
@@ -135,7 +135,7 @@ fn to_word(sym: &str, x: T) -> R<T> {
     Ok(match sym {
         "value" => par(x).p(".").lit(Literal::usize_unsuffixed(0)),
         "word" => x,
-        "usize" | "i32" | "bool" => par(x).id("as").add(word_ty()),
+        "usize" | "i64" | "bool" => par(x).id("as").add(word_ty()),
         "code" | "slot" | "pslot" | "func" | "str" | "site" => ptr_cast(x, word_ty()),
         "vm" => par(x).id("as").p("*").id("mut").add(path_of("crate::vm::Vm")).id("as").id("usize").id("as").add(word_ty()),
         other => return Err(format!("prim signature: no word from {other}")),

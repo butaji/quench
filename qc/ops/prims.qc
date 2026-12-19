@@ -460,9 +460,9 @@
 (defprim open-count val (Vm::open_count vm slot usize usize) 4
   (fn (vm from skip)
     (isub (udiv (isub (load (iadd vm (offset-of crate::vm::Vm mtop))) from) (size-of crate::value::Value)) skip)))
-(defprim want val (prim::want usize i32) 1 (fn (c) (isub c 1)))
+(defprim want val (prim::want usize i64) 1 (fn (c) (isub c 1)))
 ; The caller's resume point saved, the callee's record pushed: where it starts.
-(defprim push-fixed opt (Vm::call_fixed vm code func slot usize i32 opt-next) 45
+(defprim push-fixed opt (Vm::call_fixed vm code func slot usize i64 opt-next) 45
   (fn (vm next fp func nargs want)
     (let (fun (frozen (iadd fp (offset-of crate::heap::func::Func fun))))
       (let (base (item func 1))
@@ -480,10 +480,10 @@
                        (store32 (ci-nvar up) 0)
                        (store (vm-ci vm) up)
                        (some entry base))))))))))
-(defprim push-lua frame (Vm::call_lua code func slot usize i32 next) 60)
+(defprim push-lua frame (Vm::call_lua code func slot usize i64 next) 60)
 (defprim func-of val (prim::func_of value func) 1 (fn (f) (address f)))
 ; math.sqrt (the standard library's native) of one number, one result wanted: the root.
-(defprim native-sqrt opt (prim::native_sqrt value value usize i32 opt-value) 6
+(defprim native-sqrt opt (prim::native_sqrt value value usize i64 opt-value) 6
   (fn (f x nargs want)
     (if (is-tag f crate::value::TAG_FUNC)
         (if (eq (frozen (iadd (address f) (offset-of crate::heap::func::Func native))) crate::image::imports::MATH_SQRT)
@@ -492,7 +492,7 @@
                 (none))
             (none))
         (none))))
-(defprim invoke frame (Vm::invoke code slot slot usize i32 next) 30)
+(defprim invoke frame (Vm::invoke code slot slot usize i64 next) 30)
 ; A tail call of a Lua closure taking no variable arguments, from a frame without open upvalues
 ; or variable arguments, that fits: the callee and its arguments move down over the frame (a
 ; forward copy), the missing parameters are nil, and the record is the callee's: where it starts.
