@@ -19,7 +19,7 @@ const QUOTE: &[u8] = b"quote";
 
 /// The symbols made so far, by the VM string they were made of: each residual name is interned
 /// once, however often it occurs.
-type Names = std::collections::HashMap<u64, Ref, std::hash::BuildHasherDefault<crate::qc::builder::WordHasher>>;
+type Names = std::collections::HashMap<u64, Ref, std::hash::BuildHasherDefault<crate::hash::WordHasher>>;
 
 /// `v` as a form of `b` (`vm`'s store, taken out while building).
 fn form(vm: &mut Vm, b: &mut Blocks, v: Value, mode: Mode, names: &mut Names) -> Ref {
