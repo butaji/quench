@@ -65,6 +65,11 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("js-bytes-f64", js_bytes_f64),
     ("js-f32-byte", js_f32_byte),
     ("js-bytes-f32", js_bytes_f32),
+    ("js-f16-byte", js_f16_byte),
+    ("js-bytes-f16", js_bytes_f16),
+    ("js-f16-bits", js_f16_bits),
+    ("js-bits-f16", js_bits_f16),
+    ("js-f16-round", js_f16_round),
 ];
 
 /// Registers JS runtime natives on `vm` (alongside `crate::lib::open_all`).
@@ -1246,4 +1251,90 @@ fn js_bytes_f32(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     }
     let f = if le { f32::from_le_bytes(bytes) } else { f32::from_be_bytes(bytes) };
     ret1(vm, a, Value::float(f as f64))
+}
+
+fn f64_to_f16_bits(f: f64) -> u16 {
+    let bits = f.to_bits();
+    let sign = ((bits >> 48) & 0x8000) as u16;
+    let exp = ((bits >> 52) & 0x7ff) as i32;
+    let mant = bits & 0x000f_ffff_ffff_ffff;
+
+    if exp == 0x7ff {
+        return if mant != 0 { sign | 0x7e00 } else { sign | 0x7c00 };
+    }
+    let unb = exp - 1023;
+    if unb > 15 {
+        return sign | 0x7c00;
+    }
+    if unb < -25 {
+        return sign;
+    }
+    if unb >= -14 {
+        let h_exp = ((unb + 15) as u16) << 10;
+        let q = (mant >> 42) as u16;
+        let rem = mant & ((1u64 << 42) - 1);
+        let half = 1u64 << 41;
+        let round_up = rem > half || (rem == half && (q & 1) != 0);
+        return sign | (h_exp + q + u16::from(round_up));
+    }
+    // Subnormal: -25 <= unb <= -15
+    let full = mant | (1u64 << 52);
+    let shift = (28 - unb) as u32;
+    let q = (full >> shift) as u16;
+    let mask = (1u64 << shift) - 1;
+    let rem = full & mask;
+    let half = 1u64 << (shift - 1);
+    let round_up = rem > half || (rem == half && (q & 1) != 0);
+    sign | (q + u16::from(round_up))
+}
+
+fn f16_bits_to_f64(bits: u16) -> f64 {
+    let sign = if (bits & 0x8000) != 0 { -1.0 } else { 1.0 };
+    let exp = (bits >> 10) & 0x1f;
+    let mant = bits & 0x03ff;
+    if exp == 0x1f {
+        return if mant != 0 { f64::NAN } else { sign * f64::INFINITY };
+    }
+    if exp == 0 {
+        if mant == 0 {
+            return if (bits & 0x8000) != 0 { -0.0 } else { 0.0 };
+        }
+        return sign * (f64::from(mant)) * f64::from_bits(0x3e70_0000_0000_0000); // 2^-24
+    }
+    let f_exp = ((u64::from(exp) + 1023 - 15) << 52) | (u64::from(mant) << 42);
+    let s_bit = if (bits & 0x8000) != 0 { 1u64 << 63 } else { 0 };
+    f64::from_bits(s_bit | f_exp)
+}
+
+fn js_f16_byte(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let bits = f64_to_f16_bits(farg(vm, a, 0));
+    let idx = (farg(vm, a, 1) as usize).min(1);
+    let le = vm.arg(a, 2) == Value::TRUE;
+    let bytes = if le { bits.to_le_bytes() } else { bits.to_be_bytes() };
+    let v = vm.int(bytes[idx] as i64);
+    ret1(vm, a, v)
+}
+
+fn js_bytes_f16(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let b0 = (farg(vm, a, 0) as i64 & 0xFF) as u8;
+    let b1 = (farg(vm, a, 1) as i64 & 0xFF) as u8;
+    let le = vm.arg(a, 2) == Value::TRUE;
+    let bits = if le { u16::from_le_bytes([b0, b1]) } else { u16::from_be_bytes([b0, b1]) };
+    ret1(vm, a, Value::float(f16_bits_to_f64(bits)))
+}
+
+fn js_f16_bits(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let bits = f64_to_f16_bits(farg(vm, a, 0));
+    let v = vm.int(bits as i64);
+    ret1(vm, a, v)
+}
+
+fn js_bits_f16(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let bits = (farg(vm, a, 0) as i64 & 0xFFFF) as u16;
+    ret1(vm, a, Value::float(f16_bits_to_f64(bits)))
+}
+
+fn js_f16_round(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let bits = f64_to_f16_bits(farg(vm, a, 0));
+    ret1(vm, a, Value::float(f16_bits_to_f64(bits)))
 }

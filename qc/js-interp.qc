@@ -563,9 +563,12 @@
   (let ((val (ji-expr disc env)))
     (let ((match-idx (ji-switch-find val cases 1 0 env)))
       (if (> match-idx 0)
-          (with-break (fn (k)
-            (ji-switch-run cases match-idx env ret k cont))))
-      ES-UNDEF)))
+          (let ((last (table)))
+            (rawset last "v" ES-UNDEF)
+            (with-break (fn (k)
+              (ji-switch-run cases match-idx env ret k cont last)))
+            (rawget last "v"))
+          ES-UNDEF))))
 
 (define (ji-switch-find val cases i def-idx env)
   (if (> i (len cases))
@@ -576,11 +579,12 @@
                 ((es-strict-eq val (ji-expr t env)) i)
                 (else (ji-switch-find val cases (+ i 1) def-idx env)))))))
 
-(define (ji-switch-run cases i env ret brk cont)
+(define (ji-switch-run cases i env ret brk cont last)
   (if (<= i (len cases))
       (let ((c (get cases i)))
-        (ji-stmts (get c 3) 1 env ret brk cont ES-UNDEF #f)
-        (ji-switch-run cases (+ i 1) env ret brk cont))))
+        (let ((v (ji-stmts (get c 3) 1 env ret brk cont (rawget last "v") #f)))
+          (rawset last "v" v))
+        (ji-switch-run cases (+ i 1) env ret brk cont last))))
 
 (define (ji-try s env ret brk cont)
   (let ((body (get s 2))
@@ -591,19 +595,21 @@
       (if (and (not ok) (es-tbl? res) (not (es-err? res)) (es-nil? (rawget res ES-TAG-KEY)) (not (es-nil? (rawget res "n"))))
           (do (if finally-body (ji-stmts finally-body 1 env ret brk cont ES-UNDEF #f))
               (fail res)))
-      (let ((out (if ok
-                     res
-                     (if catch-body
-                         (let ((err-val (es-normalize-err res)))
-                           (if param
-                               (ji-bind-pat param err-val env
-                                 (fn (cenv) (ji-stmts catch-body 1 cenv ret brk cont ES-UNDEF #f)))
-                               (ji-stmts catch-body 1 env ret brk cont ES-UNDEF #f)))
-                         (do (if finally-body (ji-stmts finally-body 1 env ret brk cont ES-UNDEF #f))
-                             (fail res))))))
-        (if (and finally-body (or ok catch-body))
-            (ji-stmts finally-body 1 env ret brk cont ES-UNDEF #f))
-        out))))
+      (if ok
+          (do (if finally-body (ji-stmts finally-body 1 env ret brk cont ES-UNDEF #f))
+              res)
+          (if catch-body
+              (let-values ((cok cres)
+                           (pcall (fn ()
+                             (let ((err-val (es-normalize-err res)))
+                               (if param
+                                   (ji-bind-pat param err-val env
+                                     (fn (cenv) (ji-stmts catch-body 1 cenv ret brk cont ES-UNDEF #f)))
+                                   (ji-stmts catch-body 1 env ret brk cont ES-UNDEF #f))))))
+                (if finally-body (ji-stmts finally-body 1 env ret brk cont ES-UNDEF #f))
+                (if cok cres (fail cres)))
+              (do (if finally-body (ji-stmts finally-body 1 env ret brk cont ES-UNDEF #f))
+                  (fail res)))))))
 
 ; ---- destructuring patterns ----
 

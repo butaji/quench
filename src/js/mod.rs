@@ -942,6 +942,7 @@ impl Lower<'_> {
             PropertyKey::PrivateIdentifier(id) => Ok((self.tag(&format!("#{}", id.name.as_str())), false)),
             PropertyKey::StringLiteral(s) => Ok((self.tag(s.value.as_str()), false)),
             PropertyKey::NumericLiteral(n) => Ok((self.tag(&n.value.to_string()), false)),
+            PropertyKey::BigIntLiteral(bi) => Ok((self.tag(bi.value.as_str().trim_end_matches('n')), false)),
             other => Err(format!("js: unsupported property key {:?}", std::mem::discriminant(other))),
         }
     }
