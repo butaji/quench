@@ -145,21 +145,24 @@ struct Program {
     sigs: HashMap<Ref, Sig>,
     /// Each function's unique entry, `f%u`, by the function's name and by its own.
     entries: HashMap<Ref, Ref>,
+    /// The function a callee names, by its name or by its unique entry.
+    owners: HashMap<Ref, Ref>,
 }
 
 impl Program {
     fn new(b: &mut Blocks, forms: &[Ref]) -> Program {
         let fns: HashMap<Ref, Function> = forms.iter().filter_map(|&f| function(b, f)).collect();
         let sigs = fns.iter().map(|(n, f)| (*n, Sig { consumed: vec![false; f.params.len()], unique_result: true })).collect();
-        let entries = fns.keys().map(|&n| (n, b.symbol(format!("{}{UNIQUE_ENTRY}", b.sym(n).unwrap_or_default()).as_bytes()))).collect();
-        let mut p = Program { fns, sigs, entries };
+        let entries: HashMap<Ref, Ref> = fns.keys().map(|&n| (n, b.symbol(format!("{}{UNIQUE_ENTRY}", b.sym(n).unwrap_or_default()).as_bytes()))).collect();
+        let owners: HashMap<Ref, Ref> = entries.iter().flat_map(|(&n, &e)| [(n, n), (e, n)]).collect();
+        let mut p = Program { fns, sigs, entries, owners };
         p.infer_consumed(b);
         p.infer_results(b);
         p
     }
 
     fn sig(&self, callee: Ref) -> Option<&Sig> {
-        self.sigs.get(&callee).or_else(|| self.sigs.get(self.entries.iter().find(|(_, e)| **e == callee)?.0))
+        self.sigs.get(self.owners.get(&callee)?)
     }
 
     /// Consumed parameters: the least fixpoint (a parameter passed on to a consumed one is consumed).
