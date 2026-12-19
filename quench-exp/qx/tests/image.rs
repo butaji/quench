@@ -17,18 +17,25 @@ fn scratch() -> PathBuf {
     dir
 }
 
+/// The Lua programs the built image runs, each beside its lua5.4 `.expected` output: the image
+/// must carry every startup cell (the QuenchCode stdlib's included), not only the VM.
+const PROGRAMS: &[&str] = &["tests/lua/table_sort.lua", "tests/lua/arith_bitwise.lua"];
+
 #[test]
-fn built_image_runs_a_lua_program() {
+fn built_image_runs_lua_programs() {
     let boot = bin_dir().join("quench-exp");
     assert!(boot.exists(), "the bootstrap {} is missing: build the workspace (cargo test --workspace)", boot.display());
     let dir = scratch();
     let image = dir.join("quench");
-    let lua = dir.join("hi.lua");
-    std::fs::write(&lua, "print(\"hi\", 1+2)\n").expect("write the program");
     let built = Command::new(env!("CARGO_BIN_EXE_qx")).arg("build").arg("-o").arg(&image).output().expect("run qx build");
     assert!(built.status.success(), "qx build failed: {}", String::from_utf8_lossy(&built.stderr));
-    let run = Command::new(&image).arg(&lua).output().expect("run the built image");
-    assert_eq!(run.status.code(), Some(0), "the image exited abnormally: {:?}", run.status);
-    assert_eq!(String::from_utf8_lossy(&run.stdout), "hi\t3\n");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("the workspace root");
+    for program in PROGRAMS {
+        let lua = root.join(program);
+        let run = Command::new(&image).arg(lua.file_name().expect("a file")).current_dir(lua.parent().expect("a directory")).output().expect("run the built image");
+        assert_eq!(run.status.code(), Some(0), "{program}: the image exited abnormally: {:?}", run.status);
+        let expected = std::fs::read_to_string(lua.with_extension("expected")).expect("the expected output");
+        assert_eq!(String::from_utf8_lossy(&run.stdout), expected, "{program}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
