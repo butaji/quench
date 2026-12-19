@@ -199,7 +199,7 @@ impl Vm {
     }
 
     /// The native function `value` is, where it is one.
-    fn native_of(
+    pub(in crate::compiled) fn native_of(
         &self,
         value: quench_runtime::value::Value,
     ) -> Option<quench_runtime::tier_surface::Native> {
@@ -211,6 +211,9 @@ impl Vm {
                 let op = self.host_operation_index(record.env)? as usize;
                 match self.host.host_function_intrinsic(op)? {
                     HostIntrinsic::FloatSqrt => Some(Native::MathSqrt),
+                    HostIntrinsic::FloatSin => Some(Native::MathSin),
+                    HostIntrinsic::FloatCos => Some(Native::MathCos),
+                    HostIntrinsic::ExactAbs => Some(Native::MathAbs),
                     _ => None,
                 }
             }

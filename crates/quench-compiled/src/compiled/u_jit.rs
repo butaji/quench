@@ -5,9 +5,14 @@
 //! `I32`/`F64` SSA variables and hoisting invariant receiver shape and dense array guards
 //! into the loop preheader.
 
+mod body;
+pub mod calls;
+pub mod deopt;
 mod emit_loop;
 mod exit;
+mod fast_ops;
 mod frame;
+mod inline;
 pub mod input;
 mod plan;
 mod property;
@@ -19,6 +24,7 @@ mod quench_compiled_prelude {
     pub(super) use super::super::{Crossing, NativeCompileRejection, NativeFieldLoad};
 }
 
+pub use body::UjitBodyVm;
 pub use input::{LoopSnapshot, admit_and_snapshot};
 
 /// Output of background Cranelift compilation for a `Depth::Full` loop region.
@@ -28,6 +34,7 @@ pub struct UjitLowered {
     pub clif: Option<String>,
     pub exits: usize,
     pub code: Result<Vec<u8>, NativeCompileRejection>,
+    pub fast_offset: Option<usize>,
 }
 
 /// Compiles `snapshot` into executable machine code on a background thread.

@@ -383,16 +383,28 @@ fn push_inlined_callee(
     call: crate::compiled::InlinedCall,
     parent: Register,
 ) -> Registers {
-    let this = call_this_in_lane(vm, target, registers.get(rebased(call.receiver, parent)))
+    let raw_receiver = if call.receiver.raw() == u16::MAX {
+        // SAFETY: `registers` is the active frame's window.
+        unsafe { this_in_lane(cx, registers) }.unwrap_or(Value::UNDEFINED)
+    } else if call.receiver.raw() == u16::MAX - 1 {
+        Value::UNDEFINED
+    } else {
+        registers.get(rebased(call.receiver, parent))
+    };
+    let this = call_this_in_lane(vm, target, raw_receiver)
         .expect("a direct-object receiver binds itself");
     // The frame's own window and count: a call through `call` passes past its receiver
-    // (`lane_unit::InlinedCall::function_call`).
-    // SAFETY: the call's window of `registers` holds its values.
-    let passed = unsafe {
-        registers
-            .0
-            .add(rebased(call.window, parent).index())
-            .cast_const()
+    // (`lane_unit::InlinedCall::function_call`). Zero-arg calls may use a dummy window.
+    // SAFETY: when `call.arguments > 0`, the call's window of `registers` holds its values.
+    let passed = if call.arguments == 0 {
+        registers.0.cast_const()
+    } else {
+        unsafe {
+            registers
+                .0
+                .add(rebased(call.window, parent).index())
+                .cast_const()
+        }
     };
     let (callee, _) = LanePlainEntry::<false, false>::new(cx, (registers, record), target, passed, (this, false))
         .enter(call.arguments);

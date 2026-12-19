@@ -39,6 +39,7 @@ pub(super) fn body_left_in_lane(
     exit: crate::compiled::LaneExit,
 ) -> (LaneBodyLeft, crate::compiled::LaneExit) {
     if exit == crate::compiled::LaneExit::Terminated {
+        crate::compiled::u_jit::deopt::clear_deopt_frames();
         // A fault can bypass the native exit's register snapshots. Discard its
         // native frames instead of materializing stale homes for guest execution.
         native_frames::discard_frames(cx);
@@ -107,6 +108,14 @@ pub(super) fn frames_resumed_in_lane(
         crate::compiled::LaneExit::Threw { pc } => LaneBodyLeft::Raised(unsafe { base.add(pc) }),
         crate::compiled::LaneExit::Terminated | crate::compiled::LaneExit::Entry | crate::compiled::LaneExit::Stub => unreachable!("termination leaves before recovery; an entry leave or an unentered call resumes at its first record"),
         crate::compiled::LaneExit::At(pc) => {
+            if let Some(children) = crate::compiled::u_jit::deopt::take_deopt_frames() {
+                return own.resumed_leave(
+                    cx,
+                    (root, method),
+                    exit,
+                    resume_ujit_deopt_chain(cx, r, base, (own, method), pc, children),
+                );
+            }
             // The leaving body's sig at `pc` names the facts the frame holds there (`ExitTable::facts_of`).
             let held = method.map_or_else(Default::default, |body| body.exits.facts_of(crate::compiled::LaneExit::At(pc)));
             // SAFETY: `cx` is the running lane's context, as the body's exit passes it.
@@ -296,4 +305,133 @@ pub(super) fn crosses_in_lane<const MAY_CROSS: bool>(
     target: &ScriptCallTarget,
 ) -> bool {
     MAY_CROSS && target.program() != unsafe { (*cx).program }
+}
+
+fn resume_ujit_deopt_chain(
+    cx: *mut LaneContext,
+    mut cur_regs: Registers,
+    mut cur_base: Ip,
+    (own, root_method): (&LaneView, Option<&crate::compiled::LaneMethod>),
+    mut cur_call_pc: usize,
+    children: Vec<crate::compiled::u_jit::deopt::DeoptFrame>,
+) -> LaneBodyLeft {
+    let vm_ref = unsafe { vm(cx) };
+    let code = unsafe { &*(*cx).code };
+    let mut cur_view: *const LaneView = own;
+    let mut iter = children.into_iter().rev().peekable();
+    while let Some(frame) = iter.next() {
+        let Some((next_regs, next_base, next_view)) =
+            push_deopt_frame(cx, vm_ref, code, (cur_regs, cur_base, cur_call_pc), &frame)
+        else {
+            break;
+        };
+        (cur_regs, cur_base, cur_view, cur_call_pc) =
+            (next_regs, next_base, next_view, frame.pc as usize);
+        if iter.peek().is_none()
+            && let Some((inl_frame, inl_pc)) = frame.inlined_exit
+        {
+            return resume_deopt_inlined(
+                cx,
+                (cur_regs, cur_base, cur_view),
+                (own, root_method, frame.function_id),
+                (inl_frame, inl_pc, &frame.inlined_scratch),
+            );
+        }
+    }
+    let carried = carried_at_in_lane(cx, cur_view, cur_regs, cur_call_pc as u32);
+    LaneBodyLeft::Resume(cur_regs, unsafe { cur_base.add(cur_call_pc) }, carried)
+}
+
+fn push_deopt_frame(
+    cx: *mut LaneContext,
+    vm_ref: &mut Vm,
+    code: &ResidualProgram,
+    (mut cur_regs, cur_base, cur_call_pc): (Registers, Ip, usize),
+    frame: &crate::compiled::u_jit::deopt::DeoptFrame,
+) -> Option<(Registers, Ip, *const LaneView)> {
+    if vm_ref.lane_stack.activation_count() >= quench_runtime::stack::GuestCallGuard::remaining() {
+        return None;
+    }
+    let target = resolve_deopt_target(vm_ref, code, frame);
+    if !activation_room_in_lane(vm_ref, &target) {
+        vm_ref.lane_stack.make_room(cx, usize::from(target.room));
+        cur_regs = unsafe { (*cx).registers };
+    }
+    let call_ip = unsafe { cur_base.add(cur_call_pc) };
+    let this = Value::from_bits(frame.this_bits);
+    let (next_regs, _) = LanePlainEntry::<false, false>::new(
+        cx,
+        (cur_regs, call_ip),
+        &target,
+        cur_regs.0.cast_const(),
+        (this, false),
+    )
+    .enter(0);
+    let copy_len = frame.regs.len().min(usize::from(target.registers));
+    if copy_len > 0 {
+        unsafe {
+            std::ptr::copy_nonoverlapping(frame.regs.as_ptr(), next_regs.0, copy_len);
+        }
+    }
+    Some((next_regs, unsafe { (*cx).base }, target.view))
+}
+
+fn resolve_deopt_target(
+    vm_ref: &mut Vm,
+    code: &ResidualProgram,
+    frame: &crate::compiled::u_jit::deopt::DeoptFrame,
+) -> ScriptCallTarget {
+    if frame.callee_bits != 0 {
+        let callee = Value::from_bits(frame.callee_bits);
+        if let Some(target) = vm_ref.script_call_entry(callee) {
+            return unsafe { *target };
+        }
+        if let Some(target) = vm_ref.resolve_call_target_in_lane(code, callee, true) {
+            return target;
+        }
+    }
+    vm_ref
+        .lane_stack
+        .function_target(vm_ref.active.program, frame.function_id, false)
+        .expect("deopted u-jit frame target resolves")
+}
+
+fn resume_deopt_inlined(
+    cx: *mut LaneContext,
+    (regs, base, view): (Registers, Ip, *const LaneView),
+    (own, root_method, fn_id): (&LaneView, Option<&crate::compiled::LaneMethod>, u32),
+    (inl_frame, inl_pc, src_scratch): (u32, u32, &[Value]),
+) -> LaneBodyLeft {
+    let scratch = &mut unsafe { &mut *crate::compiled::lane_body_context::frame_in_lane() }.scratch;
+    if scratch.len() < src_scratch.len() {
+        scratch.resize(src_scratch.len(), Value::UNDEFINED);
+    }
+    scratch[..src_scratch.len()].copy_from_slice(src_scratch);
+    let view_ref = unsafe { &*view };
+    let is_root = fn_id == own.function.raw();
+    let owned_pub = (!is_root).then(|| {
+        view_ref
+            .installed()
+            .map(|live| live.method.clone())
+            .or_else(|| view_ref.tier().retired.borrow().last().cloned())
+    });
+    let leased = owned_pub.flatten().and_then(|m| m.lease());
+    let pinned = (!is_root && leased.is_none())
+        .then(|| view_ref.tier().pinned.borrow().last().cloned())
+        .flatten();
+    let last_method = if is_root {
+        root_method
+    } else {
+        leased.as_deref().or(pinned.as_deref())
+    }
+    .expect("inlined deopt frame has published LaneMethod");
+    let (r, resume, carried) = body_inlined_activation_in_lane(
+        cx,
+        regs,
+        base,
+        InlinedRun::of_body(last_method),
+        inl_frame as usize,
+        inl_pc,
+    );
+    LaneBodyLeft::Resume(r, resume, carried)
 }

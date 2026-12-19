@@ -30,6 +30,10 @@ quench_runtime::slow_paths! {
         GcCopyFields => super::wasm_gc_stage::gc_copy_fields,
         GcArrayMutable => super::wasm_gc_stage::gc_array_mutable,
         GcAdmits => super::wasm_gc_stage::gc_admits,
+        UjitPushDeoptFrame => super::u_jit::deopt::quench_ujit_push_deopt_frame,
+        UjitPushInlinedDeoptFrame => super::u_jit::deopt::quench_ujit_push_inlined_deopt_frame,
+        UjitAttachCaller => super::u_jit::deopt::quench_ujit_attach_caller,
+        UjitFinishRootUnwind => super::u_jit::deopt::quench_ujit_finish_root_unwind,
     }
 }
 

@@ -107,7 +107,19 @@ pub fn direct_callees_in_lane(
     program: &quench_runtime::bytecode::ResidualProgram,
     body: &quench_runtime::bytecode::Function,
 ) -> Vec<crate::compiled::DirectCandidates> {
-    let tail_calls = if vm.profile.proper_tail_calls && body.strict {
+    direct_callees_in_lane_with_tail(vm, view, function, program, body, false)
+}
+
+/// Like `direct_callees_in_lane`, optionally including proper tail calls as plain calls.
+pub fn direct_callees_in_lane_with_tail(
+    vm: &Vm,
+    view: &LaneView,
+    function: u32,
+    program: &quench_runtime::bytecode::ResidualProgram,
+    body: &quench_runtime::bytecode::Function,
+    allow_proper_tail: bool,
+) -> Vec<crate::compiled::DirectCandidates> {
+    let tail_calls = if !allow_proper_tail && vm.profile.proper_tail_calls && body.strict {
         TailCalls::Proper
     } else {
         TailCalls::Plain

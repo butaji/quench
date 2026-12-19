@@ -82,7 +82,7 @@ impl LaneView {
             return self.note_completed_run(codes, &live.method);
         }
         name_leave(&live.leaves_at, exit, &live.method, left_new);
-        self.note_leave_pressure(codes)
+        self.note_leave_pressure(codes, exit)
     }
 
     /// Prices `ops` bytecodes under `class` with the view's loop trip estimates and linked-call demand.
@@ -136,14 +136,28 @@ impl LaneView {
             return;
         }
         let prices = quench_runtime::vm::cost_facts::prices();
-        let unit = self.body_unit();
+        let mut unit = self.body_unit();
         // SAFETY: as `lane_body`; the memo moves while no lane body runs.
         let memo = unsafe { &mut *self.tier().memo.get() };
-        tier_machine::decide(memo, &self.tiers.priors.costs, &prices, unit, runs, self.cap);
-        self.set_next_decision(tier_machine::next_move(memo, self.cap));
+        let full = quench_runtime::jit_mode::process().allows(quench_rows::depth::Depth::Full);
+        let effective = if full && runs.get() >= 16 {
+            unit.linked_call = true;
+            quench_rows::cost::Runs::MAX
+        } else {
+            runs
+        };
+        tier_machine::decide(memo, &self.tiers.priors.costs, &prices, unit, effective, self.cap);
+        let next = tier_machine::next_move(memo, self.cap);
+        let next = if full {
+            let retired = quench_rows::cost::Runs::measured(u64::from(self.tier().history.get().runs));
+            next.min(retired + quench_rows::cost::Runs::measured(16))
+        } else {
+            next
+        };
+        self.set_next_decision(next);
         // Back pressure: a body no count of entries promotes is held at its depth, and its activations stop entering
         // the tier prologue (`release_from_tier`) until an event re-arms it (`LaneBody::held`).
-        if self.held_at_depth() {
+        if !full && self.held_at_depth() {
             self.release_from_tier();
         }
     }
@@ -182,18 +196,35 @@ impl LaneView {
     /// Warms again a body declined for its length alone, once a caller's compile meets a call to
     /// it: native callers want it whatever its length. Whether it is warming now.
     pub(crate) fn demand_body(&self) -> bool {
+        let was_held = self.held_at_depth();
         self.rearm_held();
         let history = self.tier().history.get();
+        if was_held && !history.demanded {
+            self.tier().history.set(LaneBodyHistory {
+                demanded: true,
+                ..history
+            });
+        }
         if history.short && !history.demanded && history.declined {
             self.tier().history.set(LaneBodyHistory {
                 demanded: true,
                 declined: false,
-                ..history
+                ..self.tier().history.get()
             });
             self.reset_warming_body();
             self.reclaim_for_tier();
         }
         self.warming()
+    }
+
+    pub(crate) fn mark_call_demanded(&self) {
+        let history = self.tier().history.get();
+        if !history.demanded {
+            self.tier().history.set(LaneBodyHistory {
+                demanded: true,
+                ..history
+            });
+        }
     }
 
     /// Native code (a loop region or a body) called this function, which has no body to enter: the

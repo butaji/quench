@@ -284,7 +284,7 @@ impl Vm {
                     .then(|| leaf_body(body, code, |atom| self.is_private_name(atom)))
                     .flatten()
                     // The claim is a fact of the body (`js_tier_may_claim`): it holds for the view.
-                    .filter(|_| !tier_may_claim)
+                    .filter(|_| !tier_may_claim && !is_ujit_leaf(body))
                     // SAFETY: the program store keeps a derived view alive with its program.
                     .inspect(|&form| unsafe { &*view }.specialize_leaf_returns(form)),
             }
@@ -303,6 +303,7 @@ impl Vm {
         facts: ActivationFacts,
         tier_may_claim: bool,
     ) {
+        let ujit_leaf = is_ujit_leaf(body);
         if !facts.settles
             && self.claims_across(site.cross)
             && !body.rest
@@ -311,17 +312,23 @@ impl Vm {
             // not (lane-bodies claim for keeping activations).
             && !plan.keeps_arguments
             && shape.entry == CallEntry::Activates
-            && tier_may_claim
+            && (tier_may_claim || ujit_leaf)
             // SAFETY: as below.
             && (!self.programs.js_jit_lane_methods_enabled() || unsafe { &*view }.tier_unclaimed_in_lane())
         {
             // SAFETY: the program store keeps a derived view alive with its program.
-            unsafe { &*view }.claim_for_tier(
+            let view_ref = unsafe { &*view };
+            view_ref.claim_for_tier(
                 tier_prologue_row(),
                 site.function,
                 body.params,
                 !body.kind.is_arrow(),
             );
+            if quench_runtime::jit_mode::process().allows(quench_runtime::jit_mode::Depth::Full)
+                && body_has_calls(body)
+            {
+                view_ref.mark_call_demanded();
+            }
         } else if shape.leaf.is_some() {
             // A leaf form is the body's final form (its returns are specialized for good): it never warms toward a
             // body, so its callers stop waiting for one and plan the call as the leaf it is (`late_callee_in_loops`).
@@ -456,4 +463,19 @@ impl Vm {
         }
         capture
     }
+}
+
+fn is_ujit_leaf(body: &quench_runtime::bytecode::Function) -> bool {
+    const MIN_UJIT_LEAF_INSNS: usize = 12;
+    body.code.len() >= MIN_UJIT_LEAF_INSNS
+        && quench_runtime::jit_mode::process().allows(quench_runtime::jit_mode::Depth::Full)
+}
+
+fn body_has_calls(body: &quench_runtime::bytecode::Function) -> bool {
+    body.instructions().any(|i| {
+        matches!(
+            quench_runtime::staged::Operation::<u64, ()>::of(i),
+            Some(quench_runtime::staged::Operation::Call(_))
+        )
+    })
 }

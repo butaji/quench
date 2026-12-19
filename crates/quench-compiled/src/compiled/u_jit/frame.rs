@@ -31,10 +31,18 @@ pub enum LoopControl {
     Return(ir::Value),
 }
 
+/// Which synthetic property plan overrides `field_plan` for the current instruction.
+#[derive(Clone, Copy)]
+pub enum PlanOverride {
+    Marker(usize),
+    DirectCall(usize),
+}
+
 /// Copyable property-plan view borrowing hoisted preheader tables for `'a`.
 #[derive(Clone, Copy)]
 pub struct UjitPlans<'a> {
     pub(super) hoisted: &'a HoistedState,
+    pub(super) override_plan: Option<PlanOverride>,
 }
 
 /// Mutable staged compilation state for one `u-jit` loop region.
@@ -45,12 +53,17 @@ pub struct UjitFrame<'a, 'b> {
     pub exits: &'b mut ExitEmitter<'a>,
     pub vars: &'a [Variable],
     pub this_word: ir::Value,
+    pub root_this_word: ir::Value,
     pub capture_word: Option<ir::Value>,
     pub current_pc: u32,
     pub current_off: usize,
     pub current_miss: ir::Block,
     pub current_element_base: Option<Register>,
+    pub current_tagged_exact: bool,
+    pub override_plan: Option<PlanOverride>,
     pub block_views: Vec<(Option<Register>, ir::Value, DenseView<ir::Value>, bool)>,
+    pub block_typed_views:
+        Vec<(Option<Register>, ir::Value, quench_runtime::staged::typed_elements::TypedView<ir::Value>, bool)>,
     pub block_shapes: Vec<(Owner, ShapeId)>,
     pub block_layouts: Vec<(Owner, ShapeId, Layout<ir::Value, ir::Value>)>,
 }
@@ -59,8 +72,50 @@ impl UjitFrame<'_, '_> {
     pub fn reset_block_caches(&mut self, pc: u32) {
         self.current_pc = pc;
         self.block_views.clear();
+        self.block_typed_views.clear();
         self.block_shapes.clear();
         self.block_layouts.clear();
+    }
+
+    pub fn lookup_kept_layout(
+        &self,
+        owner: Owner,
+        shape: ShapeId,
+    ) -> Option<Layout<ir::Value, ir::Value>> {
+        if owner == Owner::This
+            && self.this_word == self.root_this_word
+            && self.hoisted.hoisted_this_shape == Some(shape)
+            && let Some(layout) = self.hoisted.hoisted_this_layout
+        {
+            return Some(layout);
+        }
+        if let Owner::Register(reg) = owner
+            && let Some(&(_, _, layout)) = self
+                .hoisted
+                .hoisted_layouts
+                .iter()
+                .find(|&&(r, s, _)| r == reg && s == shape)
+        {
+            return Some(layout);
+        }
+        self.block_layouts
+            .iter()
+            .find(|(o, s, _)| *o == owner && *s == shape)
+            .map(|(_, _, layout)| *layout)
+    }
+
+    pub fn record_shape_and_layout(
+        &mut self,
+        owner: Owner,
+        shape: ShapeId,
+        layout: Layout<ir::Value, ir::Value>,
+    ) {
+        if let Some((_, existing)) = self.block_shapes.iter_mut().find(|(o, _)| *o == owner) {
+            *existing = shape;
+        } else {
+            self.block_shapes.push((owner, shape));
+        }
+        self.block_layouts.push((owner, shape, layout));
     }
 
     pub fn read_var(&self, stage: &mut Emit<'_, '_>, reg: Register) -> ir::Value {
@@ -87,6 +142,7 @@ impl UjitFrame<'_, '_> {
         self.block_shapes.retain(|&(o, _)| o != owner);
         self.block_layouts.retain(|&(o, _, _)| o != owner);
         self.block_views.retain(|&(r, _, _, _)| r != Some(reg));
+        self.block_typed_views.retain(|&(r, _, _, _)| r != Some(reg));
     }
 }
 

@@ -12,11 +12,11 @@ use quench_runtime::staged::{Operation, meaning, meaning_facts};
 use quench_runtime::typed_ir::{IntRange, IntRangeArithmetic, Type};
 use quench_runtime::vm::operations::NumberArithmetic;
 
-pub(super) struct AnalysisFacts {
-    pub(super) no_overflow: BitSet,
-    pub(super) no_neg_zero: BitSet,
-    pub(super) non_negative_index: BitSet,
-    pub(super) within_bounds: BitSet,
+pub(in crate::compiled::u_jit) struct AnalysisFacts {
+    pub(in crate::compiled::u_jit) no_overflow: BitSet,
+    pub(in crate::compiled::u_jit) no_neg_zero: BitSet,
+    pub(in crate::compiled::u_jit) non_negative_index: BitSet,
+    pub(in crate::compiled::u_jit) within_bounds: BitSet,
 }
 
 fn empty_facts(len: usize) -> AnalysisFacts {
@@ -29,10 +29,24 @@ fn empty_facts(len: usize) -> AnalysisFacts {
 }
 
 pub(super) fn analyze_loop_facts(input: &LoopCompile<'_>, admitted: &BitSet) -> AnalysisFacts {
-    let header = input.region.header as usize;
-    let len = input.region.instructions.len();
+    analyze_text_facts(
+        input.program,
+        input.function_id,
+        input.region.header as usize,
+        input.region.instructions.len(),
+        admitted,
+    )
+}
+
+pub(in crate::compiled::u_jit) fn analyze_text_facts(
+    program: &quench_runtime::bytecode::ResidualProgram,
+    function_id: u32,
+    header: usize,
+    len: usize,
+    admitted: &BitSet,
+) -> AnalysisFacts {
     let mut out = empty_facts(len);
-    let function = input.program.function(input.function_id as usize);
+    let function = program.function(function_id as usize);
     if !function.handlers.is_empty() {
         return out;
     }
@@ -42,7 +56,7 @@ pub(super) fn analyze_loop_facts(input: &LoopCompile<'_>, admitted: &BitSet) -> 
         entry: 0,
         instructions: &unit.instructions,
         leaders: &blocks,
-        constants: &input.program.constants,
+        constants: &program.constants,
         written: &writes,
         own_shape: &|_| None,
         native_calls: true,
@@ -52,7 +66,7 @@ pub(super) fn analyze_loop_facts(input: &LoopCompile<'_>, admitted: &BitSet) -> 
     let end = header + len;
     let dense = |pc: usize| pc >= header && pc < end && admitted.contains(pc - header);
     let model = Model {
-        program: input.program,
+        program,
         unit: &unit,
         generic: &[],
         dense: &dense,
@@ -66,7 +80,7 @@ pub(super) fn analyze_loop_facts(input: &LoopCompile<'_>, admitted: &BitSet) -> 
     };
     facts::analyze_text(&text, &initial, seeds).replay(&text, seeds, |pc, point| {
         if pc >= header && pc < end {
-            record_point_facts(unit.instructions[pc], &input.program.constants, point, pc - header, &mut out);
+            record_point_facts(unit.instructions[pc], &program.constants, point, pc - header, &mut out);
         }
     });
     out

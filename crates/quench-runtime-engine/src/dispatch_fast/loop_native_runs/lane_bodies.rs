@@ -112,6 +112,21 @@ pub(crate) fn jit_lane_body(
 ) -> crate::compiled::LaneBodyOutcome {
     // SAFETY: the context's program outlives the lane run; only collect captures for `own`'s own frame.
     let code = unsafe { &*(*cx).code };
+    let vm = unsafe { vm(cx) };
+    if quench_runtime::jit_mode::process().allows(quench_runtime::jit_mode::Depth::Full) {
+        use crate::compiled::u_jit::UjitBodyVm;
+        let direct_ujit = |vm: &Vm| direct_callees_of(vm, own, function, code, true);
+        let read_capture = |depth: u16, slot: u16| read_capture_value::<true>(cx, depth, slot);
+        return vm.ujit_body_work(
+            code,
+            function,
+            parameters,
+            own,
+            own.respecializes(),
+            &direct_ujit,
+            &read_capture,
+        );
+    }
     let captured = if unsafe { (*cx).base == own.records.base() } {
         code.function_get(function as usize)
             .map(|body| crate::dispatch_fast::collect_capture_values(cx, 0, body.instructions()))
@@ -119,8 +134,7 @@ pub(crate) fn jit_lane_body(
     } else {
         Vec::new()
     };
-    let vm = unsafe { vm(cx) };
-    let direct = |vm: &Vm| direct_callees_of(vm, own, function, code);
+    let direct = |vm: &Vm| direct_callees_of(vm, own, function, code, false);
     vm.base_body_work(
         code,
         function,
@@ -147,6 +161,10 @@ pub(in crate::dispatch_fast) fn serve_keyed_demands(
     own: &LaneView,
     function: u32,
 ) {
+    if quench_runtime::jit_mode::process().allows(quench_runtime::jit_mode::Depth::Full) {
+        let _ = own.take_keyed_demands();
+        return;
+    }
     let demands = own.take_keyed_demands();
     if demands.is_empty() {
         return;
@@ -154,7 +172,7 @@ pub(in crate::dispatch_fast) fn serve_keyed_demands(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let vm = unsafe { vm(cx) };
-    let direct = |vm: &Vm| direct_callees_of(vm, own, function, code);
+    let direct = |vm: &Vm| direct_callees_of(vm, own, function, code, false);
     for demand in &demands {
         if !keyed_held(own, demand.key) {
             vm.base_body_work(code, function, &[], &[], own, &direct, demand.key);
@@ -176,8 +194,18 @@ fn direct_callees_of(
     own: &LaneView,
     function: u32,
     code: &ResidualProgram,
+    allow_proper_tail: bool,
 ) -> Vec<crate::compiled::DirectCandidates> {
     code.function_get(function as usize)
-        .map(|body| direct_callees_in_lane(vm, own, function, code, body))
+        .map(|body| {
+            crate::compiled::direct_callee::direct_callees_in_lane_with_tail(
+                vm,
+                own,
+                function,
+                code,
+                body,
+                allow_proper_tail,
+            )
+        })
         .unwrap_or_default()
 }

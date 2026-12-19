@@ -19,11 +19,21 @@ use quench_runtime::staged::value::is_kind;
 use quench_runtime::staged::{Form, Stage};
 use quench_runtime::typed_ir::Rep;
 
+use quench_runtime::staged::Layout;
+use quench_runtime::staged::typed_elements::TypedView;
+
 pub struct HoistedState {
     pub proven_shapes: Vec<(Register, ShapeId)>,
     pub hoisted_records: Vec<(Register, ir::Value)>,
+    pub hoisted_this_shape: Option<ShapeId>,
+    pub hoisted_this_record: Option<ir::Value>,
+    pub hoisted_this_layout: Option<Layout<ir::Value, ir::Value>>,
+    pub hoisted_layouts: Vec<(Register, ShapeId, Layout<ir::Value, ir::Value>)>,
     pub hoisted_views: Vec<(Register, DenseView<ir::Value>, bool)>,
+    pub hoisted_typed_views: Vec<(Register, TypedView<ir::Value>, bool)>,
     pub field_ops: Vec<(u16, FieldPlanHolder)>,
+    pub marker_plans: Vec<(usize, FieldPlanHolder)>,
+    pub direct_call_plans: Vec<(usize, FieldPlanHolder)>,
     pub store_arms: Vec<(u16, StoreArm)>,
     pub store_watch_clean: bool,
 }
@@ -60,18 +70,15 @@ fn build_field_plans(snapshot: &LoopSnapshot) -> Vec<(u16, FieldPlanHolder)> {
     let mut field_ops: Vec<(u16, FieldPlanHolder)> = snapshot
         .field_reads
         .iter()
-        .map(|(site, snap)| (*site, build_field_holder(snap, &snapshot.invariant_shapes)))
+        .map(|(site, snap)| (*site, build_field_holder(snap)))
         .collect();
     field_ops.sort_unstable_by_key(|(site, _)| *site);
     field_ops
 }
 
-fn build_field_holder(
-    snap: &FieldReadSnap,
-    invariant_shapes: &[(Register, ShapeId)],
-) -> FieldPlanHolder {
+fn build_field_holder(snap: &FieldReadSnap) -> FieldPlanHolder {
     match snap {
-        FieldReadSnap::Own(e) => build_own_plan(e, invariant_shapes),
+        FieldReadSnap::Own(e) => build_own_plan(e),
         FieldReadSnap::Inherited { shape, holder, constants } => {
             let pairs = constants
                 .iter()
@@ -95,25 +102,12 @@ fn build_store_plans(snapshot: &LoopSnapshot) -> Vec<(u16, StoreArm)> {
     store_arms
 }
 
-fn build_own_plan(
-    entry: &FieldReadEntry,
-    invariant_shapes: &[(Register, ShapeId)],
-) -> FieldPlanHolder {
-    let is_invariant = invariant_shapes.iter().any(|(_, s)| *s == entry.shape);
-    let form = entry
-        .formed
-        .map(|raw| ic::form_of_layout(quench_edge::LayoutId::from_raw(raw)))
-        .unwrap_or(Form::Either);
-    let guard = if !is_invariant && let Some(formed) = entry.formed {
-        IcOp::GuardLayout(quench_edge::LayoutId::from_raw(formed))
-    } else {
-        IcOp::GuardShape(entry.shape)
-    };
+fn build_own_plan(entry: &FieldReadEntry) -> FieldPlanHolder {
     FieldPlanHolder::Ops(vec![
-        guard,
+        IcOp::GuardShape(entry.shape),
         IcOp::LoadSlot {
             slot: entry.slot,
-            form,
+            form: Form::Either,
             storage_len: entry.storage_len,
             rep: Rep::Tagged,
         },
@@ -126,10 +120,12 @@ pub fn hoist_preheader(
     snapshot: &LoopSnapshot,
     plan: &LoopPlan,
     vars: &[quench_emit::Variable],
+    this_word: ir::Value,
     entry_miss: ir::Block,
 ) -> HoistedState {
     let mut proven_shapes = Vec::new();
     let mut hoisted_records = Vec::new();
+    let mut hoisted_layouts = Vec::new();
     for &(reg, shape) in &plan.invariant_objects {
         if matches!(plan.rep(reg), RegRep::Tagged) {
             let word = stage.builder.use_var(vars[reg.index()]);
@@ -138,10 +134,33 @@ pub fn hoist_preheader(
             {
                 proven_shapes.push((reg, shape));
                 hoisted_records.push((reg, at.record));
+                let (formed, len) = super::fast_ops::unique_formed_for_shape(&snapshot.field_reads, shape);
+                if len > 0
+                    && let Some(layout) = super::fast_ops::hoist_record_layout(stage, at.record, formed, len, entry_miss)
+                {
+                    hoisted_layouts.push((reg, shape, layout));
+                }
             }
         }
     }
+    let (hoisted_this_shape, hoisted_this_record, hoisted_this_layout) = match snapshot.this_shape {
+        Some(shape) => match receiver(stage, this_word, entry_miss) {
+            Some(at) if ic::guard_shape(stage, &at, shape, entry_miss).is_some() => {
+                let (formed, len) =
+                    super::fast_ops::unique_formed_for_shape(&snapshot.field_reads, shape);
+                let layout = (len > 0)
+                    .then(|| {
+                        super::fast_ops::hoist_record_layout(stage, at.record, formed, len, entry_miss)
+                    })
+                    .flatten();
+                (Some(shape), Some(at.record), layout)
+            }
+            _ => (None, None, None),
+        },
+        None => (None, None, None),
+    };
     let hoisted_views = hoist_array_views(stage, snapshot, plan, vars, entry_miss);
+    let hoisted_typed_views = Vec::new();
     let (field_ops, store_arms) = build_plans(snapshot);
     let store_watch_clean = if plan.has_stores
         && let Some(payload) = stage.payload
@@ -151,14 +170,76 @@ pub fn hoist_preheader(
     } else {
         false
     };
+    let marker_plans = build_marker_plans(snapshot);
+    let direct_call_plans = build_direct_call_plans(snapshot);
     HoistedState {
         proven_shapes,
         hoisted_records,
+        hoisted_this_shape,
+        hoisted_this_record,
+        hoisted_this_layout,
+        hoisted_layouts,
         hoisted_views,
+        hoisted_typed_views,
         field_ops,
+        marker_plans,
+        direct_call_plans,
         store_arms,
         store_watch_clean,
     }
+}
+
+fn build_marker_plans(snapshot: &LoopSnapshot) -> Vec<(usize, FieldPlanHolder)> {
+    let Some(inline) = &snapshot.inline else {
+        return Vec::new();
+    };
+    inline
+        .markers
+        .iter()
+        .filter_map(|(off, guard)| {
+            let holder = match &guard.guard {
+                super::inline::GuardKind::Identity { .. } => return None,
+                super::inline::GuardKind::MethodInherited {
+                    shape,
+                    holder,
+                    link,
+                    expected_callee,
+                } => FieldPlanHolder::Proto {
+                    shape: *shape,
+                    constants: vec![(*link, *expected_callee)],
+                    holder: *holder,
+                },
+                super::inline::GuardKind::MethodOwn { entry, .. } => build_own_plan(entry),
+            };
+            Some((*off, holder))
+        })
+        .collect()
+}
+
+fn build_direct_call_plans(snapshot: &LoopSnapshot) -> Vec<(usize, FieldPlanHolder)> {
+    snapshot
+        .direct_calls
+        .iter()
+        .filter_map(|(off, site)| {
+            let holder = match &site.guard {
+                super::calls::DirectCallGuard::MethodInherited {
+                    shape,
+                    holder,
+                    link,
+                    expected_callee,
+                    ..
+                } => FieldPlanHolder::Proto {
+                    shape: *shape,
+                    constants: vec![(*link, *expected_callee)],
+                    holder: *holder,
+                },
+                super::calls::DirectCallGuard::MethodOwn { entry, .. } => build_own_plan(entry),
+                super::calls::DirectCallGuard::Known
+                | super::calls::DirectCallGuard::Identity { .. } => return None,
+            };
+            Some((*off, holder))
+        })
+        .collect()
 }
 
 fn hoist_array_views(
@@ -169,8 +250,13 @@ fn hoist_array_views(
     entry_miss: ir::Block,
 ) -> Vec<(Register, DenseView<ir::Value>, bool)> {
     let mut hoisted_views = Vec::new();
+    let has_cross_call = snapshot
+        .direct_calls
+        .iter()
+        .any(|(_, c)| !matches!(c.target, super::calls::DirectCallTarget::SelfRecursive { .. }));
     if !matches!(snapshot.element_views, super::super::ElementViews::Dense)
         || snapshot.crossing == super::Crossing::Bare
+        || has_cross_call
     {
         return hoisted_views;
     }

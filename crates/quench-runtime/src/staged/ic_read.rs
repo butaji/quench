@@ -155,7 +155,7 @@ pub fn guard_shape<S: ArenaStage>(
     shape: ShapeId,
     miss: S::Miss,
 ) -> Option<Shaped<S::Word>> {
-    let exact = shape_word(stage, at);
+    let exact = entry_shape_word(stage, at);
     let same = {
         let shape = stage.shape_site(shape);
         stage.eq_imm(exact, shape)
@@ -197,23 +197,12 @@ pub(super) fn guard_either_layout<S: ArenaStage>(
     storage_len: usize,
     miss: S::Miss,
 ) -> Option<(Shaped<S::Word>, Layout<S::Word, S::Cond>)> {
-    use super::object::{either_layout, storage_form};
     let word = at.auxiliary?;
-    let inline = storage_form(stage, word, OBJECT.inline_form);
-    let extras = storage_form(stage, word, OBJECT.extras_form);
-    if stage.known(inline).is_some() || stage.known(extras).is_some() {
-        let shaped = guard_shape(stage, at, shape, miss)?;
-        let layout = super::object::formed_own_layout(
-            stage, at.record, word, Form::Either, storage_len, miss,
-        )?;
-        return Some((shaped, layout));
-    }
-    let masked = stage.and_imm(word, u64::from(!OBJECT.inline_form));
-    let expected = stage.shape_site(shape);
-    let same = stage.eq_imm(masked, expected);
-    stage.guard(same, miss)?;
-    let shaped = Shaped::of_guard(at.record);
-    Some((shaped, either_layout(stage, at.record, inline, storage_len)))
+    let shaped = guard_shape(stage, at, shape, miss)?;
+    let layout = super::object::formed_own_layout(
+        stage, at.record, word, Form::Either, storage_len, miss,
+    )?;
+    Some((shaped, layout))
 }
 
 /// `IcOp::GuardLayout`: continues where the reached record's layout id is `id`.
@@ -392,6 +381,22 @@ pub(super) fn shape_word<S: ArenaStage>(stage: &mut S, at: &Reached<S::Word, S::
                 || super::object::aux_word(stage, at.record),
             );
             super::object::recorded_shape(stage, word)
+        },
+    )
+}
+
+/// The reached record's shape word as field-cache read guards compare it, masking out
+/// `OBJECT.entry_unshaped` (storage-form bits and `CONSTANT_FORM`).
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn entry_shape_word<S: ArenaStage>(stage: &mut S, at: &Reached<S::Word, S::Cond>) -> S::Word {
+    at.shape.unwrap_or_else(
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
+        || {
+            let word = at.auxiliary.unwrap_or_else(
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
+                || super::object::aux_word(stage, at.record),
+            );
+            stage.and_imm(word, u64::from(!OBJECT.entry_unshaped))
         },
     )
 }

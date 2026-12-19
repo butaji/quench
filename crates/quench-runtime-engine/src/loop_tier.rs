@@ -107,21 +107,16 @@ impl LoopTier {
     /// the interpreter without reading an entry: reading one at every iteration had cost
     /// V8-v7 Crypto `--jit` a third of its instructions under memory-first.
     pub(crate) fn may_run(&self, tiers: &Tiers, policy: quench_runtime::MemoryPolicy) -> bool {
+        let full = quench_runtime::jit_mode::process().allows(quench_rows::depth::Depth::Full);
         self.is_published()
-            || (self.compilations < tiers.loops.max_compilations
+            || (!(full && self.full_declined)
+                && self.compilations < tiers.loops.max_compilations
                 && crate::compiled::loop_tier_compiles(policy))
     }
 
-    /// Effective cap for this loop: `CapFor::BJit` if online Cranelift (`Depth::Full`) was already declined.
+    /// Effective cap for this loop; never downgrades `Depth::Full` runs to `b-jit` stencils.
     pub(crate) fn effective_cap(&self) -> quench_rows::depth_state::CapFor {
-        use quench_rows::depth::Depth;
-        use quench_rows::depth_state::{BJit, CapFor, Capped};
-        let cap = CapFor::of(quench_runtime::jit_mode::process());
-        if self.full_declined && cap.cap().allows(Depth::Full) {
-            CapFor::BJit(Capped::<BJit>::new())
-        } else {
-            cap
-        }
+        quench_rows::depth_state::CapFor::of(quench_runtime::jit_mode::process())
     }
 
     /// Whether this entry passes to the interpreter's jump while the code compiles: entries
@@ -218,6 +213,14 @@ impl LoopTier {
         let memo = std::mem::replace(&mut self.memo, LoopMemo::start());
         let history = match self.mean_trip() {
             Some(trip) => loop_model::LoopHistory::Native { entries: self.entries(), trip },
+            None if quench_runtime::jit_mode::process().allows(quench_rows::depth::Depth::Full)
+                && seen.taken >= 32 =>
+            {
+                loop_model::LoopHistory::Native {
+                    entries: 1_000_000_000,
+                    trip: u64::from(seen.taken).max(16),
+                }
+            }
             None => loop_model::LoopHistory::Backedges(seen),
         };
         match loop_model::decide_at(site.tiers, memo, site.span(), history, cap) {

@@ -32,6 +32,10 @@ impl ArithFrame<Emit<'_, '_>> for UjitFrame<'_, '_> {
         RegRep::Float64 { lua_float: self.plan.exact_mode }
     }
 
+    fn tagged_number_fact(&self) -> Option<RegRep> {
+        self.current_tagged_exact.then_some(RegRep::Tagged)
+    }
+
     fn guest_float(&self, register: Register) -> bool {
         matches!(self.plan.rep(register), RegRep::Float64 { lua_float: true })
     }
@@ -198,7 +202,19 @@ fn neg_zero_policy(frame: &UjitFrame<'_, '_>) -> NegativeZero {
 
 fn specialize_number_op(frame: &UjitFrame<'_, '_>, decoded: NumberOperation) -> NumberOperation {
     let widened = frame.snapshot.widened.contains(frame.current_off);
+    let wrapping = frame.plan.wrapping_i32.contains(frame.current_off);
     match decoded {
+        NumberOperation::Arithmetic(mut a)
+            if wrapping
+                && a.operation != NumberArithmetic::Divide
+                && is_i32_operand(frame, a.left)
+                && is_i32_operand(frame, a.right) =>
+        {
+            a.domain = Domain::Int32;
+            a.overflow = Overflow::Impossible;
+            a.zero = NegativeZero::Ignore;
+            NumberOperation::Arithmetic(a)
+        }
         NumberOperation::Arithmetic(mut a)
             if !widened
                 && a.operation != NumberArithmetic::Divide

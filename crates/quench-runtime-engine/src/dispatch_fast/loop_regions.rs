@@ -105,12 +105,6 @@ fn compile_missing_tier(
     if let Some(promotion) = tier.decide(unsafe { code_memo(cx) }, site, seen) {
         loop_compile_in_lane(cx, r, site, region, tier, promotion);
     }
-    if !tier.is_published() && tier.full_declined && tier.memo.work().is_none() {
-        // Fallback immediately from Full decline to Stencil on the same entry.
-        if let Some(promotion) = tier.decide(unsafe { code_memo(cx) }, site, seen) {
-            loop_compile_in_lane(cx, r, site, region, tier, promotion);
-        }
-    }
     if tier.is_published() {
         return Ok(());
     }

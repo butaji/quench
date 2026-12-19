@@ -3,9 +3,11 @@
 mod facts;
 mod sites;
 
-use facts::{AnalysisFacts, analyze_loop_facts};
+use facts::analyze_loop_facts;
+pub(super) use facts::{AnalysisFacts, analyze_text_facts};
 pub use sites::{FieldReadEntry, FieldReadSnap, FieldStoreSnap, GlobalSnap, MathSite, ProtoConst};
-use sites::{BuildCtx, SnapshotCollector, classify_instructions};
+pub(super) use sites::{BuildCtx, SiteInputs, SnapshotCollector};
+use sites::classify_instructions;
 
 use super::super::facts::immediate;
 use super::super::lane_interface::OperandKinds;
@@ -44,8 +46,39 @@ pub(super) fn insert_sorted<K: Ord, V>(entries: &mut Vec<(K, V)>, key: K, value:
     }
 }
 
+/// Decodes a `u-jit` instruction, returning whether it completes via `RowCompletion::Return`.
+pub(super) fn decode_ujit_op<W, P, F: FnMut() -> P>(
+    insn: WideInstruction,
+    ctx: DecodeContext<'_>,
+    proofs: (F, P),
+) -> Option<(quench_runtime::staged::Operation<W, P>, bool)> {
+    use quench_runtime::staged::Operation;
+    if let Some(op) = Operation::decode_projected(insn, ctx, proofs, false) {
+        return Some((op, false));
+    }
+    let (op, quench_runtime::bytecode::RowCompletion::Return) =
+        Operation::decode_completed(insn, ctx)?
+    else {
+        return None;
+    };
+    Some((op, true))
+}
+
+/// Whether a `u-jit` snapshot represents an OSR loop region or a whole function body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnitKind {
+    Loop,
+    Body {
+        function_id: u32,
+        params: u16,
+        has_loops: bool,
+    },
+}
+
 /// Owned, `Send`-safe snapshot compiled on a background thread.
 pub struct LoopSnapshot {
+    pub unit_kind: UnitKind,
+    pub inline: Option<super::inline::InlineMeta>,
     pub header: u32,
     pub backedge: u32,
     pub register_count: u16,
@@ -63,9 +96,11 @@ pub struct LoopSnapshot {
     pub math_calls: Box<[(u32, MathSite)]>,
     pub element_views: ElementViews,
     pub invariant_shapes: Box<[(Register, ShapeId)]>,
+    pub this_shape: Option<ShapeId>,
     pub realm_proof: Option<(u64, i32)>,
     pub crossing: Crossing,
     pub uses_captures: bool,
+    pub uses_this: bool,
     pub admitted: BitSet,
     pub no_overflow: BitSet,
     pub no_neg_zero: BitSet,
@@ -75,6 +110,8 @@ pub struct LoopSnapshot {
     pub roots: FoldedRoots,
     pub dump_clif: bool,
     pub max_code_bytes: usize,
+    pub param_regs: Box<[u16]>,
+    pub direct_calls: Box<[(usize, super::calls::DirectCallSite)]>,
 }
 
 impl LoopSnapshot {
@@ -83,11 +120,40 @@ impl LoopSnapshot {
             .filter(|&value| value != Value::DELETED)
     }
 
+    pub fn is_body(&self) -> bool {
+        matches!(self.unit_kind, UnitKind::Body { .. })
+    }
+
+    pub fn has_loops(&self) -> bool {
+        !matches!(self.unit_kind, UnitKind::Body { has_loops: false, .. })
+    }
+
+    pub fn can_fast_entry(&self) -> bool {
+        matches!(
+            self.unit_kind,
+            UnitKind::Body { params, .. }
+                if usize::from(params) <= super::calls::MAX_FAST_PARAMS
+                    && self.param_regs.len() == usize::from(params)
+        )
+    }
+
+    pub fn caller_register_count(&self) -> u16 {
+        self.inline
+            .as_ref()
+            .map_or(self.register_count, |m| m.caller_registers)
+    }
+
     pub fn constant_at(&self, index: usize) -> Option<Constant> {
         self.constant_value(index).map(Constant::untyped)
     }
 
     pub fn is_live_at(&self, pc: u32, register: u16) -> bool {
+        if let Some(inline) = &self.inline
+            && pc == self.header
+            && register >= inline.caller_registers
+        {
+            return false;
+        }
         let idx = usize::from(register);
         if register >= ROOT_MAP_REGISTERS {
             return true;
@@ -101,11 +167,16 @@ impl LoopSnapshot {
     }
 }
 
-struct SnapSites {
-    field_reads: Vec<(u16, FieldReadSnap)>,
-    field_stores: Vec<(u16, FieldStoreSnap)>,
-    globals: Vec<(u32, GlobalSnap)>,
-    math_calls: Vec<(u32, MathSite)>,
+pub(super) fn decode_value_constant(constants: &[Value], index: usize) -> Option<Constant> {
+    let value = *constants.get(index)?;
+    (value != Value::DELETED).then(|| Constant::untyped(value))
+}
+
+pub(super) struct SnapSites {
+    pub field_reads: Vec<(u16, FieldReadSnap)>,
+    pub field_stores: Vec<(u16, FieldStoreSnap)>,
+    pub globals: Vec<(u32, GlobalSnap)>,
+    pub math_calls: Vec<(u32, MathSite)>,
 }
 
 /// Decodes and admits the loop region synchronously on the VM thread.
@@ -121,7 +192,20 @@ pub fn admit_and_snapshot(
     let function = input.program.function(input.function_id as usize);
     let mut field_table = loop_fields(input.region, input.observation);
     stored_after_reads(&input.region.instructions, &mut field_table);
-    let (admitted, sites, collect) = run_classification(input, &field_table);
+    let native_at = |pc: usize| input.calls.callees.native(pc);
+    let site_inputs = SiteInputs {
+        program: input.program,
+        function_id: input.function_id,
+        header: input.region.header,
+        instructions: &input.region.instructions,
+        stores: input.stores,
+        reads: input.reads,
+        globals: input.globals.as_ref(),
+        store_loads: &input.observation.store_loads,
+        native_at: &native_at,
+        stored_captures: &input.region.stored_captures,
+    };
+    let (admitted, sites, collect) = run_classification(&site_inputs, &field_table);
     if !has_admitted_cycle(&input.region.instructions, input.region.header, &admitted) {
         return Err(Refusal::NoTier);
     }
@@ -135,8 +219,8 @@ pub fn admit_and_snapshot(
     Ok(finalize_snapshot(input, function.registers, constants, admitted, sites, shapes, collect, analysis))
 }
 
-fn run_classification(
-    input: &LoopCompile<'_>,
+pub(super) fn run_classification(
+    input: &SiteInputs<'_>,
     field_table: &[Option<Vec<std::rc::Rc<super::super::NativeFieldLoad>>>],
 ) -> (BitSet, SnapSites, SnapshotCollector) {
     let mut collect = SnapshotCollector::new();
@@ -175,14 +259,26 @@ fn collect_invariant_shapes(
     (shapes, collect)
 }
 
-fn find_length_atom(program: &ResidualProgram) -> Option<Atom> {
+pub(super) fn find_length_atom(program: &ResidualProgram) -> Option<Atom> {
     (0..program.atoms.len())
         .find(|&idx| &program.atoms[idx] == "length")
         .map(|idx| Atom::from_raw(idx as u32))
 }
 
+pub(super) fn snapshot_constants(program: &ResidualProgram) -> Box<[Value]> {
+    program
+        .constants
+        .iter()
+        .map(|c| immediate(c).unwrap_or(Value::DELETED))
+        .collect()
+}
 fn compute_widened(input: &LoopCompile<'_>) -> BitSet {
-    let specs = &input.observation.operand_specializations;
+    compute_widened_specs(&input.observation.operand_specializations)
+}
+
+pub(super) fn compute_widened_specs(
+    specs: &[quench_rows::specialization::Specialization],
+) -> BitSet {
     let mut bits = BitSet::new(specs.len());
     for (idx, spec) in specs.iter().enumerate() {
         let wide = OperandKinds::of_specialization(spec).is_some_and(|kinds| {
@@ -195,7 +291,7 @@ fn compute_widened(input: &LoopCompile<'_>) -> BitSet {
     bits
 }
 
-fn has_admitted_cycle(
+pub(super) fn has_admitted_cycle(
     instructions: &[WideInstruction],
     header: u32,
     admitted: &BitSet,
@@ -250,7 +346,7 @@ fn collect_live_out(
     (in_loop, live_out.into_boxed_slice())
 }
 
-fn compute_crossing(collect: &SnapshotCollector) -> Crossing {
+pub(super) fn compute_crossing(collect: &SnapshotCollector) -> Crossing {
     if !collect.uses_heap
         && !collect.uses_captures
         && !collect.uses_this
@@ -262,15 +358,17 @@ fn compute_crossing(collect: &SnapshotCollector) -> Crossing {
     }
 }
 
-fn settle_dependencies(
+pub(super) fn settle_dependencies(
     mut collect: SnapshotCollector,
-) -> (Vec<ShapeId>, Vec<Dep>, FoldedRoots, StableFacts) {
+) -> (Vec<ShapeId>, Vec<Dep>, Vec<Dep>, FoldedRoots, StableFacts) {
     collect.shape_deps.sort_unstable();
     collect.shape_deps.dedup();
     collect.departure_deps.sort_unstable();
     collect.departure_deps.dedup();
     collect.slot_deps.sort_unstable_by_key(|d| (d.shape, d.slot));
     collect.slot_deps.dedup();
+    collect.field_cache_deps.sort_unstable();
+    collect.field_cache_deps.dedup();
     collect.holders.sort_unstable();
     collect.holders.dedup();
     collect.chains.sort_unstable();
@@ -286,7 +384,7 @@ fn settle_dependencies(
         slots: collect.slot_deps.into_boxed_slice(),
         ..StableFacts::default()
     };
-    (collect.shape_deps, collect.departure_deps, roots, stable)
+    (collect.shape_deps, collect.departure_deps, collect.field_cache_deps, roots, stable)
 }
 
 struct SnapMeta {
@@ -298,6 +396,7 @@ struct SnapMeta {
     crossing: Crossing,
     realm_proof: Option<(u64, i32)>,
     uses_captures: bool,
+    uses_this: bool,
     analysis: AnalysisFacts,
     stable: StableFacts,
     roots: FoldedRoots,
@@ -317,7 +416,8 @@ fn finalize_snapshot(
     let crossing = compute_crossing(&collect);
     let realm_proof = collect.realm_proof;
     let uses_captures = collect.uses_captures;
-    let (shape_deps, dep_deps, roots, stable) = settle_dependencies(collect);
+    let uses_this = collect.uses_this;
+    let (shape_deps, dep_deps, _field_caches, roots, stable) = settle_dependencies(collect);
     let facts = OsrFacts {
         local_views: Box::default(),
         shape_dependencies: shape_deps,
@@ -329,7 +429,7 @@ fn finalize_snapshot(
     };
     let meta = SnapMeta {
         register_count, constants, admitted, sites, invariant_shapes, crossing,
-        realm_proof, uses_captures, analysis, stable: stable.clone(), roots: roots.clone(),
+        realm_proof, uses_captures, uses_this, analysis, stable: stable.clone(), roots: roots.clone(),
     };
     let snapshot = build_loop_snapshot(input, meta);
     (snapshot, crossing, facts, roots, stable)
@@ -339,6 +439,8 @@ fn build_loop_snapshot(input: &LoopCompile<'_>, meta: SnapMeta) -> LoopSnapshot 
     let (live_in_loop, live_out) = collect_live_out(input);
     let method_sites = DecodeContext::of(input.program).method_sites.to_vec().into_boxed_slice();
     LoopSnapshot {
+        unit_kind: UnitKind::Loop,
+        inline: None,
         header: input.region.header,
         backedge: input.region.backedge,
         register_count: meta.register_count,
@@ -356,9 +458,11 @@ fn build_loop_snapshot(input: &LoopCompile<'_>, meta: SnapMeta) -> LoopSnapshot 
         math_calls: meta.sites.math_calls.into_boxed_slice(),
         element_views: input.views.unwrap_or_default(),
         invariant_shapes: meta.invariant_shapes.into_boxed_slice(),
+        this_shape: None,
         realm_proof: meta.realm_proof,
         crossing: meta.crossing,
         uses_captures: meta.uses_captures,
+        uses_this: meta.uses_this,
         admitted: meta.admitted,
         no_overflow: meta.analysis.no_overflow,
         no_neg_zero: meta.analysis.no_neg_zero,
@@ -368,5 +472,7 @@ fn build_loop_snapshot(input: &LoopCompile<'_>, meta: SnapMeta) -> LoopSnapshot 
         roots: meta.roots,
         dump_clif: native_dump_directory().is_some(),
         max_code_bytes: LANE_BODY_MAX_CODE_BYTES,
+        param_regs: Box::default(),
+        direct_calls: Box::default(),
     }
 }

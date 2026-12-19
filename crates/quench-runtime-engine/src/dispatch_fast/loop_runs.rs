@@ -180,11 +180,12 @@ impl super::LoopSite {
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn interprets(&self, cx: *mut LaneContext, frame: Registers) -> bool {
         let (taken, needed) = (self.taken.get(), self.needed.get());
-        if taken < needed {
+        let full = quench_runtime::jit_mode::process().allows(Depth::Full);
+        if taken < needed && !(full && taken >= 32 && needed != NEVER) {
             self.count_warm_jump(taken, frame);
             return true;
         }
-        taken == needed && self.decide(cx)
+        (taken == needed || (full && taken >= 32 && needed != NEVER)) && self.decide(cx)
     }
 
     /// Counts one warm-up backward jump, in a new run of the loop where `frame` is another activation's.
@@ -226,6 +227,9 @@ impl super::LoopSite {
     fn decide(&self, cx: *mut LaneContext) -> bool {
         let taken = self.taken.get();
         self.taken.set(taken.saturating_add(1));
+        if quench_runtime::jit_mode::process().allows(Depth::Full) && taken >= 32 {
+            return false;
+        }
         let needed = match loop_model::admission(self.tiers, self.span(), self.warmup(cx)) {
             loop_model::Admission::Admit => return false,
             loop_model::Admission::Wait(needed) => needed,

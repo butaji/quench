@@ -124,7 +124,8 @@ impl LaneView {
     fn runs_repay(&self, live: &LaneResidual, leaves_since: u64, completions_since: u64) -> bool {
         let costs = &self.tiers.priors.costs;
         let recovery = costs.ir(CostKind::ExitReplay) + costs.ir(CostKind::BodyEntry);
-        let saving = quench_rows::cost::entry_saving(costs, live.unit, Depth::Zero, Depth::Stencil)
+        let depth = if is_ujit_body(live) { Depth::Full } else { Depth::Stencil };
+        let saving = quench_rows::cost::entry_saving(costs, live.unit, Depth::Zero, depth)
             .unwrap_or(quench_rows::cost::Ir::ZERO);
         saving * Runs::measured(completions_since) > recovery * Runs::measured(leaves_since)
     }
@@ -138,6 +139,22 @@ impl LaneView {
         unsafe { crate::dispatch_fast::rewrite::detached(&mut *self.prologue.get(), prologue, crate::dispatch_fast::proof::Why::RETIRE.rule()) };
         self.withdraw_installed(codes, true);
         self.release_from_tier();
+    }
+
+    fn withdraw_for_rewarm(&self, codes: &mut Codes, live: &LaneResidual) {
+        let prologue = live.tier_prologue;
+        // SAFETY: as `claim_for_tier`; the body's entry handler runs no more for this prologue.
+        unsafe { crate::dispatch_fast::rewrite::detached(&mut *self.prologue.get(), prologue, crate::dispatch_fast::proof::Why::RETIRE.rule()) };
+        self.drop_body(codes);
+    }
+
+    fn withdraw_or_decline(&self, codes: &mut Codes, live: &LaneResidual) {
+        const MAX_UJIT_REWARM_LIFETIMES: u8 = 3;
+        if is_ujit_body(live) && self.tier().history.get().lifetimes < MAX_UJIT_REWARM_LIFETIMES {
+            self.withdraw_for_rewarm(codes, live);
+        } else {
+            self.decline_installed(codes, live);
+        }
     }
 
     /// Back pressure on the installed body from its completions, weighed at each doubling of them past the prior
@@ -163,7 +180,7 @@ impl LaneView {
         if self.runs_repay(live, leaves_since, completions_since) {
             return false;
         }
-        self.decline_installed(codes, live);
+        self.withdraw_or_decline(codes, live);
         true
     }
 
@@ -172,7 +189,11 @@ impl LaneView {
     /// (`entry_saving`). At each doubling of its leaves past `leave_prior_runs`, a body whose leaves cost at least
     /// what its completions saved over the runs since its last weighing is withdrawn and held at the interpreter's depth
     /// (`declined`). Whether it was withdrawn.
-    fn note_leave_pressure(&self, codes: &mut Codes) -> bool {
+    fn note_leave_pressure(&self, codes: &mut Codes, exit: LaneExit) -> bool {
+        let Some(live) = self.installed() else { return false };
+        if is_ujit_body(live) && self.is_post_loop_exit(exit) {
+            return false;
+        }
         let (completions, leaves) = self.entry.note_leave();
         if !self
             .tier()
@@ -183,13 +204,23 @@ impl LaneView {
         {
             return false;
         }
-        let Some(live) = self.installed() else { return false };
         let (leaves_since, completions_since) =
             self.window_since(|history| &mut history.pressure, leaves, completions);
         if self.runs_repay(live, leaves_since, completions_since) {
             return false;
         }
-        self.decline_installed(codes, live);
+        self.withdraw_or_decline(codes, live);
         true
     }
+
+    fn is_post_loop_exit(&self, exit: LaneExit) -> bool {
+        if self.loops.is_empty() {
+            return false;
+        }
+        matches!(exit, LaneExit::At(pc) if !self.loops.iter().any(|l| pc >= l.header as usize && pc <= l.backedge as usize))
+    }
+}
+
+fn is_ujit_body(live: &LaneResidual) -> bool {
+    live.method.lease().is_some_and(|m| m.rows.is_none())
 }

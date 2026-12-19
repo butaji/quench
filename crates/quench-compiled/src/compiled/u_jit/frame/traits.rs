@@ -42,6 +42,14 @@ impl PlanSource for UjitPlans<'_> {
         Self: 'a;
 
     fn field_plan(&self, lookup: FieldLookup) -> Option<Self::Read<'_>> {
+        if let Some(override_plan) = self.override_plan {
+            let (table, off) = match override_plan {
+                super::PlanOverride::Marker(off) => (&self.hoisted.marker_plans, off),
+                super::PlanOverride::DirectCall(off) => (&self.hoisted.direct_call_plans, off),
+            };
+            return lookup_sorted(table, off)
+                .map(super::super::property::FieldPlanHolder::as_plan);
+        }
         let FieldLookup::Atom { cache_site, .. } = lookup else {
             return None;
         };
@@ -221,7 +229,10 @@ impl<'a> PropertyFrame<Emit<'_, '_>> for UjitFrame<'a, '_> {
     type Plans = UjitPlans<'a>;
 
     fn plans(&self) -> UjitPlans<'a> {
-        UjitPlans { hoisted: self.hoisted }
+        UjitPlans {
+            hoisted: self.hoisted,
+            override_plan: self.override_plan,
+        }
     }
 
     fn value_fact(&self, register: Register) -> Type {
@@ -241,6 +252,12 @@ impl<'a> PropertyFrame<Emit<'_, '_>> for UjitFrame<'a, '_> {
         _readable: bool,
         miss: ir::Block,
     ) -> Option<Reached<ir::Value, ir::Value>> {
+        if owner == Owner::This
+            && self.this_word == self.root_this_word
+            && let Some(record) = self.hoisted.hoisted_this_record
+        {
+            return Some(Reached::bare(record));
+        }
         if let Owner::Register(reg) = owner
             && let Some((_, record)) = self.hoisted.hoisted_records.iter().find(|&&(r, _)| r == reg)
         {
@@ -250,6 +267,12 @@ impl<'a> PropertyFrame<Emit<'_, '_>> for UjitFrame<'a, '_> {
     }
 
     fn proven_shape(&mut self, _stage: &mut Emit<'_, '_>, owner: Owner) -> Option<ShapeId> {
+        if owner == Owner::This
+            && self.this_word == self.root_this_word
+            && let Some(shape) = self.hoisted.hoisted_this_shape
+        {
+            return Some(shape);
+        }
         if let Owner::Register(reg) = owner
             && let Some(&(_, shape)) = self.hoisted.proven_shapes.iter().find(|&&(r, _)| r == reg)
         {
@@ -273,10 +296,7 @@ impl<'a> PropertyFrame<Emit<'_, '_>> for UjitFrame<'a, '_> {
     }
 
     fn kept_layout(&self, owner: Owner, shape: ShapeId) -> Option<Layout<ir::Value, ir::Value>> {
-        self.block_layouts
-            .iter()
-            .find(|(o, s, _)| *o == owner && *s == shape)
-            .map(|(_, _, layout)| *layout)
+        self.lookup_kept_layout(owner, shape)
     }
 
     fn keep_layout(
@@ -363,12 +383,28 @@ impl ElementFrame<Emit<'_, '_>> for UjitFrame<'_, '_> {
         Some(stage.uextend32(val))
     }
 
+    fn typed_values(&self) -> bool {
+        true
+    }
+
+    fn wrapping_element(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<ir::Value> {
+        if let Some(reg) = operand.register_index()
+            && self.plan.rep(reg) == RegRep::Int32
+        {
+            return Some(self.read_var(stage, reg));
+        }
+        self.held_int(stage, operand).map(quench_runtime::staged::Int32::word)
+    }
+
     fn kept_view(
         &mut self,
-        _stage: &mut Emit<'_, '_>,
+        stage: &mut Emit<'_, '_>,
         base: ir::Value,
         writable: bool,
     ) -> Option<ElementView<ir::Value>> {
+        if let Some(kind) = self.snapshot.typed_rows.get(self.current_off).copied().flatten() {
+            return self.typed_view_for(stage, base, kind, writable).map(ElementView::Typed);
+        }
         if let Some(reg) = self.current_element_base
             && let Some(&(_, mut view, is_w)) = self
                 .hoisted
@@ -454,4 +490,57 @@ fn int_key_uextend(
 fn key_const_int(frame: &UjitFrame<'_, '_>, key: Operand) -> Option<i32> {
     let idx = key.constant_index()?;
     frame.snapshot.constant_value(usize::from(idx))?.as_int()
+}
+
+impl UjitFrame<'_, '_> {
+    fn typed_view_for(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        base: ir::Value,
+        kind: quench_runtime::tier_surface::TypedArrayKind,
+        writable: bool,
+    ) -> Option<quench_runtime::staged::typed_elements::TypedView<ir::Value>> {
+        use quench_runtime::staged::typed_elements::NativeKind;
+        use quench_runtime::staged::typed_view::{TypedRecords, ViewAccess, prove_typed_view};
+        if let Some(reg) = self.current_element_base
+            && let Some(&(_, view, is_w)) = self
+                .hoisted
+                .hoisted_typed_views
+                .iter()
+                .find(|&&(r, _, _)| r == reg)
+            && (!writable || is_w)
+        {
+            return Some(view);
+        }
+        if let Some(&(_, _, view, _)) = self.block_typed_views.iter().find(|&&(reg, v_base, _, is_w)| {
+            let same_reg = reg.is_some() && reg == self.current_element_base;
+            (same_reg || v_base == base) && (!writable || is_w)
+        }) {
+            return Some(view);
+        }
+        let payload = stage.payload?;
+        let records = TypedRecords {
+            directory: stage.load_u64(
+                Region::Dispatch.readonly(),
+                payload,
+                offset_of!(JsStepDispatch, head.typed_view_directory) as i32,
+            ),
+            pages: stage.load_u64(
+                Region::Dispatch.readonly(),
+                payload,
+                offset_of!(JsStepDispatch, head.typed_view_pages) as i32,
+            ),
+            relocations: stage.load_u64(
+                Region::Dispatch.readonly(),
+                payload,
+                offset_of!(JsStepDispatch, head.buffer_relocations) as i32,
+            ),
+        };
+        let native = NativeKind::new(kind)?;
+        let access = ViewAccess { kind: Some(native), writable };
+        let view = prove_typed_view(stage, records, base, access, self.current_miss)?;
+        self.block_typed_views
+            .push((self.current_element_base, base, view, writable));
+        Some(view)
+    }
 }

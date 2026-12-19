@@ -3,7 +3,6 @@
 use super::super::NativeFieldLoad;
 use super::insert_sorted;
 use crate::compiled::object_slots::{InheritedConstantOps1, NativeFieldLoadOps1};
-use crate::compiled::osr_compile::LoopCompile;
 use quench_edge::ShapeId;
 use quench_rows::Dep;
 use quench_runtime::bitset::BitSet;
@@ -67,11 +66,12 @@ pub struct MathSite {
     pub result: Register,
 }
 
-pub(super) struct SnapshotCollector {
+pub(in crate::compiled::u_jit) struct SnapshotCollector {
     pub roots: FoldedRoots,
     pub shape_deps: Vec<ShapeId>,
     pub departure_deps: Vec<Dep>,
     pub slot_deps: Vec<quench_runtime::code_dependencies::SlotDependency>,
+    pub field_cache_deps: Vec<quench_rows::Dep>,
     pub holders: Vec<u32>,
     pub chains: Vec<quench_runtime::code_dependencies::PrototypeChain>,
     pub global_facts: Vec<GlobalFact>,
@@ -88,6 +88,7 @@ impl SnapshotCollector {
             shape_deps: Vec::new(),
             departure_deps: Vec::new(),
             slot_deps: Vec::new(),
+            field_cache_deps: Vec::new(),
             holders: Vec::new(),
             chains: Vec::new(),
             global_facts: Vec::new(),
@@ -98,7 +99,7 @@ impl SnapshotCollector {
         }
     }
 
-    pub(super) fn note_field_load(&mut self, load: &NativeFieldLoad) {
+    pub(in crate::compiled::u_jit) fn note_field_load(&mut self, load: &NativeFieldLoad) {
         if let Some(shape) = load.shape() {
             self.shape_deps.push(shape);
         }
@@ -110,11 +111,25 @@ impl SnapshotCollector {
         if let Some(dep) = load.slot_dependency() {
             self.slot_deps.push(dep);
         }
+        self.field_cache_deps.push(Dep::owner(quench_rows::binding::spaces::FIELD_CACHE, load.cache));
     }
 }
 
-pub(super) struct BuildCtx<'a, 'b> {
-    pub input: &'a LoopCompile<'b>,
+pub(in crate::compiled::u_jit) struct SiteInputs<'a> {
+    pub program: &'a quench_runtime::bytecode::ResidualProgram,
+    pub function_id: u32,
+    pub header: u32,
+    pub instructions: &'a [quench_runtime::bytecode::WideInstruction],
+    pub stores: bool,
+    pub reads: &'a dyn Fn(u16) -> Vec<std::rc::Rc<NativeFieldLoad>>,
+    pub globals: Option<&'a quench_runtime::vm::global_facts::GlobalReads>,
+    pub store_loads: &'a [(u16, Vec<std::rc::Rc<NativeFieldLoad>>)],
+    pub native_at: &'a dyn Fn(usize) -> Option<(Value, quench_runtime::tier_surface::Native, u32)>,
+    pub stored_captures: &'a [u16],
+}
+
+pub(in crate::compiled::u_jit) struct BuildCtx<'a, 'b> {
+    pub input: &'a SiteInputs<'b>,
     pub field_table: &'a [Option<Vec<std::rc::Rc<NativeFieldLoad>>>],
     pub length_atom: Option<Atom>,
     pub field_reads: Vec<(u16, FieldReadSnap)>,
@@ -125,8 +140,8 @@ pub(super) struct BuildCtx<'a, 'b> {
 }
 
 pub(super) fn classify_instructions(ctx: &mut BuildCtx<'_, '_>) -> BitSet {
-    let header = ctx.input.region.header;
-    let insns = &ctx.input.region.instructions;
+    let header = ctx.input.header;
+    let insns = ctx.input.instructions;
     let method_sites = DecodeContext::of(ctx.input.program).method_sites;
     let mut admitted = BitSet::new(insns.len());
     for (offset, &insn) in insns.iter().enumerate() {
@@ -144,8 +159,8 @@ pub(super) fn classify_instructions(ctx: &mut BuildCtx<'_, '_>) -> BitSet {
             constant_at: Some(&constant_at),
             method_sites,
         };
-        let op = Operation::<u64, ()>::decode_projected(insn, decode_ctx, (|| (), ()), false);
-        if op.as_ref().is_some_and(|op| admit_op(ctx, pc, op)) {
+        let op = super::decode_ujit_op::<u64, (), _>(insn, decode_ctx, (|| (), ()));
+        if op.as_ref().is_some_and(|(op, returns)| (!*returns || admit_return(ctx)) && admit_op(ctx, pc, op)) {
             admitted.insert(offset);
         }
     }
@@ -157,7 +172,7 @@ fn admit_op(ctx: &mut BuildCtx<'_, '_>, pc: u32, op: &Operation<u64, ()>) -> boo
         return true;
     }
     match *op {
-        Operation::GetField { base, lookup, .. } => admit_get_field(ctx, base, lookup),
+        Operation::GetField { base, lookup, .. } => admit_get_field(ctx, pc, base, lookup),
         Operation::SetField { base, site, .. } => admit_set_field(ctx, base, site),
         Operation::ElementRead { .. } | Operation::ElementWrite { .. } => {
             ctx.collect.uses_heap = true;
@@ -174,7 +189,7 @@ fn admit_env_or_global(ctx: &mut BuildCtx<'_, '_>, pc: u32, op: &Operation<u64, 
             true
         }
         Operation::LoadCapture { depth, slot, root, .. } => {
-            let ok = depth == 0 && !root && !ctx.input.region.stored_captures.contains(&slot);
+            let ok = depth == 0 && !root && !ctx.input.stored_captures.contains(&slot);
             ctx.collect.uses_captures |= ok;
             ok
         }
@@ -239,9 +254,19 @@ fn lookup_field_loads(ctx: &BuildCtx<'_, '_>, site: u16) -> Vec<std::rc::Rc<Nati
         .unwrap_or_else(|| (ctx.input.reads)(site))
 }
 
-fn admit_get_field(ctx: &mut BuildCtx<'_, '_>, base: FieldBase, lookup: FieldLookup) -> bool {
+fn admit_get_field(ctx: &mut BuildCtx<'_, '_>, pc: u32, base: FieldBase, lookup: FieldLookup) -> bool {
     if !ctx.input.stores {
         return false;
+    }
+    if let Some(&GlobalRead::NativeMember { value, holder, folds: true, .. }) =
+        ctx.input.globals.as_ref().and_then(|g| g.get(&(pc as usize)))
+    {
+        ctx.collect.roots.embed_heap_identity(value);
+        if holder != 0 {
+            ctx.collect.holders.push(holder);
+        }
+        insert_sorted(&mut ctx.globals, pc, GlobalSnap::Constant(value));
+        return true;
     }
     if base == FieldBase::THIS {
         ctx.collect.uses_this = true;
@@ -313,7 +338,6 @@ fn snapshot_field_read(
 
 fn store_loads_for_site(ctx: &BuildCtx<'_, '_>, site: u16) -> Vec<std::rc::Rc<NativeFieldLoad>> {
     ctx.input
-        .observation
         .store_loads
         .iter()
         .find(|(s, _)| *s == site)
@@ -391,7 +415,9 @@ fn admit_call(
         return false;
     };
     ctx.collect.roots.embed_heap_identity(callee_val);
-    ctx.collect.holders.push(holder);
+    if holder != 0 {
+        ctx.collect.holders.push(holder);
+    }
     insert_sorted(&mut ctx.math_calls, pc, math_site);
     true
 }
@@ -407,7 +433,7 @@ fn build_math_site(
     let Callee::Register(callee_reg) = site.callee else {
         return None;
     };
-    let (callee_val, native, holder) = ctx.input.calls.callees.native(pc as usize)?;
+    let (callee_val, native, holder) = (ctx.input.native_at)(pc as usize)?;
     let call = math_call(native).filter(|c| c.is_row())?;
     if site.arguments.count() != call.arity() {
         return None;

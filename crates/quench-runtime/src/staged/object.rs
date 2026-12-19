@@ -15,7 +15,7 @@ mod read;
 mod walk;
 
 pub use layout::arena_extras_layout;
-pub(crate) use layout::{either_layout, formed_own_layout, own_layout, proved_arena_layout, proved_own_layout};
+pub(crate) use layout::{formed_own_layout, own_layout, proved_arena_layout, proved_own_layout};
 #[cfg(not(stencil_build))]
 pub use read::concrete_own_read;
 pub use read::{SlotOffsets, decode_narrow_through};

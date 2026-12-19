@@ -14,6 +14,7 @@ use quench_runtime::vm::operations::NumberArithmetic;
 
 pub(super) fn transfer_op(
     snapshot: &LoopSnapshot,
+    wrapping_i32: &BitSet,
     exact_mode: bool,
     (off, pc): (usize, u32),
     op: &Operation<u64, ()>,
@@ -29,9 +30,33 @@ pub(super) fn transfer_op(
             let rep = rep_of_value(constant.value, exact_mode);
             super::join_reg(reps, modified, destination, rep)
         }
-        Operation::Number(num) => transfer_number(snapshot, exact_mode, off, num, reps, modified),
+        Operation::Number(num) => {
+            transfer_number(snapshot, wrapping_i32, exact_mode, off, num, reps, modified)
+        }
         Operation::CountedLoop(_) => transfer_counted_loop(op, reps, modified),
+        Operation::ElementRead { destination, .. } => {
+            let rep = typed_element_rep(snapshot, off);
+            super::join_reg(reps, modified, destination, rep)
+        }
         _ => transfer_op_other(snapshot, exact_mode, pc, op, reps, modified),
+    }
+}
+
+fn typed_element_rep(snapshot: &LoopSnapshot, off: usize) -> RegRep {
+    use quench_runtime::tier_surface::TypedArrayKind;
+    match snapshot.typed_rows.get(off).copied().flatten() {
+        Some(
+            TypedArrayKind::Int8
+            | TypedArrayKind::Uint8
+            | TypedArrayKind::Uint8Clamped
+            | TypedArrayKind::Int16
+            | TypedArrayKind::Uint16
+            | TypedArrayKind::Int32,
+        ) => RegRep::Int32,
+        Some(TypedArrayKind::Uint32 | TypedArrayKind::Float32 | TypedArrayKind::Float64) => {
+            RegRep::Float64 { lua_float: false }
+        }
+        _ => RegRep::Tagged,
     }
 }
 
@@ -51,7 +76,7 @@ fn transfer_op_other(
             super::join_reg(reps, modified, destination, field_rep(snapshot, lookup, exact_mode))
         }
         Operation::Call(CallOperation::Site(site)) => {
-            super::join_reg(reps, modified, site.result, math_rep(snapshot, pc, exact_mode))
+            super::join_reg(reps, modified, site.result, math_rep(snapshot, reps, pc, exact_mode))
         }
         Operation::TypeofIndex { destination, .. } => {
             super::join_reg(reps, modified, destination, RegRep::Int32)
@@ -84,10 +109,23 @@ fn field_rep(snapshot: &LoopSnapshot, lookup: FieldLookup, exact_mode: bool) -> 
     }
 }
 
-fn math_rep(snapshot: &LoopSnapshot, pc: u32, exact_mode: bool) -> RegRep {
+fn math_rep(
+    snapshot: &LoopSnapshot,
+    reps: &[Option<RegRep>],
+    pc: u32,
+    exact_mode: bool,
+) -> RegRep {
+    use quench_runtime::staged::math::FloatUnary;
     match lookup_sorted(&snapshot.math_calls, pc) {
         Some(m) => match m.call {
             MathCall::Imul | MathCall::LeadingZeros => RegRep::Int32,
+            MathCall::Unary(FloatUnary::Abs) if exact_mode => {
+                match operand_rep(snapshot, reps, Operand::register(m.first), exact_mode) {
+                    Some(RegRep::Int32) => RegRep::Int32,
+                    Some(RegRep::Float64 { .. }) => RegRep::Float64 { lua_float: true },
+                    _ => RegRep::Tagged,
+                }
+            }
             _ => RegRep::Float64 { lua_float: exact_mode },
         },
         None => RegRep::Tagged,
@@ -108,8 +146,7 @@ fn transfer_tagged_dest(
         Operation::Void { destination }
         | Operation::LoadThis { destination }
         | Operation::LoadCapture { destination, .. }
-        | Operation::LoadEnvLocal { destination, .. }
-        | Operation::ElementRead { destination, .. } => {
+        | Operation::LoadEnvLocal { destination, .. } => {
             super::join_reg(reps, modified, destination, RegRep::Tagged)
         }
         _ => false,
@@ -118,6 +155,7 @@ fn transfer_tagged_dest(
 
 fn transfer_number(
     snapshot: &LoopSnapshot,
+    wrapping_i32: &BitSet,
     exact_mode: bool,
     off: usize,
     op: NumberOperation,
@@ -127,13 +165,20 @@ fn transfer_number(
     let widened = snapshot.widened.contains(off);
     match op {
         NumberOperation::Arithmetic(a) => {
-            let rep = arith_result_rep(
-                snapshot,
-                reps,
-                (widened, exact_mode),
-                (a.left, a.right),
-                (a.domain, a.operation, a.mode),
-            );
+            let l = operand_rep(snapshot, reps, a.left, exact_mode);
+            let r = operand_rep(snapshot, reps, a.right, exact_mode);
+            let both_i32 = matches!((l, r), (Some(RegRep::Int32), Some(RegRep::Int32)));
+            let rep = if wrapping_i32.contains(off) && both_i32 {
+                RegRep::Int32
+            } else {
+                arith_result_rep(
+                    snapshot,
+                    reps,
+                    (widened, exact_mode),
+                    (a.left, a.right),
+                    (a.domain, a.operation, a.mode),
+                )
+            };
             super::join_reg(reps, modified, a.destination, rep)
         }
         NumberOperation::Unary(u) => {
@@ -166,8 +211,17 @@ fn arith_result_rep(
     let both_i32 = matches!((l, r), (Some(RegRep::Int32), Some(RegRep::Int32)));
     if domain == Domain::Int32 || (both_i32 && !widened && operation != NumberArithmetic::Divide) {
         RegRep::Int32
+    } else if mode == ArithmeticMode::Exact {
+        let any_float = matches!(l, Some(RegRep::Float64 { lua_float: true }))
+            || matches!(r, Some(RegRep::Float64 { lua_float: true }));
+        let is_body = matches!(snapshot.unit_kind, super::super::input::UnitKind::Body { .. });
+        if operation == NumberArithmetic::Divide || any_float || !is_body {
+            RegRep::Float64 { lua_float: true }
+        } else {
+            RegRep::Tagged
+        }
     } else {
-        RegRep::Float64 { lua_float: mode == ArithmeticMode::Exact }
+        RegRep::Float64 { lua_float: false }
     }
 }
 
