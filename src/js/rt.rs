@@ -29,6 +29,8 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("js-num-to-str", js_num_to_str),
     ("js-num-to-radix", js_num_to_radix),
     ("js-num-to-fixed", js_num_to_fixed),
+    ("js-num-to-exp", js_num_to_exp),
+    ("js-num-to-prec", js_num_to_prec),
     ("js-parse-int", js_parse_int),
     ("js-parse-float", js_parse_float),
     ("js-str-len", js_str_len),
@@ -243,15 +245,97 @@ fn js_num_to_radix(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 fn js_num_to_fixed(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let n = farg(vm, a, 0);
-    let d = farg(vm, a, 1);
-    let d = if d.is_nan() { 0 } else { d.trunc() as i64 };
-    if !(0..=100).contains(&d) {
+    let d_raw = farg(vm, a, 1);
+    let d = if d_raw.is_nan() { 0.0 } else { d_raw.trunc() };
+    if !(0.0..=100.0).contains(&d) {
         return Err(js_err(vm, "RangeError", "toFixed() digits argument must be between 0 and 100"));
     }
-    let s = if n.is_nan() || n.is_infinite() {
-        format_js_num(n)
+    let x = if n == 0.0 { 0.0 } else { n };
+    let s = if x.is_nan() || x.is_infinite() || x.abs() >= 1e21 {
+        format_js_num(x)
     } else {
-        format!("{:.*}", d as usize, n)
+        format!("{:.*}", d as usize, x)
+    };
+    let sv = vm.string(s.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn format_exp_str(x: f64, frac: Option<usize>) -> String {
+    let x = if x == 0.0 { 0.0 } else { x };
+    let raw = match frac {
+        Some(d) => format!("{x:.*e}", d),
+        None => format!("{x:e}"),
+    };
+    if let Some((mant, exp_s)) = raw.split_once('e')
+        && let Ok(exp) = exp_s.parse::<i32>()
+    {
+        return if exp >= 0 {
+            format!("{mant}e+{exp}")
+        } else {
+            format!("{mant}e{exp}")
+        };
+    }
+    raw
+}
+
+fn js_num_to_exp(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let n = farg(vm, a, 0);
+    if n.is_nan() || n.is_infinite() {
+        let s = format_js_num(n);
+        let sv = vm.string(s.as_bytes());
+        return ret1(vm, a, sv);
+    }
+    let has_frac = a.n >= 2 && vm.arg(a, 1) != Value::NIL;
+    let frac = if has_frac {
+        let d_raw = farg(vm, a, 1);
+        let d = if d_raw.is_nan() { 0.0 } else { d_raw.trunc() };
+        if !(0.0..=100.0).contains(&d) {
+            return Err(js_err(vm, "RangeError", "toExponential() argument must be between 0 and 100"));
+        }
+        Some(d as usize)
+    } else {
+        None
+    };
+    let s = format_exp_str(n, frac);
+    let sv = vm.string(s.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn js_num_to_prec(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let n = farg(vm, a, 0);
+    if a.n < 2 || vm.arg(a, 1) == Value::NIL {
+        let s = format_js_num(n);
+        let sv = vm.string(s.as_bytes());
+        return ret1(vm, a, sv);
+    }
+    let p_raw = farg(vm, a, 1);
+    let p = if p_raw.is_nan() { 0.0 } else { p_raw.trunc() };
+    if n.is_nan() || n.is_infinite() {
+        let s = format_js_num(n);
+        let sv = vm.string(s.as_bytes());
+        return ret1(vm, a, sv);
+    }
+    if !(1.0..=100.0).contains(&p) {
+        return Err(js_err(vm, "RangeError", "toPrecision() argument must be between 1 and 100"));
+    }
+    let prec = p as i32;
+    let x = if n == 0.0 { 0.0 } else { n };
+    let s = if x == 0.0 {
+        if prec == 1 {
+            "0".into()
+        } else {
+            format!("0.{}", "0".repeat((prec - 1) as usize))
+        }
+    } else {
+        let e = x.abs().log10().floor() as i32;
+        if e < -6 || e >= prec {
+            format_exp_str(x, Some((prec - 1) as usize))
+        } else if e == prec - 1 {
+            format!("{x:.0}")
+        } else {
+            let dec = (prec - 1 - e).max(0) as usize;
+            format!("{x:.*}", dec)
+        }
     };
     let sv = vm.string(s.as_bytes());
     ret1(vm, a, sv)

@@ -1182,6 +1182,11 @@
                     (if wo (es-obj-delete wo name) #t))))
                (else #t)))
         ((= op "void") (do (ji-expr arg env) ES-UNDEF))
+        ((= op "-")
+         (let ((v (ji-expr arg env)))
+           (if (and (es-num? v) (= v 0))
+               (* -1.0 0.0)
+               (es-unop op v))))
         (else (es-unop op (ji-expr arg env)))))
 
 (define (ji-logical op l r env)
@@ -1314,6 +1319,25 @@
             (do (es-arr-push out (ji-expr a env))
                 (ji-args args-node (+ i 1) out env))))))
 
+(define (ji-direct-eval a env)
+  (if (= (es-arg-len a) 0)
+      ES-UNDEF
+      (let ((v (es-arg a 0)))
+        (if (not (es-str? v))
+            v
+            (let ((is-strict (not (not (ic-lookup env JI-STRICT)))))
+              (let ((src (if is-strict (.. "\"use strict\";\n" v) v)))
+                (let ((ast (js-parse src #f)))
+                  (let ((stmts (get ast 2)))
+                    (let ((eval-strict (or is-strict (ji-has-use-strict? stmts 1))))
+                      (let ((eenv (if (and eval-strict (not is-strict))
+                                      (list JI-STRICT (cell #t JI-STRICT #t) env)
+                                      env)))
+                        (with-return (fn (ret)
+                          (if eval-strict
+                              (ji-stmts stmts 1 (ji-hoist-lex stmts 1 eenv) ret nil nil ES-UNDEF #f)
+                              (ji-hoist stmts 1 (ji-hoist-lex stmts 1 eenv) ret #f))))))))))))))
+
 (define (ji-call callee args env)
   (cond ((= (get callee 1) "Super")
          (let ((sc (ic-lookup env JI-SUPER-DONE)))
@@ -1353,14 +1377,19 @@
            (let ((wo (if wc (ji-with-find (cell-get wc) (get callee 2)) nil)))
              (let ((f (if wo (es-obj-get wo (get callee 2)) (ji-expr callee env))))
                (let ((a (ji-args args 1 (es-arr-new) env)))
-                 (let ((tv (if wo
-                               wo
-                               (if (and (es-tbl? f) (rawget f "[[Strict]]")) ES-UNDEF (es-global))))
-                       (prev-nt (rawget JI-NT-STACK "v")))
-                   (rawset JI-NT-STACK "v" ES-UNDEF)
-                   (let-values ((ok res) (pcall (fn () (es-fn-call f tv a))))
-                     (rawset JI-NT-STACK "v" prev-nt)
-                     (if ok res (fail res)))))))))))
+                 (if (and (= (get callee 1) "Ident")
+                          (= (get callee 2) "eval")
+                          (es-global-has "eval")
+                          (= f (es-global-get "eval")))
+                     (ji-direct-eval a env)
+                     (let ((tv (if wo
+                                   wo
+                                   (if (and (es-tbl? f) (rawget f "[[Strict]]")) ES-UNDEF (es-global))))
+                           (prev-nt (rawget JI-NT-STACK "v")))
+                       (rawset JI-NT-STACK "v" ES-UNDEF)
+                       (let-values ((ok res) (pcall (fn () (es-fn-call f tv a))))
+                         (rawset JI-NT-STACK "v" prev-nt)
+                         (if ok res (fail res))))))))))))
 
 (define (ji-new callee args env)
   (let ((ctor (ji-expr callee env)))

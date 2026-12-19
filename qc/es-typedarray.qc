@@ -90,23 +90,88 @@
                   (es-throw-type-error "Species constructor returned too small TypedArray"))
               inst))))))
 
+(define (es-ta-get-elem ta i)
+  (if (or (es-ta-is-oob? ta) (>= i (es-ta-get-len ta)))
+      ES-UNDEF
+      (let ((v (rawget ta (es-num-to-str i))))
+        (if (es-nil? v) (es-ta-zero-val (rawget ta "[[TypedArrayName]]")) v))))
+
+(define (es-ta-foreach ta cb this-arg i len)
+  (if (< i len)
+      (do (js-tick)
+          (es-fn-call cb this-arg (es-args-3 (es-ta-get-elem ta i) i ta))
+          (es-ta-foreach ta cb this-arg (+ i 1) len))
+      ES-UNDEF))
+
+(define (es-ta-find ta cb this-arg i len)
+  (if (>= i len)
+      ES-UNDEF
+      (do (js-tick)
+          (let ((val (es-ta-get-elem ta i)))
+            (if (es-to-bool (es-fn-call cb this-arg (es-args-3 val i ta)))
+                val
+                (es-ta-find ta cb this-arg (+ i 1) len))))))
+
+(define (es-ta-find-idx ta cb this-arg i len)
+  (if (>= i len)
+      -1
+      (do (js-tick)
+          (let ((val (es-ta-get-elem ta i)))
+            (if (es-to-bool (es-fn-call cb this-arg (es-args-3 val i ta)))
+                i
+                (es-ta-find-idx ta cb this-arg (+ i 1) len))))))
+
+(define (es-ta-find-last ta cb this-arg i)
+  (if (< i 0)
+      ES-UNDEF
+      (do (js-tick)
+          (let ((val (es-ta-get-elem ta i)))
+            (if (es-to-bool (es-fn-call cb this-arg (es-args-3 val i ta)))
+                val
+                (es-ta-find-last ta cb this-arg (- i 1)))))))
+
+(define (es-ta-find-last-idx ta cb this-arg i)
+  (if (< i 0)
+      -1
+      (do (js-tick)
+          (let ((val (es-ta-get-elem ta i)))
+            (if (es-to-bool (es-fn-call cb this-arg (es-args-3 val i ta)))
+                i
+                (es-ta-find-last-idx ta cb this-arg (- i 1)))))))
+
+(define (es-ta-every ta cb this-arg i len)
+  (if (>= i len)
+      #t
+      (do (js-tick)
+          (let ((val (es-ta-get-elem ta i)))
+            (if (es-to-bool (es-fn-call cb this-arg (es-args-3 val i ta)))
+                (es-ta-every ta cb this-arg (+ i 1) len)
+                #f)))))
+
+(define (es-ta-some ta cb this-arg i len)
+  (if (>= i len)
+      #f
+      (do (js-tick)
+          (let ((val (es-ta-get-elem ta i)))
+            (if (es-to-bool (es-fn-call cb this-arg (es-args-3 val i ta)))
+                #t
+                (es-ta-some ta cb this-arg (+ i 1) len))))))
+
 (define (es-ta-filter-collect ta cb this-arg i len out)
   (if (>= i len)
       out
       (do (js-tick)
-          (let ((v (rawget ta (es-num-to-str i))))
-            (let ((val (if (es-nil? v) (es-ta-zero-val (rawget ta "[[TypedArrayName]]")) v)))
-              (if (es-to-bool (es-fn-call cb this-arg (es-args-3 val i ta)))
-                  (es-arr-push out val))))
+          (let ((val (es-ta-get-elem ta i)))
+            (if (es-to-bool (es-fn-call cb this-arg (es-args-3 val i ta)))
+                (es-arr-push out val)))
           (es-ta-filter-collect ta cb this-arg (+ i 1) len out))))
 
 (define (es-ta-map-into dst name ta cb this-arg i len)
   (if (< i len)
       (do (js-tick)
-          (let ((v (rawget ta (es-num-to-str i))))
-            (let ((val (if (es-nil? v) (es-ta-zero-val name) v)))
-              (let ((mv (es-fn-call cb this-arg (es-args-3 val i ta))))
-                (rawset dst (es-num-to-str i) (es-ta-coerce-num name mv)))))
+          (let ((val (es-ta-get-elem ta i)))
+            (let ((mv (es-fn-call cb this-arg (es-args-3 val i ta))))
+              (rawset dst (es-num-to-str i) (es-ta-coerce-num name mv))))
           (es-ta-map-into dst name ta cb this-arg (+ i 1) len))))
 
 (define (es-ta-require-fn f)
@@ -870,6 +935,7 @@
                                                  (rawset o "[[ByteOffset]]" off)
                                                  (rawset o "[[ByteLength]]" bl)
                                                  (rawset o "[[ArrayLength]]" n)
+                                                 (rawset o "[[AutoLength]]" (es-ta-is-resizable? a0))
                                                  (rawset o "length" n)
                                                  (if (<= n 512) (es-ta-load-from-buf o a0 name bpe off 0 n))
                                                  (rawset a0 "[[LastTA]]" o))))
@@ -880,6 +946,7 @@
                                            (rawset o "[[ByteOffset]]" off)
                                            (rawset o "[[ByteLength]]" bl)
                                            (rawset o "[[ArrayLength]]" new-len)
+                                           (rawset o "[[AutoLength]]" #f)
                                            (rawset o "length" new-len)
                                            (if (<= new-len 512) (es-ta-load-from-buf o a0 name bpe off 0 new-len))
                                            (rawset a0 "[[LastTA]]" o))))))))
@@ -1565,7 +1632,7 @@
             (es-ta-check-not-detached this)
             (let ((cb (es-arg args 0)))
               (es-ta-require-fn cb)
-              (es-arr-foreach this cb (es-arg args 1) 0 (es-ta-get-len this)))) 1)
+              (es-ta-foreach this cb (es-arg args 1) 0 (es-ta-get-len this)))) 1)
         (es-ta-def-method ta-proto "map"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.map called on incompatible receiver")
@@ -1597,42 +1664,42 @@
             (es-ta-check-not-detached this)
             (let ((cb (es-arg args 0)))
               (es-ta-require-fn cb)
-              (es-arr-find this cb (es-arg args 1) 0 (es-ta-get-len this)))) 1)
+              (es-ta-find this cb (es-arg args 1) 0 (es-ta-get-len this)))) 1)
         (es-ta-def-method ta-proto "findIndex"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.findIndex called on incompatible receiver")
             (es-ta-check-not-detached this)
             (let ((cb (es-arg args 0)))
               (es-ta-require-fn cb)
-              (es-arr-find-idx this cb (es-arg args 1) 0 (es-ta-get-len this)))) 1)
+              (es-ta-find-idx this cb (es-arg args 1) 0 (es-ta-get-len this)))) 1)
         (es-ta-def-method ta-proto "findLast"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.findLast called on incompatible receiver")
             (es-ta-check-not-detached this)
             (let ((cb (es-arg args 0)))
               (es-ta-require-fn cb)
-              (es-arr-find-last this cb (es-arg args 1) (- (es-ta-get-len this) 1)))) 1)
+              (es-ta-find-last this cb (es-arg args 1) (- (es-ta-get-len this) 1)))) 1)
         (es-ta-def-method ta-proto "findLastIndex"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.findLastIndex called on incompatible receiver")
             (es-ta-check-not-detached this)
             (let ((cb (es-arg args 0)))
               (es-ta-require-fn cb)
-              (es-arr-find-last-idx this cb (es-arg args 1) (- (es-ta-get-len this) 1)))) 1)
+              (es-ta-find-last-idx this cb (es-arg args 1) (- (es-ta-get-len this) 1)))) 1)
         (es-ta-def-method ta-proto "every"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.every called on incompatible receiver")
             (es-ta-check-not-detached this)
             (let ((cb (es-arg args 0)))
               (es-ta-require-fn cb)
-              (es-arr-every this cb (es-arg args 1) 0 (es-ta-get-len this)))) 1)
+              (es-ta-every this cb (es-arg args 1) 0 (es-ta-get-len this)))) 1)
         (es-ta-def-method ta-proto "some"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.some called on incompatible receiver")
             (es-ta-check-not-detached this)
             (let ((cb (es-arg args 0)))
               (es-ta-require-fn cb)
-              (es-arr-some this cb (es-arg args 1) 0 (es-ta-get-len this)))) 1)
+              (es-ta-some this cb (es-arg args 1) 0 (es-ta-get-len this)))) 1)
         (es-ta-def-method ta-proto "includes"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.includes called on incompatible receiver")
