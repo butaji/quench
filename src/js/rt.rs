@@ -74,8 +74,10 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("js-str-replace-once", js_str_replace_once), ("js-str-replace-all", js_str_replace_all),
     ("js-str-split", js_str_split),
     ("js-re-parse", js_re_parse), ("js-re-prop-match", js_re_prop_match),
+    ("js-re-match-prop-all", super::re::js_re_match_prop_all),
     ("js-re-exec-fast", super::re_fast_api::js_re_exec_fast),
     ("js-re-replace-fast", super::re_fast_api::js_re_replace_fast),
+    ("js-weak-table", js_weak_table),
 ];
 
 pub fn open(vm: &mut Vm) {
@@ -124,6 +126,11 @@ fn js_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     super::source_with_mode(vm, &src, "<eval>", vm.arg(a, 1) == Value::TRUE)
         .map_err(|msg| js_syntax_err(vm, &msg))
         .and_then(|ast| ret1(vm, a, ast))
+}
+
+fn js_weak_table(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let t = vm.weak_table();
+    Ok(vm.ret(a, &[t]))
 }
 
 fn js_tick(vm: &mut Vm, a: Args) -> Result<usize, Value> {

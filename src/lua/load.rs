@@ -3,6 +3,7 @@
 //! `qc::native::luagen`) makes the residual program; the bootstrap compiles that to the prototype,
 //! and the VM makes the closure.
 
+use crate::block::Atom;
 use crate::proto::Proto;
 use crate::qc::mix::{project, shown};
 use crate::qc::primitives;
@@ -115,7 +116,27 @@ fn translate(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Proto, Value> {
         let tree = r.push(vm, tree);
         let generate = vm.get_global(GENERATE);
         let residual = project::generate(vm, r, generate, tree, PREFIX).map_err(|e| vm.string(e.as_bytes()))?;
+        if let Some(msg) = refusal(vm, residual) {
+            return Err(vm.string(&msg));
+        }
         boot::residual(vm, residual, chunkname).map_err(|e| vm.string(e.as_bytes()))
+    })
+}
+
+/// The message of a chunk lua-interp refuses. Its static pass finds Lua's compile-time errors, and
+/// the residual of a refused chunk is the refusal alone, `(fail "message")`: a load error, not a
+/// run-time one (a mix residual of `fail` runs when the chunk does).
+fn refusal(vm: &mut Vm, residual: Value) -> Option<Vec<u8>> {
+    vm.with_blocks(|vm, b| {
+        let forms = crate::qc::residual::chunk(vm, b, residual);
+        let [form] = b.items(forms.payload()) else { return None };
+        match b.form(*form)? {
+            ("fail", [msg]) => match b.atom(b.quoted(*msg).unwrap_or(*msg)) {
+                Atom::Str(s) => Some(s.to_vec()),
+                _ => None,
+            },
+            _ => None,
+        }
     })
 }
 

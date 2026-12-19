@@ -1,12 +1,12 @@
-//! The in-memory module: each op's Block printed as a function of the tail convention
-//! `(vm, pc, base) -> Status`, its `rt` Blocks as functions of their own, all compiled in
-//! milliseconds. An op whose Block uses what the printer does not handle is left out (its
+//! The in-memory module: each op's Block printed as a function of the `preserve_none` convention
+//! (the interpreter's `rust-preserve-none`: `(vm, pc, base) -> Status` in r12, r13, r14, rax),
+//! its `rt` Blocks as functions of their own, all compiled in milliseconds. An op whose Block uses what the printer does not handle is left out (its
 //! reason reported), so the host keeps its own handler for it.
 
 use crate::hash::FastMap;
 
 use cranelift_codegen::Context;
-use cranelift_codegen::ir::{self, AbiParam, InstBuilder, MemFlagsData, types};
+use cranelift_codegen::ir::{self, AbiParam, types};
 use cranelift_codegen::isa::CallConv;
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
@@ -42,7 +42,7 @@ pub fn cell(host: &Host, prog: &Program, body: Ref) -> Cell {
 
 pub fn handler_sig(module: &JITModule, params: usize) -> ir::Signature {
     let mut sig = module.make_signature();
-    sig.call_conv = CallConv::Tail;
+    sig.call_conv = CallConv::PreserveNone;
     sig.params = vec![AbiParam::new(types::I64); params];
     sig.returns = vec![AbiParam::new(types::I8)];
     sig
@@ -55,9 +55,6 @@ pub struct Jit {
 }
 
 pub type Declared = Vec<(String, FuncId)>;
-
-/// The trampolines an image carries after its handlers: `ql_enter_c`, `ql_stub_c`, `ql_tier_c`.
-pub const TRAMPOLINES: usize = 3;
 
 /// One function to print: the handler or cold handler `name` (with `body`) of cell `cell`, which
 /// belongs to the op `op`.
@@ -92,12 +89,11 @@ fn make_jit_module(provider: Option<Box<dyn JITMemoryProvider + Send>>, syms: &[
 }
 
 impl Jit {
-    /// A module in memory of the system's choosing, or of `provider`'s, with the host's shims and
-    /// callbacks bound as direct symbols.
+    /// A module in memory of the system's choosing, or of `provider`'s, with the host's shims bound
+    /// as direct symbols.
     pub fn new(provider: Option<Box<dyn JITMemoryProvider + Send>>, host: &Host) -> R<Jit> {
         let owned: Vec<(String, usize)> = host.shims.iter().map(|s| (format!("ql_shim_{}", s.name), s.addr)).collect();
-        let bridge = host.bridge.map(|a| ("ql_bridge", a));
-        let refs: Vec<(&str, usize)> = owned.iter().map(|(n, a)| (n.as_str(), *a)).chain(host.callbacks).chain(bridge).collect();
+        let refs: Vec<(&str, usize)> = owned.iter().map(|(n, a)| (n.as_str(), *a)).collect();
         Ok(Jit {
             module: make_jit_module(provider, &refs)?,
             ctx: Context::new(),
@@ -105,18 +101,17 @@ impl Jit {
         })
     }
 
-    /// Prints and compiles the handler of every op and variant the host lists, in its order, and the
-    /// trampolines: the addresses, and the module, returned with the code so it stays mapped.
-    pub fn compile(mut self, host: &Host, prog: &Program) -> R<(Vec<usize>, [usize; TRAMPOLINES], JITModule)> {
+    /// Prints and compiles the handler of every op and variant the host lists, in its order: the
+    /// addresses, and the module, returned with the code so it stays mapped.
+    pub fn compile(mut self, host: &Host, prog: &Program) -> R<(Vec<usize>, JITModule)> {
         let mut ids = Vec::new();
         for (name, words) in &host.handlers {
             let body = prog.op(name).ok_or_else(|| format!("no Block for handler {name}"))?;
             ids.push(self.op(host, prog, name, body, *words).map_err(|e| format!("{name}: {e}"))?);
         }
-        let tramps = define_trampolines(&mut self.module, &mut self.ctx, &mut self.fctx)?;
         self.module.finalize_definitions().map_err(|e| e.to_string())?;
         let entry = |id| self.module.get_finalized_function(id) as usize;
-        Ok((ids.into_iter().map(entry).collect(), tramps.map(entry), self.module))
+        Ok((ids.into_iter().map(entry).collect(), self.module))
     }
 
     /// One handler, then the cold handlers it names (and theirs).
@@ -168,86 +163,4 @@ impl Jit {
         self.module.clear_context(&mut self.ctx);
         Ok(colds.into_iter().map(|c| (c.name, c.body)).collect())
     }
-}
-
-
-/// Defines the trampolines in `module`, which binds `ql_stub_translate` and `ql_tier_up` (the
-/// callbacks of the host): `ql_enter_c` (C ABI to the tail convention), `ql_stub_c` (tail to C
-/// translate, then the translated handler), and `ql_tier_c` (tail to C tier-up, then the handler it
-/// returns). Their ids, in that order; the caller finalizes the module.
-pub fn define_trampolines(module: &mut JITModule, ctx: &mut Context, fctx: &mut FunctionBuilderContext) -> R<[FuncId; TRAMPOLINES]> {
-    let tail_sig_def = handler_sig(module, HANDLER_PARAMS);
-
-    // ql_enter_c(vm, pc, base) -> Status (C ABI -> tail handler call)
-    let mut enter_sig = module.make_signature();
-    enter_sig.params = vec![AbiParam::new(types::I64); HANDLER_PARAMS];
-    enter_sig.returns = vec![AbiParam::new(types::I8)];
-    let enter_id = module.declare_function("ql_enter_c", Linkage::Export, &enter_sig).map_err(|e| e.to_string())?;
-    ctx.func.signature = enter_sig;
-    {
-        let mut b = FunctionBuilder::new(&mut ctx.func, fctx);
-        let entry = b.create_block();
-        b.append_block_params_for_function_params(entry);
-        b.switch_to_block(entry);
-        let [vm, pc, base] = b.block_params(entry)[..] else { return Err("enter params".into()) };
-        let h = b.ins().load(types::I64, MemFlagsData::trusted(), pc, 0);
-        let tsig = b.import_signature(tail_sig_def.clone());
-        let call = b.ins().call_indirect(tsig, h, &[vm, pc, base]);
-        let status = b.inst_results(call)[0];
-        b.ins().return_(&[status]);
-        b.seal_all_blocks();
-        b.finalize(module.target_config());
-    }
-    module.define_function(enter_id, ctx).map_err(|e| e.to_string())?;
-    module.clear_context(ctx);
-
-    // ql_stub_c(vm, pc, base) -> Status (tail -> C translate -> tail handler)
-    let mut tr_sig = module.make_signature();
-    tr_sig.params = vec![AbiParam::new(types::I64), AbiParam::new(types::I64)];
-    tr_sig.returns = vec![AbiParam::new(types::I64)];
-    let tr_id = module.declare_function("ql_stub_translate", Linkage::Import, &tr_sig).map_err(|e| e.to_string())?;
-    let stub_id = module.declare_function("ql_stub_c", Linkage::Export, &tail_sig_def).map_err(|e| e.to_string())?;
-    ctx.func.signature = tail_sig_def.clone();
-    {
-        let mut b = FunctionBuilder::new(&mut ctx.func, fctx);
-        let entry = b.create_block();
-        b.append_block_params_for_function_params(entry);
-        b.switch_to_block(entry);
-        let [vm, pc, base] = b.block_params(entry)[..] else { return Err("stub params".into()) };
-        let tr_ref = module.declare_func_in_func(tr_id, b.func);
-        let call = b.ins().call(tr_ref, &[vm, pc]);
-        let new_pc = b.inst_results(call)[0];
-        let h = b.ins().load(types::I64, MemFlagsData::trusted(), new_pc, 0);
-        let tsig = b.import_signature(tail_sig_def.clone());
-        b.ins().return_call_indirect(tsig, h, &[vm, new_pc, base]);
-        b.seal_all_blocks();
-        b.finalize(module.target_config());
-    }
-    module.define_function(stub_id, ctx).map_err(|e| e.to_string())?;
-    module.clear_context(ctx);
-
-    // ql_tier_c(vm, pc, base) -> Status (tail -> C tier_up -> tail handler, the handler it returns)
-    let mut up_sig = module.make_signature();
-    up_sig.params = vec![AbiParam::new(types::I64), AbiParam::new(types::I64)];
-    up_sig.returns = vec![AbiParam::new(types::I64)];
-    let up_id = module.declare_function("ql_tier_up", Linkage::Import, &up_sig).map_err(|e| e.to_string())?;
-    let tier_id = module.declare_function("ql_tier_c", Linkage::Export, &tail_sig_def).map_err(|e| e.to_string())?;
-    ctx.func.signature = tail_sig_def.clone();
-    {
-        let mut b = FunctionBuilder::new(&mut ctx.func, fctx);
-        let entry = b.create_block();
-        b.append_block_params_for_function_params(entry);
-        b.switch_to_block(entry);
-        let [vm, pc, base] = b.block_params(entry)[..] else { return Err("tier params".into()) };
-        let up_ref = module.declare_func_in_func(up_id, b.func);
-        let call = b.ins().call(up_ref, &[vm, pc]);
-        let h = b.inst_results(call)[0];
-        let tsig = b.import_signature(tail_sig_def.clone());
-        b.ins().return_call_indirect(tsig, h, &[vm, pc, base]);
-        b.seal_all_blocks();
-        b.finalize(module.target_config());
-    }
-    module.define_function(tier_id, ctx).map_err(|e| e.to_string())?;
-    module.clear_context(ctx);
-    Ok([enter_id, stub_id, tier_id])
 }

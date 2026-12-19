@@ -1,0 +1,699 @@
+//! Parallel Test262 runner for QuenchCode JS (`qc/es-rt.qc` + `qc/js-interp.qc`).
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use ql::hash::{FastMap, FastSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Instant;
+
+use ql::block::Blocks;
+use ql::js;
+use ql::qc::mix::project::JS_INTERP;
+use ql::qc::mix::{shown, vm_with_mix};
+use ql::value::{TAG_FUNC, Value};
+use ql::vm::{Args, Vm};
+
+thread_local! {
+    static CUR_MOD_PATH: RefCell<PathBuf> = const { RefCell::new(PathBuf::new()) };
+}
+
+fn mod_cur_path(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = CUR_MOD_PATH.with(|p| p.borrow().to_string_lossy().into_owned());
+    let v = if s.is_empty() { Value::NIL } else { vm.string(s.as_bytes()) };
+    Ok(vm.ret(a, &[v]))
+}
+
+fn mod_load_ast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let spec = vm.str_bytes(vm.arg(a, 0)).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
+    let base = vm.str_bytes(vm.arg(a, 1)).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
+    if !spec.starts_with("./") && !spec.starts_with("../") {
+        let e = vm.string(format!("SyntaxError: cannot resolve bare module specifier {spec}").as_bytes());
+        return Err(e);
+    }
+    let base_path = if base.is_empty() {
+        CUR_MOD_PATH.with(|p| p.borrow().clone())
+    } else {
+        PathBuf::from(&base)
+    };
+    let Some(dir) = base_path.parent() else {
+        let e = vm.string(format!("SyntaxError: cannot resolve module {spec}").as_bytes());
+        return Err(e);
+    };
+    let joined = dir.join(&spec);
+    let abs = std::fs::canonicalize(&joined).map_err(|_| {
+        vm.string(format!("SyntaxError: cannot resolve module {spec}").as_bytes())
+    })?;
+    let abs_str = abs.to_string_lossy().into_owned();
+    let src = std::fs::read_to_string(&abs).map_err(|_| {
+        vm.string(format!("SyntaxError: cannot read module {spec}").as_bytes())
+    })?;
+    let ast = js::source_with_mode(vm, &src, &abs_str, true).map_err(|err| {
+        vm.string(err.as_bytes())
+    })?;
+    let pv = vm.string(abs_str.as_bytes());
+    Ok(vm.ret(a, &[pv, ast]))
+}
+
+const DEFAULT_ROOT: &str = "/Users/admin/Code/GitHub/quench/tests/test262";
+const TEST_TICK_BUDGET: u64 = 5_000_000;
+const ERROR_TYPES: [&str; 7] = [
+    "SyntaxError", "ReferenceError", "TypeError", "RangeError", "URIError", "EvalError", "Test262Error",
+];
+
+struct Opts {
+    root: PathBuf,
+    filter: Option<String>,
+    sample: Option<String>,
+    stage: String,
+    timeout_ms: u64,
+    limit: Option<usize>,
+    top_errors: usize,
+    threads: usize,
+}
+
+fn parse_opts(args: &[String]) -> Result<Opts, String> {
+    let mut opts = Opts {
+        root: PathBuf::from(DEFAULT_ROOT), filter: None, sample: None, stage: "all".into(),
+        timeout_ms: 500, limit: None, top_errors: 25,
+        threads: thread::available_parallelism().map_or(4, |n| n.get()),
+    };
+    let mut iter = args.iter();
+    while let Some(flag) = iter.next() {
+        let val = iter.next().ok_or_else(|| format!("missing value for {flag}"))?;
+        match flag.as_str() {
+            "--root" => opts.root = PathBuf::from(val),
+            "--filter" => opts.filter = Some(val.clone()),
+            "--sample" => opts.sample = Some(val.clone()),
+            "--stage" => opts.stage = val.clone(),
+            "--timeout-ms" => opts.timeout_ms = val.parse().map_err(|_| "--timeout-ms must be u64".to_string())?,
+            "--limit" => opts.limit = Some(val.parse().map_err(|_| "--limit must be usize".to_string())?),
+            "--top-errors" => opts.top_errors = val.parse().map_err(|_| "--top-errors must be usize".to_string())?,
+            "--threads" => opts.threads = val.parse().map_err(|_| "--threads must be usize".to_string())?,
+            other => return Err(format!("unknown option: {other}")),
+        }
+    }
+    Ok(opts)
+}
+
+#[derive(Default)]
+struct Meta {
+    neg_phase: Option<String>,
+    neg_type: Option<String>,
+    only_strict: bool,
+    raw: bool,
+    module: bool,
+    is_async: bool,
+    includes: Vec<String>,
+}
+
+fn split_yaml_list(s: &str) -> Option<impl Iterator<Item = &str>> {
+    s.trim()
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .map(|inner| inner.split(',').map(str::trim).filter(|s| !s.is_empty()))
+}
+
+fn set_flag(m: &mut Meta, f: &str) {
+    match f {
+        "onlyStrict" => m.only_strict = true,
+        "raw" => m.raw = true,
+        "module" => m.module = true,
+        "async" => m.is_async = true,
+        _ => {}
+    }
+}
+
+fn parse_meta(src: &str) -> Meta {
+    let mut m = Meta::default();
+    let Some(yaml) = src.find("/*---").and_then(|i| src[i + 5..].split_once("---*/").map(|(y, _)| y)) else { return m; };
+    let mut section = "";
+    for raw_line in yaml.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') { continue; }
+        if !raw_line.starts_with(char::is_whitespace) {
+            section = if trimmed.starts_with("negative:") { "negative" }
+            else if let Some(after) = trimmed.strip_prefix("flags:") {
+                if let Some(items) = split_yaml_list(after) { items.for_each(|f| set_flag(&mut m, f)); "" } else { "flags" }
+            } else if let Some(after) = trimmed.strip_prefix("includes:") {
+                if let Some(items) = split_yaml_list(after) { m.includes.extend(items.map(str::to_string)); "" } else { "includes" }
+            } else { "" };
+        } else {
+            match section {
+                "negative" => {
+                    if let Some(v) = trimmed.strip_prefix("phase:") { m.neg_phase = Some(v.trim().to_string()); }
+                    else if let Some(v) = trimmed.strip_prefix("type:") { m.neg_type = Some(v.trim().to_string()); }
+                }
+                "flags" => if let Some(v) = trimmed.strip_prefix('-') { set_flag(&mut m, v.trim()); },
+                "includes" => if let Some(v) = trimmed.strip_prefix('-').map(str::trim).filter(|s| !s.is_empty()) { m.includes.push(v.to_string()); },
+                _ => {}
+            }
+        }
+    }
+    m
+}
+
+fn collect_tests(dir: &Path, root_test: &Path, filter: Option<&str>, out: &mut Vec<(String, PathBuf)>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            collect_tests(&p, root_test, filter, out);
+        } else if p.extension().and_then(|e| e.to_str()) == Some("js")
+            && !p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with("_FIXTURE.js"))
+        {
+            let rel = p.strip_prefix(root_test).unwrap_or(&p).to_string_lossy().into_owned();
+            if filter.is_none_or(|f| rel.contains(f)) {
+                out.push((rel, p));
+            }
+        }
+    }
+}
+
+fn error_bucket(msg: &str) -> String {
+    let line = msg.lines().next().unwrap_or(msg).trim();
+    let after = line.find(".js: ").map_or(line, |i| &line[i + 5..]);
+    if let Some(pos) = after.find("not supported") {
+        return after[..pos + "not supported".len()].chars().take(80).collect();
+    }
+    after.chars().take(80).collect()
+}
+
+fn clear_limits() {
+    ql::js::rt::set_tick_budget(u64::MAX);
+    ql::js::rt::set_deadline_ms(0);
+}
+
+fn make_vm(sources: &[(String, &str)]) -> Vm {
+    clear_limits();
+    let (mut vm, _) = vm_with_mix().expect("vm_with_mix");
+    ql::lib::open_all(&mut vm);
+    ql::js::open(&mut vm);
+    vm.register_native("js-mod-cur-path", mod_cur_path);
+    vm.register_native("js-mod-load-ast", mod_load_ast);
+    ql::js::load(&mut vm, sources).expect("load the JS sources");
+    vm
+}
+
+fn get_str_prop(vm: &mut Vm, obj: Value, key: &[u8]) -> Option<String> {
+    let obj_get = vm.get_global("es-obj-get");
+    let k = vm.string(key);
+    vm.call(obj_get, &[obj, k])
+        .ok()
+        .and_then(|r| r.first().copied())
+        .and_then(|v| vm.str_bytes(v).map(|b| String::from_utf8_lossy(b).into_owned()))
+}
+
+fn extract_err_name_and_msg(vm: &mut Vm, err: Value) -> (Option<String>, String) {
+    clear_limits();
+    let mut inner = err;
+    let is_es_err = vm.get_global("es-err?");
+    if is_es_err.is(TAG_FUNC) && matches!(vm.call(is_es_err, &[err]), Ok(r) if r.first().copied() == Some(Value::TRUE)) {
+        let unwrap = vm.get_global("es-err-val");
+        if let Ok(vr) = vm.call(unwrap, &[err]) && let Some(&u) = vr.first() {
+            inner = u;
+        }
+    }
+    let is_obj_fn = vm.get_global("es-obj?");
+    let is_obj = is_obj_fn.is(TAG_FUNC)
+        && matches!(vm.call(is_obj_fn, &[inner]), Ok(r) if r.first().copied() == Some(Value::TRUE));
+    if is_obj && vm.get_global("es-obj-get").is(TAG_FUNC) {
+        let obj_get = vm.get_global("es-obj-get");
+        let name = get_str_prop(vm, inner, b"name")
+            .filter(|n| !n.is_empty())
+            .or_else(|| {
+                let ck = vm.string(b"constructor");
+                vm.call(obj_get, &[inner, ck])
+                    .ok()
+                    .and_then(|r| r.first().copied())
+                    .and_then(|ctor| get_str_prop(vm, ctor, b"name"))
+                    .filter(|n| !n.is_empty())
+            });
+        let msg = get_str_prop(vm, inner, b"message").unwrap_or_default();
+        if let Some(n) = name {
+            return (Some(n.clone()), format!("{n}: {msg}"));
+        }
+        if !msg.is_empty() {
+            return (None, format!("Error: {msg}"));
+        }
+    }
+    let s = shown(vm, inner);
+    let guessed = ERROR_TYPES.into_iter().find(|t| s.starts_with(t)).map(str::to_string);
+    (guessed, s)
+}
+
+fn b_str(b: &Blocks, r: ql::block::Ref) -> Option<&str> {
+    match b.atom(r) {
+        ql::block::Atom::Str(s) => std::str::from_utf8(s).ok(),
+        _ => None,
+    }
+}
+
+fn collect_pat_names(b: &Blocks, r: ql::block::Ref, out: &mut FastMap<String, String>) {
+    if let Some(s) = b_str(b, r) {
+        out.insert(s.to_string(), s.to_string());
+        return;
+    }
+    let Some(items) = b.list(r) else { return };
+    let Some((&head, args)) = items.split_first() else { return };
+    match b_str(b, head) {
+        Some("DefaultPat") if !args.is_empty() => collect_pat_names(b, args[0], out),
+        Some("ArrPat") if args.len() >= 2 => {
+            if let Some(elems) = b.list(args[0]) {
+                for &el in elems { collect_pat_names(b, el, out); }
+            }
+            collect_pat_names(b, args[1], out);
+        }
+        Some("ObjPat") if args.len() >= 2 => {
+            if let Some(props) = b.list(args[0]) {
+                for &p in props {
+                    if let Some(pi) = b.list(p) && pi.len() >= 3 {
+                        collect_pat_names(b, pi[2], out);
+                    }
+                }
+            }
+            collect_pat_names(b, args[1], out);
+        }
+        _ => {}
+    }
+}
+
+#[derive(Default)]
+struct ModInfo {
+    imports: Vec<(String, String)>,
+    local_exports: FastMap<String, String>,
+    reexports: FastMap<String, (String, String)>,
+    star_exports: Vec<String>,
+    specs: Vec<String>,
+}
+
+fn parse_mod_info(path: &Path, src: &str) -> Result<ModInfo, String> {
+    let mut b = Blocks::default();
+    let ast = js::parse_with_mode(&mut b, src, &path.to_string_lossy(), true)?;
+    let mut info = ModInfo::default();
+    let Some(prog) = b.list(ast) else { return Ok(info) };
+    let Some(&stmts_ref) = prog.get(1) else { return Ok(info) };
+    let Some(stmts) = b.list(stmts_ref) else { return Ok(info) };
+    for &st in stmts {
+        let Some(items) = b.list(st) else { continue };
+        let Some((&head, args)) = items.split_first() else { continue };
+        match b_str(&b, head) {
+            Some("Import") if args.len() >= 2 => {
+                if let Some(spec) = b_str(&b, args[0]) {
+                    info.specs.push(spec.to_string());
+                    if let Some(list) = b.list(args[1]) {
+                        for &sp in list {
+                            if let Some(si) = b.list(sp) && si.len() >= 3
+                                && let Some(imp) = b_str(&b, si[2]) && imp != "*"
+                            {
+                                info.imports.push((spec.to_string(), imp.to_string()));
+                            }
+                        }
+                    }
+                }
+            }
+            Some("ExportAll") if args.len() >= 2 => {
+                if let Some(spec) = b_str(&b, args[0]) {
+                    info.specs.push(spec.to_string());
+                    if let Some(exp) = b_str(&b, args[1]) {
+                        info.local_exports.insert(exp.to_string(), "*ns*".to_string());
+                    } else {
+                        info.star_exports.push(spec.to_string());
+                    }
+                }
+            }
+            Some("ExportDefault") => {
+                info.local_exports.insert("default".to_string(), "*default*".to_string());
+            }
+            Some("ExportNamed") if args.len() >= 3 => {
+                if let Some(di) = b.list(args[0]) && let Some((&dh, dargs)) = di.split_first() {
+                    match b_str(&b, dh) {
+                        Some("VarDecl") if dargs.len() >= 2 => {
+                            if let Some(decls) = b.list(dargs[1]) {
+                                for &d in decls {
+                                    if let Some(dli) = b.list(d) && dli.len() >= 2 {
+                                        collect_pat_names(&b, dli[1], &mut info.local_exports);
+                                    }
+                                }
+                            }
+                        }
+                        Some("FuncDecl") if !dargs.is_empty() => {
+                            if let Some(name) = b_str(&b, dargs[0]) {
+                                info.local_exports.insert(name.to_string(), name.to_string());
+                            }
+                        }
+                        Some("ClassDecl") if !dargs.is_empty() => {
+                            if let Some(ci) = b.list(dargs[0]) && ci.len() >= 2
+                                && let Some(name) = b_str(&b, ci[1])
+                            {
+                                info.local_exports.insert(name.to_string(), name.to_string());
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(specs) = b.list(args[2]) {
+                    for &sp in specs {
+                        if let Some(si) = b.list(sp) && si.len() >= 3
+                            && let (Some(loc), Some(exp)) = (b_str(&b, si[1]), b_str(&b, si[2]))
+                        {
+                            info.local_exports.insert(exp.to_string(), loc.to_string());
+                        }
+                    }
+                }
+            }
+            Some("ExportFrom") if args.len() >= 2 => {
+                if let Some(spec) = b_str(&b, args[0]) {
+                    info.specs.push(spec.to_string());
+                    if let Some(specs) = b.list(args[1]) {
+                        for &sp in specs {
+                            if let Some(si) = b.list(sp) && si.len() >= 3
+                                && let (Some(loc), Some(exp)) = (b_str(&b, si[1]), b_str(&b, si[2]))
+                            {
+                                info.reexports.insert(exp.to_string(), (spec.to_string(), loc.to_string()));
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(info)
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum ExpRes { None, Ambiguous, Found(PathBuf, String) }
+
+fn resolve_export(
+    mod_path: &Path,
+    export_name: &str,
+    graph: &FastMap<PathBuf, ModInfo>,
+    resolve_set: &mut FastSet<(PathBuf, String)>,
+) -> ExpRes {
+    let key = (mod_path.to_path_buf(), export_name.to_string());
+    if !resolve_set.insert(key) {
+        return ExpRes::None;
+    }
+    let Some(info) = graph.get(mod_path) else { return ExpRes::None };
+    if let Some(local) = info.local_exports.get(export_name) {
+        return ExpRes::Found(mod_path.to_path_buf(), local.clone());
+    }
+    let Some(dir) = mod_path.parent() else { return ExpRes::None };
+    if let Some((spec, remote)) = info.reexports.get(export_name) {
+        let Ok(target) = std::fs::canonicalize(dir.join(spec)) else { return ExpRes::None };
+        return resolve_export(&target, remote, graph, resolve_set);
+    }
+    if export_name == "default" {
+        return ExpRes::None;
+    }
+    let mut star_res = ExpRes::None;
+    for spec in &info.star_exports {
+        let Ok(target) = std::fs::canonicalize(dir.join(spec)) else { continue };
+        match resolve_export(&target, export_name, graph, resolve_set) {
+            ExpRes::None => {}
+            ExpRes::Ambiguous => return ExpRes::Ambiguous,
+            ExpRes::Found(m2, b2) => match &star_res {
+                ExpRes::None => star_res = ExpRes::Found(m2, b2),
+                ExpRes::Found(m1, b1) if m1 == &m2 && b1 == &b2 => {}
+                _ => return ExpRes::Ambiguous,
+            },
+        }
+    }
+    star_res
+}
+
+fn load_mod_graph(path: &Path, src: &str, graph: &mut FastMap<PathBuf, ModInfo>) -> Result<PathBuf, String> {
+    let abs = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if graph.contains_key(&abs) {
+        return Ok(abs);
+    }
+    let info = parse_mod_info(&abs, src)?;
+    let specs = info.specs.clone();
+    graph.insert(abs.clone(), info);
+    let Some(dir) = abs.parent() else { return Ok(abs) };
+    for spec in specs {
+        if !spec.starts_with("./") && !spec.starts_with("../") {
+            return Err(format!("cannot resolve bare module specifier {spec}"));
+        }
+        let target = dir.join(&spec);
+        let fixture = std::fs::read_to_string(&target).map_err(|_| format!("cannot resolve module {spec}"))?;
+        load_mod_graph(&target, &fixture, graph)?;
+    }
+    Ok(abs)
+}
+
+fn check_module_resolution(path: &Path, src: &str, _visited: &mut FastSet<PathBuf>) -> Result<(), String> {
+    let mut graph = FastMap::default();
+    load_mod_graph(path, src, &mut graph)?;
+    for (mpath, info) in &graph {
+        let Some(dir) = mpath.parent() else { continue };
+        for (spec, imp_name) in &info.imports {
+            let target = std::fs::canonicalize(dir.join(spec)).map_err(|_| format!("cannot resolve module {spec}"))?;
+            if !matches!(resolve_export(&target, imp_name, &graph, &mut FastSet::default()), ExpRes::Found(..)) {
+                return Err(format!("cannot resolve import '{imp_name}' from '{spec}'"));
+            }
+        }
+        for (exp_name, (spec, remote)) in &info.reexports {
+            let target = std::fs::canonicalize(dir.join(spec)).map_err(|_| format!("cannot resolve module {spec}"))?;
+            if !matches!(resolve_export(&target, remote, &graph, &mut FastSet::default()), ExpRes::Found(..)) {
+                return Err(format!("cannot resolve export '{exp_name}' from '{spec}'"));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct Stats {
+    passed: usize,
+    failed: usize,
+    by_dir: BTreeMap<String, (usize, usize)>,
+    errors: FastMap<String, usize>,
+}
+
+impl Stats {
+    fn merge(&mut self, other: Stats) {
+        self.passed += other.passed;
+        self.failed += other.failed;
+        for (k, (p, f)) in other.by_dir { let e = self.by_dir.entry(k).or_default(); e.0 += p; e.1 += f; }
+        for (k, v) in other.errors { *self.errors.entry(k).or_default() += v; }
+    }
+}
+
+fn run_one(
+    vm: &mut Vm,
+    harness_dir: &Path,
+    core_harness: &[Value],
+    harness_cache: &mut FastMap<String, Result<String, String>>,
+    timeout_ms: u64,
+    rel: &str,
+    path: &Path,
+) -> (bool, Option<String>) {
+    let Ok(src) = std::fs::read_to_string(path) else {
+        return (false, Some("read error".into()));
+    };
+    let meta = parse_meta(&src);
+    let neg_phase = meta.neg_phase.as_deref();
+    let is_parse_neg = matches!(neg_phase, Some("parse" | "early"));
+    let is_res_neg = matches!(neg_phase, Some("resolution"));
+    let full_src = if meta.only_strict && !meta.raw && !meta.module && !src.starts_with("#!") {
+        format!("\"use strict\";\n{src}")
+    } else {
+        src
+    };
+
+    // Phase 1: parse & early errors (fast, no VM execution for negative parse/resolution tests)
+    let mut b = Blocks::default();
+    if let Err(err) = js::parse_with_mode(&mut b, &full_src, rel, meta.module) {
+        return if is_parse_neg || is_res_neg { (true, None) } else { (false, Some(err)) };
+    }
+    if is_parse_neg {
+        return (false, Some(format!("expected {neg_phase:?} error ({:?}), but parsed ok", meta.neg_type)));
+    }
+    if is_res_neg {
+        if meta.module && check_module_resolution(path, &full_src, &mut FastSet::default()).is_err() {
+            return (true, None);
+        }
+        return (false, Some("expected resolution error".into()));
+    }
+
+    // Phase 2: execute in VM with a clean realm (never let prior deadlines abort reset)
+    let mark = vm.blocks.mark();
+    clear_limits();
+    let reset = vm.get_global("es-realm-reset");
+    if reset.is(TAG_FUNC) && let Err(e) = vm.call(reset, &[]) {
+        vm.blocks.truncate(mark);
+        vm.collect_soon();
+        return (false, Some(format!("es-realm-reset failed: {}", shown(vm, e))));
+    }
+    ql::js::rt::set_tick_budget(TEST_TICK_BUDGET);
+    ql::js::rt::set_deadline_ms(timeout_ms);
+
+    let run_ast = |vm: &mut Vm, ast: Value| -> Result<(), (Option<String>, String)> {
+        let ji_run = vm.get_global(JS_INTERP.entry);
+        vm.call(ji_run, &[ast]).map(drop).map_err(|e| extract_err_name_and_msg(vm, e))
+    };
+    let run_file = |vm: &mut Vm, code: &str, name: &str, is_mod: bool| -> Result<(), (Option<String>, String)> {
+        let ast = js::source_with_mode(vm, code, name, is_mod).map_err(|e| (None, e))?;
+        vm.with_roots(&[ast], |vm| run_ast(vm, ast))
+    };
+
+    let exec_res = (|| -> Result<(), (Option<String>, String)> {
+        if !meta.raw {
+            for &ast in core_harness {
+                run_ast(vm, ast)?;
+            }
+            for h in &meta.includes {
+                let code = harness_cache
+                    .entry(h.clone())
+                    .or_insert_with(|| std::fs::read_to_string(harness_dir.join(h)).map_err(|e| e.to_string()));
+                let code = code.as_ref().map_err(|_| (None, format!("missing harness {h}")))?.clone();
+                run_file(vm, &code, h, false)?;
+            }
+        }
+        if meta.module {
+            let abs = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+            CUR_MOD_PATH.with(|p| *p.borrow_mut() = abs);
+        } else {
+            CUR_MOD_PATH.with(|p| p.borrow_mut().clear());
+        }
+        let r = run_file(vm, &full_src, rel, meta.module);
+        CUR_MOD_PATH.with(|p| p.borrow_mut().clear());
+        r
+    })();
+
+    clear_limits();
+    let async_done_ok = exec_res.is_ok() && meta.is_async && {
+        let done_fn = vm.get_global("es-done-status");
+        done_fn.is(TAG_FUNC) && matches!(vm.call(done_fn, &[]), Ok(r) if r.first().copied() == Some(Value::TRUE))
+    };
+    vm.blocks.truncate(mark);
+    vm.collect_soon();
+
+    match (neg_phase, exec_res) {
+        (Some("runtime"), Err((t, msg))) => match &meta.neg_type {
+            Some(exp) if t.as_deref() != Some(exp.as_str()) => (false, Some(format!("expected runtime {exp}, got {msg}"))),
+            _ => (true, None),
+        },
+        (Some("runtime"), Ok(())) => (false, Some(format!("expected runtime {:?}, but succeeded", meta.neg_type))),
+        (_, Ok(())) if meta.is_async && !async_done_ok => (false, Some("async $DONE not called or errored".into())),
+        (_, Ok(())) => (true, None),
+        (_, Err((_, msg))) => (false, Some(msg)),
+    }
+}
+
+pub fn command(args: &[String]) -> Result<(), String> {
+    let opts = parse_opts(args)?;
+    let t0 = Instant::now();
+    let test_dir = opts.root.join("test");
+    let harness_dir = opts.root.join("harness");
+    let stage_dir = match opts.stage.as_str() {
+        "all" => test_dir.clone(),
+        "builtins" | "built-ins" => test_dir.join("built-ins"),
+        other => test_dir.join(other),
+    };
+    let mut tests = Vec::new();
+    collect_tests(&stage_dir, &test_dir, opts.filter.as_deref(), &mut tests);
+    tests.sort_by(|a, b| a.0.cmp(&b.0));
+    if let Some(lim) = opts.limit {
+        tests.truncate(lim);
+    }
+    let total = tests.len();
+    if total == 0 {
+        return Err(format!("no tests found under {}", test_dir.display()));
+    }
+
+    let js_sources = Arc::new(ql::js::sources().expect("read the JS sources"));
+    let tests = Arc::new(tests);
+    let next_idx = Arc::new(AtomicUsize::new(0));
+    let done_count = Arc::new(AtomicUsize::new(0));
+    let global_stats = Arc::new(Mutex::new(Stats::default()));
+    let sample = Arc::new(opts.sample);
+    let sample_count = Arc::new(AtomicUsize::new(0));
+    let n_threads = opts.threads.max(1).min(total);
+    let timeout_ms = opts.timeout_ms;
+
+    let handles: Vec<_> = (0..n_threads)
+        .map(|_| {
+            let (tests, next_idx, done_count, global_stats, sample, sample_count, js_sources, harness_dir) = (
+                Arc::clone(&tests), Arc::clone(&next_idx), Arc::clone(&done_count),
+                Arc::clone(&global_stats), Arc::clone(&sample), Arc::clone(&sample_count),
+                Arc::clone(&js_sources), harness_dir.clone(),
+            );
+            thread::spawn(move || {
+                let parse_core = |vm: &mut Vm| -> Vec<Value> {
+                    ["sta.js", "assert.js"]
+                        .into_iter()
+                        .filter_map(|h| {
+                            let code = std::fs::read_to_string(harness_dir.join(h)).ok()?;
+                            let ast = js::source_with_mode(vm, &code, h, false).ok()?;
+                            vm.root_forever(ast);
+                            Some(ast)
+                        })
+                        .collect()
+                };
+                let mut vm = make_vm(&js_sources);
+                let mut core_harness = parse_core(&mut vm);
+                let mut harness_cache = FastMap::default();
+                let mut local = Stats::default();
+                loop {
+                    let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                    if idx >= tests.len() { break; }
+                    let (rel, path) = &tests[idx];
+                    let top_dir = rel.split('/').next().unwrap_or("other").to_string();
+                    let (ok, err) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        run_one(&mut vm, &harness_dir, &core_harness, &mut harness_cache, timeout_ms, rel, path)
+                    }))
+                    .unwrap_or_else(|_| {
+                        vm = make_vm(&js_sources);
+                        core_harness = parse_core(&mut vm);
+                        (false, Some("panic".into()))
+                    });
+                    let entry = local.by_dir.entry(top_dir).or_default();
+                    if ok {
+                        local.passed += 1;
+                        entry.0 += 1;
+                    } else {
+                        local.failed += 1;
+                        entry.1 += 1;
+                        if let Some(msg) = err {
+                            if let Some(pat) = sample.as_deref()
+                                && msg.contains(pat)
+                                && sample_count.fetch_add(1, Ordering::Relaxed) < 12
+                            {
+                                eprintln!("SAMPLE [{rel}]: {msg}");
+                            }
+                            *local.errors.entry(error_bucket(&msg)).or_default() += 1;
+                        }
+                    }
+                    let done = done_count.fetch_add(1, Ordering::Relaxed) + 1;
+                    if done % 5000 == 0 || done == tests.len() {
+                        eprintln!("progress: {done} / {} ({:.1}s)", tests.len(), t0.elapsed().as_secs_f64());
+                    }
+                }
+                global_stats.lock().unwrap().merge(local);
+            })
+        })
+        .collect();
+    for h in handles {
+        let _ = h.join();
+    }
+
+    let stats = global_stats.lock().unwrap();
+    println!("Test262: {} / {} passed ({:.2}%) in {:.2}s", stats.passed, total, 100.0 * stats.passed as f64 / total as f64, t0.elapsed().as_secs_f64());
+    println!("\nBy directory:");
+    for (dir, (p, f)) in &stats.by_dir {
+        let t = p + f;
+        println!("  {:12} {:6} / {:6} ({:5.1}%)", dir, p, t, 100.0 * *p as f64 / t.max(1) as f64);
+    }
+    let mut errs: Vec<_> = stats.errors.iter().collect();
+    errs.sort_by(|a, b| b.1.cmp(a.1));
+    println!("\nTop {} failure buckets:", opts.top_errors.min(errs.len()));
+    for (msg, count) in errs.into_iter().take(opts.top_errors) {
+        println!("  {:6}  {}", count, msg);
+    }
+    Ok(())
+}

@@ -247,5 +247,8 @@ fn install(e: &Emit) -> T {
         .add(t().id("vm").p(".").id("pin").paren(t().p("&").id("k").p(".").id("d")).p(";"))
         .add(t().id("vm").p(".").id("host").p(".").id("programs").bracket(t().id("SLOT")).p("=").id("k").id("as").p("*").id("const").id("K").id("as").p("*").id("const").paren(t()).p(";"))
         .add(call(&["init"], [ident("vm"), ident("k")]));
-    t().id("pub").id("fn").id("install").paren(vm_param()).p("->").add(result()).brace(body)
+    let fresh = t().id("pub").id("fn").id("install_fresh").paren(vm_param()).p("->").add(result()).brace(body);
+    // `install` runs it once per VM (native::install_once): a later install returns the same entry.
+    let once = call(&["crate", "qc", "native", "install_once"], [ident("vm"), ident("SLOT"), ident("install_fresh")]);
+    fresh.add(t().id("pub").id("fn").id("install").paren(vm_param()).p("->").add(result()).brace(once))
 }

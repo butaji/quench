@@ -53,10 +53,20 @@ pub fn kind_of(v: Value) -> u64 {
 
 /// Fields a shaped table holds before it becomes a dictionary.
 pub const MAX_FIELDS: usize = 64;
+/// Distinct transition edges a non-root shape keeps before dynamic additions fall back to dictionary mode.
+pub const MAX_TRANSITIONS: usize = 64;
+/// Distinct first-property transitions the shared root shape keeps before dictionary mode fallback.
+pub const MAX_ROOT_TRANSITIONS: usize = 1024;
 /// No slot: the key is not in the shape.
 pub const NO_SLOT: u32 = u32::MAX;
 
 impl Shape {
+    /// Whether this shape may still add a new transition edge before falling back to dictionary mode.
+    #[inline]
+    pub fn can_transition(&self) -> bool {
+        let cap = if self.len == 0 { MAX_ROOT_TRANSITIONS } else { MAX_TRANSITIONS };
+        self.transitions.len() < cap
+    }
     /// The keys of shape `s`, in slot order.
     ///
     /// # Safety
@@ -130,6 +140,12 @@ impl Shapes {
         s.dict = s.make(empty, 0, true, [KIND_ANY; MAX_FIELDS], KIND_NONE);
         s.string = s.make(empty, 0, false, [KIND_ANY; MAX_FIELDS], KIND_ANY);
         s
+    }
+    pub fn len(&self) -> usize {
+        self.all.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.all.is_empty()
     }
     fn list(&mut self, v: Vec<*mut Str>) -> *mut Vec<*mut Str> {
         let p = Box::into_raw(Box::new(v));

@@ -1,4 +1,4 @@
-//! The primitives' C-ABI face for the dev-time Cranelift printer (feature `clif`): every word
+//! The primitives' face for the dev-time Cranelift printer (feature `clif`): every word
 //! crosses as a `u64` and converts back to the Rust type the prim's own signature names
 //! (`FromWord`), and every result converts to words (`Wire`). Nothing here is written per
 //! primitive: `qc_ops!` prints one shim per `defprim` and rustc infers the types.

@@ -17,9 +17,35 @@ pub struct Marker {
     gray: Vec<Value>,
     /// Marked prototypes whose constants and nested prototypes are not yet traced.
     funs: Vec<*const Fun>,
+    /// Marked weak-key tables whose hash entries are resolved by the ephemeron fixpoint loop.
+    weak: Vec<*const Table>,
+}
+
+/// Whether `v` is live after marking (non-heap immediates are always live).
+///
+/// # Safety
+/// Every heap pointer in `v` must be a live object whose mark bit is valid.
+#[inline]
+unsafe fn is_marked(v: Value) -> bool {
+    // SAFETY: as the contract.
+    unsafe {
+        match v.tag() {
+            TAG_STR => (*v.as_ptr::<Str>()).marked,
+            TAG_BIGINT => (*v.as_ptr::<BigInt>()).marked,
+            TAG_TABLE => (*v.as_ptr::<Table>()).marked,
+            TAG_FUNC => (*v.as_ptr::<Func>()).marked,
+            _ => true,
+        }
+    }
 }
 
 impl Marker {
+    pub fn new(gray: Vec<Value>, funs: Vec<*const Fun>, weak: Vec<*const Table>) -> Self {
+        Marker { gray, funs, weak }
+    }
+    pub fn into_parts(self) -> (Vec<Value>, Vec<*const Fun>, Vec<*const Table>) {
+        (self.gray, self.funs, self.weak)
+    }
     #[inline]
     pub fn value(&mut self, v: Value) {
         // SAFETY: a value's heap reference is a live object of its tag's kind.
@@ -67,26 +93,42 @@ impl Marker {
             self.funs.push(f);
         }
     }
-    /// Traces until nothing gray is left.
+    /// Traces until nothing gray is left, then resolves ephemeron (`weak_keys`) tables to fixpoint.
     pub fn drain(&mut self) {
         loop {
-            if let Some(f) = self.funs.pop() {
-                // SAFETY: a marked prototype is live.
-                let f = unsafe { &*f };
-                self.values(&f.consts);
-                f.protos.iter().for_each(|&p| self.fun(p));
-            } else if let Some(v) = self.gray.pop() {
-                // SAFETY: gray objects are live.
-                unsafe {
-                    if v.is(TAG_TABLE) {
-                        self.table(&*v.as_ptr::<Table>());
-                    } else {
-                        let f = &*v.as_ptr::<Func>();
-                        self.fun(f.fun);
-                        f.upvals().iter().for_each(|&u| self.upval(u));
+            while !self.funs.is_empty() || !self.gray.is_empty() {
+                if let Some(f) = self.funs.pop() {
+                    // SAFETY: a marked prototype is live.
+                    let f = unsafe { &*f };
+                    self.values(&f.consts);
+                    f.protos.iter().for_each(|&p| self.fun(p));
+                } else if let Some(v) = self.gray.pop() {
+                    // SAFETY: gray objects are live.
+                    unsafe {
+                        if v.is(TAG_TABLE) {
+                            self.table(&*v.as_ptr::<Table>());
+                        } else {
+                            let f = &*v.as_ptr::<Func>();
+                            self.fun(f.fun);
+                            f.upvals().iter().for_each(|&u| self.upval(u));
+                        }
                     }
                 }
-            } else {
+            }
+            let mut progress = false;
+            for i in 0..self.weak.len() {
+                // SAFETY: weak tables in `self.weak` are marked and live.
+                let t = unsafe { &*self.weak[i] };
+                for &(k, v) in t.hash().ents() {
+                    // SAFETY: all objects in live table entries have valid mark bits.
+                    if !k.is_nil() && !v.is_nil() && unsafe { is_marked(k) && !is_marked(v) } {
+                        self.value(v);
+                        progress = true;
+                    }
+                }
+            }
+            if !progress {
+                self.weak.clear();
                 break;
             }
         }
@@ -97,9 +139,13 @@ impl Marker {
         }
         self.values(t.arr());
         self.values(t.slots());
-        for &(k, v) in t.hash().ents() {
-            self.value(k);
-            self.value(v);
+        if t.weak_keys {
+            self.weak.push(t as *const Table);
+        } else {
+            for &(k, v) in t.hash().ents() {
+                self.value(k);
+                self.value(v);
+            }
         }
         for &d in t.watchers() {
             if let Dep::Rebind { target, key, generic } = d {
@@ -132,6 +178,15 @@ impl Heap {
         // SAFETY: the marks are as `Marker` left them; the prototypes are live.
         let mut dead: Vec<(usize, usize)> = self.funs.iter().filter(|&&f| unsafe { !(*f).marked }).map(|&f| unsafe { (*f).code_range() }).collect();
         dead.sort_unstable();
+        // Ephemeron sweep: clear weak-table entries whose keys are unmarked before any object is freed.
+        // SAFETY: marks are finalized and no object has been freed yet.
+        unsafe {
+            self.tables.iter().for_each(|t| {
+                if (*t).marked && (*t).weak_keys {
+                    (*t).retain_weak_entries(|k| is_marked(k));
+                }
+            });
+        }
         self.strs.sweep(a);
         // SAFETY: the lists hold live objects; each freed object leaves its list.
         unsafe {

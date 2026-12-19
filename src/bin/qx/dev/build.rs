@@ -16,25 +16,36 @@ pub const ENGINE: &str = "quench-exp";
 /// distribution and official numbers only.
 pub const LOOP_PROFILE: &str = "release-thin";
 
-/// The target triple directory and the target directory of the running `qx`:
-/// `target/<triple>/<profile>/qx`.
-pub fn target_of_self() -> Result<(PathBuf, String), String> {
+/// The target directory (and optional triple) of the running `qx`:
+/// handles both `target/<triple>/<profile>/qx` and `target/<profile>/qx`.
+pub fn target_of_self() -> Result<(PathBuf, Option<String>), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let dirs: Vec<_> = exe.ancestors().skip(1).take(3).collect();
-    let [_profile, triple, target] = dirs[..] else { return Err("qx is not under target/<triple>/<profile>".into()) };
-    Ok((target.to_path_buf(), triple.file_name().unwrap_or_default().to_string_lossy().into_owned()))
+    if dirs.len() == 3 && dirs[2].file_name().is_some_and(|n| n == "target") {
+        return Ok((dirs[2].to_path_buf(), Some(dirs[1].file_name().unwrap_or_default().to_string_lossy().into_owned())));
+    }
+    if dirs.len() >= 2 && dirs[1].file_name().is_some_and(|n| n == "target") {
+        return Ok((dirs[1].to_path_buf(), None));
+    }
+    Err("qx is not under target/[<triple>/]<profile>".into())
 }
 
 /// Where `cargo build --profile PROFILE --target-dir DIR` puts `ENGINE`.
 pub fn engine_in(dir: &Path, profile: &str) -> Result<PathBuf, String> {
     let (_, triple) = target_of_self()?;
-    Ok(dir.join(triple).join(profile).join(ENGINE))
+    Ok(match triple {
+        Some(t) => dir.join(t).join(profile).join(ENGINE),
+        None => dir.join(profile).join(ENGINE),
+    })
 }
 
 /// The `qx` the loop builds: `LOOP_PROFILE`'s, in the target directory of the running `qx`.
 pub fn loop_qx() -> Result<PathBuf, String> {
     let (target, triple) = target_of_self()?;
-    Ok(target.join(triple).join(LOOP_PROFILE).join("qx"))
+    Ok(match triple {
+        Some(t) => target.join(t).join(LOOP_PROFILE).join("qx"),
+        None => target.join(LOOP_PROFILE).join("qx"),
+    })
 }
 
 /// Builds `ENGINE` (and `qx` with `with_qx`) under `profile` into `dir`, with `features`.

@@ -5,7 +5,9 @@
 pub mod build;
 pub mod cost;
 pub mod diff;
+pub mod js;
 pub mod laws;
+#[cfg(feature = "lint")]
 pub mod lint;
 pub mod opcost;
 pub mod perf;
@@ -13,7 +15,9 @@ pub mod prim;
 pub mod prof;
 pub mod quench;
 pub mod repl;
+pub mod rss;
 pub mod run;
 pub mod session;
+pub mod test262;
 pub mod valgrind;
 pub mod watch;

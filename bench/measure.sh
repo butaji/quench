@@ -7,16 +7,16 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 source "$here/lib.sh"
-bench_build --bin quench-exp --bin peak-rss || exit 2
+bench_build --bin quench-exp --bin qx || exit 2
 qx=${QX:-$(bench_bin quench-exp)}
-peak_rss=$(bench_bin peak-rss)
+peak_rss="$(bench_bin qx) rss"
 awfy=$here/awfy
 empty=$(mktemp --suffix=.lua); trap 'rm -f "$empty"' EXIT
 declare -A engines=([quench-exp]="$qx" [lua5.4]="lua5.4" [luajit-joff]="luajit -joff")
 order=(quench-exp lua5.4 luajit-joff)
 
 ir() { valgrind --tool=callgrind --callgrind-out-file=/dev/null "$@" 2>&1 >/dev/null | grep -oP 'Collected : \K[0-9]+'; }
-rss() { "$peak_rss" "$@" 2>/dev/null; }
+rss() { $peak_rss "$@" 2>/dev/null; }
 
 printf '%-12s %14s %14s %14s\n' axis "${order[@]}"
 row() { local label=$1; shift; printf '%-12s' "$label"; for e in "${order[@]}"; do printf ' %14s' "$("$@" "$e")"; done; echo; }

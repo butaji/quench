@@ -178,7 +178,7 @@
 (define (es-get-iterator-from-val obj)
   (cond ((es-str? obj)
          (let ((sp (rawget ES-R "String.prototype")))
-           (let ((it-fn (if (es-nil? sp) ES-UNDEF (es-obj-get sp (es-well-known-sym "iterator")))))
+           (let ((it-fn (if (es-nil? sp) ES-UNDEF (es-obj-get-recv sp (es-well-known-sym "iterator") obj))))
              (if (es-fn? it-fn)
                  (es-wrap-if-needed (es-require-obj (es-fn-call it-fn obj (es-args-0)) "iterator is not an object"))
                  (es-make-arr-iter (es-str-to-arr obj 0 (js-str-len obj) (es-arr-new)))))))
@@ -355,12 +355,12 @@
                   (es-arr-push (es-arg (es-arg m-items idx) 1) el)))))
         (es-map-groupby-loop items cb (+ i 1) n m-items))))
 
-(define (es-def-coll-ctor global name proto slot-key adder-name is-map?)
+(define (es-def-coll-ctor global name proto slot-key adder-name is-map? weak?)
   (es-def-ctor global name proto
     (fn (this args)
       (es-require-new this name)
       (let ((init (es-arg args 0)))
-        (rawset this slot-key (es-arr-new))
+        (rawset this slot-key (if weak? (js-weak-table) (es-arr-new)))
         (if (not (es-nullish? init))
             (let ((adder (es-require-fn (es-obj-get this adder-name) (.. name ".prototype." adder-name " is not a function")))
                   (it (es-open-iterable init)))
@@ -376,17 +376,23 @@
   (let ((proto (es-obj-new-proto obj-proto)))
     (es-def-ro-tag proto name)
     (es-def-coll-method proto "add" 1 key name
-      (fn (this items args) (es-set-add-val items (if weak? (es-require-weak-key (es-arg args 0)) (es-arg args 0))) this))
+      (fn (this items args)
+        (let ((v (if weak? (es-require-weak-key (es-arg args 0)) (es-arg args 0))))
+          (if weak? (rawset items v #t) (es-set-add-val items v))
+          this)))
     (es-def-coll-method proto "has" 1 key name
       (fn (this items args)
         (let ((v (es-arg args 0)))
-          (and (or (not weak?) (es-weak-key? v)) (es-arr-includes items v 0 (es-arr-len items))))))
+          (if weak?
+              (and (es-weak-key? v) (not (= (rawget items v) nil)))
+              (es-arr-includes items v 0 (es-arr-len items))))))
     (es-def-coll-method proto "delete" 1 key name
       (fn (this items args)
         (let ((v (es-arg args 0)))
-          (and (or (not weak?) (es-weak-key? v))
-               (es-delete-at items (es-arr-index-of items v 0 (es-arr-len items)) (if weak? ES-NIL this))))))
-    (es-def-coll-ctor global name proto key "add" #f)
+          (if weak?
+              (and (es-weak-key? v) (not (= (rawget items v) nil)) (do (rawset items v nil) #t))
+              (es-delete-at items (es-arr-index-of items v 0 (es-arr-len items)) this)))))
+    (es-def-coll-ctor global name proto key "add" #f weak?)
     proto))
 
 (define (es-install-map-proto global obj-proto name key weak?)
@@ -395,29 +401,48 @@
     (es-def-coll-method proto "get" 1 key name
       (fn (this items args)
         (let ((k (es-arg args 0)))
-          (if (or (not weak?) (es-weak-key? k)) (es-map-get-in items k) ES-UNDEF))))
+          (cond ((not weak?) (es-map-get-in items k))
+                ((not (es-weak-key? k)) ES-UNDEF)
+                (else (let ((v (rawget items k))) (if (= v nil) ES-UNDEF v)))))))
     (es-def-coll-method proto "set" 2 key name
       (fn (this items args)
-        (es-map-set-in items (if weak? (es-require-weak-key (es-arg args 0)) (es-arg args 0)) (es-arg args 1)) this))
+        (let ((k (if weak? (es-require-weak-key (es-arg args 0)) (es-arg args 0)))
+              (v (es-arg args 1)))
+          (if weak? (rawset items k v) (es-map-set-in items k v))
+          this)))
     (es-def-coll-method proto "has" 1 key name
       (fn (this items args)
         (let ((k (es-arg args 0)))
-          (and (or (not weak?) (es-weak-key? k)) (>= (es-map-find-idx items k 0 (es-arr-len items)) 0)))))
+          (if weak?
+              (and (es-weak-key? k) (not (= (rawget items k) nil)))
+              (>= (es-map-find-idx items k 0 (es-arr-len items)) 0)))))
     (es-def-coll-method proto "delete" 1 key name
       (fn (this items args)
         (let ((k (es-arg args 0)))
-          (and (or (not weak?) (es-weak-key? k))
-               (es-delete-at items (es-map-find-idx items k 0 (es-arr-len items)) (if weak? ES-NIL this))))))
+          (if weak?
+              (and (es-weak-key? k) (not (= (rawget items k) nil)) (do (rawset items k nil) #t))
+              (es-delete-at items (es-map-find-idx items k 0 (es-arr-len items)) this)))))
     (es-def-coll-method proto "getOrInsert" 2 key name
       (fn (this items args)
-        (es-map-get-or-insert items (if weak? (es-require-weak-key (es-arg args 0)) (es-arg args 0)) (fn () (es-arg args 1)))))
+        (let ((k (if weak? (es-require-weak-key (es-arg args 0)) (es-arg args 0))))
+          (if weak?
+              (let ((cur (rawget items k)))
+                (if (= cur nil) (let ((v (es-arg args 1))) (rawset items k v) v) cur))
+              (es-map-get-or-insert items k (fn () (es-arg args 1)))))))
     (es-def-coll-method proto "getOrInsertComputed" 2 key name
       (fn (this items args)
         (let ((k (if weak? (es-require-weak-key (es-arg args 0)) (es-arg args 0)))
               (cb (es-require-fn (es-arg args 1) "callback is not a function")))
-          (let ((nk (if (= k 0) 0 k)))
-            (es-map-get-or-insert items nk (fn () (es-fn-call cb ES-UNDEF (es-args-1 nk))))))))
-    (es-def-coll-ctor global name proto key "set" #t)
+          (if weak?
+              (let ((cur (rawget items k)))
+                (if (= cur nil)
+                    (let ((v (es-fn-call cb ES-UNDEF (es-args-1 k))))
+                      (rawset items k v)
+                      v)
+                    cur))
+              (let ((nk (if (= k 0) 0 k)))
+                (es-map-get-or-insert items nk (fn () (es-fn-call cb ES-UNDEF (es-args-1 nk)))))))))
+    (es-def-coll-ctor global name proto key "set" #t weak?)
     proto))
 
 ; ---- Iterator consuming & lazy loops ----

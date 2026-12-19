@@ -41,6 +41,9 @@ pub struct NotAKey;
 #[repr(C)]
 pub struct Table {
     pub marked: bool,
+    /// When true, GC treats hash-part entries as ephemerons: a value is retained only if its key
+    /// is reachable, and entries with dead keys are cleared during sweep.
+    pub weak_keys: bool,
     /// Values in the inline region after the header.
     inline: u16,
     slot_cap: u32,
@@ -97,6 +100,7 @@ impl Table {
             };
             t.write(Table {
                 marked: false,
+                weak_keys: false,
                 inline: inline as u16,
                 slot_cap: nrec as u32,
                 shape: heap.shapes.root,
@@ -245,6 +249,15 @@ impl Table {
         // SAFETY: below the array part's length.
         unsafe { *self.arr.add(at) = v };
         true
+    }
+
+    /// Clears hash-part entries whose key is dead according to `keep` (ephemeron sweep).
+    pub fn retain_weak_entries(&mut self, mut keep: impl FnMut(Value) -> bool) {
+        for ent in self.hash.ents_mut() {
+            if !ent.0.is_nil() && !ent.1.is_nil() && !keep(ent.0) {
+                ent.1 = Value::NIL;
+            }
+        }
     }
 
     #[inline(always)]
@@ -423,7 +436,11 @@ impl Table {
         // SAFETY: a table's shape and the key `k` are live, permanent pointers.
         let len = unsafe { Shape::len(self.shape) };
         let next = match grow {
-            Grow::Create if len < MAX_FIELDS => Some(unsafe { heap.shapes.child(self.shape, k, v) }),
+            Grow::Create if len < MAX_FIELDS => match unsafe { super::shape::Shapes::existing(self.shape, k) } {
+                Some(c) => Some(unsafe { heap.shapes.fit(c, len, v) }),
+                None if unsafe { (*self.shape).can_transition() } => Some(unsafe { heap.shapes.child(self.shape, k, v) }),
+                None => None,
+            },
             // SAFETY: the child's new slot is the parent's length.
             _ => unsafe { super::shape::Shapes::existing(self.shape, k) }.map(|c| unsafe { heap.shapes.fit(c, len, v) }),
         };

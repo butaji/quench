@@ -76,3 +76,41 @@ fn variadic_arithmetic_folds_left() {
     assert_eq!(lowered("(* x)"), "x ");
     assert_eq!(lowered("'(+ 1 2 3)"), "(quote (+ 1 2 3)) ");
 }
+
+/// Pure structural `match` lowers to core `let`/`if`/`=`/`get`/`kind` and leaves ordinary calls
+/// like `(match pat arg env)` alone.
+#[test]
+fn pure_match_desugars_and_preserves_calls() {
+    let m = "(match x ((Add a b) (+ a b)) (0 0) (_ -1))";
+    let out = lowered(m);
+    assert!(out.contains("(let ((__m0 x))") && out.contains("(= (kind __m0) \"table\")") && out.contains("(= (get __m0 1) \"Add\")") && out.contains("(let ((a (get __m0 2)) (b (get __m0 3))) (+ a b))"), "{out}");
+    let path = "qc/t.qc";
+    assert!(crate::qc::purity::check(path, m).is_ok());
+    assert!(crate::qc::purity::check(path, &out).is_ok());
+    assert_eq!(lowered("(match pat arg env)"), "(match pat arg env) ");
+}
+
+/// Destructuring `let`, named `let`, `record`, threading pipes, `when`/`unless` compose fractally
+/// and lower to in-place `put!` via `unique::lower`.
+#[test]
+fn fractal_pure_sugar_lowers_and_optimizes() {
+    let destr = lowered("(let (((a _ c) pair) (x 1)) (+ a (+ c x)))");
+    assert!(destr.contains("(let ((__d0 pair) (a (get __d0 1)) (c (get __d0 3)) (x 1))"), "{destr}");
+
+    let nlet = lowered("(let loop ((t (list)) (i 1)) (if (> i 5) t (loop (conj t i) (+ i 1))))");
+    assert!(nlet.contains("letrec*") && nlet.contains("put!") && !nlet.contains("(conj"), "{nlet}");
+
+    let rec = lowered("(record \"a\" 1 \"b\" 2)");
+    assert!(rec.contains("put!") && !rec.contains("(assoc"), "{rec}");
+
+    assert_eq!(lowered("(-> x f (g 1 2))"), "(g (f x) 1 2) ");
+    assert_eq!(lowered("(->> x f (g 1 2))"), "(g 1 2 (f x)) ");
+    assert_eq!(lowered("(when c a b)"), "(if c (do a b)) ");
+    assert_eq!(lowered("(unless c a)"), "(if (not c) a) ");
+
+    let combo = "(-> (record \"k\" 1) (match ((Tag a) a) (_ (let ((x 2)) (when x x)))))";
+    let path = "qc/s.qc";
+    assert!(crate::qc::purity::check(path, combo).is_ok());
+    let out = lowered(combo);
+    assert!(crate::qc::purity::check(path, &out).is_ok());
+}

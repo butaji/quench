@@ -1,8 +1,8 @@
 //! Dev-time handler override (feature `clif`): the op handlers `crate::clif` compiled from the Blocks
 //! on disk replace the release ones, every op and every variant, so a chain that enters compiled
-//! code stays in it: cells hold the compiled handlers themselves, which dispatch to each other in
-//! Cranelift's tail convention. One entry gate of a few instructions moves `execute`'s arguments
-//! (`vm`, `pc`, `base` in r12, r13, r14 for `rust-preserve-none`) into that convention.
+//! code stays in it: cells hold the compiled handlers themselves. Compiled and interpreter handlers
+//! share one convention (`rust-preserve-none`: `vm`, `pc`, `base` in r12, r13, r14), so a cell's
+//! word is a handler of either kind and a dispatch is one tail jump to it, with no bridge.
 
 use crate::hash::FastMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -10,7 +10,7 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::block::{Atom, Ref};
 use crate::clif::region::{Code, RegionCell};
-use crate::clif::{Field, Host, HostShim, Layout, Program, TRAMPOLINES};
+use crate::clif::{Field, Host, HostShim, Layout, Program};
 
 use super::Vm;
 use super::code::{A_BYTE, B_HALF, C_HALF, HEAD, I, SITE, SITE_WORDS, jumps, words};
@@ -28,10 +28,6 @@ type Resolver<'a> = Option<&'a dyn Fn(&str) -> Option<usize>>;
 /// The compiled handler of each op (by opcode), then of each variant (at `COUNT + slot(op, fact)`;
 /// 0 where the op has none).
 static BODIES: OnceLock<Vec<usize>> = OnceLock::new();
-
-/// The entry trampoline and the stub and tier-up trampolines' addresses, installed with `BODIES`:
-/// compiled into the image (`adopt`), or by `install`.
-static TRAMPS: OnceLock<(EnterFn, usize, usize)> = OnceLock::new();
 
 /// Whether functions get tier-up stubs: the handlers are compiled and regions may be made. Set by
 /// `install` (dev) and by `adopt` of a run that allows machine code (the default; `--no-jit` is off).
@@ -54,8 +50,8 @@ thread_local! {
     static COMPILING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The handler word of a tier-up stub: `ql_tier_c` over compiled handlers, `ql_tier_n` over the
-/// interpreter's own; 0 while functions get none.
+/// The handler word of a tier-up stub (`ql_tier_n`, in the one convention); 0 while functions get
+/// none.
 static TIER_STUB: AtomicUsize = AtomicUsize::new(0);
 
 /// The source `install` compiled the handlers from.
@@ -84,18 +80,10 @@ fn table(compiled: impl Iterator<Item = usize>) -> Vec<usize> {
     t
 }
 
-/// Installs the compiled handlers (`bodies` in `handler_list()`'s order) and the trampolines
-/// `[enter, stub, tier]`. Call before the first `Vm::new`.
-fn set_compiled(bodies: impl Iterator<Item = usize>, [enter, stub, tier]: [usize; TRAMPOLINES]) -> Result<(), String> {
-    BODIES.set(table(bodies)).map_err(|_| "handlers already installed")?;
-    // SAFETY: `enter` is `ql_enter_c`, compiled with the C ABI `(I64, I64, I64) -> I8`.
-    let enter: EnterFn = unsafe { std::mem::transmute::<usize, EnterFn>(enter) };
-    TRAMPS.set((enter, stub, tier)).map_err(|_| "handlers already installed".to_string())
-}
-
-/// The installed trampolines (`set_compiled`'s).
-fn tramps() -> &'static (EnterFn, usize, usize) {
-    TRAMPS.get().expect("the trampolines of the installed handlers")
+/// Installs the compiled handlers (`bodies` in `handler_list()`'s order). Call before the first
+/// `Vm::new`.
+fn set_compiled(bodies: impl Iterator<Item = usize>) -> Result<(), String> {
+    BODIES.set(table(bodies)).map_err(|_| "handlers already installed".to_string())
 }
 
 /// The entries a tier-up stub counts before its function is compiled into a region.
@@ -198,9 +186,7 @@ fn submit(job: Job) {
 
 static TIERS: Mutex<Option<Tiers>> = Mutex::new(None);
 
-pub type EnterFn = extern "C" fn(&mut Vm, *const u64, *mut Value) -> Status;
-
-/// The tier-up stub over the interpreter's own handlers: `ql_tier_c` in their convention.
+/// The tier-up stub: counts the entry, then runs the handler the cell held.
 extern "rust-preserve-none" fn ql_tier_n(vm: &mut Vm, pc: *const u64, base: *mut Value) -> Status {
     let h = ql_tier_up(vm, pc);
     // SAFETY: `ql_tier_up` returns a handler of the interpreter's convention for the cell `pc`.
@@ -208,43 +194,12 @@ extern "rust-preserve-none" fn ql_tier_n(vm: &mut Vm, pc: *const u64, base: *mut
     become h(vm, pc, base)
 }
 
-// The region's way out to a cell running the interpreter's own handlers (`Host::bridge`): called
-// in the tail convention (vm, pc, base in rdi, rsi, rdx), it moves them to r12, r13, r14 and jumps
-// to the cell's first word.
-#[cfg(target_arch = "x86_64")]
-std::arch::global_asm!(
-    ".globl ql_bridge",
-    ".p2align 4",
-    "ql_bridge:",
-    "mov r12, rdi",
-    "mov r13, rsi",
-    "mov r14, rdx",
-    "jmp qword ptr [rsi]",
-);
-
-#[cfg(target_arch = "aarch64")]
-#[unsafe(naked)]
-unsafe extern "C" fn ql_bridge() {
-    // Cranelift `tail` passes (vm, pc, base) in (x2, x3, x4); `rust-preserve-none` uses (x20, x21, x22).
-    std::arch::naked_asm!(
-        "mov x20, x2",
-        "mov x21, x3",
-        "mov x22, x4",
-        "ldr x16, [x21]",
-        "br x16",
-    );
-}
-
-#[cfg(target_arch = "x86_64")]
-unsafe extern "C" {
-    fn ql_bridge();
-}
-
-/// Runs the interpreter's own handlers with tier-up stubs: hot functions become regions entered
-/// through gates and left through `ql_bridge`. Call before the first `Vm::new`, when no compiled
-/// handlers are installed. False where there is no bridge (not x86-64 or aarch64).
+/// Runs the handlers with tier-up stubs: hot functions become regions, entered by the cells' words
+/// like any handler. Call before the first `Vm::new`, when no compiled handlers are installed.
+/// The same on every architecture: the handlers and regions use the `preserve_none` convention
+/// (vendor/VENDOR.md), implemented for x86-64 and aarch64.
 pub fn tier_native() -> bool {
-    if !cfg!(any(target_arch = "x86_64", target_arch = "aarch64")) || BODIES.get().is_some() {
+    if BODIES.get().is_some() {
         return false;
     }
     TIER_STUB.store(ql_tier_n as super::run::Handler as usize, Ordering::Relaxed);
@@ -252,25 +207,10 @@ pub fn tier_native() -> bool {
     true
 }
 
-/// The bridge's address when the cells run the interpreter's own handlers.
-fn bridge() -> Option<usize> {
-    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-    if BODIES.get().is_none() {
-        return Some(ql_bridge as *const () as usize);
-    }
-    None
-}
-
-/// The C side of `ql_stub_c`.
-extern "C" fn ql_stub_translate(vm: &mut Vm, pc: *const u64) -> *const u64 {
-    // SAFETY: `ql_stub_c` runs only as a stub cell's handler, for the call being made.
-    unsafe { super::fun::translated(vm, pc) }
-}
-
-/// The C side of `ql_tier_c`: counts the entry at the stub cell `pc` and returns the handler the
-/// cell replaced. At `HOT` the function's cells go to the compiling thread and its stubs come out,
-/// so it runs at the interpreter's pace until that thread places its region.
-extern "C" fn ql_tier_up(_vm: &mut Vm, pc: *const u64) -> usize {
+/// The tier-up side of a stub cell: counts the entry at the stub cell `pc` and returns the handler
+/// the cell replaced. At `HOT` the function's cells go to the compiling thread and its stubs come
+/// out, so it runs at the interpreter's pace until that thread places its region.
+fn ql_tier_up(_vm: &mut Vm, pc: *const u64) -> usize {
     let at = pc as usize;
     let (saved, func) = {
         let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
@@ -334,7 +274,7 @@ fn unstub(t: &mut Tiers, func: usize) {
 /// The compiling thread's own source, for its first job when `install` set none: no op unfolded yet.
 fn build_source() -> Result<(Source, Unfold), String> {
     let (prog, unfold) = Unfold::new(&[super::ops::SOURCE.as_bytes().to_vec()], UNFOLD_TEXT)?;
-    Ok((Source { host: host(None, bridge())?, prog }, unfold))
+    Ok((Source { host: host(None)?, prog }, unfold))
 }
 
 /// Each installed handler's name by its address.
@@ -397,16 +337,6 @@ pub unsafe fn restub(c: *mut u64, h: u64) -> bool {
     }
 }
 
-/// The handler word of a function's stub cell: `ql_stub_c` once compiled handlers run, else `release`.
-pub fn stub_word(release: usize) -> usize {
-    if BODIES.get().is_some() { tramps().1 } else { release }
-}
-
-/// The compiled entry trampoline once compiled handlers are installed.
-pub fn enter_fn() -> Option<EnterFn> {
-    BODIES.get().map(|_| tramps().0)
-}
-
 /// Every (op, fact) with a variant handler, in a fixed order.
 fn variants() -> Vec<(Op, Fact)> {
     let ops = (0..COUNT).filter_map(|i| Op::from_u8(i as u8));
@@ -434,19 +364,16 @@ fn handlers() -> Vec<(String, usize)> {
 
 /// The host's description for the printer. With a `resolve` over a binary's symbols (the
 /// bootstrap's), the shims are the addresses it has them at; without, this process's.
-fn host(resolve: Resolver<'_>, bridge: Option<usize>) -> Result<Host, String> {
+fn host(resolve: Resolver<'_>) -> Result<Host, String> {
     let at = |symbol: &str, here: usize| match resolve {
         None => Ok(here),
         Some(r) => r(symbol).ok_or_else(|| format!("the binary has no symbol {symbol}")),
     };
     let shims = shims::table().into_iter().map(|s: Shim| Ok(HostShim { name: s.name, addr: at(s.symbol, s.addr)?, nargs: s.nargs, coded: s.shape == Shape::Coded })).collect::<Result<Vec<_>, String>>()?;
-    let callback = |name: &'static str, addr: usize| at(name, addr).map(|a| (name, a));
     let half = size_of::<u16>();
     Ok(Host {
         handlers: handlers(),
         shims,
-        callbacks: [callback("ql_stub_translate", ql_stub_translate as *const () as usize)?, callback("ql_tier_up", ql_tier_up as *const () as usize)?],
-        bridge,
         consts: shims::consts(),
         layout: Layout {
             head: HEAD,
@@ -467,13 +394,13 @@ fn host(resolve: Resolver<'_>, bridge: Option<usize>) -> Result<Host, String> {
 /// Call before the first `Vm::new`: cells translated earlier keep the handlers they got. Returns
 /// the number of handlers.
 pub fn install(sources: &[Vec<u8>]) -> Result<usize, String> {
-    let (host, prog) = (host(None, None)?, unfolded(sources, &crate::qc::algebra::source(UNFOLD)?)?);
+    let (host, prog) = (host(None)?, unfolded(sources, &crate::qc::algebra::source(UNFOLD)?)?);
     let image = crate::clif::compile(&host, &prog)?;
     let n = image.bodies.len();
-    set_compiled(image.bodies.iter().copied(), image.trampolines)?;
+    set_compiled(image.bodies.iter().copied())?;
     SOURCE.set(Source { host, prog }).map_err(|_| "handlers already installed")?;
     TIERED.store(true, Ordering::Relaxed);
-    TIER_STUB.store(tramps().2, Ordering::Relaxed);
+    TIER_STUB.store(ql_tier_n as super::run::Handler as usize, Ordering::Relaxed);
     std::mem::forget(image);
     Ok(n)
 }
@@ -529,7 +456,7 @@ pub fn forget(code: &[u64]) {
 /// The code image of the Blocks in `sources` for the address `base` (`crate::clif::emit`), calling the
 /// shims at the addresses `resolve` finds in the binary the image will run in.
 pub fn emit(sources: &[Vec<u8>], base: usize, resolve: Resolver<'_>) -> Result<Vec<u8>, String> {
-    crate::clif::emit(&host(resolve, None)?, &unfolded(sources, &crate::qc::algebra::source(UNFOLD)?)?, base)
+    crate::clif::emit(&host(resolve)?, &unfolded(sources, &crate::qc::algebra::source(UNFOLD)?)?, base)
 }
 
 /// Installs the handlers and trampolines of the image mapped at `base`. Call before the first
@@ -541,11 +468,11 @@ pub fn emit(sources: &[Vec<u8>], base: usize, resolve: Resolver<'_>) -> Result<V
 pub unsafe fn adopt(base: usize, tiers: bool) -> Result<usize, String> {
     let n = handlers().len();
     // SAFETY: the caller maps an image at `base`.
-    let (offsets, tramps) = unsafe { crate::clif::image_offsets(base, n)? };
-    set_compiled(offsets.into_iter().map(|at| base + at), tramps.map(|at| base + at))?;
+    let offsets = unsafe { crate::clif::image_offsets(base, n)? };
+    set_compiled(offsets.into_iter().map(|at| base + at))?;
     TIERED.store(tiers, Ordering::Relaxed);
     if tiers {
-        TIER_STUB.store(self::tramps().2, Ordering::Relaxed);
+        TIER_STUB.store(ql_tier_n as super::run::Handler as usize, Ordering::Relaxed);
     }
     Ok(n)
 }
@@ -598,7 +525,7 @@ impl Unfold {
             let i = prog.ops.iter().position(|(o, _)| o == op).ok_or_else(|| format!("no Block for {op}"))?;
             let b = to_value(&mut self.vm, prog, prog.ops[i].1);
             let r = crate::qc::mix::call(&mut self.vm, "unfold-op", &[self.defs, b]).map_err(|e| format!("unfold: {op}: {e}"))?;
-            prog.ops[i].1 = to_block(&mut self.vm, prog, r)?;
+            prog.ops[i].1 = to_block(&mut self.vm, prog, r).map_err(|e| format!("unfold: {op}: {e}"))?;
             self.done.insert(op.to_string());
         }
         Ok(())
@@ -613,15 +540,16 @@ fn to_value(vm: &mut Vm, prog: &Program, r: Ref) -> Value {
             crate::qc::mix::list(vm, &vs)
         }
         (Atom::Sym(s), _) => vm.string(s),
-        (Atom::Int(n), _) => Value::int(n),
+        (Atom::Int(n), _) => vm.int(n),
         _ => Value::NIL,
     }
 }
 
 /// QuenchCode data (tables, or Blocks of the VM's store) back as a Block of the program's store.
 fn to_block(vm: &mut Vm, prog: &mut Program, v: Value) -> Result<Ref, String> {
-    if v.is_int() {
-        return Ok(prog.b.int(v.as_int()));
+    // An integer outside the unboxed range is a BigInt on the heap: a Block integer too.
+    if let Some(crate::vm::arith::N::I(i)) = crate::vm::arith::number(v) {
+        return Ok(prog.b.int(i));
     }
     if let Some(b) = vm.str_bytes(v) {
         let b = b.to_vec();

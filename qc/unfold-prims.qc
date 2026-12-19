@@ -229,7 +229,17 @@
   (let ((name (get b 2)) (body (body-of d (get b 2))))
     (cond ((not body) (map-list (fn (a) (operand d a)) b))
           ((= (kind-of d name) "val") (list "set" (get b 3) (apply-fn d body (args-of d b 4))))
-          (else (list "do" (apply-fn d body (args-of d b 3)))))))
+          (else (effect (apply-fn d body (args-of d b 3)))))))
+; An effect's expansion as statements: its branches are statements, a constant or a sequence's
+; items are as they are, and a prim is a statement (an act or sync prim nested in no operand).
+(define (effect e)
+  (let ((h (head e)))
+    (cond ((int? e) (list "seq"))
+          ((= h "if") (list "if" (get e 2) (effect (get e 3)) (if (> (len e) 3) (effect (get e 4)) (list "seq"))))
+          ((= h "let") (list "let" (get e 2) (effect (get e 3))))
+          ((= h "seq") (map-from effect e 2 (list "seq")))
+          ((= h "prim") e)
+          (else (list "do" e)))))
 
 ; An operand: a nested value or test prim with a body is its expression (a test's as a word).
 (define (operand d a)

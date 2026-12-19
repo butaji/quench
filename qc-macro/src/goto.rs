@@ -1,7 +1,7 @@
 //! `label` and `goto` as Rust: a sequence holding labels is a state machine, one state per
 //! label-delimited segment, in a labelled loop; `(goto name)` sets the state of `name`'s segment
 //! and continues that loop. Labels are visible in their sequence and the sequences nested in it,
-//! within one function (the bytecode compiler's rules, `compile/goto.rs`).
+//! within one function (the bytecode compiler's rules).
 
 use crate::block::Ref;
 use crate::emit::{Emit, R};

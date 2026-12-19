@@ -1,6 +1,6 @@
 //! Residual program data as Blocks: what mix and the generated compilers return (their own lists
 //! are tables, a string is a symbol, `(quote "s")` a string literal, quoted source data a Block)
-//! made the bootstrap compiler's input in the VM's store, the forms `reader` would read from
+//! made the QuenchCode emitter's input in the VM's store, the forms `reader` would read from
 //! the data's text, without the text.
 //!
 //! A residual form is a Block node, made by the `code` primitive (primitives.rs) from its items.
