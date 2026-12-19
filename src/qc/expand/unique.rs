@@ -141,6 +141,9 @@ struct Sig {
     unique_result: bool,
 }
 
+/// A program function's parameter: the function and the parameter's position.
+type Param = (Ref, usize);
+
 struct Program {
     fns: HashMap<Ref, Function>,
     sigs: HashMap<Ref, Sig>,
@@ -166,33 +169,43 @@ impl Program {
         self.sigs.get(self.owners.get(&callee)?)
     }
 
-    /// Consumed parameters: the least fixpoint (a parameter passed on to a consumed one is consumed).
+    /// Consumed parameters: the least fixpoint (a parameter passed on to a consumed one is
+    /// consumed), by propagation. Each linear parameter's body is read once, for whether an update
+    /// takes it and which parameters it is passed to; consumption then flows back along those.
     fn infer_consumed(&mut self, b: &Blocks) {
-        loop {
-            let found: Vec<(Ref, usize)> = self
-                .fns
-                .iter()
-                .flat_map(|(n, f)| f.params.iter().enumerate().map(move |(i, p)| (*n, f, i, *p)))
-                .filter(|&(n, f, i, p)| !self.sigs[&n].consumed[i] && linear(b, &f.body, p) && f.body.iter().any(|&e| self.updates(b, e, p)))
-                .map(|(n, _, i, _)| (n, i))
-                .collect();
-            if found.is_empty() {
-                return;
+        let mut passed_to: HashMap<Param, Vec<Param>> = HashMap::new();
+        let mut work = Vec::new();
+        for (&n, f) in &self.fns {
+            for (i, &p) in f.params.iter().enumerate().filter(|&(_, &p)| linear(b, &f.body, p)) {
+                let (mut updated, mut to) = (false, Vec::new());
+                f.body.iter().for_each(|&e| self.flows(b, e, p, &mut updated, &mut to));
+                if updated {
+                    work.push((n, i));
+                }
+                to.into_iter().for_each(|t| passed_to.entry(t).or_default().push((n, i)));
             }
-            for (n, i) in found {
-                self.sigs.get_mut(&n).expect("a program function").consumed[i] = true;
+        }
+        while let Some((n, i)) = work.pop() {
+            let consumed = &mut self.sigs.get_mut(&n).expect("a program function").consumed[i];
+            if !*consumed {
+                *consumed = true;
+                work.extend(passed_to.get(&(n, i)).into_iter().flatten());
             }
         }
     }
 
-    /// Whether `e` updates `x` or passes it to a consumed parameter.
-    fn updates(&self, b: &Blocks, e: Ref, x: Ref) -> bool {
-        let Some(items) = b.list(e) else { return false };
+    /// Where `x` goes in `e`: whether an update takes it, and the program parameters it is passed to.
+    fn flows(&self, b: &Blocks, e: Ref, x: Ref, updated: &mut bool, to: &mut Vec<Param>) {
+        let Some(items) = b.list(e) else { return };
         match b.form(e) {
-            Some(("quote", _)) => false,
-            Some((ASSOC | CONJ, [t, ..])) if *t == x => true,
-            _ if items.first().and_then(|&h| self.sig(h)).is_some_and(|s| items[1..].iter().zip(&s.consumed).any(|(a, c)| *c && *a == x)) => true,
-            _ => items.iter().any(|&i| self.updates(b, i, x)),
+            Some(("quote", _)) => {}
+            Some((ASSOC | CONJ, [t, ..])) if *t == x => *updated = true,
+            _ => {
+                if let Some(&owner) = items.first().and_then(|h| self.owners.get(h)) {
+                    to.extend(items[1..].iter().enumerate().filter(|&(_, a)| *a == x).map(|(j, _)| (owner, j)));
+                }
+                items.iter().for_each(|&i| self.flows(b, i, x, updated, to));
+            }
         }
     }
 
