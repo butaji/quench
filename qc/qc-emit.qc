@@ -333,14 +333,18 @@
 
 ; ---- values: a destination, a base, delivering a value ----
 
-; A value made by produce(r) for dst: into dst, or into a temporary that is dropped or returned.
-(define (qe-value dst produce)
-  (if (>= dst 0)
-      (produce dst)
-      (let ((r (qe-temp)))
-        (produce r)
-        (if (= dst QE-TAIL) (qe-emit (op-code "Return1") r 0 0 0))
-        (qe-restore r))))
+; A value built into dst: qe-into gives the register it is built in (dst, or a temporary), and
+; qe-done delivers it to a tail and frees the temporary. No closure: a value's builder is inline.
+(define (qe-into dst) (if (>= dst 0) dst (qe-temp)))
+(define (qe-done dst r)
+  (if (< dst 0)
+      (do (if (= dst QE-TAIL) (qe-emit (op-code "Return1") r 0 0 0))
+          (qe-restore r))))
+; One op building a value into dst: its destination first, then its operands.
+(define (qe-op-into dst op a b c)
+  (let ((r (qe-into dst)))
+    (qe-emit op r a b c)
+    (qe-done dst r)))
 
 ; The base for a value built above it: dst itself when it is the top temporary, else a fresh one.
 (define (qe-base dst)
@@ -354,7 +358,7 @@
 
 (define (qe-nil dst)
   (if (not (= dst QE-EFFECT))
-      (qe-value dst (fn (r) (qe-emit (op-code "LoadNil") r 0 0 0)))))
+      (qe-op-into dst (op-code "LoadNil") 0 0 0)))
 
 ; A sequence: every form for its effect but the last, which goes to dst.
 (define (qe-body forms dst)
@@ -373,7 +377,9 @@
          (if (= (len e) 0) (fail "qc: () is not an expression") (qe-form e dst)))
         ((= dst QE-EFFECT) nil)
         ((and (qe-sym? e) (not (qe-nil-sym? e))) (qe-variable e dst))
-        (else (qe-value dst (fn (r) (qe-atom e r))))))
+        (else (let ((r (qe-into dst)))
+                (qe-atom e r)
+                (qe-done dst r)))))
 
 (define (qe-form x dst)
   (let ((head (get x 1)) (args (qe-from x 2)))
@@ -401,8 +407,10 @@
     (cond ((and (qe-local? v) (>= dst 0))
            (if (not (= v dst)) (qe-emit (op-code "Move") dst v 0 0)))
           ((qe-local? v) (qe-emit (op-code "Return1") v 0 0 0))
-          ((= v QE-GLOBAL) (qe-value dst (fn (r) (qe-global (op-code "GetGlobal") r name))))
-          (else (qe-value dst (fn (r) (qe-emit (op-code "GetUpval") r (- v QE-UPVAL) 0 0)))))))
+          ((= v QE-GLOBAL) (let ((r (qe-into dst)))
+                             (qe-global (op-code "GetGlobal") r name)
+                             (qe-done dst r)))
+          (else (qe-op-into dst (op-code "GetUpval") (- v QE-UPVAL) 0 0)))))
 
 ; The variable a form names: a symbol other than nil.
 (define (qe-var-name e) (and (qe-sym? e) (not (qe-nil-sym? e)) e))
@@ -539,7 +547,7 @@
         (qe-all-varargs QE-ALL)
         (qe-emit (op-code "Return") m QE-ALL 0 0)
         (qe-restore m))
-      (qe-value dst (fn (r) (qe-emit (op-code "VarArg") r 0 2 0)))))
+      (qe-op-into dst (op-code "VarArg") 0 2 0)))
 
 ; The values of e in n fresh registers (nil past its values): the first register.
 (define (qe-values e n)
@@ -614,26 +622,36 @@
            (qe-at-line (get args 1) (fn () (qe-expr (get args 2) dst)))
            #t)
           ((and (= n 1) (qe-unary-op h))
-           (qe-value dst (fn (r) (qe-unary (qe-unary-op h) (get args 1) r)))
+           (let ((r (qe-into dst)))
+             (qe-unary (qe-unary-op h) (get args 1) r)
+             (qe-done dst r))
            #t)
           ((and (= n 2) (qe-binary-op h))
-           (qe-value dst (fn (r) (qe-binary h (get args 1) (get args 2) r)))
+           (let ((r (qe-into dst)))
+             (qe-binary h (get args 1) (get args 2) r)
+             (qe-done dst r))
            #t)
           ((and (= n 2) (qe-comparison h))
-           (qe-value dst (fn (r) (qe-boolean h (get args 1) (get args 2) r)))
+           (let ((r (qe-into dst)))
+             (qe-boolean h (get args 1) (get args 2) r)
+             (qe-done dst r))
            #t)
           ((and (= h "get") (= n 2))
-           (qe-value dst (fn (r) (qe-get (get args 1) (get args 2) r)))
+           (let ((r (qe-into dst)))
+             (qe-get (get args 1) (get args 2) r)
+             (qe-done dst r))
            #t)
           ((and (= h "put!") (= n 3))
            (qe-put (get args 1) (get args 2) (get args 3))
            (qe-nil dst)
            #t)
           ((and (= h "..") (>= n 2))
-           (qe-value dst (fn (r) (qe-concat args r)))
+           (let ((r (qe-into dst)))
+             (qe-concat args r)
+             (qe-done dst r))
            #t)
           ((and (= h "table") (= n 0))
-           (qe-value dst (fn (r) (qe-emit (op-code "NewTable") r 0 0 0)))
+           (qe-op-into dst (op-code "NewTable") 0 0 0)
            #t)
           ((= h "list") (qe-list-of args #f dst) #t)
           ((= h "list*") (qe-list-of args #t dst) #t)
@@ -817,7 +835,9 @@
 (define (qe-logic all args dst)
   (let ((n (len args)))
     (if (= n 0)
-        (qe-value dst (fn (r) (qe-atom-value (if all #t #f) r)))
+        (let ((r (qe-into dst)))
+          (qe-atom-value (if all #t #f) r)
+          (qe-done dst r))
         (let ((last (get args n)) (init (qe-range args 1 (- n 1))))
           (cond ((= dst QE-EFFECT)
                  (let ((decided (qe-test-logic all init (not all))))
@@ -830,10 +850,11 @@
                      (qe-land done)
                      (qe-emit (op-code "Return1") r 0 0 0)
                      (qe-restore r))))
-                (else (qe-value dst (fn (r)
+                (else (let ((r (qe-into dst)))
                         (let ((done (qe-deciders all init r)))
                           (qe-expr last r)
-                          (qe-land done))))))))))
+                          (qe-land done))
+                        (qe-done dst r))))))))
 
 ; Each operand into r, with a jump taken when it decides an `and` (all) or `or`.
 (define (qe-deciders all operands r)
@@ -1184,7 +1205,9 @@
 
 ; Each special is (x args dst): x the whole form (quotation reads its node), args its arguments.
 (put! QE-SPECIAL "define" (fn (x args dst) (qe-define args dst)))
-(put! QE-SPECIAL "fn" (fn (x args dst) (qe-value dst (fn (r) (qe-lambda-into "fn" args r)))))
+(put! QE-SPECIAL "fn" (fn (x args dst) (let ((r (qe-into dst)))
+                                         (qe-lambda-into "fn" args r)
+                                         (qe-done dst r))))
 (put! QE-SPECIAL "let" (fn (x args dst) (qe-let args dst)))
 (put! QE-SPECIAL "letrec*" (fn (x args dst) (qe-letrec args dst)))
 (put! QE-SPECIAL "if" (fn (x args dst) (qe-if args dst)))
@@ -1215,7 +1238,9 @@
   (qe-send (get args 1) (get args 2) (qe-from args 3) dst)))
 (put! QE-SPECIAL "quote" (fn (x args dst)
   (qe-arity "quote" args 1 1)
-  (if (not (= dst QE-EFFECT)) (qe-value dst (fn (r) (qe-atom-quote x r))))))
+  (if (not (= dst QE-EFFECT)) (let ((r (qe-into dst)))
+                                (qe-atom-quote x r)
+                                (qe-done dst r)))))
 
 ; The heads that are special forms (`SPECIALS`), and the operator heads (`is_operator`'s).
 (put! QE-SPECIAL-NAMES "define" #t)
