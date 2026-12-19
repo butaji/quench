@@ -28,8 +28,9 @@
     (put! o "m" (fn (self x) (+ (get self "k") x)))
     (send o "m" 3)))
 ; Self tail calls run in constant stack, through if, cond, let, and and or: a loop of this many
-; iterations overflows any stack a call would grow.
-(define TAIL-DEPTH 10000000)
+; iterations, one past the VM's stack slots (vm::STACK_SLOTS), overflows any stack a call would
+; grow, the VM's and a native thread's alike.
+(define TAIL-DEPTH 1000001)
 (define (count-if n acc) (if (= n 0) acc (count-if (- n 1) (+ acc 1))))
 (define (count-cond n acc) (cond ((= n 0) acc) (else (let ((m (- n 1))) (count-cond m (+ acc 1))))))
 (define (count-or n) (or (= n 0) (count-or (- n 1))))

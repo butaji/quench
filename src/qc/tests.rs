@@ -116,7 +116,8 @@ fn alike(src: &[u8], install: fn(&mut Vm) -> Result<Value, Value>, want: &[&str]
 
 #[test]
 fn loop_and_call_forms_run_alike_natively_and_as_bytecode() {
-    alike(include_bytes!("forms.qc"), crate::qc::native::forms::install, &["15", "6", "5", "7", "10070401", "7", "true", "8", "10000000", "10000000", "true", "false"]);
+    let depth = (crate::vm::STACK_SLOTS + 1).to_string();
+    alike(include_bytes!("forms.qc"), crate::qc::native::forms::install, &["15", "6", "5", "7", "10070401", "7", "true", "8", &depth, &depth, "true", "false"]);
 }
 
 #[test]

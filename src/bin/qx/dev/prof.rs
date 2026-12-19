@@ -1,6 +1,6 @@
-//! `qx prof FILE.lua [args]`: which primitives a program is made of. The counting build (cargo
-//! feature `prof`, `vm/prof.rs`) gives the dynamic count of each op and of each pair of ops
-//! executed one after the other; callgrind on the engine beside `qx` gives the Ir each op's handler
+//! `qx prof FILE.lua [args]`: which primitives a program is made of, and which functions run them.
+//! The counting build (cargo feature `prof`, `vm/prof.rs`) gives the dynamic count of each op, of
+//! each pair of ops executed one after the other and of the ops each function ran; callgrind on the engine beside `qx` gives the Ir each op's handler
 //! spends, so Ir per execution reads off it. The counts come from the dev-fast counting build
 //! (no rebuild when nothing changed), the Ir from the optimized engine as it is.
 
@@ -13,21 +13,30 @@ use super::valgrind::by_function;
 /// The profile and target directory of the counting build, beside the main target directory.
 const COUNTING_PROFILE: &str = "dev-fast";
 const COUNTING_DIR: &str = "prof";
-/// Pairs shown.
+/// Pairs shown, and functions.
 const TOP_PAIRS: usize = 20;
+const TOP_FUNCTIONS: usize = 30;
 /// A handler function is `...::h_OP`.
 const HANDLER: &str = "::h_";
 
-/// Op pair counts from the counting engine's stderr, and the program's own stderr lines.
-fn counts(stderr: &str) -> (HashMap<(String, String), u64>, Vec<String>) {
-    let (mut pairs, mut rest) = (HashMap::new(), Vec::new());
+/// What the counting engine reported: op pair counts and ops per function.
+#[derive(Default)]
+struct Counts {
+    pairs: HashMap<(String, String), u64>,
+    functions: Vec<(u64, String)>,
+}
+
+/// The counts from the counting engine's stderr, and the program's own stderr lines.
+fn counts(stderr: &str) -> (Counts, Vec<String>) {
+    let (mut c, mut rest) = (Counts::default(), Vec::new());
     for line in stderr.lines() {
         match line.strip_prefix(ql::vm::PROF_TAG).map(|l| l.split_whitespace().collect::<Vec<_>>()).as_deref() {
-            Some(["pair", a, b, n]) => _ = pairs.insert((a.to_string(), b.to_string()), n.parse().unwrap_or(0)),
+            Some(["pair", a, b, n]) => _ = c.pairs.insert((a.to_string(), b.to_string()), n.parse().unwrap_or(0)),
+            Some(["fn", f, n]) => c.functions.push((n.parse().unwrap_or(0), f.to_string())),
             _ => rest.push(line.to_string()),
         }
     }
-    (pairs, rest)
+    (c, rest)
 }
 
 /// Ir spent in each op's handler (self cost), by op name.
@@ -49,12 +58,13 @@ pub fn command(args: &[String]) -> Result<(), String> {
     let dir = target.join(COUNTING_DIR);
     build::run(cargo(COUNTING_PROFILE, &dir, &["prof"], false))?;
     let counting = Command::new(engine_in(&dir, COUNTING_PROFILE)?).args(args).stdout(Stdio::null()).output().map_err(|e| e.to_string())?;
-    let (pairs, noise) = counts(&String::from_utf8_lossy(&counting.stderr));
+    let (counted, noise) = counts(&String::from_utf8_lossy(&counting.stderr));
     noise.iter().for_each(|l| eprintln!("{l}"));
     let engine = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name(ENGINE);
     let scratch = std::env::temp_dir().join(format!("qx-prof-{}.out", std::process::id()));
     let (total, functions) = by_function(&engine, args, &scratch)?;
-    show(&pairs, &handler_ir(&functions), total);
+    show(&counted.pairs, &handler_ir(&functions), total);
+    show_functions(counted.functions);
     Ok(())
 }
 
@@ -76,6 +86,16 @@ fn show(pairs: &HashMap<(String, String), u64>, ir: &HashMap<String, u64>, total
     println!("{:<22} {:>12} {:>6}", "pair", "count", "%");
     for ((a, b), &n) in pairs.into_iter().take(TOP_PAIRS) {
         println!("{:<22} {n:>12} {:>5.1}%", format!("{a} {b}"), pct(n, dispatched));
+    }
+}
+
+/// The functions that ran the most ops.
+fn show_functions(mut functions: Vec<(u64, String)>) {
+    let all: u64 = functions.iter().map(|(n, _)| n).sum();
+    functions.sort_by(|a, b| b.cmp(a));
+    println!("\n{:<40} {:>12} {:>6}", "function", "ops", "%");
+    for (n, f) in functions.into_iter().take(TOP_FUNCTIONS) {
+        println!("{f:<40} {n:>12} {:>5.1}%", pct(n, all));
     }
 }
 
