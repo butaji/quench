@@ -23,6 +23,18 @@
 ; (va-rest va i), all residual as themselves.
 
 (define (bta-error msg) (fail (.. "mix bta: " msg)))
+
+; A code form as text for an error message: a list as (a b ...), an atom as itself.
+(define (form-text x)
+  (cond ((= (kind x) "table") (.. "(" (form-items x 1) ")"))
+        ((= (kind x) "string") x)
+        ((or (= (kind x) "int") (= (kind x) "float")) (.. x))
+        (else (kind x))))
+(define (form-items x i)
+  (cond ((> i (len x)) "")
+        ((= i (len x)) (form-text (get x i)))
+        (else (.. (form-text (get x i)) " " (form-items x (+ i 1))))))
+
 (define (sym? t) (= (kind t) "string"))
 (define (pair? t) (= (kind t) "table"))
 
@@ -67,7 +79,7 @@
     (cond ((= e "nil") (list "const" nil))
           (slot (list "var" slot))
           ((get CONSTS e) (list "glob" e))
-          ((get FNS e) (bta-error (.. "a function as a value: " e)))
+          ((get FNS e) (bta-error (.. "a function as a value: " (form-text e))))
           (else (list "ext" e)))))
 
 (define (rs-form e sc fi fp)
@@ -147,7 +159,7 @@
           (list "cell" slot (rs x sc fi fp) (rs-let e (+ j 1) inner fi fp) name mut)))))
 
 (define (local-slot x sc)
-  (or (and (sym? x) (lookup sc x)) (bta-error (.. "not a local: " x))))
+  (or (and (sym? x) (lookup sc x)) (bta-error (.. "not a local: " (form-text x)))))
 
 ; (fn (params...) body...): fi gets the parameters' slots; they are the steal candidates inside.
 (define (rs-fn e sc fi fp)

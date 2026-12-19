@@ -239,10 +239,10 @@ fn js_num_to_exp(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     if n.is_nan() || n.is_infinite() { return ret_str(vm, a, format_js_num(n).as_bytes()); }
     let frac = if a.n >= 2 && vm.arg(a, 1) != Value::NIL {
         let d = to_int_or_zero(farg(vm, a, 1));
-        if !(0.0..=100.0).contains(&d) {
+        if d == -1.0 { None }
+        else if !(0.0..=100.0).contains(&d) {
             return Err(js_err(vm, "RangeError", "toExponential() argument must be between 0 and 100"));
-        }
-        Some(d as usize)
+        } else { Some(d as usize) }
     } else { None };
     ret_str(vm, a, format_exp_str(n, frac).as_bytes())
 }
