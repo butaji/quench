@@ -4725,6 +4725,16 @@
           (rawset ctx "source" (if (es-str? src) src (es-json-str val))))
       (es-fn-call reviver holder (es-args-3 name val ctx)))))
 
+(define (es-json-def-quiet o k val)
+  (let ((d (table)))
+    (rawset d "value" val)
+    (rawset d "writable" #t)
+    (rawset d "enumerable" #t)
+    (rawset d "configurable" #t)
+    (if (es-proxy? o)
+        (es-define-prop o k d)
+        (pcall (fn () (es-define-prop o k d))))))
+
 (define (es-json-revive-arr arr i n reviver snap src)
   (js-tick)
   (if (< i n)
@@ -4732,7 +4742,7 @@
         (let ((ne (es-json-revive arr k reviver snap src)))
           (if (es-undef? ne)
               (es-obj-delete arr k)
-              (pcall (fn () (es-def-data-desc arr k ne #t #t #t)))))
+              (es-json-def-quiet arr k ne)))
         (es-json-revive-arr arr (+ i 1) n reviver snap src))))
 
 (define (es-json-revive-obj o ks i n reviver snap src)
@@ -4742,7 +4752,7 @@
         (let ((ne (es-json-revive o k reviver snap src)))
           (if (es-undef? ne)
               (es-obj-delete o k)
-              (pcall (fn () (es-def-data-desc o k ne #t #t #t)))))
+              (es-json-def-quiet o k ne)))
         (es-json-revive-obj o ks (+ i 1) n reviver snap src))))
 
 (define (es-json-str v)

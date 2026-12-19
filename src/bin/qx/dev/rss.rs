@@ -112,13 +112,12 @@ mod platform {
     }
 }
 
-fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+pub fn command(args: &[String]) -> Result<(), String> {
     let Some((cmd, rest)) = args.split_first() else {
-        eprintln!("usage: peak-rss CMD ARGS...");
-        std::process::exit(2);
+        return Err("usage: qx rss CMD ARGS...".into());
     };
     let mut command = Command::new(cmd);
     command.args(rest).stdout(Stdio::null());
     println!("{}", platform::measure(&mut command));
+    Ok(())
 }
