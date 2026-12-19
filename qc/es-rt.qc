@@ -3630,7 +3630,7 @@
                       (if (> len 4294967295)
                           (es-throw-range-error "Invalid array length"))
                       (let ((a (es-arr-new))) (rawset a "length" len) a))))
-    (if (not (es-arr? orig))
+    (if (not (es-is-array? orig))
         (make-plain)
         (let ((c (es-obj-get orig "constructor")))
           (cond ((es-undef? c) (make-plain))
@@ -3651,7 +3651,7 @@
       (do (es-obj-set-with out "length" k #t) out)
       (let ((ks (es-num-to-str i)))
         (if (es-arr-has o ks)
-            (es-def-data-desc out (es-num-to-str k) (es-obj-get o ks) #t #t #t))
+            (es-from-async-set-el out k (es-obj-get o ks)))
         (es-arr-slice-from-obj-k o (+ i 1) n out (+ k 1)))))
 
 (define (es-norm-idx v len def)
@@ -3737,7 +3737,7 @@
       (let ((i (es-arg idxs j)))
         (let ((ks (es-num-to-str i)))
           (if (es-arr-has a ks)
-              (es-def-data-desc out ks (es-fn-call cb ta (es-args-3 (es-obj-get a ks) i a)) #t #t #t)))
+              (es-from-async-set-el out i (es-fn-call cb ta (es-args-3 (es-obj-get a ks) i a)))))
         (es-arr-map-sp a cb ta idxs (+ j 1) n out))))
 
 (define (es-arr-map a cb ta i len out)
@@ -3748,7 +3748,7 @@
       (if (>= i len) out
           (let ((ks (es-num-to-str i)))
             (if (es-arr-has a ks)
-                (es-def-data-desc out ks (es-fn-call cb ta (es-args-3 (es-obj-get a ks) i a)) #t #t #t))
+                (es-from-async-set-el out i (es-fn-call cb ta (es-args-3 (es-obj-get a ks) i a))))
             (es-arr-map a cb ta (+ i 1) len out)))))
 
 (define (es-arr-filter-sp a cb ta idxs j n out to)
@@ -3760,7 +3760,7 @@
           (let ((next-to (if (es-arr-has a ks)
                              (let ((v (es-obj-get a ks)))
                                (if (es-to-bool (es-fn-call cb ta (es-args-3 v i a)))
-                                   (do (es-def-data-desc out (es-num-to-str to) v #t #t #t) (+ to 1))
+                                   (do (es-from-async-set-el out to v) (+ to 1))
                                    to))
                              to)))
             (es-arr-filter-sp a cb ta idxs (+ j 1) n out next-to))))))
@@ -3776,7 +3776,7 @@
             (let ((next-to (if (es-arr-has a ks)
                                (let ((v (es-obj-get a ks)))
                                  (if (es-to-bool (es-fn-call cb ta (es-args-3 v i a)))
-                                     (do (es-def-data-desc out (es-num-to-str to) v #t #t #t) (+ to 1))
+                                     (do (es-from-async-set-el out to v) (+ to 1))
                                      to))
                                to)))
               (es-arr-filter a cb ta (+ i 1) len out next-to))))))
@@ -3873,7 +3873,7 @@
       k
       (let ((ks (es-num-to-str i)))
         (if (es-arr-has src ks)
-            (es-def-data-desc out (es-num-to-str k) (es-obj-get src ks) #t #t #t))
+            (es-from-async-set-el out k (es-obj-get src ks)))
         (es-arr-concat-spread out src (+ i 1) n (+ k 1)))))
 
 (define (es-arr-concat-args out args i n k)
@@ -3882,8 +3882,13 @@
       k
       (let ((x (es-arg args i)))
         (let ((nk (if (es-arr-spreadable? x)
-                      (es-arr-concat-spread out x 0 (es-to-len (es-obj-get x "length")) k)
-                      (do (es-def-data-desc out (es-num-to-str k) x #t #t #t) (+ k 1)))))
+                      (let ((len (es-to-len (es-obj-get x "length"))))
+                        (if (> (+ k len) 9007199254740991)
+                            (es-throw-type-error "Invalid array length"))
+                        (es-arr-concat-spread out x 0 len k))
+                      (do (if (> (+ k 1) 9007199254740991)
+                              (es-throw-type-error "Invalid array length"))
+                          (es-from-async-set-el out k x) (+ k 1)))))
           (es-arr-concat-args out args (+ i 1) n nk)))))
 
 (define (es-arr-to-locale-str a i n acc)
@@ -4970,9 +4975,9 @@
       (let ((ks (es-num-to-str i)))
         (let ((nk (if (es-arr-has a ks)
                       (let ((el (es-obj-get a ks)))
-                        (if (and (> depth 0) (es-arr? el))
+                        (if (and (> depth 0) (es-is-array? el))
                             (es-arr-flat-into el (- depth 1) 0 (es-to-len (es-obj-get el "length")) out k)
-                            (do (es-def-data-desc out (es-num-to-str k) el #t #t #t) (+ k 1))))
+                            (do (es-from-async-set-el out k el) (+ k 1))))
                       k)))
           (es-arr-flat-into a depth (+ i 1) len out nk)))))
 
