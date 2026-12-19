@@ -42,7 +42,7 @@
 ; makes a new table (a static map of static entries stays static).
 (define PRIMS (tag-set '("+" "-" "*" "/" "//" "%" "^" "&" "|" "~" "<<" ">>" "=" "<" "<=" ">" ">="
                         "not" "len" "get" ".." "list" "table" "kind" "op-code" "put!" "assoc"
-                        "stable" "stable-field" "method" "list*")))
+                        "stable" "stable-field" "method" "list*" "int+" "int-" "int*" "float/")))
 (define N-ARY (tag-set '("list" "table")))
 
 ; The program being analyzed: function infos by name, constant names, structural functions.

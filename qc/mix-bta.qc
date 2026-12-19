@@ -657,7 +657,7 @@
 (put! AT "steal" (fn (e fi) (list (if (dyn? fi (get e 2)) "STEALD" "STEAL") (get e 2) (get e 3) (annot (get e 4) fi) (annot (get e 5) fi) (annot (get e 6) fi))))
 (put! AT "cget" (fn (e fi) (if (dyn? fi (get e 2)) (box-op "get" (get e 2) (list) fi) (list "CGET" (get e 2)))))
 (put! AT "cset" (fn (e fi) (if (dyn? fi (get e 2)) (box-op "put!" (get e 2) (list (get e 3)) fi) (list "CSET" (get e 2) (annot (get e 3) fi)))))
-(put! AT "for" (fn (e fi) (at-from (list "FOR" (get e 2)) e 3 fi)))
+(put! AT "for" (fn (e fi) (let ((out (at-from (list "FOR" (get e 2)) e 3 fi))) (push out (if (get (get fi "assigned") (get e 2)) #t #f)) out)))
 (put! AT "at" (fn (e fi) (if (st? e) (annot (get e 3) fi) (list "ATL" (annot (get e 2) fi) (annot (get e 3) fi)))))
 (put! AT "loop" (fn (e fi) (list "WHILED" (annot (get e 2) fi) (annot (get e 3) fi))))
 (put! AT "forin" (fn (e fi) (at-from (list "FORIN" (get e 2)) e 3 fi)))
