@@ -1715,7 +1715,9 @@
     (if (es-nil? nk)
         out
         (do (if (and (or (es-str? nk) (and include-syms (es-sym? nk)))
-                     (not (and (es-str? nk) (= (ES-STR-BYTE nk 1) 35)))
+                     (not (and (es-str? nk)
+                               (or (= (ES-STR-BYTE nk 1) 35)
+                                   (and (= (ES-STR-BYTE nk 1) 91) (= (ES-STR-BYTE nk 2) 91)))))
                      (not (and (es-arr? o) (= nk "length") (not include-non-enum))))
                 (let ((descs (rawget o ES-DESCS-KEY)))
                   (let ((d (if (es-nil? descs) nil (rawget descs nk))))
