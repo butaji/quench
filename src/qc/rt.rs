@@ -68,11 +68,7 @@ pub fn table(vm: &mut Vm) -> Value {
 pub fn list(vm: &mut Vm, items: &[Value]) -> Value {
     let t = vm.table_with(items.len(), 0);
     for (i, &v) in items.iter().enumerate() {
-        // SAFETY: `t` is the table made above, and nothing collects until it is returned.
-        let table = unsafe { &mut *t.as_ptr::<Table>() };
-        if v.is_nil() || table.arr().len() != i || !table.try_push_item(v) {
-            let _ = vm.set(t, Value::int(FIRST + i as i64), v);
-        }
+        let _ = vm.set(t, Value::int(FIRST + i as i64), v);
     }
     t
 }
@@ -104,9 +100,6 @@ pub fn cell_get(vm: &mut Vm, c: Value) -> Value {
 /// the array part, which only the set does).
 #[inline(always)]
 pub fn cell_set(vm: &mut Vm, c: Value, v: Value) {
-    if !v.is_nil() && c.is(TAG_TABLE) && unsafe { &mut *c.as_ptr::<Table>() }.set_arr((FIRST - 1) as usize, v) {
-        return;
-    }
     let _ = vm.set(c, Value::int(FIRST), v);
 }
 
@@ -121,11 +114,7 @@ pub fn closure(vm: &mut Vm, meta: Value, id: usize, caps: &[Value]) -> Value {
     let t = vm.table_with(caps.len() + 1, 0);
     let items = std::iter::once(Value::int(id as i64)).chain(caps.iter().copied());
     for (i, v) in items.enumerate() {
-        // SAFETY: `t` is the table made above, and nothing collects until it is returned.
-        let table = unsafe { &mut *t.as_ptr::<Table>() };
-        if v.is_nil() || table.arr().len() != i || !table.try_push_item(v) {
-            let _ = vm.set(t, Value::int(CLOSURE_ID + i as i64), v);
-        }
+        let _ = vm.set(t, Value::int(CLOSURE_ID + i as i64), v);
     }
     vm.set_metatable(t, meta);
     t

@@ -7,7 +7,7 @@ use ql::Vm;
 use ql::clif::region::{Census, census};
 
 /// The most residue the AWFY regions may keep, in total.
-const RESIDUE: usize = 33_031;
+const RESIDUE: usize = 32_989;
 
 const BENCHES: &[&str] = &[
     "bounce", "cd", "deltablue", "havlak", "json", "list", "mandelbrot", "nbody", "permute", "queens", "richards", "sieve", "storage", "towers",

@@ -590,6 +590,13 @@ impl<'a, 'b> Cx<'a, 'b> {
         let p = self.prog;
         Ok(match p.sym(items[0])? {
             "r" => {
+                if self.region.is_some()
+                    && let Some(r) = self.reg_index(items)
+                    && let Some(&v) = self.known.holds.get(&r)
+                {
+                    self.path.reads.push((items.to_vec(), v));
+                    return Ok(v);
+                }
                 let a = self.reg_addr(items)?;
                 let v = self.load(a, 0);
                 self.path.reads.push((items.to_vec(), v));
