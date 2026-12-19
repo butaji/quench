@@ -115,6 +115,7 @@ fn compile_in(shared: &mut Shared, host: &Host, prog: &Program, cells: &[RegionC
 
 /// Defines `gate` as the region `entry`'s entry from a cell of the interpreter's handlers:
 /// `mov rdi, r12; mov rsi, r13; mov rdx, r14; movabs rax, entry; jmp rax` (x86-64).
+#[cfg(target_arch = "x86_64")]
 fn define_gate(module: &mut cranelift_jit::JITModule, gate: FuncId, entry: FuncId) -> R<()> {
     const MOVES: [u8; 9] = [0x4c, 0x89, 0xe7, 0x4c, 0x89, 0xee, 0x4c, 0x89, 0xf2];
     let mut bytes = MOVES.to_vec();
@@ -122,6 +123,29 @@ fn define_gate(module: &mut cranelift_jit::JITModule, gate: FuncId, entry: FuncI
     let at = bytes.len() as u32;
     bytes.extend([0; 8]);
     bytes.extend([0xff, 0xe0]);
+    let reloc = ModuleReloc { offset: at, kind: Reloc::Abs8, name: ModuleRelocTarget::from(entry), addend: 0 };
+    module.define_function_bytes(gate, 16, &bytes, &[reloc]).map_err(|e| format!("region gate: {e}"))?;
+    Ok(())
+}
+
+/// Defines `gate` as the region `entry`'s entry from a cell of the interpreter's handlers:
+/// moves `(vm, pc, base)` from `rust-preserve-none` (`x20..x22`) into Cranelift `tail` (`x2..x4`).
+#[cfg(target_arch = "aarch64")]
+fn define_gate(module: &mut cranelift_jit::JITModule, gate: FuncId, entry: FuncId) -> R<()> {
+    const INSNS: [u32; 6] = [
+        0xaa14_03e2, // mov x2, x20
+        0xaa15_03e3, // mov x3, x21
+        0xaa16_03e4, // mov x4, x22
+        0x5800_0070, // ldr x16, .+12 (offset 12 + 12 = 24)
+        0xd61f_0200, // br x16
+        0xd503_201f, // nop (aligns literal to 8 bytes at offset 24)
+    ];
+    let mut bytes = Vec::with_capacity(32);
+    for w in INSNS {
+        bytes.extend_from_slice(&w.to_le_bytes());
+    }
+    let at = bytes.len() as u32;
+    bytes.extend_from_slice(&[0u8; 8]);
     let reloc = ModuleReloc { offset: at, kind: Reloc::Abs8, name: ModuleRelocTarget::from(entry), addend: 0 };
     module.define_function_bytes(gate, 16, &bytes, &[reloc]).map_err(|e| format!("region gate: {e}"))?;
     Ok(())
