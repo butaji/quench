@@ -1,6 +1,6 @@
 //! `qx build [-o OUT]`: the runtime binary, quench. The bootstrap (the `quench-exp` beside `qx`, built by
 //! cargo with it) builds the startup heap with the Lua compiler of `qc/lua-*.qc` and the standard
-//! library of `qc/lib/*.qc` as they are on disk (`ql::qc::disk`); that heap becomes OUT's `.qdata`, `.qcode` stays an empty slot. Every build writes the
+//! library of `qc/lib/*.qc` as they are on disk (`ql::qc::disk`); that heap becomes OUT's `.qdata`, the Cranelift handlers it prints from `qc/ops` its `.qcode`. Every build writes the
 //! whole binary, atomically. Each step is skipped when the content it depends on is unchanged.
 
 use std::hash::{Hash, Hasher};
@@ -16,6 +16,8 @@ use ql::image;
 pub const DEFAULT_OUT: &str = "target/quench";
 /// Where the steps keep their results, under the crate root.
 const CACHE_DIR: &str = "target/qx-cache";
+/// The prefix of every cached `.qdata` (one per content key): a new one drops the others.
+const QDATA_PREFIX: &str = "qdata-";
 /// The bootstrap's name beside `qx`, and the argument that makes it build an image.
 const BOOTSTRAP: &str = "quench-exp";
 const IMAGE_FLAG: &str = "--image";
@@ -70,6 +72,7 @@ fn qdata(boot: &Path, sources: &[PathBuf], cached: &Path) -> Result<Vec<u8>, Str
     }
     std::fs::rename(code_path(&tmp), code_path(cached)).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, cached).map_err(|e| e.to_string())?;
+    ql::qc::boot::drop_stale(cached, QDATA_PREFIX);
     read(cached)
 }
 
@@ -102,7 +105,7 @@ pub fn build(out: &Path) -> Result<bool, String> {
     if out.exists() && std::fs::read_to_string(&stamp).is_ok_and(|k| k == built) {
         return Ok(false);
     }
-    let cached = cache.join(format!("qdata-{qdata_key}"));
+    let cached = cache.join(format!("{QDATA_PREFIX}{qdata_key}"));
     let qdata = qdata(&boot, &sources, &cached)?;
     let code = read(&code_path(&cached))?;
     let exe = image::executable(&boot_bytes, &code, &qdata)?;
