@@ -124,7 +124,6 @@ impl Cx<'_, '_> {
                 self.store_dst(args[0], code, w0, w1)?;
                 Ok((false, saved))
             }
-            Kind::Act if self.frozen_ways && name == "promote" => Ok((false, saved)),
             Kind::Act | Kind::Sync => {
                 let saved = if kind == Kind::Sync && !saved { self.save_resume(); true } else { saved };
                 self.call(&name, args)?;

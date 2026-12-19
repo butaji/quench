@@ -66,11 +66,6 @@ pub(crate) fn field_get_alt(t: Value, s: *const Site) -> Option<Value> {
     if of_shape(tp, w) { own_get(tp, w) } else { None }
 }
 
-/// Way 1 hit at site `s`: it becomes way 0 (the monomorphic entry the hot prims check first).
-pub(crate) fn promote(s: *mut Site) {
-    // SAFETY: `s` is a live site of the running function.
-    unsafe { (*s).promote() };
-}
 
 /// Whether table `tp`'s metatable has the shape and `__index` way `w` was filled with.
 #[inline(always)]
