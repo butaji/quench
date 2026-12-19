@@ -14,6 +14,7 @@ use crate::vm::Vm;
 mod lower;
 mod lower_expr;
 mod re;
+mod re_fast;
 pub mod rt;
 pub use rt::open;
 use lower::Lower;

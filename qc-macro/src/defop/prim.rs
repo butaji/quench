@@ -123,6 +123,7 @@ fn from_word(sym: &str, w: T) -> R<T> {
             let ty = rust_ty(sym)?;
             par(w).id("as").id("usize").id("as").add(ty)
         }
+        "vm" => t().id("unsafe").brace(t().p("&").id("mut").p("*").paren(par(w).id("as").id("usize").id("as").p("*").id("mut").add(path_of("crate::vm::Vm")))),
         other => return Err(format!("prim signature: no word for {other}")),
     })
 }
