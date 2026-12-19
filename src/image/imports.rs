@@ -94,7 +94,8 @@ const fn entries() -> [NativeFn; COUNT] {
 pub const SECTION: &str = ".qimports";
 
 #[used]
-#[unsafe(link_section = ".qimports")]
+#[cfg_attr(target_os = "macos", unsafe(link_section = "__DATA,__qimports"))]
+#[cfg_attr(not(target_os = "macos"), unsafe(link_section = ".qimports"))]
 pub static IMPORTS: Imports = Imports { magic: MAGIC, abi: ABI, count: COUNT, entries: entries() };
 
 /// The ABI hash of the table in `section`, the `.qimports` bytes of a bootstrap.

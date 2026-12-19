@@ -31,6 +31,12 @@ pub const LUA_INTERP: Interpreter = Interpreter {
     entry: "li-run",
 };
 
+pub const JS_INTERP: Interpreter = Interpreter {
+    name: "js",
+    source: &["qc/interp-core.qc", "qc/js-interp.qc"],
+    entry: "ji-run",
+};
+
 /// An interpreter's division: its one argument, the program, static.
 const INTERP_DIVISION: [bool; 1] = [false];
 /// The specializer's entry and division: the program static, its static values and prefix dynamic.
