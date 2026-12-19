@@ -784,6 +784,7 @@ dependencies = [
  "cranelift-frontend",
  "cranelift-native",
  "libc",
+ "memchr",
  "oxc_allocator",
  "oxc_ast",
  "oxc_parser",
