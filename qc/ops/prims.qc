@@ -313,6 +313,7 @@
         (none))))
 (defprim len-raw opt prim::len_raw 6)
 (defprim new-table val Vm::new_table 40)
+(defprim js-alloc try Vm::js_alloc 40)
 (defprim set-list act Vm::set_list 12)
 
 ; Frame data: upvalues, closures, varargs.

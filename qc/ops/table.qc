@@ -43,6 +43,10 @@
   (seq (prim new-table (r a) vm (n b) (n c))
        (call gc-point)))
 
+(defop (JsAlloc)
+  (seq (prim js-alloc (r a) vm (r b) (k c))
+       (call gc-point)))
+
 (defop (SetList) (rt (prim set-list vm base (n a) (n b) (n c))))
 
 ; #R[b]: a table without a metatable directly, else the runtime (strings, __len, errors).

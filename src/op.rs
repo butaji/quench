@@ -153,6 +153,8 @@ ops! {
     JsTest,
     /// R[a] = if R[b] is table or function { R[b] } else { R[a] }
     JsNewRet,
+    /// R[a] = new 4-slot JS instance with metatable K[c][R[b]] (else calls jf-fn-mt)
+    JsAlloc,
     /// if truthy(R[b]) != c then pc += d else R[a] = R[b]
     TestSet,
     /// pc += d

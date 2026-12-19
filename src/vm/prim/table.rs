@@ -279,6 +279,25 @@ impl Vm {
         self.heap.table_value(narr, nrec)
     }
 
+    /// Allocates a 4-slot JS instance with metatable `mts[ctor]`, calling `jf-fn-mt` on cold miss.
+    pub(crate) fn js_alloc(&mut self, ctor: Value, mts: Value) -> Result<Value, ()> {
+        let mut mt = if mts.is(TAG_TABLE) { self.raw_get(mts, ctor) } else { Value::NIL };
+        if !mt.is(TAG_TABLE) {
+            let f = self.get_global("jf-fn-mt");
+            if f.is_nil() {
+                self.err = self.error_at("js-alloc: missing jf-fn-mt");
+                return Err(());
+            }
+            mt = self.call_mm(f, &[ctor])?;
+        }
+        let t = self.heap.table(0, 4);
+        if mt.is(TAG_TABLE) {
+            // SAFETY: `t` and `mt` are live tables.
+            unsafe { (*t).set_meta(mt.as_ptr::<Table>()) };
+        }
+        Ok(Value::ptr(TAG_TABLE, t))
+    }
+
     /// R[a][first+j] = R[a+j] for j in 1 ..= n (n = 0: up to `mtop`).
     pub(crate) fn set_list(&mut self, base: *mut Value, a: usize, n: usize, first: usize) {
         // SAFETY: `mtop` ends the values when n = 0; R[a] holds the table its constructor made.
