@@ -99,7 +99,7 @@ impl<'p> Inline<'p> {
     fn callee(&self, name: Ref) -> R<(Kind, String)> {
         let name = self.program.sym(name)?;
         let p = self.program.prims.get(name).ok_or(format!("qc native: {}: no prim {name}", self.op))?;
-        Ok((p.kind, p.path.clone()))
+        Ok((p.kind.rust(), p.path.clone()))
     }
 
     fn prim(&mut self, items: &[Ref]) -> R<T> {

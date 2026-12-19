@@ -35,21 +35,23 @@ fn run_file(path: &str, name: &str, inner: &[u8]) -> Result<String, String> {
 #[test]
 fn awfy_programs_print_their_expected_output() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/bench/awfy");
-    let mut failures = Vec::new();
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
         .filter_map(|e| e.unwrap().path().file_stem().map(|s| s.to_string_lossy().into_owned()))
         .collect();
     names.sort();
     names.dedup();
-    for name in names {
+    let failures: Vec<String> = crate::parallel::map(&names, |name| {
         let want = std::fs::read_to_string(format!("{dir}/{name}.expected")).unwrap();
-        match run_awfy(&name) {
-            Ok(got) if got == want => {}
-            Ok(got) => failures.push(format!("{name}: got {got:?}, want {want:?}")),
-            Err(e) => failures.push(format!("{name}: {e}")),
+        match run_awfy(name) {
+            Ok(got) if got == want => None,
+            Ok(got) => Some(format!("{name}: got {got:?}, want {want:?}")),
+            Err(e) => Some(format!("{name}: {e}")),
         }
-    }
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 

@@ -1,7 +1,9 @@
 //! `qc_ops!("qc/ops/prims.qc", "qc/ops/math.qc", ...)`: the interpreter's handlers printed from
 //! their QuenchCode Block definitions. The program is data:
 //!
-//! - `(defprim NAME KIND RUST-FUNCTION COST)`: a primitive block, the leaf every op is composed of;
+//! - `(defprim NAME KIND RUST-FUNCTION COST [BODY])`: a primitive block, the leaf every op is
+//!   composed of, with the machine body `qc/unfold-prims.qc` unfolds (the Cranelift printer);
+//! - `(defword (NAME PARAM...) EXPR)`: a machine word a prim body uses;
 //! - `(defblock (NAME PARAM...) BLOCK)`: a named Block, inlined by `(call NAME ARG...)`;
 //! - `(defop (FAMILY PARAM...) BLOCK (OP ARG...)...)`: one op per row, its PARAMs bound to the
 //!   row's ARGs (a family without rows is the op FAMILY itself). A row `OP:FACT` is a variant: the
@@ -14,177 +16,20 @@
 
 mod block;
 mod leaf;
+pub mod model;
 pub mod native;
+mod shim;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 use proc_macro::{Literal, TokenStream};
 
-use crate::block::{Atom, Blocks, Ref};
+use crate::block::{Blocks, Ref};
 use crate::emit::R;
 use crate::reader::read_all;
 use crate::tokens::{T, t};
 
-/// How a primitive's use reads (prims.qc lists the kinds).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Val,
-    Act,
-    Opt,
-    Test,
-    Try,
-    TryAct,
-    Sync,
-    Frame,
-    End,
-}
-
-const KINDS: &[(&str, Kind)] = &[
-    ("val", Kind::Val),
-    ("act", Kind::Act),
-    ("opt", Kind::Opt),
-    // An opt over an Option already held: the same reading in Rust.
-    ("refine", Kind::Opt),
-    ("test", Kind::Test),
-    ("try", Kind::Try),
-    ("try-act", Kind::TryAct),
-    ("sync", Kind::Sync),
-    ("frame", Kind::Frame),
-    ("end", Kind::End),
-];
-
-pub struct Prim {
-    pub path: String,
-    pub kind: Kind,
-}
-
-/// The program read: primitives by name, named Blocks, and each op's instantiated Block, all in
-/// the program's store.
-pub struct Program {
-    pub b: Blocks,
-    pub prims: HashMap<String, Prim>,
-    costs: Vec<(String, i64)>,
-    blocks: HashMap<String, (Vec<String>, Ref)>,
-    ops: Vec<(String, Ref)>,
-}
-
-impl Program {
-    pub fn text(&self, r: Ref) -> String {
-        let mut out = String::new();
-        self.b.write(r, 0, &mut out);
-        out
-    }
-
-    pub fn sym(&self, r: Ref) -> R<&str> {
-        self.b.sym(r).ok_or_else(|| format!("qc_ops!: expected a symbol, got {}", self.text(r)))
-    }
-
-    pub fn list(&self, r: Ref) -> R<&[Ref]> {
-        self.b.list(r).filter(|items| !items.is_empty()).ok_or_else(|| format!("qc_ops!: expected a form, got {}", self.text(r)))
-    }
-
-    pub fn int(&self, r: Ref) -> R<i64> {
-        match self.b.atom(r) {
-            Atom::Int(n) => Ok(n),
-            _ => Err(format!("qc_ops!: expected an integer, got {}", self.text(r))),
-        }
-    }
-
-    /// `(NAME PARAM...)`.
-    fn signature(&self, r: Ref) -> R<(String, Vec<String>)> {
-        let items = self.list(r)?;
-        Ok((self.sym(items[0])?.to_string(), items[1..].iter().map(|&p| self.sym(p).map(str::to_string)).collect::<R<_>>()?))
-    }
-
-    /// The node of `items` each mapped by `f`, built in the store.
-    fn map(&mut self, items: Vec<Ref>, mut f: impl FnMut(&mut Self, Ref) -> R<Ref>) -> R<Ref> {
-        let base = self.b.base();
-        for i in items {
-            let r = f(self, i)?;
-            self.b.push(r);
-        }
-        Ok(self.b.close(base))
-    }
-
-    /// `body` with each parameter symbol replaced by its argument.
-    fn bind(&mut self, body: Ref, params: &[String], args: &[Ref]) -> Ref {
-        if let Some(s) = self.b.sym(body) {
-            return params.iter().position(|p| p == s).map_or(body, |n| args[n]);
-        }
-        match self.b.list(body) {
-            Some(items) => self.map(items.to_vec(), |p, i| Ok(p.bind(i, params, args))).unwrap_or(body),
-            None => body,
-        }
-    }
-
-    /// The definitions first, then the ops over them (a Block may name one defined later).
-    pub fn read(b: Blocks, forms: &[Ref]) -> R<Program> {
-        let mut p = Program { b, prims: HashMap::new(), costs: Vec::new(), blocks: HashMap::new(), ops: Vec::new() };
-        let mut ops = Vec::new();
-        for &form in forms {
-            let items = p.list(form)?.to_vec();
-            match p.sym(items[0])? {
-                "defprim" => p.defprim(&items)?,
-                "defblock" => {
-                    let (name, params) = p.signature(items[1])?;
-                    p.blocks.insert(name, (params, items[2]));
-                }
-                "defop" => ops.push(items),
-                other => return Err(format!("qc_ops!: unknown form {other}")),
-            }
-        }
-        ops.into_iter().try_for_each(|items| p.defop(&items))?;
-        Ok(p)
-    }
-
-    fn defprim(&mut self, items: &[Ref]) -> R<()> {
-        let &[_, name, kind, path, cost] = items else { return Err(format!("qc_ops!: bad defprim {}", self.text(items[0]))) };
-        let (cost, kind) = (self.int(cost)?, self.sym(kind)?);
-        let kind = KINDS.iter().find(|(k, _)| *k == kind).ok_or(format!("qc_ops!: unknown kind {kind}"))?.1;
-        let name = self.sym(name)?.to_string();
-        self.costs.push((name.clone(), cost));
-        self.prims.insert(name, Prim { path: self.sym(path)?.to_string(), kind });
-        Ok(())
-    }
-
-    fn defop(&mut self, items: &[Ref]) -> R<()> {
-        let (family, params) = self.signature(items[1])?;
-        let rows = &items[3..];
-        if rows.is_empty() {
-            let body = self.inline(items[2])?;
-            self.ops.push((family.clone(), body));
-        }
-        for &row in rows {
-            let row = self.list(row)?.to_vec();
-            if row.len() != params.len() + 1 {
-                return Err(format!("qc_ops!: {family}: a row does not bind {params:?}"));
-            }
-            let bound = self.bind(items[2], &params, &row[1..]);
-            let body = self.inline(bound)?;
-            self.ops.push((self.sym(row[0])?.to_string(), body));
-        }
-        Ok(())
-    }
-
-    /// Op `name`'s instantiated Block.
-    pub fn op(&self, name: &str) -> Option<Ref> {
-        self.ops.iter().find(|(o, _)| o == name).map(|&(_, b)| b)
-    }
-
-    /// `b` with every `(call NAME ARG...)` replaced by the named Block, bound.
-    fn inline(&mut self, b: Ref) -> R<Ref> {
-        let Some(items) = self.b.list(b) else { return Ok(b) };
-        let node = self.map(items.to_vec(), Self::inline)?;
-        let items = self.b.items(node.payload()).to_vec();
-        if items.first().and_then(|&h| self.b.sym(h)) != Some("call") {
-            return Ok(node);
-        }
-        let name = self.sym(items[1])?;
-        let (params, body) = self.blocks.get(name).cloned().ok_or(format!("qc_ops!: no block {name}"))?;
-        let bound = self.bind(body, &params, &items[2..]);
-        self.inline(bound)
-    }
-}
+pub use model::{Kind, Program};
 
 /// The ops' definitions, read by both stages (the handlers and natively compiled QuenchCode).
 pub const SOURCES: &[&str] = &["qc/ops/prims.qc", "qc/ops/data.qc", "qc/ops/math.qc", "qc/ops/cmp.qc", "qc/ops/table.qc", "qc/ops/call.qc", "qc/ops/loops.qc"];
@@ -212,7 +57,7 @@ pub fn expand() -> R<TokenStream> {
     for (op, body) in &program.ops {
         out = out.add(block::Printer::new(&program, op).op(*body)?);
     }
-    Ok(out.add(handler_fn(&program)).add(specialized_fn(&program)).add(operands_fn(&program)?).add(costs(&program)).into())
+    Ok(out.add(shim::expand(&program)).add(handler_fn(&program)).add(specialized_fn(&program)).add(operands_fn(&program)?).add(costs(&program)).into())
 }
 
 /// `pub const fn NAME(op: Op) -> RET { match op { Op::X => arm, ... } }`: exhaustive over `Op`.
@@ -251,7 +96,7 @@ fn operands_fn(p: &Program) -> R<T> {
     let mut arms = Vec::new();
     for (op, body) in generic(p) {
         let mut leaves = Vec::new();
-        leaf::leaves(p, *body, &mut leaves);
+        p.leaves(*body, &mut leaves);
         variant_leaves(p, op, *body)?;
         let konst: BTreeSet<&String> = leaves.iter().filter(|(kind, _)| kind == "k").map(|(_, f)| f).collect();
         let has = |k: &str| t().id(if leaves.iter().any(|(kind, _)| kind == k) { "true" } else { "false" });
@@ -270,7 +115,7 @@ fn operands_fn(p: &Program) -> R<T> {
 fn variant_leaves(p: &Program, op: &str, body: Ref) -> R<()> {
     let kinds = |b: Ref| {
         let mut l = Vec::new();
-        leaf::leaves(p, b, &mut l);
+        p.leaves(b, &mut l);
         l.into_iter().filter(|(k, _)| matches!(k.as_str(), "k" | "j" | "s")).collect::<BTreeSet<_>>()
     };
     let own = kinds(body);

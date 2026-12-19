@@ -5,9 +5,13 @@ pub mod code;
 pub mod depend;
 pub mod prim;
 pub mod fun;
+pub mod host;
 #[cfg(feature = "prof")]
 pub mod prof;
 pub mod site;
+
+/// The line prefix of the counting build's report (`prof::report`), which `qx prof` reads.
+pub const PROF_TAG: &str = "QL-PROF";
 
 mod api;
 mod blocks;
@@ -19,6 +23,10 @@ mod meta;
 pub(crate) mod ops;
 
 mod run;
+#[cfg(feature = "clif")]
+pub mod wire;
+#[cfg(feature = "clif")]
+pub mod clif;
 
 use std::alloc::{Layout, alloc_zeroed};
 
@@ -111,6 +119,7 @@ pub struct Vm {
     pub blocks: crate::block::Blocks,
     /// `block_strs[s]`: symbol `s` of `blocks` as a heap string, interned once (`adopt_syms`).
     pub(crate) block_strs: Vec<Value>,
+    pub host: host::Host,
 }
 
 fn reserve<T>(n: usize) -> *mut T {
@@ -152,6 +161,7 @@ impl Vm {
             out: Vec::with_capacity(OUT_BUFFER),
             blocks: crate::block::Blocks::default(),
             block_strs: Vec::new(),
+            host: host::Host::new(),
         };
         Ci::base_level(cis, stack);
         let mut vm = vm;

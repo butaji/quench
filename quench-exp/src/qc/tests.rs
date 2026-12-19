@@ -1,11 +1,9 @@
 //! QuenchCode end to end on the VM: programs compiled by the bootstrap and by the generated
 //! compiler (the native seed) run alike, with one function tree.
 
-use crate::block::Blocks;
 use crate::proto::Proto;
 use crate::qc::boot::{bootstrap, compile, compiler, run};
 use crate::qc::primitives::register;
-use crate::qc::reader::read_all;
 use crate::value::Value;
 use crate::vm::Vm;
 
@@ -30,6 +28,14 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("(define (root n) (for (i 1 100) (if (= (* i i) n) (return i))) -1) (root 49)", "7"),
     ("(define (f) (return) 5) (f)", "nil"),
     ("(let ((o (table))) (put! o \"k\" 5) (put! o \"m\" (fn (self x) (+ (get self \"k\") x))) (send o \"m\" 3))", "8"),
+];
+
+/// Pure table updates: the bootstrap lowers them in place where the value is unique, the generated
+/// compiler copies; both give the same values.
+const PURE_PROGRAMS: &[(&str, &str)] = &[
+    ("(define (fill t i n) (if (> i n) t (fill (conj t (* i i)) (+ i 1) n))) (get (fill (list) 1 5) 5)", "25"),
+    ("(let ((a (list 1 2)) (b (assoc a 1 9))) (.. (get a 1) (get b 1)))", "19"),
+    ("(let ((a (assoc (table) \"k\" 3))) (get (assoc a \"k\" 4) \"k\"))", "4"),
 ];
 
 fn vm() -> Vm {
@@ -61,41 +67,41 @@ fn same_tree(a: &Proto, b: &Proto) -> bool {
     a.protos.len() == b.protos.len() && a.protos.iter().zip(&b.protos).all(|(x, y)| same_tree(x, y))
 }
 
+#[test]
+fn pure_updates_in_place_and_copying_agree() {
+    let mut vm = vm();
+    let qc = compiler(&mut vm).unwrap();
+    for &(src, want) in PURE_PROGRAMS {
+        let boot = bootstrap(&mut vm, src.as_bytes(), "main").unwrap();
+        let hosted = compile(&mut vm, qc, src.as_bytes(), "main").unwrap();
+        assert_eq!(result(&mut vm, boot), want, "in place: {src}");
+        assert_eq!(result(&mut vm, hosted), want, "copying: {src}");
+    }
+}
+
 /// forms.qc's results, as text.
 fn listed(vm: &mut Vm, list: Value) -> Vec<String> {
     let items = vm.items(list);
     items.into_iter().map(|v| String::from_utf8_lossy(&vm.print_value(v)).into_owned()).collect()
 }
 
-/// A test program's list of results, compiled to bytecode and natively (`install`).
+/// A test program's list of results, compiled to bytecode (by the bootstrap and by the generated
+/// compiler) and natively (`install`).
 fn alike(src: &[u8], install: fn(&mut Vm) -> Result<Value, Value>, want: &[&str]) {
     let mut vm = vm();
-    let boot = bootstrap(&mut vm, src, "test").unwrap();
-    let bytecode = run(&mut vm, boot).unwrap()[0];
-    vm.registry.push(bytecode);
-    assert_eq!(listed(&mut vm, bytecode), want, "bytecode");
+    let qc = compiler(&mut vm).unwrap();
+    for (by, p) in [("bootstrap", bootstrap(&mut vm, src, "test")), ("generated", compile(&mut vm, qc, src, "test"))] {
+        let bytecode = run(&mut vm, p.unwrap()).unwrap()[0];
+        vm.registry.push(bytecode);
+        assert_eq!(listed(&mut vm, bytecode), want, "{by}");
+    }
     let native = install(&mut vm).unwrap();
     assert_eq!(listed(&mut vm, native), want, "native");
 }
 
 #[test]
 fn loop_and_call_forms_run_alike_natively_and_as_bytecode() {
-    alike(include_bytes!("forms.qc"), crate::qc::native::forms::install, &["15", "6", "5", "7", "10070401", "7", "true", "8"]);
-}
-
-#[test]
-fn core_functions_may_not_write_or_allocate() {
-    let expanded = |src: &str| {
-        let mut b = Blocks::default();
-        let forms = read_all(&mut b, src.as_bytes())?;
-        let forms = b.items(forms.payload()).to_vec();
-        crate::qc::expand::expand_all(&mut b, &forms)
-    };
-    let ok = "(edge (define (push! t v) (put! t 1 v))) (define (sq x) (let ((y x)) (set! y (* y y)) y))";
-    assert!(expanded(ok).is_ok());
-    for bad in ["(edge) (define (f t) (put! t 1 2))", "(edge) (define (f) (list 1))", "(edge (define (g! t) (put! t 1 1))) (define (f t) (g! t))"] {
-        assert!(expanded(bad).unwrap_err().contains("core function f"), "{bad}");
-    }
+    alike(include_bytes!("forms.qc"), crate::qc::native::forms::install, &["15", "6", "5", "7", "10070401", "7", "true", "8", "10000000", "10000000", "true", "false"]);
 }
 
 #[test]

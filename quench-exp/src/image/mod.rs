@@ -12,7 +12,6 @@ pub mod elf;
 pub mod imports;
 pub mod layout;
 pub mod snapshot;
-pub mod words;
 
 use elf::{PF_R, PF_W, PF_X, PT_LOAD, Phdr, Segment};
 use layout::{Header, MAGIC, PAGE, QCODE_BASE, QDATA_BASE, QDATA_RESERVE};
@@ -40,8 +39,7 @@ fn mapped(vaddr: usize) -> bool {
     })
 }
 
-/// The VM of the image this executable carries, with its thread state restored and its arena
-/// served by `alloc`; None for the bootstrap, which carries none.
+/// The VM of the image this executable carries, with its arena served by `alloc`; None for the bootstrap, which carries none.
 pub fn adopt(alloc: &ImageAlloc) -> Option<&'static mut Vm> {
     if !mapped(QDATA_BASE) {
         return None;
@@ -51,7 +49,6 @@ pub fn adopt(alloc: &ImageAlloc) -> Option<&'static mut Vm> {
     let h = unsafe { &mut *h };
     assert!(h.abi == imports::ABI, "image: built against another bootstrap's imports");
     alloc.serve(&mut h.arena);
-    words::restore(&h.words);
     // The per-process part of the startup: Lua seeds its generator from the clock and the pid.
     crate::lib::random::seed_from_clock();
     // SAFETY: the image's VM, built in place.

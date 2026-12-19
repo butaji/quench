@@ -8,12 +8,11 @@ pub mod io;
 pub mod math;
 pub mod os;
 pub mod pattern;
+pub mod prim;
 pub mod printf;
 pub mod random;
-pub mod sort;
 pub mod string;
 pub mod strmatch;
-pub mod table;
 
 use crate::value::Value;
 use crate::vm::{N, NativeFn, Vm, type_name};
@@ -22,10 +21,31 @@ use crate::vm::{N, NativeFn, Vm, type_name};
 pub fn open_all(vm: &mut Vm) {
     base::open(vm);
     string::open(vm);
-    table::open(vm);
     math::open(vm);
     os::open(vm);
     io::open(vm);
+    crate::qc::native::stdlib::open(vm);
+}
+
+/// A native whose name starts with this belongs to the library, not to Lua's globals (an iterator
+/// `ipairs` returns).
+const INTERNAL: char = '%';
+
+/// Registers natives by qualified name: `"lib.f"` is field `f` of the global table `lib` (made when
+/// absent), a name without a dot a global.
+pub fn register(vm: &mut Vm, natives: &[(&str, NativeFn)]) {
+    for &(name, f) in natives.iter().filter(|(name, _)| !name.starts_with(INTERNAL)) {
+        let Some((lib, field)) = name.split_once('.') else {
+            vm.register_native(name, f);
+            continue;
+        };
+        let mut t = vm.get_global(lib);
+        if t.is_nil() {
+            t = vm.table();
+            vm.set_global(lib, t);
+        }
+        set_field_fn(vm, t, field, f);
+    }
 }
 
 /// `luaL_where` level of the Lua code that called the running native.

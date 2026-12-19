@@ -11,18 +11,6 @@ use crate::block::{Atom, Ref};
 use crate::emit::R;
 use crate::tokens::{T, t};
 
-/// Collects the operand leaves `(KIND FIELD ...)` of `b` (kind k, j, s ...).
-pub fn leaves(p: &Program, b: Ref, out: &mut Vec<(String, String)>) {
-    let Some(items) = p.b.list(b) else { return };
-    if let [kind, field, ..] = *items
-        && let (Some(kind), Some(field)) = (p.b.sym(kind), p.b.sym(field))
-        && kind.len() == 1
-    {
-        out.push((kind.to_string(), field.to_string()));
-    }
-    items.iter().for_each(|&i| leaves(p, i, out));
-}
-
 /// The temporaries `(t N)` a handler's own body binds (not its `rt` handlers').
 pub fn temps(p: &Program, b: Ref, out: &mut std::collections::BTreeSet<i64>) {
     let Some(items) = p.b.list(b) else { return };

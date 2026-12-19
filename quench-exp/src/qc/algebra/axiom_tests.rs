@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::qc::mix::{call, data, list, shown, text, vm_with_mix};
-use crate::dev::laws::laws;
+use crate::laws;
 
 laws! {
 
@@ -52,7 +52,7 @@ fn l7_guards_count_retests() {
 #[law]
 fn l7_check_once_everywhere() {
     let mut vm = axiom_vm();
-    let interp = concat!(include_str!("../../../qc/interp-core.qc"), include_str!("../../../qc/qc-interp.qc"));
+    let interp = &sources(crate::qc::mix::project::QC_INTERP.source).unwrap();
     load_source(&mut vm, interp, "qc-interp").unwrap();
     let programs = [
         "(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))) (fib 20)",

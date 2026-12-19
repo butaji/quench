@@ -64,6 +64,61 @@ fn build_image(args: &[&[u8]]) -> Result<(), String> {
     std::fs::write(path(out), qdata).map_err(|e| format!("{}: {e}", path(out).display()))
 }
 
+/// `run [--clif | --clif-image] script.lua args...`: `--clif` first compiles the op Blocks in
+/// `qc/ops/*.qc` with Cranelift, in memory, and runs on those handlers; `--clif-image` emits them as
+/// a code image, maps it and adopts it (dev builds with the `clif` feature).
+#[cfg(feature = "clif")]
+fn dev_run(mut args: Vec<&[u8]>) -> Vec<&[u8]> {
+    if args.first() != Some(&b"run".as_slice()) {
+        return args;
+    }
+    args.remove(0);
+    let mode: Option<fn(&[Vec<u8>]) -> Result<String, String>> = match args.first().copied() {
+        Some(b"--clif") => Some(clif_install),
+        Some(b"--clif-image") => Some(clif_image),
+        _ => None,
+    };
+    if let Some(mode) = mode {
+        let flag = String::from_utf8_lossy(args.remove(0)).into_owned();
+        let start = std::time::Instant::now();
+        match ops_sources().and_then(|s| mode(&s)) {
+            Ok(done) if std::env::var_os("QX_TIMING").is_some() => eprintln!("{done} in {:.1} ms", start.elapsed().as_secs_f64() * 1e3),
+            Ok(_) => {}
+            Err(e) => std::process::exit(fail(&format!("{flag}: {e}"))),
+        }
+    }
+    args
+}
+
+/// The op Blocks' sources on disk (`QX_OPS` names the directory), in name order.
+#[cfg(feature = "clif")]
+fn ops_sources() -> Result<Vec<Vec<u8>>, String> {
+    let dir = std::env::var("QX_OPS").unwrap_or_else(|_| "qc/ops".into());
+    let mut paths: Vec<_> = std::fs::read_dir(&dir).map_err(|e| format!("{dir}: {e}"))?.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "qc")).collect();
+    paths.sort();
+    paths.iter().map(|p| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))).collect()
+}
+
+#[cfg(feature = "clif")]
+fn clif_install(sources: &[Vec<u8>]) -> Result<String, String> {
+    Ok(format!("clif: {} handlers compiled", ql::vm::clif::install(sources)?))
+}
+
+/// Where the test image is mapped: the address a code segment is built for (dev check of the image path).
+#[cfg(feature = "clif")]
+const IMAGE_BASE: usize = 0x1_0000_0000;
+
+/// The Blocks emitted as an image for `IMAGE_BASE`, mapped there as a loader would and adopted: the
+/// path the shipped binary takes, within one process.
+#[cfg(feature = "clif")]
+fn clif_image(sources: &[Vec<u8>]) -> Result<String, String> {
+    let image = ql::vm::clif::emit(sources, IMAGE_BASE, None)?;
+    dev_clif::map_image(IMAGE_BASE, &image)?;
+    // SAFETY: the image was emitted for `IMAGE_BASE` and is mapped there.
+    let n = unsafe { ql::vm::clif::adopt(IMAGE_BASE)? };
+    Ok(format!("clif image: {n} ops, {} bytes, emitted and adopted", image.len()))
+}
+
 #[cold]
 #[inline(never)]
 fn fail(e: &str) -> c_int {
@@ -78,6 +133,8 @@ extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
     // SAFETY: the C runtime passes `argc` NUL-terminated strings.
     let arg = |i: usize| unsafe { CStr::from_ptr(*argv.add(i)) }.to_bytes();
     let args: Vec<&[u8]> = (1..argc as usize).map(arg).collect();
+    #[cfg(feature = "clif")]
+    let args = dev_run(args);
     // SAFETY: setting a signal's disposition.
     unsafe { signal(SIGPIPE, SIG_IGN) };
     let r = match args.split_first() {

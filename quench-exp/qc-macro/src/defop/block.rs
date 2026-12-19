@@ -171,7 +171,7 @@ impl<'p> Printer<'p> {
     fn callee(&self, name: Ref) -> R<(Kind, String)> {
         let name = self.program.sym(name)?;
         let p = self.program.prims.get(name).ok_or(format!("qc_ops!: {}: no prim {name}", self.op))?;
-        Ok((p.kind, if p.kind == Kind::End { name } else { &p.path }.to_string()))
+        Ok((p.kind.rust(), if p.kind == Kind::End { name } else { &p.path }.to_string()))
     }
 
     /// `vm.save(next);` unless the path saved it.
@@ -205,7 +205,7 @@ impl<'p> Printer<'p> {
                 go(Self::save(saved).add(pre).add(tried(call)).p(";"), true)
             }
             Kind::End => self.end(&f, args).map(|code| (code, Flow { ends: true, saved })),
-            Kind::Opt | Kind::Test => Err(format!("qc_ops!: {}: guard {} outside if", self.op, self.program.sym(items[0])?)),
+            Kind::Opt | Kind::Refine | Kind::Test => Err(format!("qc_ops!: {}: guard {} outside if", self.op, self.program.sym(items[0])?)),
         }
     }
 

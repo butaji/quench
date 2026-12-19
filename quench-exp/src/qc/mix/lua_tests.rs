@@ -5,7 +5,7 @@ use super::*;
 use crate::qc::primitives::take_proto;
 
 /// lua-interp with the core it shares with qc-interp.
-const LUA_INTERP: &str = super::project::LUA_INTERP.source;
+static LUA_INTERP: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| sources(super::project::LUA_INTERP.source).unwrap());
 
 /// A VM with mix, lua-interp and Lua's library, `arg` = {"1", inner, "1"} as AWFY reads it.
 fn lua_vm(inner: &[u8]) -> Vm {
@@ -13,7 +13,7 @@ fn lua_vm(inner: &[u8]) -> Vm {
     crate::lib::open_all(&mut vm);
     // Lua's `load` until the generated compiler (the second projection) takes it over.
     crate::lua::load::install(&mut vm).unwrap();
-    load_source(&mut vm, LUA_INTERP, "lua-interp").unwrap();
+    load_source(&mut vm, &LUA_INTERP, "lua-interp").unwrap();
     let arg = vm.table();
     for (i, a) in [b"1".as_slice(), inner, b"1"].into_iter().enumerate() {
         let a = vm.string(a);
@@ -35,7 +35,7 @@ enum Projection<'a> {
 fn residual_of(vm: &mut Vm, by: Projection, chunk: Value) -> Result<Value, String> {
     let residual = match by {
         Projection::First => {
-            let prog = data(vm, LUA_INTERP)?;
+            let prog = data(vm, &LUA_INTERP)?;
             let entry = vm.string(b"li-run");
             let division = list(vm, &[Value::FALSE]);
             let svals = list(vm, &[chunk]);
@@ -81,17 +81,21 @@ fn tests_lua(by: Projection) -> (Vec<String>, Vec<String>) {
         .collect();
     names.sort();
     names.dedup();
-    let (mut pass, mut fail) = (Vec::new(), Vec::new());
-    for name in names {
+    let results = crate::parallel::map(&names, |name| {
         let want = std::fs::read_to_string(format!("{dir}/{name}.expected")).unwrap_or_default();
         let src = std::fs::read(format!("{dir}/{name}.lua")).unwrap();
         let mut vm = lua_vm(b"1");
         match projection_counted(&mut vm, by, &src, &format!("{name}.lua")) {
-            Ok((_, got, _)) if got == want => pass.push(name),
-            Ok((_, got, _)) => fail.push(format!("{name}: got {got:?}")),
-            Err(e) => fail.push(format!("{name}: {}", e.lines().next().unwrap_or(""))),
+            Ok((_, got, _)) if got == want => Ok(name.clone()),
+            Ok((_, got, _)) => Err(format!("{name}: got {got:?}")),
+            Err(e) => Err(format!("{name}: {}", e.lines().next().unwrap_or(""))),
         }
-    }
+    });
+    let (mut pass, mut fail) = (Vec::new(), Vec::new());
+    results.into_iter().for_each(|r| match r {
+        Ok(name) => pass.push(name),
+        Err(why) => fail.push(why),
+    });
     (pass, fail)
 }
 
@@ -158,19 +162,20 @@ fn awfy(by: Projection, label: &str) -> Vec<String> {
         .collect();
     names.sort();
     names.dedup();
-    let mut report = Vec::new();
     let only = std::env::var("QL_AWFY").ok();
-    for name in names.into_iter().filter(|n| only.as_ref().is_none_or(|o| o == n)) {
+    names.retain(|n| only.as_ref().is_none_or(|o| o == n));
+    let report = crate::parallel::map(&names, |name| {
         let want = std::fs::read_to_string(format!("{dir}/{name}.expected")).unwrap();
         let src = std::fs::read(format!("{dir}/{name}.lua")).unwrap();
         let mut vm = lua_vm(if name == "cd" { b"2" } else { b"1" });
         let got = projection_counted(&mut vm, by, &src, &format!("{name}.lua"));
-        let hand = lua_qc_instructions(&src, &name);
+        // After the projection: a second VM resets this thread's cells (stdout, programs).
+        let hand = lua_qc_instructions(&src, name);
         match got {
-            Ok((_, out, n)) => report.push(format!("{name}: {} {label} {n} lua.qc {hand}", if out == want { "ok" } else { "WRONG" })),
-            Err(e) => report.push(format!("{name}: {}", e.lines().take(3).collect::<Vec<_>>().join(" | "))),
+            Ok((_, got, n)) => format!("{name}: {} {label} {n} lua.qc {hand}", if got == want { "ok" } else { "WRONG" }),
+            Err(e) => format!("{name}: {}", e.lines().take(3).collect::<Vec<_>>().join(" | ")),
         }
-    }
+    });
     report
 }
 

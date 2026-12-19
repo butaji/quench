@@ -53,6 +53,8 @@ pub(crate) fn execute(vm: &mut Vm) -> Status {
     let (pc, base) = unsafe { ((*vm.ci).pc, (*vm.ci).base) };
     // SAFETY: as `dispatch!`.
     let h = unsafe { std::mem::transmute::<u64, Handler>(*pc) };
+    #[cfg(feature = "clif")]
+    let h = super::clif::entry(h);
     #[cfg(feature = "prof")]
     super::prof::count(h as usize as u64);
     h(vm, pc, base)

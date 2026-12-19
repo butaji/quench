@@ -4,12 +4,11 @@
 use super::*;
 use crate::vm::ops::PRIMS;
 use crate::qc::mix::{call, shown, vm_with_mix};
-use crate::dev::laws::laws;
+use crate::laws;
 
 laws! {
 
-const GEN: &str = include_str!("gen.qc");
-const LAW_SRC: &str = include_str!("laws.qc");
+const LAW_SRC: &str = "src/qc/algebra/laws.qc";
 /// Cases per law, and the seed that names them.
 const CASES: i64 = 2000;
 const SEED: i64 = 20_261_218;
@@ -17,9 +16,7 @@ const SEED: i64 = 20_261_218;
 fn law_vm() -> (Vm, Value) {
     let (mut vm, qc) = vm_with_mix().unwrap();
     load(&mut vm).unwrap();
-    load_source(&mut vm, GEN, "gen").unwrap();
-    load_source(&mut vm, LAW_SRC, "laws").unwrap();
-    call(&mut vm, "rng-seed!", &[Value::int(SEED)]).unwrap();
+    load_source(&mut vm, &sources(&[GEN, LAW_SRC]).unwrap(), "laws").unwrap();
     (vm, qc)
 }
 
@@ -30,7 +27,7 @@ fn eval(vm: &mut Vm, src: &str) -> String {
 }
 
 fn law(vm: &mut Vm, name: &str) -> Value {
-    call(vm, name, &[Value::int(CASES)]).unwrap_or_else(|e| panic!("{name}: {e}"))
+    call(vm, name, &[Value::int(CASES), Value::int(SEED)]).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
 #[law]
@@ -121,7 +118,7 @@ fn fold_specializes_to_its_algebra() {
         let proto = crate::qc::mix::compile_data(&mut vm, qc, residual, alg).unwrap_or_else(|e| panic!("{e}\n{text}"));
         let f = crate::qc::boot::run(&mut vm, proto).unwrap()[0];
         vm.registry.push(f);
-        eval(&mut vm, "(define PROBE (gen-block 3 WHOLE-CALLS 0))");
+        eval(&mut vm, &format!("(define PROBE (val (gen-block 3 WHOLE-CALLS 0 {SEED})))"));
         let b = vm.get_global("PROBE");
         let got = vm.call(f, &[b, Value::NIL]).unwrap()[0];
         let want = eval(&mut vm, &format!("(cata {alg} PROBE nil)"));

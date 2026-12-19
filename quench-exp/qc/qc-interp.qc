@@ -55,7 +55,7 @@
 
 (define QI-SPECIAL (qi-tags '("quote" "if" "cond" "and" "or" "do" "let" "set!" "while" "define" "fn"
                               "return" "break" "for" "send" "call*" "return*" "list*" "let-values"
-                              "set-values!" "forin")))
+                              "set-values!" "forin" "pure")))
 (define QI-PRIMS (qi-tags '("+" "-" "*" "/" "//" "%" "^" "&" "|" "~" "<<" ">>" "=" "<" "<=" ">" ">="
                             "not" "len" "get" "put!" ".." "list" "table")))
 
@@ -65,7 +65,7 @@
         ((= h "cond") (qi-cond e 2 env))
         ((= h "and") (qi-logic #t e 2 env))
         ((= h "or") (qi-logic #f e 2 env))
-        ((= h "do") (qi-body e 2 env))
+        ((or (= h "do") (= h "pure")) (qi-body e 2 env))
         ((= h "let") (qi-let (get e 2) 1 e env))
         ((= h "set!") (ic-set (get e 2) (qi-ev (get e 3) env) env))
         ((= h "while") (qi-while e env))

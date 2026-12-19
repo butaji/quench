@@ -3,8 +3,12 @@
 //! bootstrap Block compiler (`compile_chunk`) takes that to prototypes. Running a chunk, and taking
 //! its prototype.
 
+use std::path::{Path, PathBuf};
+
 use crate::block::Ref;
+use crate::hash::hash_bytes;
 use crate::proto::Proto;
+use crate::qc::image;
 use crate::qc::compile::compile_chunk;
 use crate::qc::expand::expand_all;
 use crate::qc::reader::{read_all, read_data};
@@ -21,8 +25,18 @@ pub fn run(vm: &mut Vm, p: Proto) -> Result<Vec<Value>, String> {
     vm.call(f, &[]).map_err(|e| error(vm, e))
 }
 
-/// The generated QuenchCode compiler, qc/gen/qc-compiler.qc.
-pub const SEED: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/gen/qc-compiler.qc"));
+/// The generated QuenchCode compiler's path, relative to the crate root.
+macro_rules! seed_path {
+    () => {
+        "qc/gen/qc-compiler.qc"
+    };
+}
+#[cfg(test)]
+pub(crate) use seed_path;
+pub const SEED_PATH: &str = seed_path!();
+
+/// The generated QuenchCode compiler, as built in.
+pub const SEED: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", seed_path!()));
 
 /// The QuenchCode compiler (the seed, compiled to bytecode by the bootstrap when QuenchCode first
 /// needs compiling) installed on `vm`: its generating function, rooted.
@@ -33,7 +47,7 @@ pub fn compiler(vm: &mut Vm) -> Result<Value, String> {
 /// The QuenchCode compiler from the seed text `seed` (a session reads it from disk, so a
 /// regenerated seed takes effect without a rebuild).
 pub fn compiler_of(vm: &mut Vm, seed: &str) -> Result<Value, String> {
-    let proto = bootstrap(vm, seed.as_bytes(), "qc-compiler")?;
+    let proto = seed_proto(vm, seed)?;
     let f = run(vm, proto)?.first().copied().ok_or("qc: the seed has no entry")?;
     vm.registry.push(f);
     Ok(f)
@@ -86,6 +100,46 @@ fn chunk(vm: &mut Vm, r: Value) -> String {
         out.push('\n');
     }
     out
+}
+
+/// The seed's prototype: its image when one was written for this seed text by this executable
+/// (the Block compiler and the image format are the executable's), else the Block compiler's
+/// compilation, whose image is then written for the next run.
+fn seed_proto(vm: &mut Vm, seed: &str) -> Result<Proto, String> {
+    let path = seed_image_path(seed);
+    if let Some(bytes) = path.as_ref().and_then(|p| std::fs::read(p).ok())
+        && let Ok(p) = vm.with_blocks(|vm, b| image::read(vm, b, &bytes))
+    {
+        return Ok(p);
+    }
+    let proto = bootstrap(vm, seed.as_bytes(), "qc-compiler")?;
+    if let Some(path) = path {
+        write_atomically(&path, &vm.with_blocks(|vm, b| image::write(vm, b, &proto)));
+    }
+    Ok(proto)
+}
+
+/// Where the image of `seed` made by the running executable lives: beside the executable, named
+/// by the seed text's hash and length and the executable's size and modification time.
+fn seed_image_path(seed: &str) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let meta = exe.metadata().ok()?;
+    let stamp = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+    let name = format!("seed-{:08x}-{}-{}-{stamp}.img", hash_bytes(seed.as_bytes()), seed.len(), meta.len());
+    Some(exe.parent()?.join(SEED_IMAGES).join(name))
+}
+
+/// The directory of seed images beside the executable.
+const SEED_IMAGES: &str = "qc-images";
+
+/// Writes `bytes` to `path` through a temporary file renamed over it, so a concurrent reader sees
+/// a whole image or none; a failure leaves the next run to compile again.
+fn write_atomically(path: &Path, bytes: &[u8]) {
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let written = path.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && std::fs::write(&tmp, bytes).is_ok();
+    if !(written && std::fs::rename(&tmp, path).is_ok()) {
+        _ = std::fs::remove_file(&tmp);
+    }
 }
 
 /// Program data compiled by the QuenchCode compiler `qc`: the chunk's prototype.

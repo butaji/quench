@@ -13,10 +13,9 @@
 //! function of its op (`words`), so a handler steps to the next cell by a constant.
 
 use super::ops::{operands, specialized};
-use super::run::{HANDLERS, Handler};
+use super::run::HANDLERS;
 use super::site::{Fact, Site};
 use crate::op::{COUNT, Ins, Op};
-use crate::proto::Proto;
 use crate::value::Value;
 
 /// The words every cell starts with: the handler and the instruction.
@@ -142,25 +141,40 @@ impl I {
     }
 }
 
+/// The handler a cell of `op` starts with: the release table's, or the dev override's (`clif`).
+#[cfg(not(feature = "clif"))]
+#[inline(always)]
+fn handler_word(op: Op) -> u64 {
+    HANDLERS[op as usize] as usize as u64
+}
+
+#[cfg(feature = "clif")]
+fn handler_word(op: Op) -> u64 {
+    super::clif::handler_word(op as usize, HANDLERS[op as usize] as usize) as u64
+}
+
 /// Points cell `c` at its op's generic handler.
 pub fn generic(c: *mut u64) {
     let op = Op::from_u8(I(c).ins().code()).expect("a translated cell's op");
     // SAFETY: a cell starts with its handler word.
-    unsafe { *c = HANDLERS[op as usize] as Handler as usize as u64 };
+    unsafe { *c = handler_word(op) };
 }
 
 /// Points cell `c` at its op's variant specialized to `fact`, if the op has one.
 pub fn specialize(c: *mut u64, fact: Fact) {
     let op = Op::from_u8(I(c).ins().code()).expect("a translated cell's op");
     if let Some(h) = specialized(op, fact) {
+        #[cfg(feature = "clif")]
+        let h = super::clif::variant_word(op, fact, h as usize);
         // SAFETY: as `generic`.
         unsafe { *c = h as usize as u64 };
     }
 }
 
-/// The threaded code of `p`, and the word offset where each instruction's cell starts.
-pub fn translate(p: &Proto) -> (Box<[u64]>, Box<[u32]>) {
-    let ops: Vec<Op> = p.code.iter().map(|i| Op::from_u8(i.code()).unwrap_or_else(|| panic!("{}: unknown opcode", p.name))).collect();
+/// The threaded code of instructions `ins` (of the function `name`, with constants `consts`), and
+/// the word offset where each instruction's cell starts.
+pub fn translate(ins: &[Ins], consts: &[Value], name: &str) -> (Box<[u64]>, Box<[u32]>) {
+    let ops: Vec<Op> = ins.iter().map(|i| Op::from_u8(i.code()).unwrap_or_else(|| panic!("{name}: unknown opcode"))).collect();
     let mut starts = Vec::with_capacity(ops.len() + 1);
     let mut at = 0;
     for &op in &ops {
@@ -170,13 +184,13 @@ pub fn translate(p: &Proto) -> (Box<[u64]>, Box<[u32]>) {
     starts.push(at as u32);
     let mut code = vec![0u64; at].into_boxed_slice();
     let base = code.as_mut_ptr();
-    for (n, (&op, &ins)) in ops.iter().zip(&p.code).enumerate() {
+    for (n, (&op, &ins)) in ops.iter().zip(ins).enumerate() {
         let cell = &mut code[starts[n] as usize..starts[n + 1] as usize];
-        cell[0] = HANDLERS[op as usize] as Handler as usize as u64;
+        cell[0] = handler_word(op);
         cell[HEAD - 1] = ins.0;
         if jumps(op) {
             let to = n as isize + 1 + ins.sd();
-            assert!((0..ops.len() as isize).contains(&to), "{}: jump out of the code", p.name);
+            assert!((0..ops.len() as isize).contains(&to), "{name}: jump out of the code");
             // SAFETY: a cell start inside the code.
             cell[TARGET] = unsafe { base.add(starts[to as usize] as usize) } as u64;
         }
@@ -188,7 +202,7 @@ pub fn translate(p: &Proto) -> (Box<[u64]>, Box<[u32]>) {
                 Field::B => ins.b(),
                 Field::C => ins.c(),
             };
-            let kv = *p.consts.get(k).unwrap_or_else(|| panic!("{}: no constant {k}", p.name));
+            let kv = *consts.get(k).unwrap_or_else(|| panic!("{name}: no constant {k}"));
             cell[konst_at(op)] = kv.0;
             if let Some(fact) = Fact::of_constant(kv) {
                 specialize(cell.as_mut_ptr(), fact);

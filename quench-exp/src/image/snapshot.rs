@@ -4,7 +4,6 @@
 use super::alloc::ImageAlloc;
 use super::arena::Arena;
 use super::layout::{HEAP_START, Header, MAGIC, QDATA_BASE, QDATA_RESERVE};
-use super::words;
 use crate::vm::Vm;
 
 const PROT_READ: i32 = 1;
@@ -44,7 +43,6 @@ pub fn build(alloc: &ImageAlloc, startup: impl FnOnce() -> Result<Vm, String>) -
         (&raw mut (*h).magic).write(MAGIC);
         (&raw mut (*h).abi).write(super::imports::ABI);
         (&raw mut (*h).vm).write(vm);
-        (&raw mut (*h).words).write(words::save());
         Ok(std::slice::from_raw_parts(QDATA_BASE as *const u8, (*arena).top - QDATA_BASE))
     }
 }

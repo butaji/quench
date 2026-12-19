@@ -6,64 +6,56 @@
 ; fallback, a Seq; (call name arg...) the defblock's body with its parameters bound, which the
 ; handler inlines. An op's Block is its family's with the row's arguments for the parameters.
 
+(pure
+
 (define EMPTY (list "seq"))
-(define OP-BLOCKS (table))
-(define DEFBLOCKS (table))
-(define OP-NAMES (list))
-; Each prim's kind (prims.qc): which uses are guards; and its fast-path cost in Ir.
-(define PRIM-KIND (table))
-(define PRIM-COST (table))
-; Each budget of qc/budgets.qc by name: its limit, unit and owner.
-(define BUDGETS (table))
+; The budget of qc/budgets.qc named `name`: its limit.
 (define (budget-limit name) (get (get BUDGETS name) "limit"))
 
 ; Tree t with each parameter name ps[i] replaced by as[i].
 (define (subst t ps as)
-  (cond ((= (kind t) "table")
-         (let ((out (table)) (i 1))
-           (while (<= i (len t))
-             (put! out i (subst (get t i) ps as))
-             (set! i (+ i 1)))
-           out))
+  (cond ((= (kind t) "table") (subst-from t ps as 1 (table)))
         ((= (kind t) "string") (subst-name t ps as 1))
         (else t)))
+(define (subst-from t ps as i out)
+  (if (> i (len t)) out (subst-from t ps as (+ i 1) (assoc out i (subst (get t i) ps as)))))
 
 (define (subst-name s ps as i)
   (cond ((> i (len ps)) s)
         ((= (get ps i) s) (get as i))
         (else (subst-name s ps as (+ i 1)))))
 
-(define (rest t i)
-  (let ((out (list)))
-    (while (<= i (len t))
-      (put! out (+ (len out) 1) (get t i))
-      (set! i (+ i 1)))
-    out))
+(define (rest t i) (rest-from t i (list)))
+(define (rest-from t i out) (if (> i (len t)) out (rest-from t (+ i 1) (conj out (get t i)))))
+
+; ---- the model: the forms of qc/ops/*.qc and qc/budgets.qc as data ----
+;
+; A fold over the forms: the op Blocks by name (OP-BLOCKS) in order (OP-NAMES), the defblocks
+; (DEFBLOCKS), each prim's kind (prims.qc, which uses are guards) and fast-path cost in Ir
+; (PRIM-KIND, PRIM-COST), and each budget by name with its limit, unit and owner (BUDGETS). The
+; host binds each field as the global of its name.
+(define (ops-model forms)
+  (ops-from forms 1 (record-of (list "OP-BLOCKS" (table) "OP-NAMES" (list) "DEFBLOCKS" (table)
+                                     "PRIM-KIND" (table) "PRIM-COST" (table) "BUDGETS" (table)))))
+(define (ops-from forms i m) (if (> i (len forms)) m (ops-from forms (+ i 1) (ops-add m (get forms i)))))
+
+(define (ops-add m d)
+  (let ((h (get d 1)))
+    (cond ((= h "defop") (load-defop m d))
+          ((= h "defblock") (model-put m "DEFBLOCKS" (get (get d 2) 1) d))
+          ((= h "defprim") (model-put (model-put m "PRIM-KIND" (get d 2) (get d 3)) "PRIM-COST" (get d 2) (get d 5)))
+          ((= h "defbudget") (model-put m "BUDGETS" (get d 2) (record-of (list "limit" (get d 3) "unit" (get d 4) "owner" (get d 5)))))
+          (else m))))
+(define (model-put m field k v) (assoc m field (assoc (get m field) k v)))
 
 ; (defop (family param...) block row...): each row (OP arg...) an op; no rows, the family is one.
-(define (load-defop! d)
-  (let ((head (get d 2)) (block (get d 3)) (i 4))
-    (if (< (len d) 4) (add-op! (get head 1) block))
-    (while (<= i (len d))
-      (let ((row (get d i)))
-        (add-op! (get row 1) (subst block (rest head 2) (rest row 2))))
-      (set! i (+ i 1)))))
-
-(define (add-op! name block)
-  (put! OP-BLOCKS name block)
-  (put! OP-NAMES (+ (len OP-NAMES) 1) name))
-
-; The forms of qc/ops/*.qc and qc/budgets.qc as data: defops, defblocks, the defprims' kinds and
-; costs, and the budgets.
-(define (load-ops! forms)
-  (let ((i 1))
-    (while (<= i (len forms))
-      (let ((d (get forms i)))
-        (cond ((= (get d 1) "defop") (load-defop! d))
-              ((= (get d 1) "defblock") (put! DEFBLOCKS (get (get d 2) 1) d))
-              ((= (get d 1) "defprim") (put! PRIM-KIND (get d 2) (get d 3)) (put! PRIM-COST (get d 2) (get d 5)))
-              ((= (get d 1) "defbudget") (put! BUDGETS (get d 2) (record-of (list "limit" (get d 3) "unit" (get d 4) "owner" (get d 5)))))))
-      (set! i (+ i 1)))))
+(define (load-defop m d)
+  (if (< (len d) 4) (add-op m (get (get d 2) 1) (get d 3)) (defop-rows m d 4)))
+(define (defop-rows m d i)
+  (if (> i (len d)) m
+      (defop-rows (add-op m (get (get d i) 1) (subst (get d 3) (rest (get d 2) 2) (rest (get d i) 2))) d (+ i 1))))
+(define (add-op m name block)
+  (model-put (assoc m "OP-NAMES" (conj (get m "OP-NAMES") name)) "OP-BLOCKS" name block))
 
 ; ---- the coalgebra ----
 
@@ -84,12 +76,11 @@
 
 ; A call's kids: its nested-prim arguments (evaluated first), a ("block" name) leaf naming the
 ; defblock, then the defblock's body.
-(define (call-args b)
-  (let ((out (list)) (i 3))
-    (while (<= i (len b))
-      (if (and (= (kind (get b i)) "table") (= (get (get b i) 1) "prim")) (put! out (+ (len out) 1) (get b i)))
-      (set! i (+ i 1)))
-    out))
+(define (call-args b) (call-args-from b 3 (list)))
+(define (call-args-from b i out)
+  (cond ((> i (len b)) out)
+        ((nested-prim? (get b i)) (call-args-from b (+ i 1) (conj out (get b i))))
+        (else (call-args-from b (+ i 1) out))))
 
 (define (call-kid b i)
   (let ((args (call-args b)))
@@ -100,15 +91,11 @@
 
 ; A call's arguments as its body sees them: a nested prim's value, ("v" i) for the i-th, already
 ; computed (so its prims count once), any other argument itself.
-(define (call-values b)
-  (let ((out (list)) (n 0) (i 3))
-    (while (<= i (len b))
-      (let ((a (get b i)))
-        (if (nested-prim? a)
-            (do (set! n (+ n 1)) (put! out (- i 2) (list "v" n)))
-            (put! out (- i 2) a)))
-      (set! i (+ i 1)))
-    out))
+(define (call-values b) (call-values-from b 3 0 (list)))
+(define (call-values-from b i n out)
+  (cond ((> i (len b)) out)
+        ((nested-prim? (get b i)) (call-values-from b (+ i 1) (+ n 1) (conj out (list "v" (+ n 1)))))
+        (else (call-values-from b (+ i 1) n (conj out (get b i))))))
 
 (define (ops-leaf b) b)
 (define OPS (record-of '("shape" "ops-shape" "arity" "ops-arity" "kid" "ops-kid" "leaf" "ops-leaf")))
@@ -134,15 +121,14 @@
 ;
 ; The prims a Block applies and the defblocks it calls, transitively: the inputs (with the algebra
 ; sources) a builder keys a Block's cached results by.
-(define (deps-leaf leaf ctx)
-  (let ((out (set-of (get leaf 2))) (i 3))
-    (while (<= i (len leaf))
-      (if (nested-prim? (get leaf i)) (set! out (set-union out (deps-leaf (get leaf i) ctx))))
-      (set! i (+ i 1)))
-    out))
+(define (deps-leaf leaf ctx) (deps-from leaf ctx 3 (set-of (get leaf 2))))
+(define (deps-from leaf ctx i out)
+  (cond ((> i (len leaf)) out)
+        ((nested-prim? (get leaf i)) (deps-from leaf ctx (+ i 1) (set-union out (deps-leaf (get leaf i) ctx))))
+        (else (deps-from leaf ctx (+ i 1) out))))
 (define (deps-if c t e ctx) (set-union c (set-union t e)))
 (define (deps-loop c b ctx) (set-union c b))
 (define DEPS (record-of '("prim" "deps-leaf" "seq-unit" "no-set" "seq-cat" "set-union" "call-unit" "no-set"
                           "call-cat" "set-union" "if" "deps-if" "loop" "deps-loop")))
 (define (block-deps b) (joined-list (set-names (hylo DEPS OPS b nil))))
-(define (joined-list names) ((get table "sort") names) names)
+(define (joined-list names) ((get table "sort") names) names))

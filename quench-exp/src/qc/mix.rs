@@ -7,43 +7,39 @@ use crate::block::Ref;
 use crate::block::write::write_str;
 use crate::proto::Proto;
 use crate::qc::primitives;
+use crate::qc::algebra::{FOLD, source, sources};
 use crate::qc::{boot, mixrt};
 use crate::value::{TAG_BLOCK, TAG_TABLE, Value};
 use crate::vm::{N, Vm};
 
 /// mix's sources in load order: the specializer with its folding of facts and the recursion scheme (a subject
 /// program), the resolution of subject programs to core terms, and the binding-time analysis with the `mix` entry.
-pub const MIX: [&str; 3] = [
-    concat!(
-        include_str!("../../qc/mix-spec.qc"),
-        include_str!("../../qc/mix-fold.qc"),
-        include_str!("../../qc/mix-values.qc"),
-        include_str!("../../qc/mix-cells.qc"),
-        include_str!("../../qc/fold.qc")
-    ),
-    include_str!("../../qc/mix-resolve.qc"),
-    include_str!("../../qc/mix-bta.qc"),
+/// Read from disk when used (`algebra::sources`), so an edit needs no rebuild.
+pub const MIX: [&[&str]; 3] = [
+    &["qc/mix-spec.qc", "qc/mix-fold.qc", "qc/mix-values.qc", "qc/mix-cells.qc", FOLD],
+    &["qc/mix-resolve.qc"],
+    &["qc/mix-bta.qc"],
 ];
 /// The specializer alone: the subject program of the second and third projections.
-pub const SPEC: &str = MIX[0];
+pub const SPEC: &[&str] = MIX[0];
 /// What a subject program running unspecialized needs beyond QuenchCode (cells).
-pub const PRELUDE: &str = include_str!("../../qc/mix-prelude.qc");
+pub const PRELUDE: &str = "qc/mix-prelude.qc";
 /// The source-level Block grammar (`block-program?`).
-pub const BLOCK: &str = include_str!("../../qc/block.qc");
+pub const BLOCK: &str = "qc/block.qc";
 
 pub fn shown(vm: &mut Vm, e: Value) -> String {
     String::from_utf8_lossy(&vm.print_value(e)).into_owned()
 }
 
-/// A VM with the compiler primitives, mix's runtime, mix and qc.qc: qc.qc's compile function.
+/// A VM with the compiler primitives, mix's runtime, mix and the QuenchCode compiler: its generating function.
 pub fn vm_with_mix() -> Result<(Vm, Value), String> {
     let mut vm = Vm::new();
     primitives::register(&mut vm);
     mixrt::register(&mut vm);
     let qc = boot::compiler(&mut vm)?;
-    load_source(&mut vm, &MIX.concat(), "mix")?;
-    load_source(&mut vm, PRELUDE, "mix-prelude")?;
-    load_source(&mut vm, BLOCK, "block")?;
+    load_source(&mut vm, &sources(&MIX.concat())?, "mix")?;
+    load_source(&mut vm, &source(PRELUDE)?, "mix-prelude")?;
+    load_source(&mut vm, &source(BLOCK)?, "block")?;
     Ok((vm, qc))
 }
 

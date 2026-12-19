@@ -5,8 +5,11 @@ edition = "2024"
 description = "Quench experimental: QuenchCode + Lua, interpreter only, measured on AWFY. Self-contained: no dependency on the Quench runtime."
 license = "MIT"
 
-# An independent workspace: no dependency on any other quench crate, nothing outside std.
+# An independent workspace: no dependency on any other quench crate, nothing outside std. The
+# developer tools (`qx`, `peak-rss`) are the member `qx/`, which depends on this crate.
 [workspace]
+members = ["qx"]
+default-members = [".", "qx"]
 
 [lib]
 name = "ql"
@@ -14,6 +17,8 @@ path = "src/lib.rs"
 
 [dependencies]
 qc-macro = { path = "qc-macro" }
+# Dev only: the Cranelift printer of the op Blocks (`qx run --clif`). Never in the release binary.
+dev-clif = { path = "dev-clif", optional = true }
 
 [[bin]]
 name = "quench-exp"
@@ -31,13 +36,10 @@ debug = 1
 # Counting dispatch for `qx prof`.
 [features]
 prof = []
+clif = ["dep:dev-clif"]
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
-
-[[bin]]
-name = "qx"
-path = "src/bin/qx.rs"
 
 # The feedback loop for the rare Rust edit: no LTO, incremental, light optimization.
 [profile.dev-fast]
@@ -49,10 +51,12 @@ debug-assertions = true
 # The VM's integer arithmetic wraps as in release (`lt_num`'s `i.abs()` of i64::MIN would panic).
 overflow-checks = false
 
-# A rebuild in seconds for a quick look: no LTO, 16 codegen units, incremental. Its Ir is not the
-# release's (call-heavy primitives read up to 50% higher); `qx prim` on the release build decides.
+# A rebuild in seconds for a quick look: no LTO, incremental. Its Ir is not the release's
+# (call-heavy primitives read up to 50% higher); `qx prim` on the release build decides.
+# 256 codegen units: an edit recompiles a smaller unit (a code edit to the lib, 3.3 s to 2.5 s;
+# a clean build, 53 s to 17 s, on 4 cores).
 [profile.release-thin]
 inherits = "release"
 lto = "off"
-codegen-units = 16
+codegen-units = 256
 incremental = true

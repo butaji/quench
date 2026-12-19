@@ -6,38 +6,23 @@ use super::{module, set_field, table_of};
 use crate::num::{FLOAT_DIGITS, fmt_g, fmt_int};
 use crate::value::Value;
 use crate::vm::{Args, N, NativeFn, Vm};
-use std::cell::Cell;
 
 type Res = Result<usize, Value>;
 
 pub(crate) const FUNCS: &[(&str, NativeFn)] = &[("write", write)];
 pub(crate) const FILE_FUNCS: &[(&str, NativeFn)] = &[("write", file_write)];
 
-thread_local! {
-    /// The stdout file object, rooted in the registry for the life of the VM; `io.write` returns it.
-    static STDOUT: Cell<Value> = const { Cell::new(Value::NIL) };
-}
-
-/// The stdout file's word, for an image (`image::words`).
-pub fn stdout_word() -> u64 {
-    STDOUT.with(Cell::get).0
-}
-
-pub fn set_stdout_word(w: u64) {
-    STDOUT.with(|s| s.set(Value(w)));
-}
-
 pub fn open(vm: &mut Vm) {
     let file = table_of(vm, FILE_FUNCS);
     vm.registry.push(file);
-    STDOUT.with(|s| s.set(file));
+    vm.host.output = file;
     let io = module(vm, "io", FUNCS);
     set_field(vm, io, "stdout", file);
 }
 
 fn write(vm: &mut Vm, a: Args) -> Res {
     write_args(vm, a, 0, "io.write")?;
-    let f = STDOUT.with(Cell::get);
+    let f = vm.host.output;
     Ok(vm.ret(a, &[f]))
 }
 

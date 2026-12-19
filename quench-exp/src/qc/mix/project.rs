@@ -2,8 +2,8 @@
 //! language's compiler = cogen(interpreter) (the second), as residual Blocks carrying their
 //! provenance. `qx build` prints them into the image; a result is memoized by its inputs' hashes.
 
-use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use super::*;
 use crate::block::Blocks;
@@ -14,19 +14,20 @@ use crate::qc::reader::read_all;
 /// program (the program static).
 pub struct Interpreter {
     pub name: &'static str,
-    pub source: &'static str,
+    /// Its sources, read from disk when used.
+    pub source: &'static [&'static str],
     pub entry: &'static str,
 }
 
 pub const QC_INTERP: Interpreter = Interpreter {
     name: "qc",
-    source: concat!(include_str!("../../../qc/interp-core.qc"), include_str!("../../../qc/qc-interp.qc")),
+    source: &["qc/interp-core.qc", "qc/qc-interp.qc"],
     entry: "qi-run",
 };
 
 pub const LUA_INTERP: Interpreter = Interpreter {
     name: "lua",
-    source: concat!(include_str!("../../../qc/interp-core.qc"), include_str!("../../../qc/lua-interp.qc")),
+    source: &["qc/interp-core.qc", "qc/lua-interp.qc"],
     entry: "li-run",
 };
 
@@ -39,10 +40,12 @@ const SPEC_DIVISION: [bool; 3] = [false, true, true];
 const COGEN: &str = "cogen";
 
 /// Where residual Blocks come from: the interpreter mix was specialized to (mix itself for
-/// cogen), and the hashes of the sources they were generated from (mix's, the interpreter's).
+/// cogen), how (`route`), and the hashes of the sources they were generated from (mix's, the
+/// interpreter's).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Provenance {
     pub interpreter: &'static str,
+    pub route: Route,
     pub mix_hash: u32,
     pub source_hash: u32,
 }
@@ -55,48 +58,71 @@ pub struct Generated {
     pub provenance: Provenance,
 }
 
-thread_local! {
-    static MEMO: RefCell<HashMap<Provenance, Generated>> = RefCell::new(HashMap::new());
+/// How residual Blocks were made: by cogen (the third projection's way), or by mix itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Route {
+    Cogen,
+    Mix,
 }
 
-fn mix_hash() -> u32 {
-    hash_bytes(MIX.concat().as_bytes())
+/// Each result once per process: a slot per provenance, filled by the first caller while the
+/// others wait for it.
+type Slot = Arc<OnceLock<Result<Generated, String>>>;
+static MEMO: OnceLock<Mutex<HashMap<Provenance, Slot>>> = OnceLock::new();
+
+fn mix_hash() -> Result<u32, String> {
+    Ok(hash_bytes(sources(&MIX.concat())?.as_bytes()))
 }
 
 fn memoized(p: Provenance, make: impl FnOnce() -> Result<String, String>) -> Result<Generated, String> {
-    if let Some(g) = MEMO.with(|m| m.borrow().get(&p).cloned()) {
-        return Ok(g);
-    }
-    let g = Generated { blocks: make()?, provenance: p.clone() };
-    MEMO.with(|m| m.borrow_mut().insert(p, g.clone()));
-    Ok(g)
+    let slot = MEMO.get_or_init(Mutex::default).lock().expect("the memo").entry(p.clone()).or_default().clone();
+    slot.get_or_init(|| make().map(|blocks| Generated { blocks, provenance: p })).clone()
 }
 
 /// The third projection: mix specialized to its own two-level program.
 pub fn cogen() -> Result<Generated, String> {
-    let p = Provenance { interpreter: "mix", mix_hash: mix_hash(), source_hash: mix_hash() };
+    let mix = mix_hash()?;
+    let p = Provenance { interpreter: "mix", route: Route::Mix, mix_hash: mix, source_hash: mix };
     memoized(p, || {
         let (mut vm, _) = vm_with_mix()?;
-        let ann = annotate(&mut vm, SPEC, SPEC_ENTRY, &SPEC_DIVISION)?;
+        let ann = annotate(&mut vm, &sources(SPEC)?, SPEC_ENTRY, &SPEC_DIVISION)?;
         let g = generating_extension(&mut vm, ann, COGEN)?;
         let residual = text(&mut vm, g);
-        Ok(format!("{}{residual}", statics(&residual, &[SPEC])))
+        Ok(format!("{}{residual}", statics(&residual, &[&sources(SPEC)?])))
     })
 }
 
 /// The second projection, by the third: cogen applied to the interpreter's two-level program.
 pub fn compiler(interp: &Interpreter) -> Result<Generated, String> {
-    let p = Provenance { interpreter: interp.name, mix_hash: mix_hash(), source_hash: hash_bytes(interp.source.as_bytes()) };
-    memoized(p, || {
+    let src = sources(interp.source)?;
+    memoized(provenance(interp, Route::Cogen, &src)?, || {
         let cogen = cogen()?;
         let (mut vm, _) = vm_with_mix()?;
-        load_source(&mut vm, interp.source, interp.name)?;
+        load_source(&mut vm, &src, interp.name)?;
         let f = load_blocks(&mut vm, &cogen.blocks, COGEN)?;
-        let ann = annotate(&mut vm, interp.source, interp.entry, &INTERP_DIVISION)?;
+        let ann = annotate(&mut vm, &src, interp.entry, &INTERP_DIVISION)?;
         let c = generate(&mut vm, f, ann, &format!("{}c", interp.name))?;
         let residual = text(&mut vm, c);
-        Ok(format!("{}{residual}", statics(&residual, &[SPEC, interp.source])))
+        Ok(format!("{}{residual}", statics(&residual, &[&sources(SPEC)?, &src])))
     })
+}
+
+/// The second projection by mix itself: mix specialized to the interpreter's two-level program.
+/// What `compiler` makes must equal it.
+pub fn mixed_compiler(interp: &Interpreter) -> Result<Generated, String> {
+    let src = sources(interp.source)?;
+    memoized(provenance(interp, Route::Mix, &src)?, || {
+        let (mut vm, _) = vm_with_mix()?;
+        load_source(&mut vm, &src, interp.name)?;
+        let ann = annotate(&mut vm, &src, interp.entry, &INTERP_DIVISION)?;
+        let c = generating_extension(&mut vm, ann, &format!("{}c", interp.name))?;
+        let residual = text(&mut vm, c);
+        Ok(format!("{}{residual}", statics(&residual, &[&sources(SPEC)?, &src])))
+    })
+}
+
+fn provenance(interp: &Interpreter, route: Route, src: &str) -> Result<Provenance, String> {
+    Ok(Provenance { interpreter: interp.name, route, mix_hash: mix_hash()?, source_hash: hash_bytes(src.as_bytes()) })
 }
 
 pub fn bools(vm: &mut Vm, flags: &[bool]) -> Value {
@@ -117,7 +143,7 @@ pub fn annotate(vm: &mut Vm, src: &str, entry: &str, division: &[bool]) -> Resul
 /// mix specialized to the two-level program `ann` with the specializer's own division: a
 /// generating extension of `ann`, rooted.
 pub fn generating_extension(vm: &mut Vm, ann: Value, prefix: &str) -> Result<Value, String> {
-    let spec = data(vm, SPEC)?;
+    let spec = data(vm, &sources(SPEC)?)?;
     let entry = vm.string(SPEC_ENTRY.as_bytes());
     let division = bools(vm, &SPEC_DIVISION);
     let svals = list(vm, &[ann]);
