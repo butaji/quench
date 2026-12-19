@@ -12,6 +12,7 @@ use cranelift_module::FuncId;
 
 use crate::clif::form::Cold;
 use crate::clif::live::Liveness;
+use crate::clif::proof::{FloatWord, IntWord, UnboxedFloat, UnboxedInt, meet_map};
 
 use crate::clif::host::Host;
 use crate::clif::model::Program;
@@ -83,6 +84,10 @@ impl Known {
         self.env.clear();
         self.shapes.clear();
         self.holds.clear();
+        self.unboxed_int.clear();
+        self.unboxed_float.clear();
+        self.boxed_int.clear();
+        self.boxed_float.clear();
     }
 
     /// A store into a table's `slots` or `arr` backing array is disjoint from VM stack registers
@@ -92,9 +97,24 @@ impl Known {
 
 /// The path state of a join: what both paths agree on, over `base`'s facts.
 pub fn meet_known(a: &Known, b: &Known, base: Known) -> Known {
-    let shapes = a.shapes.iter().filter(|(v, s)| b.shapes.get(v) == Some(s)).map(|(&v, &s)| (v, s)).collect();
+    let shapes = meet_map(&a.shapes, &b.shapes);
     let holds = a.holds.iter().filter(|(r, v)| b.holds.get(r) == Some(v)).map(|(&r, &v)| (r, v)).collect();
-    Known { env: meet(&a.env, &b.env), temps: meet_temps(&a.temps, &b.temps), shapes, holds, dirty: std::collections::BTreeSet::new(), ..base }
+    let unboxed_int = meet_map(&a.unboxed_int, &b.unboxed_int);
+    let unboxed_float = meet_map(&a.unboxed_float, &b.unboxed_float);
+    let boxed_int = meet_map(&a.boxed_int, &b.boxed_int);
+    let boxed_float = meet_map(&a.boxed_float, &b.boxed_float);
+    Known {
+        env: meet(&a.env, &b.env),
+        temps: meet_temps(&a.temps, &b.temps),
+        shapes,
+        holds,
+        unboxed_int,
+        unboxed_float,
+        boxed_int,
+        boxed_float,
+        dirty: std::collections::BTreeSet::new(),
+        ..base
+    }
 }
 
 impl Fact {
@@ -173,6 +193,11 @@ pub struct Known {
     /// What the path knows of each temporary's words: a temporary is a Variable, so its facts travel
     /// with it, not with the Value a read returns.
     pub temps: Temps,
+    /// Bidirectional unboxed/boxed proof caches (`proof.rs`): never unbox or box twice.
+    pub unboxed_int: FastMap<Value, UnboxedInt>,
+    pub unboxed_float: FastMap<Value, UnboxedFloat>,
+    pub boxed_int: FastMap<Value, IntWord>,
+    pub boxed_float: FastMap<Value, FloatWord>,
 }
 
 /// One arm of a `Choice`: a constant continuation address, or a nested `Choice` (its value).
@@ -682,7 +707,7 @@ impl<'a, 'b> Cx<'a, 'b> {
                 if self.region.is_some()
                     && let Some(r) = index
                 {
-                    let reg = self.fact(w0).and_then(Fact::kind).map(Reg::Kind).or_else(|| self.known.shapes.get(&w0).map(|&s| Reg::Table(s)));
+                    let reg = crate::clif::proof::TypedVal::from_known(w0, &self.known).reg();
                     self.known.env.remove(&r);
                     if let Some(reg) = reg {
                         self.known.env.insert(r, reg);

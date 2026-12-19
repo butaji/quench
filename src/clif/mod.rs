@@ -19,6 +19,7 @@ mod form;
 mod host;
 mod jit;
 pub mod live;
+pub mod proof;
 pub mod region;
 mod word;
 

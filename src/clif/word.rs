@@ -7,9 +7,10 @@ use cranelift_codegen::ir::{InstBuilder, InstructionData, MemFlagsData, Opcode, 
 
 use crate::clif::cx::{Arm, Cx, Fact, FLOAT_BELOW, Known, Kind, Learn, WORD, WORD_SHIFT, meet_known};
 use crate::clif::model::{OFFSET_OF, SIZE_OF};
+use crate::clif::proof::{record_boxed_int, record_float_bitcast};
 use crate::clif::R;
 use crate::block::{Atom, Ref};
-use crate::value::{PAYLOAD_BITS, TAG_INT, TAG_MIN, TAG_TABLE};
+use crate::value::{PAYLOAD_BITS, PAYLOAD_MASK, TAG_INT, TAG_MIN, TAG_TABLE};
 
 /// The tag of a float's neighbour in a word: `ushr x PAYLOAD_BITS`.
 const TAG_SHIFT: i64 = PAYLOAD_BITS as i64;
@@ -264,6 +265,15 @@ impl Cx<'_, '_> {
                 Some(self.b.ins().iconst(types::I8, i64::from(head == "ne")))
             }
             ("ushr", &[x, s]) if self.constant(s) == Some(TAG_SHIFT) && self.known.shapes.contains_key(&x) => Some(self.iconst(TAG_TABLE as i64)),
+            ("eq" | "ne", &[x, c]) if self.known.shapes.contains_key(&x) && self.constant(c).is_some_and(|k| (k as u64) >> PAYLOAD_BITS != TAG_TABLE) => {
+                Some(self.b.ins().iconst(types::I8, i64::from(head == "ne")))
+            }
+            ("f64", &[x]) if let Some(&uf) = self.known.unboxed_float.get(&x) => Some(uf.raw()),
+            ("bits", &[x]) if let Some(&fw) = self.known.boxed_float.get(&x) => Some(fw.word()),
+            ("bor", &[x, t]) if self.constant(t) == Some((TAG_INT << PAYLOAD_BITS) as i64) && let Some(&iw) = self.known.boxed_int.get(&x) => Some(iw.word()),
+            ("bor", &[t, x]) if self.constant(t) == Some((TAG_INT << PAYLOAD_BITS) as i64) && let Some(&iw) = self.known.boxed_int.get(&x) => Some(iw.word()),
+            ("band", &[x, m]) if self.constant(m) == Some(PAYLOAD_MASK as i64) && let Some(&ui) = self.known.unboxed_int.get(&x) => Some(ui.raw()),
+            ("band", &[m, x]) if self.constant(m) == Some(PAYLOAD_MASK as i64) && let Some(&ui) = self.known.unboxed_int.get(&x) => Some(ui.raw()),
             // A table always has a shape: its shape word is never an empty way's 0.
             ("eq" | "ne", &[x, c]) if self.shapes_on() && self.constant(c) == Some(0) && self.known.shape_word.contains_key(&x) => {
                 Some(self.b.ins().iconst(types::I8, i64::from(head == "ne")))
@@ -330,7 +340,19 @@ impl Cx<'_, '_> {
                     _ => None,
                 };
             }
-            ("bor", 2) if consts.contains(&Some((TAG_INT << PAYLOAD_BITS) as i64)) => fact = Some(Fact::INT),
+            ("bor", 2) if consts.contains(&Some((TAG_INT << PAYLOAD_BITS) as i64)) => {
+                let payload = if consts[0].is_some() { vals[1] } else { vals[0] };
+                record_boxed_int(&mut self.known, v, payload);
+                fact = Some(Fact::INT);
+            }
+            ("bits", 1) if float(f[0]) => {
+                record_float_bitcast(&mut self.known, v, vals[0]);
+                fact = f[0];
+            }
+            ("f64", 1) if float(f[0]) => {
+                record_float_bitcast(&mut self.known, vals[0], v);
+                fact = f[0];
+            }
             ("bits" | "f64", 1) => fact = f[0],
             ("fneg" | "ffloor" | "fsqrt", 1) if float(f[0]) => fact = Some(Fact::Below(FLOAT_BELOW)),
             ("fadd" | "fsub" | "fmul" | "fdiv", 2) if float(f[0]) && float(f[1]) => fact = Some(Fact::Below(FLOAT_BELOW)),
