@@ -17,7 +17,7 @@ use crate::vm::{N, Vm};
 /// arity raising of the compilers the projections make. Read from disk when used (`algebra::sources`), so an edit
 /// needs no rebuild.
 pub const MIX: [&[&str]; 4] = [
-    &["qc/mix-spec.qc", "qc/mix-memo.qc", "qc/mix-fold.qc", "qc/mix-values.qc", "qc/mix-cells.qc", FOLD],
+    &[PRELUDE, "qc/mix-spec.qc", "qc/mix-memo.qc", "qc/mix-fold.qc", "qc/mix-values.qc", "qc/mix-cells.qc", FOLD],
     &["qc/mix-resolve.qc"],
     &["qc/mix-bta.qc"],
     &["qc/mix-arity.qc", "qc/mix-inline.qc"],
