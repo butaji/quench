@@ -8,6 +8,7 @@
 pub mod arena;
 pub mod func;
 pub mod gc;
+pub mod handle;
 pub mod hash;
 pub mod list;
 pub mod shape;
@@ -46,6 +47,10 @@ pub struct Heap {
     /// Reusable GC marking worklists: cleared and kept across collections for 0-alloc marking.
     pub mark_gray: Vec<Value>,
     pub mark_funs: Vec<*const Fun>,
+    /// Reusable weak-table worklist for ephemeron fixpoint marking.
+    pub mark_weak: Vec<*const Table>,
+    /// Hard memory ceiling in bytes (`0` = unlimited).
+    pub heap_limit: usize,
 }
 
 /// The heap size below which no collection runs.
@@ -74,15 +79,29 @@ impl Heap {
             threshold: GC_MIN,
             mark_gray: Vec::new(),
             mark_funs: Vec::new(),
+            mark_weak: Vec::new(),
+            heap_limit: 0,
         }
     }
+    pub fn set_heap_limit(&mut self, bytes: usize) {
+        self.heap_limit = bytes;
+    }
+    #[inline]
+    pub fn over_limit(&self) -> bool {
+        self.heap_limit > 0 && self.accounted() > self.heap_limit
+    }
     pub fn take_marker(&mut self) -> gc::Marker {
-        gc::Marker::new(std::mem::take(&mut self.mark_gray), std::mem::take(&mut self.mark_funs))
+        gc::Marker::new(
+            std::mem::take(&mut self.mark_gray),
+            std::mem::take(&mut self.mark_funs),
+            std::mem::take(&mut self.mark_weak),
+        )
     }
     pub fn put_marker(&mut self, m: gc::Marker) {
-        let (gray, funs) = m.into_parts();
+        let (gray, funs, weak) = m.into_parts();
         self.mark_gray = gray;
         self.mark_funs = funs;
+        self.mark_weak = weak;
     }
     /// Makes a collection due at the next safe point (a phase's working data just died).
     pub fn collect_soon(&mut self) {

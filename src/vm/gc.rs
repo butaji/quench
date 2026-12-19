@@ -123,7 +123,7 @@ mod tests {
         }
         vm.collect();
         let grew = vm.heap.shapes.len() - before;
-        assert!(grew < 200, "shape flood grew Shapes by {grew} (expected < 200)");
+        assert!(grew <= crate::heap::shape::MAX_ROOT_TRANSITIONS + 1, "shape flood grew Shapes by {grew}");
     }
 
     #[test]
@@ -151,5 +151,58 @@ mod tests {
         assert_eq!(vm.heap.mark_funs.capacity(), funs_cap);
         assert_eq!(vm.heap.mark_gray.as_ptr(), gray_ptr);
         assert_eq!(vm.heap.mark_funs.as_ptr(), funs_ptr);
+    }
+
+    #[test]
+    fn ephemeron_weak_table_collects_dead_keys() {
+        let mut vm = Vm::new();
+        let wt = vm.table();
+        unsafe { (*wt.as_ptr::<Table>()).weak_keys = true };
+        vm.root_forever(wt);
+
+        let live_key = vm.table();
+        vm.root_forever(live_key);
+        let live_val = vm.table();
+        vm.set(wt, live_key, live_val).expect("set live");
+
+        let dead_key = vm.table();
+        let dead_val = vm.table();
+        vm.set(wt, dead_key, dead_val).expect("set dead");
+
+        vm.collect();
+        // Live key keeps its value alive even though `live_val` is only reachable via `wt`.
+        assert_eq!(vm.get(wt, live_key), live_val);
+        // Dead key was collected and its weak entry cleared.
+        let mut live_entries = 0;
+        unsafe {
+            for &(k, v) in (*wt.as_ptr::<Table>()).hash().ents() {
+                if !k.is_nil() && !v.is_nil() {
+                    live_entries += 1;
+                }
+            }
+        }
+        assert_eq!(live_entries, 1, "expected only the live key's entry to remain");
+    }
+
+    #[test]
+    fn watchers_do_not_duplicate() {
+        let mut vm = Vm::new();
+        let holder = vm.table();
+        let target = vm.table();
+        let key = vm.string(b"x");
+        vm.depend(holder, target, key, crate::value::Value::NIL).expect("dep 1");
+        vm.depend(holder, target, key, crate::value::Value::NIL).expect("dep 2");
+        let len = unsafe { (*holder.as_ptr::<Table>()).watchers().len() };
+        assert_eq!(len, 1, "duplicate watcher should not be pushed");
+    }
+
+    #[test]
+    fn heap_limit_detects_overrun() {
+        let mut vm = Vm::new();
+        assert!(!vm.heap.over_limit());
+        vm.heap.set_heap_limit(1);
+        assert!(vm.heap.over_limit());
+        vm.heap.set_heap_limit(0);
+        assert!(!vm.heap.over_limit());
     }
 }
