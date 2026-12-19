@@ -158,7 +158,12 @@ impl<'h> Compiler<'h> {
 
     fn set(&mut self, name: &str, e: Ref, dst: Dst) -> R<()> {
         let m = self.mark();
-        match self.resolve(name)? {
+        let var = self.resolve(name)?;
+        let lambda = self.src.form(e).is_some_and(|(h, _)| h == "fn");
+        if lambda && !matches!(var, Var::Global) && self.once.contains(name) {
+            self.pending_me = Some(name.into());
+        }
+        match var {
             Var::Local(r) if self.writes_last(e) => self.expr(e, Dst::Reg(r))?,
             Var::Local(r) => {
                 let t = self.operand(e)?;
@@ -173,6 +178,7 @@ impl<'h> Compiler<'h> {
                 self.global(Op::SetGlobal, t, name)?;
             }
         }
+        self.pending_me = None;
         self.restore(m);
         self.nil(dst)?;
         Ok(())

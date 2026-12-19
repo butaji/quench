@@ -11,9 +11,12 @@ mod call;
 mod forms;
 mod goto;
 mod loops;
+mod once;
 mod notes;
 mod values;
 mod operators;
+
+use std::collections::HashSet;
 
 use crate::op::Op;
 use crate::proto::{Proto, UpvalDesc};
@@ -49,6 +52,10 @@ struct Func {
     /// The visible labels, and the gotos waiting for theirs.
     labels: Vec<goto::Label>,
     gotos: Vec<goto::Goto>,
+    /// The lambda's own name, when it is the value of a name assigned once (`once.rs`).
+    me: Option<String>,
+    arity: usize,
+    vararg: bool,
 }
 
 /// A loop being compiled: where `break` lands.
@@ -75,6 +82,10 @@ pub struct Compiler<'h> {
     source: String,
     /// Whether the chunk describes a source (`notes.rs`).
     debug: bool,
+    /// The names the chunk assigns exactly once (`once.rs`).
+    once: HashSet<String>,
+    /// The name the next lambda is the value of, set by a `set!` of a once-assigned name.
+    pending_me: Option<String>,
 }
 
 /// Compiles a chunk: a vararg function of no parameters whose body is the list `forms` of `src`
@@ -88,7 +99,8 @@ pub fn compile_chunk(heap: &mut dyn Heap, src: &mut Blocks, forms: Ref, name: &s
     let forms = src.list(forms).unwrap_or_default();
     let debug = notes::has_lines(src, forms);
     let source = if debug { name.into() } else { String::new() };
-    Compiler { heap, src, funcs: Vec::new(), source, debug }.function(name, &[], true, forms)
+    let once = once::assigned_once(src, forms);
+    Compiler { heap, src, funcs: Vec::new(), source, debug, once, pending_me: None }.function(name, &[], true, forms)
 }
 
 /// The symbol `nil`: the source form of nil.
@@ -142,7 +154,8 @@ impl<'h> Compiler<'h> {
     fn function(&mut self, name: &str, params: &[Ref], vararg: bool, body: &[Ref]) -> R<Proto> {
         let arity = u8::try_from(params.len()).map_err(|_| format!("qc: {name} has too many parameters"))?;
         let b = Builder::new(name, arity, vararg);
-        self.funcs.push(Func { b, locals: Vec::new(), upnames: Vec::new(), free: 0, loops: Vec::new(), labels: Vec::new(), gotos: Vec::new() });
+        let me = self.pending_me.take();
+        self.funcs.push(Func { b, locals: Vec::new(), upnames: Vec::new(), free: 0, loops: Vec::new(), labels: Vec::new(), gotos: Vec::new(), me, arity: params.len(), vararg });
         for p in params {
             let r = self.temp()?;
             self.declare(self.sym(*p)?, r);
