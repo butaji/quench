@@ -361,7 +361,7 @@
         (let ((name (rawget ta "[[TypedArrayName]]"))
               (bpe (rawget ta "[[BytesPerElement]]"))
               (off (rawget ta "[[ByteOffset]]"))
-              (len (rawget ta "[[ArrayLength]]"))
+              (len (es-ta-get-len ta))
               (bytes (es-ta-get-bytes ab)))
           (if (<= (* len bpe) 4096)
               (if (= bpe 1)
@@ -539,7 +539,7 @@
   (if (= i end)
       (if idx-mode -1 #f)
       (do (js-tick)
-          (if (eq-fn (es-ta-get-elem ta i) target)
+          (if (and (not (es-ta-is-oob? ta)) (< i (es-ta-get-len ta)) (eq-fn (es-ta-get-elem ta i) target))
               (if idx-mode i #t)
               (es-ta-search ta target (+ i step) end step eq-fn idx-mode)))))
 

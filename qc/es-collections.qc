@@ -117,16 +117,24 @@
 (define (es-make-guarded-helper state step-fn close-fn)
   (rawset state "done" #f)
   (rawset state "running" #f)
+  (rawset state "started" #f)
   (es-make-iter-obj-ret
     (fn (st-this st-args)
       (es-iter-run-guarded state
         (fn ()
+          (rawset state "started" #t)
           (if (rawget state "done") (es-iter-result ES-UNDEF #t) (step-fn state)))))
     (fn (st-this st-args)
       (if (rawget state "running")
           (es-throw-type-error "Generator is already running")
           (do (if (not (rawget state "done"))
-                  (do (rawset state "done" #t) (close-fn state)))
+                  (do (rawset state "done" #t)
+                      (if (rawget state "started")
+                          (do (rawset state "running" #t)
+                              (let-values ((ok res) (pcall (fn () (close-fn state))))
+                                (rawset state "running" #f)
+                                (if (not ok) (fail res))))
+                          (close-fn state))))
               (es-iter-result ES-UNDEF #t))))))
 
 (define (es-install-coll-iter-proto iter-proto key tag)
@@ -246,12 +254,6 @@
   (js-tick)
   (if (< i n) (do (on-val (es-arg ai i)) (es-set-filter-this ai (+ i 1) n on-val))))
 
-(define (es-set-all-this ai rec i n pred)
-  (js-tick)
-  (cond ((>= i n) #t)
-        ((not (pred (es-arg ai i))) #f)
-        (else (es-set-all-this ai rec (+ i 1) n pred))))
-
 (define (es-set-all-keys kp pred)
   (js-tick)
   (let ((step (es-iter-step (rawget kp "it") (rawget kp "nf"))))
@@ -315,7 +317,7 @@
 (define (es-set-is-subset a b)
   (let ((ai (es-require-set a)) (rec (es-get-set-record b)))
     (and (<= (es-arr-len ai) (rawget rec "size"))
-         (es-set-all-this ai rec 0 (es-arr-len ai) (fn (v) (es-set-rec-has rec v))))))
+         (es-set-all-live a ai (fn (v) (es-set-rec-has rec v))))))
 
 (define (es-set-is-superset a b)
   (let ((ai (es-require-set a)) (rec (es-get-set-record b)))
