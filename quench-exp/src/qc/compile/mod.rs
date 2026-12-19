@@ -178,9 +178,11 @@ impl<'h> Compiler<'h> {
     fn end_scope(&mut self, kept: usize, mark: u8, dst: Dst) {
         let nlabels = self.f().labels.len();
         self.drop_labels(nlabels, kept);
-        let captured = self.f().locals.drain(kept..).any(|l| l.captured);
-        if captured && dst != Dst::Tail {
-            self.emit(Op::Close, mark, 0, 0, 0);
+        let captured = self.f().locals.drain(kept..).filter(|l| l.captured).map(|l| l.reg).min();
+        if let Some(low) = captured
+            && dst != Dst::Tail
+        {
+            self.emit(Op::Close, low, 0, 0, 0);
         }
         self.restore(mark);
     }
@@ -259,7 +261,7 @@ impl<'h> Compiler<'h> {
     }
 
     fn datum(&mut self, t: Ref) -> R<u16> {
-        let v = datum(self.heap, self.src, t);
+        let v = if t == NIL { crate::value::Value::NIL } else { datum(self.heap, self.src, t) };
         self.b().constant(v)
     }
 
