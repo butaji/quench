@@ -25,7 +25,29 @@
     (rawset o k v)
     v))
 
+(define (es-ta-def-rw-c o k v)
+  (let ((descs (es-ensure-descs o))
+        (d (table)))
+    (rawset d "value" v)
+    (rawset d "writable" #t)
+    (rawset d "enumerable" #f)
+    (rawset d "configurable" #t)
+    (rawset descs k d)
+    (rawset o k v)
+    v))
+
+(define (es-ta-def-method proto name fn-code length)
+  (let ((f (es-def-method proto name fn-code length)))
+    (rawset f ES-IS-CTOR #f)
+    f))
+
+(define (es-ta-def-ctor global name proto ctor-code length)
+  (let ((c (es-def-ctor global name proto ctor-code length)))
+    (es-ta-def-rw-c proto "constructor" c)
+    c))
+
 (define (es-ta-def-getter o k getter)
+  (rawset getter ES-IS-CTOR #f)
   (let ((descs (es-ensure-descs o))
         (d (table)))
     (rawset d "get" getter)
@@ -34,6 +56,22 @@
     (rawset d "configurable" #t)
     (rawset descs k d)
     getter))
+
+(define (es-ta-val-eq a b)
+  (if (and (es-bigint? a) (es-bigint? b))
+      (= (rawget a ES-PRIM-VAL) (rawget b ES-PRIM-VAL))
+      (es-strict-eq a b)))
+
+(define (es-ta-species-ctor obj default-ctor)
+  (let ((c (es-obj-get obj "constructor")))
+    (cond ((es-undef? c) default-ctor)
+          ((not (es-object-or-fn? c))
+           (es-throw-type-error "Constructor is not an object"))
+          (else
+           (let ((s (es-obj-get c (es-well-known-sym "species"))))
+             (cond ((es-nullish? s) default-ctor)
+                   ((and (es-fn? s) (not (rawequal (rawget s ES-IS-CTOR) #f))) s)
+                   (else (es-throw-type-error "Species is not a constructor"))))))))
 
 (define (es-ta-is-ab? o)
   (and (es-obj? o) (rawequal (rawget o "[[ArrayBufferData]]") #t)))
@@ -187,21 +225,24 @@
           (es-ta-flush-loop ta bytes name bpe off (+ i 1) len))))
 
 (define (es-ta-load-from-buf ta buf name bpe off i len)
+  (let ((bytes (rawget buf "[[Bytes]]")))
+    (if (es-nil? bytes)
+        (es-ta-zero-fill ta name i len)
+        (es-ta-load-from-bytes ta bytes name bpe off i len))))
+
+(define (es-ta-load-from-bytes ta bytes name bpe off i len)
   (if (< i len)
       (do (js-tick)
-          (let ((bytes (rawget buf "[[Bytes]]"))
-                (pos (+ off (* i bpe))))
-            (let ((val (if (es-nil? bytes)
-                           (es-ta-zero-val name)
-                           (cond ((= name "Int8Array") (es-ta-to-int8 (es-ta-read-byte bytes pos)))
-                                 ((or (= name "Uint8Array") (= name "Uint8ClampedArray")) (es-ta-read-byte bytes pos))
-                                 ((= name "Int16Array") (es-ta-to-int16 (es-dv-read-u16 bytes pos #t)))
-                                 ((= name "Uint16Array") (es-dv-read-u16 bytes pos #t))
-                                 ((= name "Int32Array") (es-to-int32 (es-dv-read-u32 bytes pos #t)))
-                                 ((= name "Uint32Array") (es-dv-read-u32 bytes pos #t))
-                                 (else (es-ta-zero-val name))))))
+          (let ((pos (+ off (* i bpe))))
+            (let ((val (cond ((= name "Int8Array") (es-ta-to-int8 (es-ta-read-byte bytes pos)))
+                             ((or (= name "Uint8Array") (= name "Uint8ClampedArray")) (es-ta-read-byte bytes pos))
+                             ((= name "Int16Array") (es-ta-to-int16 (es-dv-read-u16 bytes pos #t)))
+                             ((= name "Uint16Array") (es-dv-read-u16 bytes pos #t))
+                             ((= name "Int32Array") (es-to-int32 (es-dv-read-u32 bytes pos #t)))
+                             ((= name "Uint32Array") (es-dv-read-u32 bytes pos #t))
+                             (else (es-ta-zero-val name)))))
               (rawset ta (es-num-to-str i) val)))
-          (es-ta-load-from-buf ta buf name bpe off (+ i 1) len))))
+          (es-ta-load-from-bytes ta bytes name bpe off (+ i 1) len))))
 
 (define (es-ta-get-max-byte-len opts)
   (if (or (es-undef? opts) (not (es-object-or-fn? opts)))
@@ -209,7 +250,10 @@
       (let ((m (es-obj-get opts "maxByteLength")))
         (if (es-undef? m)
             nil
-            (es-ta-to-index m)))))
+            (let ((n (es-ta-to-index m)))
+              (if (> n 2147483647)
+                  (es-throw-range-error "maxByteLength exceeds maximum supported size")
+                  n))))))
 
 ; ---- Integer/number conversion helpers ----
 
@@ -247,7 +291,17 @@
     (if (>= u 32768) (- u 65536) u)))
 
 (define (es-ta-coerce-num name v)
-  (cond ((= name "Int8Array") (es-ta-to-int8 v))
+  (cond ((es-int? v)
+         (cond ((= name "Int8Array") (if (and (>= v -128) (<= v 127)) v (es-ta-to-int8 v)))
+               ((or (= name "Uint8Array") (= name "Uint8ClampedArray"))
+                (if (and (>= v 0) (<= v 255)) v (if (= name "Uint8Array") (es-ta-to-uint8 v) (es-ta-to-uint8-clamped v))))
+               ((= name "Int16Array") (if (and (>= v -32768) (<= v 32767)) v (es-ta-to-int16 v)))
+               ((= name "Uint16Array") (if (and (>= v 0) (<= v 65535)) v (es-ta-to-uint16 v)))
+               ((= name "Int32Array") (if (and (>= v -2147483648) (<= v 2147483647)) v (es-to-int32 v)))
+               ((= name "Uint32Array") (if (and (>= v 0) (<= v 4294967295)) v (es-to-uint32 v)))
+               ((or (= name "BigInt64Array") (= name "BigUint64Array")) (es-bigint-new v))
+               (else v)))
+        ((= name "Int8Array") (es-ta-to-int8 v))
         ((= name "Uint8Array") (es-ta-to-uint8 v))
         ((= name "Uint8ClampedArray") (es-ta-to-uint8-clamped v))
         ((= name "Int16Array") (es-ta-to-int16 v))
@@ -505,7 +559,7 @@
         (ta-ctor (rawget global "TypedArray"))
         (ab-proto (rawget ES-R "ArrayBuffer.prototype")))
     (es-ta-def-ro proto "BYTES_PER_ELEMENT" bpe)
-    (let ((ctor (es-def-ctor global name proto
+    (let ((ctor (es-ta-def-ctor global name proto
                   (fn (this args)
                     (es-ta-require-new this global name)
                     (let ((o this)
@@ -611,7 +665,7 @@
           (rawset ctor ES-PROTO-KEY ta-ctor))
       (es-ta-def-ro ctor "BYTES_PER_ELEMENT" bpe)
       (es-ta-def-ro ctor "prototype" proto)
-      (es-def-method ctor "from"
+      (es-ta-def-method ctor "from"
         (fn (this args)
           (let ((src (es-arg args 0))
                 (mapfn (es-arg args 1))
@@ -627,7 +681,7 @@
                           (es-ta-copy-coerced o name raw 0 n)
                           (es-ta-copy-mapped o name raw mapfn this-arg 0 n))
                       o))))))) 1)
-      (es-def-method ctor "of"
+      (es-ta-def-method ctor "of"
         (fn (this args)
           (let ((n (es-arg-len args)))
             (let ((bl (* n bpe)))
@@ -666,7 +720,7 @@
           (fn (this args)
             (es-ta-require-ab this "get ArrayBuffer.prototype.maxByteLength called on incompatible receiver")
             (if (es-ta-is-detached? this) 0 (es-ta-ab-max-len this))) "get maxByteLength" 0))
-      (es-def-method ab-proto "slice"
+      (es-ta-def-method ab-proto "slice"
         (fn (this args)
           (es-ta-require-ab this "ArrayBuffer.prototype.slice called on incompatible receiver")
           (if (es-ta-is-detached? this)
@@ -675,12 +729,27 @@
             (let ((st (es-norm-idx (es-arg args 0) len 0))
                   (en (if (es-undef? (es-arg args 1)) len (es-norm-idx (es-arg args 1) len len))))
               (let ((new-len (if (> en st) (- en st) 0)))
-                (es-ta-flush-to-buf this)
-                (let ((o (es-ta-make-ab ab-proto new-len nil)))
-                  (if (and (> new-len 0) (<= new-len 4096))
-                      (es-ta-copy-bytes (es-ta-get-bytes o) (es-ta-get-bytes this) 0 st 0 new-len))
-                  o))))) 2)
-      (es-def-method ab-proto "resize"
+                (let ((ctor (es-ta-species-ctor this (rawget ES-R "ArrayBuffer"))))
+                  (let ((o (if (rawequal ctor (rawget ES-R "ArrayBuffer"))
+                               (es-ta-make-ab ab-proto new-len nil)
+                               (let ((inst (es-new ctor (es-args-1 new-len))))
+                                 (es-ta-require-ab inst "Species constructor did not return an ArrayBuffer")
+                                 (if (es-ta-is-detached? inst)
+                                     (es-throw-type-error "Species constructor returned a detached ArrayBuffer"))
+                                 (if (rawequal inst this)
+                                     (es-throw-type-error "Species constructor returned same ArrayBuffer"))
+                                 (if (< (es-ta-ab-len inst) new-len)
+                                     (es-throw-type-error "Species constructor returned too small ArrayBuffer"))
+                                 inst))))
+                    (if (es-ta-is-detached? this)
+                        (es-throw-type-error "ArrayBuffer was detached during slice"))
+                    (if (> (+ st new-len) (es-ta-ab-len this))
+                        (es-throw-type-error "ArrayBuffer was resized during slice"))
+                    (es-ta-flush-to-buf this)
+                    (if (and (> new-len 0) (<= new-len 4096))
+                        (es-ta-copy-bytes (es-ta-get-bytes o) (es-ta-get-bytes this) 0 st 0 new-len))
+                    o)))))) 2)
+      (es-ta-def-method ab-proto "resize"
         (fn (this args)
           (es-ta-require-ab this "ArrayBuffer.prototype.resize called on incompatible receiver")
           (if (not (es-ta-is-resizable? this))
@@ -693,7 +762,7 @@
                   (es-throw-range-error "New byteLength exceeds maxByteLength"))
               (rawset this "[[ByteLength]]" n)
               ES-UNDEF))) 1)
-      (es-def-method ab-proto "transfer"
+      (es-ta-def-method ab-proto "transfer"
         (fn (this args)
           (es-ta-require-ab this "ArrayBuffer.prototype.transfer called on incompatible receiver")
           (let ((new-len-arg (es-arg args 0)))
@@ -714,7 +783,7 @@
                   (rawset this "[[ByteLength]]" 0)
                   (rawset this "[[Detached]]" #t)
                   o))))) 0)
-      (es-def-method ab-proto "transferToFixedLength"
+      (es-ta-def-method ab-proto "transferToFixedLength"
         (fn (this args)
           (es-ta-require-ab this "ArrayBuffer.prototype.transferToFixedLength called on incompatible receiver")
           (let ((new-len-arg (es-arg args 0)))
@@ -732,11 +801,13 @@
                   (rawset this "[[ByteLength]]" 0)
                   (rawset this "[[Detached]]" #t)
                   o))))) 0)
-      (let ((ab-ctor (es-def-ctor global "ArrayBuffer" ab-proto
+      (let ((ab-ctor (es-ta-def-ctor global "ArrayBuffer" ab-proto
                        (fn (this args)
                          (es-ta-require-new this global "ArrayBuffer")
                          (let ((byte-len (es-ta-to-index (es-arg args 0)))
                                (max-len (es-ta-get-max-byte-len (es-arg args 1))))
+                           (if (> byte-len 2147483647)
+                               (es-throw-range-error "byteLength exceeds maximum supported size"))
                            (if (and (not (es-nil? max-len)) (> byte-len max-len))
                                (es-throw-range-error "byteLength exceeds maxByteLength"))
                            (let ((o this))
@@ -750,7 +821,7 @@
                              o))) 1)))
         (es-ta-def-getter ab-ctor sym-species
           (es-fn-wrap-native (fn (this args) this) "get [Symbol.species]" 0))
-        (es-def-method ab-ctor "isView"
+        (es-ta-def-method ab-ctor "isView"
           (fn (this args)
             (let ((v (es-arg args 0)))
               (or (es-ta-is-ta? v) (es-ta-is-dv? v)))) 1)))
@@ -776,7 +847,7 @@
           (fn (this args)
             (es-ta-require-sab this "get SharedArrayBuffer.prototype.maxByteLength called on incompatible receiver")
             (es-ta-ab-max-len this)) "get maxByteLength" 0))
-      (es-def-method sab-proto "grow"
+      (es-ta-def-method sab-proto "grow"
         (fn (this args)
           (es-ta-require-sab this "SharedArrayBuffer.prototype.grow called on incompatible receiver")
           (if (not (es-ta-is-resizable? this))
@@ -788,23 +859,34 @@
                   (es-throw-range-error "Invalid new byteLength for SharedArrayBuffer.grow"))
               (rawset this "[[ByteLength]]" n)
               ES-UNDEF))) 1)
-      (es-def-method sab-proto "slice"
+      (es-ta-def-method sab-proto "slice"
         (fn (this args)
           (es-ta-require-sab this "SharedArrayBuffer.prototype.slice called on incompatible receiver")
           (let ((len (es-ta-ab-len this)))
             (let ((st (es-norm-idx (es-arg args 0) len 0))
                   (en (if (es-undef? (es-arg args 1)) len (es-norm-idx (es-arg args 1) len len))))
               (let ((new-len (if (> en st) (- en st) 0)))
-                (es-ta-flush-to-buf this)
-                (let ((o (es-ta-make-sab sab-proto new-len nil)))
-                  (if (and (> new-len 0) (<= new-len 4096))
-                      (es-ta-copy-bytes (es-ta-get-bytes o) (es-ta-get-bytes this) 0 st 0 new-len))
-                  o))))) 2)
-      (let ((sab-ctor (es-def-ctor global "SharedArrayBuffer" sab-proto
+                (let ((ctor (es-ta-species-ctor this (rawget ES-R "SharedArrayBuffer"))))
+                  (let ((o (if (rawequal ctor (rawget ES-R "SharedArrayBuffer"))
+                               (es-ta-make-sab sab-proto new-len nil)
+                               (let ((inst (es-new ctor (es-args-1 new-len))))
+                                 (es-ta-require-sab inst "Species constructor did not return a SharedArrayBuffer")
+                                 (if (rawequal inst this)
+                                     (es-throw-type-error "Species constructor returned same SharedArrayBuffer"))
+                                 (if (< (es-ta-ab-len inst) new-len)
+                                     (es-throw-type-error "Species constructor returned too small SharedArrayBuffer"))
+                                 inst))))
+                    (es-ta-flush-to-buf this)
+                    (if (and (> new-len 0) (<= new-len 4096))
+                        (es-ta-copy-bytes (es-ta-get-bytes o) (es-ta-get-bytes this) 0 st 0 new-len))
+                    o)))))) 2)
+      (let ((sab-ctor (es-ta-def-ctor global "SharedArrayBuffer" sab-proto
                         (fn (this args)
                           (es-ta-require-new this global "SharedArrayBuffer")
                           (let ((byte-len (es-ta-to-index (es-arg args 0)))
                                 (max-len (es-ta-get-max-byte-len (es-arg args 1))))
+                            (if (> byte-len 2147483647)
+                                (es-throw-range-error "byteLength exceeds maximum supported size"))
                             (if (and (not (es-nil? max-len)) (> byte-len max-len))
                                 (es-throw-range-error "byteLength exceeds maxByteLength"))
                             (let ((o this))
@@ -840,31 +922,31 @@
             (es-ta-require-dv this "get DataView.prototype.byteOffset called on incompatible receiver")
             (es-dv-check-buf this)
             (rawget this "[[ByteOffset]]")) "get byteOffset" 0))
-      (es-def-method dv-proto "getInt8"
+      (es-ta-def-method dv-proto "getInt8"
         (es-dv-make-getter 1 (fn (bytes pos le) (es-ta-to-int8 (es-ta-read-byte bytes pos)))) 1)
-      (es-def-method dv-proto "setInt8"
+      (es-ta-def-method dv-proto "setInt8"
         (es-dv-make-setter 1 #f (fn (bytes pos val le) (es-ta-write-byte bytes pos (es-ta-to-uint8 val)))) 2)
-      (es-def-method dv-proto "getUint8"
+      (es-ta-def-method dv-proto "getUint8"
         (es-dv-make-getter 1 (fn (bytes pos le) (es-ta-read-byte bytes pos))) 1)
-      (es-def-method dv-proto "setUint8"
+      (es-ta-def-method dv-proto "setUint8"
         (es-dv-make-setter 1 #f (fn (bytes pos val le) (es-ta-write-byte bytes pos (es-ta-to-uint8 val)))) 2)
-      (es-def-method dv-proto "getInt16"
+      (es-ta-def-method dv-proto "getInt16"
         (es-dv-make-getter 2 (fn (bytes pos le) (es-ta-to-int16 (es-dv-read-u16 bytes pos le)))) 1)
-      (es-def-method dv-proto "setInt16"
+      (es-ta-def-method dv-proto "setInt16"
         (es-dv-make-setter 2 #f es-dv-write-u16) 2)
-      (es-def-method dv-proto "getUint16"
+      (es-ta-def-method dv-proto "getUint16"
         (es-dv-make-getter 2 es-dv-read-u16) 1)
-      (es-def-method dv-proto "setUint16"
+      (es-ta-def-method dv-proto "setUint16"
         (es-dv-make-setter 2 #f es-dv-write-u16) 2)
-      (es-def-method dv-proto "getInt32"
+      (es-ta-def-method dv-proto "getInt32"
         (es-dv-make-getter 4 (fn (bytes pos le) (es-to-int32 (es-dv-read-u32 bytes pos le)))) 1)
-      (es-def-method dv-proto "setInt32"
+      (es-ta-def-method dv-proto "setInt32"
         (es-dv-make-setter 4 #f es-dv-write-u32) 2)
-      (es-def-method dv-proto "getUint32"
+      (es-ta-def-method dv-proto "getUint32"
         (es-dv-make-getter 4 es-dv-read-u32) 1)
-      (es-def-method dv-proto "setUint32"
+      (es-ta-def-method dv-proto "setUint32"
         (es-dv-make-setter 4 #f es-dv-write-u32) 2)
-      (es-def-method dv-proto "getFloat16"
+      (es-ta-def-method dv-proto "getFloat16"
         (fn (this args)
           (es-ta-require-dv this "DataView.prototype.getFloat16 called on incompatible receiver")
           (let ((get-idx (es-ta-to-index (es-arg args 0)))
@@ -872,7 +954,7 @@
             (let ((pos (es-dv-bounds-check this get-idx 2))
                   (buf (rawget this "[[ViewedArrayBuffer]]")))
               (es-dv-read-float buf "f16:" pos le)))) 1)
-      (es-def-method dv-proto "setFloat16"
+      (es-ta-def-method dv-proto "setFloat16"
         (fn (this args)
           (es-ta-require-dv this "DataView.prototype.setFloat16 called on incompatible receiver")
           (let ((get-idx (es-ta-to-index (es-arg args 0)))
@@ -882,7 +964,7 @@
                   (buf (rawget this "[[ViewedArrayBuffer]]")))
               (es-dv-write-float buf "f16:" pos val le)
               ES-UNDEF))) 2)
-      (es-def-method dv-proto "getFloat32"
+      (es-ta-def-method dv-proto "getFloat32"
         (fn (this args)
           (es-ta-require-dv this "DataView.prototype.getFloat32 called on incompatible receiver")
           (let ((get-idx (es-ta-to-index (es-arg args 0)))
@@ -890,7 +972,7 @@
             (let ((pos (es-dv-bounds-check this get-idx 4))
                   (buf (rawget this "[[ViewedArrayBuffer]]")))
               (es-dv-read-float buf "f32:" pos le)))) 1)
-      (es-def-method dv-proto "setFloat32"
+      (es-ta-def-method dv-proto "setFloat32"
         (fn (this args)
           (es-ta-require-dv this "DataView.prototype.setFloat32 called on incompatible receiver")
           (let ((get-idx (es-ta-to-index (es-arg args 0)))
@@ -900,7 +982,7 @@
                   (buf (rawget this "[[ViewedArrayBuffer]]")))
               (es-dv-write-float buf "f32:" pos val le)
               ES-UNDEF))) 2)
-      (es-def-method dv-proto "getFloat64"
+      (es-ta-def-method dv-proto "getFloat64"
         (fn (this args)
           (es-ta-require-dv this "DataView.prototype.getFloat64 called on incompatible receiver")
           (let ((get-idx (es-ta-to-index (es-arg args 0)))
@@ -908,7 +990,7 @@
             (let ((pos (es-dv-bounds-check this get-idx 8))
                   (buf (rawget this "[[ViewedArrayBuffer]]")))
               (es-dv-read-float buf "f64:" pos le)))) 1)
-      (es-def-method dv-proto "setFloat64"
+      (es-ta-def-method dv-proto "setFloat64"
         (fn (this args)
           (es-ta-require-dv this "DataView.prototype.setFloat64 called on incompatible receiver")
           (let ((get-idx (es-ta-to-index (es-arg args 0)))
@@ -918,7 +1000,7 @@
                   (buf (rawget this "[[ViewedArrayBuffer]]")))
               (es-dv-write-float buf "f64:" pos val le)
               ES-UNDEF))) 2)
-      (es-def-method dv-proto "getBigInt64"
+      (es-ta-def-method dv-proto "getBigInt64"
         (fn (this args)
           (es-ta-require-dv this "DataView.prototype.getBigInt64 called on incompatible receiver")
           (let ((get-idx (es-ta-to-index (es-arg args 0)))
@@ -927,7 +1009,7 @@
                   (buf (rawget this "[[ViewedArrayBuffer]]")))
               (let ((v (es-dv-read-float buf "bi64:" pos le)))
                 (if (es-bigint? v) v (es-bigint-new 0)))))) 1)
-      (es-def-method dv-proto "setBigInt64"
+      (es-ta-def-method dv-proto "setBigInt64"
         (fn (this args)
           (es-ta-require-dv this "DataView.prototype.setBigInt64 called on incompatible receiver")
           (let ((get-idx (es-ta-to-index (es-arg args 0)))
@@ -938,7 +1020,7 @@
                     (buf (rawget this "[[ViewedArrayBuffer]]")))
                 (es-dv-write-float buf "bi64:" pos val le)
                 ES-UNDEF)))) 2)
-      (es-def-method dv-proto "getBigUint64"
+      (es-ta-def-method dv-proto "getBigUint64"
         (fn (this args)
           (es-ta-require-dv this "DataView.prototype.getBigUint64 called on incompatible receiver")
           (let ((get-idx (es-ta-to-index (es-arg args 0)))
@@ -947,7 +1029,7 @@
                   (buf (rawget this "[[ViewedArrayBuffer]]")))
               (let ((v (es-dv-read-float buf "bu64:" pos le)))
                 (if (es-bigint? v) v (es-bigint-new 0)))))) 1)
-      (es-def-method dv-proto "setBigUint64"
+      (es-ta-def-method dv-proto "setBigUint64"
         (fn (this args)
           (es-ta-require-dv this "DataView.prototype.setBigUint64 called on incompatible receiver")
           (let ((get-idx (es-ta-to-index (es-arg args 0)))
@@ -958,7 +1040,7 @@
                     (buf (rawget this "[[ViewedArrayBuffer]]")))
                 (es-dv-write-float buf "bu64:" pos val le)
                 ES-UNDEF)))) 2)
-      (es-def-ctor global "DataView" dv-proto
+      (es-ta-def-ctor global "DataView" dv-proto
         (fn (this args)
           (es-ta-require-new this global "DataView")
           (let ((buf (es-arg args 0)))
@@ -991,7 +1073,7 @@
     (let ((ta-proto (es-obj-new-proto obj-proto))
           (sym-tag (es-well-known-sym "toStringTag"))
           (sym-species (es-well-known-sym "species")))
-      (let ((ta-ctor (es-def-ctor global "TypedArray" ta-proto
+      (let ((ta-ctor (es-ta-def-ctor global "TypedArray" ta-proto
                        (fn (this args)
                          (es-throw-type-error "Abstract class TypedArray not directly constructable")) 0)))
         (rawset ES-R "TypedArray.prototype" ta-proto)
@@ -1023,27 +1105,27 @@
             (fn (this args)
               (es-ta-require-ta this "get %TypedArray%.prototype.length called on incompatible receiver")
               (es-ta-get-len this)) "get length" 0))
-        (es-def-method ta-proto (es-well-known-sym "iterator")
+        (es-ta-def-method ta-proto (es-well-known-sym "iterator")
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype[Symbol.iterator] called on incompatible receiver")
             (es-ta-check-not-detached this)
             (es-make-arr-iter this)) 0)
-        (es-def-method ta-proto "values"
+        (es-ta-def-method ta-proto "values"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.values called on incompatible receiver")
             (es-ta-check-not-detached this)
             (es-make-arr-iter this)) 0)
-        (es-def-method ta-proto "keys"
+        (es-ta-def-method ta-proto "keys"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.keys called on incompatible receiver")
             (es-ta-check-not-detached this)
             (es-make-arr-keys-iter this)) 0)
-        (es-def-method ta-proto "entries"
+        (es-ta-def-method ta-proto "entries"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.entries called on incompatible receiver")
             (es-ta-check-not-detached this)
             (es-make-arr-entries-iter this)) 0)
-        (es-def-method ta-proto "at"
+        (es-ta-def-method ta-proto "at"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.at called on incompatible receiver")
             (es-ta-check-not-detached this)
@@ -1051,7 +1133,7 @@
                   (i (es-to-int-or-inf (es-arg args 0))))
               (let ((k (if (< i 0) (+ len i) i)))
                 (if (or (< k 0) (>= k len)) ES-UNDEF (rawget this (es-num-to-str k)))))) 1)
-        (es-def-method ta-proto "slice"
+        (es-ta-def-method ta-proto "slice"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.slice called on incompatible receiver")
             (es-ta-check-not-detached this)
@@ -1067,7 +1149,7 @@
                       (let ((o (es-ta-new-instance (rawget this ES-PROTO-KEY) name bpe buf 0 bl cnt)))
                         (es-arr-write-at o (es-arr-slice-from-obj this st en (es-arr-new)) 0 0 cnt)
                         o))))))) 2)
-        (es-def-method ta-proto "subarray"
+        (es-ta-def-method ta-proto "subarray"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.subarray called on incompatible receiver")
             (let ((len (es-ta-get-len this))
@@ -1083,7 +1165,7 @@
                     (let ((o (es-ta-new-instance (rawget this ES-PROTO-KEY) name bpe buf new-off new-bl new-len)))
                       (es-arr-write-at o (es-arr-slice-from-obj this st en (es-arr-new)) 0 0 new-len)
                       o)))))) 2)
-        (es-def-method ta-proto "set"
+        (es-ta-def-method ta-proto "set"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.set called on incompatible receiver")
             (let ((src (es-arg args 0))
@@ -1101,7 +1183,7 @@
                       (let ((tmp (es-arr-slice-from-obj src-obj 0 s-len (es-arr-new))))
                         (es-ta-copy-mapped-at this name tmp target-off 0 s-len))
                       ES-UNDEF)))))) 1)
-        (es-def-method ta-proto "fill"
+        (es-ta-def-method ta-proto "fill"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.fill called on incompatible receiver")
             (es-ta-check-not-detached this)
@@ -1113,7 +1195,7 @@
                 (if (< st en)
                     (es-ta-fill-loop this name val st en))
                 this))) 1)
-        (es-def-method ta-proto "copyWithin"
+        (es-ta-def-method ta-proto "copyWithin"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.copyWithin called on incompatible receiver")
             (es-ta-check-not-detached this)
@@ -1126,66 +1208,66 @@
                       (let ((tmp (es-arr-slice-from-obj this from (+ from cnt) (es-arr-new))))
                         (es-arr-write-at this tmp to 0 cnt))))
                 this))) 2)
-        (es-def-method ta-proto "forEach"
+        (es-ta-def-method ta-proto "forEach"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.forEach called on incompatible receiver")
             (es-ta-check-not-detached this)
             (es-arr-foreach this (es-arg args 0) (es-arg args 1) 0 (es-ta-get-len this))) 1)
-        (es-def-method ta-proto "map"
+        (es-ta-def-method ta-proto "map"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.map called on incompatible receiver")
             (es-ta-check-not-detached this)
             (es-arr-map this (es-arg args 0) (es-arg args 1) 0 (es-ta-get-len this) (es-arr-new))) 1)
-        (es-def-method ta-proto "filter"
+        (es-ta-def-method ta-proto "filter"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.filter called on incompatible receiver")
             (es-ta-check-not-detached this)
             (es-arr-filter this (es-arg args 0) (es-arg args 1) 0 (es-ta-get-len this) (es-arr-new))) 1)
-        (es-def-method ta-proto "find"
+        (es-ta-def-method ta-proto "find"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.find called on incompatible receiver")
             (es-ta-check-not-detached this)
             (es-arr-find this (es-arg args 0) (es-arg args 1) 0 (es-ta-get-len this))) 1)
-        (es-def-method ta-proto "findIndex"
+        (es-ta-def-method ta-proto "findIndex"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.findIndex called on incompatible receiver")
             (es-ta-check-not-detached this)
             (es-arr-find-idx this (es-arg args 0) (es-arg args 1) 0 (es-ta-get-len this))) 1)
-        (es-def-method ta-proto "findLast"
+        (es-ta-def-method ta-proto "findLast"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.findLast called on incompatible receiver")
             (es-ta-check-not-detached this)
             (es-arr-find-last this (es-arg args 0) (es-arg args 1) (- (es-ta-get-len this) 1))) 1)
-        (es-def-method ta-proto "findLastIndex"
+        (es-ta-def-method ta-proto "findLastIndex"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.findLastIndex called on incompatible receiver")
             (es-ta-check-not-detached this)
             (es-arr-find-last-idx this (es-arg args 0) (es-arg args 1) (- (es-ta-get-len this) 1))) 1)
-        (es-def-method ta-proto "every"
+        (es-ta-def-method ta-proto "every"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.every called on incompatible receiver")
             (es-ta-check-not-detached this)
             (es-arr-every this (es-arg args 0) (es-arg args 1) 0 (es-ta-get-len this))) 1)
-        (es-def-method ta-proto "some"
+        (es-ta-def-method ta-proto "some"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.some called on incompatible receiver")
             (es-ta-check-not-detached this)
             (es-arr-some this (es-arg args 0) (es-arg args 1) 0 (es-ta-get-len this))) 1)
-        (es-def-method ta-proto "includes"
+        (es-ta-def-method ta-proto "includes"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.includes called on incompatible receiver")
             (es-ta-check-not-detached this)
             (let ((len (es-ta-get-len this)))
               (let ((st (if (es-undef? (es-arg args 1)) 0 (es-norm-idx (es-arg args 1) len 0))))
                 (es-arr-includes this (es-arg args 0) st len)))) 1)
-        (es-def-method ta-proto "indexOf"
+        (es-ta-def-method ta-proto "indexOf"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.indexOf called on incompatible receiver")
             (es-ta-check-not-detached this)
             (let ((len (es-ta-get-len this)))
               (let ((st (if (es-undef? (es-arg args 1)) 0 (es-norm-idx (es-arg args 1) len 0))))
                 (es-arr-index-of this (es-arg args 0) st len)))) 1)
-        (es-def-method ta-proto "lastIndexOf"
+        (es-ta-def-method ta-proto "lastIndexOf"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.lastIndexOf called on incompatible receiver")
             (es-ta-check-not-detached this)
@@ -1194,7 +1276,7 @@
                   -1
                   (let ((st (if (es-undef? (es-arg args 1)) (- len 1) (es-norm-idx (es-arg args 1) len (- len 1)))))
                     (es-arr-last-index-of this (es-arg args 0) (if (>= st len) (- len 1) st)))))) 1)
-        (es-def-method ta-proto "reduce"
+        (es-ta-def-method ta-proto "reduce"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.reduce called on incompatible receiver")
             (es-ta-check-not-detached this)
@@ -1205,7 +1287,7 @@
                   (if (= len 0)
                       (es-throw-type-error "Reduce of empty TypedArray with no initial value")
                       (es-arr-reduce this cb 1 len (rawget this "0")))))) 1)
-        (es-def-method ta-proto "reduceRight"
+        (es-ta-def-method ta-proto "reduceRight"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.reduceRight called on incompatible receiver")
             (es-ta-check-not-detached this)
@@ -1216,24 +1298,24 @@
                   (if (= len 0)
                       (es-throw-type-error "Reduce of empty TypedArray with no initial value")
                       (es-arr-reduce-right this cb (- len 2) (rawget this (es-num-to-str (- len 1)))))))) 1)
-        (es-def-method ta-proto "join"
+        (es-ta-def-method ta-proto "join"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.join called on incompatible receiver")
             (es-ta-check-not-detached this)
             (es-arr-join this (if (es-undef? (es-arg args 0)) "," (es-to-str (es-arg args 0))) 0 (es-ta-get-len this) "")) 1)
-        (es-def-method ta-proto "reverse"
+        (es-ta-def-method ta-proto "reverse"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.reverse called on incompatible receiver")
             (es-ta-check-not-detached this)
             (es-arr-reverse this 0 (- (es-ta-get-len this) 1))
             this) 0)
-        (es-def-method ta-proto "sort"
+        (es-ta-def-method ta-proto "sort"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.sort called on incompatible receiver")
             (es-ta-check-not-detached this)
             (es-arr-sort-ins this (es-ta-get-len this) (es-arg args 0) 1)
             this) 1)
-        (es-def-method ta-proto "toString"
+        (es-ta-def-method ta-proto "toString"
           (fn (this args)
             (let ((j (es-obj-get this "join")))
               (if (es-fn? j)
@@ -1244,14 +1326,14 @@
     (let ((At (es-obj-new))
           (sym-tag (es-well-known-sym "toStringTag")))
       (es-ta-def-ro-c At sym-tag "Atomics")
-      (es-def-method At "load"
+      (es-ta-def-method At "load"
         (fn (this args)
           (let ((ta (es-arg args 0)))
             (let ((name (es-atomics-validate-ta ta #f)))
               (let ((idx (es-atomics-validate-access ta (es-arg args 1))))
                 (es-ta-check-not-detached ta)
                 (es-atomics-read ta name idx))))) 2)
-      (es-def-method At "store"
+      (es-ta-def-method At "store"
         (fn (this args)
           (let ((ta (es-arg args 0)))
             (let ((name (es-atomics-validate-ta ta #f)))
@@ -1260,7 +1342,7 @@
                   (es-ta-check-not-detached ta)
                   (rawset ta (es-num-to-str idx) v)
                   v))))) 3)
-      (es-def-method At "exchange"
+      (es-ta-def-method At "exchange"
         (fn (this args)
           (let ((ta (es-arg args 0)))
             (let ((name (es-atomics-validate-ta ta #f)))
@@ -1270,7 +1352,7 @@
                   (let ((old (es-atomics-read ta name idx)))
                     (rawset ta (es-num-to-str idx) v)
                     old)))))) 3)
-      (es-def-method At "compareExchange"
+      (es-ta-def-method At "compareExchange"
         (fn (this args)
           (let ((ta (es-arg args 0)))
             (let ((name (es-atomics-validate-ta ta #f)))
@@ -1279,19 +1361,19 @@
                       (replacement (es-atomics-coerce-val name (es-arg args 3))))
                   (es-ta-check-not-detached ta)
                   (let ((old (es-atomics-read ta name idx)))
-                    (if (es-strict-eq old expected)
+                    (if (es-ta-val-eq old expected)
                         (rawset ta (es-num-to-str idx) replacement))
                     old)))))) 4)
-      (es-def-method At "add" (es-atomics-binop "add" (fn (a b) (+ a b))) 3)
-      (es-def-method At "sub" (es-atomics-binop "sub" (fn (a b) (- a b))) 3)
-      (es-def-method At "and" (es-atomics-binop "and" (fn (a b) (& a b))) 3)
-      (es-def-method At "or"  (es-atomics-binop "or"  (fn (a b) (| a b))) 3)
-      (es-def-method At "xor" (es-atomics-binop "xor" (fn (a b) (~ a b))) 3)
-      (es-def-method At "isLockFree"
+      (es-ta-def-method At "add" (es-atomics-binop "add" (fn (a b) (+ a b))) 3)
+      (es-ta-def-method At "sub" (es-atomics-binop "sub" (fn (a b) (- a b))) 3)
+      (es-ta-def-method At "and" (es-atomics-binop "and" (fn (a b) (& a b))) 3)
+      (es-ta-def-method At "or"  (es-atomics-binop "or"  (fn (a b) (| a b))) 3)
+      (es-ta-def-method At "xor" (es-atomics-binop "xor" (fn (a b) (~ a b))) 3)
+      (es-ta-def-method At "isLockFree"
         (fn (this args)
           (let ((n (es-to-int32 (es-arg args 0))))
             (or (= n 1) (= n 2) (= n 4) (= n 8)))) 1)
-      (es-def-method At "notify"
+      (es-ta-def-method At "notify"
         (fn (this args)
           (let ((ta (es-arg args 0)))
             (es-atomics-validate-ta ta #t)
@@ -1299,7 +1381,7 @@
             (let ((cnt-arg (es-arg args 2)))
               (if (not (es-undef? cnt-arg)) (es-to-int-or-inf cnt-arg))
               0))) 3)
-      (es-def-method At "wait"
+      (es-ta-def-method At "wait"
         (fn (this args)
           (let ((ta (es-arg args 0)))
             (let ((name (es-atomics-validate-ta ta #t)))
@@ -1309,10 +1391,10 @@
                       (to-arg (es-arg args 3)))
                   (if (not (es-undef? to-arg)) (es-to-num to-arg))
                   (let ((cur (es-atomics-read ta name idx)))
-                    (if (es-strict-eq cur val)
+                    (if (es-ta-val-eq cur val)
                         "timed-out"
                         "not-equal"))))))) 4)
-      (es-def-method At "waitAsync"
+      (es-ta-def-method At "waitAsync"
         (fn (this args)
           (let ((ta (es-arg args 0)))
             (let ((name (es-atomics-validate-ta ta #t)))
@@ -1323,7 +1405,7 @@
                   (let ((t (if (es-undef? to-arg) ES-INF (es-to-num to-arg))))
                     (let ((cur (es-atomics-read ta name idx))
                           (r (es-obj-new)))
-                      (if (not (es-strict-eq cur val))
+                      (if (not (es-ta-val-eq cur val))
                           (do (rawset r "async" #f)
                               (rawset r "value" "not-equal")
                               r)
