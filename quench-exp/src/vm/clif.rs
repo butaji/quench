@@ -51,6 +51,40 @@ std::arch::global_asm!(
     "jmp qword ptr [r13]",
 );
 
+// A function's stub cell in the compiled convention (vm, pc, base in rdi, rsi, rdx): translates
+// the function (`ql_stub_translate`, the C convention, `vm` and `base` kept across it on the
+// stack, which stays 16-byte aligned for the call) and jumps to its first cell's handler.
+std::arch::global_asm!(
+    ".text",
+    ".globl ql_stub",
+    "ql_stub:",
+    "push rdi",
+    "push rdx",
+    "sub rsp, 8",
+    "call {translate}",
+    "add rsp, 8",
+    "pop rdx",
+    "pop rdi",
+    "mov rsi, rax",
+    "jmp qword ptr [rax]",
+    translate = sym ql_stub_translate,
+);
+
+unsafe extern "C" {
+    safe fn ql_stub();
+}
+
+/// The C side of `ql_stub`.
+extern "C" fn ql_stub_translate(vm: &mut Vm, pc: *const u64) -> *const u64 {
+    // SAFETY: `ql_stub` runs only as a stub cell's handler, for the call being made.
+    unsafe { super::fun::translated(vm, pc) }
+}
+
+/// The handler word of a function's stub cell: `ql_stub` once compiled handlers run, else `release`.
+pub fn stub_word(release: usize) -> usize {
+    if BODIES.get().is_some() { ql_stub as *const () as usize } else { release }
+}
+
 /// Every (op, fact) with a variant handler, in a fixed order.
 fn variants() -> Vec<(Op, Fact)> {
     let ops = (0..COUNT).filter_map(|i| Op::from_u8(i as u8));
@@ -141,7 +175,7 @@ pub unsafe fn adopt(base: usize) -> Result<usize, String> {
 
 /// The static unfolding of the prim Blocks, run by QuenchCode on a VM of its own: read from disk,
 /// so an edit needs no rebuild.
-const UNFOLD: &str = "qc/unfold-prims.qc";
+pub const UNFOLD: &str = "qc/unfold-prims.qc";
 
 /// The program of `sources` with each op's prim uses unfolded into their bodies.
 fn unfolded(sources: &[Vec<u8>]) -> Result<Program, String> {

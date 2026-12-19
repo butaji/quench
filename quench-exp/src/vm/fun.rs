@@ -44,7 +44,7 @@ impl Fun {
         let protos = p.protos.into_iter().map(|c| Fun::load(c, keep) as *const Fun).collect();
         let f = Box::into_raw(Box::new(Fun {
             entry: std::ptr::null(),
-            stub: [h_translate as Handler as usize as u64, 0],
+            stub: [stub_handler() as u64, 0],
             ins: p.code.into_boxed_slice(),
             code: Box::default(),
             starts: Box::default(),
@@ -103,12 +103,30 @@ impl Fun {
 /// The handler of a function's stub: translates the function at its first call and runs it, so a
 /// function that never runs is never translated.
 extern "rust-preserve-none" fn h_translate(vm: &mut Vm, pc: *const u64, base: *mut Value) -> Status {
-    // SAFETY: the stub's last word is its live Fun; the running frame is the call being made.
-    let entry = unsafe {
+    // SAFETY: `pc` is a stub cell, run by the call being made.
+    let entry = unsafe { translated(vm, pc) };
+    dispatch!(vm, entry, base)
+}
+
+/// The stub's handler word: `h_translate`, or its form for the compiled handlers' convention.
+fn stub_handler() -> usize {
+    let release = h_translate as Handler as usize;
+    #[cfg(feature = "clif")]
+    let release = super::clif::stub_word(release);
+    release
+}
+
+/// Translates the function of the stub cell `pc` and makes the running frame start at its code:
+/// the code's entry.
+///
+/// # Safety
+/// `pc` is a stub cell (its last word its live Fun) and the running frame the call being made.
+pub(crate) unsafe fn translated(vm: &mut Vm, pc: *const u64) -> *const u64 {
+    // SAFETY: as the caller promises.
+    unsafe {
         let fun = &mut *(*pc.add(code::HEAD - 1) as *mut Fun);
         fun.translate();
         (*vm.ci).pc = fun.entry;
         fun.entry
-    };
-    dispatch!(vm, entry, base)
+    }
 }
