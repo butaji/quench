@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use crate::op::NAMES;
 use crate::proto::Proto;
+use crate::qc::algebra::sources;
 use crate::qc::mix::{BLOCK, MIX, PRELUDE};
 
 use super::opcost::OpCosts;
@@ -188,8 +189,8 @@ fn ops_run(s: &mut Session, law: &Law) -> Result<BTreeSet<String>, String> {
     let proto = match law {
         Law::Lua(path) => s.compile_lua(&std::fs::read(path).map_err(|e| e.to_string())?, "law")?,
         Law::Rust(_) => {
-            let src = std::fs::read_to_string(root().join(INTERP)).map_err(|e| e.to_string())?;
-            s.compile_qc([MIX.concat(), PRELUDE.into(), BLOCK.into(), src].concat().as_bytes(), "mix")?
+            let src = sources(&[MIX.concat().as_slice(), &[PRELUDE, BLOCK, INTERP]].concat())?;
+            s.compile_qc(src.as_bytes(), "mix")?
         }
     };
     ops_of(&proto, &mut ops);

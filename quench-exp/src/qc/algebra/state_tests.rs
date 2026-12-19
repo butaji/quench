@@ -7,16 +7,15 @@ use crate::dev::laws::laws;
 
 laws! {
 
-const GEN: &str = include_str!("gen.qc");
-const LAW_SRC: &str = include_str!("state-laws.qc");
+const LAW_SRC: &str = "src/qc/algebra/state-laws.qc";
 const CASES: i64 = 2000;
 const SEED: i64 = 20_261_218;
 
 /// The algebras' VM (with the VM's own depend!, which mix's prelude would rebind) and state.
 fn state_vm() -> Vm {
     let mut vm = Algebras::load().unwrap().vm;
-    for (src, name) in [(source(STATE).unwrap().as_str(), STATE), (GEN, "gen"), (LAW_SRC, "laws")] {
-        load_source(&mut vm, src, name).unwrap_or_else(|e| panic!("{name}: {e}"));
+    for path in [STATE, GEN, LAW_SRC] {
+        load_source(&mut vm, &source(path).unwrap(), path).unwrap_or_else(|e| panic!("{path}: {e}"));
     }
     call(&mut vm, "rng-seed!", &[Value::int(SEED)]).unwrap();
     vm
