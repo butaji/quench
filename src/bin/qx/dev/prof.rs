@@ -4,7 +4,7 @@
 //! spends, so Ir per execution reads off it. The counts come from the dev-fast counting build
 //! (no rebuild when nothing changed), the Ir from the optimized engine as it is.
 
-use std::collections::HashMap;
+use ql::hash::FastMap;
 use std::process::{Command, Stdio};
 
 use super::build::{self, ENGINE, cargo, engine_in, target_of_self};
@@ -22,7 +22,7 @@ const HANDLER: &str = "::h_";
 /// What the counting engine reported: op pair counts and ops per function.
 #[derive(Default)]
 struct Counts {
-    pairs: HashMap<(String, String), u64>,
+    pairs: FastMap<(String, String), u64>,
     functions: Vec<(u64, String)>,
 }
 
@@ -48,8 +48,8 @@ fn counts(stderr: &str) -> (Counts, Vec<String>) {
 }
 
 /// Ir spent in each op's handler (self cost), by op name.
-fn handler_ir(functions: &HashMap<String, u64>) -> HashMap<String, u64> {
-    let mut ir = HashMap::new();
+fn handler_ir(functions: &FastMap<String, u64>) -> FastMap<String, u64> {
+    let mut ir = FastMap::default();
     for (f, &c) in functions {
         if let Some(op) = f.split(HANDLER).nth(1).map(|o| o.split(|ch: char| !ch.is_alphanumeric()).next().unwrap_or("")) {
             *ir.entry(op.to_string()).or_insert(0) += c;
@@ -76,8 +76,8 @@ pub fn command(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn show(pairs: &HashMap<(String, String), u64>, ir: &HashMap<String, u64>, total: u64) {
-    let mut ops: HashMap<&str, u64> = HashMap::new();
+fn show(pairs: &FastMap<(String, String), u64>, ir: &FastMap<String, u64>, total: u64) {
+    let mut ops: FastMap<&str, u64> = FastMap::default();
     pairs.iter().for_each(|((_, op), &n)| *ops.entry(op).or_insert(0) += n);
     let dispatched: u64 = ops.values().sum();
     let mut rows: Vec<_> = ops.iter().collect();

@@ -1,7 +1,7 @@
 //! Callgrind runs: the instructions a program executes (Ir), whole or by function. Ir is exact and
 //! repeatable, so a small run answers what a timing needs many seconds for.
 
-use std::collections::HashMap;
+use ql::hash::FastMap;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -29,7 +29,7 @@ pub fn ir(program: &Path, args: &[String]) -> Result<u64, String> {
 }
 
 /// Ir of each function (self cost, recursion suffix removed) of `program args`, with the total.
-pub fn by_function(program: &Path, args: &[String], scratch: &Path) -> Result<(u64, HashMap<String, u64>), String> {
+pub fn by_function(program: &Path, args: &[String], scratch: &Path) -> Result<(u64, FastMap<String, u64>), String> {
     let out = scratch.to_string_lossy().into_owned();
     let total = callgrind(program, args, &out, &["--compress-strings=no", "--compress-pos=no"])?;
     let text = std::fs::read_to_string(scratch).map_err(|e| e.to_string())?;
@@ -39,8 +39,8 @@ pub fn by_function(program: &Path, args: &[String], scratch: &Path) -> Result<(u
 
 /// The self cost of each function in callgrind's uncompressed output: a cost line after `calls=`
 /// is the callee's inclusive cost, not the function's own.
-fn self_costs(text: &str) -> HashMap<String, u64> {
-    let mut costs = HashMap::new();
+fn self_costs(text: &str) -> FastMap<String, u64> {
+    let mut costs = FastMap::default();
     let (mut current, mut skip) = (String::new(), false);
     for line in text.lines() {
         if let Some(name) = line.strip_prefix("fn=") {

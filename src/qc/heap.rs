@@ -4,7 +4,7 @@
 //! trait over its real heap; `ImageHeap` records the objects instead, so a compiler runs without a
 //! VM and the image holds each object's source form.
 
-use std::collections::HashMap;
+use crate::hash::FastMap;
 
 use crate::block::{Atom, Blocks, Ref};
 use crate::value::{TAG_BIGINT, TAG_STR, Value};
@@ -41,7 +41,7 @@ pub fn datum(heap: &mut dyn Heap, b: &Blocks, r: Ref) -> Value {
 #[derive(Default)]
 pub struct ImageHeap {
     objects: Vec<Source>,
-    index: HashMap<(u64, Source), Value>,
+    index: FastMap<(u64, Source), Value>,
 }
 
 impl ImageHeap {

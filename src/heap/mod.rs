@@ -14,7 +14,7 @@ pub mod shape;
 pub mod str;
 pub mod table;
 
-use std::collections::HashMap;
+use crate::hash::FastMap;
 
 use arena::Arena;
 use func::{BigInt, Func, UpVal};
@@ -36,7 +36,7 @@ pub struct Heap {
     pub tables: ObjList<Table>,
     pub funcs: ObjList<Func>,
     pub upvals: ObjList<UpVal>,
-    pub bigints: HashMap<i64, *mut BigInt>,
+    pub bigints: FastMap<i64, *mut BigInt>,
     /// Every loaded prototype, nested ones too: each is freed by the sweep once unmarked.
     pub funs: Vec<*mut Fun>,
     /// Heap allocations so far (new strings, tables, functions, upvalues, big integers).
@@ -65,7 +65,7 @@ impl Heap {
             tables: ObjList::new(),
             funcs: ObjList::new(),
             upvals: ObjList::new(),
-            bigints: HashMap::new(),
+            bigints: FastMap::default(),
             funs: Vec::new(),
             allocs: 0,
             threshold: GC_MIN,
