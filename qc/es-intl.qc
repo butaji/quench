@@ -992,7 +992,7 @@
                                       (es-arr-push out (intl-make-part "currency" (intl-currency-symbol cur cur-disp loc)))))
                               (if (and (= style "unit") (not (es-undef? (rawget nf "[[Unit]]"))))
                                   (let ((u (rawget nf "[[Unit]]")) (ud (rawget nf "[[UnitDisplay]]")))
-                                    (if (and (not (= loc "ko-KR")) (or (not (= ud "narrow")) is-de)) (es-arr-push out (intl-make-part "literal" " ")))
+                                    (if (and (not (= loc "ko-KR")) (not (and (= u "percent") (not is-de))) (or (not (= ud "narrow")) is-de)) (es-arr-push out (intl-make-part "literal" " ")))
                                     (es-arr-push out (intl-make-part "unit" (cond ((not (es-nil? kph-l)) (rawget (js-str-split kph-l "/") 2))
                                                                                   ((and (= loc "zh-TW") (= u "kilometer-per-hour")) "公里/小時")
                                                                                   ((and is-de (= u "kilometer-per-hour") (= ud "long")) "Kilometer pro Stunde")
