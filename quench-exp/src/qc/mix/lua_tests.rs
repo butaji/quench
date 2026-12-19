@@ -23,6 +23,30 @@ fn lua_vm(inner: &[u8]) -> Vm {
     vm
 }
 
+/// The generated Lua compiler's prototype as an image, compiled once per process from its text:
+/// each VM loads the image instead of compiling the text again.
+static COMPILER_IMAGE: std::sync::OnceLock<Result<Vec<u8>, String>> = std::sync::OnceLock::new();
+
+fn compiler_image(blocks: &str) -> Result<&'static [u8], String> {
+    COMPILER_IMAGE.get_or_init(|| build_compiler_image(blocks)).as_ref().map(Vec::as_slice).map_err(Clone::clone)
+}
+
+fn build_compiler_image(blocks: &str) -> Result<Vec<u8>, String> {
+    let mut vm = lua_vm(b"1");
+    let program = data(&mut vm, blocks)?;
+    let proto = compile_residual(&mut vm, program, "luac")?;
+    Ok(vm.with_blocks(|vm, b| crate::qc::image::write(vm, b, &proto)))
+}
+
+/// The generated Lua compiler (`blocks`, its text) as a function of `vm`, rooted.
+fn compiler_fn(vm: &mut Vm, blocks: &str) -> Result<Value, String> {
+    let bytes = compiler_image(blocks)?;
+    let proto = vm.with_blocks(|vm, b| crate::qc::image::read(vm, b, bytes))?;
+    let f = boot::run(vm, proto)?[0];
+    vm.registry.push(f);
+    Ok(f)
+}
+
 /// How a Lua chunk becomes residual QuenchCode: the first projection (mix on lua-interp), or the
 /// second (the Lua compiler cogen made of lua-interp, its residual Blocks).
 #[derive(Clone, Copy)]
@@ -43,7 +67,7 @@ fn residual_of(vm: &mut Vm, by: Projection, chunk: Value) -> Result<Value, Strin
             call(vm, "mix", &[prog, entry, division, svals, prefix])?
         }
         Projection::Second(compiler) => {
-            let f = super::project::load_blocks(vm, compiler, "luac")?;
+            let f = compiler_fn(vm, compiler)?;
             super::project::generate(vm, f, chunk, "lua")?
         }
     };
