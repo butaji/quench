@@ -32,6 +32,8 @@ pub struct Heap {
     pub funcs: ObjList<Func>,
     pub upvals: ObjList<UpVal>,
     pub bigints: HashMap<i64, *mut BigInt>,
+    /// Heap allocations so far (new strings, tables, functions, upvalues, big integers).
+    pub allocs: u64,
     /// A collection is due when the arena's bytes pass this.
     pub threshold: usize,
 }
@@ -57,6 +59,7 @@ impl Heap {
             funcs: ObjList::new(),
             upvals: ObjList::new(),
             bigints: HashMap::new(),
+            allocs: 0,
             threshold: GC_MIN,
         }
     }
@@ -69,7 +72,9 @@ impl Heap {
         self.arena.bytes > self.threshold
     }
     pub fn str(&mut self, b: &[u8]) -> *mut Str {
-        self.strs.intern(&mut self.arena, b).0
+        let (s, new) = self.strs.intern(&mut self.arena, b);
+        self.allocs += new as u64;
+        s
     }
     pub fn str_value(&mut self, b: &[u8]) -> Value {
         Value::ptr(TAG_STR, self.str(b))
@@ -83,6 +88,7 @@ impl Heap {
     }
     pub fn table(&mut self, narr: usize, nrec: usize) -> *mut Table {
         let t = Table::make(self, narr, nrec);
+        self.allocs += 1;
         self.tables.push(t);
         t
     }
@@ -93,6 +99,7 @@ impl Heap {
     /// anything can collect).
     pub fn func(&mut self, fun: *const Fun, native: Option<NativeFn>, nup: usize) -> *mut Func {
         let p = self.arena.alloc(Func::size(nup)).cast::<Func>();
+        self.allocs += 1;
         // SAFETY: a fresh block sized for the header and `nup` upvalues.
         unsafe {
             p.write(Func::header(fun, native, nup));
@@ -106,6 +113,7 @@ impl Heap {
     }
     pub fn upval(&mut self, slot: *mut Value) -> *mut UpVal {
         let p = self.arena.boxed(UpVal { marked: false, v: slot, closed: Value::NIL });
+        self.allocs += 1;
         self.upvals.push(p);
         p
     }
@@ -117,7 +125,11 @@ impl Heap {
     #[cold]
     pub fn bigint(&mut self, i: i64) -> Value {
         let arena = &mut self.arena;
-        let p = *self.bigints.entry(i).or_insert_with(|| arena.boxed(BigInt { marked: false, v: i }));
+        let allocs = &mut self.allocs;
+        let p = *self.bigints.entry(i).or_insert_with(|| {
+            *allocs += 1;
+            arena.boxed(BigInt { marked: false, v: i })
+        });
         Value::ptr(TAG_BIGINT, p)
     }
 }
