@@ -13,11 +13,11 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_jit::{JITBuilder, JITMemoryProvider, JITModule};
 use cranelift_module::{FuncId, Linkage, Module};
 
-use crate::R;
-use crate::cx::Cx;
-use crate::host::Host;
+use crate::clif::R;
+use crate::clif::cx::Cx;
+use crate::clif::host::Host;
 use crate::block::Ref;
-use crate::model::Program;
+use crate::clif::model::Program;
 
 /// Parameters of a handler: vm, pc, base.
 pub const HANDLER_PARAMS: usize = 3;

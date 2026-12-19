@@ -114,7 +114,7 @@ const IMAGE_BASE: usize = 0x1_0000_0000;
 #[cfg(feature = "clif")]
 fn clif_image(sources: &[Vec<u8>]) -> Result<String, String> {
     let image = ql::vm::clif::emit(sources, IMAGE_BASE, None)?;
-    dev_clif::map_image(IMAGE_BASE, &image)?;
+    ql::clif::map_image(IMAGE_BASE, &image)?;
     // SAFETY: the image was emitted for `IMAGE_BASE` and is mapped there.
     let n = unsafe { ql::vm::clif::adopt(IMAGE_BASE)? };
     Ok(format!("clif image: {n} ops, {} bytes, emitted and adopted", image.len()))
