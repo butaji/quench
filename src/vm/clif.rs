@@ -37,9 +37,9 @@ static TRAMPS: OnceLock<(EnterFn, usize, usize)> = OnceLock::new();
 /// `install` (dev) and by `adopt` of a run that allows machine code (the default; `--no-jit` is off).
 static TIERED: AtomicBool = AtomicBool::new(false);
 
-/// What regions are printed from: the host and the program the handlers were compiled from. Built
-/// by `install`, or by the compiling thread for its first job (`source`) from the op Blocks this
-/// binary carries.
+/// What regions are printed from: the host and the program the handlers were compiled from. Set by
+/// `install`; otherwise the compiling thread builds its own from the op Blocks this binary carries,
+/// unfolding each op when a region first needs it (`Unfold`).
 struct Source {
     host: Host,
     prog: Program,
@@ -58,8 +58,8 @@ thread_local! {
 /// interpreter's own; 0 while functions get none.
 static TIER_STUB: AtomicUsize = AtomicUsize::new(0);
 
-/// The source regions are printed from, built once: by `install`, or by the compiling thread.
-static SOURCE: OnceLock<Result<Source, String>> = OnceLock::new();
+/// The source `install` compiled the handlers from.
+static SOURCE: OnceLock<Source> = OnceLock::new();
 
 /// The op Blocks this binary carries (`qc_ops!`'s source), and the unfolding of their prims, which
 /// regions are printed from when no dev session installed them.
@@ -148,8 +148,18 @@ fn submit(job: Job) {
             .spawn(move || {
                 crate::image::alloc::side_thread();
                 COMPILING.set(true);
+                let mut own: Option<Result<(Source, Unfold), String>> = None;
                 for job in rx {
-                    let entry = source().and_then(|src| crate::clif::region::compile_region(&src.host, &src.prog, &job.cells).ok());
+                    let entry = match SOURCE.get() {
+                        Some(src) => crate::clif::region::compile_region(&src.host, &src.prog, &job.cells).ok(),
+                        None => match own.get_or_insert_with(build_source) {
+                            Ok((src, unfold)) => unfold
+                                .ensure(&mut src.prog, job.cells.iter().map(|c| c.op.as_str()))
+                                .and_then(|()| crate::clif::region::compile_region(&src.host, &src.prog, &job.cells))
+                                .ok(),
+                            Err(_) => None,
+                        },
+                    };
                     let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
                     // A job whose function was freed or asked again since is dropped.
                     if let Some(t) = guard.as_mut()
@@ -286,15 +296,10 @@ fn unstub(t: &mut Tiers, func: usize) {
     }
 }
 
-/// The source regions are printed from, built for the compiling thread's first job unless
-/// `install` set it.
-fn source() -> Option<&'static Source> {
-    SOURCE.get_or_init(build_source).as_ref().ok()
-}
-
-fn build_source() -> Result<Source, String> {
-    let prog = unfolded(&[super::ops::SOURCE.as_bytes().to_vec()], UNFOLD_TEXT)?;
-    Ok(Source { host: host(None, bridge())?, prog })
+/// The compiling thread's own source, for its first job when `install` set none: no op unfolded yet.
+fn build_source() -> Result<(Source, Unfold), String> {
+    let (prog, unfold) = Unfold::new(&[super::ops::SOURCE.as_bytes().to_vec()], UNFOLD_TEXT)?;
+    Ok((Source { host: host(None, bridge())?, prog }, unfold))
 }
 
 /// Each installed handler's name by its address.
@@ -313,10 +318,10 @@ fn release_table() -> Vec<usize> {
 /// Points the cells of the function at `func` at its region `entry`, or, when it did not print,
 /// leaves them their handlers (a stub cell gets its handler back); its record goes. The compiling
 /// thread places while the program runs: a cell's word becomes the entry only if it is still the
-/// word the region printed (`printed`), in one compare-and-swap, so a word the running thread
-/// changed meanwhile stays: the region enters a revertible cell only through its word, and a cell
-/// it jumps to was printed generic or with a fact the change only adds to (an inline cache's
-/// variant). Returns the entry.
+/// word the region printed (`printed`), in one compare-and-swap. A word the running thread changed
+/// meanwhile stays: a revert, since the region enters a revertible cell only through its word, and
+/// a variant, which runs faster than the region's Block printed without its fact. Returns the
+/// entry.
 fn place(t: &mut Tiers, func: usize, entry: Option<usize>, printed: &[usize]) -> Option<usize> {
     let f = t.funcs.remove(&func)?;
     let cells = f.starts.iter().take(f.starts.len() - 1).map(|w| func + *w as usize * size_of::<u64>());
@@ -326,11 +331,10 @@ fn place(t: &mut Tiers, func: usize, entry: Option<usize>, printed: &[usize]) ->
             unsafe { *(addr as *mut u64) = s.saved as u64 };
             continue;
         }
-        if let (Some(e), Some(&w)) = (entry, printed.get(i)) {
-            // SAFETY: as above; an aligned word the running thread writes only whole.
-            let word = unsafe { AtomicU64::from_ptr(addr as *mut u64) };
-            let _ = word.compare_exchange(w as u64, e as u64, Ordering::Release, Ordering::Relaxed);
-        }
+        let (Some(e), Some(&w)) = (entry, printed.get(i)) else { continue };
+        // SAFETY: as above; an aligned word the running thread writes only whole.
+        let word = unsafe { AtomicU64::from_ptr(addr as *mut u64) };
+        let _ = word.compare_exchange(w as u64, e as u64, Ordering::Release, Ordering::Relaxed);
     }
     entry
 }
@@ -428,7 +432,7 @@ pub fn install(sources: &[Vec<u8>]) -> Result<usize, String> {
     let image = crate::clif::compile(&host, &prog)?;
     let n = image.bodies.len();
     set_compiled(image.bodies.iter().copied(), image.trampolines)?;
-    SOURCE.set(Ok(Source { host, prog })).map_err(|_| "handlers already installed")?;
+    SOURCE.set(Source { host, prog }).map_err(|_| "handlers already installed")?;
     TIERED.store(true, Ordering::Relaxed);
     TIER_STUB.store(tramps().2, Ordering::Relaxed);
     std::mem::forget(image);
@@ -507,27 +511,54 @@ pub use crate::qc::algebra::UNFOLD;
 /// The program of `sources` with each op's prim uses unfolded into their bodies, by the unfolding
 /// `unfold` (QuenchCode, the text of `UNFOLD`).
 fn unfolded(sources: &[Vec<u8>], unfold: &str) -> Result<Program, String> {
-    let mut prog = crate::clif::read(sources)?;
-    let mut vm = Vm::new();
-    crate::qc::primitives::register(&mut vm);
-    crate::qc::mix::load_source(&mut vm, unfold, UNFOLD)?;
-    let mut forms = Vec::new();
-    for src in sources {
-        let text = std::str::from_utf8(src).map_err(|e| e.to_string())?;
-        let d = crate::qc::mix::data(&mut vm, text)?;
-        forms.extend(vm.items(d));
-    }
-    let forms = crate::qc::mix::list(&mut vm, &forms);
-    let defs = crate::qc::mix::call(&mut vm, "defs-of", &[forms]).map_err(|e| format!("unfold: the definitions: {e}"))?;
-    vm.with_roots(&[defs], |vm| {
-        for i in 0..prog.ops.len() {
-            let b = to_value(vm, &prog, prog.ops[i].1);
-            let r = crate::qc::mix::call(vm, "unfold-op", &[defs, b]).map_err(|e| format!("unfold: {}: {e}", prog.ops[i].0))?;
-            prog.ops[i].1 = to_block(vm, &mut prog, r)?;
-        }
-        Ok::<(), String>(())
-    })?;
+    let (mut prog, mut u) = Unfold::new(sources, unfold)?;
+    let ops: Vec<String> = prog.ops.iter().map(|(o, _)| o.clone()).collect();
+    u.ensure(&mut prog, ops.iter().map(String::as_str))?;
     Ok(prog)
+}
+
+/// The unfolding of a program's ops, op by op: the VM that runs it, with the definitions loaded
+/// (pinned), and the ops unfolded so far.
+struct Unfold {
+    vm: Vm,
+    defs: Value,
+    done: std::collections::HashSet<String>,
+}
+
+impl Unfold {
+    /// The program of `sources`, its ops as read, and their unfolding by `unfold` (QuenchCode, the
+    /// text of `UNFOLD`).
+    fn new(sources: &[Vec<u8>], unfold: &str) -> Result<(Program, Unfold), String> {
+        let prog = crate::clif::read(sources)?;
+        let mut vm = Vm::new();
+        crate::qc::primitives::register(&mut vm);
+        crate::qc::mix::load_source(&mut vm, unfold, UNFOLD)?;
+        let mut forms = Vec::new();
+        for src in sources {
+            let text = std::str::from_utf8(src).map_err(|e| e.to_string())?;
+            let d = crate::qc::mix::data(&mut vm, text)?;
+            forms.extend(vm.items(d));
+        }
+        let forms = crate::qc::mix::list(&mut vm, &forms);
+        let defs = crate::qc::mix::call(&mut vm, "defs-of", &[forms]).map_err(|e| format!("unfold: the definitions: {e}"))?;
+        vm.root_forever(defs);
+        Ok((prog, Unfold { vm, defs, done: Default::default() }))
+    }
+
+    /// Unfolds the prim uses of each of `ops` in `prog` not unfolded yet.
+    fn ensure<'a>(&mut self, prog: &mut Program, ops: impl Iterator<Item = &'a str>) -> Result<(), String> {
+        for op in ops {
+            if self.done.contains(op) {
+                continue;
+            }
+            let i = prog.ops.iter().position(|(o, _)| o == op).ok_or_else(|| format!("no Block for {op}"))?;
+            let b = to_value(&mut self.vm, prog, prog.ops[i].1);
+            let r = crate::qc::mix::call(&mut self.vm, "unfold-op", &[self.defs, b]).map_err(|e| format!("unfold: {op}: {e}"))?;
+            prog.ops[i].1 = to_block(&mut self.vm, prog, r)?;
+            self.done.insert(op.to_string());
+        }
+        Ok(())
+    }
 }
 
 /// A Block of the program's store as QuenchCode data: a list an array table, a symbol a string.
