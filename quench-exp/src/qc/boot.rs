@@ -112,27 +112,43 @@ fn seed_proto(vm: &mut Vm, seed: &str) -> Result<Proto, String> {
 /// this text by this executable (the compilers and the image format are the executable's), else
 /// `make`'s, whose image is then written for the next run.
 pub fn cached(vm: &mut Vm, kind: &str, text: &str, make: impl FnOnce(&mut Vm) -> Result<Proto, String>) -> Result<Proto, String> {
-    let path = image_path(kind, text);
-    if let Some(bytes) = path.as_ref().and_then(|p| std::fs::read(p).ok())
+    let location = image_path(kind, text);
+    if let Some(bytes) = location.as_ref().and_then(|(p, _)| std::fs::read(p).ok())
         && let Ok(p) = vm.with_blocks(|vm, b| image::read(vm, b, &bytes))
     {
         return Ok(p);
     }
     let proto = make(vm)?;
-    if let Some(path) = path {
+    if let Some((path, source)) = location {
         write_atomically(&path, &vm.with_blocks(|vm, b| image::write(vm, b, &proto)));
+        drop_stale(&path, &source);
     }
     Ok(proto)
 }
 
-/// Where the image of `text` made by the running executable lives: beside the executable, named
-/// by its kind, the text's hash and length and the executable's size and modification time.
-fn image_path(kind: &str, text: &str) -> Option<PathBuf> {
+/// Where the image of `text` made by the running executable lives, and the prefix its source's
+/// images share: beside the executable, named by its kind, the text's hash and length, then the
+/// executable's size and modification time.
+fn image_path(kind: &str, text: &str) -> Option<(PathBuf, String)> {
     let exe = std::env::current_exe().ok()?;
     let meta = exe.metadata().ok()?;
     let stamp = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
-    let name = format!("{kind}-{:08x}-{}-{}-{stamp}.img", hash_bytes(text.as_bytes()), text.len(), meta.len());
-    Some(exe.parent()?.join(IMAGES).join(name))
+    let source = format!("{kind}-{:08x}-{}-", hash_bytes(text.as_bytes()), text.len());
+    let path = exe.parent()?.join(IMAGES).join(format!("{source}{}-{stamp}.img", meta.len()));
+    Some((path, source))
+}
+
+/// Removes the entries of a cache directory whose names start with `prefix` other than `kept`,
+/// so writing `kept` replaces the stale entries of its source: one entry per source, never more.
+pub fn drop_stale(kept: &Path, prefix: &str) {
+    let Some(dir) = kept.parent() else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with(prefix) && Some(name.as_os_str()) != kept.file_name() {
+            _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// The directory of compiled images beside the executable.
