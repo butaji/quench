@@ -3,6 +3,7 @@
 
 use super::*;
 use super::lua_cost::{AWFY_DIR, LUA_INTERP, compiler_fn, lua_vm, stems};
+use crate::vm::Roots;
 use crate::qc::primitives::take_proto;
 use crate::laws;
 
@@ -16,8 +17,8 @@ enum Projection<'a> {
     Second(&'a str),
 }
 
-/// The residual program of `chunk` by the projection, rooted.
-fn residual_of(vm: &mut Vm, by: Projection, chunk: Value) -> Result<Value, String> {
+/// The residual program of `chunk` by the projection, rooted in `r`.
+fn residual_of(vm: &mut Vm, r: &mut Roots, by: Projection, chunk: Value) -> Result<Value, String> {
     let residual = match by {
         Projection::First => {
             let prog = data(vm, &LUA_INTERP)?;
@@ -28,12 +29,11 @@ fn residual_of(vm: &mut Vm, by: Projection, chunk: Value) -> Result<Value, Strin
             call(vm, "mix", &[prog, entry, division, svals, prefix])?
         }
         Projection::Second(compiler) => {
-            let f = compiler_fn(vm, compiler)?;
-            super::project::generate(vm, f, chunk, "lua")?
+            let f = compiler_fn(vm, r, compiler)?;
+            super::project::generate(vm, r, f, chunk, "lua")?
         }
     };
-    vm.registry.push(residual);
-    Ok(residual)
+    Ok(r.push(vm, residual))
 }
 
 /// The first projection of lua-interp on `src`: the residual program's text and what it prints.
@@ -44,17 +44,19 @@ fn first_projection(vm: &mut Vm, src: &[u8], name: &str) -> Result<(String, Stri
 /// A projection of lua-interp on `src`: the residual's text, what it prints and its instruction
 /// count (its chunk and nested functions).
 fn projection_counted(vm: &mut Vm, by: Projection, src: &[u8], name: &str) -> Result<(String, String, usize), String> {
-    let chunk = crate::lua::load::source(vm, src, name)?;
-    vm.registry.push(chunk);
-    let residual = residual_of(vm, by, chunk)?;
-    let shown_text = text(vm, residual);
-    let proto = compile_residual(vm, residual, name).map_err(|e| format!("{e}\n{shown_text}"))?;
-    let count = instructions(&proto);
-    let main = boot::run(vm, proto).map_err(|e| format!("{e}\n{shown_text}"))?[0];
-    vm.out.clear();
-    let r = vm.call(main, &[]);
-    let out = String::from_utf8_lossy(&vm.out).into_owned();
-    r.map(|_| (shown_text.clone(), out.clone(), count)).map_err(|e| format!("{}\n--- output ---\n{out}\n{shown_text}", shown(vm, e)))
+    vm.rooted(|vm, r| {
+        let chunk = crate::lua::load::source(vm, src, name)?;
+        let chunk = r.push(vm, chunk);
+        let residual = residual_of(vm, r, by, chunk)?;
+        let shown_text = text(vm, residual);
+        let proto = compile_residual(vm, residual, name).map_err(|e| format!("{e}\n{shown_text}"))?;
+        let count = instructions(&proto);
+        let main = boot::run(vm, proto).map_err(|e| format!("{e}\n{shown_text}"))?[0];
+        vm.out.clear();
+        let ran = vm.call(main, &[]);
+        let out = String::from_utf8_lossy(&vm.out).into_owned();
+        ran.map(|_| (shown_text.clone(), out.clone(), count)).map_err(|e| format!("{}\n--- output ---\n{out}\n{shown_text}", shown(vm, e)))
+    })
 }
 
 /// tests/lua and bench/awfy, by file stem, sorted.
@@ -282,9 +284,11 @@ fn generated_compiler_probe() {
     let blocks = std::fs::read_to_string(super::lua_cost::LUA_COMPILER).unwrap();
     let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).unwrap();
     let mut vm = lua_vm(b"1");
-    let chunk = crate::lua::load::source(&mut vm, &src, &name).unwrap();
-    vm.registry.push(chunk);
-    residual_of(&mut vm, Projection::Second(&blocks), chunk).unwrap();
+    vm.rooted(|vm, r| {
+        let chunk = crate::lua::load::source(vm, &src, &name).unwrap();
+        let chunk = r.push(vm, chunk);
+        residual_of(vm, r, Projection::Second(&blocks), chunk).unwrap();
+    });
     #[cfg(feature = "prof")]
     crate::vm::prof::report();
 }

@@ -97,7 +97,7 @@ impl Session {
         if let Some(qc) = self.seed {
             return Ok(qc);
         }
-        Ok(*self.seed.insert(boot::compiler(&mut self.vm)?))
+        Ok(*self.seed.insert(boot::pinned_compiler(&mut self.vm)?))
     }
 
     /// `code`'s function, its definitions loaded unless they were last.
@@ -108,8 +108,10 @@ impl Session {
             return Ok(*f);
         }
         for (name, r) in &code.data {
-            let v = data::decode(&mut self.vm, &code.blocks, *r);
-            self.vm.set_global(name, v);
+            self.vm.rooted(|vm, roots| {
+                let v = data::decode(vm, roots, &code.blocks, *r);
+                vm.set_global(name, v);
+            });
         }
         for &(seeded, forms) in &code.chunks {
             let by = if seeded { Compiler::Seed(self.qc()?) } else { Compiler::Bootstrap };
@@ -134,8 +136,10 @@ impl Worker {
         let vm = &mut s.vm;
         let mut out = Out { blocks: Blocks::default(), done: Vec::new() };
         while let Some(i) = queue.take() {
-            let x = data::decode(vm, input, refs[i]);
-            let r = vm.call(f, &[x]).and_then(|v| data::encode(vm, &mut out.blocks, v.first().copied().unwrap_or(Value::NIL)));
+            let r = vm.rooted(|vm, roots| {
+                let x = data::decode(vm, roots, input, refs[i]);
+                vm.call(f, &[x]).and_then(|v| data::encode(vm, &mut out.blocks, v.first().copied().unwrap_or(Value::NIL)))
+            });
             let r = r.map_err(|e| {
                 queue.fail(i);
                 data::error(vm, &mut out.blocks, e)
@@ -149,7 +153,7 @@ impl Worker {
     pub fn image(&mut self, src: &str, name: &str) -> Result<Vec<u8>, String> {
         if self.bare.is_none() {
             let mut vm = with_primitives(Vm::bare());
-            let qc = boot::compiler(&mut vm)?;
+            let qc = boot::pinned_compiler(&mut vm)?;
             self.bare = Some((vm, qc));
         }
         let (vm, qc) = self.bare.as_mut().expect("made above");

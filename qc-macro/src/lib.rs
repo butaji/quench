@@ -4,7 +4,7 @@
 //!
 //! The expansion is built as token trees from the QuenchCode source tree (the reader is the
 //! crate's own, included by path); no Rust text is printed or parsed. It defines:
-//! - `install(vm)`: makes the program's constants (rooted in the registry), runs its top-level
+//! - `install(vm)`: makes the program's constants (pinned in the VM), runs its top-level
 //!   forms and returns the last one's value;
 //! - `K`, the program's constants, and one `f_N` / `l_N` pair per function;
 //! - `dispatch`, from a closure's function index to its entry, and the `__call` native that makes

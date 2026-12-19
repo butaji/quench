@@ -240,12 +240,11 @@ fn install(e: &Emit) -> T {
     body = body
         .add(crate::tokens::let_("meta", tried(rt("closure_meta", [t().id("call_native")]))))
         .add(crate::tokens::let_("sites", call(&["rt", "sites"], [t().usize(e.sites)])))
-        // The program's globals: registry slots from `g`, nil until defined.
-        .add(crate::tokens::let_("g", t().id("vm").p(".").id("registry").p(".").id("len").paren(t())))
-        .add(t().id("vm").p(".").id("registry").p(".").id("resize").paren(t().commas([t().id("g").p("+").usize(e.facts.globals.len()), t().path(&["Value", "NIL"])])).p(";"))
+        // The program's globals: pinned slots from `g`, nil until defined.
+        .add(crate::tokens::let_("g", t().id("vm").p(".").id("pin").paren(t().p("&").bracket(t().path(&["Value", "NIL"]).p(";").usize(e.facts.globals.len())))))
         .add(t().id("let").id("k").p(":").p("&").label("static").id("K").p("=").add(leak).p(";"))
-        .add(t().id("vm").p(".").id("registry").p(".").id("extend_from_slice").paren(t().p("&").id("k").p(".").id("s")).p(";"))
-        .add(t().id("vm").p(".").id("registry").p(".").id("extend_from_slice").paren(t().p("&").id("k").p(".").id("d")).p(";"))
+        .add(t().id("vm").p(".").id("pin").paren(t().p("&").id("k").p(".").id("s")).p(";"))
+        .add(t().id("vm").p(".").id("pin").paren(t().p("&").id("k").p(".").id("d")).p(";"))
         .add(t().id("vm").p(".").id("host").p(".").id("programs").bracket(t().id("SLOT")).p("=").id("k").id("as").p("*").id("const").id("K").id("as").p("*").id("const").paren(t()).p(";"))
         .add(call(&["init"], [ident("vm"), ident("k")]));
     t().id("pub").id("fn").id("install").paren(vm_param()).p("->").add(result()).brace(body)

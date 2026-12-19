@@ -10,7 +10,7 @@ use crate::qc::primitives;
 use crate::qc::algebra::{FOLD, source, sources};
 use crate::qc::{boot, mixrt};
 use crate::value::{TAG_BLOCK, TAG_TABLE, Value};
-use crate::vm::{N, Vm};
+use crate::vm::{N, Roots, Vm};
 
 /// mix's sources in load order: the specializer with its folding of facts and the recursion scheme (a subject
 /// program), the resolution of subject programs to core terms, the binding-time analysis with the `mix` entry, and the
@@ -38,7 +38,7 @@ pub fn vm_with_mix() -> Result<(Vm, Value), String> {
     let mut vm = Vm::new();
     primitives::register(&mut vm);
     mixrt::register(&mut vm);
-    let qc = boot::compiler(&mut vm)?;
+    let qc = boot::pinned_compiler(&mut vm)?;
     load_source(&mut vm, &sources(&MIX.concat())?, "mix")?;
     load_source(&mut vm, &source(PRELUDE)?, "mix-prelude")?;
     load_source(&mut vm, &source(BLOCK)?, "block")?;
@@ -53,11 +53,17 @@ pub fn load_source(vm: &mut Vm, src: &str, name: &str) -> Result<Value, String> 
     Ok(r.first().copied().unwrap_or(Value::NIL))
 }
 
-/// QuenchCode source as compiler data (symbols strings, literals quoted), rooted.
+/// A value a test builds in a scope and pins for the test's VM (each test makes its own VM).
+pub fn pinned(vm: &mut Vm, make: impl FnOnce(&mut Vm, &mut Roots) -> Result<Value, String>) -> Value {
+    let v = vm.rooted(|vm, r| make(vm, r).unwrap_or_else(|e| panic!("{e}")));
+    vm.root_forever(v);
+    v
+}
+
+/// QuenchCode source as compiler data (symbols strings, literals quoted). Unrooted: it lives
+/// until the next call into the VM, so a caller that holds it across one roots it.
 pub fn data(vm: &mut Vm, src: &str) -> Result<Value, String> {
-    let d = boot::source(vm, src.as_bytes())?;
-    vm.registry.push(d);
-    Ok(d)
+    boot::source(vm, src.as_bytes())
 }
 
 /// Calls global function `name`.

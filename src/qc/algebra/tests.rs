@@ -107,7 +107,7 @@ fn fold_specializes_to_its_algebra() {
         let svals = crate::qc::mix::list(&mut vm, &[a]);
         let prefix = vm.string(alg.as_bytes());
         let residual = call(&mut vm, "mix", &[prog, entry, division, svals, prefix]).unwrap();
-        vm.registry.push(residual);
+        vm.root_forever(residual);
         let text = crate::qc::mix::text(&mut vm, residual);
         for op in ops {
             assert!(text.contains(&format!("({op} ")), "{op} is a direct call\n{text}");
@@ -117,7 +117,7 @@ fn fold_specializes_to_its_algebra() {
         }
         let proto = crate::qc::mix::compile_data(&mut vm, qc, residual, alg).unwrap_or_else(|e| panic!("{e}\n{text}"));
         let f = crate::qc::boot::run(&mut vm, proto).unwrap()[0];
-        vm.registry.push(f);
+        vm.root_forever(f);
         eval(&mut vm, &format!("(define PROBE (val (gen-block 3 WHOLE-CALLS 0 {SEED})))"));
         let b = vm.get_global("PROBE");
         let got = vm.call(f, &[b, Value::NIL]).unwrap()[0];

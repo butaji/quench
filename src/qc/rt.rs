@@ -108,10 +108,11 @@ pub fn closure_id(vm: &mut Vm, meta: Value, f: Value) -> Option<usize> {
     (f.is(TAG_TABLE) && vm.get_metatable(f) == meta).then(|| vm.get(f, Value::int(CLOSURE_ID)).as_int() as usize)
 }
 
-/// The metatable of a program's closures, rooted: `__call` is the program's dispatch native.
+/// The metatable of a program's closures, pinned: `__call` is the program's dispatch native.
+/// Made once per program, when it is installed.
 pub fn closure_meta(vm: &mut Vm, call: NativeFn) -> R {
     let m = vm.table();
-    vm.registry.push(m);
+    vm.root_forever(m);
     let f = vm.native(call);
     let key = vm.string(CALL_EVENT);
     vm.set(m, key, f)?;

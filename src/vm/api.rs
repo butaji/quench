@@ -1,6 +1,6 @@
 //! The API the front ends and the builtin libraries code against. Values Rust holds are not roots
 //! by themselves: a collection runs only inside `call` (and the calls natives make), so a value held
-//! across one must be in `registry`, on the stack (a native's arguments) or reachable from a root.
+//! across one must be in a root (`root_forever` or a scope), on the stack (a native's arguments) or reachable from a root.
 
 use super::arith::{self, N, Order};
 use super::fun::Fun;

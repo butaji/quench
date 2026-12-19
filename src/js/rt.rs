@@ -659,8 +659,7 @@ impl<'a> JsonParser<'a> {
                 self.pos += 1;
                 self.depth += 1;
                 let container = vm.call(ctor, &[]).map_err(|_| "alloc failed")?[0];
-                vm.registry.push(container);
-                let res = (|| -> Result<Value, &'static str> {
+                let res = vm.with_roots(&[container], |vm| (|| -> Result<Value, &'static str> {
                     self.skip_ws();
                     if self.bytes.get(self.pos) == Some(&close) { self.pos += 1; return Ok(container); }
                     let mut idx = 0i64;
@@ -684,8 +683,7 @@ impl<'a> JsonParser<'a> {
                             _ => return Err(if is_arr { "expected ',' or ']' in array" } else { "expected ',' or '}' in object" }),
                         }
                     }
-                })();
-                vm.registry.pop();
+                })());
                 self.depth -= 1;
                 res
             }

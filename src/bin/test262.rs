@@ -340,11 +340,9 @@ fn run_one(
 
     // Phase 2: execute in VM with a clean realm (never let prior deadlines abort reset)
     let mark = vm.blocks.mark();
-    let reg_len = vm.registry.len();
     clear_limits();
     let reset = vm.get_global("es-realm-reset");
     if reset.is(TAG_FUNC) && let Err(e) = vm.call(reset, &[]) {
-        vm.registry.truncate(reg_len);
         vm.blocks.truncate(mark);
         vm.collect_soon();
         return (false, Some(format!("es-realm-reset failed: {}", shown(vm, e))));
@@ -358,8 +356,7 @@ fn run_one(
     };
     let run_file = |vm: &mut Vm, code: &str, name: &str, is_mod: bool| -> Result<(), (Option<String>, String)> {
         let ast = js::source_with_mode(vm, code, name, is_mod).map_err(|e| (None, e))?;
-        vm.registry.push(ast);
-        run_ast(vm, ast)
+        vm.with_roots(&[ast], |vm| run_ast(vm, ast))
     };
 
     let exec_res = (|| -> Result<(), (Option<String>, String)> {
@@ -383,7 +380,6 @@ fn run_one(
         let done_fn = vm.get_global("es-done-status");
         done_fn.is(TAG_FUNC) && matches!(vm.call(done_fn, &[]), Ok(r) if r.first().copied() == Some(Value::TRUE))
     };
-    vm.registry.truncate(reg_len);
     vm.blocks.truncate(mark);
     vm.collect_soon();
 
@@ -447,7 +443,7 @@ fn main() {
                         .filter_map(|h| {
                             let code = std::fs::read_to_string(harness_dir.join(h)).ok()?;
                             let ast = js::source_with_mode(vm, &code, h, false).ok()?;
-                            vm.registry.push(ast);
+                            vm.root_forever(ast);
                             Some(ast)
                         })
                         .collect()

@@ -46,18 +46,20 @@ fn compiler_image(blocks: &str) -> Result<&'static [u8], String> {
 
 fn build_compiler_image(blocks: &str) -> Result<Vec<u8>, String> {
     let mut vm = lua_vm(b"1");
-    let program = data(&mut vm, blocks)?;
-    let proto = compile_residual(&mut vm, program, "luac")?;
-    Ok(vm.with_blocks(|vm, b| crate::qc::image::write(vm, b, &proto)))
+    vm.rooted(|vm, r| {
+        let program = data(vm, blocks)?;
+        let program = r.push(vm, program);
+        let proto = compile_residual(vm, program, "luac")?;
+        Ok(vm.with_blocks(|vm, b| crate::qc::image::write(vm, b, &proto)))
+    })
 }
 
-/// The generated Lua compiler (`blocks`, its text) as a function of `vm`, rooted.
-pub fn compiler_fn(vm: &mut Vm, blocks: &str) -> Result<Value, String> {
+/// The generated Lua compiler (`blocks`, its text) as a function of `vm`, rooted in `r`.
+pub fn compiler_fn(vm: &mut Vm, r: &mut Roots, blocks: &str) -> Result<Value, String> {
     let bytes = compiler_image(blocks)?;
     let proto = vm.with_blocks(|vm, b| crate::qc::image::read(vm, b, bytes))?;
     let f = boot::run(vm, proto)?[0];
-    vm.registry.push(f);
-    Ok(f)
+    Ok(r.push(vm, f))
 }
 
 /// The programs of `dir`, by file stem, sorted.
@@ -79,11 +81,10 @@ fn work(vm: &mut Vm, mut f: impl FnMut(&mut Vm)) -> u64 {
 }
 
 /// The generated Lua compiler as the binary carries it, natively compiled (`native::luagen`),
-/// installed on `vm`: its generating function, rooted.
-pub fn native_compiler(vm: &mut Vm) -> Value {
+/// installed on `vm`: its generating function, rooted in `r`.
+pub fn native_compiler(vm: &mut Vm, r: &mut Roots) -> Value {
     let f = crate::qc::native::luagen::install(vm).unwrap_or_else(|e| panic!("{}", shown(vm, e)));
-    vm.registry.push(f);
-    f
+    r.push(vm, f)
 }
 
 /// One AWFY program's compile costs in work, source tree to prototype: the generated compiler's
@@ -93,21 +94,25 @@ fn costs(name: &str) -> (u64, u64) {
     let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).unwrap();
     let generated = {
         let mut vm = lua_vm(b"1");
-        let chunk = crate::lua::load::source(&mut vm, &src, name).unwrap();
-        vm.registry.push(chunk);
-        let f = native_compiler(&mut vm);
-        work(&mut vm, |vm| {
-            let r = project::generate(vm, f, chunk, "lua").unwrap_or_else(|e| panic!("{e}"));
-            _ = boot::residual(vm, r, name).unwrap_or_else(|e| panic!("{e}"));
+        vm.rooted(|vm, roots| {
+            let chunk = crate::lua::load::source(vm, &src, name).unwrap();
+            let chunk = roots.push(vm, chunk);
+            let f = native_compiler(vm, roots);
+            work(vm, |vm| {
+                let residual = project::generate(vm, roots, f, chunk, "lua").unwrap_or_else(|e| panic!("{e}"));
+                _ = boot::residual(vm, residual, name).unwrap_or_else(|e| panic!("{e}"));
+            })
         })
     };
     let hand = {
         let mut vm = lua_vm(b"1");
-        let chunk = crate::lua::load::source(&mut vm, &src, name).unwrap();
-        vm.registry.push(chunk);
-        let label = vm.string(name.as_bytes());
-        let compile = vm.get_global("lua-compile");
-        work(&mut vm, |vm| _ = vm.call(compile, &[chunk, label]).unwrap_or_else(|e| panic!("{}", shown(vm, e))))
+        vm.rooted(|vm, roots| {
+            let chunk = crate::lua::load::source(vm, &src, name).unwrap();
+            let chunk = roots.push(vm, chunk);
+            let label = vm.string(name.as_bytes());
+            let compile = vm.get_global("lua-compile");
+            work(vm, |vm| _ = vm.call(compile, &[chunk, label]).unwrap_or_else(|e| panic!("{}", shown(vm, e))))
+        })
     };
     (generated, hand)
 }

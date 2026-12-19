@@ -49,7 +49,7 @@ fn outcomes(b: &mut Blocks) -> Vec<(Outcome, Vec<Outcome>)> {
     let mut out = Vec::new();
     for k in 0..CASES {
         let xs = vm.call(input, &[Value::int(k), Value::int(SEED)]).unwrap()[0];
-        vm.registry.push(xs);
+        vm.root_forever(xs);
         for f in MAPPED.map(|f| vm.get_global(f)) {
             let map = vm.call(map_list, &[f, xs]).map(|r| r[0]);
             let map = outcome(&mut vm, b, map);

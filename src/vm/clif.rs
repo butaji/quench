@@ -283,15 +283,17 @@ fn unfolded(sources: &[Vec<u8>]) -> Result<Program, String> {
     }
     let forms = crate::qc::mix::list(&mut vm, &forms);
     let defs = crate::qc::mix::call(&mut vm, "defs-of", &[forms]).map_err(|e| format!("unfold: the definitions: {e}"))?;
-    vm.registry.push(defs);
-    for i in 0..prog.ops.len() {
-        let b = to_value(&mut vm, &prog, prog.ops[i].1);
-        let r = crate::qc::mix::call(&mut vm, "unfold-op", &[defs, b]).map_err(|e| format!("unfold: {}: {e}", prog.ops[i].0))?;
-        prog.ops[i].1 = to_block(&mut vm, &mut prog, r)?;
-        if std::env::var_os("QX_UNFOLD_DUMP").is_some() {
-            eprintln!("{}: {}", prog.ops[i].0, prog.text(prog.ops[i].1));
+    vm.with_roots(&[defs], |vm| {
+        for i in 0..prog.ops.len() {
+            let b = to_value(vm, &prog, prog.ops[i].1);
+            let r = crate::qc::mix::call(vm, "unfold-op", &[defs, b]).map_err(|e| format!("unfold: {}: {e}", prog.ops[i].0))?;
+            prog.ops[i].1 = to_block(vm, &mut prog, r)?;
+            if std::env::var_os("QX_UNFOLD_DUMP").is_some() {
+                eprintln!("{}: {}", prog.ops[i].0, prog.text(prog.ops[i].1));
+            }
         }
-    }
+        Ok::<(), String>(())
+    })?;
     Ok(prog)
 }
 
