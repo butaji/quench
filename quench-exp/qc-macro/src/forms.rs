@@ -126,8 +126,8 @@ impl<'f> Emit<'f> {
             ("let", &[bindings, ref body @ ..]) => self.let_(self.list(bindings)?, body, tail)?,
             ("if", &[c, a, ref rest @ ..]) if rest.len() <= 1 => self.if_(c, a, rest.first().copied(), tail)?,
             ("cond", clauses) => self.cond(clauses, tail)?,
-            ("and", operands) => self.logic(true, operands)?,
-            ("or", operands) => self.logic(false, operands)?,
+            ("and", operands) => self.logic(true, operands, tail)?,
+            ("or", operands) => self.logic(false, operands, tail)?,
             ("do", forms) => self.body(forms, tail)?,
             // Native code reports no source lines: `(at line e)` is `e`.
             ("at", &[line, e]) if matches!(self.src.atom(line), Atom::Int(_)) => self.expr_in(e, tail, all)?,
@@ -225,14 +225,15 @@ impl<'f> Emit<'f> {
     }
 
     /// `and` (`all`) or `or` for a value: the first operand that decides, else the last.
-    fn logic(&mut self, all: bool, operands: &[Ref]) -> R<T> {
+    /// `and` (`all`) or `or`; its last operand is in tail position when the form is.
+    fn logic(&mut self, all: bool, operands: &[Ref], tail: bool) -> R<T> {
         let Some((&first, rest)) = operands.split_first() else { return Ok(value(if all { "TRUE" } else { "FALSE" })) };
-        let x = self.expr(first, false)?;
+        let x = self.expr(first, tail && rest.is_empty())?;
         if rest.is_empty() {
             return Ok(x);
         }
         let (stmts, n) = self.anf(vec![x]);
-        let more = self.logic(all, rest)?;
+        let more = self.logic(all, rest, tail)?;
         let truthy = n[0].clone().p(".").id("truthy").paren(t());
         let (yes, no) = if all { (more, n[0].clone()) } else { (n[0].clone(), more) };
         Ok(block(stmts, t().id("if").add(truthy).brace(yes).id("else").brace(no)))

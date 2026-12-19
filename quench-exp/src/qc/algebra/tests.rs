@@ -19,7 +19,6 @@ fn law_vm() -> (Vm, Value) {
     load(&mut vm).unwrap();
     load_source(&mut vm, GEN, "gen").unwrap();
     load_source(&mut vm, LAW_SRC, "laws").unwrap();
-    call(&mut vm, "rng-seed!", &[Value::int(SEED)]).unwrap();
     (vm, qc)
 }
 
@@ -30,7 +29,7 @@ fn eval(vm: &mut Vm, src: &str) -> String {
 }
 
 fn law(vm: &mut Vm, name: &str) -> Value {
-    call(vm, name, &[Value::int(CASES)]).unwrap_or_else(|e| panic!("{name}: {e}"))
+    call(vm, name, &[Value::int(CASES), Value::int(SEED)]).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
 #[law]
@@ -121,7 +120,7 @@ fn fold_specializes_to_its_algebra() {
         let proto = crate::qc::mix::compile_data(&mut vm, qc, residual, alg).unwrap_or_else(|e| panic!("{e}\n{text}"));
         let f = crate::qc::boot::run(&mut vm, proto).unwrap()[0];
         vm.registry.push(f);
-        eval(&mut vm, "(define PROBE (gen-block 3 WHOLE-CALLS 0))");
+        eval(&mut vm, &format!("(define PROBE (val (gen-block 3 WHOLE-CALLS 0 {SEED})))"));
         let b = vm.get_global("PROBE");
         let got = vm.call(f, &[b, Value::NIL]).unwrap()[0];
         let want = eval(&mut vm, &format!("(cata {alg} PROBE nil)"));

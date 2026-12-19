@@ -47,6 +47,6 @@ heads! {
     Define = "define", Fn = "fn", Let = "let", LetValues = "let-values", For = "for", Cond = "cond",
     Else = "else", Get = "get", Put = "put!", Set = "set!", Kind = "kind", Same = "=",
     Wildcard = "_", Ellipsis = "...",
-    // The declaration of edge functions (see `qc::expand`).
-    Edge = "edge",
+    // The wrapper of pure forms (see `qc::expand`).
+    Pure = "pure",
 }

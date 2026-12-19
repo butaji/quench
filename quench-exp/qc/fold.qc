@@ -26,6 +26,8 @@
 ; makes each operation a direct call: the residual is the traversal for that domain, with no
 ; algebra left in it (P1 on the fold).
 
+(pure
+
 (define STRUCTURAL '("alg1" "alg2" "alg3" "alg4" "obs1" "obs2" "list-unit" "list-cat" "list-end"))
 
 (define (alg1 alg op a) ((global-get (get alg op)) a))
@@ -48,29 +50,39 @@
         (seq (if (get alg "seq-end") (alg2 alg "seq-end" acc ctx) acc))
         (else (if (get alg "call-end") (alg2 alg "call-end" acc ctx) acc))))
 
-; Every recursive call is hylo's own, passing alg and co on: mix's BTA keeps them static at the
-; memoized program point (JGS generalization), so one residual traversal serves every Block.
-; Static tests (the algebra's) come before dynamic ones, so only one arm is residual.
-(define (hylo alg co x ctx)
+; A control algebra threads its context instead of reading it: each node's fold is the context
+; after it (a Prim's "prim" makes the next one, a Seq passes it along its kids), "test" reads the
+; context its condition left, and a Loop folds its body while the test holds. The register file it
+; threads is unique, so each update is in place.
+;
+; Every recursive call is hylo-at's own (kids are walked at index i with accumulator acc; a
+; cross-function memoized call would generalize alg and co), passing alg and co on: mix's BTA keeps them static at the memoized program point (JGS
+; generalization), so one residual traversal serves every Block. Static tests (the algebra's)
+; come before dynamic ones, so only one arm is residual.
+(define (hylo alg co x ctx) (hylo-at alg co x ctx 0 nil))
+
+(define (hylo-at alg co x ctx i acc)
   (let ((h (obs1 co "shape" x)))
     (cond ((= h "prim") (alg2 alg "prim" (obs1 co "leaf" x) ctx))
-          ((or (= h "seq") (= h "call"))
-           (let ((seq (= h "seq")) (n (obs1 co "arity" x)) (i 1) (acc nil))
-             (set! acc (list-unit alg seq ctx))
-             (while (<= i n)
-               (set! acc (list-cat alg seq acc (hylo alg co (obs2 co "kid" x i) ctx)))
-               (set! i (+ i 1)))
-             (list-end alg seq acc ctx)))
           ((get alg "test")
-           (if (= h "if")
-               (hylo alg co (obs2 co "kid" x (if (alg1 alg "test" (hylo alg co (obs2 co "kid" x 1) ctx)) 2 3)) ctx)
-               (let ((c (obs2 co "kid" x 1)) (b (obs2 co "kid" x 2)))
-                 (while (alg1 alg "test" (hylo alg co c ctx)) (hylo alg co b ctx))
-                 nil)))
+           (cond ((or (= h "seq") (= h "call"))
+                  (if (> (+ i 1) (obs1 co "arity" x)) ctx
+                      (hylo-at alg co x (hylo-at alg co (obs2 co "kid" x (+ i 1)) ctx 0 nil) (+ i 1) nil)))
+                 ((= h "if")
+                  (let ((after (hylo-at alg co (obs2 co "kid" x 1) ctx 0 nil)))
+                    (hylo-at alg co (obs2 co "kid" x (if (alg1 alg "test" after) 2 3)) after 0 nil)))
+                 (else
+                  (let ((after (hylo-at alg co (obs2 co "kid" x 1) ctx 0 nil)))
+                    (if (alg1 alg "test" after) (hylo-at alg co x (hylo-at alg co (obs2 co "kid" x 2) after 0 nil) 0 nil) after)))))
+          ((or (= h "seq") (= h "call"))
+           (let ((seq (= h "seq")))
+             (cond ((= i 0) (hylo-at alg co x ctx 1 (list-unit alg seq ctx)))
+                   ((> i (obs1 co "arity" x)) (list-end alg seq acc ctx))
+                   (else (hylo-at alg co x ctx (+ i 1) (list-cat alg seq acc (hylo-at alg co (obs2 co "kid" x i) ctx 0 nil)))))))
           ((= h "if")
-           (alg4 alg "if" (hylo alg co (obs2 co "kid" x 1) ctx) (hylo alg co (obs2 co "kid" x 2) ctx)
-                 (hylo alg co (obs2 co "kid" x 3) ctx) ctx))
-          (else (alg3 alg "loop" (hylo alg co (obs2 co "kid" x 1) ctx) (hylo alg co (obs2 co "kid" x 2) ctx) ctx)))))
+           (alg4 alg "if" (hylo-at alg co (obs2 co "kid" x 1) ctx 0 nil) (hylo-at alg co (obs2 co "kid" x 2) ctx 0 nil)
+                 (hylo-at alg co (obs2 co "kid" x 3) ctx 0 nil) ctx))
+          (else (alg3 alg "loop" (hylo-at alg co (obs2 co "kid" x 1) ctx 0 nil) (hylo-at alg co (obs2 co "kid" x 2) ctx 0 nil) ctx)))))
 
 ; ---- the Block: its observations (OUT) and its constructors (IN) ----
 ;
@@ -78,12 +90,9 @@
 ; ("call" f a...); a Prim's operands are the leaves (r n) register, (k v) constant, (i n)
 ; immediate, (t n) table register, (s v) string key and (j n) jump target.
 
-(define (record-of kvs)
-  (let ((t (table)) (i 1))
-    (while (< i (len kvs))
-      (put! t (get kvs i) (get kvs (+ i 1)))
-      (set! i (+ i 2)))
-    t))
+(define (record-of kvs) (record-from (table) kvs 1))
+(define (record-from t kvs i)
+  (if (< i (len kvs)) (record-from (assoc t (get kvs i) (get kvs (+ i 1))) kvs (+ i 2)) t))
 
 (define (block-shape b) (get b 1))
 (define (block-arity b) (- (len b) 1))
@@ -94,11 +103,11 @@
 (define (in-leaf leaf ctx) leaf)
 (define (in-seq ctx) (list "seq"))
 (define (in-call ctx) (list "call"))
-(define (in-cat! acc r) (put! acc (+ (len acc) 1) r) acc)
+(define (in-cat acc r) (conj acc r))
 (define (in-if c t e ctx) (list "if" c t e))
 (define (in-loop c b ctx) (list "loop" c b))
-(define IN (record-of '("prim" "in-leaf" "seq-unit" "in-seq" "seq-cat" "in-cat!" "call-unit" "in-call"
-                        "call-cat" "in-cat!" "if" "in-if" "loop" "in-loop")))
+(define IN (record-of '("prim" "in-leaf" "seq-unit" "in-seq" "seq-cat" "in-cat" "call-unit" "in-call"
+                        "call-cat" "in-cat" "if" "in-if" "loop" "in-loop")))
 
 (define (cata alg b ctx) (hylo alg OUT b ctx))
-(define (ana co seed) (hylo IN co seed nil))
+(define (ana co seed) (hylo IN co seed nil)))

@@ -176,15 +176,32 @@ impl<'h> Compiler<'h> {
             self.land(&decided);
             return Ok(());
         }
+        if dst == Dst::Tail {
+            // The last operand is in tail position (a call there is a `TailCall`); a deciding
+            // operand returns its own value.
+            let r = self.temp()?;
+            let done = self.deciders(all, init, r)?;
+            self.expr(last, Dst::Tail)?;
+            self.land(&done);
+            self.emit(Op::Return1, r, 0, 0, 0);
+            self.restore(r);
+            return Ok(());
+        }
         self.value(dst, |c, r| {
-            let mut done = Vec::new();
-            for &a in init {
-                c.expr(a, Dst::Reg(r))?;
-                done.push(c.emit_pc(Op::Test, r, 0, all as u16, 0));
-            }
+            let done = c.deciders(all, init, r)?;
             c.expr(last, Dst::Reg(r))?;
             c.land(&done);
             Ok(())
         })
+    }
+
+    /// Each operand into `r`, with the jump taken when it decides an `and` (`all`) or `or`.
+    fn deciders(&mut self, all: bool, operands: &[Ref], r: u8) -> R<Vec<usize>> {
+        let mut done = Vec::new();
+        for &a in operands {
+            self.expr(a, Dst::Reg(r))?;
+            done.push(self.emit_pc(Op::Test, r, 0, all as u16, 0));
+        }
+        Ok(done)
     }
 }

@@ -7,7 +7,9 @@
 ; - PP: s-expression text, a functor from Blocks to text (L2);
 ; - FOOTPRINT: the registers a Block reads and writes, one word (L6);
 ; - FACTS: the binding-time and kind lattice (L3, L4);
-; - EVAL: the value, over a register file (the control algebra: If and Loop run).
+; - EVAL: the value, threading a register file (the control algebra: If and Loop run).
+
+(pure
 
 ; ---- operands ----
 ;
@@ -32,12 +34,11 @@
 
 ; The value arguments of a leaf from i on, each mapped by `f` (a global function's name, called
 ; with the argument and ctx); parameter atoms are skipped. At most two: the prims' arity.
-(define (leaf-args leaf ctx f)
-  (let ((out (list)) (i (first-read leaf)))
-    (while (<= i (len leaf))
-      (if (= (kind (get leaf i)) "table") (put! out (+ (len out) 1) ((global-get f) (get leaf i) ctx)))
-      (set! i (+ i 1)))
-    out))
+(define (leaf-args leaf ctx f) (leaf-args-from leaf ctx f (first-read leaf) (list)))
+(define (leaf-args-from leaf ctx f i out)
+  (cond ((> i (len leaf)) out)
+        ((= (kind (get leaf i)) "table") (leaf-args-from leaf ctx f (+ i 1) (conj out ((global-get f) (get leaf i) ctx))))
+        (else (leaf-args-from leaf ctx f (+ i 1) out))))
 
 ; ---- COST ----
 
@@ -45,12 +46,11 @@
 ; defblock's name, are free). A ctx may name prims whose cost is counted
 ; elsewhere ("free": an op's ends, paid once as its dispatch).
 (define (cost-prim leaf ctx)
-  (let ((c (if (or (not (= (get leaf 1) "prim")) (and ctx (get (get ctx "free") (get leaf 2)))) 0 (get PRIM-COST (get leaf 2))))
-        (i 3))
-    (while (<= i (len leaf))
-      (if (nested-prim? (get leaf i)) (set! c (+ c (cost-prim (get leaf i) ctx))))
-      (set! i (+ i 1)))
-    c))
+  (cost-nested leaf ctx 3 (if (or (not (= (get leaf 1) "prim")) (and ctx (get (get ctx "free") (get leaf 2)))) 0 (get PRIM-COST (get leaf 2)))))
+(define (cost-nested leaf ctx i c)
+  (cond ((> i (len leaf)) c)
+        ((nested-prim? (get leaf i)) (cost-nested leaf ctx (+ i 1) (+ c (cost-prim (get leaf i) ctx))))
+        (else (cost-nested leaf ctx (+ i 1) c))))
 (define (cost-unit ctx) 0)
 (define (cost-add a b) (+ a b))
 ; The fast path: a guard holds, so an If costs its test and its then-arm (an (or g e)'s is
@@ -71,14 +71,9 @@
 
 ; ---- PP ----
 
-(define (sexp v)
-  (if (= (kind v) "table")
-      (let ((s "(") (i 1))
-        (while (<= i (len v))
-          (set! s (.. s (.. (if (> i 1) " " "") (sexp (get v i)))))
-          (set! i (+ i 1)))
-        (.. s ")"))
-      (.. "" v)))
+(define (sexp v) (if (= (kind v) "table") (.. (sexp-from v 1 "(") ")") (.. "" v)))
+(define (sexp-from v i s)
+  (if (> i (len v)) s (sexp-from v (+ i 1) (.. s (.. (if (> i 1) " " "") (sexp (get v i)))))))
 
 (define (pp-leaf leaf ctx) (sexp leaf))
 (define (pp-seq ctx) "(seq")
@@ -101,13 +96,13 @@
 (define (fp-writes f) (>> f REG-BITS))
 
 (define (fp-leaf leaf ctx)
-  (let ((f (if (writes-first? leaf) (<< (reg-bit (operand-slot (get leaf 3))) REG-BITS) 0)) (i (first-read leaf)))
-    (while (<= i (len leaf))
-      (let ((o (get leaf i)))
-        (cond ((nested-prim? o) (set! f (| f (fp-leaf o ctx))))
-              ((operand-slot o) (set! f (| f (reg-bit (operand-slot o)))))))
-      (set! i (+ i 1)))
-    f))
+  (fp-from leaf ctx (first-read leaf) (if (writes-first? leaf) (<< (reg-bit (operand-slot (get leaf 3))) REG-BITS) 0)))
+(define (fp-from leaf ctx i f)
+  (if (> i (len leaf)) f (fp-from leaf ctx (+ i 1) (| f (fp-operand (get leaf i) ctx)))))
+(define (fp-operand o ctx)
+  (cond ((nested-prim? o) (fp-leaf o ctx))
+        ((operand-slot o) (reg-bit (operand-slot o)))
+        (else 0)))
 
 (define (fp-unit ctx) 0)
 (define (fp-union a b) (| a b))
@@ -122,8 +117,8 @@
 
 ; ---- EVAL ----
 ;
-; The register file is the context; each Prim writes its destination and is its value. A test is
-; truthy as QuenchCode's.
+; A control algebra: the register file is the context it threads. Each Prim makes the file with
+; its destination written and its value as "last", which a test reads (truthy as QuenchCode's).
 
 (define (ev-operand o regs) (if (operand-slot o) (get regs (operand-slot o)) (get o 2)))
 
@@ -134,16 +129,15 @@
 ; The generated Blocks' prims: arith adds (Arith::Add), order is Order::Lt.
 (define EV-OPS (record-of '("arith" "ev-add" "eq" "ev-eq" "order" "ev-less" "move" "ev-first")))
 
-(define (ev-leaf! leaf regs)
+(define (ev-leaf leaf regs)
   (let ((args (leaf-args leaf regs "ev-operand")))
     (let ((v ((global-get (get EV-OPS (get leaf 2))) (get args 1) (get args 2))))
-      (if (writes-first? leaf) (put! regs (operand-slot (get leaf 3)) v))
-      v)))
+      (assoc (if (writes-first? leaf) (assoc regs (operand-slot (get leaf 3)) v) regs) "last" v))))
 
-(define (ev-unit ctx) nil)
-(define (ev-last a b) b)
-(define (ev-test v) v)
-(define EVAL (record-of '("prim" "ev-leaf!" "seq-unit" "ev-unit" "seq-cat" "ev-last" "test" "ev-test")))
+(define (ev-test regs) (get regs "last"))
+(define EVAL (record-of '("prim" "ev-leaf" "test" "ev-test")))
+; The value of Block b run from register file regs.
+(define (ev-value b regs) (ev-test (cata EVAL b regs)))
 
 ; ---- FACTS ----
 ;
@@ -155,12 +149,8 @@
 
 (define DYNAMIC 1)
 (define KINDS '("int" "float" "boolean" "nil" "string" "table" "function"))
-(define KIND-BIT
-  (let ((t (table)) (i 1))
-    (while (<= i (len KINDS))
-      (put! t (get KINDS i) (<< DYNAMIC i))
-      (set! i (+ i 1)))
-    t))
+(define (kind-bits t i) (if (> i (len KINDS)) t (kind-bits (assoc t (get KINDS i) (<< DYNAMIC i)) (+ i 1))))
+(define KIND-BIT (kind-bits (table) 1))
 
 (define (fact-of v dyn) (| (get KIND-BIT (kind v)) (if dyn DYNAMIC 0)))
 (define (fact-has? f v) (not (= (& f (get KIND-BIT (kind v))) 0)))
@@ -180,43 +170,52 @@
 (define (fa-first a b) a)
 (define FA-OPS (record-of '("arith" "fa-add" "eq" "fa-test" "order" "fa-test" "move" "fa-first")))
 
-; The context: "regs" the abstract register file, "pc" DYNAMIC when a test the region depends on
-; is, "changed" whether a write moved a fact.
-(define (fa-leaf! leaf ctx)
+; A round of the analysis reads the abstract register file of the round before, "regs" with "pc"
+; DYNAMIC when a test the region depends on is, and folds each node to (fact writes dyn): its
+; fact, the facts it writes (register -> fact) and whether a test in it is dynamic. The next round
+; joins the writes in, until nothing moves (the least fixpoint, as Jacobi iteration).
+(define (fa-node f w d) (list f w d))
+(define (fa-fact r) (get r 1))
+(define (fa-writes r) (get r 2))
+(define (fa-dyn r) (get r 3))
+(define (fa-dyn-test? c) (not (= (fact-bt (fa-fact c)) 0)))
+
+(define (fa-leaf leaf ctx)
   (let ((args (leaf-args leaf ctx "fa-operand")))
     (let ((f (| (get ctx "pc") ((global-get (get FA-OPS (get leaf 2))) (get args 1) (or (get args 2) 0)))))
-      (if (writes-first? leaf) (fa-write! ctx (operand-slot (get leaf 3)) f))
-      f)))
+      (fa-node f (if (writes-first? leaf) (assoc (table) (operand-slot (get leaf 3)) f) (table)) #f))))
 
-(define (fa-write! ctx n f)
-  (let ((regs (get ctx "regs")))
-    (let ((old (get regs n)))
-      (if (not (= (| old f) old))
-          (do (put! regs n (| old f)) (put! ctx "changed" #t))))))
+; Facts joined: b's into a.
+(define (fa-join a b) (fa-join-from a b (next b nil)))
+(define (fa-join-from a b k)
+  (if (= k nil) a (fa-join-from (assoc a k (| (or (get a k) 0) (get b k))) b (next b k))))
 
-(define (fa-unit ctx) (get KIND-BIT "nil"))
-(define (fa-last a b) b)
-; A dynamic test makes everything after it in the region dynamic: the next round's pc.
-(define (fa-control! c ctx)
-  (if (not (= (fact-bt c) 0)) (if (= (get ctx "pc") 0) (do (put! ctx "pc" DYNAMIC) (put! ctx "changed" #t)))))
-(define (fa-if! c t e ctx) (fa-control! c ctx) (| (fact-bt c) (| t e)))
-(define (fa-loop! c b ctx) (fa-control! c ctx) (| (fact-bt c) (get KIND-BIT "nil")))
-(define FACTS (record-of '("prim" "fa-leaf!" "seq-unit" "fa-unit" "seq-cat" "fa-last" "call-unit" "fa-unit"
-                           "call-cat" "fa-last" "if" "fa-if!" "loop" "fa-loop!")))
+(define (fa-unit ctx) (fa-node (get KIND-BIT "nil") (table) #f))
+(define (fa-last a b) (fa-node (fa-fact b) (fa-join (fa-writes a) (fa-writes b)) (or (fa-dyn a) (fa-dyn b))))
+; A Loop's value is its last test's, which ends it.
+(define (fa-if c t e ctx)
+  (fa-node (| (fact-bt (fa-fact c)) (| (fa-fact t) (fa-fact e)))
+           (fa-join (fa-join (fa-writes c) (fa-writes t)) (fa-writes e))
+           (or (fa-dyn-test? c) (or (fa-dyn c) (or (fa-dyn t) (fa-dyn e))))))
+(define (fa-loop c b ctx)
+  (fa-node (fa-fact c) (fa-join (fa-writes c) (fa-writes b))
+           (or (fa-dyn-test? c) (or (fa-dyn c) (fa-dyn b)))))
+(define FACTS (record-of '("prim" "fa-leaf" "seq-unit" "fa-unit" "seq-cat" "fa-last" "call-unit" "fa-unit"
+                           "call-cat" "fa-last" "if" "fa-if" "loop" "fa-loop")))
 
-; The facts of block b from the abstract register file `regs`: rounds of the fold until no fact
-; moves, each round's file recorded in `trace` (for L4). The result is the block's own fact.
-(define (fact-fixpoint! b regs trace)
-  (let ((ctx (record-of (list "regs" regs "pc" 0 "changed" #t))) (f nil))
-    (while (get ctx "changed")
-      (put! ctx "changed" #f)
-      (set! f (cata FACTS b ctx))
-      (if trace (put! trace (+ (len trace) 1) (fact-copy regs))))
-    f))
+; Block b analyzed from the abstract register file regs: (fact rounds), its own fact and every
+; round's file in order (for L4), the last one the fixpoint.
+(define (fact-fixpoint b regs) (fact-rounds b regs 0 (list regs)))
+(define (fact-rounds b regs pc rounds)
+  (let ((r (cata FACTS b (record-of (list "regs" regs "pc" pc)))))
+    (let ((next-regs (fa-join regs (fa-writes r))) (next-pc (if (fa-dyn r) DYNAMIC pc)))
+      (if (and (= next-pc pc) (not (fa-moves? regs (fa-writes r) (next (fa-writes r) nil))))
+          (list (fa-fact r) rounds)
+          (fact-rounds b next-regs next-pc (conj rounds next-regs))))))
+; Whether joining writes w into regs moves a fact, from key k on.
+(define (fa-moves? regs w k)
+  (cond ((= k nil) #f)
+        ((not (= (| (or (get regs k) 0) (get w k)) (or (get regs k) 0))) #t)
+        (else (fa-moves? regs w (next w k)))))
 
-(define (fact-copy regs)
-  (let ((t (table)) (i 1))
-    (while (<= i (len regs))
-      (put! t i (get regs i))
-      (set! i (+ i 1)))
-    t))
+(define (fact-copy regs) (copy regs)))

@@ -1,96 +1,66 @@
-//! The effect discipline (imperative edge, functional core): an operation whose name ends in `!`
-//! writes (`put!`, `set!`, `depend!`, I/O) and the forms that allocate (`list`, `list*`, `table`, a
-//! `fn` value) allocate; both are edge effects. A function that has one, or calls an edge
-//! function, is an edge function and must be declared so: `(edge (define ...)...)`. A core
-//! function's calls can then be folded freely. `set!` of the function's own uncaptured local is not
-//! an effect: no one else can observe it. Top-level forms are the program's edge.
-
-use std::collections::HashSet;
+//! QuenchCode is pure: a program never writes. A value is updated by making the updated value
+//! (`assoc`, `conj`; `unique.rs` makes that an in-place write where no one else can see it), a
+//! loop is a tail call or a fold, and state is a value threaded through them. Effects belong to
+//! the object language the programs generate, not to QuenchCode.
+//!
+//! `(pure form...)` holds its forms to that (a file wrapped in it stays so wherever it is
+//! concatenated), and splices them into the program: an operation whose name ends in `!`
+//! (`set!`, `put!`, `cell-set!`, `depend!`) or a `while` there is a compile error. The wrapper is
+//! the transition: once every program is pure, purity is the default and the wrapper goes.
 
 use super::R;
-use crate::block::{Blocks, Head, Ref};
+use crate::block::{Blocks, Head, Kind, Ref};
 
-/// The marker of an edge operation's name.
-const EDGE_SUFFIX: char = '!';
-/// The forms that allocate.
-const ALLOCATING: &[&str] = &["list", "list*", "table", "fn"];
+/// The marker of a writing operation's name.
+const WRITE_SUFFIX: char = '!';
 
-/// A top-level function definition: its name, parameters and body.
-fn defined_fn(b: &Blocks, f: Ref) -> Option<(&str, &[Ref], &[Ref])> {
-    let (head, args) = b.list(f)?.split_first()?;
-    if *head != Ref::head(Head::Define) {
+/// How to say `op` purely.
+fn rewrite(op: &str) -> &'static str {
+    match op {
+        "set!" => "bind a new name with let, or pass the new value to a tail call",
+        "put!" => "make the updated table with (assoc t k v) or (conj l v)",
+        "while" => "recur with a tail call, or fold",
+        _ => "return the new state as a value",
+    }
+}
+
+/// The first write in `e`.
+fn first_write(b: &Blocks, e: Ref) -> Option<&str> {
+    if e.kind() == Kind::Sym {
+        return b.sym(e).filter(|s| s.ends_with(WRITE_SUFFIX) || e == Ref::head(Head::While));
+    }
+    let items = b.list(e)?;
+    if b.quoted(e).is_some() {
         return None;
     }
-    match *args {
-        [sig, ref body @ ..] if b.list(sig).is_some() => {
-            let (&n, params) = b.list(sig)?.split_first()?;
-            Some((b.sym(n)?, params, body))
-        }
-        [n, v] => match b.list(v)?.split_first()? {
-            (&h, &[params, ref body @ ..]) if h == Ref::head(Head::Fn) => Some((b.sym(n)?, b.list(params)?, body)),
-            _ => None,
-        },
-        _ => None,
-    }
+    items.iter().find_map(|&x| first_write(b, x))
 }
 
-/// The parameters' names.
-fn names<'b>(b: &'b Blocks, params: &[Ref]) -> Vec<&'b str> {
-    params.iter().filter_map(|&p| b.sym(p)).collect()
+/// The name of top-level form `f` when it defines one.
+fn defined(b: &Blocks, f: Ref) -> &str {
+    let target = match b.list(f) {
+        Some(&[d, t, ..]) if d == Ref::head(Head::Define) => t,
+        _ => return "a top-level form",
+    };
+    let name = b.list(target).and_then(|sig| sig.first().copied()).unwrap_or(target);
+    b.sym(name).unwrap_or("a definition")
 }
 
-/// Checks that every core function of the program (`forms`, `edge` declarations as `(edge f...)`)
-/// is free of edge effects. Returns the program with the declarations unwrapped and the number of
-/// edge functions.
-pub fn check(b: &Blocks, forms: Vec<Ref>) -> R<(Vec<Ref>, usize)> {
-    let mut edge = HashSet::new();
-    let mut out = Vec::new();
-    let mut core = Vec::new();
+/// Checks the forms of each `(pure ...)`; returns the program with them spliced in.
+pub fn check(b: &Blocks, forms: Vec<Ref>) -> R<Vec<Ref>> {
+    let mut out = Vec::with_capacity(forms.len());
+    let mut bad = Vec::new();
     for f in forms {
-        match b.list(f).and_then(|items| items.split_first()) {
-            Some((&h, defs)) if h == Ref::head(Head::Edge) => {
-                for &d in defs {
-                    edge.extend(defined_fn(b, d).map(|(n, _, _)| n.to_string()));
-                    out.push(d);
-                }
+        match b.list(f) {
+            Some(&[h, ref body @ ..]) if h == Ref::head(Head::Pure) => {
+                bad.extend(body.iter().filter_map(|&d| first_write(b, d).map(|op| format!("{} writes with {op}: {}", defined(b, d), rewrite(op)))));
+                out.extend_from_slice(body);
             }
-            _ => {
-                core.push(out.len());
-                out.push(f);
-            }
+            _ => out.push(f),
         }
     }
-    for &i in &core {
-        if let Some((name, params, body)) = defined_fn(b, out[i]) {
-            let locals = names(b, params);
-            if let Some(why) = body.iter().find_map(|&e| effect(b, e, &edge, &locals)) {
-                return Err(format!("qc: core function {name} {why}: declare it (edge ...)"));
-            }
-        }
+    if !bad.is_empty() {
+        return Err(format!("qc: a pure program does not write:\n  {}", bad.join("\n  ")));
     }
-    Ok((out, edge.len()))
-}
-
-/// The first edge effect in `e`, described.
-fn effect(b: &Blocks, e: Ref, edge: &HashSet<String>, locals: &[&str]) -> Option<String> {
-    let items = b.list(e)?;
-    match b.form(e) {
-        Some(("quote", _)) => return None,
-        Some(("set!", &[n, v])) if b.sym(n).is_some_and(|n| locals.contains(&n)) => return effect(b, v, edge, locals),
-        Some(("let", &[bs, ref body @ ..])) if b.list(bs).is_some() => return let_effect(b, b.list(bs).unwrap_or_default(), body, edge, locals),
-        Some((h, _)) if h.ends_with(EDGE_SUFFIX) => return Some(format!("writes with {h}")),
-        Some((h, _)) if ALLOCATING.contains(&h) => return Some(format!("allocates with {h}")),
-        Some((h, _)) if edge.contains(h) => return Some(format!("calls edge function {h}")),
-        _ => {}
-    }
-    items.iter().find_map(|&x| effect(b, x, edge, locals))
-}
-
-/// The first edge effect of a `let`: its inits and body, its names local.
-fn let_effect(b: &Blocks, bindings: &[Ref], body: &[Ref], edge: &HashSet<String>, locals: &[&str]) -> Option<String> {
-    let pairs: Vec<&[Ref]> = bindings.iter().filter_map(|&x| b.list(x)).collect();
-    let mut inner = locals.to_vec();
-    inner.extend(pairs.iter().filter_map(|p| b.sym(*p.first()?)));
-    let inits = pairs.iter().filter_map(|p| p.get(1).copied());
-    inits.chain(body.iter().copied()).find_map(|x| effect(b, x, edge, &inner))
+    Ok(out)
 }
