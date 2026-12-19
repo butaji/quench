@@ -2,7 +2,6 @@
 //! compiled in is compiled at run time (as bytecode) instead, so an edit to it takes effect
 //! without rustc. A binary that never calls `adopt` keeps the built-in seed.
 
-use std::path::Path;
 use std::sync::OnceLock;
 
 use super::boot;
@@ -15,9 +14,9 @@ pub fn seed() -> &'static str {
     SEED.get().map_or(boot::SEED, String::as_str)
 }
 
-/// Reads the seed under `root` and adopts it when it differs from the one compiled in.
-pub fn adopt(root: &Path) -> Result<(), String> {
-    let seed = std::fs::read_to_string(root.join(boot::SEED_PATH)).map_err(|e| format!("{}: {e}", boot::SEED_PATH))?;
+/// Reads the seed on disk and adopts it when it differs from the one compiled in.
+pub fn adopt() -> Result<(), String> {
+    let seed = super::algebra::source(boot::SEED_PATH)?;
     if seed != boot::SEED {
         _ = SEED.set(seed);
     }

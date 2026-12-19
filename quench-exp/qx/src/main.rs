@@ -27,7 +27,7 @@ fn main() {
         eprintln!("usage: qx build|watch|run|cost|laws|diff|repl|prof|prim ...");
         std::process::exit(FAILURE);
     };
-    if let Err(e) = ql::qc::disk::adopt(ql::root()) {
+    if let Err(e) = ql::qc::disk::adopt() {
         eprintln!("qx: {e}");
         std::process::exit(FAILURE);
     }
