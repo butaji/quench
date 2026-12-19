@@ -1,6 +1,6 @@
 //! Frame data prims: nil runs, upvalues, closures and variable arguments.
 
-use crate::vm::wire::{Out, encode};
+use crate::vm::wire::coded_prim;
 use crate::value::{TAG_FUNC, Value};
 use crate::vm::Vm;
 use crate::vm::frame::closure;
@@ -22,9 +22,9 @@ impl Vm {
         }
     }
 
-    /// R[a], ... = the variable arguments: c - 1 of them, or all (c = 0, setting `mtop`).
-    pub(crate) extern "rust-preserve-none" fn vararg_rt(&mut self, base: *mut Value, a: usize, c: usize, out: *mut Out<()>) -> u64 {
-        encode(out, || -> Result<(), ()> {
+    coded_prim! {
+        /// R[a], ... = the variable arguments: c - 1 of them, or all (c = 0, setting `mtop`).
+        fn vararg_rt => vararg_rt_typed(&mut self, base: *mut Value, a: usize, c: usize) -> Result<(), ()> {
             // SAFETY: the variable arguments are the `nvar` slots below the closure's copy under the
             // base; the copy is checked against the stack's end.
             unsafe {
@@ -45,6 +45,6 @@ impl Vm {
                 }
                 Ok(())
             }
-        })
+        }
     }
 }

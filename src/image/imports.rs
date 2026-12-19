@@ -5,6 +5,7 @@
 //! the table's slots, so it stays valid across a bootstrap rebuild that keeps the hash.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::vm::NativeFn;
 
@@ -78,9 +79,22 @@ pub const ABI: u64 = abi();
 /// imports', in this process only. An image's heap holds none (its startup makes only imports).
 static EXTRA: Mutex<Vec<NativeFn>> = Mutex::new(Vec::new());
 
+/// The import index of the last native `index_of` found: the natives of a group are made in table
+/// order, so the next one is usually the entry after it.
+static HINT: AtomicUsize = AtomicUsize::new(0);
+
 /// The index of `f`: a native in an image's heap is named by it, not by its address.
 pub fn index_of(f: NativeFn) -> usize {
+    let hint = HINT.load(Ordering::Relaxed);
+    let next = (hint + 1) % COUNT;
+    for i in [hint, next] {
+        if IMPORTS.entries[i] as usize == f as usize {
+            HINT.store(i, Ordering::Relaxed);
+            return i;
+        }
+    }
     if let Some(i) = IMPORTS.entries.iter().position(|&e| e as usize == f as usize) {
+        HINT.store(i, Ordering::Relaxed);
         return i;
     }
     let mut extra = EXTRA.lock().unwrap_or_else(|e| e.into_inner());
@@ -101,8 +115,15 @@ pub fn only_imports() -> bool {
 pub fn native(index: usize) -> NativeFn {
     match IMPORTS.entries.get(index) {
         Some(&f) => f,
-        None => EXTRA.lock().unwrap_or_else(|e| e.into_inner())[index - COUNT],
+        None => extra(index),
     }
+}
+
+/// A native that is not an import: out of line, so that a call site holds no lock.
+#[cold]
+#[inline(never)]
+fn extra(index: usize) -> NativeFn {
+    EXTRA.lock().unwrap_or_else(|e| e.into_inner())[index - COUNT]
 }
 
 const fn same(a: &str, b: &str) -> bool {

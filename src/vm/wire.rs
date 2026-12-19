@@ -113,6 +113,34 @@ pub(crate) fn encode<T, W: Wire<T>>(out: *mut Out<T>, body: impl FnOnce() -> W) 
     body().put(out)
 }
 
+/// The payload a body's `Option` or `Result` carries: the `T` its slot is typed by.
+pub trait Coded {
+    type Pay;
+}
+impl<B> Coded for Option<B> {
+    type Pay = B;
+}
+impl<B> Coded for Result<B, ()> {
+    type Pay = B;
+}
+
+/// A coded prim from one definition, in two forms. The typed body `$typed` is a Rust method returning
+/// its `Option` or `Result`, which a Rust caller (a printed handler, once inlined) receives in
+/// registers. The entry `$name` is the `rust-preserve-none` function the Cranelift printer and the
+/// callee table call with the `Out` slot the row names; it inlines the body and encodes its result.
+macro_rules! coded_prim {
+    ($(#[$m:meta])* fn $name:ident => $typed:ident(&mut $s:ident $(, $p:ident : $t:ty)*) -> $ret:ty $body:block) => {
+        $(#[$m])*
+        pub(crate) fn $typed(&mut $s $(, $p: $t)*) -> $ret $body
+
+        #[inline]
+        pub(crate) extern "rust-preserve-none" fn $name(&mut $s $(, $p: $t)*, out: *mut $crate::vm::wire::Out<<$ret as $crate::vm::wire::Coded>::Pay>) -> u64 {
+            $crate::vm::wire::encode(out, || $s.$typed($($p),*))
+        }
+    };
+}
+pub(crate) use coded_prim;
+
 /// Writes the payload and returns the code.
 #[inline(always)]
 fn coded<T>(out: *mut Out<T>, (w0, w1): (u64, u64), code: u64) -> u64 {
@@ -196,32 +224,6 @@ impl<T: Decode> Decode for Option<T> {
     fn decode(code: u64, out: &Out<Self>) -> Self {
         (code != NONE).then(|| T::decode(code, &Out::new(out.w0, out.w1)))
     }
-}
-
-/// A call from Rust: the prim `call` runs, its code and slot read back by `read`.
-#[inline(always)]
-pub(crate) fn call_coded<T, R>(call: impl FnOnce(*mut Out<T>) -> u64, read: impl FnOnce(u64, &Out<T>) -> R) -> R {
-    let mut out = Out::default();
-    let code = call(&mut out);
-    read(code, &out)
-}
-
-/// A `Result` payload of a call: `ERR` is the error.
-#[inline(always)]
-pub(crate) fn ok<T: Decode>(code: u64, out: &Out<T>) -> Result<T, ()> {
-    if code == ERR { Err(()) } else { Ok(T::decode(code, out)) }
-}
-
-/// An `Option` payload of a call: `NONE` is absent.
-#[inline(always)]
-pub(crate) fn some<T: Decode>(code: u64, out: &Out<T>) -> Option<T> {
-    (code != NONE).then(|| T::decode(code, out))
-}
-
-/// A `Result` of an `Option` payload of a call.
-#[inline(always)]
-pub(crate) fn ok_some<T: Decode>(code: u64, out: &Out<Option<T>>) -> Result<Option<T>, ()> {
-    if code == ERR { Err(()) } else { Ok(Option::decode(code, out)) }
 }
 
 /// A primitive the Cranelift printer calls: its address, its argument count, and whether it
