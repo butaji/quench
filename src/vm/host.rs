@@ -2,6 +2,7 @@
 //! the VM, so an image carries it with the VM.
 
 use crate::qc::native::PROGRAMS;
+use crate::qc::par::defs::Defs;
 use crate::value::Value;
 
 pub struct Host {
@@ -11,10 +12,12 @@ pub struct Host {
     pub prim_roots: usize,
     /// Each natively compiled program's constants (`qc::native::Program`), null until installed.
     pub programs: [*const (); PROGRAMS],
+    /// The top-level definitions the VM loaded, for `par-map`'s workers.
+    pub defs: Defs,
 }
 
 impl Host {
     pub const fn new() -> Host {
-        Host { output: Value::NIL, prim_roots: 0, programs: [std::ptr::null(); PROGRAMS] }
+        Host { output: Value::NIL, prim_roots: 0, programs: [std::ptr::null(); PROGRAMS], defs: Defs::new() }
     }
 }

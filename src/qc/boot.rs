@@ -73,10 +73,35 @@ pub fn datum(vm: &mut Vm, text: &[u8]) -> Value {
 /// QuenchCode `src` compiled by the bootstrap compiler (`compile_chunk`), its quoted data in the
 /// VM's store.
 pub fn bootstrap(vm: &mut Vm, src: &[u8], name: &str) -> Result<Proto, String> {
-    vm.with_blocks(|vm, b| {
-        let forms = read_all(b, src)?;
-        compile_chunk(vm, b, forms, name)
-    })
+    let forms = read_all(&mut vm.blocks, src)?;
+    vm.adopt_syms();
+    compile_forms(vm, Compiler::Bootstrap, forms, name)
+}
+
+/// Which compiler takes a chunk's forms: the bootstrap Block compiler, or the QuenchCode compiler
+/// (its generating function, `compiler`).
+#[derive(Clone, Copy)]
+pub enum Compiler {
+    Bootstrap,
+    Seed(Value),
+}
+
+/// The chunk of `forms` (a list of source forms in the VM's store) compiled by `by`, its
+/// definitions recorded (`par::defs`) so a worker VM loads the same code.
+pub fn compile_forms(vm: &mut Vm, by: Compiler, forms: Ref, name: &str) -> Result<Proto, String> {
+    vm.host.defs.record(&vm.blocks, forms, matches!(by, Compiler::Seed(_)));
+    match by {
+        Compiler::Bootstrap => vm.with_blocks(|vm, b| compile_chunk(vm, b, forms, name)),
+        Compiler::Seed(qc) => {
+            let forms = vm.with_blocks(|_, b| {
+                let list = b.list(forms).unwrap_or_default().to_vec();
+                let expanded = expand_all(b, &list, crate::qc::native::stdlib::PRIM_OPS);
+                b.node_of(&expanded)
+            });
+            let data = vm.block_value(forms);
+            compile_data(vm, qc, data, name)
+        }
+    }
 }
 
 /// The seed's prototype, compiled by the Block compiler (`cached`).
@@ -88,18 +113,26 @@ fn seed_proto(vm: &mut Vm, seed: &str) -> Result<Proto, String> {
 /// this text by this executable (the compilers and the image format are the executable's), else
 /// `make`'s, whose image is then written for the next run.
 pub fn cached(vm: &mut Vm, kind: &str, text: &str, make: impl FnOnce(&mut Vm) -> Result<Proto, String>) -> Result<Proto, String> {
-    let location = image_path(kind, text);
-    if let Some(bytes) = location.as_ref().and_then(|(p, _)| std::fs::read(p).ok())
-        && let Ok(p) = vm.with_blocks(|vm, b| image::read(vm, b, &bytes))
-    {
+    if let Some(p) = image_of(vm, kind, text) {
         return Ok(p);
     }
     let proto = make(vm)?;
-    if let Some((path, source)) = location {
-        write_atomically(&path, &vm.with_blocks(|vm, b| image::write(vm, b, &proto)));
+    keep(kind, text, &vm.with_blocks(|vm, b| image::write(vm, b, &proto)));
+    Ok(proto)
+}
+
+/// The prototype of the image written for `text`, if there is one.
+pub fn image_of(vm: &mut Vm, kind: &str, text: &str) -> Option<Proto> {
+    let bytes = std::fs::read(image_path(kind, text)?.0).ok()?;
+    vm.with_blocks(|vm, b| image::read(vm, b, &bytes)).ok()
+}
+
+/// Writes `bytes` as the image of `text`, replacing its source's stale ones.
+pub fn keep(kind: &str, text: &str, bytes: &[u8]) {
+    if let Some((path, source)) = image_path(kind, text) {
+        write_atomically(&path, bytes);
         drop_stale(&path, &source);
     }
-    Ok(proto)
 }
 
 /// Where the image of `text` made by the running executable lives, and the prefix its source's
@@ -163,15 +196,9 @@ pub fn residual(vm: &mut Vm, r: Value, name: &str) -> Result<Proto, String> {
 /// QuenchCode `src` compiled by the QuenchCode compiler `qc` (see `compiler`), its derived forms
 /// expanded first.
 pub fn compile(vm: &mut Vm, qc: Value, src: &[u8], name: &str) -> Result<Proto, String> {
-    let forms = vm.with_blocks(|_, b| {
-        let forms = read_all(b, src)?;
-        let list = b.list(forms).unwrap_or_default().to_vec();
-        let expanded = expand_all(b, &list, crate::qc::native::stdlib::PRIM_OPS);
-        Ok::<_, String>(b.node_of(&expanded))
-    })?;
+    let forms = read_all(&mut vm.blocks, src)?;
     vm.adopt_syms();
-    let data = vm.block_value(forms);
-    compile_data(vm, qc, data, name)
+    compile_forms(vm, Compiler::Seed(qc), forms, name)
 }
 
 /// The Lua compiler of the QuenchCode `src` (the `qc/lua-*.qc` sources, concatenated), compiled by

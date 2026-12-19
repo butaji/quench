@@ -14,7 +14,9 @@
 
 use crate::block::{Blocks, Ref};
 use crate::qc::builder::MAX_REGS;
-use crate::qc::{boot, disk, native, primitives};
+use crate::proto::Proto;
+use crate::qc::par::compile::compile_all;
+use crate::qc::{boot, native, primitives};
 use crate::value::Value;
 use crate::vm::{Args, NativeFn, Vm};
 
@@ -153,24 +155,17 @@ fn text(b: &Blocks, r: Ref) -> String {
 }
 
 /// The files of the library loaded so far: the primitives' and the natives' tables, the exports
-/// of each file (rooted in the VM's registry through `tables`).
+/// table of each file (rooted in the VM's registry).
 struct Loader {
     prims: Value,
     natives: Value,
-    exports: Vec<Export>,
     tables: Vec<Value>,
 }
 
 impl Loader {
-    /// Compiles file `path` (text `src`) as a module, runs it with its imports and records its
+    /// Runs file `path`'s module `m` (compiled to `proto`) with its imports and records its
     /// exports.
-    fn file(&mut self, vm: &mut Vm, path: &str, src: &str) -> Result<(), String> {
-        let m = module(src, &self.exports).map_err(|e| format!("{path}: {e}"))?;
-        let proto = boot::cached(vm, "stdlib", &format!("{}{}", disk::seed(), m.text), |vm| {
-            let qc = boot::compiler(vm)?;
-            boot::compile(vm, qc, m.text.as_bytes(), "stdlib")
-        })
-        .map_err(|e| format!("{path}: {e}"))?;
+    fn file(&mut self, vm: &mut Vm, path: &str, m: Module, proto: Proto) -> Result<(), String> {
         let f = boot::run(vm, proto)?.first().copied().ok_or("the library module has no value")?;
         vm.registry.push(f);
         let imports = vm.table();
@@ -185,8 +180,6 @@ impl Loader {
         let t = r.first().copied().ok_or("the library module returns no exports")?;
         vm.registry.push(t);
         self.tables.push(t);
-        let file = self.tables.len() - 1;
-        self.exports.extend(m.names.into_iter().enumerate().map(|(i, n)| (n, file, i)));
         Ok(())
     }
 }
@@ -195,11 +188,30 @@ fn show(vm: &mut Vm, e: Value) -> String {
     String::from_utf8_lossy(&vm.print_value(e)).into_owned()
 }
 
+/// The module of each of `files`, in load order: each imports the exports of the files before it.
+fn modules<'a>(files: &[(&'a str, &str)]) -> Result<Vec<(&'a str, Module)>, String> {
+    let mut exports: Vec<Export> = Vec::new();
+    let mut out = Vec::with_capacity(files.len());
+    for (file, &(path, src)) in files.iter().enumerate() {
+        let m = module(src, &exports).map_err(|e| format!("{path}: {e}"))?;
+        exports.extend(m.names.iter().enumerate().map(|(i, n)| (n.clone(), file, i)));
+        out.push((path, m));
+    }
+    Ok(out)
+}
+
+/// The kind of the library modules' images, and their chunks' name.
+const IMAGES: &str = "stdlib";
+
 /// Opens the library of `files` (each a path and its text, in load order) on `vm`: each file is
 /// compiled as a module, run with the primitives, the natives' table and the exports it imports,
 /// and the natives the modules made are registered.
 pub fn open(vm: &mut Vm, files: &[(&str, &str)]) -> Result<(), String> {
     primitives::register(vm);
+    let modules = modules(files)?;
+    let texts: Vec<String> = modules.iter().map(|(_, m)| m.text.clone()).collect();
+    let compiled = compile_all(vm, IMAGES, IMAGES, &texts).into_iter().zip(&modules).map(|(p, (path, _))| p.map_err(|e| format!("{path}: {e}")));
+    let compiled = compiled.collect::<Result<Vec<Proto>, String>>()?;
     let mark = vm.registry.len();
     let prims = crate::lib::table_of(vm, native::stdlib::PRIMS);
     vm.registry.push(prims);
@@ -208,9 +220,9 @@ pub fn open(vm: &mut Vm, files: &[(&str, &str)]) -> Result<(), String> {
     vm.set_global(CLOSURES, closures);
     let natives = vm.table();
     vm.registry.push(natives);
-    let mut loader = Loader { prims, natives, exports: Vec::new(), tables: Vec::new() };
-    for &(path, src) in files {
-        loader.file(vm, path, src)?;
+    let mut loader = Loader { prims, natives, tables: Vec::new() };
+    for ((path, m), proto) in modules.into_iter().zip(compiled) {
+        loader.file(vm, path, m, proto)?;
     }
     let mut key = Value::NIL;
     while let Some((k, v)) = vm.next(natives, key).map_err(|e| show(vm, e))? {

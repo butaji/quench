@@ -13,7 +13,7 @@ impl Blocks {
     pub fn float(&mut self, f: f64) -> Ref {
         self.wide_ref(Kind::Float, f.to_bits())
     }
-    fn wide_ref(&mut self, kind: Kind, bits: u64) -> Ref {
+    pub(super) fn wide_ref(&mut self, kind: Kind, bits: u64) -> Ref {
         self.wide.push(bits);
         Ref::of(kind, self.wide.len() as u32 - 1)
     }
