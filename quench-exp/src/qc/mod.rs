@@ -3,6 +3,7 @@
 
 pub mod algebra;
 pub mod boot;
+pub mod disk;
 pub mod builder;
 pub mod compile;
 pub mod disasm;

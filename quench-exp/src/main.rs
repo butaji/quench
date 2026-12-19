@@ -60,6 +60,7 @@ fn build_image(args: &[&[u8]]) -> Result<(), String> {
     let (out, sources) = args.split_first().ok_or("usage: quench-exp --image OUT SOURCE...")?;
     let read = |p: &&[u8]| std::fs::read_to_string(path(p)).map_err(|e| format!("{}: {e}", path(p).display()));
     let text = sources.iter().map(read).collect::<Result<String, String>>()?;
+    ql::qc::disk::adopt(ql::root())?;
     let qdata = image::snapshot::build(&ALLOC, || startup(&text))?;
     std::fs::write(path(out), qdata).map_err(|e| format!("{}: {e}", path(out).display()))
 }

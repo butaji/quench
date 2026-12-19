@@ -27,6 +27,10 @@ fn main() {
         eprintln!("usage: qx build|watch|run|cost|laws|diff|repl|prof|prim ...");
         std::process::exit(FAILURE);
     };
+    if let Err(e) = ql::qc::disk::adopt(ql::root()) {
+        eprintln!("qx: {e}");
+        std::process::exit(FAILURE);
+    }
     let result = match cmd.as_str() {
         "build" => quench::command(rest),
         "watch" => watch::command(rest),
