@@ -1106,7 +1106,10 @@
 
 (define (tm-resolve-year v cal-id)
   (let ((era (es-obj-get v "era")) (ey (es-obj-get v "eraYear")))
-    (cond ((and (not (es-undef? era)) (not (es-undef? ey)))
+    (cond ((and (or (= cal-id "chinese") (= cal-id "dangi"))
+                (or (not (es-undef? era)) (not (es-undef? ey))))
+           (es-throw-type-error "eraYear and era are invalid for this calendar"))
+          ((and (not (es-undef? era)) (not (es-undef? ey)))
            (let ((es (es-to-str era)))
              (let ((e (tm-ascii-lower-str es 1 (ES-STR-LEN es) "")) (n (tm-req-int ey "eraYear")))
                (cond ((or (= e "ce") (= e "ad") (= e "be") (= e "roc") (= e "ap")

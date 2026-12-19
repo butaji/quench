@@ -171,10 +171,15 @@
   (js-tick)
   (if (>= i n) acc
       (let ((c (js-str-char-code-at s i)) (ch (js-str-slice s i (+ i 1))))
-        (if (and (= c 111) (< (+ i 1) n) (= (js-str-char-code-at s (+ i 1)) 776))
-            (let ((m (if (es-nil? tbl) "ö" (intl-get-or tbl "ö" "ö"))))
-              (intl-col-fold s tbl (+ i 2) n (.. acc m)))
-            (intl-col-fold s tbl (+ i 1) n (.. acc (if (es-nil? tbl) ch (intl-get-or tbl ch ch))))))))
+        (cond ((and (= c 111) (< (+ i 1) n) (= (js-str-char-code-at s (+ i 1)) 776))
+               (intl-col-fold s tbl (+ i 2) n (.. acc (if (es-nil? tbl) "ö" (intl-get-or tbl "ö" "ö")))))
+              ((and (= c 7841) (< (+ i 1) n) (= (js-str-char-code-at s (+ i 1)) 776))
+               (intl-col-fold s tbl (+ i 2) n (.. acc (if (es-nil? tbl) "ä" (intl-get-or tbl "ä" "ä")) (js-str-from-char-code 803))))
+              ((and (= c 97) (< (+ i 2) n)
+                    (or (and (= (js-str-char-code-at s (+ i 1)) 803) (= (js-str-char-code-at s (+ i 2)) 776))
+                        (and (= (js-str-char-code-at s (+ i 1)) 776) (= (js-str-char-code-at s (+ i 2)) 803))))
+               (intl-col-fold s tbl (+ i 3) n (.. acc (if (es-nil? tbl) "ä" (intl-get-or tbl "ä" "ä")) (js-str-from-char-code 803))))
+              (else (intl-col-fold s tbl (+ i 1) n (.. acc (if (es-nil? tbl) ch (intl-get-or tbl ch ch)))))))))
 
 (define (intl-col-key s sens usage col loc igp)
   (let ((s1 (if igp (intl-strip-punct s 0 (js-str-len s) "") s))
@@ -1071,6 +1076,24 @@
             (intl-strip-punct s (+ i 1) n acc)
             (intl-strip-punct s (+ i 1) n (.. acc (js-str-slice s i (+ i 1))))))))
 
+(define (intl-no-singleton? parts i n)
+  (js-tick)
+  (if (>= i n) #t
+      (if (= (js-str-len (es-arg parts i)) 1) #f (intl-no-singleton? parts (+ i 1) n))))
+
+(define (intl-valid-lang-id? code)
+  (and (intl-valid-tag? code)
+       (let ((parts (es-arr-from-raw-tbl (js-str-split code "-"))))
+         (let ((l (es-arg parts 0)) (np (es-arr-len parts)))
+           (let ((ll (js-str-len l)))
+             (if (or (< ll 2) (> ll 8) (= ll 4) (= (js-str-to-lower l) "root")
+                     (not (intl-all-pred? l intl-is-alpha 0 ll))
+                     (not (intl-no-singleton? parts 1 np)))
+                 #f
+                 (let ((i1 (if (and (< 1 np) (intl-is-script? (es-arg parts 1))) 2 1)))
+                   (let ((i2 (if (and (< i1 np) (intl-is-reg? (es-arg parts i1))) (+ i1 1) i1)))
+                     (intl-valid-variants-parts? parts i2 np)))))))))
+
 (define (intl-valid-dn-code? type code)
   (if (or (not (es-str? code)) (= (js-str-len code) 0)) #f
       (cond ((= type "region") (or (and (= (js-str-len code) 2) (intl-all-pred? code intl-is-alpha 0 2))
@@ -1079,12 +1102,7 @@
             ((= type "script") (and (= (js-str-len code) 4) (intl-all-pred? code intl-is-alpha 0 4)))
             ((= type "calendar") (intl-valid-type-subtag? code))
             ((= type "dateTimeField") (intl-in-arr? (intl-words "era year quarter month weekOfYear weekday day dayPeriod hour minute second timeZoneName") code 0 12))
-            ((= type "language")
-             (let ((parts (es-arr-from-raw-tbl (js-str-split code "-"))))
-               (let ((l (es-arg parts 0)) (np (es-arr-len parts)))
-                 (let ((ll (js-str-len l)))
-                   (and (>= ll 2) (<= ll 8) (intl-all-pred? l intl-is-alpha 0 ll)
-                        (not (and (>= np 2) (= (js-str-len (es-arg parts 1)) 1) (or (= np 2) (= (js-str-len (es-arg parts (- np 1))) 1)))))))))
+            ((= type "language") (intl-valid-lang-id? code))
             (else #t))))
 
 (define (intl-seg-word-end str i n)
@@ -1861,6 +1879,8 @@
             o)) 0)
       (intl-def-svc intl "PluralRules" pr-proto
         (fn (this args)
+          (if (and (es-obj? this) (not (es-nil? (rawget this "[[Brand]]"))))
+              (es-throw-type-error "Constructor Intl.PluralRules requires 'new'"))
           (es-require-new this "Intl.PluralRules")
           (let ((loc (intl-pick-locale (es-arg args 0))) (opts (intl-coerce-options (es-arg args 1))))
             (intl-check-locale-matcher opts)
