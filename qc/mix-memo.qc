@@ -45,7 +45,7 @@
 (define (specialize ann svals prefix)
   (let ((st (new-state prefix)))
     (let ((entry (memo-name (get (get ann 1) F-NAME) svals st)))
-      (conj (spec-rounds (get ann 2) prefix (list) (table) (list) 1 (list (list (list) (get st "pending")))) entry))))
+      (conj (unfold-trivial (spec-rounds (get ann 2) prefix (list) (table) (list) 1 (list (list (list) (get st "pending")))) entry) entry))))
 
 ; Rounds until no point is pending: the definitions in the order their points were reached. A
 ; round specializes pending[i..] into `done`; then the points they reached that `seen` has not are
@@ -80,3 +80,103 @@
   (if (> i (len done)) defs (defs-of done (+ i 1) (concat-lists defs (get (get done i) 1) 1))))
 
 (define (concat-lists a b j) (if (> j (len b)) a (concat-lists (conj a (get b j)) b (+ j 1))))
+
+; ---- trivial residual functions, always unfolded ----
+
+; A residual function is trivial when its body is a constant or one application of a primitive
+; or global to its parameters (each at most once) and constants: a call of it is its body with
+; the call's arguments in place of its parameters, when that evaluates them as the call does
+; (every argument a constant or a variable, or each parameter used once and in order). The
+; definitions `defs` with those calls unfolded, and the trivial ones no code calls any more
+; left out (never the entry).
+(define (unfold-trivial defs entry)
+  (let ((triv (trivial-defs defs 1 (names-of defs 1 (table)) (table))))
+    (let ((out (unfold-defs defs 1 triv (list))))
+      (used-defs out 1 triv entry (body-names out 1 (table)) (list)))))
+
+(define (names-of defs i names)
+  (if (> i (len defs)) names (names-of defs (+ i 1) (assoc names (get (get (get defs i) 2) 1) #t))))
+
+(define (trivial-defs defs i names triv)
+  (if (> i (len defs))
+      triv
+      (let ((d (get defs i)))
+        (trivial-defs defs (+ i 1) names (if (trivial? (get d 2) (get d 3) names) (assoc triv (get (get d 2) 1) d) triv)))))
+
+; Whether body `b` of a function of signature `sig` is trivial.
+(define (trivial? sig b names)
+  (or (constant? b)
+      (and (= (kind b) "table") (= (kind (get b 1)) "string") (not (get SPECIAL-FORMS (get b 1)))
+           (not (get names (get b 1))) (not (param-index sig (get b 1) 2))
+           (trivial-args? sig b 2 (table)))))
+
+(define (trivial-args? sig b i used)
+  (cond ((> i (len b)) #t)
+        ((constant? (get b i)) (trivial-args? sig b (+ i 1) used))
+        ((and (param-index sig (get b i) 2) (not (get used (get b i)))) (trivial-args? sig b (+ i 1) (assoc used (get b i) #t)))
+        (else #f)))
+
+; The position of parameter v in signature sig, from j; #f when it is none of them.
+(define (param-index sig v j)
+  (cond ((> j (len sig)) #f) ((= (get sig j) v) j) (else (param-index sig v (+ j 1)))))
+
+(define (unfold-defs defs i triv out)
+  (if (> i (len defs))
+      out
+      (let ((d (get defs i)))
+        (unfold-defs defs (+ i 1) triv (conj out (list "define" (get d 2) (unfold-code (get d 3) triv)))))))
+
+; Code c with its calls of trivial functions unfolded, its arguments first.
+(define (unfold-code c triv)
+  (if (or (not (= (kind c) "table")) (= (get c 1) "quote"))
+      c
+      (unfold-call (unfold-items c 1 triv (list)) triv)))
+
+(define (unfold-items c i triv out)
+  (if (> i (len c)) out (unfold-items c (+ i 1) triv (conj out (unfold-code (get c i) triv)))))
+
+(define (unfold-call c triv)
+  (let ((d (and (= (kind (get c 1)) "string") (get triv (get c 1)))))
+    (if (and d (= (len c) (len (get d 2))) (or (atoms? c 2) (in-order? (get d 2) (get d 3))))
+        (substitute (get d 3) (get d 2) c)
+        c)))
+
+(define (atoms? c i)
+  (or (> i (len c)) (and (or (constant? (get c i)) (= (kind (get c i)) "string")) (atoms? c (+ i 1)))))
+
+; Whether body b reads every parameter of signature sig once and in order.
+(define (in-order? sig b) (if (constant? b) (= (len sig) 1) (params-in-order? sig b 2 2)))
+
+(define (params-in-order? sig b j i)
+  (cond ((> i (len b)) (> j (len sig)))
+        ((and (<= j (len sig)) (= (get b i) (get sig j))) (params-in-order? sig b (+ j 1) (+ i 1)))
+        (else (params-in-order? sig b j (+ i 1)))))
+
+; Body b with each parameter of sig replaced by the argument of call c in its place.
+(define (substitute b sig c)
+  (if (constant? b) b (substitute-items b sig c 1 (list))))
+
+(define (substitute-items b sig c i out)
+  (if (> i (len b))
+      out
+      (let ((j (param-index sig (get b i) 2)))
+        (substitute-items b sig c (+ i 1) (conj out (if j (get c j) (get b i)))))))
+
+; The names the bodies of defs[i..] read.
+(define (body-names defs i names)
+  (if (> i (len defs)) names (body-names defs (+ i 1) (code-names (get (get defs i) 3) 1 names))))
+
+; The strings code c reads, into `names`.
+(define (code-names c i names)
+  (cond ((= (kind c) "string") (assoc names c #t))
+        ((not (= (kind c) "table")) names)
+        ((> i (len c)) names)
+        ((= (get c 1) "quote") names)
+        (else (code-names c (+ i 1) (code-names (get c i) 1 names)))))
+
+(define (used-defs defs i triv entry names out)
+  (if (> i (len defs))
+      out
+      (let ((name (get (get (get defs i) 2) 1)))
+        (used-defs defs (+ i 1) triv entry names
+                   (if (and (get triv name) (not (= name entry)) (not (get names name))) out (conj out (get defs i)))))))
