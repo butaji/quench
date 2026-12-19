@@ -177,6 +177,51 @@ ops! {
     Close,
 }
 
+impl Op {
+    /// The op's name (its `NAMES` entry).
+    pub fn name(self) -> &'static str {
+        NAMES[self as usize]
+    }
+}
+
+/// The binary operators: their text and op.
+pub const BINARY: &[(&str, Op)] = &[
+    ("+", Op::Add),
+    ("-", Op::Sub),
+    ("*", Op::Mul),
+    ("/", Op::Div),
+    ("//", Op::IDiv),
+    ("%", Op::Mod),
+    ("^", Op::Pow),
+    ("&", Op::BAnd),
+    ("|", Op::BOr),
+    ("~", Op::BXor),
+    ("<<", Op::Shl),
+    (">>", Op::Shr),
+];
+/// The unary operators: their text and op.
+pub const UNARY: &[(&str, Op)] = &[("-", Op::Unm), ("~", Op::BNot), ("not", Op::Not), ("len", Op::Len)];
+/// The comparisons: their text, the jump deciding them on two registers, against an immediate
+/// right operand and against an immediate left operand, and whether the register form swaps its
+/// operands.
+const COMPARE: &[(&str, Op, Op, Op, bool)] = &[
+    ("<", Op::Jlt, Op::JltI, Op::JgtI, false),
+    ("<=", Op::Jle, Op::JleI, Op::JgeI, false),
+    (">", Op::Jlt, Op::JgtI, Op::JltI, true),
+    (">=", Op::Jle, Op::JgeI, Op::JleI, true),
+    ("=", Op::Jeq, Op::JeqI, Op::JeqI, false),
+];
+
+/// The op of the operator `s` in `table` (`BINARY` or `UNARY`).
+pub fn lookup(table: &[(&str, Op)], s: &str) -> Option<Op> {
+    table.iter().find(|(n, _)| *n == s).map(|&(_, op)| op)
+}
+
+/// A comparison's ops `(reg, imm, imm_left, swap)`, by its text.
+pub fn comparison(s: &str) -> Option<(Op, Op, Op, bool)> {
+    COMPARE.iter().find(|c| c.0 == s).map(|&(_, reg, imm, imm_left, swap)| (reg, imm, imm_left, swap))
+}
+
 /// One instruction word.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(transparent)]

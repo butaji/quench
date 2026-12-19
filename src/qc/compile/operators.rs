@@ -4,33 +4,14 @@
 use super::branch::is_comparison;
 use super::{Compiler, Dst, R};
 use crate::block::Ref;
-use crate::op::Op;
+use crate::op::{BINARY, Op, UNARY, lookup};
 
-const BINARY: &[(&str, Op)] = &[
-    ("+", Op::Add),
-    ("-", Op::Sub),
-    ("*", Op::Mul),
-    ("/", Op::Div),
-    ("//", Op::IDiv),
-    ("%", Op::Mod),
-    ("^", Op::Pow),
-    ("&", Op::BAnd),
-    ("|", Op::BOr),
-    ("~", Op::BXor),
-    ("<<", Op::Shl),
-    (">>", Op::Shr),
-];
-const UNARY: &[(&str, Op)] = &[("-", Op::Unm), ("~", Op::BNot), ("not", Op::Not), ("len", Op::Len)];
 /// Arithmetic with a constant right operand.
 const WITH_CONSTANT: &[(Op, Op)] = &[(Op::Add, Op::AddK), (Op::Sub, Op::SubK), (Op::Mul, Op::MulK), (Op::Mod, Op::ModK)];
 /// Arithmetic whose operands may change places (as Lua's compiler takes a left constant).
 const COMMUTATIVE: &[Op] = &[Op::Add, Op::Mul];
 /// Operators that read every operand before writing their destination.
 const READ_THEN_WRITE: &[&str] = &["get", "..", "table", "quote"];
-
-fn lookup<T: Copy>(table: &[(&str, T)], s: &str) -> Option<T> {
-    table.iter().find(|(n, _)| *n == s).map(|&(_, v)| v)
-}
 
 /// Whether `(s ...)` is an operator that writes its destination only after reading its operands.
 pub(super) fn is_single_op(s: &str) -> bool {
