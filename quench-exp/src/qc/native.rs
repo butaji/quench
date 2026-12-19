@@ -27,11 +27,10 @@ pub enum Program {
     Lua,
     Forms,
     Values,
-    Dsl,
 }
 
 /// The number of `Program`s.
-pub const PROGRAMS: usize = Program::Dsl as usize + 1;
+pub const PROGRAMS: usize = Program::Values as usize + 1;
 
 /// The QuenchCode compiler: `install` yields `qc-compile`.
 pub mod qc {
@@ -77,13 +76,4 @@ pub mod values {
     use crate::qc::primitives::for_primitives;
     use qc_macro::qc_program;
     for_primitives!(qc_program, "src/qc/values.qc");
-}
-
-/// dsl.qc, the derived forms' test program, compiled natively.
-#[cfg(test)]
-pub mod dsl {
-    const SLOT: usize = super::Program::Dsl as usize;
-    use crate::qc::primitives::for_primitives;
-    use qc_macro::qc_program;
-    for_primitives!(qc_program, "src/qc/dsl.qc");
 }
