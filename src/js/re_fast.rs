@@ -121,6 +121,8 @@ pub(super) struct Prog {
     multiline: bool,
     anchored: bool,
     prefix: Vec<u8>,
+    start_ci: Option<u8>,
+    start_class: Option<usize>,
 }
 
 struct Compiler {
@@ -308,13 +310,16 @@ fn compile_prog(pat: &str, flags: &str) -> Option<Prog> {
     c.disj(&parsed.body)?;
     c.code.push(Insn::Save(1));
     c.code.push(Insn::Match);
-    let anchored = !c.multiline && matches!(c.code.get(1), Some(Insn::Anchor(b'^')));
-    let prefix = match c.code.get(1) {
-        Some(Insn::Lit(l)) => l.clone(),
-        Some(Insn::Byte(b)) => vec![*b],
-        _ => Vec::new(),
+    let first_op = c.code.iter().find(|i| !matches!(i, Insn::Save(_)));
+    let anchored = !c.multiline && matches!(first_op, Some(Insn::Anchor(b'^')));
+    let (prefix, start_ci, start_class) = match first_op {
+        Some(Insn::Lit(l)) => (l.clone(), None, None),
+        Some(Insn::Byte(b)) => (vec![*b], None, None),
+        Some(Insn::ByteCI(b)) => (Vec::new(), Some(*b), None),
+        Some(Insn::Class(id)) => (Vec::new(), None, Some(*id)),
+        _ => (Vec::new(), None, None),
     };
-    Some(Prog { code: c.code, classes: c.classes, caps: c.caps, icase: c.icase, multiline: c.multiline, anchored, prefix })
+    Some(Prog { code: c.code, classes: c.classes, caps: c.caps, icase: c.icase, multiline: c.multiline, anchored, prefix, start_ci, start_class })
 }
 
 struct Bt {
@@ -417,29 +422,39 @@ fn run_at(p: &Prog, s: &[u8], start: usize, sc: &mut Scratch) -> bool {
     }
 }
 
+fn skip_start(p: &Prog, s: &[u8], mut pos: usize) -> Option<usize> {
+    let plen = p.prefix.len();
+    if plen > 0 {
+        while pos + plen <= s.len() {
+            pos += memchr::memchr(p.prefix[0], &s[pos..s.len() - plen + 1])?;
+            if plen == 1 || &s[pos..pos + plen] == p.prefix.as_slice() { return Some(pos); }
+            pos += 1;
+        }
+        return None;
+    }
+    if let Some(b) = p.start_ci {
+        return memchr::memchr2(b, b.to_ascii_uppercase(), &s[pos..]).map(|off| pos + off);
+    }
+    if let Some(cid) = p.start_class {
+        let cls = &p.classes[cid];
+        while pos < s.len() && !cls.matches(s[pos] as u32, p.icase) { pos += 1; }
+        return (pos < s.len()).then_some(pos);
+    }
+    Some(pos)
+}
+
 fn find_into(p: &Prog, s: &[u8], from: usize, sc: &mut Scratch) -> bool {
-    let nslots = (p.caps + 1) * 2;
-    sc.saves.resize(nslots, -1);
+    sc.saves.resize((p.caps + 1) * 2, -1);
     if p.anchored {
         sc.saves.fill(-1);
         return from == 0 && run_at(p, s, 0, sc);
     }
-    let plen = p.prefix.len();
     let mut pos = from;
     while pos <= s.len() {
-        if plen > 0 {
-            let first = p.prefix[0];
-            let Some(off) = s[pos..].iter().position(|&b| b == first) else { return false };
-            pos += off;
-            if plen > 1 && (pos + plen > s.len() || &s[pos..pos + plen] != p.prefix.as_slice()) {
-                pos += 1;
-                continue;
-            }
-        }
+        let Some(next) = skip_start(p, s, pos) else { return false };
+        pos = next;
         sc.saves.fill(-1);
-        if run_at(p, s, pos, sc) {
-            return true;
-        }
+        if run_at(p, s, pos, sc) { return true; }
         pos += 1;
     }
     false
