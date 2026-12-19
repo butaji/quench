@@ -3,7 +3,7 @@
 //! the image's `PT_LOAD`s) and the segments' bytes are appended, page-aligned, and the ELF header
 //! points at the new table. The new table is itself mapped, so the kernel's `AT_PHDR` names it.
 
-use super::layout::{PAGE, QPHDR_BASE};
+use super::layout::PAGE;
 
 const ELF_MAGIC: &[u8; 4] = b"\x7fELF";
 const CLASS_64: u8 = 2;
@@ -94,7 +94,7 @@ impl Phdr {
 pub fn phdrs(elf: &[u8]) -> Result<Vec<Phdr>, String> {
     let ok = elf.len() > E_PHNUM + 2 && elf.starts_with(ELF_MAGIC) && elf[EI_CLASS] == CLASS_64 && elf[EI_DATA] == LITTLE_ENDIAN;
     if !ok || u16_at(elf, E_TYPE) != ET_EXEC || usize::from(u16_at(elf, E_PHENTSIZE)) != PHDR_SIZE {
-        return Err("not a static little-endian ELF64 executable".into());
+        return Err("not a non-PIE little-endian ELF64 executable (ET_EXEC): the bootstrap must load at its link address".into());
     }
     let (off, n) = (u64_at(elf, E_PHOFF) as usize, usize::from(u16_at(elf, E_PHNUM)));
     let table = elf.get(off..off + n * PHDR_SIZE).ok_or("program header table out of the file")?;
@@ -115,14 +115,19 @@ fn check_free(old: &[Phdr], added: &[Phdr]) -> Result<(), String> {
 }
 
 /// `bootstrap` with `segs` added (in ascending address order, above the bootstrap's own).
+/// The table is mapped at its file offset past the first load's base, so that `first vaddr + e_phoff`
+/// names it: the kernel's `AT_PHDR` is the mapping that holds `e_phoff`, but qemu-user's is that sum,
+/// and musl's TLS setup reads the table through it.
 pub fn with_segments(bootstrap: &[u8], segs: &[Segment]) -> Result<Vec<u8>, String> {
     let old: Vec<Phdr> = phdrs(bootstrap)?.into_iter().filter(|p| p.kind != PT_PHDR).collect();
+    let first = old.iter().find(|p| p.kind == PT_LOAD).ok_or("bootstrap: no PT_LOAD")?;
+    let base = (first.vaddr - first.offset) as usize;
     let mut out = bootstrap.to_vec();
     pad_to_page(&mut out);
     let table_at = out.len();
     let table_len = (old.len() + 2 + segs.len()) * PHDR_SIZE;
     let mut at = (table_at + table_len).next_multiple_of(PAGE);
-    let table = Phdr::load(PF_R, table_at, QPHDR_BASE, table_len, table_len);
+    let table = Phdr::load(PF_R, table_at, base + table_at, table_len, table_len);
     let mut added = vec![table];
     for s in segs {
         added.push(Phdr::load(s.flags, at, s.vaddr, s.bytes.len(), s.memsz));

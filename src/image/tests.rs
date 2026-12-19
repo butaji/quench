@@ -1,5 +1,5 @@
 use super::elf::{PT_LOAD, phdrs};
-use super::layout::{PAGE, QCODE_BASE, QDATA_BASE, QDATA_RESERVE, QPHDR_BASE};
+use super::layout::{PAGE, QCODE_BASE, QDATA_BASE, QDATA_RESERVE};
 use super::*;
 
 /// Pages with a nonzero byte at the given indices, `n` pages in all.
@@ -45,9 +45,11 @@ fn segments_are_appended_with_a_mapped_table() {
     // One PT_PHDR, naming the table: musl takes the load base from the last one it reads.
     let phdr_entries: Vec<_> = all.iter().filter(|p| p.kind == elf::PT_PHDR).collect();
     assert_eq!(phdr_entries.len(), 1);
-    assert_eq!(phdr_entries[0].vaddr as usize, QPHDR_BASE);
     let load = |vaddr: usize| *all.iter().find(|p| p.kind == PT_LOAD && p.vaddr as usize == vaddr).unwrap();
-    let table = load(QPHDR_BASE);
+    let table = load(phdr_entries[0].vaddr as usize);
+    // qemu-user's AT_PHDR is the first load's base plus e_phoff: the table is where that names it.
+    let first = *phdrs(&boot).unwrap().iter().find(|p| p.kind == PT_LOAD).unwrap();
+    assert_eq!(table.vaddr, first.vaddr - first.offset + table.offset);
     assert_eq!(phdrs(&exe).unwrap().len() * elf::PHDR_SIZE, table.filesz as usize);
     let at = |p: elf::Phdr| &exe[p.offset as usize..(p.offset + p.filesz) as usize];
     assert_eq!(at(load(QCODE_BASE)), b"code");

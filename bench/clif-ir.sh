@@ -8,8 +8,7 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 source "$here/lib.sh"
-if [[ -z ${QX:-} ]]; then bench_build --bin quench-exp || exit 2; fi
-qx=${QX:-$(bench_bin quench-exp)}
+qx=${QX:-$(bench_bin quench-exp)} || exit 2
 N1=${N1:-1000}
 N2=${N2:-21000}
 export QX_OPS=${QX_OPS:-$root/qc/ops}

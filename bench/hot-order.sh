@@ -13,8 +13,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 export QX_PROFILE=${QX_PROFILE:-release}
 source "$here/lib.sh"
-if [[ -z ${QX:-} ]]; then bench_build --bin quench-exp || exit 2; fi
-qx=${QX:-$(bench_bin quench-exp)}
+qx=${QX:-$(bench_bin quench-exp)} || exit 2
 empty=$(mktemp --suffix=.lua)
 raw=$(mktemp); fns=$(mktemp); data=$(mktemp); sized=$(mktemp); syms=$(mktemp); trace=$(mktemp); accesses=$(mktemp)
 trap 'rm -f "$empty" "$raw" "$fns" "$data" "$sized" "$syms" "$trace" "$accesses"' EXIT
