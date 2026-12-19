@@ -364,6 +364,14 @@
       (if (tm-obj-has-any-loop o keys 0 (es-arr-len keys)) #t
           (tm-has-any-key (rawget o ES-PROTO-KEY) keys))))
 
+(define (tm-pym-check-dur d)
+  (if (or (not (= (rawget d "[[weeks]]") 0)) (not (= (rawget d "[[days]]") 0))
+          (not (= (rawget d "[[hours]]") 0)) (not (= (rawget d "[[minutes]]") 0))
+          (not (= (rawget d "[[seconds]]") 0)) (not (= (rawget d "[[milliseconds]]") 0))
+          (not (= (rawget d "[[microseconds]]") 0)) (not (= (rawget d "[[nanoseconds]]") 0)))
+      (es-throw-range-error "PlainYearMonth add/subtract does not support units smaller than months")
+      #t))
+
 (define (tm-check-round-inc u inc)
   (let ((mx (cond ((or (= u "day") (= u "days")) 1)
                   ((or (= u "hour") (= u "hours")) 24)
@@ -2344,11 +2352,11 @@
               (let ((ry (tm-resolve-year l (rawget t "[[CAL]]"))) (rm (tm-resolve-month l (rawget t "[[M]]") (rawget t "[[CAL]]"))))
                 (tm-with-cal (tm-make-pym pym-proto (if (es-undef? ry) (rawget t "[[Y]]") ry) (if (= ov "reject") rm (tm-clamp rm 1 12))) (rawget t "[[CAL]]"))))))) 1)
     (tm-def-bmethod pym-proto "PYM" "PlainYearMonth" "add" (fn (t a)
-      (let ((d (tm-to-dur dur-proto (es-arg a 0)))) (tm-validate-overflow-opts (es-arg a 1))
+      (let ((d (tm-to-dur dur-proto (es-arg a 0)))) (tm-validate-overflow-opts (es-arg a 1)) (tm-pym-check-dur d)
         (let ((ym (tm-balance-ym (+ (rawget t "[[Y]]") (rawget d "[[years]]")) (+ (rawget t "[[M]]") (rawget d "[[months]]")))))
           (tm-with-cal (tm-make-pym pym-proto (es-arg ym 0) (es-arg ym 1)) (rawget t "[[CAL]]"))))) 1)
     (tm-def-bmethod pym-proto "PYM" "PlainYearMonth" "subtract" (fn (t a)
-      (let ((d (tm-to-dur dur-proto (es-arg a 0)))) (tm-validate-overflow-opts (es-arg a 1))
+      (let ((d (tm-to-dur dur-proto (es-arg a 0)))) (tm-validate-overflow-opts (es-arg a 1)) (tm-pym-check-dur d)
         (let ((ym (tm-balance-ym (- (rawget t "[[Y]]") (rawget d "[[years]]")) (- (rawget t "[[M]]") (rawget d "[[months]]")))))
           (tm-with-cal (tm-make-pym pym-proto (es-arg ym 0) (es-arg ym 1)) (rawget t "[[CAL]]"))))) 1)
     (tm-def-bmethod pym-proto "PYM" "PlainYearMonth" "since" (fn (t a)
