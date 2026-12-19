@@ -9,7 +9,7 @@
 //! the module all regions share.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use crate::hash::{FastMap, FastSet};
 use std::sync::Mutex;
 
 use cranelift_codegen::ir::condcodes::IntCC;
@@ -20,6 +20,7 @@ use cranelift_module::{FuncId, Module, ModuleReloc, ModuleRelocTarget};
 
 use crate::block::Ref;
 use crate::clif::R;
+pub use crate::clif::cx::Census;
 use crate::clif::cx::{Cx, Env, Known, Path, Region, Versions, revertible};
 use crate::clif::host::Host;
 use crate::clif::live::analyze;
@@ -40,11 +41,19 @@ pub struct RegionCell {
 /// the cells that call it do), the cold functions defined in it, and the regions made.
 struct Shared {
     jit: Jit,
-    defined: HashSet<String>,
+    defined: FastSet<String>,
     regions: usize,
 }
 
 static SHARED: Mutex<Option<Shared>> = Mutex::new(None);
+
+/// What every region made so far still checks and stores (`Census`).
+static CENSUS: Mutex<Census> = Mutex::new(Census { tag: 0, nil: 0, shape: 0, store: 0 });
+
+/// The census of the regions made so far, as `vm::clif::settle` leaves them.
+pub fn census() -> Census {
+    *CENSUS.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// The address range reserved for region code (pages are committed as it fills).
 const REGION_CODE: usize = 1 << 30;
@@ -67,7 +76,7 @@ pub fn compile_region(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<us
         // One reserved range for all region code: the regions and cold handlers refer to each other
         // pc-relative (32-bit), so they must stay within 2 GB of each other.
         let arena = cranelift_jit::ArenaMemoryProvider::new_with_size(REGION_CODE).map_err(|e| format!("region code: {e}"))?;
-        *guard = Some(Shared { jit: Jit::new(Some(Box::new(arena)), host)?, defined: HashSet::new(), regions: 0 });
+        *guard = Some(Shared { jit: Jit::new(Some(Box::new(arena)), host)?, defined: FastSet::default(), regions: 0 });
     }
     let shared = guard.as_mut().ok_or("no region module")?;
     let made = compile_in(shared, host, prog, cells);
@@ -94,7 +103,7 @@ fn compile_in(shared: &mut Shared, host: &Host, prog: &Program, cells: &[RegionC
     let mut declared: Declared = vec![(name.clone(), entry)];
     shared.jit.module.clear_context(&mut shared.jit.ctx);
     shared.jit.fctx = cranelift_frontend::FunctionBuilderContext::new();
-    let mut work = build(&mut shared.jit, host, prog, cells, &mut declared, gate.unwrap_or(entry))?;
+    let (mut work, made) = build(&mut shared.jit, host, prog, cells, &mut declared, gate.unwrap_or(entry))?;
     shared.jit.module.define_function(entry, &mut shared.jit.ctx).map_err(|e| format!("region: {e}"))?;
     shared.jit.module.clear_context(&mut shared.jit.ctx);
     if let Some(g) = gate {
@@ -110,6 +119,8 @@ fn compile_in(shared: &mut Shared, host: &Host, prog: &Program, cells: &[RegionC
         work.extend(more.into_iter().map(|(name, body)| Work { name, body, op: w.op.clone(), cell: w.cell }));
     }
     shared.jit.module.finalize_definitions().map_err(|e| e.to_string())?;
+    let mut all = CENSUS.lock().unwrap_or_else(|e| e.into_inner());
+    *all = *all + made;
     Ok(shared.jit.module.get_finalized_function(gate.unwrap_or(entry)) as usize)
 }
 
@@ -131,7 +142,7 @@ fn define_gate(module: &mut cranelift_jit::JITModule, gate: FuncId, entry: FuncI
 /// then every version of every cell. A cell's first version is its own Block (no kinds assumed),
 /// the one the switch enters; a dispatch with kinds makes the version of those kinds, printed
 /// after the ones before it, until none is pending. Returns the cold handlers the cells named.
-fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], declared: &mut Declared, entry: FuncId) -> R<Vec<Work>> {
+fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], declared: &mut Declared, entry: FuncId) -> R<(Vec<Work>, Census)> {
     let live = analyze(host, prog, cells)?;
     jit.ctx.func.signature = handler_sig(&jit.module, HANDLER_PARAMS);
     let mut b = FunctionBuilder::new(&mut jit.ctx.func, &mut jit.fctx);
@@ -145,7 +156,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     // index; a pc outside the table, or not a cell's start, traps.
     let first = cells.iter().map(|c| c.addr).min().ok_or("a region without cells")?;
     let last = cells.iter().map(|c| c.addr).max().ok_or("a region without cells")?;
-    let own: HashMap<u64, Block> = cells.iter().map(|c| (c.addr as u64, b.create_block())).collect();
+    let own: FastMap<u64, Block> = cells.iter().map(|c| (c.addr as u64, b.create_block())).collect();
     let trap = b.create_block();
     let slots = (last - first) / size_of::<u64>() + 1;
     let mut table = vec![trap; slots];
@@ -168,6 +179,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     b.ins().trap(TrapCode::unwrap_user(1));
 
     let versions = RefCell::new(Versions::default());
+    let census = std::cell::Cell::new(Census::default());
     {
         let mut v = versions.borrow_mut();
         for c in cells {
@@ -180,9 +192,9 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             v.pending.push((addr, Env::new(), own[&addr]));
         }
     }
-    let by_addr: HashMap<u64, &RegionCell> = cells.iter().map(|c| (c.addr as u64, c)).collect();
+    let by_addr: FastMap<u64, &RegionCell> = cells.iter().map(|c| (c.addr as u64, c)).collect();
     let mut work = Vec::new();
-    let mut shim_refs = HashMap::new();
+    let mut shim_refs = FastMap::default();
     loop {
         let Some((addr, known, block)) = versions.borrow_mut().pending.pop() else { break };
         let c = by_addr[&addr];
@@ -204,7 +216,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             pc: static_pc,
             base,
             slot: None,
-            temps: HashMap::new(),
+            temps: FastMap::default(),
             vars: Vec::new(),
             proved: Vec::new(),
             module: &mut jit.module,
@@ -215,7 +227,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             path: Path { restart: Some(body.clone()), ..Path::default() },
             tail: true,
             fields: Vec::new(),
-            region: Some(Region { versions: &versions, addr, image: &c.image, entry, live: &live }),
+            region: Some(Region { versions: &versions, addr, image: &c.image, entry, live: &live, census: &census }),
             known: Known { env: known, ..Known::default() },
         };
         let flow = cx.seq(&body, false)?;
@@ -230,5 +242,5 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     b.seal_all_blocks();
     let target = jit.module.target_config();
     b.finalize(target);
-    Ok(work)
+    Ok((work, census.get()))
 }

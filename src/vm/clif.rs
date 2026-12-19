@@ -4,7 +4,7 @@
 //! Cranelift's tail convention. One entry gate of a few instructions moves `execute`'s arguments
 //! (`vm`, `pc`, `base` in r12, r13, r14 for `rust-preserve-none`) into that convention.
 
-use std::collections::HashMap;
+use crate::hash::FastMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -46,7 +46,7 @@ struct Source {
 }
 
 /// Each handler's name by its address (`names`), for the cells a region prints.
-static BY_ADDR: OnceLock<HashMap<usize, String>> = OnceLock::new();
+static BY_ADDR: OnceLock<FastMap<usize, String>> = OnceLock::new();
 
 thread_local! {
     /// Set on the compiling thread: the functions of the VM its source build runs are not regions
@@ -126,7 +126,7 @@ struct Tiers {
 }
 
 /// A map keyed by addresses.
-type Words<V> = HashMap<usize, V, std::hash::BuildHasherDefault<crate::hash::WordHasher>>;
+type Words<V> = FastMap<usize, V>;
 
 /// A region to compile off the running thread: its function, the job's number, its cells.
 struct Job {
@@ -138,8 +138,20 @@ struct Job {
 /// The compiling thread's queue, started with the first job.
 static QUEUE: OnceLock<Mutex<std::sync::mpsc::Sender<Job>>> = OnceLock::new();
 
+/// The jobs sent to the compiling thread and not yet placed or dropped.
+static PENDING: AtomicUsize = AtomicUsize::new(0);
+
+/// Waits until the compiling thread has placed or dropped every region asked for so far: what runs
+/// next runs on them, as a run's later iterations would.
+pub fn settle() {
+    while PENDING.load(Ordering::Acquire) > 0 {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
 /// Sends `job` to the compiling thread.
 fn submit(job: Job) {
+    PENDING.fetch_add(1, Ordering::AcqRel);
     let queue = QUEUE.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::channel::<Job>();
         std::thread::Builder::new()
@@ -168,13 +180,17 @@ fn submit(job: Job) {
                     {
                         place(t, job.func, entry, &words);
                     }
+                    drop(guard);
+                    PENDING.fetch_sub(1, Ordering::AcqRel);
                 }
             })
             .expect("the region compiling thread");
         Mutex::new(tx)
     });
     // A closed queue (its thread gone) leaves the function as it is.
-    let _ = queue.lock().unwrap_or_else(|e| e.into_inner()).send(job);
+    if queue.lock().unwrap_or_else(|e| e.into_inner()).send(job).is_err() {
+        PENDING.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 static TIERS: Mutex<Option<Tiers>> = Mutex::new(None);
@@ -266,7 +282,7 @@ extern "C" fn ql_tier_up(_vm: &mut Vm, pc: *const u64) -> usize {
 }
 
 /// The cells of the function at `func` as a region prints them, and each one's handler word.
-fn snapshot(t: &Tiers, func: usize, names: &HashMap<usize, String>) -> Option<(Vec<RegionCell>, Vec<usize>)> {
+fn snapshot(t: &Tiers, func: usize, names: &FastMap<usize, String>) -> Option<(Vec<RegionCell>, Vec<usize>)> {
     let f = t.funcs.get(&func)?;
     let mut words = Vec::new();
     let cells = f
@@ -303,7 +319,7 @@ fn build_source() -> Result<(Source, Unfold), String> {
 }
 
 /// Each installed handler's name by its address.
-fn names() -> HashMap<usize, String> {
+fn names() -> FastMap<usize, String> {
     let bodies = BODIES.get().cloned().unwrap_or_else(release_table);
     handler_list().into_iter().map(|(i, name, _)| (bodies[i], name)).collect()
 }
@@ -522,7 +538,7 @@ fn unfolded(sources: &[Vec<u8>], unfold: &str) -> Result<Program, String> {
 struct Unfold {
     vm: Vm,
     defs: Value,
-    done: std::collections::HashSet<String>,
+    done: crate::hash::FastSet<String>,
 }
 
 impl Unfold {

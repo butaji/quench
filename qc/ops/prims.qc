@@ -210,6 +210,8 @@
                     1))))))
 (defprim js-new-ret val (prim::js_new_ret value value value) 4
   (fn (o r) (select (or (is-table r) (is-tag r crate::value::TAG_FUNC)) r o)))
+(defprim js-i32-int val (prim::js_i32_int value value) 3
+  (fn (x) (box-int (sshr (ishl (as-int x) 32) 32))))
 (defprim not val (prim::not value value) 8 (fn (x) (boolean (not (truth x)))))
 (defprim arith opt (prim::arith arith value value opt-value) 13
   (fn (op x y)
@@ -282,12 +284,12 @@
                         (let (n (way-slot (way0 s)))
                           ; A set slot is overwritten whatever the metatable (no metamethod applies).
                           (if (or (or (eq m 0) (eq (table-shape m) (way-mshape (way0 s)))) (ne (load (item (table-slots tp) n)) crate::value::NIL_BITS))
-                              (seq (store-slot tp n v) (some))
+                              (if (fits (way-shape (way0 s)) n v) (seq (store-slot tp n v) (some)) (none))
                               (none)))
                         ; A new key: its slot is the next one, the shape the transition's.
                         (if (or (eq m 0) (eq (table-shape m) (way-mshape (way0 s))))
                             (let (n (way-slot (way0 s)))
-                              (if (ult n (table-slot-cap tp))
+                              (if (and (ult n (table-slot-cap tp)) (fits (site-next s) n v))
                                   (seq (store-slot tp n v)
                                        (store-shape tp (site-next s))
                                        (some))
@@ -330,10 +332,11 @@
                 (let (tp (address t))
                   (if (eq (table-meta tp) 0)
                       (let (k (isub (as-int i) 1))
-                        (if (ult k (table-arr-len tp))
+                        (if (and (ult k (table-arr-len tp)) (holds-item (table-shape tp) v))
                             (seq (store-arr tp k v) (some))
                             ; An append with room, nothing in the hash part to move after it.
-                            (if (and (eq k (table-arr-len tp)) (and (ult k (table-arr-cap tp)) (eq (table-hash tp) 0)))
+                            (if (and (and (eq k (table-arr-len tp)) (holds-item (table-shape tp) v))
+                                     (and (ult k (table-arr-cap tp)) (eq (table-hash tp) 0)))
                                 (seq (store-arr tp k v)
                                      (store-arr-len tp (iadd k 1))
                                      (some))
@@ -357,6 +360,19 @@
 ; The stores a handler makes into a heap object: the words mirror heap/table.rs and heap/func.rs,
 ; the only raw stores into a table, a dictionary entry or an upvalue.
 (defword (store-slot tp i v) (store (item (table-slots tp) i) v))
+; Slot I of shape SH may hold V: its kind (`Shape::kinds`, fixed for the shape's life) is any word
+; or V's kind. A store that does not fit is the runtime's, which moves the table to a wider shape.
+(defword (slot-kind sh i) (frozen (item (iadd sh (offset-of crate::heap::shape::Shape kinds)) i)))
+; V is of kind K: one test of its tag, none for any word.
+(defword (of-kind k v)
+  (if (eq k crate::heap::shape::KIND_ANY) 1
+      (if (eq k crate::heap::shape::KIND_INT) (is-int v)
+          (if (eq k crate::heap::shape::KIND_FLOAT) (is-float v)
+              (if (eq k crate::heap::shape::KIND_TABLE) (is-table v) 0)))))
+(defword (fits sh i v) (of-kind (slot-kind sh i) v))
+; Every array item of a table of shape SH may be V (`Shape::items`); a store that may not is the
+; runtime's, which moves the table to a shape that holds it.
+(defword (holds-item sh v) (of-kind (frozen (iadd sh (offset-of crate::heap::shape::Shape items))) v))
 (defword (store-shape tp s) (store (iadd tp crate::heap::table::layout::SHAPE) s))
 (defword (store-arr tp k v) (store (item (table-arr tp) k) v))
 (defword (store-arr-len tp n) (store32 (iadd tp crate::heap::table::layout::ARR_LEN) n))
@@ -492,6 +508,7 @@
 
 ; The runtime: every fallback, exact (coercions, metamethods, errors).
 (defprim rt-arith try Vm::arith 60)
+(defprim rt-js-to-i32 try Vm::js_to_i32 10)
 (defprim rt-equal try Vm::equal 30)
 (defprim rt-order try Vm::order 40)
 (defprim rt-get-str try Vm::index_str 40)

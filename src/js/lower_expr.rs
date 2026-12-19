@@ -344,7 +344,7 @@ impl Lower<'_> {
             PropertyKey::StaticIdentifier(id) => Ok((self.tag(id.name.as_str()), false)),
             PropertyKey::PrivateIdentifier(id) => Ok((self.priv_tag(id.name.as_str()), false)),
             PropertyKey::StringLiteral(s) => Ok((self.tag(s.value.as_str()), false)),
-            PropertyKey::NumericLiteral(n) => Ok((self.tag(&n.value.to_string()), false)),
+            PropertyKey::NumericLiteral(n) => Ok((self.tag(&super::rt::format_js_num(n.value)), false)),
             PropertyKey::BigIntLiteral(bi) => Ok((self.tag(bi.value.as_str().trim_end_matches('n')), false)),
             other => Err(format!("js: unsupported property key {:?}", std::mem::discriminant(other))),
         }

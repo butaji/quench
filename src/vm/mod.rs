@@ -29,6 +29,7 @@ pub mod wire;
 #[cfg(feature = "clif")]
 pub mod clif;
 
+use crate::hash::FastMap;
 use std::alloc::{Layout, alloc_zeroed};
 
 use crate::heap::Heap;
@@ -124,7 +125,7 @@ pub struct Vm {
     pub(crate) calls: u64,
     names: Vec<*mut Str>,
     /// One function value per native (`Vm::native`): a native's identity is its Rust function.
-    pub(crate) natives: std::collections::HashMap<usize, Value>,
+    pub(crate) natives: crate::hash::FastMap<usize, Value>,
     pub(crate) out: Vec<u8>,
     /// The Block store the front ends parse into; QuenchCode reads it as `TAG_BLOCK` values.
     pub blocks: crate::block::Blocks,
@@ -178,7 +179,7 @@ impl Vm {
             nested: 0,
             calls: 0,
             names,
-            natives: std::collections::HashMap::new(),
+            natives: FastMap::default(),
             out: Vec::with_capacity(OUT_BUFFER),
             blocks: crate::block::Blocks::default(),
             block_strs: Vec::new(),
