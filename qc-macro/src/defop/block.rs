@@ -54,8 +54,7 @@ fn decode(o: &T, ty: T) -> T {
 pub fn payload_of(program: &Program, op: &str, name: Ref, kind: Kind) -> R<T> {
     let name = program.sym(name)?;
     let sig = program.prims.get(name).and_then(|p| p.sig.as_ref()).ok_or_else(|| format!("qc_ops!: {op}: {name} has no result type"))?;
-    let ret = if kind == Kind::Opt { sig.ret.strip_prefix("opt-").unwrap_or(&sig.ret) } else { &sig.ret };
-    super::prim::payload_ty(ret)
+    super::prim::slot_payload(kind, &sig.ret)
 }
 
 /// The value of a coded `Result` call: its payload, or the handler's error on `ERR`.
@@ -289,8 +288,7 @@ impl<'p> Printer<'p> {
         let (pre, mut exprs) = self.operands(args)?;
         let o = format!("o_{}", self.fresh);
         self.fresh += 1;
-        let zero = || t().lit(Literal::usize_unsuffixed(0));
-        let slot = t().id("let").id("mut").id(&o).p("=").path(&["crate", "vm", "wire", "Out"]).brace(t().id("w0").p(":").add(zero()).p(",").id("w1").p(":").add(zero())).p(";");
+        let slot = t().id("let").id("mut").id(&o).p("=").path(&["crate", "vm", "wire", "Out", "default"]).paren(t()).p(";");
         exprs.push(t().p("&").id("mut").id(&o));
         Ok((pre.add(slot), path(f).paren(t().commas(exprs)), t().id(&o)))
     }

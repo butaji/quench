@@ -1,6 +1,7 @@
 //! Table prims: string keys through an inline-cache site, integer keys through the array part,
 //! constructors and `#`, and their runtime fallbacks.
 
+use crate::vm::wire::{Out, encode};
 use crate::heap::str::Str;
 use crate::heap::table::Table;
 use crate::proto::slot;
@@ -24,22 +25,24 @@ impl Vm {
     }
 
     /// Allocates a 4-slot JS instance with metatable `mts[ctor]`, calling `jf-fn-mt` on cold miss.
-    pub(crate) fn js_alloc(&mut self, ctor: Value, mts: Value) -> Result<Value, ()> {
-        let mut mt = if mts.is(TAG_TABLE) { self.raw_get(mts, ctor) } else { Value::NIL };
-        if !mt.is(TAG_TABLE) {
-            let f = self.get_global("jf-fn-mt");
-            if f.is_nil() {
-                self.err = self.error_at("js-alloc: missing jf-fn-mt");
-                return Err(());
+    pub(crate) extern "rust-preserve-none" fn js_alloc(&mut self, ctor: Value, mts: Value, out: *mut Out<Value>) -> u64 {
+        encode(out, || -> Result<Value, ()> {
+            let mut mt = if mts.is(TAG_TABLE) { self.raw_get(mts, ctor) } else { Value::NIL };
+            if !mt.is(TAG_TABLE) {
+                let f = self.get_global("jf-fn-mt");
+                if f.is_nil() {
+                    self.err = self.error_at("js-alloc: missing jf-fn-mt");
+                    return Err(());
+                }
+                mt = self.call_mm(f, &[ctor])?;
             }
-            mt = self.call_mm(f, &[ctor])?;
-        }
-        let t = self.heap.table(0, 4);
-        if mt.is(TAG_TABLE) {
-            // SAFETY: `t` and `mt` are live tables.
-            unsafe { (*t).set_meta(mt.as_ptr::<Table>()) };
-        }
-        Ok(Value::ptr(TAG_TABLE, t))
+            let t = self.heap.table(0, 4);
+            if mt.is(TAG_TABLE) {
+                // SAFETY: `t` and `mt` are live tables.
+                unsafe { (*t).set_meta(mt.as_ptr::<Table>()) };
+            }
+            Ok(Value::ptr(TAG_TABLE, t))
+        })
     }
 
     /// R[a][first+j] = R[a+j] for j in 1 ..= n (n = 0: up to `mtop`).
@@ -56,30 +59,34 @@ impl Vm {
 
     /// `#v` with every fallback: strings, `__len`, errors.
     #[cold]
-    pub(crate) fn len(&mut self, v: Value) -> Result<Value, ()> {
-        if v.is(TAG_STR) {
-            // SAFETY: a string value references a live string.
-            return Ok(Value::int(i64::from(unsafe { (*v.as_ptr::<Str>()).len })));
-        }
-        if v.is(TAG_BLOCK) {
-            return Ok(Value::int(self.block_len(v) as i64));
-        }
-        let h = self.metamethod(v, Name::Len);
-        if !h.is_nil() {
-            return self.call_mm(h, &[v, v]);
-        }
-        if v.is(TAG_TABLE) {
-            // SAFETY: as above.
-            return Ok(Value::int(unsafe { (*v.as_ptr::<Table>()).len() } as i64));
-        }
-        self.err = self.error_at(&format!("attempt to get length of a {} value{}", self.type_of(v), self.varinfo(slot::OBJECT)));
-        Err(())
+    pub(crate) extern "rust-preserve-none" fn len(&mut self, v: Value, out: *mut Out<Value>) -> u64 {
+        encode(out, || -> Result<Value, ()> {
+            if v.is(TAG_STR) {
+                // SAFETY: a string value references a live string.
+                return Ok(Value::int(i64::from(unsafe { (*v.as_ptr::<Str>()).len })));
+            }
+            if v.is(TAG_BLOCK) {
+                return Ok(Value::int(self.block_len(v) as i64));
+            }
+            let h = self.metamethod(v, Name::Len);
+            if !h.is_nil() {
+                return self.call_mm(h, &[v, v]);
+            }
+            if v.is(TAG_TABLE) {
+                // SAFETY: as above.
+                return Ok(Value::int(unsafe { (*v.as_ptr::<Table>()).len() } as i64));
+            }
+            self.err = self.error_at(&format!("attempt to get length of a {} value{}", self.type_of(v), self.varinfo(slot::OBJECT)));
+            Err(())
+        })
     }
 
     /// R[b] .. ... .. R[c].
-    pub(crate) fn concat_regs(&mut self, base: *mut Value, b: usize, c: usize) -> Result<Value, ()> {
-        // SAFETY: registers b..=c of the frame.
-        let vs = unsafe { std::slice::from_raw_parts(base.add(b), c + 1 - b) };
-        self.concat(vs)
+    pub(crate) extern "rust-preserve-none" fn concat_regs(&mut self, base: *mut Value, b: usize, c: usize, out: *mut Out<Value>) -> u64 {
+        encode(out, || -> Result<Value, ()> {
+            // SAFETY: registers b..=c of the frame.
+            let vs = unsafe { std::slice::from_raw_parts(base.add(b), c + 1 - b) };
+            self.concat(vs)
+        })
     }
 }

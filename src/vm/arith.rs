@@ -1,6 +1,7 @@
 //! Lua 5.4 number semantics: integer and float arithmetic, string coercion, exact mixed
 //! comparisons, and the metamethod fallbacks of arithmetic, comparison and concatenation.
 
+use crate::vm::wire::{Out, encode};
 use crate::proto::slot;
 use super::{Name, Vm};
 use crate::heap::func::BigInt;
@@ -187,35 +188,37 @@ pub fn float_arith(op: Arith, a: f64, b: f64) -> f64 {
 impl Vm {
     /// `a op b` with every fallback: coercion, metamethods, errors.
     #[cold]
-    pub(crate) fn arith(&mut self, op: Arith, a: Value, b: Value) -> Result<Value, ()> {
-        if op == Arith::Add && (a.is(TAG_STR) || b.is(TAG_STR)) {
-            let h = Some(self.metamethod(a, Name::Add)).filter(|h| !h.is_nil()).unwrap_or_else(|| self.metamethod(b, Name::Add));
+    pub(crate) extern "rust-preserve-none" fn arith(&mut self, op: Arith, a: Value, b: Value, out: *mut Out<Value>) -> u64 {
+        encode(out, || -> Result<Value, ()> {
+            if op == Arith::Add && (a.is(TAG_STR) || b.is(TAG_STR)) {
+                let h = Some(self.metamethod(a, Name::Add)).filter(|h| !h.is_nil()).unwrap_or_else(|| self.metamethod(b, Name::Add));
+                if !h.is_nil() {
+                    return self.call_mm(h, &[a, b]);
+                }
+            }
+            if op.bitwise() {
+                if let (Some(x), Some(y)) = (to_int(a), to_int(b)) {
+                    return Ok(self.heap.int(int_arith(op, x, y).expect("bitwise operations do not fail")));
+                }
+            } else if let (Some(x), Some(y)) = (to_number(a), to_number(b)) {
+                return match (x, y) {
+                    (N::I(x), N::I(y)) if !op.float_only() => match int_arith(op, x, y) {
+                        Ok(r) => Ok(self.heap.int(r)),
+                        Err(m) => {
+                            self.err = self.error_at(m);
+                            Err(())
+                        }
+                    },
+                    _ => Ok(Value::float(float_arith(op, x.float(), y.float()))),
+                };
+            }
+            let h = Some(self.metamethod(a, op.event())).filter(|h| !h.is_nil()).unwrap_or_else(|| self.metamethod(b, op.event()));
             if !h.is_nil() {
                 return self.call_mm(h, &[a, b]);
             }
-        }
-        if op.bitwise() {
-            if let (Some(x), Some(y)) = (to_int(a), to_int(b)) {
-                return Ok(self.heap.int(int_arith(op, x, y).expect("bitwise operations do not fail")));
-            }
-        } else if let (Some(x), Some(y)) = (to_number(a), to_number(b)) {
-            return match (x, y) {
-                (N::I(x), N::I(y)) if !op.float_only() => match int_arith(op, x, y) {
-                    Ok(r) => Ok(self.heap.int(r)),
-                    Err(m) => {
-                        self.err = self.error_at(m);
-                        Err(())
-                    }
-                },
-                _ => Ok(Value::float(float_arith(op, x.float(), y.float()))),
-            };
-        }
-        let h = Some(self.metamethod(a, op.event())).filter(|h| !h.is_nil()).unwrap_or_else(|| self.metamethod(b, op.event()));
-        if !h.is_nil() {
-            return self.call_mm(h, &[a, b]);
-        }
-        self.err = self.arith_error(op, a, b);
-        Err(())
+            self.err = self.arith_error(op, a, b);
+            Err(())
+        })
     }
 
     fn arith_error(&mut self, op: Arith, a: Value, b: Value) -> Value {
@@ -236,16 +239,18 @@ impl Vm {
 
     /// JS `ToInt32` for non-integer values (`Float`, booleans, `nil`, strings).
     #[cold]
-    pub(crate) fn js_to_i32(&mut self, v: Value) -> Result<Value, ()> {
-        let i = if v.is_float() {
-            let f = v.as_float();
-            if !f.is_finite() || f == 0.0 { 0 } else { (f.trunc().rem_euclid(4294967296.0) as u32) as i32 as i64 }
-        } else if v == Value::TRUE {
-            1
-        } else {
-            0
-        };
-        Ok(Value::int(i))
+    pub(crate) extern "rust-preserve-none" fn js_to_i32(&mut self, v: Value, out: *mut Out<Value>) -> u64 {
+        encode(out, || -> Result<Value, ()> {
+            let i = if v.is_float() {
+                let f = v.as_float();
+                if !f.is_finite() || f == 0.0 { 0 } else { (f.trunc().rem_euclid(4294967296.0) as u32) as i32 as i64 }
+            } else if v == Value::TRUE {
+                1
+            } else {
+                0
+            };
+            Ok(Value::int(i))
+        })
     }
 }
 
@@ -301,39 +306,43 @@ pub enum Order {
 impl Vm {
     /// `a == b` with `__eq`.
     #[cold]
-    pub(crate) fn equal(&mut self, a: Value, b: Value) -> Result<bool, ()> {
-        if raw_eq(a, b) {
-            return Ok(true);
-        }
-        if !(a.is(TAG_TABLE) && b.is(TAG_TABLE)) {
-            return Ok(false);
-        }
-        let h = Some(self.metamethod(a, Name::Eq)).filter(|h| !h.is_nil()).unwrap_or_else(|| self.metamethod(b, Name::Eq));
-        if h.is_nil() {
-            return Ok(false);
-        }
-        Ok(self.call_mm(h, &[a, b])?.truthy())
+    pub(crate) extern "rust-preserve-none" fn equal(&mut self, a: Value, b: Value, out: *mut Out<bool>) -> u64 {
+        encode(out, || -> Result<bool, ()> {
+            if raw_eq(a, b) {
+                return Ok(true);
+            }
+            if !(a.is(TAG_TABLE) && b.is(TAG_TABLE)) {
+                return Ok(false);
+            }
+            let h = Some(self.metamethod(a, Name::Eq)).filter(|h| !h.is_nil()).unwrap_or_else(|| self.metamethod(b, Name::Eq));
+            if h.is_nil() {
+                return Ok(false);
+            }
+            Ok(self.call_mm(h, &[a, b])?.truthy())
+        })
     }
 
     /// `a < b` or `a <= b` with `__lt`/`__le`.
     #[cold]
-    pub(crate) fn order(&mut self, ord: Order, a: Value, b: Value) -> Result<bool, ()> {
-        if let (Some(x), Some(y)) = (number(a), number(b)) {
-            return Ok(if ord == Order::Lt { lt_num(x, y) } else { le_num(x, y) });
-        }
-        if a.is(TAG_STR) && b.is(TAG_STR) {
-            // SAFETY: `a` and `b` are string values, so their pointers are live strings.
-            let (x, y) = unsafe { (Str::bytes(a.as_ptr()), Str::bytes(b.as_ptr())) };
-            return Ok(if ord == Order::Lt { x < y } else { x <= y });
-        }
-        let ev = if ord == Order::Lt { Name::Lt } else { Name::Le };
-        let h = Some(self.metamethod(a, ev)).filter(|h| !h.is_nil()).unwrap_or_else(|| self.metamethod(b, ev));
-        if !h.is_nil() {
-            return Ok(self.call_mm(h, &[a, b])?.truthy());
-        }
-        let (ta, tb) = (self.type_of(a), self.type_of(b));
-        self.err = if ta == tb { self.error_at(&format!("attempt to compare two {ta} values")) } else { self.error_at(&format!("attempt to compare {ta} with {tb}")) };
-        Err(())
+    pub(crate) extern "rust-preserve-none" fn order(&mut self, ord: Order, a: Value, b: Value, out: *mut Out<bool>) -> u64 {
+        encode(out, || -> Result<bool, ()> {
+            if let (Some(x), Some(y)) = (number(a), number(b)) {
+                return Ok(if ord == Order::Lt { lt_num(x, y) } else { le_num(x, y) });
+            }
+            if a.is(TAG_STR) && b.is(TAG_STR) {
+                // SAFETY: `a` and `b` are string values, so their pointers are live strings.
+                let (x, y) = unsafe { (Str::bytes(a.as_ptr()), Str::bytes(b.as_ptr())) };
+                return Ok(if ord == Order::Lt { x < y } else { x <= y });
+            }
+            let ev = if ord == Order::Lt { Name::Lt } else { Name::Le };
+            let h = Some(self.metamethod(a, ev)).filter(|h| !h.is_nil()).unwrap_or_else(|| self.metamethod(b, ev));
+            if !h.is_nil() {
+                return Ok(self.call_mm(h, &[a, b])?.truthy());
+            }
+            let (ta, tb) = (self.type_of(a), self.type_of(b));
+            self.err = if ta == tb { self.error_at(&format!("attempt to compare two {ta} values")) } else { self.error_at(&format!("attempt to compare {ta} with {tb}")) };
+            Err(())
+        })
     }
 
     /// Appends the text of string or number `v` (concatenation's coercion); false for others.

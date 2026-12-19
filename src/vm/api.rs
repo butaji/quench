@@ -3,6 +3,7 @@
 //! across one must be in a root (`root_forever` or a scope), on the stack (a native's arguments) or reachable from a root.
 
 use super::arith::{self, N, Order};
+use super::wire::{call_coded, ok};
 use super::{Args, Name, NativeFn, Vm};
 use crate::heap::str::Str;
 use crate::heap::table::{Grow, NotAKey, Table};
@@ -91,11 +92,11 @@ impl Vm {
     }
     /// `t[k]` with `__index`.
     pub fn index_value(&mut self, t: Value, k: Value) -> Result<Value, Value> {
-        self.index(t, k).map_err(|()| self.err)
+        call_coded(|o| self.index(t, k, o), ok).map_err(|()| self.err)
     }
     /// `t[k] = v` with `__newindex`.
     pub fn newindex_value(&mut self, t: Value, k: Value, v: Value) -> Result<(), Value> {
-        self.newindex(t, k, v, Grow::Follow).map_err(|()| self.err)
+        call_coded(|o| self.newindex(t, k, v, Grow::Follow, o), ok).map_err(|()| self.err)
     }
     /// Allocates a new empty ephemeron table (`weak_keys = true`).
     pub fn weak_table(&mut self) -> Value {
@@ -240,16 +241,16 @@ impl Vm {
         arith::raw_eq(a, b)
     }
     pub fn arith_value(&mut self, op: arith::Arith, a: Value, b: Value) -> Result<Value, Value> {
-        self.arith(op, a, b).map_err(|()| self.err)
+        call_coded(|o| self.arith(op, a, b, o), ok).map_err(|()| self.err)
     }
     pub fn equal_value(&mut self, a: Value, b: Value) -> Result<bool, Value> {
-        self.equal(a, b).map_err(|()| self.err)
+        call_coded(|o| self.equal(a, b, o), ok).map_err(|()| self.err)
     }
     pub fn less_than(&mut self, a: Value, b: Value) -> Result<bool, Value> {
-        self.order(Order::Lt, a, b).map_err(|()| self.err)
+        call_coded(|o| self.order(Order::Lt, a, b, o), ok).map_err(|()| self.err)
     }
     pub fn less_equal(&mut self, a: Value, b: Value) -> Result<bool, Value> {
-        self.order(Order::Le, a, b).map_err(|()| self.err)
+        call_coded(|o| self.order(Order::Le, a, b, o), ok).map_err(|()| self.err)
     }
     pub fn concat_values(&mut self, vs: &[Value]) -> Result<Value, Value> {
         self.concat(vs).map_err(|()| self.err)
