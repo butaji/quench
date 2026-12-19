@@ -10,6 +10,7 @@ const PROGRAMS: &[(&str, &[&str])] = &[
     ("qc-interp", project::QC_INTERP.source),
     ("mix-prelude", &[PRELUDE]),
     ("mix-spec", &["qc/mix-spec.qc"]),
+    ("mix-memo", &["qc/mix-memo.qc"]),
     ("mix-fold", &["qc/mix-fold.qc"]),
     ("mix-values", &["qc/mix-values.qc"]),
     ("mix-cells", &["qc/mix-cells.qc"]),
@@ -137,6 +138,7 @@ fn seed_reproduces_itself() {
     let spec_fn = vm.get_global("specialize");
     let cogen = extension(&mut vm, |vm, a| vm.call(spec_fn, &[ann_spec, a[0], a[1]]).map(|r| r[0]).unwrap(), ann_spec, "cogen");
     let cogen_text = text(&mut vm, cogen);
+    std::fs::write("/tmp/claude-0/s/463362854984/scratchpad/pm/cogen-new.qc", &cogen_text).unwrap();
     let cogen_f = load_generated(&mut vm, g, &cogen_text, "cogen");
     load_generated(&mut vm, g, &qc_interp, "qc-interp");
     let ann_int = annotate(&mut vm, &qc_interp, "qi-run", &[false]).unwrap();

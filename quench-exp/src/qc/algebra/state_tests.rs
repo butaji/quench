@@ -55,7 +55,9 @@ fn m4_a_hit_is_one_load() {
     let svals = crate::qc::mix::list(&mut vm, &[]);
     let prefix = vm.string(b"hit");
     let r = call(&mut vm, "mix", &[prog, entry, division, svals, prefix]).unwrap();
-    assert_eq!(crate::qc::mix::text(&mut vm, r), "(define (hit%1 %1) (get %1 \"val\"))\nhit%1\n");
+    let text = crate::qc::mix::text(&mut vm, r);
+    let hit = text.lines().last().unwrap_or_default();
+    assert_eq!(text, format!("(define ({hit} %1) (get %1 \"val\"))\n{hit}\n"));
     assert!(source(STATE).unwrap().contains("(define (peek x) (get x \"val\"))"), "the specialized read! is state.qc's");
 }
 

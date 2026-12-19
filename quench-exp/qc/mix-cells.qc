@@ -7,8 +7,7 @@
 (define (sd-cell e env st)
   (let ((c (sx (get e 3) env st)) (v (fresh st (sv (get e 6) env st))))
     (name-var v (sv (get e 5) env st) st)
-    (put! env (get e 2) (list "cell" v))
-    (list "let" (list (list v c)) (sx (get e 4) env st))))
+    (list "let" (list (list v c)) (sx (get e 4) (assoc env (get e 2) (list "cell" v)) st))))
 
 ; A cell its interpreter declared immutable is never assigned: its facts were kept on that word.
 (define (sd-cset v c st)
@@ -21,12 +20,11 @@
   (let ((v (get env (get e 3))))
     (if (sv (get e 6) env st) (put! (get st "mut") v #t))
     (name-var v (sv (get e 5) env st) st)
-    (put! env (get e 2) (list "cell" v))
-    (sx (get e 4) env st)))
+    (sx (get e 4) (assoc env (get e 2) (list "cell" v)) st)))
 
 ; ("FN" slots assigned body vararg)
 (define (sd-fn e env st)
-  (let ((params (table)) (i 1))
+  (let ((params (table)) (env (copy env)) (i 1))
     (while (<= i (len (get e 2)))
       (let ((v (fresh st (get (get e 3) i))))
         (push params v)
@@ -50,10 +48,10 @@
 (define (sd-fnc e env st)
   (let ((b (cell-vars e env st)))
     (if (get e 4) (push (get b 1) "..."))
-    (fn-residual (get b 1) (get e 5) env st)))
+    (fn-residual (get b 1) (get e 5) (get b 2) st)))
 
 ; A fresh residual variable for each parameter of node e's static list (name mut rest), each a
-; cell: (variables, cells), the cells in e's slot.
+; cell: (variables, the environment with the list of the cells in e's slot).
 (define (cell-vars e env st)
   (let ((vs (table)) (cells (table)) (p (sv (get e 3) env st)))
     (while p
@@ -62,5 +60,4 @@
         (push vs v)
         (push cells (list "cell" v)))
       (set! p (get p 3)))
-    (put! env (get e 2) cells)
-    (list vs cells)))
+    (list vs (assoc env (get e 2) cells))))
