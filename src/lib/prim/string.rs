@@ -26,11 +26,31 @@ pub fn len(vm: &mut Vm, a: &[Value]) -> Res {
     Ok(Value::int(bytes(vm, a, 0).len() as i64))
 }
 
+/// Pieces up to this many bytes are edited and interned in a stack buffer, with no heap copy.
+const STACK_PIECE: usize = 64;
+
+/// Interns the bytes `s[r]`, edited in place by `edit` first. The copy lives on the stack for
+/// short pieces; the one helper for every string primitive that derives a new string.
+fn intern_piece(vm: &mut Vm, s: Value, r: std::ops::Range<usize>, edit: impl FnOnce(&mut [u8])) -> Value {
+    let src = vm.str_bytes(s).unwrap_or(&[]);
+    if r.len() <= STACK_PIECE {
+        let mut buf = [0u8; STACK_PIECE];
+        let piece = &mut buf[..r.len()];
+        piece.copy_from_slice(&src[r]);
+        edit(piece);
+        vm.string(piece)
+    } else {
+        let mut piece = src[r].to_vec();
+        edit(&mut piece);
+        vm.string(&piece)
+    }
+}
+
 /// `(str-sub s i j)`: bytes `i..=j` (empty when `i > j`).
 pub fn sub(vm: &mut Vm, a: &[Value]) -> Res {
     let (i, j) = (int(vm, a, 1), int(vm, a, 2));
-    let piece = if i <= j { bytes(vm, a, 0)[i as usize - 1..j as usize].to_vec() } else { Vec::new() };
-    Ok(vm.string(&piece))
+    let r = if i <= j { i as usize - 1..j as usize } else { 0..0 };
+    Ok(intern_piece(vm, arg(a, 0), r, |_| {}))
 }
 
 /// `(str-byte s i)`: the byte at `i`.
@@ -51,19 +71,18 @@ pub fn has_prefix(vm: &mut Vm, a: &[Value]) -> Res {
 }
 
 pub fn lower(vm: &mut Vm, a: &[Value]) -> Res {
-    let s = bytes(vm, a, 0).to_ascii_lowercase();
-    Ok(vm.string(&s))
+    let n = bytes(vm, a, 0).len();
+    Ok(intern_piece(vm, arg(a, 0), 0..n, |s| s.make_ascii_lowercase()))
 }
 
 pub fn upper(vm: &mut Vm, a: &[Value]) -> Res {
-    let s = bytes(vm, a, 0).to_ascii_uppercase();
-    Ok(vm.string(&s))
+    let n = bytes(vm, a, 0).len();
+    Ok(intern_piece(vm, arg(a, 0), 0..n, |s| s.make_ascii_uppercase()))
 }
 
 pub fn reverse(vm: &mut Vm, a: &[Value]) -> Res {
-    let mut s = bytes(vm, a, 0).to_vec();
-    s.reverse();
-    Ok(vm.string(&s))
+    let n = bytes(vm, a, 0).len();
+    Ok(intern_piece(vm, arg(a, 0), 0..n, |s| s.reverse()))
 }
 
 /// `(str-rep s n sep)`: `s` `n` times with `sep` between, or nil when the result is too large.

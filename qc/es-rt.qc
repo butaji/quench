@@ -10,7 +10,6 @@
 (define ES-INF (/ 1.0 0.0))
 (define ES-NEG-INF (/ -1.0 0.0))
 (define ES-NO-PROP (table))
-(define ES-ABSENT (table))
 
 ; Internal metadata keys (unique tables so JS property names can never collide).
 (define ES-TAG-KEY (table))
@@ -24,12 +23,10 @@
 (define ES-SYM-DESC (table))
 (define ES-MAP-KEY (table))
 (define ES-SET-KEY (table))
-(define ES-SUPER-KEY (table))
 (define ES-BOUND-THIS (table))
 (define ES-BOUND-ARGS (table))
 (define ES-BOUND-TARGET (table))
 (define ES-IS-CTOR (table))
-(define ES-ORDER-KEY (table))
 (define ES-PROXY-TARGET (table))
 (define ES-PROXY-HANDLER (table))
 (define ES-PROXY-REVOKED (table))
@@ -48,7 +45,6 @@
 (define ES-STR-LEN (get string "len"))
 (define ES-STR-SUB (get string "sub"))
 (define ES-STR-BYTE (get string "byte"))
-(define ES-MATH-TYPE (get math "type"))
 (define ES-MATH-FMOD (get math "fmod"))
 (define ES-MATH-FLOOR (get math "floor"))
 (define ES-MATH-CEIL (get math "ceil"))
@@ -63,7 +59,6 @@
 (define ES-MATH-EXP (get math "exp"))
 (define ES-MATH-LOG (get math "log"))
 (define ES-IO-WRITE (get io "write"))
-(define ES-TBL-SORT (get table "sort"))
 (define ES-NEXT next)
 
 ; ---- low-level type predicates ----
@@ -387,7 +382,6 @@
 (define (es-throw-ref-error msg) (es-throw-error "ReferenceError" msg))
 (define (es-throw-range-error msg) (es-throw-error "RangeError" msg))
 (define (es-throw-syntax-error msg) (es-throw-error "SyntaxError" msg))
-(define (es-throw-uri-error msg) (es-throw-error "URIError" msg))
 
 ; Convert native Rust error strings ("TypeError: ...", etc.) into JS Error objects.
 (define (es-normalize-err res)
@@ -1112,9 +1106,6 @@
           ((= n 5) (f (es-arg args 0) (es-arg args 1) (es-arg args 2) (es-arg args 3) (es-arg args 4)))
           (else (f (es-arg args 0) (es-arg args 1) (es-arg args 2) (es-arg args 3) (es-arg args 4) (es-arg args 5))))))
 
-; Legacy Slice 1 helper (used by js::tests::futamura_p1_matches_direct with raw closures).
-(define (es-call-fn f args)
-  (es-fn-call f ES-UNDEF (es-arr-from-raw-tbl args)))
 
 (define (es-arr-concat-two a b)
   (let ((out (es-arr-new)))
@@ -3355,10 +3346,6 @@
                 (es-arr-sort-shift arr cur cmp (- j 1)))
             (rawset arr (es-num-to-str (+ j 1)) cur)))))
 
-(define (es-map-get-raw m k)
-  (let ((items (rawget m ES-MAP-KEY)))
-    (es-map-find items k 0 (es-arr-len items))))
-
 (define (es-map-find items k i n)
   (js-tick)
   (if (>= i n)
@@ -3367,10 +3354,6 @@
         (if (es-same-value-zero (es-arg pair 0) k)
             (es-arg pair 1)
             (es-map-find items k (+ i 1) n)))))
-
-(define (es-map-get m k)
-  (let ((v (es-map-get-raw m k)))
-    (if (rawequal v ES-NO-PROP) ES-UNDEF v)))
 
 (define (es-map-set m k v)
   (let ((items (rawget m ES-MAP-KEY)))

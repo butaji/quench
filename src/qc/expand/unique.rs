@@ -17,7 +17,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::functions::{Binder, Function, defined, functions};
+use super::functions::{Binder, Function, bindings, defined, functions};
 use crate::block::{Blocks, Head, Kind, Ref};
 
 const ASSOC: &str = "assoc";
@@ -52,16 +52,6 @@ impl Use {
     const SHARED: Use = Use { consumed: true, shared: true };
 }
 
-/// The forms the rewrite treats apart, by their head.
-const REWRITTEN: &[&str] = &["quote", "define", "set!", "let", "letrec*", "fn", ASSOC, CONJ];
-
-/// `(head args...)` of `e`: its head when `REWRITTEN` has it (else empty), and its items owned
-/// (the store grows while they are used).
-fn form(b: &Blocks, e: Ref) -> Option<(&'static str, Vec<Ref>)> {
-    let (h, args) = b.form(e)?;
-    Some((REWRITTEN.iter().find(|&&f| f == h).copied().unwrap_or_default(), args.to_vec()))
-}
-
 fn occurs(b: &Blocks, e: Ref, x: Ref) -> bool {
     match b.list(e) {
         _ if e == x => true,
@@ -87,8 +77,8 @@ fn uses(b: &Blocks, e: Ref, x: Ref, u: Use) -> Use {
             arms.iter().map(|&a| uses(b, a, x, u)).chain((arms.len() < 2).then_some(u)).fold(u, Use::join)
         }
         Some(("cond", clauses)) => cond_uses(b, clauses, x, u),
-        Some(("let", [bs, body @ ..])) => let_uses(b, *bs, body, x, u),
-        Some(("letrec*", [bs, body @ ..])) => letrec_uses(b, *bs, body, x, u),
+        Some(("let", [bs, body @ ..])) => let_uses(b, &bindings(b, *bs), body, x, u),
+        Some(("letrec*", [bs, body @ ..])) => letrec_uses(b, &bindings(b, *bs), body, x, u),
         Some((h, rest)) if h == "fn" || LOOPS.contains(&h) => {
             if rest.iter().any(|&r| occurs(b, r, x)) { Use::SHARED } else { u }
         }
@@ -114,9 +104,8 @@ fn cond_uses(b: &Blocks, clauses: &[Ref], x: Ref, u: Use) -> Use {
     if exhaustive { out } else { out.join(tested) }
 }
 
-fn let_uses(b: &Blocks, bs: Ref, body: &[Ref], x: Ref, mut u: Use) -> Use {
-    for &binding in b.list(bs).unwrap_or_default() {
-        let Some(&[name, init]) = b.list(binding) else { continue };
+fn let_uses(b: &Blocks, bs: &[(Ref, Ref)], body: &[Ref], x: Ref, mut u: Use) -> Use {
+    for &(name, init) in bs {
         u = uses(b, init, x, u);
         if name == x {
             return u;
@@ -126,12 +115,11 @@ fn let_uses(b: &Blocks, bs: Ref, body: &[Ref], x: Ref, mut u: Use) -> Use {
 }
 
 /// `letrec*` binds its names over all its inits and body: a binding of `x` shadows it there.
-fn letrec_uses(b: &Blocks, bs: Ref, body: &[Ref], x: Ref, u: Use) -> Use {
-    let bindings = b.list(bs).unwrap_or_default();
-    if bindings.iter().any(|&binding| b.list(binding).and_then(|p| p.first().copied()) == Some(x)) {
+fn letrec_uses(b: &Blocks, bs: &[(Ref, Ref)], body: &[Ref], x: Ref, u: Use) -> Use {
+    if bs.iter().any(|&(name, _)| name == x) {
         return u;
     }
-    let u = bindings.iter().filter_map(|&binding| b.list(binding)?.get(1).copied()).fold(u, |u, init| uses(b, init, x, u));
+    let u = bs.iter().fold(u, |u, &(_, init)| uses(b, init, x, u));
     seq(b, body, x, u)
 }
 
@@ -263,11 +251,9 @@ impl Program {
     /// to a unique value and used linearly in the rest of the `let`.
     fn let_env(&self, b: &Blocks, bs: Ref, body: &[Ref], env: &HashSet<Ref>) -> HashSet<Ref> {
         let mut inner = env.clone();
-        let bindings = b.list(bs).unwrap_or_default();
-        for (i, &binding) in bindings.iter().enumerate() {
-            let Some(&[name, init]) = b.list(binding) else { continue };
-            let later = bindings[i + 1..].iter().filter_map(|&l| b.list(l).and_then(|p| p.get(1).copied()));
-            let scope: Vec<Ref> = later.chain(body.iter().copied()).collect();
+        let pairs = bindings(b, bs);
+        for (i, &(name, init)) in pairs.iter().enumerate() {
+            let scope: Vec<Ref> = pairs[i + 1..].iter().map(|&(_, l)| l).chain(body.iter().copied()).collect();
             let unique = self.unique(b, init, &inner) && linear(b, &scope, name);
             inner.remove(&name);
             if unique {
@@ -364,12 +350,12 @@ impl Rewrite<'_, '_> {
     }
 
     fn expr(&mut self, e: Ref, env: &HashSet<Ref>) -> Ref {
-        let Some((h, args)) = form(self.b, e) else {
+        let Some((h, args)) = self.b.form(e).map(|(h, args)| (h.to_owned(), args.to_vec())) else {
             let Some(items) = self.b.list(e).map(<[Ref]>::to_vec) else { return e };
             let out: Vec<Ref> = items.iter().map(|&i| self.expr(i, env)).collect();
             return self.node(out);
         };
-        match (h, args.as_slice()) {
+        match (h.as_str(), args.as_slice()) {
             ("quote", _) => e,
             ("define" | "set!", _) if let Some((name, func)) = self.program_function(e) => {
                 let defs = self.definitions(name, &func);

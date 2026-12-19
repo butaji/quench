@@ -366,7 +366,7 @@
     (jc-restore m)))
 
 (define (js-compile script)
-  (jc-open "<main>" 1 #t)
+  (jc-open "<main>" 1)
   (jc-declare "this")
   (let ((body (get script 2)))
     (jc-hoist-stmts body #t)

@@ -3,7 +3,6 @@
 ;
 ; - COST: the fast path's static cost in Ir, summed from the prim costs of qc/ops/prims.qc (PRIM-COST, which
 ;   the VM exposes from vm::ops::PRIMS); a monoid homomorphism on Seq (law L1);
-; - CODE: every arm's cost, fallbacks included (a code-size measure);
 ; - PP: s-expression text, a functor from Blocks to text (L2);
 ; - FOOTPRINT: the registers a Block reads and writes, one word (L6);
 ; - FACTS: the binding-time and kind lattice (L3, L4);
@@ -53,20 +52,13 @@
 (define (cost-unit ctx) 0)
 (define (cost-add a b) (+ a b))
 ; The fast path: a guard holds, so an If costs its test and its then-arm (an (or g e)'s is
-; empty); the exact runtime fallback is CODE's, not COST's.
+; empty).
 (define (cost-if c t e ctx) (+ c t))
 ; One trip: the test, the body and the back edge.
 (define (cost-loop c b ctx) (+ (+ c b) (get PRIM-COST "goto")))
 ; A call of a defblock is its body, inlined: no frame.
 (define COST (record-of '("prim" "cost-prim" "seq-unit" "cost-unit" "seq-cat" "cost-add" "call-unit" "cost-unit"
                           "call-cat" "cost-add" "if" "cost-if" "loop" "cost-loop")))
-
-; CODE: every arm's prims, the fallbacks included: what printing the Block emits, in prim cost
-; units (a code-size budget's measure).
-(define (code-if c t e ctx) (+ c (+ t e)))
-(define (code-loop c b ctx) (+ c b))
-(define CODE (record-of '("prim" "cost-prim" "seq-unit" "cost-unit" "seq-cat" "cost-add" "call-unit" "cost-unit"
-                          "call-cat" "cost-add" "if" "code-if" "loop" "code-loop")))
 
 ; ---- PP ----
 
@@ -153,7 +145,6 @@
 
 (define (fact-of v dyn) (| (get KIND-BIT (kind v)) (if dyn DYNAMIC 0)))
 (define (fact-has? f v) (not (= (& f (get KIND-BIT (kind v))) 0)))
-(define (fact-kinds f) (& f (~ DYNAMIC)))
 (define (fact-bt f) (& f DYNAMIC))
 
 (define (fa-operand o ctx)
@@ -216,5 +207,3 @@
   (cond ((= k nil) #f)
         ((not (= (| (or (get regs k) 0) (get w k)) (or (get regs k) 0))) #t)
         (else (fa-moves? regs w (next w k)))))
-
-(define (fact-copy regs) (copy regs))
