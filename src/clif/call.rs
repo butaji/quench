@@ -1,14 +1,23 @@
 //! Primitive uses: a call through the shim's address, and what each kind does with the result.
 
 use cranelift_codegen::ir::condcodes::IntCC;
-use cranelift_codegen::ir::{AbiParam, InstBuilder, Value, types};
+use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, Value, types};
 use cranelift_module::{Linkage, Module};
 
-use crate::clif::cx::{Cx, Env, MAX_VERSIONS, SLOT_W1, WORD};
+use crate::clif::cx::{Arm, Choice, Cx, Env, MAX_VERSIONS, SLOT_W1, WORD};
 use crate::clif::jit::{HANDLER_PARAMS, handler_sig};
 use crate::clif::model::Kind;
 use crate::clif::R;
 use crate::block::Ref;
+
+/// A block a dispatch to a choice fills after its branch: a branch on a choice's condition, or the
+/// tail call to a continuation that is no region cell.
+enum Route {
+    Branch(Value, Block, Block),
+    Tail(u64),
+    /// A choice's value no longer recorded: its continuation is read off at run time.
+    Dyn(Value),
+}
 
 /// A call's result: the returned word (the value of a word shim, else the code) and the payload.
 pub struct Ret {
@@ -185,8 +194,69 @@ impl Cx<'_, '_> {
             self.b.ins().jump(to, &[]);
             return;
         }
+        if self.region.is_some()
+            && base == self.base
+            && let Some(ch) = self.known.choices.get(&pc).copied()
+        {
+            self.dispatch_choice(ch, base);
+            return;
+        }
+        self.tail_call(pc, base);
+    }
+
+    /// The tail call of the handler at `pc`: the cell's first word, which a region's switch takes.
+    fn tail_call(&mut self, pc: Value, base: Value) {
         let handler = self.load(pc, 0);
         self.b.ins().return_call_indirect(self.handler_sig, handler, &[self.vm, pc, base]);
+    }
+
+    /// A dispatch to a choice (region mode): a branch on its condition to the chosen arm's version.
+    /// The branch ends this block; the blocks of arms that are no region cell's version are filled
+    /// after it, each with its tail call.
+    fn dispatch_choice(&mut self, ch: Choice, base: Value) {
+        let mut jobs = Vec::new();
+        let then = self.route_arm(ch.then, &mut jobs);
+        let other = self.route_arm(ch.other, &mut jobs);
+        self.b.ins().brif(ch.cond, then, &[], other, &[]);
+        for (block, job) in jobs {
+            self.b.switch_to_block(block);
+            match job {
+                Route::Branch(cond, then, other) => {
+                    self.b.ins().brif(cond, then, &[], other, &[]);
+                }
+                Route::Tail(addr) => {
+                    let pc = self.iconst(addr as i64);
+                    self.tail_call(pc, base);
+                }
+                Route::Dyn(pc) => self.tail_call(pc, base),
+            }
+        }
+    }
+
+    /// The Block that continues at `arm`: a region cell's version, or a block of `jobs` to fill.
+    fn route_arm(&mut self, arm: Arm, jobs: &mut Vec<(Block, Route)>) -> Block {
+        match arm {
+            Arm::Addr(addr) => match self.version(addr) {
+                Some(to) => to,
+                None => {
+                    let block = self.b.create_block();
+                    jobs.push((block, Route::Tail(addr)));
+                    block
+                }
+            },
+            Arm::Choice(v) => {
+                let Some(ch) = self.known.choices.get(&v).copied() else {
+                    let block = self.b.create_block();
+                    jobs.push((block, Route::Dyn(v)));
+                    return block;
+                };
+                let then = self.route_arm(ch.then, jobs);
+                let other = self.route_arm(ch.other, jobs);
+                let block = self.b.create_block();
+                jobs.push((block, Route::Branch(ch.cond, then, other)));
+                block
+            }
+        }
     }
 
     /// Continues at the next cell: its handler is read off this cell's pc before the pc moves, so

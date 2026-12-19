@@ -84,6 +84,24 @@ pub struct Known {
     pub ands: HashMap<Value, Vec<Value>>,
     /// A compare's outcome, and the words and fact its taken branch proves.
     pub learn: HashMap<Value, (Vec<Value>, Fact)>,
+    /// A select or `if` whose arms are continuations (region mode): a jump target chosen by a condition.
+    pub choices: HashMap<Value, Choice>,
+}
+
+/// One arm of a `Choice`: a constant continuation address, or a nested `Choice` (its value).
+#[derive(Clone, Copy, Debug)]
+pub enum Arm {
+    Addr(u64),
+    Choice(Value),
+}
+
+/// `cond ? then : other` on continuation addresses (region mode): a dispatch to the chosen one is a
+/// branch to its version, not a tail call through the switch.
+#[derive(Clone, Copy, Debug)]
+pub struct Choice {
+    pub cond: Value,
+    pub then: Arm,
+    pub other: Arm,
 }
 
 /// Bytes of a cell word and of a register: one machine word.
@@ -137,6 +155,13 @@ pub struct Versions {
     pub made: HashMap<u64, usize>,
     /// The versions not printed yet: cell address, kinds and Block.
     pub pending: Vec<(u64, Env, Block)>,
+}
+
+/// Whether a cell of op `op` is specialized to a fact a write can revert (`Fact::Proto`,
+/// `Fact::ProtoUnset`, vm/depend.rs): a revert rewrites the cell's handler word, so the cell is
+/// entered through that word only, never by a jump to its Block.
+pub fn revertible(op: &str) -> bool {
+    matches!(op.rsplit_once(':'), Some((_, "Proto" | "ProtoUnset")))
 }
 
 /// The versions a cell may have: a dispatch past them enters the cell with no kinds assumed.
@@ -221,6 +246,32 @@ impl<'a, 'b> Cx<'a, 'b> {
         match self.constant(v) {
             Some(c) => Fact::of_bits(c as u64),
             None => self.known.facts.get(&v).copied(),
+        }
+    }
+
+    /// The arm a select or choice operand `x` is: a constant address, or a recorded choice.
+    fn arm_of(&self, x: Value) -> Option<Arm> {
+        match self.constant(x) {
+            Some(c) => Some(Arm::Addr(c as u64)),
+            None => self.known.choices.contains_key(&x).then_some(Arm::Choice(x)),
+        }
+    }
+
+    /// Records that the word `v` is `then` when `cond` holds, else `other` (region mode), when both
+    /// arms are continuations.
+    pub fn note_choice(&mut self, v: Value, cond: Value, then: Value, other: Value) {
+        if self.region.is_none() {
+            return;
+        }
+        if let (Some(then), Some(other)) = (self.arm_of(then), self.arm_of(other)) {
+            self.note_choice_arms(v, cond, then, other);
+        }
+    }
+
+    /// Records the word `v` as `cond ? then : other` over arms already known (region mode).
+    pub fn note_choice_arms(&mut self, v: Value, cond: Value, then: Arm, other: Arm) {
+        if self.region.is_some() {
+            self.known.choices.insert(v, Choice { cond, then, other });
         }
     }
 

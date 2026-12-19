@@ -5,7 +5,7 @@
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{InstBuilder, InstructionData, MemFlagsData, Opcode, Type, Value, types};
 
-use crate::clif::cx::{Cx, Fact, FLOAT_BELOW, Known, Kind, WORD, WORD_SHIFT, meet};
+use crate::clif::cx::{Arm, Cx, Fact, FLOAT_BELOW, Known, Kind, WORD, WORD_SHIFT, meet};
 use crate::clif::model::{OFFSET_OF, SIZE_OF};
 use crate::clif::R;
 use crate::block::{Atom, Ref};
@@ -120,7 +120,9 @@ impl Cx<'_, '_> {
                 if let (Some(_), Some(k)) = (self.region, self.constant(c)) {
                     return Ok(if k != 0 { x } else { y });
                 }
-                Ok(self.b.ins().select(c, x, y))
+                let v = self.b.ins().select(c, x, y);
+                self.note_choice(v, c, x, y);
+                Ok(v)
             }
             "store" | "store32" => {
                 let (a, v) = (self.expr(items[1])?, self.expr(items[2])?);
@@ -328,11 +330,13 @@ impl Cx<'_, '_> {
         self.b.ins().brif(c, then, &[], other, &[]);
         let snap = self.known.clone();
         let mut envs = Vec::new();
+        let mut vals = Vec::new();
         for (block, arm) in [(then, items[1]), (other, items[2])] {
             self.b.switch_to_block(block);
             self.known = snap.clone();
             let v = self.expr(arm)?;
             envs.push(std::mem::take(&mut self.known.env));
+            vals.push(v);
             if self.b.block_params(join).is_empty() {
                 let ty = self.b.func.dfg.value_type(v);
                 self.b.append_block_param(join, ty);
@@ -343,7 +347,13 @@ impl Cx<'_, '_> {
         self.known = snap;
         self.known.env = meet(&envs[0], &envs[1]);
         self.b.switch_to_block(join);
-        Ok(self.b.block_params(join)[0])
+        let v = self.b.block_params(join)[0];
+        // Only constant arms are recorded: a nested choice's arms are not in scope at the join.
+        let addrs: Vec<Option<Arm>> = vals.iter().map(|&a| self.constant(a).map(|k| Arm::Addr(k as u64))).collect();
+        if let [Some(then), Some(other)] = addrs[..] {
+            self.note_choice_arms(v, c, then, other);
+        }
+        Ok(v)
     }
 
 }
