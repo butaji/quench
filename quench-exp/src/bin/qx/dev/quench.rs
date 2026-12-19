@@ -16,6 +16,8 @@ use ql::image;
 pub const DEFAULT_OUT: &str = "target/quench";
 /// Where the steps keep their results, under the crate root.
 const CACHE_DIR: &str = "target/qx-cache";
+/// The prefix of every cached `.qdata` (one per content key): a new one drops the others.
+const QDATA_PREFIX: &str = "qdata-";
 /// The bootstrap's name beside `qx`, and the argument that makes it build an image.
 const BOOTSTRAP: &str = "quench-exp";
 const IMAGE_FLAG: &str = "--image";
@@ -64,6 +66,7 @@ fn qdata(boot: &Path, sources: &[PathBuf], cached: &Path) -> Result<Vec<u8>, Str
         return Err(String::from_utf8_lossy(&out.stderr).trim_end().to_string());
     }
     std::fs::rename(&tmp, cached).map_err(|e| e.to_string())?;
+    ql::qc::boot::drop_stale(cached, QDATA_PREFIX);
     read(cached)
 }
 
@@ -88,7 +91,7 @@ pub fn build(out: &Path) -> Result<bool, String> {
     if out.exists() && std::fs::read_to_string(&stamp).is_ok_and(|k| k == built) {
         return Ok(false);
     }
-    let qdata = qdata(&boot, &sources, &cache.join(format!("qdata-{qdata_key}")))?;
+    let qdata = qdata(&boot, &sources, &cache.join(format!("{QDATA_PREFIX}{qdata_key}")))?;
     let exe = image::executable(&boot_bytes, code, &qdata)?;
     write_atomic(out, &exe, EXECUTABLE)?;
     std::fs::write(&stamp, &built).map_err(|e| e.to_string())?;

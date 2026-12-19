@@ -34,3 +34,15 @@ fn unique_values_update_in_place() {
     let fresh = lowered("(let ((a (assoc (table) 1 3))) (assoc a 1 4))");
     assert!(!fresh.contains("(assoc"), "{fresh}");
 }
+
+/// A function whose result comes out of a `cond` clause or a `let-values` body is unique, so the
+/// table its caller threads on stays in place.
+#[test]
+fn cond_and_let_values_results_are_unique() {
+    let src = "(define (push t v) (cond ((= v 0) t) (else (conj t v)))) \
+               (define (two) (return 1 2)) \
+               (define (step t) (let-values ((a b) (two)) (push t a))) \
+               (define (run t n) (if (= n 0) t (run (step t) (- n 1)))) (run (list) 3)";
+    let run = lowered(src);
+    assert!(run.contains("(run%u (step%u t)") && !run.contains("(conj"), "{run}");
+}
