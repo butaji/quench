@@ -351,6 +351,7 @@ impl Cx<'_, '_> {
     fn note_shapes(&mut self, head: &str, vals: &[Value], v: Value) {
         let shape_at = self.host.konst("crate::heap::table::layout::SHAPE");
         let slots_at = self.host.konst("crate::heap::table::layout::SLOTS");
+        let arr_at = self.host.konst("crate::heap::table::layout::ARR");
         let consts: Vec<Option<i64>> = vals.iter().map(|&x| self.constant(x)).collect();
         let k = &mut self.known;
         match (head, vals) {
@@ -358,24 +359,24 @@ impl Cx<'_, '_> {
                 if let (Some(off), Some(t)) = (consts[1], k.ands.get(&x).map(|a| a[0])) {
                     if Some(off as u64) == shape_at {
                         k.shape_addr.insert(v, t);
-                    } else if Some(off as u64) == slots_at {
-                        k.slots_addr.insert(v, t);
+                    } else if Some(off as u64) == slots_at || Some(off as u64) == arr_at {
+                        k.slots_addr.insert(v, (t, Some(off as u64) == slots_at));
                     }
                 }
-                if let Some(&t) = k.slots_base.get(&x) {
-                    k.slot_addr.insert(v, (t, consts[1]));
+                if let Some(&(t, fields)) = k.slots_base.get(&x) {
+                    k.slot_addr.insert(v, (t, fields, consts[1]));
                 }
             }
             ("load", &[addr]) => {
                 if let Some(&t) = k.shape_addr.get(&addr) {
                     k.shape_word.insert(v, t);
                 }
-                if let Some(&t) = k.slots_addr.get(&addr) {
-                    k.slots_base.insert(v, t);
+                if let Some(&base) = k.slots_addr.get(&addr) {
+                    k.slots_base.insert(v, base);
                 }
                 // A slot of a table of known shape holds its kind (`Shape::kinds`): the shape is
                 // the table's type, fixed for life.
-                if let Some(&(t, Some(off))) = k.slot_addr.get(&addr)
+                if let Some(&(t, true, Some(off))) = k.slot_addr.get(&addr)
                     && let Some(&shape) = k.shapes.get(&t)
                 {
                     let i = off as usize / size_of::<u64>();

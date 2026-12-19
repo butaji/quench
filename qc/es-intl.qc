@@ -75,7 +75,7 @@
   (intl-tbl-from-pairs "en:en-Latn-US en-Latn:en-Latn-US en-Shaw:en-Shaw-GB en-Arab:en-Arab-US en-US:en-Latn-US en-GB:en-Latn-GB en-FR:en-Latn-FR und:en-Latn-US und-Thai:th-Thai-TH und-419:es-Latn-419 und-150:en-Latn-150 und-AT:de-Latn-AT und-Cyrl-RO:bg-Cyrl-RO und-AQ:en-Latn-AQ ro:ro-Latn-RO jbo:jbo-Latn-001 zh:zh-Hans-CN hak:hak-Hans-CN hsn:hsn-Hans-CN nan:nan-Hans-CN yue:yue-Hant-HK es-ES:es-Latn-ES uz-UZ:uz-Latn-UZ hi:hi-Deva-IN aa:aa-Latn-ET he:he-Hebr-IL de:de-Latn-DE cs:cs-Latn-CZ hy:hy-Armn-AM hyw:hyw-Armn-AM"))
 
 (define INTL-MIN-TBL
-  (intl-tbl-from-pairs "en-Latn:en ar-Arab:ar en-US:en en-Latn-US:en en-Shaw-GB:en-Shaw en-Arab-US:en-Arab en-Latn-GB:en-GB en-Latn-FR:en-FR th-Thai-TH:th es-Latn-419:es-419 ru-Cyrl-RU:ru de-Latn-AT:de-AT bg-Cyrl-RO:bg-RO und-Latn-AQ:en-AQ und:en und-AT:de-AT und-CW:pap und-Thai:th und-US:en und-419:es-419 und-150:en-150 jbo-Latn-001:jbo ro-Latn-RO:ro zh-Hans-CN:zh hak-Hans-CN:hak hsn-Hans-CN:hsn nan-Hans-CN:nan yue-Hant-HK:yue aae-Latn-IT:aae es-ES:es uz-UZ:uz"))
+  (intl-tbl-from-pairs "en-Latn:en ar-Arab:ar en-US:en en-Latn-US:en en-Shaw-GB:en-Shaw en-Arab-US:en-Arab en-Latn-GB:en-GB en-Latn-FR:en-FR th-Thai-TH:th es-Latn-419:es-419 ru-Cyrl-RU:ru de-Latn-AT:de-AT bg-Cyrl-RO:bg-RO und-Latn-AQ:en-AQ und:en und-AT:de-AT und-CW:pap und-Thai:th und-US:en und-419:es-419 und-150:en-150 jbo-Latn-001:jbo ro-Latn-RO:ro zh-Hans-CN:zh zh-Hant:zh-TW hak-Hans-CN:hak hsn-Hans-CN:hsn nan-Hans-CN:nan yue-Hant-HK:yue aae-Latn-IT:aae es-ES:es uz-UZ:uz"))
 
 (define INTL-UNIT-SYMS
   (intl-tbl-from-pairs "kilometer-per-hour:km/h mile-per-hour:mph meter-per-second:m/s kilometer:km meter:m centimeter:cm millimeter:mm mile:mi foot:ft inch:in kilogram:kg gram:g pound:lb liter:L celsius:°C fahrenheit:°F degree:° percent:% byte:byte bit:bit"))
@@ -260,19 +260,24 @@
                      (do (if (>= pl 4) (rawset t-seen p #t))
                          (intl-valid-exts? parts (+ i 1) n seen cur-ext t-seen))))
                 ((= cur-ext "t")
-                 (if (or (= p "root")
-                         (and (>= pl 4) (not (es-nil? (rawget t-seen p))))
-                         (and (= pl 3) (intl-all-pred? p intl-is-alpha 0 3) (> i 1)
-                              (let ((prev (es-arg parts (- i 1))))
-                                (let ((prl (js-str-len prev)))
-                                  (and (or (= prl 2) (= prl 3)) (intl-all-pred? prev intl-is-alpha 0 prl))))))
-                     #f
-                     (do (if (>= pl 4) (rawset t-seen p #t))
-                         (intl-valid-exts? parts (+ i 1) n seen cur-ext t-seen))))
+                 (let ((prev (if (> i 0) (js-str-to-lower (es-arg parts (- i 1))) "")))
+                   (let ((prl (js-str-len prev)))
+                     (let ((prev-lang? (and (or (= prl 2) (= prl 3)) (intl-all-pred? prev intl-is-alpha 0 prl)))
+                           (prev-tkey? (and (= prl 2) (intl-is-alpha (js-str-char-code-at prev 0)) (intl-is-digit (js-str-char-code-at prev 1)))))
+                       (if (or (= p "root")
+                               (and (>= pl 4) (not prev-tkey?) (not (es-nil? (rawget t-seen p))))
+                               (and (= pl 4) (not prev-tkey?)
+                                    (not (and prev-lang? (intl-all-pred? p intl-is-alpha 0 4)))
+                                    (not (intl-is-digit (js-str-char-code-at p 0))))
+                               (and (= pl 3) (intl-all-pred? p intl-is-alpha 0 3) prev-lang?))
+                           #f
+                           (do (if (and (>= pl 4) (not prev-tkey?)) (rawset t-seen p #t))
+                               (intl-valid-exts? parts (+ i 1) n seen cur-ext t-seen)))))))
                 (else (intl-valid-exts? parts (+ i 1) n seen cur-ext t-seen)))))))
 
 (define (intl-valid-tag? tag)
-  (if (or (not (es-str? tag)) (= (js-str-len tag) 0) (= (js-str-to-lower tag) "en-gb-oed")) #f
+  (if (or (not (es-str? tag)) (= (js-str-len tag) 0)
+          (let ((lt (js-str-to-lower tag))) (or (= lt "en-gb-oed") (= lt "no-nyn")))) #f
       (let ((parts (es-arr-from-raw-tbl (js-str-split tag "-"))))
         (let ((np (es-arr-len parts)))
           (if (= np 0) #f
@@ -290,12 +295,16 @@
         (let ((cp (cond ((and (not in-ext?) (= i 1) (= pl 4) (intl-all-pred? p intl-is-alpha 0 pl))
                          (.. (js-str-to-upper (js-str-slice p 0 1)) (js-str-to-lower (js-str-slice p 1 pl))))
                         ((and (not in-ext?) (>= i 1) (<= i 2) (= pl 2) (intl-all-pred? p intl-is-alpha 0 pl))
-                         (js-str-to-upper p))
+                         (let ((up (js-str-to-upper p))
+                               (l0 (js-str-to-lower (es-arg parts 0)))
+                               (s1 (if (> i 1) (js-str-to-lower (es-arg parts 1)) "")))
+                           (if (= up "SU") (if (or (= l0 "hy") (= s1 "armn")) "AM" "RU") up)))
+                        ((and (not in-ext?) (>= i 1) (<= i 2) (= p "810")) "RU")
                         (else (js-str-to-lower p)))))
           (intl-canon-subtags-ext parts (+ i 1) n (if (= acc "") cp (.. acc "-" cp)) (or in-ext? (= pl 1)))))))
 
 (define INTL-U-VAL-ALIAS
-  (intl-tbl-from-pairs "ca-islamicc:ca-islamic-civil ms-imperial:ms-uksystem ks-primary:ks-level1 ks-secondary:ks-level2 ks-tertiary:ks-level3 ks-quaternary:ks-level4 ks-identical:ks-identic tz-cnckg:tz-cnsha tz-eire:tz-iedub tz-est:tz-papty tz-gmt0:tz-gmt tz-uct:tz-utc rg-cn11:rg-cnbj rg-cz10a:rg-cz110 rg-fra:rg-frges rg-frg:rg-frges rg-lud:rg-lucl rg-no23:rg-no50 sd-cn11:sd-cnbj sd-cz10a:sd-cz110 sd-fra:sd-frges sd-frg:sd-frges sd-lud:sd-lucl sd-no23:sd-no50 kb-yes:kb kb-true:kb kc-yes:kc kc-true:kc kh-yes:kh kh-true:kh kk-yes:kk kk-true:kk kn-yes:kn kn-true:kn"))
+  (intl-tbl-from-pairs "ca-islamicc:ca-islamic-civil ms-imperial:ms-uksystem ks-primary:ks-level1 ks-secondary:ks-level2 ks-tertiary:ks-level3 ks-quaternary:ks-level4 ks-identical:ks-identic tz-cnckg:tz-cnsha tz-eire:tz-iedub tz-est:tz-papty tz-gmt0:tz-gmt tz-uct:tz-utc tz-zulu:tz-utc rg-cn11:rg-cnbj rg-cz10a:rg-cz110 rg-fra:rg-frges rg-frg:rg-frges rg-lud:rg-lucl rg-no23:rg-no50 sd-cn11:sd-cnbj sd-cz10a:sd-cz110 sd-fra:sd-frges sd-frg:sd-frges sd-lud:sd-lucl sd-no23:sd-no50 kb-yes:kb kb-true:kb kc-yes:kc kc-true:kc kh-yes:kh kh-true:kh kk-yes:kk kk-true:kk kn-yes:kn kn-true:kn"))
 
 (define (intl-canon-u-parts parts i n in-u? acc)
   (js-tick)

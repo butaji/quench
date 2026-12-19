@@ -2,7 +2,8 @@
 //! (registers, constants, immediates, cell fields, temporaries) as values of it.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
+use crate::hash::FastMap;
 
 use cranelift_codegen::ir::{self, Block, InstBuilder, MemFlagsData, StackSlot, StackSlotData, StackSlotKind, Value, types};
 use cranelift_frontend::{FunctionBuilder, Variable};
@@ -83,11 +84,9 @@ impl Known {
         self.holds.clear();
     }
 
-    /// A store into a table's slots array: no register or header changes, so the shapes stand;
-    /// the kinds are cleared as any store clears them.
-    pub fn wrote_slot(&mut self) {
-        self.env.retain(|_, r| matches!(r, Reg::Table(_)));
-    }
+    /// A store into a table's `slots` or `arr` backing array is disjoint from VM stack registers
+    /// (`base[r]`) and table headers (`shape`), so proven kinds, shapes, and held words stand.
+    pub fn wrote_slot(&mut self) {}
 }
 
 /// The path state of a join: what both paths agree on, over `base`'s facts.
@@ -127,7 +126,7 @@ pub struct WordFact {
 }
 
 /// The temporaries' words on a path, by temporary number: (code, w0, w1).
-pub type Temps = HashMap<i64, [WordFact; 3]>;
+pub type Temps = FastMap<i64, [WordFact; 3]>;
 
 /// The temporaries whose words both of two paths know alike.
 pub fn meet_temps(a: &Temps, b: &Temps) -> Temps {
@@ -140,29 +139,31 @@ pub fn meet_temps(a: &Temps, b: &Temps) -> Temps {
 pub struct Known {
     /// The kind each register holds, by index.
     pub env: Env,
-    pub facts: HashMap<Value, Fact>,
+    pub facts: FastMap<Value, Fact>,
     /// A tag (`ushr x 48`) and the words its bits are the AND of.
-    pub tags: HashMap<Value, Vec<Value>>,
+    pub tags: FastMap<Value, Vec<Value>>,
     /// A `band` and the words it ANDs.
-    pub ands: HashMap<Value, Vec<Value>>,
+    pub ands: FastMap<Value, Vec<Value>>,
     /// A compare's outcome, and what its taken branch proves.
-    pub learn: HashMap<Value, Learn>,
+    pub learn: FastMap<Value, Learn>,
     /// The table shapes the words hold on this path (region mode, cleared by writes that may
     /// change a table's shape: `Known::wrote`).
-    pub shapes: HashMap<Value, usize>,
+    pub shapes: FastMap<Value, usize>,
     /// The word each register holds on this path, while nothing wrote it (region mode).
     pub holds: BTreeMap<usize, Value>,
     /// A table word's shape address `tp + SHAPE` (`tp` a `band` of the table word), by the table
     /// word; the shape load, by the table word; and a table's slots: its field's address, its
     /// array, and the slot addresses built on it (a store to one changes no shape).
-    pub shape_addr: HashMap<Value, Value>,
-    pub shape_word: HashMap<Value, Value>,
-    pub slots_addr: HashMap<Value, Value>,
-    pub slots_base: HashMap<Value, Value>,
-    /// A slot's address: its table word, and its byte offset when constant.
-    pub slot_addr: HashMap<Value, (Value, Option<i64>)>,
+    pub shape_addr: FastMap<Value, Value>,
+    pub shape_word: FastMap<Value, Value>,
+    /// The address of a table's fields or array, its loaded base, and an item's address built on
+    /// it: the table word, whether they are the fields (not the array), and the item's constant
+    /// byte offset.
+    pub slots_addr: FastMap<Value, (Value, bool)>,
+    pub slots_base: FastMap<Value, (Value, bool)>,
+    pub slot_addr: FastMap<Value, (Value, bool, Option<i64>)>,
     /// A select or `if` whose arms are continuations (region mode): a jump target chosen by a condition.
-    pub choices: HashMap<Value, Choice>,
+    pub choices: FastMap<Value, Choice>,
     /// What the path knows of each temporary's words: a temporary is a Variable, so its facts travel
     /// with it, not with the Value a read returns.
     pub temps: Temps,
@@ -227,16 +228,16 @@ pub struct Region<'a> {
     /// or its gate when the cells run the interpreter's handlers.
     pub entry: cranelift_module::FuncId,
     /// The registers live at each region cell's entry (`live.rs`).
-    pub live: &'a HashMap<u64, Regs>,
+    pub live: &'a FastMap<u64, Regs>,
 }
 
 /// The versions of a region's cells: each cell's Block per facts it is entered with. The version
 /// with no kinds is the cell's own Block, the one the region's switch enters.
 #[derive(Default)]
 pub struct Versions {
-    pub blocks: HashMap<(u64, Env), Block>,
+    pub blocks: FastMap<(u64, Env), Block>,
     /// The versions made of each cell.
-    pub made: HashMap<u64, usize>,
+    pub made: FastMap<u64, usize>,
     /// The versions not printed yet: cell address, kinds and Block.
     pub pending: Vec<(u64, Env, Block)>,
 }
@@ -265,7 +266,7 @@ pub struct Cx<'a, 'b> {
     /// The coded result slot, made at the first call that needs it (a handler without one has no
     /// frame).
     pub slot: Option<StackSlot>,
-    pub temps: HashMap<i64, Temp>,
+    pub temps: FastMap<i64, Temp>,
     /// The machine values `let` names on the path being printed, innermost last.
     pub vars: Vec<(String, Value)>,
     /// The guards proved on the path being printed (a fact is checked once).
@@ -275,7 +276,7 @@ pub struct Cx<'a, 'b> {
     pub colds: Vec<Cold>,
     pub declared: &'a mut Vec<(String, FuncId)>,
     /// Direct references to host shim symbols declared in this function.
-    pub shim_refs: HashMap<String, ir::FuncRef>,
+    pub shim_refs: FastMap<String, ir::FuncRef>,
     /// The handlers' signature, for a dispatch.
     pub handler_sig: ir::SigRef,
     /// The path being printed, for keeping a hot handler free of calls.

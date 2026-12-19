@@ -6,7 +6,7 @@
 //! from does. A global's two entries are set side by side, so a rerun of the code that sets them
 //! replaces both.
 
-use std::collections::{HashMap, HashSet};
+use crate::hash::{FastMap, FastSet};
 
 use crate::block::{Blocks, Head, Kind, Ref};
 use super::once;
@@ -57,16 +57,16 @@ pub fn bindings(b: &Blocks, bs: Ref) -> Vec<(Ref, Ref)> {
 }
 
 /// The program's functions, by name.
-pub fn functions(b: &Blocks, forms: &[Ref]) -> HashMap<Ref, Function> {
+pub fn functions(b: &Blocks, forms: &[Ref]) -> FastMap<Ref, Function> {
     let once = once::bindings(b, forms);
-    let (mut found, mut locals) = (Vec::new(), HashSet::new());
+    let (mut found, mut locals) = (Vec::new(), FastSet::default());
     forms.iter().for_each(|&f| walk(b, f, &mut found, &mut locals));
     let named_once = |n: &Ref| once.get(n) == Some(&1) && !locals.contains(n);
     found.into_iter().filter(|(n, _)| named_once(n)).collect()
 }
 
 /// The functions bound within `e`, and the names its parameters and locals bind.
-fn walk(b: &Blocks, e: Ref, out: &mut Vec<(Ref, Function)>, locals: &mut HashSet<Ref>) {
+fn walk(b: &Blocks, e: Ref, out: &mut Vec<(Ref, Function)>, locals: &mut FastSet<Ref>) {
     let Some(items) = b.list(e) else { return };
     if b.quoted(e).is_some() {
         return;

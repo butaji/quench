@@ -4,7 +4,8 @@
 //! its Block outside `(rt ...)` (the exact fallback), with an `if` counting its test and its
 //! then-branch, and `(call BLOCK ...)` the named `defblock`.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
+use ql::hash::FastMap;
 
 use ql::block::read::Atom;
 use ql::block::{Blocks, Ref};
@@ -24,11 +25,11 @@ const IF_PAID: usize = 2;
 pub struct OpCosts {
     /// The ops' sources, read.
     b: Blocks,
-    prims: HashMap<String, u32>,
-    blocks: HashMap<String, Ref>,
-    ops: HashMap<String, u32>,
+    prims: FastMap<String, u32>,
+    blocks: FastMap<String, Ref>,
+    ops: FastMap<String, u32>,
     /// The prims and blocks each op or block is made of.
-    deps: HashMap<String, Vec<String>>,
+    deps: FastMap<String, Vec<String>>,
 }
 
 impl OpCosts {

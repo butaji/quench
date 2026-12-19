@@ -35,6 +35,24 @@ fn reserve() -> Result<(), String> {
     if p as usize == QDATA_BASE { Ok(()) } else { Err(format!("image: cannot reserve .qdata at {QDATA_BASE:#x}")) }
 }
 
+/// Runs `f` with `alloc` served from a fresh arena in the `.qdata` range, the allocator an image's
+/// startup runs on, and the system allocator again after it. A bootstrap run with no image builds
+/// its startup heap this way; when the range cannot be reserved, `f` runs on the system allocator.
+pub fn in_fresh_arena<T>(alloc: &ImageAlloc, f: impl FnOnce() -> T) -> T {
+    if reserve().is_err() {
+        return f();
+    }
+    let h = QDATA_BASE as *mut Header;
+    // SAFETY: the reservation is mapped and starts with the header's room; the arena is written
+    // before it is served.
+    let arena = unsafe { &raw mut (*h).arena };
+    unsafe { arena.write(Arena::new(HEAP_START, QDATA_BASE + QDATA_RESERVE)) };
+    alloc.serve(arena);
+    let r = f();
+    alloc.serve(std::ptr::null_mut());
+    r
+}
+
 /// The `.qdata` bytes of the VM `startup` builds, in place at `QDATA_BASE` for the rest of the
 /// process. `alloc` must be the global allocator.
 pub fn build(alloc: &ImageAlloc, startup: impl FnOnce() -> Result<Vm, String>) -> Result<&'static [u8], String> {

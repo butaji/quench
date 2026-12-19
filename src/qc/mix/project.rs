@@ -2,7 +2,7 @@
 //! language's compiler = cogen(interpreter) (the second), as residual Blocks carrying their
 //! provenance. `qx build` prints them into the image; a result is memoized by its inputs' hashes.
 
-use std::collections::HashMap;
+use crate::hash::FastMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::*;
@@ -75,7 +75,7 @@ pub enum Route {
 /// Each result once per process: a slot per provenance, filled by the first caller while the
 /// others wait for it.
 type Slot = Arc<OnceLock<Result<Generated, String>>>;
-static MEMO: OnceLock<Mutex<HashMap<Provenance, Slot>>> = OnceLock::new();
+static MEMO: OnceLock<Mutex<FastMap<Provenance, Slot>>> = OnceLock::new();
 
 fn mix_hash() -> Result<u32, String> {
     Ok(hash_bytes(sources(&MIX.concat())?.as_bytes()))

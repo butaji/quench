@@ -4,7 +4,7 @@
 //! a `.qc` FILE by the QuenchCode compiler, and with no FILE the Lua compiler's own sources
 //! (as one unit) are compiled.
 
-use std::collections::HashMap;
+use ql::hash::FastMap;
 use std::process::Command;
 
 use super::opcost::OpCosts;
@@ -64,7 +64,7 @@ fn unified(old: &str, new: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-fn by_path(rs: &[Report]) -> HashMap<&str, &Report> {
+fn by_path(rs: &[Report]) -> FastMap<&str, &Report> {
     rs.iter().map(|r| (r.path.as_str(), r)).collect()
 }
 

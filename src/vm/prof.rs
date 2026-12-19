@@ -4,7 +4,7 @@
 //! is compiled.
 
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
-use std::collections::HashMap;
+use crate::hash::FastMap;
 use std::sync::{Mutex, OnceLock};
 
 use crate::op::{COUNT, NAMES};
@@ -21,7 +21,7 @@ static PREV: AtomicUsize = AtomicUsize::new(START);
 /// The name reported for a function without one.
 const ANONYMOUS: &str = "fn";
 /// Ops run per function, by its prototype's address: (its name, the count).
-static FUNS: Mutex<Option<HashMap<usize, (String, u64)>>> = Mutex::new(None);
+static FUNS: Mutex<Option<FastMap<usize, (String, u64)>>> = Mutex::new(None);
 
 /// Handler addresses with their ops, sorted by address.
 fn table() -> &'static [(u64, usize)] {
@@ -54,7 +54,7 @@ pub fn report() {
             eprintln!("{PROF_TAG} pair {prev} {} {n}", NAMES[op]);
         }
     }
-    let mut by_name: HashMap<String, u64> = HashMap::new();
+    let mut by_name: FastMap<String, u64> = FastMap::default();
     FUNS.lock().expect("the function counts").iter().flatten().for_each(|(_, (name, n))| *by_name.entry(name.clone()).or_default() += n);
     by_name.iter().for_each(|(name, n)| eprintln!("{PROF_TAG} fn {name} {n}"));
 }

@@ -6,7 +6,8 @@
 //! keeps the kinds of registers no pointer reaches).
 
 use std::cell::Cell as Flag;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
+use crate::hash::FastMap;
 
 use crate::block::{Atom, Ref};
 use crate::clif::R;
@@ -378,7 +379,7 @@ impl Walk<'_> {
 /// over the region's dispatches (a cell's exits are the cells its Block dispatches to, and the
 /// dynamic continuations, which read every register). Keys only: any register dropped from a
 /// version's key is checked as before, so an approximation costs versions, not correctness.
-pub fn analyze(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<HashMap<u64, Regs>> {
+pub fn analyze(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<FastMap<u64, Regs>> {
     let targets: BTreeSet<u64> = cells.iter().filter(|c| !revertible(&c.op)).map(|c| c.addr as u64).collect();
     let mut sums: Vec<(u64, Sum)> = Vec::with_capacity(cells.len());
     for c in cells {
@@ -394,7 +395,7 @@ pub fn analyze(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<HashMap<u
         }
         sums.push((c.addr as u64, s));
     }
-    let mut live: HashMap<u64, Regs> = sums.iter().map(|(a, _)| (*a, Regs::default())).collect();
+    let mut live: FastMap<u64, Regs> = sums.iter().map(|(a, _)| (*a, Regs::default())).collect();
     loop {
         let mut changed = false;
         for (addr, s) in &sums {
