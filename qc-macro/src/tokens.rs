@@ -72,6 +72,14 @@ impl T {
         self.group(Delimiter::Bracket, inner)
     }
 
+    /// The number of token trees, groups' contents included.
+    pub fn size(&self) -> usize {
+        self.0.iter().map(|tt| match tt {
+            TokenTree::Group(g) => 1 + T(g.stream().into_iter().collect()).size(),
+            _ => 1,
+        }).sum()
+    }
+
     pub fn add(mut self, other: T) -> T {
         self.0.extend(other.0);
         self
