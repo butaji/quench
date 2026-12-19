@@ -87,6 +87,14 @@ impl Builder {
         self.proto.code[pc] = Ins::new(op, i.a() as u8, i.b() as u16, i.c() as u16, d);
     }
 
+    /// Sets operand `a` of the instruction at `pc` (the one a block's exit closes, once its label
+    /// is known).
+    pub fn patch_a(&mut self, pc: usize, a: u8) {
+        let i = self.proto.code[pc];
+        let op = Op::from_u8(i.code()).expect("an emitted op");
+        self.proto.code[pc] = Ins::new(op, a, i.b() as u16, i.c() as u16, i.d() as u16);
+    }
+
     /// Points the jump at `pc` to `target`.
     pub fn patch_to(&mut self, pc: usize, target: usize) {
         self.patch_d(pc, offset(pc, target));

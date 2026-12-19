@@ -5,6 +5,7 @@ pub mod algebra;
 pub mod boot;
 pub mod disk;
 pub mod builder;
+pub mod emit_tests;
 pub mod compile;
 pub mod disasm;
 pub mod expand;

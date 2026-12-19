@@ -65,6 +65,14 @@ fn result(vm: &mut Vm, p: Proto) -> String {
     if crate::qc::vm_heap::kind(v) == crate::vm::Name::KindTable { "table".into() } else { String::from_utf8_lossy(&vm.print_value(v)).into_owned() }
 }
 
+/// The QuenchCode compiler makes the bootstrap compiler's prototype of every test program.
+#[test]
+fn emit_matches_bootstrap_on_the_test_programs() {
+    for &(src, _) in PROGRAMS.iter().chain(PURE_PROGRAMS) {
+        crate::qc::emit_tests::check_source(src, "test").unwrap_or_else(|e| panic!("{e}"));
+    }
+}
+
 #[test]
 fn programs_run_the_same_from_the_bootstrap_and_the_generated_compiler() {
     let mut vm = vm();

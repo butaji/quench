@@ -10,6 +10,7 @@ use crate::hash::hash_bytes;
 use crate::proto::Proto;
 use crate::qc::image;
 use crate::qc::compile::compile_chunk;
+use crate::qc::primitives::take_proto;
 use crate::qc::expand::expand_all;
 use crate::qc::reader::{read_all, read_data};
 use crate::value::Value;
@@ -213,6 +214,31 @@ pub fn residual(vm: &mut Vm, r: Value, name: &str) -> Result<Proto, String> {
         let forms = crate::qc::residual::chunk(vm, b, r);
         compile_chunk(vm, b, forms, name)
     })
+}
+
+/// The global holding a VM's QuenchCode compiler: hyphenated, so no QuenchCode name reaches it.
+const EMITTER: &str = "qc-emit";
+
+/// The QuenchCode compiler (qc-emit.qc, natively compiled into the binary) on `vm`: installed once
+/// per VM, kept as the global `qc-emit`.
+pub fn emitter(vm: &mut Vm) -> Result<Value, String> {
+    let f = vm.get_global(EMITTER);
+    if !f.is_nil() {
+        return Ok(f);
+    }
+    let f = crate::qc::native::emit::install(vm).map_err(|e| error(vm, e))?;
+    vm.set_global(EMITTER, f);
+    Ok(f)
+}
+
+/// The prototype of the chunk `forms` (a node of expanded forms in the VM's store) named `name`,
+/// compiled by the QuenchCode compiler (`emitter`).
+pub fn emit_expanded(vm: &mut Vm, forms: Ref, name: &str) -> Result<Proto, String> {
+    let entry = emitter(vm)?;
+    let forms = vm.block_value(forms);
+    let name = vm.string(name.as_bytes());
+    let handle = vm.call(entry, &[forms, name]).map_err(|e| error(vm, e))?.first().copied().unwrap_or(Value::NIL);
+    take_proto(vm, handle).ok_or_else(|| "qc: the QuenchCode compiler made no prototype".to_string())
 }
 
 /// QuenchCode `src` compiled by the QuenchCode compiler `qc` (see `compiler`), its derived forms

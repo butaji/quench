@@ -17,10 +17,11 @@ pub enum Program {
     Stdlib,
     Forms,
     Values,
+    Emit,
 }
 
 /// The number of `Program`s.
-pub const PROGRAMS: usize = Program::Values as usize + 1;
+pub const PROGRAMS: usize = Program::Emit as usize + 1;
 
 /// Invokes `$m!($($extra,)* sources...)` with the Lua compiler's sources in load order, relative
 /// to the crate root: loading them evaluates to `lua-compile`.
@@ -50,6 +51,15 @@ pub mod luagen {
     use crate::qc::primitives::for_primitives;
     use qc_macro::qc_program;
     for_primitives!(qc_program, "qc/gen/lua-compiler.qc");
+}
+
+/// qc-emit.qc, the QuenchCode compiler: `install` yields `qe-compile`, the entry that takes a
+/// chunk's expanded forms to its prototype's handle.
+pub mod emit {
+    const SLOT: usize = super::Program::Emit as usize;
+    use crate::qc::primitives::for_primitives;
+    use qc_macro::qc_program;
+    for_primitives!(qc_program, "qc/qc-emit.qc");
 }
 
 /// Invokes `$m!($($extra,)* sources...)` with the standard library's sources in load order,

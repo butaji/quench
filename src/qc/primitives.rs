@@ -16,7 +16,7 @@ use crate::proto::{Proto, UpvalDesc, VarKind};
 use crate::qc::builder::{Builder, op_named};
 use crate::qc::vm_heap::kind as kind_name;
 pub use crate::qc::point::hash36;
-use crate::value::{TAG_TABLE, Value};
+use crate::value::{TAG_BLOCK, TAG_TABLE, Value};
 use crate::vm::Vm;
 
 pub type Result1 = Result<Value, Value>;
@@ -33,12 +33,15 @@ macro_rules! for_primitives {
             "emit" emit,
             "patch-d" patch_d,
             "proto-pc" proto_pc,
+            "patch-a" patch_a,
             "const" constant,
             "child" child,
             "upval" upval,
             "finish" finish,
             "proto-load" proto_load,
             "op-code" op_code,
+            "quoted-str?" quoted_str,
+            "source-name" source_name,
             "qc-read" qc_read,
             "kind" kind,
             "fail" fail,
@@ -278,6 +281,14 @@ pub fn child(vm: &mut Vm, a: &[Value]) -> Result1 {
     int_value(i as usize)
 }
 
+/// `(patch-a p pc a)`: operand a of the instruction at pc is a.
+pub fn patch_a(vm: &mut Vm, a: &[Value]) -> Result1 {
+    let h = handle(vm, a, 0)?;
+    let (pc, operand) = (int(vm, a, 1)? as usize, field(vm, a, 2)? as u8);
+    with(h, |b| (pc < b.pc()).then(|| b.patch_a(pc, operand))).ok_or_else(|| error(vm, "patch-a: no such pc"))?;
+    Ok(Value::NIL)
+}
+
 pub fn upval(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     let desc = UpvalDesc { in_stack: arg(a, 1).truthy(), index: int(vm, a, 2)? as u8 };
@@ -321,6 +332,21 @@ pub fn proto_load(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     let p = take(vm, h)?.0;
     Ok(vm.load(Box::new(p)))
+}
+
+/// `(quoted-str? q)`: whether the datum of the quote form q is a string literal (a string, not the
+/// symbol a residual quotes for nil).
+pub fn quoted_str(vm: &mut Vm, a: &[Value]) -> Result1 {
+    let v = arg(a, 0);
+    let is_str = v.tag() == TAG_BLOCK && vm.blocks.items(v.payload() as u32).get(1).is_some_and(|r| r.kind() == crate::block::Kind::Str);
+    Ok(Value::bool(is_str))
+}
+
+/// `(source-name s)`: the name `s` has before its uniquing suffix (`x%7` is `x`).
+pub fn source_name(vm: &mut Vm, a: &[Value]) -> Result1 {
+    let s = text(vm, a, 0).into_owned();
+    let base = s.rfind('%').map_or(s.as_str(), |i| &s[..i]).to_owned();
+    Ok(vm.string(base.as_bytes()))
 }
 
 pub fn op_code(vm: &mut Vm, a: &[Value]) -> Result1 {

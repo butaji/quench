@@ -97,10 +97,19 @@ pub struct Compiler<'h> {
 /// (expanded first, into `src`), returning the last. `name` is also its display name, the prefix
 /// of messages from its code.
 pub fn compile_chunk(heap: &mut dyn Heap, src: &mut Blocks, forms: Ref, name: &str) -> R<Proto> {
+    let forms = expand_chunk(src, forms)?;
+    compile_expanded(heap, src, forms, name)
+}
+
+/// The chunk `forms` (a list of forms in `src`) expanded: a node of the expanded forms, in `src`.
+pub fn expand_chunk(src: &mut Blocks, forms: Ref) -> R<Ref> {
     let forms = src.list(forms).ok_or("qc: a chunk is a list of forms")?.to_vec();
     let forms = crate::qc::expand::expand_all(src, &forms, crate::qc::native::stdlib::PRIM_OPS);
-    let forms = src.node_of(&forms);
-    let src: &Blocks = src;
+    Ok(src.node_of(&forms))
+}
+
+/// The prototype of the chunk `forms`, a node of expanded forms (`expand_all`'s, in `src`).
+pub fn compile_expanded(heap: &mut dyn Heap, src: &Blocks, forms: Ref, name: &str) -> R<Proto> {
     let forms = src.list(forms).unwrap_or_default();
     let debug = notes::has_lines(src, forms);
     let source = if debug { name.into() } else { String::new() };
