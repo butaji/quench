@@ -629,8 +629,8 @@
                       (let ((nd (table)))
                         (rawset nd "value" v)
                         (rawset nd "writable" #t)
-                        (rawset nd "enumerable" #t)
-                        (rawset nd "configurable" #t)
+                        (rawset nd "enumerable" (not (and (es-arr? o) (= pk "length"))))
+                        (rawset nd "configurable" (not (and (es-arr? o) (= pk "length"))))
                         nd)))))))))
 
 (define (es-has-own o k)
@@ -2005,7 +2005,7 @@
         (fn (this args)
           (let ((o (es-arg args 0)))
             (if (es-nullish? o) (es-throw-type-error "Cannot convert undefined or null to object"))
-            (es-desc-obj (es-get-own-desc o (es-arg args 1))))) 2)
+            (es-desc-obj (es-get-own-desc (es-to-object o) (es-arg args 1))))) 2)
       (es-def-method ObjectCtor "assign"
         (fn (this args)
           (let ((target (es-arg args 0)))
@@ -3188,8 +3188,9 @@
 
 
     ; ---- Proxy & Reflect ----
-    (let ((ProxyCtor (es-fn-wrap
+    (let ((ProxyCtor (es-fn-wrap-native
             (fn (this args) (es-proxy-new (es-arg args 0) (es-arg args 1))) "Proxy" 2)))
+      (rawset ProxyCtor ES-IS-CTOR #t)
       (es-def-method ProxyCtor "revocable"
         (fn (this args)
           (let ((p (es-proxy-new (es-arg args 0) (es-arg args 1)))

@@ -51,6 +51,16 @@
        (or (rawequal (rawget ab "[[Detached]]") #t)
            (and (es-ta-is-ab? ab) (not (es-nil? (rawget ab "byteLength")))))))
 
+(define (es-ta-wrap-iter ta iter)
+  (if (es-ta-is-resizable? (rawget ta "[[ViewedArrayBuffer]]"))
+      (let ((orig (es-obj-get iter "next")))
+        (es-def-method-nc iter "next"
+          (fn (this args)
+            (if (not (es-nil? (rawget this "[[IterArr]]")))
+                (es-ta-check-not-detached ta))
+            (es-fn-call orig this args)) 0)))
+  iter)
+
 (define (es-ta-require ok msg) (if ok #t (es-throw-type-error msg)))
 (define (es-ta-require-ab this msg) (es-require-slot this "[[ArrayBufferData]]" msg))
 (define (es-ta-require-sab this msg) (es-require-slot this "[[SharedArrayBufferData]]" msg))
@@ -572,6 +582,24 @@
                 (if (and (not (es-ta-is-oob? dst)) (< i (es-ta-get-len dst)))
                     (rawset dst k cv)))))
           (es-ta-copy-mapped dst name src mapfn this-arg (+ i 1) n))))
+
+(define (es-ta-copy-overlap dst oname src st i n)
+  (if (< i n)
+      (do (js-tick)
+          (es-ta-sync-from-buf src)
+          (let ((v (es-ta-get-elem src (+ st i))))
+            (es-ta-sync-from-buf dst)
+            (rawset dst (es-num-to-str i) (es-ta-to-elem oname v))
+            (rawset (rawget dst "[[ViewedArrayBuffer]]") "[[LastTA]]" dst))
+          (es-ta-copy-overlap dst oname src st (+ i 1) n))))
+
+(define (es-ta-copy-mapped-at-checked dst name src off i n)
+  (if (< i n)
+      (do (js-tick)
+          (let ((cv (es-ta-to-elem name (es-obj-get src (es-num-to-str i)))))
+            (if (and (not (es-ta-is-oob? dst)) (< (+ off i) (es-ta-get-len dst)))
+                (rawset dst (es-num-to-str (+ off i)) cv)))
+          (es-ta-copy-mapped-at-checked dst name src off (+ i 1) n))))
 
 (define (es-ta-copy-mapped-at dst name src off i n)
   (if (< i n)
@@ -1372,13 +1400,13 @@
         (es-ta-def-slot-getter ta-proto "byteOffset" es-ta-require-ta es-ta-get-byte-off)
         (es-ta-def-slot-getter ta-proto "length" es-ta-require-ta es-ta-get-len)
         (es-def-method-nc ta-proto (es-well-known-sym "iterator")
-          (fn (this args) (es-ta-require-ta this "TypedArray iterator") (es-ta-check-not-detached this) (es-make-arr-iter this)) 0)
+          (fn (this args) (es-ta-require-ta this "TypedArray iterator") (es-ta-check-not-detached this) (es-ta-wrap-iter this (es-make-arr-iter this))) 0)
         (es-def-method-nc ta-proto "values"
-          (fn (this args) (es-ta-require-ta this "TypedArray.prototype.values") (es-ta-check-not-detached this) (es-make-arr-iter this)) 0)
+          (fn (this args) (es-ta-require-ta this "TypedArray.prototype.values") (es-ta-check-not-detached this) (es-ta-wrap-iter this (es-make-arr-iter this))) 0)
         (es-def-method-nc ta-proto "keys"
-          (fn (this args) (es-ta-require-ta this "TypedArray.prototype.keys") (es-ta-check-not-detached this) (es-make-arr-keys-iter this)) 0)
+          (fn (this args) (es-ta-require-ta this "TypedArray.prototype.keys") (es-ta-check-not-detached this) (es-ta-wrap-iter this (es-make-arr-keys-iter this))) 0)
         (es-def-method-nc ta-proto "entries"
-          (fn (this args) (es-ta-require-ta this "TypedArray.prototype.entries") (es-ta-check-not-detached this) (es-make-arr-entries-iter this)) 0)
+          (fn (this args) (es-ta-require-ta this "TypedArray.prototype.entries") (es-ta-check-not-detached this) (es-ta-wrap-iter this (es-make-arr-entries-iter this))) 0)
         (es-def-method-nc ta-proto "at"
           (fn (this args)
             (es-ta-require-ta this "TypedArray.prototype.at")
@@ -1401,8 +1429,10 @@
                                   (oname (rawget o "[[TypedArrayName]]")))
                               (let ((copy-cnt (if (> cur-en st) (- cur-en st) 0)))
                                 (if (> copy-cnt 0)
-                                    (es-ta-copy-mapped-at o oname
-                                                          (es-arr-slice-from-obj this st cur-en (es-arr-new)) 0 0 copy-cnt))
+                                    (if (rawequal (rawget o "[[ViewedArrayBuffer]]") (rawget this "[[ViewedArrayBuffer]]"))
+                                        (es-ta-copy-overlap o oname this st 0 copy-cnt)
+                                        (es-ta-copy-mapped-at o oname
+                                                              (es-arr-slice-from-obj this st cur-en (es-arr-new)) 0 0 copy-cnt)))
                                 (if (and (< copy-cnt cnt) (not (es-ta-is-oob? o)))
                                     (es-ta-zero-fill o oname copy-cnt cnt))))))
                     o))))) 2)
@@ -1434,6 +1464,8 @@
         (es-def-method-nc ta-proto "set"
           (fn (this args)
             (es-ta-require-ta this "TypedArray.prototype.set")
+            (es-ta-require (not (es-ta-is-immutable? (rawget this "[[ViewedArrayBuffer]]")))
+                           "Cannot modify an immutable ArrayBuffer")
             (let ((src (es-arg args 0))
                   (target-off (if (es-undef? (es-arg args 1)) 0 (es-to-int-or-inf (es-arg args 1)))))
               (if (or (< target-off 0) (= target-off ES-INF)) (es-throw-range-error "offset is out of bounds"))
@@ -1450,7 +1482,9 @@
                     (let ((from (if (and is-src-ta (rawequal (rawget this "[[ViewedArrayBuffer]]") (rawget src "[[ViewedArrayBuffer]]")))
                                     (es-arr-slice-from-obj src 0 s-len (es-arr-new))
                                     src)))
-                      (es-ta-copy-mapped-at this name from target-off 0 s-len)
+                      (if (and (not is-src-ta) (es-ta-is-resizable? (rawget this "[[ViewedArrayBuffer]]")))
+                          (es-ta-copy-mapped-at-checked this name from target-off 0 s-len)
+                          (es-ta-copy-mapped-at this name from target-off 0 s-len))
                       (rawset (rawget this "[[ViewedArrayBuffer]]") "[[LastTA]]" this))
                     ES-UNDEF))))) 1)
         (es-def-method-nc ta-proto "fill"
