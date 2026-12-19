@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use proc_macro::Literal;
 
 use super::load;
-use super::model::{Program, Prim};
+use super::model::{Kind, Program, Prim};
 use crate::block::{Atom, Ref};
 use crate::emit::R;
 use crate::tokens::{T, t};
@@ -76,7 +76,7 @@ fn lit_u64(n: u64) -> T {
 }
 
 /// The Rust type a signature names.
-fn rust_ty(sym: &str) -> R<T> {
+pub(super) fn rust_ty(sym: &str) -> R<T> {
     Ok(match sym {
         "value" => path_of("crate::value::Value"),
         "word" => word_ty(),
@@ -85,7 +85,9 @@ fn rust_ty(sym: &str) -> R<T> {
         "pslot" => ptr_ty(false, path_of("crate::value::Value")),
         "func" => ptr_ty(true, path_of("crate::heap::func::Func")),
         "str" => ptr_ty(true, path_of("crate::heap::str::Str")),
-        "site" => ptr_ty(false, path_of("crate::vm::site::Site")),
+        "site" => ptr_ty(true, path_of("crate::vm::site::Site")),
+        "cell" => ptr_ty(true, word_ty()),
+        "grow" => path_of("crate::heap::table::Grow"),
         "usize" => t().id("usize"),
         "i32" => t().id("i32"),
         "bool" => t().id("bool"),
@@ -153,9 +155,14 @@ pub fn payload_ty(sym: &str) -> R<T> {
     })
 }
 
+/// The payload type of a coded prim's slot at a use of `kind`: an `opt` row's `opt-` is not part of it.
+pub fn slot_payload(kind: Kind, ret: &str) -> R<T> {
+    payload_ty(if kind == Kind::Opt { ret.strip_prefix("opt-").unwrap_or(ret) } else { ret })
+}
+
 /// Whether a signature's type is a static enum (a `case` scrutinee, passed as it is).
 fn is_static(sym: &str) -> bool {
-    matches!(sym, "arith" | "order")
+    matches!(sym, "arith" | "order" | "grow")
 }
 
 pub struct Printer<'p> {
@@ -592,7 +599,8 @@ impl<'p> Printer<'p> {
         let coded = sig.ret.starts_with("opt-");
         let put = |opt: T| t().path(&["crate", "vm", "wire", "Wire", "put"]).paren(opt.p(",").id("out"));
         if coded {
-            let out_param = t().id("out").p(":").p("*").id("mut").path(&["crate", "vm", "wire", "Out"]);
+            let slot = slot_payload(prim.kind, &sig.ret)?;
+            let out_param = t().id("out").p(":").p("*").id("mut").path(&["crate", "vm", "wire", "Out"]).p("<").add(slot).p(">");
             decl = if decl.0.is_empty() { out_param } else { decl.p(",").add(out_param) };
         }
         if let Some(r) = receiver {
