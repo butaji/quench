@@ -220,7 +220,7 @@
 (defprim arith-float opt (prim::arith_float arith value value opt-value) 8 (fn (op x k) (if (is-number x) (float-arith op (number x) (f64 k)) (none))))
 ; The typed forms: the residual's operands are known numbers of one kind, so no float branch (arith-int)
 ; or no kind test (arith-num). Their misses take the exact runtime, as arith's do.
-(defprim arith-int opt (prim::arith_int arith value value opt-value) 9 (fn (op x y) (if (both-int x y) (int-arith op x y) (none))))
+(defprim arith-int opt (prim::arith_int arith value value opt-value) 9 (fn (op x y) (int-arith op x y)))
 (defprim arith-num opt (prim::arith_num arith value value opt-value) 9 (fn (op x y) (if (and (is-number x) (is-number y)) (float-arith op (number x) (number y)) (none))))
 (defprim eq opt (prim::eq value value opt-bool) 12
   (fn (x y)
@@ -460,9 +460,9 @@
 (defprim open-count val (Vm::open_count vm slot usize usize) 4
   (fn (vm from skip)
     (isub (udiv (isub (load (iadd vm (offset-of crate::vm::Vm mtop))) from) (size-of crate::value::Value)) skip)))
-(defprim want val (prim::want usize i32) 1 (fn (c) (isub c 1)))
+(defprim want val (prim::want usize i64) 1 (fn (c) (isub c 1)))
 ; The caller's resume point saved, the callee's record pushed: where it starts.
-(defprim push-fixed opt (Vm::call_fixed vm code func slot usize i32 opt-next) 45
+(defprim push-fixed opt (Vm::call_fixed vm code func slot usize i64 opt-next) 45
   (fn (vm next fp func nargs want)
     (let (fun (frozen (iadd fp (offset-of crate::heap::func::Func fun))))
       (let (base (item func 1))
@@ -480,19 +480,19 @@
                        (store32 (ci-nvar up) 0)
                        (store (vm-ci vm) up)
                        (some entry base))))))))))
-(defprim push-lua frame (Vm::call_lua code func slot usize i32 next) 60)
+(defprim push-lua frame (Vm::call_lua code func slot usize i64 next) 60)
 (defprim func-of val (prim::func_of value func) 1 (fn (f) (address f)))
 ; math.sqrt (the standard library's native) of one number, one result wanted: the root.
-(defprim native-sqrt opt (prim::native_sqrt value value usize i32 opt-value) 6
+(defprim native-sqrt opt (prim::native_sqrt value value usize i64 opt-value) 6
   (fn (f x nargs want)
     (if (is-tag f crate::value::TAG_FUNC)
-        (if (eq (frozen (iadd (address f) (offset-of crate::heap::func::Func native))) crate::vm::prim::MATH_SQRT)
+        (if (eq (frozen (iadd (address f) (offset-of crate::heap::func::Func native))) crate::image::imports::MATH_SQRT)
             (if (and (and (eq nargs 1) (eq want 1)) (is-number x))
                 (some (box-float (fsqrt (number x))))
                 (none))
             (none))
         (none))))
-(defprim invoke frame (Vm::invoke code slot slot usize i32 next) 30)
+(defprim invoke frame (Vm::invoke code slot slot usize i64 next) 30)
 ; A tail call of a Lua closure taking no variable arguments, from a frame without open upvalues
 ; or variable arguments, that fits: the callee and its arguments move down over the frame (a
 ; forward copy), the missing parameters are nil, and the record is the callee's: where it starts.

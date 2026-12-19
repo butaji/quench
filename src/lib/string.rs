@@ -6,7 +6,7 @@ use super::{format, set_field_fn, strmatch};
 use crate::value::{TAG_STR, Value};
 use crate::vm::{Args, NativeFn, Vm};
 
-const FUNCTIONS: &[(&str, NativeFn)] = &[
+pub(crate) const FUNCTIONS: &[(&str, NativeFn)] = &[
     ("format", format::format),
     ("find", strmatch::find),
     ("match", strmatch::matched),

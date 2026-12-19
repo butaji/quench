@@ -9,7 +9,7 @@ use std::cell::Cell;
 use crate::value::Value;
 use crate::vm::{Args, NativeFn, Vm};
 
-const NATIVES: &[(&str, NativeFn)] = &[
+pub const NATIVES: &[(&str, NativeFn)] = &[
     ("global-get", global_get),
     ("global-set!", global_set),
     ("with-return", with_escape),

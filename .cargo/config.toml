@@ -2,8 +2,8 @@
 # pages (about 1.7 MB) rather than glibc's shared images. Host target is used by default so macOS
 # and Linux both build natively without passing `--target`.
 
-# Static non-PIE musl executable with lld: `src/image/elf.rs` expects `ET_EXEC`, and lld
-# (`/usr/bin/ld.lld`) links the musl binaries about half again faster than the default linker.
+# Static musl executable with lld (`/usr/bin/ld.lld`), which links the musl binaries about half again
+# faster than the default linker.
 [target.x86_64-unknown-linux-musl]
 rustflags = [
     "-D", "warnings",
@@ -28,3 +28,6 @@ RUSTC_BOOTSTRAP = "1"
 # aarch64 Linux musl binaries are linked by the cross gcc (the host `cc` cannot link aarch64).
 [target.aarch64-unknown-linux-musl]
 linker = "aarch64-linux-gnu-gcc"
+
+[target.'cfg(target_os = "linux")']
+rustflags = ["-Z", "plt=yes"]

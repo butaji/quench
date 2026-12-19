@@ -150,8 +150,12 @@
 
 ; ---- the function being compiled ----
 
+; The loop, label and goto tables are made when first written (`qe-slot-table`): most functions have none.
 (define (qe-new-func p outer me arity vararg)
-  (list p outer (table) 0 (table) 0 0 0 0 (table) 0 (table) 0 (table) 0 me arity vararg 0))
+  (list p outer (table) 0 (table) 0 0 0 0 0 0 0 0 0 0 me arity vararg 0))
+(define (qe-slot-table i)
+  (let ((t (get QE-F i)))
+    (if (= t 0) (let ((n (table))) (put! QE-F i n) n) t)))
 
 ; Compiles a nested function `name` of `params` (names; vararg when the last is `...` was
 ; stripped) with `body` (a table of forms from index from), and returns its prototype handle.
@@ -1068,7 +1072,7 @@
 ; Compiles body as the loop whose locals start at base; the breaks it emitted.
 (define (qe-looped base body)
   (let ((rec (list base (table))) (nl (get QE-F QE-F-NLABELS)) (nv (get QE-F QE-F-NVARS)) (n (+ (get QE-F QE-F-NLOOPS) 1)))
-    (put! (get QE-F QE-F-LOOPS) n rec)
+    (put! (qe-slot-table QE-F-LOOPS) n rec)
     (put! QE-F QE-F-NLOOPS n)
     (body)
     (qe-drop-labels nl nv)
@@ -1136,27 +1140,31 @@
   (if (not (= (qe-argc x) 1)) (fail "qc: (label name)"))
   (let ((name (qe-arg x 1)))
     (if (qe-find-label name) (fail (.. "qc: label '" name "' already defined")))
-    (let ((pc (qe-pc)) (level (qe-mark)) (nlocals (get QE-F QE-F-NVARS))
-           (hits (table)) (rest (table)) (i 1) (ng (get QE-F QE-F-NGOTOS)) (j 1))
-      (while (<= i ng)
-        (let ((g (get (get QE-F QE-F-GOTOS) i)))
-          (if (= (get g QE-G-NAME) name) (qe-push hits g) (qe-push rest g)))
-        (set! i (+ i 1)))
-      (qe-set-gotos rest)
-      (while (<= j (len hits))
-        (let ((g (get hits j)))
-          (if (< (get g QE-G-LEVEL) level) (fail (.. "qc: <goto " name "> jumps into the scope of a local")))
-          (if (get g QE-G-CLOSE) (patch-a (qe-p) (get g QE-G-CLOSE) level))
-          (qe-patch-to (get g QE-G-JMP) pc))
-        (set! j (+ j 1)))
+    (let ((pc (qe-pc)) (level (qe-mark)) (nlocals (get QE-F QE-F-NVARS)) (ng (get QE-F QE-F-NGOTOS)))
+      (if (> ng 0) (qe-resolve-gotos name pc level ng))
       (qe-push-label (list name pc level nlocals)))))
+
+; The gotos waiting for label `name` at pc, of the ng pending: they jump to it; the rest stay pending.
+(define (qe-resolve-gotos name pc level ng)
+  (let ((hits (table)) (rest (table)) (i 1) (j 1))
+    (while (<= i ng)
+      (let ((g (get (get QE-F QE-F-GOTOS) i)))
+        (if (= (get g QE-G-NAME) name) (qe-push hits g) (qe-push rest g)))
+      (set! i (+ i 1)))
+    (qe-set-gotos rest)
+    (while (<= j (len hits))
+      (let ((g (get hits j)))
+        (if (< (get g QE-G-LEVEL) level) (fail (.. "qc: <goto " name "> jumps into the scope of a local")))
+        (if (get g QE-G-CLOSE) (patch-a (qe-p) (get g QE-G-CLOSE) level))
+        (qe-patch-to (get g QE-G-JMP) pc))
+      (set! j (+ j 1)))))
 
 (define (qe-set-gotos gotos)
   (put! QE-F QE-F-GOTOS gotos)
   (put! QE-F QE-F-NGOTOS (len gotos)))
 (define (qe-push-label l)
   (let ((n (+ (get QE-F QE-F-NLABELS) 1)))
-    (put! (get QE-F QE-F-LABELS) n l)
+    (put! (qe-slot-table QE-F-LABELS) n l)
     (put! QE-F QE-F-NLABELS n)))
 
 (define (qe-goto x)
@@ -1170,7 +1178,7 @@
         (let ((close (if (qe-captured-from 0) (qe-emit-pc (op-code "Close") 0 0 0 0) #f))
                (jmp (qe-jump))
                (n (+ (get QE-F QE-F-NGOTOS) 1)))
-          (put! (get QE-F QE-F-GOTOS) n (list name jmp close level))
+          (put! (qe-slot-table QE-F-GOTOS) n (list name jmp close level))
           (put! QE-F QE-F-NGOTOS n)))))
 
 ; Drops the labels defined since `nlabels`, or among locals past `kept`: their scope ended.

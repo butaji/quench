@@ -68,8 +68,9 @@ const GROWTH: usize = 2;
 
 /// How a new string key may extend the shape: a store whose key is a constant of the code
 /// (`Create`) builds the transition tree; a dynamic store only follows it.
+// A word, not a byte, as `vm::arith::Arith` is: a shim's parameter (src/clif/call.rs).
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
+#[repr(u64)]
 pub enum Grow {
     Create,
     Follow,

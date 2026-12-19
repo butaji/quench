@@ -4,6 +4,9 @@
 //! the runtime compares it once at startup. Code compiled into an image (`.qcode`) calls through
 //! the table's slots, so it stays valid across a bootstrap rebuild that keeps the hash.
 
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use crate::vm::NativeFn;
 
 /// The table's identification and format version.
@@ -15,6 +18,8 @@ const SIGNATURE: &str = "native(&mut Vm, Args) -> Result<usize, Value>";
 const GROUPS: &[(&str, &[(&str, NativeFn)])] = &[
     ("stdlib", crate::qc::native::stdlib::NATIVES),
     ("stdlib.prims", crate::qc::native::stdlib::PRIMS),
+    ("base", crate::lib::base::FUNCTIONS),
+    ("string", crate::lib::string::FUNCTIONS),
     ("math", crate::lib::math::FUNCS),
     ("os", crate::lib::os::FUNCS),
     ("io", crate::lib::io::FUNCS),
@@ -23,6 +28,8 @@ const GROUPS: &[(&str, &[(&str, NativeFn)])] = &[
     ("qc", crate::qc::primitives::PRIMITIVES),
     ("qc.va", crate::qc::varargs::NATIVES),
     ("qc.lib", crate::qc::library::ENTRIES),
+    ("qc.mix", crate::qc::mixrt::NATIVES),
+    ("qc.call", &[("stdlib", crate::qc::native::stdlib::call_native), ("luagen", crate::qc::native::luagen::call_native), ("emit", crate::qc::native::emit::call_native)]),
 ];
 
 const fn count() -> usize {
@@ -67,6 +74,97 @@ const fn abi() -> u64 {
 }
 
 pub const ABI: u64 = abi();
+
+/// Natives that are not imports (a test's program, a dev session's): they take the indices after the
+/// imports', in this process only. An image's heap holds none (its startup makes only imports).
+static EXTRA: Mutex<Vec<NativeFn>> = Mutex::new(Vec::new());
+
+/// The import index of the last native `index_of` found: the natives of a group are made in table
+/// order, so the next one is usually the entry after it.
+static HINT: AtomicUsize = AtomicUsize::new(0);
+
+/// The index of `f`: a native in an image's heap is named by it, not by its address.
+pub fn index_of(f: NativeFn) -> usize {
+    let hint = HINT.load(Ordering::Relaxed);
+    let next = (hint + 1) % COUNT;
+    for i in [hint, next] {
+        if IMPORTS.entries[i] as usize == f as usize {
+            HINT.store(i, Ordering::Relaxed);
+            return i;
+        }
+    }
+    if let Some(i) = IMPORTS.entries.iter().position(|&e| e as usize == f as usize) {
+        HINT.store(i, Ordering::Relaxed);
+        return i;
+    }
+    let mut extra = EXTRA.lock().unwrap_or_else(|e| e.into_inner());
+    let k = extra.iter().position(|&e| e as usize == f as usize).unwrap_or_else(|| {
+        extra.push(f);
+        extra.len() - 1
+    });
+    COUNT + k
+}
+
+/// Whether every native made so far is an import: an image's heap must hold only those.
+pub fn only_imports() -> bool {
+    EXTRA.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+}
+
+/// The native function of index `index`.
+#[inline(always)]
+pub fn native(index: usize) -> NativeFn {
+    match IMPORTS.entries.get(index) {
+        Some(&f) => f,
+        None => extra(index),
+    }
+}
+
+/// A native that is not an import: out of line, so that a call site holds no lock.
+#[cold]
+#[inline(never)]
+fn extra(index: usize) -> NativeFn {
+    EXTRA.lock().unwrap_or_else(|e| e.into_inner())[index - COUNT]
+}
+
+const fn same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The `native` word of the import `name` of `group` (its index plus one), a constant: the code of
+/// an image compares a function's native word with it.
+const fn word_of(group: &str, name: &str) -> usize {
+    let (mut before, mut g) = (0, 0);
+    while g < GROUPS.len() {
+        let (key, entries) = GROUPS[g];
+        if same(key, group) {
+            let mut i = 0;
+            while i < entries.len() {
+                if same(entries[i].0, name) {
+                    return before + i + 1;
+                }
+                i += 1;
+            }
+            panic!("no such native in the group");
+        }
+        before += entries.len();
+        g += 1;
+    }
+    panic!("no such import group")
+}
+
+/// The `native` word of `math.sqrt`, the native a call computes in place.
+pub const MATH_SQRT: usize = word_of("stdlib", "math.sqrt");
 
 #[repr(C)]
 pub struct Imports {

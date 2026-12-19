@@ -246,7 +246,7 @@ impl Vm {
         }
         let fp = f.as_ptr::<Func>();
         // SAFETY: a live function.
-        if let Some(nf) = unsafe { (*fp).native } {
+        if let Some(nf) = unsafe { (*fp).native() } {
             self.call_native(nf, func, *nargs, MULTI)?;
             // SAFETY: `mtop` is at or above `func` after a call.
             return Ok(unsafe { self.mtop.offset_from(func) } as usize);

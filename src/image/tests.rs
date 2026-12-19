@@ -1,4 +1,3 @@
-use super::elf::{PT_LOAD, phdrs};
 use super::layout::{PAGE, QCODE_BASE, QDATA_BASE, QDATA_RESERVE};
 use super::*;
 
@@ -16,6 +15,15 @@ fn image(n: usize, used: &[usize], abi: u64) -> Vec<u8> {
     b[m..m + MAGIC.len()].copy_from_slice(&MAGIC);
     b[a..a + size_of::<u64>()].copy_from_slice(&abi.to_le_bytes());
     b
+}
+
+/// `bytes` as the file of an executable: written, opened, and unlinked (the open file stays).
+fn file_of(bytes: &[u8]) -> File {
+    let path = std::env::temp_dir().join(format!("qlimg-test-{}-{}", std::process::id(), bytes.len()));
+    std::fs::write(&path, bytes).expect("a test file");
+    let file = File::open(&path).expect("a test file");
+    std::fs::remove_file(&path).expect("a test file");
+    file
 }
 
 #[test]
@@ -36,38 +44,31 @@ fn short_zero_runs_stay_in_the_file() {
 }
 
 #[test]
-fn segments_are_appended_with_a_mapped_table() {
-    let boot = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+fn the_segments_are_read_back_at_page_aligned_offsets() {
     let qdata = image(1, &[0], imports::ABI);
-    let exe = executable(&boot, b"code", &qdata).unwrap();
-    let all = phdrs(&exe).unwrap();
-    assert!(phdrs(&boot).unwrap().iter().filter(|p| p.kind != elf::PT_PHDR).all(|p| all.contains(p)));
-    // One PT_PHDR, naming the table: musl takes the load base from the last one it reads.
-    let phdr_entries: Vec<_> = all.iter().filter(|p| p.kind == elf::PT_PHDR).collect();
-    assert_eq!(phdr_entries.len(), 1);
-    let load = |vaddr: usize| *all.iter().find(|p| p.kind == PT_LOAD && p.vaddr as usize == vaddr).unwrap();
-    let table = load(phdr_entries[0].vaddr as usize);
-    // qemu-user's AT_PHDR is the first load's base plus e_phoff: the table is where that names it.
-    let first = *phdrs(&boot).unwrap().iter().find(|p| p.kind == PT_LOAD).unwrap();
-    assert_eq!(table.vaddr, first.vaddr - first.offset + table.offset);
-    assert_eq!(phdrs(&exe).unwrap().len() * elf::PHDR_SIZE, table.filesz as usize);
-    let at = |p: elf::Phdr| &exe[p.offset as usize..(p.offset + p.filesz) as usize];
-    assert_eq!(at(load(QCODE_BASE)), b"code");
-    assert_eq!(at(load(QDATA_BASE)), &qdata[..]);
-    assert!(all.iter().all(|p| p.kind != PT_LOAD || p.offset % PAGE as u64 == p.vaddr % PAGE as u64));
+    let exe = executable(b"bootstrap", b"code", &qdata).unwrap();
+    let segs = trailer::read(&file_of(&exe)).unwrap().expect("an image");
+    let code = segs.iter().find(|s| s.vaddr == QCODE_BASE).expect(".qcode");
+    assert_eq!((code.offset % PAGE, &exe[code.offset..code.offset + code.filesz]), (0, &b"code"[..]));
+    let data = segs.iter().find(|s| s.vaddr == QDATA_BASE).expect(".qdata");
+    assert_eq!((data.offset % PAGE, &exe[data.offset..data.offset + data.filesz]), (0, &qdata[..]));
+    assert!(exe.starts_with(b"bootstrap"));
+}
+
+#[test]
+fn an_executable_without_an_image_reads_none() {
+    assert!(trailer::read(&file_of(b"bootstrap bytes")).unwrap().is_none());
 }
 
 #[test]
 fn an_image_cannot_take_a_second_image() {
-    let boot = std::fs::read(std::env::current_exe().unwrap()).unwrap();
-    let once = executable(&boot, &[], &image(1, &[0], imports::ABI)).unwrap();
+    let once = executable(b"bootstrap", &[], &image(1, &[0], imports::ABI)).unwrap();
     assert!(executable(&once, &[], &image(1, &[0], imports::ABI)).is_err());
 }
 
 #[test]
 fn an_image_of_other_imports_is_refused() {
-    let boot = std::fs::read(std::env::current_exe().unwrap()).unwrap();
-    let err = executable(&boot, &[], &image(1, &[0], !imports::ABI)).unwrap_err();
+    let err = executable(b"bootstrap", &[], &image(1, &[0], !imports::ABI)).unwrap_err();
     assert!(err.contains("ABI"), "{err}");
 }
 
