@@ -49,11 +49,6 @@
 (define INTL-GRANDFATHERED
   (intl-tbl-from-pairs "art-lojban:jbo zh-guoyu:zh zh-hakka:hak zh-min-nan:nan zh-xiang:hsn zh-yue:yue"))
 
-(define INTL-UNIT-SYMS
-  (intl-tbl-from-pairs "kilometer-per-hour:km/h mile-per-hour:mph meter-per-second:m/s kilometer:km meter:m centimeter:cm millimeter:mm mile:mi foot:ft inch:in kilogram:kg gram:g pound:lb liter:L celsius:°C fahrenheit:°F degree:° percent:% byte:byte bit:bit"))
-
-(define INTL-UNIT-SHORT (intl-tbl-from-pairs "second:sec minute:min hour:hr day:day week:wk month:mo year:yr"))
-(define INTL-UNIT-NARROW (intl-tbl-from-pairs "second:s minute:m hour:h day:d week:w month:m year:y"))
 (define INTL-CUR-SYMS (intl-tbl-from-pairs "EUR:€ GBP:£ JPY:¥ CNY:CN¥"))
 (define INTL-MONTHS (intl-words "January February March April May June July August September October November December"))
 (define INTL-DUR-NARROW (intl-tbl-from-pairs "year:y month:m week:w day:d hour:h minute:m second:s millisecond:ms microsecond:μs nanosecond:ns"))
@@ -432,10 +427,6 @@
         (else e)))
 
 (define (intl-log10-floor mag) (intl-log10-loop mag 0))
-
-(define (intl-unit-symbol unit disp)
-  (let ((u (rawget (if (= disp "narrow") INTL-UNIT-NARROW INTL-UNIT-SHORT) unit)))
-    (if (not (es-nil? u)) u (intl-get-or INTL-UNIT-SYMS unit unit))))
 
 (define (intl-currency-symbol cur disp loc)
   (cond ((or (= disp "code") (= disp "name")) cur)

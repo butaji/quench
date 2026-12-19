@@ -23,9 +23,6 @@
 (define (tm-upper? ch)
   (and (not (es-nil? ch)) (>= ch 65) (<= ch 90)))
 
-(define (tm-alnum? ch)
-  (or (tm-digit? ch) (tm-lower? ch) (tm-upper? ch)))
-
 (define (tm-sign? ch)
   (or (= ch 43) (= ch 45)))
 
@@ -252,10 +249,6 @@
         ((es-object-or-fn? v) v)
         (else (es-throw-type-error "Options must be an object or undefined"))))
 
-(define (tm-bigint-to-num v)
-  (cond ((es-bigint? v) (es-str-to-num (rawget v ES-PRIM-VAL)))
-        ((es-num? v) v)
-        (else (es-to-num v))))
 
 (define (tm-req-bigint-ns v)
   (cond ((es-bigint? v) (es-str-to-num (rawget v ES-PRIM-VAL)))
