@@ -42,13 +42,20 @@ pub struct RegionCell {
 /// keeps the `Code` while the function lives, `vm::clif`); dropping it frees the memory.
 pub struct Code {
     entry: usize,
+    /// The cells the region is entered at (`build`): the others keep their handlers.
+    entries: FastSet<usize>,
     module: Option<JITModule>,
 }
 
 impl Code {
-    /// The region's entry: a handler of the handler convention, taking any cell of the region as its pc.
+    /// The region's entry: a handler of the handler convention, taking an entry cell as its pc.
     pub fn entry(&self) -> usize {
         self.entry
+    }
+
+    /// Whether the cell at `addr` enters the region.
+    pub fn enters_at(&self, addr: usize) -> bool {
+        self.entries.contains(&addr)
     }
 }
 
@@ -134,21 +141,21 @@ struct Work {
 pub fn compile_region(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<Code> {
     let arena = ArenaMemoryProvider::new_with_size(REGION_CODE).map_err(|e| format!("region code: {e}"))?;
     let mut jit = Jit::new(Some(Box::new(Counted { arena, bytes: 0 })), host)?;
-    let entry = compile_in(&mut jit, host, prog, cells)?;
+    let (entry, entries) = compile_in(&mut jit, host, prog, cells)?;
     // The compile's own state (contexts, the function builder's buffers) goes with this call; the
     // module keeps the declarations its code's relocations name.
     let Jit { module, .. } = jit;
-    Ok(Code { entry, module: Some(module) })
+    Ok(Code { entry, entries, module: Some(module) })
 }
 
-/// Prints and compiles one region into `jit`: returns the region's entry.
-fn compile_in(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell]) -> R<usize> {
+/// Prints and compiles one region into `jit`: returns the region's entry and its entry cells.
+fn compile_in(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell]) -> R<(usize, FastSet<usize>)> {
     let name = "region0".to_string();
     let entry = jit.declare(&name)?;
     let mut declared: Declared = vec![(name.clone(), entry)];
     jit.module.clear_context(&mut jit.ctx);
     jit.fctx = cranelift_frontend::FunctionBuilderContext::new();
-    let (mut work, made) = build(jit, host, prog, cells, &mut declared, entry)?;
+    let (mut work, made, entries) = build(jit, host, prog, cells, &mut declared, entry)?;
     jit.module.define_function(entry, &mut jit.ctx).map_err(|e| format!("region: {e}"))?;
     jit.module.clear_context(&mut jit.ctx);
     // Each cold handler is printed once per region: the cells of the region share it.
@@ -165,14 +172,14 @@ fn compile_in(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell]) 
     jit.module.finalize_definitions().map_err(|e| e.to_string())?;
     let mut all = CENSUS.lock().unwrap_or_else(|e| e.into_inner());
     *all = *all + made;
-    Ok(jit.module.get_finalized_function(entry) as usize)
+    Ok((jit.module.get_finalized_function(entry) as usize, entries))
 }
 
 /// Prints the region's function into the module's context (the caller defines it): the switch,
 /// then every version of every cell. A cell's first version is its own Block (no kinds assumed),
 /// the one the switch enters; a dispatch with kinds makes the version of those kinds, printed
 /// after the ones before it, until none is pending. Returns the cold handlers the cells named.
-fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], declared: &mut Declared, entry: FuncId) -> R<(Vec<Work>, Census)> {
+fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], declared: &mut Declared, entry: FuncId) -> R<(Vec<Work>, Census, FastSet<usize>)> {
     let live = analyze(host, prog, cells)?;
     jit.ctx.func.signature = handler_sig(&jit.module, HANDLER_PARAMS);
     let mut b = FunctionBuilder::new(&mut jit.ctx.func, &mut jit.fctx);
@@ -186,7 +193,11 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     // index; a pc outside the table, or not a cell's start, traps.
     let first = cells.iter().map(|c| c.addr).min().ok_or("a region without cells")?;
     let last = cells.iter().map(|c| c.addr).max().ok_or("a region without cells")?;
-    let own: FastMap<u64, Block> = cells.iter().map(|c| (c.addr as u64, b.create_block())).collect();
+    // The cells entered from outside: the first (a call's), the loop heads and call returns
+    // (`Liveness::entries`), and a revertible cell (entered only through its word). Any other cell
+    // keeps its handler, and its own Block is printed only if a dispatch of the region needs it.
+    let entries: FastSet<usize> = cells.iter().filter(|c| c.addr == first || revertible(&c.op) || live.entries.contains(&(c.addr as u64))).map(|c| c.addr).collect();
+    let own: FastMap<u64, Block> = cells.iter().filter(|c| entries.contains(&c.addr)).map(|c| (c.addr as u64, b.create_block())).collect();
     let trap = b.create_block();
     let slots = (last - first) / size_of::<u64>() + 1;
     let mut table = vec![trap; slots];
@@ -194,7 +205,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     // A cell entered from outside reads the registers its Block holds (`cx::held`) from memory.
     let mut enter: FastMap<u64, Block> = FastMap::default();
     let mut loads = Vec::new();
-    for c in cells {
+    for c in cells.iter().filter(|c| entries.contains(&c.addr)) {
         let addr = c.addr as u64;
         let frame = own_frame(&live, c);
         let to = if frame.cached.is_empty() {
@@ -236,12 +247,16 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
         let mut v = versions.borrow_mut();
         for c in cells {
             let addr = c.addr as u64;
-            v.blocks.insert((addr, (Env::new(), own_frame(&live, c))), own[&addr]);
             // A revertible cell has no versions: a jump to its Block would skip a revert (cx.rs).
+            let Some(&block) = own.get(&addr) else {
+                v.made.insert(addr, 0);
+                continue;
+            };
+            v.blocks.insert((addr, (Env::new(), own_frame(&live, c))), block);
             if !revertible(&c.op) {
                 v.made.insert(addr, 1);
             }
-            v.pending.push((addr, (Env::new(), own_frame(&live, c)), own[&addr]));
+            v.pending.push((addr, (Env::new(), own_frame(&live, c)), block));
         }
     }
     let by_addr: FastMap<u64, &RegionCell> = cells.iter().map(|c| (c.addr as u64, c)).collect();
@@ -294,7 +309,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     b.seal_all_blocks();
     let target = jit.module.target_config();
     b.finalize(target);
-    Ok((work, census.get()))
+    Ok((work, census.get(), entries))
 }
 
 /// The frame a cell's own Block holds (`cx::held`): none for a revertible cell, entered from its
