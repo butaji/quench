@@ -3,14 +3,12 @@
 
 use super::values::{ALL_RESULTS, Out};
 use super::{Compiler, Dst, R, Var};
-use crate::block::Ref;
+use crate::block::{Head, Ref};
 use crate::op::Op;
 use crate::qc::builder::op_named;
 
 /// Items stored per `SetList`, as Lua's compiler flushes (LFIELDS_PER_FLUSH).
 const ITEMS_PER_FLUSH: usize = 50;
-/// The compiler primitive whose op-name argument is resolved to its opcode at compile time.
-const EMIT: &str = "emit";
 /// `Call`'s c for a call whose results are dropped, and for one result.
 const NO_RESULTS: u16 = 1;
 const ONE_RESULT: u16 = 2;
@@ -45,12 +43,11 @@ impl<'h> Compiler<'h> {
     /// a jump to its start with the arguments in the parameters' registers: no callee load and no
     /// frame reuse. It needs fixed arity and no captured local (a jump would not close them).
     fn self_jump(&mut self, head: Ref, args: &'h [Ref]) -> R<bool> {
-        let Some(name) = self.src.sym(head) else { return Ok(false) };
         let f = self.f();
-        if f.vararg || f.me.as_deref() != Some(name) || args.len() != f.arity || f.locals.iter().any(|l| l.captured) {
+        if f.vararg || f.me != Some(head) || args.len() != f.arity || f.locals.iter().any(|l| l.captured) {
             return Ok(false);
         }
-        if !matches!(self.resolve(name)?, Var::Upval(_)) {
+        if !matches!(self.resolve(head)?, Var::Upval(_)) {
             return Ok(false);
         }
         let m = self.mark();
@@ -71,7 +68,7 @@ impl<'h> Compiler<'h> {
         let m = self.mark();
         let base = self.out_base(out)?;
         self.expr(head, Dst::Reg(base))?;
-        let emit_op = self.src.sym(head).is_some_and(|s| s == EMIT && !self.is_bound(s));
+        let emit_op = Head::of(head) == Some(Head::Emit) && !self.is_bound(Head::Emit);
         let open = self.operands(args, open, |c, i, a, r| match c.string_literal(a).and_then(op_named).filter(|_| emit_op && i == 1) {
             Some(op) => {
                 c.emit(Op::LoadI, r, op as u16, 0, 0);

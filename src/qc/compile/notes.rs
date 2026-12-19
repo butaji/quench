@@ -6,13 +6,11 @@
 //! the messages' prefix.
 
 use super::{Compiler, R, Var};
-use crate::block::{Atom, Blocks, Ref};
+use crate::block::{Atom, Blocks, Head, Ref};
 use crate::proto::{VarKind, slot};
 
 /// The separator of a generated name's source name and its uniquing suffix.
 const UNIQUE: char = '%';
-/// The form that gives an expression its source line.
-const AT: &str = "at";
 
 fn source_name(name: &str) -> &str {
     name.rfind(UNIQUE).map_or(name, |i| &name[..i])
@@ -20,8 +18,8 @@ fn source_name(name: &str) -> &str {
 
 /// `(at LINE e)`'s line and `e`, in any store.
 fn at_form(b: &Blocks, e: Ref) -> Option<(Ref, Ref)> {
-    match b.form(e)? {
-        (AT, &[line, inner]) if is_line(b, line) => Some((line, inner)),
+    match b.head_form(e)? {
+        (Head::At, &[line, inner]) if is_line(b, line) => Some((line, inner)),
         _ => None,
     }
 }
@@ -34,7 +32,7 @@ pub(super) fn is_line(b: &Blocks, line: Ref) -> bool {
 impl Compiler<'_> {
     /// `(at LINE e)`'s line and `e`, with `at` unshadowed.
     pub(super) fn at_form(&self, e: Ref) -> Option<(Ref, Ref)> {
-        at_form(self.src, e).filter(|_| !self.is_bound(AT))
+        at_form(self.src, e).filter(|_| !self.is_bound(Head::At))
     }
 
     /// `e` compiled by `f` at source line `line`.
@@ -56,10 +54,10 @@ impl Compiler<'_> {
                 Var::Upval(_) => VarKind::Upvalue,
                 Var::Global => VarKind::Global,
             };
-            return Ok(Some((kind, source_name(s).to_string())));
+            return Ok(Some((kind, source_name(self.sym(s)?).to_string())));
         }
-        Ok(match self.src.form(e) {
-            Some(("get", &[_, k])) if !self.is_bound("get") => self.string_literal(k).map(|k| (VarKind::Field, String::from_utf8_lossy(k).into_owned())),
+        Ok(match self.src.head_form(e) {
+            Some((Head::Get, &[_, k])) if !self.is_bound(Head::Get) => self.string_literal(k).map(|k| (VarKind::Field, String::from_utf8_lossy(k).into_owned())),
             _ => None,
         })
     }

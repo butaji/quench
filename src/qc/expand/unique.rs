@@ -20,16 +20,13 @@ use std::collections::{HashMap, HashSet};
 use super::functions::{Binder, Function, bindings, defined, functions};
 use crate::block::{Blocks, Head, Kind, Ref};
 
-const ASSOC: &str = "assoc";
-const CONJ: &str = "conj";
-const COPY: &str = "copy";
 /// The suffix of a function's entry whose consumed parameters are unique.
 const UNIQUE_ENTRY: &str = "%u";
 /// The forms whose value is a table no one else holds.
-const FRESH: &[&str] = &["table", "list", "list*", ASSOC, CONJ, COPY];
+const FRESH: &[Head] = &[Head::Table, Head::List, Head::ListStar, Head::Assoc, Head::Conj, Head::Copy];
 /// The operations that read a table without keeping it.
-const BORROW: &[&str] = &["get", "len", "kind", "next", "=", "<", "<=", ">", ">=", "not"];
-const LOOPS: &[&str] = &["while", "for", "forin"];
+const BORROW: &[Head] = &[Head::Get, Head::Len, Head::Kind, Head::Next, Head::Same, Head::Lt, Head::Le, Head::Gt, Head::Ge, Head::Not];
+const LOOPS: &[Head] = &[Head::While, Head::For, Head::ForIn];
 
 /// How a variable is used along the worst path: whether it was consumed, and whether it is used
 /// non-linearly (a second consumption, a read after one, a capture, a use in a loop).
@@ -70,16 +67,16 @@ fn uses(b: &Blocks, e: Ref, x: Ref, u: Use) -> Use {
         return u.consume();
     }
     let Some(items) = b.list(e) else { return u };
-    match b.form(e) {
-        Some(("quote", _)) => u,
-        Some(("if", [c, arms @ ..])) => {
+    match b.head_form(e) {
+        Some((Head::Quote, _)) => u,
+        Some((Head::If, [c, arms @ ..])) => {
             let u = uses(b, *c, x, u);
             arms.iter().map(|&a| uses(b, a, x, u)).chain((arms.len() < 2).then_some(u)).fold(u, Use::join)
         }
-        Some(("cond", clauses)) => cond_uses(b, clauses, x, u),
-        Some(("let", [bs, body @ ..])) => let_uses(b, &bindings(b, *bs), body, x, u),
-        Some(("letrec*", [bs, body @ ..])) => letrec_uses(b, &bindings(b, *bs), body, x, u),
-        Some((h, rest)) if h == "fn" || LOOPS.contains(&h) => {
+        Some((Head::Cond, clauses)) => cond_uses(b, clauses, x, u),
+        Some((Head::Let, [bs, body @ ..])) => let_uses(b, &bindings(b, *bs), body, x, u),
+        Some((Head::Letrec, [bs, body @ ..])) => letrec_uses(b, &bindings(b, *bs), body, x, u),
+        Some((h, rest)) if h == Head::Fn || LOOPS.contains(&h) => {
             if rest.iter().any(|&r| occurs(b, r, x)) { Use::SHARED } else { u }
         }
         Some((h, args)) if BORROW.contains(&h) => args.iter().fold(u, |u, &a| if a == x { u.read() } else { uses(b, a, x, u) }),
@@ -190,9 +187,9 @@ impl Program {
     /// Where `x` goes in `e`: whether an update takes it, and the program parameters it is passed to.
     fn flows(&self, b: &Blocks, e: Ref, x: Ref, updated: &mut bool, to: &mut Vec<Param>) {
         let Some(items) = b.list(e) else { return };
-        match b.form(e) {
-            Some(("quote", _)) => {}
-            Some((ASSOC | CONJ, [t, ..])) if *t == x => *updated = true,
+        match b.head_form(e) {
+            Some((Head::Quote, _)) => {}
+            Some((Head::Assoc | Head::Conj, [t, ..])) if *t == x => *updated = true,
             _ => {
                 if let Some(&owner) = items.first().and_then(|h| self.owners.get(h)) {
                     to.extend(items[1..].iter().enumerate().filter(|&(_, a)| *a == x).map(|(j, _)| (owner, j)));
@@ -229,15 +226,14 @@ impl Program {
         if e.kind() == Kind::Sym {
             return env.contains(&e);
         }
-        match b.form(e) {
+        match b.head_form(e) {
             Some((h, _)) if FRESH.contains(&h) => true,
-            Some(("if", [_, a, c])) => self.unique(b, *a, env) && self.unique(b, *c, env),
-            Some(("do", [.., last])) => self.unique(b, *last, env),
-            Some(("let", [bs, body @ ..])) if !body.is_empty() => self.unique(b, body[body.len() - 1], &self.let_env(b, *bs, body, env)),
-            Some(("cond", clauses)) => clauses.iter().all(|&c| matches!(b.list(c), Some([_, .., last]) if self.unique(b, *last, env))),
-            Some(("let-values", [binding, .., last])) => self.unique(b, *last, &self.without(b, *binding, env)),
-            Some(_) => b.list(e).and_then(|i| self.sig(i[0])).is_some_and(|s| s.unique_result),
-            None => false,
+            Some((Head::If, [_, a, c])) => self.unique(b, *a, env) && self.unique(b, *c, env),
+            Some((Head::Do, [.., last])) => self.unique(b, *last, env),
+            Some((Head::Let, [bs, body @ ..])) if !body.is_empty() => self.unique(b, body[body.len() - 1], &self.let_env(b, *bs, body, env)),
+            Some((Head::Cond, clauses)) => clauses.iter().all(|&c| matches!(b.list(c), Some([_, .., last]) if self.unique(b, *last, env))),
+            Some((Head::LetValues, [binding, .., last])) => self.unique(b, *last, &self.without(b, *binding, env)),
+            _ => b.list(e).and_then(|i| self.sig(*i.first()?)).is_some_and(|s| s.unique_result),
         }
     }
 
@@ -278,7 +274,7 @@ pub fn lower(b: &mut Blocks, forms: &[Ref]) -> Vec<Ref> {
 /// Whether `e` holds an `assoc` or `conj` form anywhere.
 fn updates(b: &Blocks, e: Ref) -> bool {
     let Some(items) = b.list(e) else { return false };
-    matches!(items.first().and_then(|&h| b.sym(h)), Some(ASSOC | CONJ)) || items.iter().any(|&i| updates(b, i))
+    matches!(items.first().and_then(|&h| Head::of(h)), Some(Head::Assoc | Head::Conj)) || items.iter().any(|&i| updates(b, i))
 }
 
 struct Rewrite<'p, 'b> {
@@ -320,7 +316,7 @@ impl Rewrite<'_, '_> {
         let entry = self.p.entries[&name];
         let env = self.p.entry_env(name, func);
         let unique = func.body.iter().map(|&e| self.expr(e, &env)).collect();
-        let copy = self.sym(COPY);
+        let copy = Ref::head(Head::Copy);
         let args: Vec<Ref> = func.params.iter().zip(&consumed).map(|(&p, &c)| if c { self.node([copy, p]) } else { p }).collect();
         let call = self.node(std::iter::once(entry).chain(args));
         vec![(entry, unique), (name, vec![call])]
@@ -341,36 +337,36 @@ impl Rewrite<'_, '_> {
         }
         let lambda = self.node([Ref::head(Head::Fn), ps].into_iter().chain(body));
         match binder {
-            Binder::Set => {
-                let set = self.sym("set!");
-                self.node([set, name, lambda])
-            }
+            Binder::Set => self.node([Ref::head(Head::Set), name, lambda]),
             _ => self.node([name, lambda]),
         }
     }
 
     fn expr(&mut self, e: Ref, env: &HashSet<Ref>) -> Ref {
-        let Some((h, args)) = self.b.form(e).map(|(h, args)| (h.to_owned(), args.to_vec())) else {
-            let Some(items) = self.b.list(e).map(<[Ref]>::to_vec) else { return e };
+        let Some(items) = self.b.list(e).map(<[Ref]>::to_vec) else { return e };
+        // A form is a list headed by a symbol; a call of a program function is one too, its head
+        // not a predeclared head.
+        let Some(&first) = items.first().filter(|&&h| self.b.sym(h).is_some()) else {
             let out: Vec<Ref> = items.iter().map(|&i| self.expr(i, env)).collect();
             return self.node(out);
         };
-        match (h.as_str(), args.as_slice()) {
-            ("quote", _) => e,
-            ("define" | "set!", _) if let Some((name, func)) = self.program_function(e) => {
+        let args = &items[1..];
+        match (Head::of(first), args) {
+            (Some(Head::Quote), _) => e,
+            (Some(Head::Define | Head::Set), _) if let Some((name, func)) = self.program_function(e) => {
                 let defs = self.definitions(name, &func);
                 if let [one] = defs[..] { one } else { self.node(std::iter::once(Ref::head(Head::Do)).chain(defs)) }
             }
-            ("let", [bs, body @ ..]) if !body.is_empty() => self.let_(*bs, body, env),
-            ("letrec*", [bs, body @ ..]) => self.letrec(*bs, body, env),
-            ("fn", [ps, body @ ..]) => {
+            (Some(Head::Let), [bs, body @ ..]) if !body.is_empty() => self.let_(*bs, body, env),
+            (Some(Head::Letrec), [bs, body @ ..]) => self.letrec(*bs, body, env),
+            (Some(Head::Fn), [ps, body @ ..]) => {
                 let inner: HashSet<Ref> = env.iter().copied().filter(|&v| !occurs(self.b, *ps, v)).collect();
                 let body: Vec<Ref> = body.iter().map(|&x| self.expr(x, &inner)).collect();
                 self.node([Ref::head(Head::Fn), *ps].into_iter().chain(body))
             }
-            (ASSOC, [t, k, v]) => self.update(ASSOC, *t, &[*k, *v], env),
-            (CONJ, [t, v]) => self.update(CONJ, *t, &[*v], env),
-            _ => self.call(e, &args, env),
+            (Some(Head::Assoc), [t, k, v]) => self.update(Head::Assoc, *t, &[*k, *v], env),
+            (Some(Head::Conj), [t, v]) => self.update(Head::Conj, *t, &[*v], env),
+            _ => self.call(e, args, env),
         }
     }
 
@@ -402,17 +398,15 @@ impl Rewrite<'_, '_> {
         }
         let bs = self.node(out);
         let body: Vec<Ref> = body.iter().map(|&x| self.expr(x, &inner)).collect();
-        let head = self.sym("letrec*");
-        self.node([head, bs].into_iter().chain(body))
+        self.node([Ref::head(Head::Letrec), bs].into_iter().chain(body))
     }
 
     /// An update of `t`: in place if `t` is unique, else the copying primitive itself.
-    fn update(&mut self, op: &str, t: Ref, rest: &[Ref], env: &HashSet<Ref>) -> Ref {
+    fn update(&mut self, op: Head, t: Ref, rest: &[Ref], env: &HashSet<Ref>) -> Ref {
         let target = self.expr(t, env);
         let rest: Vec<Ref> = rest.iter().map(|&x| self.expr(x, env)).collect();
         if !self.p.unique(self.b, t, env) {
-            let op = self.sym(op);
-            return self.node([op, target].into_iter().chain(rest));
+            return self.node([Ref::head(op), target].into_iter().chain(rest));
         }
         if t.kind() == Kind::Sym {
             let put = self.place(op, target, &rest);
@@ -427,8 +421,8 @@ impl Rewrite<'_, '_> {
     }
 
     /// `(put! u k v)` for `(assoc u k v)`, `(put! u (+ (len u) 1) v)` for `(conj u v)`.
-    fn place(&mut self, op: &str, u: Ref, rest: &[Ref]) -> Ref {
-        let key = if op == CONJ {
+    fn place(&mut self, op: Head, u: Ref, rest: &[Ref]) -> Ref {
+        let key = if op == Head::Conj {
             let len = self.node([Ref::head(Head::Len), u]);
             let one = self.b.int(1);
             vec![self.node([Ref::head(Head::Add), len, one])]
