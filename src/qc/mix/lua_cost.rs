@@ -133,7 +133,9 @@ laws! {
 /// EXPECTED_RATIO until it does).
 #[law]
 fn generated_lua_compiler_is_cheapest() {
-    let ratios: Vec<(String, f64)> = stems(AWFY_DIR).into_iter().map(|n| {
+    // QL_AWFY names one program, to measure it alone (callgrind).
+    let only = std::env::var("QL_AWFY").ok();
+    let ratios: Vec<(String, f64)> = stems(AWFY_DIR).into_iter().filter(|n| only.as_ref().is_none_or(|o| o == n)).map(|n| {
         let (g, h) = costs(&n);
         let r = g.as_secs_f64() / h.as_secs_f64();
         (n, r)

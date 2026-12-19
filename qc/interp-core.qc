@@ -11,7 +11,12 @@
 ; An environment is a static list (name cell rest), nil when empty. Functions take up to nine
 ; parameters, calls up to nine arguments.
 
-(define STRUCTURAL '("ic-lookup" "ic-vals" "ic-vals*" "ic-params" "ic-bind"))
+(define STRUCTURAL '("ic-lookup" "ic-extend" "ic-facts" "ic-vals" "ic-vals*" "ic-params" "ic-bind"))
+
+; env extended by `name` bound to `val`. Each entry carries the facts of the chunk it is in
+; (its fourth item, nil for a language that states none), so they are found with no walk.
+(define (ic-extend env name val) (list name val env (ic-facts env)))
+(define (ic-facts env) (if env (get env 4) nil))
 
 (define (ic-lookup env name)
   (cond ((not env) nil)
@@ -37,7 +42,7 @@
   (fn-cells (ic-params ps i env) #t
     (fn (cs ...)
       (let ((va (call* va-pack (...))))
-        (ic-body body (list "..." va (ic-bind (ic-params ps i env) cs 1 env)))))))
+        (ic-body body (ic-extend (ic-bind (ic-params ps i env) cs 1 env) "..." va))))))
 
 ; The fixed parameters ps[i..] (a trailing "..." is QuenchCode's vararg mark) as the static list
 ; (name mut rest).
@@ -48,7 +53,7 @@
 
 ; env extended by each parameter of `params` bound to its cell cs[j..], in order.
 (define (ic-bind params cs j env)
-  (if (not params) env (ic-bind (get params 3) cs (+ j 1) (list (get params 1) (get cs j) env))))
+  (if (not params) env (ic-bind (get params 3) cs (+ j 1) (ic-extend env (get params 1) (get cs j)))))
 
 ; Argument i of a call whose arguments are es[first..].
 (define (ic-arg es first i env) (ic-ev (get es (+ first (- i 1))) env))

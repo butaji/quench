@@ -355,7 +355,7 @@
 
 (define (at-prim e fi)
   (let ((n (- (len e) 2)) (op (get e 2)))
-    (at-from (list (cond ((not (st? e)) "PD") ((get N-ARY op) "PN") ((= n 1) "P1") ((= n 2) "P2") (else "PN")) op)
+    (at-from (list (cond ((not (st? e)) "PD") ((get N-ARY op) "PN") ((= n 1) "P1") ((= n 2) "P2") ((= n 3) "P3") (else "PN")) op)
              e 3 fi)))
 
 (define AT (table))
