@@ -72,6 +72,8 @@ impl Fun {
     fn translate(&mut self) {
         if self.code.is_empty() {
             (self.code, self.starts) = code::translate(&self.ins, &self.consts, &self.name);
+            #[cfg(feature = "clif")]
+            super::clif::mark_function(&mut self.code, &self.starts);
             self.ins = Box::default();
             self.entry = self.code.as_ptr();
         }

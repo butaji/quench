@@ -260,20 +260,66 @@ fn js_num_to_fixed(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 fn format_exp_str(x: f64, frac: Option<usize>) -> String {
     let x = if x == 0.0 { 0.0 } else { x };
-    let raw = match frac {
-        Some(d) => format!("{x:.*e}", d),
-        None => format!("{x:e}"),
+    let Some(d) = frac else {
+        let raw = format!("{x:e}");
+        if let Some((mant, exp_s)) = raw.split_once('e')
+            && let Ok(exp) = exp_s.parse::<i32>()
+        {
+            return if exp >= 0 {
+                format!("{mant}e+{exp}")
+            } else {
+                format!("{mant}e{exp}")
+            };
+        }
+        return raw;
     };
-    if let Some((mant, exp_s)) = raw.split_once('e')
-        && let Ok(exp) = exp_s.parse::<i32>()
-    {
-        return if exp >= 0 {
-            format!("{mant}e+{exp}")
+    let sign = if x.is_sign_negative() { "-" } else { "" };
+    if x == 0.0 {
+        return if d == 0 {
+            format!("{sign}0e+0")
         } else {
-            format!("{mant}e{exp}")
+            format!("{sign}0.{}e+0", "0".repeat(d))
         };
     }
-    raw
+    // Extract exact shortest decimal digits & exponent, then round half-away-from-zero.
+    let base = format!("{:e}", x.abs());
+    let (mant_s, exp_s) = base.split_once('e').unwrap_or((&base, "0"));
+    let mut exp: i32 = exp_s.parse().unwrap_or(0);
+    let mut digits: Vec<u8> = mant_s.bytes().filter(|b| b.is_ascii_digit()).collect();
+    let keep = d + 1;
+    if digits.len() > keep {
+        let round_up = digits[keep] >= b'5';
+        digits.truncate(keep);
+        if round_up {
+            let mut carry = true;
+            for b in digits.iter_mut().rev() {
+                if !carry {
+                    break;
+                }
+                if *b == b'9' {
+                    *b = b'0';
+                } else {
+                    *b += 1;
+                    carry = false;
+                }
+            }
+            if carry {
+                digits.fill(b'0');
+                digits[0] = b'1';
+                exp += 1;
+            }
+        }
+    } else if digits.len() < keep {
+        digits.resize(keep, b'0');
+    }
+    let lead = digits[0] as char;
+    let exp_fmt = if exp >= 0 { format!("e+{exp}") } else { format!("e{exp}") };
+    if d == 0 {
+        format!("{sign}{lead}{exp_fmt}")
+    } else {
+        let tail = std::str::from_utf8(&digits[1..]).unwrap_or("");
+        format!("{sign}{lead}.{tail}{exp_fmt}")
+    }
 }
 
 fn js_num_to_exp(vm: &mut Vm, a: Args) -> Result<usize, Value> {
@@ -769,6 +815,18 @@ fn encode_uri_with(s: &str, unescaped: impl Fn(u8) -> bool) -> String {
     out
 }
 
+fn decode_hex_byte(bytes: &[u8], i: usize) -> Result<u8, &'static str> {
+    if i + 2 >= bytes.len() || bytes[i] != b'%' {
+        return Err("URIError: URI malformed");
+    }
+    let h1 = (bytes[i + 1] as char).to_digit(16);
+    let h2 = (bytes[i + 2] as char).to_digit(16);
+    match (h1, h2) {
+        (Some(a), Some(b)) => Ok(((a << 4) | b) as u8),
+        _ => Err("URIError: URI malformed"),
+    }
+}
+
 fn decode_uri_bytes(s: &str, preserve_reserved: bool) -> Result<String, &'static str> {
     const RESERVED: &[u8] = b";/?:@&=+$,#";
     let bytes = s.as_bytes();
@@ -776,22 +834,55 @@ fn decode_uri_bytes(s: &str, preserve_reserved: bool) -> Result<String, &'static
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' {
-            if i + 2 >= bytes.len() {
-                return Err("URIError: URI malformed");
-            }
-            let h1 = (bytes[i + 1] as char).to_digit(16);
-            let h2 = (bytes[i + 2] as char).to_digit(16);
-            match (h1, h2) {
-                (Some(a), Some(b)) => {
-                    let dec = ((a << 4) | b) as u8;
-                    if preserve_reserved && RESERVED.contains(&dec) {
-                        out.extend_from_slice(&bytes[i..i + 3]);
-                    } else {
-                        out.push(dec);
-                    }
-                    i += 3;
+            let b0 = decode_hex_byte(bytes, i)?;
+            if b0 < 0x80 {
+                if preserve_reserved && RESERVED.contains(&b0) {
+                    out.extend_from_slice(&bytes[i..i + 3]);
+                } else {
+                    out.push(b0);
                 }
-                _ => return Err("URIError: URI malformed"),
+                i += 3;
+            } else if (0xC2..=0xDF).contains(&b0) {
+                let b1 = decode_hex_byte(bytes, i + 3)?;
+                if (b1 & 0xC0) != 0x80 {
+                    return Err("URIError: URI malformed");
+                }
+                out.push(b0);
+                out.push(b1);
+                i += 6;
+            } else if (0xE0..=0xEF).contains(&b0) {
+                let b1 = decode_hex_byte(bytes, i + 3)?;
+                let b2 = decode_hex_byte(bytes, i + 6)?;
+                if (b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 {
+                    return Err("URIError: URI malformed");
+                }
+                let cp = ((u32::from(b0 & 0x0F)) << 12)
+                    | ((u32::from(b1 & 0x3F)) << 6)
+                    | u32::from(b2 & 0x3F);
+                if cp < 0x800 || (0xD800..=0xDFFF).contains(&cp) {
+                    return Err("URIError: URI malformed");
+                }
+                out.extend_from_slice(&[b0, b1, b2]);
+                i += 9;
+            } else if (0xF0..=0xF4).contains(&b0) {
+                let b1 = decode_hex_byte(bytes, i + 3)?;
+                let b2 = decode_hex_byte(bytes, i + 6)?;
+                let b3 = decode_hex_byte(bytes, i + 9)?;
+                if (b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 || (b3 & 0xC0) != 0x80 {
+                    return Err("URIError: URI malformed");
+                }
+                let cp = ((u32::from(b0 & 0x07)) << 18)
+                    | ((u32::from(b1 & 0x3F)) << 12)
+                    | ((u32::from(b2 & 0x3F)) << 6)
+                    | u32::from(b3 & 0x3F);
+                if !(0x10000..=0x10FFFF).contains(&cp) {
+                    return Err("URIError: URI malformed");
+                }
+                out.extend_from_slice(&[b0, b1, b2, b3]);
+                i += 12;
+            } else {
+                // Rejects 0x80..=0xC1 (continuation / overlong) and 0xF5..=0xFF.
+                return Err("URIError: URI malformed");
             }
         } else {
             out.push(bytes[i]);
@@ -1181,13 +1272,19 @@ impl ReLower<'_> {
                 self.node("Anchor", &[kr])
             }
             Term::CharacterClass(cc) => {
+                use oxc_regular_expression::ast::CharacterClassContentsKind as K;
                 let mut ranges = Vec::with_capacity(cc.body.len());
                 for el in &cc.body {
                     ranges.push(self.class_el(el));
                 }
                 let neg = self.b.int(i64::from(cc.negative));
                 let rr = self.list(ranges);
-                self.node("Class", &[neg, rr])
+                if cc.kind == K::Union {
+                    self.node("Class", &[neg, rr])
+                } else {
+                    let kr = self.tag(if cc.kind == K::Intersection { "i" } else { "s" });
+                    self.node("ClassOp", &[neg, kr, rr])
+                }
             }
             Term::CharacterClassEscape(ce) => {
                 use oxc_regular_expression::ast::CharacterClassEscapeKind;
@@ -1298,10 +1395,21 @@ impl ReLower<'_> {
                 let val = self.tag(pe.value.as_deref().unwrap_or(""));
                 self.node("Prop", &[neg, name, val])
             }
-            _ => {
-                let z = self.b.int(-1);
-                let z2 = self.b.int(-1);
-                self.node("Range", &[z, z2])
+            CharacterClassContents::NestedCharacterClass(nc) => {
+                use oxc_regular_expression::ast::CharacterClassContentsKind as K;
+                let ranges: Vec<_> = nc.body.iter().map(|e| self.class_el(e)).collect();
+                let neg = self.b.int(i64::from(nc.negative));
+                let kr = self.tag(match nc.kind { K::Union => "u", K::Intersection => "i", K::Subtraction => "s" });
+                let rr = self.list(ranges);
+                self.node("NestedClass", &[neg, kr, rr])
+            }
+            CharacterClassContents::ClassStringDisjunction(sd) => {
+                let strs: Vec<_> = sd.body.iter().map(|cs| {
+                    let s: String = cs.body.iter().filter_map(|c| char::from_u32(c.value)).collect();
+                    self.tag(&s)
+                }).collect();
+                let sr = self.list(strs);
+                self.node("StrDisj", &[sr])
             }
         }
     }

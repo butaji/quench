@@ -25,12 +25,13 @@ pub const HANDLER_PARAMS: usize = 3;
 
 /// The cell an op's operand leaves imply (`ops::operands` of the Rust printer, derived again here
 /// from the same leaves and checked against the host's layout).
-struct Cell {
-    words: usize,
-    konst_at: usize,
+#[derive(Clone, Copy)]
+pub struct Cell {
+    pub words: usize,
+    pub konst_at: usize,
 }
 
-fn cell(host: &Host, prog: &Program, body: Ref) -> Cell {
+pub fn cell(host: &Host, prog: &Program, body: Ref) -> Cell {
     let mut ls = Vec::new();
     prog.leaves(body, &mut ls);
     let has = |k: &str| usize::from(ls.iter().any(|(kind, _)| kind == k));
@@ -48,9 +49,9 @@ pub fn handler_sig(module: &JITModule, params: usize) -> ir::Signature {
 }
 
 pub struct Jit {
-    module: JITModule,
-    ctx: Context,
-    fctx: FunctionBuilderContext,
+    pub(crate) module: JITModule,
+    pub(crate) ctx: Context,
+    pub(crate) fctx: FunctionBuilderContext,
 }
 
 pub type Declared = Vec<(String, FuncId)>;
@@ -117,14 +118,14 @@ impl Jit {
         Ok(entry)
     }
 
-    fn declare(&mut self, name: &str) -> R<FuncId> {
+    pub(crate) fn declare(&mut self, name: &str) -> R<FuncId> {
         let sig = handler_sig(&self.module, HANDLER_PARAMS);
         self.module.declare_function(&format!("h_{name}"), Linkage::Local, &sig).map_err(|e| e.to_string())
     }
 
     /// Prints one function; returns the `rt` Blocks it named.
     #[allow(clippy::too_many_arguments)]
-    fn function(&mut self, host: &Host, prog: &Program, op: &str, name: &str, body: &[Ref], c: &Cell, declared: &mut Declared) -> R<Vec<(String, Vec<Ref>)>> {
+    pub(crate) fn function(&mut self, host: &Host, prog: &Program, op: &str, name: &str, body: &[Ref], c: &Cell, declared: &mut Declared) -> R<Vec<(String, Vec<Ref>)>> {
         let id = declared.iter().find(|(n, _)| n == name).map(|(_, id)| *id).ok_or("undeclared function")?;
         self.ctx.func.signature = handler_sig(&self.module, HANDLER_PARAMS);
         let mut b = FunctionBuilder::new(&mut self.ctx.func, &mut self.fctx);
@@ -133,7 +134,7 @@ impl Jit {
         b.switch_to_block(entry);
         let [vm, pc, base] = b.block_params(entry)[..] else { return Err("handler parameters".into()) };
         let handler_sig = b.import_signature(handler_sig(&self.module, HANDLER_PARAMS));
-        let mut cx = Cx { b, host, prog, op, words: c.words, konst_at: c.konst_at, vm, pc, base, slot: None, temps: HashMap::new(), vars: Vec::new(), proved: Vec::new(), module: &mut self.module, colds: Vec::new(), declared, shim_refs: HashMap::new(), handler_sig, path: Path { restart: (name == op).then(|| body.to_vec()), ..Path::default() }, tail: true, fields: Vec::new() };
+        let mut cx = Cx { b, host, prog, op, words: c.words, konst_at: c.konst_at, vm, pc, base, slot: None, temps: HashMap::new(), vars: Vec::new(), proved: Vec::new(), module: &mut self.module, colds: Vec::new(), declared, shim_refs: HashMap::new(), handler_sig, path: Path { restart: (name == op).then(|| body.to_vec()), ..Path::default() }, tail: true, fields: Vec::new(), region: None };
         let flow = cx.seq(body, false)?;
         if !flow.ends {
             cx.dispatch_next();
@@ -153,10 +154,10 @@ impl Jit {
     }
 }
 
-/// Builds the C-to-tail `ql_enter_c` and tail-to-C `ql_stub_c` trampolines via Cranelift, keeping
-/// their JIT module mapped for the process lifetime.
-pub fn trampolines(stub_translate: usize) -> R<(usize, usize)> {
-    let mut module = make_jit_module(None, &[("ql_stub_translate", stub_translate)])?;
+/// Builds the C-to-tail `ql_enter_c`, the tail-to-C `ql_stub_c` and the tier-up `ql_tier_c`
+/// trampolines via Cranelift, keeping their JIT module mapped for the process lifetime.
+pub fn trampolines(stub_translate: usize, tier_up: usize) -> R<(usize, usize, usize)> {
+    let mut module = make_jit_module(None, &[("ql_stub_translate", stub_translate), ("ql_tier_up", tier_up)])?;
     let mut ctx = Context::new();
     let mut fctx = FunctionBuilderContext::new();
     let tail_sig_def = handler_sig(&module, HANDLER_PARAMS);
@@ -201,7 +202,7 @@ pub fn trampolines(stub_translate: usize) -> R<(usize, usize)> {
         let call = b.ins().call(tr_ref, &[vm, pc]);
         let new_pc = b.inst_results(call)[0];
         let h = b.ins().load(types::I64, MemFlagsData::trusted(), new_pc, 0);
-        let tsig = b.import_signature(tail_sig_def);
+        let tsig = b.import_signature(tail_sig_def.clone());
         b.ins().return_call_indirect(tsig, h, &[vm, new_pc, base]);
         b.seal_all_blocks();
         b.finalize(module.target_config());
@@ -209,9 +210,34 @@ pub fn trampolines(stub_translate: usize) -> R<(usize, usize)> {
     module.define_function(stub_id, &mut ctx).map_err(|e| e.to_string())?;
     module.clear_context(&mut ctx);
 
+    // ql_tier_c(vm, pc, base) -> Status (tail -> C tier_up -> tail handler, the handler it returns)
+    let mut up_sig = module.make_signature();
+    up_sig.params = vec![AbiParam::new(types::I64), AbiParam::new(types::I64)];
+    up_sig.returns = vec![AbiParam::new(types::I64)];
+    let up_id = module.declare_function("ql_tier_up", Linkage::Import, &up_sig).map_err(|e| e.to_string())?;
+    let tier_id = module.declare_function("ql_tier_c", Linkage::Export, &tail_sig_def).map_err(|e| e.to_string())?;
+    ctx.func.signature = tail_sig_def.clone();
+    {
+        let mut b = FunctionBuilder::new(&mut ctx.func, &mut fctx);
+        let entry = b.create_block();
+        b.append_block_params_for_function_params(entry);
+        b.switch_to_block(entry);
+        let [vm, pc, base] = b.block_params(entry)[..] else { return Err("tier params".into()) };
+        let up_ref = module.declare_func_in_func(up_id, b.func);
+        let call = b.ins().call(up_ref, &[vm, pc]);
+        let h = b.inst_results(call)[0];
+        let tsig = b.import_signature(tail_sig_def.clone());
+        b.ins().return_call_indirect(tsig, h, &[vm, pc, base]);
+        b.seal_all_blocks();
+        b.finalize(module.target_config());
+    }
+    module.define_function(tier_id, &mut ctx).map_err(|e| e.to_string())?;
+    module.clear_context(&mut ctx);
+
     module.finalize_definitions().map_err(|e| e.to_string())?;
     let enter_addr = module.get_finalized_function(enter_id) as usize;
     let stub_addr = module.get_finalized_function(stub_id) as usize;
+    let tier_addr = module.get_finalized_function(tier_id) as usize;
     std::mem::forget(module);
-    Ok((enter_addr, stub_addr))
+    Ok((enter_addr, stub_addr, tier_addr))
 }

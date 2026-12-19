@@ -86,24 +86,77 @@
         (let ((pm (re-prop-match name val c)))
           (if neg (not pm) pm)))))
 
+(define (re-class-el-match r c fl)
+  (let ((rtag (get r 1)))
+    (cond ((= rtag "Short")
+           (re-short-match-fl (get r 2) c fl))
+          ((= rtag "Prop")
+           (re-prop-match-fl (get r 3) (get r 4) c (= (get r 2) 1) fl))
+          ((= rtag "NestedClass")
+           (let ((hit (re-class-op-match (get r 3) (get r 4) c fl)))
+             (if (= (get r 2) 1) (not hit) hit)))
+          ((= rtag "StrDisj") #f)
+          (else
+           (let ((lo (get r 2)) (hi (get r 3)))
+             (if (rawget fl "i")
+                 (let ((lc (re-lower c)) (llo (re-lower lo)) (lhi (re-lower hi)))
+                   (or (and (>= c lo) (<= c hi))
+                       (and (>= lc llo) (<= lc lhi))))
+                 (and (>= c lo) (<= c hi))))))))
+
+(define (re-class-op-all ranges i n c fl)
+  (if (> i n)
+      #t
+      (if (re-class-el-match (get ranges i) c fl)
+          (re-class-op-all ranges (+ i 1) n c fl)
+          #f)))
+
+(define (re-class-op-any ranges i n c fl)
+  (if (> i n)
+      #f
+      (if (re-class-el-match (get ranges i) c fl)
+          #t
+          (re-class-op-any ranges (+ i 1) n c fl))))
+
+(define (re-class-op-match kind ranges c fl)
+  (let ((n (len ranges)))
+    (cond ((= kind "i")
+           (if (= n 0) #f (re-class-op-all ranges 1 n c fl)))
+          ((= kind "s")
+           (if (= n 0) #f
+               (and (re-class-el-match (get ranges 1) c fl)
+                    (not (re-class-op-any ranges 2 n c fl)))))
+          (else
+           (re-class-op-any ranges 1 n c fl)))))
+
+(define (re-str-disj-best strs i n subj slen pos fl best)
+  (js-tick)
+  (if (> i n)
+      best
+      (let ((alt (get strs i)))
+        (let ((alen (js-str-len alt)))
+          (if (and (> alen best)
+                   (<= (+ pos alen) slen)
+                   (re-str-eq-at alt subj pos alen fl))
+              (re-str-disj-best strs (+ i 1) n subj slen pos fl alen)
+              (re-str-disj-best strs (+ i 1) n subj slen pos fl best))))))
+
+(define (re-str-eq-at alt subj pos n fl)
+  (re-str-eq-at-loop alt subj 0 pos n fl))
+
+(define (re-str-eq-at-loop alt subj i pos n fl)
+  (if (>= i n)
+      #t
+      (if (re-char-eq-fl (js-str-char-code-at alt i) (re-char-at subj (+ pos i)) fl)
+          (re-str-eq-at-loop alt subj (+ i 1) pos n fl)
+          #f)))
+
 (define (re-class-ranges-fl ranges i n c fl)
   (if (> i n)
       #f
-      (let ((icase (rawget fl "i"))
-            (r (get ranges i)))
-        (let ((rtag (get r 1)))
-          (let ((hit (cond ((= rtag "Short")
-                            (re-short-match-fl (get r 2) c fl))
-                           ((= rtag "Prop")
-                            (re-prop-match-fl (get r 3) (get r 4) c (= (get r 2) 1) fl))
-                           (else
-                            (let ((lo (get r 2)) (hi (get r 3)))
-                              (if icase
-                                  (let ((lc (re-lower c)) (llo (re-lower lo)) (lhi (re-lower hi)))
-                                    (or (and (>= c lo) (<= c hi))
-                                        (and (>= lc llo) (<= lc lhi))))
-                                  (and (>= c lo) (<= c hi))))))))
-            (if hit #t (re-class-ranges-fl ranges (+ i 1) n c fl)))))))
+      (if (re-class-el-match (get ranges i) c fl)
+          #t
+          (re-class-ranges-fl ranges (+ i 1) n c fl))))
 
 (define (re-short-match kind c)
   (cond ((= kind "d") (re-is-digit c))
@@ -114,22 +167,6 @@
         ((= kind "S") (not (re-is-ws c)))
         (else #f)))
 
-(define (re-is-ascii-punct c)
-  (or (and (>= c 33) (<= c 35))
-      (and (>= c 37) (<= c 42))
-      (and (>= c 44) (<= c 47))
-      (= c 58) (= c 59) (= c 63) (= c 64)
-      (and (>= c 91) (<= c 93))
-      (= c 95) (= c 123) (= c 125)))
-
-(define (re-is-ascii-sym c)
-  (or (= c 36) (= c 43) (and (>= c 60) (<= c 62)) (= c 94) (= c 96) (= c 124) (= c 126)))
-
-(define (re-is-space-sep c)
-  (or (= c 32) (= c 160) (= c 5760)
-      (and (>= c 8192) (<= c 8202))
-      (= c 8239) (= c 8287) (= c 12288)))
-
 (define (re-is-upper-basic c)
   (or (and (>= c 65) (<= c 90))
       (and (>= c 192) (<= c 214))
@@ -139,16 +176,6 @@
   (or (and (>= c 97) (<= c 122))
       (and (>= c 223) (<= c 246))
       (and (>= c 248) (<= c 255))))
-
-(define (re-is-letter-basic c)
-  (or (re-is-upper-basic c)
-      (re-is-lower-basic c)
-      (and (>= c 256) (<= c 591))))
-
-(define (re-is-ahd c)
-  (or (and (>= c 48) (<= c 57))
-      (and (>= c 65) (<= c 70))
-      (and (>= c 97) (<= c 102))))
 
 (define (re-prop-match name val c)
   (js-re-prop-match name val c))
@@ -313,6 +340,24 @@
                        (cont (+ pos 1) caps)
                        nil)))
                nil))
+          ((= tag "ClassOp")
+           (let ((neg (= (get node 2) 1))
+                 (kind (get node 3))
+                 (ranges (get node 4)))
+             (if (and (not neg) (= kind "u"))
+                 (let ((sbest (re-class-str-match ranges 1 (len ranges) subj slen pos fl -1)))
+                   (cond ((>= sbest 0) (cont (+ pos sbest) caps))
+                         ((< pos slen)
+                          (if (re-class-op-match kind ranges (re-char-at subj pos) fl)
+                              (cont (+ pos 1) caps)
+                              nil))
+                         (else nil)))
+                 (if (< pos slen)
+                     (let ((hit (re-class-op-match kind ranges (re-char-at subj pos) fl)))
+                       (if (if neg (not hit) hit)
+                           (cont (+ pos 1) caps)
+                           nil))
+                     nil))))
           ((= tag "Group")
            (let ((idx (get node 2)) (body (get node 3)))
              (if (= idx 0)
@@ -418,6 +463,16 @@
       (if (= (re-node-fixed-len (get alts i)) expected)
           (re-disj-fixed-len alts (+ i 1) n expected)
           -1)))
+
+(define (re-class-str-match ranges i n subj slen pos fl best)
+  (if (> i n)
+      best
+      (let ((r (get ranges i)))
+        (if (= (get r 1) "StrDisj")
+            (let ((strs (get r 2)))
+              (let ((b2 (re-str-disj-best strs 1 (len strs) subj slen pos fl best)))
+                (re-class-str-match ranges (+ i 1) n subj slen pos fl b2)))
+            (re-class-str-match ranges (+ i 1) n subj slen pos fl best)))))
 
 (define (re-match-rev-disj alts i n subj slen pos fl caps cont)
   (if (> i n)
@@ -544,19 +599,6 @@
           ((= tag "Look")
            (re-match node subj slen pos fl caps cont))
           (else nil))))
-
-(define (re-lb-try body subj slen target-pos start fl caps)
-  (js-tick)
-  (if (< start 0)
-      nil
-      (let ((r (re-match body subj slen start fl caps
-                 (fn (p c)
-                   (if (= p target-pos)
-                       (let ((box (table))) (rawset box "c" c) box)
-                       nil)))))
-        (if (not (es-nil? r))
-            r
-            (re-lb-try body subj slen target-pos (- start 1) fl caps)))))
 
 (define (re-find-named-cap name gnames caps i n)
   (js-tick)

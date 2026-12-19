@@ -21,21 +21,25 @@
                      "li-local-values" "li-assign-values" "li-forin" "li-forin-body" "li-list" "li-paren" "li-params"))
 
 (define (ic-ev e env) (li-ev e env))
-(define (ic-body f env) (with-return (fn (ret) (li-block (get f 5) KIDS (li-with-facts env) ret nil FN-END))))
+(define (ic-body f env) (with-return (fn (ret) (li-block (get f 5) KIDS env ret nil FN-END))))
 
 ; The kids of a node start after its tag and line.
 (define KIDS 3)
-; The environment entry holding the chunk's facts (FACT-MUTS FACT-GOTOS FACT-CHUNK), found once
-; per function: each function's body starts with a copy, so finding them walks only its own
-; locals. Lua names never contain "%", so no local shadows it.
+; The environment's root entry: the chunk's facts (FACT-MUTS FACT-GOTOS FACT-CHUNK FACT-LOCALS),
+; which every entry carries (ic-extend), so finding them walks nothing. Lua names never contain
+; "%", so no local shadows it.
 (define FACTS "%facts")
 ; The chunk's assigned names (a static set, name -> #t), whether it has a goto, and its name, the
 ; prefix of compile-time errors.
 (define FACT-MUTS 1)
 (define FACT-GOTOS 2)
 (define FACT-CHUNK 3)
-(define (li-fact env k) (get (ic-lookup env FACTS) k))
-(define (li-with-facts env) (list FACTS (ic-lookup env FACTS) env))
+; The names the chunk declares anywhere (a static set, name -> #t): a name outside it is a global
+; wherever it is read or assigned, found with no walk of the environment.
+(define FACT-LOCALS 4)
+(define (li-var x env) (if (get (li-fact env FACT-LOCALS) x) (ic-var x env) (global-get x)))
+(define (li-set x v env) (if (get (li-fact env FACT-LOCALS) x) (ic-set x v env) (global-set! x v)))
+(define (li-fact env k) (get (ic-facts env) k))
 ; The `until` of a function's body: its end returns no values.
 (define FN-END #t)
 ; A numeric for's body; one without a step has a nil kid before it, past the end a length sees.
@@ -56,7 +60,7 @@
         (cond ((= tag "local") (li-local s KIDS b i env env ret brk until))
               ((= tag "localfunc")
                (let ((c (cell nil (get s 3))))
-                 (let ((inner (list (get s 3) c env)))
+                 (let ((inner (ic-extend env (get s 3) c)))
                    (cell-set! c (li-func (get s 4) inner))
                    (li-block b (+ i 1) inner ret brk until))))
               ((= tag "return") (at (get s 2) (li-return (get s 3) env ret)))
@@ -76,7 +80,7 @@
           ((and (= j (len exprs)) (< j (len names)) (li-multi? exprs))
            (li-local-values s j b i env inner ret brk until))
           (else (let ((c (cell (at (get s 2) (li-ev-at exprs j env)) (li-name (get names j)) (ic-mut? (li-name (get names j)) env))))
-          (li-local s (+ j 1) b i env (li-attrib (get names j) (list (li-name (get names j)) c inner)) ret brk until))))))
+          (li-local s (+ j 1) b i env (li-attrib (get names j) (ic-extend inner (li-name (get names j)) c)) ret brk until))))))
 
 ; Whether the last of a list of expressions passes all its values.
 (define MULTI (tag-set '("call" "method" "vararg")))
@@ -119,7 +123,7 @@
            (with-break (fn (k) (while #t (li-block (get s 3) KIDS env ret k (get s 4))))))
           ((= tag "fornum")
            (with-break (fn (k) (for (x (li-ev (get s 4) env) (li-ev (get s 5) env) (li-step s env))
-                                 (let ((c (cell x (get s 3) (ic-mut? (get s 3) env)))) (li-block (get s FORNUM-BODY) KIDS (list (get s 3) c env) ret k nil))))))
+                                 (let ((c (cell x (get s 3) (ic-mut? (get s 3) env)))) (li-block (get s FORNUM-BODY) KIDS (ic-extend env (get s 3) c) ret k nil))))))
           ((= tag "function") (li-store (get s 3) (li-ev (get s 4) env) env))
           ((= tag "forin") (with-break (fn (k) (li-forin s env ret k))))
           ((= tag "break") (if brk (throw brk nil) (li-error env (get s 2) (.. "break outside loop at line " (get s 2)))))
@@ -171,14 +175,14 @@
 
 (define (li-store t v env)
   (if (= (get t 1) "name")
-      (ic-set (get t 3) v env)
+      (li-set (get t 3) v env)
       (put! (li-ev (get t 3) env) (li-ev (get t 4) env) v)))
 
 ; ---- expressions ----
 
 (define (li-ev e env)
   (let ((tag (get e 1)))
-    (cond ((= tag "name") (ic-var (get e 3) env))
+    (cond ((= tag "name") (li-var (get e 3) env))
           ((= tag "index") (get (li-ev (get e 3) env) (li-ev (get e 4) env)))
           ((= tag "call") (li-call (li-ev (get e 3) env) (get e 4) env))
           ((= tag "method") (ic-method (li-ev (get e 3) env) (get e 4) (get e 5) KIDS env))
@@ -265,7 +269,7 @@
 ; b[i..p) as a region a goto to the label b[p] leaves, then the block from the label on.
 (define (li-region b i p env ret brk until)
   (li-scope-check b i p env)
-  (with-goto (fn (k) (li-block b i (list (li-label-key (get (get b p) 3)) (list k b) env) ret brk nil)))
+  (with-goto (fn (k) (li-block b i (ic-extend env (li-label-key (get (get b p) 3)) (list k b)) ret brk nil)))
   (li-block b p env ret brk until))
 
 ; At a label: the end of its region when one is open, a loop when a later statement jumps back.
@@ -277,7 +281,7 @@
            (with-break (fn (out)
              (while #t
                (with-goto (fn (again)
-                 (li-block b (+ i 1) (list (li-label-key name) (list again nil) env) ret brk until)
+                 (li-block b (+ i 1) (ic-extend env (li-label-key name) (list again nil)) ret brk until)
                  (throw out nil)))))))
           (else (li-block b (+ i 1) env ret brk until)))))
 
@@ -305,11 +309,11 @@
 ; The chunk's assigned names (the parser lists them) as a set.
 (define (li-names-set names i acc) (if (> i (len names)) acc (li-names-set names (+ i 1) (assoc acc (get names i) #t))))
 
-; A chunk {chunk, line, block, name, assigned names, has a goto}: its block, run as the main
+; A chunk {chunk, line, block, name, assigned names, has a goto, declared names}: its block, run as the main
 ; function's body.
 (define (li-run chunk)
   (with-return (fn (ret)
-    (li-block (get chunk 3) KIDS (list FACTS (list (li-names-set (get chunk 5) KIDS (list)) (get chunk 6) (get chunk 4)) nil) ret nil FN-END))))
+    (li-block (get chunk 3) KIDS (list FACTS #f #f (list (li-names-set (get chunk 5) KIDS (list)) (get chunk 6) (get chunk 4) (li-names-set (get chunk 7) KIDS (list)))) ret nil FN-END))))
 
 ; ---- compile-time errors: Lua's, raised while the chunk is specialized, prefixed chunk:line ----
 
@@ -325,7 +329,7 @@
 ; key, found before the local itself, says so until another local of its name shadows it.
 (define (li-const-key name) (.. "<const>" name))
 
-(define (li-attrib n env) (if (= (kind n) "string") env (list (li-const-key (li-name n)) #t env)))
+(define (li-attrib n env) (if (= (kind n) "string") env (ic-extend env (li-const-key (li-name n)) #t)))
 
 (define (li-const? name env)
   (cond ((not env) #f)
