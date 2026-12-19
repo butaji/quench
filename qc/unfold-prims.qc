@@ -57,23 +57,43 @@
 (define (any-from f xs i)
   (and (<= i (len xs)) (or (f (get xs i)) (any-from f xs (+ i 1)))))
 
+; E with the free occurrences of P replaced by V (a `let` of P shadows it in its body).
 (define (subst e p v)
   (cond ((= e p) v)
+        ((= (head e) "let")
+         (let ((name (get (get e 2) 1)))
+           (list "let" (list name (subst (get (get e 2) 2) p v)) (if (= name p) (get e 3) (subst (get e 3) p v)))))
+        ((leaf? e) e)
         ((pair? e) (map-list (fn (x) (subst x p v)) e))
         (else e)))
 
 ; (fn (PARAM...) EXPR) applied to ARGS (already unfolded), then expanded: the static parameters
-; substituted in EXPR, the dynamic ones let-bound around it in order.
+; substituted in EXPR, the dynamic ones let-bound around it in order. A parameter is static where
+; a case dispatches on it, or its argument is fixed for the cell (an integer's forms fold).
 (define (apply-fn d f args)
   (let ((params (get f 2)) (body (get f 3)))
     (expand d (wrap d params args body (statics d params args body body 1) 1))))
+(define (static? d p a body) (or (fixed? a) (scrutinee? d p body)))
+; A leaf `(KIND X ...)`, its kind one letter: opaque to substitution.
+(define (leaf? e) (and (pair? e) (= (kind (head e)) "string") (= (len (head e)) 1)))
+; The word arithmetic that only computes.
+(define pure (assoc (assoc (assoc (assoc (assoc (assoc (assoc (assoc (assoc (table)
+  "iadd" 1) "isub" 1) "imul" 1) "band" 1) "bor" 1) "bxor" 1) "ishl" 1) "sshr" 1) "ushr" 1))
+; Fixed for the cell: an integer, a leaf of its fixed words (an instruction field, constant, jump
+; target, site or register address; not a register's value or a temporary), or pure arithmetic of
+; fixed operands. Pure, so computed where it is used.
+(define (fixed? e)
+  (cond ((int? e) 1)
+        ((leaf? e) (not (or (= (head e) "r") (= (head e) "t"))))
+        ((and (pair? e) (get pure (head e))) (not (any-from (fn (x) (not (fixed? x))) e 2)))
+        (else nil)))
 (define (statics d params args body e i)
   (cond ((> i (len params)) e)
-        ((scrutinee? d (get params i) body) (statics d params args body (subst e (get params i) (get args i)) (+ i 1)))
+        ((static? d (get params i) (get args i) body) (statics d params args body (subst e (get params i) (get args i)) (+ i 1)))
         (else (statics d params args body e (+ i 1)))))
 (define (wrap d params args body e i)
   (cond ((> i (len params)) e)
-        ((scrutinee? d (get params i) body) (wrap d params args body e (+ i 1)))
+        ((static? d (get params i) (get args i) body) (wrap d params args body e (+ i 1)))
         (else (list "let" (list (get params i) (get args i)) (wrap d params args body e (+ i 1))))))
 
 ; An expression with its defwords unfolded and its static cases resolved.
@@ -81,11 +101,41 @@
   (cond ((not (pair? e)) e)
         ((= (head e) "case") (expand d (case-arm e 3)))
         ((word? d (head e)) (apply-fn d (get (get d "words") (head e)) (map-list (fn (x) (expand d x)) (tail-from e 2))))
-        (else (map-list (fn (x) (expand d x)) e))))
+        (else (fold (map-list (fn (x) (expand d x)) e)))))
 (define (word? d h) (and (= (kind h) "string") (get (get d "words") h)))
 (define (case-arm e i)
   (let ((arm (get e i)))
     (if (or (= (get arm 1) "else") (= (get arm 1) (get e 2))) (get arm 2) (case-arm e (+ i 1)))))
+
+; ---- constants fold: a machine form of integers is its value ----
+
+(define (int? x) (= (kind x) "int"))
+(define (bit b) (if b 1 0))
+(define (unsigned f) (fn (x y) (if (and (>= x 0) (>= y 0)) (bit (f x y)) nil)))
+; The machine forms that fold, each a function of its integer operands (nil: it stays).
+(define folds
+  (assoc (assoc (assoc (assoc (assoc (assoc (assoc (assoc (assoc (assoc (table)
+    "eq" (fn (x y) (bit (= x y))))
+    "ne" (fn (x y) (bit (not (= x y)))))
+    "slt" (fn (x y) (bit (< x y))))
+    "sle" (fn (x y) (bit (<= x y))))
+    "ult" (unsigned (fn (x y) (< x y))))
+    "ugt" (unsigned (fn (x y) (> x y))))
+    "iadd" (fn (x y) (+ x y)))
+    "isub" (fn (x y) (- x y)))
+    "word" (fn (x y) x))
+    "not" (fn (x y) (bit (= x 0)))))
+; A bool form with one integer operand: `and` and `or` are decided by it or are the other one.
+(define (decided e x y)
+  (cond ((not (int? x)) nil)
+        ((= (head e) "and") (if (= x 0) 0 y))
+        ((= (head e) "or") (if (= x 0) y 1))
+        (else nil)))
+(define (fold e)
+  (let ((h (head e)) (f (get folds (head e))))
+    (cond ((and (= h "if") (int? (get e 2))) (if (= (get e 2) 0) (get e 4) (get e 3)))
+          ((and f (int? (get e 2)) (or (= (len e) 2) (int? (get e 3)))) (or (f (get e 2) (get e 3)) e))
+          (else (or (decided e (get e 2) (get e 3)) (decided e (get e 3) (get e 2)) e)))))
 
 ; ---- the Block walk ----
 
@@ -115,11 +165,21 @@
           ((= h "seq") (conj (effects-from e 2 (list "seq")) (tail (get e (len e)) dst then else)))
           ((= h "none") else)
           ((= h "let") (list "let" (get e 2) (tail (get e 3) dst then else)))
-          ((= h "if") (list "if" (get e 2) (tail (get e 3) dst then else) (tail (get e 4) dst then else)))
+          ((= h "if") (tail-if (get e 2) (get e 3) (get e 4) dst then else))
           ; A prim without a body (the rest of the work, out of line) is the guard itself.
           ((= h "prim") (list "if" (if dst (prepend2 "prim" (get e 2) (prepend2 dst (get e 3) (tail-from e 4))) e) then else))
           (dst (fail (.. "unfold: an opt body ends in " h)))
           (else (list "if" e then else)))))
+
+; `(if C A B)` in tail position: a constant C chooses, and a C of `or`, `and` and `not` branches
+; on its operands in turn (they are pure), so each check is one branch.
+(define (tail-if c a b dst then else)
+  (let ((g (head c)))
+    (cond ((int? c) (tail (if (= c 0) b a) dst then else))
+          ((= g "or") (tail-if (get c 2) a (list "if" (get c 3) a b) dst then else))
+          ((= g "and") (tail-if (get c 2) (list "if" (get c 3) a b) b dst then else))
+          ((= g "not") (tail-if (get c 2) b a dst then else))
+          (else (list "if" c (tail a dst then else) (tail b dst then else))))))
 
 ; A prim statement: a value bound to its destination, an effect, or the prim as written.
 (define (statement d b)

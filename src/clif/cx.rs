@@ -32,6 +32,12 @@ fn mem_flags() -> MemFlagsData {
     MemFlagsData::trusted()
 }
 
+/// The words a cell was translated with (its instruction, constant and jump target) never change:
+/// their loads are pure, read where they are used.
+fn fixed() -> MemFlagsData {
+    mem_flags().with_readonly().with_can_move()
+}
+
 /// A temporary: the result code and the two payload words of the call that bound it.
 #[derive(Clone, Copy)]
 pub struct Temp {
@@ -117,6 +123,10 @@ impl<'a, 'b> Cx<'a, 'b> {
         self.load(self.pc, (cell_word as i64 * WORD) as i32)
     }
 
+    fn fixed_word(&mut self, cell_word: usize) -> Value {
+        self.b.ins().load(types::I64, fixed(), self.pc, (cell_word as i64 * WORD) as i32)
+    }
+
     pub fn cell_addr(&mut self, cell_word: usize) -> Value {
         self.b.ins().iadd_imm_s(self.pc, cell_word as i64 * WORD)
     }
@@ -143,7 +153,7 @@ impl<'a, 'b> Cx<'a, 'b> {
         let name = p.sym(items[1])?;
         let f = self.host.field(name).ok_or(format!("{}: no cell field {name}", self.op))?;
         let (offset, bytes) = (f.offset, f.bytes);
-        let flags = mem_flags();
+        let flags = fixed();
         let v = match (bytes, signed) {
             (1, false) => self.b.ins().uload8(types::I64, flags, self.pc, offset),
             (1, true) => self.b.ins().sload8(types::I64, flags, self.pc, offset),
@@ -181,11 +191,11 @@ impl<'a, 'b> Cx<'a, 'b> {
                 v
             }
             "p" => self.reg_addr(items)?,
-            "k" => self.word_at(self.konst_at),
+            "k" => self.fixed_word(self.konst_at),
             "i" => self.immediate(items)?,
             "n" => self.field(items, false)?,
             "s" => self.cell_addr(self.host.layout.site),
-            "j" => self.word_at(self.host.layout.head),
+            "j" => self.fixed_word(self.host.layout.head),
             "t" => {
                 let t = self.temp(p.int(items[1])?);
                 self.b.use_var(t.w0)
