@@ -26,9 +26,14 @@ pub const SEED: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/gen
 /// The QuenchCode compiler (the seed, compiled to bytecode by the Block compiler when QuenchCode
 /// first needs compiling) installed on `vm`: its generating function, rooted.
 pub fn compiler(vm: &mut Vm) -> Result<Value, String> {
-    let proto = compile_chunk(vm, &read_all(SEED.as_bytes())?, "qc-compiler")?;
-    let r = run(vm, proto)?;
-    let f = r.first().copied().ok_or("qc: the seed has no entry")?;
+    compiler_of(vm, SEED)
+}
+
+/// The QuenchCode compiler from the seed text `seed` (a session reads it from disk, so a
+/// regenerated seed takes effect without a rebuild).
+pub fn compiler_of(vm: &mut Vm, seed: &str) -> Result<Value, String> {
+    let proto = compile_chunk(vm, &read_all(seed.as_bytes())?, "qc-compiler")?;
+    let f = run(vm, proto)?.first().copied().ok_or("qc: the seed has no entry")?;
     vm.registry.push(f);
     Ok(f)
 }
@@ -63,10 +68,8 @@ pub fn compile(vm: &mut Vm, qc: Value, src: &[u8], name: &str) -> Result<Proto, 
 
 /// Program data as source: a string is a symbol, `(quote "s")` a string literal.
 pub fn tree(vm: &mut Vm, v: Value) -> Tree {
-    match vm.str_bytes(v) {
-        Some(b"nil") => return Tree::Nil,
-        Some(s) => return Tree::Sym(String::from_utf8_lossy(s).into_owned()),
-        None => {}
+    if let Some(s) = vm.str_bytes(v) {
+        return crate::qc::reader::atom(&String::from_utf8_lossy(s));
     }
     if crate::qc::vm_heap::kind(v) != "table" {
         return crate::qc::heap::Heap::tree(vm, v).unwrap_or_else(|| atom(v));

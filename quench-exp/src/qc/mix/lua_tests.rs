@@ -2,10 +2,10 @@
 //! compiled by the bootstrap compiler.
 
 use super::*;
+use crate::qc::primitives::take_proto;
 
 /// lua-interp with the core it shares with qc-interp.
-const LUA_INTERP: &str =
-    concat!(include_str!("../../../qc/interp-core.qc"), include_str!("../../../qc/lua-interp.qc"));
+const LUA_INTERP: &str = super::project::LUA_INTERP.source;
 
 /// A VM with mix, lua-interp and Lua's library, `arg` = {"1", inner, "1"} as AWFY reads it.
 fn lua_vm(inner: &[u8]) -> Vm {
@@ -124,7 +124,7 @@ fn lua_qc_instructions(src: &[u8], name: &str) -> usize {
     let name = vm.string(name.as_bytes());
     let compile = vm.get_global("lua-compile");
     let h = vm.call(compile, &[tree, name]).unwrap_or_else(|e| panic!("{}", shown(&mut vm, e)));
-    instructions(&crate::qc::primitives::take_proto(&mut vm, h[0]).unwrap())
+    instructions(&take_proto(&mut vm, h[0]).unwrap())
 }
 
 /// T1 on AWFY: each program through the first projection prints its expected output; T6: its
@@ -152,4 +152,13 @@ fn first_projection_on_awfy() {
         }
     }
     eprintln!("P1 on AWFY:\n{}", report.join("\n"));
+}
+
+/// The second projection on lua-interp, by cogen: the Lua compiler's size, or why it is not yet.
+#[test]
+fn second_projection_of_lua_interp() {
+    match super::project::compiler(&super::project::LUA_INTERP) {
+        Ok(g) => eprintln!("lua compiler: {} definitions, {} bytes", g.blocks.lines().count(), g.blocks.len()),
+        Err(e) => eprintln!("lua compiler: {}", e.lines().next().unwrap_or("")),
+    }
 }

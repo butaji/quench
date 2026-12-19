@@ -4,7 +4,7 @@ use super::effects::census;
 use super::expand_all;
 use crate::qc::reader::read_all;
 
-const QC_TEXT: &str = include_str!("../../../qc/gen/qc-compiler.qc");
+const QC_TEXT: &str = crate::qc::mix::project::QC_INTERP.source;
 crate::qc::native::lua_sources!(crate::qc::native::source_text, LUA_TEXT);
 
 fn expanded(src: &str) -> Result<Vec<crate::tree::Tree>, String> {

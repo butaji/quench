@@ -85,7 +85,21 @@ fn loop_and_call_forms_run_alike_natively_and_as_bytecode() {
 
 #[test]
 fn derived_forms_run_alike_natively_and_as_bytecode() {
-    alike(include_bytes!("dsl.qc"), crate::qc::native::dsl::install, &["3", "10", "21", "10", "26", "3", "zero", "unknown", "2", "6", "8"]);
+    alike(include_bytes!("dsl.qc"), crate::qc::native::dsl::install, &["3", "10", "21", "10", "26", "3", "zero", "unknown", "2", "6", "8", "25"]);
+}
+
+#[test]
+fn defnatives_are_vm_natives_over_the_arguments_in_place() {
+    let mut vm = vm();
+    crate::qc::native::dsl::install(&mut vm).unwrap();
+    for &(name, f) in crate::qc::native::dsl::NATIVES {
+        vm.register_native(name, f);
+    }
+    let src = b"(list (hyp2 5 12) (len (list* (spread 7 8 9))) (hyp2 1 2 3) (count-args 4 5 nil))";
+    let p = compile_chunk(&mut vm, &read_all(src).unwrap(), "test").unwrap();
+    let v = run(&mut vm, p).unwrap()[0];
+    vm.registry.push(v);
+    assert_eq!(listed(&mut vm, v), ["169", "4", "5", "35"]);
 }
 
 #[test]

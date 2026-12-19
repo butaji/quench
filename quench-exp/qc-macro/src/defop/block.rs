@@ -51,7 +51,7 @@ pub fn leaves(b: &Tree, out: &mut Vec<(String, String)>) {
 }
 
 /// The temporaries `(t N)` a handler's own body binds (not its `rt` handlers').
-fn temps(b: &Tree, out: &mut std::collections::BTreeSet<i64>) {
+pub fn temps(b: &Tree, out: &mut std::collections::BTreeSet<i64>) {
     let Tree::List(items) = b else { return };
     match items.as_slice() {
         [Tree::Sym(h), Tree::Int(n)] if h == "t" => {
@@ -62,7 +62,7 @@ fn temps(b: &Tree, out: &mut std::collections::BTreeSet<i64>) {
     }
 }
 
-fn temp(n: i64) -> String {
+pub fn temp(n: i64) -> String {
     format!("t_{n}")
 }
 
@@ -79,7 +79,7 @@ fn next_cell() -> T {
     t().id("unsafe").brace(t().id("pc").p(".").id("add").paren(t().id("NEXT")))
 }
 
-fn path(p: &str) -> T {
+pub fn path(p: &str) -> T {
     t().path(&p.split("::").collect::<Vec<_>>())
 }
 

@@ -140,7 +140,7 @@ impl Reader<'_> {
 }
 
 /// The atom `text` spells: a constant, a number, or else a symbol.
-fn atom(text: &str) -> Tree {
+pub(crate) fn atom(text: &str) -> Tree {
     match text {
         "#t" => return Tree::Bool(true),
         "#f" => return Tree::Bool(false),

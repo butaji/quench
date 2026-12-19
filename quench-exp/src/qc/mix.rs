@@ -19,7 +19,8 @@ pub const MIX: [&str; 3] = [
     concat!(
         include_str!("../../qc/mix-spec.qc"),
         include_str!("../../qc/mix-fold.qc"),
-        include_str!("../../qc/mix-values.qc")
+        include_str!("../../qc/mix-values.qc"),
+        include_str!("../../qc/mix-cells.qc")
     ),
     include_str!("../../qc/mix-resolve.qc"),
     include_str!("../../qc/mix-bta.qc"),
@@ -79,8 +80,7 @@ pub fn list(vm: &mut Vm, items: &[Value]) -> Value {
     t
 }
 
-/// Program data compiled by the bootstrap compiler, which has every QuenchCode form (qc.qc is
-/// frozen before multiple values): the chunk's prototype.
+/// Program data compiled by the Block compiler (Rust): the chunk's prototype.
 pub fn compile_residual(vm: &mut Vm, program: Value, name: &str) -> Result<Proto, String> {
     let forms: Vec<Tree> = vm.items(program).into_iter().map(|f| boot::tree(vm, f)).collect();
     compile_chunk(vm, &forms, name)
@@ -101,6 +101,7 @@ pub fn instructions(p: &Proto) -> usize {
     p.code.len() + p.protos.iter().map(|c| instructions(c)).sum::<usize>()
 }
 
+pub mod project;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

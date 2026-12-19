@@ -1,6 +1,30 @@
 ; mix-values.qc: QuenchCode's multiple values in the specializer (part of mix-spec.qc's program):
 ; a let-values, a forin, a function's varargs and a return of several values are residual as
 ; themselves, their variables fresh residual variables.
+;
+; Lifting: a static value as residual code.
+
+; A static value as residual code. A table is rebuilt where it is evaluated, so each evaluation
+; owns its table: a guest may write a list its interpreter built statically (qc-interp's
+; (list ...) of constants). Only a subject's quoted literal lifts shared (lift-literal).
+(define (lift v)
+  (let ((k (kind v)))
+    (cond ((= k "string") (list "quote" v))
+          ((= k "table") (lift-list v))
+          ((= k "nil") "nil")
+          ((= k "function") (fail "mix: a static function cannot be residual"))
+          (else v))))
+
+(define (lift-list t)
+  (let ((out (list "list")) (i 1))
+    (while (<= i (len t))
+      (push out (lift (get t i)))
+      (set! i (+ i 1)))
+    out))
+
+; A subject's quoted literal: one constant every evaluation shares, as the subject wrote it.
+(define (lift-literal v) (if (= (kind v) "table") (list "quote" v) (lift v)))
+
 
 ; ("VA" slot body): the varargs of the function being specialized, read where (va-all va) is.
 ; ("VAREF" slot): (...).

@@ -78,15 +78,7 @@
 
 ; ---- residual values ----
 
-; A static table lifts to a quoted constant, which every evaluation of the residual shares:
-; sound only because the subject never writes a table it read as data (a written table is
-; dynamic, see mix-bta.qc's force), and guests never write their quoted data.
-(define (lift v)
-  (let ((k (kind v)))
-    (cond ((or (= k "string") (= k "table")) (list "quote" v))
-          ((= k "nil") "nil")
-          ((= k "function") (fail "mix: a static function cannot be residual"))
-          (else v))))
+; (lift v): a static value as residual code, in mix-values.qc.
 
 ; Whether residual code `c` may be copied for a variable: a constant or a variable, which no
 ; set! may write unless `pure`.
@@ -250,6 +242,7 @@
 (define (sx e env st)
   (cond ((not (static? e)) (sd e env st))
         ((= (get e 1) "G") (get e 2))
+        ((= (get e 1) "K") (lift-literal (get e 2)))
         (else (lift (sv e env st)))))
 
 (define (sx-list e i env st)
@@ -293,7 +286,7 @@
   (cond ((= t "CELL") (sd-cell e env st))
         ((= t "STEAL") (sd-steal e env st))
         ((= t "CGET") (get (get env (get e 2)) 2))
-        ((= t "CSET") (list "set!" (get (get env (get e 2)) 2) (sx (get e 3) env st)))
+        ((= t "CSET") (sd-cset (get (get env (get e 2)) 2) (sx (get e 3) env st) st))
         ((= t "ESC") (sd-escape e env st))
         ((= t "FOR") (sd-for e env st))
         ((= t "THROW") (sd-throw e env st))
@@ -409,7 +402,7 @@
     (push (get st "seen") (list fname key name))
     name))
 
-; ---- functions, cells and escapes ----
+; ---- functions and escapes (cells: mix-cells.qc) ----
 
 ; ("FN" slots assigned body vararg)
 (define (sd-fn e env st)
@@ -427,32 +420,24 @@
       (put! st "wd" wd)
       (list "fn" params body))))
 
-; ("CELL" slot init body): a cell is a residual variable.
-(define (sd-cell e env st)
-  (let ((c (sx (get e 3) env st)) (v (fresh st #t)))
-    (name-var v (sv (get e 5) env st) st)
-    (put! env (get e 2) (list "cell" v))
-    (list "let" (list (list v c)) (sx (get e 4) env st))))
+; ("ESC" kind slot body): kind "ret" (the body of a function), "brk" (around a while) or "jmp" (a
+; region a throw leaves). An escape is (kind fnd wd label): a throw to it is a return, a break
+; when it wraps the innermost loop, else a goto to the label after its region, made at first use.
+(define ESC-LABEL 4)
 
-; ("STEAL" slot param body): the cell is the variable of a parameter nothing else reads.
-(define (sd-steal e env st)
-  (let ((v (get env (get e 3))))
-    (put! (get st "mut") v #t)
-    (name-var v (sv (get e 5) env st) st)
-    (put! env (get e 2) (list "cell" v))
-    (sx (get e 4) env st)))
-
-; ("ESC" kind slot body): kind "ret" (the body of a function) or "brk" (around a while).
 (define (sd-escape e env st)
-  (put! env (get e 3) (list (get e 2) (get st "fnd") (+ (get st "wd") 1)))
-  (sx (get e 4) env st))
+  (let ((k (list (get e 2) (get st "fnd") (+ (get st "wd") 1))))
+    (put! env (get e 3) k)
+    (let ((body (sx (get e 4) env st)))
+      (if (get k ESC-LABEL) (list "do" body (list "label" (get k ESC-LABEL))) body))))
 
 (define (sd-throw e env st)
   (let ((k (get env (get e 2))))
     (if (not (= (get k 2) (get st "fnd"))) (fail "mix: an escape crosses a function"))
     (cond ((= (get k 1) "ret") (list "return" (sx (get e 3) env st)))
-          ((= (get k 3) (get st "wd")) (list "break"))
-          (else (fail "mix: a break crosses a loop")))))
+          ((and (= (get k 1) "brk") (= (get k 3) (get st "wd"))) (list "break"))
+          (else (if (not (get k ESC-LABEL)) (put! k ESC-LABEL (fresh st #f)))
+                (list "goto" (get k ESC-LABEL))))))
 
 ; ---- the specializer ----
 

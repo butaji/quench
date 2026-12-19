@@ -25,6 +25,7 @@
                        (or (= (get x 1) name) (qi-has? x 1 name)))))
       (set! i (+ i 1)))
     hit))
+(define (ic-mut? name env) #t)
 
 (define (qi-ev e env)
   (cond ((= (kind e) "table") (qi-form e env))
