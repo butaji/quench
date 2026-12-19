@@ -70,6 +70,17 @@ pub fn compile_region(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<us
         *guard = Some(Shared { jit: Jit::new(Some(Box::new(arena)), host)?, defined: HashSet::new(), regions: 0 });
     }
     let shared = guard.as_mut().ok_or("no region module")?;
+    let made = compile_in(shared, host, prog, cells);
+    if made.is_err() {
+        // A failure can leave a function half printed in the context: the next region starts clean.
+        shared.jit.module.clear_context(&mut shared.jit.ctx);
+        shared.jit.fctx = cranelift_frontend::FunctionBuilderContext::new();
+    }
+    made
+}
+
+/// Prints and compiles one region into the shared module (`compile_region`).
+fn compile_in(shared: &mut Shared, host: &Host, prog: &Program, cells: &[RegionCell]) -> R<usize> {
     let name = format!("region{}", shared.regions);
     shared.regions += 1;
     let entry = shared.jit.declare(&name)?;
@@ -81,6 +92,8 @@ pub fn compile_region(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<us
         None => None,
     };
     let mut declared: Declared = vec![(name.clone(), entry)];
+    shared.jit.module.clear_context(&mut shared.jit.ctx);
+    shared.jit.fctx = cranelift_frontend::FunctionBuilderContext::new();
     let mut work = build(&mut shared.jit, host, prog, cells, &mut declared, gate.unwrap_or(entry))?;
     shared.jit.module.define_function(entry, &mut shared.jit.ctx).map_err(|e| format!("region: {e}"))?;
     shared.jit.module.clear_context(&mut shared.jit.ctx);

@@ -147,6 +147,8 @@ ops! {
     JgeI,
     /// if truthy(R[a]) != c then pc += d
     Test,
+    /// if js_truthy(R[a], K[b]) != c then pc += d
+    JsTest,
     /// if truthy(R[b]) != c then pc += d else R[a] = R[b]
     TestSet,
     /// pc += d

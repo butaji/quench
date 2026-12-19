@@ -11,16 +11,19 @@
 ; them, or up to the top when b = 0, a load-time fact of the cell (its Open variant).
 
 ; A Lua callee whose frame needs no moving and fits is entered in the handler itself, which stays
-; frameless; a moving frame (variable arguments), an overflow, a native or a __call goes through a
-; cold handler.
+; frameless; math.sqrt of a number for one result is computed in place (no frame, no native
+; call); a moving frame (variable arguments), an overflow, another native or a __call goes through
+; a cold handler.
 (defop (call argc)
   (if (prim lua-callee (t 0) (r a))
       (if (call call-frame push-fixed (t 1) (t 0) argc)
           (prim enter (t 1))
           (rt (call call-frame push-lua (t 1) (prim func-of (r a)) argc)
               (prim enter (t 1))))
-      (rt (call call-frame invoke (t 1) base argc)
-          (prim enter (t 1))))
+      (if (prim native-sqrt (t 2) (r a) (r a 1) argc (prim want (n c)))
+          (prim move (r a) (t 2))
+          (rt (call call-frame invoke (t 1) base argc)
+              (prim enter (t 1)))))
   (Call (prim count (n b))) (Call:Open (prim open-count vm (p a) 1)))
 
 (defop (tail-call argc)

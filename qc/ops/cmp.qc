@@ -31,6 +31,7 @@
 (defop (JeqK:Identity) (call branch (prim same? (r a) (k b))))
 
 (defop (Test) (call branch (prim truthy (r a))))
+(defop (JsTest) (call branch (prim js-truthy (r a) (k b))))
 
 ; if truthy(R[b]) differs from c, jump; else R[a] = R[b].
 (defop (TestSet)
