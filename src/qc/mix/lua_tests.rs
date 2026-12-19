@@ -2,50 +2,8 @@
 //! compiled by the bootstrap compiler.
 
 use super::*;
+use super::lua_cost::{AWFY_DIR, LUA_INTERP, compiler_fn, lua_vm, stems};
 use crate::qc::primitives::take_proto;
-
-/// lua-interp with the core it shares with qc-interp.
-static LUA_INTERP: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| sources(super::project::LUA_INTERP.source).unwrap());
-
-/// A VM with mix, lua-interp and Lua's library, `arg` = {"1", inner, "1"} as AWFY reads it.
-fn lua_vm(inner: &[u8]) -> Vm {
-    let (mut vm, _) = vm_with_mix().unwrap();
-    crate::lib::open_all(&mut vm);
-    // Lua's `load` until the generated compiler (the second projection) takes it over.
-    crate::lua::load::install(&mut vm).unwrap();
-    load_source(&mut vm, &LUA_INTERP, "lua-interp").unwrap();
-    let arg = vm.table();
-    for (i, a) in [b"1".as_slice(), inner, b"1"].into_iter().enumerate() {
-        let a = vm.string(a);
-        vm.set(arg, Value::int(i as i64 + 1), a).expect("an integer key");
-    }
-    vm.set_global("arg", arg);
-    vm
-}
-
-/// The generated Lua compiler's prototype as an image, compiled once per process from its text:
-/// each VM loads the image instead of compiling the text again.
-static COMPILER_IMAGE: std::sync::OnceLock<Result<Vec<u8>, String>> = std::sync::OnceLock::new();
-
-fn compiler_image(blocks: &str) -> Result<&'static [u8], String> {
-    COMPILER_IMAGE.get_or_init(|| build_compiler_image(blocks)).as_ref().map(Vec::as_slice).map_err(Clone::clone)
-}
-
-fn build_compiler_image(blocks: &str) -> Result<Vec<u8>, String> {
-    let mut vm = lua_vm(b"1");
-    let program = data(&mut vm, blocks)?;
-    let proto = compile_residual(&mut vm, program, "luac")?;
-    Ok(vm.with_blocks(|vm, b| crate::qc::image::write(vm, b, &proto)))
-}
-
-/// The generated Lua compiler (`blocks`, its text) as a function of `vm`, rooted.
-fn compiler_fn(vm: &mut Vm, blocks: &str) -> Result<Value, String> {
-    let bytes = compiler_image(blocks)?;
-    let proto = vm.with_blocks(|vm, b| crate::qc::image::read(vm, b, bytes))?;
-    let f = boot::run(vm, proto)?[0];
-    vm.registry.push(f);
-    Ok(f)
-}
 
 /// How a Lua chunk becomes residual QuenchCode: the first projection (mix on lua-interp), or the
 /// second (the Lua compiler cogen made of lua-interp, its residual Blocks).
@@ -98,17 +56,7 @@ fn projection_counted(vm: &mut Vm, by: Projection, src: &[u8], name: &str) -> Re
 
 /// tests/lua and bench/awfy, by file stem, sorted.
 const CORPUS_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/lua");
-const AWFY_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/bench/awfy");
 
-fn stems(dir: &str) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir)
-        .unwrap()
-        .filter_map(|e| e.unwrap().path().file_stem().map(|s| s.to_string_lossy().into_owned()))
-        .collect();
-    names.sort();
-    names.dedup();
-    names
-}
 
 /// The corpus's programs, and the AWFY programs (those QL_AWFY names, or all).
 fn corpus_names() -> Vec<String> {
@@ -326,10 +274,12 @@ fn second_projection_of_lua_interp() {
 #[test]
 fn generated_compiler_probe() {
     let Ok(name) = std::env::var("QL_GE") else { return };
-    let blocks = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/gen/lua-compiler.qc")).unwrap();
+    let blocks = std::fs::read_to_string(super::lua_cost::LUA_COMPILER).unwrap();
     let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).unwrap();
     let mut vm = lua_vm(b"1");
     let chunk = crate::lua::load::source(&mut vm, &src, &name).unwrap();
     vm.registry.push(chunk);
     residual_of(&mut vm, Projection::Second(&blocks), chunk).unwrap();
+    #[cfg(feature = "prof")]
+    crate::vm::prof::report();
 }

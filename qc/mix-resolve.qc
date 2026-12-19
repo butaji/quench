@@ -26,9 +26,10 @@
 (define (sym? t) (= (kind t) "string"))
 (define (pair? t) (= (kind t) "table"))
 
-; The primitives: their values depend only on their arguments, but put!, which writes.
+; The primitives: their values depend only on their arguments, but put!, which writes. assoc
+; makes a new table (a static map of static entries stays static).
 (define PRIMS (tag-set '("+" "-" "*" "/" "//" "%" "^" "&" "|" "~" "<<" ">>" "=" "<" "<=" ">" ">="
-                        "not" "len" "get" ".." "list" "table" "kind" "op-code" "put!"
+                        "not" "len" "get" ".." "list" "table" "kind" "op-code" "put!" "assoc"
                         "stable" "stable-field" "method" "list*")))
 (define N-ARY (tag-set '("list" "table")))
 

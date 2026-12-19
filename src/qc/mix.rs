@@ -20,7 +20,7 @@ pub const MIX: [&[&str]; 4] = [
     &["qc/mix-spec.qc", "qc/mix-memo.qc", "qc/mix-fold.qc", "qc/mix-values.qc", "qc/mix-cells.qc", FOLD],
     &["qc/mix-resolve.qc"],
     &["qc/mix-bta.qc"],
-    &["qc/mix-arity.qc"],
+    &["qc/mix-arity.qc", "qc/mix-inline.qc"],
 ];
 /// The specializer alone: the subject program of the second and third projections.
 pub const SPEC: &[&str] = MIX[0];
@@ -136,6 +136,7 @@ pub fn instructions(p: &Proto) -> usize {
     p.code.len() + p.protos.iter().map(|c| instructions(c)).sum::<usize>()
 }
 
+pub mod lua_cost;
 pub mod project;
 /// mix's laws: the projections on QuenchCode's own interpreter (`qx laws`, `cargo test mix`).
 pub mod tests;

@@ -188,6 +188,7 @@
 (define (primn op args)
   (cond ((= op "list") args)
         ((= op "table") (table))
+        ((= op "assoc") (assoc (get args 1) (get args 2) (get args 3)))
         (else (concat-all args))))
 
 (define (concat-all args)

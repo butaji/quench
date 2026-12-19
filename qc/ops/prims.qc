@@ -51,6 +51,15 @@
 (defword (boolean c) (select c crate::value::TRUE_BITS crate::value::FALSE_BITS))
 (defword (flag x) (ne x 0))
 
+; ---- an immediate (i X) is the integer its signed field (z X) holds, boxed: what is known of it
+; is read, not tested (qc/unfold-prims.qc applies these laws) ----
+(deflaw (tag (i f)) crate::value::TAG_INT)
+(deflaw (is-float (i f)) 0)
+(deflaw (as-int (i f)) (z f))
+(deflaw (top (i f)) (ishl (z f) (box-shift)))
+(deflaw (number (i f)) (sitof (z f)))
+(deflaw (both-int x (i f)) (is-int x))
+(deflaw (both-int (i f) y) (is-int y))
 ; ---- integer arithmetic: unboxed in and out, else the slow path ----
 ; The payloads added in the top 48 bits, where signed overflow is the 48-bit overflow.
 (defword (top x) (ishl x (box-shift)))
@@ -170,7 +179,11 @@
 (defprim order opt prim::order 11
   (fn (ord x y)
     (if (both-int x y) (some (word (int-order ord (as-int x) (as-int y))))
-        (if (and (is-number x) (is-number y)) (some (word (float-order ord (number x) (number y)))) (none)))))
+        (if (is-float x)
+            (if (is-float y) (some (word (float-order ord (f64 x) (f64 y))))
+                (if (is-int y) (some (word (float-order ord (f64 x) (sitof (as-int y))))) (none)))
+            (if (and (is-int x) (is-float y)) (some (word (float-order ord (sitof (as-int x)) (f64 y))))
+                (none))))))
 (defprim non-nil opt prim::non_nil 2 (fn (x) (if (eq x crate::value::NIL_BITS) (none) (some x))))
 (defprim some refine prim::some 1)
 
