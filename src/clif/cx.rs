@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, StackSlot, StackSlotData, StackSlotKind, Value, types};
+use cranelift_codegen::ir::{self, Block, InstBuilder, MemFlagsData, StackSlot, StackSlotData, StackSlotKind, Value, types};
 use cranelift_frontend::{FunctionBuilder, Variable};
 use cranelift_jit::JITModule;
 use cranelift_module::FuncId;
@@ -46,6 +46,15 @@ pub struct Temp {
     pub w1: Variable,
 }
 
+/// Region mode (`region.rs`): the cells of one function printed together. Cell `addr` is the one
+/// being printed, so its pc is a constant and its fixed words and fields are read at compile time;
+/// `blocks` holds each cell's block, a dispatch to one of them is a jump.
+#[derive(Clone, Copy)]
+pub struct Region<'a> {
+    pub blocks: &'a HashMap<u64, Block>,
+    pub addr: u64,
+}
+
 pub struct Cx<'a, 'b> {
     pub b: FunctionBuilder<'b>,
     pub host: &'a Host,
@@ -80,6 +89,8 @@ pub struct Cx<'a, 'b> {
     pub tail: bool,
     /// The cell fields read in the entry block: (offset, signed, value).
     pub fields: Vec<(i32, bool, Value)>,
+    /// Region mode: the cell is one of a region's (`None` for a handler of its own).
+    pub region: Option<Region<'a>>,
 }
 
 /// What the path being printed has done, so a hot handler stays a leaf: a call off the path on
@@ -130,11 +141,19 @@ impl<'a, 'b> Cx<'a, 'b> {
     }
 
     fn fixed_word(&mut self, cell_word: usize) -> Value {
+        if let Some(r) = self.region {
+            // SAFETY: the cell is in the function's threaded code, final and alive as long as its `Fun`.
+            let v = unsafe { *((r.addr as usize + cell_word * size_of::<u64>()) as *const u64) };
+            return self.iconst(v as i64);
+        }
         self.b.ins().load(types::I64, fixed(), self.pc, (cell_word as i64 * WORD) as i32)
     }
 
     pub fn cell_addr(&mut self, cell_word: usize) -> Value {
-        self.b.ins().iadd_imm_s(self.pc, cell_word as i64 * WORD)
+        match self.region {
+            Some(r) => self.iconst((r.addr + cell_word as u64 * WORD as u64) as i64),
+            None => self.b.ins().iadd_imm_s(self.pc, cell_word as i64 * WORD),
+        }
     }
 
     pub fn slot_addr(&mut self) -> Value {
@@ -179,6 +198,19 @@ impl<'a, 'b> Cx<'a, 'b> {
     }
 
     fn read_field(&mut self, offset: i32, bytes: u8, signed: bool) -> Value {
+        if let Some(r) = self.region {
+            let at = (r.addr as i64 + offset as i64) as usize;
+            // SAFETY: as `fixed_word`; the field lies inside the cell.
+            let v = unsafe {
+                match (bytes, signed) {
+                    (1, false) => *(at as *const u8) as i64,
+                    (1, true) => *(at as *const i8) as i64,
+                    (_, false) => (at as *const u16).read_unaligned() as i64,
+                    (_, true) => (at as *const i16).read_unaligned() as i64,
+                }
+            };
+            return self.iconst(v);
+        }
         let flags = fixed();
         match (bytes, signed) {
             (1, false) => self.b.ins().uload8(types::I64, flags, self.pc, offset),

@@ -44,12 +44,15 @@ pub struct Parser<'a> {
     /// last two kids).
     assigned: Vec<Ref>,
     gotos: bool,
+    /// The names a local, a parameter or a loop variable declares, anywhere in the chunk: a name
+    /// outside it is a global wherever it is read (the chunk node's last kid).
+    declared: Vec<Ref>,
 }
 
 impl<'a> Parser<'a> {
     pub fn new(b: &'a mut Blocks, src: &'a [u8], chunk: &'a str) -> R<Self> {
         let t = lex(b, src, chunk);
-        let p = Parser { t, at: 0, b, vararg: true, depth: 0, fields: Vec::new(), assigned: Vec::new(), gotos: false };
+        let p = Parser { t, at: 0, b, vararg: true, depth: 0, fields: Vec::new(), assigned: Vec::new(), gotos: false, declared: Vec::new() };
         p.scanned()?;
         Ok(p)
     }
@@ -188,7 +191,9 @@ impl<'a> Parser<'a> {
         let name = self.b.string(self.t.chunk.as_bytes());
         let assigned = std::mem::take(&mut self.assigned);
         let assigned = self.node(Head::List, line, &assigned);
-        Ok(self.node(Head::Chunk, line, &[b, name, assigned, Ref::bool(self.gotos)]))
+        let declared = std::mem::take(&mut self.declared);
+        let declared = self.node(Head::List, line, &declared);
+        Ok(self.node(Head::Chunk, line, &[b, name, assigned, Ref::bool(self.gotos), declared]))
     }
 
     pub fn block(&mut self) -> R<Ref> {
@@ -286,6 +291,7 @@ impl<'a> Parser<'a> {
     fn for_stat(&mut self, line: u32) -> R<Ref> {
         self.next()?;
         let first = self.name()?;
+        self.declare(first);
         match self.tok() {
             Tok::Assign => self.for_num(line, first),
             Tok::Comma | Tok::In => self.for_in(line, first),
@@ -315,6 +321,7 @@ impl<'a> Parser<'a> {
         self.push(first);
         while self.test(Tok::Comma)? {
             let name = self.name()?;
+            self.declare(name);
             self.push(name);
         }
         let names = self.close(Head::Names, base);
@@ -351,6 +358,7 @@ impl<'a> Parser<'a> {
         self.next()?;
         if self.test(Tok::Function)? {
             let name = self.name()?;
+            self.declare(name);
             let func = self.body(false, line, name)?;
             return Ok(self.node(Head::LocalFunc, line, &[name, func]));
         }
@@ -358,6 +366,7 @@ impl<'a> Parser<'a> {
         let mut closes = 0;
         loop {
             let name = self.name()?;
+            self.declare(name);
             let entry = match self.attrib()? {
                 None => name,
                 Some(a) => {
@@ -430,6 +439,11 @@ impl<'a> Parser<'a> {
         self.expect(Tok::Assign)?;
         let exprs = self.expr_list()?;
         Ok(self.node(Head::Assign, line, &[targets, exprs]))
+    }
+
+    /// Records `name` as declared: a local, a parameter or a loop variable.
+    pub fn declare(&mut self, name: Ref) {
+        self.declared.push(name);
     }
 
     /// Records target `t`'s name when it is a name.

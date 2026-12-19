@@ -237,6 +237,7 @@ impl Parser<'_> {
         let base = self.open(line);
         if method {
             let s = self.b.string(SELF);
+            self.declare(s);
             self.push(s);
         }
         let vararg = self.tok() != Tok::RParen && self.params()?;
@@ -259,6 +260,7 @@ impl Parser<'_> {
                 return self.error("<name> or '...' expected");
             }
             let name = self.name()?;
+            self.declare(name);
             self.push(name);
             if !self.test(Tok::Comma)? {
                 return Ok(false);
