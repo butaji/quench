@@ -128,7 +128,10 @@
                 (do (js-tick) (ji-with-find (get wstack 2) name)))))))
 
 (define (ji-prop-key k)
-  (if (es-num? k) (es-to-str k) k))
+  (cond ((es-nil? k) nil)
+        ((es-sym? k) k)
+        ((= (kind k) "string") k)
+        (else (es-to-str k))))
 
 (define (ji-priv-key? key is-computed)
   (and (= is-computed 0)
@@ -439,7 +442,7 @@
               (else st)))))
 
 (define (ji-hoist stmts i env ret is-fn)
-  (ji-hoist-bind stmts i stmts env ret is-fn))
+  (ji-hoist-bind stmts i stmts (if is-fn (ji-hoist-lex stmts i env) env) ret is-fn))
 
 (define (ji-hoist-bind stmts i all-stmts env ret is-fn)
   (if (> i (len stmts))

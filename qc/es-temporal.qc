@@ -434,8 +434,10 @@
         (else (if (>= r 0.5) (+ s 1) s))))
 
 (define (tm-round-ns base step mode)
-  (let ((q (es-idiv base step)) (r (- base (* (es-idiv base step) step))))
-    (if (= r 0) base (* (tm-round-step-q q (/ r step) (< base 0) mode) step))))
+  (if (= step 1) base
+      (let ((q (ES-MATH-FLOOR (/ base step))))
+        (let ((r (- base (* q step))))
+          (if (= r 0) base (* (tm-round-step-q q (/ r step) (< base 0) mode) step))))))
 
 (define (tm-round-float x inc mode)
   (let ((s (/ x inc)))
@@ -1798,11 +1800,12 @@
                 (rm (rawget opts "roundingMode")))
             (if (and (es-undef? su) (es-undef? ri)) diff-ns
                 (let ((sus (if (es-undef? su) "nanosecond" su)))
-                  (if (or (= sus "year") (= sus "years") (= sus "month") (= sus "months") (= sus "week") (= sus "weeks"))
+                  (if (or (= sus "year") (= sus "years") (= sus "month") (= sus "months"))
                       diff-ns
-                      (tm-round-ns diff-ns
-                        (* (tm-unit-ns sus allow-day) (if (es-undef? ri) 1 ri))
-                        (if (es-undef? rm) "trunc" rm))))))))
+                      (let ((unit-ns (if (or (= sus "week") (= sus "weeks")) 604800000000000 (tm-unit-ns sus allow-day))))
+                        (tm-round-ns diff-ns
+                          (* unit-ns (if (es-undef? ri) 1 ri))
+                          (if (es-undef? rm) "trunc" rm)))))))))
         (tm-round-int-opt (fn (val opts u1 u2)
           (let ((su (rawget opts "smallestUnit"))
                 (ri (rawget opts "roundingIncrement"))
@@ -1958,7 +1961,7 @@
               (let ((dd (- (tm-days-from-civil (rawget t "[[Y]]") (rawget t "[[M]]") (rawget t "[[D]]"))
                            (tm-days-from-civil (rawget o "[[Y]]") (rawget o "[[M]]") (rawget o "[[D]]"))))
                     (td (- (tm-pt-ns t) (tm-pt-ns o))))
-                (tm-dur-from-ns-lu dur-proto (tm-round-diff-ns (+ (* dd 86400000000000) td) opts #t) lu)))))) 1)
+                (tm-dur-from-ns-lu dur-proto (tm-round-diff-ns (+ (* dd 86400000000000) td) opts #t) (if (and (or (es-undef? lu) (= lu "auto")) (or (= su "week") (= su "weeks"))) "week" lu))))))) 1)
     (tm-def-bmethod pdt-proto "PDT" "PlainDateTime" "until" (fn (t a)
       (let ((o (tm-to-pdt pdt-proto (es-arg a 0))) (opts (tm-validate-rounding-opts (es-arg a 1))))
         (let ((lu (rawget opts "largestUnit")) (su (rawget opts "smallestUnit")))
@@ -1968,7 +1971,7 @@
               (let ((dd (- (tm-days-from-civil (rawget o "[[Y]]") (rawget o "[[M]]") (rawget o "[[D]]"))
                            (tm-days-from-civil (rawget t "[[Y]]") (rawget t "[[M]]") (rawget t "[[D]]"))))
                     (td (- (tm-pt-ns o) (tm-pt-ns t))))
-                (tm-dur-from-ns-lu dur-proto (tm-round-diff-ns (+ (* dd 86400000000000) td) opts #t) lu)))))) 1)
+                (tm-dur-from-ns-lu dur-proto (tm-round-diff-ns (+ (* dd 86400000000000) td) opts #t) (if (and (or (es-undef? lu) (= lu "auto")) (or (= su "week") (= su "weeks"))) "week" lu))))))) 1)
     (tm-def-bmethod pdt-proto "PDT" "PlainDateTime" "round"
       (fn (t a)
         (let ((opts (es-arg a 0)))
@@ -2269,7 +2272,7 @@
               (let ((dt1 (tm-epoch-ns-to-datetime (+ (rawget o "[[NS]]") (tm-tz-off (rawget o "[[TZ]]")))))
                     (dt2 (tm-epoch-ns-to-datetime (+ (rawget t "[[NS]]") (tm-tz-off (rawget t "[[TZ]]"))))))
                 (tm-round-date-diff dur-proto (rawget t "[[CAL]]") (es-arg dt1 0) (es-arg dt1 1) (es-arg dt1 2) (es-arg dt2 0) (es-arg dt2 1) (es-arg dt2 2) opts tm-cal-diff tm-round-int-opt))
-              (tm-dur-from-ns-lu dur-proto (tm-round-diff-ns (- (rawget t "[[NS]]") (rawget o "[[NS]]")) opts #t) (if (or (es-undef? lu) (= lu "auto")) "hour" lu)))))) 1)
+              (tm-dur-from-ns-lu dur-proto (tm-round-diff-ns (- (rawget t "[[NS]]") (rawget o "[[NS]]")) opts #t) (if (or (es-undef? lu) (= lu "auto")) (if (or (= su "week") (= su "weeks")) "week" "hour") lu)))))) 1)
     (tm-def-bmethod zdt-proto "ZDT" "ZonedDateTime" "until" (fn (t a)
       (let ((o (tm-to-zdt zdt-proto (es-arg a 0))) (opts (tm-validate-rounding-opts (es-arg a 1))))
         (let ((lu (rawget opts "largestUnit")) (su (rawget opts "smallestUnit")))
@@ -2278,7 +2281,7 @@
               (let ((dt1 (tm-epoch-ns-to-datetime (+ (rawget t "[[NS]]") (tm-tz-off (rawget t "[[TZ]]")))))
                     (dt2 (tm-epoch-ns-to-datetime (+ (rawget o "[[NS]]") (tm-tz-off (rawget o "[[TZ]]"))))))
                 (tm-round-date-diff dur-proto (rawget t "[[CAL]]") (es-arg dt1 0) (es-arg dt1 1) (es-arg dt1 2) (es-arg dt2 0) (es-arg dt2 1) (es-arg dt2 2) opts tm-cal-diff tm-round-int-opt))
-              (tm-dur-from-ns-lu dur-proto (tm-round-diff-ns (- (rawget o "[[NS]]") (rawget t "[[NS]]")) opts #t) (if (or (es-undef? lu) (= lu "auto")) "hour" lu)))))) 1)
+              (tm-dur-from-ns-lu dur-proto (tm-round-diff-ns (- (rawget o "[[NS]]") (rawget t "[[NS]]")) opts #t) (if (or (es-undef? lu) (= lu "auto")) (if (or (= su "week") (= su "weeks")) "week" "hour") lu)))))) 1)
     (tm-def-round zdt-proto "ZDT" "ZonedDateTime" #t (fn (t) (rawget t "[[NS]]")) (fn (t ns) (tm-with-cal (tm-make-zdt zdt-proto ns (rawget t "[[TZ]]")) (rawget t "[[CAL]]"))))
     (tm-def-bmethod zdt-proto "ZDT" "ZonedDateTime" "toString" (fn (t a)
       (let ((opts (tm-validate-tostring-opts (es-arg a 0))))
