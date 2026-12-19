@@ -323,7 +323,7 @@ impl Emitter<'_, '_> {
     /// Spill one plan directly into the callout's stack slot, including the empty payload.
     pub(super) fn spill_operands(&mut self, pc: usize) -> rules::OperandBlock<ir::Value> {
         let plan = self.plan;
-        let reads = &plan.gc_reads[pc];
+        let reads = plan.gc_reads(pc);
         let slot = self.operand_block(reads.len());
         for (index, read) in reads.iter().enumerate() {
             let words = self.operand_words(read);

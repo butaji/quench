@@ -81,7 +81,7 @@ fn spec_of(program: &ResidualProgram, id: usize) -> function::BodySpec<'_> {
         stores: false,
         reads: None,
         adds: None,
-        constants: &[],
+        constants: KnownConstants::Values(&[]),
         typeof_names: &[],
         instanceofs: None,
         presences: None,

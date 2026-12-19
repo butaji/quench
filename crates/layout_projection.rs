@@ -230,6 +230,14 @@ impl PhaseBounds {
 
 /// The script: each constant region lists separate `*( ... )` clauses per rank/phase bucket (so
 /// LLD respects rank order across object files), placing large blobs after small data.
+fn is_stencils_rodata(input: &Input<'_>) -> bool {
+    input.name.starts_with(".rodata")
+        && matches!(
+            input.owner,
+            Some(SectionOwner::Archive { archive, .. }) if archive.starts_with("libquench_stencils")
+        )
+}
+
 fn ranked_indices<'a>(
     inputs: &[Input<'a>],
     ranks: &[Option<Rank>],
@@ -237,6 +245,9 @@ fn ranked_indices<'a>(
 ) -> Vec<(usize, ClauseKey<'a>)> {
     let mut ranked: Vec<(usize, ClauseKey<'a>)> = (0..inputs.len())
         .filter_map(|i| {
+            if is_stencils_rodata(&inputs[i]) {
+                return None;
+            }
             let key = ClauseKey::for_section(inputs[i].name, inputs[i].owner, unique)?;
             ranks[i].map(|_| (i, key))
         })

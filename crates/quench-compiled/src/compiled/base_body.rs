@@ -284,8 +284,7 @@ pub fn image_body(program: &ResidualProgram, function: u32) -> Result<ImageBody,
     // No base span: an empty function, or one without liveness masks.
     let region =
         LoopRegion::of_whole_function(code, &[], live).ok_or(Refusal::NoUnit)?;
-    let constants = image_constants(program);
-    let spec = image_spec(program, function, body.registers, &constants);
+    let spec = image_spec(program, function, body.registers);
     // SAFETY: a proven callee names no entry cell (its record is the image's, `Callees::proven`).
     let (built, ()) = unsafe { build_body(&region, &spec, &callees, LaneHelpers::Ahead, |_| Ok(())) }?;
     let calls = image_calls(&built)?;
@@ -312,31 +311,19 @@ fn reject_wasm_without_base_row(code: &[WideInstruction]) -> Result<(), Refusal>
     Ok(())
 }
 
-/// The program's constants as an image's code sees them: an image names no heap value by its address, so its constant
-/// loads take the immediates alone (`undefined`, `null`, a boolean, a Number), and any other constant is the deleted
-/// marker, which no constant row takes (`value_row`).
-fn image_constants(program: &ResidualProgram) -> Vec<Value> {
-    program
-        .constants
-        .iter()
-        .map(|constant| super::facts::immediate(constant).unwrap_or(Value::DELETED))
-        .collect()
-}
-
-/// The body spec of an image's function: no profile, no folded fact and no realm, over the `constants` of `image_constants`.
-fn image_spec<'a>(
-    program: &'a ResidualProgram,
+/// The body spec of an image's function: no profile, no folded fact and no realm, reading only immediate constants.
+fn image_spec(
+    program: &ResidualProgram,
     function: u32,
     registers: u16,
-    constants: &'a [Value],
-) -> BodySpec<'a> {
+) -> BodySpec<'_> {
     let known = Known {
         program,
         stitch: &super::tier_policy::STATIC_ROWS.stitch,
         stores: false,
         reads: None,
         adds: None,
-        constants,
+        constants: super::base_region::KnownConstants::Immediates(&program.constants),
         typeof_names: &[],
         instanceofs: None,
         presences: None,

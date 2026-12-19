@@ -119,8 +119,8 @@ pub struct Admission<'a> {
     pub roles: std::collections::BTreeMap<Register, Role>,
     pub captures: Vec<u16>,
     pub fields: Vec<FieldUse>,
-    /// The Number constants the region reads, by constant index.
-    pub numbers: Vec<Option<f64>>,
+    /// The Number constants the region reads, collected sparsely by constant index.
+    pub numbers: Vec<(u32, f64)>,
     /// The arrays registers hold that hold a field's value (`held_registers`), each with
     /// whether the region stores into it.
     pub field_arrays: std::collections::BTreeMap<Register, bool>,
@@ -172,7 +172,9 @@ impl Admission<'_> {
 
     pub fn constant(&mut self, index: usize) -> Option<f64> {
         let number = self.any_constant(index)?.as_number()?;
-        self.numbers[index] = Some(number);
+        if let Ok(key) = u32::try_from(index) {
+            self.numbers.push((key, number));
+        }
         Some(number)
     }
 

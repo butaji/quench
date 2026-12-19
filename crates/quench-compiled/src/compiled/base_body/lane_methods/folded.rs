@@ -71,7 +71,9 @@ impl Vm {
             stores: folds,
             reads: folds.then_some(&reads as &dyn Fn(u16) -> Vec<std::rc::Rc<NativeFieldLoad>>),
             adds: folds.then_some(&adds as &dyn Fn(u16, Atom, bool) -> Option<AddSite>),
-            constants: self.programs.constants(self.active.program),
+            constants: crate::compiled::base_region::KnownConstants::Values(
+                self.programs.constants(self.active.program),
+            ),
             typeof_names: &self.atom.typeof_names,
             instanceofs: folds
                 .then_some(&instanceofs as &dyn Fn(usize) -> Option<(Value, InstanceofFact)>),

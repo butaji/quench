@@ -162,7 +162,7 @@ impl Emitter<'_, '_> {
         self.body.core.builder.switch_to_block(unfinished);
         self.body.core.builder.seal_block(unfinished);
         self.unroot(roots);
-        match self.plan.catches[self.pc] {
+        match self.plan.catch_at(self.pc) {
             Some(catch) => self.catch_raised(status, catch),
             None => self.leave_raised(status),
         }

@@ -75,6 +75,7 @@ fn link_linux_binaries(static_runtime: bool) {
         && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
     {
         defer_crypto_capabilities();
+        println!("cargo:rustc-link-arg-bin=quench=-Wl,--icf=safe");
     }
     if static_runtime {
         // The link's relocations stay in the file (never loaded), so `llvm-bolt` can move

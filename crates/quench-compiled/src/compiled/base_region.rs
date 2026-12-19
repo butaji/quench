@@ -85,6 +85,23 @@ use webs::*;
 /// fact may be held.
 pub type Reads<'a> = Option<&'a dyn Fn(u16) -> Vec<std::rc::Rc<NativeFieldLoad>>>;
 
+/// Constant-pool values visible to row lowering without allocating a pool-sized mirror.
+#[derive(Clone, Copy)]
+pub enum KnownConstants<'a> {
+    Values(&'a [Value]),
+    Immediates(&'a [quench_runtime::bytecode::Constant]),
+}
+
+impl KnownConstants<'_> {
+    /// Returns the immediate or materialized constant at `index`, ignoring `Value::DELETED`.
+    pub fn get(self, index: usize) -> Option<Value> {
+        match self {
+            Self::Values(values) => values.get(index).copied().filter(|&v| v != Value::DELETED),
+            Self::Immediates(constants) => constants.get(index).and_then(super::facts::immediate),
+        }
+    }
+}
+
 /// What a row reads of the running program rather than of the registers: the names its
 /// instructions' atoms are, and whether a store may run in place.
 #[derive(Clone, Copy)]
@@ -106,9 +123,8 @@ pub struct Known<'a> {
     /// `DefineField` or an adding `SetField` runs it as `staged::add`'s row. `None` where no fact may be held.
     pub adds:
         Option<&'a dyn Fn(u16, Atom, bool) -> Option<quench_runtime::staged::add_plan::AddSite>>,
-    /// The program's constants as the compiling VM materialized them (a string or BigInt is a heap
-    /// value there, which lives as long as the program), where it has them; none for a region.
-    pub constants: &'a [Value],
+    /// The program's constants as the compiling VM materialized them or as immediates alone.
+    pub constants: KnownConstants<'a>,
     /// The compiling VM's table of `typeof` result strings (`Vm::typeof_names`), indexed as
     /// `bytecode::TYPEOF_NAMES`: a `typeof` string row names it, so a value's string is the entry its tag's
     /// index selects. Empty for a region, whose `typeof` is the helper step.

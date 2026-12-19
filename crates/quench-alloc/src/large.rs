@@ -15,8 +15,14 @@ use super::buddy::BuddyArena;
 use super::span;
 use super::PAGE_BYTES;
 
+/// Largest buddy class in `GENERAL` (256 KiB); larger requests use exact 4 KiB direct mappings.
+const GENERAL_MAX_SHIFT: u32 = 18;
+/// Return freed `GENERAL` blocks at or above 64 KiB immediately instead of stranding dirty pages.
+const GENERAL_RETURN_ON_FREE_BYTES: usize = 64 * 1024;
+
 /// The general arena: 16 GiB of address space, faulted by first touch, shared by every thread.
-pub(crate) static GENERAL: BuddyArena = BuddyArena::new(16 << 30);
+pub(crate) static GENERAL: BuddyArena =
+    BuddyArena::with_limits(16 << 30, GENERAL_MAX_SHIFT, GENERAL_RETURN_ON_FREE_BYTES);
 
 /// Direct mappings alive at once; a request past this is refused.
 const DIRECT_CAPACITY: usize = 4096;

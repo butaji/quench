@@ -202,26 +202,36 @@ impl Analysis<'_> {
         let memory_register = crate::compiled::lane_words::memory_register(function);
         let instructions = Self::widened_instructions(function);
         let entry = Self::entry_state(function, &params, parameter_base)?;
-        let (states, catches, bound) = self.settle_states(
+        let (mut states, blocks, catches, bound) = self.settle_states(
             index,
             function,
             &instructions,
             callable,
-            (memory_register, memory_slot),
+            (memory_register, &mut *memory_slot),
             result,
             entry,
         )?;
+        Self::report_plan(index, timing, &instructions, function, &states);
+        let facts = self.build_plan_facts(
+            &mut states,
+            &blocks,
+            &instructions,
+            function,
+            callable,
+            (memory_register, *memory_slot),
+            result,
+            bound,
+        );
         let plan = Plan {
             params,
             result,
-            operands: Self::operand_facts(&states, &instructions, function, bound),
-            seconds: Self::second_binding_facts(&states, &instructions, function),
-            references: Self::reference_registers(&states),
-            gc_reads: Self::gc_read_kinds(&states, &instructions, function),
+            operands: facts.operands,
+            seconds: facts.seconds,
+            references: facts.references,
+            gc_reads: facts.gc_reads,
             registers: function.registers,
             catches,
         };
-        Self::report_plan(index, timing, &instructions, function, &states);
         Some(plan)
     }
 
@@ -309,8 +319,8 @@ impl Analysis<'_> {
         Some(entry)
     }
 
-    /// The register state at each instruction once the worklist settles from `entry`, with the
-    /// function's catch frame; `None` where the function is rejected.
+    /// The basic-block leader states once the worklist settles from `entry`, with the block map
+    /// and the function's sparse catch frame; `None` where the function is rejected.
     fn settle_states(
         &self,
         index: usize,
@@ -322,23 +332,25 @@ impl Analysis<'_> {
         entry: AnalysisState,
     ) -> Option<(
         Vec<Option<AnalysisState>>,
-        Vec<Option<wasm_catch::Catch>>,
+        checks::BlockMap,
+        Box<[(u32, wasm_catch::Catch)]>,
         u16,
     )> {
-        let (mut states, mut work) = Self::seeded_states(instructions.len(), entry);
         let (catches, bound) = wasm_catch::catch_frame(function)?;
-        while let Some(pc) = work.pop() {
-            let instruction = instructions[pc];
-            let mut state = states[pc]
+        let blocks = checks::BlockMap::compute(function, instructions, &catches);
+        let (mut states, mut work) = Self::seeded_states(blocks.len(), entry);
+        while let Some(start_pc) = work.pop() {
+            let mut state = states[blocks.block_of(start_pc)]
                 .clone()
-                .expect("queued instructions have a state");
-            self.check_callee(index, pc, instruction, callable)?;
-            wasm_catch::raise_edge(&mut states, &mut work, catches[pc], &state, bound)?;
-            self.transfer_and_join(
+                .expect("queued block leaders have a state");
+            self.settle_block(
                 index,
                 function,
-                pc,
-                instruction,
+                instructions,
+                &blocks,
+                &catches,
+                bound,
+                start_pc,
                 &mut state,
                 callable,
                 (memory.0, &mut *memory.1),
@@ -347,8 +359,51 @@ impl Analysis<'_> {
                 &mut work,
             )?;
         }
-        Some((states, catches, bound))
+        Some((states, blocks, catches, bound))
     }
+
+    #[allow(clippy::too_many_arguments)]
+    fn settle_block(
+        &self,
+        index: usize,
+        function: &Function,
+        instructions: &[WideInstruction],
+        blocks: &checks::BlockMap,
+        catches: &[(u32, wasm_catch::Catch)],
+        bound: u16,
+        start_pc: usize,
+        state: &mut AnalysisState,
+        callable: &quench_runtime::bitset::BitSet,
+        memory: (Option<Register>, &mut Option<u32>),
+        result: Option<quench_runtime::WasmType>,
+        states: &mut [Option<AnalysisState>],
+        work: &mut Vec<usize>,
+    ) -> Option<()> {
+        let mut pc = start_pc;
+        loop {
+            let instruction = instructions[pc];
+            self.check_callee(index, pc, instruction, callable)?;
+            if let Some(&catch) = wasm_plan::sparse_find(catches, pc) {
+                let target_slot = &mut states[blocks.block_of(catch.target)];
+                wasm_catch::raise_edge(target_slot, work, catch, state, bound)?;
+            }
+            if self
+                .transfer(function, pc, instruction, state, callable, (memory.0, &mut *memory.1), result)
+                .is_none()
+            {
+                let op = instruction.op();
+                self.reject(index, || format!("unsupported-instruction:{op:?}@{pc}"));
+                return None;
+            }
+            let succs = successors(function, pc, instruction);
+            if blocks.continues_block(pc, &succs) {
+                pc += 1;
+                continue;
+            }
+            return self.join_block_successors(blocks, &succs, state, states, work);
+        }
+    }
+
     /// Rejects the function where the instruction at `pc` calls a callee it does not compile.
     fn check_callee(
         &self,
@@ -368,24 +423,17 @@ impl Analysis<'_> {
         Some(())
     }
 
-    /// Joins `state` into each successor of the instruction at `pc`, queueing those it changes;
-    /// a successor out of range rejects the function.
-    fn join_successors(
+    /// Joins `state` into each successor leader block, queueing those it changes.
+    fn join_block_successors(
         &self,
-        index: usize,
-        function: &Function,
-        pc: usize,
-        instruction: WideInstruction,
+        blocks: &checks::BlockMap,
+        succs: &[usize],
         state: &AnalysisState,
         states: &mut [Option<AnalysisState>],
         work: &mut Vec<usize>,
     ) -> Option<()> {
-        for successor in successors(function, pc, instruction) {
-            if successor >= states.len() {
-                self.reject(index, || format!("invalid-successor:{successor}@{pc}"));
-                return None;
-            }
-            let changed = match &mut states[successor] {
+        for &successor in succs {
+            let changed = match &mut states[blocks.block_of(successor)] {
                 Some(existing) => existing.join_from(state),
                 target @ None => {
                     *target = Some(state.clone());

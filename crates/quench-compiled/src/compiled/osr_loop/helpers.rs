@@ -1,7 +1,58 @@
 //! Part of the OSR loop analysis (split out of `osr_loop.rs`).
 
 use super::*;
-use quench_runtime::bytecode::OperandRef;
+use quench_runtime::bytecode::{ImmediateRole, OperandRef};
+
+/// Visits every constant-pool index named by `instruction`'s immediate or operand fields.
+pub(crate) fn for_each_constant_index(instruction: WideInstruction, mut visit: impl FnMut(usize)) {
+    if let Some(index) = instruction.immediate_as(ImmediateRole::ConstantIndex) {
+        visit(index as usize);
+    } else if let Some((_, index)) =
+        quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction)
+    {
+        visit(index);
+    }
+    for &field in InstructionField::ALL {
+        if matches!(
+            instruction.op().field_layout(field),
+            FieldLayout::Operand | FieldLayout::NumericIndexOperand
+        ) && let Some(index) = Operand(instruction.field_value(field)).constant_index()
+        {
+            visit(usize::from(index));
+        }
+    }
+}
+
+/// Sorts and deduplicates `(constant_index, value)` entries into a compact boxed slice.
+pub(crate) fn finish_sparse_constants<T>(mut entries: Vec<(u32, T)>) -> Box<[(u32, T)]> {
+    entries.sort_unstable_by_key(|&(index, _)| index);
+    entries.dedup_by_key(|&mut (index, _)| index);
+    entries.into_boxed_slice()
+}
+
+/// Collects only constants referenced by `code` that `map` accepts, sorted by pool index.
+pub(crate) fn collect_sparse_constants<S, T>(
+    code: &[WideInstruction],
+    pool: &[S],
+    map: impl Fn(&S) -> Option<T>,
+) -> Box<[(u32, T)]> {
+    let mut entries = Vec::new();
+    for &instruction in code {
+        for_each_constant_index(instruction, |index| {
+            if let (Ok(key), Some(value)) = (u32::try_from(index), pool.get(index).and_then(&map)) {
+                entries.push((key, value));
+            }
+        });
+    }
+    finish_sparse_constants(entries)
+}
+
+/// Binary-searches a sorted sparse constant slice by constant-pool index.
+pub(crate) fn lookup_sparse_constant<T: Copy>(entries: &[(u32, T)], index: usize) -> Option<T> {
+    let key = u32::try_from(index).ok()?;
+    let pos = entries.binary_search_by_key(&key, |&(i, _)| i).ok()?;
+    Some(entries[pos].1)
+}
 
 /// Whether `instruction` is a comparison branch (`JumpBinaryFalse`), by its staged decode.
 pub fn comparison_jump(instruction: WideInstruction) -> bool {

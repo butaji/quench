@@ -19,7 +19,7 @@ fn known(program: &ResidualProgram) -> Known<'_> {
         stores: false,
         reads: None,
         adds: None,
-        constants: &[],
+        constants: KnownConstants::Values(&[]),
         typeof_names: &[],
         instanceofs: None,
         presences: None,

@@ -24,7 +24,7 @@ pub use pending::PendingOsrRegionOps1;
 pub mod calls;
 use super::DirectCallee;
 pub use calls::{CallCode, RegionCalls};
-use quench_runtime::bytecode::{FieldLookup, Function, ResidualProgram};
+use quench_runtime::bytecode::{FieldLookup, Function};
 use std::rc::Rc;
 
 pub use quench_runtime::vm::engine_types::OsrFacts;

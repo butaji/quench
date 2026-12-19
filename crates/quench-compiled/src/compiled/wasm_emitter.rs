@@ -197,7 +197,7 @@ impl Emitter<'_, '_> {
         emitted_words::branch_if(self.machine(), status, (unwound, &[]), (next, &[]));
         self.body.core.builder.switch_to_block(unwound);
         self.body.core.builder.seal_block(unwound);
-        match self.plan.catches[self.pc] {
+        match self.plan.catch_at(self.pc) {
             Some(catch) => self.catch_raised(status, catch),
             None => self.leave_raised(status),
         }

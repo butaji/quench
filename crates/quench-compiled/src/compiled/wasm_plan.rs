@@ -13,20 +13,16 @@ pub struct Plan {
     /// (a moved value's kind, a global's binding, an import reference). The
     /// full register states exist only while planning.
     pub(super) operands: Vec<Option<Slot>>,
-    /// Per instruction, the second binding slot of a table copy or segment init
-    /// (`TableOp::bindings`), `None` where the step names none.
-    pub(super) seconds: Vec<Option<Slot>>,
-    /// Per instruction, the registers its state holds as references: the ones a call there holds
-    /// in the native roots (`wasm_roots`). Only a register that is a reference on every path is
-    /// listed, so a number's bits never are.
-    pub(super) references: Vec<Vec<Register>>,
-    /// Per instruction, the operand registers of an allocating GC step (`allocating_reads`) with
-    /// their kinds, which the allocation callout converts; empty elsewhere.
-    pub(super) gc_reads: Vec<Vec<(Register, Kind)>>,
+    /// Per instruction, the second binding slot of a table copy or segment init (`TableOp::bindings`).
+    pub(super) seconds: Box<[(u32, Slot)]>,
+    /// Per instruction, the registers its state holds as references (`wasm_roots`).
+    pub(super) references: Box<[(u32, Box<[Register]>)]>,
+    /// Per instruction, the operand registers of an allocating GC step (`allocating_reads`) with their kinds.
+    pub(super) gc_reads: Box<[(u32, Box<[(Register, Kind)]>)]>,
     /// The frame's registers: a local is the register past them (`local_register`).
     pub(super) registers: u16,
     /// Per instruction, the catch a raise there enters (`wasm_catch::catch_frame`).
-    pub(super) catches: Vec<Option<wasm_catch::Catch>>,
+    pub(super) catches: Box<[(u32, wasm_catch::Catch)]>,
 }
 
 impl Plan {
@@ -37,11 +33,11 @@ impl Plan {
             params: self.params.clone(),
             result: self.result,
             operands: Vec::new(),
-            seconds: Vec::new(),
-            references: Vec::new(),
-            gc_reads: Vec::new(),
+            seconds: Box::default(),
+            references: Box::default(),
+            gc_reads: Box::default(),
             registers: self.registers,
-            catches: Vec::new(),
+            catches: Box::default(),
         }
     }
 
@@ -53,6 +49,31 @@ impl Plan {
     pub(super) fn operand(&self, pc: usize) -> Slot {
         self.operands[pc].expect("reachable")
     }
+
+    pub(super) fn second(&self, pc: usize) -> Option<Slot> {
+        sparse_find(&self.seconds, pc).copied()
+    }
+
+    pub(super) fn references(&self, pc: usize) -> &[Register] {
+        sparse_find(&self.references, pc).map_or(&[], Box::as_ref)
+    }
+
+    pub(super) fn gc_reads(&self, pc: usize) -> &[(Register, Kind)] {
+        sparse_find(&self.gc_reads, pc).map_or(&[], Box::as_ref)
+    }
+
+    pub(super) fn catch_at(&self, pc: usize) -> Option<wasm_catch::Catch> {
+        sparse_find(&self.catches, pc).copied()
+    }
+}
+
+pub(super) fn sparse_find<T>(entries: &[(u32, T)], pc: usize) -> Option<&T> {
+    if entries.is_empty() {
+        return None;
+    }
+    let key = u32::try_from(pc).ok()?;
+    let idx = entries.binary_search_by_key(&key, |&(entry_pc, _)| entry_pc).ok()?;
+    Some(&entries[idx].1)
 }
 
 pub(super) fn successors(

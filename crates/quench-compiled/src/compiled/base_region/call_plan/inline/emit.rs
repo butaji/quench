@@ -96,7 +96,7 @@ impl Emitter<'_> {
     fn value_row(&self, renamed: WideInstruction) -> Option<Decoded> {
         let (destination, index) =
             quench_runtime::staged::Operation::<(), ()>::decode_constant_load(renamed)?;
-        let value = self.callee.values.get(index).copied().flatten()?;
+        let value = crate::compiled::osr_loop::lookup_sparse_constant(self.callee.values, index)?;
         (renamed.result_flags() == 0).then(|| {
             Decoded::number(
                 Kind::Move,
@@ -201,7 +201,7 @@ impl Emitter<'_> {
             .or_else(|| self.value_row(instruction))
             .or_else(|| crate::compiled::base_region::decode::bound_test(
                 instruction,
-                |index| self.callee.values.get(index).copied().flatten(),
+                |index| crate::compiled::osr_loop::lookup_sparse_constant(self.callee.values, index),
                 None,
             ))
             .or_else(|| self.element_row(instruction))

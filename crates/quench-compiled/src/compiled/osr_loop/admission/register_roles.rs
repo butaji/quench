@@ -28,7 +28,7 @@ struct Scanned<'a> {
 
 /// The roles a region admits: the fields and roles `LoopRegion` takes beside its frame.
 struct RegionRoles {
-    constants: Vec<Option<f64>>,
+    constants: Box<[(u32, f64)]>,
     fields: Vec<FieldUse>,
     numbers: Vec<Register>,
     tagged: Vec<Register>,
@@ -171,7 +171,7 @@ fn derive_roles(
     let (stored_captures, captures) =
         split_stored_captures(scanned.admission.captures, source.instructions);
     Ok(RegionRoles {
-        constants: scanned.admission.numbers,
+        constants: finish_sparse_constants(scanned.admission.numbers),
         fields: scanned.admission.fields,
         numbers,
         tagged,

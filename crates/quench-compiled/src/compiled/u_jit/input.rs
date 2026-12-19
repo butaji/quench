@@ -50,7 +50,7 @@ pub struct LoopSnapshot {
     pub backedge: u32,
     pub register_count: u16,
     pub instructions: Box<[WideInstruction]>,
-    pub constants: Box<[Value]>,
+    pub constants: Box<[(u32, Value)]>,
     pub method_sites: Box<[MethodSite]>,
     pub live_in_loop: Box<[Option<RegisterSet>]>,
     pub live_out: Box<[(u32, RegisterSet)]>,
@@ -78,8 +78,13 @@ pub struct LoopSnapshot {
 }
 
 impl LoopSnapshot {
+    pub fn constant_value(&self, index: usize) -> Option<Value> {
+        crate::compiled::osr_loop::lookup_sparse_constant(&self.constants, index)
+            .filter(|&value| value != Value::DELETED)
+    }
+
     pub fn constant_at(&self, index: usize) -> Option<Constant> {
-        decode_value_constant(&self.constants, index)
+        self.constant_value(index).map(Constant::untyped)
     }
 
     pub fn is_live_at(&self, pc: u32, register: u16) -> bool {
@@ -94,11 +99,6 @@ impl LoopSnapshot {
         };
         mask.is_none_or(|set| register_in(set, idx))
     }
-}
-
-pub(super) fn decode_value_constant(constants: &[Value], index: usize) -> Option<Constant> {
-    let value = *constants.get(index)?;
-    (value != Value::DELETED).then(|| Constant::untyped(value))
 }
 
 struct SnapSites {
@@ -119,13 +119,17 @@ pub fn admit_and_snapshot(
         return Err(Refusal::NoTier);
     }
     let function = input.program.function(input.function_id as usize);
-    let constants = snapshot_constants(input.program);
     let mut field_table = loop_fields(input.region, input.observation);
     stored_after_reads(&input.region.instructions, &mut field_table);
-    let (admitted, sites, collect) = run_classification(input, &constants, &field_table);
+    let (admitted, sites, collect) = run_classification(input, &field_table);
     if !has_admitted_cycle(&input.region.instructions, input.region.header, &admitted) {
         return Err(Refusal::NoTier);
     }
+    let constants = crate::compiled::osr_loop::collect_sparse_constants(
+        &input.region.instructions,
+        &input.program.constants,
+        immediate,
+    );
     let (shapes, collect) = collect_invariant_shapes(input, collect);
     let analysis = analyze_loop_facts(input, &admitted);
     Ok(finalize_snapshot(input, function.registers, constants, admitted, sites, shapes, collect, analysis))
@@ -133,14 +137,12 @@ pub fn admit_and_snapshot(
 
 fn run_classification(
     input: &LoopCompile<'_>,
-    constants: &[Value],
     field_table: &[Option<Vec<std::rc::Rc<super::super::NativeFieldLoad>>>],
 ) -> (BitSet, SnapSites, SnapshotCollector) {
     let mut collect = SnapshotCollector::new();
     let length_atom = find_length_atom(input.program);
     let mut ctx = BuildCtx {
         input,
-        constants,
         field_table,
         length_atom,
         field_reads: Vec::new(),
@@ -177,14 +179,6 @@ fn find_length_atom(program: &ResidualProgram) -> Option<Atom> {
     (0..program.atoms.len())
         .find(|&idx| &program.atoms[idx] == "length")
         .map(|idx| Atom::from_raw(idx as u32))
-}
-
-fn snapshot_constants(program: &ResidualProgram) -> Box<[Value]> {
-    program
-        .constants
-        .iter()
-        .map(|c| immediate(c).unwrap_or(Value::DELETED))
-        .collect()
 }
 
 fn compute_widened(input: &LoopCompile<'_>) -> BitSet {
@@ -297,7 +291,7 @@ fn settle_dependencies(
 
 struct SnapMeta {
     register_count: u16,
-    constants: Box<[Value]>,
+    constants: Box<[(u32, Value)]>,
     admitted: BitSet,
     sites: SnapSites,
     invariant_shapes: Vec<(Register, ShapeId)>,
@@ -313,7 +307,7 @@ struct SnapMeta {
 fn finalize_snapshot(
     input: &LoopCompile<'_>,
     register_count: u16,
-    constants: Box<[Value]>,
+    constants: Box<[(u32, Value)]>,
     admitted: BitSet,
     sites: SnapSites,
     invariant_shapes: Vec<(Register, ShapeId)>,

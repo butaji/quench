@@ -166,8 +166,9 @@ impl Vm {
             .views_in_lane(self.active.program)
             .and_then(|views| views.get(function as usize))
             .and_then(quench_runtime::vm::program_store::derived_lane_view)
+            .filter(|view| view.records.has_feedback())
             .map(|view| {
-                // SAFETY: the view's first record is its own region's, and every PC of the region is one of its records.
+                // SAFETY: the view has feedback allocated, and every PC of the region is one of its records.
                 pcs.map(|pc| unsafe {
                     quench_runtime::vm::engine_types::SpecializedRegion::site_owner(
                         view.records.base(),

@@ -114,7 +114,7 @@ impl LoopRegion {
     }
     /// The Number constant the region reads at pool index `index`.
     pub fn number_constant(&self, index: usize) -> Option<f64> {
-        self.constants.get(index).copied().flatten()
+        lookup_sparse_constant(&self.constants, index)
     }
     /// The registers the region treats as Numbers.
     pub fn number_registers(&self) -> &[Register] {

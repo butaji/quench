@@ -133,7 +133,7 @@ pub fn test_row(
     known: Known,
     instruction: WideInstruction,
 ) -> Option<Decoded> {
-    bound_test(instruction, |index| known.constants.get(index).copied(), Some(numbers))
+    bound_test(instruction, |index| known.constants.get(index), Some(numbers))
 }
 
 /// A callee's constant indices still name its own pool after register renaming.
@@ -330,8 +330,7 @@ fn value_row(known: Known, instruction: WideInstruction) -> Option<Decoded> {
         known
             .constants
             .get(index)
-            .filter(|value| **value != Value::DELETED)
-            .map(|value| Constant::untyped(*value))
+            .map(Constant::untyped)
     };
     let context = DecodeContext {
         constant_at: Some(&table),

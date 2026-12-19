@@ -453,6 +453,5 @@ fn int_key_uextend(
 
 fn key_const_int(frame: &UjitFrame<'_, '_>, key: Operand) -> Option<i32> {
     let idx = key.constant_index()?;
-    let val = *frame.snapshot.constants.get(usize::from(idx))?;
-    (val != Value::DELETED).then(|| val.as_int()).flatten()
+    frame.snapshot.constant_value(usize::from(idx))?.as_int()
 }

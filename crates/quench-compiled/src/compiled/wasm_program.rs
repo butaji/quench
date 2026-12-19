@@ -86,6 +86,7 @@ impl Vm {
             diagnostics,
             compile_rejections.as_ref(),
         )?;
+        quench_alloc::release_scratch_phase();
         let (isa, mut settled) =
             self.wasm_settled(env, &code, plans, (root, root_only), diagnostics)?;
         let layout = self.lay_out_wasm_bodies(
@@ -176,6 +177,7 @@ impl Vm {
         let base_only = crate::compiled::admission::wasm_stencils_only();
         let mut bodies =
             self.optimized_bodies(analysis, code, settled, isa, diagnostics)?;
+        quench_alloc::release_scratch_phase();
         let mut stitched = baseline_stitches(analysis, code, settled, base_only);
         let mut layout = CodeLayout::new(settled.count);
         place_functions(

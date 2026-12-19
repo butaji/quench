@@ -59,10 +59,9 @@ fn script_lists_unique_ranked_sections_and_keeps_the_catch_all() {
     assert!(overwrite >= INIT_PREFIX.len());
     assert!(out.contains(".quench.libc_cold ALIGN(4096) : { __quench_libc_cold_start = .; *libc.a:*(.text .text.*) __quench_libc_cold_end = .; }"));
     assert!(out.contains("*(EXCLUDE_FILE(*libc.a:*) .text .text.*)"));
-    assert!(out.contains(".data.rel.ro : { *(\n.data.rel.ro..Lanon.2.0\n) *(.data.rel.ro .data.rel.ro.*) }"));
-    assert!(out.contains(&format!(
-        ".rodata : {{ {MERGED_CONSTANTS} *(\n.rodata..Lanon.1.0\n) *(.quench.bootstrap_constants_end) *(.rodata .rodata.*) }}"
-    )));
+    assert!(out.contains(".data.rel.ro : { *(\n.data.rel.ro..Lanon.2.0\n) *(EXCLUDE_FILE("), "{out}");
+    assert!(out.contains("*(.quench.bootstrap_constants_end) *(EXCLUDE_FILE(*libquench_stencils*.rlib:"), "{out}");
+    assert!(out.contains("__quench_stencils_ro_start = .; *libquench_stencils*.rlib:*(.rodata .rodata.*) . = ALIGN(4096); __quench_stencils_ro_end = .;"), "{out}");
     assert!(!out.contains("str1"));
 }
 
@@ -83,7 +82,7 @@ fn distinct_ranks_emit_separate_clauses() {
         EarlyAnchor::Inline,
     );
     let expected = format!(
-        "{MERGED_CONSTANTS} *(\n.rodata.first\n) *(\n.rodata.second\n) *(.quench.bootstrap_constants_end) *(.rodata .rodata.*)"
+        "{MERGED_CONSTANTS} *(\n.rodata.first\n) *(\n.rodata.second\n) *(.quench.bootstrap_constants_end) *(EXCLUDE_FILE("
     );
     assert!(out.contains(&expected), "unexpected script:\n{out}");
 }
@@ -105,7 +104,7 @@ fn sections_above_one_page_trail_small_sections_and_bootstrap_end() {
         EarlyAnchor::Inline,
     );
     let expected = format!(
-        "{MERGED_CONSTANTS} *(\n.rodata.small\n) *(.quench.bootstrap_constants_end) *(\n.rodata.big\n) *(.rodata .rodata.*)"
+        "{MERGED_CONSTANTS} *(\n.rodata.small\n) *(.quench.bootstrap_constants_end) *(\n.rodata.big\n) *(EXCLUDE_FILE("
     );
     assert!(out.contains(&expected), "unexpected script:\n{out}");
     assert_eq!(out.matches("*(.quench.bootstrap_constants_end)").count(), 1, "{out}");
@@ -141,7 +140,7 @@ fn bootstrap_constant_marker_is_emitted_once_before_the_catch_all_without_large_
     );
     assert_eq!(out.matches("*(.quench.bootstrap_constants_end)").count(), 1, "{out}");
     let marker = out.find("*(.quench.bootstrap_constants_end)").unwrap();
-    let catch_all = out.find("*(.rodata .rodata.*)").unwrap();
+    let catch_all = out.find("*(EXCLUDE_FILE(*libquench_stencils*.rlib:").unwrap();
     assert!(marker < catch_all, "marker must be assigned before the catch-all:\n{out}");
 }
 
@@ -188,7 +187,7 @@ fn selected_early_owner_uses_rela_dyn_anchor_when_unwind_tables_are_discarded() 
     assert!(rela < overwrite, "{out}");
     assert!(out.contains("} INSERT AFTER .rela.dyn;\nOVERWRITE_SECTIONS"), "{out}");
     assert!(!out[overwrite..].contains(".rodata :"), "{out}");
-    assert!(out.contains(".data.rel.ro : { *libc.a:lc-ctype.o(.data.rel.ro .data.rel.ro.*) *(.data.rel.ro .data.rel.ro.*) }"), "{out}");
+    assert!(out.contains(".data.rel.ro : { *libc.a:lc-ctype.o(.data.rel.ro .data.rel.ro.*) *(EXCLUDE_FILE("), "{out}");
 }
 
 #[test]
@@ -210,8 +209,26 @@ fn selected_early_owner_prepends_rodata_when_inline_fallback_is_used() {
     let overwrite = out.find(HEADER).unwrap();
     assert!(overwrite >= INIT_PREFIX.len());
     assert!(!out.contains(".quench.early"));
-    assert!(out.contains(".data.rel.ro : { *libc.a:lc-ctype.o(.data.rel.ro .data.rel.ro.*) *(.data.rel.ro .data.rel.ro.*) }"), "{out}");
-    assert!(out.contains(&format!(".rodata : {{ *libc.a:libc-start.o(.rodata .rodata.*) {MERGED_CONSTANTS} *(.quench.bootstrap_constants_end) *(.rodata .rodata.*) }}")), "{out}");
+    assert!(out.contains(".data.rel.ro : { *libc.a:lc-ctype.o(.data.rel.ro .data.rel.ro.*) *(EXCLUDE_FILE("), "{out}");
+    assert!(out.contains(&format!(".rodata : {{ *libc.a:libc-start.o(.rodata .rodata.*) {MERGED_CONSTANTS} *(.quench.bootstrap_constants_end) *(EXCLUDE_FILE(")), "{out}");
+}
+
+#[test]
+fn stencils_rodata_is_excluded_from_ranked_clauses() {
+    let map = " 1000 1000 100 8 /build/libquench_stencils-abc.rlib(stencils.rcgu.o):(.rodata..Lanon.0)\n";
+    let inputs: Vec<_> = map.lines().filter_map(map_row).collect();
+    let ranks = vec![Some(Rank { hot: 0, depth: 0 })];
+    let out = script(
+        &inputs,
+        &ranks,
+        &unique_names(&inputs),
+        PhaseBounds::from_hot(&HashMap::new()),
+        &EarlySelectors::default(),
+        EarlyAnchor::Inline,
+    );
+    assert!(!out.contains("stencils.rcgu.o"), "{out}");
+    assert!(!out.contains(".rodata..Lanon.0"), "{out}");
+    assert!(out.contains("__quench_stencils_ro_start = .; *libquench_stencils*.rlib:*(.rodata .rodata.*)"), "{out}");
 }
 
 #[test]

@@ -115,7 +115,6 @@ impl SnapshotCollector {
 
 pub(super) struct BuildCtx<'a, 'b> {
     pub input: &'a LoopCompile<'b>,
-    pub constants: &'a [Value],
     pub field_table: &'a [Option<Vec<std::rc::Rc<NativeFieldLoad>>>],
     pub length_atom: Option<Atom>,
     pub field_reads: Vec<(u16, FieldReadSnap)>,
@@ -132,7 +131,14 @@ pub(super) fn classify_instructions(ctx: &mut BuildCtx<'_, '_>) -> BitSet {
     let mut admitted = BitSet::new(insns.len());
     for (offset, &insn) in insns.iter().enumerate() {
         let pc = header + offset as u32;
-        let constant_at = |idx: usize| super::decode_value_constant(ctx.constants, idx);
+        let constant_at = |idx: usize| {
+            ctx.input
+                .program
+                .constants
+                .get(idx)
+                .and_then(crate::compiled::facts::immediate)
+                .map(quench_runtime::staged::Constant::untyped)
+        };
         let decode_ctx = DecodeContext {
             constants: &[],
             constant_at: Some(&constant_at),

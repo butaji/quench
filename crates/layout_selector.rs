@@ -168,6 +168,68 @@ pub(super) fn push_clauses(out: &mut String, buckets: &[Vec<ClauseKey<'_>>]) {
     }
 }
 
+/// Cold crate archives quarantined at the tail of `.rodata` (before `.quench.stencils_ro`).
+const COLD_RODATA_ARCHIVES: &[&str] = &[
+    "*libicu_*.rlib:*",
+    "*libbrotli*.rlib:*",
+    "*libturso_*.rlib:*",
+    "*libopenssl_sys*.rlib:*",
+    "*libcranelift_*.rlib:*",
+    "*libquench_aot*.rlib:*",
+    "*libencoding_rs*.rlib:*",
+    "*libchrono_tz*.rlib:*",
+];
+
+/// Archive holding user-space-only JIT stencil blobs (`PROT_NONE` 4 KiB demand-paged).
+pub(super) const STENCILS_ARCHIVE: &str = "*libquench_stencils*.rlib:*";
+
+/// Cold crate archives quarantined at the tail of `.data.rel.ro`.
+const COLD_RELRO_ARCHIVES: &[&str] = &[
+    "*libchrono_tz*.rlib:*",
+    "*libturso_*.rlib:*",
+    "*libopenssl_sys*.rlib:*",
+    "*libquench_aot*.rlib:*",
+    "*libcranelift_*.rlib:*",
+    "*libquench_node*.rlib:*",
+    "*libicu_*.rlib:*",
+];
+
+fn push_region_tail(out: &mut String, region: Region) {
+    match region {
+        Region::Constant => {
+            out.push_str("*(EXCLUDE_FILE(");
+            out.push_str(STENCILS_ARCHIVE);
+            for archive in COLD_RODATA_ARCHIVES {
+                write!(out, " {archive}").expect("write to string");
+            }
+            out.push_str(") .rodata .rodata.*) ");
+            for archive in COLD_RODATA_ARCHIVES {
+                write!(out, "{archive}(.rodata .rodata.*) ").expect("write to string");
+            }
+            write!(
+                out,
+                ". = ALIGN(4096); __quench_stencils_ro_start = .; {STENCILS_ARCHIVE}(.rodata .rodata.*) . = ALIGN(4096); __quench_stencils_ro_end = .; }}"
+            )
+            .expect("write to string");
+            writeln!(out).expect("write to string");
+        }
+        Region::Relocated => {
+            out.push_str("*(EXCLUDE_FILE(");
+            for (idx, archive) in COLD_RELRO_ARCHIVES.iter().enumerate() {
+                if idx > 0 {
+                    out.push(' ');
+                }
+                out.push_str(archive);
+            }
+            out.push_str(") .data.rel.ro .data.rel.ro.*) ");
+            for archive in COLD_RELRO_ARCHIVES {
+                write!(out, "{archive}(.data.rel.ro .data.rel.ro.*) ").expect("write to string");
+            }
+            writeln!(out, "}}").expect("write to string");
+        }
+    }
+}
+
 pub(super) fn push_region(
     out: &mut String,
     region: Region,
@@ -190,5 +252,5 @@ pub(super) fn push_region(
     }
     push_clauses(out, small_tail);
     push_clauses(out, large_buckets);
-    writeln!(out, "*({section} {section}.*) }}").expect("write to string");
+    push_region_tail(out, region);
 }

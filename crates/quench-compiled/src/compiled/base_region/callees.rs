@@ -44,12 +44,10 @@ pub struct InlineBody {
     live: Rc<RegisterMasks>,
     /// The callee's feedback, which its rows' variants and widening read (`Feedback`); shared by the sites that inline it.
     feedback: std::rc::Rc<Feedback>,
-    /// The Number constants the callee's instructions name, by pool index: its rows fold them as the
-    /// caller's rows fold the caller's (the caller's region holds only its own).
-    numbers: Vec<Option<f64>>,
-    /// The other immediate constants its loads name (`null`, `undefined`, booleans: no heap reference), by pool index,
-    /// which a load writes as they are.
-    values: Vec<Option<quench_runtime::value::Value>>,
+    /// The Number constants the callee's instructions name, sorted by pool index.
+    numbers: Box<[(u32, f64)]>,
+    /// The other immediate constants its loads name (`null`, `undefined`, booleans: no heap reference), sorted by pool index.
+    values: Box<[(u32, quench_runtime::value::Value)]>,
     undefined_register: Option<Register>,
 }
 
@@ -72,8 +70,12 @@ impl InlineBody {
             .filter_map(|argument| home(argument).map(|home| (argument, home)))
             .collect();
         let code: Vec<WideInstruction> = function.instructions().collect();
-        let numbers = named_table(&code, constants, quench_runtime::value::Value::as_number);
-        let values = named_table(&code, constants, immediate);
+        let numbers = crate::compiled::osr_loop::collect_sparse_constants(&code, constants, |value| {
+            value.as_number()
+        });
+        let values = crate::compiled::osr_loop::collect_sparse_constants(&code, constants, |value| {
+            immediate(*value)
+        });
         Some(Self {
             code,
             registers: function.registers,
@@ -87,51 +89,9 @@ impl InlineBody {
     }
 }
 
-/// The entry `entry` gives each constant `code` names, by pool index over the whole pool (`None` where no entry is
-/// named): a flat table, so a lookup is one index.
-fn named_table<T: Clone>(
-    code: &[WideInstruction],
-    constants: &[quench_runtime::value::Value],
-    entry: impl Fn(quench_runtime::value::Value) -> Option<T>,
-) -> Vec<Option<T>> {
-    let mut table = vec![None; constants.len()];
-    for index in code
-        .iter()
-        .flat_map(|instruction| named_constants(*instruction))
-    {
-        if let Some(found) = constants.get(index).and_then(|value| entry(*value)) {
-            table[index] = Some(found);
-        }
-    }
-    table
-}
-
 /// The constant a load writes as it is: `null`, `undefined` or a boolean, which hold no heap reference.
 fn immediate(value: quench_runtime::value::Value) -> Option<quench_runtime::value::Value> {
     (value.is_null() || value.is_undefined() || value.as_bool().is_some()).then_some(value)
-}
-
-/// The constant-pool indexes `instruction` may name: a loaded constant and its constant operands.
-fn named_constants(instruction: WideInstruction) -> impl Iterator<Item = usize> {
-    let loaded = quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction)
-        .map(|(_, index)| index);
-    let operand =
-        |operand: quench_runtime::bytecode::Operand| operand.constant_index().map(usize::from);
-    let binary = RowFacts::of(instruction).binary_arithmetic
-        || quench_runtime::staged::meaning_facts::is_compare_jump_operation(
-            crate::compiled::decoded(instruction).as_ref(),
-        );
-    let operands = binary
-        .then(|| {
-            [
-                operand(instruction.operand_b()),
-                operand(instruction.operand_c()),
-            ]
-        })
-        .into_iter()
-        .flatten()
-        .flatten();
-    loaded.into_iter().chain(operands)
 }
 
 /// The callees a body calls by their entries: the descriptors its code names, which its method
@@ -437,10 +397,7 @@ impl Callees {
     ) -> Option<InlineSite> {
         let (callee, body) = (&self.owned[at], self.bodies[at].as_ref()?);
         let numbers = |index: usize| {
-            body.numbers
-                .get(index)
-                .copied()
-                .flatten()
+            crate::compiled::osr_loop::lookup_sparse_constant(&body.numbers, index)
                 .or_else(|| region.number_constant(index))
         };
         let field_site = |index: usize| known.program.field_sites.get(index).copied();

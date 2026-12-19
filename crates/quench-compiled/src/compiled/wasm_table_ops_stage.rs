@@ -174,7 +174,7 @@ impl Emitter<'_, '_> {
     /// The request word of table operation `op` at `pc`: its tag, its first binding's environment
     /// slot `first`, and the environment slot of its second binding.
     fn table_request(&self, pc: usize, op: TableOp, first: u64) -> u64 {
-        let second = match self.plan.seconds[pc] {
+        let second = match self.plan.second(pc) {
             Some(Slot::Binding(slot)) => u64::from(slot),
             _ => 0,
         };

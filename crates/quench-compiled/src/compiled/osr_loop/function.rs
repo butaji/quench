@@ -52,7 +52,9 @@ impl LoopRegion {
             header.checked_add(u32::try_from(instructions.len().checked_sub(1)?).ok()?)?;
         let live = live?.clone();
         Some(Self {
-            constants: constants.iter().map(|value| value.as_number()).collect(),
+            constants: super::collect_sparse_constants(&instructions, constants, |value| {
+                value.as_number()
+            }),
             ..unroled_region(header, backedge, instructions, Some(live))
         })
     }

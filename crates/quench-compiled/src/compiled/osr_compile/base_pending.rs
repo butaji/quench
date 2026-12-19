@@ -26,7 +26,6 @@ struct LoopFacts {
     /// The field sites' loads (`loop_fields`), with the stores that follow a read's loads.
     fields: Vec<Option<Vec<std::rc::Rc<NativeFieldLoad>>>>,
     shapes: Vec<super::super::base_region::function::ShapeProto>,
-    constants: Vec<quench_runtime::value::Value>,
 }
 
 impl LoopFacts {
@@ -40,22 +39,8 @@ impl LoopFacts {
             globals,
             fields,
             shapes: loop_shapes(input.region, input.observation),
-            constants: loop_constants(input.program),
         }
     }
-}
-
-/// The constants a non-Number `LoadConst` row writes as they are (`base_region::decode::value_row`):
-/// only immediate constants are valid without a runtime dependency.
-fn loop_constants(program: &ResidualProgram) -> Vec<quench_runtime::value::Value> {
-    program
-        .constants
-        .iter()
-        .map(|constant| {
-            super::super::facts::immediate(constant)
-                .unwrap_or(quench_runtime::value::Value::DELETED)
-        })
-        .collect()
 }
 
 /// Builds BaseJIT's `Known` facts over `facts` and runs `fast_pending` on them.
@@ -73,7 +58,7 @@ fn known_pending(
         stores: input.stores,
         reads,
         adds: None,
-        constants: &facts.constants,
+        constants: super::super::base_region::KnownConstants::Immediates(&input.program.constants),
         typeof_names: &[],
         instanceofs: None,
         presences: None,

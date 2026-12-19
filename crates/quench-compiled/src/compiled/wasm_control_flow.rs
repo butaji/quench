@@ -199,7 +199,7 @@ impl Emitter<'_, '_> {
         let step = Step::of(instruction.op(), instruction.imm())
             .expect("planned instructions have a denotation");
         let plan = self.plan;
-        self.roots = &plan.references[pc];
+        self.roots = plan.references(pc);
         self.pc = pc;
         quench_runtime::staged::wasm_step::dispatch(
             &mut UjitTier {

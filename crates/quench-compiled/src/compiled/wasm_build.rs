@@ -341,7 +341,7 @@ fn create_jump_blocks(
                 emitter.block(target);
             }
         }
-        if let Some(catch) = plan.catches[pc] {
+        if let Some(catch) = plan.catch_at(pc) {
             emitter.block(catch.target);
         }
     }

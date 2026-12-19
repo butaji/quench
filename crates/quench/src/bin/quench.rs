@@ -42,6 +42,13 @@ fn run() -> std::process::ExitCode {
         eprintln!("{error}");
         return std::process::ExitCode::FAILURE;
     }
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        target_env = "gnu",
+        quench_static_process
+    ))]
+    libc_cold_guard::arm_demand_paging();
     let arguments: Vec<_> = std::env::args().skip(1).collect();
     let status = match dispatch(arguments) {
         Ok(status) => status,
@@ -226,11 +233,15 @@ mod libc_cold_guard {
     std::arch::global_asm!(
         ".weak __quench_libc_cold_start",
         ".weak __quench_libc_cold_end",
+        ".weak __quench_stencils_ro_start",
+        ".weak __quench_stencils_ro_end",
     );
 
     unsafe extern "C" {
         static __quench_libc_cold_start: u8;
         static __quench_libc_cold_end: u8;
+        static __quench_stencils_ro_start: u8;
+        static __quench_stencils_ro_end: u8;
         fn __real_pthread_create(
             thread: *mut libc::pthread_t,
             attr: *const libc::pthread_attr_t,
@@ -246,6 +257,12 @@ mod libc_cold_guard {
             envp: *const *mut libc::c_char,
         ) -> libc::c_int;
         fn __real_fork() -> libc::pid_t;
+    }
+
+    pub(super) fn arm_demand_paging() {
+        let start = (&raw const __quench_stencils_ro_start) as usize;
+        let end = (&raw const __quench_stencils_ro_end) as usize;
+        quench_runtime::host::image::arm_at_begin_main(start, end);
     }
 
     static UNPROTECTED: AtomicBool = AtomicBool::new(false);

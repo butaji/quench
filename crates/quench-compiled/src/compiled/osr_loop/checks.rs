@@ -61,7 +61,7 @@ pub fn empty_admission<'c>(
         roles: std::collections::BTreeMap::new(),
         captures: Vec::new(),
         fields: Vec::new(),
-        numbers: empty_table(constants.len()),
+        numbers: Vec::new(),
         field_arrays: std::collections::BTreeMap::new(),
     }
 }

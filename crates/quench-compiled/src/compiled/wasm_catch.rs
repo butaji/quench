@@ -29,15 +29,18 @@ impl Catch {
 /// The catch of each pc of `function` and the frame's state bound (its registers and locals), or
 /// `None` where a handler is not one a Wasm function lowers: a binding that is not a frame local, a
 /// `finally` return, or a target past the code.
-pub fn catch_frame(function: &Function) -> Option<(Vec<Option<Catch>>, u16)> {
+pub fn catch_frame(function: &Function) -> Option<(Box<[(u32, Catch)]>, u16)> {
     let bound = function.registers.checked_add(function.locals)?;
-    let catches = (0..function.code.len())
-        .map(|pc| match function.handler_at(u32::try_from(pc).ok()?) {
-            None => Some(None),
-            Some(handler) => catch_of(function, handler).map(Some),
-        })
-        .collect::<Option<Vec<_>>>()?;
-    Some((catches, bound))
+    if function.handlers.is_empty() {
+        return Some((Box::default(), bound));
+    }
+    let mut catches = Vec::new();
+    for pc in 0..function.code.len() {
+        if let Some(handler) = function.handler_at(u32::try_from(pc).ok()?) {
+            catches.push((pc as u32, catch_of(function, handler)?));
+        }
+    }
+    Some((catches.into_boxed_slice(), bound))
 }
 
 /// The catch of a handler of a Wasm function.
@@ -55,20 +58,17 @@ fn catch_of(function: &Function, handler: Handler) -> Option<Catch> {
     })
 }
 
-/// Joins the entry of a raise at a pc into its handler's state: the state `before` the raising
-/// instruction, with the thrown value bound. Nothing where the pc has no catch.
+/// Joins the entry of a raise into its handler block's leader state: the state `before` the
+/// raising instruction, with the thrown value bound.
 pub fn raise_edge(
-    states: &mut [Option<AnalysisState>],
+    target_state: &mut Option<AnalysisState>,
     work: &mut Vec<usize>,
-    catch: Option<Catch>,
+    catch: Catch,
     before: &AnalysisState,
     bound: u16,
 ) -> Option<()> {
-    let Some(catch) = catch else {
-        return Some(());
-    };
     let incoming = catch.entry(before.clone(), bound)?;
-    let changed = match &mut states[catch.target] {
+    let changed = match target_state {
         Some(existing) => existing.join_from(&incoming),
         target @ None => {
             *target = Some(incoming);

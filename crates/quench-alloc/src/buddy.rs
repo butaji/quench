@@ -163,10 +163,16 @@ impl State {
         self.queue_free(map, class, offset);
     }
 
-    /// Frees the block at `offset` of class `class`, joined with its free buddies, and returns
-    /// the class and offset of the block that results.
-    fn release_block(&mut self, map: Map, mut class: usize, mut offset: usize) -> (usize, usize) {
-        while class + 1 < CLASSES {
+    /// Frees the block at `offset` of class `class`, joined with its free buddies up to `max_class`,
+    /// and returns the class and offset of the block that results.
+    fn release_block(
+        &mut self,
+        map: Map,
+        mut class: usize,
+        mut offset: usize,
+        max_class: usize,
+    ) -> (usize, usize) {
+        while class < max_class {
             let buddy = offset ^ class_bytes(class);
             if buddy >= self.used || !self.is_free(map, class, buddy) {
                 break;
@@ -179,12 +185,12 @@ impl State {
         (class, offset)
     }
 
-    /// The offset of a new block of class `class`: a free block of it or of a larger class,
-    /// split down to it, else the unused remainder. `None` when the span has no room left. A block
-    /// taken from the free blocks is queued for its tail, since its pages may be dirty; the
-    /// unused remainder is untouched, so its pages need no release.
-    fn obtain(&mut self, map: Map, class: usize) -> Option<usize> {
-        let found = (class..CLASSES)
+    /// The offset of a new block of class `class`: a free block of it or of a larger class up to
+    /// `max_class`, split down to it, else the unused remainder. `None` when the span has no room
+    /// left. A block taken from the free blocks is queued for its tail, since its pages may be
+    /// dirty; the unused remainder is untouched, so its pages need no release.
+    fn obtain(&mut self, map: Map, class: usize, max_class: usize) -> Option<usize> {
+        let found = (class..=max_class)
             .find_map(|larger| self.take(map, larger).map(|offset| (larger, offset)));
         if let Some((mut larger, offset)) = found {
             // The halves above the block stay free, one per class.
@@ -201,7 +207,7 @@ impl State {
             let gap = (self.used.trailing_zeros() - MIN_SHIFT) as usize;
             let offset = self.used;
             self.used += class_bytes(gap);
-            let (merged, merged_offset) = self.release_block(map, gap, offset);
+            let (merged, merged_offset) = self.release_block(map, gap, offset, max_class);
             self.queue_free(map, merged, merged_offset);
         }
         if self.used + bytes > map.reserved {
@@ -213,7 +219,7 @@ impl State {
 
     /// Empties the arena, which has no block live: its used span goes in one call and reads zero
     /// after, and the used span starts over at the base.
-    fn reset(&mut self, map: Map) {
+    fn reset(&mut self, map: Map, max_class: usize) {
         // SAFETY: no block is live, so the used span holds nothing in use.
         unsafe { map.return_pages(0, self.used) };
         for index in 0..self.pending_len {
@@ -221,7 +227,7 @@ impl State {
             unsafe { map.take_pending(index) };
         }
         self.pending_len = 0;
-        for class in 0..CLASSES {
+        for class in 0..=max_class {
             for word in 0..self.class_words(class) {
                 // SAFETY: a word of a class's bitmap within the used span.
                 unsafe { *map.word(class, word) = 0 };
@@ -272,6 +278,10 @@ fn release_tail(map: Map, offset: usize) {
 pub(crate) struct BuddyArena {
     /// Bytes of address space the blocks span: a power of two, at least the largest class.
     reserved: usize,
+    /// Index of the largest buddy class served by this arena.
+    max_class: usize,
+    /// Merged freed blocks of this size or larger return their pages immediately.
+    return_on_free_bytes: usize,
     /// Maps the arena on its first use.
     mapped: Once,
     /// The mapping's first address, or zero while unmapped or after a refused mapping.
@@ -280,11 +290,23 @@ pub(crate) struct BuddyArena {
 }
 
 impl BuddyArena {
-    /// An arena over `reserved` bytes of address space, which the kernel backs as it is touched.
+    /// An arena over `reserved` bytes using the default maximum class and return threshold.
     pub(crate) const fn new(reserved: usize) -> Self {
-        assert!(reserved.is_power_of_two() && reserved >= 1 << MAX_SHIFT);
+        Self::with_limits(reserved, MAX_SHIFT, RETURN_ON_FREE_BYTES)
+    }
+
+    /// An arena over `reserved` bytes with explicit largest buddy shift and immediate-return threshold.
+    pub(crate) const fn with_limits(
+        reserved: usize,
+        max_shift: u32,
+        return_on_free_bytes: usize,
+    ) -> Self {
+        assert!(max_shift >= MIN_SHIFT && max_shift <= MAX_SHIFT);
+        assert!(reserved.is_power_of_two() && reserved >= 1 << max_shift);
         Self {
             reserved,
+            max_class: (max_shift - MIN_SHIFT) as usize,
+            return_on_free_bytes,
             mapped: Once::new(),
             base: AtomicUsize::new(0),
             state: Mutex::new(State {
@@ -293,6 +315,10 @@ impl BuddyArena {
                 pending_len: 0,
             }),
         }
+    }
+
+    fn class_of(&self, bytes: usize) -> Option<usize> {
+        class_of(bytes).filter(|&class| class <= self.max_class)
     }
 
     /// The mapping's length: the blocks, the request slots, the pending list and flags, and one
@@ -347,14 +373,14 @@ impl BuddyArena {
     /// or no room is left.
     pub(crate) fn alloc(&self, layout: Layout) -> *mut u8 {
         let request = request_bytes(layout.size(), layout.align());
-        let Some(class) = class_of(request) else {
+        let Some(class) = self.class_of(request) else {
             return ptr::null_mut();
         };
         let Some(map) = self.map() else {
             return ptr::null_mut();
         };
         let mut state = self.lock();
-        let Some(offset) = state.obtain(map, class) else {
+        let Some(offset) = state.obtain(map, class, self.max_class) else {
             return ptr::null_mut();
         };
         // SAFETY: `offset` starts a block, so its slot is in the table; the lock is held.
@@ -364,21 +390,22 @@ impl BuddyArena {
     }
 
     /// Frees `block`, a block of this arena that `alloc` returned for `layout`. The merged block
-    /// goes back to the kernel at once when it is `RETURN_ON_FREE_BYTES` or larger, and is queued
+    /// goes back to the kernel at once when it is `return_on_free_bytes` or larger, and is queued
     /// for the next release otherwise.
     pub(crate) fn free(&self, block: *mut u8, layout: Layout) {
         let map = self
             .map()
             .expect("a block of this arena lies in its mapping");
-        let class = class_of(request_bytes(layout.size(), layout.align()))
+        let class = self
+            .class_of(request_bytes(layout.size(), layout.align()))
             .expect("a block of this arena has a class");
         let offset = block as usize - map.base;
         let mut state = self.lock();
         // SAFETY: `block` is live, so its slot is in the table.
         unsafe { *map.request(offset) = 0 };
-        let (merged, merged_offset) = state.release_block(map, class, offset);
+        let (merged, merged_offset) = state.release_block(map, class, offset, self.max_class);
         state.live -= 1;
-        if class_bytes(merged) >= RETURN_ON_FREE_BYTES {
+        if class_bytes(merged) >= self.return_on_free_bytes {
             // SAFETY: the merged block is free, so nothing in its pages is in use.
             unsafe { map.return_pages(merged_offset, class_bytes(merged)) };
         } else {
@@ -391,8 +418,8 @@ impl BuddyArena {
     /// false, and leaves the block as it is, otherwise.
     pub(crate) fn realloc_in_place(&self, block: *mut u8, layout: Layout, new_size: usize) -> bool {
         let align = layout.align();
-        let new_class = class_of(request_bytes(new_size, align));
-        if new_class.is_none() || new_class != class_of(request_bytes(layout.size(), align)) {
+        let new_class = self.class_of(request_bytes(new_size, align));
+        if new_class.is_none() || new_class != self.class_of(request_bytes(layout.size(), align)) {
             return false;
         }
         let map = self
@@ -422,7 +449,7 @@ impl BuddyArena {
             return;
         }
         if state.live == 0 {
-            state.reset(map);
+            state.reset(map, self.max_class);
         } else {
             state.drain(map);
         }

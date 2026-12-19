@@ -38,8 +38,7 @@ impl ArithFrame<Emit<'_, '_>> for UjitFrame<'_, '_> {
 
     fn constant_operand(&mut self, operand: Operand) -> Option<Value> {
         let idx = operand.constant_index()?;
-        let val = *self.snapshot.constants.get(usize::from(idx))?;
-        (val != Value::DELETED).then_some(val)
+        self.snapshot.constant_value(usize::from(idx))
     }
 
     fn operand_word(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<ir::Value> {
@@ -261,8 +260,8 @@ fn is_i32_operand(frame: &UjitFrame<'_, '_>, op: Operand) -> bool {
         return frame.plan.rep(reg) == RegRep::Int32;
     }
     op.constant_index()
-        .and_then(|idx| frame.snapshot.constants.get(usize::from(idx)))
-        .is_some_and(|v| *v != Value::DELETED && v.as_int().is_some())
+        .and_then(|idx| frame.snapshot.constant_value(usize::from(idx)))
+        .is_some_and(|v| v.as_int().is_some())
 }
 
 fn is_bool_operand(frame: &UjitFrame<'_, '_>, op: Operand) -> bool {
@@ -270,8 +269,8 @@ fn is_bool_operand(frame: &UjitFrame<'_, '_>, op: Operand) -> bool {
         return frame.plan.rep(reg) == RegRep::Bool;
     }
     op.constant_index()
-        .and_then(|idx| frame.snapshot.constants.get(usize::from(idx)))
-        .is_some_and(|v| *v != Value::DELETED && v.as_bool().is_some())
+        .and_then(|idx| frame.snapshot.constant_value(usize::from(idx)))
+        .is_some_and(|v| v.as_bool().is_some())
 }
 
 fn is_numeric_operand(frame: &UjitFrame<'_, '_>, op: Operand) -> bool {
@@ -279,6 +278,6 @@ fn is_numeric_operand(frame: &UjitFrame<'_, '_>, op: Operand) -> bool {
         return matches!(frame.plan.rep(reg), RegRep::Int32 | RegRep::Float64 { .. });
     }
     op.constant_index()
-        .and_then(|idx| frame.snapshot.constants.get(usize::from(idx)))
-        .is_some_and(|v| *v != Value::DELETED && v.as_number().is_some())
+        .and_then(|idx| frame.snapshot.constant_value(usize::from(idx)))
+        .is_some_and(|v| v.as_number().is_some())
 }

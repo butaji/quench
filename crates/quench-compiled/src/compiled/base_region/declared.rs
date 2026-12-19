@@ -335,7 +335,7 @@ fn constant_truth(languages: u16) -> Option<bool> {
 }
 
 /// The language of a constant operand that is `null` or `undefined`, `None` for any other operand.
-fn nullish_language(constants: &[Value], operand: Operand) -> Option<u16> {
+fn nullish_language(constants: super::KnownConstants<'_>, operand: Operand) -> Option<u16> {
     let word = constants.get(usize::from(operand.constant_index()?))?.to_bits();
     if word == Value::NULL.to_bits() {
         Some(language(ValueType::Null))
@@ -352,7 +352,7 @@ fn nullish_language(constants: &[Value], operand: Operand) -> Option<u16> {
 /// object, which a heap cell would be).
 fn nullish_result(
     guards: &[EntryGuard],
-    constants: &[Value],
+    constants: super::KnownConstants<'_>,
     instruction: WideInstruction,
 ) -> Option<bool> {
     let (strict, negated) =
@@ -383,7 +383,7 @@ fn nullish_result(
 /// (`JumpBinaryFalse`, `nullish_result`). `None` for any other row, or where the entry does not decide it.
 pub fn branch_fold(
     guards: &[EntryGuard],
-    constants: &[Value],
+    constants: super::KnownConstants<'_>,
     pc: u32,
     instruction: WideInstruction,
 ) -> Option<Decoded> {

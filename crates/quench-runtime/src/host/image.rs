@@ -7,7 +7,10 @@ mod relro;
 mod rodata_split;
 mod touched;
 
-pub use demand_text::{arm_at_entry_compiled, exempt_text_tail, try_demand_unprotect};
+pub use demand_text::{
+    arm_at_begin_main, arm_at_entry_compiled, exempt_text_tail, stencils_ro_start,
+    try_demand_unprotect,
+};
 pub use rodata_split::split_cold_rodata;
 pub use touched::map_touched_pages_only;
 
@@ -92,7 +95,7 @@ fn discard_range(start: usize, end: usize, executable: bool) {
     if executable {
         demand_text::discard_and_rearm_text(start, end);
     } else {
-        discard(start, end);
+        demand_text::discard_and_rearm_rodata(start, end);
     }
 }
 
@@ -157,6 +160,7 @@ trait Mappings {
     const MAIN: bool = true;
     const LIBRARIES: bool = true;
     const MAIN_DATA: bool = false;
+    const REARM: bool = false;
 }
 
 struct LoaderText;
@@ -173,6 +177,7 @@ impl Mappings for BootstrapText {
 
 impl Mappings for AllImages {
     const MAIN_DATA: bool = true;
+    const REARM: bool = true;
 }
 
 struct CompilerImage {
@@ -199,7 +204,7 @@ impl Action for CompilerImage {
 
     fn apply(&self, start: usize, end: usize, page: usize) {
         if let Some((first, limit)) = self.text_pages(start, end, page) {
-            demand_text::discard_and_rearm_text(first, limit);
+            discard(first, limit);
         }
     }
 
@@ -250,7 +255,7 @@ fn discard_trailing_constants(
     let end = start + header.p_memsz as usize;
     if let Some((first, limit)) = constant_pages(marker, start, end, page) {
         // SAFETY: only complete file-backed pages after the marker are discarded.
-        discard(first, limit);
+        demand_text::discard_and_rearm_rodata(first, limit);
     }
 }
 
@@ -288,7 +293,11 @@ impl<L: Mappings> Action for Release<L> {
     fn apply_segment(&self, start: usize, end: usize, page: usize, executable: bool) {
         let first = self.first_page(start, end, page);
         if first < end {
-            discard_range(first, end, executable);
+            if L::REARM {
+                discard_range(first, end, executable);
+            } else {
+                discard(first, end);
+            }
         }
     }
 }

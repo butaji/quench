@@ -155,8 +155,8 @@ pub struct LoopRegion {
     pub identity_branches: Vec<Option<IdentityBranch>>,
     /// The region's instructions, from the header.
     pub instructions: Vec<WideInstruction>,
-    /// The Number constants the region reads, by constant index.
-    pub constants: Vec<Option<f64>>,
+    /// The Number constants the region reads, sorted by constant index.
+    pub constants: Box<[(u32, f64)]>,
     /// The function's live registers before each instruction (`compile::liveness`), when
     /// liveness covers it; for an inlining region, by its own PCs (`Inlining`). A plain
     /// region shares its function's masks (`ResidualProgram::shared_register_root_masks`).

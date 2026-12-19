@@ -113,7 +113,7 @@ pub(super) fn unroled_region(
         held: BTreeMap::new(),
         identity_branches: empty_table(len),
         instructions,
-        constants: Vec::new(),
+        constants: Box::default(),
         live,
         inlining: None,
         stencil_only: false,

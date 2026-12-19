@@ -290,3 +290,45 @@ fn another_thread_may_free_a_block() {
     assert_eq!(arena.state.lock().unwrap().live, 0);
     arena.release();
 }
+
+#[test]
+fn requests_above_custom_max_shift_return_null() {
+    let arena = BuddyArena::with_limits(1 << 24, 18, 64 * 1024);
+    let max_ok = arena.alloc(layout(1 << 18));
+    assert!(!max_ok.is_null());
+    assert!(arena.alloc(layout((1 << 18) + 1)).is_null());
+    arena.free(max_ok, layout(1 << 18));
+    arena.release();
+}
+
+#[test]
+fn buddies_do_not_merge_past_custom_max_class() {
+    let arena = BuddyArena::with_limits(1 << 24, 18, 64 * 1024);
+    let size = 1usize << 18;
+    let first = arena.alloc(layout(size));
+    let second = arena.alloc(layout(size));
+    arena.free(first, layout(size));
+    arena.free(second, layout(size));
+    let state = arena.state.lock().unwrap();
+    let map = Map {
+        base: arena.mapped_base().unwrap(),
+        reserved: arena.reserved,
+    };
+    let max_class = arena.max_class;
+    assert!(state.is_free(map, max_class, first as usize - map.base));
+    assert!(state.is_free(map, max_class, second as usize - map.base));
+    drop(state);
+    arena.release();
+}
+
+#[test]
+fn free_respects_custom_return_on_free_bytes() {
+    let threshold = 64 * 1024;
+    let arena = BuddyArena::with_limits(1 << 24, 18, threshold);
+    let block = arena.alloc(layout(threshold));
+    // SAFETY: the block holds `threshold` bytes.
+    unsafe { block.write_bytes(0x7A, threshold) };
+    assert!(resident(block, threshold).iter().all(|&r| r));
+    arena.free(block, layout(threshold));
+    assert!(!resident(block, threshold).iter().any(|&r| r));
+}

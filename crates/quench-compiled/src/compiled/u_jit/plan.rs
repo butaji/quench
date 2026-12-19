@@ -245,8 +245,11 @@ pub(super) fn operand_rep(
         return reps.get(reg.index()).copied().flatten();
     }
     if op.kind() == Some(quench_runtime::bytecode::OperandKind::Constant) {
-        let val = *snapshot.constants.get(usize::from(op.payload()))?;
-        return Some(rep_of_value(val, exact_mode));
+        return Some(
+            snapshot
+                .constant_value(usize::from(op.payload()))
+                .map_or(RegRep::Tagged, |val| rep_of_value(val, exact_mode)),
+        );
     }
     Some(RegRep::Tagged)
 }

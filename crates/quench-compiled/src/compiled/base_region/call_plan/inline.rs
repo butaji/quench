@@ -58,8 +58,8 @@ pub struct Callee<'f> {
     pub homes: &'f [(u16, Register)],
     /// The callee's constant table's Numbers.
     pub numbers: Numbers<'f>,
-    /// The callee's other immediate constants its loads name, by pool index (`InlineBody::values`).
-    pub values: &'f [Option<Value>],
+    /// The callee's other immediate constants its loads name, sorted by pool index (`InlineBody::values`).
+    pub values: &'f [(u32, Value)],
     /// The callee's live registers before each instruction (`compile::liveness`).
     pub live: &'f RegisterMasks,
     /// The Stable fact the callee register's by-name read took: the global cell holding `identity`.

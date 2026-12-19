@@ -140,7 +140,7 @@ fn table_bindings_at(full_plan: &Plan, pc: usize) -> Option<(Option<u32>, Option
         Slot::Binding(slot) => Some(slot),
         _ => None,
     };
-    let second = match full_plan.seconds[pc] {
+    let second = match full_plan.second(pc) {
         Some(Slot::Binding(slot)) => Some(slot),
         _ => None,
     };
@@ -154,15 +154,14 @@ fn vector_move_at(full_plan: &Plan, pc: usize) -> bool {
 
 /// The references the step at `pc` holds: the registers its state names.
 fn references_at(full_plan: &Plan, pc: usize) -> Vec<Register> {
-    full_plan.references.get(pc).cloned().unwrap_or_default()
+    full_plan.references(pc).to_vec()
 }
 
 /// The registers and kinds of the GC reads the plan gives the step at `pc`.
 fn gc_reads_at(full_plan: &Plan, pc: usize) -> Vec<(Register, u64)> {
-    full_plan.gc_reads.get(pc).map_or_else(Vec::new, |reads| {
-        reads
-            .iter()
-            .map(|(register, kind)| (*register, *kind as u64))
-            .collect()
-    })
+    full_plan
+        .gc_reads(pc)
+        .iter()
+        .map(|(register, kind)| (*register, *kind as u64))
+        .collect()
 }
