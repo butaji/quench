@@ -69,15 +69,45 @@
 (define (es-make-iter-obj next-code)
   (let ((ip (rawget ES-R "Iterator.prototype")))
     (let ((it (es-obj-new-proto (if (es-nil? ip) (rawget ES-R "Object.prototype") ip))))
-      (es-def-method it "next" next-code 0)
+      (es-def-coll-method it "next" next-code 0)
       it)))
 
 (define (es-make-iter-obj-ret next-code ret-code)
   (let ((ip (rawget ES-R "Iterator.prototype")))
     (let ((it (es-obj-new-proto (if (es-nil? ip) (rawget ES-R "Object.prototype") ip))))
-      (es-def-method it "next" next-code 0)
-      (es-def-method it "return" ret-code 0)
+      (es-def-coll-method it "next" next-code 0)
+      (es-def-coll-method it "return" ret-code 0)
       it)))
+
+(define (es-make-indexed-iter items map-fn)
+  (let ((state (table)))
+    (rawset state "i" 0)
+    (rawset state "done" #f)
+    (es-make-iter-obj
+      (fn (this args)
+        (if (rawget state "done")
+            (es-iter-result ES-UNDEF #t)
+            (let ((i (rawget state "i"))
+                  (len (es-arr-len items)))
+              (if (>= i len)
+                  (do (rawset state "done" #t) (es-iter-result ES-UNDEF #t))
+                  (do (rawset state "i" (+ i 1))
+                      (es-iter-result (map-fn (es-arg items i)) #f)))))))))
+
+(define (es-make-set-val-iter items)
+  (es-make-indexed-iter items (fn (v) v)))
+
+(define (es-make-set-entry-iter items)
+  (es-make-indexed-iter items (fn (v) (es-args-2 v v))))
+
+(define (es-make-map-key-iter items)
+  (es-make-indexed-iter items (fn (p) (es-arg p 0))))
+
+(define (es-make-map-val-iter items)
+  (es-make-indexed-iter items (fn (p) (es-arg p 1))))
+
+(define (es-make-map-entry-iter items)
+  (es-make-indexed-iter items (fn (p) (es-args-2 (es-arg p 0) (es-arg p 1)))))
 
 (define (es-make-iter-wrap it next-fn)
   (es-make-iter-obj-ret
@@ -97,11 +127,32 @@
     (es-require-fn nf "next is not a function")
     nf))
 
+(define (es-def-coll-method proto name fn-code length)
+  (let ((f (es-def-method proto name fn-code length)))
+    (rawset f ES-IS-CTOR #f)
+    f))
+
+(define (es-def-non-enum-getter proto name getter-code)
+  (let ((g (es-fn-wrap-native getter-code (.. "get " name) 0))
+        (desc (table)))
+    (rawset g ES-IS-CTOR #f)
+    (rawset desc "get" g)
+    (rawset desc "enumerable" #f)
+    (rawset desc "configurable" #t)
+    (es-define-prop proto name desc)))
+
 (define (es-iter-close it)
   (let ((ret (es-obj-get it "return")))
-    (if (and (not (es-nullish? ret)) (es-fn? ret))
-        (es-fn-call ret it (es-args-0))
-        ES-UNDEF)))
+    (if (es-nullish? ret)
+        ES-UNDEF
+        (do (es-require-fn ret "return is not a function")
+            (es-fn-call ret it (es-args-0))))))
+
+(define (es-require-fn-or-close it v msg)
+  (if (es-fn? v)
+      v
+      (do (es-iter-close it)
+          (es-throw-type-error msg))))
 
 (define (es-get-iterator-flattenable obj)
   (if (not (es-object-or-fn? obj))
@@ -397,6 +448,21 @@
         (es-fn-call cb ta (es-args-3 (es-arg pair 1) (es-arg pair 0) map-obj))
         (es-map-foreach-loop map-obj items cb ta (+ i 1)))))
 
+(define (es-set-init-with-adder this adder src i n)
+  (js-tick)
+  (if (< i n)
+      (do (es-fn-call adder this (es-args-1 (es-arg src i)))
+          (es-set-init-with-adder this adder src (+ i 1) n))))
+
+(define (es-map-init-with-adder this adder src i n)
+  (js-tick)
+  (if (< i n)
+      (let ((pair (es-arg src i)))
+        (if (not (es-object-or-fn? pair))
+            (es-throw-type-error "Iterator value is not an entry object"))
+        (es-fn-call adder this (es-args-2 (es-obj-get pair 0) (es-obj-get pair 1)))
+        (es-map-init-with-adder this adder src (+ i 1) n))))
+
 (define (es-map-init-checked m src i n)
   (js-tick)
   (if (< i n)
@@ -592,13 +658,13 @@
                      ((= m "strict") "strict")
                      (else (es-throw-type-error "Invalid zip mode"))))))))
 
-(define (es-zip-close-all recs open i n)
+(define (es-zip-close-all recs open i)
   (js-tick)
-  (if (< i n)
+  (if (>= i 0)
       (do (if (es-arg open i)
               (do (rawset open (es-num-to-str i) #f)
                   (es-iter-close (rawget (es-arg recs i) "it"))))
-          (es-zip-close-all recs open (+ i 1) n))))
+          (es-zip-close-all recs open (- i 1)))))
 
 (define (es-zip-open-iters src i n out open)
   (js-tick)
@@ -613,7 +679,7 @@
             (es-arr-push open #t)))
         (es-zip-open-iters src (+ i 1) n out open))))
 
-(define (es-zip-step-all recs open padding results i n any-open any-done)
+(define (es-zip-step-all recs open padding results i n any-open any-done mode)
   (js-tick)
   (if (>= i n)
       (let ((st (table)))
@@ -622,15 +688,20 @@
         st)
       (if (not (es-arg open i))
           (do (es-arr-push results (if (es-nil? padding) ES-UNDEF (es-arg padding i)))
-              (es-zip-step-all recs open padding results (+ i 1) n any-open #t))
+              (es-zip-step-all recs open padding results (+ i 1) n any-open #t mode))
           (let ((rec (es-arg recs i)))
             (let ((step (es-iter-step (rawget rec "it") (rawget rec "nf"))))
               (if (es-to-bool (es-obj-get step "done"))
                   (do (rawset open (es-num-to-str i) #f)
-                      (es-arr-push results (if (es-nil? padding) ES-UNDEF (es-arg padding i)))
-                      (es-zip-step-all recs open padding results (+ i 1) n any-open #t))
+                      (if (= mode "shortest")
+                          (let ((st (table)))
+                            (rawset st "anyOpen" any-open)
+                            (rawset st "anyDone" #t)
+                            st)
+                          (do (es-arr-push results (if (es-nil? padding) ES-UNDEF (es-arg padding i)))
+                              (es-zip-step-all recs open padding results (+ i 1) n any-open #t mode))))
                   (do (es-arr-push results (es-obj-get step "value"))
-                      (es-zip-step-all recs open padding results (+ i 1) n #t any-done))))))))
+                      (es-zip-step-all recs open padding results (+ i 1) n #t any-done mode))))))))
 
 (define (es-zip-make-iter recs open mode padding finish-fn)
   (let ((n (es-arr-len recs))
@@ -643,13 +714,13 @@
             (if (= n 0)
                 (do (rawset state "done" #t) (es-iter-result ES-UNDEF #t))
                 (let ((vals (es-arr-new)))
-                  (let ((st (es-zip-step-all recs open padding vals 0 n #f #f)))
+                  (let ((st (es-zip-step-all recs open padding vals 0 n #f #f mode)))
                     (let ((any-open (rawget st "anyOpen"))
                           (any-done (rawget st "anyDone")))
                       (cond ((= mode "shortest")
                              (if any-done
                                  (do (rawset state "done" #t)
-                                     (es-zip-close-all recs open 0 n)
+                                     (es-zip-close-all recs open (- n 1))
                                      (es-iter-result ES-UNDEF #t))
                                  (es-iter-result (es-fn-call finish-fn ES-UNDEF (es-args-1 vals)) #f)))
                             ((= mode "longest")
@@ -660,7 +731,7 @@
                             (else
                              (if (and any-done any-open)
                                  (do (rawset state "done" #t)
-                                     (es-zip-close-all recs open 0 n)
+                                     (es-zip-close-all recs open (- n 1))
                                      (es-throw-type-error "Iterator.zip strict mode length mismatch"))
                                  (if any-done
                                      (do (rawset state "done" #t)
@@ -668,7 +739,7 @@
                                      (es-iter-result (es-fn-call finish-fn ES-UNDEF (es-args-1 vals)) #f)))))))))))
       (fn (st-this st-args)
         (rawset state "done" #t)
-        (es-zip-close-all recs open 0 n)
+        (es-zip-close-all recs open (- n 1))
         (es-iter-result ES-UNDEF #t)))))
 
 (define (es-zip-build-padding-arr pad-opt n)
@@ -731,17 +802,17 @@
       ; ---- Iterator (ES2025 lazy helpers + Iterator.from) ----
       (let ((iter-proto (es-obj-new-proto obj-proto)))
         (rawset ES-R "Iterator.prototype" iter-proto)
-        (es-def-method iter-proto sym-iter (fn (this args) this) 0)
+        (es-def-coll-method iter-proto sym-iter (fn (this args) this) 0)
         (es-def-non-enum iter-proto sym-tag "Iterator")
-        (es-def-method iter-proto "toArray"
+        (es-def-coll-method iter-proto "toArray"
           (fn (this args)
             (es-require-obj this "Iterator.prototype.toArray called on non-object")
             (es-iter-drain-loop this (es-iter-get-next this) (es-arr-new) 0)) 0)
-        (es-def-method iter-proto "map"
+        (es-def-coll-method iter-proto "map"
           (fn (this args)
             (es-require-obj this "Iterator.prototype.map called on non-object")
             (let ((mapper (es-arg args 0)))
-              (es-require-fn mapper "mapper is not a function")
+              (es-require-fn-or-close this mapper "mapper is not a function")
               (let ((it this)
                     (nf (es-iter-get-next this))
                     (state (table)))
@@ -761,11 +832,11 @@
                     (if (not (rawget state "done"))
                         (do (rawset state "done" #t) (es-iter-close it)))
                     (es-iter-result ES-UNDEF #t)))))) 1)
-        (es-def-method iter-proto "filter"
+        (es-def-coll-method iter-proto "filter"
           (fn (this args)
             (es-require-obj this "Iterator.prototype.filter called on non-object")
             (let ((pred (es-arg args 0)))
-              (es-require-fn pred "predicate is not a function")
+              (es-require-fn-or-close this pred "predicate is not a function")
               (let ((it this)
                     (nf (es-iter-get-next this))
                     (state (table)))
@@ -780,13 +851,15 @@
                     (if (not (rawget state "done"))
                         (do (rawset state "done" #t) (es-iter-close it)))
                     (es-iter-result ES-UNDEF #t)))))) 1)
-        (es-def-method iter-proto "take"
+        (es-def-coll-method iter-proto "take"
           (fn (this args)
             (es-require-obj this "Iterator.prototype.take called on non-object")
             (let ((num-lim (es-to-num (es-arg args 0))))
-              (if (es-nan? num-lim) (es-throw-range-error "Invalid limit"))
+              (if (es-nan? num-lim)
+                  (do (es-iter-close this) (es-throw-range-error "Invalid limit")))
               (let ((lim (es-to-int-or-inf num-lim)))
-                (if (< lim 0) (es-throw-range-error "Invalid limit"))
+                (if (< lim 0)
+                    (do (es-iter-close this) (es-throw-range-error "Invalid limit")))
                 (let ((it this)
                       (nf (es-iter-get-next this))
                       (state (table)))
@@ -810,13 +883,15 @@
                       (if (not (rawget state "done"))
                           (do (rawset state "done" #t) (es-iter-close it)))
                       (es-iter-result ES-UNDEF #t))))))) 1)
-        (es-def-method iter-proto "drop"
+        (es-def-coll-method iter-proto "drop"
           (fn (this args)
             (es-require-obj this "Iterator.prototype.drop called on non-object")
             (let ((num-lim (es-to-num (es-arg args 0))))
-              (if (es-nan? num-lim) (es-throw-range-error "Invalid limit"))
+              (if (es-nan? num-lim)
+                  (do (es-iter-close this) (es-throw-range-error "Invalid limit")))
               (let ((lim (es-to-int-or-inf num-lim)))
-                (if (< lim 0) (es-throw-range-error "Invalid limit"))
+                (if (< lim 0)
+                    (do (es-iter-close this) (es-throw-range-error "Invalid limit")))
                 (let ((it this)
                       (nf (es-iter-get-next this))
                       (state (table)))
@@ -836,11 +911,11 @@
                       (if (not (rawget state "done"))
                           (do (rawset state "done" #t) (es-iter-close it)))
                       (es-iter-result ES-UNDEF #t))))))) 1)
-        (es-def-method iter-proto "flatMap"
+        (es-def-coll-method iter-proto "flatMap"
           (fn (this args)
             (es-require-obj this "Iterator.prototype.flatMap called on non-object")
             (let ((mapper (es-arg args 0)))
-              (es-require-fn mapper "mapper is not a function")
+              (es-require-fn-or-close this mapper "mapper is not a function")
               (let ((it this)
                     (nf (es-iter-get-next this))
                     (state (table)))
@@ -862,11 +937,11 @@
                                       (es-iter-close inner))))
                             (es-iter-close it)))
                     (es-iter-result ES-UNDEF #t)))))) 1)
-        (es-def-method iter-proto "reduce"
+        (es-def-coll-method iter-proto "reduce"
           (fn (this args)
             (es-require-obj this "Iterator.prototype.reduce called on non-object")
             (let ((cb (es-arg args 0)))
-              (es-require-fn cb "reducer is not a function")
+              (es-require-fn-or-close this cb "reducer is not a function")
               (let ((nf (es-iter-get-next this)))
                 (if (>= (es-arg-len args) 2)
                     (es-iter-reduce-loop this nf cb (es-arg args 1) 0)
@@ -874,29 +949,29 @@
                       (if (es-to-bool (es-obj-get first "done"))
                           (es-throw-type-error "Reduce of empty iterator with no initial value")
                           (es-iter-reduce-loop this nf cb (es-obj-get first "value") 1))))))) 1)
-        (es-def-method iter-proto "forEach"
+        (es-def-coll-method iter-proto "forEach"
           (fn (this args)
             (es-require-obj this "Iterator.prototype.forEach called on non-object")
             (let ((cb (es-arg args 0)))
-              (es-require-fn cb "callback is not a function")
+              (es-require-fn-or-close this cb "callback is not a function")
               (es-iter-foreach-loop this (es-iter-get-next this) cb 0))) 1)
-        (es-def-method iter-proto "some"
+        (es-def-coll-method iter-proto "some"
           (fn (this args)
             (es-require-obj this "Iterator.prototype.some called on non-object")
             (let ((cb (es-arg args 0)))
-              (es-require-fn cb "predicate is not a function")
+              (es-require-fn-or-close this cb "predicate is not a function")
               (es-iter-some-loop this (es-iter-get-next this) cb 0))) 1)
-        (es-def-method iter-proto "every"
+        (es-def-coll-method iter-proto "every"
           (fn (this args)
             (es-require-obj this "Iterator.prototype.every called on non-object")
             (let ((cb (es-arg args 0)))
-              (es-require-fn cb "predicate is not a function")
+              (es-require-fn-or-close this cb "predicate is not a function")
               (es-iter-every-loop this (es-iter-get-next this) cb 0))) 1)
-        (es-def-method iter-proto "find"
+        (es-def-coll-method iter-proto "find"
           (fn (this args)
             (es-require-obj this "Iterator.prototype.find called on non-object")
             (let ((cb (es-arg args 0)))
-              (es-require-fn cb "predicate is not a function")
+              (es-require-fn-or-close this cb "predicate is not a function")
               (es-iter-find-loop this (es-iter-get-next this) cb 0))) 1)
         (let ((IterCtor
                 (es-def-ctor global "Iterator" iter-proto
@@ -907,10 +982,10 @@
                             (not (es-proto-has (es-get-proto this) iter-proto)))
                         (es-throw-type-error "Abstract class Iterator not directly constructable")
                         this)) 0)))
-          (es-def-method IterCtor "from"
+          (es-def-coll-method IterCtor "from"
             (fn (this args)
               (es-get-iterator-from-val (es-arg args 0))) 1)
-          (es-def-method IterCtor "concat"
+          (es-def-coll-method IterCtor "concat"
             (fn (this args)
               (let ((specs (es-iter-concat-collect args 0 (es-arg-len args) (es-arr-new)))
                     (state (table)))
@@ -931,7 +1006,7 @@
                                   (do (rawset state "inner" ES-NIL)
                                       (es-iter-close inner))))))
                     (es-iter-result ES-UNDEF #t))))) 0)
-          (es-def-method IterCtor "zip"
+          (es-def-coll-method IterCtor "zip"
             (fn (this args)
               (let ((iterables (es-arg args 0))
                     (options (es-arg args 1)))
@@ -946,7 +1021,7 @@
                                      ES-NIL))
                         (finish (es-fn-wrap-native (fn (ft fa) (es-arg fa 0)) "finish" 1)))
                     (es-zip-make-iter recs open mode padding finish))))) 1)
-          (es-def-method IterCtor "zipKeyed"
+          (es-def-coll-method IterCtor "zipKeyed"
             (fn (this args)
               (let ((iterables (es-arg args 0))
                     (options (es-arg args 1)))
@@ -974,34 +1049,32 @@
       ; ---- Set ----
       (let ((set-proto (es-obj-new-proto obj-proto)))
         (let ((set-values-fn
-                (es-def-method set-proto "values"
-                  (fn (this args) (es-make-arr-iter (es-require-set this))) 0)))
+                (es-def-coll-method set-proto "values"
+                  (fn (this args) (es-make-set-val-iter (es-require-set this))) 0)))
           (es-def-non-enum set-proto "keys" set-values-fn)
           (es-def-non-enum set-proto sym-iter set-values-fn))
         (es-def-non-enum set-proto sym-tag "Set")
-        (es-def-method set-proto "entries"
-          (fn (this args)
-            (let ((items (es-require-set this)))
-              (es-make-arr-iter (es-set-entries-arr items 0 (es-arr-len items) (es-arr-new))))) 0)
-        (es-def-method set-proto "add"
+        (es-def-coll-method set-proto "entries"
+          (fn (this args) (es-make-set-entry-iter (es-require-set this))) 0)
+        (es-def-coll-method set-proto "add"
           (fn (this args)
             (let ((items (es-require-set this)))
               (es-set-add-val items (es-arg args 0))
               this)) 1)
-        (es-def-method set-proto "has"
+        (es-def-coll-method set-proto "has"
           (fn (this args)
             (let ((items (es-require-set this)))
               (es-arr-includes items (es-arg args 0) 0 (es-arr-len items)))) 1)
-        (es-def-method set-proto "delete"
+        (es-def-coll-method set-proto "delete"
           (fn (this args)
             (let ((items (es-require-set this)))
               (es-set-remove-val items (es-arg args 0)))) 1)
-        (es-def-method set-proto "clear"
+        (es-def-coll-method set-proto "clear"
           (fn (this args)
             (es-require-set this)
             (rawset this ES-SET-KEY (es-arr-new))
             ES-UNDEF) 0)
-        (es-def-method set-proto "forEach"
+        (es-def-coll-method set-proto "forEach"
           (fn (this args)
             (let ((items (es-require-set this))
                   (cb (es-arg args 0))
@@ -1009,15 +1082,15 @@
               (es-require-fn cb "callback is not a function")
               (es-set-foreach-loop this items cb ta 0)
               ES-UNDEF)) 1)
-        (es-def-method set-proto "union" (fn (this args) (es-set-union set-proto this (es-arg args 0))) 1)
-        (es-def-method set-proto "intersection" (fn (this args) (es-set-intersection set-proto this (es-arg args 0))) 1)
-        (es-def-method set-proto "difference" (fn (this args) (es-set-difference set-proto this (es-arg args 0))) 1)
-        (es-def-method set-proto "symmetricDifference" (fn (this args) (es-set-symdiff set-proto this (es-arg args 0))) 1)
-        (es-def-method set-proto "isSubsetOf" (fn (this args) (es-set-is-subset this (es-arg args 0))) 1)
-        (es-def-method set-proto "isSupersetOf" (fn (this args) (es-set-is-superset this (es-arg args 0))) 1)
-        (es-def-method set-proto "isDisjointFrom" (fn (this args) (es-set-is-disjoint this (es-arg args 0))) 1)
-        (es-def-getter set-proto "size"
-          (es-fn-wrap-native (fn (this args) (es-arr-len (es-require-set this))) "get size" 0))
+        (es-def-coll-method set-proto "union" (fn (this args) (es-set-union set-proto this (es-arg args 0))) 1)
+        (es-def-coll-method set-proto "intersection" (fn (this args) (es-set-intersection set-proto this (es-arg args 0))) 1)
+        (es-def-coll-method set-proto "difference" (fn (this args) (es-set-difference set-proto this (es-arg args 0))) 1)
+        (es-def-coll-method set-proto "symmetricDifference" (fn (this args) (es-set-symdiff set-proto this (es-arg args 0))) 1)
+        (es-def-coll-method set-proto "isSubsetOf" (fn (this args) (es-set-is-subset this (es-arg args 0))) 1)
+        (es-def-coll-method set-proto "isSupersetOf" (fn (this args) (es-set-is-superset this (es-arg args 0))) 1)
+        (es-def-coll-method set-proto "isDisjointFrom" (fn (this args) (es-set-is-disjoint this (es-arg args 0))) 1)
+        (es-def-non-enum-getter set-proto "size"
+          (fn (this args) (es-arr-len (es-require-set this))))
         (es-def-ctor global "Set" set-proto
           (fn (this args)
             (if (or (not (es-obj? this))
@@ -1029,48 +1102,46 @@
                   (init (es-arg args 0)))
               (rawset this ES-SET-KEY items)
               (if (not (es-nullish? init))
-                  (let ((src (es-to-iterable-arr init)))
-                    (es-set-add-all items src 0 (es-arr-len src))))
+                  (let ((adder (es-obj-get this "add")))
+                    (es-require-fn adder "Set.prototype.add is not a function")
+                    (let ((src (es-to-iterable-arr init)))
+                      (es-set-init-with-adder this adder src 0 (es-arr-len src)))))
               this)) 0))
 
       ; ---- Map ----
       (let ((map-proto (es-obj-new-proto obj-proto)))
         (let ((map-entries-fn
-                (es-def-method map-proto "entries"
-                  (fn (this args) (es-make-arr-iter (es-require-map this))) 0)))
+                (es-def-coll-method map-proto "entries"
+                  (fn (this args) (es-make-map-entry-iter (es-require-map this))) 0)))
           (es-def-non-enum map-proto sym-iter map-entries-fn))
         (es-def-non-enum map-proto sym-tag "Map")
-        (es-def-method map-proto "keys"
-          (fn (this args)
-            (let ((items (es-require-map this)))
-              (es-make-arr-iter (es-map-keys-arr items 0 (es-arr-len items) (es-arr-new))))) 0)
-        (es-def-method map-proto "values"
-          (fn (this args)
-            (let ((items (es-require-map this)))
-              (es-make-arr-iter (es-map-vals-arr items 0 (es-arr-len items) (es-arr-new))))) 0)
-        (es-def-method map-proto "set"
+        (es-def-coll-method map-proto "keys"
+          (fn (this args) (es-make-map-key-iter (es-require-map this))) 0)
+        (es-def-coll-method map-proto "values"
+          (fn (this args) (es-make-map-val-iter (es-require-map this))) 0)
+        (es-def-coll-method map-proto "set"
           (fn (this args)
             (let ((items (es-require-map this)))
               (es-map-set-in items (es-arg args 0) (es-arg args 1))
               this)) 2)
-        (es-def-method map-proto "get"
+        (es-def-coll-method map-proto "get"
           (fn (this args)
             (let ((items (es-require-map this)))
               (es-map-get-in items (es-arg args 0)))) 1)
-        (es-def-method map-proto "has"
+        (es-def-coll-method map-proto "has"
           (fn (this args)
             (let ((items (es-require-map this)))
               (es-map-has-in items (es-arg args 0)))) 1)
-        (es-def-method map-proto "delete"
+        (es-def-coll-method map-proto "delete"
           (fn (this args)
             (let ((items (es-require-map this)))
               (es-map-delete-in items (es-arg args 0)))) 1)
-        (es-def-method map-proto "clear"
+        (es-def-coll-method map-proto "clear"
           (fn (this args)
             (es-require-map this)
             (rawset this ES-MAP-KEY (es-arr-new))
             ES-UNDEF) 0)
-        (es-def-method map-proto "forEach"
+        (es-def-coll-method map-proto "forEach"
           (fn (this args)
             (let ((items (es-require-map this))
                   (cb (es-arg args 0))
@@ -1078,7 +1149,7 @@
               (es-require-fn cb "callback is not a function")
               (es-map-foreach-loop this items cb ta 0)
               ES-UNDEF)) 1)
-        (es-def-method map-proto "getOrInsert"
+        (es-def-coll-method map-proto "getOrInsert"
           (fn (this args)
             (let ((items (es-require-map this))
                   (k (es-arg args 0))
@@ -1087,7 +1158,7 @@
                 (if (>= idx 0)
                     (es-arg (es-arg items idx) 1)
                     (do (es-map-set-in items k v) v))))) 2)
-        (es-def-method map-proto "getOrInsertComputed"
+        (es-def-coll-method map-proto "getOrInsertComputed"
           (fn (this args)
             (let ((items (es-require-map this))
                   (k (es-arg args 0))
@@ -1099,8 +1170,8 @@
                     (let ((v (es-fn-call cb ES-UNDEF (es-args-1 k))))
                       (es-map-set-in items k v)
                       v))))) 2)
-        (es-def-getter map-proto "size"
-          (es-fn-wrap-native (fn (this args) (es-arr-len (es-require-map this))) "get size" 0))
+        (es-def-non-enum-getter map-proto "size"
+          (fn (this args) (es-arr-len (es-require-map this))))
         (let ((MapCtor
                 (es-def-ctor global "Map" map-proto
                   (fn (this args)
@@ -1112,10 +1183,12 @@
                     (let ((init (es-arg args 0)))
                       (rawset this ES-MAP-KEY (es-arr-new))
                       (if (not (es-nullish? init))
-                          (let ((src (es-to-iterable-arr init)))
-                            (es-map-init-checked this src 0 (es-arr-len src))))
+                          (let ((adder (es-obj-get this "set")))
+                            (es-require-fn adder "Map.prototype.set is not a function")
+                            (let ((src (es-to-iterable-arr init)))
+                              (es-map-init-with-adder this adder src 0 (es-arr-len src)))))
                       this)) 0)))
-          (es-def-method MapCtor "groupBy"
+          (es-def-coll-method MapCtor "groupBy"
             (fn (this args)
               (let ((items (es-to-iterable-arr (es-arg args 0)))
                     (cb (es-arg args 1)))
@@ -1129,28 +1202,28 @@
       ; ---- WeakMap ----
       (let ((wm-proto (es-obj-new-proto obj-proto)))
         (es-def-non-enum wm-proto sym-tag "WeakMap")
-        (es-def-method wm-proto "get"
+        (es-def-coll-method wm-proto "get"
           (fn (this args)
             (let ((items (es-require-wm this))
                   (k (es-arg args 0)))
               (if (es-weak-key? k) (es-map-get-in items k) ES-UNDEF))) 1)
-        (es-def-method wm-proto "set"
+        (es-def-coll-method wm-proto "set"
           (fn (this args)
             (let ((items (es-require-wm this))
                   (k (es-require-weak-key (es-arg args 0))))
               (es-map-set-in items k (es-arg args 1))
               this)) 2)
-        (es-def-method wm-proto "has"
+        (es-def-coll-method wm-proto "has"
           (fn (this args)
             (let ((items (es-require-wm this))
                   (k (es-arg args 0)))
               (if (es-weak-key? k) (es-map-has-in items k) #f))) 1)
-        (es-def-method wm-proto "delete"
+        (es-def-coll-method wm-proto "delete"
           (fn (this args)
             (let ((items (es-require-wm this))
                   (k (es-arg args 0)))
               (if (es-weak-key? k) (es-map-delete-in items k) #f))) 1)
-        (es-def-method wm-proto "getOrInsert"
+        (es-def-coll-method wm-proto "getOrInsert"
           (fn (this args)
             (let ((items (es-require-wm this))
                   (k (es-require-weak-key (es-arg args 0)))
@@ -1159,7 +1232,7 @@
                 (if (>= idx 0)
                     (es-arg (es-arg items idx) 1)
                     (do (es-map-set-in items k v) v))))) 2)
-        (es-def-method wm-proto "getOrInsertComputed"
+        (es-def-coll-method wm-proto "getOrInsertComputed"
           (fn (this args)
             (let ((items (es-require-wm this))
                   (k (es-require-weak-key (es-arg args 0)))
@@ -1182,28 +1255,30 @@
                   (init (es-arg args 0)))
               (rawset this ES-WM-KEY items)
               (if (not (es-nullish? init))
-                  (let ((src (es-to-iterable-arr init)))
-                    (es-wm-init-loop items src 0 (es-arr-len src))))
+                  (let ((adder (es-obj-get this "set")))
+                    (es-require-fn adder "WeakMap.prototype.set is not a function")
+                    (let ((src (es-to-iterable-arr init)))
+                      (es-map-init-with-adder this adder src 0 (es-arr-len src)))))
               this)) 0))
 
       ; ---- WeakSet ----
       (let ((ws-proto (es-obj-new-proto obj-proto)))
         (es-def-non-enum ws-proto sym-tag "WeakSet")
-        (es-def-method ws-proto "add"
+        (es-def-coll-method ws-proto "add"
           (fn (this args)
             (let ((items (es-require-ws this))
                   (v (es-require-weak-key (es-arg args 0))))
               (if (not (es-arr-includes items v 0 (es-arr-len items)))
                   (es-arr-push items v))
               this)) 1)
-        (es-def-method ws-proto "has"
+        (es-def-coll-method ws-proto "has"
           (fn (this args)
             (let ((items (es-require-ws this))
                   (v (es-arg args 0)))
               (if (es-weak-key? v)
                   (es-arr-includes items v 0 (es-arr-len items))
                   #f))) 1)
-        (es-def-method ws-proto "delete"
+        (es-def-coll-method ws-proto "delete"
           (fn (this args)
             (let ((items (es-require-ws this))
                   (v (es-arg args 0)))
@@ -1221,8 +1296,10 @@
                   (init (es-arg args 0)))
               (rawset this ES-WS-KEY items)
               (if (not (es-nullish? init))
-                  (let ((src (es-to-iterable-arr init)))
-                    (es-ws-init-loop items src 0 (es-arr-len src))))
+                  (let ((adder (es-obj-get this "add")))
+                    (es-require-fn adder "WeakSet.prototype.add is not a function")
+                    (let ((src (es-to-iterable-arr init)))
+                      (es-set-init-with-adder this adder src 0 (es-arr-len src)))))
               this)) 0)))
   global)
 
