@@ -84,31 +84,33 @@
 
 ; ---- trivial residual functions, always unfolded ----
 
-; A residual function is trivial when its body is a constant or one application of a primitive
-; or global to its parameters (each at most once) and constants: a call of it is its body with
+; A residual function is trivial when its body is a constant or one application of a primitive,
+; global or residual function to its parameters (each at most once) and constants: a call of it is its body with
 ; the call's arguments in place of its parameters, when that evaluates them as the call does
 ; (every argument a constant or a variable, or each parameter used once and in order). The
-; definitions `defs` with those calls unfolded, and the trivial ones no code calls any more
+; definitions `defs` (and dependencies) with those calls unfolded, and the trivial ones no code calls any more
 ; left out (never the entry).
 (define (unfold-trivial defs entry)
-  (let ((triv (trivial-defs defs 1 (names-of defs 1 (table)) (table))))
-    (let ((out (unfold-defs defs 1 triv (list))))
-      (used-defs out 1 triv entry (body-names out 1 (table)) (list)))))
+  (let ((found (trivial-defs defs 1 (list))))
+    (if (= (len found) 0)
+        defs
+        (let ((triv (by-name found 1 (table))))
+          (let ((out (unfold-defs defs 1 triv (list))))
+            (used-defs out 1 triv entry (body-names out 1 triv (table)) (list)))))))
 
-(define (names-of defs i names)
-  (if (> i (len defs)) names (names-of defs (+ i 1) (assoc names (get (get (get defs i) 2) 1) #t))))
-
-(define (trivial-defs defs i names triv)
+(define (trivial-defs defs i found)
   (if (> i (len defs))
-      triv
+      found
       (let ((d (get defs i)))
-        (trivial-defs defs (+ i 1) names (if (trivial? (get d 2) (get d 3) names) (assoc triv (get (get d 2) 1) d) triv)))))
+        (trivial-defs defs (+ i 1) (if (and (= (get d 1) "define") (trivial? (get d 2) (get d 3))) (conj found d) found)))))
+
+(define (by-name ds i m) (if (> i (len ds)) m (by-name ds (+ i 1) (assoc m (get (get (get ds i) 2) 1) (get ds i)))))
 
 ; Whether body `b` of a function of signature `sig` is trivial.
-(define (trivial? sig b names)
+(define (trivial? sig b)
   (or (constant? b)
       (and (= (kind b) "table") (= (kind (get b 1)) "string") (not (get SPECIAL-FORMS (get b 1)))
-           (not (get names (get b 1))) (not (param-index sig (get b 1) 2))
+           (not (param-index sig (get b 1) 2))
            (trivial-args? sig b 2 (table)))))
 
 (define (trivial-args? sig b i used)
@@ -125,13 +127,29 @@
   (if (> i (len defs))
       out
       (let ((d (get defs i)))
-        (unfold-defs defs (+ i 1) triv (conj out (list "define" (get d 2) (unfold-code (get d 3) triv)))))))
+        (unfold-defs defs (+ i 1) triv (conj out (unfold-def d triv))))))
 
-; Code c with its calls of trivial functions unfolded, its arguments first.
+(define (unfold-def d triv)
+  (if (= (get d 1) "define")
+      (let ((b (unfold-code (get d 3) triv))) (if (= b (get d 3)) d (list "define" (get d 2) b)))
+      (unfold-code d triv)))
+
+; Code c with its calls of trivial functions unfolded, its arguments first; c itself, unbuilt,
+; while nothing in it changes.
 (define (unfold-code c triv)
   (if (or (not (= (kind c) "table")) (= (get c 1) "quote"))
       c
-      (unfold-call (unfold-items c 1 triv (list)) triv)))
+      (unfold-call (unfold-scan c 1 triv) triv)))
+
+(define (unfold-scan c i triv)
+  (if (> i (len c))
+      c
+      (let ((r (unfold-code (get c i) triv)))
+        (if (= r (get c i))
+            (unfold-scan c (+ i 1) triv)
+            (unfold-items c (+ i 1) triv (conj (items-before c 1 i (list)) r))))))
+
+(define (items-before c j i out) (if (>= j i) out (items-before c (+ j 1) i (conj out (get c j)))))
 
 (define (unfold-items c i triv out)
   (if (> i (len c)) out (unfold-items c (+ i 1) triv (conj out (unfold-code (get c i) triv)))))
@@ -163,21 +181,24 @@
       (let ((j (param-index sig (get b i) 2)))
         (substitute-items b sig c (+ i 1) (conj out (if j (get c j) (get b i)))))))
 
-; The names the bodies of defs[i..] read.
-(define (body-names defs i names)
-  (if (> i (len defs)) names (body-names defs (+ i 1) (code-names (get (get defs i) 3) 1 names))))
+; The trivial functions the bodies of defs[i..] still name.
+(define (body-names defs i triv names)
+  (if (> i (len defs)) names (body-names defs (+ i 1) triv (code-names (form-code (get defs i)) 1 triv names))))
 
-; The strings code c reads, into `names`.
-(define (code-names c i names)
-  (cond ((= (kind c) "string") (assoc names c #t))
+; A definition's body, or a top-level form (a dependency) itself.
+(define (form-code d) (if (= (get d 1) "define") (get d 3) d))
+
+; The trivial functions code c names, into `names`.
+(define (code-names c i triv names)
+  (cond ((= (kind c) "string") (if (get triv c) (assoc names c #t) names))
         ((not (= (kind c) "table")) names)
         ((> i (len c)) names)
         ((= (get c 1) "quote") names)
-        (else (code-names c (+ i 1) (code-names (get c i) 1 names)))))
+        (else (code-names c (+ i 1) triv (code-names (get c i) 1 triv names)))))
 
 (define (used-defs defs i triv entry names out)
   (if (> i (len defs))
       out
-      (let ((name (get (get (get defs i) 2) 1)))
+      (let ((name (and (= (get (get defs i) 1) "define") (get (get (get defs i) 2) 1))))
         (used-defs defs (+ i 1) triv entry names
                    (if (and (get triv name) (not (= name entry)) (not (get names name))) out (conj out (get defs i)))))))
