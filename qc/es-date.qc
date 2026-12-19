@@ -15,9 +15,7 @@
           (let ((tr (es-trunc t))) (if (= tr 0) 0 tr)))))
 
 (define (es-date-require this)
-  (if (or (not (es-obj? this)) (es-nil? (rawget this ES-DATE-BRAND)))
-      (es-throw-type-error "this is not a Date object")
-      (rawget this ES-PRIM-VAL)))
+  (rawget (es-require-slot this ES-DATE-BRAND "this is not a Date object") ES-PRIM-VAL))
 
 (define (es-days-from-civil y m d)
   (let ((y1 (if (<= m 2) (- y 1) y)) (mp (+ m (if (> m 2) -3 9))))
@@ -59,30 +57,29 @@
   (let ((v (es-date-require d)))
     (if (not (es-date-finite? v)) ES-NAN (es-arg (es-date-parts v) idx))))
 
-(define (es-date-pad n w) (es-str-pad (es-num-to-str n) w "0" #t))
 (define (es-date-pad4-iso n)
-  (cond ((< n 0) (.. "-" (es-date-pad (- 0 n) 6)))
-        ((> n 9999) (.. "+" (es-date-pad n 6)))
-        (else (es-date-pad n 4))))
+  (cond ((< n 0) (.. "-" (es-pad-zero (- 0 n) 6)))
+        ((> n 9999) (.. "+" (es-pad-zero n 6)))
+        (else (es-pad-zero n 4))))
 (define (es-date-pad4-str n)
-  (if (< n 0) (.. "-" (es-date-pad (- 0 n) 4)) (es-date-pad n 4)))
+  (if (< n 0) (.. "-" (es-pad-zero (- 0 n) 4)) (es-pad-zero n 4)))
 (define (es-date-slice3 s idx) (js-str-slice s (* idx 3) (+ (* idx 3) 3)))
-(define (es-date-hms p) (.. (es-date-pad (es-arg p 4) 2) ":" (es-date-pad (es-arg p 5) 2) ":" (es-date-pad (es-arg p 6) 2)))
+(define (es-date-hms p) (.. (es-pad-zero (es-arg p 4) 2) ":" (es-pad-zero (es-arg p 5) 2) ":" (es-pad-zero (es-arg p 6) 2)))
 
 (define (es-date-fmt-iso ms)
   (let ((p (es-date-parts ms)))
-    (.. (es-date-pad4-iso (es-arg p 0)) "-" (es-date-pad (+ (es-arg p 1) 1) 2) "-" (es-date-pad (es-arg p 2) 2)
-        "T" (es-date-hms p) "." (es-date-pad (es-arg p 7) 3) "Z")))
+    (.. (es-date-pad4-iso (es-arg p 0)) "-" (es-pad-zero (+ (es-arg p 1) 1) 2) "-" (es-pad-zero (es-arg p 2) 2)
+        "T" (es-date-hms p) "." (es-pad-zero (es-arg p 7) 3) "Z")))
 
 (define (es-date-fmt-utc ms)
   (let ((p (es-date-parts ms)))
-    (.. (es-date-slice3 ES-DATE-DAYS (es-arg p 3)) ", " (es-date-pad (es-arg p 2) 2) " "
+    (.. (es-date-slice3 ES-DATE-DAYS (es-arg p 3)) ", " (es-pad-zero (es-arg p 2) 2) " "
         (es-date-slice3 ES-DATE-MONTHS (es-arg p 1)) " " (es-date-pad4-str (es-arg p 0)) " " (es-date-hms p) " GMT")))
 
 (define (es-date-fmt-date ms)
   (let ((p (es-date-parts ms)))
     (.. (es-date-slice3 ES-DATE-DAYS (es-arg p 3)) " " (es-date-slice3 ES-DATE-MONTHS (es-arg p 1)) " "
-        (es-date-pad (es-arg p 2) 2) " " (es-date-pad4-str (es-arg p 0)))))
+        (es-pad-zero (es-arg p 2) 2) " " (es-date-pad4-str (es-arg p 0)))))
 
 (define (es-date-fmt-time ms) (.. (es-date-hms (es-date-parts ms)) " GMT+0000 (Coordinated Universal Time)"))
 (define (es-date-fmt-str ms) (.. (es-date-fmt-date ms) " " (es-date-fmt-time ms)))
@@ -294,11 +291,6 @@
                 (if (and (not (rawequal r2 ES-NO-PROP)) (es-prim? r2)) r2
                     (es-throw-type-error "Cannot convert object to primitive value")))))))))
 
-(define (es-date-def-method proto name fn-code length)
-  (let ((f (es-def-method proto name fn-code length)))
-    (rawset f ES-IS-CTOR #f)
-    f))
-
 (define (es-date-set-desc obj key val writable enumerable configurable)
   (let ((descs (es-ensure-descs obj)) (d (table)))
     (rawset d "value" val) (rawset d "writable" writable)
@@ -306,22 +298,22 @@
     (rawset descs key d) (rawset obj key val) val))
 
 (define (es-date-reg-fmt proto name fmt-fn)
-  (es-date-def-method proto name
+  (es-def-method-nc proto name
     (fn (this args) (let ((v (es-date-require this))) (if (not (es-date-finite? v)) "Invalid Date" (fmt-fn v)))) 0))
 
 (define (es-date-reg-pair-getter proto base idx)
-  (es-date-def-method proto (.. "get" base) (fn (this args) (es-date-get-part this idx)) 0)
-  (es-date-def-method proto (.. "getUTC" base) (fn (this args) (es-date-get-part this idx)) 0))
+  (es-def-method-nc proto (.. "get" base) (fn (this args) (es-date-get-part this idx)) 0)
+  (es-def-method-nc proto (.. "getUTC" base) (fn (this args) (es-date-get-part this idx)) 0))
 
 (define (es-date-reg-pair-setter proto base start-idx arity allow-invalid)
-  (es-date-def-method proto (.. "set" base) (fn (this args) (es-date-set-field this args start-idx arity allow-invalid)) arity)
-  (es-date-def-method proto (.. "setUTC" base) (fn (this args) (es-date-set-field this args start-idx arity allow-invalid)) arity))
+  (es-def-method-nc proto (.. "set" base) (fn (this args) (es-date-set-field this args start-idx arity allow-invalid)) arity)
+  (es-def-method-nc proto (.. "setUTC" base) (fn (this args) (es-date-set-field this args start-idx arity allow-invalid)) arity))
 
 (define (es-install-date global obj-proto)
   (let ((date-proto (es-obj-new-proto obj-proto)))
-    (es-date-def-method date-proto "getTime" (fn (this args) (es-date-require this)) 0)
-    (es-date-def-method date-proto "valueOf" (fn (this args) (es-date-require this)) 0)
-    (es-date-def-method date-proto "setTime"
+    (es-def-method-nc date-proto "getTime" (fn (this args) (es-date-require this)) 0)
+    (es-def-method-nc date-proto "valueOf" (fn (this args) (es-date-require this)) 0)
+    (es-def-method-nc date-proto "setTime"
       (fn (this args)
         (es-date-require this)
         (let ((nt (es-date-time-clip (es-to-num (es-arg args 0)))))
@@ -334,11 +326,11 @@
     (es-date-reg-pair-getter date-proto "Minutes" 5)
     (es-date-reg-pair-getter date-proto "Seconds" 6)
     (es-date-reg-pair-getter date-proto "Milliseconds" 7)
-    (es-date-def-method date-proto "getTimezoneOffset"
+    (es-def-method-nc date-proto "getTimezoneOffset"
       (fn (this args) (if (not (es-date-finite? (es-date-require this))) ES-NAN 0)) 0)
-    (es-date-def-method date-proto "getYear"
+    (es-def-method-nc date-proto "getYear"
       (fn (this args) (let ((v (es-date-get-part this 0))) (if (es-nan? v) ES-NAN (- v 1900)))) 0)
-    (es-date-def-method date-proto "setYear"
+    (es-def-method-nc date-proto "setYear"
       (fn (this args)
         (let ((v (es-date-require this)))
           (let ((p (if (es-date-finite? v) (es-date-parts v) (es-date-parts 0))) (y (es-to-num (es-arg args 0))))
@@ -353,11 +345,11 @@
     (es-date-reg-pair-setter date-proto "Minutes" 5 3 #f)
     (es-date-reg-pair-setter date-proto "Seconds" 6 2 #f)
     (es-date-reg-pair-setter date-proto "Milliseconds" 7 1 #f)
-    (es-date-def-method date-proto "toISOString"
+    (es-def-method-nc date-proto "toISOString"
       (fn (this args)
         (let ((v (es-date-require this)))
           (if (not (es-date-finite? v)) (es-throw-range-error "Invalid time value") (es-date-fmt-iso v)))) 0)
-    (es-date-def-method date-proto "toJSON"
+    (es-def-method-nc date-proto "toJSON"
       (fn (this args)
         (if (es-nullish? this) (es-throw-type-error "Cannot convert undefined or null to object")
             (let ((tv (es-to-prim this "number")))
@@ -373,7 +365,7 @@
     (es-date-reg-fmt date-proto "toLocaleString" es-date-fmt-str)
     (es-date-reg-fmt date-proto "toLocaleDateString" es-date-fmt-date)
     (es-date-reg-fmt date-proto "toLocaleTimeString" es-date-fmt-time)
-    (let ((tp-fn (es-date-def-method date-proto (es-well-known-sym "toPrimitive")
+    (let ((tp-fn (es-def-method-nc date-proto (es-well-known-sym "toPrimitive")
                    (fn (this args)
                      (if (not (es-object-or-fn? this))
                          (es-throw-type-error "Symbol.toPrimitive called on non-object")
@@ -401,12 +393,9 @@
                             (else (es-date-utc-from-args args))))
                     this))) 7)))
       (rawset ES-R "Date.prototype" date-proto)
-      (es-date-set-desc global "Date" DateCtor #t #f #t)
-      (es-date-set-desc DateCtor "prototype" date-proto #f #f #f)
-      (es-date-set-desc date-proto "constructor" DateCtor #t #f #t)
-      (es-date-def-method DateCtor "now" (fn (this args) (js-date-now)) 0)
-      (es-date-def-method DateCtor "parse" (fn (this args) (es-date-parse (es-arg args 0))) 1)
-      (es-date-def-method DateCtor "UTC" (fn (this args) (es-date-utc-from-args args)) 7)))
+      (es-def-method-nc DateCtor "now" (fn (this args) (js-date-now)) 0)
+      (es-def-method-nc DateCtor "parse" (fn (this args) (es-date-parse (es-arg args 0))) 1)
+      (es-def-method-nc DateCtor "UTC" (fn (this args) (es-date-utc-from-args args)) 7)))
   global)
 
 (rawset ES-R "install-date" es-install-date)

@@ -499,18 +499,23 @@
 
 ; ---- public RegExp constructors & exec ----
 
+(define (es-re-init! r p fl)
+  (let ((ast (js-re-parse p fl)) (ft (re-flags-tbl fl)))
+    (rawset r ES-RE-AST ast) (rawset r ES-RE-FLAGS ft)
+    (rawset r ES-RE-FLAGS-STR (re-canonical-flags ft)) (rawset r ES-RE-SRC p)
+    (rawset r ES-RE-GNAMES nil) (rawset r ES-RE-GNAMES-PAT nil)
+    r))
+
 (define (es-re-new pat flags)
   (let ((is-re (and (es-tbl? pat) (not (es-nil? (rawget pat ES-RE-AST))))))
     (let ((raw-p (if is-re (es-obj-get pat "source") pat))
           (raw-f (if (and is-re (es-undef? flags)) (es-obj-get pat "flags") flags)))
       (let ((p (if (or (= raw-p "") (es-undef? raw-p)) "(?:)" (es-to-str raw-p)))
-            (fl (if (es-undef? raw-f) "" (es-to-str raw-f))))
-        (let ((ast (js-re-parse p fl)) (ft (re-flags-tbl fl))
-              (r (es-obj-new-proto (rawget ES-R "RegExp.prototype"))) (ld (table)))
-          (rawset r ES-RE-AST ast) (rawset r ES-RE-FLAGS ft)
-          (rawset r ES-RE-FLAGS-STR (re-canonical-flags ft)) (rawset r ES-RE-SRC p)
-          (rawset ld "value" 0) (rawset ld "writable" #t) (rawset ld "enumerable" #f) (rawset ld "configurable" #f)
-          (es-define-prop r "lastIndex" ld) r)))))
+            (fl (if (es-undef? raw-f) "" (es-to-str raw-f)))
+            (r (es-obj-new-proto (rawget ES-R "RegExp.prototype"))) (ld (table)))
+        (es-re-init! r p fl)
+        (rawset ld "value" 0) (rawset ld "writable" #t) (rawset ld "enumerable" #f) (rawset ld "configurable" #f)
+        (es-define-prop r "lastIndex" ld) r))))
 
 (define (es-re-exec re subj)
   (let ((s (es-to-str subj)) (cached-ast (rawget re ES-RE-AST)) (cached-ft (rawget re ES-RE-FLAGS)))
@@ -562,22 +567,18 @@
 
 ; ---- RegExp.prototype & Symbol.* installer ----
 
-(define (re-def-getter-nc obj key getter-fn)
-  (let ((name (.. "get " (if (es-str? key) key "[Symbol.species]"))))
-    (let ((g (es-fn-wrap-native getter-fn name 0)) (desc (table)))
-      (rawset g ES-IS-CTOR #f) (rawset desc "get" g) (rawset desc "enumerable" #f) (rawset desc "configurable" #t)
-      (es-define-prop obj key desc))))
+(define (re-set-sym-name f name)
+  (let ((d (table)))
+    (rawset d "value" name) (rawset d "writable" #f) (rawset d "enumerable" #f) (rawset d "configurable" #t)
+    (es-define-prop f "name" d) f))
 
-(define (re-def-method-nc obj key name arity fn-body)
-  (let ((f (es-fn-wrap-native fn-body name arity)) (desc (table)))
-    (rawset f ES-IS-CTOR #f) (rawset desc "value" f) (rawset desc "writable" #t)
-    (rawset desc "enumerable" #f) (rawset desc "configurable" #t)
-    (es-define-prop obj key desc)))
+(define (re-def-sym-method obj sym name arity fn-body)
+  (re-set-sym-name (es-def-method-nc obj sym fn-body arity) name))
 
 (define (re-install-flag-getters re-proto i)
   (if (< i 8)
       (let ((pn (rawget ES-RE-FLAG-KEYS i)) (fk (js-str-char-at ES-RE-FLAG-CHARS i)))
-        (re-def-getter-nc re-proto pn
+        (es-def-getter-ne re-proto pn
           (fn (this args)
             (cond ((not (es-obj? this)) (es-throw-type-error (.. "RegExp.prototype." pn " getter called on non-object")))
                   ((rawequal this re-proto) ES-UNDEF)
@@ -594,7 +595,6 @@
 
 (define (re-mark-non-ctor obj key) (let ((f (rawget obj key))) (if (es-tbl? f) (rawset f ES-IS-CTOR #f))))
 (define (re-iter-result val done) (let ((o (es-obj-new))) (rawset o "value" val) (rawset o "done" done) o))
-(define (re-is-ctor? x) (and (es-js-fn? x) (not (rawequal (rawget x ES-IS-CTOR) #f))))
 
 (define (re-advance-str-index s idx unicode)
   (if (or (not unicode) (>= (+ idx 1) (js-str-len s))) (+ idx 1)
@@ -610,15 +610,6 @@
                 (es-throw-type-error "RegExp exec method returned something other than an Object or null"))))
         (if (not (es-nil? (rawget r ES-RE-AST))) (es-re-exec r s)
             (es-throw-type-error "RegExp.prototype.exec called on non-RegExp")))))
-
-(define (re-species-ctor o default-ctor)
-  (let ((c (es-obj-get o "constructor")))
-    (cond ((es-undef? c) default-ctor)
-          ((not (es-object-or-fn? c)) (es-throw-type-error "Species constructor property is not an object"))
-          (else (let ((s (es-obj-get c (es-well-known-sym "species"))))
-                  (cond ((or (es-undef? s) (es-null? s)) default-ctor)
-                        ((re-is-ctor? s) s)
-                        (else (es-throw-type-error "Species is not a constructor"))))))))
 
 (define (re-to-u32 x)
   (let ((n (es-to-num x)))
@@ -731,18 +722,18 @@
         (let ((ctor (rawget global "RegExp"))
               (base-iter (let ((ip (rawget ES-R "Iterator.prototype"))) (if (es-nil? ip) obj-proto ip))))
           (re-install-flag-getters re-proto 0)
-          (re-def-getter-nc re-proto "source"
+          (es-def-getter-ne re-proto "source"
             (fn (this args)
               (cond ((not (es-obj? this)) (es-throw-type-error "RegExp.prototype.source getter called on non-object"))
                     ((rawequal this re-proto) "(?:)")
                     ((es-nil? (rawget this ES-RE-AST)) (es-throw-type-error "RegExp.prototype.source getter called on non-RegExp"))
                     (else (let ((src (rawget this ES-RE-SRC)))
                             (if (not (es-nil? src)) src (let ((old (rawget this "source"))) (if (es-nil? old) "(?:)" old))))))))
-          (re-def-getter-nc re-proto "flags"
+          (es-def-getter-ne re-proto "flags"
             (fn (this args)
               (if (not (es-obj? this)) (es-throw-type-error "RegExp.prototype.flags getter called on non-object")
                   (re-collect-flags-str this 0 ""))))
-          (re-def-method-nc re-proto (es-well-known-sym "replace") "[Symbol.replace]" 2
+          (re-def-sym-method re-proto (es-well-known-sym "replace") "[Symbol.replace]" 2
             (fn (this args)
               (if (not (es-obj? this)) (es-throw-type-error "RegExp.prototype[Symbol.replace] called on non-object")
                   (let ((s (es-to-str (es-arg args 0))) (rv (es-arg args 1)))
@@ -753,7 +744,7 @@
                             (if g (es-obj-set-with this "lastIndex" 0 #t))
                             (let ((results (re-replace-collect this s g u (es-arr-new))))
                               (re-replace-apply-loop results 0 (es-arr-len results) s (js-str-len s) fn-rep rep-val 0 ""))))))))))
-          (re-def-method-nc re-proto (es-well-known-sym "search") "[Symbol.search]" 1
+          (re-def-sym-method re-proto (es-well-known-sym "search") "[Symbol.search]" 1
             (fn (this args)
               (if (not (es-obj? this)) (es-throw-type-error "RegExp.prototype[Symbol.search] called on non-object")
                   (let ((s (es-to-str (es-arg args 0))) (prev-li (es-obj-get this "lastIndex")))
@@ -761,7 +752,7 @@
                     (let ((res (re-exec-dispatch this s)))
                       (if (not (es-same-value (es-obj-get this "lastIndex") prev-li)) (es-obj-set-with this "lastIndex" prev-li #t))
                       (if (es-null? res) -1 (es-obj-get res "index")))))))
-          (re-def-method-nc re-proto (es-well-known-sym "match") "[Symbol.match]" 1
+          (re-def-sym-method re-proto (es-well-known-sym "match") "[Symbol.match]" 1
             (fn (this args)
               (if (not (es-obj? this)) (es-throw-type-error "RegExp.prototype[Symbol.match] called on non-object")
                   (let ((s (es-to-str (es-arg args 0))) (flags (es-to-str (es-obj-get this "flags"))))
@@ -769,10 +760,10 @@
                         (let ((u (or (>= (js-str-index-of flags "u" 0) 0) (>= (js-str-index-of flags "v" 0) 0))))
                           (es-obj-set-with this "lastIndex" 0 #t)
                           (re-match-global-loop this s (es-arr-new) 0 u)))))))
-          (re-def-method-nc re-proto (es-well-known-sym "split") "[Symbol.split]" 2
+          (re-def-sym-method re-proto (es-well-known-sym "split") "[Symbol.split]" 2
             (fn (this args)
               (if (not (es-obj? this)) (es-throw-type-error "RegExp.prototype[Symbol.split] called on non-object")
-                  (let ((s (es-to-str (es-arg args 0))) (c (re-species-ctor this ctor)) (flags (es-to-str (es-obj-get this "flags"))))
+                  (let ((s (es-to-str (es-arg args 0))) (c (es-species-ctor this ctor)) (flags (es-to-str (es-obj-get this "flags"))))
                     (let ((u (or (>= (js-str-index-of flags "u" 0) 0) (>= (js-str-index-of flags "v" 0) 0)))
                           (nf (if (>= (js-str-index-of flags "y" 0) 0) flags (.. flags "y"))) (ca (es-arr-new)))
                       (es-arr-push ca this) (es-arr-push ca nf)
@@ -786,7 +777,7 @@
             (rawset td "value" "RegExp String Iterator") (rawset td "writable" #f)
             (rawset td "enumerable" #f) (rawset td "configurable" #t)
             (es-define-prop re-iter-proto (es-well-known-sym "toStringTag") td)
-            (re-def-method-nc re-iter-proto "next" "next" 0
+            (es-def-method-nc re-iter-proto "next"
               (fn (this args)
                 (let ((st (if (es-obj? this) (rawget this ES-RE-ITER) nil)))
                   (cond ((es-nil? st) (es-throw-type-error "RegExp String Iterator.prototype.next called on incompatible receiver"))
@@ -797,11 +788,11 @@
                                         ((not g) (rawset st "done" #t) (re-iter-result m #f))
                                         (else (if (= (es-to-str (es-obj-get m "0")) "")
                                                   (es-obj-set-with r "lastIndex" (re-advance-str-index s (es-to-len (es-obj-get r "lastIndex")) u) #t))
-                                              (re-iter-result m #f))))))))))
-            (re-def-method-nc re-proto (es-well-known-sym "matchAll") "[Symbol.matchAll]" 1
+                                              (re-iter-result m #f))))))))) 0)
+            (re-def-sym-method re-proto (es-well-known-sym "matchAll") "[Symbol.matchAll]" 1
               (fn (this args)
                 (if (not (es-obj? this)) (es-throw-type-error "RegExp.prototype[Symbol.matchAll] called on non-object")
-                    (let ((s (es-to-str (es-arg args 0))) (c (re-species-ctor this ctor)) (flags (es-to-str (es-obj-get this "flags"))))
+                    (let ((s (es-to-str (es-arg args 0))) (c (es-species-ctor this ctor)) (flags (es-to-str (es-obj-get this "flags"))))
                       (let ((ca (es-arr-new))) (es-arr-push ca this) (es-arr-push ca flags)
                         (let ((m (es-new c ca)) (it (es-obj-new-proto re-iter-proto)) (st (table)))
                           (es-obj-set-with m "lastIndex" (es-to-len (es-obj-get this "lastIndex")) #t)
@@ -809,18 +800,32 @@
                           (rawset st "global" (>= (js-str-index-of flags "g" 0) 0))
                           (rawset st "unicode" (or (>= (js-str-index-of flags "u" 0) 0) (>= (js-str-index-of flags "v" 0) 0)))
                           (rawset st "done" #f) (rawset it ES-RE-ITER st) it)))))))
-          (re-def-method-nc re-proto "exec" "exec" 1
+          (es-def-method-nc re-proto "exec"
             (fn (this args)
               (if (or (not (es-obj? this)) (es-nil? (rawget this ES-RE-AST)))
                   (es-throw-type-error "RegExp.prototype.exec called on incompatible receiver")
-                  (es-re-exec this (es-to-str (es-arg args 0))))))
-          (re-def-method-nc re-proto "test" "test" 1
+                  (es-re-exec this (es-to-str (es-arg args 0))))) 1)
+          (es-def-method-nc re-proto "test"
             (fn (this args)
               (if (not (es-obj? this)) (es-throw-type-error "RegExp.prototype.test called on non-object")
-                  (not (es-null? (re-exec-dispatch this (es-to-str (es-arg args 0))))))))
+                  (not (es-null? (re-exec-dispatch this (es-to-str (es-arg args 0))))))) 1)
+          (es-def-method-nc re-proto "compile"
+            (fn (this args)
+              (if (or (not (es-obj? this)) (es-nil? (rawget this ES-RE-AST)))
+                  (es-throw-type-error "RegExp.prototype.compile called on incompatible receiver")
+                  (let ((pat (es-arg args 0)) (flags (es-arg args 1)))
+                    (if (and (es-tbl? pat) (not (es-nil? (rawget pat ES-RE-AST))))
+                        (if (not (es-undef? flags))
+                            (es-throw-type-error "Cannot supply flags when constructing one RegExp from another")
+                            (do (es-re-init! this (rawget pat ES-RE-SRC) (rawget pat ES-RE-FLAGS-STR))
+                                (es-obj-set-with this "lastIndex" 0 #t) this))
+                        (let ((p (if (or (= pat "") (es-undef? pat)) "(?:)" (es-to-str pat)))
+                              (fl (if (es-undef? flags) "" (es-to-str flags))))
+                          (es-re-init! this p fl)
+                          (es-obj-set-with this "lastIndex" 0 #t) this))))) 2)
           (re-mark-non-ctor re-proto "toString")
           (if (es-tbl? ctor)
-              (do (re-def-getter-nc ctor (es-well-known-sym "species") (fn (this args) this))
+              (do (re-set-sym-name (es-def-getter-ne ctor (es-well-known-sym "species") (fn (this args) this)) "get [Symbol.species]")
                   (re-mark-non-ctor ctor "escape")))))))
 
 (rawset ES-R "re-new" es-re-new)

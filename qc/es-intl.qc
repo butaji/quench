@@ -80,12 +80,6 @@
     (rawset d "enumerable" enum) (rawset d "configurable" config)
     (rawset descs key d) (rawset obj key val) val))
 
-(define (intl-def-getter proto key getter-fn)
-  (let ((f (es-fn-wrap-native getter-fn (.. "get " key) 0))
-        (descs (es-ensure-descs proto)) (d (table)))
-    (rawset d "get" f) (rawset d "enumerable" #f) (rawset d "configurable" #t)
-    (rawset descs key d) f))
-
 (define (intl-def-ctor intl name proto ctor-code length)
   (let ((c (es-def-ctor intl name proto ctor-code length)))
     (intl-def-data-desc c "prototype" proto #f #f #f)
@@ -105,7 +99,7 @@
   (if (>= i n) proto
       (let ((p (js-str-split (es-arg pairs i) ":")))
         (let ((prop (rawget p 1)) (slot (rawget p 2)))
-          (intl-def-getter proto prop (fn (this args) (intl-require-slot this "[[LocaleTag]]" "Intl.Locale") (rawget this slot)))
+          (es-def-getter-ne proto prop (fn (this args) (intl-require-slot this "[[LocaleTag]]" "Intl.Locale") (rawget this slot)))
           (intl-def-loc-getters proto pairs (+ i 1) n)))))
 
 (define (intl-to-options opts)
@@ -152,10 +146,6 @@
 
 (define (intl-is-ctor-call? this intl global)
   (and (es-obj? this) (not (rawequal this intl)) (not (rawequal this global))))
-
-(define (intl-require-new this intl global name)
-  (if (not (intl-is-ctor-call? this intl global))
-      (es-throw-type-error (.. "Constructor Intl." name " requires 'new'"))))
 
 ; ---- BCP-47 & Unicode extension helpers ----
 
@@ -346,15 +336,8 @@
 
 ; ---- String, math & number formatting helpers ----
 
-(define (intl-repeat-str s count acc)
-  (js-tick)
-  (if (<= count 0) acc (intl-repeat-str s (- count 1) (.. acc s))))
-
-(define (intl-pad-left s width ch)
-  (let ((n (js-str-len s))) (if (>= n width) s (.. (intl-repeat-str ch (- width n) "") s))))
-
 (define (intl-pad-right s width ch)
-  (let ((n (js-str-len s))) (if (>= n width) s (.. s (intl-repeat-str ch (- width n) "")))))
+  (let ((n (js-str-len s))) (if (>= n width) s (.. s (js-str-repeat ch (- width n))))))
 
 (define (intl-abs x) (if (< x 0) (- 0 x) x))
 (define (intl-is-neg-zero? x) (and (= x 0) (js-float-bits-neg-zero x)))
@@ -466,7 +449,7 @@
             (let ((val (if (>= shift 0) (/ (intl-round-mag scaled mode neg?) (intl-pow10 shift))
                            (* (intl-round-mag scaled mode neg?) (intl-pow10 (- 0 shift))))))
               (let ((sp (intl-split-num-str (es-num-to-str val))))
-                (let ((int-s (intl-pad-left (rawget sp "int") min-int "0"))
+                (let ((int-s (es-pad-zero (rawget sp "int") min-int))
                       (frac-s (intl-trim-right-zeros (rawget sp "frac"))))
                   (let ((sig-now (+ (js-str-len (intl-trim-left-zeros (rawget sp "int"))) (js-str-len frac-s))))
                     (let ((pad-f (if (and (= (rawget sp "int") "0") (= frac-s "")) (- ms 1) (if (< sig-now ms) (- ms sig-now) 0)))
@@ -481,7 +464,7 @@
                           (intl-split-num-str (es-num-to-str (/ rounded p))))))))
           (let ((raw-f (rawget sp "frac")) (r (table)))
             (let ((f1 (if (> (js-str-len raw-f) max-frac) (js-str-slice raw-f 0 max-frac) raw-f)))
-              (rawset r "int" (intl-pad-left (rawget sp "int") min-int "0"))
+              (rawset r "int" (es-pad-zero (rawget sp "int") min-int))
               (rawset r "frac" (if (< (js-str-len f1) min-frac) (intl-pad-right f1 min-frac "0") f1))
               r))))))
 
@@ -715,13 +698,13 @@
                   (es-arr-push out (intl-make-part "hour" (es-num-to-str (let ((m (es-mod h 12))) (if (= m 0) 12 m)))))
                   (if (or (not (es-undef? ts)) (not (es-undef? opt-mi)) (not (es-undef? opt-s)) (not (es-undef? opt-fsd)))
                       (do (es-arr-push out (intl-make-part "literal" ":"))
-                          (es-arr-push out (intl-make-part "minute" (intl-pad-left (es-num-to-str mi) 2 "0")))))
+                          (es-arr-push out (intl-make-part "minute" (es-pad-zero mi 2)))))
                   (if (or (not (es-undef? opt-s)) (not (es-undef? opt-fsd)) (= ts "medium") (= ts "long") (= ts "full"))
                       (do (es-arr-push out (intl-make-part "literal" ":"))
-                          (es-arr-push out (intl-make-part "second" (intl-pad-left (es-num-to-str s) 2 "0")))))
+                          (es-arr-push out (intl-make-part "second" (es-pad-zero s 2)))))
                   (if (not (es-undef? opt-fsd))
                       (do (es-arr-push out (intl-make-part "literal" "."))
-                          (es-arr-push out (intl-make-part "fractionalSecond" (intl-repeat-str "0" opt-fsd "")))))
+                          (es-arr-push out (intl-make-part "fractionalSecond" (js-str-repeat "0" opt-fsd)))))
                   (es-arr-push out (intl-make-part "literal" " "))
                   (es-arr-push out (intl-make-part "dayPeriod" (if (not (es-undef? opt-dp)) (intl-dtf-day-period h mi opt-dp) (if (< h 12) "AM" "PM"))))))
             (if (and (not (es-undef? tzn)) (not (or (= tm "PD") (= tm "PT") (= tm "PYM") (= tm "PMD") (= tm "PDT"))))
@@ -784,9 +767,9 @@
           (if (or (= hd "always") (not (= h 0)))
               (do (es-arr-push out (intl-make-part-u "integer" (intl-group-int (es-num-to-str (intl-abs h)) ",") "hour"))
                   (es-arr-push out (intl-make-part "literal" ":"))))
-          (es-arr-push out (intl-make-part-u "integer" (intl-pad-left (es-num-to-str (intl-abs mi)) 2 "0") "minute"))
+          (es-arr-push out (intl-make-part-u "integer" (es-pad-zero (intl-abs mi) 2) "minute"))
           (es-arr-push out (intl-make-part "literal" ":"))
-          (es-arr-push out (intl-make-part-u "integer" (intl-pad-left (es-num-to-str (intl-abs s)) 2 "0") "second")))
+          (es-arr-push out (intl-make-part-u "integer" (es-pad-zero (intl-abs s) 2) "second")))
         (intl-dur-push-range df d out 4 7))
     (intl-dur-push-range df d out 7 10)
     (if (= (es-arr-len out) 0) (intl-dur-push-unit out 0 "second" (rawget df "[[seconds]]") "always"))
@@ -827,7 +810,7 @@
             (rawset o "weekend" we) (rawset o "minimalDays" 1) o)) 0)
       (intl-def-ctor intl "Locale" loc-proto
         (fn (this args)
-          (intl-require-new this intl global "Locale")
+          (es-require-new this "Intl.Locale")
           (let ((raw-tag (es-arg args 0)) (opts (es-arg args 1)))
             (let ((tag (cond ((and (es-obj? raw-tag) (not (es-nil? (rawget raw-tag "[[LocaleTag]]")))) (rawget raw-tag "[[LocaleTag]]"))
                              ((es-str? raw-tag) raw-tag)
@@ -861,7 +844,7 @@
     ; ---- Intl.Collator ----
     (let ((col-proto (es-obj-new-proto obj-proto))
           (col-pairs (intl-words "locale:[[Locale]] usage:[[Usage]] sensitivity:[[Sensitivity]] ignorePunctuation:[[IgnorePunctuation]] collation:[[Collation]] numeric:[[Numeric]] caseFirst:[[CaseFirst]]")))
-      (intl-def-getter col-proto "compare"
+      (es-def-getter-ne col-proto "compare"
         (fn (this args)
           (intl-require-slot this "[[Locale]]" "Intl.Collator")
           (es-fn-wrap-native (fn (t a) (let ((x (es-to-str (es-arg a 0))) (y (es-to-str (es-arg a 1)))) (cond ((< x y) -1) ((> x y) 1) (else 0)))) "" 2)))
@@ -885,7 +868,7 @@
 
     ; ---- Intl.NumberFormat ----
     (let ((nf-proto (es-obj-new-proto obj-proto)))
-      (intl-def-getter nf-proto "format"
+      (es-def-getter-ne nf-proto "format"
         (fn (this args)
           (intl-require-slot this "[[Locale]]" "Intl.NumberFormat")
           (let ((nf this))
@@ -982,7 +965,7 @@
 
     ; ---- Intl.DateTimeFormat ----
     (let ((dtf-proto (es-obj-new-proto obj-proto)))
-      (intl-def-getter dtf-proto "format"
+      (es-def-getter-ne dtf-proto "format"
         (fn (this args)
           (intl-require-slot this "[[Locale]]" "Intl.DateTimeFormat")
           (let ((dtf this))
@@ -1079,7 +1062,7 @@
             o)) 0)
       (intl-def-svc intl "PluralRules" pr-proto
         (fn (this args)
-          (intl-require-new this intl global "PluralRules")
+          (es-require-new this "Intl.PluralRules")
           (let ((loc (intl-pick-locale (es-arg args 0))) (opts (intl-coerce-options (es-arg args 1))))
             (intl-check-locale-matcher opts)
             (rawset this ES-PROTO-KEY pr-proto) (rawset this "[[Brand]]" "Intl.PluralRules") (rawset this "[[Locale]]" loc)
@@ -1118,7 +1101,7 @@
         (fn (this args) (intl-require-slot this "[[Locale]]" "Intl.ListFormat") (intl-copy-slots (es-obj-new) this lf-pairs 0 3)) 0)
       (intl-def-svc intl "ListFormat" lf-proto
         (fn (this args)
-          (intl-require-new this intl global "ListFormat")
+          (es-require-new this "Intl.ListFormat")
           (let ((loc (intl-pick-locale (es-arg args 0))) (opts (intl-to-options (es-arg args 1))))
             (intl-check-locale-matcher opts)
             (rawset this ES-PROTO-KEY lf-proto) (rawset this "[[Brand]]" "Intl.ListFormat") (rawset this "[[Locale]]" loc)
@@ -1162,7 +1145,7 @@
         (fn (this args) (intl-require-slot this "[[Locale]]" "Intl.RelativeTimeFormat") (intl-copy-slots (es-obj-new) this rtf-pairs 0 4)) 0)
       (intl-def-svc intl "RelativeTimeFormat" rtf-proto
         (fn (this args)
-          (intl-require-new this intl global "RelativeTimeFormat")
+          (es-require-new this "Intl.RelativeTimeFormat")
           (let ((loc (intl-pick-locale (es-arg args 0))) (opts (intl-coerce-options (es-arg args 1))))
             (intl-check-locale-matcher opts)
             (let ((ns (intl-get-str-opt opts "numberingSystem" nil "latn")))
@@ -1190,7 +1173,7 @@
         (fn (this args) (intl-require-slot this "[[Locale]]" "Intl.Segmenter") (intl-copy-slots (es-obj-new) this seg-pairs 0 2)) 0)
       (intl-def-svc intl "Segmenter" seg-proto
         (fn (this args)
-          (intl-require-new this intl global "Segmenter")
+          (es-require-new this "Intl.Segmenter")
           (let ((loc (intl-pick-locale (es-arg args 0))) (opts (intl-to-options (es-arg args 1))))
             (intl-check-locale-matcher opts)
             (rawset this ES-PROTO-KEY seg-proto) (rawset this "[[Brand]]" "Intl.Segmenter") (rawset this "[[Locale]]" loc)
@@ -1208,7 +1191,7 @@
         (fn (this args) (intl-require-slot this "[[Locale]]" "Intl.DisplayNames") (intl-copy-slots (es-obj-new) this dn-pairs 0 4)) 0)
       (intl-def-svc intl "DisplayNames" dn-proto
         (fn (this args)
-          (intl-require-new this intl global "DisplayNames")
+          (es-require-new this "Intl.DisplayNames")
           (let ((loc (intl-pick-locale (es-arg args 0))) (opts (es-arg args 1)))
             (if (not (es-object-or-fn? opts)) (es-throw-type-error "Options must be an object"))
             (intl-check-locale-matcher opts)
@@ -1230,7 +1213,7 @@
         (fn (this args) (intl-require-slot this "[[Locale]]" "Intl.DurationFormat") (intl-copy-slots (es-obj-new) this INTL-DUR-RESOLVED-PAIRS 0 23)) 0)
       (intl-def-svc intl "DurationFormat" df-proto
         (fn (this args)
-          (intl-require-new this intl global "DurationFormat")
+          (es-require-new this "Intl.DurationFormat")
           (let ((loc (intl-pick-locale (es-arg args 0))) (opts (intl-to-options (es-arg args 1))))
             (intl-check-locale-matcher opts)
             (let ((ns (intl-get-str-opt opts "numberingSystem" nil "latn"))
