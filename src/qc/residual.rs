@@ -4,6 +4,7 @@
 //! the data's text, without the text.
 
 use crate::block::{Atom, Blocks, Head, Ref};
+use crate::heap::table::Table;
 use crate::value::{TAG_BLOCK, TAG_TABLE, Value};
 use crate::vm::{N, Vm};
 
@@ -16,17 +17,18 @@ enum Mode {
 
 const QUOTE: &[u8] = b"quote";
 
+/// The symbols made so far, by the VM string they were made of: each residual name is interned
+/// once, however often it occurs.
+type Names = std::collections::HashMap<u64, Ref, std::hash::BuildHasherDefault<crate::qc::builder::WordHasher>>;
+
 /// `v` as a form of `b` (`vm`'s store, taken out while building).
-fn form(vm: &mut Vm, b: &mut Blocks, v: Value, mode: Mode) -> Ref {
+fn form(vm: &mut Vm, b: &mut Blocks, v: Value, mode: Mode, names: &mut Names) -> Ref {
     if let Some(s) = vm.str_bytes(v) {
-        return b.symbol(s);
+        return *names.entry(v.0).or_insert_with(|| b.symbol(s));
     }
     match (v.tag(), Vm::number(v)) {
         (TAG_BLOCK, _) => block(b, Ref::node(v.payload() as u32), mode),
-        (TAG_TABLE, _) => {
-            let items = vm.items(v);
-            list(vm, b, &items, mode)
-        }
+        (TAG_TABLE, _) => list(vm, b, v, mode, names),
         (_, Some(N::I(i))) => b.int(i),
         (_, Some(N::F(f))) => b.float(f),
         _ if v.is_nil() => Ref::head(Head::Nil),
@@ -34,21 +36,34 @@ fn form(vm: &mut Vm, b: &mut Blocks, v: Value, mode: Mode) -> Ref {
     }
 }
 
+/// The items of list `t`: its array part (residual lists are built by appending).
+fn items(t: Value) -> &'static [Value] {
+    // SAFETY: a table value references a live table, and nothing allocates in the VM while the
+    // residual is read.
+    unsafe { (*t.as_ptr::<Table>()).arr() }
+}
+
 /// A table of program data: `(quote "s")` in code is the string literal, `(quote x)` quotes x as
 /// data, anything else is a list.
-fn list(vm: &mut Vm, b: &mut Blocks, items: &[Value], mode: Mode) -> Ref {
+fn list(vm: &mut Vm, b: &mut Blocks, t: Value, mode: Mode, names: &mut Names) -> Ref {
     let quote = Ref::head(Head::Quote);
-    match items {
-        &[q, x] if vm.str_bytes(q) == Some(QUOTE) => {
+    let all = items(t);
+    let n = all.iter().position(|v| v.is_nil()).unwrap_or(all.len());
+    match all[..n] {
+        [q, x] if vm.str_bytes(q) == Some(QUOTE) => {
             let quoted = match vm.str_bytes(x) {
                 Some(s) if mode == Mode::Code => b.string(s),
-                _ => form(vm, b, x, Mode::Data),
+                _ => form(vm, b, x, Mode::Data, names),
             };
             b.node_of(&[quote, quoted])
         }
         _ => {
-            let refs: Vec<Ref> = items.iter().map(|&x| form(vm, b, x, mode)).collect();
-            b.node_of(&refs)
+            let base = b.base();
+            for &x in &all[..n] {
+                let r = form(vm, b, x, mode, names);
+                b.push(r);
+            }
+            b.close(base)
         }
     }
 }
@@ -72,6 +87,7 @@ fn block(b: &mut Blocks, r: Ref, mode: Mode) -> Ref {
 /// The residual program `r` (definitions, then the entry's name) as the forms of its entry's
 /// chunk: the other definitions, then the entry's body.
 pub fn chunk(vm: &mut Vm, b: &mut Blocks, r: Value) -> Ref {
+    let mut names = Names::default();
     let mut items = vm.items(r);
     let entry = items.pop().and_then(|e| vm.str_bytes(e).map(<[u8]>::to_vec));
     let mut forms = Vec::with_capacity(items.len());
@@ -80,10 +96,10 @@ pub fn chunk(vm: &mut Vm, b: &mut Blocks, r: Value) -> Ref {
         let def = vm.items(d);
         let target = def.get(1).map(|&t| vm.items(t)).unwrap_or_default();
         if target.first().and_then(|&n| vm.str_bytes(n)) == entry.as_deref() {
-            body = def[2..].iter().map(|&f| form(vm, b, f, Mode::Code)).collect();
+            body = def[2..].iter().map(|&f| form(vm, b, f, Mode::Code, &mut names)).collect();
             continue;
         }
-        forms.push(form(vm, b, d, Mode::Code));
+        forms.push(form(vm, b, d, Mode::Code, &mut names));
     }
     forms.extend(body);
     b.node_of(&forms)

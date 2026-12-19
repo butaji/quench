@@ -18,5 +18,47 @@ use crate::block::{Blocks, Ref};
 /// `defprim` rows).
 pub fn expand_all(b: &mut Blocks, forms: &[Ref], prim_ops: &[(&str, &str)]) -> Vec<Ref> {
     let forms = unique::lower(b, forms);
-    forms.iter().map(|&f| { let f = nary::lower(b, f); prim_ops::lower(b, f, prim_ops) }).collect()
+    let ops = prim_ops::symbols(b, prim_ops);
+    forms.iter().map(|&f| lower(b, f, &ops)).collect()
+}
+
+/// `e` with its variadic arithmetic folded (`nary`) and its primitive calls made ops
+/// (`prim_ops`), in one walk; a node none of whose parts changes is itself (no copy). Quoted data
+/// is left as it is.
+fn lower(b: &mut Blocks, e: Ref, ops: &[(Ref, Ref)]) -> Ref {
+    let Some(n) = b.list(e).map(<[Ref]>::len) else { return e };
+    if b.quoted(e).is_some() {
+        return e;
+    }
+    let mut out: Option<Vec<Ref>> = None;
+    for i in 0..n {
+        let item = b.list(e).expect("a node")[i];
+        let new = lower(b, item, ops);
+        match &mut out {
+            Some(v) => v.push(new),
+            None if new != item => {
+                let mut v = b.list(e).expect("a node")[..i].to_vec();
+                v.push(new);
+                out = Some(v);
+            }
+            None => {}
+        }
+    }
+    let items: &[Ref] = match &out {
+        Some(v) => v,
+        None => b.list(e).expect("a node"),
+    };
+    let op = prim_ops::op(items, ops);
+    if nary::folds(b, items) || op.is_some() {
+        let mut v = items.to_vec();
+        if let Some(folded) = nary::fold(b, &v) {
+            return folded;
+        }
+        v[0] = op.expect("an op");
+        return b.node_of(&v);
+    }
+    match out {
+        Some(v) => b.node_of(&v),
+        None => e,
+    }
 }
