@@ -256,6 +256,10 @@ fn make_vm(sources: &[(String, &str)]) -> Vm {
 }
 
 fn extract_err_name_and_msg(vm: &mut Vm, err: Value) -> (Option<String>, String) {
+    // Ensure an expired test deadline/tick budget cannot abort error inspection.
+    ql::js::rt::set_tick_budget(u64::MAX);
+    ql::js::rt::set_deadline_ms(0);
+    let mut inner = err;
     let es_err_check = vm.get_global("es-err?");
     if es_err_check.is(TAG_FUNC)
         && let Ok(r) = vm.call(es_err_check, &[err])
@@ -263,33 +267,39 @@ fn extract_err_name_and_msg(vm: &mut Vm, err: Value) -> (Option<String>, String)
     {
         let unwrap = vm.get_global("es-err-val");
         if let Ok(vr) = vm.call(unwrap, &[err])
-            && let Some(&inner) = vr.first()
+            && let Some(&unwrapped) = vr.first()
         {
-            let obj_get = vm.get_global("es-obj-get");
-            let name_key = vm.string(b"name");
-            let msg_key = vm.string(b"message");
-            let name = vm
-                .call(obj_get, &[inner, name_key])
-                .ok()
-                .and_then(|r| r.first().copied())
-                .and_then(|v| vm.str_bytes(v).map(|b| String::from_utf8_lossy(b).into_owned()));
-            let msg = vm
-                .call(obj_get, &[inner, msg_key])
-                .ok()
-                .and_then(|r| r.first().copied())
-                .and_then(|v| vm.str_bytes(v).map(|b| String::from_utf8_lossy(b).into_owned()))
-                .unwrap_or_default();
-            if let Some(n) = name {
-                return (Some(n.clone()), format!("{n}: {msg}"));
-            }
-            if !msg.is_empty() {
-                return (None, format!("Error: {msg}"));
-            }
-            let s = shown(vm, inner);
-            return (None, s);
+            inner = unwrapped;
         }
     }
-    let s = shown(vm, err);
+    let obj_get = vm.get_global("es-obj-get");
+    let es_obj_check = vm.get_global("es-obj?");
+    let is_obj = es_obj_check.is(TAG_FUNC)
+        && matches!(vm.call(es_obj_check, &[inner]), Ok(r) if r.first().copied() == Some(Value::TRUE));
+    if is_obj && obj_get.is(TAG_FUNC) {
+        let name_key = vm.string(b"name");
+        let msg_key = vm.string(b"message");
+        let name = vm
+            .call(obj_get, &[inner, name_key])
+            .ok()
+            .and_then(|r| r.first().copied())
+            .and_then(|v| vm.str_bytes(v).map(|b| String::from_utf8_lossy(b).into_owned()));
+        let msg = vm
+            .call(obj_get, &[inner, msg_key])
+            .ok()
+            .and_then(|r| r.first().copied())
+            .and_then(|v| vm.str_bytes(v).map(|b| String::from_utf8_lossy(b).into_owned()))
+            .unwrap_or_default();
+        if let Some(n) = name
+            && !n.is_empty()
+        {
+            return (Some(n.clone()), format!("{n}: {msg}"));
+        }
+        if !msg.is_empty() {
+            return (None, format!("Error: {msg}"));
+        }
+    }
+    let s = shown(vm, inner);
     let guessed = ["SyntaxError", "ReferenceError", "TypeError", "RangeError", "URIError", "EvalError", "Test262Error"]
         .into_iter()
         .find(|t| s.starts_with(t))
@@ -413,6 +423,8 @@ fn run_one(
         run_file(vm, &full_src, rel, meta.module)
     })();
 
+    ql::js::rt::set_tick_budget(u64::MAX);
+    ql::js::rt::set_deadline_ms(0);
     let async_done_ok = if exec_res.is_ok() && meta.is_async {
         let done_fn = vm.get_global("es-done-status");
         done_fn.is(TAG_FUNC)
@@ -421,8 +433,6 @@ fn run_one(
         false
     };
 
-    ql::js::rt::set_tick_budget(u64::MAX);
-    ql::js::rt::set_deadline_ms(0);
     vm.registry.truncate(reg_len);
     vm.blocks.truncate(mark);
     vm.collect_soon();

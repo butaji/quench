@@ -13,6 +13,7 @@ macro_rules! source_text {
 #[repr(usize)]
 pub enum Program {
     Lua,
+    LuaGen,
     Stdlib,
     Forms,
     Values,
@@ -40,6 +41,15 @@ pub mod lua {
     use crate::qc::primitives::for_primitives;
     use qc_macro::qc_program;
     super::lua_sources!(for_primitives, qc_program);
+}
+
+/// The generated Lua compiler (cogen(lua-interp), qc/gen/lua-compiler.qc): `install` yields its
+/// entry, the generating function of Lua chunks.
+pub mod luagen {
+    const SLOT: usize = super::Program::LuaGen as usize;
+    use crate::qc::primitives::for_primitives;
+    use qc_macro::qc_program;
+    for_primitives!(qc_program, "qc/gen/lua-compiler.qc");
 }
 
 /// Invokes `$m!($($extra,)* sources...)` with the standard library's sources in load order,

@@ -5,21 +5,17 @@
 
 use crate::block::{Blocks, Ref};
 
-/// `e` with each call of a primitive in `table` (name, op) rewritten to its op. Quoted data, and
-/// a call whose arity differs from the op's, are left as they are.
-pub fn lower(b: &mut Blocks, e: Ref, table: &[(&str, &str)]) -> Ref {
-    let Some(items) = b.list(e).map(<[Ref]>::to_vec) else { return e };
-    if b.quoted(e).is_some() {
-        return e;
-    }
-    let name = items.first().and_then(|&h| b.sym(h)).map(str::to_owned);
-    let op = name.as_deref().and_then(|n| table.iter().find(|(p, _)| *p == n)).map(|&(_, op)| op);
-    let mut out: Vec<Ref> = items.iter().map(|&i| lower(b, i, table)).collect();
-    if let Some(op) = op.filter(|_| items.len() == ARITY + 1) {
-        out[0] = b.symbol(op.as_bytes());
-    }
-    if out == items { e } else { b.node_of(&out) }
+/// The arguments of the set op (`put!`: table, key, value).
+pub const ARITY: usize = 3;
+
+/// The table (name, op) as symbols of `b`: a call's head is looked up by its symbol, no text.
+pub fn symbols(b: &mut Blocks, table: &[(&str, &str)]) -> Vec<(Ref, Ref)> {
+    table.iter().map(|(p, op)| (b.symbol(p.as_bytes()), b.symbol(op.as_bytes()))).collect()
 }
 
-/// The arguments of the set op (`put!`: table, key, value).
-const ARITY: usize = 3;
+/// The op form `items` (already lowered) calls, if its head is a primitive of `table` and its
+/// arity the op's.
+pub fn op(items: &[Ref], table: &[(Ref, Ref)]) -> Option<Ref> {
+    let head = *items.first().filter(|_| items.len() == ARITY + 1)?;
+    table.iter().find(|(p, _)| *p == head).map(|&(_, op)| op)
+}
