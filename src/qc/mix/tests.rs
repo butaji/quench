@@ -120,8 +120,8 @@ fn second_projection_of_qc_interp_is_a_compiler() {
 fn third_projection_is_cogen() {
     // The two routes to the second projection's compiler are independent: they run beside the
     // checks of cogen on this thread.
-    let by_cogen = std::thread::spawn(|| project::compiler(&QC));
-    let mixed = std::thread::spawn(|| project::mixed_compiler(&QC));
+    let by_cogen = crate::big_stack().spawn(|| project::compiler(&QC)).expect("spawn");
+    let mixed = crate::big_stack().spawn(|| project::mixed_compiler(&QC)).expect("spawn");
     let (mut vm, _) = vm_with_mix().unwrap();
     let cogen = project::cogen().unwrap().blocks;
     let cogen_f = pinned(&mut vm, |vm, r| project::load_blocks(vm, r, &cogen, "cogen"));
