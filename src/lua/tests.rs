@@ -7,9 +7,11 @@ fn parse(src: &[u8], chunk: &str) -> Result<(Blocks, Ref), String> {
     Ok((b, r))
 }
 
+/// The tree of a chunk, without its name (the chunk's last kid, `"c"`).
 fn chunk(src: &str) -> String {
     let (b, r) = parse(src.as_bytes(), "c").unwrap_or_else(|e| panic!("{e}"));
-    sexp(&b, r)
+    let s = sexp(&b, r);
+    s.strip_suffix(" \"c\")").map_or(s.clone(), |t| format!("{t})"))
 }
 
 /// The tree of the single expression in `return <src>`.

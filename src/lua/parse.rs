@@ -177,7 +177,9 @@ impl<'a> Parser<'a> {
         let line = self.line();
         let b = self.block()?;
         self.expect(Tok::Eof)?;
-        Ok(self.node(Head::Chunk, line, &[b]))
+        // The chunk's name, the prefix of its compile-time errors.
+        let name = self.b.string(self.t.chunk.as_bytes());
+        Ok(self.node(Head::Chunk, line, &[b, name]))
     }
 
     pub fn block(&mut self) -> R<Ref> {
