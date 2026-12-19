@@ -72,8 +72,9 @@ pub(crate) fn arith(op: Arith, x: Value, y: Value) -> Option<Value> {
         };
         return Value::int_fits(r).then(|| Value::int(r));
     }
-    // Float `%` and `^` call libm: they stay off the frameless fast path.
-    if x.is_float() && y.is_float() && matches!(op, Add | Sub | Mul | Div | IDiv | Unm) {
+    // Float `%`, `^` and `//` call libm (no SSE4.1 `floor` in the baseline target): they stay off
+    // the frameless fast path.
+    if x.is_float() && y.is_float() && matches!(op, Add | Sub | Mul | Div | Unm) {
         return Some(Value::computed(float_arith(op, x.as_float(), y.as_float())));
     }
     None

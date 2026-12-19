@@ -225,8 +225,6 @@
                 (if (ne v crate::value::NIL_BITS) (some v) (inherited tp s))))
             (none))
         (none))))
-; The rest of a field store off its fast paths: a new key whose slot needs room.
-(defprim field-set-rest test prim::field_set 26)
 (defprim field-set test prim::field_set 26
   (fn (vm t s v)
     (if (is-table t)
@@ -248,7 +246,7 @@
                                   (seq (store (item (table-slots tp) n) v)
                                        (store (iadd tp (offset-of crate::heap::table::Table shape)) (site-next s))
                                        (some))
-                                  (prim field-set-rest vm t s v)))
+                                  (none)))
                             (none))))
                   (if (dictionary? s) (bind (at (dict-entry tp s)) (if (eq v crate::value::NIL_BITS) (none) (seq (store at v) (some)))) (none)))
               (none)))
@@ -265,10 +263,10 @@
                     (none))))
             (none))
         (none))))
-; The rest of an integer-key store off the array part: the hash part and appends that grow it.
-(defprim index-set-rest test prim::index_set 23)
+; An integer-key store into the array part, or an append with room (the hash part and growth are
+; the slow path's).
 (defprim index-set test prim::index_set 23
-  (fn (vm t i v)
+  (fn (t i v)
     (if (is-table t)
         (if (is-int i)
             (if (eq v crate::value::NIL_BITS) (none)
@@ -282,7 +280,7 @@
                                 (seq (store (item (table-arr tp) k) v)
                                      (store32 (iadd tp (offset-of crate::heap::table::Table arr_len)) (iadd k 1))
                                      (some))
-                                (prim index-set-rest vm t i v))))
+                                (none))))
                       (none))))
             (none))
         (none))))
