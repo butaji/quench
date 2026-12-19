@@ -65,3 +65,14 @@ fn set_and_letrec_functions_update_in_place() {
     let shadowed = lowered("(define (h go t) (go (conj t 1))) (do (set! go (fn (t) (conj t 2))) (go (list)))");
     assert!(!shadowed.contains("go%u"), "{shadowed}");
 }
+
+/// `+` and `*` fold left to binary ops; no operand is their identity, one operand is itself.
+#[test]
+fn variadic_arithmetic_folds_left() {
+    assert_eq!(lowered("(+ a b c d)"), "(+ (+ (+ a b) c) d) ");
+    assert_eq!(lowered("(* a b)"), "(* a b) ");
+    assert_eq!(lowered("(+)"), "0 ");
+    assert_eq!(lowered("(*)"), "1 ");
+    assert_eq!(lowered("(* x)"), "x ");
+    assert_eq!(lowered("'(+ 1 2 3)"), "(quote (+ 1 2 3)) ");
+}
