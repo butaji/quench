@@ -14,6 +14,7 @@ pub mod mixrt;
 pub mod image;
 pub mod library;
 pub mod native;
+pub mod point;
 pub mod primitives;
 pub mod reader;
 pub mod rt;

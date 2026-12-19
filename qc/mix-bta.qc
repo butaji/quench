@@ -314,7 +314,7 @@
 (define (annot e fi) (stamp ((get AT (get e 1)) e fi)))
 
 ; Each two-level node and function record is named by its program's entry and its number: the
-; static key of a memoized call reads a node by its name (mix-spec.qc's key-text), not its contents.
+; static key of a memoized call reads a node by its name (mix-memo.qc's memo-name), not its contents.
 (define NODES 0)
 (define NODE-PREFIX nil)
 
