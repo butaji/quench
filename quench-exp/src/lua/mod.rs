@@ -44,6 +44,7 @@ mod lex;
 pub mod load;
 mod parse;
 mod string;
+mod tokens;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
