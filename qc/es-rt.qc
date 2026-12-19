@@ -3169,7 +3169,14 @@
                     (if (and (not is-new) pat-is-re (es-undef? flags)
                              (es-same-value (rawget ES-R "RegExp") (es-obj-get pat "constructor")))
                         pat
-                        (es-regexp-new pat flags))))) 2)))
+                        (let ((r (es-regexp-new pat flags)))
+                          (if is-new
+                              (let ((nt (rawget this ES-NEW-TGT-KEY)))
+                                (if (and (es-fn? nt) (not (rawequal nt (rawget ES-R "RegExp"))))
+                                    (let ((p (es-obj-get nt "prototype")))
+                                      (if (es-object-or-fn? p) (rawset r ES-PROTO-KEY p)))))
+                              r)
+                          r))))) 2)))
         (es-def-method RegExpCtor "escape"
           (fn (this args)
             (let ((ef (rawget ES-R "re-escape")))
