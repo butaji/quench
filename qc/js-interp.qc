@@ -9,7 +9,7 @@
 (define STRUCTURAL
   '("ji-run" "ji-run-program" "ji-run-in" "ji-hoist" "ji-hoist-bind" "ji-hoist-init" "ji-hoist-decls" "ji-stmts" "ji-stmts-inner" "ji-stmt" "ji-stmt-2" "ji-decls" "ji-decls-set"
     "ji-hoist-pat" "ji-hoist-arr-pat" "ji-hoist-obj-pat" "ji-hoist-decls-direct" "ji-hoist-stmts" "ji-hoist-cases" "ji-hoist-stmt"
-    "ji-hoist-lex" "ji-is-global-scope" "ji-b33-add-lex" "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
+    "ji-hoist-lex" "ji-is-global-scope" "ji-hoist-bind-stmt" "ji-b33-add-lex" "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
     "ji-for" "ji-for-decls" "ji-for-loop" "ji-forin" "ji-forof" "ji-switch" "ji-switch-run"
     "ji-expr" "ji-expr-2" "ji-expr-3" "ji-logical" "ji-assign" "ji-update" "ji-call" "ji-new" "ji-args"
     "ji-fn" "ji-arrow" "ji-class" "ji-class-members"
@@ -1015,25 +1015,30 @@
               (let ((mbc (ic-lookup env JI-MOD-BOX)))
                 (if mbc (rawset (cell-get mbc) "env" env))))
           (ji-hoist-finish all-stmts env ret is-fn))
-      (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
-        (cond ((and (= tag "ExportNamed") (get s 2))
-               (let ((d (get s 2)))
-                 (if (and (= (get d 1) "FuncDecl") (get d 2) (not (ji-is-global-scope env is-fn)) (not (ji-evars-has? env (get d 2))) (not (ji-lookup-local env (get d 2))))
-                     (let ((c (cell ES-UNDEF (get d 2) #t)))
-                       (ji-hoist-bind stmts (+ i 1) all-stmts (list (get d 2) c env) ret is-fn))
-                     (ji-hoist-bind stmts (+ i 1) all-stmts (ji-hoist-stmt d env is-fn) ret is-fn))))
-              ((and (= tag "ExportDefault") (= (get (get s 2) 1) "FuncDecl") (get (get s 2) 2))
-               (let ((d (get s 2)))
-                 (if (and (not (ji-is-global-scope env is-fn)) (not (ji-evars-has? env (get d 2))) (not (ji-lookup-local env (get d 2))))
-                     (let ((c (cell ES-UNDEF (get d 2) #t)))
-                       (ji-hoist-bind stmts (+ i 1) all-stmts (list (get d 2) c env) ret is-fn))
-                     (ji-hoist-bind stmts (+ i 1) all-stmts env ret is-fn))))
-              ((and (= tag "FuncDecl") (or (ji-is-global-scope env is-fn) (ji-evars-has? env (get s 2)) (and (not is-fn) (ic-has? env JI-MOD-BOX) (ji-lookup-local env (get s 2)))))
-               (ji-hoist-bind stmts (+ i 1) all-stmts env ret is-fn))
-              ((= tag "FuncDecl")
-               (let ((name (get s 2)) (c (cell ES-UNDEF (get s 2) #t)))
-                 (ji-hoist-bind stmts (+ i 1) all-stmts (list name c env) ret is-fn)))
-              (else (ji-hoist-bind stmts (+ i 1) all-stmts (ji-hoist-stmt s env is-fn) ret is-fn))))))
+      (ji-hoist-bind-stmt (get stmts i) stmts i all-stmts env ret is-fn)))
+
+; One statement of ji-hoist-bind. The statement is passed as (get stmts i), so mix sees the
+; statement list walked and unfolds the recursion instead of memoizing it on its growing env.
+(define (ji-hoist-bind-stmt s stmts i all-stmts env ret is-fn)
+  (let ((tag (get s 1)))
+    (cond ((and (= tag "ExportNamed") (get s 2))
+           (let ((d (get s 2)))
+             (if (and (= (get d 1) "FuncDecl") (get d 2) (not (ji-is-global-scope env is-fn)) (not (ji-evars-has? env (get d 2))) (not (ji-lookup-local env (get d 2))))
+                 (let ((c (cell ES-UNDEF (get d 2) #t)))
+                   (ji-hoist-bind stmts (+ i 1) all-stmts (list (get d 2) c env) ret is-fn))
+                 (ji-hoist-bind stmts (+ i 1) all-stmts (ji-hoist-stmt d env is-fn) ret is-fn))))
+          ((and (= tag "ExportDefault") (= (get (get s 2) 1) "FuncDecl") (get (get s 2) 2))
+           (let ((d (get s 2)))
+             (if (and (not (ji-is-global-scope env is-fn)) (not (ji-evars-has? env (get d 2))) (not (ji-lookup-local env (get d 2))))
+                 (let ((c (cell ES-UNDEF (get d 2) #t)))
+                   (ji-hoist-bind stmts (+ i 1) all-stmts (list (get d 2) c env) ret is-fn))
+                 (ji-hoist-bind stmts (+ i 1) all-stmts env ret is-fn))))
+          ((and (= tag "FuncDecl") (or (ji-is-global-scope env is-fn) (ji-evars-has? env (get s 2)) (and (not is-fn) (ic-has? env JI-MOD-BOX) (ji-lookup-local env (get s 2)))))
+           (ji-hoist-bind stmts (+ i 1) all-stmts env ret is-fn))
+          ((= tag "FuncDecl")
+           (let ((name (get s 2)) (c (cell ES-UNDEF (get s 2) #t)))
+             (ji-hoist-bind stmts (+ i 1) all-stmts (list name c env) ret is-fn)))
+          (else (ji-hoist-bind stmts (+ i 1) all-stmts (ji-hoist-stmt s env is-fn) ret is-fn)))))
 
 ; The B.3.3 pass of a script and of a function body are separate functions: a script's env stays
 ; static (its lexical names are none but the script's own), a function's reads its parameters.
