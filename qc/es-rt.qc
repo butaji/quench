@@ -2242,8 +2242,10 @@
         (let ((o (es-to-object this)))
           (let ((len (es-to-len (es-obj-get o "length")))
                 (target (es-arg args 0)))
-            (let ((st (es-norm-idx (es-arg args 1) len 0)))
-              (es-arr-index-of o target st len))))) 1)
+            (if (= len 0)
+                -1
+                (let ((st (es-norm-idx (es-arg args 1) len 0)))
+                  (es-arr-index-of o target st len)))))) 1)
     (es-def-method arr-proto "includes"
       (fn (this args)
         (es-require-coercible this)
@@ -2374,10 +2376,12 @@
         (let ((o (es-to-object this)))
           (let ((len (es-to-len (es-obj-get o "length")))
                 (target (es-arg args 0)))
-            (let ((from (if (< (es-arg-len args) 2) (- len 1)
-                            (let ((n (es-to-int-or-inf (es-arg args 1))))
-                              (if (< n 0) (+ len n) (if (>= n len) (- len 1) n))))))
-              (es-arr-last-index-of o target from))))) 1)
+            (if (= len 0)
+                -1
+                (let ((from (if (< (es-arg-len args) 2) (- len 1)
+                                (let ((n (es-to-int-or-inf (es-arg args 1))))
+                                  (if (< n 0) (+ len n) (if (>= n len) (- len 1) n))))))
+                  (es-arr-last-index-of o target from)))))) 1)
     (es-def-method arr-proto "reduceRight"
       (fn (this args)
         (es-require-coercible this)
@@ -3179,7 +3183,7 @@
                     (if (and (not is-new) pat-is-re (es-undef? flags)
                              (es-same-value (rawget ES-R "RegExp") (es-obj-get pat "constructor")))
                         pat
-                        (let ((r (es-regexp-new pat flags)))
+                        (let ((r (es-regexp-new pat flags pat-is-re)))
                           (if is-new
                               (let ((nt (rawget this ES-NEW-TGT-KEY)))
                                 (if (and (es-fn? nt) (not (rawequal nt (rawget ES-R "RegExp"))))
@@ -4084,10 +4088,10 @@
       (rawset b ES-PRIM-VAL s)
       b)))
 
-(define (es-regexp-new pat flags)
+(define (es-regexp-new pat flags pat-is-re)
   (let ((re-fn (rawget ES-R "re-new")))
     (if (not (es-nil? re-fn))
-        (re-fn pat flags)
+        (re-fn pat flags pat-is-re)
         (let ((r (es-obj-new-proto (rawget ES-R "RegExp.prototype"))))
           (rawset r "source" (if (or (= pat "") (es-undef? pat)) "(?:)" pat))
           (rawset r "flags" (if (es-str? flags) flags ""))
