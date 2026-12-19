@@ -1,0 +1,12 @@
+nil	g1:1: no visible label 'nowhere' for <goto> at line 1
+nil	g2:1: label 'a' already defined on line 1
+nil	g3:1: <goto f> at line 1 jumps into the scope of local 'a'
+true
+true
+true
+nil	g7:1: label 'a' already defined on line 1
+nil	g8:1: no visible label 'out' for <goto> at line 1
+true
+nil	g10:1: no visible label 'f' for <goto> at line 1
+nil	g11:1: <goto f> at line 1 jumps into the scope of local 'a'
+true
