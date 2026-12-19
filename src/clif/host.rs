@@ -53,7 +53,8 @@ pub struct Host {
 
 impl Host {
     pub fn shim(&self, name: &str) -> Option<&HostShim> {
-        self.shims.iter().find(|s| s.name == name)
+        let i = self.shims.binary_search_by_key(&name, |s| s.name).ok()?;
+        Some(&self.shims[i])
     }
 
     pub fn konst(&self, path: &str) -> Option<u64> {

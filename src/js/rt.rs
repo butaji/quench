@@ -2,6 +2,7 @@
 //! Pure algorithmic helpers (JSON, URI, Float16, byte packing, number parsing, float predicates,
 //! small UTF-16 ops) live in `qc/es-prim.qc`; only host/OXC/CPU/bulk-slice ops remain here.
 
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -31,9 +32,26 @@ macro_rules! unary_f64 {
 macro_rules! str_op {
     ($name:ident, |$s:ident| $body:expr) => {
         fn $name(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-            let $s = sarg(vm, a, 0);
-            let out = $body;
-            ret_str(vm, a, out.as_bytes())
+            let bytes = {
+                let $s = str_arg(vm, a, 0);
+                let out = $body;
+                out.as_bytes().to_vec()
+            };
+            ret_str(vm, a, &bytes)
+        }
+    };
+}
+macro_rules! str_slice_op {
+    ($name:ident, |$s:ident| $body:expr) => {
+        fn $name(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+            let arg = vm.arg(a, 0);
+            let bytes = {
+                let $s = str_arg(vm, a, 0);
+                let r: &str = $body;
+                if r.len() == $s.len() { return ret1(vm, a, arg); }
+                r.as_bytes().to_vec()
+            };
+            ret_str(vm, a, &bytes)
         }
     };
 }
@@ -43,8 +61,8 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("js-f64-bits", js_f64_bits), ("js-bits-f64", js_bits_f64),
     ("js-f32-bits", js_f32_bits), ("js-bits-f32", js_bits_f32),
     ("js-parse-f64", js_parse_f64),
-    ("js-num-to-str", js_num_to_str), ("js-num-to-fixed", js_num_to_fixed),
-    ("js-num-to-exp", js_num_to_exp), ("js-num-to-prec", js_num_to_prec),
+    ("js-num-to-str", js_num_to_str), ("js-f64-fixed", js_f64_fixed),
+    ("js-f64-exp", js_f64_exp), ("js-f64-prec", js_f64_prec),
     ("js-math-expm1", js_math_expm1), ("js-math-log1p", js_math_log1p),
     ("js-math-cbrt", js_math_cbrt),
     ("js-str-len", js_str_len), ("js-str-char-code-at", js_str_char_code_at),
@@ -64,8 +82,8 @@ pub fn open(vm: &mut Vm) {
 
 // ---- uniform boundary helpers ----
 
-#[inline] pub(super) fn sarg(vm: &Vm, a: Args, i: usize) -> String {
-    vm.str_bytes(vm.arg(a, i)).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default()
+#[inline] pub(super) fn str_arg<'a>(vm: &'a Vm, a: Args, i: usize) -> Cow<'a, str> {
+    vm.str_bytes(vm.arg(a, i)).map(String::from_utf8_lossy).unwrap_or(Cow::Borrowed(""))
 }
 #[inline] pub(super) fn farg(vm: &Vm, a: Args, i: usize) -> f64 {
     match Vm::number(vm.arg(a, i)) { Some(N::I(n)) => n as f64, Some(N::F(f)) => f, None => f64::NAN }
@@ -100,7 +118,7 @@ fn js_date_now(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 fn js_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let src = sarg(vm, a, 0);
+    let src = str_arg(vm, a, 0).into_owned();
     super::source_with_mode(vm, &src, "<eval>", vm.arg(a, 1) == Value::TRUE)
         .map_err(|msg| js_syntax_err(vm, &msg))
         .and_then(|ast| ret1(vm, a, ast))
@@ -130,7 +148,7 @@ fn js_bits_f32(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     ret1(vm, a, Value::float(f32::from_bits(bits) as f64))
 }
 fn js_parse_f64(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    ret1(vm, a, Value::float(sarg(vm, a, 0).parse::<f64>().unwrap_or(f64::NAN)))
+    ret1(vm, a, Value::float(str_arg(vm, a, 0).parse::<f64>().unwrap_or(f64::NAN)))
 }
 
 // ---- exact decimal number formatting & libm ----
@@ -194,40 +212,30 @@ fn js_num_to_str(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     ret_str(vm, a, s.as_bytes())
 }
 
-fn js_num_to_fixed(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let (n, d) = (farg(vm, a, 0), to_int_or_zero(farg(vm, a, 1)));
-    if !(0.0..=100.0).contains(&d) {
-        return Err(js_err(vm, "RangeError", "toFixed() digits argument must be between 0 and 100"));
-    }
+fn js_f64_fixed(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let (n, d) = (farg(vm, a, 0), to_int_or_zero(farg(vm, a, 1)) as usize);
     let x = if n == 0.0 { 0.0 } else { n };
     let s = if x.is_nan() || x.is_infinite() || x.abs() >= 1e21 { format_js_num(x) }
-            else { format!("{x:.*}", d as usize) };
+            else { format!("{x:.d$}") };
     ret_str(vm, a, s.as_bytes())
 }
 
-fn js_num_to_exp(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+fn js_f64_exp(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let n = farg(vm, a, 0);
     if n.is_nan() || n.is_infinite() { return ret_str(vm, a, format_js_num(n).as_bytes()); }
-    let frac = if a.n >= 2 && vm.arg(a, 1) != Value::NIL {
-        let d = to_int_or_zero(farg(vm, a, 1));
-        if d == -1.0 { None }
-        else if !(0.0..=100.0).contains(&d) {
-            return Err(js_err(vm, "RangeError", "toExponential() argument must be between 0 and 100"));
-        } else { Some(d as usize) }
-    } else { None };
+    let frac = (a.n >= 2 && vm.arg(a, 1) != Value::NIL)
+        .then(|| to_int_or_zero(farg(vm, a, 1)))
+        .filter(|&d| d >= 0.0)
+        .map(|d| d as usize);
     ret_str(vm, a, format_exp_str(n, frac).as_bytes())
 }
 
-fn js_num_to_prec(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+fn js_f64_prec(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let n = farg(vm, a, 0);
     if a.n < 2 || vm.arg(a, 1) == Value::NIL || n.is_nan() || n.is_infinite() {
         return ret_str(vm, a, format_js_num(n).as_bytes());
     }
-    let p = to_int_or_zero(farg(vm, a, 1));
-    if !(1.0..=100.0).contains(&p) {
-        return Err(js_err(vm, "RangeError", "toPrecision() argument must be between 1 and 100"));
-    }
-    let (prec, x) = (p as i32, if n == 0.0 { 0.0 } else { n });
+    let (prec, x) = (to_int_or_zero(farg(vm, a, 1)) as i32, if n == 0.0 { 0.0 } else { n });
     let s = if x == 0.0 {
         if prec == 1 { "0".into() } else { format!("0.{}", "0".repeat((prec - 1) as usize)) }
     } else {
@@ -247,17 +255,24 @@ unary_f64!(js_math_cbrt, |x| x.cbrt());
 
 str_op!(js_str_to_lower, |s| s.to_lowercase());
 str_op!(js_str_to_upper, |s| s.to_uppercase());
-str_op!(js_str_trim, |s| s.trim_matches(is_es_ws));
-str_op!(js_str_trim_start, |s| s.trim_start_matches(is_es_ws));
-str_op!(js_str_trim_end, |s| s.trim_end_matches(is_es_ws));
+str_slice_op!(js_str_trim, |s| s.trim_matches(is_es_ws));
+str_slice_op!(js_str_trim_start, |s| s.trim_start_matches(is_es_ws));
+str_slice_op!(js_str_trim_end, |s| s.trim_end_matches(is_es_ws));
 
 fn js_str_len(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    ret_int(vm, a, sarg(vm, a, 0).encode_utf16().count() as i64)
+    let s = str_arg(vm, a, 0);
+    let n = if s.is_ascii() { s.len() } else { s.encode_utf16().count() };
+    ret_int(vm, a, n as i64)
 }
 
 fn js_str_char_code_at(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let units = utf16(&sarg(vm, a, 0));
+    let s = str_arg(vm, a, 0);
     let idx = to_int_or_zero(farg(vm, a, 1));
+    if s.is_ascii() {
+        return if idx < 0.0 || idx >= s.len() as f64 { ret1(vm, a, Value::float(f64::NAN)) }
+               else { ret_int(vm, a, s.as_bytes()[idx as usize] as i64) };
+    }
+    let units = utf16(&s);
     if idx < 0.0 || idx >= units.len() as f64 { return ret1(vm, a, Value::float(f64::NAN)); }
     ret_int(vm, a, units[idx as usize] as i64)
 }
@@ -289,49 +304,91 @@ fn clamp_u16_idx(f: f64, len: usize) -> usize {
 }
 
 fn js_str_index_of(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let (u, n) = (utf16(&sarg(vm, a, 0)), utf16(&sarg(vm, a, 1)));
-    let pos = to_int_or_zero(farg(vm, a, 2)).max(0.0).min(u.len() as f64) as usize;
-    if n.is_empty() { return ret_int(vm, a, pos as i64); }
-    let hit = (n.len() <= u.len()).then(|| (pos..=u.len() - n.len()).find(|&i| u[i..i + n.len()] == n[..])).flatten();
+    let (s, needle) = (str_arg(vm, a, 0), str_arg(vm, a, 1));
+    let hit = if s.is_ascii() && needle.is_ascii() {
+        let pos = to_int_or_zero(farg(vm, a, 2)).max(0.0).min(s.len() as f64) as usize;
+        if needle.is_empty() { Some(pos) } else { s[pos..].find(needle.as_ref()).map(|i| pos + i) }
+    } else {
+        let (u, n) = (utf16(&s), utf16(&needle));
+        let pos = to_int_or_zero(farg(vm, a, 2)).max(0.0).min(u.len() as f64) as usize;
+        if n.is_empty() { Some(pos) }
+        else { (n.len() <= u.len()).then(|| (pos..=u.len() - n.len()).find(|&i| u[i..i + n.len()] == n[..])).flatten() }
+    };
     ret_int(vm, a, hit.map_or(-1, |i| i as i64))
 }
 
 fn js_str_last_index_of(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let (u, n) = (utf16(&sarg(vm, a, 0)), utf16(&sarg(vm, a, 1)));
-    if n.len() > u.len() { return ret_int(vm, a, -1); }
-    let pos = if a.n < 3 { u.len() } else {
-        let p = farg(vm, a, 2);
-        if p.is_nan() { u.len() } else { p.trunc().max(0.0).min(u.len() as f64) as usize }
+    let (s, needle) = (str_arg(vm, a, 0), str_arg(vm, a, 1));
+    let hit = if s.is_ascii() && needle.is_ascii() {
+        if needle.len() > s.len() { None }
+        else {
+            let pos = if a.n < 3 { s.len() } else {
+                let p = farg(vm, a, 2);
+                if p.is_nan() { s.len() } else { p.trunc().max(0.0).min(s.len() as f64) as usize }
+            };
+            let end = (pos + needle.len()).min(s.len());
+            s[..end].rfind(needle.as_ref())
+        }
+    } else {
+        let (u, n) = (utf16(&s), utf16(&needle));
+        if n.len() > u.len() { None }
+        else {
+            let pos = if a.n < 3 { u.len() } else {
+                let p = farg(vm, a, 2);
+                if p.is_nan() { u.len() } else { p.trunc().max(0.0).min(u.len() as f64) as usize }
+            };
+            (0..=pos.min(u.len() - n.len())).rev().find(|&i| u[i..i + n.len()] == n[..])
+        }
     };
-    let hit = (0..=pos.min(u.len() - n.len())).rev().find(|&i| u[i..i + n.len()] == n[..]);
     ret_int(vm, a, hit.map_or(-1, |i| i as i64))
 }
 
 fn js_str_slice(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let u = utf16(&sarg(vm, a, 0));
-    let start = clamp_u16_idx(farg(vm, a, 1), u.len());
-    let end = if a.n < 3 { u.len() } else { clamp_u16_idx(farg(vm, a, 2), u.len()) };
-    let out = if start >= end { String::new() } else { String::from_utf16_lossy(&u[start..end]) };
-    ret_str(vm, a, out.as_bytes())
+    let out: Vec<u8> = {
+        let s = str_arg(vm, a, 0);
+        if s.is_ascii() {
+            let start = clamp_u16_idx(farg(vm, a, 1), s.len());
+            let end = if a.n < 3 { s.len() } else { clamp_u16_idx(farg(vm, a, 2), s.len()) };
+            if start >= end { Vec::new() } else { s.as_bytes()[start..end].to_vec() }
+        } else {
+            let u = utf16(&s);
+            let start = clamp_u16_idx(farg(vm, a, 1), u.len());
+            let end = if a.n < 3 { u.len() } else { clamp_u16_idx(farg(vm, a, 2), u.len()) };
+            if start >= end { Vec::new() } else { String::from_utf16_lossy(&u[start..end]).into_bytes() }
+        }
+    };
+    ret_str(vm, a, &out)
 }
 
 fn js_str_replace_once(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let (s, search, repl) = (sarg(vm, a, 0), sarg(vm, a, 1), sarg(vm, a, 2));
-    ret_str(vm, a, s.replacen(&search, &repl, 1).as_bytes())
+    let out = str_arg(vm, a, 0).replacen(str_arg(vm, a, 1).as_ref(), str_arg(vm, a, 2).as_ref(), 1);
+    ret_str(vm, a, out.as_bytes())
 }
 
 fn js_str_replace_all(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let (s, search, repl) = (sarg(vm, a, 0), sarg(vm, a, 1), sarg(vm, a, 2));
-    ret_str(vm, a, s.replace(&search, &repl).as_bytes())
+    let out = str_arg(vm, a, 0).replace(str_arg(vm, a, 1).as_ref(), str_arg(vm, a, 2).as_ref());
+    ret_str(vm, a, out.as_bytes())
 }
 
 fn js_str_split(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let (s, sep, t) = (sarg(vm, a, 0), sarg(vm, a, 1), vm.table());
-    let parts: Vec<String> = if sep.is_empty() { s.chars().map(|c| c.to_string()).collect() }
-                             else { s.split(&sep).map(str::to_string).collect() };
-    for (i, p) in parts.into_iter().enumerate() {
-        let sv = vm.string(p.as_bytes());
-        vm.set(t, Value::int(i as i64 + 1), sv).ok();
+    let raw = vm.str_bytes(vm.arg(a, 0)).unwrap_or(b"").to_vec();
+    let sep = vm.str_bytes(vm.arg(a, 1)).unwrap_or(b"").to_vec();
+    let (s, sep_s) = (String::from_utf8_lossy(&raw), String::from_utf8_lossy(&sep));
+    let t = vm.table();
+    let mut i = 1i64;
+    if sep_s.is_empty() {
+        let mut buf = [0u8; 4];
+        for c in s.chars() {
+            let sv = vm.string(c.encode_utf8(&mut buf).as_bytes());
+            vm.set(t, Value::int(i), sv).ok();
+            i += 1;
+        }
+    } else {
+        for p in s.split(sep_s.as_ref()) {
+            let sv = vm.string(p.as_bytes());
+            vm.set(t, Value::int(i), sv).ok();
+            i += 1;
+        }
     }
     ret1(vm, a, t)
 }
