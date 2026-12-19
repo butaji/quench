@@ -275,12 +275,11 @@
 ; The labels the gotos in tree t name, added to acc.
 (define (li-gotos t acc)
   (if (= (kind t) "table")
-      (let ((a (if (= (get t 1) "goto") (list (get t 3) acc) acc)) (i 1))
-        (while (<= i (len t))
-          (set! a (li-gotos (get t i) a))
-          (set! i (+ i 1)))
+      (let ((a (li-gotos-from t 1 (if (= (get t 1) "goto") (list (get t 3) acc) acc))))
         (if (= (get t 1) "fornum") (li-gotos (get t FORNUM-BODY) a) a))
       acc))
+
+(define (li-gotos-from t i acc) (if (> i (len t)) acc (li-gotos-from t (+ i 1) (li-gotos (get t i) acc))))
 
 ; ---- assigned names: a local no assignment names is immutable, so its facts outlive every use ----
 
@@ -297,13 +296,9 @@
 
 ; The names the assignments and function statements in tree t target, added to acc.
 (define (li-assigned t acc)
-  (if (= (kind t) "table")
-      (let ((a (li-assigned-at t acc)) (i 1))
-        (while (<= i (len t))
-          (set! a (li-assigned (get t i) a))
-          (set! i (+ i 1)))
-        a)
-      acc))
+  (if (= (kind t) "table") (li-assigned-from t 1 (li-assigned-at t acc)) acc))
+
+(define (li-assigned-from t i acc) (if (> i (len t)) acc (li-assigned-from t (+ i 1) (li-assigned (get t i) acc))))
 
 (define (li-assigned-at t acc)
   (cond ((= (get t 1) "assign") (li-targets (get t 3) KIDS acc))
