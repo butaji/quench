@@ -1,5 +1,6 @@
 //! Parallel Test262 runner for QuenchCode JS (`qc/es-rt.qc` + `qc/js-interp.qc`).
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use ql::hash::{FastMap, FastSet};
 use std::path::{Path, PathBuf};
@@ -13,7 +14,48 @@ use ql::js;
 use ql::qc::mix::project::JS_INTERP;
 use ql::qc::mix::{shown, vm_with_mix};
 use ql::value::{TAG_FUNC, Value};
-use ql::vm::Vm;
+use ql::vm::{Args, Vm};
+
+thread_local! {
+    static CUR_MOD_PATH: RefCell<PathBuf> = RefCell::new(PathBuf::new());
+}
+
+fn mod_cur_path(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = CUR_MOD_PATH.with(|p| p.borrow().to_string_lossy().into_owned());
+    let v = if s.is_empty() { Value::NIL } else { vm.string(s.as_bytes()) };
+    Ok(vm.ret(a, &[v]))
+}
+
+fn mod_load_ast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let spec = vm.str_bytes(vm.arg(a, 0)).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
+    let base = vm.str_bytes(vm.arg(a, 1)).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
+    if !spec.starts_with("./") && !spec.starts_with("../") {
+        let e = vm.string(format!("SyntaxError: cannot resolve bare module specifier {spec}").as_bytes());
+        return Err(e);
+    }
+    let base_path = if base.is_empty() {
+        CUR_MOD_PATH.with(|p| p.borrow().clone())
+    } else {
+        PathBuf::from(&base)
+    };
+    let Some(dir) = base_path.parent() else {
+        let e = vm.string(format!("SyntaxError: cannot resolve module {spec}").as_bytes());
+        return Err(e);
+    };
+    let joined = dir.join(&spec);
+    let abs = std::fs::canonicalize(&joined).map_err(|_| {
+        vm.string(format!("SyntaxError: cannot resolve module {spec}").as_bytes())
+    })?;
+    let abs_str = abs.to_string_lossy().into_owned();
+    let src = std::fs::read_to_string(&abs).map_err(|_| {
+        vm.string(format!("SyntaxError: cannot read module {spec}").as_bytes())
+    })?;
+    let ast = js::source_with_mode(vm, &src, &abs_str, true).map_err(|err| {
+        vm.string(err.as_bytes())
+    })?;
+    let pv = vm.string(abs_str.as_bytes());
+    Ok(vm.ret(a, &[pv, ast]))
+}
 
 const DEFAULT_ROOT: &str = "/Users/admin/Code/GitHub/quench/tests/test262";
 const TEST_TICK_BUDGET: u64 = 600_000;
@@ -149,6 +191,8 @@ fn make_vm(sources: &[(String, &str)]) -> Vm {
     let (mut vm, _) = vm_with_mix().expect("vm_with_mix");
     ql::lib::open_all(&mut vm);
     ql::js::open(&mut vm);
+    vm.register_native("js-mod-cur-path", mod_cur_path);
+    vm.register_native("js-mod-load-ast", mod_load_ast);
     ql::js::load(&mut vm, sources).expect("load the JS sources");
     vm
 }
@@ -338,7 +382,15 @@ fn run_one(
                 run_file(vm, &code, h, false)?;
             }
         }
-        run_file(vm, &full_src, rel, meta.module)
+        if meta.module {
+            let abs = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+            CUR_MOD_PATH.with(|p| *p.borrow_mut() = abs);
+        } else {
+            CUR_MOD_PATH.with(|p| p.borrow_mut().clear());
+        }
+        let r = run_file(vm, &full_src, rel, meta.module);
+        CUR_MOD_PATH.with(|p| p.borrow_mut().clear());
+        r
     })();
 
     clear_limits();
