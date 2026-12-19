@@ -40,7 +40,7 @@
 ; The residual primitive `op` over residual operands `args`.
 (define (fold op args st)
   (cond ((get STABLE op) (fold-stable op args st))
-        ((= op "method") (prepend "send" args))
+        ((= op "method") (lead "send" args))
         ((= op "call*") (spread args st))
         ((and (= op "kind") (get (get st "facts") (get args 1))) (lift (get (get st "facts") (get args 1))))
         ((and (get FOLDABLE op) (<= (len args) 2) (all-constant? args) (total? op args)) (lift (fold-prim op args)))
@@ -75,10 +75,10 @@
 ; The direct call (f args...) of call (f args...): a list's builder its primitive, a method a send.
 (define (direct call st)
   (let ((f (get call 1)) (args (rest-of call)))
-    (cond ((= f "list%of") (prepend "list" args))
+    (cond ((= f "list%of") (lead "list" args))
           ((= f "concat%of") (fold ".." args st))
-          ((= f "send%of") (prepend "send" args))
-          (else (prepend (head f) args)))))
+          ((= f "send%of") (lead "send" args))
+          (else (lead (head f) args)))))
 
 ; The call* (f args...) of call: a list's builder list*.
 (define (spread-call call)
@@ -170,7 +170,7 @@
 
 ; The read itself: the global, or its field.
 (define (generic op args)
-  (cond ((not (constant? (get args 1))) (prepend op args))
+  (cond ((not (constant? (get args 1))) (lead op args))
         ((= op "stable") (const-value (get args 1)))
         (else (code2 "get" (const-value (get args 1)) (get args 2)))))
 

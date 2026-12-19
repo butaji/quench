@@ -394,6 +394,33 @@ fn bt_violation_lines(vm: &mut Vm, prog: Value, entry: &str, svals: Value, prefi
     Ok(String::from_utf8_lossy(vm.str_bytes(text).unwrap_or(b"")).lines().map(str::to_string).collect())
 }
 
+/// The cause graph of the last analysis (mix-bta.qc's BT-ROOTS, one line a violation: its root's
+/// function, reason and term): counted by root, the top 30 printed and every root written to
+/// /tmp/bt-roots.txt.
+fn report_bt_roots(vm: &mut Vm) {
+    let g = vm.get_global("BT-ROOTS");
+    let text = String::from_utf8_lossy(vm.str_bytes(g).unwrap_or(b"")).into_owned();
+    let mut counts = std::collections::BTreeMap::<(String, String, String), usize>::new();
+    for line in text.lines() {
+        let mut f = line.splitn(3, '\t');
+        let key = (
+            f.next().unwrap_or("").to_string(),
+            f.next().unwrap_or("").to_string(),
+            f.next().unwrap_or("").chars().take(80).collect::<String>(),
+        );
+        *counts.entry(key).or_insert(0) += 1;
+    }
+    let mut rows: Vec<((String, String, String), usize)> = counts.into_iter().collect();
+    rows.sort_by(|a, b| b.1.cmp(&a.1));
+    let line = |((f, k, t), n): &((String, String, String), usize)| format!("{n:>4}  {f}  [{k}]  {t}\n");
+    let all: String = rows.iter().map(line).collect();
+    if let Err(e) = std::fs::write("/tmp/bt-roots.txt", &all) {
+        eprintln!("cannot write /tmp/bt-roots.txt: {e}");
+    }
+    let top: String = rows.iter().take(30).map(line).collect();
+    eprintln!("binding-time roots: {} violations, {} distinct roots; top 30:\n{top}", text.lines().count(), rows.len());
+}
+
 /// The binding-time declarations of js-interp hold: no parameter it declares static (S in BT-SIGS)
 /// is dynamic in mix's analysis, so the AST, the environment shape and the flags stay static. The
 /// violations are the worklist: each names the parameter, the caller and the argument that made it
@@ -409,6 +436,7 @@ fn js_binding_time_types() {
     let svals = list(&mut vm, &[ast]);
     let lines = bt_violation_lines(&mut vm, prog, JS_INTERP.program, svals, "js").unwrap_or_else(|e| panic!("mix on js-interp: {}", e.lines().next().unwrap_or("")));
     eprintln!("js binding-time violations: {} (first 40 shown)\n{}", lines.len(), lines.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+    report_bt_roots(&mut vm);
     assert!(lines.is_empty(), "{} binding-time violations in js-interp's declarations", lines.len());
 }
 
