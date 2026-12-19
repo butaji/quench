@@ -4,6 +4,8 @@
 
 #[cfg(test)]
 mod tests;
+mod functions;
+pub mod once;
 mod prim_ops;
 mod unique;
 
