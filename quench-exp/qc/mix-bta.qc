@@ -112,9 +112,27 @@
 
 ; The parameter list is static; the slot of the cells static, set at the body's level.
 (define (an-fnc e fi dl)
-  (if (an (get e 3) fi dl) (bta-error "a function's parameter list is dynamic"))
+  (an-params e fi dl)
   (put! (get fi "dlv") (get e 2) (+ dl 1))
   (an (get e 5) fi (+ dl 1))
+  #t)
+
+(define (an-params e fi dl) (if (an (get e 3) fi dl) (bta-error "a parameter list is dynamic")))
+
+(define (an-letvc e fi dl)
+  (an-params e fi dl)
+  (an (get e 4) fi dl)
+  (put! (get fi "dlv") (get e 2) dl)
+  (an (get e 5) fi dl)
+  #t)
+
+(define (an-forinc e fi dl)
+  (an-params e fi dl)
+  (an (get e 4) fi dl)
+  (an (get e 5) fi dl)
+  (an (get e 6) fi dl)
+  (put! (get fi "dlv") (get e 2) (+ dl 1))
+  (an (get e 7) fi (+ dl 1))
   #t)
 
 (define (an-cell e fi dl)
@@ -162,7 +180,7 @@
       (set! i (+ i 1)))
     d))
 
-(define LOOPS (tag-set '("while" "for" "loop" "forin")))
+(define LOOPS (tag-set '("while" "for" "loop" "forin" "forinc")))
 (define NONLOCAL (tag-set '("gget" "gset" "throw" "throw*" "esc" "fn" "fnc")))
 
 ; Whether core term e has a loop (into #t at "loop") and no non-local effect (into #t at
@@ -242,6 +260,8 @@
 (put! AN "prim" an-prim)
 (put! AN "fn" an-fn)
 (put! AN "fnc" an-fnc)
+(put! AN "letvc" an-letvc)
+(put! AN "forinc" an-forinc)
 (put! AN "dcall" (fn (e fi dl) (an-from e 2 fi dl) #t))
 (put! AN "and" an-logic)
 (put! AN "or" an-logic)
@@ -340,6 +360,8 @@
 (put! AT "call" at-call)
 (put! AT "prim" at-prim)
 (put! AT "fn" (fn (e fi) (list "FN" (get e 2) (slot-flags fi (get e 2) "assigned") (annot (get e 3) fi) (get e 4))))
+(put! AT "letvc" (fn (e fi) (list "LETVC" (get e 2) (annot (get e 3) fi) (annot (get e 4) fi) (annot (get e 5) fi))))
+(put! AT "forinc" (fn (e fi) (at-from (list "FORINC" (get e 2)) e 3 fi)))
 (put! AT "fnc" (fn (e fi) (list "FNC" (get e 2) (annot (get e 3) fi) (get e 4) (annot (get e 5) fi))))
 (put! AT "dcall" (fn (e fi) (at-from (list "DCALL") e 2 fi)))
 (put! AT "and" (fn (e fi) (at-mixed e fi "AND" "ANDS" "ANDD")))
@@ -377,7 +399,7 @@
 
 ; ---- purity: a function whose body, and every function it calls, writes nothing ----
 
-(define IMPURE (tag-set '("set" "cset" "gset" "dcall" "throw" "throw*" "forin")))
+(define IMPURE (tag-set '("set" "cset" "gset" "dcall" "throw" "throw*" "forin" "forinc")))
 (define IMPURE-PRIMS (tag-set '("put!" "method" "call*")))
 
 (define (writes? e)

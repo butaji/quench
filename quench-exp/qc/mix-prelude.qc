@@ -57,10 +57,28 @@
 (define (fn-cells params va f)
   (let ((n (params-count params)))
     (fn (...)
-      (let ((xs (call* va-pack (...))) (cs (list)) (i 1))
-        (while (<= i n)
-          (put! cs i (cell (get xs i)))
-          (set! i (+ i 1)))
-        (call* f cs (call* (get table "unpack") xs (+ n 1) (get xs "n")))))))
+      (let ((xs (call* va-pack (...))))
+        (call* f (cells-of xs n) (call* (get table "unpack") xs (+ n 1) (get xs "n")))))))
 
 (define (params-count params) (if params (+ 1 (params-count (get params 3))) 0))
+
+; (values-cells params (fn () e) f): f called with the cells of e's values, one per parameter.
+(define (values-cells params e f)
+  (f (cells-of (call* va-pack (e)) (params-count params))))
+
+; (forin-cells params f s ctl body): the generic for, body called with its variables' cells.
+(define (forin-cells params f s ctl body)
+  (let ((n (params-count params)) (c ctl) (go #t))
+    (while go
+      (let ((xs (call* va-pack (f s c))))
+        (if (= (get xs 1) nil)
+            (set! go #f)
+            (do (set! c (get xs 1))
+                (body (cells-of xs n))))))))
+
+(define (cells-of xs n)
+  (let ((cs (list)) (i 1))
+    (while (<= i n)
+      (put! cs i (cell (get xs i)))
+      (set! i (+ i 1)))
+    cs))

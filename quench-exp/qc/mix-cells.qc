@@ -48,13 +48,19 @@
 ; ("FNC" slot params vararg body): a function whose parameters the static list (name mut rest)
 ; names, each a cell over its parameter's variable; the slot holds the list of the cells.
 (define (sd-fnc e env st)
-  (let ((params (table)) (cells (table)) (p (sv (get e 3) env st)))
+  (let ((b (cell-vars e env st)))
+    (if (get e 4) (push (get b 1) "..."))
+    (fn-residual (get b 1) (get e 5) env st)))
+
+; A fresh residual variable for each parameter of node e's static list (name mut rest), each a
+; cell: (variables, cells), the cells in e's slot.
+(define (cell-vars e env st)
+  (let ((vs (table)) (cells (table)) (p (sv (get e 3) env st)))
     (while p
       (let ((v (fresh st (get p 2))))
         (name-var v (get p 1) st)
-        (push params v)
+        (push vs v)
         (push cells (list "cell" v)))
       (set! p (get p 3)))
-    (if (get e 4) (push params "..."))
     (put! env (get e 2) cells)
-    (fn-residual params (get e 5) env st)))
+    (list vs cells)))
