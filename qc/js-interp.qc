@@ -7,7 +7,7 @@
 ; ji-run-program, the realm being installed by the host (ji-install-caller).
 
 (define STRUCTURAL
-  '("ji-run" "ji-run-program" "ji-run-in" "ji-hoist" "ji-hoist-bind" "ji-hoist-init" "ji-hoist-decls" "ji-stmts" "ji-stmt" "ji-stmt-2" "ji-decls" "ji-decls-set"
+  '("ji-run" "ji-run-program" "ji-run-in" "ji-hoist" "ji-hoist-bind" "ji-hoist-init" "ji-hoist-decls" "ji-stmts" "ji-stmts-inner" "ji-stmt" "ji-stmt-2" "ji-decls" "ji-decls-set"
     "ji-hoist-pat" "ji-hoist-arr-pat" "ji-hoist-obj-pat" "ji-hoist-decls-direct" "ji-hoist-stmts" "ji-hoist-cases" "ji-hoist-stmt"
     "ji-hoist-lex" "ji-is-global-scope" "ji-b33-add-lex" "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
     "ji-for" "ji-for-decls" "ji-for-loop" "ji-forin" "ji-forof" "ji-switch" "ji-switch-run"
@@ -74,13 +74,12 @@
       nil
       (if (= (get stack 1) lbl)
           (get stack 2)
-          (do (js-tick) (ji-find-label (get stack 3) lbl)))))
+          (ji-find-label (get stack 3) lbl))))
 
 (define (ji-push-cont-labels plabels cbox cstack)
   (if (not plabels)
       cstack
-      (do (js-tick)
-          (ji-push-cont-labels (get plabels 2) cbox (list (get plabels 1) cbox cstack)))))
+      (ji-push-cont-labels (get plabels 2) cbox (list (get plabels 1) cbox cstack))))
 
 (define (ji-loop-env env cbox)
   (let ((pc (ic-lookup env JI-PEND-LAB)))
@@ -115,7 +114,7 @@
       (let ((k (get env 1)))
         (cond ((= k JI-WITH) #f)
               ((= k name) #t)
-              (else (do (js-tick) (ji-env-before-with? (get env 3) name)))))))
+              (else (ji-env-before-with? (get env 3) name))))))
 
 (define (ji-with-obj env name)
   (let ((wc (ic-lookup env JI-WITH)))
@@ -130,14 +129,14 @@
         (if (rawget obj "%js-evars")
             (if (not (= (rawget obj name) nil))
                 obj
-                (do (js-tick) (ji-with-find (get wstack 2) name)))
+                (ji-with-find (get wstack 2) name))
             (if (ji-has-prop obj name)
                 (let ((unscop (es-obj-get obj (es-well-known-sym "unscopables"))))
                   (if (and (es-object-or-fn? unscop)
                            (es-to-bool (es-obj-get unscop name)))
-                      (do (js-tick) (ji-with-find (get wstack 2) name))
+                      (ji-with-find (get wstack 2) name)
                       obj))
-                (do (js-tick) (ji-with-find (get wstack 2) name)))))))
+                (ji-with-find (get wstack 2) name))))))
 
 (define (ji-prop-key k)
   (cond ((= k nil) nil)
@@ -171,7 +170,7 @@
             tok
             (let ((par (rawget pmap "%parent")))
               (if (es-tbl? par)
-                  (do (js-tick) (ji-priv-resolve par key))
+                  (ji-priv-resolve par key)
                   nil))))))
 
 (define (ji-priv-tok env key)
@@ -302,15 +301,14 @@
 
 (define (ji-caller-find stk i target)
   (if (<= i 0) ES-NULL
-      (do (js-tick)
-          (if (= (rawget stk i) target)
+      (if (= (rawget stk i) target)
               (if (> i 1)
                   (let ((cf (rawget stk (- i 1))))
                     (if (and (es-tbl? cf) (rawget cf "[[Strict]]"))
                         (es-throw-type-error "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions")
                         cf))
                   ES-NULL)
-              (ji-caller-find stk (- i 1) target)))))
+              (ji-caller-find stk (- i 1) target))))
 
 (define (ji-with-frame f body)
   (let ((stk (rawget ES-R "call-stack"))
@@ -891,8 +889,7 @@
 (define (ji-hoist-stmts stmts i env is-fn)
   (if (or (not stmts) (> i (len stmts)))
       env
-      (do (js-tick)
-          (ji-hoist-stmts stmts (+ i 1) (ji-hoist-stmt (get stmts i) env is-fn) is-fn))))
+      (ji-hoist-stmts stmts (+ i 1) (ji-hoist-stmt (get stmts i) env is-fn) is-fn)))
 
 (define (ji-hoist-cases cases i env is-fn)
   (if (> i (len cases))
@@ -1038,8 +1035,8 @@
                  (ji-hoist-bind stmts (+ i 1) all-stmts (list name c env) ret is-fn)))
               (else (ji-hoist-bind stmts (+ i 1) all-stmts (ji-hoist-stmt s env is-fn) ret is-fn))))))
 
-; The B.3.3 pass of a script and of a function body are separate functions, so a script's
-; hoisting state is static: a function's alone reads its parameters.
+; The B.3.3 pass of a script and of a function body are separate functions: a script's env stays
+; static (its lexical names are none but the script's own), a function's reads its parameters.
 (define (ji-hoist-finish all-stmts env ret is-fn)
   (if (ic-has? env JI-STRICT)
       (ji-hoist-init all-stmts 1 all-stmts env ret is-fn)
@@ -1196,7 +1193,7 @@
       (let ((k (get env 1)))
         (cond ((or (= k JI-THIS) (= k JI-PARAMS) (= k "arguments")) nil)
               ((= k name) (get env 2))
-              (else (do (js-tick) (ji-lookup-local (get env 3) name)))))))
+              (else (ji-lookup-local (get env 3) name))))))
 
 (define (ji-stmts-inner stmts i env ret brk cont last is-top)
   (if (or (not stmts) (> i (len stmts)))
