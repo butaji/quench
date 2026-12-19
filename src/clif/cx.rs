@@ -43,7 +43,20 @@ impl Kind {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Reg {
     Kind(Kind),
+    /// A tag other than a kind's (a table of no known shape, a function, a string).
+    Tag(u64),
     Table(usize),
+}
+
+impl Reg {
+    /// What a register holding a word with fact `f` is known to hold.
+    pub fn of_fact(f: Fact) -> Option<Reg> {
+        match (f.kind(), f) {
+            (Some(k), _) => Some(Reg::Kind(k)),
+            (None, Fact::Tag(t)) => Some(Reg::Tag(t)),
+            _ => None,
+        }
+    }
 }
 
 /// The registers' facts on a path, by register index.
@@ -89,7 +102,7 @@ pub struct Learn {
 
 /// The kinds of registers in `env` (its shapes and table facts cleared).
 pub fn kinds_of(env: Env) -> Env {
-    env.into_iter().filter(|(_, r)| matches!(r, Reg::Kind(_))).collect()
+    env.into_iter().filter(|(_, r)| !matches!(r, Reg::Table(_))).collect()
 }
 
 /// The kinds and shapes both of two paths agree on.
@@ -673,6 +686,9 @@ impl<'a, 'b> Cx<'a, 'b> {
                         Some(Reg::Kind(k)) => {
                             self.known.facts.insert(v, k.fact());
                         }
+                        Some(Reg::Tag(t)) => {
+                            self.known.facts.insert(v, Fact::Tag(t));
+                        }
                         Some(Reg::Table(s)) => {
                             self.known.shapes.insert(v, s);
                         }
@@ -894,7 +910,7 @@ impl Cx<'_, '_> {
         }
         self.known.frame.cached.insert(r);
         self.known.frame.dirty.insert(r);
-        let reg = self.fact(w).and_then(Fact::kind).map(Reg::Kind).or_else(|| self.known.shapes.get(&w).map(|&s| Reg::Table(s)));
+        let reg = self.known.shapes.get(&w).map(|&s| Reg::Table(s)).or_else(|| self.fact(w).and_then(Reg::of_fact));
         self.known.env.remove(&r);
         if let Some(reg) = reg {
             self.known.env.insert(r, reg);
