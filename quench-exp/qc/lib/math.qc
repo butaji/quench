@@ -1,10 +1,10 @@
 ; math.qc: the math library (lmathlib.c) over the number primitives. Integers stay integers where
 ; Lua keeps them. Natives take `...` so that (nargs) tells a missing argument from nil.
 
-(put! math "pi" 3.141592653589793)
-(put! math "huge" (/ 1.0 0.0))
-(put! math "maxinteger" 9223372036854775807)
-(put! math "mininteger" (- -9223372036854775807 1))
+(heap-set math "pi" 3.141592653589793)
+(heap-set math "huge" (/ 1.0 0.0))
+(heap-set math "maxinteger" 9223372036854775807)
+(heap-set math "mininteger" (- -9223372036854775807 1))
 
 (defnative (math.floor ...)
   (let ((x (get-va 0)))
@@ -48,27 +48,26 @@
                   ((= base 10.0) (flog10 v))
                   (else (/ (fln v) (fln base)))))))))
 
+; The extreme of args[i..n] by `better?` (the new value, then the best so far), each checked as a
+; number at its argument index.
+(define (math-extreme name n args i best better?)
+  (if (< i n)
+      (let ((v (get args (+ i 1))))
+        (check-num v i name n)
+        (math-extreme name n args (+ i 1) (if (better? v best) v best) better?))
+      best))
+
 (defnative (math.max ...)
-  (let ((n (nargs)) (best (get-va 0)) (i 1))
-    (check-any best 0 "math.max" n)
-    (check-num best 0 "math.max" n)
-    (while (< i n)
-      (let ((v (get-va i)))
-        (check-num v i "math.max" n)
-        (if (< best v) (set! best v)))
-      (set! i (+ i 1)))
-    best))
+  (let ((n (nargs)) (args (list* (...))))
+    (check-any (get args 1) 0 "math.max" n)
+    (check-num (get args 1) 0 "math.max" n)
+    (math-extreme "math.max" n args 1 (get args 1) (fn (v best) (< best v)))))
 
 (defnative (math.min ...)
-  (let ((n (nargs)) (best (get-va 0)) (i 1))
-    (check-any best 0 "math.min" n)
-    (check-num best 0 "math.min" n)
-    (while (< i n)
-      (let ((v (get-va i)))
-        (check-num v i "math.min" n)
-        (if (< v best) (set! best v)))
-      (set! i (+ i 1)))
-    best))
+  (let ((n (nargs)) (args (list* (...))))
+    (check-any (get args 1) 0 "math.min" n)
+    (check-num (get args 1) 0 "math.min" n)
+    (math-extreme "math.min" n args 1 (get args 1) (fn (v best) (< v best)))))
 
 (defnative (math.fmod ...)
   (let ((n (nargs)))

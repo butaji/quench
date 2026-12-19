@@ -18,6 +18,9 @@
       (set! i (+ i 1)))
     s))
 
+; A memo's reader over its read frame: each cell it reads is recorded there.
+(define (read-in frame) (fn (x) (read! frame x)))
+
 (define (sum-of cells ix reader)
   (let ((s 0) (i 1))
     (while (<= i (len ix))
@@ -31,12 +34,12 @@
     (set! i 1)
     (while (<= i MEMOS)
       (let ((ix (subset)))
-        (put! ms i (memo (fn () (sum-of xs ix read!))))
+        (put! ms i (memo (fn (r) (sum-of xs ix (read-in r)))))
         (put! direct i (fn () (sum-of xs ix peek)))
         (put! deps i ix))
       (set! i (+ i 1)))
     (let ((top (list 1 2 3)))
-      (put! ms (+ MEMOS 1) (memo (fn () (sum-of ms top read!))))
+      (put! ms (+ MEMOS 1) (memo (fn (r) (sum-of ms top (read-in r)))))
       (put! direct (+ MEMOS 1) (fn () (sum-of direct top (fn (f) (f)))))
       (put! deps (+ MEMOS 1) (union-of deps top)))
     (record-of (list "xs" xs "ms" ms "direct" direct "deps" deps))))
@@ -71,7 +74,7 @@
 
 (define (counts net)
   (let ((c (list)) (i 1))
-    (while (<= i (len (get net "ms"))) (put! c i (get RECOMPUTES (get (get net "ms") i))) (set! i (+ i 1)))
+    (while (<= i (len (get net "ms"))) (put! c i (recomputes (get (get net "ms") i))) (set! i (+ i 1)))
     c))
 
 ; M3, minimality and coalescing: `writes` writes to one input, then a read of every memo
@@ -138,7 +141,7 @@
 
 (define (new-object) (defstate "root-shape" "shape-add"))
 (define (add-field! o k) (emit! o (event "field-add" k 0)))
-(define (slot-memo o k) (memo (fn () (get (get (read! o) "slots") k))))
+(define (slot-memo o k) (memo (fn (r) (get (get (read! r o) "slots") k))))
 
 (define (law-shape)
   (let ((a (new-object)) (b (new-object)))
@@ -146,13 +149,13 @@
     (let ((ay (slot-memo a "y")) (bx (slot-memo b "x")))
       (peek ay) (peek bx)
       (add-field! b "y")
-      (let ((same (= (peek a) (peek b))) (n-ay (get RECOMPUTES ay)))
+      (let ((same (= (peek a) (peek b))) (n-ay (recomputes ay)))
         (peek ay) (peek bx)
         (cond ((not same) "shape: one history, two shapes")
               ((not (= (peek a) (replay a))) "shape: not the fold of its log")
               ((not (= (peek ay) 2)) "shape: y is not slot 2")
-              ((not (= (get RECOMPUTES ay) n-ay)) "shape: a's memo recomputed for b's field")
-              ((not (= (get RECOMPUTES bx) 2)) "shape: b's memo not recomputed once")
+              ((not (= (recomputes ay) n-ay)) "shape: a's memo recomputed for b's field")
+              ((not (= (recomputes bx) 2)) "shape: b's memo not recomputed once")
               (else nil))))))
 
 ; ---- demotion ----
@@ -160,9 +163,9 @@
 ; A memo over an input written before every read: exact throughout; the registrations it made.
 (define (law-demote n)
   (let ((c (input 0)) (bad nil) (i 1))
-    (let ((m (memo (fn () (* 2 (read! c))))))
+    (let ((m (memo (fn (r) (* 2 (read! r c))))))
       (while (and (not bad) (<= i n))
         (write! c i)
         (if (not (= (peek m) (* 2 i))) (set! bad (.. "demote: wrong at " i)))
         (set! i (+ i 1))))
-    (or bad (get REGISTRATIONS c))))
+    (or bad (registrations c))))

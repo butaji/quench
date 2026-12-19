@@ -8,7 +8,7 @@ use crate::qc::reader::read_all;
 fn expanded_in(b: &mut Blocks, src: &str) -> Vec<Ref> {
     let forms = read_all(b, src.as_bytes()).unwrap();
     let forms = b.items(forms.payload()).to_vec();
-    expand_all(b, &forms)
+    expand_all(b, &forms, &[])
 }
 
 /// `src` expanded, as text.

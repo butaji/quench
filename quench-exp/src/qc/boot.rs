@@ -183,7 +183,7 @@ pub fn compile(vm: &mut Vm, qc: Value, src: &[u8], name: &str) -> Result<Proto, 
     let forms = vm.with_blocks(|_, b| {
         let forms = read_all(b, src)?;
         let list = b.list(forms).unwrap_or_default().to_vec();
-        let expanded = expand_all(b, &list);
+        let expanded = expand_all(b, &list, crate::qc::native::stdlib::PRIM_OPS);
         Ok::<_, String>(b.node_of(&expanded))
     })?;
     vm.adopt_syms();

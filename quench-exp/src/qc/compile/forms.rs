@@ -1,7 +1,7 @@
 //! The special forms: binding, functions, assignment, loops and quotation.
 
 use super::values::Out;
-use super::{Compiler, Dst, R, Var};
+use super::{Compiler, Dst, NIL, R, Var};
 use crate::qc::varargs;
 use crate::block::Ref;
 use crate::op::Op;
@@ -132,34 +132,70 @@ impl<'h> Compiler<'h> {
     }
 
     /// `(let ((x e) ...) body...)`: sequential binding; a `fn` sees its own name, for recursion.
+    /// The binding the body ends by naming lives in the destination when that is the top
+    /// temporary, so the value is built where it is wanted.
     fn let_(&mut self, args: &'h [Ref], dst: Dst) -> R<()> {
         let (&bindings, body) = args.split_first().ok_or("qc: (let) needs bindings")?;
         let kept = self.f().locals.len();
         let m = self.mark();
+        let result = self.edge_form(body, true).and_then(|e| self.var_name(e)).filter(|_| matches!(dst, Dst::Reg(d) if d + 1 == m));
         for &binding in self.list(bindings)? {
             let &[name, e] = self.list(binding)? else { return Err("qc: a let binding is (name expr)".into()) };
             let name = self.sym(name)?;
-            let r = self.temp()?;
-            match self.as_fn(e) {
-                Some(f) => {
-                    self.declare(name, r);
-                    self.lambda_into(name, f, r)?;
-                }
-                None => {
-                    self.expr(e, Dst::Reg(r))?;
-                    self.declare(name, r);
-                }
-            }
+            let r = match dst {
+                Dst::Reg(d) if result == Some(name) => d,
+                _ => self.temp()?,
+            };
+            self.bind(name, e, r, body)?;
         }
         self.body(body, dst)?;
         self.end_scope(kept, m, dst);
         Ok(())
     }
 
+    /// Binds `name` to `e` in register `r` for `body`.
+    fn bind(&mut self, name: &'h str, e: Ref, r: u8, body: &'h [Ref]) -> R<()> {
+        if let Some(f) = self.as_fn(e) {
+            self.declare(name, r);
+            return self.lambda_into(name, f, r);
+        }
+        // A nil that the body first replaces by a function is never read.
+        if !(e == NIL && self.first_sets_fn(body, name)) {
+            self.expr(e, Dst::Reg(r))?;
+        }
+        self.declare(name, r);
+        Ok(())
+    }
+
+    /// Whether `body` starts by setting `name` to a function: `(set! name (fn ...))`.
+    fn first_sets_fn(&self, body: &[Ref], name: &str) -> bool {
+        match self.src.form(self.edge_form(body, false).unwrap_or(NIL)) {
+            Some(("set!", &[x, v])) => !self.is_bound("set!") && self.src.sym(x) == Some(name) && self.as_fn(v).is_some(),
+            _ => false,
+        }
+    }
+
+    /// The first (or with `last` the last) form of a body, inside any `do` it starts (ends) with:
+    /// the last is the one whose value the body's is.
+    fn edge_form(&self, body: &[Ref], last: bool) -> Option<Ref> {
+        let &edge = if last { body.last() } else { body.first() }?;
+        match self.src.form(edge) {
+            Some(("do", forms)) if !self.is_bound("do") => self.edge_form(forms, last),
+            _ => Some(edge),
+        }
+    }
+
     fn set(&mut self, name: &str, e: Ref, dst: Dst) -> R<()> {
         let m = self.mark();
-        match self.resolve(name)? {
+        let var = self.resolve(name)?;
+        let lambda = self.src.form(e).is_some_and(|(h, _)| h == "fn");
+        if lambda && !matches!(var, Var::Global) && self.once.contains(name) {
+            self.pending_me = Some(name.into());
+        }
+        match var {
             Var::Local(r) if self.writes_last(e) => self.expr(e, Dst::Reg(r))?,
+            // A closure reads nothing as it is made: it goes straight into the local.
+            Var::Local(r) if let Some(f) = self.as_fn(e) => self.lambda_into(name, f, r)?,
             Var::Local(r) => {
                 let t = self.operand(e)?;
                 self.emit(Op::Move, r, t as u16, 0, 0);
@@ -173,6 +209,7 @@ impl<'h> Compiler<'h> {
                 self.global(Op::SetGlobal, t, name)?;
             }
         }
+        self.pending_me = None;
         self.restore(m);
         self.nil(dst)?;
         Ok(())

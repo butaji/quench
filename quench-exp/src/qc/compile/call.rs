@@ -2,7 +2,7 @@
 //! (`Call`, `TailCall` in tail position) and `list` (`NewTable` + `SetList`).
 
 use super::values::{ALL_RESULTS, Out};
-use super::{Compiler, Dst, R};
+use super::{Compiler, Dst, R, Var};
 use crate::block::Ref;
 use crate::op::Op;
 use crate::qc::builder::op_named;
@@ -35,7 +35,34 @@ impl<'h> Compiler<'h> {
     }
 
     pub(super) fn call(&mut self, head: Ref, args: &'h [Ref], dst: Dst) -> R<()> {
+        if dst == Dst::Tail && self.self_jump(head, args)? {
+            return Ok(());
+        }
         self.call_to(head, args, Out::Dst(dst), false).map(drop)
+    }
+
+    /// A tail call of the lambda being compiled, by the name it is the one value of (`once.rs`), is
+    /// a jump to its start with the arguments in the parameters' registers: no callee load and no
+    /// frame reuse. It needs fixed arity and no captured local (a jump would not close them).
+    fn self_jump(&mut self, head: Ref, args: &'h [Ref]) -> R<bool> {
+        let Some(name) = self.src.sym(head) else { return Ok(false) };
+        let f = self.f();
+        if f.vararg || f.me.as_deref() != Some(name) || args.len() != f.arity || f.locals.iter().any(|l| l.captured) {
+            return Ok(false);
+        }
+        if !matches!(self.resolve(name)?, Var::Upval(_)) {
+            return Ok(false);
+        }
+        let m = self.mark();
+        let first = usize::from(self.mark());
+        self.operands(args, false, |_, _, _, _| Ok(false))?;
+        for i in 0..args.len() {
+            self.emit(Op::Move, i as u8, (first + i) as u16, 0, 0);
+        }
+        let back = self.emit_pc(Op::Jmp, 0, 0, 0, 0);
+        self.b().patch_to(back, 0);
+        self.restore(m);
+        Ok(true)
     }
 
     /// A call whose results go to `out`, passing all of the last argument's values when `open`

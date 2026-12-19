@@ -126,16 +126,20 @@ enum Program {
     Awfy(String),
 }
 
-/// What a program's check or report came to.
+/// What a program's check or report came to: an AWFY program's report line, and whether it
+/// keeps the Jones-optimality law.
 enum Outcome {
     Corpus(Result<String, String>),
-    Awfy(String),
+    Awfy(String, bool),
 }
 
 fn run_program(by: Projection, p: &Program) -> Outcome {
     match p {
         Program::Corpus(name) => Outcome::Corpus(check_corpus(by, name)),
-        Program::Awfy(name) => Outcome::Awfy(report_awfy(by, name)),
+        Program::Awfy(name) => {
+            let (line, lawful) = report_awfy(by, name);
+            Outcome::Awfy(line, lawful)
+        }
     }
 }
 
@@ -250,15 +254,19 @@ fn compile_with_lua_qc(name: &str) -> usize {
 }
 
 /// One AWFY program through a projection: whether it prints its expected output, and its
-/// instruction count against lua.qc's (T6).
-fn report_awfy(by: Projection, name: &str) -> String {
+/// instruction count against lua.qc's (T6); whether it keeps the law, Jones optimality: the
+/// residual prints the expected output in no more instructions than lua.qc's compile.
+fn report_awfy(by: Projection, name: &str) -> (String, bool) {
     let want = std::fs::read_to_string(format!("{AWFY_DIR}/{name}.expected")).unwrap();
     let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).unwrap();
     let mut vm = lua_vm(if name == "cd" { b"2" } else { b"1" });
     let got = projection_counted(&mut vm, by, &src, &format!("{name}.lua"));
     match got {
-        Ok((_, got, n)) => format!("{name}: {} {} {n} lua.qc {}", if got == want { "ok" } else { "WRONG" }, label(by), lua_qc_instructions(name)),
-        Err(e) => format!("{name}: {}", e.lines().take(3).collect::<Vec<_>>().join(" | ")),
+        Ok((_, got, n)) => {
+            let hand = lua_qc_instructions(name);
+            (format!("{name}: {} {} {n} lua.qc {hand}", if got == want { "ok" } else { "WRONG" }, label(by)), got == want && n <= hand)
+        }
+        Err(e) => (format!("{name}: {}", e.lines().take(3).collect::<Vec<_>>().join(" | ")), false),
     }
 }
 
@@ -271,7 +279,7 @@ fn label(by: Projection) -> &'static str {
 
 /// Each AWFY program through a projection, one report line each.
 fn awfy(by: Projection) -> Vec<String> {
-    crate::parallel::map(&awfy_names(), |name| report_awfy(by, name))
+    crate::parallel::map(&awfy_names(), |name| report_awfy(by, name).0)
 }
 
 /// T1 on AWFY by the first projection, with T6, on request (QL_P1).
@@ -294,14 +302,21 @@ fn second_projection_of_lua_interp() {
     eprintln!("lua compiler: {} definitions, {} bytes", g.blocks.lines().count(), g.blocks.len());
     let by = Projection::Second(&g.blocks);
     let jobs: Vec<Program> = awfy_names().into_iter().map(Program::Awfy).chain(corpus_names().into_iter().map(Program::Corpus)).collect();
-    let (mut pass, mut fail, mut lines) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut pass, mut fail, mut lines, mut unlawful) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for o in crate::parallel::map(&jobs, |p| run_program(by, p)) {
         match o {
             Outcome::Corpus(Ok(name)) => pass.push(name),
             Outcome::Corpus(Err(why)) => fail.push(why),
-            Outcome::Awfy(line) => lines.push(line),
+            Outcome::Awfy(line, lawful) => {
+                if !lawful {
+                    unlawful.push(line.clone());
+                }
+                lines.push(line);
+            }
         }
     }
     eprintln!("P2 on tests/lua: {} pass, {} fail\n{}", pass.len(), fail.len(), fail.join("\n"));
     eprintln!("P2 on AWFY:\n{}", lines.join("\n"));
+    assert!(fail.is_empty(), "P2 fails on tests/lua");
+    assert!(unlawful.is_empty(), "P2 is not Jones-optimal on AWFY (residual instructions <= lua.qc's):\n{}", unlawful.join("\n"));
 }

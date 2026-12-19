@@ -11,9 +11,12 @@ mod call;
 mod forms;
 mod goto;
 mod loops;
+mod once;
 mod notes;
 mod values;
 mod operators;
+
+use std::collections::HashSet;
 
 use crate::op::Op;
 use crate::proto::{Proto, UpvalDesc};
@@ -49,6 +52,10 @@ struct Func {
     /// The visible labels, and the gotos waiting for theirs.
     labels: Vec<goto::Label>,
     gotos: Vec<goto::Goto>,
+    /// The lambda's own name, when it is the value of a name assigned once (`once.rs`).
+    me: Option<String>,
+    arity: usize,
+    vararg: bool,
 }
 
 /// A loop being compiled: where `break` lands.
@@ -75,6 +82,10 @@ pub struct Compiler<'h> {
     source: String,
     /// Whether the chunk describes a source (`notes.rs`).
     debug: bool,
+    /// The names the chunk assigns exactly once (`once.rs`).
+    once: HashSet<String>,
+    /// The name the next lambda is the value of, set by a `set!` of a once-assigned name.
+    pending_me: Option<String>,
 }
 
 /// Compiles a chunk: a vararg function of no parameters whose body is the list `forms` of `src`
@@ -82,13 +93,14 @@ pub struct Compiler<'h> {
 /// of messages from its code.
 pub fn compile_chunk(heap: &mut dyn Heap, src: &mut Blocks, forms: Ref, name: &str) -> R<Proto> {
     let forms = src.list(forms).ok_or("qc: a chunk is a list of forms")?.to_vec();
-    let forms = crate::qc::expand::expand_all(src, &forms);
+    let forms = crate::qc::expand::expand_all(src, &forms, crate::qc::native::stdlib::PRIM_OPS);
     let forms = src.node_of(&forms);
     let src: &Blocks = src;
     let forms = src.list(forms).unwrap_or_default();
     let debug = notes::has_lines(src, forms);
     let source = if debug { name.into() } else { String::new() };
-    Compiler { heap, src, funcs: Vec::new(), source, debug }.function(name, &[], true, forms)
+    let once = once::assigned_once(src, forms);
+    Compiler { heap, src, funcs: Vec::new(), source, debug, once, pending_me: None }.function(name, &[], true, forms)
 }
 
 /// The symbol `nil`: the source form of nil.
@@ -142,7 +154,8 @@ impl<'h> Compiler<'h> {
     fn function(&mut self, name: &str, params: &[Ref], vararg: bool, body: &[Ref]) -> R<Proto> {
         let arity = u8::try_from(params.len()).map_err(|_| format!("qc: {name} has too many parameters"))?;
         let b = Builder::new(name, arity, vararg);
-        self.funcs.push(Func { b, locals: Vec::new(), upnames: Vec::new(), free: 0, loops: Vec::new(), labels: Vec::new(), gotos: Vec::new() });
+        let me = self.pending_me.take();
+        self.funcs.push(Func { b, locals: Vec::new(), upnames: Vec::new(), free: 0, loops: Vec::new(), labels: Vec::new(), gotos: Vec::new(), me, arity: params.len(), vararg });
         for p in params {
             let r = self.temp()?;
             self.declare(self.sym(*p)?, r);
@@ -178,9 +191,11 @@ impl<'h> Compiler<'h> {
     fn end_scope(&mut self, kept: usize, mark: u8, dst: Dst) {
         let nlabels = self.f().labels.len();
         self.drop_labels(nlabels, kept);
-        let captured = self.f().locals.drain(kept..).any(|l| l.captured);
-        if captured && dst != Dst::Tail {
-            self.emit(Op::Close, mark, 0, 0, 0);
+        let captured = self.f().locals.drain(kept..).filter(|l| l.captured).map(|l| l.reg).min();
+        if let Some(low) = captured
+            && dst != Dst::Tail
+        {
+            self.emit(Op::Close, low, 0, 0, 0);
         }
         self.restore(mark);
     }
@@ -259,7 +274,7 @@ impl<'h> Compiler<'h> {
     }
 
     fn datum(&mut self, t: Ref) -> R<u16> {
-        let v = datum(self.heap, self.src, t);
+        let v = if t == NIL { crate::value::Value::NIL } else { datum(self.heap, self.src, t) };
         self.b().constant(v)
     }
 
@@ -302,9 +317,14 @@ impl<'h> Compiler<'h> {
         Ok(())
     }
 
+    /// The variable `e` names: a symbol other than `nil`.
+    pub(super) fn var_name(&self, e: Ref) -> Option<&'h str> {
+        self.src.sym(e).filter(|_| e != NIL)
+    }
+
     /// `e`'s register: a local's own, or a fresh temporary holding its value.
     fn operand(&mut self, e: Ref) -> R<u8> {
-        if let Some(name) = self.src.sym(e).filter(|_| e != NIL)
+        if let Some(name) = self.var_name(e)
             && let Var::Local(r) = self.resolve(name)?
         {
             return Ok(r);

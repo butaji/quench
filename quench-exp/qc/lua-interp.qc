@@ -12,7 +12,7 @@
 ;
 ; A block runs as (li-block b i env ret brk until): its statements from b[i], `ret` the escape of
 ; the enclosing function, `brk` of the innermost loop, `until` repeat's test, checked at the end
-; in the block's scope.
+; in the block's scope, or FN-END for a function's body, which returns no values at its end.
 
 (define STRUCTURAL '("li-ev" "li-block" "li-statement" "li-region" "li-label" "li-stat" "li-local" "li-effects" "li-if" "li-assign"
                      "li-store" "li-table" "li-fields" "li-items" "li-op" "li-end" "li-return"
@@ -20,10 +20,12 @@
                      "li-local-values" "li-assign-values" "li-forin" "li-forin-body" "li-list" "li-paren" "li-params"))
 
 (define (ic-ev e env) (li-ev e env))
-(define (ic-body f env) (with-return (fn (ret) (li-block (get f 5) KIDS env ret nil nil))))
+(define (ic-body f env) (with-return (fn (ret) (li-block (get f 5) KIDS env ret nil FN-END))))
 
 ; The kids of a node start after its tag and line.
 (define KIDS 3)
+; The `until` of a function's body: its end returns no values.
+(define FN-END #t)
 ; A numeric for's body; one without a step has a nil kid before it, past the end a length sees.
 (define FORNUM-BODY 7)
 
@@ -31,7 +33,7 @@
 
 (define (li-block b i env ret brk until)
   (if (> i (len b))
-      (li-end until env brk)
+      (li-end until env ret brk)
       (let ((p (li-forward b i env)))
         (if p
             (li-region b i p env ret brk until)
@@ -49,9 +51,11 @@
               ((= tag "label") (li-label b i env ret brk until))
               (else (at (get s 2) (li-stat s env ret brk)) (li-block b (+ i 1) env ret brk until)))))
 
-; The end of a block: nil, or for repeat's body its test.
-(define (li-end until env brk)
-  (if until (if (li-ev until env) (throw brk nil)) nil))
+; The end of a block: nil, for repeat's body its test, for a function's body no values.
+(define (li-end until env ret brk)
+  (cond ((= until FN-END) (call* throw ret))
+        (until (if (li-ev until env) (throw brk nil)))
+        (else nil)))
 
 ; local names = exprs: each name a cell of its expression, evaluated in the scope before them.
 (define (li-local s j b i env inner ret brk until)
@@ -271,12 +275,11 @@
 ; The labels the gotos in tree t name, added to acc.
 (define (li-gotos t acc)
   (if (= (kind t) "table")
-      (let ((a (if (= (get t 1) "goto") (list (get t 3) acc) acc)) (i 1))
-        (while (<= i (len t))
-          (set! a (li-gotos (get t i) a))
-          (set! i (+ i 1)))
+      (let ((a (li-gotos-from t 1 (if (= (get t 1) "goto") (list (get t 3) acc) acc))))
         (if (= (get t 1) "fornum") (li-gotos (get t FORNUM-BODY) a) a))
       acc))
+
+(define (li-gotos-from t i acc) (if (> i (len t)) acc (li-gotos-from t (+ i 1) (li-gotos (get t i) acc))))
 
 ; ---- assigned names: a local no assignment names is immutable, so its facts outlive every use ----
 
@@ -293,13 +296,9 @@
 
 ; The names the assignments and function statements in tree t target, added to acc.
 (define (li-assigned t acc)
-  (if (= (kind t) "table")
-      (let ((a (li-assigned-at t acc)) (i 1))
-        (while (<= i (len t))
-          (set! a (li-assigned (get t i) a))
-          (set! i (+ i 1)))
-        a)
-      acc))
+  (if (= (kind t) "table") (li-assigned-from t 1 (li-assigned-at t acc)) acc))
+
+(define (li-assigned-from t i acc) (if (> i (len t)) acc (li-assigned-from t (+ i 1) (li-assigned (get t i) acc))))
 
 (define (li-assigned-at t acc)
   (cond ((= (get t 1) "assign") (li-targets (get t 3) KIDS acc))
@@ -317,4 +316,4 @@
 (define (li-run chunk)
   (let ((names (li-assigned chunk nil)))
     (with-return (fn (ret)
-      (li-block (get chunk 3) KIDS (list MUTS names (list GOTOS (li-member? GOTOS names) nil)) ret nil nil)))))
+      (li-block (get chunk 3) KIDS (list MUTS names (list GOTOS (li-member? GOTOS names) nil)) ret nil FN-END)))))

@@ -22,7 +22,8 @@ pub fn expand(paths: &[String], prims: Vec<(String, String)>) -> R<TokenStream> 
         fulls.push(full.display().to_string());
     }
     let (declared, forms) = defprims(&b, forms)?;
-    let forms = crate::expand::expand_all(&mut b, &forms);
+    let op_rows: Vec<(&str, &str)> = declared.iter().filter_map(|p| p.op.as_deref().map(|op| (p.name.as_str(), op))).collect();
+    let forms = crate::expand::expand_all(&mut b, &forms, &op_rows);
     let facts = analyze(&b, &forms);
     let (ops, ops_track) = crate::defop::load("_")?;
     let rows = declared.iter().map(|p| (p.name.clone(), p.function.clone()));
@@ -31,7 +32,7 @@ pub fn expand(paths: &[String], prims: Vec<(String, String)>) -> R<TokenStream> 
     e.native_names = defnatives(&b, &forms);
     e.single = crate::single::single_valued(&b, &forms, &e.prims);
     let body = e.body(&forms, false)?;
-    Ok(ops_track.add(assemble(&mut e, body, &fulls)).add(prim_natives(&declared)).into())
+    Ok(ops_track.add(assemble(&mut e, body, &fulls)).add(prim_natives(&declared)).add(prim_ops(&op_rows)).into())
 }
 
 /// A `(defprim NAME KIND (PARAM...) RUST-FUNCTION COST)` row (`qc/lib/prims.qc`).
@@ -40,6 +41,8 @@ struct Defprim {
     function: String,
     /// KIND `try-all`: the function returns all its values.
     all: bool,
+    /// A KIND that names an operation (not `try` or `try-all`): the op its calls compile to.
+    op: Option<String>,
 }
 
 /// The program's `defprim` rows, and its other forms.
@@ -49,7 +52,9 @@ fn defprims(b: &Blocks, forms: Vec<crate::block::Ref>) -> R<(Vec<Defprim>, Vec<c
         match b.form(f) {
             Some(("defprim", &[name, kind, _, function, _])) => {
                 let sym = |r| b.sym(r).map(str::to_string).ok_or_else(|| "qc_program!: (defprim NAME KIND (PARAM...) RUST-FUNCTION COST)".to_string());
-                rows.push(Defprim { name: sym(name)?, function: sym(function)?, all: b.sym(kind) == Some(ALL_KIND) });
+                let kind = sym(kind)?;
+                let op = (kind != RETURN_KIND && kind != ALL_KIND).then(|| kind.clone());
+                rows.push(Defprim { name: sym(name)?, function: sym(function)?, all: kind == ALL_KIND, op });
             }
             _ => rest.push(f),
         }
@@ -59,6 +64,15 @@ fn defprims(b: &Blocks, forms: Vec<crate::block::Ref>) -> R<(Vec<Defprim>, Vec<c
 
 /// The KIND of a primitive that returns all its values.
 const ALL_KIND: &str = "try-all";
+/// The KIND of a primitive that returns one value (or raises).
+const RETURN_KIND: &str = "try";
+
+/// `PRIM_OPS`: each operation primitive's name and op, so `expand_all` lowers its calls.
+fn prim_ops(ops: &[(&str, &str)]) -> T {
+    let rows = ops.iter().map(|(name, op)| t().paren(t().commas([t().lit(Literal::string(name)), t().lit(Literal::string(op))])));
+    t().id("pub").id("const").id("PRIM_OPS").p(":").p("&").bracket(t().paren(t().commas([t().p("&").id("str"), t().p("&").id("str")])))
+        .p("=").p("&").bracket(t().commas(rows)).p(";")
+}
 
 /// `PRIMS`: each declared primitive's VM native by QuenchCode name, which bytecode calls
 /// (`primitives::prim_natives!`).

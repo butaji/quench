@@ -27,13 +27,15 @@
             (last (end-pos (opt-int (get-va 2) 2 "string.sub" -1 n) len)))
         (str-sub s first last)))))
 
+; out with the bytes s[i..last] assoc'd at keys 1.. by value (the index offset from first).
+(define (bytes-from s first i last out)
+  (if (<= i last)
+      (bytes-from s first (+ i 1) last (assoc out (+ (- i first) 1) (str-byte s i)))
+      out))
+
 ; The bytes s[first..last] as all values.
 (define (bytes-of s first last)
-  (let ((parts (table)) (i first))
-    (while (<= i last)
-      (put! parts (+ (- i first) 1) (str-byte s i))
-      (set! i (+ i 1)))
-    (return* (spread* parts (+ (- last first) 1)))))
+  (return* (spread* (bytes-from s first first last (table)) (+ (- last first) 1))))
 
 (defnative (string.byte ...)
   (let ((n (nargs)) (s (check-str (get-va 0) 0 "string.byte" (nargs))))
@@ -45,14 +47,16 @@
                 ((>= (- last first) SLICE-MAX) (lib-error "string slice too long"))
                 (else (bytes-of s first last))))))))
 
-(defnative (string.char ...)
-  (let ((n (nargs)) (out "") (i 0))
-    (while (< i n)
-      (let ((c (check-int (get-va i) i "string.char" n)))
+; out with the characters of args[i..n] (checked as ints at their argument indexes) appended.
+(define (chars-from args n i out)
+  (if (< i n)
+      (let ((c (check-int (get args (+ i 1)) i "string.char" n)))
         (if (or (< c 0) (> c BYTE-MAX)) (arg-error i "string.char" "value out of range"))
-        (set! out (if (= i 0) (str-char c) (.. out (str-char c)))))
-      (set! i (+ i 1)))
-    out))
+        (chars-from args n (+ i 1) (if (= i 0) (str-char c) (.. out (str-char c)))))
+      out))
+
+(defnative (string.char ...)
+  (chars-from (list* (...)) (nargs) 0 ""))
 
 (defnative (string.rep ...)
   (let ((n (nargs)))
