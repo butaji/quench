@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use super::build::ENGINE;
 use super::session::root;
 use super::perf;
-use super::session::Session;
 use super::valgrind::ir_all;
 
 const DIR: &str = "bench/prims";
@@ -133,18 +132,10 @@ pub fn command(args: &[String]) -> Result<(), String> {
 /// What counts a run's instructions.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Counter {
-    /// The cost model over the compiled program (`qx cost`): nothing runs.
-    Static,
     /// User instructions retired, from `perf_event_open`: exact and fast, where the host has a PMU.
     Instructions,
     /// callgrind's Ir: exact everywhere, slower.
     Callgrind,
-}
-
-/// A measurement and the counter that made it (`Instructions` falls back to `Callgrind`).
-pub struct Measured {
-    pub per_iteration: f64,
-    pub counter: Counter,
 }
 
 /// Runs `jobs` and counts each with `counter`: callgrind on all cores, perf one after another
@@ -153,34 +144,5 @@ fn run_jobs(jobs: &[(PathBuf, Vec<String>)], counter: Counter) -> Result<Vec<u64
     match counter {
         Counter::Instructions => jobs.iter().map(|(p, a)| perf::instructions(p, a)).collect(),
         _ => ir_all(jobs),
-    }
-}
-
-/// The static cost of the program `name` net of the empty loop's.
-fn static_cost(name: &str) -> Result<f64, String> {
-    let mut s = Session::with_disk_lua()?;
-    let costs = super::opcost::OpCosts::load()?;
-    let mut total = |n: &str| -> Result<f64, String> {
-        let file = root().join(DIR).join(format!("{n}.lua"));
-        let proto = s.compile_lua(&std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?, n)?;
-        Ok(super::cost::reports(&mut s.vm, &proto, &costs).iter().map(|r| f64::from(r.cost)).sum())
-    };
-    Ok(total(name)? - total(EMPTY)?)
-}
-
-/// Cost of one iteration of primitive `name` on the engine beside `qx`, net of the empty loop.
-pub fn measure(name: &str, counter: Counter) -> Result<Measured, String> {
-    if counter == Counter::Static {
-        return Ok(Measured { per_iteration: static_cost(name)?, counter });
-    }
-    let engine = engine()?.to_string_lossy().into_owned();
-    let names = [name.to_string()];
-    match net_ir(&[&engine], &names, counter) {
-        Ok(m) => Ok(Measured { per_iteration: m[name], counter }),
-        Err(_) if counter == Counter::Instructions => {
-            let m = net_ir(&[&engine], &names, Counter::Callgrind)?;
-            Ok(Measured { per_iteration: m[name], counter: Counter::Callgrind })
-        }
-        Err(e) => Err(e),
     }
 }

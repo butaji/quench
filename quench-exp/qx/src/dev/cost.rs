@@ -2,10 +2,10 @@
 //! cost is the sum over its instructions of the fast-path Ir of each (`opcost.rs`, read from the
 //! op Blocks).
 
-use crate::op::{COUNT, NAMES};
-use crate::proto::Proto;
-use crate::qc::disasm;
-use crate::vm::Vm;
+use ql::op::{COUNT, NAMES};
+use ql::proto::Proto;
+use ql::qc::disasm;
+use ql::vm::Vm;
 
 use super::opcost::OpCosts;
 use super::session::{Session, is_lua};
@@ -34,7 +34,7 @@ pub fn reports(vm: &mut Vm, root: &Proto, costs: &OpCosts) -> Vec<Report> {
     out
 }
 
-fn walk(heap: &mut Vm, b: &crate::block::Blocks, costs: &OpCosts, p: &Proto, parent: &str, out: &mut Vec<Report>) {
+fn walk(heap: &mut Vm, b: &ql::block::Blocks, costs: &OpCosts, p: &Proto, parent: &str, out: &mut Vec<Report>) {
     let name = if p.name.is_empty() { "fn" } else { &p.name };
     let base = if parent.is_empty() { name.to_string() } else { format!("{parent}/{name}") };
     let twins = out.iter().filter(|r| r.path.split('#').next() == Some(&base)).count();

@@ -116,7 +116,7 @@ fn check_free(old: &[Phdr], added: &[Phdr]) -> Result<(), String> {
 
 /// `bootstrap` with `segs` added (in ascending address order, above the bootstrap's own).
 pub fn with_segments(bootstrap: &[u8], segs: &[Segment]) -> Result<Vec<u8>, String> {
-    let old = phdrs(bootstrap)?;
+    let old: Vec<Phdr> = phdrs(bootstrap)?.into_iter().filter(|p| p.kind != PT_PHDR).collect();
     let mut out = bootstrap.to_vec();
     pad_to_page(&mut out);
     let table_at = out.len();

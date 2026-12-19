@@ -10,7 +10,7 @@ use std::process::Command;
 use std::time::Instant;
 
 use super::session::{LUA_SOURCES, root};
-use crate::image;
+use ql::image;
 
 /// The binary written when no `-o` is given, under the crate root.
 pub const DEFAULT_OUT: &str = "target/quench";

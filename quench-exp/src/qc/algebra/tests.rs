@@ -4,7 +4,7 @@
 use super::*;
 use crate::vm::ops::PRIMS;
 use crate::qc::mix::{call, shown, vm_with_mix};
-use crate::dev::laws::laws;
+use crate::laws;
 
 laws! {
 

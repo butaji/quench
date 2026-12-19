@@ -13,8 +13,6 @@ use super::valgrind::by_function;
 /// The profile and target directory of the counting build, beside the main target directory.
 const COUNTING_PROFILE: &str = "dev-fast";
 const COUNTING_DIR: &str = "prof";
-/// The line prefix of a count in the counting engine's report (`vm/prof.rs`).
-pub const TAG: &str = "QL-PROF";
 /// Pairs shown.
 const TOP_PAIRS: usize = 20;
 /// A handler function is `...::h_OP`.
@@ -24,7 +22,7 @@ const HANDLER: &str = "::h_";
 fn counts(stderr: &str) -> (HashMap<(String, String), u64>, Vec<String>) {
     let (mut pairs, mut rest) = (HashMap::new(), Vec::new());
     for line in stderr.lines() {
-        match line.strip_prefix(TAG).map(|l| l.split_whitespace().collect::<Vec<_>>()).as_deref() {
+        match line.strip_prefix(ql::vm::PROF_TAG).map(|l| l.split_whitespace().collect::<Vec<_>>()).as_deref() {
             Some(["pair", a, b, n]) => _ = pairs.insert((a.to_string(), b.to_string()), n.parse().unwrap_or(0)),
             _ => rest.push(line.to_string()),
         }

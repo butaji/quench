@@ -8,7 +8,7 @@
 ;   val      DST = f(...)                      a value; nested, an expression
 ;   act      f(...)                            an effect that needs no resume point
 ;   opt      guard: Some(v) => DST = v, then   None => else
-;   refine   an opt guard over an Option a temporary already holds (no call in WAT)
+;   refine   an opt guard over an Option a temporary already holds (no call in the lowered code)
 ;   test     guard: true => then               false => else
 ;   try      DST = f(...)?                     may raise or reenter: the resume point is saved first
 ;   try-act  f(...)?                           as try, without a value

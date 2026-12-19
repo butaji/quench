@@ -12,3 +12,10 @@ version = "0.1.0"
 dependencies = [
  "qc-macro",
 ]
+
+[[package]]
+name = "qx"
+version = "0.1.0"
+dependencies = [
+ "quench-exp",
+]

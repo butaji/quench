@@ -28,6 +28,7 @@ pub mod qc {
 
 /// Invokes `$m!($($extra,)* sources...)` with the Lua compiler's sources in load order, relative
 /// to the crate root: loading them evaluates to `lua-compile`.
+#[macro_export]
 macro_rules! lua_sources {
     ($m:path $(, $extra:tt)*) => {
         $m! { $($extra,)* "qc/lua-scope.qc", "qc/lua-expr.qc", "qc/lua.qc" }
