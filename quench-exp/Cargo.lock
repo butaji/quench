@@ -335,14 +335,6 @@ name = "qc-macro"
 version = "0.1.0"
 
 [[package]]
-name = "quench-exp"
-version = "0.1.0"
-dependencies = [
- "dev-clif",
- "qc-macro",
-]
-
-[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -355,7 +347,8 @@ dependencies = [
 name = "qx"
 version = "0.1.0"
 dependencies = [
- "quench-exp",
+ "dev-clif",
+ "qc-macro",
 ]
 
 [[package]]

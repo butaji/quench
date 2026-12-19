@@ -1,15 +1,14 @@
 [package]
-name = "quench-exp"
+name = "qx"
 version = "0.1.0"
 edition = "2024"
-description = "Quench experimental: QuenchCode + Lua, interpreter only, measured on AWFY. Self-contained: no dependency on the Quench runtime."
+description = "Quench experimental, the only Rust program: the runtime (lib ql, QuenchCode + Lua, interpreter only), its bootstrap binary quench-exp, and the developer tools qx and peak-rss."
 license = "MIT"
+# Explicit targets: the bins are listed below.
+autobins = false
 
-# An independent workspace: no dependency on any other quench crate, nothing outside std. The
-# developer tools (`qx`, `peak-rss`) are the member `qx/`, which depends on this crate.
+# The one workspace: this package and its build-time macro crate.
 [workspace]
-members = ["qx"]
-default-members = [".", "qx"]
 
 [lib]
 name = "ql"
@@ -20,11 +19,20 @@ qc-macro = { path = "qc-macro" }
 # Dev only: the Cranelift printer of the op Blocks (`qx run --clif`). Never in the release binary.
 dev-clif = { path = "dev-clif", optional = true }
 
+# The bootstrap: the runtime binary `qx build` appends the image to. Its entry is the C `main`
+# (no Rust runtime start), so there is no test harness to build.
 [[bin]]
 name = "quench-exp"
-path = "src/main.rs"
-# The entry is the C `main` (no Rust runtime start), so there is no test harness to build.
+path = "src/bin/quench-exp.rs"
 test = false
+
+[[bin]]
+name = "qx"
+path = "src/bin/qx/main.rs"
+
+[[bin]]
+name = "peak-rss"
+path = "src/bin/peak-rss.rs"
 
 [profile.release]
 opt-level = 3
