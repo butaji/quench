@@ -187,8 +187,7 @@ impl Cx<'_, '_> {
     /// The second payload word of the temporary `(t N)`: the base of a (pc, base) pair.
     fn temp_w1(&mut self, items: &[Ref]) -> R<Value> {
         let n = self.prog.int(items[1])?;
-        let t = self.temp(n);
-        Ok(self.b.use_var(t.w1))
+        Ok(self.temp_read(n, 2))
     }
 
     /// Continues at the cell `pc`: its handler is the cell's first word. In region mode a constant

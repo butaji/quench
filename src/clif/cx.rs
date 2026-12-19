@@ -72,6 +72,21 @@ impl Fact {
     }
 }
 
+/// What a path knows of one word of a temporary: its fact and its constant bits (region mode).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct WordFact {
+    pub fact: Option<Fact>,
+    pub konst: Option<i64>,
+}
+
+/// The temporaries' words on a path, by temporary number: (code, w0, w1).
+pub type Temps = HashMap<i64, [WordFact; 3]>;
+
+/// The temporaries whose words both of two paths know alike.
+pub fn meet_temps(a: &Temps, b: &Temps) -> Temps {
+    a.iter().filter(|(n, w)| b.get(n) == Some(w)).map(|(&n, &w)| (n, w)).collect()
+}
+
 /// The registers' kinds on a path, the facts of its values and the tags and guards they came from
 /// (region mode only; a handler outside a region knows nothing).
 #[derive(Clone, Default)]
@@ -87,6 +102,9 @@ pub struct Known {
     pub learn: HashMap<Value, (Vec<Value>, Fact)>,
     /// A select or `if` whose arms are continuations (region mode): a jump target chosen by a condition.
     pub choices: HashMap<Value, Choice>,
+    /// What the path knows of each temporary's words: a temporary is a Variable, so its facts travel
+    /// with it, not with the Value a read returns.
+    pub temps: Temps,
 }
 
 /// One arm of a `Choice`: a constant continuation address, or a nested `Choice` (its value).
@@ -168,7 +186,7 @@ pub fn revertible(op: &str) -> bool {
 }
 
 /// The versions a cell may have: a dispatch past them enters the cell with no kinds assumed.
-pub const MAX_VERSIONS: usize = 4;
+pub const MAX_VERSIONS: usize = 8;
 
 pub struct Cx<'a, 'b> {
     pub b: FunctionBuilder<'b>,
@@ -335,6 +353,24 @@ impl<'a, 'b> Cx<'a, 'b> {
         t
     }
 
+    /// Word `i` of the temporary `n` (0 code, 1 w0, 2 w1): its value, carrying the facts and the
+    /// constant the path knows of it (region mode).
+    pub fn temp_read(&mut self, n: i64, i: usize) -> Value {
+        let t = self.temp(n);
+        let var = [t.code, t.w0, t.w1][i];
+        match self.known.temps.get(&n).map(|w| w[i]) {
+            Some(WordFact { konst: Some(c), .. }) => self.iconst(c),
+            Some(WordFact { fact, .. }) => {
+                let v = self.b.use_var(var);
+                if let Some(f) = fact {
+                    self.known.facts.insert(v, f);
+                }
+                v
+            }
+            None => self.b.use_var(var),
+        }
+    }
+
     /// `i.F()` of a field leaf `(_ F [OFF])`, as an index (unsigned) or signed.
     fn field(&mut self, items: &[Ref], signed: bool) -> R<Value> {
         let p = self.prog;
@@ -423,10 +459,7 @@ impl<'a, 'b> Cx<'a, 'b> {
             "z" => self.field(items, true)?,
             "s" => self.cell_addr(self.host.layout.site),
             "j" => self.fixed_word(self.host.layout.head),
-            "t" => {
-                let t = self.temp(p.int(items[1])?);
-                self.b.use_var(t.w0)
-            }
+            "t" => self.temp_read(p.int(items[1])?, 1),
             other => return Err(format!("{}: unknown leaf {other}", self.op)),
         })
     }
@@ -454,10 +487,15 @@ impl<'a, 'b> Cx<'a, 'b> {
         let items = p.list(dst)?;
         match p.sym(items[0])? {
             "t" => {
-                let t = self.temp(p.int(items[1])?);
+                let n = p.int(items[1])?;
+                let t = self.temp(n);
                 self.b.def_var(t.code, code);
                 self.b.def_var(t.w0, w0);
                 self.b.def_var(t.w1, w1);
+                if self.region.is_some() {
+                    let words = [code, w0, w1].map(|v| WordFact { fact: self.fact(v), konst: self.constant(v) });
+                    self.known.temps.insert(n, words);
+                }
             }
             "r" => {
                 let index = self.reg_index(items);

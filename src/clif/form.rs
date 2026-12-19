@@ -5,7 +5,7 @@
 use cranelift_codegen::ir::{Block, InstBuilder, Value};
 
 use crate::clif::call::SOME;
-use crate::clif::cx::{Cx, Fact, Known, Path, meet};
+use crate::clif::cx::{Cx, Fact, Known, Path, meet, meet_temps};
 use crate::clif::model::Kind;
 use crate::clif::R;
 use crate::block::Ref;
@@ -190,7 +190,7 @@ impl Cx<'_, '_> {
         self.known = match (tf.ends, ef.ends) {
             (true, false) => else_known,
             (false, true) => then_known,
-            _ => Known { env: meet(&then_known.env, &else_known.env), ..snap },
+            _ => Known { env: meet(&then_known.env, &else_known.env), temps: meet_temps(&then_known.temps, &else_known.temps), ..snap },
         };
         if !ends {
             self.b.switch_to_block(join);
@@ -218,8 +218,7 @@ impl Cx<'_, '_> {
             }
             Kind::Refine => {
                 let n = p.int(p.list(g[3])?[1])?;
-                let t = self.temp(n);
-                let (code, w0, w1) = (self.b.use_var(t.code), self.b.use_var(t.w0), self.b.use_var(t.w1));
+                let (code, w0, w1) = (self.temp_read(n, 0), self.temp_read(n, 1), self.temp_read(n, 2));
                 self.bind_on_success(g[2], code, w0, w1, then, other)?;
             }
             _ => return Err(format!("{}: {name} is not a guard", self.op)),
