@@ -8,7 +8,7 @@ use crate::op::Op;
 
 /// The special forms' names: a list with one of these heads (unshadowed) is not a call.
 const SPECIALS: &[&str] = &[
-    "define", "fn", "let", "if", "cond", "and", "or", "do", "set!", "while", "for", "forin", "break", "return", "return*", "call*", "let-values",
+    "define", "fn", "let", "letrec*", "if", "cond", "and", "or", "do", "set!", "while", "for", "forin", "break", "return", "return*", "call*", "let-values",
     "set-values!", "label", "goto", "quote", "nargs", "get-va", "va-from",
 ];
 
@@ -50,6 +50,7 @@ impl<'h> Compiler<'h> {
             "define" => self.define(args, dst),
             "fn" => self.value(dst, |c, r| c.lambda_into("fn", args, r)),
             "let" => self.let_(args, dst),
+            "letrec*" => self.letrec(args, dst),
             "if" => arity(s, args, 2, 3).and_then(|_| self.if_(args, dst)),
             "cond" => self.cond(args, dst),
             "and" | "or" => self.logic(s == "and", args, dst),
@@ -147,6 +148,38 @@ impl<'h> Compiler<'h> {
                 _ => self.temp()?,
             };
             self.bind(name, e, r, body)?;
+        }
+        self.body(body, dst)?;
+        self.end_scope(kept, m, dst);
+        Ok(())
+    }
+
+    /// `(letrec* ((name e)...) body...)`: every name is a register, nil until its init runs; the
+    /// inits run in order and each sees every name, so they may be mutually recursive.
+    fn letrec(&mut self, args: &'h [Ref], dst: Dst) -> R<()> {
+        let (&bindings, body) = args.split_first().ok_or("qc: (letrec*) needs bindings")?;
+        let (kept, m) = (self.f().locals.len(), self.mark());
+        let mut pairs: Vec<(&'h str, Ref)> = Vec::new();
+        for &binding in self.list(bindings)? {
+            let &[name, e] = self.list(binding)? else { return Err("qc: a letrec* binding is (name expr)".into()) };
+            let name = self.sym(name)?;
+            if pairs.iter().any(|&(n, _)| n == name) {
+                return Err(format!("qc: letrec* binds {name} twice"));
+            }
+            pairs.push((name, e));
+        }
+        let mut regs = Vec::with_capacity(pairs.len());
+        for &(name, _) in &pairs {
+            let r = self.temp()?;
+            self.nil(Dst::Reg(r))?;
+            self.declare(name, r);
+            regs.push(r);
+        }
+        for (&(name, e), r) in pairs.iter().zip(regs) {
+            match self.as_fn(e) {
+                Some(f) => self.lambda_into(name, f, r)?,
+                None => self.expr(e, Dst::Reg(r))?,
+            }
         }
         self.body(body, dst)?;
         self.end_scope(kept, m, dst);

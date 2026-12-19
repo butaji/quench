@@ -1,11 +1,11 @@
 //! The standard library as bytecode, from its sources: what a dev session runs once it adopted a
 //! `qc/lib` edited on disk (`disk`), so the edit takes effect without rustc.
 //!
-//! The sources are one module, compiled by the QuenchCode compiler: a function of the primitives'
-//! table and of a table the natives go in. Its `defprim` rows bind their primitives, and its
-//! definitions and natives are its locals (the library's own names, out of Lua's globals); each
-//! `defnative` also puts its native in the natives' table, which then registers them by qualified
-//! name as the native library does.
+//! The sources are one module, compiled by the QuenchCode compiler: a function of one input vector
+//! (the primitives' table, then the exports of the files it imports) returning the exports of its
+//! definitions, then the natives it defines. Its `defprim` rows bind their primitives, and its
+//! definitions are a `letrec*` (the library's own names, out of Lua's globals); the natives are
+//! registered by qualified name as the native library does.
 //!
 //! A native is a function Lua calls without a frame of its own: `(native-fn f)` makes the closure
 //! `f` one, a native (`enter`) that calls it. Errors name and place a native's caller, so the
@@ -20,17 +20,18 @@ use crate::qc::{boot, native, primitives};
 use crate::value::Value;
 use crate::vm::{Args, NativeFn, Vm};
 
-/// The module's parameters: the primitives' table and the natives'.
+/// The module's parameter: the input vector. Its slot `PRIMS_SLOT` is the primitives' table, and
+/// its slots from `FIRST_IMPORT_SLOT` the exports of the earlier files it imports, by position.
+const INPUT: &str = "%in";
 const PRIMS: &str = "%prims";
-const NATIVES: &str = "%natives";
+const PRIMS_SLOT: usize = 1;
+const FIRST_IMPORT_SLOT: usize = 2;
 /// The primitive that makes a closure a native, and the global table from each such native to
 /// its closure.
 const NATIVE_FN: &str = "native-fn";
 const CLOSURES: &str = "lib%closures";
-/// The module's third parameter: the exports of the earlier files it imports, by position.
-const IMPORTS: &str = "%imports";
-/// The module's parameters, which are its locals' registers too.
-const PARAMS: usize = 3;
+/// The module's parameter, which is a local's register too.
+const PARAMS: usize = 1;
 
 fn closures(vm: &mut Vm) -> Value {
     vm.get_global(CLOSURES)
@@ -62,11 +63,12 @@ pub const ENTRIES: &[(&str, NativeFn)] = &[("lib%enter", enter), (NATIVE_FN, nat
 /// exports.
 type Export = (String, usize, usize);
 
-/// A file compiled as a module: its text, the names it defines in order, and the imports its text
-/// mentions.
+/// A file compiled as a module: its text, the names it exports in order (its natives among them),
+/// which of those are natives, and the imports its text mentions.
 struct Module {
     text: String,
     names: Vec<String>,
+    natives: Vec<String>,
     imports: Vec<Export>,
 }
 
@@ -97,55 +99,49 @@ fn imports_of(src: &str, own: &[String], exports: &[Export]) -> Vec<Export> {
     out
 }
 
-/// The module text of the library's file `src`: its forms, bound as described above. Its imports
-/// are bound from the module's third parameter, and it returns the list of its names.
+/// The module text of the library's file `src`: a function of its input vector whose `letrec*`
+/// binds, in order, its primitives, its imports, its definitions and its other top-level forms
+/// (each as a binding for its effect), and which returns its exports and then its natives' closures
+/// made native.
 fn module(src: &str, exports: &[Export]) -> Result<Module, String> {
     let mut b = Blocks::default();
     let forms = crate::qc::reader::read_all(&mut b, src.as_bytes())?;
     let items = b.list(forms).unwrap_or_default().to_vec();
     let names: Vec<String> = items.iter().filter_map(|&f| defined(&b, f)).collect();
+    let natives: Vec<String> = items.iter().filter(|&&f| matches!(b.form(f), Some(("defnative", _)))).filter_map(|&f| defined(&b, f)).collect();
     let imports = imports_of(src, &names, exports);
-    let mut binds = vec![format!("({NATIVE_FN} (get {PRIMS} \"{NATIVE_FN}\"))")];
-    binds.extend(imports.iter().enumerate().map(|(j, e)| format!("({} (get {IMPORTS} {}))", e.0, j + 1)));
-    let mut body = String::new();
-    for &f in &items {
+    let mut binds = vec![format!("({PRIMS} (get {INPUT} {PRIMS_SLOT}))"), format!("({NATIVE_FN} (get {PRIMS} \"{NATIVE_FN}\"))")];
+    binds.extend(imports.iter().enumerate().map(|(j, e)| format!("({} (get {INPUT} {}))", e.0, j + FIRST_IMPORT_SLOT)));
+    for (k, &f) in items.iter().enumerate() {
         match b.form(f) {
             Some(("defprim", [name, ..])) => {
                 let name = text(&b, *name);
                 binds.push(format!("({name} (get {PRIMS} \"{name}\"))"));
             }
-            Some((head @ ("define" | "defnative"), [target, rest @ ..])) => {
-                let name = definition(&b, *target, rest, &mut body)?;
-                binds.push(format!("({name} nil)"));
-                if head == "defnative" {
-                    body.push_str(&format!("(put! {NATIVES} \"{name}\" ({NATIVE_FN} {name}))\n"));
-                }
-            }
-            _ => body.push_str(&format!("{}\n", text(&b, f))),
+            Some(("define" | "defnative", [target, rest @ ..])) => binds.push(definition(&b, *target, rest)?),
+            _ => binds.push(format!("(%effect{k} {})", text(&b, f))),
         }
     }
     if binds.len() + PARAMS > MAX_REGS {
         return Err(format!("defines {} names, over {MAX_REGS} registers", binds.len() + PARAMS));
     }
-    let exported = names.join(" ");
-    let text = format!("(fn ({PRIMS} {NATIVES} {IMPORTS})\n(let ({})\n{body}(list {exported})))\n", binds.join(" "));
-    Ok(Module { text, names, imports })
+    let closures: Vec<String> = natives.iter().map(|n| format!("({NATIVE_FN} {n})")).collect();
+    let results = names.iter().cloned().chain(closures).collect::<Vec<_>>().join(" ");
+    let text = format!("(fn ({INPUT})\n(letrec* ({})\n(list {results})))\n", binds.join("\n"));
+    Ok(Module { text, names, natives, imports })
 }
 
-/// `(define (name params...) body...)` or `(define name e)` as the assignment of the local
-/// `name`, onto `out`: the name.
-fn definition(b: &Blocks, target: Ref, rest: &[Ref], out: &mut String) -> Result<String, String> {
+/// `(define (name params...) body...)` or `(define name e)` as its binding `(name value)`.
+fn definition(b: &Blocks, target: Ref, rest: &[Ref]) -> Result<String, String> {
     let forms = rest.iter().map(|&r| text(b, r)).collect::<Vec<_>>().join(" ");
-    let (name, value) = match b.list(target) {
+    Ok(match b.list(target) {
         Some([name, params @ ..]) => {
             let params = params.iter().map(|&p| text(b, p)).collect::<Vec<_>>().join(" ");
-            (text(b, *name), format!("(fn ({params}) {forms})"))
+            format!("({} (fn ({params}) {forms}))", text(b, *name))
         }
         Some([]) => return Err("(define ()) needs a name".into()),
-        None => (text(b, target), forms),
-    };
-    out.push_str(&format!("(set! {name} {value})\n"));
-    Ok(name)
+        None => format!("({} {forms})", text(b, target)),
+    })
 }
 
 fn text(b: &Blocks, r: Ref) -> String {
@@ -154,33 +150,44 @@ fn text(b: &Blocks, r: Ref) -> String {
     out
 }
 
-/// The files of the library loaded so far: the primitives' and the natives' tables, the exports
-/// table of each file (rooted in the VM's registry).
+/// The files of the library loaded so far: the primitives' table, the exports table of each file
+/// (rooted in the VM's registry) and the natives to register, each by its export.
 struct Loader {
     prims: Value,
-    natives: Value,
     tables: Vec<Value>,
+    natives: Vec<Export>,
 }
 
 impl Loader {
-    /// Runs file `path`'s module `m` (compiled to `proto`) with its imports and records its
-    /// exports.
+    /// Runs file `path`'s module `m` (compiled to `proto`) on its input vector (the primitives
+    /// and the imports) and records its exports and natives.
     fn file(&mut self, vm: &mut Vm, path: &str, m: Module, proto: Proto) -> Result<(), String> {
         let f = boot::run(vm, proto)?.first().copied().ok_or("the library module has no value")?;
         vm.registry.push(f);
-        let imports = vm.table();
-        vm.registry.push(imports);
-        for (j, e) in m.imports.iter().enumerate() {
-            let slot = vm.int(e.2 as i64 + 1);
-            let v = vm.get(self.tables[e.1], slot);
-            let k = vm.int(j as i64 + 1);
-            vm.set(imports, k, v).map_err(|e| format!("{path}: {}", show(vm, e)))?;
-        }
-        let r = vm.call(f, &[self.prims, self.natives, imports]).map_err(|e| format!("{path}: {}", show(vm, e)))?;
+        let input = self.input(vm, path, &m.imports)?;
+        let r = vm.call(f, &[input]).map_err(|e| format!("{path}: {}", show(vm, e)))?;
         let t = r.first().copied().ok_or("the library module returns no exports")?;
         vm.registry.push(t);
         self.tables.push(t);
+        let file = self.tables.len() - 1;
+        let base = m.names.len();
+        self.natives.extend(m.natives.into_iter().enumerate().map(|(i, n)| (n, file, base + i)));
         Ok(())
+    }
+
+    /// The module's input vector: the primitives, then the imports' exports by position.
+    fn input(&self, vm: &mut Vm, path: &str, imports: &[Export]) -> Result<Value, String> {
+        let input = vm.table();
+        vm.registry.push(input);
+        let k = vm.int(PRIMS_SLOT as i64);
+        vm.set(input, k, self.prims).map_err(|e| format!("{path}: {}", show(vm, e)))?;
+        for (j, e) in imports.iter().enumerate() {
+            let from = vm.int(e.2 as i64 + 1);
+            let v = vm.get(self.tables[e.1], from);
+            let k = vm.int((j + FIRST_IMPORT_SLOT) as i64);
+            vm.set(input, k, v).map_err(|e| format!("{path}: {}", show(vm, e)))?;
+        }
+        Ok(input)
     }
 }
 
@@ -204,8 +211,8 @@ fn modules<'a>(files: &[(&'a str, &str)]) -> Result<Vec<(&'a str, Module)>, Stri
 const IMAGES: &str = "stdlib";
 
 /// Opens the library of `files` (each a path and its text, in load order) on `vm`: each file is
-/// compiled as a module, run with the primitives, the natives' table and the exports it imports,
-/// and the natives the modules made are registered.
+/// compiled as a module, run on the primitives and the exports it imports, and its natives are
+/// registered.
 pub fn open(vm: &mut Vm, files: &[(&str, &str)]) -> Result<(), String> {
     primitives::register(vm);
     let modules = modules(files)?;
@@ -218,17 +225,14 @@ pub fn open(vm: &mut Vm, files: &[(&str, &str)]) -> Result<(), String> {
     crate::lib::set_field_fn(vm, prims, NATIVE_FN, native_fn);
     let closures = vm.table();
     vm.set_global(CLOSURES, closures);
-    let natives = vm.table();
-    vm.registry.push(natives);
-    let mut loader = Loader { prims, natives, tables: Vec::new() };
+    let mut loader = Loader { prims, tables: Vec::new(), natives: Vec::new() };
     for ((path, m), proto) in modules.into_iter().zip(compiled) {
         loader.file(vm, path, m, proto)?;
     }
-    let mut key = Value::NIL;
-    while let Some((k, v)) = vm.next(natives, key).map_err(|e| show(vm, e))? {
-        let name = vm.str_bytes(k).map(|s| String::from_utf8_lossy(s).into_owned()).unwrap_or_default();
+    for (name, file, pos) in loader.natives {
+        let slot = vm.int(pos as i64 + 1);
+        let v = vm.get(loader.tables[file], slot);
         crate::lib::register_value(vm, &name, v);
-        key = k;
     }
     vm.registry.truncate(mark);
     Ok(())

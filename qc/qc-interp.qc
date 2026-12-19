@@ -7,7 +7,8 @@
 
 (define STRUCTURAL '("qi-ev" "qi-form" "qi-body" "qi-let" "qi-cond" "qi-logic" "qi-special" "qi-prim"
                      "qi-list" "qi-concat" "qi-define-or-exit" "qi-while" "qi-for" "qi-fn" "qi-return" "qi-return-values" "qi-list*"
-                     "qi-let-values" "qi-set-values" "qi-forin" "qi-forin-body" "qi-va-view" "ic-ev" "ic-body"))
+                     "qi-let-values" "qi-set-values" "qi-forin" "qi-forin-body" "qi-va-view" "ic-ev" "ic-body"
+                     "qi-cells" "qi-inits"))
 
 (define (ic-ev e env) (qi-ev e env))
 ; A function's body, where (return e) leaves it with e: an escape only when the body returns, so
@@ -55,7 +56,7 @@
 
 (define QI-SPECIAL (qi-tags '("quote" "if" "cond" "and" "or" "do" "let" "set!" "while" "define" "fn"
                               "return" "break" "for" "send" "call*" "return*" "list*" "let-values"
-                              "set-values!" "forin")))
+                              "set-values!" "forin" "letrec*")))
 (define QI-PRIMS (qi-tags '("+" "-" "*" "/" "//" "%" "^" "&" "|" "~" "<<" ">>" "=" "<" "<=" ">" ">="
                             "not" "len" "get" "put!" ".." "list" "table")))
 
@@ -79,6 +80,7 @@
         ((= h "or") (qi-logic #f e 2 env))
         ((= h "do") (qi-body e 2 env))
         ((= h "let") (qi-let (get e 2) 1 e env))
+        ((= h "letrec*") (qi-letrec e env))
         ((= h "set!") (ic-set (get e 2) (qi-ev (get e 3) env) env))
         ((= h "while") (qi-while e env))
         (else (qi-define-or-exit h e env))))
@@ -187,6 +189,23 @@
       (qi-body e 3 env)
       (let ((c (cell (qi-ev (get (get bs i) 2) env) (get (get bs i) 1))))
         (qi-let bs (+ i 1) e (list (get (get bs i) 1) c env)))))
+
+; (letrec* ((x e)...) body...): a cell per name, nil until its init runs; each init sees every cell.
+(define (qi-letrec e env) (qi-cells e 1 env))
+
+(define (qi-cells e i env)
+  (let ((bs (get e 2)))
+    (if (> i (len bs))
+        (do (qi-inits bs 1 env) (qi-body e 3 env))
+        (let ((unset nil) (c (cell unset (get (get bs i) 1))))
+          (qi-cells e (+ i 1) (list (get (get bs i) 1) c env))))))
+
+(define (qi-inits bs i env)
+  (if (> i (len bs))
+      nil
+      (let ((c (ic-lookup env (get (get bs i) 1))))
+        (cell-set! c (qi-ev (get (get bs i) 2) env))
+        (qi-inits bs (+ i 1) env))))
 
 (define (qi-prim op e env)
   (let ((n (- (len e) 1)))
