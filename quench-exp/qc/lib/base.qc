@@ -22,14 +22,18 @@
           (if (or (< b BASE-MIN) (> b BASE-MAX)) (arg-error 1 "tonumber" "base out of range"))
           (parse-radix v b)))))
 
+; Writes args[i..n] to the output, tab-separated (print's loop).
+(define (print-from args n i)
+  (if (< i n)
+      (do (if (> i 0) (write "\t"))
+          (write (to-string (get args (+ i 1))))
+          (print-from args n (+ i 1)))
+      nil))
+
 (defnative (print ...)
-  (let ((n (nargs)) (i 0))
-    (while (< i n)
-      (if (> i 0) (write "\t"))
-      (write (to-string (get-va i)))
-      (set! i (+ i 1)))
-    (write "\n")
-    (return)))
+  (print-from (list* (...)) (nargs) 0)
+  (write "\n")
+  (return))
 
 (define PAIRS-EVENT "__pairs")
 (define PROTECTED-EVENT "__metatable")
