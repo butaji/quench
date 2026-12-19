@@ -3,7 +3,7 @@
 //! read from disk when used: an edit takes effect on the next run, with no rebuild. The programs
 //! the release binary runs are compiled into it instead (`native`).
 
-use crate::dev::session::root;
+use crate::root;
 
 /// A program: its files relative to the crate root, in load order.
 #[derive(Clone, Copy)]

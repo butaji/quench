@@ -26,4 +26,12 @@
     (put! o "k" 5)
     (put! o "m" (fn (self x) (+ (get self "k") x)))
     (send o "m" 3)))
-(list (forin-sum 5) (forin-break 10) (forin-closures 4) (repeat-until 7) (for-step) (root 49) (= (nothing) nil) (method))
+; Self tail calls run in constant stack, through if, cond, let, and and or: a loop of this many
+; iterations overflows any stack a call would grow.
+(define TAIL-DEPTH 10000000)
+(define (count-if n acc) (if (= n 0) acc (count-if (- n 1) (+ acc 1))))
+(define (count-cond n acc) (cond ((= n 0) acc) (else (let ((m (- n 1))) (count-cond m (+ acc 1))))))
+(define (count-or n) (or (= n 0) (count-or (- n 1))))
+(define (count-and n) (and (> n 0) (count-and (- n 1))))
+(list (forin-sum 5) (forin-break 10) (forin-closures 4) (repeat-until 7) (for-step) (root 49) (= (nothing) nil) (method)
+      (count-if TAIL-DEPTH 0) (count-cond TAIL-DEPTH 0) (count-or TAIL-DEPTH) (count-and TAIL-DEPTH))

@@ -6,6 +6,8 @@ use std::process::Command;
 
 use super::session::root;
 
+/// The package of the engine: the root package of the workspace.
+const PACKAGE: &str = "quench-exp";
 /// The binary the programs under measurement run on.
 pub const ENGINE: &str = "quench-exp";
 
@@ -28,12 +30,14 @@ pub fn engine_in(dir: &Path, profile: &str) -> Result<PathBuf, String> {
 /// Returns the build's output so a caller can show errors.
 pub fn cargo(profile: &str, dir: &Path, features: &[&str], with_qx: bool) -> Command {
     let mut c = Command::new("cargo");
-    c.current_dir(root()).env("RUSTC_BOOTSTRAP", "1").args(["build", "--profile", profile, "--target-dir"]).arg(dir).args(["--bin", ENGINE]);
+    c.current_dir(root()).env("RUSTC_BOOTSTRAP", "1").args(["build", "--profile", profile, "--target-dir"]).arg(dir);
+    c.args(["-p", PACKAGE, "--bin", ENGINE]);
     if with_qx {
-        c.args(["--bin", "qx"]);
+        c.args(["-p", "qx", "--bin", "qx"]);
     }
     if !features.is_empty() {
-        c.arg("--features").arg(features.join(","));
+        let qualified: Vec<String> = features.iter().map(|f| format!("{PACKAGE}/{f}")).collect();
+        c.arg("--features").arg(qualified.join(","));
     }
     c
 }

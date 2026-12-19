@@ -6,9 +6,9 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use crate::block::read::Atom;
-use crate::block::{Blocks, Ref};
-use crate::qc::reader::read_all;
+use ql::block::read::Atom;
+use ql::block::{Blocks, Ref};
+use ql::qc::reader::read_all;
 
 use super::session::root;
 

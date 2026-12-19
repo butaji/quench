@@ -25,6 +25,7 @@ pub fn expand(paths: &[String], prims: Vec<(String, String)>) -> R<TokenStream> 
     let facts = analyze(&b, &forms);
     let (ops, ops_track) = crate::defop::load("_")?;
     let mut e = Emit::new(&facts, &b, &ops, prims.into_iter().collect::<HashMap<_, _>>());
+    e.native_names = defnatives(&b, &forms);
     e.single = crate::single::single_valued(&b, &forms, &e.prims);
     let body = e.body(&forms, false)?;
     Ok(ops_track.add(assemble(&mut e, body, &fulls)).into())
@@ -51,8 +52,41 @@ fn assemble(e: &mut Emit, init_body: T, paths: &[String]) -> T {
     let lambdas = e.functions();
     let multi = e.facts.multi;
     let mut out = uses.add(track).add(konst_struct(e.strings.len(), e.data.len())).add(program_cell());
-    out = out.add(init(init_body)).add(dispatch(lambdas)).add(call_native(multi)).add(install(e));
+    out = out.add(init(init_body)).add(dispatch(lambdas)).add(call_native(multi)).add(natives(e, multi)).add(install(e));
     e.items.iter().fold(out, |acc, item| acc.add(item.clone()))
+}
+
+/// Each `defnative`'s VM native, `NAME_native`, which calls its function's entry directly, and
+/// `NATIVES`, the program's natives by QuenchCode name.
+fn natives(e: &Emit, multi: bool) -> T {
+    let mut out = t();
+    let mut rows = Vec::new();
+    for n in &e.natives {
+        let rust = native_name(&n.name);
+        let fixed = (0..n.params).map(|i| call(&["rt", "arg"], [ident("av"), t().usize(i)]));
+        let va = n.vararg.then(|| call(&["rt", "varargs"], [ident("av"), t().usize(n.params)]));
+        let args = [ident("vm"), ident("k"), t().path(&["Value", "NIL"])].into_iter().chain(fixed).chain(va);
+        let r = crate::tokens::let_("r", tried(call(&[&crate::emit::fn_name(n.lambda)], args)));
+        out = out.add(native(&rust, r, multi && !e.single.contains(&n.name)));
+        rows.push(t().paren(t().commas([t().lit(Literal::string(&n.name)), ident(&rust)])));
+    }
+    let ty = t().p("&").bracket(t().paren(t().commas([t().p("&").id("str"), t().path(&["crate", "vm", "NativeFn"])])));
+    out.id("pub").id("const").id("NATIVES").p(":").add(ty).p("=").p("&").bracket(t().commas(rows)).p(";")
+}
+
+/// `NAME_native`: the QuenchCode name with every character Rust identifiers lack as `_`.
+pub(crate) fn native_name(name: &str) -> String {
+    let id: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    format!("{id}_native")
+}
+
+/// The top-level `defnative` names of `forms`.
+fn defnatives(b: &Blocks, forms: &[crate::block::Ref]) -> Vec<String> {
+    let name = |&f: &crate::block::Ref| match b.form(f)? {
+        ("defnative", &[sig, ..]) => b.sym(*b.list(sig)?.first()?).map(str::to_string),
+        _ => None,
+    };
+    forms.iter().filter_map(name).collect()
 }
 
 fn result() -> T {

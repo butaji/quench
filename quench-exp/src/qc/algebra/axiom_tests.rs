@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::qc::mix::{call, data, list, shown, text, vm_with_mix};
-use crate::dev::laws::laws;
+use crate::laws;
 
 laws! {
 

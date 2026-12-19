@@ -2,8 +2,8 @@
 //! `quench-exp` runs it, under the Lua compiler built from `qc/lua-*.qc` now; QuenchCode prints
 //! the value of its last form, if it has one.
 
-use crate::lua::load::{run_script, set_arg};
-use crate::value::Value;
+use ql::lua::load::{run_script, set_arg};
+use ql::value::Value;
 
 use super::session::{Session, is_lua};
 
@@ -25,7 +25,7 @@ fn run_qc(file: &str, args: &[String]) -> Result<Session, String> {
     // Compiled before `arg` is set: a compiler built from disk runs in the program's globals.
     let proto = s.compile_qc(&src, file)?;
     set_arg(&mut s.vm, args);
-    let values = crate::qc::boot::run(&mut s.vm, proto)?;
+    let values = ql::qc::boot::run(&mut s.vm, proto)?;
     if let Some(&v) = values.first().filter(|&&v| v != Value::NIL) {
         let text = s.show(v);
         s.vm.write(text.as_bytes());

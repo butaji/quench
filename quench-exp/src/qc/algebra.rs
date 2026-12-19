@@ -5,8 +5,8 @@
 
 use std::time::Instant;
 
-use crate::dev::session::root;
 pub use crate::qc::disk::read as source;
+use crate::root;
 use crate::qc::mix::{call, data, load_source};
 use crate::qc::{mixrt, primitives};
 use crate::value::Value;
@@ -23,29 +23,34 @@ pub const BUDGETS: &str = "qc/budgets.qc";
 /// Where the op Blocks are defined (the `qc_ops!` of vm/ops.rs prints the handlers from them).
 pub const OPS_DIR: &str = "qc/ops";
 
-/// Loads the algebras, the budgets and the op Blocks (with the prims' kinds and costs) into a VM
-/// that has the scheme (mix's, or `FOLD`).
+/// The fields of the op model (`ops-model`), each bound as the global of its name.
+const MODEL: [&str; 6] = ["OP-BLOCKS", "OP-NAMES", "DEFBLOCKS", "PRIM-KIND", "PRIM-COST", "BUDGETS"];
+
+/// Loads the algebras, then the op model of the budgets and the op Blocks (with the prims' kinds
+/// and costs), into a VM that has the scheme (mix's, or `FOLD`). The model is a value the pure
+/// `ops-model` makes; binding its fields as globals is this host's one effect.
 pub fn load(vm: &mut Vm) -> Result<(), String> {
     ALGEBRAS.iter().try_for_each(|p| load_source(vm, &source(p)?, p).map(drop))?;
-    load_defs(vm, BUDGETS)?;
-    load_ops(vm)
+    let forms = data(vm, &model_sources()?.concat())?;
+    let model = call(vm, "ops-model", &[forms])?;
+    vm.registry.push(model);
+    for field in MODEL {
+        let k = vm.string(field.as_bytes());
+        let v = vm.get(model, k);
+        vm.set_global(field, v);
+    }
+    Ok(())
 }
 
-/// Loads `defop`/`defblock`/`defprim`/`defbudget` forms (`load-ops!`) from one file.
-fn load_defs(vm: &mut Vm, path: &str) -> Result<(), String> {
-    let forms = data(vm, &source(path)?)?;
-    call(vm, "load-ops!", &[forms]).map(drop)
-}
-
-/// Loads every op Block of `OPS_DIR`, so `cost-of` and the other queries read them.
-fn load_ops(vm: &mut Vm) -> Result<(), String> {
+/// qc/budgets.qc and every op file of `OPS_DIR`, in name order.
+fn model_sources() -> Result<Vec<String>, String> {
     let mut files: Vec<String> = std::fs::read_dir(root().join(OPS_DIR))
         .map_err(|e| e.to_string())?
         .filter_map(|e| Some(format!("{OPS_DIR}/{}", e.ok()?.file_name().to_str()?)))
         .filter(|f| f.ends_with(".qc"))
         .collect();
     files.sort();
-    files.iter().try_for_each(|f| load_defs(vm, f))
+    std::iter::once(BUDGETS.to_string()).chain(files).map(|f| source(&f)).collect()
 }
 
 /// The algebras for a builder, as Rust calls: a VM with the compiler primitives, the scheme, the

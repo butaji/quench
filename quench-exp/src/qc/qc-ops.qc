@@ -104,16 +104,31 @@
            (let ((decided (test-logic all e (- n 1) (not all))))
              (expr (get e n) dst)
              (land decided)))
+          ((= dst TAIL) (logic-tail all e (temp)))
           (else (value dst (fn (r) (logic-into all e r)))))))
 
 (define (logic-into all e r)
+  (let ((done (deciders all e r)))
+    (expr (get e (len e)) r)
+    (land done)))
+
+; In tail position the last operand is too (a call there is a TailCall); a deciding operand
+; returns its own value.
+(define (logic-tail all e r)
+  (let ((done (deciders all e r)))
+    (expr (get e (len e)) TAIL)
+    (land done)
+    (emit qc-p "Return1" r 0 0 0)
+    (restore r)))
+
+; Each operand but the last into r, with the jump taken when it decides an and (all) or or.
+(define (deciders all e r)
   (let ((done (table)) (i 2) (n (len e)))
     (while (< i n)
       (expr (get e i) r)
       (put! done (+ (len done) 1) (emit qc-p "Test" r 0 (if all 1 0) 0))
       (set! i (+ i 1)))
-    (expr (get e n) r)
-    (land done)))
+    done))
 
 ; ---- operators ----
 
@@ -250,6 +265,8 @@
 (put! SPECIAL "break" break-form)
 (put! SPECIAL "return" return-form)
 (put! SPECIAL "send" send-form)
+; (pure form...): the bootstrap's expander holds the forms to purity; here they are a body.
+(put! SPECIAL "pure" (fn (e dst) (body e 2 dst)))
 (put! SPECIAL "quote"
       (fn (e dst)
         (check-arity "quote" e 1 1)

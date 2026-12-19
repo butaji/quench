@@ -15,7 +15,7 @@ use crate::op::Op;
 use crate::proto::{Proto, UpvalDesc, VarKind};
 use crate::qc::builder::{Builder, op_named};
 use crate::qc::vm_heap::kind as kind_name;
-use crate::value::Value;
+use crate::value::{TAG_TABLE, Value};
 use crate::vm::{Args, NativeFn, Vm};
 
 pub type Result1 = Result<Value, Value>;
@@ -42,6 +42,9 @@ macro_rules! for_primitives {
             "kind" kind,
             "fail" fail,
             "depend!" depend,
+            "assoc" assoc,
+            "conj" conj,
+            "copy" copy,
         }
     };
 }
@@ -305,4 +308,39 @@ pub fn kind(vm: &mut Vm, a: &[Value]) -> Result1 {
 
 pub fn fail(_vm: &mut Vm, a: &[Value]) -> Result1 {
     Err(arg(a, 0))
+}
+
+/// `(copy t)`: a new table with `t`'s entries (any other value is itself). The compiler copies
+/// only a value it cannot prove unique (`expand/unique.rs`).
+pub fn copy(vm: &mut Vm, a: &[Value]) -> Result1 {
+    let t = arg(a, 0);
+    if t.tag() != TAG_TABLE {
+        return Ok(t);
+    }
+    let n = vm.raw_len(t).unwrap_or(0);
+    let mark = vm.registry.len();
+    let c = vm.table_with(n, 0);
+    vm.registry.push(c);
+    let mut k = Value::NIL;
+    while let Some((key, v)) = vm.next(t, k)? {
+        vm.set(c, key, v)?;
+        k = key;
+    }
+    vm.registry.truncate(mark);
+    Ok(c)
+}
+
+/// `(assoc t k v)`: `t` with `k` set to `v`, a new table.
+pub fn assoc(vm: &mut Vm, a: &[Value]) -> Result1 {
+    let c = copy(vm, a)?;
+    vm.set(c, arg(a, 1), arg(a, 2))?;
+    Ok(c)
+}
+
+/// `(conj l v)`: `l` with `v` appended, a new table.
+pub fn conj(vm: &mut Vm, a: &[Value]) -> Result1 {
+    let c = copy(vm, a)?;
+    let end = vm.raw_len(c).unwrap_or(0) as i64 + 1;
+    vm.set(c, Value::int(end), arg(a, 1))?;
+    Ok(c)
 }
