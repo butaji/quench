@@ -10,7 +10,7 @@ use crate::facts::defined_fn;
 
 /// The forms that call nothing themselves (their operands are walked).
 const QUIET: &[&str] = &[
-    "quote", "define", "fn", "let", "if", "cond", "and", "or", "do", "set!", "while", "for", "forin", "break", "label", "goto", "at",
+    "quote", "define", "defnative", "fn", "let", "if", "cond", "and", "or", "do", "set!", "while", "for", "forin", "break", "label", "goto", "at",
     "let-values", "set-values!", "nargs", "get-va", "...", "get", "put!", "list", "list*", "table", "len", "not", "..",
     "+", "-", "*", "/", "//", "%", "^", "&", "|", "~", "<<", ">>", "<", "<=", ">", ">=", "=", "return",
 ];
@@ -55,7 +55,7 @@ fn binding(b: &Blocks, h: &str, args: &[Ref], single: &HashSet<String>, prims: &
         ("let", Some(bs)) => lists(bs, 1) && all(body),
         ("cond", _) => lists(args, 0),
         ("fn" | "for" | "forin", _) => all(body) && header(b, args, single, prims),
-        ("define", Some(_)) => all(body),
+        ("define" | "defnative", Some(_)) => all(body),
         ("let-values", Some(bs)) => bs.get(1).is_none_or(|&x| one(b, x, single, prims)) && all(body),
         ("set-values!", _) if body.len() == 1 => one(b, body[0], single, prims),
         _ => return None,

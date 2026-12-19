@@ -35,6 +35,12 @@ fn lookup<'a>(table: &[(&'a str, &'a str)], s: &str) -> Option<&'a str> {
     table.iter().find(|(n, _)| *n == s).map(|&(_, v)| v)
 }
 
+/// A primitive's function path: a bare name lives in `crate::qc::primitives`, any other is
+/// relative to the crate.
+fn prim_path(f: &str) -> Vec<&str> {
+    if f.contains("::") { std::iter::once("crate").chain(f.split("::")).collect() } else { vec!["crate", "qc", "primitives", f] }
+}
+
 /// `&[items...]`.
 pub fn slice(items: Vec<T>) -> T {
     t().p("&").bracket(t().commas(items))
@@ -188,7 +194,9 @@ impl<'f> Emit<'f> {
             });
         }
         let (stmts, names) = self.anf(exprs);
-        Ok(block(stmts, tried(call(&["crate", "qc", "primitives", f], [ident("vm"), slice(names)]))))
+        // A multi-valued primitive (its name ends in `*`) also takes the program's results to fill.
+        let results = h.ends_with('*').then(res);
+        Ok(block(stmts, tried(call(&prim_path(f), [ident("vm"), slice(names)].into_iter().chain(results)))))
     }
 
     /// `(send obj "name" args...)`: `obj.name(obj, args...)`.

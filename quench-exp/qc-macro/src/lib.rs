@@ -57,12 +57,20 @@ fn parse(input: TokenStream) -> Result<Input, String> {
     if paths.is_empty() {
         return Err("qc_program!: expected the program's paths".into());
     }
-    let mut prims = Vec::new();
-    let mut rest = tts[end..].iter().filter(|tt| !matches!(tt, TokenTree::Punct(_)));
-    while let Some(name) = rest.next() {
-        let name = string_literal(name).ok_or("qc_program!: expected a primitive's name")?;
-        let Some(TokenTree::Ident(f)) = rest.next() else { return Err("qc_program!: expected a primitive's function".into()) };
-        prims.push((name, f.to_string()));
+    let mut prims: Vec<(String, String)> = Vec::new();
+    for tt in &tts[end..] {
+        if let Some(name) = string_literal(tt) {
+            prims.push((name, String::new()));
+        } else if let TokenTree::Ident(segment) = tt {
+            let Some((_, f)) = prims.last_mut() else { return Err("qc_program!: expected a primitive's name".into()) };
+            if !f.is_empty() {
+                f.push_str("::");
+            }
+            f.push_str(&segment.to_string());
+        }
+    }
+    if let Some((name, _)) = prims.iter().find(|(_, f)| f.is_empty()) {
+        return Err(format!("qc_program!: primitive \"{name}\" has no function"));
     }
     Ok(Input { paths, prims })
 }

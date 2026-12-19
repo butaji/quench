@@ -119,6 +119,11 @@ impl<'f> Emit<'f> {
         Ok(Some(match (h, args) {
             ("quote", &[d]) => self.atom(d),
             ("define", &[target, ref rest @ ..]) => self.define(target, rest)?,
+            ("defnative", &[target, ref rest @ ..]) => self.define(target, rest)?,
+            ("native-fn", &[n]) => {
+                let name = self.src.sym(n).ok_or("qc native: (native-fn name) needs a native's name")?;
+                rt("native", [t().path(&[&crate::program::native_name(name)])])
+            }
             ("fn", &[params, ref body @ ..]) => {
                 let l = self.function(None, self.list(params)?, body)?;
                 self.closure(l)?
@@ -167,6 +172,10 @@ impl<'f> Emit<'f> {
             Some((params, body)) => {
                 let fixed = self.facts.functions.get(name).is_some_and(|&(l, _)| l == self.next_lambda());
                 let l = self.function(fixed.then_some(name), params, body)?;
+                if self.native_names.iter().any(|n| n == name) {
+                    let (fixed, vararg) = crate::emit::params_of(self.src, params);
+                    self.natives.push(crate::emit::Native { name: name.to_string(), lambda: l, params: fixed.len(), vararg });
+                }
                 self.closure(l)?
             }
             None => self.expr(rest[0], false)?,
