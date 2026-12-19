@@ -268,6 +268,8 @@
           (es-ta-flush-loop ta bytes name bpe off (+ i 1) len))))
 
 (define (es-ta-load-from-buf ta buf name bpe off i len)
+  (if (and (es-nil? (rawget buf "[[Bytes]]")) (es-obj? (rawget buf "[[LastTA]]")))
+      (es-ta-flush-to-buf buf))
   (let ((bytes (rawget buf "[[Bytes]]")))
     (if (es-nil? bytes)
         (es-ta-zero-fill ta name i len)
@@ -360,6 +362,19 @@
       (es-bigint-new 0)
       0))
 
+(define (es-ta-is-oob? ta)
+  (let ((buf (rawget ta "[[ViewedArrayBuffer]]")))
+    (if (not (es-obj? buf))
+        #f
+        (if (es-ta-is-detached? buf)
+            #t
+            (let ((bl (es-ta-ab-len buf))
+                  (off (rawget ta "[[ByteOffset]]"))
+                  (auto (rawget ta "[[AutoLength]]")))
+              (if (rawequal auto #t)
+                  (> off bl)
+                  (> (+ off (rawget ta "[[ByteLength]]")) bl)))))))
+
 (define (es-ta-zero-fill o name i n)
   (if (< i n)
       (let ((zv (es-ta-zero-val name)))
@@ -372,14 +387,44 @@
           (if (< (+ i 1) n) (rawset o (es-num-to-str (+ i 1)) zv))
           (if (< (+ i 2) n) (rawset o (es-num-to-str (+ i 2)) zv))
           (if (< (+ i 3) n) (rawset o (es-num-to-str (+ i 3)) zv))
-          (es-ta-zero-fill-loop o zv (+ i 4) n))))
+          (if (< (+ i 4) n) (rawset o (es-num-to-str (+ i 4)) zv))
+          (if (< (+ i 5) n) (rawset o (es-num-to-str (+ i 5)) zv))
+          (if (< (+ i 6) n) (rawset o (es-num-to-str (+ i 6)) zv))
+          (if (< (+ i 7) n) (rawset o (es-num-to-str (+ i 7)) zv))
+          (es-ta-zero-fill-loop o zv (+ i 8) n))))
 
 (define (es-ta-copy-coerced dst name src i n)
+  (if (es-arr? src)
+      (es-ta-copy-coerced-arr dst name src i n)
+      (es-ta-copy-coerced-obj dst name src i n)))
+
+(define (es-ta-copy-coerced-arr dst name src i n)
   (if (< i n)
       (do (js-tick)
-          (let ((v (es-obj-get src (es-num-to-str i))))
-            (rawset dst (es-num-to-str i) (es-ta-coerce-num name v)))
-          (es-ta-copy-coerced dst name src (+ i 1) n))))
+          (let ((k0 (es-num-to-str i)))
+            (let ((v0 (rawget src k0)))
+              (rawset dst k0 (es-ta-coerce-num name (if (es-nil? v0) ES-UNDEF v0)))))
+          (if (< (+ i 1) n)
+              (let ((k1 (es-num-to-str (+ i 1))))
+                (let ((v1 (rawget src k1)))
+                  (rawset dst k1 (es-ta-coerce-num name (if (es-nil? v1) ES-UNDEF v1))))))
+          (if (< (+ i 2) n)
+              (let ((k2 (es-num-to-str (+ i 2))))
+                (let ((v2 (rawget src k2)))
+                  (rawset dst k2 (es-ta-coerce-num name (if (es-nil? v2) ES-UNDEF v2))))))
+          (if (< (+ i 3) n)
+              (let ((k3 (es-num-to-str (+ i 3))))
+                (let ((v3 (rawget src k3)))
+                  (rawset dst k3 (es-ta-coerce-num name (if (es-nil? v3) ES-UNDEF v3))))))
+          (es-ta-copy-coerced-arr dst name src (+ i 4) n))))
+
+(define (es-ta-copy-coerced-obj dst name src i n)
+  (if (< i n)
+      (do (js-tick)
+          (let ((k (es-num-to-str i)))
+            (let ((v (es-obj-get src k)))
+              (rawset dst k (es-ta-coerce-num name v))))
+          (es-ta-copy-coerced-obj dst name src (+ i 1) n))))
 
 (define (es-ta-copy-mapped dst name src mapfn this-arg i n)
   (if (< i n)
@@ -398,35 +443,31 @@
 (define (es-ta-get-len o)
   (if (not (es-ta-is-ta? o))
       0
-      (let ((buf (rawget o "[[ViewedArrayBuffer]]")))
-        (if (and (es-obj? buf) (es-ta-is-detached? buf))
-            0
-            (let ((l (rawget o "[[ArrayLength]]")))
-              (if (es-nil? l) 0 l))))))
+      (if (es-ta-is-oob? o)
+          0
+          (let ((l (rawget o "[[ArrayLength]]")))
+            (if (es-nil? l) 0 l)))))
 
 (define (es-ta-get-byte-len o)
   (if (not (es-ta-is-ta? o))
       0
-      (let ((buf (rawget o "[[ViewedArrayBuffer]]")))
-        (if (and (es-obj? buf) (es-ta-is-detached? buf))
-            0
-            (let ((l (rawget o "[[ByteLength]]")))
-              (if (es-nil? l) 0 l))))))
+      (if (es-ta-is-oob? o)
+          0
+          (let ((l (rawget o "[[ByteLength]]")))
+            (if (es-nil? l) 0 l)))))
 
 (define (es-ta-get-byte-off o)
   (if (not (es-ta-is-ta? o))
       0
-      (let ((buf (rawget o "[[ViewedArrayBuffer]]")))
-        (if (and (es-obj? buf) (es-ta-is-detached? buf))
-            0
-            (let ((l (rawget o "[[ByteOffset]]")))
-              (if (es-nil? l) 0 l))))))
+      (if (es-ta-is-oob? o)
+          0
+          (let ((l (rawget o "[[ByteOffset]]")))
+            (if (es-nil? l) 0 l)))))
 
 (define (es-ta-check-not-detached o)
-  (let ((buf (rawget o "[[ViewedArrayBuffer]]")))
-    (if (and (es-obj? buf) (es-ta-is-detached? buf))
-        (es-throw-type-error "Cannot perform operation on a detached ArrayBuffer")
-        #t)))
+  (if (es-ta-is-oob? o)
+      (es-throw-type-error "Cannot perform operation on a detached or out-of-bounds TypedArray")
+      #t))
 
 (define (es-ta-new-instance proto ctor-name bpe buf byte-off byte-len len)
   (let ((o (es-obj-new-proto proto)))
@@ -679,6 +720,7 @@
                                    (rawset o "[[ByteLength]]" bl)
                                    (rawset o "[[ArrayLength]]" n)
                                    (rawset o "length" n)
+                                   (rawset buf "[[LastTA]]" o)
                                    (es-ta-copy-coerced o name a0 0 n)))))
                             ((es-arr? a0)
                              (let ((n (es-arr-len a0)))
@@ -689,6 +731,7 @@
                                    (rawset o "[[ByteLength]]" bl)
                                    (rawset o "[[ArrayLength]]" n)
                                    (rawset o "length" n)
+                                   (rawset buf "[[LastTA]]" o)
                                    (es-ta-copy-coerced o name a0 0 n)))))
                             ((es-object-or-fn? a0)
                              (let ((raw (es-array-from-raw a0)))
@@ -700,6 +743,7 @@
                                      (rawset o "[[ByteLength]]" bl)
                                      (rawset o "[[ArrayLength]]" n)
                                      (rawset o "length" n)
+                                     (rawset buf "[[LastTA]]" o)
                                      (es-ta-copy-coerced o name raw 0 n))))))
                             (else
                              (let ((n (es-ta-to-index a0)))
@@ -1570,7 +1614,7 @@
                               (do (rawset r "async" #t)
                                   (rawset r "value" (es-promise-resolve "timed-out"))
                                   r)))))))))) 4)
-      (rawset global "Atomics" At))
+      (es-ta-def-rw-c global "Atomics" At))
 
     (es-install-typed-array global (rawget ES-R "TypedArray.prototype") "Int8Array" 1)
     (es-install-typed-array global (rawget ES-R "TypedArray.prototype") "Uint8Array" 1)

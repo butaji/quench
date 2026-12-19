@@ -81,7 +81,7 @@ pub fn parse_with_mode(b: &mut Blocks, src: &str, filename: &str, is_module: boo
         return Err(msgs.join("\n"));
     }
     let mut lower = Lower { b };
-    let stmts = lower.stmts(&ret.program.body)?;
+    let stmts = lower.stmts_with_directives(&ret.program.directives, &ret.program.body)?;
     Ok(lower.node("Script", &[stmts]))
 }
 
@@ -116,6 +116,19 @@ impl Lower<'_> {
 
     fn stmts(&mut self, stmts: &[Statement<'_>]) -> Result<Ref, String> {
         let mut out = Vec::with_capacity(stmts.len());
+        for s in stmts {
+            out.push(self.stmt(s)?);
+        }
+        Ok(self.list(out))
+    }
+
+    fn stmts_with_directives(&mut self, directives: &[oxc_ast::ast::Directive<'_>], stmts: &[Statement<'_>]) -> Result<Ref, String> {
+        let mut out = Vec::with_capacity(directives.len() + stmts.len());
+        for d in directives {
+            let s = self.tag(d.directive.as_str());
+            let lit = self.node("Str", &[s]);
+            out.push(self.node("ExprStmt", &[lit]));
+        }
         for s in stmts {
             out.push(self.stmt(s)?);
         }
@@ -243,7 +256,7 @@ impl Lower<'_> {
                 };
                 let params = self.params(&f.params.items, f.params.rest.as_deref())?;
                 let body = match &f.body {
-                    Some(fb) => self.stmts(&fb.statements)?,
+                    Some(fb) => self.stmts_with_directives(&fb.directives, &fb.statements)?,
                     None => self.list(Vec::new()),
                 };
                 let is_gen = self.b.int(i64::from(f.generator));
@@ -412,7 +425,7 @@ impl Lower<'_> {
                     let (key, computed) = self.prop_key(&m.key, m.computed)?;
                     let params = self.params(&m.value.params.items, m.value.params.rest.as_deref())?;
                     let body = match &m.value.body {
-                        Some(fb) => self.stmts(&fb.statements)?,
+                        Some(fb) => self.stmts_with_directives(&fb.directives, &fb.statements)?,
                         None => self.list(Vec::new()),
                     };
                     let is_gen = self.b.int(i64::from(m.value.generator));
@@ -677,7 +690,7 @@ impl Lower<'_> {
                 };
                 let params = self.params(&f.params.items, f.params.rest.as_deref())?;
                 let body = match &f.body {
-                    Some(fb) => self.stmts(&fb.statements)?,
+                    Some(fb) => self.stmts_with_directives(&fb.directives, &fb.statements)?,
                     None => self.list(Vec::new()),
                 };
                 let is_gen = self.b.int(i64::from(f.generator));
@@ -687,7 +700,7 @@ impl Lower<'_> {
             Expression::ArrowFunctionExpression(a) => {
                 let params = self.params(&a.params.items, a.params.rest.as_deref())?;
                 let (body, expr_body) = match &a.body {
-                    ArrowFunctionBody::FunctionBody(fb) => (self.stmts(&fb.statements)?, 0),
+                    ArrowFunctionBody::FunctionBody(fb) => (self.stmts_with_directives(&fb.directives, &fb.statements)?, 0),
                     other => match other.as_expression() {
                         Some(ex) => (self.expr(ex)?, 1),
                         None => return Err("js: unsupported arrow body".into()),

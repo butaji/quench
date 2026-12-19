@@ -598,23 +598,61 @@
                        (else (ji-fn "" (get e 3) (get e 4) env))))))
           (else (ji-expr-3 tag e env))))
 
+(define (ji-fn-length params i)
+  (if (> i (len params))
+      (- i 1)
+      (let ((p (get params i)))
+        (if (and (= (kind p) "table") (or (= (get p 1) "DefaultPat") (= (get p 1) "Rest")))
+            (- i 1)
+            (ji-fn-length params (+ i 1))))))
+
+(define (ji-await-val v)
+  (cond ((and (es-tbl? v) (not (es-nil? (rawget v "[[PromiseState]]"))))
+         (cond ((= (rawget v "[[PromiseState]]") "fulfilled") (rawget v "[[PromiseResult]]"))
+               ((= (rawget v "[[PromiseState]]") "rejected") (fail (es-err-wrap (rawget v "[[PromiseResult]]"))))
+               (else v)))
+        ((es-tbl? v)
+         (let ((then-fn (es-obj-get v "then")))
+           (if (es-fn? then-fn)
+               (let ((box (table)))
+                 (rawset box "settled" #f)
+                 (rawset box "ok" #t)
+                 (rawset box "v" ES-UNDEF)
+                 (let ((res-fn (es-fn-wrap-native
+                                 (fn (t a)
+                                   (if (not (rawget box "settled"))
+                                       (do (rawset box "settled" #t)
+                                           (rawset box "ok" #t)
+                                           (rawset box "v" (es-arg a 0))))
+                                   ES-UNDEF) "" 1))
+                       (rej-fn (es-fn-wrap-native
+                                 (fn (t a)
+                                   (if (not (rawget box "settled"))
+                                       (do (rawset box "settled" #t)
+                                           (rawset box "ok" #f)
+                                           (rawset box "v" (es-arg a 0))))
+                                   ES-UNDEF) "" 1))
+                       (ta (es-arr-new)))
+                   (es-arr-push ta res-fn)
+                   (es-arr-push ta rej-fn)
+                   (es-fn-call then-fn v ta))
+                 (if (rawget box "settled")
+                     (if (rawget box "ok")
+                         (let ((nv (rawget box "v")))
+                           (if (= nv v) v (do (js-tick) (ji-await-val nv))))
+                         (fail (es-err-wrap (rawget box "v"))))
+                     v))
+               v)))
+        (else v)))
+
 (define (ji-expr-3 tag e env)
   (cond ((= tag "Await")
-         (let ((v (ji-expr (get e 2) env)))
-           (if (and (es-tbl? v) (not (es-nil? (rawget v "[[PromiseState]]"))))
-               (cond ((= (rawget v "[[PromiseState]]") "fulfilled") (rawget v "[[PromiseResult]]"))
-                     ((= (rawget v "[[PromiseState]]") "rejected") (fail (es-err-wrap (rawget v "[[PromiseResult]]"))))
-                     (else v))
-               v)))
+         (ji-await-val (ji-expr (get e 2) env)))
         ((= tag "Yield")
-           (let ((raw-v (ji-expr (get e 2) env))
+           (let ((raw-v (if (get e 2) (ji-expr (get e 2) env) ES-UNDEF))
                  (gc (ic-lookup env JI-GEN))
                  (agc (ic-lookup env JI-ASYNC-GEN)))
-             (let ((v (if (and agc (es-tbl? raw-v) (not (es-nil? (rawget raw-v "[[PromiseState]]"))))
-                          (cond ((= (rawget raw-v "[[PromiseState]]") "fulfilled") (rawget raw-v "[[PromiseResult]]"))
-                                ((= (rawget raw-v "[[PromiseState]]") "rejected") (fail (es-err-wrap (rawget raw-v "[[PromiseResult]]"))))
-                                (else raw-v))
-                          raw-v)))
+             (let ((v (if agc (ji-await-val raw-v) raw-v)))
                (if gc
                    (let ((buf (cell-get gc)))
                      (if (= (get e 3) 1)
@@ -856,7 +894,7 @@
                      (ji-bind-params params 1 args (list "arguments" ac (list JI-THIS tc fenv))
                        (fn (env2) (ic-body body env2)))))
                  (if name name "")
-                 (len params))))
+                 (ji-fn-length params 1))))
         (if is-strict (rawset f "[[Strict]]" #t))
         f))))
 
@@ -909,7 +947,7 @@
             (fail (es-err-wrap (es-arg ga 0)))) 1)
         gen))
     (if name name "")
-    (len params)))
+    (ji-fn-length params 1)))
 
 (define (ji-bind-params params i args env k)
   (if (> i (len params))
@@ -955,7 +993,7 @@
                                      (let ((rv (ic-body body env2)))
                                        (rawset ret-box "v" rv)
                                        (rawset ret-box "has" #t)))))))
-                             (values #t ES-UNDEF)))
+                             (pcall (fn () ES-UNDEF))))
               (if (not ok)
                   (do (rawset err-box "e" (es-normalize-err err))
                       (rawset err-box "has" #t)))
@@ -994,7 +1032,7 @@
           (fn (gt ga) gen) 0)
         gen))
     (if name name "")
-    (len params)))
+    (ji-fn-length params 1)))
 
 (define (ji-async-fn name params body env)
   (es-fn-wrap-native
@@ -1009,7 +1047,7 @@
             (es-promise-resolve res)
             (es-promise-reject (es-normalize-err res)))))
     (if name name "")
-    (len params)))
+    (ji-fn-length params 1)))
 
 (define (ji-async-arrow params body expr-body env)
   (es-fn-wrap-native
@@ -1022,7 +1060,7 @@
             (es-promise-resolve res)
             (es-promise-reject (es-normalize-err res)))))
     ""
-    (len params)))
+    (ji-fn-length params 1)))
 
 (define (ji-arrow params body expr-body env)
   (if (= expr-body 1)
@@ -1031,13 +1069,13 @@
           (ji-bind-params params 1 args env
             (fn (env2) (ji-expr body env2))))
         ""
-        (len params))
+        (ji-fn-length params 1))
       (es-fn-wrap-native
         (fn (this-val args)
           (ji-bind-params params 1 args env
             (fn (env2) (ic-body body env2))))
         ""
-        (len params))))
+        (ji-fn-length params 1))))
 
 (define (ji-init-inst-fields this-val fields i n)
   (if (< i n)
@@ -1087,7 +1125,7 @@
                               (ji-bind-params cparams 1 args (list JI-INIT-FIELDS ifc (list "arguments" ac (list JI-THIS tc env)))
                                 (fn (env2) (ic-body cbody env2)))))
                           (if name name "")
-                          (len cparams)))
+                          (ji-fn-length cparams 1)))
                       (es-fn-wrap
                         (fn (this-val args)
                           (if (and super-cls (es-fn? super-cls))

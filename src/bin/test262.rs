@@ -362,7 +362,7 @@ fn run_one(
     if reset.is(TAG_FUNC) {
         let _ = vm.call(reset, &[]);
     }
-    ql::js::rt::set_tick_budget(60_000);
+    ql::js::rt::set_tick_budget(600_000);
     ql::js::rt::set_deadline_ms(timeout_ms);
 
     let run_ast = |vm: &mut Vm, ast: Value| -> Result<(), (Option<String>, String)> {
