@@ -3,7 +3,10 @@
 ; data: top-level (define (f params...) body...) functions and (define NAME e) constants; the
 ; constant STRUCTURAL lists the functions whose recursion descends a static structure, so their
 ; calls always unfold, and MEMOIZED the functions whose every call is memoized, so their body is
-; residual once (user annotations, as JGS 1993 section 5.5 allows).
+; residual once (user annotations, as JGS 1993 section 5.5 allows). The constant BT-SIGS declares
+; each function's binding-time signature: (name S D ...), one S or D per parameter, S meaning the
+; parameter must be static. mix-bta.qc checks the declarations against its analysis; it never
+; enforces them.
 ;
 ; Resolution numbers every binding of a function with a slot and makes the core term:
 ;   ("const" v) ("var" slot) ("glob" name) ("ext" name) ("if" c t e) ("do" e...)
@@ -50,6 +53,9 @@
 (define CONSTS nil)
 (define STRUCT nil)
 (define MEMOIZE nil)
+; The declared binding-time signatures by function name, and in program order.
+(define SIGS nil)
+(define SIG-LIST nil)
 
 (define (lookup sc name)
   (cond ((not sc) nil)
@@ -77,7 +83,8 @@
 (define (rs-sym e sc)
   (let ((slot (lookup sc e)))
     (cond ((= e "nil") (list "const" nil))
-          (slot (list "var" slot))
+          ; The source name rides along for diagnostics (mix-bta.qc's violation reports).
+          (slot (let ((v (list "var" slot))) (put! v "name" e) v))
           ((get CONSTS e) (list "glob" e))
           ((get FNS e) (bta-error (.. "a function as a value: " (form-text e))))
           (else (list "ext" e)))))
@@ -302,12 +309,14 @@
     (put! fi "res" #f)
     fi))
 
-; Collects the program's functions and constants into FNS, CONSTS, STRUCT and MEMOIZE.
+; Collects the program's functions and constants into FNS, CONSTS, STRUCT, MEMOIZE and SIGS.
 (define (collect prog)
   (set! FNS (table))
   (set! CONSTS (table))
   (set! STRUCT (table))
   (set! MEMOIZE (table))
+  (set! SIGS (table))
+  (set! SIG-LIST (list))
   (collect-from prog 1))
 
 ; The definitions of prog[i..].
@@ -323,7 +332,16 @@
           ((fn-form? x) (put! FNS target (fn-info target (prepend target (get x 2)) x 3)))
           (else (put! CONSTS target #t)
                 (cond ((= target "STRUCTURAL") (add-names STRUCT (get x 2)))
-                      ((= target "MEMOIZED") (add-names MEMOIZE (get x 2))))))))
+                      ((= target "MEMOIZED") (add-names MEMOIZE (get x 2)))
+                      ((= target "BT-SIGS") (add-sigs (get x 2))))))))
+
+; BT-SIGS' rows: each function's name, then its parameters' binding times, in program order.
+(define (add-sigs rows)
+  (let ((i 1))
+    (while (<= i (len rows))
+      (put! SIGS (get (get rows i) 1) (get rows i))
+      (push SIG-LIST (get rows i))
+      (set! i (+ i 1)))))
 
 ; STRUCTURAL and MEMOIZED may be defined by each part of a program: the parts' lists add up.
 (define (add-names t names)
