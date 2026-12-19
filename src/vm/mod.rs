@@ -102,6 +102,8 @@ pub struct Vm {
     pub(crate) cis: *mut Ci,
     pub(crate) globals: *mut Table,
     pub(crate) string_meta: *mut Table,
+    pub(crate) func_meta: *mut Table,
+    pub(crate) num_meta: *mut Table,
     /// Open upvalues, by ascending stack slot.
     pub(crate) open: Vec<*mut UpVal>,
     /// The slot of the last open upvalue (null: none): a return closes upvalues when at or above.
@@ -158,6 +160,8 @@ impl Vm {
             cis,
             globals,
             string_meta: std::ptr::null_mut(),
+            func_meta: std::ptr::null_mut(),
+            num_meta: std::ptr::null_mut(),
             open: Vec::new(),
             open_top: std::ptr::null_mut(),
             funs: Vec::new(),

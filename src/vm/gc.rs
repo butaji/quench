@@ -42,6 +42,12 @@ impl Vm {
         if !self.string_meta.is_null() {
             m.value(Value::ptr(TAG_TABLE, self.string_meta));
         }
+        if !self.func_meta.is_null() {
+            m.value(Value::ptr(TAG_TABLE, self.func_meta));
+        }
+        if !self.num_meta.is_null() {
+            m.value(Value::ptr(TAG_TABLE, self.num_meta));
+        }
         m.values(&self.registry);
         m.values(&self.block_strs);
         self.natives.values().for_each(|&v| m.value(v));
