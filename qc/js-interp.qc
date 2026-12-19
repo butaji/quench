@@ -2066,7 +2066,7 @@
   (let ((rec (rawget st "del")))
     (let ((it (rawget rec "it"))
           (next-fn (rawget rec "next"))
-          (arg-a (if (> (es-arg-len ga) 0) (es-args-1 (es-arg ga 0)) (es-arr-new))))
+          (arg-a (es-args-1 (es-arg ga 0))))
       (let ((raw-r (es-fn-call next-fn it arg-a)))
         (let ((r (if is-async (ji-await-val raw-r) raw-r)))
           (if (not (es-object-or-fn? r))
