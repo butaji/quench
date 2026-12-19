@@ -1,7 +1,8 @@
 //! One handler being printed: the Cranelift function under construction and the leaves of a Block
 //! (registers, constants, immediates, cell fields, temporaries) as values of it.
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
 
 use cranelift_codegen::ir::{self, Block, InstBuilder, MemFlagsData, StackSlot, StackSlotData, StackSlotKind, Value, types};
 use cranelift_frontend::{FunctionBuilder, Variable};
@@ -14,7 +15,76 @@ use crate::clif::host::Host;
 use crate::clif::model::Program;
 use crate::clif::R;
 use crate::block::{Atom, Ref};
-use crate::value::{PAYLOAD_BITS, PAYLOAD_MASK, TAG_INT};
+use crate::value::{PAYLOAD_BITS, PAYLOAD_MASK, TAG_INT, TAG_MIN};
+
+/// A word's kind on a path: an integer word (its tag is `TAG_INT`) or a float word (its bits are
+/// below `FLOAT_BELOW`: every tag below `TAG_MIN`, the float's own).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Kind {
+    Int,
+    Float,
+}
+
+/// The bits of every float word are below this: a tag below `TAG_MIN` (value.rs).
+pub const FLOAT_BELOW: u64 = TAG_MIN << PAYLOAD_BITS;
+
+impl Kind {
+    pub fn fact(self) -> Fact {
+        match self {
+            Kind::Int => Fact::Int,
+            Kind::Float => Fact::Below(FLOAT_BELOW),
+        }
+    }
+}
+
+/// The kinds both of two paths agree on.
+pub fn meet(a: &Env, b: &Env) -> Env {
+    a.iter().filter(|(r, k)| b.get(r) == Some(k)).map(|(&r, &k)| (r, k)).collect()
+}
+
+/// What a path knows of a value's bits (region mode): an integer word, or unsigned bits below a bound.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fact {
+    Int,
+    Below(u64),
+}
+
+impl Fact {
+    /// The kind of a word with this fact, if it has one.
+    pub fn kind(self) -> Option<Kind> {
+        match self {
+            Fact::Int => Some(Kind::Int),
+            Fact::Below(b) if b <= FLOAT_BELOW => Some(Kind::Float),
+            Fact::Below(_) => None,
+        }
+    }
+
+    /// The fact of the word `bits`, a constant.
+    pub fn of_bits(bits: u64) -> Option<Fact> {
+        if bits >> PAYLOAD_BITS == TAG_INT {
+            Some(Fact::Int)
+        } else if bits < FLOAT_BELOW {
+            Some(Fact::Below(bits + 1))
+        } else {
+            None
+        }
+    }
+}
+
+/// The registers' kinds on a path, the facts of its values and the tags and guards they came from
+/// (region mode only; a handler outside a region knows nothing).
+#[derive(Clone, Default)]
+pub struct Known {
+    /// The kind each register holds, by index.
+    pub env: Env,
+    pub facts: HashMap<Value, Fact>,
+    /// A tag (`ushr x 48`) and the words its bits are the AND of.
+    pub tags: HashMap<Value, Vec<Value>>,
+    /// A `band` and the words it ANDs.
+    pub ands: HashMap<Value, Vec<Value>>,
+    /// A compare's outcome, and the words and fact its taken branch proves.
+    pub learn: HashMap<Value, (Vec<Value>, Fact)>,
+}
 
 /// Bytes of a cell word and of a register: one machine word.
 pub const WORD: i64 = 8;
@@ -48,12 +118,29 @@ pub struct Temp {
 
 /// Region mode (`region.rs`): the cells of one function printed together. Cell `addr` is the one
 /// being printed, so its pc is a constant and its fixed words and fields are read at compile time;
-/// `blocks` holds each cell's block, a dispatch to one of them is a jump.
+/// `versions` holds the cells' Blocks, a dispatch to one of them is a jump.
 #[derive(Clone, Copy)]
 pub struct Region<'a> {
-    pub blocks: &'a HashMap<u64, Block>,
+    pub versions: &'a RefCell<Versions>,
     pub addr: u64,
 }
+
+/// The kinds a cell's registers hold on entry: one version of the cell per distinct set.
+pub type Env = BTreeMap<usize, Kind>;
+
+/// The versions of a region's cells: each cell's Block per kinds it is entered with. The version
+/// with no kinds is the cell's own Block, the one the region's switch enters.
+#[derive(Default)]
+pub struct Versions {
+    pub blocks: HashMap<(u64, Env), Block>,
+    /// The versions made of each cell.
+    pub made: HashMap<u64, usize>,
+    /// The versions not printed yet: cell address, kinds and Block.
+    pub pending: Vec<(u64, Env, Block)>,
+}
+
+/// The versions a cell may have: a dispatch past them enters the cell with no kinds assumed.
+pub const MAX_VERSIONS: usize = 4;
 
 pub struct Cx<'a, 'b> {
     pub b: FunctionBuilder<'b>,
@@ -91,6 +178,8 @@ pub struct Cx<'a, 'b> {
     pub fields: Vec<(i32, bool, Value)>,
     /// Region mode: the cell is one of a region's (`None` for a handler of its own).
     pub region: Option<Region<'a>>,
+    /// What the path knows (region mode).
+    pub known: Known,
 }
 
 /// What the path being printed has done, so a hot handler stays a leaf: a call off the path on
@@ -124,6 +213,26 @@ impl Path {
 }
 
 impl<'a, 'b> Cx<'a, 'b> {
+    /// What the path knows of the word `v`: a constant's bits, else its recorded fact (region mode).
+    pub fn fact(&self, v: Value) -> Option<Fact> {
+        if self.region.is_none() {
+            return None;
+        }
+        match self.constant(v) {
+            Some(c) => Fact::of_bits(c as u64),
+            None => self.known.facts.get(&v).copied(),
+        }
+    }
+
+    /// The register index of `(r X [OFF])` when it is a constant (region mode).
+    pub fn reg_index(&mut self, items: &[Ref]) -> Option<usize> {
+        if self.region.is_none() {
+            return None;
+        }
+        let idx = self.field(items, false).ok()?;
+        self.constant(idx).map(|c| c as usize)
+    }
+
     pub fn iconst(&mut self, n: i64) -> Value {
         self.b.ins().iconst(types::I64, n)
     }
@@ -192,7 +301,10 @@ impl<'a, 'b> Cx<'a, 'b> {
             }
         };
         Ok(match items.get(2).map(|&o| p.b.atom(o)) {
-            Some(Atom::Int(off)) => self.b.ins().iadd_imm_s(v, off),
+            Some(Atom::Int(off)) => match self.constant(v) {
+                Some(c) => self.iconst(c.wrapping_add(off)),
+                None => self.b.ins().iadd_imm_s(v, off),
+            },
             _ => v,
         })
     }
@@ -230,6 +342,9 @@ impl<'a, 'b> Cx<'a, 'b> {
     /// The Value of the immediate `(i X)`: the integer tag over the payload bits of the signed field.
     fn immediate(&mut self, items: &[Ref]) -> R<Value> {
         let v = self.field(items, true)?;
+        if let Some(c) = self.constant(v) {
+            return Ok(self.iconst(((c as u64 & PAYLOAD_MASK) | (TAG_INT << PAYLOAD_BITS)) as i64));
+        }
         let payload = self.b.ins().band_imm_s(v, PAYLOAD_MASK as i64);
         Ok(self.b.ins().bor_imm_s(payload, (TAG_INT << PAYLOAD_BITS) as i64))
     }
@@ -242,6 +357,9 @@ impl<'a, 'b> Cx<'a, 'b> {
                 let a = self.reg_addr(items)?;
                 let v = self.load(a, 0);
                 self.path.reads.push((items.to_vec(), v));
+                if let Some(k) = self.reg_index(items).and_then(|r| self.known.env.get(&r).copied()) {
+                    self.known.facts.insert(v, k.fact());
+                }
                 v
             }
             "p" => self.reg_addr(items)?,
@@ -288,9 +406,22 @@ impl<'a, 'b> Cx<'a, 'b> {
                 self.b.def_var(t.w1, w1);
             }
             "r" => {
+                let index = self.reg_index(items);
                 let a = self.reg_addr(items)?;
                 self.store(w0, a, 0);
                 self.path.wrote |= !self.path.replays(self.prog, w0);
+                if self.region.is_some() {
+                    match index {
+                        Some(r) => {
+                            let kind = self.fact(w0).and_then(Fact::kind);
+                            self.known.env.remove(&r);
+                            if let Some(k) = kind {
+                                self.known.env.insert(r, k);
+                            }
+                        }
+                        None => self.known.env.clear(),
+                    }
+                }
             }
             other => return Err(format!("{}: {other} is not a destination", self.op)),
         }

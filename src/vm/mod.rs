@@ -22,6 +22,7 @@ mod gc;
 mod meta;
 pub(crate) mod ops;
 
+mod roots;
 mod run;
 #[cfg(feature = "clif")]
 pub mod wire;
@@ -39,6 +40,7 @@ use fun::Fun;
 use frame::Ci;
 
 pub use arith::{Arith, N};
+pub use roots::Roots;
 pub(crate) use arith::{Order, raw_eq};
 pub use arith::{float_to_int, to_int};
 pub use error::type_name;
@@ -109,8 +111,11 @@ pub struct Vm {
     /// The slot of the last open upvalue (null: none): a return closes upvalues when at or above.
     pub(crate) open_top: *mut Value,
     pub(crate) funs: Vec<*mut Fun>,
-    /// Values Rust holds across calls that may collect: roots of the collector.
-    pub registry: Vec<Value>,
+    /// Values pinned for the VM's lifetime (`root_forever`): roots of the collector.
+    pinned: Vec<Value>,
+    /// Scoped roots (`with_roots`, `rooted`): `scoped[..depth]` are the open scopes, innermost last.
+    scoped: Vec<Vec<Value>>,
+    depth: usize,
     /// The error being raised.
     pub(crate) err: Value,
     /// Results of the boundary frame that just returned.
@@ -167,7 +172,9 @@ impl Vm {
             open: Vec::new(),
             open_top: std::ptr::null_mut(),
             funs: Vec::new(),
-            registry: Vec::new(),
+            pinned: Vec::new(),
+            scoped: Vec::new(),
+            depth: 0,
             err: Value::NIL,
             nret: 0,
             nested: 0,

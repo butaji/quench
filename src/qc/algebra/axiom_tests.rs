@@ -87,7 +87,7 @@ fn specialize(vm: &mut Vm, src: &str, entry: &str, division: &[bool], svals: &[V
     let svals = list(vm, svals);
     let prefix = vm.string(b"r");
     let r = call(vm, "mix", &[prog, entry, division, svals, prefix]).unwrap();
-    vm.registry.push(r);
+    vm.root_forever(r);
     r
 }
 

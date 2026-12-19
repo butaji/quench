@@ -50,8 +50,10 @@ fn images(vm: &mut Vm, sources: &Arc<Vec<String>>, name: &str) -> Vec<Result<Vec
 
 /// The image of `src` compiled in this VM.
 fn inline(vm: &mut Vm, src: &str, name: &str) -> Result<Vec<u8>, String> {
-    let qc = boot::compiler(vm)?;
-    image_of(vm, qc, src, name)
+    vm.rooted(|vm, r| {
+        let qc = boot::compiler(vm, r)?;
+        image_of(vm, qc, src, name)
+    })
 }
 
 /// The image of QuenchCode `src` compiled by the QuenchCode compiler `qc` as chunk `name`.

@@ -19,13 +19,13 @@ fn js_vm() -> Vm {
 
 fn eval_direct(vm: &mut Vm, src: &str) -> Result<Value, String> {
     let ast = super::source(vm, src, "test.js")?;
-    vm.registry.push(ast);
+    vm.root_forever(ast);
     call(vm, JS_INTERP.entry, &[ast])
 }
 
 fn eval_p1(vm: &mut Vm, src: &str) -> Result<Value, String> {
     let ast = super::source(vm, src, "test.js")?;
-    vm.registry.push(ast);
+    vm.root_forever(ast);
     let interp = sources(JS_INTERP.source)?;
     let prog = data(vm, &interp)?;
     let entry = vm.string(JS_INTERP.entry.as_bytes());
@@ -33,7 +33,7 @@ fn eval_p1(vm: &mut Vm, src: &str) -> Result<Value, String> {
     let svals = list(vm, &[ast]);
     let prefix = vm.string(b"js");
     let residual = call(vm, "mix", &[prog, entry, division, svals, prefix])?;
-    vm.registry.push(residual);
+    vm.root_forever(residual);
     let shown_text = text(vm, residual);
     let proto = compile_residual(vm, residual, "test.js").map_err(|e| format!("{e}\n{shown_text}"))?;
     let main = boot::run(vm, proto).map_err(|e| format!("{e}\n{shown_text}"))?[0];

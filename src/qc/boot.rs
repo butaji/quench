@@ -13,7 +13,7 @@ use crate::qc::compile::compile_chunk;
 use crate::qc::expand::expand_all;
 use crate::qc::reader::{read_all, read_data};
 use crate::value::Value;
-use crate::vm::Vm;
+use crate::vm::{Roots, Vm};
 
 fn error(vm: &mut Vm, e: Value) -> String {
     String::from_utf8_lossy(&vm.print_value(e)).into_owned()
@@ -38,18 +38,30 @@ pub const SEED_PATH: &str = seed_path!();
 pub const SEED: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", seed_path!()));
 
 /// The QuenchCode compiler (the seed, compiled to bytecode by the bootstrap when QuenchCode first
-/// needs compiling) installed on `vm`: its generating function, rooted. The seed is the one on
-/// disk when a dev session adopted it (`disk`).
-pub fn compiler(vm: &mut Vm) -> Result<Value, String> {
-    compiler_of(vm, super::disk::seed())
+/// needs compiling) on `vm`: its generating function, rooted in `r`. The seed is the one on disk
+/// when a dev session adopted it (`disk`).
+pub fn compiler(vm: &mut Vm, r: &mut Roots) -> Result<Value, String> {
+    compiler_of(vm, r, super::disk::seed())
 }
 
 /// The QuenchCode compiler from the seed text `seed` (a session reads it from disk, so a
-/// regenerated seed takes effect without a rebuild).
-pub fn compiler_of(vm: &mut Vm, seed: &str) -> Result<Value, String> {
+/// regenerated seed takes effect without a rebuild), rooted in `r`.
+pub fn compiler_of(vm: &mut Vm, r: &mut Roots, seed: &str) -> Result<Value, String> {
     let proto = seed_proto(vm, seed)?;
     let f = run(vm, proto)?.first().copied().ok_or("qc: the seed has no entry")?;
-    vm.registry.push(f);
+    Ok(r.push(vm, f))
+}
+
+/// The QuenchCode compiler on `vm` for as long as `vm` lives: for a VM that keeps its compiler
+/// (installed once per VM, as a session or a worker does).
+pub fn pinned_compiler(vm: &mut Vm) -> Result<Value, String> {
+    pinned_compiler_of(vm, super::disk::seed())
+}
+
+/// `pinned_compiler`, from the seed text `seed`.
+pub fn pinned_compiler_of(vm: &mut Vm, seed: &str) -> Result<Value, String> {
+    let f = vm.rooted(|vm, r| compiler_of(vm, r, seed))?;
+    vm.root_forever(f);
     Ok(f)
 }
 

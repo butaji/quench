@@ -6,8 +6,8 @@
 //! directly; bytecode calls it through the native derived from the same list (`for_primitives!`).
 //!
 //! A prototype under construction is a `Builder`, named in QuenchCode by an integer handle. The
-//! constants it holds are kept alive by a root table in the VM registry (one row per handle), so
-//! a collection during compilation cannot free them.
+//! constants it holds are kept alive by a root table pinned in the VM (`root_forever`), one row per
+//! handle, so a collection during compilation cannot free them.
 
 use std::cell::RefCell;
 
@@ -110,8 +110,7 @@ fn builders<R>(f: impl FnOnce(&mut Builders) -> R) -> R {
 /// Starts the primitives' state on `vm` and registers their natives as globals.
 pub fn register(vm: &mut Vm) {
     let roots = vm.table();
-    vm.registry.push(roots);
-    let roots = vm.registry.len() - 1;
+    vm.root_forever(roots);
     vm.host.prim_roots = roots;
     builders(|b| *b = Builders { slots: Vec::new(), spare: Vec::new() });
     for &(name, f) in PRIMITIVES.iter().chain(super::varargs::NATIVES) {
@@ -157,7 +156,7 @@ fn with<T>(h: usize, f: impl FnOnce(&mut Builder) -> T) -> T {
 
 /// The root table's row for handle `h`.
 fn roots_of(vm: &mut Vm, h: usize) -> Value {
-    let roots = vm.registry[vm.host.prim_roots];
+    let roots = vm.host.prim_roots;
     vm.get(roots, Value::int(h as i64))
 }
 
@@ -188,7 +187,7 @@ pub fn proto_new(vm: &mut Vm, a: &[Value]) -> Result1 {
         b.slots.len() - 1
     });
     let row = vm.table();
-    let roots = vm.registry[vm.host.prim_roots];
+    let roots = vm.host.prim_roots;
     vm.set(roots, Value::int(h as i64), row)?;
     int_value(h)
 }
@@ -283,7 +282,7 @@ pub fn finish(vm: &mut Vm, a: &[Value]) -> Result1 {
 /// Takes handle `h`'s prototype and its root row out of the tables.
 fn take(vm: &mut Vm, h: usize) -> Result<(Proto, Value), Value> {
     let row = roots_of(vm, h);
-    let roots = vm.registry[vm.host.prim_roots];
+    let roots = vm.host.prim_roots;
     vm.set(roots, Value::int(h as i64), Value::NIL)?;
     let p = builders(|b| {
         let mut builder = b.slots[h].take().expect("a live handle");
@@ -332,17 +331,23 @@ pub fn copy(vm: &mut Vm, a: &[Value]) -> Result1 {
     if t.tag() != TAG_TABLE {
         return Ok(t);
     }
+    copy_after(vm, t, Value::NIL)
+}
+
+/// A new table with the entries of `t` after key `k` (`copy` starts the traversal at nil). The
+/// new table is rooted for the whole traversal, and the scope ends on every path, so an error
+/// returned from the traversal leaves no root behind.
+pub(crate) fn copy_after(vm: &mut Vm, t: Value, k: Value) -> Result1 {
     let n = vm.raw_len(t).unwrap_or(0);
-    let mark = vm.registry.len();
     let c = vm.table_with(n, 0);
-    vm.registry.push(c);
-    let mut k = Value::NIL;
-    while let Some((key, v)) = vm.next(t, k)? {
-        vm.set(c, key, v)?;
-        k = key;
-    }
-    vm.registry.truncate(mark);
-    Ok(c)
+    vm.with_roots(&[c], |vm| {
+        let mut k = k;
+        while let Some((key, v)) = vm.next(t, k)? {
+            vm.set(c, key, v)?;
+            k = key;
+        }
+        Ok(c)
+    })
 }
 
 /// `(assoc t k v)`: `t` with `k` set to `v`, a new table.
