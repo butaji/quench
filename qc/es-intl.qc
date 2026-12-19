@@ -75,7 +75,7 @@
   (intl-tbl-from-pairs "en:en-Latn-US en-Latn:en-Latn-US en-Shaw:en-Shaw-GB en-Arab:en-Arab-US en-US:en-Latn-US en-GB:en-Latn-GB en-FR:en-Latn-FR und:en-Latn-US und-Thai:th-Thai-TH und-419:es-Latn-419 und-150:en-Latn-150 und-AT:de-Latn-AT und-Cyrl-RO:bg-Cyrl-RO und-AQ:en-Latn-AQ ro:ro-Latn-RO jbo:jbo-Latn-001 zh:zh-Hans-CN hak:hak-Hans-CN hsn:hsn-Hans-CN nan:nan-Hans-CN yue:yue-Hant-HK es-ES:es-Latn-ES uz-UZ:uz-Latn-UZ hi:hi-Deva-IN aa:aa-Latn-ET he:he-Hebr-IL de:de-Latn-DE cs:cs-Latn-CZ hy:hy-Armn-AM hyw:hyw-Armn-AM"))
 
 (define INTL-MIN-TBL
-  (intl-tbl-from-pairs "en-Latn:en ar-Arab:ar en-US:en en-Latn-US:en en-Shaw-GB:en-Shaw en-Arab-US:en-Arab en-Latn-GB:en-GB en-Latn-FR:en-FR th-Thai-TH:th es-Latn-419:es-419 ru-Cyrl-RU:ru de-Latn-AT:de-AT bg-Cyrl-RO:bg-RO und-Latn-AQ:en-AQ und:en und-Thai:th und-419:es-419 und-150:en-150 jbo-Latn-001:jbo ro-Latn-RO:ro zh-Hans-CN:zh hak-Hans-CN:hak es-ES:es uz-UZ:uz"))
+  (intl-tbl-from-pairs "en-Latn:en ar-Arab:ar en-US:en en-Latn-US:en en-Shaw-GB:en-Shaw en-Arab-US:en-Arab en-Latn-GB:en-GB en-Latn-FR:en-FR th-Thai-TH:th es-Latn-419:es-419 ru-Cyrl-RU:ru de-Latn-AT:de-AT bg-Cyrl-RO:bg-RO und-Latn-AQ:en-AQ und:en und-AT:de-AT und-Thai:th und-419:es-419 und-150:en-150 jbo-Latn-001:jbo ro-Latn-RO:ro zh-Hans-CN:zh hak-Hans-CN:hak hsn-Hans-CN:hsn nan-Hans-CN:nan yue-Hant-HK:yue es-ES:es uz-UZ:uz"))
 
 (define INTL-UNIT-SYMS
   (intl-tbl-from-pairs "kilometer-per-hour:km/h mile-per-hour:mph meter-per-second:m/s kilometer:km meter:m centimeter:cm millimeter:mm mile:mi foot:ft inch:in kilogram:kg gram:g pound:lb liter:L celsius:°C fahrenheit:°F degree:° percent:% byte:byte bit:bit"))
@@ -158,7 +158,7 @@
   (cond ((es-undef? opts) (es-obj-new-proto ES-NULL))
         ((es-null? opts) (es-throw-type-error "Cannot convert undefined or null to object"))
         ((es-object-or-fn? opts) opts)
-        (else (es-obj-new-proto ES-NULL))))
+        (else (es-obj-new))))
 
 (define (intl-get-str-opt opts key allowed def)
   (let ((v (es-obj-get opts key)))
@@ -214,7 +214,7 @@
             #f (intl-valid-subtags? parts (+ i 1) n)))))
 
 (define (intl-valid-tag? tag)
-  (if (or (not (es-str? tag)) (= (js-str-len tag) 0)) #f
+  (if (or (not (es-str? tag)) (= (js-str-len tag) 0) (= (js-str-to-lower tag) "en-gb-oed")) #f
       (let ((parts (es-arr-from-raw-tbl (js-str-split tag "-"))))
         (let ((np (es-arr-len parts)))
           (if (= np 0) #f
