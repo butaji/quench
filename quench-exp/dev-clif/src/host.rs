@@ -33,15 +33,13 @@ pub struct Layout {
 }
 
 pub struct Host {
-    /// Each op's name by opcode, and the words of its cell as the interpreter lays it out.
-    pub ops: Vec<(&'static str, usize)>,
+    /// Each handler's name (`Op`, or `Op:Fact` for a variant) and the words of its cell as the
+    /// interpreter lays it out, in the order of the host's table.
+    pub handlers: Vec<(String, usize)>,
     pub shims: Vec<HostShim>,
     /// The Rust paths the Blocks name (`Arith::Add`) and their values.
     pub consts: Vec<(&'static str, u64)>,
     pub layout: Layout,
-    /// The adapter that continues a dispatch in a handler of the host's calling convention:
-    /// `(vm, pc, base, handler)` in the printer's convention.
-    pub gate: usize,
     /// `Status::Done` and `Status::Error` as the handlers return them.
     pub done: i64,
     pub error: i64,

@@ -71,7 +71,7 @@ impl OpCosts {
     fn index(&mut self, forms: &[Tree]) {
         for f in forms.iter().map(items) {
             match (f.first().map_or("", sym), f) {
-                ("defprim", [_, name, _, _, Tree::Int(c)]) => _ = self.prims.insert(sym(name).into(), *c as u32),
+                ("defprim", [_, name, _, _, Tree::Int(c), ..]) => _ = self.prims.insert(sym(name).into(), *c as u32),
                 ("defblock", [_, head, body]) => {
                     let name = sym(&items(head)[0]).to_string();
                     self.deps.insert(name.clone(), uses(body));

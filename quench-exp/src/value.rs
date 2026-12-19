@@ -31,14 +31,19 @@ const fn boxed(tag: u64, payload: u64) -> u64 {
 pub const INT_MIN: i64 = -(1 << (PAYLOAD_BITS - 1));
 pub const INT_MAX: i64 = (1 << (PAYLOAD_BITS - 1)) - 1;
 
+/// The words of the three constants (`Value::NIL`, `FALSE`, `TRUE`).
+pub const NIL_BITS: u64 = boxed(TAG_CONST, 0);
+pub const FALSE_BITS: u64 = boxed(TAG_CONST, 1);
+pub const TRUE_BITS: u64 = boxed(TAG_CONST, 2);
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(transparent)]
 pub struct Value(pub u64);
 
 impl Value {
-    pub const NIL: Value = Value(boxed(TAG_CONST, 0));
-    pub const FALSE: Value = Value(boxed(TAG_CONST, 1));
-    pub const TRUE: Value = Value(boxed(TAG_CONST, 2));
+    pub const NIL: Value = Value(NIL_BITS);
+    pub const FALSE: Value = Value(FALSE_BITS);
+    pub const TRUE: Value = Value(TRUE_BITS);
 
     #[inline(always)]
     pub const fn tag(self) -> u64 {

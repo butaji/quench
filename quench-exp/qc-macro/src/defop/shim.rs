@@ -56,18 +56,25 @@ pub fn expand(p: &Program) -> T {
     }
     let table = fn_returning("table", vec_of(t().id("Shim")), t().id("vec").p("!").bracket(t().commas(rows)));
     let mut names = Vec::new();
-    p.ops.iter().for_each(|(_, b)| model::paths(b, &mut names));
+    p.ops.iter().map(|(_, b)| b).chain(&p.bodies).for_each(|b| model::consts(b, &mut names));
     names.sort();
     names.dedup();
-    let consts = names.iter().map(|n| {
-        let parts: Vec<&str> = n.split("::").collect();
-        t().paren(t().lit(Literal::string(n)).p(",").path(&parts).id("as").id("u64"))
-    });
+    let consts = names.iter().map(|c| t().paren(t().lit(Literal::string(&c.key())).p(",").add(const_value(c)).id("as").id("u64")));
     let consts = fn_returning("consts", vec_of(t().paren(static_str().p(",").id("u64"))), t().id("vec").p("!").bracket(t().commas(consts)));
     let body = t().id("use").id("super").p("::").p("*").p(";").id("use").path(&["crate", "vm", "wire"]).p("::").p("*").p(";").add(defs).add(table).add(consts);
     t().p("#").bracket(t().id("cfg").paren(t().id("feature").p("=").lit(Literal::string("clif"))))
         .p("#").bracket(t().id("allow").paren(t().id("dead_code")))
         .id("pub").id("mod").id("shims").brace(body)
+}
+
+/// A constant's Rust expression: the path, `offset_of!(TYPE, FIELD)` or `size_of::<TYPE>()`.
+fn const_value(c: &model::Const) -> T {
+    let path = |p: &str| t().path(&p.split("::").collect::<Vec<_>>());
+    match c {
+        model::Const::Path(p) => t().paren(path(p)),
+        model::Const::Offset(ty, f) => path("std::mem::offset_of").p("!").paren(path(ty).p(",").id(f)),
+        model::Const::Size(ty) => path("std::mem::size_of").p("::").p("<").add(path(ty)).p(">").paren(t()),
+    }
 }
 
 /// `pub fn NAME() -> RET { BODY }`.

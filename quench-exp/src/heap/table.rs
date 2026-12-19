@@ -28,13 +28,13 @@ pub struct Table {
     slot_cap: u32,
     pub shape: *const Shape,
     pub meta: *mut Table,
-    slots: *mut Value,
-    arr: *mut Value,
-    arr_len: u32,
+    pub(crate) slots: *mut Value,
+    pub(crate) arr: *mut Value,
+    pub(crate) arr_len: u32,
     arr_cap: u32,
     pub hash: Hash,
     /// What relies on this table's string keys or metatable (`vm/depend.rs`); null when nothing.
-    watchers: *mut Vec<Dep>,
+    pub(crate) watchers: *mut Vec<Dep>,
 }
 
 /// The largest inline region (the `inline` field's range); a bigger constructor's parts start

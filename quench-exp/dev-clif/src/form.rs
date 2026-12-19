@@ -37,6 +37,16 @@ impl Cx<'_, '_> {
                 let (ends, saved) = self.prim(&items[1..], saved)?;
                 Ok(Flow { ends, saved })
             }
+            "let" => self.let_in(&items[1], |c| c.block(&items[2], saved)),
+            "set" => {
+                let (v, some, zero) = (self.expr(&items[2])?, self.iconst(SOME), self.iconst(0));
+                self.store_dst(&items[1], some, v, zero)?;
+                Ok(Flow { ends: false, saved })
+            }
+            "do" => {
+                self.expr(&items[1])?;
+                Ok(Flow { ends: false, saved })
+            }
             other => Err(format!("{}: unknown Block form {other}", self.op)),
         }
     }
@@ -78,11 +88,13 @@ impl Cx<'_, '_> {
             return Err(format!("{}: guard {guard:?} checked twice on one path", self.op));
         }
         let g = list(guard)?;
-        if sym(&g[0])? != "prim" {
-            return Err(format!("{}: a guard is a prim, got {guard:?}", self.op));
-        }
         let (then_b, else_b, join) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
-        self.test(g, then_b, else_b)?;
+        if sym(&g[0])? == "prim" {
+            self.test(g, then_b, else_b)?;
+        } else {
+            let c = self.expr(guard)?;
+            self.b.ins().brif(c, then_b, &[], else_b, &[]);
+        }
         self.proved.push(guard.clone());
         let tf = self.arm(then, then_b, join, saved)?;
         self.proved.pop();

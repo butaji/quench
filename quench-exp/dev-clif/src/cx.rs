@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, StackSlot, Value, types};
+use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, StackSlot, StackSlotData, StackSlotKind, Value, types};
 use cranelift_frontend::{FunctionBuilder, Variable};
 use cranelift_jit::JITModule;
 use cranelift_module::FuncId;
@@ -20,6 +20,8 @@ use crate::{R, int, list, sym};
 pub const WORD: i64 = 8;
 /// The bytes of a primitive's coded result slot: two payload words.
 pub const SLOT_BYTES: u32 = 16;
+/// The slot's alignment as a power of two.
+const SLOT_ALIGN_SHIFT: u8 = 3;
 /// Where the second payload word sits in the slot.
 pub const SLOT_W1: i32 = 8;
 /// Shift from a register index to its byte offset.
@@ -49,8 +51,12 @@ pub struct Cx<'a, 'b> {
     pub vm: Value,
     pub pc: Value,
     pub base: Value,
-    pub slot: StackSlot,
+    /// The coded result slot, made at the first call that needs it (a handler without one has no
+    /// frame).
+    pub slot: Option<StackSlot>,
     pub temps: HashMap<i64, Temp>,
+    /// The machine values `let` names on the path being printed, innermost last.
+    pub vars: Vec<(String, Value)>,
     /// The guards proved on the path being printed (a fact is checked once).
     pub proved: Vec<Tree>,
     pub module: &'a mut JITModule,
@@ -58,7 +64,8 @@ pub struct Cx<'a, 'b> {
     pub colds: Vec<Cold>,
     pub declared: &'a mut Vec<(String, FuncId)>,
     pub sigs: HashMap<usize, ir::SigRef>,
-    pub gate_sig: ir::SigRef,
+    /// The handlers' signature, for a dispatch.
+    pub handler_sig: ir::SigRef,
 }
 
 impl<'a, 'b> Cx<'a, 'b> {
@@ -83,7 +90,9 @@ impl<'a, 'b> Cx<'a, 'b> {
     }
 
     pub fn slot_addr(&mut self) -> Value {
-        self.b.ins().stack_addr(types::I64, self.slot, 0)
+        let data = StackSlotData::new(StackSlotKind::ExplicitSlot, SLOT_BYTES, SLOT_ALIGN_SHIFT);
+        let slot = *self.slot.get_or_insert_with(|| self.b.create_sized_stack_slot(data));
+        self.b.ins().stack_addr(types::I64, slot, 0)
     }
 
     /// The temporary `n`, its variables declared on first use.
@@ -101,10 +110,13 @@ impl<'a, 'b> Cx<'a, 'b> {
         let name = sym(&items[1])?;
         let f = self.host.field(name).ok_or(format!("{}: no cell field {name}", self.op))?;
         let (offset, bytes) = (f.offset, f.bytes);
-        let ty = if bytes == 1 { types::I8 } else { types::I16 };
         let flags = mem_flags();
-        let raw = self.b.ins().load(ty, flags, self.pc, offset);
-        let v = if signed { self.b.ins().sextend(types::I64, raw) } else { self.b.ins().uextend(types::I64, raw) };
+        let v = match (bytes, signed) {
+            (1, false) => self.b.ins().uload8(types::I64, flags, self.pc, offset),
+            (1, true) => self.b.ins().sload8(types::I64, flags, self.pc, offset),
+            (_, false) => self.b.ins().uload16(types::I64, flags, self.pc, offset),
+            (_, true) => self.b.ins().sload16(types::I64, flags, self.pc, offset),
+        };
         Ok(match items.get(2) {
             Some(Tree::Int(off)) => self.b.ins().iadd_imm_s(v, *off),
             _ => v,

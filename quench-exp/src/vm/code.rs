@@ -165,6 +165,8 @@ pub fn generic(c: *mut u64) {
 pub fn specialize(c: *mut u64, fact: Fact) {
     let op = Op::from_u8(I(c).ins().code()).expect("a translated cell's op");
     if let Some(h) = specialized(op, fact) {
+        #[cfg(feature = "clif")]
+        let h = super::clif::variant_word(op, fact, h as usize);
         // SAFETY: as `generic`.
         unsafe { *c = h as usize as u64 };
     }

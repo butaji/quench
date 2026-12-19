@@ -49,6 +49,9 @@ pub struct Program {
     pub costs: Vec<(String, i64)>,
     blocks: HashMap<String, (Vec<String>, Tree)>,
     pub ops: Vec<(String, Tree)>,
+    /// The bodies of the prims that have one and the `defword`s they use: the definitions
+    /// `qc/unfold-prims.qc` unfolds into the op Blocks.
+    pub bodies: Vec<Tree>,
 }
 
 pub fn sym(t: &Tree) -> R<&str> {
@@ -88,7 +91,7 @@ impl Program {
 
     /// The definitions first, then the ops over them (a Block may name one defined later).
     pub fn read(forms: &[Tree]) -> R<Program> {
-        let mut p = Program { prims: HashMap::new(), costs: Vec::new(), blocks: HashMap::new(), ops: Vec::new() };
+        let mut p = Program { prims: HashMap::new(), costs: Vec::new(), blocks: HashMap::new(), ops: Vec::new(), bodies: Vec::new() };
         let mut ops = Vec::new();
         for form in forms {
             let items = list(form)?;
@@ -99,6 +102,7 @@ impl Program {
                     p.blocks.insert(name, (params, items[2].clone()));
                 }
                 "defop" => ops.push(items),
+                "defword" => p.bodies.push(items[2].clone()),
                 other => return Err(format!("blocks: unknown form {other}")),
             }
         }
@@ -108,7 +112,8 @@ impl Program {
     }
 
     fn defprim(&mut self, items: &[Tree]) -> R<()> {
-        let [_, name, kind, path, Tree::Int(cost)] = items else { return Err(format!("blocks: bad defprim {items:?}")) };
+        let [_, name, kind, path, Tree::Int(cost), body @ ..] = items else { return Err(format!("blocks: bad defprim {items:?}")) };
+        self.bodies.extend(body.iter().cloned());
         let kind = sym(kind)?;
         let kind = KINDS.iter().find(|(k, _)| *k == kind).ok_or(format!("blocks: unknown kind {kind}"))?.1;
         self.costs.push((sym(name)?.to_string(), *cost));
@@ -151,19 +156,49 @@ impl Program {
 /// The operand leaves `(KIND FIELD ...)` of `b` (kind k, j, s, r ...), in order.
 pub fn leaves(b: &Tree, out: &mut Vec<(String, String)>) {
     let Tree::List(items) = b else { return };
-    if let [Tree::Sym(kind), Tree::Sym(field), ..] = items.as_slice()
-        && kind.len() == 1
-    {
-        out.push((kind.clone(), field.clone()));
+    match items.as_slice() {
+        // `(let (NAME VALUE) BODY)`: the binding names a value, it is no leaf.
+        [Tree::Sym(h), Tree::List(binding), body] if h == "let" => {
+            binding.iter().skip(1).for_each(|v| leaves(v, out));
+            leaves(body, out);
+        }
+        [Tree::Sym(kind), Tree::Sym(field), ..] if kind.len() == 1 => out.push((kind.clone(), field.clone())),
+        _ => items.iter().for_each(|i| leaves(i, out)),
     }
-    items.iter().for_each(|i| leaves(i, out));
 }
 
-/// The Rust paths (`Arith::Add`) the Block names as operands.
-pub fn paths(b: &Tree, out: &mut Vec<String>) {
+/// A constant a Block or a prim body names: a Rust path (`Arith::Add`), a field's offset or a
+/// type's size, and the key a printer looks it up by.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub enum Const {
+    Path(String),
+    Offset(String, String),
+    Size(String),
+}
+
+/// The heads of the constant forms `(offset-of TYPE FIELD)` and `(size-of TYPE)`.
+pub const OFFSET_OF: &str = "offset-of";
+pub const SIZE_OF: &str = "size-of";
+
+impl Const {
+    pub fn key(&self) -> String {
+        match self {
+            Const::Path(p) => p.clone(),
+            Const::Offset(ty, f) => format!("{OFFSET_OF} {ty} {f}"),
+            Const::Size(ty) => format!("{SIZE_OF} {ty}"),
+        }
+    }
+}
+
+/// The constants `b` names.
+pub fn consts(b: &Tree, out: &mut Vec<Const>) {
     match b {
-        Tree::Sym(s) if s.contains("::") => out.push(s.clone()),
-        Tree::List(items) => items.iter().for_each(|i| paths(i, out)),
+        Tree::Sym(s) if s.contains("::") => out.push(Const::Path(s.clone())),
+        Tree::List(items) => match items.as_slice() {
+            [Tree::Sym(h), Tree::Sym(ty), Tree::Sym(f)] if h == OFFSET_OF => out.push(Const::Offset(ty.clone(), f.clone())),
+            [Tree::Sym(h), Tree::Sym(ty)] if h == SIZE_OF => out.push(Const::Size(ty.clone())),
+            _ => items.iter().for_each(|i| consts(i, out)),
+        },
         _ => {}
     }
 }
@@ -174,6 +209,9 @@ impl Program {
         let mut seen = Vec::new();
         for (_, body) in &self.ops {
             self.uses(body, &mut seen)?;
+        }
+        for body in &self.bodies {
+            self.body_uses(body, &mut seen)?;
         }
         for (name, n) in seen {
             let prim = self.prims.get_mut(&name).ok_or(format!("blocks: no prim {name}"))?;
@@ -198,6 +236,15 @@ impl Program {
             "prim" => self.use_prim(items, true, out),
             other => Err(format!("blocks: unknown Block form {other}")),
         }
+    }
+
+    /// The prims a prim body or defword calls out of line, as expressions.
+    fn body_uses(&self, b: &Tree, out: &mut Vec<(String, usize)>) -> R<()> {
+        let Tree::List(items) = b else { return Ok(()) };
+        if items.first() == Some(&Tree::Sym("prim".into())) {
+            return self.use_prim(items, false, out);
+        }
+        items.iter().try_for_each(|i| self.body_uses(i, out))
     }
 
     /// A `(prim NAME ARG...)` form: `stmt` when it is a statement (the kinds that produce a value

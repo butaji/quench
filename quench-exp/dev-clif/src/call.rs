@@ -30,9 +30,9 @@ impl Cx<'_, '_> {
 
     /// An operand: a leaf, an atom, or a nested value prim called first.
     pub fn operand(&mut self, a: &Tree) -> R<Value> {
-        let Tree::List(items) = a else { return self.atom(a) };
+        let Tree::List(items) = a else { return self.expr(a) };
         if sym(&items[0])? != "prim" {
-            return self.leaf(items);
+            return self.expr(a);
         }
         let (kind, name) = self.callee(&items[1])?;
         if !matches!(kind, Kind::Val | Kind::Test) {
@@ -170,7 +170,7 @@ impl Cx<'_, '_> {
     /// Continues at the cell `pc`: its handler is the cell's first word.
     pub fn dispatch(&mut self, pc: Value, base: Value) {
         let handler = self.load(pc, 0);
-        self.gate(pc, base, handler);
+        self.b.ins().return_call_indirect(self.handler_sig, handler, &[self.vm, pc, base]);
     }
 }
 
@@ -186,13 +186,6 @@ impl Cx<'_, '_> {
         let s = self.b.import_signature(sig);
         self.sigs.insert(n, s);
         s
-    }
-
-    /// Continues at `(pc, base)` in the handler `handler` of the host's convention, through the
-    /// gate that adapts the registers.
-    pub fn gate(&mut self, pc: Value, base: Value, handler: Value) {
-        let gate = self.iconst(self.host.gate as i64);
-        self.b.ins().return_call_indirect(self.gate_sig, gate, &[self.vm, pc, base, handler]);
     }
 
     /// Tail-calls the cold handler `name` of this op, declaring it on first use.

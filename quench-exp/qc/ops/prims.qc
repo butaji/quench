@@ -15,36 +15,189 @@
 ;   sync     f(...)                            may collect: the resume point is saved first
 ;   frame    DST = f(next, ...)?               moves frames and records the resume point itself
 ;   end      ends the chain: goto PC, enter (PC, BASE), done
+; A hot prim also has a body, `(fn (PARAM...) EXPR)` over its arguments (after the destination),
+; which qc/unfold-prims.qc unfolds into the op Blocks; the printers lower its machine forms one to
+; one. A parameter a `case` dispatches on is static. Machine forms, on words unless named:
+;   iadd isub imul band bor bxor ishl sshr ushr clz srem      word arithmetic
+;   eq ne slt sle ult ugt                                    compares, to a bool
+;   and or not (bools)  select (bool, word, word)  word (a bool as 0 or 1)
+;   f64 (a word's bits as a float)  bits  sitof (a signed word as a float)
+;   fadd fsub fmul fdiv fneg ffloor  flt fle fne             floats
+;   load load32 (an address's word, u32)  store (address, word)  seq
+;   let if case some none; constants: Rust paths, (offset-of TYPE FIELD), (size-of TYPE)
+; It mirrors the Rust function exactly, a None being the op's slow path.
+
+; ---- the value layout (value.rs names every bit) ----
+(defword (tag x) (ushr x crate::value::PAYLOAD_BITS))
+(defword (is-tag x t) (eq (tag x) t))
+(defword (is-int x) (is-tag x crate::value::TAG_INT))
+; TAG_INT is all ones: two words AND to it exactly when both are integers.
+(defword (both-int x y) (is-int (band x y)))
+(defword (is-float x) (ult (tag x) crate::value::TAG_MIN))
+(defword (is-number x) (or (is-int x) (is-float x)))
+(defword (box-shift) (isub u64::BITS crate::value::PAYLOAD_BITS))
+(defword (int-bits) (ishl crate::value::TAG_INT crate::value::PAYLOAD_BITS))
+(defword (as-int x) (sshr (ishl x (box-shift)) (box-shift)))
+(defword (box-int i) (bor (band i crate::value::PAYLOAD_MASK) (int-bits)))
+(defword (fits? i) (eq (as-int i) i))
+(defword (box-float f) (select (fne f f) crate::value::CANON_NAN (bits f)))
+; An unboxed integer converts to a float exactly (48 bits).
+(defword (number x) (if (is-int x) (sitof (as-int x)) (f64 x)))
+; Nil and false differ in one bit: OR it in and compare with false.
+(defword (truth x) (ne (bor x (bxor crate::value::NIL_BITS crate::value::FALSE_BITS)) crate::value::FALSE_BITS))
+(defword (boolean c) (select c crate::value::TRUE_BITS crate::value::FALSE_BITS))
+(defword (flag x) (ne x 0))
+
+; ---- integer arithmetic: unboxed in and out, else the slow path ----
+; The payloads added in the top 48 bits, where signed overflow is the 48-bit overflow.
+(defword (top x) (ishl x (box-shift)))
+(defword (boxed-sum s) (bor (sshr s (box-shift)) (int-bits)))
+(defword (sum-of xs ys s) (if (slt (band (bxor xs s) (bxor ys s)) 0) (none) (some (boxed-sum s))))
+(defword (difference-of xs ys s) (if (slt (band (bxor xs ys) (bxor xs s)) 0) (none) (some (boxed-sum s))))
+(defword (fitting r) (if (fits? r) (some (box-int r)) (none)))
+(defword (magnitude-bits a) (isub u64::BITS (clz (select (slt a 0) (isub 0 a) a))))
+; A product cannot overflow i64 while its factors' magnitudes take fewer bits than its sign bit;
+; a larger one does not fit unboxed either, and takes the exact slow path.
+(defword (product-of a b)
+  (if (ugt (iadd (magnitude-bits a) (magnitude-bits b)) (isub u64::BITS 1)) (none) (fitting (imul a b))))
+(defword (modulo-of a b)
+  (if (eq b 0) (none)
+      (let (r (srem a b)) (some (box-int (select (and (ne r 0) (slt (bxor r b) 0)) (iadd r b) r))))))
+(defword (int-arith op x y)
+  (case op
+    (Arith::Add (let (xs (top x)) (let (ys (top y)) (sum-of xs ys (iadd xs ys)))))
+    (Arith::Sub (let (xs (top x)) (let (ys (top y)) (difference-of xs ys (isub xs ys)))))
+    (Arith::Mul (product-of (as-int x) (as-int y)))
+    (Arith::Mod (modulo-of (as-int x) (as-int y)))
+    (Arith::BAnd (some (band x y)))
+    (Arith::BOr (some (bor x y)))
+    (Arith::BXor (some (box-int (bxor x y))))
+    (Arith::Div (some (box-float (fdiv (sitof (as-int x)) (sitof (as-int y))))))
+    (Arith::Unm (fitting (isub 0 (as-int x))))
+    (Arith::BNot (some (bxor x crate::value::PAYLOAD_MASK)))
+    (else (none))))
+; Float `%` and `^` call libm: they stay on the slow path.
+(defword (float-arith op a b)
+  (case op
+    (Arith::Add (some (box-float (fadd a b))))
+    (Arith::Sub (some (box-float (fsub a b))))
+    (Arith::Mul (some (box-float (fmul a b))))
+    (Arith::Div (some (box-float (fdiv a b))))
+    (Arith::IDiv (some (box-float (ffloor (fdiv a b)))))
+    (Arith::Unm (some (box-float (fneg a))))
+    (else (none))))
+
+; ---- comparison ----
+(defword (int-order ord a b) (case ord (Order::Lt (slt a b)) (Order::Le (sle a b))))
+(defword (float-order ord a b) (case ord (Order::Lt (flt a b)) (Order::Le (fle a b))))
+
+; ---- the numeric for's registers: R[a] index, R[a+1] count, R[a+2] step, R[a+3] control ----
+(defword (loop-index) 0)
+(defword (loop-count) 1)
+(defword (loop-step) 2)
+(defword (loop-control) 3)
+(defword (reg base a i) (iadd base (imul (iadd a i) (size-of crate::value::Value))))
+
+; ---- tables: the header's fields and the site's (heap/table.rs, vm/site.rs) ----
+(defword (address x) (band x crate::value::PAYLOAD_MASK))
+(defword (table-shape tp) (load (iadd tp (offset-of crate::heap::table::Table shape))))
+(defword (table-meta tp) (load (iadd tp (offset-of crate::heap::table::Table meta))))
+(defword (table-slots tp) (load (iadd tp (offset-of crate::heap::table::Table slots))))
+(defword (table-arr tp) (load (iadd tp (offset-of crate::heap::table::Table arr))))
+(defword (table-arr-len tp) (load32 (iadd tp (offset-of crate::heap::table::Table arr_len))))
+(defword (site-shape s) (load (iadd s (offset-of crate::vm::site::Site shape))))
+(defword (site-mshape s) (load (iadd s (offset-of crate::vm::site::Site mshape))))
+(defword (site-holder s) (load (iadd s (offset-of crate::vm::site::Site holder))))
+(defword (site-value s) (load (iadd s (offset-of crate::vm::site::Site value))))
+(defword (site-slot s) (load32 (iadd s (offset-of crate::vm::site::Site slot))))
+(defword (site-mslot s) (load32 (iadd s (offset-of crate::vm::site::Site mslot))))
+(defword (item base i) (iadd base (imul i (size-of crate::value::Value))))
+(defword (is-table t) (is-tag t crate::value::TAG_TABLE))
+; The receiver of site S's shape: its table, else the slow path.
+(defword (of-shape t s) (eq (table-shape (address t)) (site-shape s)))
+; Its metatable has the shape and `__index` the site was filled with.
+(defword (meta-matches tp s)
+  (let (m (table-meta tp))
+    (if (eq m 0) 0
+        (if (eq (table-shape m) (site-mshape s))
+            (word (eq (load (item (table-slots m) (site-mslot s))) (site-holder s)))
+            0))))
+(defword (inherited tp s) (if (flag (meta-matches tp s)) (some (site-value s)) (none)))
+(defword (absent tp) (if (eq (table-meta tp) 0) (some crate::value::NIL_BITS) (none)))
 
 ; Values.
-(defprim move val prim::id 2)
-(defprim bool val prim::boolean 2)
-(defprim truthy val Value::truthy 3)
-(defprim not val prim::not 8)
-(defprim arith opt prim::arith 13)
-(defprim arith-float opt prim::arith_float 8)
-(defprim eq opt prim::eq 12)
+(defprim move val prim::id 2 (fn (x) x))
+(defprim bool val prim::boolean 2 (fn (f) (boolean (flag f))))
+(defprim truthy val Value::truthy 3 (fn (x) (word (truth x))))
+(defprim not val prim::not 8 (fn (x) (boolean (not (truth x)))))
+(defprim arith opt prim::arith 13
+  (fn (op x y)
+    (if (both-int x y) (int-arith op x y)
+        (if (and (is-float x) (is-float y)) (float-arith op (f64 x) (f64 y)) (none)))))
+(defprim arith-float opt prim::arith_float 8 (fn (op x k) (if (is-number x) (float-arith op (number x) (f64 k)) (none))))
+(defprim eq opt prim::eq 12
+  (fn (x y)
+    (if (eq x y) (some (word (ne x crate::value::CANON_NAN)))
+        (if (or (both-int x y) (or (is-tag x crate::value::TAG_STR) (is-tag y crate::value::TAG_STR))) (some 0) (none)))))
 (defprim raw-eq val raw_eq 12)
-(defprim same? test prim::same 1)
-(defprim order opt prim::order 11)
-(defprim non-nil opt prim::non_nil 2)
+(defprim same? test prim::same 1 (fn (x y) (eq x y)))
+(defprim order opt prim::order 11
+  (fn (ord x y)
+    (if (both-int x y) (some (word (int-order ord (as-int x) (as-int y))))
+        (if (and (is-number x) (is-number y)) (some (word (float-order ord (number x) (number y)))) (none)))))
+(defprim non-nil opt prim::non_nil 2 (fn (x) (if (eq x crate::value::NIL_BITS) (none) (some x))))
 (defprim some refine prim::some 1)
 
 ; Control.
-(defprim differs test prim::differs 2)
-(defprim pick val prim::pick 3)
+(defprim differs test prim::differs 2 (fn (c f) (ne (flag c) (flag f))))
+(defprim pick val prim::pick 3 (fn (c a b) (select (flag c) a b)))
 (defprim goto end dispatch 3)
 (defprim enter end dispatch 3)
 (defprim done end Status::Done 1)
 
 ; Tables.
-(defprim globals val Vm::globals_value 1)
-(defprim str-of val prim::str_of 0)
-(defprim field-get opt prim::field_get 18)
-(defprim proto-get opt prim::proto_get 8)
-(defprim slot-or-proto-get opt prim::slot_or_proto_get 11)
+(defprim globals val Vm::globals_value 1
+  (fn (vm) (bor (load (iadd vm (offset-of crate::vm::Vm globals))) (ishl crate::value::TAG_TABLE crate::value::PAYLOAD_BITS))))
+(defprim str-of val prim::str_of 0
+  (fn (k) (address k)))
+; The rest of a field read off its own-slot fast path: dictionary entries.
+(defprim field-get-rest opt prim::field_get 18)
+(defprim field-get opt prim::field_get 18
+  (fn (t s)
+    (if (is-table t)
+        (let (tp (address t))
+          (if (of-shape t s)
+              (let (slot (site-slot s))
+                (if (eq slot crate::heap::shape::NO_SLOT) (absent tp)
+                    (let (v (load (item (table-slots tp) slot)))
+                      (if (eq v crate::value::NIL_BITS) (absent tp) (some v)))))
+              (prim field-get-rest t s)))
+        (none))))
+(defprim proto-get opt prim::proto_get 8
+  (fn (t s)
+    (if (is-table t) (if (of-shape t s) (inherited (address t) s) (none)) (none))))
+(defprim slot-or-proto-get opt prim::slot_or_proto_get 11
+  (fn (t s)
+    (if (is-table t)
+        (if (of-shape t s)
+            (let (tp (address t))
+              (let (v (load (item (table-slots tp) (site-slot s))))
+                (if (eq v crate::value::NIL_BITS) (inherited tp s) (some v))))
+            (none))
+        (none))))
 (defprim field-set test prim::field_set 26)
-(defprim index-get opt prim::index_get 24)
+(defprim index-get opt prim::index_get 24
+  (fn (t i)
+    (if (is-table t)
+        (if (is-int i)
+            (let (tp (address t))
+              (let (k (isub (as-int i) 1))
+                (if (ult k (table-arr-len tp))
+                    (let (v (load (item (table-arr tp) k)))
+                      (if (eq v crate::value::NIL_BITS) (none) (some v)))
+                    (none))))
+            (none))
+        (none))))
 (defprim index-set test prim::index_set 23)
 (defprim len-raw opt prim::len_raw 6)
 (defprim new-table val Vm::new_table 40)
@@ -73,9 +226,13 @@
 (defprim ret-frame opt Vm::ret_frame 12)
 
 ; Loops.
-(defprim int? test Value::is_int 2)
-(defprim nonzero? test prim::nonzero 2)
-(defprim for-int act prim::for_int 10)
+(defprim int? test Value::is_int 2 (fn (x) (is-int x)))
+(defprim nonzero? test prim::nonzero 2 (fn (n) (flag n)))
+(defprim for-int act prim::for_int 10
+  (fn (base a)
+    (seq (store (reg base a (loop-count)) (isub (load (reg base a (loop-count))) 1))
+         (let (v (box-int (iadd (as-int (load (reg base a (loop-index)))) (as-int (load (reg base a (loop-step)))))))
+           (seq (store (reg base a (loop-index)) v) (store (reg base a (loop-control)) v))))))
 (defprim for-step val Vm::for_step 20)
 (defprim for-prep try Vm::for_prep 40)
 

@@ -41,10 +41,9 @@ fn clif_install() -> Result<(), String> {
     let mut paths: Vec<_> = std::fs::read_dir(&dir).map_err(|e| format!("{dir}: {e}"))?.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "qc")).collect();
     paths.sort();
     let sources = paths.iter().map(|p| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))).collect::<Result<Vec<_>, _>>()?;
-    let report = ql::vm::clif::install(&sources)?;
+    let n = ql::vm::clif::install(&sources)?;
     if std::env::var_os("QX_TIMING").is_some() {
-        eprintln!("clif: {} ops compiled in {:.1} ms, {} left to the release handlers", report.compiled.len(), start.elapsed().as_secs_f64() * 1e3, report.skipped.len());
-        report.skipped.iter().for_each(|(op, why)| eprintln!("  {op}: {why}"));
+        eprintln!("clif: {n} handlers compiled in {:.1} ms", start.elapsed().as_secs_f64() * 1e3);
     }
     Ok(())
 }

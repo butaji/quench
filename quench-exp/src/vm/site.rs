@@ -52,6 +52,9 @@ pub struct Site {
 }
 
 impl Fact {
+    /// Every fact, for the tables indexed by one.
+    pub const ALL: [Fact; 4] = [Fact::Proto, Fact::Identity, Fact::Float, Fact::ProtoUnset];
+
     /// The load-time fact a cell's constant proves, if any.
     pub fn of_constant(k: Value) -> Option<Fact> {
         if k.is(TAG_CONST) || k.is(TAG_STR) {

@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use cranelift_codegen::Context;
-use cranelift_codegen::ir::{self, AbiParam, InstBuilder, StackSlotData, StackSlotKind, types};
+use cranelift_codegen::ir::{self, AbiParam, types};
 use cranelift_codegen::isa::CallConv;
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
@@ -14,22 +14,14 @@ use cranelift_jit::{JITBuilder, JITMemoryProvider, JITModule};
 use cranelift_module::{FuncId, Linkage, Module};
 
 use crate::R;
-use crate::cx::{Cx, SLOT_BYTES};
+use crate::cx::Cx;
 use crate::host::Host;
 use crate::model::{Program, leaves};
 use crate::tree::Tree;
 
-/// The slot's alignment as a power of two.
-const SLOT_ALIGN_SHIFT: u8 = 3;
-/// Parameters of a handler (vm, pc, base); the gate takes the handler to continue at as well.
+/// Parameters of a handler: vm, pc, base.
 pub const HANDLER_PARAMS: usize = 3;
 
-pub struct Compiled {
-    /// Op index and the address of its compiled handler.
-    pub bodies: Vec<(usize, usize)>,
-    /// Ops left to the host, with the reason.
-    pub skipped: Vec<(String, String)>,
-}
 
 /// The cell an op's operand leaves imply (`ops::operands` of the Rust printer, derived again here
 /// from the same leaves and checked against the host's layout).
@@ -76,25 +68,19 @@ impl Jit {
         Ok(Jit { module: JITModule::new(builder) })
     }
 
-    /// Prints and compiles every op the printer handles. The module is returned with the code so it
-    /// stays mapped.
-    pub fn compile(mut self, host: &Host, prog: &Program) -> R<(Compiled, JITModule)> {
-        let mut out = Compiled { bodies: Vec::new(), skipped: Vec::new() };
+    /// Prints and compiles the handler of every op and variant the host lists, in its order: the
+    /// addresses, and the module, returned with the code so it stays mapped.
+    pub fn compile(mut self, host: &Host, prog: &Program) -> R<(Vec<usize>, JITModule)> {
         let mut ids = Vec::new();
-        for (op, body) in prog.ops.iter().filter(|(op, _)| !op.contains(':')) {
-            let idx = host.ops.iter().position(|(n, _)| n == op).ok_or(format!("no op {op}"))?;
-            match self.op(host, prog, op, body, host.ops[idx].1) {
-                Ok(id) => ids.push((idx, id)),
-                Err(e) => out.skipped.push((op.clone(), e)),
-            }
+        for (name, words) in &host.handlers {
+            let body = prog.op(name).ok_or(format!("no Block for handler {name}"))?;
+            ids.push(self.op(host, prog, name, body, *words).map_err(|e| format!("{name}: {e}"))?);
         }
         self.module.finalize_definitions().map_err(|e| e.to_string())?;
-        out.bodies = ids.into_iter().map(|(i, id)| (i, self.module.get_finalized_function(id) as usize)).collect();
-        Ok((out, self.module))
+        Ok((ids.into_iter().map(|id| self.module.get_finalized_function(id) as usize).collect(), self.module))
     }
 
-    /// One op: its handler, then the cold handlers it names (and theirs). On failure the functions
-    /// already declared are defined as stubs so the module still finalizes.
+    /// One handler, then the cold handlers it names (and theirs).
     fn op(&mut self, host: &Host, prog: &Program, op: &str, body: &Tree, words: usize) -> R<FuncId> {
         let c = cell(host, body);
         if c.words != words {
@@ -103,18 +89,8 @@ impl Jit {
         let entry = self.declare(op)?;
         let mut declared: Declared = vec![(op.to_string(), entry)];
         let mut work = vec![(op.to_string(), body.clone())];
-        let mut defined = Vec::new();
         while let Some((name, body)) = work.pop() {
-            match self.function(host, prog, op, &name, &body, &c, &mut declared) {
-                Ok(colds) => {
-                    defined.push(name);
-                    work.extend(colds);
-                }
-                Err(e) => {
-                    self.stub_undefined(&declared, &defined)?;
-                    return Err(e);
-                }
-            }
+            work.extend(self.function(host, prog, op, &name, &body, &c, &mut declared)?);
         }
         Ok(entry)
     }
@@ -122,26 +98,6 @@ impl Jit {
     fn declare(&mut self, name: &str) -> R<FuncId> {
         let sig = handler_sig(&self.module, HANDLER_PARAMS);
         self.module.declare_function(&format!("h_{name}"), Linkage::Local, &sig).map_err(|e| e.to_string())
-    }
-
-    /// Defines every declared function not yet defined as one that returns at once.
-    fn stub_undefined(&mut self, declared: &Declared, defined: &[String]) -> R<()> {
-        for (name, id) in declared.iter().filter(|(n, _)| !defined.contains(n)) {
-            let mut ctx = Context::new();
-            ctx.func.signature = handler_sig(&self.module, HANDLER_PARAMS);
-            let mut fctx = FunctionBuilderContext::new();
-            let mut b = FunctionBuilder::new(&mut ctx.func, &mut fctx);
-            let e = b.create_block();
-            b.append_block_params_for_function_params(e);
-            b.switch_to_block(e);
-            let zero = b.ins().iconst(types::I8, 0);
-            b.ins().return_(&[zero]);
-            b.seal_all_blocks();
-            b.finalize(self.module.target_config());
-            self.module.define_function(*id, &mut ctx).map_err(|e| format!("stub {name}: {e:?}"))?;
-            self.module.clear_context(&mut ctx);
-        }
-        Ok(())
     }
 
     /// Prints one function; returns the `rt` Blocks it named.
@@ -156,9 +112,8 @@ impl Jit {
         b.append_block_params_for_function_params(entry);
         b.switch_to_block(entry);
         let [vm, pc, base] = b.block_params(entry)[..] else { return Err("handler parameters".into()) };
-        let slot = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, SLOT_BYTES, SLOT_ALIGN_SHIFT));
-        let gate_sig = b.import_signature(handler_sig(&self.module, HANDLER_PARAMS + 1));
-        let mut cx = Cx { b, host, prog, op, words: c.words, konst_at: c.konst_at, vm, pc, base, slot, temps: HashMap::new(), proved: Vec::new(), module: &mut self.module, colds: Vec::new(), declared, sigs: HashMap::new(), gate_sig };
+        let handler_sig = b.import_signature(handler_sig(&self.module, HANDLER_PARAMS));
+        let mut cx = Cx { b, host, prog, op, words: c.words, konst_at: c.konst_at, vm, pc, base, slot: None, temps: HashMap::new(), vars: Vec::new(), proved: Vec::new(), module: &mut self.module, colds: Vec::new(), declared, sigs: HashMap::new(), handler_sig };
         let flow = cx.block(body, false)?;
         if !flow.ends {
             let next = cx.cell_addr(c.words);
@@ -168,7 +123,12 @@ impl Jit {
         cx.b.seal_all_blocks();
         let target = cx.module.target_config();
         cx.b.finalize(target);
+        let shown = std::env::var("QX_CLIF_ASM").is_ok_and(|n| n == name);
+        ctx.set_disasm(shown);
         self.module.define_function(id, &mut ctx).map_err(|e| format!("{name}: {e:?}"))?;
+        if let Some(code) = ctx.compiled_code().and_then(|c| c.vcode.as_ref()).filter(|_| shown) {
+            eprintln!("{name}:\n{code}");
+        }
         self.module.clear_context(&mut ctx);
         Ok(colds.into_iter().map(|c| (c.name, c.body)).collect())
     }
