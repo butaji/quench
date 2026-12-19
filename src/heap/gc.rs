@@ -91,12 +91,12 @@ impl Marker {
         }
     }
     fn table(&mut self, t: &Table) {
-        if !t.meta.is_null() {
-            self.value(Value::ptr(TAG_TABLE, t.meta));
+        if !t.meta().is_null() {
+            self.value(Value::ptr(TAG_TABLE, t.meta()));
         }
         self.values(t.arr());
         self.values(t.slots());
-        for &(k, v) in t.hash.ents() {
+        for &(k, v) in t.hash().ents() {
             self.value(k);
             self.value(v);
         }

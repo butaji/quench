@@ -18,12 +18,9 @@ impl Vm {
         let n = upvals.len();
         let func = self.heap.func(f, None, n);
         for i in 0..n {
-            let u = self.heap.upval(std::ptr::null_mut());
-            // SAFETY: just made; a closed upvalue holds its own value. `func` has `n` upvalues.
-            unsafe {
-                (*u).v = &raw mut (*u).closed;
-                (*func).upvals_mut()[i] = u;
-            }
+            let u = self.heap.upval_closed(Value::NIL);
+            // SAFETY: just made; `func` has `n` upvalues.
+            unsafe { (*func).set_upval(i, u) };
         }
         Value::ptr(TAG_FUNC, func)
     }

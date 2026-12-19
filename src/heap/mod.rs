@@ -1,6 +1,9 @@
 //! The heap: non-moving objects carved from one arena (`arena`), each kind in its own list,
 //! collected by mark and sweep (`gc`). Values refer to objects by address (`value.rs`). The loaded
 //! prototypes (`Fun`) are the heap's too, boxed, and live while something reaches them.
+//! Every store into a heap object goes through its typed methods here (`Table::set*`, `Func::set_upval`,
+//! `UpVal::set`), never through a raw pointer taken outside this module; the handlers' raw stores
+//! are the `store-*` words of `qc/ops/prims.qc`, so a write barrier goes in those and these.
 
 pub mod arena;
 pub mod func;
@@ -124,6 +127,16 @@ impl Heap {
         let p = self.arena.boxed(UpVal { marked: false, v: slot, closed: Value::NIL });
         self.allocs += 1;
         self.upvals.push(p);
+        p
+    }
+    /// A closed upvalue holding `v` (its variable is its own field).
+    pub fn upval_closed(&mut self, v: Value) -> *mut UpVal {
+        let p = self.upval(std::ptr::null_mut());
+        // SAFETY: just made; its variable is its own field.
+        unsafe {
+            (*p).closed = v;
+            (*p).v = &raw mut (*p).closed;
+        }
         p
     }
     /// The integer `i`: unboxed when it fits, else the interned big integer.

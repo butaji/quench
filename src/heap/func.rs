@@ -33,8 +33,13 @@ impl Func {
         // SAFETY: a function holds `nup` upvalue pointers after its header.
         unsafe { std::slice::from_raw_parts((self as *const Func).add(1).cast(), self.nup()) }
     }
+    /// Sets upvalue `n` to `u`.
     #[inline(always)]
-    pub fn upvals_mut(&mut self) -> &mut [*mut UpVal] {
+    pub fn set_upval(&mut self, n: usize, u: *mut UpVal) {
+        self.upvals_mut()[n] = u;
+    }
+    #[inline(always)]
+    pub(super) fn upvals_mut(&mut self) -> &mut [*mut UpVal] {
         // SAFETY: as `upvals`, uniquely borrowed.
         unsafe { std::slice::from_raw_parts_mut((self as *mut Func).add(1).cast(), self.nup()) }
     }
@@ -53,8 +58,39 @@ impl Func {
 pub struct UpVal {
     pub marked: bool,
     /// The variable: a stack slot while open, `closed` after.
-    pub v: *mut Value,
-    pub closed: Value,
+    pub(super) v: *mut Value,
+    pub(super) closed: Value,
+}
+
+/// Byte offsets of the upvalue fields the generated handlers read (`qc/ops/prims.qc`).
+pub mod layout {
+    use super::UpVal;
+    pub const V: usize = std::mem::offset_of!(UpVal, v);
+}
+
+impl UpVal {
+    /// The variable's address: a stack slot while open (it is then read only).
+    #[inline(always)]
+    pub fn var(&self) -> *const Value {
+        self.v
+    }
+    /// The variable's value.
+    #[inline(always)]
+    pub fn get(&self) -> Value {
+        // SAFETY: the variable is live: a stack slot of an open upvalue, or `closed`.
+        unsafe { *self.v }
+    }
+    /// Stores the variable.
+    #[inline(always)]
+    pub fn set(&mut self, x: Value) {
+        // SAFETY: as `get`, uniquely borrowed.
+        unsafe { *self.v = x }
+    }
+    /// Closes the upvalue: it holds the variable's value from now on.
+    pub fn close(&mut self) {
+        self.closed = self.get();
+        self.v = &raw mut self.closed;
+    }
 }
 
 /// An integer outside the unboxed range (`TAG_BIGINT`), interned so equal integers are one object.
