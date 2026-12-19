@@ -1,12 +1,12 @@
 //! The Cranelift handler table of the clif tier: installed once for the process (this file is
-//! its own test process), it runs a JavaScript program through the handlers and trampolines.
+//! its own test process), it runs a JavaScript program through the handlers.
 #![cfg(feature = "clif")]
 
 use ql::value::Value;
-use ql::vm::clif::{enter_fn, install};
+use ql::vm::clif::install;
 
 #[test]
-fn clif_handlers_and_trampolines_run() {
+fn clif_handlers_run() {
     let dir = ql::root().join("qc/ops");
     let mut paths: Vec<_> = std::fs::read_dir(&dir)
         .expect("qc/ops")
@@ -18,7 +18,6 @@ fn clif_handlers_and_trampolines_run() {
     let sources: Vec<Vec<u8>> = paths.iter().map(|p| std::fs::read(p).expect("read op")).collect();
     let n = install(&sources).expect("install clif handlers");
     assert!(n > 0);
-    assert!(enter_fn().is_some());
     let (mut vm, _) = ql::qc::mix::vm_with_mix().expect("vm_with_mix");
     ql::lib::open_all(&mut vm);
     ql::js::open(&mut vm);
@@ -29,4 +28,7 @@ fn clif_handlers_and_trampolines_run() {
         ql::qc::mix::call(vm, ql::qc::mix::project::JS_INTERP.entry, &[ast]).expect("run js on clif handlers")
     });
     assert_eq!(res, Value::int(7));
+    // The compiling thread may still be reading the code of this VM's functions: it must finish
+    // before the VM (and its code) is dropped.
+    ql::vm::clif::settle();
 }
