@@ -10,6 +10,9 @@ pub mod host;
 pub mod prof;
 pub mod site;
 
+/// The line prefix of the counting build's report (`prof::report`), which `qx prof` reads.
+pub const PROF_TAG: &str = "QL-PROF";
+
 mod api;
 mod blocks;
 mod arith;

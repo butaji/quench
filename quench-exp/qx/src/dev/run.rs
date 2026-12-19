@@ -2,8 +2,8 @@
 //! `quench-exp` runs it, under the Lua compiler built from `qc/lua-*.qc` now; QuenchCode prints
 //! the value of its last form, if it has one.
 
-use crate::lua::load::{run_script, set_arg};
-use crate::value::Value;
+use ql::lua::load::{run_script, set_arg};
+use ql::value::Value;
 
 use super::session::{Session, is_lua};
 

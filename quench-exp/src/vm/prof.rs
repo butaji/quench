@@ -5,8 +5,8 @@
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::OnceLock;
 
-use crate::dev::prof::TAG;
 use crate::op::{COUNT, NAMES};
+use super::PROF_TAG;
 use super::run::HANDLERS;
 
 /// Marks "no previous op" in the pair counts: the first dispatch of a run.
@@ -39,7 +39,7 @@ pub fn report() {
     for (prev, row) in PAIRS.iter().enumerate() {
         for (op, n) in row.iter().enumerate().map(|(op, n)| (op, n.load(Relaxed))).filter(|&(_, n)| n > 0) {
             let prev = NAMES.get(prev).copied().unwrap_or("-");
-            eprintln!("{TAG} pair {prev} {} {n}", NAMES[op]);
+            eprintln!("{PROF_TAG} pair {prev} {} {n}", NAMES[op]);
         }
     }
 }

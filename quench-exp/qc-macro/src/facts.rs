@@ -64,11 +64,11 @@ pub fn as_fn(b: &Blocks, e: Ref) -> Option<(&[Ref], &[Ref])> {
 /// A top-level function definition: its name, parameters and body.
 pub fn defined_fn(b: &Blocks, e: Ref) -> Option<(&str, &[Ref], &[Ref])> {
     match b.form(e)? {
-        ("define", [sig, body @ ..]) if b.list(*sig).is_some() => {
+        ("define" | "defnative", [sig, body @ ..]) if b.list(*sig).is_some() => {
             let (&name, params) = b.list(*sig)?.split_first()?;
             Some((b.sym(name)?, params, body))
         }
-        ("define", &[name, f]) => as_fn(b, f).and_then(|(p, body)| Some((b.sym(name)?, p, body))),
+        ("define" | "defnative", &[name, f]) => as_fn(b, f).and_then(|(p, body)| Some((b.sym(name)?, p, body))),
         _ => None,
     }
 }
@@ -106,7 +106,7 @@ pub fn analyze(b: &Blocks, forms: &[Ref]) -> Facts {
     for (&f, &lambda) in forms.iter().zip(&top) {
         if let Some((name, params, _)) = defined_fn(b, f).filter(|(n, p, _)| fixed(n) && !crate::emit::params_of(b, p).1) {
             functions.insert(name.to_string(), (lambda, params.len()));
-        } else if let Some(("define", &[name, lit])) = b.form(f)
+        } else if let Some(("define" | "defnative", &[name, lit])) = b.form(f)
             && let Some(name) = b.sym(name)
             && is_literal(b, lit)
             && fixed(name)
@@ -176,7 +176,7 @@ impl<'f> Walk<'f> {
         let first = args.first().and_then(|&r| b.list(r));
         match (s, first, args) {
             ("quote" | "label" | "goto", _, _) => {}
-            ("define", Some(sig), [_, body @ ..]) => {
+            ("define" | "defnative", Some(sig), [_, body @ ..]) => {
                 self.count(sig.first().copied());
                 self.lambda(sig.get(1..).unwrap_or_default(), body);
             }

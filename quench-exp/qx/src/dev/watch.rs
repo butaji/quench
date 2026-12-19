@@ -15,7 +15,7 @@ use super::quench::{bootstrap, build, out_path};
 use super::session::{LUA_SOURCES, root};
 
 /// The trees watched under the crate root, and the extensions of their sources.
-const TREES: &[&str] = &["qc", "src", "qc-macro/src", "tests"];
+const TREES: &[&str] = &["qc", "src", "qc-macro/src", "qx/src", "tests"];
 const EXTENSIONS: &[&str] = &["qc", "rs", "lua", "expected"];
 /// Where the Lua programs whose output is a law live, and those laws' name prefix.
 const PROGRAMS: &str = "tests/lua/";
@@ -41,7 +41,7 @@ const AFFECTS: &[(&str, &[&str])] = &[
     ("src/qc/algebra", &["algebra/", "state/", "axioms/"]),
     ("src/lib/", &[PROGRAM_LAWS]),
     ("src/lua/", &[PROGRAM_LAWS]),
-    ("src/dev/", &[]),
+    ("qx/", &[]),
 ];
 
 /// What a change needs before its laws run.

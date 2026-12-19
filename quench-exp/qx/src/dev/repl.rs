@@ -3,9 +3,9 @@
 
 use std::io::{BufRead, IsTerminal, Write};
 
-use crate::lua::load::load;
-use crate::value::Value;
-use crate::vm::Vm;
+use ql::lua::load::load;
+use ql::value::Value;
+use ql::vm::Vm;
 
 use super::session::Session;
 

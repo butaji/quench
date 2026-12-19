@@ -2,15 +2,13 @@
 //! compiles `.qc` files, and the Lua compiler is itself compiled from `qc/lua-*.qc` when the
 //! session starts, so an edit to it takes effect on the next run.
 
-use std::path::Path;
-
-use crate::lua::load;
-use crate::proto::Proto;
-use crate::qc::boot;
-use crate::qc::mix::shown;
-use crate::qc::{mixrt, primitives};
-use crate::value::Value;
-use crate::vm::Vm;
+use ql::lua::load;
+use ql::proto::Proto;
+use ql::qc::boot;
+use ql::qc::mix::shown;
+use ql::qc::{mixrt, primitives};
+use ql::value::Value;
+use ql::vm::Vm;
 
 macro_rules! sources {
     ($($p:literal),*) => {
@@ -19,12 +17,9 @@ macro_rules! sources {
         pub const LUA_SOURCES: &[&str] = &[$($p),*];
     };
 }
-crate::qc::native::lua_sources!(sources);
+ql::lua_sources!(sources);
 
-/// The crate root the sources are read from.
-pub fn root() -> &'static Path {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-}
+pub use ql::root;
 
 /// The Lua compiler's sources as they are on disk now.
 pub fn lua_sources_on_disk() -> Result<Vec<String>, String> {

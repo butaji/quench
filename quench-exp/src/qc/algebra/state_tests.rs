@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::qc::mix::{call, shown};
-use crate::dev::laws::laws;
+use crate::laws;
 
 laws! {
 

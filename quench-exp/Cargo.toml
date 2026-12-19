@@ -5,8 +5,11 @@ edition = "2024"
 description = "Quench experimental: QuenchCode + Lua, interpreter only, measured on AWFY. Self-contained: no dependency on the Quench runtime."
 license = "MIT"
 
-# An independent workspace: no dependency on any other quench crate, nothing outside std.
+# An independent workspace: no dependency on any other quench crate, nothing outside std. The
+# developer tools (`qx`, `peak-rss`) are the member `qx/`, which depends on this crate.
 [workspace]
+members = ["qx"]
+default-members = [".", "qx"]
 
 [lib]
 name = "ql"
@@ -34,10 +37,6 @@ prof = []
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
-
-[[bin]]
-name = "qx"
-path = "src/bin/qx.rs"
 
 # The feedback loop for the rare Rust edit: no LTO, incremental, light optimization.
 [profile.dev-fast]

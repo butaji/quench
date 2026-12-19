@@ -35,6 +35,7 @@ impl<'f> Emit<'f> {
             ("...", []) => self.varargs(all)?,
             ("nargs", []) => self.vararg_view(None)?,
             ("get-va", &[i]) => self.vararg_view(Some(i))?,
+            ("va-from", &[i]) => self.va_from(i)?,
             ("return", _) => self.return_(args)?,
             ("return*", _) => self.return_star(args)?,
             ("call*", &[head, ref rest @ ..]) => self.call_star(head, rest, all)?,
@@ -65,6 +66,17 @@ impl<'f> Emit<'f> {
         let e = self.expr(i, false)?;
         let (stmts, n) = self.anf(vec![e]);
         Ok(block(stmts, call(&["rt", "arg"], [ident("va"), n[0].clone().p(".").id("as_int").paren(t()).id("as").id("usize")])))
+    }
+
+    /// `(va-from i)`: the varargs from the 0-based `i` on, as all the results.
+    fn va_from(&mut self, i: Ref) -> R<T> {
+        if !self.cur().vararg {
+            return Err("qc native: (va-from i) needs a vararg function".into());
+        }
+        let e = self.expr(i, false)?;
+        let (stmts, n) = self.anf(vec![e]);
+        let from = n[0].clone().p(".").id("as_int").paren(t()).id("as").id("usize");
+        Ok(block(stmts, call(&["rt", "set"], [res(), call(&["rt", "varargs"], [ident("va"), from])])))
     }
 
     /// The operands: all but the last for one value each, the last for all its values.

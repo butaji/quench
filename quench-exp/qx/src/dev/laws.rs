@@ -1,6 +1,6 @@
 //! `qx laws [FILTER]`: the laws as executable checks, each run in its own process (a failed
 //! assertion aborts under the release profile) and all at once on the available cores. A law is
-//! either a Rust function written once with `laws!` (also a `cargo test`) or a Lua program of
+//! either a Rust function written once with `ql::laws!` (also a `cargo test`) or a Lua program of
 //! `tests/lua` whose output must be its `.expected` file's.
 
 use std::collections::BTreeSet;
@@ -10,47 +10,23 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::op::NAMES;
-use crate::proto::Proto;
-use crate::qc::algebra::sources;
-use crate::qc::mix::{BLOCK, MIX, PRELUDE};
+use ql::op::NAMES;
+use ql::proto::Proto;
+use ql::qc::algebra::sources;
+use ql::qc::mix::{BLOCK, MIX, PRELUDE};
 
 use super::opcost::OpCosts;
 use super::session::{Session, root};
-
-/// Wraps the law functions of a module (each marked `#[law]`; other items pass through): they
-/// stay ordinary public functions, `LAWS` lists them for `qx laws`, and under `cargo test` each is
-/// also a test, so a law has one body.
-macro_rules! laws {
-    (@collect [$($done:ident)*]) => {
-        /// The module's laws by name.
-        pub const LAWS: &[(&str, fn())] = &[$((stringify!($done), $done)),*];
-        #[cfg(test)]
-        mod as_tests {
-            $(#[test] fn $done() { super::$done() })*
-        }
-    };
-    (@collect [$($done:ident)*] $(#[doc = $d:literal])* #[law] fn $name:ident() $body:block $($rest:tt)*) => {
-        $(#[doc = $d])* pub fn $name() $body
-        $crate::dev::laws::laws!(@collect [$($done)* $name] $($rest)*);
-    };
-    (@collect [$($done:ident)*] $item:item $($rest:tt)*) => {
-        $item
-        $crate::dev::laws::laws!(@collect [$($done)*] $($rest)*);
-    };
-    ($($all:tt)*) => { $crate::dev::laws::laws!(@collect [] $($all)*); };
-}
-pub(crate) use laws;
 
 /// A Rust law: its name and function.
 pub type RustLaw = (&'static str, fn());
 
 /// The law modules, by the prefix their laws are named with.
 const MODULES: &[(&str, &[RustLaw])] = &[
-    ("mix", crate::qc::mix::tests::LAWS),
-    ("algebra", crate::qc::algebra::tests::LAWS),
-    ("state", crate::qc::algebra::state_tests::LAWS),
-    ("axioms", crate::qc::algebra::axiom_tests::LAWS),
+    ("mix", ql::qc::mix::tests::LAWS),
+    ("algebra", ql::qc::algebra::tests::LAWS),
+    ("state", ql::qc::algebra::state_tests::LAWS),
+    ("axioms", ql::qc::algebra::axiom_tests::LAWS),
 ];
 
 /// Where the Lua conformance programs and their expected output are, under the crate root.

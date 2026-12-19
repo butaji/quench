@@ -255,11 +255,15 @@
   (set! FNS (table))
   (set! CONSTS (table))
   (set! STRUCT (table))
-  (let ((i 1))
-    (while (<= i (len prog))
-      (let ((d (get prog i)))
-        (if (and (pair? d) (= (get d 1) "define")) (collect-define d)))
-      (set! i (+ i 1)))))
+  (collect-from prog 1))
+
+; The definitions of prog[i..], those of a (pure form...) among them.
+(define (collect-from prog i)
+  (while (<= i (len prog))
+    (let ((d (get prog i)))
+      (cond ((and (pair? d) (= (get d 1) "define")) (collect-define d))
+            ((and (pair? d) (= (get d 1) "pure")) (collect-from d 2))))
+    (set! i (+ i 1))))
 
 (define (collect-define d)
   (let ((target (get d 2)) (x (get d 3)))

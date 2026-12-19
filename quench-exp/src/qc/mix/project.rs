@@ -2,7 +2,7 @@
 //! language's compiler = cogen(interpreter) (the second), as residual Blocks carrying their
 //! provenance. `qx build` prints them into the image; a result is memoized by its inputs' hashes.
 
-use std::cell::RefCell;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::collections::HashMap;
 
 use super::*;
@@ -53,21 +53,16 @@ pub struct Generated {
     pub provenance: Provenance,
 }
 
-thread_local! {
-    static MEMO: RefCell<HashMap<Provenance, Generated>> = RefCell::new(HashMap::new());
-}
+/// What each provenance generated, once per process: concurrent askers (the tests) share one run.
+static MEMO: Mutex<Option<HashMap<Provenance, Arc<OnceLock<Result<Generated, String>>>>>> = Mutex::new(None);
 
 fn mix_hash() -> Result<u32, String> {
     Ok(hash_bytes(sources(&MIX.concat())?.as_bytes()))
 }
 
 fn memoized(p: Provenance, make: impl FnOnce() -> Result<String, String>) -> Result<Generated, String> {
-    if let Some(g) = MEMO.with(|m| m.borrow().get(&p).cloned()) {
-        return Ok(g);
-    }
-    let g = Generated { blocks: make()?, provenance: p.clone() };
-    MEMO.with(|m| m.borrow_mut().insert(p, g.clone()));
-    Ok(g)
+    let slot = MEMO.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).entry(p.clone()).or_default().clone();
+    slot.get_or_init(|| make().map(|blocks| Generated { blocks, provenance: p })).clone()
 }
 
 /// The third projection: mix specialized to its own two-level program.

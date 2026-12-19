@@ -2,7 +2,7 @@
 
 use super::project::{self, bools, QC_INTERP as QC};
 use super::*;
-use crate::dev::laws::laws;
+use crate::laws;
 
 laws! {
 
