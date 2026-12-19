@@ -46,6 +46,9 @@ struct Shared {
 
 static SHARED: Mutex<Option<Shared>> = Mutex::new(None);
 
+/// The address range reserved for region code (pages are committed as it fills).
+const REGION_CODE: usize = 1 << 30;
+
 /// A function still to print: a cold handler of a cell, with the cell's op and layout.
 struct Work {
     name: String,
@@ -61,7 +64,10 @@ struct Work {
 pub fn compile_region(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<usize> {
     let mut guard = SHARED.lock().map_err(|_| "the region module is poisoned".to_string())?;
     if guard.is_none() {
-        *guard = Some(Shared { jit: Jit::new(None, host)?, defined: HashSet::new(), regions: 0 });
+        // One reserved range for all region code: the regions and cold handlers refer to each other
+        // pc-relative (32-bit), so they must stay within 2 GB of each other.
+        let arena = cranelift_jit::ArenaMemoryProvider::new_with_size(REGION_CODE).map_err(|e| format!("region code: {e}"))?;
+        *guard = Some(Shared { jit: Jit::new(Some(Box::new(arena)), host)?, defined: HashSet::new(), regions: 0 });
     }
     let shared = guard.as_mut().ok_or("no region module")?;
     let name = format!("region{}", shared.regions);
