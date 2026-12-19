@@ -30,22 +30,22 @@
 
 (define (tm-days-from-civil y m d)
   (let ((yr (if (<= m 2) (- y 1) y)))
-    (let ((era (// (if (>= yr 0) yr (- yr 399)) 400)))
+    (let ((era (es-idiv (if (>= yr 0) yr (- yr 399)) 400)))
       (let ((yoe (- yr (* era 400)))
             (mp (if (> m 2) (- m 3) (+ m 9))))
-        (let ((doy (+ (// (+ (* 153 mp) 2) 5) (- d 1))))
-          (let ((doe (+ (* yoe 365) (// yoe 4) (- (// yoe 100)) doy)))
+        (let ((doy (+ (es-idiv (+ (* 153 mp) 2) 5) (- d 1))))
+          (let ((doe (+ (* yoe 365) (es-idiv yoe 4) (- (es-idiv yoe 100)) doy)))
             (- (+ (* era 146097) doe) 719468)))))))
 
 (define (tm-civil-from-days z)
   (let ((z2 (+ z 719468)))
-    (let ((era (// (if (>= z2 0) z2 (- z2 146096)) 146097)))
+    (let ((era (es-idiv (if (>= z2 0) z2 (- z2 146096)) 146097)))
       (let ((doe (- z2 (* era 146097))))
-        (let ((yoe (// (+ doe (- (// doe 1460)) (// doe 36524) (- (// doe 146096))) 365)))
+        (let ((yoe (es-idiv (+ doe (- (es-idiv doe 1460)) (es-idiv doe 36524) (- (es-idiv doe 146096))) 365)))
           (let ((y (+ yoe (* era 400)))
-                (doy (- doe (+ (* 365 yoe) (// yoe 4) (- (// yoe 100))))))
-            (let ((mp (// (+ (* 5 doy) 2) 153)))
-              (let ((d (+ (- doy (// (+ (* 153 mp) 2) 5)) 1))
+                (doy (- doe (+ (* 365 yoe) (es-idiv yoe 4) (- (es-idiv yoe 100))))))
+            (let ((mp (es-idiv (+ (* 5 doy) 2) 153)))
+              (let ((d (+ (- doy (es-idiv (+ (* 153 mp) 2) 5)) 1))
                     (m (if (< mp 10) (+ mp 3) (- mp 9))))
                 (es-args-3 (if (<= m 2) (+ y 1) y) m d)))))))))
 
@@ -430,7 +430,7 @@
       (rawset T "Duration" DUR))
 
     ; Instant
-    (tm-def-getter inst-proto "epochMilliseconds" (fn (t a) (// (rawget t "[[NS]]") 1000000)))
+    (tm-def-getter inst-proto "epochMilliseconds" (fn (t a) (es-idiv (rawget t "[[NS]]") 1000000)))
     (tm-def-getter inst-proto "epochNanoseconds" (fn (t a) (es-bigint-new (rawget t "[[NS]]"))))
     (es-def-method inst-proto "equals" (fn (t a) (= (rawget t "[[NS]]") (rawget (es-arg a 0) "[[NS]]"))) 1)
     (es-def-method inst-proto "valueOf" (fn (t a) (es-throw-type-error "Temporal.Instant cannot be converted to primitive")) 0)
@@ -471,7 +471,7 @@
 
     (tm-def-getter zdt-proto "timeZoneId" (fn (t a) (rawget t "[[TZ]]")))
     (tm-def-getter zdt-proto "calendarId" (fn (t a) "iso8601"))
-    (tm-def-getter zdt-proto "epochMilliseconds" (fn (t a) (// (rawget t "[[NS]]") 1000000)))
+    (tm-def-getter zdt-proto "epochMilliseconds" (fn (t a) (es-idiv (rawget t "[[NS]]") 1000000)))
     (es-def-method zdt-proto "valueOf" (fn (t a) (es-throw-type-error "Temporal.ZonedDateTime cannot be converted to primitive")) 0)
     (es-def-method zdt-proto "equals" (fn (t a) (let ((o (es-arg a 0))) (= (rawget t "[[NS]]") (rawget o "[[NS]]")))) 1)
     (let ((ZDT (es-fn-wrap (fn (this args) (tm-make-zdt zdt-proto (es-to-num (es-arg args 0)) (es-to-str (es-arg args 1)))) "ZonedDateTime" 2)))
